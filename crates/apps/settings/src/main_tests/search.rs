@@ -153,9 +153,10 @@ fn an_emptied_query_drops_the_hits() {
     a.sheet
         .row
         .search
-        .key(reprisekit::textedit::EditKey::Insert("night".into()));
+        .key(reprisekit::textedit::EditKey::Insert("backup".into()));
     a.sheet_event(propsheet::Event::Search);
-    assert!(a.search_hits[Page::NightLight.index()].is_some());
+    assert_eq!(registry::open(&a.sheet), Page::Backup);
+    assert!(!a.search_hits.is_empty());
     a.sheet.row.search.clear();
     a.sheet_event(propsheet::Event::Search);
     assert!(a.search_hits.is_empty());

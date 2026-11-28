@@ -1,5 +1,6 @@
-//! The search field over the page list: a query shows the pages and link rows it matches, and
-//! opening a found page focuses the control the query named.
+//! The search field over the page list: a query shows the pages and link rows it matches and, under
+//! the nav row, opens the first page found; Enter or a press on a found row focuses the control the
+//! query named.
 
 use crate::SettingsApp;
 use crate::registry::Page;
@@ -38,7 +39,8 @@ fn without(filter: Option<Filter>, absent: &[Page]) -> Option<Filter> {
 
 impl SettingsApp {
     /// Filter the page list by `query`, leaving out the pages this machine lacks. New rows bring
-    /// the open page's row into view; the same rows again leave the list where it is scrolled.
+    /// the open page's row into view, and under the nav row first open the first page found, the
+    /// keyboard staying in the field; the same rows again leave the list where it is scrolled.
     pub(crate) fn search(&mut self, query: &str) -> Reply {
         let found = find(query);
         let filter = without(found.as_ref().map(|(f, _)| f.clone()), &self.absent);
@@ -46,7 +48,16 @@ impl SettingsApp {
             && list.filter() != filter.as_ref()
         {
             list.set_filter(filter.as_ref());
+            let first = found.as_ref().and(filter.as_ref());
+            let first = first.filter(|_| self.sheet.row_height() > 0);
+            if let Some(i) = first.and_then(|f| f.pages.iter().position(|&shown| shown)) {
+                self.blur_side_lists();
+                self.sheet.open_found(i);
+            }
             self.sheet.reveal_open();
+        }
+        if found.is_none() {
+            self.sheet.search_ended();
         }
         self.search_hits = found.map(|(_, hits)| hits).unwrap_or_default();
         Reply::redraw()
