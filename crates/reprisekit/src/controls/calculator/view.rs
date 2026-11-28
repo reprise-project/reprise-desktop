@@ -8,7 +8,7 @@ use crate::access::{self, Tree};
 use crate::controls::form::{Control, Form, Item};
 use crate::controls::listbox::ListBox;
 use crate::look::Paint;
-use crate::look::widgets::draw_field_frame;
+use crate::look::widgets::{CalcKey, draw_calc_display, draw_calc_face};
 use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer};
 
@@ -137,7 +137,14 @@ fn cell(x0: i32, (c, r, cw, rh): (i32, i32, i32, i32)) -> Rect {
 }
 
 fn key_item(x0: i32, k: &Key) -> Item {
-    Item::button(k.0, cell(x0, k.3), k.1, true, false)
+    let tint = match k.2 {
+        Input::Digit(_) | Input::Point => CalcKey::Digit,
+        Input::MemClear | Input::MemRecall | Input::MemStore | Input::MemAdd | Input::MemSub => {
+            CalcKey::Memory
+        }
+        _ => CalcKey::Operator,
+    };
+    Item::button(k.0, cell(x0, k.3), k.1, true, false).calc_key(tint)
 }
 
 /// The pad for `calc` laid out for its mode, the history list shown or not.
@@ -238,17 +245,20 @@ fn shown(calc: &Calc) -> (String, String) {
     }
 }
 
-/// Draws the pad and over it the display: the expression line, the number right-aligned at
-/// twice the text size (smaller when it would not fit), and an M while the memory holds a value.
+/// Draws the look's face below the form's origin, the pad, and over it the display: the
+/// expression line, the number right-aligned at twice the text size (smaller when it would not
+/// fit), and an M while the memory holds a value.
 pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, f: &Form, calc: &Calc, px: u32) {
+    let s = p.s;
+    let all = c.bounds();
+    let top = f.origin.1 * s;
+    draw_calc_face(c, p, Rect::new(0, top, all.width, all.height - top));
     crate::controls::form::draw(c, text, p, f, true, px);
     let Some(r) = f.rect(DISPLAY) else {
         return;
     };
-    let s = p.s;
     let r = r.scaled(s);
-    c.fill_rect(r, p.cs.window);
-    draw_field_frame(c, p, r, p.cs.window);
+    draw_calc_display(c, p, r);
     let inner = r.inset(4 * s);
     let (number, expr) = shown(calc);
     let small = Rect::new(inner.x, inner.y, inner.width, p.text.len(EXPR_H) * s);

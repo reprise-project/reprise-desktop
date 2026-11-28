@@ -26,6 +26,7 @@ glass-dark cut "Message Text" x1
 glass-dark cut "On the page" x1
 glass-dark cut "Type" x3
 glass-dark ellipsized "14/09/2026 21:40" x15
+glass-dialogs@2 cut "Next >" x2
 glass-popups cut "Built-in display" x1
 glass-popups cut "Night light" x1
 glass-popups cut "Settings..." x1

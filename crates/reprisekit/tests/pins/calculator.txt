@@ -10,15 +10,15 @@ Blue scientific with history 1 bece5653d0348051
 Blue scientific with history 2 803dfdf5dde7d523
 Blue error 1 1ed30a8fc35613cf
 Blue error 2 98f8dadfa777c4d6
-Glass Light standard 1 c39d7c75397c3fa3
-Glass Light standard 2 ea775c6a06bcc9d8
-Glass Light scientific with history 1 3abab4648f17262a
-Glass Light scientific with history 2 8e60e72a742b2923
-Glass Light error 1 ece6d6aa197b6c3d
-Glass Light error 2 ac880f225cab9b53
-Glass Dark standard 1 1874d7595e1db1be
-Glass Dark standard 2 08ee7d2435c7733f
-Glass Dark scientific with history 1 13d15ebf1b1faaf0
-Glass Dark scientific with history 2 609f4eabfcbe4aec
-Glass Dark error 1 733c0ad7a2214300
-Glass Dark error 2 35453ddbe315ac02
+Glass Light standard 1 bdf055e535290737
+Glass Light standard 2 32727f71ac09a51c
+Glass Light scientific with history 1 563fbbdc0ddb2e10
+Glass Light scientific with history 2 9ca16aa6eaa8bb51
+Glass Light error 1 442633bf83f7a52f
+Glass Light error 2 a42513b1f123c3f2
+Glass Dark standard 1 2db8511187d81cbc
+Glass Dark standard 2 16c1c533e0c7f195
+Glass Dark scientific with history 1 2406700ce01c01bd
+Glass Dark scientific with history 2 f9dc06407d8e8141
+Glass Dark error 1 fd9781c4c21d8fa6
+Glass Dark error 2 d8b187e5ad180043

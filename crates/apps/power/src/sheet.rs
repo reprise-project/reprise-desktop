@@ -1,13 +1,16 @@
 //! Power Options Properties: the pure model.
 //!
 //! One `PropSheet` with the laptop tabs: Power Schemes (power profile, idle timeouts, plugged in against
-//! on battery, Keep Awake), Alarms, Power Meter and Advanced (tray icon, lid and buttons). Nothing here reads a file
+//! on battery, Keep Awake), Alarms, Power Meter and Advanced (tray icon, lid and buttons). Under a look
+//! with page inks ([`Sheet::restyle`]) the tabs are a side pane's page list and Power Schemes lists
+//! the profiles as plans, a radio button over a note each. Nothing here reads a file
 //! or a bus: the host feeds it [`Settings`], [`Power`] and [`Profiles`] snapshots and applies the
 //! [`Settings`] and profile it hands back.
 
 use reprisekit::classic::widgets::LINE_H;
 use reprisekit::controls::combo;
 use reprisekit::controls::form::{self, Control, Form, Item};
+use reprisekit::controls::pagelist;
 use reprisekit::controls::propsheet::{self, PropSheet};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::DialogFont;
@@ -49,6 +52,15 @@ const W: i32 = 358;
 const GX: i32 = X + 12;
 const GW: i32 = W - 24;
 const ICON_PX: i32 = 32;
+
+/// The profiles a settings page lists as plans: (profile, radio id, note id).
+const PLANS: [(&str, &str, &str); 3] = [
+    (profiles::SAVER, "plan_saver", "plan_saver_note"),
+    ("balanced", "plan_balanced", "plan_balanced_note"),
+    ("performance", "plan_performance", "plan_performance_note"),
+];
+/// A plan's note, in from its radio button's left edge past the button.
+const PLAN_NOTE_X: i32 = 18;
 
 /// The Power Schemes columns: where "Plugged in" and "On batteries" start.
 const COL_AC: i32 = 146;
@@ -139,6 +151,9 @@ pub struct Sheet {
     profile: Option<String>,
     /// A charge limit toggle is under way: its check stays grey until [`Sheet::charge_done`].
     charging: bool,
+    icon: Option<Canvas>,
+    /// Laid out as a settings page with a side pane ([`Sheet::restyle`]).
+    pane: bool,
 }
 
 impl Sheet {
@@ -149,14 +164,8 @@ impl Sheet {
         profiles: &Profiles,
         icon: Option<Canvas>,
     ) -> Sheet {
-        let pages = vec![
-            schemes_page(icon).set_in(DialogFont::ShellDlg),
-            alarms_page(),
-            meter_page(power.limit.as_ref()),
-            advanced_page(),
-        ];
         let mut s = Sheet {
-            sheet: PropSheet::new(&tabs().each_ref().map(String::as_str), pages, CLIENT),
+            sheet: sheet_for(false, icon.clone(), power.limit.as_ref()),
             applied: settings.clone(),
             pending: settings.clone(),
             low_level: remembered(settings.battery_low, 10),
@@ -165,9 +174,35 @@ impl Sheet {
             profiles: profiles.clone(),
             profile: None,
             charging: false,
+            icon,
+            pane: false,
         };
         s.write();
         s
+    }
+
+    /// The client the sheet asks for at 100%: wider for the side pane and the page's scrollbar.
+    pub fn size(&self) -> (i32, i32) {
+        match self.pane {
+            true => self.sheet.size,
+            false => (CLIENT.0 + self.sheet.bar_room(), CLIENT.1),
+        }
+    }
+
+    /// Lay the sheet out with a side pane listing its pages (`pane`), or with tabs, keeping the
+    /// open page and what is pending.
+    pub fn restyle(&mut self, pane: bool) {
+        if self.pane == pane {
+            return;
+        }
+        self.pane = pane;
+        let open = self.sheet.tabs.open;
+        let awake = self.sheet.pages[TAB_SCHEMES].checked(KEEP_AWAKE);
+        self.sheet = sheet_for(pane, self.icon.clone(), self.power.limit.as_ref());
+        self.open_tab(open);
+        self.set_awake(awake.unwrap_or(false));
+        self.set_charging(self.charging);
+        self.write();
     }
 
     /// The file changed under us: take it as the new baseline, keeping what the user has not applied.
@@ -334,6 +369,13 @@ impl Sheet {
             self.sheet.set_apply_enabled(self.dirty());
             return;
         }
+        if let Some((name, ..)) = PLANS.iter().find(|p| p.1 == id) {
+            if checked(id) == Some(true) {
+                self.profile = (*name != self.profiles.active).then(|| name.to_string());
+            }
+            self.sheet.set_apply_enabled(self.dirty());
+            return;
+        }
         let p = &mut self.pending;
         match id {
             "ac_monitor" => {
@@ -494,6 +536,12 @@ impl Sheet {
         let selected = self.profiles.available.iter().position(|p| p == shown);
         page.set_combo("profile", selected.unwrap_or(0));
         page.set_enabled("profile", !labels.is_empty());
+        for (name, id, note) in PLANS {
+            let offered = self.profiles.available.iter().any(|p| p == name);
+            page.set_check(id, shown == name);
+            page.set_enabled(id, offered);
+            page.set_enabled(note, offered);
+        }
     }
 
     /// The power saver check follows the file; without the daemon it greys and the note says what to install.
@@ -650,6 +698,78 @@ fn picture(id: &'static str, x: i32, y: i32, px: i32, canvas: Option<Canvas>) ->
     )
 }
 
+/// The sheet with tabs, or with a side pane listing them (`pane`).
+fn sheet_for(pane: bool, icon: Option<Canvas>, limit: Option<&ChargeLimit>) -> PropSheet {
+    let schemes = match pane {
+        true => plans_page(),
+        false => schemes_page(icon),
+    };
+    let pages = vec![
+        schemes.set_in(DialogFont::ShellDlg),
+        alarms_page(),
+        meter_page(limit),
+        advanced_page(),
+    ];
+    let labels = tabs();
+    if !pane {
+        return PropSheet::new(&labels.each_ref().map(String::as_str), pages, CLIENT);
+    }
+    let rows = labels.each_ref().map(|l| pagelist::Item::Page(l.as_str()));
+    let heading = tr!("pane-heading");
+    PropSheet::with_list(&[(heading.as_str(), &rows[..])], pages, CLIENT)
+}
+
+fn plan_note(profile: &str) -> String {
+    match profile {
+        profiles::SAVER => tr!("plan-power-saver-note"),
+        "balanced" => tr!("plan-balanced-note"),
+        _ => tr!("plan-performance-note"),
+    }
+}
+
+/// Power Schemes on a settings page: the plans, then the timeouts and Keep Awake.
+fn plans_page() -> Form {
+    let mut items = vec![
+        lines(
+            "intro",
+            X,
+            48,
+            &[
+                &tr!("schemes-intro-1"),
+                &tr!("schemes-intro-2"),
+                &tr!("schemes-intro-3"),
+            ],
+        ),
+        group("schemes_g", 102, 112, &tr!("schemes-group")),
+    ];
+    for (k, (name, id, note)) in PLANS.into_iter().enumerate() {
+        let y = 120 + 30 * k as i32;
+        items.push(Item::radio(id, GX, y, &profiles::label(name), "plan"));
+        let x = GX + PLAN_NOTE_X;
+        items.push(Item::label_at(
+            note,
+            x,
+            y + 15,
+            GW - PLAN_NOTE_X,
+            &plan_note(name),
+        ));
+    }
+    items.extend([
+        group("settings_g", 226, 110, &tr!("settings-group")),
+        Item::label_at("col_ac", COL_AC, 242, COL_W, &tr!("column-ac")),
+        Item::label_at("col_bat", COL_BAT, 242, COL_W, &tr!("column-battery")),
+        Item::label_at("monitor_l", GX, 270, 110, &tr!("monitor-label")),
+        minutes_combo("ac_monitor", COL_AC, 266),
+        minutes_combo("bat_monitor", COL_BAT, 266),
+        Item::label_at("standby_l", GX, 302, 110, &tr!("standby-label")),
+        minutes_combo("ac_standby", COL_AC, 298),
+        minutes_combo("bat_standby", COL_BAT, 298),
+        Item::check(KEEP_AWAKE, X, 344, &tr!("keep-awake")),
+        Item::label_at("schemes_note", X, 368, W, &tr!("schemes-note")),
+    ]);
+    Form::new(items)
+}
+
 fn schemes_page(icon: Option<Canvas>) -> Form {
     let mut items = vec![
         picture("intro_icon", X, 48, ICON_PX, icon),
@@ -794,11 +914,15 @@ mod tests {
                 None,
             )
             .sheet;
+            let mut paned = sheet();
+            paned.restyle(true);
+            let plans = paned.sheet.pages.swap_remove(TAB_SCHEMES);
             s.tabs
                 .labels
                 .into_iter()
                 .zip(s.pages)
                 .chain(limited.tabs.labels.into_iter().zip(limited.pages))
+                .chain([("Plans".to_string(), plans)])
                 .collect()
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
@@ -993,6 +1117,72 @@ mod tests {
         assert_eq!(
             p.item("bat_standby").unwrap().rect,
             Rect::new(262, 246, 108, 21)
+        );
+    }
+
+    #[test]
+    fn the_plans_page_sits_inside_its_page_beside_the_pane() {
+        let mut s = sheet();
+        s.restyle(true);
+        let dx = s.sheet.list_advance();
+        assert!(dx > 0, "the pane pushes the pages over");
+        let page = &s.sheet.pages[TAB_SCHEMES];
+        for item in &page.items {
+            let r = item.rect;
+            assert!(
+                r.x >= 6 + dx && r.right() <= CLIENT.0 - 6 + dx,
+                "{}: {r:?}",
+                item.id
+            );
+            assert!(
+                r.y >= 28 && r.bottom() <= CLIENT.1 - 7,
+                "{}: {r:?}",
+                item.id
+            );
+        }
+        assert!(
+            page.item("profile").is_none(),
+            "the plans replace the combo"
+        );
+    }
+
+    /// On a settings page the profiles are plans: the active one's radio is on, a plan the daemon
+    /// does not offer greys with its note, a picked plan waits for Apply, and switching back to
+    /// tabs keeps the pick, the open page and Keep Awake.
+    #[test]
+    fn a_settings_page_picks_the_profile_from_its_plans() {
+        let mut p = profiles("balanced");
+        p.available.retain(|n| n != "performance");
+        let mut s = Sheet::new(&Settings::default(), &Power::default(), &p, None);
+        s.set_awake(true);
+        s.restyle(true);
+        assert!(s.sheet.list_mut().is_some(), "the tabs are a page list");
+        let page = &s.sheet.pages[TAB_SCHEMES];
+        assert_eq!(page.checked("plan_balanced"), Some(true));
+        assert_eq!(page.checked("plan_saver"), Some(false));
+        assert_eq!(page.checked(KEEP_AWAKE), Some(true), "Keep Awake survives");
+        let live = |id| match &page.item(id).unwrap().control {
+            Control::Radio { enabled, .. } | Control::Label { enabled, .. } => *enabled,
+            _ => unreachable!("{id} is a radio or a label"),
+        };
+        assert!(live("plan_saver") && live("plan_saver_note"));
+        assert!(!live("plan_performance"), "not offered, greyed");
+        assert!(!live("plan_performance_note"));
+        assert!(!s.dirty());
+
+        let page = &mut s.sheet.pages[TAB_SCHEMES];
+        page.set_check("plan_balanced", false);
+        page.set_check("plan_saver", true);
+        changed(&mut s, "plan_saver");
+        assert!(s.dirty(), "a picked plan waits for Apply");
+        s.open_tab(TAB_ALARMS);
+        s.restyle(false);
+        assert_eq!(s.sheet.tabs.open, TAB_ALARMS);
+        assert_eq!(profile_combo(&s).selected, 0, "the pick shows in the combo");
+        assert_eq!(s.sheet.pages[TAB_SCHEMES].checked(KEEP_AWAKE), Some(true));
+        assert_eq!(
+            s.event(propsheet::Event::Apply),
+            Outcome::Apply(Settings::default(), Some(profiles::SAVER.into()))
         );
     }
 

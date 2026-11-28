@@ -15,6 +15,7 @@ use crate::theme::{FontConfig, Theme};
 mod geometry;
 mod hover;
 mod lists;
+mod page;
 mod restore_defaults;
 mod scrolling;
 mod search;

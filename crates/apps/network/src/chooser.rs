@@ -452,19 +452,20 @@ impl Chooser {
         );
         form::draw(c, &ctx.text, &paint, &self.intro, false, px);
         let lay = tilelist::layout(&self.list, list_r, &ctx.theme.controls());
+        let paint = Paint {
+            s: 1,
+            ..ctx.theme.paint()
+        };
         tilelist::draw(
             c,
             &ctx.text,
-            &Paint {
-                s: 1,
-                ..ctx.theme.paint()
-            },
+            &paint,
             &self.list,
             &lay,
             px,
             |c, r, i, sel| match self.rows.get(i) {
-                Some(row) => draw_row(c, ctx, r, row, sel),
-                None => draw_hidden_row(c, ctx, r, sel),
+                Some(row) => draw_row(c, ctx, &paint, r, row, sel),
+                None => draw_hidden_row(c, ctx, &paint, r, sel),
             },
         );
         form::draw(
@@ -521,19 +522,13 @@ impl Chooser {
 
 /// A network's row in `r`: its two lines sit where a 100% row puts them, grown by the theme's
 /// text; the bars, the padlock and the star keep their size.
-pub fn draw_row(c: &mut Canvas, ctx: &Ctx, r: Rect, row: &NetRow, selected: bool) {
-    let cs = &ctx.theme.colors;
+pub fn draw_row(c: &mut Canvas, ctx: &Ctx, p: &Paint, r: Rect, row: &NetRow, selected: bool) {
     let px = ctx.theme.fonts.size_px;
     let u = ctx.theme.text;
     let (name_y, caption_y, line_h) = (r.y + u.len(NAME_Y), r.y + u.len(CAPTION_Y), u.len(LINE_H));
     let lift = (line_h - LINE_H) / 2;
     let greyed = row.security == nm::Security::Wep;
-    let ink = match (selected, greyed) {
-        (true, _) => cs.hilight_text,
-        (false, true) => cs.gray_text,
-        (false, false) => cs.window_text,
-    };
-    c.fill_rect(r, if selected { cs.hilight } else { cs.window });
+    let ink = tilelist::draw_ground(c, p, r, selected, greyed);
     let bars_x = r.right() - BARS_RIGHT - signalbars::WIDTH;
     signalbars::draw(
         c,
@@ -580,15 +575,9 @@ pub fn draw_row(c: &mut Canvas, ctx: &Ctx, r: Rect, row: &NetRow, selected: bool
 }
 
 /// The hidden-network row in `r`: one line where a network's name sits.
-fn draw_hidden_row(c: &mut Canvas, ctx: &Ctx, r: Rect, selected: bool) {
-    let cs = &ctx.theme.colors;
+fn draw_hidden_row(c: &mut Canvas, ctx: &Ctx, p: &Paint, r: Rect, selected: bool) {
     let u = ctx.theme.text;
-    let ink = if selected {
-        cs.hilight_text
-    } else {
-        cs.window_text
-    };
-    c.fill_rect(r, if selected { cs.hilight } else { cs.window });
+    let ink = tilelist::draw_ground(c, p, r, selected, false);
     let px = ctx.theme.fonts.size_px;
     let line = Rect::new(r.x + TEXT_X, r.y + u.len(NAME_Y), r.width, u.len(LINE_H));
     ctx.text.draw(

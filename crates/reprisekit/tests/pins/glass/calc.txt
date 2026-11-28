@@ -1,0 +1,56 @@
+Light CalcFace 1 b92d1217efc512bf
+Light CalcDisplay 1 dfa99f6ac63e87f4
+Light CalcDigit Normal 1 6b2b2781e4a4750a
+Light CalcDigit Hot 1 485d6854275f91ef
+Light CalcDigit Pressed 1 6822d9d3fd26004c
+Light CalcDigit Disabled 1 a7ae5dd86fab320e
+Light CalcOperator Normal 1 f829d4fd00a9cbdc
+Light CalcOperator Hot 1 485d6854275f91ef
+Light CalcOperator Pressed 1 6822d9d3fd26004c
+Light CalcOperator Disabled 1 a7ae5dd86fab320e
+Light CalcMemory Normal 1 f3a5804219fac6a3
+Light CalcMemory Hot 1 485d6854275f91ef
+Light CalcMemory Pressed 1 6822d9d3fd26004c
+Light CalcMemory Disabled 1 a7ae5dd86fab320e
+Light CalcFace 2 3b39bd44f042c0cd
+Light CalcDisplay 2 c988d9bef4f8f5d7
+Light CalcDigit Normal 2 1b9985df77892447
+Light CalcDigit Hot 2 426faacebd417a53
+Light CalcDigit Pressed 2 a03b8ac6b164001b
+Light CalcDigit Disabled 2 b667f621339c7e33
+Light CalcOperator Normal 2 37c786bf817ac227
+Light CalcOperator Hot 2 426faacebd417a53
+Light CalcOperator Pressed 2 a03b8ac6b164001b
+Light CalcOperator Disabled 2 b667f621339c7e33
+Light CalcMemory Normal 2 68046f008a296f77
+Light CalcMemory Hot 2 426faacebd417a53
+Light CalcMemory Pressed 2 a03b8ac6b164001b
+Light CalcMemory Disabled 2 b667f621339c7e33
+Dark CalcFace 1 97f4dcd4b5d82996
+Dark CalcDisplay 1 c83881e64081ebc1
+Dark CalcDigit Normal 1 c5f31b10caa2a0b3
+Dark CalcDigit Hot 1 ff865473bf71724e
+Dark CalcDigit Pressed 1 56c7a1c6c15a954c
+Dark CalcDigit Disabled 1 56f1d44b99e89e56
+Dark CalcOperator Normal 1 07db1990811581d9
+Dark CalcOperator Hot 1 ff865473bf71724e
+Dark CalcOperator Pressed 1 56c7a1c6c15a954c
+Dark CalcOperator Disabled 1 56f1d44b99e89e56
+Dark CalcMemory Normal 1 1aaa0d0251654777
+Dark CalcMemory Hot 1 ff865473bf71724e
+Dark CalcMemory Pressed 1 56c7a1c6c15a954c
+Dark CalcMemory Disabled 1 56f1d44b99e89e56
+Dark CalcFace 2 0394c5bcee6bdb1d
+Dark CalcDisplay 2 85ff457a912900cf
+Dark CalcDigit Normal 2 9802a3549481c3f7
+Dark CalcDigit Hot 2 234b353f52816817
+Dark CalcDigit Pressed 2 92c4d01ee8bbdb53
+Dark CalcDigit Disabled 2 44fde90ac49e9f2b
+Dark CalcOperator Normal 2 a8f56a2cbe2a9657
+Dark CalcOperator Hot 2 234b353f52816817
+Dark CalcOperator Pressed 2 92c4d01ee8bbdb53
+Dark CalcOperator Disabled 2 44fde90ac49e9f2b
+Dark CalcMemory Normal 2 604e138a97c9c717
+Dark CalcMemory Hot 2 234b353f52816817
+Dark CalcMemory Pressed 2 92c4d01ee8bbdb53
+Dark CalcMemory Disabled 2 44fde90ac49e9f2b

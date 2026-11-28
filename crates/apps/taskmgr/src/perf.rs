@@ -1010,7 +1010,7 @@ pub fn draw(t: &TaskMgr, c: &mut Canvas, ctx: &Ctx, lay: &Layout, p: &Paint) {
             caption: &d.figure,
             greyed: false,
         };
-        tilelist::draw_tile(c, &ctx.text, cs, r, &tile, sel, px, tl.text);
+        tilelist::draw_tile(c, &ctx.text, p, r, &tile, sel, px, tl.text);
     });
     if let Some(r) = lay.sensors
         && !t.perf.sensors.view.rows.is_empty()

@@ -71,6 +71,18 @@ impl Viewer {
         {
             return r;
         }
+        let tab = matches!(k.sym, keysym::TAB | keysym::ISO_LEFT_TAB);
+        if tab && !k.mods.ctrl && !k.mods.alt && self.glass(ctx) {
+            return self.tab(k.mods.shift || k.sym == keysym::ISO_LEFT_TAB, ctx);
+        }
+        let on_pane = match self.pane {
+            strip::Pane::Commands => self.command_key(&k, ctx),
+            strip::Pane::Strip => self.strip_key(&k, ctx),
+            strip::Pane::Picture => None,
+        };
+        if let Some(r) = on_pane {
+            return r;
+        }
         if k.sym == keysym::ESCAPE {
             return match (self.slide_due.is_some(), self.full) {
                 (_, true) => self.full_screen(false),
@@ -142,6 +154,7 @@ impl Viewer {
             self.alt_arm.interrupt();
         }
         let blay = self.bar_layout(ctx);
+        let menus = self.menu_shown(ctx);
         let (m, px) = (&ctx.theme, ctx.theme.fonts.size_px);
         let lay = self.view_layout(ctx);
         match p {
@@ -153,7 +166,8 @@ impl Viewer {
                 ..
             } => {
                 if !self.full {
-                    match self.bar.press(x, y, &blay, &ctx.text, m, px) {
+                    let on_menus = menus.then(|| self.bar.press(x, y, &blay, &ctx.text, m, px));
+                    match on_menus.unwrap_or(Action::Ignored) {
                         Action::Chosen { title, row, .. } => return self.command(title, row, ctx),
                         Action::Redraw => return Reply::redraw(),
                         Action::Passed => {
@@ -164,8 +178,14 @@ impl Viewer {
                         }
                         Action::Ignored => {}
                     }
+                    if let (Some(r), _) = self.command_pointer(&p, ctx) {
+                        return r;
+                    }
                     if let Some(r) = self.toolbar_press(x, y, ctx) {
                         return r;
+                    }
+                    if self.pane != strip::Pane::Picture {
+                        self.focus_pane(strip::Pane::Picture, false, ctx);
                     }
                     if let Some((bar, r)) = self.status(ctx)
                         && statusbar::hit_grip(&bar, r, x, y)
@@ -201,6 +221,9 @@ impl Viewer {
                 None => Reply::none(),
             },
             PointerInput::Release { x, y, button, .. } => {
+                if let (Some(r), _) = self.command_pointer(&p, ctx) {
+                    return r;
+                }
                 if button == BTN_LEFT
                     && let Some(r) = self.toolbar_release(x, y, ctx)
                 {
@@ -210,7 +233,7 @@ impl Viewer {
                 self.lit(lit, ctx)
             }
             PointerInput::Leave => {
-                let tools = self.toolbar_leave();
+                let tools = self.toolbar_leave() | self.command_leave();
                 let title = self.bar.leave();
                 let lit = self.view.leave() || title;
                 match tools {
@@ -219,16 +242,17 @@ impl Viewer {
                 }
             }
             PointerInput::Motion { x, y } => {
-                if !self.full && self.bar.open.is_some() {
+                if menus && self.bar.open.is_some() {
                     self.bar.motion(x, y, &blay, &ctx.text, m, px);
                     return Reply::redraw();
                 }
-                let title = !self.full && self.bar.hover(x, y, &blay);
+                let title = menus && self.bar.hover(x, y, &blay);
                 let dragging = self.view.dragging();
                 let (tools, tick) = match dragging {
                     true => (false, false),
                     false => self.toolbar_motion(x, y, ctx),
                 };
+                let tools = tools | (!dragging && self.command_pointer(&p, ctx).1);
                 let moved = self.tools.held.is_none() && self.view.motion(x, y, &lay);
                 let reply = match (dragging && moved) || tools {
                     true => Reply::redraw(),
@@ -284,6 +308,7 @@ impl Viewer {
         Some(match step {
             MenuStep::Chosen(row) => {
                 self.context = None;
+                self.command_menu_closed();
                 match row {
                     Some((t, r)) => self.command(t, r, ctx),
                     None => Reply::redraw(),
@@ -291,6 +316,7 @@ impl Viewer {
             }
             MenuStep::Closed => {
                 self.context = None;
+                self.command_menu_closed();
                 Reply::redraw()
             }
             MenuStep::Redraw => Reply::redraw(),
@@ -325,6 +351,7 @@ impl Viewer {
                 self.alt_arm.interrupt();
                 self.bar.close();
                 self.toolbar_leave();
+                self.command_leave();
                 self.ctrl = false;
                 Reply::redraw()
             }

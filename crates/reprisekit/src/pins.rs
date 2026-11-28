@@ -12,6 +12,15 @@ thread_local! {
     static UNFIT: RefCell<Option<Unfit>> = const { RefCell::new(None) };
 }
 
+/// FNV-1a over `c`'s device pixels, the hash a pin keeps.
+pub fn hash(c: &crate::raster::Canvas) -> u64 {
+    c.pixels.iter().fold(0xcbf2_9ce4_8422_2325, |h, &px| {
+        px.to_le_bytes()
+            .iter()
+            .fold(h, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
+    })
+}
+
 /// Per surface, how and text, each line cut short: how many times, and where the first was.
 type Unfit = BTreeMap<String, (u32, String)>;
 

@@ -33,6 +33,7 @@ use reprisekit::controls::msgbox::Fields;
 use reprisekit::controls::remotepassword;
 use reprisekit::controls::{form, propsheet};
 use reprisekit::look::Paint;
+use reprisekit::look::widgets::page;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::textedit::keysym;
@@ -1141,7 +1142,12 @@ impl App for AccountsApp {
     }
 
     fn initial_size(&self) -> (i32, i32) {
-        self.forms.text.size(users::CLIENT)
+        let forms = repriseapp::start_forms();
+        let client = match page::inks(&forms.paint()) {
+            Some(_) => users::PANE_CLIENT,
+            None => users::CLIENT,
+        };
+        forms.text.size(client)
     }
 
     fn children(&self) -> Vec<Child> {
@@ -1215,9 +1221,11 @@ impl App for AccountsApp {
         if self.forms.text != was {
             self.regrow();
         }
+        self.users
+            .restyle(page::inks(&self.forms.paint()).is_some());
         let mut reply = self.dispatch(win, ev, ctx);
         reply.quit |= self.closing && !self.working() && !self.error.is_shown();
-        let size = self.forms.text.size(users::CLIENT);
+        let size = self.forms.text.size(self.users.client());
         if reply.ask_size(&mut self.asked, size) {
             reply.redraw_all = true;
         }

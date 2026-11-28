@@ -12,6 +12,7 @@ mod model;
 use cleanup::{Cleanup, Msg};
 use model::{Line, SHARE};
 use repriseapp::asks::{Answer, Asks};
+use repriseapp::cmdbar::{self, Bar};
 use repriseapp::ctxmenu::{Popup, Step, item};
 use repriseapp::detailslist::{List, Press};
 use repriseapp::filedlg::{Driven, Host};
@@ -62,6 +63,7 @@ fn columns() -> [(String, i32, bool); 4] {
     ]
 }
 
+/// The buttons, or the command bar's commands: id, label and the button's width.
 fn button_rows() -> [(&'static str, String, i32); 6] {
     [
         ("back", tr!("back"), 75),
@@ -159,6 +161,8 @@ enum Act {
     Open(PathBuf),
     Explore(PathBuf),
     Trash(PathBuf),
+    /// A command folded into the command bar's », by its index in [`button_rows`].
+    Command(u32),
 }
 
 /// A Move to Recycle Bin's answer, from its thread.
@@ -175,6 +179,9 @@ struct DiskUsage {
     sort: (Sort, bool),
     list: List<Lines>,
     form: Form,
+    /// The command bar standing in for the buttons where the look draws one ([`DiskUsage::adopt`]).
+    cmdbar: Bar,
+    glass: bool,
     popup: Option<Popup<Act>>,
     confirm: Asks<PathBuf>,
     note: ErrorBox,
@@ -200,10 +207,12 @@ struct DiskUsage {
     cleaning: bool,
 }
 
-fn buttons() -> Vec<Item> {
+/// The window's form: the buttons, unless a command bar stands in for them, then the path and the
+/// status line.
+fn buttons(bar: bool) -> Vec<Item> {
     let mut x = MARGIN;
     let mut items = Vec::new();
-    for (id, label, w) in button_rows() {
+    for (id, label, w) in button_rows().into_iter().filter(|_| !bar) {
         items.push(Item::button(
             id,
             Rect::new(x, MARGIN, w, BUTTON_H),
@@ -235,7 +244,7 @@ impl DiskUsage {
         list.view.frame = true;
         list.view.rows.globs = reprisefs::apps::mime_globs();
         list.view.sort = Some(model::arrow(Sort::Size, false));
-        let mut form = Form::new(buttons());
+        let mut form = Form::new(buttons(false));
         form.set_focus(None);
         DiskUsage {
             scan: None,
@@ -246,6 +255,8 @@ impl DiskUsage {
             sort: (Sort::Size, false),
             list,
             form,
+            cmdbar: Bar::default(),
+            glass: false,
             popup: None,
             confirm: Asks::new(CONFIRM),
             note: ErrorBox::default(),
@@ -373,6 +384,73 @@ impl DiskUsage {
         self.form.set_enabled("back", !self.back.is_empty());
         self.form.set_enabled("up", self.at.parent().is_some());
         self.form.set_enabled("cleanup", !self.cleaning);
+        let live = |id: &str| match id {
+            "back" => !self.back.is_empty(),
+            "up" => self.at.parent().is_some(),
+            "cleanup" => !self.cleaning,
+            _ => true,
+        };
+        let commands = (button_rows().into_iter().enumerate())
+            .map(|(i, (id, label, _))| {
+                let label = if id == "back" {
+                    tr!("commandbar-back")
+                } else {
+                    label
+                };
+                (label, i as u32, live(id))
+            })
+            .collect();
+        self.cmdbar.set(commands);
+    }
+
+    /// Takes the buttons or the command bar, as `forms`'s look has it; a look switch rebuilds the
+    /// form.
+    fn adopt(&mut self, forms: &reprisekit::theme::Theme) {
+        let glass = cmdbar::shown(forms);
+        if glass == self.glass {
+            return;
+        }
+        self.glass = glass;
+        self.form = Form::new(buttons(glass));
+        self.form.set_focus(None);
+        self.cmdbar.blur();
+        self.sync();
+    }
+
+    fn bar_rect(&self, ctx: &Ctx) -> Rect {
+        Rect::new(0, 0, ctx.size.0, cmdbar::height(&ctx.forms()))
+    }
+
+    fn bar_layout(&self, ctx: &Ctx) -> reprisekit::controls::commandbar::Layout {
+        self.cmdbar
+            .layout(self.bar_rect(ctx), &ctx.forms(), &ctx.text)
+    }
+
+    /// What the command bar asked for.
+    fn bar_out(&mut self, out: cmdbar::Out, by_keyboard: bool, ctx: &Ctx) -> Reply {
+        match out {
+            cmdbar::Out::None | cmdbar::Out::Menu(..) => Reply::none(),
+            cmdbar::Out::Redraw => Reply::redraw(),
+            cmdbar::Out::Run(i) => self.command(i, ctx),
+            cmdbar::Out::More(under) => {
+                let rows = (self.cmdbar.folded(&self.bar_layout(ctx)).into_iter())
+                    .map(|(row, id)| (row, id.map(Act::Command)))
+                    .collect();
+                self.popup = Popup::open(rows, under.x, under.bottom(), ctx, by_keyboard);
+                if self.popup.is_none() {
+                    self.cmdbar.menu_closed();
+                }
+                Reply::redraw()
+            }
+        }
+    }
+
+    /// The command bar's command `i`, a button's id by its index.
+    fn command(&mut self, i: u32, ctx: &Ctx) -> Reply {
+        match button_rows().get(i as usize) {
+            Some(&(id, ..)) => self.button(id, ctx),
+            None => Reply::none(),
+        }
     }
 
     fn picked(&self) -> Option<&Line> {
@@ -392,7 +470,7 @@ impl DiskUsage {
         Rect::new(MARGIN, y, (w - 2 * MARGIN).max(0), (h - y - MARGIN).max(0))
     }
 
-    fn act(&mut self, act: Act) -> Reply {
+    fn act(&mut self, act: Act, ctx: &Ctx) -> Reply {
         match act {
             Act::Open(path) => {
                 self.go(path, true);
@@ -401,12 +479,13 @@ impl DiskUsage {
             }
             Act::Explore(path) => explore(&path),
             Act::Trash(path) => self.ask_trash(path),
+            Act::Command(i) => self.command(i, ctx),
         }
     }
 
-    fn open_picked(&mut self) -> Reply {
+    fn open_picked(&mut self, ctx: &Ctx) -> Reply {
         match (self.picked().filter(|l| l.opens()), self.picked_path()) {
-            (Some(_), Some(path)) => self.act(Act::Open(path)),
+            (Some(_), Some(path)) => self.act(Act::Open(path), ctx),
             (None, Some(path)) => explore(&path),
             _ => Reply::none(),
         }
@@ -492,7 +571,8 @@ impl DiskUsage {
         }
         self.cleanups += 1;
         let post = poster.clone();
-        let c = Cleanup::new(places.clone(), self.cleanups);
+        let banded = reprisekit::look::widgets::dialog_banded(&repriseapp::start_forms().paint());
+        let c = Cleanup::new(places.clone(), self.cleanups, banded);
         cleanup::count(places, self.cleanups, c.stop.clone(), move |m| post.post(m));
         self.cleanup = Some(c);
         Reply::redraw_all()
@@ -695,13 +775,15 @@ impl DiskUsage {
         Some(match step {
             Step::Chosen(act) => {
                 self.popup = None;
+                self.cmdbar.menu_closed();
                 match act {
-                    Some(a) => self.act(a),
+                    Some(a) => self.act(a, ctx),
                     None => Reply::redraw(),
                 }
             }
             Step::Closed => {
                 self.popup = None;
+                self.cmdbar.menu_closed();
                 Reply::redraw()
             }
             Step::Redraw => Reply::redraw(),
@@ -717,7 +799,7 @@ impl DiskUsage {
             keysym::LEFT if alt => self.button("back", ctx),
             keysym::UP if alt => self.button("up", ctx),
             keysym::F5 => self.button("refresh", ctx),
-            keysym::RETURN | keysym::KP_ENTER => self.open_picked(),
+            keysym::RETURN | keysym::KP_ENTER => self.open_picked(ctx),
             keysym::DELETE | keysym::KP_DELETE => match self.picked_path() {
                 Some(p) if self.picked().is_some_and(|l| l.kind != Kind::Mount) => {
                     self.ask_trash(p)
@@ -779,8 +861,9 @@ impl DiskUsage {
                     time,
                     double_ms: ctx.theme.metrics.double_click_ms,
                 };
+                self.cmdbar.blur();
                 match self.list.press(at, button, r, ctx) {
-                    Press::Activate(_) => self.open_picked(),
+                    Press::Activate(_) => self.open_picked(ctx),
                     Press::Row(_) if button == BTN_RIGHT => self.open_menu(x, y, ctx, false),
                     Press::None => Reply::none(),
                     _ => Reply::redraw(),
@@ -812,6 +895,7 @@ impl DiskUsage {
         if let Some(reply) = self.popup_event(&ev, ctx) {
             return reply;
         }
+        let mut bar_lit = false;
         match &ev {
             Event::Wake => return self.wake(),
             Event::CloseRequest => {
@@ -827,11 +911,23 @@ impl DiskUsage {
                 return Reply::redraw();
             }
             Event::Key(k) => {
+                if self.glass
+                    && let Some(out) = self.cmdbar.window_key(k, &self.bar_layout(ctx))
+                {
+                    return self.bar_out(out, true, ctx);
+                }
                 if let Some(reply) = self.key(k, ctx) {
                     return reply;
                 }
             }
             Event::Pointer(p) => {
+                if self.glass {
+                    let (out, lit) = self.cmdbar.window_pointer(p, &self.bar_layout(ctx));
+                    if let Some(out) = out {
+                        return self.bar_out(out, false, ctx);
+                    }
+                    bar_lit = lit;
+                }
                 if let Some(reply) = self.list_pointer(p, ctx) {
                     return reply;
                 }
@@ -840,13 +936,14 @@ impl DiskUsage {
         }
         // The list follows every motion, release and leave, and the form sees them too: a press
         // on one of its buttons acts on the release, and only while the pointer is still on it.
-        let lit = match &ev {
-            Event::Pointer(p) => {
-                let r = self.list_rect(ctx);
-                self.list.follow_pointer(p, r, ctx).redraw
-            }
-            _ => false,
-        };
+        let lit = bar_lit
+            || match &ev {
+                Event::Pointer(p) => {
+                    let r = self.list_rect(ctx);
+                    self.list.follow_pointer(p, r, ctx).redraw
+                }
+                _ => false,
+            };
         match repriseapp::keys::form_input(&mut self.form, &ev, ctx) {
             Some(form::Event::Pressed(id)) => self.button(id, ctx),
             Some(form::Event::None) | None if !lit => Reply::none(),
@@ -896,6 +993,10 @@ impl DiskUsage {
             ..forms.paint()
         };
         form::draw(c, &ctx.text, &paint, &self.form, true, forms.fonts.size_px);
+        if self.glass {
+            let l = self.bar_layout(ctx);
+            self.cmdbar.draw(c, &ctx.text, &forms, &l);
+        }
         self.list.draw(c, self.list_rect(ctx), ctx);
         if let Some(p) = &self.popup {
             p.draw(c, ctx);
@@ -948,7 +1049,7 @@ impl App for DiskUsage {
             out.push(repriseapp::Child {
                 id: CLEANUP,
                 title: tr!("cleanup-title"),
-                size: forms.text.size(cleanup::client(c.parts.len())),
+                size: forms.text.size(cleanup::client(c.parts.len(), c.banded)),
                 fixed: true,
                 modal: true,
             });
@@ -972,6 +1073,7 @@ impl App for DiskUsage {
 
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         self.load_icons(ctx);
+        self.adopt(&ctx.forms());
         let reply = match win {
             w if self.confirm.owns(w) => self.confirm_event(w, ev, ctx),
             w if self.note.owns(w) => self.note.event(w, &ev, &ctx.text, &ctx.forms()),
@@ -993,6 +1095,7 @@ impl App for DiskUsage {
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
         let forms = ctx.forms();
+        self.adopt(&forms);
         match win {
             w if self.confirm.owns(w) => self.confirm.draw(c, &forms, &ctx.text),
             w if self.note.owns(w) => self.note.draw(c, &forms, &ctx.text),
@@ -1066,12 +1169,19 @@ impl repriseapp::Extended for DiskUsage {
                 }
             }
             _ => {
+                self.adopt(&forms);
+                let bar = (self.glass)
+                    .then(|| {
+                        let l = self.bar_layout(ctx);
+                        self.cmdbar.access(&l, tree, ACCESS_ROOT)
+                    })
+                    .flatten();
                 let focus = self
                     .form
                     .access(tree, ACCESS_ROOT, &ctx.text, forms.fonts.size_px);
                 let lay = self.list.layout(self.list_rect(ctx), ctx);
                 let list = self.list.view.access(&lay, tree, ACCESS_ROOT, "usage");
-                tree.set_focus(focus.unwrap_or(list));
+                tree.set_focus(bar.or(focus).unwrap_or(list));
             }
         }
     }

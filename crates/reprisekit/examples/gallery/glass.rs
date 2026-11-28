@@ -47,6 +47,7 @@ pub fn render_glass() -> Canvas {
         render_glass_materials(reprisekit::glass::Mode::Light),
         render_glass_square_frames(),
         render_glass_client_glass(&theme),
+        render_glass_menu_bands(&theme),
         render_glass_toolbar_on_glass(&theme),
         render_glass_peek_sheet(&theme),
         render_glass_opaque_max(),
@@ -76,6 +77,7 @@ pub fn render_glass_dark() -> Canvas {
     let parts = [
         render_glass_dark_captions(&theme),
         render_glass_client_glass(&theme),
+        render_glass_menu_bands(&theme),
         render_glass_toolbar_on_glass(&theme),
         render_glass_dark_bar(&theme),
         render_glass_choices(&theme),
@@ -629,8 +631,8 @@ fn render_glass_dark_captions(theme: &Theme) -> Canvas {
 }
 
 /// Two Glass windows over the stripes and a white window, the focused one first, 950x110, each
-/// with a menu bar across its client's top: the bar clear over the frame's glass, its titles
-/// glowing, the client below.
+/// with Explorer's menu bar across its client's top: the bar clear over the frame's glass, its
+/// titles glowing, the client below.
 fn render_glass_client_glass(theme: &Theme) -> Canvas {
     use reprisekit::controls::menubar::Bar;
     let text = TextRenderer::load(&FontConfig::default());
@@ -661,7 +663,10 @@ fn render_glass_client_glass(theme: &Theme) -> Canvas {
             client.bounds(),
             &theme.controls(),
         );
-        bar.draw(&mut client, &text, &themed, &lay);
+        client.clear_rect(lay.bar);
+        bar.draw_titles_on_glass(&mut client, &text, &themed, &lay);
+        look::glow_on_glass(&mut client, &themed, lay.bar);
+        client.report_glass_top(lay.bar.bottom());
         let g = g.with_glass_top(client.take_glass_top());
         let st = FrameState {
             title: "Documents",
@@ -678,6 +683,68 @@ fn render_glass_client_glass(theme: &Theme) -> Canvas {
         look::draw_client_glass(&mut f, &themed, band, g.client.height, false);
         f.blit_over(g.client.x, g.client.y, &client);
         c.blit_over(15 + 470 * i as i32, 10, &f);
+    }
+    c
+}
+
+/// A program's menu bar in four Glass windows over the stripes and a white window, 950x110: a
+/// pale band inside the client under the frame's glass, focused at rest, with Edit hot and with
+/// View open, then unfocused at rest.
+fn render_glass_menu_bands(theme: &Theme) -> Canvas {
+    use reprisekit::controls::menubar::{self, Title};
+    let text = TextRenderer::load(&FontConfig::default());
+    let style = theme.look.style().unwrap();
+    let caption_text = TextRenderer::load(&style.caption_text.font());
+    let mut c = blurred_stripes(950, 110);
+    c.fill_rect(Rect::new(475, 0, 475, 110), Color::rgb(0xFF, 0xFF, 0xFF));
+    let titles: Vec<Title> = ["&File", "&Edit", "&View", "&Help"]
+        .into_iter()
+        .map(Title::new)
+        .collect();
+    let states = [
+        (true, None, None),
+        (true, None, Some(1)),
+        (true, Some(2), None),
+        (false, None, None),
+    ];
+    for (i, (active, open, hot)) in states.into_iter().enumerate() {
+        let g = FrameGeometry::layout(&theme.metrics, 220, 50, false, Chrome::WINDOW);
+        let themed = Theme {
+            active,
+            access_keys: false,
+            ..theme.clone()
+        };
+        let mut client = Canvas::new(g.client.width as u32, g.client.height as u32);
+        client.fill_rect(client.bounds(), theme.colors.window);
+        let cm = theme.controls();
+        let px = theme.fonts.size_px;
+        let lay = menubar::Layout::compute(&text, px, client.bounds(), &titles, &cm.menubar.plain);
+        let p = themed.paint();
+        menubar::draw(
+            &mut client,
+            &text,
+            &p,
+            &lay,
+            &titles,
+            open,
+            hot,
+            false,
+            false,
+            px,
+        );
+        let st = FrameState {
+            title: "Notes",
+            active,
+            maximized: false,
+            pressed: None,
+            glow: Glow::lit(None),
+            icon: None,
+            tabbed: false,
+        };
+        let mut f = Canvas::new(g.total.0 as u32, g.total.1 as u32);
+        look::draw_frame(&mut f, theme, &text, &caption_text, &g, &st);
+        f.blit_over(g.client.x, g.client.y, &client);
+        c.blit_over(10 + 235 * i as i32, 10, &f);
     }
     c
 }
@@ -1109,4 +1176,102 @@ fn render_glass_opaque_max() -> Canvas {
         c.blit_canvas(0, 180 + 60 * i as i32, &bar);
     }
     c
+}
+
+/// Glass's dialogs at scale `n`, light over dark, 950x780: an interior wizard page and a
+/// Yes/No/Cancel box, each with its buttons on the band under the content, and a tile list with
+/// its second row selected in the item box.
+pub fn render_glass_dialogs(n: i32) -> Canvas {
+    use reprisekit::controls::tilelist::{self, Entry, TILE_H, Tile, TileList};
+    use reprisekit::controls::{form, msgbox, wizard};
+    use reprisekit::glass::{Mode, Settings};
+    use reprisekit::look::Paint;
+    let text = TextRenderer::load(&FontConfig::default());
+    let row_h = 390;
+    let mut all = Canvas::with_scale(950, 2 * row_h as u32, n);
+    for (k, mode) in [Mode::Light, Mode::Dark].into_iter().enumerate() {
+        let g = Settings {
+            mode,
+            ..Settings::default()
+        };
+        let theme = cued(interfaces::theme_with(
+            Interface::Glass,
+            reprisekit::blue::Variant::default(),
+            false,
+            &g,
+        ))
+        .scaled(n);
+        let (p, px, cs) = (
+            Paint {
+                s: 1,
+                ..theme.paint()
+            },
+            theme.fonts.size_px,
+            &theme.colors,
+        );
+        let y0 = k as i32 * row_h;
+        all.fill_rect(Rect::new(0, y0, 950, row_h), cs.background);
+
+        let wiz = wizard::Wizard::new(
+            wizard::Style::Interior {
+                title: "Searching for devices".into(),
+                subtitle: "This may take a moment.".into(),
+                icon: None,
+            },
+            vec![],
+            false,
+            false,
+        );
+        let (cw, ch) = wizard::CLIENT;
+        let mut c = Canvas::with_scale(cw as u32, ch as u32, n);
+        wizard::draw(&mut c, &text, &p, &wiz, true, px);
+        all.blit_canvas(10, y0 + 10, &c);
+
+        let f = msgbox::Fields {
+            text: "Do you want to save the changes to Untitled?".into(),
+            icon: None,
+            buttons: vec!["&Yes".into(), "&No".into(), "Cancel".into()],
+            default: 0,
+            min_text_h: None,
+            min_w: 0,
+            max_w: 0,
+        };
+        let (w, h) = msgbox::client(&f, &text, px, theme.text);
+        let mut c = Canvas::with_scale(w as u32, h as u32, n);
+        c.fill_rect(c.bounds(), cs.button_face);
+        let built = msgbox::form(&f, &text, px, theme.text);
+        form::draw(&mut c, &text, &p, &built, true, px);
+        all.blit_canvas(520, y0 + 10, &c);
+
+        let mut list = TileList::new(TILE_H);
+        list.entries = vec![
+            Entry::Header("Paired".into()),
+            Entry::Row(0),
+            Entry::Row(1),
+            Entry::Row(2),
+        ];
+        list.select_row(Some(1));
+        let rows = [
+            ("Headphones", "Connected"),
+            ("Keyboard", "Paired"),
+            ("Phone", "Not connected"),
+        ];
+        let r = Rect::new(4, 4, 300, 3 * TILE_H + 31 + 4);
+        let mut c = Canvas::with_scale(308, r.height as u32 + 8, n);
+        c.fill_rect(c.bounds(), cs.button_face);
+        let lay = tilelist::layout(&list, r, &theme.look.controls_at_100());
+        tilelist::draw(&mut c, &text, &p, &list, &lay, px, |c, rr, i, sel| {
+            let (title, caption) = rows[i];
+            let tile = Tile {
+                icon: None,
+                title,
+                tag: "",
+                caption,
+                greyed: i == 2,
+            };
+            tilelist::draw_tile(c, &text, &p, rr, &tile, sel, px, lay.text);
+        });
+        all.blit_canvas(520, y0 + 140, &c);
+    }
+    all
 }

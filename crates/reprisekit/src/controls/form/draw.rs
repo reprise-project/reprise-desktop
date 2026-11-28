@@ -16,10 +16,10 @@ use crate::controls::treeview;
 use crate::controls::updown;
 use crate::look::Paint;
 use crate::look::widgets::{
-    draw_button, draw_checkbox_state, draw_checkbox_state_disabled, draw_disabled_field,
-    draw_disabled_label, draw_edit_field, draw_edit_text, draw_edit_text_dropping, draw_group_box,
-    draw_link, draw_progress, draw_radio, draw_radio_disabled, draw_trackbar, draw_well,
-    group_label_ink,
+    draw_button, draw_calc_key, draw_checkbox_state, draw_checkbox_state_disabled,
+    draw_disabled_field, draw_disabled_label, draw_edit_field, draw_edit_text,
+    draw_edit_text_dropping, draw_group_box, draw_link, draw_progress, draw_radio,
+    draw_radio_disabled, draw_trackbar, draw_well, group_label_ink, page,
 };
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, EdgeStyle, Rect};
@@ -132,6 +132,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
     form.measure_lists(c, text, px, s);
     form.lay_out_notes(text, s, px);
     form.rendered.ellipsized.borrow_mut().clear();
+    let p = &form.draw_band(c, p);
     let cm = form.controls();
     let grow = p.text;
     let text = text.dialog(form.font);
@@ -216,8 +217,12 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
                 let lx = r.x + (grow.len(10) - text.lead()) * s;
                 let lr = Rect::new(lx, r.y - grow.len(5) * s, lw, grow.len(LINE_H) * s);
                 let lr = text.ink_box(lr, label, false, px, c.scale());
-                draw_group_box(c, text, p, r, lr, label, px);
+                match page::inks(p).filter(|_| form.sections) {
+                    Some(inks) => page::draw_section(c, text, p, &inks, r, lr, label, px),
+                    None => draw_group_box(c, text, p, r, lr, label, px),
+                }
             }
+            Control::Separator if form.under_rule(p, placed) => {}
             Control::Separator => c.etched_divider_t(r.x, r.right() - s, r.y, cs, s),
             Control::Rule => c.fill_rect(r, cs.button_shadow),
             Control::Blank => p.fill_back(c, r),
@@ -379,24 +384,27 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
                 } else {
                     *default
                 };
-                draw_button(
-                    c,
-                    text,
-                    p,
-                    r,
-                    label,
-                    ring,
-                    form.pointer.of((i, Light::Body)),
-                    *enabled,
-                    cue,
-                    px,
-                );
+                let ptr = form.pointer.of((i, Light::Body));
+                match it.calc_key {
+                    Some(key) => {
+                        draw_calc_key(c, text, p, r, label, key, ring, ptr, *enabled, cue, px);
+                    }
+                    None => draw_button(c, text, p, r, label, ring, ptr, *enabled, cue, px),
+                }
             }
-            Control::Link { label, enabled } => {
+            Control::Link {
+                label,
+                enabled,
+                task,
+            } => {
                 let r = at_ink(r);
                 let shown = text.ellipsize(label, r.width, false, px);
                 let r = text.ink_box(r, &shown, false, px, c.scale());
-                if *enabled {
+                if let Some(inks) = page::inks(p) {
+                    let hot = *enabled && form.pointer.of((i, Light::Body)) != Interaction::Idle;
+                    let ink = page::link_ink(&inks, *task, *enabled, hot, cs.gray_text);
+                    page::draw_link(c, text, s, r, &shown, ink, hot, px);
+                } else if *enabled {
                     draw_link(c, text, p, r, &shown, true, px);
                 } else {
                     text.draw(c, r, &shown, false, cs.gray_text, Align::Left, px);

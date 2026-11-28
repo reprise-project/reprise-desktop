@@ -335,7 +335,7 @@ pub fn system_size(s: &System) -> (i32, i32) {
 /// Build the system view over its [`system_size`] for text at `px` (its 100% size) grown by
 /// `u`. A line too long for its column at that size ends in an ellipsis.
 pub fn system_form(s: &System, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
-    let (w, _) = system_size(s);
+    let (w, h) = system_size(s);
     let mut items = vec![Item::picture(
         "banner",
         Rect::new(0, BANNER_Y, w, BANNER_H),
@@ -402,6 +402,7 @@ pub fn system_form(s: &System, text: &TextRenderer, px: u32, u: TextUnits) -> Fo
     ));
     let mut form = Form::new(items);
     form.focus_id(OK);
+    form.band = Some(Rect::new(0, sep, w, h - sep));
     form
 }
 

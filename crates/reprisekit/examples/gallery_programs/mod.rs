@@ -42,8 +42,45 @@ fn fed(mode: Mode, keys: &str) -> Calc {
     calc
 }
 
+/// The key sampler's width: one key per state.
+const KEYS_W: i32 = 4 * 46;
+
+/// Each tint's key at rest, under the pointer, held and greyed, on the look's calculator face.
+fn calc_keys(
+    c: &mut Canvas,
+    text: &TextRenderer,
+    p: &reprisekit::look::Paint,
+    (x, y): (i32, i32),
+    h: i32,
+    px: u32,
+) {
+    use reprisekit::look::widgets::{CalcKey, Interaction, draw_calc_face, draw_calc_key};
+    let s = p.s;
+    c.fill_rect(Rect::new(x, y, KEYS_W, h).scaled(s), p.cs.button_face);
+    draw_calc_face(c, p, Rect::new(x, y, KEYS_W, h).scaled(s));
+    let states = [
+        (Interaction::Idle, true),
+        (Interaction::Hot, true),
+        (Interaction::Pressed, true),
+        (Interaction::Idle, false),
+    ];
+    for (row, (key, label)) in [
+        (CalcKey::Digit, "7"),
+        (CalcKey::Operator, "+"),
+        (CalcKey::Memory, "MS"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for (col, (ptr, enabled)) in states.into_iter().enumerate() {
+            let r = Rect::new(x + 6 + col as i32 * 44, y + 8 + row as i32 * 34, 38, 28).scaled(s);
+            draw_calc_key(c, text, p, r, label, key, false, ptr, enabled, false, px);
+        }
+    }
+}
+
 /// Each look's row: Standard with an operation in progress and the memory set, Scientific
-/// with its history.
+/// with its history, and the key sampler.
 pub fn calculator(s: i32) -> Canvas {
     let mut standard = fed(Mode::Standard, "1250*3+");
     standard.input(Input::MemStore);
@@ -56,7 +93,7 @@ pub fn calculator(s: i32) -> Canvas {
         .collect();
     let ch = calculator::client(Mode::Standard, false).1;
     let looks = looks();
-    let w = label_w + widths.iter().map(|w| w + 10).sum::<i32>();
+    let w = label_w + widths.iter().map(|w| w + 10).sum::<i32>() + KEYS_W;
     let h = looks.len() as i32 * (ch + 10);
     let mut c = super::blurred_stripes(w * s, h * s);
     let head = TextRenderer::load(&FontConfig::default());
@@ -83,6 +120,7 @@ pub fn calculator(s: i32) -> Canvas {
             c.blit_canvas(x * s, y * s, &d);
             x += cw + 10;
         }
+        calc_keys(&mut c, &text, &p, (x, y), ch, theme.fonts.size_px);
     }
     c
 }

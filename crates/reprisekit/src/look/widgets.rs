@@ -21,6 +21,7 @@ pub use crate::pointer::{Interaction, Lit};
 pub mod explorerbar;
 pub mod header;
 pub mod item;
+pub mod page;
 pub mod placesbar;
 pub mod rebar;
 pub mod statusbar;
@@ -74,6 +75,81 @@ pub fn draw_button(
         return;
     }
     classic::widgets::draw_button(c, text, p, r, label, default, pushed, enabled, focus, px)
+}
+
+/// What a calculator key does, which picks its tint in a look that tints them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CalcKey {
+    Digit,
+    Operator,
+    Memory,
+}
+
+/// A calculator key: the look's key part for `key`, a digit's label a quarter larger, else a
+/// push button drawn as [`draw_button`] draws it. The key part has no default frame.
+#[expect(clippy::too_many_arguments)]
+pub fn draw_calc_key(
+    c: &mut Canvas,
+    text: &TextRenderer,
+    p: &Paint,
+    r: Rect,
+    label: &str,
+    key: CalcKey,
+    default: bool,
+    ptr: Interaction,
+    enabled: bool,
+    focus: bool,
+    px: u32,
+) {
+    let part = match key {
+        CalcKey::Digit => Part::CalcDigit,
+        CalcKey::Operator => Part::CalcOperator,
+        CalcKey::Memory => Part::CalcMemory,
+    };
+    let focus = focus && enabled;
+    if let Some(st) = p.look.style()
+        && styled::button::draw_part_button(
+            st,
+            part,
+            c,
+            text,
+            p,
+            r,
+            &p.label(label),
+            default && p.active,
+            ptr,
+            enabled,
+            focus,
+            if key == CalcKey::Digit {
+                px + px / 4
+            } else {
+                px
+            },
+        )
+    {
+        return;
+    }
+    draw_button(c, text, p, r, label, default, ptr, enabled, focus, px);
+}
+
+/// A calculator's face over `r`, in a look that draws one; the host's face colour stays otherwise.
+pub fn draw_calc_face(c: &mut Canvas, p: &Paint, r: Rect) {
+    if let Some(st) = p.look.style() {
+        st.draw(c, r, Part::CalcFace, State::Normal, p.s);
+    }
+}
+
+/// A calculator's display: the look's display part, else a field on the window colour.
+pub fn draw_calc_display(c: &mut Canvas, p: &Paint, r: Rect) {
+    match p.look.style() {
+        Some(st) if st.part(Part::CalcDisplay).is_some() => {
+            st.draw(c, r, Part::CalcDisplay, State::Normal, p.s);
+        }
+        _ => {
+            c.fill_rect(r, p.cs.window);
+            draw_field_frame(c, p, r, p.cs.window);
+        }
+    }
 }
 
 /// A push button's face with nothing on it, for a control that draws its own
@@ -916,6 +992,39 @@ pub fn draw_page(c: &mut Canvas, p: &Paint, page: Rect) {
         return;
     }
     classic::widgets::draw_page(c, p, page)
+}
+
+/// Whether `p`'s look splits a dialog into content over a button band ([`draw_dialog_band`]).
+pub fn dialog_banded(p: &Paint) -> bool {
+    p.look.style().is_some_and(|st| st.dialog_band.is_some())
+}
+
+/// A dialog's `client` (device px) split at row `band_y` under a look with a button band: the
+/// content above in the window colour, the rule on row `band_y`, and below it the face the host
+/// filled. Returns the paint the dialog's controls draw with, whose backdrop is the content;
+/// under a look without a band this draws nothing and returns `p`.
+pub fn draw_dialog_band<'a>(c: &mut Canvas, p: &Paint<'a>, client: Rect, band_y: i32) -> Paint<'a> {
+    let Some(rule) = p.look.style().and_then(|st| st.dialog_band) else {
+        return *p;
+    };
+    let content = Rect::new(client.x, client.y, client.width, band_y - client.y);
+    c.fill_rect(content, p.cs.window);
+    c.fill_rect(Rect::new(client.x, band_y, client.width, p.s), rule);
+    p.on_content(content)
+}
+
+/// The paint [`draw_dialog_band`] returns, without drawing: for a control redrawn alone over
+/// the content.
+pub fn on_dialog_content<'a>(p: &Paint<'a>, client: Rect, band_y: i32) -> Paint<'a> {
+    match dialog_banded(p) {
+        true => p.on_content(Rect::new(
+            client.x,
+            client.y,
+            client.width,
+            band_y - client.y,
+        )),
+        false => *p,
+    }
 }
 
 pub fn draw_progress(c: &mut Canvas, p: &Paint, r: Rect, fraction: f64, enabled: bool) {

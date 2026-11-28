@@ -559,9 +559,8 @@ impl AddWizard {
     }
 
     pub fn draw(&self, c: &mut Canvas, ctx: &Ctx, icons: &Icons) {
-        let cs = &ctx.theme.colors;
         let forms = ctx.forms();
-        wizard::draw(
+        let back = wizard::draw(
             c,
             &ctx.text,
             &Paint {
@@ -571,19 +570,22 @@ impl AddWizard {
             &self.page,
             true,
             forms.fonts.size_px,
-        );
+        )
+        .back;
         if self.step != Step::Search {
             return;
         }
         let px = ctx.theme.fonts.size_px;
         let lay = tilelist::layout(&self.list, self.list_rect(), &ctx.theme.controls());
+        let paint = Paint {
+            s: 1,
+            back,
+            ..ctx.theme.paint()
+        };
         tilelist::draw(
             c,
             &ctx.text,
-            &Paint {
-                s: 1,
-                ..ctx.theme.paint()
-            },
+            &paint,
             &self.list,
             &lay,
             px,
@@ -597,7 +599,7 @@ impl AddWizard {
                     caption: &d.kind.name(),
                     greyed: false,
                 };
-                tilelist::draw_tile(c, &ctx.text, cs, r, &tile, sel, px, lay.text);
+                tilelist::draw_tile(c, &ctx.text, &paint, r, &tile, sel, px, lay.text);
             },
         );
     }

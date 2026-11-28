@@ -9,6 +9,7 @@ use crate::controls::scrollbar::{ArrowRepeat, ThumbDrag, held};
 use crate::controls::tabstrip::TabStrip;
 use crate::look::Paint;
 use crate::look::widgets::item::{self, Mark};
+use crate::look::widgets::page;
 use crate::look::widgets::{draw_field_frame, draw_focus_ring, draw_scrollbar, group_label_ink};
 use crate::pointer::{Axis, Interaction, Pointer, ScrollHit};
 use crate::raster::{Canvas, Rect};
@@ -83,6 +84,8 @@ pub struct PageList {
     pub drag: ThumbDrag,
     pub bars: Pointer<ScrollHit>,
     repeat: ArrowRepeat,
+    /// The page or link under the pointer, which a look with page inks underlines.
+    pub hot: Option<Pick>,
 }
 
 impl PageList {
@@ -120,7 +123,13 @@ impl PageList {
             drag: ThumbDrag::default(),
             bars: Pointer::new(),
             repeat: ArrowRepeat::default(),
+            hot: None,
         }
+    }
+
+    /// The pointer is over `pick` (None: off every row). True when the lit row changed.
+    pub fn hover(&mut self, pick: Option<Pick>) -> bool {
+        std::mem::replace(&mut self.hot, pick) != pick
     }
 
     /// Scroll by `dy` px, held to the rows' range. True when the rows
@@ -450,9 +459,12 @@ pub fn draw(
     px: u32,
 ) {
     let Paint { cs, s, .. } = *p;
+    let inks = page::inks(p);
     let frame = lay.frame.scaled(s);
-    c.fill_rect(frame, cs.window);
-    draw_field_frame(c, p, frame, cs.window);
+    if inks.is_none() {
+        c.fill_rect(frame, cs.window);
+        draw_field_frame(c, p, frame, cs.window);
+    }
     if let Some(sb) = lay.scrollbar {
         let (visible, total) = (lay.inner.height as usize, lay.total as usize);
         let top = lay.top as usize;
@@ -468,26 +480,23 @@ pub fn draw(
             }
             if let Row::Heading(h) = row {
                 let tr = Rect::new(r.x + HEADING_X * s, r.y, r.width - HEADING_X * s, r.height);
-                text.draw(c, tr, h, true, group_label_ink(p), Align::Left, px);
+                match inks {
+                    Some(inks) => text.draw(c, tr, h, false, inks.detail, Align::Left, px),
+                    None => text.draw(c, tr, h, true, group_label_ink(p), Align::Left, px),
+                }
                 continue;
             }
             let Some((label, enabled)) = row_text(list, strip, row) else {
                 continue;
             };
             let selected = pick_of(row) == Some(current);
-            draw_item_row(
-                c,
-                text,
-                p,
-                &label,
+            let row = Shown {
+                label: &label,
                 enabled,
                 selected,
-                r,
-                &inner,
-                strip.focused,
-                cues,
-                px,
-            );
+                hot: list.hot.is_some() && pick_of(row) == list.hot,
+            };
+            draw_item_row(c, text, p, row, r, &inner, strip.focused, cues, px);
         }
     });
 }
@@ -527,14 +536,23 @@ fn row_text(list: &PageList, strip: &TabStrip, row: &Row) -> Option<(String, boo
     }
 }
 
+/// A page or link row as drawn: its text, whether it is live, open and under the pointer.
+struct Shown<'a> {
+    label: &'a str,
+    enabled: bool,
+    selected: bool,
+    hot: bool,
+}
+
+/// A page or link row. Under a look with page inks the rows are task links: the open page stands
+/// in the look's item box, darker while the list has the keyboard, and the others underline under
+/// the pointer.
 #[expect(clippy::too_many_arguments)]
 fn draw_item_row(
     c: &mut Canvas,
     text: &TextRenderer,
     p: &Paint,
-    label: &str,
-    enabled: bool,
-    selected: bool,
+    row: Shown,
     r: Rect,
     inner: &Rect,
     focused: bool,
@@ -542,8 +560,33 @@ fn draw_item_row(
     px: u32,
 ) {
     let Paint { cs, s, .. } = *p;
+    let Shown {
+        label,
+        enabled,
+        selected,
+        hot,
+    } = row;
     let tx = r.x + PAGE_X * s;
     let tr = Rect::new(tx, r.y, r.right() - tx, r.height);
+    if let Some(inks) = page::inks(p) {
+        let hot = hot && enabled && !selected;
+        if selected {
+            let mark = Mark {
+                selected: true,
+                lead: focused,
+                ..Mark::default()
+            };
+            item::draw_item(
+                c,
+                p,
+                Rect::new(r.x + s, r.y, r.width - 2 * s, r.height),
+                mark,
+            );
+        }
+        let ink = page::link_ink(&inks, true, enabled, hot, cs.gray_text);
+        page::draw_link(c, text, s, tr, label, ink, hot, px);
+        return;
+    }
     if !selected {
         let ink = if enabled {
             cs.button_text
@@ -788,7 +831,7 @@ mod tests {
     /// 1 px in from the list's sides, darker while the list has the
     /// focus, its name staying black.
     #[test]
-    fn a_glass_open_page_stands_in_the_item_box() {
+    fn a_glass_open_page_stands_in_the_item_box_on_the_pane() {
         let text = TextRenderer::load(&FontConfig::default());
         let list = PageList::new(GROUPS);
         let lay = layout(&list, FRAME, &ControlMetrics::CLASSIC);
@@ -815,10 +858,15 @@ mod tests {
             );
             let x = row.x + 40;
             assert_eq!(c.get(x, row.y), outline, "focused {focused}: the outline");
-            assert_eq!(c.get(lay.inner.x, row.y + 8), cs.window.argb(), "1 px in");
-            let black = (row.y..row.bottom())
-                .any(|y| (row.x..row.right()).any(|x| c.get(x, y) == cs.window_text.argb()));
-            assert!(black, "focused {focused}: the name stays black");
+            assert_eq!(
+                c.get(lay.inner.x, row.y + 8),
+                cs.button_face.argb(),
+                "the ground shows 1 px in"
+            );
+            let task = page::inks(&p).unwrap().task.argb();
+            let named =
+                (row.y..row.bottom()).any(|y| (row.x..row.right()).any(|x| c.get(x, y) == task));
+            assert!(named, "focused {focused}: the name in the task ink");
         }
     }
 
@@ -1303,9 +1351,10 @@ mod tests {
                             text.measure("Bluetooth...", false, px),
                         );
                         let after = Rect::new(tx + bare, r4.y, dots - bare, r4.height);
-                        assert!(inks(after, cs.button_text), "{i:?}: the dots");
+                        let live = page::inks(&p).map_or(cs.button_text, |k| k.task);
+                        assert!(inks(after, live), "{i:?}: the dots");
                         assert!(inks(r6, cs.gray_text), "{i:?}: Printers greys");
-                        assert!(!inks(r6, cs.button_text), "{i:?}: in grey only");
+                        assert!(!inks(r6, live), "{i:?}: in grey only");
                     } else if i == Interface::Glass {
                         assert_eq!(c.get(r4.x + 40, r4.y), 0xFF7A_9BCD, "the link's box");
                         assert_ne!(c.get(r2.x + 40, r2.y), 0xFF7A_9BCD, "Effects bare");

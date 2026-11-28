@@ -40,7 +40,7 @@ impl PropSheet {
     }
 
     /// The text size the sheet was last drawn at.
-    fn units(&self) -> TextUnits {
+    pub(super) fn units(&self) -> TextUnits {
         self.open().units()
     }
 

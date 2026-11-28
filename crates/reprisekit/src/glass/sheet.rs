@@ -19,20 +19,20 @@ const LOWER_TOP: f64 = 10.0;
 const STEP: f64 = 9.5;
 const BUTTON_LAST: f64 = 18.0;
 
-type Shade = (Color, Color);
+pub(super) type Shade = (Color, Color);
 
 const fn flat(c: Color) -> Shade {
     (c, c)
 }
 
-struct Inks {
-    border: Color,
-    line_top: Color,
-    line_upper: Shade,
-    line_lower: Shade,
-    line_bottom: Color,
-    upper: Shade,
-    lower: Shade,
+pub(super) struct Inks {
+    pub border: Color,
+    pub line_top: Color,
+    pub line_upper: Shade,
+    pub line_lower: Shade,
+    pub line_bottom: Color,
+    pub upper: Shade,
+    pub lower: Shade,
 }
 
 const GREY_UPPER: Shade = (Color::rgb(0xF2, 0xF1, 0xF2), Color::rgb(0xEA, 0xE9, 0xEA));
@@ -52,7 +52,7 @@ const NORMAL: Inks = Inks {
     lower: GREY_LOWER,
 };
 
-const HOT: Inks = Inks {
+pub(super) const HOT: Inks = Inks {
     border: Color::rgb(0x3B, 0x77, 0xAD),
     line_top: Color::rgb(0xFA, 0xFD, 0xFD),
     line_upper: (Color::rgb(0xFA, 0xFD, 0xFD), Color::rgb(0xF5, 0xFA, 0xFE)),
@@ -62,7 +62,7 @@ const HOT: Inks = Inks {
     lower: BLUE_LOWER,
 };
 
-const PRESSED: Inks = Inks {
+pub(super) const PRESSED: Inks = Inks {
     border: Color::rgb(0x2B, 0x5B, 0x87),
     line_top: Color::rgb(0x9B, 0xAC, 0xB8),
     line_upper: (Color::rgb(0xA8, 0xB9, 0xC5), Color::rgb(0x97, 0xB6, 0xCA)),
@@ -72,7 +72,7 @@ const PRESSED: Inks = Inks {
     lower: (Color::rgb(0x95, 0xCB, 0xEF), Color::rgb(0x69, 0xAD, 0xDB)),
 };
 
-const DISABLED: Inks = Inks {
+pub(super) const DISABLED: Inks = Inks {
     border: Color::rgb(0xAB, 0xAF, 0xB3),
     line_top: Color::rgb(0xFC, 0xFB, 0xFC),
     line_upper: flat(Color::rgb(0xFC, 0xFB, 0xFC)),

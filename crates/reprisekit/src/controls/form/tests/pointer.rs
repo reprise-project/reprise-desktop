@@ -494,6 +494,7 @@ fn the_pointer_is_an_i_beam_on_live_text_fields_and_a_hand_on_a_live_link() {
     let link = |enabled| Control::Link {
         label: "More".into(),
         enabled,
+        task: false,
     };
     let mut f = Form::new(vec![
         Item::edit("edit", Rect::new(10, 10, 100, 21), "x", true),

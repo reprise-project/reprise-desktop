@@ -42,6 +42,8 @@ mod gallery_parts;
 mod gallery_pathcomplete;
 #[path = "gallery_perf/mod.rs"]
 mod gallery_perf;
+#[path = "gallery_picturebar/mod.rs"]
+mod gallery_picturebar;
 #[path = "gallery_power/mod.rs"]
 mod gallery_power;
 #[path = "gallery_programs/mod.rs"]
@@ -109,7 +111,9 @@ use dialogs::{
     render_label_ellipsis, render_location_prompt, render_monitors, render_print_dialogs,
     render_print_preview, render_stats_panel, render_windowed_dialog,
 };
-use glass::{render_glass, render_glass_dark, render_glass_navrow, render_glass_scale2};
+use glass::{
+    render_glass, render_glass_dark, render_glass_dialogs, render_glass_navrow, render_glass_scale2,
+};
 use glass_shell::{
     render_glass_preview, render_glass_switcher, render_onyx_preview, render_onyx_streaks,
 };
@@ -121,8 +125,8 @@ use popups::{
     render_popups_text_size, render_preview_media, write_volume_popups,
 };
 use sheets::{
-    render_customize_page, render_list_sheet_links, render_list_sheet_search, render_list_sheets,
-    render_long_list_sheets, render_tray_customize,
+    render_customize_page, render_glass_settings_page, render_list_sheet_links,
+    render_list_sheet_search, render_list_sheets, render_long_list_sheets, render_tray_customize,
 };
 use start::{
     render_blue_start_menus, render_blue_start_panel, render_onyx_start_panel, render_start_panel,
@@ -287,6 +291,10 @@ fn write_scale(n: i32) {
         &format!("reprisekit-gallery-command-menus@{}.png", n.max(1)),
     );
     write_preview(
+        || gallery_picturebar::render(n.max(1)),
+        &format!("reprisekit-gallery-picture-strip@{}.png", n.max(1)),
+    );
+    write_preview(
         || gallery_rename::render(n.max(1)),
         &format!("reprisekit-gallery-rename@{}.png", n.max(1)),
     );
@@ -415,6 +423,10 @@ fn write_scale(n: i32) {
         &format!("reprisekit-gallery-list-sheet-search@{}.png", n.max(1)),
     );
     write_preview(
+        || render_glass_settings_page(n.max(1)),
+        &format!("reprisekit-gallery-glass-settings-page@{}.png", n.max(1)),
+    );
+    write_preview(
         || render_start_panel_dark(n.max(1)),
         &format!("reprisekit-gallery-start-panel-dark@{}.png", n.max(1)),
     );
@@ -425,6 +437,10 @@ fn write_scale(n: i32) {
     write_preview(
         || render_glass_launcher_dark(n.max(1)),
         &format!("reprisekit-gallery-glass-launcher-dark@{}.png", n.max(1)),
+    );
+    write_preview(
+        || render_glass_dialogs(n.max(1)),
+        &format!("reprisekit-gallery-glass-dialogs@{}.png", n.max(1)),
     );
     write_preview(
         || render_balloon_pictures(n.max(1)),
@@ -688,6 +704,10 @@ fn write_pages(with_blue: bool, names: &[Option<&str>]) {
         "reprisekit-gallery-command-menus@1.png",
     );
     write_preview(
+        || gallery_picturebar::render(1),
+        "reprisekit-gallery-picture-strip@1.png",
+    );
+    write_preview(
         || gallery_rename::render(1),
         "reprisekit-gallery-rename@1.png",
     );
@@ -789,6 +809,10 @@ fn write_pages(with_blue: bool, names: &[Option<&str>]) {
             || glass_caption::render_glass_bare_captions(1),
             "reprisekit-gallery-glass-bare-captions.png",
         );
+        write_preview(
+            || render_glass_dialogs(1),
+            "reprisekit-gallery-glass-dialogs.png",
+        );
         write_preview(render_show_desktop, "reprisekit-gallery-show-desktop.png");
         write_preview(render_taskbar_top, "reprisekit-gallery-taskbar-top.png");
         write_preview(
@@ -853,6 +877,10 @@ fn write_pages(with_blue: bool, names: &[Option<&str>]) {
         write_preview(
             || render_list_sheet_search(1),
             "reprisekit-gallery-list-sheet-search.png",
+        );
+        write_preview(
+            || render_glass_settings_page(1),
+            "reprisekit-gallery-glass-settings-page.png",
         );
         write_preview(
             render_long_list_sheets,

@@ -599,7 +599,14 @@ impl PropSheet {
             Some(Hit::Tab(t)) if !self.pages[i].holding() && !self.is_list() => Some(t),
             _ => None,
         };
-        let lit = (self.tabs.hover(tab) && self.pages[i].styled()) || lit;
+        let row = match hit {
+            _ if self.pages[i].holding() => None,
+            Some(Hit::Tab(t)) => Some(Pick::Page(t)),
+            Some(Hit::Link(k)) => Some(Pick::Link(k)),
+            _ => None,
+        };
+        let row_lit = self.on_list(|list, _| list.hover(row)) && self.pages[i].styled();
+        let lit = (self.tabs.hover(tab) && self.pages[i].styled()) || row_lit || lit;
         let ev = self.pages[i].motion(x, y, control(hit));
         match self.event(i, ev) {
             Event::None if lit => Event::Redraw,
@@ -658,7 +665,8 @@ impl PropSheet {
     pub fn leave(&mut self) -> Event {
         let bar = self.on_list(|list, _| list.bar_leave()) | self.scroll.leave();
         let i = self.tabs.open;
-        let lit = (self.tabs.hover(None) && self.pages[i].styled()) || bar;
+        let row = self.on_list(|list, _| list.hover(None)) && self.pages[i].styled();
+        let lit = (self.tabs.hover(None) && self.pages[i].styled()) || bar || row;
         let ev = self.pages[i].leave();
         match self.event(i, ev) {
             Event::None if lit => Event::Redraw,

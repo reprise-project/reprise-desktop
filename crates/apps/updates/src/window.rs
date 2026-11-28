@@ -113,6 +113,8 @@ impl Window {
         ];
         let mut form = Form::new(items);
         form.set_focus(None);
+        let band_y = BTN_Y - form::BAND_ABOVE;
+        form.band = Some(Rect::new(0, band_y, CLIENT.0, CLIENT.1 - band_y));
         Window {
             form,
             list: ListView {
@@ -377,10 +379,10 @@ impl Window {
         c.fill_rect(c.bounds(), theme.colors.button_face);
         form::draw(c, text, &paint, &self.form, true, forms.fonts.size_px);
         let lay = listview::layout(&self.list, self.list_rect(), &theme.controls());
-        let list_paint = Paint {
+        let list_paint = self.form.on_content(&Paint {
             s: 1,
             ..theme.paint()
-        };
+        });
         listview::draw(
             c,
             text,

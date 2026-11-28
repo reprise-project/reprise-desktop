@@ -660,7 +660,7 @@ fn the_toolbar_is_pinned_per_interface_and_scale() {
     reprisekit::pins::fonts();
     let dir = folder(&[("only.bmp", 200, 120)]);
     let mut got = Vec::new();
-    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+    for i in [Interface::Classic, Interface::Blue] {
         for s in [1, 2] {
             let mut ctx = test_ctx();
             ctx.theme = reprisekit::interfaces::theme_for(i);
@@ -875,4 +875,389 @@ fn a_compressed_folders_pictures_are_those_beside_it_by_name_in_name_order() {
     let mut w = walk::Walk::of(&copy).expect("a copy that says where it came from");
     let listed = w.listed(picked);
     assert_eq!(listed, [zip.join("img9.png"), zip.join("img10.png")]);
+}
+
+mod glass {
+    use super::*;
+    use reprisekit::controls::commandbar::Hit;
+    use reprisekit::controls::picturebar::{self, Button};
+
+    fn glass_ctx() -> Ctx {
+        let mut ctx = test_ctx();
+        ctx.theme = reprisekit::interfaces::theme_for(Interface::Glass);
+        ctx.size = (640, 480);
+        ctx
+    }
+
+    fn left(v: &mut Viewer, (x, y): (i32, i32), ctx: &mut Ctx) -> Reply {
+        let (button, mods) = (repriseapp::BTN_LEFT, Mods::default());
+        let down = PointerInput::Press {
+            x,
+            y,
+            button,
+            time: 0,
+            mods,
+        };
+        v.event(MAIN, Event::Pointer(down), ctx);
+        let up = PointerInput::Release { x, y, button, mods };
+        v.event(MAIN, Event::Pointer(up), ctx)
+    }
+
+    fn middle(r: Rect) -> (i32, i32) {
+        (r.x + r.width / 2, r.y + r.height / 2)
+    }
+
+    fn strip_at(v: &Viewer, b: Button, ctx: &Ctx) -> (i32, i32) {
+        middle(v.strip_layout(ctx).unwrap().rect(b).unwrap())
+    }
+
+    fn command_at(v: &Viewer, i: usize, ctx: &Ctx) -> (i32, i32) {
+        middle(v.cmdbar_layout(ctx).unwrap().items[i].main)
+    }
+
+    #[test]
+    fn the_command_bar_and_the_strip_stand_in_for_the_toolbar_only_under_glass() {
+        let dir = folder(&[("a.bmp", 60, 20), ("b.bmp", 4, 4)]);
+        let mut ctx = glass_ctx();
+        let v = tooled(dir.path().join("a.bmp"), &mut ctx);
+        assert!(v.chrome(&ctx).is_none(), "no toolbar");
+        let bar = v.cmdbar_layout(&ctx).expect("a command bar").bar;
+        let strip = v.strip_layout(&ctx).expect("a strip").strip;
+        let status = v.status(&ctx).expect("the status bar").1;
+        let b = v.box_rect(&ctx);
+        assert_eq!(
+            b.y,
+            bar.bottom(),
+            "the picture starts under the command bar"
+        );
+        assert_eq!(b.bottom(), status.y, "and ends over the status bar");
+        assert_eq!(status.bottom(), strip.y, "which sits on the strip");
+        assert_eq!(strip.bottom(), 480, "at the window's foot");
+        let labels: Vec<&str> = v
+            .commands
+            .bar
+            .left
+            .iter()
+            .map(|c| c.label.as_str())
+            .collect();
+        assert_eq!(labels, ["File", "Print", "Edit"]);
+        for i in [Interface::Classic, Interface::Blue] {
+            let mut ctx = test_ctx();
+            ctx.theme = reprisekit::interfaces::theme_for(i);
+            assert!(v.chrome(&ctx).is_some(), "{i:?} keeps its toolbar");
+            assert!(v.cmdbar_layout(&ctx).is_none() && v.strip_layout(&ctx).is_none());
+        }
+    }
+
+    fn alt_tap(v: &mut Viewer, ctx: &mut Ctx) {
+        let alt = KeyInput {
+            sym: keysym::ALT_L,
+            utf8: None,
+            mods: Mods::default(),
+            edit: None,
+        };
+        v.event(MAIN, Event::Key(alt.clone()), ctx);
+        v.event(MAIN, Event::KeyUp(alt), ctx);
+    }
+
+    fn letter(ch: char, alt: bool) -> Event {
+        let mods = Mods {
+            alt,
+            ..Mods::default()
+        };
+        Event::Key(KeyInput {
+            sym: ch as u32,
+            utf8: Some(ch.to_string()),
+            mods,
+            edit: None,
+        })
+    }
+
+    #[test]
+    fn the_menu_bar_hides_until_alt_and_a_second_alt_hides_it() {
+        let dir = folder(&[("a.bmp", 60, 20)]);
+        let mut ctx = glass_ctx();
+        let mut v = tooled(dir.path().join("a.bmp"), &mut ctx);
+        assert!(!v.menu_shown(&ctx));
+        assert_eq!(
+            v.cmdbar_layout(&ctx).unwrap().bar.y,
+            0,
+            "the command bar tops the window"
+        );
+        let at = command_at(&v, 0, &ctx);
+        left(&mut v, at, &mut ctx);
+        assert_eq!(v.bar.open, None, "a press there is the command bar's");
+        press(&mut v, keysym::ESCAPE, &mut ctx);
+        let picture = v.box_rect(&ctx);
+        alt_tap(&mut v, &mut ctx);
+        assert!(v.menu_shown(&ctx));
+        assert_eq!(v.bar.active, Some(0), "File is lit");
+        let row = reprisekit::controls::menubar::bar_h(&ctx.theme.controls());
+        assert_eq!(v.cmdbar_layout(&ctx).unwrap().bar.y, row);
+        assert_eq!(
+            v.box_rect(&ctx).y,
+            picture.y + row,
+            "the picture moves down"
+        );
+        alt_tap(&mut v, &mut ctx);
+        assert!(!v.menu_shown(&ctx));
+        assert_eq!(v.box_rect(&ctx), picture);
+        for i in [Interface::Classic, Interface::Blue] {
+            ctx.theme = reprisekit::interfaces::theme_for(i);
+            assert!(v.menu_shown(&ctx), "{i:?} always shows its menu bar");
+        }
+    }
+
+    #[test]
+    fn alt_f_opens_file_with_the_bar_hidden_and_escape_hides_it_again() {
+        let dir = folder(&[("a.bmp", 60, 20)]);
+        let mut ctx = glass_ctx();
+        let mut v = tooled(dir.path().join("a.bmp"), &mut ctx);
+        v.event(MAIN, letter('f', true), &mut ctx);
+        assert_eq!(v.bar.open, Some(0), "File opens");
+        assert!(v.menu_shown(&ctx), "the bar shows with it");
+        press(&mut v, keysym::ESCAPE, &mut ctx);
+        press(&mut v, keysym::ESCAPE, &mut ctx);
+        assert!(!v.menu_shown(&ctx));
+    }
+
+    #[test]
+    fn file_menu_bar_keeps_the_menu_bar_shown() {
+        let dir = folder(&[("a.bmp", 60, 20)]);
+        let mut ctx = glass_ctx();
+        let mut v = tooled(dir.path().join("a.bmp"), &mut ctx);
+        let at = command_at(&v, 0, &ctx);
+        left(&mut v, at, &mut ctx);
+        v.event(MAIN, letter('m', false), &mut ctx);
+        assert!(v.popup(MAIN, &ctx).is_none(), "Menu Bar closes the menu");
+        assert!(v.menu_shown(&ctx), "and keeps the bar shown");
+        let at = middle(v.view_layout(&ctx).view);
+        left(&mut v, at, &mut ctx);
+        assert!(v.menu_shown(&ctx), "a click in the picture leaves it shown");
+        let at = command_at(&v, 0, &ctx);
+        left(&mut v, at, &mut ctx);
+        v.event(MAIN, letter('m', false), &mut ctx);
+        assert!(!v.menu_shown(&ctx), "Menu Bar again hides it");
+    }
+
+    #[test]
+    fn full_screen_shows_neither_bar() {
+        let dir = folder(&[("a.bmp", 60, 20)]);
+        let mut ctx = glass_ctx();
+        let mut v = tooled(dir.path().join("a.bmp"), &mut ctx);
+        press(&mut v, keysym::F11, &mut ctx);
+        assert!(v.cmdbar_layout(&ctx).is_none() && v.strip_layout(&ctx).is_none());
+        assert_eq!(v.box_rect(&ctx), Rect::new(0, 0, 640, 480));
+    }
+
+    #[test]
+    fn the_strip_buttons_run_their_rows_and_the_size_button_toggles_fit_and_actual_size() {
+        let dir = folder(&[("a.bmp", 2000, 1000), ("b.bmp", 4, 4)]);
+        let mut ctx = glass_ctx();
+        let mut v = tooled(dir.path().join("a.bmp"), &mut ctx);
+        let at = strip_at(&v, Button::Next, &ctx);
+        left(&mut v, at, &mut ctx);
+        assert_eq!(name(&v), "b.bmp");
+        let at = strip_at(&v, Button::Previous, &ctx);
+        left(&mut v, at, &mut ctx);
+        assert_eq!(name(&v), "a.bmp");
+        let at = strip_at(&v, Button::RotateRight, &ctx);
+        left(&mut v, at, &mut ctx);
+        assert_eq!(v.view.turns, 1);
+        let at = strip_at(&v, Button::Size, &ctx);
+        assert!(v.strip_model().fitted);
+        left(&mut v, at, &mut ctx);
+        assert_eq!(
+            v.view_layout(&ctx).scale,
+            1.0,
+            "fitted, it shows actual size"
+        );
+        left(&mut v, at, &mut ctx);
+        assert_eq!(v.view.zoom, Zoom::Fit, "zoomed, it fits again");
+        let at = strip_at(&v, Button::Delete, &ctx);
+        left(&mut v, at, &mut ctx);
+        assert!(v.delete.up().is_some(), "Delete asks first");
+    }
+
+    #[test]
+    fn the_round_button_starts_the_slide_show_and_a_rest_names_it() {
+        let dir = folder(&[("a.bmp", 4, 4), ("b.bmp", 4, 4)]);
+        let mut ctx = glass_ctx();
+        let mut v = tooled(dir.path().join("a.bmp"), &mut ctx);
+        let at = strip_at(&v, Button::SlideShow, &ctx);
+        motion(&mut v, at, &mut ctx);
+        assert_eq!(v.strip_model().hot, Some(Button::SlideShow));
+        let i = v.tools.rest.expect("a rest").on;
+        assert_eq!(v.tip_text(i).as_deref(), Some("Slide Show (F5)"));
+        left(&mut v, at, &mut ctx);
+        assert!(
+            v.slide_due.is_some() && v.full,
+            "the slide show runs full screen"
+        );
+    }
+
+    #[test]
+    fn a_greyed_strip_button_lights_nothing_and_takes_no_press() {
+        let dir = folder(&[("only.bmp", 4, 4)]);
+        let mut ctx = glass_ctx();
+        let mut v = tooled(dir.path().join("only.bmp"), &mut ctx);
+        let bar = v.strip_model();
+        assert!(!bar.is_live(Button::Previous) && !bar.is_live(Button::Next));
+        let at = strip_at(&v, Button::Next, &ctx);
+        motion(&mut v, at, &mut ctx);
+        assert_eq!(v.strip_model().hot, None);
+        left(&mut v, at, &mut ctx);
+        assert_eq!(name(&v), "only.bmp");
+    }
+
+    #[test]
+    fn edit_and_print_run_their_rows_and_file_and_print_drop_open_menus() {
+        let dir = folder(&[("dunes.bmp", 4, 4)]);
+        let path = dir.path().join("dunes.bmp");
+        let mut ctx = glass_ctx();
+        let mut v = tooled(path.clone(), &mut ctx);
+        let at = command_at(&v, 2, &ctx);
+        let edit = left(&mut v, at, &mut ctx);
+        assert_eq!(
+            edit.spawn,
+            [vec![std::ffi::OsString::from("reprise-paint"), path.into()]]
+        );
+        let at = command_at(&v, 0, &ctx);
+        left(&mut v, at, &mut ctx);
+        assert!(v.popup(MAIN, &ctx).is_some(), "File opens its menu");
+        assert_eq!(v.commands.bar.pressed, Some(Hit::Item(0)), "shown held");
+        press(&mut v, keysym::ESCAPE, &mut ctx);
+        assert!(v.popup(MAIN, &ctx).is_none());
+        assert_eq!(v.commands.bar.pressed, None, "let go once the menu closes");
+        let drop = v.cmdbar_layout(&ctx).unwrap().items[1]
+            .drop
+            .expect("Print splits");
+        left(&mut v, middle(drop), &mut ctx);
+        assert!(v.popup(MAIN, &ctx).is_some(), "Print's drop opens its menu");
+        assert_eq!(v.commands.bar.pressed, Some(Hit::ItemDrop(1)));
+    }
+
+    #[test]
+    fn print_and_edit_grey_without_a_picture() {
+        let mut v = Viewer::new(None);
+        v.sync_menus();
+        let live: Vec<bool> = v.commands.bar.left.iter().map(|c| c.enabled).collect();
+        assert_eq!(live, [true, false, false], "File always opens its menu");
+    }
+
+    #[test]
+    fn tab_walks_the_picture_the_command_bar_and_the_strip_and_keys_run_them() {
+        let dir = folder(&[("a.bmp", 4, 4), ("b.bmp", 4, 4)]);
+        let mut ctx = glass_ctx();
+        let mut v = tooled(dir.path().join("a.bmp"), &mut ctx);
+        let focused = |v: &mut Viewer, ctx: &Ctx| {
+            let mut tree = Tree::new(reprisekit::access::node(
+                reprisekit::access::accesskit::Role::Window,
+                Rect::new(0, 0, 640, 480),
+            ));
+            v.access(MAIN, &mut tree, ctx);
+            let id = tree.focus();
+            tree.get(id).and_then(|n| n.label().map(str::to_owned))
+        };
+        press(&mut v, keysym::TAB, &mut ctx);
+        assert_eq!(v.commands.bar.focus, Some(Hit::Item(0)));
+        assert_eq!(focused(&mut v, &ctx).as_deref(), Some("File"));
+        press(&mut v, keysym::RIGHT, &mut ctx);
+        assert_eq!(
+            v.commands.bar.focus,
+            Some(Hit::Item(1)),
+            "Right walks the bar"
+        );
+        assert_eq!(name(&v), "a.bmp", "and leaves the picture be");
+        press(&mut v, keysym::TAB, &mut ctx);
+        assert_eq!((v.pane, v.commands.bar.focus), (strip::Pane::Strip, None));
+        assert_eq!(focused(&mut v, &ctx).as_deref(), Some("Zoom In"));
+        press(&mut v, keysym::END, &mut ctx);
+        press(&mut v, keysym::LEFT, &mut ctx);
+        press(&mut v, keysym::LEFT, &mut ctx);
+        press(&mut v, keysym::LEFT, &mut ctx);
+        assert_eq!(v.strip_model().focus, Some(Button::Next));
+        press(&mut v, keysym::RETURN, &mut ctx);
+        assert_eq!(name(&v), "b.bmp", "Enter runs Next");
+        press(&mut v, keysym::ESCAPE, &mut ctx);
+        assert_eq!(v.pane, strip::Pane::Picture);
+        press(&mut v, keysym::LEFT, &mut ctx);
+        assert_eq!(name(&v), "a.bmp", "the picture has the arrows again");
+        v.event(
+            MAIN,
+            key(
+                keysym::ISO_LEFT_TAB,
+                Mods {
+                    shift: true,
+                    ..Mods::default()
+                },
+            ),
+            &mut ctx,
+        );
+        assert_eq!(
+            v.strip_model().focus,
+            Some(Button::Delete),
+            "Shift+Tab comes in at the end"
+        );
+        assert_eq!(focused(&mut v, &ctx).as_deref(), Some("Delete"));
+    }
+
+    #[test]
+    fn tab_leaves_the_picture_be_outside_glass() {
+        let dir = folder(&[("a.bmp", 4, 4)]);
+        let mut ctx = test_ctx();
+        let mut v = tooled(dir.path().join("a.bmp"), &mut ctx);
+        let r = press(&mut v, keysym::TAB, &mut ctx);
+        assert!(!r.redraw && v.pane == strip::Pane::Picture);
+    }
+
+    #[test]
+    fn the_box_takes_a_pale_ground_under_glass() {
+        let dir = folder(&[("a.bmp", 20, 200)]);
+        let mut ctx = glass_ctx();
+        let mut v = tooled(dir.path().join("a.bmp"), &mut ctx);
+        let mut c = Canvas::with_scale(640, 480, 1);
+        v.draw(MAIN, &mut c, &ctx);
+        let b = v.box_rect(&ctx);
+        let want = picturebar::ground(&ctx.theme.paint()).unwrap();
+        let px = c.get(b.x + 4, b.y + 4);
+        let got = reprisekit::theme::Color::rgb((px >> 16) as u8, (px >> 8) as u8, px as u8);
+        assert_eq!(got, want, "the letterbox");
+        assert_eq!(want, reprisekit::theme::Color::rgb(0xEE, 0xF3, 0xFA));
+    }
+
+    #[test]
+    fn the_glass_bars_are_pinned_per_mode_and_scale() {
+        reprisekit::pins::fonts();
+        let dir = folder(&[("a.bmp", 200, 120), ("b.bmp", 4, 4)]);
+        let mut got = Vec::new();
+        for mode in reprisekit::glass::Mode::ALL {
+            for s in [1, 2] {
+                let mut ctx = glass_ctx();
+                let g = reprisekit::glass::Settings {
+                    mode,
+                    ..Default::default()
+                };
+                ctx.theme = reprisekit::interfaces::theme_with(
+                    Interface::Glass,
+                    Default::default(),
+                    false,
+                    &g,
+                );
+                let mut v = tooled(dir.path().join("a.bmp"), &mut ctx);
+                let at = command_at(&v, 1, &ctx);
+                motion(&mut v, at, &mut ctx);
+                let mut c = Canvas::with_scale(640, 480, s);
+                v.follow_scale(MAIN, s, &mut ctx);
+                ctx.at_scale(s, |ctx| v.draw(MAIN, &mut c, ctx));
+                got.push((format!("{mode:?}@{s}"), fnv(&c)));
+                alt_tap(&mut v, &mut ctx);
+                let mut c = Canvas::with_scale(640, 480, s);
+                ctx.at_scale(s, |ctx| v.draw(MAIN, &mut c, ctx));
+                got.push((format!("{mode:?}@{s} menu bar"), fnv(&c)));
+            }
+        }
+        let file = reprisekit::crate_dir!().join("tests/pins/glass_bars.txt");
+        reprisekit::pins::check_file(&file, &got);
+    }
 }

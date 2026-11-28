@@ -3,10 +3,11 @@ use crate::raster::Canvas;
 use crate::text::Align;
 use reprisekit::classic::widgets::draw_label;
 use reprisekit::controls::combo;
+use reprisekit::controls::form::BAND_ABOVE;
 use reprisekit::cues::Cues;
 use reprisekit::frame::FrameState;
 use reprisekit::look::Paint;
-use reprisekit::look::widgets::draw_button;
+use reprisekit::look::widgets::{draw_button, draw_dialog_band, on_dialog_content};
 use reprisekit::pointer::{Interaction, Lit, lit_of};
 
 /// The Run box's sunken field, drop button and value. Its caret is the
@@ -24,6 +25,11 @@ pub fn draw_field(
 ) {
     let px = theme.fonts.size_px;
     if let (Some(fr), Some(field)) = (layout.field, &d.field) {
+        let s = theme.scale.max(1);
+        let p = match band(layout, d) {
+            Some((client, y)) => on_dialog_content(&theme.paint(), client.scaled(s), y * s),
+            None => theme.paint(),
+        };
         let focused = d.button_focus.is_none();
         let lay = combo::layout(&field.combo, fr, &layout.controls);
         let drop = d.field_lit.of(FieldPart::Drop);
@@ -37,7 +43,7 @@ pub fn draw_field(
         combo::draw(
             c,
             text,
-            &theme.paint(),
+            &p,
             &field.combo,
             &lay,
             focused,
@@ -47,6 +53,17 @@ pub fn draw_field(
             px,
         );
     }
+}
+
+/// A template or End Program dialog's client and the top of the band its button row sits in, in
+/// logical px.
+fn band(layout: &DialogLayout, d: &Dialog) -> Option<(Rect, i32)> {
+    if !matches!(d.style, Style::Classic { .. } | Style::EndProgram) {
+        return None;
+    }
+    let client = layout.frame?.client;
+    let top = layout.buttons.iter().map(|b| b.y).min()?;
+    Some((client, top - BAND_ABOVE))
 }
 
 /// Render `d` at `theme.scale`; `layout` is the logical layout, `icon` the
@@ -108,6 +125,10 @@ pub fn draw(
             layout.help.map(|_| d.help_box.of(())),
         );
     }
+    let paint = match band(layout, d) {
+        Some((client, y)) => draw_dialog_band(&mut c, &paint, client.scaled(s), y * s),
+        None => paint,
+    };
 
     if let Some(f) = d.form() {
         draw_form(&mut c, &paint, theme, text, f, dots);

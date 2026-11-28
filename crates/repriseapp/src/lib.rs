@@ -12,6 +12,7 @@ mod app;
 pub mod asks;
 mod caption;
 mod clipboard;
+pub mod cmdbar;
 pub mod colordlg;
 mod ctx;
 pub mod ctxmenu;

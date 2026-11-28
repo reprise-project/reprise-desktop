@@ -18,6 +18,9 @@
 //! A search field over the list is the tab stop before it: Ctrl+F ([`find_key`]) and typing on the
 //! list reach it, Escape empties it wherever the keyboard is, Enter opens the first row it leaves.
 //! Escape never cancels a list-mode sheet; Cancel and the close box do.
+//! Under a look with page inks a list-mode sheet is a settings page ([`crate::look::widgets::page`]):
+//! the search field and the list stand in a side pane, the open page's name is its heading, the
+//! page has no frame and its group boxes draw as sections.
 //! Ctrl+Tab, Ctrl+Page Down and their reverses step pages in either mode
 //! ([`page_step`]).
 //!
@@ -325,6 +328,7 @@ impl PropSheet {
         page.font = self.font;
         page.origin = self.origin;
         page.view = Some(self.view());
+        page.sections = self.is_list();
         let (dx, dy) = self.page_offset();
         shift(&mut page, dx, dy);
         let at = |r: Rect| r;

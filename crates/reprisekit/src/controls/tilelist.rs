@@ -13,12 +13,13 @@ use crate::controls::listview;
 use crate::controls::listview::{GROUP_H, GroupRule, draw_group_header, list_rule};
 use crate::controls::metrics::ControlMetrics;
 use crate::look::Paint;
+use crate::look::widgets::item::{self, Mark};
 use crate::look::widgets::{draw_field_frame, draw_scrollbar};
 use crate::pointer::{Click, DoubleClick, Lit, Pointer};
 use crate::raster::{Canvas, Rect};
 use crate::selection::{TypeAhead, types_ahead};
 use crate::text::{Align, TextRenderer};
-use crate::theme::{ColorScheme, TextUnits};
+use crate::theme::{Color, TextUnits};
 use accesskit::{NodeId, Role};
 
 pub const TILE_H: i32 = 52;
@@ -473,26 +474,49 @@ pub struct Tile<'a> {
     pub greyed: bool,
 }
 
+/// Row `r`'s ground, and the ink its text takes: the window, or for a selected row the look's
+/// item box 1 px in from the sides, else the highlight.
+pub fn draw_ground(c: &mut Canvas, p: &Paint, r: Rect, selected: bool, greyed: bool) -> Color {
+    let cs = p.cs;
+    let boxed = selected && item::boxed(p);
+    let lit = selected && !boxed;
+    c.fill_rect(r, if lit { cs.hilight } else { cs.window });
+    if boxed {
+        let mark = Mark {
+            selected: true,
+            lead: true,
+            ..Mark::default()
+        };
+        item::draw_item(
+            c,
+            p,
+            Rect::new(r.x + p.s, r.y, r.width - 2 * p.s, r.height),
+            mark,
+        );
+    }
+    match (lit, greyed) {
+        (true, _) => cs.hilight_text,
+        (false, true) => cs.gray_text,
+        (false, false) => cs.window_text,
+    }
+}
+
 /// A tile in row `r`: its two lines sit where a 100% row puts them, grown by `u`; the icon draws
 /// at its own size, centred down the row, and the text starts past it.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_tile(
     c: &mut Canvas,
     text: &TextRenderer,
-    cs: &ColorScheme,
+    p: &Paint,
     r: Rect,
     tile: &Tile,
     selected: bool,
     px: u32,
     u: TextUnits,
 ) {
+    let cs = p.cs;
     let (name_y, caption_y, line_h) = (u.len(NAME_Y), u.len(CAPTION_Y), u.len(LINE_H));
-    let ink = match (selected, tile.greyed) {
-        (true, _) => cs.hilight_text,
-        (false, true) => cs.gray_text,
-        (false, false) => cs.window_text,
-    };
-    c.fill_rect(r, if selected { cs.hilight } else { cs.window });
+    let ink = draw_ground(c, p, r, selected, tile.greyed);
     let mut tx = r.x + TEXT_X;
     if let Some(icon) = tile.icon {
         let icon = &*crate::icon::on_ground(icon, cs.window, cs.window_text, c.scale());
@@ -862,7 +886,16 @@ mod tests {
                 caption: "Connected",
                 greyed: false,
             };
-            draw_tile(&mut c, &text, cs, r, &tile, false, px, u);
+            draw_tile(
+                &mut c,
+                &text,
+                &crate::paint::classic_paint(cs, 1),
+                r,
+                &tile,
+                false,
+                px,
+                u,
+            );
             let iy = (row_h - 32) / 2;
             assert_eq!(
                 c.get(ICON_X, iy),
@@ -911,7 +944,16 @@ mod tests {
                 for selected in [false, true] {
                     let mut c = Canvas::with_scale(r.width as u32, r.height as u32, s);
                     let ((), cuts) = crate::pins::clipped_ink(|| {
-                        draw_tile(&mut c, &text, cs, r, &tile, selected, px, u);
+                        draw_tile(
+                            &mut c,
+                            &text,
+                            &crate::paint::classic_paint(cs, 1),
+                            r,
+                            &tile,
+                            selected,
+                            px,
+                            u,
+                        );
                     });
                     cut.extend(
                         cuts.into_iter()
@@ -943,7 +985,16 @@ mod tests {
             caption: "Connected",
             greyed: false,
         };
-        draw_tile(&mut c, &text, cs, r, &tile, false, px, TextUnits::ONE);
+        draw_tile(
+            &mut c,
+            &text,
+            &crate::paint::classic_paint(cs, 1),
+            r,
+            &tile,
+            false,
+            px,
+            TextUnits::ONE,
+        );
         let window = cs.window.argb();
         for x in 160 - TEXT_RIGHT..160 {
             for y in NAME_Y..NAME_Y + 13 {
@@ -977,7 +1028,7 @@ mod tests {
             draw_tile(
                 &mut c,
                 &text,
-                cs,
+                &crate::paint::classic_paint(cs, 1),
                 Rect::new(0, 0, 300, h),
                 &tile,
                 false,
@@ -1018,7 +1069,7 @@ mod tests {
         draw_tile(
             &mut c,
             &text,
-            cs,
+            &crate::paint::classic_paint(cs, 1),
             r,
             &tile,
             true,
@@ -1034,6 +1085,75 @@ mod tests {
             .flat_map(|x| (NAME_Y..NAME_Y + 13).map(move |y| (x, y)))
             .any(|(x, y)| c.get(x, y) == cs.hilight_text.argb());
         assert!(inked, "the title is drawn in hilight_text");
+    }
+
+    /// Under Glass, light and dark, a selected tile stands in the list's item box 1 px in from
+    /// the row's sides with its text in the window's ink, and nothing takes the highlight.
+    #[test]
+    fn a_glass_selected_tile_stands_in_the_item_box() {
+        use crate::glass::{Mode, Settings};
+        use crate::interface::Interface;
+        use crate::interfaces::{theme_for, theme_with};
+        let dark = Settings {
+            mode: Mode::Dark,
+            ..Settings::default()
+        };
+        let tile = Tile {
+            icon: None,
+            title: "Mouse",
+            tag: "",
+            caption: "Connected",
+            greyed: false,
+        };
+        let r = Rect::new(0, 0, 200, TILE_H);
+        let mid = TILE_H / 2;
+        let mut got = Vec::new();
+        for (name, theme) in [
+            ("light", theme_for(Interface::Glass)),
+            (
+                "dark",
+                theme_with(Interface::Glass, Default::default(), false, &dark),
+            ),
+        ] {
+            for s in [1, 2] {
+                let theme = theme.scaled(s);
+                let text = TextRenderer::load(&theme.fonts);
+                let p = Paint {
+                    s: 1,
+                    ..theme.paint()
+                };
+                let cs = &theme.colors;
+                for selected in [false, true] {
+                    let mut c = Canvas::with_scale(r.width as u32, r.height as u32, s);
+                    draw_tile(
+                        &mut c,
+                        &text,
+                        &p,
+                        r,
+                        &tile,
+                        selected,
+                        theme.fonts.size_px,
+                        TextUnits::ONE,
+                    );
+                    let state = if selected { "selected" } else { "rest" };
+                    got.push((format!("{name} {s} {state}"), crate::pins::hash(&c)));
+                    let has = |ink: Color| c.pixels.contains(&ink.argb());
+                    assert!(!has(cs.hilight), "{name} {s} {state}: no highlight");
+                    assert!(has(cs.window_text), "{name} {s} {state}: the text's ink");
+                    assert_eq!(
+                        c.get(0, mid),
+                        cs.window.argb(),
+                        "{name} {s} {state}: the side"
+                    );
+                    assert_eq!(
+                        c.get(1, mid) != cs.window.argb(),
+                        selected,
+                        "{name} {s} {state}: the box's edge 1 px in"
+                    );
+                }
+            }
+        }
+        crate::pins::check("controls/tilelist_glass", &got);
     }
 
     #[test]

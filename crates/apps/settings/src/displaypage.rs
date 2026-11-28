@@ -1788,7 +1788,7 @@ mod tests {
         let f = page(&d, Area::MIN);
         let note = f.item(TEXT_SIZE_NOTE).unwrap();
         assert_eq!(note.rect, Rect::new(20, 430, 358, 13));
-        let Control::Link { label, enabled } = &note.control else {
+        let Control::Link { label, enabled, .. } = &note.control else {
             panic!("a link: {:?}", note.control);
         };
         assert!(enabled);

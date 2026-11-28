@@ -1,5 +1,6 @@
 //! The toolbar under the menu bar: each button runs a menu row, greys with it and names it in
-//! its tip and to a screen reader.
+//! its tip and to a screen reader. A look with a picture strip shows the buttons there instead
+//! (`strip`), through the same press, release and tip code.
 
 use super::*;
 use menu::{row, title};
@@ -8,7 +9,6 @@ use reprisekit::controls::menubar;
 use reprisekit::controls::rebar::{self, Band, Rebar};
 use reprisekit::controls::toolbar::{self, Item, ToolBar};
 use reprisekit::controls::tooltip;
-use reprisekit::look;
 
 const TIP_DELAY: Duration = Duration::from_millis(tooltip::SHOW_MS as u64);
 
@@ -111,7 +111,7 @@ impl Viewer {
             .collect();
     }
 
-    fn row_live(&self, t: usize, r: usize) -> bool {
+    pub(crate) fn row_live(&self, t: usize, r: usize) -> bool {
         matches!(self.bar.menus[t][r], MenuItem::Entry { enabled: true, .. })
     }
 
@@ -128,9 +128,10 @@ impl Viewer {
         }
     }
 
-    /// The toolbar's place under the menu bar; none full screen.
+    /// The toolbar's place under the menu bar; none full screen or where the command bar and the
+    /// strip stand in for it.
     pub(crate) fn chrome(&self, ctx: &Ctx) -> Option<Chrome> {
-        if self.full {
+        if self.full || self.glass(ctx) {
             return None;
         }
         let cm = ctx.theme.controls();
@@ -149,28 +150,15 @@ impl Viewer {
         })
     }
 
-    /// The rebar and its buttons: over the frame's glass in a look whose menu bar is, plain
-    /// otherwise.
     pub(crate) fn draw_toolbar(&self, c: &mut Canvas, ctx: &Ctx, ch: &Chrome, paint: &Paint) {
         let (bar, px, band) = (&self.tools.bar, ctx.theme.fonts.size_px, ch.band);
-        match look::ink_on_glass(&ctx.theme) {
-            Some(ink) => {
-                c.clear_rect(ch.rebar);
-                toolbar::draw_over_glass(c, &ctx.text, paint, bar, band, &ch.buttons, ink, px);
-                look::glow_on_glass(c, &ctx.theme, ch.rebar);
-                toolbar::draw_glass_separators(c, paint, bar, &ch.buttons);
-                c.report_glass_top(ch.etch_y);
-            }
-            None => {
-                rebar::draw(c, paint, &rebar_of(&ctx.theme.controls()), ch.rebar);
-                toolbar::draw(c, &ctx.text, paint, bar, band, &ch.buttons, px);
-            }
-        }
+        rebar::draw(c, paint, &rebar_of(&ctx.theme.controls()), ch.rebar);
+        toolbar::draw(c, &ctx.text, paint, bar, band, &ch.buttons, px);
         rebar::draw_closing_line(c, paint, 0, ctx.size.0, ch.etch_y);
     }
 
     /// Button `i`'s row: its name and key.
-    fn row_of(&self, i: usize) -> Option<(&str, Option<&str>)> {
+    pub(crate) fn row_of(&self, i: usize) -> Option<(&str, Option<&str>)> {
         let (_, (t, r), _) = BUTTONS.get(i).copied().flatten()?;
         match &self.bar.menus[t][r] {
             MenuItem::Entry {
@@ -187,6 +175,13 @@ impl Viewer {
             Some(key) => tr!("button-tip", name = name.to_string(), key = key.to_string()),
             None => name.to_string(),
         })
+    }
+
+    /// The button whose id is `id`.
+    pub(crate) fn button_index(id: &str) -> Option<usize> {
+        BUTTONS
+            .iter()
+            .position(|b| b.is_some_and(|(b, ..)| b == id))
     }
 
     /// The menu row button `i` runs.
@@ -232,9 +227,7 @@ impl Viewer {
     /// The pointer moved to `(x, y)`: the hot button and the tip's rest follow it. Whether the
     /// toolbar changed and whether a tip waits on ticks.
     pub(crate) fn toolbar_motion(&mut self, x: i32, y: i32, ctx: &Ctx) -> (bool, bool) {
-        let on = self
-            .chrome(ctx)
-            .and_then(|ch| toolbar::hit(&self.tools.bar, &ch.buttons, x, y));
+        let on = self.tool_at(x, y, ctx);
         let t = &mut self.tools;
         let lit = std::mem::replace(&mut t.bar.hot, on) != on;
         let (was, up) = (t.rest, t.tip_up);
@@ -252,12 +245,11 @@ impl Viewer {
     /// A left press on the toolbar: a button held until its release. `None` when the press is not
     /// on the chrome.
     pub(crate) fn toolbar_press(&mut self, x: i32, y: i32, ctx: &Ctx) -> Option<Reply> {
-        let ch = self.chrome(ctx)?;
-        if !Rect::new(0, ch.rebar.y, ch.rebar.width, ch.bottom - ch.rebar.y).contains(x, y) {
+        if !self.tools_area(ctx)?.contains(x, y) {
             return None;
         }
         let up = self.hide_tip();
-        let hit = toolbar::hit(&self.tools.bar, &ch.buttons, x, y);
+        let hit = self.tool_at(x, y, ctx);
         if hit.is_none() {
             return Some(if up { Reply::redraw() } else { Reply::none() });
         }
@@ -266,13 +258,33 @@ impl Viewer {
         Some(Reply::redraw())
     }
 
+    /// Where the buttons lie: the rebar under the menu bar, or the strip.
+    fn tools_area(&self, ctx: &Ctx) -> Option<Rect> {
+        if let Some(l) = self.strip_layout(ctx) {
+            return Some(l.strip);
+        }
+        let ch = self.chrome(ctx)?;
+        Some(Rect::new(
+            0,
+            ch.rebar.y,
+            ch.rebar.width,
+            ch.bottom - ch.rebar.y,
+        ))
+    }
+
+    /// The button under (`x`, `y`), on the toolbar or the strip.
+    fn tool_at(&self, x: i32, y: i32, ctx: &Ctx) -> Option<usize> {
+        if let Some(l) = self.strip_layout(ctx) {
+            return self.strip_at(&l, x, y);
+        }
+        (self.chrome(ctx)).and_then(|ch| toolbar::hit(&self.tools.bar, &ch.buttons, x, y))
+    }
+
     /// The left button let go: a held button runs its row when the pointer is still on it.
     pub(crate) fn toolbar_release(&mut self, x: i32, y: i32, ctx: &Ctx) -> Option<Reply> {
         let held = self.tools.held.take()?;
         self.tools.bar.pressed = None;
-        let on = self
-            .chrome(ctx)
-            .and_then(|ch| toolbar::hit(&self.tools.bar, &ch.buttons, x, y));
+        let on = self.tool_at(x, y, ctx);
         match (on == Some(held), Viewer::button_row(held)) {
             (true, Some((t, r))) => Some(Reply {
                 redraw: true,

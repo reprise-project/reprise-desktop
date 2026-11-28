@@ -225,6 +225,79 @@ pub fn render_list_sheet_search(scale: i32) -> Canvas {
     })
 }
 
+/// A list sheet as Glass's settings page, light then dark, side by side at `scale`: the side pane
+/// with its open page boxed and the pointer on the next row, a heading, a section over plans, a
+/// link and a dead link, and a task link.
+pub fn render_glass_settings_page(scale: i32) -> Canvas {
+    use reprisekit::glass::{Mode, Settings};
+    let text = TextRenderer::load(&FontConfig::default());
+    let groups: &[(&str, &[pagelist::Item])] = &[
+        (
+            "Power Options",
+            &[
+                pagelist::Item::Page("Power Plans"),
+                pagelist::Item::Page("Alarms"),
+            ],
+        ),
+        (
+            "See also",
+            &[pagelist::Item::Link {
+                label: "User Accounts",
+                name: "User Accounts",
+            }],
+        ),
+    ];
+    let page = || {
+        form::Form::new(vec![
+            Item::group("plans", Rect::new(20, 48, 358, 112), "Preferred plans"),
+            Item::radio("balanced", 32, 66, "Balanced", "plan").checked(true),
+            Item::label_at(
+                "balanced_note",
+                50,
+                81,
+                300,
+                "Balances speed against energy.",
+            ),
+            Item::radio("saver", 32, 96, "Power saver", "plan"),
+            Item::label_at("saver_note", 50, 111, 300, "Saves energy where it can."),
+            Item::link_at("change", 32, 170, 200, "Change plan settings"),
+            Item::link_at("dead", 32, 190, 200, "Restore plan defaults").enabled(false),
+            Item::task_at("task", 32, 210, 200, "Choose what the buttons do"),
+        ])
+    };
+    let (w, h) = (544 + 10, 424 + 10);
+    let mut c = Canvas::new((2 * w * scale) as u32, (h * scale) as u32);
+    c.fill_rect(c.bounds(), Theme::default().colors.background);
+    for (k, mode) in [Mode::Light, Mode::Dark].into_iter().enumerate() {
+        let g = Settings {
+            mode,
+            ..Settings::default()
+        };
+        let theme = cued(interfaces::theme_with(
+            Interface::Glass,
+            reprisekit::blue::Variant::default(),
+            false,
+            &g,
+        ))
+        .scaled(scale);
+        let mut sheet = PropSheet::with_list(groups, vec![page(), page()], (398, 424));
+        sheet.tabs.focused = true;
+        sheet.open_mut().set_focus(None);
+        if let Some(list) = sheet.list_mut() {
+            list.hover(Some(pagelist::Pick::Page(1)));
+        }
+        sheet.drawn_with(&theme.paint());
+        sheet.fit_list(&text, theme.fonts.size_px / scale as u32);
+        let (sw, sh) = sheet.size;
+        let mut sc = Canvas::new((sw * scale) as u32, (sh * scale) as u32);
+        sc.fill_rect(sc.bounds(), theme.colors.button_face);
+        let px = theme.fonts.size_px;
+        propsheet::draw(&mut sc, &text, &theme.paint(), &sheet, true, px);
+        c.blit_canvas((5 + k as i32 * w) * scale, 5 * scale, &sc);
+    }
+    c
+}
+
 /// `groups` as list sheets in each look, page `open` open and revealed, after `prep`.
 fn render_list_sheets_of(
     groups: &[(&str, &[pagelist::Item])],

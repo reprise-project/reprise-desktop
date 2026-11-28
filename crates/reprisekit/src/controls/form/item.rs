@@ -3,6 +3,7 @@ use std::cell::Cell;
 use crate::classic::widgets::LINE_H;
 use crate::controls::combo::{self, Combo};
 use crate::controls::metrics::ControlMetrics;
+use crate::look::widgets::CalcKey;
 use crate::raster::{Canvas, Rect};
 use crate::text::Align;
 use crate::textedit::TextEdit;
@@ -33,6 +34,8 @@ pub struct Item {
     pub on_window: bool,
     /// A label a reader speaks each time its text changes ([`Item::live`]).
     pub live: bool,
+    /// A push button drawn as a calculator key ([`Item::calc_key`]).
+    pub calc_key: Option<CalcKey>,
 }
 
 /// How an item's rect is anchored. `UnderCheck`: under a check box's label, starting
@@ -61,6 +64,7 @@ impl Item {
             grows: false,
             on_window: false,
             live: false,
+            calc_key: None,
         }
     }
 
@@ -86,6 +90,14 @@ impl Item {
     pub fn on_window(self) -> Item {
         Item {
             on_window: true,
+            ..self
+        }
+    }
+
+    /// A push button drawn as a calculator key of `key`'s tint.
+    pub fn calc_key(self, key: CalcKey) -> Item {
+        Item {
+            calc_key: Some(key),
             ..self
         }
     }
@@ -154,6 +166,17 @@ impl Item {
         let link = Control::Link {
             label: label.into(),
             enabled: true,
+            task: false,
+        };
+        Item::new(id, Rect::new(x, y, w, LINE_H), link)
+    }
+
+    /// A link to a task, for a page's side pane ([`crate::look::widgets::page::draw_pane`]).
+    pub fn task_at(id: &'static str, x: i32, y: i32, w: i32, label: &str) -> Item {
+        let link = Control::Link {
+            label: label.into(),
+            enabled: true,
+            task: true,
         };
         Item::new(id, Rect::new(x, y, w, LINE_H), link)
     }

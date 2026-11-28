@@ -6,7 +6,7 @@
 //! three-button "save the changes?" prompt: the button list is a `Vec`.
 
 use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
-use crate::controls::form::{Form, Item};
+use crate::controls::form::{BAND_ABOVE, Form, Item};
 use crate::raster::{Canvas, Rect};
 use crate::text::TextRenderer;
 use crate::theme::TextUnits;
@@ -214,6 +214,8 @@ pub fn form(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
     // Enter does.
     let mut form = Form::new(items);
     form.focus_id(button_id(f.default));
+    let band_y = button_y - BAND_ABOVE;
+    form.band = Some(Rect::new(0, band_y, w, CLIENT_H + extra - band_y));
     form
 }
 
@@ -695,5 +697,68 @@ mod tests {
                 "{pct}%: icon centre {icon_mid}, line centre {line_mid}"
             );
         }
+    }
+
+    /// The light and dark Glass themes, then Classic and Blue, by name.
+    fn band_themes() -> Vec<(&'static str, Theme)> {
+        use crate::glass::{Mode, Settings};
+        use crate::interface::Interface;
+        use crate::interfaces::{theme_for, theme_with};
+        let dark = Settings {
+            mode: Mode::Dark,
+            ..Settings::default()
+        };
+        vec![
+            ("glass", theme_for(Interface::Glass)),
+            (
+                "glass dark",
+                theme_with(Interface::Glass, Default::default(), false, &dark),
+            ),
+            ("classic", theme_for(Interface::Classic)),
+            ("blue", theme_for(Interface::Blue)),
+        ]
+    }
+
+    /// Under Glass, light and dark, the text sits on the window colour over a face band that
+    /// holds the buttons, under a 1 px rule [`BAND_ABOVE`] over them; Classic and Blue keep one
+    /// face.
+    #[test]
+    fn a_glass_box_holds_its_buttons_on_a_band_under_a_rule() {
+        let mut got = Vec::new();
+        for (name, theme) in band_themes() {
+            for s in [1, 2] {
+                let theme = theme.scaled(s);
+                let (text, px) = (TextRenderer::load(&theme.fonts), theme.fonts.size_px);
+                let f = notfound();
+                let (w, h) = client(&f, &text, px, theme.text);
+                let mut c = Canvas::new((w * s) as u32, (h * s) as u32);
+                let cs = &theme.colors;
+                c.fill_rect(c.bounds(), cs.button_face);
+                let built = form(&f, &text, px, theme.text);
+                crate::controls::form::draw(&mut c, &text, &theme.paint(), &built, false, px);
+                got.push((format!("{name} {s}"), crate::pins::hash(&c)));
+                let rule = (BUTTON_Y - BAND_ABOVE) * s;
+                let at = |y: i32| c.pixels[(y * w * s + 2) as usize];
+                assert_eq!(at(rule + s), cs.button_face.argb(), "{name} {s}: the band");
+                assert_eq!(at(h * s - 1), cs.button_face.argb(), "{name} {s}: its foot");
+                match theme.look.style().and_then(|st| st.dialog_band) {
+                    Some(ink) => {
+                        assert_eq!(at(rule - 1), cs.window.argb(), "{name} {s}: the content");
+                        assert_eq!(at(0), cs.window.argb(), "{name} {s}: from the top");
+                        assert_ne!(cs.window, cs.button_face, "{name}: content and band differ");
+                        for y in rule..rule + s {
+                            assert_eq!(at(y), ink.argb(), "{name} {s}: the rule's row {y}");
+                        }
+                    }
+                    None => {
+                        assert!(!name.starts_with("glass"), "{name} has a band");
+                        for y in [0, rule - 1, rule] {
+                            assert_eq!(at(y), cs.button_face.argb(), "{name} {s}: one face");
+                        }
+                    }
+                }
+            }
+        }
+        crate::pins::check("controls/msgbox_band", &got);
     }
 }

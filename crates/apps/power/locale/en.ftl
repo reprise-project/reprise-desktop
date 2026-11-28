@@ -41,6 +41,11 @@ schemes-note = Screen saver and lock times are in Reprise Settings.
 profile-power-saver = Power saver
 profile-balanced = Balanced
 profile-performance = Performance
+# The side pane's heading over the pages, when the sheet is laid out as a settings page.
+pane-heading = Power Options
+plan-power-saver-note = Saves energy, running slower where it can.
+plan-balanced-note = Balances speed against the energy it uses.
+plan-performance-note = Runs as fast as it can, using more energy.
 
 ## Alarms tab
 low-group = Low battery alarm

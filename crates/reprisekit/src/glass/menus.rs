@@ -179,15 +179,17 @@ fn rows<const N: usize>(stops: &[(f64, u32); N]) -> [(f64, Px); N] {
 
 const BAR_W: i32 = 3;
 const BAR_H: i32 = 20;
-const BAR_FACE: [(f64, u32); 5] = [
-    (0.0, 0xFEFDFF),
-    (2.0, 0xF6F7FC),
-    (6.5, 0xE2E6F4),
-    (6.5, 0xD1D7EB),
-    (17.0, 0xE0E4F6),
+const BAR_FACE: [(f64, u32); 7] = [
+    (0.0, 0xFEFEFF),
+    (1.0, 0xFCFDFE),
+    (2.0, 0xF6F8FC),
+    (6.5, 0xE5EAF5),
+    (6.5, 0xD4DBED),
+    (8.0, 0xD4DBEE),
+    (17.0, 0xE1E6F6),
 ];
-const BAR_LINE: u32 = 0xB4B9CA;
-const BAR_UNDER: u32 = 0xEFEEEF;
+const BAR_LINE: u32 = 0xB6BCCC;
+const BAR_UNDER: u32 = 0xF0F0F0;
 
 fn bar(d: i32) -> Canvas {
     let face = rows(&BAR_FACE);
@@ -246,25 +248,25 @@ const TITLE_HOT: Title = Title {
 
 const TITLE_OPEN: Title = Title {
     outline: [
-        (0.0, 0x565657),
-        (3.0, 0x515255),
-        (6.0, 0x484951),
-        (15.0, 0x4C4D53),
-        (17.0, 0x3E4045),
+        (0.0, 0x585859),
+        (3.0, 0x535457),
+        (6.0, 0x4A4B53),
+        (15.0, 0x4E4F55),
+        (17.0, 0x404247),
     ],
     line: [
-        (1.0, 0x9D9DA0),
-        (3.0, 0xC6C8CE),
-        (5.5, 0xCBCFDA),
-        (5.5, 0xC0C5D8),
-        (16.0, 0xD4D8E8),
+        (1.0, 0x9FA0A2),
+        (3.0, 0xC8CAD0),
+        (5.5, 0xCDD1DB),
+        (5.5, 0xC2C8D9),
+        (16.0, 0xD5DAE9),
     ],
     fill: [
-        (2.0, 0xB4B6B9),
-        (3.0, 0xC6C8CE),
-        (5.5, 0xCBCFDA),
-        (5.5, 0xC0C5D8),
-        (15.0, 0xD5D9E9),
+        (2.0, 0xB6B8BC),
+        (3.0, 0xC8CAD0),
+        (5.5, 0xCDD1DB),
+        (5.5, 0xC2C8D9),
+        (15.0, 0xD6DBEA),
     ],
     shadow: 0.25,
 };
@@ -805,9 +807,9 @@ mod tests {
             crate::style::State::Normal,
             1,
         );
-        assert_eq!(c.get(20, 38), rgb(0xB4B9CA), "the line");
-        assert_eq!(c.get(20, 39), rgb(0xEFEEEF), "the face under it");
-        assert_ne!(c.get(20, 37), rgb(0xB4B9CA), "one line row");
+        assert_eq!(c.get(20, 38), rgb(0xB6BCCC), "the line");
+        assert_eq!(c.get(20, 39), rgb(0xF0F0F0), "the face under it");
+        assert_ne!(c.get(20, 37), rgb(0xB6BCCC), "one line row");
     }
 
     #[test]
@@ -855,11 +857,11 @@ mod tests {
             c
         };
         let rest = paint(None, None, true);
-        assert_eq!(rest.get(100, 0), rgb(0xFEFDFF), "the bar's top");
-        assert_eq!(rest.get(100, 17), rgb(0xE0E4F6), "the bar's foot");
-        assert_eq!(rest.get(100, 18), rgb(0xB4B9CA), "the line");
-        assert_eq!(rest.get(100, 19), rgb(0xEFEEEF), "the face under it");
-        near("the lighter end column", rest.get(0, 2), 0xFAFBFD, 1);
+        assert_eq!(rest.get(100, 0), rgb(0xFEFEFF), "the bar's top");
+        assert_eq!(rest.get(100, 17), rgb(0xE1E6F6), "the bar's foot");
+        assert_eq!(rest.get(100, 18), rgb(0xB6BCCC), "the line");
+        assert_eq!(rest.get(100, 19), rgb(0xF0F0F0), "the face under it");
+        near("the lighter end column", rest.get(0, 2), 0xFBFCFE, 1);
         let f = lay.frames[1];
         let hot = paint(None, Some(1), true);
         let open = paint(Some(1), None, true);
@@ -885,7 +887,7 @@ mod tests {
         );
         assert_eq!(
             open.get(f.x + 4, f.y + 2),
-            rgb(0xB4B6B9),
+            rgb(0xB6B8BC),
             "the open fill's top"
         );
         let ink = |c: &Canvas| {
@@ -899,9 +901,75 @@ mod tests {
         let inactive = paint(None, Some(1), false);
         assert_eq!(
             inactive.get(f.x + 4, f.y + 2),
-            rest.get(f.x + 4, f.y + 2),
-            "no hot title"
+            hot.get(f.x + 4, f.y + 2),
+            "the hot title lights in an unfocused window too"
         );
         assert!(ink(&inactive).is_empty(), "greyed titles");
+    }
+
+    /// A program's menu bar band at rest, with Edit hot, with View open and unfocused, light and
+    /// dark, at scale 1 and 2.
+    #[test]
+    fn the_menu_bar_band_pins_per_state_mode_and_scale() {
+        use super::Mode;
+        crate::pins::fonts();
+        let text = TextRenderer::load(&FontConfig::default());
+        let titles: Vec<Title> = ["&File", "&Edit", "&View"]
+            .into_iter()
+            .map(Title::new)
+            .collect();
+        let states = [
+            ("rest", None, None, true),
+            ("hot", None, Some(1), true),
+            ("open", Some(2), None, true),
+            ("unfocused", None, None, false),
+        ];
+        let mut got = Vec::new();
+        for mode in Mode::ALL {
+            let settings = super::super::Settings {
+                mode,
+                ..super::super::Settings::default()
+            };
+            let base = crate::interfaces::theme_with(
+                Interface::Glass,
+                crate::blue::Variant::default(),
+                false,
+                &settings,
+            );
+            for s in [1, 2] {
+                let theme = Theme {
+                    look: base.look.at_scale(s),
+                    ..base.clone()
+                };
+                let px = theme.fonts.size_px;
+                let bar = Rect::new(0, 0, 160, 20);
+                let m = theme.controls().menubar.plain;
+                let lay = Layout::compute(&text, px, bar, &titles, &m);
+                let mut rests = Vec::new();
+                for (name, open, hot, active) in states {
+                    let mut c = Canvas::with_scale(160, 20, s);
+                    let p = crate::look::Paint {
+                        active,
+                        ..theme.paint()
+                    };
+                    menubar::draw(&mut c, &text, &p, &lay, &titles, open, hot, true, false, px);
+                    assert!(
+                        c.pixels.iter().all(|&v| v >> 24 == 0xFF),
+                        "{mode:?} {s} {name}: opaque"
+                    );
+                    rests.push(c.pixels.clone());
+                    let h = c.pixels.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, w| {
+                        w.to_le_bytes()
+                            .iter()
+                            .fold(h, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
+                    });
+                    got.push((format!("{mode:?} {s} {name}"), h));
+                }
+                for i in 1..rests.len() {
+                    assert_ne!(rests[0], rests[i], "{mode:?} {s}: {} differs", states[i].0);
+                }
+            }
+        }
+        crate::pins::check("glass/menu_bar_band", &got);
     }
 }

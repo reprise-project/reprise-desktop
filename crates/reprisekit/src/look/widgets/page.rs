@@ -1,0 +1,181 @@
+//! A settings page in a look with page inks ([`crate::style::Style::page`]): a side pane of task
+//! links on a pale gradient, a heading over the content, sections titled by a label and a rule
+//! instead of a group box, and links underlined only under the pointer. A look without page
+//! inks draws none of it and its callers keep their own painters. Rects are in device pixels.
+
+use crate::classic::widgets::draw_label;
+use crate::look::Paint;
+use crate::raster::{Canvas, Rect};
+use crate::style::{PANE_AT, PageInks};
+use crate::text::{Align, TextRenderer};
+use crate::theme::Color;
+
+/// A heading's size against the body text's.
+pub const HEADING_SCALE: (u32, u32) = (4, 3);
+/// From a section's label to its rule.
+const RULE_GAP: i32 = 6;
+
+pub fn inks(p: &Paint) -> Option<PageInks> {
+    p.look.style().and_then(|st| st.page)
+}
+
+pub fn heading_px(px: u32) -> u32 {
+    px * HEADING_SCALE.0 / HEADING_SCALE.1
+}
+
+/// The side pane's ground over `r`, a fresh gradient at the canvas's scale; false, drawing
+/// nothing, under a look without page inks.
+pub fn draw_pane(c: &mut Canvas, p: &Paint, r: Rect) -> bool {
+    let Some(inks) = inks(p) else {
+        return false;
+    };
+    let d = r.scaled(c.scale());
+    let h = f64::from(d.height.max(1));
+    c.in_device_px(|c| {
+        for y in d.y..d.bottom() {
+            let t = (f64::from(y - d.y) + 0.5) / h;
+            c.fill_rect(Rect::new(d.x, y, d.width, 1), pane_at(&inks, t));
+        }
+    });
+    true
+}
+
+/// The pane's colour a fraction `t` of the way down.
+fn pane_at(inks: &PageInks, t: f64) -> Color {
+    let k = PANE_AT.iter().rposition(|&at| at <= t).unwrap_or(0);
+    let Some(&end) = PANE_AT.get(k + 1) else {
+        return inks.pane[k];
+    };
+    let f = (t - PANE_AT[k]) / (end - PANE_AT[k]);
+    let (a, b) = (inks.pane[k], inks.pane[k + 1]);
+    let mix = |a: u8, b: u8| (f64::from(a) + (f64::from(b) - f64::from(a)) * f).round() as u8;
+    Color::rgb(mix(a.r, b.r), mix(a.g, b.g), mix(a.b, b.b))
+}
+
+/// The page's heading in `r`, one size up from the body text at `px`.
+pub fn draw_heading(
+    c: &mut Canvas,
+    text: &TextRenderer,
+    inks: &PageInks,
+    r: Rect,
+    label: &str,
+    px: u32,
+) {
+    text.draw(
+        c,
+        r,
+        label,
+        false,
+        inks.heading,
+        Align::Left,
+        heading_px(px),
+    );
+}
+
+/// A section over `group` (a group box's rect): `label` in the window text at `lr`, moved to the
+/// group's left edge, then a rule across to the group's right edge through the label's middle.
+#[expect(clippy::too_many_arguments)]
+pub fn draw_section(
+    c: &mut Canvas,
+    text: &TextRenderer,
+    p: &Paint,
+    inks: &PageInks,
+    group: Rect,
+    lr: Rect,
+    label: &str,
+    px: u32,
+) {
+    let s = p.s;
+    let lr = Rect::new(group.x, lr.y, lr.width, lr.height);
+    p.fill_back(c, lr);
+    let shown = p.label(label);
+    draw_label(
+        c,
+        text,
+        lr,
+        &shown,
+        false,
+        p.cs.window_text,
+        Align::Left,
+        px,
+        s,
+    );
+    let from = lr.right() + RULE_GAP * s;
+    let y = lr.y + lr.height / 2;
+    if from < group.right() {
+        c.fill_rect(Rect::new(from, y, group.right() - from, s), inks.rule);
+    }
+}
+
+/// A link's ink: a task's or a content link's, lighter under the pointer, `gray` when dead.
+pub fn link_ink(inks: &PageInks, task: bool, enabled: bool, hot: bool, gray: Color) -> Color {
+    match (enabled, hot, task) {
+        (false, ..) => gray,
+        (true, true, _) => inks.link_hot,
+        (true, false, true) => inks.task,
+        (true, false, false) => inks.link,
+    }
+}
+
+/// `label` from the left of `r` in `ink`, underlined one row under the baseline when `hot`.
+#[expect(clippy::too_many_arguments)]
+pub fn draw_link(
+    c: &mut Canvas,
+    text: &TextRenderer,
+    s: i32,
+    r: Rect,
+    label: &str,
+    ink: Color,
+    hot: bool,
+    px: u32,
+) {
+    text.draw(c, r, label, false, ink, Align::Left, px);
+    if hot && let Some(base) = text.baseline(r, false, px) {
+        let w = text.measure(label, false, px);
+        c.fill_rect(Rect::new(r.x, base + s, w, s), ink);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::interface::Interface;
+    use crate::interfaces::theme_for;
+
+    #[test]
+    fn the_pane_runs_through_its_stops_top_to_bottom() {
+        let inks = PageInks::LIGHT;
+        assert_eq!(pane_at(&inks, 0.0), inks.pane[0]);
+        assert_eq!(pane_at(&inks, 0.17), inks.pane[1]);
+        assert_eq!(pane_at(&inks, 1.0), inks.pane[3]);
+        let mid = pane_at(&inks, 0.085);
+        assert!(mid.g > inks.pane[1].g && mid.g < inks.pane[0].g, "{mid:?}");
+    }
+
+    #[test]
+    fn only_a_look_with_page_inks_draws_a_pane() {
+        for (i, draws) in [
+            (Interface::Classic, false),
+            (Interface::Blue, false),
+            (Interface::Glass, true),
+        ] {
+            let theme = theme_for(i);
+            let mut c = Canvas::new(20, 40);
+            c.fill_rect(c.bounds(), Color::rgb(1, 2, 3));
+            let all = c.bounds();
+            assert_eq!(draw_pane(&mut c, &theme.paint(), all), draws, "{i:?}");
+            let untouched = c.get(5, 5) == Color::rgb(1, 2, 3).argb();
+            assert_eq!(untouched, !draws, "{i:?}");
+        }
+    }
+
+    #[test]
+    fn a_task_link_is_the_task_ink_until_the_pointer_lights_it() {
+        let inks = PageInks::LIGHT;
+        let gray = Color::rgb(0x80, 0x80, 0x80);
+        assert_eq!(link_ink(&inks, true, true, false, gray), inks.task);
+        assert_eq!(link_ink(&inks, false, true, false, gray), inks.link);
+        assert_eq!(link_ink(&inks, true, true, true, gray), inks.link_hot);
+        assert_eq!(link_ink(&inks, true, false, true, gray), gray);
+    }
+}

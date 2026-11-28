@@ -300,6 +300,7 @@ glass-dark.png "notepad" x4
 glass-dark.png "notes.txt" x3
 glass-dark.png "report.odt" x3
 glass-dark.png "setup.exe" x3
+glass-dialogs.png "Paired" x2
 glass-popups.png "Built-in display" x1
 glass-popups.png "Night light" x1
 glass-popups.png "Not adjustable" x1

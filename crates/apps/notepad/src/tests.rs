@@ -715,35 +715,21 @@ fn a_selection_drag_held_below_the_edit_scrolls_on_ticks_until_released() {
 }
 
 #[test]
-fn under_glass_the_menu_bar_is_clear_over_the_frames_glass() {
+fn the_menu_bar_is_an_opaque_band_in_every_look_and_reports_no_glass() {
     use reprisekit::interface::Interface;
     let mut ctx = test_ctx();
     ctx.size = (400, 300);
     let np = Notepad::new(None);
-    for (look, rows) in [
-        (Interface::Classic, 0),
-        (Interface::Blue, 0),
-        (Interface::Glass, 1),
-    ] {
+    for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
         ctx.theme = reprisekit::interfaces::theme_for(look);
         let mut c = Canvas::new(400, 300);
         np.draw_main(&mut c, &ctx);
         let bar = np.bar_layout(&ctx).bar;
-        let alpha = c.get(390, bar.y + bar.height / 2) >> 24;
+        assert_eq!(c.take_glass_top(), 0, "{look:?} glass rows");
         assert_eq!(
-            c.take_glass_top(),
-            rows * bar.bottom(),
-            "{look:?} glass rows"
-        );
-        assert_eq!(
-            alpha,
-            0xFF * (1 - rows as u32),
-            "{look:?} bar past its titles"
-        );
-        assert_eq!(
-            c.get(200, bar.bottom() + 20) >> 24,
+            c.get(390, bar.y + bar.height / 2) >> 24,
             0xFF,
-            "{look:?} the text box"
+            "{look:?} bar past its titles"
         );
     }
 }

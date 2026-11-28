@@ -16,6 +16,8 @@ pub(crate) mod title {
     pub const EDIT: usize = 1;
     pub const VIEW: usize = 2;
     pub const IMAGE: usize = 3;
+    /// The command bar's own rows, past the menu bar's titles.
+    pub const LAYOUT: usize = 4;
 }
 
 pub(crate) mod row {
@@ -42,6 +44,7 @@ pub(crate) mod row {
     pub const STATUS_BAR: usize = 13;
     pub const ROTATE_CW: usize = 0;
     pub const ROTATE_CCW: usize = 1;
+    pub const MENU_BAR: usize = 0;
 }
 
 pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
@@ -101,6 +104,10 @@ pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
 impl Viewer {
     /// An accelerator reaches here without the menu, so a greyed row refuses it too.
     pub(crate) fn command(&mut self, title: usize, row: usize, ctx: &Ctx) -> Reply {
+        if (title, row) == (title::LAYOUT, row::MENU_BAR) {
+            self.menu_kept = !self.menu_kept;
+            return Reply::redraw();
+        }
         if !matches!(
             self.bar.menus[title][row],
             MenuItem::Entry { enabled: true, .. }
@@ -224,5 +231,6 @@ impl Viewer {
             }
         }
         self.sync_toolbar();
+        self.sync_commands();
     }
 }

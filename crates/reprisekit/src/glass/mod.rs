@@ -6,6 +6,7 @@ mod balloon;
 mod bar;
 mod bars;
 mod buttons;
+mod calc;
 pub(crate) mod clock;
 pub mod commandbar;
 mod controls;
@@ -34,6 +35,7 @@ pub mod paint;
 mod panel;
 mod panes;
 mod perfgraph;
+pub mod picturebar;
 mod popups;
 pub mod preview;
 pub mod projector;
@@ -458,9 +460,14 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
     };
     let owned = *s;
     // Dark Glass remaps only the control art; the glass keeps its colour,
-    // and so do the progress bar's green fill and the help mark's white ? on its blue disc.
+    // and so do the progress bar's green fill, the help mark's white ? on its blue disc and the
+    // round Slide Show button.
     let ink = move |(part, img): (Part, PartImage)| {
-        let remap = is_dark && !matches!(part, Part::ProgressChunk | Part::CommandHelp);
+        let remap = is_dark
+            && !matches!(
+                part,
+                Part::ProgressChunk | Part::CommandHelp | Part::SlideShow
+            );
         (part, if remap { dark::remap_part(img) } else { img })
     };
     let style = crate::style::Style::new(
@@ -501,6 +508,9 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
         greyed_choice_text(s.mode),
     )
     .with_text_color(Part::Tooltip, State::Normal, tooltip_ink(s.mode))
+    .with_text_color(Part::CalcDigit, State::Normal, calc::key_ink(s.mode))
+    .with_text_color(Part::CalcOperator, State::Normal, calc::key_ink(s.mode))
+    .with_text_color(Part::CalcMemory, State::Normal, calc::key_ink(s.mode))
     .with_text_color(
         Part::CommandButton,
         State::Normal,
@@ -655,6 +665,7 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
         .with_smooth_progress()
         .with_track_marks(track_marks(s.mode))
         .with_page(page::inks(s.mode))
+        .with_dialog_band(band_rule(s.mode))
         .with_drop_list(fields::drop_list(s.mode))
         .with_menu(menus::look(s.mode, fields::drop_list(s.mode).shadow))
         .with_options_menu(menus::options_look(s.mode))
@@ -680,7 +691,7 @@ fn max_title(s: &Settings) -> Option<([Color; 2], Option<TitleGlow>)> {
 type Group = (&'static [Part], fn(i32) -> Vec<(Part, PartImage)>);
 
 /// Glass's control parts, each group painted the first time one of its parts is drawn.
-const GROUPS: [Group; 12] = [
+const GROUPS: [Group; 14] = [
     (&[Part::CheckBox, Part::Radio], |d| {
         controls::parts(d).into()
     }),
@@ -754,9 +765,21 @@ const GROUPS: [Group; 12] = [
     ),
     (&[Part::BalloonClose], |d| balloon::parts(d).into()),
     (&[Part::GlassTab], |d| doctab::parts(d).into()),
+    (&calc::PARTS, |d| calc::parts(d).into()),
     (
         &[Part::CommandBar, Part::CommandButton, Part::CommandHelp],
         |d| commandbar::parts(d).into(),
+    ),
+    (
+        &[
+            Part::PictureStrip,
+            Part::PicturePill,
+            Part::PictureStep,
+            Part::SlideShow,
+            Part::PictureGlyph,
+            Part::PictureGround,
+        ],
+        |d| picturebar::parts(d).into(),
     ),
     (
         &[Part::CalendarToday, Part::CalendarPrev, Part::CalendarNext],
@@ -888,6 +911,17 @@ pub const TRACK_MARKS: TrackMarks = TrackMarks {
 
 /// The dialog and sheet face.
 pub const DIALOG_FACE: Color = Color::rgb(0xEF, 0xEE, 0xEF);
+
+/// The rule over a dialog's button band: a shade under the face.
+pub const BAND_RULE: Color = Color::rgb(0xDF, 0xDF, 0xDF);
+
+/// [`BAND_RULE`] in `mode`, remapped when dark like the face it tops.
+fn band_rule(mode: Mode) -> Color {
+    match mode {
+        Mode::Light => BAND_RULE,
+        Mode::Dark => dark::remap_color(BAND_RULE),
+    }
+}
 
 /// A greyed check box's, radio's, edit's or combo's text: inked once,
 /// flat, in 6B6B6B, with no white copy under it. A greyed static label

@@ -37,6 +37,13 @@ menu-rotate-ccw = Rotate C&ounterclockwise
 # A button's tip: its menu row's name and key.
 button-tip = { $name } ({ $key })
 
+## The command bar
+command-file = File
+command-print = Print
+command-edit = Edit
+# A check row in the File command's menu: the menu bar stays shown.
+command-menu-bar = &Menu Bar
+
 ## The Open dialog
 title-open = Open
 open-button = &Open

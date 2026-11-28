@@ -1,0 +1,44 @@
+rest Light 1 e90b633b3391b784
+zoom in hot Light 1 b602ff927b18e0c2
+zoom in held Light 1 e4aff2beff490b79
+previous hot Light 1 4df5b11025ac3511
+next held Light 1 9864c9325750e850
+slide show hot Light 1 4a69b8696649ca82
+slide show held Light 1 83fe11671eb5211d
+keyboard on delete Light 1 88cdebd63ac75a94
+zoomed Light 1 c63c79c8c02a49bd
+one picture Light 1 3129a6e72dcc8def
+nothing shown Light 1 b66c31703c8fd228
+rest Light 2 8cc59f95c2803be4
+zoom in hot Light 2 0ff794dabdb4fa46
+zoom in held Light 2 a2f65f9a6a8c4605
+previous hot Light 2 662114cf0ac47cb0
+next held Light 2 156f0568f1d3bcf5
+slide show hot Light 2 5182e676db09bda6
+slide show held Light 2 fe4d95905615759b
+keyboard on delete Light 2 395f3927b032c600
+zoomed Light 2 204711ff28434503
+one picture Light 2 ccf04db2170504d4
+nothing shown Light 2 f4870c8635b3fcc5
+rest Dark 1 e81d870042c8222a
+zoom in hot Dark 1 61b570c9e28164e1
+zoom in held Dark 1 e57be1df38d4214f
+previous hot Dark 1 b69097df8e86fe42
+next held Dark 1 bbe46f278b322c2d
+slide show hot Dark 1 448f57c0d99fd4d0
+slide show held Dark 1 830e10d9641a2f3b
+keyboard on delete Dark 1 72555bf99f42f982
+zoomed Dark 1 e60d2073c8af322a
+one picture Dark 1 be36b725ae18f39f
+nothing shown Dark 1 99648fe359454eec
+rest Dark 2 dd83c6309a43b8b8
+zoom in hot Dark 2 0ae8a765adc7f17a
+zoom in held Dark 2 0fad67ee1fa4360b
+previous hot Dark 2 6f5a50479bb9a1b8
+next held Dark 2 b7fe0621d0daa5ab
+slide show hot Dark 2 8e0e01199c806f76
+slide show held Dark 2 baa2dae41959981b
+keyboard on delete Dark 2 552b122122ad8660
+zoomed Dark 2 02a7c49e9b37f4de
+one picture Dark 2 3cf1300271082af8
+nothing shown Dark 2 b2d7f9a7637252a7

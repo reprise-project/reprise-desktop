@@ -2,5 +2,3 @@ Classic@1 3491b4f293f0266c
 Classic@2 9acbeb4ea4a413e4
 Blue@1 0e51a03cf630c8b5
 Blue@2 246ff77ad5a1dfba
-Glass@1 a8b60512fbb99e3e
-Glass@2 ce7656af447f47a6
