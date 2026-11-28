@@ -615,6 +615,8 @@ pub enum Cmd {
     StopHotspot(String),
     Rescan(String),
     Airplane(bool),
+    /// Read every device and saved connection afresh.
+    Refresh,
     Quit,
 }
 

@@ -1,4 +1,4 @@
-//! The Network Connections folder: a task pane beside a Details list of the adapters and saved VPNs. The client is the list and pane band alone, and all coordinates are in it.
+//! The Network Connections folder: a task pane beside a Details list of the adapters and saved VPNs, or under Glass the shell layout ([`shell`]). The client is the folder alone, and all coordinates are in it.
 
 use repriseapp::ctxmenu::{Popup, Step};
 use repriseapp::detailslist::{List, Press};
@@ -17,6 +17,9 @@ use std::ffi::OsString;
 
 use crate::nm;
 use crate::status;
+
+mod shell;
+pub use shell::{ME, Part};
 
 pub const CLIENT: (i32, i32) = (792, 470);
 
@@ -114,8 +117,10 @@ pub enum Outcome {
     Import,
     CreateHotspot(String),
     StopHotspot(String),
-    /// Another program to start, from Other Places.
+    /// Another program to start, from Other Places or the crumbs.
     Spawn(Vec<OsString>),
+    /// Read NetworkManager afresh.
+    Refresh,
 }
 
 /// The list's rows, cells and groups from a snapshot: adapters first, saved VPNs under their own heading; empty without NetworkManager. Icons are left to [`Folder::refresh`], which has the icon theme.
@@ -323,9 +328,19 @@ fn folder_lines() -> Vec<(String, bool)> {
 pub struct Folder {
     pub pane: TaskPane,
     pub list: List,
+    /// The rows shown: under the shell layout, those the search keeps of `all_rows`.
     rows: Vec<Row>,
+    all_rows: Vec<Row>,
+    all_cells: Vec<listview::Row>,
     /// The open context menu; it shows on popups of its own ([`repriseapp::Extended::popup`]).
     pub popup: Option<Popup<Outcome>>,
+    /// The row an open menu acts on, by key: a refresh that drops the row closes the menu.
+    popup_for: Option<String>,
+    pub shell: shell::Shell,
+    /// The folder's own icon at 48 px, for the details pane with nothing selected.
+    folder_icon: Option<Canvas>,
+    /// [`shell::BIG_ICONS`] at 48 px, for the details pane's selected row.
+    big_icons: [Option<Canvas>; 3],
 }
 
 impl Default for Folder {
@@ -336,6 +351,8 @@ impl Default for Folder {
 
 impl Folder {
     pub fn new() -> Folder {
+        let mut shell = shell::Shell::default();
+        repriseapp::navrow::panel::set_place(&mut shell.nav, ME, None);
         Folder {
             pane: TaskPane {
                 sections: pane_sections(),
@@ -348,28 +365,34 @@ impl Folder {
                 Column::new(&tr!("folder-column-device"), DEVICE_W),
             ]),
             rows: Vec::new(),
+            all_rows: Vec::new(),
+            all_cells: Vec::new(),
             popup: None,
+            popup_for: None,
+            shell,
+            folder_icon: None,
+            big_icons: Default::default(),
         }
     }
 
-    /// Other Places' icons, each the `icon` it names.
-    pub fn wear_icons(&mut self, mut icon: impl FnMut(&str) -> Option<Canvas>) {
+    /// Other Places' icons, the crumbs' place icon and the details pane's icons, each the
+    /// `icon` it names at its size.
+    pub fn wear_icons(&mut self, mut icon: impl FnMut(&str, i32) -> Option<Canvas>) {
         if let Some(Body::Links(rows)) = self.pane.sections.get_mut(OTHER).map(|s| &mut s.body) {
             for (row, (name, _)) in rows.iter_mut().zip(OTHER_PLACES) {
-                row.icon = icon(name);
+                row.icon = icon(name, 16);
             }
         }
+        let place = icon("preferences-system-network", 16);
+        repriseapp::navrow::panel::set_place(&mut self.shell.nav, ME, place);
+        let big = reprisekit::controls::detailspane::ICON;
+        self.folder_icon = icon("preferences-system-network", big);
+        self.big_icons = shell::BIG_ICONS.map(|name| icon(name, big));
     }
 
     /// A new snapshot: rows, icons and Details lines. The selection follows its row's path. `vpn_icon` is the theme's "network-vpn" at 16 px; without it a VPN row gets the wired icon's VPN badge.
     pub fn refresh(&mut self, s: &nm::Snapshot, vpn_icon: Option<Canvas>) {
-        let view = &mut self.list.view;
-        let selected = view
-            .selection
-            .single()
-            .and_then(|i| self.rows.get(i))
-            .map(|r| r.key().to_string());
-        let (rows, mut cells, groups) = rows_for(s);
+        let (rows, mut cells, _) = rows_for(s);
         for (row, cell) in rows.iter().zip(cells.iter_mut()) {
             cell.icon = Some(std::rc::Rc::new(match row {
                 Row::Device(path) => match s.devices.iter().find(|d| &d.path == path) {
@@ -381,16 +404,18 @@ impl Folder {
                     .unwrap_or_else(|| neticon::draw(NetIcon::Wired, true)),
             }));
         }
-        self.rows = rows;
-        view.rows = cells;
-        view.groups = groups;
-        let keep = selected.and_then(|key| self.rows.iter().position(|r| r.key() == key));
-        view.selection.set_only(keep);
-        view.top = view.top.min(view.rows.len().saturating_sub(1));
+        if let Some(key) = &self.popup_for
+            && !rows.iter().any(|r| r.key() == key)
+        {
+            self.popup = None;
+            self.menus_closed();
+        }
+        self.all_rows = rows;
+        self.all_cells = cells;
         if let Some(tasks) = self.pane.sections.get_mut(TASKS) {
             tasks.body = Body::Links(task_links(s));
         }
-        self.set_details(s);
+        self.filter(s);
     }
 
     /// Scroll the kept selection into view; the host calls it after [`Folder::refresh`], which has no [`Ctx`].
@@ -408,13 +433,17 @@ impl Folder {
     fn set_details(&mut self, s: &nm::Snapshot) {
         let row = self.list.selected().and_then(|i| self.rows.get(i));
         let lines = details_lines(row, s);
-        if let Some(s) = self.pane.sections.get_mut(DETAILS) {
-            s.body = Body::Lines(lines);
+        if let Some(d) = self.pane.sections.get_mut(DETAILS) {
+            d.body = Body::Lines(lines);
         }
+        self.sync_shell(s);
     }
 
     /// The task pane and the list, the pane widening with the text.
     pub fn layout(&self, ctx: &Ctx) -> (Rect, Rect) {
+        if let Some(sl) = self.shell_layout(ctx) {
+            return (Rect::new(0, 0, 0, 0), sl.list);
+        }
         let (w, h) = ctx.size;
         let (pane_w, list_x) = (ctx.theme.text.len(PANE_W), ctx.theme.text.len(LIST_X));
         (
@@ -520,6 +549,12 @@ impl Folder {
             let step = p.key(k, ctx);
             return self.popup_step(step);
         }
+        if let Some(out) = self.shell_key(k, s, ctx) {
+            return out;
+        }
+        if self.part() != Part::List {
+            return Outcome::None;
+        }
         let (_, list_r) = self.layout(ctx);
         if let Some(moved) = self.list.key(k, list_r, ctx) {
             self.set_details(s);
@@ -557,6 +592,13 @@ impl Folder {
     }
 
     pub fn draw(&self, c: &mut Canvas, ctx: &Ctx) {
+        if let Some(sl) = self.shell_layout(ctx) {
+            self.draw_shell(c, &sl, ctx);
+            if let Some(p) = &self.popup {
+                p.draw(c, ctx);
+            }
+            return;
+        }
         let (pane_r, list_r) = self.layout(ctx);
         let cs = &ctx.theme.colors;
         let px = ctx.theme.fonts.size_px;
@@ -587,6 +629,9 @@ impl Folder {
     }
 
     pub fn access(&self, tree: &mut Tree, ctx: &Ctx) {
+        if let Some(sl) = self.shell_layout(ctx) {
+            return self.access_shell(tree, &sl, ctx);
+        }
         let (pane_r, list_r) = self.layout(ctx);
         let px = ctx.theme.fonts.size_px;
         let pl = taskpane::layout(&self.pane, &ctx.text, px, pane_r, &ctx.theme.controls());
@@ -611,6 +656,7 @@ impl Folder {
         };
         let (items, actions) = context_menu(row, s);
         let rows = items.into_iter().zip(actions).collect();
+        self.popup_for = Some(row.key().to_string());
         self.popup = Popup::open(rows, x, y, ctx, by_keyboard);
     }
 
@@ -618,10 +664,12 @@ impl Folder {
         match step {
             Step::Chosen(out) => {
                 self.popup = None;
+                self.menus_closed();
                 out.unwrap_or(Outcome::Redraw)
             }
             Step::Closed => {
                 self.popup = None;
+                self.menus_closed();
                 Outcome::Redraw
             }
             Step::Redraw => Outcome::Redraw,
