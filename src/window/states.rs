@@ -261,8 +261,9 @@ impl State {
     }
 
     /// The work areas changed: maximized, fullscreen and snapped windows refit to theirs, every
-    /// xdg toplevel hears its new bounds, and a normal one that no longer fits them is asked to
-    /// and moves inside its work area, going back to its place once the room returns.
+    /// xdg toplevel hears its new bounds, and a normal one that no longer fits them is asked to,
+    /// moving inside its work area as [`State::set_bounds`] says, and goes back to its place once
+    /// the room returns.
     pub fn refit_maximized(&mut self) {
         let ids: Vec<WindowId> = self.windows.iter().map(|w| w.id).collect();
         let mut bounded = Vec::new();

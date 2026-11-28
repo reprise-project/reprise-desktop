@@ -103,6 +103,7 @@ impl State {
             sized: false,
             sized_at: None,
             shrunk: None,
+            bounds_area: None,
             rescued: None,
             snapped: None,
             home: None,
