@@ -238,6 +238,7 @@ mod tests {
             drive,
             mount_root: false,
             takes_writes: false,
+            has_password: false,
             trashed: None,
             shortcut: None,
         };
@@ -284,6 +285,7 @@ mod tests {
             drive: None,
             mount_root: false,
             takes_writes: false,
+            has_password: false,
             trashed: None,
             shortcut: None,
         };
@@ -315,6 +317,7 @@ mod tests {
             drive: Some(DriveKind::Removable),
             mount_root: false,
             takes_writes: false,
+            has_password: false,
             trashed: None,
             shortcut: None,
         };
@@ -341,6 +344,7 @@ mod tests {
             drive: None,
             mount_root: true,
             takes_writes: false,
+            has_password: false,
             trashed: None,
             shortcut: None,
         };
@@ -370,6 +374,7 @@ mod tests {
             drive: None,
             mount_root: false,
             takes_writes: false,
+            has_password: false,
             trashed: None,
             shortcut: None,
         };

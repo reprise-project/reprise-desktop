@@ -95,6 +95,8 @@ menu-item-extract-all = Extract A&ll...
 menu-item-extract = E&xtract
 menu-item-extract-here = E&xtract Here
 menu-item-add-password = Add a Pass&word...
+menu-item-remove-password = Remove Pass&word...
+menu-item-change-password = Chan&ge Password...
 menu-item-send-to = Se&nd To
 menu-item-cut = Cu&t
 menu-item-copy = &Copy
@@ -293,6 +295,11 @@ copy-holds-off-emptying-the-recycle-bin = Emptying the Recycle Bin
 copy-holds-off-restoring-files = Restoring files
 copy-holds-off-extracting-files = Extracting files
 copy-holds-off-compressing-files = Compressing files
+copy-holds-off-password = { $doing ->
+    [remove] Removing a password
+    [change] Changing a password
+   *[add] Adding a password
+}
 
 ## shares
 shares-login-title-connect-to-host = Connect to { $host }
@@ -447,6 +454,12 @@ zipkey-add-title = Add Password
 zipkey-add = Type a password for '{ $name }'. Opening or extracting its files will ask for it.
 zipkey-confirm-label = &Confirm password:
 zipkey-mismatch = The passwords do not match. Type them again.
+zipkey-remove-title = Remove Password
+zipkey-remove = Type the password of '{ $name }' to remove it. Its files will be written again without one.
+zipkey-change-title = Change Password
+zipkey-change-old = Type the current password of '{ $name }'.
+zipkey-change-new = Type a new password for '{ $name }'. Opening or extracting its files will ask for it instead of the old one.
+zipkey-new-label = &New password:
 zipkey-wrong = The password is not correct.
 # The view of a password-protected compressed folder, its button asking for the password again.
 zipkey-note = This folder is password-protected.

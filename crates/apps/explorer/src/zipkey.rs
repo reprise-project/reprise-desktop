@@ -1,8 +1,10 @@
 //! The password box of an encrypted zip, raised when the window opens it as a folder and when
-//! Extract reaches it, and with a confirm field for Add a Password.... A password that opens the
-//! zip on view is kept for the window ([`reprisefs::archive::Listings::keep`]); Extract's and Add
-//! a Password's go to their job and no further. Until one opens it, the view's note says the
-//! folder is password-protected, its button asking again.
+//! Extract reaches it, and with a confirm field for Add a Password.... Remove Password... asks
+//! the zip's password and Change Password... that one, then a new one with a confirm field; the
+//! old one is checked on a job, the box staying up to try again when it is wrong. A password that
+//! opens the zip on view is kept for the window ([`reprisefs::archive::Listings::keep`]); the
+//! others go to their job and no further. Until one opens it, the view's note says the folder is
+//! password-protected, its button asking again.
 
 use crate::Explorer;
 use crate::dialogs::Dialog;
@@ -10,12 +12,14 @@ use crate::extracting::Batch;
 use crate::place::Place;
 use repriseapp::unlock::{Confirm, Outcome, Unlock, Words};
 use repriseapp::{Ctx, Event, Reply};
-use reprisefs::archive::{Key, Opened, Unkeyed};
+use reprisefs::archive::{self, Key, Opened, Unkeyed};
 use reprisefs::extract::Ask;
-use reprisefs::progress::Asked;
+use reprisefs::progress::{Asked, Meter};
+use reprisefs::zipwrite::{self, Password, Rekey};
 use reprisekit::controls::shellview;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// The theme icons the box wears: a compressed folder's.
 const ICONS: &[&str] = &["package-x-generic"];
@@ -27,8 +31,29 @@ pub(crate) enum Unlocks {
     Open(PathBuf),
     /// The encrypted zip an extraction waits on; dropping the question ends the job.
     Extract(Asked),
-    /// The zip Add a Password... encrypts.
-    AddKey(PathBuf),
+    /// The zip Remove Password... or Change Password... reads, asking its password; `check` is
+    /// the check of the one typed last, while it runs.
+    OldKey {
+        zip: PathBuf,
+        rekey: Rekey,
+        check: Option<Check>,
+    },
+    /// The zip Add a Password... or Change Password... writes, asking the new password twice;
+    /// Change holds the old one, checked.
+    NewKey {
+        zip: PathBuf,
+        old: Option<Key>,
+    },
+}
+
+/// The check of an old password under way: its answer counts only while the box holds it, and
+/// it stops when the box lets it go.
+pub(crate) struct Check(Arc<Meter>);
+
+impl Drop for Check {
+    fn drop(&mut self) {
+        self.0.cancel();
+    }
 }
 
 impl Unlocks {
@@ -51,13 +76,50 @@ fn words(zip: &Path, extract: bool) -> Words {
     }
 }
 
-/// Add a Password...'s words for `zip`.
-fn add_words(zip: &Path) -> Words {
+/// The title of `rekey`'s boxes, its error boxes among them.
+pub(crate) fn rekey_title(rekey: Rekey) -> String {
+    match rekey {
+        Rekey::Add => tr!("zipkey-add-title"),
+        Rekey::Remove => tr!("zipkey-remove-title"),
+        Rekey::Change => tr!("zipkey-change-title"),
+    }
+}
+
+/// The words of the box asking `zip`'s password for Remove Password... or Change Password....
+fn old_words(zip: &Path, rekey: Rekey) -> Words {
     let name = zip.file_name().unwrap_or_default().to_string_lossy();
+    let message = match rekey {
+        Rekey::Change => tr!("zipkey-change-old", name = &*name),
+        _ => tr!("zipkey-remove", name = &*name),
+    };
     Words {
-        title: tr!("zipkey-add-title"),
-        message: tr!("zipkey-add", name = &*name),
+        title: rekey_title(rekey),
+        message,
         label: tr!("zipkey-label"),
+        confirm: None,
+    }
+}
+
+/// The words of the box asking a new password for `zip` twice: Add a Password...'s, or with
+/// `change` Change Password...'s.
+fn new_words(zip: &Path, change: bool) -> Words {
+    let name = zip.file_name().unwrap_or_default().to_string_lossy();
+    let (title, message, label) = match change {
+        true => (
+            tr!("zipkey-change-title"),
+            tr!("zipkey-change-new", name = &*name),
+            tr!("zipkey-new-label"),
+        ),
+        false => (
+            tr!("zipkey-add-title"),
+            tr!("zipkey-add", name = &*name),
+            tr!("zipkey-label"),
+        ),
+    };
+    Words {
+        title,
+        message,
+        label,
         confirm: Some(Confirm {
             label: tr!("zipkey-confirm-label"),
             mismatch: tr!("zipkey-mismatch"),
@@ -167,9 +229,10 @@ impl Explorer {
         self.raise(Dialog::Unlock(Box::new(u), Unlocks::Extract(asked)))
     }
 
-    /// Add a Password... on the one zip picked: what [`reprisefs::zipwrite::add_refused`] reads
-    /// off the loop refuses it in a box, else the box asks for the new one twice.
-    pub(crate) fn add_zip_password(&mut self, ctx: &mut Ctx) -> Reply {
+    /// Add a Password..., Remove Password... or Change Password... on the one zip picked: what
+    /// [`zipwrite::refused`] reads off the loop refuses it in a box, else the box asks for the
+    /// zip's password or a new one.
+    pub(crate) fn zip_password(&mut self, rekey: Rekey, ctx: &mut Ctx) -> Reply {
         let zip = {
             let mut picked = self.picked().map(|(_, it)| it);
             match (picked.next(), picked.next()) {
@@ -177,17 +240,75 @@ impl Explorer {
                 _ => return Reply::none(),
             }
         };
-        let action = crate::acting::Action::reads(tr!("zipkey-add-title"));
+        let action = crate::acting::Action::reads(rekey_title(rekey));
         let checked = zip.clone();
-        let work = move |_: &reprisefs::deadline::Gate| reprisefs::zipwrite::add_refused(&checked);
+        let work = move |_: &reprisefs::deadline::Gate| zipwrite::refused(&checked, rekey);
         self.act(ctx, action, work, move |ex, refused, ctx| {
             if let Some(text) = refused {
-                return ex.message_box(&tr!("zipkey-add-title"), text, ctx);
+                return ex.message_box(&rekey_title(rekey), text, ctx);
             }
             let id = zip.to_string_lossy().into_owned();
-            let u = Unlock::open_with(id, add_words(&zip), ICONS, ctx);
-            ex.raise(Dialog::Unlock(Box::new(u), Unlocks::AddKey(zip)))
+            let (words, unlocks) = match rekey {
+                Rekey::Add => (new_words(&zip, false), Unlocks::NewKey { zip, old: None }),
+                _ => {
+                    let check = None;
+                    (
+                        old_words(&zip, rekey),
+                        Unlocks::OldKey { zip, rekey, check },
+                    )
+                }
+            };
+            let u = Unlock::open_with(id, words, ICONS, ctx);
+            ex.raise(Dialog::Unlock(Box::new(u), unlocks))
         })
+    }
+
+    /// The check `ticket` of `key`, the password of `zip` that the box for `rekey` asked for,
+    /// came back: wrong keeps the box up to try again, and one that opens it goes to Remove's job
+    /// or to Change's box for the new one. An answer the box no longer waits for is let go.
+    fn old_key_tried(
+        &mut self,
+        (zip, rekey, ticket): (PathBuf, Rekey, Arc<Meter>),
+        key: Key,
+        opens: Result<bool, String>,
+        ctx: &mut Ctx,
+    ) -> Reply {
+        let Some(Dialog::Unlock(u, Unlocks::OldKey { check, .. })) = self.dialogs.up_mut() else {
+            return Reply::none();
+        };
+        if !check.as_ref().is_some_and(|c| Arc::ptr_eq(&c.0, &ticket)) {
+            return Reply::none();
+        }
+        *check = None;
+        if let Ok(false) = opens {
+            u.fail(&wrong());
+            return Reply::redraw_all();
+        }
+        self.take_up();
+        let reply = match (opens, rekey) {
+            (Err(why), _) => {
+                let text = zipwrite::key_failure(rekey, &zip, &why);
+                self.message_box(&rekey_title(rekey), text, ctx)
+            }
+            (_, Rekey::Change) => {
+                let id = zip.to_string_lossy().into_owned();
+                let u = Unlock::open_with(id, new_words(&zip, true), ICONS, ctx);
+                let unlocks = Unlocks::NewKey {
+                    zip,
+                    old: Some(key),
+                };
+                self.raise(Dialog::Unlock(Box::new(u), unlocks))
+            }
+            _ => {
+                let password = Password::Remove(key);
+                self.queue_archive_job(Batch::Password { zip, password }, ctx);
+                Reply::none()
+            }
+        };
+        Reply {
+            redraw_all: true,
+            ..reply
+        }
     }
 
     /// The zip password box's window. Opening checks the password on a job, the box staying
@@ -213,7 +334,7 @@ impl Explorer {
     }
 
     fn zip_key_given(&mut self, key: Key, ctx: &mut Ctx) -> Reply {
-        match self.dialogs.up() {
+        match self.dialogs.up_mut() {
             Some(Dialog::Unlock(_, Unlocks::Open(zip))) => {
                 let (zip, archives) = (zip.clone(), self.archives.clone());
                 self.spawn_job(ctx, move || {
@@ -225,10 +346,27 @@ impl Explorer {
                 Reply::redraw()
             }
             Some(Dialog::Unlock(_, Unlocks::Extract(_))) => self.answer_extract(Some(key)),
-            Some(Dialog::Unlock(_, Unlocks::AddKey(zip))) => {
-                let zip = zip.clone();
-                self.take_up();
-                self.queue_archive_job(Batch::AddPassword { zip, key }, ctx);
+            Some(Dialog::Unlock(_, Unlocks::OldKey { zip, rekey, check })) => {
+                let ticket = Arc::new(Meter::default());
+                *check = Some(Check(ticket.clone()));
+                let asked = (zip.clone(), *rekey, ticket);
+                self.spawn_job(ctx, move || {
+                    let opens = archive::try_key(&asked.0, &key, &asked.2);
+                    Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
+                        ex.old_key_tried(asked, key, opens, ctx)
+                    })
+                });
+                Reply::redraw()
+            }
+            Some(Dialog::Unlock(_, Unlocks::NewKey { .. })) => {
+                let Some(Dialog::Unlock(_, Unlocks::NewKey { zip, old })) = self.take_up() else {
+                    return Reply::none();
+                };
+                let password = match old {
+                    Some(old) => Password::Change { old, new: key },
+                    None => Password::Add(key),
+                };
+                self.queue_archive_job(Batch::Password { zip, password }, ctx);
                 Reply::redraw_all()
             }
             _ => Reply::none(),
@@ -245,7 +383,7 @@ impl Explorer {
                 Reply::redraw_all()
             }
             Some(Dialog::Unlock(_, Unlocks::Extract(_))) => self.answer_extract(None),
-            Some(Dialog::Unlock(_, Unlocks::AddKey(_))) => {
+            Some(Dialog::Unlock(_, Unlocks::OldKey { .. } | Unlocks::NewKey { .. })) => {
                 self.take_up();
                 Reply::redraw_all()
             }
@@ -330,7 +468,10 @@ mod tests {
             let boxes = [
                 ("open", words(zip, false)),
                 ("extract", words(zip, true)),
-                ("add", add_words(zip)),
+                ("add", new_words(zip, false)),
+                ("remove", old_words(zip, Rekey::Remove)),
+                ("change old", old_words(zip, Rekey::Change)),
+                ("change new", new_words(zip, true)),
             ];
             for (what, words) in boxes {
                 for (i, status) in statuses.iter().enumerate() {

@@ -186,6 +186,7 @@ fn item(name: &str, is_dir: bool, size: u64, kind: &str, modified: Option<i64>) 
         drive: None,
         mount_root: false,
         takes_writes: false,
+        has_password: false,
         trashed: None,
         shortcut: None,
     }

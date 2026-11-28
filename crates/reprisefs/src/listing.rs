@@ -44,6 +44,9 @@ pub struct Item {
     /// A regular file of this user's with its write bit, through a link
     /// ([`crate::zipwrite::takes_writes`]): a zip that files go into.
     pub takes_writes: bool,
+    /// A zip that takes writes and flags an encrypted entry
+    /// ([`crate::archive::zip_flags_encryption`]).
+    pub has_password: bool,
     /// An item listed in the Recycle Bin: where it was deleted from and
     /// when, as its `.trashinfo` records them. Boxed so every other
     /// listing's items stay small.
@@ -493,6 +496,9 @@ fn item_with(
         p.file_name()
             .and_then(|n| globs.mime_of_name(&n.to_string_lossy()))
     };
+    let has_password = takes_writes
+        && mime.as_deref() == Some("application/zip")
+        && crate::archive::zip_flags_encryption(p);
     let shortcut = shortcut.map(Box::new);
     let kind = match shortcut.as_deref() {
         Some(crate::apps::Shortcut::Link(_)) => WEB_SHORTCUT.to_string(),
@@ -515,6 +521,7 @@ fn item_with(
         drive: None,
         mount_root: mount.is_some(),
         takes_writes,
+        has_password,
         trashed: None,
         shortcut,
     }
@@ -1326,5 +1333,49 @@ mod tests {
         let date = crate::locale::short_date(&crate::locale::localtime(secs));
         assert_eq!(date_text(secs, true), format!("{date} 8:25 PM"));
         assert_eq!(date_text(secs, false), format!("{date} 20:25"));
+    }
+
+    #[test]
+    fn a_zip_that_takes_writes_lists_whether_it_has_a_password() {
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path();
+        std::fs::write(d.join("a.txt"), "secret").unwrap();
+        let zip = |name: &str, options: &[&str]| {
+            let made = std::process::Command::new("bsdtar")
+                .current_dir(d)
+                .args(["--format", "zip"])
+                .args(options)
+                .args(["-cf", name, "a.txt"])
+                .status()
+                .unwrap();
+            assert!(made.success());
+        };
+        zip("plain.zip", &[]);
+        zip(
+            "locked.zip",
+            &["--options", "zip:encryption=aes256", "--passphrase", "pw"],
+        );
+        zip(
+            "read-only.zip",
+            &["--options", "zip:encryption=aes256", "--passphrase", "pw"],
+        );
+        let read_only = std::fs::Permissions::from_mode(0o444);
+        std::fs::set_permissions(d.join("read-only.zip"), read_only).unwrap();
+        let db = MimeDb::parse(["50:application/zip:*.zip\n"]);
+        let items = read_dir(d, &db);
+        let has = |name: &str| {
+            items
+                .iter()
+                .find(|i| i.name == name)
+                .expect(name)
+                .has_password
+        };
+        assert!(has("locked.zip"));
+        assert!(!has("plain.zip"));
+        assert!(
+            !has("read-only.zip"),
+            "only a zip that takes writes is read"
+        );
+        assert!(!has("a.txt"));
     }
 }

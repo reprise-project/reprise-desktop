@@ -1,11 +1,13 @@
 //! Writing into a zip browsed as a compressed folder: a file saved back into it, files dropped
-//! or pasted onto it, a password added to it. The zip is rewritten whole by a chain of bsdtar children: the first reads
-//! the zip, opened once and never through a link, less the entries being replaced (and is left
-//! out when none stays); each next one adds one folder's files by name; the last writes a zip
-//! into a temp file beside the old one. Adding a password is one child instead, reading the zip
-//! and writing every file again encrypted with AES-256, the password on its stdin
-//! ([`extract::spawn_keyed_io`]); the temp file must then also hold only encrypted files and open
-//! with that password.
+//! or pasted onto it, a password added to, changed on or removed from it. The zip is rewritten
+//! whole by a chain of bsdtar children: the first reads the zip, opened once and never through a
+//! link, less the entries being replaced (and is left out when none stays); each next one adds
+//! one folder's files by name; the last writes a zip into a temp file beside the old one. A
+//! password job is one child instead, reading the zip (with its old password) and writing every
+//! file again, plain or encrypted with AES-256 with the new one, the passwords on its stdin
+//! ([`extract::spawn_keyed_io`]). The old password must open the zip before the child starts,
+//! and the temp file must then hold only files encrypted with AES that the new password opens,
+//! or no encrypted entry.
 //! The temp file is listed and must hold exactly the old entries kept plus the files added, and
 //! is renamed over the zip only while the zip is still the file that was read. A failure, Cancel
 //! or the deadline removes the temp file. A crash leaves it hidden beside the zip
@@ -117,10 +119,67 @@ enum Writes<'a> {
     /// The files picked, each with its own mode, or with `keep_modes` the mode of the zip's file
     /// it replaces.
     Adds { keep_modes: bool },
-    /// Nothing added: every file written again encrypted with the key.
-    Key(&'a Key),
+    /// Nothing added: every file written again with the password's keys.
+    Key(&'a Password),
     /// Nothing added: what a write added left out again ([`take_out`]).
     Out(&'a Added),
+}
+
+/// What a password job does to a zip's password, before any is typed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rekey {
+    Add,
+    Remove,
+    Change,
+}
+
+impl Rekey {
+    /// The `$doing` selector of its messages.
+    fn word(self) -> &'static str {
+        match self {
+            Rekey::Add => "add",
+            Rekey::Remove => "remove",
+            Rekey::Change => "change",
+        }
+    }
+}
+
+/// The keys a password job reads and writes a zip with.
+#[derive(Clone, Debug)]
+pub enum Password {
+    Add(Key),
+    /// The zip's password, taken off.
+    Remove(Key),
+    Change {
+        old: Key,
+        new: Key,
+    },
+}
+
+impl Password {
+    pub fn rekey(&self) -> Rekey {
+        match self {
+            Password::Add(_) => Rekey::Add,
+            Password::Remove(_) => Rekey::Remove,
+            Password::Change { .. } => Rekey::Change,
+        }
+    }
+
+    /// The key the zip is read with.
+    fn old_key(&self) -> Option<&Key> {
+        match self {
+            Password::Add(_) => None,
+            Password::Remove(old) | Password::Change { old, .. } => Some(old),
+        }
+    }
+
+    /// The key the zip is written with.
+    fn new_key(&self) -> Option<&Key> {
+        match self {
+            Password::Add(new) | Password::Change { new, .. } => Some(new),
+            Password::Remove(_) => None,
+        }
+    }
 }
 
 /// The `--options` bsdtar writes an encrypted zip with: AES-256, which every crypto library
@@ -185,15 +244,19 @@ impl ArchiveJob {
         })
     }
 
-    /// Rewrites the zip `zip` with every file encrypted with `key` on a thread, as the module
-    /// says: refused for a zip already encrypted or holding no files. Its events are
-    /// [`ArchiveJob::add_to_zip`]'s; a cancelled job leaves the zip as it was.
-    pub fn add_password(zip: PathBuf, key: Key, wake: impl Fn() + Send + 'static) -> Self {
+    /// Rewrites the zip `zip` with every file written again as `password` says, on a thread, as
+    /// the module says; [`refused`] and a wrong old password refuse it. Its events are
+    /// [`ArchiveJob::add_to_zip`]'s, the undo a [`ForUndo::Barrier`], as an undo recorded before
+    /// it would match the files written again; a cancelled job leaves the zip as it was.
+    pub fn password(zip: PathBuf, password: Password, wake: impl Fn() + Send + 'static) -> Self {
+        let rekey = password.rekey();
         ArchiveJob::rewriting_as(
             "reprisefs-zip-password",
-            (zip, key_failure),
+            (zip, move |zip: &Path, why: &str| {
+                key_failure(rekey, zip, why)
+            }),
             wake,
-            move |zip, m| add_password(zip, &key, m).map(|()| ForUndo::Nothing),
+            move |zip, m| rekeyed(zip, &password, m).map(|()| ForUndo::Barrier),
         )
     }
 
@@ -209,7 +272,7 @@ impl ArchiveJob {
     /// [`ArchiveJob::rewriting`], `fail` wording its error box.
     fn rewriting_as(
         name: &str,
-        (zip, fail): (PathBuf, fn(&Path, &str) -> String),
+        (zip, fail): (PathBuf, impl Fn(&Path, &str) -> String + Send + 'static),
         wake: impl Fn() + Send + 'static,
         body: impl FnOnce(&Path, &Arc<Meter>) -> Result<ForUndo, Unwritten> + Send + 'static,
     ) -> Self {
@@ -318,10 +381,10 @@ fn update(zip: &Path, inner: &Path, bytes: &[u8], m: &Arc<Meter>) -> Result<(), 
     rewrite_keeping(zip, &mut |_, _| Ok(vec![adding.clone()]), m, bound, writes).map(|_| ())
 }
 
-/// [`ArchiveJob::add_password`]'s rewrite.
-pub fn add_password(zip: &Path, key: &Key, m: &Arc<Meter>) -> Result<(), Unwritten> {
+/// [`ArchiveJob::password`]'s rewrite.
+fn rekeyed(zip: &Path, password: &Password, m: &Arc<Meter>) -> Result<(), Unwritten> {
     let mut pick = |_: &[Entry], _: &HashSet<PathBuf>| Ok(Vec::new());
-    rewrite_keeping(zip, &mut pick, m, Bound::default(), Writes::Key(key)).map(|_| ())
+    rewrite_keeping(zip, &mut pick, m, Bound::default(), Writes::Key(password)).map(|_| ())
 }
 
 /// The most items a write into a zip may add at its top and still record an undo entry, and the
@@ -452,54 +515,72 @@ fn taken_out(zip: &Path, added: &Added) -> Result<HashSet<PathBuf>, String> {
     Ok(under.into_iter().map(Path::to_path_buf).collect())
 }
 
+/// Why `rekey` is refused on the zip `zip`, read off its file and central directory without a
+/// child: the error box's text, as the job words it. The job checks again on what it reads.
+pub fn refused(zip: &Path, rekey: Rekey) -> Option<String> {
+    use std::os::unix::fs::MetadataExt;
+    let why = match open_zip(zip) {
+        Ok((_, meta)) => refusal(rekey, archive::zip_locks(zip).as_ref(), meta.nlink()),
+        Err(why) => Some(why),
+    }?;
+    Some(key_failure(rekey, zip, &why))
+}
+
+/// Why `rekey` is refused on a zip whose central directory says `locks` (None when it does not
+/// read), with `links` names.
+fn refusal(rekey: Rekey, locks: Option<&archive::ZipLocks>, links: u64) -> Option<String> {
+    let Some(locks) = locks else {
+        return Some(tr!("archive-key-unread"));
+    };
+    let writes_key = rekey != Rekey::Remove;
+    if rekey == Rekey::Add && locks.encrypted {
+        return Some(tr!("archive-key-has-one"));
+    }
+    if rekey != Rekey::Add && !locks.encrypted {
+        return Some(tr!("archive-key-has-none"));
+    }
+    // Another name of the zip would keep the old file.
+    if links > 1 {
+        return Some(tr!("archive-key-linked", doing = rekey.word()));
+    }
+    if locks.outside {
+        return Some(tr!("archive-key-outside"));
+    }
+    // libarchive writes a link's target as the zip holds it: never encrypted, and never
+    // decrypted.
+    if locks.links {
+        return Some(tr!("archive-key-links", doing = rekey.word()));
+    }
+    // libarchive writes an empty file without encryption.
+    if writes_key && !locks.files {
+        return Some(tr!("archive-key-no-files"));
+    }
+    if rekey != Rekey::Add && !locks.checkable {
+        return Some(tr!("archive-key-unchecked"));
+    }
+    // bsdtar reads an entry before writing it, so the old password is the first it asks for
+    // only when the first file with bytes is encrypted.
+    if rekey == Rekey::Change && !locks.all_encrypted {
+        return Some(tr!("archive-key-mixed"));
+    }
+    None
+}
+
 /// The error box's text for a write into `zip` that failed for `why`.
 pub fn failure(zip: &Path, why: &str) -> String {
     let name = zip.file_name().unwrap_or_default().to_string_lossy();
     tr!("archive-update-failed", name = &*name, why = why)
 }
 
-/// The error box's text for a password that was not added to `zip`, for `why`.
-fn key_failure(zip: &Path, why: &str) -> String {
+/// The error box's text for `rekey` that failed on `zip` for `why`.
+pub fn key_failure(rekey: Rekey, zip: &Path, why: &str) -> String {
     let name = zip.file_name().unwrap_or_default().to_string_lossy();
-    tr!("archive-key-failed", name = &*name, why = why)
-}
-
-/// Why a password cannot be added to the zip `zip`, read off its file and central directory
-/// without a child: the error box's text, as the job words it. The job checks again on what it
-/// reads.
-pub fn add_refused(zip: &Path) -> Option<String> {
-    use std::os::unix::fs::MetadataExt;
-    let why = match open_zip(zip) {
-        Ok((_, meta)) => add_refusal(archive::zip_locks(zip).as_ref(), meta.nlink()),
-        Err(why) => Some(why),
-    }?;
-    Some(key_failure(zip, &why))
-}
-
-/// Why a password cannot be added to a zip whose central directory says `locks` (None when it
-/// does not read), with `links` names.
-fn add_refusal(locks: Option<&archive::ZipLocks>, links: u64) -> Option<String> {
-    let Some(locks) = locks else {
-        return Some(tr!("archive-key-unread"));
-    };
-    if locks.encrypted {
-        return Some(tr!("archive-key-has-one"));
-    }
-    // Another name of the zip would keep the old file, with no password.
-    if links > 1 {
-        return Some(tr!("archive-key-linked"));
-    }
-    if locks.outside {
-        return Some(tr!("archive-key-outside"));
-    }
-    // libarchive writes a link's target, and an empty file, without encryption.
-    if locks.links {
-        return Some(tr!("archive-key-links"));
-    }
-    if !locks.files {
-        return Some(tr!("archive-key-no-files"));
-    }
-    None
+    tr!(
+        "archive-key-failed",
+        doing = rekey.word(),
+        name = &*name,
+        why = why
+    )
 }
 
 /// A rewrite adding files with their own modes.
@@ -672,11 +753,13 @@ fn rewrite_watched(
     writes: Writes,
     stale: Duration,
 ) -> Result<Wrote, String> {
-    let (keep_modes, key, out) = match writes {
+    let (keep_modes, password, out) = match writes {
         Writes::Adds { keep_modes } => (keep_modes, None, None),
-        Writes::Key(key) => (false, Some(key), None),
+        Writes::Key(password) => (false, Some(password), None),
         Writes::Out(added) => (false, None, Some(added)),
     };
+    let old_key = password.and_then(Password::old_key);
+    let new_key = password.and_then(Password::new_key);
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
     let io = |e: std::io::Error| e.to_string();
     let (file, before) = open_zip(zip)?;
@@ -685,18 +768,19 @@ fn rewrite_watched(
     {
         return Err(too_large(before.len(), most));
     }
-    match key {
+    match password {
         None if archive::zip_encrypted(zip) => return Err(tr!("archive-locked")),
         None => {}
-        Some(_) => {
-            if let Some(why) = add_refusal(archive::zip_locks(zip).as_ref(), before.nlink()) {
+        Some(p) => {
+            if let Some(why) = refusal(p.rekey(), archive::zip_locks(zip).as_ref(), before.nlink())
+            {
                 return Err(why);
             }
         }
     }
     let mut left_out: HashSet<PathBuf> = HashSet::new();
     let mut outside = false;
-    let (old, count) = archive::list_counting(zip, m, &mut |p| match p {
+    let (old, count) = archive::list_counting(zip, old_key, m, &mut |p| match p {
         Some(p) => _ = left_out.insert(p.to_path_buf()),
         None => outside = true,
     })?;
@@ -706,14 +790,19 @@ fn rewrite_watched(
         Some(added) => taken_out(zip, added)?,
         None => HashSet::new(),
     };
-    if key.is_some() && outside {
+    if password.is_some() && outside {
         return Err(tr!("archive-key-outside"));
     }
-    if key.is_some() && !left_out.is_empty() {
+    if password.is_some() && !left_out.is_empty() {
         return Err(tr!("archive-key-links"));
     }
-    if key.is_some() && !old.iter().any(|e| e.kind == Kind::File && e.size > 0) {
+    if new_key.is_some() && !old.iter().any(|e| e.kind == Kind::File && e.size > 0) {
         return Err(tr!("archive-key-no-files"));
+    }
+    if let Some(key) = old_key
+        && !archive::try_key(zip, key, m)?
+    {
+        return Err(archive::refusal(Some(key)));
     }
     let staged: HashSet<PathBuf> = match keep_modes {
         true => (adds.iter())
@@ -792,7 +881,7 @@ fn rewrite_watched(
     let (out, tmp) = temp_beside(zip, &before).map_err(io)?;
     let tmp = Temp(tmp);
     let mut budget = archive::cpu_secs(before.len().saturating_add(bytes));
-    if key.is_some() {
+    if password.is_some() {
         budget = budget.saturating_add(key_secs(count));
     }
     if deadline.is_none() {
@@ -809,21 +898,29 @@ fn rewrite_watched(
     let keeps_old =
         (adds.is_empty() && taking.is_empty()) || count > old.len() as u64 || old.iter().any(stays);
     if keeps_old || !adds.is_empty() {
-        let argvs = match key {
-            Some(_) => vec![keyed_stage(std::os::fd::AsRawFd::as_raw_fd(&file))],
+        let argvs = match password {
+            Some(_) => {
+                let fd = std::os::fd::AsRawFd::as_raw_fd(&file);
+                vec![keyed_stage(fd, new_key.is_some())]
+            }
             None => stages(&work, keeps_old.then_some(excluded.as_slice()), adds)?,
         };
+        // In the order the child asks: it reads an entry before it writes it.
+        let keys: Vec<Key> = [old_key, new_key].into_iter().flatten().cloned().collect();
         let total = Totals {
             bytes,
             items: expected.len() as u64,
         };
         let sink = out.try_clone().map_err(io)?;
-        run(&argvs, (file, sink), key, (budget, out_most), total, m)?;
+        run(&argvs, (file, sink), &keys, (budget, out_most), total, m)?;
     } else {
         (&out).write_all(&EMPTY_ZIP).map_err(io)?;
     }
     out.sync_all().map_err(io)?;
-    let mut got: Vec<Listed> = (archive::list_keyed(&tmp.0, key, m)?.iter())
+    if password.is_some() && new_key.is_none() && archive::zip_encrypted(&tmp.0) {
+        return Err(tr!("archive-update-mismatch"));
+    }
+    let mut got: Vec<Listed> = (archive::list_keyed(&tmp.0, new_key, m)?.iter())
         .map(listed)
         .collect();
     got.sort();
@@ -831,7 +928,7 @@ fn rewrite_watched(
     if got != expected {
         return Err(tr!("archive-update-mismatch"));
     }
-    if let Some(key) = key
+    if let Some(key) = new_key
         && !(archive::zip_sealed(&tmp.0) && archive::try_key(&tmp.0, key, m)?)
     {
         return Err(tr!("archive-update-mismatch"));
@@ -844,6 +941,12 @@ fn rewrite_watched(
     };
     if !now.is_file() || !same(&before, &now) {
         return Err(tr!("archive-update-changed"));
+    }
+    // A name made for the zip meanwhile would keep the old file.
+    if let Some(p) = password
+        && now.nlink() > 1
+    {
+        return Err(tr!("archive-key-linked", doing = p.rekey().word()));
     }
     if m.cancelled() {
         return Err(Failure::Cancelled.why());
@@ -1160,23 +1263,38 @@ fn stages(
     Ok(argvs)
 }
 
-/// Entries per second of CPU time [`ArchiveJob::add_password`] allows for on top of the bytes:
-/// zip AES derives a key per entry.
+/// What bsdtar asks for a password with when it has no terminal: on stderr, with no line break,
+/// so it lands at the end of the `-v` line of the entry it reads.
+const ASK: &[u8] = b"Enter passphrase:";
+
+/// `name` without the asks for a password bsdtar wrote after it.
+fn without_asks(mut name: &[u8]) -> &[u8] {
+    while let Some(n) = name.strip_suffix(ASK) {
+        name = n;
+    }
+    name
+}
+
+/// Entries per second of CPU time [`ArchiveJob::password`] allows for on top of the bytes: zip
+/// AES derives a key per entry.
 const KEYED_ENTRIES_PER_SEC: u64 = 100;
 
-/// The seconds [`ArchiveJob::add_password`]'s child may spend deriving the keys of `entries`.
+/// The seconds [`ArchiveJob::password`]'s child may spend deriving the keys of `entries`.
 fn key_secs(entries: u64) -> u64 {
     entries.div_ceil(KEYED_ENTRIES_PER_SEC)
 }
 
-/// [`ArchiveJob::add_password`]'s one child: the zip read from its descriptor `zip`, which it
-/// keeps open, every file written again encrypted.
-fn keyed_stage(zip: std::os::fd::RawFd) -> Vec<OsString> {
+/// [`ArchiveJob::password`]'s one child: the zip read from its descriptor `zip`, which it keeps
+/// open, every file written again, encrypted when `encrypt`.
+fn keyed_stage(zip: std::os::fd::RawFd, encrypt: bool) -> Vec<OsString> {
     let os = |s: &str| OsString::from(s);
     let mut argv: Vec<OsString> = ["bsdtar", "-c", "-v", "-f", "/proc/self/fd/1", "--format"]
         .map(os)
         .into();
-    argv.extend([os("zip"), os("--options"), os(ENCRYPTION)]);
+    argv.push(os("zip"));
+    if encrypt {
+        argv.extend([os("--options"), os(ENCRYPTION)]);
+    }
     argv.push(format!("@/proc/self/fd/{zip}").into());
     argv
 }
@@ -1184,12 +1302,12 @@ fn keyed_stage(zip: std::os::fd::RawFd) -> Vec<OsString> {
 /// Runs the chain `argvs`, the first reading `zip`, the last writing `out` and stopped past
 /// `out_most` bytes, each under `cpu` seconds, counting the entries the last writes against
 /// `total`. Cancelling `m` kills them all; pausing it stops the last, and the rest wait on their
-/// pipes. With `key` the chain is [`keyed_stage`], reading the key on its stdin and the zip from
-/// the descriptor it names.
+/// pipes. With `keys` the chain is [`keyed_stage`], reading the keys on its stdin and the zip
+/// from the descriptor it names.
 fn run(
     argvs: &[Vec<OsString>],
     (zip, out): (std::fs::File, std::fs::File),
-    key: Option<&Key>,
+    keys: &[Key],
     (cpu, out_most): (u64, u64),
     total: Totals,
     m: &Meter,
@@ -1217,12 +1335,12 @@ fn run(
             cmd.env_remove("LANGUAGE").env("LC_ALL", "C.UTF-8");
             archive::limit(cmd, cpu, fsize);
         };
-        let spawned = match key {
-            Some(key) => extract::spawn_keyed_io(argv, output, std::slice::from_ref(key), |cmd| {
+        let spawned = match keys {
+            [] => extract::spawn_io(argv, (input, output), env),
+            keys => extract::spawn_keyed_io(argv, output, keys, |cmd| {
                 env(cmd);
                 keep_open(cmd, zip_fd);
             }),
-            None => extract::spawn_io(argv, (input, output), env),
         };
         let mut child = match spawned {
             Ok(c) => c,
@@ -1261,7 +1379,7 @@ fn run(
             match line.strip_prefix(b"a ") {
                 Some(name) => {
                     done = (done + 1).min(total.items);
-                    m.set_current(OsStr::from_bytes(name));
+                    m.set_current(OsStr::from_bytes(without_asks(name)));
                     let share = u128::from(total.bytes) * u128::from(done);
                     m.settle(Totals {
                         items: done,
@@ -1544,6 +1662,15 @@ mod tests {
             events(cancelled).as_slice(),
             [ArchiveEvent::Finished]
         ));
+    }
+
+    #[test]
+    fn a_name_loses_the_asks_for_a_password_bsdtar_wrote_after_it() {
+        assert_eq!(
+            without_asks(b"a.txtEnter passphrase:Enter passphrase:"),
+            b"a.txt"
+        );
+        assert_eq!(without_asks(b"a.txt"), b"a.txt");
     }
 
     #[test]
