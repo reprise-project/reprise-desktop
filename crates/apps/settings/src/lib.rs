@@ -42,6 +42,7 @@ mod menuhost;
 mod menupage;
 mod model;
 mod monitordlg;
+mod navhost;
 mod notifyhost;
 mod notifypage;
 mod outputwrite;
@@ -583,6 +584,9 @@ struct SettingsApp {
     /// The control a page request named, and its page, until [`SettingsApp::take_pending_focus`]
     /// gives it the keyboard; a key, a button press or another page drops it.
     pending_focus: Option<(Page, String)>,
+    /// The nav row's crumbs and the menus it opens, under a look whose glass runs under the
+    /// client.
+    nav: navhost::NavHost,
 }
 
 impl SettingsApp {
@@ -599,6 +603,9 @@ impl SettingsApp {
             (None, Some(p)) => _ = app.open_page(p, None),
             (None, None) => {}
         }
+        app.sheet.forget_history();
+        let forms = repriseapp::start_forms();
+        app.sheet.set_row(navhost::glass(&forms), &forms.controls());
         app.requests = requests;
         app.text_size = repriseconf::current().accessibility.text_size;
         app.units = Theme::default().with_form_text(app.text_size).text;
@@ -625,6 +632,7 @@ impl SettingsApp {
     /// smaller than the smallest sheet shows it scrolled. True when
     /// anything moved.
     fn fit_window(&mut self, size: (i32, i32)) -> bool {
+        let size = (size.0, size.1 - self.sheet.row_height());
         let (u, min) = (self.units, self.smallest_sheet());
         let shown = (u.within(size.0), u.within(size.1));
         let size = (shown.0.max(min.0), shown.1.max(min.1));
@@ -685,6 +693,8 @@ impl SettingsApp {
             ..forms.paint()
         });
         self.sheet.fit_list(&ctx.text, forms.fonts.size_px);
+        self.sheet
+            .set_row(navhost::glass(&ctx.theme), &forms.controls());
     }
 
     /// The sheet at its smallest, at 100%: the pages at [`Area::MIN`] beside the list.
@@ -692,9 +702,10 @@ impl SettingsApp {
         Area::MIN.sheet_size(self.sheet.list_advance())
     }
 
-    /// The smallest main window: the smallest sheet grown with the text.
+    /// The smallest main window: the smallest sheet grown with the text, under the nav row.
     fn min_window(&self) -> (i32, i32) {
-        self.units.size(self.smallest_sheet())
+        let (w, h) = self.units.size(self.smallest_sheet());
+        (w, h + self.sheet.row_height())
     }
 
     /// A dialog's forms theme on `base`: the dialog font at the text size.
@@ -939,6 +950,7 @@ impl SettingsApp {
             units: TextUnits::ONE,
             text_size: 100,
             pending_focus: None,
+            nav: navhost::NavHost::default(),
         };
         let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
         app.display
@@ -1163,8 +1175,13 @@ impl App for SettingsApp {
             _ => {}
         }
         let focused = main && self.take_pending_focus();
+        self.prime_nav_icon(ctx);
         let mut reply = self.route(win, ev, ctx);
         reply.redraw |= moved || focused;
+        if let Some((m, under)) = self.nav.asked.take() {
+            reply = reply.and(self.open_nav_menu(m, under, ctx));
+        }
+        self.sync_trail();
         if let Some(press) = self.display.pending.take() {
             let r = self.start_display(press, &mut ctx.heads);
             reply.quit |= r.quit;
@@ -1268,6 +1285,11 @@ impl repriseapp::Extended for SettingsApp {
         Some(format!("--page={}", page.slug()))
     }
 
+    /// The nav row names the page, so the caption shows neither the icon nor the title.
+    fn bare_caption(&self, win: WinId, theme: &Theme) -> bool {
+        win == repriseapp::MAIN && navhost::glass(theme)
+    }
+
     /// The pages are laid out at 100% and grow by their sheet's own units over a 100% theme
     /// (`units().px(theme px)`); a theme already at the text size would grow them twice.
     fn text_sized(&self) -> bool {
@@ -1333,6 +1355,9 @@ impl repriseapp::Extended for SettingsApp {
     }
 
     fn popup(&mut self, win: WinId, ctx: &Ctx) -> Option<Box<dyn Hosted + '_>> {
+        if win == repriseapp::MAIN && self.nav.menu.is_some() {
+            return Some(Box::new(&mut self.nav.menu));
+        }
         if win == LAYOUT_WIN {
             return Some(Box::new(&mut self.add_layout.as_mut()?.form));
         }

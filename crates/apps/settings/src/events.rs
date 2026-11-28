@@ -8,11 +8,11 @@ use crate::{
     displaypage, filepick::Pick, layoutdlg, magnifierpage, menupage, notifypage, pages, quickpage,
     regionpage, renamedlg, saverdlg, saverpage,
 };
-use repriseapp::keys::{dialog_key, form_clipboard};
+use repriseapp::keys::{BTN_EXTRA, BTN_SIDE, dialog_key, form_clipboard};
 use repriseapp::{BTN_LEFT, BTN_RIGHT, Ctx, Event, KeyInput, PointerInput, Reply, WinId};
 use reprisekit::controls::form;
 use reprisekit::controls::metrics::ControlMetrics;
-use reprisekit::controls::propsheet;
+use reprisekit::controls::propsheet::{self, RowAsk, RowPointer};
 use reprisekit::textedit::EditKey;
 use reprisekit::tr;
 
@@ -20,7 +20,7 @@ impl SettingsApp {
     pub(crate) fn sheet_event(&mut self, ev: propsheet::Event) -> Reply {
         match ev {
             propsheet::Event::None => Reply::none(),
-            propsheet::Event::Redraw | propsheet::Event::Row => Reply::redraw(),
+            propsheet::Event::Redraw => Reply::redraw(),
             propsheet::Event::Page(p, form::Event::Changed(id)) => {
                 if p == Page::Display.index()
                     && displaypage::read(&mut self.display.model, &self.sheet.pages[p], id)
@@ -311,6 +311,15 @@ impl SettingsApp {
             },
             propsheet::Event::Page(..) => Reply::redraw(),
             propsheet::Event::Link(i) => self.open_link(i),
+            propsheet::Event::Row => match self.sheet.take_row() {
+                Some(RowAsk::Turned) => self.page_turned(),
+                Some(RowAsk::Go(t)) => self.nav_go(&t),
+                Some(RowAsk::Menu(m, under)) => {
+                    self.nav.asked = Some((m, under));
+                    Reply::redraw()
+                }
+                None => Reply::redraw(),
+            },
             propsheet::Event::Search => {
                 let query = self.sheet.row.search.text().to_owned();
                 self.search(&query)
@@ -343,6 +352,10 @@ impl SettingsApp {
         if let Some(dir) = form::shove_dir(k.sym, k.mods.ctrl, k.mods.shift, k.mods.alt)
             && let Some(ev) = self.sheet.shove(dir)
         {
+            return self.sheet_event(ev);
+        }
+        if let Some(ev) = (self.sheet).row_key(k.sym, k.mods.ctrl, k.mods.alt, k.mods.shift) {
+            self.blur_side_lists();
             return self.sheet_event(ev);
         }
         if propsheet::find_key(k.sym, k.mods.ctrl, k.mods.shift, k.mods.alt) {
@@ -486,6 +499,24 @@ impl SettingsApp {
                 self.sheet.open_mut().blink(ctx.caret_on);
                 Reply::redraw()
             }
+            Event::Key(k) if self.nav.menu.is_some() => {
+                self.nav_menu_key(&k, ctx).unwrap_or_else(Reply::none)
+            }
+            Event::Pointer(PointerInput::Press { x, y, .. }) if self.nav.menu.is_some() => {
+                self.nav_menu_press(x, y, ctx).unwrap_or_else(Reply::none)
+            }
+            Event::Pointer(PointerInput::Motion { x, y }) if self.nav.menu.is_some() => {
+                self.nav_menu_motion(x, y, ctx).unwrap_or_else(Reply::none)
+            }
+            Event::Pointer(PointerInput::Press {
+                button: button @ (BTN_SIDE | BTN_EXTRA),
+                ..
+            }) => {
+                let ev = self
+                    .sheet
+                    .history_step(if button == BTN_SIDE { -1 } else { 1 });
+                self.sheet_event(ev)
+            }
             Event::Key(k) => {
                 let field = self.sheet.focused_edit();
                 let clip = form_clipboard(field, &Event::Key(k.clone()));
@@ -506,6 +537,13 @@ impl SettingsApp {
                 time,
                 ..
             }) => {
+                let row = self
+                    .sheet
+                    .row_pointer(RowPointer::Press(x, y), &ctx.text, px);
+                if let (Some(ev), _) = row {
+                    self.sheet_took_keyboard();
+                    return self.sheet_event(ev);
+                }
                 // A combo's list dropped over the side list covers it.
                 let dropped = self.sheet.open().popup_open();
                 if !dropped && self.over_side_list(x, y, ctx) {
@@ -533,10 +571,15 @@ impl SettingsApp {
                 }
             }
             Event::Pointer(PointerInput::Motion { x, y }) => {
-                let lit = self.list_hover(x, y, ctx);
+                let (_, row) = self
+                    .sheet
+                    .row_pointer(RowPointer::Motion(x, y), &ctx.text, px);
+                let pointer = (self.sheet.row_shape(x, y, &ctx.text, px)).unwrap_or_default();
+                let lit = self.list_hover(x, y, ctx) || row;
                 if let Some(r) = self.list_motion(x, y, &ctx.forms().controls()) {
                     return Reply {
                         redraw: r.redraw || lit,
+                        pointer,
                         ..r
                     };
                 }
@@ -545,11 +588,13 @@ impl SettingsApp {
                 let r = self.sheet_event(ev);
                 Reply {
                     redraw: r.redraw || lit,
+                    pointer,
                     ..r
                 }
             }
             Event::Pointer(PointerInput::Leave) => {
-                let lit = self.list_unhover(false, ctx);
+                let (_, row) = self.sheet.row_pointer(RowPointer::Leave, &ctx.text, px);
+                let lit = self.list_unhover(false, ctx) || row;
                 let ev = self.sheet.leave();
                 let r = self.sheet_event(ev);
                 Reply {
@@ -571,6 +616,12 @@ impl SettingsApp {
                 button: BTN_LEFT,
                 ..
             }) => {
+                let row = self
+                    .sheet
+                    .row_pointer(RowPointer::Release(x, y), &ctx.text, px);
+                if let (Some(ev), _) = row {
+                    return self.sheet_event(ev);
+                }
                 let lit = self.list_unhover(true, ctx);
                 if let Some(r) = self.list_release(x, y, &ctx.forms().controls()) {
                     return r;

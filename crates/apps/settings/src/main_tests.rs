@@ -20,6 +20,8 @@ mod config_file;
 mod display;
 #[path = "main_tests/keyboard.rs"]
 mod keyboard;
+#[path = "main_tests/navrow.rs"]
+mod navrow;
 #[path = "main_tests/page_controls.rs"]
 mod page_controls;
 #[path = "main_tests/privacy.rs"]
