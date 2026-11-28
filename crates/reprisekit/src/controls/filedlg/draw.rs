@@ -19,12 +19,29 @@ use crate::theme::Theme;
 impl FileDlg {
     /// Draws the client area into `r`; the title bar is the host's chrome.
     pub fn draw(&self, c: &mut Canvas, text: &TextRenderer, p: &Paint, r: Rect, px: u32) {
-        let Paint { cs, s, .. } = *p;
         self.drawn_with(p);
+        self.drawn.6.set(c.scale() * p.s.max(1));
         let lay = self.layout(text, px, r, &self.drawn.0.get());
+        match lay.chrome {
+            Some(_) => self.draw_chrome(c, text, p, r, &lay, px),
+            None => self.draw_places_and_view(c, text, p, &lay, r, px),
+        }
+        self.draw_band_rows(c, text, p, &lay, r, px);
+    }
+
+    /// Look in, the toolbar, the places bar and the view, over the dialog's face.
+    fn draw_places_and_view(
+        &self,
+        c: &mut Canvas,
+        text: &TextRenderer,
+        p: &Paint,
+        lay: &super::Layout,
+        r: Rect,
+        px: u32,
+    ) {
+        let Paint { cs, s, .. } = *p;
         let labels = self.labels();
         c.fill_rect(r.scaled(s), cs.button_face);
-
         draw_label(
             c,
             text,
@@ -69,7 +86,21 @@ impl FileDlg {
         placesbar::draw(c, text, p, &self.places, lay.places, px);
 
         shellview::draw(c, text, p, &self.shell, &lay.shell, None, px);
+    }
 
+    /// File name, the type filter, the buttons and the extra rows, then whatever lies open over
+    /// the dialog: lists, File name's completion, the menus.
+    fn draw_band_rows(
+        &self,
+        c: &mut Canvas,
+        text: &TextRenderer,
+        p: &Paint,
+        lay: &super::Layout,
+        r: Rect,
+        px: u32,
+    ) {
+        let Paint { cs, s, .. } = *p;
+        let labels = self.labels();
         draw_label(
             c,
             text,
@@ -117,7 +148,7 @@ impl FileDlg {
             px,
         );
 
-        if self.has_types() {
+        if self.has_types() && lay.chrome.is_none() {
             draw_label(
                 c,
                 text,
@@ -128,6 +159,8 @@ impl FileDlg {
                 Align::Left,
                 px,
             );
+        }
+        if self.has_types() {
             combo::draw(
                 c,
                 text,
@@ -162,7 +195,7 @@ impl FileDlg {
             form::draw(c, text, p, &shifted, true, px);
             f.note_draw(&shifted);
         }
-        if self.lookin.open.is_some() && !self.hosted {
+        if self.lookin.open.is_some() && !self.hosted && lay.chrome.is_none() {
             combo::draw_list(
                 c,
                 text,
@@ -194,8 +227,11 @@ impl FileDlg {
         }
 
         crate::look::widgets::draw_size_grip(c, p, lay.grip.scaled(s));
+        if let Some(ch) = &lay.chrome {
+            self.draw_chrome_lists(c, text, p, ch, px);
+        }
         if !self.hosted {
-            let complete = self.completion_layout(&lay, Some(r));
+            let complete = self.completion_layout(lay, Some(r));
             pathcomplete::draw(&self.complete, c, text, p, &complete, px);
         }
 
@@ -249,15 +285,18 @@ impl FileDlg {
                 over.push((name, by));
             }
         };
-        put(
-            "look in label",
-            lay.lookin_label.right() - lay.lookin.field.x,
-        );
+        let chrome = lay.chrome.is_some();
+        if !chrome {
+            put(
+                "look in label",
+                lay.lookin_label.right() - lay.lookin.field.x,
+            );
+        }
         put(
             "file name label",
             lay.filename_label.right() - lay.filename.x,
         );
-        if self.has_types() {
+        if self.has_types() && !chrome {
             put(
                 "files of type label",
                 lay.filetype_label.right() - lay.filetype.field.x,
@@ -266,15 +305,20 @@ impl FileDlg {
         let button = |label: &str, r: Rect| width(label) - (r.width - u.len(6));
         put("accept", button(&self.accept_label(), lay.accept));
         put("cancel", button(&cancel_label(), lay.cancel));
-        put(
-            "places",
-            placesbar::overflow(&self.places, text, lay.places, &cm, px),
-        );
+        if !chrome {
+            put(
+                "places",
+                placesbar::overflow(&self.places, text, lay.places, &cm, px),
+            );
+        }
         if let Some((f, _)) = &self.extra {
             let mut f = f.clone();
             f.origin = (0, 0);
             // The rows are laid out at 100% from the client's opening width.
-            let right = u.len(CLIENT.0 - MARGIN) + client.width - u.len(CLIENT.0);
+            let right = match chrome {
+                true => lay.cancel.right() - self.extra_origin(client).0,
+                false => u.len(CLIENT.0 - MARGIN) + client.width - u.len(CLIENT.0),
+            };
             let end = |id: &str| {
                 let it = f.item(id)?;
                 let r = f.rect(id)?;
@@ -310,6 +354,7 @@ impl FileDlg {
         self.drawn.0.set(p.look.controls_at_100().grown(p.text));
         self.drawn.1.set(p.look.lights_pointer());
         self.drawn.3.replace(p.look.clone());
+        self.drawn.4.set(super::chrome::takes_chrome(p.look));
         if let Some((f, _)) = &self.extra {
             f.drawn_with(p);
         }

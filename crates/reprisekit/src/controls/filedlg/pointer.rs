@@ -7,6 +7,7 @@ use crate::controls::combo::{self, Combo};
 use crate::controls::form;
 use crate::controls::hosted::Hosted;
 use crate::controls::metrics::ControlMetrics;
+use crate::controls::navrow;
 use crate::controls::pathcomplete;
 use crate::controls::placesbar;
 use crate::controls::shellview;
@@ -68,15 +69,16 @@ impl FileDlg {
         {
             return Some(Hit::FileType(h));
         }
-        if let Some((f, _)) = &self.extra
-            && let Some(h) = f.hit(
-                x - r.x,
-                y - rows(r, &lay_cm).y - self.grow(r, &lay_cm),
-                text,
-                px,
-            )
+        if let Some((f, _)) = &self.extra {
+            let (fx, fy) = self.extra_point(r, x, y);
+            if let Some(h) = f.hit(fx, fy, text, px) {
+                return Some(Hit::Extra(h));
+            }
+        }
+        if let Some(ch) = &lay.chrome
+            && let Some(h) = self.chrome_hit(ch, text, px, x, y)
         {
-            return Some(Hit::Extra(h));
+            return Some(h);
         }
         if let Some(i) = toolbar::hit(&self.toolbar, &lay.toolbar_rects, x, y) {
             return Some(Hit::ToolBar(i));
@@ -149,7 +151,7 @@ impl FileDlg {
             Some(Hit::LookIn(_)) => self.lookin.reveal(row),
             Some(Hit::FileType(_)) => self.filetype.reveal(row),
             Some(Hit::Extra(_)) => {
-                let (fx, fy) = (x - r.x, y - rows(r, &cm).y - self.grow(r, &cm));
+                let (fx, fy) = self.extra_point(r, x, y);
                 (self.extra.as_mut())
                     .is_some_and(|(f, _)| f.reveal(fx, fy, row, text, px) != form::Event::None)
             }
@@ -161,7 +163,6 @@ impl FileDlg {
     /// A reader's Focus on the control at (`x`, `y`): the keyboard moves there as Tab or the
     /// access key would, without opening, accepting or cancelling anything.
     pub fn focus_at(&mut self, text: &TextRenderer, px: u32, r: Rect, (x, y): (i32, i32)) -> Event {
-        let cm = self.drawn.0.get();
         let focus = match self.hit(text, px, r, x, y) {
             Some(Hit::FileName) => Focus::FileName,
             Some(Hit::FileType(_)) => Focus::FileType,
@@ -169,8 +170,20 @@ impl FileDlg {
             Some(Hit::Accept) => Focus::Accept,
             Some(Hit::Cancel) => Focus::Cancel,
             Some(Hit::Shell(_)) => Focus::Shell,
+            Some(Hit::NavPane(_)) => Focus::NavPane,
+            Some(Hit::Commands(_)) => Focus::Commands,
+            Some(Hit::Nav(navrow::Hit::Search(_))) if self.focus != Focus::Search => {
+                self.chrome.nav.search.focus();
+                Focus::Search
+            }
+            Some(Hit::Nav(navrow::Hit::Crumbs(_) | navrow::Hit::Field(_))) => {
+                if !self.chrome.nav.crumbs.editing() {
+                    self.chrome.nav.crumbs.start_edit();
+                }
+                Focus::Address
+            }
             Some(Hit::Extra(_)) => {
-                let (fx, fy) = (x - r.x, y - rows(r, &cm).y - self.grow(r, &cm));
+                let (fx, fy) = self.extra_point(r, x, y);
                 let Some((f, _)) = &mut self.extra else {
                     return Event::None;
                 };
@@ -304,7 +317,14 @@ impl FileDlg {
                 }
                 self.shell_click(h, &lay, mods)
             }
-            Some(Hit::ViewsItem(_) | Hit::Menu { .. } | Hit::Rename(_)) => Event::None,
+            Some(
+                Hit::ViewsItem(_)
+                | Hit::Menu { .. }
+                | Hit::Rename(_)
+                | Hit::Nav(_)
+                | Hit::Commands(_)
+                | Hit::NavPane(_),
+            ) => Event::None,
             Some(Hit::Extra(h)) => {
                 self.focus = Focus::Extra;
                 let Some((f, _)) = &mut self.extra else {
@@ -495,6 +515,16 @@ impl FileDlg {
                 let bar = self.places_rect(r, &cm);
                 redraw(self.places.scroll(notches as isize, bar, &cm))
             }
+            Some(Hit::NavPane(_)) => {
+                let cm = self.drawn.0.get();
+                let frame = self.chrome_frame(r, &cm);
+                let Some(pane) = frame.pane else {
+                    return Event::None;
+                };
+                let tree = &mut self.chrome.tree;
+                let tl = crate::controls::treeview::layout_without_text(tree, pane, &cm);
+                redraw(tree.scroll(rows as i64, &tl))
+            }
             Some(Hit::FileType(_)) if self.focus == Focus::FileType => {
                 redraw(step(&mut self.filetype))
             }
@@ -591,6 +621,9 @@ impl FileDlg {
         self.toolbar.pressed = None;
         self.shell.header.clear();
         self.places.pressed = None;
+        self.chrome.bar.pressed = None;
+        let nav = &mut self.chrome.nav;
+        (nav.buttons.pressed, nav.crumbs.pressed, nav.search.clearing) = (None, None, false);
     }
 
     /// Ends a press on a toolbar button, a Details column title, a place or a marquee, the
@@ -633,8 +666,9 @@ impl FileDlg {
                 f.motion(ex, ey, extra)
             }
         });
+        let chrome = self.context.is_none() && !listed && self.chrome_motion(text, px, r, x, y);
         match self.hover(hit) {
-            Event::None if lit.is_some_and(|e| e != form::Event::None) => Event::Redraw,
+            Event::None if chrome || lit.is_some_and(|e| e != form::Event::None) => Event::Redraw,
             e => e,
         }
     }
@@ -675,6 +709,7 @@ impl FileDlg {
                 Event::Redraw
             }
             Some(Hit::FileName) => self.click(r, hit, Mods::default()),
+            Some(Hit::NavPane(h)) => self.pane_context(h, at),
             _ => Event::None,
         }
     }
@@ -687,6 +722,9 @@ impl FileDlg {
 
     /// Where the extra rows' form has its (0, 0) when the dialog draws in `r`.
     pub(super) fn extra_origin(&self, r: Rect) -> (i32, i32) {
+        if self.glass() {
+            return self.chrome_extra_origin(r);
+        }
         let cm = self.drawn.0.get();
         (r.x, rows(r, &cm).y + self.grow(r, &cm))
     }
@@ -741,7 +779,7 @@ impl FileDlg {
 
     pub fn leave(&mut self) -> Event {
         let hid = (self.extra.as_mut()).is_some_and(|(f, _)| f.leave() != form::Event::None);
-        let changed = self.shell.header.leave() | self.places.hover(None);
+        let changed = self.shell.header.leave() | self.places.hover(None) | self.chrome_leave();
         match self.lit(changed) {
             Event::None if hid => Event::Redraw,
             e => e,

@@ -49,7 +49,8 @@ fn views_popup_is_a_context_menu_under_its_button() {
 }
 
 /// The Views menu lays out as the look's own context menu at the dialog's text size: its check
-/// column and gutter grow with the text, and each label fits left of the row's padding.
+/// column and gutter grow with the text, and each label fits left of the row's padding; under
+/// the chrome the command bar's Views and Organize menus fit theirs.
 #[test]
 fn the_views_menu_takes_the_looks_gutter_and_fits_its_labels_at_every_text_size() {
     use crate::controls::menu::{ContextBitmaps, MenuStyle};
@@ -58,6 +59,31 @@ fn the_views_menu_takes_the_looks_gutter_and_fits_its_labels_at_every_text_size(
         let mut d = sample();
         d.set_text(theme.text);
         d.drawn_with(&theme.paint());
+        // Under the chrome Views and Organize are the command bar's menus.
+        if d.has_chrome() {
+            use crate::controls::filedlg::chrome::Menu;
+            let px = theme.fonts.size_px;
+            for m in [Menu::Views, Menu::Organize] {
+                d.open_menu(m, Rect::default(), false);
+                for level in d.context_levels(text, px, R, theme.text) {
+                    let l = &level.layout;
+                    for (row, item) in l.rows.iter().zip(&level.items) {
+                        let crate::controls::menu::MenuItem::Entry { label, .. } = item else {
+                            continue;
+                        };
+                        let end = row.x + l.text_x + text.measure(label, false, px) + l.right_pad;
+                        if end > row.right() {
+                            wrong.push(format!(
+                                "{} {px} px {m:?}: {label} ends at {end}, row at {}",
+                                i.as_str(),
+                                row.right()
+                            ));
+                        }
+                    }
+                }
+            }
+            return Vec::new();
+        }
         d.views_open = true;
         let cm = theme.controls();
         let px = theme.fonts.size_px;
@@ -89,27 +115,37 @@ fn the_views_menu_takes_the_looks_gutter_and_fits_its_labels_at_every_text_size(
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// Glass's Views menu, with its gutter and the picked view's dot in it, at 100% and 200% text and
-/// at 1x and 2x.
+/// Glass's Views menu, off the command bar's Views arrow: each view's glyph in its gutter, the
+/// picked one's dot, at 100% and 200% text and at 1x and 2x.
 #[test]
 fn the_glass_views_menu_is_drawn_as_pinned() {
     use crate::interface::Interface;
     crate::pins::fonts();
     let mut got = Vec::new();
     for (pct, s) in [(100, 1), (100, 2), (200, 1), (200, 2)] {
-        let theme = crate::interfaces::theme_for(Interface::Glass)
-            .with_form_text(pct)
-            .scaled(s);
+        let theme = crate::interfaces::theme_for(Interface::Glass).with_form_text(pct);
         let text = TextRenderer::load(&theme.fonts);
         let mut d = sample();
         d.set_text(theme.text);
-        let (w, h) = d.min_client();
+        d.follow_look(&theme.paint());
+        let (w, h) = d.client();
         let r = Rect::new(0, 0, w, h);
-        d.set_size((w, h));
         d.shell.mode = Mode::Tiles;
-        d.click(r, Some(Hit::ToolBar(TOOLBAR_VIEWS)), Mods::default());
-        assert!(d.views_open);
-        let mut c = Canvas::new((w * s) as u32, (h * s) as u32);
+        let mut c = Canvas::with_scale(w as u32, h as u32, s);
+        d.draw(&mut c, &text, &theme.paint(), r, theme.fonts.size_px);
+        let views = d.drawn.5.borrow().as_ref().and_then(|l| l.bar.views);
+        let (_, drop) = views.expect("the command bar shows Views");
+        let at = (drop.x + 2, drop.y + 2);
+        let hit = d.hit(&text, theme.fonts.size_px, r, at.0, at.1);
+        assert_eq!(
+            hit,
+            Some(Hit::Commands(crate::controls::commandbar::Hit::ViewsDrop))
+        );
+        d.press_with(&text, theme.fonts.size_px, r, hit, at);
+        assert_eq!(
+            d.context.as_ref().and_then(|c| c.menu),
+            Some(chrome::Menu::Views)
+        );
         d.draw(&mut c, &text, &theme.paint(), r, theme.fonts.size_px);
         got.push((format!("{pct}% @{s}"), crate::pins::fnv(&c)));
     }

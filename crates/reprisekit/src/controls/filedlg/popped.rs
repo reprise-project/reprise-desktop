@@ -164,6 +164,7 @@ impl Hosted for Popped<'_> {
         text: &TextRenderer,
     ) {
         if let Some(Open::Context) = self.open() {
+            self.dlg.drawn.6.set(c.scale());
             let levels = self.context_levels();
             let Some(l) = levels.get(level) else {
                 return;

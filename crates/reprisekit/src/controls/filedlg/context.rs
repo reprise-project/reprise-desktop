@@ -2,7 +2,8 @@
 //! background's (View, Refresh, New), and a pinned places tile's (Open, Unpin, Move Up/Down). Laid out with the dialog like the Views menu, so its keys need no text renderer; one
 //! submenu level.
 
-use super::{Event, FileDlg, Focus, Hit, views_items};
+use super::chrome::Menu;
+use super::{Event, FileDlg, Focus, FolderId, Hit, views_items};
 use crate::controls::form;
 use crate::controls::menu::{
     ContextBitmaps, KeyAct, KeyStops, MenuItem, MenuKey, MenuLayout, MenuStyle, enter_row, key_act,
@@ -27,17 +28,28 @@ pub(super) enum Cmd {
     OpenPlace,
     Unpin,
     Shift(bool),
+    SelectAll,
+    /// Organize > Layout > Navigation pane.
+    TogglePane,
+    /// A chevron's, the recent places' or «'s row: the folder it names.
+    Go(FolderId),
+    /// A recent place this many steps ahead, or behind when negative.
+    Jump(i32),
+    /// »'s Organize row: the Organize menu opens in its place.
+    Organize,
+    /// A greyed row with nothing to do: a chevron's "(Empty)".
+    Nothing,
 }
 
 /// A row: its item, and what it does or the rows of the submenu it opens.
-enum Row {
+pub(super) enum Row {
     Cmd(MenuItem, Cmd),
     Sub(MenuItem, Vec<(MenuItem, Option<Cmd>)>),
     Separator,
 }
 
 impl Row {
-    fn item(&self) -> MenuItem {
+    pub(super) fn item(&self) -> MenuItem {
         match self {
             Row::Cmd(item, _) | Row::Sub(item, _) => item.clone(),
             Row::Separator => MenuItem::Separator,
@@ -62,6 +74,8 @@ pub(super) struct Context {
     pub(super) hot: [Option<usize>; 2],
     /// Opened from the keyboard: its access keys underline.
     pub(super) keys: bool,
+    /// A menu of the shell chrome's, which wins over the others.
+    pub(super) menu: Option<Menu>,
 }
 
 /// One level as the dialog lays it out: its rect in the client and its rows.
@@ -103,6 +117,9 @@ fn label(key: &str) -> String {
 
 impl FileDlg {
     fn context_rows(&self, c: &Context) -> Vec<Row> {
+        if let Some(m) = c.menu {
+            return self.menu_rows(m);
+        }
         if let Some(i) = c.place {
             let pinned = |i: usize| self.places.places.get(i).is_some_and(|p| p.pinned);
             let open = self.places.places.get(i).is_some_and(|p| p.enabled);
@@ -228,6 +245,7 @@ impl FileDlg {
             sub: None,
             hot: [None; 2],
             keys,
+            menu: None,
         };
         if keys {
             let items = &self.context_items(&c)[0].0;
@@ -247,12 +265,22 @@ impl FileDlg {
         let Some(c) = &self.context else {
             return Vec::new();
         };
-        let mut theme = Theme::default();
-        theme.fonts.size_px = u.px(theme.fonts.size_px);
+        let glass = self.glass();
+        let theme = match glass {
+            true => self.menu_theme(u),
+            false => {
+                let mut theme = Theme::default();
+                theme.fonts.size_px = u.px(theme.fonts.size_px);
+                theme
+            }
+        };
         let mut out: Vec<Level> = Vec::new();
         for (depth, (items, _)) in self.context_items(c).into_iter().enumerate() {
-            let style =
-                MenuStyle::context(&theme, ContextBitmaps::None).fit(text, &items, px, r.width);
+            let style = match glass {
+                true => MenuStyle::context_for(&theme, &items),
+                false => MenuStyle::context(&theme, ContextBitmaps::None),
+            }
+            .fit(text, &items, px, r.width);
             let layout = MenuLayout::compute_styled(&style, &items, usize::MAX);
             let size = (layout.width, layout.height);
             let corner = match (c.placed[depth], out.last()) {
@@ -389,7 +417,7 @@ impl FileDlg {
     /// Row `row` of level `level` picked: a submenu's row opens it, lighting its first row, a
     /// greyed row or a separator does nothing, and any other closes the menu and does its work.
     /// Delete clicked with Shift held deletes for good.
-    fn context_pick(&mut self, level: usize, row: usize, shift: bool) -> Event {
+    pub(super) fn context_pick(&mut self, level: usize, row: usize, shift: bool) -> Event {
         let Some(c) = self.context.clone() else {
             return Event::None;
         };
@@ -402,6 +430,11 @@ impl FileDlg {
         }
         if let Some(cmd) = cmds.get(row).copied().flatten() {
             self.context = None;
+            if cmd == Cmd::Organize {
+                let under = Rect::new(c.at.0, c.at.1, 0, 0);
+                self.open_menu(Menu::Organize, under, c.keys);
+                return Event::Redraw;
+            }
             if let Some(tile) = c.place {
                 return self.run_place_cmd(tile, cmd);
             }
@@ -425,7 +458,10 @@ impl FileDlg {
     fn run_place_cmd(&mut self, tile: usize, cmd: Cmd) -> Event {
         match cmd {
             Cmd::OpenPlace => {
-                self.focus = Focus::Places;
+                self.focus = match self.glass() {
+                    true => Focus::NavPane,
+                    false => Focus::Places,
+                };
                 self.places.selected = Some(tile);
                 Event::NeedPlace(tile)
             }
@@ -444,7 +480,27 @@ impl FileDlg {
             Cmd::Delete => self.delete_selected(shift),
             Cmd::Rename => self.begin_rename(),
             Cmd::Refresh => Event::Refresh,
-            Cmd::NewFolder => Event::CreateFolder(tr!("filedlg-new-folder")),
+            Cmd::NewFolder => self.new_folder(),
+            Cmd::SelectAll => {
+                if !self.multi() {
+                    return Event::None;
+                }
+                self.focus = Focus::Shell;
+                self.shell.selection.select_all(self.shell.entries.len());
+                self.sync_name_field();
+                Event::Redraw
+            }
+            Cmd::TogglePane => {
+                self.chrome.pane = !self.chrome.pane;
+                if !self.chrome.pane && self.focus == Focus::NavPane {
+                    self.focus = Focus::Shell;
+                }
+                Event::Redraw
+            }
+            Cmd::Nothing => Event::None,
+            Cmd::Go(id) => Event::NeedListing(id),
+            Cmd::Jump(steps) => self.jump(steps),
+            Cmd::Organize => Event::None,
             Cmd::View(mode) => {
                 self.shell.set_mode(mode);
                 Event::Redraw

@@ -98,13 +98,7 @@ impl Bar {
     /// The bar's toolbar under `parent`, and the button the keyboard is on while it has it.
     pub fn access(&self, l: &Layout, tree: &mut Tree, parent: NodeId) -> Option<NodeId> {
         let id = commandbar::access(&self.bar, l, tree, parent, "commandbar");
-        let key: (u8, usize) = match self.bar.focus? {
-            Hit::Item(i) => (0, i),
-            Hit::ItemDrop(i) => (1, i),
-            Hit::More => (2, 0),
-            _ => return None,
-        };
-        Some(Tree::id_of(id, key))
+        commandbar::focused_node(&self.bar, id)
     }
 
     /// The bar has the keyboard.

@@ -15,7 +15,7 @@ use crate::controls::shellview;
 use crate::controls::toolbar;
 use crate::raster::Rect;
 use crate::text::{TextRenderer, access_key, split_mnemonic};
-use crate::theme::{TextUnits, Theme, line_growth};
+use crate::theme::{TextUnits, line_growth};
 use std::borrow::Cow;
 use std::rc::Rc;
 
@@ -57,6 +57,9 @@ impl FileDlg {
         r: Rect,
         cm: &ControlMetrics,
     ) -> Layout {
+        if self.glass() {
+            return self.chrome_layout(text, px, r, cm);
+        }
         let client = r;
         let dy = self.grow(r, cm);
         let r = rows(r, cm);
@@ -150,19 +153,7 @@ impl FileDlg {
             label_h,
         );
         let filetype_field = Rect::new(field_x, filetype_y, field_w, u(FILETYPE_H));
-        // The row sits near the client's bottom edge, and a list drawn
-        // past it could not be clicked: it opens above the field instead.
-        let mut filetype = combo::layout(&self.filetype, filetype_field, cm);
-        move_list(&mut filetype, (filetype_field.x, filetype_field.bottom()));
-        combo::widen_list(&self.filetype, &mut filetype, text, px, list_right);
-        if filetype.list.bottom() > client.bottom() {
-            let to = (filetype.list.x, filetype.field.y - filetype.list.height);
-            move_list(&mut filetype, to);
-        }
-        let filetype_home = (filetype.list.x, filetype.list.y);
-        if let Some(at) = self.filetype.list_at {
-            move_list(&mut filetype, at);
-        }
+        let (filetype, filetype_home) = self.filetype_layout(filetype_field, client, text, px, cm);
         let cancel = Rect::new(accept_x, filetype_y + CANCEL_DY, button_w, button_h);
 
         let views = self.views_open.then(|| {
@@ -190,11 +181,44 @@ impl FileDlg {
             cancel,
             views,
             shell,
-            grip: Rect::new(client.right() - GRIP, client.bottom() - GRIP, GRIP, GRIP),
+            grip: grip(client),
+            chrome: None,
         }
     }
 
+    /// Files of type's layout in `field`, and where its list shows unless a host put it
+    /// elsewhere. The row sits near the client's bottom edge, and a list drawn past it could not
+    /// be clicked: it opens above the field instead.
+    pub(super) fn filetype_layout(
+        &self,
+        field: Rect,
+        client: Rect,
+        text: &TextRenderer,
+        px: u32,
+        cm: &ControlMetrics,
+    ) -> (combo::Layout, (i32, i32)) {
+        let list_right = client.right() - cm.text.len(MARGIN);
+        let mut filetype = combo::layout(&self.filetype, field, cm);
+        move_list(&mut filetype, (field.x, field.bottom()));
+        combo::widen_list(&self.filetype, &mut filetype, text, px, list_right);
+        if filetype.list.bottom() > client.bottom() {
+            let to = (filetype.list.x, filetype.field.y - filetype.list.height);
+            move_list(&mut filetype, to);
+        }
+        let home = (filetype.list.x, filetype.list.y);
+        if let Some(at) = self.filetype.list_at {
+            move_list(&mut filetype, at);
+        }
+        (filetype, home)
+    }
+
     pub(super) fn shell_layout(&self, r: Rect, cm: &ControlMetrics) -> Rc<shellview::Layout> {
+        if self.glass() {
+            return self
+                .drawn
+                .2
+                .get(&self.shell, self.chrome_frame(r, cm).view, cm);
+        }
         let dy = self.grow(r, cm);
         let r = rows(r, cm);
         let u = |v: i32| cm.text.len(v);
@@ -217,12 +241,7 @@ impl FileDlg {
 
     fn views_menu(&self, text: &TextRenderer, px: u32, max_width: i32, u: TextUnits) -> MenuLayout {
         let items = self.views_menu_items();
-        let mut theme = Theme {
-            look: self.drawn.3.borrow().clone(),
-            text: u,
-            ..Theme::default()
-        };
-        theme.fonts.size_px = u.px(theme.fonts.size_px);
+        let theme = self.menu_theme(u);
         let style =
             MenuStyle::context(&theme, ContextBitmaps::None).fit(text, &items, px, max_width);
         MenuLayout::compute_styled(&style, &items, usize::MAX)
@@ -262,4 +281,9 @@ impl FileDlg {
     pub(super) fn accept_label(&self) -> Cow<'_, str> {
         self.labels().accept
     }
+}
+
+/// The size grip's square in client `r`'s lower right corner.
+pub(super) fn grip(r: Rect) -> Rect {
+    Rect::new(r.right() - GRIP, r.bottom() - GRIP, GRIP, GRIP)
 }

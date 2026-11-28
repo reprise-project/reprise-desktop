@@ -398,10 +398,10 @@ fn the_text_keeps_its_ink_at_every_text_size_and_scale() {
 }
 
 #[test]
-fn a_focused_glass_look_in_rings_right_of_its_icon() {
+fn a_focused_blue_look_in_rings_right_of_its_icon() {
     use crate::interface::Interface;
     let text = text();
-    let theme = crate::interfaces::theme_for(Interface::Glass);
+    let theme = crate::interfaces::theme_for(Interface::Blue);
     let mut d = sample();
     let mut f = folder(1, None, vec![]);
     let mut icon = Canvas::new(16, 16);

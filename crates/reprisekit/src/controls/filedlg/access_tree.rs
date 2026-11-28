@@ -24,26 +24,33 @@ impl FileDlg {
                 n.push_labelled_by(by);
             }
         };
-        let l = label(tree, "lookin label", lay.lookin_label, &labels.lookin);
-        let lookin = combo::access(&self.lookin, &lay.lookin, text, px, tree, root, "lookin");
-        labelled(tree, Tree::id_of(root, "lookin"), l);
-        toolbar::access(
-            &self.toolbar,
-            lay.toolbar,
-            &lay.toolbar_rects,
-            &[],
-            tree,
-            root,
-            "toolbar",
-        );
-        let places = placesbar::access(
-            &self.places,
-            lay.places,
-            &self.drawn.0.get(),
-            tree,
-            root,
-            "places",
-        );
+        let (mut lookin, mut places) = (root, root);
+        let mut chrome = None;
+        match &lay.chrome {
+            Some(ch) => chrome = self.chrome_access(ch, text, px, tree, root),
+            None => {
+                let l = label(tree, "lookin label", lay.lookin_label, &labels.lookin);
+                lookin = combo::access(&self.lookin, &lay.lookin, text, px, tree, root, "lookin");
+                labelled(tree, Tree::id_of(root, "lookin"), l);
+                toolbar::access(
+                    &self.toolbar,
+                    lay.toolbar,
+                    &lay.toolbar_rects,
+                    &[],
+                    tree,
+                    root,
+                    "toolbar",
+                );
+                places = placesbar::access(
+                    &self.places,
+                    lay.places,
+                    &self.drawn.0.get(),
+                    tree,
+                    root,
+                    "places",
+                );
+            }
+        }
         let shell = shellview::access(&self.shell, &lay.shell, text, px, tree, root, "shell");
         let l = label(tree, "filename label", lay.filename_label, &labels.filename);
         let first = edit_first_visible(
@@ -75,6 +82,7 @@ impl FileDlg {
         );
         let filetype = self.has_types().then(|| {
             let l = label(tree, "filetype label", lay.filetype_label, &labels.filetype);
+
             let filetype = combo::access(
                 &self.filetype,
                 &lay.filetype,
@@ -105,6 +113,9 @@ impl FileDlg {
             Focus::Places => places,
             Focus::Shell => shell,
             Focus::LookIn => lookin,
+            Focus::Address | Focus::Search | Focus::Commands | Focus::NavPane => {
+                chrome.unwrap_or(shell)
+            }
         });
     }
 }
