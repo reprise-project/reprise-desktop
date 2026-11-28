@@ -11,7 +11,7 @@ use crate::place::Place;
 use repriseapp::{Ctx, Reply};
 use reprisefs::archive::{self, Scratch};
 use reprisefs::compress::{self, Compress};
-use reprisefs::extract::{self, Archive, ArchiveEvent, ArchiveJob, Ask};
+use reprisefs::extract::{self, Archive, ArchiveEvent, ArchiveJob, Ask, ForUndo};
 use reprisefs::listing::Item;
 use reprisefs::ops::DropOp;
 use reprisekit::controls::copyprogress::Kind;
@@ -25,6 +25,9 @@ pub(crate) struct Extracting {
     pub progress: Progress,
     /// The folders archives came out into so far, or the zip.
     landed: Vec<PathBuf>,
+    /// The undo entries of the folders made so far, recorded as one when the job ends; None
+    /// once a merged archive ended Undo's reach.
+    undos: Option<Vec<reprisefs::undo::Undoable>>,
     /// Extract All: the place shown when it started, which goes to the first folder that came
     /// out unless the window has moved on.
     show: Option<Place>,
@@ -410,6 +413,7 @@ impl Explorer {
             job,
             progress,
             landed: Vec::new(),
+            undos: Some(Vec::new()),
             show,
             then,
             scratch,
@@ -428,14 +432,30 @@ impl Explorer {
         let mut ask = None;
         let mut locked = None;
         let mut finished = false;
+        let mut barrier = false;
         for ev in ex.job.poll() {
             match ev {
-                ArchiveEvent::Landed { into, .. } => ex.landed.push(into),
+                ArchiveEvent::Landed { into, undo, .. } => {
+                    ex.landed.push(into);
+                    match undo {
+                        ForUndo::Entry(u) => {
+                            if let Some(us) = &mut ex.undos {
+                                us.push(u);
+                            }
+                        }
+                        ForUndo::Barrier => barrier |= ex.undos.take().is_some(),
+                        ForUndo::Nothing => {}
+                    }
+                }
                 ArchiveEvent::Failed { text, .. } => ask = Some(text),
                 ArchiveEvent::Locked { index, ask } => locked = Some((index, ask)),
                 ArchiveEvent::Finished => finished = true,
             }
         }
+        if barrier {
+            self.record_undos(ctx, |u| u.clear());
+        }
+        let ex = self.extracting.as_mut()?;
         if let Some((index, ask)) = locked.filter(|_| !finished)
             && let Some(zip) = ex.sources.get(index).cloned()
         {
@@ -479,8 +499,11 @@ impl Explorer {
         if !finished {
             return boxed;
         }
-        let ex = self.extracting.take()?;
+        let mut ex = self.extracting.take()?;
         self.job_ended(ex.job.meter(), ctx);
+        if let Some(undos) = ex.undos.take() {
+            self.record_undos(ctx, move |u| u.push_all(undos));
+        }
         if let Some(then) = ex.then {
             ex.progress
                 .ended(ex.job.meter().snapshot().items as usize, failed.as_ref());

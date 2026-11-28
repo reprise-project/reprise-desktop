@@ -144,7 +144,9 @@ impl PendingRemoval {
                 let path = match step {
                     Undoable::Move { to, .. } | Undoable::Rename { to, .. } => to.clone(),
                     Undoable::Trash(t) => t.files.clone(),
-                    Undoable::Copied(p, _) | Undoable::New(p, _) => p.clone(),
+                    Undoable::Copied(p, _) | Undoable::Extracted(p, _) | Undoable::New(p, _) => {
+                        p.clone()
+                    }
                     Undoable::Batch(_) => PathBuf::new(),
                 };
                 let step = step.clone();
@@ -161,7 +163,7 @@ impl PendingRemoval {
                 Some(Place::RecycleBin.title()),
                 title(&t.original),
             ),
-            Some(Undoable::Copied(p, _) | Undoable::New(p, _)) => (
+            Some(Undoable::Copied(p, _) | Undoable::Extracted(p, _) | Undoable::New(p, _)) => (
                 if erase { Kind::Erase } else { Kind::Delete },
                 title(p),
                 None,

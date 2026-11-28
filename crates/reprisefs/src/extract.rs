@@ -4,6 +4,7 @@
 use crate::archive::Key;
 use crate::names;
 use crate::progress::{Asked, Decision, Meter, Phase, Totals};
+use crate::undo::Undoable;
 use reprisekit::tr;
 use std::ffi::{OsStr, OsString};
 use std::io::Read;
@@ -202,6 +203,7 @@ pub enum ArchiveEvent {
     Landed {
         index: usize,
         into: PathBuf,
+        undo: ForUndo,
     },
     /// Archive `index` failed; `text` says why, for the error box.
     Failed {
@@ -215,6 +217,17 @@ pub enum ArchiveEvent {
         ask: Ask,
     },
     Finished,
+}
+
+/// What an archive that landed leaves for Undo ([`ArchiveEvent::Landed`]).
+#[derive(Debug)]
+pub enum ForUndo {
+    /// No entry: a zip, a copy, or a folder made that could not be read back.
+    Nothing,
+    /// The entry that takes back the folder it made.
+    Entry(Undoable),
+    /// Its entries were merged among what the folder held, so Undo must not reach past it.
+    Barrier,
 }
 
 /// Why an extraction asks for a password ([`ArchiveEvent::Locked`]).
@@ -453,7 +466,16 @@ fn run(
             Err(e) => Err(e.clone()),
         };
         let ev = match r {
-            Ok(into) => ArchiveEvent::Landed { index, into },
+            Ok((into, made)) => ArchiveEvent::Landed {
+                undo: match made {
+                    true => crate::undo::landed(&into).map_or(ForUndo::Nothing, |l| {
+                        ForUndo::Entry(Undoable::Extracted(into.clone(), l))
+                    }),
+                    false => ForUndo::Barrier,
+                },
+                index,
+                into,
+            },
             Err(_) if m.cancelled() => break,
             Err(e) => ArchiveEvent::Failed {
                 index,
@@ -651,14 +673,15 @@ fn is_same_dir(a: &Path, b: &Path) -> bool {
 }
 
 /// Extracts `a`, the batch having counted `before` items, into a fresh folder that Extract to keeps
-/// and Extract Here merges into place. docs/security.md "Extracting archives" has the rules.
+/// and Extract Here merges into place: the folder it ended in, and whether it made that folder.
+/// docs/security.md "Extracting archives" has the rules.
 fn extract(
     (a, keys): (&Archive, &[Key]),
     m: &Meter,
     before: u64,
     listed: Listed,
     limits: fn(&Path) -> Limits,
-) -> Result<PathBuf, Failure> {
+) -> Result<(PathBuf, bool), Failure> {
     let dir = (a.to.as_deref())
         .or(a.src.parent())
         .ok_or_else(|| Failure::Tool(tr!("extract-no-folder")))?;
@@ -830,7 +853,7 @@ fn extract(
             discard(&into);
             return Err(io(e));
         }
-        return Ok(into);
+        return Ok((into, true));
     }
     let merged = merge_into(&into, dir);
     if let Ok(moved) = &merged {
@@ -845,7 +868,7 @@ fn extract(
     if !matches!(merged, Err(Failure::Kept(_))) {
         remove();
     }
-    merged.map(|_| dir.to_path_buf())
+    merged.map(|_| (dir.to_path_buf(), false))
 }
 
 /// Gives every folder under `root` its owner's read, write and search bits, so the walk and the
@@ -1996,7 +2019,7 @@ mod tests {
                 &got[..],
                 [
                     ArchiveEvent::Failed { index: 0, .. },
-                    ArchiveEvent::Landed { index: 1, into },
+                    ArchiveEvent::Landed { index: 1, into, .. },
                     ArchiveEvent::Finished,
                 ] if *into == d.join("pack (2)")
             ),
@@ -2124,6 +2147,43 @@ mod tests {
         );
         assert_eq!(names_in(&to.join("pack (2)")), ["a.txt"]);
         assert_eq!(names_in(&d), ["pack.tar", "src"], "nothing lands beside it");
+    }
+
+    #[test]
+    fn a_made_folder_that_cannot_be_read_back_leaves_no_undo_entry() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path();
+        std::fs::create_dir_all(d.join("src")).unwrap();
+        std::fs::write(d.join("src/a.txt"), "a").unwrap();
+        let spec = "#mtree\n./a.txt type=file mode=0644\n./locked type=dir mode=0300\n";
+        std::fs::write(d.join("src/spec"), spec).unwrap();
+        bsdtar(&d.join("src"), &["-cf", "../pack.tar", "@spec"]);
+        let got = run_job(
+            vec![Archive {
+                src: d.join("pack.tar"),
+                here: false,
+                to: None,
+            }],
+            Decision::Abort,
+        );
+        let locked = d.join("pack/locked");
+        let mode = std::fs::metadata(&locked).unwrap().permissions().mode() & 0o777;
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(mode, 0o300, "the folder keeps its unreadable mode");
+        assert!(
+            matches!(
+                &got[..],
+                [
+                    ArchiveEvent::Landed {
+                        undo: ForUndo::Nothing,
+                        ..
+                    },
+                    ArchiveEvent::Finished
+                ]
+            ),
+            "{got:?}"
+        );
     }
 
     fn names_in(dir: &Path) -> Vec<String> {

@@ -96,7 +96,11 @@ impl ArchiveJob {
 /// The job's body; `path` replaces the `PATH` bsdtar is looked up in.
 fn run(c: &Compress, m: &Meter, path: Option<&OsStr>, send: &dyn Fn(ArchiveEvent) -> bool) {
     let ev = match zip(c, m, path) {
-        Ok(into) => Some(ArchiveEvent::Landed { index: 0, into }),
+        Ok(into) => Some(ArchiveEvent::Landed {
+            index: 0,
+            into,
+            undo: extract::ForUndo::Nothing,
+        }),
         Err(_) if m.cancelled() => None,
         Err(e) => {
             let name = c.zip.file_name().unwrap_or_default().to_string_lossy();

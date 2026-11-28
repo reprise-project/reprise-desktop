@@ -97,7 +97,9 @@ impl Removal {
                         (to, from.parent())
                     }
                     Undoable::Trash(t) => (&t.files, t.original.parent()),
-                    Undoable::Copied(p, _) | Undoable::New(p, _) => (p, None),
+                    Undoable::Copied(p, _) | Undoable::Extracted(p, _) | Undoable::New(p, _) => {
+                        (p, None)
+                    }
                     Undoable::Batch(_) => return Some(Totals::default()),
                 };
                 if back.is_some_and(|dir| crate::ops::same_device(path, dir)) {
@@ -125,7 +127,7 @@ impl Removal {
             Removal::Undo { step, .. } => match step {
                 Undoable::Move { to, .. } | Undoable::Rename { to, .. } => to,
                 Undoable::Trash(t) => &t.original,
-                Undoable::Copied(p, _) | Undoable::New(p, _) => p,
+                Undoable::Copied(p, _) | Undoable::Extracted(p, _) | Undoable::New(p, _) => p,
                 Undoable::Batch(_) => return std::ffi::OsStr::new(""),
             },
         };
