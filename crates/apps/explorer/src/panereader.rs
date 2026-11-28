@@ -3,9 +3,11 @@
 //!
 //! Every route starts at one choke point: a single call that opens the file (`open_regular`,
 //! which stats it and refuses anything but a regular file) and reads up to the route's byte cap,
-//! all inside [`repriseapp::thumbs::named_read`]'s deadline. Everything after works from those
-//! bytes, or from a copy of them in a scratch file the reader owns and removes: a font's sampler
-//! and a picture helper get the copy, never the path on the mount.
+//! all inside [`repriseapp::thumbs::named_read`]'s deadline. A compressed folder's entry takes
+//! the same call on its archive: the open, then bsdtar's first bytes of the entry up to the cap
+//! ([`reprisefs::archive::read_head`]), stopped at the deadline. Everything after works from
+//! those bytes, or from a copy of them in a scratch file the reader owns and removes: a font's
+//! sampler and a picture helper get the copy, never the path on the mount.
 //!
 //! When the open itself misses the deadline, the selection's folder is marked slow for
 //! [`MARK_FOR`], and later files in it answer at once with no preview and no read. A read that
@@ -41,15 +43,31 @@ pub(crate) struct Request {
     pub route: Route,
     pub max: (u32, u32),
     pub scale: i32,
+    /// Where the file is held when it is a compressed folder's entry.
+    pub entry: Option<Held>,
+}
+
+/// A compressed folder's entry: its archive, its path there, and the key of an encrypted zip.
+#[derive(Clone)]
+pub(crate) struct Held {
+    pub archive: PathBuf,
+    pub entry: PathBuf,
+    pub key: Option<reprisefs::archive::Key>,
 }
 
 /// A file's metadata and its bytes up to a cap.
 pub(crate) type Fetched = (std::fs::Metadata, Vec<u8>);
 /// The file at a path opened and read up to a cap, setting the flag once the open is done.
 pub(crate) type Fetch = Arc<dyn Fn(&Path, u64, &AtomicBool) -> io::Result<Fetched> + Send + Sync>;
+/// An entry's bytes up to a cap, given up at the deadline, setting the flag once its archive's
+/// open is done.
+pub(crate) type FetchHeld =
+    Arc<dyn Fn(&Held, u64, Instant, &AtomicBool) -> io::Result<Vec<u8>> + Send + Sync>;
+/// What a call under the guard reads: a file's metadata (none for an entry) and its bytes.
+pub(crate) type Got = (Option<std::fs::Metadata>, Vec<u8>);
 /// A call on a path run under a deadline.
-pub(crate) type Call = Box<dyn FnOnce() -> io::Result<Fetched> + Send>;
-pub(crate) type Guard = Arc<dyn Fn(&Path, Call) -> io::Result<Fetched> + Send + Sync>;
+pub(crate) type Call = Box<dyn FnOnce() -> io::Result<Got> + Send>;
+pub(crate) type Guard = Arc<dyn Fn(&Path, Call) -> io::Result<Got> + Send + Sync>;
 /// A font file's sample, or a picture a helper decodes, from a local copy, fitted inside device px
 /// at a scale.
 pub(crate) type FromCopy = Arc<dyn Fn(&Path, (u32, u32), i32) -> Option<Canvas> + Send + Sync>;
@@ -59,6 +77,7 @@ pub(crate) type FromCopy = Arc<dyn Fn(&Path, (u32, u32), i32) -> Option<Canvas> 
 #[derive(Clone)]
 pub(crate) struct Parts {
     pub fetch: Fetch,
+    pub fetch_held: FetchHeld,
     pub guard: Guard,
     pub sample: FromCopy,
     pub helper_picture: FromCopy,
@@ -76,6 +95,13 @@ impl Parts {
                 let mut bytes = Vec::new();
                 f.take(cap).read_to_end(&mut bytes)?;
                 Ok((meta, bytes))
+            }),
+            fetch_held: Arc::new(|held, cap, end, opened| {
+                drop(reprisefs::ops::open_regular(&held.archive)?);
+                opened.store(true, Ordering::SeqCst);
+                let archive = (held.archive.as_path(), held.key.as_ref());
+                reprisefs::archive::read_head(archive, &held.entry, cap, end)
+                    .map_err(io::Error::other)
             }),
             guard: Arc::new(repriseapp::thumbs::named_read),
             sample: Arc::new(|copy, max, scale| {
@@ -163,11 +189,12 @@ impl Reader {
     }
 }
 
-/// `req`'s file through the choke point; its folder marked in `marks` when the open missed the
-/// deadline.
+/// `req`'s file through the choke point; its folder (an entry's archive's) marked in `marks` when
+/// the open missed the deadline.
 pub(crate) fn read(parts: &Parts, marks: &mut Marks, req: &Request) -> Loaded {
     let path = &req.key.0;
-    let dir = path.parent().unwrap_or(path).to_path_buf();
+    let opens = req.entry.as_ref().map_or(path, |h| &h.archive);
+    let dir = opens.parent().unwrap_or(opens).to_path_buf();
     if marks.holds(&dir, Instant::now()) {
         return Loaded::Nothing;
     }
@@ -177,8 +204,20 @@ pub(crate) fn read(parts: &Parts, marks: &mut Marks, req: &Request) -> Loaded {
         Route::Font => FONT_BYTES,
     };
     let opened = Arc::new(AtomicBool::new(false));
-    let (fetch, p, flag) = (parts.fetch.clone(), path.clone(), opened.clone());
-    let (meta, bytes) = match (parts.guard)(path, Box::new(move || fetch(&p, cap, &flag))) {
+    let flag = opened.clone();
+    let call: Call = match &req.entry {
+        None => {
+            let (fetch, p) = (parts.fetch.clone(), path.clone());
+            Box::new(move || fetch(&p, cap, &flag).map(|(meta, bytes)| (Some(meta), bytes)))
+        }
+        Some(held) => {
+            let (fetch, held) = (parts.fetch_held.clone(), held.clone());
+            // The guard's own deadline starts now, so bsdtar stops when the guard gives up.
+            let end = Instant::now() + repriseapp::thumbs::WITHIN;
+            Box::new(move || fetch(&held, cap, end, &flag).map(|bytes| (None, bytes)))
+        }
+    };
+    let (meta, bytes) = match (parts.guard)(opens, call) {
         Ok(read) => read,
         Err(e) => {
             let stalled_open = e.kind() == io::ErrorKind::TimedOut
@@ -190,7 +229,7 @@ pub(crate) fn read(parts: &Parts, marks: &mut Marks, req: &Request) -> Loaded {
             return Loaded::Nothing;
         }
     };
-    let whole = meta.len() <= cap;
+    let whole = meta.as_ref().map_or(req.key.1, |m| m.len()) <= cap;
     let found = match req.route {
         Route::Text | Route::Other => text(&bytes, req.route).map(Loaded::Text),
         Route::Picture if whole => picture(parts, path, &bytes, req).map(Loaded::Picture),
@@ -202,8 +241,8 @@ pub(crate) fn read(parts: &Parts, marks: &mut Marks, req: &Request) -> Loaded {
     found
         .or_else(|| {
             let cache = repriseapp::thumbs::cache_for(repriseconf::current().thumbnail_cache);
-            let cache = cache.filter(|_| parts.cache)?;
-            preview::cached(path, &meta, &cache, req.max, req.scale).map(Loaded::Picture)
+            let (cache, meta) = (cache.filter(|_| parts.cache)?, meta.as_ref()?);
+            preview::cached(path, meta, &cache, req.max, req.scale).map(Loaded::Picture)
         })
         .unwrap_or(Loaded::Nothing)
 }
