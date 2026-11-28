@@ -155,6 +155,15 @@ filedlg-menu-pin = P&in to Places
 filedlg-menu-unpin = Unp&in from Places
 filedlg-menu-move-up = Move &Up
 filedlg-menu-move-down = Move &Down
+filedlg-organize = Organize
+filedlg-new-folder-command = New folder
+filedlg-menu-organize-new-folder = &New folder
+filedlg-menu-select-all = Select &All
+filedlg-menu-layout = &Layout
+filedlg-menu-navigation-pane = &Navigation pane
+filedlg-favorites = Favorites
+filedlg-search-results = Search results in { $place }
+filedlg-chevron-empty = (Empty)
 
 ## The Color dialog
 colordlg-title = Color

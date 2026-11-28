@@ -36,6 +36,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 mod access_tree;
+mod chrome;
 mod context;
 mod drag;
 mod draw;
@@ -45,6 +46,7 @@ mod pointer;
 mod popped;
 mod remembered;
 
+pub use chrome::{NavDrive, SHELL_CLIENT};
 pub use popped::Popped;
 pub use remembered::Remembered;
 
@@ -285,6 +287,12 @@ pub enum Hit {
     Rename(usize),
     /// A row of File name's completion list.
     Completion(usize),
+    /// The nav row over the glass ([`chrome`]).
+    Nav(crate::controls::navrow::Hit),
+    /// A part of the command bar.
+    Commands(crate::controls::commandbar::Hit),
+    /// The navigation pane's tree.
+    NavPane(crate::controls::treeview::Hit),
 }
 
 /// What happened after a key or a click. `Redraw` is a change to this
@@ -294,6 +302,12 @@ pub enum Event {
     None,
     Redraw,
     NeedListing(FolderId),
+    /// The chevron after a crumb opened on this folder: the host lists its subfolders off the
+    /// loop and hands them to [`FileDlg::set_chevron`].
+    NeedChevron(FolderId),
+    /// A path typed into the address: the host goes there as it goes to a folder typed into
+    /// File name, or to the folder holding a typed file, which it then selects.
+    GoTo(String),
     /// The places bar tile at this index, in the order `new` took them.
     NeedPlace(usize),
     /// New Folder: the host makes a folder of this name, numbered past the names taken, and
@@ -376,6 +390,11 @@ enum Focus {
     Places,
     Shell,
     LookIn,
+    /// The nav row's address, its crumbs swapped for the typed path.
+    Address,
+    Search,
+    Commands,
+    NavPane,
 }
 
 const FOCUS_ORDER: [Focus; 8] = [
@@ -387,6 +406,20 @@ const FOCUS_ORDER: [Focus; 8] = [
     Focus::Places,
     Focus::Shell,
     Focus::LookIn,
+];
+
+/// Tab's order under the shell chrome: down from the nav row to the buttons.
+const CHROME_ORDER: [Focus; 10] = [
+    Focus::Address,
+    Focus::Search,
+    Focus::Commands,
+    Focus::NavPane,
+    Focus::Shell,
+    Focus::FileName,
+    Focus::FileType,
+    Focus::Extra,
+    Focus::Accept,
+    Focus::Cancel,
 ];
 
 /// The dialog's geometry inside a caller-given rect, rebuilt by `hit` and
@@ -410,6 +443,8 @@ struct Layout {
     views: Option<(Rect, MenuLayout)>,
     shell: Rc<shellview::Layout>,
     grip: Rect,
+    /// The shell's chrome under a look whose glass runs under the client.
+    chrome: Option<chrome::Layout>,
 }
 
 /// The Open/Save As file dialog; owns its focus order and history stack.
@@ -439,7 +474,7 @@ pub struct FileDlg {
     forward: Vec<FolderId>,
     /// Set by `nav` so the next `set_listing` files the folder it leaves
     /// on the other stack.
-    pending: Option<Nav>,
+    pending: Option<Pending>,
     focus: Focus,
     views_open: bool,
     /// The background menu's View > Hidden Items, or Ctrl+H: the host lists dot names and those
@@ -478,14 +513,26 @@ pub struct FileDlg {
     renames: u64,
     /// Where the last paste key was pressed ([`FileDlg::paste`]).
     paste_to: Option<NamePaste>,
+    chrome: chrome::Chrome,
 }
 
-/// The field a paste was asked in: a rename box, by [`FileDlg`]'s `renames` when it opened, or
-/// File name.
+/// How the next listing moves the history stacks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Pending {
+    Back,
+    Forward,
+    /// A pick from the recent places moved the stacks already.
+    Jump,
+}
+
+/// The field a paste was asked in: a rename box, by [`FileDlg`]'s `renames` when it opened,
+/// File name, or the nav row's address or search.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum NamePaste {
     Rename(u64),
     FileName,
+    Address,
+    Search,
 }
 
 /// [`FileDlg::kept_view`]: the view a relist of the folder shown carries over.
@@ -515,6 +562,14 @@ struct Drawn(
     Cell<bool>,
     shellview::LayoutCache,
     RefCell<crate::look::Look>,
+    /// The look takes the shell's chrome ([`chrome`]).
+    Cell<bool>,
+    /// The chrome's last layout, for the keys, which have no text renderer.
+    RefCell<Option<chrome::Layout>>,
+    /// The device px per logical px the menus' icons were last drawn at.
+    Cell<i32>,
+    /// The crumbs « held when it last opened.
+    Cell<usize>,
 );
 
 impl PartialEq for Drawn {
@@ -549,7 +604,7 @@ impl FileDlg {
         let mut filetype = Combo::new(&filter_items, 0, filter_items.len().max(1));
         let fit = ((FILETYPE_Y - 2) / combo::SHELL_ROW_H).max(1) as usize;
         filetype.rows = filetype.rows.min(fit);
-        FileDlg {
+        let mut dlg = FileDlg {
             toolbar: ToolBar {
                 items: vec![
                     // Back is a plain 23 px button here: no drop arrow
@@ -623,8 +678,11 @@ impl FileDlg {
             text: TextUnits::ONE,
             renames: 0,
             paste_to: None,
+            chrome: chrome::Chrome::new(),
             fields,
-        }
+        };
+        dlg.build_pane();
+        dlg
     }
 
     /// Replaces the listing, pushing the outgoing folder onto history (onto
@@ -641,8 +699,9 @@ impl FileDlg {
         {
             self.complete.forget();
             match self.pending {
-                Some(Nav::Back) => self.forward.push(prev),
-                Some(Nav::Forward) => self.history.push(prev),
+                Some(Pending::Back) => self.forward.push(prev),
+                Some(Pending::Forward) => self.history.push(prev),
+                Some(Pending::Jump) => {}
                 None => {
                     self.history.push(prev);
                     self.forward.clear();
@@ -660,6 +719,7 @@ impl FileDlg {
         self.light_place();
         self.shell.entries = folder.entries;
         shellview::sort(&mut self.shell);
+        self.narrow_listing(same);
         self.context = None;
         self.marquee = None;
         self.shell.marquee = None;
@@ -689,6 +749,7 @@ impl FileDlg {
                 }
             }
         }
+        self.chrome_listed(same);
         if let Some((name, rename)) = self.expected.take()
             && !self.take_expected(&name, rename)
         {
@@ -800,7 +861,11 @@ impl FileDlg {
     /// `(FIELD_X, EXTRA_Y)`; the client grows by `h`. A combo's open list drops
     /// past the client on the host's popup ([`Popped`]), as Files of type's does.
     pub fn set_extra(&mut self, form: form::Form, h: i32) {
+        let at_open = self.size == self.open_client();
         self.extra = Some((form, h));
+        if at_open {
+            self.size = self.open_client();
+        }
         self.grow_to_min();
     }
 
@@ -812,24 +877,42 @@ impl FileDlg {
         self.extra.as_mut().map(|(f, _)| f)
     }
 
-    /// The client size the dialog opens at and a host's window minimum:
-    /// `CLIENT` with the extra rows.
+    fn extra_h(&self) -> i32 {
+        self.extra.as_ref().map_or(0, |(_, h)| *h)
+    }
+
+    /// A host's window minimum: `CLIENT` with the extra rows, the shell chrome's least size
+    /// under a look that takes it ([`FileDlg::follow_look`]).
     pub fn min_client(&self) -> (i32, i32) {
+        if self.glass() {
+            return self.chrome_min();
+        }
         let u = self.text;
-        (
-            u.len(CLIENT.0),
-            u.len(CLIENT.1 + self.extra.as_ref().map_or(0, |(_, h)| *h)),
-        )
+        (u.len(CLIENT.0), u.len(CLIENT.1 + self.extra_h()))
+    }
+
+    /// The client size the dialog opens at: [`FileDlg::min_client`], or [`SHELL_CLIENT`] with
+    /// the extra rows under the shell chrome.
+    pub fn open_client(&self) -> (i32, i32) {
+        if !self.glass() {
+            return self.min_client();
+        }
+        let (u, min) = (self.text, self.min_client());
+        let open = (
+            u.len(SHELL_CLIENT.0),
+            u.len(SHELL_CLIENT.1 + self.extra_h()),
+        );
+        (open.0.max(min.0), open.1.max(min.1))
     }
 
     /// Lay the dialog out for text grown by `u` from here on: the host draws it with a theme of
-    /// the same [`Theme::text`]. A client at its minimum takes the new minimum; a larger one
+    /// the same [`Theme::text`]. A client at its opening size takes the new one; a larger one
     /// keeps its size, no smaller than the new minimum.
     pub fn set_text(&mut self, u: TextUnits) {
-        let at_min = self.size == self.min_client();
+        let at_open = self.size == self.open_client();
         self.text = u;
-        if at_min {
-            self.size = self.min_client();
+        if at_open {
+            self.size = self.open_client();
         }
         self.grow_to_min();
     }
@@ -964,6 +1047,7 @@ impl FileDlg {
         self.place_folders = folders;
         self.light_place();
         self.relist_lookin();
+        self.sync_pane();
     }
 
     /// The pinned tiles and their folders, `None` for one that is not there.
@@ -1017,6 +1101,7 @@ impl FileDlg {
             pb.top = 0;
         }
         (pb.places, pb.hot, pb.pressed) = (places, None, None);
+        self.build_pane();
         if let Some(c) = &self.context
             && c.place
                 .is_some_and(|i| !self.places.places.get(i).is_some_and(|p| p.pinned))
@@ -1050,12 +1135,14 @@ impl FileDlg {
         for (place, icon) in self.places.places.iter_mut().zip(icons) {
             place.icon = icon;
         }
+        self.build_pane();
     }
 
     /// The 16 px folder icon the pinned Look in rows and the crumbs without their own wear.
     pub fn set_folder_icon(&mut self, icon: Option<Canvas>) {
         self.folder_icon = icon;
         self.relist_lookin();
+        self.sync_crumb_icon();
     }
 
     /// Replaces the crumbs' own icons, in the order the listing gave the crumbs.
@@ -1064,9 +1151,13 @@ impl FileDlg {
             crumb.icon = icon;
         }
         self.relist_lookin();
+        self.sync_crumb_icon();
     }
 
     fn sync_toolbar(&mut self) {
+        let buttons = &mut self.chrome.nav.buttons;
+        buttons.can_back = !self.history.is_empty();
+        buttons.can_forward = !self.forward.is_empty();
         if let toolbar::Item::Button { enabled, .. } = &mut self.toolbar.items[TOOLBAR_BACK] {
             *enabled = !self.history.is_empty();
         }
@@ -1084,7 +1175,10 @@ impl FileDlg {
         };
         match stack.pop() {
             Some(id) => {
-                self.pending = Some(nav);
+                self.pending = Some(match nav {
+                    Nav::Back => Pending::Back,
+                    Nav::Forward => Pending::Forward,
+                });
                 self.sync_toolbar();
                 Event::NeedListing(id)
             }
@@ -1115,12 +1209,19 @@ impl FileDlg {
         &self.filename.text
     }
 
-    /// The rename box while it is open, else File name while it has the focus.
+    /// The rename box while it is open, else the field with the focus: File name, or under
+    /// Glass the address while it edits and the search.
     pub fn focused_edit(&self) -> Option<&TextEdit> {
         if let Some((_, ed)) = &self.shell.edit {
             return Some(ed);
         }
-        (self.focus == Focus::FileName).then_some(&self.filename)
+        let nav = &self.chrome.nav;
+        match self.focus {
+            Focus::FileName => Some(&self.filename),
+            Focus::Address if nav.crumbs.editing() => nav.crumbs.edit.combo.edit.as_ref(),
+            Focus::Search => Some(&nav.search.edit),
+            _ => None,
+        }
     }
 
     pub fn entries(&self) -> &[shellview::Entry] {

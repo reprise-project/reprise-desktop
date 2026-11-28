@@ -20,6 +20,7 @@ mod marquee;
 mod navigation;
 mod open_lists;
 mod places;
+mod shell_chrome;
 mod shortcuts;
 mod sizing;
 mod views;

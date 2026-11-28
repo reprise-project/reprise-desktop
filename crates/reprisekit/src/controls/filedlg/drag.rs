@@ -7,9 +7,16 @@ use crate::text::TextRenderer;
 
 impl FileDlg {
     /// A drag at (`x`, `y`) in `r`: over File name the field shows a drop caret there and takes
-    /// the drag (`true`); anywhere else the drop caret goes.
+    /// the drag (`true`), and the navigation pane takes it to pin what it drops
+    /// ([`FileDlg::drops_on_pane`]); anywhere else the drop caret goes.
     pub fn drag_over(&mut self, text: &TextRenderer, px: u32, r: Rect, x: i32, y: i32) -> bool {
-        if self.views_open || self.hit(text, px, r, x, y) != Some(Hit::FileName) {
+        let hit = self.hit(text, px, r, x, y);
+        self.chrome.pane_drop = !self.views_open && matches!(hit, Some(Hit::NavPane(_)));
+        if self.chrome.pane_drop {
+            self.name_drop = None;
+            return true;
+        }
+        if self.views_open || hit != Some(Hit::FileName) {
             self.name_drop = None;
             return false;
         }
@@ -26,7 +33,13 @@ impl FileDlg {
 
     /// The drag left or ended: `true` when a drop caret was showing.
     pub fn drag_leave(&mut self) -> bool {
+        self.chrome.pane_drop = false;
         self.name_drop.take().is_some()
+    }
+
+    /// The drag rests on the navigation pane: the folders it drops are pinned, by the host.
+    pub fn drops_on_pane(&self) -> bool {
+        self.chrome.pane_drop
     }
 
     /// The first byte shown one step on for a drag resting at File name's edge
@@ -52,16 +65,19 @@ impl FileDlg {
     /// Notes the field the paste key was pressed in, [`FileDlg::focused_edit`], as where the
     /// clipboard text it asks for goes.
     pub fn ask_paste(&mut self) {
-        self.paste_to = if self.shell.edit.is_some() {
-            Some(NamePaste::Rename(self.renames))
-        } else {
-            (self.focus == Focus::FileName).then_some(NamePaste::FileName)
+        self.paste_to = match self.focus {
+            _ if self.shell.edit.is_some() => Some(NamePaste::Rename(self.renames)),
+            Focus::FileName => Some(NamePaste::FileName),
+            Focus::Address if self.chrome.nav.crumbs.editing() => Some(NamePaste::Address),
+            Focus::Search => Some(NamePaste::Search),
+            _ => None,
         };
     }
 
     /// The clipboard's text into the field its paste key was pressed in ([`FileDlg::ask_paste`]):
-    /// that rename box while it is still open (no `/`), or File name, its first line as
-    /// [`TextEdit::paste`] takes it. `true` when the field changed.
+    /// that rename box while it is still open (no `/`), File name, or the address or search
+    /// while it keeps the focus, its first line as [`TextEdit::paste`] takes it. `true` when the
+    /// field changed.
     pub fn paste(&mut self, text: &str) -> bool {
         match self.paste_to {
             Some(NamePaste::Rename(n)) if n == self.renames => {
@@ -69,6 +85,17 @@ impl FileDlg {
             }
             Some(NamePaste::FileName) if self.filename.paste(text, &[]) => {
                 self.typed = self.filename.text.clone();
+                true
+            }
+            Some(NamePaste::Address) if self.focus == Focus::Address => {
+                let edit = self.chrome.nav.crumbs.edit.combo.edit.as_mut();
+                edit.is_some_and(|ed| ed.paste(text, &[]))
+            }
+            Some(NamePaste::Search) if self.focus == Focus::Search => {
+                if !self.chrome.nav.search.edit.paste(text, &[]) {
+                    return false;
+                }
+                self.searched();
                 true
             }
             _ => false,

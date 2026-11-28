@@ -307,7 +307,11 @@ fn the_pinned_folders_are_drawn_as_pinned_in_every_interface() {
         d.set_place_icons(vec![Some(tile_icon); 8]);
         d.set_folder_icon(Some(solid(16, Color::rgb(0xE8, 0xC0, 0x50))));
         d.places.top = 8;
-        d.click(R, Some(Hit::LookIn(combo::Hit::Drop)), Mods::default());
+        d.drawn_with(&p);
+        // Under the shell chrome the pinned folders are the navigation pane's rows.
+        if !d.has_chrome() {
+            d.click(R, Some(Hit::LookIn(combo::Hit::Drop)), Mods::default());
+        }
         let mut c = Canvas::new((CLIENT.0 * s) as u32, (CLIENT.1 * s) as u32);
         d.draw(&mut c, &text, &p, R, theme.fonts.size_px);
         got.push((format!("{i:?} @{s}"), crate::pins::fnv(&c)));
@@ -315,8 +319,8 @@ fn the_pinned_folders_are_drawn_as_pinned_in_every_interface() {
     crate::pins::check("filedlg_pinned_folders", &got);
 }
 
-/// Writes target/filedlg-pinned-preview.png: [`bookmarked`] with Look in open under Classic, Blue
-/// and Glass.
+/// Writes target/filedlg-pinned-preview.png: [`bookmarked`] with Look in open under Classic and
+/// Blue, and in the navigation pane under Glass.
 #[test]
 #[ignore]
 fn render_pinned_folders() {

@@ -609,6 +609,20 @@ pub fn access(
     id
 }
 
+/// The node [`access`] gave the button the keyboard is on, under the bar's toolbar `id`.
+pub fn focused_node(bar: &Commandbar, id: NodeId) -> Option<NodeId> {
+    let key: (u8, usize) = match bar.focus? {
+        Hit::Item(i) => (0, i),
+        Hit::ItemDrop(i) => (1, i),
+        Hit::More => (2, 0),
+        Hit::ViewsCycle => (3, 0),
+        Hit::ViewsDrop => (3, 1),
+        Hit::Help => (4, 0),
+        Hit::PreviewPane => (5, 0),
+    };
+    Some(Tree::id_of(id, key))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

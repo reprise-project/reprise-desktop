@@ -1,4 +1,4 @@
-use super::{DlgMode, Event, FOCUS_ORDER, FileDlg, Focus, split_names};
+use super::{CHROME_ORDER, DlgMode, Event, FOCUS_ORDER, FileDlg, Focus, split_names};
 use crate::controls::combo;
 use crate::controls::form;
 use crate::controls::iconview::IconMove;
@@ -45,7 +45,7 @@ impl FileDlg {
         let key = Some(ch.to_lowercase().next().unwrap_or(ch));
         let labels = self.labels();
         let focus = match () {
-            _ if key == access_key(&labels.lookin) => Focus::LookIn,
+            _ if key == access_key(&labels.lookin) && !self.glass() => Focus::LookIn,
             _ if key == access_key(&labels.filename) => Focus::FileName,
             _ if key == access_key(&labels.filetype) && self.has_types() => Focus::FileType,
             _ if key == access_key(&labels.accept) => Focus::Accept,
@@ -89,16 +89,30 @@ impl FileDlg {
     }
 
     fn step_focus(&mut self, back: bool) {
-        let i = FOCUS_ORDER
-            .iter()
-            .position(|f| *f == self.focus)
-            .unwrap_or(0);
-        let n = FOCUS_ORDER.len() as i32;
+        let order: &[Focus] = match self.glass() {
+            true => &CHROME_ORDER,
+            false => &FOCUS_ORDER,
+        };
+        let i = order.iter().position(|f| *f == self.focus).unwrap_or(0);
+        let n = order.len() as i32;
         let step = if back { -1 } else { 1 };
         let next = (i as i32 + step).rem_euclid(n);
-        self.focus = FOCUS_ORDER[next as usize];
-        if self.focus == Focus::FileType && !self.has_types() {
-            self.step_focus(back);
+        self.focus = order[next as usize];
+        let skip = match self.focus {
+            Focus::FileType => !self.has_types(),
+            Focus::NavPane => !self.chrome.pane,
+            _ => false,
+        };
+        if skip {
+            return self.step_focus(back);
+        }
+        match self.focus {
+            Focus::Address => self.chrome.nav.crumbs.start_edit(),
+            Focus::Search => self.chrome.nav.search.focus(),
+            Focus::Commands if self.chrome.bar.focus.is_none() => {
+                self.chrome.bar.focus = Some(crate::controls::commandbar::Hit::Item(0));
+            }
+            _ => {}
         }
     }
 
@@ -191,6 +205,7 @@ impl FileDlg {
     /// `ev`, or `FilterChanged` when the Files of type pick moved, which
     /// also drops a typed pattern's filter.
     pub(super) fn filter_event(&mut self, before: usize, ev: Event) -> Event {
+        let ev = self.left_address(ev);
         if self.filetype.selected != before && matches!(ev, Event::Redraw | Event::None) {
             self.wildcard = None;
             Event::FilterChanged(self.filetype.selected)
@@ -227,6 +242,11 @@ impl FileDlg {
         }
         if let form::Key::Access(ch) = key {
             return self.access_press(ch);
+        }
+        if !matches!(key, form::Key::Tab { .. })
+            && let Some(ev) = self.chrome_key(&key, r)
+        {
+            return ev;
         }
         if self.focus == Focus::FileName
             && let Some(k) = pathcomplete::nav_key(&key)
@@ -280,7 +300,7 @@ impl FileDlg {
         }
         // Backspace edits the File name field; anywhere else it goes up
         // a folder.
-        if self.focus != Focus::FileName
+        if !matches!(self.focus, Focus::FileName | Focus::Address | Focus::Search)
             && matches!(
                 key,
                 form::Key::Backspace | form::Key::Edit(EditKey::Backspace { .. })
@@ -302,7 +322,13 @@ impl FileDlg {
             },
             Focus::FileType => redraw_unless_none(self.filetype.key(flat(key))),
             Focus::LookIn => self.lookin_key(flat(key)),
-            Focus::Accept | Focus::Cancel | Focus::Extra => Event::None,
+            Focus::Accept
+            | Focus::Cancel
+            | Focus::Extra
+            | Focus::Address
+            | Focus::Search
+            | Focus::Commands
+            | Focus::NavPane => Event::None,
             Focus::Places => {
                 // The nearest live tile past the selection: a greyed one
                 // refuses the keyboard as it refuses a click.
@@ -346,14 +372,11 @@ impl FileDlg {
         shift: bool,
         alt: bool,
     ) -> Option<Event> {
-        let busy = self.context.is_some()
-            || self.shell.edit.is_some()
-            || self.views_open
-            || self.lookin.open.is_some()
-            || self.filetype.open.is_some()
-            || self.extra_list_open();
-        if busy {
+        if self.popup_open() {
             return None;
+        }
+        if let Some(ev) = self.chrome_shortcut(sym, ctrl, alt) {
+            return Some(ev);
         }
         let letter = |c: char| char::from_u32(sym | 0x20) == Some(c);
         let plain = !ctrl && !shift && !alt;
@@ -366,9 +389,7 @@ impl FileDlg {
                 return Some(self.nav(Nav::Forward));
             }
             keysym::UP | keysym::KP_UP if alt && !ctrl => return Some(self.up()),
-            _ if ctrl && shift && !alt && letter('n') => {
-                return Some(Event::CreateFolder(tr!("filedlg-new-folder")));
-            }
+            _ if ctrl && shift && !alt && letter('n') => return Some(self.new_folder()),
             _ => {}
         }
         if self.focus != Focus::Shell {
