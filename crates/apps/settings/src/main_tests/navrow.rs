@@ -1,0 +1,212 @@
+use super::*;
+use reprisekit::controls::menu::MenuItem;
+use reprisekit::controls::propsheet::RowMenu;
+
+fn under(i: Interface) -> Ctx {
+    let mut ctx = test_ctx();
+    ctx.theme = reprisekit::interfaces::theme_for(i);
+    ctx.size = (1920, 1080);
+    ctx
+}
+
+fn crumbs(a: &SettingsApp) -> Vec<&str> {
+    (a.sheet.row.crumbs.crumbs.iter())
+        .map(|c| c.label.as_str())
+        .collect()
+}
+
+fn alt(sym: u32) -> KeyInput {
+    let mods = Mods {
+        alt: true,
+        ..Mods::default()
+    };
+    key_input(sym, mods, None)
+}
+
+fn labels(rows: Vec<(MenuItem, Option<navhost::Pick>)>) -> Vec<String> {
+    (rows.into_iter())
+        .filter_map(|(m, _)| match m {
+            MenuItem::Entry { label, .. } => Some(label),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn under_glass_the_row_tops_the_window_and_names_the_open_page() {
+    let mut a = app("nav-row");
+    let mut ctx = under(Interface::Glass);
+    a.event(MAIN, Event::Resized, &mut ctx);
+    let h = a.sheet.row_height();
+    assert!(h > 0, "the row is on");
+    assert!(a.bare_caption(MAIN, &ctx.theme));
+    assert_eq!(crumbs(&a), ["Control Panel", "Personalize", "Appearance"]);
+    let row = a.sheet.layout(&ctx.text, ctx.forms().fonts.size_px).row;
+    assert_eq!(row.map(|r| r.row.y), Some(0));
+    assert_eq!(
+        a.sheet.row.search.cue_label(),
+        "Search Control Panel",
+        "the field names its scope"
+    );
+    a.open_page(Page::Mouse, None);
+    a.event(MAIN, Event::Resized, &mut ctx);
+    assert_eq!(crumbs(&a), ["Control Panel", "Devices", "Mouse"]);
+    let mut ctx = under(Interface::Blue);
+    a.event(MAIN, Event::Resized, &mut ctx);
+    assert_eq!(a.sheet.row_height(), 0, "Blue keeps its sheet");
+    assert!(!a.bare_caption(MAIN, &ctx.theme));
+}
+
+#[test]
+fn back_forward_and_the_side_buttons_walk_the_pages_and_survive_a_look_switch() {
+    let mut a = app("nav-history");
+    let mut ctx = under(Interface::Glass);
+    a.event(MAIN, Event::Resized, &mut ctx);
+    for p in [Page::Mouse, Page::Sound, Page::NightLight] {
+        a.open_page(p, None);
+    }
+    a.event(MAIN, Event::Key(alt(keysym::LEFT)), &mut ctx);
+    assert_eq!(registry::open(&a.sheet), Page::Sound);
+    let side = |button| PointerInput::Press {
+        x: 400,
+        y: 300,
+        button,
+        time: 0,
+        mods: Mods::default(),
+    };
+    a.event(MAIN, Event::Pointer(side(0x113)), &mut ctx);
+    assert_eq!(
+        registry::open(&a.sheet),
+        Page::Mouse,
+        "the side button goes back"
+    );
+    a.sheet.set_search("wall");
+    let mut blue = under(Interface::Blue);
+    a.event(MAIN, Event::Resized, &mut blue);
+    a.event(MAIN, Event::Pointer(side(0x113)), &mut blue);
+    a.event(MAIN, Event::Key(alt(keysym::LEFT)), &mut blue);
+    assert_eq!(
+        registry::open(&a.sheet),
+        Page::Mouse,
+        "Blue has no history to walk"
+    );
+    a.event(MAIN, Event::Resized, &mut ctx);
+    assert!(a.sheet.row_height() > 0, "the row comes back");
+    assert_eq!(a.sheet.row.search.text(), "wall", "the search survives");
+    a.event(MAIN, Event::Key(alt(keysym::RIGHT)), &mut ctx);
+    assert_eq!(registry::open(&a.sheet), Page::Sound);
+    let recent = labels(a.nav_rows(RowMenu::Recent, &ctx));
+    assert_eq!(recent, ["Night Light", "Sound", "Mouse", "Appearance"]);
+}
+
+#[test]
+fn a_crumb_or_a_typed_name_opens_a_page_and_other_text_is_searched_for() {
+    let mut a = app("nav-go");
+    let mut ctx = under(Interface::Glass);
+    a.event(MAIN, Event::Resized, &mut ctx);
+    a.nav_go("heading:Devices");
+    assert_eq!(
+        registry::open(&a.sheet),
+        Page::Keyboard,
+        "a heading opens its first page"
+    );
+    a.nav_go("settings");
+    assert_eq!(
+        registry::open(&a.sheet),
+        Page::Appearance,
+        "Control Panel the first"
+    );
+    a.nav_go("mouse");
+    assert_eq!(registry::open(&a.sheet), Page::Mouse);
+    a.nav_go("Control Panel\\Display & Sound\\Night Light");
+    assert_eq!(registry::open(&a.sheet), Page::NightLight);
+    let bluetooth = a.nav_go("Bluetooth");
+    assert!(bluetooth.spawn.is_empty(), "typed text starts no program");
+    let program = a.nav_go("program:reprise-network.desktop");
+    assert!(program.spawn.is_empty(), "a typed target starts no program");
+    assert_eq!(registry::open(&a.sheet), Page::NightLight);
+    a.nav_go("zzz");
+    assert_eq!(a.sheet.row.search.text(), "zzz");
+    assert!(a.sheet.search_focused);
+    assert_eq!(
+        registry::open(&a.sheet),
+        Page::NightLight,
+        "nothing found, nothing opened"
+    );
+}
+
+#[test]
+fn the_chevrons_list_the_headings_and_the_open_pages_heading() {
+    let mut a = app("nav-chevron");
+    let ctx = under(Interface::Glass);
+    a.open_page(Page::Mouse, None);
+    let heads = labels(a.nav_rows(RowMenu::Chevron(0), &ctx));
+    assert_eq!(heads.len(), registry::GROUPS.len());
+    assert_eq!(heads[3], "Devices");
+    let rows = labels(a.nav_rows(RowMenu::Chevron(1), &ctx));
+    assert!(rows.contains(&"Mouse".to_string()) && rows.contains(&"Printers".to_string()));
+    assert!(a.nav_rows(RowMenu::Chevron(2), &ctx).is_empty());
+}
+
+#[test]
+fn a_page_handed_over_by_a_second_start_goes_into_the_history() {
+    let mut a = app("nav-handoff");
+    let mut ctx = under(Interface::Glass);
+    a.event(MAIN, Event::Resized, &mut ctx);
+    a.open_page(Page::Sound, None);
+    a.sheet.forget_history();
+    assert!(a.request(&page_request("night-light")));
+    assert_eq!(a.sheet.history_step(-1), propsheet::Event::Row);
+    assert_eq!(registry::open(&a.sheet), Page::Sound);
+}
+
+/// Under Glass light and dark at scale 1 and 2, the first page of each heading at the smallest
+/// window, the row across its top naming the page.
+#[test]
+fn under_glass_the_first_page_of_each_heading_pins_its_pixels() {
+    use reprisekit::glass::{Mode, Settings};
+    reprisekit::pins::fonts();
+    let mut got = Vec::new();
+    for mode in [Mode::Light, Mode::Dark] {
+        let g = Settings {
+            mode,
+            ..Settings::default()
+        };
+        let mut a = app(&format!("nav-pins-{mode:?}"));
+        let mut ctx = test_ctx();
+        ctx.theme =
+            reprisekit::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+        ctx.text = reprisekit::text::TextRenderer::load(&ctx.theme.fonts).into();
+        a.follow_text(&ctx);
+        ctx.size = a.min_window();
+        a.event(MAIN, Event::Resized, &mut ctx);
+        let firsts = registry::GROUPS.iter().filter_map(|(h, rows)| {
+            let page = rows.iter().find_map(|e| match e {
+                registry::Entry::Page(p) => Some(*p),
+                registry::Entry::Program(_) => None,
+            })?;
+            Some((*h, page))
+        });
+        for (heading, page) in firsts {
+            a.open_page(page, None);
+            a.event(MAIN, Event::Resized, &mut ctx);
+            assert_eq!(crumbs(&a)[1], heading);
+            let (w, h) = ctx.size;
+            for s in [1, 2] {
+                let mut c = Canvas::with_scale(w as u32, h as u32, s);
+                ctx.at_scale(s, |ctx| a.paint(MAIN, &mut c, ctx));
+                let glass = (0..a.sheet.row_height()).all(|y| c.get(1, y) >> 24 == 0);
+                assert!(
+                    glass,
+                    "{mode:?} {heading} x{s}: the row's edge is the glass"
+                );
+                got.push((
+                    format!("{mode:?} {heading} @{s}"),
+                    reprisekit::pins::hash(&c),
+                ));
+            }
+        }
+    }
+    let path = reprisekit::crate_dir!().join("tests/pins/glass_nav_row.txt");
+    reprisekit::pins::check_file(&path, &got);
+}

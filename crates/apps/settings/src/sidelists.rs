@@ -91,7 +91,7 @@ impl SettingsApp {
     /// Let go of the side lists once the search field, the page list or a page control holds the
     /// keyboard, so one thing holds it.
     pub(crate) fn sheet_took_keyboard(&mut self) {
-        if self.sheet.search_focused
+        if self.sheet.row_focus().is_some()
             || self.sheet.tabs.focused
             || self.sheet.open().focus().is_some()
         {

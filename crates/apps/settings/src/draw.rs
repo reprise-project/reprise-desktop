@@ -161,6 +161,7 @@ impl SettingsApp {
             let page = &mut self.sheet.pages[Page::WindowBehavior.index()];
             pages::show_snap_preview(page, &forms, &self.want.snap_layouts, c.scale());
         }
+        self.sync_trail();
         c.fill_rect(c.bounds(), cs.button_face);
         propsheet::draw(
             c,
@@ -193,7 +194,7 @@ impl SettingsApp {
                 pages::draw_list(c, &ctx.text, &forms, &self.permissions, r, form_px, 1);
             }
         });
-        if open == Page::DefaultPrograms.index() {
+        if open == Page::DefaultPrograms.index() || self.sheet.editing_address() {
             // A combo dropped over the list covers it.
             let p = Paint {
                 s: 1,
