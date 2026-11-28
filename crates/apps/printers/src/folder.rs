@@ -1,4 +1,5 @@
-//! Printers: a task pane beside a Details list of the CUPS printers, in client coordinates.
+//! Printers: a task pane beside a Details list of the CUPS printers, or under Glass the shell
+//! layout ([`shell`]), in client coordinates.
 
 use repriseapp::{BTN_LEFT, BTN_RIGHT, Ctx, KeyInput};
 use reprisekit::access::{ROOT, Tree};
@@ -16,6 +17,10 @@ use reprisekit::tr;
 use crate::cups::{self, Printer, PrinterState, Snapshot};
 use repriseapp::ctxmenu::{Popup, Step, item};
 use repriseapp::detailslist::{List, Press};
+use std::ffi::OsString;
+
+mod shell;
+pub use shell::{ME, Part};
 
 pub const CLIENT: (i32, i32) = (900, 480);
 
@@ -49,6 +54,7 @@ pub enum Outcome {
     Delete(String),
     Rename { old: String, new: String },
     BadName(String),
+    Spawn(Vec<OsString>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -254,10 +260,18 @@ pub fn check_name(old: &str, typed: &str, s: &Snapshot) -> Result<Option<String>
 pub struct Folder {
     pub pane: TaskPane,
     pub list: List,
+    /// The printers shown: under the shell layout, those the search keeps of `all_names`.
     names: Vec<String>,
+    all_names: Vec<String>,
+    all_cells: Vec<listview::Row>,
     popup: Option<Popup<Act>>,
     tasks: Vec<Option<Act>>,
+    /// The printer an open menu acts on: a refresh that drops it closes the menu.
     popup_for: Option<String>,
+    running: bool,
+    pub shell: shell::Shell,
+    /// The printer icon at [`reprisekit::controls::detailspane::ICON`] px, for the details pane.
+    pub folder_icon: Option<Canvas>,
 }
 
 impl Default for Folder {
@@ -273,6 +287,8 @@ impl Folder {
     }
 
     pub fn new() -> Folder {
+        let mut shell = shell::Shell::default();
+        repriseapp::navrow::panel::set_place(&mut shell.nav, ME, None);
         Folder {
             pane: TaskPane {
                 sections: vec![
@@ -290,16 +306,26 @@ impl Folder {
                 Column::new(&tr!("folder-column-model"), MODEL_W),
             ]),
             names: Vec::new(),
+            all_names: Vec::new(),
+            all_cells: Vec::new(),
             popup: None,
             tasks: Vec::new(),
             popup_for: None,
+            running: false,
+            shell,
+            folder_icon: None,
         }
     }
 
     pub fn refresh(&mut self, s: &Snapshot, icon: Option<&Canvas>) {
-        let keep = self.selected_name().map(str::to_string);
-        self.names = s.printers.iter().map(|p| p.name.clone()).collect();
-        self.list.view.rows = s
+        if let Some(name) = &self.popup_for
+            && s.printer(name).is_none()
+        {
+            self.popup = None;
+            self.menus_closed();
+        }
+        self.all_names = s.printers.iter().map(|p| p.name.clone()).collect();
+        self.all_cells = s
             .printers
             .iter()
             .map(|p| {
@@ -311,15 +337,7 @@ impl Folder {
                 }
             })
             .collect();
-        let at = keep.and_then(|k| self.names.iter().position(|n| *n == k));
-        self.list.view.selection.set_only(at);
-        let n = self.list.view.rows.len();
-        self.list.view.top = self.list.view.top.min(n.saturating_sub(1));
-        // A rename box whose printer went away goes with it.
-        if self.list.view.edit.as_ref().is_some_and(|(i, _)| *i >= n) {
-            self.list.view.edit = None;
-        }
-        self.set_pane(s);
+        self.filter(s);
     }
 
     pub fn selected_name(&self) -> Option<&str> {
@@ -361,10 +379,15 @@ impl Folder {
         self.pane.sections[TASKS].body = Body::Links(rows);
         self.pane.sections[DETAILS].body = Body::Lines(details(self.selected(s), s));
         self.pane.hot = None;
+        self.running = s.running;
+        self.sync_shell(s);
     }
 
     /// The task pane and the list, the pane widening with the text.
     pub fn layout(&self, ctx: &Ctx) -> (Rect, Rect) {
+        if let Some(sl) = self.shell_layout(ctx) {
+            return (Rect::new(0, 0, 0, 0), sl.list);
+        }
         let (w, h) = ctx.size;
         let (pane_w, list_x) = (ctx.theme.text.len(PANE_W), ctx.theme.text.len(LIST_X));
         (
@@ -415,10 +438,31 @@ impl Folder {
         }
     }
 
+    fn popup_step(&mut self, step: Step<Act>) -> Outcome {
+        match step {
+            Step::Chosen(a) => {
+                self.popup = None;
+                self.menus_closed();
+                self.act(a)
+            }
+            Step::Closed => {
+                self.popup = None;
+                self.menus_closed();
+                Outcome::Redraw
+            }
+            Step::Redraw => Outcome::Redraw,
+            Step::None => Outcome::None,
+        }
+    }
+
     fn act(&mut self, act: Option<Act>) -> Outcome {
         match act {
             Some(Act::Out(o)) => o,
-            Some(Act::Rename) => self.begin_rename(),
+            Some(Act::Rename) => {
+                self.shell.focus = Part::List;
+                self.shell.cmdbar.blur();
+                self.begin_rename()
+            }
             None => Outcome::Redraw,
         }
     }
@@ -426,18 +470,8 @@ impl Folder {
     pub fn press(&mut self, at: Click, button: u32, s: &Snapshot, ctx: &Ctx) -> Outcome {
         let (x, y) = (at.x, at.y);
         if let Some(p) = self.popup.as_mut() {
-            return match p.press(x, y, ctx) {
-                Step::Chosen(a) => {
-                    self.popup = None;
-                    self.act(a)
-                }
-                Step::Closed => {
-                    self.popup = None;
-                    Outcome::Redraw
-                }
-                Step::Redraw => Outcome::Redraw,
-                Step::None => Outcome::None,
-            };
+            let step = p.press(x, y, ctx);
+            return self.popup_step(step);
         }
         let (pane_r, list_r) = self.layout(ctx);
         if let Some((i, _)) = &self.list.view.edit {
@@ -578,18 +612,8 @@ impl Folder {
 
     pub fn key(&mut self, k: &KeyInput, s: &Snapshot, ctx: &Ctx) -> Outcome {
         if let Some(p) = self.popup.as_mut() {
-            return match p.key(k, ctx) {
-                Step::Chosen(a) => {
-                    self.popup = None;
-                    self.act(a)
-                }
-                Step::Closed => {
-                    self.popup = None;
-                    Outcome::Redraw
-                }
-                Step::Redraw => Outcome::Redraw,
-                Step::None => Outcome::None,
-            };
+            let step = p.key(k, ctx);
+            return self.popup_step(step);
         }
         if self.list.view.edit.is_some() {
             match k.sym {
@@ -604,6 +628,12 @@ impl Folder {
                 ed.key(key);
             }
             return Outcome::Redraw;
+        }
+        if let Some(out) = self.shell_key(k, s, ctx) {
+            return out;
+        }
+        if self.part() != Part::List {
+            return Outcome::None;
         }
         let (_, r) = self.layout(ctx);
         if let Some(moved) = self.list.key(k, r, ctx) {
@@ -638,6 +668,13 @@ impl Folder {
     }
 
     pub fn draw(&self, c: &mut Canvas, ctx: &Ctx) {
+        if let Some(sl) = self.shell_layout(ctx) {
+            self.draw_shell(c, &sl, ctx);
+            if let Some(p) = &self.popup {
+                p.draw(c, ctx);
+            }
+            return;
+        }
         let (pane_r, list_r) = self.layout(ctx);
         c.fill_rect(c.bounds(), ctx.theme.colors.window);
         let pl = self.pane_layout(ctx);
@@ -677,6 +714,9 @@ impl Folder {
     }
 
     pub fn access(&self, tree: &mut Tree, ctx: &Ctx) {
+        if let Some(sl) = self.shell_layout(ctx) {
+            return self.access_shell(tree, &sl, ctx);
+        }
         let (_, list_r) = self.layout(ctx);
         let pl = self.pane_layout(ctx);
         taskpane::access(&self.pane, &pl, tree, ROOT);

@@ -96,6 +96,8 @@ struct PrintersApp {
     icons_read: bool,
     refit: bool,
     refit_queues: HashSet<WinId>,
+    /// The folder's least width under the shell layout, at the last draw.
+    shell_min_w: Option<i32>,
     hidden: bool,
     tray_only: bool,
     watching: bool,
@@ -540,10 +542,15 @@ impl PrintersApp {
             return;
         }
         self.icons_read = true;
+        let big = reprisekit::controls::detailspane::ICON;
+        self.folder.folder_icon =
+            (ctx.icons.get(PRINTER_ICON, big)).or_else(|| ctx.icons.get("document-print", big));
         self.icon16 = ctx
             .icons
             .get(PRINTER_ICON, 16)
             .or_else(|| ctx.icons.get("document-print", 16));
+        let nav = &mut self.folder.shell.nav;
+        repriseapp::navrow::panel::set_place(nav, folder::ME, self.icon16.clone());
         self.icon32 = ctx
             .icons
             .get(PRINTER_ICON, 32)
@@ -606,6 +613,10 @@ impl PrintersApp {
                 self.notify(None, &tr!("balloon-rename-title"), why);
                 Reply::redraw_all()
             }
+            O::Spawn(argv) => Reply {
+                spawn: vec![argv],
+                ..Reply::none()
+            },
         }
     }
 
@@ -626,6 +637,31 @@ impl PrintersApp {
     }
 
     fn main_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
+        if self.folder.follow_look(&self.snapshot, ctx) {
+            self.refit = true;
+        }
+        if let Event::Pointer(p) = &ev {
+            let (out, lit) = self.folder.shell_pointer(p, &self.snapshot, ctx);
+            if let Some(out) = out {
+                return self.folder_outcome(out, ctx);
+            }
+            if lit && !matches!(p, PointerInput::Press { .. } | PointerInput::Release { .. }) {
+                let reply = self.main_event_list(ev, ctx);
+                return Reply::redraw().and(reply);
+            }
+        }
+        if let Event::Pasted(text) = &ev {
+            let out = self.folder.paste(text, &self.snapshot);
+            return self.folder_outcome(out, ctx);
+        }
+        let clip = match &ev {
+            Event::Key(k) => self.folder.clipboard(k, ctx),
+            _ => Reply::none(),
+        };
+        self.main_event_list(ev, ctx).with_clipboard(clip)
+    }
+
+    fn main_event_list(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
         let s = &self.snapshot;
         let out = match ev {
             Event::CloseRequest => return self.close_main(),
@@ -633,7 +669,13 @@ impl PrintersApp {
                 self.refit = true;
                 return Reply::redraw();
             }
-            Event::Blink if self.folder.editing() => return Reply::redraw(),
+            Event::Blink if self.folder.editing() || self.folder.blinks() => {
+                return Reply::redraw();
+            }
+            Event::Focus(on) => {
+                self.folder.keyboard(on);
+                folder::Outcome::Redraw
+            }
             Event::Key(k) => self.folder.key(&k, s, ctx),
             Event::Pointer(PointerInput::Press {
                 x, y, button, time, ..
@@ -1033,6 +1075,10 @@ impl App for PrintersApp {
             w if self.confirm.owns(w) => self.confirm.draw(c, &forms, &ctx.text),
             w if self.note.owns(w) => self.note.draw(c, &forms, &ctx.text),
             _ => {
+                if self.folder.follow_look(&self.snapshot, ctx) {
+                    self.refit = true;
+                }
+                self.shell_min_w = folder::Folder::min_width(ctx);
                 if std::mem::take(&mut self.refit) {
                     self.folder.fit_columns(ctx);
                 }
@@ -1068,9 +1114,19 @@ impl repriseapp::Extended for PrintersApp {
         }
     }
 
+    /// The Browse dialog resizes, down to its opening size; under the shell layout the folder
+    /// keeps its nav row whole.
     fn min_size(&self, win: WinId) -> Option<(i32, i32)> {
-        let (_, d) = self.browse.as_ref().filter(|_| win == BROWSE)?;
-        Some(d.min_client())
+        match &self.browse {
+            Some((_, d)) if win == BROWSE => Some(d.min_client()),
+            _ if win == MAIN => self.shell_min_w.map(|w| (w, 1)),
+            _ => None,
+        }
+    }
+
+    /// Under the shell layout the nav row names the window.
+    fn bare_caption(&self, win: WinId, theme: &Theme) -> bool {
+        win == MAIN && folder::Folder::bare_caption(theme)
     }
 
     fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {

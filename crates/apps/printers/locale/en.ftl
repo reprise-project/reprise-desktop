@@ -39,6 +39,26 @@ folder-printers = Printers
 folder-no-printers = There are no printers yet. Add one to print.
 folder-system-folder = System Folder
 
+## Printers folder under Glass: the command bar, then the details pane's facts
+folder-cmd-organize = &Organize
+folder-cmd-add = &Add a printer
+folder-cmd-open = See what's &printing
+folder-cmd-default = Set as de&fault printer
+folder-cmd-pause = Pa&use printing
+folder-cmd-resume = Res&ume printing
+folder-cmd-cancel-all = &Cancel all documents
+folder-cmd-share = &Share
+folder-fact-status = Status:
+folder-fact-documents = Documents:
+folder-fact-model = Model:
+folder-fact-location = Location:
+# count is how many printers the list shows.
+folder-items =
+    { $count ->
+        [one] 1 item
+       *[other] { $count } items
+    }
+
 ## Printers folder: rename and columns
 folder-name-too-long = A printer name can be at most 127 characters long.
 folder-name-characters = A printer name cannot contain any of these characters: / \ # ? ' "
