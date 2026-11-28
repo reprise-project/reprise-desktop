@@ -43,6 +43,13 @@ pub enum Undoable {
     /// trashes a file and removes a folder only while it is empty, and refuses a different item
     /// that took the path since.
     New(PathBuf, Option<FileId>),
+    /// What a paste, or New (`made`), put into the zip `zip`. Undoing it rewrites the zip without
+    /// it ([`crate::zipwrite::take_out`]), and refuses when anything there changed since.
+    InZip {
+        zip: PathBuf,
+        added: crate::zipwrite::Added,
+        made: bool,
+    },
     Batch(Vec<Undoable>),
 }
 
@@ -54,7 +61,8 @@ impl Undoable {
             Undoable::Trash(_) => "Undo Delete",
             Undoable::Copied(..) => "Undo Copy",
             Undoable::Extracted(..) => "Undo Extract",
-            Undoable::New(..) => "Undo New",
+            Undoable::New(..) | Undoable::InZip { made: true, .. } => "Undo New",
+            Undoable::InZip { made: false, .. } => "Undo Copy",
             Undoable::Batch(items) => return items.last()?.label(),
         })
     }
@@ -77,7 +85,10 @@ impl Undoable {
         match self {
             Undoable::Move { from, .. } | Undoable::Rename { from, .. } => vec![from],
             Undoable::Trash(t) => vec![&t.original],
-            Undoable::Copied(..) | Undoable::Extracted(..) | Undoable::New(..) => Vec::new(),
+            Undoable::Copied(..)
+            | Undoable::Extracted(..)
+            | Undoable::New(..)
+            | Undoable::InZip { .. } => Vec::new(),
             Undoable::Batch(items) => items.iter().flat_map(Undoable::restores).collect(),
         }
     }
@@ -89,6 +100,7 @@ impl Undoable {
             Undoable::Move { from, to, .. } | Undoable::Rename { from, to, .. } => vec![from, to],
             Undoable::Trash(t) => vec![&t.original],
             Undoable::Copied(p, _) | Undoable::Extracted(p, _) | Undoable::New(p, _) => vec![p],
+            Undoable::InZip { zip, .. } => vec![zip],
             Undoable::Batch(items) => {
                 items.iter().for_each(|i| i.dirs(out));
                 return;
@@ -202,6 +214,10 @@ impl Undoable {
                     // Not `ops::erase`: a folder swapped in since the check must not be emptied.
                     trash_in(path, |p| std::fs::remove_file(p))
                 }
+            }
+            Undoable::InZip { zip, added, .. } => {
+                let m = crate::progress::current().unwrap_or_default();
+                crate::zipwrite::take_out(zip, added, &m).map_err(|e| io::Error::other(e.why()))
             }
             Undoable::Batch(items) => items
                 .iter()
@@ -449,7 +465,7 @@ fn contents(path: &Path) -> io::Result<u64> {
 
 /// 64-bit FNV-1a, stable across builds: a fingerprint is written to the session's history file
 /// and read back by other programs.
-struct Fnv(u64);
+pub(crate) struct Fnv(pub u64);
 
 impl Default for Fnv {
     fn default() -> Self {
@@ -458,7 +474,7 @@ impl Default for Fnv {
 }
 
 impl Fnv {
-    fn write(&mut self, bytes: &[u8]) {
+    pub(crate) fn write(&mut self, bytes: &[u8]) {
         for b in bytes {
             self.0 = (self.0 ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3);
         }

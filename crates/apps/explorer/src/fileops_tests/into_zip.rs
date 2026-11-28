@@ -300,3 +300,120 @@ fn a_compressed_folder_of_a_read_only_zip_or_a_tar_takes_nothing() {
         assert!(ex.drop_dir().is_none(), "a drop is refused");
     }
 }
+
+/// `ex` with New of the folder `made` on top of its undo history, as an earlier action left it.
+fn with_earlier(ex: &mut Explorer, ctx: &mut repriseapp::Ctx, made: &Path) {
+    std::fs::create_dir(made).expect("mkdir");
+    let entry = reprisefs::undo::Undoable::New(made.to_path_buf(), reprisefs::undo::file_id(made));
+    ex.record_undos(ctx, move |u| u.push(entry));
+    crate::tests::wake_until(ex, ctx, |ex| ex.undo == Some("New"));
+}
+
+fn paste_into(ex: &mut Explorer, paths: Vec<PathBuf>, ctx: &mut repriseapp::Ctx) {
+    ex.begin_paste(false);
+    ex.pasted(FileClip { cut: false, paths }, ctx);
+    crate::tests::wake_until(ex, ctx, |ex| ex.extracting.is_some());
+    ex.finish_extracts(reprisefs::progress::Decision::Abort, ctx);
+    crate::tests::wake_until(ex, ctx, |ex| ex.undo_edits_pending == 0);
+}
+
+#[test]
+fn undo_after_a_paste_into_a_compressed_folder_takes_out_what_it_added_and_nothing_else() {
+    let mut ctx = test_ctx();
+    let (t, zip, _) = zip_beside(&[("docs/old.txt", "old")], &[("new.txt", "new")], &mut ctx);
+    let sub = zip.with_file_name("sub");
+    std::fs::create_dir(&sub).expect("mkdir");
+    std::fs::write(sub.join("in.txt"), "in").expect("write");
+    let before = zip_holds(&zip);
+    let mut ex = zip_view(&zip, "docs", &mut ctx);
+    let earlier = t.path().join("earlier");
+    with_earlier(&mut ex, &mut ctx, &earlier);
+
+    paste_into(
+        &mut ex,
+        vec![zip.with_file_name("new.txt"), sub.clone()],
+        &mut ctx,
+    );
+    assert_eq!(zip_holds(&zip).len(), 4, "the file and the folder went in");
+    assert_eq!(ex.undo, Some("Copy"));
+
+    ex.undo_last(&mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(ex.dialog().is_none(), "the undo ran without a box");
+    assert_eq!(zip_holds(&zip), before, "the zip is back as it was");
+    assert!(sub.join("in.txt").is_file() && zip.with_file_name("new.txt").is_file());
+    assert!(earlier.is_dir(), "the earlier action is left alone");
+    assert_eq!(ex.undo, Some("New"), "the earlier entry is next");
+}
+
+#[test]
+fn a_paste_that_replaced_a_zips_file_leaves_undo_nothing_from_before_it_to_reach() {
+    let mut ctx = test_ctx();
+    let (t, zip, mut ex) = zip_beside(&[("a.txt", "old")], &[("a.txt", "newer")], &mut ctx);
+    let earlier = t.path().join("earlier");
+    with_earlier(&mut ex, &mut ctx, &earlier);
+    ex.drop_into(&[zip.with_file_name("a.txt")], &zip, DropOp::Copy, &mut ctx);
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+    ex.event(crate::DIALOG, key_event_alt('y'), &mut ctx);
+    ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.undo_edits_pending == 0);
+    assert_eq!(zip_holds(&zip), [("a.txt".into(), "newer".into())]);
+    assert_eq!(ex.undo, None, "the replaced contents cannot come back");
+    ex.undo_last(&mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(earlier.is_dir(), "the entry from before the paste is gone");
+}
+
+#[test]
+fn undo_of_a_paste_into_a_zip_refuses_a_folder_that_took_an_entry_since() {
+    let mut ctx = test_ctx();
+    let (_t, zip, _) = zip_beside(&[("a.txt", "a")], &[("later.txt", "later")], &mut ctx);
+    let sub = zip.with_file_name("sub");
+    std::fs::create_dir(&sub).expect("mkdir");
+    std::fs::write(sub.join("in.txt"), "in").expect("write");
+    let mut ex = zip_view(&zip, "", &mut ctx);
+    paste_into(&mut ex, vec![sub], &mut ctx);
+    assert_eq!(ex.undo, Some("Copy"));
+    let since = reprisefs::zipwrite::Adding {
+        dir: zip.parent().expect("a parent").to_path_buf(),
+        names: vec!["later.txt".into()],
+        under: "sub".into(),
+        fresh: false,
+    };
+    let meter = std::sync::Arc::new(reprisefs::progress::Meter::default());
+    reprisefs::zipwrite::rewrite(&zip, &[since], &meter, Default::default()).expect("written");
+    let held = zip_holds(&zip);
+
+    ex.undo_last(&mut ctx);
+    ex.finish_puts(&mut ctx);
+    match ex.dialog().expect("the refusal is reported") {
+        Dialog::Message { text, .. } => {
+            assert_eq!(
+                text,
+                "Cannot undo: 'sub' in a.zip has changed since it went in."
+            )
+        }
+        _ => panic!("a message box"),
+    }
+    assert_eq!(zip_holds(&zip), held, "the zip is left as it was");
+}
+
+#[test]
+fn undo_of_new_in_an_empty_zip_writes_it_empty_again() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let zip = dir.path().join("e.zip");
+    std::fs::write(&zip, reprisefs::zipwrite::EMPTY_ZIP).expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = zip_view(&zip, "", &mut ctx);
+    ex.run(Command::NewFolder, &mut ctx);
+    ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.undo == Some("New"));
+
+    ex.undo_last(&mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(ex.dialog().is_none(), "the undo ran without a box");
+    assert_eq!(
+        std::fs::read(&zip).expect("read"),
+        reprisefs::zipwrite::EMPTY_ZIP
+    );
+}

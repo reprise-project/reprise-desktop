@@ -87,6 +87,11 @@ archive-key-no-files = it holds no files with anything in them for a password to
 archive-key-linked = it has other links to it, which would keep it without a password.
 archive-key-links = it holds links or special files, which a password cannot protect.
 archive-key-outside = it holds entries whose names lead outside its folder, so it was left as it was.
+archive-undo-changed =
+    { $roots ->
+        [one] '{ $name }' in { $zip } has changed since it went in.
+       *[other] what went into { $zip } with it has changed since.
+    }
 extract-list-too-long = it took too long to read.
 extract-too-long = it took too long to extract.
 
