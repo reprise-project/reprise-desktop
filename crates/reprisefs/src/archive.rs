@@ -1586,6 +1586,55 @@ pub fn copy_out(
     copy_out_within(archive, entry, into, extract::Limits::of(into).bytes)
 }
 
+/// The first `cap` bytes of the file `entry` of `archive`, for a preview: bsdtar is stopped once
+/// they are in, and the read given up at `end`. `key` opens an encrypted zip.
+pub fn read_head(
+    (archive, key): (&Path, Option<&Key>),
+    entry: &Path,
+    cap: u64,
+    end: std::time::Instant,
+) -> Result<Vec<u8>, String> {
+    let cap = usize::try_from(cap).unwrap_or(usize::MAX);
+    let budget = cpu_secs(archive_bytes(archive).saturating_add(cap as u64));
+    let keys = key.map_or(&[][..], std::slice::from_ref);
+    let mut child = spawn(&open_argv(archive, entry), budget, keys).map_err(|f| f.why())?;
+    let no_pipe = || extract::no_pipe().why();
+    let out = child.stdout.take().ok_or_else(no_pipe)?;
+    let mut err = child.stderr.take().ok_or_else(no_pipe)?;
+    let drain = std::thread::spawn(move || extract::tail(&mut err, STDERR_TAIL));
+    let (m, mut head) = (Meter::default(), Vec::new());
+    let read = extract::chunks(
+        &mut child,
+        out,
+        &m,
+        |chunk| {
+            let room = cap.saturating_sub(head.len());
+            head.extend_from_slice(&chunk[..chunk.len().min(room)]);
+            head.len() < cap
+        },
+        || {
+            if std::time::Instant::now() >= end {
+                m.cancel();
+            }
+        },
+    );
+    if !matches!(read, Ok(true)) {
+        let _ = child.kill();
+    }
+    let status = child.wait();
+    let stderr = drain.join().unwrap_or_default();
+    match read {
+        Err(e) => Err(e.to_string()),
+        Ok(_) if head.len() >= cap => Ok(head),
+        Ok(false) => Err(tr!("archive-too-long")),
+        Ok(true) => match status {
+            Ok(s) if s.success() => Ok(head),
+            _ if locked(&stderr) => Err(refusal(key)),
+            _ => Err(extract::said(&stderr, &tr!("archive-unread"))),
+        },
+    }
+}
+
 fn copy_out_within(
     archive: (&Path, Option<&Key>),
     entry: &Entry,
@@ -2286,6 +2335,28 @@ pub(crate) mod tests {
         assert!(
             copy_out((&zip, None), &entries[0], into.path()).is_err(),
             "the data is damaged: only reading it fails"
+        );
+    }
+
+    #[test]
+    fn a_read_head_gives_an_entrys_first_bytes_up_to_its_cap() {
+        let t = tempfile::tempdir().unwrap();
+        std::fs::create_dir(t.path().join("d")).unwrap();
+        std::fs::write(t.path().join("d/notes.txt"), "0123456789").unwrap();
+        bsdtar(t.path(), &["-cf", "t.tar", "d"]);
+        let tar = t.path().join("t.tar");
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let read = |cap| read_head((&tar, None), Path::new("d/notes.txt"), cap, end);
+        assert_eq!(
+            read(64).as_deref(),
+            Ok(&b"0123456789"[..]),
+            "the whole file"
+        );
+        assert_eq!(read(4).as_deref(), Ok(&b"0123"[..]), "cut at the cap");
+        let missing = read_head((&tar, None), Path::new("d/other"), 64, end);
+        assert!(
+            missing.is_err(),
+            "an entry not held is an error: {missing:?}"
         );
     }
 
