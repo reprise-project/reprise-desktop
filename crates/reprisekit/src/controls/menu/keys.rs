@@ -49,6 +49,16 @@ pub enum KeyAct {
     Activate(usize),
 }
 
+fn is_enter_only(items: &[MenuItem], row: usize) -> bool {
+    matches!(
+        items.get(row),
+        Some(MenuItem::Entry {
+            enter_only: true,
+            ..
+        })
+    )
+}
+
 pub fn row_has_submenu(items: &[MenuItem], row: usize) -> bool {
     matches!(
         items.get(row),
@@ -62,8 +72,8 @@ pub fn row_has_submenu(items: &[MenuItem], row: usize) -> bool {
 
 /// What `key` does to the topmost menu, whose rows are `items` with `current` highlighted:
 /// Up/Down move, Home/End go to the ends, Right/Enter open a submenu (Enter runs a plain row or
-/// the bold default), Left/Escape close, a letter runs its access key when one row has it and
-/// moves to the next such row when several do.
+/// the bold default), Left/Escape close, a letter runs its access key when one row has it (only
+/// selects an `enter_only` one) and moves to the next such row when several do.
 pub fn key_act(
     items: &[MenuItem],
     current: Option<usize>,
@@ -97,6 +107,7 @@ pub fn key_act(
             let rows: Vec<usize> = rows_for_key(items, ch).collect();
             match rows.as_slice() {
                 [] => KeyAct::Nothing,
+                [only] if is_enter_only(items, *only) => KeyAct::Select(Some(*only)),
                 [only] => KeyAct::SelectAnd(*only, Box::new(open_or_run(*only))),
                 many => {
                     let next = many

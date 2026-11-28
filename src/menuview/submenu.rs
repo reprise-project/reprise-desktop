@@ -357,6 +357,13 @@ impl State {
             paths.push(None);
             tips.push(None);
         }
+        let clears = !recent.is_empty();
+        if clears {
+            items.push(MenuItem::Separator);
+            items.push(MenuItem::item(&tr!("start-clear-recent")).enter_only(true));
+            paths.extend([None, None]);
+            tips.extend([None, None]);
+        }
         let kind = MenuKind::Documents {
             paths,
             tips,
@@ -364,6 +371,7 @@ impl State {
             icon_px: px,
             widest: None,
             grows_left: false,
+            clears,
         };
         (items, kind, icons)
     }

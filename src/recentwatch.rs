@@ -282,6 +282,7 @@ mod tests {
             icon_px: 16,
             widest: None,
             grows_left: false,
+            clears: false,
         };
         let jump = MenuKind::JumpList {
             rows: vec![

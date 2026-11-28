@@ -64,6 +64,7 @@ impl State {
                     self.open_recent_with(None, &d);
                 }
             }
+            MenuPick::ClearRecent => self.clear_recent(),
             MenuPick::Window { window, row } => self.window_menu_action(window, row),
             MenuPick::Taskbar(cmd) => self.taskbar_command(cmd),
             MenuPick::Quick { file, command } => match command {

@@ -45,6 +45,9 @@ pub enum MenuItem {
         /// Caption-button glyph in the gutter, drawn in the text color so it
         /// inverts with the highlight; used instead of an icon.
         glyph: Option<MenuGlyph>,
+        /// Runs only from Enter or a click; its access key selects it (a row that cannot be
+        /// undone).
+        enter_only: bool,
     },
     Separator,
     /// A section's title over its rows, with a rule to the menu's edge; never lit or picked.
@@ -67,6 +70,7 @@ impl MenuItem {
             shortcut: None,
             bold: false,
             glyph: None,
+            enter_only: false,
         }
     }
 
@@ -125,6 +129,12 @@ impl MenuItem {
     pub fn shortcut(mut self, text: Option<String>) -> MenuItem {
         if let MenuItem::Entry { shortcut, .. } = &mut self {
             *shortcut = text;
+        }
+        self
+    }
+    pub fn enter_only(mut self, on: bool) -> MenuItem {
+        if let MenuItem::Entry { enter_only, .. } = &mut self {
+            *enter_only = on;
         }
         self
     }

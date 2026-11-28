@@ -1555,14 +1555,14 @@ fn recent_items_narrows_to_the_room_beside_its_row() {
             (Rect::new(m.x, m.y, m.layout.width, m.layout.height), labels)
         };
         let (r, labels) = menu(&h);
-        assert_eq!(labels.len(), 2, "{at}: {labels:?}");
+        assert_eq!(labels.len(), 3, "{at}: {labels:?}");
         if beside {
             assert_eq!(r.x, row.right(), "{at}: beside its row");
             assert_eq!(r.right(), usable.right(), "{at}: narrowed to the room");
             write(&[&longer, &short, &long]);
             h.state.refresh_recent();
             let (r2, labels) = menu(&h);
-            assert_eq!(labels.len(), 3, "{at}: relisted {labels:?}");
+            assert_eq!(labels.len(), 4, "{at}: relisted {labels:?}");
             assert_eq!(r2.x, row.right(), "{at}: still beside its row");
             assert_eq!(r2.width, r.width, "{at}: no wider than the room");
         } else {
@@ -1571,11 +1571,84 @@ fn recent_items_narrows_to_the_room_beside_its_row() {
             write(&[&longer, &short, &long]);
             h.state.refresh_recent();
             let (r2, labels) = menu(&h);
-            assert_eq!(labels.len(), 3, "{at}: relisted {labels:?}");
+            assert_eq!(labels.len(), 4, "{at}: relisted {labels:?}");
             assert_eq!(r2.right(), row.x, "{at}: still left of its row");
             assert!(r2.x >= usable.x, "{at}: still on screen");
         }
     }
+}
+
+#[test]
+fn clear_recent_items_runs_from_enter_not_its_letter_and_empties_the_xbel() {
+    let dir = crate::harness::scratch().join("recent-items-clear");
+    std::fs::create_dir_all(&dir).unwrap();
+    let [a, b] = ["a.txt", "b.txt"].map(|n| dir.join(n));
+    let xbel = dir.join("recently-used.xbel");
+    let marks: String = ([&a, &b].iter())
+        .map(|p| format!("<bookmark href=\"file://{}\"></bookmark>\n", p.display()))
+        .collect();
+    for f in [&a, &b] {
+        std::fs::write(f, "").unwrap();
+    }
+    std::fs::write(&xbel, format!("<xbel>{marks}</xbel>")).unwrap();
+    let config = crate::config::Config::parse(
+        "[appearance]\ninterface = \"glass\"\n[privacy]\nrecent_files = true\n",
+    )
+    .unwrap();
+    let mut h = crate::harness::Harness::with_config(config);
+    h.output("TEST-1", 1920, 1080);
+    h.state.recent = crate::recentdocs::RecentDocs::reading(xbel.clone());
+    let labels = |h: &mut crate::harness::Harness| -> Vec<(String, bool)> {
+        let bar = h.state.bars[0].tree;
+        if h.state.start_panel.is_none() {
+            h.state.toggle_start(bar);
+        }
+        let v = h.state.start_panel.as_ref().expect("the menu opened");
+        let i = (v.model.places.iter())
+            .position(|p| p.submenu)
+            .expect("a Recent Items row");
+        h.state.open_recent_items(i);
+        let m = h.state.menus.first().expect("Recent Items is open");
+        (m.items.iter())
+            .filter_map(|it| match it {
+                crate::startmenu::MenuItem::Entry { label, enabled, .. } => {
+                    Some((label.clone(), *enabled))
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    let listed = labels(&mut h);
+    assert_eq!(
+        listed,
+        [
+            ("a.txt".to_string(), true),
+            ("b.txt".to_string(), true),
+            ("Clear Recent Items".to_string(), true)
+        ]
+    );
+    let last = h.state.menus[0].items.len() - 1;
+    h.state
+        .menu_key(u32::from(smithay::input::keyboard::Keysym::c));
+    assert_eq!(
+        h.state.menus[0].hovered,
+        Some(last),
+        "c lights Clear Recent Items"
+    );
+    assert!(
+        std::fs::read_to_string(&xbel)
+            .unwrap()
+            .contains("<bookmark "),
+        "c alone clears nothing"
+    );
+    h.state.menu_key(crate::keys::KEY_Return);
+    assert!(h.state.menus.is_empty(), "Enter runs it");
+    let text = std::fs::read_to_string(&xbel).unwrap();
+    assert!(
+        !text.contains("<bookmark "),
+        "the xbel holds no bookmark: {text}"
+    );
+    assert_eq!(labels(&mut h), [("(Empty)".to_string(), false)]);
 }
 
 /// With the taskbar on the screen's right edge, Recent Items has no room right of its row and
@@ -1643,13 +1716,13 @@ fn by_a_right_edge_taskbar_recent_items_stands_left_of_the_panel() {
                 )
             };
             let (r, n) = menu(&h);
-            assert_eq!(n, 2, "{at}");
+            assert_eq!(n, 4, "{at}");
             assert_eq!(r.right(), panel.x, "{at}: {r:?} left of {panel:?}");
             assert_eq!(r.x == usable.x, !whole, "{at}: {r:?} narrowed to the room");
             write(&[&longer, &short, &long]);
             h.state.refresh_recent();
             let (r2, n) = menu(&h);
-            assert_eq!(n, 3, "{at}: relisted");
+            assert_eq!(n, 5, "{at}: relisted");
             assert_eq!(r2.right(), panel.x, "{at}: {r2:?} still left of the panel");
             assert!(r2.x >= usable.x, "{at}: {r2:?} on the screen");
             h.state.start_panel_pointer(Some(Spot::Program(0)));
@@ -1901,9 +1974,10 @@ fn fifteen_recent(name: &str) -> std::path::PathBuf {
 }
 
 /// At 200% text on short screens, scale 1 and 2, Glass's Recent Items with fifteen files stays in
-/// the work area in columns clear of its row, and the keys cross them.
+/// the work area clear of its row, one column that scrolls: Clear Recent Items would not fit a
+/// column's share.
 #[test]
-fn on_short_screens_glass_recent_items_wraps_into_columns() {
+fn on_short_screens_glass_recent_items_stays_in_the_work_area() {
     let xbel = fifteen_recent("recent-items-columns");
     for (sw, sh) in [(720, 450), (960, 540)] {
         for scale in [1, 2] {
@@ -1917,11 +1991,9 @@ fn on_short_screens_glass_recent_items_wraps_into_columns() {
                 .position(|p| p.submenu)
                 .expect("a Recent Items row");
             h.state.open_recent_items(i);
-            assert_eq!(h.state.menus[0].items.len(), 15, "{at}");
-            assert!(
-                menu_in_work_area(&h, 0, &at) > 1,
-                "{at}: fifteen files wrap"
-            );
+            assert_eq!(h.state.menus[0].items.len(), 17, "{at}");
+            assert_eq!(menu_in_work_area(&h, 0, &at), 1, "{at}: one column");
+            assert!(h.state.menus[0].layout.scroll.is_some(), "{at}: it scrolls");
             let row = h.state.start_spot_rect(Spot::Place(i)).unwrap();
             let m = &h.state.menus[0];
             let r = Rect::new(m.x, m.y, m.layout.width, m.layout.height);
@@ -1929,24 +2001,20 @@ fn on_short_screens_glass_recent_items_wraps_into_columns() {
                 r.right() <= row.x || r.x >= row.right(),
                 "{at}: {r:?} clear of its row {row:?}"
             );
-            keys_cross_columns(&mut h, 0, &at);
         }
     }
 }
 
-/// In Glass and Blue, Right on Recent Items opens it on its first row; with fifteen files in two
-/// columns, Right crosses to the second column, Left back to the first, and Left there closes it
-/// with the keyboard back on its row. The pointer on another place closes a clicked Recent Items
+/// In Glass and Blue, Right on Recent Items opens it on its first row, and Left closes it with
+/// the keyboard back on its row. The pointer on another place closes a clicked Recent Items
 /// in Blue, which opens it on hover, and leaves it open in Glass. Glass's Shut down options
 /// close on Left the same way.
 #[test]
-fn left_in_a_flyouts_first_column_closes_it_back_to_its_row() {
+fn left_in_a_flyout_closes_it_back_to_its_row() {
     use crate::keys::{KEY_Left, KEY_Right};
     let xbel = fifteen_recent("recent-items-left-key");
     for interface in ["glass", "blue"] {
-        // At 720 px Blue's room beside the row holds one column, which scrolls instead.
-        let width = if interface == "blue" { 960 } else { 720 };
-        let mut h = short_screen(interface, (width, 450), 1);
+        let mut h = short_screen(interface, (960, 450), 1);
         h.state.recent = crate::recentdocs::RecentDocs::reading(xbel.clone());
         let bar = h.state.bars[0].tree;
         h.state.toggle_start(bar);
@@ -1959,18 +2027,7 @@ fn left_in_a_flyouts_first_column_closes_it_back_to_its_row() {
         h.state.start_panel_key(&press(KEY_Right, 0));
         assert_eq!(h.state.start_flyout(), Some(Spot::Place(i)), "{interface}");
         let m = &h.state.menus[0];
-        assert_eq!(m.layout.columns, 2, "{interface}: fifteen files in two");
         assert_eq!(m.hovered, Some(0), "{interface}: on its first row");
-        let per = m.layout.rows_per_column;
-        h.state.menu_key(KEY_Right);
-        assert_eq!(h.state.menus[0].hovered, Some(per), "{interface}: Right");
-        h.state.menu_key(KEY_Left);
-        assert_eq!(
-            h.state.menus.len(),
-            1,
-            "{interface}: Left in column 2 keeps it"
-        );
-        assert_eq!(h.state.menus[0].hovered, Some(0), "{interface}: Left");
         h.state.menu_key(KEY_Left);
         assert!(
             h.state.menus.is_empty(),
