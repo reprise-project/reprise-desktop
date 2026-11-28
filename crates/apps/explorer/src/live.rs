@@ -227,8 +227,8 @@ impl Explorer {
     }
 
     /// `Event::Wake`: a put, job, tip walk, late listing or search, drive scan, clash check or Folders node read finished, thumbnails arrived, a
-    /// connection to a server moved on, or the watch, UDisks2 or gvfs saw a change (which re-lists), the folder left (which follows it), or icons
-    /// landed. A closing window quits here once its work is done.
+    /// connection to a server moved on, the watch, UDisks2 or gvfs saw a change or a compressed folder's times landed (which re-lists), the folder
+    /// left (which follows it), or icons landed. A closing window quits here once its work is done.
     pub fn wake(&mut self, ctx: &mut Ctx) -> Reply {
         let put = self.poll_put(ctx);
         let removed = self.poll_removal(ctx);
@@ -360,7 +360,10 @@ impl Explorer {
         dirty |= !holders.is_empty();
         let shown = self.place.path();
         let watched = self.watch.as_mut().is_some_and(|w| w.take_changed());
+        let timed = self.archives.take_timed();
+        let retimed = matches!(&self.place, Place::Archive(file, _) if timed.contains(file));
         let relisted = broken
+            || retimed
             || shown
                 .as_ref()
                 .is_some_and(|p| due.contains(p) || holders.contains(p));
