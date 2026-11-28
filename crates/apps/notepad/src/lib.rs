@@ -96,8 +96,9 @@ struct Notepad {
     /// The password-protected zip the document was copied out of, which its saves cannot
     /// update: they offer Save As, saying why.
     locked_zip: Option<PathBuf>,
-    /// The read of `zip_entry` and `locked_zip` while it runs ([`read_origin`]).
-    origin_read: Option<std::sync::mpsc::Receiver<Option<ZipOrigin>>>,
+    /// The zip the document came out of and the read of `zip_entry` and `locked_zip` while it
+    /// runs ([`read_origin`]).
+    origin_read: Option<OriginRead>,
     /// The save into `zip_entry`'s zip while it runs, with its progress box.
     zip_save: JobBox,
     waker: Option<Waker>,
@@ -687,24 +688,36 @@ pub fn main(args: Vec<std::ffi::OsString>) {
 /// Reads on a thread what the zip the archive copy `path` came out of lets its saves do
 /// ([`reprisefs::archivecopy::zip_origin`]), as its central directory may be large or on a slow
 /// mount. None for a file that is no archive copy.
-fn read_origin(path: Option<&Path>) -> Option<std::sync::mpsc::Receiver<Option<ZipOrigin>>> {
-    let path = path.filter(|p| reprisefs::archivecopy::origin(p).is_some())?;
+fn read_origin(path: Option<&Path>) -> Option<OriginRead> {
+    let path = path?;
+    let zip = reprisefs::archivecopy::origin(path)?;
     let (tx, rx) = std::sync::mpsc::channel();
     let path = path.to_path_buf();
     std::thread::spawn(move || drop(tx.send(reprisefs::archivecopy::zip_origin(&path))));
-    Some(rx)
+    Some((zip, rx))
 }
 
+/// The zip an archive copy came out of, and what [`read_origin`]'s thread reads of it.
+type OriginRead = (PathBuf, std::sync::mpsc::Receiver<Option<ZipOrigin>>);
+
+/// How long a save or close waits for [`read_origin`] before it goes on without it.
+const ORIGIN_WAIT: std::time::Duration = std::time::Duration::from_millis(200);
+
 impl Notepad {
-    /// Takes in what [`read_origin`] read, waiting for it: a save asks it, and so does closing.
+    /// Takes in what [`read_origin`] read, waiting up to [`ORIGIN_WAIT`] for it: a save asks it,
+    /// and so does closing. A read still under way is kept for the next ask, and until then a
+    /// save says the zip is still being read.
     fn origin_known(&mut self) {
-        let Some(rx) = self.origin_read.take() else {
+        let Some((zip, rx)) = self.origin_read.take() else {
             return;
         };
-        match rx.recv().ok().flatten() {
-            Some(ZipOrigin::Updatable(zip, inner)) => self.zip_entry = Some((zip, inner, false)),
-            Some(ZipOrigin::Locked(zip)) => self.locked_zip = Some(zip),
-            None => {}
+        match rx.recv_timeout(ORIGIN_WAIT) {
+            Ok(Some(ZipOrigin::Updatable(zip, inner))) => {
+                self.zip_entry = Some((zip, inner, false));
+            }
+            Ok(Some(ZipOrigin::Locked(zip))) => self.locked_zip = Some(zip),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => self.origin_read = Some((zip, rx)),
+            Ok(None) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {}
         }
     }
 

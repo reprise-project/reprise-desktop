@@ -71,6 +71,11 @@ impl Notepad {
             return false;
         };
         self.origin_known();
+        if let Some((zip, _)) = &self.origin_read {
+            let b = self.still_reading_box(&p, zip);
+            self.ask(b, Ask::ReadOnly);
+            return false;
+        }
         if self.zip_entry.is_none() && reprisefs::ops::is_read_only(&p) {
             let b = match &self.locked_zip {
                 Some(zip) => self.locked_box(&p, zip),
@@ -251,6 +256,21 @@ impl Notepad {
                 .unwrap_or_default()
         };
         let text = tr!("locked-archive", name = name(path), archive = name(zip));
+        ok_box(text, self.warn_icon.clone()).sounding(repriseapp::sound::Event::Warning)
+    }
+
+    /// Save's box while [`crate::read_origin`] still reads the zip the copy came out of.
+    fn still_reading_box(&self, path: &Path, zip: &Path) -> MsgBox {
+        let name = |p: &Path| {
+            (p.file_name())
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        };
+        let text = tr!(
+            "archive-still-reading",
+            name = name(path),
+            archive = name(zip)
+        );
         ok_box(text, self.warn_icon.clone()).sounding(repriseapp::sound::Event::Warning)
     }
 
@@ -470,8 +490,8 @@ impl Notepad {
         }
     }
 
-    /// Save changes; for a copy out of a zip its Yes also updates the zip, so the save asks
-    /// nothing more.
+    /// Save changes; for a copy out of a zip it names, its Yes also updates the zip, so the save
+    /// asks nothing more. A zip read only after the box went up gets its own question.
     fn savechanges_box(&self) -> MsgBox {
         let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
         let doc = (self.path.as_deref())
