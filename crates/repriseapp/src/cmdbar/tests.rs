@@ -234,3 +234,22 @@ fn the_focused_command_is_the_screen_readers_focus() {
     let refresh = tree.find(accesskit::Role::Button, "Refresh");
     assert_eq!(Some(focus), refresh);
 }
+
+#[test]
+fn alt_and_a_menu_command_s_letter_opens_its_menu() {
+    let mut b = Bar::default();
+    b.set_items(vec![
+        ("&Organize".into(), Item::new("", 0).drop(Drop::Menu)),
+        ("&Add".into(), Item::new("", 1)),
+    ]);
+    let l = laid(&b, 600);
+    assert_eq!(
+        b.access_out(&alt('o'), &l),
+        Some(Out::Menu(0, l.items[0].main))
+    );
+    assert_eq!(b.access_out(&alt('a'), &l), Some(Out::Run(1)));
+    assert_eq!(
+        b.window_key(&alt('o'), &l),
+        Some(Out::Menu(0, l.items[0].main))
+    );
+}

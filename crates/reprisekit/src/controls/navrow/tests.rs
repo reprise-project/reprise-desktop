@@ -230,6 +230,14 @@ fn drawn(theme: &Theme, nr: &NavRow, focus: Option<Focus>, s: i32) -> Canvas {
 }
 
 #[test]
+fn the_row_clears_its_whole_rect_at_scale_2() {
+    let theme = glass(crate::glass::Mode::Light);
+    let c = drawn(&theme, &trail(), None, 2);
+    let h = height(&theme.controls());
+    assert_eq!(c.get(399 * 2, h), 0, "the row's far right is clear");
+}
+
+#[test]
 fn the_row_pins_over_glass_light_and_dark_at_scale_1_and_2() {
     crate::pins::fonts();
     let mut hot = trail();
