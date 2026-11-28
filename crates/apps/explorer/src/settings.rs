@@ -102,8 +102,10 @@ impl Settings {
         self
     }
 
-    pub fn save(&self) {
-        repriseconf::statefile::save(&repriseconf::statefile::path("explorer"), self);
+    /// Writes the keys changed since `base` over the file's, so other folder windows keep theirs;
+    /// false when the write failed.
+    pub fn save(&self, base: &Settings) -> bool {
+        repriseconf::statefile::save_changes(&repriseconf::statefile::path("explorer"), base, self)
     }
 }
 
