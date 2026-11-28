@@ -162,6 +162,7 @@ impl Explorer {
             if let Some(p) = self.pane.as_mut() {
                 p.follow_text(ctx);
             }
+            self.draw_list_icons(ctx);
             self.sync_details(ctx);
             self.sync_pane(ctx);
         }
@@ -185,10 +186,18 @@ impl Explorer {
         landed
     }
 
-    /// The entries wear their theme icons at every size the view now draws.
+    /// The entries wear their theme icons at every size the view and the details pane now draw.
     pub(crate) fn draw_list_icons(&mut self, ctx: &mut Ctx) {
-        let drawn = shellview::drawn_sizes(self.sv.mode);
+        let drawn = self.drawn_sizes();
         (self.list_icons).draw(drawn, &mut ctx.icons, &mut self.sv.entries);
+    }
+
+    /// The [`shellview::drawn_sizes`] of the view, and the 48 px the details pane draws the
+    /// selection at under the shell layout.
+    pub(crate) fn drawn_sizes(&self) -> [bool; 3] {
+        let mut drawn = shellview::drawn_sizes(self.sv.mode);
+        drawn[2] |= self.shell_on;
+        drawn
     }
 
     /// Icon files a drag's image missed at its scale arrived: the host asks for the image again.
@@ -200,12 +209,16 @@ impl Explorer {
         })
     }
 
-    /// Theme icons decoded off the loop landed in `ctx.icons`: the list, the Folders pane, the
-    /// chrome, the menu, the dialog, the sheet's picks and the preview swap their stand-ins. Gives
+    /// Theme icons decoded off the loop landed in `ctx.icons`: the list, the details pane, the
+    /// Folders pane, the chrome, the menu, the dialog, the sheet's picks and the preview swap their
+    /// stand-ins. Gives
     /// whether the window and the other windows changed, and whether a listed name decodes at no
     /// size, for a listing read again to pick the next.
     fn land_icons(&mut self, ctx: &mut Ctx) -> (bool, bool, bool) {
         let (listed, broken) = self.list_icons.landed(&mut ctx.icons, &mut self.sv.entries);
+        if listed {
+            self.sync_details(ctx);
+        }
         let tree = foldertree::land_icons(&mut self.tree, &mut self.tree_places, &mut ctx.icons);
         let chrome = self.chrome_waits.landed(&mut ctx.icons);
         if chrome {
@@ -293,6 +306,9 @@ impl Explorer {
             }
             arrived.push(done.path);
             dirty = true;
+        }
+        if !arrived.is_empty() {
+            self.sync_details(ctx);
         }
         // Every answer that landed keeps its effects: a file opened late spawns its program
         // whatever else answered in the same wake. A finished put already re-listed.
@@ -661,11 +677,11 @@ impl Explorer {
             return;
         }
         let path = it.path.clone();
-        let r#gen = self.generation;
         self.spawn_read_job(ctx, move || {
             let dims = read_head(&path).and_then(|head| reprisefs::imagesize::dimensions(&head));
             Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
-                let Some(dims) = dims.filter(|_| ex.generation == r#gen) else {
+                // A listing since forgets what it asked.
+                let Some(dims) = dims.filter(|_| ex.dims_asked.contains(&path)) else {
                     return Reply::none();
                 };
                 ex.image_dims.insert(path.clone(), dims);
@@ -1330,6 +1346,119 @@ pub(crate) mod tests {
             assert_eq!(drawn.map(|c| c.width), Some(px), "{mode:?}");
         }
         assert_eq!(widths(&ex), [Some(16), Some(32), Some(48)]);
+    }
+
+    fn glass_ctx() -> Ctx {
+        let mut ctx = test_ctx();
+        ctx.theme = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Glass);
+        ctx
+    }
+
+    #[test]
+    fn the_details_pane_draws_the_selection_at_48_px_in_details_view() {
+        let root = tempfile::tempdir().expect("a temp dir");
+        let mut ctx = glass_ctx();
+        ctx.icons = chrome_theme(root.path());
+        let dir = tempfile::tempdir().expect("a temp dir");
+        std::fs::create_dir(dir.path().join("sub")).expect("mkdir");
+        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        ex.follow_scale(1, &mut ctx);
+        ex.run(crate::commands::Command::Mode(Mode::Details), &mut ctx);
+        ex.sv.selection.set = [index_of(&ex, "sub")].into();
+        ex.refresh_chrome(&mut ctx);
+        let icon = ex.details.facts.icon.as_ref().expect("an icon");
+        assert_eq!((icon.width, icon.height), (48, 48));
+    }
+
+    #[test]
+    fn the_details_pane_draws_a_picked_pictures_thumbnail() {
+        let mut ctx = glass_ctx();
+        let (_dir, mut ex) = explorer(&mut ctx);
+        ex.follow_scale(1, &mut ctx);
+        ex.run(crate::commands::Command::Mode(Mode::Details), &mut ctx);
+        let i = index_of(&ex, "a.png");
+        let path = ex.items[i].path.clone();
+        ex.thumbs.cancel_all(ex.generation);
+        ex.sv.selection.set = [i].into();
+        ex.refresh_chrome(&mut ctx);
+        assert!(ex.thumbs.asked(&path, 1), "asked for in Details view");
+        let mut thumb = Canvas::new(94, 71);
+        thumb.pixels.fill(0xff20_8040);
+        ex.thumbs.deliver(Done {
+            sized: true,
+            path,
+            thumb,
+            dims: (800, 600),
+            generation: ex.generation,
+            scale: 1,
+        });
+        ex.wake(&mut ctx);
+        let icon = ex.details.facts.icon.as_ref().expect("the thumbnail");
+        assert_eq!((icon.width, icon.height), (48, 36));
+        assert_eq!(icon.pixels[0], 0xff20_8040);
+    }
+
+    #[test]
+    fn moving_the_selection_drops_the_last_ones_thumbnail_and_request() {
+        let mut ctx = glass_ctx();
+        let (dir, mut ex) = explorer(&mut ctx);
+        for name in ["b.png", "c.png"] {
+            std::fs::write(dir.path().join(name), "not really a png").expect("write");
+        }
+        let _ = ex.refresh(&mut ctx);
+        ex.run(crate::commands::Command::Mode(Mode::Details), &mut ctx);
+        let pick = |ex: &mut Explorer, ctx: &mut Ctx, name: &str| {
+            let i = index_of(ex, name);
+            ex.sv.selection.set = [i].into();
+            ex.refresh_chrome(ctx);
+            (i, ex.items[i].path.clone())
+        };
+        let (a, a_path) = pick(&mut ex, &mut ctx, "a.png");
+        ex.thumbs.deliver(Done {
+            sized: true,
+            path: a_path.clone(),
+            thumb: Canvas::new(94, 71),
+            dims: (800, 600),
+            generation: ex.generation,
+            scale: 1,
+        });
+        ex.wake(&mut ctx);
+        assert!(ex.sv.entries[a].thumb.is_some());
+
+        let (_, b_path) = pick(&mut ex, &mut ctx, "b.png");
+        assert!(
+            ex.sv.entries[a].thumb.is_none(),
+            "the last one's thumbnail goes"
+        );
+        let (_, c_path) = pick(&mut ex, &mut ctx, "c.png");
+        assert!(
+            !ex.thumbs.asked(&b_path, 1),
+            "a row passed over is not decoded"
+        );
+        assert!(ex.thumbs.asked(&c_path, 1));
+    }
+
+    #[test]
+    fn a_thumbnail_answering_after_the_selection_left_its_picture_is_dropped() {
+        let mut ctx = glass_ctx();
+        let (_dir, mut ex) = explorer(&mut ctx);
+        ex.run(crate::commands::Command::Mode(Mode::Details), &mut ctx);
+        let a = index_of(&ex, "a.png");
+        ex.sv.selection.set = [a].into();
+        ex.refresh_chrome(&mut ctx);
+        let asked_at = ex.generation;
+        ex.sv.selection.set = [index_of(&ex, "b.txt")].into();
+        ex.refresh_chrome(&mut ctx);
+        ex.thumbs.deliver(Done {
+            sized: true,
+            path: ex.items[a].path.clone(),
+            thumb: Canvas::new(94, 71),
+            dims: (800, 600),
+            generation: asked_at,
+            scale: 1,
+        });
+        ex.wake(&mut ctx);
+        assert!(ex.sv.entries[a].thumb.is_none());
     }
 
     /// A new text size fetches the breadcrumb's place icon again at the size the field grew to.

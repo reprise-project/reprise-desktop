@@ -1708,7 +1708,7 @@ impl Host {
             p.worn.entry(picture).or_default().push(id);
         }
         if let Some(t) = &mut self.thumbs {
-            t.cancel_all();
+            t.cancel_all(p.generation);
         }
         dlg.set_listing(l.folder);
         self.mark_pinned(dlg);

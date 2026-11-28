@@ -513,9 +513,12 @@ pub struct Explorer {
     /// Started for one job or box from the command line ([`Start::alone`]): the folder window never shows.
     pub(crate) alone: bool,
     /// The thumbnail worker. Every listing bumps the generation, which drops
-    /// work for a folder the user has left.
+    /// work for a folder the user has left, as does a new selection in a view
+    /// that asks for the selection's thumbnail alone.
     thumbs: Thumbs,
     generation: u64,
+    /// The file whose thumbnail the details pane asked for alone ([`Explorer::sync_details`]).
+    selected_thumb: Option<PathBuf>,
     /// The compressed folders' listings, kept while their archives stay unchanged.
     pub(crate) archives: reprisefs::archive::Listings,
     /// The compressed folder shown is a zip that takes files, as its listing read
@@ -862,6 +865,7 @@ impl Explorer {
                 ctx.wake.clone(),
             ),
             generation: 0,
+            selected_thumb: None,
             archives: {
                 let wake = ctx.wake.clone();
                 reprisefs::archive::Listings::waking(move || wake.wake())
@@ -1661,10 +1665,10 @@ impl Explorer {
         );
         self.reset_address(&place.address_in(&self.shares.shares), icon);
         self.tree_follow_with(&place, tree, ctx);
-        self.refresh_chrome(ctx);
         // The listing is new: every earlier thumbnail request is stale.
         self.generation += 1;
-        self.thumbs.cancel_all();
+        self.thumbs.cancel_all(self.generation);
+        self.refresh_chrome(ctx);
         self.hide_tip();
         self.request_thumbs(ctx.icons.scale());
         if matches!(
@@ -1756,7 +1760,7 @@ impl Explorer {
             ex.put_items(&place, listed.items, listed.groups, icons, sizes, ctx);
             ex.resort();
             ex.generation += 1;
-            ex.thumbs.cancel_all();
+            ex.thumbs.cancel_all(ex.generation);
             ex.request_thumbs(ctx.icons.scale());
             Reply::redraw()
         })
@@ -1803,7 +1807,7 @@ impl Explorer {
         let is_12h = reprisefs::locale::is_12h();
         let searched = self.search.shown().is_some();
         read_icons.put(&mut ctx.icons);
-        let drawn = shellview::drawn_sizes(self.sv.mode);
+        let drawn = self.drawn_sizes();
         let first = drawn.iter().position(|&d| d).unwrap_or(0);
         let probe = ctx.icons.probe_px();
         // `has_unread` decodes each small PNG at the size the view draws, which the fetch below
@@ -1914,6 +1918,7 @@ impl Explorer {
         }
         self.pictures = pictures;
         self.dims_asked.clear();
+        self.selected_thumb = None;
         self.sv.groups = groups
             .into_iter()
             .map(|(title, first)| Group { title, first })
