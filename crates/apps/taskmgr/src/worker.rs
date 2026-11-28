@@ -2,6 +2,7 @@
 //! loop, and what End Task and End Process send: window closes and signals.
 
 use std::os::fd::{AsRawFd, OwnedFd};
+use std::sync::OnceLock;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 
@@ -87,10 +88,29 @@ fn signal_scope(unit: &str, sig: i32) -> Result<(), String> {
     .map_err(|e| e.to_string())
 }
 
-/// End Task off the event loop: [`end_gently`] with the windows of `pids`. `spare` keeps scope
-/// `unit` from any signal: the program was listed for a window outside it.
+/// Runs `act` on the one thread that sends window acts, after every act sent before it, so the
+/// compositor gets them in the order they were clicked.
+fn in_order(act: impl FnOnce() + Send + 'static) {
+    type Act = Box<dyn FnOnce() + Send>;
+    static ACTS: OnceLock<Sender<Act>> = OnceLock::new();
+    let tx = ACTS.get_or_init(|| {
+        let (tx, rx) = channel::<Act>();
+        std::thread::spawn(move || {
+            for act in rx {
+                // One act that panics leaves the acts behind it to run.
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(act));
+            }
+        });
+        tx
+    });
+    let _ = tx.send(Box::new(act));
+}
+
+/// End Task off the event loop, in order with the other window acts: [`end_gently`] with the
+/// windows of `pids`. `spare` keeps scope `unit` from any signal: the program was listed for a
+/// window outside it.
 pub fn end_task(unit: String, pids: Vec<i32>, spare: bool) {
-    std::thread::spawn(move || {
+    in_order(move || {
         let close = || {
             reprisebus::tray::close_windows(&pids).unwrap_or_else(|e| {
                 log::warn!("End Task {unit}: windows not closed: {e}");
@@ -108,19 +128,19 @@ pub fn end_task(unit: String, pids: Vec<i32>, spare: bool) {
     });
 }
 
-/// New Task... off the event loop: the compositor's Run box.
+/// New Task... off the event loop, in order with the window acts: the compositor's Run box.
 pub fn new_task() {
-    std::thread::spawn(|| {
+    in_order(|| {
         if let Err(e) = reprisebus::tray::show_run() {
             log::warn!("New Task: no Run box: {e}");
         }
     });
 }
 
-/// Switch To, Minimize, Maximize or End Task on one window off the event loop, by the
-/// compositor's id for it, since two windows may share an app id and a title.
+/// Switch To, Minimize, Maximize or End Task on one window off the event loop, in the order they
+/// were clicked, by the compositor's id for it, since two windows may share an app id and a title.
 pub fn on_window(w: reprisebus::tray::AppWindow, act: WindowAct) {
-    std::thread::spawn(move || match reprisebus::tray::window_act(w.id, act) {
+    in_order(move || match reprisebus::tray::window_act(w.id, act) {
         Ok(true) => {}
         Ok(false) => log::info!("{act:?}: {:?} of {} is gone", w.title, w.app_id),
         Err(e) => log::warn!("{act:?} {}: {e}", w.app_id),
@@ -244,6 +264,24 @@ mod tests {
         sample_after(tx, Duration::ZERO);
         let got = rx.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(matches!(got, Cmd::Now));
+    }
+
+    #[test]
+    fn window_acts_run_in_the_order_they_were_sent_when_the_first_is_slow() {
+        let (tx, rx) = channel();
+        let first = tx.clone();
+        in_order(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            let _ = first.send(1);
+        });
+        in_order(|| panic!("an act that panics"));
+        in_order(move || {
+            let _ = tx.send(2);
+        });
+        let got: Vec<i32> = (0..2)
+            .map(|_| rx.recv_timeout(Duration::from_secs(5)).unwrap())
+            .collect();
+        assert_eq!(got, [1, 2]);
     }
 
     #[test]
