@@ -300,6 +300,10 @@ pub struct Explorer {
     pub address: AddressBar,
     /// The shell layout's address while it is not edited; the edit is `address`'s field.
     pub crumbs: reprisekit::controls::breadcrumb::Breadcrumb,
+    /// The crumb a drag over the window would drop into, its segment lit.
+    pub(crate) crumb_drop: Option<usize>,
+    /// The place each crumb names, which a drop on it resolves from.
+    pub(crate) crumb_places: Vec<Place>,
     /// The place whose search the crumbs name ([`Explorer::sync_search_crumb`]).
     pub(crate) search_crumb: Option<Place>,
     /// The shell layout's Back, Forward and recent places.
@@ -722,6 +726,8 @@ impl Explorer {
             cmdbar_acts: Vec::new(),
             address: AddressBar::new(vec![ListItem::new("")], 0, None),
             crumbs: Default::default(),
+            crumb_drop: None,
+            crumb_places: Vec::new(),
             search_crumb: None,
             nav: Default::default(),
             details: Default::default(),
