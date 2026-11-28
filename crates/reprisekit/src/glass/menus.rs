@@ -901,8 +901,8 @@ mod tests {
         let inactive = paint(None, Some(1), false);
         assert_eq!(
             inactive.get(f.x + 4, f.y + 2),
-            rest.get(f.x + 4, f.y + 2),
-            "no hot title"
+            hot.get(f.x + 4, f.y + 2),
+            "the hot title lights in an unfocused window too"
         );
         assert!(ink(&inactive).is_empty(), "greyed titles");
     }

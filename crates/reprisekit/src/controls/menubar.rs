@@ -4,7 +4,8 @@
 //! the window's cues show them.
 //! Looks with flat menus ([`crate::style::Style::flat_menus`]) or menu bar parts
 //! ([`Part::MenuBar`], [`Part::MenuBarItem`]) draw hot and open titles their own
-//! way, one title lit at a time; on an unfocused window the titles ink grey.
+//! way, one title lit at a time; on an unfocused window the titles ink grey and
+//! still light under the pointer, as the command bar's buttons do.
 
 use crate::access::{self, Tree, accesskit};
 use crate::controls::hosted::{Anchor, Hosted, Spot};
@@ -209,7 +210,7 @@ fn draw_framed(
         look::draw_bar(st, c, lay.bar.scaled(s), s);
     }
     let rest = if p.active { cs.menu_text } else { cs.gray_text };
-    let hot = hot.filter(|_| p.active && open.is_none());
+    let hot = hot.filter(|_| open.is_none());
     for (i, (t, r)) in titles.iter().zip(&lay.frames).enumerate() {
         let r = r.scaled(s);
         let ink = if open == Some(i) {
