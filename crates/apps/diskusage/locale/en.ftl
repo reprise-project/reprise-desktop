@@ -15,6 +15,8 @@ browse = Br&owse...
 refresh = &Refresh
 explore = Open in &Explorer
 cleanup = &Clean Up...
+# Back on the command bar, which draws no arrow before it.
+commandbar-back = &Back
 
 ## An entry's shortcut menu
 menu-open = &Open

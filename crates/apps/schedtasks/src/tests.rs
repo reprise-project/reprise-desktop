@@ -264,12 +264,12 @@ fn a_button_let_go_off_it_does_nothing() {
 }
 
 #[test]
-fn a_button_lights_under_the_pointer_in_glass() {
+fn a_button_lights_under_the_pointer_in_blue() {
     let mut w = window();
     w.tell(Update::Tasks(Ok(vec![backup()])));
     w.pick("backup.timer");
-    let glass = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Glass);
-    let mut ctx = test_ctx(glass, CLIENT);
+    let blue = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Blue);
+    let mut ctx = test_ctx(blue, CLIENT);
     w.app
         .draw_main(&mut Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32), &ctx);
     let (x, y) = centre(w.app.form.item(TOGGLE).unwrap().rect);
@@ -287,6 +287,183 @@ fn a_button_lights_under_the_pointer_in_glass() {
         .event(MAIN, Event::Pointer(PointerInput::Leave), &mut ctx);
     assert!(gone.redraw);
     assert_eq!(lit(&w), Interaction::Idle, "nothing stays lit");
+}
+
+fn glass(mode: reprisekit::glass::Mode) -> reprisekit::theme::Theme {
+    let g = reprisekit::glass::Settings {
+        mode,
+        ..Default::default()
+    };
+    let i = reprisekit::interface::Interface::Glass;
+    reprisekit::interfaces::theme_with(i, reprisekit::blue::Variant::Blue, false, &g)
+}
+
+/// The window over `tasks` under Glass light.
+fn in_glass(tasks: Vec<Task>) -> (Window, Ctx) {
+    let mut w = window();
+    w.tell(Update::Tasks(Ok(tasks)));
+    let mut ctx = test_ctx(glass(reprisekit::glass::Mode::Light), CLIENT);
+    w.app.event(MAIN, Event::Resized, &mut ctx);
+    (w, ctx)
+}
+
+fn bar_labels(app: &SchedTasks) -> Vec<&str> {
+    (app.cmdbar.bar.left.iter())
+        .map(|i| i.label.as_str())
+        .collect()
+}
+
+#[test]
+fn under_glass_the_command_bar_offers_the_picked_tasks_commands() {
+    let (mut w, _ctx) = in_glass(vec![backup(), made()]);
+    assert!(w.app.form.item(RUN).is_none(), "no push buttons");
+    assert_eq!(bar_labels(&w.app), ["New Task..."], "nothing picked");
+    w.pick("backup.timer");
+    let theirs = [
+        "New Task...",
+        "Run Now",
+        "Disable",
+        "Properties",
+        "View Output",
+    ];
+    assert_eq!(bar_labels(&w.app), theirs);
+    w.pick("reprise-task-back-up.timer");
+    let ours = [
+        "New Task...",
+        "Run Now",
+        "Disable",
+        "Properties",
+        "View Output",
+        "Edit...",
+        "Delete",
+    ];
+    assert_eq!(bar_labels(&w.app), ours, "a task New Task made");
+    let running = Task {
+        service_state: "active".into(),
+        ..made()
+    };
+    w.tell(Update::Tasks(Ok(vec![backup(), running])));
+    assert_eq!(
+        bar_labels(&w.app)[1],
+        "Stop",
+        "a running task stops, not runs"
+    );
+}
+
+#[test]
+fn a_bar_command_runs_on_its_release_over_it() {
+    let (mut w, mut ctx) = in_glass(vec![backup()]);
+    w.pick("backup.timer");
+    let l = w.app.bar_layout(&ctx);
+    let (x, y) = centre(l.items[1].main);
+    let ev = |press: bool| {
+        Event::Pointer(match press {
+            true => PointerInput::Press {
+                x,
+                y,
+                button: BTN_LEFT,
+                time: 0,
+                mods: Default::default(),
+            },
+            false => PointerInput::Release {
+                x,
+                y,
+                button: BTN_LEFT,
+                mods: Default::default(),
+            },
+        })
+    };
+    w.app.event(MAIN, ev(true), &mut ctx);
+    assert_eq!(w.sent(), [], "a press holds it");
+    w.app.event(MAIN, ev(false), &mut ctx);
+    assert_eq!(w.sent(), [Cmd::Run("backup.service".into())]);
+}
+
+#[test]
+fn tab_reaches_the_command_bar_and_alt_letters_still_work() {
+    use reprisekit::controls::commandbar::Hit;
+    let (mut w, mut ctx) = in_glass(vec![backup()]);
+    w.pick("backup.timer");
+    w.app.event(MAIN, key(keysym::TAB, None), &mut ctx);
+    assert_eq!(
+        w.app.cmdbar.bar.focus,
+        Some(Hit::Item(0)),
+        "Tab lands on New Task..."
+    );
+    w.app.event(MAIN, key(keysym::RIGHT, None), &mut ctx);
+    w.app.event(MAIN, key(keysym::RETURN, None), &mut ctx);
+    assert_eq!(
+        w.sent(),
+        [Cmd::Run("backup.service".into())],
+        "Enter on Run Now"
+    );
+    w.app.event(MAIN, key(keysym::TAB, None), &mut ctx);
+    assert!(!w.app.cmdbar.focused(), "Tab again goes back to the list");
+    let alt_d = Event::Key(KeyInput {
+        sym: 'd' as u32,
+        utf8: Some("d".into()),
+        mods: repriseapp::Mods {
+            alt: true,
+            ..Default::default()
+        },
+        edit: Some(reprisekit::textedit::EditKey::Insert("d".into())),
+    });
+    w.app.event(MAIN, alt_d, &mut ctx);
+    let off = Cmd::Turn {
+        timer: "backup.timer".into(),
+        file_state: "enabled".into(),
+        on: false,
+    };
+    assert_eq!(w.sent(), [off], "Alt+D disables");
+}
+
+/// A state's name, the window's width and what sets the bar in it.
+type State = (&'static str, i32, fn(&mut SchedTasks));
+
+/// The Glass window with both tasks, the first picked, in each mode and scale: at rest, a
+/// command hot, the keyboard on a command, and a narrow window folding commands into a held ».
+fn glass_states() -> Vec<(String, Canvas)> {
+    use reprisekit::controls::commandbar::Hit;
+    use reprisekit::glass::Mode;
+    let mut w = window();
+    w.tell(Update::Tasks(Ok(vec![backup(), cleanup()])));
+    w.pick("backup.timer");
+    let mut out = Vec::new();
+    for mode in [Mode::Light, Mode::Dark] {
+        for s in [1, 2] {
+            let states: [State; 4] = [
+                ("rest", CLIENT.0, |_| {}),
+                ("run hot", CLIENT.0, |a| {
+                    a.cmdbar.bar.hot = Some(Hit::Item(1))
+                }),
+                ("new focused", CLIENT.0, |a| {
+                    a.cmdbar.bar.focus = Some(Hit::Item(0))
+                }),
+                ("folded", 330, |a| a.cmdbar.bar.pressed = Some(Hit::More)),
+            ];
+            for (name, width, set) in states {
+                let ctx = test_ctx(glass(mode), (width, CLIENT.1));
+                w.app.adopt(&ctx.forms());
+                let bar = &mut w.app.cmdbar.bar;
+                (bar.hot, bar.focus, bar.pressed) = (None, None, None);
+                set(&mut w.app);
+                let mut c = Canvas::with_scale(width as u32, CLIENT.1 as u32, s);
+                w.app.draw_main(&mut c, &ctx);
+                out.push((format!("{name} {mode:?} {s}"), c));
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn the_glass_command_bar_sits_on_its_pixels_per_state() {
+    reprisekit::pins::fonts();
+    let got: Vec<(String, u64)> = (glass_states().iter())
+        .map(|(k, c)| (k.clone(), fnv(c)))
+        .collect();
+    let file = reprisekit::crate_dir!().join("tests/pins/commandbar.txt");
+    reprisekit::pins::check_file(&file, &got);
 }
 
 #[test]
@@ -643,7 +820,9 @@ fn drawn() -> Vec<(String, Canvas)> {
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let theme = reprisekit::interfaces::theme_for(i);
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-        w.app.draw_main(&mut c, &test_ctx(theme.clone(), CLIENT));
+        let ctx = test_ctx(theme.clone(), CLIENT);
+        w.app.adopt(&ctx.forms());
+        w.app.draw_main(&mut c, &ctx);
         out.push((format!("window {i:?}"), c));
         let mut c = Canvas::new(props::CLIENT.0 as u32, props::CLIENT.1 as u32);
         w.app
@@ -725,12 +904,12 @@ fn the_buttons_wrap_inside_a_narrow_window() {
 #[test]
 fn the_buttons_fit_their_labels() {
     let over = reprisekit::interfaces::form_overflows(|_, _, _| {
-        let mut form = Form::new(buttons());
+        let mut form = Form::new(buttons(false));
         if let Some(Control::Button { label, .. }) = form.item_mut(TOGGLE).map(|i| &mut i.control) {
             *label = tr!("enable");
         }
         vec![
-            ("window".to_string(), Form::new(buttons())),
+            ("window".to_string(), Form::new(buttons(false))),
             ("enable".to_string(), form),
             (
                 "output".to_string(),

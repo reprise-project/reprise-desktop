@@ -85,11 +85,11 @@ fn opening_a_folder_goes_in_and_back_and_up_come_out() {
     let mut d = counted(r);
     assert_eq!(names(&d), ["a", "g"]);
     pick(&mut d, "a");
-    d.open_picked();
+    d.open_picked(&ctx);
     assert_eq!(d.at, r.join("a"));
     assert_eq!(names(&d), ["b"]);
     pick(&mut d, "b");
-    d.open_picked();
+    d.open_picked(&ctx);
     assert_eq!(d.at, r.join("a/b"));
     d.button("back", &ctx);
     assert_eq!(d.at, r.join("a"));
@@ -136,11 +136,11 @@ fn a_top_button_acts_on_its_release_and_not_when_let_go_off_it() {
     let r = t.path();
     fs::create_dir_all(r.join("a/b")).unwrap();
     let mut d = counted(r);
-    pick(&mut d, "a");
-    d.open_picked();
     let mut ctx = test_ctx(reprisekit::interfaces::theme_for(
         reprisekit::interface::Interface::Classic,
     ));
+    pick(&mut d, "a");
+    d.open_picked(&ctx);
     d.draw_main(&mut Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32), &ctx);
     let up = centre(d.form.rect("up").unwrap());
     let back = centre(d.form.rect("back").unwrap());
@@ -591,6 +591,8 @@ fn drawn() -> Vec<(reprisekit::interface::Interface, Canvas, Canvas)> {
             box_.found(Part::Flatpak, found(0, true));
             let size = cleanup::client(box_.parts.len(), banded);
             d.cleanup = Some(box_);
+            d.adopt(&ctx.forms());
+            d.form.set_text("path", "/home/u/Videos");
             let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
             d.draw_main(&mut c, &ctx);
             let mut b = Canvas::new(size.0 as u32, size.1 as u32);
@@ -722,6 +724,199 @@ fn a_file_wears_its_types_icon() {
         Some("text-x-generic"),
         "an unknown type is a document"
     );
+}
+
+fn glass(mode: reprisekit::glass::Mode) -> reprisekit::theme::Theme {
+    let g = reprisekit::glass::Settings {
+        mode,
+        ..Default::default()
+    };
+    let i = reprisekit::interface::Interface::Glass;
+    reprisekit::interfaces::theme_with(i, reprisekit::blue::Variant::Blue, false, &g)
+}
+
+fn alt(ch: char) -> Event {
+    Event::Key(KeyInput {
+        sym: ch as u32,
+        utf8: Some(ch.to_string()),
+        mods: repriseapp::Mods {
+            alt: true,
+            ..Default::default()
+        },
+        edit: Some(reprisekit::textedit::EditKey::Insert(ch.to_string())),
+    })
+}
+
+/// A folder `a/b` counted with `a` open, under Glass.
+fn in_glass(t: &tempfile::TempDir) -> (DiskUsage, Ctx) {
+    let r = t.path();
+    fs::create_dir_all(r.join("a/b")).unwrap();
+    let mut d = counted(r);
+    let mut ctx = test_ctx(glass(reprisekit::glass::Mode::Light));
+    pick(&mut d, "a");
+    d.open_picked(&ctx);
+    d.event(MAIN, Event::Resized, &mut ctx);
+    (d, ctx)
+}
+
+fn bar_labels(d: &DiskUsage) -> Vec<(&str, bool)> {
+    (d.cmdbar.bar.left.iter())
+        .map(|i| (i.label.as_str(), i.enabled))
+        .collect()
+}
+
+#[test]
+fn under_glass_a_command_bar_holds_the_buttons_commands() {
+    let t = tempfile::tempdir().unwrap();
+    let (mut d, mut ctx) = in_glass(&t);
+    assert!(d.form.rect("up").is_none(), "no push buttons");
+    assert!(d.form.rect("path").is_some(), "the path stays");
+    let commands = [
+        ("Back", true),
+        ("Up", true),
+        ("Browse...", true),
+        ("Refresh", true),
+        ("Open in Explorer", true),
+        ("Clean Up...", true),
+    ];
+    assert_eq!(bar_labels(&d), commands);
+    d.button("back", &ctx);
+    assert_eq!(bar_labels(&d)[0], ("Back", false), "nothing to go back to");
+    let l = d.bar_layout(&ctx);
+    assert_eq!(
+        l.bar.bottom(),
+        ctx.forms().text.len(MARGIN + BUTTON_H),
+        "where the buttons ended"
+    );
+    ctx.theme = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Blue);
+    d.event(MAIN, Event::Resized, &mut ctx);
+    assert!(d.form.rect("up").is_some(), "Blue takes the buttons back");
+}
+
+#[test]
+fn a_command_runs_on_its_release_over_it() {
+    let t = tempfile::tempdir().unwrap();
+    let (mut d, mut ctx) = in_glass(&t);
+    let l = d.bar_layout(&ctx);
+    let up = centre(l.items[1].main);
+    let list = centre(d.list_rect(&ctx));
+    press(&mut d, &mut ctx, up);
+    assert_eq!(
+        d.cmdbar.bar.pressed,
+        Some(reprisekit::controls::commandbar::Hit::Item(1))
+    );
+    release(&mut d, &mut ctx, list);
+    assert_eq!(
+        d.at,
+        t.path().join("a"),
+        "Up let go over the list stays put"
+    );
+    press(&mut d, &mut ctx, up);
+    release(&mut d, &mut ctx, up);
+    assert_eq!(d.at, t.path(), "Up clicked goes up");
+}
+
+#[test]
+fn tab_reaches_the_command_bar_and_arrows_walk_it() {
+    use reprisekit::controls::commandbar::Hit;
+    let t = tempfile::tempdir().unwrap();
+    let (mut d, mut ctx) = in_glass(&t);
+    d.event(MAIN, key(keysym::TAB), &mut ctx);
+    assert_eq!(d.cmdbar.bar.focus, Some(Hit::Item(0)), "Tab lands on Back");
+    d.event(MAIN, key(keysym::RIGHT), &mut ctx);
+    assert_eq!(d.cmdbar.bar.focus, Some(Hit::Item(1)));
+    d.event(MAIN, key(keysym::RETURN), &mut ctx);
+    assert_eq!(d.at, t.path(), "Enter on Up goes up");
+    d.event(MAIN, key(keysym::TAB), &mut ctx);
+    assert!(!d.cmdbar.focused(), "Tab again goes back to the list");
+    let mut tree = Tree::window("Disk Usage", CLIENT);
+    d.event(MAIN, key(keysym::TAB), &mut ctx);
+    repriseapp::Extended::access(&mut d, MAIN, &mut tree, &ctx);
+    let focus = tree.get(tree.focus()).expect("a focus");
+    assert_eq!(focus.label(), Some("Back"), "the reader hears the command");
+}
+
+#[test]
+fn alt_and_a_commands_letter_still_runs_it_under_glass() {
+    let t = tempfile::tempdir().unwrap();
+    let (mut d, mut ctx) = in_glass(&t);
+    d.event(MAIN, alt('u'), &mut ctx);
+    assert_eq!(d.at, t.path(), "Alt+U goes up");
+    d.event(MAIN, alt('b'), &mut ctx);
+    assert_eq!(d.at, t.path().join("a"), "Alt+B goes back");
+}
+
+#[test]
+fn commands_past_a_narrow_window_fold_into_more_whose_menu_runs_them() {
+    let t = tempfile::tempdir().unwrap();
+    let (mut d, mut ctx) = in_glass(&t);
+    ctx.size = (380, CLIENT.1);
+    d.event(MAIN, Event::Resized, &mut ctx);
+    let l = d.bar_layout(&ctx);
+    let more = l.more.expect("»");
+    press(&mut d, &mut ctx, centre(more));
+    assert!(d.popup.is_some(), "» opens the folded commands");
+    let rows = d.cmdbar.folded(&l);
+    assert_eq!(
+        rows.last().map(|r| r.1),
+        Some(Some(5)),
+        "Clean Up... folded"
+    );
+    d.event(MAIN, key(keysym::ESCAPE), &mut ctx);
+    assert!(d.popup.is_none());
+    assert_eq!(d.cmdbar.bar.pressed, None, "» lets go once its menu closes");
+}
+
+/// A state's name, the window's width and what sets the bar in it.
+type State = (&'static str, i32, fn(&mut DiskUsage));
+
+/// The Glass window over three files in each mode and scale: at rest, a command hot, the
+/// keyboard on a command, and a narrow window folding commands into a held ».
+fn glass_states() -> Vec<(String, Canvas)> {
+    use reprisekit::controls::commandbar::Hit;
+    use reprisekit::glass::Mode;
+    let t = tempfile::tempdir().unwrap();
+    files(t.path());
+    let mut d = counted(t.path());
+    let mut out = Vec::new();
+    for mode in [Mode::Light, Mode::Dark] {
+        for s in [1, 2] {
+            let states: [State; 4] = [
+                ("rest", CLIENT.0, |_| {}),
+                ("refresh hot", CLIENT.0, |d| {
+                    d.cmdbar.bar.hot = Some(Hit::Item(3))
+                }),
+                ("up focused", CLIENT.0, |d| {
+                    d.cmdbar.bar.focus = Some(Hit::Item(1))
+                }),
+                ("folded", 380, |d| d.cmdbar.bar.pressed = Some(Hit::More)),
+            ];
+            for (name, w, set) in states {
+                let mut ctx = test_ctx(glass(mode));
+                ctx.size = (w, CLIENT.1);
+                d.adopt(&ctx.forms());
+                d.cmdbar.bar.hot = None;
+                d.cmdbar.bar.focus = None;
+                d.cmdbar.bar.pressed = None;
+                set(&mut d);
+                d.form.set_text("path", "/home/u/Videos");
+                let mut c = Canvas::with_scale(w as u32, CLIENT.1 as u32, s);
+                d.draw_main(&mut c, &ctx);
+                out.push((format!("{name} {mode:?} {s}"), c));
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn the_glass_command_bar_sits_on_its_pixels_per_state() {
+    reprisekit::pins::fonts();
+    let got: Vec<(String, u64)> = (glass_states().iter())
+        .map(|(k, c)| (k.clone(), fnv(c)))
+        .collect();
+    let dir = reprisekit::crate_dir!().join("tests/pins");
+    reprisekit::pins::check_file(&dir.join("commandbar.txt"), &got);
 }
 
 /// Writes `target/diskusage-{classic,blue,glass}.png` and `cleanup-*.png` for eyeballing; run

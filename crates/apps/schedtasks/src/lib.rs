@@ -19,6 +19,7 @@ mod units;
 
 use model::Task;
 use repriseapp::asks::{self, Asks};
+use repriseapp::cmdbar::{self, Bar};
 use repriseapp::ctxmenu::{Popup, Step, item};
 use repriseapp::detailslist::{List, Press};
 use repriseapp::filedlg::{Driven, Host};
@@ -123,6 +124,7 @@ fn sort_key(t: &Task, col: usize, is_12h: bool) -> SortKey {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Act {
+    New,
     Run,
     Stop,
     Toggle,
@@ -131,6 +133,18 @@ enum Act {
     Edit,
     Delete,
 }
+
+/// The command bar's commands, a command's id its index; New Task leads, as it is always there.
+const BAR: [Act; 8] = [
+    Act::New,
+    Act::Run,
+    Act::Stop,
+    Act::Toggle,
+    Act::Properties,
+    Act::Output,
+    Act::Edit,
+    Act::Delete,
+];
 
 /// What a question box asks: whether to delete this timer.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -145,6 +159,9 @@ struct SchedTasks {
     /// The column a title click sorts by and whether it ascends; None keeps the manager's order.
     sort: Option<(usize, bool)>,
     form: Form,
+    /// The command bar standing in for the buttons where the look draws one ([`SchedTasks::adopt`]).
+    cmdbar: Bar,
+    glass: bool,
     popup: Option<Popup<Act>>,
     note: ErrorBox,
     props: Option<props::Props>,
@@ -176,10 +193,11 @@ const BUTTON_IDS: [&str; 8] = [
     DELETE,
 ];
 
-fn buttons() -> Vec<Item> {
+/// The window's form: the buttons, unless a command bar stands in for them, then the status line.
+fn buttons(bar: bool) -> Vec<Item> {
     let mut x = MARGIN;
     let mut items = Vec::new();
-    for (id, label, w) in [
+    let rows = [
         (RUN, tr!("run"), 85),
         (STOP, tr!("stop"), 75),
         (TOGGLE, tr!("disable"), 75),
@@ -188,7 +206,8 @@ fn buttons() -> Vec<Item> {
         (NEW, tr!("new-task"), 85),
         (EDIT, tr!("edit"), 75),
         (DELETE, tr!("delete"), 75),
-    ] {
+    ];
+    for (id, label, w) in rows.into_iter().filter(|_| !bar) {
         items.push(Item::button(
             id,
             Rect::new(x, MARGIN, w, BUTTON_H),
@@ -214,7 +233,7 @@ impl SchedTasks {
             .collect();
         let mut list = List::new(columns);
         list.view.frame = true;
-        let mut form = Form::new(buttons());
+        let mut form = Form::new(buttons(false));
         form.set_focus(None);
         SchedTasks {
             bus: None,
@@ -223,6 +242,8 @@ impl SchedTasks {
             list,
             sort: None,
             form,
+            cmdbar: Bar::default(),
+            glass: false,
             popup: None,
             note: ErrorBox::default(),
             props: None,
@@ -331,14 +352,79 @@ impl SchedTasks {
         self.form
             .set_enabled(TOGGLE, picked.as_ref().is_some_and(Task::can_toggle));
         self.form.set_enabled(PROPERTIES, picked.is_some());
-        let label = match picked.is_some_and(|t| !t.on()) {
+        let label = match picked.as_ref().is_some_and(|t| !t.on()) {
             true => tr!("enable"),
             false => tr!("disable"),
         };
+        // A command the pick has no use for is left off the bar; New Task greys without a bus.
+        let live = |act: Act| match (act, &picked) {
+            (Act::New, _) => Some(self.bus.is_some()),
+            (_, None) => None,
+            (Act::Run, Some(t)) => t.can_run().then_some(true),
+            (Act::Stop, Some(t)) => t.running().then_some(true),
+            (Act::Toggle, Some(t)) => t.can_toggle().then_some(true),
+            (Act::Edit | Act::Delete, Some(t)) => t.ours.then_some(true),
+            (Act::Properties | Act::Output, Some(_)) => Some(true),
+        };
+        let commands = (BAR.iter().enumerate())
+            .filter_map(|(i, &act)| {
+                let label = match act {
+                    Act::New => tr!("new-task"),
+                    Act::Run => tr!("run"),
+                    Act::Stop => tr!("stop"),
+                    Act::Toggle => label.clone(),
+                    Act::Properties => tr!("properties"),
+                    Act::Output => tr!("view-output"),
+                    Act::Edit => tr!("edit"),
+                    Act::Delete => tr!("delete"),
+                };
+                live(act).map(|on| (label, i as u32, on))
+            })
+            .collect();
+        self.cmdbar.set(commands);
         if let Some(Control::Button { label: l, .. }) =
             self.form.item_mut(TOGGLE).map(|i| &mut i.control)
         {
             *l = label;
+        }
+    }
+
+    /// Takes the buttons or the command bar, as `forms`'s look has it; a look switch rebuilds the
+    /// form.
+    fn adopt(&mut self, forms: &reprisekit::theme::Theme) {
+        let glass = cmdbar::shown(forms);
+        if glass == self.glass {
+            return;
+        }
+        self.glass = glass;
+        self.form = Form::new(buttons(glass));
+        self.form.set_focus(None);
+        self.cmdbar.blur();
+        self.sync();
+    }
+
+    fn bar_layout(&self, ctx: &Ctx) -> reprisekit::controls::commandbar::Layout {
+        let forms = ctx.forms();
+        let r = Rect::new(0, 0, ctx.size.0, cmdbar::height(&forms));
+        self.cmdbar.layout(r, &forms, &ctx.text)
+    }
+
+    /// What the command bar asked for.
+    fn bar_out(&mut self, out: cmdbar::Out, by_keyboard: bool, ctx: &Ctx) -> Reply {
+        match out {
+            cmdbar::Out::None => Reply::none(),
+            cmdbar::Out::Redraw => Reply::redraw(),
+            cmdbar::Out::Run(i) => BAR.get(i as usize).map_or(Reply::none(), |&a| self.act(a)),
+            cmdbar::Out::More(under) => {
+                let rows = (self.cmdbar.folded(&self.bar_layout(ctx)).into_iter())
+                    .map(|(row, id)| (row, id.and_then(|i| BAR.get(i as usize).copied())))
+                    .collect();
+                self.popup = Popup::open(rows, under.x, under.bottom(), ctx, by_keyboard);
+                if self.popup.is_none() {
+                    self.cmdbar.menu_closed();
+                }
+                Reply::redraw()
+            }
         }
     }
 
@@ -381,6 +467,10 @@ impl SchedTasks {
     }
 
     fn act(&mut self, act: Act) -> Reply {
+        if act == Act::New {
+            self.open_new();
+            return Reply::redraw_all();
+        }
         let Some(t) = self.picked().cloned() else {
             return Reply::none();
         };
@@ -537,6 +627,7 @@ impl SchedTasks {
         Some(match step {
             Step::Chosen(act) => {
                 self.popup = None;
+                self.cmdbar.menu_closed();
                 match act {
                     Some(a) => self.act(a),
                     None => Reply::redraw(),
@@ -544,6 +635,7 @@ impl SchedTasks {
             }
             Step::Closed => {
                 self.popup = None;
+                self.cmdbar.menu_closed();
                 Reply::redraw()
             }
             Step::Redraw => Reply::redraw(),
@@ -588,6 +680,7 @@ impl SchedTasks {
                 x, y, button, time, ..
             } if r.contains(x, y) => {
                 self.form.set_focus(None);
+                self.cmdbar.blur();
                 let at = Click {
                     x,
                     y,
@@ -617,6 +710,7 @@ impl SchedTasks {
         if let Some(reply) = self.popup_event(&ev, ctx) {
             return reply;
         }
+        let mut bar_lit = false;
         match &ev {
             Event::CloseRequest => {
                 return Reply {
@@ -633,11 +727,23 @@ impl SchedTasks {
                 };
             }
             Event::Key(k) => {
+                if self.glass
+                    && let Some(out) = self.cmdbar.window_key(k, &self.bar_layout(ctx))
+                {
+                    return self.bar_out(out, true, ctx);
+                }
                 if let Some(reply) = self.key(k, ctx) {
                     return reply;
                 }
             }
             Event::Pointer(p) => {
+                if self.glass {
+                    let (out, lit) = self.cmdbar.window_pointer(p, &self.bar_layout(ctx));
+                    if let Some(out) = out {
+                        return self.bar_out(out, false, ctx);
+                    }
+                    bar_lit = lit;
+                }
                 if let Some(reply) = self.list_pointer(p, ctx) {
                     return reply;
                 }
@@ -646,27 +752,25 @@ impl SchedTasks {
         }
         // The list follows every motion, release and leave, and the form sees them too: a press
         // on one of its buttons acts on the release, and only while the pointer is still on it.
-        let lit = match &ev {
-            Event::Pointer(p) => {
-                let r = self.list_rect(ctx);
-                let released = self.list.follow_pointer(p, r, ctx);
-                if let Some(col) = released.column {
-                    self.sort_by(col);
+        let lit = bar_lit
+            || match &ev {
+                Event::Pointer(p) => {
+                    let r = self.list_rect(ctx);
+                    let released = self.list.follow_pointer(p, r, ctx);
+                    if let Some(col) = released.column {
+                        self.sort_by(col);
+                    }
+                    released.redraw
                 }
-                released.redraw
-            }
-            _ => false,
-        };
+                _ => false,
+            };
         match repriseapp::keys::form_input(&mut self.form, &ev, ctx) {
             Some(form::Event::Pressed(RUN)) => self.act(Act::Run),
             Some(form::Event::Pressed(STOP)) => self.act(Act::Stop),
             Some(form::Event::Pressed(VIEW_OUTPUT)) => self.act(Act::Output),
             Some(form::Event::Pressed(EDIT)) => self.act(Act::Edit),
             Some(form::Event::Pressed(DELETE)) => self.act(Act::Delete),
-            Some(form::Event::Pressed(NEW)) => {
-                self.open_new();
-                Reply::redraw_all()
-            }
+            Some(form::Event::Pressed(NEW)) => self.act(Act::New),
             Some(form::Event::Pressed(TOGGLE)) => self.act(Act::Toggle),
             Some(form::Event::Pressed(PROPERTIES)) => self.act(Act::Properties),
             Some(form::Event::None) | None if !lit => Reply::none(),
@@ -825,6 +929,10 @@ impl SchedTasks {
             ..forms.paint()
         };
         form::draw(c, &ctx.text, &paint, &self.form, true, forms.fonts.size_px);
+        if self.glass {
+            self.cmdbar
+                .draw(c, &ctx.text, &forms, &self.bar_layout(ctx));
+        }
         self.list.draw(c, self.list_rect(ctx), ctx);
         if let Some(p) = &self.popup {
             p.draw(c, ctx);
@@ -952,6 +1060,7 @@ impl App for SchedTasks {
 
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         self.load_icons(ctx);
+        self.adopt(&ctx.forms());
         if matches!(ev, Event::Wake) {
             return self.wake();
         }
@@ -971,6 +1080,7 @@ impl App for SchedTasks {
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
         let forms = ctx.forms();
+        self.adopt(&forms);
         match win {
             PROPS => self.draw_props(c, ctx),
             OUTPUT => self.draw_output(c, ctx),
@@ -1059,13 +1169,20 @@ impl repriseapp::Extended for SchedTasks {
             w if self.asking.owns(w) => self.asking.access(tree, &ctx.text, &forms),
             w if self.note.owns(w) => self.note.access(tree, &ctx.text, &forms),
             _ => {
+                self.adopt(&forms);
                 self.flow(ctx);
+                let bar = (self.glass)
+                    .then(|| {
+                        let l = self.bar_layout(ctx);
+                        self.cmdbar.access(&l, tree, ACCESS_ROOT)
+                    })
+                    .flatten();
                 let focus = self
                     .form
                     .access(tree, ACCESS_ROOT, &ctx.text, forms.fonts.size_px);
                 let lay = self.list.layout(self.list_rect(ctx), ctx);
                 let list = self.list.view.access(&lay, tree, ACCESS_ROOT, "tasks");
-                tree.set_focus(focus.unwrap_or(list));
+                tree.set_focus(bar.or(focus).unwrap_or(list));
             }
         }
     }
