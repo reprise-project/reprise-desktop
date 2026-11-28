@@ -148,6 +148,61 @@ fn the_chevrons_list_the_headings_and_the_open_pages_heading() {
     assert!(a.nav_rows(RowMenu::Chevron(2), &ctx).is_empty());
 }
 
+/// Under the row a query opens the first page it finds; Back from there returns to the page
+/// before it, however many pages the typing went through. A match on the open page pushes
+/// nothing, and an emptied query starts the next search afresh.
+#[test]
+fn a_query_opens_the_first_page_it_finds() {
+    let mut a = app("nav-found");
+    let mut ctx = under(Interface::Glass);
+    a.event(MAIN, Event::Resized, &mut ctx);
+    let first = |q: &str| Page::all().find(|p| p.find(q).is_some()).unwrap();
+    let search = |a: &mut SettingsApp, q: &str| {
+        a.sheet.set_search(q);
+        a.sheet_event(propsheet::Event::Search);
+    };
+    a.open_page(Page::Sound, None);
+    a.sheet.forget_history();
+    a.sheet.focus_search();
+    for q in ["n", "ni", "night"] {
+        a.sheet.set_search(q);
+        a.sheet_event(propsheet::Event::Search);
+    }
+    assert_eq!(registry::open(&a.sheet), first("night"));
+    assert!(a.sheet.search_focused, "the keyboard stays in the field");
+    let ev = a.sheet.history_step(-1);
+    a.sheet_event(ev);
+    assert_eq!(registry::open(&a.sheet), Page::Sound);
+    assert!(!a.sheet.row.buttons.can_back);
+
+    search(&mut a, "");
+    a.open_page(first("mouse"), None);
+    search(&mut a, "mouse");
+    assert_eq!(registry::open(&a.sheet), first("mouse"), "already open");
+    search(&mut a, "night");
+    assert_eq!(registry::open(&a.sheet), first("night"));
+    search(&mut a, "");
+    search(&mut a, "sound");
+    assert_eq!(registry::open(&a.sheet), first("sound"));
+    for back in [first("night"), first("mouse")] {
+        let ev = a.sheet.history_step(-1);
+        a.sheet_event(ev);
+        assert_eq!(registry::open(&a.sheet), back);
+    }
+}
+
+/// Under Blue the search filters the list and leaves the open page.
+#[test]
+fn without_the_row_a_query_opens_nothing() {
+    let mut a = app("nav-found-blue");
+    let mut ctx = under(Interface::Blue);
+    a.event(MAIN, Event::Resized, &mut ctx);
+    a.open_page(Page::Sound, None);
+    a.sheet.set_search("night");
+    a.sheet_event(propsheet::Event::Search);
+    assert_eq!(registry::open(&a.sheet), Page::Sound);
+}
+
 #[test]
 fn a_page_handed_over_by_a_second_start_goes_into_the_history() {
     let mut a = app("nav-handoff");
