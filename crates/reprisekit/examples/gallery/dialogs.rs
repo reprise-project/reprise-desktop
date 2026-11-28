@@ -936,6 +936,115 @@ fn render_file_dialog_in(theme: &Theme) -> Canvas {
     c
 }
 
+/// The Open dialog under Glass, light then dark, at `scale`: the nav row over the glass, the
+/// command bar, the navigation pane beside a Details view, and File name, the type filter and the
+/// buttons on the band; the dark one with Organize open.
+pub fn render_file_dialog_glass(scale: i32) -> Canvas {
+    let text = TextRenderer::load(&FontConfig::default());
+    let modes = [
+        reprisekit::glass::Mode::Light,
+        reprisekit::glass::Mode::Dark,
+    ];
+    let (w, h) = filedlg::SHELL_CLIENT;
+    let mut c = Canvas::with_scale((2 * w + 30) as u32, (h + 20) as u32, scale);
+    c.fill_rect(c.bounds(), Color::rgb(0x23, 0x60, 0x9C));
+    for (i, mode) in modes.into_iter().enumerate() {
+        let g = reprisekit::glass::Settings {
+            mode,
+            ..Default::default()
+        };
+        let theme = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+        let place = |label: &str, pinned| reprisekit::controls::placesbar::Place {
+            label: label.into(),
+            icon: None,
+            enabled: true,
+            pinned,
+        };
+        let mut d = filedlg::FileDlg::new(
+            filedlg::Fields {
+                title: "Open".into(),
+                accept_label: "Open".into(),
+                mode: filedlg::DlgMode::Open,
+                multiple: false,
+                filters: vec!["Text Documents (*.txt)".into(), "All Files (*.*)".into()],
+            },
+            vec![
+                place("Recent Items", false),
+                place("Home", false),
+                place("Desktop", false),
+                place("Documents", false),
+                place("Computer", false),
+                place("Projects", true),
+            ],
+        );
+        d.set_place_folders(vec![Some(7), Some(8), Some(9), Some(1), Some(10), Some(11)]);
+        d.set_drives(
+            Some(4),
+            vec![filedlg::NavDrive {
+                label: "Data".into(),
+                icon: None,
+                id: 12,
+            }],
+        );
+        let entry = |id: u64, name: &str, is_dir: bool, size: u64| shellview::Entry {
+            id,
+            name: name.into(),
+            is_dir,
+            size,
+            kind: if is_dir {
+                "File Folder"
+            } else {
+                "Text Document"
+            }
+            .into(),
+            modified: "9/12/2026 10:13 AM".into(),
+            ..Default::default()
+        };
+        let crumb = |id: u64, label: &str, depth: usize| filedlg::Crumb {
+            id,
+            label: label.into(),
+            depth,
+            icon: None,
+        };
+        d.set_listing(filedlg::Folder {
+            id: 1,
+            parent: Some(8),
+            crumbs: vec![crumb(8, "Home", 0), crumb(1, "Documents", 1)],
+            entries: vec![
+                entry(2, "Letters", true, 0),
+                entry(3, "notes.txt", false, 1_024),
+                entry(4, "Reports", true, 0),
+                entry(5, "setup.log", false, 114_688),
+                entry(6, "todo.txt", false, 32_768),
+            ],
+        });
+        d.set_place_text("/home/user/Documents");
+        d.follow_look(&theme.paint());
+        d.restore(filedlg::Remembered {
+            mode: shellview::Mode::Details,
+            ..Default::default()
+        });
+        let r = Rect::new(0, 0, w, h);
+        let mut dc = Canvas::with_scale(w as u32, h as u32, scale);
+        d.draw(&mut dc, &text, &theme.paint(), r, theme.fonts.size_px);
+        if mode == reprisekit::glass::Mode::Dark {
+            let at = (60, filedlg_command_y(&theme));
+            let hit = d.hit(&text, theme.fonts.size_px, r, at.0, at.1);
+            d.press_with(&text, theme.fonts.size_px, r, hit, at);
+            d.draw(&mut dc, &text, &theme.paint(), r, theme.fonts.size_px);
+        }
+        c.blit_over(10 + i as i32 * (w + 10), 10, &dc);
+    }
+    c
+}
+
+/// A point on the Glass dialog's command bar, over Organize.
+fn filedlg_command_y(theme: &Theme) -> i32 {
+    use reprisekit::controls::{commandbar, navrow};
+    let cm = theme.controls();
+    navrow::height(&cm) + cm.rebar.closing + commandbar::height(&cm) / 2
+}
+
 /// The Font dialog on Tahoma Bold 14 pt at `scale`; Classic then Blue and Glass.
 pub fn render_font_dialog(with_blue: bool, scale: i32) -> Canvas {
     let mut themes = vec![cued(interfaces::classic())];

@@ -16,6 +16,7 @@ doc-tabs@1 ellipsized "shell 8" x11  # thirteen tabs share the strip
 doc-tabs@1 ellipsized "shell 9" x11  # thirteen tabs share the strip
 file-dialog ellipsized "9/12/2026 10:13 AM" x5  # a date in a Details column the user can widen
 file-dialog-blue-dark ellipsized "9/12/2026 10:13 AM" x5
+file-dialog-glass cut "Type" x3
 glass cut "Group box" x1
 glass cut "Message Text" x1
 glass cut "On the page" x1

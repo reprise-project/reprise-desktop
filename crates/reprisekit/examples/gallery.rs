@@ -108,10 +108,10 @@ mod views;
 mod windowing;
 use dialogs::{
     render_about_system, render_bin_sheet, render_copy_progress, render_end_session,
-    render_favorites, render_file_dialog, render_file_dialog_blue_dark, render_folder_sheet,
-    render_font_dialog, render_form_scroll, render_import_sheet, render_install_sheet,
-    render_label_ellipsis, render_location_prompt, render_monitors, render_print_dialogs,
-    render_print_preview, render_stats_panel, render_windowed_dialog,
+    render_favorites, render_file_dialog, render_file_dialog_blue_dark, render_file_dialog_glass,
+    render_folder_sheet, render_font_dialog, render_form_scroll, render_import_sheet,
+    render_install_sheet, render_label_ellipsis, render_location_prompt, render_monitors,
+    render_print_dialogs, render_print_preview, render_stats_panel, render_windowed_dialog,
 };
 use glass::{
     render_glass, render_glass_dark, render_glass_dialogs, render_glass_navrow, render_glass_scale2,
@@ -207,6 +207,10 @@ fn main() {
 /// The pages `REPRISE_GALLERY_SCALE=<n>` writes, drawn at scale `n` (at least 1).
 fn write_scale(n: i32) {
     gallery_parts::write_all(n.max(1));
+    write_preview(
+        || render_file_dialog_glass(n.max(1)),
+        &format!("reprisekit-gallery-file-dialog-glass@{}.png", n.max(1)),
+    );
     write_preview(
         || render_tray_arrow_schemes(n.max(1)),
         "reprisekit-gallery-tray-arrow-blue-schemes.png",
@@ -940,6 +944,10 @@ fn write_pages(with_blue: bool, names: &[Option<&str>]) {
         write_preview(
             render_file_dialog_blue_dark,
             "reprisekit-gallery-file-dialog-blue-dark.png",
+        );
+        write_preview(
+            || render_file_dialog_glass(1),
+            "reprisekit-gallery-file-dialog-glass.png",
         );
     }
 }
