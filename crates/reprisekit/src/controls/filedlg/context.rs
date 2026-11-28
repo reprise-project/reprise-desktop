@@ -5,8 +5,8 @@
 use super::{Event, FileDlg, Focus, Hit, views_items};
 use crate::controls::form;
 use crate::controls::menu::{
-    ContextBitmaps, KeyStops, MenuItem, MenuLayout, MenuStyle, enter_row, place_submenu,
-    rows_for_key, step_selection,
+    ContextBitmaps, KeyAct, KeyStops, MenuItem, MenuKey, MenuLayout, MenuStyle, enter_row, key_act,
+    place_submenu, step_selection,
 };
 use crate::controls::shellview::{self, Mode};
 use crate::raster::Rect;
@@ -329,8 +329,8 @@ impl FileDlg {
         Event::Redraw
     }
 
-    /// A key while the menu is open: the arrows walk it, Enter or a row's access key picks,
-    /// Escape closes the submenu, then the menu. It takes every key.
+    /// A key while the menu is open: the arrows walk it, Enter or a row's access key picks as
+    /// [`key_act`] says, Escape closes the submenu, then the menu. It takes every key.
     pub(super) fn context_key(&mut self, key: form::Key) -> Event {
         let Some(c) = self.context.clone() else {
             return Event::None;
@@ -375,10 +375,13 @@ impl FileDlg {
                 Some(r) => self.context_pick(depth, r, false),
                 None => Event::None,
             },
-            form::Key::Char(ch) | form::Key::Access(ch) => match rows_for_key(items, ch).next() {
-                Some(r) => self.context_pick(depth, r, false),
-                None => Event::None,
-            },
+            form::Key::Char(ch) | form::Key::Access(ch) => {
+                match key_act(items, c.hot[depth], MenuKey::Char(ch), KeyStops::Enabled) {
+                    KeyAct::Select(hot) => set(self, &|c| c.hot[depth] = hot),
+                    KeyAct::SelectAnd(r, _) => self.context_pick(depth, r, false),
+                    _ => Event::None,
+                }
+            }
             _ => Event::None,
         }
     }
