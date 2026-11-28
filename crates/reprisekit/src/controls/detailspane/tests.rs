@@ -234,3 +234,55 @@ fn the_glass_backdrop_opens_with_a_line_and_shades_into_its_face() {
         }
     }
 }
+
+/// A canvas `w` x `h` design px filled with `fill`, its pixels at scale `s`.
+fn picture(w: u32, h: u32, s: i32, fill: Color) -> Canvas {
+    let k = s as u32;
+    let mut c = Canvas::new(w * k, h * k);
+    c.fill_rect(Rect::new(0, 0, (w * k) as i32, (h * k) as i32), fill);
+    c.at_scale(s)
+}
+
+#[test]
+fn a_picture_is_fitted_inside_the_icon_box_and_never_grown() {
+    let blue = Color::rgb(0x40, 0x80, 0xC0);
+    let u = TextUnits::ONE;
+    let big = fit_picture(&picture(94, 60, 2, blue), u);
+    assert_eq!((big.width, big.height, big.scale()), (48, 31, 2));
+    assert_eq!(big.device_size(), (96, 62));
+    let small = picture(20, 12, 2, blue);
+    assert_eq!(
+        fit_picture(&small, u),
+        small,
+        "a small picture keeps its size"
+    );
+    let wide = fit_picture(&picture(94, 60, 1, blue), TextUnits::new(24, 12));
+    assert_eq!((wide.width, wide.height), (94, 60), "the box is 96 at 200%");
+}
+
+#[test]
+fn an_icon_at_the_canvas_scale_is_centred_in_its_box() {
+    let theme = theme_for(Interface::Glass);
+    let mut dp = pane(Facts::default());
+    let lay = layout(&dp, &text(), 12, PANE, &glass_cm());
+    let ink = Color::rgb(0xFF, 0x00, 0xFF);
+    dp.facts.icon = Some(picture(ICON as u32, ICON as u32, 2, ink));
+    let mut c = Canvas::new((PANE.width * 2) as u32, (PANE.height * 2) as u32).at_scale(2);
+    draw(&mut c, &text(), &theme.paint(), &dp, &lay, 12);
+    let dw = c.device_size().0 as i32;
+    let px = |x: i32, y: i32| c.pixels[(y * dw + x) as usize] & 0xFF_FFFF;
+    let (x0, y0) = (lay.icon.x * 2, lay.icon.y * 2);
+    let (x1, y1) = (lay.icon.right() * 2 - 1, lay.icon.bottom() * 2 - 1);
+    for (x, y) in [(x0, y0), (x1, y0), (x0, y1), (x1, y1)] {
+        assert_eq!(
+            px(x, y),
+            0xFF_00FF,
+            "the icon fills its box's corner {x},{y}"
+        );
+    }
+    assert_ne!(
+        px(x1 + 1, y0),
+        0xFF_00FF,
+        "nothing past the box's right edge"
+    );
+}

@@ -7,21 +7,26 @@ use crate::place::Place;
 use reprisefs::listing::Item;
 use reprisefs::props::short_size;
 use reprisekit::controls::detailspane::{self, Facts};
+use reprisekit::controls::shellview::Mode;
 use reprisekit::icontheme::IconCache;
 use reprisekit::raster::Canvas;
+use reprisekit::theme::TextUnits;
 use reprisekit::tr;
 
 impl Explorer {
-    /// The details pane shows the selection's facts, under the shell layout.
+    /// The details pane shows the selection's facts, under the shell layout, and asks for a
+    /// lone picture's thumbnail.
     pub(crate) fn sync_details(&mut self, ctx: &mut repriseapp::Ctx) {
         if self.shell_on {
-            let facts = self.facts_for(&mut ctx.icons);
+            self.request_selected_thumb(ctx.icons.scale());
+            let facts = self.facts_for(&mut ctx.icons, ctx.theme.text);
             self.details.set(facts);
         }
     }
 
-    /// The details pane's facts for the selection, or the folder with none.
-    pub fn facts_for(&self, icons: &mut IconCache) -> Facts {
+    /// The details pane's facts for the selection, or the folder with none, its picture fitted
+    /// to the pane at text size `u`.
+    pub fn facts_for(&self, icons: &mut IconCache, u: TextUnits) -> Facts {
         let chosen: Vec<usize> = (self.sv.selection.set.iter().copied())
             .filter(|&i| i < self.items.len())
             .collect();
@@ -29,7 +34,7 @@ impl Explorer {
         match chosen[..] {
             [] => self.folder_facts(icons),
             [i] => Facts {
-                icon: self.entry_icon(i),
+                icon: self.entry_picture(i, u).or_else(|| self.entry_icon(i)),
                 ..self.item_facts(&self.items[i], is_12h)
             },
             ref many => {
@@ -111,6 +116,49 @@ impl Explorer {
         }
     }
 
+    /// The listed file's thumbnail fitted to the pane, once one has arrived.
+    fn entry_picture(&self, i: usize, u: TextUnits) -> Option<Canvas> {
+        let thumb = self.sv.entries.get(i)?.thumb.as_ref()?;
+        (!self.items[i].is_folder()).then(|| detailspane::fit_picture(thumb, u))
+    }
+
+    /// Asks for the one selected file's thumbnail when it has none at `scale`, in a view that
+    /// asks for no others (Thumbnails and Tiles ask for every file's). A new selection drops the
+    /// last one's request and thumbnail, so arrowing down a folder decodes only where it stops.
+    fn request_selected_thumb(&mut self, scale: i32) {
+        if matches!(self.sv.mode, Mode::Thumbnails | Mode::Tiles) {
+            return;
+        }
+        let mut chosen = self.sv.selection.set.iter().copied();
+        let lone = match (chosen.next(), chosen.next()) {
+            (Some(i), None) => (self.items.get(i))
+                .filter(|it| !it.is_folder() && it.thumbnailable())
+                .filter(|_| !matches!(self.place, Place::Archive(..)))
+                .map(|it| (i, it.path.clone())),
+            _ => None,
+        };
+        let path = lone.as_ref().map(|(_, p)| p);
+        if self.selected_thumb.as_ref() != path {
+            if let Some(old) = self.selected_thumb.take() {
+                if let Some(e) =
+                    (self.item_index.get(&old)).and_then(|&j| self.sv.entries.get_mut(j))
+                {
+                    e.thumb = None;
+                }
+                self.generation += 1;
+                self.thumbs.cancel_all(self.generation);
+            }
+            self.selected_thumb = path.cloned();
+        }
+        let Some((i, path)) = lone else {
+            return;
+        };
+        let worn = self.sv.entries.get(i).and_then(|e| e.thumb.as_ref());
+        if worn.is_none_or(|t| t.scale() != scale) {
+            self.thumbs.request(path, self.generation, scale);
+        }
+    }
+
     /// The listed entry's large icon, or its smaller ones until that is read.
     fn entry_icon(&self, i: usize) -> Option<Canvas> {
         let e = self.sv.entries.get(i)?;
@@ -170,7 +218,7 @@ mod tests {
         let mut ex = test_explorer(Place::Folder("/tmp/reports".into()), &mut ctx);
         ex.items = vec![item("a.txt", false, 10, None), item("b", true, 0, None)];
         ex.sv.selection.set.clear();
-        let f = ex.facts_for(&mut ctx.icons);
+        let f = ex.facts_for(&mut ctx.icons, ctx.theme.text);
         assert_eq!(f.title, "reports");
         assert_eq!(f.subtitle, "2 items");
         assert!(f.rows.is_empty(), "no free space read yet: {:?}", f.rows);
@@ -182,7 +230,7 @@ mod tests {
         let mut ex = test_explorer(Place::Folder("/tmp".into()), &mut ctx);
         ex.items = vec![item("notes.txt", false, 4300, Some(1_790_000_000))];
         ex.sv.selection.set_only(Some(0));
-        let f = ex.facts_for(&mut ctx.icons);
+        let f = ex.facts_for(&mut ctx.icons, ctx.theme.text);
         assert_eq!(
             (f.title.as_str(), f.subtitle.as_str()),
             ("notes.txt", "Text Document")
@@ -200,7 +248,7 @@ mod tests {
         let mut ex = test_explorer(Place::Folder("/tmp".into()), &mut ctx);
         ex.items = vec![item("work", true, 4096, Some(1_790_000_000))];
         ex.sv.selection.set_only(Some(0));
-        let f = ex.facts_for(&mut ctx.icons);
+        let f = ex.facts_for(&mut ctx.icons, ctx.theme.text);
         assert_eq!(f.subtitle, "File folder");
         let names: Vec<&str> = f.rows.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(names, ["Date modified:"]);
@@ -218,7 +266,7 @@ mod tests {
             .insert(disk.path.clone(), (500 << 30, 120 << 30));
         ex.items = vec![disk];
         ex.sv.selection.set_only(Some(0));
-        let f = ex.facts_for(&mut ctx.icons);
+        let f = ex.facts_for(&mut ctx.icons, ctx.theme.text);
         let short = reprisefs::props::short_size;
         assert_eq!(
             f.rows,
@@ -239,7 +287,7 @@ mod tests {
             item("c", true, 4096, None),
         ];
         ex.sv.selection.set = [0, 1, 2].into();
-        let f = ex.facts_for(&mut ctx.icons);
+        let f = ex.facts_for(&mut ctx.icons, ctx.theme.text);
         assert_eq!(f.title, "3 items selected");
         assert_eq!(
             f.rows,

@@ -132,7 +132,9 @@ impl Thumbs {
         self.pending.contains(&(path.to_path_buf(), scale))
     }
 
-    pub fn cancel_all(&mut self) {
+    /// Forgets every request: only answers asked for at `generation` or later pass [`Thumbs::drain`].
+    pub fn cancel_all(&mut self, generation: u64) {
+        self.generation = generation;
         self.pending.clear();
     }
 
@@ -807,7 +809,7 @@ mod tests {
         let (tx, mut thumbs) = stub();
         thumbs.request(PathBuf::from("/pics/a.png"), 1, 1);
         thumbs.request(PathBuf::from("/pics/b.png"), 1, 1);
-        thumbs.cancel_all();
+        thumbs.cancel_all(2);
         thumbs.request(PathBuf::from("/other/c.png"), 2, 1);
         tx.send(done("/pics/b.png", 1)).expect("send");
         tx.send(done("/other/c.png", 2)).expect("send");

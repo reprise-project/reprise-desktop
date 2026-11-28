@@ -50,6 +50,21 @@ impl DetailsPane {
     }
 }
 
+/// `pic`, a picture at its canvas's scale, fitted inside the icon box at text size `u` and never
+/// grown past its own size: a thumbnail for [`Facts::icon`].
+pub fn fit_picture(pic: &Canvas, u: TextUnits) -> Canvas {
+    let edge = u.icon(ICON) as u32;
+    let (lw, lh) = crate::raster::fit_size(pic.width, pic.height, (edge, edge));
+    if (lw, lh) == (pic.width, pic.height) {
+        return pic.clone();
+    }
+    let s = pic.scale().max(1) as u32;
+    let (sw, sh) = pic.device_size();
+    let (w, h) = (lw * s, lh * s);
+    Canvas::resample_box_from(sw, sh, w, h, |x, y| pic.pixels[(y * sw + x) as usize])
+        .at_scale(pic.scale())
+}
+
 /// The pane's height at a text size: its icon grows with the text and keeps its air.
 pub fn height(u: TextUnits) -> i32 {
     u.len(HEIGHT).max(u.icon(ICON) + u.len(HEIGHT - ICON))
@@ -177,8 +192,7 @@ pub fn draw(
     c.with_clip(frame, |c| {
         if let Some(ic) = &f.icon {
             let r = lay.icon.scaled(s);
-            let k = ic.scale().max(1);
-            let (w, h) = (ic.width as i32 / k, ic.height as i32 / k);
+            let (w, h) = (ic.width as i32, ic.height as i32);
             c.blit_over(r.x + (r.width - w) / 2, r.y + (r.height - h) / 2, ic);
         }
         // Text set at a scaled size can run a px or two past its 100% measure: each box takes
