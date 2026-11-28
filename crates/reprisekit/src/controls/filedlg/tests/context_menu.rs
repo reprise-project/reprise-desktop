@@ -273,6 +273,31 @@ fn the_background_menu_switches_the_view_refreshes_and_makes_a_folder() {
 }
 
 #[test]
+fn a_letter_two_rows_share_lights_the_next_and_enter_picks_it() {
+    let mut d = multi(DlgMode::Open, false);
+    let was = d.shell.mode;
+    d.right_click(R, Some(Hit::Shell(shellview::Hit::Background)), (400, 300));
+    assert!(matches!(
+        menu_key(&mut d, form::Key::Char('v')),
+        Event::Redraw
+    ));
+    assert_eq!(
+        d.context.as_ref().unwrap().hot[1],
+        Some(0),
+        "Thumbnails lit"
+    );
+    assert!(matches!(
+        menu_key(&mut d, form::Key::Char('t')),
+        Event::Redraw
+    ));
+    assert_eq!(d.shell.mode, was, "T alone picks nothing");
+    assert_eq!(d.context.as_ref().unwrap().hot[1], Some(1), "Tiles lit");
+    menu_key(&mut d, form::Key::Enter);
+    assert_eq!(d.shell.mode, Mode::Tiles);
+    assert!(d.context.is_none());
+}
+
+#[test]
 fn hidden_items_and_ctrl_h_toggle_hidden_entries_and_ask_for_a_relist() {
     let mut d = multi(DlgMode::Open, false);
     assert!(!d.show_hidden());
