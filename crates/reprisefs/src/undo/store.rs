@@ -45,11 +45,12 @@ const RETRY_FOR: Duration = Duration::from_secs(30);
 const MAGIC: &[u8] = b"reprise-undo 5";
 
 /// Every [`Undoable`] label, as [`SharedUndo::label`] reads one back from the history's head.
-const LABELS: [&str; 5] = [
+const LABELS: [&str; 6] = [
     "Undo Move",
     "Undo Rename",
     "Undo Delete",
     "Undo Copy",
+    "Undo Extract",
     "Undo New",
 ];
 
@@ -1010,6 +1011,13 @@ mod tests {
                 id: None,
             },
             Undoable::Trash(trashed),
+            Undoable::Extracted(
+                "/a/e".into(),
+                Landed {
+                    id: (1, 2),
+                    contents: 3,
+                },
+            ),
             Undoable::Copied("/a/c".into(), None),
             Undoable::New("/a/n".into(), None),
         ];
@@ -1017,7 +1025,7 @@ mod tests {
         for u in kinds {
             let label = u.label();
             a.push(u);
-            assert_eq!(b.label(), label);
+            assert_eq!(b.label(), label, "the head names {label:?}");
         }
         a.take().unwrap();
         assert_eq!(b.label(), Some("Undo Copy"), "a take rewrites the head");
