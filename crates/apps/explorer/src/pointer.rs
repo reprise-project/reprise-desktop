@@ -140,8 +140,13 @@ impl Explorer {
                 let dropped = self.drag.is_some().then(|| self.drag_release(x, y, ctx));
                 // A press and a release on one column title is the click that sorts by it.
                 let sort = self.sv.header.release();
+                let asks = (self.sv.note.as_mut()).and_then(|n| n.button.release());
                 self.let_go();
                 let reply = dropped.unwrap_or_else(Reply::redraw);
+                let reply = match asks {
+                    Some(()) => reply.and(self.ask_zip_key_again(ctx)),
+                    None => reply,
+                };
                 let reply = match sort {
                     Some(i) => reply.and(self.run(Command::Sort(i), ctx)),
                     None => reply,
@@ -175,6 +180,9 @@ impl Explorer {
                 self.sv.unhover();
                 self.sv.bars.leave();
                 self.sv.header.leave();
+                if let Some(n) = &mut self.sv.note {
+                    n.button.leave();
+                }
                 Reply::redraw()
             }
         }
@@ -369,6 +377,12 @@ impl Explorer {
 
         if lay.view.contains(x, y) {
             self.focus = Focus::View;
+            if self.on_note_button(x, y, ctx)
+                && let Some(note) = &mut self.sv.note
+            {
+                note.button.press(Some(()), false);
+                return Reply::redraw();
+            }
             let sl = self.view_layout(lay.view, ctx);
             let hit = shellview::hit(&self.sv, &sl, x, y);
             // An in-place rename commits on a click anywhere but the box itself.
@@ -742,10 +756,18 @@ impl Explorer {
         }
     }
 
+    /// The view's note button and entry under the pointer turn hot. True when that changed what
+    /// draws.
+    fn view_hover(&mut self, free: bool, x: i32, y: i32, ctx: &Ctx) -> bool {
+        let on = self.on_note_button(x, y, ctx);
+        let note = (self.sv.note.as_mut()).is_some_and(|n| n.button.motion(on.then_some(())));
+        note | self.entry_hover(free, x, y, ctx)
+    }
+
     /// The view's entry under the pointer turns hot while nothing is held and no
     /// menu is open, under a look that boxes its items. True when that changed what
     /// draws.
-    fn view_hover(&mut self, free: bool, x: i32, y: i32, ctx: &Ctx) -> bool {
+    fn entry_hover(&mut self, free: bool, x: i32, y: i32, ctx: &Ctx) -> bool {
         if !free || self.popup.is_some() || !item::boxed(&ctx.theme.paint()) {
             return self.sv.unhover();
         }

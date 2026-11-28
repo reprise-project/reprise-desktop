@@ -37,10 +37,12 @@ mod hit;
 mod keys;
 mod layout;
 mod marquee;
+mod note;
 mod rename;
 mod scroll;
 
 pub use access::access;
+use access::cells_area;
 pub use details::{
     DetailsRows, Field, bin_columns, bin_fields, computer_columns, computer_fields,
     details_columns, details_fields, fit_column, fit_name, resize_column, search_columns,
@@ -54,6 +56,7 @@ pub use keys::{step, type_ahead};
 pub(crate) use layout::LAYOUTS;
 pub use layout::{LayoutCache, label_rect, layout};
 pub use marquee::{MARQUEE_SLOP, MarqueeDrag};
+pub use note::{Note, note_rects, on_note_button};
 pub(crate) use rename::draw_wrapped_rename;
 pub use rename::{edit_index_at, rename_rect};
 pub use scroll::{
@@ -209,6 +212,8 @@ pub struct ShellView {
     pub inactive: bool,
     /// The letters typed on the view in a row, for type-ahead.
     pub typed: crate::selection::TypeAhead,
+    /// What the view says over its cells in place of items it cannot show.
+    pub note: Option<Note>,
 }
 
 impl Default for ShellView {
@@ -232,6 +237,7 @@ impl Default for ShellView {
             hot: None,
             inactive: false,
             typed: Default::default(),
+            note: None,
         }
     }
 }

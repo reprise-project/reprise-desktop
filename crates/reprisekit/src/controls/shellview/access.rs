@@ -9,7 +9,7 @@ use crate::text::TextRenderer;
 use accesskit::{NodeId, Role};
 
 /// The part of `lay.body` the cells show in: below the header in Details.
-fn cells_area(sv: &ShellView, lay: &Layout) -> Rect {
+pub(super) fn cells_area(sv: &ShellView, lay: &Layout) -> Rect {
     let b = lay.body;
     match sv.mode {
         Mode::Details => {
@@ -25,7 +25,7 @@ fn cells_area(sv: &ShellView, lay: &Layout) -> Rect {
 /// ("Size: 2 KB, Type: Text Document"), the selected ones marked. The list's
 /// bounds are the cells' area, so an entry scrolled out lies outside them,
 /// where a reader can ask to scroll it in ([`reveal`]). A rename in progress is a text
-/// input. Returns the node that has the focus: the rename field, else the focused entry, else the list.
+/// input, and a [`super::Note`] its text and button. Returns the node that has the focus: the rename field, else the focused entry, else the list.
 pub fn access(
     sv: &ShellView,
     lay: &Layout,
@@ -73,5 +73,6 @@ pub fn access(
             focus = widgets::access_edit(edit, 0, false, r, true, text, px, tree, oid, "rename");
         }
     }
+    super::note::access(sv, lay, text, px, tree, id);
     focus
 }

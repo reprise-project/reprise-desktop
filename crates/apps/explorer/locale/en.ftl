@@ -445,6 +445,9 @@ zipkey-confirm-label = &Confirm password:
 zipkey-mismatch = The passwords do not match. Type them again.
 zipkey-has-one = '{ $name }' already has a password.
 zipkey-wrong = The password is not correct.
+# The view of a password-protected compressed folder, its button asking for the password again.
+zipkey-note = This folder is password-protected.
+zipkey-note-button = Enter &Password...
 zipkey-another = Some files in it need another password.
 zipkey-breaks = A password cannot hold a line break.
 # most is the longest password bsdtar reads, in bytes.

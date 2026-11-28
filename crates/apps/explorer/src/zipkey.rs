@@ -1,7 +1,8 @@
 //! The password box of an encrypted zip, raised when the window opens it as a folder and when
 //! Extract reaches it, and with a confirm field for Add a Password.... A password that opens the
 //! zip on view is kept for the window ([`reprisefs::archive::Listings::keep`]); Extract's and Add
-//! a Password's go to their job and no further.
+//! a Password's go to their job and no further. Until one opens it, the view's note says the
+//! folder is password-protected, its button asking again.
 
 use crate::Explorer;
 use crate::dialogs::Dialog;
@@ -12,6 +13,7 @@ use repriseapp::{Ctx, Event, Reply};
 use reprisefs::archive::{self, Key, Opened, Unkeyed};
 use reprisefs::extract::Ask;
 use reprisefs::progress::Asked;
+use reprisekit::controls::shellview;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
 
@@ -63,6 +65,15 @@ fn add_words(zip: &Path) -> Words {
     }
 }
 
+/// The view's note over a compressed folder that wants its password.
+pub(crate) fn locked_note() -> shellview::Note {
+    shellview::Note {
+        text: tr!("zipkey-note"),
+        label: tr!("zipkey-note-button"),
+        button: Default::default(),
+    }
+}
+
 fn wrong() -> String {
     tr!("zipkey-wrong")
 }
@@ -99,6 +110,25 @@ impl Explorer {
         let id = zip.to_string_lossy().into_owned();
         let u = Unlock::open_with(id, words(&zip, false), ICONS, ctx);
         self.raise(Dialog::Unlock(Box::new(u), Unlocks::Open(zip)))
+    }
+
+    /// Whether (`x`, `y`) is on the button of the view's note.
+    pub(crate) fn on_note_button(&self, x: i32, y: i32, ctx: &Ctx) -> bool {
+        if self.sv.note.is_none() {
+            return false;
+        }
+        let sl = self.view_layout(self.layout(ctx).view, ctx);
+        let px = ctx.theme.fonts.size_px;
+        shellview::on_note_button(&self.sv, &sl, &ctx.text, px, x, y)
+    }
+
+    /// The note's button, or Enter on its view: the password box of the compressed folder on
+    /// view comes up again.
+    pub(crate) fn ask_zip_key_again(&mut self, ctx: &mut Ctx) -> Reply {
+        match (&self.place, &self.sv.note) {
+            (Place::Archive(zip, _), Some(_)) => self.ask_zip_key(zip.clone(), ctx),
+            _ => Reply::none(),
+        }
     }
 
     /// The folder window took the keyboard: the first time, a password box waiting for it comes
@@ -170,7 +200,7 @@ impl Explorer {
         let reply = match u.input(ev, ctx) {
             Outcome::None => Reply::none(),
             Outcome::Redraw => Reply::redraw(),
-            Outcome::Cancel => self.zip_key_cancelled(ctx),
+            Outcome::Cancel => self.zip_key_cancelled(),
             Outcome::Submit(typed) => match Key::new(typed) {
                 Ok(key) => self.zip_key_given(key, ctx),
                 Err(why) => {
@@ -205,15 +235,14 @@ impl Explorer {
         }
     }
 
-    /// Cancel: opening stops a check under way, whose answer is then let go, and says the zip is
-    /// password-protected.
-    fn zip_key_cancelled(&mut self, ctx: &mut Ctx) -> Reply {
+    /// Cancel: opening stops a check under way, whose answer is then let go, and leaves the
+    /// view's note saying the zip is password-protected.
+    fn zip_key_cancelled(&mut self) -> Reply {
         match self.dialogs.up() {
-            Some(Dialog::Unlock(_, Unlocks::Open(zip))) => {
-                let zip = zip.clone();
+            Some(Dialog::Unlock(_, Unlocks::Open(_))) => {
                 self.take_up();
                 self.archives.cancel();
-                self.archive_open_failed(&zip, reprisefs::archive::refusal(None), ctx)
+                Reply::redraw_all()
             }
             Some(Dialog::Unlock(_, Unlocks::Extract(_))) => self.answer_extract(None),
             Some(Dialog::Unlock(_, Unlocks::AddKey(_))) => {

@@ -577,7 +577,7 @@ fn a_cancel_during_the_check_lets_its_answer_go() {
 }
 
 #[test]
-fn a_cancelled_password_box_says_the_zip_is_password_protected() {
+fn a_cancelled_password_box_leaves_a_note_whose_button_asks_again() {
     let (dir, zip) = locked();
     let mut ctx = test_ctx();
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
@@ -585,11 +585,52 @@ fn a_cancelled_password_box_says_the_zip_is_password_protected() {
     ex.go(Place::Archive(zip, PathBuf::new()), &mut ctx);
     assert!(password_box(&ex).is_some());
     ex.dialog_event(Event::Key(key_in(keysym::ESCAPE)), &mut ctx);
+    assert!(ex.dialog().is_none(), "no box over the window");
+    let note = ex.sv.note.as_ref().expect("the view's note");
+    assert_eq!(note.text, "This folder is password-protected.");
+    assert_eq!(note.label, "Enter &Password...");
+    // A reader's Click is a press and a release at the node's middle.
+    use reprisekit::access::accesskit::{Action, Role};
+    let mut tree = reprisekit::access::Tree::window("", ctx.size);
+    crate::window::access(&ex, &mut tree, &ctx);
+    let id = (tree.find(Role::Button, "Enter Password...")).expect("a reader hears the button");
+    let node = tree.get(id).unwrap();
+    assert!(node.supports_action(Action::Click), "a reader can press it");
+    let b = node.bounds().unwrap();
+    let (x, y) = (((b.x0 + b.x1) / 2.0) as i32, ((b.y0 + b.y1) / 2.0) as i32);
+    ex.event(crate::MAIN, press_at(x, y, 5000), &mut ctx);
     assert!(
-        matches!(ex.dialog(), Some(Dialog::Message { text, .. })
-            if text == "Cannot open locked.zip: it is password-protected."),
-        "the box says the zip is password-protected"
+        password_box(&ex).is_none(),
+        "the button acts on its release"
     );
+    ex.event(crate::MAIN, release_at(x, y), &mut ctx);
+    assert!(password_box(&ex).is_some(), "the button asks again");
+    ex.dialog_event(Event::Key(key_in(keysym::ESCAPE)), &mut ctx);
+    ex.focus = crate::Focus::View;
+    ex.event(crate::MAIN, Event::Key(key_in(keysym::RETURN)), &mut ctx);
+    assert!(password_box(&ex).is_some(), "Enter on the view asks again");
+    ex.dialog_event(Event::Key(key_in(keysym::ESCAPE)), &mut ctx);
+    ex.event(crate::MAIN, alt('e'), &mut ctx);
+    assert!(password_box(&ex).is_none(), "Alt+E is the Edit menu's");
+    ex.event(crate::MAIN, Event::Key(key_in(keysym::ESCAPE)), &mut ctx);
+    ex.event(crate::MAIN, alt('p'), &mut ctx);
+    assert!(
+        password_box(&ex).is_some(),
+        "Alt+P is the button's access key"
+    );
+}
+
+/// Alt with `c`.
+fn alt(c: char) -> Event {
+    Event::Key(repriseapp::KeyInput {
+        sym: c as u32,
+        utf8: Some(c.into()),
+        mods: repriseapp::Mods {
+            alt: true,
+            ..Default::default()
+        },
+        edit: Some(reprisekit::textedit::EditKey::Insert(c.into())),
+    })
 }
 
 #[test]
