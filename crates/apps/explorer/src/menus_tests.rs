@@ -580,27 +580,43 @@ fn compress_to_names_its_zip_above_send_to_on_files_and_folders() {
 
 #[test]
 fn a_zip_that_takes_writes_has_add_a_password_under_its_extract_rows() {
-    let s = MenuState {
-        extract: Some("pack/".into()),
-        add_password: true,
-        ..MenuState::default()
+    use reprisefs::zipwrite::Rekey;
+    let rows = |zip_password: Option<bool>| {
+        let s = MenuState {
+            extract: Some("pack/".into()),
+            zip_password,
+            ..MenuState::default()
+        };
+        let m = item_menu(&s, ItemKind::File, &[], &[]);
+        let at = (0..m.items().len()).position(|i| label(m.items(), i) == "Extract to pack/");
+        let at = at.expect("Extract to");
+        (at + 1..m.items().len())
+            .map(|i| (label(m.items(), i).to_string(), m.command(&[i])))
+            .take_while(|(_, c)| matches!(c, Command::Password(_)))
+            .collect::<Vec<_>>()
     };
-    let m = item_menu(&s, ItemKind::File, &[], &[]);
-    let at = (0..m.items().len())
-        .position(|i| label(m.items(), i) == "Add a Password...")
-        .expect("Add a Password...");
-    assert_eq!(label(m.items(), at - 1), "Extract to pack/");
-    assert_eq!(m.command(&[at]), Command::AddPassword);
-    let m = item_menu(
-        &MenuState {
-            add_password: false,
-            ..s
-        },
-        ItemKind::File,
-        &[],
-        &[],
+    assert_eq!(
+        rows(Some(false)),
+        [(
+            "Add a Password...".to_string(),
+            Command::Password(Rekey::Add)
+        )]
     );
-    assert!(!(0..m.items().len()).any(|i| label(m.items(), i) == "Add a Password..."));
+    assert_eq!(
+        rows(Some(true)),
+        [
+            (
+                "Remove Password...".to_string(),
+                Command::Password(Rekey::Remove)
+            ),
+            (
+                "Change Password...".to_string(),
+                Command::Password(Rekey::Change)
+            ),
+        ],
+        "a zip with a password"
+    );
+    assert!(rows(None).is_empty(), "no zip that takes writes");
 }
 
 #[test]

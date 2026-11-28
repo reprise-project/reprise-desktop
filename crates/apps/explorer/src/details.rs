@@ -220,6 +220,7 @@ mod tests {
             trashed: None,
             shortcut: None,
             takes_writes: false,
+            has_password: false,
         }
     }
 

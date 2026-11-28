@@ -121,6 +121,7 @@ mod tests {
             drive: None,
             mount_root: false,
             takes_writes: false,
+            has_password: false,
             trashed: None,
             shortcut: None,
         }

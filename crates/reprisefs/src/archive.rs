@@ -381,13 +381,15 @@ fn mtree_line(line: &[u8]) -> Option<(Vec<u8>, i64)> {
 
 /// [`list`], and the count of every entry the archive holds, links and others `list` leaves out
 /// included, each of which is handed to `left_out` with its path, None for a name that leaves
-/// the folder; their names count towards the listing's most.
+/// the folder; their names count towards the listing's most. An encrypted zip is refused unless a
+/// `key` is given, as [`list_keyed`] does.
 pub(crate) fn list_counting(
     archive: &Path,
+    key: Option<&Key>,
     m: &Meter,
     left_out: &mut dyn FnMut(Option<&Path>),
 ) -> Result<(Vec<Entry>, u64), String> {
-    if zip_encrypted(archive) {
+    if key.is_none() && zip_encrypted(archive) {
         return Err(tr!("archive-locked"));
     }
     list_within(archive, m, MAX_NAME_BYTES, left_out)
@@ -510,8 +512,8 @@ const KEY_CHECKS: usize = 3;
 const KEY_CHECK_BYTES: u64 = 64 << 20;
 
 /// Whether the zip `file` has an encrypted entry, and the central directory names of its `most`
-/// smallest encrypted files that bsdtar reads back as they are held (ASCII, or flagged and valid
-/// UTF-8), smallest first. Stops at the first encrypted entry when `most` is 0.
+/// smallest files that vouch for a password ([`vouches`]) and that bsdtar reads back as they are
+/// held (ASCII, or flagged and valid UTF-8), smallest first. Stops at the first encrypted entry when `most` is 0.
 fn zip_locked(file: &Path, most: usize) -> Option<(bool, Vec<Vec<u8>>)> {
     directory_locked(&zip_directory(file)?, most)
 }
@@ -528,7 +530,7 @@ fn directory_locked(dir: &[u8], most: usize) -> Option<(bool, Vec<Vec<u8>>)> {
                 break;
             }
             let utf8 = r.flags & 0x800 != 0 && std::str::from_utf8(r.name).is_ok();
-            if !r.name.ends_with(b"/") && (r.name.is_ascii() || utf8) {
+            if vouches(&r) && (r.name.is_ascii() || utf8) {
                 smallest.push((r.size, r.name.to_vec()));
                 smallest.sort();
                 smallest.truncate(most);
@@ -536,6 +538,15 @@ fn directory_locked(dir: &[u8], most: usize) -> Option<(bool, Vec<Vec<u8>>)> {
         }
     }
     Some((any, smallest.into_iter().map(|(_, n)| n).collect()))
+}
+
+/// Whether the record `r` can vouch for a password: an encrypted regular file with bytes. A link's
+/// target comes out as held whatever the password, and an empty file has nothing to check.
+fn vouches(r: &ZipRecord) -> bool {
+    let regular = r
+        .unix_mode
+        .is_none_or(|m| matches!(m & 0o170000, 0 | 0o100000));
+    r.flags & 1 != 0 && r.size > 0 && regular && !r.name.ends_with(b"/")
 }
 
 /// What a zip's central directory says of its entries' encryption and kinds.
@@ -554,6 +565,8 @@ pub(crate) struct ZipLocks {
     pub links: bool,
     /// An entry's name starts at the root or has a `..` step ([`leaves`]).
     pub outside: bool,
+    /// An entry can vouch for a password ([`vouches`]).
+    pub checkable: bool,
 }
 
 /// [`ZipLocks`] of the zip `file`, unless its central directory does not read.
@@ -576,6 +589,7 @@ pub(crate) fn zip_locks(file: &Path) -> Option<ZipLocks> {
         let kind = r.unix_mode.map_or(0, |m| m & 0o170000);
         locks.links |= ![0, 0o100000, 0o040000].contains(&kind);
         locks.outside |= leaves(r.name);
+        locks.checkable |= vouches(&r);
     }
     Some(locks)
 }
@@ -595,6 +609,23 @@ fn le(b: &[u8], at: usize, n: usize) -> Option<u64> {
 /// The central directory of the zip `file`, unless it does not start as a zip, its end records
 /// do not read, or the directory passes [`MAX_ZIP_DIRECTORY`].
 fn zip_directory(file: &Path) -> Option<Vec<u8>> {
+    zip_directory_upto(file, None)
+}
+
+/// The most central directory bytes [`zip_flags_encryption`] reads.
+const FLAGS_DIRECTORY: u64 = 64 << 10;
+
+/// Whether the zip `file` flags an encrypted entry among the records of the first
+/// [`FLAGS_DIRECTORY`] bytes of its central directory: [`zip_encrypted`] for a folder listing,
+/// which reads it of every zip shown. An encrypted zip flags its first file in practice.
+pub fn zip_flags_encryption(file: &Path) -> bool {
+    let dir = zip_directory_upto(file, Some(FLAGS_DIRECTORY));
+    dir.and_then(|d| directory_locked(&d, 0))
+        .is_some_and(|(any, _)| any)
+}
+
+/// [`zip_directory`], or with `most` its first `most` bytes whatever its size.
+fn zip_directory_upto(file: &Path, most: Option<u64>) -> Option<Vec<u8>> {
     use std::io::{Seek, SeekFrom};
     const EOCD: usize = 22;
     let mut f = regular(file)?;
@@ -626,9 +657,14 @@ fn zip_directory(file: &Path) -> Option<Vec<u8>> {
         }
         (size, offset) = (le(&record, 40, 8)?, le(&record, 48, 8)?);
     }
-    if size > MAX_ZIP_DIRECTORY || offset.checked_add(size)? > len {
+    if offset.checked_add(size)? > len {
         return None;
     }
+    let size = match most {
+        Some(most) => size.min(most),
+        None if size > MAX_ZIP_DIRECTORY => return None,
+        None => size,
+    };
     let mut dir = vec![0; size as usize];
     f.seek(SeekFrom::Start(offset)).ok()?;
     f.read_exact(&mut dir).ok()?;
@@ -825,6 +861,35 @@ fn opens(archive: &Path, argv: &[OsString], key: &Key, m: &Meter) -> Result<bool
         // passed the check of the first bytes; with no ask yet they say nothing.
         _ if far_enough => Ok(asked(&stderr) && !refused),
         _ if refused => Ok(false),
+        s if s.success() => Ok(true),
+        s if ran_out(&s) => Err(tr!("archive-too-long")),
+        _ => Err(extract::said(&stderr, &tr!("archive-unread"))),
+    }
+}
+
+/// Whether every file of the zip `archive` decrypts whole with `key`, each one's CRC or
+/// authentication code holding, by bsdtar's `-x -O` under `cpu` seconds. A copy (`-c @zip`)
+/// before libarchive 3.8.11 passes over a failed authentication code and exits 0, so a rewrite
+/// cannot tell by itself. Err says why it could not tell; cancelling `m` stops it.
+pub(crate) fn decrypts_whole(
+    archive: &Path,
+    key: &Key,
+    cpu: u64,
+    m: &Meter,
+) -> Result<bool, String> {
+    let argv: Vec<OsString> = (["bsdtar", "-xO", "-f"].map(OsString::from).into_iter())
+        .chain([archive.into()])
+        .collect();
+    let why = |f: Failure| f.why();
+    let mut child = spawn(&argv, cpu, std::slice::from_ref(key)).map_err(why)?;
+    let out = child.stdout.take().ok_or_else(|| why(extract::no_pipe()))?;
+    let mut err = child.stderr.take().ok_or_else(|| why(extract::no_pipe()))?;
+    let drain = std::thread::spawn(move || extract::tail(&mut err, STDERR_TAIL));
+    let read = extract::chunks(&mut child, out, m, |_| true, || {});
+    let status = extract::finish_status(child, &read).map_err(why);
+    let stderr = drain.join().unwrap_or_default();
+    match status? {
+        _ if locked(&stderr) || garbled(&stderr) => Ok(false),
         s if s.success() => Ok(true),
         s if ran_out(&s) => Err(tr!("archive-too-long")),
         _ => Err(extract::said(&stderr, &tr!("archive-unread"))),

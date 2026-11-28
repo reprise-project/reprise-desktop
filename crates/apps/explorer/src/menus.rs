@@ -11,6 +11,7 @@ use crate::favorites::RowIcon;
 use crate::place::Place;
 use reprisefs::ops::DropOp;
 use reprisefs::program::{Program, ScriptOpen};
+use reprisefs::zipwrite::Rekey;
 use reprisekit::art::cmdglyph::CmdGlyph;
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::menubar::Bar;
@@ -69,8 +70,9 @@ pub struct MenuState {
     pub disk_image: bool,
     /// The item is a zip that pasted files go into: its menu has Paste.
     pub paste_into_zip: bool,
-    /// The selection is one zip that takes writes: its menu has Add a Password...
-    pub add_password: bool,
+    /// The selection is one zip that takes writes, and whether it has a password: its menu has
+    /// Add a Password..., or Remove Password... and Change Password...
+    pub zip_password: Option<bool>,
     /// The compressed folder shown is a zip that takes files: Paste and New put them into it.
     pub into_zip: bool,
     /// The selection is one drive whose label Rename sets.
@@ -125,7 +127,7 @@ impl Default for MenuState {
             compress: None,
             disk_image: false,
             paste_into_zip: false,
-            add_password: false,
+            zip_password: None,
             into_zip: false,
             relabel: false,
             pinned: None,
@@ -882,11 +884,22 @@ pub fn item_menu(
                 Command::Extract { here: false },
             );
         }
-        if state.add_password && kind == ItemKind::File {
-            m.row(
+        match state.zip_password.filter(|_| kind == ItemKind::File) {
+            Some(false) => m.row(
                 row(tr!("menu-item-add-password"), true),
-                Command::AddPassword,
-            );
+                Command::Password(Rekey::Add),
+            ),
+            Some(true) => {
+                m.row(
+                    row(tr!("menu-item-remove-password"), true),
+                    Command::Password(Rekey::Remove),
+                );
+                m.row(
+                    row(tr!("menu-item-change-password"), true),
+                    Command::Password(Rekey::Change),
+                );
+            }
+            None => {}
         }
     }
     if let Some(zip) = &state.compress {

@@ -32,20 +32,44 @@ pub enum Kind {
     Extract,
     /// Into a new zip.
     Compress,
+    /// A zip written again with a password added, removed or changed.
+    Password(Lock),
+}
+
+/// What a [`Kind::Password`] job does to the zip's password.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lock {
+    Add,
+    Remove,
+    Change,
+}
+
+impl Lock {
+    /// The `$doing` selector of its messages.
+    pub fn word(self) -> &'static str {
+        match self {
+            Lock::Add => "add",
+            Lock::Remove => "remove",
+            Lock::Change => "change",
+        }
+    }
 }
 
 impl Kind {
     /// Whether the job is measured in items rather than bytes: a delete, Empty, Restore or
     /// Extract.
     pub fn by_items(self) -> bool {
-        !matches!(self, Kind::Copy | Kind::Move | Kind::Compress)
+        !matches!(
+            self,
+            Kind::Copy | Kind::Move | Kind::Compress | Kind::Password(_)
+        )
     }
 
     /// Whether the job names where its items go as well as where they come from.
     fn has_dest(self) -> bool {
         matches!(
             self,
-            Kind::Copy | Kind::Move | Kind::Extract | Kind::Compress
+            Kind::Copy | Kind::Move | Kind::Extract | Kind::Compress | Kind::Password(_)
         )
     }
 }
@@ -156,6 +180,14 @@ pub fn ended_note(kind: Kind, from: &str, to: &str, landed: usize) -> (String, S
             tr!("copyprogress-done-compress", items = items),
             tr!("copyprogress-done-compress-body", items = items, to = to),
         ),
+        Kind::Password(lock) => (
+            tr!("copyprogress-done-password", doing = lock.word()),
+            tr!(
+                "copyprogress-done-password-body",
+                doing = lock.word(),
+                to = to
+            ),
+        ),
         Kind::Empty => (
             tr!("copyprogress-done-empty"),
             tr!("copyprogress-done-delete", items = items),
@@ -195,6 +227,7 @@ impl CopyProgress {
             Kind::Restore => tr!("copyprogress-title-restore"),
             Kind::Extract => tr!("copyprogress-title-extract"),
             Kind::Compress => tr!("copyprogress-title-compress"),
+            Kind::Password(lock) => tr!("copyprogress-title-password", doing = lock.word()),
         }
     }
 
@@ -347,6 +380,7 @@ impl CopyProgress {
             Kind::Restore => tr!("copyprogress-verb-restore"),
             Kind::Extract => tr!("copyprogress-verb-extract"),
             Kind::Compress => tr!("copyprogress-verb-compress"),
+            Kind::Password(lock) => tr!("copyprogress-verb-password", doing = lock.word()),
         }
     }
 
@@ -358,7 +392,10 @@ impl CopyProgress {
         Flight {
             ms: self.anim_ms,
             fraction: self.fraction(),
-            moving: !matches!(self.kind, Kind::Copy | Kind::Extract | Kind::Compress),
+            moving: !matches!(
+                self.kind,
+                Kind::Copy | Kind::Extract | Kind::Compress | Kind::Password(_)
+            ),
             stage: match self.status.phase {
                 Phase::Preparing => Stage::Preparing,
                 Phase::Copying => Stage::Flying,
@@ -369,9 +406,12 @@ impl CopyProgress {
                 _ => End::Folder,
             },
             to: match self.kind {
-                Kind::Copy | Kind::Move | Kind::Restore | Kind::Extract | Kind::Compress => {
-                    End::Folder
-                }
+                Kind::Copy
+                | Kind::Move
+                | Kind::Restore
+                | Kind::Extract
+                | Kind::Compress
+                | Kind::Password(_) => End::Folder,
                 Kind::Delete => End::Bin,
                 Kind::Erase | Kind::Empty => End::Gone,
             },
@@ -512,6 +552,7 @@ impl CopyProgress {
             (Phase::Preparing, Kind::Restore) => tr!("copyprogress-preparing-restore"),
             (Phase::Preparing, Kind::Extract) => tr!("copyprogress-preparing-extract"),
             (Phase::Preparing, Kind::Compress) => tr!("copyprogress-preparing-compress"),
+            (Phase::Preparing, Kind::Password(_)) => tr!("copyprogress-preparing-password"),
             (Phase::Preparing, _) => tr!("copyprogress-preparing-delete"),
             _ => self.status.current.clone(),
         };
@@ -1013,6 +1054,34 @@ mod tests {
             )
         );
         assert!(!cp.flight().moving, "the archive stays where it is");
+    }
+
+    #[test]
+    fn a_password_job_says_what_it_does_to_the_password() {
+        for (lock, title, body) in [
+            (
+                Lock::Add,
+                "Adding a password...",
+                "Added a password to a.zip",
+            ),
+            (
+                Lock::Remove,
+                "Removing the password...",
+                "Removed the password from a.zip",
+            ),
+            (
+                Lock::Change,
+                "Changing the password...",
+                "Changed the password of a.zip",
+            ),
+        ] {
+            let kind = Kind::Password(lock);
+            let cp = CopyProgress::new(kind, "Documents", "a.zip", SKY);
+            assert!(!kind.by_items(), "{lock:?} counts bytes");
+            assert_eq!(cp.title(), title);
+            assert_eq!(cp.ended_note(2).1, body);
+            assert!(!cp.flight().moving, "the zip stays where it is");
+        }
     }
 
     #[test]

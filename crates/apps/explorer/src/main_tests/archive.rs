@@ -1,4 +1,5 @@
 use super::*;
+use reprisefs::zipwrite::Rekey;
 
 /// `pack.zip` in a fresh folder, holding `top.txt` and `docs/a.txt`.
 fn pack() -> (tempfile::TempDir, PathBuf) {
@@ -722,16 +723,51 @@ fn give_twice(ex: &mut Explorer, first: &str, again: &str, ctx: &mut Ctx) {
 /// Add a Password... on `zip`, in a window on its folder, until its box is up.
 fn adding_password(zip: &std::path::Path, ctx: &mut Ctx) -> Explorer {
     use crate::zipkey::Unlocks;
-    let dir = zip.parent().expect("a folder").to_path_buf();
-    let mut ex = test_explorer(Place::Folder(dir), ctx);
-    ex.select_paths(&[zip.to_path_buf()]);
-    ex.run(Command::AddPassword, ctx);
+    let mut ex = rekeying(zip, Rekey::Add, ctx);
     wake_until(
         &mut ex,
         ctx,
-        |ex| matches!(password_box(ex), Some((_, Unlocks::AddKey(z))) if z == zip),
+        |ex| matches!(password_box(ex), Some((_, Unlocks::NewKey { zip: z, old: None })) if z == zip),
     );
     ex
+}
+
+/// `rekey`'s row on `zip`, in a window on its folder.
+fn rekeying(zip: &std::path::Path, rekey: Rekey, ctx: &mut Ctx) -> Explorer {
+    let dir = zip.parent().expect("a folder").to_path_buf();
+    let mut ex = test_explorer(Place::Folder(dir), ctx);
+    ex.select_paths(&[zip.to_path_buf()]);
+    ex.run(Command::Password(rekey), ctx);
+    ex
+}
+
+/// Waits for the box asking the old password of `zip`, its status line saying `status`.
+fn old_key_box(ex: &mut Explorer, zip: &std::path::Path, status: &str, ctx: &mut Ctx) {
+    use crate::zipkey::Unlocks;
+    wake_until(
+        ex,
+        ctx,
+        |ex| matches!(password_box(ex), Some((s, Unlocks::OldKey { zip: z, .. })) if z == zip && s == status),
+    );
+}
+
+/// The message box up: its title and text.
+fn message(ex: &Explorer) -> Option<(&str, &str)> {
+    match ex.dialog() {
+        Some(Dialog::Message { title, text, .. }) => Some((title, text)),
+        _ => None,
+    }
+}
+
+/// Whether `typed` opens `inner` of `zip` to `want`, by bsdtar.
+fn opens_with(zip: &std::path::Path, typed: Option<&str>, inner: &str, want: &[u8]) -> bool {
+    let mut cmd = std::process::Command::new("bsdtar");
+    cmd.arg("-xOf").arg(zip).stdin(std::process::Stdio::null());
+    if let Some(typed) = typed {
+        cmd.args(["--passphrase", typed]);
+    }
+    let out = cmd.arg(inner).output().expect("bsdtar runs");
+    out.status.success() && out.stdout == want
 }
 
 #[test]
@@ -776,10 +812,8 @@ fn a_cancelled_add_a_password_writes_nothing_and_a_zip_with_one_says_so() {
     );
     assert_eq!(std::fs::read(&zip).expect("read"), before);
 
-    let (dir, locked) = locked();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    ex.select_paths(&[locked]);
-    ex.run(Command::AddPassword, &mut ctx);
+    let (_dir, locked) = locked();
+    let mut ex = rekeying(&locked, Rekey::Add, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| {
         message(ex).is_some_and(|m| {
             m == (
@@ -790,23 +824,13 @@ fn a_cancelled_add_a_password_writes_nothing_and_a_zip_with_one_says_so() {
     });
 }
 
-/// The message box up: its title and text.
-fn message(ex: &Explorer) -> Option<(&str, &str)> {
-    match ex.dialog() {
-        Some(Dialog::Message { title, text, .. }) => Some((title, text)),
-        _ => None,
-    }
-}
-
 #[test]
 fn add_a_password_refuses_a_zip_with_nothing_to_protect_before_asking_for_one() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let empty = dir.path().join("Empty.zip");
     std::fs::write(&empty, reprisefs::zipwrite::EMPTY_ZIP).expect("write");
     let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    ex.select_paths(&[empty]);
-    ex.run(Command::AddPassword, &mut ctx);
+    let mut ex = rekeying(&empty, Rekey::Add, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| message(ex).is_some());
     assert_eq!(
         message(&ex),
@@ -816,6 +840,107 @@ fn add_a_password_refuses_a_zip_with_nothing_to_protect_before_asking_for_one() 
         ))
     );
     assert!(ex.extracting.is_none(), "no job started");
+}
+
+#[test]
+fn remove_password_asks_until_the_old_one_opens_the_zip_then_writes_it_plain() {
+    let (_dir, zip) = locked();
+    let before = std::fs::read(&zip).expect("read");
+    let mut ctx = test_ctx();
+    let mut ex = rekeying(&zip, Rekey::Remove, &mut ctx);
+    old_key_box(&mut ex, &zip, "", &mut ctx);
+    give_password(&mut ex, "nope", &mut ctx);
+    old_key_box(&mut ex, &zip, "The password is not correct.", &mut ctx);
+    assert!(ex.extracting.is_none(), "no job started");
+    assert_eq!(std::fs::read(&zip).expect("read"), before);
+
+    give_password(&mut ex, "pw", &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.extracting.is_some());
+    assert!(ex.dialog().is_none(), "the box went");
+    ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
+    assert!(!reprisefs::archive::zip_encrypted(&zip));
+    assert!(opens_with(&zip, None, "a.txt", b"secret"));
+}
+
+#[test]
+fn a_password_added_or_removed_leaves_undo_nothing_from_before_it_to_reach() {
+    fn with_new(ex: &mut Explorer, ctx: &mut Ctx, made: &std::path::Path) {
+        std::fs::create_dir(made).expect("mkdir");
+        let entry = reprisefs::undo::Undoable::New(made.into(), reprisefs::undo::file_id(made));
+        ex.record_undos(ctx, move |u| u.push(entry));
+        wake_until(ex, ctx, |ex| ex.undo == Some("New"));
+    }
+    let (dir, zip) = pack();
+    let mut ctx = test_ctx();
+    let mut ex = adding_password(&zip, &mut ctx);
+    with_new(&mut ex, &mut ctx, &dir.path().join("before-add"));
+    give_twice(&mut ex, "pw", "pw", &mut ctx);
+    ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.undo_edits_pending == 0);
+    assert!(reprisefs::archive::zip_encrypted(&zip));
+    assert_eq!(ex.undo, None, "Add a Password... clears the history");
+
+    let mut ex = rekeying(&zip, Rekey::Remove, &mut ctx);
+    let made = dir.path().join("before-remove");
+    with_new(&mut ex, &mut ctx, &made);
+    old_key_box(&mut ex, &zip, "", &mut ctx);
+    give_password(&mut ex, "pw", &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.extracting.is_some());
+    ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.undo_edits_pending == 0);
+    assert!(!reprisefs::archive::zip_encrypted(&zip));
+    assert_eq!(ex.undo, None, "Remove Password... clears the history");
+    ex.undo_last(&mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(
+        made.is_dir(),
+        "the entry from before the password job is gone"
+    );
+}
+
+#[test]
+fn change_password_asks_the_old_one_then_the_new_one_twice() {
+    use crate::zipkey::Unlocks;
+    let (_dir, zip) = locked();
+    let mut ctx = test_ctx();
+    let mut ex = rekeying(&zip, Rekey::Change, &mut ctx);
+    old_key_box(&mut ex, &zip, "", &mut ctx);
+    give_password(&mut ex, "pw", &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| {
+        matches!(
+            password_box(ex),
+            Some((_, Unlocks::NewKey { old: Some(_), .. }))
+        )
+    });
+    give_twice(&mut ex, "new", "new", &mut ctx);
+    assert!(ex.dialog().is_none(), "the box went");
+    ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
+    assert!(opens_with(&zip, Some("new"), "a.txt", b"secret"));
+    assert!(!opens_with(&zip, Some("pw"), "a.txt", b"secret"));
+}
+
+#[test]
+fn a_change_password_job_that_fails_says_so_in_a_box_titled_for_changing_it() {
+    use crate::zipkey::Unlocks;
+    let (_dir, zip) = locked();
+    let mut ctx = test_ctx();
+    let mut ex = rekeying(&zip, Rekey::Change, &mut ctx);
+    old_key_box(&mut ex, &zip, "", &mut ctx);
+    give_password(&mut ex, "pw", &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| {
+        matches!(password_box(ex), Some((_, Unlocks::NewKey { .. })))
+    });
+    std::fs::write(&zip, reprisefs::zipwrite::EMPTY_ZIP).expect("write");
+    give_twice(&mut ex, "new", "new", &mut ctx);
+    ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| message(ex).is_some());
+    assert_eq!(
+        message(&ex),
+        Some((
+            "Change Password",
+            "Cannot change the password of locked.zip: it has no password."
+        ))
+    );
 }
 
 #[test]
@@ -834,4 +959,22 @@ fn a_password_job_that_fails_says_so_in_a_box_titled_for_adding_one() {
             "Cannot add a password to pack.zip: it has other links to it, which would keep it without a password."
         ))
     );
+}
+
+#[test]
+fn a_cancelled_old_password_check_never_acts_on_the_box_opened_after_it() {
+    let (_dir, zip) = locked();
+    let before = std::fs::read(&zip).expect("read");
+    let mut ctx = test_ctx();
+    let mut ex = rekeying(&zip, Rekey::Remove, &mut ctx);
+    old_key_box(&mut ex, &zip, "", &mut ctx);
+    give_password(&mut ex, "pw", &mut ctx);
+    ex.dialog_event(Event::Key(key_in(keysym::ESCAPE)), &mut ctx);
+    assert!(ex.dialog().is_none(), "Cancel took the box down");
+    ex.run(Command::Password(Rekey::Remove), &mut ctx);
+    old_key_box(&mut ex, &zip, "", &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.jobs_pending == 0);
+    old_key_box(&mut ex, &zip, "", &mut ctx);
+    assert!(ex.extracting.is_none(), "no job started");
+    assert_eq!(std::fs::read(&zip).expect("read"), before);
 }

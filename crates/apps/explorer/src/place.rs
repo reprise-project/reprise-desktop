@@ -761,6 +761,7 @@ fn row_item(place: &Place) -> Option<Item> {
         drive: None,
         mount_root: false,
         takes_writes: false,
+        has_password: false,
         trashed: None,
         shortcut: None,
     })
@@ -872,6 +873,7 @@ fn archive_item(
         drive: None,
         mount_root: false,
         takes_writes: false,
+        has_password: false,
         trashed: None,
         shortcut: None,
     }
@@ -893,6 +895,7 @@ fn drive_item(d: &Drive) -> Item {
         drive: Some(d.kind()),
         mount_root: false,
         takes_writes: false,
+        has_password: false,
         trashed: None,
         shortcut: None,
     }
@@ -923,6 +926,7 @@ fn volume_item(volumes: &Snapshot, v: &Volume) -> Item {
         drive: Some(kind),
         mount_root: false,
         takes_writes: false,
+        has_password: false,
         trashed: None,
         shortcut: None,
     }
@@ -956,6 +960,7 @@ fn remote_item(name: &str, path: PathBuf, kind: DriveKind) -> Item {
         drive: Some(kind),
         mount_root: true,
         takes_writes: false,
+        has_password: false,
         trashed: None,
         shortcut: None,
     }
@@ -1005,6 +1010,7 @@ fn build_computer(
             drive: None,
             mount_root: false,
             takes_writes: false,
+            has_password: false,
             trashed: None,
             shortcut: None,
         });
@@ -1353,6 +1359,7 @@ mod tests {
             drive: None,
             mount_root: false,
             takes_writes: false,
+            has_password: false,
             trashed: None,
             shortcut: None,
         };
@@ -1395,6 +1402,7 @@ mod tests {
             drive: None,
             mount_root: false,
             takes_writes: false,
+            has_password: false,
             trashed: None,
             shortcut: None,
         };
@@ -1568,6 +1576,7 @@ mod tests {
             drive,
             mount_root: false,
             takes_writes: false,
+            has_password: false,
             trashed: None,
             shortcut: None,
         };
