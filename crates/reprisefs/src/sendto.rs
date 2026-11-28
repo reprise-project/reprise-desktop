@@ -9,6 +9,7 @@ use reprisebus::kdeconnect::{self, Device};
 use reprisebus::mutex::lock;
 
 use crate::places;
+use reprisekit::tr;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SendTo {
@@ -48,11 +49,7 @@ pub fn rows(desktop: bool, documents: Option<PathBuf>, drives: &[PathBuf]) -> Ve
         enabled: true,
     };
     let mut rows = vec![
-        row(
-            "Compressed (zipped) Folder",
-            &["application-zip"],
-            SendTo::Zip,
-        ),
+        row(&tr!("compressed-folder"), &["application-zip"], SendTo::Zip),
         SendToRow {
             enabled: desktop,
             ..row(

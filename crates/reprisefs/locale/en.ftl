@@ -206,6 +206,8 @@ props-various-folders = Various Folders
 # $ext is the upper-case file extension.
 props-generic-type = { $ext } File
 props-generic-file = File
+# A zip's type, wherever a type is named: listings, Properties, Send To.
+compressed-folder = Compressed (zipped) Folder
 # The Opens with line of a file whose type no program opens.
 props-no-program = No program chosen
 # $files and $folders are the grouped counts, $filesn and $foldersn the numbers that pick the plural.

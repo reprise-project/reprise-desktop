@@ -134,6 +134,10 @@ fn type_names_and_defaults_come_from_mime_data() {
         comment_of("<mime-type>\n  <comment>Plain text document</comment>\n  <comment xml:lang=\"uk\">x</comment>\n").as_deref(),
         Some("Plain text document")
     );
+    assert_eq!(
+        mime_description("application/zip").as_deref(),
+        Some("Compressed (zipped) Folder")
+    );
     assert_eq!(generic_type_name(Path::new("/x/a.tar.gz")), "GZ File");
     assert_eq!(generic_type_name(Path::new("/x/Makefile")), "File");
     let list = "[Added Associations]\ntext/plain=nvim.desktop;\n[Default Applications]\ntext/plain=micro.desktop;vim.desktop\nimage/png=\n";
