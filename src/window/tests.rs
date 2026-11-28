@@ -1651,6 +1651,111 @@ fn a_window_that_grew_out_of_the_work_area_goes_back_once_it_shrinks() {
 }
 
 #[test]
+fn a_window_over_the_taskbar_pushed_by_a_taller_one_goes_back_when_it_shrinks() {
+    let mut h = crate::harness::Harness::new();
+    let o = h.output("TEST-1", 1920, 1080);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    h.roundtrip(&mut c);
+    h.resize_self(&mut c, t, 800, 400);
+    let area = h.state.usable_area(Some(&o));
+    let r = h.state.win(t.id).unwrap().frame_rect();
+    h.state.move_to(t.id, 500, area.bottom() - r.height + 10);
+    let before = h.state.win(t.id).unwrap().frame_rect();
+    after_reload(&mut h, &mut c, t, "[metrics]\ntaskbar_height = 48\n");
+    let tall = h.state.usable_area(Some(&o));
+    let r = h.state.win(t.id).unwrap().frame_rect();
+    assert!(tall.bottom() < area.bottom(), "the taskbar grew: {tall:?}");
+    assert_eq!(
+        r.bottom(),
+        tall.bottom(),
+        "pushed up above the taller taskbar"
+    );
+    after_reload(&mut h, &mut c, t, "");
+    assert_eq!(
+        h.state.win(t.id).unwrap().frame_rect(),
+        before,
+        "back 10 px over the taskbar, where it was"
+    );
+}
+
+#[test]
+fn a_pushed_window_nudged_by_a_narrower_area_still_goes_back_to_where_it_was() {
+    let mut h = crate::harness::Harness::new();
+    let o = h.output("TEST-1", 1920, 1080);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    h.roundtrip(&mut c);
+    h.resize_self(&mut c, t, 900, 450);
+    h.state.move_to(t.id, 940, 544);
+    let before = h.state.win(t.id).unwrap().frame_rect();
+    h.resize_self(&mut c, t, 1200, 450);
+    let pushed = h.state.win(t.id).unwrap().frame_rect();
+    assert!(
+        pushed.x < before.x,
+        "the wider frame {pushed:?} is pushed left"
+    );
+    let set_height = |h: &mut crate::harness::Harness, c: &mut _, height| {
+        let mode = smithay::output::Mode {
+            size: (1920, height).into(),
+            refresh: 60_000,
+        };
+        o.change_current_state(Some(mode), None, None, None);
+        h.state.update_layout();
+        h.roundtrip(c);
+    };
+    set_height(&mut h, &mut c, 900);
+    let nudged = h.state.win(t.id).unwrap().frame_rect();
+    assert!(nudged.y < pushed.y, "{nudged:?} nudged up from {pushed:?}");
+    set_height(&mut h, &mut c, 1080);
+    assert_eq!(
+        h.state.win(t.id).unwrap().frame_rect(),
+        pushed,
+        "with the room back, the frame returns to where the push put it"
+    );
+    h.resize_self(&mut c, t, 900, 450);
+    assert_eq!(
+        h.state.win(t.id).unwrap().frame_rect(),
+        before,
+        "shrunk back, the frame is at (940, 544) again"
+    );
+}
+
+#[test]
+fn a_window_pushed_nudged_and_pushed_again_goes_back_to_its_first_place() {
+    let mut h = crate::harness::Harness::new();
+    let o = h.output("TEST-1", 1920, 1080);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    h.roundtrip(&mut c);
+    h.resize_self(&mut c, t, 900, 450);
+    h.state.move_to(t.id, 940, 544);
+    let before = h.state.win(t.id).unwrap().frame_rect();
+    h.resize_self(&mut c, t, 1200, 450);
+    let set_height = |h: &mut crate::harness::Harness, c: &mut _, height| {
+        let mode = smithay::output::Mode {
+            size: (1920, height).into(),
+            refresh: 60_000,
+        };
+        o.change_current_state(Some(mode), None, None, None);
+        h.state.update_layout();
+        h.roundtrip(c);
+    };
+    set_height(&mut h, &mut c, 900);
+    let nudged = h.state.win(t.id).unwrap().frame_rect();
+    h.resize_self(&mut c, t, 1200, 700);
+    let again = h.state.win(t.id).unwrap().frame_rect();
+    assert!(again.y < nudged.y, "{again:?} pushed up from {nudged:?}");
+    set_height(&mut h, &mut c, 1080);
+    h.resize_self(&mut c, t, 900, 450);
+    assert_eq!(
+        h.state.win(t.id).unwrap().frame_rect(),
+        before,
+        "shrunk back, the frame is at (940, 544) again"
+    );
+}
+
+#[test]
 fn a_window_that_fits_the_scale_2_work_area_moves_inside_it_and_back_at_scale_1() {
     let mut h = crate::harness::Harness::new();
     let o = h.output("TEST-1", 1920, 1080);
