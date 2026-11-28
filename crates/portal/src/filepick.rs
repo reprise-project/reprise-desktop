@@ -384,10 +384,15 @@ pub fn run_dialog() {
         mode,
         multiple: input.multiple,
     };
-    let u = dialog::start_forms().text;
+    let forms = dialog::start_forms();
+    host.set_forms(forms.clone());
     let mut dlg = match input.start.is_empty() {
-        true => host.open_last(&crate::filechooser::default_start(), fields, u),
-        false => host.open(Path::new(OsStr::from_bytes(&input.start)), fields, u),
+        true => host.open_last(&crate::filechooser::default_start(), fields, forms.text),
+        false => host.open(
+            Path::new(OsStr::from_bytes(&input.start)),
+            fields,
+            forms.text,
+        ),
     };
     dlg.set_file_name(&input.name);
     if let Some(raw) = &input.name_raw {

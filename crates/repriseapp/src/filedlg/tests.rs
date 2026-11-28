@@ -2670,3 +2670,17 @@ fn folders_dropped_on_the_pane_are_pinned() {
     assert!(b.has(&t.join("sub")) && !b.has(&t.join("a.txt")));
     let _ = std::fs::remove_dir_all(&t);
 }
+
+/// A dialog opened in a look handed over before any is published, as the portal opens one, takes
+/// the shell's layout and, with no view remembered, Details.
+#[test]
+fn a_glass_dialog_opened_before_a_look_is_published_opens_in_details() {
+    let t = tmp("glass-details");
+    let mut h = host_in(&t);
+    let glass = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Glass);
+    h.set_forms(glass);
+    let dlg = h.open(&t, open_fields(), TextUnits::ONE);
+    assert!(dlg.has_chrome());
+    assert_eq!(dlg.view(), Mode::Details);
+    let _ = std::fs::remove_dir_all(&t);
+}

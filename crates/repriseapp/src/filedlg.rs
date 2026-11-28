@@ -36,6 +36,7 @@ use reprisekit::controls::msgbox;
 use reprisekit::controls::placesbar::{self, Place};
 use reprisekit::controls::shellview::{self, Entry, Mode};
 use reprisekit::icontheme::{self, IconCache, IconTheme, ListingIcons};
+use reprisekit::look::Paint;
 use reprisekit::pointer::DoubleClick;
 use reprisekit::raster::Canvas;
 use reprisekit::theme::{Metrics, TextUnits, Theme};
@@ -703,6 +704,8 @@ pub struct Host {
     /// The subfolders of the folder a chevron opened on, read off the loop: a folder on a mount
     /// that stopped answering never holds the dialog up.
     chevron: Option<(FolderId, Job<Subfolders>)>,
+    /// The look the next dialog opens in ([`Host::set_forms`]).
+    forms: Option<Theme>,
     /// The paths dropped on the navigation pane, read for folders off the loop.
     dropped: Option<Job<Vec<PathBuf>>>,
 }
@@ -744,6 +747,12 @@ impl Host {
         self.open_in(None, fallback, fields, u)
     }
 
+    /// The look the next dialog opens in, for a host that opens one before its program has
+    /// published a look (the portal). Without it the dialog opens in the published look.
+    pub fn set_forms(&mut self, forms: Theme) {
+        self.forms = Some(forms);
+    }
+
     fn open_in(
         &mut self,
         dir: Option<&Path>,
@@ -780,7 +789,20 @@ impl Host {
         dlg.set_place_folders(self.place_folders(&tiles));
         self.icons_scale = 0;
         dlg.set_text(u);
+        if let Some(theme) = self.forms.take().or_else(crate::look::published_theme) {
+            dlg.follow_look(&Paint {
+                text: u,
+                s: 1,
+                ..theme.paint()
+            });
+        }
         self.remembered = Remembered::parse(&kept);
+        let viewed = kept
+            .lines()
+            .any(|l| l.split_once('=').is_some_and(|(k, _)| k.trim() == "view"));
+        if dlg.has_chrome() && !viewed {
+            self.remembered.mode = Mode::Details;
+        }
         dlg.restore(self.remembered);
         dlg
     }
@@ -1238,9 +1260,18 @@ impl Host {
             dlg.set_text(forms.text);
             return Step::Redraw;
         }
+        // A look switch the program did not pass on relays the dialog out; the window then
+        // refits to its new least size.
+        let relaid = dlg.follow_look(&Paint {
+            s: 1,
+            ..forms.paint()
+        });
         let mut step = self.event_inner(dlg, ev, text, forms.fonts.size_px, size, metrics);
         if self.complete(dlg) && matches!(step, Step::None) {
             step = Step::Redraw;
+        }
+        if relaid && matches!(step, Step::None | Step::Redraw) {
+            step = Step::Resize;
         }
         self.remember(dlg);
         self.ask_thumbs(dlg);
