@@ -444,6 +444,48 @@ pub fn jumps_shown(p: &StartPanel) -> impl Iterator<Item = usize> {
     jump_sections(p).into_iter().flat_map(|(_, rows)| rows)
 }
 
+type Placed = Vec<(Spot, Rect)>;
+
+/// The Search mode's result headers (each group's index) and rows at 100% text, down to the rule
+/// over See more results; rows past it are not shown.
+fn results_placed(p: &StartPanel) -> (Vec<(usize, Rect)>, Placed) {
+    let at = geo(p);
+    let shift = shift(p);
+    let result_narrow = if places_in_search(p) { 0 } else { narrow(p) };
+    let bottom = at.all_rule_y + grow(p);
+    let mut headers = Vec::new();
+    let mut rows = Vec::new();
+    let mut y = RESULTS_TOP;
+    'groups: for (gi, grp) in p.results.iter().enumerate() {
+        if grp.rows.is_empty() {
+            continue;
+        }
+        if y + HEADER_H > bottom {
+            break;
+        }
+        headers.push((
+            gi,
+            Rect::new(HEADER_X, y, at.header_w - result_narrow - shift, HEADER_H),
+        ));
+        y += HEADER_H;
+        for ri in 0..grp.rows.len() {
+            if y + RESULT_H > bottom {
+                break 'groups;
+            }
+            let r = Rect::new(RESULT_X, y, at.result_w - result_narrow - shift, RESULT_H);
+            rows.push((Spot::Result(gi, ri), r));
+            y += RESULT_H;
+        }
+        y += GROUP_GAP;
+    }
+    (headers, rows)
+}
+
+/// The [`Spot::Result`]s shown in Search mode, top to bottom.
+pub fn results_shown(p: &StartPanel) -> impl Iterator<Item = Spot> {
+    results_placed(p).1.into_iter().map(|(s, _)| s)
+}
+
 /// Where the parts go at the panel's text size: the 100% layout with every rect grown
 /// ([`crate::theme::TextUnits::rect`]). Rules keep their thickness, the tree's bar grows by
 /// [`crate::theme::TextUnits::small`] at the rows' right, and the user picture's frame keeps its
@@ -572,30 +614,11 @@ fn layout_100(p: &StartPanel) -> Layout {
             spots.push((Spot::AllPrograms, down(narrower(at.all_programs, shift), g)));
         }
         Mode::Search => {
-            let bottom = at.all_programs.bottom() + g;
-            let mut y = RESULTS_TOP;
-            'groups: for (gi, grp) in p.results.iter().enumerate() {
-                if grp.rows.is_empty() {
-                    continue;
-                }
-                if y + HEADER_H > bottom {
-                    break;
-                }
-                headers.push((
-                    gi,
-                    Rect::new(HEADER_X, y, at.header_w - result_narrow - shift, HEADER_H),
-                ));
-                y += HEADER_H;
-                for ri in 0..grp.rows.len() {
-                    if y + RESULT_H > bottom {
-                        break 'groups;
-                    }
-                    let r = Rect::new(RESULT_X, y, at.result_w - result_narrow - shift, RESULT_H);
-                    spots.push((Spot::Result(gi, ri), r));
-                    y += RESULT_H;
-                }
-                y += GROUP_GAP;
-            }
+            let (heads, rows) = results_placed(p);
+            headers.extend(heads);
+            spots.extend(rows);
+            rules.push(all_rule);
+            spots.push((Spot::SeeMore, down(narrower(at.all_programs, shift), g)));
         }
     }
 
@@ -1075,6 +1098,11 @@ mod tests {
         assert_eq!(l.rect(Spot::Place(0)), None);
         assert_eq!(l.picture, None);
         assert_eq!(l.rect(Spot::AllPrograms), None);
+        assert_eq!(l.rect(Spot::SeeMore), Some(Rect::new(11, 395, 246, 23)));
+        assert!(
+            l.rules.contains(&Rect::new(20, 391, 232, 1)),
+            "a rule over See more results"
+        );
         assert_eq!(l.headers[0], (0, Rect::new(17, 26, 375, 21)));
         assert_eq!(l.rect(Spot::Result(0, 0)), Some(Rect::new(25, 47, 371, 21)));
         assert_eq!(l.headers[1], (1, Rect::new(17, 100, 375, 21)));
@@ -1088,7 +1116,7 @@ mod tests {
     }
 
     #[test]
-    fn two_full_groups_of_results_fit() {
+    fn results_stop_above_the_rule_over_see_more_results() {
         let mut p = StartPanel::new();
         p.key(Key::Char(EditKey::Insert("a".into())));
         let full = || ResultGroup {
@@ -1097,8 +1125,10 @@ mod tests {
         };
         p.set_results(vec![full(), full()]);
         let l = layout(&p);
-        let last = l.rect(Spot::Result(1, 7)).expect("the last row shows");
-        assert!(last.bottom() <= 418, "above the All Programs row's bottom");
+        let shown: Vec<Rect> = (0..8).filter_map(|k| l.rect(Spot::Result(1, k))).collect();
+        assert_eq!(shown.len(), 6, "the second group shows six rows");
+        assert_eq!(shown.last().map(|r| r.bottom()), Some(373));
+        assert_eq!(l.rect(Spot::SeeMore).map(|r| r.y), Some(395));
     }
 
     #[test]

@@ -1012,9 +1012,10 @@ pub fn spawn_argv_in<S: AsRef<std::ffi::OsStr> + std::fmt::Debug>(
     launch: Option<&Launch>,
 ) {
     let program = argv.first().map(|p| p.as_ref().to_string_lossy());
-    let name = program.and_then(|p| AppId::new(&log_name(app, &p)));
+    let name = (program.as_ref()).and_then(|p| AppId::new(&log_name(app, p)));
     if let Err(e) = try_spawn_argv_in(argv, name.as_ref(), dir, env, launch) {
-        log::error!("spawn {argv:?}: {e}");
+        // The arguments stay out of the log: they may hold text the user typed.
+        log::error!("spawn {}: {e}", program.unwrap_or_default());
     }
 }
 

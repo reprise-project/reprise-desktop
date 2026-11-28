@@ -509,7 +509,7 @@ fn a_covered_window_lets_go_of_its_marquee_and_column_divider() {
             select: Vec::new(),
             alone: None,
             connect: None,
-            search: false,
+            search: None,
             tabs: None,
         },
         inner: Some(ex),

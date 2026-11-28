@@ -14,7 +14,7 @@ use crate::raster::Canvas;
 use crate::search::Found;
 
 use super::draw::{Drawn, RasterKey, Rasters, panel_origin, panel_pane, panel_room, takes_pointer};
-use super::input::{key_of, spot_app};
+use super::input::{key_of, see_more_argv, spot_app};
 use super::lists::{
     app_icon, frequent_rows, jump_file, jump_task, refill_tree, replace_tree, tree_rows,
 };
@@ -2420,4 +2420,45 @@ fn onyx_opens_under_glass_in_the_onyx_style_only() {
         Shape::Glass,
         "the style counts under Glass only"
     );
+}
+
+#[test]
+fn enter_on_see_more_results_opens_explorer_and_closes_the_panel() {
+    const E: u32 = 18;
+    const DOWN: u32 = 108;
+    const ENTER: u32 = 28;
+    let mut config = crate::config::Config::default();
+    config.startmenu_style = crate::config::StartMenuStyle::Glass;
+    let mut h = crate::harness::Harness::with_config(config);
+    h.output("TEST-1", 1024, 768);
+    h.state.toggle_start_from_keys();
+    h.dispatch();
+    let tap = |h: &mut crate::harness::Harness, code| {
+        h.key(code, true);
+        h.key(code, false);
+    };
+    tap(&mut h, E);
+    for _ in 0..40 {
+        tap(&mut h, DOWN);
+    }
+    let v = h.state.start_panel.as_ref().expect("the panel is open");
+    assert_eq!(
+        v.model.lit(),
+        Some(Spot::SeeMore),
+        "Down ends on See more results"
+    );
+    crate::spawn::record();
+    tap(&mut h, ENTER);
+    assert_eq!(crate::spawn::recorded(), ["reprise-explorer"]);
+    assert!(h.state.start_panel.is_none(), "it closes the panel");
+}
+
+#[test]
+fn see_more_results_hands_explorer_the_query_without_control_characters_and_capped() {
+    assert_eq!(
+        see_more_argv("a\0b\nc"),
+        ["reprise-explorer", "--search", "--for", "abc"]
+    );
+    let long = "x".repeat(5000);
+    assert_eq!(see_more_argv(&long)[3].len(), 1024);
 }

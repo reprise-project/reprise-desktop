@@ -1171,7 +1171,7 @@ fn the_main_window_icon_is_the_shown_places() {
             select: Vec::new(),
             alone: None,
             connect: None,
-            search: false,
+            search: None,
             tabs: None,
         },
         inner: None,

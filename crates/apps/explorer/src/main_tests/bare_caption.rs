@@ -14,7 +14,7 @@ fn the_folder_window_asks_for_a_bare_caption_under_glass_only() {
             select: Vec::new(),
             alone: None,
             connect: None,
-            search: false,
+            search: None,
             tabs: None,
         },
         inner: Some(ex),

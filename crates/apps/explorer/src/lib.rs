@@ -1367,8 +1367,14 @@ impl Explorer {
         if let Some(uri) = connect {
             let _ = ex.connect_to(&uri, ctx);
         }
-        if search {
+        if let Some(text) = search {
             let _ = ex.search_focus();
+            if !text.is_empty() {
+                let _ = ex
+                    .search_field
+                    .key(reprisekit::textedit::EditKey::Insert(text));
+                let _ = ex.run_search(ctx);
+            }
         }
         ex
     }
@@ -3077,8 +3083,9 @@ struct Start {
     connect: Option<String>,
     /// The box that is the only window; the process ends with it.
     alone: Option<Alone>,
-    /// `--search`: the keyboard starts in the Search field.
-    search: bool,
+    /// `--search [--for TEXT]`: the keyboard starts in the Search field; with TEXT the field
+    /// holds it and the folder is searched for it.
+    search: Option<String>,
     /// `--tabs=`: the window's tabs at session restore, `place` the shown one's.
     tabs: Option<tabs::Restored>,
 }
@@ -3147,11 +3154,11 @@ fn add_to_zip_args(mut args: impl Iterator<Item = std::ffi::OsString>) -> Option
     })
 }
 
-/// `reprise-explorer [--search] [PLACE]`, `--select PATH...`, `--properties PATH...`,
+/// `reprise-explorer [--search [--for TEXT]] [PLACE]`, `--select PATH...`, `--properties PATH...`,
 /// `--open-with PATH`, `--new-shortcut DIR`, `--bin-properties` or one of [`Alone`]'s file jobs. PLACE is a
 /// folder's path, a place name or URI ([`Place::read_address`]), or a server address, which opens
 /// Computer and connects to it; a missing or unknown one is Home. `--search` puts the keyboard in
-/// the Search field. `--select` opens the folder the first absolute PATH sits in with it and the
+/// the Search field; `--for TEXT` searches PLACE for TEXT. `--select` opens the folder the first absolute PATH sits in with it and the
 /// others there selected, the first scrolled into view (Find Target's window). `--properties`
 /// shows the Properties sheet of the absolute PATHs alone, combined for two or more;
 /// `--open-with` shows the Open With chooser for PATH alone, `--new-shortcut` New > Shortcut's
@@ -3171,7 +3178,7 @@ fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Start {
             select: Vec::new(),
             connect: None,
             alone: None,
-            search: false,
+            search: None,
             tabs: Some(tabs),
         };
     }
@@ -3183,9 +3190,16 @@ fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Start {
         };
     }
     if first.as_deref() == Some("--search".as_ref()) {
+        let mut rest: std::collections::VecDeque<_> = args.collect();
+        let mut text = String::new();
+        if rest.front().is_some_and(|a| a == "--for") {
+            rest.pop_front();
+            let t = rest.pop_front().unwrap_or_default();
+            text = t.to_string_lossy().into_owned();
+        }
         return Start {
-            search: true,
-            ..parse_args(args)
+            search: Some(text),
+            ..parse_args(rest)
         };
     }
     if let Some(addr) = first
@@ -3199,7 +3213,7 @@ fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Start {
             select: Vec::new(),
             connect: Some(addr.uri()),
             alone: None,
-            search: false,
+            search: None,
             tabs: None,
         };
     }
@@ -3257,7 +3271,7 @@ fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Start {
             select: Vec::new(),
             connect: None,
             alone: Some(alone),
-            search: false,
+            search: None,
             tabs: None,
         };
     }
@@ -3292,7 +3306,7 @@ fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Start {
         select,
         connect: None,
         alone: None,
-        search: false,
+        search: None,
         tabs: None,
     }
 }

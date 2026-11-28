@@ -43,7 +43,7 @@ fn select_opens_the_folder_on_the_entry() {
             select: Vec::new(),
             alone: None,
             connect: None,
-            search: false,
+            search: None,
             tabs: None,
         }
     );
