@@ -136,6 +136,7 @@ impl State {
             urgent: false,
             activate_on_map: false,
             launch: None,
+            had_keyboard: false,
             layout: None,
             desktop: 0,
             sticky: false,
@@ -497,19 +498,22 @@ impl State {
             win.activate_on_map = activated;
         }
         match on_map {
-            OnMap::Locked => self.raise_children(w),
+            OnMap::Locked => {
+                self.place_behind_focus(w);
+                self.raise_children(w);
+            }
             OnMap::Elsewhere => {
                 // Its desktop's pager button asks for attention instead, unless a rule sent it
                 // there.
                 let ruled = want.as_ref().is_some_and(|x| x.desktop.is_some());
-                if !ruled {
+                if !ruled && !self.win(w).is_some_and(Window::is_note) {
                     self.ask_attention(w);
                 }
                 self.place_behind_focus(w);
             }
             OnMap::Focus => self.focus_window(w),
             OnMap::Behind => {
-                if flicker.is_none() {
+                if flicker.is_none() && !self.win(w).is_some_and(Window::is_note) {
                     self.ask_attention(w);
                 }
                 self.place_behind_focus(w);
@@ -697,6 +701,7 @@ impl State {
             return;
         };
         win.mapped = false;
+        win.had_keyboard = false;
         let tree = win.tree;
         self.scene.set_enabled(tree, false);
         crate::idle::inhibition_changed(self);

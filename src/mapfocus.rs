@@ -1,4 +1,4 @@
-//! Whether a toplevel takes the keyboard when it first maps: when it presents a trusted activation token, belongs to or is owned by the focused window's program, Reprise just started or clicked its program, follows its program's window that just left with the keyboard, is one of Reprise's own prompts (a Bluetooth device's included), or nothing has focus. Any other window maps behind the focused one, so a background program cannot pop up mid-typing and read the keys.
+//! Whether a toplevel takes the keyboard when it first maps: when it presents a trusted activation token, belongs to or is owned by the focused window's program, Reprise just started or clicked its program, follows its program's window that just left with the keyboard, is one of Reprise's own prompts (a Bluetooth device's included), or nothing has focus. A sticky note is the exception: it takes the keyboard only with a token or from the focused program, so one restored at login never holds it unasked. Any other window maps behind the focused one, so a background program cannot pop up mid-typing and read the keys.
 
 use crate::mutex::lock;
 use std::sync::Mutex;
@@ -104,6 +104,8 @@ pub struct Arrival<'a> {
     pub prompt: bool,
     /// Its program's window left with the keyboard a moment ago ([`Handover::hands_to`]).
     pub handed: bool,
+    /// A sticky note ([`NOTE_APP_ID`]): a launch alone does not focus it.
+    pub note: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -121,14 +123,18 @@ pub struct Holder {
 /// it shares its Wayland connection, or its process is the focused one's,
 /// descends from it or sits in the session it leads (a dialog, a second
 /// window, a program it started). A
-/// window the focused one owns takes it too, whichever program draws it.
+/// window the focused one owns takes it too, whichever program draws it. A sticky note takes it
+/// only by the user's act: a token, or a start from the focused program (its own note's +); an
+/// autostart restoring it, or nothing having focus, leaves the keyboard alone.
 pub fn takes_focus(new: &Arrival, focused: Option<Holder>) -> bool {
+    let by_hand = new.activated || new.handed;
     let Some(f) = focused else {
-        return true;
+        return by_hand || !new.note;
     };
     let same_client = new.client.is_some() && new.client == f.client;
     let descends = holds_focus(new.lineage, new.session, Some(f));
-    new.activated || new.launched || new.prompt || new.handed || same_client || descends || f.owns
+    let from_focused = same_client || descends || f.owns;
+    by_hand || from_focused || !new.note && (new.launched || new.prompt)
 }
 
 /// Whether the process `lineage` and `session` describe is the program `focused` holds the
@@ -338,6 +344,9 @@ fn runs_installed(pid: i32, program: &str) -> bool {
 /// In tests, the pid [`is_prompt_window`] takes for the installed reprise-bluetooth.
 #[cfg(test)]
 pub const TEST_BLUETOOTH_PID: i32 = i32::MAX - 2;
+
+/// The app id of Sticky Notes' windows.
+pub const NOTE_APP_ID: &str = "reprise.notes";
 
 /// The app id the portal's permission prompts and share picker draw under.
 pub const CONSENT_APP_ID: &str = "reprise.portal";
@@ -624,6 +633,40 @@ mod tests {
             ..Arrival::default()
         };
         assert!(takes_focus(&new, None), "expected focus");
+    }
+
+    #[test]
+    fn a_note_takes_focus_only_with_a_token_or_from_its_focused_program() {
+        let note = |n: Arrival<'static>| Arrival {
+            client: Some(OTHER),
+            lineage: STRANGER,
+            note: true,
+            ..n
+        };
+        assert!(
+            !takes_focus(&note(Arrival::default()), None),
+            "nobody focused"
+        );
+        let launched = note(Arrival {
+            launched: true,
+            ..Arrival::default()
+        });
+        assert!(!takes_focus(&launched, None), "an autostart's launch");
+        let activated = note(Arrival {
+            activated: true,
+            ..Arrival::default()
+        });
+        assert!(takes_focus(&activated, None), "a token");
+        let notes_focused = Some(Holder {
+            client: Some(OTHER),
+            ..Holder::default()
+        });
+        let plus = note(Arrival::default());
+        assert!(takes_focus(&plus, notes_focused), "its focused note's +");
+        assert!(
+            !takes_focus(&plus, editor_focused()),
+            "behind another program"
+        );
     }
 
     #[test]
