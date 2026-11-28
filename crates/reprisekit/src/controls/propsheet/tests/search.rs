@@ -141,6 +141,14 @@ fn the_search_field_draws_in_every_look() {
                 let field = l.search.expect("a list sheet's field");
                 let mut want = Canvas::new(w, h);
                 want.fill_rect(want.bounds(), theme.colors.button_face);
+                // Under a look with page inks the field stands on the side pane.
+                let paned = crate::look::widgets::page::inks(&p).is_some();
+                if paned {
+                    let fr = l.list.as_ref().unwrap().frame.scaled(sc);
+                    let bottom = l.page.scaled(sc).bottom();
+                    let pane = Rect::new(0, 0, fr.right() + 3 * sc, bottom);
+                    crate::look::widgets::page::draw_pane(&mut want, &p, pane);
+                }
                 let caret = Caret::new(s.search_focused, s.open().caret);
                 searchfield::draw(
                     &mut want,
@@ -169,11 +177,8 @@ fn the_search_field_draws_in_every_look() {
                 };
                 for y in f.bottom()..list.y {
                     for x in f.x..f.right() {
-                        assert_eq!(
-                            c.get(x, y),
-                            ground.argb(),
-                            "{i:?} x{sc}: the gap at ({x}, {y})"
-                        );
+                        let ground = if paned { want.get(x, y) } else { ground.argb() };
+                        assert_eq!(c.get(x, y), ground, "{i:?} x{sc}: the gap at ({x}, {y})");
                     }
                 }
                 let state = if typed { "typed" } else { "at rest" };

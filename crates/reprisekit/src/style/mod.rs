@@ -14,7 +14,7 @@ mod text;
 
 pub use looks::{
     BalloonLook, CaptionTabLook, DropList, DropShadow, FlyoutLook, GlassSpec, GroupLabel, MenuLook,
-    NotifyInks, NotifyLook, PageInks, PaneLook, PanelSpec, SQUIRCLE_ROUND, SelectionBox,
+    NotifyInks, NotifyLook, PANE_AT, PageInks, PaneLook, PanelSpec, SQUIRCLE_ROUND, SelectionBox,
     SheetShape, SheetSpec, TrackMarks, Well,
 };
 pub use part::{CHECK_STATES, Check, Layout, Part, PartImage, State};

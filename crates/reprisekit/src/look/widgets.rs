@@ -21,6 +21,7 @@ pub use crate::pointer::{Interaction, Lit};
 pub mod explorerbar;
 pub mod header;
 pub mod item;
+pub mod page;
 pub mod placesbar;
 pub mod rebar;
 pub mod statusbar;

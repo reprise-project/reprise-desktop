@@ -303,7 +303,14 @@ pub struct PageInks {
     pub list_frame: Color,
     pub band_rule: [Color; 5],
     pub band: Color,
+    /// A link in a page's side pane: a task, or a page of its window.
+    pub task: Color,
+    /// The side pane's ground, top to bottom at [`PANE_AT`].
+    pub pane: [Color; 4],
 }
+
+/// Where down the side pane each of [`PageInks::pane`] lies, as a fraction of its height.
+pub const PANE_AT: [f64; 4] = [0.0, 0.17, 0.6, 1.0];
 
 impl PageInks {
     pub const LIGHT: PageInks = PageInks {
@@ -321,6 +328,13 @@ impl PageInks {
             Color::rgb(0xF0, 0xF4, 0xFA),
         ],
         band: Color::rgb(0xF1, 0xF5, 0xFB),
+        task: Color::rgb(0x15, 0x1C, 0x55),
+        pane: [
+            Color::rgb(0xEE, 0xF3, 0xFA),
+            Color::rgb(0xDE, 0xE8, 0xF5),
+            Color::rgb(0xE7, 0xF0, 0xFB),
+            Color::rgb(0xE9, 0xF3, 0xFF),
+        ],
     };
 
     pub fn map(self, f: impl Fn(Color) -> Color) -> PageInks {
@@ -333,6 +347,8 @@ impl PageInks {
             list_frame: f(self.list_frame),
             band_rule: self.band_rule.map(&f),
             band: f(self.band),
+            task: f(self.task),
+            pane: self.pane.map(&f),
         }
     }
 }

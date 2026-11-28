@@ -19,7 +19,7 @@ use crate::look::widgets::{
     draw_button, draw_calc_key, draw_checkbox_state, draw_checkbox_state_disabled,
     draw_disabled_field, draw_disabled_label, draw_edit_field, draw_edit_text,
     draw_edit_text_dropping, draw_group_box, draw_link, draw_progress, draw_radio,
-    draw_radio_disabled, draw_trackbar, draw_well, group_label_ink,
+    draw_radio_disabled, draw_trackbar, draw_well, group_label_ink, page,
 };
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, EdgeStyle, Rect};
@@ -217,7 +217,10 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
                 let lx = r.x + (grow.len(10) - text.lead()) * s;
                 let lr = Rect::new(lx, r.y - grow.len(5) * s, lw, grow.len(LINE_H) * s);
                 let lr = text.ink_box(lr, label, false, px, c.scale());
-                draw_group_box(c, text, p, r, lr, label, px);
+                match page::inks(p).filter(|_| form.sections) {
+                    Some(inks) => page::draw_section(c, text, p, &inks, r, lr, label, px),
+                    None => draw_group_box(c, text, p, r, lr, label, px),
+                }
             }
             Control::Separator if form.under_rule(p, placed) => {}
             Control::Separator => c.etched_divider_t(r.x, r.right() - s, r.y, cs, s),
@@ -389,11 +392,19 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
                     None => draw_button(c, text, p, r, label, ring, ptr, *enabled, cue, px),
                 }
             }
-            Control::Link { label, enabled } => {
+            Control::Link {
+                label,
+                enabled,
+                task,
+            } => {
                 let r = at_ink(r);
                 let shown = text.ellipsize(label, r.width, false, px);
                 let r = text.ink_box(r, &shown, false, px, c.scale());
-                if *enabled {
+                if let Some(inks) = page::inks(p) {
+                    let hot = *enabled && form.pointer.of((i, Light::Body)) != Interaction::Idle;
+                    let ink = page::link_ink(&inks, *task, *enabled, hot, cs.gray_text);
+                    page::draw_link(c, text, s, r, &shown, ink, hot, px);
+                } else if *enabled {
                     draw_link(c, text, p, r, &shown, true, px);
                 } else {
                     text.draw(c, r, &shown, false, cs.gray_text, Align::Left, px);

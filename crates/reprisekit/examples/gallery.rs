@@ -125,8 +125,8 @@ use popups::{
     render_popups_text_size, render_preview_media, write_volume_popups,
 };
 use sheets::{
-    render_customize_page, render_list_sheet_links, render_list_sheet_search, render_list_sheets,
-    render_long_list_sheets, render_tray_customize,
+    render_customize_page, render_glass_settings_page, render_list_sheet_links,
+    render_list_sheet_search, render_list_sheets, render_long_list_sheets, render_tray_customize,
 };
 use start::{
     render_blue_start_menus, render_blue_start_panel, render_onyx_start_panel, render_start_panel,
@@ -421,6 +421,10 @@ fn write_scale(n: i32) {
     write_preview(
         || render_list_sheet_search(n.max(1)),
         &format!("reprisekit-gallery-list-sheet-search@{}.png", n.max(1)),
+    );
+    write_preview(
+        || render_glass_settings_page(n.max(1)),
+        &format!("reprisekit-gallery-glass-settings-page@{}.png", n.max(1)),
     );
     write_preview(
         || render_start_panel_dark(n.max(1)),
@@ -873,6 +877,10 @@ fn write_pages(with_blue: bool, names: &[Option<&str>]) {
         write_preview(
             || render_list_sheet_search(1),
             "reprisekit-gallery-list-sheet-search.png",
+        );
+        write_preview(
+            || render_glass_settings_page(1),
+            "reprisekit-gallery-glass-settings-page.png",
         );
         write_preview(
             render_long_list_sheets,

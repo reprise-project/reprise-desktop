@@ -166,6 +166,17 @@ impl Item {
         let link = Control::Link {
             label: label.into(),
             enabled: true,
+            task: false,
+        };
+        Item::new(id, Rect::new(x, y, w, LINE_H), link)
+    }
+
+    /// A link to a task, for a page's side pane ([`crate::look::widgets::page::draw_pane`]).
+    pub fn task_at(id: &'static str, x: i32, y: i32, w: i32, label: &str) -> Item {
+        let link = Control::Link {
+            label: label.into(),
+            enabled: true,
+            task: true,
         };
         Item::new(id, Rect::new(x, y, w, LINE_H), link)
     }

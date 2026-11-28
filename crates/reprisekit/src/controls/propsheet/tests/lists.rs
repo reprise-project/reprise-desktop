@@ -428,15 +428,15 @@ fn a_press_on_a_row_opens_its_page_and_focuses_the_list() {
     assert_eq!(s.tabs.hot, None);
 }
 
-/// In each look: the list exactly as `pagelist::draw` draws it at the
-/// sheet's layout, the open page's name over the page in the look's
-/// group label ink, the page's edges as `draw_page` draws them with no
-/// tab over the top edge, and on Classic OK's black default ring.
+/// In each look without page inks (Glass's settings page is `page.rs`'s): the list exactly as
+/// `pagelist::draw` draws it at the sheet's layout, the open page's name over the page in the
+/// look's group label ink, the page's edges as `draw_page` draws them with no tab over the top
+/// edge, and on Classic OK's black default ring.
 #[test]
 fn a_list_sheet_draws_in_every_look() {
     use crate::interface::Interface;
     use crate::look::widgets::group_label_ink;
-    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+    for i in [Interface::Classic, Interface::Blue] {
         let theme = crate::interfaces::theme_for(i);
         let text = TextRenderer::load(&theme.fonts);
         let (p, px) = (theme.paint(), theme.fonts.size_px);

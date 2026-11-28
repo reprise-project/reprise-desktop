@@ -120,11 +120,13 @@ pub enum Control {
         enabled: bool,
         default: bool,
     },
-    /// A link: its label in the look's link ink, underlined. Enter, Space and a click report
-    /// `Pressed`.
+    /// A link: its label in the look's link ink, underlined (under a look with page inks, only
+    /// under the pointer). Enter, Space and a click report `Pressed`.
     Link {
         label: String,
         enabled: bool,
+        /// A task in a page's side pane, in the pane's link ink ([`Item::task_at`]).
+        task: bool,
     },
     /// A bitmap blitted at the rect's top-left inside a sunken frame
     /// `frame` px thick (0 for none).
@@ -251,6 +253,9 @@ pub struct Form {
     /// as wide as the band, draws in the window colour, and the rule along the band's top takes
     /// the place of a separator in the band.
     pub band: Option<Rect>,
+    /// A settings page's form: under a look with page inks
+    /// ([`crate::look::widgets::page`]) a group box draws as a section, its label over a rule.
+    pub sections: bool,
     tip: LabelTip,
     rendered: Rendered,
     /// A host shows the open combo list or colour popup on a popup ([`Hosted`](crate::controls::hosted::Hosted)): `draw` leaves
@@ -517,6 +522,7 @@ impl Form {
             origin: (0, 0),
             view: None,
             band: None,
+            sections: false,
             tip: LabelTip::default(),
             rendered: Rendered::default(),
             hosted: false,
