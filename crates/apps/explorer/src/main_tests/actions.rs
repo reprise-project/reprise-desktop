@@ -18,7 +18,8 @@ fn a_search_with_no_tool_says_what_it_needs_in_the_status_bar() {
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.search_run = |_, _| None;
     ex.run(Command::SearchFocus, &mut ctx);
-    ex.search_field
+    ex.navrow
+        .search
         .key(reprisekit::textedit::EditKey::Insert("report".into()));
     press(&mut ex, keysym::RETURN, &mut ctx);
     assert!(ex.items.is_empty());
@@ -47,7 +48,7 @@ fn search_for_text_opens_its_folder_searched_for_it() {
     };
     let ex = Explorer::open(start, |d| d.is_dir(), build, &mut ctx);
     assert_eq!(ex.place, Place::Folder(dir.path().to_path_buf()));
-    assert_eq!(ex.search_field.text(), "report");
+    assert_eq!(ex.navrow.search.text(), "report");
     let names: Vec<&str> = ex.items.iter().map(|it| it.name.as_str()).collect();
     assert_eq!(names, ["report.txt"]);
     assert_eq!(ex.focus, Focus::View, "the results take the keyboard");
@@ -74,7 +75,8 @@ fn a_search_lists_matches_below_the_folder_until_escape_or_a_navigation() {
 
     ex.run(Command::SearchFocus, &mut ctx);
     assert_eq!(ex.focus, Focus::Search);
-    ex.search_field
+    ex.navrow
+        .search
         .key(reprisekit::textedit::EditKey::Insert("report".into()));
     press(&mut ex, keysym::RETURN, &mut ctx);
     assert_eq!(names(&ex), ["Report-old.md", "report.txt"]);
@@ -94,10 +96,11 @@ fn a_search_lists_matches_below_the_folder_until_escape_or_a_navigation() {
     assert_eq!(ex.search.caption(&[]), None);
     assert_eq!(names(&ex), ["Report-old.md", "a", "other.txt"]);
     assert_eq!(ex.sv.fields, shellview::details_fields());
-    assert_eq!(ex.search_field.text(), "", "leaving the search clears it");
+    assert_eq!(ex.navrow.search.text(), "", "leaving the search clears it");
 
     ex.run(Command::SearchFocus, &mut ctx);
-    ex.search_field
+    ex.navrow
+        .search
         .key(reprisekit::textedit::EditKey::Insert("report".into()));
     press(&mut ex, keysym::RETURN, &mut ctx);
     assert_eq!(names(&ex).len(), 2);
@@ -158,7 +161,8 @@ fn escape_in_the_search_field_clears_the_query_and_the_search_then_leaves_the_fi
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.search_run = find_search;
     ex.run(Command::SearchFocus, &mut ctx);
-    ex.search_field
+    ex.navrow
+        .search
         .key(reprisekit::textedit::EditKey::Insert("report".into()));
     press(&mut ex, keysym::RETURN, &mut ctx);
     ex.follow_search_text(std::time::Instant::now(), &mut ctx);
@@ -167,7 +171,7 @@ fn escape_in_the_search_field_clears_the_query_and_the_search_then_leaves_the_fi
 
     press(&mut ex, keysym::ESCAPE, &mut ctx);
     ex.follow_search_text(std::time::Instant::now(), &mut ctx);
-    assert_eq!(ex.search_field.text(), "");
+    assert_eq!(ex.navrow.search.text(), "");
     assert_eq!(
         ex.focus,
         Focus::Search,
@@ -195,7 +199,8 @@ fn emptying_the_search_field_over_results_returns_to_the_folder_searched() {
     let mut ex = test_explorer(place.clone(), &mut ctx);
     ex.search_run = find_search;
     ex.run(Command::SearchFocus, &mut ctx);
-    ex.search_field
+    ex.navrow
+        .search
         .key(reprisekit::textedit::EditKey::Insert("report".into()));
     press(&mut ex, keysym::RETURN, &mut ctx);
     ex.follow_search_text(std::time::Instant::now(), &mut ctx);
@@ -203,7 +208,7 @@ fn emptying_the_search_field_over_results_returns_to_the_folder_searched() {
 
     ex.run(Command::SearchFocus, &mut ctx);
     press(&mut ex, keysym::BACKSPACE, &mut ctx);
-    assert_eq!(ex.search_field.text(), "");
+    assert_eq!(ex.navrow.search.text(), "");
     ex.follow_search_text(std::time::Instant::now(), &mut ctx);
     assert_eq!(ex.search.caption(&[]), None, "the search is over");
     assert_eq!(ex.place, place);
@@ -224,7 +229,8 @@ fn back_over_search_results_returns_to_the_folder_searched() {
     ex.search_run = find_search;
     assert!(!back_on(&ex));
     ex.run(Command::SearchFocus, &mut ctx);
-    ex.search_field
+    ex.navrow
+        .search
         .key(reprisekit::textedit::EditKey::Insert("report".into()));
     press(&mut ex, keysym::RETURN, &mut ctx);
     assert_eq!(ex.items.len(), 1);
@@ -234,12 +240,13 @@ fn back_over_search_results_returns_to_the_folder_searched() {
     assert_eq!(ex.search.caption(&[]), None);
     assert_eq!(ex.place, Place::Folder(dir.path().to_path_buf()));
     assert_eq!(ex.items.len(), 1, "the folder's own listing: sub");
-    assert_eq!(ex.search_field.text(), "");
+    assert_eq!(ex.navrow.search.text(), "");
     assert!(!back_on(&ex), "no history before the folder");
 
     ex.run(Command::GoTo(Place::Folder(sub.clone())), &mut ctx);
     ex.run(Command::SearchFocus, &mut ctx);
-    ex.search_field
+    ex.navrow
+        .search
         .key(reprisekit::textedit::EditKey::Insert("report".into()));
     press(&mut ex, keysym::RETURN, &mut ctx);
     ex.run(Command::Back, &mut ctx);
@@ -263,7 +270,8 @@ fn backs_drop_over_search_results_with_no_history_offers_the_folder_searched() {
     ex.search_run = find_search;
     assert_eq!(ex.back_rows(), [], "no results and no history");
     ex.run(Command::SearchFocus, &mut ctx);
-    ex.search_field
+    ex.navrow
+        .search
         .key(reprisekit::textedit::EditKey::Insert("report".into()));
     press(&mut ex, keysym::RETURN, &mut ctx);
     assert_eq!(ex.items.len(), 1);
@@ -290,7 +298,8 @@ fn backs_drop_over_search_results_puts_the_folder_searched_above_the_history() {
     ex.run(Command::GoTo(places[1].clone()), &mut ctx);
     ex.run(Command::GoTo(places[2].clone()), &mut ctx);
     ex.run(Command::SearchFocus, &mut ctx);
-    ex.search_field
+    ex.navrow
+        .search
         .key(reprisekit::textedit::EditKey::Insert("report".into()));
     press(&mut ex, keysym::RETURN, &mut ctx);
     assert!(ex.search.caption(&[]).is_some());
@@ -311,8 +320,9 @@ fn backs_drop_over_search_results_puts_the_folder_searched_above_the_history() {
 
 fn search_for(ex: &mut Explorer, text: &str, ctx: &mut Ctx) {
     ex.run(Command::SearchFocus, ctx);
-    ex.search_field.clear();
-    ex.search_field
+    ex.navrow.search.clear();
+    ex.navrow
+        .search
         .key(reprisekit::textedit::EditKey::Insert(text.into()));
     press(ex, keysym::RETURN, ctx);
     assert!(ex.search.caption(&[]).is_some(), "results for {text} shown");
@@ -333,7 +343,7 @@ fn every_navigation_from_search_results_empties_the_search_field() {
     let ended = |ex: &Explorer, place: &Place, how: &str| {
         assert_eq!(ex.search.caption(&[]), None, "{how} ends the search");
         assert_eq!(&ex.place, place, "{how} lands in its folder");
-        assert_eq!(ex.search_field.text(), "", "{how} empties the field");
+        assert_eq!(ex.navrow.search.text(), "", "{how} empties the field");
     };
 
     search_for(&mut ex, "report", &mut ctx);
@@ -376,7 +386,7 @@ fn a_refresh_over_search_results_searches_again_and_keeps_the_field() {
     ex.run(Command::Refresh, &mut ctx);
     assert!(ex.search.caption(&[]).is_some(), "the results stay");
     assert_eq!(ex.items.len(), 2, "the new match is found");
-    assert_eq!(ex.search_field.text(), "report");
+    assert_eq!(ex.navrow.search.text(), "report");
 }
 
 /// Search results list several folders: renaming a hit to a name another folder's hit wears is
@@ -393,7 +403,8 @@ fn a_hit_renamed_to_another_folders_hits_name_is_not_refused() {
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.search_run = find_search;
     ex.run(Command::SearchFocus, &mut ctx);
-    ex.search_field
+    ex.navrow
+        .search
         .key(reprisekit::textedit::EditKey::Insert(".txt".into()));
     press(&mut ex, keysym::RETURN, &mut ctx);
     let x = ex

@@ -241,7 +241,7 @@ impl Explorer {
     /// waits for Enter, and emptying the field ends it. The listing's reply, and whether a tick
     /// is wanted.
     pub(crate) fn follow_search_text(&mut self, now: Instant, ctx: &mut Ctx) -> (Reply, bool) {
-        let text = self.search_field.text().trim();
+        let text = self.navrow.search.text().trim();
         if text != self.narrow.seen {
             let after = if text.is_empty() {
                 Duration::ZERO
@@ -289,14 +289,14 @@ impl Explorer {
     /// Ctrl+F and F3: the keyboard goes to the Search field, its text selected.
     pub(crate) fn search_focus(&mut self) -> Reply {
         self.focus = Focus::Search;
-        self.search_field.focus();
+        self.navrow.search.focus();
         Reply::redraw()
     }
 
     /// Enter in the Search field: searches the folder shown for the field's text; an answer
     /// later than the listing wait lands on a wake ([`Explorer::take_search`]).
     pub(crate) fn run_search(&mut self, ctx: &mut Ctx) -> Reply {
-        let text = self.search_field.text().to_string();
+        let text = self.navrow.search.text().to_string();
         let reply = self.search_for(&text, ctx);
         if self.search.running() || self.search.shown().is_some() {
             self.focus = Focus::View;
@@ -407,7 +407,7 @@ impl Explorer {
             return None;
         }
         self.search_job = None;
-        self.search_field.clear();
+        self.navrow.search.clear();
         Some(match shown {
             true => self.refresh(ctx),
             false => Reply::redraw(),
@@ -446,7 +446,7 @@ impl Explorer {
     /// The no-match note's button `i` goes to its place and searches it for the field's text
     /// once the place's listing lands.
     fn search_again_in(&mut self, i: usize, ctx: &mut Ctx) -> Reply {
-        let text = self.search_field.text().trim().to_string();
+        let text = self.navrow.search.text().trim().to_string();
         let Some(place) = again_places()
             .into_iter()
             .nth(i)
@@ -468,8 +468,9 @@ impl Explorer {
         if place != self.place {
             return None;
         }
-        self.search_field.clear();
-        self.search_field
+        self.navrow.search.clear();
+        self.navrow
+            .search
             .key(reprisekit::textedit::EditKey::Insert(text));
         Some(self.run_search(ctx))
     }

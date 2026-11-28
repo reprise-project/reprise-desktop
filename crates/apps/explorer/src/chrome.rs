@@ -174,7 +174,7 @@ impl Explorer {
             &self.place,
             ctx.theme.text,
         );
-        self.crumbs.edit.combo.icon = self.address.combo.icon.clone();
+        self.navrow.crumbs.edit.combo.icon = self.address.combo.icon.clone();
         self.address.go_icon = self.go_icon(ctx);
         let px = crate::fileops::menu_icon_px(&ctx.theme);
         self.favorite_icons = [&["folder"][..], &["folder-remote", "network-server"]]
@@ -268,7 +268,10 @@ impl Explorer {
                 toolbar::Item::Separator => {}
             }
         }
-        (self.nav.can_back, self.nav.can_forward) = (back, fwd);
+        (
+            self.navrow.buttons.can_back,
+            self.navrow.buttons.can_forward,
+        ) = (back, fwd);
         self.sync_details(ctx);
         self.cmdbar.pane_shown = self.settings.preview_pane;
         self.sync_pane(ctx);
@@ -650,8 +653,10 @@ impl Explorer {
         let places = crumb_places(&self.place, &self.drive_mounts);
         let px = crate::fileops::menu_icon_px(&ctx.theme);
         let mut m = Worn::new();
-        let n = folded.min(self.crumbs.crumbs.len()).min(places.len());
-        for (c, place) in self.crumbs.crumbs[..n].iter().zip(&places).rev() {
+        let n = folded
+            .min(self.navrow.crumbs.crumbs.len())
+            .min(places.len());
+        for (c, place) in self.navrow.crumbs.crumbs[..n].iter().zip(&places).rev() {
             let names = self.place_icon_names(place);
             let item = MenuItem::entry(c.label.clone());
             m.row(

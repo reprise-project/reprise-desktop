@@ -26,7 +26,7 @@ fn click(ex: &mut Explorer, x: i32, y: i32, ctx: &mut Ctx) {
 fn crumb_at(ex: &Explorer, i: usize, ctx: &Ctx) -> (i32, i32) {
     let sl = shell(ex, ctx);
     let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
-    let bl = breadcrumb::layout(&ex.crumbs, sl.address, &ctx.text, px, &cm);
+    let bl = breadcrumb::layout(&ex.navrow.crumbs, sl.address, &ctx.text, px, &cm);
     let seg = bl.segments.iter().find(|s| s.crumb == i).expect("shown");
     (
         seg.button.x + seg.button.width / 2,
@@ -35,7 +35,12 @@ fn crumb_at(ex: &Explorer, i: usize, ctx: &Ctx) -> (i32, i32) {
 }
 
 fn labels(ex: &Explorer) -> Vec<&str> {
-    ex.crumbs.crumbs.iter().map(|c| c.label.as_str()).collect()
+    ex.navrow
+        .crumbs
+        .crumbs
+        .iter()
+        .map(|c| c.label.as_str())
+        .collect()
 }
 
 /// A folder `Documents` with report.txt and other.txt, Explorer in it under Glass light and
@@ -54,7 +59,8 @@ fn searching_docs() -> (tempfile::TempDir, Explorer, Ctx) {
         find.arg(&q.root);
         Some(reprisefs::search::collect(find, q, cancel))
     };
-    ex.search_field
+    ex.navrow
+        .search
         .key(reprisekit::textedit::EditKey::Insert("report".into()));
     ex.focus = Focus::Search;
     ex.event(MAIN, Event::Key(key(keysym::RETURN, None, false)), &mut ctx);
@@ -66,7 +72,10 @@ fn searching_docs() -> (tempfile::TempDir, Explorer, Ctx) {
 fn a_search_shows_one_segment_behind_the_magnifier_and_back_leaves_it() {
     let (dir, mut ex, mut ctx) = searching_docs();
     assert_eq!(labels(&ex), ["Search results in Documents"]);
-    assert!(ex.crumbs.searching, "the magnifier for the folder's icon");
+    assert!(
+        ex.navrow.crumbs.searching,
+        "the magnifier for the folder's icon"
+    );
     assert_eq!(
         ex.search.caption(&[]).as_deref(),
         Some("Search results in Documents"),
@@ -82,7 +91,7 @@ fn a_search_shows_one_segment_behind_the_magnifier_and_back_leaves_it() {
     assert_eq!(ex.search.caption(&[]), None, "Back leaves the search");
     assert_eq!(ex.items.len(), 2, "the folder is back");
     assert_eq!(ex.place, Place::Folder(dir.path().join("Documents")));
-    assert!(!ex.crumbs.searching);
+    assert!(!ex.navrow.crumbs.searching);
     assert_eq!(
         labels(&ex).last(),
         Some(&"Documents"),
@@ -96,7 +105,7 @@ fn alt_up_and_a_subfolder_leave_the_search() {
     ex.event(MAIN, Event::Key(key(keysym::UP, None, true)), &mut ctx);
     assert_eq!(ex.place, Place::Folder(dir.path().to_path_buf()));
     assert!(ex.search.asked().is_none());
-    assert!(!ex.crumbs.searching);
+    assert!(!ex.navrow.crumbs.searching);
     assert_ne!(labels(&ex), ["Search results in Documents"]);
 
     let (dir, mut ex, mut ctx) = searching_docs();
@@ -115,11 +124,11 @@ fn escape_in_the_search_box_leaves_the_search() {
     ex.focus = Focus::Search;
     let esc = || Event::Key(key(keysym::ESCAPE, None, false));
     ex.event(MAIN, esc(), &mut ctx);
-    assert_eq!(ex.search_field.text(), "", "the first empties the box");
+    assert_eq!(ex.navrow.search.text(), "", "the first empties the box");
     ex.event(MAIN, esc(), &mut ctx);
     assert!(ex.search.asked().is_none(), "the second leaves the search");
     assert_eq!(ex.items.len(), 2);
-    assert!(!ex.crumbs.searching);
+    assert!(!ex.navrow.crumbs.searching);
     assert_eq!(labels(&ex).last(), Some(&"Documents"));
 }
 
@@ -132,7 +141,7 @@ fn enter_on_the_unchanged_address_leaves_the_search() {
     assert_eq!(ex.place, Place::Folder(dir.path().join("Documents")));
     assert!(ex.search.asked().is_none(), "the folder listed again");
     assert_eq!(ex.items.len(), 2);
-    assert!(!ex.crumbs.searching);
+    assert!(!ex.navrow.crumbs.searching);
 }
 
 #[test]
@@ -148,12 +157,12 @@ fn the_search_crumb_pins_light_and_dark_at_scale_1_and_2() {
         ex.search.start(&Place::Folder(docs), "notes", false);
         ex.sync_search_crumb();
         let look = if dark { "dark" } else { "light" };
-        let n = ex.crumbs.crumbs.len();
+        let n = ex.navrow.crumbs.crumbs.len();
         for (state, hot) in [
             ("rest", None),
             ("hot", Some(breadcrumb::Part::Segment(n - 1))),
         ] {
-            ex.crumbs.hot = hot;
+            ex.navrow.crumbs.hot = hot;
             let r = shell(&ex, &ctx).address;
             for s in [1, 2] {
                 let mut c = Canvas::with_scale(792, 573, s);
@@ -173,7 +182,7 @@ fn the_search_crumbs_chevron_lists_the_searched_folders_subfolders() {
     std::fs::create_dir(dir.path().join("Beside")).expect("mkdir");
     let sl = shell(&ex, &ctx);
     let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
-    let bl = breadcrumb::layout(&ex.crumbs, sl.address, &ctx.text, px, &cm);
+    let bl = breadcrumb::layout(&ex.navrow.crumbs, sl.address, &ctx.text, px, &cm);
     let chevron = bl.segments[0].chevron;
     let (x, y) = (
         chevron.x + chevron.width / 2,

@@ -648,7 +648,8 @@ fn a_narrowing_miss_over_a_locked_zip_searches_again_from_the_root() {
     ex.go(Place::Archive(zip, PathBuf::new()), &mut ctx);
     ex.dialog_event(Event::Key(key_in(keysym::ESCAPE)), &mut ctx);
     ex.search_focus();
-    ex.search_field
+    ex.navrow
+        .search
         .key(reprisekit::textedit::EditKey::Insert("abc".into()));
     let t0 = std::time::Instant::now();
     ex.follow_search_text(t0, &mut ctx);

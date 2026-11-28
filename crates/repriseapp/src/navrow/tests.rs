@@ -1,0 +1,221 @@
+use super::*;
+use crate::{Mods, Waker};
+use reprisekit::interface::Interface;
+use reprisekit::text::TextRenderer;
+use reprisekit::textedit::EditKey;
+use std::rc::Rc;
+
+const ME: &str = "reprise-network.desktop";
+
+fn ctx() -> Ctx {
+    let theme = reprisekit::interfaces::theme_for(Interface::Glass);
+    Ctx {
+        text: Rc::new(TextRenderer::load(&theme.fonts)),
+        theme,
+        icons: reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
+            "test",
+            &[],
+        )),
+        caret_on: true,
+        size: (792, 400),
+        maximized: false,
+        origin: (0, 0),
+        wake: Waker::noop(),
+        heads: Default::default(),
+        want_tick: Default::default(),
+        output_size: None,
+        at_pick: false,
+        text_size: 100,
+    }
+}
+
+fn nav() -> Nav {
+    let mut n = Nav::default();
+    assert!(panel::set_place(&mut n, ME, None));
+    n
+}
+
+fn key_with(sym: u32, mods: Mods, utf8: Option<&str>) -> KeyInput {
+    KeyInput {
+        sym,
+        utf8: utf8.map(str::to_string),
+        mods,
+        edit: reprisekit::textedit::key_for(sym, mods.ctrl, mods.shift, utf8),
+    }
+}
+
+fn key(sym: u32) -> KeyInput {
+    key_with(sym, Mods::default(), None)
+}
+
+fn typed(ch: char) -> KeyInput {
+    let s = ch.to_string();
+    let mut k = key_with(ch as u32, Mods::default(), Some(&s));
+    k.edit = Some(EditKey::Insert(s));
+    k
+}
+
+fn alt(sym: u32) -> KeyInput {
+    let mods = Mods {
+        alt: true,
+        ..Mods::default()
+    };
+    key_with(sym, mods, None)
+}
+
+fn ctrl(ch: char) -> KeyInput {
+    let mods = Mods {
+        ctrl: true,
+        ..Mods::default()
+    };
+    key_with(ch as u32, mods, None)
+}
+
+#[test]
+fn alt_d_and_f4_edit_the_address_and_esc_goes_back_to_the_crumbs() {
+    for k in [alt('d' as u32), key(keysym::F4)] {
+        let mut n = nav();
+        assert_eq!(n.key(&k), Some(Out::Redraw));
+        assert_eq!(n.focus(), Some(Focus::Address));
+        assert!(n.row.crumbs.editing());
+        assert_eq!(n.key(&key(keysym::ESCAPE)), Some(Out::Leave));
+        assert_eq!(n.focus(), None);
+        assert!(!n.row.crumbs.editing());
+    }
+}
+
+#[test]
+fn enter_in_the_address_goes_to_the_typed_text() {
+    let mut n = nav();
+    n.key(&alt('d' as u32));
+    for ch in "printers".chars() {
+        n.key(&typed(ch));
+    }
+    let Some(Out::Go(t)) = n.key(&key(keysym::RETURN)) else {
+        panic!("Enter goes");
+    };
+    assert_eq!(t, "printers");
+    assert_eq!(n.focus(), None);
+    assert_eq!(
+        panel::typed(&t),
+        Some(panel::Target::Program("reprise-printers.desktop"))
+    );
+}
+
+#[test]
+fn ctrl_e_and_ctrl_f_take_the_search_and_esc_empties_it_then_leaves() {
+    for k in [ctrl('e'), ctrl('f')] {
+        let mut n = nav();
+        n.key(&k);
+        assert_eq!(n.focus(), Some(Focus::Search));
+        assert_eq!(n.key(&typed('w')), Some(Out::Search));
+        assert_eq!(n.row.search.text(), "w");
+        assert_eq!(n.key(&key(keysym::ESCAPE)), Some(Out::Search), "empties");
+        assert_eq!(n.row.search.text(), "");
+        assert_eq!(n.key(&key(keysym::ESCAPE)), Some(Out::Leave), "then leaves");
+        assert_eq!(n.focus(), None);
+    }
+}
+
+#[test]
+fn alt_up_goes_to_the_heading_and_greyed_back_and_forward_do_nothing() {
+    let mut n = nav();
+    let Some(Out::Go(t)) = n.key(&alt(keysym::UP)) else {
+        panic!("Alt+Up goes up");
+    };
+    assert_eq!(t, "heading:Network");
+    assert_eq!(n.key(&alt(keysym::LEFT)), Some(Out::None));
+    assert_eq!(n.key(&alt(keysym::RIGHT)), Some(Out::None));
+}
+
+#[test]
+fn tab_walks_the_address_then_the_search_then_leaves_the_row() {
+    let mut n = nav();
+    assert!(n.tab(false));
+    assert_eq!(n.focus(), Some(Focus::Address));
+    assert_eq!(n.key(&key(keysym::TAB)), Some(Out::Redraw));
+    assert_eq!(n.focus(), Some(Focus::Search));
+    assert!(!n.row.crumbs.editing(), "the crumbs come back");
+    assert_eq!(n.key(&key(keysym::TAB)), None, "Tab leaves the row");
+    assert_eq!(n.focus(), None);
+    assert!(n.tab(true), "Shift+Tab comes in at the search");
+    assert_eq!(n.focus(), Some(Focus::Search));
+}
+
+#[test]
+fn a_crumb_click_goes_and_a_chevron_asks_for_its_menu() {
+    let ctx = ctx();
+    let mut n = nav();
+    let l = n.layout(&ctx);
+    let bl = n.crumbs_layout(&l, &ctx);
+    let seg = bl.segments[0].button;
+    let (x, y) = (seg.x + seg.width / 2, seg.y + seg.height / 2);
+    let press = PointerInput::Press {
+        x,
+        y,
+        button: BTN_LEFT,
+        time: 0,
+        mods: Mods::default(),
+    };
+    let release = PointerInput::Release {
+        x,
+        y,
+        button: BTN_LEFT,
+        mods: Mods::default(),
+    };
+    assert_eq!(n.pointer(&press, &l, &ctx).0, Some(Out::Redraw));
+    let go = Some(Out::Go("settings".into()));
+    assert_eq!(n.pointer(&release, &l, &ctx).0, go);
+    let chev = bl.segments[1].chevron;
+    let press = PointerInput::Press {
+        x: chev.x + chev.width / 2,
+        y,
+        button: BTN_LEFT,
+        time: 0,
+        mods: Mods::default(),
+    };
+    assert_eq!(
+        n.pointer(&press, &l, &ctx).0,
+        Some(Out::Menu(Menu::Chevron(1), chev))
+    );
+    n.menu_closed();
+    assert_eq!(n.row.crumbs.open_menu, None);
+}
+
+#[test]
+fn a_press_on_the_place_icon_edits_and_a_press_off_the_row_ends_the_edit() {
+    let ctx = ctx();
+    let mut n = nav();
+    let l = n.layout(&ctx);
+    let icon = n.crumbs_layout(&l, &ctx).icon;
+    let at = |x, y| PointerInput::Press {
+        x,
+        y,
+        button: BTN_LEFT,
+        time: 0,
+        mods: Mods::default(),
+    };
+    n.pointer(&at(icon.x + 2, icon.y + 2), &l, &ctx);
+    assert_eq!(n.focus(), Some(Focus::Address));
+    let (out, relit) = n.pointer(&at(20, 200), &l, &ctx);
+    assert_eq!((out, relit), (None, true));
+    assert_eq!(n.focus(), None);
+    assert!(!n.row.crumbs.editing());
+}
+
+#[test]
+fn access_hands_the_keyboard_node_of_the_part_with_it() {
+    let ctx = ctx();
+    let mut n = nav();
+    let l = n.layout(&ctx);
+    let mut t = Tree::window("Network Connections", ctx.size);
+    let root = reprisekit::access::ROOT;
+    assert_eq!(n.access(&l, &mut t, root, &ctx), None);
+    n.set_focus(Some(Focus::Search));
+    let mut t = Tree::window("Network Connections", ctx.size);
+    let id = n.access(&l, &mut t, root, &ctx).expect("the search has it");
+    assert_eq!(
+        t.get(id).map(|n| n.role()),
+        Some(reprisekit::access::accesskit::Role::TextInput)
+    );
+}

@@ -279,7 +279,7 @@ impl Explorer {
             && searchfield::hit(f, x, y)
         {
             self.focus = Focus::Search;
-            self.search_field.click(f, x, &ctx.text, px, 1);
+            self.navrow.search.click(f, x, &ctx.text, px, 1);
             return Reply::redraw();
         }
 

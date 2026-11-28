@@ -104,3 +104,6 @@ unlock-title = Unlock Drive
 unlock-message = '{ $name }' is encrypted. Type its passphrase to unlock it.
 unlock-label = &Passphrase:
 unlock-wrong = The passphrase is not correct.
+
+## A window's nav row under a Settings heading: its first crumb, which opens Settings
+navrow-control-panel = Control Panel
