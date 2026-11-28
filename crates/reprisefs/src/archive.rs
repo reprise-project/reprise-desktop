@@ -380,12 +380,12 @@ fn mtree_line(line: &[u8]) -> Option<(Vec<u8>, i64)> {
 }
 
 /// [`list`], and the count of every entry the archive holds, links and others `list` leaves out
-/// included, each of which with a path is handed to `left_out`; their names count towards the
-/// listing's most.
+/// included, each of which is handed to `left_out` with its path, None for a name that leaves
+/// the folder; their names count towards the listing's most.
 pub(crate) fn list_counting(
     archive: &Path,
     m: &Meter,
-    left_out: &mut dyn FnMut(&Path),
+    left_out: &mut dyn FnMut(Option<&Path>),
 ) -> Result<(Vec<Entry>, u64), String> {
     if zip_encrypted(archive) {
         return Err(tr!("archive-locked"));
@@ -397,7 +397,7 @@ fn list_within(
     archive: &Path,
     m: &Meter,
     most_names: usize,
-    left_out: &mut dyn FnMut(&Path),
+    left_out: &mut dyn FnMut(Option<&Path>),
 ) -> Result<(Vec<Entry>, u64), String> {
     let why = |f: Failure| f.why();
     let budget = cpu_secs(archive_bytes(archive));
@@ -415,9 +415,14 @@ fn list_within(
             return false;
         }
         let Some(e) = listed_entry(line, now) else {
-            if let Some(path) = left_out_path(line) {
-                names += path.as_os_str().len();
-                left_out(&path);
+            let name = left_out_name(line).unwrap_or_default();
+            match clean(&name) {
+                Some(path) => {
+                    names += path.as_os_str().len();
+                    left_out(Some(&path));
+                }
+                None if leaves(&name) => left_out(None),
+                None => {}
             }
             return names <= most_names;
         };
@@ -810,10 +815,9 @@ fn listed_entry(line: &[u8], now: i64) -> Option<Entry> {
     })
 }
 
-/// The path of an entry [`listed_entry`] leaves out: a symlink's without its last ` -> target`, a
-/// hard link's without its last ` link to target`, a device's as it is. None for a name that
-/// leaves the folder.
-fn left_out_path(line: &[u8]) -> Option<PathBuf> {
+/// The name of an entry [`listed_entry`] leaves out, unescaped: a symlink's without its last
+/// ` -> target`, a hard link's without its last ` link to target`, a device's as it is.
+fn left_out_name(line: &[u8]) -> Option<Vec<u8>> {
     let (words, rest) = line_words(line)?;
     let name = rest.strip_prefix(b" ")?;
     let before = |sep: &[u8]| {
@@ -825,7 +829,13 @@ fn left_out_path(line: &[u8]) -> Option<PathBuf> {
         b'h' => before(b" link to "),
         _ => name,
     };
-    clean(&unescape(name))
+    Some(unescape(name))
+}
+
+/// Whether `name` starts at the root or has a `..` step.
+fn leaves(name: &[u8]) -> bool {
+    (Path::new(OsStr::from_bytes(name)).components())
+        .any(|c| matches!(c, Component::RootDir | Component::ParentDir))
 }
 
 /// The permission bits of a listing's line, read off its `-rwxr-xr-x` word.
@@ -2103,8 +2113,25 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_left_out_name_with_a_dotdot_step_or_from_the_root_leaves_the_folder() {
+        let leaving = |l: &str| left_out_name(l.as_bytes()).is_some_and(|n| leaves(&n));
+        for (line, want) in [
+            ("lrwxrwxrwx  0 1000 1000 0 Jan  2  2020 x/.. -> t", true),
+            ("lrwxrwxrwx  0 1000 1000 0 Jan  2  2020 /l -> t", true),
+            (
+                "hrw-r--r--  0 1000 1000 0 Jan  2  2020 a/../h link to f",
+                true,
+            ),
+            ("lrwxrwxrwx  0 1000 1000 0 Jan  2  2020 l -> ../t", false),
+            ("drwxr-xr-x  0 1000 1000 0 Jan  2  2020 ./", false),
+        ] {
+            assert_eq!(leaving(line), want, "{line}");
+        }
+    }
+
+    #[test]
     fn a_left_out_lines_path_is_its_name_without_the_link_target() {
-        let path = |l: &str| left_out_path(l.as_bytes());
+        let path = |l: &str| left_out_name(l.as_bytes()).and_then(|n| clean(&n));
         for (line, want) in [
             (
                 "lrwxrwxrwx  0 1000 1000 0 Jan  2  2020 a/l -> /etc",

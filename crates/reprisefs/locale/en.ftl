@@ -86,6 +86,7 @@ archive-key-has-one = it already has a password.
 archive-key-no-files = it holds no files with anything in them for a password to protect.
 archive-key-linked = it has other links to it, which would keep it without a password.
 archive-key-links = it holds links or special files, which a password cannot protect.
+archive-key-outside = it holds entries whose names lead outside its folder, so it was left as it was.
 extract-list-too-long = it took too long to read.
 extract-too-long = it took too long to extract.
 
