@@ -540,6 +540,126 @@ fn a_crumb_click_goes_to_its_folder() {
     assert_eq!(ex.place, Place::Folder(a));
 }
 
+/// A drag over a crumb lights its segment and answers as the navigation pane does; the drop
+/// moves the file into that crumb's folder.
+#[test]
+fn a_drop_on_a_crumb_moves_into_its_folder() {
+    use repriseapp::{Actions, DragAction, Dropped, Offered};
+    use reprisekit::controls::breadcrumb;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let (a, deep) = (dir.path().join("a"), dir.path().join("a").join("b"));
+    std::fs::create_dir_all(&deep).expect("mkdir");
+    let file = deep.join("f.txt");
+    std::fs::write(&file, "x").expect("write");
+    let mut ctx = glass(false);
+    ctx.size = (1200, 573);
+    let mut ex = test_explorer(Place::Folder(deep.clone()), &mut ctx);
+    let sl = shell(&ex, &ctx);
+    let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
+    let bl = breadcrumb::layout(&ex.crumbs, sl.address, &ctx.text, px, &cm);
+    let i = (ex.crumbs.crumbs.iter())
+        .position(|c| c.label == "a")
+        .expect("a crumb for a");
+    let seg = bl.segments.iter().find(|s| s.crumb == i).expect("shown");
+    let at = (seg.button.x + 2, seg.button.y + seg.button.height / 2);
+    let files = Offered {
+        files: true,
+        link: false,
+        text: true,
+    };
+
+    // In from the field's blank, past the last crumb, as a pointer coming up from the view does.
+    let blank = (bl.empty.x + bl.empty.width / 2, at.1);
+    ex.drag_enter(blank.0, blank.1, files, false, &ctx);
+    ex.drag_files(vec![file.clone()], &ctx);
+    let r = ex.drag_over(at.0, at.1, &ctx);
+    let accept = r.drag_accept.flatten().expect("the crumb takes it");
+    assert_eq!(
+        accept.preferred,
+        Some(DragAction::Move),
+        "a move inside a drive"
+    );
+    assert_eq!(ex.crumbs.hot, Some(breadcrumb::Part::Segment(i)));
+    assert_eq!(
+        ex.address.combo.drop_x, None,
+        "the Address shows no drop caret"
+    );
+
+    ex.drag_drop(
+        at,
+        Dropped::Files(vec![file.clone()]),
+        DragAction::Move,
+        Actions::ALL,
+        &mut ctx,
+    );
+    ex.finish_puts(&mut ctx);
+    assert!(a.join("f.txt").exists() && !file.exists(), "moved into a");
+    assert_eq!(ex.crumbs.hot, None, "the segment goes dark");
+}
+
+/// Inside a tar, which takes no writes, the archive's crumb and its folders' refuse a drop, while
+/// the folder holding the tar still takes one.
+#[test]
+fn a_crumb_inside_a_read_only_compressed_folder_refuses_a_drop() {
+    use repriseapp::Offered;
+    use reprisekit::controls::breadcrumb;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::create_dir_all(dir.path().join("src/docs")).expect("mkdir");
+    std::fs::write(dir.path().join("src/docs/a.txt"), "a").expect("write");
+    let tar = dir.path().join("pack.tar");
+    let made = std::process::Command::new("bsdtar")
+        .arg("-cf")
+        .arg(&tar)
+        .arg("-C")
+        .arg(dir.path().join("src"))
+        .arg("docs")
+        .status()
+        .expect("bsdtar runs");
+    assert!(made.success());
+    let file = dir.path().join("f.txt");
+    std::fs::write(&file, "x").expect("write");
+    let mut ctx = glass(false);
+    ctx.size = (1200, 573);
+    let here = Place::Archive(tar.clone(), PathBuf::from("docs"));
+    let mut ex = test_explorer(here.clone(), &mut ctx);
+    assert_eq!(ex.place, here);
+    let sl = shell(&ex, &ctx);
+    let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
+    let bl = breadcrumb::layout(&ex.crumbs, sl.address, &ctx.text, px, &cm);
+    let at = |i: usize| {
+        let seg = bl.segments.iter().find(|s| s.crumb == i).expect("shown");
+        (seg.button.x + 2, seg.button.y + seg.button.height / 2)
+    };
+    let files = Offered {
+        files: true,
+        link: false,
+        text: true,
+    };
+    let start = at(0);
+    ex.drag_enter(start.0, start.1, files, false, &ctx);
+    ex.drag_files(vec![file.clone()], &ctx);
+    for (i, place) in ex.crumb_places.clone().iter().enumerate() {
+        let (x, y) = at(i);
+        let accept = ex.drag_over(x, y, &ctx).drag_accept.flatten();
+        match place {
+            Place::Archive(..) => {
+                assert_eq!(accept, None, "{place:?} refuses the drop");
+                assert_eq!(ex.crumb_drop, None, "{place:?} stays dark");
+            }
+            Place::Folder(at) if *at == dir.path() => {
+                assert!(accept.is_some(), "the folder holding the tar takes it");
+            }
+            _ => {}
+        }
+    }
+    assert!(
+        (ex.crumb_places.iter())
+            .any(|p| matches!(p, Place::Archive(_, inner) if inner.as_os_str().is_empty())),
+        "the tar has its crumb: {:?}",
+        ex.crumb_places
+    );
+}
+
 fn drag(ex: &mut Explorer, from: i32, to: i32, y: i32, ctx: &mut Ctx) {
     let press = PointerInput::Press {
         x: from,

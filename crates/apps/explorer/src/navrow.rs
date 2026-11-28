@@ -18,8 +18,10 @@ use reprisekit::pointer::Shape;
 impl Explorer {
     /// The nav row's state for a new place: Back and Forward, the crumbs and the search cue.
     pub(crate) fn sync_nav_place(&mut self, text: &str, icon: Option<reprisekit::raster::Canvas>) {
-        let crumbs = crate::chrome::crumbs_for(&self.place, &self.drives, &self.shares.shares);
+        let (crumbs, places) =
+            crate::chrome::crumbs_for(&self.place, &self.drives, &self.shares.shares);
         self.crumbs.set_place(crumbs, icon, text);
+        self.crumb_places = places;
         self.search_crumb = None;
         self.search_field.set_cue(&self.place.title());
         self.nav.can_back = self.can_back();
@@ -35,8 +37,12 @@ impl Explorer {
             return false;
         }
         let want = want.cloned();
-        self.crumbs.crumbs = match &want {
-            Some(p) => vec![crate::chrome::search_crumb(p, &self.shares.shares)],
+        // The search's caption takes no drop.
+        (self.crumbs.crumbs, self.crumb_places) = match &want {
+            Some(p) => (
+                vec![crate::chrome::search_crumb(p, &self.shares.shares)],
+                Vec::new(),
+            ),
             None => crate::chrome::crumbs_for(&self.place, &self.drives, &self.shares.shares),
         };
         self.crumbs.searching = want.is_some();
