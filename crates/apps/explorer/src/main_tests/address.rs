@@ -522,7 +522,7 @@ fn crumbs_for_a_place_without_a_path_show_one_root_crumb() {
         (Place::network(), "network:///"),
         (Place::Desktop, ""),
     ] {
-        let crumbs = crumbs_for(&place, &[], &[]);
+        let crumbs = crumbs_for(&place, &[], &[]).0;
         assert_eq!(crumbs.len(), 1, "{place:?}");
         assert_eq!(crumbs[0].label, place.title(), "{place:?}");
         if !target.is_empty() {
@@ -532,7 +532,7 @@ fn crumbs_for_a_place_without_a_path_show_one_root_crumb() {
         }
     }
     let server = Place::Network("smb://box".to_string());
-    let crumbs = crumbs_for(&server, &[], &[]);
+    let crumbs = crumbs_for(&server, &[], &[]).0;
     let labels: Vec<&str> = crumbs.iter().map(|c| c.label.as_str()).collect();
     assert_eq!(labels, [Place::network().title().as_str(), "box"]);
 }
@@ -542,7 +542,7 @@ fn crumbs_for_a_home_subfolder_start_at_home() {
     use crate::chrome::crumbs_for;
     let home = PathBuf::from(std::env::var_os("HOME").expect("HOME is set"));
     let music = home.join("Music").join("Albums");
-    let crumbs = crumbs_for(&Place::Folder(music.clone()), &[], &[]);
+    let crumbs = crumbs_for(&Place::Folder(music.clone()), &[], &[]).0;
     let got: Vec<(&str, &str)> = (crumbs.iter())
         .map(|c| (c.label.as_str(), c.target.as_str()))
         .collect();

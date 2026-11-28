@@ -475,16 +475,22 @@ pub(crate) fn crumb_places(place: &Place, mounts: &[PathBuf]) -> Vec<Place> {
     chain
 }
 
-/// [`crumb_places`] as the breadcrumb's segments: a drive by its name, a share by its own, any
-/// other place by its title; each one's target the text [`Place::read_address`] reads back as it.
-pub(crate) fn crumbs_for(place: &Place, drives: &[Drive], shares: &[Share]) -> Vec<Crumb> {
-    let mounts = drive_mounts(drives, shares);
-    (crumb_places(place, &mounts).iter())
+/// [`crumb_places`] as the breadcrumb's segments, beside the places: a drive by its name, a share
+/// by its own, any other place by its title; each one's target the text [`Place::read_address`]
+/// reads back as it.
+pub(crate) fn crumbs_for(
+    place: &Place,
+    drives: &[Drive],
+    shares: &[Share],
+) -> (Vec<Crumb>, Vec<Place>) {
+    let places = crumb_places(place, &drive_mounts(drives, shares));
+    let crumbs = (places.iter())
         .map(|p| Crumb {
             label: crumb_label(p, drives, shares),
             target: crumb_target(p, shares),
         })
-        .collect()
+        .collect();
+    (crumbs, places)
 }
 
 /// The one segment the crumbs show while a search under `place` runs or shows results, read as

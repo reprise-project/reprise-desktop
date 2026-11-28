@@ -15,6 +15,7 @@ use reprisefs::deadline::Gate;
 use reprisefs::extract::ArchiveEvent;
 use reprisefs::ops::DropOp;
 use reprisekit::controls::addressbar;
+use reprisekit::controls::breadcrumb;
 use reprisekit::controls::iconview::{self, Ghost};
 use reprisekit::controls::shellview::{self, Mode};
 use reprisekit::controls::treeview;
@@ -29,6 +30,8 @@ pub const THRESHOLD: i32 = DRAG_SLOP;
 pub enum Target {
     ViewEntry(usize),
     TreeRow(usize),
+    /// A breadcrumb segment, by its crumb's index.
+    Crumb(usize),
     Background,
 }
 
@@ -669,18 +672,36 @@ impl Explorer {
         self.address.combo.drag_leave();
         self.sv.drop_target = None;
         self.tree.drop_hilight = None;
+        self.light_crumb(None);
         Reply::redraw()
+    }
+
+    /// Lights the segment of crumb `i` as the drop's target, or none; true when that changed.
+    fn light_crumb(&mut self, i: Option<usize>) -> bool {
+        if self.crumb_drop == i {
+            return false;
+        }
+        self.crumb_drop = i;
+        self.crumbs.hot = i.map(breadcrumb::Part::Segment);
+        true
     }
 
     fn drag_answer(&mut self, x: i32, y: i32, ctx: &Ctx) -> Reply {
         let Some(offered) = self.incoming.as_ref().map(|i| i.offered) else {
             return Reply::none();
         };
+        // A crumb takes the drop as a folder, so the field's caret from a pass over it goes.
+        let on_crumb = self.crumb_at(x, y, ctx).is_some();
+        if on_crumb {
+            self.address.combo.drag_leave();
+        }
         if let Some(kind) = fielddrop::kind_for(offered)
+            && !on_crumb
             && self.address_drag(x, y, ctx)
         {
             self.sv.drop_target = None;
             self.tree.drop_hilight = None;
+            self.light_crumb(None);
             return Reply {
                 redraw: true,
                 tick: self.address_scroll(ctx).is_some(),
@@ -703,12 +724,14 @@ impl Explorer {
                 self.facts(files, dir, ctx).unwrap_or_default().on_device,
             )
         });
-        let (entry, row) = match over.filter(|_| accept.is_some()) {
-            Some(Target::ViewEntry(i)) => (Some(i), None),
-            Some(Target::TreeRow(i)) => (None, Some(i)),
-            _ => (None, None),
+        let (entry, row, crumb) = match over.filter(|_| accept.is_some()) {
+            Some(Target::ViewEntry(i)) => (Some(i), None, None),
+            Some(Target::TreeRow(i)) => (None, Some(i), None),
+            Some(Target::Crumb(i)) => (None, None, Some(i)),
+            _ => (None, None, None),
         };
         let redraw = self.sv.drop_target != entry || self.tree.drop_hilight != row;
+        let redraw = self.light_crumb(crumb) || redraw;
         self.sv.drop_target = entry;
         self.tree.drop_hilight = row;
         Reply {
@@ -1032,6 +1055,10 @@ impl Explorer {
         paths: &[PathBuf],
         ctx: &Ctx,
     ) -> Option<Target> {
+        if let Some(i) = self.crumb_at(x, y, ctx) {
+            let dir = self.crumb_dir(i)?;
+            return self.takes_drop(paths, &dir).then_some(Target::Crumb(i));
+        }
         let lay = self.layout(ctx);
         let px = ctx.theme.fonts.size_px;
         if lay.view.contains(x, y) {
@@ -1077,8 +1104,37 @@ impl Explorer {
         (it.is_dir && !it.is_link || self.takes_into_zip(it)).then(|| it.path.clone())
     }
 
+    /// The breadcrumb segment at (`x`, `y`) while the crumbs show, by its crumb's index.
+    fn crumb_at(&self, x: i32, y: i32, ctx: &Ctx) -> Option<usize> {
+        let sl = self
+            .shell_layout(ctx)
+            .filter(|_| self.focus != crate::Focus::Address)?;
+        if !sl.address.contains(x, y) {
+            return None;
+        }
+        let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
+        let bl = breadcrumb::layout(&self.crumbs, sl.address, &ctx.text, px, &cm);
+        match breadcrumb::hit(&self.crumbs, &bl, x, y) {
+            breadcrumb::Hit::Segment(i) => Some(i),
+            _ => None,
+        }
+    }
+
+    /// The folder a drop on crumb `i` lands in: its place's where it takes writes, or a folder of
+    /// the compressed folder shown when its zip takes files ([`Explorer::zip_view`]).
+    fn crumb_dir(&self, i: usize) -> Option<PathBuf> {
+        match self.crumb_places.get(i)? {
+            Place::Archive(file, inner) => {
+                let (zip, _) = self.zip_view().filter(|(zip, _)| *zip == file.as_path())?;
+                Some(crate::place::in_archive(zip, inner))
+            }
+            place => writable_dir(place),
+        }
+    }
+
     fn target_dir(&self, t: &Target) -> Option<PathBuf> {
         match *t {
+            Target::Crumb(i) => self.crumb_dir(i),
             Target::ViewEntry(i) => self.entry_dir(i),
             Target::TreeRow(i) => self
                 .tree
