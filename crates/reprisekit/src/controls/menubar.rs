@@ -998,23 +998,8 @@ impl Bar {
         theme: &crate::theme::Theme,
         lay: &Layout,
     ) {
-        if self.on_glass(theme, lay) {
-            c.clear_rect(lay.bar);
-            self.draw_titles_on_glass(c, text, theme, lay);
-            crate::look::glow_on_glass(c, theme, lay.bar);
-            c.report_glass_top(lay.bar.bottom());
-        } else {
-            self.draw_titles(c, text, theme, lay);
-        }
+        self.draw_titles(c, text, theme, lay);
         self.draw_popup(c, text, theme);
-    }
-
-    /// A window's own bar across its top, under a look whose frame runs down under the client,
-    /// is drawn clear over the frame's glass.
-    fn on_glass(&self, theme: &crate::theme::Theme, lay: &Layout) -> bool {
-        !self.banded
-            && (lay.bar.x, lay.bar.y) == (0, 0)
-            && crate::look::client_glass(theme, true).is_some()
     }
 
     /// The bar's titles alone, without the open menu ([`Bar::draw_popup`]).
@@ -1789,45 +1774,33 @@ mod bar_tests {
     }
 
     #[test]
-    fn a_bar_across_the_top_draws_clear_over_glass_and_reports_its_rows() {
+    fn under_glass_a_bar_across_the_top_draws_its_band_and_reports_no_glass() {
         use crate::interface::Interface;
         use crate::interfaces::theme_for;
         let text = TextRenderer::load(&FontConfig::default());
         let b = bar();
-        let draw_at = |theme: &Theme, top: i32| {
-            let client = Rect::new(0, top, 200, 60);
-            let lay = b.layout(&text, theme.fonts.size_px, client, &theme.controls());
-            let mut c = Canvas::new(200, 60);
-            c.fill_rect(c.bounds(), crate::theme::Color::rgb(1, 2, 3));
-            b.draw(&mut c, &text, theme, &lay);
-            let rows = c.take_glass_top();
-            (c, lay, rows)
-        };
-        let glass = theme_for(Interface::Glass);
-        let (c, lay, rows) = draw_at(&glass, 0);
-        assert_eq!(rows, lay.bar.bottom(), "the bar's rows are reported");
-        assert_eq!(c.get(190, lay.bar.y + 2) >> 24, 0, "clear past the titles");
-        let f = lay.frames[0];
-        let inked = (f.x..f.right()).any(|x| (f.y..f.bottom()).any(|y| c.get(x, y) >> 24 == 0xFF));
-        assert!(inked, "the first title is inked");
-
-        let (c, lay, rows) = draw_at(&glass, 10);
-        assert_eq!(rows, 0, "a bar lower down reports nothing");
-        assert_ne!(
-            c.get(190, lay.bar.y + 2),
-            0xFF01_0203,
-            "and keeps its strip"
+        let theme = theme_for(Interface::Glass);
+        let lay = b.layout(
+            &text,
+            theme.fonts.size_px,
+            Rect::new(0, 0, 200, 60),
+            &theme.controls(),
         );
-
-        for look in [Interface::Classic, Interface::Blue] {
-            let theme = theme_for(look);
-            let (c, lay, rows) = draw_at(&theme, 0);
-            assert_eq!(rows, 0, "{look:?} reports no glass");
-            let mut plain = Canvas::new(200, 60);
-            plain.fill_rect(plain.bounds(), crate::theme::Color::rgb(1, 2, 3));
-            b.draw_titles(&mut plain, &text, &theme, &lay);
-            assert_eq!(c.pixels, plain.pixels, "{look:?} draws its strip as before");
-        }
+        let mut c = Canvas::new(200, 60);
+        c.fill_rect(c.bounds(), crate::theme::Color::rgb(1, 2, 3));
+        b.draw(&mut c, &text, &theme, &lay);
+        assert_eq!(
+            c.take_glass_top(),
+            0,
+            "the frame's glass ends above the bar"
+        );
+        let past = c.get(190, lay.bar.y + 2);
+        assert_eq!(past >> 24, 0xFF, "the band is opaque past the titles");
+        assert_ne!(past, 0xFF01_0203, "and covers the client");
+        let f = lay.frames[0];
+        let ink = theme.colors.menu_text.argb();
+        let inked = (f.x..f.right()).any(|x| (f.y..f.bottom()).any(|y| c.get(x, y) == ink));
+        assert!(inked, "the first title is inked {ink:08X}");
     }
 
     /// Over glass, a title at rest is inked in the caption title's ink, focused or not, at
@@ -1866,7 +1839,7 @@ mod bar_tests {
                     let client = Rect::new(0, 0, 200, 40);
                     let lay = b.layout(&text, theme.fonts.size_px, client, &theme.controls());
                     let mut c = Canvas::with_scale(200, 40, s);
-                    b.draw(&mut c, &text, &theme, &lay);
+                    b.draw_titles_on_glass(&mut c, &text, &theme, &lay);
                     let f = lay.frames[0].scaled(s);
                     let dw = c.device_size().0 as i32;
                     let px: Vec<u32> = (f.y..f.bottom())

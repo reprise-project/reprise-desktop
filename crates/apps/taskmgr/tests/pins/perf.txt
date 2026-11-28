@@ -28,18 +28,18 @@ Blue Gpu("card2") @2 0ff9c6028d018a71
 Blue Sensors @1 490167a01c90d5b1
 Blue Sensors @2 fbf99c5e0a95c35d
 Blue per core @1 2325e62a33a1540a
-Glass Cpu @1 91ba721fdaa95d01
-Glass Cpu @2 b639da3de893a498
-Glass Memory @1 c15bafbe35f9b91a
-Glass Memory @2 e8ab819de0f8c6f3
-Glass Disk("nvme0n1") @1 271b515628d7d486
-Glass Disk("nvme0n1") @2 2978b62fcc1a36d7
-Glass Net("enp4s0") @1 4f3df596599dd07b
-Glass Net("enp4s0") @2 2528851a39779628
-Glass Gpu("card1") @1 502229e4581fb3e1
-Glass Gpu("card1") @2 a3b04c179f70142a
-Glass Gpu("card2") @1 baa53190c329bd04
-Glass Gpu("card2") @2 cd8fb89ae731c36d
-Glass Sensors @1 b54f4c3bbee6cc3d
-Glass Sensors @2 5e8d4c5080a7a0b7
-Glass per core @1 d2cdf82fb74a9a8e
+Glass Cpu @1 686693c836692587
+Glass Cpu @2 1d95a3dc0d43bd5c
+Glass Memory @1 721b10cd70116cc5
+Glass Memory @2 697723663ccdab60
+Glass Disk("nvme0n1") @1 1896685bc26f9cc1
+Glass Disk("nvme0n1") @2 4b4963cee96d644d
+Glass Net("enp4s0") @1 9bc6ac859f1869ec
+Glass Net("enp4s0") @2 209c4b0ef99ad266
+Glass Gpu("card1") @1 ee9517215caa8c9a
+Glass Gpu("card1") @2 1478cbf5ffaa06ca
+Glass Gpu("card2") @1 baa1bde80a193836
+Glass Gpu("card2") @2 1dd4a6864d803a1f
+Glass Sensors @1 bb2cebf517e7b2e7
+Glass Sensors @2 25cdf3535df92058
+Glass per core @1 ef53579954a3b2a0

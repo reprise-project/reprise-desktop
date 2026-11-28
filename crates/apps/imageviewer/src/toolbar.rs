@@ -8,7 +8,6 @@ use reprisekit::controls::menubar;
 use reprisekit::controls::rebar::{self, Band, Rebar};
 use reprisekit::controls::toolbar::{self, Item, ToolBar};
 use reprisekit::controls::tooltip;
-use reprisekit::look;
 
 const TIP_DELAY: Duration = Duration::from_millis(tooltip::SHOW_MS as u64);
 
@@ -149,23 +148,10 @@ impl Viewer {
         })
     }
 
-    /// The rebar and its buttons: over the frame's glass in a look whose menu bar is, plain
-    /// otherwise.
     pub(crate) fn draw_toolbar(&self, c: &mut Canvas, ctx: &Ctx, ch: &Chrome, paint: &Paint) {
         let (bar, px, band) = (&self.tools.bar, ctx.theme.fonts.size_px, ch.band);
-        match look::ink_on_glass(&ctx.theme) {
-            Some(ink) => {
-                c.clear_rect(ch.rebar);
-                toolbar::draw_over_glass(c, &ctx.text, paint, bar, band, &ch.buttons, ink, px);
-                look::glow_on_glass(c, &ctx.theme, ch.rebar);
-                toolbar::draw_glass_separators(c, paint, bar, &ch.buttons);
-                c.report_glass_top(ch.etch_y);
-            }
-            None => {
-                rebar::draw(c, paint, &rebar_of(&ctx.theme.controls()), ch.rebar);
-                toolbar::draw(c, &ctx.text, paint, bar, band, &ch.buttons, px);
-            }
-        }
+        rebar::draw(c, paint, &rebar_of(&ctx.theme.controls()), ch.rebar);
+        toolbar::draw(c, &ctx.text, paint, bar, band, &ch.buttons, px);
         rebar::draw_closing_line(c, paint, 0, ctx.size.0, ch.etch_y);
     }
 
