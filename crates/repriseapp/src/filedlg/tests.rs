@@ -1267,13 +1267,16 @@ fn a_new_draw_scale_fetches_the_places_and_toolbar_icons_again() {
     icons.set_scale(2);
     h.icons.prime(&mut icons);
     h.follow_scale(&mut dlg, 2, &mut icons, &wake);
-    let (want, scales) = fresh(&mut icons);
+    let (mut want, scales) = fresh(&mut icons);
+    h.wear_drives(&mut want);
     assert_eq!(scales, [Some(2), Some(2)], "Computer's tile and Up");
     assert!(dlg == want, "the dialog wears the scale 2 icons");
 
     icons.set_scale(1);
     h.follow_scale(&mut dlg, 1, &mut icons, &wake);
-    assert!(dlg == fresh(&mut icons).0, "and the scale 1 ones again");
+    let mut want = fresh(&mut icons).0;
+    h.wear_drives(&mut want);
+    assert!(dlg == want, "and the scale 1 ones again");
 }
 
 /// At 200% text the places tiles wear 64 px icons and the toolbar 32 px ones, Views too
@@ -1298,6 +1301,7 @@ fn a_text_size_change_fetches_the_places_and_toolbar_icons_grown() {
     assert_eq!(widths(&h), [Some(64), Some(32), Some(32)], "at 200%");
     let mut grown = open_dlg(&mut h);
     grown.set_text(TextUnits::new(22, 11));
+    h.wear_drives(&mut grown);
     assert!(dlg == grown, "the dialog wears the grown icons");
 
     dlg.set_text(TextUnits::ONE);
@@ -1363,10 +1367,9 @@ fn a_new_icon_theme_gives_the_places_and_toolbar_its_icons() {
         "Computer's tile from the dark theme"
     );
     assert!(fresh.icons.toolbar[1].is_none(), "the dark theme has no Up");
-    assert!(
-        dlg == open_dlg(&mut fresh),
-        "the open dialog wears the dark theme's icons"
-    );
+    let mut want = open_dlg(&mut fresh);
+    h.wear_drives(&mut want);
+    assert!(dlg == want, "the open dialog wears the dark theme's icons");
 }
 
 /// Each size's canvas scale, device width and middle colour.
@@ -2573,4 +2576,97 @@ fn a_folder_with_a_picture_wears_it_in_thumbnails_view_only() {
     let hash = reprisekit::pins::fnv_in(&c, Rect::new(x0, y0, frame, frame));
     let file = reprisekit::crate_dir!().join("tests/pins/folder_picture_cell.txt");
     reprisekit::pins::check_file(&file, &[("scale 1".into(), hash)]);
+}
+
+/// A chevron's folders are read on a listing thread: the dialog takes them once they land while
+/// that chevron is open, and Cancel closes the dialog while a read that never answers is held.
+#[test]
+fn a_chevrons_folders_land_off_the_loop_and_a_held_read_holds_nothing_up() {
+    let t = tmp("chevron");
+    std::fs::create_dir_all(t.join(".hidden")).unwrap();
+    std::fs::create_dir_all(t.join("Alpha")).unwrap();
+    let names =
+        |found: &[(String, PathBuf)]| found.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>();
+    assert_eq!(names(&subfolders(&t, false)), ["Alpha", "sub"]);
+    assert_eq!(names(&subfolders(&t, true)), [".hidden", "Alpha", "sub"]);
+
+    let mut h = host_in(&t);
+    let mut dlg = h.icons.dialog(open_fields());
+    let id = h.folders.id(&t);
+    h.list_chevron(id, false);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while h.chevron.is_some() {
+        assert!(
+            !h.land_chevron(&mut dlg),
+            "no chevron is open on the folder"
+        );
+        assert!(std::time::Instant::now() < end, "the read answers");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+
+    let (gate, held) = std::sync::mpsc::channel::<()>();
+    h.chevron = Some((
+        id,
+        Job::spawn(None, move || {
+            held.recv().ok();
+            Vec::new()
+        }),
+    ));
+    let started = std::time::Instant::now();
+    assert!(
+        !h.land_chevron(&mut dlg) && h.chevron.is_some(),
+        "still reading"
+    );
+    drop(dlg);
+    drop(h);
+    assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    gate.send(()).ok();
+    let _ = std::fs::remove_dir_all(&t);
+}
+
+/// A path typed into the address lists its folder, or the folder of a typed file with the file
+/// selected; one that leads nowhere says so in a box.
+#[test]
+fn a_typed_address_goes_to_its_folder_or_selects_its_file() {
+    use reprisekit::controls::filedlg::Event as E;
+    let t = tmp("address");
+    let mut h = host_in(&t);
+    let mut dlg = h.icons.dialog(open_fields());
+    let sub = h.folders.id(&t.join("sub"));
+    assert!(
+        matches!(h.outcome(&mut dlg, E::GoTo("sub".into())), Step::Out(E::NeedListing(id)) if id == sub)
+    );
+    let dir = h.folders.id(&t);
+    let typed = t.join("a.txt").to_string_lossy().into_owned();
+    assert!(
+        matches!(h.outcome(&mut dlg, E::GoTo(typed)), Step::Out(E::NeedListing(id)) if id == dir)
+    );
+    assert!(matches!(
+        h.outcome(&mut dlg, E::GoTo("nowhere/x".into())),
+        Step::Redraw
+    ));
+    assert!(h.asking().is_some());
+    let _ = std::fs::remove_dir_all(&t);
+}
+
+/// Folders dropped on the navigation pane are pinned; a file dropped with them is not.
+#[test]
+fn folders_dropped_on_the_pane_are_pinned() {
+    let t = tmp("pane-drop");
+    let file = t.join("gtk-3.0/bookmarks");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "").unwrap();
+    let mut h = host_in(&t);
+    h.pins_at = Some(file.clone());
+    let _dlg = h.open(&t, open_fields(), TextUnits::ONE);
+    h.pin_dropped(&[t.join("sub"), t.join("a.txt")]);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while h.dropped.is_some() || h.pins.as_ref().is_some_and(|p| p.busy()) {
+        h.land_dropped();
+        assert!(std::time::Instant::now() < end, "the pins thread writes it");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let b = reprisefs::pins::load(&file);
+    assert!(b.has(&t.join("sub")) && !b.has(&t.join("a.txt")));
+    let _ = std::fs::remove_dir_all(&t);
 }

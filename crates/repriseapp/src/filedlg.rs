@@ -29,7 +29,9 @@ use reprisefs::dialogops;
 use reprisefs::folders::FolderTable;
 use reprisekit::art::viewsicon;
 use reprisekit::controls::dlgtemplate::{self, FOLDER_TEXT_H, Template};
-use reprisekit::controls::filedlg::{Crumb, Fields, FileDlg, Folder, FolderId, Hit, Remembered};
+use reprisekit::controls::filedlg::{
+    Crumb, Fields, FileDlg, Folder, FolderId, Hit, NavDrive, Remembered,
+};
 use reprisekit::controls::msgbox;
 use reprisekit::controls::placesbar::{self, Place};
 use reprisekit::controls::shellview::{self, Entry, Mode};
@@ -74,6 +76,8 @@ const PINS_WAIT: std::time::Duration = if cfg!(test) {
 const TOOLBAR_ICONS: [&str; 4] = ["go-previous", "go-up", "folder-new", "view-list"];
 const TOOLBAR_VIEWS: usize = 3;
 const TOOLBAR_PX: i32 = 16;
+/// The icon the navigation pane's Favorites heading wears.
+const FAVORITES_ICON: &str = "user-bookmarks";
 /// The Look in icons [`Icons::link`] gives: Recent Items, Home, Computer, then a hard disk, a
 /// removable drive and a CD as Computer draws them ([`DriveKind::icon`]).
 const LINK_ICONS: [&str; 6] = [
@@ -95,6 +99,11 @@ pub struct Icons {
     pub folder: Option<Canvas>,
     /// Look in's Recent Items, Home, Computer and drive rows ([`LINK_ICONS`]), grown like `folder`.
     links: [Option<Canvas>; 6],
+    /// The navigation pane's place rows, a pinned folder's and its Favorites heading, grown like
+    /// `folder`.
+    pane: [Option<Canvas>; 6],
+    pane_pinned: Option<Canvas>,
+    favorites: Option<Canvas>,
     /// The cache's scale and theme and the text size when they were fetched.
     scale: i32,
     theme: Option<Arc<IconTheme>>,
@@ -165,15 +174,28 @@ impl Icons {
                 *icon = get(icons, name, px);
             }
         }
+        for (icon, place) in self.pane.iter_mut().zip(dialog_places(&[])) {
+            if icon.is_none() {
+                *icon = get(icons, place.icon, px);
+            }
+        }
+        if self.pane_pinned.is_none() {
+            self.pane_pinned = get(icons, "folder", px);
+        }
+        if self.favorites.is_none() {
+            self.favorites = get(icons, FAVORITES_ICON, px);
+        }
         self.waiting = waiting;
         self.landed |= worn.is_some_and(|w| w != self.worn());
     }
 
     fn worn(&self) -> (Vec<Option<Canvas>>, Option<Canvas>) {
         let mut worn: Vec<_> = (self.places.iter().chain(&self.toolbar).chain(&self.links))
+            .chain(&self.pane)
             .cloned()
             .collect();
-        worn.push(self.pinned.clone());
+        worn.extend([self.pinned.clone(), self.pane_pinned.clone()]);
+        worn.push(self.favorites.clone());
         (worn, self.folder.clone())
     }
 
@@ -209,6 +231,15 @@ impl Icons {
         places.iter().enumerate().map(icon).collect()
     }
 
+    /// The navigation pane's icon for each of `places`.
+    fn pane_icons(&self, places: &[DialogPlace]) -> Vec<Option<Canvas>> {
+        let icon = |(i, p): (usize, &DialogPlace)| match p.pin {
+            Some(_) => self.pane_pinned.clone(),
+            None => self.pane.get(i).cloned().flatten(),
+        };
+        places.iter().enumerate().map(icon).collect()
+    }
+
     /// The built-in tiles with their icons.
     pub fn places(&self) -> Vec<Place> {
         self.places_for(&dialog_places(&[]))
@@ -228,6 +259,9 @@ impl Icons {
         let mut dlg = FileDlg::new(fields, self.places_for(places));
         self.set_toolbar(&mut dlg);
         dlg.set_folder_icon(self.folder.clone());
+        dlg.set_pane_icons(self.pane_icons(places));
+        dlg.set_favorites_icon(self.favorites.clone());
+        dlg.set_drives(computer_place(places), Vec::new());
         dlg
     }
 
@@ -235,6 +269,14 @@ impl Icons {
         let [back, up, new_folder, views] = self.toolbar.clone();
         dlg.set_toolbar_icons(back, up, new_folder, views);
     }
+}
+
+/// The place the navigation pane hangs the drives under: Computer, the root's tile.
+fn computer_place(places: &[DialogPlace]) -> Option<usize> {
+    let root = Some(Path::new("/"));
+    places
+        .iter()
+        .position(|p| p.pin.is_none() && p.dir.as_deref() == root)
 }
 
 struct Listing {
@@ -658,6 +700,11 @@ pub struct Host {
     drives: ComputerDrives,
     /// The kind of each Look in row the shown folder's listing gave, for their icons.
     chain: Vec<LinkKind>,
+    /// The subfolders of the folder a chevron opened on, read off the loop: a folder on a mount
+    /// that stopped answering never holds the dialog up.
+    chevron: Option<(FolderId, Job<Subfolders>)>,
+    /// The paths dropped on the navigation pane, read for folders off the loop.
+    dropped: Option<Job<Vec<PathBuf>>>,
 }
 
 /// How long the dialog waits for a listing before it goes on. Tests wait as long as it takes.
@@ -817,8 +864,27 @@ impl Host {
         let tiles = self.tiles();
         let folders = self.place_folders(&tiles);
         dlg.set_places(self.icons.places_for(&tiles), folders);
+        dlg.set_pane_icons(self.icons.pane_icons(&tiles));
+        self.wear_drives(dlg);
         self.mark_pinned(dlg);
         true
+    }
+
+    /// The drives the navigation pane lists under Computer, as Look in orders them: hard disks
+    /// first.
+    fn wear_drives(&mut self, dlg: &mut FileDlg) {
+        let computer = computer_place(&self.tiles());
+        let drives = self.drives.listed().to_vec();
+        let local = |d: &&reprisefs::places::Drive| d.kind() == DriveKind::Local;
+        let ordered = (drives.iter().filter(local)).chain(drives.iter().filter(|d| !local(d)));
+        let nav = ordered
+            .map(|d| NavDrive {
+                label: d.name(),
+                icon: self.icons.link(LinkKind::Drive(d.kind())),
+                id: self.folders.id(&d.mount),
+            })
+            .collect();
+        dlg.set_drives(computer, nav);
     }
 
     /// Tells the dialog which of the shown folder's entries are pinned.
@@ -869,6 +935,28 @@ impl Host {
         };
         if let Some(p) = &self.pins {
             p.edit(edit);
+        }
+    }
+
+    /// Folders dropped on the navigation pane are pinned; anything else dropped there is not.
+    /// Which are folders is read off the loop and lands through [`Host::take_thumbs`].
+    pub(crate) fn pin_dropped(&mut self, paths: &[PathBuf]) {
+        let paths = paths.to_vec();
+        self.dropped = Some(Job::spawn(self.wake.as_ref(), move || {
+            (paths.into_iter()).filter(|p| p.is_dir()).collect()
+        }));
+    }
+
+    /// The folders a drop on the pane brought, checked off the loop, are pinned.
+    fn land_dropped(&mut self) {
+        let Some(dirs) = self.dropped.as_ref().and_then(Job::take) else {
+            return;
+        };
+        self.dropped = None;
+        if let Some(p) = &self.pins {
+            p.edit(Box::new(move |b: &mut reprisefs::pins::Bookmarks| {
+                dirs.iter().fold(false, |any, d| b.pin(d) | any)
+            }));
         }
     }
 
@@ -1038,14 +1126,19 @@ impl Host {
             }
             None => false,
         };
+        self.land_dropped();
         let pinned = self.follow_pins(dlg);
         let landed = self.icons_landed(dlg, cache) | self.box_landed(cache);
-        self.take_listed(dlg, cache) || stepped || pinned || landed
+        let chevron = self.land_chevron(dlg);
+        self.take_listed(dlg, cache) || stepped || pinned || landed || chevron
     }
 
     /// Puts the places, toolbar and Look in folder icons on `dlg`.
     fn wear_chrome(&mut self, dlg: &mut FileDlg) {
         dlg.set_place_icons(self.icons.place_icons(&self.tiles()));
+        dlg.set_pane_icons(self.icons.pane_icons(&self.tiles()));
+        dlg.set_favorites_icon(self.icons.favorites.clone());
+        self.wear_drives(dlg);
         self.icons.set_toolbar(dlg);
         dlg.set_folder_icon(self.icons.folder.clone());
         dlg.set_crumb_icons(self.chain.iter().map(|k| self.icons.link(*k)).collect());
@@ -1201,10 +1294,11 @@ impl Host {
                 time,
             }) => {
                 let hit = dlg.hit(text, px, r, *x, *y);
-                if self.clicks.press(hit, metrics.click(*x, *y, *time)) {
-                    dlg.double_click(r, hit)
-                } else {
-                    dlg.click_at(r, hit, mods(m), (*x, *y))
+                let double = self.clicks.press(hit, metrics.click(*x, *y, *time));
+                match dlg.press_with(text, px, r, hit, (*x, *y)) {
+                    Some(ev) => ev,
+                    None if double => dlg.double_click(r, hit),
+                    None => dlg.click_at(r, hit, mods(m), (*x, *y)),
                 }
             }
             // File name takes the focus for the edit menu the host opens over it; the list opens
@@ -1225,9 +1319,11 @@ impl Host {
                 }
             }
             Event::Pointer(PointerInput::Release {
+                x,
+                y,
                 button: crate::BTN_LEFT,
                 ..
-            }) => dlg.release(),
+            }) => dlg.release_with(text, px, r, *x, *y),
             Event::Pointer(PointerInput::Motion { x, y }) => {
                 crate::keys::note_pointer(dlg.shape(dlg.hit(text, px, r, *x, *y)));
                 dlg.motion(text, px, r, *x, *y)
@@ -1270,6 +1366,11 @@ impl Host {
                 self.pin(out);
                 Step::None
             }
+            E::NeedChevron(id) => {
+                self.list_chevron(id, dlg.show_hidden());
+                Step::Redraw
+            }
+            E::GoTo(typed) => self.go_to(dlg, &typed),
             E::NeedPlace(i) => match self.place(i) {
                 Some(id) => Step::Out(E::NeedListing(id)),
                 None => Step::None,
@@ -1285,6 +1386,55 @@ impl Host {
             E::Redraw => Step::Redraw,
             E::Resize => Step::Resize,
             out => Step::Out(out),
+        }
+    }
+
+    /// Lists folder `id`'s subfolders for its chevron, off the loop; the answer lands through
+    /// [`Host::take_thumbs`]. Only the last chevron's read is kept.
+    fn list_chevron(&mut self, id: FolderId, hidden: bool) {
+        let Some(path) = self.folders.path(id).map(Path::to_path_buf) else {
+            self.chevron = None;
+            return;
+        };
+        let job = Job::spawn(self.wake.as_ref(), move || subfolders(&path, hidden));
+        self.chevron = Some((id, job));
+    }
+
+    /// The chevron's read answered: the dialog takes its folders if that chevron is still open.
+    fn land_chevron(&mut self, dlg: &mut FileDlg) -> bool {
+        let Some(found) = self.chevron.as_ref().and_then(|(_, job)| job.take()) else {
+            return false;
+        };
+        let Some((id, _)) = self.chevron.take() else {
+            return false;
+        };
+        let rows = (found.into_iter())
+            .map(|(name, path)| (name, self.folders.id(&path)))
+            .collect();
+        dlg.set_chevron(id, rows)
+    }
+
+    /// A path typed into the address: a folder opens; a file's folder opens with the file
+    /// selected; one that leads nowhere says why in a box over the dialog.
+    fn go_to(&mut self, dlg: &mut FileDlg, typed: &str) -> Step {
+        use reprisekit::controls::filedlg::Event as E;
+        match self.resolve(typed) {
+            Ok(Resolved::Folder(id, _)) => Step::Out(E::NeedListing(id)),
+            Ok(Resolved::File(path)) => {
+                let Some(dir) = path.parent() else {
+                    return Step::None;
+                };
+                let id = self.folders.id(dir);
+                if let Some(name) = path.file_name() {
+                    dlg.expect(&name.to_string_lossy(), false);
+                }
+                Step::Out(E::NeedListing(id))
+            }
+            Err(msg) => {
+                log::warn!("file dialog: {msg}");
+                self.tell(dlg.title(), msg);
+                Step::Redraw
+            }
         }
     }
 
@@ -1665,6 +1815,7 @@ impl Host {
 
     fn show_read(&mut self, dlg: &mut FileDlg, id: FolderId, read: Read, icons: &mut IconCache) {
         let path = read.path.clone();
+        let read_path = path.clone();
         let mut l = listing(&mut self.folders, id, read, icons, self.exec_icon);
         let home = std::env::var_os("HOME").map(PathBuf::from);
         let chain = reprisefs::places::dialog_chain(&path, home.as_deref(), self.drives.listed());
@@ -1711,6 +1862,12 @@ impl Host {
             t.cancel_all(p.generation);
         }
         dlg.set_listing(l.folder);
+        let text = match reprisefs::places::is_recent(&read_path) {
+            true => reprisefs::places::recent_label(),
+            false => read_path.to_string_lossy().into_owned(),
+        };
+        dlg.set_place_text(&text);
+        self.wear_drives(dlg);
         self.mark_pinned(dlg);
         self.ask_thumbs(dlg);
     }
@@ -1926,6 +2083,26 @@ fn waited<T: Send + 'static>(dir: &Path, job: Job<T>) -> Option<T> {
 
 /// How long [`Host::resolve`] waits on a typed path's folders before it calls them dead.
 const RESOLVE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// A folder's subfolders: name and path.
+type Subfolders = Vec<(String, PathBuf)>;
+
+/// The folders in `path`, dot names left out unless `hidden`, by name as Look in sorts them, named
+/// as the view names them. Links are left out, as the last crumb's chevron leaves them, so no
+/// entry is stated. Runs on a listing's thread: the folder may sit on a mount that never answers.
+fn subfolders(path: &Path, hidden: bool) -> Subfolders {
+    let Ok(dir) = std::fs::read_dir(path) else {
+        return Vec::new();
+    };
+    let mut out: Subfolders = dir
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .map(|e| (e.file_name().to_string_lossy().into_owned(), e.path()))
+        .filter(|(name, _)| hidden || !name.starts_with('.'))
+        .collect();
+    out.sort_by_key(|(name, _)| name.to_lowercase());
+    out
+}
 
 /// Whether `path` is a folder and whether its parent is, read on a listing thread so a mount
 /// that stopped answering hangs the thread and not the loop.
