@@ -154,6 +154,7 @@ impl Viewer {
             self.alt_arm.interrupt();
         }
         let blay = self.bar_layout(ctx);
+        let menus = self.menu_shown(ctx);
         let (m, px) = (&ctx.theme, ctx.theme.fonts.size_px);
         let lay = self.view_layout(ctx);
         match p {
@@ -165,7 +166,8 @@ impl Viewer {
                 ..
             } => {
                 if !self.full {
-                    match self.bar.press(x, y, &blay, &ctx.text, m, px) {
+                    let on_menus = menus.then(|| self.bar.press(x, y, &blay, &ctx.text, m, px));
+                    match on_menus.unwrap_or(Action::Ignored) {
                         Action::Chosen { title, row, .. } => return self.command(title, row, ctx),
                         Action::Redraw => return Reply::redraw(),
                         Action::Passed => {
@@ -240,11 +242,11 @@ impl Viewer {
                 }
             }
             PointerInput::Motion { x, y } => {
-                if !self.full && self.bar.open.is_some() {
+                if menus && self.bar.open.is_some() {
                     self.bar.motion(x, y, &blay, &ctx.text, m, px);
                     return Reply::redraw();
                 }
-                let title = !self.full && self.bar.hover(x, y, &blay);
+                let title = menus && self.bar.hover(x, y, &blay);
                 let dragging = self.view.dragging();
                 let (tools, tick) = match dragging {
                     true => (false, false),

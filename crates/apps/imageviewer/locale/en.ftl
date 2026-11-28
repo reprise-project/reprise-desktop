@@ -41,6 +41,8 @@ button-tip = { $name } ({ $key })
 command-file = File
 command-print = Print
 command-edit = Edit
+# A check row in the File command's menu: the menu bar stays shown.
+command-menu-bar = &Menu Bar
 
 ## The Open dialog
 title-open = Open

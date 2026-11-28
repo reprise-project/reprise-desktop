@@ -28,6 +28,18 @@ impl Viewer {
             .reaching(ctx.menu_within())
     }
 
+    /// The menu bar shows: out of full screen, while [`repriseapp::cmdbar::menu_shown`] shows it.
+    pub(crate) fn menu_shown(&self, ctx: &Ctx) -> bool {
+        !self.full && repriseapp::cmdbar::menu_shown(&ctx.theme, &self.bar, self.menu_kept)
+    }
+
+    pub(crate) fn menu_h(&self, ctx: &Ctx) -> i32 {
+        match self.menu_shown(ctx) {
+            true => menubar::bar_h(&ctx.theme.controls()),
+            false => 0,
+        }
+    }
+
     /// The picture's box: the client under the toolbar or the command bar and over the status bar
     /// and the strip, all of it full screen.
     pub(crate) fn box_rect(&self, ctx: &Ctx) -> Rect {
@@ -170,8 +182,10 @@ impl Viewer {
         if let Some(l) = self.strip_layout(ctx) {
             self.draw_strip(c, &paint, &l);
         }
-        let lay = self.bar_layout(ctx);
-        self.bar.draw(c, &ctx.text, &ctx.theme, &lay);
+        if self.menu_shown(ctx) {
+            let lay = self.bar_layout(ctx);
+            self.bar.draw(c, &ctx.text, &ctx.theme, &lay);
+        }
         self.draw_tip(c, ctx);
     }
 
@@ -232,10 +246,9 @@ impl Viewer {
     }
 
     pub(crate) fn access_main(&self, tree: &mut Tree, ctx: &Ctx) {
-        let menus = if self.full {
-            None
-        } else {
-            self.bar.access(&self.bar_layout(ctx), tree, ROOT)
+        let menus = match self.menu_shown(ctx) {
+            true => self.bar.access(&self.bar_layout(ctx), tree, ROOT),
+            false => None,
         };
         self.access_toolbar(tree, ctx);
         let command = (self.cmdbar_layout(ctx)).and_then(|l| self.commands.access(&l, tree, ROOT));

@@ -10,6 +10,7 @@ use reprisekit::access::{Tree, accesskit::NodeId};
 use reprisekit::controls::commandbar::{self, Commandbar, Drop, Hit, Item, Key, Layout};
 use reprisekit::controls::form;
 use reprisekit::controls::menu::MenuItem;
+use reprisekit::controls::menubar;
 use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::style::Part;
@@ -20,6 +21,12 @@ use reprisekit::theme::Theme;
 /// Whether `theme`'s look draws a command bar.
 pub fn shown(theme: &Theme) -> bool {
     (theme.look.style()).is_some_and(|st| st.has_parts(&[Part::CommandBar]))
+}
+
+/// Whether a program's menu bar shows: always in a look without a command bar; in one with it,
+/// while Alt, F10 or a menu's access key has `menus` active, or while the program `kept` it shown.
+pub fn menu_shown(theme: &Theme, menus: &menubar::Bar, kept: bool) -> bool {
+    !shown(theme) || kept || menus.is_active()
 }
 
 /// The bar's height in `forms`, the theme a program's forms draw with.

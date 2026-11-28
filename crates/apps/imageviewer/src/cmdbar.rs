@@ -1,5 +1,5 @@
 //! The command bar a look with one draws under the menu bar in place of the toolbar: File opens a
-//! menu of the File and Edit rows, Print prints with Print Preview and Page Setup on its drop,
+//! menu of the File and Edit rows and Menu Bar, Print prints with Print Preview and Page Setup on its drop,
 //! Edit opens the picture in Paint. Each runs a menu bar row and greys with it; the help mark is
 //! inert.
 
@@ -8,7 +8,6 @@ use menu::{row, title};
 use repriseapp::cmdbar::{Bar, Out};
 use repriseapp::{KeyInput, PointerInput};
 use reprisekit::controls::commandbar::{self, Drop, Item, RightItem};
-use reprisekit::controls::menubar;
 use reprisekit::textedit::keysym;
 
 /// Each command, its id its place here: its label, the row its press runs (none for a menu) and the rows of its menu.
@@ -42,6 +41,8 @@ const COMMANDS: [Command; 3] = [
             Some((title::EDIT, row::COPY)),
             Some((title::EDIT, row::DELETE)),
             None,
+            Some((title::LAYOUT, row::MENU_BAR)),
+            None,
             Some((title::FILE, row::EXIT)),
         ],
     ),
@@ -69,7 +70,7 @@ impl Viewer {
             return None;
         }
         let cm = ctx.theme.controls();
-        let r = Rect::new(0, menubar::bar_h(&cm), ctx.size.0, commandbar::height(&cm));
+        let r = Rect::new(0, self.menu_h(ctx), ctx.size.0, commandbar::height(&cm));
         Some(self.commands.layout(r, &ctx.theme, &ctx.text))
     }
 
@@ -94,6 +95,10 @@ impl Viewer {
         let rows = COMMANDS.get(command as usize).map_or(&[][..], |c| c.2);
         rows.iter()
             .map(|at| match *at {
+                Some((title::LAYOUT, r)) => {
+                    let item = MenuItem::item(&tr!("command-menu-bar")).checked(self.menu_kept);
+                    (item, Some((title::LAYOUT, r)))
+                }
                 Some((t, r)) => {
                     let item = self.bar.menus[t][r].clone();
                     let live = matches!(item, MenuItem::Entry { enabled: true, .. });

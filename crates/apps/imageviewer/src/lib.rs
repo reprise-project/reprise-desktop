@@ -97,6 +97,8 @@ struct Viewer {
     /// File > Page Setup and Print, and the job last sent.
     printing: Printing,
     status_bar: bool,
+    /// File > Menu Bar keeps the menu bar shown in a look with a command bar.
+    menu_kept: bool,
     /// Full screen as asked of the compositor: no menu bar or status bar, a black ground.
     full: bool,
     /// Device px per logical px of the main window's last draw.
@@ -166,6 +168,7 @@ impl Viewer {
             context: None,
             printing: Printing::new(&tr!("name")),
             status_bar: true,
+            menu_kept: false,
             full: false,
             scale: 1,
             ctrl: false,

@@ -74,6 +74,18 @@ fn only_glass_draws_a_command_bar() {
 }
 
 #[test]
+fn under_glass_the_menu_bar_shows_while_active_or_kept() {
+    let mut menus = menubar::Bar::new(vec![("&File", vec![MenuItem::item("&Open")])]);
+    let (glass, blue) = (theme_for(Interface::Glass), theme_for(Interface::Blue));
+    assert!(!menu_shown(&glass, &menus, false), "hidden at rest");
+    assert!(menu_shown(&glass, &menus, true), "kept shown");
+    assert!(menu_shown(&blue, &menus, false), "Blue always shows it");
+    assert!(menu_shown(&theme_for(Interface::Classic), &menus, false));
+    menus.active = Some(0);
+    assert!(menu_shown(&glass, &menus, false), "Alt shows it");
+}
+
+#[test]
 fn labels_draw_without_their_access_marks() {
     let b = bar();
     let labels: Vec<&str> = b.bar.left.iter().map(|i| i.label.as_str()).collect();

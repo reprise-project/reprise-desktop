@@ -949,6 +949,97 @@ mod glass {
         }
     }
 
+    fn alt_tap(v: &mut Viewer, ctx: &mut Ctx) {
+        let alt = KeyInput {
+            sym: keysym::ALT_L,
+            utf8: None,
+            mods: Mods::default(),
+            edit: None,
+        };
+        v.event(MAIN, Event::Key(alt.clone()), ctx);
+        v.event(MAIN, Event::KeyUp(alt), ctx);
+    }
+
+    fn letter(ch: char, alt: bool) -> Event {
+        let mods = Mods {
+            alt,
+            ..Mods::default()
+        };
+        Event::Key(KeyInput {
+            sym: ch as u32,
+            utf8: Some(ch.to_string()),
+            mods,
+            edit: None,
+        })
+    }
+
+    #[test]
+    fn the_menu_bar_hides_until_alt_and_a_second_alt_hides_it() {
+        let dir = folder(&[("a.bmp", 60, 20)]);
+        let mut ctx = glass_ctx();
+        let mut v = tooled(dir.path().join("a.bmp"), &mut ctx);
+        assert!(!v.menu_shown(&ctx));
+        assert_eq!(
+            v.cmdbar_layout(&ctx).unwrap().bar.y,
+            0,
+            "the command bar tops the window"
+        );
+        let at = command_at(&v, 0, &ctx);
+        left(&mut v, at, &mut ctx);
+        assert_eq!(v.bar.open, None, "a press there is the command bar's");
+        press(&mut v, keysym::ESCAPE, &mut ctx);
+        let picture = v.box_rect(&ctx);
+        alt_tap(&mut v, &mut ctx);
+        assert!(v.menu_shown(&ctx));
+        assert_eq!(v.bar.active, Some(0), "File is lit");
+        let row = reprisekit::controls::menubar::bar_h(&ctx.theme.controls());
+        assert_eq!(v.cmdbar_layout(&ctx).unwrap().bar.y, row);
+        assert_eq!(
+            v.box_rect(&ctx).y,
+            picture.y + row,
+            "the picture moves down"
+        );
+        alt_tap(&mut v, &mut ctx);
+        assert!(!v.menu_shown(&ctx));
+        assert_eq!(v.box_rect(&ctx), picture);
+        for i in [Interface::Classic, Interface::Blue] {
+            ctx.theme = reprisekit::interfaces::theme_for(i);
+            assert!(v.menu_shown(&ctx), "{i:?} always shows its menu bar");
+        }
+    }
+
+    #[test]
+    fn alt_f_opens_file_with_the_bar_hidden_and_escape_hides_it_again() {
+        let dir = folder(&[("a.bmp", 60, 20)]);
+        let mut ctx = glass_ctx();
+        let mut v = tooled(dir.path().join("a.bmp"), &mut ctx);
+        v.event(MAIN, letter('f', true), &mut ctx);
+        assert_eq!(v.bar.open, Some(0), "File opens");
+        assert!(v.menu_shown(&ctx), "the bar shows with it");
+        press(&mut v, keysym::ESCAPE, &mut ctx);
+        press(&mut v, keysym::ESCAPE, &mut ctx);
+        assert!(!v.menu_shown(&ctx));
+    }
+
+    #[test]
+    fn file_menu_bar_keeps_the_menu_bar_shown() {
+        let dir = folder(&[("a.bmp", 60, 20)]);
+        let mut ctx = glass_ctx();
+        let mut v = tooled(dir.path().join("a.bmp"), &mut ctx);
+        let at = command_at(&v, 0, &ctx);
+        left(&mut v, at, &mut ctx);
+        v.event(MAIN, letter('m', false), &mut ctx);
+        assert!(v.popup(MAIN, &ctx).is_none(), "Menu Bar closes the menu");
+        assert!(v.menu_shown(&ctx), "and keeps the bar shown");
+        let at = middle(v.view_layout(&ctx).view);
+        left(&mut v, at, &mut ctx);
+        assert!(v.menu_shown(&ctx), "a click in the picture leaves it shown");
+        let at = command_at(&v, 0, &ctx);
+        left(&mut v, at, &mut ctx);
+        v.event(MAIN, letter('m', false), &mut ctx);
+        assert!(!v.menu_shown(&ctx), "Menu Bar again hides it");
+    }
+
     #[test]
     fn full_screen_shows_neither_bar() {
         let dir = folder(&[("a.bmp", 60, 20)]);
@@ -1160,6 +1251,10 @@ mod glass {
                 v.follow_scale(MAIN, s, &mut ctx);
                 ctx.at_scale(s, |ctx| v.draw(MAIN, &mut c, ctx));
                 got.push((format!("{mode:?}@{s}"), fnv(&c)));
+                alt_tap(&mut v, &mut ctx);
+                let mut c = Canvas::with_scale(640, 480, s);
+                ctx.at_scale(s, |ctx| v.draw(MAIN, &mut c, ctx));
+                got.push((format!("{mode:?}@{s} menu bar"), fnv(&c)));
             }
         }
         let file = reprisekit::crate_dir!().join("tests/pins/glass_bars.txt");
