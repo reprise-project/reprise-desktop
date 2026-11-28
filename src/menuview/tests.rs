@@ -496,6 +496,7 @@ fn documents_folders_have_their_infotips() {
         icon_px: 16,
         widest: None,
         grows_left: false,
+        clears: false,
     };
     assert_eq!(
         docs.tip(0).as_deref(),

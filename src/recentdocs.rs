@@ -274,6 +274,19 @@ impl State {
         });
     }
 
+    /// Empties `recently-used.xbel` on a file job, then reads it again.
+    pub fn clear_recent(&mut self) {
+        let Some(xbel) = self.recent.xbel.clone() else {
+            return;
+        };
+        self.spawn_fs_job(move || {
+            if let Err(e) = reprisefs::recent::clear_at(&xbel) {
+                log::warn!("recent files: could not clear {}: {e}", xbel.display());
+            }
+            Box::new(|s: &mut State| s.refresh_recent())
+        });
+    }
+
     /// Reads the recent files again, then checks them and the document folders, all off the
     /// loop; open lists are relisted as each answers.
     pub fn refresh_recent(&mut self) {
@@ -748,6 +761,7 @@ mod tests {
             icon_px: 16,
             widest: None,
             grows_left: false,
+            clears: false,
         };
         (items, kind)
     }

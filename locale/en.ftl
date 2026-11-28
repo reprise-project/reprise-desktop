@@ -222,6 +222,7 @@ start-menu-start = Start Menu
 start-menu-window = Window Menu
 start-menu-context = Context Menu
 start-empty = (Empty)
+start-clear-recent = &Clear Recent Items
 
 ## Start panel and launcher
 start-panel-name = Start menu

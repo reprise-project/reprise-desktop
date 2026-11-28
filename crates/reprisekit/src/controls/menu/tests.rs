@@ -1090,7 +1090,7 @@ fn entry_constructor_defaults() {
     let e = MenuItem::entry("x");
     assert!(matches!(
         e,
-        MenuItem::Entry { ref label, icon: None, enabled: true, checked: false, toggle: false, radio: false, submenu: false, mnemonic: None, shortcut: None, bold: false, glyph: None } if label == "x"
+        MenuItem::Entry { ref label, icon: None, enabled: true, checked: false, toggle: false, radio: false, submenu: false, mnemonic: None, shortcut: None, bold: false, glyph: None, enter_only: false } if label == "x"
     ));
 }
 

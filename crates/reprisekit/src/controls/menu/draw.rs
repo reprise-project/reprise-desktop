@@ -301,6 +301,7 @@ pub fn draw_menu_at(
                 shortcut,
                 bold,
                 glyph,
+                ..
             } => {
                 // A disabled row highlights too, its text staying grey.
                 // A flat menu's lit row is `menu_hilight` in a 1 px
@@ -539,6 +540,7 @@ fn draw_gutter_menu(
             shortcut,
             bold,
             glyph,
+            ..
         } = item
         else {
             let line =

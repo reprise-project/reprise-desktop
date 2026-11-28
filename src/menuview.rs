@@ -87,6 +87,8 @@ pub enum MenuKind {
         widest: Option<i32>,
         /// Stands left of the Start panel: a relist keeps its right edge.
         grows_left: bool,
+        /// The last row is Clear Recent Items.
+        clears: bool,
     },
     Tray {
         id: String,
@@ -167,6 +169,7 @@ pub enum MenuPick {
     Run(Action),
     App(AppEntry),
     Document(PathBuf),
+    ClearRecent,
     Window {
         window: WindowId,
         row: WindowMenuRow,
@@ -245,6 +248,9 @@ impl MenuKind {
                 .get(idx)
                 .cloned()
                 .map_or(MenuPick::Nothing, MenuPick::App),
+            MenuKind::Documents { paths, clears, .. } if *clears && idx + 1 == paths.len() => {
+                MenuPick::ClearRecent
+            }
             MenuKind::Documents { paths, .. } => paths
                 .get(idx)
                 .cloned()
@@ -473,10 +479,16 @@ impl Menu {
     ) -> bool {
         match (&mut self.kind, kind) {
             (
-                MenuKind::Documents { paths, tips, .. },
+                MenuKind::Documents {
+                    paths,
+                    tips,
+                    clears,
+                    ..
+                },
                 MenuKind::Documents {
                     paths: new_paths,
                     tips: new_tips,
+                    clears: new_clears,
                     ..
                 },
             ) => {
@@ -505,6 +517,7 @@ impl Menu {
                 );
                 *paths = new_paths;
                 *tips = new_tips;
+                *clears = new_clears;
                 self.icons = icons;
             }
             (MenuKind::JumpList { rows, .. }, MenuKind::JumpList { rows: new_rows, .. }) => {

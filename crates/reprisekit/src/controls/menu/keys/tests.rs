@@ -79,6 +79,17 @@ fn access_keys_pick_or_cycle_and_escape_closes() {
 }
 
 #[test]
+fn an_enter_only_rows_access_key_selects_it_and_enter_runs_it() {
+    let items = [
+        MenuItem::item("&Open"),
+        MenuItem::item("&Clear").enter_only(true),
+    ];
+    let act = |current, key| key_act(&items, current, key, KeyStops::Enabled);
+    assert_eq!(act(None, MenuKey::Char('c')), KeyAct::Select(Some(1)));
+    assert_eq!(act(Some(1), MenuKey::Enter), KeyAct::Activate(1));
+}
+
+#[test]
 fn home_and_end_light_the_first_and_last_rows_of_a_popup() {
     let theme = wide_theme();
     let text = TextRenderer::load(&FontConfig::default());
