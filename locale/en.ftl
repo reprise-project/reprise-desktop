@@ -91,6 +91,11 @@ desk-menu-run-as = Run &as...
 desk-menu-print = &Print
 desk-menu-edit = &Edit
 desk-menu-open-with = Open Wit&h
+desk-menu-extract-all = Extract A&ll...
+desk-menu-extract-here = E&xtract Here
+# $folder is the folder an archive comes out into, "name/", or desk-extract-folders for several.
+desk-menu-extract-to = Extr&act to { $folder }
+desk-extract-folders = Folders
 desk-menu-allow-launching = Allow &Launching
 desk-menu-send-to = Se&nd To
 desk-menu-cut = Cu&t

@@ -213,7 +213,7 @@ pub fn drop_menu(
     split(rows)
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct IconMenu {
     pub is_dir: bool,
     pub print: bool,
@@ -227,19 +227,24 @@ pub struct IconMenu {
     pub pinned: Option<bool>,
     /// For a zip that opens as a compressed folder, whether it takes files ([`crate::desktop::DesktopEntry::zip`]).
     pub zip: Option<bool>,
+    /// When every icon aimed at is an archive, the folder its Extract to row names: `name/` for
+    /// one, else Folders.
+    pub extract: Option<String>,
 }
 
 /// A file's or folder's context menu. A script has Run and Run in terminal in place of
 /// Open. A file gets its verbs (`print`, `edit`) and Open With, and Allow Launching with `allow_launching`. A launcher gets a greyed
 /// Run as... under Open (a program runs in the session of the logged-in user and
 /// another user's program cannot reach its display), no Open With, and Paste under
-/// Copy. A zip gets Paste under Copy, greyed when it takes no files. A folder gets Explore, Open in Terminal, Pin to Places (or Unpin) when alone, the greyed Sharing and Security... (no sheet
+/// Copy. Archives get Extract All..., Extract Here and Extract to under Open With. A zip gets
+/// Paste under Copy, greyed when it takes no files. A folder gets Explore, Open in Terminal, Pin to Places (or Unpin) when alone, the greyed Sharing and Security... (no sheet
 /// behind it), and Paste under Copy. On
 /// an icon `in_set` of a multi-selection it is the same menu less Sharing and
 /// Security..., its rows acting on the whole set but for Explore, Open in Terminal, Paste,
 /// Rename and Properties.
 pub fn icon_menu(m: IconMenu) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
     use DesktopCommand::*;
+    use reprisefs::extract::ExtractAt as At;
     let script = m
         .script
         .and_then(|open| reprisefs::program::run_rows(Program::Script, open));
@@ -279,6 +284,17 @@ pub fn icon_menu(m: IconMenu) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
                 entry(&tr!("desk-menu-open-with")).submenu(true),
                 Some(OpenWith),
             ));
+        }
+        if let Some(to) = &m.extract {
+            let to = tr!("desk-menu-extract-to", folder = escape_mnemonic(to));
+            rows.extend([
+                (entry(&tr!("desk-menu-extract-all")), Some(Extract(At::All))),
+                (
+                    entry(&tr!("desk-menu-extract-here")),
+                    Some(Extract(At::Here)),
+                ),
+                (entry(&to), Some(Extract(At::Folder))),
+            ]);
         }
         if m.allow_launching {
             rows.push((
@@ -467,9 +483,33 @@ impl State {
                         .then_some(self.config.script_open),
                     pinned,
                     zip: entry.zip,
+                    extract: self.extract_label(index),
                 })
             }
         })
+    }
+
+    /// The folder the icon menu's Extract to names, when every icon a command at `index` takes
+    /// is an archive file.
+    fn extract_label(&self, index: usize) -> Option<String> {
+        let view = self.desktop.as_ref()?;
+        let aimed =
+            super::select::aimed_in(&view.entries, &self.selection_around(index), index, true);
+        let archive = |i: usize| {
+            let e = &view.entries[i];
+            let mime = view.mime.mime_of_name(&e.name);
+            e.kind == desktop::Kind::File
+                && !e.is_dir
+                && matches!(e.target, Target::Open(_))
+                && mime.as_deref().is_some_and(reprisefs::extract::is_archive)
+        };
+        if !aimed.iter().all(|&i| archive(i)) {
+            return None;
+        }
+        match aimed.as_slice() {
+            [one] => Some(reprisefs::extract::folder_label(&view.entries[*one].path)),
+            _ => Some(tr!("desk-extract-folders")),
+        }
     }
 
     pub(crate) fn open_with_apps(&self, target: &IconId) -> Vec<(apps::DesktopId, String)> {

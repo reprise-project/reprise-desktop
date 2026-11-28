@@ -955,6 +955,31 @@ fn icon_menu_has_its_rows_with_open_bold() {
         ..Default::default()
     });
     assert_eq!(&commands[..3], &[Some(Open), Some(Edit), Some(OpenWith)]);
+    // An archive gets the Extract rows under Open With.
+    let (items, commands) = icon_menu(IconMenu {
+        extract: Some("R&D/".into()),
+        ..Default::default()
+    });
+    use reprisefs::extract::ExtractAt as At;
+    assert_eq!(
+        &commands[1..5],
+        &[
+            Some(OpenWith),
+            Some(Extract(At::All)),
+            Some(Extract(At::Here)),
+            Some(Extract(At::Folder)),
+        ]
+    );
+    let labels: Vec<&str> = (items[2..5].iter())
+        .filter_map(|i| match i {
+            MenuItem::Entry { label, .. } => Some(label.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        labels,
+        ["Extract All...", "Extract Here", "Extract to R&D/"]
+    );
     // A .desktop file that is not a launcher gets Allow Launching
     // under Open With.
     let (items, commands) = icon_menu(IconMenu {
