@@ -20,7 +20,7 @@ impl SettingsApp {
     pub(crate) fn sheet_event(&mut self, ev: propsheet::Event) -> Reply {
         match ev {
             propsheet::Event::None => Reply::none(),
-            propsheet::Event::Redraw => Reply::redraw(),
+            propsheet::Event::Redraw | propsheet::Event::Row => Reply::redraw(),
             propsheet::Event::Page(p, form::Event::Changed(id)) => {
                 if p == Page::Display.index()
                     && displaypage::read(&mut self.display.model, &self.sheet.pages[p], id)
@@ -312,7 +312,7 @@ impl SettingsApp {
             propsheet::Event::Page(..) => Reply::redraw(),
             propsheet::Event::Link(i) => self.open_link(i),
             propsheet::Event::Search => {
-                let query = self.sheet.search.text().to_owned();
+                let query = self.sheet.row.search.text().to_owned();
                 self.search(&query)
             }
             propsheet::Event::Apply => {

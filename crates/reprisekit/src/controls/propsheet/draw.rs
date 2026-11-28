@@ -1,6 +1,6 @@
 use crate::controls::form;
 use crate::controls::hosted::{Hosted, Spot};
-use crate::controls::{pagelist, searchfield, tabstrip};
+use crate::controls::{addressbar, navrow, pagelist, searchfield, tabstrip};
 use crate::look::Paint;
 use crate::look::widgets::{draw_dialog_band, draw_page, group_label_ink, page};
 use crate::raster::{Canvas, Rect};
@@ -16,7 +16,7 @@ const HEADING_IN: i32 = 14;
 
 /// Draw the sheet onto a canvas already filled with face: the page, the tabs (or
 /// the search field, the list and the open page's name, over the band the buttons sit in under a
-/// look with one), then the open page's controls and buttons.
+/// look with one, under the nav row while it is on), then the open page's controls and buttons.
 pub fn draw(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -50,6 +50,9 @@ pub fn draw(
     if inks.is_none() {
         draw_page(c, p, page);
     }
+    if let Some(lay) = &l.row {
+        draw_row(c, text, p, sheet, lay, px);
+    }
     let nav_text = text.dialog(sheet.font);
     match (&sheet.nav, &l.list) {
         (Nav::List(list), Some(lay)) => {
@@ -66,7 +69,7 @@ pub fn draw(
             if let Some(field) = l.search {
                 let focused = sheet.search_focused;
                 let caret = Caret::new(focused, sheet.open().caret);
-                searchfield::draw(c, nav_text, p, &sheet.search, field, focused, caret, px);
+                searchfield::draw(c, nav_text, p, &sheet.row.search, field, focused, caret, px);
             }
             pagelist::draw(c, nav_text, p, list, &sheet.tabs, lay, cues, px);
             if let Some(name) = sheet.tabs.labels.get(sheet.tabs.open) {
@@ -96,9 +99,32 @@ pub fn draw(
         .draw(c, p, &sheet.view_frame(), &sheet.page_view(l.page));
 }
 
+/// The nav row over the frame's glass; the address's open lists come last
+/// ([`draw_popups`]).
+fn draw_row(
+    c: &mut Canvas,
+    text: &TextRenderer,
+    p: &Paint,
+    sheet: &PropSheet,
+    lay: &navrow::Layout,
+    px: u32,
+) {
+    let focus = sheet.row_focus();
+    let caret = Caret::new(focus.is_some(), sheet.open().caret);
+    let (field, cm) = (sheet.address_field(), sheet.open().controls());
+    // The sheet's `px` is at the paint's scale; the row takes it at scale 1.
+    let px = px / p.s.max(1) as u32;
+    navrow::draw(c, text, p, &sheet.row, lay, field, focus, caret, px, &cm);
+}
+
 pub fn draw_popups(c: &mut Canvas, text: &TextRenderer, p: &Paint, sheet: &PropSheet, px: u32) {
-    let page = sheet.layout(text, px).page.scaled(p.s);
+    let l = sheet.layout(text, px);
+    let page = l.page.scaled(p.s);
     form::draw_popups(c, text, &p.on_page(page), sheet.open(), px);
+    if let (Some(lay), Some(edit)) = (&l.row, sheet.address_field()) {
+        let al = addressbar::field_layout(edit, lay.address, &sheet.open().controls());
+        addressbar::draw_list(c, text, p, edit, &al, px);
+    }
 }
 
 /// The open page's combo list or colour popup.

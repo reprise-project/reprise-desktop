@@ -79,7 +79,7 @@ pub enum Outcome {
 }
 
 /// The sheet and what its boxes say against what was last saved, so Apply greys when they agree.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct BinSheet {
     pub pending: Settings,
     pub applied: Settings,
@@ -346,9 +346,10 @@ impl BinSheet {
             }
             propsheet::Event::Page(page, FormEvent::Changed(id)) => self.changed(page, id),
             propsheet::Event::Page(..) => Outcome::Redraw,
-            propsheet::Event::None | propsheet::Event::Link(_) | propsheet::Event::Search => {
-                Outcome::None
-            }
+            propsheet::Event::None
+            | propsheet::Event::Link(_)
+            | propsheet::Event::Search
+            | propsheet::Event::Row => Outcome::None,
         }
     }
 

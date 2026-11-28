@@ -27,12 +27,12 @@ fn a_press_in_the_search_field_takes_the_keyboard_and_edits_report_the_text() {
     assert_eq!(s.open().focus(), None);
     let edit = |s: &mut PropSheet, k| s.key(form::Key::Edit(k), None);
     assert_eq!(edit(&mut s, EditKey::Insert("mo".into())), Event::Search);
-    assert_eq!(s.search.text(), "mo");
+    assert_eq!(s.row.search.text(), "mo");
     assert_eq!(
         edit(&mut s, EditKey::Backspace { word: false }),
         Event::Search
     );
-    assert_eq!(s.search.text(), "m");
+    assert_eq!(s.row.search.text(), "m");
     assert_eq!(
         edit(
             &mut s,
@@ -47,7 +47,7 @@ fn a_press_in_the_search_field_takes_the_keyboard_and_edits_report_the_text() {
     edit(&mut s, EditKey::SelectAll);
     edit(&mut s, EditKey::Paste);
     assert_eq!(s.paste("power\nignored".into()), Event::Search);
-    assert_eq!(s.search.text(), "power");
+    assert_eq!(s.row.search.text(), "power");
     assert!(matches!(s.focused_edit(), Some(form::FocusedEdit::Line(e)) if e.text == "power"));
     assert_eq!(s.wheel(Some(Hit::Search(0)), 3), Event::None);
     s.click(s.hit(170, 55, &text, 11));
@@ -154,7 +154,7 @@ fn the_search_field_draws_in_every_look() {
                     &mut want,
                     text.dialog(s.font),
                     &p,
-                    &s.search,
+                    &s.row.search,
                     field,
                     s.search_focused,
                     caret,
@@ -201,9 +201,9 @@ fn ctrl_f_is_the_find_key() {
 #[test]
 fn focus_search_selects_the_query() {
     let mut s = list_sheet();
-    s.search.key(EditKey::Insert("abc".into()));
+    s.row.search.key(EditKey::Insert("abc".into()));
     assert_eq!(s.focus_search(), Event::Redraw);
-    assert!(s.search_focused && s.search.edit.all_selected());
+    assert!(s.search_focused && s.row.search.edit.all_selected());
     assert_eq!(s.open().focus(), None);
     assert_eq!(sheet(&["General"], (398, 424)).focus_search(), Event::None);
 }
@@ -211,20 +211,20 @@ fn focus_search_selects_the_query() {
 #[test]
 fn typing_on_the_list_goes_to_the_field() {
     let mut s = list_sheet();
-    s.search.key(EditKey::Insert("ab".into()));
+    s.row.search.key(EditKey::Insert("ab".into()));
     s.click(Some(Hit::Tab(1)));
     assert_eq!(
         s.key(form::Key::Edit(EditKey::Insert("m".into())), None),
         Event::Search
     );
-    assert_eq!(s.search.text(), "abm");
+    assert_eq!(s.row.search.text(), "abm");
     assert!(s.search_focused && !s.tabs.focused);
     s.click(Some(Hit::Tab(1)));
     assert_eq!(
         s.key(form::Key::Edit(EditKey::Backspace { word: false }), None),
         Event::Search
     );
-    assert_eq!(s.search.text(), "ab");
+    assert_eq!(s.row.search.text(), "ab");
     s.click(Some(Hit::Tab(1)));
     s.key(form::Key::Edit(EditKey::Insert(" ".into())), None);
     assert!(
@@ -251,7 +251,7 @@ fn typing_in_a_page_field_stays_in_the_field() {
         s.key(form::Key::Edit(EditKey::Insert("x".into())), None),
         Event::Page(0, form::Event::Changed("name"))
     );
-    assert_eq!(s.search.text(), "");
+    assert_eq!(s.row.search.text(), "");
 }
 
 #[test]
@@ -274,9 +274,9 @@ fn ctrl_home_and_end_move_the_field_caret() {
     s.key(form::Key::Edit(EditKey::Insert("night".into())), None);
     let edge = |end, select| form::Key::DocEdge { end, select };
     assert_eq!(s.key(edge(false, false), None), Event::Redraw);
-    assert_eq!(s.search.edit.caret(), 0);
+    assert_eq!(s.row.search.edit.caret(), 0);
     assert_eq!(s.key(edge(true, true), None), Event::Redraw);
-    assert_eq!(s.search.edit.selection(), 0..5);
+    assert_eq!(s.row.search.edit.selection(), 0..5);
     assert!(s.search_focused);
 }
 
@@ -343,21 +343,21 @@ fn escape_clears_the_query_and_never_cancels_the_sheet() {
     s.focus_search();
     s.key(form::Key::Edit(EditKey::Insert("mo".into())), None);
     assert_eq!(s.key(form::Key::Escape, None), Event::Search);
-    assert_eq!(s.search.text(), "");
+    assert_eq!(s.row.search.text(), "");
     assert!(s.search_focused);
     assert_eq!(
         s.key(form::Key::Escape, None),
         Event::None,
         "with the field empty Escape does nothing"
     );
-    s.search.key(EditKey::Insert("mo".into()));
+    s.row.search.key(EditKey::Insert("mo".into()));
     s.click(Some(Hit::Tab(0)));
     assert_eq!(
         s.key(form::Key::Escape, None),
         Event::Search,
         "from the list too"
     );
-    assert_eq!(s.search.text(), "");
+    assert_eq!(s.row.search.text(), "");
     assert!(s.tabs.focused);
 }
 
@@ -370,14 +370,14 @@ fn escape_on_a_page_control_clears_the_query_and_leaves_the_sheet_open() {
     let pages = vec![first, check_page("Effects"), check_page("Mouse")];
     let mut s = PropSheet::with_list(LIST_GROUPS, pages, (398, 424));
     let focused = |s: &PropSheet| s.open().focus().map(|f| s.open().items[f].id);
-    s.search.key(EditKey::Insert("mo".into()));
+    s.row.search.key(EditKey::Insert("mo".into()));
     s.focus_control("check");
     assert_eq!(s.key(form::Key::Escape, None), Event::Search);
-    assert_eq!(s.search.text(), "");
+    assert_eq!(s.row.search.text(), "");
     assert_eq!(focused(&s), Some("check"), "the control keeps the keyboard");
     assert_eq!(s.key(form::Key::Escape, None), Event::None);
 
-    s.search.key(EditKey::Insert("mo".into()));
+    s.row.search.key(EditKey::Insert("mo".into()));
     s.focus_control("combo");
     if let Control::Combo(c) = &mut s.open_mut().item_mut("combo").unwrap().control {
         c.toggle();
@@ -385,8 +385,8 @@ fn escape_on_a_page_control_clears_the_query_and_leaves_the_sheet_open() {
     assert!(s.open().popup_open());
     assert_ne!(s.key(form::Key::Escape, None), Event::Search);
     assert!(!s.open().popup_open(), "an open list closes first");
-    assert_eq!(s.search.text(), "mo");
-    s.search.clear();
+    assert_eq!(s.row.search.text(), "mo");
+    s.row.search.clear();
     s.key(form::Key::Drop, None);
     assert_eq!(s.key(form::Key::Escape, None), Event::Redraw);
     assert!(
