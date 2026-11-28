@@ -67,6 +67,11 @@ accounts-intro = Pick an account to change, or add one for someone new.
 accounts-add = &Add...
 accounts-remove = &Remove
 accounts-properties = &Properties
+# The window as a settings page: its heading and the task links in its side pane.
+accounts-heading = Make changes to user accounts
+accounts-task-add = Add an account
+accounts-task-properties = Change the account
+accounts-task-remove = Remove the account
 accounts-reading = Reading the accounts...
 accounts-caption = { $kind } - { $login }
 

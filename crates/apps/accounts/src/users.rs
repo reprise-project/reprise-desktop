@@ -1,7 +1,9 @@
 //! User Accounts main window: every account in a list (yours under its own
 //! heading) with picture, name and administrator status, over Add...,
-//! Remove and Properties. It reads no bus; the host feeds it accounts and
-//! acts on the [`Outcome`]s it returns.
+//! Remove and Properties. Under a look with page inks ([`Users::restyle`]) it is a settings page:
+//! the three are task links in a side pane, a heading tops the list and Close sits on the
+//! button band. It reads no bus; the host feeds it accounts and acts on the [`Outcome`]s it
+//! returns.
 
 use repriseapp::Ctx;
 use repriseapp::oneshot;
@@ -11,8 +13,10 @@ use reprisekit::controls::form::{self, Form, Item};
 use reprisekit::controls::metrics::ControlMetrics;
 use reprisekit::controls::tilelist::{self, Entry, Press, TILE_H, Tile, TileList};
 use reprisekit::look::Paint;
+use reprisekit::look::widgets::{draw_dialog_band, page};
 use reprisekit::pointer::Click;
 use reprisekit::raster::{Canvas, Rect};
+use reprisekit::style::PageInks;
 use reprisekit::text::Align;
 use reprisekit::{kit_tr, tr};
 
@@ -29,6 +33,18 @@ const MARGIN: i32 = 12;
 pub const LIST: Rect = Rect::new(MARGIN, 32, CLIENT.0 - 2 * MARGIN, 264);
 const ROW_Y: i32 = LIST.y + LIST.height + 8;
 const CLOSE_Y: i32 = CLIENT.1 - MARGIN - BUTTON_H;
+
+/// The window as a settings page: the side pane, then the content as wide as [`CLIENT`]'s.
+pub const PANE_CLIENT: (i32, i32) = (CLIENT.0 + PANE_W, CLIENT.1);
+const PANE_W: i32 = 150;
+/// The task links in the pane: their left edge, the first one's top and their pitch.
+const TASK_X: i32 = 12;
+const TASK_Y: i32 = 16;
+const TASK_PITCH: i32 = 22;
+const HEADING: Rect = Rect::new(PANE_W + MARGIN, 10, LIST.width, 21);
+const PANE_LIST: Rect = Rect::new(PANE_W + MARGIN, 56, LIST.width, BAND_Y - MARGIN - 56);
+/// The button band's top row.
+const BAND_Y: i32 = CLOSE_Y - form::BAND_ABOVE;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -50,6 +66,8 @@ pub struct Users {
     pub loaded: bool,
     /// A change is under way: Remove greys until it lands.
     pub busy: bool,
+    /// Laid out as a settings page with a side pane ([`Users::restyle`]).
+    pane: bool,
 }
 
 /// The list's entries: your account under one heading, the rest under another.
@@ -66,6 +84,45 @@ pub fn entries(rows: &[User]) -> Vec<Entry> {
         out.push(Entry::Row(i));
     }
     out
+}
+
+/// The window as a settings page: Add, Properties and Remove as task links in the pane, the
+/// intro under the heading, Close on the band.
+fn pane_form() -> Form {
+    let x = PANE_W + MARGIN;
+    let task_w = PANE_W - 2 * TASK_X;
+    let task = |k: i32| TASK_Y + k * TASK_PITCH;
+    Form::new(vec![
+        Item::label_at(
+            "intro",
+            x,
+            HEADING.bottom() + 6,
+            LIST.width,
+            &tr!("accounts-intro"),
+        ),
+        Item::task_at(ADD, TASK_X, task(0), task_w, &tr!("accounts-task-add")),
+        Item::task_at(
+            PROPS,
+            TASK_X,
+            task(1),
+            task_w,
+            &tr!("accounts-task-properties"),
+        ),
+        Item::task_at(
+            REMOVE,
+            TASK_X,
+            task(2),
+            task_w,
+            &tr!("accounts-task-remove"),
+        ),
+        Item::button(
+            CLOSE,
+            Rect::new(PANE_LIST.right() - BUTTON_W, CLOSE_Y, BUTTON_W, BUTTON_H),
+            &kit_tr!("close"),
+            true,
+            true,
+        ),
+    ])
 }
 
 fn window_form() -> Form {
@@ -111,14 +168,31 @@ impl Users {
             failed: None,
             loaded: false,
             busy: false,
+            pane: false,
         };
         u.write();
         u
     }
 
+    /// Lay the window out as a settings page with a side pane (`pane`), or plain.
+    pub fn restyle(&mut self, pane: bool) {
+        if self.pane == pane {
+            return;
+        }
+        self.pane = pane;
+        self.form = if pane { pane_form() } else { window_form() };
+        self.write();
+    }
+
+    /// The client at 100%.
+    pub fn client(&self) -> (i32, i32) {
+        if self.pane { PANE_CLIENT } else { CLIENT }
+    }
+
     /// The list's rect at the text size the form was last drawn at.
     pub fn list_rect(&self) -> Rect {
-        self.form.units().rect(LIST)
+        let list = if self.pane { PANE_LIST } else { LIST };
+        self.form.units().rect(list)
     }
 
     pub fn selected(&self) -> Option<&User> {
@@ -251,6 +325,14 @@ impl Users {
         let px = ctx.forms().fonts.size_px;
         oneshot::access_form(&self.form, tree, &ctx.text, px);
         let root = access::ROOT;
+        if self.pane {
+            let r = self.form.units().rect(HEADING);
+            tree.push(
+                root,
+                "heading",
+                access::label(r, &tr!("accounts-heading"), true),
+            );
+        }
         let list = self.list_rect();
         if let Some(line) = self.blank_text() {
             tree.push(root, "empty", access::label(list, &line, true));
@@ -286,6 +368,10 @@ impl Users {
         };
         c.fill_rect(c.bounds(), cs.button_face);
         let fpx = forms.fonts.size_px;
+        let form_paint = match page::inks(&form_paint).filter(|_| self.pane) {
+            Some(inks) => self.draw_page(c, ctx, &form_paint, &inks, fpx),
+            None => form_paint,
+        };
         form::draw(c, &ctx.text, &form_paint, &self.form, !self.list_focus, fpx);
         let px = ctx.theme.fonts.size_px;
         let paint = Paint {
@@ -328,6 +414,28 @@ impl Users {
     }
 }
 
+impl Users {
+    /// The settings page under the form: white content over the band, the side pane down to the
+    /// band and the heading. Returns the paint the form draws with.
+    fn draw_page<'a>(
+        &self,
+        c: &mut Canvas,
+        ctx: &Ctx,
+        p: &Paint<'a>,
+        inks: &PageInks,
+        px: u32,
+    ) -> Paint<'a> {
+        let u = self.form.units();
+        let client = Rect::new(0, 0, u.len(PANE_CLIENT.0), u.len(PANE_CLIENT.1));
+        let band_y = u.len(BAND_Y);
+        let content = draw_dialog_band(c, p, client, band_y);
+        page::draw_pane(c, p, Rect::new(0, 0, u.len(PANE_W), band_y));
+        let heading = tr!("accounts-heading");
+        page::draw_heading(c, &ctx.text, inks, u.rect(HEADING), &heading, px);
+        content
+    }
+}
+
 pub fn caption(u: &User) -> String {
     tr!(
         "accounts-caption",
@@ -366,7 +474,12 @@ pub(crate) mod tests {
     #[test]
     fn the_window_fits_its_text() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
-            vec![("users".into(), Users::new().form)]
+            let mut page = Users::new();
+            page.restyle(true);
+            vec![
+                ("users".into(), Users::new().form),
+                ("page".into(), page.form),
+            ]
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
@@ -374,8 +487,102 @@ pub(crate) mod tests {
     fn enabled(u: &Users, id: &str) -> bool {
         matches!(
             u.form.item(id).map(|i| &i.control),
-            Some(form::Control::Button { enabled: true, .. })
+            Some(
+                form::Control::Button { enabled: true, .. }
+                    | form::Control::Link { enabled: true, .. }
+            )
         )
+    }
+
+    /// As a settings page Add, Properties and Remove are task links in the pane, live as the
+    /// buttons are; the list moves right of the pane and the window widens by it.
+    #[test]
+    fn a_settings_page_turns_the_buttons_into_task_links() {
+        let mut u = Users::new();
+        u.refresh(three(), vec![None; 3]);
+        u.restyle(true);
+        assert_eq!(u.client(), PANE_CLIENT);
+        assert!(u.list_rect().x >= PANE_W, "{:?}", u.list_rect());
+        for id in [ADD, PROPS, REMOVE] {
+            let control = &u.form.item(id).unwrap().control;
+            assert!(
+                matches!(control, form::Control::Link { task: true, .. }),
+                "{id}"
+            );
+        }
+        assert!(enabled(&u, ADD) && enabled(&u, PROPS) && !enabled(&u, REMOVE));
+        u.list_focus = true;
+        u.list_key(&form::Key::Down, &ControlMetrics::CLASSIC);
+        assert!(enabled(&u, REMOVE), "another account can go");
+        assert_eq!(u.event(form::Event::Pressed(REMOVE)), Outcome::Remove(1001));
+        u.restyle(false);
+        assert_eq!(u.client(), CLIENT);
+        let control = &u.form.item(REMOVE).unwrap().control;
+        assert!(matches!(
+            control,
+            form::Control::Button { enabled: true, .. }
+        ));
+    }
+
+    /// Glass's settings page, light and dark at scale 1 and 2: the pane down to the band, the
+    /// heading in the heading ink and the list beside the pane.
+    #[test]
+    fn the_settings_page_pins_its_pixels() {
+        use reprisekit::glass::{Mode, Settings};
+        use reprisekit::interface::Interface;
+        let mut got = Vec::new();
+        for mode in [Mode::Light, Mode::Dark] {
+            for k in [1, 2] {
+                let g = Settings {
+                    mode,
+                    ..Settings::default()
+                };
+                let theme = reprisekit::interfaces::theme_with(
+                    Interface::Glass,
+                    Default::default(),
+                    false,
+                    &g,
+                );
+                let ctx = Ctx {
+                    text: reprisekit::text::TextRenderer::load(&theme.fonts).into(),
+                    icons: reprisekit::icontheme::IconCache::new(
+                        reprisekit::icontheme::IconTheme::load("test", &[]),
+                    ),
+                    caret_on: true,
+                    size: PANE_CLIENT,
+                    maximized: false,
+                    origin: (0, 0),
+                    wake: repriseapp::Waker::noop(),
+                    heads: Default::default(),
+                    want_tick: Default::default(),
+                    output_size: None,
+                    at_pick: false,
+                    text_size: 100,
+                    theme,
+                };
+                let mut u = Users::new();
+                u.restyle(true);
+                u.refresh(three(), vec![None; 3]);
+                let (w, h) = PANE_CLIENT;
+                let mut c = Canvas::with_scale(w as u32, h as u32, k);
+                u.draw(&mut c, &ctx, None);
+                got.push((format!("{mode:?} {k}"), reprisekit::pins::hash(&c)));
+                let inks = page::inks(&ctx.forms().paint()).unwrap();
+                let cs = &ctx.theme.colors;
+                let pane = c.get(2, 200);
+                assert!(
+                    pane != cs.window.argb() && pane != cs.button_face.argb(),
+                    "{mode:?}"
+                );
+                let hd = HEADING;
+                let heading = (hd.y..hd.bottom())
+                    .any(|y| (hd.x..hd.right()).any(|x| c.get(x, y) == inks.heading.argb()));
+                assert!(heading, "{mode:?} x{k}: the heading");
+                assert_eq!(c.get(2, h - 2), cs.button_face.argb(), "the band");
+            }
+        }
+        let file = reprisekit::crate_dir!().join("tests/pins/users_page.txt");
+        reprisekit::pins::check_file(&file, &got);
     }
 
     #[test]
