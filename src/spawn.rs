@@ -830,9 +830,9 @@ pub fn stop_stale_scopes(
     )));
 }
 
-/// Whether another compositor holds `org.reprise.Tray` on the session bus. Asked before this
-/// one's tray thread requests the name; false without a bus or an answer.
-pub fn another_session_on_bus() -> bool {
+/// Whether another compositor holds `org.reprise.Tray` on the session bus, None without a bus or
+/// an answer. Asked before this one's tray thread requests the name.
+pub fn another_session_on_bus() -> Option<bool> {
     const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1);
     let owned = async || -> zbus::Result<bool> {
         let conn = zbus::connection::Builder::session()
@@ -845,10 +845,22 @@ pub fn another_session_on_bus() -> bool {
             .name_has_owner(name)
             .await?)
     };
-    zbus::block_on(owned()).unwrap_or_else(|e| {
-        log::debug!("{}: {e}", reprisebus::tray::NAME);
-        false
-    })
+    zbus::block_on(owned())
+        .inspect_err(|e| log::debug!("{}: {e}", reprisebus::tray::NAME))
+        .ok()
+}
+
+/// Whether a compositor starting a session drops the undo history the runtime directory still
+/// holds: not after a crash, nor while another Reprise session may share the directory, which
+/// takes both the bus (`on_bus`, None when it did not answer) and logind's sessions
+/// (`elsewhere`) saying none runs.
+pub fn drops_undo_history(
+    after_crash: bool,
+    defers: bool,
+    on_bus: Option<bool>,
+    elsewhere: impl FnOnce() -> bool,
+) -> bool {
+    !after_crash && !defers && on_bus == Some(false) && !elsewhere()
 }
 
 /// Run `cmds` in order, giving all of them `WAIT` together. Best effort: failures are logged,
@@ -1516,6 +1528,26 @@ pub fn reap_children() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_undo_history_drops_only_when_every_check_finds_no_other_session() {
+        assert!(super::drops_undo_history(false, false, Some(false), || {
+            false
+        }));
+        let kept = [
+            (true, false, Some(false), false),
+            (false, true, Some(false), false),
+            (false, false, Some(true), false),
+            (false, false, None, false),
+            (false, false, Some(false), true),
+        ];
+        for (after_crash, defers, on_bus, elsewhere) in kept {
+            assert!(
+                !super::drops_undo_history(after_crash, defers, on_bus, || elsewhere),
+                "kept for {after_crash} {defers} {on_bus:?} {elsewhere}"
+            );
+        }
+    }
+
     use super::*;
     use std::ffi::OsStr;
 
