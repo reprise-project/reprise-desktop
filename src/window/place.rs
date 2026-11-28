@@ -144,6 +144,20 @@ pub struct Rescued {
     pub room: Option<(i32, i32)>,
 }
 
+/// A frame origin a grow pushed the window from (`from`) to stay inside the work area, and the
+/// one it was put at (`to`); it goes back to `from` once its frame fits the work area there,
+/// unless it left `to` since.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pushed {
+    pub from: (i32, i32),
+    pub to: (i32, i32),
+}
+
+/// Whether `r` lies wholly inside `area`.
+fn within(r: Rect, area: Rect) -> bool {
+    r.x >= area.x && r.y >= area.y && r.right() <= area.right() && r.bottom() <= area.bottom()
+}
+
 /// The size a window of `size` is asked for when its bounds go from `was` to `now`: one still at
 /// its shrink's `to` regrows towards `from`, any other is [`shrunk_into`] `now`.
 pub(super) fn rebound(
@@ -246,9 +260,7 @@ pub fn first_configure_size(
 /// Where a frame that was `was` and is now `now` goes to stay inside `area`: moved as little as
 /// keeps it there, when it was inside and grew past an edge. `None` leaves it where it is.
 pub fn grown_back_inside(was: Rect, now: Rect, area: Rect) -> Option<(i32, i32)> {
-    let inside = |r: Rect| {
-        r.x >= area.x && r.y >= area.y && r.right() <= area.right() && r.bottom() <= area.bottom()
-    };
+    let inside = |r: Rect| within(r, area);
     let grew = now.width > was.width || now.height > was.height;
     if area.width <= 0 || !grew || !inside(was) || inside(now) {
         return None;
@@ -267,9 +279,6 @@ pub fn retheme_back_inside(
     was_area: Rect,
     area: Rect,
 ) -> Option<(i32, i32)> {
-    let within = |r: Rect, b: Rect| {
-        r.x >= b.x && r.y >= b.y && r.right() <= b.right() && r.bottom() <= b.bottom()
-    };
     let grew = now.width > was.width || now.height > was.height;
     let shrank = !within(was_area, area);
     if area.width <= 0 || !(grew || shrank) || !within(was, screen) || within(now, area) {
@@ -363,8 +372,8 @@ impl State {
     }
 
     /// A window that was inside the work area and grew past it on its own (a program growing
-    /// with the text size) moves back in as little as it takes; one the user is sizing, or
-    /// one already partly outside, stays put.
+    /// with the text size) moves back in as little as it takes, and returns once it fits its old
+    /// place ([`Pushed`]); one the user is sizing, or one already partly outside, stays put.
     pub(super) fn keep_grown_inside(&mut self, w: WindowId, was: Rect) {
         let Some(win) = self.win(w) else {
             return;
@@ -376,8 +385,55 @@ impl State {
             || self.interaction.is_resize_of(w)
             || self.wm.snap.follows_drag(w);
         let area = self.usable_area_for_window(w);
-        if let Some((x, y)) = grown_back_inside(was, now, area).filter(|_| !user) {
-            self.move_to(w, x, y);
+        if let Some(at) = grown_back_inside(was, now, area).filter(|_| !user) {
+            self.push_inside(w, at);
+        }
+    }
+
+    /// Move `w` to `at`, inside the work area its frame grew out of, remembering where it was:
+    /// the place an earlier push or a shrink's nudge took it from while it is still where that
+    /// put it.
+    fn push_inside(&mut self, w: WindowId, at: (i32, i32)) {
+        let Some(win) = self.win(w) else {
+            return;
+        };
+        let here = (win.x, win.y);
+        let nudged = win.rescued.filter(|k| k.to == here && k.room.is_some());
+        let from = (win.pushed.filter(|p| p.to == here).map(|p| p.from))
+            .or(nudged.map(|k| k.from))
+            .unwrap_or(here);
+        self.move_to(w, at.0, at.1);
+        if let Some(win) = self.win_mut(w) {
+            win.pushed = Some(Pushed { from, to: at });
+        }
+    }
+
+    /// A pushed `w` still where the push put it goes back once its frame fits the work area at
+    /// its old place.
+    pub(crate) fn return_pushed(&mut self, w: WindowId) {
+        let Some(win) = self.win(w) else {
+            return;
+        };
+        let Some(p) = win.pushed else {
+            return;
+        };
+        if (win.x, win.y) != p.to || win.maximized || win.fullscreen || win.snapped.is_some() {
+            if let Some(win) = self.win_mut(w) {
+                win.pushed = None;
+            }
+            return;
+        }
+        let r = win.frame_rect();
+        let back = Rect::new(p.from.0, p.from.1, r.width, r.height);
+        if !self
+            .screen_and_area(back)
+            .is_some_and(|(_, area)| within(back, area))
+        {
+            return;
+        }
+        self.move_to(w, p.from.0, p.from.1);
+        if let Some(win) = self.win_mut(w) {
+            win.pushed = None;
         }
     }
 
@@ -390,7 +446,7 @@ impl State {
 
     /// After a look or text size change re-lays out `w`'s frame (it was `was` in work area
     /// `was_area`), a normal window that was on screen moves back inside the work area if its
-    /// frame or the taskbar grew. Maximized and snapped ones refit on their own.
+    /// frame or the taskbar grew ([`Pushed`]). Maximized and snapped ones refit on their own.
     pub(crate) fn keep_on_screen_inside(&mut self, w: WindowId, was: Rect, was_area: Rect) {
         let Some(win) = self.win(w) else {
             return;
@@ -402,8 +458,8 @@ impl State {
         let Some((screen, area)) = self.screen_and_area(was) else {
             return;
         };
-        if let Some((x, y)) = retheme_back_inside(was, now, screen, was_area, area) {
-            self.move_to(w, x, y);
+        if let Some(at) = retheme_back_inside(was, now, screen, was_area, area) {
+            self.push_inside(w, at);
         }
     }
 

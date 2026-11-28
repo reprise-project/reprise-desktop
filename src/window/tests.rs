@@ -1626,6 +1626,31 @@ fn a_window_across_two_outputs_keeps_its_x_when_one_narrows_in_height() {
 }
 
 #[test]
+fn a_window_that_grew_out_of_the_work_area_goes_back_once_it_shrinks() {
+    let mut h = crate::harness::Harness::new();
+    let o = h.output("TEST-1", 1920, 1080);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    h.roundtrip(&mut c);
+    h.resize_self(&mut c, t, 900, 450);
+    h.state.move_to(t.id, 940, 544);
+    let before = h.state.win(t.id).unwrap().frame_rect();
+    h.resize_self(&mut c, t, 1800, 900);
+    let area = h.state.usable_area(Some(&o));
+    let r = h.state.win(t.id).unwrap().frame_rect();
+    assert!(
+        r.right() <= area.right() && r.bottom() <= area.bottom(),
+        "the grown frame {r:?} is inside the work area {area:?}"
+    );
+    h.resize_self(&mut c, t, 900, 450);
+    assert_eq!(
+        h.state.win(t.id).unwrap().frame_rect(),
+        before,
+        "shrunk back, the frame is at (940, 544) again"
+    );
+}
+
+#[test]
 fn a_window_that_fits_the_scale_2_work_area_moves_inside_it_and_back_at_scale_1() {
     let mut h = crate::harness::Harness::new();
     let o = h.output("TEST-1", 1920, 1080);
