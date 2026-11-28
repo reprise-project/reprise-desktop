@@ -3338,6 +3338,66 @@ fn saving_a_copy_out_of_a_zip_asks_to_update_it_and_no_opens_save_as() {
 }
 
 #[test]
+fn a_save_while_the_zip_is_read_says_so_and_a_later_one_takes_it_in() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let path = tmp.path().join("notes.txt");
+    std::fs::write(&path, "old").expect("write");
+    let zip = tmp.path().join("Docs.zip");
+    let mut np = Notepad::new(Some(path.clone()));
+    let (read, rx) = std::sync::mpsc::channel();
+    np.origin_read = Some((zip.clone(), rx));
+    np.edit = MultiEdit::new("new");
+    np.edit.mark_unsaved();
+    assert!(!np.save());
+    let (b, ask) = np.asks.up().expect("a box");
+    assert!(matches!(ask, Ask::ReadOnly));
+    assert_eq!(
+        b.fields.text,
+        "notes.txt came out of the compressed folder Docs.zip, which Reprise is still reading.\n\
+         Try saving again in a moment, or click OK to save your changes under another name or \
+         in another folder."
+    );
+    assert_eq!(
+        std::fs::read_to_string(&path).expect("read"),
+        "old",
+        "a writable copy too"
+    );
+    let entry = ZipOrigin::Updatable(zip.clone(), "notes.txt".into());
+    read.send(Some(entry)).unwrap();
+    np.origin_known();
+    assert_eq!(np.zip_entry, Some((zip, "notes.txt".into(), false)));
+}
+
+#[test]
+fn a_zip_read_after_save_changes_went_up_asks_to_update_it_after_yes() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let path = tmp.path().join("notes.txt");
+    std::fs::write(&path, "old").expect("write");
+    let zip = tmp.path().join("Docs.zip");
+    let mut np = Notepad::new(Some(path.clone()));
+    let (read, rx) = std::sync::mpsc::channel();
+    np.origin_read = Some((zip.clone(), rx));
+    np.edit = MultiEdit::new("new");
+    np.edit.mark_unsaved();
+    np.confirm_then(PendingAction::Quit);
+    let (b, ask) = np.asks.up().expect("Save changes");
+    assert!(matches!(ask, Ask::SaveChanges));
+    assert_eq!(
+        b.fields.text,
+        "The text in the notes.txt file has changed.\nDo you want to save the changes?"
+    );
+    read.send(Some(ZipOrigin::Updatable(zip, "notes.txt".into())))
+        .unwrap();
+    np.answer_box(Some(0));
+    let (_, ask) = np.asks.up().expect("a box naming the zip");
+    assert!(
+        matches!(ask, Ask::Update),
+        "a Yes to a box not naming the zip does not update it"
+    );
+    assert_eq!(std::fs::read_to_string(&path).expect("read"), "old");
+}
+
+#[test]
 fn closing_a_copy_out_of_a_locked_zip_says_once_it_cannot_update_it_and_opens_save_as() {
     let Some((tmp, path)) = read_only_notes() else {
         return;

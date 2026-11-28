@@ -98,6 +98,10 @@ update-archive =
 locked-archive =
     { $name } came out of the password-protected compressed folder { $archive }, which cannot be updated.
     Click OK to save your changes under another name or in another folder.
+# OK opens Save As on the file's name; a save a moment later asks to update the folder.
+archive-still-reading =
+    { $name } came out of the compressed folder { $archive }, which Reprise is still reading.
+    Try saving again in a moment, or click OK to save your changes under another name or in another folder.
 # Save changes for a file out of a compressed folder: Yes writes the changes into it.
 save-changes-archive =
     The text in the { $name } file has changed.
