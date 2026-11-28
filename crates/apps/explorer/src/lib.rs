@@ -318,6 +318,12 @@ pub struct Explorer {
     /// The toolbar's Search field ([`search`]).
     pub search_field: SearchField,
     pub(crate) search: search::Search,
+    pub(crate) narrow: search::Narrow,
+    /// The whole listing of the place shown while the Search field narrows it in memory
+    /// ([`Explorer::renarrow`]); None otherwise, when `items` is the whole listing.
+    pub(crate) whole: Option<Read>,
+    /// The icons read for `items`, row by row, kept in step by [`Explorer::resort`].
+    looks: ReadIcons,
     /// A search still running after [`LIST_WAIT`] ([`Explorer::take_search`]).
     pub(crate) search_job: Option<Job<search::Found>>,
     /// The tool behind a search: [`reprisefs::search::try_run`], or a test's own.
@@ -726,6 +732,9 @@ impl Explorer {
             crumb_menu: None,
             search_field: SearchField::default(),
             search: search::Search::default(),
+            narrow: search::Narrow::default(),
+            whole: None,
+            looks: ReadIcons::default(),
             search_job: None,
             search_run: reprisefs::search::try_run,
             explorer_bar: ExplorerBar {
@@ -1432,10 +1441,12 @@ impl Explorer {
 
     /// Lists `place`. Its folder is read on a thread; one that takes longer than [`LIST_WAIT`]
     /// lands later through [`Explorer::take_read`], the window showing the listing before
-    /// until then. A search under way or shown ends here, and the Search field empties.
+    /// until then. A search under way or shown ends here, and the Search field empties, as it does
+    /// for another place.
     pub fn show(&mut self, place: Place, ctx: &mut Ctx) -> Reply {
-        if self.search.cancel() {
+        if self.search.cancel() || place != self.place {
             self.search_field.clear();
+            self.narrow = search::Narrow::default();
         }
         self.search_job = None;
         self.sync_drives(ctx);
@@ -1570,6 +1581,17 @@ impl Explorer {
     }
 
     fn show_read(&mut self, read: Read, ctx: &mut Ctx) -> Reply {
+        let seen_empty = match &self.whole {
+            Some(whole) => whole.listed.items.is_empty(),
+            None => self.items.is_empty(),
+        };
+        let read = match self.search.shown() {
+            Some(_) => {
+                self.whole = None;
+                read
+            }
+            None => self.keep_whole(read, ctx),
+        };
         let Read {
             place,
             listed:
@@ -1590,7 +1612,177 @@ impl Explorer {
             self.templates = templates;
         }
         // A place, a kind of listing or a folder seen empty opens afresh; a re-listing keeps Name.
-        let fresh = self.set_columns(&place) || place != self.place || self.items.is_empty();
+        let fresh = self.set_columns(&place) || place != self.place || seen_empty;
+        self.put_items(&place, items, groups, read_icons, sizes, ctx);
+        self.zip_writes = zip_writes;
+        self.extract_to = extract_to;
+        self.link_status = None;
+        // A bin item's sheet goes once its item is no longer listed as it was.
+        let stale_sheet =
+            self.props
+                .as_ref()
+                .and_then(|p| p.restore.as_ref())
+                .is_some_and(|item| {
+                    !self.all_items().iter().any(|it| {
+                        it.path == item.path && it.trashed.as_deref() == item.record.as_ref()
+                    })
+                });
+        let closed = match stale_sheet {
+            true => self.close_props(ctx),
+            false => Reply::none(),
+        };
+        if fresh {
+            self.fit_name(ctx);
+        }
+        self.place = place.clone();
+        self.tabs.set_label(self.title_of(&place));
+        self.resort();
+        if place == Place::Computer {
+            self.read_space(ctx);
+        }
+        self.read_folder_free(ctx);
+
+        let icon = chrome::address_icon(
+            &mut self.chrome_waits,
+            &mut ctx.icons,
+            &place,
+            ctx.theme.text,
+        );
+        self.reset_address(&place.address_in(&self.shares.shares), icon);
+        self.tree_follow_with(&place, tree, ctx);
+        self.refresh_chrome(ctx);
+        // The listing is new: every earlier thumbnail request is stale.
+        self.generation += 1;
+        self.thumbs.cancel_all();
+        self.hide_tip();
+        self.request_thumbs(ctx.icons.scale());
+        let failed = match (&place, error) {
+            (Place::Archive(file, _), Some(place::Unread::Locked)) => {
+                self.ask_zip_key(file.clone(), ctx)
+            }
+            (Place::Archive(file, _), Some(place::Unread::Why(why))) => {
+                self.archive_open_failed(file, why, ctx)
+            }
+            _ => Reply::none(),
+        };
+        if let Some(w) = self.watch.as_mut() {
+            match place.path() {
+                Some(_) if place == Place::RecycleBin => {
+                    let add = w.watch_all_later();
+                    drop(Job::spawn(None, move || add.run(&place::bin_watches())));
+                }
+                Some(dir) => {
+                    let add = w.watch(&dir);
+                    drop(Job::spawn(None, move || add.run()));
+                }
+                None => w.clear(),
+            }
+        }
+        Reply {
+            redraw: true,
+            ..closed.and(failed)
+        }
+    }
+
+    /// While the Search field narrows the view, keeps `read` as the whole listing of its place and
+    /// gives back the part of it the view shows, with the folder tree and templates read beside it.
+    fn keep_whole(&mut self, mut read: Read, ctx: &mut Ctx) -> Read {
+        if self.narrow.applied.is_empty() {
+            self.whole = None;
+            return read;
+        }
+        read.icons.put(&mut ctx.icons);
+        let editing = self.editing_path();
+        let (listed, icons) = self.narrow.view(&read, editing.as_deref());
+        let shown = Read {
+            place: read.place.clone(),
+            listed,
+            icons,
+            sizes: read.sizes,
+            tree: std::mem::take(&mut read.tree),
+            templates: read.templates.take(),
+        };
+        self.whole = Some(read);
+        shown
+    }
+
+    /// The items of the place shown, whatever the Search field narrows the view to.
+    pub(crate) fn all_items(&self) -> &[Item] {
+        match &self.whole {
+            Some(whole) if whole.place == self.place => &whole.listed.items,
+            _ => &self.items,
+        }
+    }
+
+    /// Narrows the place's whole listing to the Search field's text again, in memory: nothing is
+    /// read, and a read still out stays the only one. An emptied field gives the view the whole
+    /// listing back.
+    pub(crate) fn renarrow(&mut self, ctx: &mut Ctx) -> Reply {
+        let place = self.place.clone();
+        let (listed, icons, sizes) = if self.narrow.applied.is_empty() {
+            let Some(whole) = self.whole.take().filter(|w| w.place == place) else {
+                return Reply::none();
+            };
+            (whole.listed, whole.icons, whole.sizes)
+        } else {
+            if self.whole.as_ref().is_none_or(|w| w.place != place) {
+                self.whole = Some(self.shown_read(ctx));
+            }
+            let editing = self.editing_path();
+            let Some(whole) = self.whole.as_ref() else {
+                return Reply::none();
+            };
+            let (listed, icons) = self.narrow.view(whole, editing.as_deref());
+            (listed, icons, whole.sizes)
+        };
+        self.keeping_view(ctx, |ex, ctx| {
+            ex.put_items(&place, listed.items, listed.groups, icons, sizes, ctx);
+            ex.resort();
+            ex.generation += 1;
+            ex.thumbs.cancel_all();
+            ex.request_thumbs(ctx.icons.scale());
+            Reply::redraw()
+        })
+    }
+
+    /// The whole listing the view shows, as a read of it: where a narrowing starts from.
+    fn shown_read(&self, ctx: &Ctx) -> Read {
+        Read {
+            place: self.place.clone(),
+            listed: Listed {
+                items: self.items.clone(),
+                groups: (self.sv.groups.iter())
+                    .map(|g| (g.title.clone(), g.first))
+                    .collect(),
+                drives: Vec::new(),
+                error: None,
+                zip_writes: self.zip_writes,
+                extract_to: self.extract_to.clone(),
+            },
+            icons: self.looks.keeping(&vec![true; self.items.len()]),
+            sizes: shellview::listing_px(ctx.theme.text),
+            tree: Vec::new(),
+            templates: None,
+        }
+    }
+
+    /// The path of the item whose name is being edited.
+    fn editing_path(&self) -> Option<PathBuf> {
+        let (i, _) = self.sv.edit.as_ref()?;
+        Some(self.items.get(*i)?.path.clone())
+    }
+
+    /// Fills the view with `items` of `place` in their `groups`, their icons read as `read_icons`
+    /// at `sizes`, keeping the thumbnails of unchanged images when the place stays.
+    fn put_items(
+        &mut self,
+        place: &Place,
+        items: Vec<Item>,
+        groups: Vec<(String, usize)>,
+        read_icons: ReadIcons,
+        sizes: [i32; 3],
+        ctx: &mut Ctx,
+    ) {
         let is_12h = reprisefs::locale::is_12h();
         let searched = self.search.shown().is_some();
         read_icons.put(&mut ctx.icons);
@@ -1616,7 +1808,7 @@ impl Explorer {
         // A re-listing of the same place keeps the thumbnails of unchanged images,
         // so a download finishing in a picture folder doesn't redecode the rest.
         let mut kept: HashMap<PathBuf, (u64, Option<i64>, Canvas)> = HashMap::new();
-        if place == self.place {
+        if *place == self.place {
             for (it, e) in self.items.iter().zip(self.sv.entries.iter_mut()) {
                 if let Some(thumb) = e.thumb.take() {
                     kept.insert(it.path.clone(), (it.size, it.modified, thumb));
@@ -1714,75 +1906,10 @@ impl Explorer {
         self.sv.marquee = None;
         self.sv.top = 0;
         self.sv.left = 0;
+        self.sv.note =
+            (!self.narrow.applied.is_empty() && items.is_empty()).then(|| tr!("search-no-match"));
         self.items = items;
-        self.zip_writes = zip_writes;
-        self.extract_to = extract_to;
-        self.link_status = None;
-        // A bin item's sheet goes once its item is no longer listed as it was.
-        let stale_sheet =
-            self.props
-                .as_ref()
-                .and_then(|p| p.restore.as_ref())
-                .is_some_and(|item| {
-                    !self.items.iter().any(|it| {
-                        it.path == item.path && it.trashed.as_deref() == item.record.as_ref()
-                    })
-                });
-        let closed = match stale_sheet {
-            true => self.close_props(ctx),
-            false => Reply::none(),
-        };
-        if fresh {
-            self.fit_name(ctx);
-        }
-        self.place = place.clone();
-        self.tabs.set_label(self.title_of(&place));
-        self.resort();
-        if place == Place::Computer {
-            self.read_space(ctx);
-        }
-        self.read_folder_free(ctx);
-
-        let icon = chrome::address_icon(
-            &mut self.chrome_waits,
-            &mut ctx.icons,
-            &place,
-            ctx.theme.text,
-        );
-        self.reset_address(&place.address_in(&self.shares.shares), icon);
-        self.tree_follow_with(&place, tree, ctx);
-        self.refresh_chrome(ctx);
-        // The listing is new: every earlier thumbnail request is stale.
-        self.generation += 1;
-        self.thumbs.cancel_all();
-        self.hide_tip();
-        self.request_thumbs(ctx.icons.scale());
-        let failed = match (&place, error) {
-            (Place::Archive(file, _), Some(place::Unread::Locked)) => {
-                self.ask_zip_key(file.clone(), ctx)
-            }
-            (Place::Archive(file, _), Some(place::Unread::Why(why))) => {
-                self.archive_open_failed(file, why, ctx)
-            }
-            _ => Reply::none(),
-        };
-        if let Some(w) = self.watch.as_mut() {
-            match place.path() {
-                Some(_) if place == Place::RecycleBin => {
-                    let add = w.watch_all_later();
-                    drop(Job::spawn(None, move || add.run(&place::bin_watches())));
-                }
-                Some(dir) => {
-                    let add = w.watch(&dir);
-                    drop(Job::spawn(None, move || add.run()));
-                }
-                None => w.clear(),
-            }
-        }
-        Reply {
-            redraw: true,
-            ..closed.and(failed)
-        }
+        self.looks = read_icons;
     }
 
     /// Details' columns for the Recycle Bin (with Original Location and Date
@@ -2334,6 +2461,10 @@ impl Explorer {
             .iter()
             .map(|&i| entries[i].take().expect("each index once"))
             .collect();
+        if self.looks.own.len() == order.len() {
+            permute(&mut self.looks.own, &order);
+            permute(&mut self.looks.pictures, &order);
+        }
         if let Some((i, _)) = self.sv.edit.as_mut()
             && let Some(j) = order.iter().position(|&o| o == *i)
         {
@@ -2415,17 +2546,29 @@ impl Explorer {
         }
         // The pointer or the keyboard came to or left the navigation pane, or its fade ticked.
         // A file waits in the preview pane behind a read out, or that read stalled.
+        // The Search field's text narrows the folder once it holds still.
         if win == MAIN {
             let (faded, fading) = self.nav_fade();
             let (stalled, waiting) = self.pane_stall(std::time::Instant::now());
             reply.redraw |= faded || stalled;
             reply.tick |= fading || waiting;
+            let (narrowed, typing) = self.follow_search_text(std::time::Instant::now(), ctx);
+            reply = reply.and(narrowed);
+            reply.tick |= typing;
         }
         let mut reply = self.raise_waiting(reply, ctx);
         reply.tick_wins.extend(self.held_progress_moved());
         self.save_settings_due(std::time::Instant::now(), ctx);
         reply
     }
+}
+
+/// Reorders `v` so its `k`th element is the one at `order[k]`.
+fn permute<T>(v: &mut Vec<T>, order: &[usize]) {
+    let mut taken: Vec<Option<T>> = std::mem::take(v).into_iter().map(Some).collect();
+    *v = (order.iter())
+        .map(|&i| taken[i].take().expect("each index once"))
+        .collect();
 }
 
 fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {

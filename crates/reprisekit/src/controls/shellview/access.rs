@@ -1,6 +1,6 @@
 use super::details::DetailsRows;
 use super::rename::rename_rect;
-use super::{Layout, Mode, ShellView};
+use super::{Layout, Mode, NOTE_H, NOTE_TOP, ShellView};
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets;
 use crate::controls::listview;
@@ -9,7 +9,7 @@ use crate::text::TextRenderer;
 use accesskit::{NodeId, Role};
 
 /// The part of `lay.body` the cells show in: below the header in Details.
-fn cells_area(sv: &ShellView, lay: &Layout) -> Rect {
+pub(super) fn cells_area(sv: &ShellView, lay: &Layout) -> Rect {
     let b = lay.body;
     match sv.mode {
         Mode::Details => {
@@ -25,7 +25,8 @@ fn cells_area(sv: &ShellView, lay: &Layout) -> Rect {
 /// ("Size: 2 KB, Type: Text Document"), the selected ones marked. The list's
 /// bounds are the cells' area, so an entry scrolled out lies outside them,
 /// where a reader can ask to scroll it in ([`reveal`]). A rename in progress is a text
-/// input. Returns the node that has the focus: the rename field, else the focused entry, else the list.
+/// input, and the note of an empty view a label. Returns the node that has the focus: the rename
+/// field, else the focused entry, else the list.
 pub fn access(
     sv: &ShellView,
     lay: &Layout,
@@ -40,6 +41,11 @@ pub fn access(
     n.set_multiselectable();
     access::focusable(&mut n, true);
     let id = tree.push(parent, key, n);
+    if let Some(note) = note_line(sv, lay) {
+        let mut n = access::node(Role::Label, note.1);
+        n.set_label(note.0);
+        tree.push(id, "note", n);
+    }
     let rows = DetailsRows(&sv.entries, &sv.fields);
     let mut focus = id;
     for (i, e) in sv.entries.iter().enumerate() {
@@ -74,4 +80,13 @@ pub fn access(
         }
     }
     focus
+}
+
+/// The note an empty view shows and the line it sits on: centred near the cells' top.
+pub(super) fn note_line<'a>(sv: &'a ShellView, lay: &Layout) -> Option<(&'a str, Rect)> {
+    let note = sv.note.as_deref().filter(|_| sv.entries.is_empty())?;
+    let area = cells_area(sv, lay);
+    let u = lay.controls.text;
+    let line = Rect::new(area.x, area.y + u.len(NOTE_TOP), area.width, u.len(NOTE_H));
+    Some((note, line.intersect(&area)))
 }

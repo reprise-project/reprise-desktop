@@ -64,6 +64,10 @@ pub use scroll::{
 pub const ROW_H: i32 = 17;
 pub const ICON_PX: i32 = 16;
 const COL_W: i32 = 196;
+/// The note an empty view shows ([`ShellView::note`]): its line's top below the cells' and its
+/// height.
+const NOTE_TOP: i32 = 8;
+const NOTE_H: i32 = 16;
 
 /// List mode's cell, grown with the text by `u`.
 fn list_cell(u: TextUnits) -> Cell {
@@ -209,6 +213,9 @@ pub struct ShellView {
     pub inactive: bool,
     /// The letters typed on the view in a row, for type-ahead.
     pub typed: crate::selection::TypeAhead,
+    /// What the view says over its cells while it holds no entries, such as a narrowing that
+    /// matches nothing.
+    pub note: Option<String>,
 }
 
 impl Default for ShellView {
@@ -232,6 +239,7 @@ impl Default for ShellView {
             hot: None,
             inactive: false,
             typed: Default::default(),
+            note: None,
         }
     }
 }

@@ -391,6 +391,29 @@ pub struct Listed {
     pub extract_to: Option<PathBuf>,
 }
 
+impl Listed {
+    /// The items `keep` marks, in the groups still holding one.
+    pub(crate) fn keeping(&self, keep: &[bool]) -> Listed {
+        let kept_before = |i: usize| keep[..i.min(keep.len())].iter().filter(|k| **k).count();
+        let ends = (self.groups.iter().skip(1).map(|g| g.1)).chain([keep.len()]);
+        let groups = (self.groups.iter().zip(ends))
+            .filter(|((_, first), end)| keep.get(*first..*end).is_some_and(|k| k.contains(&true)))
+            .map(|((title, first), _)| (title.clone(), kept_before(*first)))
+            .collect();
+        Listed {
+            items: (self.items.iter().zip(keep))
+                .filter(|(_, k)| **k)
+                .map(|(it, _)| it.clone())
+                .collect(),
+            groups,
+            drives: self.drives.clone(),
+            error: self.error.clone(),
+            zip_writes: self.zip_writes,
+            extract_to: self.extract_to.clone(),
+        }
+    }
+}
+
 /// Why a compressed folder could not be read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Unread {

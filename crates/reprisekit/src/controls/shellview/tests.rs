@@ -1952,3 +1952,51 @@ fn an_opened_listing_widens_name_only_as_far_as_the_window_has_room() {
     fit_name(&mut sv, 178, Rect::new(0, 0, 300, 400), &cm, &text, px);
     assert_eq!(sv.columns[0].width, 178, "no room keeps the saved width");
 }
+
+/// An empty view's note draws in each mode at scale 1 and 2, names a label for a reader, and
+/// stays off a view holding an entry.
+#[test]
+fn an_empty_view_says_its_note() {
+    use crate::access::{ROOT, Tree};
+    crate::pins::fonts();
+    let theme = Theme::default();
+    let text = TextRenderer::load(&theme.fonts);
+    let px = theme.fonts.size_px;
+    let note = "No items match your search.";
+    let r = Rect::new(0, 0, 300, 120);
+    let mut got = Vec::new();
+    for mode in [Mode::List, Mode::Details, Mode::Icons] {
+        let mut sv = view(0);
+        sv.mode = mode;
+        sv.note = Some(note.into());
+        let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
+        let bare = ShellView {
+            note: None,
+            ..sv.clone()
+        };
+        for s in [1, 2] {
+            let p = classic_paint(&theme.colors, s);
+            let draw_at = |sv: &ShellView| {
+                let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
+                draw(&mut c, &text, &p, sv, &lay, None, px * s as u32);
+                c
+            };
+            let said = draw_at(&sv);
+            assert!(said != draw_at(&bare), "{mode:?} x{s}: the note draws");
+            got.push((format!("{mode:?} @{s}"), crate::pins::fnv(&said)));
+        }
+        let mut tree = Tree::window("", (300, 120));
+        access(&sv, &lay, &text, px, &mut tree, ROOT, "view");
+        assert!(tree.find(Role::Label, note).is_some(), "{mode:?}: a label");
+
+        sv.entries = vec![entry("a")];
+        let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
+        let mut tree = Tree::window("", (300, 120));
+        access(&sv, &lay, &text, px, &mut tree, ROOT, "view");
+        assert!(
+            tree.find(Role::Label, note).is_none(),
+            "{mode:?}: no note over entries"
+        );
+    }
+    crate::pins::check("shellview/empty_note", &got);
+}

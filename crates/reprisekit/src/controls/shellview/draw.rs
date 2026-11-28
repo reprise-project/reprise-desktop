@@ -1,3 +1,4 @@
+use super::access::note_line;
 use super::details::details_in;
 use super::layout::label_rect;
 use super::rename::draw_rename;
@@ -86,6 +87,22 @@ pub(super) fn draw_list_row(
 }
 
 pub fn draw(
+    c: &mut Canvas,
+    text: &TextRenderer,
+    p: &Paint,
+    sv: &ShellView,
+    lay: &Layout,
+    bars: Lit<(Axis, ScrollHit)>,
+    px: u32,
+) {
+    draw_view(c, text, p, sv, lay, bars, px);
+    if let Some((note, line)) = note_line(sv, lay) {
+        let line = line.scaled(p.s);
+        text.draw(c, line, note, false, p.cs.gray_text, Align::Center, px);
+    }
+}
+
+fn draw_view(
     c: &mut Canvas,
     text: &TextRenderer,
     p: &Paint,

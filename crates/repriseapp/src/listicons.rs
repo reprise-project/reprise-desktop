@@ -110,6 +110,23 @@ impl ReadIcons {
         }
     }
 
+    /// The icons of the rows `keep` marks, for a view showing only those, without the decoded
+    /// icon files [`ReadIcons::put`] already handed the cache.
+    pub fn keeping(&self, keep: &[bool]) -> ReadIcons {
+        fn kept<T: Clone>(v: &[T], keep: &[bool]) -> Vec<T> {
+            (v.iter().zip(keep))
+                .filter(|(_, k)| **k)
+                .map(|(x, _)| x.clone())
+                .collect()
+        }
+        ReadIcons {
+            own: kept(&self.own, keep),
+            pictures: kept(&self.pictures, keep),
+            art: Art::new(),
+            scale: self.scale,
+        }
+    }
+
     /// Hands `cache` the decoded icon files, so fetching the rows' icons reads none of them.
     pub fn put(&self, cache: &mut IconCache) {
         put_art(cache, &self.art, self.scale, None);

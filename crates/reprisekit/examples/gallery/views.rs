@@ -538,23 +538,32 @@ pub fn render_grid_drag(scale: i32) -> Canvas {
     c
 }
 
-/// Computer's drives in Tiles over Details, a column per interface.
+/// Computer's drives in Tiles over Details, then an empty view's note, a column per interface.
 pub fn render_drives(scale: i32) -> Canvas {
     let (w, h) = (520, 200);
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
     let mut out = Canvas::new(
         ((w + 8) * looks.len() as i32 * scale) as u32,
-        ((h + 8) * 2 * scale) as u32,
+        ((h + 8) * 3 * scale) as u32,
     );
     for (col, look) in looks.into_iter().enumerate() {
         let base = interfaces::theme_for(look);
         let theme = base.scaled(scale);
         let text = TextRenderer::load(&theme.fonts);
-        for (row, mode) in [shellview::Mode::Tiles, shellview::Mode::Details]
-            .into_iter()
-            .enumerate()
+        for (row, mode) in [
+            shellview::Mode::Tiles,
+            shellview::Mode::Details,
+            shellview::Mode::Details,
+        ]
+        .into_iter()
+        .enumerate()
         {
-            let sv = shellview::drives_sample(mode);
+            let mut sv = shellview::drives_sample(mode);
+            if row == 2 {
+                sv.entries.clear();
+                sv.groups.clear();
+                sv.note = Some("No items match your search.".into());
+            }
             let lay = shellview::layout(&sv, Rect::new(0, 0, w, h), &base.controls());
             let mut c = Canvas::new((w * scale) as u32, (h * scale) as u32);
             let px = theme.fonts.size_px;
