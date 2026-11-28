@@ -656,6 +656,11 @@ misc-config-dropped-reset = used the defaults there
 misc-config-dropped-mixed = kept the previous values of { $kept }; { $reset } used the defaults
 # $keys are old key names such as glass.mode
 misc-config-moved = { $keys } in config.toml belong in [appearance] now. Reprise reads them for Glass where [appearance] leaves them out.
+# $interface is classic or blue, $scheme the name config.toml gives, $used the scheme worn instead
+misc-config-scheme-missing = config.toml picks the colour scheme { $scheme }, which Reprise { $interface ->
+        [blue] Blue
+       *[classic] Classic
+    } does not have. Reprise uses { $used } instead.
 misc-config-dropped = Reprise ignored { $keys } in config.toml and { $what }. `journalctl --user -t reprise` names the errors.
 misc-quicklaunch-browser = Launch Web Browser
 misc-quicklaunch-show-desktop = Show Desktop
