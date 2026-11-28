@@ -227,6 +227,8 @@ pub struct Window {
     pub bounds_area: Option<Rect>,
     /// Where an output change rescued or nudged it from ([`place::Rescued`]).
     pub rescued: Option<place::Rescued>,
+    /// Where growing pushed its frame from to stay in the work area ([`place::Pushed`]).
+    pub pushed: Option<place::Pushed>,
     /// Where it was on the computer's own screens while lock mode keeps it on a remote one.
     pub home: Option<crate::console::homes::Home>,
     /// Where it was as it last unmapped; the next map goes back there.

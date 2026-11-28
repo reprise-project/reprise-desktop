@@ -277,6 +277,7 @@ impl State {
                 self.nudge(w, at, room);
             }
             self.return_nudged(w);
+            self.return_pushed(w);
         }
         let fits: Vec<WindowId> = self
             .windows

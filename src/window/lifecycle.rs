@@ -105,6 +105,7 @@ impl State {
             shrunk: None,
             bounds_area: None,
             rescued: None,
+            pushed: None,
             snapped: None,
             home: None,
             last_frame: None,
@@ -236,6 +237,7 @@ impl State {
         if resized {
             self.relayout(w);
             self.keep_grown_inside(w, was);
+            self.return_pushed(w);
             if let Some(win) = self.win(w)
                 && let Some(a) = win.resize_anchor
             {
