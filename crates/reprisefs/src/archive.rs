@@ -711,12 +711,12 @@ fn zip64_size(r: &ZipRecord) -> Option<u64> {
     None
 }
 
-/// A central directory record's modification time as libarchive reads it: the last Unix time
-/// its extra fields hold (extended timestamp, NTFS, PKWARE or Info-ZIP Unix), else its local
-/// MS-DOS time.
+/// A central directory record's modification time as libarchive reads it: the last NTFS time
+/// its extra fields hold, before or after any other, else their last Unix time (extended
+/// timestamp, PKWARE or Info-ZIP Unix), else its local MS-DOS time.
 fn zip_time(r: &ZipRecord) -> Option<i64> {
     const NTFS_EPOCH: i64 = 11_644_473_600;
-    let mut unix = None;
+    let (mut unix, mut ntfs) = (None, None);
     let mut x = r.extra;
     while let (Some(id), Some(n)) = (le(x, 0, 2), le(x, 2, 2)) {
         let Some(data) = x.get(4..4 + n as usize) else {
@@ -732,7 +732,7 @@ fn zip_time(r: &ZipRecord) -> Option<i64> {
                 while let (Some(tag), Some(len)) = (le(tags, 0, 2), le(tags, 2, 2)) {
                     if tag == 1 && len >= 24 {
                         let ticks = le(tags, 4, 8).map(|t| t as i64 / 10_000_000 - NTFS_EPOCH);
-                        unix = ticks.or(unix);
+                        ntfs = ticks.or(ntfs);
                     }
                     tags = tags.get(4 + len as usize..).unwrap_or_default();
                 }
@@ -741,7 +741,7 @@ fn zip_time(r: &ZipRecord) -> Option<i64> {
         }
         x = &x[4 + n as usize..];
     }
-    unix.or_else(|| {
+    ntfs.or(unix).or_else(|| {
         let (time, date) = (r.dos & 0xffff, r.dos >> 16);
         let [year, mon, day] = [(date >> 9) + 1980, (date >> 5) & 15, date & 31];
         let [hour, min, sec] = [time >> 11, (time >> 5) & 63, (time & 31) * 2];
@@ -3187,6 +3187,38 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_compressed_tar_entry_with_a_non_ascii_name_gets_its_seconds() {
+        let t = tempfile::tempdir().unwrap();
+        let work = t.path().join("work");
+        std::fs::create_dir(&work).unwrap();
+        let old = (now() - 400 * 24 * 60 * 60) | 1;
+        let name = "ä ñ€\u{1f600}.txt";
+        let f = std::fs::File::create(work.join(name)).unwrap();
+        let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(old as u64);
+        f.set_times(std::fs::FileTimes::new().set_modified(at))
+            .unwrap();
+        bsdtar(&work, &["-czf", "../old.tar.gz", name]);
+        let archive = t.path().join("old.tar.gz");
+        let (tx, rx) = std::sync::mpsc::channel();
+        let tx = Mutex::new(tx);
+        let l = Listings::waking(move || {
+            let _ = tx.lock().unwrap().send(());
+        });
+        assert_eq!(
+            l.entries(&archive).expect("listed")[0].path,
+            Path::new(name)
+        );
+        rx.recv_timeout(std::time::Duration::from_secs(60))
+            .expect("the seconds land");
+        let entries = l.entries(&archive).expect("listed");
+        assert_eq!(
+            entries[0].modified,
+            Some(old),
+            "the name matched its mtree line"
+        );
+    }
+
+    #[test]
     fn a_big_plain_tar_lists_in_one_bsdtar_run_and_starts_no_times_pass() {
         let t = tempfile::tempdir().unwrap();
         let work = t.path().join("work");
@@ -3291,6 +3323,99 @@ pub(crate) mod tests {
             local,
             "a short field reads nothing"
         );
+    }
+
+    /// A stored zip of `f.txt` ("hi") dated 2001-02-03 04:05:06 in MS-DOS time, both of its
+    /// records carrying `extra`.
+    fn zip_with_extra(extra: &[u8]) -> Vec<u8> {
+        let data = b"hi";
+        let crc = !data.iter().fold(!0u32, |mut c, &b| {
+            c ^= u32::from(b);
+            for _ in 0..8 {
+                c = (c >> 1) ^ (0xedb8_8320 & (c & 1).wrapping_neg());
+            }
+            c
+        });
+        let (time, date) = (4u16 << 11 | 5 << 5 | 3, 21u16 << 9 | 2 << 5 | 3);
+        let name = b"f.txt";
+        let common = |z: &mut Vec<u8>| {
+            for v in [20u16, 0, 0, time, date] {
+                z.extend(v.to_le_bytes());
+            }
+            for v in [crc, data.len() as u32, data.len() as u32] {
+                z.extend(v.to_le_bytes());
+            }
+            z.extend((name.len() as u16).to_le_bytes());
+            z.extend((extra.len() as u16).to_le_bytes());
+        };
+        let mut z = 0x0403_4b50u32.to_le_bytes().to_vec();
+        common(&mut z);
+        z.extend(name);
+        z.extend(extra);
+        z.extend(data);
+        let dir_at = z.len() as u32;
+        z.extend(0x0201_4b50u32.to_le_bytes());
+        z.extend(0x031eu16.to_le_bytes());
+        common(&mut z);
+        z.extend([0; 6]);
+        z.extend((0o100644u32 << 16).to_le_bytes());
+        z.extend(0u32.to_le_bytes());
+        z.extend(name);
+        z.extend(extra);
+        let dir_len = z.len() as u32 - dir_at;
+        z.extend(0x0605_4b50u32.to_le_bytes());
+        z.extend([0, 0, 0, 0, 1, 0, 1, 0]);
+        z.extend(dir_len.to_le_bytes());
+        z.extend(dir_at.to_le_bytes());
+        z.extend([0, 0]);
+        z
+    }
+
+    #[test]
+    fn a_zip_lists_and_copies_out_the_time_bsdtar_extracts_whatever_fields_it_carries() {
+        use std::os::unix::fs::MetadataExt;
+        let (a, b) = (1_577_930_645u32, 1_600_000_000u32);
+        let field = |id: u16, data: &[u8]| {
+            let mut f = id.to_le_bytes().to_vec();
+            f.extend((data.len() as u16).to_le_bytes());
+            f.extend(data);
+            f
+        };
+        let ntfs = |t: u32| {
+            let ticks = (u64::from(t) + 11_644_473_600) * 10_000_000;
+            let mut d = vec![0, 0, 0, 0, 1, 0, 24, 0];
+            (0..3).for_each(|_| d.extend(ticks.to_le_bytes()));
+            field(0x000a, &d)
+        };
+        let ut = |t: u32| field(0x5455, &[&[1][..], &t.to_le_bytes()].concat());
+        let unix = |id, t: u32| field(id, &[t.to_le_bytes(), t.to_le_bytes(), [0; 4]].concat());
+        let cases = [
+            ("no field", vec![]),
+            ("NTFS", ntfs(a)),
+            ("PKWARE", unix(0x000d, a)),
+            ("Info-ZIP Unix", unix(0x5855, a)),
+            ("NTFS then UT", [ntfs(a), ut(b)].concat()),
+            ("UT then NTFS", [ut(a), ntfs(b)].concat()),
+            ("NTFS then PKWARE", [ntfs(a), unix(0x000d, b)].concat()),
+            ("PKWARE then UT", [unix(0x000d, a), ut(b)].concat()),
+            ("UT then Info-ZIP Unix", [ut(a), unix(0x5855, b)].concat()),
+        ];
+        for (what, extra) in cases {
+            let t = tempfile::tempdir().unwrap();
+            let archive = t.path().join("f.zip");
+            std::fs::write(&archive, zip_with_extra(&extra)).unwrap();
+            let into = t.path().join("x");
+            std::fs::create_dir(&into).unwrap();
+            bsdtar(&into, &["-xf", archive.to_str().unwrap()]);
+            let want = std::fs::metadata(into.join("f.txt")).unwrap().mtime();
+            let l = Listings::waking(|| {});
+            let entries = l.entries(&archive).expect("listed");
+            assert_eq!(entries[0].modified, Some(want), "{what}: listed");
+            let out = tempfile::tempdir().unwrap();
+            let got = copy_out((&archive, None), &entries[0], out.path()).expect("copied");
+            let copied = std::fs::metadata(&got).unwrap().mtime();
+            assert_eq!(copied, want, "{what}: copied out");
+        }
     }
 
     #[test]
