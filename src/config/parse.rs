@@ -9,6 +9,7 @@ use crate::windowrules::{WindowRule, WindowState};
 use repriseconf::config::file::{
     FileConfig, FileKeybind, FileMenuChange, FileMenuEntry, FileQuickLaunch, FileWindowRule,
 };
+use reprisekit::interface::Interface;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
 
@@ -336,20 +337,53 @@ fn window_rule(f: FileWindowRule, at: &str) -> Result<WindowRule, String> {
     })
 }
 
-/// The notice after a read that built `cfg`: the keys it dropped, then the `[glass]` keys it read
-/// in `[appearance]`'s stead. None when there is neither.
+/// The notice after a read that built `cfg`: the colour scheme its interface lacks, the other
+/// keys it dropped, then the `[glass]` keys it read in `[appearance]`'s stead. None when there is
+/// none of them.
 pub(crate) fn read_notice(
     cfg: &Config,
     dropped: &[repriseconf::config::DroppedKey],
 ) -> Option<Notice> {
     let mut body = Vec::new();
-    if !dropped.is_empty() {
-        body.push(dropped_notice(dropped));
+    let scheme = (dropped.iter())
+        .find(|d| d.key == "appearance.color_scheme")
+        .and_then(|d| Some((d.value.as_str()?, scheme_in_use(cfg)?)));
+    if let Some((name, used)) = scheme {
+        body.push(tr!(
+            "misc-config-scheme-missing",
+            interface = cfg.interface.as_str(),
+            scheme =
+                crate::tray::shorten(reprisefs::names::shown_line(name, usize::MAX), SCHEME_CHARS),
+            used = used
+        ));
+    }
+    let rest: Vec<_> = (dropped.iter())
+        .filter(|d| scheme.is_none() || d.key != "appearance.color_scheme")
+        .cloned()
+        .collect();
+    if !rest.is_empty() {
+        body.push(dropped_notice(&rest));
     }
     if !cfg.moved.is_empty() {
         body.push(tr!("misc-config-moved", keys = cfg.moved.join(", ")));
     }
     (!body.is_empty()).then(|| Notice::plain(body.join("\n")))
+}
+
+/// The most of a scheme name from config.toml a notice shows.
+const SCHEME_CHARS: usize = 64;
+
+/// The scheme `cfg`'s interface wears, for the interfaces that read `color_scheme`.
+fn scheme_in_use(cfg: &Config) -> Option<&str> {
+    match cfg.interface {
+        Interface::Classic if cfg.dark => {
+            (cfg.dark_color_scheme.as_deref()).or(Some(repriseconf::config::CLASSIC_DARK_SCHEME))
+        }
+        Interface::Classic => (cfg.color_scheme.as_deref())
+            .or_else(|| reprisekit::schemes::name_of(&reprisekit::theme::ColorScheme::DEFAULT)),
+        Interface::Blue => Some(cfg.blue_variant.name()),
+        Interface::Glass => None,
+    }
 }
 
 /// The notice naming the keys a read dropped, saying which kept their previous values and which

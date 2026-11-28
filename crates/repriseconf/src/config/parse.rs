@@ -165,6 +165,8 @@ pub struct DroppedKey {
     /// `terminal`, `taskbar.position` or `tablets[1]`.
     pub key: String,
     pub error: String,
+    /// The value the file gave it.
+    pub value: toml::Value,
     /// It took its value in `base` rather than its default.
     pub kept: bool,
 }
@@ -195,7 +197,7 @@ pub fn lenient_over<T>(
             let fails = |t: toml::Table| from_table(alone(key, toml::Value::Table(t))).err();
             // A key failing with its `PARTNERS` is bad when it also fails on its own, or when the
             // keys of its group each pass on their own and clash together.
-            let bad: Vec<(String, String)> = (inner.iter())
+            let bad: Vec<(String, String, toml::Value)> = (inner.iter())
                 .filter_map(|(name, v)| {
                     let mut group = with_partners(key, name, inner);
                     let partners = group.len();
@@ -209,24 +211,24 @@ pub fn lenient_over<T>(
                     let together = fails(group.clone())?;
                     // A key leaning on a sound one is the bad one, and its error is the one read with it.
                     if group.len() > partners {
-                        return Some((name.clone(), together));
+                        return Some((name.clone(), together, v.clone()));
                     }
                     if let Some(e) = fails(alone(name, v.clone())) {
-                        return Some((name.clone(), e));
+                        return Some((name.clone(), e, v.clone()));
                     }
                     let clash = group.len() > 1
                         && (group.iter()).all(|(k, v)| fails(alone(k, v.clone())).is_none());
-                    clash.then(|| (name.clone(), together))
+                    clash.then(|| (name.clone(), together, v.clone()))
                 })
                 .collect();
             let mut kept = inner.clone();
-            for (name, _) in &bad {
+            for (name, ..) in &bad {
                 kept.remove(name);
             }
             // Keys that fail only together and are not in `PARTNERS` drop the table whole.
             if !bad.is_empty() && from_table(alone(key, toml::Value::Table(kept.clone()))).is_ok() {
-                for (name, e) in bad {
-                    dropped.push((format!("{key}.{name}"), e.trim_end().to_string()));
+                for (name, e, v) in bad {
+                    dropped.push((format!("{key}.{name}"), e.trim_end().to_string(), v));
                 }
                 *inner = kept;
                 continue;
@@ -246,19 +248,20 @@ pub fn lenient_over<T>(
             let kept_builds = || from_table(alone(key, toml::Value::Array(kept.clone()))).is_ok();
             if !bad.is_empty() && !kept.is_empty() && kept_builds() {
                 for (i, e) in bad {
-                    dropped.push((format!("{key}[{i}]"), e.trim_end().to_string()));
+                    let v = entries[i].clone();
+                    dropped.push((format!("{key}[{i}]"), e.trim_end().to_string(), v));
                 }
                 *entries = kept;
                 continue;
             }
         }
-        dropped.push((key.clone(), e.trim_end().to_string()));
+        dropped.push((key.clone(), e.trim_end().to_string(), value.clone()));
     }
-    table.retain(|key, _| !dropped.iter().any(|(k, _)| k == key));
+    table.retain(|key, _| !dropped.iter().any(|(k, ..)| k == key));
     // One key at a time: a restored value that fails against the new file's keys stays default.
     // Entries come in index order, so a restored entry goes back at its own index.
     let mut out = Vec::with_capacity(dropped.len());
-    for (key, error) in dropped {
+    for (key, error, value) in dropped {
         let mut next = table.clone();
         let restored = if let Some((t, name)) = key.split_once('.') {
             (base.get(t).and_then(|b| b.get(name)))
@@ -281,7 +284,12 @@ pub fn lenient_over<T>(
         if kept {
             table = next;
         }
-        out.push(DroppedKey { key, error, kept });
+        out.push(DroppedKey {
+            key,
+            error,
+            value,
+            kept,
+        });
     }
     Ok((from_table(table.clone())?, out, table))
 }

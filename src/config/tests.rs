@@ -520,6 +520,57 @@ fn load_drops_only_the_keys_that_fail() {
 }
 
 #[test]
+fn a_scheme_the_interface_lacks_is_named_with_the_one_worn_instead() {
+    let notice = |text: &str| {
+        let (c, dropped, _) = Config::parse_over(text, &toml::Table::new()).unwrap();
+        read_notice(&c, &dropped).map(|n| n.body)
+    };
+    assert_eq!(
+        notice("[appearance]\ninterface = \"blue\"\ncolor_scheme = \"Brick\"\n").as_deref(),
+        Some(
+            "config.toml picks the colour scheme Brick, which Reprise Blue does not have. \
+             Reprise uses Blue instead."
+        )
+    );
+    assert_eq!(
+        notice("[appearance]\ncolor_scheme = \"Olive Green\"\n").as_deref(),
+        Some(
+            "config.toml picks the colour scheme Olive Green, which Reprise Classic does not \
+             have. Reprise uses Reprise Standard instead."
+        )
+    );
+    let both =
+        notice("future_key = 1\n[appearance]\ninterface = \"blue\"\ncolor_scheme = \"Brick\"\n")
+            .unwrap();
+    assert!(
+        both.contains("Reprise uses Blue instead.\nReprise ignored future_key in config.toml"),
+        "the other dropped keys follow on their own line: {both}"
+    );
+    assert_eq!(
+        notice("[appearance]\nmode = \"dark\"\ncolor_scheme = \"Olive Green\"\n").as_deref(),
+        Some(
+            "config.toml picks the colour scheme Olive Green, which Reprise Classic does not \
+             have. Reprise uses One Dark instead."
+        ),
+        "dark Classic names the dark scheme it wears"
+    );
+    let long = format!("Br\\u202Eick\\n{}", "x".repeat(100));
+    let shown = notice(&format!(
+        "[appearance]\ninterface = \"blue\"\ncolor_scheme = \"{long}\"\n"
+    ))
+    .unwrap();
+    let name = format!("Brick{}...", "x".repeat(56));
+    assert_eq!(
+        shown,
+        format!(
+            "config.toml picks the colour scheme {name}, which Reprise Blue does not have. \
+             Reprise uses Blue instead."
+        ),
+        "the name loses its controls and is cut to 64 characters"
+    );
+}
+
+#[test]
 fn a_reload_drops_only_the_keys_that_fail_and_names_them() {
     let path =
         std::env::temp_dir().join(format!("reprise-reload-config-{}.toml", std::process::id()));
