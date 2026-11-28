@@ -14,6 +14,8 @@
 mod gallery_checksums;
 #[path = "gallery_commandbar/mod.rs"]
 mod gallery_commandbar;
+#[path = "gallery_cpwindow/mod.rs"]
+mod gallery_cpwindow;
 #[path = "gallery_crumbs/mod.rs"]
 mod gallery_crumbs;
 #[path = "gallery_doctabs/mod.rs"]
@@ -277,6 +279,10 @@ fn write_scale(n: i32) {
     write_preview(
         || gallery_crumbs::render(n.max(1)),
         &format!("reprisekit-gallery-breadcrumb@{}.png", n.max(1)),
+    );
+    write_preview(
+        || gallery_cpwindow::render(n.max(1)),
+        &format!("reprisekit-gallery-glass-cpwindow@{}.png", n.max(1)),
     );
     write_preview(
         || gallery_doctabs::render(n.max(1)),
@@ -682,6 +688,10 @@ fn write_pages(with_blue: bool, names: &[Option<&str>]) {
     write_preview(
         || gallery_crumbs::render(1),
         "reprisekit-gallery-breadcrumb@1.png",
+    );
+    write_preview(
+        || gallery_cpwindow::render(1),
+        "reprisekit-gallery-glass-cpwindow@1.png",
     );
     write_preview(
         || gallery_doctabs::render(1),
