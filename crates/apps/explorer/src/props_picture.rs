@@ -94,7 +94,7 @@ impl Explorer {
         Some(Child {
             id: PICTURE_BROWSE,
             title: tr!("props-picture-browse"),
-            size: b.dlg.min_client(),
+            size: b.dlg.client(),
             fixed: false,
             modal: true,
         })

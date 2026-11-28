@@ -1071,7 +1071,7 @@ impl Explorer {
             out.push(Child {
                 id: PROGRAM_BROWSE,
                 title: tr!("dialogs-children-browse"),
-                size: b.dlg.min_client(),
+                size: b.dlg.client(),
                 fixed: false,
                 modal: true,
             });
