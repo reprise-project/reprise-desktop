@@ -2660,13 +2660,31 @@ pub(crate) mod tests {
         zip
     }
 
-    /// A zip of `a.txt` encrypted with `pw1` and `b.txt` with `pw2`.
+    /// A zip of `a.txt` encrypted with `pw1` and `b.txt` with `pw2`, each password refused by
+    /// the other file's check.
     pub(crate) fn two_password_zip(dir: &Path) -> PathBuf {
         let parts = [
             (OsStr::new("a.txt"), "first", Some("pw1")),
             (OsStr::new("b.txt"), "second", Some("pw2")),
         ];
-        joined_zip(dir, &parts, "two.zip")
+        // ZipCrypto checks a password against one byte of a random header, so 1 in 256 wrong
+        // ones pass it and decrypt the file garbled.
+        let refused = |zip: &Path, pw: &str, name: &str| {
+            let out = Command::new("bsdtar")
+                .args(["-xO", "--passphrase", pw, "-f"])
+                .arg(zip)
+                .arg(name)
+                .output()
+                .unwrap();
+            locked(&out.stderr)
+        };
+        for _ in 0..32 {
+            let zip = joined_zip(dir, &parts, "two.zip");
+            if refused(&zip, "pw1", "b.txt") && refused(&zip, "pw2", "a.txt") {
+                return zip;
+            }
+        }
+        panic!("no two-password zip in 32 refused both crossed passwords");
     }
 
     #[test]
