@@ -635,28 +635,21 @@ pub fn page_desk(
         list.select_row(Some(1));
         let r = Rect::new(10, 4940, 360, 3 * TILE_H + 2 * 31 + 4);
         let lay = tilelist::layout(&list, r, &theme.look.controls_at_100());
-        tilelist::draw(
-            &mut c,
-            text,
-            &Paint {
-                s: 1,
-                ..theme.paint()
-            },
-            &list,
-            &lay,
-            px,
-            |c, rr, i, sel| {
-                let (title, caption, tag, greyed) = rows[i];
-                let tile = Tile {
-                    icon: None,
-                    title,
-                    tag,
-                    caption,
-                    greyed,
-                };
-                tilelist::draw_tile(c, text, cs, rr, &tile, sel, px, lay.text);
-            },
-        );
+        let p = Paint {
+            s: 1,
+            ..theme.paint()
+        };
+        tilelist::draw(&mut c, text, &p, &list, &lay, px, |c, rr, i, sel| {
+            let (title, caption, tag, greyed) = rows[i];
+            let tile = Tile {
+                icon: None,
+                title,
+                tag,
+                caption,
+                greyed,
+            };
+            tilelist::draw_tile(c, text, &p, rr, &tile, sel, px, lay.text);
+        });
     }
 
     {

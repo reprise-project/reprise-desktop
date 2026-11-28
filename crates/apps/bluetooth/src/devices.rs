@@ -496,13 +496,14 @@ impl Devices {
             return;
         }
         let lay = tilelist::layout(&self.list, list, &ctx.theme.controls());
+        let paint = Paint {
+            s: 1,
+            ..ctx.theme.paint()
+        };
         tilelist::draw(
             c,
             &ctx.text,
-            &Paint {
-                s: 1,
-                ..ctx.theme.paint()
-            },
+            &paint,
             &self.list,
             &lay,
             px,
@@ -517,7 +518,7 @@ impl Devices {
                     caption: &caption,
                     greyed: false,
                 };
-                tilelist::draw_tile(c, &ctx.text, cs, r, &tile, sel, px, lay.text);
+                tilelist::draw_tile(c, &ctx.text, &paint, r, &tile, sel, px, lay.text);
             },
         );
     }

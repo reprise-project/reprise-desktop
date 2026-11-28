@@ -322,7 +322,7 @@ impl Users {
                     caption: &cap,
                     greyed: false,
                 };
-                tilelist::draw_tile(c, &ctx.text, cs, r, &tile, sel, px, lay.text);
+                tilelist::draw_tile(c, &ctx.text, &paint, r, &tile, sel, px, lay.text);
             },
         );
     }

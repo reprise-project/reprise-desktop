@@ -223,7 +223,7 @@ fn text_size_panes(theme: &Theme, text: &TextRenderer) -> Canvas {
             caption,
             greyed: false,
         };
-        tilelist::draw_tile(c, text, cs, rr, &tile, sel, px, lay.text);
+        tilelist::draw_tile(c, text, &p, rr, &tile, sel, px, lay.text);
     });
     let tp = TaskPane {
         sections: vec![
