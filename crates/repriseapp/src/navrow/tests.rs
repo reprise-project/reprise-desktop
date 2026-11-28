@@ -219,3 +219,63 @@ fn access_hands_the_keyboard_node_of_the_part_with_it() {
         Some(reprisekit::access::accesskit::Role::TextInput)
     );
 }
+
+#[test]
+fn ctrl_c_copies_the_search_selection_and_ctrl_v_pastes_its_first_line() {
+    let mut n = nav();
+    n.key(&ctrl('e'));
+    for ch in "wire".chars() {
+        n.key(&typed(ch));
+    }
+    n.key(&ctrl('a'));
+    assert_eq!(n.clipboard(&ctrl('c')).copy.as_deref(), Some("wire"));
+    let ask = n.clipboard(&ctrl('v'));
+    assert!(ask.paste);
+    n.key(&ctrl('v'));
+    assert_eq!(n.paste("vpn\nnext"), Some(Out::Search));
+    assert_eq!(n.row.search.text(), "vpn");
+    assert_eq!(n.paste("late"), None, "one paste per Ctrl+V");
+}
+
+#[test]
+fn a_paste_after_the_field_lost_the_keyboard_goes_nowhere() {
+    let mut n = nav();
+    n.key(&alt('d' as u32));
+    assert!(n.clipboard(&ctrl('v')).paste);
+    n.key(&key(keysym::ESCAPE));
+    assert_eq!(n.paste("printers"), None);
+    assert_eq!(n.clipboard(&ctrl('v')), Reply::none(), "no field, no ask");
+}
+
+#[test]
+fn f4_in_the_address_opens_its_history_and_a_history_press_keeps_the_edit() {
+    let mut n = nav();
+    let rows = vec![reprisekit::controls::combo::ListItem::new("Printers")];
+    n.row.crumbs.set_history(rows.clone());
+    n.key(&alt('d' as u32));
+    assert_eq!(n.key(&key(keysym::F4)), Some(Out::Redraw));
+    assert!(
+        n.row.crumbs.edit.combo.open.is_some(),
+        "F4 drops the history"
+    );
+    let down = alt(keysym::DOWN);
+    n.key(&key(keysym::ESCAPE));
+    assert_eq!(n.key(&down), Some(Out::Redraw));
+    assert!(n.row.crumbs.edit.combo.open.is_some(), "Alt+Down drops it");
+
+    let ctx = ctx();
+    let mut n = nav();
+    n.row.crumbs.set_history(rows);
+    let l = n.layout(&ctx);
+    let h = n.crumbs_layout(&l, &ctx).history;
+    let press = PointerInput::Press {
+        x: h.x + h.width / 2,
+        y: h.y + h.height / 2,
+        button: BTN_LEFT,
+        time: 0,
+        mods: Mods::default(),
+    };
+    n.pointer(&press, &l, &ctx);
+    assert_eq!(n.focus(), Some(Focus::Address));
+    assert!(n.row.crumbs.editing(), "the press's own edit stays");
+}

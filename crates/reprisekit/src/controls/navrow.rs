@@ -351,7 +351,7 @@ pub fn draw(
 ) {
     let row = lay.row;
     let dpx = px * p.s.max(1) as u32;
-    c.clear_rect(row);
+    c.clear_rect(row.scaled(p.s));
     c.report_glass_top(row.bottom());
     navbuttons::draw(c, p, &nr.buttons, &lay.buttons);
     let caret_in = |f: Focus| Caret::new(focus == Some(f) && caret.focused(), caret.shown());

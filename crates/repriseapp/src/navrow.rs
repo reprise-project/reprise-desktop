@@ -7,11 +7,12 @@
 //! before the last, Alt+D and F4 edit the address, Ctrl+E and Ctrl+F take the search field. In
 //! the address, Enter goes and Esc returns to the crumbs; in the search, Esc empties it, then
 //! hands the keyboard back. Tab walks the address, then the search, then leaves the row.
+//! Ctrl+C, Ctrl+X and Ctrl+V reach the clipboard through [`Nav::clipboard`] and [`Nav::paste`].
 //! [`panel`] fills the row for a window that sits under a Settings heading.
 
 pub mod panel;
 
-use crate::{BTN_LEFT, Ctx, KeyInput, PointerInput};
+use crate::{BTN_LEFT, Ctx, Event, KeyInput, PointerInput, Reply};
 use reprisekit::access::{Tree, accesskit::NodeId};
 use reprisekit::controls::addressbar;
 use reprisekit::controls::breadcrumb::{self, Crumb};
@@ -21,7 +22,7 @@ use reprisekit::controls::navrow::{self, Focus, Hit, Layout, NavRow};
 use reprisekit::look::Paint;
 use reprisekit::pointer::Shape;
 use reprisekit::raster::{Canvas, Rect};
-use reprisekit::textedit::{Caret, keysym};
+use reprisekit::textedit::{Caret, TextEdit, keysym};
 
 /// A menu the row asks the program to open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,6 +60,8 @@ pub struct Nav {
     focus: Option<Focus>,
     /// The window has the keyboard, for the caret.
     keyboard: bool,
+    /// The field a Ctrl+V asked the clipboard for.
+    paste_to: Option<Focus>,
 }
 
 impl Nav {
@@ -176,7 +179,9 @@ impl Nav {
         let ev = self.row.press(hit, x, l, text, px, &cm);
         match ev {
             navrow::Event::SearchFocus => self.set_focus(Some(Focus::Search)),
-            navrow::Event::EditAddress => self.set_focus(Some(Focus::Address)),
+            navrow::Event::EditAddress | navrow::Event::Crumb(breadcrumb::Event::OpenHistory) => {
+                self.set_focus(Some(Focus::Address))
+            }
             _ => self.blur(),
         }
         self.event(ev, l, ctx)
@@ -233,6 +238,10 @@ impl Nav {
     /// while one has the keyboard. None for the keys it leaves to the program, Tab out of the
     /// row among them.
     pub fn key(&mut self, k: &KeyInput) -> Option<Out> {
+        let drop = form::special_key(k.sym, k.mods.shift, k.mods.alt) == Some(form::Key::Drop);
+        if drop && !k.mods.ctrl && self.focus == Some(Focus::Address) {
+            return Some(self.address_key(k));
+        }
         if let Some(out) = self.accelerator(k) {
             return Some(out);
         }
@@ -344,6 +353,43 @@ impl Nav {
                 })
             }
         }
+    }
+
+    /// The field with the keyboard: the address's edit while it shows, else the search's.
+    pub fn focused_edit(&self) -> Option<&TextEdit> {
+        match self.focus? {
+            Focus::Address => self.field()?.combo.edit.as_ref(),
+            Focus::Search => Some(&self.row.search.edit),
+        }
+    }
+
+    /// The clipboard half of `k`, read before [`Nav::key`] edits the field with the keyboard:
+    /// Ctrl+C and Ctrl+X put its selection on the clipboard, Ctrl+V asks for the clipboard's
+    /// text, which comes back through [`Nav::paste`].
+    pub fn clipboard(&mut self, k: &KeyInput) -> Reply {
+        let field = self.focused_edit().map(form::FocusedEdit::Line);
+        let clip = crate::keys::form_clipboard(field, &Event::Key(k.clone()));
+        if clip.paste {
+            self.paste_to = self.focus;
+        }
+        clip
+    }
+
+    /// The clipboard's text into the field its Ctrl+V was pressed in, while that field still has
+    /// the keyboard: its first line, without control characters. None when it went nowhere.
+    pub fn paste(&mut self, text: &str) -> Option<Out> {
+        let to = self.paste_to.take()?;
+        if self.focus != Some(to) {
+            return None;
+        }
+        let (edit, out) = match to {
+            Focus::Address => (self.row.crumbs.edit.combo.edit.as_mut()?, Out::Redraw),
+            Focus::Search => (&mut self.row.search.edit, Out::Search),
+        };
+        Some(match edit.paste_cut(text, &[]).edited {
+            true => out,
+            false => Out::None,
+        })
     }
 
     pub fn shape(&self, x: i32, y: i32, l: &Layout, ctx: &Ctx) -> Option<Shape> {

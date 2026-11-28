@@ -250,8 +250,8 @@ impl Bar {
     /// command's letter runs it anywhere, Tab and Shift+Tab swap the bar and that part, and the
     /// bar takes its own keys while it has the keyboard. None for the rest.
     pub fn window_key(&mut self, k: &KeyInput, l: &Layout) -> Option<Out> {
-        if let Some(id) = self.access_key(k) {
-            return Some(Out::Run(id));
+        if let Some(out) = self.access_out(k, l) {
+            return Some(out);
         }
         let tab = matches!(k.sym, keysym::TAB | keysym::ISO_LEFT_TAB);
         if tab && !k.mods.ctrl && !k.mods.alt {
@@ -288,6 +288,17 @@ impl Bar {
         (self.marked.iter().zip(&self.bar.left))
             .find(|(label, item)| item.enabled && access_key(label) == Some(ch))
             .map(|(_, item)| item.command)
+    }
+
+    /// Alt+letter as [`Bar::access_key`] finds it: a [`Drop::Menu`] command opens its menu under
+    /// its box, or under » while folded; any other runs.
+    pub fn access_out(&self, k: &KeyInput, l: &Layout) -> Option<Out> {
+        let id = self.access_key(k)?;
+        let i = self.bar.left.iter().position(|it| it.command == id)?;
+        Some(match self.bar.left[i].drop {
+            Drop::Menu => Out::Menu(id, l.items.get(i).map(|s| s.main).or(l.more)?),
+            _ => Out::Run(id),
+        })
     }
 
     /// The » menu's rows: the folded commands, with their access keys.
