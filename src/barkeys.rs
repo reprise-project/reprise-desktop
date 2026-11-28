@@ -149,7 +149,7 @@ impl State {
     }
 
     /// Put `w`, mapping, on top while the bar keeps the keyboard: its task button asks for
-    /// attention, and it comes next after the window the bar took the keyboard from.
+    /// attention (a sticky note's does not), and it comes next after the window the bar took the keyboard from.
     pub fn map_under_bar_keys(&mut self, w: WindowId) {
         let Some(tree) = self.win(w).map(|x| x.tree) else {
             return;
@@ -158,7 +158,9 @@ impl State {
             s.scene.raise_to_top(tree);
             s.raise_children(w);
         });
-        self.ask_attention(w);
+        if !self.win(w).is_some_and(crate::window::Window::is_note) {
+            self.ask_attention(w);
+        }
         let back = self.bar_shared.keys.map(|k| k.back);
         let order = &mut self.focus_order;
         order.retain(|p| *p != w);

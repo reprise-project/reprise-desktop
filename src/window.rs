@@ -280,6 +280,9 @@ pub struct Window {
     pub activate_on_map: bool,
     /// The launch that let this window take focus at map, returned if it withdraws still focused.
     pub launch: Option<crate::mapfocus::Launch>,
+    /// It has held the keyboard since it last mapped; the keyboard falls back to a sticky note
+    /// only then.
+    pub had_keyboard: bool,
     /// The xkb group last active while it had the keyboard (`[keyboard] layout_per_window`).
     pub layout: Option<u32>,
     /// Set to the current desktop at each map; a dialog goes with its owner.
@@ -394,6 +397,11 @@ impl Window {
             .unwrap_or_default(),
             Kind::X11(x) => x.title(),
         })
+    }
+
+    /// A sticky note: it takes the keyboard by the user's act only ([`crate::mapfocus::NOTE_APP_ID`]).
+    pub fn is_note(&self) -> bool {
+        self.app_id() == crate::mapfocus::NOTE_APP_ID
     }
 
     pub fn app_id(&self) -> String {

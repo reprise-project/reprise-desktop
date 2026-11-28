@@ -8,14 +8,15 @@ use crate::mapfocus;
 use crate::window::{Kind, WindowId};
 
 impl State {
-    /// Focus the top-most mapped, non-minimized window on the current desktop. A
-    /// Reprise dialog or an exclusive layer surface with the keyboard keeps it.
+    /// Focus the top-most mapped, non-minimized window on the current desktop, passing over a
+    /// sticky note that never had the keyboard ([`State::falls_to`]). A Reprise dialog or an
+    /// exclusive layer surface with the keyboard keeps it.
     pub fn focus_top(&mut self) {
         let top = next_focus(
             self.dialogs.active,
             crate::layer::holds_keyboard(self),
             &self.focus_order,
-            |p| self.shown_here(p),
+            |p| self.falls_to(p),
         );
         match top {
             Next::Keep => {}
@@ -32,6 +33,12 @@ impl State {
         }
     }
 
+    /// Whether the keyboard may fall back to `w`: shown here, and not a sticky note the user never
+    /// gave it to.
+    fn falls_to(&self, w: WindowId) -> bool {
+        self.shown_here(w) && self.win(w).is_some_and(|x| x.had_keyboard || !x.is_note())
+    }
+
     pub(crate) fn shown_here(&self, w: WindowId) -> bool {
         self.win(w).is_some_and(|x| x.mapped)
             && !self.minimized_along_chain(w)
@@ -43,7 +50,7 @@ impl State {
     pub(crate) fn note_handover(&mut self, w: WindowId) {
         let heir = match self.dialogs.active || crate::layer::holds_keyboard(self) {
             true => None,
-            false => (self.focus_order.iter().rev().copied()).find(|&p| self.shown_here(p)),
+            false => (self.focus_order.iter().rev().copied()).find(|&p| self.falls_to(p)),
         };
         self.focus_handover =
             (self.win(w).and_then(|x| x.wl_client())).map(|c| mapfocus::Handover {
@@ -242,6 +249,9 @@ impl State {
         crate::notifyview::blur(self);
         let prev = self.focused;
         self.focused = Some(w);
+        if let Some(x) = self.win_mut(w) {
+            x.had_keyboard = true;
+        }
         self.toplevels.dirty = true;
         self.focus_order.retain(|p| *p != w);
         self.focus_order.push(w);
@@ -298,6 +308,7 @@ impl State {
                 mapfocus::is_prompt_window(pid, self.win(w).is_some_and(|x| x.device_prompt))
             }),
             handed,
+            note: self.win(w).is_some_and(crate::window::Window::is_note),
         };
         let window = self
             .focused
@@ -345,9 +356,13 @@ impl State {
     }
 
     /// Stack `w` just under the focused window and everything it owns, and next
-    /// after it in `focus_order`, so `w` is focused when that one goes.
+    /// after it in `focus_order`, so `w` is focused when that one goes. With nothing focused, `w`
+    /// goes last in `focus_order`, so Alt+Tab still lists it.
     pub fn place_behind_focus(&mut self, w: WindowId) {
         let Some(f) = self.focused else {
+            if !self.focus_order.contains(&w) {
+                self.focus_order.push(w);
+            }
             return;
         };
         // Bounded: a parent chain is the client's to loop.
@@ -633,6 +648,67 @@ mod tests {
             Some(next.id),
             "the box after it takes the keyboard its program had"
         );
+    }
+
+    #[test]
+    fn a_sticky_note_has_the_keyboard_only_once_the_user_gives_it() {
+        const NOTES: i32 = i32::MAX - 704;
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut notes = h.connect_as(NOTES);
+        let note = h.map_toplevel(&mut notes, crate::mapfocus::NOTE_APP_ID, 200, 180);
+        assert_eq!(h.state.focused, None, "a restored note leaves the keyboard");
+        assert!(
+            h.state.win(note.id).is_some_and(|x| x.attention.is_none()),
+            "its button does not flash"
+        );
+        assert!(
+            h.state.switchable_windows().contains(&note.id),
+            "Alt+Tab lists it"
+        );
+        let mut term = h.connect_as(TERMINAL);
+        let terminal = h.map_toplevel(&mut term, "foot", 400, 300);
+        assert_eq!(h.state.focused, Some(terminal.id), "a tokenless window");
+        let second = h.map_toplevel(&mut notes, crate::mapfocus::NOTE_APP_ID, 200, 180);
+        assert_eq!(h.state.focused, Some(terminal.id), "a note restored behind");
+        term.destroy(terminal);
+        h.roundtrip(&mut term);
+        assert_eq!(h.state.focused, None, "the keyboard passes over the notes");
+
+        h.state.focus_window(second.id);
+        let mut other = h.connect_as(OTHER);
+        let editor = h.map_toplevel(&mut other, "other", 400, 300);
+        assert_eq!(h.state.focused, Some(second.id), "a note the user picked");
+        h.state.focus_window(editor.id);
+        other.destroy(editor);
+        h.roundtrip(&mut other);
+        assert_eq!(
+            h.state.focused,
+            Some(second.id),
+            "the keyboard goes back to it"
+        );
+    }
+
+    #[test]
+    fn a_window_mapping_under_the_lock_is_listed_and_leaves_the_keyboard_after_unlock() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut term = h.connect_as(TERMINAL);
+        let terminal = h.map_toplevel(&mut term, "foot", 400, 300);
+        crate::lockview::lock(&mut h.state);
+        h.dispatch();
+        let mut other = h.connect_as(OTHER);
+        let late = h.map_toplevel(&mut other, "other", 400, 300);
+        assert!(
+            h.state.switchable_windows().contains(&late.id),
+            "Alt+Tab lists it"
+        );
+        crate::lockview::unlock(&mut h.state);
+        h.dispatch();
+        assert_eq!(h.state.focused, Some(terminal.id), "the terminal keeps it");
+        term.destroy(terminal);
+        h.roundtrip(&mut term);
+        assert_eq!(h.state.focused, Some(late.id), "the keyboard falls to it");
     }
 
     #[test]
