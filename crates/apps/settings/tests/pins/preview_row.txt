@@ -1,0 +1,9 @@
+light Classic bcae827bc2856832
+light Blue ffe4ee64de588622
+light Glass 41337994667a8513
+dark Classic 49cb6e1fd4a8e4b2
+dark Blue 99dedf6ad7a4a4ba
+dark Glass 49679890d4304a23
+dark at scale 2 Classic ca56ae2f60b956f7
+dark at scale 2 Blue ace5377b1345be12
+dark at scale 2 Glass 742bbd2a57234c01

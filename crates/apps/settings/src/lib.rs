@@ -533,6 +533,9 @@ struct SettingsApp {
     err_icon: Option<Canvas>,
     open_error: Option<String>,
     preview_for: Option<(String, i64, reprisekit::theme::Color)>,
+    /// A Light or Dark preview radio was picked since the mode last moved: the Appearance sample
+    /// keeps that face while a schedule turns.
+    face_picked: bool,
     display: displayhost::DisplayHost,
     wallpapers: Vec<PathBuf>,
     picture: Option<backgroundpage::Picture>,
@@ -898,6 +901,7 @@ impl SettingsApp {
             err_icon: None,
             open_error,
             preview_for: None,
+            face_picked: false,
             display: displayhost::DisplayHost {
                 layouts: layouts_file(),
                 ..Default::default()
@@ -1204,7 +1208,9 @@ impl App for SettingsApp {
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
         self.dialog_text = ctx.text.clone();
         self.follow_text(ctx);
-        appearancepage::follow_session(&mut self.sheet, &self.want);
+        if !self.face_picked {
+            appearancepage::follow_session(&mut self.sheet, &self.want);
+        }
         self.thumbs_follow_mode(ctx);
         if win == repriseapp::MAIN {
             self.fit_window(ctx.size);

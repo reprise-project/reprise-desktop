@@ -8,33 +8,42 @@ fn the_appearance_page_geometry() {
         rect(&s, p, appearancepage::SAMPLE),
         Rect::new(24, 44, 350, 188)
     );
-    assert_eq!(rect(&s, p, "interface_label"), Rect::new(20, 242, 196, 13));
-    assert_eq!(rect(&s, p, "interface"), Rect::new(20, 258, 196, 21));
-    assert_eq!(rect(&s, p, "scheme_label"), Rect::new(20, 288, 196, 13));
+    assert_eq!(rect(&s, p, "face_label"), Rect::new(20, 235, 52, 13));
+    assert_eq!(
+        rect(&s, p, appearancepage::FACE_LIGHT),
+        Rect::new(76, 235, 12, 12)
+    );
+    assert_eq!(
+        rect(&s, p, appearancepage::FACE_DARK),
+        Rect::new(136, 235, 12, 12)
+    );
+    assert_eq!(rect(&s, p, "interface_label"), Rect::new(20, 252, 196, 13));
+    assert_eq!(rect(&s, p, "interface"), Rect::new(20, 268, 196, 21));
+    assert_eq!(rect(&s, p, "scheme_label"), Rect::new(20, 298, 196, 13));
     assert_eq!(
         rect(&s, p, appearancepage::CLASSIC_SCHEME),
-        Rect::new(20, 304, 196, 21)
+        Rect::new(20, 314, 196, 21)
     );
-    assert_eq!(rect(&s, p, "mode_label"), Rect::new(232, 242, 146, 13));
-    assert_eq!(rect(&s, p, "mode"), Rect::new(232, 258, 146, 21));
+    assert_eq!(rect(&s, p, "mode_label"), Rect::new(232, 252, 146, 13));
+    assert_eq!(rect(&s, p, "mode"), Rect::new(232, 268, 146, 21));
     assert_eq!(
         rect(&s, p, "dark_hours_label"),
-        Rect::new(232, 288, 146, 13)
+        Rect::new(232, 298, 146, 13)
     );
-    assert_eq!(rect(&s, p, "dark_from"), Rect::new(232, 304, 62, 20));
-    assert_eq!(rect(&s, p, "dark_to"), Rect::new(316, 304, 62, 20));
+    assert_eq!(rect(&s, p, "dark_from"), Rect::new(232, 314, 62, 20));
+    assert_eq!(rect(&s, p, "dark_to"), Rect::new(316, 314, 62, 20));
     assert_eq!(
         rect(&s, p, "dark_scheme_label"),
-        Rect::new(20, 334, 196, 13)
+        Rect::new(20, 344, 196, 13)
     );
     assert_eq!(
         rect(&s, p, appearancepage::DARK_SCHEME),
-        Rect::new(20, 350, 196, 21)
+        Rect::new(20, 360, 196, 21)
     );
     inside_page(&s, p);
     let b = under("blue");
-    assert_eq!(rect(&b, p, "mode"), Rect::new(232, 258, 146, 21));
-    assert_eq!(rect(&b, p, "dark_from"), Rect::new(232, 304, 62, 20));
+    assert_eq!(rect(&b, p, "mode"), Rect::new(232, 268, 146, 21));
+    assert_eq!(rect(&b, p, "dark_from"), Rect::new(232, 314, 62, 20));
     assert!(
         b.pages[p.index()]
             .item(appearancepage::DARK_SCHEME)
@@ -44,25 +53,25 @@ fn the_appearance_page_geometry() {
     let g = under("glass");
     assert_eq!(
         rect(&g, p, appearancepage::GLASS_COLOR),
-        Rect::new(20, 304, 90, 21)
+        Rect::new(20, 314, 90, 21)
     );
-    assert_eq!(rect(&g, p, "style_label"), Rect::new(126, 288, 90, 13));
-    assert_eq!(rect(&g, p, "glass_style"), Rect::new(126, 304, 90, 21));
-    assert_eq!(rect(&g, p, "material_label"), Rect::new(20, 334, 90, 13));
-    assert_eq!(rect(&g, p, "glass_material"), Rect::new(20, 350, 90, 21));
-    assert_eq!(rect(&g, p, "frame_label"), Rect::new(126, 334, 90, 13));
-    assert_eq!(rect(&g, p, "glass_frame"), Rect::new(126, 350, 90, 21));
+    assert_eq!(rect(&g, p, "style_label"), Rect::new(126, 298, 90, 13));
+    assert_eq!(rect(&g, p, "glass_style"), Rect::new(126, 314, 90, 21));
+    assert_eq!(rect(&g, p, "material_label"), Rect::new(20, 344, 90, 13));
+    assert_eq!(rect(&g, p, "glass_material"), Rect::new(20, 360, 90, 21));
+    assert_eq!(rect(&g, p, "frame_label"), Rect::new(126, 344, 90, 13));
+    assert_eq!(rect(&g, p, "glass_frame"), Rect::new(126, 360, 90, 21));
     assert_eq!(
         rect(&g, p, "glass_transparency"),
-        Rect::new(20, 384, 13, 13)
+        Rect::new(20, 390, 13, 13)
     );
-    assert_eq!(rect(&g, p, "glass_fast_drag"), Rect::new(20, 406, 13, 13));
-    assert_eq!(rect(&g, p, "glass_blur_frames"), Rect::new(20, 428, 13, 13));
-    assert_eq!(rect(&g, p, "glass_streaks"), Rect::new(232, 384, 13, 13));
-    assert_eq!(rect(&g, p, "intensity_label"), Rect::new(232, 288, 146, 13));
-    assert_eq!(rect(&g, p, "glass_intensity"), Rect::new(232, 304, 146, 26));
-    assert_eq!(rect(&g, p, "blur_label"), Rect::new(232, 334, 146, 13));
-    assert_eq!(rect(&g, p, "glass_blur"), Rect::new(232, 350, 146, 26));
+    assert_eq!(rect(&g, p, "glass_fast_drag"), Rect::new(20, 410, 13, 13));
+    assert_eq!(rect(&g, p, "glass_blur_frames"), Rect::new(20, 430, 13, 13));
+    assert_eq!(rect(&g, p, "glass_streaks"), Rect::new(232, 390, 13, 13));
+    assert_eq!(rect(&g, p, "intensity_label"), Rect::new(232, 298, 146, 13));
+    assert_eq!(rect(&g, p, "glass_intensity"), Rect::new(232, 314, 146, 26));
+    assert_eq!(rect(&g, p, "blur_label"), Rect::new(232, 344, 146, 13));
+    assert_eq!(rect(&g, p, "glass_blur"), Rect::new(232, 360, 146, 26));
     inside_page(&g, p);
 }
 
@@ -136,10 +145,10 @@ fn the_mode_combo_offers_the_schedules_and_the_hours_grey_unless_picked() {
     }
     assert_eq!(
         rect(&s, p, "dark_hours_label"),
-        Rect::new(232, 406, 146, 13)
+        Rect::new(232, 410, 146, 13)
     );
-    assert_eq!(rect(&s, p, "dark_from"), Rect::new(232, 422, 62, 20));
-    assert_eq!(rect(&s, p, "dark_to"), Rect::new(316, 422, 62, 20));
+    assert_eq!(rect(&s, p, "dark_from"), Rect::new(232, 426, 62, 20));
+    assert_eq!(rect(&s, p, "dark_to"), Rect::new(316, 426, 62, 20));
     inside_page(&s, p);
     if let Some(Control::Time(tf)) = s.pages[p.index()]
         .item_mut("dark_from")
@@ -170,13 +179,69 @@ fn the_dark_hours_row_pins_its_pixels_in_every_look() {
     {
         std::sync::Arc::make_mut(style).caption_text.family = vec!["Tahoma".into()];
     }
-    let row = Rect::new(232, 406, 146, 36);
+    let row = Rect::new(232, 410, 146, 36);
     let on = row_pins(&f, row);
     for id in appearancepage::DARK_HOURS {
         f.set_enabled(id, false);
     }
     let greyed = row_pins(&f, row);
     check_rows("dark_hours_row", &["set hours", "greyed"], &[on, greyed]);
+}
+
+#[test]
+fn the_preview_row_pins_its_pixels_in_every_look() {
+    let s = Settings::default();
+    let mut f = appearancepage::page(&s, Area::MIN);
+    write_form(&mut f, &s);
+    let row = Rect::new(20, 233, 160, 18);
+    let light = row_pins(&f, row);
+    f.set_check(appearancepage::FACE_LIGHT, false);
+    f.set_check(appearancepage::FACE_DARK, true);
+    let dark = row_pins(&f, row);
+    let dark_2 = row_pins_at(&f, row, 2);
+    check_rows(
+        "preview_row",
+        &["light", "dark", "dark at scale 2"],
+        &[light, dark, dark_2],
+    );
+}
+
+#[test]
+fn the_preview_radios_start_on_the_modes_face_and_write_no_key() {
+    let p = Page::Appearance;
+    for (mode, dark) in [("light", false), ("dark", true)] {
+        let mut got = Settings {
+            mode: mode.into(),
+            ..Settings::default()
+        };
+        let s = with(&got);
+        let f = &s.pages[p.index()];
+        assert_eq!(f.checked(appearancepage::FACE_DARK), Some(dark), "{mode}");
+        assert_eq!(f.checked(appearancepage::FACE_LIGHT), Some(!dark), "{mode}");
+        let before = got.clone();
+        read_one(&s, appearancepage::FACE_DARK, &mut got);
+        read_one(&s, appearancepage::FACE_LIGHT, &mut got);
+        assert_eq!(got, before, "{mode}: no key holds the preview");
+    }
+}
+
+#[test]
+fn a_reader_hears_the_preview_radios_as_the_preview() {
+    use reprisekit::access::{self, Tree, accesskit::Role};
+    let s = Settings::default();
+    let mut f = appearancepage::page(&s, Area::MIN);
+    write_form(&mut f, &s);
+    let theme = Theme::default();
+    let text = TextRenderer::load(&theme.fonts);
+    f.drawn_with(&theme.paint());
+    let mut tree = Tree::window("Settings", (600, 500));
+    f.access(&mut tree, access::ROOT, &text, theme.fonts.size_px);
+    for name in ["Preview light", "Preview dark"] {
+        assert!(tree.find(Role::RadioButton, name).is_some(), "{name}");
+    }
+    for bare in ["Light", "Dark"] {
+        assert_eq!(tree.find(Role::RadioButton, bare), None, "{bare}");
+    }
 }
 
 #[test]

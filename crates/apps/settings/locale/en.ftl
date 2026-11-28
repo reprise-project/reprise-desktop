@@ -767,6 +767,11 @@ appearancepage-blur = &Blur:
 appearancepage-dark-hours = Dark &hours:
 appearancepage-dark-until = Dark until
 appearancepage-dark-color-scheme = &Dark color scheme:
+appearancepage-preview = Preview:
+appearancepage-preview-light = &Light
+appearancepage-preview-dark = Dar&k
+appearancepage-preview-light-name = Preview light
+appearancepage-preview-dark-name = Preview dark
 
 ## defaultspage.rs
 defaultspage-web-browser = &Web browser:

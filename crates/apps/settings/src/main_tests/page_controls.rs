@@ -1315,11 +1315,12 @@ fn press(a: &mut SettingsApp, ctx: &mut Ctx, (x, y): (i32, i32)) {
     a.event(MAIN, Event::Pointer(up), ctx);
 }
 
-/// What every check box on the open page holds.
-fn checks(a: &SettingsApp) -> Vec<(&'static str, bool)> {
+/// What every check box and radio on the open page holds, but those in `but`.
+fn checks(a: &SettingsApp, but: &[&str]) -> Vec<(&'static str, bool)> {
     let page = a.sheet.open();
     page.items
         .iter()
+        .filter(|i| !but.contains(&i.id))
         .filter_map(|i| Some((i.id, page.checked(i.id)?)))
         .collect()
 }
@@ -1378,7 +1379,15 @@ fn pick_by_pointer(a: &mut SettingsApp, ctx: &mut Ctx, id: &str, slot: Option<us
         Some(form::Control::Combo(c)) => c.open,
         _ => None,
     };
-    let before = checks(a);
+    // A Mode pick turns the preview radios to its face.
+    let moved: &[&str] = match id {
+        crate::appearancepage::MODE => &[
+            crate::appearancepage::FACE_LIGHT,
+            crate::appearancepage::FACE_DARK,
+        ],
+        _ => &[],
+    };
+    let before = checks(a, moved);
     let at = (list.x + 8, list.y + 1 + slot as i32 * row_h + row_h / 2);
     a.event(MAIN, Event::Pointer(PointerInput::Leave), ctx);
     let over = PointerInput::Motion { x: at.0, y: at.1 };
@@ -1395,7 +1404,11 @@ fn pick_by_pointer(a: &mut SettingsApp, ctx: &mut Ctx, id: &str, slot: Option<us
         Some(row),
         "{id} picks row {row}"
     );
-    assert_eq!(checks(a), before, "no check box under {id}'s list changed");
+    assert_eq!(
+        checks(a, moved),
+        before,
+        "no check box under {id}'s list changed"
+    );
 }
 
 fn maximized(i: Interface, text_size: u32) -> Ctx {
@@ -1755,4 +1768,120 @@ fn under_a_schedule_the_sample_wears_the_sessions_look_now() {
     repriseapp::set_session_dark(false);
     a.draw(MAIN, &mut c, &ctx);
     assert!(!sample_dark(&a), "light again once the session is light");
+}
+
+fn sample_colors(a: &SettingsApp) -> reprisekit::theme::ColorScheme {
+    match &a.sheet.pages[Page::Appearance.index()]
+        .item(crate::appearancepage::SAMPLE)
+        .unwrap()
+        .control
+    {
+        form::Control::Sample { theme, .. } => theme.colors.clone(),
+        _ => panic!("a sample"),
+    }
+}
+
+fn pick_face(a: &mut SettingsApp, dark: bool) {
+    use crate::appearancepage::{FACE_DARK, FACE_LIGHT};
+    let p = Page::Appearance.index();
+    a.sheet.pages[p].set_check(FACE_LIGHT, !dark);
+    a.sheet.pages[p].set_check(FACE_DARK, dark);
+    let id = if dark { FACE_DARK } else { FACE_LIGHT };
+    a.sheet_event(propsheet::Event::Page(p, form::Event::Changed(id)));
+}
+
+fn pick_mode(a: &mut SettingsApp, row: usize) {
+    let p = Page::Appearance.index();
+    a.sheet.pages[p].set_combo(crate::appearancepage::MODE, row);
+    let changed = form::Event::Changed(crate::appearancepage::MODE);
+    a.sheet_event(propsheet::Event::Page(p, changed));
+}
+
+#[test]
+fn the_dark_preview_draws_the_schemes_dark_face_and_changes_no_key() {
+    for i in ["classic", "blue", "glass"] {
+        let dir = tmp(&format!("face-preview-{i}"));
+        let path = dir.join("config.toml");
+        std::fs::write(&path, format!("[appearance]\ninterface = \"{i}\"\n")).unwrap();
+        let mut a = SettingsApp::open(path, "us".into());
+        a.open_page(Page::Appearance, None);
+        let light = crate::appearancepage::face_theme(&a.want, false).colors;
+        let dark = crate::appearancepage::face_theme(&a.want, true).colors;
+        assert_ne!(light, dark, "{i}");
+        assert_eq!(sample_colors(&a), light, "{i}: the light face under Light");
+        pick_face(&mut a, true);
+        assert_eq!(sample_colors(&a), dark, "{i}: the dark face");
+        assert_eq!(a.want, a.loaded, "{i}: the preview is no change for Apply");
+        pick_face(&mut a, false);
+        assert_eq!(sample_colors(&a), light, "{i}: the light face again");
+    }
+}
+
+#[test]
+fn picking_a_mode_turns_the_preview_to_its_face() {
+    let mut a = app("face-mode");
+    a.open_page(Page::Appearance, None);
+    let page = |a: &SettingsApp| {
+        let f = &a.sheet.pages[Page::Appearance.index()];
+        let face = |id| f.checked(id).unwrap();
+        use crate::appearancepage::{FACE_DARK, FACE_LIGHT};
+        (face(FACE_LIGHT), face(FACE_DARK))
+    };
+    assert_eq!(page(&a), (true, false), "Light under the light mode");
+    pick_mode(&mut a, 1);
+    assert_eq!(page(&a), (false, true), "Dark under the dark mode");
+    pick_face(&mut a, false);
+    assert_eq!(a.want.mode, "dark", "the preview leaves the mode");
+    pick_mode(&mut a, 0);
+    assert_eq!(page(&a), (true, false), "Light once the mode is light");
+    assert_eq!(
+        sample_colors(&a),
+        crate::appearancepage::theme(&a.want).colors
+    );
+}
+
+#[test]
+fn restore_defaults_turns_a_picked_preview_back_on_appearance_only() {
+    let mut a = app("face-restore");
+    a.open_page(Page::Appearance, None);
+    let dark = |a: &SettingsApp| {
+        a.sheet.pages[Page::Appearance.index()].checked(crate::appearancepage::FACE_DARK)
+    };
+    pick_face(&mut a, true);
+    a.restore_defaults(Page::Taskbar);
+    assert_eq!(
+        dark(&a),
+        Some(true),
+        "another page's defaults keep the face"
+    );
+    a.restore_defaults(Page::Appearance);
+    assert_eq!(
+        dark(&a),
+        Some(false),
+        "Appearance's defaults show the mode's face"
+    );
+}
+
+#[test]
+fn under_a_schedule_a_picked_preview_holds_while_the_session_turns() {
+    let mut a = app("face-schedule");
+    a.open_page(Page::Appearance, None);
+    let mut ctx = test_ctx();
+    ctx.size = a.initial_size();
+    let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
+    repriseapp::set_session_dark(false);
+    pick_mode(&mut a, 3);
+    pick_face(&mut a, true);
+    let dark = crate::appearancepage::face_theme(&a.want, true).colors;
+    a.draw(MAIN, &mut c, &ctx);
+    assert_eq!(
+        sample_colors(&a),
+        dark,
+        "the picked face, not the session's"
+    );
+    repriseapp::set_session_dark(true);
+    a.draw(MAIN, &mut c, &ctx);
+    repriseapp::set_session_dark(false);
+    a.draw(MAIN, &mut c, &ctx);
+    assert_eq!(sample_colors(&a), dark, "still the picked face");
 }
