@@ -513,11 +513,16 @@ fn rewrite_watched(
         return Err(tr!("archive-key-linked"));
     }
     let mut left_out: HashSet<PathBuf> = HashSet::new();
-    let (old, count) = archive::list_counting(zip, m, &mut |p| {
-        left_out.insert(p.to_path_buf());
+    let mut outside = false;
+    let (old, count) = archive::list_counting(zip, m, &mut |p| match p {
+        Some(p) => _ = left_out.insert(p.to_path_buf()),
+        None => outside = true,
     })?;
     let adds = pick(&old, &left_out)?;
     let adds = adds.as_slice();
+    if key.is_some() && outside {
+        return Err(tr!("archive-key-outside"));
+    }
     // libarchive writes a link's target, and an empty file, without encryption.
     if key.is_some() && (count > old.len() as u64 || archive::zip_holds_links(zip)) {
         return Err(tr!("archive-key-links"));

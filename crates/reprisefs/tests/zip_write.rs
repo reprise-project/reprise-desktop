@@ -868,6 +868,39 @@ fn a_zip_holding_a_link_gets_no_password_even_one_named_as_a_folder() {
     }
 }
 
+#[test]
+fn a_zip_with_an_entry_named_outside_it_gets_no_password_and_says_why() {
+    for name in [b"../bbb.txt", b"/bbbbb.txt"] {
+        let dir = fresh(&[("a.txt", b"a"), ("bbbbbb.txt", b"b")]);
+        let zip = zip_of(&dir, &["a.txt", "bbbbbb.txt"]);
+        let bytes = std::fs::read(&zip).expect("read");
+        std::fs::write(&zip, rename_entry(bytes, b"bbbbbb.txt", name)).expect("write");
+        let before = std::fs::read(&zip).expect("read");
+        let why = add_password(&zip, "pw").expect_err("an entry outside");
+        assert_eq!(
+            why,
+            "Cannot add a password to a.zip: it holds entries whose names lead outside its folder, so it was left as it was.",
+            "{}",
+            String::from_utf8_lossy(name)
+        );
+        assert_eq!(std::fs::read(&zip).expect("read"), before);
+    }
+}
+
+#[test]
+fn a_zip_with_a_link_named_outside_it_gets_the_outside_reason() {
+    let dir = fresh(&[("a.txt", b"a")]);
+    std::os::unix::fs::symlink("a.txt", dir.join("src/link")).expect("symlink");
+    let zip = zip_of(&dir, &["a.txt", "link"]);
+    let bytes = std::fs::read(&zip).expect("read");
+    std::fs::write(&zip, rename_entry(bytes, b"link", b"x/..")).expect("write");
+    let why = add_password(&zip, "pw").expect_err("a link outside");
+    assert_eq!(
+        why,
+        "Cannot add a password to a.zip: it holds entries whose names lead outside its folder, so it was left as it was."
+    );
+}
+
 /// `zip` with every name `from` replaced by `to`, of the same length.
 fn rename_entry(mut zip: Vec<u8>, from: &[u8], to: &[u8]) -> Vec<u8> {
     assert_eq!(from.len(), to.len());
