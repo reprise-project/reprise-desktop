@@ -538,46 +538,52 @@ fn directory_locked(dir: &[u8], most: usize) -> Option<(bool, Vec<Vec<u8>>)> {
     Some((any, smallest.into_iter().map(|(_, n)| n).collect()))
 }
 
-/// Whether the zip `file` holds an entry with bytes and every such entry is encrypted with AES
-/// (method 99), by its central directory; libarchive encrypts no entry without bytes.
-pub(crate) fn zip_sealed(file: &Path) -> bool {
-    let sealed = || {
-        let dir = zip_directory(file)?;
-        let (mut at, mut files) = (0usize, 0usize);
-        while dir.get(at..at + 4) == Some(b"PK\x01\x02") {
-            let name_len = le(&dir, at + 28, 2)? as usize;
-            if le(&dir, at + 24, 4)? != 0 {
-                if le(&dir, at + 8, 2)? & 1 == 0 || le(&dir, at + 10, 2)? != 99 {
-                    return Some(false);
-                }
-                files += 1;
-            }
-            let names = name_len as u64 + le(&dir, at + 30, 2)? + le(&dir, at + 32, 2)?;
-            at = at.checked_add(46 + names as usize)?;
-        }
-        Some(files > 0)
-    };
-    sealed().unwrap_or(false)
+/// What a zip's central directory says of its entries' encryption and kinds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ZipLocks {
+    /// An entry flags encryption.
+    pub encrypted: bool,
+    /// An entry has bytes; libarchive encrypts no entry without.
+    pub files: bool,
+    /// Every entry with bytes flags encryption.
+    pub all_encrypted: bool,
+    /// Every entry with bytes flags encryption with AES (method 99).
+    pub all_aes: bool,
+    /// An entry is a symbolic link or special file by its unix mode, whatever its name: one
+    /// named as a folder (`x/`) lists as one.
+    pub links: bool,
+    /// An entry's name starts at the root or has a `..` step ([`leaves`]).
+    pub outside: bool,
 }
 
-/// Whether the zip `file` holds a symbolic link by the unix mode in its central directory,
-/// whatever its name: one named as a folder (`x/`) lists as one. A zip whose central directory
-/// does not read holds none.
-pub(crate) fn zip_holds_links(file: &Path) -> bool {
-    let links = || {
-        let dir = zip_directory(file)?;
-        let mut at = 0usize;
-        while dir.get(at..at + 4) == Some(b"PK\x01\x02") {
-            let unix = le(&dir, at + 5, 1)? == 3;
-            if unix && (le(&dir, at + 38, 4)? >> 16) & 0o170000 == 0o120000 {
-                return Some(true);
-            }
-            let names = le(&dir, at + 28, 2)? + le(&dir, at + 30, 2)? + le(&dir, at + 32, 2)?;
-            at = at.checked_add(46 + names as usize)?;
-        }
-        Some(false)
+/// [`ZipLocks`] of the zip `file`, unless its central directory does not read.
+pub(crate) fn zip_locks(file: &Path) -> Option<ZipLocks> {
+    let dir = zip_directory(file)?;
+    let mut locks = ZipLocks {
+        all_encrypted: true,
+        all_aes: true,
+        ..ZipLocks::default()
     };
-    links().unwrap_or(false)
+    for r in zip_records(&dir) {
+        let r = r?;
+        let encrypted = r.flags & 1 != 0;
+        locks.encrypted |= encrypted;
+        if r.size != 0 {
+            locks.files = true;
+            locks.all_encrypted &= encrypted;
+            locks.all_aes &= encrypted && r.method == 99;
+        }
+        let kind = r.unix_mode.map_or(0, |m| m & 0o170000);
+        locks.links |= ![0, 0o100000, 0o040000].contains(&kind);
+        locks.outside |= leaves(r.name);
+    }
+    Some(locks)
+}
+
+/// Whether the zip `file` holds an entry with bytes and every such entry is encrypted with AES,
+/// by its central directory.
+pub(crate) fn zip_sealed(file: &Path) -> bool {
+    zip_locks(file).is_some_and(|l| l.files && l.all_aes)
 }
 
 /// The little-endian number of `n` bytes at `at` of `b`.
@@ -595,7 +601,8 @@ fn zip_directory(file: &Path) -> Option<Vec<u8>> {
     let len = f.metadata().ok()?.len();
     let mut magic = [0u8; 4];
     f.read_exact(&mut magic).ok()?;
-    if magic != *b"PK\x03\x04" {
+    // An empty zip is its end record alone.
+    if magic != *b"PK\x03\x04" && magic != *b"PK\x05\x06" {
         return None;
     }
     let tail_len = len.min((EOCD + 0xffff) as u64);
@@ -631,6 +638,9 @@ fn zip_directory(file: &Path) -> Option<Vec<u8>> {
 /// One entry's record in a zip's central directory.
 struct ZipRecord<'a> {
     flags: u64,
+    method: u64,
+    /// The mode of an entry made on unix.
+    unix_mode: Option<u32>,
     /// The MS-DOS time and date, as one little-endian word.
     dos: u64,
     crc: u64,
@@ -656,6 +666,11 @@ fn zip_records(dir: &[u8]) -> impl Iterator<Item = Option<ZipRecord<'_>>> {
             let name_at = here + 46;
             let r = ZipRecord {
                 flags: le(dir, here + 8, 2)?,
+                method: le(dir, here + 10, 2)?,
+                unix_mode: match le(dir, here + 5, 1)? {
+                    3 => Some((le(dir, here + 38, 4)? >> 16) as u32),
+                    _ => None,
+                },
                 dos: le(dir, here + 12, 4)?,
                 crc: le(dir, here + 16, 4)?,
                 size: le(dir, here + 24, 4)?,
@@ -3298,6 +3313,8 @@ pub(crate) mod tests {
         };
         let record = |extra: &'static [u8]| ZipRecord {
             flags: 0,
+            method: 0,
+            unix_mode: None,
             dos: dos(2020, 1, 2, 3, 4, 5),
             crc: 0,
             size: 0,

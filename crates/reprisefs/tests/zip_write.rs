@@ -901,6 +901,68 @@ fn a_zip_with_a_link_named_outside_it_gets_the_outside_reason() {
     );
 }
 
+#[test]
+fn add_refused_reads_the_reason_off_the_zip_before_any_password_is_asked() {
+    let dir = fresh(&[("a.txt", b"a")]);
+    let zip = zip_of(&dir, &["a.txt"]);
+    assert_eq!(zipwrite::add_refused(&zip), None);
+    let other = dir.join("backup.zip");
+    std::fs::hard_link(&zip, &other).expect("link");
+    assert_eq!(
+        zipwrite::add_refused(&zip).as_deref(),
+        Some(
+            "Cannot add a password to a.zip: it has other links to it, which would keep it without a password."
+        )
+    );
+    std::fs::remove_file(&other).expect("remove");
+    std::os::unix::fs::symlink("a.txt", dir.join("src/link")).expect("symlink");
+    let linked = zip_of(&dir, &["a.txt", "link"]);
+    assert_eq!(
+        zipwrite::add_refused(&linked).as_deref(),
+        Some(
+            "Cannot add a password to a.zip: it holds links or special files, which a password cannot protect."
+        )
+    );
+    let empty = dir.join("empty.zip");
+    std::fs::write(&empty, zipwrite::EMPTY_ZIP).expect("write");
+    assert_eq!(
+        zipwrite::add_refused(&empty).as_deref(),
+        Some(
+            "Cannot add a password to empty.zip: it holds no files with anything in them for a password to protect."
+        )
+    );
+    let cut = dir.join("cut.zip");
+    std::fs::write(&cut, b"PK\x03\x04 and no central directory").expect("write");
+    assert_eq!(
+        zipwrite::add_refused(&cut).as_deref(),
+        Some("Cannot add a password to cut.zip: the list of what it holds could not be read.")
+    );
+    let zip = zip_of(&dir, &["a.txt"]);
+    let link = dir.join("link.zip");
+    std::os::unix::fs::symlink(&zip, &link).expect("symlink");
+    assert_eq!(
+        zipwrite::add_refused(&link).as_deref(),
+        Some("Cannot add a password to link.zip: it is a link, or not a file of yours.")
+    );
+    add_password(&zip, "pw").expect("the password is added");
+    assert_eq!(
+        zipwrite::add_refused(&zip).as_deref(),
+        Some("Cannot add a password to a.zip: it already has a password.")
+    );
+}
+
+#[test]
+fn a_zip_holding_an_entry_for_its_top_folder_takes_a_password() {
+    let dir = fresh(&[("a.txt", b"alpha")]);
+    let zip = zip_of(&dir, &[".", "./a.txt"]);
+    assert_eq!(zipwrite::add_refused(&zip), None);
+    add_password(&zip, "pw").expect("the password is added");
+    assert_eq!(
+        read_locked(&zip, "./a.txt", "pw").as_deref(),
+        Some(&b"alpha"[..])
+    );
+}
+
 /// `zip` with every name `from` replaced by `to`, of the same length.
 fn rename_entry(mut zip: Vec<u8>, from: &[u8], to: &[u8]) -> Vec<u8> {
     assert_eq!(from.len(), to.len());

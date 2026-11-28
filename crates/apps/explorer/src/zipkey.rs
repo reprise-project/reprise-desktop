@@ -10,7 +10,7 @@ use crate::extracting::Batch;
 use crate::place::Place;
 use repriseapp::unlock::{Confirm, Outcome, Unlock, Words};
 use repriseapp::{Ctx, Event, Reply};
-use reprisefs::archive::{self, Key, Opened, Unkeyed};
+use reprisefs::archive::{Key, Opened, Unkeyed};
 use reprisefs::extract::Ask;
 use reprisefs::progress::Asked;
 use reprisekit::controls::shellview;
@@ -167,8 +167,8 @@ impl Explorer {
         self.raise(Dialog::Unlock(Box::new(u), Unlocks::Extract(asked)))
     }
 
-    /// Add a Password... on the one zip picked: one that has a password already says so, read
-    /// off the loop, else the box asks for the new one twice.
+    /// Add a Password... on the one zip picked: what [`reprisefs::zipwrite::add_refused`] reads
+    /// off the loop refuses it in a box, else the box asks for the new one twice.
     pub(crate) fn add_zip_password(&mut self, ctx: &mut Ctx) -> Reply {
         let zip = {
             let mut picked = self.picked().map(|(_, it)| it);
@@ -179,11 +179,9 @@ impl Explorer {
         };
         let action = crate::acting::Action::reads(tr!("zipkey-add-title"));
         let checked = zip.clone();
-        let work = move |_: &reprisefs::deadline::Gate| archive::zip_encrypted(&checked);
-        self.act(ctx, action, work, move |ex, locked, ctx| {
-            if locked {
-                let name = zip.file_name().unwrap_or_default().to_string_lossy();
-                let text = tr!("zipkey-has-one", name = &*name);
+        let work = move |_: &reprisefs::deadline::Gate| reprisefs::zipwrite::add_refused(&checked);
+        self.act(ctx, action, work, move |ex, refused, ctx| {
+            if let Some(text) = refused {
                 return ex.message_box(&tr!("zipkey-add-title"), text, ctx);
             }
             let id = zip.to_string_lossy().into_owned();
