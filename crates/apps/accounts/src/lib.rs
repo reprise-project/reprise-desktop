@@ -6,6 +6,7 @@ reprisekit::strings!("accounts");
 mod acct;
 mod adduser;
 mod fingers;
+mod navhost;
 mod passwd;
 mod picture;
 mod props;
@@ -29,6 +30,7 @@ use reprisekit::access::Tree;
 use reprisekit::controls::addfinger::{self, AddFinger};
 use reprisekit::controls::filedlg::{self, DlgMode, Fields as FileFields, FileDlg};
 use reprisekit::controls::fingerprints;
+use reprisekit::controls::hosted::Hosted;
 use reprisekit::controls::msgbox::Fields;
 use reprisekit::controls::remotepassword;
 use reprisekit::controls::{form, propsheet};
@@ -124,6 +126,8 @@ struct AccountsApp {
     /// The main window closed while a job was out: it is gone, and Accounts ends once the jobs
     /// landed and any error they brought is read.
     closing: bool,
+    /// A menu the nav row opened; it shows on popups of its own.
+    nav_menu: navhost::NavMenu,
 }
 
 impl AccountsApp {
@@ -155,6 +159,7 @@ impl AccountsApp {
             finger_sources: fingers::Sources::default(),
             add_finger: None,
             closing: false,
+            nav_menu: None,
         }
     }
 
@@ -821,6 +826,10 @@ impl AccountsApp {
     }
 
     fn main_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
+        let (row, nav_lit) = self.nav_event(&ev, ctx);
+        if let Some(r) = row {
+            return r;
+        }
         let cm = ctx.theme.controls();
         let list_r = self.users.list_rect();
         let lit = {
@@ -915,7 +924,7 @@ impl AccountsApp {
                 Reply::redraw_all()
             }
         };
-        reply.redraw |= lit;
+        reply.redraw |= lit || nav_lit;
         reply
     }
 
@@ -1147,7 +1156,13 @@ impl App for AccountsApp {
             Some(_) => users::PANE_CLIENT,
             None => users::CLIENT,
         };
-        forms.text.size(client)
+        let (w, h) = forms.text.size(client);
+        let theme = repriseapp::start_theme();
+        let row = match page::inks(&forms.paint()).is_some() && navhost::glass(&theme) {
+            true => reprisekit::controls::navrow::height(&theme.controls()),
+            false => 0,
+        };
+        (w, h + row)
     }
 
     fn children(&self) -> Vec<Child> {
@@ -1223,9 +1238,11 @@ impl App for AccountsApp {
         }
         self.users
             .restyle(page::inks(&self.forms.paint()).is_some());
+        self.sync_row(ctx);
         let mut reply = self.dispatch(win, ev, ctx);
         reply.quit |= self.closing && !self.working() && !self.error.is_shown();
-        let size = self.forms.text.size(self.users.client());
+        let (w, h) = self.forms.text.size(self.users.client());
+        let size = (w, h + self.users.row_height());
         if reply.ask_size(&mut self.asked, size) {
             reply.redraw_all = true;
         }
@@ -1289,6 +1306,19 @@ impl repriseapp::Extended for AccountsApp {
         true
     }
 
+    /// The nav row names the window, so its caption shows neither the icon nor the title.
+    fn bare_caption(&self, win: WinId, theme: &Theme) -> bool {
+        let pane = page::inks(&theme.paint()).is_some();
+        win == MAIN && pane && navhost::glass(theme)
+    }
+
+    fn popup(&mut self, win: WinId, ctx: &Ctx) -> Option<Box<dyn Hosted + '_>> {
+        if win == MAIN && self.nav_menu.is_some() {
+            return Some(Box::new(&mut self.nav_menu));
+        }
+        repriseapp::reader_popup(self, win, ctx)
+    }
+
     fn hidden(&self) -> bool {
         self.closing
     }
@@ -1348,7 +1378,13 @@ impl repriseapp::Extended for AccountsApp {
             }
             w if self.asking.owns(w) => self.asking.access(tree, &ctx.text, &forms),
             w if self.error.owns(w) => self.error.access(tree, &ctx.text, &forms),
-            _ => self.users.access(tree, ctx),
+            _ => {
+                self.users.access(tree, ctx);
+                if let Some(m) = &self.nav_menu {
+                    let menu = m.access(tree, reprisekit::access::ROOT);
+                    tree.set_focus(menu);
+                }
+            }
         }
     }
 
