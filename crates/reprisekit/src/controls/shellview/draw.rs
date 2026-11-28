@@ -98,6 +98,7 @@ pub fn draw(
     if matches!(sv.mode, Mode::Details) {
         let (lv, lv_lay) = details_in(sv, lay);
         listview::draw(c, text, p, &lv, &lv_lay, bars, px);
+        super::note::draw(c, text, p, sv, lay, px);
         return;
     }
     // A list: the style's list line (as Details' list view draws), not its edit line.
@@ -117,6 +118,7 @@ pub fn draw(
                 axis_lit(bars, Axis::Vertical),
             );
         }
+        super::note::draw(c, text, p, sv, lay, px);
         return;
     }
     let slot = lay.controls.text.len(ICON_PX);
@@ -159,4 +161,5 @@ pub fn draw(
             crate::look::widgets::draw_marquee(c, p, m, cs.window_text);
         }
     }
+    super::note::draw(c, text, p, sv, lay, px);
 }

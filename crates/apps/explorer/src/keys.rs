@@ -162,6 +162,13 @@ impl Explorer {
             return reply;
         }
 
+        // The note's button takes its access key ahead of the menu bar's.
+        if let (Some(note), Some(reprisekit::controls::form::Key::Access(c))) =
+            (&self.sv.note, repriseapp::keys::dialog_key(&k))
+            && reprisekit::text::access_key(&note.label) == c.to_lowercase().next()
+        {
+            return self.ask_zip_key_again(ctx);
+        }
         if let Some(reply) = self.bar_key(&k, ctx) {
             return reply;
         }
@@ -404,6 +411,9 @@ impl Explorer {
             return Reply::redraw();
         }
         if matches!(k.sym, keysym::RETURN | keysym::KP_ENTER) {
+            if self.sv.note.is_some() {
+                return self.ask_zip_key_again(ctx);
+            }
             return self.open_selected(ctx);
         }
         // Ctrl+Space: the focused entry joins or leaves the

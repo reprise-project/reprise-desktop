@@ -1738,6 +1738,11 @@ impl Explorer {
         self.thumbs.cancel_all();
         self.hide_tip();
         self.request_thumbs(ctx.icons.scale());
+        let locked = matches!(
+            (&place, &error),
+            (Place::Archive(..), Some(place::Unread::Locked))
+        );
+        self.sv.note = locked.then(zipkey::locked_note);
         let failed = match (&place, error) {
             (Place::Archive(file, _), Some(place::Unread::Locked)) => {
                 self.ask_zip_key(file.clone(), ctx)

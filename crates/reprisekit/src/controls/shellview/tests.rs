@@ -1952,3 +1952,119 @@ fn an_opened_listing_widens_name_only_as_far_as_the_window_has_room() {
     fit_name(&mut sv, 178, Rect::new(0, 0, 300, 400), &cm, &text, px);
     assert_eq!(sv.columns[0].width, 178, "no room keeps the saved width");
 }
+
+fn noted(mode: Mode) -> ShellView {
+    ShellView {
+        mode,
+        note: Some(Note {
+            text: "This folder is password-protected.".into(),
+            label: "&Enter Password...".into(),
+            button: Default::default(),
+        }),
+        ..view(0)
+    }
+}
+
+/// A note sits centred at the top of the cells, under Details' header, its button under it,
+/// which the pointer finds and a reader reads as a button.
+#[test]
+fn a_note_centres_its_text_and_button_at_the_top_of_the_cells() {
+    use crate::access::{ROOT, Tree};
+    let (text, px) = rend();
+    let r = Rect::new(0, 0, 400, 200);
+    for mode in [Mode::List, Mode::Details, Mode::Icons] {
+        let sv = noted(mode);
+        let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
+        let [line, button] = note_rects(&sv, &lay, &text, px).expect("a note");
+        let top = match mode {
+            Mode::Details => lay.body.y + lay.controls.list_header,
+            _ => lay.body.y,
+        };
+        assert_eq!(line.y, top + 12, "{mode:?}: 12 px under the cells' top");
+        assert_eq!(button.y, line.bottom() + 8, "{mode:?}");
+        assert!(
+            button.width >= 75 && button.height == 23,
+            "{mode:?}: a push button"
+        );
+        for rect in [line, button] {
+            let mid = lay.body.x + lay.body.width / 2;
+            assert!(
+                (rect.x + rect.width / 2 - mid).abs() <= 1,
+                "{mode:?}: centred"
+            );
+        }
+        let (bx, by) = (button.x + 2, button.y + 2);
+        assert!(on_note_button(&sv, &lay, &text, px, bx, by), "{mode:?}");
+        assert!(
+            !on_note_button(&sv, &lay, &text, px, bx, line.y),
+            "{mode:?}"
+        );
+        let mut tree = Tree::window("", (400, 200));
+        access(&sv, &lay, &text, px, &mut tree, ROOT, "view");
+        assert!(
+            tree.find(Role::Button, "Enter Password...").is_some(),
+            "{mode:?}"
+        );
+    }
+    let lay = layout(&view(0), r, &ControlMetrics::CLASSIC);
+    assert_eq!(
+        note_rects(&view(0), &lay, &text, px),
+        None,
+        "no note, no rects"
+    );
+}
+
+/// The note in each interface, at rest and pressed, at scale 1 and 2.
+#[test]
+fn a_note_draws_its_pixels() {
+    use crate::interface::Interface;
+    crate::pins::fonts();
+    let mut got = Vec::new();
+    for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let mut theme = crate::interfaces::theme_for(look);
+        let text = TextRenderer::load(&theme.fonts);
+        let px = theme.fonts.size_px;
+        let cm = theme.controls();
+        for mode in [Mode::List, Mode::Details] {
+            let r = Rect::new(0, 0, 320, 120);
+            for pressed in [false, true] {
+                let mut sv = noted(mode);
+                if pressed {
+                    sv.note.as_mut().unwrap().button.press(Some(()), false);
+                }
+                let lay = layout(&sv, r, &cm);
+                let mut shots = Vec::new();
+                for s in [1, 2] {
+                    theme.scale = s;
+                    let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
+                    draw(
+                        &mut c,
+                        &text,
+                        &theme.paint(),
+                        &sv,
+                        &lay,
+                        None,
+                        px * s as u32,
+                    );
+                    got.push((format!("{look:?} {mode:?} pressed {pressed} x{s}"), fnv(&c)));
+                    shots.push(c);
+                }
+                let mut bare = Canvas::new(r.width as u32, r.height as u32);
+                theme.scale = 1;
+                let plain = ShellView {
+                    note: None,
+                    ..sv.clone()
+                };
+                draw(&mut bare, &text, &theme.paint(), &plain, &lay, None, px);
+                assert_ne!(
+                    fnv(&shots[0]),
+                    fnv(&bare),
+                    "{look:?} {mode:?}: the note draws"
+                );
+            }
+        }
+    }
+    let differ = |a: usize, b: usize| got[a].1 != got[b].1;
+    assert!(differ(0, 2), "a pressed button draws otherwise");
+    crate::pins::check("shellview/note", &got);
+}
