@@ -425,3 +425,33 @@ fn a_look_or_text_size_switch_keeps_the_one_read_out() {
     assert_eq!(text(&ex).as_deref(), Some("first line\nsecond line\n"));
     assert_eq!(ex.pane.as_ref().map(|p| p.started), Some(1));
 }
+
+/// A compressed folder's text entry reads through the pane's reader, and its long line wraps
+/// at the pane's width with no horizontal scrollbar.
+#[test]
+fn a_compressed_folders_text_entry_shows_wrapped() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let src = dir.path().join("src");
+    std::fs::create_dir_all(src.join("docs")).expect("mkdir");
+    let long = "word ".repeat(200);
+    std::fs::write(src.join("docs/long.txt"), &long).expect("write");
+    let made = std::process::Command::new("bsdtar")
+        .current_dir(&src)
+        .args(["-a", "-cf", "../pack.zip", "docs"])
+        .status()
+        .expect("bsdtar runs");
+    assert!(made.success());
+    let zip = dir.path().join("pack.zip");
+    let mut ctx = glass(false);
+    let mut ex = test_explorer(Place::Archive(zip, "docs".into()), &mut ctx);
+    ex.run(Command::ToggleLayout(LayoutPart::PreviewPane), &mut ctx);
+
+    pick(&mut ex, &["long.txt"], &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| text(ex).is_some());
+    assert_eq!(text(&ex).as_deref(), Some(long.as_str()));
+    let frame = (ex.shell_layout(&ctx).and_then(|sl| sl.preview)).expect("pane");
+    let p = ex.pane.as_ref().expect("the pane");
+    let lay = (p.qv.text_layout(&p.mono, &p.metrics, split(frame).1)).expect("text");
+    assert!(lay.total > 1, "the line wraps into {} rows", lay.total);
+    assert_eq!(lay.hscroll, None);
+}

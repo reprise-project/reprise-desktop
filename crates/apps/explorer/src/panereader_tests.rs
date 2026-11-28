@@ -39,6 +39,7 @@ fn request(path: &Path, route: Route) -> Request {
         route,
         max: (64, 64),
         scale: 1,
+        entry: None,
     }
 }
 

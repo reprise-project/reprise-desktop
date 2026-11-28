@@ -27,7 +27,7 @@ use std::time::Duration;
 /// How long a picture's open or read may take before the picture keeps its icon: well past a
 /// large photo's read on a slow network mount, short enough that a dead mount holds the rest of
 /// the folder back only briefly.
-const WITHIN: Duration = Duration::from_secs(3);
+pub const WITHIN: Duration = Duration::from_secs(3);
 
 /// Calls still blocked on one mount past which files there keep their icons until one returns.
 const MAX_STUCK_PER_MOUNT: usize = 4;

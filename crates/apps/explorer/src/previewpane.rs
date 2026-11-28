@@ -6,7 +6,8 @@
 //! than [`STALLED`] says it has no preview until its own read answers.
 
 use crate::Explorer;
-use crate::panereader::{Key, Parts, Reader, Request, Taken};
+use crate::panereader::{Held, Key, Parts, Reader, Request, Taken};
+use crate::place::Place;
 use crate::preview::Loaded;
 use repriseapp::{Ctx, Reply};
 use reprisekit::controls::explorerbar::{NAV_DIVIDER_W, NAV_GRAB};
@@ -116,6 +117,7 @@ fn text_box(ctx: &Ctx) -> (TextRenderer, Metrics) {
     let mono = TextRenderer::monospace(px);
     let mut metrics = Metrics {
         bars_always: false,
+        wrap: true,
         ..Metrics::for_font(&mono, px)
     };
     metrics.follow_look(&ctx.theme.controls());
@@ -191,11 +193,20 @@ impl Explorer {
         let (w, h) = frame.map_or(filepreview::CARD, |r| (r.width, r.height));
         let room = |v: i32| ((v - 2 * filepreview::PAD).max(1) * READ_ROOM * scale) as u32;
         let route = filepreview::route(it.mime.as_deref());
+        let entry = match &self.place {
+            Place::Archive(file, _) => (it.path.strip_prefix(file).ok()).map(|entry| Held {
+                archive: file.clone(),
+                entry: entry.to_path_buf(),
+                key: self.archives.key(file),
+            }),
+            _ => None,
+        };
         let request = || Request {
             key: key.clone(),
             route,
             max: (room(w), room(h)),
             scale,
+            entry: entry.clone(),
         };
         if !pane.reader.ask(request()) {
             pane.reader = Reader::spawn(pane.parts.clone(), pane.wake.clone());
