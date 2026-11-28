@@ -37,19 +37,36 @@ impl Explorer {
                 icon: self.entry_picture(i, u).or_else(|| self.entry_icon(i)),
                 ..self.item_facts(&self.items[i], is_12h)
             },
-            ref many => {
-                let bytes: u64 = (many.iter().map(|&i| &self.items[i]))
-                    .filter(|it| !it.is_folder())
-                    .map(|it| it.size)
-                    .sum();
-                Facts {
-                    icon: self.entry_icon(many[0]),
-                    title: tr!("details-pane-selected", count = many.len()),
-                    subtitle: String::new(),
-                    rows: vec![(tr!("details-pane-size"), short_size(bytes))],
-                }
-            }
+            ref many => Facts {
+                icon: self.entry_icon(many[0]),
+                title: tr!("details-pane-selected", count = many.len()),
+                subtitle: String::new(),
+                rows: self.several_facts(many),
+            },
         }
+    }
+
+    /// Several items: the span of their modified dates, and the size of the files among them
+    /// (a folder's own contents are not walked).
+    fn several_facts(&self, many: &[usize]) -> Vec<(String, String)> {
+        let chosen = || many.iter().map(|&i| &self.items[i]);
+        let mut rows = Vec::new();
+        let dates = chosen().filter_map(|it| it.modified);
+        if let (Some(first), Some(last)) = (dates.clone().min(), dates.max()) {
+            let day = |secs| reprisefs::locale::short_date(&reprisefs::locale::localtime(secs));
+            let (first, last) = (day(first), day(last));
+            let span = match first == last {
+                true => first,
+                false => tr!("details-pane-date-span", first = first, last = last),
+            };
+            rows.push((tr!("details-pane-date-modified"), span));
+        }
+        let bytes: u64 = chosen()
+            .filter(|it| !it.is_folder())
+            .map(|it| it.size)
+            .sum();
+        rows.push((tr!("details-pane-size"), short_size(bytes)));
+        rows
     }
 
     /// Nothing selected: the folder's icon and name and how many items it lists, and its free
@@ -293,6 +310,27 @@ mod tests {
             f.rows,
             [("Size:".to_string(), reprisefs::props::short_size(3000))]
         );
+    }
+
+    #[test]
+    fn several_selected_show_the_span_of_their_modified_dates() {
+        let mut ctx = test_ctx();
+        let mut ex = test_explorer(Place::Folder("/tmp".into()), &mut ctx);
+        let (early, late) = (1_700_000_000, 1_710_000_000);
+        ex.items = vec![
+            item("a.txt", false, 1000, Some(late)),
+            item("b.txt", false, 2000, None),
+            item("c", true, 4096, Some(early)),
+        ];
+        let day = |secs| reprisefs::locale::short_date(&reprisefs::locale::localtime(secs));
+        ex.sv.selection.set = [0, 1, 2].into();
+        let f = ex.facts_for(&mut ctx.icons, ctx.theme.text);
+        let span = format!("{} - {}", day(early), day(late));
+        assert_eq!(f.rows[0], ("Date modified:".to_string(), span));
+
+        ex.items[2].modified = Some(late + 60);
+        let f = ex.facts_for(&mut ctx.icons, ctx.theme.text);
+        assert_eq!(f.rows[0].1, day(late), "one day reads once");
     }
 
     #[test]

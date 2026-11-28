@@ -497,6 +497,7 @@ details-pane-items =
     }
 details-pane-selected = { NUMBER($count, useGrouping: "false") } items selected
 details-pane-date-modified = Date modified:
+details-pane-date-span = { $first } - { $last }
 details-pane-size = Size:
 details-pane-space-free = Space free:
 details-pane-total-size = Total size:
