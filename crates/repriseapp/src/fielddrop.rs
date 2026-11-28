@@ -84,6 +84,13 @@ impl Target for FileDrop<'_> {
     }
     fn drop(&mut self, data: &Dropped, text: &TextRenderer, px: u32) -> form::Event {
         let r = self.client();
+        if self.dlg.drops_on_pane() {
+            self.dlg.drag_leave();
+            if let Dropped::Files(paths) = data {
+                self.host.pin_dropped(paths);
+            }
+            return form::Event::None;
+        }
         let took = match data {
             Dropped::Text(t) => self.dlg.drop_text(text, px, r, &DropLine::Text(t.clone())),
             Dropped::Files(paths) => {
