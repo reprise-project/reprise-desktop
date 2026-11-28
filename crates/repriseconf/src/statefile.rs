@@ -35,6 +35,51 @@ pub fn save<T: Serialize>(path: &Path, state: &T) {
     }
 }
 
+/// Writes the keys of `state` that differ from `base` (the state as this process last read or
+/// wrote it) over the file's, under [`crate::edit`]'s lock, so several processes sharing the file
+/// keep each other's changes. Tables merge key by key; a missing or empty file, or one whose merge
+/// doesn't read back as a `T`, gets all of `state`. False, with a warning, when nothing was written.
+pub fn save_changes<T: Serialize + DeserializeOwned>(path: &Path, base: &T, state: &T) -> bool {
+    let written = (|| {
+        let base = toml::Table::try_from(base).map_err(std::io::Error::other)?;
+        let ours = toml::Table::try_from(state).map_err(std::io::Error::other)?;
+        crate::edit_or_reset(path, |text| {
+            if let Ok(mut disk) = text.parse::<toml::Table>()
+                && !text.trim().is_empty()
+            {
+                merge(&mut disk, &base, &ours);
+                let merged = toml::to_string(&disk)?;
+                if toml::from_str::<T>(&merged).is_ok() {
+                    return Ok(merged);
+                }
+            }
+            toml::to_string(&ours)
+        })?
+        .map_err(std::io::Error::other)
+    })();
+    if let Err(e) = &written {
+        log::warn!("{}: could not write the state: {e}", path.display());
+    }
+    written.is_ok()
+}
+
+fn merge(disk: &mut toml::Table, base: &toml::Table, ours: &toml::Table) {
+    for (k, v) in ours {
+        match (disk.get_mut(k), base.get(k), v) {
+            (Some(toml::Value::Table(d)), Some(toml::Value::Table(b)), toml::Value::Table(o)) => {
+                merge(d, b, o)
+            }
+            (_, b, _) if b == Some(v) => {}
+            _ => {
+                disk.insert(k.clone(), v.clone());
+            }
+        }
+    }
+    for gone in base.keys().filter(|k| !ours.contains_key(*k)) {
+        disk.remove(gone);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use serde::Deserialize;
@@ -62,6 +107,57 @@ mod tests {
             load::<Kept>(&path),
             Kept::default(),
             "a bad file is ignored"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+    #[serde(default)]
+    struct Shared {
+        mode: String,
+        size: (i32, i32),
+        open: std::collections::BTreeMap<String, bool>,
+    }
+
+    #[test]
+    fn two_writers_keep_each_others_changed_keys() {
+        let dir = std::env::temp_dir().join(format!("repriseconf-shared-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("shared.toml");
+        let base = Shared {
+            mode: "tiles".into(),
+            size: (800, 600),
+            open: [("Tasks".into(), true), ("Places".into(), true)].into(),
+        };
+        save(&path, &base);
+        let mut a = base.clone();
+        a.mode = "details".into();
+        a.open.insert("Tasks".into(), false);
+        let mut b = base.clone();
+        b.size = (640, 480);
+        b.open.remove("Places");
+        save_changes(&path, &base, &a);
+        save_changes(&path, &base, &b);
+        let want = Shared {
+            mode: "details".into(),
+            size: (640, 480),
+            open: [("Tasks".into(), false)].into(),
+        };
+        assert_eq!(load::<Shared>(&path), want);
+        std::fs::write(&path, "mode = [").unwrap();
+        assert!(save_changes(&path, &base, &a));
+        assert_eq!(load::<Shared>(&path), a, "a broken file is replaced");
+        std::fs::write(&path, "mode = \"tiles\"\nsize = \"big\"\n").unwrap();
+        assert_eq!(
+            load::<Shared>(&path),
+            Shared::default(),
+            "a wrong type reads nothing"
+        );
+        save_changes(&path, &base, &a);
+        assert_eq!(
+            load::<Shared>(&path),
+            a,
+            "a file with a wrong type is replaced"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

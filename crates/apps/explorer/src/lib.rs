@@ -351,11 +351,14 @@ pub struct Explorer {
     /// `settings` changed since the last write. A resize or a divider drag delivers a burst of
     /// changes; the file is written at `settings_due`, on losing focus or on closing.
     settings_dirty: bool,
+    /// `settings` as this process last read or wrote the file; a write takes only the keys that
+    /// differ from it, so other folder windows keep theirs.
+    settings_saved: Settings,
     /// When the changes in `settings` are written ([`Explorer::save_settings_due`]).
     settings_due: Option<std::time::Instant>,
     /// The main window's client size at its last unmaximized resize when the user sized it, kept
-    /// in 100% px at the next save. `None` while it is at its opening size, held or not: the saved
-    /// size stands.
+    /// in 100% px at the next save. `None` while it is at its opening size, held or not, and once
+    /// saved: the saved size stands.
     window_px: Option<(i32, i32)>,
     pub popup: Option<Popup>,
     pub focus: Focus,
@@ -760,6 +763,7 @@ impl Explorer {
                 panels: Vec::new(),
                 grip: true,
             },
+            settings_saved: settings.clone(),
             settings,
             settings_dirty: false,
             settings_due: None,
@@ -1167,10 +1171,12 @@ impl Explorer {
     pub(crate) fn flush_settings(&mut self) {
         self.settings_due = None;
         if std::mem::take(&mut self.settings_dirty) {
-            if let Some(px) = self.window_px {
+            if let Some(px) = self.window_px.take() {
                 self.settings.keep_window(px, self.forms.text);
             }
-            self.settings.save();
+            if self.settings.save(&self.settings_saved) {
+                self.settings_saved = self.settings.clone();
+            }
         }
     }
 
