@@ -32,8 +32,10 @@ use repriseapp::{App, Child, Ctx, Event, Reply, WinId};
 use reprisebus::charge::{self, ChargeLimit};
 use reprisekit::access::Tree;
 use reprisekit::art::powericon;
+use reprisekit::controls::pagelist;
 use reprisekit::controls::propsheet;
 use reprisekit::look::Paint;
+use reprisekit::look::widgets::page;
 use reprisekit::raster::Canvas;
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
@@ -305,6 +307,22 @@ impl PowerApp {
         self.build(Some(icon));
     }
 
+    /// Lay the sheet out for the look: a settings page with a side pane under a look with page
+    /// inks, else tabs.
+    fn restyle(&mut self, ctx: &Ctx) {
+        let Some(s) = &mut self.sheet else {
+            return;
+        };
+        let forms = ctx.forms();
+        let p = Paint {
+            s: 1,
+            ..forms.paint()
+        };
+        s.restyle(page::inks(&p).is_some());
+        s.sheet.drawn_with(&p);
+        s.sheet.fit_list(&ctx.text, forms.fonts.size_px);
+    }
+
     fn reload_settings(&mut self) {
         let text = std::fs::read_to_string(&self.path).unwrap_or_default();
         if settings::load(&text) != self.settings || settings::commands(&text) != self.commands {
@@ -563,6 +581,8 @@ impl PowerApp {
                         });
                     }
                     self.hidden = false;
+                    // A size asked while hidden never reached the window: ask again.
+                    self.asked = (0, 0);
                     shown = Some(repriseapp::MAIN);
                 }
             }
@@ -590,7 +610,17 @@ impl App for PowerApp {
     }
 
     fn initial_size(&self) -> (i32, i32) {
-        self.forms.text.size(sheet::CLIENT)
+        // The tray keeps the sheet while the window is closed: a window opened again takes the
+        // size it was last laid out for, in the look the tray follows now.
+        if let Some(s) = &self.sheet {
+            return self.forms.text.size(s.size());
+        }
+        let forms = repriseapp::start_forms();
+        let client = match page::inks(&forms.paint()) {
+            Some(_) => (sheet::CLIENT.0 + pagelist::ADVANCE, sheet::CLIENT.1),
+            None => sheet::CLIENT,
+        };
+        forms.text.size(client)
     }
 
     fn children(&self) -> Vec<Child> {
@@ -626,11 +656,14 @@ impl App for PowerApp {
         self.dialog_text = Some(ctx.text.clone());
         self.forms = ctx.forms();
         let mut reply = self.dispatch(win, ev, ctx);
-        let wide = self.sheet.as_ref().map_or(0, |s| s.sheet.bar_room());
-        let size = self
-            .forms
-            .text
-            .size((sheet::CLIENT.0 + wide, sheet::CLIENT.1));
+        // A wake (the tray opening the window, a look change) returns before the sheet is
+        // laid out for the look; the size asked below is the restyled sheet's.
+        self.restyle(ctx);
+        let client = self
+            .sheet
+            .as_ref()
+            .map_or(sheet::CLIENT, sheet::Sheet::size);
+        let size = self.forms.text.size(client);
         reply.ask_size(&mut self.asked, size);
         reply
     }
@@ -643,6 +676,7 @@ impl App for PowerApp {
             return;
         }
         self.build(None);
+        self.restyle(ctx);
         c.fill_rect(c.bounds(), forms.colors.button_face);
         if let Some(s) = &self.sheet {
             propsheet::draw(
