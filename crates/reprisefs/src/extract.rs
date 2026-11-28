@@ -219,14 +219,16 @@ pub enum ArchiveEvent {
     Finished,
 }
 
-/// What an archive that landed leaves for Undo ([`ArchiveEvent::Landed`]).
+/// What an archive or a write into a zip that landed leaves for Undo ([`ArchiveEvent::Landed`]).
 #[derive(Debug)]
 pub enum ForUndo {
-    /// No entry: a zip, a copy, or a folder made that could not be read back.
+    /// No entry: a zip made, a copy, a folder made that could not be read back, a save into a zip
+    /// or a password added to one.
     Nothing,
-    /// The entry that takes back the folder it made.
+    /// The entry that takes back the folder it made or what it put into a zip.
     Entry(Undoable),
-    /// Its entries were merged among what the folder held, so Undo must not reach past it.
+    /// Its entries were merged among what the folder held, or replaced a zip's files, so Undo must
+    /// not reach past it.
     Barrier,
 }
 

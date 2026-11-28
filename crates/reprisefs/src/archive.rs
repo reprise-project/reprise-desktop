@@ -633,7 +633,8 @@ struct ZipRecord<'a> {
     flags: u64,
     /// The MS-DOS time and date, as one little-endian word.
     dos: u64,
-    /// The uncompressed size.
+    crc: u64,
+    /// The uncompressed size, all ones when its zip64 extra field holds it.
     size: u64,
     name: &'a [u8],
     extra: &'a [u8],
@@ -656,6 +657,7 @@ fn zip_records(dir: &[u8]) -> impl Iterator<Item = Option<ZipRecord<'_>>> {
             let r = ZipRecord {
                 flags: le(dir, here + 8, 2)?,
                 dos: le(dir, here + 12, 4)?,
+                crc: le(dir, here + 16, 4)?,
                 size: le(dir, here + 24, 4)?,
                 name: dir.get(name_at..name_at + name_len)?,
                 extra: dir.get(name_at + name_len..name_at + name_len + extra_len)?,
@@ -665,6 +667,48 @@ fn zip_records(dir: &[u8]) -> impl Iterator<Item = Option<ZipRecord<'_>>> {
         at = record.as_ref().map(|(_, next)| *next);
         Some(record.map(|(r, _)| r))
     })
+}
+
+/// One entry of a zip by its central directory, links and the other entries [`list`] leaves out
+/// included.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Stored {
+    pub path: PathBuf,
+    pub folder: bool,
+    pub crc: u32,
+    pub size: u64,
+}
+
+/// Every entry of the zip `file` by its central directory, in order. None when it does not read,
+/// holds nothing, or names an entry outside its folder.
+pub(crate) fn zip_stored(file: &Path) -> Option<Vec<Stored>> {
+    let dir = zip_directory(file)?;
+    zip_records(&dir)
+        .map(|r| {
+            let r = r?;
+            Some(Stored {
+                path: clean(r.name)?,
+                folder: r.name.ends_with(b"/"),
+                crc: r.crc as u32,
+                size: zip64_size(&r)?,
+            })
+        })
+        .collect()
+}
+
+/// A record's uncompressed size, from its zip64 extra field when the record's own is all ones.
+fn zip64_size(r: &ZipRecord) -> Option<u64> {
+    if r.size != 0xffff_ffff {
+        return Some(r.size);
+    }
+    let mut x = r.extra;
+    while let (Some(id), Some(n)) = (le(x, 0, 2), le(x, 2, 2)) {
+        if id == 1 {
+            return le(x, 4, 8);
+        }
+        x = x.get(4 + n as usize..)?;
+    }
+    None
 }
 
 /// A central directory record's modification time as libarchive reads it: the last Unix time
@@ -3223,6 +3267,7 @@ pub(crate) mod tests {
         let record = |extra: &'static [u8]| ZipRecord {
             flags: 0,
             dos: dos(2020, 1, 2, 3, 4, 5),
+            crc: 0,
             size: 0,
             name: b"a",
             extra,

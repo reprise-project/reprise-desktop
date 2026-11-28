@@ -532,8 +532,9 @@ fn save(file: &Path, stack: &mut UndoStack) -> io::Result<Stamp> {
 /// nonce, the clear count, the push count, the entry count, then each entry's number and item. A
 /// trashed item's record is not stored: it is always the one beside its `files/` entry.
 ///
-/// Only the newest entries that fit in `max` bytes are written, and `stack` keeps just those; an
-/// entry too big to fit alone is left out with a warning.
+/// Only the newest entries that fit in `max` bytes are written, and `stack` keeps just those. An
+/// entry too big to fit alone is left out with a warning, and every older one with it, so Undo
+/// never reaches past it.
 fn encode(stack: &mut UndoStack, max: u64) -> Vec<u8> {
     // The fields ahead of the entries take at most two `HEAD`s.
     let cap = max.saturating_sub(2 * HEAD);
@@ -545,7 +546,7 @@ fn encode(stack: &mut UndoStack, max: u64) -> Vec<u8> {
         let size = bytes.len() as u64;
         if size > cap {
             log::warn!("reprisefs: undo history left out an entry of {size} bytes");
-            continue;
+            break;
         }
         if size > room {
             break;
@@ -688,6 +689,15 @@ impl Out {
                 self.path(p);
                 self.id(*id);
             }
+            Undoable::InZip { zip, added, made } => {
+                self.field(b"inzip");
+                self.path(zip);
+                self.num(u8::from(*made));
+                self.num(added.count);
+                self.num(added.digest);
+                self.num(added.roots.len());
+                added.roots.iter().for_each(|r| self.path(r));
+            }
             Undoable::Batch(items) => {
                 self.field(b"batch");
                 self.num(items.len());
@@ -715,6 +725,13 @@ impl<'b> In<'_, 'b> {
     fn path(&mut self) -> Option<PathBuf> {
         let p = PathBuf::from(OsString::from_vec(self.field()?.to_vec()));
         p.is_absolute().then_some(p)
+    }
+
+    /// A path inside an archive: plain names only.
+    fn inner(&mut self) -> Option<PathBuf> {
+        let p = PathBuf::from(OsString::from_vec(self.field()?.to_vec()));
+        let plain = (p.components()).all(|c| matches!(c, std::path::Component::Normal(_)));
+        (plain && !p.as_os_str().is_empty()).then_some(p)
     }
 
     /// `Some(None)` for `-`.
@@ -780,6 +797,17 @@ impl<'b> In<'_, 'b> {
             b"copied" => Undoable::Copied(self.path()?, self.landed()?),
             b"extracted" => Undoable::Extracted(self.path()?, self.landed()??),
             b"new" => Undoable::New(self.path()?, self.id()?),
+            b"inzip" => Undoable::InZip {
+                zip: self.path()?,
+                made: self.num::<u8>()? == 1,
+                added: crate::zipwrite::Added {
+                    count: self.num()?,
+                    digest: self.num()?,
+                    roots: (0..self.num::<usize>()?)
+                        .map(|_| self.inner())
+                        .collect::<Option<_>>()?,
+                },
+            },
             b"batch" if depth < MAX_NESTING => Undoable::Batch(
                 (0..self.num::<usize>()?)
                     .map(|_| self.item(depth + 1))
@@ -909,6 +937,15 @@ mod tests {
                         contents: 5,
                     },
                 ),
+                Undoable::InZip {
+                    zip: odd.clone(),
+                    added: crate::zipwrite::Added {
+                        roots: vec!["docs/caf\u{e9}.txt".into(), "docs/sub".into()],
+                        count: 7,
+                        digest: u64::MAX,
+                    },
+                    made: true,
+                },
             ]),
         ];
         for u in entries.clone() {
@@ -1018,6 +1055,24 @@ mod tests {
                     contents: 3,
                 },
             ),
+            Undoable::InZip {
+                zip: "/a/z.zip".into(),
+                added: crate::zipwrite::Added {
+                    roots: vec!["n".into()],
+                    count: 1,
+                    digest: 2,
+                },
+                made: true,
+            },
+            Undoable::InZip {
+                zip: "/a/z.zip".into(),
+                added: crate::zipwrite::Added {
+                    roots: vec!["c".into()],
+                    count: 1,
+                    digest: 2,
+                },
+                made: false,
+            },
             Undoable::Copied("/a/c".into(), None),
             Undoable::New("/a/n".into(), None),
         ];
@@ -1154,7 +1209,7 @@ mod tests {
     }
 
     #[test]
-    fn a_history_past_its_size_keeps_its_newest_entries_and_leaves_out_one_too_big_alone() {
+    fn a_history_past_its_size_keeps_its_newest_entries_and_nothing_below_one_too_big() {
         let mut stack = UndoStack::default();
         stack.push(copied("/old"));
         stack.push(copied("/mid"));
@@ -1168,13 +1223,13 @@ mod tests {
         let data = encode(&mut stack, max);
         assert!(data.len() as u64 <= max, "{} bytes", data.len());
         let read = decode(&data).expect("readable");
-        assert_eq!(paths(&read), ["/mid", "/new"].map(PathBuf::from));
+        assert_eq!(paths(&read), ["/new"].map(PathBuf::from));
         assert_eq!(
             paths(&stack),
             paths(&read),
             "the history keeps what it wrote"
         );
-        assert_eq!(head_of(&data), Some((stack.entries[1].0, "Undo Copy")));
+        assert_eq!(head_of(&data), Some((stack.entries[0].0, "Undo Copy")));
     }
 
     #[test]

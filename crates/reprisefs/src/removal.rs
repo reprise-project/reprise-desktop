@@ -100,7 +100,8 @@ impl Removal {
                     Undoable::Copied(p, _) | Undoable::Extracted(p, _) | Undoable::New(p, _) => {
                         (p, None)
                     }
-                    Undoable::Batch(_) => return Some(Totals::default()),
+                    // The zip's rewrite counts itself.
+                    Undoable::InZip { .. } | Undoable::Batch(_) => return Some(Totals::default()),
                 };
                 if back.is_some_and(|dir| crate::ops::same_device(path, dir)) {
                     return Some(Totals { bytes: 0, items: 1 });
@@ -128,6 +129,7 @@ impl Removal {
                 Undoable::Move { to, .. } | Undoable::Rename { to, .. } => to,
                 Undoable::Trash(t) => &t.original,
                 Undoable::Copied(p, _) | Undoable::Extracted(p, _) | Undoable::New(p, _) => p,
+                Undoable::InZip { zip, .. } => zip,
                 Undoable::Batch(_) => return std::ffi::OsStr::new(""),
             },
         };
