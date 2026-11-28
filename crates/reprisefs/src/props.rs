@@ -992,8 +992,11 @@ pub fn folder_totals_unless(dir: &Path, stop: &AtomicBool) -> Option<FolderTotal
 }
 
 /// The MIME type's description from shared-mime-info (the untranslated `<comment>`), from the
-/// first database folder ([`crate::apps::mime_dirs`]) that has it.
+/// first database folder ([`crate::apps::mime_dirs`]) that has it. A zip is a compressed folder.
 pub(crate) fn mime_description(mime: &str) -> Option<String> {
+    if mime == "application/zip" {
+        return Some(tr!("compressed-folder"));
+    }
     crate::apps::mime_dirs().iter().find_map(|r| {
         let text = std::fs::read_to_string(r.join(format!("{mime}.xml"))).ok()?;
         comment_of(&text)
