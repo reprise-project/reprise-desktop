@@ -4,7 +4,7 @@
 //! the window's cues show them.
 //! Looks with flat menus ([`crate::style::Style::flat_menus`]) or menu bar parts
 //! ([`Part::MenuBar`], [`Part::MenuBarItem`]) draw hot and open titles their own
-//! way; on an unfocused window the titles ink grey.
+//! way, one title lit at a time; on an unfocused window the titles ink grey.
 
 use crate::access::{self, Tree, accesskit};
 use crate::controls::hosted::{Anchor, Hosted, Spot};
@@ -209,7 +209,7 @@ fn draw_framed(
         look::draw_bar(st, c, lay.bar.scaled(s), s);
     }
     let rest = if p.active { cs.menu_text } else { cs.gray_text };
-    let hot = hot.filter(|_| p.active);
+    let hot = hot.filter(|_| p.active && open.is_none());
     for (i, (t, r)) in titles.iter().zip(&lay.frames).enumerate() {
         let r = r.scaled(s);
         let ink = if open == Some(i) {
@@ -1801,6 +1801,50 @@ mod bar_tests {
         let ink = theme.colors.menu_text.argb();
         let inked = (f.x..f.right()).any(|x| (f.y..f.bottom()).any(|y| c.get(x, y) == ink));
         assert!(inked, "the first title is inked {ink:08X}");
+    }
+
+    /// Title `i`'s device pixels, drawn under Glass at scale `s`.
+    fn glass_title(b: &Bar, i: usize, s: i32) -> Vec<u32> {
+        let text = TextRenderer::load(&FontConfig::default());
+        let base = crate::interfaces::theme_for(crate::interface::Interface::Glass);
+        let theme = Theme {
+            look: base.look.at_scale(s),
+            ..base
+        };
+        let lay = b.layout(
+            &text,
+            theme.fonts.size_px,
+            Rect::new(0, 0, 200, 40),
+            &theme.controls(),
+        );
+        let mut c = Canvas::with_scale(200, 40, s);
+        b.draw_titles(&mut c, &text, &theme, &lay);
+        let f = lay.frames[i].scaled(s);
+        let dw = c.device_size().0 as i32;
+        let px = &c.pixels;
+        (f.y..f.bottom())
+            .flat_map(|y| (f.x..f.right()).map(move |x| px[(y * dw + x) as usize]))
+            .collect()
+    }
+
+    #[test]
+    fn under_glass_one_title_lights_at_a_time() {
+        for s in [1, 2] {
+            let mut b = bar();
+            let rest = glass_title(&b, 1, s);
+            b.hot = Some(1);
+            assert_ne!(
+                glass_title(&b, 1, s),
+                rest,
+                "at {s}: a hovered title lights"
+            );
+            b.active = Some(0);
+            assert_eq!(
+                glass_title(&b, 1, s),
+                rest,
+                "at {s}: not while the keyboard has File lit"
+            );
+        }
     }
 
     /// Over glass, a title at rest is inked in the caption title's ink, focused or not, at
