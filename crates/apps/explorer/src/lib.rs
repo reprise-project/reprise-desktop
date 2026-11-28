@@ -847,7 +847,10 @@ impl Explorer {
                 ctx.wake.clone(),
             ),
             generation: 0,
-            archives: Default::default(),
+            archives: {
+                let wake = ctx.wake.clone();
+                reprisefs::archive::Listings::waking(move || wake.wake())
+            },
             zip_writes: false,
             extract_to: None,
             drag_copies: Vec::new(),
@@ -1421,7 +1424,9 @@ impl Explorer {
         };
         if archive(&place) != archive(&self.place) {
             // A listing of the archive left is stopped, and a read of it is not joined later.
-            self.archives.cancel();
+            if archive(&self.place).is_some() {
+                self.archives.cancel();
+            }
             self.left.retain(|r| archive(&r.key.0).is_none());
         }
         let key = (place, self.folders.show_hidden, ctx.icons.scale());

@@ -433,6 +433,32 @@ fn closing_explorer_hands_the_copies_on_its_clipboard_to_the_day_old_sweep() {
     assert_eq!(mode & 0o7777, 0o1700, "marked handed over");
 }
 
+#[test]
+fn a_compressed_tars_seconds_land_in_the_folder_shown() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    let old = (now.expect("a clock").as_secs() - 400 * 24 * 60 * 60) | 1;
+    let f = std::fs::File::create(dir.path().join("old.txt")).expect("write");
+    let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(old);
+    f.set_times(std::fs::FileTimes::new().set_modified(at))
+        .expect("date it");
+    let made = std::process::Command::new("bsdtar")
+        .current_dir(dir.path())
+        .args(["-czf", "old.tar.gz", "old.txt"])
+        .status()
+        .expect("bsdtar runs");
+    assert!(made.success());
+    let tgz = dir.path().join("old.tar.gz");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Archive(tgz, PathBuf::new()), &mut ctx);
+    let dated = |ex: &Explorer| {
+        ex.items
+            .first()
+            .is_some_and(|i| i.modified == Some(old as i64))
+    };
+    wake_until(&mut ex, &mut ctx, dated);
+}
+
 /// `locked.zip` in a fresh folder, holding `a.txt` encrypted with the password `pw`.
 fn locked() -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().expect("a temp dir");
