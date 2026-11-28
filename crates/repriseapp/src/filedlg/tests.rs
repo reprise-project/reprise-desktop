@@ -1755,22 +1755,12 @@ fn until(h: &mut Host, dlg: &mut FileDlg, icons: &mut IconCache, done: impl Fn(&
     panic!("the dialog never caught up with the folder");
 }
 
-/// Waits for the folder watch's add, which runs on a listing thread, to watch `dir`: whether an
-/// inotify instance in this process watches it is read from its fdinfo.
-fn until_watched(dir: &Path) {
-    use std::os::unix::fs::MetadataExt;
-    let meta = std::fs::metadata(dir).unwrap();
-    // fdinfo prints the kernel's dev_t: major in the bits above 20.
-    let sdev = (u64::from(libc::major(meta.dev())) << 20) | u64::from(libc::minor(meta.dev()));
-    let entry = format!(" ino:{:x} sdev:{sdev:x} ", meta.ino());
-    let watched = || {
-        std::fs::read_dir("/proc/self/fdinfo")
-            .unwrap()
-            .flatten()
-            .any(|fd| std::fs::read_to_string(fd.path()).is_ok_and(|s| s.contains(&entry)))
-    };
+/// Waits for the folder watch's add, which runs on a listing thread, to have the folder shown
+/// and every folder above it in hand: a watch the kernel holds but the add has not recorded
+/// drops its events.
+fn until_watched(h: &Host) {
     let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    while !watched() {
+    while !h.watch.as_ref().is_some_and(|w| w.added()) {
         assert!(
             std::time::Instant::now() < until,
             "the folder was never watched"
@@ -1793,7 +1783,7 @@ fn a_folder_made_or_removed_in_the_folder_shown_lists_without_a_refresh() {
     let mut dlg = open_dlg(&mut h);
     h.thumbs_on(&crate::Waker::noop());
     h.ensure_listed(&mut dlg, &mut icons, &|_: &Item| true);
-    until_watched(t.path());
+    until_watched(&h);
     assert!(dlg.select_named("sub"));
 
     std::fs::create_dir(t.path().join("made")).unwrap();
@@ -1819,8 +1809,7 @@ fn the_folder_shown_renamed_lists_under_its_new_name() {
     let mut dlg = open_dlg(&mut h);
     h.thumbs_on(&crate::Waker::noop());
     h.ensure_listed(&mut dlg, &mut icons, &|_: &Item| true);
-    until_watched(&dir);
-    until_watched(t.path());
+    until_watched(&h);
 
     let old = dlg.folder();
     let new = t.path().join("new");
@@ -1841,8 +1830,7 @@ fn the_folder_shown_deleted_lists_the_nearest_folder_above_it() {
     let mut dlg = open_dlg(&mut h);
     h.thumbs_on(&crate::Waker::noop());
     h.ensure_listed(&mut dlg, &mut icons, &|_: &Item| true);
-    until_watched(&dir);
-    until_watched(&t.path().join("a"));
+    until_watched(&h);
 
     let old = dlg.folder();
     std::fs::remove_dir_all(t.path().join("a")).unwrap();
