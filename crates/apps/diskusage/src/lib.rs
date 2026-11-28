@@ -429,7 +429,7 @@ impl DiskUsage {
     /// What the command bar asked for.
     fn bar_out(&mut self, out: cmdbar::Out, by_keyboard: bool, ctx: &Ctx) -> Reply {
         match out {
-            cmdbar::Out::None => Reply::none(),
+            cmdbar::Out::None | cmdbar::Out::Menu(..) => Reply::none(),
             cmdbar::Out::Redraw => Reply::redraw(),
             cmdbar::Out::Run(i) => self.command(i, ctx),
             cmdbar::Out::More(under) => {

@@ -42,6 +42,8 @@ mod gallery_parts;
 mod gallery_pathcomplete;
 #[path = "gallery_perf/mod.rs"]
 mod gallery_perf;
+#[path = "gallery_picturebar/mod.rs"]
+mod gallery_picturebar;
 #[path = "gallery_power/mod.rs"]
 mod gallery_power;
 #[path = "gallery_programs/mod.rs"]
@@ -287,6 +289,10 @@ fn write_scale(n: i32) {
     write_preview(
         || gallery_commandbar::render_menus(n.max(1)),
         &format!("reprisekit-gallery-command-menus@{}.png", n.max(1)),
+    );
+    write_preview(
+        || gallery_picturebar::render(n.max(1)),
+        &format!("reprisekit-gallery-picture-strip@{}.png", n.max(1)),
     );
     write_preview(
         || gallery_rename::render(n.max(1)),
@@ -692,6 +698,10 @@ fn write_pages(with_blue: bool, names: &[Option<&str>]) {
     write_preview(
         || gallery_commandbar::render_menus(1),
         "reprisekit-gallery-command-menus@1.png",
+    );
+    write_preview(
+        || gallery_picturebar::render(1),
+        "reprisekit-gallery-picture-strip@1.png",
     );
     write_preview(
         || gallery_rename::render(1),

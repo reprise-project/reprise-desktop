@@ -78,6 +78,7 @@ pub mod pagesetup;
 pub mod palette;
 pub mod pathcomplete;
 pub mod perfgraph;
+pub mod picturebar;
 pub mod placesbar;
 pub mod printdlg;
 pub mod printpage;

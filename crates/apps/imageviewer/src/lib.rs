@@ -6,12 +6,14 @@ reprisebus::test_session!();
 
 reprisekit::strings!("imageviewer");
 
+mod cmdbar;
 mod dialogs;
 mod folder;
 mod input;
 mod load;
 mod menu;
 mod print;
+mod strip;
 mod toolbar;
 mod walk;
 mod window;
@@ -82,6 +84,11 @@ struct Viewer {
     timer: Option<Timer>,
     bar: Bar,
     tools: toolbar::Tools,
+    /// The command bar a look with a picture strip draws in place of the toolbar.
+    commands: repriseapp::cmdbar::Bar,
+    /// The part of the window with the keyboard, and the strip button it is on there.
+    pane: strip::Pane,
+    strip_focus: Option<reprisekit::controls::picturebar::Button>,
     /// The icons' scale and size ([`reprisekit::controls::toolbar::big_icon`]), so a new one
     /// fetches them again.
     icons_at: (i32, i32),
@@ -152,6 +159,9 @@ impl Viewer {
             timer: None,
             bar: Bar::new(menus()),
             tools: toolbar::Tools::new(),
+            commands: cmdbar::new_bar(),
+            pane: strip::Pane::Picture,
+            strip_focus: None,
             icons_at: (0, 0),
             context: None,
             printing: Printing::new(&tr!("name")),

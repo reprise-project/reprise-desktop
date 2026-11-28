@@ -104,6 +104,45 @@ fn a_command_runs_on_its_release_over_it_and_not_off_it() {
 }
 
 #[test]
+fn a_menu_command_and_a_split_drop_ask_for_their_menu_on_the_press() {
+    let mut b = Bar::default();
+    b.set_items(vec![
+        ("&File".into(), Item::new("", 20).drop(Drop::Menu)),
+        ("&Print".into(), Item::new("", 21).drop(Drop::Split)),
+    ]);
+    let l = laid(&b, 600);
+    let file = l.items[0].main;
+    let (x, y) = centre(file);
+    assert_eq!(b.pointer(&press(x, y), &l), Out::Menu(20, file));
+    assert_eq!(
+        b.pointer(&release(x, y), &l),
+        Out::None,
+        "the menu has the release"
+    );
+    assert_eq!(
+        b.bar.pressed,
+        Some(Hit::Item(0)),
+        "held while its menu is open"
+    );
+    b.menu_closed();
+    assert_eq!(b.bar.pressed, None);
+    let drop = l.items[1].drop.expect("a split drop");
+    let (x, y) = centre(drop);
+    assert_eq!(b.pointer(&press(x, y), &l), Out::Menu(21, drop));
+    assert_eq!(b.bar.pressed, Some(Hit::ItemDrop(1)));
+    b.menu_closed();
+    let (x, y) = centre(l.items[1].main);
+    b.pointer(&press(x, y), &l);
+    assert_eq!(
+        b.pointer(&release(x, y), &l),
+        Out::Run(21),
+        "Print's label runs it"
+    );
+    b.take_focus(&l, false);
+    assert_eq!(b.key(&key(keysym::DOWN), &l), Some(Out::Menu(20, file)));
+}
+
+#[test]
 fn the_pointer_lights_the_command_under_it() {
     let mut b = bar();
     let l = laid(&b, 600);

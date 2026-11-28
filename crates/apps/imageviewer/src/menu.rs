@@ -224,5 +224,6 @@ impl Viewer {
             }
         }
         self.sync_toolbar();
+        self.sync_commands();
     }
 }

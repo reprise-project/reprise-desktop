@@ -1,13 +1,13 @@
 //! A program's command bar, for a look that draws one in place of a row of push buttons: the kit's
 //! [`Commandbar`] with the pointer, the keys and the access keys wired, each command's id the
-//! program's. A command runs on its release over it; » asks the program for the folded
-//! commands' menu. The labels carry `&` access keys, which Alt+letter presses whether or not the
+//! program's. A command runs on its release over it; a menu command, a split command's drop and »
+//! ask the program for their menu on the press. The labels carry `&` access keys, which Alt+letter presses whether or not the
 //! bar has the keyboard; the bar draws them plain.
 
 use crate::keys::dialog_key;
 use crate::{BTN_LEFT, KeyInput, PointerInput};
 use reprisekit::access::{Tree, accesskit::NodeId};
-use reprisekit::controls::commandbar::{self, Commandbar, Hit, Item, Key, Layout};
+use reprisekit::controls::commandbar::{self, Commandbar, Drop, Hit, Item, Key, Layout};
 use reprisekit::controls::form;
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::look::Paint;
@@ -36,6 +36,9 @@ pub enum Out {
     Run(u32),
     /// » was pressed: the folded commands' menu ([`Bar::folded`]) opens under this box.
     More(Rect),
+    /// The [`Drop::Menu`] command or the split command's drop with this id was pressed: its menu
+    /// opens under this box.
+    Menu(u32, Rect),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -48,10 +51,27 @@ pub struct Bar {
 impl Bar {
     /// Shows `commands`: an `&`-marked label, the program's id and whether it is live, each.
     pub fn set(&mut self, commands: Vec<(String, u32, bool)>) {
-        let items = (commands.iter())
-            .map(|(label, id, on)| Item::new(split_mnemonic(label).0, *id).enabled(*on))
+        let items = (commands.into_iter())
+            .map(|(label, id, on)| (label, Item::new("", id).enabled(on)))
             .collect();
-        self.marked = commands.into_iter().map(|(label, ..)| label).collect();
+        self.set_items(items);
+    }
+
+    /// Shows `items`, each under its `&`-marked label: [`Bar::set`] for commands with a drop.
+    pub fn set_items(&mut self, items: Vec<(String, Item)>) {
+        let (marked, items) = (items.into_iter())
+            .map(|(label, item)| {
+                let shown = split_mnemonic(&label).0;
+                (
+                    label,
+                    Item {
+                        label: shown,
+                        ..item
+                    },
+                )
+            })
+            .unzip();
+        self.marked = marked;
         self.bar.set_left(items);
     }
 
@@ -73,6 +93,7 @@ impl Bar {
         let id = commandbar::access(&self.bar, l, tree, parent, "commandbar");
         let key: (u8, usize) = match self.bar.focus? {
             Hit::Item(i) => (0, i),
+            Hit::ItemDrop(i) => (1, i),
             Hit::More => (2, 0),
             _ => return None,
         };
@@ -98,15 +119,44 @@ impl Bar {
         self.bar.focus = None;
     }
 
-    /// The » menu closed: » stops showing held.
+    /// A menu the bar asked for closed: the part that opened it stops showing held.
     pub fn menu_closed(&mut self) {
-        if self.bar.pressed == Some(Hit::More) {
+        if self.bar.pressed.is_some_and(|h| self.opens_menu(h)) {
             self.bar.pressed = None;
         }
     }
 
+    /// Whether pressing `h` opens a menu rather than holding a command.
+    fn opens_menu(&self, h: Hit) -> bool {
+        match h {
+            Hit::Item(i) => self.bar.left.get(i).is_some_and(|c| c.drop == Drop::Menu),
+            Hit::ItemDrop(_) | Hit::More => true,
+            _ => false,
+        }
+    }
+
+    /// `h`'s menu, held while it is open: [`Out::More`] or [`Out::Menu`] under its box, or None
+    /// for a part with no menu or a greyed command.
+    fn open(&mut self, h: Hit, l: &Layout) -> Option<Out> {
+        let live = |i: usize| {
+            self.bar
+                .left
+                .get(i)
+                .filter(|c| c.enabled)
+                .map(|c| c.command)
+        };
+        let out = match h {
+            Hit::More => Out::More(l.more?),
+            Hit::Item(i) if self.opens_menu(h) => Out::Menu(live(i)?, l.items.get(i)?.main),
+            Hit::ItemDrop(i) => Out::Menu(live(i)?, l.items.get(i)?.drop?),
+            _ => return None,
+        };
+        self.bar.pressed = Some(h);
+        Some(out)
+    }
+
     /// The pointer over the bar laid out as `l`: a box lights under it, a press holds it and the
-    /// release over it runs the command; a press on » asks for its menu.
+    /// release over it runs the command; a press on a part with a menu asks for it.
     pub fn pointer(&mut self, ev: &PointerInput, l: &Layout) -> Out {
         let at = |x, y| commandbar::hit(&self.bar, l, x, y);
         match *ev {
@@ -118,15 +168,12 @@ impl Bar {
                 button: BTN_LEFT,
                 ..
             } => match at(x, y) {
-                Some(Hit::More) => {
-                    self.bar.pressed = Some(Hit::More);
-                    l.more.map_or(Out::Redraw, Out::More)
-                }
-                Some(h) => {
+                Some(h) if self.opens_menu(h) => self.open(h, l).unwrap_or(Out::None),
+                Some(h @ Hit::Item(_)) => {
                     self.bar.pressed = Some(h);
                     Out::Redraw
                 }
-                None => Out::None,
+                _ => Out::None,
             },
             PointerInput::Release {
                 x,
@@ -134,7 +181,7 @@ impl Bar {
                 button: BTN_LEFT,
                 ..
             } => match (self.bar.pressed, at(x, y)) {
-                (Some(Hit::More), _) => Out::None,
+                (Some(held), _) if self.opens_menu(held) => Out::None,
                 (Some(held), over) => {
                     self.bar.pressed = None;
                     match (held, over) {
@@ -163,8 +210,8 @@ impl Bar {
     }
 
     /// A key while the bar has the keyboard: Left and Right walk it, Home and End go to its ends,
-    /// Enter or Space runs a command or opens », Down opens », Up does nothing, Escape hands the
-    /// keyboard back.
+    /// Enter or Space runs a command or opens its menu, Down opens a menu, Up does nothing, Escape
+    /// hands the keyboard back.
     /// None for the keys it leaves to the program, Tab among them.
     pub fn key(&mut self, k: &KeyInput, l: &Layout) -> Option<Out> {
         if !self.focused() || k.mods.alt || k.mods.ctrl {
@@ -186,11 +233,8 @@ impl Bar {
         };
         Some(match self.bar.key(step, l) {
             None => Out::Redraw,
+            Some(h) if self.opens_menu(h) => self.open(h, l).unwrap_or(Out::None),
             Some(Hit::Item(i)) => self.run(i),
-            Some(Hit::More) => {
-                self.bar.pressed = Some(Hit::More);
-                l.more.map_or(Out::None, Out::More)
-            }
             Some(_) => Out::None,
         })
     }

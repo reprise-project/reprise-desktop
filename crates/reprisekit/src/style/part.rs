@@ -99,6 +99,18 @@ pub enum Part {
     CalcDigit,
     CalcOperator,
     CalcMemory,
+    /// A picture viewer's control strip across its foot.
+    PictureStrip,
+    /// The pill the strip's buttons sit in.
+    PicturePill,
+    /// One half of the strip's joined Previous and Next: Normal, Hot, Pressed and Disabled.
+    PictureStep,
+    /// The strip's large round Slide Show button: Normal, Hot, Pressed and Disabled.
+    SlideShow,
+    /// The strip's glyphs: a Normal and a Disabled frame each, frame `n` of a state glyph `n`.
+    PictureGlyph,
+    /// One pixel of the colour behind a picture.
+    PictureGround,
     ProgressBar,
     ProgressChunk,
     TrackbarTrack,

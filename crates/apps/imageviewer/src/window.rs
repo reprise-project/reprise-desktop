@@ -1,10 +1,11 @@
-//! The main window: the menu bar, the toolbar, the picture's box and the status bar, drawn and
-//! named.
+//! The main window: the menu bar, the toolbar (or the command bar), the picture's box, the status
+//! bar and the strip, drawn and named.
 
 use super::*;
 use reprisekit::access::ROOT;
 use reprisekit::controls::imageview::{self, Layout, Source};
 use reprisekit::controls::menubar;
+use reprisekit::controls::picturebar;
 use reprisekit::controls::statusbar::{self, Panel, StatusBar};
 use reprisekit::theme::Color;
 
@@ -27,21 +28,32 @@ impl Viewer {
             .reaching(ctx.menu_within())
     }
 
-    /// The picture's box: the client under the toolbar and over the status bar, all of it full
-    /// screen.
+    /// The picture's box: the client under the toolbar or the command bar and over the status bar
+    /// and the strip, all of it full screen.
     pub(crate) fn box_rect(&self, ctx: &Ctx) -> Rect {
         let c = self.client(ctx);
         if self.full {
             return c;
         }
         let cm = ctx.theme.controls();
-        let top = self.chrome(ctx).map_or(0, |ch| ch.bottom);
-        let bottom = if self.status_bar {
-            statusbar::height(&cm)
+        let top = (self.chrome(ctx).map(|ch| ch.bottom))
+            .or_else(|| self.cmdbar_layout(ctx).map(|l| l.bar.bottom()))
+            .unwrap_or(0);
+        let bottom = self.strip_h(ctx)
+            + if self.status_bar {
+                statusbar::height(&cm)
+            } else {
+                0
+            };
+        Rect::new(c.x, c.y + top, c.width, (c.height - top - bottom).max(0))
+    }
+
+    fn strip_h(&self, ctx: &Ctx) -> i32 {
+        if self.glass(ctx) {
+            picturebar::HEIGHT
         } else {
             0
-        };
-        Rect::new(c.x, c.y + top, c.width, (c.height - top - bottom).max(0))
+        }
     }
 
     /// The client size that shows the picture the window launched on at 100%, once, while the
@@ -102,10 +114,9 @@ impl Viewer {
 
     fn ground(&self, ctx: &Ctx) -> Color {
         if self.full {
-            Color::rgb(0, 0, 0)
-        } else {
-            ctx.theme.colors.window
+            return Color::rgb(0, 0, 0);
         }
+        (picturebar::ground(&ctx.theme.paint())).unwrap_or(ctx.theme.colors.window)
     }
 
     pub(crate) fn draw_main(&mut self, c: &mut Canvas, ctx: &Ctx) {
@@ -152,6 +163,12 @@ impl Viewer {
         }
         if let Some(ch) = self.chrome(ctx) {
             self.draw_toolbar(c, ctx, &ch, &paint);
+        }
+        if let Some(l) = self.cmdbar_layout(ctx) {
+            self.commands.draw(c, &ctx.text, &ctx.theme, &l);
+        }
+        if let Some(l) = self.strip_layout(ctx) {
+            self.draw_strip(c, &paint, &l);
         }
         let lay = self.bar_layout(ctx);
         self.bar.draw(c, &ctx.text, &ctx.theme, &lay);
@@ -205,12 +222,13 @@ impl Viewer {
         };
         let mut panels = vec![panel(name, 0)];
         panels.extend(rest.into_iter().zip(PANELS).map(|(t, w)| panel(t, w)));
+        let strip = self.strip_h(ctx);
         let bar = StatusBar {
             panels,
-            grip: !ctx.maximized,
+            grip: !ctx.maximized && strip == 0,
         };
         let h = statusbar::height(&ctx.theme.controls());
-        Some((bar, Rect::new(0, ctx.size.1 - h, ctx.size.0, h)))
+        Some((bar, Rect::new(0, ctx.size.1 - strip - h, ctx.size.0, h)))
     }
 
     pub(crate) fn access_main(&self, tree: &mut Tree, ctx: &Ctx) {
@@ -220,12 +238,14 @@ impl Viewer {
             self.bar.access(&self.bar_layout(ctx), tree, ROOT)
         };
         self.access_toolbar(tree, ctx);
+        let command = (self.cmdbar_layout(ctx)).and_then(|l| self.commands.access(&l, tree, ROOT));
         let lay = self.view_layout(ctx);
         let name = self.status_texts(ctx)[0].clone();
         let picture = imageview::access(tree, ROOT, &self.view, &lay, &name);
         if let Some((bar, r)) = self.status(ctx) {
             statusbar::access(&bar, r, ctx.theme.text, tree, ROOT);
         }
-        tree.set_focus(menus.unwrap_or(picture));
+        let strip = self.access_strip(tree, ctx);
+        tree.set_focus(menus.or(command).or(strip).unwrap_or(picture));
     }
 }

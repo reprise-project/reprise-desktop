@@ -35,6 +35,7 @@ pub mod paint;
 mod panel;
 mod panes;
 mod perfgraph;
+pub mod picturebar;
 mod popups;
 pub mod preview;
 pub mod projector;
@@ -459,9 +460,14 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
     };
     let owned = *s;
     // Dark Glass remaps only the control art; the glass keeps its colour,
-    // and so do the progress bar's green fill and the help mark's white ? on its blue disc.
+    // and so do the progress bar's green fill, the help mark's white ? on its blue disc and the
+    // round Slide Show button.
     let ink = move |(part, img): (Part, PartImage)| {
-        let remap = is_dark && !matches!(part, Part::ProgressChunk | Part::CommandHelp);
+        let remap = is_dark
+            && !matches!(
+                part,
+                Part::ProgressChunk | Part::CommandHelp | Part::SlideShow
+            );
         (part, if remap { dark::remap_part(img) } else { img })
     };
     let style = crate::style::Style::new(
@@ -685,7 +691,7 @@ fn max_title(s: &Settings) -> Option<([Color; 2], Option<TitleGlow>)> {
 type Group = (&'static [Part], fn(i32) -> Vec<(Part, PartImage)>);
 
 /// Glass's control parts, each group painted the first time one of its parts is drawn.
-const GROUPS: [Group; 13] = [
+const GROUPS: [Group; 14] = [
     (&[Part::CheckBox, Part::Radio], |d| {
         controls::parts(d).into()
     }),
@@ -763,6 +769,17 @@ const GROUPS: [Group; 13] = [
     (
         &[Part::CommandBar, Part::CommandButton, Part::CommandHelp],
         |d| commandbar::parts(d).into(),
+    ),
+    (
+        &[
+            Part::PictureStrip,
+            Part::PicturePill,
+            Part::PictureStep,
+            Part::SlideShow,
+            Part::PictureGlyph,
+            Part::PictureGround,
+        ],
+        |d| picturebar::parts(d).into(),
     ),
     (
         &[Part::CalendarToday, Part::CalendarPrev, Part::CalendarNext],
