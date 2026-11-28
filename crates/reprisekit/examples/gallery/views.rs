@@ -569,29 +569,41 @@ pub fn render_drives(scale: i32) -> Canvas {
     out
 }
 
-/// A compressed folder's password note in List over Details, a column per interface.
+/// A compressed folder's password note in List over Details, then a note without a button, a
+/// column per interface.
 pub fn render_view_note(scale: i32) -> Canvas {
     let (w, h) = (360, 120);
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
     let mut out = Canvas::new(
         ((w + 8) * looks.len() as i32 * scale) as u32,
-        ((h + 8) * 2 * scale) as u32,
+        ((h + 8) * 3 * scale) as u32,
     );
     for (col, look) in looks.into_iter().enumerate() {
         let base = interfaces::theme_for(look);
         let theme = base.scaled(scale);
         let text = TextRenderer::load(&theme.fonts);
-        for (row, mode) in [shellview::Mode::List, shellview::Mode::Details]
-            .into_iter()
-            .enumerate()
+        for (row, mode) in [
+            shellview::Mode::List,
+            shellview::Mode::Details,
+            shellview::Mode::Details,
+        ]
+        .into_iter()
+        .enumerate()
         {
-            let sv = shellview::ShellView {
-                mode,
-                note: Some(shellview::Note {
+            let note = match row {
+                2 => shellview::Note {
+                    text: "No items match your search.".into(),
+                    ..Default::default()
+                },
+                _ => shellview::Note {
                     text: "This folder is password-protected.".into(),
                     label: "&Enter Password...".into(),
                     button: Default::default(),
-                }),
+                },
+            };
+            let sv = shellview::ShellView {
+                mode,
+                note: Some(note),
                 ..Default::default()
             };
             let lay = shellview::layout(&sv, Rect::new(0, 0, w, h), &base.controls());

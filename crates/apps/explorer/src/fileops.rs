@@ -1407,7 +1407,9 @@ impl Explorer {
         if self.place.read_only() {
             return Reply::none();
         }
-        let existing: Vec<String> = self.items.iter().map(|it| it.name.clone()).collect();
+        let existing: Vec<String> = (self.all_items().iter())
+            .map(|it| it.name.clone())
+            .collect();
         let (name, title) = match kind {
             New::Folder => (names::new_folder_name(&existing), tr!("new-folder-name")),
             New::TextDocument => (
@@ -1495,6 +1497,7 @@ impl Explorer {
         };
         let made = Undoable::New(path.clone(), id);
         self.record_undos(ctx, move |undos| undos.push(made));
+        self.narrow.hold(path.clone());
         let reply = self.refresh(ctx);
         if self.index_of(&path).is_some() {
             self.select_shown(std::slice::from_ref(&path), ctx);

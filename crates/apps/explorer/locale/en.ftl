@@ -427,6 +427,8 @@ status-infotip-size = Size: { $size }
 status-folder-tip-size = Size: { $size }
 status-folder-tip-names = { $label }: { $names }
 search-caption = Search results in { $place }
+# The folder view while the Search field's text matches none of its names.
+search-no-match = No items match your search.
 props-bin-glanced-cannot-show = Cannot show the properties of { $name }: { $e }
 props-change-failed = Cannot change { $name }: { $e }
 props-dialog-title = { $caption } Properties

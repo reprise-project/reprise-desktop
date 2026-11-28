@@ -2068,3 +2068,59 @@ fn a_note_draws_its_pixels() {
     assert!(differ(0, 2), "a pressed button draws otherwise");
     crate::pins::check("shellview/note", &got);
 }
+
+/// A note without a button draws its text alone, offers no button to the pointer or a reader,
+/// and pins in each mode at scale 1 and 2.
+#[test]
+fn a_note_without_a_button_shows_its_text_alone() {
+    use crate::access::{ROOT, Tree};
+    crate::pins::fonts();
+    let theme = Theme::default();
+    let text = TextRenderer::load(&theme.fonts);
+    let px = theme.fonts.size_px;
+    let r = Rect::new(0, 0, 300, 120);
+    let mut got = Vec::new();
+    for mode in [Mode::List, Mode::Details, Mode::Icons] {
+        let sv = ShellView {
+            mode,
+            note: Some(Note {
+                text: "No items match your search.".into(),
+                ..Default::default()
+            }),
+            ..view(0)
+        };
+        let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
+        let [line, button] = note_rects(&sv, &lay, &text, px).expect("a note");
+        assert!(button.is_empty(), "{mode:?}: no button");
+        assert!(!on_note_button(
+            &sv,
+            &lay,
+            &text,
+            px,
+            line.x + 2,
+            line.bottom() + 10
+        ));
+        let bare = ShellView {
+            note: None,
+            ..sv.clone()
+        };
+        for s in [1, 2] {
+            let p = classic_paint(&theme.colors, s);
+            let draw_at = |sv: &ShellView| {
+                let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
+                draw(&mut c, &text, &p, sv, &lay, None, px * s as u32);
+                c
+            };
+            let said = draw_at(&sv);
+            assert!(said != draw_at(&bare), "{mode:?} x{s}: the text draws");
+            got.push((format!("{mode:?} @{s}"), crate::pins::fnv(&said)));
+        }
+        let mut tree = Tree::window("", (300, 120));
+        access(&sv, &lay, &text, px, &mut tree, ROOT, "view");
+        assert!(
+            tree.find(Role::Button, "").is_none(),
+            "{mode:?}: no button node"
+        );
+    }
+    crate::pins::check("shellview/empty_note", &got);
+}
