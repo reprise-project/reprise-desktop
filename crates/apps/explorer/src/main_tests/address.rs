@@ -64,6 +64,54 @@ fn a_typed_folder_answering_late_opens_on_a_later_wake() {
     assert!(ex.history.can_back());
 }
 
+/// A typed file opens with its program as Run opens it; the window stays and the Address names
+/// the folder shown again.
+#[test]
+fn a_typed_file_opens_with_its_program() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let notes = dir.path().join("sub").join("notes.txt");
+    std::fs::create_dir(dir.path().join("sub")).expect("mkdir");
+    std::fs::write(&notes, "hello").expect("write");
+    let mut ctx = test_ctx();
+    let here = Place::Folder(dir.path().to_path_buf());
+    let mut ex = test_explorer(here.clone(), &mut ctx);
+    ex.app_index = opener_index();
+
+    let reply = ex.run(Command::Navigate(notes.display().to_string()), &mut ctx);
+
+    assert!(opens(&reply, &notes), "the opener gets the file: {reply:?}");
+    assert!(ex.dialog().is_none(), "no Cannot find box");
+    assert_eq!(ex.place, here);
+    assert_eq!(ex.address.text(), here.address_in(&[]));
+}
+
+#[test]
+fn a_typed_launcher_runs_and_a_typed_disk_image_asks_to_mount() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let launcher = dir.path().join("a.foot.desktop");
+    reprisefs::apps::write_launcher(
+        &launcher,
+        "[Desktop Entry]\nType=Application\nName=Terminal\nExec=foot\n",
+    )
+    .expect("write");
+    let image = dir.path().join("disk.iso");
+    std::fs::write(&image, "x").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+
+    let reply = ex.run(Command::Navigate(launcher.display().to_string()), &mut ctx);
+    assert_eq!(reply.spawn, [vec![std::ffi::OsString::from("foot")]]);
+
+    ex.run(Command::Navigate(image.display().to_string()), &mut ctx);
+    match ex.dialog() {
+        Some(crate::dialogs::Dialog::Confirm(c)) => {
+            assert!(c.mount, "the mount question");
+            assert_eq!(c.paths, [image]);
+        }
+        _ => panic!("the mount question is up"),
+    }
+}
+
 #[test]
 fn up_and_back_select_the_folder_the_window_came_from() {
     let dir = tempfile::tempdir().expect("a temp dir");

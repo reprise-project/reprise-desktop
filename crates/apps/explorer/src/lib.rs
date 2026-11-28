@@ -1231,6 +1231,7 @@ impl Explorer {
     fn checked(&mut self, typed: Option<&str>, place: Place, found: Found, ctx: &mut Ctx) -> Reply {
         match (typed, found) {
             (Some(_), Found::Place(found)) => self.go(found, ctx),
+            (Some(typed), Found::File(it)) => self.open_typed(typed, *it, ctx),
             (Some(typed), _) => self.not_found(typed, ctx),
             (None, Found::Place(found)) if found == place => Reply::none(),
             (None, Found::Place(found)) => {
@@ -1250,7 +1251,8 @@ impl Explorer {
     }
 
     /// Checks on a listing thread that the folder `dir` typed for `place` is there, through
-    /// `is_dir`, or else that it names a folder of a compressed folder ([`archive_place`]).
+    /// `is_dir`, or else that it names a folder of a compressed folder ([`archive_place`]) or a
+    /// file.
     fn check_place(
         &self,
         place: Place,
@@ -1262,8 +1264,30 @@ impl Explorer {
         let archives = self.archives.clone();
         Job::spawn(Some(&ctx.wake), move || match is_dir(&dir) {
             true => Found::Place(place),
-            false => archive_place(&dir, &globs, &apps, &archives),
+            false => match archive_place(&dir, &globs, &apps, &archives) {
+                Found::Missing if dir.is_file() => {
+                    Found::File(Box::new(reprisefs::listing::item_at(&dir, &globs)))
+                }
+                found => found,
+            },
         })
+    }
+
+    /// The file `it` typed into the Address as `typed` opens as a double click opens it, and the
+    /// field names the place shown again unless it has been typed in since.
+    fn open_typed(&mut self, typed: &str, it: Item, ctx: &mut Ctx) -> Reply {
+        if self.address.text().trim() == typed {
+            let icon = chrome::address_icon(
+                &mut self.chrome_waits,
+                &mut ctx.icons,
+                &self.place,
+                ctx.theme.text,
+            );
+            let text = self.place.address_in(&self.shares.shares);
+            self.reset_address(&text, icon);
+        }
+        let how = Confirm::on_open(repriseconf::current().confirm_scripts);
+        self.open_item(it, repriseconf::current().script_open, how, ctx)
     }
 
     /// Opens the window built by `build` on the command line's [`Start`]. Its folder is checked
@@ -2023,8 +2047,14 @@ impl Explorer {
         if let Some(d) = self.selected_unmounted_device() {
             return self.mount_device_and_open(d, ctx);
         }
-        if self.selected_disk_image().is_some() {
-            return self.ask_mount_image(ctx);
+        self.open_item(it, open, how, ctx)
+    }
+
+    /// Opens `it` as a double click does: a disk image asks to mount, a folder shows, a
+    /// launcher runs and a file opens with its program.
+    fn open_item(&mut self, it: Item, open: ScriptOpen, how: Confirm, ctx: &mut Ctx) -> Reply {
+        if self.place.archive_entry(&it.path).is_none() && volumes::is_disk_image(&it) {
+            return self.ask_mount_image(it.path, ctx);
         }
         if it.is_dir {
             let to = match self.folders.new_window {
