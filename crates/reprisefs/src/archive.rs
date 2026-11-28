@@ -289,8 +289,9 @@ fn regular(file: &Path) -> Option<std::fs::File> {
 /// Whether `archive` is a compressed tar: a [`compressed`] stream whose first 512 bytes, as
 /// `bsdcat` decompresses them, are a ustar header with its checksum. libarchive bids that
 /// above an mtree text, so the mtree pass of [`seconds`] reads it as a tar and opens none of
-/// the files an mtree text names.
-fn tar_inside(archive: &Path) -> bool {
+/// the files an mtree text names. Cancelling `m` stops bsdcat's read, as on a mount that stopped
+/// answering; the magic read before it has no such stop.
+fn tar_inside(archive: &Path, m: &Meter) -> bool {
     if !compressed(archive) {
         return false;
     }
@@ -299,11 +300,23 @@ fn tar_inside(archive: &Path) -> bool {
         return false;
     };
     drop(child.stderr.take());
-    let mut head = [0u8; 512];
-    let read = (child.stdout.take()).is_some_and(|mut out| out.read_exact(&mut head).is_ok());
+    let mut head = Vec::with_capacity(512);
+    if let Some(out) = child.stdout.take() {
+        let _ = extract::chunks(
+            &mut child,
+            out,
+            m,
+            |chunk| {
+                let room = 512 - head.len();
+                head.extend_from_slice(&chunk[..chunk.len().min(room)]);
+                head.len() < 512
+            },
+            || {},
+        );
+    }
     let _ = child.kill();
     let _ = child.wait();
-    read && ustar_header(&head)
+    <[u8; 512]>::try_from(head).is_ok_and(|block| ustar_header(&block))
 }
 
 /// Whether `block` is a ustar or GNU tar header: its magic at 257 and its checksum at 148, the
@@ -321,7 +334,7 @@ fn ustar_header(block: &[u8; 512]) -> bool {
 /// ([`tar_inside`]), as Extract sets it, from bsdtar's mtree listing of it, which decompresses
 /// the whole stream again. None for any other archive, or when the pass fails or `m` stops it.
 fn seconds(archive: &Path, m: &Meter) -> Option<Vec<(PathBuf, i64)>> {
-    if !tar_inside(archive) {
+    if !tar_inside(archive, m) {
         return None;
     }
     let mut at = OsString::from("@");
@@ -3045,6 +3058,21 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_tar_check_reads_nothing_once_cancelled() {
+        let t = tempfile::tempdir().unwrap();
+        std::fs::write(t.path().join("a.txt"), "a").unwrap();
+        bsdtar(t.path(), &["-czf", "real.tar.gz", "a.txt"]);
+        let real = t.path().join("real.tar.gz");
+        assert!(tar_inside(&real, &Meter::default()));
+        let cancelled = Meter::default();
+        cancelled.cancel();
+        assert!(
+            !tar_inside(&real, &cancelled),
+            "a cancelled check reads nothing"
+        );
+    }
+
+    #[test]
     fn an_mtree_text_never_reaches_the_mtree_pass() {
         let t = tempfile::tempdir().unwrap();
         std::fs::write(t.path().join("a.txt"), "a").unwrap();
@@ -3059,7 +3087,7 @@ pub(crate) mod tests {
         runs();
         assert!(!compressed(&text), "plain mtree text is no compressed tar");
         assert_eq!(seconds(&text, &Meter::default()), None);
-        assert!(compressed(&gz_text) && !tar_inside(&gz_text));
+        assert!(compressed(&gz_text) && !tar_inside(&gz_text, &Meter::default()));
         assert_eq!(seconds(&gz_text, &Meter::default()), None);
         assert!(!runs().iter().any(|a| mtree_pass(a)), "no mtree pass ran");
         let times = seconds(&real, &Meter::default()).expect("a tar.gz's seconds");
