@@ -1470,7 +1470,7 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().expect("a temp dir");
         let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
         ex.follow_scale(1, &mut ctx);
-        let worn = |ex: &Explorer| ex.crumbs.icon().map(|c| c.width);
+        let worn = |ex: &Explorer| ex.navrow.crumbs.icon().map(|c| c.width);
         assert_eq!(worn(&ex), Some(16));
         ctx.theme = ctx.theme.with_text_size(200);
         ex.follow_scale(1, &mut ctx);

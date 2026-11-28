@@ -339,13 +339,13 @@ fn the_search_cue_names_the_folder() {
     std::fs::create_dir(&reports).expect("mkdir");
     let mut ctx = glass(false);
     let mut ex = test_explorer(Place::Folder(reports.clone()), &mut ctx);
-    assert_eq!(ex.search_field.cue_label(), "Search Reports");
+    assert_eq!(ex.navrow.search.cue_label(), "Search Reports");
     ex.run(
         Command::GoTo(Place::Folder(dir.path().to_path_buf())),
         &mut ctx,
     );
     let name = Place::Folder(dir.path().to_path_buf()).title();
-    assert_eq!(ex.search_field.cue_label(), format!("Search {name}"));
+    assert_eq!(ex.navrow.search.cue_label(), format!("Search {name}"));
 }
 
 #[test]
@@ -370,12 +370,13 @@ fn the_clear_button_empties_search_and_restores_the_folder() {
         Focus::Search,
         "a click in the field takes the keyboard"
     );
-    ex.search_field
+    ex.navrow
+        .search
         .key(reprisekit::textedit::EditKey::Insert("report".into()));
     press(&mut ex, keysym::RETURN, &mut ctx);
     assert_eq!(ex.items.len(), 1, "the hit alone");
     press_at(&mut ex, cx, cy, &mut ctx);
-    assert_eq!(ex.search_field.text(), "");
+    assert_eq!(ex.navrow.search.text(), "");
     assert_eq!(ex.search.caption(&[]), None, "the search is over");
     assert_eq!(ex.items.len(), 2, "the folder is back");
     assert_eq!(ex.place, place);
@@ -399,7 +400,11 @@ fn the_nav_row_at_the_minimum_width_keeps_search_and_one_crumb() {
             u.len(109),
             "{pct}%: search keeps its width"
         );
-        assert_eq!(sl.address.width, u.len(window::ADDRESS_MIN), "{pct}%");
+        assert_eq!(
+            sl.address.width,
+            u.len(reprisekit::controls::navrow::ADDRESS_MIN),
+            "{pct}%"
+        );
         assert!(sl.back_fwd.right() <= sl.address.x, "{pct}%");
         assert!(sl.address.right() < sl.search.x, "{pct}%");
         assert!(sl.search.right() < w, "{pct}%");
@@ -450,13 +455,14 @@ fn the_nav_row_pins_light_and_dark_at_scale_1_and_2() {
         for state in ["rest", "hot", "typed"] {
             match state {
                 "hot" => {
-                    ex.nav.hot = Some(reprisekit::controls::navbuttons::Hit::Recent);
-                    ex.search_field.hot = Some(reprisekit::controls::searchfield::Hit::Field);
+                    ex.navrow.buttons.hot = Some(reprisekit::controls::navbuttons::Hit::Recent);
+                    ex.navrow.search.hot = Some(reprisekit::controls::searchfield::Hit::Field);
                 }
                 "typed" => {
-                    ex.nav.hot = None;
-                    ex.search_field.hot = Some(reprisekit::controls::searchfield::Hit::Clear);
-                    ex.search_field
+                    ex.navrow.buttons.hot = None;
+                    ex.navrow.search.hot = Some(reprisekit::controls::searchfield::Hit::Clear);
+                    ex.navrow
+                        .search
                         .key(reprisekit::textedit::EditKey::Insert("notes".into()));
                 }
                 _ => {}
@@ -512,10 +518,10 @@ fn escape_in_the_address_edit_returns_to_the_crumbs_and_the_view() {
     let (_dir, mut ex) = in_folder(&mut ctx);
     ex.key(key('d' as u32, Some("d"), true), &mut ctx);
     assert_eq!(ex.focus, Focus::Address);
-    assert!(ex.crumbs.editing(), "Alt+D edits the address");
+    assert!(ex.navrow.crumbs.editing(), "Alt+D edits the address");
     ex.key(key(keysym::ESCAPE, None, false), &mut ctx);
     assert_eq!(ex.focus, Focus::View);
-    assert!(!ex.crumbs.editing(), "the crumbs are back");
+    assert!(!ex.navrow.crumbs.editing(), "the crumbs are back");
 }
 
 #[test]
@@ -529,9 +535,10 @@ fn a_crumb_click_goes_to_its_folder() {
     let sl = shell(&ex, &ctx);
     let px = ctx.theme.fonts.size_px;
     let cm = ctx.theme.controls();
-    let bl = reprisekit::controls::breadcrumb::layout(&ex.crumbs, sl.address, &ctx.text, px, &cm);
+    let bl =
+        reprisekit::controls::breadcrumb::layout(&ex.navrow.crumbs, sl.address, &ctx.text, px, &cm);
     let a = dir.path().join("a");
-    let i = (ex.crumbs.crumbs.iter())
+    let i = (ex.navrow.crumbs.crumbs.iter())
         .position(|c| c.label == "a")
         .expect("a crumb for a");
     let seg = bl.segments.iter().find(|s| s.crumb == i).expect("shown");
@@ -556,8 +563,8 @@ fn a_drop_on_a_crumb_moves_into_its_folder() {
     let mut ex = test_explorer(Place::Folder(deep.clone()), &mut ctx);
     let sl = shell(&ex, &ctx);
     let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
-    let bl = breadcrumb::layout(&ex.crumbs, sl.address, &ctx.text, px, &cm);
-    let i = (ex.crumbs.crumbs.iter())
+    let bl = breadcrumb::layout(&ex.navrow.crumbs, sl.address, &ctx.text, px, &cm);
+    let i = (ex.navrow.crumbs.crumbs.iter())
         .position(|c| c.label == "a")
         .expect("a crumb for a");
     let seg = bl.segments.iter().find(|s| s.crumb == i).expect("shown");
@@ -579,7 +586,7 @@ fn a_drop_on_a_crumb_moves_into_its_folder() {
         Some(DragAction::Move),
         "a move inside a drive"
     );
-    assert_eq!(ex.crumbs.hot, Some(breadcrumb::Part::Segment(i)));
+    assert_eq!(ex.navrow.crumbs.hot, Some(breadcrumb::Part::Segment(i)));
     assert_eq!(
         ex.address.combo.drop_x, None,
         "the Address shows no drop caret"
@@ -594,7 +601,7 @@ fn a_drop_on_a_crumb_moves_into_its_folder() {
     );
     ex.finish_puts(&mut ctx);
     assert!(a.join("f.txt").exists() && !file.exists(), "moved into a");
-    assert_eq!(ex.crumbs.hot, None, "the segment goes dark");
+    assert_eq!(ex.navrow.crumbs.hot, None, "the segment goes dark");
 }
 
 /// Inside a tar, which takes no writes, the archive's crumb and its folders' refuse a drop, while
@@ -625,7 +632,7 @@ fn a_crumb_inside_a_read_only_compressed_folder_refuses_a_drop() {
     assert_eq!(ex.place, here);
     let sl = shell(&ex, &ctx);
     let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
-    let bl = breadcrumb::layout(&ex.crumbs, sl.address, &ctx.text, px, &cm);
+    let bl = breadcrumb::layout(&ex.navrow.crumbs, sl.address, &ctx.text, px, &cm);
     let at = |i: usize| {
         let seg = bl.segments.iter().find(|s| s.crumb == i).expect("shown");
         (seg.button.x + 2, seg.button.y + seg.button.height / 2)

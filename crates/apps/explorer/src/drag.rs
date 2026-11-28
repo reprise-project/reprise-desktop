@@ -684,7 +684,7 @@ impl Explorer {
             return false;
         }
         self.crumb_drop = i;
-        self.crumbs.hot = i.map(breadcrumb::Part::Segment);
+        self.navrow.crumbs.hot = i.map(breadcrumb::Part::Segment);
         true
     }
 
@@ -1115,8 +1115,8 @@ impl Explorer {
             return None;
         }
         let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
-        let bl = breadcrumb::layout(&self.crumbs, sl.address, &ctx.text, px, &cm);
-        match breadcrumb::hit(&self.crumbs, &bl, x, y) {
+        let bl = breadcrumb::layout(&self.navrow.crumbs, sl.address, &ctx.text, px, &cm);
+        match breadcrumb::hit(&self.navrow.crumbs, &bl, x, y) {
             breadcrumb::Hit::Segment(i) => Some(i),
             _ => None,
         }

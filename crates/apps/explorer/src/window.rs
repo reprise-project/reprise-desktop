@@ -48,8 +48,8 @@ use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::tr;
 use reprisekit::{
-    controls::addressbar, controls::breadcrumb, controls::commandbar, controls::detailspane,
-    controls::explorerbar, controls::menubar, controls::navbuttons, controls::rebar,
+    controls::addressbar, controls::commandbar, controls::detailspane, controls::explorerbar,
+    controls::menubar, controls::navbuttons, controls::navrow, controls::rebar,
     controls::searchfield, controls::shellview, controls::statusbar, controls::taskpane,
     controls::toolbar,
 };
@@ -83,25 +83,13 @@ pub struct Layout {
     pub status: Option<Rect>,
 }
 
-/// The nav row's spacing at 100% text: from the client's left edge to the pill, from the
-/// recent places drop to the address, from the address to the search field, and from the
-/// search field to the right edge.
-const NAV_X: i32 = 2;
-const NAV_ADDRESS_GAP: i32 = 2;
-const NAV_SEARCH_GAP: i32 = 6;
-const NAV_RIGHT: i32 = 2;
-/// The rows the nav row keeps above and below its fields, together.
-const NAV_FIELD_ROOM: i32 = 12;
-/// The narrowest the address gets at 100% text: the place's icon, one crumb, the history drop
-/// and Refresh.
-pub const ADDRESS_MIN: i32 = 120;
 /// The menu bar's line under its strip.
 const MENU_LINE: i32 = 1;
 
 /// Every rect the shell layout paints, top to bottom.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ShellLayout {
-    /// Over the frame's glass; its closing line runs along under it.
+    /// The nav row ([`navrow`]), over the frame's glass; its closing line runs along under it.
     pub nav: Rect,
     pub back_fwd: Rect,
     /// Back, Forward and the recent places drop at the nav row's left end.
@@ -125,24 +113,8 @@ pub fn is_shell(theme: &reprisekit::theme::Theme) -> bool {
     reprisekit::look::client_glass(theme, true).is_some()
 }
 
-pub fn nav_height(cm: &ControlMetrics) -> i32 {
-    (breadcrumb::height(cm.text) + NAV_FIELD_ROOM).max(navbuttons::height(cm.text) + 5)
-}
-
 pub fn menu_row_height(cm: &ControlMetrics) -> i32 {
     menubar::bar_h(cm) + MENU_LINE
-}
-
-/// The narrowest client the shell layout keeps its nav row whole in.
-pub fn shell_min_width(cm: &ControlMetrics) -> i32 {
-    let u = cm.text;
-    NAV_X
-        + navbuttons::width(u)
-        + NAV_ADDRESS_GAP
-        + u.len(ADDRESS_MIN)
-        + NAV_SEARCH_GAP
-        + u.len(searchfield::NAV_WIDTH)
-        + NAV_RIGHT
 }
 
 /// The shell layout of a `size` client: the menu bar shows while `bar_active` (Alt, F10, an
@@ -156,27 +128,8 @@ pub fn shell_layout(
     cm: &ControlMetrics,
 ) -> ShellLayout {
     let client = Rect::new(0, 0, size.0.max(1), size.1.max(1));
-    let nav = Rect::new(client.x, client.y, client.width, nav_height(cm));
-    let field_h = breadcrumb::height(cm.text);
-    let buttons = navbuttons::layout(
-        Rect::new(
-            client.x + NAV_X,
-            nav.y,
-            navbuttons::width(cm.text),
-            nav.height,
-        ),
-        cm.text,
-    );
-    let back_fwd = buttons.frame();
-    let row = Rect::new(nav.x, nav.y, nav.width - NAV_RIGHT, nav.height);
-    let search = searchfield::nav_layout(row, field_h, cm.text);
-    let ax = back_fwd.right() + NAV_ADDRESS_GAP;
-    let address = Rect::new(
-        ax,
-        search.y,
-        (search.x - NAV_SEARCH_GAP - ax).max(0),
-        field_h,
-    );
+    let nav = Rect::new(client.x, client.y, client.width, navrow::height(cm));
+    let row = navrow::layout(nav, cm);
 
     let mut top = nav.bottom() + cm.rebar.closing;
     let mut take = |h: i32| {
@@ -216,10 +169,10 @@ pub fn shell_layout(
     );
     ShellLayout {
         nav,
-        back_fwd,
-        buttons,
-        address,
-        search,
+        back_fwd: row.back_fwd(),
+        buttons: row.buttons,
+        address: row.address,
+        search: row.search,
         menu,
         command,
         tabs,
@@ -227,6 +180,17 @@ pub fn shell_layout(
         view,
         preview,
         details,
+    }
+}
+
+impl ShellLayout {
+    pub fn navrow(&self) -> navrow::Layout {
+        navrow::Layout {
+            row: self.nav,
+            buttons: self.buttons,
+            address: self.address,
+            search: self.search,
+        }
     }
 }
 
@@ -528,7 +492,7 @@ pub fn draw(ex: &Explorer, c: &mut Canvas, ctx: &Ctx) {
         if let Some(r) = search {
             let focused = ex.focus == crate::Focus::Search;
             let caret = reprisekit::textedit::Caret::new(focused && ex.keyboard, ctx.caret_on);
-            let sf = &ex.search_field;
+            let sf = &ex.navrow.search;
             searchfield::draw(c, &ctx.text, &paint, sf, r, focused, caret, px);
         }
     };
@@ -601,22 +565,27 @@ fn draw_shell(ex: &Explorer, c: &mut Canvas, ctx: &Ctx, lay: &Layout, sl: &Shell
         ..ctx.theme.paint()
     };
     let cm = ctx.theme.controls();
-    c.clear_rect(sl.nav);
-    c.report_glass_top(sl.nav.bottom());
-    navbuttons::draw(c, &paint, &ex.nav, &sl.buttons);
-    let focused = ex.focus == crate::Focus::Address;
-    let caret = reprisekit::textedit::Caret::new(focused && ex.keyboard, ctx.caret_on);
-    let edit = addressbar::field_layout(&ex.address, sl.address, &cm);
-    if focused {
-        addressbar::draw_field(c, &ctx.text, &paint, &ex.address, &edit, true, caret, px);
-    } else {
-        let bl = breadcrumb::layout(&ex.crumbs, sl.address, &ctx.text, px, &cm);
-        breadcrumb::draw(c, &ctx.text, &paint, &ex.crumbs, &bl, false, caret, px);
-    }
-    let searching = ex.focus == crate::Focus::Search;
-    let caret = reprisekit::textedit::Caret::new(searching && ex.keyboard, ctx.caret_on);
-    let sf = &ex.search_field;
-    searchfield::draw_nav(c, &ctx.text, &paint, sf, sl.search, searching, caret, px);
+    let editing = ex.focus == crate::Focus::Address;
+    let focus = match ex.focus {
+        crate::Focus::Address => Some(navrow::Focus::Address),
+        crate::Focus::Search => Some(navrow::Focus::Search),
+        _ => None,
+    };
+    let caret = reprisekit::textedit::Caret::new(ex.keyboard, ctx.caret_on);
+    let field = editing.then_some(&ex.address);
+    let nr = &ex.navrow;
+    navrow::draw(
+        c,
+        &ctx.text,
+        &paint,
+        nr,
+        &sl.navrow(),
+        field,
+        focus,
+        caret,
+        px,
+        &cm,
+    );
     if let (Some(bl), Some(tree)) = (&lay.bar, lay.tree) {
         explorerbar::draw(c, &ctx.text, &paint, &ex.explorer_bar, bl, px);
         let tl = treeview::layout(&ex.tree, &ctx.text, px, tree, &cm);
@@ -629,13 +598,13 @@ fn draw_shell(ex: &Explorer, c: &mut Canvas, ctx: &Ctx, lay: &Layout, sl: &Shell
     if let Some(r) = sl.preview {
         ex.draw_pane(c, r, ctx);
     }
-    rebar::draw_closing_line(c, &paint, lay.client.x, lay.client.right(), lay.etch_y);
     let cl = ex.cmdbar_layout(sl.command, ctx);
     commandbar::draw(c, &ctx.text, &paint, &ex.cmdbar_shown(), &cl, px);
     ex.draw_tabs(c, false, ctx);
     if sl.menu.is_some() {
         ex.bar.draw(c, &ctx.text, &ctx.theme, &ex.bar_layout(ctx));
     }
+    let edit = addressbar::field_layout(&ex.address, sl.address, &cm);
     addressbar::draw_list(c, &ctx.text, &paint, &ex.address, &edit, px);
 }
 
@@ -687,7 +656,7 @@ pub fn access(ex: &Explorer, tree: &mut Tree, ctx: &Ctx) {
         toolbar::access(&ex.toolbar, r, &rects, &[], tree, ROOT, "toolbar");
     }
     let search = search_field(ex, ctx)
-        .map(|r| searchfield::access(&ex.search_field, r, &ctx.text, px, tree, ROOT, "search"));
+        .map(|r| searchfield::access(&ex.navrow.search, r, &ctx.text, px, tree, ROOT, "search"));
     let mut address = None;
     if let Some(r) = lay.address {
         let al = addressbar::layout(&ex.address, &ctx.text, px, r, &ctx.theme.controls());
@@ -745,19 +714,10 @@ fn access_shell(ex: &Explorer, tree: &mut Tree, ctx: &Ctx, sl: &ShellLayout) {
     let menus = sl
         .menu
         .and_then(|_| ex.bar.access(&ex.bar_layout(ctx), tree, ROOT));
-    navbuttons::access(&ex.nav, &sl.buttons, tree, ROOT);
-    let address = match ex.focus == crate::Focus::Address {
-        true => {
-            let al = addressbar::field_layout(&ex.address, sl.address, &cm);
-            addressbar::access(&ex.address, &al, &ctx.text, px, tree, ROOT)
-        }
-        false => {
-            let bl = breadcrumb::layout(&ex.crumbs, sl.address, &ctx.text, px, &cm);
-            breadcrumb::access(&ex.crumbs, &bl, &ctx.text, px, tree, ROOT)
-        }
-    };
-    let sf = &ex.search_field;
-    let search = searchfield::access_nav(sf, sl.search, ctx.theme.text, &ctx.text, px, tree, ROOT);
+    let field = (ex.focus == crate::Focus::Address).then_some(&ex.address);
+    let (nr, row) = (&ex.navrow, sl.navrow());
+    let nodes = navrow::access(nr, &row, field, &ctx.text, px, &cm, tree, ROOT);
+    let (address, search) = (nodes.address, nodes.search);
     let cl = ex.cmdbar_layout(sl.command, ctx);
     let commands = commandbar::access(&ex.cmdbar, &cl, tree, ROOT, "commandbar");
     ex.access_tabs(tree, ctx);

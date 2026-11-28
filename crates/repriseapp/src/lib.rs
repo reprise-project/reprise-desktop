@@ -40,6 +40,7 @@ pub mod listicons;
 pub mod listjob;
 mod look;
 mod menupopup;
+pub mod navrow;
 pub mod oneshot;
 mod ontop;
 pub mod openwith;

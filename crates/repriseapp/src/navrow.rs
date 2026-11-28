@@ -1,0 +1,393 @@
+//! A program's nav row, for a window under a look whose frame's glass runs under the client's
+//! top: the kit's [`NavRow`] with the pointer, the keys and the caret wired. The address edits
+//! in the crumbs' own field ([`Breadcrumb::edit`](reprisekit::controls::breadcrumb::Breadcrumb)),
+//! which holds the keyboard exactly while it shows.
+//!
+//! Keys anywhere in the window: Alt+Left and Alt+Right go back and forward, Alt+Up to the crumb
+//! before the last, Alt+D and F4 edit the address, Ctrl+E and Ctrl+F take the search field. In
+//! the address, Enter goes and Esc returns to the crumbs; in the search, Esc empties it, then
+//! hands the keyboard back. Tab walks the address, then the search, then leaves the row.
+//! [`panel`] fills the row for a window that sits under a Settings heading.
+
+pub mod panel;
+
+use crate::{BTN_LEFT, Ctx, KeyInput, PointerInput};
+use reprisekit::access::{Tree, accesskit::NodeId};
+use reprisekit::controls::addressbar;
+use reprisekit::controls::breadcrumb::{self, Crumb};
+use reprisekit::controls::form;
+use reprisekit::controls::menu::MenuItem;
+use reprisekit::controls::navrow::{self, Focus, Hit, Layout, NavRow};
+use reprisekit::look::Paint;
+use reprisekit::pointer::Shape;
+use reprisekit::raster::{Canvas, Rect};
+use reprisekit::textedit::{Caret, keysym};
+
+/// A menu the row asks the program to open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Menu {
+    /// The places behind and ahead.
+    Recent,
+    /// The chevron after crumb `i`: the places under it.
+    Chevron(usize),
+    /// «: the crumbs folded into it, [`Nav::folded`].
+    Folded,
+}
+
+/// What an input on the row asks of the program.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Out {
+    None,
+    Redraw,
+    Back,
+    Forward,
+    /// A crumb's target, or the text typed into the address.
+    Go(String),
+    Refresh,
+    /// The search field's text changed.
+    Search,
+    /// The menu opens under this box; [`Nav::menu_closed`] once it is gone.
+    Menu(Menu, Rect),
+    /// The row handed the keyboard back: the program's next part takes it.
+    Leave,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Nav {
+    pub row: NavRow,
+    /// The row's part with the keyboard.
+    focus: Option<Focus>,
+    /// The window has the keyboard, for the caret.
+    keyboard: bool,
+}
+
+impl Nav {
+    /// A new place: its crumbs, its icon, the text the address edits from and the place the
+    /// search cue names.
+    pub fn set_place(&mut self, crumbs: Vec<Crumb>, icon: Option<Canvas>, text: &str, cue: &str) {
+        self.row.crumbs.set_place(crumbs, icon, text);
+        self.row.search.set_cue(cue);
+        if self.focus == Some(Focus::Address) {
+            self.focus = None;
+        }
+    }
+
+    pub fn focus(&self) -> Option<Focus> {
+        self.focus
+    }
+
+    /// The keyboard goes to `f`, or out of the row: the address edits exactly while it has it.
+    pub fn set_focus(&mut self, f: Option<Focus>) {
+        let editing = self.row.crumbs.editing();
+        match (f == Some(Focus::Address), editing) {
+            (true, false) => self.row.crumbs.start_edit(),
+            (false, true) => {
+                self.row.crumbs.focus_lost();
+            }
+            _ => {}
+        }
+        if f == Some(Focus::Search) && self.focus != f {
+            self.row.search.focus();
+        }
+        self.focus = f;
+    }
+
+    pub fn blur(&mut self) {
+        self.set_focus(None);
+    }
+
+    /// The window took or lost the keyboard.
+    pub fn keyboard(&mut self, on: bool) {
+        self.keyboard = on;
+    }
+
+    /// A part of the row has the caret, which blinks.
+    pub fn blinks(&self) -> bool {
+        self.focus.is_some()
+    }
+
+    /// The menu the row asked for closed.
+    pub fn menu_closed(&mut self) {
+        self.row.menu_closed();
+    }
+
+    /// The row across the top of a `ctx.size` client.
+    pub fn layout(&self, ctx: &Ctx) -> Layout {
+        let cm = ctx.theme.controls();
+        let row = Rect::new(0, 0, ctx.size.0.max(1), navrow::height(&cm));
+        navrow::layout(row, &cm)
+    }
+
+    fn field(&self) -> Option<&addressbar::AddressBar> {
+        self.row.crumbs.editing().then_some(&self.row.crumbs.edit)
+    }
+
+    /// The pointer in the window: Some for a press on the row and for the release that ends a
+    /// hold there, which are the row's alone; None with whether it relit for the rest. A press
+    /// off the row takes the keyboard out of it.
+    pub fn pointer(&mut self, p: &PointerInput, l: &Layout, ctx: &Ctx) -> (Option<Out>, bool) {
+        let (text, px, cm) = (&ctx.text, ctx.theme.fonts.size_px, ctx.theme.controls());
+        match *p {
+            PointerInput::Motion { x, y } => {
+                let editing = self.row.crumbs.editing();
+                (None, self.row.hover(l, editing, text, px, &cm, x, y))
+            }
+            PointerInput::Leave => (None, self.row.leave()),
+            PointerInput::Press {
+                x,
+                y,
+                button: BTN_LEFT,
+                ..
+            } => {
+                let Some(hit) = navrow::hit(&self.row, l, self.field(), text, px, &cm, x, y) else {
+                    let had = self.focus.is_some();
+                    self.blur();
+                    return (None, had);
+                };
+                (Some(self.press(hit, x, l, ctx)), false)
+            }
+            PointerInput::Release {
+                x,
+                y,
+                button: BTN_LEFT,
+                ..
+            } => match self.row.release(l, text, px, &cm, x, y) {
+                Some(ev) => (Some(self.event(ev, l, ctx)), false),
+                None => (None, false),
+            },
+            _ => (None, false),
+        }
+    }
+
+    fn press(&mut self, hit: Hit, x: i32, l: &Layout, ctx: &Ctx) -> Out {
+        let (text, px, cm) = (&ctx.text, ctx.theme.fonts.size_px, ctx.theme.controls());
+        if let Hit::Field(h) = hit {
+            let edit = &mut self.row.crumbs.edit;
+            let al = addressbar::field_layout(edit, l.address, &cm);
+            return match edit.click(h, x, &al, text, px, 1) {
+                addressbar::Event::Navigate(t) => {
+                    self.blur();
+                    Out::Go(t)
+                }
+                addressbar::Event::None => Out::None,
+                _ => Out::Redraw,
+            };
+        }
+        let ev = self.row.press(hit, x, l, text, px, &cm);
+        match ev {
+            navrow::Event::SearchFocus => self.set_focus(Some(Focus::Search)),
+            navrow::Event::EditAddress => self.set_focus(Some(Focus::Address)),
+            _ => self.blur(),
+        }
+        self.event(ev, l, ctx)
+    }
+
+    fn event(&mut self, ev: navrow::Event, l: &Layout, ctx: &Ctx) -> Out {
+        match ev {
+            navrow::Event::None => Out::None,
+            navrow::Event::Redraw | navrow::Event::SearchFocus | navrow::Event::EditAddress => {
+                Out::Redraw
+            }
+            navrow::Event::Back => Out::Back,
+            navrow::Event::Forward => Out::Forward,
+            navrow::Event::Recent(r) => Out::Menu(Menu::Recent, r),
+            navrow::Event::SearchCleared => Out::Search,
+            navrow::Event::Crumb(ev) => self.crumb(ev, l, ctx),
+        }
+    }
+
+    fn crumb(&mut self, ev: breadcrumb::Event, l: &Layout, ctx: &Ctx) -> Out {
+        match ev {
+            breadcrumb::Event::Go(t) => {
+                self.blur();
+                Out::Go(t)
+            }
+            breadcrumb::Event::Refresh => Out::Refresh,
+            breadcrumb::Event::OpenChevron(i) => {
+                let bl = self.crumbs_layout(l, ctx);
+                let seg = bl.segments.iter().find(|s| s.crumb == i);
+                Out::Menu(Menu::Chevron(i), seg.map_or(bl.overflow, |s| s.chevron))
+            }
+            breadcrumb::Event::OpenOverflow => {
+                Out::Menu(Menu::Folded, self.crumbs_layout(l, ctx).overflow)
+            }
+            breadcrumb::Event::None => Out::None,
+            _ => Out::Redraw,
+        }
+    }
+
+    fn crumbs_layout(&self, l: &Layout, ctx: &Ctx) -> breadcrumb::Layout {
+        let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
+        self.row.crumbs_layout(l, &ctx.text, px, &cm)
+    }
+
+    /// The «'s rows: the folded crumbs, nearest first, each with its target.
+    pub fn folded(&self, l: &Layout, ctx: &Ctx) -> Vec<(MenuItem, Option<String>)> {
+        let n = self.crumbs_layout(l, ctx).folded;
+        (self.row.crumbs.crumbs[..n].iter().rev())
+            .map(|c| (MenuItem::entry(&c.label), Some(c.target.clone())))
+            .collect()
+    }
+
+    /// A key in the window: the row's keys anywhere, and the address's and the search's own
+    /// while one has the keyboard. None for the keys it leaves to the program, Tab out of the
+    /// row among them.
+    pub fn key(&mut self, k: &KeyInput) -> Option<Out> {
+        if let Some(out) = self.accelerator(k) {
+            return Some(out);
+        }
+        let tab = matches!(k.sym, keysym::TAB | keysym::ISO_LEFT_TAB);
+        if tab && !k.mods.ctrl && !k.mods.alt && self.focus.is_some() {
+            let back = k.sym == keysym::ISO_LEFT_TAB || k.mods.shift;
+            return self.tab(back).then_some(Out::Redraw);
+        }
+        if k.mods.alt {
+            return None;
+        }
+        match self.focus? {
+            Focus::Address => Some(self.address_key(k)),
+            Focus::Search => self.search_key(k),
+        }
+    }
+
+    fn accelerator(&mut self, k: &KeyInput) -> Option<Out> {
+        let m = &k.mods;
+        let letter = || (k.sym < 0x80).then(|| (k.sym as u8 as char).to_ascii_lowercase());
+        let b = &self.row.buttons;
+        Some(match k.sym {
+            keysym::LEFT | keysym::KP_LEFT if m.alt => match b.can_back {
+                true => Out::Back,
+                false => Out::None,
+            },
+            keysym::RIGHT | keysym::KP_RIGHT if m.alt => match b.can_forward {
+                true => Out::Forward,
+                false => Out::None,
+            },
+            keysym::UP | keysym::KP_UP if m.alt => {
+                let crumbs = &self.row.crumbs.crumbs;
+                match crumbs.len().checked_sub(2).and_then(|i| crumbs.get(i)) {
+                    Some(c) => Out::Go(c.target.clone()),
+                    None => Out::None,
+                }
+            }
+            keysym::F4 if !m.alt && !m.ctrl => self.take(Focus::Address),
+            _ if m.alt && !m.ctrl && letter() == Some('d') => self.take(Focus::Address),
+            _ if m.ctrl && !m.alt && matches!(letter(), Some('e' | 'f')) => {
+                self.take(Focus::Search)
+            }
+            _ => return None,
+        })
+    }
+
+    fn take(&mut self, f: Focus) -> Out {
+        self.set_focus(Some(f));
+        Out::Redraw
+    }
+
+    /// Tab within the row: true while the keyboard stays in it.
+    pub fn tab(&mut self, back: bool) -> bool {
+        let next = match (self.focus, back) {
+            (None, false) => Some(Focus::Address),
+            (None, true) | (Some(Focus::Address), false) => Some(Focus::Search),
+            (Some(Focus::Search), true) => Some(Focus::Address),
+            _ => None,
+        };
+        self.set_focus(next);
+        next.is_some()
+    }
+
+    fn address_key(&mut self, k: &KeyInput) -> Out {
+        let crumbs = &mut self.row.crumbs;
+        let ev = match form::special_key(k.sym, k.mods.shift, k.mods.alt) {
+            Some(key) => crumbs.list_key(&key),
+            None => None,
+        };
+        let ev = match (ev, k.edit.clone()) {
+            (Some(ev), _) => ev,
+            (None, Some(ek)) => crumbs.key(ek),
+            (None, None) => return Out::None,
+        };
+        let left = !crumbs.editing();
+        match ev {
+            breadcrumb::Event::Go(t) => {
+                self.focus = None;
+                Out::Go(t)
+            }
+            _ if left => {
+                self.focus = None;
+                Out::Leave
+            }
+            breadcrumb::Event::None => Out::None,
+            _ => Out::Redraw,
+        }
+    }
+
+    fn search_key(&mut self, k: &KeyInput) -> Option<Out> {
+        let search = &mut self.row.search;
+        match k.sym {
+            keysym::ESCAPE if !search.text().is_empty() => {
+                search.clear();
+                Some(Out::Search)
+            }
+            keysym::ESCAPE => {
+                self.focus = None;
+                Some(Out::Leave)
+            }
+            keysym::RETURN | keysym::KP_ENTER => Some(Out::None),
+            _ => {
+                let ek = k.edit.clone()?;
+                let was = search.text().to_string();
+                search.key(ek);
+                Some(match search.text() == was {
+                    true => Out::Redraw,
+                    false => Out::Search,
+                })
+            }
+        }
+    }
+
+    pub fn shape(&self, x: i32, y: i32, l: &Layout, ctx: &Ctx) -> Option<Shape> {
+        let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
+        navrow::shape(&self.row, l, self.field(), &ctx.text, px, &cm, x, y)
+    }
+
+    /// The row; the address's open lists are [`Nav::draw_lists`], drawn last.
+    pub fn draw(&self, c: &mut Canvas, l: &Layout, ctx: &Ctx) {
+        let p = Paint {
+            s: 1,
+            ..ctx.theme.paint()
+        };
+        let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
+        let caret = Caret::new(self.keyboard, ctx.caret_on);
+        let field = self.field();
+        navrow::draw(
+            c, &ctx.text, &p, &self.row, l, field, self.focus, caret, px, &cm,
+        );
+    }
+
+    pub fn draw_lists(&self, c: &mut Canvas, l: &Layout, ctx: &Ctx) {
+        let Some(edit) = self.field() else {
+            return;
+        };
+        let p = Paint {
+            s: 1,
+            ..ctx.theme.paint()
+        };
+        let al = addressbar::field_layout(edit, l.address, &ctx.theme.controls());
+        addressbar::draw_list(c, &ctx.text, &p, edit, &al, ctx.theme.fonts.size_px);
+    }
+
+    /// The row's nodes under `parent`, and the one with the keyboard while the row has it.
+    pub fn access(&self, l: &Layout, tree: &mut Tree, parent: NodeId, ctx: &Ctx) -> Option<NodeId> {
+        let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
+        let field = self.field();
+        let nodes = navrow::access(&self.row, l, field, &ctx.text, px, &cm, tree, parent);
+        Some(match self.focus? {
+            Focus::Address => nodes.address,
+            Focus::Search => nodes.search,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;

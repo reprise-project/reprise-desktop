@@ -85,7 +85,6 @@ use reprisekit::controls::hosted::Hosted;
 use reprisekit::controls::menubar::{self, Bar, Key};
 use reprisekit::controls::pathcomplete;
 use reprisekit::controls::scrollbar::ThumbDrag;
-use reprisekit::controls::searchfield::SearchField;
 use reprisekit::controls::shellview::{self, Entry, Field, Group, LayoutCache, ShellView};
 use reprisekit::controls::statusbar::{self, StatusBar};
 use reprisekit::controls::taskpane::TaskPane;
@@ -311,16 +310,15 @@ pub struct Explorer {
     pub cmdbar: reprisekit::controls::commandbar::Commandbar,
     pub(crate) cmdbar_acts: Vec<chrome::BarAct>,
     pub address: AddressBar,
-    /// The shell layout's address while it is not edited; the edit is `address`'s field.
-    pub crumbs: reprisekit::controls::breadcrumb::Breadcrumb,
+    /// The shell layout's nav row. Its crumbs show while the address is not edited, the edit
+    /// being `address`'s field; its search field is the toolbar's Search field too ([`search`]).
+    pub navrow: reprisekit::controls::navrow::NavRow,
     /// The crumb a drag over the window would drop into, its segment lit.
     pub(crate) crumb_drop: Option<usize>,
     /// The place each crumb names, which a drop on it resolves from.
     pub(crate) crumb_places: Vec<Place>,
     /// The place whose search the crumbs name ([`Explorer::sync_search_crumb`]).
     pub(crate) search_crumb: Option<Place>,
-    /// The shell layout's Back, Forward and recent places.
-    pub nav: reprisekit::controls::navbuttons::NavButtons,
     /// The shell layout's details pane, its facts set with the status bar's panels.
     pub details: reprisekit::controls::detailspane::DetailsPane,
     /// The look took the shell layout when the window last looked ([`Explorer::follow_look`]).
@@ -332,8 +330,6 @@ pub struct Explorer {
     pub address_places: Vec<Place>,
     /// A breadcrumb chevron menu's subfolder read still out ([`Explorer::open_crumb_menu`]).
     pub(crate) crumb_menu: Option<chrome::CrumbMenu>,
-    /// The toolbar's Search field ([`search`]).
-    pub search_field: SearchField,
     pub(crate) search: search::Search,
     pub(crate) narrow: search::Narrow,
     /// The whole listing of the place shown while the Search field narrows it in memory
@@ -750,18 +746,16 @@ impl Explorer {
             cmdbar: chrome::command_bar(),
             cmdbar_acts: Vec::new(),
             address: AddressBar::new(vec![ListItem::new("")], 0, None),
-            crumbs: Default::default(),
+            navrow: Default::default(),
             crumb_drop: None,
             crumb_places: Vec::new(),
             search_crumb: None,
-            nav: Default::default(),
             details: Default::default(),
             shell_on: false,
             shell_min_w: 0,
             address_job: Default::default(),
             address_places: Vec::new(),
             crumb_menu: None,
-            search_field: SearchField::default(),
             search: search::Search::default(),
             narrow: search::Narrow::default(),
             whole: None,
@@ -1018,7 +1012,7 @@ impl Explorer {
     /// the view.
     pub(crate) fn follow_look(&mut self, ctx: &Ctx) {
         let shell = window::is_shell(&ctx.theme);
-        self.shell_min_w = window::shell_min_width(&ctx.theme.controls());
+        self.shell_min_w = reprisekit::controls::navrow::min_width(&ctx.theme.controls());
         self.bar.banded = !shell;
         if shell == self.shell_on {
             return;
@@ -1029,10 +1023,10 @@ impl Explorer {
         self.close_drop_menu();
         self.address.complete.close();
         self.address.combo.open = None;
-        self.crumbs.cancel_edit();
-        self.crumbs.menu_closed();
-        self.nav.menu_closed();
-        self.nav.pressed = None;
+        self.navrow.crumbs.cancel_edit();
+        self.navrow.crumbs.menu_closed();
+        self.navrow.buttons.menu_closed();
+        self.navrow.buttons.pressed = None;
         self.focus = Focus::View;
     }
 
@@ -1040,13 +1034,13 @@ impl Explorer {
     /// is, and the address is edited while it holds the keyboard.
     pub(crate) fn sync_nav_row(&mut self) {
         if self.popup.is_none() {
-            self.nav.menu_closed();
-            self.crumbs.menu_closed();
+            self.navrow.buttons.menu_closed();
+            self.navrow.crumbs.menu_closed();
         }
-        match (self.focus == Focus::Address, self.crumbs.editing()) {
-            (true, false) => self.crumbs.start_edit(),
+        match (self.focus == Focus::Address, self.navrow.crumbs.editing()) {
+            (true, false) => self.navrow.crumbs.start_edit(),
             (false, true) => {
-                self.crumbs.focus_lost();
+                self.navrow.crumbs.focus_lost();
             }
             _ => {}
         }
@@ -1389,7 +1383,8 @@ impl Explorer {
             let _ = ex.search_focus();
             if !text.is_empty() {
                 let _ = ex
-                    .search_field
+                    .navrow
+                    .search
                     .key(reprisekit::textedit::EditKey::Insert(text));
                 let _ = ex.run_search(ctx);
             }
@@ -1491,7 +1486,7 @@ impl Explorer {
     /// for another place.
     pub fn show(&mut self, place: Place, ctx: &mut Ctx) -> Reply {
         if self.search.cancel() || place != self.place {
-            self.search_field.clear();
+            self.navrow.search.clear();
             self.narrow = search::Narrow::default();
         }
         self.search_job = None;

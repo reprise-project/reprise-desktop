@@ -488,6 +488,33 @@ pub fn links() -> impl Iterator<Item = &'static Program> {
     })
 }
 
+/// The Settings heading `entry` sits under and the entry's own name, for a window's crumbs:
+/// `entry` is a [`PROGRAMS`] id or a page's `--page` name.
+pub fn trail(entry: &str) -> Option<(&'static str, String)> {
+    let (label, found) = match program(entry) {
+        Some(p) => (p.label.to_string(), Entry::Program(p.id)),
+        None => {
+            let page = named(entry)?;
+            let label = match page {
+                Entry::Page(p) => p.label(),
+                Entry::Program(id) => program(id)?.label.to_string(),
+            };
+            (label, page)
+        }
+    };
+    let (heading, _) = GROUPS.iter().find(|(_, rows)| rows.contains(&found))?;
+    Some((heading, label))
+}
+
+/// The first page under `heading`, which the heading opens on.
+pub fn first_page(heading: &str) -> Option<Page> {
+    let (_, rows) = GROUPS.iter().find(|(h, _)| *h == heading)?;
+    rows.iter().find_map(|e| match e {
+        Entry::Page(p) => Some(*p),
+        Entry::Program(_) => None,
+    })
+}
+
 pub const PROGRAMS: &[Program] = &[
     Program {
         id: "reprise-network.desktop",
@@ -771,6 +798,39 @@ mod tests {
                 "Software Updates"
             ]
         );
+    }
+
+    #[test]
+    fn trail_names_the_heading_and_the_entry() {
+        assert_eq!(
+            trail("reprise-network.desktop"),
+            Some(("Network", "Network Connections".to_string()))
+        );
+        assert_eq!(
+            trail("reprise-printers.desktop"),
+            Some(("Devices", "Printers".to_string()))
+        );
+        assert_eq!(
+            trail("night-light"),
+            Some(("Display & Sound", "Night Light".to_string()))
+        );
+        assert_eq!(
+            trail("power"),
+            Some(("System", "Power Options".to_string())),
+            "an old page name of a program"
+        );
+        assert_eq!(trail("reprise-nothing.desktop"), None);
+    }
+
+    #[test]
+    fn a_heading_opens_on_its_first_page() {
+        assert_eq!(
+            first_page("Network"),
+            Some(Page::Network),
+            "past its program"
+        );
+        assert_eq!(first_page("Devices"), Some(Page::Keyboard));
+        assert_eq!(first_page("Nowhere"), None);
     }
 
     #[test]

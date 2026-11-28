@@ -11,8 +11,7 @@ use reprisekit::controls::addressbar;
 use reprisekit::controls::breadcrumb;
 use reprisekit::controls::commandbar;
 use reprisekit::controls::menu::MenuItem;
-use reprisekit::controls::navbuttons;
-use reprisekit::controls::searchfield;
+use reprisekit::controls::navrow;
 use reprisekit::pointer::Shape;
 
 impl Explorer {
@@ -20,12 +19,12 @@ impl Explorer {
     pub(crate) fn sync_nav_place(&mut self, text: &str, icon: Option<reprisekit::raster::Canvas>) {
         let (crumbs, places) =
             crate::chrome::crumbs_for(&self.place, &self.drives, &self.shares.shares);
-        self.crumbs.set_place(crumbs, icon, text);
+        self.navrow.crumbs.set_place(crumbs, icon, text);
         self.crumb_places = places;
         self.search_crumb = None;
-        self.search_field.set_cue(&self.place.title());
-        self.nav.can_back = self.can_back();
-        self.nav.can_forward = self.history.can_forward();
+        self.navrow.search.set_cue(&self.place.title());
+        self.navrow.buttons.can_back = self.can_back();
+        self.navrow.buttons.can_forward = self.history.can_forward();
     }
 
     /// While a search runs or shows results the crumbs are one segment naming it
@@ -38,16 +37,20 @@ impl Explorer {
         }
         let want = want.cloned();
         // The search's caption takes no drop.
-        (self.crumbs.crumbs, self.crumb_places) = match &want {
+        (self.navrow.crumbs.crumbs, self.crumb_places) = match &want {
             Some(p) => (
                 vec![crate::chrome::search_crumb(p, &self.shares.shares)],
                 Vec::new(),
             ),
             None => crate::chrome::crumbs_for(&self.place, &self.drives, &self.shares.shares),
         };
-        self.crumbs.searching = want.is_some();
+        self.navrow.crumbs.searching = want.is_some();
         self.search_crumb = want;
-        (self.crumbs.hot, self.crumbs.pressed, self.crumbs.open_menu) = (None, None, None);
+        (
+            self.navrow.crumbs.hot,
+            self.navrow.crumbs.pressed,
+            self.navrow.crumbs.open_menu,
+        ) = (None, None, None);
         true
     }
 
@@ -61,85 +64,53 @@ impl Explorer {
                 None => Reply::none(),
             });
         }
-        if !sl.nav.contains(x, y) {
-            return None;
-        }
-        let px = ctx.theme.fonts.size_px;
-        let nb = sl.buttons;
-        if let Some(h) = navbuttons::hit(&nb, x, y) {
-            self.nav.can_back = self.can_back();
-            self.nav.can_forward = self.history.can_forward();
-            return Some(match self.nav.press(Some(h)) {
-                navbuttons::Event::OpenRecent => self.open_recent(nb.recent, ctx),
-                _ => Reply::redraw(),
-            });
-        }
-        if let Some(h) = searchfield::nav_hit(&self.search_field, sl.search, ctx.theme.text, x, y) {
-            if h == searchfield::Hit::Clear {
-                self.search_field.press_clear();
-            } else {
-                self.focus = Focus::Search;
-                self.search_field
-                    .nav_click(sl.search, ctx.theme.text, x, &ctx.text, px, 1);
-            }
-            return Some(Reply::redraw());
-        }
-        if !sl.address.contains(x, y) {
-            return Some(Reply::none());
-        }
-        let cm = ctx.theme.controls();
-        if self.focus == Focus::Address {
+        let (px, cm, row) = (ctx.theme.fonts.size_px, ctx.theme.controls(), sl.navrow());
+        let field = (self.focus == Focus::Address).then_some(&self.address);
+        let hit = navrow::hit(&self.navrow, &row, field, &ctx.text, px, &cm, x, y)?;
+        if let navrow::Hit::Field(h) = hit {
             let al = addressbar::field_layout(&self.address, sl.address, &cm);
-            let hit = addressbar::hit(&self.address, &al, x, y);
-            let ev = self.address.click(hit, x, &al, &ctx.text, px, 1);
+            let ev = self.address.click(h, x, &al, &ctx.text, px, 1);
             return Some(self.address_event(ev, ctx));
         }
-        let bl = breadcrumb::layout(&self.crumbs, sl.address, &ctx.text, px, &cm);
-        let hit = breadcrumb::hit(&self.crumbs, &bl, x, y);
-        if matches!(hit, breadcrumb::Hit::Icon | breadcrumb::Hit::Empty) {
-            return Some(self.run(Command::AddressFocus, ctx));
+        if let navrow::Hit::Buttons(_) = hit {
+            self.navrow.buttons.can_back = self.can_back();
+            self.navrow.buttons.can_forward = self.history.can_forward();
         }
-        let ev = self.crumbs.press(hit, x, &bl, &ctx.text, px, 1);
-        Some(self.crumb_event(ev, &bl, ctx))
+        Some(match self.navrow.press(hit, x, &row, &ctx.text, px, &cm) {
+            navrow::Event::Recent(under) => self.open_recent(under, ctx),
+            navrow::Event::SearchFocus => {
+                self.focus = Focus::Search;
+                Reply::redraw()
+            }
+            navrow::Event::EditAddress => self.run(Command::AddressFocus, ctx),
+            navrow::Event::Crumb(ev) => {
+                let bl = self.navrow.crumbs_layout(&row, &ctx.text, px, &cm);
+                self.crumb_event(ev, &bl, ctx)
+            }
+            navrow::Event::None => Reply::none(),
+            _ => Reply::redraw(),
+        })
     }
 
     /// The button came up: Back or Forward fire over the one they went down on, a crumb over
     /// its own segment, the clear button over itself. `None` when the nav row held nothing.
     pub(crate) fn nav_row_release(&mut self, x: i32, y: i32, ctx: &mut Ctx) -> Option<Reply> {
         let sl = self.shell_layout(ctx)?;
-        if self.nav.pressed.is_some() {
-            let h = navbuttons::hit(&sl.buttons, x, y);
-            return Some(match self.nav.release(h) {
-                navbuttons::Event::Back => self.run(Command::Back, ctx),
-                navbuttons::Event::Forward => self.run(Command::Forward, ctx),
-                _ => Reply::redraw(),
-            });
-        }
-        if self.search_field.clearing {
-            let h = searchfield::nav_hit(&self.search_field, sl.search, ctx.theme.text, x, y);
-            if !self.search_field.release(h) {
-                return Some(Reply::redraw());
+        let (px, cm, row) = (ctx.theme.fonts.size_px, ctx.theme.controls(), sl.navrow());
+        Some(match self.navrow.release(&row, &ctx.text, px, &cm, x, y)? {
+            navrow::Event::Back => self.run(Command::Back, ctx),
+            navrow::Event::Forward => self.run(Command::Forward, ctx),
+            navrow::Event::SearchCleared => self.cancel_search(ctx).unwrap_or_else(Reply::redraw),
+            // The search's one segment searches again.
+            navrow::Event::Crumb(breadcrumb::Event::Go(_)) if self.search_crumb.is_some() => {
+                self.run(Command::Refresh, ctx)
             }
-            self.search_field.clear();
-            return Some(self.cancel_search(ctx).unwrap_or_else(Reply::redraw));
-        }
-        self.crumbs.pressed?;
-        let px = ctx.theme.fonts.size_px;
-        let bl = breadcrumb::layout(
-            &self.crumbs,
-            sl.address,
-            &ctx.text,
-            px,
-            &ctx.theme.controls(),
-        );
-        let ev = self
-            .crumbs
-            .release(breadcrumb::hit(&self.crumbs, &bl, x, y));
-        // The search's one segment searches again.
-        if matches!(ev, breadcrumb::Event::Go(_)) && self.search_crumb.is_some() {
-            return Some(self.run(Command::Refresh, ctx));
-        }
-        Some(self.crumb_event(ev, &bl, ctx))
+            navrow::Event::Crumb(ev) => {
+                let bl = self.navrow.crumbs_layout(&row, &ctx.text, px, &cm);
+                self.crumb_event(ev, &bl, ctx)
+            }
+            _ => Reply::redraw(),
+        })
     }
 
     /// The pointer moved over the window: the nav row's parts light under it. True when one
@@ -148,56 +119,28 @@ impl Explorer {
         let Some(sl) = self.shell_layout(ctx) else {
             return false;
         };
-        let px = ctx.theme.fonts.size_px;
-        let nb = navbuttons::hit(&sl.buttons, x, y);
-        let mut lit = self.nav.hover(nb);
+        let (px, cm, row) = (ctx.theme.fonts.size_px, ctx.theme.controls(), sl.navrow());
+        let editing = self.focus == Focus::Address;
+        let mut lit = (self.navrow).hover(&row, editing, &ctx.text, px, &cm, x, y);
         let l = self.cmdbar_layout(sl.command, ctx);
         let hot = commandbar::hit(&self.cmdbar, &l, x, y);
         lit |= std::mem::replace(&mut self.cmdbar.hot, hot) != hot;
-        let sf = searchfield::nav_hit(&self.search_field, sl.search, ctx.theme.text, x, y);
-        lit |= self.search_field.hover(sf);
-        if sl.address.contains(x, y) && self.focus != Focus::Address {
-            let bl = breadcrumb::layout(
-                &self.crumbs,
-                sl.address,
-                &ctx.text,
-                px,
-                &ctx.theme.controls(),
-            );
-            lit |= self.crumbs.hover(breadcrumb::hit(&self.crumbs, &bl, x, y));
-        } else {
-            lit |= self.crumbs.leave();
-        }
         lit
     }
 
     /// The pointer left the window.
     pub(crate) fn nav_row_leave(&mut self) {
-        self.nav.leave();
+        self.navrow.leave();
         self.cmdbar.hot = None;
-        self.search_field.hover(None);
-        self.crumbs.leave();
     }
 
     /// The pointer's shape over the nav row; `None` off it.
     pub(crate) fn nav_row_shape(&self, x: i32, y: i32, ctx: &Ctx) -> Option<Shape> {
-        let sl = self.shell_layout(ctx).filter(|sl| sl.nav.contains(x, y))?;
-        if searchfield::nav_hit(&self.search_field, sl.search, ctx.theme.text, x, y)
-            == Some(searchfield::Hit::Field)
-        {
-            return Some(Shape::Text);
-        }
-        if !sl.address.contains(x, y) {
-            return Some(Shape::Default);
-        }
-        let px = ctx.theme.fonts.size_px;
-        let cm = ctx.theme.controls();
-        if self.focus == Focus::Address {
-            let al = addressbar::field_layout(&self.address, sl.address, &cm);
-            return Some(addressbar::hit(&self.address, &al, x, y).shape(&self.address));
-        }
-        let bl = breadcrumb::layout(&self.crumbs, sl.address, &ctx.text, px, &cm);
-        Some(breadcrumb::hit(&self.crumbs, &bl, x, y).shape(&self.crumbs))
+        let sl = self.shell_layout(ctx)?;
+        let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
+        let field = (self.focus == Focus::Address).then_some(&self.address);
+        let row = sl.navrow();
+        navrow::shape(&self.navrow, &row, field, &ctx.text, px, &cm, x, y)
     }
 
     fn crumb_event(

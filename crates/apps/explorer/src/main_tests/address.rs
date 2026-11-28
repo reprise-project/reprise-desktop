@@ -687,7 +687,7 @@ fn the_fold_menu_lists_the_folded_crumbs_then_the_navigation_panes_places() {
     assert_eq!(items.len(), 2 + 1 + groups.len());
     assert_eq!(
         p.command(&[0]),
-        Command::Navigate(ex.crumbs.crumbs[1].target.clone()),
+        Command::Navigate(ex.navrow.crumbs.crumbs[1].target.clone()),
         "nearest first"
     );
     assert!(matches!(

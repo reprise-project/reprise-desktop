@@ -141,15 +141,15 @@ impl Explorer {
                 return self.run_search(ctx);
             }
             if k.sym == keysym::ESCAPE {
-                if !self.search_field.text().is_empty() {
-                    self.search_field.clear();
+                if !self.navrow.search.text().is_empty() {
+                    self.navrow.search.clear();
                     return Reply::redraw();
                 }
                 self.focus = Focus::View;
                 return self.cancel_search(ctx).unwrap_or_else(Reply::redraw);
             }
             if let Some(ek) = k.edit.clone() {
-                self.search_field.key(ek);
+                self.navrow.search.key(ek);
                 return Reply::redraw();
             }
         }

@@ -595,7 +595,8 @@ fn the_search_field_narrows_the_folder_as_it_is_typed_in() {
     };
     let t0 = std::time::Instant::now();
     ex.search_focus();
-    ex.search_field
+    ex.navrow
+        .search
         .key(reprisekit::textedit::EditKey::Insert("rep".into()));
 
     let (_, ticks) = ex.follow_search_text(t0, &mut ctx);
@@ -611,7 +612,7 @@ fn the_search_field_narrows_the_folder_as_it_is_typed_in() {
     assert_eq!(names(&ex), ["Reports", "report.txt", "report2.txt"]);
 
     press(&mut ex, keysym::ESCAPE, &mut ctx);
-    assert_eq!(ex.search_field.text(), "");
+    assert_eq!(ex.navrow.search.text(), "");
     ex.follow_search_text(t0 + search::NARROW_AFTER, &mut ctx);
     assert_eq!(
         ex.items.len(),
@@ -619,7 +620,8 @@ fn the_search_field_narrows_the_folder_as_it_is_typed_in() {
         "an emptied field shows the folder at once"
     );
 
-    ex.search_field
+    ex.navrow
+        .search
         .key(reprisekit::textedit::EditKey::Insert("oth".into()));
     let t1 = t0 + 2 * search::NARROW_AFTER;
     ex.follow_search_text(t1, &mut ctx);
@@ -629,7 +631,11 @@ fn the_search_field_narrows_the_folder_as_it_is_typed_in() {
         Command::GoTo(Place::Folder(dir.path().join("Reports"))),
         &mut ctx,
     );
-    assert_eq!(ex.search_field.text(), "", "a navigation empties the field");
+    assert_eq!(
+        ex.navrow.search.text(),
+        "",
+        "a navigation empties the field"
+    );
     assert!(ex.narrow.applied.is_empty());
 }
 
@@ -643,8 +649,9 @@ fn shown(ex: &Explorer) -> Vec<String> {
 /// Types `text` into the Search field and lets it hold still.
 fn narrow_to(ex: &mut Explorer, text: &str, ctx: &mut Ctx) -> Reply {
     ex.search_focus();
-    ex.search_field.clear();
-    ex.search_field
+    ex.navrow.search.clear();
+    ex.navrow
+        .search
         .key(reprisekit::textedit::EditKey::Insert(text.into()));
     let t0 = std::time::Instant::now();
     ex.follow_search_text(t0, ctx);
@@ -785,7 +792,7 @@ fn alt_c_on_a_narrowing_miss_searches_the_root_and_back_returns() {
     ex.event(crate::MAIN, alt('c'), &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.search.shown().is_some());
     assert_eq!(ex.place, Place::Folder(PathBuf::from("/")));
-    assert_eq!(ex.search_field.text(), "zzz");
+    assert_eq!(ex.navrow.search.text(), "zzz");
     assert_eq!(
         ex.search.caption(&[]).as_deref(),
         Some("Search results in /")
@@ -851,7 +858,8 @@ fn a_narrowing_keeps_the_item_whose_name_is_being_edited() {
     }
     let mut ctx = test_ctx();
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    ex.search_field
+    ex.navrow
+        .search
         .key(reprisekit::textedit::EditKey::Insert("rep".into()));
     let t0 = std::time::Instant::now();
     ex.follow_search_text(t0, &mut ctx);

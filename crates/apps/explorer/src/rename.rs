@@ -56,7 +56,7 @@ impl Explorer {
         }
         match self.focus {
             Focus::Address => self.address.combo.edit.as_ref(),
-            Focus::Search => Some(&self.search_field.edit),
+            Focus::Search => Some(&self.navrow.search.edit),
             _ => None,
         }
     }
@@ -81,7 +81,7 @@ impl Explorer {
             Some(PasteField::Address(n)) if n == self.address_resets => {
                 self.address.combo.edit.as_mut().map(|e| (e, &[][..]))
             }
-            Some(PasteField::Search) => Some((&mut self.search_field.edit, &[][..])),
+            Some(PasteField::Search) => Some((&mut self.navrow.search.edit, &[][..])),
             _ => None,
         };
         let Some((edit, refused)) = field else {
