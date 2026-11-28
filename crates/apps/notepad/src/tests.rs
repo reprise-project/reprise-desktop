@@ -3338,6 +3338,38 @@ fn saving_a_copy_out_of_a_zip_asks_to_update_it_and_no_opens_save_as() {
 }
 
 #[test]
+fn closing_a_copy_out_of_a_locked_zip_says_once_it_cannot_update_it_and_opens_save_as() {
+    let Some((tmp, path)) = read_only_notes() else {
+        return;
+    };
+    let mut np = Notepad::new(Some(path.clone()));
+    np.locked_zip = Some(tmp.path().join("Locked.zip"));
+    np.edit = MultiEdit::new("new");
+    np.edit.mark_unsaved();
+    np.confirm_then(PendingAction::Quit);
+    let (b, ask) = np.asks.up().expect("Save changes");
+    assert!(matches!(ask, Ask::SaveChanges));
+    assert_eq!(
+        b.fields.text,
+        "The text in the notes.txt file has changed.\nDo you want to save the changes?"
+    );
+    np.answer_box(Some(0));
+    let (b, ask) = np.asks.up().expect("a box saying why");
+    assert!(matches!(ask, Ask::ReadOnly));
+    assert_eq!(
+        b.fields.text,
+        "notes.txt came out of the password-protected compressed folder Locked.zip, which \
+         cannot be updated.\nClick OK to save your changes under another name or in another \
+         folder."
+    );
+    np.answer_box(Some(0));
+    assert!(np.asks.up().is_none(), "nothing more is asked");
+    let dlg = np.saveas.as_ref().expect("OK opens Save As");
+    assert_eq!(dlg.file_name(), "notes.txt");
+    assert_eq!(std::fs::read_to_string(&path).expect("read"), "old");
+}
+
+#[test]
 fn yes_to_updating_a_zip_says_why_it_cannot_be_written_and_drops_the_quit() {
     let Some((tmp, path)) = read_only_notes() else {
         return;

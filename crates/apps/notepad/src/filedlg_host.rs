@@ -150,7 +150,7 @@ impl Notepad {
         self.format = format;
         self.view = View::default();
         self.stamp = path.as_deref().and_then(Stamp::of);
-        self.zip_entry = path.as_deref().and_then(crate::zip_entry);
+        self.adopt_origin(path.as_deref());
         self.path = path;
         self.open = None;
         self.sync_menus();
@@ -232,7 +232,7 @@ impl Notepad {
                 self.recent.record(&path);
                 self.format = format;
                 self.stamp = Stamp::of(&path);
-                self.zip_entry = None;
+                self.adopt_origin(None);
                 self.path = Some(path);
                 self.edit.mark_saved();
                 self.forget_rescued();

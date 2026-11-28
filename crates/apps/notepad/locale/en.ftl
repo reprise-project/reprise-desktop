@@ -94,6 +94,10 @@ read-only =
 update-archive =
     { $name } came out of the compressed folder { $archive }.
     Do you want to update { $archive } with your changes?
+# OK opens Save As on the file's name.
+locked-archive =
+    { $name } came out of the password-protected compressed folder { $archive }, which cannot be updated.
+    Click OK to save your changes under another name or in another folder.
 # Save changes for a file out of a compressed folder: Yes writes the changes into it.
 save-changes-archive =
     The text in the { $name } file has changed.
