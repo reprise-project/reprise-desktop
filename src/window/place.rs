@@ -174,6 +174,40 @@ pub(super) fn shrunk_origin(
     keep_inside((frame.x, frame.y), size, area)
 }
 
+/// Where `frame` goes when its work area went from `was` to `area` and its bounds narrowed on
+/// the axes `narrowed` (x, y): on each such axis a frame that was inside `was` moves inside
+/// `area` as little as it takes; on any other axis it keeps its place.
+pub(super) fn narrowed_inside(
+    frame: Rect,
+    was: Rect,
+    area: Rect,
+    narrowed: (bool, bool),
+) -> (i32, i32) {
+    let axis =
+        |on: bool, at: i32, len: i32, (was_at, was_len): (i32, i32), (lo, room): (i32, i32)| {
+            if !on || at < was_at || at + len > was_at + was_len {
+                return at;
+            }
+            at.clamp(lo, (lo + room - len).max(lo))
+        };
+    (
+        axis(
+            narrowed.0,
+            frame.x,
+            frame.width,
+            (was.x, was.width),
+            (area.x, area.width),
+        ),
+        axis(
+            narrowed.1,
+            frame.y,
+            frame.height,
+            (was.y, was.height),
+            (area.y, area.height),
+        ),
+    )
+}
+
 /// Client size for a first configure; a CSD client is asked for the whole frame. A normal size
 /// fits `area` and goes under the client's `limits` only where they would not fit it. A fixed-size
 /// window asking to be maximized is asked for its one size.
@@ -383,8 +417,8 @@ impl State {
 
     /// Put the bounds `refresh_bounds` sends into `w`'s pending state; true when they changed.
     /// With `shrink` (the work area changed under the window) a normal window is also asked for
-    /// the size [`rebound`] gives it, and the frame origin that keeps it inside the work area
-    /// at that size comes back with it.
+    /// the size [`rebound`] gives it, and the frame origin that keeps it inside the work area at
+    /// that size comes back with it; at its own size, the origin [`narrowed_inside`] gives.
     pub(super) fn set_bounds(&mut self, w: WindowId, shrink: bool) -> (bool, Option<(i32, i32)>) {
         let Some(win) = self.win(w).filter(|w| w.mapped) else {
             return (false, None);
@@ -402,6 +436,9 @@ impl State {
         let shrink = shrink && !win.maximized && !win.fullscreen && win.snapped.is_none();
         let own = win.client_size();
         let mut shrunk = win.shrunk;
+        // A frame whose centre is off the area is on its way elsewhere (a lock mode's end).
+        let was_area =
+            (win.bounds_area).filter(|_| area.contains(r.x + r.width / 2, r.y + r.height / 2));
         let (changed, to) = t.with_pending_state(|s| {
             let was = s.bounds.replace(most.into());
             let mut to = None;
@@ -410,15 +447,22 @@ impl State {
                 let size = s.size.map_or(own, |z| (z.w, z.h));
                 let fit;
                 (fit, shrunk) = rebound(size, shrunk, (was.w, was.h), most);
-                if fit != size {
+                let at = if fit != size {
                     s.size = Some(fit.into());
-                    to = Some(shrunk_origin(r, own, fit, area)).filter(|&at| at != (r.x, r.y));
-                }
+                    Some(shrunk_origin(r, own, fit, area))
+                } else {
+                    let narrowed = (most.0 < was.w, most.1 < was.h);
+                    was_area.map(|old| narrowed_inside(r, old, area, narrowed))
+                };
+                to = at.filter(|&at| at != (r.x, r.y));
             }
             (was != s.bounds, to)
         });
-        if shrink && let Some(win) = self.win_mut(w) {
-            win.shrunk = shrunk;
+        if let Some(win) = self.win_mut(w) {
+            win.bounds_area = Some(area);
+            if shrink {
+                win.shrunk = shrunk;
+            }
         }
         (changed, to)
     }

@@ -223,6 +223,8 @@ pub struct Window {
     pub snapped: Option<Rect>,
     /// What a smaller work area took from its size ([`place::Shrunk`]).
     pub shrunk: Option<place::Shrunk>,
+    /// The work area its xdg bounds were last set from.
+    pub bounds_area: Option<Rect>,
     /// Where an output change rescued or nudged it from ([`place::Rescued`]).
     pub rescued: Option<place::Rescued>,
     /// Where it was on the computer's own screens while lock mode keeps it on a remote one.

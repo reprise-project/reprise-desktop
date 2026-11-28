@@ -209,7 +209,9 @@ fn client_limits_keep_zero_max_unbounded_and_cap_at_32767() {
 
 use super::draw::{client_glass_rects, client_holes};
 use super::owners::{owner_chain_has, walk_owned};
-use super::place::{Shrunk, grown_back_inside, rebound, retheme_back_inside, shrunk_origin};
+use super::place::{
+    Shrunk, grown_back_inside, narrowed_inside, rebound, retheme_back_inside, shrunk_origin,
+};
 use super::*;
 use crate::raster::Rect;
 use crate::theme::Metrics;
@@ -1556,6 +1558,101 @@ fn nudged_by_scale_2() -> (
         "at scale 2 the frame {r:?} is shrunk and nudged left of {before:?}"
     );
     (h, c, t.id, o, before)
+}
+
+#[test]
+fn a_narrowed_area_moves_a_frame_only_on_the_axes_it_narrowed_and_was_inside() {
+    let was = Rect::new(0, 0, 1920, 1040);
+    let area = Rect::new(0, 0, 960, 500);
+    let frame = Rect::new(56, 72, 960, 500);
+    assert_eq!(narrowed_inside(frame, was, area, (true, true)), (0, 0));
+    assert_eq!(
+        narrowed_inside(frame, was, area, (false, true)),
+        (56, 0),
+        "x keeps its place when only the height narrowed"
+    );
+    let parked = Rect::new(-300, 600, 800, 400);
+    let short = Rect::new(0, 0, 1920, 900);
+    assert_eq!(
+        narrowed_inside(parked, was, short, (false, true)),
+        (-300, 500),
+        "a frame half off the left edge keeps its x"
+    );
+    assert_eq!(
+        narrowed_inside(Rect::new(100, 100, 800, 1100), was, short, (false, true)),
+        (100, 100),
+        "a frame taller than the old area keeps its y"
+    );
+}
+
+/// Output TEST-1 (1920x1080, beside TEST-2 when `two`) going to 1920x900, with a 800x400 client
+/// framed at `at`: its frame before and after.
+fn height_narrowed(two: bool, at: (i32, i32)) -> (Rect, Rect) {
+    let mut h = crate::harness::Harness::new();
+    let o = h.output("TEST-1", 1920, 1080);
+    if two {
+        h.output("TEST-2", 1920, 1080);
+    }
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    h.roundtrip(&mut c);
+    h.resize_self(&mut c, t, 800, 400);
+    h.state.move_to(t.id, at.0, at.1);
+    h.state.refresh_bounds(t.id);
+    h.roundtrip(&mut c);
+    let before = h.state.win(t.id).unwrap().frame_rect();
+    let mode = smithay::output::Mode {
+        size: (1920, 900).into(),
+        refresh: 60_000,
+    };
+    o.change_current_state(Some(mode), None, None, None);
+    h.state.update_layout();
+    h.roundtrip(&mut c);
+    (before, h.state.win(t.id).unwrap().frame_rect())
+}
+
+#[test]
+fn a_window_half_off_the_left_edge_keeps_its_x_when_only_the_height_narrows() {
+    let (before, after) = height_narrowed(false, (-300, 600));
+    assert_eq!(after.x, before.x, "x stays at -300");
+    assert!(after.y < before.y, "{after:?} moved up from {before:?}");
+}
+
+#[test]
+fn a_window_across_two_outputs_keeps_its_x_when_one_narrows_in_height() {
+    let (before, after) = height_narrowed(true, (1500, 600));
+    assert_eq!(after.x, before.x, "x stays at 1500, across both outputs");
+    assert!(after.y < before.y, "{after:?} moved up from {before:?}");
+}
+
+#[test]
+fn a_window_that_fits_the_scale_2_work_area_moves_inside_it_and_back_at_scale_1() {
+    let mut h = crate::harness::Harness::new();
+    let o = h.output("TEST-1", 1920, 1080);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    h.roundtrip(&mut c);
+    h.resize_self(&mut c, t, 900, 400);
+    h.state.move_to(t.id, 56, 72);
+    let before = h.state.win(t.id).unwrap().frame_rect();
+    set_scale(&mut h, &mut c, &o, 2.0);
+    let area = h.state.usable_area(Some(&o));
+    let r = h.state.win(t.id).unwrap().frame_rect();
+    assert_eq!(
+        (r.width, r.height),
+        (before.width, before.height),
+        "the frame keeps its size"
+    );
+    assert!(
+        r.x >= area.x && r.y >= area.y && r.right() <= area.right() && r.bottom() <= area.bottom(),
+        "at scale 2 the frame {r:?} is inside the work area {area:?}"
+    );
+    set_scale(&mut h, &mut c, &o, 1.0);
+    assert_eq!(
+        h.state.win(t.id).unwrap().frame_rect(),
+        before,
+        "back at scale 1 the frame is at (56, 72)"
+    );
 }
 
 #[test]
