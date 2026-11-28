@@ -87,6 +87,9 @@ pub struct Style {
     /// How far a selected desktop label's 1 px edge darkens the highlight toward black
     /// ([`Color::toward`](crate::theme::Color::toward)); None fills the label edge to edge.
     pub desktop_label_edge: Option<u8>,
+    /// A dialog's content in the window colour over its button band, which a 1 px rule of this
+    /// colour tops; None keeps the dialog one face.
+    pub dialog_band: Option<Color>,
     pub flyout: Option<FlyoutLook>,
     pub caption_tabs: Option<CaptionTabLook>,
     /// The shell window's navigation and details panes and the view's group headings; None
@@ -235,6 +238,7 @@ impl Style {
             options_menu: None,
             selection_box: None,
             desktop_label_edge: None,
+            dialog_band: None,
             caption_tabs: None,
             panes: None,
             tray_arrow: None,
@@ -655,6 +659,11 @@ impl Style {
 
     pub fn with_selection_box(mut self, b: SelectionBox) -> Style {
         self.selection_box = Some(b);
+        self
+    }
+
+    pub fn with_dialog_band(mut self, rule: Color) -> Style {
+        self.dialog_band = Some(rule);
         self
     }
 

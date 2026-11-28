@@ -560,7 +560,7 @@ impl AddWizard {
 
     pub fn draw(&self, c: &mut Canvas, ctx: &Ctx, icons: &Icons) {
         let forms = ctx.forms();
-        wizard::draw(
+        let back = wizard::draw(
             c,
             &ctx.text,
             &Paint {
@@ -570,7 +570,8 @@ impl AddWizard {
             &self.page,
             true,
             forms.fonts.size_px,
-        );
+        )
+        .back;
         if self.step != Step::Search {
             return;
         }
@@ -578,6 +579,7 @@ impl AddWizard {
         let lay = tilelist::layout(&self.list, self.list_rect(), &ctx.theme.controls());
         let paint = Paint {
             s: 1,
+            back,
             ..ctx.theme.paint()
         };
         tilelist::draw(

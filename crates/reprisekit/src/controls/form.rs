@@ -54,6 +54,8 @@ mod tip;
 pub const CHECK: i32 = 13;
 /// A radio item's rect from [`Item::radio`], 12 px square.
 pub const RADIO_ROW: i32 = 12;
+/// How far a dialog's button band ([`Form::band`]) starts above the top of its buttons.
+pub const BAND_ABOVE: i32 = 10;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Control {
@@ -244,6 +246,11 @@ pub struct Form {
     pub origin: (i32, i32),
     /// The part of the surface a form that can scroll shows through: a sheet's page.
     pub view: Option<View>,
+    /// A dialog's button band, laid out as an item's is. Under a look with a band
+    /// ([`crate::look::widgets::draw_dialog_band`]) the content from the form's top down to it,
+    /// as wide as the band, draws in the window colour, and the rule along the band's top takes
+    /// the place of a separator in the band.
+    pub band: Option<Rect>,
     tip: LabelTip,
     rendered: Rendered,
     /// A host shows the open combo list or colour popup on a popup ([`Hosted`](crate::controls::hosted::Hosted)): `draw` leaves
@@ -509,6 +516,7 @@ impl Form {
             field_drop: None,
             origin: (0, 0),
             view: None,
+            band: None,
             tip: LabelTip::default(),
             rendered: Rendered::default(),
             hosted: false,
@@ -587,6 +595,52 @@ impl Form {
                 tv.follow(&lay);
             }
         }
+    }
+
+    /// The band's rect on the surface at the last draw's text size.
+    fn band_at(&self) -> Option<Rect> {
+        let r = self.units().rect(self.band?);
+        Some(Rect::new(
+            r.x + self.origin.0,
+            r.y + self.origin.1,
+            r.width,
+            r.height,
+        ))
+    }
+
+    /// The band's client, from the form's top to the band's foot, and the band's top row, in
+    /// device px at scale `s`.
+    fn band_client(&self, s: i32) -> Option<(Rect, i32)> {
+        let band = self.band_at()?;
+        let top = self.origin.1;
+        let client = Rect::new(band.x, top, band.width, band.bottom() - top);
+        Some((client.scaled(s), band.y * s))
+    }
+
+    /// The paint `draw` hands the items: `p`, or with the content over the band drawn on `c`
+    /// first and as the backdrop ([`Form::band`]).
+    fn draw_band<'a>(&self, c: &mut Canvas, p: &Paint<'a>) -> Paint<'a> {
+        match self.band_client(p.s) {
+            Some((client, y)) => crate::look::widgets::draw_dialog_band(c, p, client, y),
+            None => *p,
+        }
+    }
+
+    /// `p` for a control a host draws over the form's content (a list beside its items): its
+    /// backdrop is the content under a look with a band, as [`draw`] gives the items.
+    pub fn on_content<'a>(&self, p: &Paint<'a>) -> Paint<'a> {
+        match self.band_client(p.s) {
+            Some((client, y)) => crate::look::widgets::on_dialog_content(p, client, y),
+            None => *p,
+        }
+    }
+
+    /// Whether separator item `placed` lies in the band, where the band's rule replaces it.
+    fn under_rule(&self, p: &Paint, placed: Rect) -> bool {
+        crate::look::widgets::dialog_banded(p)
+            && self
+                .band_at()
+                .is_some_and(|b| (b.y..b.bottom()).contains(&placed.y))
     }
 }
 

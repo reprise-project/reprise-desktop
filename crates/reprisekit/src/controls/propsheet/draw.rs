@@ -2,15 +2,16 @@ use crate::controls::form;
 use crate::controls::hosted::{Hosted, Spot};
 use crate::controls::{pagelist, searchfield, tabstrip};
 use crate::look::Paint;
-use crate::look::widgets::{draw_page, group_label_ink};
-use crate::raster::Canvas;
+use crate::look::widgets::{draw_dialog_band, draw_page, group_label_ink};
+use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer};
 use crate::textedit::Caret;
 
 use super::{Nav, PropSheet};
 
 /// Draw the sheet onto a canvas already filled with face: the page, the tabs (or
-/// the search field, the list and the open page's name), then the open page's controls and buttons.
+/// the search field, the list and the open page's name, over the band the buttons sit in under a
+/// look with one), then the open page's controls and buttons.
 pub fn draw(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -29,6 +30,14 @@ pub fn draw(
     sheet.open().lay_out_notes(text, s, px);
     let l = sheet.layout(text, px);
     let page = l.page.scaled(s);
+    let p = &match sheet.nav {
+        Nav::List(_) => {
+            let (u, (ox, oy), (w, h)) = (sheet.units(), sheet.origin, sheet.shown());
+            let client = Rect::new(ox, oy, u.len(w), u.len(h)).scaled(s);
+            draw_dialog_band(c, p, client, page.bottom())
+        }
+        Nav::Tabs => *p,
+    };
     draw_page(c, p, page);
     let nav_text = text.dialog(sheet.font);
     match (&sheet.nav, &l.list) {

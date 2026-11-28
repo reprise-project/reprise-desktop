@@ -396,8 +396,8 @@ fn a_glass_dialog_wears_the_window_frame_with_a_lone_close_box() {
     );
     assert_eq!(
         c.get(20, f.client.y + 2),
-        glass.colors.button_face.argb(),
-        "the body is opaque button face"
+        glass.colors.window.argb(),
+        "the body's content is the opaque window colour"
     );
 }
 

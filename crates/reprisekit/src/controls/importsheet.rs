@@ -277,6 +277,8 @@ impl Sheet {
         }
         let focus = self.form.focus().map(|i| self.form.items[i].id);
         self.form = Form::new(items);
+        let band_y = BUTTON_Y - form::BAND_ABOVE;
+        self.form.band = Some(Rect::new(0, band_y, CLIENT.0, CLIENT.1 - band_y));
         self.form.set_combo(SOURCE, self.source);
         match focus {
             Some(id) if self.form.can_focus(id) => self.form.focus_id(id),
@@ -451,7 +453,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, s: &Sheet, px: u32) 
     form::draw(c, text, p, &s.form, true, px);
     let cm = p.look.controls_at_100().grown(p.text);
     let lay = listview::layout(&s.list, cm.text.rect(LIST), &cm);
-    listview::draw(c, text, p, &s.list, &lay, None, px);
+    listview::draw(c, text, &s.form.on_content(p), &s.list, &lay, None, px);
     form::draw_popups(c, text, p, &s.form, px);
 }
 

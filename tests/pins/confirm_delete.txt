@@ -14,11 +14,11 @@ blue icons @1 3207bd25c76334ff
 blue icons @2 c0153e6c8c6a205a
 blue icons and files @1 7e8757cfdf3d22b2
 blue icons and files @2 eaad4ebdf3e2bdbc
-glass computer @1 ad5039e21e02bf17
-glass computer @2 d54196a726c5469c
-glass documents @1 addd45b84b70c18e
-glass documents @2 aa5a1c2a53d7ef18
-glass icons @1 64d453d1ca64b778
-glass icons @2 958a548f64eb085a
-glass icons and files @1 b552a91978335ee2
-glass icons and files @2 75b8c8df03a9f7b6
+glass computer @1 8c30708bb77bd7df
+glass computer @2 f3c26915931855e7
+glass documents @1 5a0b1e15a6cad3ba
+glass documents @2 8a1279ee711493eb
+glass icons @1 ee45c85559dc170b
+glass icons @2 f9ec47c4a1a84052
+glass icons and files @1 69f8b28df3723ab1
+glass icons and files @2 4cce157737842bc6

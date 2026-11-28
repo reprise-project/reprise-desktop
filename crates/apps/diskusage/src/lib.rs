@@ -492,7 +492,8 @@ impl DiskUsage {
         }
         self.cleanups += 1;
         let post = poster.clone();
-        let c = Cleanup::new(places.clone(), self.cleanups);
+        let banded = reprisekit::look::widgets::dialog_banded(&repriseapp::start_forms().paint());
+        let c = Cleanup::new(places.clone(), self.cleanups, banded);
         cleanup::count(places, self.cleanups, c.stop.clone(), move |m| post.post(m));
         self.cleanup = Some(c);
         Reply::redraw_all()
@@ -948,7 +949,7 @@ impl App for DiskUsage {
             out.push(repriseapp::Child {
                 id: CLEANUP,
                 title: tr!("cleanup-title"),
-                size: forms.text.size(cleanup::client(c.parts.len())),
+                size: forms.text.size(cleanup::client(c.parts.len(), c.banded)),
                 fixed: true,
                 modal: true,
             });

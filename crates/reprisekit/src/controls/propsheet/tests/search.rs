@@ -163,11 +163,15 @@ fn the_search_field_draws_in_every_look() {
                     }
                 }
                 let list = l.list.unwrap().frame.scaled(sc);
+                let ground = match crate::look::widgets::dialog_banded(&theme.paint()) {
+                    true => theme.colors.window,
+                    false => theme.colors.button_face,
+                };
                 for y in f.bottom()..list.y {
                     for x in f.x..f.right() {
                         assert_eq!(
                             c.get(x, y),
-                            theme.colors.button_face.argb(),
+                            ground.argb(),
                             "{i:?} x{sc}: the gap at ({x}, {y})"
                         );
                     }

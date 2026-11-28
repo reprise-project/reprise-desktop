@@ -517,7 +517,7 @@ fn the_confirm_box_names_each_runtime_flatpak_would_remove() {
         flatpak: Some("/bin/false".into()),
         ..cleanup_places(t.path())
     };
-    let mut c = Cleanup::new(places, 1);
+    let mut c = Cleanup::new(places, 1, false);
     for p in [Part::RecycleBin, Part::Thumbnails, Part::Caches] {
         c.found(
             p,
@@ -572,24 +572,25 @@ fn drawn() -> Vec<(reprisekit::interface::Interface, Canvas, Canvas)> {
         coredumpctl: Some("/usr/bin/coredumpctl".into()),
         ..cleanup_places(t.path())
     };
-    let mut box_ = Cleanup::new(places, 1);
     let found = |size: u64, removable: bool| Found {
         size,
         removable,
         folder: None,
         items: Vec::new(),
     };
-    box_.found(Part::RecycleBin, found(48 << 20, true));
-    box_.found(Part::Thumbnails, found(12 << 20, true));
-    box_.found(Part::Caches, found(1536 << 20, true));
-    box_.found(Part::Coredumps, found(300 << 20, false));
-    box_.found(Part::Flatpak, found(0, true));
-    let size = cleanup::client(box_.parts.len());
-    d.cleanup = Some(box_);
     [Interface::Classic, Interface::Blue, Interface::Glass]
         .into_iter()
         .map(|i| {
             let ctx = test_ctx(reprisekit::interfaces::theme_for(i));
+            let banded = reprisekit::look::widgets::dialog_banded(&ctx.forms().paint());
+            let mut box_ = Cleanup::new(places.clone(), 1, banded);
+            box_.found(Part::RecycleBin, found(48 << 20, true));
+            box_.found(Part::Thumbnails, found(12 << 20, true));
+            box_.found(Part::Caches, found(1536 << 20, true));
+            box_.found(Part::Coredumps, found(300 << 20, false));
+            box_.found(Part::Flatpak, found(0, true));
+            let size = cleanup::client(box_.parts.len(), banded);
+            d.cleanup = Some(box_);
             let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
             d.draw_main(&mut c, &ctx);
             let mut b = Canvas::new(size.0 as u32, size.1 as u32);

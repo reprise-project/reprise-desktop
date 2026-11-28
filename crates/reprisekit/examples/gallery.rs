@@ -109,7 +109,9 @@ use dialogs::{
     render_label_ellipsis, render_location_prompt, render_monitors, render_print_dialogs,
     render_print_preview, render_stats_panel, render_windowed_dialog,
 };
-use glass::{render_glass, render_glass_dark, render_glass_navrow, render_glass_scale2};
+use glass::{
+    render_glass, render_glass_dark, render_glass_dialogs, render_glass_navrow, render_glass_scale2,
+};
 use glass_shell::{
     render_glass_preview, render_glass_switcher, render_onyx_preview, render_onyx_streaks,
 };
@@ -425,6 +427,10 @@ fn write_scale(n: i32) {
     write_preview(
         || render_glass_launcher_dark(n.max(1)),
         &format!("reprisekit-gallery-glass-launcher-dark@{}.png", n.max(1)),
+    );
+    write_preview(
+        || render_glass_dialogs(n.max(1)),
+        &format!("reprisekit-gallery-glass-dialogs@{}.png", n.max(1)),
     );
     write_preview(
         || render_balloon_pictures(n.max(1)),
@@ -788,6 +794,10 @@ fn write_pages(with_blue: bool, names: &[Option<&str>]) {
         write_preview(
             || glass_caption::render_glass_bare_captions(1),
             "reprisekit-gallery-glass-bare-captions.png",
+        );
+        write_preview(
+            || render_glass_dialogs(1),
+            "reprisekit-gallery-glass-dialogs.png",
         );
         write_preview(render_show_desktop, "reprisekit-gallery-show-desktop.png");
         write_preview(render_taskbar_top, "reprisekit-gallery-taskbar-top.png");

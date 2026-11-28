@@ -132,6 +132,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
     form.measure_lists(c, text, px, s);
     form.lay_out_notes(text, s, px);
     form.rendered.ellipsized.borrow_mut().clear();
+    let p = &form.draw_band(c, p);
     let cm = form.controls();
     let grow = p.text;
     let text = text.dialog(form.font);
@@ -218,6 +219,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
                 let lr = text.ink_box(lr, label, false, px, c.scale());
                 draw_group_box(c, text, p, r, lr, label, px);
             }
+            Control::Separator if form.under_rule(p, placed) => {}
             Control::Separator => c.etched_divider_t(r.x, r.right() - s, r.y, cs, s),
             Control::Rule => c.fill_rect(r, cs.button_shadow),
             Control::Blank => p.fill_back(c, r),

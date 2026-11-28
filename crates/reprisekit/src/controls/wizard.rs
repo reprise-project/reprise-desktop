@@ -16,6 +16,7 @@ use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::{BUTTON_H, BUTTON_W};
 use crate::controls::form::{self, Control, Form, Item};
 use crate::look::Paint;
+use crate::look::widgets::{dialog_banded, draw_dialog_band};
 use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer};
 use crate::theme::Color;
@@ -148,12 +149,22 @@ impl Wizard {
     }
 }
 
-pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, w: &Wizard, cues: bool, px: u32) {
+/// The page, its header or panel and the buttons; returns the paint a host draws more of the
+/// page with, whose backdrop is the content under a look with a button band.
+pub fn draw<'a>(
+    c: &mut Canvas,
+    text: &TextRenderer,
+    p: &Paint<'a>,
+    w: &Wizard,
+    cues: bool,
+    px: u32,
+) -> Paint<'a> {
     let Paint { cs, s, text: u, .. } = *p;
     let len = |v: i32| u.len(v) * s;
     let cw = len(CLIENT.0);
     let rule_y = len(RULE_Y);
     c.fill_rect(c.bounds(), cs.button_face);
+    let banded = draw_dialog_band(c, p, Rect::new(0, 0, cw, len(CLIENT.1)), rule_y);
     match &w.style {
         Style::Exterior { title } => {
             let panel_w = len(PANEL_W);
@@ -190,8 +201,11 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, w: &Wizard, cues: bo
             c.etched_hline_t(0, cw, header_h, cs, s);
         }
     }
-    c.etched_hline_t(0, cw, rule_y, cs, s);
-    form::draw(c, text, p, &w.form, cues, px);
+    if !dialog_banded(p) {
+        c.etched_hline_t(0, cw, rule_y, cs, s);
+    }
+    form::draw(c, text, &banded, &w.form, cues, px);
+    banded
 }
 
 /// An interior page's title and subtitle rects at the text size `u`.

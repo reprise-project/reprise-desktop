@@ -4,7 +4,7 @@
 use reprisefs::cleanup::{Found, Part, Places};
 use reprisefs::props::short_size;
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
-use reprisekit::controls::form::{Form, Item};
+use reprisekit::controls::form::{BAND_ABOVE, Form, Item};
 use reprisekit::raster::Rect;
 use reprisekit::theme::TextUnits;
 use reprisekit::tr;
@@ -86,15 +86,19 @@ fn about(p: Part) -> String {
     }
 }
 
-/// The box's client size for `parts` rows, at 100% text.
-pub fn client(parts: usize) -> (i32, i32) {
+/// The box's client size for `parts` rows, at 100% text; a `banded` box (under a look with a
+/// button band) holds its buttons [`BAND_ABOVE`] lower, under the band's rule.
+pub fn client(parts: usize, banded: bool) -> (i32, i32) {
     let group_h = 24 + ROW_H * parts as i32;
     let about_y = GROUP_Y + group_h + 30;
-    (CLIENT_W, about_y + ABOUT_H + 8 + BUTTON_H + 8)
+    let room = if banded { BAND_ABOVE } else { 0 };
+    (CLIENT_W, about_y + ABOUT_H + 8 + room + BUTTON_H + 8)
 }
 
 pub struct Cleanup {
     pub form: Form,
+    /// Laid out for a look with a button band ([`client`]).
+    pub banded: bool,
     pub places: Places,
     /// The parts offered, each with its count once it is in.
     pub parts: Vec<(Part, Option<Found>)>,
@@ -117,10 +121,10 @@ impl Drop for Cleanup {
 }
 
 impl Cleanup {
-    pub fn new(places: Places, generation: u64) -> Cleanup {
+    pub fn new(places: Places, generation: u64, banded: bool) -> Cleanup {
         let parts: Vec<(Part, Option<Found>)> =
             places.parts().into_iter().map(|p| (p, None)).collect();
-        let (w, h) = client(parts.len());
+        let (w, h) = client(parts.len(), banded);
         let inner = CLIENT_W - 2 * MARGIN;
         let group_h = 24 + ROW_H * parts.len() as i32;
         let mut items = vec![
@@ -175,8 +179,12 @@ impl Cleanup {
             false,
         ));
         let described = parts.first().map_or(Part::RecycleBin, |(p, _)| *p);
+        let mut form = Form::new(items);
+        let band_y = by - BAND_ABOVE;
+        form.band = Some(Rect::new(0, band_y, w, h - band_y));
         let mut c = Cleanup {
-            form: Form::new(items),
+            form,
+            banded,
             places,
             parts,
             generation,

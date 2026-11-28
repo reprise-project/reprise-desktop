@@ -471,10 +471,11 @@ fn a_list_sheet_draws_in_every_look() {
             (t.y..t.bottom()).any(|y| (t.x..t.x + 60).any(|x| c.get(x, y) == ink)),
             "{i:?}: the title in the group label ink"
         );
-        assert_eq!(
-            c.get(t.right() - 5, t.y + 8),
-            theme.colors.button_face.argb()
-        );
+        let ground = match crate::look::widgets::dialog_banded(&p) {
+            true => theme.colors.window,
+            false => theme.colors.button_face,
+        };
+        assert_eq!(c.get(t.right() - 5, t.y + 8), ground.argb());
         let mut bare = Canvas::new(544, 424);
         bare.fill_rect(bare.bounds(), theme.colors.button_face);
         draw_page(&mut bare, &p, l.page);

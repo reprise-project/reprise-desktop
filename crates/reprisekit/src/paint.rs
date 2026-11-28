@@ -98,13 +98,15 @@ impl std::fmt::Debug for Look {
     }
 }
 
-/// What sits behind a control: the dialog face, or a property sheet's
-/// page drawn into the given rect (the one [`crate::look::widgets::draw_page`] got).
+/// What sits behind a control: the dialog face, a property sheet's
+/// page drawn into the given rect (the one [`crate::look::widgets::draw_page`] got), or the
+/// window colour across a dialog's content above its button band.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Backdrop {
     #[default]
     Face,
     Page(Rect),
+    Content(Rect),
 }
 
 /// What a widget or control needs to paint: the colours, the look, the
@@ -145,6 +147,13 @@ impl<'a> Paint<'a> {
         }
     }
 
+    pub fn on_content(&self, content: Rect) -> Paint<'a> {
+        Paint {
+            back: Backdrop::Content(content),
+            ..*self
+        }
+    }
+
     /// The multiple a small control drawn with this paint grows by
     /// ([`crate::theme::TextUnits::small`]).
     pub fn small_k(&self) -> i32 {
@@ -181,16 +190,21 @@ impl<'a> Paint<'a> {
     }
 
     /// Fill `r` with what sits behind a control there: the face, and over
-    /// it the page clipped to `r` when a styled page is under it. Outside
-    /// the page, and under a look without its own page, this is the face.
+    /// it the page clipped to `r` when a styled page is under it, or the window colour where
+    /// `r` meets a dialog's content. Elsewhere, and under a look without its own page, this is
+    /// the face.
     pub fn fill_back(&self, c: &mut Canvas, r: Rect) {
         c.fill_rect(r, self.cs.button_face);
-        if let Backdrop::Page(page) = self.back
-            && let Some(st) = self.look.style()
-        {
-            c.with_clip(r, |c| {
-                st.draw_page(c, page, self.s);
-            });
+        match self.back {
+            Backdrop::Page(page) => {
+                if let Some(st) = self.look.style() {
+                    c.with_clip(r, |c| {
+                        st.draw_page(c, page, self.s);
+                    });
+                }
+            }
+            Backdrop::Content(content) => c.fill_rect(r.intersect(&content), self.cs.window),
+            Backdrop::Face => {}
         }
     }
 }

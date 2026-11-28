@@ -918,6 +918,39 @@ pub fn draw_page(c: &mut Canvas, p: &Paint, page: Rect) {
     classic::widgets::draw_page(c, p, page)
 }
 
+/// Whether `p`'s look splits a dialog into content over a button band ([`draw_dialog_band`]).
+pub fn dialog_banded(p: &Paint) -> bool {
+    p.look.style().is_some_and(|st| st.dialog_band.is_some())
+}
+
+/// A dialog's `client` (device px) split at row `band_y` under a look with a button band: the
+/// content above in the window colour, the rule on row `band_y`, and below it the face the host
+/// filled. Returns the paint the dialog's controls draw with, whose backdrop is the content;
+/// under a look without a band this draws nothing and returns `p`.
+pub fn draw_dialog_band<'a>(c: &mut Canvas, p: &Paint<'a>, client: Rect, band_y: i32) -> Paint<'a> {
+    let Some(rule) = p.look.style().and_then(|st| st.dialog_band) else {
+        return *p;
+    };
+    let content = Rect::new(client.x, client.y, client.width, band_y - client.y);
+    c.fill_rect(content, p.cs.window);
+    c.fill_rect(Rect::new(client.x, band_y, client.width, p.s), rule);
+    p.on_content(content)
+}
+
+/// The paint [`draw_dialog_band`] returns, without drawing: for a control redrawn alone over
+/// the content.
+pub fn on_dialog_content<'a>(p: &Paint<'a>, client: Rect, band_y: i32) -> Paint<'a> {
+    match dialog_banded(p) {
+        true => p.on_content(Rect::new(
+            client.x,
+            client.y,
+            client.width,
+            band_y - client.y,
+        )),
+        false => *p,
+    }
+}
+
 pub fn draw_progress(c: &mut Canvas, p: &Paint, r: Rect, fraction: f64, enabled: bool) {
     if let Some(st) = p.look.style()
         && styled::progress::draw_progress(st, c, p, r, fraction, enabled)

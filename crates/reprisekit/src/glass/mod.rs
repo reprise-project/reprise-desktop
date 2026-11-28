@@ -655,6 +655,7 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
         .with_smooth_progress()
         .with_track_marks(track_marks(s.mode))
         .with_page(page::inks(s.mode))
+        .with_dialog_band(band_rule(s.mode))
         .with_drop_list(fields::drop_list(s.mode))
         .with_menu(menus::look(s.mode, fields::drop_list(s.mode).shadow))
         .with_options_menu(menus::options_look(s.mode))
@@ -888,6 +889,17 @@ pub const TRACK_MARKS: TrackMarks = TrackMarks {
 
 /// The dialog and sheet face.
 pub const DIALOG_FACE: Color = Color::rgb(0xEF, 0xEE, 0xEF);
+
+/// The rule over a dialog's button band: a shade under the face.
+pub const BAND_RULE: Color = Color::rgb(0xDF, 0xDF, 0xDF);
+
+/// [`BAND_RULE`] in `mode`, remapped when dark like the face it tops.
+fn band_rule(mode: Mode) -> Color {
+    match mode {
+        Mode::Light => BAND_RULE,
+        Mode::Dark => dark::remap_color(BAND_RULE),
+    }
+}
 
 /// A greyed check box's, radio's, edit's or combo's text: inked once,
 /// flat, in 6B6B6B, with no white copy under it. A greyed static label
