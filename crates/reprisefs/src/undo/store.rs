@@ -677,6 +677,11 @@ impl Out {
                 self.path(p);
                 self.landed(*landed);
             }
+            Undoable::Extracted(p, landed) => {
+                self.field(b"extracted");
+                self.path(p);
+                self.landed(Some(*landed));
+            }
             Undoable::New(p, id) => {
                 self.field(b"new");
                 self.path(p);
@@ -772,6 +777,7 @@ impl<'b> In<'_, 'b> {
                 })
             }
             b"copied" => Undoable::Copied(self.path()?, self.landed()?),
+            b"extracted" => Undoable::Extracted(self.path()?, self.landed()??),
             b"new" => Undoable::New(self.path()?, self.id()?),
             b"batch" if depth < MAX_NESTING => Undoable::Batch(
                 (0..self.num::<usize>()?)
@@ -895,6 +901,13 @@ mod tests {
                     }),
                 ),
                 Undoable::New("/a/n".into(), None),
+                Undoable::Extracted(
+                    "/a/e".into(),
+                    Landed {
+                        id: (3, 4),
+                        contents: 5,
+                    },
+                ),
             ]),
         ];
         for u in entries.clone() {

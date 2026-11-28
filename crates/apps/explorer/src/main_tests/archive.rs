@@ -113,6 +113,61 @@ fn extract_all_picks_a_folder_and_shows_the_archives_folder_made_in_it() {
 }
 
 #[test]
+fn undo_after_extract_all_takes_back_the_folder_it_made_and_nothing_else() {
+    let (dir, zip) = pack();
+    let to = dir.path().join("to");
+    std::fs::create_dir(&to).expect("mkdir");
+    std::fs::write(to.join("kept.txt"), "kept").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.extract_into(vec![zip.clone()], to.clone(), &ctx);
+    ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
+    assert!(to.join("pack/docs/a.txt").is_file());
+    wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_some());
+    assert_eq!(ex.undo, Some("Extract"));
+
+    ex.undo_last(&mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(
+        !to.join("pack").exists(),
+        "Undo takes the extracted folder back"
+    );
+    assert_eq!(
+        std::fs::read_to_string(to.join("kept.txt")).expect("kept"),
+        "kept"
+    );
+    assert!(zip.is_file(), "the archive stays");
+}
+
+#[test]
+fn a_merged_extract_here_leaves_undo_nothing_from_before_it_to_reach() {
+    let (dir, zip) = pack();
+    let made = dir.path().join("made");
+    std::fs::create_dir(&made).expect("mkdir");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let entry = reprisefs::undo::Undoable::New(made.clone(), reprisefs::undo::file_id(&made));
+    ex.record_undos(&ctx, move |u| u.push(entry));
+    wake_until(&mut ex, &mut ctx, |ex| ex.undo == Some("New"));
+
+    ex.select_paths(std::slice::from_ref(&zip));
+    ex.extract(true, &mut ctx);
+    ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
+    assert!(
+        dir.path().join("top.txt").is_file(),
+        "merged into the folder"
+    );
+    wake_until(&mut ex, &mut ctx, |ex| ex.undo_edits_pending == 0);
+    assert_eq!(ex.undo, None);
+    ex.undo_last(&mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(
+        made.is_dir(),
+        "the entry from before the extraction is gone"
+    );
+}
+
+#[test]
 fn a_program_in_a_compressed_folder_is_not_opened_and_says_to_extract_first() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let d = dir.path();

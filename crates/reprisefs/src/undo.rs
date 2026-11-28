@@ -36,6 +36,9 @@ pub enum Undoable {
     /// it, a copied folder with everything in it, and refuses one changed since or one whose
     /// landing could not be read (`None`).
     Copied(PathBuf, Option<Landed>),
+    /// A folder an archive came out into, as it landed. Undoing it trashes it with everything in
+    /// it, and refuses one changed since.
+    Extracted(PathBuf, Landed),
     /// A New Folder or New Text Document, with its [`file_id`] when it was made. Undoing it
     /// trashes a file and removes a folder only while it is empty, and refuses a different item
     /// that took the path since.
@@ -50,6 +53,7 @@ impl Undoable {
             Undoable::Rename { .. } => "Undo Rename",
             Undoable::Trash(_) => "Undo Delete",
             Undoable::Copied(..) => "Undo Copy",
+            Undoable::Extracted(..) => "Undo Extract",
             Undoable::New(..) => "Undo New",
             Undoable::Batch(items) => return items.last()?.label(),
         })
@@ -73,7 +77,7 @@ impl Undoable {
         match self {
             Undoable::Move { from, .. } | Undoable::Rename { from, .. } => vec![from],
             Undoable::Trash(t) => vec![&t.original],
-            Undoable::Copied(..) | Undoable::New(..) => Vec::new(),
+            Undoable::Copied(..) | Undoable::Extracted(..) | Undoable::New(..) => Vec::new(),
             Undoable::Batch(items) => items.iter().flat_map(Undoable::restores).collect(),
         }
     }
@@ -84,7 +88,7 @@ impl Undoable {
         let paths: Vec<&Path> = match self {
             Undoable::Move { from, to, .. } | Undoable::Rename { from, to, .. } => vec![from, to],
             Undoable::Trash(t) => vec![&t.original],
-            Undoable::Copied(p, _) | Undoable::New(p, _) => vec![p],
+            Undoable::Copied(p, _) | Undoable::Extracted(p, _) | Undoable::New(p, _) => vec![p],
             Undoable::Batch(items) => {
                 items.iter().for_each(|i| i.dirs(out));
                 return;
@@ -169,18 +173,17 @@ impl Undoable {
                 trash::restore(&now)
             }
             Undoable::Copied(path, landed) => {
-                let name = crate::bincap::label(path);
                 let Some(l) = landed else {
+                    let name = crate::bincap::label(path);
                     return Err(io::Error::other(format!(
                         "'{name}' could not be read when it was copied, so it may have changed since"
                     )));
                 };
-                same_item(path, Some(l.id))?;
-                if contents(path)? != l.contents {
-                    return Err(io::Error::other(format!(
-                        "'{name}' has changed since it was copied"
-                    )));
-                }
+                unchanged(path, l, "copied")?;
+                trash_in(path, crate::ops::erase)
+            }
+            Undoable::Extracted(path, l) => {
+                unchanged(path, l, "extracted")?;
                 trash_in(path, crate::ops::erase)
             }
             // A folder goes only while empty and a file goes to the trash,
@@ -385,6 +388,19 @@ fn replaced(path: &Path) -> io::Error {
 pub struct Landed {
     pub id: FileId,
     pub contents: u64,
+}
+
+/// Refuses `path` unless it is the item that landed as `l` and nothing in it changed since it
+/// was `done` ("copied", "extracted").
+fn unchanged(path: &Path, l: &Landed, done: &str) -> io::Result<()> {
+    same_item(path, Some(l.id))?;
+    if contents(path)? != l.contents {
+        let name = crate::bincap::label(path);
+        return Err(io::Error::other(format!(
+            "'{name}' has changed since it was {done}"
+        )));
+    }
+    Ok(())
 }
 
 /// `path`'s [`Landed`], for a folder read through everything in it; None when any of it cannot

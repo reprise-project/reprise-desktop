@@ -214,6 +214,7 @@ impl ArchiveJob {
                 Ok(()) => Some(ArchiveEvent::Landed {
                     index: 0,
                     into: zip.clone(),
+                    undo: extract::ForUndo::Nothing,
                 }),
                 Err(Unwritten::Cancelled) => None,
                 Err(e) => Some(ArchiveEvent::Failed {
