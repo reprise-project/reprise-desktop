@@ -1,6 +1,7 @@
 //! The session's one undo history: every Explorer window, the desktop and Explorer's file jobs
 //! push to it and undo from it, so Undo anywhere reverses the most recent file operation done
-//! anywhere.
+//! anywhere. The runtime directory can outlive a session, so the compositor removes the history
+//! when a new session starts ([`SharedUndo::forget`]).
 //!
 //! It is the file `$XDG_RUNTIME_DIR/reprise-undo`, holding the newest [`super::CAP`] entries that
 //! fit in [`MAX_SIZE`] and rewritten whole through a rename under an exclusive lock on
@@ -216,6 +217,25 @@ impl SharedUndo {
             if let Some(file) = &self.file {
                 self.retry(UndoStack::clear, hold_for_clear(file));
             }
+        }
+    }
+
+    /// Removes the history file, as a new session starts: the next push begins a history of its
+    /// own, which no undo taken from the old one reaches.
+    pub fn forget(&self) {
+        let Some(file) = &self.file else {
+            *self.seen() = Seen::default();
+            return;
+        };
+        let removed =
+            hold(&beside(file, ".lock"), Some(PATIENCE)).and_then(
+                |_lock| match std::fs::remove_file(file) {
+                    Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+                    _ => Ok(()),
+                },
+            );
+        if let Err(e) = removed {
+            self.warn("kept it", &e);
         }
     }
 
@@ -886,6 +906,21 @@ mod tests {
         assert_eq!(path_of(&b.take().unwrap().0), Path::new("/newer"));
         let (undo, _) = b.take_entry(left).expect("ids hold across windows");
         assert_eq!(path_of(&undo), Path::new("/x"));
+    }
+
+    #[test]
+    fn a_new_session_offers_no_undo_from_the_one_before() {
+        let (_t, old, new) = two_windows();
+        old.push(Undoable::Copied("/x".into(), None));
+        let (undo, running) = old.take().unwrap();
+        old.push(Undoable::New("/y".into(), None));
+        assert_eq!(new.label(), Some("Undo New"));
+        new.forget();
+        assert_eq!(new.label(), None);
+        assert!(new.take().is_none(), "nothing to undo");
+        assert_eq!(old.put_back(undo, running, 0, None), None);
+        new.push(Undoable::Copied("/z".into(), None));
+        assert_eq!(paths(&new.seen().stack), [PathBuf::from("/z")]);
     }
 
     #[test]
