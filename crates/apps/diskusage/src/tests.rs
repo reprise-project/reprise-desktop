@@ -615,10 +615,11 @@ fn the_window_and_clean_up_sit_on_their_pixels_in_every_look() {
     reprisekit::pins::check_file(&dir.join("cleanup.txt"), &boxes);
 }
 
-/// The list fetches its icons at 16 px at 100% text and 32 px at 200%, and draws them whole.
-/// Files only: a folder counts its own blocks, which differ from one file system to another.
+/// The list fetches its icons at 16 px at 100% text and 32 px at 200%, and draws them whole: two
+/// documents in the theme's icon, notes.txt in Reprise's lined page. Files only: a folder counts its own blocks, which differ from one file system to another.
 #[test]
 fn the_list_icons_grow_with_the_text() {
+    use reprisekit::art::icons::{TEXT_16, TEXT_32};
     use reprisekit::theme::Color;
     const MARK: Color = Color::rgb(1, 2, 3);
     reprisekit::pins::fonts();
@@ -652,8 +653,18 @@ fn the_list_icons_grow_with_the_text() {
             .count();
         assert_eq!(
             marked,
-            3 * (px * px) as usize,
-            "three {px} px icons at {pct}%"
+            2 * (px * px) as usize,
+            "two {px} px documents at {pct}%"
+        );
+        let rows = &d.list.view.rows;
+        let notes = rows.lines.iter().position(|l| l.name == "notes.txt");
+        let page = [TEXT_16.canvas(), TEXT_32.canvas()]
+            .into_iter()
+            .find(|c| c.width == px as u32);
+        assert_eq!(
+            rows.icon(notes.unwrap()).cloned(),
+            page,
+            "the {px} px lined page"
         );
         pins.push((format!("text {pct}"), fnv(&c)));
     }
@@ -699,7 +710,12 @@ fn a_file_wears_its_types_icon() {
     };
     assert_eq!(worn("photos.zip"), Some("package-x-generic"));
     assert_eq!(worn("song.mp3"), Some("audio-x-generic"));
-    assert_eq!(worn("notes.txt"), Some("text-x-generic"));
+    let notes = rows.lines.iter().position(|l| l.name == "notes.txt");
+    assert_eq!(
+        rows.icon(notes.unwrap()).cloned(),
+        Some(reprisekit::art::icons::TEXT_16.canvas()),
+        "a text file wears the lined page the theme lacks"
+    );
     assert_eq!(
         worn("README"),
         Some("text-x-generic"),
