@@ -1,5 +1,6 @@
 //! The note a view shows in place of its items, such as a compressed folder that wants its
-//! password: a line of text centred at the top of the cells' area, a push button under it.
+//! password: a line of text centred at the top of the cells' area, a push button under it when
+//! the note has one.
 
 use super::{Layout, ShellView, cells_area};
 use crate::access::{self, Tree, accesskit};
@@ -18,7 +19,8 @@ const GAP: i32 = 8;
 const BUTTON_PAD: i32 = 8;
 
 /// What a view says in place of its items, and the label of the button under it (`&` marks
-/// its access key). The host tracks `button`'s pointer and acts on its release.
+/// its access key; empty for no button). The host tracks `button`'s pointer and acts on its
+/// release.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Note {
     pub text: String,
@@ -27,7 +29,7 @@ pub struct Note {
 }
 
 /// The note's text and button rects in `lay`, in logical px, the font `px` at scale 1; None
-/// without a note.
+/// without a note. A note without a button has an empty button rect under its text.
 pub fn note_rects(sv: &ShellView, lay: &Layout, text: &TextRenderer, px: u32) -> Option<[Rect; 2]> {
     let note = sv.note.as_ref()?;
     let area = cells_area(sv, lay);
@@ -38,7 +40,10 @@ pub fn note_rects(sv: &ShellView, lay: &Layout, text: &TextRenderer, px: u32) ->
     let line = text.ink_box(line, &note.text, false, px, 1);
     let ink = text.measure(&split_mnemonic(&note.label).0, false, px);
     let bw = u.len(BUTTON_W).max(ink + 2 * u.len(BUTTON_PAD));
-    let button = centred(bw, line.bottom() + u.len(GAP), u.len(BUTTON_H));
+    let button = match note.label.is_empty() {
+        true => Rect::new(line.x, line.bottom(), 0, 0),
+        false => centred(bw, line.bottom() + u.len(GAP), u.len(BUTTON_H)),
+    };
     Some([line, button])
 }
 
@@ -73,6 +78,9 @@ pub(super) fn draw(
     c.with_clip(cells_area(sv, lay).scaled(s), |c| {
         let ink = p.cs.window_text;
         widgets::draw_label(c, text, p, line.scaled(s), &shown, ink, Align::Center, px);
+        if note.label.is_empty() {
+            return;
+        }
         let (r, ptr) = (button.scaled(s), note.button.of(()));
         widgets::draw_button(c, text, p, r, &note.label, false, ptr, true, focus, px);
     });
@@ -91,6 +99,9 @@ pub(super) fn access(
         return;
     };
     tree.push(list, "note", access::static_text(line, &note.text, true));
+    if note.label.is_empty() {
+        return;
+    }
     tree.push(
         list,
         "note-button",

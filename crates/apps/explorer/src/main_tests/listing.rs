@@ -548,3 +548,232 @@ fn a_folder_made_in_the_shown_folder_gives_its_tree_node_a_plus() {
     std::fs::remove_dir(sub.join("made")).expect("rmdir");
     wake_until(&mut ex, &mut ctx, |ex| plus(ex) == Some(false));
 }
+
+#[test]
+fn narrowing_keeps_matching_names_in_any_case_and_the_groups_still_holding_one() {
+    let listed = Listed {
+        items: ["Disk", "Floppy", "report", "Reports"]
+            .map(|n| item(n, false, 0, "File", None))
+            .into(),
+        groups: vec![("Drives".into(), 0), ("Files".into(), 2)],
+        drives: Vec::new(),
+        error: None,
+        zip_writes: false,
+        extract_to: None,
+    };
+    let mut narrow = search::Narrow::default();
+    narrow.applied = "REP".into();
+    let whole = crate::Read {
+        place: Place::Computer,
+        listed,
+        icons: Default::default(),
+        sizes: [16, 32, 48],
+        tree: Vec::new(),
+        templates: None,
+    };
+    let (kept, _) = narrow.view(&whole, None);
+    let names: Vec<_> = kept.items.iter().map(|it| it.name.as_str()).collect();
+    assert_eq!(names, ["report", "Reports"]);
+    assert_eq!(kept.groups, [("Files".to_string(), 0)]);
+}
+
+/// Typing in the Search field narrows the folder once the text holds still, a re-listing keeps
+/// the narrowing, Escape shows the whole folder at once and a navigation empties the field.
+#[test]
+fn the_search_field_narrows_the_folder_as_it_is_typed_in() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for name in ["report.txt", "other.txt"] {
+        std::fs::write(dir.path().join(name), "x").expect("write");
+    }
+    std::fs::create_dir(dir.path().join("Reports")).expect("mkdir");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let names = |ex: &Explorer| {
+        let mut n: Vec<_> = ex.items.iter().map(|it| it.name.clone()).collect();
+        n.sort();
+        n
+    };
+    let t0 = std::time::Instant::now();
+    ex.search_focus();
+    ex.search_field
+        .key(reprisekit::textedit::EditKey::Insert("rep".into()));
+
+    let (_, ticks) = ex.follow_search_text(t0, &mut ctx);
+    assert!(ticks, "a tick is asked for while the text waits");
+    let (_, ticks) = ex.follow_search_text(t0 + search::NARROW_AFTER / 2, &mut ctx);
+    assert!(ticks && ex.items.len() == 3, "the folder waits");
+    let (reply, ticks) = ex.follow_search_text(t0 + search::NARROW_AFTER, &mut ctx);
+    assert!(reply.redraw && !ticks);
+    assert_eq!(names(&ex), ["Reports", "report.txt"]);
+
+    std::fs::write(dir.path().join("report2.txt"), "x").expect("write");
+    ex.refresh(&mut ctx);
+    assert_eq!(names(&ex), ["Reports", "report.txt", "report2.txt"]);
+
+    press(&mut ex, keysym::ESCAPE, &mut ctx);
+    assert_eq!(ex.search_field.text(), "");
+    ex.follow_search_text(t0 + search::NARROW_AFTER, &mut ctx);
+    assert_eq!(
+        ex.items.len(),
+        4,
+        "an emptied field shows the folder at once"
+    );
+
+    ex.search_field
+        .key(reprisekit::textedit::EditKey::Insert("oth".into()));
+    let t1 = t0 + 2 * search::NARROW_AFTER;
+    ex.follow_search_text(t1, &mut ctx);
+    ex.follow_search_text(t1 + search::NARROW_AFTER, &mut ctx);
+    assert_eq!(names(&ex), ["other.txt"]);
+    ex.run(
+        Command::GoTo(Place::Folder(dir.path().join("Reports"))),
+        &mut ctx,
+    );
+    assert_eq!(ex.search_field.text(), "", "a navigation empties the field");
+    assert!(ex.narrow.applied.is_empty());
+}
+
+/// The narrowed folder, its names sorted.
+fn shown(ex: &Explorer) -> Vec<String> {
+    let mut n: Vec<_> = ex.items.iter().map(|it| it.name.clone()).collect();
+    n.sort();
+    n
+}
+
+/// Types `text` into the Search field and lets it hold still.
+fn narrow_to(ex: &mut Explorer, text: &str, ctx: &mut Ctx) -> Reply {
+    ex.search_focus();
+    ex.search_field.clear();
+    ex.search_field
+        .key(reprisekit::textedit::EditKey::Insert(text.into()));
+    let t0 = std::time::Instant::now();
+    ex.follow_search_text(t0, ctx);
+    ex.follow_search_text(t0 + search::NARROW_AFTER, ctx).0
+}
+
+/// A pause narrows the listing held in memory: a file gone from the disk since stays shown, and
+/// no read is started.
+#[test]
+fn a_pause_in_typing_reads_nothing() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for name in ["report.txt", "other.txt"] {
+        std::fs::write(dir.path().join(name), "x").expect("write");
+    }
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    std::fs::remove_file(dir.path().join("report.txt")).expect("rm");
+    assert!(
+        ex.whole.is_none(),
+        "no copy of the listing is held before typing"
+    );
+
+    narrow_to(&mut ex, "rep", &mut ctx);
+    assert_eq!(shown(&ex), ["report.txt"]);
+    assert!(ex.reading.is_none() && ex.left.is_empty(), "no read is out");
+}
+
+/// While a read of the folder hangs, as on a dead mount, typing narrows the listing before it and
+/// joins or starts no other read.
+#[test]
+fn typing_while_the_folder_read_hangs_starts_no_other_read() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for name in ["report.txt", "other.txt"] {
+        std::fs::write(dir.path().join(name), "x").expect("write");
+    }
+    let mut ctx = test_ctx();
+    let place = Place::Folder(dir.path().to_path_buf());
+    let mut ex = test_explorer(place.clone(), &mut ctx);
+    let read = ex.reader(place.clone(), &ctx);
+    let (answer, gate) = std::sync::mpsc::channel::<()>();
+    ex.reading = Some(crate::Reading {
+        key: (place, ex.folders.show_hidden, ctx.icons.scale()),
+        job: repriseapp::listjob::Job::spawn(None, move || {
+            gate.recv().ok();
+            read()
+        }),
+        again: false,
+    });
+
+    for text in ["r", "re", "rep", "oth"] {
+        narrow_to(&mut ex, text, &mut ctx);
+    }
+    assert_eq!(shown(&ex), ["other.txt"]);
+    let r = ex.reading.as_ref().expect("the hung read");
+    assert!(!r.again && ex.left.is_empty(), "no read joined or left");
+    drop(answer);
+}
+
+/// New Folder in a narrowed folder takes the next name free in the whole folder, shows the new
+/// folder though it doesn't match and opens its name's edit; once the edit ends it narrows away.
+#[test]
+fn new_folder_in_a_narrowed_folder_takes_a_free_name_and_opens_its_edit() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::create_dir(dir.path().join("New Folder")).expect("mkdir");
+    std::fs::write(dir.path().join("report.txt"), "x").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    narrow_to(&mut ex, "rep", &mut ctx);
+    assert_eq!(shown(&ex), ["report.txt"]);
+
+    ex.focus = crate::Focus::View;
+    ex.run(Command::NewFolder, &mut ctx);
+    let made = dir.path().join("New Folder (2)");
+    assert!(made.is_dir(), "the next free name");
+    let i = ex.index_of(&made).expect("the new folder shows");
+    assert_eq!(ex.sv.edit.as_ref().map(|(j, _)| *j), Some(i));
+    ex.follow_search_text(std::time::Instant::now(), &mut ctx);
+    assert!(
+        ex.index_of(&made).is_some(),
+        "it stays while its edit is open"
+    );
+
+    press(&mut ex, keysym::ESCAPE, &mut ctx);
+    ex.follow_search_text(std::time::Instant::now(), &mut ctx);
+    assert_eq!(shown(&ex), ["report.txt"]);
+    ex.finish_puts(&mut ctx);
+}
+
+/// A narrowing that matches nothing says so, and an emptied field takes the note away.
+#[test]
+fn a_narrowing_that_matches_nothing_says_so() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::write(dir.path().join("report.txt"), "x").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    assert_eq!(ex.sv.note, None);
+
+    narrow_to(&mut ex, "zzz", &mut ctx);
+    assert!(ex.items.is_empty());
+    assert_eq!(
+        ex.sv.note.as_ref().map(|n| n.text.as_str()),
+        Some("No items match your search.")
+    );
+
+    narrow_to(&mut ex, "", &mut ctx);
+    assert_eq!(shown(&ex), ["report.txt"]);
+    assert_eq!(ex.sv.note, None);
+}
+
+/// A narrowing that applies while an item's name is being edited keeps that item and its edit.
+#[test]
+fn a_narrowing_keeps_the_item_whose_name_is_being_edited() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for name in ["report.txt", "other.txt"] {
+        std::fs::write(dir.path().join(name), "x").expect("write");
+    }
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.search_field
+        .key(reprisekit::textedit::EditKey::Insert("rep".into()));
+    let t0 = std::time::Instant::now();
+    ex.follow_search_text(t0, &mut ctx);
+
+    let other = dir.path().join("other.txt");
+    ex.select_paths(std::slice::from_ref(&other));
+    ex.focus = crate::Focus::View;
+    ex.run(Command::Rename, &mut ctx);
+    ex.follow_search_text(t0 + search::NARROW_AFTER, &mut ctx);
+    assert_eq!(shown(&ex), ["other.txt", "report.txt"]);
+    let i = ex.index_of(&other).expect("the edited item stays");
+    assert_eq!(ex.sv.edit.as_ref().map(|(j, _)| *j), Some(i));
+}

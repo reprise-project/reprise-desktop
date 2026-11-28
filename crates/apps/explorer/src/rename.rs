@@ -237,7 +237,7 @@ impl Explorer {
             _ => text.to_string(),
         };
         // Search results list several folders: only the item's own holds a clash.
-        let existing: Vec<String> = (self.items.iter())
+        let existing: Vec<String> = (self.all_items().iter())
             .filter(|x| x.path.parent() == it.path.parent())
             .map(|x| x.name.clone())
             .collect();

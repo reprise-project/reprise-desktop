@@ -126,7 +126,9 @@ impl Explorer {
     /// view comes up again.
     pub(crate) fn ask_zip_key_again(&mut self, ctx: &mut Ctx) -> Reply {
         match (&self.place, &self.sv.note) {
-            (Place::Archive(zip, _), Some(_)) => self.ask_zip_key(zip.clone(), ctx),
+            (Place::Archive(zip, _), Some(n)) if !n.label.is_empty() => {
+                self.ask_zip_key(zip.clone(), ctx)
+            }
             _ => Reply::none(),
         }
     }

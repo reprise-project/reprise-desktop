@@ -1,4 +1,7 @@
-//! The toolbar's Search field: [`reprisefs::search`] rooted at the folder shown runs on a listing
+//! The toolbar's Search field. As it is typed in, the folder shown narrows to the names holding
+//! its text once the text has held still [`NARROW_AFTER`]; an emptied field shows the whole
+//! folder at once. The narrowing filters the folder's last listing in memory, so typing reads
+//! nothing; an item New makes stays shown until its name's edit ends. Enter runs [`reprisefs::search`] rooted at the folder shown on a listing
 //! thread, and its results take the folder's place in the view until Escape, Back or a navigation,
 //! each of which empties the field. A refresh searches again for the same text.
 
@@ -11,13 +14,50 @@ use reprisefs::netshare::Share;
 use reprisefs::search::Query;
 use reprisekit::controls::shellview;
 use reprisekit::tr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// A folder change re-runs the search no sooner than this after the last run started.
 pub(crate) const RERUN_AFTER: Duration = Duration::from_secs(5);
+/// How long the field's text holds still before the folder narrows to it.
+pub(crate) const NARROW_AFTER: Duration = Duration::from_millis(250);
+
+/// The field's text as a narrowing of the folder shown: the view keeps the names holding
+/// `applied`, which follows the text `seen` in the field once `due` has passed, and `made`.
+#[derive(Default)]
+pub(crate) struct Narrow {
+    pub applied: String,
+    seen: String,
+    due: Option<Instant>,
+    /// An item New made, shown whatever the text until an edit of its name has opened and ended,
+    /// or the text changes.
+    made: Option<PathBuf>,
+    /// An edit of `made`'s name has opened.
+    made_edited: bool,
+}
+
+impl Narrow {
+    /// Shows the item New made at `path` whatever the text ([`Narrow::made`]).
+    pub(crate) fn hold(&mut self, path: PathBuf) {
+        (self.made, self.made_edited) = (Some(path), false);
+    }
+
+    /// The part of `whole` the view shows: the items whose names hold the text, in any case, the
+    /// item made and the one whose name is `editing`, in the groups still holding one.
+    pub(crate) fn view(&self, whole: &Read, editing: Option<&Path>) -> (Listed, ReadIcons) {
+        let text = self.applied.to_lowercase();
+        let keep: Vec<bool> = (whole.listed.items.iter())
+            .map(|it| {
+                it.name.to_lowercase().contains(&text)
+                    || self.made.as_ref() == Some(&it.path)
+                    || editing == Some(it.path.as_path())
+            })
+            .collect();
+        (whole.listed.keeping(&keep), whole.icons.keeping(&keep))
+    }
+}
 
 /// What was searched for and where.
 #[derive(Clone, Debug, PartialEq)]
@@ -184,6 +224,50 @@ pub(crate) struct Found {
 pub(crate) type Runner = fn(&Query, &AtomicBool) -> Option<Vec<PathBuf>>;
 
 impl Explorer {
+    /// Follows the field's text after an event at `now`: a change narrows the folder
+    /// [`NARROW_AFTER`] later, an emptied field at once; typing while a search runs or shows
+    /// waits for Enter. The listing's reply, and whether a tick is wanted.
+    pub(crate) fn follow_search_text(&mut self, now: Instant, ctx: &mut Ctx) -> (Reply, bool) {
+        let text = self.search_field.text().trim();
+        if text != self.narrow.seen {
+            let after = if text.is_empty() {
+                Duration::ZERO
+            } else {
+                NARROW_AFTER
+            };
+            self.narrow.seen = text.to_string();
+            self.narrow.due = (self.search.asked().is_none()).then_some(now + after);
+        }
+        if let Some(made) = self.narrow.made.as_deref() {
+            let editing = (self.sv.edit.as_ref())
+                .and_then(|(i, _)| self.items.get(*i))
+                .is_some_and(|it| it.path == made);
+            if editing {
+                self.narrow.made_edited = true;
+            } else if self.narrow.made_edited {
+                (self.narrow.made, self.narrow.made_edited) = (None, false);
+                if !self.narrow.applied.is_empty() {
+                    return (self.renarrow(ctx), self.narrow.due.is_some());
+                }
+            }
+        }
+        let Some(due) = self.narrow.due else {
+            return (Reply::none(), false);
+        };
+        // A read of a place navigated to lands first.
+        let elsewhere = (self.reading.as_ref()).is_some_and(|r| r.key.0 != self.place);
+        if now < due || elsewhere {
+            return (Reply::none(), true);
+        }
+        self.narrow.due = None;
+        if self.narrow.applied == self.narrow.seen {
+            return (Reply::none(), false);
+        }
+        self.narrow.applied = self.narrow.seen.clone();
+        (self.narrow.made, self.narrow.made_edited) = (None, false);
+        (self.renarrow(ctx), false)
+    }
+
     /// Ctrl+F and F3: the keyboard goes to the Search field, its text selected.
     pub(crate) fn search_focus(&mut self) -> Reply {
         self.focus = Focus::Search;
@@ -209,6 +293,8 @@ impl Explorer {
         else {
             return Reply::none();
         };
+        self.narrow.applied.clear();
+        self.narrow.due = None;
         if let Some(r) = self.reading.take() {
             self.leave(r);
         }

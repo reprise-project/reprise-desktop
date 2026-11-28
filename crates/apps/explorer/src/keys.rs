@@ -411,7 +411,7 @@ impl Explorer {
             return Reply::redraw();
         }
         if matches!(k.sym, keysym::RETURN | keysym::KP_ENTER) {
-            if self.sv.note.is_some() {
+            if self.sv.note.as_ref().is_some_and(|n| !n.label.is_empty()) {
                 return self.ask_zip_key_again(ctx);
             }
             return self.open_selected(ctx);

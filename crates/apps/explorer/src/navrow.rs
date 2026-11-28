@@ -114,6 +114,7 @@ impl Explorer {
             if !self.search_field.release(h) {
                 return Some(Reply::redraw());
             }
+            self.search_field.clear();
             return Some(self.cancel_search(ctx).unwrap_or_else(Reply::redraw));
         }
         self.crumbs.pressed?;
