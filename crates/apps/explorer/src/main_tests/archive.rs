@@ -781,7 +781,57 @@ fn a_cancelled_add_a_password_writes_nothing_and_a_zip_with_one_says_so() {
     ex.select_paths(&[locked]);
     ex.run(Command::AddPassword, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| {
-        matches!(ex.dialog(), Some(Dialog::Message { text, .. })
-            if text == "'locked.zip' already has a password.")
+        message(ex).is_some_and(|m| {
+            m == (
+                "Add Password",
+                "Cannot add a password to locked.zip: it already has a password.",
+            )
+        })
     });
+}
+
+/// The message box up: its title and text.
+fn message(ex: &Explorer) -> Option<(&str, &str)> {
+    match ex.dialog() {
+        Some(Dialog::Message { title, text, .. }) => Some((title, text)),
+        _ => None,
+    }
+}
+
+#[test]
+fn add_a_password_refuses_a_zip_with_nothing_to_protect_before_asking_for_one() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let empty = dir.path().join("Empty.zip");
+    std::fs::write(&empty, reprisefs::zipwrite::EMPTY_ZIP).expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.select_paths(&[empty]);
+    ex.run(Command::AddPassword, &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| message(ex).is_some());
+    assert_eq!(
+        message(&ex),
+        Some((
+            "Add Password",
+            "Cannot add a password to Empty.zip: it holds no files with anything in them for a password to protect."
+        ))
+    );
+    assert!(ex.extracting.is_none(), "no job started");
+}
+
+#[test]
+fn a_password_job_that_fails_says_so_in_a_box_titled_for_adding_one() {
+    let (dir, zip) = pack();
+    let mut ctx = test_ctx();
+    let mut ex = adding_password(&zip, &mut ctx);
+    std::fs::hard_link(&zip, dir.path().join("backup.zip")).expect("link");
+    give_twice(&mut ex, "pw", "pw", &mut ctx);
+    ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| message(ex).is_some());
+    assert_eq!(
+        message(&ex),
+        Some((
+            "Add Password",
+            "Cannot add a password to pack.zip: it has other links to it, which would keep it without a password."
+        ))
+    );
 }

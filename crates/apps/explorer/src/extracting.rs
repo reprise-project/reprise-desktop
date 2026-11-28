@@ -39,6 +39,8 @@ pub(crate) struct Extracting {
     sources: Vec<PathBuf>,
     /// The archive the window's own password was handed for, unasked.
     silent: Option<usize>,
+    /// Add a Password...'s job, which titles its error box.
+    password: bool,
 }
 
 /// The copies a compressed folder's Copy put on the clipboard. Replacing them lets go of them;
@@ -345,6 +347,7 @@ impl Explorer {
             Batch::CopyOut { then, scratch, .. } => (Some(then.clone()), Some(scratch.clone())),
             _ => (None, None),
         };
+        let password = matches!(batch, Batch::AddPassword { .. });
         let sources = match &batch {
             Batch::Extract(b) => b.iter().map(|a| a.src.clone()).collect(),
             _ => Vec::new(),
@@ -419,6 +422,7 @@ impl Explorer {
             scratch,
             sources,
             silent: None,
+            password,
         });
     }
 
@@ -487,6 +491,7 @@ impl Explorer {
             ));
         }
         let failed = ask.map(|text| match (zipping, copying) {
+            (true, _) if ex.password => (tr!("zipkey-add-title"), text),
             (true, _) => (compress::failure_title(), text),
             (_, true) => {
                 let name = ex.progress.from.clone();

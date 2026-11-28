@@ -464,6 +464,44 @@ fn key_failure(zip: &Path, why: &str) -> String {
     tr!("archive-key-failed", name = &*name, why = why)
 }
 
+/// Why a password cannot be added to the zip `zip`, read off its file and central directory
+/// without a child: the error box's text, as the job words it. The job checks again on what it
+/// reads.
+pub fn add_refused(zip: &Path) -> Option<String> {
+    use std::os::unix::fs::MetadataExt;
+    let why = match open_zip(zip) {
+        Ok((_, meta)) => add_refusal(archive::zip_locks(zip).as_ref(), meta.nlink()),
+        Err(why) => Some(why),
+    }?;
+    Some(key_failure(zip, &why))
+}
+
+/// Why a password cannot be added to a zip whose central directory says `locks` (None when it
+/// does not read), with `links` names.
+fn add_refusal(locks: Option<&archive::ZipLocks>, links: u64) -> Option<String> {
+    let Some(locks) = locks else {
+        return Some(tr!("archive-key-unread"));
+    };
+    if locks.encrypted {
+        return Some(tr!("archive-key-has-one"));
+    }
+    // Another name of the zip would keep the old file, with no password.
+    if links > 1 {
+        return Some(tr!("archive-key-linked"));
+    }
+    if locks.outside {
+        return Some(tr!("archive-key-outside"));
+    }
+    // libarchive writes a link's target, and an empty file, without encryption.
+    if locks.links {
+        return Some(tr!("archive-key-links"));
+    }
+    if !locks.files {
+        return Some(tr!("archive-key-no-files"));
+    }
+    None
+}
+
 /// A rewrite adding files with their own modes.
 const PLAIN: Writes<'static> = Writes::Adds { keep_modes: false };
 
@@ -647,15 +685,14 @@ fn rewrite_watched(
     {
         return Err(too_large(before.len(), most));
     }
-    if archive::zip_encrypted(zip) {
-        return Err(match key {
-            Some(_) => tr!("archive-key-has-one"),
-            None => tr!("archive-locked"),
-        });
-    }
-    // Another name of the zip would keep the old file, with no password.
-    if key.is_some() && before.nlink() > 1 {
-        return Err(tr!("archive-key-linked"));
+    match key {
+        None if archive::zip_encrypted(zip) => return Err(tr!("archive-locked")),
+        None => {}
+        Some(_) => {
+            if let Some(why) = add_refusal(archive::zip_locks(zip).as_ref(), before.nlink()) {
+                return Err(why);
+            }
+        }
     }
     let mut left_out: HashSet<PathBuf> = HashSet::new();
     let mut outside = false;
@@ -672,8 +709,7 @@ fn rewrite_watched(
     if key.is_some() && outside {
         return Err(tr!("archive-key-outside"));
     }
-    // libarchive writes a link's target, and an empty file, without encryption.
-    if key.is_some() && (count > old.len() as u64 || archive::zip_holds_links(zip)) {
+    if key.is_some() && !left_out.is_empty() {
         return Err(tr!("archive-key-links"));
     }
     if key.is_some() && !old.iter().any(|e| e.kind == Kind::File && e.size > 0) {
