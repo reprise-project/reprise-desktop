@@ -187,6 +187,8 @@ pub enum DesktopCommand {
     Pin(bool),
     OpenFileLocation,
     OpenWith,
+    /// An archive's Extract All..., Extract Here or Extract to.
+    Extract(reprisefs::extract::ExtractAt),
     SendTo,
     SendToDest(usize),
     IconProperties,

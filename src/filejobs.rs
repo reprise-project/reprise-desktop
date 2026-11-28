@@ -1,6 +1,7 @@
 //! The desktop's file jobs run in Explorer, each in a `reprise-explorer` process of its own that
 //! asks, shows the progress dialog and says why it stopped: a drop's or paste's put (`--put`), a
-//! drop onto a zip (`--add-to-zip`), a delete (`--delete`), Empty Recycle Bin (`--empty-bin`), Send To's zip (`--zip`), New >
+//! drop onto a zip (`--add-to-zip`), a delete (`--delete`), Empty Recycle Bin (`--empty-bin`), Send To's zip (`--zip`), an archive's
+//! Extract rows (`--extract`), New >
 //! Shortcut's wizard (`--new-shortcut`) and an Undo that is more than a desktop New or rename
 //! (`--undo`). Each records its own undo entry.
 //!
@@ -38,6 +39,7 @@ pub enum What {
     Empty,
     Zip,
     AddToZip,
+    Extract,
     Undo,
     NewShortcut,
 }
@@ -49,6 +51,7 @@ impl What {
             What::Put(op) => op.failure_title(),
             What::Delete | What::Empty => tr!("dlg-job-delete-failed"),
             What::Zip | What::AddToZip => reprisefs::compress::failure_title(),
+            What::Extract => reprisefs::extract::failure_title(),
             What::Undo => tr!("dlg-job-undo"),
             What::NewShortcut => tr!("dlg-job-new-shortcut"),
         }
@@ -177,6 +180,18 @@ impl State {
             .chain(paths.into_iter().map(OsString::from))
             .collect();
         self.file_job(What::Zip, args, Vec::new(), Vec::new());
+    }
+
+    /// An archive's Extract All..., Extract Here or Extract to (`at`) on `paths`, in Explorer.
+    pub(crate) fn extract_files(&mut self, at: reprisefs::extract::ExtractAt, paths: Vec<PathBuf>) {
+        if paths.is_empty() {
+            return;
+        }
+        let args = ["--extract".into(), at.arg().into()]
+            .into_iter()
+            .chain(paths.into_iter().map(OsString::from))
+            .collect();
+        self.file_job(What::Extract, args, Vec::new(), Vec::new());
     }
 
     /// Copies of `sources` dropped onto the zip `zip`, in Explorer.

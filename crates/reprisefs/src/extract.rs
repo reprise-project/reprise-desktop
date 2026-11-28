@@ -55,6 +55,38 @@ pub fn is_archive(mime: &str) -> bool {
     MIMES.contains(&mime)
 }
 
+/// An archive menu's extract rows, which Explorer's item menu and the desktop's icon menu share:
+/// Extract All... (the folder picker), Extract Here and Extract to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExtractAt {
+    All,
+    Here,
+    Folder,
+}
+
+impl ExtractAt {
+    /// Its word on Explorer's `--extract` command line.
+    pub fn arg(self) -> &'static str {
+        match self {
+            ExtractAt::All => "all",
+            ExtractAt::Here => "here",
+            ExtractAt::Folder => "to",
+        }
+    }
+
+    pub fn from_arg(arg: &str) -> Option<ExtractAt> {
+        [ExtractAt::All, ExtractAt::Here, ExtractAt::Folder]
+            .into_iter()
+            .find(|a| a.arg() == arg)
+    }
+}
+
+/// What Extract to names after `archive`'s folder: `name/`.
+pub fn folder_label(archive: &Path) -> String {
+    let name = folder_name(archive.file_name().unwrap_or_default());
+    format!("{}/", name.to_string_lossy())
+}
+
 /// The folder Extract to names after `archive`: its name less the archive suffix.
 pub fn folder_name(archive: &OsStr) -> OsString {
     let bytes = archive.as_bytes();

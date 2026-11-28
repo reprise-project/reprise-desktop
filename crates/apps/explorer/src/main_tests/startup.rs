@@ -350,10 +350,24 @@ fn the_file_jobs_read_their_arguments_or_fall_back_to_a_folder_window() {
         &["--put", "paste", "/t", "--", "/a"],
         &["--delete"],
         &["--zip", "a.txt"],
+        &["--extract", "here"],
+        &["--extract", "beside", "/a.zip"],
+        &["--extract", "to", "a.zip"],
         &["--add-to-zip", "a.zip", "--", "/a"],
         &["--add-to-zip", "/a.zip", "/a"],
     ] {
         assert_eq!(alone(bad), None, "{bad:?}");
+    }
+    use reprisefs::extract::ExtractAt;
+    for (word, at) in [
+        ("all", ExtractAt::All),
+        ("here", ExtractAt::Here),
+        ("to", ExtractAt::Folder),
+    ] {
+        assert_eq!(
+            alone(&["--extract", word, "/d/a.zip"]),
+            Some(Alone::Extract(at, vec![PathBuf::from("/d/a.zip")]))
+        );
     }
     assert_eq!(
         alone(&["--delete", "--erase", "/d/a.txt"]),

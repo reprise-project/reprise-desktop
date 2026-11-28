@@ -96,12 +96,6 @@ pub(crate) enum Batch {
     },
 }
 
-/// What Extract to names after an archive, `name/`.
-fn folder_label(it: &Item) -> String {
-    let name = it.path.file_name().unwrap_or_default();
-    format!("{}/", extract::folder_name(name).to_string_lossy())
-}
-
 impl Explorer {
     /// The selected items, when every one is an archive bsdtar extracts.
     fn selected_archives(&self) -> Option<Vec<&Item>> {
@@ -122,7 +116,7 @@ impl Explorer {
             return None;
         }
         match self.selected_archives()?.as_slice() {
-            [it] => Some(folder_label(it)),
+            [it] => Some(extract::folder_label(&it.path)),
             _ => Some(tr!("extracting-extract-label-folders")),
         }
     }
@@ -136,15 +130,38 @@ impl Explorer {
         let Some(items) = self.selected_archives() else {
             return Reply::none();
         };
-        let batch = items
-            .iter()
-            .map(|it| Archive {
-                src: it.path.clone(),
+        let paths = items.iter().map(|it| it.path.clone()).collect();
+        self.extract_paths(paths, here, ctx);
+        Reply::none()
+    }
+
+    /// Extract Here (`here`) or Extract to on the archives at `paths`, after the job running.
+    fn extract_paths(&mut self, paths: Vec<PathBuf>, here: bool, ctx: &Ctx) {
+        let batch = (paths.into_iter())
+            .map(|src| Archive {
+                src,
                 here,
                 to: None,
             })
             .collect();
         self.queue_archive_job(Batch::Extract(batch), ctx);
+    }
+
+    /// `--extract`: the row `at` of an archive's menu on the archives at `paths`, with no folder
+    /// window.
+    pub(crate) fn extract_alone(
+        &mut self,
+        at: extract::ExtractAt,
+        paths: Vec<PathBuf>,
+        ctx: &mut Ctx,
+    ) -> Reply {
+        match at {
+            extract::ExtractAt::All => {
+                return self.browse_items(crate::browse::Pick::Extract, paths, ctx);
+            }
+            extract::ExtractAt::Here => self.extract_paths(paths, true, ctx),
+            extract::ExtractAt::Folder => self.extract_paths(paths, false, ctx),
+        }
         Reply::none()
     }
 

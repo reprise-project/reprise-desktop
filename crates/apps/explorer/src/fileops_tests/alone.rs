@@ -215,6 +215,27 @@ fn zip_of_several_lands_one_archive_named_after_their_folder_past_its_names() {
 }
 
 #[test]
+fn extract_here_and_to_bring_an_archive_out_beside_it() {
+    let t = tempfile::tempdir().expect("a temp dir");
+    std::fs::write(t.path().join("a.txt"), "a").expect("write");
+    let made = std::process::Command::new("bsdtar")
+        .current_dir(t.path())
+        .args(["-a", "-cf", "Docs.zip", "a.txt"])
+        .status()
+        .expect("bsdtar");
+    assert!(made.success());
+    std::fs::remove_file(t.path().join("a.txt")).expect("rm");
+    let zip = t.path().join("Docs.zip");
+    let mut ctx = test_ctx();
+    for (word, landed) in [("here", "a.txt"), ("to", "Docs/a.txt")] {
+        let mut app = started(&["--extract".as_ref(), word.as_ref(), zip.as_os_str()]);
+        run_out(&mut app, &mut ctx);
+        let got = std::fs::read_to_string(t.path().join(landed));
+        assert_eq!(got.ok().as_deref(), Some("a"), "{word} lands {landed}");
+    }
+}
+
+#[test]
 fn add_to_zip_puts_copies_of_the_sources_into_the_zip_but_never_the_zip_itself() {
     use super::into_zip::{zip_beside, zip_holds};
     let mut ctx = test_ctx();

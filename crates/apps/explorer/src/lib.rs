@@ -2609,6 +2609,7 @@ impl App for Lazy {
                     }
                     Some(Alone::EmptyBin) => ex.confirm_empty_bins(ctx),
                     Some(Alone::Zip(paths)) => ex.zip_paths(paths.clone(), ctx),
+                    Some(Alone::Extract(at, paths)) => ex.extract_alone(*at, paths.clone(), ctx),
                     Some(Alone::Undo(entry)) => ex.undo_with(*entry, false, ctx),
                     None => Reply::none(),
                 };
@@ -2895,6 +2896,9 @@ enum Alone {
     EmptyBin,
     /// `--zip PATHS...`: Send To > Compressed (zipped) Folder on the PATHS.
     Zip(Vec<PathBuf>),
+    /// `--extract all|here|to ARCHIVES...`: Extract All..., Extract Here or Extract to on the
+    /// ARCHIVES.
+    Extract(reprisefs::extract::ExtractAt, Vec<PathBuf>),
     /// `--undo ENTRY`: Undo on the session's history, of that entry while it is the top one.
     Undo(reprisefs::undo::EntryId),
 }
@@ -3013,6 +3017,10 @@ fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Start {
         }
         Some("--empty-bin") => Some(Alone::EmptyBin),
         Some("--zip") => absolute_paths(args.by_ref()).map(Alone::Zip),
+        Some("--extract") => (args.next())
+            .and_then(|a| reprisefs::extract::ExtractAt::from_arg(a.to_str()?))
+            .zip(absolute_paths(args.by_ref()))
+            .map(|(at, paths)| Alone::Extract(at, paths)),
         Some("--undo") => (args.next())
             .and_then(|a| a.to_str()?.parse().ok())
             .map(Alone::Undo),
@@ -3027,7 +3035,7 @@ fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Start {
             Alone::Undo(_) => Place::Home,
             Alone::Put { target, .. } => Place::from_path(target),
             Alone::AddToZip { zip, .. } => zip.parent().map_or(Place::Home, Place::from_path),
-            Alone::Delete { paths, .. } | Alone::Zip(paths) => {
+            Alone::Delete { paths, .. } | Alone::Zip(paths) | Alone::Extract(_, paths) => {
                 paths[0].parent().map_or(Place::Home, Place::from_path)
             }
         };

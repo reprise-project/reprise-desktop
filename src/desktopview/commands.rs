@@ -770,6 +770,11 @@ impl State {
                     self.send_to(i, row);
                 }
             }
+            Dc::Extract(at) => {
+                if let Some(i) = target {
+                    self.extract_files(at, self.aimed_files(i));
+                }
+            }
             // Only ever a submenu opener; picking it does nothing.
             Dc::ArrangeIcons | Dc::Widgets | Dc::New | Dc::OpenWith | Dc::SendTo => {}
             Dc::ToggleWidget(kind) | Dc::RemoveWidget(kind) => self.toggle_widget(kind),
