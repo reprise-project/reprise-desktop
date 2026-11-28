@@ -90,11 +90,33 @@ pub fn origin_entry(path: &Path) -> Option<(PathBuf, PathBuf)> {
         .then_some((archive, entry))
 }
 
+/// What a save of an archive copy may do with the zip it came out of ([`zip_origin`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ZipOrigin {
+    /// The zip and the path inside it a save can write into
+    /// ([`crate::extract::ArchiveJob::update_entry`]).
+    Updatable(PathBuf, PathBuf),
+    /// A password-protected zip, which a save cannot write into.
+    Locked(PathBuf),
+}
+
+/// The zip the archive copy `path` came out of, its central directory read once; None for any
+/// other file, and for a copy out of a tar or 7z archive, which keep Save As.
+pub fn zip_origin(path: &Path) -> Option<ZipOrigin> {
+    let zip = origin(path).filter(|zip| crate::zipwrite::is_zip(zip))?;
+    if crate::archive::zip_encrypted(&zip) {
+        return Some(ZipOrigin::Locked(zip));
+    }
+    origin_entry(path).map(|(zip, entry)| ZipOrigin::Updatable(zip, entry))
+}
+
 /// The zip and the path inside it a save of the archive copy `path` can write into
-/// ([`crate::extract::ArchiveJob::update_entry`]); None for any other file, and for a copy out of
-/// a tar or 7z archive, which keep Save As.
+/// ([`ZipOrigin::Updatable`]).
 pub fn updatable(path: &Path) -> Option<(PathBuf, PathBuf)> {
-    origin_entry(path).filter(|(zip, _)| crate::zipwrite::is_zip(zip))
+    match zip_origin(path)? {
+        ZipOrigin::Updatable(zip, entry) => Some((zip, entry)),
+        ZipOrigin::Locked(_) => None,
+    }
 }
 
 /// Writes `bytes` over the read-only archive copy `copy`: a new read-only file renamed over it in

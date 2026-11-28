@@ -106,6 +106,40 @@ fn an_entry_not_ending_in_the_copys_name_is_not_its_origin() {
     assert_eq!(archivecopy::origin_entry(&copy), None);
 }
 
+#[test]
+fn a_copy_out_of_a_password_protected_zip_is_locked_not_updatable() {
+    let dir = home().join("zips");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    std::fs::write(dir.join("notes.txt"), "inside").expect("write");
+    let zip = |name: &str, lock: &[&str]| {
+        let made = std::process::Command::new("bsdtar")
+            .current_dir(&dir)
+            .args(lock)
+            .args(["--format", "zip", "-cf", name, "notes.txt"])
+            .status()
+            .expect("bsdtar");
+        assert!(made.success());
+        dir.join(name)
+    };
+    let open = zip("open.zip", &[]);
+    let lock = ["--options", "zip:encryption=zipcrypt", "--passphrase", "pw"];
+    let locked = zip("locked.zip", &lock);
+    for (from, updatable) in [(&open, true), (&locked, false)] {
+        let copy = copy("notes.txt", b"inside");
+        match archivecopy::set_origin(&copy, from, Path::new("notes.txt")) {
+            Err(e) if e.raw_os_error() == Some(libc::EOPNOTSUPP) => return,
+            made => made.expect("mark the scratch folder"),
+        }
+        let want = updatable.then(|| (from.clone(), PathBuf::from("notes.txt")));
+        assert_eq!(archivecopy::updatable(&copy), want, "{from:?}");
+        let want = match updatable {
+            true => archivecopy::ZipOrigin::Updatable(from.clone(), "notes.txt".into()),
+            false => archivecopy::ZipOrigin::Locked(from.clone()),
+        };
+        assert_eq!(archivecopy::zip_origin(&copy), Some(want), "{from:?}");
+    }
+}
+
 /// Marks `copy`'s folder as come from `archive` without [`archivecopy::set_origin`]'s checks;
 /// false where the file system takes no user xattrs.
 fn mark_raw(copy: &Path, archive: &Path) -> bool {

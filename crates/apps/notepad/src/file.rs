@@ -70,8 +70,12 @@ impl Notepad {
         let Some(p) = self.path.clone() else {
             return false;
         };
+        self.origin_known();
         if self.zip_entry.is_none() && reprisefs::ops::is_read_only(&p) {
-            let b = self.read_only_box(&p);
+            let b = match &self.locked_zip {
+                Some(zip) => self.locked_box(&p, zip),
+                None => self.read_only_box(&p),
+            };
             self.ask(b, Ask::ReadOnly);
             return false;
         }
@@ -237,6 +241,17 @@ impl Notepad {
             .unwrap_or_default();
         ok_box(tr!("read-only", name = name), self.warn_icon.clone())
             .sounding(repriseapp::sound::Event::Warning)
+    }
+
+    /// The read-only box of a copy out of the password-protected zip `zip`.
+    fn locked_box(&self, path: &Path, zip: &Path) -> MsgBox {
+        let name = |p: &Path| {
+            (p.file_name())
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        };
+        let text = tr!("locked-archive", name = name(path), archive = name(zip));
+        ok_box(text, self.warn_icon.clone()).sounding(repriseapp::sound::Event::Warning)
     }
 
     /// OK opens Save As on the file's name; Escape and the close box drop the action waiting.
@@ -492,6 +507,7 @@ impl Notepad {
         let Some(action) = self.pending.ask(action, self.dirty()) else {
             self.open = None;
             if !(self.asks.iter()).any(|(_, ask)| matches!(ask, Ask::SaveChanges)) {
+                self.origin_known();
                 let b = self.savechanges_box();
                 self.ask(b, Ask::SaveChanges);
             }
@@ -511,7 +527,7 @@ impl Notepad {
                 self.format = Format::default();
                 self.view = View::default();
                 self.path = None;
-                self.zip_entry = None;
+                self.adopt_origin(None);
                 Reply::redraw_all()
             }
             PendingAction::Open => {

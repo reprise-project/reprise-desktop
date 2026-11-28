@@ -37,6 +37,7 @@ use repriseapp::{
     App, BTN_LEFT, BTN_RIGHT, Child, Ctx, DropForm, Event, Extended, FileDrop, KeyInput, MAIN,
     PointerInput, Reply, Start, Waker, WinId,
 };
+use reprisefs::archivecopy::ZipOrigin;
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::classic::widgets::{self, Axis, ScrollHit};
 use reprisekit::controls::aboutbox;
@@ -92,6 +93,11 @@ struct Notepad {
     /// copy offers to write into, and whether a Yes to updating the zip was given for this
     /// document, after which its saves update the zip without asking.
     zip_entry: Option<(PathBuf, PathBuf, bool)>,
+    /// The password-protected zip the document was copied out of, which its saves cannot
+    /// update: they offer Save As, saying why.
+    locked_zip: Option<PathBuf>,
+    /// The read of `zip_entry` and `locked_zip` while it runs ([`read_origin`]).
+    origin_read: Option<std::sync::mpsc::Receiver<Option<ZipOrigin>>>,
     /// The save into `zip_entry`'s zip while it runs, with its progress box.
     zip_save: JobBox,
     waker: Option<Waker>,
@@ -188,7 +194,9 @@ impl Notepad {
             settings_path: None,
             bar,
             stamp: path.as_deref().and_then(Stamp::of),
-            zip_entry: path.as_deref().and_then(zip_entry),
+            zip_entry: None,
+            locked_zip: None,
+            origin_read: read_origin(path.as_deref()),
             zip_save: JobBox::default(),
             waker: None,
             path,
@@ -676,10 +684,36 @@ pub fn main(args: Vec<std::ffi::OsString>) {
     repriseapp::run(Box::new(notepad)).unwrap_or_else(|e| e.exit());
 }
 
-/// The zip and path inside it a save of the archive copy `path` writes into
-/// ([`reprisefs::archivecopy::updatable`]), not yet agreed to.
-fn zip_entry(path: &Path) -> Option<(PathBuf, PathBuf, bool)> {
-    reprisefs::archivecopy::updatable(path).map(|(zip, inner)| (zip, inner, false))
+/// Reads on a thread what the zip the archive copy `path` came out of lets its saves do
+/// ([`reprisefs::archivecopy::zip_origin`]), as its central directory may be large or on a slow
+/// mount. None for a file that is no archive copy.
+fn read_origin(path: Option<&Path>) -> Option<std::sync::mpsc::Receiver<Option<ZipOrigin>>> {
+    let path = path.filter(|p| reprisefs::archivecopy::origin(p).is_some())?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let path = path.to_path_buf();
+    std::thread::spawn(move || drop(tx.send(reprisefs::archivecopy::zip_origin(&path))));
+    Some(rx)
+}
+
+impl Notepad {
+    /// Takes in what [`read_origin`] read, waiting for it: a save asks it, and so does closing.
+    fn origin_known(&mut self) {
+        let Some(rx) = self.origin_read.take() else {
+            return;
+        };
+        match rx.recv().ok().flatten() {
+            Some(ZipOrigin::Updatable(zip, inner)) => self.zip_entry = Some((zip, inner, false)),
+            Some(ZipOrigin::Locked(zip)) => self.locked_zip = Some(zip),
+            None => {}
+        }
+    }
+
+    /// Forgets the zip the document came out of, and starts reading the one `path` came out of.
+    fn adopt_origin(&mut self, path: Option<&Path>) {
+        self.zip_entry = None;
+        self.locked_zip = None;
+        self.origin_read = read_origin(path);
+    }
 }
 
 #[cfg(test)]
