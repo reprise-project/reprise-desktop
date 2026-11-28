@@ -761,6 +761,8 @@ pub fn archive_listing(
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Found {
     Place(Place),
+    /// A file, which typed text opens as a double click does.
+    File(Box<Item>),
     Missing,
     /// It reaches into an archive that holds no such folder.
     NotHeld(PathBuf),

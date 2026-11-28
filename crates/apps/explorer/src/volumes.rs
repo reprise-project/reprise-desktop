@@ -291,20 +291,11 @@ impl Explorer {
             return None;
         }
         let it = self.items.get(self.sv.selection.single()?)?;
-        let image = !it.is_folder()
-            && it
-                .mime
-                .as_deref()
-                .is_some_and(reprisefs::udisks::is_disk_image);
-        image.then_some(it)
+        is_disk_image(it).then_some(it)
     }
 
-    /// Opening the selected disk image: asks before [`Explorer::mount_image`] mounts it.
-    pub(crate) fn ask_mount_image(&mut self, ctx: &mut Ctx) -> Reply {
-        let Some(it) = self.selected_disk_image() else {
-            return Reply::none();
-        };
-        let path = it.path.clone();
+    /// Opening the disk image at `path`: asks before [`Explorer::mount_image_at`] mounts it.
+    pub(crate) fn ask_mount_image(&mut self, path: std::path::PathBuf, ctx: &mut Ctx) -> Reply {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         self.raise(Dialog::Confirm(crate::dialogs::Confirm {
             title: reprisefs::udisks::mount_title(),
@@ -520,6 +511,11 @@ fn refused_label(fs_type: &str, label: &str) -> Option<String> {
     }
     (reprisefs::udisks::label_limit(fs_type).filter(|l| !l.fits(label)))
         .map(|limit| too_long_text(Some(limit.max())))
+}
+
+/// Whether `it` is a disk image file, which opens by mounting.
+pub(crate) fn is_disk_image(it: &Item) -> bool {
+    !it.is_folder() && (it.mime.as_deref()).is_some_and(reprisefs::udisks::is_disk_image)
 }
 
 pub(crate) fn system_drive() -> String {
