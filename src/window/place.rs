@@ -145,17 +145,42 @@ pub struct Rescued {
 }
 
 /// A frame origin a grow pushed the window from (`from`) to stay inside the work area, and the
-/// one it was put at (`to`); it goes back to `from` once its frame fits the work area there,
-/// unless it left `to` since.
+/// one it was put at (`to`); it goes back to `from` once its frame sticks out of the work area
+/// there no further than it did before the push (`over`), unless it left `to` since.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Pushed {
     pub from: (i32, i32),
     pub to: (i32, i32),
+    pub over: [i32; 4],
 }
 
 /// Whether `r` lies wholly inside `area`.
 fn within(r: Rect, area: Rect) -> bool {
     r.x >= area.x && r.y >= area.y && r.right() <= area.right() && r.bottom() <= area.bottom()
+}
+
+/// [`overhang`] `over` measured at `here`, carried to `from`, where a nudge took the frame from:
+/// the nudge moved it only along axes it was inside on, so those stuck out nowhere.
+fn nudged_over(over: [i32; 4], from: (i32, i32), here: (i32, i32)) -> [i32; 4] {
+    let [l, t, r, b] = over;
+    let (x, y) = (from.0 == here.0, from.1 == here.1);
+    [
+        l * i32::from(x),
+        t * i32::from(y),
+        r * i32::from(x),
+        b * i32::from(y),
+    ]
+}
+
+/// How far `r` sticks out of `area` past its left, top, right and bottom edges, 0 where inside.
+fn overhang(r: Rect, area: Rect) -> [i32; 4] {
+    [
+        area.x - r.x,
+        area.y - r.y,
+        r.right() - area.right(),
+        r.bottom() - area.bottom(),
+    ]
+    .map(|d| d.max(0))
 }
 
 /// The size a window of `size` is asked for when its bounds go from `was` to `now`: one still at
@@ -386,30 +411,34 @@ impl State {
             || self.wm.snap.follows_drag(w);
         let area = self.usable_area_for_window(w);
         if let Some(at) = grown_back_inside(was, now, area).filter(|_| !user) {
-            self.push_inside(w, at);
+            self.push_inside(w, at, [0; 4]);
         }
     }
 
-    /// Move `w` to `at`, inside the work area its frame grew out of, remembering where it was:
-    /// the place an earlier push or a shrink's nudge took it from while it is still where that
-    /// put it.
-    fn push_inside(&mut self, w: WindowId, at: (i32, i32)) {
+    /// Move `w` to `at`, inside the work area its frame grew out of, remembering where it was
+    /// and how far it stuck out there (`over`): the place an earlier push or a shrink's nudge
+    /// took it from while it is still where that put it, through both when a nudge followed a
+    /// push.
+    fn push_inside(&mut self, w: WindowId, at: (i32, i32), over: [i32; 4]) {
         let Some(win) = self.win(w) else {
             return;
         };
         let here = (win.x, win.y);
+        let pushed_from = |to| win.pushed.filter(|p| p.to == to).map(|p| (p.from, p.over));
         let nudged = win.rescued.filter(|k| k.to == here && k.room.is_some());
-        let from = (win.pushed.filter(|p| p.to == here).map(|p| p.from))
-            .or(nudged.map(|k| k.from))
-            .unwrap_or(here);
+        let (from, over) = pushed_from(here)
+            .or(nudged.and_then(|k| pushed_from(k.from)))
+            .or(nudged.map(|k| (k.from, nudged_over(over, k.from, here))))
+            .unwrap_or((here, over));
         self.move_to(w, at.0, at.1);
         if let Some(win) = self.win_mut(w) {
-            win.pushed = Some(Pushed { from, to: at });
+            win.pushed = Some(Pushed { from, to: at, over });
         }
     }
 
-    /// A pushed `w` still where the push put it goes back once its frame fits the work area at
-    /// its old place.
+    /// A pushed `w` still where the push put it goes back once its frame sticks out of the work
+    /// area at its old place no further than it did there. One a shrink nudged or an output
+    /// change rescued on from there waits for that to return it first.
     pub(crate) fn return_pushed(&mut self, w: WindowId) {
         let Some(win) = self.win(w) else {
             return;
@@ -417,7 +446,12 @@ impl State {
         let Some(p) = win.pushed else {
             return;
         };
-        if (win.x, win.y) != p.to || win.maximized || win.fullscreen || win.snapped.is_some() {
+        let here = (win.x, win.y);
+        let nudged_on = win.rescued.is_some_and(|k| k.to == here && k.from == p.to);
+        if nudged_on {
+            return;
+        }
+        if here != p.to || win.maximized || win.fullscreen || win.snapped.is_some() {
             if let Some(win) = self.win_mut(w) {
                 win.pushed = None;
             }
@@ -425,10 +459,13 @@ impl State {
         }
         let r = win.frame_rect();
         let back = Rect::new(p.from.0, p.from.1, r.width, r.height);
-        if !self
-            .screen_and_area(back)
-            .is_some_and(|(_, area)| within(back, area))
-        {
+        let fits = |(_, area)| {
+            overhang(back, area)
+                .iter()
+                .zip(p.over)
+                .all(|(&n, o)| n <= o)
+        };
+        if !self.screen_and_area(back).is_some_and(fits) {
             return;
         }
         self.move_to(w, p.from.0, p.from.1);
@@ -459,7 +496,7 @@ impl State {
             return;
         };
         if let Some(at) = retheme_back_inside(was, now, screen, was_area, area) {
-            self.push_inside(w, at);
+            self.push_inside(w, at, overhang(was, was_area));
         }
     }
 
