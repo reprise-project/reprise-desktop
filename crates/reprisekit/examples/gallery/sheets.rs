@@ -225,9 +225,10 @@ pub fn render_list_sheet_search(scale: i32) -> Canvas {
     })
 }
 
-/// A list sheet as Glass's settings page, light then dark, side by side at `scale`: the side pane
-/// with its open page boxed and the pointer on the next row, a heading, a section over plans, a
-/// link and a dead link, and a task link.
+/// A list sheet as Glass's settings page, light then dark, side by side at `scale`: the nav row
+/// over the glass with Back live and the crumbs Control Panel ▸ System ▸ Power Options, the side
+/// pane with its open page boxed and the pointer on the next row, a heading, a section over
+/// plans, a link and a dead link, and a task link.
 pub fn render_glass_settings_page(scale: i32) -> Canvas {
     use reprisekit::glass::{Mode, Settings};
     let text = TextRenderer::load(&FontConfig::default());
@@ -265,7 +266,8 @@ pub fn render_glass_settings_page(scale: i32) -> Canvas {
             Item::task_at("task", 32, 210, 200, "Choose what the buttons do"),
         ])
     };
-    let (w, h) = (544 + 10, 424 + 10);
+    let row_h = reprisekit::controls::navrow::height(&Theme::default().controls());
+    let (w, h) = (544 + 10, 424 + row_h + 10);
     let mut c = Canvas::new((2 * w * scale) as u32, (h * scale) as u32);
     c.fill_rect(c.bounds(), Theme::default().colors.background);
     for (k, mode) in [Mode::Light, Mode::Dark].into_iter().enumerate() {
@@ -281,6 +283,24 @@ pub fn render_glass_settings_page(scale: i32) -> Canvas {
         ))
         .scaled(scale);
         let mut sheet = PropSheet::with_list(groups, vec![page(), page()], (398, 424));
+        let unscaled = interfaces::theme_with(
+            Interface::Glass,
+            reprisekit::blue::Variant::default(),
+            false,
+            &g,
+        );
+        sheet.set_row(true, &unscaled.controls());
+        let crumb = |label: &str| reprisekit::controls::breadcrumb::Crumb {
+            label: label.into(),
+            target: label.into(),
+        };
+        let crumbs = ["Control Panel", "System", "Power Options"]
+            .map(crumb)
+            .to_vec();
+        let text_at = "Control Panel\\System\\Power Options";
+        sheet.set_trail(crumbs, text_at, "Power Options", None);
+        sheet.set_open(1);
+        sheet.set_open(0);
         sheet.tabs.focused = true;
         sheet.open_mut().set_focus(None);
         if let Some(list) = sheet.list_mut() {
@@ -289,6 +309,7 @@ pub fn render_glass_settings_page(scale: i32) -> Canvas {
         sheet.drawn_with(&theme.paint());
         sheet.fit_list(&text, theme.fonts.size_px / scale as u32);
         let (sw, sh) = sheet.size;
+        let sh = sh + sheet.row_height();
         let mut sc = Canvas::new((sw * scale) as u32, (sh * scale) as u32);
         sc.fill_rect(sc.bounds(), theme.colors.button_face);
         let px = theme.fonts.size_px;

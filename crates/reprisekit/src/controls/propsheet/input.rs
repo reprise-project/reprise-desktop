@@ -19,8 +19,15 @@ impl PropSheet {
     }
 
     /// Open page `i` from the host, leaving the focus to the host: the old page lets go of the
-    /// pointer, the new one starts scrolled home, the list drops its link and shows the row.
+    /// pointer, the new one starts scrolled home, the list drops its link and shows the row. The
+    /// history takes the page.
     pub fn set_open(&mut self, i: usize) {
+        self.turn_to(i);
+        self.visited();
+    }
+
+    /// [`PropSheet::set_open`] without the history.
+    pub(super) fn turn_to(&mut self, i: usize) {
         if i != self.tabs.open {
             self.open_mut().cancel_pointer();
             self.tabs.open = i;
@@ -38,6 +45,7 @@ impl PropSheet {
         self.tabs.focused = false;
         self.search_focused = false;
         self.drop_cursor();
+        self.leave_address();
     }
 
     /// Give the page list the keyboard from a host part beside the page, as Shift+Tab off the
@@ -45,6 +53,7 @@ impl PropSheet {
     pub fn focus_list(&mut self) {
         self.open_mut().set_focus(None);
         self.search_focused = false;
+        self.leave_address();
         self.tabs.focused = true;
         self.rest_on_shown();
     }
@@ -57,6 +66,7 @@ impl PropSheet {
         }
         self.tabs.focused = false;
         self.search_focused = false;
+        self.leave_address();
         self.settle_cursor();
         self.open_mut().focus_id(id);
         self.reveal_focus();
@@ -72,7 +82,7 @@ impl PropSheet {
     }
 
     /// Let go of the list's cursor. True when there was one.
-    fn drop_cursor(&mut self) -> bool {
+    pub(super) fn drop_cursor(&mut self) -> bool {
         match &mut self.nav {
             Nav::List(list) => list.cursor.take().is_some(),
             Nav::Tabs => false,
@@ -86,15 +96,19 @@ impl PropSheet {
         }
     }
 
-    /// The search field lets go of the keyboard once the list or a page control holds it.
+    /// The search field and the address let go of the keyboard once the list or a page control
+    /// holds it.
     fn settle_search(&mut self) {
         if self.tabs.focused || self.open().focus().is_some() {
             self.search_focused = false;
+            self.leave_address();
         }
     }
 
-    /// The search field takes the keyboard from the list and the page, closing a dropped list.
-    fn take_search(&mut self) {
+    /// The search field takes the keyboard from the list, the page and the address, closing a
+    /// dropped list.
+    pub(super) fn take_search(&mut self) {
+        self.leave_address();
         self.tabs.focused = false;
         self.drop_cursor();
         self.open_mut().dismiss();
@@ -103,15 +117,19 @@ impl PropSheet {
     }
 
     /// The search field takes the keyboard in the Tab cycle, selecting what it holds.
-    fn tab_to_search(&mut self) {
+    pub(super) fn tab_to_search(&mut self) {
         self.take_search();
-        self.search.focus();
+        self.row.search.focus();
     }
 
-    /// The focused edit: the search field's while it has the keyboard, else the open page's.
+    /// The focused edit: the address's or the search field's while it has the keyboard, else
+    /// the open page's.
     pub fn focused_edit(&self) -> Option<form::FocusedEdit<'_>> {
+        if let Some(edit) = self.address_field().and_then(|ab| ab.combo.edit.as_ref()) {
+            return Some(form::FocusedEdit::Line(edit));
+        }
         if self.search_focused {
-            return Some(form::FocusedEdit::Line(&self.search.edit));
+            return Some(form::FocusedEdit::Line(&self.row.search.edit));
         }
         self.open().focused_edit()
     }
@@ -131,6 +149,11 @@ impl PropSheet {
         // In list mode the search field is the stop before the list: Tab runs field, list,
         // page, field.
         match tab {
+            Some(true) if self.search_focused && self.has_row() => {
+                self.search_focused = false;
+                self.edit_address();
+                return StripKey::Moved;
+            }
             Some(back) if self.search_focused => {
                 if back {
                     if !self.open_mut().focus_edge(true) {
@@ -156,6 +179,10 @@ impl PropSheet {
         };
         let r = nav_key(&mut self.tabs, &mut self.pages, key, ctrl_tab, list);
         if tab == Some(false) && !was && self.tabs.focused {
+            if self.has_row() {
+                self.edit_address();
+                return StripKey::Moved;
+            }
             self.tab_to_search();
         }
         let r = self.after_nav(r);
@@ -228,6 +255,7 @@ impl PropSheet {
         self.settle_search();
         match (r, self.cursor()) {
             (StripKey::Turned, _) => {
+                self.visited();
                 self.drop_cursor();
                 self.reveal_open();
                 self.scroll_to(0);
@@ -263,6 +291,9 @@ impl PropSheet {
     fn routed_key(&mut self, key: form::Key, ctrl_tab: Option<bool>) -> Event {
         if ctrl_tab.is_none() && key == form::Key::Edit(EditKey::Paste) {
             self.ask_paste();
+        }
+        if ctrl_tab.is_none() && self.editing_address() {
+            return self.address_key(key);
         }
         if ctrl_tab.is_none()
             && self.is_list()
@@ -319,17 +350,25 @@ impl PropSheet {
                 if self.tabs.focused && !matches!(k, EditKey::Insert(s) if s == " ") =>
             {
                 self.take_search();
-                let end = self.search.text().len();
-                self.search.edit.place(end, false);
+                let end = self.row.search.text().len();
+                self.row.search.edit.place(end, false);
                 Some(self.search_key(k.clone()))
             }
             // An open list on the page takes Escape first.
-            form::Key::Escape if !self.search.text().is_empty() && !self.open().popup_open() => {
-                self.search.clear();
+            form::Key::Escape
+                if !self.row.search.text().is_empty() && !self.open().popup_open() =>
+            {
+                self.row.search.clear();
                 Some(Event::Search)
             }
+            // With the field empty Escape hands the keyboard to the page.
+            form::Key::Escape if self.search_focused && self.has_row() => {
+                self.search_focused = false;
+                self.open_mut().focus_edge(false);
+                Some(Event::Redraw)
+            }
             form::Key::Enter if self.search_focused => Some(match self.first_shown() {
-                _ if self.search.text().is_empty() => Event::None,
+                _ if self.row.search.text().is_empty() => Event::None,
                 Some(Pick::Link(k)) => Event::Link(k),
                 Some(page) => self.land_key(page),
                 None => Event::None,
@@ -350,9 +389,9 @@ impl PropSheet {
 
     /// An editing key for the search field: [`Event::Search`] when its text changed.
     fn search_key(&mut self, k: EditKey) -> Event {
-        let was = self.search.text().to_owned();
-        self.search.key(k);
-        if self.search.text() != was {
+        let was = self.row.search.text().to_owned();
+        self.row.search.key(k);
+        if self.row.search.text() != was {
             Event::Search
         } else {
             Event::Redraw
@@ -373,7 +412,9 @@ impl PropSheet {
     /// has the keyboard, else the open page's focused edit ([`Form::ask_paste`](form::Form::ask_paste)).
     fn ask_paste(&mut self) {
         let open = self.tabs.open;
-        self.paste_to = Some(if self.search_focused {
+        self.paste_to = Some(if self.editing_address() {
+            PasteTo::Address
+        } else if self.search_focused {
             PasteTo::Search
         } else {
             self.pages[open].ask_paste();
@@ -385,7 +426,14 @@ impl PropSheet {
     /// open page moved since.
     pub fn paste(&mut self, text: String) -> Event {
         match self.paste_to {
-            Some(PasteTo::Search) if self.search.edit.paste(&text, &[]) => Event::Search,
+            Some(PasteTo::Search) if self.row.search.edit.paste(&text, &[]) => Event::Search,
+            Some(PasteTo::Address) => {
+                let edit = self.row.crumbs.edit.combo.edit.as_mut();
+                match edit.is_some_and(|e| e.paste(&text, &[])) {
+                    true => Event::Redraw,
+                    false => Event::None,
+                }
+            }
             Some(PasteTo::Page(i)) if i < self.pages.len() => {
                 let ev = self.pages[i].paste(text);
                 self.event(i, ev)
@@ -404,9 +452,12 @@ impl PropSheet {
             return Some(Hit::Control(h));
         }
         let l = self.layout(text, px);
+        if l.row.is_some_and(|r| r.row.contains(x, y)) {
+            return Some(Hit::Row);
+        }
         if let Some(field) = l.search.filter(|&f| searchfield::hit(f, x, y)) {
             let font = text.dialog(self.font);
-            return Some(Hit::Search(self.search.caret_at(field, x, font, px, 1)));
+            return Some(Hit::Search(self.row.search.caret_at(field, x, font, px, 1)));
         }
         if let (Nav::List(list), Some(lay)) = (&self.nav, &l.list)
             && lay.frame.contains(x, y)
@@ -501,9 +552,10 @@ impl PropSheet {
             Some(Hit::Link(k)) => return self.link_click(k),
             Some(Hit::Search(i)) => {
                 self.take_search();
-                self.search.edit.place(i, false);
+                self.row.search.edit.place(i, false);
                 return Event::Redraw;
             }
+            Some(Hit::Row) => return Event::None,
             Some(Hit::ListBar(b)) => {
                 self.on_list(|list, lay| list.bar_press(b, lay));
                 return Event::Redraw;
@@ -557,6 +609,7 @@ impl PropSheet {
             Some(Hit::Control(h)) => self.open().shape(Some(h)),
             None => self.open().shape(None),
             Some(Hit::Search(_)) => Shape::Text,
+            Some(Hit::Row) => Shape::Default,
             Some(Hit::Link(k)) => match &self.nav {
                 Nav::List(list) if list.links.get(k).is_some_and(|l| l.enabled) => Shape::Hand,
                 _ => Shape::Default,
@@ -617,7 +670,7 @@ impl PropSheet {
     /// The wheel over the page list scrolls it a row per row; elsewhere it is the
     /// open page's ([`Form::wheel`]).
     pub fn wheel(&mut self, hit: Option<Hit>, rows: i32) -> Event {
-        if let Some(Hit::Search(_)) = hit {
+        if let Some(Hit::Search(_) | Hit::Row) = hit {
             return Event::None;
         }
         if self.is_list()

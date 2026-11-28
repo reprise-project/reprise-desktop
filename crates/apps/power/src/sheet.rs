@@ -288,7 +288,7 @@ impl Sheet {
             propsheet::Event::None | propsheet::Event::Link(_) | propsheet::Event::Search => {
                 Outcome::None
             }
-            propsheet::Event::Redraw => Outcome::Redraw,
+            propsheet::Event::Redraw | propsheet::Event::Row => Outcome::Redraw,
             propsheet::Event::Page(_, form::Event::Changed(CHARGE_LIMIT)) => self.charge_toggled(),
             propsheet::Event::Page(_, form::Event::Changed(KEEP_AWAKE)) => {
                 let on = self.sheet.pages[TAB_SCHEMES].checked(KEEP_AWAKE);
