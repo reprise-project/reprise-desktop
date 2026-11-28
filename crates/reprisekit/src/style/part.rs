@@ -91,6 +91,14 @@ pub enum Part {
     SearchGlass,
     /// The search field's clear button: Normal, Hot and Pressed.
     SearchClear,
+    /// A calculator's face: a band down its top, its last row repeated below.
+    CalcFace,
+    /// A calculator's display.
+    CalcDisplay,
+    /// Calculator keys by what they do: Normal, Hot, Pressed and Disabled.
+    CalcDigit,
+    CalcOperator,
+    CalcMemory,
     ProgressBar,
     ProgressChunk,
     TrackbarTrack,

@@ -76,6 +76,81 @@ pub fn draw_button(
     classic::widgets::draw_button(c, text, p, r, label, default, pushed, enabled, focus, px)
 }
 
+/// What a calculator key does, which picks its tint in a look that tints them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CalcKey {
+    Digit,
+    Operator,
+    Memory,
+}
+
+/// A calculator key: the look's key part for `key`, a digit's label a quarter larger, else a
+/// push button drawn as [`draw_button`] draws it. The key part has no default frame.
+#[expect(clippy::too_many_arguments)]
+pub fn draw_calc_key(
+    c: &mut Canvas,
+    text: &TextRenderer,
+    p: &Paint,
+    r: Rect,
+    label: &str,
+    key: CalcKey,
+    default: bool,
+    ptr: Interaction,
+    enabled: bool,
+    focus: bool,
+    px: u32,
+) {
+    let part = match key {
+        CalcKey::Digit => Part::CalcDigit,
+        CalcKey::Operator => Part::CalcOperator,
+        CalcKey::Memory => Part::CalcMemory,
+    };
+    let focus = focus && enabled;
+    if let Some(st) = p.look.style()
+        && styled::button::draw_part_button(
+            st,
+            part,
+            c,
+            text,
+            p,
+            r,
+            &p.label(label),
+            default && p.active,
+            ptr,
+            enabled,
+            focus,
+            if key == CalcKey::Digit {
+                px + px / 4
+            } else {
+                px
+            },
+        )
+    {
+        return;
+    }
+    draw_button(c, text, p, r, label, default, ptr, enabled, focus, px);
+}
+
+/// A calculator's face over `r`, in a look that draws one; the host's face colour stays otherwise.
+pub fn draw_calc_face(c: &mut Canvas, p: &Paint, r: Rect) {
+    if let Some(st) = p.look.style() {
+        st.draw(c, r, Part::CalcFace, State::Normal, p.s);
+    }
+}
+
+/// A calculator's display: the look's display part, else a field on the window colour.
+pub fn draw_calc_display(c: &mut Canvas, p: &Paint, r: Rect) {
+    match p.look.style() {
+        Some(st) if st.part(Part::CalcDisplay).is_some() => {
+            st.draw(c, r, Part::CalcDisplay, State::Normal, p.s);
+        }
+        _ => {
+            c.fill_rect(r, p.cs.window);
+            draw_field_frame(c, p, r, p.cs.window);
+        }
+    }
+}
+
 /// A push button's face with nothing on it, for a control that draws its own
 /// content over it (the colour button's swatch and drop arrow).
 pub fn draw_button_face(c: &mut Canvas, p: &Paint, r: Rect, enabled: bool, ptr: Interaction) {

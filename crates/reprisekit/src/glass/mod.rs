@@ -6,6 +6,7 @@ mod balloon;
 mod bar;
 mod bars;
 mod buttons;
+mod calc;
 pub(crate) mod clock;
 pub mod commandbar;
 mod controls;
@@ -501,6 +502,9 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
         greyed_choice_text(s.mode),
     )
     .with_text_color(Part::Tooltip, State::Normal, tooltip_ink(s.mode))
+    .with_text_color(Part::CalcDigit, State::Normal, calc::key_ink(s.mode))
+    .with_text_color(Part::CalcOperator, State::Normal, calc::key_ink(s.mode))
+    .with_text_color(Part::CalcMemory, State::Normal, calc::key_ink(s.mode))
     .with_text_color(
         Part::CommandButton,
         State::Normal,
@@ -681,7 +685,7 @@ fn max_title(s: &Settings) -> Option<([Color; 2], Option<TitleGlow>)> {
 type Group = (&'static [Part], fn(i32) -> Vec<(Part, PartImage)>);
 
 /// Glass's control parts, each group painted the first time one of its parts is drawn.
-const GROUPS: [Group; 12] = [
+const GROUPS: [Group; 13] = [
     (&[Part::CheckBox, Part::Radio], |d| {
         controls::parts(d).into()
     }),
@@ -755,6 +759,7 @@ const GROUPS: [Group; 12] = [
     ),
     (&[Part::BalloonClose], |d| balloon::parts(d).into()),
     (&[Part::GlassTab], |d| doctab::parts(d).into()),
+    (&calc::PARTS, |d| calc::parts(d).into()),
     (
         &[Part::CommandBar, Part::CommandButton, Part::CommandHelp],
         |d| commandbar::parts(d).into(),

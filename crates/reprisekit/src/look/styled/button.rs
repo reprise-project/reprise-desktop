@@ -29,7 +29,41 @@ pub fn draw_button(
     focus: bool,
     px: u32,
 ) -> bool {
-    if st.part(Part::PushButton).is_none() {
+    draw_part_button(
+        st,
+        Part::PushButton,
+        c,
+        text,
+        p,
+        r,
+        label,
+        default,
+        ptr,
+        enabled,
+        focus,
+        px,
+    )
+}
+
+/// [`draw_button`] through `part`, a push button's stand-in with frames for some of its states:
+/// a state the part lacks draws its first frame, and its label takes the part's Normal text
+/// colour when the style names one.
+#[expect(clippy::too_many_arguments)]
+pub fn draw_part_button(
+    st: &Style,
+    part: Part,
+    c: &mut Canvas,
+    text: &TextRenderer,
+    p: &Paint,
+    r: Rect,
+    label: &str,
+    default: bool,
+    ptr: Interaction,
+    enabled: bool,
+    focus: bool,
+    px: u32,
+) -> bool {
+    if st.part(part).is_none() {
         return false;
     }
     let state = if !enabled {
@@ -45,14 +79,16 @@ pub fn draw_button(
     } else {
         State::Normal
     };
-    st.draw(c, r, Part::PushButton, state, p.s);
+    st.draw(c, r, part, state, p.s);
     let ink = if enabled {
-        p.cs.button_text
+        st.text_color(part, State::Normal)
+            .unwrap_or(p.cs.button_text)
     } else {
-        st.text_color(Part::PushButton, State::Disabled)
+        st.text_color(part, State::Disabled)
+            .or_else(|| st.text_color(Part::PushButton, State::Disabled))
             .unwrap_or(p.cs.gray_text)
     };
-    let content = st.content_rect(Part::PushButton, r, p.s);
+    let content = st.content_rect(part, r, p.s);
     draw_label(c, text, content, label, false, ink, Align::Center, px, p.s);
     let ring = r.inset(FOCUS_INSET * p.s);
     if focus && !ring.is_empty() {
