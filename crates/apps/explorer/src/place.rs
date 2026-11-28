@@ -381,7 +381,7 @@ pub struct Listed {
     pub groups: Vec<(String, usize)>,
     /// The drives behind Computer's rows, for Details, the status bar and the tree.
     pub drives: Vec<Drive>,
-    /// Why the place could not be read: a compressed folder bsdtar cannot read.
+    /// Why the place could not be read.
     pub error: Option<Unread>,
     /// The place is a compressed folder of a zip that files dropped, pasted or made in it go
     /// into: a zip of the user's that takes writes ([`reprisefs::zipwrite::takes_writes`]).
@@ -414,9 +414,11 @@ impl Listed {
     }
 }
 
-/// Why a compressed folder could not be read.
+/// Why a place could not be read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Unread {
+    /// A folder or server that did not list (gone, denied, unreachable): the view says so.
+    Failed,
     /// An encrypted zip the window holds no password for, which a password box asks.
     Locked,
     /// What an error box says.
@@ -649,15 +651,18 @@ pub fn list(
     match place {
         Place::Computer => list_computer(devices),
         Place::Network(uri) => {
-            let entries = browse::list(uri).unwrap_or_else(|e| {
-                log::info!("explorer: listing {uri}: {e}");
-                Vec::new()
-            });
+            let (entries, error) = match browse::list(uri) {
+                Ok(entries) => (entries, None),
+                Err(e) => {
+                    log::info!("explorer: listing {uri}: {e}");
+                    (Vec::new(), Some(Unread::Failed))
+                }
+            };
             Listed {
                 items: entries.iter().map(network_item).collect(),
                 groups: Vec::new(),
                 drives: Vec::new(),
-                error: None,
+                error,
                 zip_writes: false,
                 extract_to: None,
             }
@@ -682,11 +687,18 @@ pub fn list(
             let Some(dir) = place.path() else {
                 return empty_listed();
             };
+            let (items, error) = match read_folder(&dir, globs, show_hidden) {
+                Ok(items) => (items, None),
+                Err(e) => {
+                    log::info!("explorer: listing {}: {e}", dir.display());
+                    (Vec::new(), Some(Unread::Failed))
+                }
+            };
             Listed {
-                items: read_folder(&dir, globs, show_hidden),
+                items,
                 groups: Vec::new(),
                 drives: Vec::new(),
-                error: None,
+                error,
                 zip_writes: false,
                 extract_to: None,
             }
@@ -694,12 +706,16 @@ pub fn list(
     }
 }
 
-fn read_folder(dir: &Path, globs: &reprisefs::apps::MimeDb, show_hidden: bool) -> Vec<Item> {
-    let mut items = reprisefs::listing::read_dir(dir, globs);
+fn read_folder(
+    dir: &Path,
+    globs: &reprisefs::apps::MimeDb,
+    show_hidden: bool,
+) -> std::io::Result<Vec<Item>> {
+    let mut items = reprisefs::listing::try_read_dir(dir, globs)?;
     if !show_hidden {
         items.retain(|i| !i.hidden);
     }
-    items
+    Ok(items)
 }
 
 /// The Desktop: a row for each of [`desktop_places`], then the Desktop folder `dir`'s items.
@@ -710,7 +726,7 @@ pub(crate) fn desktop_listing(
 ) -> Listed {
     let mut items: Vec<Item> = desktop_places().iter().filter_map(row_item).collect();
     if let Some(dir) = dir {
-        items.extend(read_folder(dir, globs, show_hidden));
+        items.extend(read_folder(dir, globs, show_hidden).unwrap_or_default());
     }
     Listed {
         items,

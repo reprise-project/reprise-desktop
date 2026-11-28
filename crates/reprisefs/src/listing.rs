@@ -100,6 +100,12 @@ pub fn read_dir(dir: &Path, globs: &MimeDb) -> Vec<Item> {
     read_dir_with(dir, globs, target_of, LINK_WAIT)
 }
 
+/// [`read_dir`], or why `dir` itself could not be read (gone, denied, a mount that dropped).
+pub fn try_read_dir(dir: &Path, globs: &MimeDb) -> std::io::Result<Vec<Item>> {
+    let entries = try_entries_with(dir, globs, target_of, LINK_WAIT)?;
+    Ok(entries.into_iter().map(|(i, _)| i).collect())
+}
+
 /// A trash's `files/` as [`read_dir`] lists it, each item with its record
 /// ([`crate::trash::trashed`]) and a file typed by its original name, which a numbered entry
 /// stands for. An item without a record stays as listed.
@@ -223,9 +229,17 @@ fn entries_with(
     follow: fn(&Path) -> Target,
     wait: Duration,
 ) -> Vec<(Item, bool)> {
-    let entries: Vec<std::fs::DirEntry> = std::fs::read_dir(dir)
-        .map(|rd| rd.flatten().collect())
-        .unwrap_or_default();
+    try_entries_with(dir, globs, follow, wait).unwrap_or_default()
+}
+
+/// [`entries_with`], or the error that kept `dir` from being opened.
+fn try_entries_with(
+    dir: &Path,
+    globs: &MimeDb,
+    follow: fn(&Path) -> Target,
+    wait: Duration,
+) -> std::io::Result<Vec<(Item, bool)>> {
+    let entries: Vec<std::fs::DirEntry> = std::fs::read_dir(dir)?.flatten().collect();
     let listed = hidden::Listed::read(dir);
     // The entry's own type is free on Linux.
     let (links, plain): (Vec<_>, Vec<_>) = entries
@@ -248,7 +262,7 @@ fn entries_with(
     // Names differing only in case break on the exact name, not on
     // read_dir's order, which is the filesystem's hash order.
     items.sort_by_cached_key(|(i, _)| (!i.is_folder(), i.name.to_lowercase(), i.name.clone()));
-    items
+    Ok(items)
 }
 
 /// `follow` of each of `links`, read in order off the caller's thread; one per link. A link whose
@@ -658,6 +672,19 @@ pub fn date_text(secs: i64, is_12h: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn try_read_dir_tells_an_unreadable_folder_from_an_empty_one() {
+        let t = tempfile::tempdir().unwrap();
+        let db = MimeDb::empty();
+        assert!(try_read_dir(t.path(), &db).unwrap().is_empty());
+        let gone = t.path().join("gone");
+        assert_eq!(
+            try_read_dir(&gone, &db).unwrap_err().kind(),
+            std::io::ErrorKind::NotFound
+        );
+        std::fs::write(&gone, "").unwrap();
+        assert!(try_read_dir(&gone, &db).is_err(), "a file is no folder");
+    }
     #[test]
     fn folders_first_then_case_insensitive_with_hidden_flagged() {
         let t = tempfile::tempdir().unwrap();

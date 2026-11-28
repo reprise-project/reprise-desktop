@@ -777,3 +777,49 @@ fn a_narrowing_keeps_the_item_whose_name_is_being_edited() {
     let i = ex.index_of(&other).expect("the edited item stays");
     assert_eq!(ex.sv.edit.as_ref().map(|(j, _)| *j), Some(i));
 }
+
+#[test]
+fn an_empty_folder_says_so() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    assert_eq!(
+        ex.sv.note.as_ref().map(|n| n.text.as_str()),
+        Some("This folder is empty.")
+    );
+    assert!(
+        ex.sv.note.as_ref().is_some_and(|n| n.label.is_empty()),
+        "no button"
+    );
+
+    std::fs::write(dir.path().join("a.txt"), "x").expect("write");
+    ex.refresh(&mut ctx);
+    assert_eq!(ex.items.len(), 1);
+    assert_eq!(ex.sv.note, None);
+}
+
+#[test]
+fn a_folder_that_cannot_be_read_does_not_say_it_is_empty() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let mut ctx = test_ctx();
+    let gone = test_explorer(Place::Folder(dir.path().join("gone")), &mut ctx);
+    assert_eq!(
+        gone.sv.note.as_ref().map(|n| n.text.as_str()),
+        Some("This folder can't be read.")
+    );
+
+    let locked = dir.path().join("locked");
+    std::fs::create_dir(&locked).expect("mkdir");
+    std::fs::write(locked.join("a.txt"), "x").expect("write");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).expect("chmod");
+    // Root reads it anyway.
+    if std::fs::read_dir(&locked).is_err() {
+        let ex = test_explorer(Place::Folder(locked.clone()), &mut ctx);
+        assert_eq!(
+            ex.sv.note.as_ref().map(|n| n.text.as_str()),
+            Some("This folder can't be read.")
+        );
+    }
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+}
