@@ -190,6 +190,8 @@ struct NetApp {
     /// The rows changed: the next draw of the folder fits its last
     /// column to the body again and scrolls the selection back into view.
     refit: bool,
+    /// The folder's least width under the shell layout, at the last draw.
+    shell_min_w: Option<i32>,
     hidden: bool,
     tray_only: bool,
 }
@@ -768,6 +770,31 @@ impl NetApp {
         }
     }
     fn folder_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
+        if self.folder.follow_look(&self.snapshot, ctx) {
+            self.refit = true;
+        }
+        if let Event::Pointer(p) = &ev {
+            let (out, lit) = self.folder.shell_pointer(p, &self.snapshot, ctx);
+            if let Some(out) = out {
+                return self.folder_outcome(out, ctx);
+            }
+            if lit && !matches!(p, PointerInput::Press { .. } | PointerInput::Release { .. }) {
+                let reply = self.folder_event_list(ev, ctx);
+                return Reply::redraw().and(reply);
+            }
+        }
+        if let Event::Pasted(text) = &ev {
+            let out = self.folder.paste(text, &self.snapshot);
+            return self.folder_outcome(out, ctx);
+        }
+        let clip = match &ev {
+            Event::Key(k) => self.folder.clipboard(k, ctx),
+            _ => Reply::none(),
+        };
+        self.folder_event_list(ev, ctx).with_clipboard(clip)
+    }
+
+    fn folder_event_list(&mut self, ev: Event, ctx: &Ctx) -> Reply {
         let out = match ev {
             Event::CloseRequest => {
                 // Hiding is only a way back if the tray icon is there to
@@ -796,6 +823,11 @@ impl NetApp {
             Event::Pointer(PointerInput::ScrollAcross { cols, .. }) => {
                 self.folder.wheel_across(cols, ctx)
             }
+            Event::Focus(on) => {
+                self.folder.keyboard(on);
+                folder::Outcome::Redraw
+            }
+            Event::Blink if self.folder.blinks() => folder::Outcome::Redraw,
             _ => return Reply::none(),
         };
         self.folder_outcome(out, ctx)
@@ -860,6 +892,10 @@ impl NetApp {
                 spawn: vec![argv],
                 ..Reply::none()
             },
+            folder::Outcome::Refresh => {
+                self.send(nm::Cmd::Refresh);
+                Reply::none()
+            }
         }
     }
 
@@ -1271,7 +1307,7 @@ impl NetApp {
         }
         self.icons_read = true;
         self.vpn_icon = ctx.icons.get("network-vpn", 16);
-        self.folder.wear_icons(|name| ctx.icons.get(name, 16));
+        self.folder.wear_icons(|name, px| ctx.icons.get(name, px));
         self.folder.refresh(&self.snapshot, self.vpn_icon.clone());
         self.refit = true;
     }
@@ -1544,6 +1580,10 @@ impl App for NetApp {
             // whether the selection is still in view, and only its draw
             // has a `Ctx` that means the folder's window.
             _ => {
+                if self.folder.follow_look(&self.snapshot, ctx) {
+                    self.refit = true;
+                }
+                self.shell_min_w = folder::Folder::min_width(ctx);
                 if std::mem::take(&mut self.refit) {
                     self.folder.fit_columns(ctx);
                     self.folder.follow(ctx);
@@ -1570,12 +1610,19 @@ impl repriseapp::Extended for NetApp {
         Some(over.unwrap_or(repriseapp::MAIN))
     }
 
-    /// The Import file dialog resizes, down to its opening size.
+    /// The Import file dialog resizes, down to its opening size; under the shell layout the
+    /// folder keeps its nav row whole.
     fn min_size(&self, win: WinId) -> Option<(i32, i32)> {
         match &self.import {
             Some(d) if win == IMPORT => Some(d.min_client()),
+            _ if win == repriseapp::MAIN => self.shell_min_w.map(|w| (w, 1)),
             _ => None,
         }
+    }
+
+    /// Under the shell layout the nav row names the window.
+    fn bare_caption(&self, win: WinId, theme: &reprisekit::theme::Theme) -> bool {
+        win == repriseapp::MAIN && folder::Folder::bare_caption(theme)
     }
 
     fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {

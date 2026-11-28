@@ -95,6 +95,29 @@ folder-column-type = Type
 folder-column-status = Status
 folder-column-device = Device Name
 
+## Network Connections under Glass: the command bar, then the details pane's facts
+folder-cmd-organize = &Organize
+folder-cmd-disable = Disa&ble this network device
+folder-cmd-enable = &Enable this network device
+folder-cmd-connect = &Connect this VPN
+folder-cmd-disconnect = Dis&connect this VPN
+folder-cmd-status = View &status of this connection
+folder-cmd-repair = &Repair this connection
+folder-cmd-wireless = View available &wireless networks
+folder-cmd-create-hotspot = Create a &hotspot
+folder-cmd-stop-hotspot = Stop the &hotspot
+folder-cmd-wireguard = Create a Wire&Guard connection
+folder-cmd-import = &Import a VPN connection
+folder-fact-status = Status:
+folder-fact-device = Device:
+folder-fact-type = Type:
+# count is how many connections the list shows.
+folder-items =
+    { $count ->
+        [one] 1 item
+       *[other] { $count } items
+    }
+
 ## Connection status
 status-tab-general = General
 status-tab-support = Support

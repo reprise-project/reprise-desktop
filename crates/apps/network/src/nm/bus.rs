@@ -307,10 +307,10 @@ fn commands(
     let bus = conn.clone();
     zruntime::spawn(async move {
         while let Ok(cmd) = cmds.recv().await {
-            let wake = if cmd == Cmd::Quit {
-                Wake::Quit
-            } else {
-                ran(&cmd, command(&bus, &cmd, &wakes).await)
+            let wake = match cmd {
+                Cmd::Quit => Wake::Quit,
+                Cmd::Refresh => Wake::Settings,
+                _ => ran(&cmd, command(&bus, &cmd, &wakes).await),
             };
             if wakes.send(wake).await.is_err() || cmd == Cmd::Quit {
                 return;

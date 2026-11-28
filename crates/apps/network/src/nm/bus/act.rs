@@ -431,6 +431,6 @@ pub(super) async fn act(conn: &Connection, cmd: &Cmd) -> Result<(), Failure> {
         Cmd::Airplane(on) => reprisebus::airplane::set(conn, *on)
             .await
             .map_err(Failure::from),
-        Cmd::Quit => unreachable!("`commands` turns Quit into Wake::Quit"),
+        Cmd::Quit | Cmd::Refresh => unreachable!("`commands` turns {cmd:?} into a wake"),
     }
 }

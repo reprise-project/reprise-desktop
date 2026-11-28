@@ -22,6 +22,7 @@ pub(super) fn cmd_device(cmd: &Cmd) -> Option<&str> {
         | Cmd::DeleteVpn(_)
         | Cmd::Import { .. }
         | Cmd::Airplane(_)
+        | Cmd::Refresh
         | Cmd::Quit => None,
     }
 }
