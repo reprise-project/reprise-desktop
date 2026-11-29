@@ -292,36 +292,40 @@ impl FileDlg {
         self.drawn.4.get()
     }
 
-    /// The dialog follows `p`'s look from here on, as [`FileDlg::drawn_with`] does; when that
-    /// takes the chrome and the last did not, or the other way round, its menus and lists close,
-    /// the keyboard leaves a part the new layout lacks, and a client at its opening size takes the
-    /// new one. A search waits for the next look with the chrome while its folder shows. The
-    /// folder, the selection, File name and the view stay. True when it changed.
+    /// The dialog follows `p`'s look and text units from here on, as [`FileDlg::drawn_with`]
+    /// does, and a client at its opening size takes the new one. When the look takes the chrome
+    /// and the last did not, or the other way round, its menus and lists close, the keyboard
+    /// leaves a part the new layout lacks, and a search waits for the next look with the chrome
+    /// while its folder shows. The folder, the selection, File name and the view stay. True when
+    /// the layout changed.
     pub fn follow_look(&mut self, p: &Paint) -> bool {
-        let (was, open) = (self.glass(), self.open_client());
+        let (was, open, text) = (self.glass(), self.open_client(), self.text);
         self.drawn_with(p);
-        if self.glass() == was {
+        // Each look has its own dialog font, so its text units differ at the same text size.
+        self.text = p.text;
+        if self.glass() != was {
+            self.close_popups();
+            self.chrome.nav.crumbs.focus_lost();
+            // Blue and Classic have no search field to clear a filter with.
+            if !self.glass() && !self.chrome.nav.search.text().is_empty() {
+                self.set_search_aside();
+                let kept = self.kept_view();
+                self.chrome.nav.search.clear();
+                self.searched();
+                self.restore_view(kept);
+            }
+            if self.glass() {
+                self.bring_search_back();
+            }
+            if matches!(
+                self.focus,
+                Focus::Address | Focus::Search | Focus::Commands | Focus::NavPane | Focus::Places
+            ) || (self.focus == Focus::LookIn && self.glass())
+            {
+                self.focus = Focus::FileName;
+            }
+        } else if self.text == text {
             return false;
-        }
-        self.close_popups();
-        self.chrome.nav.crumbs.focus_lost();
-        // Blue and Classic have no search field to clear a filter with.
-        if !self.glass() && !self.chrome.nav.search.text().is_empty() {
-            self.set_search_aside();
-            let kept = self.kept_view();
-            self.chrome.nav.search.clear();
-            self.searched();
-            self.restore_view(kept);
-        }
-        if self.glass() {
-            self.bring_search_back();
-        }
-        if matches!(
-            self.focus,
-            Focus::Address | Focus::Search | Focus::Commands | Focus::NavPane | Focus::Places
-        ) || (self.focus == Focus::LookIn && self.glass())
-        {
-            self.focus = Focus::FileName;
         }
         if self.size == open {
             self.size = self.open_client();

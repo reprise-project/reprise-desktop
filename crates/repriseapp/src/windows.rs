@@ -345,29 +345,31 @@ impl Host {
 
     /// Fit window `id` to what its program asks now, after that changed (the text size, a
     /// child's size), by [`Fit::refitted`]. The compositor keeps its top-left; a maximized
-    /// window keeps the screen's size. A window that changed size hears `Event::Resized`.
-    pub(crate) fn refit(&mut self, id: WinId) {
+    /// window keeps the screen's size. A window that changed size hears `Event::Resized`; true
+    /// when it did.
+    pub(crate) fn refit(&mut self, id: WinId) -> bool {
         let Some((min, max)) = self.limits(id) else {
-            return;
+            return false;
         };
         self.declare_limits(id);
         let natural = self.natural(id);
         let Some(s) = self.slot_mut(id) else {
-            return;
+            return false;
         };
         if s.maximized {
-            return;
+            return false;
         }
         let fit = s.fit().refitted(min, max, natural);
         let resized = fit.size != s.size;
         s.set_fit(fit);
         if !resized {
-            return;
+            return false;
         }
         s.buffers = [None, None];
         s.pool = None;
         s.dirty = true;
         self.send(id, Event::Resized);
+        true
     }
 
     /// Tell the compositor window `id`'s [`Host::limits`].
