@@ -63,7 +63,7 @@ With `[power] locker` set, Reprise keeps the session locked if the external lock
 `reprise-login` ([install.md](install.md#use-the-login-manager)) separates privileges across five roles:
 
 - **Daemon (`reprise-login.service`).** Runs as root, opens no network sockets (aside from [Remote logins](#remote-logins)) and keeps state in `/var/lib/reprise-login` (`0711`).
-- **PAM workers.** One root worker per login manages `pam_authenticate` through `pam_close_session` and drops privileges for the session.
+- **PAM workers.** One root worker per login manages `pam_authenticate` through `pam_close_session` and drops privileges for the session. The session id a worker reports from the PAM environment counts only once logind lists that session as the worker's user on its VT.
 - **Login screen.** Runs as `reprise-greeter` (no password, no login shell) with `no_new_privs` on VT 1 and no Wayland socket. `Super+Alt+S` launches `/usr/bin/orca` over a sandboxed `WAYLAND_SOCKET`.
 - **Sessions.** Run as each user through their login shell with PAM environment variables.
 - **Settings helper (`reprise-login-settings`).** Runs as root via `pkexec` on each save, reading config and background image bytes on stdin and stripping image metadata.
