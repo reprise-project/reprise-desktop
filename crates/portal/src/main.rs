@@ -268,6 +268,20 @@ impl Frontend {
         }
     }
 
+    /// Whether the app behind request or session `handle` may run in a sandbox: true unless the
+    /// sender the frontend names in it runs on the host. A Flatpak and a host program with the
+    /// same desktop id get the same app id, so their remembered grants are told apart by this.
+    pub(crate) async fn sandboxed_app(&self, handle: &str) -> bool {
+        let sender = trusted::request_sender(handle).or_else(|| trusted::session_sender(handle));
+        match (self.conn.get(), sender) {
+            (Some(c), Some(s)) => !matches!(
+                reprisebus::peer::app_identity(c, &s).await,
+                reprisebus::peer::AppIdentity::Host { .. }
+            ),
+            _ => true,
+        }
+    }
+
     /// Whether `name` owns `FRONTEND` as `watch_frontends` last heard.
     pub(crate) fn owns(&self, name: &str) -> bool {
         lock(&self.owner).as_deref() == Some(name)

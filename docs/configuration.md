@@ -58,7 +58,7 @@ If the file is broken when you log in, Reprise starts with the defaults.
 | `[debug]` | Debug overlay |
 | `[osd]` | `caps_lock` and `num_lock` on-screen indicators (both on by default) |
 | `[[keybinds]]` | Custom shortcuts layered over defaults (`action = "spawn"` or `"none"`) |
-| `[[global_shortcuts]]`, `[portal]` | Portal global shortcuts and `shortcuts_denied` |
+| `[[global_shortcuts]]`, `[portal]` | Portal global shortcuts, `shortcuts_denied` and `shortcuts_sandboxed` |
 | `[[startmenu_changes]]`, `[[startmenu]]`, `startmenu_style` | Classic Start menu edits or full replacement, and Start menu style |
 | `startmenu_places`, `startmenu_power`, `startmenu_programs` | Blue and Glass Start menus: the places on the right, the power button's action, the number of frequent programs |
 | `[[outputs]]` | Per-monitor mode, scale, rotation, position, VRR and ICC profile ([features.md](features.md#displays)) |

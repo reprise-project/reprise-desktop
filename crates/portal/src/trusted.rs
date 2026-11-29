@@ -118,7 +118,16 @@ fn is_recorder(exe: Option<&Path>) -> bool {
 /// The unique bus name that made the session at `session_handle`, named by the frontend as
 /// `/org/freedesktop/portal/desktop/session/SENDER/TOKEN`: SENDER without `:`, every `.` as `_`.
 pub fn session_sender(session_handle: &str) -> Option<String> {
-    let rest = session_handle.strip_prefix("/org/freedesktop/portal/desktop/session/")?;
+    sender_under(session_handle, "/org/freedesktop/portal/desktop/session/")
+}
+
+/// The unique bus name that made the request at `handle`, named the same way under `request/`.
+pub fn request_sender(handle: &str) -> Option<String> {
+    sender_under(handle, "/org/freedesktop/portal/desktop/request/")
+}
+
+fn sender_under(handle: &str, prefix: &str) -> Option<String> {
+    let rest = handle.strip_prefix(prefix)?;
     let (sender, token) = rest.split_once('/')?;
     if sender.is_empty() || token.is_empty() {
         return None;
@@ -276,6 +285,10 @@ mod tests {
             s("/org/freedesktop/portal/desktop/session/1_42/token/u7"),
             Some(":1.42".into()),
             "a token taken twice gets a suffix"
+        );
+        assert_eq!(
+            request_sender("/org/freedesktop/portal/desktop/request/1_42/t"),
+            Some(":1.42".into())
         );
         for bad in [
             "/org/freedesktop/portal/desktop/request/1_42/token",

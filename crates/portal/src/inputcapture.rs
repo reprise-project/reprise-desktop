@@ -17,15 +17,21 @@ pub const CAP_POINTER: u32 = 2;
 /// past its `inputcapture::MAX_BARRIERS`, so the two must stay equal (or this lower).
 pub const MAX_BARRIERS: usize = 64;
 
-/// Remembered Allows: the app id maps to `yes` and the devices granted (see [`grant`]) in table
-/// and id `input-capture`.
+/// Remembered Allows: the app id maps to `yes` and the devices granted (see [`grant`]), and
+/// `sandboxed` for a sandboxed app's, in table and id `input-capture`.
 const STORE: crate::permit::Store = crate::permit::Store {
     table: "input-capture",
     id: "input-capture",
 };
 
 /// Ask for `app_id`'s consent, or find it remembered, and keep an Allow with Remember. Blocking.
-fn permit(app_id: &str, caps: u32, parent: Option<String>, cancel: Arc<AtomicBool>) -> bool {
+fn permit(
+    app_id: &str,
+    sandboxed: bool,
+    caps: u32,
+    parent: Option<String>,
+    cancel: Arc<AtomicBool>,
+) -> bool {
     use crate::permit::{Devices, Input, Kind};
     let input = Input {
         parent,
@@ -33,7 +39,7 @@ fn permit(app_id: &str, caps: u32, parent: Option<String>, cancel: Arc<AtomicBoo
         ..Default::default()
     };
     let kind = Kind::InputCapture(Devices::from_mask(caps));
-    crate::permit::ask_remembered(kind, STORE, app_id, &grant(caps), input, &cancel)
+    crate::permit::ask_remembered(kind, STORE, app_id, sandboxed, &grant(caps), input, &cancel)
 }
 
 /// The store's words for the devices in `caps`. A bare `yes` holds none, so it covers no session.
@@ -180,8 +186,9 @@ impl InputCapture {
         );
         let id = app_id.clone();
         let parent = crate::dialog::parent_handle(&parent_window);
+        let sandboxed = self.frontend.sandboxed_app(handle.as_str()).await;
         let ok = crate::with_request(server, &handle, &asker, &app_id, None, move |cancel| {
-            permit(&id, caps, parent, cancel)
+            permit(&id, sandboxed, caps, parent, cancel)
         })
         .await?;
         if !ok {

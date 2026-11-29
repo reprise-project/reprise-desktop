@@ -236,6 +236,16 @@ pub struct Store {
 
 const STORE_YES: &str = "yes";
 
+/// Held after `yes` by an Allow a sandboxed app was given, and needed by one to find it
+/// remembered: a host program's Allow, kept under the same app id, never covers a sandbox.
+const STORE_SANDBOXED: &str = "sandboxed";
+
+/// The words `grant` needs held after `yes`, for a caller `sandboxed` or not.
+fn held_for<'a>(grant: &[&'a str], sandboxed: bool) -> Vec<&'a str> {
+    let mark = sandboxed.then_some(STORE_SANDBOXED);
+    grant.iter().copied().chain(mark).collect()
+}
+
 /// How a prompt backed by a [`Store`] gets the user's consent.
 #[derive(Debug, PartialEq, Eq)]
 enum Consent {
@@ -278,16 +288,20 @@ fn consent(
 }
 
 /// `ask_with`, unless `store` remembers `app_id`'s Allow of `grant`; true when allowed. An Allow
-/// with Remember is kept in `store` as `yes` and `grant`, a Deny never. Blocking.
+/// with Remember is kept in `store` as `yes` and `grant`, marked when the caller is `sandboxed`
+/// ([`STORE_SANDBOXED`]), a Deny never. Blocking.
 pub fn ask_remembered(
     kind: Kind,
     store: Store,
     app_id: &str,
+    sandboxed: bool,
     grant: &[&str],
     mut input: Input,
     cancel: &AtomicBool,
 ) -> bool {
     use reprisebus::permissions::{app_permission, set_app_permission};
+    let grant = held_for(grant, sandboxed);
+    let grant = grant.as_slice();
     let lookup = || app_permission(store.table, store.id, app_id);
     input.offer_remember = match consent(app_id, grant, lookup) {
         Consent::Remembered => {
@@ -1061,6 +1075,29 @@ mod tests {
             "a bare yes grants no device"
         );
         assert_eq!(consent(app, &["pointer"], store(&["no", "pointer"])), ask);
+    }
+
+    #[test]
+    fn a_host_program_s_remembered_allow_does_not_cover_a_sandbox_with_its_id() {
+        let app = "org.deskflow.deskflow";
+        let ask = Consent::Ask {
+            offer_remember: true,
+        };
+        let sandboxed = held_for(&["pointer"], true);
+        assert_eq!(consent(app, &sandboxed, store(&["yes", "pointer"])), ask);
+        assert_eq!(
+            consent(app, &sandboxed, store(&["yes", "pointer", "sandboxed"])),
+            Consent::Remembered,
+            "the sandbox's own Allow"
+        );
+        assert_eq!(
+            consent(
+                app,
+                &held_for(&["pointer"], false),
+                store(&["yes", "pointer"])
+            ),
+            Consent::Remembered
+        );
     }
 
     #[test]
