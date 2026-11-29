@@ -476,6 +476,15 @@ fn alt_o_opens_organize() {
     select(&mut f, Some(0));
     f.key(&alt('o'), &s, &ctx);
     assert!(f.popup.is_some());
+    assert!(
+        f.shell.cmdbar.menu_open(),
+        "Alt+O holds Organize as a click does"
+    );
+    f.draw(&mut Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32), &ctx);
+    assert!(
+        f.list.view.inactive,
+        "the selection greys while Organize's menu is open"
+    );
 }
 
 #[test]
