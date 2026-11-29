@@ -8,6 +8,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use crate::trash::{self, Trashed};
+use crate::zipwrite::ZipUndo;
 
 mod store;
 pub use store::{Hold, Running, SharedUndo};
@@ -43,12 +44,11 @@ pub enum Undoable {
     /// trashes a file and removes a folder only while it is empty, and refuses a different item
     /// that took the path since.
     New(PathBuf, Option<FileId>),
-    /// What a paste, or New (`made`), put into the zip `zip`. Undoing it rewrites the zip without
-    /// it ([`crate::zipwrite::take_out`]), and refuses when anything there changed since.
+    /// A paste, New, Delete or Rename in the zip `zip`. Undoing it rewrites the zip again
+    /// ([`crate::zipwrite::ZipUndo`]), and refuses when anything it would take back changed since.
     InZip {
         zip: PathBuf,
-        added: crate::zipwrite::Added,
-        made: bool,
+        wrote: crate::zipwrite::ZipUndo,
     },
     Batch(Vec<Undoable>),
 }
@@ -61,8 +61,13 @@ impl Undoable {
             Undoable::Trash(_) => "Undo Delete",
             Undoable::Copied(..) => "Undo Copy",
             Undoable::Extracted(..) => "Undo Extract",
-            Undoable::New(..) | Undoable::InZip { made: true, .. } => "Undo New",
-            Undoable::InZip { made: false, .. } => "Undo Copy",
+            Undoable::InZip { wrote, .. } => match wrote {
+                ZipUndo::Added { made: true, .. } => "Undo New",
+                ZipUndo::Added { made: false, .. } => "Undo Copy",
+                ZipUndo::Deleted(_) => "Undo Delete",
+                ZipUndo::Renamed { .. } => "Undo Rename",
+            },
+            Undoable::New(..) => "Undo New",
             Undoable::Batch(items) => return items.last()?.label(),
         })
     }
@@ -215,14 +220,58 @@ impl Undoable {
                     trash_in(path, |p| std::fs::remove_file(p))
                 }
             }
-            Undoable::InZip { zip, added, .. } => {
+            Undoable::InZip { zip, wrote } => {
                 let m = crate::progress::current().unwrap_or_default();
-                crate::zipwrite::take_out(zip, added, &m).map_err(|e| io::Error::other(e.why()))
+                match wrote {
+                    ZipUndo::Added { added, .. } => crate::zipwrite::take_out(zip, added, &m),
+                    ZipUndo::Deleted(kept) => {
+                        return crate::zipwrite::put_back(zip, kept, &m)
+                            .map_err(|e| not_back(zip, kept, &e));
+                    }
+                    ZipUndo::Renamed { from, now } => {
+                        crate::zipwrite::rename_back(zip, from, now, &m)
+                    }
+                }
+                .map_err(|e| io::Error::other(e.why()))
             }
             Undoable::Batch(items) => items
                 .iter()
                 .rev()
                 .try_for_each(|i| i.reverse(bins, erase, purged)),
+        }
+    }
+
+    /// Add to `out` the copies its Deletes in zips keep ([`crate::zipwrite::Kept`]).
+    fn copies(&self, out: &mut Vec<PathBuf>) {
+        match self {
+            Undoable::InZip {
+                wrote: ZipUndo::Deleted(kept),
+                ..
+            } => out.push(kept.copy.clone()),
+            Undoable::Batch(items) => items.iter().for_each(|i| i.copies(out)),
+            _ => {}
+        }
+    }
+
+    /// Add to `out` the zips it wrote into.
+    fn zips(&self, out: &mut Vec<PathBuf>) {
+        match self {
+            Undoable::InZip { zip, .. } => out.push(zip.clone()),
+            Undoable::Batch(items) => items.iter().for_each(|i| i.zips(out)),
+            _ => {}
+        }
+    }
+
+    /// Forgets the zip each of its Deletes in one of `zips` left, as a write recorded since
+    /// explains another there.
+    fn explained(&mut self, zips: &[PathBuf]) {
+        match self {
+            Undoable::InZip {
+                zip,
+                wrote: ZipUndo::Deleted(kept),
+            } if zips.contains(zip) => kept.zip = None,
+            Undoable::Batch(items) => items.iter_mut().for_each(|i| i.explained(zips)),
+            _ => {}
         }
     }
 
@@ -249,6 +298,13 @@ impl Undo {
     /// The steps, in the order they are reversed.
     pub fn steps(&self) -> &[Undoable] {
         &self.steps
+    }
+
+    /// The copies its steps from the `from`th on keep ([`crate::zipwrite::Kept`]).
+    fn copies(&self, from: usize) -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        (self.steps.iter().skip(from)).for_each(|s| s.copies(&mut out));
+        out
     }
 
     /// The folders reversing it adds an entry to or takes one from, each once.
@@ -293,11 +349,12 @@ impl Undo {
 
     /// What goes back on the stack once the first `done` steps were reversed and the next one
     /// failed with `error`, or a cancel stopped there (`None`). A step its Recycle Bin refused
-    /// ([`NoBin`]) keeps the rest for an Undo that erases, a cancel keeps it to try again, and
-    /// another failure keeps a batch's rest and drops a single step.
+    /// ([`NoBin`]) keeps the rest for an Undo that erases, a Delete in a zip whose copy stays
+    /// ([`CopyKept`]) and a cancel keep it to try again, and another failure keeps a batch's rest
+    /// and drops a single step.
     pub fn left(self, done: usize, error: Option<&io::Error>) -> Option<Undoable> {
         let keep = match error {
-            Some(e) => NoBin::of(e).is_some() || self.batch,
+            Some(e) => NoBin::of(e).is_some() || CopyKept::of(e).is_some() || self.batch,
             None => true,
         };
         let mut rest: Vec<Undoable> = self.steps.into_iter().skip(done).collect();
@@ -322,6 +379,52 @@ struct Leftover {
     /// Its Recycle Bin refused it ([`NoBin`]): it goes on top, where the question about it is.
     asked: bool,
 }
+
+/// The error of an Undo of the Delete that left `kept` in `zip` that `e` refused. With the copy
+/// gone it is `e`'s alone. One that can never land ([`crate::zipwrite::never_back`]) sets the copy
+/// beside the zip and says where, so the step goes and the Undos below it are reached again; any
+/// other is [`CopyKept`].
+fn not_back(zip: &Path, kept: &crate::zipwrite::Kept, e: &crate::zipwrite::Unwritten) -> io::Error {
+    let why = e.why();
+    if !std::fs::symlink_metadata(&kept.copy).is_ok_and(|meta| meta.is_file()) {
+        return io::Error::other(why);
+    }
+    if matches!(e, crate::zipwrite::Unwritten::Failed(_)) && crate::zipwrite::never_back(zip, kept)
+    {
+        match crate::zipwrite::set_out(&kept.copy, zip) {
+            Ok(out) => {
+                let copy = out.display().to_string();
+                return io::Error::other(tr!("archive-undo-set-out", why = why, copy = copy));
+            }
+            Err(e) => log::warn!("reprisefs: cannot move {} out: {e}", kept.copy.display()),
+        }
+    }
+    io::Error::other(CopyKept::new(&why, &kept.copy))
+}
+
+/// Why Undo stopped at a Delete in a zip whose copy is still there, and where that copy is: the
+/// entry stays on the stack, owning the copy, to try again.
+#[derive(Debug)]
+pub struct CopyKept(String);
+
+impl CopyKept {
+    fn new(why: &str, copy: &Path) -> Self {
+        let copy = copy.display().to_string();
+        CopyKept(tr!("archive-undo-kept", why = why, copy = copy))
+    }
+
+    pub fn of(e: &io::Error) -> Option<&CopyKept> {
+        e.get_ref()?.downcast_ref()
+    }
+}
+
+impl std::fmt::Display for CopyKept {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for CopyKept {}
 
 /// Why Undo stopped at a copied or new item: its Recycle Bin refuses it (its drive removes files
 /// immediately, or it is too big). The entry stays on the stack for an Undo that erases.
@@ -541,7 +644,12 @@ impl Default for UndoStack {
 }
 
 impl UndoStack {
+    /// Pushes `u`, which explains a new file at the path of each zip it wrote into to the Deletes
+    /// there below it ([`UndoStack::explain`]).
     pub fn push(&mut self, u: Undoable) {
+        let mut zips = Vec::new();
+        u.zips(&mut zips);
+        self.explain(&zips);
         self.pushed += 1;
         let id = EntryId {
             history: self.nonce,
@@ -549,6 +657,14 @@ impl UndoStack {
         };
         self.entries.push((id, u));
         self.trim();
+    }
+
+    /// Lets the Deletes in each of `zips` put their entries back into whatever file is at its
+    /// path now, as a write recorded since left it there ([`crate::zipwrite::Kept`]).
+    pub fn explain(&mut self, zips: &[PathBuf]) {
+        if !zips.is_empty() {
+            (self.entries.iter_mut()).for_each(|(_, e)| e.explained(zips));
+        }
     }
 
     fn trim(&mut self) {
@@ -589,6 +705,13 @@ impl UndoStack {
 
     pub fn label(&self) -> Option<&'static str> {
         self.entries.last()?.1.label()
+    }
+
+    /// The copies its entries' Deletes in zips keep, which those entries own.
+    fn copies(&self) -> std::collections::HashSet<PathBuf> {
+        let mut out = Vec::new();
+        self.entries.iter().for_each(|(_, u)| u.copies(&mut out));
+        out.into_iter().collect()
     }
 
     /// The most recent entry, off the stack. What its reversal leaves undone goes back with
@@ -645,7 +768,11 @@ impl UndoStack {
                 .rposition(|(e, _)| left.below.contains(e))
                 .map_or(0, |i| i + 1),
         };
-        self.entries.insert(at, (id, left.item));
+        let mut zips = Vec::new();
+        (self.entries[at..].iter()).for_each(|(_, e)| e.zips(&mut zips));
+        let mut item = left.item;
+        item.explained(&zips);
+        self.entries.insert(at, (id, item));
         self.trim();
         self.entries.iter().any(|(e, _)| *e == id).then_some(id)
     }

@@ -216,6 +216,12 @@ pub enum ArchiveEvent {
         index: usize,
         ask: Ask,
     },
+    /// A Delete inside a zip that Undo was to take back deleted nothing, as Undo could not
+    /// (`no_undo`): the host may ask to delete for good
+    /// ([`crate::zipwrite::Keep::ForGood`]).
+    Unkept {
+        no_undo: crate::zipwrite::NoUndo,
+    },
     Finished,
 }
 

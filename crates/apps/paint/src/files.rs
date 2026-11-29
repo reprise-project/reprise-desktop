@@ -339,11 +339,16 @@ impl Paint {
         };
         let names = (name(&path), name(&zip));
         let wake = self.waker.clone();
+        let undo = match cfg!(test) {
+            true => reprisefs::undo::SharedUndo::default(),
+            false => reprisefs::undo::SharedUndo::session(),
+        };
         let job = reprisefs::extract::ArchiveJob::update_entry(
             zip,
             inner,
             bytes,
             Some(path),
+            undo,
             move || {
                 if let Some(w) = &wake {
                     w.wake();

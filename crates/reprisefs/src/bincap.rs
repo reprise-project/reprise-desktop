@@ -671,6 +671,30 @@ pub fn delete_prompt(
     )
 }
 
+/// The caption and question of a Delete inside a compressed folder over `count` items of `kind`,
+/// `name` being the lone item's, which removes for good, led by why Undo cannot take it back when
+/// it cannot ([`crate::zipwrite::delete_undo`]).
+pub fn zip_delete_prompt(
+    kind: ConfirmKind,
+    name: &str,
+    count: usize,
+    no_undo: Option<&crate::zipwrite::NoUndo>,
+) -> (String, String) {
+    let (title, question) = delete_prompt(kind, name, count, true, BinLack::None);
+    let Some(no_undo) = no_undo else {
+        return (title, question);
+    };
+    let lead = no_undo.why();
+    (
+        title,
+        tr!(
+            "delete-prompt-lead",
+            lead = lead.as_str(),
+            question = question.as_str()
+        ),
+    )
+}
+
 pub fn label(path: &Path) -> String {
     path.file_name()
         .unwrap_or(path.as_os_str())

@@ -108,6 +108,27 @@ archive-undo-changed =
         [one] '{ $name }' in { $zip } has changed since it went in.
        *[other] what went into { $zip } with it has changed since.
     }
+archive-undo-renamed = '{ $name }' has changed since it was renamed.
+archive-undo-taken = '{ $name }' cannot go back: an item of that name is there now.
+archive-undo-copy-changed = the copy of '{ $name }' kept for Undo is gone or has changed.
+archive-undo-other-zip = it is not the compressed folder '{ $name }' was deleted from: another file took its place since.
+# An Undo of a Delete inside a compressed folder that failed but may land later: why, then where its copy stays.
+archive-undo-kept = { $why } You can try Undo again; what was deleted stays in { $copy } while Undo can reach it, until you log off at the latest.
+# An Undo of a Delete inside a compressed folder that can never land: why, then where its copy was moved.
+archive-undo-set-out = { $why } What was deleted is now in { $copy }.
+# A Delete inside a compressed folder that the Undo history could not record.
+archive-delete-unrecorded = { $kept ->
+    [out] Undo could not record this Delete, so what was deleted is in { $copy }.
+   *[cache] Undo could not record this Delete, so what was deleted is kept in { $copy } until you log off.
+}
+archive-copy-no-folder = there is no folder to keep it in.
+archive-copy-mismatch = the copy did not hold what it should.
+archive-copy-full = the copies kept for earlier Deletes already take { $size }.
+archive-delete-linked = it has other links to it, which would keep what is deleted.
+archive-gone = it no longer holds '{ $name }'.
+archive-entry-links = '{ $name }' holds links or special files, which a compressed folder leaves as they are.
+archive-rename-taken = it already holds an item named '{ $name }' there.
+archive-rename-bad = a name cannot hold a slash or be . or ..
 extract-list-too-long = it took too long to read.
 extract-too-long = it took too long to extract.
 
@@ -137,6 +158,12 @@ delete-no-bin-all = None of these items can go to the Recycle Bin.
 delete-no-bin-some = Some of these items cannot go to the Recycle Bin.
 # The lead sentence and the question, one after the other.
 delete-prompt-lead = { $lead } { $question }
+# Why a Delete inside a compressed folder cannot be undone.
+delete-zip-no-undo = { $why ->
+    [many] This cannot be undone: it is more than { NUMBER($most, useGrouping: "false") } items at once.
+    [copy] This cannot be undone: Undo could not keep a copy of it, as { $reason }
+   *[large] This cannot be undone: it holds more than { $size }.
+}
 too-big-text = '{ $name }' is too big for the Recycle Bin. Do you want to delete it permanently?
 undo-erase-many = The items Undo removes cannot go to the Recycle Bin. Do you want to delete them permanently?
 undo-erase-one = '{ $name }' is on a drive that removes files immediately. Do you want to delete it permanently?

@@ -202,12 +202,22 @@ impl Notepad {
         };
         let names = (name(&p), name(&zip));
         let wake = self.waker.clone();
-        let job =
-            reprisefs::extract::ArchiveJob::update_entry(zip, inner, bytes, Some(p), move || {
+        let undo = match cfg!(test) {
+            true => reprisefs::undo::SharedUndo::default(),
+            false => reprisefs::undo::SharedUndo::session(),
+        };
+        let job = reprisefs::extract::ArchiveJob::update_entry(
+            zip,
+            inner,
+            bytes,
+            Some(p),
+            undo,
+            move || {
                 if let Some(w) = &wake {
                     w.wake();
                 }
-            });
+            },
+        );
         let kind = reprisekit::controls::copyprogress::Kind::Compress;
         self.zip_save.start(job, kind, names, self.waker.as_ref())
     }
