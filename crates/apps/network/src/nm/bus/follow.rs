@@ -11,12 +11,15 @@ const DEACTIVATED: u32 = 4;
 /// `NMDeviceState`.
 const DEVICE_FAILED: u32 = 120;
 
-/// What an activation was for.
+/// What an activation was for. A Wi-Fi join is named by [`crate::rules::network_name`], a
+/// VPN by its active connection's `Id`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Joining {
     /// `asked`: the key is the secret agent's to ask, so a missing one says nothing of the key.
-    Wifi { ssid: Ssid, asked: bool },
-    /// Named by its active connection's `Id`.
+    Wifi {
+        ssid: Ssid,
+        asked: bool,
+    },
     Vpn,
 }
 
@@ -118,7 +121,7 @@ pub(super) fn follow(
             return;
         };
         let name = match &joining {
-            Joining::Wifi { ssid, .. } => ssid.to_string(),
+            Joining::Wifi { ssid, .. } => crate::rules::network_name(&ssid.to_string(), &id),
             Joining::Vpn => id,
         };
         log::info!("{name} did not connect: {why:?}");

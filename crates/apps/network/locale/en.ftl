@@ -372,6 +372,7 @@ nm-nmcli-failed = nmcli could not be started: { $why }
 nm-not-active = That connection is not active.
 nm-hotspot-not-running = The hotspot is not running.
 nm-no-vpn-plugin = No VPN plugin for NetworkManager is installed.
+nm-network-profile = { $ssid } ({ $profile })
 nm-key-rejected = The key for { $name } was not accepted.
 nm-key-not-given = { $name } was not connected: no key was given.
 nm-no-saved-secret = { $name } asked for a password or key, and none is saved.
