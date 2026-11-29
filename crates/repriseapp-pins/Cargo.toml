@@ -16,6 +16,7 @@ anstream = "1"
 const-oid = { version = "0.10", features = ["db"] }
 digest = { version = "0.11", features = ["rand_core"] }
 fastrand = "2"
+getrandom = { version = "0.3", features = ["std"] }
 hashbrown = { version = "0.17", default-features = false, features = ["default-hasher"] }
 image = { workspace = true, features = ["gif", "webp", "tiff", "ico", "qoi", "pnm", "hdr", "exr", "dds"] }
 md4 = { workspace = true, features = ["default", "zeroize"] }
