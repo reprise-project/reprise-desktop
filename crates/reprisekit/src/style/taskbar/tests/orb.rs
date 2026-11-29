@@ -368,3 +368,27 @@ fn under_a_top_bar_the_small_orb_hangs_upright_with_its_glow_below() {
         }
     }
 }
+
+#[test]
+fn a_bar_grown_with_the_text_draws_the_orb_round_and_centred() {
+    let mut s = (*crate::glass::style(&Default::default())).clone();
+    s.start_bloom = None;
+    let bare = s.clone().without_part(Part::StartButton);
+    let mut st = state_with_tasks(&[]);
+    st.start_icon = Some(Canvas::new(24, 24).into());
+    for h in [40, 68] {
+        let (orb, layout) = draw_glass(&s, h, &st);
+        let (under, _) = draw_glass(&bare, h, &st);
+        let ink: Vec<(i32, i32)> = (0..h)
+            .flat_map(|y| (layout.start.x..layout.start.right()).map(move |x| (x, y)))
+            .filter(|&(x, y)| orb.get(x, y) != under.get(x, y))
+            .collect();
+        let span = |f: fn(&(i32, i32)) -> i32| {
+            let v = ink.iter().map(f);
+            (v.clone().min().unwrap(), v.max().unwrap())
+        };
+        let ((x0, x1), (y0, y1)) = (span(|p| p.0), span(|p| p.1));
+        assert_eq!((x1 - x0 + 1, y1 - y0 + 1), (36, 36), "{h} px: a 36 px disc");
+        assert_eq!(y0 + y1 + 1, h, "{h} px: centred down the bar");
+    }
+}
