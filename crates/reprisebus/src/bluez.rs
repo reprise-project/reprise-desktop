@@ -48,18 +48,24 @@ fn device(path: &str, interfaces: &HashMap<String, Props>) -> Option<Device> {
     })
 }
 
-/// Every object BlueZ's object manager lists.
+/// Every object BlueZ's object manager lists; an error while bluetoothd is not running. The
+/// call never starts bluetoothd, so a service an admin stopped stays stopped.
 pub async fn objects(conn: &Connection) -> zbus::Result<Objects> {
-    let reply = conn
-        .call_method(
-            Some(NAME),
-            ROOT,
-            Some(OBJECT_MANAGER),
-            "GetManagedObjects",
-            &(),
-        )
+    let manager = zbus::proxy::Builder::<zbus::Proxy>::new(conn)
+        .destination(NAME)
+        .path(ROOT)
+        .interface(OBJECT_MANAGER)
+        .cache_properties(zbus::proxy::CacheProperties::No)
+        .build()
         .await?;
-    reply.body().deserialize()
+    let call = manager.call_with_flags::<_, _, Objects>(
+        "GetManagedObjects",
+        zbus::proxy::MethodFlags::NO_AUTO_START,
+        &(),
+    );
+    // call_with_flags skips the connection's method timeout.
+    let reply = crate::within(crate::METHOD_TIMEOUT, call).await?;
+    Ok(reply.unwrap_or_default())
 }
 
 /// Every device BlueZ knows, from its object manager.
@@ -278,6 +284,23 @@ mod tests {
         );
         assert!(got[0].is("aa:bb:cc:dd:ee:01") && got[0].is(PHONE));
         assert!(!got[0].is("") && !got[1].is("AA:BB:CC:DD:EE:01"));
+    }
+
+    #[test]
+    fn listing_the_devices_never_starts_bluetoothd() {
+        let services = tempfile::tempdir().unwrap();
+        let started = services.path().join("started");
+        let service = format!(
+            "[D-BUS Service]\nName={NAME}\nExec=/bin/sh -c 'touch {}'\n",
+            started.display()
+        );
+        std::fs::write(services.path().join("org.bluez.service"), service).unwrap();
+        let Some(bus) = crate::testbus::bus_with_services_in(services.path()) else {
+            return;
+        };
+        let listed = zbus::block_on(async { objects(&connect(&bus.1).await).await });
+        assert!(listed.is_err(), "no BlueZ, no objects: {listed:?}");
+        assert!(!started.exists(), "bluetoothd is not started");
     }
 
     #[test]

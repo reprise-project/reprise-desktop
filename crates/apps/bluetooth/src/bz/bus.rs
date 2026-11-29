@@ -206,11 +206,7 @@ async fn follow(
 }
 
 async fn snapshot(conn: &Connection, airplane: Option<reprisebus::airplane::Mode>) -> Snapshot {
-    let mut s = if owns_bluez(conn).await {
-        read(conn).await
-    } else {
-        Snapshot::default()
-    };
+    let mut s = read(conn).await;
     s.airplane = airplane;
     s
 }
@@ -230,8 +226,8 @@ fn follow_switches(wakes: async_channel::Sender<Wake>) {
     }
 }
 
-/// Whether bluetoothd owns `org.bluez`. `read` and `register_agent` check it:
-/// plain method calls would auto-start bluetoothd after an admin stopped it.
+/// Whether bluetoothd owns `org.bluez`. `register_agent` checks it: AgentManager1's plain
+/// calls would auto-start bluetoothd after an admin stopped it.
 async fn owns_bluez(conn: &Connection) -> bool {
     reprisebus::name_owner(conn, NAME).await.is_some()
 }

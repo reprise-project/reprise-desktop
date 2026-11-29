@@ -536,6 +536,8 @@ notify-more = { $count } more notifications
 notify-age-now = now
 notify-age-minutes = { $minutes } min ago
 notify-age-hours = { $hours } h ago
+# The button that sends an inline reply.
+notify-reply-send = Send
 # { $count } balloons from the app { $app }.
 notify-burst-title = { $count } new from { $app }
 notify-program-no-balloons = Don't Show &Balloons

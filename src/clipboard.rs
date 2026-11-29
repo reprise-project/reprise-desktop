@@ -1283,7 +1283,7 @@ mod tests {
             n.actions = vec![(INLINE_REPLY.into(), "Reply".into())];
             n.reply = Some(Box::new(crate::tray::Reply {
                 placeholder: String::new(),
-                send: crate::tray::REPLY_SEND.into(),
+                send: crate::tray::reply_send(),
             }));
             n
         };

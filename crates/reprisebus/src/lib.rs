@@ -116,6 +116,20 @@ pub fn prop<T: TryFrom<zbus::OwnedVariant>>(props: &Props, key: &str) -> Option<
 /// a hung service never holds a caller's thread past this.
 pub const METHOD_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// `call`, or a timeout error once `limit` passes: zbus applies a connection's method timeout to
+/// plain calls only, not to `call_with_flags`.
+pub async fn within<T>(
+    limit: Duration,
+    call: impl Future<Output = zbus::Result<T>>,
+) -> zbus::Result<T> {
+    let late = async {
+        async_io::Timer::after(limit).await;
+        let e = std::io::Error::from(std::io::ErrorKind::TimedOut);
+        Err(zbus::Error::InputOutput(std::sync::Arc::new(e)))
+    };
+    futures_lite::future::or(call, late).await
+}
+
 /// The program's session bus connection, made by the first call that finds
 /// the bus and made again once it closes.
 pub fn session() -> zbus::Result<Connection> {

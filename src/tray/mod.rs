@@ -278,7 +278,10 @@ pub struct Reply {
     pub send: String,
 }
 
-pub const REPLY_SEND: &str = "Send";
+/// The reply button's label where a notification names none.
+pub fn reply_send() -> String {
+    reprisekit::tr!("notify-reply-send")
+}
 
 impl Notification {
     pub fn new(id: u32, summary: String, body: String) -> Notification {
