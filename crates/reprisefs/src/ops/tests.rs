@@ -2289,3 +2289,25 @@ fn removing_a_tree_refuses_a_bind_mount_of_its_own_file_system_made_after_the_mo
     );
     assert!(keep.join("mine").exists(), "nothing under it is removed");
 }
+
+#[test]
+fn a_file_system_without_noreplace_links_a_free_name_and_never_renames_over() {
+    use super::at::{c_path, cwd, rename_free_by};
+    let t = tempfile::tempdir().unwrap();
+    let (from, taken, free) = (t.path().join("tmp"), t.path().join("a"), t.path().join("b"));
+    fs::write(&from, "ours").unwrap();
+    fs::write(&taken, "theirs").unwrap();
+    let from_c = c_path(&from).unwrap();
+    let rename = |flags| match flags {
+        libc::RENAME_NOREPLACE => Err(io::Error::from_raw_os_error(libc::EINVAL)),
+        _ => panic!("a file is linked to its new name, never renamed"),
+    };
+    let to = c_path(&taken).unwrap();
+    let refused = rename_free_by(rename, (cwd(), &from_c), (cwd(), &to));
+    assert_eq!(refused.unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(fs::read(&taken).unwrap(), b"theirs");
+    let to = c_path(&free).unwrap();
+    rename_free_by(rename, (cwd(), &from_c), (cwd(), &to)).unwrap();
+    assert_eq!(fs::read(&free).unwrap(), b"ours");
+    assert!(!from.exists(), "the old name goes");
+}
