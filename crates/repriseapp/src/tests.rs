@@ -8,8 +8,8 @@ use crate::draw::{buffer_damage, copy_pixels, next_buffer, surface_damage};
 use crate::reply::spawn_then;
 use crate::runloop::turn;
 use crate::sizing::{
-    Fit, MAX_SIDE, at_pick, configured_size, draw_scale, held_size, opening_size, rebounded,
-    regrown, sane_side,
+    Fit, MAX_SIDE, configured_size, draw_scale, held_size, opening_size, rebounded, regrown,
+    sane_side,
 };
 use crate::windows::{
     Placement, decoration_mode, decorations, flyout_wanted, main_wanted, modality,
@@ -1062,16 +1062,18 @@ fn a_size_the_user_gave_comes_back_when_the_text_size_does() {
         own: false,
         left: None,
         given: None,
+        held: (false, false),
+        stated: false,
     };
     let at200 = at100.refitted(min200, None, Some((1088, 1056)));
     assert_eq!(at200.size, (1088, 1002));
-    let at200 = at200.configured(ask(996, 576), Some((1904, 976)), false);
+    let at200 = at200.configured(ask(996, 576), Some((1904, 976)), false, false);
     assert_eq!(
         at200.size,
         (1088, 976),
         "the taller taskbar's bounds hold it"
     );
-    let at200 = at200.configured(ask(1088, 976), None, false);
+    let at200 = at200.configured(ask(1088, 976), None, false, false);
     assert_eq!(at200.size, (1088, 976));
 
     let back = at200.refitted(min100, None, Some((948, 532)));
@@ -1080,7 +1082,7 @@ fn a_size_the_user_gave_comes_back_when_the_text_size_does() {
         (996, 576),
         "100% gives back the size the user gave"
     );
-    let back = back.configured(ask(1088, 976), Some((1904, 1002)), false);
+    let back = back.configured(ask(1088, 976), Some((1904, 1002)), false, false);
     assert_eq!(back.size, (996, 576));
     assert_eq!(back.given, None);
 
@@ -1090,7 +1092,7 @@ fn a_size_the_user_gave_comes_back_when_the_text_size_does() {
     assert_eq!(at200.refitted(min150, None, None).size, (996, 764));
     assert_eq!(at200.refitted(min100, None, None).size, (996, 576));
 
-    let dragged = at200.configured(ask(1200, 990), None, true);
+    let dragged = at200.configured(ask(1200, 990), None, true, false);
     assert_eq!(
         dragged.given, None,
         "a resize drag gives the window a new size"
@@ -1098,41 +1100,187 @@ fn a_size_the_user_gave_comes_back_when_the_text_size_does() {
     assert_eq!(dragged.refitted(min100, None, None).size, (1200, 990));
 }
 
-/// A window is at its program's pick while its size is that pick held inside the bounds;
-/// any other size is the user's or the compositor's.
+/// A window is at its program's pick until the user or the compositor gives a side another
+/// length.
 #[test]
 fn a_window_is_at_its_pick_until_sized_otherwise() {
-    assert!(at_pick((1088, 1056), (1088, 1056), None));
-    assert!(at_pick((1088, 1000), (1088, 1056), Some((1900, 1000))));
-    assert!(!at_pick((1200, 1000), (1088, 1056), Some((1900, 1000))));
+    let opened = explorer_opened();
+    assert!(opened.at_pick());
+    let held = opened.configured((None, None), SCALE1, false, false);
+    assert_eq!(held.size, (1904, 1002));
+    assert!(held.at_pick());
+    let sized = held.configured((Some(1200), Some(1000)), None, false, false);
+    assert!(!sized.at_pick());
 }
 
+// Explorer's Glass bounds on a 1920x1080 screen at output scale 1 and 2.
+const SCALE1: Option<(i32, i32)> = Some((1904, 1002));
+const SCALE2: Option<(i32, i32)> = Some((944, 462));
+
+/// An Explorer window that picks 1912x1016 and has heard no configure yet.
+fn explorer_opened() -> Fit {
+    Fit {
+        size: (1912, 1016),
+        picked: (1912, 1016),
+        bounds: None,
+        asked: (None, None),
+        own: false,
+        left: None,
+        given: None,
+        held: (true, true),
+        stated: false,
+    }
+}
+
+/// Explorer opens at the 944x462 the compositor remembers. At output scale 2 its bounds are
+/// 944x462 too, which it fits exactly; back at scale 1 it stays 944x462.
 #[test]
-fn a_window_at_its_pick_stays_at_it_under_other_bounds() {
-    let (pick, small, large) = ((1088, 1056), Some((1366, 700)), Some((1914, 1026)));
-    assert_eq!(rebounded((1088, 700), pick, small, large), (1088, 1026));
-    assert_eq!(rebounded((1088, 1026), pick, large, small), (1088, 700));
-    assert_eq!(rebounded((1088, 700), pick, small, None), pick);
+fn a_size_the_bounds_only_came_to_meet_stays_when_they_grow_back() {
+    let ask = (Some(944), Some(462));
+    let opened = explorer_opened().configured(ask, SCALE1, false, false);
+    assert_eq!(opened.size, (944, 462));
+    let at2 = opened.configured(ask, SCALE2, false, false);
+    assert_eq!(at2.size, (944, 462));
+    assert!(!at2.at_pick(), "944x462 is the compositor's, not the pick");
+    let back = at2.configured(ask, SCALE1, false, false);
+    assert_eq!(back.size, (944, 462));
+}
+
+/// The user sized Explorer to 1000x600. At output scale 2 the compositor asks the 944x462 its
+/// bounds hold, which a text size change there leaves; back at scale 1 it asks 1000x600 again.
+#[test]
+fn a_size_the_bounds_cut_stays_the_users() {
+    let ask = |w, h| (Some(w), Some(h));
+    let sized = explorer_opened().configured(ask(1000, 600), SCALE1, false, false);
+    let cut = sized.configured(ask(944, 462), SCALE2, false, false);
+    assert_eq!(cut.size, (944, 462));
+    assert!(!cut.at_pick(), "944x462 is the bounds', not the pick");
+    let refit = cut.refitted((544, 300), None, Some((1088, 1056)));
+    assert_eq!(refit.size, (944, 462));
+    assert_eq!(refit.picked, (1912, 1016));
+    let back = refit.configured(ask(1000, 600), SCALE1, false, false);
+    assert_eq!(back.size, (1000, 600));
+
+    let repeated = sized.configured(ask(1000, 600), SCALE2, false, false);
+    assert_eq!(repeated.size, (944, 462));
+    let back = repeated.configured(ask(1000, 600), SCALE1, false, false);
     assert_eq!(
-        rebounded((1000, 650), pick, small, large),
-        (1000, 650),
-        "a size the user picked stays"
+        back.size,
+        (944, 462),
+        "944x462 under a repeated ask, not 1904x1002"
     );
+}
+
+/// Explorer opened at output scale 2 is cut to the 944x462 bounds at its pick, and grows to the
+/// 1904x1002 the scale 1 bounds hold once they come.
+#[test]
+fn a_window_cut_at_its_pick_follows_the_bounds_back() {
+    let ask = (Some(944), Some(462));
+    let at2 = explorer_opened().configured(ask, SCALE2, false, false);
+    assert!(at2.at_pick());
+    let back = at2.configured(ask, SCALE1, false, false);
+    assert_eq!(back.size, (1904, 1002));
+    let again = back.configured((Some(1904), Some(1002)), SCALE2, false, false);
+    assert_eq!(again.size, (944, 462));
+}
+
+/// `fit` follows its pick: Classic's larger bounds grow it to the whole 1912x1016 pick, and a
+/// text size change gives it the program's new pick held inside the bounds.
+fn assert_follows_its_pick(fit: Fit) {
+    assert!(fit.at_pick());
+    let grown = fit.configured(fit.asked, Some((1912, 1016)), false, false);
+    assert_eq!(grown.size, (1912, 1016));
+    let refit = fit.refitted((544, 528), None, Some((1088, 1056)));
+    assert_eq!(refit.size, (1088, 1002));
+}
+
+/// Explorer held at its pick by the 1904x1002 bounds is maximized, then restored to the size
+/// it had, or by a 0x0 ask; a window the user sized stays theirs.
+#[test]
+fn maximize_and_restore_leave_a_window_at_its_pick() {
+    let ask = |w, h| (Some(w), Some(h));
+    let held = explorer_opened().configured((None, None), SCALE1, false, false);
+    assert_follows_its_pick(held);
+    let maxed = held.configured(ask(1920, 1010), SCALE1, false, true);
+    assert!(maxed.at_pick());
+    let restored = maxed.configured(ask(1904, 1002), SCALE1, false, false);
+    assert_eq!(restored.size, (1904, 1002));
+    assert_follows_its_pick(restored);
+    let unasked = maxed.configured((None, None), SCALE1, false, false);
+    assert_eq!(unasked.size, (1904, 1002));
+    assert_follows_its_pick(unasked);
+
+    let sized = held.configured(ask(1000, 600), SCALE1, false, false);
+    let restored = (sized.configured(ask(1920, 1010), SCALE1, false, true)).configured(
+        ask(1000, 600),
+        SCALE1,
+        false,
+        false,
+    );
+    assert!(!restored.at_pick());
+    let grown = restored.configured(restored.asked, Some((1912, 1016)), false, false);
+    assert_eq!(grown.size, (1000, 600));
+}
+
+/// Explorer held at its pick is snapped to the left half and back.
+#[test]
+fn snap_and_unsnap_leave_a_window_at_its_pick() {
+    let ask = |w, h| (Some(w), Some(h));
+    let held = explorer_opened().configured((None, None), SCALE1, false, false);
+    let snapped = held.configured(ask(944, 1002), SCALE1, false, true);
+    assert_eq!(snapped.size, (944, 1002));
+    assert!(snapped.at_pick());
+    let unsnapped = snapped.configured(ask(1904, 1002), SCALE1, false, false);
+    assert_follows_its_pick(unsnapped);
+}
+
+/// A fixed 800x680 window was asked 600x400 inside its 680x465 bounds. Its new 817x700 pick
+/// is cut to the bounds and held there, so larger bounds give it all.
+#[test]
+fn a_new_pick_cut_by_the_bounds_is_held() {
+    let ask = |w, h| (Some(w), Some(h));
+    let cut = (680, 465);
+    let given = Fit {
+        size: (800, 680),
+        picked: (800, 680),
+        bounds: None,
+        asked: (None, None),
+        own: false,
+        left: None,
+        given: None,
+        held: (true, true),
+        stated: false,
+    }
+    .configured(ask(600, 400), Some(cut), false, false);
+    assert!(!given.at_pick());
+    let barred = given.refitted(cut, Some(cut), Some((817, 700)));
+    assert_eq!(barred.size, cut);
+    assert!(barred.at_pick());
+    let grown = barred.configured(ask(680, 465), Some((1904, 1002)), false, false);
+    assert_eq!(grown.size, (817, 700));
 }
 
 /// Settings sized by the compositor at 952x528 grows to its 200% minimum under the old
 /// bounds, then hears the smaller ones the taller caption and taskbar leave.
 #[test]
 fn a_window_grown_past_new_bounds_is_held_inside_them() {
-    let (pick, was, now) = ((760, 680), Some((1912, 1016)), Some((1912, 990)));
-    assert_eq!(rebounded((1088, 1016), pick, was, now), (1088, 990));
+    let (pick, now) = ((760, 680), Some((1912, 990)));
+    assert_eq!(
+        rebounded((1088, 1016), pick, (false, false), now),
+        (1088, 990)
+    );
 }
 
+/// Settings under Glass at output scale 2 has the width the compositor asked and the height
+/// its bounds hold at its pick; Classic's taller bounds grow the height alone.
 #[test]
 fn a_side_at_its_pick_follows_new_bounds_while_the_other_keeps_its_length() {
-    let (pick, small, large) = ((552, 532), Some((944, 462)), Some((952, 486)));
-    assert_eq!(rebounded((568, 462), pick, small, large), (568, 486));
-    assert_eq!(rebounded((568, 486), pick, large, small), (568, 462));
+    let glass = settings_opened(GLASS);
+    assert_eq!(glass.held, (false, true));
+    let classic = glass.configured(glass.asked, Some(CLASSIC), false, false);
+    assert_eq!(classic.size, (568, 486));
+    let back = classic.configured(classic.asked, Some(GLASS), false, false);
+    assert_eq!(back.size, (568, 462));
 }
 
 /// The compositor composes a configure from the size it last saw, so one sent before it sees the
@@ -1147,11 +1295,12 @@ fn a_configure_asking_the_size_the_window_left_keeps_its_new_size() {
         own: true,
         left: Some((960, 500)),
         given: None,
+        held: (true, true),
+        stated: false,
     };
-    let fit = grown.configured((Some(960), Some(500)), Some((1912, 1000)), false);
+    let fit = grown.configured((Some(960), Some(500)), Some((1912, 1000)), false, false);
     assert_eq!(fit.size, (1912, 1000), "200% keeps its grown size");
-    assert!(at_pick(fit.size, fit.picked, fit.bounds));
-    let fit = fit.configured((Some(1912), Some(1000)), None, false);
+    let fit = fit.configured((Some(1912), Some(1000)), None, false, false);
     assert_eq!(fit.size, (1912, 1000));
 
     let shrunk = Fit {
@@ -1162,15 +1311,16 @@ fn a_configure_asking_the_size_the_window_left_keeps_its_new_size() {
         own: true,
         left: Some((1912, 1000)),
         given: None,
+        held: (true, true),
+        stated: false,
     };
-    let fit = shrunk.configured((Some(1912), Some(1000)), Some((1912, 1026)), false);
+    let fit = shrunk.configured((Some(1912), Some(1000)), Some((1912, 1026)), false, false);
     assert_eq!(fit.size, (960, 500), "100% keeps its shrunk size");
-    assert!(at_pick(fit.size, fit.picked, fit.bounds));
 
-    let asked = shrunk.configured((Some(1200), Some(700)), None, false);
+    let asked = shrunk.configured((Some(1200), Some(700)), None, false, false);
     assert_eq!(asked.size, (1200, 700), "any other size asked for wins");
     assert_eq!(asked.left, None);
-    let dragged = shrunk.configured((Some(1912), Some(1000)), None, true);
+    let dragged = shrunk.configured((Some(1912), Some(1000)), None, true, false);
     assert_eq!(dragged.size, (1912, 1000), "so does a resize drag's");
 }
 
@@ -1192,8 +1342,10 @@ fn settings_opened(bounds: (i32, i32)) -> Fit {
         own: false,
         left: None,
         given: None,
+        held: (true, true),
+        stated: false,
     };
-    fit.configured((Some(568), Some(bounds.1)), Some(bounds), false)
+    fit.configured((Some(568), Some(bounds.1)), Some(bounds), false, false)
 }
 
 /// After a switch the compositor sends the new bounds, asking a height inside them when the
@@ -1208,8 +1360,8 @@ fn switched(fit: Fit, bounds: (i32, i32)) -> Fit {
             last
         }),
     );
-    fit.configured(asked, Some(bounds), false)
-        .configured(asked, None, false)
+    fit.configured(asked, Some(bounds), false, false)
+        .configured(asked, None, false, false)
 }
 
 #[test]
@@ -1242,10 +1394,12 @@ fn an_interface_switch_leaves_a_window_inside_its_bounds_at_its_size() {
         own: false,
         left: None,
         given: None,
+        held: (true, true),
+        stated: false,
     }
-    .configured((None, None), Some(classic), false);
+    .configured((None, None), Some(classic), false, false);
     assert_eq!(
-        fit.configured((None, None), Some(glass), false).size,
+        fit.configured((None, None), Some(glass), false, false).size,
         (552, 532)
     );
 }
@@ -1533,15 +1687,17 @@ fn a_fixed_window_cut_by_its_bounds_regrows_when_they_grow() {
         own: false,
         left: None,
         given: None,
+        held: (true, true),
+        stated: false,
     };
-    let opened = opened.configured(ask(680, 465), Some(cut), false);
+    let opened = opened.configured(ask(680, 465), Some(cut), false, false);
     assert_eq!(opened.size, cut);
     let sheet = (817, 680);
     let barred = opened.refitted(cut, Some(cut), Some(sheet));
     assert_eq!(barred.size, cut);
-    let grown = barred.configured(ask(680, 465), big, false);
+    let grown = barred.configured(ask(680, 465), big, false, false);
     assert_eq!(grown.size, sheet, "the sheet's whole ask");
-    let moved = barred.configured(ask(680, 465), Some((900, 600)), false);
+    let moved = barred.configured(ask(680, 465), Some((900, 600)), false, false);
     assert_eq!(moved.size, (817, 600), "held inside the new bounds");
 
     let sized = Fit {
@@ -1552,7 +1708,12 @@ fn a_fixed_window_cut_by_its_bounds_regrows_when_they_grow() {
         own: false,
         left: None,
         given: None,
+        held: (false, false),
+        stated: false,
     };
     let sized = sized.refitted((544, 300), None, Some((948, 532)));
-    assert_eq!(sized.configured(ask(600, 400), big, false).size, (600, 400));
+    assert_eq!(
+        sized.configured(ask(600, 400), big, false, false).size,
+        (600, 400)
+    );
 }

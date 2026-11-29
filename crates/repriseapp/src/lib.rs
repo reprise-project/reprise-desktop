@@ -181,6 +181,10 @@ struct Slot {
     sheet: Option<(i32, i32)>,
     /// The size the program last gave the window: its opening size, a `Reply::size` or a refit.
     picked: (i32, i32),
+    /// Which sides are `picked` held inside the bounds ([`sizing::Fit::held`]).
+    held: (bool, bool),
+    /// The last configure set a state that sizes the window ([`sizing::Fit::stated`]).
+    stated: bool,
     /// The min and max size last told the compositor (`declare_limits`).
     declared: Option<windows::Limits>,
     /// The compositor has the toplevel activated; a flyout goes by the
@@ -239,6 +243,8 @@ impl Slot {
             own: self.own,
             left: self.left,
             given: self.given,
+            held: self.held,
+            stated: self.stated,
         }
     }
 
@@ -250,6 +256,8 @@ impl Slot {
         self.own = fit.own;
         self.left = fit.left;
         self.given = fit.given;
+        self.held = fit.held;
+        self.stated = fit.stated;
     }
 }
 

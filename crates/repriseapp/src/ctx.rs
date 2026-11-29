@@ -1,6 +1,5 @@
 //! The handle a program gets with each event and draw, and the waker for its threads.
 
-use crate::sizing::at_pick;
 use crate::{Slot, heads};
 use reprisekit::icontheme::IconCache;
 use reprisekit::raster::Rect;
@@ -74,7 +73,7 @@ impl Ctx {
     pub(crate) fn aim(&mut self, s: &Slot) {
         self.size = s.size;
         self.maximized = s.maximized;
-        self.at_pick = at_pick(s.size, s.picked, s.bounds);
+        self.at_pick = s.fit().at_pick();
         self.origin = s.origin;
     }
 

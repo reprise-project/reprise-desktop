@@ -408,6 +408,7 @@ impl Host {
             }
             s.own = true;
             s.given = None;
+            s.held = (true, true);
         }
         if resized {
             self.send(MAIN, Event::Resized);
