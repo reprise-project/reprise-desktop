@@ -17,6 +17,9 @@ pub enum Part {
     ClientGlass,
     /// [`Part::ClientGlass`] for a maximized window: the frame's plain glass.
     MaxClientGlass,
+    /// The client's top edge along the foot of the glass under a client's top, drawn by the
+    /// client over that glass, Normal focused, Inactive otherwise.
+    ClientTopEdge,
     MinButton,
     MaxButton,
     RestoreButton,

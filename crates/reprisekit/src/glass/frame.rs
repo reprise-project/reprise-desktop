@@ -166,7 +166,12 @@ fn ring(cut: &'static [i32], band: i32, x: i32, y: i32, w: i32, h: i32) -> Ring 
             0
         }
     };
-    let (dx, dy) = (out(x, SIDE, w - SIDE), out(y, band, h - SIDE));
+    client_ring(out(x, SIDE, w - SIDE), out(y, band, h - SIDE))
+}
+
+/// The ring `dx` columns and `dy` rows outside the client (0 inside it): its dark edge with its
+/// light edge outside, the light edge's corner pixel left out and the dark edge's half light.
+fn client_ring(dx: i32, dy: i32) -> Ring {
     match (dx.max(dy), dx == dy) {
         (0, _) => Ring::Off,
         (1, true) => Ring::ClientCorner,
@@ -536,7 +541,7 @@ pub fn sheet(s: &Settings, d: i32) -> PartImage {
 pub const SHEET: i32 = 2 * SIDE + 1;
 
 /// The client's light and dark edges inside the frame, in design px.
-const CLIENT_EDGES: i32 = 2;
+pub(super) const CLIENT_EDGES: i32 = 2;
 
 /// Rows of [`client_glass`], its outset row included: the caption's sheen carried down under
 /// the client is gone by the last, which a deeper band stretches.
@@ -592,10 +597,13 @@ const EDGE_FADE: f64 = 24.0;
 /// What draws, over [`client_glass`] in `band` (a restored window's top rows, device pixels at
 /// `d` per design pixel, the client `client_h` device pixels tall), each side's
 /// [`EDGE_FADE`] px and the client edges beside them: the side border's sheen on that row,
-/// which runs down the window's height, turning into [`client_glass`]'s own. The last
-/// [`EDGES_KEPT`] strips painted are kept, so a frame redrawn at its size only copies them.
+/// which runs down the window's height, turning into [`client_glass`]'s own. Under Glass, where
+/// the band ends above the client's foot the side edges turn in along it into the
+/// [`client_top_edge`] the client draws there. The last [`EDGES_KEPT`] strips painted are kept,
+/// so a frame redrawn at its size only copies them.
 pub fn client_glass_edges(s: &Settings) -> impl Fn(&mut Canvas, Rect, i32, State, i32) + use<> {
     let paints = SURFACES.map(|(surface, _)| Paint::new(s, surface));
+    let turns = s.style == Style::Glass;
     let kept: Mutex<Vec<(EdgesKey, Vec<u32>)>> = Mutex::default();
     move |c, band, client_h, state, d| {
         let inactive = state == State::Inactive;
@@ -608,7 +616,8 @@ pub fn client_glass_edges(s: &Settings) -> impl Fn(&mut Canvas, Rect, i32, State
             Some(i) => i,
             None => {
                 let p = &paints[usize::from(inactive)];
-                let strip = edge_strip(p, band, client_h, d, (&left, &right));
+                let turn = turns && band.height < client_h;
+                let strip = edge_strip(p, band, client_h, d, turn, (&left, &right));
                 kept.push((key, strip));
                 if kept.len() > EDGES_KEPT {
                     kept.remove(0);
@@ -632,12 +641,14 @@ const EDGES_KEPT: usize = 8;
 /// A kept strip's band width and height, client height, inactive and scale.
 type EdgesKey = (i32, i32, i32, bool, i32);
 
-/// [`client_glass_edges`]' pixels row by row over the `left` then `right` columns.
+/// [`client_glass_edges`]' pixels row by row over the `left` then `right` columns, with the
+/// side edges' [`foot_turn`] when `turn`.
 fn edge_strip(
     p: &Paint,
     band: Rect,
     client_h: i32,
     d: i32,
+    turn: bool,
     (left, right): (&Range<i32>, &Range<i32>),
 ) -> Vec<u32> {
     let fw = f64::from(band.width / d + 2 * SIDE);
@@ -659,14 +670,52 @@ fn edge_strip(
                 false => 1.0 - smooth(inward / EDGE_FADE),
             };
             let sheen = own + (side - own) * w;
-            out.push(p.px(Ring::Glass, sheen));
+            let ring = match turn {
+                true => foot_turn(band, d, col, row),
+                false => Ring::Glass,
+            };
+            out.push(p.px(ring, sheen));
         }
     }
     out
 }
 
+/// The ring at device (`col`, `row`) of `band`, `d` per design px, where the side edges turn in
+/// along the band's foot: the client's corner in the [`CLIENT_EDGES`] square outside each side,
+/// glass elsewhere.
+fn foot_turn(band: Rect, d: i32, col: i32, row: i32) -> Ring {
+    let up = (band.height - row + d - 1) / d;
+    let out = match col < 0 {
+        true => (d - 1 - col) / d,
+        false => (col - band.width) / d + 1,
+    };
+    let beside = col < 0 || col >= band.width;
+    match beside && up <= CLIENT_EDGES {
+        true => client_ring(out, up),
+        false => Ring::Glass,
+    }
+}
+
 fn client_outset() -> Insets {
     Insets::new(CLIENT_EDGES, CLIENT_EDGES, CLIENT_EDGES, 0)
+}
+
+/// The client's top edge where a client closes the frame's glass off under its top: the light
+/// edge's row over the dark edge's, Normal then Inactive, painted at `d` as layers that, laid over
+/// the plain glass, give the frame's own client edges.
+pub fn client_top_edge(s: &Settings, d: i32) -> PartImage {
+    frames(s, (1, CLIENT_EDGES), d, |p, _, y| {
+        let ring = match y / d {
+            0 => Ring::ClientLight,
+            _ => Ring::ClientDark,
+        };
+        let (line, glass) = (p.px(ring, 0.0), p.px(Ring::Glass, 0.0));
+        // Opaque glass (transparency off) takes the line as it is.
+        match glass >> 24 {
+            0xFF => line,
+            _ => pack(layer(line, glass)),
+        }
+    })
 }
 
 #[cfg(test)]
@@ -1023,6 +1072,165 @@ mod tests {
             }
         }
         crate::pins::check("glass/client_glass", &got);
+    }
+
+    #[test]
+    fn the_client_top_edge_over_plain_glass_lands_on_the_captions_client_edges() {
+        let mut opaque = settings();
+        opaque.iter_mut().for_each(|s| s.transparency = false);
+        for s in settings().into_iter().chain(opaque) {
+            let (edge, cap) = (client_top_edge(&s, 1), caption(&s, 1));
+            for (surface, state) in SURFACES {
+                let plain = Paint::new(&s, surface).px(Ring::Glass, 0.0);
+                for (row, cap_row) in [(0, BAND - 2), (1, BAND - 1)] {
+                    let got = pack(over(
+                        tint::split(at(&edge, state, 0, row)),
+                        tint::split(plain),
+                    ));
+                    let want = at(&cap, state, END + 1, cap_row);
+                    assert!(
+                        channel_off(got, want) <= 2,
+                        "{s:?} {state:?} row {row}: {got:08x} over the glass, the caption's {want:08x}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_client_top_edge_is_its_scale_1_rows_twice_over_at_scale_2() {
+        let s = Settings::default();
+        let (one, two) = (client_top_edge(&s, 1), client_top_edge(&s, 2));
+        for (_, state) in SURFACES {
+            for y in 0..2 * CLIENT_EDGES {
+                for x in 0..2 {
+                    assert_eq!(
+                        at(&two, state, x, y),
+                        at(&one, state, 0, y / 2),
+                        "{state:?} ({x}, {y})"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_client_top_edge_keeps_its_pixels() {
+        let mut got = Vec::new();
+        for mode in [Mode::Light, Mode::Dark] {
+            for transparency in [true, false] {
+                for material in Material::ALL {
+                    let s = Settings {
+                        mode,
+                        transparency,
+                        material,
+                        ..Settings::default()
+                    };
+                    for d in [1, 2] {
+                        let what = format!("{mode:?} {transparency} {material:?} {d}");
+                        got.push((what, fnv(&client_top_edge(&s, d))));
+                    }
+                }
+            }
+        }
+        crate::pins::check("glass/client_top_edge", &got);
+    }
+
+    #[test]
+    fn the_side_edges_turn_in_along_the_bands_foot_at_the_clients_corner() {
+        for d in [1, 2] {
+            let band = Rect::new(0, 0, 100 * d, 36 * d);
+            let o = CLIENT_EDGES * d;
+            let (light_row, dark_row) = (band.height - o, band.height - d);
+            let block = |col: i32, row: i32| {
+                let all: Vec<Ring> = (0..d)
+                    .flat_map(|i| (0..d).map(move |j| foot_turn(band, d, col + i, row + j)))
+                    .collect();
+                assert!(
+                    all.windows(2).all(|w| w[0] == w[1]),
+                    "at {d}: whole design px"
+                );
+                all[0]
+            };
+            for (outer, inner) in [(-o, -d), (band.width + d, band.width)] {
+                assert_eq!(
+                    [
+                        [block(outer, light_row), block(inner, light_row)],
+                        [block(outer, dark_row), block(inner, dark_row)],
+                    ],
+                    [
+                        [Ring::Glass, Ring::ClientLight],
+                        [Ring::ClientLight, Ring::ClientCorner],
+                    ],
+                    "at {d}: the light edge turns round the dark one at column {inner}"
+                );
+                assert_eq!(
+                    block(inner, light_row - d),
+                    Ring::Glass,
+                    "at {d}: glass above"
+                );
+            }
+            assert_eq!(
+                block(0, dark_row),
+                Ring::Glass,
+                "at {d}: the client's own column"
+            );
+        }
+    }
+
+    #[test]
+    fn only_the_turn_moves_the_strip_beside_a_band_ending_inside_the_client() {
+        let s = Settings::default();
+        let p = Paint::new(&s, Surface::Active);
+        for d in [1, 2] {
+            let band = Rect::new(0, 0, 100 * d, 36 * d);
+            let o = CLIENT_EDGES * d;
+            let (left, right) = (-o..24 * d, band.width - 24 * d..band.width + o);
+            let strip = |turn| edge_strip(&p, band, 400 * d, d, turn, (&left, &right));
+            let (turned, plain) = (strip(true), strip(false));
+            let cols: Vec<i32> = left.clone().chain(right.clone()).collect();
+            for (i, (a, b)) in turned.iter().zip(&plain).enumerate() {
+                let (col, row) = (cols[i % cols.len()], i as i32 / cols.len() as i32 - o);
+                let ring = foot_turn(band, d, col, row);
+                assert_eq!(
+                    a != b,
+                    ring != Ring::Glass,
+                    "at {d}: ({col}, {row}) {ring:?}"
+                );
+            }
+        }
+    }
+
+    fn channel_off(a: u32, b: u32) -> u32 {
+        (0..4)
+            .map(|i| (a >> (8 * i) & 0xFF).abs_diff(b >> (8 * i) & 0xFF))
+            .max()
+            .unwrap()
+    }
+
+    #[test]
+    fn the_client_top_edge_over_a_maximized_windows_glass_lands_on_its_captions_edges() {
+        let opaque = opaque_max(crate::glass::Style::Glass);
+        for s in Mode::ALL
+            .into_iter()
+            .flat_map(|mode| [Settings::default(), opaque].map(|s| Settings { mode, ..s }))
+        {
+            for d in [1, 2] {
+                let (edge, glass) = (client_top_edge(&s, d), max_client_glass(&s, d));
+                let cap = max_caption(&s, d);
+                for (_, state) in SURFACES {
+                    let under = tint::split(at(&glass, state, 0, 0));
+                    for row in 0..2 * d {
+                        let got = pack(over(tint::split(at(&edge, state, 0, row)), under));
+                        let want = at(&cap, state, 0, (MAX_BAND - 2) * d + row);
+                        assert!(
+                            channel_off(got, want) <= 2,
+                            "{s:?} {state:?} at {d} row {row}: {got:08x}, the caption's {want:08x}"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]

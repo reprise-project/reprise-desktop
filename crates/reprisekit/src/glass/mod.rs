@@ -373,7 +373,12 @@ fn made(s: &Settings, small_bar: bool, scale: i32) -> crate::style::Style {
     };
     match s.style {
         Style::Onyx => onyx_orb(onyx::restyle(st, s, small_bar, scale), small_bar, scale),
-        Style::Glass => st,
+        Style::Glass => {
+            let s = *s;
+            st.with_painted(Part::ClientTopEdge, move || {
+                frame::client_top_edge(&s, scale)
+            })
+        }
     }
 }
 
@@ -992,7 +997,8 @@ fn controls() -> ControlMetrics {
         rebar: RebarMetrics {
             top: 0,
             first_line: false,
-            closing: 2,
+            // The closing rows carry the client's top edge (`Part::ClientTopEdge`).
+            closing: frame::CLIENT_EDGES,
             band_top: 0,
         },
         ..ControlMetrics::CLASSIC

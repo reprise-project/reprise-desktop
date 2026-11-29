@@ -308,20 +308,19 @@ fn boxes_and_the_sheet_grow_with_the_text_size() {
 }
 
 #[test]
-fn under_glass_the_closing_line_runs_under_the_nav_row_and_the_header_under_the_commands() {
+fn under_glass_the_closing_rows_run_under_the_nav_row_and_the_header_under_the_commands() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let mut ctx = test_ctx();
     ctx.theme = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Glass);
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.sv.mode = shellview::Mode::Details;
-    let mut c = Canvas::new(792, 573);
-    window::draw(&ex, &mut c, &ctx);
     let lay = ex.layout(&ctx);
     let sl = ex.shell_layout(&ctx).expect("the shell layout");
-    assert_eq!(lay.etch_y, sl.nav.bottom(), "the line closes the nav row");
-    for y in [lay.etch_y, lay.etch_y + 1] {
-        assert_eq!(c.get(400, y) >> 24, 0xFF, "closing line row {y}");
-    }
+    assert_eq!(
+        lay.etch_y,
+        sl.nav.bottom(),
+        "the closing rows start under the nav row"
+    );
     let header = ex.view_layout(lay.view, &ctx).body;
     assert_eq!(
         header.y,
@@ -346,10 +345,14 @@ fn under_glass_the_nav_row_is_clear_over_the_frames_glass() {
     let lay = ex.layout(&ctx);
     let sl = ex.shell_layout(&ctx).expect("the shell layout");
     assert_eq!(ex.glass_top(&ctx), 34, "the nav row");
-    assert_eq!(lay.etch_y, 34, "the closing line sits under the glass");
+    assert_eq!(lay.etch_y, 34, "the nav row ends at 34");
     let mut c = Canvas::new(792, 573);
     window::draw(&ex, &mut c, &ctx);
-    assert_eq!(c.take_glass_top(), 34, "the drawn row reports its rows");
+    assert_eq!(
+        c.take_glass_top(),
+        36,
+        "the drawn row reports its rows and the closing rows its edge lies on"
+    );
     let gap = sl.back_fwd.right();
     assert_eq!(
         c.get(gap, 17) >> 24,
@@ -363,7 +366,11 @@ fn under_glass_the_nav_row_is_clear_over_the_frames_glass() {
         (0x80..0xFF).contains(&face),
         "the search field lets the glass through, alpha {face:02X}"
     );
-    assert_eq!(c.get(400, lay.etch_y) >> 24, 0xFF, "the closing line");
+    let edge = c.get(400, lay.etch_y) >> 24;
+    assert!(
+        (0x01..0xFF).contains(&edge),
+        "the client's top edge lies over the glass, alpha {edge:02X}"
+    );
 }
 
 #[test]
