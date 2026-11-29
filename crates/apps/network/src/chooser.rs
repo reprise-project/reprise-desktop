@@ -80,6 +80,8 @@ pub struct NetRow {
     pub known: bool,
     /// Saved, but its key is left to a secret agent ([`nm::AccessPoint::keyless`]).
     pub keyless: bool,
+    /// Saved, but joins only when picked ([`nm::AccessPoint::manual`]).
+    pub manual: bool,
     pub active: bool,
     pub tag: String,
 }
@@ -93,6 +95,7 @@ pub fn rows_for(w: &nm::Wifi, state: nm::State, connecting: &Option<nm::Ssid>) -
                 let row = &mut rows[i];
                 row.known |= ap.known;
                 row.keyless |= ap.keyless;
+                row.manual |= ap.manual;
                 row.active |= ap.active;
                 if ap.strength > row.strength {
                     row.ap = ap.path.clone();
@@ -109,6 +112,7 @@ pub fn rows_for(w: &nm::Wifi, state: nm::State, connecting: &Option<nm::Ssid>) -
                     security: ap.security,
                     known: ap.known,
                     keyless: ap.keyless,
+                    manual: ap.manual,
                     active: ap.active,
                     tag: String::new(),
                 });
@@ -136,6 +140,9 @@ fn tag(row: &NetRow, state: nm::State, connecting: &Option<nm::Ssid>) -> String 
     }
     if row.active {
         return tr!("chooser-connected");
+    }
+    if row.known && row.manual {
+        return tr!("chooser-manual");
     }
     if row.known {
         return tr!("chooser-automatic");
@@ -663,6 +670,7 @@ mod tests {
             security,
             known: false,
             keyless: false,
+            manual: false,
             active: false,
         }
     }
@@ -748,6 +756,17 @@ mod tests {
         let mut w = wifi();
         w.aps.push(ap("/ap/6", "", 99, nm::Security::Psk));
         assert_eq!(rows_for(&w, nm::State::Connected, &None).len(), 4);
+    }
+
+    #[test]
+    fn a_saved_network_that_joins_only_when_picked_is_tagged_manual() {
+        let mut w = wifi();
+        w.aps[3].manual = true;
+        let rows = rows_for(&w, nm::State::Connected, &None);
+        assert_eq!(
+            rows.iter().map(|r| r.tag.as_str()).collect::<Vec<_>>(),
+            ["Connected", "Manual", "", ""]
+        );
     }
 
     #[test]

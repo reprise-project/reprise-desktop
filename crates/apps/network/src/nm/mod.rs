@@ -146,7 +146,17 @@ pub struct AccessPoint {
     /// way plasma-nm and nm-applet keep it in a wallet. It joins without
     /// a key, and reprise-netagent asks.
     pub keyless: bool,
+    /// Saved with `connection.autoconnect` off: it joins only when picked.
+    pub manual: bool,
     pub active: bool,
+}
+
+/// A network saved for a client join: whether its profile holds the key
+/// ([`AccessPoint::keyless`]) and joins only when picked ([`AccessPoint::manual`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Saved {
+    pub has_key: bool,
+    pub manual: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -333,9 +343,7 @@ pub struct DeviceProps {
     pub wireless: Option<Props>,
     pub ip4: Option<Props>,
     pub aps: Vec<(String, Props)>,
-    /// The saved SSIDs, each with whether NetworkManager holds its key
-    /// (see [`AccessPoint::keyless`]).
-    pub known_ssids: HashMap<Ssid, bool>,
+    pub known_ssids: HashMap<Ssid, Saved>,
     pub active_ap: Option<String>,
     /// The device's `Dhcp4Config` is a real object, so the address came
     /// from DHCP rather than from a static profile.
@@ -447,12 +455,13 @@ fn fold_wifi(props: &DeviceProps) -> Wifi {
             // A hidden AP beacons no SSID, so it folds to an empty one and no
             // saved profile claims it.
             let ssid = ssid_of(ap, "Ssid");
-            let has_key = (!ssid.is_empty())
+            let saved = (!ssid.is_empty())
                 .then(|| props.known_ssids.get(&ssid).copied())
                 .flatten();
             AccessPoint {
-                known: has_key.is_some(),
-                keyless: has_key == Some(false),
+                known: saved.is_some(),
+                keyless: saved.is_some_and(|s| !s.has_key),
+                manual: saved.is_some_and(|s| s.manual),
                 active: props.active_ap.as_deref() == Some(path.as_str()),
                 path: path.clone(),
                 ssid,
@@ -799,20 +808,27 @@ fn client_ssid(s: &HashMap<String, Props>, radio: &Radio) -> Option<Ssid> {
     Some(ssid_of(w, "ssid")).filter(|ssid| client && here && !ssid.is_empty())
 }
 
-/// The networks saved for a client join on `radio`, each with whether its profile holds the
-/// key.
-pub fn known_on(saved: &[(String, HashMap<String, Props>)], radio: &Radio) -> HashMap<Ssid, bool> {
-    saved
-        .iter()
-        .filter(|(_, s)| {
-            s.get("connection")
-                .is_some_and(|c| text(c, "type") == "802-11-wireless")
-        })
-        .filter_map(|(_, s)| {
-            let has_key = s.get("802-11-wireless-security").is_none_or(psk_in_profile);
-            Some((client_ssid(s, radio)?, has_key))
-        })
-        .collect()
+/// The networks saved for a client join on `radio`. Of several profiles for one SSID, the first
+/// is the one a join activates ([`client_profile`]) and gives `has_key`; the network is manual
+/// only when every profile is, since NetworkManager autoconnects any of them. NetworkManager
+/// leaves out an `autoconnect` that is on.
+pub fn known_on(saved: &[(String, HashMap<String, Props>)], radio: &Radio) -> HashMap<Ssid, Saved> {
+    let mut known: HashMap<Ssid, Saved> = HashMap::new();
+    for (_, s) in saved {
+        let wifi = (s.get("connection")).is_some_and(|c| text(c, "type") == "802-11-wireless");
+        let Some(ssid) = client_ssid(s, radio).filter(|_| wifi) else {
+            continue;
+        };
+        let has_key = s.get("802-11-wireless-security").is_none_or(psk_in_profile);
+        let manual = (s.get("connection").and_then(|c| c.get("autoconnect")))
+            .and_then(|v| bool::try_from(v.clone()).ok())
+            == Some(false);
+        known
+            .entry(ssid)
+            .and_modify(|k| k.manual &= manual)
+            .or_insert(Saved { has_key, manual });
+    }
+    known
 }
 
 /// The saved profile a client join of `ssid` on `radio` activates.
@@ -1285,7 +1301,13 @@ mod tests {
                 ("/ap/1".to_string(), ap("weak", 30, 0x100)),
                 ("/ap/2".to_string(), ap("strong", 80, 0x200)),
             ],
-            known_ssids: HashMap::from([("weak".into(), false)]),
+            known_ssids: HashMap::from([(
+                "weak".into(),
+                Saved {
+                    has_key: false,
+                    manual: true,
+                },
+            )]),
             active_ap: Some("/ap/2".to_string()),
             dhcp: false,
             hotspot: Some("Desk".into()),
@@ -1308,6 +1330,7 @@ mod tests {
                     security: Security::Enterprise,
                     known: false,
                     keyless: false,
+                    manual: false,
                     active: true,
                 },
                 AccessPoint {
@@ -1317,6 +1340,7 @@ mod tests {
                     security: Security::Psk,
                     known: true,
                     keyless: true,
+                    manual: true,
                     active: false,
                 },
             ]
@@ -1351,6 +1375,60 @@ mod tests {
         assert_eq!(vpn_kind_label("strongswan"), "IPsec (strongSwan)");
         assert_eq!(vpn_kind_label("libreswan"), "IPsec (Libreswan)");
         assert_eq!(vpn_kind_label("someplugin"), "someplugin");
+    }
+
+    /// A client profile for `ssid` with `autoconnect` set, and `psk-flags` when given.
+    fn client(ssid: &str, autoconnect: bool, psk_flags: Option<u32>) -> HashMap<String, Props> {
+        let mut s = HashMap::from([
+            (
+                "connection".to_string(),
+                props(vec![
+                    ("type", Variant::from("802-11-wireless")),
+                    ("id", Variant::from(ssid.to_string())),
+                    ("autoconnect", Variant::from(autoconnect)),
+                ]),
+            ),
+            (
+                "802-11-wireless".to_string(),
+                props(vec![("ssid", Variant::from(ssid.as_bytes().to_vec()))]),
+            ),
+        ]);
+        if let Some(flags) = psk_flags {
+            s.insert(
+                "802-11-wireless-security".to_string(),
+                props(vec![
+                    ("key-mgmt", Variant::from("wpa-psk")),
+                    ("psk-flags", Variant::from(flags)),
+                ]),
+            );
+        }
+        s
+    }
+
+    #[test]
+    fn a_network_saved_twice_is_manual_only_when_both_profiles_are() {
+        let saved = |second_auto| {
+            vec![
+                ("/Settings/1".to_string(), client("Cafe", false, Some(1))),
+                (
+                    "/Settings/2".to_string(),
+                    client("Cafe", second_auto, Some(0)),
+                ),
+            ]
+        };
+        let cafe = |second_auto| {
+            let mut known = known_on(&saved(second_auto), &on("wlan0"));
+            known.remove(&"Cafe".into()).unwrap()
+        };
+        assert_eq!(
+            cafe(true),
+            Saved {
+                has_key: false,
+                manual: false
+            },
+            "the first profile gives the key; the second autoconnects"
+        );
+        assert!(cafe(false).manual, "neither profile autoconnects");
     }
 
     #[test]
@@ -1389,6 +1467,7 @@ mod tests {
                         props(vec![
                             ("type", Variant::from("802-11-wireless")),
                             ("id", Variant::from("Office")),
+                            ("autoconnect", Variant::from(false)),
                         ]),
                     ),
                     (
@@ -1450,7 +1529,23 @@ mod tests {
         ];
         assert_eq!(
             known_on(&saved, &on("wlan0")),
-            HashMap::from([("Intrepid 5".into(), true), ("Office".into(), false)])
+            HashMap::from([
+                (
+                    "Intrepid 5".into(),
+                    Saved {
+                        has_key: true,
+                        manual: false
+                    }
+                ),
+                (
+                    "Office".into(),
+                    Saved {
+                        has_key: false,
+                        manual: true
+                    }
+                ),
+            ]),
+            "a profile with autoconnect off joins only when picked"
         );
         assert_eq!(
             saved_vpns(&saved),

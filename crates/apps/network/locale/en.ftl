@@ -47,6 +47,7 @@ chooser-heading = Choose a wireless network
 chooser-connecting = Connecting
 chooser-connected = Connected
 chooser-automatic = Automatic
+chooser-manual = Manual
 chooser-security-open = Unsecured wireless network
 chooser-security-wpa2 = Security-enabled wireless network (WPA2)
 chooser-security-wpa3 = Security-enabled wireless network (WPA3)
