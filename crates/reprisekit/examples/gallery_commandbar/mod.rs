@@ -22,7 +22,7 @@ fn sample() -> Commandbar {
             Item::new("Organize", 0).drop(Drop::Menu),
             Item::new("Open", 1).drop(Drop::Split),
             Item::new("Extract all files", 2),
-            Item::new("New folder", 3).drop(Drop::Split),
+            Item::new("New folder", 3),
             Item::new("Eject", 4).enabled(false),
         ],
         right: vec![RightItem::Views, RightItem::PreviewPane, RightItem::Help],
