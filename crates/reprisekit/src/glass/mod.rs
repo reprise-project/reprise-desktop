@@ -58,6 +58,7 @@ pub mod tint;
 mod toolbar;
 #[cfg(test)]
 mod twice;
+mod workspace;
 
 use crate::mutex::lock;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -665,6 +666,7 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
         .with_track_marks(track_marks(s.mode))
         .with_page(page::inks(s.mode))
         .with_dialog_band(band_rule(s.mode))
+        .with_workspace(workspace::inks(s.mode))
         .with_drop_list(fields::drop_list(s.mode))
         .with_menu(menus::look(s.mode, fields::drop_list(s.mode).shadow))
         .with_options_menu(menus::options_look(s.mode))

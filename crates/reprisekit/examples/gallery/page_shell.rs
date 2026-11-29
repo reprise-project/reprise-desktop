@@ -854,7 +854,7 @@ pub fn page_desk(
             m: 41,
             s: 24,
         };
-        clockface::draw(
+        reprisekit::look::widgets::draw_sheet_clock(
             &mut c,
             &Paint { s, ..theme.paint() },
             Rect::new(710, 5440, 132, 100),

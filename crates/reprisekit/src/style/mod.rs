@@ -90,6 +90,9 @@ pub struct Style {
     /// A dialog's content in the window colour over its button band, which a 1 px rule of this
     /// colour tops; None keeps the dialog one face.
     pub dialog_band: Option<Color>,
+    /// A program's work area round its document (a picture editor's canvas surround), top and
+    /// foot of a gradient; None fills it with the scheme's button shadow.
+    pub workspace: Option<[Color; 2]>,
     pub flyout: Option<FlyoutLook>,
     pub caption_tabs: Option<CaptionTabLook>,
     /// The shell window's navigation and details panes and the view's group headings; None
@@ -239,6 +242,7 @@ impl Style {
             selection_box: None,
             desktop_label_edge: None,
             dialog_band: None,
+            workspace: None,
             caption_tabs: None,
             panes: None,
             tray_arrow: None,
@@ -664,6 +668,11 @@ impl Style {
 
     pub fn with_dialog_band(mut self, rule: Color) -> Style {
         self.dialog_band = Some(rule);
+        self
+    }
+
+    pub fn with_workspace(mut self, inks: [Color; 2]) -> Style {
+        self.workspace = Some(inks);
         self
     }
 

@@ -1,11 +1,12 @@
-//! A raster editor's tool box, colour box and sizing handles in Classic, Blue and Glass, written to
-//! `target/reprisekit-gallery-paint@<scale>.png`.
+//! A raster editor's tool box, colour box, sizing handles and work area in Classic, Blue and
+//! Glass light and dark, written to `target/reprisekit-gallery-paint@<scale>.png`.
 
 use crate::interfaces::{self, theme_for};
 use reprisekit::controls::palette::{self, Palette};
 use reprisekit::controls::sizehandles;
 use reprisekit::controls::toolbox::{self, Choice, Tool, ToolBox};
 use reprisekit::interface::Interface;
+use reprisekit::look::widgets::draw_workspace;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::shape::{self, ellipse, polygon, rounded, stroke};
 use reprisekit::theme::{Color, Theme};
@@ -131,13 +132,19 @@ fn colours() -> Palette {
     }
 }
 
-/// Per look: the tool box with Brush current and Line hot, the colour box beside it, and below
-/// that a sheet with its sizing handles and the outline of a drag that grows it.
+/// Per look (Classic, Blue, Glass light and dark): the tool box with Brush current and Line hot,
+/// the colour box beside it, and below that the work area holding a sheet with its sizing
+/// handles and the outline of a drag that grows it.
 pub fn render(scale: i32) -> Canvas {
-    let looks: [Theme; 3] = [
+    let dark = reprisekit::glass::Settings {
+        mode: reprisekit::glass::Mode::Dark,
+        ..Default::default()
+    };
+    let looks: [Theme; 4] = [
         interfaces::classic(),
         theme_for(Interface::Blue),
         theme_for(Interface::Glass),
+        interfaces::theme_with(Interface::Glass, Default::default(), false, &dark),
     ];
     let tb = ToolBox {
         tools: tools(scale),
@@ -166,7 +173,7 @@ pub fn render(scale: i32) -> Canvas {
         let lay = palette::layout(&pal, strip);
         palette::draw(&mut c, &p, &pal, &lay);
         let view = Rect::new(strip.x, strip.bottom() + GAP, STRIP_W, VIEW_H);
-        c.fill_rect(view.scaled(scale), theme.colors.button_shadow);
+        draw_workspace(&mut c, &p, view.scaled(scale));
         let sheet = Rect::new(view.x + 4, view.y + 4, 120, 50);
         c.fill_rect(sheet.scaled(scale), Color::rgb(0xFF, 0xFF, 0xFF));
         sizehandles::draw(&mut c, &p, &sizehandles::layout(sheet));

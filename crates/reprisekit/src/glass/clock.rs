@@ -546,6 +546,46 @@ mod tests {
         crate::pins::check("glass/clock", &got);
     }
 
+    /// The Date and Time sheet's 132x100 clock: the face, 99 px across, centred, light and dark.
+    #[test]
+    fn the_sheet_clock_is_the_face_centred_in_its_rect() {
+        use crate::art::clockface::Face;
+        use crate::interface::Interface;
+        use crate::interfaces::theme_with;
+        use crate::look::widgets::draw_sheet_clock;
+        use crate::raster::Rect;
+        let mut got = Vec::new();
+        for mode in [Mode::Light, Mode::Dark] {
+            let g = crate::glass::Settings {
+                mode,
+                ..Default::default()
+            };
+            let theme = theme_with(Interface::Glass, Default::default(), false, &g);
+            for d in [1, 2] {
+                let mut c = Canvas::new((132 * d) as u32, (100 * d) as u32);
+                let p = crate::look::Paint {
+                    s: d,
+                    ..theme.paint()
+                };
+                let face = Face { h: 10, m: 9, s: 30 };
+                draw_sheet_clock(&mut c, &p, Rect::new(0, 0, 132, 100), face);
+                let mut alone = Canvas::new((132 * d) as u32, (100 * d) as u32);
+                alone.blit_over(16 * d, 0, &painter(mode)((10, 9, 30), true, 99, d));
+                assert_eq!(c.pixels, alone.pixels, "{mode:?} at {d}");
+                assert_eq!(c.get(15 * d, 50 * d), 0, "{mode:?}: clear left of the face");
+                assert_ne!(c.get(66 * d, 20 * d), 0, "{mode:?}: the face");
+                got.push((format!("{mode:?} {d}"), fnv(&c)));
+                let mut empty = Canvas::new(4, 4);
+                draw_sheet_clock(&mut empty, &p, Rect::new(0, 0, 0, 100), face);
+                assert!(
+                    empty.pixels.iter().all(|&px| px == 0),
+                    "a 0 px rect draws nothing"
+                );
+            }
+        }
+        crate::pins::check("glass/sheet_clock", &got);
+    }
+
     /// A paint over a dial kept from another time matches one over a fresh dial, and `forget`
     /// drops the kept dials.
     #[test]

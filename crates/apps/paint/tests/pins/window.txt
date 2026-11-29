@@ -2,5 +2,5 @@ Classic 1 99af9f026dec4db6
 Classic 2 7d967f75d2ffcf9d
 Blue 1 f331e23042d3ad42
 Blue 2 94ac880546354eb3
-Glass 1 ff4d5e039941abfb
-Glass 2 748d4809af0e5c9f
+Glass 1 0fec1b0a54cf02c5
+Glass 2 e636a4cdbef116bb
