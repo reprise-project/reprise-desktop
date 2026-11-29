@@ -29,12 +29,12 @@ pub(crate) enum Purpose {
     Undo,
 }
 
-/// The entry an undo removal reverses, the folders it touches, the zips its steps rewrote and the
+/// The entry an undo removal reverses, the folders it touches, what its steps did besides and the
 /// failure that stopped it.
 pub(crate) struct Undoing {
     undo: Undo,
     dirs: Vec<PathBuf>,
-    rewrote: Vec<(PathBuf, reprisefs::undo::Rewrote)>,
+    reversed: reprisefs::undo::Reversed,
     error: Option<std::io::Error>,
     /// Keeps every other window's Undo off until what this one leaves is back.
     running: Running,
@@ -140,6 +140,7 @@ impl PendingRemoval {
         bins: Option<Bins>,
         shares: &[Share],
     ) -> Self {
+        let redo = undo.redoing();
         let (paths, items) = undo
             .steps()
             .iter()
@@ -154,7 +155,7 @@ impl PendingRemoval {
                     Undoable::Batch(_) => PathBuf::new(),
                 };
                 let step = step.clone();
-                (path, Removal::Undo { step, erase })
+                (path, Removal::Undo { step, erase, redo })
             })
             .unzip();
         let title = |p: &std::path::Path| p.parent().map(|d| Place::from_path(d).title_in(shares));
@@ -200,7 +201,7 @@ impl PendingRemoval {
             undo: Some(Undoing {
                 dirs: undo.dirs(),
                 undo,
-                rewrote: Vec::new(),
+                reversed: Default::default(),
                 error: None,
                 running,
             }),
@@ -260,10 +261,10 @@ impl Explorer {
                         }
                         Removed::Erased | Removed::Restored(_) => r.gone.push(path),
                         Removed::Emptied(n) => log::info!("explorer: emptied {n} items"),
-                        Removed::Undone(done) => {
-                            r.gone.extend(done.purged);
+                        Removed::Undone(mut done) => {
+                            r.gone.append(&mut done.purged);
                             if let Some(u) = r.undo.as_mut() {
-                                u.rewrote.extend(done.rewrote);
+                                u.reversed.extend(done);
                             }
                         }
                     }
@@ -328,12 +329,15 @@ impl Explorer {
         let mut r = self.removing.take()?;
         self.job_ended(&r.progress.meter, ctx);
         let undo_failed = r.undo.as_ref().and_then(|u| u.error.as_ref());
+        let redoing = r.undo.as_ref().is_some_and(|u| u.undo.redoing());
         let failed = (r.failed.as_ref().cloned()).or_else(|| {
             undo_failed.map(|e| {
-                (
-                    tr!("removing-poll-removal-error"),
-                    tr!("removing-poll-removal-cannot-undo-e", e = e.to_string()),
-                )
+                let e = e.to_string();
+                let text = match redoing {
+                    true => tr!("removing-poll-removal-cannot-redo-e", e = e),
+                    false => tr!("removing-poll-removal-cannot-undo-e", e = e),
+                };
+                (tr!("removing-poll-removal-error"), text)
             })
         });
         r.progress.ended(r.done, failed.as_ref());
@@ -362,7 +366,9 @@ impl Explorer {
             undos.push_all(batch);
             let error = undo.and_then(|u| {
                 let items = u.undo.steps().len().saturating_sub(done);
-                let left = undos.put_back(u.undo, u.running, done, u.error.as_ref(), u.rewrote);
+                let left = undos.put_back(u.undo, u.running, done, u.error.as_ref(), u.reversed);
+                // The erase question takes an entry off the history, never off the Redo list.
+                let left = left.filter(|_| !redoing);
                 u.error.map(|e| (e, left.map(|id| (id, items))))
             });
             undos.forget_gone(&gone);
@@ -379,7 +385,7 @@ impl Explorer {
                 }
                 ex.sync_undo();
                 match error {
-                    Some((e, left)) => ex.undo_failed(&e, left, ctx),
+                    Some((e, left)) => ex.undo_failed(&e, left, redoing, ctx),
                     None => Reply::redraw(),
                 }
             })

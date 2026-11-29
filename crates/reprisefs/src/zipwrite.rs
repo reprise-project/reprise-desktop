@@ -2894,7 +2894,7 @@ mod tests {
     fn undo_top(undo: &crate::undo::SharedUndo) -> std::io::Result<()> {
         let (u, running) = undo.take().expect("an entry to undo");
         let (done, error, reversed) = u.reverse(None, false);
-        undo.put_back(u, running, done, error.as_ref(), reversed.rewrote);
+        undo.put_back(u, running, done, error.as_ref(), reversed);
         error.map_or(Ok(()), Err)
     }
 
@@ -3061,7 +3061,7 @@ mod tests {
         assert!(error.is_none(), "Undo takes c.txt out: {error:?}");
         let lock = std::fs::File::create(t.path().join("reprise-undo.lock")).expect("the lock");
         let lock = Locked::try_new(lock, libc::LOCK_EX).expect("the lock is free");
-        let left = undo.put_back(u, running, done, None, reversed.rewrote);
+        let left = undo.put_back(u, running, done, None, reversed);
         assert_eq!(left, None);
         assert!(undo.retrying(), "the explain waits for the history");
         drop(lock);

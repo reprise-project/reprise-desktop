@@ -628,7 +628,7 @@ impl State {
                 return Box::new(State::undo_ended);
             };
             let bins = reprisefs::trash::Bins::system();
-            let (done, error, reversed) = undo.reverse(bins.as_ref(), erase);
+            let (done, error, mut reversed) = undo.reverse(bins.as_ref(), erase);
             let renamed: Vec<(PathBuf, PathBuf)> = (undo.steps()[..done].iter())
                 .filter_map(|step| match step {
                     Undoable::Rename { from, to, .. } => Some((to.clone(), from.clone())),
@@ -638,8 +638,9 @@ impl State {
             let question = (error.as_ref())
                 .and_then(NoBin::of)
                 .map(|n| n.question(false));
-            let left = history.put_back(undo, running, done, error.as_ref(), reversed.rewrote);
-            history.forget_gone(&reversed.purged);
+            let purged = std::mem::take(&mut reversed.purged);
+            let left = history.put_back(undo, running, done, error.as_ref(), reversed);
+            history.forget_gone(&purged);
             Box::new(move |state: &mut State| {
                 state.undo_ended();
                 if let Some(view) = state.desktop.as_mut() {

@@ -77,6 +77,7 @@ pub enum Command {
     DropCancel,
     Properties,
     Undo,
+    Redo,
     SelectAll,
     InvertSelection,
     Close,
@@ -255,6 +256,7 @@ pub fn command_for_key(sym: u32, ctrl: bool, shift: bool, alt: bool) -> Command 
             Some('c') => Command::Copy,
             Some('v') => Command::Paste,
             Some('z') => Command::Undo,
+            Some('y') => Command::Redo,
             Some('a') => Command::SelectAll,
             Some('f') | Some('e') => Command::SearchFocus,
             Some('l') => Command::AddressFocus,
@@ -291,7 +293,7 @@ pub fn command_for_key_in(
 }
 
 /// What the Address and Search fields let past them. Everything else it either types
-/// (a letter), edits with (Backspace, Delete, Ctrl+A/X/C/V/Z) or has no
+/// (a letter), edits with (Backspace, Delete, Ctrl+A/X/C/V/Z/Y) or has no
 /// business with while the caret is in it (F2's rename).
 fn address_allows(cmd: &Command) -> bool {
     matches!(
@@ -607,6 +609,7 @@ impl Explorer {
             Command::ChooseProgram => self.choose_program(ctx),
             Command::Print => self.print_selected(ctx),
             Command::Undo => self.undo_last(ctx),
+            Command::Redo => self.redo_last(ctx),
             Command::Properties => self.properties(ctx),
         }
     }
@@ -725,8 +728,9 @@ mod tests {
         assert_eq!(k('c' as u32, true, false, false), Command::Copy);
         assert_eq!(k('v' as u32, true, false, false), Command::Paste);
         assert_eq!(k('z' as u32, true, false, false), Command::Undo);
+        assert_eq!(k('y' as u32, true, false, false), Command::Redo);
         assert_eq!(k('a' as u32, true, false, false), Command::SelectAll);
-        for c in ['x', 'c', 'v', 'z', 'a'] {
+        for c in ['x', 'c', 'v', 'z', 'y', 'a'] {
             assert_eq!(k(c as u32, false, false, false), Command::Nothing);
         }
         assert_eq!(k('X' as u32, true, true, false), Command::Cut);
@@ -783,6 +787,7 @@ mod tests {
             ('c' as u32, true),
             ('v' as u32, true),
             ('z' as u32, true),
+            ('y' as u32, true),
         ] {
             assert_eq!(in_address(sym, ctrl, false, false), Command::Nothing);
         }

@@ -1949,18 +1949,34 @@ impl Explorer {
     /// or a box saying another undo still runs. While this window's own edits of the history are
     /// on their way, of the entry they leave on top once they land.
     pub fn undo_last(&mut self, ctx: &mut Ctx) -> Reply {
+        self.reverse_last(false, ctx)
+    }
+
+    /// Edit > Redo, Organize's and the background menu's Redo and Ctrl+Y: [`Explorer::undo_last`]
+    /// off the Redo list. It runs as an undo does ([`Explorer::undo_with`]).
+    pub fn redo_last(&mut self, ctx: &mut Ctx) -> Reply {
+        self.reverse_last(true, ctx)
+    }
+
+    /// [`Explorer::undo_last`], or [`Explorer::redo_last`] when `redo`.
+    fn reverse_last(&mut self, redo: bool, ctx: &mut Ctx) -> Reply {
         if self.undo_held {
             return self.message_box(&tr!("fileops-undo-last-error"), undo_held(), ctx);
         }
-        match self.undo_entry {
-            Some(entry) => self.undo_with(entry, false, ctx),
+        let entry = match redo {
+            true => self.redo_entry,
+            false => self.undo_entry,
+        };
+        match entry {
+            Some(entry) => self.reverse_entry(entry, false, redo, ctx),
             None if self.undo_edits_pending > 0 => {
-                self.edit_undos(ctx, |undos| {
-                    let (head, held) = (undos.head(), undos.held());
+                self.edit_undos(ctx, move |undos| {
+                    let ((undo, redone), held) = (undos.heads(), undos.held());
+                    let head = if redo { redone } else { undo };
                     Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
                         ex.sync_undo();
                         match (head, held) {
-                            (Some((entry, _)), None) => ex.undo_with(entry, false, ctx),
+                            (Some((entry, _)), None) => ex.reverse_entry(entry, false, redo, ctx),
                             (Some(_), Some(Hold::Undo)) => {
                                 ex.message_box(&tr!("fileops-undo-last-error"), undo_held(), ctx)
                             }
@@ -1985,8 +2001,22 @@ impl Explorer {
         erase: bool,
         ctx: &mut Ctx,
     ) -> Reply {
+        self.reverse_entry(entry, erase, false, ctx)
+    }
+
+    /// [`Explorer::undo_with`], off the Redo list when `redo`.
+    fn reverse_entry(
+        &mut self,
+        entry: reprisefs::undo::EntryId,
+        erase: bool,
+        redo: bool,
+        ctx: &mut Ctx,
+    ) -> Reply {
         self.edit_undos(ctx, move |undos| {
-            let taken = undos.take_entry(entry);
+            let taken = match redo {
+                true => undos.take_redo(entry),
+                false => undos.take_entry(entry),
+            };
             Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
                 ex.sync_undo();
                 if let Some(undo) = taken {
@@ -2007,21 +2037,23 @@ impl Explorer {
         Reply::redraw()
     }
 
-    /// The box after an undo that `e` stopped: the question whether to erase what a Recycle Bin
-    /// refused, about the entry `left` of so many items that went back on the stack, else the
-    /// error.
+    /// The box after an undo, or a Redo when `redoing`, that `e` stopped: the question whether
+    /// to erase what a Recycle Bin refused, about the entry `left` of so many items that went
+    /// back on the stack, else the error.
     pub(crate) fn undo_failed(
         &mut self,
         e: &std::io::Error,
         left: Option<(reprisefs::undo::EntryId, usize)>,
+        redoing: bool,
         ctx: &mut Ctx,
     ) -> Reply {
         let (Some(no_bin), Some((entry, items))) = (reprisefs::undo::NoBin::of(e), left) else {
-            return self.message_box(
-                &tr!("fileops-undo-failed-error"),
-                tr!("fileops-undo-failed-cannot-undo-e", e = e.to_string()),
-                ctx,
-            );
+            let e = e.to_string();
+            let text = match redoing {
+                true => tr!("fileops-redo-failed-cannot-redo-e", e = e),
+                false => tr!("fileops-undo-failed-cannot-undo-e", e = e),
+            };
+            return self.message_box(&tr!("fileops-undo-failed-error"), text, ctx);
         };
         let many = items > 1;
         let is_dir = no_bin.path.is_dir() && !no_bin.path.is_symlink();
@@ -2035,22 +2067,29 @@ impl Explorer {
         self.raise(Dialog::Confirm(c))
     }
 
-    /// The Undo rows from the history's head, greyed while an undo runs, a clear waits to land or
-    /// an edit of this window's has yet to land. An open menu keeps the entry its row names.
+    /// The Undo and Redo rows from the history's head, greyed while an undo runs, a clear waits to
+    /// land or an edit of this window's has yet to land. An open menu keeps the entry its row
+    /// names.
     pub(crate) fn sync_undo(&mut self) {
         if self.bar.open.is_some() || self.popup.is_some() {
             return;
         }
         if self.undo_edits_pending > 0 {
             (self.undo, self.undo_entry, self.undo_held) = (None, None, false);
+            (self.redo, self.redo_entry) = (None, None);
             return;
         }
-        let head = self.undos.head();
-        let held = head.and_then(|_| self.undos.held());
+        let (head, redo) = self.undos.heads();
+        let held = head.or(redo).and_then(|_| self.undos.held());
         self.undo_held = held == Some(Hold::Undo);
-        let head = head.filter(|_| held.is_none());
+        let (head, redo) = (
+            head.filter(|_| held.is_none()),
+            redo.filter(|_| held.is_none()),
+        );
         self.undo_entry = head.map(|(id, _)| id);
         self.undo = head.map(|(_, label)| label.trim_start_matches("Undo "));
+        self.redo_entry = redo.map(|(id, _)| id);
+        self.redo = redo.map(|(_, label)| label.trim_start_matches("Undo "));
     }
 
     pub(crate) fn bin_item(&self, i: usize) -> Option<BinItem> {

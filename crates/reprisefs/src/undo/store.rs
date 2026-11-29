@@ -4,13 +4,13 @@
 //! when a new session starts ([`SharedUndo::forget`]).
 //!
 //! It is the file `$XDG_RUNTIME_DIR/reprise-undo`, holding the newest [`super::CAP`] entries that
-//! fit in [`MAX_SIZE`] and rewritten whole through a rename under an exclusive lock on
-//! `reprise-undo.lock`; readers take no lock and reparse only when the file changed. The Undo
-//! row's label and the id of the entry it names sit at its head ([`SharedUndo::head`]), so a
-//! host's loop shows the row without reading the rest, and the row takes that entry alone. An
-//! undo holds `reprise-undo.run` until what it leaves is back ([`Running`]), so another window's
-//! Undo does nothing meanwhile ([`SharedUndo::held`]) instead of reversing the entry below a
-//! half-reversed one. Without a runtime directory the history is the process's own.
+//! fit in [`MAX_SIZE`], then the Redo list's, and rewritten whole through a rename under an
+//! exclusive lock on `reprise-undo.lock`; readers take no lock and reparse only when the file
+//! changed. The Undo and Redo rows' labels and the ids of the entries they name sit at its head
+//! ([`SharedUndo::heads`]), so a host's loop shows the rows without reading the rest, and a row
+//! takes that entry alone. An undo or redo holds `reprise-undo.run` until what it leaves is back
+//! ([`Running`]), so another window's Undo or Redo does nothing meanwhile ([`SharedUndo::held`])
+//! instead of reversing the entry below a half-reversed one. Without a runtime directory the history is the process's own.
 //!
 //! An edit acts only on the history as it reread it under the lock, and counts only once written
 //! back. One the lock keeps out past [`PATIENCE`], or that cannot read or write the file, changes
@@ -44,7 +44,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use super::{EntryId, FileId, Landed, Rewrote, Undo, UndoStack, Undoable, ZipFile};
+use super::{EntryId, FileId, Landed, Redo, Reversed, Rewrote, Undo, UndoStack, Undoable, ZipFile};
 use crate::flock::Locked;
 use crate::trash::Trashed;
 use crate::zipwrite::{Entries, ZipUndo};
@@ -55,7 +55,7 @@ const PATIENCE: Duration = Duration::from_millis(200);
 /// How long a put-back or a clear the lock kept out keeps trying.
 const RETRY_FOR: Duration = Duration::from_secs(30);
 
-const MAGIC: &[u8] = b"reprise-undo 6";
+const MAGIC: &[u8] = b"reprise-undo 7";
 
 /// Every [`Undoable`] label, as [`SharedUndo::label`] reads one back from the history's head.
 const LABELS: [&str; 6] = [
@@ -67,8 +67,9 @@ const LABELS: [&str; 6] = [
     "Undo New",
 ];
 
-/// Past [`MAGIC`], the longest of [`LABELS`] and the longest [`EntryId`].
-const HEAD: u64 = 128;
+/// Past [`MAGIC`], twice the longest of [`LABELS`] and the longest [`EntryId`]: the history's and
+/// the Redo list's.
+const HEAD: u64 = 256;
 
 /// A batch holds single steps; one level more is room to spare, and anything deeper is not a
 /// history Reprise wrote.
@@ -369,10 +370,22 @@ impl SharedUndo {
     /// a host's loop can afford: the whole history may run to [`MAX_SIZE`]. An Undo row offering
     /// the label takes that entry ([`SharedUndo::take_entry`]).
     pub fn head(&self) -> Option<(EntryId, &'static str)> {
+        self.heads().0
+    }
+
+    /// The entry Redo would take next and the label of the entry it redoes, read as
+    /// [`SharedUndo::head`] reads. A Redo row offering it takes that entry
+    /// ([`SharedUndo::take_redo`]).
+    pub fn redo_head(&self) -> Option<(EntryId, &'static str)> {
+        self.heads().1
+    }
+
+    /// [`SharedUndo::head`] and [`SharedUndo::redo_head`] from one read.
+    pub fn heads(&self) -> Heads {
         let Some(file) = &self.file else {
             let seen = self.seen();
-            let (id, u) = seen.stack.entries.last()?;
-            return Some((*id, u.label()?));
+            let undo = (seen.stack.entries.last()).and_then(|(id, u)| Some((*id, u.label()?)));
+            return (undo, seen.stack.redo_head());
         };
         let read = || -> io::Result<Vec<u8>> {
             let mut head = Vec::new();
@@ -381,10 +394,10 @@ impl SharedUndo {
         };
         match read() {
             Ok(head) => head_of(&head),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (None, None),
             Err(e) => {
                 self.warn("read", &e);
-                None
+                (None, None)
             }
         }
     }
@@ -417,6 +430,12 @@ impl SharedUndo {
     /// [`SharedUndo::take`] when the top entry is still `id` ([`UndoStack::take_entry`]).
     pub fn take_entry(&self, id: EntryId) -> Option<(Undo, Running)> {
         self.take_with(|s| s.take_entry(id))
+    }
+
+    /// The Redo list's top entry when it is still `id` ([`UndoStack::take_redo`]), held as
+    /// [`SharedUndo::take`] holds.
+    pub fn take_redo(&self, id: EntryId) -> Option<(Undo, Running)> {
+        self.take_with(|s| s.take_redo(id))
     }
 
     fn take_with(
@@ -455,32 +474,35 @@ impl SharedUndo {
         }
     }
 
-    /// [`UndoStack::put_back`], explaining the rewrites of zips its done steps made
-    /// ([`super::Reversed`]), then `running` lets the next Undo in. Returns None while a put-back
-    /// or an explain the lock kept out is retried. The copies of the steps it does not put back
-    /// go, as do those of one given up on.
+    /// [`UndoStack::put_back`], explaining the rewrites of zips its done steps made and turning
+    /// their reversals the other way ([`UndoStack::turn`]), all from `reversed`; then `running`
+    /// lets the next Undo in. Returns None while a put-back or an explain the lock kept out is
+    /// retried. The copies of the steps it does not put back go, as do those of one given up on.
     pub fn put_back(
         &self,
         undo: Undo,
         running: Running,
         done: usize,
         error: Option<&io::Error>,
-        rewrote: Vec<(PathBuf, Rewrote)>,
+        mut reversed: Reversed,
     ) -> Option<EntryId> {
+        let rewrote = std::mem::take(&mut reversed.rewrote);
+        let turn = undo.turn(reversed);
         let mut copies = undo.copies(done);
         let left = undo.leftover(done, error);
         if left.is_none() {
             copies.drain(..).for_each(|c| remove_copy(&c));
-            if rewrote.is_empty() {
+            if rewrote.is_empty() && turn.inverses.is_empty() && !turn.lost {
                 return None;
             }
         }
         let brought = copies.clone();
         // With nothing to put back the explain is still retried: a Delete below waits on it.
         let restore = move |store: &SharedUndo| {
-            let left = left.clone();
+            let (left, turn) = (left.clone(), turn.clone());
             let restored = |s: &mut UndoStack| {
                 let id = left.and_then(|left| s.restore(left));
+                s.turn(turn);
                 s.explain(&rewrote);
                 id
             };
@@ -608,16 +630,26 @@ impl Seen {
     }
 }
 
-/// The top entry's id and label from the start of a history file.
-fn head_of(head: &[u8]) -> Option<(EntryId, &'static str)> {
+/// The top entry's id and label of the history and of the Redo list.
+pub type Heads = (
+    Option<(EntryId, &'static str)>,
+    Option<(EntryId, &'static str)>,
+);
+
+/// [`Heads`] from the start of a history file.
+fn head_of(head: &[u8]) -> Heads {
     let mut fields = head.split(|&b| b == 0);
-    if fields.next()? != MAGIC {
-        return None;
+    if fields.next() != Some(MAGIC) {
+        return (None, None);
     }
-    let label = fields.next()?;
-    let label = LABELS.into_iter().find(|l| l.as_bytes() == label)?;
-    let id = std::str::from_utf8(fields.next()?).ok()?.parse().ok()?;
-    Some((id, label))
+    let mut next = || {
+        let label = fields.next()?;
+        let id = fields.next()?;
+        let label = LABELS.into_iter().find(|l| l.as_bytes() == label)?;
+        let id = std::str::from_utf8(id).ok()?.parse().ok()?;
+        Some((id, label))
+    };
+    (next(), next())
 }
 
 fn stamp(m: &std::fs::Metadata) -> Stamp {
@@ -726,49 +758,78 @@ fn save(file: &Path, stack: &mut UndoStack) -> io::Result<Stamp> {
     Ok(stamp(&f.metadata()?))
 }
 
-/// The history as NUL-terminated fields: [`MAGIC`], the top entry's label and id or `-` twice, its
-/// nonce, the clear count, the push count, the entry count, then each entry's number and item. A
-/// trashed item's record is not stored: it is always the one beside its `files/` entry.
+/// The history as NUL-terminated fields: [`MAGIC`], the top entry's label and id or `-` twice and
+/// the Redo list's the same way, its nonce, the clear count, the push count, the action count, the
+/// entry count, then each entry's number and item, then the Redo list's count and each one's
+/// number, label and item. A trashed item's record is not stored: it is always the one beside its
+/// `files/` entry.
 ///
 /// Only the newest entries that fit in `max` bytes are written, and `stack` keeps just those. An
 /// entry too big to fit alone is left out with a warning, and every older one with it, so Undo
-/// never reaches past it.
+/// never reaches past it. The Redo list takes what room the history leaves, the same way.
 fn encode(stack: &mut UndoStack, max: u64) -> Vec<u8> {
     // The fields ahead of the entries take at most two `HEAD`s.
     let cap = max.saturating_sub(2 * HEAD);
     let mut room = cap;
-    let mut keep = vec![false; stack.entries.len()];
+    let kept = newest_that_fit(&mut stack.entries, entry_bytes, cap, &mut room);
+    let redo = newest_that_fit(&mut stack.redo, redo_bytes, cap, &mut room);
+    let mut out = Out(Vec::new());
+    out.field(MAGIC);
+    let undo_head = (stack.entries.last()).map(|(id, u)| (*id, u.label().unwrap_or("-")));
+    for head in [undo_head, stack.redo_head()] {
+        match head {
+            Some((id, label)) => {
+                out.field(label.as_bytes());
+                out.num(id);
+            }
+            None => (0..2).for_each(|_| out.field(b"-")),
+        }
+    }
+    out.num(stack.nonce);
+    out.num(stack.epoch);
+    out.num(stack.pushed);
+    out.num(stack.actions);
+    out.num(stack.entries.len());
+    kept.into_iter().rev().for_each(|bytes| out.0.extend(bytes));
+    out.num(stack.redo.len());
+    redo.into_iter().rev().for_each(|bytes| out.0.extend(bytes));
+    out.0
+}
+
+/// The encodings of `list`'s newest items that fit in `room`, newest first, taken off `room`;
+/// `list` keeps just those. One bigger than `cap` stops it with a warning.
+fn newest_that_fit<T>(
+    list: &mut Vec<T>,
+    bytes_of: fn(&T) -> Vec<u8>,
+    cap: u64,
+    room: &mut u64,
+) -> Vec<Vec<u8>> {
+    let mut keep = vec![false; list.len()];
     let mut kept = Vec::new();
-    for (i, entry) in stack.entries.iter().enumerate().rev() {
-        let bytes = entry_bytes(entry);
+    for (i, item) in list.iter().enumerate().rev() {
+        let bytes = bytes_of(item);
         let size = bytes.len() as u64;
         if size > cap {
             log::warn!("reprisefs: undo history left out an entry of {size} bytes");
             break;
         }
-        if size > room {
+        if size > *room {
             break;
         }
-        room -= size;
+        *room -= size;
         keep[i] = true;
         kept.push(bytes);
     }
     let mut keep = keep.into_iter();
-    stack.entries.retain(|_| keep.next() == Some(true));
+    list.retain(|_| keep.next() == Some(true));
+    kept
+}
+
+fn redo_bytes(r: &Redo) -> Vec<u8> {
     let mut out = Out(Vec::new());
-    out.field(MAGIC);
-    match stack.entries.last() {
-        Some((id, u)) => {
-            out.field(u.label().unwrap_or("-").as_bytes());
-            out.num(id);
-        }
-        None => (0..2).for_each(|_| out.field(b"-")),
-    }
-    out.num(stack.nonce);
-    out.num(stack.epoch);
-    out.num(stack.pushed);
-    out.num(stack.entries.len());
-    kept.into_iter().rev().for_each(|bytes| out.0.extend(bytes));
+    out.num(r.id.n);
+    out.field(r.label.as_bytes());
+    out.item(&r.item);
     out.0
 }
 
@@ -789,19 +850,19 @@ fn decode(data: &[u8], kept: Option<&Path>) -> Option<UndoStack> {
     if i.field()? != MAGIC {
         return None;
     }
-    i.field()?;
-    i.field()?;
-    let (nonce, epoch, pushed) = (i.num()?, i.num()?, i.num()?);
+    (0..4).try_for_each(|_| i.field().map(drop))?;
+    let (nonce, epoch, pushed, actions) = (i.num()?, i.num()?, i.num()?, i.num()?);
+    let id = |n| EntryId { history: nonce, n };
     let entries = (0..i.num::<usize>()?)
+        .map(|_| Some((id(i.num()?), i.item(0)?)))
+        .collect::<Option<_>>()?;
+    let redo = (0..i.num::<usize>()?)
         .map(|_| {
-            let history = nonce;
-            Some((
-                EntryId {
-                    history,
-                    n: i.num()?,
-                },
-                i.item(0)?,
-            ))
+            let id = id(i.num()?);
+            let label = i.field()?;
+            let label = LABELS.into_iter().find(|l| l.as_bytes() == label)?;
+            let item = i.item(0)?;
+            Some(Redo { id, item, label })
         })
         .collect::<Option<_>>()?;
     fields.next().is_none().then_some(UndoStack {
@@ -809,6 +870,8 @@ fn decode(data: &[u8], kept: Option<&Path>) -> Option<UndoStack> {
         nonce,
         epoch,
         pushed,
+        redo,
+        actions,
     })
 }
 
@@ -1151,7 +1214,7 @@ mod tests {
         assert!(b.take().is_none(), "b waits for a's undo");
         assert!(a.take().is_none(), "so does a second Undo in a");
         assert_eq!(b.label(), Some("Undo Copy"), "the entry below stays");
-        a.put_back(undo, running, 1, None, Vec::new());
+        a.put_back(undo, running, 1, None, Reversed::default());
         let (undo, _) = b.take().expect("b's turn");
         assert_eq!(path_of(&undo), Path::new("/x"));
     }
@@ -1163,7 +1226,7 @@ mod tests {
         let (undo, running) = a.take().unwrap();
         b.push(Undoable::New("/newer".into(), None));
         let left = a
-            .put_back(undo, running, 0, None, Vec::new())
+            .put_back(undo, running, 0, None, Reversed::default())
             .expect("a cancel keeps it");
         assert_eq!(path_of(&b.take().unwrap().0), Path::new("/newer"));
         let (undo, _) = b.take_entry(left).expect("ids hold across windows");
@@ -1180,7 +1243,10 @@ mod tests {
         new.forget();
         assert_eq!(new.label(), None);
         assert!(new.take().is_none(), "nothing to undo");
-        assert_eq!(old.put_back(undo, running, 0, None, Vec::new()), None);
+        assert_eq!(
+            old.put_back(undo, running, 0, None, Reversed::default()),
+            None
+        );
         new.push(Undoable::Copied("/z".into(), None));
         assert_eq!(paths(&new.seen().stack), [PathBuf::from("/z")]);
     }
@@ -1191,7 +1257,10 @@ mod tests {
         a.push(Undoable::Copied("/x".into(), None));
         let (undo, running) = a.take().unwrap();
         b.clear();
-        assert_eq!(a.put_back(undo, running, 0, None, Vec::new()), None);
+        assert_eq!(
+            a.put_back(undo, running, 0, None, Reversed::default()),
+            None
+        );
         assert_eq!(b.label(), None);
     }
 
@@ -1309,11 +1378,14 @@ mod tests {
         let (t, a, _) = two_windows();
         let entry = |files: &str| {
             let fields = [
-                "reprise-undo 6",
+                "reprise-undo 7",
                 "Undo Delete",
                 "0:1",
+                "-",
+                "-",
                 "0",
                 "1",
+                "0",
                 "0",
                 "1",
                 "1",
@@ -1322,6 +1394,7 @@ mod tests {
                 "x",
                 files,
                 "-",
+                "0",
             ];
             fields.map(|f| format!("{f}\0")).concat()
         };
@@ -1336,11 +1409,23 @@ mod tests {
     fn a_history_nested_or_grown_past_what_reprise_writes_is_unreadable() {
         let (t, a, _) = two_windows();
         let nested = |depth: usize| {
-            let mut fields = ["reprise-undo 6", "Undo New", "0:1", "0", "1", "0", "1", "1"]
-                .map(String::from)
-                .to_vec();
+            let mut fields = [
+                "reprise-undo 7",
+                "Undo New",
+                "0:1",
+                "-",
+                "-",
+                "0",
+                "1",
+                "0",
+                "0",
+                "1",
+                "1",
+            ]
+            .map(String::from)
+            .to_vec();
             fields.extend((0..depth).flat_map(|_| ["batch".into(), "1".into()]));
-            fields.extend(["new", "/a/x", "-"].map(String::from));
+            fields.extend(["new", "/a/x", "-", "0"].map(String::from));
             fields.iter().map(|f| format!("{f}\0")).collect::<String>()
         };
         let file = t.path().join("reprise-undo");
@@ -1476,7 +1561,7 @@ mod tests {
         a.push(Undoable::Copied("/old".into(), None));
         let (undo, running) = a.take().unwrap();
         let asked = a
-            .put_back(undo, running, 0, None, Vec::new())
+            .put_back(undo, running, 0, None, Reversed::default())
             .expect("a cancel keeps it");
         for n in 0..=CAP {
             a.push(Undoable::Copied(format!("/c{n}").into(), None));
@@ -1485,7 +1570,10 @@ mod tests {
 
         std::fs::write(t.path().join("reprise-undo"), b"garbage").unwrap();
         b.push(Undoable::Copied("/new".into(), None));
-        assert_eq!(a.put_back(under_way, running, 0, None, Vec::new()), None);
+        assert_eq!(
+            a.put_back(under_way, running, 0, None, Reversed::default()),
+            None
+        );
         assert!(
             b.take_entry(asked).is_none(),
             "the old id names no new entry"
@@ -1535,7 +1623,10 @@ mod tests {
         a.push(Undoable::Copied("/x".into(), None));
         let (undo, running) = a.take().unwrap();
         let lock = locked(&t);
-        assert_eq!(a.put_back(undo, running, 0, None, Vec::new()), None);
+        assert_eq!(
+            a.put_back(undo, running, 0, None, Reversed::default()),
+            None
+        );
         assert!(a.retrying());
         drop(lock);
         assert!(b.take().is_none(), "the retry holds the undo's hold");
@@ -1560,6 +1651,38 @@ mod tests {
         assert_eq!(a.label(), None);
         a.push(Undoable::Copied("/x".into(), None));
         assert_eq!(a.label(), Some("Undo Copy"));
+    }
+
+    #[test]
+    fn a_redo_one_window_leaves_is_another_windows_to_take() {
+        let (t, a, b) = two_windows();
+        let (from, to) = (t.path().join("old"), t.path().join("new"));
+        std::fs::write(&to, "x").unwrap();
+        a.push(Undoable::Rename {
+            from: from.clone(),
+            to: to.clone(),
+            id: super::super::file_id(&to),
+        });
+        let (undo, running) = a.take().unwrap();
+        let (done, error, reversed) = undo.reverse(None, false);
+        a.put_back(undo, running, done, error.as_ref(), reversed);
+        assert!(from.exists());
+
+        let (head, redo) = b.heads();
+        let (id, label) = redo.expect("b reads the Redo list's head");
+        assert_eq!((head, label), (None, "Undo Rename"));
+        let (redo, running) = b.take_redo(id).expect("the Redo entry");
+        assert!(redo.redoing());
+        assert!(a.take_redo(id).is_none(), "taken once");
+        let (done, error, reversed) = redo.reverse(None, false);
+        b.put_back(redo, running, done, error.as_ref(), reversed);
+        assert!(to.exists());
+        assert_eq!(a.heads().1, None);
+        assert_eq!(
+            a.label(),
+            Some("Undo Rename"),
+            "the redone rename undoes again"
+        );
     }
 
     #[test]
@@ -1611,7 +1734,7 @@ mod tests {
             paths(&read),
             "the history keeps what it wrote"
         );
-        assert_eq!(head_of(&data), Some((stack.entries[0].0, "Undo Copy")));
+        assert_eq!(head_of(&data).0, Some((stack.entries[0].0, "Undo Copy")));
     }
 
     #[test]
@@ -1621,7 +1744,7 @@ mod tests {
         assert_eq!(b.held(), None);
         let (undo, running) = a.take().unwrap();
         assert_eq!((a.held(), b.held()), (Some(Hold::Undo), Some(Hold::Undo)));
-        a.put_back(undo, running, 1, None, Vec::new());
+        a.put_back(undo, running, 1, None, Reversed::default());
         assert_eq!(b.held(), None, "every hold is let go");
     }
 
@@ -1660,7 +1783,7 @@ mod tests {
         a.push(copied("/x"));
         let (undo, running) = a.take().unwrap();
         let child = Paused::fork();
-        a.put_back(undo, running, 1, None, Vec::new());
+        a.put_back(undo, running, 1, None, Reversed::default());
         let held = b.held();
         drop(child);
         assert_eq!(held, None, "the hold is free while the child waits");
@@ -1848,7 +1971,7 @@ mod tests {
         );
         assert_eq!(error.to_string(), said);
         assert!(
-            a.put_back(undo, running, 0, Some(&error), Vec::new())
+            a.put_back(undo, running, 0, Some(&error), Reversed::default())
                 .is_some()
         );
         assert_eq!(
@@ -1860,7 +1983,10 @@ mod tests {
 
         let (undo, running) = a.take().unwrap();
         b.clear();
-        assert_eq!(a.put_back(undo, running, 0, Some(&error), Vec::new()), None);
+        assert_eq!(
+            a.put_back(undo, running, 0, Some(&error), Reversed::default()),
+            None
+        );
         assert!(
             !copy.exists(),
             "an entry a clear left no room for takes its copy with it"

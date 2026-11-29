@@ -4,6 +4,8 @@
 menu-open-in-terminal = Open in Termina&l
 menu-undo-row-undo-verb = &Undo { $verb }
 menu-undo-row-undo = &Undo
+menu-redo-row-redo-verb = Re&do { $verb }
+menu-redo-row-redo = Re&do
 menu-modes-thumbnails = T&humbnails
 menu-modes-tiles = Tile&s
 menu-modes-icons = Ico&ns
@@ -288,6 +290,7 @@ fileops-choose-program-for-open-with = Open With
 fileops-undo-last-error = Error
 fileops-undo-failed-error = Error
 fileops-undo-failed-cannot-undo-e = Cannot undo: { $e }
+fileops-redo-failed-cannot-redo-e = Cannot redo: { $e }
 
 ## copy
 copy-ended-explorer = Explorer
@@ -325,6 +328,7 @@ removing-poll-removal-cannot-empty-the-recycle-bin-error = Cannot empty the Recy
 removing-poll-removal-cannot-delete-name-error = Cannot delete { $name }: { $error }
 removing-poll-removal-error = Error
 removing-poll-removal-cannot-undo-e = Cannot undo: { $e }
+removing-poll-removal-cannot-redo-e = Cannot redo: { $e }
 
 ## new-shortcut
 new-shortcut-answered-browse = Browse

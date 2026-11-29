@@ -168,6 +168,16 @@ too-big-text = '{ $name }' is too big for the Recycle Bin. Do you want to delete
 undo-erase-many = The items Undo removes cannot go to the Recycle Bin. Do you want to delete them permanently?
 undo-erase-one = '{ $name }' is on a drive that removes files immediately. Do you want to delete it permanently?
 undo-erase-no-bin = '{ $name }' is on a drive without a Recycle Bin. Do you want to delete it permanently?
+# Why Undo or Redo leaves an item alone. $since is how it got there: copied, extracted, or restored (Undo put it back from the Recycle Bin).
+undo-changed = { $since ->
+    [extracted] '{ $name }' has changed since it was extracted
+    [restored] '{ $name }' has changed since Undo put it back
+   *[copied] '{ $name }' has changed since it was copied
+}
+undo-unread = { $since ->
+    [restored] '{ $name }' could not be read when Undo put it back, so it may have changed since
+   *[copied] '{ $name }' could not be read when it was copied, so it may have changed since
+}
 delete-failed = Cannot delete { $name }: { $why }
 
 ## File dialog and typed locations

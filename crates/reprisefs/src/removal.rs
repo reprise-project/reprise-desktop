@@ -39,8 +39,12 @@ pub enum Removal {
     /// Everything in the trash at this root ([`trash::empty_in`]).
     Empty(PathBuf),
     /// One step of an undo ([`crate::undo::Undo::steps`]); `erase` removes for good what its
-    /// Recycle Bin refuses.
-    Undo { step: Undoable, erase: bool },
+    /// Recycle Bin refuses; `redo` when the undo came off the Redo list.
+    Undo {
+        step: Undoable,
+        erase: bool,
+        redo: bool,
+    },
 }
 
 /// What became of an item.
@@ -151,9 +155,9 @@ impl Removal {
                 trash::restore_free(&t).map(Removed::Restored)
             }
             Removal::Empty(root) => trash::empty_with(root, Some(m)).map(Removed::Emptied),
-            Removal::Undo { step, erase } => {
+            Removal::Undo { step, erase, redo } => {
                 let mut out = crate::undo::Reversed::default();
-                step.reverse(bins, *erase, &mut out)
+                step.reverse(bins, *erase, *redo, &mut out)
                     .map(|()| Removed::Undone(out))
             }
         }
@@ -498,7 +502,11 @@ mod tests {
         u.push_all(vec![moved("a.txt"), moved("b.txt"), moved("c.txt")]);
         let undo = u.take().expect("the batch");
         let items = (undo.steps().iter().cloned())
-            .map(|step| Removal::Undo { step, erase: false })
+            .map(|step| Removal::Undo {
+                step,
+                erase: false,
+                redo: false,
+            })
             .collect();
         let (wtx, woke) = channel();
         let job = RemoveJob::start(items, None, move || {

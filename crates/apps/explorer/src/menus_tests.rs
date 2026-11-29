@@ -12,6 +12,10 @@ fn label(items: &[MenuItem], i: usize) -> &str {
     }
 }
 
+fn label_of(item: &MenuItem) -> String {
+    label(std::slice::from_ref(item), 0).to_string()
+}
+
 fn bar_rows(state: &MenuState, t: usize) -> Vec<MenuItem> {
     bar_menus(state)[t].1.items().to_vec()
 }
@@ -26,16 +30,16 @@ fn every_row_with_no_linux_counterpart_is_greyed() {
 fn copy_and_move_to_folder_take_the_selected_files_to_the_folder_picker() {
     let rows = |s: &MenuState| {
         let edit = bar_rows(s, 1);
-        [enabled(&edit, 7), enabled(&edit, 8)]
+        [enabled(&edit, 8), enabled(&edit, 9)]
     };
     let file = MenuState {
         selection: 1,
         ..Default::default()
     };
-    assert_eq!(label(&bar_rows(&file, 1), 7), "Copy To Folder...");
-    assert_eq!(label(&bar_rows(&file, 1), 8), "Move To Folder...");
-    assert_eq!(command_for(1, &[7], &file), Command::CopyTo);
-    assert_eq!(command_for(1, &[8], &file), Command::MoveTo);
+    assert_eq!(label(&bar_rows(&file, 1), 8), "Copy To Folder...");
+    assert_eq!(label(&bar_rows(&file, 1), 9), "Move To Folder...");
+    assert_eq!(command_for(1, &[8], &file), Command::CopyTo);
+    assert_eq!(command_for(1, &[9], &file), Command::MoveTo);
     assert_eq!(rows(&file), [true, true]);
     assert_eq!(
         rows(&MenuState::default()),
@@ -199,6 +203,31 @@ fn edits_first_row_is_undo_and_names_the_action() {
 }
 
 #[test]
+fn redo_follows_undo_in_edit_and_organize_and_joins_the_background_menu_when_there_is_one() {
+    let none = MenuState::default();
+    let redo = MenuState {
+        can_redo: Some("Move"),
+        ..Default::default()
+    };
+    assert_eq!(command_for(1, &[1], &none), Command::Redo);
+    assert!(!enabled(&bar_rows(&none, 1), 1));
+    assert_eq!(label(&bar_rows(&redo, 1), 1), "Redo Move");
+    assert!(enabled(&bar_rows(&redo, 1), 1));
+    for s in [&none, &redo] {
+        let organize = organize_menu(s, &no_glyphs);
+        let at = (organize.items().iter())
+            .position(|i| label_of(i) == "Undo")
+            .expect("Organize's Undo");
+        assert!(label_of(&organize.items()[at + 1]).starts_with("Redo"));
+    }
+    let rows = |s: &MenuState| -> Vec<String> {
+        background_menu(s).items().iter().map(label_of).collect()
+    };
+    assert!(!rows(&none).iter().any(|l| l.starts_with("Redo")));
+    assert!(rows(&redo).contains(&"Redo Move".to_string()));
+}
+
+#[test]
 fn files_item_rows_grey_with_no_selection() {
     let none = bar_rows(&MenuState::default(), 0);
     for i in [2, 3, 4] {
@@ -230,18 +259,18 @@ fn files_item_rows_grey_with_no_selection() {
 
 #[test]
 fn paste_greys_without_a_clipboard_and_in_a_read_only_place() {
-    assert!(!enabled(&bar_rows(&MenuState::default(), 1), 4));
+    assert!(!enabled(&bar_rows(&MenuState::default(), 1), 5));
     let s = MenuState {
         can_paste: true,
         ..Default::default()
     };
-    assert!(enabled(&bar_rows(&s, 1), 4));
+    assert!(enabled(&bar_rows(&s, 1), 5));
     let s = MenuState {
         can_paste: true,
         read_only: true,
         ..Default::default()
     };
-    assert!(!enabled(&bar_rows(&s, 1), 4));
+    assert!(!enabled(&bar_rows(&s, 1), 5));
 }
 
 #[test]
@@ -251,8 +280,8 @@ fn a_picture_alone_lights_paste_but_not_paste_shortcut() {
         ..Default::default()
     };
     let edit = bar_rows(&s, 1);
-    assert!(enabled(&edit, 4), "Paste");
-    assert!(!enabled(&edit, 5), "Paste Shortcut links files only");
+    assert!(enabled(&edit, 5), "Paste");
+    assert!(!enabled(&edit, 6), "Paste Shortcut links files only");
 }
 
 #[test]
@@ -1027,9 +1056,9 @@ fn the_recycle_bin_deletes_for_good_and_copies_nothing() {
     assert!(!enabled(&bar_rows(&none, 0), 3), "nothing to delete");
 
     let edit = bar_rows(&s, 1);
-    assert_eq!(label(&edit, 3), "Copy");
-    assert!(!enabled(&edit, 3));
-    assert!(!enabled(&edit, 2), "Cut greys");
+    assert_eq!(label(&edit, 4), "Copy");
+    assert!(!enabled(&edit, 4));
+    assert!(!enabled(&edit, 3), "Cut greys");
 
     let arrange = arrange_menu(&s);
     let items = arrange.items();
