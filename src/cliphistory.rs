@@ -283,6 +283,8 @@ pub struct Recorder {
 /// seat's while it lives: any change abandons it first.
 struct Capture {
     generation: u64,
+    /// The selection's mark when the read began: the entry keeps it whatever holds the seat by its end.
+    sandboxed: bool,
     steps: VecDeque<Step>,
     step: Option<Step>,
     watch: Option<RegistrationToken>,
@@ -309,7 +311,7 @@ impl State {
             return;
         }
         if let Some(offers) = self.own_offers() {
-            self.record(Got::from_offers(&offers));
+            self.record(Got::from_offers(&offers), self.clip.sandboxed);
             return;
         }
         let steps = plan(self.clip_offered());
@@ -326,6 +328,7 @@ impl State {
         r.generation += 1;
         r.capture = Some(Capture {
             generation: r.generation,
+            sandboxed: self.clip.sandboxed,
             steps: steps.into(),
             step: None,
             watch: None,
@@ -375,7 +378,8 @@ impl State {
         self.panels.history.history.clear();
     }
 
-    fn abandon_history_read(&mut self) {
+    /// The selection changed: its read in flight stops before the loop turns again, so no step reads the new one.
+    pub(crate) fn abandon_history_read(&mut self) {
         let Some(c) = self.panels.history.capture.take() else {
             return;
         };
@@ -394,9 +398,9 @@ impl State {
         // The watch of the step before removed itself.
         c.buf = Vec::new();
         let Some(step) = c.steps.pop_front() else {
-            let got = std::mem::take(&mut c.got);
+            let (got, sandboxed) = (std::mem::take(&mut c.got), c.sandboxed);
             self.panels.history.capture = None;
-            self.record(got);
+            self.record(got, sandboxed);
             return;
         };
         let generation = c.generation;
@@ -502,7 +506,7 @@ impl State {
         PostAction::Remove
     }
 
-    fn record(&mut self, got: Got) {
+    fn record(&mut self, got: Got, sandboxed: bool) {
         let Some((kind, primary, offers)) = got.into_entry() else {
             return;
         };
@@ -510,7 +514,6 @@ impl State {
             .iter()
             .find(|(m, _)| m == PNG)
             .map(|(_, b)| b.clone());
-        let sandboxed = self.clip.sandboxed;
         let r = &mut self.panels.history;
         let Some(id) = r.history.push(kind, primary, offers, sandboxed) else {
             return;
@@ -901,6 +904,29 @@ mod tests {
         copy_hinted(&mut c, QT, b"alice", b"public", false);
         read_over(&mut h, &mut c);
         assert_eq!(labels(&h.state.panels.history.history), ["alice"]);
+    }
+
+    #[test]
+    fn a_new_selection_stops_the_history_read_of_the_old_one_at_once() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect_sandboxed();
+        h.map_toplevel(&mut c, "test.app", 300, 200);
+        c.copy(&["text/plain;charset=utf-8"], b"from the sandbox");
+        c.queue.flush().expect("client flush");
+        h.until("the history asks for the copy", |s| {
+            s.panels.history.capture.is_some()
+        });
+        assert!(h.state.panels.history.capture.as_ref().unwrap().sandboxed);
+        h.state.clip_copy("Reprise's own");
+        assert!(
+            h.state.panels.history.capture.is_none(),
+            "the read stops with the change, before any idle"
+        );
+        h.run_for(20);
+        let history = &h.state.panels.history.history;
+        assert_eq!(labels(history), ["Reprise's own"]);
+        assert!(history.entries().all(|e| !e.sandboxed));
     }
 
     #[test]
