@@ -89,8 +89,9 @@ fn enter_on_the_shift_delete_prompt_keeps_the_file() {
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.sv.selection.set_only(Some(0));
+    let size = ctx.size;
     let focused = |ex: &Explorer| {
-        let f = ex.box_form().expect("the prompt's form");
+        let f = ex.box_form(size).expect("the prompt's form");
         f.focus().map(|i| f.items[i].id)
     };
     ex.run(Command::Delete { erase: false }, &mut ctx);

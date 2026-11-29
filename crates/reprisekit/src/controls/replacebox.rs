@@ -6,7 +6,9 @@
 //!
 //! The model is [`Fields`]; [`form`] lays it out over [`client`]'s size
 //! as a [`Form`], which draws ([`draw`]), hit-tests (`Form::hit`) and adds
-//! its screen reader nodes (`Form::access`) like any other form.
+//! its screen reader nodes (`Form::access`) like any other form. In a
+//! client shorter than that ([`fitted`]) the gaps between its rows close,
+//! the one under the first line first, so the buttons stay inside it.
 //! [`choice`] reads a form event as the button it stands for.
 
 use crate::classic::widgets::{BUTTON_H, LINE_H};
@@ -134,6 +136,14 @@ const FOLDER_BUTTON_GAP: i32 = 23;
 const FOLDER_MIN_W: i32 = 413;
 const FOLDER_BUTTON_RIGHT: i32 = FOLDER_MIN_W - TEXT_X - (4 * BUTTON_W + 3 * BUTTON_GAP);
 
+/// What each gap above Confirm File Replace's question, existing file,
+/// "with this one?", incoming file and buttons gives up, in that order, in
+/// a client too short for it.
+const FILE_GIVES: [i32; 5] = [20, 6, 6, 6, 11];
+/// What the blank row above Confirm Folder Replace's paragraph and the gap
+/// above its buttons give up.
+const FOLDER_GIVES: [i32; 2] = [9, 16];
+
 /// The widest the first line runs: the prompt is at most 553 px wide.
 const FIRST_MAX_W: i32 = 480;
 
@@ -165,40 +175,58 @@ struct Plan {
     button_right: i32,
 }
 
-fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Plan {
+/// How far up each row moves to save `over` px when gap `i`, the one above
+/// row `i`, gives up to `gives[i]`, the first gaps first.
+fn squeeze<const N: usize>(mut over: i32, gives: [i32; N]) -> [i32; N] {
+    let mut up = 0;
+    gives.map(|g| {
+        let g = g.min(over.max(0));
+        over -= g;
+        up += g;
+        up
+    })
+}
+
+/// The rows at 100%, closed up to fit a client `height` tall.
+fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, height: i32) -> Plan {
     let what = match f.subject {
         Subject::File { .. } => "file",
         Subject::Folder => "folder",
     };
+    let over = |button_y: i32| button_y + BUTTON_H + MARGIN - height;
     let mut lines = vec![(first_line(f, what, text, px, u), TEXT_Y)];
     match &f.subject {
         Subject::File { existing, incoming } => {
+            let [question, old, with, new, buttons] = squeeze(over(FILE_BUTTON_Y), FILE_GIVES);
             lines.push((
                 tr!("replacebox-would-you-like-to-replace-the"),
-                FILE_QUESTION_Y,
+                FILE_QUESTION_Y - question,
             ));
-            lines.push((tr!("replacebox-with-this-one"), FILE_WITH_Y));
+            lines.push((tr!("replacebox-with-this-one"), FILE_WITH_Y - with));
             Plan {
                 lines,
                 sides: vec![
-                    (FILE_EXISTING_Y, Side::clone(existing)),
-                    (FILE_INCOMING_Y, Side::clone(incoming)),
+                    (FILE_EXISTING_Y - old, Side::clone(existing)),
+                    (FILE_INCOMING_Y - new, Side::clone(incoming)),
                 ],
-                button_y: FILE_BUTTON_Y,
+                button_y: FILE_BUTTON_Y - buttons,
                 min_w: FILE_MIN_W,
                 button_right: FILE_BUTTON_RIGHT,
             }
         }
         Subject::Folder => {
-            let mut y = FOLDER_PARA_Y;
-            for l in crate::text::wrap(text, &merge_text(), u.len(FOLDER_WRAP_W), px) {
+            let para = crate::text::wrap(text, &merge_text(), u.len(FOLDER_WRAP_W), px);
+            let button_y = FOLDER_PARA_Y + para.len() as i32 * LINE_H + FOLDER_BUTTON_GAP;
+            let [up, buttons] = squeeze(over(button_y), FOLDER_GIVES);
+            let mut y = FOLDER_PARA_Y - up;
+            for l in para {
                 lines.push((l, y));
                 y += LINE_H;
             }
             Plan {
                 lines,
                 sides: Vec::new(),
-                button_y: y + FOLDER_BUTTON_GAP,
+                button_y: button_y - buttons,
                 min_w: FOLDER_MIN_W,
                 button_right: FOLDER_BUTTON_RIGHT,
             }
@@ -251,7 +279,7 @@ fn button_row_w(n: usize) -> i32 {
 /// The client size the prompt needs at 100%, for text set at `px` that grows by `u`: its own
 /// width, or wider for a long name, and tall enough for its rows and buttons.
 pub fn client(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> (i32, i32) {
-    let p = plan(f, text, px, u);
+    let p = plan(f, text, px, u, i32::MAX);
     let lines = p
         .lines
         .iter()
@@ -268,6 +296,20 @@ pub fn client(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> (i32, i
 
 /// Lay the prompt out over [`client`]'s size. Yes is the default button.
 pub fn form(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
+    layout(f, text, px, u, client(f, text, px, u))
+}
+
+/// [`form`] in the client `size` (px at the text size) the host fitted the
+/// prompt to, smaller than [`client`]'s: its rows close up and its buttons
+/// keep inside the client.
+pub fn fitted(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, size: (i32, i32)) -> Form {
+    let (w, h) = client(f, text, px, u);
+    let room = (w.min(u.within(size.0)), h.min(u.within(size.1)));
+    layout(f, text, px, u, room)
+}
+
+/// The prompt laid out at 100% in a client `room` big.
+fn layout(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, room: (i32, i32)) -> Form {
     const LINE_IDS: [&str; 8] = [
         "line0", "line1", "line2", "line3", "line4", "line5", "line6", "line7",
     ];
@@ -275,8 +317,9 @@ pub fn form(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
         ("existing_icon", "existing_size", "existing_modified"),
         ("incoming_icon", "incoming_size", "incoming_modified"),
     ];
-    let (w, _) = client(f, text, px, u);
-    let p = plan(f, text, px, u);
+    let (w, h) = room;
+    let p = plan(f, text, px, u, h);
+    let button_y = p.button_y.min(h - BUTTON_H - MARGIN).max(0);
     let mut items = Vec::new();
     if let Some(icon) = &f.icon {
         items.push(Item::picture(
@@ -306,7 +349,7 @@ pub fn form(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
     for (i, (id, label)) in row.into_iter().enumerate() {
         items.push(Item::button(
             id,
-            Rect::new(x, p.button_y, BUTTON_W, BUTTON_H),
+            Rect::new(x, button_y, BUTTON_W, BUTTON_H),
             &label,
             true,
             i == 0,
@@ -536,6 +579,48 @@ mod tests {
             "{line}"
         );
         assert!(line.ends_with("a...'."), "{line}");
+    }
+
+    /// At text 200 in an 840x420 client, shorter than its own, Confirm File Replace closes the
+    /// gap under its first line, keeps its rows in order and its buttons inside the client. In a
+    /// client as big as its own it lays out as [`form`] does.
+    #[test]
+    fn a_file_prompt_fitted_to_a_short_client_keeps_its_buttons_inside() {
+        crate::pins::fonts();
+        let text = TextRenderer::load(&FontConfig::default());
+        let theme = Theme::default().with_text_size(200);
+        let (p, px) = (theme.paint(), theme.fonts.size_px);
+        let u = p.text;
+        let fields = file();
+        let own = u.size(client(&fields, &text, px, u));
+        assert_eq!(own.0, 840);
+        assert!(own.1 > 420, "{} px tall in its own client", own.1);
+        let rects = |f: &Form| f.items.iter().map(|i| i.rect).collect::<Vec<_>>();
+        let whole = fitted(&fields, &text, px, u, own);
+        assert_eq!(rects(&whole), rects(&form(&fields, &text, px, u)));
+        let f = fitted(&fields, &text, px, u, (840, 420));
+        let at = |id: &str| u.rect(f.item(id).expect("the item exists").rect);
+        for (above, below) in [
+            ("line0", "line1"),
+            ("line1", "existing_size"),
+            ("existing_modified", "line2"),
+            ("line2", "incoming_size"),
+            ("incoming_modified", YES),
+        ] {
+            assert!(at(above).bottom() <= at(below).y, "{above} over {below}");
+        }
+        assert_eq!(at("line0"), u.rect(whole.item("line0").unwrap().rect));
+        for id in [YES, NO] {
+            assert!(at(id).bottom() <= 420, "{id} ends at {}", at(id).bottom());
+            assert!(at(id).right() <= 840, "{id} ends at x {}", at(id).right());
+        }
+        let mut c = Canvas::new(840, 420);
+        f.drawn_with(&p);
+        draw(&mut c, &text, &p, &f, px);
+        crate::pins::check(
+            "controls/replacebox_fitted",
+            &[("text 200 840x420".into(), crate::pins::fnv(&c))],
+        );
     }
 
     /// The pixels: the default ring around Yes, the plain bevel of No,

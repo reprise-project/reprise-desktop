@@ -52,7 +52,9 @@ fn win(ex: &Explorer) -> repriseapp::WinId {
 
 /// The button the box up has the focus on, as it is drawn.
 fn focused(ex: &Explorer) -> Option<&'static str> {
-    let f = ex.box_form().expect("a message or question box is up");
+    let f = ex
+        .box_form(test_ctx().size)
+        .expect("a message or question box is up");
     f.focus().map(|i| f.items[i].id)
 }
 

@@ -194,7 +194,7 @@ fn a_jobs_question_raised_over_a_connections_box_comes_up_when_it_is_answered() 
         );
 
         let asked = box_win(&ex).expect("the connection's box window");
-        let answer = match ex.box_form() {
+        let answer = match ex.box_form(ctx.size) {
             // The question's Enter is Cancel Login: the click is on Log In Anyway.
             Some(f) => {
                 let r = f.item(msgbox::button_id(0)).expect("Log In Anyway").rect;

@@ -944,9 +944,9 @@ impl Explorer {
         Some(c.layout(&self.dialog_text, self.forms.fonts.size_px, self.forms.text))
     }
 
-    /// The form of whichever message, question, confirm or replace box is up, focus on the button
-    /// its keys left it on.
-    pub fn box_form(&self) -> Option<Form> {
+    /// The form of whichever message, question, confirm or replace box is up in a dialog window
+    /// `client` big (px), focus on the button its keys left it on.
+    pub fn box_form(&self, client: (i32, i32)) -> Option<Form> {
         let d = self.dialogs.up()?;
         let (text, px, u) = (&self.dialog_text, self.forms.fonts.size_px, self.forms.text);
         let mut f = match d {
@@ -954,7 +954,7 @@ impl Explorer {
                 let lay = self.confirm_layout()?;
                 dlgtemplate::form(&lay, c.icon.icon(), &c.buttons(), c.default_button())
             }
-            Dialog::Replace(r) => replacebox::form(&r.fields, text, px, u),
+            Dialog::Replace(r) => replacebox::fitted(&r.fields, text, px, u, client),
             _ => msgbox::form(&self.box_fields()?, text, px, u),
         };
         if let Some(id) = d.focus() {
@@ -1159,7 +1159,7 @@ impl Explorer {
             Some(Dialog::Organize(o)) => &o.form,
             Some(Dialog::Connect(b)) => &b.form,
             Some(Dialog::Login(b)) => &b.form,
-            Some(_) => match self.box_form() {
+            Some(_) => match self.box_form(ctx.size) {
                 Some(f) => {
                     built = f;
                     &built
@@ -1222,7 +1222,7 @@ impl Explorer {
             Some(Dialog::Organize(o)) => &o.form,
             Some(Dialog::Connect(b)) => &b.form,
             Some(Dialog::Login(b)) => &b.form,
-            Some(_) => match self.box_form() {
+            Some(_) => match self.box_form(ctx.size) {
                 Some(f) => {
                     built = f;
                     &built
@@ -1298,7 +1298,7 @@ impl Explorer {
                 },
             }
         } else {
-            let Some(mut f) = self.box_form() else {
+            let Some(mut f) = self.box_form(ctx.size) else {
                 return Reply::none();
             };
             match ev {
