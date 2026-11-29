@@ -7,7 +7,7 @@ use std::net::{IpAddr, Ipv6Addr};
 use std::rc::Rc;
 use std::time::Duration;
 
-use repriselogin::throttle::{Attempt, PAUSE, Pause, Throttle};
+use repriselogin::throttle::{Attempt, PAUSE, Pause, Throttle, place};
 use tokio::time::Instant;
 
 pub use repriselogin::{RDP_HANDSHAKE as HANDSHAKE, RDP_HELLO as HELLO};
@@ -214,14 +214,6 @@ impl NlaThrottle {
 
 fn now() -> std::time::Instant {
     Instant::now().into_std()
-}
-
-/// What the limits count `ip` as: itself for IPv4, its /64 for IPv6.
-fn place(ip: IpAddr) -> IpAddr {
-    match ip.to_canonical() {
-        IpAddr::V6(v6) => IpAddr::V6(Ipv6Addr::from_bits(v6.to_bits() & (u128::MAX << 64))),
-        v4 => v4,
-    }
 }
 
 /// The /48 an IPv6 place belongs to; none for IPv4.

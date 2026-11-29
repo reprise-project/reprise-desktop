@@ -241,7 +241,7 @@ fn two_logins_for_one_user_while_their_session_starts_share_it() {
         ]
     );
     assert_eq!(
-        run.on(ready(8, "anna")),
+        run.on(ready_from(8, 2, "anna")),
         [Effect::Forward { conn: 8, uid: ANNA }]
     );
     assert_eq!(
@@ -979,4 +979,50 @@ fn a_reused_conn_id_re_arms_the_earlier_conns_timers() {
         }],
         "the first conn's deadline at +8 s"
     );
+}
+
+#[test]
+fn a_ready_whose_socket_is_connected_elsewhere_is_dropped() {
+    let mut run = remote_run(enabled());
+    run.anna_in_background(7, 2);
+    run.on(Input::IntakeOpen { uid: ANNA });
+    assert_eq!(
+        quiet(run.on(ready_from(7, 9, "anna"))),
+        [Effect::DropConn { conn: 7 }]
+    );
+    let effects = quiet(run.on(ready(7, "anna")));
+    assert_eq!(
+        effects,
+        [Effect::DropConn { conn: 7 }],
+        "the login is given up"
+    );
+}
+
+#[test]
+fn addresses_in_one_ipv6_64_back_off_together() {
+    let from = |conn: u64, net: u16, host: u16| {
+        let ip = std::net::Ipv6Addr::new(0x2001, 0xdb8, 0, net, 0, 0, 0, host);
+        Input::Front(FrontRequest::Authenticate {
+            conn,
+            peer: SocketAddr::from((ip, 50000)),
+            user: "anna".into(),
+            secret: Secret::Password(Zeroizing::new("pw".into())),
+        })
+    };
+    let no_account = |conn| Input::Member {
+        key: LookUpKey::Conn(conn),
+        uid: None,
+        member: false,
+        failed: false,
+    };
+    let looks_up = |effects: &[Effect]| effects.iter().any(|e| matches!(e, Effect::LookUp { .. }));
+    let mut run = remote_run(enabled());
+    for conn in 1..=4 {
+        assert!(looks_up(&run.on(from(conn, 0, conn as u16))));
+        run.on(no_account(conn));
+    }
+    let effects = run.on(from(5, 0, 5));
+    assert!(!looks_up(&effects), "the /64 backs off: {effects:?}");
+    let effects = run.on(from(6, 1, 1));
+    assert!(looks_up(&effects), "another /64 does not: {effects:?}");
 }

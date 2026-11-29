@@ -194,9 +194,15 @@ fn denied(conn: u64, backoff_s: u32) -> Vec<Effect> {
 }
 
 pub(super) fn ready(conn: u64, user: &str) -> Input {
+    ready_from(conn, 1, user)
+}
+
+/// Conn's `Ready` with its socket connected to `peer(from)`.
+fn ready_from(conn: u64, from: u8, user: &str) -> Input {
     Input::FrontReady {
         conn,
         user: user.into(),
+        peer: Some(peer(from).ip()),
     }
 }
 

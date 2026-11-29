@@ -2,6 +2,7 @@
 //! logind go in, effects for the backends come out. It does no I/O and reads no clock.
 
 use std::collections::{BTreeSet, HashMap};
+use std::net::IpAddr;
 use std::time::{Duration, Instant};
 
 use log::Level;
@@ -160,9 +161,12 @@ pub enum Input {
     /// A request on the front link; its `Ready` arrives as `FrontReady`.
     Front(FrontRequest),
     /// The front's `Ready` for `conn`, its socket held by the backend; `user` is the hand-over's.
+    /// `peer` is the address the socket is connected to, `None` when it has none or the
+    /// hand-over names another.
     FrontReady {
         conn: u64,
         user: String,
+        peer: Option<IpAddr>,
     },
     /// The answer to `Effect::LookUp`: the account's uid, and whether it is in the group.
     /// `failed` marks a look-up that erred or ran past its wait, whose `uid` is `None` without
@@ -810,7 +814,7 @@ impl Daemon {
             Input::FrontLinked => self.front_linked(),
             Input::FrontLost => self.front_lost(&mut out),
             Input::Front(request) => self.front_request(now, request, &mut out),
-            Input::FrontReady { conn, user } => self.front_ready(conn, &user, &mut out),
+            Input::FrontReady { conn, user, peer } => self.front_ready(conn, &user, peer, &mut out),
             Input::Resolved { id, uid } => self.resolved(now, id, uid, &mut out),
             Input::Member {
                 key: LookUpKey::Conn(conn),

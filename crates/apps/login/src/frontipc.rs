@@ -4,6 +4,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io;
+use std::net::SocketAddr;
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::net::UnixListener as StdListener;
 use std::rc::Rc;
@@ -188,6 +189,13 @@ async fn read(
     }
 }
 
+/// The address `fd`'s TCP socket is connected to, if it is one.
+fn connected_to(fd: OwnedFd) -> (OwnedFd, Option<SocketAddr>) {
+    let stream = std::net::TcpStream::from(fd);
+    let peer = stream.peer_addr().ok();
+    (stream.into(), peer)
+}
+
 fn broken(e: FrameError) -> io::Error {
     io::Error::other(ipc::error_kind(&e))
 }
@@ -210,8 +218,12 @@ fn admit(body: &[u8], fd: Option<OwnedFd>, front: &RefCell<Front>) -> io::Result
                 return Err(io::Error::other("more Ready sockets than are held"));
             }
             let user = handover.user.clone();
+            let (fd, connected) = connected_to(fd);
+            let peer = connected
+                .filter(|p| p.ip().to_canonical() == handover.peer.ip().to_canonical())
+                .map(|p| p.ip().to_canonical());
             f.ready.insert(conn, (fd, handover));
-            Ok(Input::FrontReady { conn, user })
+            Ok(Input::FrontReady { conn, user, peer })
         }
         (FrontRequest::Ready { .. }, None) => Err(io::Error::other("a Ready without its socket")),
         (_, Some(_)) => Err(io::Error::other("a socket on a frame other than Ready")),
@@ -387,6 +399,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_ready_carries_its_sockets_peer_only_when_the_hand_over_names_it() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let mut s = serve_for(own_uid());
+                let stream = UnixStream::connect(&s.path).await.unwrap();
+                assert_eq!(next(&mut s.rx).await, Input::FrontLinked);
+                let tcp = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+                let client = std::net::TcpStream::connect(tcp.local_addr().unwrap()).unwrap();
+                let (accepted, from) = tcp.accept().unwrap();
+                let accepted = OwnedFd::from(accepted);
+                let elsewhere: SocketAddr = "192.0.2.1:50000".parse().unwrap();
+                for (conn, named) in [(7, from), (8, elsewhere)] {
+                    let mut handover = hand_over(conn);
+                    handover.peer = named;
+                    let request = FrontRequest::Ready {
+                        conn,
+                        handover: Box::new(handover),
+                    };
+                    send(&stream, &request, Some(&accepted)).await;
+                }
+                let want = |conn, peer| Input::FrontReady {
+                    conn,
+                    user: "anna".into(),
+                    peer,
+                };
+                assert_eq!(next(&mut s.rx).await, want(7, Some(from.ip())));
+                assert_eq!(
+                    next(&mut s.rx).await,
+                    want(8, None),
+                    "a hand-over naming another address carries no peer"
+                );
+                drop(client);
+            })
+            .await;
+    }
+
+    #[tokio::test]
     async fn a_ready_socket_is_held_by_conn_until_taken_or_the_link_ends() {
         let local = tokio::task::LocalSet::new();
         local
@@ -403,6 +453,7 @@ mod tests {
                     let want = Input::FrontReady {
                         conn,
                         user: "anna".into(),
+                        peer: None,
                     };
                     assert_eq!(next(&mut s.rx).await, want);
                 }

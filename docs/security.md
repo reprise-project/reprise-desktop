@@ -127,13 +127,13 @@ TLS refusals delay 3 s to mask account status. NLA rejects invalid Remote Deskto
 
 ### Throttle
 
-Separate throttles track daemon TLS failures (per client IP), front NLA failures (per IPv4 or IPv6 `/64`) and delegated NLA password failures. Each allows 3 free failures, then 2 s to 60 s backoff (clearing on success or after 20 minutes), and pauses all logins of that kind for 10 minutes after 10 failures in 10 minutes. Restarting `reprise-login` clears throttles.
+Separate throttles track daemon TLS failures, front NLA failures and delegated NLA password failures, each per IPv4 address or IPv6 `/64`. Each allows 3 free failures, then 2 s to 60 s backoff (clearing on success or after 20 minutes), and pauses all logins of that kind for 10 minutes after 10 failures in 10 minutes. Restarting `reprise-login` clears throttles.
 
 Pre-auth connection caps on the front: 32 total, 2 per IPv4 or IPv6 `/64`, 4 per IPv6 `/48`, and 256 KiB read per connection.
 
 ### Hand-over
 
-After approval, the front enables kernel TLS (TLS 1.2/1.3 with AEAD suites only) and passes the socket, keys and password-redacted handshake recording to the daemon. The daemon opens `handover.sock` via `openat2` (no symlinks or mount crossings), verifies ownership, permissions and `SO_PEERCRED`, and passes the socket to the user's hand-over server. Passwords and NT hashes never leave the front and daemon.
+After approval, the front enables kernel TLS (TLS 1.2/1.3 with AEAD suites only) and passes the socket, keys and password-redacted handshake recording to the daemon, which drops a socket not connected to the address the login was checked and throttled as. The daemon opens `handover.sock` via `openat2` (no symlinks or mount crossings), verifies ownership, permissions and `SO_PEERCRED`, and passes the socket to the user's hand-over server. Passwords and NT hashes never leave the front and daemon.
 
 The front certificate lives in `/var/lib/reprise-login-rdp/` (fingerprint shown in Settings > Login Manager and Remote Desktop). Delete `cert.pem` and `key.pem` and run `sudo systemctl restart reprise-login-rdp` to regenerate it.
 
@@ -161,7 +161,7 @@ A remote login without an existing session starts a locked session on the first 
 - **Faillock coupling.** Failed `account.sock` or admin-dialog passwords count toward `pam_faillock`.
 - **Polkit grants.** Background sessions receive `allow_inactive` polkit permissions (or `allow_active` if the user is active elsewhere, such as over SSH).
 - **Denial of service.** 10 failed logins pause remote logins for 10 minutes, multiple IPs can keep every login place taken by reconnecting before each 70 s deadline, repeated failures grow the journal, a user's FUSE mount on `$XDG_RUNTIME_DIR` can stall the one daemon thread that opens their `handover.sock` (never its event loop; a second open of theirs is refused until it returns), and a user's hand-over server can hold the sleep inhibitor.
-- **Other gaps.** Late refusals can distinguish valid passwords, system accounts in the remote group with a login shell can use TLS (NLA blocks UID < 1000), and any program of a local admin can change the time zone without a password ([Programs and files](#programs-and-files)).
+- **Other gaps.** A compromised front's password guesses meet only the pause of all logins: the per-address back-off and `PAM_RHOST` use the address it claims until it hands over the client's socket. Late refusals can distinguish valid passwords, system accounts in the remote group with a login shell can use TLS (NLA blocks UID < 1000), and any program of a local admin can change the time zone without a password ([Programs and files](#programs-and-files)).
 
 ## Keyboard shortcuts
 
