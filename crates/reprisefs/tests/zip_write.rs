@@ -765,6 +765,32 @@ fn read_locked(zip: &Path, inner: &str, typed: &str) -> Option<Vec<u8>> {
 }
 
 #[test]
+fn the_bar_of_a_password_job_runs_over_the_old_passwords_check_and_then_the_rewrite() {
+    let dir = fresh(&[("a.txt", b"alpha"), ("b.txt", b"beta")]);
+    let zip = zip_of(&dir, &["a.txt", "b.txt"]);
+    let done = |password: Password| {
+        let mut job = ArchiveJob::password(zip.clone(), password, || {});
+        assert!(matches!(
+            wait(&mut job).as_slice(),
+            [ArchiveEvent::Landed { .. }, ArchiveEvent::Finished]
+        ));
+        let s = job.meter().snapshot();
+        (s.bytes, s.total_bytes, s.items, s.total_items)
+    };
+    assert_eq!(done(Password::Add(key("old"))), (9, 9, 2, 2));
+    let change = Password::Change {
+        old: key("old"),
+        new: key("new"),
+    };
+    assert_eq!(
+        done(change),
+        (18, 18, 2, 2),
+        "the check counts the files' 9 bytes first"
+    );
+    assert_eq!(done(Password::Remove(key("new"))), (18, 18, 2, 2));
+}
+
+#[test]
 fn a_password_encrypts_every_file_with_aes_and_keeps_the_entries() {
     let dir = fresh(&[("a.txt", b"alpha"), ("sub/b.txt", b"beta"), ("e", b"")]);
     let zip = zip_of(&dir, &["a.txt", "sub", "sub/b.txt", "e"]);

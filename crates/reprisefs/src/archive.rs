@@ -899,11 +899,12 @@ fn opens(archive: &Path, argv: &[OsString], key: &Key, m: &Meter) -> Result<bool
 /// Whether every file of the zip open as `zip` decrypts whole with `key`, each one's CRC or
 /// authentication code holding, by bsdtar's `-x -O` under `cpu` seconds. A copy (`-c @zip`)
 /// before libarchive 3.8.11 passes over a failed authentication code and exits 0, so a rewrite
-/// cannot tell by itself. Err says why it could not tell; cancelling `m` stops it.
+/// cannot tell by itself. `read` takes the bytes decrypted so far. Err says why it could not
+/// tell; cancelling `m` stops it.
 pub(crate) fn decrypts_whole(
     zip: &std::fs::File,
     key: &Key,
-    cpu: u64,
+    (cpu, read): (u64, &mut dyn FnMut(u64)),
     m: &Meter,
 ) -> Result<bool, String> {
     let fd = std::os::fd::AsRawFd::as_raw_fd(zip);
@@ -915,7 +916,13 @@ pub(crate) fn decrypts_whole(
     let out = child.stdout.take().ok_or_else(|| why(extract::no_pipe()))?;
     let mut err = child.stderr.take().ok_or_else(|| why(extract::no_pipe()))?;
     let drain = std::thread::spawn(move || extract::tail(&mut err, STDERR_TAIL));
-    let read = extract::chunks(&mut child, out, m, |_| true, || {});
+    let mut bytes = 0u64;
+    let chunked = |chunk: &[u8]| {
+        bytes = bytes.saturating_add(chunk.len() as u64);
+        read(bytes);
+        true
+    };
+    let read = extract::chunks(&mut child, out, m, chunked, || {});
     let status = extract::finish_status(child, &read).map_err(why);
     let stderr = drain.join().unwrap_or_default();
     match status? {
@@ -2787,8 +2794,17 @@ pub(crate) mod tests {
         std::fs::write(&other, b"not a zip").unwrap();
         std::fs::rename(&other, &zip).unwrap();
         let m = Meter::default();
-        assert_eq!(decrypts_whole(&open, &key("pw"), 60, &m), Ok(true));
-        assert_eq!(decrypts_whole(&open, &key("nope"), 60, &m), Ok(false));
+        let mut read = 0;
+        let mut seen = |n| read = n;
+        assert_eq!(
+            decrypts_whole(&open, &key("pw"), (60, &mut seen), &m),
+            Ok(true)
+        );
+        assert_eq!(read, 6, "the check counts the bytes it decrypts");
+        assert_eq!(
+            decrypts_whole(&open, &key("nope"), (60, &mut |_| {}), &m),
+            Ok(false)
+        );
     }
 
     #[test]

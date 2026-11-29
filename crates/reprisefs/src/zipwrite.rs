@@ -891,19 +891,28 @@ fn rewrite_watched(
     if password.is_some() {
         budget = budget.saturating_add(key_secs(count));
     }
+    // The bar runs over the old password's check, then over the rewrite.
+    let checked = if old_key.is_some() { bytes } else { 0 };
+    m.add_totals(Totals {
+        bytes: checked.saturating_add(bytes),
+        items: expected.len() as u64,
+    });
+    m.set_phase(Phase::Copying);
     if let Some(key) = old_key {
         if deadline.is_none() {
             watch.reset(Duration::from_secs(2 * budget));
         }
-        if !archive::decrypts_whole(&file, key, budget, m)? {
+        m.set_current(zip.file_name().unwrap_or_default());
+        let mut read = |n: u64| {
+            m.settle(Totals {
+                bytes: n.min(checked),
+                items: 0,
+            })
+        };
+        if !archive::decrypts_whole(&file, key, (budget, &mut read), m)? {
             return Err(tr!("archive-key-undecrypted"));
         }
     }
-    m.add_totals(Totals {
-        bytes,
-        items: expected.len() as u64,
-    });
-    m.set_phase(Phase::Copying);
     let work = Scratch::new().map_err(io)?;
     sweep_temps(dir, zip, stale);
     let (out, tmp) = temp_beside(zip, &before).map_err(io)?;
@@ -938,7 +947,14 @@ fn rewrite_watched(
             items: expected.len() as u64,
         };
         let sink = out.try_clone().map_err(io)?;
-        run(&argvs, (input, sink), &keys, (budget, out_most), total, m)?;
+        run(
+            &argvs,
+            (input, sink),
+            &keys,
+            (budget, out_most),
+            (checked, total),
+            m,
+        )?;
     } else {
         (&out).write_all(&EMPTY_ZIP).map_err(io)?;
     }
@@ -1490,7 +1506,7 @@ fn keyed_stage(zip: std::os::fd::RawFd, encrypt: bool) -> Vec<OsString> {
 
 /// Runs the chain `argvs`, the first reading `zip`, the last writing `out` and stopped past
 /// `out_most` bytes, each under `cpu` seconds, counting the entries the last writes against
-/// `total`. Cancelling `m` kills them all; pausing it stops the last, and the rest wait on their
+/// `total`, its bytes after the `from` counted before. Cancelling `m` kills them all; pausing it stops the last, and the rest wait on their
 /// pipes. With `keys` the chain is [`keyed_stage`], reading the keys on its stdin and the zip
 /// from the descriptor it names.
 fn run(
@@ -1498,7 +1514,7 @@ fn run(
     (zip, out): (std::fs::File, std::fs::File),
     keys: &[Key],
     (cpu, out_most): (u64, u64),
-    total: Totals,
+    (from, total): (u64, Totals),
     m: &Meter,
 ) -> Result<(), String> {
     let mut kids: Vec<Child> = Vec::new();
@@ -1572,7 +1588,7 @@ fn run(
                     let share = u128::from(total.bytes) * u128::from(done);
                     m.settle(Totals {
                         items: done,
-                        bytes: (share / u128::from(total.items.max(1))) as u64,
+                        bytes: from + (share / u128::from(total.items.max(1))) as u64,
                     });
                 }
                 None => {
