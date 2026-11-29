@@ -74,11 +74,12 @@ impl fmt::Debug for StoredPassword {
     }
 }
 
-/// Who asked for a look-up: a front conn, an account link, the administrator check, the
-/// hand-over link of a session's uid, or the front's list of NLA users in its `generation`.
+/// Who asked for a look-up: the login of a front conn in its `generation`, an account link, the
+/// administrator check, the hand-over link of a session's uid, or the front's list of NLA users
+/// in its `generation`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum LookUpKey {
-    Conn(u64),
+    Conn { conn: u64, generation: u32 },
     Account(u64),
     Admin(WorkerId),
     Link(u32),
@@ -206,6 +207,9 @@ struct Login {
     /// Group look-ups for its conn still out, a given-up login's included; each counts among
     /// `MAX_REMOTE_CHECKS`.
     lookups: u32,
+    /// One more than the given-up login it took the place of, so that login's look-ups never
+    /// answer for it.
+    generation: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -688,7 +692,7 @@ impl Daemon {
         // A login given up on takes the new one's place, and its timers, which re-arm for the
         // rest of the new one's waits, serve both.
         let gone = match self.remote.logins.get(&conn) {
-            Some(l) if l.step == Step::Gone => Some((l.at, l.lookups)),
+            Some(l) if l.step == Step::Gone => Some((l.at, l.lookups, l.generation)),
             Some(_) => {
                 return out.push(Effect::Log(
                     Level::Warn,
@@ -711,7 +715,7 @@ impl Daemon {
             return;
         }
         // The given-up login's Refuse timer has fired once its delay is over.
-        if gone.is_none_or(|(at, _)| now.saturating_duration_since(at) >= REFUSE_DELAY) {
+        if gone.is_none_or(|(at, ..)| now.saturating_duration_since(at) >= REFUSE_DELAY) {
             out.push(Effect::Arm {
                 timer: Timer::Refuse(conn),
                 after: REFUSE_DELAY,
@@ -740,7 +744,8 @@ impl Daemon {
                 nla,
                 backoff_s: 0,
                 step: Step::LookingUp,
-                lookups: gone.map_or(0, |(_, lookups)| lookups),
+                lookups: gone.map_or(0, |(_, lookups, _)| lookups),
+                generation: gone.map_or(0, |(.., generation)| generation.wrapping_add(1)),
             },
         );
         let gate = self.gate(now, peer, nla, checks, out);
@@ -763,11 +768,15 @@ impl Daemon {
         if !valid_user_name(&user) {
             return self.refuse(now, conn, "the name is no account name", out);
         }
-        if let Some(l) = self.remote.logins.get_mut(&conn) {
-            l.lookups += 1;
-        }
+        let Some(l) = self.remote.logins.get_mut(&conn) else {
+            return;
+        };
+        l.lookups += 1;
         out.push(Effect::LookUp {
-            key: LookUpKey::Conn(conn),
+            key: LookUpKey::Conn {
+                conn,
+                generation: l.generation,
+            },
             user,
             groups: vec![self.config.remote.group.clone()],
         });
@@ -811,10 +820,12 @@ impl Daemon {
         (checks >= MAX_REMOTE_CHECKS).then_some("too many remote logins are being checked")
     }
 
+    #[expect(clippy::too_many_arguments, reason = "the fields of one Input::Member")]
     pub(super) fn member(
         &mut self,
         now: Instant,
         conn: u64,
+        generation: u32,
         uid: Option<u32>,
         member: bool,
         failed: bool,
@@ -824,7 +835,7 @@ impl Daemon {
             return;
         };
         l.lookups = l.lookups.saturating_sub(1);
-        if l.step != Step::LookingUp {
+        if l.step != Step::LookingUp || l.generation != generation {
             return;
         }
         let user = l.user.clone();
@@ -1232,9 +1243,25 @@ impl Daemon {
             step: Step::Refused,
             backoff_s,
             ..
-        }) = self.remote.logins.remove(&conn)
+        }) = self.remote.logins.get(&conn)
         {
+            let backoff_s = *backoff_s;
+            self.retire(conn);
             out.push(Effect::ToFront(FrontEvent::Denied { conn, backoff_s }));
+        }
+    }
+
+    /// Ends conn's login. One with look-ups still out stays as given up until its deadline,
+    /// which they answer within, so a later login for the conn takes the next generation.
+    fn retire(&mut self, conn: u64) {
+        match self.remote.logins.get_mut(&conn) {
+            Some(l) if l.lookups > 0 => {
+                l.step = Step::Gone;
+                l.secret = None;
+            }
+            _ => {
+                self.remote.logins.remove(&conn);
+            }
         }
     }
 
@@ -1400,17 +1427,15 @@ impl Daemon {
         else {
             return;
         };
-        let l = self.remote.logins.remove(&conn).expect("login");
+        let peer = self.remote.logins[&conn].peer;
+        self.retire(conn);
         if ok {
             return self.reached_remotely(now, world, uid, out);
         }
         self.remote.linked.remove(&uid);
         out.push(Effect::Log(
             Level::Warn,
-            format!(
-                "the remote login from {} could not be handed to its session",
-                l.peer
-            ),
+            format!("the remote login from {peer} could not be handed to its session"),
         ));
     }
 

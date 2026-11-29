@@ -1969,7 +1969,10 @@ mod tests {
         }))
         .await;
         let member = Input::Member {
-            key: LookUpKey::Conn(7),
+            key: LookUpKey::Conn {
+                conn: 7,
+                generation: 0,
+            },
             uid: Some(1001),
             member: true,
             failed: false,
@@ -2002,7 +2005,10 @@ mod tests {
 
     #[tokio::test]
     async fn an_account_look_up_past_its_wait_counts_as_a_failed_no_member() {
-        let key = LookUpKey::Conn(3);
+        let key = LookUpKey::Conn {
+            conn: 3,
+            generation: 0,
+        };
         let slow = || {
             std::thread::sleep(Duration::from_millis(300));
             Ok(Some((1001, true)))
@@ -2029,7 +2035,10 @@ mod tests {
 
     #[tokio::test]
     async fn a_missing_account_is_no_member_and_an_erring_look_up_is_failed() {
-        let key = LookUpKey::Conn(3);
+        let key = LookUpKey::Conn {
+            conn: 3,
+            generation: 0,
+        };
         assert_eq!(
             look_up(key, Duration::from_secs(5), || Ok(None)).await,
             Input::Member {
