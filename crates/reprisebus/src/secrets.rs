@@ -1,11 +1,17 @@
-//! The Secret Service (`org.freedesktop.secrets`): look up and store passwords by attributes. A
-//! locked collection raises the service's own prompt, which these calls wait out.
+//! The Secret Service (`org.freedesktop.secrets`): search, store and delete passwords by
+//! attributes. Each call gives up after [`CALL`]. A locked collection is unlocked, or a missing
+//! one made, through the service's own prompt, and only for a caller that passes an [`Until`]:
+//! the prompt's wait ends with the person's answer, when the service leaves the bus, or when the
+//! `Until` ends first, which dismisses the prompt.
 
 use std::collections::HashMap;
+use std::fmt;
+use std::pin::{Pin, pin};
+use std::time::Duration;
 
 use futures_util::StreamExt;
 use zbus::Connection;
-use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant, Variant};
+use zbus::{OwnedObjectPath, OwnedVariant, Variant};
 use zeroize::Zeroizing;
 
 const NAME: &str = "org.freedesktop.secrets";
@@ -13,16 +19,63 @@ const PATH: &str = "/org/freedesktop/secrets";
 const SERVICE: &str = "org.freedesktop.Secret.Service";
 const COLLECTION: &str = "org.freedesktop.Secret.Collection";
 const ITEM: &str = "org.freedesktop.Secret.Item";
+const SESSION: &str = "org.freedesktop.Secret.Session";
 const PROMPT: &str = "org.freedesktop.Secret.Prompt";
-const DEFAULT: &str = "/org/freedesktop/secrets/aliases/default";
+
+/// How long one call to the service may take. A prompt's wait is not a call.
+pub const CALL: Duration = Duration::from_secs(5);
+
+/// How long the blocking [`Secrets::lookup`] and [`Secrets::store`] wait on the keyring's
+/// prompt: time to type a keyring password, after which a prompt nobody answers frees the thread.
+pub const PROMPT_WAIT: Duration = Duration::from_secs(120);
+
+/// Ends a wait on the service's prompt early; the prompt is then dismissed.
+pub type Until<'a> = Pin<&'a mut (dyn Future<Output = ()> + Send)>;
 
 /// `(session, parameters, value, content type)`, the spec's Secret struct.
 type Secret = (OwnedObjectPath, Vec<u8>, Vec<u8>, String);
+
+/// Why a call to the service did nothing.
+#[derive(Debug)]
+pub enum Error {
+    /// A call failed or took longer than [`CALL`].
+    Bus(zbus::Error),
+    /// The service wants its prompt, and the caller allowed none.
+    Locked,
+    /// The prompt was dismissed or ended early, or the service left the bus during it.
+    Dismissed,
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Error::Bus(e) => write!(f, "{e}"),
+            Error::Locked => f.write_str("the keyring is locked"),
+            Error::Dismissed => f.write_str("the keyring's prompt was dismissed"),
+        }
+    }
+}
+
+impl From<zbus::Error> for Error {
+    fn from(e: zbus::Error) -> Error {
+        Error::Bus(e)
+    }
+}
 
 /// A found item: its attributes and its secret as text.
 pub struct Found {
     pub attributes: HashMap<String, String>,
     pub secret: Zeroizing<String>,
+}
+
+/// An item [`Secrets::search`] found.
+#[derive(Clone, Debug)]
+pub struct Item {
+    pub path: OwnedObjectPath,
+    /// Empty for a locked item whose attributes the service would not give.
+    pub attributes: HashMap<String, String>,
+    /// Its collection is locked: its secret can't be read, nor the item deleted.
+    pub locked: bool,
 }
 
 /// A session with the Secret Service. The secret travels in the clear over the session bus
@@ -54,27 +107,42 @@ pub fn available() -> bool {
     })
 }
 
+/// The service refused a call on a locked collection instead of offering its prompt.
+fn is_locked(e: &zbus::Error) -> bool {
+    matches!(e, zbus::Error::MethodError(name, ..)
+        if name.as_str() == "org.freedesktop.Secret.Error.IsLocked")
+}
+
 impl Secrets {
     /// A session with the service, started if it is not running. `None` without one.
     pub fn open() -> Option<Secrets> {
         let conn = crate::session().ok()?;
-        let reply = crate::wait(conn.call_method(
-            Some(NAME),
-            PATH,
-            Some(SERVICE),
-            "OpenSession",
-            &("plain", Variant::from("")),
-        ));
-        match reply.and_then(|r| r.body().deserialize::<(OwnedVariant, OwnedObjectPath)>()) {
-            Ok((_, session)) => Some(Secrets { conn, session }),
-            Err(e) => {
-                log::info!("no Secret Service ({e})");
-                None
-            }
+        crate::wait(Secrets::connect(conn))
+            .inspect_err(|e| log::info!("no Secret Service ({e})"))
+            .ok()
+    }
+
+    /// A session with the service on `conn`, started if it is not running. An error when the
+    /// bus has none or it can't be started.
+    pub async fn connect(conn: Connection) -> zbus::Result<Secrets> {
+        let body = ("plain", Variant::from(""));
+        let call = conn.call_method(Some(NAME), PATH, Some(SERVICE), "OpenSession", &body);
+        let reply = crate::within(CALL, call).await?;
+        let (_, session): (OwnedVariant, OwnedObjectPath) = reply.body().deserialize()?;
+        Ok(Secrets { conn, session })
+    }
+
+    /// Ends the session.
+    pub async fn close(self) {
+        if let Err(e) = self
+            .call(self.session.as_str(), SESSION, "Close", &())
+            .await
+        {
+            log::debug!("cannot close the Secret Service session: {e}");
         }
     }
 
-    fn call<B>(
+    async fn call<B>(
         &self,
         path: &str,
         iface: &str,
@@ -84,59 +152,137 @@ impl Secrets {
     where
         B: serde::ser::Serialize + zbus::DynamicType,
     {
-        crate::wait(
-            self.conn
-                .call_method(Some(NAME), path, Some(iface), method, body),
-        )
+        let call = self
+            .conn
+            .call_method(Some(NAME), path, Some(iface), method, body);
+        crate::within(CALL, call).await
     }
 
-    /// The first item whose attributes include every one of `attributes`, unlocked first when
-    /// its collection is locked. `None` when there is none or the unlock prompt was dismissed.
-    pub fn lookup(&self, attributes: &HashMap<&str, &str>) -> Option<Found> {
-        let reply = self
-            .call(PATH, SERVICE, "SearchItems", &(attributes,))
-            .ok()?;
-        let (unlocked, locked): (Vec<OwnedObjectPath>, Vec<OwnedObjectPath>) =
-            reply.body().deserialize().ok()?;
-        let item = match unlocked.into_iter().next() {
-            Some(item) => item,
-            None => {
-                let item = locked.into_iter().next()?;
-                self.unlock(&item)?;
-                item
-            }
-        };
-        let reply = self
-            .call(PATH, SERVICE, "GetSecrets", &(vec![&item], &self.session))
-            .ok()?;
-        let mut secrets: HashMap<OwnedObjectPath, Secret> = reply.body().deserialize().ok()?;
-        let (_, _, value, _) = secrets.remove(&item)?;
-        let value = Zeroizing::new(value);
-        let secret = Zeroizing::new(String::from_utf8(value.to_vec()).ok()?);
-        let attrs = self
-            .call(
-                item.as_str(),
-                "org.freedesktop.DBus.Properties",
-                "Get",
-                &(ITEM, "Attributes"),
-            )
-            .ok()?;
-        let attrs: OwnedVariant = attrs.body().deserialize().ok()?;
-        let attributes = HashMap::<String, String>::try_from(attrs).ok()?;
-        Some(Found { attributes, secret })
+    /// The first unlocked item whose attributes include every one of `attributes`, its
+    /// collection unlocked first when every match is locked. `None` when there is none or the
+    /// unlock prompt was dismissed, or ended by `stop` or after [`PROMPT_WAIT`].
+    pub fn lookup(
+        &self,
+        attributes: &HashMap<&str, &str>,
+        stop: impl Future<Output = ()> + Send,
+    ) -> Option<Found> {
+        crate::wait(async {
+            let until: Until<'_> = pin!(futures_lite::future::or(stop, prompt_wait()));
+            let items = self.search(attributes, Some(until)).await.ok()?;
+            let item = items.into_iter().find(|i| !i.locked)?;
+            let secret = self.secret(&item).await.ok()?;
+            Some(Found {
+                attributes: item.attributes,
+                secret,
+            })
+        })
     }
 
     /// Stores `secret` labelled `label` under `attributes` in the default collection,
-    /// replacing an item with the same attributes. The collection is made when there is none.
+    /// replacing an item with the same attributes. The collection is made when there is none,
+    /// and unlocked when the service refuses a locked one; either prompt ends after
+    /// [`PROMPT_WAIT`].
     pub fn store(
         &self,
         label: &str,
         attributes: &HashMap<&str, &str>,
         secret: &str,
     ) -> Result<(), String> {
-        let collection = match self.default_collection() {
+        let until: Until<'_> = pin!(prompt_wait());
+        crate::wait(self.write(label, attributes, secret, Some(until)))
+            .map(drop)
+            .map_err(|e| e.to_string())
+    }
+
+    /// The items whose attributes include every one of `attributes`. When every match is locked
+    /// and `unlock` is given, the service's prompt unlocks them first; dismissed, they stay
+    /// locked.
+    pub async fn search(
+        &self,
+        attributes: &HashMap<&str, &str>,
+        unlock: Option<Until<'_>>,
+    ) -> Result<Vec<Item>, Error> {
+        let (mut unlocked, mut locked) = self.paths(attributes).await?;
+        if let Some(mut until) = unlock
+            && unlocked.is_empty()
+            && !locked.is_empty()
+        {
+            match self.unlock(&locked, &mut until).await {
+                Ok(()) => (unlocked, locked) = self.paths(attributes).await?,
+                Err(Error::Dismissed) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        let mut items = Vec::with_capacity(unlocked.len() + locked.len());
+        let tagged = unlocked.into_iter().map(|p| (p, false));
+        for (path, locked) in tagged.chain(locked.into_iter().map(|p| (p, true))) {
+            let attributes = match self.attributes(&path).await {
+                Ok(a) => a,
+                // Kept, so a delete still finds it locked.
+                Err(e) if locked => {
+                    log::debug!("no attributes for the locked {}: {e}", path.as_str());
+                    HashMap::new()
+                }
+                Err(e) => {
+                    log::info!(
+                        "skipping {}: cannot read its attributes ({e})",
+                        path.as_str()
+                    );
+                    continue;
+                }
+            };
+            items.push(Item {
+                path,
+                attributes,
+                locked,
+            });
+        }
+        Ok(items)
+    }
+
+    /// The secret of `item`, which must be unlocked, as text.
+    pub async fn secret(&self, item: &Item) -> Result<Zeroizing<String>, Error> {
+        let body = (vec![&item.path], &self.session);
+        let reply = self.call(PATH, SERVICE, "GetSecrets", &body).await?;
+        let secrets: HashMap<OwnedObjectPath, Secret> = reply.body().deserialize()?;
+        let mut text = None;
+        for (path, (_, _, value, _)) in secrets {
+            let value = Zeroizing::new(value);
+            if path == item.path {
+                text = std::str::from_utf8(&value)
+                    .ok()
+                    .map(|t| Zeroizing::new(t.to_owned()));
+            }
+        }
+        text.ok_or_else(|| Error::Bus(zbus::Error::Failure("no text secret".into())))
+    }
+
+    /// Deletes `item`. [`Error::Locked`] when the service wants its prompt for that, which is
+    /// dismissed unshown.
+    pub async fn delete(&self, item: &Item) -> Result<(), Error> {
+        let reply = self.call(item.path.as_str(), ITEM, "Delete", &()).await?;
+        let shown: OwnedObjectPath = reply.body().deserialize()?;
+        if shown.as_str() == "/" {
+            return Ok(());
+        }
+        self.dismiss(&shown).await;
+        Err(Error::Locked)
+    }
+
+    /// Stores `secret` labelled `label` under `attributes` in the default collection, replacing
+    /// an item with the same attributes; the collection is made when there is none, and
+    /// unlocked first when the service refuses a locked one. A locked or missing collection
+    /// needs `prompt`, else [`Error::Locked`]. The new item's path, when the service names it.
+    pub async fn write(
+        &self,
+        label: &str,
+        attributes: &HashMap<&str, &str>,
+        secret: &str,
+        mut prompt: Option<Until<'_>>,
+    ) -> Result<Option<OwnedObjectPath>, Error> {
+        let collection = match self.default_collection().await? {
             Some(c) => c,
-            None => self.create_default()?,
+            None => self.create_default(prompt.as_mut()).await?,
         };
         let props: HashMap<&str, Variant> = HashMap::from([
             ("org.freedesktop.Secret.Item.Label", Variant::from(label)),
@@ -152,80 +298,153 @@ impl Secrets {
             value.as_slice(),
             "text/plain",
         );
+        let body = (props, secret, true);
+        let create = || self.call(collection.as_str(), COLLECTION, "CreateItem", &body);
+        let reply = match create().await {
+            Err(e) if is_locked(&e) => {
+                let Some(until) = prompt.as_mut() else {
+                    return Err(Error::Locked);
+                };
+                self.unlock(std::slice::from_ref(&collection), until)
+                    .await?;
+                create().await?
+            }
+            r => r?,
+        };
+        let (item, shown): (OwnedObjectPath, OwnedObjectPath) = reply.body().deserialize()?;
+        if shown.as_str() == "/" {
+            return Ok(Some(item));
+        }
+        let result = self.prompt(&shown, prompt.as_mut()).await?;
+        Ok(OwnedObjectPath::try_from(result).ok())
+    }
+
+    async fn paths(
+        &self,
+        attributes: &HashMap<&str, &str>,
+    ) -> Result<(Vec<OwnedObjectPath>, Vec<OwnedObjectPath>), Error> {
+        let reply = self
+            .call(PATH, SERVICE, "SearchItems", &(attributes,))
+            .await?;
+        Ok(reply.body().deserialize()?)
+    }
+
+    async fn attributes(&self, item: &OwnedObjectPath) -> Result<HashMap<String, String>, Error> {
+        let body = (ITEM, "Attributes");
         let reply = self
             .call(
-                collection.as_str(),
-                COLLECTION,
-                "CreateItem",
-                &(props, secret, true),
+                item.as_str(),
+                "org.freedesktop.DBus.Properties",
+                "Get",
+                &body,
             )
-            .map_err(|e| e.to_string())?;
-        let (_, prompt): (OwnedObjectPath, OwnedObjectPath) =
-            reply.body().deserialize().map_err(|e| e.to_string())?;
-        match self.prompt(&prompt) {
-            Some(_) => Ok(()),
-            None => Err("The keyring was not unlocked.".into()),
+            .await?;
+        let attrs: OwnedVariant = reply.body().deserialize()?;
+        Ok(HashMap::<String, String>::try_from(attrs)?)
+    }
+
+    /// The collection the default alias names. An item made in it gets a path of the form a
+    /// search reports; made through the alias, gnome-keyring names it under the alias.
+    async fn default_collection(&self) -> Result<Option<OwnedObjectPath>, Error> {
+        let reply = self.call(PATH, SERVICE, "ReadAlias", &("default",)).await?;
+        let path: OwnedObjectPath = reply.body().deserialize()?;
+        Ok((path.as_str() != "/").then_some(path))
+    }
+
+    async fn create_default(
+        &self,
+        prompt: Option<&mut Until<'_>>,
+    ) -> Result<OwnedObjectPath, Error> {
+        if prompt.is_none() {
+            return Err(Error::Locked);
         }
-    }
-
-    fn default_collection(&self) -> Option<OwnedObjectPath> {
-        let reply = self.call(PATH, SERVICE, "ReadAlias", &("default",)).ok()?;
-        let path: OwnedObjectPath = reply.body().deserialize().ok()?;
-        (path.as_str() != "/").then(|| ObjectPath::from_static_str_unchecked(DEFAULT).into())
-    }
-
-    fn create_default(&self) -> Result<OwnedObjectPath, String> {
         let props: HashMap<&str, Variant> = HashMap::from([(
             "org.freedesktop.Secret.Collection.Label",
             Variant::from("Default keyring"),
         )]);
         let reply = self
             .call(PATH, SERVICE, "CreateCollection", &(props, "default"))
-            .map_err(|e| e.to_string())?;
-        let (made, prompt): (OwnedObjectPath, OwnedObjectPath) =
-            reply.body().deserialize().map_err(|e| e.to_string())?;
+            .await?;
+        let (made, shown): (OwnedObjectPath, OwnedObjectPath) = reply.body().deserialize()?;
         if made.as_str() != "/" {
             return Ok(made);
         }
-        let result = self
-            .prompt(&prompt)
-            .ok_or_else(|| "No keyring was made.".to_string())?;
-        OwnedObjectPath::try_from(result).map_err(|e| e.to_string())
+        let result = self.prompt(&shown, prompt).await?;
+        Ok(OwnedObjectPath::try_from(result)?)
     }
 
-    fn unlock(&self, item: &OwnedObjectPath) -> Option<()> {
-        let reply = self.call(PATH, SERVICE, "Unlock", &(vec![item],)).ok()?;
-        let (done, prompt): (Vec<OwnedObjectPath>, OwnedObjectPath) =
-            reply.body().deserialize().ok()?;
-        if done.contains(item) {
-            return Some(());
-        }
-        self.prompt(&prompt).map(|_| ())
+    async fn unlock(&self, items: &[OwnedObjectPath], until: &mut Until<'_>) -> Result<(), Error> {
+        let reply = self.call(PATH, SERVICE, "Unlock", &(items,)).await?;
+        let (_, shown): (Vec<OwnedObjectPath>, OwnedObjectPath) = reply.body().deserialize()?;
+        self.prompt(&shown, Some(until)).await.map(drop)
     }
 
-    /// Runs the service's prompt at `prompt` ("/" is none) and waits for the person's answer:
-    /// its result, or `None` when it was dismissed or the service left the bus meanwhile.
-    fn prompt(&self, prompt: &OwnedObjectPath) -> Option<OwnedVariant> {
-        if prompt.as_str() == "/" {
-            return Some(OwnedVariant::from(true));
+    /// Runs the service's prompt at `shown` ("/" is none) and waits for the person's answer, its
+    /// result. [`Error::Locked`] without `until`; [`Error::Dismissed`] when the person dismissed
+    /// it, `until` ended first, or the service left the bus meanwhile.
+    async fn prompt(
+        &self,
+        shown: &OwnedObjectPath,
+        until: Option<&mut Until<'_>>,
+    ) -> Result<OwnedVariant, Error> {
+        if shown.as_str() == "/" {
+            return Ok(OwnedVariant::from(true));
         }
+        let Some(until) = until else {
+            return Err(Error::Locked);
+        };
         let rule = zbus::MatchRule::builder()
             .msg_type(zbus::message::Type::Signal)
-            .path(prompt.as_str())
+            .path(shown.as_str())
             .interface(PROMPT)
             .member("Completed")
-            .build()
-            .ok()?;
+            .build()?;
         // A service may address Completed to the caller alone instead of broadcasting it.
-        let mut stream = crate::wait(crate::owner_signals(&self.conn, NAME, vec![rule.into()]));
-        self.call(prompt.as_str(), PROMPT, "Prompt", &("",)).ok()?;
-        let crate::Signal::Message(msg) = crate::wait(stream.next())? else {
-            log::info!("the Secret Service left the bus during its prompt");
-            return None;
+        let mut stream = crate::owner_signals(&self.conn, NAME, vec![rule.into()]).await;
+        if futures_lite::future::poll_once(until.as_mut())
+            .await
+            .is_some()
+        {
+            return Err(Error::Dismissed);
+        }
+        if let Err(e) = self.call(shown.as_str(), PROMPT, "Prompt", &("",)).await {
+            self.dismiss(shown).await;
+            return Err(e.into());
+        }
+        let completed = async { Some(stream.next().await) };
+        let ended = async {
+            until.as_mut().await;
+            None
         };
-        let (dismissed, result): (bool, OwnedVariant) = msg.body().deserialize().ok()?;
-        (!dismissed).then_some(result)
+        match futures_lite::future::or(completed, ended).await {
+            Some(Some(crate::Signal::Message(msg))) => {
+                let (dismissed, result): (bool, OwnedVariant) = msg.body().deserialize()?;
+                if dismissed {
+                    Err(Error::Dismissed)
+                } else {
+                    Ok(result)
+                }
+            }
+            Some(_) => {
+                log::info!("the Secret Service left the bus during its prompt");
+                Err(Error::Dismissed)
+            }
+            None => {
+                self.dismiss(shown).await;
+                Err(Error::Dismissed)
+            }
+        }
     }
+
+    async fn dismiss(&self, shown: &OwnedObjectPath) {
+        if let Err(e) = self.call(shown.as_str(), PROMPT, "Dismiss", &()).await {
+            log::info!("cannot dismiss the keyring's prompt: {e}");
+        }
+    }
+}
+
+async fn prompt_wait() {
+    async_io::Timer::after(PROMPT_WAIT).await;
 }
 
 #[cfg(test)]
@@ -233,43 +452,127 @@ mod tests {
     use super::*;
     use crate::testbus::bus;
     use std::sync::mpsc;
-    use std::time::Duration;
 
     const PROMPT_PATH: &str = "/org/freedesktop/secrets/prompt/p1";
 
-    /// A prompt that tells `shown` it is up and never completes.
-    struct Silent(mpsc::Sender<()>);
+    /// A prompt that tells its channel when it is up and when it is dismissed, and never
+    /// completes. With `fails`, its `Prompt` call returns an error once it is up.
+    struct Silent {
+        seen: mpsc::Sender<&'static str>,
+        fails: bool,
+    }
 
     #[zbus::interface(name = "org.freedesktop.Secret.Prompt")]
     impl Silent {
-        fn prompt(&self, _window_id: &str) {
-            let _ = self.0.send(());
+        fn prompt(&self, _window_id: &str) -> zbus::fdo::Result<()> {
+            let _ = self.seen.send("shown");
+            match self.fails {
+                true => Err(zbus::fdo::Error::Failed("no window".into())),
+                false => Ok(()),
+            }
+        }
+
+        fn dismiss(&self) {
+            let _ = self.seen.send("dismissed");
         }
     }
+
+    /// A service on `bus` holding the service's name with a [`Silent`] prompt at
+    /// [`PROMPT_PATH`], a session with it, and what the prompt saw.
+    fn silent(bus: &crate::testbus::Bus) -> (Connection, Secrets, mpsc::Receiver<&'static str>) {
+        serving(bus, false)
+    }
+
+    fn serving(
+        bus: &crate::testbus::Bus,
+        fails: bool,
+    ) -> (Connection, Secrets, mpsc::Receiver<&'static str>) {
+        let connect = |a: &str| crate::wait(crate::testbus::connect(a));
+        let service = connect(&bus.1);
+        let (shown, seen) = mpsc::channel();
+        let prompt = Silent { seen: shown, fails };
+        crate::wait(crate::testbus::serve(&service, PROMPT_PATH, prompt));
+        crate::wait(service.request_name(NAME)).unwrap();
+        let secrets = Secrets {
+            conn: connect(&bus.1),
+            session: OwnedObjectPath::try_from("/").unwrap(),
+        };
+        (service, secrets, seen)
+    }
+
+    fn prompt_path() -> OwnedObjectPath {
+        OwnedObjectPath::try_from(PROMPT_PATH).unwrap()
+    }
+
+    const WAIT: Duration = Duration::from_secs(5);
 
     #[test]
     fn a_service_leaving_the_bus_during_its_prompt_reads_as_dismissed() {
         let Some(bus) = bus() else {
             return;
         };
-        let connect = |a: &str| crate::wait(crate::testbus::connect(a));
-        let service = connect(&bus.1);
-        let (shown, up) = mpsc::channel();
-        crate::wait(crate::testbus::serve(&service, PROMPT_PATH, Silent(shown)));
-        crate::wait(service.request_name(NAME)).unwrap();
-        let secrets = Secrets {
-            conn: connect(&bus.1),
-            session: OwnedObjectPath::try_from("/").unwrap(),
-        };
+        let (service, secrets, seen) = silent(&bus);
         let (tx, answered) = mpsc::channel();
         std::thread::spawn(move || {
-            let path = OwnedObjectPath::try_from(PROMPT_PATH).unwrap();
-            let _ = tx.send(secrets.prompt(&path));
+            let mut forever: Until<'_> = pin!(std::future::pending());
+            let _ = tx.send(crate::wait(
+                secrets.prompt(&prompt_path(), Some(&mut forever)),
+            ));
         });
-        up.recv_timeout(Duration::from_secs(5))
-            .expect("the prompt is up");
+        assert_eq!(seen.recv_timeout(WAIT), Ok("shown"), "the prompt is up");
         crate::wait(service.release_name(NAME)).unwrap();
-        let answer = answered.recv_timeout(Duration::from_secs(5));
-        assert_eq!(answer.expect("the wait ended"), None);
+        let answer = answered.recv_timeout(WAIT).expect("the wait ended");
+        assert!(matches!(answer, Err(Error::Dismissed)), "{answer:?}");
+    }
+
+    #[test]
+    fn a_prompt_still_up_when_its_until_ends_is_dismissed() {
+        let Some(bus) = bus() else {
+            return;
+        };
+        let (_service, secrets, seen) = silent(&bus);
+        let mut until: Until<'_> = pin!(async {
+            async_io::Timer::after(Duration::from_millis(200)).await;
+        });
+        let answer = crate::wait(secrets.prompt(&prompt_path(), Some(&mut until)));
+        assert!(matches!(answer, Err(Error::Dismissed)), "{answer:?}");
+        assert_eq!(seen.recv_timeout(WAIT), Ok("shown"));
+        assert_eq!(seen.recv_timeout(WAIT), Ok("dismissed"));
+    }
+
+    #[test]
+    fn a_prompt_without_an_until_is_never_shown() {
+        let Some(bus) = bus() else {
+            return;
+        };
+        let (_service, secrets, seen) = silent(&bus);
+        let answer = crate::wait(secrets.prompt(&prompt_path(), None));
+        assert!(matches!(answer, Err(Error::Locked)), "{answer:?}");
+        assert!(seen.try_recv().is_err(), "no Prompt call");
+    }
+
+    #[test]
+    fn a_prompt_whose_until_already_ended_is_never_shown() {
+        let Some(bus) = bus() else {
+            return;
+        };
+        let (_service, secrets, seen) = silent(&bus);
+        let mut ended: Until<'_> = pin!(std::future::ready(()));
+        let answer = crate::wait(secrets.prompt(&prompt_path(), Some(&mut ended)));
+        assert!(matches!(answer, Err(Error::Dismissed)), "{answer:?}");
+        assert!(seen.try_recv().is_err(), "no Prompt call");
+    }
+
+    #[test]
+    fn a_failed_prompt_call_still_dismisses_it() {
+        let Some(bus) = bus() else {
+            return;
+        };
+        let (_service, secrets, seen) = serving(&bus, true);
+        let mut forever: Until<'_> = pin!(std::future::pending());
+        let answer = crate::wait(secrets.prompt(&prompt_path(), Some(&mut forever)));
+        assert!(matches!(answer, Err(Error::Bus(_))), "{answer:?}");
+        assert_eq!(seen.recv_timeout(WAIT), Ok("shown"));
+        assert_eq!(seen.recv_timeout(WAIT), Ok("dismissed"));
     }
 }

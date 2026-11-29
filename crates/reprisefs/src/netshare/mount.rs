@@ -73,6 +73,8 @@ pub enum Answer {
 pub struct Connecting {
     answers: Sender<Answer>,
     child: Arc<Mutex<Slot>>,
+    /// Closed on cancel, which ends the keyring's unlock prompt for the stored password.
+    stop: async_channel::Sender<()>,
 }
 
 /// The running `gio mount`, and whether Cancel came. `attempt` checks and spawns under the same
@@ -95,6 +97,7 @@ impl Connecting {
             let _ = c.kill();
         }
         drop(slot);
+        self.stop.close();
         let _ = self.answers.send(Answer::Cancel);
     }
 }
@@ -110,18 +113,34 @@ pub fn connect(addr: Address, post: impl FnMut(Step) + Send + 'static) -> Connec
     let (tx, rx) = std::sync::mpsc::channel();
     let child = Arc::new(Mutex::new(Slot::default()));
     let slot = child.clone();
+    let (stop, stopped) = async_channel::bounded(1);
     let spawned = std::thread::Builder::new()
         .name("gio-mount".into())
-        .spawn(move || run(addr, post, rx, slot));
+        .spawn(move || run(addr, post, rx, slot, stopped));
     if let Err(e) = spawned {
         log::warn!("could not start a gio mount thread: {e}");
     }
-    Connecting { answers: tx, child }
+    Connecting {
+        answers: tx,
+        child,
+        stop,
+    }
 }
 
-fn run(addr: Address, mut post: impl FnMut(Step), rx: Receiver<Answer>, child: Arc<Mutex<Slot>>) {
+fn run(
+    addr: Address,
+    mut post: impl FnMut(Step),
+    rx: Receiver<Answer>,
+    child: Arc<Mutex<Slot>>,
+    stopped: async_channel::Receiver<()>,
+) {
     let secrets = Secrets::open();
-    let stored = in_address(&addr).or_else(|| secrets.as_ref().and_then(|s| stored(s, &addr)));
+    let stored = in_address(&addr).or_else(|| {
+        let stop = async {
+            let _ = stopped.recv().await;
+        };
+        secrets.as_ref().and_then(|s| stored(s, &addr, stop))
+    });
     let mut talk = Talk {
         addr: &addr,
         stored,
@@ -151,7 +170,8 @@ fn run(addr: Address, mut post: impl FnMut(Step), rx: Receiver<Answer>, child: A
         o => o,
     };
     post(Step::Done(outcome));
-    // After the share opens: storing may wait on the keyring's own unlock prompt.
+    // After the share opens: storing may wait on the keyring's unlock prompt, up to `PROMPT_WAIT`.
+    // It ignores `stopped`, which dropping the finished `Connecting` closes.
     if mounted
         && let (Some(s), Some(c)) = (&secrets, talk.typed.as_ref().filter(|c| c.remember))
         && let Err(e) = remember(s, &addr, c)
@@ -326,11 +346,15 @@ fn in_address(addr: &Address) -> Option<Credentials> {
     })
 }
 
-/// The password the Secret Service keeps for `addr`'s server.
-fn stored(secrets: &Secrets, addr: &Address) -> Option<Credentials> {
+/// The password the Secret Service keeps for `addr`'s server; `stop` ends an unlock prompt.
+fn stored(
+    secrets: &Secrets,
+    addr: &Address,
+    stop: impl Future<Output = ()> + Send,
+) -> Option<Credentials> {
     let attrs = addr.secret_attributes();
     let query: HashMap<&str, &str> = attrs.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    let found = secrets.lookup(&query)?;
+    let found = secrets.lookup(&query, stop)?;
     let get = |k: &str| found.attributes.get(k).cloned().unwrap_or_default();
     Some(Credentials {
         user: get("user"),
@@ -376,6 +400,7 @@ mod tests {
         let connecting = Connecting {
             answers: tx,
             child: Arc::new(Mutex::new(Slot::default())),
+            stop: async_channel::bounded(1).0,
         };
         connecting.cancel();
         let mut talk = Talk {

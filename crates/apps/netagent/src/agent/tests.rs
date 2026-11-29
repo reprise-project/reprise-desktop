@@ -7,6 +7,7 @@ use zbus::DBusError;
 use zbus::{OwnedObjectPath, OwnedVariant, Variant};
 
 use super::*;
+use crate::fakesecrets::{self, State, Stored};
 use crate::need::Secret;
 
 const AGENT_IFACE: &str = "org.freedesktop.NetworkManager.SecretAgent";
@@ -446,6 +447,9 @@ struct World {
     to: String,
     /// What session 7's agent expects.
     expected: Shared,
+    owner: Owner,
+    /// The Secret Service, when the test has one.
+    keyring: Option<fakesecrets::Fake>,
 }
 
 /// logind's state of an unlocked session in front of its seat.
@@ -471,21 +475,28 @@ async fn expectations(address: &str, session: &str) -> (zbus::Connection, Shared
 }
 
 fn world() -> Option<World> {
+    world_with(None)
+}
+
+fn world_with(keyring: Option<State>) -> Option<World> {
     let bus = bus_with_no_services()?;
+    let keyring = keyring.map(|state| fakesecrets::start(&bus.1, state));
     let (poster, msgs) = repriseapp::Poster::channel(repriseapp::Waker::noop());
+    let owner = Owner::default();
     let (agent, nm, expected) = zbus::block_on(async {
         let nm = connect(&bus.1).await;
         nm.request_name(NM).await.unwrap();
-        let owner = Owner::default();
         owner.lock().name = nm.unique_name().map(|n| n.to_string());
         let (agent, expected) = expectations(&bus.1, "7").await;
         lock(&expected).facts = Some(SEEN);
         let iface = Agent {
             poster,
-            owner,
+            owner: owner.clone(),
             next: AtomicU64::new(1),
             expected: expected.clone(),
             others: Some((agent.clone(), "reprise.netagent.session7".into())),
+            session: agent.clone(),
+            turns: keyring::Turns::default(),
         };
         serve(&agent, PATH, iface).await;
         (agent, nm, expected)
@@ -498,6 +509,8 @@ fn world() -> Option<World> {
         nm,
         to,
         expected,
+        owner,
+        keyring,
     })
 }
 
@@ -701,18 +714,6 @@ fn a_cancel_is_passed_on_and_an_unknown_one_is_no_error() {
         (key.path.as_str(), key.setting.as_str()),
         (CONNECTION, WIFI)
     );
-}
-
-#[test]
-fn save_fails_and_delete_succeeds_until_secrets_are_stored() {
-    let Some(w) = world() else {
-        return;
-    };
-    let path = || OwnedObjectPath::try_from(CONNECTION).unwrap();
-    let rx = call(&w.nm, &w.to, "SaveSecrets", (home("wpa-psk"), path()));
-    assert_eq!(reply(&rx), error("Failed"));
-    let rx = call(&w.nm, &w.to, "DeleteSecrets", (home("wpa-psk"), path()));
-    assert_eq!(reply(&rx), Ok(Dict::new()));
 }
 
 /// `method` with `uuid` on session `session`'s [`Expectations`], from `from`.
@@ -965,4 +966,398 @@ fn a_failed_read_of_active_connections_tags_nothing_and_is_tried_again() {
         until(&tags),
         "a read tried again with no signal confirms it activating"
     );
+}
+
+/// A Wi-Fi profile whose key the agent owns, carrying `psk` when given.
+fn owned(psk: Option<&str>) -> Dict {
+    let mut d = home("wpa-psk");
+    let wifi = d.get_mut(WIFI).unwrap();
+    wifi.insert("psk-flags".into(), OwnedVariant::from(1u32));
+    if let Some(p) = psk {
+        wifi.insert(
+            "psk".into(),
+            OwnedVariant::try_from(Variant::from(p)).unwrap(),
+        );
+    }
+    d
+}
+
+fn stored_psk(value: &str) -> Stored {
+    Stored {
+        label: "Network secret for Home/802-11-wireless-security/psk".into(),
+        attributes: HashMap::from([
+            ("xdg:schema".to_owned(), keyring::SCHEMA.to_owned()),
+            ("connection-uuid".to_owned(), "u-1".to_owned()),
+            ("setting-name".to_owned(), WIFI.to_owned()),
+            ("setting-key".to_owned(), "psk".to_owned()),
+        ]),
+        secret: value.to_owned(),
+    }
+}
+
+fn psk_of(reply: Result<Dict, String>) -> String {
+    let secrets = reply.expect("the secrets");
+    String::try_from(secrets[WIFI]["psk"].clone()).unwrap()
+}
+
+fn calls(w: &World) -> Vec<String> {
+    w.keyring.as_ref().unwrap().state.lock().calls.clone()
+}
+
+fn called(w: &World, method: &str) -> bool {
+    calls(w).iter().any(|c| c == method)
+}
+
+#[test]
+fn a_key_in_the_keyring_answers_an_autoconnect_without_a_box() {
+    let Some(w) = world_with(Some(State::with(&[stored_psk("hunter22")], false))) else {
+        return;
+    };
+    let rx = get_secrets(&w, &w.nm, owned(None), rules::ALLOW_INTERACTION);
+    assert_eq!(psk_of(reply(&rx)), "hunter22");
+    assert!(w.msgs.try_recv().is_err(), "no box");
+}
+
+#[test]
+fn a_locked_keyring_is_left_locked_for_a_request_the_user_didnt_start() {
+    let Some(w) = world_with(Some(State::with(&[stored_psk("hunter22")], true))) else {
+        return;
+    };
+    for flags in [0, rules::ALLOW_INTERACTION, rules::USER_REQUESTED] {
+        let rx = get_secrets(&w, &w.nm, owned(None), flags);
+        assert_eq!(reply(&rx), error("NoSecrets"), "flags {flags:#x}");
+    }
+    assert!(!called(&w, "Unlock"), "{:?}", calls(&w));
+}
+
+#[test]
+fn a_locked_keyring_is_left_locked_while_the_session_may_not_box() {
+    let Some(w) = world_with(Some(State::with(&[stored_psk("hunter22")], true))) else {
+        return;
+    };
+    lock(&w.expected).facts = Some(Facts {
+        locked: true,
+        ..SEEN
+    });
+    let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS);
+    let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+        panic!("the request goes on to the model");
+    };
+    done.try_send(Answer::NoSecrets(Refusal::Locked)).unwrap();
+    assert_eq!(reply(&rx), error("NoSecrets"));
+    assert!(!called(&w, "Unlock"), "{:?}", calls(&w));
+}
+
+#[test]
+fn a_user_started_request_unlocks_the_keyring_and_needs_no_box() {
+    let Some(w) = world_with(Some(State::with(&[stored_psk("hunter22")], true))) else {
+        return;
+    };
+    let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS);
+    assert_eq!(psk_of(reply(&rx)), "hunter22");
+    assert!(called(&w, "Prompt"));
+    assert!(w.msgs.try_recv().is_err(), "no box");
+}
+
+#[test]
+fn request_new_skips_the_keyring_for_the_box() {
+    let Some(w) = world_with(Some(State::with(&[stored_psk("hunter22")], false))) else {
+        return;
+    };
+    let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS | rules::REQUEST_NEW);
+    let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+        panic!("the request reaches the box");
+    };
+    assert!(!called(&w, "SearchItems"));
+    done.try_send(Answer::UserCanceled).unwrap();
+    assert_eq!(reply(&rx), error("UserCanceled"));
+}
+
+/// A request whose keyring lookup waits on an unlock prompt that stays up.
+fn prompt_up() -> Option<(World, Receiver<Result<Dict, String>>)> {
+    let state = State::with(&[stored_psk("hunter22")], true).hanging();
+    let w = world_with(Some(state))?;
+    let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS);
+    reprisebus::testbus::until("the unlock prompt is up", || called(&w, "Prompt"));
+    Some((w, rx))
+}
+
+#[test]
+fn a_cancel_dismisses_the_unlock_prompt() {
+    let Some((w, rx)) = prompt_up() else {
+        return;
+    };
+    let path = OwnedObjectPath::try_from(CONNECTION).unwrap();
+    let cancel = call(&w.nm, &w.to, "CancelGetSecrets", (path, WIFI));
+    assert_eq!(reply(&cancel), Ok(Dict::new()));
+    assert_eq!(reply(&rx), error("AgentCanceled"));
+    assert!(called(&w, "Dismiss"));
+    let Ok(Msg::Cancel(_)) = w.msgs.recv_timeout(Duration::from_secs(5)) else {
+        panic!("the cancel reaches the model");
+    };
+    assert!(
+        w.msgs.try_recv().is_err(),
+        "no box for the cancelled request"
+    );
+}
+
+#[test]
+fn networkmanager_leaving_dismisses_the_unlock_prompt() {
+    let Some((w, rx)) = prompt_up() else {
+        return;
+    };
+    let (poster, _msgs) = repriseapp::Poster::channel(repriseapp::Waker::noop());
+    w.owner.changed(None, &poster);
+    assert_eq!(reply(&rx), error("AgentCanceled"));
+    assert!(called(&w, "Dismiss"));
+}
+
+/// Answers the box of the request `rx` waits on with `key`, and returns the reply.
+fn typed(w: &World, rx: &Receiver<Result<Dict, String>>, key: &str) -> String {
+    let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+        panic!("the request reaches the box");
+    };
+    done.try_send(Answer::Secret(Zeroizing::new(key.into())))
+        .unwrap();
+    psk_of(reply(rx))
+}
+
+#[test]
+fn a_key_typed_for_an_agent_owned_profile_is_stored() {
+    let Some(w) = world_with(Some(State::default())) else {
+        return;
+    };
+    let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS);
+    assert_eq!(typed(&w, &rx, "hunter22"), "hunter22");
+    let state = &w.keyring.as_ref().unwrap().state;
+    reprisebus::testbus::until("the key is stored", || !state.lock().items.is_empty());
+    assert_eq!(state.lock().items[&0], stored_psk("hunter22"));
+}
+
+#[test]
+fn a_store_after_the_session_locked_leaves_the_keyring_locked() {
+    let Some(w) = world_with(Some(State::with(&[], true))) else {
+        return;
+    };
+    let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS);
+    let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+        panic!("the request reaches the box");
+    };
+    lock(&w.expected).facts = Some(Facts {
+        locked: true,
+        ..SEEN
+    });
+    done.try_send(Answer::Secret(Zeroizing::new("hunter22".into())))
+        .unwrap();
+    assert_eq!(psk_of(reply(&rx)), "hunter22");
+    reprisebus::testbus::until("the store gave up", || {
+        let c = calls(&w);
+        let at = |m: &str| c.iter().rposition(|x| x == m);
+        at("CreateItem").is_some() && at("Close") > at("CreateItem")
+    });
+    assert!(!called(&w, "Unlock"), "{:?}", calls(&w));
+    assert!(w.keyring.as_ref().unwrap().state.lock().items.is_empty());
+}
+
+#[test]
+fn a_key_typed_for_an_ask_each_time_profile_is_not_stored() {
+    let Some(w) = world_with(Some(State::default())) else {
+        return;
+    };
+    let rx = get_secrets(&w, &w.nm, home("wpa-psk"), USER_ASKS);
+    assert_eq!(typed(&w, &rx, "hunter22"), "hunter22");
+    let save = call(&w.nm, &w.to, "SaveSecrets", (home("wpa-psk"), conn_path()));
+    assert_eq!(reply(&save), Ok(Dict::new()));
+    assert!(!called(&w, "CreateItem"), "{:?}", calls(&w));
+}
+
+fn conn_path() -> OwnedObjectPath {
+    OwnedObjectPath::try_from(CONNECTION).unwrap()
+}
+
+fn keys(w: &World) -> Vec<(String, String)> {
+    w.keyring.as_ref().unwrap().state.lock().keys()
+}
+
+#[test]
+fn saves_follow_the_flags_and_a_delete_forgets_the_profile() {
+    let Some(w) = world_with(Some(State::default())) else {
+        return;
+    };
+    let save = |d: Dict| reply(&call(&w.nm, &w.to, "SaveSecrets", (d, conn_path())));
+    assert_eq!(save(owned(Some("hunter22"))), Ok(Dict::new()));
+    assert_eq!(keys(&w), [("psk".into(), "hunter22".into())]);
+    assert_eq!(save(owned(None)), Ok(Dict::new()));
+    assert_eq!(keys(&w), [("psk".into(), "hunter22".into())], "kept");
+    assert_eq!(save(home("wpa-psk")), Ok(Dict::new()));
+    assert_eq!(keys(&w), [], "flags 2 deletes");
+    assert_eq!(save(owned(Some("hunter22"))), Ok(Dict::new()));
+    let delete = call(&w.nm, &w.to, "DeleteSecrets", (owned(None), conn_path()));
+    assert_eq!(reply(&delete), Ok(Dict::new()));
+    assert_eq!(keys(&w), []);
+}
+
+#[test]
+fn a_save_of_a_type_this_agent_doesnt_keep_goes_to_the_next_agent() {
+    let Some(w) = world_with(Some(State::default())) else {
+        return;
+    };
+    let mut d = owned(Some("1234"));
+    let kind = OwnedVariant::try_from(Variant::from("gsm")).unwrap();
+    d.get_mut("connection").unwrap().insert("type".into(), kind);
+    let save = call(&w.nm, &w.to, "SaveSecrets", (d, conn_path()));
+    assert_eq!(reply(&save), error("Failed"));
+}
+
+#[test]
+fn without_a_secret_service_boxes_work_and_saves_go_on() {
+    let Some(w) = world() else {
+        return;
+    };
+    let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS);
+    assert_eq!(typed(&w, &rx, "hunter22"), "hunter22");
+    let save = |d: Dict| reply(&call(&w.nm, &w.to, "SaveSecrets", (d, conn_path())));
+    assert_eq!(save(home("wpa-psk")), Ok(Dict::new()), "nothing to keep");
+    assert_eq!(save(owned(Some("hunter22"))), error("Failed"));
+    let delete = call(
+        &w.nm,
+        &w.to,
+        "DeleteSecrets",
+        (home("wpa-psk"), conn_path()),
+    );
+    assert_eq!(reply(&delete), Ok(Dict::new()));
+}
+
+#[test]
+fn a_save_waits_for_the_store_of_its_uuid_ahead_of_it() {
+    let state = State::with(&[], true).hanging();
+    let Some(w) = world_with(Some(state)) else {
+        return;
+    };
+    let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS);
+    assert_eq!(typed(&w, &rx, "hunter22"), "hunter22");
+    reprisebus::testbus::until("the store's prompt is up", || called(&w, "Prompt"));
+    let save = call(&w.nm, &w.to, "SaveSecrets", (home("wpa-psk"), conn_path()));
+    assert!(
+        save.recv_timeout(Duration::from_millis(300)).is_err(),
+        "the save waits for the store"
+    );
+    let (poster, _msgs) = repriseapp::Poster::channel(repriseapp::Waker::noop());
+    let nm = w.owner.lock().name.clone();
+    w.owner.changed(nm, &poster);
+    assert_eq!(reply(&save), Ok(Dict::new()));
+    let calls = calls(&w);
+    let dismissed = calls
+        .iter()
+        .position(|c| c == "Dismiss")
+        .expect("dismissed");
+    let searched = calls
+        .iter()
+        .rposition(|c| c == "SearchItems")
+        .expect("searched");
+    assert!(dismissed < searched, "{calls:?}");
+}
+
+#[test]
+fn a_screen_lock_dismisses_the_prompt_of_a_store() {
+    let Some(w) = world_with(Some(State::with(&[], true).hanging())) else {
+        return;
+    };
+    let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS);
+    assert_eq!(typed(&w, &rx, "hunter22"), "hunter22");
+    reprisebus::testbus::until("the store's unlock prompt is up", || called(&w, "Prompt"));
+    lock(&w.expected).facts = Some(Facts {
+        locked: true,
+        ..SEEN
+    });
+    reprisebus::testbus::until("the prompt is dismissed", || called(&w, "Dismiss"));
+}
+
+#[test]
+fn the_stores_prompt_in_a_session_behind_its_seat_outlasts_the_activation() {
+    let Some(w) = world_with(Some(State::with(&[], true).hanging())) else {
+        return;
+    };
+    {
+        let mut e = lock(&w.expected);
+        e.facts = Some(Facts {
+            in_front: false,
+            ..SEEN
+        });
+        e.expect("u-1", Instant::now());
+        e.read(&HashSet::from(["u-1".to_owned()]), Instant::now());
+    }
+    let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS);
+    assert_eq!(typed(&w, &rx, "hunter22"), "hunter22");
+    reprisebus::testbus::until("the store's unlock prompt is up", || called(&w, "Prompt"));
+    lock(&w.expected).read(&HashSet::new(), Instant::now());
+    std::thread::sleep(PROMPT_CHECK * 4);
+    assert!(
+        !called(&w, "Dismiss"),
+        "the prompt stays up: {:?}",
+        calls(&w)
+    );
+}
+
+#[test]
+fn a_key_answered_after_its_cancel_is_not_stored() {
+    let Some(w) = world_with(Some(State::default())) else {
+        return;
+    };
+    let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS);
+    let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+        panic!("the request reaches the box");
+    };
+    let cancel = call(&w.nm, &w.to, "CancelGetSecrets", (conn_path(), WIFI));
+    assert_eq!(reply(&cancel), Ok(Dict::new()));
+    done.try_send(Answer::Secret(Zeroizing::new("hunter22".into())))
+        .unwrap();
+    assert_eq!(psk_of(reply(&rx)), "hunter22");
+    let save = call(&w.nm, &w.to, "SaveSecrets", (owned(None), conn_path()));
+    assert_eq!(reply(&save), Ok(Dict::new()));
+    assert!(!called(&w, "CreateItem"), "{:?}", calls(&w));
+}
+
+#[test]
+fn a_screen_lock_during_the_lookups_prompt_cancels_the_request() {
+    let Some((w, rx)) = prompt_up() else {
+        return;
+    };
+    lock(&w.expected).facts = Some(Facts {
+        locked: true,
+        ..SEEN
+    });
+    assert_eq!(reply(&rx), error("UserCanceled"));
+    assert!(called(&w, "Dismiss"));
+    assert!(w.msgs.try_recv().is_err(), "no box");
+}
+
+#[test]
+fn no_unlock_prompt_for_a_connection_another_session_expects() {
+    let state = State::with(&[stored_psk("hunter22")], true).hanging();
+    let Some(w) = world_with(Some(state)) else {
+        return;
+    };
+    let (_other, theirs) = zbus::block_on(expectations(&w._bus.1, "8"));
+    lock(&theirs).expect("u-1", Instant::now());
+    let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS);
+    assert_eq!(reply(&rx), error("NoSecrets"));
+    assert!(!called(&w, "Prompt"), "{:?}", calls(&w));
+}
+
+#[test]
+fn a_session_going_inactive_during_the_lookups_prompt_leaves_the_request_to_the_model() {
+    let Some((w, rx)) = prompt_up() else {
+        return;
+    };
+    lock(&w.expected).facts = Some(Facts {
+        active: false,
+        ..SEEN
+    });
+    let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+        panic!("the request goes on to the model");
+    };
+    assert!(called(&w, "Dismiss"));
+    done.try_send(Answer::NoSecrets(Refusal::Inactive)).unwrap();
+    assert_eq!(reply(&rx), error("NoSecrets"));
 }

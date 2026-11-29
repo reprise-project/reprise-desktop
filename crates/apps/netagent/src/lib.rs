@@ -1,6 +1,8 @@
-//! reprise-netagent: NetworkManager's secret agent for one logind session. When a connection the
-//! user starts needs a key nobody stored, NetworkManager asks the agents of the user; this one
-//! asks in a box, and hands every request it may not box on to the next agent.
+//! reprise-netagent: NetworkManager's secret agent for one logind session. When a connection
+//! needs a key NetworkManager doesn't keep, it asks the agents of the user; this one answers from
+//! the keyring, else asks in a box, and hands every request it may not box on to the next agent.
+//! It keeps the agent-owned keys in the keyring: those typed in a box, and those NetworkManager
+//! saves.
 //!
 //! No main window: the process lives for the session, and each request that gets a box opens a
 //! modal one, one at a time; the rest queue. Each box is a new window, so the next one never takes
@@ -15,6 +17,9 @@ reprisekit::strings!("netagent");
 
 mod agent;
 mod dict;
+#[cfg(test)]
+mod fakesecrets;
+mod keyring;
 mod model;
 mod need;
 mod wifi;
