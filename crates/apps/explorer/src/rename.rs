@@ -234,6 +234,7 @@ impl Explorer {
         if it.shortcut.is_some() {
             return self.rename_shortcut(&it, text.trim(), ctx);
         }
+        let typed = text.to_string();
         // A hidden extension goes back on the typed name; an empty one stays empty, so it cancels.
         let shown = self.shown_name(&it);
         let text = match (it.name.strip_prefix(shown.as_str()), text.trim()) {
@@ -247,7 +248,10 @@ impl Explorer {
             .collect();
         match verdict(&it.name, &text, &existing) {
             Verdict::Cancel => Reply::none(),
-            Verdict::Refuse(text) => self.message_box(&tr!("rename-to-rename"), text, ctx),
+            Verdict::Refuse(why) => {
+                self.open_rename_box(i, &typed, true, ctx);
+                self.message_box(&tr!("rename-to-rename"), why, ctx)
+            }
             Verdict::Rename(name) if self.zip_view().is_some() => {
                 match self.place.archive_entry(&it.path) {
                     Some((_, from)) => self.rename_in_zip(from, name, ctx),
@@ -270,17 +274,20 @@ impl Explorer {
                     ctx,
                     Action::changes(tr!("rename-to-rename")),
                     work,
-                    move |ex, done, ctx| ex.rename_done(&it, dest, done, ctx),
+                    move |ex, done, ctx| ex.rename_done(&it, dest, &typed, done, ctx),
                 )
             }
         }
     }
 
-    /// A rename of `it` to `to` answered `done`.
+    /// A rename of `it` to `to`, typed in the box as `typed`, answered `done`. A name the folder
+    /// or its drive refuses opens the box again on `typed`, under the box saying why, unless
+    /// another rename box is open by then.
     fn rename_done(
         &mut self,
         it: &Item,
         to: PathBuf,
+        typed: &str,
         done: std::io::Result<Option<FileId>>,
         ctx: &mut Ctx,
     ) -> Reply {
@@ -288,6 +295,15 @@ impl Explorer {
             Ok(id) => id,
             Err(e) => {
                 log::warn!("explorer: rename {} failed: {e}", it.path.display());
+                let name_refused = matches!(
+                    e.kind(),
+                    std::io::ErrorKind::AlreadyExists | std::io::ErrorKind::InvalidFilename
+                );
+                // A rename box the user opened meanwhile keeps what they type there.
+                let free = name_refused && self.sv.edit.is_none();
+                if let Some(i) = self.index_of(&it.path).filter(|_| free) {
+                    self.open_rename_box(i, typed, true, ctx);
+                }
                 return self.message_box(
                     &tr!("rename-done-rename"),
                     failed_text(&it.name, &e),
@@ -781,5 +797,24 @@ mod tests {
         assert!(enabled(&mut ex));
         ex.dialog_outcome(form::Event::Pressed(renamebox::OK), &mut ctx);
         assert_eq!(names(dir.path()), ["y1.txt", "z1.txt", "z2.txt"]);
+    }
+
+    #[test]
+    fn a_late_refusal_leaves_a_rename_box_opened_since_on_its_own_item() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        for name in ["a.txt", "c.txt"] {
+            std::fs::write(dir.path().join(name), "x").expect("write");
+        }
+        let mut ctx = test_ctx();
+        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let it = ex.items[0].clone();
+        ex.sv.edit = Some((1, TextEdit::new("typing", false)));
+        let taken = std::io::Error::from(std::io::ErrorKind::AlreadyExists);
+
+        ex.rename_done(&it, dir.path().join("b.txt"), "b.txt", Err(taken), &mut ctx);
+
+        assert!(ex.dialog().is_some(), "the box says why");
+        let (i, edit) = ex.sv.edit.as_ref().expect("the other rename box");
+        assert_eq!((*i, edit.text.as_str()), (1, "typing"));
     }
 }
