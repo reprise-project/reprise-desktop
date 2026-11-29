@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: scripts/affected-tests [--dry-run] [BASE] [nextest args...]
+# Usage: scripts/affected-tests [--dry-run] [--archive DIR] [BASE] [nextest args...]
 # Builds and runs the tests of every workspace member that the changes since
 # merge-base(BASE, HEAD) can affect (default BASE: origin/main; the working
 # tree and untracked files count): each changed member plus its reverse
@@ -9,10 +9,18 @@
 # Only libraries, binaries and test targets are built, plus the one example
 # that holds tests (reprisekit's gallery); the other examples are not linked.
 # --dry-run prints the crate set and the commands instead of running them.
+# --archive builds the same tests into DIR/tests.tar.zst (and DIR/scanners.tar.zst) for
+# `cargo nextest run --archive-file` instead of running them; no file when no crate changed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-dry=
-if [ "${1:-}" = --dry-run ]; then dry=1; shift; fi
+dry= archive=
+while :; do
+  case ${1:-} in
+    --dry-run) dry=1; shift ;;
+    --archive) archive=$2; shift 2 ;;
+    *) break ;;
+  esac
+done
 base=${1:-origin/main}
 shift || true
 
@@ -93,7 +101,12 @@ print(" ".join(sorted(changed)) + "\t" + " ".join(sorted(affected)) + "\t" + " "
 ')
 
 # --lib only when a picked crate has one: cargo refuses it for a binary-only crate alone.
-cmd=(cargo nextest run --locked --bins --tests)
+verb=(run) scan_verb=(run)
+if [ -n "$archive" ]; then
+  verb=(archive --archive-file "$archive/tests.tar.zst")
+  scan_verb=(archive --archive-file "$archive/scanners.tar.zst")
+fi
+cmd=(cargo nextest "${verb[@]}" --locked --bins --tests)
 gallery=(--example gallery)
 scan=()
 case $sets in
@@ -110,7 +123,7 @@ case $sets in
       [ "$c" = reprisekit ] && cmd+=("${gallery[@]}")
     done
     if [ -n "$scanners" ]; then
-      scan=(cargo nextest run --locked)
+      scan=(cargo nextest "${scan_verb[@]}" --locked)
       for p in $(printf '%s\n' $scanners | cut -d: -f1 | sort -u); do scan+=(-p "$p"); done
       for t in $scanners; do scan+=(--test "${t#*:}"); done
       scan+=("$@")
@@ -125,6 +138,7 @@ if [ -n "$dry" ]; then
   if [ ${#scan[@]} -gt 0 ]; then printf 'scanners:'; printf ' %q' "${scan[@]}"; echo; fi
   exit 0
 fi
+[ -z "$archive" ] || mkdir -p "$archive"
 status=0
 "${cmd[@]}" || status=$?
 if [ ${#scan[@]} -gt 0 ]; then "${scan[@]}" || status=$?; fi
