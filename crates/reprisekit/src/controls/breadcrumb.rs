@@ -698,8 +698,11 @@ pub fn access(
 ) -> NodeId {
     let all = lay.frame.union(&lay.refresh);
     let bar = tree.push(parent, "address", access::node(Role::Toolbar, all));
+    // A crumb's label is a place name drawn as it is, so an `&` in it is no access key.
     let button = |tree: &mut Tree, key: (&str, usize), r: Rect, name: &str| {
-        tree.push(bar, key, access::button(r, name, true, false));
+        let mut n = access::titled(Role::Button, r, name);
+        access::focusable(&mut n, true);
+        tree.push(bar, key, n);
     };
     let focus = if b.editing {
         let focus = combo::access(&b.edit.combo, &lay.edit.combo, text, px, tree, bar, "combo");
