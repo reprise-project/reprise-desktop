@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::AtomicU32;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
@@ -9,6 +10,7 @@ use zbus::{OwnedObjectPath, OwnedVariant, Variant};
 use super::*;
 use crate::fakesecrets::{self, State, Stored};
 use crate::need::Secret;
+use crate::remember::Row;
 
 const AGENT_IFACE: &str = "org.freedesktop.NetworkManager.SecretAgent";
 const WIFI: &str = "802-11-wireless-security";
@@ -705,7 +707,10 @@ fn world_with(keyring: Option<State>) -> Option<World> {
             expected: expected.clone(),
             others: Some((agent.clone(), "reprise.netagent.session7".into())),
             session: agent.clone(),
+            system: agent.clone(),
             turns: keyring::Turns::default(),
+            flips: Flips::default(),
+            user: Some("ann".into()),
         };
         serve(&agent, PATH, iface).await;
         (agent, nm, expected)
@@ -812,8 +817,11 @@ fn a_user_started_request_in_front_gets_the_key_typed_in_the_box() {
     assert_eq!(ask.key.path, CONNECTION);
     assert_eq!(ask.key.setting, WIFI);
     assert!(!ask.again);
-    done.try_send(Answer::Secret(Zeroizing::new("hunter22".into())))
-        .unwrap();
+    done.try_send(Answer::Secret {
+        value: Zeroizing::new("hunter22".into()),
+        remember: true,
+    })
+    .unwrap();
     let secrets = reply(&rx).unwrap();
     let psk = secrets[WIFI]["psk"].clone();
     assert_eq!(String::try_from(psk).unwrap(), "hunter22");
@@ -1151,6 +1159,7 @@ fn a_failed_read_of_active_connections_tags_nothing_and_is_tried_again() {
         wps: false,
         expected: true,
         at: t,
+        remember: Default::default(),
     };
     let tags = || {
         let now = Instant::now();
@@ -1326,8 +1335,11 @@ fn typed(w: &World, rx: &Receiver<Result<Dict, String>>, key: &str) -> String {
     let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
         panic!("the request reaches the box");
     };
-    done.try_send(Answer::Secret(Zeroizing::new(key.into())))
-        .unwrap();
+    done.try_send(Answer::Secret {
+        value: Zeroizing::new(key.into()),
+        remember: true,
+    })
+    .unwrap();
     psk_of(reply(rx))
 }
 
@@ -1356,8 +1368,11 @@ fn a_store_after_the_session_locked_leaves_the_keyring_locked() {
         locked: true,
         ..SEEN
     });
-    done.try_send(Answer::Secret(Zeroizing::new("hunter22".into())))
-        .unwrap();
+    done.try_send(Answer::Secret {
+        value: Zeroizing::new("hunter22".into()),
+        remember: true,
+    })
+    .unwrap();
     assert_eq!(psk_of(reply(&rx)), "hunter22");
     reprisebus::testbus::until("the store gave up", || {
         let c = calls(&w);
@@ -1519,8 +1534,11 @@ fn a_key_answered_after_its_cancel_is_not_stored() {
     };
     let cancel = call(&w.nm, &w.to, "CancelGetSecrets", (conn_path(), WIFI));
     assert_eq!(reply(&cancel), Ok(Dict::new()));
-    done.try_send(Answer::Secret(Zeroizing::new("hunter22".into())))
-        .unwrap();
+    done.try_send(Answer::Secret {
+        value: Zeroizing::new("hunter22".into()),
+        remember: true,
+    })
+    .unwrap();
     assert_eq!(psk_of(reply(&rx)), "hunter22");
     let save = call(&w.nm, &w.to, "SaveSecrets", (owned(None), conn_path()));
     assert_eq!(reply(&save), Ok(Dict::new()));
@@ -1569,4 +1587,452 @@ fn a_session_going_inactive_during_the_lookups_prompt_leaves_the_request_to_the_
     assert!(called(&w, "Dismiss"));
     done.try_send(Answer::NoSecrets(Refusal::Inactive)).unwrap();
     assert_eq!(reply(&rx), error("NoSecrets"));
+}
+
+#[derive(Debug, DBusError)]
+#[zbus(prefix = "org.freedesktop.NetworkManager.Settings")]
+enum SettingsError {
+    #[zbus(error)]
+    ZBus(zbus::Error),
+    VersionIdMismatch(String),
+    PermissionDenied(String),
+}
+
+/// One `Update2` the profile got: its settings, flags and `version-id`, and the activation's state
+/// as it came.
+struct Update {
+    settings: Dict,
+    flags: u32,
+    version: Option<u64>,
+    state: u32,
+}
+
+/// NetworkManager's profile at [`CONNECTION`]: `GetSettings` gives `settings`, which a written
+/// `Update2` replaces, and each `Update2` is sent on. The first `raced` updates find the profile
+/// edited since its `VersionId` was read; with `refused`, polkit refuses every update, and with
+/// `kept_meanwhile` another writer makes the key agent-owned as it does.
+struct SavedProfile {
+    settings: Mutex<Dict>,
+    updates: Sender<Update>,
+    state: Arc<AtomicU32>,
+    version: AtomicU64,
+    raced: AtomicU32,
+    refused: bool,
+    kept_meanwhile: bool,
+    reads: Arc<AtomicU32>,
+}
+
+#[zbus::interface(name = "org.freedesktop.NetworkManager.Settings.Connection")]
+impl SavedProfile {
+    #[zbus(property)]
+    fn version_id(&self) -> u64 {
+        self.version.load(Ordering::Relaxed)
+    }
+
+    fn get_settings(&self) -> Dict {
+        self.reads.fetch_add(1, Ordering::Relaxed);
+        self.settings.lock().unwrap().clone()
+    }
+
+    fn update2(
+        &self,
+        settings: Dict,
+        flags: u32,
+        args: HashMap<String, OwnedVariant>,
+    ) -> Result<HashMap<String, OwnedVariant>, SettingsError> {
+        let version = args.get("version-id").and_then(|v| u64::try_from(v).ok());
+        let state = self.state.load(Ordering::Relaxed);
+        let update = Update {
+            settings: settings.clone(),
+            flags,
+            version,
+            state,
+        };
+        let _ = self.updates.send(update);
+        if self.raced.load(Ordering::Relaxed) > 0 {
+            self.raced.fetch_sub(1, Ordering::Relaxed);
+            self.version.fetch_add(1, Ordering::Relaxed);
+        }
+        if version != Some(self.version.load(Ordering::Relaxed)) {
+            return Err(SettingsError::VersionIdMismatch("changed".into()));
+        }
+        if self.refused {
+            if self.kept_meanwhile {
+                let mut saved = self.settings.lock().unwrap();
+                let flags = OwnedVariant::from(rules::AGENT_OWNED);
+                saved
+                    .get_mut(WIFI)
+                    .unwrap()
+                    .insert("psk-flags".into(), flags);
+            }
+            return Err(SettingsError::PermissionDenied("not allowed".into()));
+        }
+        *self.settings.lock().unwrap() = settings;
+        Ok(HashMap::new())
+    }
+}
+
+/// NetworkManager's root object, listing the active connections the test puts there; counts the
+/// reads of the list.
+struct Actives {
+    list: Arc<Mutex<Vec<OwnedObjectPath>>>,
+    reads: Arc<AtomicU32>,
+}
+
+#[zbus::interface(name = "org.freedesktop.NetworkManager")]
+impl Actives {
+    #[zbus(property)]
+    fn active_connections(&self) -> Vec<OwnedObjectPath> {
+        self.reads.fetch_add(1, Ordering::Relaxed);
+        self.list.lock().unwrap().clone()
+    }
+}
+
+/// An activation of [`CONNECTION`], in the state the test sets.
+struct Activation(Arc<AtomicU32>);
+
+#[zbus::interface(name = "org.freedesktop.NetworkManager.Connection.Active")]
+impl Activation {
+    #[zbus(property)]
+    fn state(&self) -> u32 {
+        self.0.load(Ordering::Relaxed)
+    }
+
+    #[zbus(property)]
+    fn connection(&self) -> OwnedObjectPath {
+        OwnedObjectPath::try_from(CONNECTION).unwrap()
+    }
+}
+
+/// `d` as a profile only ann may use, as NetworkManager reads it back.
+fn anns(mut d: Dict) -> Dict {
+    let perms = OwnedVariant::try_from(Variant::from(vec!["user:ann:"])).unwrap();
+    let conn = d.get_mut("connection").unwrap();
+    conn.insert("permissions".into(), perms);
+    d
+}
+
+/// How [`saved`]'s profile answers: see [`SavedProfile`].
+#[derive(Default)]
+struct Fake {
+    raced: u32,
+    refused: bool,
+    kept_meanwhile: bool,
+}
+
+/// The profile [`saved`] serves: each update, the state of its activation at [`ACTIVE`]
+/// (activating at first), and the reads of the active connections and of the profile.
+struct Saved {
+    nm: zbus::Connection,
+    updates: Receiver<Update>,
+    state: Arc<AtomicU32>,
+    actives: Arc<Mutex<Vec<OwnedObjectPath>>>,
+    listed: Arc<AtomicU32>,
+    reads: Arc<AtomicU32>,
+}
+
+const DEACTIVATED: u32 = 4;
+const ACTIVE_2: &str = "/org/freedesktop/NetworkManager/ActiveConnection/2";
+
+impl Saved {
+    fn update(&self) -> Update {
+        (self.updates.recv_timeout(Duration::from_secs(10))).expect("the profile is updated")
+    }
+
+    fn no_update(&self) {
+        let got = self.updates.recv_timeout(Duration::from_millis(800));
+        assert!(got.is_err(), "no update");
+    }
+
+    fn set(&self, state: u32) {
+        self.state.store(state, Ordering::Relaxed);
+    }
+
+    /// Lists another activation of the profile at `path`, in `state`.
+    fn activate(&self, path: &str, state: u32) -> Arc<AtomicU32> {
+        let state = Arc::new(AtomicU32::new(state));
+        zbus::block_on(serve(&self.nm, path, Activation(state.clone())));
+        let path = OwnedObjectPath::try_from(path).unwrap();
+        self.actives.lock().unwrap().push(path);
+        state
+    }
+
+    /// Takes the activation at `path` off the bus and the list.
+    fn gone(&self, path: &str) {
+        let server = self.nm.object_server();
+        zbus::block_on(server.remove::<Activation, _>(path)).unwrap();
+        self.actives.lock().unwrap().retain(|p| p.as_str() != path);
+    }
+}
+
+/// Serves `settings` as the profile at [`CONNECTION`], at version 7, answering as `fake` says,
+/// with its activation at [`ACTIVE`].
+fn saved(w: &World, settings: Dict, fake: Fake) -> Saved {
+    let (updates, rx) = channel();
+    let reads = Arc::new(AtomicU32::new(0));
+    let iface = SavedProfile {
+        settings: Mutex::new(settings),
+        updates,
+        state: Arc::new(AtomicU32::new(0)),
+        version: AtomicU64::new(7),
+        raced: AtomicU32::new(fake.raced),
+        refused: fake.refused,
+        kept_meanwhile: fake.kept_meanwhile,
+        reads: reads.clone(),
+    };
+    let actives = Arc::new(Mutex::new(Vec::new()));
+    let listed = Arc::new(AtomicU32::new(0));
+    let root = Actives {
+        list: actives.clone(),
+        reads: listed.clone(),
+    };
+    zbus::block_on(serve(&w.nm, NM_PATH, root));
+    let mut nm = Saved {
+        nm: w.nm.clone(),
+        updates: rx,
+        state: Arc::new(AtomicU32::new(0)),
+        actives,
+        listed,
+        reads,
+    };
+    nm.state = nm.activate(ACTIVE, ACTIVATING);
+    let iface = SavedProfile {
+        state: nm.state.clone(),
+        ..iface
+    };
+    zbus::block_on(serve(&w.nm, CONNECTION, iface));
+    nm
+}
+
+/// Answers the box of the request `rx` waits on with "hunter22" and Remember at `remember`,
+/// after checking the row it opened with.
+fn connect_with(w: &World, rx: &Receiver<Result<Dict, String>>, row: Row, remember: bool) {
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+        panic!("the request reaches the box");
+    };
+    assert_eq!(ask.remember, row);
+    let value = Zeroizing::new("hunter22".into());
+    done.try_send(Answer::Secret { value, remember }).unwrap();
+    assert_eq!(psk_of(reply(rx)), "hunter22");
+}
+
+const UNCHECKED: Row = Row {
+    checked: false,
+    greyed: None,
+};
+
+fn items(w: &World) -> usize {
+    w.keyring.as_ref().unwrap().state.lock().items.len()
+}
+
+/// Checks Remember on ann's flags-2 profile with "hunter22" and waits for the store.
+fn checked_and_stored(w: &World, profile: &Dict) {
+    let rx = get_secrets(w, &w.nm, profile.clone(), USER_ASKS);
+    connect_with(w, &rx, UNCHECKED, true);
+    reprisebus::testbus::until("the key is stored", || items(w) == 1);
+}
+
+#[test]
+fn checking_remember_writes_agent_owned_once_activated_and_carries_no_secret() {
+    let Some(w) = world_with(Some(State::default())) else {
+        return;
+    };
+    let profile = anns(home("wpa-psk"));
+    let nm = saved(&w, profile.clone(), Fake::default());
+    checked_and_stored(&w, &profile);
+    assert_eq!(
+        w.keyring.as_ref().unwrap().state.lock().items[&0],
+        stored_psk("hunter22")
+    );
+    nm.no_update();
+    nm.set(ACTIVATED);
+    let update = nm.update();
+    assert_eq!(update.state, ACTIVATED, "written after the activation");
+    assert_eq!(update.flags, 0x40, "not reapplied, stored where it was");
+    assert_eq!(update.version, Some(7));
+    let mut want = profile;
+    let flags = OwnedVariant::from(rules::AGENT_OWNED);
+    want.get_mut(WIFI)
+        .unwrap()
+        .insert("psk-flags".into(), flags);
+    assert_eq!(
+        update.settings, want,
+        "the profile, with the new flags alone"
+    );
+    assert_eq!(items(&w), 1);
+}
+
+#[test]
+fn a_key_whose_activation_failed_is_not_kept() {
+    let Some(w) = world_with(Some(State::default())) else {
+        return;
+    };
+    let profile = anns(home("wpa-psk"));
+    let nm = saved(&w, profile.clone(), Fake::default());
+    checked_and_stored(&w, &profile);
+    nm.set(DEACTIVATED);
+    reprisebus::testbus::until("the stored key is deleted", || items(&w) == 0);
+    nm.no_update();
+}
+
+#[test]
+fn a_refused_update_deletes_the_key_it_would_have_kept() {
+    let Some(w) = world_with(Some(State::default())) else {
+        return;
+    };
+    let profile = anns(home("wpa-psk"));
+    let nm = saved(
+        &w,
+        profile.clone(),
+        Fake {
+            refused: true,
+            ..Fake::default()
+        },
+    );
+    checked_and_stored(&w, &profile);
+    nm.set(ACTIVATED);
+    nm.update();
+    reprisebus::testbus::until("the stored key is deleted", || items(&w) == 0);
+}
+
+#[test]
+fn a_profile_edited_during_the_update_is_read_again_once() {
+    let Some(w) = world_with(Some(State::default())) else {
+        return;
+    };
+    let profile = anns(home("wpa-psk"));
+    let nm = saved(
+        &w,
+        profile.clone(),
+        Fake {
+            raced: 2,
+            ..Fake::default()
+        },
+    );
+    checked_and_stored(&w, &profile);
+    nm.set(ACTIVATED);
+    assert_eq!(nm.update().version, Some(7));
+    assert_eq!(nm.update().version, Some(8), "read again");
+    nm.no_update();
+    reprisebus::testbus::until("given up, the key is deleted", || items(&w) == 0);
+}
+
+#[test]
+fn unchecking_remember_writes_not_saved_even_after_a_failed_activation() {
+    let Some(w) = world_with(Some(State::default())) else {
+        return;
+    };
+    let profile = anns(owned(None));
+    let nm = saved(&w, profile.clone(), Fake::default());
+    let rx = get_secrets(&w, &w.nm, profile, USER_ASKS);
+    let checked = Row {
+        checked: true,
+        greyed: None,
+    };
+    connect_with(&w, &rx, checked, false);
+    nm.no_update();
+    nm.set(DEACTIVATED);
+    let update = nm.update();
+    let wifi = &update.settings[WIFI];
+    assert_eq!(u32::try_from(&wifi["psk-flags"]).unwrap(), rules::NOT_SAVED);
+    assert!(!wifi.contains_key("psk"), "no key in the update");
+    assert_eq!(items(&w), 0);
+}
+
+#[test]
+fn a_refused_update_leaves_a_key_the_profile_kept_meanwhile() {
+    let Some(w) = world_with(Some(State::default())) else {
+        return;
+    };
+    let profile = anns(home("wpa-psk"));
+    let fake = Fake {
+        refused: true,
+        kept_meanwhile: true,
+        ..Fake::default()
+    };
+    let nm = saved(&w, profile.clone(), fake);
+    checked_and_stored(&w, &profile);
+    nm.set(ACTIVATED);
+    nm.update();
+    reprisebus::testbus::until("the flags are read again", || {
+        nm.reads.load(Ordering::Relaxed) >= 2
+    });
+    nm.no_update();
+    assert_eq!(items(&w), 1, "the key stays");
+}
+
+#[test]
+fn a_box_asked_again_starts_from_the_waiting_flip_and_unchecking_supersedes_it() {
+    let Some(w) = world_with(Some(State::default())) else {
+        return;
+    };
+    let profile = anns(home("wpa-psk"));
+    let nm = saved(&w, profile.clone(), Fake::default());
+    checked_and_stored(&w, &profile);
+    let again = USER_ASKS | rules::REQUEST_NEW;
+    let rx = get_secrets(&w, &w.nm, profile, again);
+    let checked = Row {
+        checked: true,
+        greyed: None,
+    };
+    connect_with(&w, &rx, checked, false);
+    nm.set(ACTIVATED);
+    let update = nm.update();
+    let flags = u32::try_from(&update.settings[WIFI]["psk-flags"]).unwrap();
+    assert_eq!(flags, rules::NOT_SAVED, "the later box's flip");
+    nm.no_update();
+}
+
+#[test]
+fn a_new_activation_of_the_profile_is_not_taken_for_the_one_the_key_was_typed_for() {
+    let Some(w) = world_with(Some(State::default())) else {
+        return;
+    };
+    let profile = anns(home("wpa-psk"));
+    let nm = saved(&w, profile.clone(), Fake::default());
+    checked_and_stored(&w, &profile);
+    reprisebus::testbus::until("the activation is pinned", || {
+        nm.listed.load(Ordering::Relaxed) >= 1
+    });
+    nm.gone(ACTIVE);
+    nm.activate(ACTIVE_2, ACTIVATED);
+    reprisebus::testbus::until("the stored key is deleted", || items(&w) == 0);
+    nm.no_update();
+}
+
+#[test]
+fn another_devices_activation_of_the_profile_does_not_end_the_wait() {
+    let Some(w) = world_with(Some(State::default())) else {
+        return;
+    };
+    let profile = anns(home("wpa-psk"));
+    let nm = saved(&w, profile.clone(), Fake::default());
+    nm.activate(ACTIVE_2, ACTIVATED);
+    checked_and_stored(&w, &profile);
+    nm.no_update();
+    nm.set(ACTIVATED);
+    assert_eq!(nm.update().state, ACTIVATED);
+}
+
+#[test]
+fn remember_is_greyed_on_a_shared_profile_and_without_a_keyring() {
+    let Some(w) = world_with(Some(State::default())) else {
+        return;
+    };
+    let rx = get_secrets(&w, &w.nm, home("wpa-psk"), USER_ASKS);
+    let shared = Row {
+        checked: false,
+        greyed: Some(remember::Greyed::Shared),
+    };
+    connect_with(&w, &rx, shared, false);
+
+    let Some(w) = world() else {
+        return;
+    };
+    let rx = get_secrets(&w, &w.nm, anns(home("wpa-psk")), USER_ASKS);
+    let no_keyring = Row {
+        checked: false,
+        greyed: Some(remember::Greyed::NoKeyring),
+    };
+    connect_with(&w, &rx, no_keyring, false);
 }

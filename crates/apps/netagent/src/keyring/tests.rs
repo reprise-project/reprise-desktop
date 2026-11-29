@@ -284,7 +284,7 @@ fn a_lookup_searches_by_uuid_and_setting_alone() {
     let Some((_bus, fake, conn)) = keyring(State::with(&[item("psk", "hunter22")], false)) else {
         return;
     };
-    let found = zbus::block_on(lookup(&conn, UUID_1, &psk(), None, far()));
+    let found = zbus::block_on(lookup(&conn, UUID_1, &psk(), None, far())).value;
     assert_eq!(found.as_deref().map(String::as_str), Some("hunter22"));
     let state = fake.state.lock();
     let query = HashMap::from([
@@ -300,7 +300,11 @@ fn a_lookup_in_a_locked_keyring_without_unlock_shows_no_prompt() {
     let Some((_bus, fake, conn)) = keyring(State::with(&[item("psk", "hunter22")], true)) else {
         return;
     };
-    assert!(zbus::block_on(lookup(&conn, UUID_1, &psk(), None, far())).is_none());
+    assert!(
+        zbus::block_on(lookup(&conn, UUID_1, &psk(), None, far()))
+            .value
+            .is_none()
+    );
     let state = fake.state.lock();
     assert!(
         !state.calls.iter().any(|c| c == "Unlock" || c == "Prompt"),
@@ -315,7 +319,7 @@ fn a_lookup_with_unlock_reads_a_locked_item_once_unlocked() {
         return;
     };
     let until: Until<'_> = pin!(std::future::pending());
-    let found = zbus::block_on(lookup(&conn, UUID_1, &psk(), Some(until), far()));
+    let found = zbus::block_on(lookup(&conn, UUID_1, &psk(), Some(until), far())).value;
     assert_eq!(found.as_deref().map(String::as_str), Some("hunter22"));
     assert!(fake.state.lock().calls.iter().any(|c| c == "Prompt"));
 }
@@ -458,7 +462,7 @@ fn a_store_deletes_the_keys_older_items_so_a_lookup_reads_the_new_one() {
         ],
         "only the psk's older item goes"
     );
-    let found = zbus::block_on(lookup(&conn, UUID_1, &psk(), None, far()));
+    let found = zbus::block_on(lookup(&conn, UUID_1, &psk(), None, far())).value;
     assert_eq!(found.as_deref().map(String::as_str), Some("new"));
 }
 
@@ -485,7 +489,11 @@ fn a_lookup_past_its_deadline_still_closes_its_session() {
     };
     let until: Until<'_> = pin!(std::future::pending());
     let due = Instant::now() + std::time::Duration::from_millis(300);
-    assert!(zbus::block_on(lookup(&conn, UUID_1, &psk(), Some(until), due)).is_none());
+    assert!(
+        zbus::block_on(lookup(&conn, UUID_1, &psk(), Some(until), due))
+            .value
+            .is_none()
+    );
     reprisebus::testbus::until("the session is closed", || {
         fake.state.lock().calls.iter().any(|c| c == "Close")
     });
