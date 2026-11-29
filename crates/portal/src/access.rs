@@ -57,7 +57,7 @@ impl Access {
     ) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
         let asker = self.frontend.check(&hdr).await?;
         let input = Input::from_call(&parent_window, title, subtitle, body, &options);
-        let out = crate::with_request(server, &handle, &asker, None, move |cancel| {
+        let out = crate::with_request(server, &handle, &asker, &app_id, None, move |cancel| {
             ask(&input, cancel)
         })
         .await?;

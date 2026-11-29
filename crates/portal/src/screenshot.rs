@@ -65,7 +65,7 @@ impl Screenshot {
     ) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
         let asker = self.frontend.check(&hdr).await?;
         log::info!("Screenshot for {app_id:?}");
-        let request = crate::Served::new(server, &handle, &asker).await?;
+        let request = crate::Served::new(server, &handle, &asker, &app_id).await?;
         let answer = self
             .shoot(&request, &app_id, &parent_window, &options)
             .await;
@@ -84,7 +84,7 @@ impl Screenshot {
     ) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
         let asker = self.frontend.check(&hdr).await?;
         log::info!("PickColor for {app_id:?}");
-        let request = crate::Served::new(server, &handle, &asker).await?;
+        let request = crate::Served::new(server, &handle, &asker, &app_id).await?;
         let pick = crate::inputlink::live(&self.link).and_then(|l| l.pick_color());
         let answer = match pick {
             Some(pick) => picked(heard(&request, &pick).await),

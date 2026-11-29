@@ -186,7 +186,7 @@ impl RemoteDesktop {
         #[zbus(connection)] conn: &zbus::Connection,
     ) -> zbus::fdo::Result<(u32, StartResults)> {
         let asker = self.frontend.check(&hdr).await?;
-        let request = crate::Served::new(server, &handle, &asker).await?;
+        let request = crate::Served::new(server, &handle, &asker, &app_id).await?;
         let out = self
             .begin(
                 &request,

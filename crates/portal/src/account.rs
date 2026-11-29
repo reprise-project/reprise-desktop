@@ -31,7 +31,7 @@ impl Account {
         #[zbus(object_server)] server: &zbus::ObjectServer,
     ) -> zbus::fdo::Result<(u32, crate::Results)> {
         let asker = self.frontend.check(&hdr).await?;
-        let request = crate::Served::new(server, &handle, &asker).await?;
+        let request = crate::Served::new(server, &handle, &asker, &app_id).await?;
         let reason = match options.get("reason") {
             Some(Variant::Str(s)) => s.to_string(),
             _ => String::new(),

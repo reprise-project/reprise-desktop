@@ -375,7 +375,7 @@ impl GlobalShortcuts {
             "GlobalShortcuts.BindShortcuts {key} for {app:?}: {:?}",
             wanted.iter().map(|w| &w.id).collect::<Vec<_>>()
         );
-        let request = crate::Served::new(server, &handle, &asker).await?;
+        let request = crate::Served::new(server, &handle, &asker, &app).await?;
         let out = self.bind(&request, key, app, wanted, parent_window).await;
         request.end().await;
         Ok(out)

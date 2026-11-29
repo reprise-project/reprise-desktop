@@ -69,7 +69,7 @@ impl Background {
     ) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
         let asker = self.frontend.check(&hdr).await?;
         let id = app_id.clone();
-        let answer = crate::with_request(server, &handle, &asker, None, move |cancel| {
+        let answer = crate::with_request(server, &handle, &asker, &app_id, None, move |cancel| {
             let app = if name.trim().is_empty() {
                 crate::remotedesktop::display_name(&id)
             } else {
