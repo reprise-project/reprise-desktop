@@ -931,7 +931,7 @@ fn rewrite_watched(
     let keeps_old =
         (adds.is_empty() && taking.is_empty()) || count > old.len() as u64 || old.iter().any(stays);
     if keeps_old || !adds.is_empty() {
-        // A copy of the held descriptor, so the lock outlives the chain.
+        // `run` takes the File it reads, and the rewrite still reads `file` after it.
         let input = file.try_clone().map_err(io)?;
         let argvs = match password {
             Some(_) => {
@@ -1046,9 +1046,9 @@ fn replace(
 fn kept_apart(tmp: Temp, zip: &Path) -> String {
     let dir = zip.parent().unwrap_or(Path::new("."));
     let name = zip.file_name().unwrap_or_default();
-    let free = crate::names::first_free(name, |n| dir.join(n).symlink_metadata().is_ok());
-    let kept = match std::fs::rename(&tmp.0, dir.join(&free)) {
-        Ok(()) => free,
+    let taken = |n: &OsStr| dir.join(n).symlink_metadata().is_ok();
+    let kept = match rename_free(&tmp.0, (dir, name), taken) {
+        Ok(free) => free,
         Err(e) => {
             log::error!("reprisefs: cannot rename {}: {e}", tmp.0.display());
             tmp.0.file_name().unwrap_or_default().to_owned()
@@ -1059,6 +1059,29 @@ fn kept_apart(tmp: Temp, zip: &Path) -> String {
         "archive-update-kept",
         kept = kept.to_string_lossy().into_owned()
     )
+}
+
+/// Renames `from` to the first name in `dir` numbered from `name` that `taken` leaves free and
+/// nothing took meanwhile ([`crate::ops::at::rename_free`]): that name.
+fn rename_free(
+    from: &Path,
+    (dir, name): (&Path, &OsStr),
+    taken: impl Fn(&OsStr) -> bool,
+) -> std::io::Result<OsString> {
+    use crate::ops::at::{c_path, cwd};
+    let mut tried: Vec<OsString> = Vec::new();
+    loop {
+        let free = crate::names::first_free(name, |n| taken(n) || tried.iter().any(|t| t == n));
+        if tried.contains(&free) {
+            return Err(std::io::ErrorKind::AlreadyExists.into());
+        }
+        match crate::ops::at::rename_free(cwd(), &c_path(from)?, cwd(), &c_path(&dir.join(&free))?)
+        {
+            Ok(()) => return Ok(free),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => tried.push(free),
+            Err(e) => return Err(e),
+        }
+    }
 }
 
 /// Swaps what the names `a` and `b` of one folder name, in one step (`RENAME_EXCHANGE`).
@@ -2023,6 +2046,21 @@ mod tests {
         );
         assert!(!tmp.exists());
         assert_eq!(temp_of("a (2).zip"), None);
+    }
+
+    #[test]
+    fn a_name_taken_after_its_check_is_never_renamed_over() {
+        let t = tempfile::tempdir().unwrap();
+        let tmp = t.path().join(".a.zip.0123456789abcdef.zipwrite");
+        std::fs::write(&tmp, "theirs").unwrap();
+        std::fs::write(t.path().join("a (2).zip"), "other").unwrap();
+        let free = rename_free(&tmp, (t.path(), OsStr::new("a.zip")), |n| n == "a.zip");
+        assert_eq!(free.unwrap(), "a (3).zip");
+        assert_eq!(std::fs::read(t.path().join("a (2).zip")).unwrap(), b"other");
+        assert_eq!(
+            std::fs::read(t.path().join("a (3).zip")).unwrap(),
+            b"theirs"
+        );
     }
 
     #[test]

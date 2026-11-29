@@ -30,6 +30,15 @@ pub(crate) fn rename_free(
             _ => Err(io::Error::last_os_error()),
         }
     };
+    rename_free_by(rename, (from_dir, from), (to_dir, to))
+}
+
+/// [`rename_free`] through `rename`, `renameat2` with the flags given.
+pub(crate) fn rename_free_by(
+    rename: impl Fn(libc::c_uint) -> io::Result<()>,
+    (from_dir, from): (BorrowedFd, &CStr),
+    (to_dir, to): (BorrowedFd, &CStr),
+) -> io::Result<()> {
     match rename(libc::RENAME_NOREPLACE) {
         Err(e) if e.raw_os_error() == Some(libc::EINVAL) => {
             let file = stat_at(from_dir, from)?.st_mode & libc::S_IFMT != libc::S_IFDIR;
