@@ -184,6 +184,21 @@ pub(super) async fn build(
             .and_then(|a| profile_of.get(&a))
             .and_then(|c| hotspots.get(c))
             .cloned();
+        let running = object(&props, "ActiveConnection").and_then(|a| profile_of.get(&a).cloned());
+        let available: Vec<String> = props
+            .get("AvailableConnections")
+            .and_then(|v| Vec::<zbus::OwnedObjectPath>::try_from(v.clone()).ok())
+            .unwrap_or_default()
+            .iter()
+            .map(|p| p.as_str().to_string())
+            .collect();
+        let mut profile = (!wifi)
+            .then(|| wired_profile(running.as_deref(), &available, saved))
+            .flatten();
+        if let Some(p) = &mut profile {
+            let flags = get_all(conn, &p.path, CONNECTION_IFACE).await;
+            p.transient = flags.is_some_and(|f| transient(uint(&f, "Flags")));
+        }
         Some(fold_device(&DeviceProps {
             path: path.clone(),
             device: props,
@@ -195,6 +210,7 @@ pub(super) async fn build(
             active_ap,
             dhcp,
             hotspot,
+            profile,
         }))
     }))
     .await

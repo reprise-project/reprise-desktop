@@ -230,6 +230,24 @@ fn a_long_list_publishes_the_rows_in_view_and_the_focused_row() {
     assert_eq!(node.scroll_y_max(), Some((10_000 - n) as f64 * row_h));
 }
 
+#[test]
+fn an_open_name_edit_is_a_text_input_under_its_row_and_takes_the_focus() {
+    use crate::access::{ROOT, Tree};
+    let text = TextRenderer::load(&FontConfig::default());
+    let mut lv = view(5);
+    lv.selection.focus = Some(0);
+    lv.edit = Some((2, TextEdit::new("file2.txt", true)));
+    let lay = layout(&lv, Rect::new(0, 0, 200, 120), &ControlMetrics::CLASSIC);
+    let mut tree = Tree::window("", (200, 120));
+    let focus = lv.access_editing(&lay, &text, 11, &mut tree, ROOT, "list");
+    let row = tree.find(Role::ListBoxOption, "file2.txt").unwrap();
+    assert_eq!(tree.get(focus).unwrap().role(), Role::TextInput);
+    assert!(tree.get(row).unwrap().children().contains(&focus));
+    let mut plain = Tree::window("", (200, 120));
+    let focus = lv.access(&lay, &mut plain, ROOT, "list");
+    assert_eq!(plain.get(focus).unwrap().role(), Role::ListBoxOption);
+}
+
 fn render(lv: &ListView, r: Rect) -> (Canvas, Layout, Theme) {
     let text = TextRenderer::load(&FontConfig::default());
     let theme = Theme::default();

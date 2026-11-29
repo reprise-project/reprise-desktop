@@ -759,7 +759,14 @@ impl Folder {
         let pl = self.pane_layout(ctx);
         taskpane::access(&self.pane, &pl, tree, ROOT);
         let lay = self.list.layout(list_r, ctx);
-        let row = self.list.view.access(&lay, tree, ROOT, "printers");
+        let row = self.list.view.access_editing(
+            &lay,
+            &ctx.text,
+            ctx.theme.fonts.size_px,
+            tree,
+            ROOT,
+            "printers",
+        );
         let popup = self.popup.as_ref().map(|p| p.access(tree, ROOT));
         tree.set_focus(popup.unwrap_or(row));
     }

@@ -161,8 +161,8 @@ pub struct Device {
     pub path: String,
     pub iface: String,
     pub kind: Kind,
-    /// The display name shown in the folder: "Local Area Connection",
-    /// "Wireless Network Connection 2", ...
+    /// The fallback name, "Local Area Connection", "Wireless Network Connection 2", ...,
+    /// for a device [`Device::name`] finds no profile id for.
     pub shell_name: String,
     /// NM publishes no vendor string, so this is the driver and the
     /// interface: "e1000e (enp3s0)".
@@ -179,9 +179,39 @@ pub struct Device {
     pub hotspot: Option<String>,
     /// Devices joined to the hotspot; None when that is not known.
     pub hotspot_clients: Option<usize>,
+    /// The saved connection a wired device's row is named by and renames ([`wired_profile`]).
+    pub profile: Option<Profile>,
+}
+
+/// A saved connection: its settings object and its `connection.id`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Profile {
+    pub path: String,
+    pub id: String,
+    /// NetworkManager holds it in memory for an externally configured device or as a volatile
+    /// profile ([`transient`]); a rename would save it to disk, so Rename is greyed.
+    pub transient: bool,
+}
+
+/// Whether a profile's `Flags` mark it VOLATILE (0x4) or EXTERNAL (0x8).
+pub fn transient(flags: u32) -> bool {
+    flags & (0x4 | 0x8) != 0
 }
 
 impl Device {
+    /// The row's name: its profile's id, else [`Device::shell_name`].
+    /// The profile Rename sets the name of: none for a transient one.
+    pub fn renamable(&self) -> Option<&Profile> {
+        self.profile.as_ref().filter(|p| !p.transient)
+    }
+
+    pub fn name(&self) -> &str {
+        match &self.profile {
+            Some(p) if !p.id.trim().is_empty() => &p.id,
+            _ => &self.shell_name,
+        }
+    }
+
     /// "Hotspot: Desk (2 devices)" while the hotspot is up, without the count when it is not
     /// known.
     pub fn hotspot_line(&self) -> Option<String> {
@@ -311,6 +341,7 @@ pub struct DeviceProps {
     /// from DHCP rather than from a static profile.
     pub dhcp: bool,
     pub hotspot: Option<String>,
+    pub profile: Option<Profile>,
 }
 
 fn text(props: &Props, key: &str) -> String {
@@ -389,6 +420,7 @@ pub fn fold_device(props: &DeviceProps) -> Device {
         wifi: (kind == Kind::Wifi).then(|| fold_wifi(props)),
         hotspot: props.hotspot.clone(),
         hotspot_clients: None,
+        profile: props.profile.clone(),
     }
 }
 
@@ -599,6 +631,12 @@ pub enum Cmd {
         secrets: Vec<(String, Psk)>,
     },
     DeleteVpn(String),
+    /// Set the `connection.id` of saved connection `conn_path`, the profile of `device`'s row.
+    RenameProfile {
+        device: String,
+        conn_path: String,
+        name: String,
+    },
     Import {
         path: std::path::PathBuf,
         kinds: Vec<String>,
@@ -652,6 +690,12 @@ pub enum NmMsg {
     },
     /// A join of this saved network failed on its key; a [`NmMsg::Failed`] that says so follows.
     KeyRefused(Ssid),
+    /// NetworkManager refused [`Cmd::RenameProfile`] on `device`'s row, for reason `why`; told in
+    /// a box, as the folder asked it.
+    RenameRefused {
+        device: String,
+        why: String,
+    },
 }
 
 /// A radio as a profile's binding sees it: its interface name and the address NetworkManager
@@ -784,6 +828,36 @@ pub fn hotspot_profiles(saved: &[(String, HashMap<String, Props>)]) -> HashMap<S
             (text(w, "mode") == "ap").then(|| (path.clone(), ssid_of(w, "ssid").to_string()))
         })
         .collect()
+}
+
+/// The saved connection a wired device's row names: the one `running` on it, else the device's
+/// one `available` connection. With several and none running, the row keeps its shell name.
+pub fn wired_profile(
+    running: Option<&str>,
+    available: &[String],
+    saved: &[(String, HashMap<String, Props>)],
+) -> Option<Profile> {
+    let path = match (running, available) {
+        (Some(p), _) => p,
+        (None, [only]) => only.as_str(),
+        _ => return None,
+    };
+    let (_, settings) = saved.iter().find(|(p, _)| p == path)?;
+    Some(Profile {
+        path: path.to_string(),
+        id: settings.get("connection").map(|c| text(c, "id"))?,
+        transient: false,
+    })
+}
+
+/// `current` (a profile's `GetSettings`) with `connection.id` set to `name`; every other setting
+/// stays. It holds no secrets, so NetworkManager keeps the stored ones.
+pub fn renamed(current: HashMap<String, Props>, name: &str) -> crate::wg::Settings {
+    let mut out = owned_to_values(current);
+    out.entry("connection".into())
+        .or_default()
+        .insert("id".into(), name.trim().to_string().into());
+    out
 }
 
 pub fn plugin_vpn(conn_path: &str, s: &HashMap<String, Props>) -> VpnEdit {
@@ -1130,6 +1204,7 @@ mod tests {
             active_ap: None,
             dhcp: true,
             hotspot: None,
+            profile: None,
         });
         assert_eq!(d.iface, "enp3s0");
         assert_eq!(d.kind, Kind::Wired);
@@ -1182,6 +1257,7 @@ mod tests {
             active_ap: Some("/ap/2".to_string()),
             dhcp: false,
             hotspot: Some("Desk".into()),
+            profile: None,
         });
         assert_eq!(d.kind, Kind::Wifi);
         assert!(d.carrier);
@@ -1628,6 +1704,70 @@ mod tests {
             Some(wlan1),
             "no permanent address: the current one"
         );
+    }
+
+    fn wired_saved(path: &str, id: &str) -> (String, HashMap<String, Props>) {
+        let connection = props(vec![
+            ("id", Variant::from(id.to_string())),
+            ("uuid", Variant::from("abcd")),
+            ("type", Variant::from("802-3-ethernet")),
+        ]);
+        let ipv4 = props(vec![("method", Variant::from("auto"))]);
+        (
+            path.to_string(),
+            HashMap::from([
+                ("connection".to_string(), connection),
+                ("ipv4".to_string(), ipv4),
+            ]),
+        )
+    }
+
+    #[test]
+    fn a_wired_row_is_named_by_the_profile_it_runs_else_by_its_only_one() {
+        let saved = [
+            wired_saved("/S/1", "Wired connection 1"),
+            wired_saved("/S/2", "Office"),
+        ];
+        let id = |running, available: &[&str]| {
+            let available: Vec<String> = available.iter().map(|s| s.to_string()).collect();
+            wired_profile(running, &available, &saved).map(|p| (p.path, p.id))
+        };
+        assert_eq!(
+            id(Some("/S/2"), &["/S/1", "/S/2"]),
+            Some(("/S/2".into(), "Office".into()))
+        );
+        assert_eq!(
+            id(None, &["/S/1"]),
+            Some(("/S/1".into(), "Wired connection 1".into()))
+        );
+        assert_eq!(
+            id(None, &["/S/1", "/S/2"]),
+            None,
+            "two to pick from, none running"
+        );
+        assert_eq!(id(None, &[]), None);
+        assert_eq!(id(Some("/S/9"), &[]), None, "a profile not saved");
+        let mut d = Device {
+            shell_name: "Local Area Connection".into(),
+            ..Device::default()
+        };
+        assert_eq!(d.name(), "Local Area Connection");
+        d.profile = Some(Profile {
+            path: "/S/2".into(),
+            id: "Office".into(),
+            transient: false,
+        });
+        assert_eq!(d.name(), "Office");
+    }
+
+    #[test]
+    fn a_rename_sets_the_id_alone_and_sends_no_secrets() {
+        let (_, current) = wired_saved("/S/1", "Wired connection 1");
+        let s = renamed(current, "  Office  ");
+        assert_eq!(s["connection"]["id"], Variant::from("Office"));
+        assert_eq!(s["connection"]["uuid"], Variant::from("abcd"));
+        assert_eq!(s["ipv4"]["method"], Variant::from("auto"));
+        assert_eq!(s.len(), 2, "no group is added");
     }
 
     #[test]

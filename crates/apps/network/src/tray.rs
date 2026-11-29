@@ -247,19 +247,19 @@ fn link_tip(s: &nm::Snapshot) -> String {
         return tr!("tray-no-adapters");
     };
     if let Some(line) = d.hotspot_line() {
-        return format!("{}\n{line}", d.shell_name);
+        return format!("{}\n{line}", d.name());
     }
     if !d.managed {
-        return format!("{}\n{}", d.shell_name, tr!("tray-disabled"));
+        return format!("{}\n{}", d.name(), tr!("tray-disabled"));
     }
     if d.kind == nm::Kind::Wired && !d.carrier {
-        return format!("{}\n{}", d.shell_name, tr!("tray-cable-unplugged"));
+        return format!("{}\n{}", d.name(), tr!("tray-cable-unplugged"));
     }
     let speed = speed_text(d.speed_mbit);
     let ssid = d.wifi.as_ref().and_then(|w| w.active_ssid.clone());
     match (d.kind, d.state, ssid) {
         (nm::Kind::Wired, nm::State::Connected, _) => {
-            let mut lines = vec![d.shell_name.clone()];
+            let mut lines = vec![d.name().to_owned()];
             if !speed.is_empty() {
                 lines.push(tr!("tray-speed-line", speed = speed.as_str()));
             }
@@ -270,7 +270,7 @@ fn link_tip(s: &nm::Snapshot) -> String {
             let strength = d.wifi.as_ref().map(|w| w.strength).unwrap_or(0);
             let mut lines = vec![tr!(
                 "tray-wifi-name",
-                name = d.shell_name.as_str(),
+                name = d.name(),
                 ssid = ssid.to_string()
             )];
             if !speed.is_empty() {
@@ -279,7 +279,7 @@ fn link_tip(s: &nm::Snapshot) -> String {
             lines.push(tr!("tray-signal-line", word = signal_word(strength)));
             lines.join("\n")
         }
-        _ => format!("{}\n{}", d.shell_name, tr!("tray-not-connected")),
+        _ => format!("{}\n{}", d.name(), tr!("tray-not-connected")),
     }
 }
 
@@ -394,13 +394,13 @@ impl Edges {
                     }
                 };
                 out.push(Balloon::new(
-                    tr!("tray-balloon-now-connected", name = d.shell_name.as_str()),
+                    tr!("tray-balloon-now-connected", name = d.name()),
                     body,
                 ));
             }
             if d.kind == nm::Kind::Wired && was_carrier && !d.carrier {
                 out.push(Balloon::new(
-                    d.shell_name.clone(),
+                    d.name().to_owned(),
                     tr!("tray-cable-unplugged"),
                 ));
             }
@@ -1015,6 +1015,30 @@ mod tests {
                 tag: None,
             }]
         );
+    }
+
+    #[test]
+    fn a_renamed_wired_profile_names_the_tooltip_the_balloons_and_the_status_title() {
+        let named = |state, carrier, speed| nm::Device {
+            profile: Some(nm::Profile {
+                path: "/Settings/1".into(),
+                id: "Office".into(),
+                transient: false,
+            }),
+            ..wired(state, carrier, speed)
+        };
+        let up = snap(vec![named(nm::State::Connected, true, 100)]);
+        assert_eq!(tooltip(&up), "Office\nSpeed: 100.0 Mbps\nStatus: Connected");
+        assert_eq!(
+            crate::status::Status::window_title(&up.devices[0]),
+            "Office Status"
+        );
+        let mut edges = Edges::default();
+        edges.feed(&snap(vec![named(nm::State::Disconnected, true, 0)]));
+        let summaries = |b: Vec<Balloon>| b.into_iter().map(|b| b.summary).collect::<Vec<_>>();
+        assert_eq!(summaries(edges.feed(&up)), ["Office is now connected"]);
+        let out = snap(vec![named(nm::State::Unavailable, false, 0)]);
+        assert_eq!(summaries(edges.feed(&out)), ["Office"]);
     }
 
     #[test]

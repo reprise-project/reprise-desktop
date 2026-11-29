@@ -149,7 +149,7 @@ impl Status {
     }
 
     pub fn window_title(d: &nm::Device) -> String {
-        tr!("status-title", name = d.shell_name.as_str())
+        tr!("status-title", name = d.name())
     }
 }
 
@@ -371,6 +371,7 @@ mod tests {
             wifi: None,
             hotspot: None,
             hotspot_clients: None,
+            profile: None,
         }
     }
 

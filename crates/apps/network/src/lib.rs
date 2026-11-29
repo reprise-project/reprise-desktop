@@ -630,6 +630,12 @@ impl NetApp {
                         t.notify(&title, &body);
                     }
                 }
+                nm::NmMsg::RenameRefused { device, why } => {
+                    let title = (self.snapshot.devices.iter())
+                        .find(|d| d.path == device)
+                        .map_or_else(|| tr!("network-title"), |d| d.name().to_string());
+                    self.tell(&tr!("network-rename-refused", name = title), &why);
+                }
                 nm::NmMsg::KeyRefused(ssid) => {
                     if let Some(c) = self
                         .chooser
@@ -891,6 +897,19 @@ impl NetApp {
             folder::Outcome::Refresh => {
                 self.send(nm::Cmd::Refresh);
                 Reply::none()
+            }
+            folder::Outcome::Rename(_) => Reply::redraw(),
+            folder::Outcome::RenameProfile {
+                device,
+                conn_path,
+                name,
+            } => {
+                self.send(nm::Cmd::RenameProfile {
+                    device,
+                    conn_path,
+                    name,
+                });
+                Reply::redraw()
             }
         }
     }
@@ -1925,6 +1944,25 @@ mod tests {
         };
         tx.send(nm::NmMsg::Vpn(edit)).unwrap();
         app.event(repriseapp::MAIN, Event::Wake, &mut test_ctx(folder::CLIENT))
+    }
+
+    #[test]
+    fn a_rename_networkmanager_refuses_is_told_in_a_box_over_the_folder() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut app = NetApp {
+            nm_rx: Some(rx),
+            ..NetApp::default()
+        };
+        tx.send(nm::NmMsg::RenameRefused {
+            device: "/dev/1".into(),
+            why: "Insufficient privileges.".into(),
+        })
+        .unwrap();
+        app.event(repriseapp::MAIN, Event::Wake, &mut test_ctx(folder::CLIENT));
+        let (text, _) = shown(&app).expect("a box is up");
+        assert_eq!(text, "Insufficient privileges.");
+        let (b, _) = app.notices.up().unwrap();
+        assert_eq!(b.title, "Could not rename Network Connections");
     }
 
     #[test]

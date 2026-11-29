@@ -3,8 +3,8 @@
 //! list, and the details pane at the foot. The task pane is left out.
 //!
 //! The search keeps the rows whose name holds its text, without case, as it is typed. The
-//! command bar holds Organize (Delete and Properties), then the selected row's commands in its
-//! menu's order, or with nothing selected the folder's own tasks.
+//! command bar holds Organize (Rename, Delete and Properties), then the selected row's commands
+//! in its menu's order, or with nothing selected the folder's own tasks.
 
 use super::*;
 use repriseapp::PointerInput;
@@ -126,22 +126,30 @@ fn commands(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(String, bool, Option<Ou
     }
 }
 
-/// Organize's rows: Delete and Properties, live for a saved VPN. Properties on a managed
-/// device opens its Status sheet, which holds its addresses.
+/// Organize's rows: Rename, live for a device with a profile; Delete and Properties, live for a
+/// saved VPN. Properties on a managed device opens its Status sheet, which holds its addresses.
 fn organize(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(MenuItem, Option<Outcome>)> {
-    let (delete, properties) = match row {
+    let (rename, delete, properties) = match row {
         Some(Row::Vpn(c)) => (
+            None,
             Some(Outcome::VpnDelete(c.clone())),
             Some(Outcome::VpnProperties(c.clone())),
         ),
         Some(Row::Device(p)) => {
-            let live = s.devices.iter().any(|d| &d.path == p && d.managed);
-            (None, live.then(|| Outcome::OpenStatus(p.clone())))
+            let d = s.devices.iter().find(|d| &d.path == p);
+            let live = d.is_some_and(|d| d.managed);
+            let named = d.is_some_and(|d| d.renamable().is_some());
+            (
+                named.then(|| Outcome::Rename(p.clone())),
+                None,
+                live.then(|| Outcome::OpenStatus(p.clone())),
+            )
         }
-        None => (None, None),
+        None => (None, None, None),
     };
     let row = |label: String, out: Option<Outcome>| (item(&label, out.is_some()), out);
     vec![
+        row(tr!("folder-rename"), rename),
         row(tr!("folder-delete"), delete),
         row(tr!("folder-properties"), properties),
     ]
@@ -162,7 +170,7 @@ fn facts(row: Option<&Row>, s: &nm::Snapshot, shown: usize, icon: Option<&Canvas
         Some(Row::Device(path)) => match s.devices.iter().find(|d| &d.path == path) {
             Some(d) => Facts {
                 icon,
-                title: d.shell_name.clone(),
+                title: d.name().to_string(),
                 subtitle: type_lan(),
                 rows: vec![
                     fact(tr!("folder-fact-status"), device_status(d)),
@@ -233,6 +241,7 @@ impl Folder {
         self.shell.on = on;
         self.popup = None;
         self.popup_for = None;
+        self.list.view.edit = None;
         let sh = &mut self.shell;
         sh.nav.blur();
         sh.nav.menu_closed();
@@ -412,6 +421,15 @@ impl Folder {
         if self.popup.is_some() {
             return (None, false);
         }
+        if let PointerInput::Press { x, y, .. } = *p
+            && self.editing()
+            && !sl.list.contains(x, y)
+        {
+            let out = self.commit_rename();
+            if out != Outcome::Redraw {
+                return (Some(out), false);
+            }
+        }
         let (out, lit) = self.shell.nav.pointer(p, &sl.nav, ctx);
         if let Some(out) = out {
             if self.shell.nav.focus().is_some() {
@@ -532,15 +550,15 @@ impl Folder {
     }
 
     pub fn blinks(&self) -> bool {
-        self.shell.on && self.shell.nav.blinks()
+        self.editing() || (self.shell.on && self.shell.nav.blinks())
     }
 
-    /// Keeps the rows whose name holds the search's text, the selection on its row while it
-    /// stays.
+    /// Keeps the rows whose name holds the search's text, the selection and a rename box on
+    /// their row while it stays.
     pub(super) fn filter(&mut self, s: &nm::Snapshot) {
-        let keep = (self.list.selected())
-            .and_then(|i| self.rows.get(i))
-            .map(|r| r.key().to_string());
+        let key_at = |i: usize| self.rows.get(i).map(|r| r.key().to_string());
+        let keep = self.list.selected().and_then(key_at);
+        let edit = (self.list.view.edit.as_ref()).and_then(|(i, _)| key_at(*i));
         let want = self.search_text().to_lowercase();
         let shown: Vec<usize> = (0..self.all_rows.len())
             .filter(|&i| {
@@ -567,9 +585,14 @@ impl Folder {
                 first: devices,
             });
         }
-        let at = keep.and_then(|key| self.rows.iter().position(|r| r.key() == key));
-        view.selection.set_only(at);
+        let at =
+            |key: Option<String>| key.and_then(|k| self.rows.iter().position(|r| r.key() == k));
+        view.selection.set_only(at(keep));
         view.top = view.top.min(view.rows.len().saturating_sub(1));
+        match (at(edit), view.edit.as_mut()) {
+            (Some(j), Some((i, _))) => *i = j,
+            _ => view.edit = None,
+        }
         self.set_details(s);
     }
 
@@ -596,7 +619,10 @@ impl Folder {
         let cl = self.cmdbar_layout(sl.command, ctx);
         let commands = self.shell.cmdbar.access(&cl, tree, ROOT);
         let ll = self.list.layout(sl.list, ctx);
-        let row = self.list.view.access(&ll, tree, ROOT, "connections");
+        let row = self
+            .list
+            .view
+            .access_editing(&ll, &ctx.text, px, tree, ROOT, "connections");
         let cm = ctx.theme.controls();
         let dl = detailspane::layout(&self.shell.details, &ctx.text, px, sl.details, &cm);
         detailspane::access(&self.shell.details, &dl, tree, ROOT);

@@ -11,7 +11,7 @@ use reprisekit::controls::taskpane::{self, Body, Section, TaskPane};
 use reprisekit::look::Paint;
 use reprisekit::pointer::Click;
 use reprisekit::raster::{Canvas, Rect};
-use reprisekit::textedit::keysym;
+use reprisekit::textedit::{TextEdit, keysym};
 use reprisekit::tr;
 use std::ffi::OsString;
 
@@ -121,6 +121,15 @@ pub enum Outcome {
     Spawn(Vec<OsString>),
     /// Read NetworkManager afresh.
     Refresh,
+    /// The menus' Rename on a device row: the folder opens the name's edit and never hands this
+    /// to the host.
+    Rename(String),
+    /// Set the `connection.id` of the profile `conn_path` that names `device`'s row.
+    RenameProfile {
+        device: String,
+        conn_path: String,
+        name: String,
+    },
 }
 
 /// The list's rows, cells and groups from a snapshot: adapters first, saved VPNs under their own heading; empty without NetworkManager. Icons are left to [`Folder::refresh`], which has the icon theme.
@@ -142,7 +151,7 @@ pub fn rows_for(s: &nm::Snapshot) -> (Vec<Row>, Vec<listview::Row>, Vec<listview
         cells.push(listview::Row {
             icon: None,
             cells: vec![
-                d.shell_name.clone(),
+                d.name().to_string(),
                 type_lan(),
                 device_status(d),
                 d.product.clone(),
@@ -205,11 +214,15 @@ pub fn context_menu(row: &Row, s: &nm::Snapshot) -> (Vec<MenuItem>, Vec<Option<O
                 ),
                 item(&tr!("folder-status"), live),
                 item(&tr!("folder-repair"), live),
+                MenuItem::Separator,
+                item(&tr!("folder-rename"), d.renamable().is_some()),
             ];
             let mut actions = vec![
                 Some(Outcome::Toggle(path.clone())),
                 live.then(|| Outcome::OpenStatus(path.clone())),
                 live.then(|| Outcome::Repair(path.clone())),
+                None,
+                d.renamable().map(|_| Outcome::Rename(path.clone())),
             ];
             if d.kind == nm::Kind::Wifi {
                 items.push(MenuItem::Separator);
@@ -299,7 +312,7 @@ fn details_lines(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(String, bool)> {
     match row {
         Some(Row::Device(path)) => match s.devices.iter().find(|d| &d.path == path) {
             Some(d) => vec![
-                (d.shell_name.clone(), true),
+                (d.name().to_string(), true),
                 (tr!("folder-type-lan"), false),
                 (device_status(d), false),
             ],
@@ -341,6 +354,8 @@ pub struct Folder {
     folder_icon: Option<Canvas>,
     /// [`shell::BIG_ICONS`] at 48 px, for the details pane's selected row.
     big_icons: [Option<Canvas>; 3],
+    /// The device and the profile an open name edit renames, as they were when it opened.
+    renaming: Option<(String, nm::Profile)>,
 }
 
 impl Default for Folder {
@@ -372,6 +387,7 @@ impl Folder {
             shell,
             folder_icon: None,
             big_icons: Default::default(),
+            renaming: None,
         }
     }
 
@@ -472,9 +488,20 @@ impl Folder {
         let (x, y) = (at.x, at.y);
         if let Some(p) = self.popup.as_mut() {
             let step = p.press(x, y, ctx);
-            return self.popup_step(step);
+            return self.popup_step(step, s);
         }
         let (pane_r, list_r) = self.layout(ctx);
+        if let Some((i, _)) = &self.list.view.edit {
+            let lay = self.list.layout(list_r, ctx);
+            let r = (self.list.view).edit_rect(&lay, *i, &ctx.text, ctx.theme.fonts.size_px);
+            if r.contains(x, y) {
+                return Outcome::None;
+            }
+            let out = self.commit_rename();
+            if out != Outcome::Redraw {
+                return out;
+            }
+        }
         if list_r.contains(x, y) {
             let press = self.list.press(at, button, list_r, ctx);
             if matches!(
@@ -547,7 +574,21 @@ impl Folder {
     pub fn key(&mut self, k: &KeyInput, s: &nm::Snapshot, ctx: &Ctx) -> Outcome {
         if let Some(p) = self.popup.as_mut() {
             let step = p.key(k, ctx);
-            return self.popup_step(step);
+            return self.popup_step(step, s);
+        }
+        if self.list.view.edit.is_some() {
+            match k.sym {
+                keysym::RETURN | keysym::KP_ENTER | keysym::TAB => return self.commit_rename(),
+                keysym::ESCAPE => {
+                    self.list.view.edit = None;
+                    return Outcome::Redraw;
+                }
+                _ => {}
+            }
+            if let (Some(key), Some((_, ed))) = (k.edit.clone(), self.list.view.edit.as_mut()) {
+                ed.key(key);
+            }
+            return Outcome::Redraw;
         }
         if let Some(out) = self.shell_key(k, s, ctx) {
             return out;
@@ -567,6 +608,7 @@ impl Folder {
             },
             keysym::MENU => self.keyboard_menu(list_r, s, ctx),
             keysym::F10 if k.mods.shift => self.keyboard_menu(list_r, s, ctx),
+            keysym::F2 => self.begin_rename(s),
             keysym::DELETE | keysym::KP_DELETE => {
                 match self.list.selected().and_then(|i| self.rows.get(i)) {
                     Some(Row::Vpn(conn)) => Outcome::VpnDelete(conn.clone()),
@@ -642,7 +684,10 @@ impl Folder {
         let pl = taskpane::layout(&self.pane, &ctx.text, px, pane_r, &ctx.theme.controls());
         taskpane::access(&self.pane, &pl, tree, ROOT);
         let ll = self.list.layout(list_r, ctx);
-        let row = self.list.view.access(&ll, tree, ROOT, "connections");
+        let row = self
+            .list
+            .view
+            .access_editing(&ll, &ctx.text, px, tree, ROOT, "connections");
         let popup = self.popup.as_ref().map(|p| p.access(tree, ROOT));
         tree.set_focus(popup.unwrap_or(row));
     }
@@ -665,12 +710,15 @@ impl Folder {
         self.popup = Popup::open(rows, x, y, ctx, by_keyboard);
     }
 
-    fn popup_step(&mut self, step: Step<Outcome>) -> Outcome {
+    fn popup_step(&mut self, step: Step<Outcome>, s: &nm::Snapshot) -> Outcome {
         match step {
             Step::Chosen(out) => {
                 self.popup = None;
                 self.menus_closed();
-                out.unwrap_or(Outcome::Redraw)
+                match out {
+                    Some(Outcome::Rename(_)) => self.begin_rename(s),
+                    out => out.unwrap_or(Outcome::Redraw),
+                }
             }
             Step::Closed => {
                 self.popup = None;
@@ -679,6 +727,54 @@ impl Folder {
             }
             Step::Redraw => Outcome::Redraw,
             Step::None => Outcome::None,
+        }
+    }
+
+    /// The selected device's name opens for editing, holding its profile's id; a row with no
+    /// profile has nothing to rename.
+    fn begin_rename(&mut self, s: &nm::Snapshot) -> Outcome {
+        let Some(i) = self.list.selected() else {
+            return Outcome::None;
+        };
+        let Some((d, profile)) = self.device_at(i, s).and_then(|d| Some((d, d.renamable()?)))
+        else {
+            return Outcome::None;
+        };
+        self.shell.focus = Part::List;
+        self.shell.cmdbar.blur();
+        self.list.view.edit = Some((i, TextEdit::new(&profile.id, true)));
+        self.renaming = Some((d.path.clone(), profile.clone()));
+        Outcome::Redraw
+    }
+
+    /// The edit closes; a name typed other than the profile's, not blank, goes to the host for
+    /// the profile the edit opened on.
+    pub(super) fn commit_rename(&mut self) -> Outcome {
+        let Some((_, ed)) = self.list.view.edit.take() else {
+            return Outcome::None;
+        };
+        let Some((device, profile)) = self.renaming.take() else {
+            return Outcome::Redraw;
+        };
+        let name = ed.text.trim();
+        if name.is_empty() || name == profile.id {
+            return Outcome::Redraw;
+        }
+        Outcome::RenameProfile {
+            device,
+            conn_path: profile.path,
+            name: name.to_string(),
+        }
+    }
+
+    pub fn editing(&self) -> bool {
+        self.list.view.edit.is_some()
+    }
+
+    fn device_at<'a>(&self, i: usize, s: &'a nm::Snapshot) -> Option<&'a nm::Device> {
+        match self.rows.get(i)? {
+            Row::Device(path) => s.devices.iter().find(|d| &d.path == path),
+            Row::Vpn(_) => None,
         }
     }
 
@@ -995,14 +1091,20 @@ mod tests {
                 .collect()
         };
         let (items, actions) = context_menu(&Row::Device("/dev/1".into()), &s);
-        assert_eq!(labels(&items), ["Disable", "Status", "Repair"]);
+        assert_eq!(
+            labels(&items),
+            ["Disable", "Status", "Repair", "-", "Rename"]
+        );
         assert_eq!(
             actions,
             vec![
                 Some(Outcome::Toggle("/dev/1".into())),
                 Some(Outcome::OpenStatus("/dev/1".into())),
                 Some(Outcome::Repair("/dev/1".into())),
-            ]
+                None,
+                None,
+            ],
+            "Rename is grey without a profile"
         );
         let (items, actions) = context_menu(&Row::Device("/dev/2".into()), &s);
         assert_eq!(
@@ -1012,25 +1114,30 @@ mod tests {
                 "Status",
                 "Repair",
                 "-",
+                "Rename",
+                "-",
                 "View Available Wireless Networks",
                 "Create Hotspot..."
             ]
         );
-        assert_eq!(actions[3], None);
-        assert_eq!(actions[4], Some(Outcome::ViewWireless("/dev/2".into())));
-        assert_eq!(actions[5], Some(Outcome::CreateHotspot("/dev/2".into())));
+        assert_eq!(actions[5], None);
+        assert_eq!(actions[6], Some(Outcome::ViewWireless("/dev/2".into())));
+        assert_eq!(actions[7], Some(Outcome::CreateHotspot("/dev/2".into())));
         let mut on = s.clone();
         on.devices[1].hotspot = Some("Desk".into());
         let (items, actions) = context_menu(&Row::Device("/dev/2".into()), &on);
-        assert_eq!(labels(&items)[5], "Stop Hotspot");
-        assert_eq!(actions[5], Some(Outcome::StopHotspot("/dev/2".into())));
+        assert_eq!(labels(&items)[7], "Stop Hotspot");
+        assert_eq!(actions[7], Some(Outcome::StopHotspot("/dev/2".into())));
         let mut off = s.clone();
         off.devices[0].managed = false;
         let (items, actions) = context_menu(&Row::Device("/dev/1".into()), &off);
-        assert_eq!(labels(&items), ["Enable", "Status", "Repair"]);
+        assert_eq!(
+            labels(&items),
+            ["Enable", "Status", "Repair", "-", "Rename"]
+        );
         assert!(matches!(items[1], MenuItem::Entry { enabled: false, .. }));
         assert!(matches!(items[2], MenuItem::Entry { enabled: false, .. }));
-        assert_eq!(actions[1..], [None, None]);
+        assert_eq!(actions[1..], [None, None, None, None]);
         let (items, actions) = context_menu(&Row::Vpn("/settings/7".into()), &s);
         assert_eq!(labels(&items), ["Connect", "-", "Delete", "Properties"]);
         assert_eq!(
@@ -1456,5 +1563,146 @@ mod tests {
             panic!("Details shows lines");
         };
         assert_eq!(lines[0].0, s.devices[at].shell_name);
+    }
+
+    fn named(mut d: nm::Device, id: &str) -> nm::Device {
+        d.profile = Some(nm::Profile {
+            path: "/settings/3".into(),
+            id: id.into(),
+            transient: false,
+        });
+        d
+    }
+
+    fn renaming() -> (Folder, nm::Snapshot, Ctx) {
+        let ctx = ctx();
+        let mut s = snapshot();
+        s.devices[0] = named(wired(), "Wired connection 1");
+        let mut f = folder();
+        f.refresh(&s, None);
+        let (x, y) = row_point(&f, &ctx, 0);
+        f.press(one(x, y), BTN_LEFT, &s, &ctx);
+        (f, s, ctx)
+    }
+
+    fn key_in(
+        f: &mut Folder,
+        s: &nm::Snapshot,
+        ctx: &Ctx,
+        sym: u32,
+        edit: Option<reprisekit::textedit::EditKey>,
+    ) -> Outcome {
+        let k = KeyInput {
+            sym,
+            utf8: None,
+            mods: repriseapp::Mods::default(),
+            edit,
+        };
+        f.key(&k, s, ctx)
+    }
+
+    #[test]
+    fn a_wired_row_takes_its_profile_s_name_and_renames_it_from_the_row_menu() {
+        let (mut f, s, ctx) = renaming();
+        assert_eq!(f.list.view.rows[0].cells[0], "Wired connection 1");
+        let (items, actions) = context_menu(&Row::Device("/dev/1".into()), &s);
+        assert!(matches!(&items[4], MenuItem::Entry { enabled: true, .. }));
+        assert_eq!(actions[4], Some(Outcome::Rename("/dev/1".into())));
+        let (x, y) = row_point(&f, &ctx, 0);
+        f.press(one(x, y), BTN_RIGHT, &s, &ctx);
+        let mut out = Outcome::None;
+        for _ in 0..4 {
+            out = key_in(&mut f, &s, &ctx, keysym::DOWN, None);
+        }
+        assert_eq!(out, Outcome::Redraw);
+        assert_eq!(
+            key_in(&mut f, &s, &ctx, keysym::RETURN, None),
+            Outcome::Redraw
+        );
+        let (_, ed) = f
+            .list
+            .view
+            .edit
+            .as_ref()
+            .expect("the name opens for editing");
+        assert_eq!(ed.text, "Wired connection 1");
+        let typed = reprisekit::textedit::EditKey::Insert("Office".into());
+        key_in(&mut f, &s, &ctx, 0, Some(typed));
+        assert_eq!(
+            key_in(&mut f, &s, &ctx, keysym::RETURN, None),
+            Outcome::RenameProfile {
+                device: "/dev/1".into(),
+                conn_path: "/settings/3".into(),
+                name: "Office".into(),
+            }
+        );
+        assert!(!f.editing());
+    }
+
+    #[test]
+    fn a_profile_that_starts_while_the_name_is_open_is_not_the_one_renamed() {
+        let (mut f, s, ctx) = renaming();
+        key_in(&mut f, &s, &ctx, keysym::F2, None);
+        let mut other = s.clone();
+        other.devices[0].profile = Some(nm::Profile {
+            path: "/settings/9".into(),
+            id: "Office".into(),
+            transient: false,
+        });
+        f.refresh(&other, None);
+        let typed = reprisekit::textedit::EditKey::Insert("Office".into());
+        key_in(&mut f, &other, &ctx, 0, Some(typed));
+        assert_eq!(
+            key_in(&mut f, &other, &ctx, keysym::RETURN, None),
+            Outcome::RenameProfile {
+                device: "/dev/1".into(),
+                conn_path: "/settings/3".into(),
+                name: "Office".into(),
+            }
+        );
+    }
+
+    #[test]
+    fn an_external_or_volatile_profile_greys_rename_and_f2_opens_nothing() {
+        assert!(nm::transient(0x8) && nm::transient(0x4 | 0x2));
+        assert!(
+            !nm::transient(0x2),
+            "NetworkManager's own generated profile renames"
+        );
+        let (mut f, mut s, ctx) = renaming();
+        s.devices[0].profile.as_mut().unwrap().transient = true;
+        f.refresh(&s, None);
+        let (items, actions) = context_menu(&Row::Device("/dev/1".into()), &s);
+        assert!(matches!(&items[4], MenuItem::Entry { enabled: false, .. }));
+        assert_eq!(actions[4], None);
+        assert_eq!(key_in(&mut f, &s, &ctx, keysym::F2, None), Outcome::None);
+        assert!(!f.editing());
+        assert_eq!(
+            f.list.view.rows[0].cells[0], "Wired connection 1",
+            "still named by it"
+        );
+    }
+
+    #[test]
+    fn f2_opens_the_name_and_esc_or_the_same_name_renames_nothing() {
+        let (mut f, s, ctx) = renaming();
+        key_in(&mut f, &s, &ctx, keysym::F2, None);
+        assert!(f.editing());
+        assert_eq!(
+            key_in(&mut f, &s, &ctx, keysym::ESCAPE, None),
+            Outcome::Redraw
+        );
+        assert!(!f.editing());
+        key_in(&mut f, &s, &ctx, keysym::F2, None);
+        assert_eq!(
+            key_in(&mut f, &s, &ctx, keysym::RETURN, None),
+            Outcome::Redraw
+        );
+        let mut bare = s.clone();
+        bare.devices[0] = wired();
+        f.refresh(&bare, None);
+        assert_eq!(f.list.view.rows[0].cells[0], "Local Area Connection");
+        assert_eq!(key_in(&mut f, &bare, &ctx, keysym::F2, None), Outcome::None);
+        assert!(!f.editing(), "a row with no profile has nothing to rename");
     }
 }

@@ -548,7 +548,10 @@ impl Folder {
         let cl = self.cmdbar_layout(sl.command, ctx);
         let commands = self.shell.cmdbar.access(&cl, tree, ROOT);
         let ll = self.list.layout(sl.list, ctx);
-        let row = self.list.view.access(&ll, tree, ROOT, "printers");
+        let row = self
+            .list
+            .view
+            .access_editing(&ll, &ctx.text, px, tree, ROOT, "printers");
         for (i, (r, text, _)) in self.down_lines(sl.list, ctx).into_iter().enumerate() {
             let node = reprisekit::access::static_text(r, &text, true);
             tree.push(ROOT, ("cups down", i), node);
