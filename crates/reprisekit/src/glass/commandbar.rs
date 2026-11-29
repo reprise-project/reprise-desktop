@@ -308,6 +308,55 @@ mod tests {
         );
     }
 
+    fn sum(p: u32) -> u32 {
+        (p & 0xFF) + (p >> 8 & 0xFF) + (p >> 16 & 0xFF)
+    }
+
+    #[test]
+    fn the_client_top_edge_over_the_glass_closes_the_band_off_with_a_dark_line() {
+        use crate::glass::tint::split;
+        use crate::shape::{over, pack};
+        for mode in [Mode::Light, Mode::Dark] {
+            let st = style(&Settings {
+                mode,
+                ..Settings::default()
+            });
+            let glass = st.part(Part::MaxClientGlass).unwrap();
+            let edge = st
+                .part(Part::ClientTopEdge)
+                .expect("Glass closes its glass off");
+            let on_glass = |row: i32| {
+                let (g, e) = (glass.frame(State::Normal), edge.frame(State::Normal));
+                let under = split(glass.atlas.get(g.x, g.y));
+                pack(over(split(edge.atlas.get(e.x, e.y + row)), under))
+            };
+            let top = frame(Part::CommandBar, mode, State::Normal, 1).get(1, 0);
+            let (light, dark) = (sum(on_glass(0)), sum(on_glass(1)));
+            assert!(
+                dark + 0x60 <= light,
+                "{mode:?}: the dark row under the light one"
+            );
+            // A pale band meets the dark row; a dark band, the light row over it.
+            let parted = match mode {
+                Mode::Light => dark + 0x60 <= sum(top),
+                Mode::Dark => sum(top) + 0x60 <= light,
+            };
+            assert!(
+                parted,
+                "{mode:?}: the edge parts the glass from the band's top {top:08x}"
+            );
+        }
+    }
+
+    #[test]
+    fn onyx_keeps_its_own_band_top_and_no_client_top_edge() {
+        let st = style(&Settings {
+            style: crate::glass::Style::Onyx,
+            ..Settings::default()
+        });
+        assert!(st.part(Part::ClientTopEdge).is_none());
+    }
+
     #[test]
     fn a_box_is_clear_at_rest_and_its_corners_are_clear() {
         for d in [1, 2] {

@@ -261,3 +261,37 @@ fn the_row_pins_over_glass_light_and_dark_at_scale_1_and_2() {
     }
     crate::pins::check("controls/navrow", &got);
 }
+
+#[test]
+fn under_glass_the_closing_rows_carry_the_client_top_edge_on_the_glass() {
+    let theme = glass(crate::glass::Mode::Light);
+    let h = height(&theme.controls());
+    let closing = theme.controls().rebar.closing;
+    for s in [1, 2] {
+        let mut c = drawn(&theme, &trail(), None, s);
+        assert_eq!(
+            c.take_glass_top(),
+            h + closing,
+            "the glass runs down the closing rows"
+        );
+        let scaled = theme.scaled(s);
+        let edge = scaled
+            .look
+            .style()
+            .unwrap()
+            .part(Part::ClientTopEdge)
+            .unwrap();
+        let state = match theme.active {
+            true => State::Normal,
+            false => State::Inactive,
+        };
+        let f = edge.frame(state);
+        for row in 0..closing * s {
+            assert_eq!(
+                c.get(200 * s, h * s + row),
+                edge.atlas.get(f.x, f.y + row),
+                "at {s}: closing row {row} is the edge's"
+            );
+        }
+    }
+}

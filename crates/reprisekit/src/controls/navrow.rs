@@ -16,6 +16,7 @@ use crate::controls::searchfield::{self, SearchField};
 use crate::look::Paint;
 use crate::pointer::Shape;
 use crate::raster::{Canvas, Rect};
+use crate::style::{Part, State};
 use crate::text::TextRenderer;
 use crate::textedit::Caret;
 
@@ -332,10 +333,12 @@ pub fn shape(
     })
 }
 
-/// The row over the glass: cleared to it, the glass reported down to its foot, its parts, and
-/// the closing line under it. `field` (the host's edit) stands in for the crumbs; `caret` is the
-/// window's, shown in the part `focus` names; `px` is the font's size at scale 1. The field's
-/// open lists are the host's to draw last ([`addressbar::draw_list`]).
+/// The row over the glass: cleared to it, the glass reported down to its foot, and its parts.
+/// Under it, a look with a [`Part::ClientTopEdge`] runs the glass down the closing rows and draws
+/// that edge there; any other look draws the closing line. `field` (the host's edit) stands in
+/// for the crumbs; `caret` is the window's, shown in the part `focus` names; `px` is the font's
+/// size at scale 1. The field's open lists are the host's to draw last
+/// ([`addressbar::draw_list`]).
 #[allow(clippy::too_many_arguments)]
 pub fn draw(
     c: &mut Canvas,
@@ -370,7 +373,23 @@ pub fn draw(
     let searching = focus == Some(Focus::Search);
     let sc = caret_in(Focus::Search);
     searchfield::draw_nav(c, text, p, &nr.search, lay.search, searching, sc, dpx);
-    rebar::draw_closing_line(c, p, row.x, row.right(), row.bottom());
+    let edge = p
+        .look
+        .style()
+        .filter(|st| st.part(Part::ClientTopEdge).is_some());
+    match edge {
+        Some(st) => {
+            let foot = Rect::new(row.x, row.bottom(), row.width, cm.rebar.closing);
+            let state = match p.active {
+                true => State::Normal,
+                false => State::Inactive,
+            };
+            c.clear_rect(foot.scaled(p.s));
+            c.report_glass_top(foot.bottom());
+            st.draw(c, foot.scaled(p.s), Part::ClientTopEdge, state, p.s);
+        }
+        None => rebar::draw_closing_line(c, p, row.x, row.right(), row.bottom()),
+    }
 }
 
 /// The nodes [`access`] made that take the keyboard.
