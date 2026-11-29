@@ -14,6 +14,8 @@ pub enum Phase {
     /// Walking the sources for the totals.
     #[default]
     Preparing,
+    /// Waiting for another job on the same file to end before it starts.
+    Waiting,
     Copying,
     /// The last byte is written; the destination's drive is being flushed.
     Finishing,
@@ -125,6 +127,7 @@ impl Meter {
             phase: match self.phase.load(Ordering::Relaxed) {
                 0 => Phase::Preparing,
                 1 => Phase::Copying,
+                3 => Phase::Waiting,
                 _ => Phase::Finishing,
             },
             paused: self.paused.load(Ordering::Relaxed),
@@ -285,6 +288,7 @@ impl Meter {
             Phase::Preparing => 0,
             Phase::Copying => 1,
             Phase::Finishing => 2,
+            Phase::Waiting => 3,
         };
         self.phase.store(v, Ordering::Relaxed);
     }

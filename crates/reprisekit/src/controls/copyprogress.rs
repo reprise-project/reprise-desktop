@@ -78,6 +78,8 @@ impl Kind {
 pub enum Phase {
     #[default]
     Preparing,
+    /// Waits for another job on the same file to end.
+    Waiting,
     Copying,
     /// Every byte is written; the destination drive is being flushed.
     Finishing,
@@ -349,7 +351,7 @@ impl CopyProgress {
     fn left(&self, sentence: bool) -> String {
         let s = &self.status;
         match s.phase {
-            Phase::Preparing => return tr!("copyprogress-calculating"),
+            Phase::Preparing | Phase::Waiting => return tr!("copyprogress-calculating"),
             Phase::Finishing => {
                 return tr!("copyprogress-finishing-to", to = self.to.as_str());
             }
@@ -397,7 +399,7 @@ impl CopyProgress {
                 Kind::Copy | Kind::Extract | Kind::Compress | Kind::Password(_)
             ),
             stage: match self.status.phase {
-                Phase::Preparing => Stage::Preparing,
+                Phase::Preparing | Phase::Waiting => Stage::Preparing,
                 Phase::Copying => Stage::Flying,
                 Phase::Finishing => Stage::Finishing,
             },
@@ -539,14 +541,10 @@ impl CopyProgress {
         form::draw(c, text, p, &self.form, true, px);
     }
 
-    fn draw_flight(&self, c: &mut Canvas, text: &TextRenderer, p: &Paint, px: u32) {
-        let u = p.text;
-        let cs = p.cs;
-        c.fill_rect(c.bounds(), cs.button_face);
-        let strip = u.at(Rect::new(MARGIN, STRIP_Y, u.len(W - 2 * MARGIN), STRIP_H));
-        draw_copy_flight(c, p, strip, &self.flight());
-        let line = |y: i32| u.rect(Rect::new(MARGIN, y, W - 2 * MARGIN, LINE_H + 2));
-        let name = match (self.status.phase, self.kind) {
+    /// The line above the bar: what the job does while it has not started, else the item it is on.
+    fn name_line(&self) -> String {
+        match (self.status.phase, self.kind) {
+            (Phase::Waiting, _) => tr!("copyprogress-waiting-other", to = self.to.as_str()),
             (Phase::Preparing, Kind::Copy) => tr!("copyprogress-preparing-copy"),
             (Phase::Preparing, Kind::Move) => tr!("copyprogress-preparing-move"),
             (Phase::Preparing, Kind::Restore) => tr!("copyprogress-preparing-restore"),
@@ -555,7 +553,17 @@ impl CopyProgress {
             (Phase::Preparing, Kind::Password(_)) => tr!("copyprogress-preparing-password"),
             (Phase::Preparing, _) => tr!("copyprogress-preparing-delete"),
             _ => self.status.current.clone(),
-        };
+        }
+    }
+
+    fn draw_flight(&self, c: &mut Canvas, text: &TextRenderer, p: &Paint, px: u32) {
+        let u = p.text;
+        let cs = p.cs;
+        c.fill_rect(c.bounds(), cs.button_face);
+        let strip = u.at(Rect::new(MARGIN, STRIP_Y, u.len(W - 2 * MARGIN), STRIP_H));
+        draw_copy_flight(c, p, strip, &self.flight());
+        let line = |y: i32| u.rect(Rect::new(MARGIN, y, W - 2 * MARGIN, LINE_H + 2));
+        let name = self.name_line();
         let ink = cs.button_text;
         let r = line(NAME_Y);
         text.draw(
@@ -638,6 +646,7 @@ impl CopyProgress {
         let pct = (self.fraction() * 100.0).floor() as u32;
         let heading = match (self.status.phase, self.status.paused) {
             (Phase::Preparing, _) => tr!("copyprogress-calculating"),
+            (Phase::Waiting, _) => tr!("copyprogress-waiting-heading"),
             (Phase::Finishing, _) => tr!("copyprogress-finishing"),
             (_, true) => tr!("copyprogress-paused-percent", percent = i64::from(pct)),
             _ => tr!("copyprogress-percent", percent = i64::from(pct)),
@@ -743,7 +752,7 @@ impl CopyProgress {
                 verb = self.verb().as_str(),
                 items = self.items_text().as_str()
             ),
-            Phase::Preparing => tr!(
+            Phase::Preparing | Phase::Waiting => tr!(
                 "copyprogress-lead",
                 verb = self.verb().as_str(),
                 items = self.items_text().as_str()
@@ -1082,6 +1091,18 @@ mod tests {
             assert_eq!(cp.ended_note(2).1, body);
             assert!(!cp.flight().moving, "the zip stays where it is");
         }
+    }
+
+    #[test]
+    fn a_job_waiting_for_another_on_its_file_says_so() {
+        let mut cp = CopyProgress::new(Kind::Password(Lock::Add), "Documents", "a.zip", SKY);
+        cp.status.phase = Phase::Waiting;
+        assert_eq!(
+            cp.name_line(),
+            "Waiting for another change to 'a.zip' to end..."
+        );
+        assert_eq!(cp.flight().stage, Stage::Preparing);
+        assert_eq!(cp.remaining(), "Calculating...");
     }
 
     #[test]
