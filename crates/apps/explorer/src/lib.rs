@@ -326,8 +326,8 @@ pub struct Explorer {
     /// The whole listing of the place shown while the Search field narrows it in memory
     /// ([`Explorer::renarrow`]); None otherwise, when `items` is the whole listing.
     pub(crate) whole: Option<Read>,
-    /// The last read of the place shown did not list ([`place::Unread::Failed`]).
-    read_failed: bool,
+    /// Why the last read of the place shown did not list.
+    unread: Option<place::Unread>,
     /// The icons read for `items`, row by row, kept in step by [`Explorer::resort`].
     looks: ReadIcons,
     /// A search still running after [`LIST_WAIT`] ([`Explorer::take_search`]).
@@ -748,7 +748,7 @@ impl Explorer {
             search: search::Search::default(),
             narrow: search::Narrow::default(),
             whole: None,
-            read_failed: false,
+            unread: None,
             looks: ReadIcons::default(),
             search_job: None,
             search_run: reprisefs::search::try_run,
@@ -1643,7 +1643,7 @@ impl Explorer {
         }
         // A place, a kind of listing or a folder seen empty opens afresh; a re-listing keeps Name.
         let fresh = self.set_columns(&place) || place != self.place || seen_empty;
-        self.read_failed = error == Some(place::Unread::Failed);
+        self.unread = error.clone();
         self.put_items(&place, items, groups, read_icons, sizes, ctx);
         if matches!(error, Some(place::Unread::Locked | place::Unread::Why(_))) {
             self.sv.note = None;
@@ -1955,7 +1955,9 @@ impl Explorer {
             (false, _) => None,
             (true, false) => Some(note(tr!("search-no-match"))),
             (true, true) if searched => None,
-            (true, true) if self.read_failed => Some(note(tr!("folder-unreadable"))),
+            (true, true) if self.unread == Some(place::Unread::Failed) => {
+                Some(note(tr!("folder-unreadable")))
+            }
             (true, true) => Some(note(tr!("folder-empty"))),
         };
         self.items = items;

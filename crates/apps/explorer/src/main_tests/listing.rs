@@ -808,6 +808,23 @@ fn a_folder_that_cannot_be_read_does_not_say_it_is_empty() {
         gone.sv.note.as_ref().map(|n| n.text.as_str()),
         Some("This folder can't be read.")
     );
+    let u = ctx.theme.text;
+    assert_eq!(
+        gone.facts_for(&mut ctx.icons, u).subtitle,
+        "",
+        "the details pane gives no count"
+    );
+    let panels = |ex: &Explorer| -> Vec<String> {
+        ex.status
+            .panels
+            .iter()
+            .take(2)
+            .map(|p| p.text.clone())
+            .collect()
+    };
+    assert_eq!(panels(&gone), ["", ""], "nor does the status bar");
+    let empty = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    assert_eq!(empty.facts_for(&mut ctx.icons, u).subtitle, "0 items");
 
     let locked = dir.path().join("locked");
     std::fs::create_dir(&locked).expect("mkdir");
