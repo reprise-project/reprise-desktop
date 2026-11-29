@@ -187,7 +187,7 @@ mod tests {
                 "Text & Keys",
                 "Pointer & Alerts",
                 "Magnifier & Filters",
-                "Network",
+                "Airplane & Proxy",
                 "Remote Desktop",
                 "Startup",
                 "Default Programs",

@@ -1277,6 +1277,19 @@ mod tests {
         );
     }
 
+    #[test]
+    fn the_plans_open_with_the_focus_on_the_checked_plan() {
+        let mut s = Sheet::new(
+            &Settings::default(),
+            &Power::default(),
+            &profiles("balanced"),
+            None,
+        );
+        s.restyle(true);
+        let page = &s.sheet.pages[TAB_SCHEMES];
+        assert_eq!(page.focus(), page.index_of("plan_balanced"));
+    }
+
     /// On a settings page the profiles are plans: the active one's radio is on, a plan the daemon
     /// does not offer greys with its note, a picked plan waits for Apply, and switching back to
     /// tabs keeps the pick, the open page and Keep Awake.

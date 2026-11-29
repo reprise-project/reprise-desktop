@@ -144,8 +144,11 @@ impl Form {
     }
 
     /// Check or clear check box or radio `id`; a three-state box leaves
-    /// its indeterminate state.
+    /// its indeterminate state. A focus on the radio group's tab stop moves to
+    /// the group's new tab stop, so Space never picks a radio the host did not
+    /// check; a focus the host put on another radio of the group stays.
     pub fn set_check(&mut self, id: &str, on: bool) {
+        let at_stop = self.group_with_focused_stop(id);
         match self.item_mut(id).map(|i| &mut i.control) {
             Some(Control::Check { checked, mixed, .. }) => {
                 *checked = on;
@@ -157,6 +160,26 @@ impl Form {
             Some(Control::Radio { checked, .. }) => *checked = on,
             _ => {}
         }
+        if let Some(group) = at_stop {
+            let stop = (0..self.items.len()).find(|&i| {
+                matches!(self.items[i].control, Control::Radio { group: g, .. } if g == group)
+                    && self.tab_stop(i)
+            });
+            if stop.is_some() {
+                self.set_focus(stop);
+            }
+        }
+    }
+
+    /// Radio `id`'s group, when the focus is on that group's tab stop.
+    fn group_with_focused_stop(&self, id: &str) -> Option<&'static str> {
+        let Control::Radio { group, .. } = self.item(id)?.control else {
+            return None;
+        };
+        let at = self.focus?;
+        let in_group =
+            matches!(self.items[at].control, Control::Radio { group: g, .. } if g == group);
+        (in_group && self.tab_stop(at)).then_some(group)
     }
 
     pub fn check_state(&self, id: &str) -> Option<CheckState> {

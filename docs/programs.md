@@ -87,7 +87,7 @@ Press `Super+I` to open Reprise Settings (34 pages across seven groups). Rows en
 - **Display & Sound.** Display, Night Light, Sound, Screen Capture, Notifications.
 - **Devices.** Keyboard, Mouse, Touchpad, Cursor, Tablet, Thunderbolt, Bluetooth..., Printers....
 - **Accessibility.** Text & Keys, Pointer & Alerts, Magnifier & Filters.
-- **Network.** Connections..., Network (airplane mode and proxy), Remote Desktop.
+- **Network.** Connections..., Airplane & Proxy, Remote Desktop.
 - **System.** Power Options..., Startup, Default Programs, Privacy, Date and Time..., Region & Language, User Accounts..., Login Manager, Software Updates..., Advanced, Backup.
 
 Press `Ctrl+F` to search pages and controls. `Restore Defaults` clears the current page's keys from `config.toml`. Display changes revert after 15 s unless confirmed. `Login Manager` saves `/etc/reprise/login.toml` via `pkexec`. `Backup` exports settings to `reprise-settings-YYYY-MM-DD.toml` and backs up prior state to `~/.config/reprise/reprise-settings-before-import.toml` on import.
