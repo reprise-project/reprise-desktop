@@ -5,6 +5,7 @@ use crate::auth::{self, PasswordCheck, PasswordLogins, Throttle};
 use crate::intake::{Admission, TcpIntake};
 use ironrdp_server::{CredentialDecision, CredentialValidator};
 use repriseconf::remote::SecondClient;
+use repriselogin::throttle::{PAUSE, PAUSE_AFTER};
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Once;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -662,6 +663,56 @@ async fn an_address_in_back_off_is_closed_before_it_takes_a_place() {
                 confirmed(&mut other).await,
                 "another address takes the only place"
             );
+        })
+        .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_login_whose_time_runs_out_counts_as_a_failure() {
+    let local = LocalSet::new();
+    local
+        .run_until(async {
+            let (s, throttle) = start_throttled(&local, 4, 0).await;
+            let mut no_hello = TcpStream::connect(s.addr).await.unwrap();
+            assert_eq!(until_closed(&mut no_hello).await, 0);
+            let mut no_login = TcpStream::connect(s.addr).await.unwrap();
+            assert!(confirmed(&mut no_login).await);
+            no_login
+                .write_all(&[TLS_HANDSHAKE, 3, 1, 0, 200, 1])
+                .await
+                .unwrap();
+            assert_eq!(until_closed(&mut no_login).await, 0);
+            let failures = throttle
+                .lock()
+                .unwrap()
+                .failures(IpAddr::V4(Ipv4Addr::LOCALHOST));
+            assert_eq!(failures, 2);
+        })
+        .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn connections_during_a_pause_are_closed_and_never_extend_it() {
+    let local = LocalSet::new();
+    local
+        .run_until(async {
+            let (s, throttle) = start_throttled(&local, 4, 0).await;
+            let started = tokio::time::Instant::now();
+            for i in 0..PAUSE_AFTER {
+                let ip = Ipv4Addr::new(198, 51, 100, i as u8);
+                throttle.lock().unwrap().failed(IpAddr::V4(ip));
+            }
+            for _ in 0..3 {
+                let mut idle = TcpStream::connect(s.addr).await.unwrap();
+                assert_eq!(until_closed(&mut idle).await, 0);
+            }
+            let failures = throttle
+                .lock()
+                .unwrap()
+                .failures(IpAddr::V4(Ipv4Addr::LOCALHOST));
+            assert_eq!(failures, 0);
+            tokio::time::sleep_until(started + PAUSE).await;
+            assert!(!throttle.lock().unwrap().paused(), "the pause ends on time");
         })
         .await;
 }
