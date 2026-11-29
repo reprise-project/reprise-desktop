@@ -91,6 +91,7 @@ struct PrintersApp {
     browse: Option<(Host, FileDlg)>,
     confirm: Asks<Ask>,
     note: ErrorBox,
+    warn_icon: Option<Canvas>,
     icon16: Option<Canvas>,
     icon32: Option<Canvas>,
     doc_icon: Option<Canvas>,
@@ -171,7 +172,8 @@ impl PrintersApp {
     /// A notice about `printer` covers its Properties sheet, else its queue, else the folder.
     fn notify(&mut self, printer: Option<&str>, title: &str, body: String) {
         let over = printer.and_then(|p| self.props.of(p).or_else(|| self.queues.of(p)));
-        self.note.show_over(over.unwrap_or(MAIN), title, body, None);
+        let icon = self.warn_icon.clone();
+        self.note.show_over(over.unwrap_or(MAIN), title, body, icon);
     }
 
     /// Closes the sheets over a queue window that closed, then takes the notices over a sheet or
@@ -558,6 +560,7 @@ impl PrintersApp {
             .icons
             .get(PRINTER_ICON, 32)
             .or_else(|| ctx.icons.get("document-print", 32));
+        self.warn_icon = ctx.icons.get("dialog-warning", 32);
         self.doc_icon = ctx
             .icons
             .get("text-x-generic", 16)

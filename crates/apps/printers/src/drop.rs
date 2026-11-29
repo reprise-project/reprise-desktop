@@ -72,7 +72,8 @@ impl PrintersApp {
     }
 
     /// Sends one print job per file to `printer`, or none when a folder, a FIFO or a device is
-    /// among `paths`. A path that cannot be read goes on, for the worker's box to name.
+    /// among `paths`: then the box saying so takes the keyboard from the drag's source. A path
+    /// that cannot be read goes on, for the worker's box to name.
     fn print_dropped(&mut self, printer: String, paths: &[PathBuf]) -> Reply {
         let refused = paths.iter().find_map(|p| {
             let meta = std::fs::metadata(p).ok()?;
@@ -84,7 +85,10 @@ impl PrintersApp {
                 .map_or_else(|| path.to_string_lossy(), |n| n.to_string_lossy())
                 .into_owned();
             self.notify(None, &tr!("fail-print-file", file = name), why);
-            return Reply::redraw_all();
+            return Reply {
+                raise: self.note.win(),
+                ..Reply::redraw_all()
+            };
         }
         for path in paths {
             self.send(Cmd::PrintFile {
@@ -217,9 +221,17 @@ mod tests {
         let at = row_point(&app, &ctx, "Laser");
         enter(&mut app, &ctx, at);
         let dir = std::env::temp_dir();
-        drop(&mut app, &ctx, at, vec!["/tmp/a.pdf".into(), dir.clone()]);
+        app.warn_icon = Some(reprisekit::raster::Canvas::new(32, 32));
+        let r = drop(&mut app, &ctx, at, vec!["/tmp/a.pdf".into(), dir.clone()]);
         assert!(sent(&rx).is_empty(), "nothing is queued");
         let boxes = app.children().into_iter().filter(|c| c.modal).count();
         assert_eq!(boxes, 1, "one box says a folder cannot print");
+        assert!(r.raise.is_some(), "the box takes the keyboard");
+        assert_eq!(r.raise, app.note.win(), "the box is the window raised");
+        let shown = app.note.shown().expect("the box is up");
+        assert!(
+            shown.fields.icon.is_some(),
+            "the box shows the warning icon"
+        );
     }
 }
