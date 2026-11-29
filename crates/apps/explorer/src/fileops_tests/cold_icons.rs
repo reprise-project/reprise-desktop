@@ -101,7 +101,7 @@ fn the_delete_prompt_wears_a_stand_in_and_a_broken_entry_icon_gives_way() {
             .sv
             .entries
             .first()
-            .and_then(|e| e.icon.as_deref().cloned());
+            .and_then(|e| e.icon48.as_deref().cloned());
         mid(&icon) == Some(OTHER)
     });
     ctx.icons = svg_theme(
