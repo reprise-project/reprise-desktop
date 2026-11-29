@@ -198,6 +198,13 @@ fn place(state: &State, bar: TreeId, size: (i32, i32)) -> Option<(Output, (i32, 
     Some((output, at))
 }
 
+/// Whether the popup with its event list fits in what bar `bar`'s output leaves windows. On a
+/// shorter one the popup opens without the list, so its settings link stays on screen.
+fn agenda_fits(state: &State, bar: TreeId) -> bool {
+    let h = calendar::popup_size(&state.config.theme.controls(), true).1;
+    (state.bar(bar)).is_some_and(|b| h <= state.usable_area(Some(&b.output)).height)
+}
+
 fn open(state: &mut State, bar: TreeId) {
     close(state);
     if state.desktop_locked() {
@@ -211,7 +218,7 @@ fn open(state: &mut State, bar: TreeId) {
     model.now = ticks.then(now);
     model.time = ticks.then(time_line);
     model.date = date_line();
-    let events = state.config.taskbar.calendar_events;
+    let events = state.config.taskbar.calendar_events && agenda_fits(state, bar);
     model.agenda =
         (events && state.calendar.eds == Some(true)).then(|| Agenda::new((y, m, d), false));
     let size = calendar::popup_size(&state.config.theme.controls(), model.agenda.is_some());
@@ -773,6 +780,40 @@ mod tests {
             .unwrap()
             .opens;
         assert!(opens, "its events open the program");
+    }
+
+    #[test]
+    fn a_screen_too_short_for_the_event_list_opens_the_popup_without_it() {
+        let opened = |height: i32| {
+            let mut h = crate::harness::Harness::new();
+            h.output("TEST-1", 1024, height);
+            h.state.calendar.eds = Some(true);
+            let bar = h.state.bars[0].tree;
+            open(&mut h.state, bar);
+            h
+        };
+        let tall = opened(768);
+        assert!(
+            tall.state
+                .calendar
+                .view
+                .as_ref()
+                .unwrap()
+                .model
+                .agenda
+                .is_some(),
+            "768 px tall: the list fits"
+        );
+        let short = opened(260);
+        let v = short.state.calendar.view.as_ref().unwrap();
+        assert!(v.model.agenda.is_none(), "260 px tall: no list");
+        let cm = short.state.config.theme.controls();
+        let foot = v.at.1 + calendar::popup_layout(&cm, false).settings.bottom();
+        let usable = short.state.usable_area(Some(&v.output));
+        assert!(
+            v.at.1 >= usable.y && foot <= usable.bottom(),
+            "the settings link ends at {foot}, inside {usable:?}"
+        );
     }
 
     #[test]
