@@ -1538,7 +1538,7 @@ fn recent_items_narrows_to_the_room_beside_its_row() {
         let row = h.state.start_spot_rect(Spot::Place(i)).unwrap();
         let usable = h.state.usable_area(None);
         let at = format!("{sw}x{sh}");
-        let least = h.state.config.theme.text.len(super::menus::RECENT_LEAST);
+        let least = h.state.config.theme.text.len(crate::menuview::RECENT_LEAST);
         assert_eq!(
             usable.right() - row.right() >= least,
             beside,
@@ -1703,7 +1703,7 @@ fn by_a_right_edge_taskbar_recent_items_stands_left_of_the_panel() {
             let row = h.state.start_spot_rect(Spot::Place(i)).unwrap();
             let panel = h.state.start_panel_rect().unwrap();
             let usable = h.state.usable_area(None);
-            let least = h.state.config.theme.text.len(super::menus::RECENT_LEAST);
+            let least = h.state.config.theme.text.len(crate::menuview::RECENT_LEAST);
             assert!(
                 usable.right() - row.right() < least,
                 "{at}: {row:?} by the edge"
