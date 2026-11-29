@@ -1706,7 +1706,8 @@ pub(crate) mod tests {
             .map(|c| c.get(c.width as i32 / 2, c.height as i32 / 2))
     }
 
-    /// Decodes what `ctx.icons` wanted and wakes `ex`, until `done` holds.
+    /// Decodes what `ctx.icons` wanted and wakes `ex`, until `done` holds, for at most 5 s.
+    #[track_caller]
     pub(crate) fn land_until(ex: &mut Explorer, ctx: &mut Ctx, done: impl Fn(&Explorer) -> bool) {
         for _ in 0..500 {
             if done(ex) {
@@ -1716,6 +1717,7 @@ pub(crate) mod tests {
             ex.wake(ctx);
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
+        panic!("the icons landed within 5 s");
     }
 
     /// A window on a theme of cold SVGs opens with blank stand-ins on its toolbar, address bar and
