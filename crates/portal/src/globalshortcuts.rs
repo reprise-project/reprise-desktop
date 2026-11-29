@@ -1,6 +1,7 @@
 //! `org.freedesktop.impl.portal.GlobalShortcuts` version 2. A session holds the compositor's
 //! `reprise_shortcuts_v1` for the app, so its `[[global_shortcuts]]` chords are live while the
-//! session is open. The permit answer is kept in config.toml (`shortcutconf`).
+//! session is open; a sandboxed app's session holds it only once the app owns the entries
+//! (`owns`). The permit answer is kept in config.toml (`shortcutconf`).
 
 use crate::inputlink::{Link, MAX_SHORTCUTS, ShortcutEvent, ShortcutsHandle, live};
 use crate::permit::Answer;
@@ -20,7 +21,16 @@ const _: () = assert!(MAX_SESSIONS_PER_APP < MAX_SHORTCUTS);
 
 pub(crate) struct ShortcutsSession {
     app: String,
+    /// The app may run in a sandbox ([`crate::Frontend::sandboxed_app`]).
+    sandboxed: bool,
     ids: Vec<String>,
+    /// None until the session owns the app's entries ([`owns`]): the compositor takes an app's
+    /// chords, and reports them, only while an object for it lives.
+    live: Option<Live>,
+}
+
+/// A session's compositor object and the task relaying its events.
+struct Live {
     _handle: ShortcutsHandle,
     _relay: zruntime::Task<(), zruntime::Shared>,
 }
@@ -66,15 +76,29 @@ enum Step {
         first: bool,
         new: Vec<String>,
     },
+    /// A sandboxed app whose entries a host program wrote last
+    /// ([`shortcutconf::bound_sandboxed`]): the prompt lists every shortcut, and only an Allow
+    /// writes.
+    AskAll(Vec<String>),
     Write,
 }
 
-fn step(doc: &toml_edit::DocumentMut, app: &str, wanted: &[Wanted]) -> Step {
+fn step(doc: &toml_edit::DocumentMut, app: &str, sandboxed: bool, wanted: &[Wanted]) -> Step {
     if shortcutconf::is_denied(doc, app) {
         return Step::Refused;
     }
     let first = shortcutconf::entries(doc, app).is_empty();
-    let new = shortcutconf::preview(doc, app, wanted);
+    if sandboxed && !first && !shortcutconf::bound_sandboxed(doc, app) {
+        // A bind naming no id hands nothing over, so it asks nothing.
+        if !wanted.iter().any(|w| shortcutconf::id_fits(&w.id)) {
+            return Step::Nothing;
+        }
+        return match shortcutconf::preview(doc, app, wanted, true) {
+            all if all.is_empty() => Step::Nothing,
+            all => Step::AskAll(all),
+        };
+    }
+    let new = shortcutconf::preview(doc, app, wanted, false);
     match (first, new.is_empty()) {
         (true, true) => Step::Nothing,
         (false, true) => Step::Write,
@@ -142,10 +166,55 @@ fn results(entries: &[Entry]) -> Results {
     r
 }
 
-fn session_of(sessions: &Sessions, session: &str) -> Option<(String, Vec<String>)> {
+/// Whether a session of `app` owns its entries: a host program's does, a sandboxed app's only
+/// once a sandboxed app wrote them last ([`shortcutconf::bound_sandboxed`]).
+fn owns(doc: &toml_edit::DocumentMut, app: &str, sandboxed: bool) -> bool {
+    !sandboxed || shortcutconf::bound_sandboxed(doc, app)
+}
+
+/// The compositor object for `app`'s session at `session`, its events relayed as the
+/// session's signals; None while `MAX_SHORTCUTS` are live.
+fn go_live(
+    link: &Link,
+    conn: &zbus::Connection,
+    sessions: &Sessions,
+    session: &str,
+    app: &str,
+    config: Config,
+) -> Option<Live> {
+    let h = link.create_shortcuts(app)?;
+    let path = OwnedObjectPath::try_from(session).ok()?;
+    // The task dies with the session's data.
+    let relay = zruntime::spawn(relay(
+        conn.clone(),
+        sessions.clone(),
+        path,
+        h.events(),
+        config,
+    ));
+    Some(Live {
+        _handle: h,
+        _relay: relay,
+    })
+}
+
+/// A host program wrote `app`'s entries: its sandboxed sessions no longer own them, so they let
+/// go of the compositor object that takes and reports the chords.
+fn disown(sessions: &Sessions, app: &str) {
+    for d in sessions.lock().unwrap().values_mut() {
+        if let SessionKind::GlobalShortcuts(g) = &mut d.kind
+            && g.app == app
+            && g.sandboxed
+        {
+            g.live = None;
+        }
+    }
+}
+
+fn session_of(sessions: &Sessions, session: &str) -> Option<(String, Vec<String>, bool)> {
     let s = sessions.lock().unwrap();
     match &s.get(session)?.kind {
-        SessionKind::GlobalShortcuts(g) => Some((g.app.clone(), g.ids.clone())),
+        SessionKind::GlobalShortcuts(g) => Some((g.app.clone(), g.ids.clone(), g.sandboxed)),
         _ => None,
     }
 }
@@ -185,18 +254,22 @@ impl GlobalShortcuts {
     /// BindShortcuts once its request is served: asks, then writes the bindings.
     async fn bind(
         &self,
+        conn: &zbus::Connection,
         request: &crate::Served<'_>,
         key: &str,
         app: String,
         wanted: Vec<Wanted>,
         parent_window: String,
     ) -> (u32, Results) {
+        // A session gone meanwhile counts as sandboxed: nothing is handed over unasked.
+        let sandboxed = session_of(&self.sessions, key).is_none_or(|(_, _, s)| s);
         let doc = read(self.config).await;
-        let (first, items) = match step(&doc, &app, &wanted) {
+        let (first, all, items) = match step(&doc, &app, sandboxed, &wanted) {
             Step::Refused => return (RESPONSE_CANCELLED, Results::new()),
             Step::Nothing => return (RESPONSE_OK, results(&[])),
-            Step::Ask { first, new } => (first, Some(new)),
-            Step::Write => (false, None),
+            Step::Ask { first, new } => (first, false, Some(new)),
+            Step::AskAll(lines) => (false, true, Some(lines)),
+            Step::Write => (false, false, None),
         };
         let answer = match items {
             None => Answer::Allow { remember: false },
@@ -212,6 +285,10 @@ impl GlobalShortcuts {
         };
         if request.closed() {
             log::info!("GlobalShortcuts.BindShortcuts for {app:?}: closed");
+            return (RESPONSE_CANCELLED, Results::new());
+        }
+        if all && !answer.allowed() {
+            log::info!("GlobalShortcuts.BindShortcuts for sandboxed {app:?}: {answer:?}");
             return (RESPONSE_CANCELLED, Results::new());
         }
         match answer {
@@ -232,13 +309,34 @@ impl GlobalShortcuts {
                 log::info!("GlobalShortcuts.BindShortcuts for {app:?}: new shortcuts {answer:?}");
             }
         }
+        // A sandboxed session owns the entries once its own Allow writes them.
+        let unowned = (self.sessions.lock().unwrap().get(key)).is_some_and(
+            |d| matches!(&d.kind, SessionKind::GlobalShortcuts(g) if g.live.is_none()),
+        );
+        let attach = match unowned {
+            true => {
+                let link = live(&self.link).filter(|l| l.has_shortcuts());
+                let made =
+                    link.and_then(|l| go_live(l, conn, &self.sessions, key, &app, self.config));
+                if made.is_none() {
+                    log::warn!(
+                        "GlobalShortcuts: {app:?} binds with no compositor object: the link is gone or {MAX_SHORTCUTS} are open"
+                    );
+                    return (RESPONSE_OTHER, Results::new());
+                }
+                made
+            }
+            false => None,
+        };
         let bound = app.clone();
         let written = update(move |d| {
             let had = shortcutconf::entries(d, &bound);
             let wanted = granted(&had, &wanted, answer);
             let ids: Vec<String> = wanted.iter().map(|w| w.id.clone()).collect();
             let known = (wanted.iter()).any(|w| had.iter().any(|e| e.id == w.id));
-            (ids, known, shortcutconf::bind(d, &bound, &wanted))
+            let entries = shortcutconf::bind(d, &bound, &wanted);
+            shortcutconf::set_sandboxed(d, &bound, sandboxed);
+            (ids, known, entries)
         });
         let (ids, known, entries) = match written.await {
             Ok(w) => w,
@@ -247,6 +345,9 @@ impl GlobalShortcuts {
                 return (RESPONSE_OTHER, Results::new());
             }
         };
+        if !sandboxed {
+            disown(&self.sessions, &app);
+        }
         // A refusal that leaves the session none of the shortcuts it already had is Cancelled.
         if !answer.allowed() && !known {
             return (RESPONSE_CANCELLED, Results::new());
@@ -255,6 +356,9 @@ impl GlobalShortcuts {
             && let SessionKind::GlobalShortcuts(g) = &mut d.kind
         {
             g.ids = ids;
+            if attach.is_some() {
+                g.live = attach;
+            }
         }
         (RESPONSE_OK, results(&entries))
     }
@@ -303,22 +407,21 @@ impl GlobalShortcuts {
             "GlobalShortcuts.CreateSession {} for {app_id:?}",
             session_handle.as_str()
         );
-        let Some(h) = link.create_shortcuts(&app_id) else {
-            log::warn!(
-                "GlobalShortcuts: refusing {app_id:?}: {MAX_SHORTCUTS} sessions are open, the most the compositor keeps"
-            );
-            return Ok((RESPONSE_OTHER, Results::new()));
+        let sandboxed = self.frontend.sandboxed_app(session_handle.as_str()).await;
+        let key = session_handle.as_str();
+        let live = match owns(&doc, &app_id, sandboxed) {
+            true => match go_live(link, conn, &self.sessions, key, &app_id, self.config) {
+                Some(l) => Some(l),
+                None => {
+                    log::warn!(
+                        "GlobalShortcuts: refusing {app_id:?}: {MAX_SHORTCUTS} sessions are open, the most the compositor keeps"
+                    );
+                    return Ok((RESPONSE_OTHER, Results::new()));
+                }
+            },
+            false => None,
         };
         let path: OwnedObjectPath = session_handle.clone().into();
-        // Relay the compositor's events as portal signals for as long as
-        // the session lives; the task dies with the session's data.
-        let task = zruntime::spawn(relay(
-            conn.clone(),
-            self.sessions.clone(),
-            path.clone(),
-            h.events(),
-            self.config,
-        ));
         crate::replace_session(
             &self.sessions,
             session_handle.to_string(),
@@ -326,9 +429,9 @@ impl GlobalShortcuts {
                 crate::sender(&hdr),
                 SessionKind::GlobalShortcuts(ShortcutsSession {
                     app: app_id,
+                    sandboxed,
                     ids: Vec::new(),
-                    _handle: h,
-                    _relay: task,
+                    live,
                 }),
             ),
         )
@@ -364,10 +467,11 @@ impl GlobalShortcuts {
         parent_window: String,
         _options: HashMap<String, Variant<'_>>,
         #[zbus(object_server)] server: &zbus::ObjectServer,
+        #[zbus(connection)] conn: &zbus::Connection,
     ) -> zbus::fdo::Result<(u32, Results)> {
         let asker = self.frontend.check(&hdr).await?;
         let key = session_handle.as_str();
-        let Some((app, _)) = session_of(&self.sessions, key) else {
+        let Some((app, _, _)) = session_of(&self.sessions, key) else {
             return Ok((RESPONSE_OTHER, Results::new()));
         };
         let wanted = wanted(shortcuts);
@@ -376,7 +480,9 @@ impl GlobalShortcuts {
             wanted.iter().map(|w| &w.id).collect::<Vec<_>>()
         );
         let request = crate::Served::new(server, &handle, &asker, &app).await?;
-        let out = self.bind(&request, key, app, wanted, parent_window).await;
+        let out = self
+            .bind(conn, &request, key, app, wanted, parent_window)
+            .await;
         request.end().await;
         Ok(out)
     }
@@ -389,11 +495,15 @@ impl GlobalShortcuts {
     ) -> zbus::fdo::Result<(u32, Results)> {
         self.frontend.check(&hdr).await?;
         match session_of(&self.sessions, session_handle.as_str()) {
-            Some((app, ids)) if ids.is_empty() => Ok((
-                RESPONSE_OK,
-                results(&shortcutconf::entries(&read(self.config).await, &app)),
-            )),
-            Some((app, ids)) => Ok((
+            Some((app, ids, sandboxed)) if ids.is_empty() => {
+                let doc = read(self.config).await;
+                let entries = match owns(&doc, &app, sandboxed) {
+                    true => shortcutconf::entries(&doc, &app),
+                    false => Vec::new(),
+                };
+                Ok((RESPONSE_OK, results(&entries)))
+            }
+            Some((app, ids, _)) => Ok((
                 RESPONSE_OK,
                 results(&current(self.config, &app, &ids).await),
             )),
@@ -479,7 +589,7 @@ async fn relay(
                 .await
             }
             ShortcutEvent::Changed => {
-                let Some((app, ids)) = session_of(&sessions, session.as_str()) else {
+                let Some((app, ids, _)) = session_of(&sessions, session.as_str()) else {
                     continue;
                 };
                 if ids.is_empty() {
@@ -616,44 +726,187 @@ mod tests {
     #[test]
     fn a_first_bind_of_nothing_asks_nothing() {
         let none = toml_edit::DocumentMut::new();
-        assert_eq!(step(&none, "t", &[]), Step::Nothing, "nothing to ask about");
         assert_eq!(
-            step(&none, "t", &[w("", "")]),
+            step(&none, "t", false, &[]),
+            Step::Nothing,
+            "nothing to ask about"
+        );
+        assert_eq!(
+            step(&none, "t", false, &[w("", "")]),
             Step::Nothing,
             "no id is added"
         );
         assert_eq!(
-            step(&none, "t", &[w("talk", "")]),
+            step(&none, "t", false, &[w("talk", "")]),
             Step::Ask {
                 first: true,
                 new: vec!["talk: no key".into()]
             }
         );
         assert_eq!(
-            step(&bound(), "t", &[]),
+            step(&bound(), "t", false, &[]),
             Step::Write,
             "an allowed app binds"
         );
         let denied: toml_edit::DocumentMut =
             "[portal]\nshortcuts_denied = [\"t\"]\n".parse().unwrap();
-        assert_eq!(step(&denied, "t", &[]), Step::Refused);
-        assert_eq!(step(&denied, "t", &[w("talk", "")]), Step::Refused);
+        assert_eq!(step(&denied, "t", false, &[]), Step::Refused);
+        assert_eq!(step(&denied, "t", false, &[w("talk", "")]), Step::Refused);
     }
 
     #[test]
     fn a_rebind_of_known_ids_asks_nothing() {
-        assert_eq!(step(&bound(), "t", &[w("talk", "F5")]), Step::Write);
+        assert_eq!(step(&bound(), "t", false, &[w("talk", "F5")]), Step::Write);
     }
 
     #[test]
     fn a_rebind_with_a_new_id_asks_about_that_id_only() {
         assert_eq!(
-            step(&bound(), "t", &[w("talk", "Pause"), w("mute", "CTRL+m")]),
+            step(
+                &bound(),
+                "t",
+                false,
+                &[w("talk", "Pause"), w("mute", "CTRL+m")]
+            ),
             Step::Ask {
                 first: false,
                 new: vec!["mute: Ctrl+m".into()]
             }
         );
+    }
+
+    #[test]
+    fn a_sandbox_with_the_app_id_of_a_host_program_s_shortcuts_is_asked_about_all_of_them() {
+        assert_eq!(
+            step(&bound(), "t", true, &[w("talk", "F5")]),
+            Step::AskAll(vec!["talk: Pause".into()]),
+            "the host program's chord is listed, not handed over"
+        );
+        assert_eq!(step(&bound(), "t", true, &[]), Step::Nothing);
+        let mut own = bound();
+        shortcutconf::set_sandboxed(&mut own, "t", true);
+        assert_eq!(step(&own, "t", true, &[w("talk", "F5")]), Step::Write);
+    }
+
+    #[test]
+    fn a_sandbox_asking_about_a_host_program_s_shortcuts_sees_the_ones_it_did_not_name() {
+        let mut d = bound();
+        shortcutconf::bind(&mut d, "t", &[w("record", "CTRL+r")]);
+        assert_eq!(
+            step(&d, "t", true, &[w("talk", "F5")]),
+            Step::AskAll(vec!["talk: Pause".into(), "record: Ctrl+r".into()]),
+            "an Allow hands over record too"
+        );
+    }
+
+    #[test]
+    fn a_host_program_s_write_takes_the_chords_from_the_sandboxed_sessions_of_its_id() {
+        use crate::inputlink::tests::{fake_compositor, link_on, request};
+        let (ours, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+        std::thread::spawn(move || {
+            fake_compositor(&mut theirs, 2, 10);
+            while request(&mut theirs).is_ok() {}
+        });
+        let link = link_on(ours);
+        let sessions = Sessions::default();
+        let session = |app: &str, sandboxed: bool| {
+            let live = Live {
+                _handle: link.create_shortcuts(app).unwrap(),
+                _relay: zruntime::spawn(async {}),
+            };
+            let kind = SessionKind::GlobalShortcuts(ShortcutsSession {
+                app: app.into(),
+                sandboxed,
+                ids: Vec::new(),
+                live: Some(live),
+            });
+            SessionData::new(String::new(), kind)
+        };
+        for (key, app, sandboxed) in [
+            ("host", "t", false),
+            ("flatpak", "t", true),
+            ("other", "o", true),
+        ] {
+            sessions
+                .lock()
+                .unwrap()
+                .insert(key.into(), session(app, sandboxed));
+        }
+        disown(&sessions, "t");
+        let live = |key: &str| match &sessions.lock().unwrap()[key].kind {
+            SessionKind::GlobalShortcuts(g) => g.live.is_some(),
+            _ => unreachable!("a shortcuts session"),
+        };
+        assert!(!live("flatpak"), "the entries are the host program's now");
+        assert!(live("host"));
+        assert!(live("other"), "another app's session keeps its chords");
+    }
+
+    fn host_shortcuts() -> toml_edit::DocumentMut {
+        bound()
+    }
+
+    #[test]
+    fn a_sandbox_that_only_opens_a_session_over_a_host_program_s_shortcuts_gets_none_of_them() {
+        use crate::inputlink::tests::{fake_compositor, link_on, request};
+        let Some(bus) = crate::lockmode::tests::bus() else {
+            eprintln!("no dbus-daemon; skipped");
+            return;
+        };
+        let (ours, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+        std::thread::spawn(move || {
+            fake_compositor(&mut theirs, 2, 10);
+            while request(&mut theirs).is_ok() {}
+        });
+        let link = link_on(ours);
+        zbus::block_on(async {
+            let sessions = Sessions::default();
+            let (client, portal) = crate::tests::portal_with(&bus, |frontend| GlobalShortcuts {
+                sessions: sessions.clone(),
+                link: Some(link.clone()),
+                frontend,
+                config: host_shortcuts,
+            })
+            .await;
+            let create = |session: String| {
+                let (client, portal) = (client.clone(), portal.clone());
+                async move {
+                    let handle = format!("{}9_1/c", crate::REQUEST_PREFIX);
+                    let handle = ObjectPath::try_from(handle.as_str()).unwrap();
+                    let path = ObjectPath::try_from(session.as_str()).unwrap();
+                    let none: HashMap<&str, Variant<'_>> = HashMap::new();
+                    let body = (handle, path, "t", none);
+                    let reply = crate::tests::call_portal(
+                        &client,
+                        &portal,
+                        "GlobalShortcuts",
+                        "CreateSession",
+                        &body,
+                    );
+                    let reply = reply.await.unwrap();
+                    reply.body().deserialize::<(u32, Results)>().unwrap().0
+                }
+            };
+            let live = |key: &str| match &sessions.lock().unwrap().get(key).unwrap().kind {
+                SessionKind::GlobalShortcuts(g) => g.live.is_some(),
+                _ => unreachable!("a shortcuts session"),
+            };
+            // A sender no longer on the bus is taken for a sandboxed one.
+            let sandboxed = format!("{}9_999/s", crate::SESSION_PREFIX);
+            assert_eq!(create(sandboxed.clone()).await, RESPONSE_OK);
+            assert!(
+                !live(&sandboxed),
+                "no compositor object: no chord is taken or reported to it"
+            );
+            let me = client
+                .unique_name()
+                .unwrap()
+                .trim_start_matches(':')
+                .replace('.', "_");
+            let host = format!("{}{me}/s", crate::SESSION_PREFIX);
+            assert_eq!(create(host.clone()).await, RESPONSE_OK);
+            assert!(live(&host), "a host program's session takes its chords");
+        });
     }
 
     fn rebind(answer: Answer) -> Vec<Entry> {
@@ -748,9 +1001,12 @@ mod tests {
             let key = format!("{}1_1/g", crate::SESSION_PREFIX);
             let shortcuts = ShortcutsSession {
                 app: "org.example.App".into(),
+                sandboxed: false,
                 ids: Vec::new(),
-                _handle: link.create_shortcuts("org.example.App").unwrap(),
-                _relay: zruntime::spawn(async {}),
+                live: Some(Live {
+                    _handle: link.create_shortcuts("org.example.App").unwrap(),
+                    _relay: zruntime::spawn(async {}),
+                }),
             };
             let owner = client.unique_name().unwrap().to_string();
             let data = SessionData::new(owner, SessionKind::GlobalShortcuts(shortcuts));

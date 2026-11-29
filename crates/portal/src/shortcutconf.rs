@@ -1,6 +1,8 @@
 //! `[[global_shortcuts]]` and `[portal] shortcuts_denied` in config.toml, as the
 //! GlobalShortcuts portal reads and writes them. An app with entries is allowed; a denied
-//! one is never asked again until taken off the list. Keys are keybind text
+//! one is never asked again until taken off the list. `[portal] shortcuts_sandboxed` lists the
+//! app ids whose entries a sandboxed app wrote last: a Flatpak shares its app id with a host
+//! program of the same desktop id, and only its own Allow covers it. Keys are keybind text
 //! ("Ctrl+Alt+space"), "" when unassigned. The compositor takes the same entries' chords
 //! (`globalshortcuts`).
 
@@ -9,6 +11,7 @@ use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, Value, value};
 
 const LIST: &str = "global_shortcuts";
 const DENIED: repriseconf::Key = repriseconf::key("portal", "shortcuts_denied");
+const SANDBOXED: repriseconf::Key = repriseconf::key("portal", "shortcuts_sandboxed");
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
@@ -56,7 +59,11 @@ fn keys_given(keys: &str) -> &str {
 }
 
 fn denied_list(doc: &DocumentMut) -> Vec<String> {
-    repriseconf::get(doc, &DENIED)
+    list(doc, &DENIED)
+}
+
+fn list(doc: &DocumentMut, key: &repriseconf::Key) -> Vec<String> {
+    repriseconf::get(doc, key)
         .and_then(Item::as_array)
         .map(|a| {
             a.iter()
@@ -71,8 +78,12 @@ pub fn is_denied(doc: &DocumentMut, app: &str) -> bool {
 }
 
 fn set_denied(doc: &mut DocumentMut, list: &[String]) {
+    set_list(doc, &DENIED, list);
+}
+
+fn set_list(doc: &mut DocumentMut, key: &repriseconf::Key, list: &[String]) {
     if list.is_empty() {
-        repriseconf::remove(doc, &DENIED);
+        repriseconf::remove(doc, key);
     } else {
         let arr: Array = list.iter().map(String::as_str).collect();
         // A file holding only comments keeps them as trailing text, which
@@ -82,7 +93,7 @@ fn set_denied(doc: &mut DocumentMut, list: &[String]) {
             .is_empty()
             .then(|| doc.trailing().as_str().unwrap_or("").to_string());
         // [portal] is a plain table this module owns; set() only fails on a non-table.
-        let _ = repriseconf::set(doc, &DENIED, Value::Array(arr));
+        let _ = repriseconf::set(doc, key, Value::Array(arr));
         if let Some(lead) = lead.filter(|l| !l.is_empty())
             && let Some(t) = doc.get_mut("portal").and_then(Item::as_table_mut)
         {
@@ -90,6 +101,24 @@ fn set_denied(doc: &mut DocumentMut, list: &[String]) {
             doc.set_trailing("");
         }
     }
+}
+
+/// Whether a sandboxed app wrote `app`'s entries last ([`set_sandboxed`]).
+pub fn bound_sandboxed(doc: &DocumentMut, app: &str) -> bool {
+    list(doc, &SANDBOXED).iter().any(|a| a == app)
+}
+
+/// Note whether the app writing `app`'s entries is `sandboxed`.
+pub fn set_sandboxed(doc: &mut DocumentMut, app: &str, sandboxed: bool) {
+    let mut l = list(doc, &SANDBOXED);
+    if sandboxed == l.iter().any(|a| a == app) {
+        return;
+    }
+    l.retain(|a| a != app);
+    if sandboxed {
+        l.push(app.into());
+    }
+    set_list(doc, &SANDBOXED, &l);
 }
 
 pub fn deny(doc: &mut DocumentMut, app: &str) {
@@ -158,7 +187,7 @@ const MAX_PER_APP: usize = 64;
 /// The longest id or description, in bytes.
 const MAX_TEXT: usize = 256;
 
-fn id_fits(id: &str) -> bool {
+pub(crate) fn id_fits(id: &str) -> bool {
     !id.is_empty() && id.len() <= MAX_TEXT && !id.chars().any(char::is_control)
 }
 
@@ -181,14 +210,17 @@ fn assign(doc: &DocumentMut, trigger: &str) -> String {
 }
 
 /// "description: keys" for each id of `wanted` that `bind` would add for `app`, with the key
-/// it would get; the permit prompt lists these. Ids the app already has are left out.
-pub fn preview(doc: &DocumentMut, app: &str, wanted: &[Wanted]) -> Vec<String> {
+/// it would get; the permit prompt lists these. Ids the app already has are left out, unless
+/// `all`, which lists every entry the app would have after the bind.
+pub fn preview(doc: &DocumentMut, app: &str, wanted: &[Wanted], all: bool) -> Vec<String> {
     let had = entries(doc, app);
     let mut d = doc.clone();
     let mut seen = Vec::new();
-    bind(&mut d, app, wanted)
+    let bound = bind(&mut d, app, wanted);
+    let listed = if all { entries(&d, app) } else { bound };
+    listed
         .into_iter()
-        .filter(|e| !had.iter().any(|h| h.id == e.id))
+        .filter(|e| all || !had.iter().any(|h| h.id == e.id))
         .filter(|e| {
             let new = !seen.contains(&e.id);
             if new {
@@ -512,7 +544,8 @@ mod tests {
             preview(
                 &d,
                 "t",
-                &[w("talk", "Pause"), w("x", "ALT+Tab"), w("talk", "F5")]
+                &[w("talk", "Pause"), w("x", "ALT+Tab"), w("talk", "F5")],
+                false
             ),
             ["talk desc: Pause", "x desc: no key"]
         );
@@ -523,15 +556,44 @@ mod tests {
         let mut d = doc("");
         bind(&mut d, "t", &[w("talk", "Pause")]);
         assert_eq!(
-            preview(&d, "t", &[w("talk", "Pause"), w("mute", "CTRL+m")]),
+            preview(&d, "t", &[w("talk", "Pause"), w("mute", "CTRL+m")], false),
             ["mute desc: Ctrl+m"]
         );
-        assert!(preview(&d, "t", &[w("talk", "F5"), w("", "")]).is_empty());
+        assert_eq!(
+            preview(&d, "t", &[w("talk", "F5"), w("mute", "CTRL+m")], true),
+            ["talk desc: Pause", "mute desc: Ctrl+m"],
+            "all of them, keys as they stand"
+        );
+        bind(&mut d, "t", &[w("record", "CTRL+r")]);
+        assert_eq!(
+            preview(&d, "t", &[w("mute", "CTRL+m")], true),
+            [
+                "talk desc: Pause",
+                "record desc: Ctrl+r",
+                "mute desc: Ctrl+m"
+            ],
+            "the entries the bind did not name are listed too"
+        );
+        assert!(preview(&d, "t", &[w("talk", "F5"), w("", "")], false).is_empty());
         let full: Vec<Wanted> = (1..MAX_PER_APP).map(|i| w(&i.to_string(), "")).collect();
         bind(&mut d, "t", &full);
         assert!(
-            preview(&d, "t", &[w("late", "F6")]).is_empty(),
+            preview(&d, "t", &[w("late", "F6")], false).is_empty(),
             "an id past the cap is not offered"
         );
+    }
+
+    #[test]
+    fn the_sandboxed_list_follows_the_last_writer_of_an_app_s_entries() {
+        let mut d = doc("");
+        assert!(!bound_sandboxed(&d, "t"));
+        set_sandboxed(&mut d, "t", true);
+        set_sandboxed(&mut d, "u", true);
+        assert!(bound_sandboxed(&d, "t"));
+        set_sandboxed(&mut d, "t", false);
+        assert!(!bound_sandboxed(&d, "t"));
+        assert!(bound_sandboxed(&d, "u"));
+        set_sandboxed(&mut d, "u", false);
+        assert!(!d.to_string().contains("shortcuts_sandboxed"), "{d}");
     }
 }
