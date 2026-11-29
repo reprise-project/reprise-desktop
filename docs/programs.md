@@ -100,7 +100,7 @@ Click the tray speaker icon for master volume, per-app sliders and mutes, output
 
 ## Network Connections
 
-The tray icon shows link status, captive portal balloons and `Airplane Mode` (toggles Wi-Fi, mobile broadband and Bluetooth). Network Connections manages adapters, Wi-Fi (including hidden networks and hotspots), WireGuard (with key generation), OpenVPN imports and 802.1X Enterprise (`PEAP`, `TTLS`, `TLS`, requiring `Domain` with a CA certificate). WEP profiles can't be made here. Wi-Fi keys an agent keeps are asked by reprise-netagent; 802.1X, WireGuard and VPN secrets an agent keeps are not supported yet.
+The tray icon shows link status, captive portal balloons and `Airplane Mode` (toggles Wi-Fi, mobile broadband and Bluetooth). Network Connections manages adapters, Wi-Fi (including hidden networks and hotspots), WireGuard (with key generation), OpenVPN imports and 802.1X Enterprise (`PEAP`, `TTLS`, `TLS`, requiring `Domain` with a CA certificate). WEP profiles can't be made here. Wi-Fi and WireGuard keys and 802.1X passwords an agent keeps are asked by reprise-netagent, and a WireGuard key it keeps in the keyring is retyped in the connection's `Properties`; VPN secrets an agent keeps are not supported yet.
 
 ## Bluetooth Devices
 

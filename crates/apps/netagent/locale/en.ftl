@@ -20,12 +20,44 @@ netagent-wep-key = &WEP key:
 netagent-password = &Password:
 netagent-key-password = Private key pass&word:
 netagent-show = &Show characters
-netagent-remember = &Remember this password
-netagent-shared = This connection isn't yours alone, so its settings decide whether the password is kept.
-netagent-no-keyring = No keyring is running, so this password can't be remembered.
+# $what is "password" in the Wi-Fi box, "key" or "keys" in a WireGuard box asking one key or
+# several; the same in netagent-shared and netagent-no-keyring.
+netagent-remember = { $what ->
+    [key] &Remember this key
+    [keys] &Remember these keys
+   *[password] &Remember this password
+}
+netagent-shared = { $what ->
+    [key] This connection isn't yours alone, so its settings decide whether the key is kept.
+    [keys] This connection isn't yours alone, so its settings decide whether the keys are kept.
+   *[password] This connection isn't yours alone, so its settings decide whether the password is kept.
+}
+netagent-no-keyring = { $what ->
+    [key] No keyring is running, so this key can't be remembered.
+    [keys] No keyring is running, so these keys can't be remembered.
+   *[password] No keyring is running, so this password can't be remembered.
+}
 netagent-caps = Caps Lock is on.
 netagent-psk-rule = A WPA key is 8 to 63 characters, or 64 hexadecimal digits.
 netagent-connect = &Connect
+
+## WireGuard box
+# $what is "private" when only the private key is asked, "preshared" when only one peer's
+# preshared key is, else "keys"; the same in netagent-wg-again.
+netagent-wg-intro = { $what ->
+    [private] The WireGuard connection "{ $network }" needs its private key.
+    [preshared] The WireGuard connection "{ $network }" needs the preshared key below.
+   *[keys] The WireGuard connection "{ $network }" needs the keys below.
+}
+netagent-wg-again = { $what ->
+    [private] The private key for the WireGuard connection "{ $network }" was not accepted. Type it again.
+    [preshared] The preshared key for the WireGuard connection "{ $network }" was not accepted. Type it again.
+   *[keys] The keys for the WireGuard connection "{ $network }" were not accepted. Type them again.
+}
+netagent-wg-private = &Private key:
+# $peer is the start of the peer's public key.
+netagent-wg-preshared = Preshared key for peer { $peer }…:
+netagent-wg-rule = A WireGuard key is 44 characters of base64 ending in "=".
 
 ## Balloon
 netagent-timed-out = The request for the password of { $network } timed out.

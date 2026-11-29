@@ -50,9 +50,15 @@ pub fn keep_cue() -> String {
     tr!("vpn-keep-key-cue")
 }
 
-/// The cue of a greyed secret field whose flags leave the secret to a secret agent.
+/// The cue of a greyed OpenVPN secret field whose flags leave the secret to a secret agent.
 pub fn agent_cue() -> String {
     tr!("vpn-agent-cue")
+}
+
+/// The cue of a WireGuard key field whose flags leave the key to reprise-netagent: greyed when it
+/// is asked at each connect, open to replace the one the keyring keeps.
+pub fn asked_cue() -> String {
+    tr!("vpn-asked-cue")
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -197,9 +203,9 @@ fn iface_page(cfg: &wg::Config) -> Form {
         ),
     ]);
     if cfg.key_flags != 0 {
-        set_cue(&mut f, "key", &agent_cue());
-        f.set_enabled("key", false);
-        f.set_enabled("generate", false);
+        set_cue(&mut f, "key", &asked_cue());
+        f.set_enabled("key", wg::typed(cfg.key_flags));
+        f.set_enabled("generate", wg::typed(cfg.key_flags));
     } else if cfg.stored_key {
         set_cue(&mut f, "key", &keep_cue());
     }
@@ -382,7 +388,7 @@ impl WgSheet {
         set_field(f, "pk", &peer.public_key);
         set_field(f, "psk", &peer.preshared_key);
         let cue = if peer.psk_flags != 0 {
-            agent_cue()
+            asked_cue()
         } else if peer.stored_psk {
             keep_cue()
         } else {
@@ -399,7 +405,7 @@ impl WgSheet {
         for id in PEER_FIELDS {
             f.set_enabled(id, live);
         }
-        f.set_enabled("psk", live && peer.psk_flags == 0);
+        f.set_enabled("psk", live && wg::typed(peer.psk_flags));
         f.set_enabled("remove", live);
     }
 
@@ -1381,20 +1387,40 @@ mod tests {
     }
 
     #[test]
-    fn keys_left_to_an_agent_are_greyed_and_say_reprise_cant_ask() {
+    fn keys_asked_at_each_connect_are_greyed_and_say_they_are_asked() {
         let mut c = cfg();
         c.key_flags = 2;
-        c.peers[0].psk_flags = 1;
+        c.peers[0].psk_flags = 2;
         let mut s = WgSheet::new(&c, Some("/Settings/4".into()));
         let f = &s.sheet.pages[TAB_IFACE];
-        assert_eq!(cue_of(f, "key"), agent_cue());
+        assert_eq!(cue_of(f, "key"), asked_cue());
         assert!(!live(f, "key") && !live(f, "generate"));
         let p = &s.sheet.pages[TAB_PEERS];
-        assert_eq!(cue_of(p, "psk"), agent_cue());
+        assert_eq!(cue_of(p, "psk"), asked_cue());
         assert!(!live(p, "psk"));
         s.take_peer_fields();
         assert_eq!(s.config().key_flags, 2);
-        assert_eq!(s.config().peers[0].psk_flags, 1);
+        assert_eq!(s.config().peers[0].psk_flags, 2);
+    }
+
+    #[test]
+    fn keys_the_keyring_keeps_can_be_typed_again_and_keep_flags_1() {
+        let mut c = cfg();
+        c.private_key = Psk::new("");
+        c.key_flags = 1;
+        c.peers[0].psk_flags = 1;
+        let mut s = WgSheet::new(&c, Some("/Settings/4".into()));
+        let f = &s.sheet.pages[TAB_IFACE];
+        assert_eq!(cue_of(f, "key"), asked_cue());
+        assert!(live(f, "key") && live(f, "generate"));
+        assert!(live(&s.sheet.pages[TAB_PEERS], "psk"));
+        set_field(&mut s.sheet.pages[TAB_IFACE], "key", KEY_A);
+        set_field(&mut s.sheet.pages[TAB_PEERS], "psk", KEY_B);
+        s.take_peer_fields();
+        let out = s.config();
+        assert_eq!((out.key_flags, out.peers[0].psk_flags), (1, 1));
+        assert_eq!(&*out.private_key, KEY_A);
+        assert_eq!(&*out.peers[0].preshared_key, KEY_B);
     }
 
     #[test]

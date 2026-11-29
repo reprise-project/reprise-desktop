@@ -3,15 +3,17 @@
 //! without an administrator. Unchecking makes the secret NOT_SAVED; checking stores the typed
 //! secret and makes it AGENT_OWNED. The profile's update carries no secret, so NetworkManager
 //! keeps every other secret of the profile. Any other profile keeps its flags, and the row is
-//! greyed with the profile's own state.
+//! greyed with the profile's own state. A box asking several keys (WireGuard's) has one row, and
+//! its flip writes every asked key's flags.
 
 use std::collections::HashMap;
 
 use reprise_network::rules;
 use reprisekit::tr;
-use zbus::OwnedVariant;
+use zbus::{OwnedVariant, Variant};
 
-use crate::need::Secret;
+use crate::need::Asked;
+use crate::wireguard::{self, Field};
 
 /// Why the row is greyed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,6 +58,16 @@ pub fn in_keyring(flags: u32) -> bool {
     flags == rules::AGENT_OWNED || flags & rules::NOT_SAVED != 0
 }
 
+/// The flags one row stands for, for the box's secrets with `flags`: NOT_SAVED when any is never
+/// saved, else AGENT_OWNED when any is kept, else the first's.
+pub fn shown(flags: &[u32]) -> u32 {
+    let find = |p: &dyn Fn(u32) -> bool| flags.iter().copied().find(|f| p(*f));
+    find(&|f| f & rules::NOT_SAVED != 0)
+        .or_else(|| find(&|f| f == rules::AGENT_OWNED))
+        .or(flags.first().copied())
+        .unwrap_or(0)
+}
+
 /// The row for a secret with `flags` on a profile this user alone owns or not, with a Secret
 /// Service running or not.
 pub fn row(flags: u32, owned: bool, keyring: bool) -> Row {
@@ -85,29 +97,107 @@ pub fn plan(flags: u32, row: Row, remember: bool) -> Plan {
     }
 }
 
-/// The note under a greyed row.
-pub fn note(greyed: Greyed) -> String {
+/// The `$what` of the row's messages in a box asking `fields` keys ([`PASSWORD`] in the Wi-Fi
+/// box).
+pub fn keys(fields: usize) -> &'static str {
+    if fields == 1 { "key" } else { "keys" }
+}
+
+pub const PASSWORD: &str = "password";
+
+/// The note under a greyed row; `what` is [`PASSWORD`] or [`keys`].
+pub fn note(greyed: Greyed, what: &str) -> String {
     match greyed {
-        Greyed::Shared => tr!("netagent-shared"),
-        Greyed::NoKeyring => tr!("netagent-no-keyring"),
+        Greyed::Shared => tr!("netagent-shared", what = what),
+        Greyed::NoKeyring => tr!("netagent-no-keyring", what = what),
     }
 }
 
 /// A profile as `GetSettings` returns it and `Update2` takes it.
 pub type Profile = HashMap<String, HashMap<String, OwnedVariant>>;
 
-/// `profile` with `secret`'s flags in `setting` set to `flags` and no value for it.
-/// NetworkManager merges the profile's secrets back only into an update that carries none.
-pub fn updated(mut profile: Profile, setting: &str, secret: Secret, flags: u32) -> Profile {
+type Peer = HashMap<String, OwnedVariant>;
+
+fn peers(group: &HashMap<String, OwnedVariant>) -> Option<Vec<Peer>> {
+    Vec::<Peer>::try_from(group.get(wireguard::PEERS)?.clone()).ok()
+}
+
+fn public_key(peer: &Peer) -> Option<String> {
+    String::try_from(peer.get("public-key")?.clone()).ok()
+}
+
+/// `profile` with the flags of each `asked` secret in `setting` set to `flags` and no value for
+/// it. NetworkManager merges the profile's secrets back only into an update that carries none.
+/// A peer's flags sit in its entry of `peers`, found by public key; the update replaces the list
+/// whole, so every other peer goes back as read, and None when the list can't be read.
+pub fn updated(mut profile: Profile, setting: &str, asked: &Asked, flags: u32) -> Option<Profile> {
     let group = profile.entry(setting.to_owned()).or_default();
-    group.insert(secret.flags_key().to_owned(), OwnedVariant::from(flags));
-    group.remove(secret.key());
-    profile
+    let fields = match asked {
+        Asked::One(secret) => {
+            group.insert(secret.flags_key().to_owned(), OwnedVariant::from(flags));
+            group.remove(secret.key());
+            return Some(profile);
+        }
+        Asked::WireGuard(fields) => fields,
+    };
+    let mut publics = Vec::new();
+    for field in fields {
+        match field {
+            Field::Private => {
+                group.insert(
+                    wireguard::PRIVATE_FLAGS.to_owned(),
+                    OwnedVariant::from(flags),
+                );
+                group.remove(wireguard::PRIVATE);
+            }
+            Field::Preshared(public) => publics.push(public.as_str()),
+        }
+    }
+    if publics.is_empty() {
+        return Some(profile);
+    }
+    let mut list = peers(group)?;
+    for peer in &mut list {
+        if public_key(peer).is_some_and(|p| publics.contains(&p.as_str())) {
+            peer.insert("preshared-key-flags".into(), OwnedVariant::from(flags));
+            peer.remove("preshared-key");
+        }
+    }
+    let list = OwnedVariant::try_from(Variant::from(list)).ok()?;
+    group.insert(wireguard::PEERS.to_owned(), list);
+    Some(profile)
+}
+
+/// The flags of each `asked` secret of `setting` in `profile`, in order; 0 when unset.
+pub fn flags(profile: &Profile, setting: &str, asked: &Asked) -> Vec<u32> {
+    let Some(group) = profile.get(setting) else {
+        return asked.keys().iter().map(|_| 0).collect();
+    };
+    let uint = |g: &HashMap<String, OwnedVariant>, key: &str| {
+        (g.get(key))
+            .and_then(|f| u32::try_from(f).ok())
+            .unwrap_or(0)
+    };
+    match asked {
+        Asked::One(secret) => vec![uint(group, secret.flags_key())],
+        Asked::WireGuard(fields) => {
+            let list = peers(group).unwrap_or_default();
+            (fields.iter())
+                .map(|field| match field {
+                    Field::Private => uint(group, wireguard::PRIVATE_FLAGS),
+                    Field::Preshared(public) => (list.iter())
+                        .find(|p| public_key(p).as_deref() == Some(public))
+                        .map_or(0, |p| uint(p, "preshared-key-flags")),
+                })
+                .collect()
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::need::Secret;
     use rules::{AGENT_OWNED, NOT_SAVED};
     use zbus::Variant;
 
@@ -212,7 +302,7 @@ mod tests {
                 .unwrap()
                 .insert("psk-flags".into(), OwnedVariant::from(flags));
             assert_eq!(
-                updated(had, WIFI, Secret::Psk, flags),
+                updated(had, WIFI, &Asked::One(Secret::Psk), flags).unwrap(),
                 want,
                 "flags {flags}"
             );
@@ -222,11 +312,72 @@ mod tests {
             index: 2,
             kind: crate::need::WepKind::Key,
         };
-        let on = updated(profile(), WIFI, wep, AGENT_OWNED);
+        let on = updated(profile(), WIFI, &Asked::One(wep), AGENT_OWNED).unwrap();
         assert_eq!(
             u32::try_from(&on[WIFI]["wep-key-flags"]).unwrap(),
             AGENT_OWNED
         );
         assert!(!on[WIFI].contains_key("wep-key2"));
+    }
+
+    const PEER_A: &str = "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=";
+    const PEER_B: &str = "HIgo9xNzJMWLKASShiTqIybxZ0U3wGLiUeJ1PKf8ykw=";
+
+    fn variant(v: Variant<'_>) -> OwnedVariant {
+        OwnedVariant::try_from(v).unwrap()
+    }
+
+    fn peer(public: &str, flags: u32) -> Peer {
+        HashMap::from([
+            ("public-key".to_owned(), variant(Variant::from(public))),
+            (
+                "endpoint".to_owned(),
+                variant(Variant::from("192.0.2.1:51820")),
+            ),
+            ("preshared-key-flags".to_owned(), OwnedVariant::from(flags)),
+        ])
+    }
+
+    #[test]
+    fn a_wireguard_update_flips_the_private_key_and_each_asked_peer_alone() {
+        let wg = wireguard::SETTING;
+        let group = HashMap::from([
+            (
+                "private-key-flags".to_owned(),
+                OwnedVariant::from(NOT_SAVED),
+            ),
+            (
+                "peers".to_owned(),
+                variant(Variant::from(vec![
+                    peer(PEER_A, NOT_SAVED),
+                    peer(PEER_B, 0),
+                ])),
+            ),
+        ]);
+        let had = HashMap::from([(wg.to_owned(), group)]);
+        let asked = Asked::WireGuard(vec![Field::Private, Field::Preshared(PEER_A.into())]);
+        assert_eq!(flags(&had, wg, &asked), [NOT_SAVED, NOT_SAVED]);
+        let on = updated(had, wg, &asked, AGENT_OWNED).unwrap();
+        assert_eq!(flags(&on, wg, &asked), [AGENT_OWNED, AGENT_OWNED]);
+        let list = peers(&on[wg]).unwrap();
+        assert_eq!(list.len(), 2, "every peer goes back");
+        assert_eq!(list[1], peer(PEER_B, 0), "the peer not asked is as read");
+        assert!(list[0].contains_key("endpoint"));
+    }
+
+    #[test]
+    fn a_peer_list_that_does_not_convert_refuses_the_update() {
+        let wg = wireguard::SETTING;
+        let group = HashMap::from([("peers".to_owned(), variant(Variant::from("peers")))]);
+        let had = HashMap::from([(wg.to_owned(), group)]);
+        let asked = Asked::WireGuard(vec![Field::Private, Field::Preshared(PEER_A.into())]);
+        assert_eq!(updated(had.clone(), wg, &asked, AGENT_OWNED), None);
+        let private = Asked::WireGuard(vec![Field::Private]);
+        let on = updated(had, wg, &private, AGENT_OWNED).expect("no peer is asked");
+        assert_eq!(
+            on[wg]["peers"],
+            variant(Variant::from("peers")),
+            "peers as read"
+        );
     }
 }

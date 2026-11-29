@@ -1033,9 +1033,9 @@ pub fn plugin_update(
 
 /// Secret flags agent-owned (0x1) and not saved (0x2): NetworkManager asks a secret agent for
 /// the secret each time it connects. The network program never writes such a secret into a
-/// profile. reprise-netagent asks for a Wi-Fi key or an 802.1X password; a join that needs one is
-/// refused while the agent can't open a box in this session. A VPN or WireGuard profile that needs
-/// one is refused ([`needs_agent`]).
+/// profile. reprise-netagent asks for a Wi-Fi key, an 802.1X password and WireGuard keys; a
+/// connect that needs one is refused while the agent can't open a box in this session. A VPN
+/// profile that needs one is refused ([`needs_agent`]).
 pub const AGENT_FLAGS: u32 = crate::rules::AGENT_FLAGS;
 
 /// The message for a VPN whose password or key [`AGENT_FLAGS`] leave to a secret agent.
@@ -1048,6 +1048,12 @@ pub fn vpn_needs_agent() -> String {
 pub fn wifi_secret_unasked(password: bool) -> String {
     let secret = if password { "password" } else { "key" };
     tr!("wifi-secret-unasked", secret = secret)
+}
+
+/// The message for a WireGuard connection whose keys [`AGENT_FLAGS`] leave to a secret agent
+/// while this session's agent can't ask for them.
+pub fn wireguard_key_unasked() -> String {
+    tr!("wireguard-key-unasked")
 }
 
 /// `flags` when they leave their secret to a secret agent, else 0.
@@ -1096,11 +1102,10 @@ pub fn agent_login(dot1x: &Props) -> bool {
 }
 
 /// Whether connecting the saved profile `s` (`GetSettings`) takes a secret its flags leave to a
-/// secret agent that Reprise has none for: an OpenVPN password or a WireGuard key. A Wi-Fi key
-/// and an 802.1X password are reprise-netagent's. An OpenVPN key's password is left out: the
-/// plugin asks for one only when the key file is encrypted.
+/// secret agent that Reprise has none for: an OpenVPN password. Wi-Fi and WireGuard keys and an
+/// 802.1X password are reprise-netagent's. An OpenVPN key's password is left out: the plugin asks
+/// for one only when the key file is encrypted.
 pub fn needs_agent(s: &HashMap<String, Props>) -> bool {
-    let asked = |g: &Props, key: &str| agent_flags(uint(g, key)) != 0;
     let conn = s.get("connection");
     match conn.map(|c| text(c, "type")).as_deref() {
         Some("vpn") => {
@@ -1118,14 +1123,43 @@ pub fn needs_agent(s: &HashMap<String, Props>) -> bool {
                 .collect();
             crate::ovpn::from_data("", &data).needs_agent()
         }
-        Some("wireguard") => s.get("wireguard").is_some_and(|wg| {
-            asked(wg, "private-key-flags")
-                || dicts(wg, "peers")
-                    .iter()
-                    .any(|p| asked(p, "preshared-key-flags"))
-        }),
         _ => false,
     }
+}
+
+/// How many of a WireGuard profile's required keys are never saved, so the box asks them on every
+/// connect.
+pub fn wireguard_unsaved_keys(s: &HashMap<String, Props>) -> usize {
+    use crate::rules::{NOT_REQUIRED, NOT_SAVED};
+    let typed = |g: &Props, key: &str| uint(g, key) & (NOT_SAVED | NOT_REQUIRED) == NOT_SAVED;
+    s.get("wireguard").map_or(0, |wg| {
+        usize::from(typed(wg, "private-key-flags"))
+            + (dicts(wg, "peers").iter())
+                .filter(|p| typed(p, "preshared-key-flags"))
+                .count()
+    })
+}
+
+/// The message for a WireGuard connection asking `count` keys on every connect, more than the
+/// box holds.
+pub fn wireguard_too_many_keys(count: usize) -> String {
+    tr!(
+        "wireguard-too-many-keys",
+        count = count,
+        max = crate::rules::BOX_KEYS_MAX
+    )
+}
+
+/// Whether a WireGuard profile's settings leave its private key or a peer's preshared key to a
+/// secret agent.
+pub fn wireguard_agent_key(s: &HashMap<String, Props>) -> bool {
+    let asked = |g: &Props, key: &str| agent_flags(uint(g, key)) != 0;
+    s.get("wireguard").is_some_and(|wg| {
+        asked(wg, "private-key-flags")
+            || dicts(wg, "peers")
+                .iter()
+                .any(|p| asked(p, "preshared-key-flags"))
+    })
 }
 
 /// What `Cmd::Connect` should do about the profile, decided before any
@@ -1734,9 +1768,16 @@ mod tests {
             ));
             s
         };
-        assert!(!needs_agent(&wireguard(0, 4)));
-        assert!(needs_agent(&wireguard(1, 4)));
-        assert!(needs_agent(&wireguard(0, 2)));
+        assert!(!needs_agent(&wireguard(1, 2)), "reprise-netagent asks");
+        assert!(!wireguard_agent_key(&wireguard(0, 4)));
+        assert!(wireguard_agent_key(&wireguard(1, 4)));
+        assert!(wireguard_agent_key(&wireguard(0, 2)));
+        assert_eq!(wireguard_unsaved_keys(&wireguard(2, 2)), 2);
+        assert_eq!(
+            wireguard_unsaved_keys(&wireguard(1, 6)),
+            0,
+            "kept or not required"
+        );
     }
 
     #[test]

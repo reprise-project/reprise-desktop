@@ -58,6 +58,7 @@ use crate::keyring::{self, Slot};
 use crate::model::{self, Answer, Ask, Expected, Facts, Id, Key, Refusal, View};
 use crate::need;
 use crate::remember;
+use crate::wireguard;
 
 pub const PATH: &str = "/org/freedesktop/NetworkManager/SecretAgent";
 const NM: &str = "org.freedesktop.NetworkManager";
@@ -143,13 +144,14 @@ impl From<Refusal> for Error {
     }
 }
 
-/// A `GetSecrets` reply: the asked secret of one setting and those carried back beside it
-/// ([`need::carried`]), serialised straight from their `Zeroizing`.
+/// A `GetSecrets` reply: secrets of one setting by their keyring keys
+/// ([`need::Asked::keys`]), the asked ones and those carried back ([`need::carried`]),
+/// serialised straight from their `Zeroizing`. WireGuard's preshared keys go back in `peers`,
+/// each beside its peer's `public-key`.
 pub struct Secrets {
     setting: String,
-    key: &'static str,
-    value: Zeroizing<String>,
-    carried: Vec<(&'static str, need::Carried)>,
+    values: Vec<(String, Zeroizing<String>)>,
+    carried: Vec<(String, need::Carried)>,
 }
 
 impl Type for Secrets {
@@ -168,13 +170,30 @@ struct SecretGroup<'a>(&'a Secrets);
 
 impl Serialize for SecretGroup<'_> {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        let mut group = s.serialize_map(Some(1 + self.0.carried.len()))?;
-        group.serialize_entry(self.0.key, &Variant::from(self.0.value.as_str()))?;
-        for (key, value) in &self.0.carried {
-            match value {
-                need::Carried::Text(v) => group.serialize_entry(key, &Variant::from(v.as_str()))?,
-                need::Carried::Bytes(b) => group.serialize_entry(key, &Variant::from(&b[..]))?,
+        let wireguard = self.0.setting == wireguard::SETTING;
+        let asked = (self.0.values.iter()).map(|(k, v)| (k, Variant::from(v.as_str())));
+        let carried = self.0.carried.iter().map(|(k, v)| match v {
+            need::Carried::Text(v) => (k, Variant::from(v.as_str())),
+            need::Carried::Bytes(b) => (k, Variant::from(&b[..])),
+        });
+        let mut peers: Vec<HashMap<&str, Variant<'_>>> = Vec::new();
+        let mut plain = Vec::new();
+        for (key, value) in asked.chain(carried) {
+            match wireguard.then(|| wireguard::peer_of(key)).flatten() {
+                Some(public) => peers.push(HashMap::from([
+                    ("public-key", Variant::from(public)),
+                    ("preshared-key", value),
+                ])),
+                None => plain.push((key.as_str(), value)),
             }
+        }
+        let peers = (!peers.is_empty()).then(|| Variant::from(peers));
+        let mut group = s.serialize_map(Some(plain.len() + usize::from(peers.is_some())))?;
+        for (key, value) in &plain {
+            group.serialize_entry(key, value)?;
+        }
+        if let Some(peers) = &peers {
+            group.serialize_entry(wireguard::PEERS, peers)?;
         }
         group.end()
     }
@@ -825,6 +844,29 @@ struct Agent {
     answered: Answered,
 }
 
+/// The reply for `setting`: each of its keys `names` with its value from the keyring (`found`,
+/// in order) or the box (`typed`, by index), then the `carried` ones; a key with neither is left
+/// out.
+fn reply(
+    setting: String,
+    names: &[String],
+    mut found: Vec<Option<Zeroizing<String>>>,
+    typed: Vec<(usize, Zeroizing<String>)>,
+    carried: Vec<(String, need::Carried)>,
+) -> Secrets {
+    for (i, value) in typed {
+        found[i] = Some(value);
+    }
+    let values = (names.iter().zip(found))
+        .filter_map(|(name, value)| Some((name.clone(), value?)))
+        .collect();
+    Secrets {
+        setting,
+        values,
+        carried,
+    }
+}
+
 /// The reply at [`DEADLINE`], with the balloon saying the box for `network` closed.
 fn late(network: String, wired: bool) -> Error {
     blocking::unblock(move || timed_out(&network, wired)).detach();
@@ -846,7 +888,8 @@ async fn lost(expected: &Shared, may: impl Fn(&Expected, Instant) -> bool) {
 }
 
 impl Agent {
-    /// The answer to a request NetworkManager sent and the dict passed.
+    /// The answer to a request NetworkManager sent and the dict passed. The keys the agent keeps
+    /// are read from the keyring first; a box asks for the rest, and its reply carries both.
     async fn answer(
         &self,
         hdr: &Header<'_>,
@@ -855,16 +898,19 @@ impl Agent {
         flags: u32,
         hints: &[String],
     ) -> Result<Secrets, Error> {
-        let secret =
-            need::wanted(&settings, &key.setting, flags, hints).ok_or(Refusal::NothingAsked)?;
+        let asked =
+            need::asked(&settings, &key.setting, flags, hints).ok_or(Refusal::NothingAsked)?;
         let uuid = settings.text("connection", "uuid").to_owned();
         let network = match settings.text("connection", "id") {
             "" => &uuid,
             id => id,
         }
         .to_owned();
-        let secret_flags = settings.uint(&key.setting, secret.flags_key());
-        let kept = !uuid.is_empty() && secret_flags == rules::AGENT_OWNED;
+        let names = asked.keys();
+        let own_flags = asked.flags(&settings, &key.setting);
+        let kept: Vec<bool> = (own_flags.iter())
+            .map(|f| !uuid.is_empty() && *f == rules::AGENT_OWNED)
+            .collect();
         let owned = !uuid.is_empty()
             && (self.user.as_deref()).is_some_and(|me| {
                 remember::owned_by(settings.list("connection", "permissions"), me)
@@ -874,7 +920,7 @@ impl Agent {
             "802-3-ethernet" | "macsec"
         );
         let window = answered::window(&settings);
-        let carried = need::carried(&settings, &key.setting, &[secret.key()], flags);
+        let carried = need::carried(&settings, &key.setting, &names, flags);
         drop(settings);
         let start = Instant::now();
         let end = start + DEADLINE;
@@ -882,27 +928,36 @@ impl Agent {
             .owner
             .watch(hdr, Some(key.clone()))
             .ok_or_else(withdrawn)?;
-        let slot = Slot::new(&key.setting, secret.key());
+        let slots: Vec<Slot> = names.iter().map(|n| Slot::new(&key.setting, n)).collect();
         // REQUEST_NEW refuses a key password too: one NetworkManager doesn't check on the key
         // reaches the supplicant, and its failure comes back as REQUEST_NEW.
         let refused = flags & rules::REQUEST_NEW != 0;
         // Only a kept secret a box may ask for again counts its repeats: an autoconnect or a
         // flags-0 read still gets the keyring's answer, and a never-saved one no "not accepted".
-        let counts = kept && model::interactive(flags).is_ok();
-        let repeated = counts && self.answered.repeated(&uuid, &slot, start);
+        let interactive = model::interactive(flags).is_ok();
+        let counts: Vec<bool> = kept.iter().map(|k| *k && interactive).collect();
+        // Every counted slot is read, so each repeat counts once.
+        let repeated = (slots.iter().zip(&counts))
+            .filter(|(slot, c)| **c && self.answered.repeated(&uuid, slot, start))
+            .count()
+            > 0;
         if repeated {
             log::info!("{uuid} {}: asked again, so refused", key.setting);
         }
+        let note = |i: usize| {
+            if counts[i] {
+                self.answered.note(&uuid, &slots[i], Instant::now(), window);
+            }
+        };
+        let mut found: Vec<Option<Zeroizing<String>>> = slots.iter().map(|_| None).collect();
         // Whether a Secret Service answered the lookup, when one ran.
         let mut service = None;
-        if kept && !refused && !repeated {
+        if kept.contains(&true) && !refused && !repeated {
             let (may, expects) = {
                 let e = lock(&self.expected);
                 (e.may_prompt(&uuid, start), e.expects(&uuid, start))
             };
-            let unlock = model::interactive(flags).is_ok()
-                && may
-                && (expects || !self.expected_elsewhere(&uuid).await);
+            let unlock = interactive && may && (expects || !self.expected_elsewhere(&uuid).await);
             let due = start + LOOKUP_MAX;
             // The prompt ends one call before the lookup is due, so its Dismiss fits.
             let prompt_end = due - secrets::CALL;
@@ -914,23 +969,31 @@ impl Agent {
                 futures_lite::future::or(watch.ended(), futures_lite::future::or(deadline, lost))
                     .await;
             });
-            let found = keyring::lookup(&self.session, &uuid, &slot, unlock.then_some(stop), due);
-            let found = found.await;
-            service = Some(found.service);
+            let kept_slots: Vec<Slot> = (slots.iter().zip(&kept))
+                .filter(|(_, k)| **k)
+                .map(|(s, _)| s.clone())
+                .collect();
+            let prompt = unlock.then_some(stop);
+            let lookup = keyring::lookup(&self.session, &uuid, &kept_slots, prompt, due).await;
+            service = Some(lookup.service);
             if !watch.live() {
                 return Err(withdrawn());
             }
-            if let Some(value) = found.value.filter(|v| secret.valid(v)) {
-                log::info!("{uuid} {}: from the keyring", key.setting);
-                if counts {
-                    self.answered.note(&uuid, &slot, Instant::now(), window);
+            let mut read = lookup.values.into_iter();
+            for (value, k) in found.iter_mut().zip(&kept) {
+                if *k {
+                    *value = read.next().flatten().filter(|v| asked.valid(v));
                 }
-                return Ok(Secrets {
-                    setting: key.setting,
-                    key: secret.key(),
-                    value,
-                    carried,
-                });
+            }
+            let all = found.iter().all(Option::is_some);
+            // A read that may ask nobody gets what the keyring holds. A request that may ask the
+            // user gets all or none, as a partial reply ends NetworkManager's search for an agent
+            // that asks the rest.
+            let nobody = flags & rules::ALLOW_INTERACTION == 0;
+            if all || (nobody && found.iter().any(Option::is_some)) {
+                log::info!("{uuid} {}: from the keyring", key.setting);
+                (0..slots.len()).for_each(note);
+                return Ok(reply(key.setting, &names, found, Vec::new(), carried));
             }
             if unlock
                 && (lock(&self.expected).facts)
@@ -943,19 +1006,29 @@ impl Agent {
         }
         let expected = !uuid.is_empty() && lock(&self.expected).request(&uuid, Instant::now());
         model::interactive(flags)?;
+        let missing: Vec<usize> = (0..names.len()).filter(|i| found[*i].is_none()).collect();
+        if missing.len() > wireguard::FIELDS_MAX {
+            return Err(Refusal::TooManyKeys.into());
+        }
+        let boxed = asked.only(&missing);
         // A box asked again within an activation starts from a flip still waiting on it.
-        let shown_flags = (!uuid.is_empty())
-            .then(|| self.flips.pending(&uuid, &slot))
-            .flatten()
-            .unwrap_or(secret_flags);
+        let shown_flags: Vec<u32> = (missing.iter())
+            .map(|&i| {
+                (!uuid.is_empty())
+                    .then(|| self.flips.pending(&uuid, &slots[i]))
+                    .flatten()
+                    .unwrap_or(own_flags[i])
+            })
+            .collect();
+        let row_flags = remember::shown(&shown_flags);
         let probe = async || {
-            let keyring = remember::in_keyring(shown_flags)
+            let keyring = remember::in_keyring(row_flags)
                 && !uuid.is_empty()
                 && match service {
                     Some(up) => up,
                     None => keyring::available(&self.session).await,
                 };
-            remember::row(shown_flags, owned, keyring)
+            remember::row(row_flags, owned, keyring)
         };
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let setting = key.setting.clone();
@@ -966,7 +1039,7 @@ impl Agent {
             expected,
             uuid: uuid.clone(),
             network: network.clone(),
-            secret,
+            asked: boxed.clone(),
             again: refused || repeated,
             wps: flags & rules::WPS_PBC_ACTIVE != 0,
             wired,
@@ -1000,102 +1073,126 @@ impl Agent {
         };
         let left = end.saturating_duration_since(Instant::now());
         let answer = reprisebus::within(left, async { Ok(wait.recv().await) }).await;
-        match answer {
-            Ok(Ok(Answer::Secret { value, remember })) => {
-                let plan = remember::plan(shown_flags, row, remember);
-                // A cancel that comes after this can't be told from one after the reply.
-                if counts {
-                    self.answered.note(&uuid, &slot, Instant::now(), window);
-                }
-                if (plan.store || plan.flags.is_some()) && watch.live() {
-                    let typed = Typed {
-                        uuid: &uuid,
-                        network: &network,
-                        path: &path,
-                        secret,
-                    };
-                    self.remember_later(hdr, typed, slot, value.clone(), plan);
-                }
-                Ok(Secrets {
-                    setting,
-                    key: secret.key(),
-                    value,
-                    carried,
-                })
+        let (typed, remember) = match answer {
+            Ok(Ok(Answer::Secrets { values, remember })) => (values, remember),
+            Ok(Ok(Answer::UserCanceled)) => {
+                return Err(Error::UserCanceled("cancelled in the box".into()));
             }
-            Ok(Ok(Answer::UserCanceled)) => Err(Error::UserCanceled("cancelled in the box".into())),
-            Ok(Ok(Answer::Locked)) => Err(Error::UserCanceled(Refusal::Locked.to_string())),
-            Ok(Ok(Answer::NoSecrets(r))) => Err(r.into()),
-            Ok(Ok(Answer::AgentCanceled) | Err(_)) => Err(withdrawn()),
+            Ok(Ok(Answer::Locked)) => {
+                return Err(Error::UserCanceled(Refusal::Locked.to_string()));
+            }
+            Ok(Ok(Answer::NoSecrets(r))) => return Err(r.into()),
+            Ok(Ok(Answer::AgentCanceled) | Err(_)) => return Err(withdrawn()),
             Err(_) => {
                 self.poster.post(Msg::Expired(id));
-                Err(late(network, wired))
+                return Err(late(network, wired));
             }
+        };
+        if typed.len() != missing.len() {
+            return Err(Error::Failed("the box answered another set of keys".into()));
         }
+        (0..slots.len()).for_each(note);
+        let plans: Vec<remember::Plan> = (shown_flags.iter())
+            .map(|f| remember::plan(*f, row, remember))
+            .collect();
+        // One row flips every key of the box alike.
+        let flip = plans.first().and_then(|p| p.flags);
+        let stores: Vec<(usize, Zeroizing<String>)> = (plans.iter().zip(&typed).enumerate())
+            .filter(|(_, (p, _))| p.store)
+            .map(|(j, (_, v))| (j, v.clone()))
+            .collect();
+        // A cancel that comes after this can't be told from one after the reply.
+        if (!stores.is_empty() || flip.is_some()) && watch.live() {
+            let slots = missing.iter().map(|&i| slots[i].clone()).collect();
+            let typed = Typed {
+                uuid: &uuid,
+                network: &network,
+                path: &path,
+                asked: boxed,
+                slots,
+            };
+            self.remember_later(hdr, typed, stores, flip);
+        }
+        Ok(reply(
+            setting,
+            &names,
+            found,
+            missing.into_iter().zip(typed).collect(),
+            carried,
+        ))
     }
 
-    /// Carries out `plan` for the key `typed`, while the reply goes back: stores it at `slot` in
-    /// the uuid's turn, then writes the flags the Remember row chose ([`reflag`]) once the
-    /// activation has left activating ([`settled`]), unless a later box's flip superseded it
-    /// ([`Flips`]). A flip to kept is written only after a store and an ACTIVATED; otherwise the
-    /// key just stored is deleted while the profile doesn't keep it. The keyring's prompt shows
-    /// only if the session may show it as the box is answered ([`Expected::may_prompt`]), and
-    /// ends once nobody sees the session unlocked ([`Expected::may_box`]), at [`DEADLINE`], or
-    /// when NetworkManager's name changes owner.
+    /// Carries out the Remember row for the keys `typed`, while the reply goes back: stores the
+    /// values `stores` (by index into `typed.slots`) in the uuid's turn, then writes the flags
+    /// `flip` the row chose ([`reflag`]) once the activation has left activating ([`settled`]),
+    /// unless a later box's flip superseded it ([`Flips`]). A flip to kept is written only after
+    /// every key is stored and an ACTIVATED; otherwise the keys just stored are deleted while the
+    /// profile doesn't keep them. The keyring's prompt shows only if the session may show it as
+    /// the box is answered ([`Expected::may_prompt`]), and ends once nobody sees the session
+    /// unlocked ([`Expected::may_box`]), at [`DEADLINE`], or when NetworkManager's name changes
+    /// owner.
     fn remember_later(
         &self,
         hdr: &Header<'_>,
         typed: Typed<'_>,
-        slot: Slot,
-        value: Zeroizing<String>,
-        plan: remember::Plan,
+        stores: Vec<(usize, Zeroizing<String>)>,
+        flip: Option<u32>,
     ) {
         let Some(watch) = self.owner.watch(hdr, None) else {
             return;
         };
         let uuid = typed.uuid;
         let prompts = lock(&self.expected).may_prompt(uuid, Instant::now());
-        let turn = plan.store.then(|| self.turns.take(uuid));
-        let flip = plan
-            .flags
-            .map(|flags| (flags, self.flips.start(uuid, &slot, flags)));
+        let turn = (!stores.is_empty()).then(|| self.turns.take(uuid));
+        let flip = flip.map(|flags| {
+            let generations: Vec<u64> = (typed.slots.iter())
+                .map(|slot| self.flips.start(uuid, slot, flags))
+                .collect();
+            (flags, generations)
+        });
         let (conn, system) = (self.session.clone(), self.system.clone());
         let (expected, turns) = (self.expected.clone(), self.turns.clone());
         let flips = self.flips.clone();
         let (uuid, network) = (uuid.to_owned(), typed.network.to_owned());
-        let (path, secret) = (typed.path.to_owned(), typed.secret);
+        let (path, asked, slots) = (typed.path.to_owned(), typed.asked, typed.slots);
         let task = async move {
-            let mut stored = false;
+            let mut stored = Vec::new();
             if let Some(mut turn) = turn {
                 turn.wait().await;
-                let stop: Until<'_> = pin!(async {
-                    let deadline = async {
-                        async_io::Timer::after(DEADLINE).await;
-                    };
-                    let lost = lost(&expected, |e, _| e.may_box());
-                    let end = futures_lite::future::or(deadline, lost);
-                    futures_lite::future::or(watch.ended(), end).await;
-                });
-                let ids = (uuid.as_str(), network.as_str());
-                let stop = prompts.then_some(stop);
-                match keyring::store(&conn, ids, &slot, &value, stop).await {
-                    Ok(()) => {
-                        stored = true;
-                        log::info!("{uuid} {}: stored in the keyring", slot.setting)
-                    }
-                    Err(e) => {
-                        log::warn!("{uuid} {}: not stored in the keyring ({e})", slot.setting)
+                for (i, value) in stores {
+                    let slot = &slots[i];
+                    let stop: Until<'_> = pin!(async {
+                        let deadline = async {
+                            async_io::Timer::after(DEADLINE).await;
+                        };
+                        let lost = lost(&expected, |e, _| e.may_box());
+                        let end = futures_lite::future::or(deadline, lost);
+                        futures_lite::future::or(watch.ended(), end).await;
+                    });
+                    let ids = (uuid.as_str(), network.as_str());
+                    let stop = prompts.then_some(stop);
+                    match keyring::store(&conn, ids, slot, &value, stop).await {
+                        Ok(()) => {
+                            stored.push(i);
+                            log::info!("{uuid} {}: stored in the keyring", slot.setting)
+                        }
+                        Err(e) => {
+                            log::warn!("{uuid} {}: not stored in the keyring ({e})", slot.setting)
+                        }
                     }
                 }
             }
-            drop(value);
-            let Some((flags, generation)) = flip else {
+            let Some((flags, generations)) = flip else {
                 return;
             };
-            let setting = slot.setting.as_str();
+            let Some(setting) = slots.first().map(|s| s.setting.as_str()) else {
+                return;
+            };
             let keeps = flags == rules::AGENT_OWNED;
+            let current =
+                || (slots.iter().zip(&generations)).all(|(slot, g)| flips.current(&uuid, slot, *g));
             let written = async {
-                if keeps && !stored {
+                if keeps && stored.len() != slots.len() {
                     log::info!("{uuid} {setting}: flags kept, the key isn't stored");
                     return Some(false);
                 }
@@ -1104,7 +1201,7 @@ impl Agent {
                     Settled::Unknown
                 };
                 let settled = futures_lite::future::or(ended, settled(&system, &path)).await;
-                if !flips.current(&uuid, &slot, generation) {
+                if !current() {
                     log::info!("{uuid} {setting}: flags {flags} superseded by a later box");
                     return None;
                 }
@@ -1118,7 +1215,7 @@ impl Agent {
                     return Some(false);
                 }
                 // The update's SaveSecrets takes the uuid's turn: the store's turn has ended.
-                let out = reflag(&system, &path, setting, secret, flags).await;
+                let out = reflag(&system, &path, setting, &asked, flags).await;
                 match &out {
                     Ok(()) => log::info!("{uuid} {setting}: flags {flags} written"),
                     Err(e) => log::warn!("{uuid} {setting}: flags kept ({e})"),
@@ -1126,19 +1223,24 @@ impl Agent {
                 Some(out.is_ok())
             };
             let written = written.await;
-            flips.end(&uuid, &slot, generation);
-            if keeps && stored && written == Some(false) {
+            for (slot, g) in slots.iter().zip(&generations) {
+                flips.end(&uuid, slot, *g);
+            }
+            if keeps && !stored.is_empty() && written == Some(false) {
                 let mut turn = turns.take(&uuid);
                 turn.wait().await;
                 // Another flow may have made the profile keep a key meanwhile.
-                let now = flags_of(&system, &path, setting, secret).await;
-                if now == Some(rules::AGENT_OWNED) {
-                    log::info!("{uuid} {setting}: the stored key stays, the profile keeps it");
-                    return;
-                }
-                match keyring::delete(&conn, &uuid, &slot).await {
-                    Ok(()) => log::info!("{uuid} {setting}: the stored key deleted"),
-                    Err(e) => log::warn!("{uuid} {setting}: the stored key stays ({e})"),
+                let now = flags_of(&system, &path, setting, &asked).await;
+                for i in stored {
+                    let slot = &slots[i];
+                    if now.as_ref().is_some_and(|n| n[i] == rules::AGENT_OWNED) {
+                        log::info!("{uuid} {setting}: the stored key stays, the profile keeps it");
+                        continue;
+                    }
+                    match keyring::delete(&conn, &uuid, slot).await {
+                        Ok(()) => log::info!("{uuid} {setting}: the stored key deleted"),
+                        Err(e) => log::warn!("{uuid} {setting}: the stored key stays ({e})"),
+                    }
                 }
             }
         };
@@ -1146,12 +1248,14 @@ impl Agent {
     }
 }
 
-/// The profile a key was typed for: its uuid, `connection.id` and settings path, and the secret.
+/// The keys a box asked for: the profile's uuid, `connection.id` and settings path, what was
+/// asked, and each key's slot in its order.
 struct Typed<'a> {
     uuid: &'a str,
     network: &'a str,
     path: &'a str,
-    secret: need::Secret,
+    asked: need::Asked,
+    slots: Vec<Slot>,
 }
 
 /// The Remember flips waiting on their activation, per profile uuid and slot: the flags the
@@ -1312,17 +1416,17 @@ async fn active_states(
     Some(states)
 }
 
-/// The flags of `secret` of `setting` in the profile at `path`; None when it can't be read.
+/// The flags of each `asked` secret of `setting` in the profile at `path`, in order; None when
+/// they can't be read.
 async fn flags_of(
     system: &zbus::Connection,
     path: &str,
     setting: &str,
-    secret: need::Secret,
-) -> Option<u32> {
+    asked: &need::Asked,
+) -> Option<Vec<u32>> {
     let get = system.call_method(Some(NM), path, Some(SETTINGS_IFACE), "GetSettings", &());
     let profile: remember::Profile = get.await.ok()?.body().deserialize().ok()?;
-    let flags = profile.get(setting)?.get(secret.flags_key());
-    Some(flags.and_then(|f| u32::try_from(f).ok()).unwrap_or(0))
+    Some(remember::flags(&profile, setting, asked))
 }
 
 /// `Update2`'s flags: leave the device's applied settings alone. No persist flag keeps the
@@ -1332,21 +1436,21 @@ const SETTINGS_IFACE: &str = "org.freedesktop.NetworkManager.Settings.Connection
 /// The error of an `Update2` whose `version-id` is no longer the profile's.
 const VERSION_ID_MISMATCH: &str = "org.freedesktop.NetworkManager.Settings.VersionIdMismatch";
 
-/// Writes `flags` for `secret` of `setting` into the profile at `path` ([`reflag_once`]), read
-/// again once when someone else changed it meanwhile.
+/// Writes `flags` for each `asked` secret of `setting` into the profile at `path`
+/// ([`reflag_once`]), read again once when someone else changed it meanwhile.
 async fn reflag(
     system: &zbus::Connection,
     path: &str,
     setting: &str,
-    secret: need::Secret,
+    asked: &need::Asked,
     flags: u32,
 ) -> zbus::Result<()> {
-    match reflag_once(system, path, setting, secret, flags).await {
+    match reflag_once(system, path, setting, asked, flags).await {
         Err(e)
             if reprisebus::error::name(&e).is_some_and(|n| n.as_str() == VERSION_ID_MISMATCH) =>
         {
             log::info!("{path}: changed during the update; read again");
-            reflag_once(system, path, setting, secret, flags).await
+            reflag_once(system, path, setting, asked, flags).await
         }
         out => out,
     }
@@ -1359,7 +1463,7 @@ async fn reflag_once(
     system: &zbus::Connection,
     path: &str,
     setting: &str,
-    secret: need::Secret,
+    asked: &need::Asked,
     flags: u32,
 ) -> zbus::Result<()> {
     let body = (SETTINGS_IFACE, "VersionId");
@@ -1368,7 +1472,11 @@ async fn reflag_once(
     let version = u64::try_from(version)?;
     let get = system.call_method(Some(NM), path, Some(SETTINGS_IFACE), "GetSettings", &());
     let profile: remember::Profile = get.await?.body().deserialize()?;
-    let profile = remember::updated(profile, setting, secret, flags);
+    let Some(profile) = remember::updated(profile, setting, asked, flags) else {
+        return Err(zbus::Error::Failure(
+            "the profile's peers can't be read".into(),
+        ));
+    };
     let args = HashMap::from([("version-id", Variant::from(version))]);
     let body = (profile, UPDATE_NO_REAPPLY, args);
     let saved = zbus::proxy::Builder::<zbus::Proxy<'_>>::new(system)

@@ -20,6 +20,7 @@ use reprise_network::rules;
 use zeroize::Zeroizing;
 
 use crate::dict::{Settings, Value};
+use crate::wireguard::{self, Field};
 
 pub const WIRELESS_SECURITY: &str = "802-11-wireless-security";
 pub const DOT1X: &str = "802-1x";
@@ -257,27 +258,88 @@ pub enum Carried {
 }
 
 /// The secrets of `setting` a reply to a request with `flags` passes back besides the `asked`
-/// keys: under ALLOW_INTERACTION, each secret key of the setting that `s` holds a value for. The
-/// device clears every secret of the setting before it asks and applies only the reply, so a
-/// system-owned secret left out is gone for the activation. Only secret keys go back:
+/// keys: under ALLOW_INTERACTION, each secret key of the setting that `s` holds a value for, and
+/// each peer's preshared key as `peers.<public key>.preshared-key`. The device clears every
+/// secret of the setting before it asks and applies only the reply, so a system-owned secret left
+/// out is gone for the activation (a peer without its key is dropped). Only secret keys go back:
 /// NetworkManager refuses a reply holding any other. A read keeps its own and gets none.
 pub fn carried(
     s: &Settings,
     setting: &str,
-    asked: &[&str],
+    asked: &[String],
     flags: u32,
-) -> Vec<(&'static str, Carried)> {
+) -> Vec<(String, Carried)> {
     if flags & rules::ALLOW_INTERACTION == 0 {
         return Vec::new();
     }
-    (secret_keys(setting).iter())
-        .filter(|key| !asked.contains(key))
+    let asked = |key: &str| asked.iter().any(|a| a == key);
+    let top = (secret_keys(setting).iter())
+        .filter(|key| !asked(key))
         .filter_map(|&key| match s.get(setting, key)? {
-            Value::Secret(v) if !v.is_empty() => Some((key, Carried::Text(v.clone()))),
-            Value::Bytes(b) if !b.is_empty() => Some((key, Carried::Bytes(b.clone()))),
+            Value::Secret(v) if !v.is_empty() => Some((key.to_owned(), Carried::Text(v.clone()))),
+            Value::Bytes(b) if !b.is_empty() => Some((key.to_owned(), Carried::Bytes(b.clone()))),
             _ => None,
-        })
-        .collect()
+        });
+    let peers = (wireguard::preshared(s, setting).into_iter())
+        .filter(|(key, _)| !asked(key))
+        .map(|(key, v)| (key, Carried::Text(v)));
+    top.chain(peers).collect()
+}
+
+/// What a request asks for: one secret, or WireGuard's keys.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Asked {
+    One(Secret),
+    WireGuard(Vec<Field>),
+}
+
+impl Asked {
+    /// Each asked secret's key in its setting, in order: the reply's and the keyring's name for it.
+    pub fn keys(&self) -> Vec<String> {
+        match self {
+            Asked::One(secret) => vec![secret.key().to_owned()],
+            Asked::WireGuard(fields) => fields.iter().map(Field::key).collect(),
+        }
+    }
+
+    /// Whether NetworkManager takes `value` for each of the asked secrets.
+    pub fn valid(&self, value: &str) -> bool {
+        match self {
+            Asked::One(secret) => secret.valid(value),
+            Asked::WireGuard(_) => wireguard::valid(value),
+        }
+    }
+
+    /// Each asked secret's flags in `setting` of `s`, in order.
+    pub fn flags(&self, s: &Settings, setting: &str) -> Vec<u32> {
+        match self {
+            Asked::One(secret) => vec![s.uint(setting, secret.flags_key())],
+            Asked::WireGuard(fields) => {
+                let all = wireguard::fields(s);
+                let of = |field: &Field| all.iter().find(|(f, _)| f == field).map(|(_, n)| *n);
+                fields.iter().map(|f| of(f).unwrap_or(0)).collect()
+            }
+        }
+    }
+
+    /// The asked secrets at `indices`, in their order.
+    pub fn only(&self, indices: &[usize]) -> Asked {
+        match self {
+            Asked::One(secret) => Asked::One(*secret),
+            Asked::WireGuard(fields) => {
+                Asked::WireGuard(indices.iter().map(|i| fields[*i].clone()).collect())
+            }
+        }
+    }
+}
+
+/// What a `GetSecrets` for `setting` of `s` with `flags` and `hints` asks for ([`wanted`],
+/// [`wireguard::wanted`]); None when it wants nothing this agent asks for.
+pub fn asked(s: &Settings, setting: &str, flags: u32, hints: &[String]) -> Option<Asked> {
+    match setting {
+        wireguard::SETTING => wireguard::wanted(s, flags).map(Asked::WireGuard),
+        _ => wanted(s, setting, flags, hints).map(Asked::One),
+    }
 }
 
 #[cfg(test)]
@@ -653,8 +715,9 @@ mod tests {
         );
     }
 
-    fn carried_keys(s: &Settings, setting: &str, asked: &[&str], flags: u32) -> Vec<&'static str> {
-        (carried(s, setting, asked, flags).into_iter())
+    fn carried_keys(s: &Settings, setting: &str, asked: &[&str], flags: u32) -> Vec<String> {
+        let asked: Vec<String> = asked.iter().map(|k| (*k).to_owned()).collect();
+        (carried(s, setting, &asked, flags).into_iter())
             .map(|(k, _)| k)
             .collect()
     }
@@ -685,7 +748,7 @@ mod tests {
             ["password-raw", "ca-cert-password"],
             "no identity, no empty value"
         );
-        let got = carried(&tls, DOT1X, &asked, ASK);
+        let got = carried(&tls, DOT1X, &[asked[0].to_owned()], ASK);
         assert!(matches!(&got[0].1, Carried::Bytes(b) if b.as_slice() == b"raw"));
         assert!(matches!(&got[1].1, Carried::Text(v) if v.as_str() == "ca"));
         assert!(carried_keys(&tls, DOT1X, &asked, 0).is_empty(), "a read");
