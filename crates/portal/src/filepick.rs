@@ -270,6 +270,12 @@ impl App for Pick {
                 Reply::redraw()
             }
             Step::Out(FileEvent::Accept(names)) => self.accept(names, ctx),
+            Step::Out(FileEvent::Search { serial, text }) => {
+                let keep = self.keep_owned();
+                let scale = ctx.icons.scale();
+                self.host.search(&mut self.dlg, serial, &text, scale, keep);
+                Reply::redraw()
+            }
             Step::Out(_) => Reply::redraw(),
         }
     }

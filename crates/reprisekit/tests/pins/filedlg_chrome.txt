@@ -14,6 +14,8 @@ Light 100% pane @1 2f4032edf09f4ee7
 Light 100% pane @2 5f65e2f59e824bea
 Light 100% search @1 bb961d3b385a7202
 Light 100% search @2 559254478b9931e6
+Light 100% found @1 c55cd8b9f13879fe
+Light 100% found @2 85785eb238a3112c
 Light 100% narrow @1 b90019126915ffcd
 Light 100% narrow @2 a177f876b69e5eba
 Light 100% names @1 dc95df0159967d78
@@ -36,6 +38,8 @@ Dark 100% pane @1 2430604e0b516add
 Dark 100% pane @2 0d0561e6c9a40d32
 Dark 100% search @1 82529a1405f9fa7d
 Dark 100% search @2 47286ec89a960e0b
+Dark 100% found @1 3a17613e0c14c097
+Dark 100% found @2 ede19c5445965669
 Dark 100% narrow @1 2b2486e4179e7015
 Dark 100% narrow @2 4816493afb625675
 Dark 100% names @1 ad440a139f18e3bb

@@ -9,7 +9,8 @@
 //! after the last crumb lists the folders the view holds; any other asks the host
 //! ([`Event::NeedChevron`]), and its menu shows "(Empty)" until [`FileDlg::set_chevron`] answers
 //! for the folder it asked about while that menu is still open. The search narrows the listing
-//! to the names holding what is typed, with no listing of its own.
+//! to the names holding what is typed, with no listing of its own; Enter in it searches below the
+//! folder ([`super::found`]).
 //!
 //! The navigation pane holds a Favorites heading over the places but Computer and the pinned
 //! folders, then Computer over its drives ([`FileDlg::set_drives`]). Its width is fixed.
@@ -105,6 +106,7 @@ pub(super) struct Chrome {
     seen: HashMap<FolderId, (String, Option<Canvas>)>,
     /// The whole listing while a search narrows the view to `shell.entries`.
     pub(super) unsearched: Option<Vec<shellview::Entry>>,
+    pub(super) found: super::found::Found,
     /// The subfolders the host listed for the chevron menu open now.
     pub(super) chevron: Option<(FolderId, Vec<(String, FolderId)>)>,
     drives: Vec<NavDrive>,
@@ -140,6 +142,7 @@ impl PartialEq for Chrome {
             && self.pane == o.pane
             && self.seen == o.seen
             && self.unsearched == o.unsearched
+            && self.found == o.found
             && self.chevron == o.chevron
             && self.drives == o.drives
             && self.computer == o.computer
@@ -164,6 +167,7 @@ impl Chrome {
             pane: true,
             seen: HashMap::new(),
             unsearched: None,
+            found: Default::default(),
             chevron: None,
             drives: Vec::new(),
             computer: None,
@@ -865,10 +869,12 @@ impl FileDlg {
         self.chrome.unsearched = Some(all);
     }
 
-    /// The search's text changed: the view narrows to the names holding it, from the whole
-    /// listing, nothing selected, and the crumbs name the search. A search emptied asks for the
-    /// folder again, for what came back while hidden.
+    /// The search's text changed: Enter's search ends, the view narrows to the names holding
+    /// it, from the whole listing, nothing selected, and the crumbs name the search. A search
+    /// emptied, or one whose results the folder's listing replaced, asks for the folder again,
+    /// for what came back while hidden.
     pub(super) fn searched(&mut self) -> Event {
+        let ended = self.end_found();
         if let Some(mut all) = self.chrome.unsearched.take() {
             for e in &mut all {
                 if let Some(seen) = self.shell.entries.iter().find(|s| s.name == e.name) {
@@ -891,7 +897,7 @@ impl FileDlg {
         self.shell.edit = None;
         (self.shell.top, self.shell.left) = (0, 0);
         self.marquee = None;
-        match searching {
+        match searching && !ended {
             true => Event::Redraw,
             false => Event::Refresh,
         }
@@ -1307,7 +1313,7 @@ impl FileDlg {
                 _ => Event::Redraw,
             },
             commandbar::Hit::ViewsCycle => {
-                self.shell.set_mode(next_mode(self.shell.mode));
+                self.pick_view(next_mode(self.shell.mode));
                 Event::Redraw
             }
             _ => Event::Redraw,
@@ -1434,6 +1440,10 @@ impl FileDlg {
                 Some(self.searched())
             }
             form::Key::Escape => Some(Event::Cancel),
+            form::Key::Enter if !search.text().trim().is_empty() => {
+                let text = search.text().to_string();
+                Some(self.deep_search(&text))
+            }
             // File name may still name an entry the search hides.
             form::Key::Enter if !search.text().is_empty() => Some(Event::None),
             form::Key::Enter => None,

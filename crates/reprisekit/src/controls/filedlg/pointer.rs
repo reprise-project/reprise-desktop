@@ -249,7 +249,7 @@ impl FileDlg {
             return match hit {
                 Some(Hit::ViewsItem(i)) => {
                     if let Some((_, mode)) = views_items().get(i) {
-                        self.shell.set_mode(*mode);
+                        self.pick_view(*mode);
                     }
                     Event::Redraw
                 }
@@ -436,6 +436,7 @@ impl FileDlg {
             return Event::None;
         };
         let (id, name, is_dir) = (entry.id, entry.name.clone(), entry.is_dir);
+        let pick = self.pick_name(entry);
         self.focus = Focus::Shell;
         self.shell.selection.set_only(Some(i));
         if is_dir {
@@ -444,7 +445,7 @@ impl FileDlg {
         if self.fields.mode == DlgMode::Folder {
             return Event::Redraw;
         }
-        Event::Accept(vec![name])
+        Event::Accept(vec![pick])
     }
 
     /// The wheel turned `rows` rows (down is positive) over `hit`. An open

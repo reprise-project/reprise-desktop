@@ -2684,3 +2684,135 @@ fn a_glass_dialog_opened_before_a_look_is_published_opens_in_details() {
     assert_eq!(dlg.view(), Mode::Details);
     let _ = std::fs::remove_dir_all(&t);
 }
+
+/// A Glass dialog on `t` whose search runs `run`, with what a test drives it by.
+fn glass_search(t: &Path, run: Runner) -> (Host, FileDlg, IconCache, TextRenderer, Theme, Metrics) {
+    let mut h = host_in(t);
+    let glass = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Glass);
+    h.set_forms(glass.clone());
+    h.search_run = Some(run);
+    let dlg = h.open(t, open_fields(), TextUnits::ONE);
+    let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
+    let mut dlg = dlg;
+    let id = h.folder.expect("a folder");
+    h.list(&mut dlg, id, &mut icons, &|_: &Item| true);
+    let text = TextRenderer::load(&reprisekit::theme::FontConfig::default());
+    (h, dlg, icons, text, glass, Metrics::default())
+}
+
+/// Ctrl+E, `text` and Enter in the search: what the host was handed, run through it.
+fn enter_search(
+    h: &mut Host,
+    dlg: &mut FileDlg,
+    icons: &mut IconCache,
+    text: &TextRenderer,
+    forms: &Theme,
+    metrics: &Metrics,
+    typed: &str,
+) {
+    let mut keys = vec![key(u32::from(b'e'), true, None)];
+    keys.extend(typed.chars().map(|c| {
+        let s = c.to_string();
+        key(u32::from(c), false, Some(&s))
+    }));
+    keys.push(key(reprisekit::textedit::keysym::RETURN, false, None));
+    for k in keys {
+        if let Step::Out(out) = h.event(dlg, &k, text, forms, CLIENT, metrics) {
+            h.handle(dlg, out, icons);
+        }
+    }
+}
+
+#[test]
+fn enter_in_the_search_lists_what_the_search_tool_finds_below_the_folder() {
+    let t = tmp("deep-search");
+    std::fs::create_dir_all(t.join("sub/deeper")).unwrap();
+    std::fs::write(t.join("sub/deeper/plan.txt"), "").unwrap();
+    let asked = Arc::new(std::sync::Mutex::new(None));
+    let seen = asked.clone();
+    let found = t.join("sub/deeper/plan.txt");
+    let run: Runner = Arc::new(move |q: &Query, _: &AtomicBool| {
+        *seen.lock().unwrap() = Some((q.root.clone(), q.text.clone()));
+        Some(vec![found.clone()])
+    });
+    let (mut h, mut dlg, mut icons, text, forms, metrics) = glass_search(&t, run);
+    enter_search(
+        &mut h, &mut dlg, &mut icons, &text, &forms, &metrics, "plan",
+    );
+    until(&mut h, &mut dlg, &mut icons, |d| has(d, "plan.txt"));
+    assert_eq!(
+        *asked.lock().unwrap(),
+        Some((t.clone(), "plan".to_string()))
+    );
+    let e = dlg.entries().iter().find(|e| e.name == "plan.txt").unwrap();
+    assert_eq!(e.folder, t.join("sub/deeper").display().to_string());
+    assert_eq!(dlg.entries().len(), 1, "the folder's own entries give way");
+    let _ = std::fs::remove_dir_all(&t);
+}
+
+#[test]
+fn closing_the_dialog_stops_the_search_under_way() {
+    let t = tmp("deep-search-close");
+    let stopped = Arc::new(AtomicBool::new(false));
+    let (started, seen) = (Arc::new(AtomicBool::new(false)), stopped.clone());
+    let begun = started.clone();
+    let run: Runner = Arc::new(move |_: &Query, cancel: &AtomicBool| {
+        begun.store(true, Ordering::Relaxed);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !cancel.load(Ordering::Relaxed) && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        seen.store(cancel.load(Ordering::Relaxed), Ordering::Relaxed);
+        None
+    });
+    let (mut h, mut dlg, mut icons, text, forms, metrics) = glass_search(&t, run);
+    enter_search(
+        &mut h, &mut dlg, &mut icons, &text, &forms, &metrics, "plan",
+    );
+    assert!(dlg.searching().is_some(), "the dialog waits for the search");
+    settle(&mut h, &mut dlg, &mut icons, |_| {
+        started.load(Ordering::Relaxed)
+    });
+    let cancel = reprisekit::controls::filedlg::Event::Cancel;
+    assert!(matches!(
+        h.handle(&mut dlg, cancel, &mut icons),
+        Driven::Cancelled
+    ));
+    settle(&mut h, &mut dlg, &mut icons, |_| {
+        stopped.load(Ordering::Relaxed)
+    });
+    assert_eq!(dlg.searching(), None);
+    let _ = std::fs::remove_dir_all(&t);
+}
+
+#[test]
+fn a_relist_behind_results_keeps_the_results_lossy_names_pickable() {
+    use std::os::unix::ffi::OsStrExt;
+    let t = tmp("deep-search-relist");
+    std::fs::create_dir_all(t.join("sub")).unwrap();
+    let raw = t
+        .join("sub")
+        .join(std::ffi::OsStr::from_bytes(b"pl\xffan.txt"));
+    std::fs::write(&raw, "").unwrap();
+    let found = raw.clone();
+    let run: Runner = Arc::new(move |_: &Query, _: &AtomicBool| Some(vec![found.clone()]));
+    let (mut h, mut dlg, mut icons, text, forms, metrics) = glass_search(&t, run);
+    enter_search(&mut h, &mut dlg, &mut icons, &text, &forms, &metrics, "pl");
+    until(&mut h, &mut dlg, &mut icons, |d| d.found_shown());
+    let id = h.folder.expect("a folder");
+    h.list(&mut dlg, id, &mut icons, &|_: &Item| true);
+    for _ in 0..1000 {
+        h.take_thumbs(&mut dlg, &mut icons);
+        if h.reading.is_none() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(h.reading.is_none(), "the relist lands");
+    assert!(dlg.found_shown(), "the results stay");
+    assert!(
+        h.aliases.values().any(|v| *v == *raw.as_os_str()),
+        "the result's raw path is still known"
+    );
+    let _ = std::fs::remove_dir_all(&t);
+}

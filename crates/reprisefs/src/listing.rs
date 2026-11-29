@@ -622,6 +622,18 @@ fn recent_rows(
     rows(items, hidden, keep)
 }
 
+/// The `paths` a search found as a file dialog lists them: hidden entries dropped unless
+/// `hidden`, and only those `keep` accepts. A name may repeat, from another folder.
+pub fn found_rows<'a>(
+    paths: impl IntoIterator<Item = &'a Path>,
+    globs: &MimeDb,
+    hidden: bool,
+    keep: impl FnMut(&Item) -> bool,
+) -> Vec<Row> {
+    let items = paths.into_iter().map(|p| (item_at(p, globs), true));
+    rows(items, hidden, keep)
+}
+
 /// `entries` a dialog lists: those not hidden (any, with `hidden`) that `keep` accepts or whose
 /// target never answered.
 fn rows(

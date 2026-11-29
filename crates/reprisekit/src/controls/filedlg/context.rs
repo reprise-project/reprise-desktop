@@ -143,6 +143,7 @@ impl FileDlg {
         }
         if c.on_item {
             let n = self.shell.selection.len();
+            let here = !self.found_shown();
             let mut rows = vec![
                 Row::Cmd(MenuItem::item(&label("select")).bold(true), Cmd::Select),
                 Row::Separator,
@@ -156,9 +157,12 @@ impl FileDlg {
                 rows.extend([Row::Cmd(MenuItem::item(&label(key)), cmd), Row::Separator]);
             }
             rows.extend([
-                Row::Cmd(MenuItem::item(&label("delete")).enabled(n > 0), Cmd::Delete),
                 Row::Cmd(
-                    MenuItem::item(&label("rename")).enabled(n == 1),
+                    MenuItem::item(&label("delete")).enabled(n > 0 && here),
+                    Cmd::Delete,
+                ),
+                Row::Cmd(
+                    MenuItem::item(&label("rename")).enabled(n == 1 && here),
                     Cmd::Rename,
                 ),
             ]);
@@ -216,8 +220,11 @@ impl FileDlg {
     }
 
     /// Whether the one selected entry is a folder the menu can pin, and if so whether it is
-    /// pinned; None for a file, a shortcut or several entries.
+    /// pinned; None for a file, a shortcut, several entries or a search result.
     fn pinnable(&self) -> Option<bool> {
+        if self.found_shown() {
+            return None;
+        }
         let i = self.shell.selection.single()?;
         let e = self.shell.entries.get(i).filter(|e| e.is_dir && !e.link)?;
         Some(self.pinned_entries.contains(&e.name))
@@ -502,7 +509,7 @@ impl FileDlg {
             Cmd::Jump(steps) => self.jump(steps),
             Cmd::Organize => Event::None,
             Cmd::View(mode) => {
-                self.shell.set_mode(mode);
+                self.pick_view(mode);
                 Event::Redraw
             }
             Cmd::ToggleHidden => self.toggle_hidden(),
