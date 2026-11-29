@@ -35,7 +35,7 @@ On your first connection, compare the certificate fingerprint with Settings > Re
 
 `mstsc` uses NLA, so it needs `reprise-login` and a Remote Desktop password. Compare its SHA-1 thumbprint with Settings > Login Manager, or pick SHA-1 thumbprint on Settings > Remote Desktop.
 
-After a fourth wrong password from an address, further tries wait longer ([security.md](security.md#remote-desktop)).
+After a fourth failed login from an address, further tries wait longer ([security.md](security.md#remote-desktop)).
 
 FreeRDP versions before 3.32.2 on x86 can show dotted fringes on coloured edges. Upgrade to FreeRDP 3.32.2 or later, use a window width divisible by 32, or set picture quality to Speed.
 
@@ -188,7 +188,7 @@ Common entries:
 - `listening on ADDRESS`, or `cannot listen on port N: ...` if another program holds the port.
 - `ADDRESS: logged in as USER`, `ADDRESS: wrong password for USER`, and `disconnected` or `closed` lines with the reason.
 - `ADDRESS: refused: the client requires NLA or RDP security; choose TLS security in its settings`. Switch the client to TLS ([Connect from a client](#connect-from-a-client)).
-- `ADDRESS: closed; IP has N s of back-off left after failed logins` means that address hit the wrong-password limit ([security.md](security.md#remote-desktop)).
+- `ADDRESS: closed; IP has N s of back-off left after failed logins` means that address hit the failed-login limit ([security.md](security.md#remote-desktop)).
 - `encoder NAME is unavailable here; using LABEL` logs at start. `LABEL failed, using LABEL instead` and `H.264 failed, sending bitmaps from now on` log mid-session ([install.md](install.md#optional)).
 
 Under `reprise-login`, check the system journal for login verdicts and refusals, and the user journal for hand-over logs:

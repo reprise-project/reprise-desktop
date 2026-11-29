@@ -1,5 +1,6 @@
 #%PAM-1.0
-# Remote Desktop logins: pam_unix alone, so a remote failure never reaches
-# pam_faillock to lock the account. reprise-rdp throttles failures itself.
-auth     required  pam_unix.so
+# Remote Desktop logins and remote unlocks: pam_unix alone, so a remote failure
+# never reaches pam_faillock to lock the account, with no PAM fail delay:
+# reprise-rdp throttles and times its refusals, the remote lock its retries.
+auth     required  pam_unix.so nodelay
 account  required  pam_unix.so

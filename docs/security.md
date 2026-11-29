@@ -85,7 +85,7 @@ When another session is running, Shut Down and Restart on the login screen requi
 
 `reprise-rdp` requires TLS and accepts only the session user. NLA (CredSSP) is not offered for standalone sessions because PAM does not expose stored passwords. Under `reprise-login`, `reprise-rdp` does not listen on the network ([Remote logins](#remote-logins)). Without `reprise-login`, it listens on all interfaces on its configured port, so another local user binding that port first could intercept clients unless they verify the SHA-256 certificate fingerprint from Settings > Remote Desktop (keys live in `$XDG_DATA_HOME/reprise/rdp/`, `key.pem` user-only).
 
-Passwords check against the `reprise-rdp` PAM service (`pam_unix` `auth` and `account` only, no `pam_faillock`, 30 s timeout) so network guesses cannot lock local login.
+Passwords check against the `reprise-rdp` PAM service (`pam_unix` `auth` with `nodelay` and `account` only, no `pam_faillock`, 30 s timeout) so network guesses cannot lock local login. A refused login answers 3 s after its check starts, so a wrong user name takes as long as a wrong password, and both count as failed logins.
 
 `reprise-rdp` logs failed logins with client addresses and throttles them:
 
@@ -100,7 +100,7 @@ Screen capture starts only after authentication and stops on disconnect. Disconn
 
 With `[remote_desktop] laptop_screen = "lock"` (default, disabled if `[power] locker` is set), the compositor locks local monitors (`LockedHint=true`) and creates virtual monitors matching the client layout. Local input reaches only the local lock screen, while remote input reaches only the virtual monitors.
 
-Virtual monitors lock independently under `reprise-rdp` (with per-address backoff and no fingerprint or `pam_faillock`). Unlocking locally ends lock mode, cuts remote input, returns windows and disconnects the viewer.
+Virtual monitors lock independently under `reprise-rdp` (with per-address backoff, no PAM fail delay and no fingerprint or `pam_faillock`). Unlocking locally ends lock mode, cuts remote input, returns windows and disconnects the viewer.
 
 ## Remote logins
 

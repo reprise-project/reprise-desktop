@@ -41,6 +41,10 @@ const KEPT_ENV: [&str; 5] = ["PATH", "LANG", "LANGUAGE", "LC_ALL", "LC_MESSAGES"
 /// How long the helper has to give its verdict before it is killed and the check fails.
 const HELPER_LIMIT: Duration = Duration::from_secs(30);
 
+/// A refused password check answers this long after it started, whatever refused it. The PAM
+/// service runs pam_unix with `nodelay`, so a wrong name takes as long as a wrong password.
+pub const REFUSE_DELAY: Duration = Duration::from_secs(3);
+
 /// [`throttle::Throttle`] on tokio's clock, so tests with paused time move it, and the refusals
 /// before a login it counts.
 #[derive(Default)]
@@ -282,6 +286,7 @@ impl PasswordCheck {
 
     async fn check(&self, credentials: &Credentials) -> io::Result<bool> {
         let peer = self.peer;
+        let attempt = self.throttle.lock().unwrap().failed(peer.ip());
         // The typed name stays out of the log: it may be a password typed into the name field.
         if repriselogin::account_name(&credentials.username) != self.user {
             let why = format_args!(
@@ -305,7 +310,6 @@ impl PasswordCheck {
         line.push(b'\n');
         let helper = self.helper.clone();
         let user = self.user.clone();
-        let attempt = self.throttle.lock().unwrap().failed(peer.ip());
         let verdict =
             tokio::task::spawn_blocking(move || converse(&helper, &user, &line, HELPER_LIMIT))
                 .await
@@ -454,18 +458,23 @@ impl CredentialValidator for PasswordCheck {
             );
             return Ok(CredentialDecision::Reject);
         }
-        let ok = self.check(credentials).await.map_err(|e| {
-            log::error!("{}: cannot check the password: {e}", self.peer);
-            CredentialValidationError::new(e)
-        })?;
-        if ok {
+        let started = Instant::now();
+        let checked = self.check(credentials).await;
+        if let Ok(true) = checked {
             self.login.send_replace(Stage::Accepted);
             log::info!("{}: logged in as {}", self.peer, self.user);
             return Ok(CredentialDecision::Accept);
         }
+        tokio::time::sleep_until(started + REFUSE_DELAY).await;
         // Logs a pause this failure starts.
         self.throttle.lock().unwrap().paused();
-        Ok(CredentialDecision::Reject)
+        match checked {
+            Ok(_) => Ok(CredentialDecision::Reject),
+            Err(e) => {
+                log::error!("{}: cannot check the password: {e}", self.peer);
+                Err(CredentialValidationError::new(e))
+            }
+        }
     }
 }
 
@@ -673,7 +682,7 @@ pub(crate) mod tests {
         decision
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn another_user_is_rejected_without_the_helper() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(
@@ -683,7 +692,7 @@ pub(crate) mod tests {
         assert!(!dir.path().join("args").exists(), "the helper must not run");
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_refused_user_name_stays_out_of_the_log() {
         crate::listen::tests::capture_log();
         let dir = tempfile::tempdir().unwrap();
@@ -698,7 +707,7 @@ pub(crate) mod tests {
         assert!(!crate::listen::tests::logged_containing(typed));
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn the_user_name_is_case_sensitive() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(
@@ -719,7 +728,7 @@ pub(crate) mod tests {
         assert_eq!(args, "--rdp-password-conversation alice 1 no-home\n");
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_helper_without_a_verdict_is_an_error() {
         let dir = tempfile::tempdir().unwrap();
         let _scripts = SCRIPTS.lock().await;
@@ -733,11 +742,17 @@ pub(crate) mod tests {
             SocketAddr::new(A, 50000),
             throttle.clone(),
         );
+        let started = Instant::now();
         assert!(
             check
                 .validate(&credentials("alice", "secret"))
                 .await
                 .is_err()
+        );
+        assert_eq!(
+            started.elapsed(),
+            REFUSE_DELAY,
+            "answered like a wrong password"
         );
         assert_eq!(
             throttle.lock().unwrap().failures(A),
@@ -804,7 +819,7 @@ pub(crate) mod tests {
         ));
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn an_account_pam_refuses_logs_pams_reason() {
         crate::listen::tests::capture_log();
         let dir = tempfile::tempdir().unwrap();
@@ -829,7 +844,7 @@ pub(crate) mod tests {
         ));
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_wrong_password_is_rejected() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(
@@ -879,7 +894,32 @@ pub(crate) mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_failure_that_starts_a_back_off_is_rejected_at_once() {
+    async fn a_wrong_name_is_refused_as_late_as_a_wrong_password_and_counts() {
+        let dir = tempfile::tempdir().unwrap();
+        let throttle = Arc::<Mutex<Throttle>>::default();
+        for (name, password) in [("root", "secret"), ("alice", "a\nb"), ("alice", "guess")] {
+            let started = Instant::now();
+            assert_eq!(
+                validate_from(dir.path(), &throttle, name, password).await,
+                CredentialDecision::Reject
+            );
+            assert_eq!(started.elapsed(), REFUSE_DELAY, "{name} {password:?}");
+        }
+        assert_eq!(throttle.lock().unwrap().failures(A), 3);
+    }
+
+    #[test]
+    fn pam_unix_adds_no_delay_of_its_own() {
+        let service = include_str!("../../../../data/pam.d/reprise-rdp");
+        let auth: Vec<_> = (service.lines())
+            .filter(|l| l.starts_with("auth") && l.contains("pam_unix.so"))
+            .collect();
+        assert_eq!(auth.len(), 1, "{service}");
+        assert!(auth[0].ends_with("pam_unix.so nodelay"), "{}", auth[0]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_failure_that_starts_a_back_off_does_not_wait_it_out() {
         let dir = tempfile::tempdir().unwrap();
         let throttle = Arc::<Mutex<Throttle>>::default();
         for _ in 0..FREE_FAILURES {
@@ -890,12 +930,8 @@ pub(crate) mod tests {
             validate_from(dir.path(), &throttle, "alice", "guess").await,
             CredentialDecision::Reject
         );
-        assert_eq!(
-            started.elapsed(),
-            Duration::ZERO,
-            "the back-off is not waited out"
-        );
-        assert_eq!(throttle.lock().unwrap().delay(A), Duration::from_secs(2));
+        assert_eq!(started.elapsed(), REFUSE_DELAY, "the back-off is not added");
+        assert_eq!(throttle.lock().unwrap().failures(A), FREE_FAILURES + 1);
     }
 
     /// `PAUSE_AFTER` failures, each from its own address.
