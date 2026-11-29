@@ -264,8 +264,10 @@ impl SharedUndo {
 
     /// [`SharedUndo::push`], tried again on this thread until it lands or [`RETRY_FOR`] runs
     /// out, saying whether it landed: a Delete in a zip lets its copy go to the entry only then.
-    pub(crate) fn push_owned(&self, u: Undoable) -> bool {
+    /// `waiting` runs once, when the first try fails.
+    pub(crate) fn push_owned(&self, u: Undoable, waiting: impl FnOnce()) -> bool {
         let since = Instant::now();
+        let mut waiting = Some(waiting);
         loop {
             match self.edit(|s| s.push(u.clone())) {
                 Ok(()) => return true,
@@ -273,7 +275,13 @@ impl SharedUndo {
                     self.warn("dropped a push", &e);
                     return false;
                 }
-                Err(_) => std::thread::sleep(PATIENCE),
+                Err(e) => {
+                    if let Some(waiting) = waiting.take() {
+                        self.warn("retrying a push", &e);
+                        waiting();
+                    }
+                    std::thread::sleep(PATIENCE)
+                }
             }
         }
     }
