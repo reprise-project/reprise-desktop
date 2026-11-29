@@ -1322,10 +1322,25 @@ fn a_group_click_brings_up_the_latest_window_then_steps_through() {
 }
 
 #[test]
-fn group_name_takes_the_last_dotted_segment() {
-    assert_eq!(group_name("org.gnome.Nautilus"), "Nautilus");
-    assert_eq!(group_name("Alacritty"), "Alacritty");
-    assert_eq!(group_name(""), "Window");
+fn group_name_reads_the_desktop_entry_name_else_the_last_dotted_segment() {
+    let index = [reprisefs::apps::AppEntry {
+        plain_name: None,
+        name: "Explorer".into(),
+        exec_line: "reprise-explorer".into(),
+        terminal: false,
+        id: "reprise-explorer.desktop".parse().unwrap(),
+        icon: None,
+        startup_wm_class: Some("reprise.explorer".into()),
+        categories: Vec::new(),
+        mime_types: Vec::new(),
+        shown: true,
+        path: None,
+        actions: Vec::new(),
+    }];
+    assert_eq!(group_name(&index, "reprise.explorer"), "Explorer");
+    assert_eq!(group_name(&index, "org.gnome.Nautilus"), "Nautilus");
+    assert_eq!(group_name(&index, "Alacritty"), "Alacritty");
+    assert_eq!(group_name(&index, ""), "Window");
 }
 
 #[test]

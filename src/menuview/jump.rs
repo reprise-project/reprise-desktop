@@ -46,7 +46,7 @@ impl State {
         let name = match (pin, &entry) {
             (Some(q), _) => q.entry.label.clone(),
             (None, Some(e)) => e.name.clone(),
-            (None, None) => crate::taskbar::group_name(app_id.as_deref().unwrap_or("")),
+            (None, None) => crate::taskbar::group_name(&[], app_id.as_deref().unwrap_or("")),
         };
         let launch = match (pin, &entry) {
             (Some(q), _) => Some(q.entry.action.clone()),

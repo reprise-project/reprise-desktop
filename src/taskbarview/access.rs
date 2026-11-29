@@ -23,7 +23,7 @@ impl State {
             }
             [w] => Some((w.title(), live(w))),
             many => {
-                let name = crate::taskbar::group_name(&many[0].app_id());
+                let name = crate::taskbar::group_name(&self.app_index, &many[0].app_id());
                 let active = many.iter().any(|w| live(w));
                 Some((
                     reprisekit::tr!(

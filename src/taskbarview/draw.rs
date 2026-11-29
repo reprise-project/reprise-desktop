@@ -274,7 +274,7 @@ impl State {
                 let title = if group.len() == 1 {
                     win(group[0]).map(|w| w.title()).unwrap_or_default()
                 } else {
-                    let name = crate::taskbar::group_name(&apps[group[0]]);
+                    let name = crate::taskbar::group_name(index, &apps[group[0]]);
                     tr!(
                         "bar-group-title",
                         name = name,
