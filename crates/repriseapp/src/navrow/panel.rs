@@ -7,6 +7,7 @@
 
 use crate::navrow::Nav;
 use repriseconf::pages::{self, Entry, GROUPS};
+use reprisefs::apps::DesktopId;
 use reprisekit::controls::breadcrumb::Crumb;
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::tr;
@@ -63,7 +64,7 @@ impl Target {
             Target::Heading(h) => Some(settings(pages::first_page(h).map(|p| p.slug()))),
             Target::Page(p) => Some(settings(Some(p.slug()))),
             Target::Program(id) if *id == me => None,
-            Target::Program(id) => Some(vec![id.trim_end_matches(".desktop").into()]),
+            Target::Program(id) => DesktopId::from_file_name(id).map(|d| vec![d.stem().into()]),
         }
     }
 }
@@ -225,5 +226,13 @@ mod tests {
         );
         assert_eq!(typed("devices"), Some(Target::Heading("Devices")));
         assert_eq!(typed("/etc"), None);
+    }
+
+    #[test]
+    fn a_program_target_runs_its_desktop_entry_stem() {
+        assert_eq!(
+            Target::Program("reprise-printers.desktop").argv(ME),
+            Some(vec!["reprise-printers".into()])
+        );
     }
 }
