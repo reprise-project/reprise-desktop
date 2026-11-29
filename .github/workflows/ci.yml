@@ -3,9 +3,11 @@ on:
   push:
     branches: [main]
   pull_request:
+# A PR's newer push cancels its older run. Each main commit gets a group of its own: a shared group
+# would still drop a queued run when a newer one arrives, leaving that commit untested.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
   packages: read
