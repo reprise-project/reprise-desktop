@@ -374,6 +374,35 @@ pub fn render_glass_clock_popup(pct: u32) -> Canvas {
     c
 }
 
+/// The Date and Time sheet's clock in its 132x100 rect at 10:09:30, light and dark Glass, at
+/// scale `n`.
+pub fn render_glass_sheet_clock(n: i32) -> Canvas {
+    use reprisekit::art::clockface::Face;
+    use reprisekit::glass::{Mode, Settings};
+    use reprisekit::look::widgets::draw_sheet_clock;
+    const CELL: (i32, i32) = (160, 128);
+    let mut c = Canvas::new((2 * CELL.0 * n) as u32, (CELL.1 * n) as u32);
+    for (i, mode) in [Mode::Light, Mode::Dark].into_iter().enumerate() {
+        let g = Settings {
+            mode,
+            ..Default::default()
+        };
+        let theme = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+        let x = i as i32 * CELL.0;
+        c.fill_rect(
+            Rect::new(x, 0, CELL.0, CELL.1).scaled(n),
+            theme.colors.button_face,
+        );
+        let p = reprisekit::look::Paint {
+            s: n,
+            ..theme.paint()
+        };
+        let face = Face { h: 10, m: 9, s: 30 };
+        draw_sheet_clock(&mut c, &p, Rect::new(x + 14, 14, 132, 100), face);
+    }
+    c
+}
+
 /// The flyouts as windows over the stripes: calendar, notification history, clipboard history, emoji panel and a colour button's popup.
 pub fn render_glass_flyouts(theme: &Theme) -> Canvas {
     use reprisekit::controls::cliphistory::{self, ClipHistory, Row};

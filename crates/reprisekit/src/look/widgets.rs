@@ -4,6 +4,7 @@
 //! radio buttons, drop and spin buttons and scrollbars draw at the paint's
 //! small-control scale ([`Paint::small`]), in rects their layouts grew alike.
 
+use crate::art::clockface;
 use crate::classic;
 use crate::classic::widgets::{Arrow, CheckState, ScrollHit};
 pub use crate::flyout::draw_link;
@@ -446,6 +447,21 @@ pub fn draw_clock_face(c: &mut Canvas, p: &Paint, r: Rect, time: (u32, u32, u32)
     if let Some(paint) = p.look.style().and_then(|st| st.clock_face) {
         c.blit_over(r.x, r.y, &paint(time, true, r.width / p.s.max(1), p.s));
     }
+}
+
+/// The Date and Time sheet's clock in `r` (logical px): the style's face in the largest odd
+/// square centred in `r`, else [`clockface::draw`]'s hour dots and hands.
+pub fn draw_sheet_clock(c: &mut Canvas, p: &Paint, r: Rect, face: clockface::Face) {
+    if p.look.style().and_then(|st| st.clock_face).is_none() {
+        return clockface::draw(c, p, r, face);
+    }
+    let side = (r.width.min(r.height) - 1) | 1;
+    if side < 1 {
+        return;
+    }
+    let (x, y) = (r.x + (r.width - side) / 2, r.y + (r.height - side) / 2);
+    let square = Rect::new(x, y, side, side).scaled(p.s);
+    draw_analog_clock(c, p, square, (face.h, face.m, face.s), true);
 }
 
 /// An analog clock at `time` in the square `r` (device px), its second hand only with `seconds`:
@@ -1024,6 +1040,25 @@ pub fn on_dialog_content<'a>(p: &Paint<'a>, client: Rect, band_y: i32) -> Paint<
             band_y - client.y,
         )),
         false => *p,
+    }
+}
+
+/// A program's work area `r` (device px) round its document: the style's gradient, top to foot,
+/// else the scheme's button shadow.
+pub fn draw_workspace(c: &mut Canvas, p: &Paint, r: Rect) {
+    let Some([top, foot]) = p.look.style().and_then(|st| st.workspace) else {
+        c.fill_rect(r, p.cs.button_shadow);
+        return;
+    };
+    let stops = [
+        (0.0, shape::premul(top, 255)),
+        (1.0, shape::premul(foot, 255)),
+    ];
+    let h = f64::from(r.height.max(1));
+    for y in 0..r.height {
+        let v = shape::pack(shape::Stops(&stops).at((f64::from(y) + 0.5) / h));
+        let ink = Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8);
+        c.fill_rect(Rect::new(r.x, r.y + y, r.width, 1), ink);
     }
 }
 

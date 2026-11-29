@@ -14,7 +14,7 @@ use reprisekit::controls::scrollbar;
 use reprisekit::controls::statusbar::{self, Panel, StatusBar};
 use reprisekit::controls::toolbox::{self, Choice, ToolBox};
 use reprisekit::look::widgets::{
-    draw_hscrollbar, draw_marquee, draw_scroll_corner, draw_scrollbar,
+    draw_hscrollbar, draw_marquee, draw_scroll_corner, draw_scrollbar, draw_workspace,
 };
 use reprisekit::theme::Color;
 use std::cell::RefCell;
@@ -446,17 +446,17 @@ impl Paint {
             s: 1,
             ..ctx.theme.paint()
         };
-        c.fill_rect(c.bounds(), cs.button_face);
-        c.fill_rect(l.view, cs.button_shadow);
-        c.with_clip(l.view, |c| {
-            self.draw_picture(c, &l, ctx);
-            self.draw_handles(c, &l, ctx);
-        });
         let s = c.scale();
         let dev = Look {
             s,
             ..ctx.theme.paint()
         };
+        c.fill_rect(c.bounds(), cs.button_face);
+        c.in_device_px(|d| draw_workspace(d, &dev, l.view.scaled(s)));
+        c.with_clip(l.view, |c| {
+            self.draw_picture(c, &l, ctx);
+            self.draw_handles(c, &l, ctx);
+        });
         let tb = self.toolbox(s, ctx);
         let tlay = toolbox::layout(&tb, l.tools);
         c.in_device_px(|d| toolbox::draw(d, &dev, &tb, &tlay));

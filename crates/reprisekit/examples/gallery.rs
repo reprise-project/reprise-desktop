@@ -123,8 +123,8 @@ use page::render;
 use popups::{
     render_balloon_pictures, render_calendar_events, render_desktop_labels,
     render_glass_clock_popup, render_glass_launcher, render_glass_launcher_dark,
-    render_glass_notify_sheets, render_glass_popups, render_launchers, render_now_playing,
-    render_popups_text_size, render_preview_media, write_volume_popups,
+    render_glass_notify_sheets, render_glass_popups, render_glass_sheet_clock, render_launchers,
+    render_now_playing, render_popups_text_size, render_preview_media, write_volume_popups,
 };
 use sheets::{
     render_customize_page, render_glass_settings_page, render_list_sheet_links,
@@ -275,6 +275,10 @@ fn write_scale(n: i32) {
     write_preview(
         || gallery_paint::render(n.max(1)),
         &format!("reprisekit-gallery-paint@{}.png", n.max(1)),
+    );
+    write_preview(
+        || render_glass_sheet_clock(n.max(1)),
+        &format!("reprisekit-gallery-glass-sheet-clock@{}.png", n.max(1)),
     );
     write_preview(
         || gallery_crumbs::render(n.max(1)),
@@ -784,6 +788,10 @@ fn write_pages(with_blue: bool, names: &[Option<&str>]) {
     write_preview(
         || gallery_paint::render(1),
         "reprisekit-gallery-paint@1.png",
+    );
+    write_preview(
+        || render_glass_sheet_clock(1),
+        "reprisekit-gallery-glass-sheet-clock@1.png",
     );
     write_preview(|| gallery_perf::render(1), "reprisekit-gallery-perf@1.png");
     if with_blue {
