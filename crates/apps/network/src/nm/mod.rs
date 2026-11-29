@@ -1033,21 +1033,22 @@ pub fn plugin_update(
 
 /// Secret flags agent-owned (0x1) and not saved (0x2): NetworkManager asks a secret agent for
 /// the secret each time it connects. The network program never writes such a secret into a
-/// profile. reprise-netagent asks for a Wi-Fi key, an 802.1X password and WireGuard keys; a
-/// connect that needs one is refused while the agent can't open a box in this session. A VPN
-/// profile that needs one is refused ([`needs_agent`]).
+/// profile. reprise-netagent asks for a Wi-Fi key, an 802.1X password, WireGuard keys and a VPN
+/// plugin's secrets; a connect that needs one is refused while the agent can't open a box in this
+/// session.
 pub const AGENT_FLAGS: u32 = crate::rules::AGENT_FLAGS;
-
-/// The message for a VPN whose password or key [`AGENT_FLAGS`] leave to a secret agent.
-pub fn vpn_needs_agent() -> String {
-    tr!("vpn-needs-agent")
-}
 
 /// The message for a Wi-Fi network whose key, or 802.1X password when `password`, [`AGENT_FLAGS`]
 /// leave to a secret agent while this session's agent can't ask for it.
 pub fn wifi_secret_unasked(password: bool) -> String {
     let secret = if password { "password" } else { "key" };
     tr!("wifi-secret-unasked", secret = secret)
+}
+
+/// The message for a VPN whose secrets [`AGENT_FLAGS`] leave to a secret agent while this
+/// session's agent can't ask for them.
+pub fn vpn_secret_unasked() -> String {
+    tr!("vpn-secret-unasked")
 }
 
 /// The message for a WireGuard connection whose keys [`AGENT_FLAGS`] leave to a secret agent
@@ -1101,32 +1102,6 @@ pub fn agent_login(dot1x: &Props) -> bool {
         .any(|m| agent_flags(uint(dot1x, LoginSecret::of(m, &phase2).flags_key())) != 0)
 }
 
-/// Whether connecting the saved profile `s` (`GetSettings`) takes a secret its flags leave to a
-/// secret agent that Reprise has none for: an OpenVPN password. Wi-Fi and WireGuard keys and an
-/// 802.1X password are reprise-netagent's. An OpenVPN key's password is left out: the plugin asks
-/// for one only when the key file is encrypted.
-pub fn needs_agent(s: &HashMap<String, Props>) -> bool {
-    let conn = s.get("connection");
-    match conn.map(|c| text(c, "type")).as_deref() {
-        Some("vpn") => {
-            let Some(vpn) = s
-                .get("vpn")
-                .filter(|v| text(v, "service-type").ends_with(".openvpn"))
-            else {
-                return false;
-            };
-            let data: Vec<(String, String)> = vpn
-                .get("data")
-                .and_then(|v| HashMap::<String, String>::try_from(v.clone()).ok())
-                .unwrap_or_default()
-                .into_iter()
-                .collect();
-            crate::ovpn::from_data("", &data).needs_agent()
-        }
-        _ => false,
-    }
-}
-
 /// How many of a WireGuard profile's required keys are never saved, so the box asks them on every
 /// connect.
 pub fn wireguard_unsaved_keys(s: &HashMap<String, Props>) -> usize {
@@ -1159,6 +1134,29 @@ pub fn wireguard_agent_key(s: &HashMap<String, Props>) -> bool {
             || dicts(wg, "peers")
                 .iter()
                 .any(|p| asked(p, "preshared-key-flags"))
+    })
+}
+
+/// Whether connecting the VPN profile `s` (`GetSettings`) takes a secret its flags leave to
+/// reprise-netagent: an OpenVPN password, or any `vpn.data` secret of another plugin whose
+/// `*-flags` say so. An OpenVPN key's password is left out: the plugin asks for one only when the
+/// key file is encrypted.
+pub fn vpn_agent_secret(s: &HashMap<String, Props>) -> bool {
+    let Some(vpn) = s.get("vpn") else {
+        return false;
+    };
+    let data: Vec<(String, String)> = vpn
+        .get("data")
+        .and_then(|v| HashMap::<String, String>::try_from(v.clone()).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
+    if text(vpn, "service-type").ends_with(".openvpn") {
+        let c = crate::ovpn::from_data("", &data);
+        return c.auth.user() && c.asked("password-flags");
+    }
+    data.iter().any(|(k, v)| {
+        k.ends_with("-flags") && v.trim().parse().is_ok_and(|f: u32| agent_flags(f) != 0)
     })
 }
 
@@ -1679,25 +1677,10 @@ mod tests {
     }
 
     #[test]
-    fn a_profile_needs_an_agent_when_a_secret_it_dials_with_is_left_to_one_reprise_lacks() {
+    fn a_profile_leaves_a_login_vpn_or_wireguard_secret_to_the_agent_by_its_flags() {
         let group = |name: &str, entries: Vec<(&str, Variant<'static>)>| {
             HashMap::from([(name.to_string(), props(entries))])
         };
-        let wifi = |flags: u32| {
-            group(
-                "802-11-wireless-security",
-                vec![
-                    ("key-mgmt", Variant::from("wpa-psk")),
-                    ("psk-flags", Variant::from(flags)),
-                ],
-            )
-        };
-        for flags in [0, 1, 2] {
-            assert!(
-                !needs_agent(&wifi(flags)),
-                "reprise-netagent asks a Wi-Fi key"
-            );
-        }
         let dot1x = |eap: &str, key: &str, flags: u32| {
             group(
                 "802-1x",
@@ -1708,10 +1691,6 @@ mod tests {
             )
         };
         let login = dot1x("peap", "password-flags", 2);
-        assert!(
-            !needs_agent(&login),
-            "reprise-netagent asks an 802.1X password"
-        );
         assert!(agent_login(&login["802-1x"]));
         assert!(!agent_login(&dot1x("tls", "password-flags", 2)["802-1x"]));
         assert!(agent_login(
@@ -1750,11 +1729,26 @@ mod tests {
             ));
             s
         };
-        assert!(needs_agent(&openvpn("password", "2")));
-        assert!(!needs_agent(&openvpn("password", "0")));
+        assert!(vpn_agent_secret(&openvpn("password", "1")));
+        assert!(vpn_agent_secret(&openvpn("password", "2")));
+        assert!(!vpn_agent_secret(&openvpn("password", "0")));
         assert!(
-            !needs_agent(&openvpn("tls", "2")),
+            !vpn_agent_secret(&openvpn("tls", "2")),
             "a certificate login asks no password"
+        );
+        let mut vpnc = openvpn("password", "0");
+        let data = HashMap::from([("Xauth password-flags".to_string(), "2".to_string())]);
+        let vpn = vpnc.get_mut("vpn").unwrap();
+        vpn.insert(
+            "service-type".into(),
+            Variant::from("org.freedesktop.NetworkManager.vpnc")
+                .try_into()
+                .unwrap(),
+        );
+        vpn.insert("data".into(), Variant::from(data).try_into().unwrap());
+        assert!(
+            vpn_agent_secret(&vpnc),
+            "another plugin's secret by its flags"
         );
         let wireguard = |key: u32, psk: u32| {
             let mut s = group("connection", vec![("type", Variant::from("wireguard"))]);
@@ -1768,7 +1762,6 @@ mod tests {
             ));
             s
         };
-        assert!(!needs_agent(&wireguard(1, 2)), "reprise-netagent asks");
         assert!(!wireguard_agent_key(&wireguard(0, 4)));
         assert!(wireguard_agent_key(&wireguard(1, 4)));
         assert!(wireguard_agent_key(&wireguard(0, 2)));

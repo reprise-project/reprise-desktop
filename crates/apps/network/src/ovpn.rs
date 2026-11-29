@@ -139,7 +139,8 @@ pub fn from_data(name: &str, data: &[(String, String)]) -> Config {
 /// `vpn.data` for `cfg`: the kept keys, the form's non-empty fields, and a typed secret's flags
 /// set to 0 so NetworkManager stores it. Flags that leave a secret to an agent stay as they are.
 pub fn to_data(cfg: &Config) -> Vec<(String, String)> {
-    let stored = secrets(cfg);
+    let mut stored = secrets(cfg);
+    stored.retain(|(k, _)| !cfg.asked(&format!("{k}-flags")));
     let stores = |flags_key: &str| {
         let secret = flags_key.strip_suffix("-flags").unwrap_or(flags_key);
         stored.iter().any(|(k, _)| k == secret)
@@ -178,12 +179,13 @@ pub fn to_data(cfg: &Config) -> Vec<(String, String)> {
     out
 }
 
-/// The secrets typed into the sheet that go to NetworkManager, by their `vpn.secrets` names: one
-/// the profile leaves to an agent never does.
+/// The secrets typed into the sheet that go to NetworkManager, by their `vpn.secrets` names. One
+/// the profile leaves to an agent goes only when the agent keeps it (AGENT_OWNED): NetworkManager
+/// hands it to the agent's SaveSecrets.
 pub fn secrets(cfg: &Config) -> Vec<(String, Psk)> {
     [("password", &cfg.password), ("cert-pass", &cfg.cert_pass)]
         .into_iter()
-        .filter(|(k, s)| !s.is_empty() && !cfg.asked(&format!("{k}-flags")))
+        .filter(|(k, s)| !s.is_empty() && !cfg.greyed(&format!("{k}-flags")))
         .map(|(k, s)| (k.to_string(), s.clone()))
         .collect()
 }
@@ -199,9 +201,14 @@ impl Config {
             .is_some_and(|f| crate::nm::agent_flags(f) != 0)
     }
 
-    /// Whether connecting takes a password the profile leaves to an agent.
-    pub fn needs_agent(&self) -> bool {
-        self.auth.user() && self.asked("password-flags")
+    /// Whether the sheet can't take the secret whose flags are `flags_key`: an agent asks for it
+    /// at each connect. One the agent keeps (AGENT_OWNED) can be typed anew.
+    pub fn greyed(&self, flags_key: &str) -> bool {
+        let kept = (self.rest.iter())
+            .find(|(k, _)| k == flags_key)
+            .and_then(|(_, v)| v.trim().parse::<u32>().ok())
+            == Some(crate::rules::AGENT_OWNED);
+        self.asked(flags_key) && !kept
     }
 }
 
@@ -280,8 +287,8 @@ mod tests {
     }
 
     #[test]
-    fn a_password_an_agent_keeps_is_never_saved() {
-        for flags in ["1", "2", "3"] {
+    fn a_password_asked_at_each_connect_is_never_saved() {
+        for flags in ["2", "3"] {
             let data = pairs(&[
                 ("cert-pass-flags", flags),
                 ("connection-type", "password-tls"),
@@ -293,6 +300,18 @@ mod tests {
             assert_eq!(to_data(&cfg), data, "flags {flags} stay as they were");
             assert_eq!(secrets(&cfg), vec![], "flags {flags}: no secret goes out");
         }
+    }
+
+    #[test]
+    fn a_password_the_agent_keeps_goes_to_its_save_and_keeps_its_flags() {
+        let data = pairs(&[("connection-type", "password"), ("password-flags", "1")]);
+        let mut cfg = from_data("Work", &data);
+        cfg.password = Psk::new("hunter2");
+        assert_eq!(to_data(&cfg), data);
+        assert_eq!(
+            secrets(&cfg),
+            vec![("password".to_string(), Psk::new("hunter2"))]
+        );
     }
 
     #[test]
@@ -332,11 +351,6 @@ mod tests {
                 ]),
             );
             assert_eq!(check(&cfg), None, "flags {flags}");
-            assert_eq!(
-                cfg.needs_agent(),
-                flags != "0" && flags != "4",
-                "flags {flags}"
-            );
         }
     }
 

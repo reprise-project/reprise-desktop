@@ -4,7 +4,8 @@
 //! secret and makes it AGENT_OWNED. The profile's update carries no secret, so NetworkManager
 //! keeps every other secret of the profile. Any other profile keeps its flags, and the row is
 //! greyed with the profile's own state. A box asking several keys (WireGuard's) has one row, and
-//! its flip writes every asked key's flags.
+//! its flip writes every asked key's flags. The VPN box has none: the plugin's auth dialog picks
+//! its rows, and their flags in `vpn.data` stay as the profile has them.
 
 use std::collections::HashMap;
 
@@ -139,6 +140,8 @@ pub fn updated(mut profile: Profile, setting: &str, asked: &Asked, flags: u32) -
             return Some(profile);
         }
         Asked::WireGuard(fields) => fields,
+        // The VPN box has no Remember row: the plugin's flags in `vpn.data` stay.
+        Asked::Vpn(_) => return None,
     };
     let mut publics = Vec::new();
     for field in fields {
@@ -180,6 +183,16 @@ pub fn flags(profile: &Profile, setting: &str, asked: &Asked) -> Vec<u32> {
     };
     match asked {
         Asked::One(secret) => vec![uint(group, secret.flags_key())],
+        Asked::Vpn(a) => {
+            let data = (group.get("data"))
+                .and_then(|v| HashMap::<String, String>::try_from(v.clone()).ok())
+                .unwrap_or_default();
+            let flags = |key: &str| {
+                data.get(&format!("{key}-flags"))
+                    .and_then(|f| f.parse().ok())
+            };
+            a.rows.iter().map(|r| flags(&r.key).unwrap_or(0)).collect()
+        }
         Asked::WireGuard(fields) => {
             let list = peers(group).unwrap_or_default();
             (fields.iter())

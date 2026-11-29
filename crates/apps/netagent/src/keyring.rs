@@ -364,17 +364,17 @@ async fn read(
         .ok()
 }
 
-/// Stores `value` at `slot` for profile `uuid` named `id`. A locked or missing keyring shows its
-/// prompt only with `prompt`, which ends it early.
+/// Stores `value` at `slot` for profile `uuid` named `id`, of VPN plugin `service` for a VPN. A
+/// locked or missing keyring shows its prompt only with `prompt`, which ends it early.
 pub async fn store(
     conn: &zbus::Connection,
-    (uuid, id): (&str, &str),
+    (uuid, id, service): (&str, &str, &str),
     slot: &Slot,
     value: &str,
     prompt: Option<Until<'_>>,
 ) -> Result<(), String> {
     let s = open(conn).await.ok_or("no Secret Service")?;
-    let out = put(&s, uuid, &label(id, "", slot), slot, value, prompt).await;
+    let out = put(&s, uuid, &label(id, service, slot), slot, value, prompt).await;
     s.close().await;
     out.map_err(|e| e.to_string())
 }

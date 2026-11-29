@@ -70,7 +70,7 @@ fn kind(group: &str, key: &str) -> Option<Kind> {
         (WIFI, "wep-key-type" | "wep-tx-keyidx") => Kind::U32,
         ("802-1x", "eap") => Kind::List,
         ("802-1x", "phase2-auth" | "phase2-autheap") => Kind::Str,
-        ("802-1x", "auth-timeout") => Kind::I32,
+        ("802-1x", "auth-timeout") | ("vpn", "timeout") => Kind::I32,
         ("802-1x", "private-key" | "phase2-private-key" | "password-raw") => Kind::Bytes,
         (g, k) if need::secret_keys(g).contains(&k) => Kind::Secret,
         ("wireguard", "peers") => Kind::Peers,
@@ -145,6 +145,14 @@ impl Settings {
         match self.get(group, key) {
             Some(Value::U32(n)) => *n,
             _ => 0,
+        }
+    }
+
+    /// `group.key` when it is an `a{ss}`.
+    pub fn map(&self, group: &str, key: &str) -> Option<&HashMap<String, Zeroizing<String>>> {
+        match self.get(group, key) {
+            Some(Value::Map(m)) => Some(m),
+            _ => None,
         }
     }
 }

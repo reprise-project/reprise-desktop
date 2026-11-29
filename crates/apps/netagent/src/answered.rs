@@ -4,6 +4,7 @@
 //! counts as the refusal: it skips the keyring and the box says the secret was not accepted
 //! (DESIGN §4). The window outlasts the profile's `802-1x.auth-timeout`, the wait for an
 //! association that fails on the secret: that timeout plus [`MARGIN`], at least [`REPEAT_WITHIN`].
+//! A VPN's window outlasts its connect timeout instead ([`vpn_window`]).
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -21,6 +22,19 @@ const MARGIN: Duration = Duration::from_secs(10);
 pub fn window(s: &Settings) -> Duration {
     let auth = Duration::from_secs(s.uint("802-1x", "auth-timeout").into());
     REPEAT_WITHIN.max(auth + MARGIN)
+}
+
+/// NetworkManager's VPN connect timeout when `vpn.timeout` is 0 or unset.
+const VPN_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// The window for answers to VPN profile `s`: its `vpn.timeout` plus [`MARGIN`], during which the
+/// plugin may come back for a refused secret.
+pub fn vpn_window(s: &Settings) -> Duration {
+    let timeout = match s.uint("vpn", "timeout") {
+        0 => VPN_TIMEOUT,
+        t => Duration::from_secs(t.into()),
+    };
+    timeout + MARGIN
 }
 
 /// Each answered slot with the end of its window.
@@ -79,5 +93,20 @@ mod tests {
         assert_eq!(with(None), REPEAT_WITHIN);
         assert_eq!(with(Some(0)), REPEAT_WITHIN, "NetworkManager's default");
         assert_eq!(with(Some(60)), Duration::from_secs(70));
+    }
+
+    #[test]
+    fn a_vpns_window_outlasts_its_connect_timeout() {
+        let with = |timeout: Option<u32>| {
+            let mut s = Settings(HashMap::new());
+            if let Some(t) = timeout {
+                let g = HashMap::from([("timeout".to_owned(), Value::U32(t))]);
+                s.0.insert("vpn".into(), g);
+            }
+            vpn_window(&s)
+        };
+        assert_eq!(with(None), Duration::from_secs(70), "NetworkManager's 60 s");
+        assert_eq!(with(Some(0)), Duration::from_secs(70));
+        assert_eq!(with(Some(120)), Duration::from_secs(130));
     }
 }

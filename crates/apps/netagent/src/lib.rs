@@ -24,6 +24,8 @@ mod keyring;
 mod model;
 mod need;
 mod remember;
+mod vpn;
+mod vpnbox;
 mod wgbox;
 mod wifi;
 mod wireguard;
@@ -47,6 +49,7 @@ use zeroize::Zeroizing;
 use agent::Msg;
 use model::{Answer, Id, Replies, Requests};
 use need::Asked;
+use vpnbox::VpnBox;
 use wgbox::WgBox;
 use wifi::WifiBox;
 
@@ -59,6 +62,7 @@ fn box_win(id: Id) -> WinId {
 enum Prompt {
     Wifi(WifiBox),
     WireGuard(WgBox),
+    Vpn(VpnBox),
 }
 
 /// What a box made of a form event.
@@ -73,6 +77,7 @@ impl Prompt {
         match self {
             Prompt::Wifi(b) => &b.form,
             Prompt::WireGuard(b) => &b.form,
+            Prompt::Vpn(b) => &b.form,
         }
     }
 
@@ -80,6 +85,7 @@ impl Prompt {
         match self {
             Prompt::Wifi(b) => &mut b.form,
             Prompt::WireGuard(b) => &mut b.form,
+            Prompt::Vpn(b) => &mut b.form,
         }
     }
 
@@ -87,6 +93,7 @@ impl Prompt {
         match self {
             Prompt::Wifi(b) => b.size,
             Prompt::WireGuard(b) => b.size,
+            Prompt::Vpn(b) => b.size,
         }
     }
 
@@ -94,6 +101,7 @@ impl Prompt {
         match self {
             Prompt::Wifi(b) => &b.title,
             Prompt::WireGuard(b) => &b.title,
+            Prompt::Vpn(b) => &b.title,
         }
     }
 
@@ -101,6 +109,7 @@ impl Prompt {
         match self {
             Prompt::Wifi(b) => b.set_caps_lock(on),
             Prompt::WireGuard(b) => b.set_caps_lock(on),
+            Prompt::Vpn(b) => b.set_caps_lock(on),
         }
     }
 
@@ -122,6 +131,15 @@ impl Prompt {
                     Step::Answer(Answer::Secrets { values, remember })
                 }
                 wgbox::Outcome::Cancel => Step::Answer(Answer::UserCanceled),
+            },
+            Prompt::Vpn(b) => match b.event(ev) {
+                vpnbox::Outcome::None => Step::None,
+                vpnbox::Outcome::Redraw => Step::Redraw,
+                vpnbox::Outcome::Connect(values) => Step::Answer(Answer::Secrets {
+                    values,
+                    remember: false,
+                }),
+                vpnbox::Outcome::Cancel => Step::Answer(Answer::UserCanceled),
             },
         }
     }
@@ -217,6 +235,13 @@ impl NetAgent {
                 let icon = ctx.icons.get(wgbox::ICON_NAME, 32);
                 let note = note(remember::keys(fields.len()));
                 Prompt::WireGuard(WgBox::new(title, &lines, icon, fields, ask.remember, &note))
+            }
+            Asked::Vpn(asked) => {
+                let lines =
+                    vpnbox::intro_lines(&ctx.text, asked, &ask.network, ask.again, width, px);
+                let icon = ctx.icons.get(vpnbox::ICON_NAME, 32);
+                let title = vpnbox::title(asked, &ask.network);
+                Prompt::Vpn(VpnBox::new(title, &lines, icon, asked))
             }
         };
         self.tagged = agent::lock(&self.expected).tags(ask, Instant::now());
@@ -404,7 +429,11 @@ fn no_core_dumps() {
 pub fn main(_args: Vec<std::ffi::OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
     no_core_dumps();
-    repriseapp::run(Box::new(NetAgent::default())).unwrap_or_else(|e| e.exit());
+    let ran = {
+        let _dialogs = vpn::dialog::KillLive;
+        repriseapp::run(Box::new(NetAgent::default()))
+    };
+    ran.unwrap_or_else(|e| e.exit());
 }
 
 #[cfg(test)]

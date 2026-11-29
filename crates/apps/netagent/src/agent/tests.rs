@@ -691,6 +691,17 @@ fn world() -> Option<World> {
 }
 
 fn world_with(keyring: Option<State>) -> Option<World> {
+    world_in(
+        keyring,
+        vpn::plugin::Plugins {
+            dirs: Vec::new(),
+            ..Default::default()
+        },
+    )
+}
+
+/// [`world_with`], the VPN plugins found in `plugins`.
+fn world_in(keyring: Option<State>, plugins: vpn::plugin::Plugins) -> Option<World> {
     let bus = bus_with_no_services()?;
     let keyring = keyring.map(|state| fakesecrets::start(&bus.1, state));
     let (poster, msgs) = repriseapp::Poster::channel(repriseapp::Waker::noop());
@@ -713,6 +724,7 @@ fn world_with(keyring: Option<State>) -> Option<World> {
             flips: Flips::default(),
             user: Some("ann".into()),
             answered: Answered::default(),
+            plugins,
         };
         serve(&agent, PATH, iface).await;
         (agent, nm, expected)
@@ -2760,4 +2772,369 @@ fn remember_on_a_wireguard_box_flips_the_private_key_and_the_asked_peer_both_way
     let (wg, peer) = wg_update(&update);
     assert_eq!(flags(wg, "private-key-flags"), rules::NOT_SAVED);
     assert_eq!(flags(&peer, "preshared-key-flags"), rules::NOT_SAVED);
+}
+
+const OPENVPN: &str = "org.freedesktop.NetworkManager.openvpn";
+
+/// A VPN plugin in a directory of its own whose auth dialog keeps its argv and stdin in the
+/// directory and answers with `answer`.
+struct FakePlugin {
+    dir: crate::vpn::testdir::TestDir,
+}
+
+impl FakePlugin {
+    fn new(answer: &str, external_ui: bool) -> FakePlugin {
+        FakePlugin::ending(&format!("printf '%s' '{answer}'"), external_ui)
+    }
+
+    /// A plugin whose dialog ends with `tail` after it kept its argv and stdin.
+    fn ending(tail: &str, external_ui: bool) -> FakePlugin {
+        let dir = crate::vpn::testdir::TestDir::new();
+        let seen = dir.path().join("seen");
+        let body = format!(
+            "echo \"$*\" > {seen}.argv\ncat > {seen}.stdin\n{tail}",
+            seen = seen.display()
+        );
+        let dialog = dir.script("auth-dialog", &body);
+        let name = format!(
+            "[VPN Connection]\nservice={OPENVPN}\n[GNOME]\nauth-dialog={}\n\
+             supports-external-ui-mode={external_ui}\nsupports-hints=true\n",
+            dialog.display()
+        );
+        dir.file("openvpn.name", &name, 0o644);
+        FakePlugin { dir }
+    }
+
+    fn plugins(&self) -> vpn::plugin::Plugins {
+        vpn::plugin::trusting(&[self.dir.path()], self.dir.path())
+    }
+
+    /// What the dialog got on `what` ("argv", "stdin"), if it ran.
+    fn seen(&self, what: &str) -> Option<String> {
+        std::fs::read_to_string(self.dir.path().join(format!("seen.{what}"))).ok()
+    }
+}
+
+const ASKS_PASSWORD: &str = "[VPN Plugin UI]\nVersion=2\nTitle=Authenticate VPN Office\n\
+    Description=Office needs a password.\n[password]\nValue=\nLabel=Password\nIsSecret=true\n\
+    ShouldAsk=true\n[cert-pass]\nValue=kept\nShouldAsk=false\n";
+
+/// An OpenVPN profile whose password has `flags`.
+fn ovpn(flags: &str) -> Dict {
+    let v = |s: &str| OwnedVariant::try_from(Variant::from(s)).unwrap();
+    let data = HashMap::from([
+        ("remote".to_owned(), "vpn.example.com".to_owned()),
+        ("connection-type".to_owned(), "password".to_owned()),
+        ("password-flags".to_owned(), flags.to_owned()),
+    ]);
+    HashMap::from([
+        (
+            "connection".into(),
+            HashMap::from([
+                ("id".into(), v("Office")),
+                ("uuid".into(), v("u-2")),
+                ("type".into(), v("vpn")),
+            ]),
+        ),
+        (
+            "vpn".into(),
+            HashMap::from([
+                ("service-type".into(), v(OPENVPN)),
+                (
+                    "data".into(),
+                    OwnedVariant::try_from(Variant::from(data)).unwrap(),
+                ),
+            ]),
+        ),
+    ])
+}
+
+fn get_vpn(w: &World, dict: Dict, flags: u32) -> Receiver<Result<Dict, String>> {
+    get_vpn_hinted(w, dict, flags, &["x-vpn-message:Code"])
+}
+
+fn get_vpn_hinted(
+    w: &World,
+    dict: Dict,
+    flags: u32,
+    hints: &[&str],
+) -> Receiver<Result<Dict, String>> {
+    let path = OwnedObjectPath::try_from(CONNECTION).unwrap();
+    let hints: Vec<String> = hints.iter().map(|h| h.to_string()).collect();
+    call(
+        &w.nm,
+        &w.to,
+        "GetSecrets",
+        (dict, path, "vpn", hints, flags),
+    )
+}
+
+/// The OpenVPN profile's password `secret` as the keyring keeps it.
+fn kept_password(secret: &str) -> Stored {
+    Stored {
+        label: format!("VPN password secret for Office/{OPENVPN}/vpn"),
+        attributes: HashMap::from([
+            ("xdg:schema".to_owned(), keyring::SCHEMA.to_owned()),
+            ("connection-uuid".to_owned(), "u-2".to_owned()),
+            ("setting-name".to_owned(), "vpn".to_owned()),
+            ("setting-key".to_owned(), "password".to_owned()),
+        ]),
+        secret: secret.to_owned(),
+    }
+}
+
+/// The plugin's hints when the server refused the password.
+const REFUSED: [&str; 2] = ["password", "x-vpn-message:A password is required."];
+
+fn vpn_secrets(reply: Result<Dict, String>) -> HashMap<String, String> {
+    let secrets = reply.expect("the secrets")["vpn"]["secrets"].clone();
+    HashMap::try_from(secrets).unwrap()
+}
+
+#[test]
+fn a_vpn_secret_the_plugin_asks_is_boxed_and_goes_back_with_what_it_gave() {
+    let plugin = FakePlugin::new(ASKS_PASSWORD, true);
+    let Some(w) = world_in(None, plugin.plugins()) else {
+        return;
+    };
+    let rx = get_vpn(&w, ovpn("2"), USER_ASKS);
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+        panic!("the request reaches the box");
+    };
+    let Asked::Vpn(asked) = &ask.asked else {
+        panic!("a VPN box");
+    };
+    assert_eq!(asked.title, "Authenticate VPN Office");
+    assert_eq!(asked.rows.len(), 1);
+    assert_eq!(asked.rows[0].key, "password");
+    assert_eq!(ask.key.setting, "vpn");
+    done.try_send(Answer::Secrets {
+        values: vec![Zeroizing::new("hunter22".into())],
+        remember: false,
+    })
+    .unwrap();
+    assert_eq!(
+        vpn_secrets(reply(&rx)),
+        HashMap::from([
+            ("password".to_owned(), "hunter22".to_owned()),
+            ("cert-pass".to_owned(), "kept".to_owned())
+        ])
+    );
+    assert_eq!(
+        plugin.seen("argv").unwrap().trim(),
+        format!("-u u-2 -n Office -s {OPENVPN} --external-ui-mode -i -t x-vpn-message:Code")
+    );
+    let stdin = plugin.seen("stdin").unwrap();
+    assert!(
+        stdin.contains("DATA_KEY=remote\nDATA_VAL=vpn.example.com\n\n"),
+        "{stdin}"
+    );
+    assert!(stdin.ends_with("DONE\n\n"));
+}
+
+#[test]
+fn a_vpn_whose_plugin_asks_nothing_needs_no_box() {
+    let plugin = FakePlugin::new(
+        "[VPN Plugin UI]\nVersion=2\n[password]\nValue=saved\n",
+        true,
+    );
+    let Some(w) = world_in(None, plugin.plugins()) else {
+        return;
+    };
+    let rx = get_vpn(&w, ovpn("0"), USER_ASKS);
+    assert_eq!(vpn_secrets(reply(&rx))["password"], "saved");
+    assert!(w.msgs.try_recv().is_err(), "no box");
+}
+
+#[test]
+fn a_vpn_password_in_the_keyring_answers_without_the_plugin() {
+    let plugin = FakePlugin::new(ASKS_PASSWORD, true);
+    let item = kept_password("hunter22");
+    let Some(w) = world_in(Some(State::with(&[item], false)), plugin.plugins()) else {
+        return;
+    };
+    let rx = get_vpn(&w, ovpn("1"), USER_ASKS);
+    assert_eq!(vpn_secrets(reply(&rx))["password"], "hunter22");
+    assert_eq!(plugin.seen("argv"), None, "the dialog never ran");
+}
+
+#[test]
+fn a_kept_vpn_password_asked_for_again_was_refused_and_reaches_the_plugin_and_the_box() {
+    // The dialog reads the keyring itself and fills the row with the refused password.
+    let echoes = ASKS_PASSWORD.replace("[password]\nValue=\n", "[password]\nValue=wrong\n");
+    let plugin = FakePlugin::new(&echoes, true);
+    let item = kept_password("wrong");
+    let Some(w) = world_in(Some(State::with(&[item], false)), plugin.plugins()) else {
+        return;
+    };
+    // NetworkManager's first pass reads without interaction; the plugin's re-ask may box.
+    let rx = get_vpn(&w, ovpn("1"), rules::USER_REQUESTED);
+    assert_eq!(vpn_secrets(reply(&rx))["password"], "wrong");
+    assert_eq!(plugin.seen("argv"), None, "the keyring answered alone");
+    let rx = get_vpn_hinted(&w, ovpn("1"), USER_ASKS, &REFUSED);
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+        panic!("the repeat reaches the box");
+    };
+    assert!(ask.again, "the box says the password was not accepted");
+    let Asked::Vpn(asked) = &ask.asked else {
+        panic!("a VPN box");
+    };
+    assert_eq!(asked.rows[0].value.as_str(), "", "the box opens empty");
+    let argv = plugin.seen("argv").expect("the dialog ran");
+    assert!(argv.contains(" -i -r "), "{argv}");
+    let stdin = plugin.seen("stdin").unwrap();
+    assert!(
+        !stdin.contains("SECRET_KEY=password"),
+        "the refused password stays off the dialog, so the box opens empty: {stdin}"
+    );
+    done.try_send(Answer::Secrets {
+        values: vec![Zeroizing::new("right".into())],
+        remember: false,
+    })
+    .unwrap();
+    assert_eq!(vpn_secrets(reply(&rx))["password"], "right");
+    let state = &w.keyring.as_ref().unwrap().state;
+    reprisebus::testbus::until("the typed password replaces the stored one", || {
+        state.lock().items.values().any(|i| i.secret == "right")
+    });
+    assert_eq!(state.lock().items.len(), 1);
+}
+
+#[test]
+fn an_autoconnects_re_ask_for_a_kept_vpn_password_gets_no_secrets() {
+    let plugin = FakePlugin::new(ASKS_PASSWORD, true);
+    let item = kept_password("wrong");
+    let Some(w) = world_in(Some(State::with(&[item], false)), plugin.plugins()) else {
+        return;
+    };
+    let rx = get_vpn_hinted(&w, ovpn("1"), 0, &[]);
+    assert_eq!(vpn_secrets(reply(&rx))["password"], "wrong");
+    let rx = get_vpn_hinted(&w, ovpn("1"), rules::ALLOW_INTERACTION, &REFUSED);
+    assert_eq!(reply(&rx), error("NoSecrets"), "never the refused password");
+    assert_eq!(plugin.seen("argv"), None);
+}
+
+#[test]
+fn a_challenge_after_a_kept_password_is_no_refusal() {
+    let plugin = FakePlugin::new(ASKS_PASSWORD, true);
+    let item = kept_password("hunter22");
+    let Some(w) = world_in(Some(State::with(&[item], false)), plugin.plugins()) else {
+        return;
+    };
+    let rx = get_vpn(&w, ovpn("1"), rules::USER_REQUESTED);
+    assert_eq!(vpn_secrets(reply(&rx))["password"], "hunter22");
+    let challenge = [
+        "x-dynamic-challenge:challenge-response",
+        "x-vpn-message:Enter the code",
+    ];
+    let _rx = get_vpn_hinted(&w, ovpn("1"), USER_ASKS, &challenge);
+    let Ok(Msg::Get { ask, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+        panic!("the challenge reaches the box");
+    };
+    assert!(!ask.again, "the password was accepted");
+    let argv = plugin.seen("argv").expect("the dialog ran");
+    assert!(!argv.contains(" -r "), "{argv}");
+    let stdin = plugin.seen("stdin").unwrap();
+    assert!(stdin.contains("SECRET_KEY=password\nSECRET_VAL=hunter22\n\n"));
+}
+
+#[test]
+fn a_refused_password_a_dialog_asks_nothing_for_gets_no_secrets() {
+    let plugin = FakePlugin::new(
+        "[VPN Plugin UI]\nVersion=2\n[password]\nValue=wrong\n",
+        true,
+    );
+    let item = kept_password("wrong");
+    let Some(w) = world_in(Some(State::with(&[item], false)), plugin.plugins()) else {
+        return;
+    };
+    let rx = get_vpn(&w, ovpn("1"), rules::USER_REQUESTED);
+    assert_eq!(vpn_secrets(reply(&rx))["password"], "wrong");
+    let rx = get_vpn_hinted(&w, ovpn("1"), USER_ASKS, &REFUSED);
+    assert_eq!(reply(&rx), error("NoSecrets"));
+    assert!(w.msgs.try_recv().is_err(), "no box");
+}
+
+#[test]
+fn a_vpn_password_typed_for_an_agent_owned_profile_is_stored_under_the_plugin() {
+    let plugin = FakePlugin::new(ASKS_PASSWORD, true);
+    let Some(w) = world_in(Some(State::default()), plugin.plugins()) else {
+        return;
+    };
+    let rx = get_vpn(&w, ovpn("1"), USER_ASKS);
+    let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+        panic!("the request reaches the box");
+    };
+    done.try_send(Answer::Secrets {
+        values: vec![Zeroizing::new("hunter22".into())],
+        remember: false,
+    })
+    .unwrap();
+    assert_eq!(vpn_secrets(reply(&rx))["password"], "hunter22");
+    let state = &w.keyring.as_ref().unwrap().state;
+    reprisebus::testbus::until("the password is stored", || !state.lock().items.is_empty());
+    let item = state.lock().items[&0].clone();
+    assert_eq!(
+        item.label,
+        format!("VPN password secret for Office/{OPENVPN}/vpn")
+    );
+    assert_eq!(item.attributes["setting-name"], "vpn");
+    assert_eq!(item.attributes["setting-key"], "password");
+    assert_eq!(item.secret, "hunter22");
+    assert_eq!(
+        state.lock().items.len(),
+        1,
+        "cert-pass is the plugin's, not typed"
+    );
+}
+
+#[test]
+fn a_vpn_request_that_may_not_box_never_runs_the_plugin() {
+    let plugin = FakePlugin::new(ASKS_PASSWORD, true);
+    let Some(w) = world_in(None, plugin.plugins()) else {
+        return;
+    };
+    for flags in [0, rules::ALLOW_INTERACTION] {
+        let rx = get_vpn(&w, ovpn("2"), flags);
+        assert_eq!(reply(&rx), error("NoSecrets"), "flags {flags:#x}");
+    }
+    lock(&w.expected).facts = Some(Facts {
+        locked: true,
+        ..SEEN
+    });
+    let rx = get_vpn(&w, ovpn("2"), USER_ASKS);
+    assert_eq!(reply(&rx), error("NoSecrets"), "locked");
+    assert_eq!(plugin.seen("argv"), None);
+}
+
+#[test]
+fn a_plugin_without_the_external_ui_mode_is_handed_on() {
+    let plugin = FakePlugin::new(ASKS_PASSWORD, false);
+    let Some(w) = world_in(None, plugin.plugins()) else {
+        return;
+    };
+    let rx = get_vpn(&w, ovpn("2"), USER_ASKS);
+    assert_eq!(reply(&rx), error("NoSecrets"));
+    assert_eq!(plugin.seen("argv"), None);
+}
+
+#[test]
+fn an_unreadable_answer_fails_the_request_for_the_next_agent() {
+    let plugin = FakePlugin::new("[VPN Plugin UI]\nVersion=9\n", true);
+    let Some(w) = world_in(None, plugin.plugins()) else {
+        return;
+    };
+    let rx = get_vpn(&w, ovpn("2"), USER_ASKS);
+    assert_eq!(reply(&rx), error("Failed"));
+}
+
+#[test]
+fn a_dialog_that_fails_without_a_word_fails_the_request_for_the_next_agent() {
+    let plugin = FakePlugin::ending("exit 127", true);
+    let Some(w) = world_in(None, plugin.plugins()) else {
+        return;
+    };
+    let rx = get_vpn(&w, ovpn("2"), USER_ASKS);
+    assert_eq!(reply(&rx), error("Failed"));
+    assert!(w.msgs.try_recv().is_err(), "no box");
 }
