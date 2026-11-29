@@ -468,7 +468,11 @@ fn after_enter_in_the_address_the_arrows_move_the_selection() {
         f.key(&typed(ch), &s, &ctx);
     }
     let enter = f.key(&plain(keysym::RETURN), &s, &ctx);
-    assert_eq!(enter, Outcome::Redraw, "an unknown name opens nothing");
+    assert_eq!(
+        enter,
+        Outcome::NotFound("nowhere".into()),
+        "an unknown name opens nothing"
+    );
     assert_eq!(f.part(), Part::List);
     f.key(&plain(keysym::DOWN), &s, &ctx);
     assert_eq!(f.list.selected(), Some(1));
@@ -732,4 +736,16 @@ fn at_200_percent_the_glass_folder_pins_its_grown_rows() {
     }
     let dir = reprisekit::crate_dir!().join("tests/pins");
     reprisekit::pins::check_file(&dir.join("shell_200.txt"), &got);
+}
+
+#[test]
+fn a_typed_address_that_names_nothing_asks_for_the_cannot_find_box() {
+    let ctx = glass(Mode::Light);
+    let mut f = folder(&ctx);
+    let s = snapshot();
+    let l = f.shell.nav.layout(&ctx);
+    let mut go = |t: &str| f.nav_out(nav::Out::Go(t.into()), &l, &s, &ctx);
+    assert_eq!(go("zzz"), Outcome::NotFound("zzz".into()));
+    assert!(matches!(go("Mouse"), Outcome::Spawn(_)), "a page opens");
+    assert_eq!(go(""), Outcome::Redraw, "blank text is no address");
 }

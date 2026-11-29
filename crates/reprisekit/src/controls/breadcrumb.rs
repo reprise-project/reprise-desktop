@@ -132,6 +132,13 @@ impl Breadcrumb {
         }
     }
 
+    /// [`Breadcrumb::start_edit`] on `text` in place of the place's: the host answered the typed
+    /// `text` with a box, and typing again replaces it.
+    pub fn retype(&mut self, text: &str) {
+        self.edit.combo.set_text(text);
+        self.start_edit();
+    }
+
     /// Back to the crumbs, the field holding the place's text again.
     pub fn cancel_edit(&mut self) {
         self.editing = false;

@@ -122,6 +122,8 @@ pub enum Outcome {
     StopHotspot(String),
     /// Another program to start, from Other Places or the crumbs.
     Spawn(Vec<OsString>),
+    /// Text typed into the address that names nothing ([`panel::unknown`](repriseapp::navrow::panel::unknown)).
+    NotFound(String),
     /// Read NetworkManager afresh.
     Refresh,
     /// The menus' Rename on a device row: the folder opens the name's edit and never hands this

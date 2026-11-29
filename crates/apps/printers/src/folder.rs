@@ -52,9 +52,14 @@ pub enum Outcome {
     Sharing(String),
     Properties(String),
     Delete(String),
-    Rename { old: String, new: String },
+    Rename {
+        old: String,
+        new: String,
+    },
     BadName(String),
     Spawn(Vec<OsString>),
+    /// Text typed into the address that names nothing ([`panel::unknown`](repriseapp::navrow::panel::unknown)).
+    NotFound(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

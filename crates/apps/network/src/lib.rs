@@ -352,7 +352,10 @@ impl NetApp {
     }
 
     fn tell_over(&mut self, over: Over, title: &str, text: &str) {
-        let b = ok_box(title, text);
+        self.raise_over(over, ok_box(title, text, None));
+    }
+
+    fn raise_over(&mut self, over: Over, b: MsgBox) {
         match self.window_of(&over) {
             Some(win) => self.notices.ask_over(win, b, Notice::Tell(over)),
             None => self.notices.ask(b, Notice::Tell(over)),
@@ -941,6 +944,14 @@ impl NetApp {
                 spawn: vec![argv],
                 ..Reply::none()
             },
+            folder::Outcome::NotFound(typed) => {
+                let text = repriseapp::navrow::panel::not_found(&typed);
+                let nav = &mut self.folder.shell.nav;
+                let b = ok_box(&tr!("network-title"), &text, nav.error_icon());
+                nav.retype(&typed);
+                self.raise_over(Over::Main, b.sounding(repriseapp::sound::Event::Error));
+                Reply::redraw_all()
+            }
             folder::Outcome::Refresh => {
                 self.send(nm::Cmd::Refresh);
                 Reply::none()
@@ -1783,12 +1794,12 @@ fn ap_for(s: &nm::Snapshot, device: &str, ssid: &nm::Ssid, held: &str) -> Option
     Some(ap.path.clone())
 }
 
-fn ok_box(title: &str, text: &str) -> MsgBox {
+fn ok_box(title: &str, text: &str, icon: Option<Canvas>) -> MsgBox {
     MsgBox::new(
         title,
         msgbox::Fields {
             text: text.into(),
-            icon: None,
+            icon,
             buttons: vec![kit_tr!("ok")],
             default: 0,
             min_text_h: None,
@@ -1921,6 +1932,18 @@ mod tests {
     fn shown(app: &NetApp) -> Option<(String, WinId)> {
         let (b, _) = app.notices.up()?;
         Some((b.fields.text.clone(), app.notices.win()?))
+    }
+
+    #[test]
+    fn an_unknown_address_gets_the_cannot_find_box_and_edits_again() {
+        let mut app = NetApp::default();
+        let ctx = test_ctx(folder::CLIENT);
+        app.folder_outcome(folder::Outcome::NotFound("zzz".into()), &ctx);
+        let text = shown(&app).map(|(t, _)| t);
+        let want = "Cannot find 'zzz'. Check the spelling and try again.";
+        assert_eq!(text.as_deref(), Some(want));
+        let edit = app.folder.shell.nav.row.crumbs.edit.combo.edit.as_ref();
+        assert_eq!(edit.map(|e| e.selected_text()), Some("zzz"));
     }
 
     fn enter() -> Event {

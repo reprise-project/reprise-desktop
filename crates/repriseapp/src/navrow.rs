@@ -26,6 +26,10 @@ use reprisekit::raster::{Canvas, Rect};
 use reprisekit::textedit::{Caret, TextEdit, keysym};
 use reprisekit::theme::TextUnits;
 
+/// The theme icon of the box an [`panel::unknown`] address gets, and its size (logical px).
+pub const ERROR_ICON: &str = "dialog-error";
+pub const ERROR_ICON_PX: i32 = 32;
+
 /// A menu the row asks the program to open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Menu {
@@ -67,7 +71,12 @@ impl PlaceIcon {
     /// Fetches the first of `names` the theme has, for crumbs at text `u`, when that size or
     /// `icons`' scale moved since the last fetch; true when it fetched.
     pub fn follow(&mut self, names: &[&str], u: TextUnits, icons: &mut IconCache) -> bool {
-        let at = (addressbar::field_icon_px(u), icons.scale());
+        self.follow_px(names, addressbar::field_icon_px(u), icons)
+    }
+
+    /// [`PlaceIcon::follow`] at `px` (logical) whatever the text size.
+    pub fn follow_px(&mut self, names: &[&str], px: i32, icons: &mut IconCache) -> bool {
+        let at = (px, icons.scale());
         if self.at == Some(at) {
             return false;
         }
@@ -91,16 +100,31 @@ pub struct Nav {
     /// The field a Ctrl+V asked the clipboard for.
     paste_to: Option<Focus>,
     icon: PlaceIcon,
+    /// The icon of the box [`panel::not_found`] words.
+    error_icon: PlaceIcon,
 }
 
 impl Nav {
-    /// The place's icon follows the row's text size and the scale ([`PlaceIcon::follow`]). A
-    /// program calls it on its events and before each draw
+    /// The place's icon follows the row's text size and the scale ([`PlaceIcon::follow`]), the
+    /// error icon the scale. A program calls it on its events and before each draw
     /// ([`Extended::follow_scale`](crate::Extended::follow_scale)).
     pub fn follow(&mut self, names: &[&str], ctx: &mut Ctx) {
         if self.icon.follow(names, ctx.theme.text, &mut ctx.icons) {
             self.row.crumbs.set_icon(self.icon.icon().cloned());
         }
+        (self.error_icon).follow_px(&[ERROR_ICON], ERROR_ICON_PX, &mut ctx.icons);
+    }
+
+    /// The icon of the box an [`panel::unknown`] address gets.
+    pub fn error_icon(&self) -> Option<Canvas> {
+        self.error_icon.icon().cloned()
+    }
+
+    /// The address edits `typed` again, selected, so typing replaces it: the program answered it
+    /// with a box.
+    pub fn retype(&mut self, typed: &str) {
+        self.set_focus(Some(Focus::Address));
+        self.row.crumbs.retype(typed);
     }
 
     /// A new place: its crumbs, the text the address edits from and the place the search cue

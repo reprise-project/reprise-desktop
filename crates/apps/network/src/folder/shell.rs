@@ -377,6 +377,7 @@ impl Folder {
                 let target = panel::Target::parse(&t).or_else(|| panel::typed(&t));
                 match target.and_then(|t| t.argv(ME)) {
                     Some(argv) => Outcome::Spawn(argv),
+                    None if panel::unknown(&t) => Outcome::NotFound(t),
                     None => Outcome::Redraw,
                 }
             }
