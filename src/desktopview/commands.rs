@@ -775,6 +775,14 @@ impl State {
                     self.extract_files(at, self.aimed_files(i));
                 }
             }
+            Dc::ZipPassword(rekey) => {
+                if let Some(path) = target
+                    .and_then(|i| self.desktop.as_ref()?.entries.get(i))
+                    .map(|e| e.path.clone())
+                {
+                    self.zip_password(rekey, path);
+                }
+            }
             // Only ever a submenu opener; picking it does nothing.
             Dc::ArrangeIcons | Dc::Widgets | Dc::New | Dc::OpenWith | Dc::SendTo => {}
             Dc::ToggleWidget(kind) | Dc::RemoveWidget(kind) => self.toggle_widget(kind),

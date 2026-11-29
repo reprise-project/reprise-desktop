@@ -162,7 +162,19 @@ pub enum Rekey {
 }
 
 impl Rekey {
-    /// The `$doing` selector of its messages.
+    /// Its name on Explorer's command line (`--zip-password`), and the `$doing` selector of its
+    /// messages.
+    pub fn arg(self) -> &'static str {
+        self.word()
+    }
+
+    /// The Rekey [`Rekey::arg`] names.
+    pub fn from_arg(arg: &str) -> Option<Rekey> {
+        [Rekey::Add, Rekey::Remove, Rekey::Change]
+            .into_iter()
+            .find(|r| r.word() == arg)
+    }
+
     fn word(self) -> &'static str {
         match self {
             Rekey::Add => "add",

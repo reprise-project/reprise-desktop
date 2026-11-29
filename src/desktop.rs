@@ -164,9 +164,18 @@ pub struct DesktopEntry {
     /// A folder's picture as the scan read it, which the icon wears once the thumbnail helper has
     /// made it.
     pub picture: Option<FolderPicture>,
-    /// A zip that opens as a compressed folder, as the scan found it: true when files dropped onto
-    /// it go in ([`reprisefs::zipwrite::takes_writes`]), false for a read-only one.
-    pub zip: Option<bool>,
+    /// A zip that opens as a compressed folder, as the scan found it.
+    pub zip: Option<Zip>,
+}
+
+/// A zip on the desktop, as the scan found it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Zip {
+    /// Files dropped onto it go in ([`reprisefs::zipwrite::takes_writes`]).
+    pub writes: bool,
+    /// It takes writes and flags an encrypted entry ([`reprisefs::archive::zip_flags_encryption`]):
+    /// its menu offers Remove Password... and Change Password... in place of Add a Password....
+    pub locked: bool,
 }
 
 /// A folder's picture ([`reprisefs::meta::folder_picture`]) and, for one inside the folder, its
@@ -618,8 +627,13 @@ fn entry_with(
         };
     }
     let mime = globs.mime_of_name(&file_name);
-    let zip = (mime.as_deref() == Some("application/zip") && !symlink)
-        .then(|| meta.as_ref().is_some_and(reprisefs::zipwrite::takes_writes));
+    let zip = (mime.as_deref() == Some("application/zip") && !symlink).then(|| {
+        let writes = meta.as_ref().is_some_and(reprisefs::zipwrite::takes_writes);
+        Zip {
+            writes,
+            locked: writes && reprisefs::archive::zip_flags_encryption(&path),
+        }
+    });
     let target = target.unwrap_or_else(|| Target::Open(path.clone()));
     let icon = file_icon(mime.as_deref(), &path, &target, &|_| false);
     DesktopEntry {
@@ -1256,8 +1270,9 @@ mod tests {
         let globs = apps::MimeDb::parse(["50:application/zip:*.zip\n50:text/plain:*.txt\n"]);
         let mut list = scan(&dir, &globs, names::Extensions::Show, false);
         list.sort_by(|a, b| a.name.cmp(&b.name));
-        let zips: Vec<(&str, Option<bool>)> =
-            list.iter().map(|e| (e.name.as_str(), e.zip)).collect();
+        let zips: Vec<(&str, Option<bool>)> = (list.iter())
+            .map(|e| (e.name.as_str(), e.zip.map(|z| z.writes)))
+            .collect();
         assert_eq!(
             zips,
             [

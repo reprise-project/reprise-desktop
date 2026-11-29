@@ -355,6 +355,9 @@ fn the_file_jobs_read_their_arguments_or_fall_back_to_a_folder_window() {
         &["--extract", "to", "a.zip"],
         &["--add-to-zip", "a.zip", "--", "/a"],
         &["--add-to-zip", "/a.zip", "/a"],
+        &["--zip-password", "add", "a.zip"],
+        &["--zip-password", "lock", "/a.zip"],
+        &["--zip-password", "add", "/a.zip", "/b.zip"],
     ] {
         assert_eq!(alone(bad), None, "{bad:?}");
     }
@@ -384,6 +387,17 @@ fn the_file_jobs_read_their_arguments_or_fall_back_to_a_folder_window() {
         })
     );
     assert_eq!(alone(&["--empty-bin"]), Some(Alone::EmptyBin));
+    use reprisefs::zipwrite::Rekey;
+    for (word, rekey) in [
+        ("add", Rekey::Add),
+        ("remove", Rekey::Remove),
+        ("change", Rekey::Change),
+    ] {
+        assert_eq!(
+            alone(&["--zip-password", word, "/d/a.zip"]),
+            Some(Alone::ZipPassword(rekey, PathBuf::from("/d/a.zip")))
+        );
+    }
     assert_eq!(
         alone(&["--zip", "/d/a.txt"]),
         Some(Alone::Zip(vec![PathBuf::from("/d/a.txt")]))

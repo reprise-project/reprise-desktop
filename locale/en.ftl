@@ -96,6 +96,9 @@ desk-menu-extract-here = E&xtract Here
 # $folder is the folder an archive comes out into, "name/", or desk-extract-folders for several.
 desk-menu-extract-to = Extr&act to { $folder }
 desk-extract-folders = Folders
+desk-menu-add-password = Add a Pass&word...
+desk-menu-remove-password = Remove Pass&word...
+desk-menu-change-password = Chan&ge Password...
 desk-menu-allow-launching = Allow &Launching
 desk-menu-send-to = Se&nd To
 desk-menu-cut = Cu&t
