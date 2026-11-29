@@ -162,12 +162,13 @@ impl Explorer {
             return reply;
         }
 
-        // The note's button takes its access key ahead of the menu bar's.
+        // The note's buttons take their access keys ahead of the menu bar's.
         if let (Some(note), Some(reprisekit::controls::form::Key::Access(c))) =
             (&self.sv.note, repriseapp::keys::dialog_key(&k))
-            && reprisekit::text::access_key(&note.label) == c.to_lowercase().next()
+            && let Some(i) = (note.labels.iter())
+                .position(|l| reprisekit::text::access_key(l) == c.to_lowercase().next())
         {
-            return self.ask_zip_key_again(ctx);
+            return self.note_pressed(i, ctx);
         }
         if let Some(reply) = self.bar_key(&k, ctx) {
             return reply;
@@ -411,8 +412,8 @@ impl Explorer {
             return Reply::redraw();
         }
         if matches!(k.sym, keysym::RETURN | keysym::KP_ENTER) {
-            if self.sv.note.as_ref().is_some_and(|n| !n.label.is_empty()) {
-                return self.ask_zip_key_again(ctx);
+            if self.sv.note.as_ref().is_some_and(|n| n.labels.len() == 1) {
+                return self.note_pressed(0, ctx);
             }
             return self.open_selected(ctx);
         }

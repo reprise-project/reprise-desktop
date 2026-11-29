@@ -754,6 +754,94 @@ fn a_narrowing_that_matches_nothing_says_so() {
     assert_eq!(ex.sv.note, None);
 }
 
+/// A folder narrowed to a miss whose note's search-again buttons are stubbed to answer
+/// `<text>.txt` under the folder searched.
+fn missed(ctx: &mut Ctx) -> (tempfile::TempDir, Place, Explorer) {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::write(dir.path().join("report.txt"), "x").expect("write");
+    let here = Place::Folder(dir.path().to_path_buf());
+    let mut ex = test_explorer(here.clone(), ctx);
+    ex.search_run = |q, _| Some(vec![q.root.join(format!("{}.txt", q.text))]);
+    narrow_to(&mut ex, "zzz", ctx);
+    (dir, here, ex)
+}
+
+#[test]
+fn a_narrowing_miss_offers_search_computer_and_search_home() {
+    let mut ctx = test_ctx();
+    let (_dir, _, ex) = missed(&mut ctx);
+    let labels = ex.sv.note.as_ref().map(|n| n.labels.clone());
+    assert_eq!(
+        labels.as_deref(),
+        Some(&["Search &Computer".to_string(), "Search H&ome".to_string()][..])
+    );
+}
+
+/// Alt+C searches the root folder for the field's text; Back leaves the results, then the root.
+#[test]
+fn alt_c_on_a_narrowing_miss_searches_the_root_and_back_returns() {
+    let mut ctx = test_ctx();
+    let (_dir, here, mut ex) = missed(&mut ctx);
+    ex.event(crate::MAIN, alt('c'), &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.search.shown().is_some());
+    assert_eq!(ex.place, Place::Folder(PathBuf::from("/")));
+    assert_eq!(ex.search_field.text(), "zzz");
+    assert_eq!(
+        ex.search.caption(&[]).as_deref(),
+        Some("Search results in /")
+    );
+    assert_eq!(shown(&ex), ["zzz.txt"]);
+
+    ex.run(Command::Back, &mut ctx);
+    ex.run(Command::Back, &mut ctx);
+    assert_eq!(ex.place, here);
+}
+
+/// A click on Search Home, or Alt+O, searches home for the field's text.
+#[test]
+fn a_click_on_search_home_or_alt_o_searches_home() {
+    use reprisekit::access::accesskit::Role;
+    let mut ctx = test_ctx();
+    let (_dir, here, mut ex) = missed(&mut ctx);
+    let mut tree = reprisekit::access::Tree::window("", ctx.size);
+    crate::window::access(&ex, &mut tree, &ctx);
+    let id = tree
+        .find(Role::Button, "Search Home")
+        .expect("a reader hears it");
+    let b = tree.get(id).and_then(|n| n.bounds()).expect("bounds");
+    let (x, y) = (((b.x0 + b.x1) / 2.0) as i32, ((b.y0 + b.y1) / 2.0) as i32);
+    ex.event(crate::MAIN, press_at(x, y, 5000), &mut ctx);
+    assert_eq!(ex.place, here, "the button acts on its release");
+    ex.event(crate::MAIN, release_at(x, y), &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.search.shown().is_some());
+    assert_eq!(ex.place, Place::Home);
+    assert_eq!(shown(&ex), ["zzz.txt"]);
+
+    ex.run(Command::Back, &mut ctx);
+    ex.run(Command::Back, &mut ctx);
+    narrow_to(&mut ex, "yyy", &mut ctx);
+    ex.event(crate::MAIN, alt('o'), &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.search.shown().is_some());
+    assert_eq!(ex.place, Place::Home);
+    assert_eq!(shown(&ex), ["yyy.txt"]);
+}
+
+/// Alt+H stays the Help menu's, and Enter on the view presses neither button.
+#[test]
+fn a_narrowing_miss_leaves_alt_h_to_help_and_enter_inert() {
+    let mut ctx = test_ctx();
+    let (_dir, here, mut ex) = missed(&mut ctx);
+    ex.event(crate::MAIN, alt('h'), &mut ctx);
+    assert_eq!(ex.bar.open, Some(5), "Alt+H opens Help");
+    assert_eq!(ex.place, here);
+    ex.bar.close();
+    ex.focus = Focus::View;
+    assert!(ex.sv.note.is_some());
+    ex.event(crate::MAIN, Event::Key(key_in(keysym::RETURN)), &mut ctx);
+    assert_eq!(ex.place, here, "Enter searches nowhere");
+    assert!(ex.search.asked().is_none());
+}
+
 /// A narrowing that applies while an item's name is being edited keeps that item and its edit.
 #[test]
 fn a_narrowing_keeps_the_item_whose_name_is_being_edited() {
@@ -788,7 +876,7 @@ fn an_empty_folder_says_so() {
         Some("This folder is empty.")
     );
     assert!(
-        ex.sv.note.as_ref().is_some_and(|n| n.label.is_empty()),
+        ex.sv.note.as_ref().is_some_and(|n| n.labels.is_empty()),
         "no button"
     );
 

@@ -8,7 +8,7 @@
 
 use crate::commands::Command;
 use crate::place::{Listed, Place};
-use crate::{Explorer, Focus, Read};
+use crate::{Explorer, Focus, NoteAct, Read};
 use repriseapp::listicons::ReadIcons;
 use repriseapp::{Ctx, Reply};
 use reprisefs::netshare::Share;
@@ -214,6 +214,17 @@ impl Search {
     }
 }
 
+/// The places the no-match note's buttons search again, in [`again_labels`]' order: the whole
+/// file system, then home.
+fn again_places() -> [Place; 2] {
+    [Place::Folder(PathBuf::from("/")), Place::Home]
+}
+
+/// The no-match note's buttons.
+pub(crate) fn again_labels() -> Vec<String> {
+    vec![tr!("search-again-computer"), tr!("search-again-home")]
+}
+
 /// A search's answer, read on its thread.
 pub(crate) struct Found {
     serial: u64,
@@ -415,6 +426,52 @@ impl Explorer {
         let behind = (self.history.back_list().into_iter().enumerate())
             .map(|(n, p)| (self.title_of(p), Command::Go(n + 1)));
         leave.into_iter().chain(behind).collect()
+    }
+
+    /// Puts `note` over the view, its buttons doing `act`.
+    pub(crate) fn show_note(&mut self, note: Option<shellview::Note>, act: NoteAct) {
+        self.sv.note = note;
+        self.note_act = act;
+    }
+
+    /// The view's note's button `i` was pressed.
+    pub(crate) fn note_pressed(&mut self, i: usize, ctx: &mut Ctx) -> Reply {
+        match self.note_act {
+            NoteAct::Password => self.ask_zip_key_again(ctx),
+            NoteAct::SearchAgain => self.search_again_in(i, ctx),
+            NoteAct::None => Reply::none(),
+        }
+    }
+
+    /// The no-match note's button `i` goes to its place and searches it for the field's text
+    /// once the place's listing lands.
+    fn search_again_in(&mut self, i: usize, ctx: &mut Ctx) -> Reply {
+        let text = self.search_field.text().trim().to_string();
+        let Some(place) = again_places()
+            .into_iter()
+            .nth(i)
+            .filter(|_| !text.is_empty())
+        else {
+            return Reply::none();
+        };
+        let reply = self.go(place.clone(), ctx);
+        self.searching = Some((place, text));
+        reply.and(self.search_pending(ctx).unwrap_or_default())
+    }
+
+    /// Runs the search [`Explorer::search_again_in`] holds once its place's listing has landed.
+    pub(crate) fn search_pending(&mut self, ctx: &mut Ctx) -> Option<Reply> {
+        if self.reading.is_some() {
+            return None;
+        }
+        let (place, text) = self.searching.take()?;
+        if place != self.place {
+            return None;
+        }
+        self.search_field.clear();
+        self.search_field
+            .key(reprisekit::textedit::EditKey::Insert(text));
+        Some(self.run_search(ctx))
     }
 
     /// A refresh while a search is under way or shown searches again for the same text.

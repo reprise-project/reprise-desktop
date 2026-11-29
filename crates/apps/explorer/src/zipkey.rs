@@ -131,7 +131,7 @@ fn new_words(zip: &Path, change: bool) -> Words {
 pub(crate) fn locked_note() -> shellview::Note {
     shellview::Note {
         text: tr!("zipkey-note"),
-        label: tr!("zipkey-note-button"),
+        labels: vec![tr!("zipkey-note-button")],
         button: Default::default(),
     }
 }
@@ -174,11 +174,9 @@ impl Explorer {
         self.raise(Dialog::Unlock(Box::new(u), Unlocks::Open(zip)))
     }
 
-    /// Whether (`x`, `y`) is on the button of the view's note.
-    pub(crate) fn on_note_button(&self, x: i32, y: i32, ctx: &Ctx) -> bool {
-        if self.sv.note.is_none() {
-            return false;
-        }
+    /// The button of the view's note at (`x`, `y`), by index.
+    pub(crate) fn on_note_button(&self, x: i32, y: i32, ctx: &Ctx) -> Option<usize> {
+        self.sv.note.as_ref()?;
         let sl = self.view_layout(self.layout(ctx).view, ctx);
         let px = ctx.theme.fonts.size_px;
         shellview::on_note_button(&self.sv, &sl, &ctx.text, px, x, y)
@@ -188,7 +186,7 @@ impl Explorer {
     /// view comes up again.
     pub(crate) fn ask_zip_key_again(&mut self, ctx: &mut Ctx) -> Reply {
         match (&self.place, &self.sv.note) {
-            (Place::Archive(zip, _), Some(n)) if !n.label.is_empty() => {
+            (Place::Archive(zip, _), Some(n)) if !n.labels.is_empty() => {
                 self.ask_zip_key(zip.clone(), ctx)
             }
             _ => Reply::none(),

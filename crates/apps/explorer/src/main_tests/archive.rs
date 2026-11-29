@@ -636,6 +636,33 @@ fn a_cancel_during_the_check_lets_its_answer_go() {
     assert!(ex.archives.wants_key(&zip), "the window keeps no password");
 }
 
+/// The no-match note that replaces the password note searches again; it never asks for the
+/// password.
+#[test]
+fn a_narrowing_miss_over_a_locked_zip_searches_again_from_the_root() {
+    let (dir, zip) = locked();
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.search_run = |q, _| Some(vec![q.root.join(format!("{}.txt", q.text))]);
+    ex.event(crate::MAIN, Event::Focus(true), &mut ctx);
+    ex.go(Place::Archive(zip, PathBuf::new()), &mut ctx);
+    ex.dialog_event(Event::Key(key_in(keysym::ESCAPE)), &mut ctx);
+    ex.search_focus();
+    ex.search_field
+        .key(reprisekit::textedit::EditKey::Insert("abc".into()));
+    let t0 = std::time::Instant::now();
+    ex.follow_search_text(t0, &mut ctx);
+    ex.follow_search_text(t0 + crate::search::NARROW_AFTER, &mut ctx);
+    let note = ex.sv.note.as_ref().expect("the view's note");
+    assert_eq!(note.text, "No items match your search.");
+
+    ex.event(crate::MAIN, alt('c'), &mut ctx);
+    assert!(password_box(&ex).is_none(), "no password box");
+    wake_until(&mut ex, &mut ctx, |ex| ex.search.shown().is_some());
+    assert_eq!(ex.place, Place::Folder(PathBuf::from("/")));
+    assert_eq!(names(&ex), ["abc.txt"]);
+}
+
 #[test]
 fn a_cancelled_password_box_leaves_a_note_whose_button_asks_again() {
     let (dir, zip) = locked();
@@ -648,7 +675,7 @@ fn a_cancelled_password_box_leaves_a_note_whose_button_asks_again() {
     assert!(ex.dialog().is_none(), "no box over the window");
     let note = ex.sv.note.as_ref().expect("the view's note");
     assert_eq!(note.text, "This folder is password-protected.");
-    assert_eq!(note.label, "Enter &Password...");
+    assert_eq!(note.labels, ["Enter &Password..."]);
     // A reader's Click is a press and a release at the node's middle.
     use reprisekit::access::accesskit::{Action, Role};
     let mut tree = reprisekit::access::Tree::window("", ctx.size);
@@ -678,19 +705,6 @@ fn a_cancelled_password_box_leaves_a_note_whose_button_asks_again() {
         password_box(&ex).is_some(),
         "Alt+P is the button's access key"
     );
-}
-
-/// Alt with `c`.
-fn alt(c: char) -> Event {
-    Event::Key(repriseapp::KeyInput {
-        sym: c as u32,
-        utf8: Some(c.into()),
-        mods: repriseapp::Mods {
-            alt: true,
-            ..Default::default()
-        },
-        edit: Some(reprisekit::textedit::EditKey::Insert(c.into())),
-    })
 }
 
 #[test]

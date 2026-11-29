@@ -110,6 +110,17 @@ const FOLDERS_ITEM: usize = 4;
 /// How far the pointer must travel from a press before it is a drag, not a click.
 const DRAG_SLOP: i32 = 4;
 
+/// What the buttons of the view's note do.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum NoteAct {
+    #[default]
+    None,
+    /// The compressed folder's password box comes up again.
+    Password,
+    /// A search miss searches again elsewhere ([`search::again_labels`]).
+    SearchAgain,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Focus {
     Address,
@@ -238,6 +249,8 @@ pub struct Explorer {
     pub place: Place,
     pub history: History<Place>,
     pub sv: ShellView,
+    /// What `sv.note`'s buttons do, set with it ([`Explorer::show_note`]).
+    note_act: NoteAct,
     sv_layout: LayoutCache,
     pub items: Vec<Item>,
     /// By path, for the thumbnails the worker hands back. Rebuilt by [`Explorer::resort`].
@@ -594,6 +607,9 @@ pub struct Explorer {
     starting: Vec<Job<()>>,
     /// The `--select` entries or a renamed item, and their folder, waiting on that folder's listing.
     selecting: Option<(Place, Vec<PathBuf>)>,
+    /// A search the no-match note's button asked for, and its place, waiting on that place's
+    /// listing ([`Explorer::search_again_in`]).
+    searching: Option<(Place, String)>,
     watch: Option<Watch>,
     /// The bookmarks: the pinned folders, for the task pane's Pinned group and the item menu, and
     /// Favorites; None in tests that read none.
@@ -689,6 +705,7 @@ impl Explorer {
             place: start.clone(),
             history: History::new(start.clone()),
             sv,
+            note_act: NoteAct::None,
             sv_layout: LayoutCache::default(),
             items: Vec::new(),
             item_index: HashMap::new(),
@@ -904,6 +921,7 @@ impl Explorer {
             launches: Default::default(),
             starting: Vec::new(),
             selecting: None,
+            searching: None,
             pins: (!cfg!(test)).then(|| {
                 let wake = ctx.wake.clone();
                 reprisefs::pins::Pins::start(move || wake.wake())
@@ -1606,6 +1624,7 @@ impl Explorer {
             self.read_again(ctx);
         }
         self.select_pending(ctx);
+        let reply = reply.and(self.search_pending(ctx).unwrap_or_default());
         self.follow_tab_view(ctx);
         Some(reply)
     }
@@ -1646,7 +1665,7 @@ impl Explorer {
         self.unread = error.clone();
         self.put_items(&place, items, groups, read_icons, sizes, ctx);
         if matches!(error, Some(place::Unread::Locked | place::Unread::Why(_))) {
-            self.sv.note = None;
+            self.show_note(None, NoteAct::None);
         }
         self.zip_writes = zip_writes;
         self.extract_to = extract_to;
@@ -1694,7 +1713,7 @@ impl Explorer {
             (&place, &error),
             (Place::Archive(..), Some(place::Unread::Locked))
         ) {
-            self.sv.note = Some(zipkey::locked_note());
+            self.show_note(Some(zipkey::locked_note()), NoteAct::Password);
         }
         let failed = match (&place, error) {
             (Place::Archive(file, _), Some(place::Unread::Locked)) => {
@@ -1951,15 +1970,22 @@ impl Explorer {
             text,
             ..Default::default()
         };
-        self.sv.note = match (items.is_empty(), self.narrow.applied.is_empty()) {
-            (false, _) => None,
-            (true, false) => Some(note(tr!("search-no-match"))),
-            (true, true) if searched => None,
+        let (shown, act) = match (items.is_empty(), self.narrow.applied.is_empty()) {
+            (false, _) => (None, NoteAct::None),
+            (true, false) => (
+                Some(shellview::Note {
+                    labels: search::again_labels(),
+                    ..note(tr!("search-no-match"))
+                }),
+                NoteAct::SearchAgain,
+            ),
+            (true, true) if searched => (None, NoteAct::None),
             (true, true) if self.unread == Some(place::Unread::Failed) => {
-                Some(note(tr!("folder-unreadable")))
+                (Some(note(tr!("folder-unreadable"))), NoteAct::None)
             }
-            (true, true) => Some(note(tr!("folder-empty"))),
+            (true, true) => (Some(note(tr!("folder-empty"))), NoteAct::None),
         };
+        self.show_note(shown, act);
         self.items = items;
         self.looks = read_icons;
     }

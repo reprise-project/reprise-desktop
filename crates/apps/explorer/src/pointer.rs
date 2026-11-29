@@ -144,7 +144,7 @@ impl Explorer {
                 self.let_go();
                 let reply = dropped.unwrap_or_else(Reply::redraw);
                 let reply = match asks {
-                    Some(()) => reply.and(self.ask_zip_key_again(ctx)),
+                    Some(i) => reply.and(self.note_pressed(i, ctx)),
                     None => reply,
                 };
                 let reply = match sort {
@@ -377,10 +377,10 @@ impl Explorer {
 
         if lay.view.contains(x, y) {
             self.focus = Focus::View;
-            if self.on_note_button(x, y, ctx)
+            if let Some(i) = self.on_note_button(x, y, ctx)
                 && let Some(note) = &mut self.sv.note
             {
-                note.button.press(Some(()), false);
+                note.button.press(Some(i), false);
                 return Reply::redraw();
             }
             let sl = self.view_layout(lay.view, ctx);
@@ -760,7 +760,7 @@ impl Explorer {
     /// draws.
     fn view_hover(&mut self, free: bool, x: i32, y: i32, ctx: &Ctx) -> bool {
         let on = self.on_note_button(x, y, ctx);
-        let note = (self.sv.note.as_mut()).is_some_and(|n| n.button.motion(on.then_some(())));
+        let note = (self.sv.note.as_mut()).is_some_and(|n| n.button.motion(on));
         note | self.entry_hover(free, x, y, ctx)
     }
 
