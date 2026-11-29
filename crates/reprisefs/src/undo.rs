@@ -1,6 +1,11 @@
 //! The undo behind the Edit > Undo row: reversing the last move, rename, trash or creation. The
 //! host takes the top entry ([`SharedUndo::take`]) and reverses its steps on a removal job
 //! ([`crate::removal::Removal::Undo`]).
+//!
+//! Redo runs the same way off a second list. Reversing a step records the step that reverses it
+//! again ([`Reversed::inverses`]): an Undo's go on top of the Redo list as one entry, a Redo's go
+//! back on top of the history. A new action drops the Redo list, as does an Undo that leaves
+//! nothing to redo (an item erased, a folder removed, a zip rewritten).
 
 use reprisekit::tr;
 use std::io;
@@ -11,7 +16,7 @@ use crate::trash::{self, Trashed};
 use crate::zipwrite::ZipUndo;
 
 mod store;
-pub use store::{Hold, Running, SharedUndo};
+pub use store::{Heads, Hold, Running, SharedUndo};
 
 #[derive(Clone, Debug)]
 pub enum Undoable {
@@ -137,22 +142,28 @@ impl Undoable {
     /// Reverse it; a batch last member first, stopping at the first failure, adding to `out` what
     /// it did besides ([`Reversed`]). `bins` are where an undone copy or new file goes. An item its
     /// bin refuses ([`NoBin`]) fails the reversal unless `erase`, which removes it for good: a copy
-    /// with everything in it, a new file alone.
+    /// with everything in it, a new file alone. `redo` when it came off the Redo list, where a
+    /// copied item is one Undo put back from the bin.
     pub(crate) fn reverse(
         &self,
         bins: Option<&trash::Bins>,
         erase: bool,
+        redo: bool,
         out: &mut Reversed,
     ) -> io::Result<()> {
         let mut trash_in = |path: &Path, remove: fn(&Path) -> io::Result<()>| {
             let bins =
                 bins.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no trash directory"))?;
             match bins.trash(path) {
-                Ok((_, gone)) => {
+                Ok((t, gone)) => {
                     out.purged.extend(gone);
+                    out.inverses.push(Undoable::Trash(t));
                     Ok(())
                 }
-                Err(e) if NoBin::refuses(&e) && erase => remove(path),
+                Err(e) if NoBin::refuses(&e) && erase => {
+                    out.lost = true;
+                    remove(path)
+                }
                 Err(e) if NoBin::refuses(&e) => Err(io::Error::new(
                     e.kind(),
                     NoBin {
@@ -171,6 +182,7 @@ impl Undoable {
                 id,
             } => {
                 same_item(to, *id)?;
+                let unlisted = crate::hidden::is_listed(to) && to.parent() != from.parent();
                 crate::hidden::rename(to, from)?;
                 if *listed && let Err(e) = crate::hidden::list(from) {
                     log::warn!(
@@ -178,31 +190,46 @@ impl Undoable {
                         from.display()
                     );
                 }
+                out.inverses.push(Undoable::Move {
+                    from: to.clone(),
+                    to: from.clone(),
+                    listed: unlisted,
+                    id: file_id(from),
+                });
                 Ok(())
             }
             Undoable::Rename { from, to, id } => {
                 same_item(to, *id)?;
-                crate::hidden::rename(to, from)
+                crate::hidden::rename(to, from)?;
+                out.inverses.push(Undoable::Rename {
+                    from: to.clone(),
+                    to: from.clone(),
+                    id: file_id(from),
+                });
+                Ok(())
             }
             Undoable::Trash(t) => {
                 let now = trash::trashed(&t.files)?;
                 if (&now.original, now.deleted) != (&t.original, t.deleted) {
                     return Err(replaced(&t.files));
                 }
-                trash::restore(&now)
+                trash::restore(&now)?;
+                (out.inverses).push(Undoable::Copied(t.original.clone(), landed(&t.original)));
+                Ok(())
             }
             Undoable::Copied(path, landed) => {
-                let Some(l) = landed else {
-                    let name = crate::bincap::label(path);
-                    return Err(io::Error::other(format!(
-                        "'{name}' could not be read when it was copied, so it may have changed since"
-                    )));
+                let since = match redo {
+                    true => Since::Restored,
+                    false => Since::Copied,
                 };
-                unchanged(path, l, "copied")?;
+                let Some(l) = landed else {
+                    return Err(Changed::error(path, since, true));
+                };
+                unchanged(path, l, since)?;
                 trash_in(path, crate::ops::erase)
             }
             Undoable::Extracted(path, l) => {
-                unchanged(path, l, "extracted")?;
+                unchanged(path, l, Since::Extracted)?;
                 trash_in(path, crate::ops::erase)
             }
             // A folder goes only while empty and a file goes to the trash,
@@ -216,6 +243,7 @@ impl Undoable {
                             "the folder is not empty",
                         ));
                     }
+                    out.lost = true;
                     std::fs::remove_dir(path)
                 } else {
                     // Not `ops::erase`: a folder swapped in since the check must not be emptied.
@@ -236,12 +264,13 @@ impl Undoable {
                     }
                 }?;
                 out.rewrote.push((zip.clone(), rewrote));
+                out.lost = true;
                 Ok(())
             }
             Undoable::Batch(items) => items
                 .iter()
                 .rev()
-                .try_for_each(|i| i.reverse(bins, erase, out)),
+                .try_for_each(|i| i.reverse(bins, erase, redo, out)),
         }
     }
 
@@ -254,6 +283,19 @@ impl Undoable {
             } => out.push(kept.copy.clone()),
             Undoable::Batch(items) => items.iter().for_each(|i| i.copies(out)),
             _ => {}
+        }
+    }
+
+    /// The step a Redo's reversal recorded, as the entry it redid (`label`) records it: an item
+    /// put back from the bin is an extraction or a new file again.
+    fn redone_as(self, label: Option<&str>) -> Undoable {
+        match (self, label) {
+            (Undoable::Copied(p, Some(l)), Some("Undo Extract")) => Undoable::Extracted(p, l),
+            (Undoable::Copied(p, _), Some("Undo New")) => {
+                let id = file_id(&p);
+                Undoable::New(p, id)
+            }
+            (u, _) => u,
         }
     }
 
@@ -302,12 +344,36 @@ pub struct Undo {
     /// The entries below it when it was taken, and the stack's [`UndoStack::clear`] count then.
     below: Vec<EntryId>,
     epoch: u64,
+    /// Taken off the Redo list.
+    redoing: bool,
+    /// The label of the entry an Undo took, or of the one a Redo redoes ([`Redo::label`]).
+    label: Option<&'static str>,
+    /// [`UndoStack::actions`] when it was taken.
+    actions: u64,
 }
 
 impl Undo {
     /// The steps, in the order they are reversed.
     pub fn steps(&self) -> &[Undoable] {
         &self.steps
+    }
+
+    /// Whether it came off the Redo list ([`UndoStack::take_redo`]).
+    pub fn redoing(&self) -> bool {
+        self.redoing
+    }
+
+    /// What its reversed steps leave for the other way ([`UndoStack::turn`]).
+    fn turn(&self, reversed: Reversed) -> Turn {
+        Turn {
+            history: self.id.history,
+            epoch: self.epoch,
+            actions: self.actions,
+            redoing: self.redoing,
+            label: self.label,
+            inverses: reversed.inverses,
+            lost: reversed.lost,
+        }
     }
 
     /// The copies its steps from the `from`th on keep ([`crate::zipwrite::Kept`]).
@@ -334,7 +400,7 @@ impl Undo {
         let mut out = Reversed::default();
         let mut done = 0;
         for step in &self.steps {
-            match step.reverse(bins, erase, &mut out) {
+            match step.reverse(bins, erase, self.redoing, &mut out) {
                 Ok(()) => done += 1,
                 Err(e) => return (done, Some(e), out),
             }
@@ -346,6 +412,7 @@ impl Undo {
     /// failed with `error`, or a cancel stopped there (`None`), with where it goes ([`Undo::left`]).
     fn leftover(mut self, done: usize, error: Option<&io::Error>) -> Option<Leftover> {
         let (id, epoch, below) = (self.id, self.epoch, std::mem::take(&mut self.below));
+        let (redoing, label, actions) = (self.redoing, self.label, self.actions);
         let asked = error.and_then(NoBin::of).is_some();
         let item = self.left(done, error)?;
         Some(Leftover {
@@ -354,6 +421,9 @@ impl Undo {
             below,
             epoch,
             asked,
+            redoing,
+            label,
+            actions,
         })
     }
 
@@ -388,6 +458,31 @@ struct Leftover {
     epoch: u64,
     /// Its Recycle Bin refused it ([`NoBin`]): it goes on top, where the question about it is.
     asked: bool,
+    /// Back on the Redo list, under this label, unless a new action came since `actions`.
+    redoing: bool,
+    label: Option<&'static str>,
+    actions: u64,
+}
+
+/// What an undo's reversed steps leave for the other way ([`UndoStack::turn`]).
+#[derive(Clone)]
+struct Turn {
+    history: u64,
+    epoch: u64,
+    actions: u64,
+    redoing: bool,
+    label: Option<&'static str>,
+    inverses: Vec<Undoable>,
+    lost: bool,
+}
+
+/// An entry on the Redo list: the steps reversing what an Undo reversed, and the label of the
+/// entry that Undo took, which the Redo row names and the redone entry goes back as.
+#[derive(Clone, Debug)]
+struct Redo {
+    id: EntryId,
+    item: Undoable,
+    label: &'static str,
 }
 
 /// The error of an Undo of the Delete that left `kept` in `zip` that `e` refused. With the copy
@@ -516,11 +611,24 @@ pub struct Rewrote {
 }
 
 /// What reversing undo steps did besides: the `files/` path of each item a bin's cap erased to
-/// make room ([`UndoStack::forget_gone`]), and each zip it rewrote ([`UndoStack::explain`]).
+/// make room ([`UndoStack::forget_gone`]), each zip it rewrote ([`UndoStack::explain`]), and each
+/// reversed step's own reversal in the order they ran, `lost` when a step left none.
 #[derive(Debug, Default)]
 pub struct Reversed {
     pub purged: Vec<PathBuf>,
     pub rewrote: Vec<(PathBuf, Rewrote)>,
+    pub inverses: Vec<Undoable>,
+    pub lost: bool,
+}
+
+impl Reversed {
+    /// Adds what a later step's reversal did.
+    pub fn extend(&mut self, later: Reversed) {
+        self.purged.extend(later.purged);
+        self.rewrote.extend(later.rewrote);
+        self.inverses.extend(later.inverses);
+        self.lost |= later.lost;
+    }
 }
 
 /// `path`'s own metadata, unless the item is gone or `id` names another item than the one there
@@ -561,17 +669,60 @@ pub struct Landed {
 }
 
 /// Refuses `path` unless it is the item that landed as `l` and nothing in it changed since it
-/// was `done` ("copied", "extracted").
-fn unchanged(path: &Path, l: &Landed, done: &str) -> io::Result<()> {
+/// landed (`since`).
+fn unchanged(path: &Path, l: &Landed, since: Since) -> io::Result<()> {
     same_item(path, Some(l.id))?;
     if contents(path)? != l.contents {
-        let name = crate::bincap::label(path);
-        return Err(io::Error::other(format!(
-            "'{name}' has changed since it was {done}"
-        )));
+        return Err(Changed::error(path, since, false));
     }
     Ok(())
 }
+
+/// How an item Undo or Redo would remove landed where it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Since {
+    Copied,
+    Extracted,
+    /// Undo put it back from the bin; Redo takes it away again.
+    Restored,
+}
+
+/// Why Undo or Redo left an item alone: it changed since it landed, or could not be read then
+/// (`unread`), so it may have.
+#[derive(Debug)]
+pub struct Changed {
+    pub name: String,
+    pub since: Since,
+    pub unread: bool,
+}
+
+impl Changed {
+    fn error(path: &Path, since: Since, unread: bool) -> io::Error {
+        let name = crate::bincap::label(path);
+        io::Error::other(Changed {
+            name,
+            since,
+            unread,
+        })
+    }
+}
+
+impl std::fmt::Display for Changed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let since = match self.since {
+            Since::Copied => "copied",
+            Since::Extracted => "extracted",
+            Since::Restored => "restored",
+        };
+        let name = self.name.as_str();
+        f.write_str(&match self.unread {
+            true => tr!("undo-unread", name = name, since = since),
+            false => tr!("undo-changed", name = name, since = since),
+        })
+    }
+}
+
+impl std::error::Error for Changed {}
 
 /// `path`'s [`Landed`], for a folder read through everything in it; None when any of it cannot
 /// be read.
@@ -680,6 +831,10 @@ pub struct UndoStack {
     nonce: u64,
     epoch: u64,
     pushed: u64,
+    /// The Redo list, newest last.
+    redo: Vec<Redo>,
+    /// How many new actions were pushed: an Undo that started before one leaves nothing to redo.
+    actions: u64,
 }
 
 impl Default for UndoStack {
@@ -690,13 +845,33 @@ impl Default for UndoStack {
             nonce: std::hash::RandomState::new().build_hasher().finish(),
             epoch: 0,
             pushed: 0,
+            redo: Vec::new(),
+            actions: 0,
         }
     }
 }
 
+/// A whole operation's worth of undos as one entry: none for an empty batch, the operation itself
+/// for a single one.
+fn one_entry(mut batch: Vec<Undoable>) -> Option<Undoable> {
+    match batch.len() {
+        0 => None,
+        1 => batch.pop(),
+        _ => Some(Undoable::Batch(batch)),
+    }
+}
+
 impl UndoStack {
-    /// Pushes `u`, explaining its rewrites of zips to the Deletes there ([`UndoStack::follow`]).
+    /// Pushes a new action's `u`, dropping the Redo list.
     pub fn push(&mut self, u: Undoable) {
+        self.redo.clear();
+        self.actions += 1;
+        self.add(u);
+    }
+
+    /// Adds `u` on top, explaining its rewrites of zips to the Deletes there
+    /// ([`UndoStack::follow`]).
+    fn add(&mut self, u: Undoable) {
         self.pushed += 1;
         let id = EntryId {
             history: self.nonce,
@@ -741,21 +916,23 @@ impl UndoStack {
     fn trim(&mut self) {
         let over = self.entries.len().saturating_sub(CAP);
         self.entries.drain(..over);
+        let over = self.redo.len().saturating_sub(CAP);
+        self.redo.drain(..over);
     }
 
-    /// Drops every entry: an action Undo cannot reverse ran, so Undo must not reach past it.
+    /// Drops every entry, Redo's too: an action Undo cannot reverse ran, so Undo must not reach
+    /// past it.
     pub fn clear(&mut self) {
         self.entries.clear();
+        self.redo.clear();
         self.epoch += 1;
     }
 
-    /// Push a whole operation's worth of undos as one entry: nothing for
-    /// an empty batch, the operation itself for a single one.
-    pub fn push_all(&mut self, mut batch: Vec<Undoable>) {
-        match batch.len() {
-            0 => {}
-            1 => self.push(batch.remove(0)),
-            _ => self.push(Undoable::Batch(batch)),
+    /// Push a whole operation's worth of undos as one entry ([`one_entry`]); an empty batch
+    /// pushes nothing and keeps the Redo list.
+    pub fn push_all(&mut self, batch: Vec<Undoable>) {
+        if let Some(u) = one_entry(batch) {
+            self.push(u);
         }
     }
 
@@ -763,19 +940,28 @@ impl UndoStack {
     /// the trash makes a `Trash` entry unreversible but not a move, rename
     /// or creation; a batch keeps whatever survives.
     pub fn retain_non_trash(&mut self) {
-        self.entries.retain_mut(|(_, u)| u.retain_trash(&|_| true));
+        self.retain_trash(&|_| true);
     }
 
     /// Drop the undos that would put back an item that has left the
     /// trash from `files` (its path under `files/`), restored or deleted
     /// for good, so it is no longer there to put back.
     pub fn forget_gone(&mut self, files: &[PathBuf]) {
-        self.entries
-            .retain_mut(|(_, u)| u.retain_trash(&|t| files.contains(&t.files)));
+        self.retain_trash(&|t| files.contains(&t.files));
+    }
+
+    fn retain_trash(&mut self, gone: &impl Fn(&Trashed) -> bool) {
+        self.entries.retain_mut(|(_, u)| u.retain_trash(gone));
+        self.redo.retain_mut(|r| r.item.retain_trash(gone));
     }
 
     pub fn label(&self) -> Option<&'static str> {
         self.entries.last()?.1.label()
+    }
+
+    /// The entry Redo would take next, and the label of the entry it redoes.
+    pub fn redo_head(&self) -> Option<(EntryId, &'static str)> {
+        self.redo.last().map(|r| (r.id, r.label))
     }
 
     /// The copies its entries' Deletes in zips keep, which those entries own.
@@ -789,16 +975,42 @@ impl UndoStack {
     /// [`UndoStack::put_back`], and the bin items it purged with [`UndoStack::forget_gone`].
     pub fn take(&mut self) -> Option<Undo> {
         let (id, entry) = self.entries.pop()?;
+        let below = self.entries.iter().map(|(e, _)| *e).collect();
+        let label = entry.label();
+        Some(self.taken(id, entry, below, false, label))
+    }
+
+    /// The top entry of the Redo list when it is still `id`, off the list, to reverse as an
+    /// undo is ([`Undo::reverse`]). What it leaves goes back with [`UndoStack::put_back`].
+    pub fn take_redo(&mut self, id: EntryId) -> Option<Undo> {
+        if self.redo.last()?.id != id {
+            return None;
+        }
+        let r = self.redo.pop()?;
+        Some(self.taken(r.id, r.item, Vec::new(), true, Some(r.label)))
+    }
+
+    fn taken(
+        &self,
+        id: EntryId,
+        entry: Undoable,
+        below: Vec<EntryId>,
+        redoing: bool,
+        label: Option<&'static str>,
+    ) -> Undo {
         let batch = matches!(entry, Undoable::Batch(_));
         let mut steps = Vec::new();
         entry.into_steps(&mut steps);
-        Some(Undo {
+        Undo {
             id,
             steps,
             batch,
-            below: self.entries.iter().map(|(e, _)| *e).collect(),
+            below,
             epoch: self.epoch,
-        })
+            redoing,
+            label,
+            actions: self.actions,
+        }
     }
 
     /// [`UndoStack::take`] when the top entry is still `id`, the one a question asked about.
@@ -820,15 +1032,62 @@ impl UndoStack {
         self.restore(undo.leftover(done, error)?)
     }
 
+    /// The reversal of what an undo reversed, the other way: a Redo's goes back on top of the
+    /// history as the entry it redid; an Undo's goes on top of the Redo list, unless a new action
+    /// came since it was taken. An Undo that leaves nothing to redo ([`Reversed::lost`]) drops the
+    /// Redo list. Nothing after a [`UndoStack::clear`] or once the history started over.
+    fn turn(&mut self, t: Turn) {
+        if (t.history, t.epoch) != (self.nonce, self.epoch) {
+            return;
+        }
+        if t.redoing {
+            let redone = t.inverses.into_iter().map(|u| u.redone_as(t.label));
+            if let Some(u) = one_entry(redone.collect()) {
+                self.add(u);
+            }
+            return;
+        }
+        if t.lost {
+            self.redo.clear();
+        }
+        if t.lost || t.actions != self.actions {
+            return;
+        }
+        if let (Some(label), Some(item)) = (t.label, one_entry(t.inverses)) {
+            self.pushed += 1;
+            let id = EntryId {
+                history: self.nonce,
+                n: self.pushed,
+            };
+            self.redo.push(Redo { id, item, label });
+            self.trim();
+        }
+    }
+
     /// `left` back where it was taken from: above the highest entry that was below it then, under
     /// the entries pushed since. Nothing after a [`UndoStack::clear`] or once the history started
     /// over, or when the cap drops it. What its Recycle Bin refused ([`NoBin`]) goes on top
     /// instead, since the question about it is up now. An entry already back, from a write that
-    /// landed though it reported a failure, stays as it is.
+    /// landed though it reported a failure, stays as it is. A Redo's goes back on top of the Redo
+    /// list, unless a new action came since or its Recycle Bin refused it, which drops it.
     fn restore(&mut self, left: Leftover) -> Option<EntryId> {
         let id = left.id;
         if (id.history, left.epoch) != (self.nonce, self.epoch) {
             return None;
+        }
+        if left.redoing {
+            // A bin that refuses the item now refuses it at every Redo, and Redo never erases.
+            if left.asked {
+                return None;
+            }
+            // A Redo holds every other undo off, so only a new action changed the list meanwhile.
+            let label = left.label?;
+            if !self.redo.iter().any(|r| r.id == id) {
+                (left.actions == self.actions).then_some(())?;
+                let item = left.item;
+                self.redo.push(Redo { id, item, label });
+            }
+            return Some(id);
         }
         if self.entries.iter().any(|(e, _)| *e == id) {
             return Some(id);
@@ -855,11 +1114,34 @@ impl UndoStack {
     #[cfg(test)]
     fn undo_in(&mut self, bins: Option<&trash::Bins>, erase: bool) -> Option<io::Result<()>> {
         let undo = self.take()?;
-        let (done, error, reversed) = undo.reverse(bins, erase);
+        Some(self.reverse_taken(undo, bins, erase))
+    }
+
+    /// [`UndoStack::undo_in`] off the Redo list.
+    #[cfg(test)]
+    fn redo_in(&mut self, bins: Option<&trash::Bins>) -> Option<io::Result<()>> {
+        let undo = self.take_redo(self.redo_head()?.0)?;
+        Some(self.reverse_taken(undo, bins, false))
+    }
+
+    #[cfg(test)]
+    fn reverse_taken(
+        &mut self,
+        undo: Undo,
+        bins: Option<&trash::Bins>,
+        erase: bool,
+    ) -> io::Result<()> {
+        let (done, error, mut reversed) = undo.reverse(bins, erase);
+        let (purged, rewrote) = (
+            std::mem::take(&mut reversed.purged),
+            reversed.rewrote.clone(),
+        );
+        let turn = undo.turn(reversed);
         self.put_back(undo, done, error.as_ref());
-        self.forget_gone(&reversed.purged);
-        self.explain(&reversed.rewrote);
-        Some(error.map_or(Ok(()), Err))
+        self.turn(turn);
+        self.forget_gone(&purged);
+        self.explain(&rewrote);
+        error.map_or(Ok(()), Err)
     }
 
     #[cfg(test)]
@@ -1701,5 +1983,184 @@ mod tests {
         assert_eq!(u.label(), None);
         u.push_all(vec![Undoable::Copied(PathBuf::from("/x"), None)]);
         assert_eq!(u.label(), Some("Undo Copy"));
+    }
+
+    fn redo_label(u: &UndoStack) -> Option<&'static str> {
+        u.redo_head().map(|(_, label)| label)
+    }
+
+    #[test]
+    fn redo_moves_again_what_undo_moved_back_and_undo_takes_it_back_again() {
+        let t = tempfile::tempdir().unwrap();
+        let from = t.path().join("a/x.txt");
+        let to = t.path().join("b/x.txt");
+        fs::create_dir_all(from.parent().unwrap()).unwrap();
+        fs::create_dir_all(to.parent().unwrap()).unwrap();
+        fs::write(&to, "hi").unwrap();
+        let mut u = UndoStack::default();
+        let id = file_id(&to);
+        u.push(Undoable::Move {
+            from: from.clone(),
+            to: to.clone(),
+            listed: false,
+            id,
+        });
+
+        u.undo().unwrap().unwrap();
+        assert!(from.exists() && !to.exists());
+        assert_eq!((u.label(), redo_label(&u)), (None, Some("Undo Move")));
+
+        u.redo_in(None).unwrap().unwrap();
+        assert!(!from.exists() && to.exists());
+        assert_eq!((u.label(), redo_label(&u)), (Some("Undo Move"), None));
+
+        u.undo().unwrap().unwrap();
+        assert!(
+            from.exists() && !to.exists(),
+            "the redone move undoes again"
+        );
+    }
+
+    #[test]
+    fn redo_of_a_delete_trashes_it_again_and_redo_of_a_copy_or_new_file_puts_it_back() {
+        let t = tempfile::tempdir().unwrap();
+        let bins = trash::Bins::new(t.path().join("Trash"), Vec::new());
+        let (deleted, copied, made) = (
+            t.path().join("d.txt"),
+            t.path().join("c.txt"),
+            t.path().join("New Text Document.txt"),
+        );
+        for p in [&deleted, &copied, &made] {
+            fs::write(p, "x").unwrap();
+        }
+        let trashed = bins.trash(&deleted).unwrap().0;
+        let mut u = UndoStack::default();
+        for (entry, label) in [
+            (Undoable::Trash(trashed), "Undo Delete"),
+            (
+                Undoable::Copied(copied.clone(), landed(&copied)),
+                "Undo Copy",
+            ),
+            (Undoable::New(made.clone(), file_id(&made)), "Undo New"),
+        ] {
+            u.push(entry);
+            u.undo_in(Some(&bins), false).unwrap().unwrap();
+            assert_eq!(redo_label(&u), Some(label));
+            u.redo_in(Some(&bins)).unwrap().unwrap();
+            assert_eq!(
+                u.label(),
+                Some(label),
+                "the redone entry is a {label} again"
+            );
+        }
+        assert!(!deleted.exists() && copied.exists() && made.exists());
+        for gone in [&made, &copied] {
+            u.undo_in(Some(&bins), false).unwrap().unwrap();
+            assert!(!gone.exists());
+        }
+        u.undo_in(Some(&bins), false).unwrap().unwrap();
+        assert!(deleted.exists());
+    }
+
+    #[test]
+    fn a_redo_its_bin_refuses_now_goes_and_never_erases() {
+        let t = tempfile::tempdir().unwrap();
+        let mut bins = trash::Bins::new(t.path().join("Trash"), Vec::new());
+        let x = t.path().join("x.txt");
+        fs::write(&x, "x").unwrap();
+        let mut u = UndoStack::default();
+        u.push(Undoable::Trash(bins.trash(&x).unwrap().0));
+        u.undo_in(Some(&bins), false).unwrap().unwrap();
+        bins.policy.global.remove_immediately = true;
+
+        let err = u.redo_in(Some(&bins)).unwrap().unwrap_err();
+
+        assert!(NoBin::of(&err).is_some());
+        assert!(x.exists(), "nothing erased");
+        assert_eq!(redo_label(&u), None, "the Redo entry goes");
+    }
+
+    #[test]
+    fn a_redo_of_a_delete_refuses_an_item_changed_since_undo_put_it_back() {
+        let t = tempfile::tempdir().unwrap();
+        let bins = trash::Bins::new(t.path().join("Trash"), Vec::new());
+        let x = t.path().join("x.txt");
+        fs::write(&x, "x").unwrap();
+        let mut u = UndoStack::default();
+        u.push(Undoable::Trash(bins.trash(&x).unwrap().0));
+        u.undo_in(Some(&bins), false).unwrap().unwrap();
+        fs::write(&x, "edited").unwrap();
+
+        let err = u.redo_in(Some(&bins)).unwrap().unwrap_err();
+
+        assert_eq!(
+            err.to_string(),
+            "'x.txt' has changed since Undo put it back"
+        );
+        assert_eq!(fs::read_to_string(&x).unwrap(), "edited");
+    }
+
+    #[test]
+    fn redo_of_a_batch_runs_its_steps_in_their_first_order() {
+        let t = tempfile::tempdir().unwrap();
+        let (a, b, c) = (t.path().join("a"), t.path().join("b"), t.path().join("c"));
+        fs::write(&a, "x").unwrap();
+        let rename = |from: &Path, to: &Path| {
+            fs::rename(from, to).unwrap();
+            Undoable::Rename {
+                from: from.to_path_buf(),
+                to: to.to_path_buf(),
+                id: file_id(to),
+            }
+        };
+        let mut u = UndoStack::default();
+        u.push_all(vec![rename(&a, &b), rename(&b, &c)]);
+
+        u.undo().unwrap().unwrap();
+        assert!(a.exists());
+        u.redo_in(None).unwrap().unwrap();
+        assert!(c.exists() && !a.exists() && !b.exists());
+        assert!(u.many(), "the redone batch is one entry");
+    }
+
+    #[test]
+    fn a_new_action_or_an_undo_that_leaves_nothing_to_redo_drops_the_redo_list() {
+        let t = tempfile::tempdir().unwrap();
+        let (a, b) = (t.path().join("a"), t.path().join("b"));
+        let renamed = || {
+            fs::rename(&a, &b).unwrap();
+            Undoable::Rename {
+                from: a.clone(),
+                to: b.clone(),
+                id: file_id(&b),
+            }
+        };
+        fs::write(&a, "x").unwrap();
+        let mut u = UndoStack::default();
+        u.push(renamed());
+        u.undo().unwrap().unwrap();
+        assert_eq!(redo_label(&u), Some("Undo Rename"));
+        u.push(Undoable::Copied(t.path().join("y"), None));
+        assert_eq!(redo_label(&u), None, "a new action drops it");
+
+        let mut u = UndoStack::default();
+        u.push(renamed());
+        u.undo().unwrap().unwrap();
+        u.push_all(Vec::new());
+        assert_eq!(
+            redo_label(&u),
+            Some("Undo Rename"),
+            "an empty push is no action"
+        );
+        let folder = t.path().join("New Folder");
+        fs::create_dir(&folder).unwrap();
+        u.add(Undoable::New(folder.clone(), file_id(&folder)));
+        u.undo().unwrap().unwrap();
+        assert!(!folder.exists());
+        assert_eq!(
+            redo_label(&u),
+            None,
+            "a removed folder leaves nothing to redo"
+        );
     }
 }

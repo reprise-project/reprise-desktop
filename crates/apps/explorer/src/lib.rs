@@ -397,6 +397,9 @@ pub struct Explorer {
     pub(crate) undo_entry: Option<reprisefs::undo::EntryId>,
     /// An undo runs in some window ([`reprisefs::undo::Hold::Undo`]).
     pub(crate) undo_held: bool,
+    /// The Redo rows' verb and the entry they name, which they and Ctrl+Y take; None while greyed.
+    pub redo: Option<&'static str>,
+    pub(crate) redo_entry: Option<reprisefs::undo::EntryId>,
     pub undos: reprisefs::undo::SharedUndo,
     /// [`Explorer::edit_undos`]'s thread, and its edits whose results have yet to run.
     undo_edits: Option<std::sync::mpsc::Sender<fileops::UndoEdit>>,
@@ -804,6 +807,8 @@ impl Explorer {
             undo: None,
             undo_entry: None,
             undo_held: false,
+            redo: None,
+            redo_entry: None,
             undos: match cfg!(test) {
                 true => reprisefs::undo::SharedUndo::default(),
                 false => reprisefs::undo::SharedUndo::session(),
@@ -1130,6 +1135,7 @@ impl Explorer {
             can_paste: repriseapp::clipboard_has_files(),
             can_paste_image: repriseapp::clipboard_has_image(),
             can_undo: self.undo,
+            can_redo: self.redo,
             folders: self.settings.folders,
             status_bar: self.settings.status_bar,
             layout: [

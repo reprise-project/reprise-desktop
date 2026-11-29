@@ -528,7 +528,7 @@ fn undo_greys_and_ctrl_z_says_so_while_another_window_undoes() {
         d => panic!("a box: {:?}", d.is_some()),
     }
     ex.take_up();
-    other.put_back(undo, running, 1, None, Vec::new());
+    other.put_back(undo, running, 1, None, Default::default());
     ex.sync_undo();
     assert_eq!(ex.undo, Some("Copy"));
 }
@@ -579,6 +579,36 @@ fn ctrl_z_before_the_windows_own_edit_lands_undoes_it_once_it_does() {
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(dir.join("b").is_dir() && !dir.join("c").exists());
+    assert!(ex.dialog().is_none());
+}
+
+/// Ctrl+Y while one of the window's edits of the history is on its way redoes once it lands.
+#[test]
+fn ctrl_y_before_the_windows_own_edit_lands_redoes_once_it_does() {
+    let home = tempfile::tempdir().expect("a temp dir");
+    let dir = home.path();
+    std::fs::create_dir(dir.join("b")).expect("mkdir");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.to_path_buf()), &mut ctx);
+    ex.sv.selection.set_only(Some(0));
+    ex.run(Command::Rename, &mut ctx);
+    let (_, edit) = ex.sv.edit.as_mut().expect("the rename box");
+    *edit = reprisekit::textedit::TextEdit::new("c", false);
+    ex.commit_rename(&mut ctx);
+    ex.run(Command::Undo, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(dir.join("b").is_dir());
+    let (go, wait) = std::sync::mpsc::channel::<()>();
+    ex.record_undos(&ctx, move |_| {
+        let _ = wait.recv();
+    });
+    ex.sync_undo();
+    assert_eq!(ex.redo, None, "greyed while the edit is on its way");
+
+    ex.run(Command::Redo, &mut ctx);
+    go.send(()).expect("the edit waits");
+    ex.finish_puts(&mut ctx);
+    assert!(dir.join("c").is_dir() && !dir.join("b").exists());
     assert!(ex.dialog().is_none());
 }
 

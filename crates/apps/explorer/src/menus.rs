@@ -38,6 +38,9 @@ pub struct MenuState {
     /// The verb of the undoable action ("Delete", "Move"), for Edit's first row;
     /// `None` greys it.
     pub can_undo: Option<&'static str>,
+    /// The verb Redo would redo; `None` greys Edit's and Organize's Redo row and leaves the
+    /// background menu's out.
+    pub can_redo: Option<&'static str>,
     pub folders: bool,
     pub status_bar: bool,
     /// Organize > Layout's checks under Glass: menu bar, details pane, navigation pane.
@@ -114,6 +117,7 @@ impl Default for MenuState {
             can_paste: false,
             can_paste_image: false,
             can_undo: None,
+            can_redo: None,
             folders: true,
             status_bar: true,
             layout: [false, true, false, true],
@@ -209,6 +213,13 @@ fn undo_row(state: &MenuState) -> MenuItem {
     match state.can_undo {
         Some(verb) => keyed(tr!("menu-undo-row-undo-verb", verb = verb), true, "Ctrl+Z"),
         None => keyed(tr!("menu-undo-row-undo"), false, "Ctrl+Z"),
+    }
+}
+
+fn redo_row(state: &MenuState) -> MenuItem {
+    match state.can_redo {
+        Some(verb) => keyed(tr!("menu-redo-row-redo-verb", verb = verb), true, "Ctrl+Y"),
+        None => keyed(tr!("menu-redo-row-redo"), false, "Ctrl+Y"),
     }
 }
 
@@ -550,6 +561,7 @@ pub(crate) fn bar_menus(state: &MenuState) -> Vec<(String, Menu)> {
 
     let mut edit = Menu::default();
     edit.row(undo_row(state), Command::Undo);
+    edit.row(redo_row(state), Command::Redo);
     edit.sep();
     edit.row(keyed(tr!("menu-bar-cut"), writable, "Ctrl+X"), Command::Cut);
     // An item in the Recycle Bin is not copied out; Restore brings it
@@ -732,6 +744,7 @@ pub fn organize_menu(state: &MenuState, glyph: Glyphs) -> Menu {
         Command::Paste,
     );
     m.row(undo_row(state), Command::Undo);
+    m.row(redo_row(state), Command::Redo);
     m.sep();
     m.row(
         keyed(tr!("menu-bar-select-all"), true, "Ctrl+A"),
@@ -1074,6 +1087,9 @@ pub fn background_menu(state: &MenuState) -> Menu {
         Command::PasteShortcut,
     );
     m.row(undo_row(state), Command::Undo);
+    if state.can_redo.is_some() {
+        m.row(redo_row(state), Command::Redo);
+    }
     m.sep();
     m.sub(
         row(tr!("menu-background-new"), writable || state.into_zip),

@@ -692,6 +692,31 @@ mod tests {
     }
 
     #[test]
+    fn ctrl_y_renames_again_what_undo_named_back() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        std::fs::write(dir.path().join("a.txt"), "x").expect("write");
+        let mut ctx = test_ctx();
+        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        ex.sv.selection.set_only(Some(0));
+        ex.run(Command::Rename, &mut ctx);
+        let (_, edit) = ex.sv.edit.as_mut().expect("the rename box");
+        *edit = TextEdit::new(edit.text.replacen('a', "b", 1), false);
+        ex.commit_rename(&mut ctx);
+        ex.finish_puts(&mut ctx);
+        assert_eq!(ex.redo, None, "nothing to redo before an undo");
+
+        ex.run(Command::Undo, &mut ctx);
+        ex.finish_puts(&mut ctx);
+        assert_eq!(names(dir.path()), ["a.txt"]);
+        assert_eq!((ex.undo, ex.redo), (None, Some("Rename")));
+
+        ex.run(Command::Redo, &mut ctx);
+        ex.finish_puts(&mut ctx);
+        assert_eq!(names(dir.path()), ["b.txt"]);
+        assert_eq!((ex.undo, ex.redo), (Some("Rename"), None));
+    }
+
+    #[test]
     fn undo_rename_leaves_a_different_file_that_took_the_new_name() {
         let dir = tempfile::tempdir().expect("a temp dir");
         std::fs::write(dir.path().join("a.txt"), "renamed").expect("write");
