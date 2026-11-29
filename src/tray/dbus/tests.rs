@@ -687,6 +687,7 @@ fn test_loop(conn: Connection, events: Sender<TrayEvent>, eventfd: RawFd) -> Loo
         published: None,
         idle_watcher: None,
         screensaver: screensaver::Shared::new(events, eventfd),
+        view: view::unseen(),
         streams: SelectAll::new(),
         appearance: Arc::new(Mutex::new(
             Appearance::of(&crate::config::Config::default()),
@@ -1356,6 +1357,77 @@ fn get_active_and_active_changed_follow_the_desktops_lock() {
                 .unwrap();
             assert!(reply.body().deserialize::<bool>().unwrap(), "{path}");
         }
+    });
+}
+
+#[test]
+fn the_sessions_view_is_served_under_its_own_name_and_signalled_as_it_changes() {
+    use reprisebus::view::View;
+    let Some(bus) = reprisebus::testbus::bus() else {
+        return;
+    };
+    zbus::block_on(async {
+        let (tx, _events) = std::sync::mpsc::channel();
+        // SAFETY: eventfd takes no pointers; the result is checked below.
+        let fd = unsafe { libc::eventfd(0, libc::EFD_NONBLOCK | libc::EFD_CLOEXEC) };
+        assert!(fd >= 0, "eventfd failed");
+        // SAFETY: `fd` was just opened and nothing else owns it.
+        let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+        let ours = zbus::connection::Builder::address(bus.1.as_str())
+            .build()
+            .await
+            .unwrap();
+        let mut lp = test_loop(ours.clone(), tx, fd.as_raw_fd());
+        view::host(&ours, &lp.view, "reprise.view.session7")
+            .await
+            .unwrap();
+        let other = zbus::connection::Builder::address(bus.1.as_str())
+            .build()
+            .await
+            .unwrap();
+        let owner = reprisebus::name_owner(&other, "reprise.view.session7").await;
+        assert_eq!(owner.as_deref(), ours.unique_name().map(|n| n.as_str()));
+        let owner = owner.unwrap();
+        let unseen = View {
+            viewed: false,
+            locked: true,
+        };
+        assert_eq!(
+            reprisebus::view::read(&other, &owner).await,
+            Ok(unseen),
+            "nobody sees it before the first report"
+        );
+
+        let rule = zbus::MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .path(reprisebus::view::PATH)
+            .member("PropertiesChanged")
+            .build()
+            .unwrap();
+        let mut changes = zbus::MessageStream::for_match_rule(rule, &other, None)
+            .await
+            .unwrap();
+        let seen = View {
+            viewed: true,
+            locked: false,
+        };
+        lp.handle_command(TrayCommand::View(seen)).await;
+        let mut changed = Vec::new();
+        for _ in 0..2 {
+            let next = futures_lite::future::or(async { changes.next().await }, async {
+                async_io::Timer::after(Duration::from_secs(5)).await;
+                None
+            });
+            let Some(Ok(m)) = next.await else {
+                break;
+            };
+            let (_, props, _): (String, HashMap<String, zbus::OwnedVariant>, Vec<String>) =
+                m.body().deserialize().unwrap();
+            changed.extend(props.into_keys());
+        }
+        changed.sort();
+        assert_eq!(changed, ["Locked", "Viewed"], "one signal per property");
+        assert_eq!(reprisebus::view::read(&other, &owner).await, Ok(seen));
     });
 }
 
@@ -2498,6 +2570,8 @@ impl Relayed {
             responding: Arc::default(),
             identities: Arc::default(),
             screensaver: screensaver::Shared::new(events, -1),
+            view: view::unseen(),
+            view_name: None,
             next_id: Arc::new(AtomicU32::new(1)),
             defers: false,
         };

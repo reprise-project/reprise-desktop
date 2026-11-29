@@ -907,6 +907,17 @@ impl State {
         }
     }
 
+    /// Who sees the desktop and whether that view's lock is up: lock mode's remote side, else the
+    /// seat's outputs while the session has the seat, or a remote client driving it off the seat.
+    pub fn view(&self) -> reprisebus::view::View {
+        let viewed =
+            crate::console::remote_side(self) || !self.lock.seat_away || self.remote_controlled();
+        reprisebus::view::View {
+            viewed,
+            locked: self.desktop_locked(),
+        }
+    }
+
     /// The lock of `output`'s side.
     pub fn locked_on(&self, output: &Output) -> bool {
         match crate::console::side_of(output) {

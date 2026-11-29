@@ -15,6 +15,7 @@ use crate::lock;
 use crate::lockfinger::{self, PasswordFor};
 use crate::lockview::{self, Helpers};
 use crate::startmenu::StartRow;
+use reprisebus::view::View;
 
 const E: u32 = 18;
 pub(super) const ENTER: u32 = 28;
@@ -202,6 +203,91 @@ fn lock_mode_publishes_only_the_remote_sides_lock() {
     lockview::lock_remote(&mut h.state);
     assert_eq!(sent(&mut h), [true]);
     assert!(sent(&mut h).is_empty(), "once per change");
+}
+
+fn views_sent(
+    h: &mut Harness,
+    heard: &async_channel::Receiver<crate::tray::TrayCommand>,
+) -> Vec<View> {
+    h.dispatch();
+    (std::iter::from_fn(|| heard.try_recv().ok()))
+        .filter_map(|c| match c {
+            crate::tray::TrayCommand::View(v) => Some(v),
+            _ => None,
+        })
+        .collect()
+}
+
+const SEEN: View = View {
+    viewed: true,
+    locked: false,
+};
+
+#[test]
+fn lock_mode_publishes_the_remote_view_unlocked_until_the_remote_side_locks() {
+    let (mut h, mut portal, lock) = in_lock_mode();
+    let (_tx, _wake, heard) = crate::tray::headless(&mut h.state);
+    assert!(h.state.console_locked());
+    assert_eq!(views_sent(&mut h, &heard), [SEEN], "the client sees it");
+    lockview::lock_remote(&mut h.state);
+    let locked = View {
+        viewed: true,
+        locked: true,
+    };
+    assert_eq!(views_sent(&mut h, &heard), [locked]);
+    assert!(views_sent(&mut h, &heard).is_empty(), "once per change");
+
+    lock.object.destroy();
+    h.roundtrip(&mut portal);
+    assert!(!super::remote_side(&h.state));
+    assert!(views_sent(&mut h, &heard).is_empty());
+    assert_eq!(h.state.view(), locked, "the console seen, locked");
+}
+
+#[test]
+fn a_session_off_the_seat_is_seen_while_a_lock_mode_client_is_joined() {
+    let mut h = Harness::new();
+    h.output("eDP-1", 1920, 1080);
+    let (_tx, _wake, heard) = crate::tray::headless(&mut h.state);
+    assert_eq!(views_sent(&mut h, &heard), [SEEN], "the console in front");
+    lockview::seat_away(&mut h.state, true);
+    lockview::lock(&mut h.state);
+    let unseen = View {
+        viewed: false,
+        locked: true,
+    };
+    assert_eq!(views_sent(&mut h, &heard), [unseen], "nobody sees it");
+
+    let mut portal = h.connect_portal();
+    let lock = portal.lock_screen();
+    lock.set_layout(&[(0, 0, 1280, 720, 100)]);
+    h.roundtrip(&mut portal);
+    assert_eq!(views_sent(&mut h, &heard), [SEEN], "a client joined");
+    lock.object.destroy();
+    h.roundtrip(&mut portal);
+    assert_eq!(views_sent(&mut h, &heard), [unseen], "the client left");
+}
+
+#[test]
+fn a_session_off_the_seat_is_seen_while_a_remote_client_drives_it() {
+    let mut h = Harness::new();
+    h.output("eDP-1", 1920, 1080);
+    let (_tx, _wake, heard) = crate::tray::headless(&mut h.state);
+    assert_eq!(views_sent(&mut h, &heard), [SEEN], "the console in front");
+    lockview::seat_away(&mut h.state, true);
+    let unseen = View {
+        viewed: false,
+        locked: false,
+    };
+    assert_eq!(views_sent(&mut h, &heard), [unseen], "nobody sees it");
+
+    let peer = h.ei_remote_session();
+    assert!(h.state.remote_controlled());
+    assert_eq!(views_sent(&mut h, &heard), [SEEN], "its client sees it");
+    drop(peer);
+    h.run_for(20);
+    assert!(!h.state.remote_controlled());
+    assert_eq!(views_sent(&mut h, &heard), [unseen], "the client left");
 }
 
 #[test]
