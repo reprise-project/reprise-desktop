@@ -2,7 +2,7 @@
 
 use crate::look::CAPTION_FIT;
 use crate::runloop::NoEvents;
-use crate::sizing::{at_pick, draw_scale};
+use crate::sizing::draw_scale;
 use crate::{Event, Host, MAIN, Scaling, Shell, Slot, WinId, filedlg};
 use reprisekit::controls::form;
 use reprisekit::controls::menu::MenuCtx;
@@ -141,7 +141,7 @@ impl Host {
         }
         self.ctx.size = (w, h);
         self.ctx.maximized = self.slots[i].maximized;
-        self.ctx.at_pick = at_pick((w, h), self.slots[i].picked, self.slots[i].bounds);
+        self.ctx.at_pick = self.slots[i].fit().at_pick();
         self.ctx.origin = self.slots[i].origin;
         // Only the active window draws as active (a dialog's default
         // button): a toplevel as the compositor

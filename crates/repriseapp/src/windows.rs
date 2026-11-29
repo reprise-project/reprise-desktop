@@ -12,6 +12,7 @@ use reprisebus::instance::Handoff;
 use reprisekit::cues::Cues;
 use reprisekit::raster::{Canvas, Rect};
 use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
+use smithay_client_toolkit::reexports::csd_frame::WindowState;
 use smithay_client_toolkit::reexports::protocols::wp::keyboard_shortcuts_inhibit::zv1::client::zwp_keyboard_shortcuts_inhibitor_v1;
 use smithay_client_toolkit::reexports::protocols::xdg::{
     dialog::v1::client::{xdg_dialog_v1, xdg_wm_dialog_v1},
@@ -209,6 +210,8 @@ impl Host {
             wanted: size,
             sheet: None,
             picked: size,
+            held: (true, true),
+            stated: false,
             declared: None,
             activated: true,
             suspended: false,
@@ -857,7 +860,12 @@ impl WindowHandler for Host {
             .map(|(w, h)| sane_size((w as i32, h as i32)));
         let s = self.slot_mut(id).expect("slot");
         let moved_bounds = bounds.is_some() && bounds != s.bounds;
-        let fit = s.fit().configured(asked, bounds, configure.is_resizing());
+        let stated = configure
+            .state
+            .intersects(WindowState::MAXIMIZED | WindowState::FULLSCREEN | WindowState::TILED);
+        let fit = s
+            .fit()
+            .configured(asked, bounds, configure.is_resizing(), stated);
         let size = fit.size;
         s.set_fit(Fit {
             size: s.size,
@@ -866,9 +874,7 @@ impl WindowHandler for Host {
         if s.mapped {
             s.activated = configure.is_activated();
         }
-        let suspended = configure
-            .state
-            .contains(smithay_client_toolkit::reexports::csd_frame::WindowState::SUSPENDED);
+        let suspended = configure.state.contains(WindowState::SUSPENDED);
         let suspend_changed = std::mem::replace(&mut s.suspended, suspended) != suspended;
         if suspend_changed {
             self.send(id, Event::Suspended(suspended));

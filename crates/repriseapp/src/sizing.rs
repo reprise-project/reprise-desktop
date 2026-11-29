@@ -53,23 +53,15 @@ pub(crate) fn regrown(
     }
 }
 
-/// Whether a window of `size` is at the size its program picked (`picked`), held inside
-/// `bounds`: neither the user nor the compositor sized it since.
-pub(crate) fn at_pick(size: (i32, i32), picked: (i32, i32), bounds: Option<(i32, i32)>) -> bool {
-    size == bounded(picked, bounds)
-}
-
-/// The size a window of `size` takes when its bounds go from `was` to `now`, side by side: a
-/// side at its program's pick under `was` stays at the pick, any other keeps its length; either
-/// held inside `now`.
+/// The size a window of `size` takes under new bounds `now`, side by side: a side `held` at its
+/// program's pick takes the pick, any other keeps its length; either held inside `now`.
 pub(crate) fn rebounded(
     size: (i32, i32),
     picked: (i32, i32),
-    was: Option<(i32, i32)>,
+    held: (bool, bool),
     now: Option<(i32, i32)>,
 ) -> (i32, i32) {
-    let held = bounded(picked, was);
-    let side = |v: i32, pick: i32, held: i32| if v == held { pick } else { v };
+    let side = |v: i32, pick: i32, held: bool| if held { pick } else { v };
     bounded(
         (
             side(size.0, picked.0, held.0),
@@ -77,6 +69,15 @@ pub(crate) fn rebounded(
         ),
         now,
     )
+}
+
+/// A side's [`Fit::held`] once its length and pick went from `was` to `now`, where `at` is the
+/// pick held inside the bounds. Under the same pick, a length the bounds cut it to keeps `held`.
+fn held_side(held: bool, was: (i32, i32), (len, pick): (i32, i32), at: i32) -> bool {
+    match was.1 == pick && (was.0 == len || (len == at && at < pick)) {
+        true => held,
+        false => len == at,
+    }
 }
 
 /// The main window's opening client size and its floor: a resizable window
@@ -112,8 +113,9 @@ pub(crate) fn configured_size(
 
 /// What a window's configures leave it at: its size, the program's pick, the compositor's
 /// last bounds and asked size, whether the size is the program's (`own`), the size the
-/// program last sized the window away from (`left`), and the size the user gave it that its
-/// minimum holds it above (`given`, see [`regrown`]).
+/// program last sized the window away from (`left`), the size the user gave it that its
+/// minimum holds it above (`given`, see [`regrown`]), which sides are at the pick (`held`), and
+/// whether the last configure set a state that sizes it (`stated`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Fit {
     pub size: (i32, i32),
@@ -123,11 +125,18 @@ pub(crate) struct Fit {
     pub own: bool,
     pub left: Option<(i32, i32)>,
     pub given: Option<(i32, i32)>,
+    /// Whether each side is its program's pick held inside the bounds. A side given another
+    /// length stays off the pick while it keeps it, even once the bounds meet or cut it.
+    pub held: (bool, bool),
+    /// Maximized, fullscreen or tiled: a size such a configure gives, or the one that leaves the
+    /// state gives back, is the state's, so it leaves [`Fit::held`] as it was.
+    pub stated: bool,
 }
 
 impl Fit {
-    /// The fit after a configure asking `asked` with `bounds`. A size new bounds alone give
-    /// ([`rebounded`]) is the window's own, so configures that repeat the old ask leave it. A
+    /// The fit after a configure asking `asked` with `bounds`, in a sizing state if `stated`. A
+    /// size new bounds alone give ([`rebounded`]) is the window's own, so configures that repeat
+    /// the old ask leave it. A
     /// configure the compositor sent before it saw the program's own size asks for `left`,
     /// which leaves the window's own size too. Only a size the compositor gives drops `given`.
     pub(crate) fn configured(
@@ -135,6 +144,7 @@ impl Fit {
         asked: (Option<i32>, Option<i32>),
         bounds: Option<(i32, i32)>,
         resizing: bool,
+        stated: bool,
     ) -> Fit {
         let stale = self.left.map(|(w, h)| (Some(w), Some(h))) == Some(asked);
         let last = if stale { asked } else { self.asked };
@@ -142,7 +152,7 @@ impl Fit {
         let moved_bounds = bounds.is_some() && bounds != self.bounds;
         let size = match moved_bounds && size == self.size {
             true => {
-                let to = rebounded(size, self.picked, self.bounds, bounds);
+                let to = rebounded(size, self.picked, self.held, bounds);
                 own |= to != size;
                 to
             }
@@ -150,14 +160,41 @@ impl Fit {
         };
         let bounds = bounds.or(self.bounds);
         let size = held_size(size, asked, bounds);
-        Fit {
+        let next = Fit {
             size,
             bounds,
             asked,
             own,
             left: self.left.filter(|_| own),
             given: self.given.filter(|_| own || size == self.size),
+            stated,
             ..self
+        };
+        match stated || self.stated {
+            true => next,
+            false => self.holding(next),
+        }
+    }
+
+    /// Whether the window is at its program's pick on both sides: neither the user nor the
+    /// compositor sized it since. A program keeps only other sizes.
+    pub(crate) fn at_pick(&self) -> bool {
+        self.held == (true, true)
+    }
+
+    /// `next` with its [`Fit::held`] sides brought up to date ([`held_side`]).
+    fn holding(self, next: Fit) -> Fit {
+        let at = bounded(next.picked, next.bounds);
+        let side = |held, i: fn((i32, i32)) -> i32| {
+            let (was, now) = (
+                (i(self.size), i(self.picked)),
+                (i(next.size), i(next.picked)),
+            );
+            held_side(held, was, now, i(at))
+        };
+        Fit {
+            held: (side(self.held.0, |v| v.0), side(self.held.1, |v| v.1)),
+            ..next
         }
     }
 
@@ -173,7 +210,7 @@ impl Fit {
         natural: Option<(i32, i32)>,
     ) -> Fit {
         let pick = natural;
-        let natural = natural.filter(|_| at_pick(self.size, self.picked, self.bounds));
+        let natural = natural.filter(|_| self.at_pick());
         let (size, given) = regrown(self.size, self.given, min, max, natural);
         let size = bounded(size, self.bounds);
         let picked = match max {
@@ -185,7 +222,7 @@ impl Fit {
             given,
             ..self
         };
-        match size == self.size {
+        self.holding(match size == self.size {
             true => fit,
             false => Fit {
                 size,
@@ -193,7 +230,7 @@ impl Fit {
                 left: Some(self.size),
                 ..fit
             },
-        }
+        })
     }
 }
 
