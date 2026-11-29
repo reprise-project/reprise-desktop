@@ -16,6 +16,7 @@ reprisebus::test_session!();
 reprisekit::strings!("netagent");
 
 mod agent;
+mod answered;
 mod dict;
 #[cfg(test)]
 mod fakesecrets;
@@ -124,7 +125,7 @@ impl NetAgent {
         }
         let note = ask.remember.greyed.map(remember::note);
         let note = note.map(|n| wrap(&n)).unwrap_or_default();
-        let icon = ctx.icons.get(wifi::ICON_NAME, 32);
+        let icon = ctx.icons.get(wifi::icon_name(ask.wired), 32);
         let title = wifi::title(&ask.network);
         let b = WifiBox::new(title, &lines, icon, ask.secret, ask.remember, &note);
         self.tagged = agent::lock(&self.expected).tags(ask, Instant::now());
@@ -355,6 +356,7 @@ mod tests {
             secret: need::Secret::Psk,
             again: false,
             wps: false,
+            wired: false,
             expected: true,
             at,
             remember: Default::default(),

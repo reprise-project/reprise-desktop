@@ -1,4 +1,4 @@
-use super::act::{act, hotspot_on, hotspot_settings, import_error, join_wifi, told};
+use super::act::{Asked, act, hotspot_on, hotspot_settings, import_error, join_wifi, told};
 use super::call::{Failure, auth_failure, clean};
 use super::follow::{Joining, Seen, Settle, Why, not_joined};
 use super::wifi::{
@@ -980,9 +980,8 @@ fn every_call_of_a_wifi_join_may_raise_the_password_prompt() {
     );
 }
 
-/// No agent here asks for an 802.1X password, so such a join would fail without a word.
 #[test]
-fn an_8021x_join_whose_password_an_agent_keeps_is_refused() {
+fn an_8021x_join_whose_password_an_agent_keeps_leaves_it_to_the_agent() {
     let login = Key::Enterprise(Box::new(Enterprise {
         identity: "alice".into(),
         password: Psk::new("hunter22"),
@@ -992,33 +991,39 @@ fn an_8021x_join_whose_password_an_agent_keeps_is_refused() {
         home_eap_agent_held,
         vec![("Home", None), ("Home", Some(login))],
     );
-    let refused = || {
-        Err(Failure::Text(
-            "This network asks for its password each time it connects, and Reprise can't ask \
-             for it yet."
-                .into(),
-        ))
-    };
-    assert_eq!(
-        results,
-        vec![refused(), refused()],
-        "activate, then a typed login"
+    assert!(
+        results.iter().all(|r| matches!(r, Ok((_, true)))),
+        "activate, then a typed login, each asked by the agent: {results:?}"
     );
-    assert!(calls.lock().unwrap().is_empty(), "no Update, no activation");
+    assert_eq!(
+        *calls.lock().unwrap(),
+        vec![
+            ("ActivateConnection", true),
+            ("Update", true),
+            ("ActivateConnection", true),
+        ],
+        "the typed login's identity is saved, its password left to the agent"
+    );
 }
 
 #[test]
 fn a_join_whose_key_the_agent_asks_waits_for_a_box_this_session_can_open() {
-    let unasked = Err(Failure::Text(
-        "This network asks for its key each time it connects, and Reprise can't ask for it in \
-         this session."
-            .into(),
-    ));
-    assert_eq!(told(Ok(false), true), unasked);
-    assert_eq!(told(Ok(true), true), Ok(()));
-    assert_eq!(told(Ok(false), false), Ok(()), "the profile has its key");
+    let unasked = |secret: &str| {
+        Err(Failure::Text(format!(
+            "This network asks for its {secret} each time it connects, and Reprise can't ask \
+             for it in this session."
+        )))
+    };
+    assert_eq!(told(Ok(false), Asked::Key), unasked("key"));
+    assert_eq!(told(Ok(false), Asked::Password), unasked("password"));
+    assert_eq!(told(Ok(true), Asked::Key), Ok(()));
     assert_eq!(
-        told(Err("no agent".into()), true),
+        told(Ok(false), Asked::Nothing),
+        Ok(()),
+        "the profile has its key"
+    );
+    assert_eq!(
+        told(Err("no agent".into()), Asked::Key),
         Ok(()),
         "another agent may ask"
     );

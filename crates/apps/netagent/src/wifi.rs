@@ -1,7 +1,8 @@
-//! The box that asks for a Wi-Fi network's key or password: the icon and the intro (with the WPS
-//! line while push-button pairing runs), the secret's field, Show characters, Remember (with a note
-//! when greyed, [`crate::remember`]), a status line for Caps Lock and the WPA key rule, Connect,
-//! greyed until NetworkManager would take the secret, and Cancel.
+//! The box that asks for a Wi-Fi network's key or password, or a Wi-Fi or wired network's 802.1X
+//! password or private key password: the icon and the intro (with the WPS line while push-button
+//! pairing runs), the secret's field, Show characters, Remember (with a note when greyed,
+//! [`crate::remember`]), a status line for Caps Lock and the WPA key rule, Connect, greyed until
+//! NetworkManager would take the secret, and Cancel.
 
 use std::cell::Cell;
 
@@ -15,7 +16,14 @@ use zeroize::Zeroizing;
 use crate::need::Secret;
 use crate::remember::Row;
 
-pub const ICON_NAME: &str = "network-wireless";
+/// The box's and balloon's icon for a wired or a wireless connection.
+pub fn icon_name(wired: bool) -> &'static str {
+    if wired {
+        "network-wired"
+    } else {
+        "network-wireless"
+    }
+}
 
 pub const CLIENT_W: i32 = 380;
 const MARGIN: i32 = 12;
@@ -29,8 +37,9 @@ const INTRO_Y: i32 = 10;
 const ROW_Y: i32 = ICON.y + ICON.height + 16;
 const ROW_GAP: i32 = 12;
 const LABEL_W: i32 = 84;
-const FIELD_X: i32 = TEXT_X + LABEL_W + 4;
-const FIELD_W: i32 = CLIENT_W - MARGIN - FIELD_X;
+/// The label column for a private key's password, the longest label.
+const KEY_LABEL_W: i32 = 132;
+const FIELD_GAP: i32 = 4;
 const FIELD_H: i32 = 20;
 /// A 13 px label centred in its field.
 const LABEL_DY: i32 = 4;
@@ -49,7 +58,18 @@ const CONNECT_X: i32 = CANCEL_X - BUTTON_GAP - BUTTON_W;
 fn key_max(secret: Secret) -> usize {
     match secret {
         Secret::Psk | Secret::Wep { .. } => 64,
-        Secret::Sae | Secret::Leap => 1024,
+        Secret::Sae
+        | Secret::Leap
+        | Secret::Password
+        | Secret::KeyPassword
+        | Secret::Phase2KeyPassword => 1024,
+    }
+}
+
+fn label_w(secret: Secret) -> i32 {
+    match secret {
+        Secret::KeyPassword | Secret::Phase2KeyPassword => KEY_LABEL_W,
+        _ => LABEL_W,
     }
 }
 
@@ -60,14 +80,17 @@ pub fn title(network: &str) -> String {
 /// The intro for `network`'s `secret`; `again` when the last one was refused.
 pub fn intro(network: &str, secret: Secret, again: bool) -> String {
     let what = match secret {
-        Secret::Leap => "password",
-        _ => "key",
+        Secret::Psk | Secret::Sae | Secret::Wep { .. } => "key",
+        _ => "password",
     };
     match (again, secret) {
         (true, _) => tr!("netagent-wifi-again", network = network, secret = what),
         (false, Secret::Psk | Secret::Sae) => tr!("netagent-wifi-intro", network = network),
         (false, Secret::Wep { .. }) => tr!("netagent-wep-intro", network = network),
-        (false, Secret::Leap) => tr!("netagent-eap-intro", network = network),
+        (false, Secret::Leap | Secret::Password) => tr!("netagent-eap-intro", network = network),
+        (false, Secret::KeyPassword | Secret::Phase2KeyPassword) => {
+            tr!("netagent-key-password-intro", network = network)
+        }
     }
 }
 
@@ -80,7 +103,8 @@ fn label(secret: Secret) -> String {
     match secret {
         Secret::Psk | Secret::Sae => tr!("netagent-key"),
         Secret::Wep { .. } => tr!("netagent-wep-key"),
-        Secret::Leap => tr!("netagent-password"),
+        Secret::Leap | Secret::Password => tr!("netagent-password"),
+        Secret::KeyPassword | Secret::Phase2KeyPassword => tr!("netagent-key-password"),
     }
 }
 
@@ -136,6 +160,7 @@ impl WifiBox {
             h => note_y + h,
         } + STATUS_GAP;
         let btn_y = status_y + STATUS_LINES * LINE_H + BUTTONS_GAP;
+        let field_x = TEXT_X + label_w(secret) + FIELD_GAP;
         let mut edit = TextEdit::secret();
         edit.set_limit(Limit::Bytes(key_max(secret)));
         let items = vec![
@@ -143,20 +168,20 @@ impl WifiBox {
             Item::lines("intro", Rect::new(TEXT_X, INTRO_Y, INTRO_W, intro_h), &refs),
             Item::label(
                 "key_l",
-                Rect::new(TEXT_X, row_y + LABEL_DY, LABEL_W, LINE_H),
+                Rect::new(TEXT_X, row_y + LABEL_DY, label_w(secret), LINE_H),
                 &label(secret),
             ),
             Item::new(
                 "key",
-                Rect::new(FIELD_X, row_y, FIELD_W, FIELD_H),
+                Rect::new(field_x, row_y, CLIENT_W - MARGIN - field_x, FIELD_H),
                 Control::Edit {
                     edit,
                     first: Cell::new(0),
                     enabled: true,
                 },
             ),
-            Item::check("show", FIELD_X, check_y, &tr!("netagent-show")),
-            Item::check("remember", FIELD_X, remember_y, &tr!("netagent-remember"))
+            Item::check("show", field_x, check_y, &tr!("netagent-show")),
+            Item::check("remember", field_x, remember_y, &tr!("netagent-remember"))
                 .checked(remember.checked)
                 .enabled(remember.greyed.is_none()),
             Item::lines("note", Rect::new(TEXT_X, note_y, INTRO_W, note_h), &note),
@@ -379,11 +404,43 @@ mod tests {
             panic!("Enter connects, remembering");
         };
         assert_eq!(key.as_str(), "abcde");
-        let mut b = wifi_box("Lab", false, Secret::Leap);
-        assert_eq!(label_of(&b), "&Password:");
-        type_into(&mut b, "x");
-        assert!(connect_enabled(&b), "any password");
-        assert!(status(&b).is_empty(), "no key rule for a password");
+        for (secret, label) in [
+            (Secret::Leap, "&Password:"),
+            (Secret::Password, "&Password:"),
+            (Secret::KeyPassword, "Private key pass&word:"),
+            (Secret::Phase2KeyPassword, "Private key pass&word:"),
+        ] {
+            let mut b = wifi_box("Lab", false, secret);
+            assert_eq!(label_of(&b), label, "{secret:?}");
+            assert!(rect(&b, "key_l").right() < rect(&b, "key").x, "{secret:?}");
+            assert_eq!(rect(&b, "show").x, rect(&b, "key").x, "{secret:?}");
+            type_into(&mut b, "x");
+            assert!(connect_enabled(&b), "{secret:?} takes any password");
+            assert!(status(&b).is_empty(), "no key rule for a password");
+        }
+    }
+
+    #[test]
+    fn an_eap_box_asks_for_the_password_it_needs() {
+        assert_eq!(
+            intro("Office", Secret::Password, false),
+            "\"Office\" needs your password to log on."
+        );
+        assert_eq!(
+            intro("Office", Secret::Phase2KeyPassword, false),
+            "\"Office\" needs the password of your private key to log on."
+        );
+        assert_eq!(
+            intro("Office", Secret::KeyPassword, true),
+            "The password for \"Office\" was not accepted. Type it again."
+        );
+        let mut b = wifi_box("Office", false, Secret::Password);
+        type_into(&mut b, &"p".repeat(1100));
+        assert_eq!(
+            b.form.edit_text("key").len(),
+            1024,
+            "a password stops at 1024 bytes"
+        );
     }
 
     #[test]
@@ -564,7 +621,7 @@ mod tests {
             let w = theme.paint().text.len(INTRO_W);
             let mut out = Vec::new();
             let greyed = [Greyed::Shared, Greyed::NoKeyring];
-            for (secret, why) in [Secret::Psk, WEP, Secret::Leap]
+            for (secret, why) in [Secret::Psk, WEP, Secret::Leap, Secret::KeyPassword]
                 .into_iter()
                 .zip(greyed.into_iter().cycle())
             {
@@ -612,12 +669,11 @@ mod tests {
         remember: REMEMBERED,
     };
 
-    /// The box empty, typed into, shown, after a refused key, with WPS, Caps Lock and a short key,
-    /// asking a WEP key and a LEAP password, and with Remember unchecked, greyed on a shared
-    /// profile and greyed without a keyring, in Classic, Blue and Glass at scale 1 and 2.
-    fn drawn() -> Vec<(String, Canvas)> {
-        let mut out = Vec::new();
-        let states = [
+    /// The Wi-Fi box empty, typed into, shown, after a refused key, with WPS, Caps Lock and a
+    /// short key, asking a WEP key and a LEAP password, and with Remember unchecked, greyed on a
+    /// shared profile and greyed without a keyring.
+    fn wifi_states() -> Vec<State> {
+        vec![
             EMPTY,
             State {
                 name: "typed",
@@ -680,7 +736,56 @@ mod tests {
                 },
                 ..EMPTY
             },
-        ];
+        ]
+    }
+
+    /// The 802.1X box asking a password, typed into, after a refused one, and asking a private
+    /// key's password, a phase 2 key's, and a key password with Remember greyed on a shared
+    /// profile.
+    fn eap_states() -> Vec<State> {
+        let password = State {
+            name: "password",
+            secret: Secret::Password,
+            ..EMPTY
+        };
+        vec![
+            State {
+                name: "typed",
+                typed: "hunter22",
+                ..password
+            },
+            State {
+                name: "refused",
+                again: true,
+                ..password
+            },
+            State {
+                name: "key",
+                secret: Secret::KeyPassword,
+                ..EMPTY
+            },
+            State {
+                name: "phase2 key",
+                secret: Secret::Phase2KeyPassword,
+                typed: "hunter22",
+                ..EMPTY
+            },
+            State {
+                name: "key shared",
+                secret: Secret::KeyPassword,
+                remember: Row {
+                    checked: false,
+                    greyed: Some(Greyed::Shared),
+                },
+                ..EMPTY
+            },
+            password,
+        ]
+    }
+
+    /// Each of `states` in Classic, Blue and Glass at scale 1 and 2.
+    fn drawn(states: Vec<State>) -> Vec<(String, Canvas)> {
+        let mut out = Vec::new();
         for st in states {
             for (look, i) in [
                 ("Classic", Interface::Classic),
@@ -725,13 +830,22 @@ mod tests {
         out
     }
 
-    #[test]
-    fn the_box_pins_its_pixels_in_every_look() {
+    fn pin(states: Vec<State>, file: &str) {
         reprisekit::pins::fonts();
-        let got: Vec<(String, u64)> = (drawn().iter())
+        let got: Vec<(String, u64)> = (drawn(states).iter())
             .map(|(k, c)| (k.clone(), reprisekit::pins::fnv(c)))
             .collect();
-        let file = reprisekit::crate_dir!().join("tests/pins/wifi.txt");
+        let file = reprisekit::crate_dir!().join("tests/pins").join(file);
         reprisekit::pins::check_file(&file, &got);
+    }
+
+    #[test]
+    fn the_box_pins_its_pixels_in_every_look() {
+        pin(wifi_states(), "wifi.txt");
+    }
+
+    #[test]
+    fn the_eap_box_pins_its_pixels_in_every_look() {
+        pin(eap_states(), "eap.txt");
     }
 }

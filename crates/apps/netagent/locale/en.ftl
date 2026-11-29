@@ -8,6 +8,7 @@ netagent-wifi-title = Connect to { $network }
 netagent-wifi-intro = The network "{ $network }" needs a network key (also called a WPA key or passphrase).
 netagent-wep-intro = The network "{ $network }" needs a WEP key.
 netagent-eap-intro = "{ $network }" needs your password to log on.
+netagent-key-password-intro = "{ $network }" needs the password of your private key to log on.
 # $secret is "password" for a password, else "key".
 netagent-wifi-again = { $secret ->
     [password] The password for "{ $network }" was not accepted. Type it again.
@@ -17,6 +18,7 @@ netagent-wps = You can also press the WPS button on the router.
 netagent-key = Network &key:
 netagent-wep-key = &WEP key:
 netagent-password = &Password:
+netagent-key-password = Private key pass&word:
 netagent-show = &Show characters
 netagent-remember = &Remember this password
 netagent-shared = This connection isn't yours alone, so its settings decide whether the password is kept.

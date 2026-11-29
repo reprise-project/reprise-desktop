@@ -582,6 +582,41 @@ pub struct Enterprise {
     pub private_key_password: Psk,
 }
 
+impl Enterprise {
+    /// The secret the login connects with.
+    pub fn secret(&self) -> LoginSecret {
+        let name = |label: &str| label.to_lowercase();
+        LoginSecret::of(&name(self.eap.label()), &name(self.inner.label()))
+    }
+}
+
+/// The secret an 802.1X login connects with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LoginSecret {
+    Password,
+    KeyPassword,
+    Phase2KeyPassword,
+}
+
+impl LoginSecret {
+    /// The secret of EAP method `eap` (an `802-1x.eap` entry) under phase 2 method `phase2`.
+    pub fn of(eap: &str, phase2: &str) -> LoginSecret {
+        match (eap, phase2) {
+            ("tls", _) => LoginSecret::KeyPassword,
+            ("peap" | "ttls", "tls") => LoginSecret::Phase2KeyPassword,
+            _ => LoginSecret::Password,
+        }
+    }
+
+    pub fn flags_key(self) -> &'static str {
+        match self {
+            LoginSecret::Password => "password-flags",
+            LoginSecret::KeyPassword => "private-key-password-flags",
+            LoginSecret::Phase2KeyPassword => "phase2-private-key-password-flags",
+        }
+    }
+}
+
 impl std::fmt::Debug for Enterprise {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Enterprise")
@@ -941,9 +976,9 @@ pub fn plugin_update(
 
 /// Secret flags agent-owned (0x1) and not saved (0x2): NetworkManager asks a secret agent for
 /// the secret each time it connects. The network program never writes such a secret into a
-/// profile. reprise-netagent asks for a WPA or SAE key; a join that needs one is refused while
-/// the agent can't open a box in this session. An 802.1X, VPN or WireGuard profile that needs one
-/// is refused ([`needs_agent`]), and so is an 802.1X login typed for it.
+/// profile. reprise-netagent asks for a Wi-Fi key or an 802.1X password; a join that needs one is
+/// refused while the agent can't open a box in this session. A VPN or WireGuard profile that needs
+/// one is refused ([`needs_agent`]).
 pub const AGENT_FLAGS: u32 = crate::rules::AGENT_FLAGS;
 
 /// The message for a VPN whose password or key [`AGENT_FLAGS`] leave to a secret agent.
@@ -951,15 +986,11 @@ pub fn vpn_needs_agent() -> String {
     tr!("vpn-needs-agent")
 }
 
-/// The message for an 802.1X network whose password [`AGENT_FLAGS`] leave to a secret agent.
-pub fn wifi_password_needs_agent() -> String {
-    tr!("wifi-password-needs-agent")
-}
-
-/// The message for a Wi-Fi network whose key [`AGENT_FLAGS`] leave to a secret agent while this
-/// session's agent can't ask for it.
-pub fn wifi_key_unasked() -> String {
-    tr!("wifi-key-unasked")
+/// The message for a Wi-Fi network whose key, or 802.1X password when `password`, [`AGENT_FLAGS`]
+/// leave to a secret agent while this session's agent can't ask for it.
+pub fn wifi_secret_unasked(password: bool) -> String {
+    let secret = if password { "password" } else { "key" };
+    tr!("wifi-secret-unasked", secret = secret)
 }
 
 /// `flags` when they leave their secret to a secret agent, else 0.
@@ -992,26 +1023,27 @@ pub fn agent_key(security: &Props) -> bool {
     agent_flags(uint(security, flags)) != 0
 }
 
+/// Whether a profile's `802-1x` group leaves the secret of one of its EAP methods
+/// ([`LoginSecret::of`]) to a secret agent.
+pub fn agent_login(dot1x: &Props) -> bool {
+    let eap = dot1x
+        .get("eap")
+        .and_then(|v| Vec::<String>::try_from(v.clone()).ok())
+        .unwrap_or_default();
+    let phase2 = match text(dot1x, "phase2-auth") {
+        auth if auth.is_empty() => text(dot1x, "phase2-autheap"),
+        auth => auth,
+    };
+    eap.iter()
+        .any(|m| agent_flags(uint(dot1x, LoginSecret::of(m, &phase2).flags_key())) != 0)
+}
+
 /// Whether connecting the saved profile `s` (`GetSettings`) takes a secret its flags leave to a
-/// secret agent that Reprise has none for: an 802.1X password or key password, an OpenVPN
-/// password or a WireGuard key. A Wi-Fi key is reprise-netagent's. An OpenVPN key's password is
-/// left out: the plugin asks for one only when the key file is encrypted.
+/// secret agent that Reprise has none for: an OpenVPN password or a WireGuard key. A Wi-Fi key
+/// and an 802.1X password are reprise-netagent's. An OpenVPN key's password is left out: the
+/// plugin asks for one only when the key file is encrypted.
 pub fn needs_agent(s: &HashMap<String, Props>) -> bool {
     let asked = |g: &Props, key: &str| agent_flags(uint(g, key)) != 0;
-    if let Some(x) = s.get("802-1x") {
-        let eap = x
-            .get("eap")
-            .and_then(|v| Vec::<String>::try_from(v.clone()).ok())
-            .unwrap_or_default();
-        let key = if eap == ["tls"] {
-            "private-key-password-flags"
-        } else {
-            "password-flags"
-        };
-        if asked(x, key) {
-            return true;
-        }
-    }
     let conn = s.get("connection");
     match conn.map(|c| text(c, "type")).as_deref() {
         Some("vpn") => {
@@ -1494,9 +1526,29 @@ mod tests {
                 ],
             )
         };
-        assert!(needs_agent(&dot1x("peap", "password-flags", 2)));
-        assert!(!needs_agent(&dot1x("tls", "password-flags", 2)));
-        assert!(needs_agent(&dot1x("tls", "private-key-password-flags", 1)));
+        let login = dot1x("peap", "password-flags", 2);
+        assert!(
+            !needs_agent(&login),
+            "reprise-netagent asks an 802.1X password"
+        );
+        assert!(agent_login(&login["802-1x"]));
+        assert!(!agent_login(&dot1x("tls", "password-flags", 2)["802-1x"]));
+        assert!(agent_login(
+            &dot1x("tls", "private-key-password-flags", 1)["802-1x"]
+        ));
+        assert!(!agent_login(&dot1x("peap", "password-flags", 0)["802-1x"]));
+        let inner_tls = group(
+            "802-1x",
+            vec![
+                ("eap", Variant::from(vec!["ttls".to_string()])),
+                ("phase2-autheap", Variant::from("tls")),
+                ("phase2-private-key-password-flags", Variant::from(1u32)),
+            ],
+        );
+        assert!(
+            agent_login(&inner_tls["802-1x"]),
+            "a phase 2 TLS key's password"
+        );
         let openvpn = |ty: &str, flags: &str| {
             let mut s = group("connection", vec![("type", Variant::from("vpn"))]);
             s.extend(group(

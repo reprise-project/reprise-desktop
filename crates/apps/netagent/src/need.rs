@@ -5,12 +5,24 @@
 //! that may ask the user asks the method's secret even when that set comes out empty: NetworkManager
 //! calls only when it lacks one, and it strips system secrets from the dict for an agent that may
 //! not modify the profile. NOT_REQUIRED is never asked.
+//!
+//! 802.1X stops at the first EAP method in `eap` whose secret is wanted, and asks nothing when
+//! that secret is NOT_REQUIRED: a password (or `password-raw`) for the password methods and FAST,
+//! the private key's password for TLS, and PEAP and TTLS through their phase 2 method.
+//! NetworkManager's need-secrets leaves a TLS key password out under REQUEST_NEW alone (the agent
+//! still takes REQUEST_NEW as its refusal, see agent.rs), and NOT_REQUIRED passes on to the next
+//! method. With nothing wanted, an interactive request asks a listed key password before the
+//! first method's secret: a refused password would have been wanted. Hints, when NetworkManager
+//! sends them, name the secret whatever its value. SIM and the methods with no secret want
+//! nothing here.
 
 use reprise_network::rules;
+use zeroize::Zeroizing;
 
-use crate::dict::Settings;
+use crate::dict::{Settings, Value};
 
 pub const WIRELESS_SECURITY: &str = "802-11-wireless-security";
+pub const DOT1X: &str = "802-1x";
 
 /// How a WEP key is typed (`wep-key-type`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,6 +70,12 @@ pub enum Secret {
     Wep { index: u8, kind: WepKind },
     /// A LEAP password.
     Leap,
+    /// An 802.1X password.
+    Password,
+    /// The password of a TLS private key.
+    KeyPassword,
+    /// The password of a phase 2 TLS private key.
+    Phase2KeyPassword,
 }
 
 impl Secret {
@@ -67,7 +85,9 @@ impl Secret {
             Secret::Psk => rules::psk_valid(key),
             Secret::Sae => rules::sae_valid(key),
             Secret::Wep { kind, .. } => kind.valid(key),
-            Secret::Leap => !key.is_empty(),
+            Secret::Leap | Secret::Password | Secret::KeyPassword | Secret::Phase2KeyPassword => {
+                !key.is_empty()
+            }
         }
     }
 
@@ -79,6 +99,9 @@ impl Secret {
                 ["wep-key0", "wep-key1", "wep-key2", "wep-key3"][index as usize]
             }
             Secret::Leap => "leap-password",
+            Secret::Password => "password",
+            Secret::KeyPassword => "private-key-password",
+            Secret::Phase2KeyPassword => "phase2-private-key-password",
         }
     }
 
@@ -88,7 +111,35 @@ impl Secret {
             Secret::Psk | Secret::Sae => "psk-flags",
             Secret::Wep { .. } => "wep-key-flags",
             Secret::Leap => "leap-password-flags",
+            Secret::Password => "password-flags",
+            Secret::KeyPassword => "private-key-password-flags",
+            Secret::Phase2KeyPassword => "phase2-private-key-password-flags",
         }
+    }
+
+    /// Whether the secret is a private key's password, which NetworkManager's need-secrets
+    /// doesn't want under REQUEST_NEW alone and passes by when NOT_REQUIRED.
+    pub fn opens_key(self) -> bool {
+        matches!(self, Secret::KeyPassword | Secret::Phase2KeyPassword)
+    }
+
+    /// Whether `setting` of `s` holds a value NetworkManager takes for the secret.
+    fn present(self, s: &Settings, setting: &str) -> bool {
+        let raw =
+            || matches!(s.get(setting, "password-raw"), Some(Value::Bytes(b)) if !b.is_empty());
+        self.valid(s.text(setting, self.key())) || (self == Secret::Password && raw())
+    }
+
+    /// Whether the secret is wanted in `setting` of `s` before interaction counts. Only a key
+    /// password's NOT_REQUIRED counts here, as NetworkManager checks no other.
+    fn computed(self, s: &Settings, setting: &str, flags: u32) -> bool {
+        let own = s.uint(setting, self.flags_key());
+        if self.opens_key() && own & rules::NOT_REQUIRED != 0 {
+            return false;
+        }
+        (flags & rules::REQUEST_NEW != 0 && !self.opens_key())
+            || own & rules::NOT_SAVED != 0
+            || !self.present(s, setting)
     }
 }
 
@@ -111,21 +162,122 @@ fn method(s: &Settings) -> Option<Secret> {
     })
 }
 
-/// The secret a `GetSecrets` for `setting` of `s` with `flags` wants; None when it wants none or
-/// is for a method this agent doesn't ask for.
-pub fn wanted(s: &Settings, setting: &str, flags: u32) -> Option<Secret> {
-    if setting != WIRELESS_SECURITY {
+/// The 802.1X secret EAP `method` uses; `inner` for a phase 2 method.
+fn eap_method(s: &Settings, method: &str, inner: bool) -> Option<Secret> {
+    Some(match method {
+        "leap" | "pwd" | "md5" | "pap" | "chap" | "mschap" | "mschapv2" | "gtc" | "fast" => {
+            Secret::Password
+        }
+        "tls" if inner => Secret::Phase2KeyPassword,
+        "tls" => Secret::KeyPassword,
+        "peap" | "ttls" if !inner => {
+            let phase2 = match s.text(DOT1X, "phase2-auth") {
+                "" => s.text(DOT1X, "phase2-autheap"),
+                auth => auth,
+            };
+            return eap_method(s, phase2, true);
+        }
+        _ => return None,
+    })
+}
+
+/// The 802.1X secret a hint names.
+fn hinted(hint: &str) -> Option<Secret> {
+    [
+        Secret::Password,
+        Secret::KeyPassword,
+        Secret::Phase2KeyPassword,
+    ]
+    .into_iter()
+    .find(|secret| secret.key() == hint)
+}
+
+/// The secret a `GetSecrets` for `setting` of `s` with `flags` and `hints` wants; None when it
+/// wants none or is for a method this agent doesn't ask for.
+pub fn wanted(s: &Settings, setting: &str, flags: u32, hints: &[String]) -> Option<Secret> {
+    let by_hint = setting == DOT1X && !hints.is_empty();
+    let methods: Vec<Secret> = match setting {
+        WIRELESS_SECURITY => method(s).into_iter().collect(),
+        DOT1X if by_hint => hints.iter().filter_map(|h| hinted(h)).collect(),
+        DOT1X => match s.get(DOT1X, "eap") {
+            Some(Value::List(eap)) => eap.iter().filter_map(|m| eap_method(s, m, false)).collect(),
+            _ => Vec::new(),
+        },
+        _ => return None,
+    };
+    let not_required = |m: &Secret| s.uint(setting, m.flags_key()) & rules::NOT_REQUIRED != 0;
+    if by_hint {
+        return methods.into_iter().find(|m| !not_required(m));
+    }
+    if let Some(m) = methods.iter().find(|m| m.computed(s, setting, flags)) {
+        return Some(*m).filter(|m| !not_required(m));
+    }
+    if flags & rules::ALLOW_INTERACTION == 0 {
         return None;
     }
-    let secret = method(s)?;
-    let secret_flags = s.uint(WIRELESS_SECURITY, secret.flags_key());
-    if secret_flags & rules::NOT_REQUIRED != 0 {
-        return None;
+    let asked: Vec<Secret> = methods.into_iter().filter(|m| !not_required(m)).collect();
+    asked
+        .iter()
+        .find(|m| m.opens_key())
+        .or(asked.first())
+        .copied()
+}
+
+/// The secret keys of `setting`, each with its own flags but WEP's four keys.
+pub fn secret_keys(setting: &str) -> &'static [&'static str] {
+    match setting {
+        WIRELESS_SECURITY => &[
+            "psk",
+            "wep-key0",
+            "wep-key1",
+            "wep-key2",
+            "wep-key3",
+            "leap-password",
+        ],
+        DOT1X => &[
+            "password",
+            "password-raw",
+            "private-key-password",
+            "phase2-private-key-password",
+            "pin",
+            "ca-cert-password",
+            "client-cert-password",
+            "phase2-ca-cert-password",
+            "phase2-client-cert-password",
+        ],
+        "wireguard" => &["private-key"],
+        _ => &[],
     }
-    let computed = flags & rules::REQUEST_NEW != 0
-        || secret_flags & rules::NOT_SAVED != 0
-        || !secret.valid(s.text(WIRELESS_SECURITY, secret.key()));
-    (computed || flags & rules::ALLOW_INTERACTION != 0).then_some(secret)
+}
+
+/// A secret NetworkManager sent with a request, as the reply passes it back.
+pub enum Carried {
+    Text(Zeroizing<String>),
+    Bytes(Zeroizing<Vec<u8>>),
+}
+
+/// The secrets of `setting` a reply to a request with `flags` passes back besides the `asked`
+/// keys: under ALLOW_INTERACTION, each secret key of the setting that `s` holds a value for. The
+/// device clears every secret of the setting before it asks and applies only the reply, so a
+/// system-owned secret left out is gone for the activation. Only secret keys go back:
+/// NetworkManager refuses a reply holding any other. A read keeps its own and gets none.
+pub fn carried(
+    s: &Settings,
+    setting: &str,
+    asked: &[&str],
+    flags: u32,
+) -> Vec<(&'static str, Carried)> {
+    if flags & rules::ALLOW_INTERACTION == 0 {
+        return Vec::new();
+    }
+    (secret_keys(setting).iter())
+        .filter(|key| !asked.contains(key))
+        .filter_map(|&key| match s.get(setting, key)? {
+            Value::Secret(v) if !v.is_empty() => Some((key, Carried::Text(v.clone()))),
+            Value::Bytes(b) if !b.is_empty() => Some((key, Carried::Bytes(b.clone()))),
+            _ => None,
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -151,7 +303,12 @@ mod tests {
     #[test]
     fn a_psk_is_wanted_when_missing_invalid_refused_or_never_saved() {
         let w = |psk, psk_flags, flags| {
-            wanted(&wifi("wpa-psk", psk, psk_flags), WIRELESS_SECURITY, flags)
+            wanted(
+                &wifi("wpa-psk", psk, psk_flags),
+                WIRELESS_SECURITY,
+                flags,
+                &[],
+            )
         };
         assert_eq!(w(None, 0, 0), Some(Secret::Psk));
         assert_eq!(w(Some("short"), 0, 0), Some(Secret::Psk));
@@ -167,21 +324,21 @@ mod tests {
     #[test]
     fn an_interactive_request_asks_even_when_nothing_is_computed() {
         let s = wifi("wpa-psk", Some("hunter22"), 0);
-        assert_eq!(wanted(&s, WIRELESS_SECURITY, ASK), Some(Secret::Psk));
+        assert_eq!(wanted(&s, WIRELESS_SECURITY, ASK, &[]), Some(Secret::Psk));
     }
 
     #[test]
     fn a_secret_not_required_is_never_asked() {
         let s = wifi("wpa-psk", None, rules::NOT_REQUIRED);
         assert_eq!(
-            wanted(&s, WIRELESS_SECURITY, ASK | rules::REQUEST_NEW),
+            wanted(&s, WIRELESS_SECURITY, ASK | rules::REQUEST_NEW, &[]),
             None
         );
     }
 
     #[test]
     fn an_sae_password_is_wanted_when_empty() {
-        let w = |psk, flags| wanted(&wifi("sae", psk, 0), WIRELESS_SECURITY, flags);
+        let w = |psk, flags| wanted(&wifi("sae", psk, 0), WIRELESS_SECURITY, flags, &[]);
         assert_eq!(w(None, 0), Some(Secret::Sae));
         assert_eq!(w(Some("x"), 0), None);
         assert_eq!(w(Some("x"), rules::REQUEST_NEW), Some(Secret::Sae));
@@ -203,8 +360,9 @@ mod tests {
 
     #[test]
     fn a_wep_key_is_wanted_at_the_transmit_index_when_invalid_for_its_kind() {
-        let w =
-            |key, kind, index, flags| wanted(&wep(key, kind, index, 0), WIRELESS_SECURITY, flags);
+        let w = |key, kind, index, flags| {
+            wanted(&wep(key, kind, index, 0), WIRELESS_SECURITY, flags, &[])
+        };
         let key = |index| {
             Some(Secret::Wep {
                 index,
@@ -226,11 +384,11 @@ mod tests {
         assert_eq!(w(Some(""), 2, 0, 0), phrase);
         let never = wep(Some("abcde"), 1, 0, rules::NOT_SAVED);
         assert!(
-            wanted(&never, WIRELESS_SECURITY, 0).is_some(),
+            wanted(&never, WIRELESS_SECURITY, 0, &[]).is_some(),
             "never saved"
         );
         let not_required = wep(None, 1, 0, rules::NOT_REQUIRED);
-        assert_eq!(wanted(&not_required, WIRELESS_SECURITY, ASK), None);
+        assert_eq!(wanted(&not_required, WIRELESS_SECURITY, ASK, &[]), None);
     }
 
     #[test]
@@ -258,11 +416,16 @@ mod tests {
             s
         };
         assert_eq!(
-            wanted(&leap(None), WIRELESS_SECURITY, 0),
+            wanted(&leap(None), WIRELESS_SECURITY, 0, &[]),
             Some(Secret::Leap)
         );
-        assert_eq!(wanted(&leap(Some("pw")), WIRELESS_SECURITY, 0), None);
-        let refused = wanted(&leap(Some("pw")), WIRELESS_SECURITY, rules::REQUEST_NEW);
+        assert_eq!(wanted(&leap(Some("pw")), WIRELESS_SECURITY, 0, &[]), None);
+        let refused = wanted(
+            &leap(Some("pw")),
+            WIRELESS_SECURITY,
+            rules::REQUEST_NEW,
+            &[],
+        );
         assert_eq!(refused, Some(Secret::Leap));
         assert_eq!(Secret::Leap.key(), "leap-password");
     }
@@ -271,11 +434,271 @@ mod tests {
     fn other_methods_and_settings_want_nothing_here() {
         for m in ["ieee8021x", "wpa-eap", "owe"] {
             assert_eq!(
-                wanted(&wifi(m, None, 0), WIRELESS_SECURITY, ASK),
+                wanted(&wifi(m, None, 0), WIRELESS_SECURITY, ASK, &[]),
                 None,
                 "{m}"
             );
         }
-        assert_eq!(wanted(&wifi("wpa-psk", None, 0), "802-1x", ASK), None);
+        assert_eq!(wanted(&wifi("wpa-psk", None, 0), DOT1X, ASK, &[]), None);
+    }
+
+    /// An 802.1X setting with EAP methods `eap`, string or secret `keys` (a key ending in
+    /// "password" is a secret) and `secret_flags`.
+    fn dot1x(eap: &[&str], keys: &[(&str, &str)], secret_flags: &[(&str, u32)]) -> Settings {
+        let list = eap.iter().map(|m| m.to_string()).collect();
+        let mut g = HashMap::from([("eap".to_owned(), Value::List(list))]);
+        for (key, v) in keys {
+            let v = if key.ends_with("password") {
+                Value::Secret(Zeroizing::new(v.to_string()))
+            } else {
+                Value::Str(v.to_string())
+            };
+            g.insert(key.to_string(), v);
+        }
+        for (key, flags) in secret_flags {
+            g.insert(key.to_string(), Value::U32(*flags));
+        }
+        Settings(HashMap::from([(DOT1X.to_owned(), g)]))
+    }
+
+    #[test]
+    fn an_eap_password_is_wanted_when_empty_refused_or_never_saved() {
+        let methods = [
+            ("peap", Some(("phase2-auth", "mschapv2"))),
+            ("ttls", Some(("phase2-auth", "pap"))),
+            ("ttls", Some(("phase2-autheap", "gtc"))),
+            ("fast", Some(("phase2-auth", "gtc"))),
+            ("fast", None),
+            ("fast", Some(("phase2-autheap", "tls"))),
+            ("md5", None),
+            ("pwd", None),
+            ("leap", None),
+        ];
+        let pw = Some(Secret::Password);
+        for (eap, phase2) in methods {
+            let w = |password: Option<&str>, password_flags, flags| {
+                let mut keys: Vec<_> = phase2.into_iter().collect();
+                keys.extend(password.map(|p| ("password", p)));
+                let s = dot1x(&[eap], &keys, &[("password-flags", password_flags)]);
+                wanted(&s, DOT1X, flags, &[])
+            };
+            assert_eq!(w(None, 0, 0), pw, "{eap:?} empty");
+            assert_eq!(w(Some("pw"), 0, 0), None, "{eap:?} saved");
+            assert_eq!(w(Some("pw"), 0, rules::REQUEST_NEW), pw, "{eap:?} refused");
+            assert_eq!(
+                w(Some("pw"), rules::NOT_SAVED, 0),
+                pw,
+                "{eap:?} never saved"
+            );
+            assert_eq!(w(Some("pw"), 0, ASK), pw, "{eap:?} interactive");
+            assert_eq!(
+                w(None, rules::NOT_REQUIRED, ASK),
+                None,
+                "{eap:?} not required"
+            );
+        }
+    }
+
+    #[test]
+    fn a_tls_key_password_is_wanted_when_missing_and_never_counts_as_refused() {
+        let outer = |password: Option<&str>, key_flags, flags| {
+            let keys: Vec<_> = password
+                .map(|p| ("private-key-password", p))
+                .into_iter()
+                .collect();
+            let s = dot1x(
+                &["tls"],
+                &keys,
+                &[("private-key-password-flags", key_flags)],
+            );
+            wanted(&s, DOT1X, flags, &[])
+        };
+        let key = Some(Secret::KeyPassword);
+        assert_eq!(outer(None, 0, 0), key);
+        assert_eq!(outer(Some("pw"), 0, 0), None);
+        assert_eq!(
+            outer(Some("pw"), 0, rules::REQUEST_NEW),
+            None,
+            "a key password is never refused"
+        );
+        assert_eq!(outer(Some("pw"), rules::NOT_SAVED, 0), key);
+        assert_eq!(
+            outer(Some("pw"), 0, ASK | rules::REQUEST_NEW),
+            key,
+            "interactive"
+        );
+        assert_eq!(outer(None, rules::NOT_REQUIRED, ASK), None);
+        let inner = |eap: &str, password: Option<&str>, flags| {
+            let mut keys = vec![("phase2-autheap", "tls")];
+            keys.extend(password.map(|p| ("phase2-private-key-password", p)));
+            wanted(&dot1x(&[eap], &keys, &[]), DOT1X, flags, &[])
+        };
+        for eap in ["peap", "ttls"] {
+            assert_eq!(
+                inner(eap, None, 0),
+                Some(Secret::Phase2KeyPassword),
+                "{eap}"
+            );
+            assert_eq!(inner(eap, Some("pw"), rules::REQUEST_NEW), None, "{eap}");
+        }
+        assert_eq!(
+            Secret::Phase2KeyPassword.key(),
+            "phase2-private-key-password"
+        );
+        assert_eq!(
+            Secret::KeyPassword.flags_key(),
+            "private-key-password-flags"
+        );
+    }
+
+    #[test]
+    fn the_first_eap_method_that_wants_its_secret_is_asked() {
+        let keys = [("phase2-auth", "mschapv2"), ("private-key-password", "pw")];
+        let s = dot1x(&["tls", "peap"], &keys, &[]);
+        assert_eq!(wanted(&s, DOT1X, 0, &[]), Some(Secret::Password));
+        let keys = [
+            ("phase2-auth", "mschapv2"),
+            ("private-key-password", "pw"),
+            ("password", "pw"),
+        ];
+        let s = dot1x(&["tls", "peap"], &keys, &[]);
+        assert_eq!(wanted(&s, DOT1X, 0, &[]), None);
+        assert_eq!(
+            wanted(&s, DOT1X, ASK, &[]),
+            Some(Secret::KeyPassword),
+            "the first method's"
+        );
+        let s = dot1x(&["peap", "tls"], &keys, &[]);
+        assert_eq!(
+            wanted(&s, DOT1X, ASK, &[]),
+            Some(Secret::KeyPassword),
+            "a stored key password, the one secret that can be found wrong, before a password"
+        );
+    }
+
+    #[test]
+    fn a_password_not_required_stops_the_methods_but_a_key_password_passes_on() {
+        let keys = [("phase2-auth", "mschapv2")];
+        let flags = [("password-flags", rules::NOT_REQUIRED)];
+        let s = dot1x(&["peap", "tls"], &keys, &flags);
+        assert_eq!(wanted(&s, DOT1X, ASK, &[]), None);
+        let flags = [("private-key-password-flags", rules::NOT_REQUIRED)];
+        let s = dot1x(&["tls", "peap"], &keys, &flags);
+        assert_eq!(wanted(&s, DOT1X, 0, &[]), Some(Secret::Password));
+    }
+
+    #[test]
+    fn a_raw_password_counts_as_the_password() {
+        let mut s = dot1x(&["md5"], &[], &[]);
+        let raw = Value::Bytes(Zeroizing::new(b"pw".to_vec()));
+        s.0.get_mut(DOT1X)
+            .unwrap()
+            .insert("password-raw".into(), raw);
+        assert_eq!(wanted(&s, DOT1X, 0, &[]), None);
+        assert_eq!(
+            wanted(&s, DOT1X, rules::REQUEST_NEW, &[]),
+            Some(Secret::Password)
+        );
+    }
+
+    #[test]
+    fn hints_name_the_secret_asked() {
+        let hints = |h: &[&str]| h.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let tls = dot1x(&["tls"], &[], &[("password-flags", rules::NOT_REQUIRED)]);
+        assert_eq!(
+            wanted(
+                &tls,
+                DOT1X,
+                ASK,
+                &hints(&["identity", "private-key-password"])
+            ),
+            Some(Secret::KeyPassword)
+        );
+        let peap = dot1x(
+            &["peap"],
+            &[("phase2-auth", "mschapv2"), ("password", "pw")],
+            &[],
+        );
+        assert_eq!(
+            wanted(&peap, DOT1X, 0, &hints(&["password"])),
+            Some(Secret::Password)
+        );
+        assert_eq!(
+            wanted(&peap, DOT1X, ASK, &hints(&["identity"])),
+            None,
+            "no identity row"
+        );
+        assert_eq!(
+            wanted(&tls, DOT1X, ASK, &hints(&["password"])),
+            None,
+            "not required"
+        );
+    }
+
+    #[test]
+    fn sim_and_methods_without_a_secret_want_nothing() {
+        for eap in [&["sim"][..], &["aka"], &["external"], &["peap"], &[]] {
+            let s = dot1x(eap, &[], &[]);
+            assert_eq!(
+                wanted(&s, DOT1X, ASK | rules::REQUEST_NEW, &[]),
+                None,
+                "{eap:?}"
+            );
+        }
+        let sim = dot1x(&["sim"], &[], &[]);
+        assert_eq!(
+            wanted(&sim, DOT1X, ASK, &["pin".to_owned()]),
+            None,
+            "a SIM PIN is not asked"
+        );
+    }
+
+    fn carried_keys(s: &Settings, setting: &str, asked: &[&str], flags: u32) -> Vec<&'static str> {
+        (carried(s, setting, asked, flags).into_iter())
+            .map(|(k, _)| k)
+            .collect()
+    }
+
+    #[test]
+    fn a_reply_that_may_box_carries_back_the_settings_other_secrets_and_a_read_none() {
+        let mut tls = dot1x(
+            &["tls"],
+            &[
+                ("identity", "ann"),
+                ("private-key-password", "kp"),
+                ("ca-cert-password", "ca"),
+                ("client-cert-password", ""),
+            ],
+            &[
+                ("private-key-password-flags", 1),
+                ("ca-cert-password-flags", 0),
+            ],
+        );
+        let raw = Value::Bytes(Zeroizing::new(b"raw".to_vec()));
+        tls.0
+            .get_mut(DOT1X)
+            .unwrap()
+            .insert("password-raw".into(), raw);
+        let asked = [Secret::KeyPassword.key()];
+        assert_eq!(
+            carried_keys(&tls, DOT1X, &asked, ASK),
+            ["password-raw", "ca-cert-password"],
+            "no identity, no empty value"
+        );
+        let got = carried(&tls, DOT1X, &asked, ASK);
+        assert!(matches!(&got[0].1, Carried::Bytes(b) if b.as_slice() == b"raw"));
+        assert!(matches!(&got[1].1, Carried::Text(v) if v.as_str() == "ca"));
+        assert!(carried_keys(&tls, DOT1X, &asked, 0).is_empty(), "a read");
+
+        let mut wep = wifi("none", None, 0);
+        let g = wep.0.get_mut(WIRELESS_SECURITY).unwrap();
+        for (key, v) in [("wep-key0", "abcde"), ("wep-key1", "fghij")] {
+            g.insert(key.into(), Value::Secret(Zeroizing::new(v.into())));
+        }
+        assert_eq!(
+            carried_keys(&wep, WIRELESS_SECURITY, &["wep-key0"], ASK),
+            ["wep-key1"]
+        );
+        assert!(carried_keys(&wep, "vpn", &[], ASK).is_empty());
     }
 }
