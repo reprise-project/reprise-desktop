@@ -735,6 +735,22 @@ pub fn page_desk(
         }
     }
 
+    {
+        use reprisekit::art::{goarrow, programicon};
+        let d = c.scale();
+        c.fill_rect(Rect::new(700, 5120, 200, 32), cs.window);
+        let mut x = 704;
+        for px in [16, 24] {
+            let icons = (goarrow::ALL.iter())
+                .map(|&a| goarrow::draw(a, px * d))
+                .chain([programicon::draw(px * d)]);
+            for icon in icons {
+                c.blit_over(x, 5124, &icon.at_scale(d));
+                x += px + 4;
+            }
+        }
+    }
+
     // Stacked: side by side would clip the second page.
     {
         let exterior = wizard::Wizard::new(

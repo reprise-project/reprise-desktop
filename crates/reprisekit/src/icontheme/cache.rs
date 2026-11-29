@@ -1,6 +1,6 @@
 use super::IconTheme;
 use super::decode::decode;
-use super::own::Own;
+use super::own::{self, Own, Sharp};
 use crate::raster::Canvas;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -386,7 +386,12 @@ impl IconCache {
             return known;
         }
         let px = self.probe_px;
-        let found = (self.theme).find_with_extra(name, px, 1, &[], |p| take(&p, px, defer));
+        let sharp = Sharp::of(name);
+        let names = sharp
+            .as_ref()
+            .map_or(std::slice::from_ref(&name), |s| s.names);
+        let found = (names.iter())
+            .find_map(|n| (self.theme).find_with_extra(n, px, 1, &[], |p| take(&p, px, defer)));
         let (found, art) = match found {
             Some(Found::Art(art)) => (true, Some(art)),
             Some(Found::Costly) => (true, None),
@@ -404,7 +409,8 @@ impl IconCache {
         if found && art.is_none() {
             self.guessed.borrow_mut().insert(name.to_string());
         }
-        if let Some(art) = art {
+        // `lookup` never takes a probe for a [`Sharp`] name.
+        if let (Some(art), None) = (art, &sharp) {
             probed.insert(name.to_string(), (px, art));
         }
         found
@@ -440,8 +446,12 @@ impl IconCache {
         if defer && self.pending.contains(&wanted) {
             return None;
         }
-        // `has` looked this name up the way `load_with_extra` would at its size.
-        let probe = extra.is_empty() && !name.starts_with('/') && bare_name(name) == name;
+        // `has`'s decode stands in for `load_with_extra`'s, except for a [`Sharp`] name: `has`
+        // never weighs its file against the slot.
+        let probe = extra.is_empty()
+            && !name.starts_with('/')
+            && bare_name(name) == name
+            && Sharp::of(name).is_none();
         let probed = self.probed.get_mut();
         let hit = probe
             && probed
@@ -534,6 +544,9 @@ pub fn bare_name(name: &str) -> &str {
         .unwrap_or(name)
 }
 
+/// The largest device px a deferring loop draws a [`Sharp`] icon at; past it a job draws it.
+const DRAWN_ON_LOOP: i32 = 64;
+
 /// The device px [`IconCache::has`] decodes a name at until a host sets its own: a list's small
 /// icon size, which the theme usually has as a bitmap.
 const PROBE_PX: i32 = 16;
@@ -553,8 +566,23 @@ fn load_with_extra(
         let bare = bare_name(name);
         // Theme lookup is in device pixels at scale 1: a 32 px request at 2x and a 32 px
         // icon at 1x want the same file. A file that fails to decode gives way to the next.
-        match Own::of(bare) {
-            Some(own) => {
+        // No name has both rules (`own::tests`).
+        match (Own::of(bare), Sharp::of(bare)) {
+            (_, Some(sharp)) => {
+                // `Some(None)`: the best file is too small, so the search stops at it.
+                let mut theirs = |p: PathBuf| match own::too_small(&p, dpx) {
+                    true => Some(None),
+                    false => take(&p, dpx, defer).map(Some),
+                };
+                let found = (sharp.names.iter())
+                    .find_map(|n| theme.find_with_extra(n, dpx, 1, extra, &mut theirs));
+                found.map(|f| match f {
+                    Some(f) => f,
+                    None if defer && dpx > DRAWN_ON_LOOP => Found::Costly,
+                    None => Found::Art((sharp.draw)(dpx)),
+                })
+            }
+            (Some(own), None) => {
                 let mut not_generic = |p: PathBuf| match own.is_generic(&p) {
                     true => None,
                     false => take(&p, dpx, defer),
@@ -564,7 +592,7 @@ fn load_with_extra(
                     names.find_map(|n| theme.find_named(n, dpx, 1, extra, true, &mut not_generic));
                 theirs.or_else(|| Some(Found::Art(own.draw(dpx))))
             }
-            None => {
+            (None, None) => {
                 let found = theme.find_with_extra(bare, dpx, 1, extra, |p| take(&p, dpx, defer));
                 if found.is_none() {
                     log::debug!("no icon named \"{bare}\" decodes at {dpx} px");
