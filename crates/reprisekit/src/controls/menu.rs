@@ -39,6 +39,9 @@ pub enum MenuItem {
         submenu: bool,
         mnemonic: Option<usize>,
         shortcut: Option<String>,
+        /// Drawn dimmed after the label, and cut first, from its start, when the row is narrow (a
+        /// recent file's folder).
+        detail: Option<String>,
         /// Bold label: the menu's default row (the window menu's Close or
         /// Maximize, whichever a double-click would do).
         bold: bool,
@@ -68,6 +71,7 @@ impl MenuItem {
             submenu: false,
             mnemonic: None,
             shortcut: None,
+            detail: None,
             bold: false,
             glyph: None,
             enter_only: false,
@@ -129,6 +133,12 @@ impl MenuItem {
     pub fn shortcut(mut self, text: Option<String>) -> MenuItem {
         if let MenuItem::Entry { shortcut, .. } = &mut self {
             *shortcut = text;
+        }
+        self
+    }
+    pub fn detail(mut self, text: Option<String>) -> MenuItem {
+        if let MenuItem::Entry { detail, .. } = &mut self {
+            *detail = text;
         }
         self
     }

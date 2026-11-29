@@ -505,6 +505,15 @@ impl Menu {
                 if old == new {
                     return false;
                 }
+                // A kept row takes its new folder hint, which comes and goes with a same-named file.
+                for (k, item) in old.iter().zip(self.items.iter_mut()) {
+                    if let Some(n) = new.iter().position(|nk| nk == k)
+                        && let (MenuItem::Entry { detail, .. }, MenuItem::Entry { detail: d, .. }) =
+                            (item, &items[n])
+                    {
+                        *detail = d.clone();
+                    }
+                }
                 let column = fit(&self.layout, &items);
                 relist(
                     &mut self.items,

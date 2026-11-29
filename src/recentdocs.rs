@@ -98,12 +98,15 @@ impl RecentDocs {
         self.found.lock().ok()?.get(path).copied()
     }
 
-    /// The newest `limit` bookmarks `keep` takes that were not found missing or a folder.
+    /// The newest `limit` bookmarks `keep` takes that were not found missing or a folder, a file
+    /// two bookmarks spell differently listed once.
     fn pick(&self, limit: usize, keep: impl Fn(&Bookmark) -> bool) -> Vec<PathBuf> {
         let found = lock(&self.found);
+        let mut seen = HashSet::new();
         self.marks
             .iter()
             .filter(|b| keep(b) && matches!(found.get(&b.path), None | Some(Found::File)))
+            .filter(|b| seen.insert(&b.path))
             .take(limit)
             .map(|b| b.path.clone())
             .collect()
