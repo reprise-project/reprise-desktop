@@ -405,17 +405,17 @@ fn restore(mut f: &std::fs::File, backup: &Backup) -> io::Result<()> {
     f.sync_all()
 }
 
-/// Give the fresh copy `to` the xattrs, mode and times of `from`. Xattrs go first: a `user.*`
-/// one needs the write bit the mode may drop. Only a file's mode is not best effort (vfat refuses some).
+/// Give the fresh copy `to` the xattrs (trust from `from_file`, its data's source), mode and times
+/// of `from`; xattrs first, as the mode may drop the write bit. Only a file's mode must succeed.
 pub(crate) fn copy_meta(
     from: &Path,
     from_meta: &std::fs::Metadata,
     to: &std::fs::File,
-    dir: bool,
+    from_file: Option<&std::fs::File>,
 ) -> io::Result<()> {
-    copy_xattrs(from, to);
+    copy_xattrs_as(from, to, from_drive(from, to), from_file);
     let mode = to.set_permissions(from_meta.permissions());
-    if !dir {
+    if !from_meta.is_dir() {
         mode?;
     }
     let mut times = std::fs::FileTimes::new();
@@ -430,9 +430,9 @@ pub(crate) fn copy_meta(
 }
 
 /// Copy `from`'s extended attributes (no link followed) onto `to`, best effort: never file
-/// capabilities, the trust marker only made anew for the new inode, and nothing off a drive.
+/// capabilities or the trust marker, and nothing off a drive.
 pub fn copy_xattrs(from: &Path, to: &std::fs::File) {
-    copy_xattrs_as(from, to, from_drive(from, to));
+    copy_xattrs_as(from, to, from_drive(from, to), None);
 }
 
 /// Whether `from` is on a drive and `to` is not on its device.
@@ -491,8 +491,14 @@ pub(super) fn off_a_drive(mountinfo: &[u8], src: u64, dst: u64) -> bool {
     src != dst && crate::places::drive_device(mountinfo, src)
 }
 
-/// [`copy_xattrs`], carrying nothing when `from_drive`.
-pub(super) fn copy_xattrs_as(from: &Path, to: &std::fs::File, from_drive: bool) {
+/// [`copy_xattrs`], carrying nothing when `from_drive`. With `from_file`, the open file `to` was
+/// copied from, the trust marker is made anew for `to` ([`crate::apps::carry_trust`]).
+pub(super) fn copy_xattrs_as(
+    from: &Path,
+    to: &std::fs::File,
+    from_drive: bool,
+    from_file: Option<&std::fs::File>,
+) {
     if from_drive {
         return;
     }
@@ -513,18 +519,18 @@ pub(super) fn copy_xattrs_as(from: &Path, to: &std::fs::File, from_drive: bool) 
         let Ok(name) = std::ffi::CString::new(name) else {
             continue;
         };
+        if name.as_c_str() == crate::apps::TRUST_XATTR {
+            if let Some(file) = from_file {
+                let _ = crate::apps::carry_trust(file, to);
+            }
+            continue;
+        }
         // SAFETY: `src` and `name` are NUL-terminated and `buf` is writable
         // for `len`.
         let value = read_sized(|buf, len| unsafe {
             libc::lgetxattr(src.as_ptr(), name.as_ptr(), buf.cast(), len)
         });
         let Some(value) = value else { continue };
-        if name.as_c_str() == crate::apps::TRUST_XATTR {
-            if crate::apps::verifies(&value, from) {
-                let _ = crate::apps::set_trusted_fd(to);
-            }
-            continue;
-        }
         // SAFETY: the fd is open, `name` is NUL-terminated and `value`
         // is readable for its length.
         unsafe {

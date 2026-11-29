@@ -83,7 +83,7 @@ pub fn reread(dir: &Path, terminal: &str, shown: &[QuickItem], moved: bool) -> V
     items
 }
 
-/// Put a shortcut for `src` in `dir`: a [runnable](runs_as_is) `.desktop` file that [`parse`]
+/// Put a shortcut for `src` in `dir`: a [runnable](as_is_text) `.desktop` file that [`parse`]
 /// accepts is copied as is, anything else gets a launcher built on `apps::open_command_for`, which
 /// asks before it runs a launcher. Returns the new file's name.
 pub fn add(dir: &Path, src: &Path) -> Option<String> {
@@ -97,9 +97,10 @@ fn add_from(dir: &Path, src: &Path, app_dirs: &[PathBuf]) -> Option<String> {
         log::warn!("quicklaunch: could not create {}: {e}", dir.display());
         return None;
     }
-    let as_is = apps::DesktopId::from_file_name(&name).filter(|_| runs_as_is(src, dir, app_dirs));
-    let (file, text) = if let Some(id) = as_is {
-        let text = apps::read_desktop_file(src).ok()?;
+    let as_is = apps::DesktopId::from_file_name(&name)
+        .and_then(|id| Some((id, as_is_text(src, dir, app_dirs)?)));
+    let (file, text) = if let Some((id, text)) = as_is {
+        let text = text.ok()?;
         if parse(&text, &id, "").is_none() {
             log::warn!("quicklaunch: {name} is not an application or action");
             return None;
@@ -130,17 +131,16 @@ fn add_from(dir: &Path, src: &Path, app_dirs: &[PathBuf]) -> Option<String> {
     }
 }
 
-/// Whether the `.desktop` file `src` may become a button that runs its `Exec`: it sits in one of
-/// `app_dirs` (or a folder below one) or in `dir` (Quick Launch's own), or the user allowed it to
-/// run.
-fn runs_as_is(src: &Path, dir: &Path, app_dirs: &[PathBuf]) -> bool {
+/// The read of the `.desktop` file `src` when it may become a button that runs its `Exec`: it
+/// sits in one of `app_dirs` (or a folder below one) or in `dir` (Quick Launch's own), or the user
+/// allowed it to run ([`apps::read_trusted`]). None when it opens through a shortcut instead.
+fn as_is_text(src: &Path, dir: &Path, app_dirs: &[PathBuf]) -> Option<std::io::Result<String>> {
     let real = |d: &Path| std::fs::canonicalize(d).ok();
-    let Some(parent) = src.parent().and_then(real) else {
-        return false;
-    };
-    real(dir).is_some_and(|d| d == parent)
-        || apps::under_apps_dirs(app_dirs, &parent)
-        || apps::is_trusted(src)
+    let parent = src.parent().and_then(real)?;
+    if real(dir).is_some_and(|d| d == parent) || apps::under_apps_dirs(app_dirs, &parent) {
+        return Some(apps::read_desktop_file(src));
+    }
+    apps::read_trusted(src).map(Ok)
 }
 
 pub fn remove(dir: &Path, file: &str) {

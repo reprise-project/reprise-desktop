@@ -43,10 +43,6 @@ fn open(path: &Path) -> io::Result<std::fs::File> {
         .open(path)
 }
 
-fn ident(path: &Path) -> io::Result<Ident> {
-    ident_fd(&open(path)?)
-}
-
 /// The [`Ident`] of the open `file`, whose contents are read from the start without moving its
 /// offset. Reads the whole file, which must be regular and at most [`TRUST_HASH_MAX`].
 fn ident_fd(file: &std::fs::File) -> io::Result<Ident> {
@@ -64,17 +60,14 @@ fn ident_fd(file: &std::fs::File) -> io::Result<Ident> {
             "too large to hash for trust",
         ));
     }
-    // SAFETY: an all-zero statvfs is a valid value of a plain C struct.
-    let mut buf: libc::statvfs = unsafe { std::mem::zeroed() };
-    // SAFETY: the fd is open and `buf` is writable across the call.
-    if unsafe { libc::fstatvfs(file.as_raw_fd(), &mut buf) } != 0 {
-        return Err(io::Error::last_os_error());
-    }
+    let fsid = fsid(file)?;
     let mut hash = Sha256::new();
     let mut chunk = vec![0u8; 64 * 1024];
     let mut at = 0;
-    loop {
-        match file.read_at(&mut chunk, at) {
+    // One byte past the size it had tells a file that grows while it is read.
+    while at <= meta.len() {
+        let want = chunk.len().min((meta.len() + 1 - at) as usize);
+        match file.read_at(&mut chunk[..want], at) {
             Ok(0) => break,
             Ok(n) => {
                 hash.update(&chunk[..n]);
@@ -84,20 +77,28 @@ fn ident_fd(file: &std::fs::File) -> io::Result<Ident> {
             Err(e) => return Err(e),
         }
     }
+    if at > meta.len() {
+        return Err(io::Error::other("grew while hashed for trust"));
+    }
     Ok(Ident {
-        fsid: buf.f_fsid,
+        fsid,
         ino: meta.ino(),
         contents: hash.finalize().into(),
     })
 }
 
-fn value(key: &Key, id: &Ident) -> Vec<u8> {
-    mac(key, id).finalize().into_bytes().to_vec()
+fn fsid(file: &std::fs::File) -> io::Result<libc::c_ulong> {
+    // SAFETY: an all-zero statvfs is a valid value of a plain C struct.
+    let mut buf: libc::statvfs = unsafe { std::mem::zeroed() };
+    // SAFETY: the fd is open and `buf` is writable across the call.
+    if unsafe { libc::fstatvfs(file.as_raw_fd(), &mut buf) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(buf.f_fsid)
 }
 
-/// Whether `value` is the marker for the file at `path`.
-pub(crate) fn verifies(value: &[u8], path: &Path) -> bool {
-    key().is_ok_and(|k| ident(path).is_ok_and(|id| verifies_with(&k, value, &id)))
+fn value(key: &Key, id: &Ident) -> Vec<u8> {
+    mac(key, id).finalize().into_bytes().to_vec()
 }
 
 fn verifies_with(key: &Key, value: &[u8], id: &Ident) -> bool {
@@ -193,6 +194,39 @@ fn is_trusted_with(key: &Key, path: &Path) -> bool {
     ident_fd(&file).is_ok_and(|id| verifies_with(key, &marker, &id))
 }
 
+/// The text of the `.desktop` file at `path` when it is [trusted](is_trusted), read once and the
+/// marker checked on the bytes returned. None for an untrusted file or one past 64 KiB.
+pub fn read_trusted(path: &Path) -> Option<String> {
+    read_trusted_with(&key().ok()?, path)
+}
+
+fn read_trusted_with(key: &Key, path: &Path) -> Option<String> {
+    use std::io::Read;
+    let file = open(path).ok()?;
+    let marker = marker_of(&file)?;
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || meta.len() > super::DESKTOP_FILE_MAX {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    (&file)
+        .take(super::DESKTOP_FILE_MAX + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > super::DESKTOP_FILE_MAX {
+        return None;
+    }
+    let id = Ident {
+        fsid: fsid(&file).ok()?,
+        ino: meta.ino(),
+        contents: Sha256::digest(&bytes).into(),
+    };
+    if !verifies_with(key, &marker, &id) {
+        return None;
+    }
+    String::from_utf8(bytes).ok()
+}
+
 /// The open `file`'s marker, None when it has none of the HMAC's length.
 fn marker_of(file: &std::fs::File) -> Option<Vec<u8>> {
     let mut buf = [0u8; 64];
@@ -213,7 +247,7 @@ fn marker_of(file: &std::fs::File) -> Option<Vec<u8>> {
 /// Mark the file at `path` trusted as it is now; any later change to its contents drops it.
 pub fn set_trusted(path: &Path) -> io::Result<()> {
     let file = open(path)?;
-    mark(&file, &file)
+    mark(&file)
 }
 
 /// Allow the `.desktop` file at `path` to launch: the execute bit and the trust marker.
@@ -224,16 +258,45 @@ pub fn allow_launching(path: &Path) -> io::Result<()> {
     set_trusted(path)
 }
 
-/// [`set_trusted`] for an open `file`, which may be open for writing only; its contents are read
-/// through a second, read-only open of the same file.
-pub(crate) fn set_trusted_fd(file: &std::fs::File) -> io::Result<()> {
-    let again = open(Path::new(&format!("/proc/self/fd/{}", file.as_raw_fd())))?;
-    mark(&again, file)
+/// Mark `file`, open to write, trusted as holding `bytes`, which this process wrote into it. The
+/// marker covers those bytes, not a read back, so a write by anyone else leaves it unverified.
+pub(crate) fn mark_written(file: &std::fs::File, bytes: &[u8]) -> io::Result<()> {
+    let id = Ident {
+        fsid: fsid(file)?,
+        ino: file.metadata()?.ino(),
+        contents: Sha256::digest(bytes).into(),
+    };
+    set_marker(file, &value(&key()?, &id))
 }
 
-/// Mark `target` with the marker of `read`, an open of the same file to read.
-fn mark(read: &std::fs::File, target: &std::fs::File) -> io::Result<()> {
-    let v = value(&key()?, &ident_fd(read)?);
+/// Mark `to`, a fresh copy of the open file `src`, trusted when `src` carries a marker that covers
+/// what `to` holds. `to` is read once, and its marker is made from that same read.
+pub(crate) fn carry_trust(src: &std::fs::File, to: &std::fs::File) -> io::Result<()> {
+    let Some(marker) = marker_of(src) else {
+        return Ok(());
+    };
+    let key = key()?;
+    let landed = ident_fd(&open(Path::new(&format!(
+        "/proc/self/fd/{}",
+        to.as_raw_fd()
+    )))?)?;
+    let source = Ident {
+        fsid: fsid(src)?,
+        ino: src.metadata()?.ino(),
+        contents: landed.contents,
+    };
+    if !verifies_with(&key, &marker, &source) {
+        return Ok(());
+    }
+    set_marker(to, &value(&key, &landed))
+}
+
+/// Mark `file` with the marker of what it holds.
+fn mark(file: &std::fs::File) -> io::Result<()> {
+    set_marker(file, &value(&key()?, &ident_fd(file)?))
+}
+
+fn set_marker(target: &std::fs::File, v: &[u8]) -> io::Result<()> {
     // SAFETY: the fd is open for the call, the name is NUL-terminated and
     // the value is readable for its length.
     let rc = unsafe {
@@ -373,8 +436,37 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let Some(path) = marked(t.path()) else { return };
         let file = std::fs::File::open(&path).unwrap();
-        assert_eq!(ident(&path).unwrap(), ident_fd(&file).unwrap());
-        assert!(verifies(&raw(&path), &path));
+        let id = ident_fd(&open(&path).unwrap()).unwrap();
+        assert_eq!(id, ident_fd(&file).unwrap());
+        assert!(verifies_with(&key().unwrap(), &raw(&path), &id));
+    }
+
+    #[test]
+    fn read_trusted_returns_the_marked_text_and_nothing_once_it_changes() {
+        let t = tempfile::tempdir().unwrap();
+        let Some(path) = marked(t.path()) else { return };
+        assert_eq!(
+            read_trusted(&path).as_deref(),
+            Some("[Desktop Entry]\nExec=true\n")
+        );
+        assert_eq!(read_trusted_with(&[8; KEY_LEN], &path), None, "another key");
+        std::fs::write(&path, "[Desktop Entry]\nExec=ruin\n").unwrap();
+        assert_eq!(read_trusted(&path), None);
+    }
+
+    #[test]
+    fn a_marker_made_from_the_written_bytes_does_not_cover_a_write_in_between() {
+        use std::os::unix::fs::FileExt;
+        let t = tempfile::tempdir().unwrap();
+        let Some(path) = marked(t.path()) else { return };
+        let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+        file.write_all_at(b"[Desktop Entry]\nExec=ruin\n", 0)
+            .unwrap();
+        mark_written(&file, b"[Desktop Entry]\nExec=true\n").unwrap();
+        assert!(!is_trusted(&path));
+        file.write_all_at(b"[Desktop Entry]\nExec=true\n", 0)
+            .unwrap();
+        assert!(is_trusted(&path), "the bytes the marker covers");
     }
 
     #[test]

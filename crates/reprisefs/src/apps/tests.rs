@@ -1653,3 +1653,132 @@ fn a_link_repointed_after_the_check_copies_the_menus_file() {
     let text = std::fs::read_to_string(folder.join(landed)).unwrap();
     assert_eq!(text, FIREFOX, "expected the menu's file");
 }
+
+pub(crate) const GOOD: &str = "[Desktop Entry]\nType=Application\nName=Good\nExec=true\n";
+pub(crate) const RUIN: &str = "[Desktop Entry]\nType=Application\nName=Good\nExec=ruin\n";
+
+/// Writes `GOOD` and `RUIN` in turn over the file at `path`, in place, until dropped.
+pub(crate) struct Flipping {
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Flipping {
+    pub(crate) fn over(path: &Path) -> Flipping {
+        use std::os::unix::fs::FileExt;
+        let file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let halt = stop.clone();
+        let thread = std::thread::spawn(move || {
+            while !halt.load(std::sync::atomic::Ordering::Relaxed) {
+                file.write_all_at(RUIN.as_bytes(), 0).unwrap();
+                file.write_all_at(GOOD.as_bytes(), 0).unwrap();
+            }
+        });
+        Flipping {
+            stop,
+            thread: Some(thread),
+        }
+    }
+}
+
+impl Drop for Flipping {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        if let Some(t) = self.thread.take() {
+            t.join().unwrap();
+        }
+    }
+}
+
+/// A trusted executable launcher holding `GOOD` at `dir/app.desktop`; None where the file
+/// system takes no user xattrs.
+pub(crate) fn trusted_good(dir: &Path) -> Option<PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    let path = dir.join("app.desktop");
+    std::fs::write(&path, GOOD).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    set_trusted(&path)
+        .inspect_err(|e| eprintln!("SKIPPED: {} takes no user xattrs ({e})", dir.display()))
+        .ok()?;
+    Some(path)
+}
+
+#[test]
+fn a_trusted_launcher_written_over_in_place_shows_only_its_trusted_text() {
+    let t = tempfile::tempdir().unwrap();
+    let Some(path) = trusted_good(t.path()) else {
+        return;
+    };
+    let _flip = Flipping::over(&path);
+    for _ in 0..5000 {
+        let meta = std::fs::metadata(&path).unwrap();
+        if let Some(Shortcut::App(app)) = shortcut_at(&path, &meta) {
+            assert_eq!(app.exec_line, "true");
+        }
+    }
+}
+
+#[test]
+fn renaming_a_launcher_written_over_in_place_never_trusts_the_other_text() {
+    let t = tempfile::tempdir().unwrap();
+    for _ in 0..300 {
+        let Some(path) = trusted_good(t.path()) else {
+            return;
+        };
+        let flip = Flipping::over(&path);
+        let _ = set_launcher_name(&path, "Kept");
+        drop(flip);
+        if let Some(text) = read_trusted(&path) {
+            assert!(text.contains("Exec=true\n"), "trusted text {text:?}");
+        }
+        std::fs::remove_file(&path).unwrap();
+    }
+}
+
+#[test]
+fn a_program_dropped_as_a_launcher_written_over_as_it_lands_trusts_only_the_menu_text() {
+    use std::os::unix::fs::FileExt;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let t = tempfile::tempdir().unwrap();
+    let src = t.path().join("app.desktop");
+    std::fs::write(&src, GOOD).unwrap();
+    if set_trusted(&src).is_err() {
+        eprintln!("SKIPPED: {} takes no user xattrs", t.path().display());
+        return;
+    }
+    for n in 0..200 {
+        let folder = t.path().join(format!("drop{n}"));
+        std::fs::create_dir(&folder).unwrap();
+        let dest = folder.join("app.desktop");
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let halt = stop.clone();
+        let at = dest.clone();
+        let flipper = std::thread::spawn(move || {
+            while !halt.load(Ordering::Relaxed) {
+                let Ok(file) = std::fs::OpenOptions::new().write(true).open(&at) else {
+                    continue;
+                };
+                while !halt.load(Ordering::Relaxed) {
+                    file.write_all_at(GOOD.as_bytes(), 0).unwrap();
+                    file.write_all_at(RUIN.as_bytes(), 0).unwrap();
+                }
+            }
+        });
+        let landed = crate::ops::put_in(
+            &src,
+            "app",
+            true,
+            &folder,
+            crate::ops::DropOp::Copy,
+            &[],
+            &|_| None,
+        );
+        stop.store(true, Ordering::Relaxed);
+        flipper.join().unwrap();
+        assert_eq!(landed.unwrap(), "app.desktop");
+        if let Some(text) = read_trusted(&dest) {
+            assert_eq!(text, GOOD);
+        }
+    }
+}
