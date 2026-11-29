@@ -606,6 +606,35 @@ fn an_encrypted_zip_asks_its_password_until_one_opens_it_then_not_again_in_the_w
 }
 
 #[test]
+fn delete_in_an_opened_password_zip_says_it_is_password_protected() {
+    let (dir, zip) = locked();
+    let before = std::fs::read(&zip).expect("read");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.event(crate::MAIN, Event::Focus(true), &mut ctx);
+    ex.go(Place::Archive(zip.clone(), PathBuf::new()), &mut ctx);
+    give_password(&mut ex, "pw", &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| names(ex) == ["a.txt"]);
+    ex.select_paths(&[zip.join("a.txt")]);
+    for erase in [false, true] {
+        ex.run(Command::Delete { erase }, &mut ctx);
+        match ex.dialog() {
+            Some(Dialog::Message { title, text, .. }) => {
+                assert_eq!(title, "Error Deleting File or Folder");
+                assert_eq!(text, "Cannot update locked.zip: it is password-protected.");
+            }
+            _ => panic!("the password-protected box, erase {erase}"),
+        }
+        ex.dismiss_up(&mut ctx);
+    }
+    assert_eq!(
+        std::fs::read(&zip).expect("read"),
+        before,
+        "the zip as it was"
+    );
+}
+
+#[test]
 fn the_password_box_waits_for_the_window_to_first_hold_the_keyboard() {
     let (dir, zip) = locked();
     let mut ctx = test_ctx();

@@ -574,6 +574,14 @@ impl Explorer {
             Command::PasteShortcut => self.begin_paste(true),
             Command::PasteOnItem => self.begin_paste_on_item(),
             Command::Delete { erase } => self.confirm_delete(erase, ctx),
+            cmd @ (Command::NewFolder
+            | Command::NewTextDocument
+            | Command::NewCompressedFolder
+            | Command::NewFrom(_))
+                if self.new_waits() =>
+            {
+                self.new_out_of_search(cmd, ctx)
+            }
             Command::NewFolder => self.new_item(New::Folder, ctx),
             Command::EmptyRecycleBin => self.confirm_empty_bin(ctx),
             Command::Restore => self.restore(ctx),

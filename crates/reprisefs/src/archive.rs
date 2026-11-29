@@ -1326,6 +1326,13 @@ impl Listings {
         inner.key(archive, stamp)
     }
 
+    /// Whether this window holds a password for `archive`, without asking whether it changed
+    /// since, so no stat runs.
+    pub fn holds_key(&self, archive: &Path) -> bool {
+        let inner = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        inner.keys.iter().any(|(p, ..)| p == archive)
+    }
+
     /// Whether `archive` is an encrypted zip the window holds no password for, so opening it
     /// asks for one.
     pub fn wants_key(&self, archive: &Path) -> bool {

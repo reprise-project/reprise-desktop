@@ -497,7 +497,7 @@ fn a_delete_in_a_compressed_folder_whose_copy_cannot_be_kept_asks_again_to_delet
 }
 
 #[test]
-fn rename_in_a_compressed_folder_renames_the_entry_refuses_a_held_name_and_undoes() {
+fn rename_in_a_compressed_folder_renames_and_selects_the_entry_refuses_a_held_name_and_undoes() {
     let mut ctx = test_ctx();
     let (_t, zip, _) = zip_beside(&[("a.txt", "a"), ("b.txt", "b")], &[], &mut ctx);
     let before = zip_holds(&zip);
@@ -524,6 +524,13 @@ fn rename_in_a_compressed_folder_renames_the_entry_refuses_a_held_name_and_undoe
         [("b.txt".into(), "b".into()), ("c.txt".into(), "a".into())]
     );
     assert_eq!(ex.undo, Some("Rename"));
+    let renamed = zip.join("c.txt");
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.index_of(&renamed).is_some());
+    assert_eq!(
+        ex.sv.selection.single(),
+        ex.index_of(&renamed),
+        "c.txt alone is selected"
+    );
 
     ex.undo_last(&mut ctx);
     ex.finish_puts(&mut ctx);

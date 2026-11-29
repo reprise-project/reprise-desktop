@@ -51,6 +51,17 @@ impl Explorer {
         }
     }
 
+    /// The zip shown when the window opened it with a password: it takes no files, and a Delete
+    /// there says why. Asked on the loop, so it stats nothing.
+    pub(crate) fn locked_zip_view(&self) -> Option<PathBuf> {
+        match &self.place {
+            Place::Archive(zip, _) if !self.zip_writes && self.archives.holds_key(zip) => {
+                Some(zip.clone())
+            }
+            _ => None,
+        }
+    }
+
     /// The zip and the folder of it that files put into `dir` go into: a listed zip
     /// [`Explorer::takes_into_zip`] at its top, or the compressed folder shown or a folder of it
     /// ([`Explorer::zip_view`]). None for a folder on disk.
@@ -161,7 +172,8 @@ impl Explorer {
     }
 
     /// A rename of the entry `from` of the zip shown ([`Explorer::zip_view`]) to `name` in its
-    /// folder, on a job; the item keeps its old name until the zip is listed again.
+    /// folder, on a job; the item keeps its old name until the zip is listed again, which selects
+    /// it.
     pub(crate) fn rename_in_zip(&mut self, from: PathBuf, name: String, ctx: &Ctx) -> Reply {
         let Some((zip, _)) = self.zip_view() else {
             return Reply::none();

@@ -329,6 +329,133 @@ fn search_for(ex: &mut Explorer, text: &str, ctx: &mut Ctx) {
 }
 
 #[test]
+fn new_folder_over_search_results_ends_the_search_and_renames_it_in_its_folder() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::write(dir.path().join("notes.txt"), "x").expect("write");
+    std::fs::create_dir(dir.path().join("New Folder")).expect("mkdir");
+    let mut ctx = test_ctx();
+    let place = Place::Folder(dir.path().to_path_buf());
+    let mut ex = test_explorer(place.clone(), &mut ctx);
+    ex.search_run = find_search;
+    search_for(&mut ex, "notes", &mut ctx);
+    assert_eq!(ex.items.len(), 1, "notes.txt alone");
+
+    ex.run(Command::NewFolder, &mut ctx);
+    assert_eq!(ex.search.caption(&[]), None, "the search is over");
+    assert_eq!(ex.navrow.search.text(), "");
+    assert_eq!(ex.place, place);
+    let made = dir.path().join("New Folder (2)");
+    assert!(made.is_dir(), "named past the folder's New Folder");
+    let i = ex.index_of(&made).expect("the new folder is listed");
+    assert_eq!(
+        ex.sv.edit.as_ref().map(|(j, _)| *j),
+        Some(i),
+        "its rename field"
+    );
+    assert_eq!(ex.items.len(), 3, "the whole folder");
+    ex.finish_puts(&mut ctx);
+}
+
+/// Results for "notes" in a fresh folder holding notes.txt and a New Folder, the window's
+/// listings then left for a wake to land.
+fn notes_results_then_held_reads(
+    ctx: &mut Ctx,
+) -> (
+    tempfile::TempDir,
+    Explorer,
+    std::sync::Arc<std::sync::RwLock<()>>,
+) {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::write(dir.path().join("notes.txt"), "x").expect("write");
+    std::fs::create_dir(dir.path().join("New Folder")).expect("mkdir");
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), ctx);
+    ex.search_run = find_search;
+    search_for(&mut ex, "notes", ctx);
+    let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
+    ex.held = Some(gate.clone());
+    (dir, ex, gate)
+}
+
+#[test]
+fn new_folder_over_search_results_waits_for_a_late_listing_of_its_folder() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex, _gate) = notes_results_then_held_reads(&mut ctx);
+    ex.run(Command::NewFolder, &mut ctx);
+    assert!(
+        ex.reading.as_ref().is_some_and(|r| !r.after.is_empty()),
+        "the New waits on the folder's read"
+    );
+    ex.held = None;
+    let made = dir.path().join("New Folder (2)");
+    wake_until(&mut ex, &mut ctx, |ex| ex.sv.edit.is_some());
+    assert!(made.is_dir());
+    let i = ex.index_of(&made).expect("the new folder is listed");
+    assert_eq!(
+        ex.sv.edit.as_ref().map(|(j, _)| *j),
+        Some(i),
+        "its rename field"
+    );
+    ex.finish_puts(&mut ctx);
+}
+
+#[test]
+fn a_new_over_search_results_is_dropped_when_the_window_moves_on_before_its_listing() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex, _gate) = notes_results_then_held_reads(&mut ctx);
+    let folder = ex.place.clone();
+    let elsewhere = dir.path().join("sub");
+    std::fs::create_dir(&elsewhere).expect("mkdir");
+    ex.run(Command::NewFolder, &mut ctx);
+    assert!(
+        ex.reading.as_ref().is_some_and(|r| !r.after.is_empty()),
+        "the New waits on the folder's read"
+    );
+    ex.held = None;
+    ex.run(Command::GoTo(Place::Folder(elsewhere)), &mut ctx);
+    ex.run(Command::GoTo(folder.clone()), &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
+    assert_eq!(ex.place, folder);
+
+    let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
+    ex.held = Some(gate);
+    ex.refresh(&mut ctx);
+    ex.held = None;
+    wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
+    ex.finish_puts(&mut ctx);
+    assert!(
+        !dir.path().join("New Folder (2)").exists(),
+        "nothing was made"
+    );
+    assert!(ex.sv.edit.is_none(), "no rename field");
+}
+
+#[test]
+fn a_new_waiting_on_a_listing_is_deferred_by_relists_at_most_once() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex, _gate) = notes_results_then_held_reads(&mut ctx);
+    ex.run(Command::NewFolder, &mut ctx);
+    ex.run(Command::NewFolder, &mut ctx);
+    assert_eq!(
+        ex.reading.as_ref().map(|r| r.after.len()),
+        Some(1),
+        "a second press while the first waits makes nothing over the results shown"
+    );
+    ex.held = None;
+    let made = dir.path().join("New Folder (2)");
+    // Each relist joins the read under way before it lands.
+    for _ in 0..2 {
+        ex.refresh(&mut ctx);
+        assert!(!made.exists(), "the New waits for a listing");
+        wake_until(&mut ex, &mut ctx, |ex| {
+            ex.reading.as_ref().is_none_or(|r| !r.again)
+        });
+    }
+    ex.finish_puts(&mut ctx);
+    assert!(made.is_dir(), "the second listing ran the New");
+    assert!(!dir.path().join("New Folder (3)").exists(), "once");
+}
+
+#[test]
 fn every_navigation_from_search_results_empties_the_search_field() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let (a, b) = (dir.path().join("a"), dir.path().join("a/b"));

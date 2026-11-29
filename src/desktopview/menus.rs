@@ -47,8 +47,9 @@ fn split(rows: Rows) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
 }
 
 /// What the clipboard holds for the desktop's Paste rows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Pastable {
+    #[default]
     Nothing,
     /// A picture alone: Paste saves it as a file, Paste Shortcut has nothing to link.
     Picture,
@@ -233,19 +234,22 @@ pub struct IconMenu {
     /// A lone zip that takes files, and whether it has a password: Add a Password..., or Remove
     /// Password... and Change Password..., under the Extract rows.
     pub zip_password: Option<bool>,
+    /// What the clipboard holds: a folder's Paste takes files or a picture, a zip's and a
+    /// launcher's only files.
+    pub paste: Pastable,
 }
 
-/// A file's or folder's context menu. A script has Run and Run in terminal in place of
-/// Open. A file gets its verbs (`print`, `edit`) and Open With, and Allow Launching with `allow_launching`. A launcher gets a greyed
-/// Run as... under Open (a program runs in the session of the logged-in user and
-/// another user's program cannot reach its display), no Open With, and Paste under
-/// Copy. Archives get Extract All..., Extract Here and Extract to under Open With, and a lone zip
-/// that takes files its password rows under them. A zip gets Paste under Copy, greyed when it
-/// takes no files. A folder gets Explore, Open in Terminal, Pin to Places (or Unpin) when alone, the greyed Sharing and Security... (no sheet
-/// behind it), and Paste under Copy. On
-/// an icon `in_set` of a multi-selection it is the same menu less Sharing and
-/// Security..., its rows acting on the whole set but for Explore, Open in Terminal, Paste,
-/// Rename and Properties.
+/// A file's or folder's context menu. A script has Run and Run in terminal in place of Open. A
+/// file gets its verbs (`print`, `edit`) and Open With, and Allow Launching with
+/// `allow_launching`. A launcher gets a greyed Run as... under Open (a program runs in the
+/// session of the logged-in user and another user's program cannot reach its display), no Open
+/// With, and Paste under Copy. Archives get Extract All..., Extract Here and Extract to under Open
+/// With, and a lone zip that takes files its password rows under them. A zip gets Paste under
+/// Copy, greyed when it takes no files. A folder gets Explore, Open in Terminal, Pin to Places (or
+/// Unpin) when alone, the greyed Sharing and Security... (no sheet behind it), and Paste under
+/// Copy. Paste greys when the clipboard holds nothing it takes (`paste`). On an icon `in_set` of
+/// a multi-selection it is the same menu less Sharing and Security..., its rows acting on the
+/// whole set but for Explore, Open in Terminal, Paste, Rename and Properties.
 pub fn icon_menu(m: IconMenu) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
     use DesktopCommand::*;
     use reprisefs::extract::ExtractAt as At;
@@ -332,13 +336,14 @@ pub fn icon_menu(m: IconMenu) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
         (entry(&tr!("desk-menu-cut")), Some(Cut)),
         (entry(&tr!("desk-menu-copy")), Some(Copy)),
     ]);
+    let files = m.paste == Pastable::Files;
+    let paste = |live: bool| entry(&tr!("desk-menu-paste")).enabled(live);
     if m.is_dir {
-        rows.push((entry(&tr!("desk-menu-paste")), Some(PasteInto)));
+        rows.push((paste(m.paste != Pastable::Nothing), Some(PasteInto)));
     } else if let Some(writes) = m.zip {
-        let paste = entry(&tr!("desk-menu-paste")).enabled(writes);
-        rows.push((paste, Some(PasteInto)));
+        rows.push((paste(writes && files), Some(PasteInto)));
     } else if m.launcher {
-        rows.push((entry(&tr!("desk-menu-paste")), Some(PasteOpen)));
+        rows.push((paste(files), Some(PasteOpen)));
     }
     rows.extend([
         SEP,
@@ -509,6 +514,7 @@ impl State {
                         .filter(|z| z.writes && self.selection_around(index).len() <= 1)
                         .map(|z| z.locked),
                     extract: self.extract_label(index),
+                    paste: self.clip_pastable(),
                 })
             }
         })

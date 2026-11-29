@@ -46,6 +46,9 @@ pub(crate) struct Extracting {
     /// for good once it ends having deleted nothing ([`ArchiveEvent::Unkept`]).
     deleting: Option<(PathBuf, Vec<PathBuf>)>,
     unkept: Option<reprisefs::zipwrite::NoUndo>,
+    /// A Rename in a zip: the compressed folder it renamed in and the entry's new path, selected
+    /// once the job lands and that folder is listed again.
+    select: Option<(Place, PathBuf)>,
 }
 
 /// The copies a compressed folder's Copy put on the clipboard. Replacing them lets go of them;
@@ -382,6 +385,14 @@ impl Explorer {
             Batch::Extract(b) => b.iter().map(|a| a.src.clone()).collect(),
             _ => Vec::new(),
         };
+        let select = match &batch {
+            Batch::RenameInZip { zip, from, name } => {
+                let folder = from.parent().unwrap_or(Path::new(""));
+                let to = crate::place::in_archive(zip, &folder.join(name));
+                Some((Place::Archive(zip.clone(), folder.to_path_buf()), to))
+            }
+            _ => None,
+        };
         let (job, kind, from, to) = match batch {
             Batch::Extract(batch) => {
                 let first = batch.first();
@@ -483,6 +494,7 @@ impl Explorer {
             title,
             deleting,
             unkept: None,
+            select,
         });
     }
 
@@ -626,6 +638,9 @@ impl Explorer {
         if !here.is_empty() {
             self.select_paths(&here);
             self.refresh_chrome(ctx);
+        }
+        if let Some((place, to)) = ex.select.filter(|_| failed.is_none()) {
+            self.select_once_listed(place, vec![to], ctx);
         }
         if let Some(next) = self.extract_queue.pop_front() {
             self.start_archive_job(next, ctx);

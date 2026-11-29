@@ -194,8 +194,12 @@ impl Explorer {
     /// Opens `t` in the window: its folder lists again, then its selection and scroll come back.
     fn put_tab(&mut self, t: TabState, ctx: &mut Ctx) -> Reply {
         self.popup = None;
-        self.searching = None;
         self.sv.edit = None;
+        // What waits on the listing belongs to the tab left, so it goes, even when this tab
+        // shows the same folder.
+        if let Some(r) = &mut self.reading {
+            r.after.clear();
+        }
         self.history = t.history;
         self.sv.set_mode(t.mode);
         self.sv.sort = t.sort;

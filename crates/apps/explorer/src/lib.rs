@@ -217,6 +217,23 @@ pub(crate) struct Reading {
     job: Job<Read>,
     /// A relist joined the read after it started: the folder is read once more when it lands.
     again: bool,
+    /// What waits on this read, run once it lands and is shown; leaving the place drops it
+    /// ([`Explorer::once_listed`]).
+    after: Vec<AfterRead>,
+    /// The read started after its work was set: the work runs when it lands, whatever relist
+    /// joined it, so a run of relists defers it at most once.
+    fresh: bool,
+}
+
+/// Work that waits on a place's listing ([`Explorer::once_listed`]).
+#[derive(Debug)]
+pub(crate) enum AfterRead {
+    /// The `--select` entries, a rename's or a put's result, or the folder Up and Back leave.
+    Select(Vec<PathBuf>),
+    /// The no-match note's search in another place ([`Explorer::search_again_in`]).
+    Search(String),
+    /// A New over search results ([`Explorer::new_out_of_search`]); a listing that failed drops it.
+    New(crate::commands::Command),
 }
 
 /// Typed address text ([`Explorer::navigate`]) or the command line's place waiting on whether its
@@ -601,11 +618,6 @@ pub struct Explorer {
     launches: std::collections::VecDeque<Launch>,
     /// Terminals [`Explorer::launch`] is starting, which a close waits for.
     starting: Vec<Job<()>>,
-    /// The `--select` entries or a renamed item, and their folder, waiting on that folder's listing.
-    selecting: Option<(Place, Vec<PathBuf>)>,
-    /// A search the no-match note's button asked for, and its place, waiting on that place's
-    /// listing ([`Explorer::search_again_in`]).
-    searching: Option<(Place, String)>,
     watch: Option<Watch>,
     /// The bookmarks: the pinned folders, for the task pane's Pinned group and the item menu, and
     /// Favorites; None in tests that read none.
@@ -914,8 +926,6 @@ impl Explorer {
             opening: Vec::new(),
             launches: Default::default(),
             starting: Vec::new(),
-            selecting: None,
-            searching: None,
             pins: (!cfg!(test)).then(|| {
                 let wake = ctx.wake.clone();
                 reprisefs::pins::Pins::start(move || wake.wake())
@@ -1354,7 +1364,9 @@ impl Explorer {
             ex.restore_tabs(tabs, ctx);
         }
         ex.alone = alone.is_some();
-        ex.selecting = (!select.is_empty()).then(|| (place.clone(), select));
+        if !select.is_empty() {
+            ex.select_once_listed(place.clone(), select, ctx);
+        }
         if let Some(job) = check {
             // A listing still being read means the mount is slow: the check would be too.
             let found = match ex.reading {
@@ -1375,7 +1387,6 @@ impl Explorer {
                 }
             }
         }
-        ex.select_pending(ctx);
         if let Some(uri) = connect {
             let _ = ex.connect_to(&uri, ctx);
         }
@@ -1411,24 +1422,39 @@ impl Explorer {
         reply
     }
 
-    /// Selects `paths` in `place`, the first scrolled into view: now when its listing is shown,
-    /// else once the listing being read lands.
+    /// Selects `paths` in `place`, the first scrolled into view ([`Explorer::once_listed`]).
     pub(crate) fn select_once_listed(&mut self, place: Place, paths: Vec<PathBuf>, ctx: &mut Ctx) {
-        self.selecting = Some((place, paths));
-        self.select_pending(ctx);
+        let _ = self.once_listed(place, AfterRead::Select(paths), ctx);
     }
 
-    /// Selects what `selecting` holds (the command line's `--select` entries, a rename's or a
-    /// put's result) once its folder's listing has landed.
-    fn select_pending(&mut self, ctx: &mut Ctx) {
-        if self.reading.is_some() {
-            return;
+    /// Runs `after` on `place`'s listing: now when it is the listing shown, else once the read
+    /// of `place` under way lands. Dropped when the window is reading or showing another place.
+    pub(crate) fn once_listed(&mut self, place: Place, after: AfterRead, ctx: &mut Ctx) -> Reply {
+        match &mut self.reading {
+            Some(r) if r.key.0 == place => {
+                r.after.push(after);
+                Reply::none()
+            }
+            None if place == self.place => self.run_after(vec![after], ctx),
+            _ => Reply::none(),
         }
-        if let Some((place, paths)) = self.selecting.take()
-            && place == self.place
-        {
-            self.select_shown(&paths, ctx);
+    }
+
+    /// Runs what waited on the listing now shown ([`Reading::after`]).
+    fn run_after(&mut self, after: Vec<AfterRead>, ctx: &mut Ctx) -> Reply {
+        let mut reply = Reply::none();
+        for a in after {
+            reply = reply.and(match a {
+                AfterRead::Select(paths) => {
+                    self.select_shown(&paths, ctx);
+                    Reply::none()
+                }
+                AfterRead::Search(text) => self.search_in_place(text, ctx),
+                AfterRead::New(_) if self.unread.is_some() => Reply::none(),
+                AfterRead::New(cmd) => self.run(cmd, ctx),
+            });
         }
+        reply
     }
 
     /// Re-list the current place, keeping the selection by path and leaving the
@@ -1503,13 +1529,25 @@ impl Explorer {
             self.left.retain(|r| archive(&r.key.0).is_none());
         }
         let key = (place, self.folders.show_hidden, ctx.icons.scale());
-        if let Some(r) = self.reading.take_if(|r| r.key != key) {
+        // A read of the same place under another hidden-files setting or scale hands its work on.
+        let mut carried = Vec::new();
+        if let Some(mut r) = self.reading.take_if(|r| r.key != key) {
+            if r.key.0 == key.0 {
+                carried = std::mem::take(&mut r.after);
+            }
             self.leave(r);
         }
-        let joined = self.reading.take().or_else(|| {
+        let mut joined = self.reading.take().or_else(|| {
             let i = self.left.iter().position(|r| r.key == key)?;
             Some(self.left.swap_remove(i))
         });
+        // What waits on the read runs from `take_read`, once the listing is shown and outside any
+        // `keeping_view` of this relist.
+        if let Some(mut r) = joined.take_if(|r| !r.after.is_empty()) {
+            r.again = true;
+            self.reading = Some(r);
+            return Reply::none();
+        }
         let (job, again) = match joined {
             Some(r) => (r.job, true),
             None => (
@@ -1517,6 +1555,16 @@ impl Explorer {
                 false,
             ),
         };
+        if !carried.is_empty() {
+            self.reading = Some(Reading {
+                key,
+                job,
+                again,
+                after: carried,
+                fresh: !again,
+            });
+            return Reply::none();
+        }
         match job.wait(self.list_wait()) {
             Some(read) => {
                 let reply = self.show_read(read, ctx);
@@ -1526,7 +1574,13 @@ impl Explorer {
                 reply
             }
             None => {
-                self.reading = Some(Reading { key, job, again });
+                self.reading = Some(Reading {
+                    key,
+                    job,
+                    again,
+                    after: Vec::new(),
+                    fresh: false,
+                });
                 Reply::none()
             }
         }
@@ -1534,7 +1588,8 @@ impl Explorer {
 
     /// Keeps `r`, a read of a place navigated away from, for a visit back to join, dropping the
     /// left reads that have landed.
-    fn leave(&mut self, r: Reading) {
+    fn leave(&mut self, mut r: Reading) {
+        r.after.clear();
         self.left.retain(|l| l.job.take().is_none());
         if r.job.take().is_none() {
             self.left.push(r);
@@ -1550,6 +1605,8 @@ impl Explorer {
             key: (place, self.folders.show_hidden, ctx.icons.scale()),
             job,
             again: false,
+            after: Vec::new(),
+            fresh: false,
         });
     }
 
@@ -1609,17 +1666,33 @@ impl Explorer {
     /// Shows a place read late ([`Explorer::show`]), keeping the view when it is the one shown.
     pub(crate) fn take_read(&mut self, ctx: &mut Ctx) -> Option<Reply> {
         let read = self.reading.as_ref()?.job.take()?;
-        let again = self.reading.take().is_some_and(|r| r.again);
+        let Reading {
+            again,
+            after,
+            fresh,
+            ..
+        } = self.reading.take()?;
         let reply = if read.place == self.place {
             self.keeping_view(ctx, |ex, ctx| ex.show_read(read, ctx))
         } else {
             self.show_read(read, ctx)
         };
-        if again {
-            self.read_again(ctx);
-        }
-        self.select_pending(ctx);
-        let reply = reply.and(self.search_pending(ctx).unwrap_or_default());
+        // A relist joined this read after it started, so what waits on the listing waits on the
+        // read it asked for, once.
+        let reply = match (again, fresh || after.is_empty()) {
+            (true, false) => {
+                self.read_again(ctx);
+                if let Some(r) = &mut self.reading {
+                    (r.after, r.fresh) = (after, true);
+                }
+                reply
+            }
+            (true, true) => {
+                self.read_again(ctx);
+                reply.and(self.run_after(after, ctx))
+            }
+            (false, _) => reply.and(self.run_after(after, ctx)),
+        };
         self.follow_tab_view(ctx);
         Some(reply)
     }
