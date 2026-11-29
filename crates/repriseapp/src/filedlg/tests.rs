@@ -2751,6 +2751,31 @@ fn enter_in_the_search_lists_what_the_search_tool_finds_below_the_folder() {
 }
 
 #[test]
+fn a_look_switch_through_one_without_the_search_runs_the_search_again() {
+    let t = tmp("deep-search-relook");
+    std::fs::create_dir_all(t.join("sub")).unwrap();
+    std::fs::write(t.join("sub/plan.txt"), "").unwrap();
+    let runs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (counted, found) = (runs.clone(), t.join("sub/plan.txt"));
+    let run: Runner = Arc::new(move |_: &Query, _: &AtomicBool| {
+        counted.fetch_add(1, Ordering::Relaxed);
+        Some(vec![found.clone()])
+    });
+    let (mut h, mut dlg, mut icons, text, forms, metrics) = glass_search(&t, run);
+    enter_search(
+        &mut h, &mut dlg, &mut icons, &text, &forms, &metrics, "plan",
+    );
+    until(&mut h, &mut dlg, &mut icons, |d| has(d, "plan.txt"));
+    let blue = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Blue);
+    h.event(&mut dlg, &Event::Blink, &text, &blue, CLIENT, &metrics);
+    assert!(!has(&dlg, "plan.txt"), "Blue shows the folder");
+    h.event(&mut dlg, &Event::Blink, &text, &forms, CLIENT, &metrics);
+    until(&mut h, &mut dlg, &mut icons, |d| has(d, "plan.txt"));
+    assert_eq!(runs.load(Ordering::Relaxed), 2, "the search ran again");
+    let _ = std::fs::remove_dir_all(&t);
+}
+
+#[test]
 fn closing_the_dialog_stops_the_search_under_way() {
     let t = tmp("deep-search-close");
     let stopped = Arc::new(AtomicBool::new(false));

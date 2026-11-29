@@ -390,7 +390,8 @@ impl Host {
         };
         let ids: Vec<WinId> = self.slots.iter().map(|s| s.id).collect();
         for id in ids {
-            let relaid = (self.app.drop_file_dialog(id)).is_some_and(|f| f.dlg.follow_look(&forms));
+            let relaid =
+                (self.app.drop_file_dialog(id)).is_some_and(|f| f.host.follow_look(f.dlg, &forms));
             if relaid {
                 self.refit(id);
             }
