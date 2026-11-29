@@ -249,6 +249,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
         ticking: Vec::new(),
         portal_done,
         press_serial: 0,
+        buttons_held: 0,
         input_serial: 0,
         kb_on: None,
         kb_settle: false,

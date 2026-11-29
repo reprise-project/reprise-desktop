@@ -38,6 +38,25 @@ pub fn source_mimes(portal: bool) -> Vec<&'static str> {
         .collect()
 }
 
+/// A fresh mime naming one drag of this program's, offered beside its data so that [`own_drag`]
+/// tells it from any other drag. None when the system gives no random bytes.
+pub fn drag_mark() -> Option<String> {
+    let mut id = [0u8; 16];
+    // SAFETY: `id` is writable for its length.
+    let n = unsafe { libc::getrandom(id.as_mut_ptr().cast(), id.len(), 0) };
+    if n != id.len() as isize {
+        return None;
+    }
+    let hex: String = id.iter().map(|b| format!("{b:02x}")).collect();
+    Some(format!("application/x-reprise-drag;id={hex}"))
+}
+
+/// Whether a drag offering `mimes` is this program's own running drag, which offers `mark`
+/// ([`drag_mark`]). A drag the compositor marked a sandboxed program's never is.
+pub fn own_drag(mimes: &[String], mark: Option<&str>) -> bool {
+    !reprisefs::dropdata::sandboxed(mimes) && mark.is_some_and(|m| mimes.iter().any(|o| o == m))
+}
+
 /// Whether the files of a drag offering `mimes` come through the portal:
 /// never for the program's `own` drag.
 pub fn through_portal(mimes: &[String], own: bool) -> bool {
@@ -402,6 +421,18 @@ mod tests {
 
     fn mimes(m: &[&str]) -> Vec<String> {
         m.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn a_drag_is_own_only_with_this_drag_s_mark_and_never_when_marked_sandboxed() {
+        let mark = drag_mark().unwrap();
+        assert_ne!(drag_mark().unwrap(), mark, "each drag has its own mark");
+        let own = mimes(&[URI_LIST, &mark]);
+        assert!(own_drag(&own, Some(&mark)));
+        assert!(!own_drag(&mimes(&[URI_LIST]), Some(&mark)), "another drag");
+        assert!(!own_drag(&own, None), "no drag running");
+        let marked = mimes(&[URI_LIST, &mark, SANDBOXED]);
+        assert!(!own_drag(&marked, Some(&mark)), "a sandboxed program's");
     }
 
     #[test]
