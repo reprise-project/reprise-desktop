@@ -104,7 +104,11 @@ pub fn typed_path(
             match aliases.get(n) {
                 Some(raw) => base.join(raw),
                 None if places::is_recent(base) => {
-                    return Err(tr!("not-in-recent", name = n, place = places::RECENT_LABEL));
+                    return Err(tr!(
+                        "not-in-recent",
+                        name = n,
+                        place = places::recent_label()
+                    ));
                 }
                 None => base.join(n),
             }
