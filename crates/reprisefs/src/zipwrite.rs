@@ -1357,15 +1357,7 @@ fn walk(adds: &[Adding], m: &Meter, most: u64) -> Result<Vec<Listed>, String> {
 /// The pattern that keeps the zip's entry at `path` out: every byte but `/` escaped, anchored at
 /// both ends.
 fn pattern(path: &Path) -> Vec<u8> {
-    let mut p = b"^".to_vec();
-    for &b in path.as_os_str().as_bytes() {
-        if b != b'/' {
-            p.push(b'\\');
-        }
-        p.push(b);
-    }
-    p.push(b'$');
-    p
+    archive::excluding(path.as_os_str().as_bytes()).into_vec()
 }
 
 /// The folder `work`/`stage-<i>` holding the folders of `a.under` with a link to `a.dir` at its
