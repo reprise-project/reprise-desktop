@@ -167,19 +167,38 @@ fn claim_in(
             return Claim::Alone;
         }
     }
-    if let Some(owner) = crate::wait(crate::peer::owner(&conn, name))
-        && crate::wait(crate::peer::sandboxed_under(&conn, &owner, proc))
-    {
+    let Some(owner) = crate::wait(crate::peer::owner(&conn, name)) else {
+        log::info!("{name} lost its owner; running alone");
+        return Claim::Alone;
+    };
+    if crate::wait(crate::peer::sandboxed_under(&conn, &owner, proc)) {
         log::warn!("{name} is owned by a sandboxed program, which gets nothing; running alone");
         return Claim::Alone;
     }
+    match hand(&conn, &owner, name, action) {
+        Ok(()) => Claim::Handed,
+        Err(e) => {
+            log::warn!("the running copy of {name} did not answer: {e}");
+            Claim::Alone
+        }
+    }
+}
+
+/// Sends `action` (None: Activate) and this start's [`Handoff`] to `name`'s object at the
+/// checked unique name `owner`, as the well-known name may change hands meanwhile.
+fn hand(
+    conn: &Connection,
+    owner: &str,
+    name: &str,
+    action: Option<(String, Vec<String>)>,
+) -> zbus::Result<()> {
     let path = path(name);
     let data = Handoff::from_env().platform_data();
-    let sent = match action {
+    match action {
         Some((action, params)) => {
             let params: Vec<Variant> = params.into_iter().map(Variant::from).collect();
             crate::wait(conn.call_method(
-                Some(name),
+                Some(owner),
                 path.as_str(),
                 Some(INTERFACE),
                 "ActivateAction",
@@ -187,20 +206,14 @@ fn claim_in(
             ))
         }
         None => crate::wait(conn.call_method(
-            Some(name),
+            Some(owner),
             path.as_str(),
             Some(INTERFACE),
             "Activate",
             &(data,),
         )),
-    };
-    match sent {
-        Ok(_) => Claim::Handed,
-        Err(e) => {
-            log::warn!("the running copy of {name} did not answer: {e}");
-            Claim::Alone
-        }
     }
+    .map(drop)
 }
 
 /// Serves `app` on `conn`, then asks for `name`: whether this copy owns it. Served first, so no
@@ -508,6 +521,34 @@ mod tests {
         assert_eq!(requests.next(), None, "the owner heard nothing");
         assert!(matches!(claim_on(name, None, connect), Claim::Handed));
         assert_eq!(requests.next(), Some(Request::default()));
+    }
+
+    #[test]
+    fn a_start_hands_its_request_to_the_owner_it_checked() {
+        let Some(bus) = crate::testbus::bus() else {
+            return;
+        };
+        let connect = || zbus::block_on(crate::testbus::connect(&bus.1));
+        let (checked, later, caller) = (connect(), connect(), connect());
+        let name = "org.example.Moved";
+        let serve = |conn: &Connection| {
+            let (tx, rx) = channel();
+            let app = Application {
+                tx,
+                wake: Wake::default(),
+                host_only: HostOnly::default(),
+            };
+            zbus::block_on(crate::testbus::serve(conn, path(name).as_str(), app));
+            rx
+        };
+        let (heard_checked, heard_later) = (serve(&checked), serve(&later));
+        zbus::block_on(checked.request_name(name)).unwrap();
+        let owner = crate::wait(crate::peer::owner(&caller, name)).unwrap();
+        zbus::block_on(checked.release_name(name)).unwrap();
+        zbus::block_on(later.request_name(name)).unwrap();
+        hand(&caller, &owner, name, None).unwrap();
+        assert_eq!(heard_checked.try_iter().count(), 1, "the checked owner");
+        assert_eq!(heard_later.try_iter().count(), 0, "the name's next owner");
     }
 
     /// The compositor's `org.reprise.Tray`: after `delay`, a token named for the caller it is
