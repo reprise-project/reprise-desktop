@@ -409,16 +409,18 @@ pub fn draw_calendar_frame(c: &mut Canvas, p: &Paint, r: Rect, enabled: bool) {
     c.edge_t(r, EdgeStyle::ButtonSunken, p.cs, p.s);
 }
 
-/// The box behind today's number when the style has one: 24x15 centred across
-/// `number` (its scaled text box), a row above it. Returns the number's ink
-/// (the style's page link ink, else its text's), or None, drawing nothing,
-/// for a look that outlines today instead.
+/// The box behind today's number when the style has one: centred across
+/// `number` (its scaled text box) and a row past it above and below, 24 px
+/// wide for a [`classic::widgets::LINE_H`] tall box and wider in step as the
+/// text grows. Returns the number's ink (the style's page link ink, else its
+/// text's), or None, drawing nothing, for a look that outlines today instead.
 pub fn draw_calendar_today(c: &mut Canvas, p: &Paint, number: Rect) -> Option<Color> {
     let st = p.look.style()?;
     st.part(Part::CalendarToday)?;
     let s = p.s;
     let cx = number.x + number.width / 2;
-    let r = Rect::new(cx - 12 * s, number.y - s, 24 * s, 15 * s);
+    let w = 24 * number.height / classic::widgets::LINE_H;
+    let r = Rect::new(cx - w / 2, number.y - s, w, number.height + 2 * s);
     st.draw(c, r, Part::CalendarToday, State::Normal, s);
     Some(st.page.map_or(p.cs.window_text, |inks| inks.link))
 }
