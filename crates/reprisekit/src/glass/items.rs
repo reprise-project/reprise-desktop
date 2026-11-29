@@ -54,8 +54,8 @@ pub(super) const DARK_SELECTED_HOT: LightBox =
     opaque(0x5E9DE8, (0x3A6494, 0x325887), (0x345D8C, 0x2B507C));
 /// A lit list row: lighter than [`DARK_HOT`], as the list under it is lighter than the places bar.
 const DARK_ROW_HOT: LightBox = opaque(0x56708F, (0x4A5058, 0x434951), (0x434850, 0x3D424A));
-/// The navigation pane's selection without the focus: a grey box lighter than [`DARK_ROW_HOT`],
-/// so the row the pane stands on reads above the one under the pointer.
+/// A selection without the focus: a grey box lighter than [`DARK_ROW_HOT`], so the picked row
+/// stays easy to find once the focus leaves the list and reads above the one under the pointer.
 const DARK_SELECTED_DIM: LightBox = opaque(0x7C8188, (0x60656C, 0x585D64), (0x5A5F66, 0x51565D));
 const FOCUS: LightBox = LightBox {
     outline: ink(0x7A9BCD, 255),
@@ -191,20 +191,14 @@ fn remapped(b: &LightBox, d: i32) -> Canvas {
     c
 }
 
-/// Dark Glass's list items: [`dark_lit`]'s boxes with [`DARK_ROW_HOT`]; the dimmed selection
-/// and the focus ring keep their remapped boxes.
+/// Dark Glass's list items: [`dark_lit`]'s boxes with [`DARK_ROW_HOT`] and
+/// [`DARK_SELECTED_DIM`]; the focus ring keeps its remapped box.
 pub fn dark_items(d: i32) -> PartImage {
-    dark_rows(remapped(&SELECTED_DIM, d), d)
-}
-
-/// Dark Glass's navigation pane rows: [`dark_items`] with [`DARK_SELECTED_DIM`].
-pub fn dark_nav_items(d: i32) -> PartImage {
-    dark_rows(panel::light_box(&DARK_SELECTED_DIM, BOX_W, BOX_H, d), d)
-}
-
-fn dark_rows(dim: Canvas, d: i32) -> PartImage {
     let mut items = dark_lit(&DARK_ROW_HOT, d);
-    items.push((dim, State::Inactive));
+    items.push((
+        panel::light_box(&DARK_SELECTED_DIM, BOX_W, BOX_H, d),
+        State::Inactive,
+    ));
     items.push((remapped(&FOCUS, d), State::Focused));
     stack(items, d)
 }
@@ -808,11 +802,7 @@ mod tests {
     /// A 120x20 row's box in each list state at scale `d` over the theme's window colour: the
     /// bare row first.
     fn rows_in(theme: &Theme, d: i32) -> Vec<Canvas> {
-        part_rows(theme, crate::style::Part::ListItem, d)
-    }
-
-    fn part_rows(theme: &Theme, part: crate::style::Part, d: i32) -> Vec<Canvas> {
-        use crate::style::State;
+        use crate::style::{Part, State};
         let st = theme.look.style().expect("a styled look");
         let r = Rect::new(0, 0, 120, 20).scaled(d);
         [
@@ -828,7 +818,7 @@ mod tests {
             let mut c = Canvas::new(r.width as u32, r.height as u32);
             c.fill_rect(r, theme.colors.window);
             if let Some(state) = state {
-                st.draw(&mut c, r, part, state, d);
+                st.draw(&mut c, r, Part::ListItem, state, d);
             }
             c
         })
@@ -861,34 +851,34 @@ mod tests {
         }
     }
 
-    /// The dark rows' dimmed selection and focus ring are the light ones remapped.
+    /// The dark rows' focus ring is the light one remapped.
     #[test]
-    fn dark_glass_dims_and_rings_rows_with_the_remapped_boxes() {
+    fn dark_glass_rings_rows_with_the_remapped_box() {
         for d in [1, 2] {
             let dark = super::dark_items(d);
             let light = crate::glass::dark::remap_part(super::parts(d)[0].1.clone());
             assert_eq!(dark.atlas.height, light.atlas.height, "five boxes at {d}");
             let rows = |img: &crate::style::PartImage| -> Vec<u32> {
-                let from = (3 * super::BOX_H * d * img.atlas.width as i32) as usize;
+                let from = (4 * super::BOX_H * d * img.atlas.width as i32) as usize;
                 img.atlas.pixels[from..].to_vec()
             };
-            assert_eq!(rows(&dark), rows(&light), "dimmed and focus boxes at {d}");
+            assert_eq!(rows(&dark), rows(&light), "focus box at {d}");
         }
     }
 
-    /// The dark navigation pane's selection without the focus (its place) is lighter than a lit
-    /// row and stays grey; its other rows are the list's.
+    /// A dark list's selection without the focus is a grey box lighter than the list and than
+    /// a lit row, so the picked row stays easy to find once the focus leaves.
     #[test]
-    fn a_dark_nav_selection_without_the_focus_reads_above_a_lit_row() {
+    fn a_dark_selection_without_the_focus_reads_above_a_lit_row() {
         let lum = |p: u32| [16, 8, 0].map(|sh| (p >> sh) & 0xFF).iter().sum::<u32>();
         for d in [1, 2] {
-            let rows = part_rows(&dark_glass(), crate::style::Part::NavItem, d);
-            let list = rows_in(&dark_glass(), d);
-            for i in [0, 1, 2, 3, 5] {
-                assert_eq!(rows[i].pixels, list[i].pixels, "row {i} at {d}");
-            }
+            let rows = rows_in(&dark_glass(), d);
             let fill = |i: usize| rows[i].get(60 * d, 10 * d);
-            let (lit, dim) = (fill(1), fill(4));
+            let (list, lit, dim) = (fill(0), fill(1), fill(4));
+            assert!(
+                lum(dim) > lum(list) + 60,
+                "dimmed {dim:08X} over the list {list:08X} at {d}"
+            );
             assert!(
                 lum(dim) > lum(lit) + 30,
                 "dimmed {dim:08X} over lit {lit:08X} at {d}"
