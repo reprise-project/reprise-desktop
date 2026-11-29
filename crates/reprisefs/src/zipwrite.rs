@@ -1782,6 +1782,28 @@ mod tests {
     }
 
     #[test]
+    fn a_paste_into_a_zip_holding_a_dot_entry_is_undone() {
+        let (t, zip) = zip_of(&[("kept.txt", "kept")], &[("n.txt", "n")]);
+        let status = std::process::Command::new("bsdtar")
+            .args(["-c", "--format", "zip", "-f"])
+            .arg(&zip)
+            .arg("-C")
+            .arg(t.path().join("made"))
+            .arg(".")
+            .status()
+            .expect("bsdtar runs");
+        assert!(status.success());
+        let added = pasted(&zip, &["n.txt"]);
+        assert_eq!(
+            held(&zip),
+            ["kept.txt", "n.txt"],
+            "the ./ entry is not one of them"
+        );
+        undo(&zip, &added).expect("the paste comes out");
+        assert_eq!(held(&zip), ["kept.txt"]);
+    }
+
+    #[test]
     fn undo_refuses_an_entry_saved_over_since_at_the_same_size() {
         let (_t, zip) = zip_of(&[("kept.txt", "kept")], &[("n.txt", "abc")]);
         let added = pasted(&zip, &["n.txt"]);
