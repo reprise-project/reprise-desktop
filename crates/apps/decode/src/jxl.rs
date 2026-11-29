@@ -408,8 +408,12 @@ mod tests {
     }
 
     /// `w`x`w` noise pictures made to hold more than their pixels while decoding, with each one's
-    /// result at a pixel budget of `w`x`w` RGBA: None for decoded, else the refusal.
-    fn adversarial(w: u32) -> Vec<(&'static str, Vec<u8>, Option<Refused>)> {
+    /// result at a pixel budget of `w`x`w` RGBA: None for decoded, else the refusal. Only the
+    /// pictures whose result `keep` takes are encoded.
+    fn adversarial(
+        w: u32,
+        keep: impl Fn(&Option<Refused>) -> bool,
+    ) -> Vec<(&'static str, Vec<u8>, Option<Refused>)> {
         let big = noise(w, w);
         let ec = noise(w * 3 / 4, w * 3 / 4);
         let refs = [(&big[..], 0); 4];
@@ -434,37 +438,58 @@ mod tests {
             }
             .encode()
         };
-        vec![
-            ("lossless", encode(w, w, &[&big], false), None),
+        type Encode<'a> = Box<dyn FnOnce() -> Vec<u8> + 'a>;
+        let cases: Vec<(&'static str, Encode, Option<Refused>)> = vec![
+            ("lossless", Box::new(|| encode(w, w, &[&big], false)), None),
             (
                 "lossy",
-                Picture {
-                    colour: Colour::P3,
-                    ..Picture::new(w, w, &shown)
-                }
-                .encode(),
+                Box::new(|| {
+                    Picture {
+                        colour: Colour::P3,
+                        ..Picture::new(w, w, &shown)
+                    }
+                    .encode()
+                }),
                 None,
             ),
             (
                 "four extra channels",
-                Picture {
-                    extra: 3,
-                    ..Picture::new(w * 3 / 4, w * 3 / 4, &[(&ec, 1)])
-                }
-                .encode(),
+                Box::new(|| {
+                    Picture {
+                        extra: 3,
+                        ..Picture::new(w * 3 / 4, w * 3 / 4, &[(&ec, 1)])
+                    }
+                    .encode()
+                }),
                 None,
             ),
             (
                 "two-frame animation",
-                encode(w, w, &[&big, &big], false),
+                Box::new(|| encode(w, w, &[&big, &big], false)),
                 None,
             ),
-            ("PQ", hdr(Tf::PQ), None),
-            ("HLG", hdr(Tf::HLG), None),
-            ("fifty layers", layered(w, w, 50), Some(Refused::Memory)),
-            ("one reference frame", refs(1), Some(Refused::Memory)),
-            ("three reference frames", refs(3), Some(Refused::Memory)),
-        ]
+            ("PQ", Box::new(|| hdr(Tf::PQ)), None),
+            ("HLG", Box::new(|| hdr(Tf::HLG)), None),
+            (
+                "fifty layers",
+                Box::new(|| layered(w, w, 50)),
+                Some(Refused::Memory),
+            ),
+            (
+                "one reference frame",
+                Box::new(|| refs(1)),
+                Some(Refused::Memory),
+            ),
+            (
+                "three reference frames",
+                Box::new(|| refs(3)),
+                Some(Refused::Memory),
+            ),
+        ];
+        (cases.into_iter())
+            .filter(|(_, _, refused)| keep(refused))
+            .map(|(name, encode, refused)| (name, encode(), refused))
+            .collect()
     }
 
     /// The most `f` held at once on this thread.
@@ -476,7 +501,7 @@ mod tests {
     #[test]
     fn a_decode_holds_under_four_times_the_pixel_budget() {
         let budget = 1024 * 1024 * 4;
-        for (name, bytes, refused) in adversarial(1024) {
+        for (name, bytes, refused) in adversarial(1024, |_| true) {
             let (got, peak) = peak_of(|| first_frame(&bytes, budget, NO_HURRY));
             eprintln!("{name}: peak {:.2}x", peak as f64 / budget as f64);
             assert_eq!(got.err(), refused, "{name}");
@@ -487,10 +512,8 @@ mod tests {
     #[test]
     fn layers_and_reference_frames_decode_given_the_heap_they_need() {
         let budget = 512 * 512 * 4;
-        for (name, bytes, refused) in adversarial(512) {
-            if refused.is_some() {
-                assert!(first_frame(&bytes, 8 * budget, NO_HURRY).is_ok(), "{name}");
-            }
+        for (name, bytes, _) in adversarial(512, Option::is_some) {
+            assert!(first_frame(&bytes, 8 * budget, NO_HURRY).is_ok(), "{name}");
         }
     }
 
@@ -534,7 +557,7 @@ mod tests {
     const SWEEP_BUDGET: u64 = 16 << 20;
     const SWEEP_TEST: &str =
         "jxl::tests::a_decode_refused_any_one_large_allocation_fails_as_memory_or_aborts";
-    /// Set in the sweep's child processes to the case and the large allocation to refuse.
+    /// Set in the sweep's child processes to the large allocation to refuse and the picture's file.
     const SWEEP_REFUSE: &str = "REPRISE_DECODE_SWEEP";
 
     fn hash(px: &[u8]) -> u64 {
@@ -552,8 +575,8 @@ mod tests {
         use std::os::unix::process::ExitStatusExt;
         if let Some(asked) = std::env::var_os(SWEEP_REFUSE) {
             let asked = asked.into_string().unwrap();
-            let (case, nth) = asked.split_once(' ').unwrap();
-            let (_, bytes) = sweep_case(case.parse().unwrap()).unwrap();
+            let (nth, path) = asked.split_once(' ').unwrap();
+            let bytes = std::fs::read(path).unwrap();
             let refuse = |f| heapcap::within_refusing(usize::MAX, nth.parse().unwrap(), f);
             match refuse(|| first_frame(&bytes, SWEEP_BUDGET, NO_HURRY))
                 .unwrap()
@@ -565,10 +588,12 @@ mod tests {
             return;
         }
         let (mut decoded, mut refused, mut aborted) = (0, 0, 0);
+        let path = std::env::temp_dir().join(format!("reprise-jxl-sweep-{}", std::process::id()));
         for case in 0.. {
             let Some((name, bytes)) = sweep_case(case) else {
                 break;
             };
+            std::fs::write(&path, &bytes).unwrap();
             let (whole, all) =
                 heapcap::within(usize::MAX, || first_frame(&bytes, SWEEP_BUDGET, NO_HURRY))
                     .unwrap();
@@ -578,7 +603,7 @@ mod tests {
             for nth in 0..all.large {
                 let out = std::process::Command::new(std::env::current_exe().unwrap())
                     .args(["--exact", SWEEP_TEST, "--nocapture", "--test-threads=1"])
-                    .env(SWEEP_REFUSE, format!("{case} {nth}"))
+                    .env(SWEEP_REFUSE, format!("{nth} {}", path.display()))
                     .stderr(std::process::Stdio::null())
                     .output()
                     .unwrap();
@@ -592,6 +617,7 @@ mod tests {
                 }
             }
         }
+        let _ = std::fs::remove_file(&path);
         eprintln!("refusals: {decoded} decoded, {refused} Memory, {aborted} aborted");
     }
 
