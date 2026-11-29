@@ -89,17 +89,15 @@ pub(super) async fn command(
             Ok(None)
         }
         Cmd::VpnUp(connection) => {
-            let s = needs_no_agent(conn, connection, &vpn_needs_agent()).await?;
-            let wireguard = |s: &HashMap<String, Props>| {
-                s.get("connection")
-                    .is_some_and(|c| text(c, "type") == "wireguard")
-            };
-            if let Some(s) = s.filter(wireguard) {
-                let asked = match wireguard_agent_key(&s) {
-                    true => Asked::WireGuard {
+            if let Ok(s) = settings_of(conn, connection).await {
+                let wireguard =
+                    (s.get("connection")).is_some_and(|c| text(c, "type") == "wireguard");
+                let asked = match wireguard {
+                    true if wireguard_agent_key(&s) => Asked::WireGuard {
                         unsaved: wireguard_unsaved_keys(&s),
                     },
-                    false => Asked::Nothing,
+                    false if vpn_agent_secret(&s) => Asked::Vpn,
+                    _ => Asked::Nothing,
                 };
                 expect(&uuid_of(&s), asked).await?;
             }
@@ -193,6 +191,8 @@ pub(super) enum Asked {
     WireGuard {
         unsaved: usize,
     },
+    /// A VPN plugin's secret.
+    Vpn,
 }
 
 /// Tells this session's reprise-netagent the user is about to activate the connection `uuid`, so
@@ -218,6 +218,7 @@ pub(super) fn told(answer: Result<bool, String>, asked: Asked) -> Result<(), Fai
         Asked::Key => wifi_secret_unasked(false),
         Asked::Password => wifi_secret_unasked(true),
         Asked::WireGuard { .. } => wireguard_key_unasked(),
+        Asked::Vpn => vpn_secret_unasked(),
     };
     match (answer, asked) {
         (Ok(false), _) => Err(why.into()),
@@ -225,21 +226,6 @@ pub(super) fn told(answer: Result<bool, String>, asked: Asked) -> Result<(), Fai
             Err(wireguard_too_many_keys(unsaved).into())
         }
         _ => Ok(()),
-    }
-}
-
-/// Refuse to activate a profile that would wait on a secret agent Reprise has none for:
-/// NetworkManager fails it without a word. The profile's settings; None when they can't be read,
-/// which leaves `ActivateConnection` to refuse it.
-async fn needs_no_agent(
-    conn: &Connection,
-    conn_path: &str,
-    why: &str,
-) -> Result<Option<HashMap<String, Props>>, Failure> {
-    match settings_of(conn, conn_path).await {
-        Ok(s) if needs_agent(&s) => Err(why.into()),
-        Ok(s) => Ok(Some(s)),
-        Err(_) => Ok(None),
     }
 }
 

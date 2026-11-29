@@ -1024,6 +1024,14 @@ fn a_join_whose_key_the_agent_asks_waits_for_a_box_this_session_can_open() {
                 .into()
         ))
     );
+    assert_eq!(
+        told(Ok(false), Asked::Vpn),
+        Err(Failure::Text(
+            "This connection asks for its password or key, and Reprise can't ask for it in this \
+             session."
+                .into()
+        ))
+    );
     assert_eq!(told(Ok(true), Asked::Key), Ok(()));
     assert_eq!(told(Ok(true), Asked::WireGuard { unsaved: 6 }), Ok(()));
     assert_eq!(

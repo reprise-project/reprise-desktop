@@ -441,7 +441,7 @@ fn a_store_after_a_box_unlocks_through_the_prompt() {
     let until: Until<'_> = pin!(std::future::pending());
     zbus::block_on(store(
         &conn,
-        (UUID_1, "Home"),
+        (UUID_1, "Home", ""),
         &psk(),
         "hunter22",
         Some(until),
@@ -464,7 +464,7 @@ fn a_store_whose_prompt_ends_early_dismisses_it() {
     });
     let out = zbus::block_on(store(
         &conn,
-        (UUID_1, "Home"),
+        (UUID_1, "Home", ""),
         &psk(),
         "hunter22",
         Some(until),
@@ -488,7 +488,7 @@ fn a_store_deletes_the_keys_older_items_so_a_lookup_reads_the_new_one() {
     let Some((_bus, fake, conn)) = keyring(State::with(&[unschemed, other_key], false)) else {
         return;
     };
-    zbus::block_on(store(&conn, (UUID_1, "Home"), &psk(), "new", None)).unwrap();
+    zbus::block_on(store(&conn, (UUID_1, "Home", ""), &psk(), "new", None)).unwrap();
     assert_eq!(
         fake.state.lock().keys(),
         [

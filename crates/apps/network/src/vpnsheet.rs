@@ -50,13 +50,8 @@ pub fn keep_cue() -> String {
     tr!("vpn-keep-key-cue")
 }
 
-/// The cue of a greyed OpenVPN secret field whose flags leave the secret to a secret agent.
-pub fn agent_cue() -> String {
-    tr!("vpn-agent-cue")
-}
-
-/// The cue of a WireGuard key field whose flags leave the key to reprise-netagent: greyed when it
-/// is asked at each connect, open to replace the one the keyring keeps.
+/// The cue of a greyed VPN secret field: reprise-netagent asks for it at each connect. A field
+/// whose secret the keyring keeps stays open to replace it.
 pub fn asked_cue() -> String {
     tr!("vpn-asked-cue")
 }
@@ -701,8 +696,8 @@ pub fn keep_password_cue() -> String {
 }
 
 fn password_cue(cfg: &ovpn::Config, flags_key: &str) -> String {
-    if cfg.asked(flags_key) {
-        agent_cue()
+    if cfg.greyed(flags_key) {
+        asked_cue()
     } else {
         keep_password_cue()
     }
@@ -838,8 +833,9 @@ pub struct OvpnSheet {
     pub sheet: PropSheet,
     pub conn_path: String,
     rest: Vec<(String, String)>,
-    /// The password and the key's password are left to a secret agent: their fields stay grey.
-    asked: (bool, bool),
+    /// The password and the key's password are asked by a secret agent at each connect: their
+    /// fields stay grey.
+    greyed: (bool, bool),
 }
 
 impl OvpnSheet {
@@ -854,7 +850,7 @@ impl OvpnSheet {
             ),
             conn_path: conn_path.to_string(),
             rest: cfg.rest.clone(),
-            asked: (cfg.asked("password-flags"), cfg.asked("cert-pass-flags")),
+            greyed: (cfg.greyed("password-flags"), cfg.greyed("cert-pass-flags")),
         };
         s.sync_enabled();
         s.sheet.pages[TAB_GENERAL].focus_id("name");
@@ -881,7 +877,7 @@ impl OvpnSheet {
         for id in ["user_l", "user", "password_l"] {
             g.set_enabled(id, a.user());
         }
-        g.set_enabled("password", a.user() && !self.asked.0);
+        g.set_enabled("password", a.user() && !self.greyed.0);
         let p = &mut self.sheet.pages[TAB_AUTH];
         for id in ["ca_l", "ca", "ca_browse"] {
             p.set_enabled(id, a.ca());
@@ -897,7 +893,7 @@ impl OvpnSheet {
         ] {
             p.set_enabled(id, a.certs());
         }
-        p.set_enabled("keypass", a.certs() && !self.asked.1);
+        p.set_enabled("keypass", a.certs() && !self.greyed.1);
         for id in [
             "static_l",
             "static",
@@ -1370,12 +1366,18 @@ mod tests {
     }
 
     #[test]
-    fn a_password_left_to_an_agent_is_greyed_and_says_reprise_cant_ask() {
+    fn a_password_asked_at_each_connect_is_greyed_and_a_kept_one_can_be_retyped() {
+        let mut kept = ovpn_cfg();
+        kept.rest.push(("password-flags".into(), "1".into()));
+        let s = OvpnSheet::new("/Settings/5", &kept);
+        let g = &s.sheet.pages[TAB_GENERAL];
+        assert_eq!(cue_of(g, "password"), keep_password_cue());
+        assert!(live(g, "password"));
         let mut cfg = ovpn_cfg();
-        cfg.rest.push(("password-flags".into(), "1".into()));
+        cfg.rest.push(("password-flags".into(), "2".into()));
         let mut s = OvpnSheet::new("/Settings/5", &cfg);
         let g = &s.sheet.pages[TAB_GENERAL];
-        assert_eq!(cue_of(g, "password"), agent_cue());
+        assert_eq!(cue_of(g, "password"), "Asked when it connects");
         assert!(!live(g, "password"));
         let a = &s.sheet.pages[TAB_AUTH];
         assert_eq!(cue_of(a, "keypass"), keep_password_cue());

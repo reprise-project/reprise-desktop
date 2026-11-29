@@ -285,7 +285,6 @@ vpn-tab-peers = Peers
 vpn-tab-general = General
 vpn-tab-authentication = Authentication
 vpn-keep-key-cue = Leave empty to keep the saved key
-vpn-agent-cue = Asked each time; Reprise can't ask yet
 vpn-asked-cue = Asked when it connects
 vpn-keep-password-cue = Leave empty to keep the saved password
 vpn-connection-name = Connection &name:
@@ -376,7 +375,6 @@ hotspot-clients =
         [one] 1 device
        *[other] { NUMBER($count, useGrouping: "false") } devices
     })
-vpn-needs-agent = This connection asks for its password or key each time it connects, and Reprise can't ask for it yet.
 # $secret is "password" for an 802.1X login, else "key".
 wifi-secret-unasked = { $secret ->
     [password] This network asks for its password each time it connects, and Reprise can't ask for it in this session.
@@ -384,6 +382,7 @@ wifi-secret-unasked = { $secret ->
 }
 wireguard-key-unasked = This connection asks for its keys when it connects, and Reprise can't ask for them in this session.
 wireguard-too-many-keys = This connection asks for { NUMBER($count, useGrouping: "false") } keys each time it connects, and Reprise can ask for at most { NUMBER($max, useGrouping: "false") } at once.
+vpn-secret-unasked = This connection asks for its password or key, and Reprise can't ask for it in this session.
 
 ## Failures reported by the NetworkManager side
 nm-no-active-connection = NetworkManager answered with no active connection.

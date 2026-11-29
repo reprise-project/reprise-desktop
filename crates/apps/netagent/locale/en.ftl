@@ -59,6 +59,11 @@ netagent-wg-private = &Private key:
 netagent-wg-preshared = Preshared key for peer { $peer }…:
 netagent-wg-rule = A WireGuard key is 44 characters of base64 ending in "=".
 
+## VPN box
+netagent-vpn-title = Connect to { $network }
+netagent-vpn-intro = Type the password for the VPN connection "{ $network }".
+netagent-vpn-again = The password for the VPN connection "{ $network }" was not accepted. Type it again.
+
 ## Balloon
 netagent-timed-out = The request for the password of { $network } timed out.
 

@@ -16,10 +16,13 @@
 //! sends them, name the secret whatever its value. SIM and the methods with no secret want
 //! nothing here.
 
+use std::collections::HashMap;
+
 use reprise_network::rules;
 use zeroize::Zeroizing;
 
 use crate::dict::{Settings, Value};
+use crate::vpn;
 use crate::wireguard::{self, Field};
 
 pub const WIRELESS_SECURITY: &str = "802-11-wireless-security";
@@ -286,11 +289,13 @@ pub fn carried(
     top.chain(peers).collect()
 }
 
-/// What a request asks for: one secret, or WireGuard's keys.
+/// What a request asks for: one secret, WireGuard's keys, or the rows of a VPN plugin's auth
+/// dialog.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Asked {
     One(Secret),
     WireGuard(Vec<Field>),
+    Vpn(vpn::Asked),
 }
 
 impl Asked {
@@ -299,6 +304,7 @@ impl Asked {
         match self {
             Asked::One(secret) => vec![secret.key().to_owned()],
             Asked::WireGuard(fields) => fields.iter().map(Field::key).collect(),
+            Asked::Vpn(a) => a.rows.iter().map(|r| r.key.clone()).collect(),
         }
     }
 
@@ -307,6 +313,7 @@ impl Asked {
         match self {
             Asked::One(secret) => secret.valid(value),
             Asked::WireGuard(_) => wireguard::valid(value),
+            Asked::Vpn(_) => !value.is_empty(),
         }
     }
 
@@ -319,6 +326,11 @@ impl Asked {
                 let of = |field: &Field| all.iter().find(|(f, _)| f == field).map(|(_, n)| *n);
                 fields.iter().map(|f| of(f).unwrap_or(0)).collect()
             }
+            Asked::Vpn(a) => {
+                let none = HashMap::new();
+                let data = s.map(setting, "data").unwrap_or(&none);
+                a.rows.iter().map(|r| vpn::flags(data, &r.key)).collect()
+            }
         }
     }
 
@@ -329,6 +341,10 @@ impl Asked {
             Asked::WireGuard(fields) => {
                 Asked::WireGuard(indices.iter().map(|i| fields[*i].clone()).collect())
             }
+            Asked::Vpn(a) => Asked::Vpn(vpn::Asked {
+                rows: indices.iter().map(|i| a.rows[*i].clone()).collect(),
+                ..a.clone()
+            }),
         }
     }
 }

@@ -58,6 +58,7 @@ use crate::keyring::{self, Slot};
 use crate::model::{self, Answer, Ask, Expected, Facts, Id, Key, Refusal, View};
 use crate::need;
 use crate::remember;
+use crate::vpn;
 use crate::wireguard;
 
 pub const PATH: &str = "/org/freedesktop/NetworkManager/SecretAgent";
@@ -163,6 +164,25 @@ impl Serialize for Secrets {
         let mut outer = s.serialize_map(Some(1))?;
         outer.serialize_entry(&self.setting, &SecretGroup(self))?;
         outer.end()
+    }
+}
+
+/// What a `GetSecrets` answers with.
+pub enum Reply {
+    Key(Secrets),
+    Vpn(vpn::Secrets),
+}
+
+impl Type for Reply {
+    const SIGNATURE: &'static Signature = Decoded::SIGNATURE;
+}
+
+impl Serialize for Reply {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Reply::Key(k) => k.serialize(s),
+            Reply::Vpn(v) => v.serialize(s),
+        }
     }
 }
 
@@ -842,6 +862,7 @@ struct Agent {
     /// This user's login name, as a profile's `user:` permission names it.
     user: Option<String>,
     answered: Answered,
+    plugins: vpn::plugin::Plugins,
 }
 
 /// The reply for `setting`: each of its keys `names` with its value from the keyring (`found`,
@@ -1071,23 +1092,7 @@ impl Agent {
             self.poster.post(Msg::Get { ask, done });
             row
         };
-        let left = end.saturating_duration_since(Instant::now());
-        let answer = reprisebus::within(left, async { Ok(wait.recv().await) }).await;
-        let (typed, remember) = match answer {
-            Ok(Ok(Answer::Secrets { values, remember })) => (values, remember),
-            Ok(Ok(Answer::UserCanceled)) => {
-                return Err(Error::UserCanceled("cancelled in the box".into()));
-            }
-            Ok(Ok(Answer::Locked)) => {
-                return Err(Error::UserCanceled(Refusal::Locked.to_string()));
-            }
-            Ok(Ok(Answer::NoSecrets(r))) => return Err(r.into()),
-            Ok(Ok(Answer::AgentCanceled) | Err(_)) => return Err(withdrawn()),
-            Err(_) => {
-                self.poster.post(Msg::Expired(id));
-                return Err(late(network, wired));
-            }
-        };
+        let (typed, remember) = self.typed(id, wait, end, (&network, wired)).await?;
         if typed.len() != missing.len() {
             return Err(Error::Failed("the box answered another set of keys".into()));
         }
@@ -1107,6 +1112,7 @@ impl Agent {
             let typed = Typed {
                 uuid: &uuid,
                 network: &network,
+                service: "",
                 path: &path,
                 asked: boxed,
                 slots,
@@ -1120,6 +1126,30 @@ impl Agent {
             missing.into_iter().zip(typed).collect(),
             carried,
         ))
+    }
+
+    /// The values typed in box `id` and its Remember row, from `wait` until `end`. At `end` the
+    /// box closes and the balloon names `network`.
+    async fn typed(
+        &self,
+        id: Id,
+        wait: async_channel::Receiver<Answer>,
+        end: Instant,
+        (network, wired): (&str, bool),
+    ) -> Result<(Vec<Zeroizing<String>>, bool), Error> {
+        let left = end.saturating_duration_since(Instant::now());
+        let answer = reprisebus::within(left, async { Ok(wait.recv().await) }).await;
+        match answer {
+            Ok(Ok(Answer::Secrets { values, remember })) => Ok((values, remember)),
+            Ok(Ok(Answer::UserCanceled)) => Err(Error::UserCanceled("cancelled in the box".into())),
+            Ok(Ok(Answer::Locked)) => Err(Error::UserCanceled(Refusal::Locked.to_string())),
+            Ok(Ok(Answer::NoSecrets(r))) => Err(r.into()),
+            Ok(Ok(Answer::AgentCanceled) | Err(_)) => Err(withdrawn()),
+            Err(_) => {
+                self.poster.post(Msg::Expired(id));
+                Err(late(network.to_owned(), wired))
+            }
+        }
     }
 
     /// Carries out the Remember row for the keys `typed`, while the reply goes back: stores the
@@ -1154,6 +1184,7 @@ impl Agent {
         let (expected, turns) = (self.expected.clone(), self.turns.clone());
         let flips = self.flips.clone();
         let (uuid, network) = (uuid.to_owned(), typed.network.to_owned());
+        let service = typed.service.to_owned();
         let (path, asked, slots) = (typed.path.to_owned(), typed.asked, typed.slots);
         let task = async move {
             let mut stored = Vec::new();
@@ -1169,7 +1200,7 @@ impl Agent {
                         let end = futures_lite::future::or(deadline, lost);
                         futures_lite::future::or(watch.ended(), end).await;
                     });
-                    let ids = (uuid.as_str(), network.as_str());
+                    let ids = (uuid.as_str(), network.as_str(), service.as_str());
                     let stop = prompts.then_some(stop);
                     match keyring::store(&conn, ids, slot, &value, stop).await {
                         Ok(()) => {
@@ -1248,11 +1279,12 @@ impl Agent {
     }
 }
 
-/// The keys a box asked for: the profile's uuid, `connection.id` and settings path, what was
-/// asked, and each key's slot in its order.
+/// The keys a box asked for: the profile's uuid, `connection.id`, VPN plugin (empty for other
+/// settings) and settings path, what was asked, and each key's slot in its order.
 struct Typed<'a> {
     uuid: &'a str,
     network: &'a str,
+    service: &'a str,
     path: &'a str,
     asked: need::Asked,
     slots: Vec<Slot>,
@@ -1556,7 +1588,7 @@ impl Agent {
         hints: Hints,
         flags: u32,
         #[zbus(header)] hdr: Header<'_>,
-    ) -> Result<Secrets, Error> {
+    ) -> Result<Reply, Error> {
         self.owner.check(&hdr)?;
         let settings = connection
             .0
@@ -1575,7 +1607,10 @@ impl Agent {
             setting: setting_name,
         };
         let setting = key.setting.clone();
-        let out = self.answer(&hdr, settings, key, flags, &hints).await;
+        let out = match setting.as_str() {
+            vpn::SETTING => (self.vpn(&hdr, settings, key, flags, &hints).await).map(Reply::Vpn),
+            _ => (self.answer(&hdr, settings, key, flags, &hints).await).map(Reply::Key),
+        };
         let outcome = match &out {
             Ok(_) => "answered".to_owned(),
             Err(e) => format!("{e:?}"),
@@ -1822,6 +1857,7 @@ pub fn start(waker: repriseapp::Waker) -> Option<(Receiver<Msg>, Shared)> {
         turns: keyring::Turns::default(),
         flips: Flips::default(),
         answered: Answered::default(),
+        plugins: vpn::plugin::Plugins::default(),
         others: Some((bus, name.clone())),
         // SAFETY: getuid cannot fail and touches no memory of ours.
         user: reprisefs::sysinfo::account(unsafe { libc::getuid() }).map(|(login, _)| login),
@@ -1867,6 +1903,8 @@ pub fn unregister() {
         Err(e) => log::warn!("cannot unregister from NetworkManager: {e}"),
     }
 }
+
+mod vpn_secrets;
 
 #[cfg(test)]
 mod tests;
