@@ -6,8 +6,20 @@ netagent-title = Network Passwords
 ## Wi-Fi box
 netagent-wifi-title = Connect to { $network }
 netagent-wifi-intro = The network "{ $network }" needs a network key (also called a WPA key or passphrase).
-netagent-wifi-again = The key for "{ $network }" was not accepted. Type it again.
+netagent-wep-intro = The network "{ $network }" needs a WEP key.
+netagent-eap-intro = "{ $network }" needs your password to log on.
+# $secret is "password" for a password, else "key".
+netagent-wifi-again = { $secret ->
+    [password] The password for "{ $network }" was not accepted. Type it again.
+   *[key] The key for "{ $network }" was not accepted. Type it again.
+}
+netagent-wps = You can also press the WPS button on the router.
 netagent-key = Network &key:
+netagent-wep-key = &WEP key:
+netagent-password = &Password:
+netagent-show = &Show characters
+netagent-caps = Caps Lock is on.
+netagent-psk-rule = A WPA key is 8 to 63 characters, or 64 hexadecimal digits.
 netagent-connect = &Connect
 
 ## Balloon

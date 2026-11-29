@@ -346,8 +346,9 @@ hotspot-clients =
         [one] 1 device
        *[other] { NUMBER($count, useGrouping: "false") } devices
     })
-wifi-needs-agent = This network asks for its key each time it connects, and Reprise can't ask for it yet.
 vpn-needs-agent = This connection asks for its password or key each time it connects, and Reprise can't ask for it yet.
+wifi-password-needs-agent = This network asks for its password each time it connects, and Reprise can't ask for it yet.
+wifi-key-unasked = This network asks for its key each time it connects, and Reprise can't ask for it in this session yet.
 
 ## Failures reported by the NetworkManager side
 nm-no-active-connection = NetworkManager answered with no active connection.
@@ -357,6 +358,7 @@ nm-not-active = That connection is not active.
 nm-hotspot-not-running = The hotspot is not running.
 nm-no-vpn-plugin = No VPN plugin for NetworkManager is installed.
 nm-key-rejected = The key for { $name } was not accepted.
+nm-key-not-given = { $name } was not connected: no key was given.
 nm-no-saved-secret = { $name } asked for a password or key, and none is saved.
 nm-login-rejected = The server for { $name } did not accept the login.
 nm-not-found = { $name } could not be found.

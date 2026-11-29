@@ -3,11 +3,12 @@ use super::snapshot::{get_all, saved};
 use super::*;
 use zbus::Variant;
 
-/// A fresh Wi-Fi profile for `ssid`, secured by `key` when one was typed: `key_mgmt` for a
-/// passphrase, `wpa-eap` for an 802.1X login. A `hidden` network is probed for by name, as it
+/// A fresh Wi-Fi profile `uuid` for `ssid`, secured by `key` when one was typed: `key_mgmt` for
+/// a passphrase, `wpa-eap` for an 802.1X login. A `hidden` network is probed for by name, as it
 /// beacons none. With an `owner` it is that login's own profile (`settings.modify.own`), else
 /// system-wide.
 pub(super) fn wifi_settings<'a>(
+    uuid: &str,
     ssid: &Ssid,
     key: Option<&'a Key>,
     key_mgmt: &'static str,
@@ -17,6 +18,7 @@ pub(super) fn wifi_settings<'a>(
     let mut out: HashMap<String, HashMap<String, Variant<'a>>> = HashMap::new();
     let mut connection = HashMap::from([
         ("id".to_string(), Variant::from(ssid.to_string())),
+        ("uuid".to_string(), Variant::from(uuid.to_string())),
         ("type".to_string(), Variant::from("802-11-wireless")),
     ]);
     if let Some(owner) = owner {
@@ -275,24 +277,56 @@ pub(super) async fn connection_for(conn: &Connection, device: &str, ssid: &Ssid)
     client_profile(&saved(conn).await, &radio, ssid)
 }
 
-/// Write a new key into a saved connection. `GetSettings` omits secrets and `Update` replaces
-/// the whole profile, so the map sent back is everything else plus the key. A key the profile
-/// leaves to an agent is refused: saved it would land on disk, unsaved it can't connect.
+/// Write a new key into a saved connection; its uuid, and whether the profile leaves the key to
+/// an agent. `GetSettings` omits secrets and `Update` replaces the whole profile, so the map sent
+/// back is everything else plus the key. A key the profile leaves to an agent is not written:
+/// saved it would land on disk. A WPA or SAE key is then asked by the agent as the profile
+/// activates; an 802.1X login is refused, as no agent here asks for one.
 pub(super) async fn rekey(
     conn: &Connection,
     conn_path: &str,
     key: &Key,
     offered: &'static str,
-) -> Result<(), Failure> {
+) -> Result<(String, bool), Failure> {
     let p = proxy(conn, conn_path, CONNECTION_IFACE).await?;
     let reply = p.call_method("GetSettings", &()).await.map_err(clean)?;
     let current: HashMap<String, Props> = reply.body().deserialize().map_err(clean)?;
+    let uuid = uuid_of(&current);
     if agent_held(&current, key) {
-        return Err(wifi_needs_agent().into());
+        return match key {
+            Key::Psk(_) | Key::Sae(_) => Ok((uuid, true)),
+            Key::Enterprise(_) => Err(wifi_password_needs_agent().into()),
+        };
     }
     call_auth::<_, ()>(&p, "Update", &(rekeyed(current, key, offered),))
         .await
-        .map(|_| ())
+        .map(|_| (uuid, false))
+}
+
+/// `connection.uuid` of a profile's settings.
+pub(super) fn uuid_of(settings: &HashMap<String, Props>) -> String {
+    settings
+        .get("connection")
+        .map(|c| text(c, "uuid"))
+        .unwrap_or_default()
+}
+
+/// A fresh random (version 4) uuid for a new profile, so the agent can be told of it before
+/// NetworkManager has it.
+pub(super) fn new_uuid() -> Result<String, Failure> {
+    let mut b = [0u8; 16];
+    getrandom::fill(&mut b).map_err(|e| Failure::from(e.to_string()))?;
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
+    Ok(format!(
+        "{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..]
+    ))
 }
 
 /// `current` with `key` in place of its key. A passphrase keeps a PSK profile's own

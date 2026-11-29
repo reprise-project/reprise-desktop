@@ -1,15 +1,24 @@
-//! Which requests get a box, and the queue of those that do.
+//! Which requests get a box, the queue of those that do, and the connections this session's
+//! network program said it is starting.
 //!
 //! A request gets a box only when the user started the activation (USER_REQUESTED) and NetworkManager
-//! lets the agent ask (ALLOW_INTERACTION), and this session is unlocked, active and its seat's
-//! active session: a console in front of it. Every other request is answered at once, outside the
-//! queue. One box is open at a time; the rest wait in order. The session's state is checked again
-//! when a waiting request reaches the front, and an open box closes once that no longer holds: as
-//! UserCanceled when the session locks, so no other agent asks under the lock, else as NoSecrets,
-//! so the agent of the session now in front, or the next one, can ask.
+//! lets the agent ask (ALLOW_INTERACTION), and this session is unlocked and active. A request for a
+//! connection this session [`Expected`] boxes here, a seatless session's included; one nobody
+//! expected boxes only when this session is its seat's active session, a console in front of it.
+//! Every other request is answered at once, outside the queue. One box is open at a time; the rest
+//! wait in order. The session's state is checked again when a waiting request reaches the front,
+//! and an open box closes once that no longer holds: as UserCanceled when the session locks, so no
+//! other agent asks under the lock, else as NoSecrets, so the agent of the session now in front,
+//! or the next one, can ask.
+//!
+//! An expectation starts with the network program's `Expect`, lives while NetworkManager's active
+//! connection for it is activating, and ends when that leaves activating, or [`EXPECT_FOR`] after
+//! the `Expect` if NetworkManager never shows it activating. `Expect` takes none while no box
+//! could open here, and says so.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
+use std::time::{Duration, Instant};
 
 use reprise_network::rules;
 use zeroize::Zeroizing;
@@ -33,11 +42,19 @@ pub struct Key {
 pub struct Ask {
     pub id: Id,
     pub key: Key,
+    /// `connection.uuid`.
+    pub uuid: String,
     /// `connection.id`, which titles the box.
     pub network: String,
     pub secret: Secret,
     /// The last key was refused (REQUEST_NEW).
     pub again: bool,
+    /// WPS push-button pairing runs beside the request (WPS_PBC_ACTIVE).
+    pub wps: bool,
+    /// This session expected the connection when the request came.
+    pub expected: bool,
+    /// When the request came.
+    pub at: Instant,
 }
 
 /// The reply a request gets.
@@ -82,6 +99,8 @@ pub enum Refusal {
     Locked,
     Inactive,
     NotInFront,
+    /// Another session's agent expects the connection.
+    ExpectedElsewhere,
     QueueFull,
 }
 
@@ -95,6 +114,7 @@ impl fmt::Display for Refusal {
             Refusal::Locked => "the session is locked",
             Refusal::Inactive => "the session is not active",
             Refusal::NotInFront => "the session is not its seat's active session",
+            Refusal::ExpectedElsewhere => "another session started the connection",
             Refusal::QueueFull => "too many requests waiting",
         })
     }
@@ -121,13 +141,13 @@ pub struct Facts {
 }
 
 impl Facts {
-    /// Whether a box may open in this session.
-    pub fn allow(&self) -> Result<(), Refusal> {
+    /// Whether a box may open in this session for a request it `expected` or not.
+    pub fn allow(&self, expected: bool) -> Result<(), Refusal> {
         if self.locked {
             Err(Refusal::Locked)
         } else if !self.active {
             Err(Refusal::Inactive)
-        } else if !self.in_front {
+        } else if !self.in_front && !expected {
             Err(Refusal::NotInFront)
         } else {
             Ok(())
@@ -156,7 +176,7 @@ impl Requests {
     /// Takes `ask`. A request for the same key ends the older one, open or waiting.
     pub fn get(&mut self, ask: Ask) -> Replies {
         let mut out = self.withdraw(&ask.key);
-        if let Err(r) = self.allow() {
+        if let Err(r) = self.allow(&ask) {
             out.push((ask.id, Answer::NoSecrets(r)));
         } else if self.open.is_some() && self.queue.len() >= QUEUE_MAX {
             out.push((ask.id, Answer::NoSecrets(Refusal::QueueFull)));
@@ -178,7 +198,7 @@ impl Requests {
     pub fn session(&mut self, facts: Option<Facts>) -> Replies {
         self.facts = facts;
         let mut out = Vec::new();
-        if let Err(r) = self.allow()
+        if let Some(Err(r)) = self.open.as_ref().map(|a| self.allow(a))
             && let Some(a) = self.open.take()
         {
             let answer = match r {
@@ -216,8 +236,8 @@ impl Requests {
         self.advance()
     }
 
-    fn allow(&self) -> Result<(), Refusal> {
-        self.facts.ok_or(Refusal::NoSession)?.allow()
+    fn allow(&self, ask: &Ask) -> Result<(), Refusal> {
+        self.facts.ok_or(Refusal::NoSession)?.allow(ask.expected)
     }
 
     fn withdraw(&mut self, key: &Key) -> Replies {
@@ -245,12 +265,127 @@ impl Requests {
         while self.open.is_none()
             && let Some(a) = self.queue.pop_front()
         {
-            match self.allow() {
+            match self.allow(&a) {
                 Ok(()) => self.open = Some(a),
                 Err(r) => out.push((a.id, Answer::NoSecrets(r))),
             }
         }
         out
+    }
+}
+
+/// How long an expectation waits for NetworkManager to show its connection activating, counted
+/// from the `Expect`; once seen activating, from each read and request for it.
+pub const EXPECT_FOR: Duration = Duration::from_secs(120);
+/// How soon after its request an expected box must open to take the focus. A box that opens at
+/// once does so within milliseconds; one that waited behind another box waited for a person to
+/// read and answer it, which takes longer, and its focus would land mid-typing.
+pub const TAG_WITHIN: Duration = Duration::from_secs(5);
+/// The most connections expected at once; past it the stalest is forgotten.
+pub const EXPECTED_MAX: usize = 32;
+/// The longest uuid an `Expect` takes: NetworkManager's are 36 bytes.
+pub const UUID_MAX: usize = 64;
+
+#[derive(Clone, Copy, Debug)]
+struct Expectation {
+    until: Instant,
+    /// NetworkManager has shown the connection activating since the `Expect`.
+    activating: bool,
+}
+
+/// The connections this session's network program is starting, by uuid, and logind's latest
+/// state of the session.
+#[derive(Debug, Default)]
+pub struct Expected {
+    set: HashMap<String, Expectation>,
+    pub facts: Option<Facts>,
+    /// The last read of NetworkManager's active connections failed, so an activation may have
+    /// ended unseen.
+    unconfirmed: bool,
+}
+
+impl Expected {
+    /// Whether a box for an expected request may open in this session now.
+    pub fn may_box(&self) -> bool {
+        self.facts.is_some_and(|f| f.allow(true).is_ok())
+    }
+
+    /// Whether `ask`'s box takes the focus as it opens at `now`: its connection is still
+    /// expected, the last read of NetworkManager's active connections succeeded, and the request
+    /// came within [`TAG_WITHIN`].
+    pub fn tags(&self, ask: &Ask, now: Instant) -> bool {
+        ask.expected
+            && !self.unconfirmed
+            && self.expects(&ask.uuid, now)
+            && now.saturating_duration_since(ask.at) <= TAG_WITHIN
+    }
+
+    /// The network program is about to activate `uuid`.
+    pub fn expect(&mut self, uuid: &str, now: Instant) {
+        self.prune(now);
+        if !self.set.contains_key(uuid) && self.set.len() >= EXPECTED_MAX {
+            let stalest = self
+                .set
+                .iter()
+                .min_by_key(|(_, e)| e.until)
+                .map(|(u, _)| u.clone());
+            stalest.map(|u| self.set.remove(&u));
+        }
+        let e = Expectation {
+            until: now + EXPECT_FOR,
+            activating: false,
+        };
+        self.set.insert(uuid.to_owned(), e);
+    }
+
+    /// Whether `uuid` is expected.
+    pub fn expects(&self, uuid: &str, now: Instant) -> bool {
+        self.set.get(uuid).is_some_and(|e| now <= e.until)
+    }
+
+    /// A request for `uuid` came: whether it is expected. One seen activating starts its time
+    /// again; one never seen keeps the time from its `Expect`.
+    pub fn request(&mut self, uuid: &str, now: Instant) -> bool {
+        self.prune(now);
+        match self.set.get_mut(uuid) {
+            Some(e) => {
+                if e.activating {
+                    e.until = e.until.max(now + EXPECT_FOR);
+                }
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The uuids to read NetworkManager's active connections for.
+    pub fn uuids(&self) -> Vec<String> {
+        self.set.keys().cloned().collect()
+    }
+
+    /// NetworkManager's active connections, read at `now`: the uuids of those activating. An
+    /// expectation seen activating before ends once its connection no longer is.
+    pub fn read(&mut self, activating: &HashSet<String>, now: Instant) {
+        self.unconfirmed = false;
+        self.set.retain(|uuid, e| {
+            if activating.contains(uuid) {
+                e.activating = true;
+                e.until = e.until.max(now + EXPECT_FOR);
+                true
+            } else {
+                !e.activating && now <= e.until
+            }
+        });
+    }
+
+    /// A read of NetworkManager's active connections failed: no box takes the focus until one
+    /// succeeds. The expectations stay for routing.
+    pub fn read_failed(&mut self) {
+        self.unconfirmed = true;
+    }
+
+    fn prune(&mut self, now: Instant) {
+        self.set.retain(|_, e| now <= e.until);
     }
 }
 
@@ -269,9 +404,20 @@ mod tests {
         Ask {
             id,
             key: key(path),
+            uuid: format!("u-{id}"),
             network: format!("net{id}"),
             secret: Secret::Psk,
             again: false,
+            wps: false,
+            expected: false,
+            at: Instant::now(),
+        }
+    }
+
+    fn expected(id: Id, path: &str) -> Ask {
+        Ask {
+            expected: true,
+            ..ask(id, path)
         }
     }
 
@@ -314,23 +460,30 @@ mod tests {
     #[test]
     fn a_box_needs_an_unlocked_active_session_in_front_of_its_seat() {
         let front = FRONT;
-        assert_eq!(front.allow(), Ok(()));
+        assert_eq!(front.allow(false), Ok(()));
         let locked = Facts {
             locked: true,
             ..front
         };
-        assert_eq!(locked.allow(), Err(Refusal::Locked));
+        assert_eq!(locked.allow(false), Err(Refusal::Locked));
+        assert_eq!(locked.allow(true), Err(Refusal::Locked));
         let inactive = Facts {
             active: false,
             in_front: false,
             ..front
         };
-        assert_eq!(inactive.allow(), Err(Refusal::Inactive));
+        assert_eq!(inactive.allow(false), Err(Refusal::Inactive));
+        assert_eq!(inactive.allow(true), Err(Refusal::Inactive));
         let seatless = Facts {
             in_front: false,
             ..front
         };
-        assert_eq!(seatless.allow(), Err(Refusal::NotInFront));
+        assert_eq!(seatless.allow(false), Err(Refusal::NotInFront));
+        assert_eq!(
+            seatless.allow(true),
+            Ok(()),
+            "a connection the session started"
+        );
     }
 
     #[test]
@@ -521,5 +674,189 @@ mod tests {
         r.get(ask(2, "/b"));
         assert!(r.session(Some(FRONT)).is_empty());
         assert_eq!(ids(&r), (Some(1), vec![2]));
+    }
+
+    #[test]
+    fn a_seatless_session_boxes_only_what_it_expected() {
+        let mut r = Requests::default();
+        let seatless = Facts {
+            in_front: false,
+            ..FRONT
+        };
+        r.session(Some(seatless));
+        assert_eq!(
+            r.get(ask(1, "/a")),
+            [(1, Answer::NoSecrets(Refusal::NotInFront))]
+        );
+        assert!(r.get(expected(2, "/b")).is_empty());
+        assert_eq!(ids(&r), (Some(2), vec![]));
+        assert!(
+            r.session(Some(seatless)).is_empty(),
+            "an expected box stays up behind no seat"
+        );
+        let locked = Facts {
+            locked: true,
+            ..seatless
+        };
+        assert_eq!(r.session(Some(locked)), [(2, Answer::UserCanceled)]);
+    }
+
+    #[test]
+    fn leaving_the_front_keeps_an_expected_box_and_hands_on_the_rest() {
+        let mut r = requests();
+        r.get(expected(1, "/a"));
+        r.get(ask(2, "/b"));
+        let behind = Facts {
+            in_front: false,
+            ..FRONT
+        };
+        assert!(r.session(Some(behind)).is_empty());
+        assert_eq!(
+            r.answered(Answer::UserCanceled),
+            [
+                (1, Answer::UserCanceled),
+                (2, Answer::NoSecrets(Refusal::NotInFront))
+            ]
+        );
+    }
+
+    fn at(base: Instant, secs: u64) -> Instant {
+        base + Duration::from_secs(secs)
+    }
+
+    #[test]
+    fn an_expectation_unseen_by_networkmanager_lasts_its_time_from_the_expect() {
+        let t = Instant::now();
+        let mut e = Expected::default();
+        assert!(!e.expects("u", t));
+        e.expect("u", t);
+        assert!(e.expects("u", at(t, 119)));
+        assert!(
+            e.request("u", at(t, 100)),
+            "a request in its time is expected"
+        );
+        assert!(!e.expects("u", at(t, 121)), "and does not renew it");
+        assert!(!e.request("u", at(t, 121)), "gone once its time passed");
+        assert!(e.uuids().is_empty());
+        assert!(!e.request("other", t), "a request expects nothing itself");
+    }
+
+    #[test]
+    fn a_request_renews_an_expectation_seen_activating() {
+        let t = Instant::now();
+        let mut e = Expected::default();
+        e.expect("u", t);
+        e.read(&HashSet::from(["u".to_owned()]), at(t, 1));
+        assert!(e.request("u", at(t, 100)));
+        assert!(e.expects("u", at(t, 219)), "120 s from the request");
+    }
+
+    #[test]
+    fn a_box_takes_the_focus_only_when_it_opens_soon_after_an_expected_request() {
+        let t = Instant::now();
+        let mut e = Expected::default();
+        e.expect("u-1", t);
+        let ask = Ask {
+            at: t,
+            ..expected(1, "/a")
+        };
+        assert!(e.tags(&ask, at(t, 5)));
+        assert!(!e.tags(&ask, at(t, 6)), "it waited behind another box");
+        let untagged = Ask {
+            expected: false,
+            ..ask.clone()
+        };
+        assert!(!e.tags(&untagged, t), "nobody expected the request");
+        e.read(&HashSet::from(["u-1".to_owned()]), t);
+        e.read(&HashSet::new(), at(t, 1));
+        assert!(
+            !e.tags(&ask, at(t, 1)),
+            "its connection is no longer expected"
+        );
+    }
+
+    #[test]
+    fn after_a_failed_read_no_box_takes_the_focus_until_a_read_succeeds() {
+        let t = Instant::now();
+        let mut e = Expected::default();
+        e.expect("u-1", t);
+        e.read(&HashSet::from(["u-1".to_owned()]), t);
+        let ask = Ask {
+            at: t,
+            ..expected(1, "/a")
+        };
+        e.read_failed();
+        assert!(e.expects("u-1", t), "still routed here");
+        assert!(!e.tags(&ask, t), "its activation may have ended unseen");
+        e.read(&HashSet::from(["u-1".to_owned()]), t);
+        assert!(e.tags(&ask, t));
+    }
+
+    #[test]
+    fn an_expected_box_may_open_only_in_an_unlocked_active_session() {
+        let mut e = Expected::default();
+        assert!(!e.may_box(), "before logind gives the state");
+        e.facts = Some(Facts {
+            in_front: false,
+            ..FRONT
+        });
+        assert!(e.may_box(), "a session behind no seat");
+        for facts in [
+            Facts {
+                active: false,
+                ..FRONT
+            },
+            Facts {
+                locked: true,
+                ..FRONT
+            },
+        ] {
+            e.facts = Some(facts);
+            assert!(!e.may_box(), "{facts:?}");
+        }
+    }
+
+    #[test]
+    fn an_expectation_lives_while_its_connection_activates_and_ends_after() {
+        let t = Instant::now();
+        let mut e = Expected::default();
+        e.expect("u", t);
+        let activating = HashSet::from(["u".to_owned()]);
+        e.read(&HashSet::new(), at(t, 1));
+        assert!(e.expects("u", at(t, 1)), "not yet shown activating");
+        e.read(&activating, at(t, 100));
+        assert!(e.expects("u", at(t, 210)), "activating renews its time");
+        e.read(&HashSet::new(), at(t, 101));
+        assert!(
+            !e.expects("u", at(t, 101)),
+            "activated: a reauth after it is no longer expected"
+        );
+    }
+
+    #[test]
+    fn a_new_expect_waits_for_its_own_activation() {
+        let t = Instant::now();
+        let mut e = Expected::default();
+        e.expect("u", t);
+        e.read(&HashSet::from(["u".to_owned()]), t);
+        e.expect("u", at(t, 5));
+        e.read(&HashSet::new(), at(t, 6));
+        assert!(
+            e.expects("u", at(t, 6)),
+            "the old activation's end is not the new one's"
+        );
+    }
+
+    #[test]
+    fn past_the_cap_the_stalest_expectation_is_forgotten() {
+        let t = Instant::now();
+        let mut e = Expected::default();
+        for i in 0..EXPECTED_MAX as u64 {
+            e.expect(&format!("u{i}"), at(t, i));
+        }
+        e.expect("late", at(t, 50));
+        assert_eq!(e.uuids().len(), EXPECTED_MAX);
+        assert!(!e.expects("u0", at(t, 50)));
+        assert!(e.expects("u1", at(t, 50)) && e.expects("late", at(t, 50)));
     }
 }

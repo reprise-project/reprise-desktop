@@ -1,10 +1,12 @@
-//! The box that asks for a Wi-Fi network's key: the icon and the intro, the Network key field,
-//! Connect, greyed until NetworkManager would take the key, and Cancel.
+//! The box that asks for a Wi-Fi network's key or password: the icon and the intro (with the WPS
+//! line while push-button pairing runs), the secret's field, Show characters, a status line for
+//! Caps Lock and the WPA key rule, Connect, greyed until NetworkManager would take the secret, and
+//! Cancel.
 
 use std::cell::Cell;
 
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
-use reprisekit::controls::form::{self, Control, Form, Item};
+use reprisekit::controls::form::{self, CHECK, Control, Form, Item};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::textedit::{Limit, TextEdit};
 use reprisekit::{kit_tr, tr};
@@ -31,15 +33,20 @@ const FIELD_W: i32 = CLIENT_W - MARGIN - FIELD_X;
 const FIELD_H: i32 = 20;
 /// A 13 px label centred in its field.
 const LABEL_DY: i32 = 4;
-const BUTTONS_GAP: i32 = 20;
+const CHECK_GAP: i32 = 7;
+const STATUS_GAP: i32 = 8;
+/// The status line holds Caps Lock's notice and the key rule.
+const STATUS_LINES: i32 = 2;
+const BUTTONS_GAP: i32 = 8;
 const CANCEL_X: i32 = CLIENT_W - MARGIN - BUTTON_W;
 const CONNECT_X: i32 = CANCEL_X - BUTTON_GAP - BUTTON_W;
 
-/// The longest key the field takes, in bytes: a WPA key is at most 64, a password at most 1024.
+/// The longest secret the field takes, in bytes: a WPA or WEP key is at most 64, a password at
+/// most 1024.
 fn key_max(secret: Secret) -> usize {
     match secret {
-        Secret::Psk => 64,
-        Secret::Sae => 1024,
+        Secret::Psk | Secret::Wep { .. } => 64,
+        Secret::Sae | Secret::Leap => 1024,
     }
 }
 
@@ -47,12 +54,30 @@ pub fn title(network: &str) -> String {
     tr!("netagent-wifi-title", network = network)
 }
 
-/// The intro for `network`; `again` when the last key was refused.
-pub fn intro(network: &str, again: bool) -> String {
-    if again {
-        tr!("netagent-wifi-again", network = network)
-    } else {
-        tr!("netagent-wifi-intro", network = network)
+/// The intro for `network`'s `secret`; `again` when the last one was refused.
+pub fn intro(network: &str, secret: Secret, again: bool) -> String {
+    let what = match secret {
+        Secret::Leap => "password",
+        _ => "key",
+    };
+    match (again, secret) {
+        (true, _) => tr!("netagent-wifi-again", network = network, secret = what),
+        (false, Secret::Psk | Secret::Sae) => tr!("netagent-wifi-intro", network = network),
+        (false, Secret::Wep { .. }) => tr!("netagent-wep-intro", network = network),
+        (false, Secret::Leap) => tr!("netagent-eap-intro", network = network),
+    }
+}
+
+/// The intro's last paragraph while WPS push-button pairing runs.
+pub fn wps() -> String {
+    tr!("netagent-wps")
+}
+
+fn label(secret: Secret) -> String {
+    match secret {
+        Secret::Psk | Secret::Sae => tr!("netagent-key"),
+        Secret::Wep { .. } => tr!("netagent-wep-key"),
+        Secret::Leap => tr!("netagent-password"),
     }
 }
 
@@ -80,15 +105,18 @@ pub struct WifiBox {
     pub size: (i32, i32),
     pub title: String,
     secret: Secret,
+    caps_lock: bool,
 }
 
 impl WifiBox {
-    /// `intro` is [`intro`] already wrapped to [`INTRO_W`].
+    /// `intro` is [`intro`], and [`wps`] after it, already wrapped to [`INTRO_W`].
     pub fn new(title: String, intro: &[String], icon: Option<Canvas>, secret: Secret) -> WifiBox {
         let refs: Vec<&str> = intro.iter().map(|s| s.as_str()).collect();
         let intro_h = LINE_H * refs.len() as i32;
         let row_y = ROW_Y.max(INTRO_Y + intro_h + ROW_GAP);
-        let btn_y = row_y + FIELD_H + BUTTONS_GAP;
+        let check_y = row_y + FIELD_H + CHECK_GAP;
+        let status_y = check_y + CHECK + STATUS_GAP;
+        let btn_y = status_y + STATUS_LINES * LINE_H + BUTTONS_GAP;
         let mut edit = TextEdit::secret();
         edit.set_limit(Limit::Bytes(key_max(secret)));
         let items = vec![
@@ -97,7 +125,7 @@ impl WifiBox {
             Item::label(
                 "key_l",
                 Rect::new(TEXT_X, row_y + LABEL_DY, LABEL_W, LINE_H),
-                &tr!("netagent-key"),
+                &label(secret),
             ),
             Item::new(
                 "key",
@@ -108,6 +136,13 @@ impl WifiBox {
                     enabled: true,
                 },
             ),
+            Item::check("show", FIELD_X, check_y, &tr!("netagent-show")),
+            Item::lines(
+                "status",
+                Rect::new(TEXT_X, status_y, INTRO_W, STATUS_LINES * LINE_H),
+                &[],
+            )
+            .live(),
             Item::button(
                 "connect",
                 Rect::new(CONNECT_X, btn_y, BUTTON_W, BUTTON_H),
@@ -130,14 +165,20 @@ impl WifiBox {
             size: (CLIENT_W, btn_y + BUTTON_H + MARGIN),
             title,
             secret,
+            caps_lock: false,
         }
     }
 
     /// A key or a click the host has already given the form, as an `Outcome`.
     pub fn event(&mut self, ev: form::Event) -> Outcome {
         match ev {
+            form::Event::Changed("show") => {
+                let shown = self.form.checked("show") == Some(true);
+                self.form.set_shown("key", shown);
+                Outcome::Redraw
+            }
             form::Event::Changed(_) => {
-                self.sync_connect();
+                self.sync();
                 Outcome::Redraw
             }
             form::Event::Pressed("connect") | form::Event::Default => {
@@ -154,6 +195,21 @@ impl WifiBox {
         }
     }
 
+    /// Caps Lock's state, read as the box draws.
+    pub fn set_caps_lock(&mut self, on: bool) {
+        if self.caps_lock != on {
+            self.caps_lock = on;
+            self.sync();
+        }
+    }
+
+    fn edit(&mut self) -> Option<&mut TextEdit> {
+        match self.form.item_mut("key").map(|i| &mut i.control) {
+            Some(Control::Edit { edit, .. }) => Some(edit),
+            _ => None,
+        }
+    }
+
     fn key(&self) -> &str {
         self.form.edit_text("key")
     }
@@ -162,7 +218,8 @@ impl WifiBox {
         self.secret.valid(self.key())
     }
 
-    fn sync_connect(&mut self) {
+    /// Connect and the status line, after the key or Caps Lock changed.
+    fn sync(&mut self) {
         let valid = self.valid();
         let focused = self.form.focus() == self.form.index_of("connect");
         self.form.set_enabled("connect", valid);
@@ -170,15 +227,23 @@ impl WifiBox {
         if focused && !valid {
             self.form.focus_id("key");
         }
+        let rule = self.secret == Secret::Psk && !valid && !self.key().is_empty();
+        let lines: Vec<String> = [
+            self.caps_lock.then(|| tr!("netagent-caps")),
+            rule.then(|| tr!("netagent-psk-rule")),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        self.form.set_lines("status", &lines);
     }
 
     /// Wipes the key field in place.
     pub fn wipe(&mut self) {
-        if let Some(Control::Edit { edit, .. }) = self.form.item_mut("key").map(|i| &mut i.control)
-        {
+        if let Some(edit) = self.edit() {
             edit.wipe();
         }
-        self.sync_connect();
+        self.sync();
     }
 }
 
@@ -198,9 +263,21 @@ mod tests {
     /// Characters that fit [`INTRO_W`] in the test font, for wrapping without a renderer.
     const INTRO_COLS: usize = 52;
 
+    const WEP: Secret = Secret::Wep {
+        index: 0,
+        kind: crate::need::WepKind::Key,
+    };
+
     fn wifi_box(network: &str, again: bool, secret: Secret) -> WifiBox {
-        let lines = reprisekit::text::wrap_chars(&intro(network, again), INTRO_COLS);
+        let lines = reprisekit::text::wrap_chars(&intro(network, secret, again), INTRO_COLS);
         WifiBox::new(title(network), &lines, None, secret)
+    }
+
+    fn status(b: &WifiBox) -> Vec<String> {
+        match b.form.item("status").map(|i| &i.control) {
+            Some(Control::Lines(l)) => l.clone(),
+            _ => panic!("the status is lines"),
+        }
     }
 
     fn type_into(b: &mut WifiBox, s: &str) -> Outcome {
@@ -227,11 +304,86 @@ mod tests {
     #[test]
     fn the_box_is_titled_and_introduced_by_the_connection_name() {
         assert_eq!(title("Home"), "Connect to Home");
-        assert!(intro("Home", false).starts_with("The network \"Home\" needs a network key"));
+        let psk = intro("Home", Secret::Psk, false);
+        assert!(psk.starts_with("The network \"Home\" needs a network key"));
         assert_eq!(
-            intro("Home", true),
+            intro("Home", Secret::Psk, true),
             "The key for \"Home\" was not accepted. Type it again."
         );
+        assert_eq!(
+            intro("Home", WEP, false),
+            "The network \"Home\" needs a WEP key."
+        );
+        assert_eq!(
+            intro("Home", Secret::Leap, true),
+            "The password for \"Home\" was not accepted. Type it again."
+        );
+    }
+
+    #[test]
+    fn each_secret_has_its_own_label_and_rule() {
+        let label_of = |b: &WifiBox| match &b.form.item("key_l").unwrap().control {
+            Control::Label { text, .. } => text.clone(),
+            _ => panic!("a label"),
+        };
+        let mut b = wifi_box("Lab", false, WEP);
+        assert_eq!(label_of(&b), "&WEP key:");
+        type_into(&mut b, "abcd");
+        assert!(!connect_enabled(&b));
+        type_into(&mut b, "e");
+        assert!(connect_enabled(&b), "five characters are a WEP key");
+        let Outcome::Connect(key) = b.event(form::Event::Default) else {
+            panic!("Enter connects");
+        };
+        assert_eq!(key.as_str(), "abcde");
+        let mut b = wifi_box("Lab", false, Secret::Leap);
+        assert_eq!(label_of(&b), "&Password:");
+        type_into(&mut b, "x");
+        assert!(connect_enabled(&b), "any password");
+        assert!(status(&b).is_empty(), "no key rule for a password");
+    }
+
+    #[test]
+    fn show_characters_unmasks_the_field_and_it_stays_secret() {
+        let mut b = wifi_box("Home", false, Secret::Psk);
+        type_into(&mut b, "hunter22");
+        let edit = |b: &WifiBox| match &b.form.item("key").unwrap().control {
+            Control::Edit { edit, .. } => edit.clone(),
+            _ => panic!("an edit"),
+        };
+        assert!(edit(&b).is_masked());
+        b.form.focus_id("show");
+        let ev = b.form.key(form::Key::Space);
+        assert!(matches!(b.event(ev), Outcome::Redraw));
+        assert!(
+            edit(&b).is_secret() && !edit(&b).is_masked(),
+            "shown, still secret"
+        );
+        let ev = b.form.key(form::Key::Space);
+        b.event(ev);
+        assert!(edit(&b).is_masked(), "unchecked, bullets again");
+    }
+
+    #[test]
+    fn the_status_line_says_caps_lock_and_the_wpa_key_rule() {
+        let mut b = wifi_box("Home", false, Secret::Psk);
+        assert!(status(&b).is_empty());
+        type_into(&mut b, "short");
+        let rule = "A WPA key is 8 to 63 characters, or 64 hexadecimal digits.";
+        assert_eq!(status(&b), [rule]);
+        b.set_caps_lock(true);
+        assert_eq!(status(&b), ["Caps Lock is on.", rule]);
+        type_into(&mut b, "er!!");
+        assert_eq!(
+            status(&b),
+            ["Caps Lock is on."],
+            "a valid key needs no rule"
+        );
+        b.set_caps_lock(false);
+        assert!(status(&b).is_empty());
+        let mut b = wifi_box("Home", false, Secret::Sae);
+        type_into(&mut b, "x");
+        assert!(status(&b).is_empty(), "an SAE password has no rule");
     }
 
     #[test]
@@ -248,9 +400,16 @@ mod tests {
         assert!(key.y >= ICON.bottom(), "the field clears the icon");
         assert!(rect(&b, "key_l").right() < key.x);
         assert_eq!(key.right(), w - MARGIN);
+        let show = rect(&b, "show");
+        assert!(
+            show.y > key.bottom() && show.x == key.x,
+            "Show sits under the field"
+        );
+        let status = rect(&b, "status");
+        assert!(status.y > show.bottom());
         for id in ["connect", "cancel"] {
             let r = rect(&b, id);
-            assert!(r.y > key.bottom());
+            assert!(r.y > status.bottom());
             assert_eq!(r.bottom(), h - MARGIN, "{id}");
         }
         assert_eq!(rect(&b, "cancel").right(), w - MARGIN);
@@ -309,29 +468,92 @@ mod tests {
     #[test]
     fn the_box_fits_its_text() {
         let over = reprisekit::interfaces::form_overflows(|_, theme, text| {
-            [false, true]
-                .map(|again| {
-                    let px = theme.fonts.size_px;
-                    let w = theme.paint().text.len(INTRO_W);
-                    let lines = reprisekit::text::wrap(text, &intro("Home", again), w, px);
-                    let b = WifiBox::new(title("Home"), &lines, None, Secret::Psk);
-                    (format!("again {again}"), b.form.clone())
-                })
-                .into()
+            let px = theme.fonts.size_px;
+            let w = theme.paint().text.len(INTRO_W);
+            let mut out = Vec::new();
+            for secret in [Secret::Psk, WEP, Secret::Leap] {
+                for again in [false, true] {
+                    let mut lines =
+                        reprisekit::text::wrap(text, &intro("Home", secret, again), w, px);
+                    lines.extend(reprisekit::text::wrap(text, &wps(), w, px));
+                    let mut b = WifiBox::new(title("Home"), &lines, None, secret);
+                    type_into(&mut b, "short");
+                    b.set_caps_lock(true);
+                    out.push((format!("{secret:?} again {again}"), b.form.clone()));
+                }
+            }
+            out
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
 
-    /// The box empty, typed into and after a refused key, in Classic, Blue and Glass at scale 1
-    /// and 2.
+    /// One state of the box: its secret, whether the last was refused, WPS, what is typed, Show
+    /// and Caps Lock.
+    struct State {
+        name: &'static str,
+        secret: Secret,
+        again: bool,
+        wps: bool,
+        typed: &'static str,
+        show: bool,
+        caps: bool,
+    }
+
+    const EMPTY: State = State {
+        name: "empty",
+        secret: Secret::Psk,
+        again: false,
+        wps: false,
+        typed: "",
+        show: false,
+        caps: false,
+    };
+
+    /// The box empty, typed into, shown, after a refused key, with WPS, Caps Lock and a short key,
+    /// and asking a WEP key and a LEAP password, in Classic, Blue and Glass at scale 1 and 2.
     fn drawn() -> Vec<(String, Canvas)> {
         let mut out = Vec::new();
-        let states: [(&str, bool, &str); 3] = [
-            ("empty", false, ""),
-            ("typed", false, "hunter22"),
-            ("refused", true, ""),
+        let states = [
+            EMPTY,
+            State {
+                name: "typed",
+                typed: "hunter22",
+                ..EMPTY
+            },
+            State {
+                name: "shown",
+                typed: "hunter22",
+                show: true,
+                ..EMPTY
+            },
+            State {
+                name: "refused",
+                again: true,
+                ..EMPTY
+            },
+            State {
+                name: "wps",
+                wps: true,
+                ..EMPTY
+            },
+            State {
+                name: "caps",
+                typed: "short",
+                caps: true,
+                ..EMPTY
+            },
+            State {
+                name: "wep",
+                secret: WEP,
+                ..EMPTY
+            },
+            State {
+                name: "leap",
+                secret: Secret::Leap,
+                ..EMPTY
+            },
         ];
-        for (state, again, typed) in states {
+        for st in states {
             for (look, i) in [
                 ("Classic", Interface::Classic),
                 ("Blue", Interface::Blue),
@@ -343,15 +565,26 @@ mod tests {
                 };
                 let text = TextRenderer::load(&theme.fonts);
                 let px = theme.fonts.size_px;
-                let lines = reprisekit::text::wrap(&text, &intro("Home", again), INTRO_W, px);
-                let mut b = WifiBox::new(title("Home"), &lines, None, Secret::Psk);
-                type_into(&mut b, typed);
+                let wrap = |s: &str| reprisekit::text::wrap(&text, s, INTRO_W, px);
+                let mut lines = wrap(&intro("Home", st.secret, st.again));
+                if st.wps {
+                    lines.extend(wrap(&wps()));
+                }
+                let mut b = WifiBox::new(title("Home"), &lines, None, st.secret);
+                type_into(&mut b, st.typed);
+                if st.show {
+                    b.form.focus_id("show");
+                    let ev = b.form.key(form::Key::Space);
+                    b.event(ev);
+                    b.form.focus_id("key");
+                }
+                b.set_caps_lock(st.caps);
                 for s in [1, 2] {
                     let (w, h) = b.size;
                     let mut c = Canvas::with_scale(w as u32, h as u32, s);
                     c.fill_rect(c.bounds(), theme.colors.button_face);
                     form::draw(&mut c, &text, &theme.paint(), &b.form, true, px);
-                    out.push((format!("{state} {look} {s}"), c));
+                    out.push((format!("{} {look} {s}", st.name), c));
                 }
             }
         }

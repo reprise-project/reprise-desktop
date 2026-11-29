@@ -63,8 +63,6 @@ pub enum Outcome {
         security: nm::Security,
         needs_key: bool,
     },
-    /// A saved network whose key a secret agent keeps: Reprise can't join it.
-    NeedsAgent,
     /// The last row: join a network that is in no scan.
     Hidden,
     Disconnect,
@@ -387,14 +385,13 @@ impl Chooser {
         if row.security == nm::Security::Wep {
             return Outcome::None;
         }
-        if row.known && row.keyless {
-            return Outcome::NeedsAgent;
-        }
+        // A profile whose key a secret agent keeps joins as it is: the agent asks.
         Outcome::Connect {
             ap: row.ap.clone(),
             ssid: row.ssid.clone(),
             security: row.security,
             needs_key: row.security != nm::Security::Open
+                && !row.keyless
                 && (!row.known || self.refused.contains(&row.ssid)),
         }
     }
@@ -872,9 +869,10 @@ mod tests {
     }
 
     /// A profile another desktop's applet made keeps its key in that desktop's wallet; a key typed
-    /// here would be saved into the profile, so the row asks for none.
+    /// here would be saved into the profile, so the row joins without asking and the secret agent
+    /// asks, even after a refusal.
     #[test]
-    fn a_saved_network_whose_key_an_agent_keeps_asks_for_none() {
+    fn a_saved_network_whose_key_an_agent_keeps_joins_and_asks_for_none() {
         let ctx = ctx();
         let mut d = device();
         d.wifi = Some(nm::Wifi {
@@ -887,9 +885,18 @@ mod tests {
             }],
         });
         let mut c = Chooser::new(&d, TextUnits::ONE);
+        c.refused.insert("Office".into());
         let (x, y) = slot_point(&ctx, &c, 0);
         c.press(one(x, y), BTN_LEFT, &ctx);
-        assert_eq!(c.press(two(x, y), BTN_LEFT, &ctx), Outcome::NeedsAgent);
+        assert_eq!(
+            c.press(two(x, y), BTN_LEFT, &ctx),
+            Outcome::Connect {
+                ap: "/ap/6".into(),
+                ssid: "Office".into(),
+                security: nm::Security::Psk,
+                needs_key: false,
+            }
+        );
     }
 
     /// At 200% the window, its pane, list, rows and button grow with the text: the third grown

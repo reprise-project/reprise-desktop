@@ -3,7 +3,9 @@
 use super::call::{Failure, activate, call_auth, clean, opath, proxy};
 use super::follow::{Joining, follow};
 use super::snapshot::{get_all, object, saved};
-use super::wifi::{ap_key_mgmt, connection_for, new_profile_owner, rekey, wifi_settings};
+use super::wifi::{
+    ap_key_mgmt, connection_for, new_profile_owner, new_uuid, rekey, uuid_of, wifi_settings,
+};
 use super::*;
 use reprisekit::tr;
 use zbus::Variant;
@@ -77,8 +79,11 @@ pub(super) async fn command(
     match cmd {
         Cmd::LoadVpn(conn_path) => load_vpn(conn, conn_path).await.map(|e| Some(NmMsg::Vpn(e))),
         Cmd::Connect { device, ssid, .. } => {
-            let active = join_wifi(conn, cmd).await?;
-            let joining = Joining::Wifi(ssid.clone());
+            let (active, asked) = join_wifi(conn, cmd).await?;
+            let joining = Joining::Wifi {
+                ssid: ssid.clone(),
+                asked,
+            };
             follow(conn, active, Some(device.clone()), joining, wakes.clone());
             Ok(None)
         }
@@ -92,8 +97,9 @@ pub(super) async fn command(
     }
 }
 
-/// A [`Cmd::Connect`]: the active connection's path once NetworkManager took it.
-pub(super) async fn join_wifi(conn: &Connection, cmd: &Cmd) -> Result<String, Failure> {
+/// A [`Cmd::Connect`]: the active connection's path once NetworkManager took it, and whether
+/// the key is the secret agent's to ask.
+pub(super) async fn join_wifi(conn: &Connection, cmd: &Cmd) -> Result<(String, bool), Failure> {
     let Cmd::Connect {
         device,
         ap,
@@ -107,40 +113,86 @@ pub(super) async fn join_wifi(conn: &Connection, cmd: &Cmd) -> Result<String, Fa
     let known = connection_for(conn, device, ssid).await;
     match connect_plan(known.as_deref(), key.as_ref()) {
         ConnectPlan::Activate(connection) => {
-            needs_no_agent(conn, &connection, &wifi_needs_agent()).await?;
-            activate(conn, &connection, device, ap).await
+            let mut asked = false;
+            let why = wifi_password_needs_agent();
+            if let Some(s) = needs_no_agent(conn, &connection, &why).await? {
+                asked = s.get("802-11-wireless-security").is_some_and(agent_key);
+                expect(&uuid_of(&s), asked).await?;
+            }
+            Ok((activate(conn, &connection, device, ap).await?, asked))
         }
         ConnectPlan::Rekey { conn_path, key } => {
             let offered = ap_key_mgmt(conn, ap).await;
-            rekey(conn, &conn_path, key, offered).await?;
-            activate(conn, &conn_path, device, ap).await
+            let (uuid, asked) = rekey(conn, &conn_path, key, offered).await?;
+            expect(&uuid, asked).await?;
+            Ok((activate(conn, &conn_path, device, ap).await?, asked))
         }
         ConnectPlan::Add { key } => {
             let owner = new_profile_owner(conn).await;
             let key_mgmt = ap_key_mgmt(conn, ap).await;
             let manager = proxy(conn, MANAGER_PATH, NAME).await?;
-            call_auth::<_, (zbus::OwnedObjectPath, zbus::OwnedObjectPath)>(
+            let uuid = new_uuid()?;
+            expect(&uuid, false).await?;
+            let asked_at = std::time::Instant::now();
+            let added = call_auth::<_, (zbus::OwnedObjectPath, zbus::OwnedObjectPath)>(
                 &manager,
                 "AddAndActivateConnection",
                 &(
-                    wifi_settings(ssid, key, key_mgmt, *hidden, owner.as_deref()),
+                    wifi_settings(&uuid, ssid, key, key_mgmt, *hidden, owner.as_deref()),
                     opath(device)?,
                     opath(ap)?,
                 ),
             )
-            .await?
-            .map(|(_, active)| active.as_str().to_string())
-            .ok_or_else(|| tr!("nm-no-active-connection").into())
+            .await?;
+            if asked_at.elapsed() > EXPECT_AGAIN {
+                expect(&uuid, false).await?;
+            }
+            added
+                .map(|(_, active)| (active.as_str().to_string(), false))
+                .ok_or_else(|| tr!("nm-no-active-connection").into())
         }
     }
 }
 
-/// Refuse to activate a profile that would wait on a secret agent: NetworkManager fails it
-/// without a word. A profile that can't be read is left to `ActivateConnection` to refuse.
-async fn needs_no_agent(conn: &Connection, conn_path: &str, why: &str) -> Result<(), Failure> {
+/// How long an `AddAndActivateConnection` may wait on the admin password box before the agent is
+/// told of its uuid again: half the time the agent keeps an expectation it hasn't seen activate.
+const EXPECT_AGAIN: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Tells this session's reprise-netagent the user is about to activate the connection `uuid`, so
+/// the box for its key opens in this session and takes the focus. Without an agent nothing waits.
+async fn expect(uuid: &str, asked: bool) -> Result<(), Failure> {
+    if uuid.is_empty() {
+        return Ok(());
+    }
+    let answer = reprisebus::netagent::expect(uuid).await;
+    if let Err(e) = &answer {
+        log::info!("no secret agent told of {uuid}: {e}");
+    }
+    told(answer, asked)
+}
+
+/// A join after the agent's `answer` to its `Expect`: refused when the key is the agent's to ask
+/// (`asked`) and the agent can open no box in this session, as NetworkManager would fail it with
+/// no word. With no agent to answer, another agent may ask.
+pub(super) fn told(answer: Result<bool, String>, asked: bool) -> Result<(), Failure> {
+    match answer {
+        Ok(false) if asked => Err(wifi_key_unasked().into()),
+        _ => Ok(()),
+    }
+}
+
+/// Refuse to activate a profile that would wait on a secret agent Reprise has none for:
+/// NetworkManager fails it without a word. The profile's settings; None when they can't be read,
+/// which leaves `ActivateConnection` to refuse it.
+async fn needs_no_agent(
+    conn: &Connection,
+    conn_path: &str,
+    why: &str,
+) -> Result<Option<HashMap<String, Props>>, Failure> {
     match settings_of(conn, conn_path).await {
         Ok(s) if needs_agent(&s) => Err(why.into()),
-        _ => Ok(()),
+        Ok(s) => Ok(Some(s)),
+        Err(_) => Ok(None),
     }
 }
 
@@ -328,6 +380,8 @@ pub(super) async fn act(conn: &Connection, cmd: &Cmd) -> Result<(), Failure> {
             if let Err(e) = disconnect(conn, device).await {
                 log::debug!("disconnecting {device} before repairing it: {e}");
             }
+            // NetworkManager picks the profile, so no agent expects it: a box for its key opens
+            // untagged.
             activate(conn, "/", device, "/").await.map(|_| ())
         }
         Cmd::VpnDown(connection) => {

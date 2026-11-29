@@ -5,15 +5,22 @@
 //! `CancelGetSecrets` gets through meanwhile.
 //!
 //! Order: zbus starts a task per call in the order the calls arrive, and a handler checks the
-//! caller and posts to the model before its first await, so a `CancelGetSecrets` finds the
-//! `GetSecrets` it follows. Each post is made under the lock of [`Owner`], which a new owner of
-//! NetworkManager's name takes to post [`Msg::CancelAll`], so no request of an old owner comes
-//! after it.
+//! caller and posts to the model, or notes the request as routing, before its first await, so a
+//! `CancelGetSecrets` finds the `GetSecrets` it follows. Each post is made under the lock of
+//! [`Owner`], which a new owner of NetworkManager's name takes to post [`Msg::CancelAll`], so no
+//! request of an old owner comes after it.
+//!
+//! Routing: a request for a connection this session's network program `Expect`ed boxes here.
+//! Otherwise every other session's agent is asked `Expects` on the session bus, within
+//! [`ASK_OTHERS`]; when one does, NetworkManager is handed on to it. `Expect` and `Expects` are
+//! answered on the session bus connection's own thread from [`Expected`], never through the
+//! model, so two agents asking each other never wait on each other.
 
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use reprisekit::tr;
@@ -24,7 +31,7 @@ use zbus::{OwnedObjectPath, OwnedVariant, Signature, Variant};
 use zeroize::Zeroizing;
 
 use crate::dict::{self, Decoded, Hints, Skipped};
-use crate::model::{self, Answer, Ask, Facts, Id, Key, Refusal};
+use crate::model::{self, Answer, Ask, Expected, Facts, Id, Key, Refusal};
 use crate::need;
 
 pub const PATH: &str = "/org/freedesktop/NetworkManager/SecretAgent";
@@ -37,7 +44,7 @@ const VPN_HINTS: u32 = 0x1;
 /// doesn't cancel when its own wait ends.
 pub const DEADLINE: Duration = Duration::from_secs(110);
 const BACKOFF_MAX: Duration = Duration::from_secs(60);
-/// The pause after a failed logind read, doubling up to [`READ_RETRY_MAX`].
+/// The pause after a failed logind or active connection read, doubling up to [`READ_RETRY_MAX`].
 const READ_RETRY: Duration = Duration::from_millis(500);
 const READ_RETRY_MAX: Duration = Duration::from_secs(8);
 /// How long one read of the session's state may take.
@@ -57,6 +64,19 @@ const SEATS: &str = "/org/freedesktop/login1/seat";
 const SESSION_IFACE: &str = "org.freedesktop.login1.Session";
 const SEAT_IFACE: &str = "org.freedesktop.login1.Seat";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
+
+const NM_PATH: &str = "/org/freedesktop/NetworkManager";
+const ACTIVES: &str = "/org/freedesktop/NetworkManager/ActiveConnection";
+const ACTIVE_IFACE: &str = "org.freedesktop.NetworkManager.Connection.Active";
+/// `NMActiveConnectionState` ACTIVATING.
+const ACTIVATING: u32 = 1;
+/// The most active connections a read follows; past it the read fails and keeps what was known.
+const ACTIVES_MAX: usize = 64;
+/// How long another session's agent may take to say whether it expects a connection, and the
+/// bus to list them.
+const ASK_OTHERS: Duration = Duration::from_secs(1);
+/// The most other agents asked.
+const OTHERS_MAX: usize = 16;
 
 pub enum Msg {
     Get {
@@ -123,12 +143,21 @@ impl Serialize for SecretGroup<'_> {
     }
 }
 
+/// What [`Owner`] guards.
+#[derive(Default)]
+pub struct Held {
+    /// NetworkManager's unique name.
+    name: Option<String>,
+    /// The requests asking other agents before they reach the model, by key.
+    routing: HashMap<Key, Id>,
+}
+
 /// NetworkManager's unique name, kept by [`keep_registered`]. Only it may call the agent.
 #[derive(Clone, Default)]
-pub struct Owner(Arc<Mutex<Option<String>>>);
+pub struct Owner(Arc<Mutex<Held>>);
 
 impl Owner {
-    fn lock(&self) -> MutexGuard<'_, Option<String>> {
+    fn lock(&self) -> MutexGuard<'_, Held> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
@@ -138,10 +167,10 @@ impl Owner {
     }
 
     /// The lock, if `hdr`'s sender holds NetworkManager's name.
-    fn held(&self, hdr: &Header<'_>) -> Result<MutexGuard<'_, Option<String>>, Error> {
+    fn held(&self, hdr: &Header<'_>) -> Result<MutexGuard<'_, Held>, Error> {
         let owner = self.lock();
         let sender = hdr.sender().map(|s| s.as_str());
-        if reprisebus::sent_by(sender, owner.as_deref()) {
+        if reprisebus::sent_by(sender, owner.name.as_deref()) {
             return Ok(owner);
         }
         log::warn!("refusing a secret agent call from {sender:?}, which is not {NM}");
@@ -150,23 +179,91 @@ impl Owner {
         )))
     }
 
-    /// Posts `msg` if `hdr`'s sender holds NetworkManager's name.
+    /// Posts `msg` if `hdr`'s sender holds NetworkManager's name. A request or a cancel for a
+    /// key ends the routing of an older request for it.
     fn post(
         &self,
         hdr: &Header<'_>,
         poster: &repriseapp::Poster<Msg>,
         msg: Msg,
     ) -> Result<(), Error> {
-        let _held = self.held(hdr)?;
+        let mut held = self.held(hdr)?;
+        match &msg {
+            Msg::Get { ask, .. } => held.routing.remove(&ask.key),
+            Msg::Cancel(key) => held.routing.remove(key),
+            _ => None,
+        };
         poster.post(msg);
         Ok(())
+    }
+
+    /// Notes request `id` for `key` as routing, if `hdr`'s sender holds NetworkManager's name.
+    fn route(&self, hdr: &Header<'_>, key: &Key, id: Id) -> Result<(), Error> {
+        self.held(hdr)?.routing.insert(key.clone(), id);
+        Ok(())
+    }
+
+    /// Ends the routing of request `id` for `key`; the lock if it was still routing, else None:
+    /// NetworkManager withdrew it, sent a newer one for its key, or restarted.
+    fn routed(&self, key: &Key, id: Id) -> Option<MutexGuard<'_, Held>> {
+        let mut held = self.lock();
+        (held.routing.get(key) == Some(&id)).then(|| {
+            held.routing.remove(key);
+            held
+        })
     }
 
     /// NetworkManager's name has `owner` now: the old owner's requests end.
     fn changed(&self, owner: Option<String>, poster: &repriseapp::Poster<Msg>) {
         let mut held = self.lock();
-        *held = owner;
+        held.name = owner;
+        held.routing.clear();
         poster.post(Msg::CancelAll);
+    }
+}
+
+/// The connections expected, shared by the session bus's [`Expectations`], the request handlers
+/// and the box.
+pub type Shared = Arc<Mutex<Expected>>;
+
+pub fn lock(e: &Shared) -> MutexGuard<'_, Expected> {
+    e.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// `reprisebus::netagent`'s object on the session bus: the network program's `Expect`, and the
+/// other sessions' agents' `Expects`.
+struct Expectations {
+    expected: Shared,
+    /// Wakes [`follow_expected`] to read the new connection's state.
+    kick: async_channel::Sender<()>,
+}
+
+#[zbus::interface(name = "reprise.netagent.Expectations")]
+impl Expectations {
+    /// Whether a box for `uuid` can open in this session; only then is it expected.
+    fn expect(&self, uuid: String) -> zbus::fdo::Result<bool> {
+        if uuid.is_empty() || uuid.len() > model::UUID_MAX {
+            return Err(zbus::fdo::Error::InvalidArgs(
+                "not a connection uuid".into(),
+            ));
+        }
+        let mut expected = lock(&self.expected);
+        if !expected.may_box() {
+            log::info!(
+                "not expecting {uuid}: no box can open here ({:?})",
+                expected.facts
+            );
+            return Ok(false);
+        }
+        log::info!("expecting {uuid}");
+        expected.expect(&uuid, Instant::now());
+        drop(expected);
+        let _ = self.kick.try_send(());
+        Ok(true)
+    }
+
+    fn expects(&self, uuid: String) -> bool {
+        uuid.len() <= model::UUID_MAX && lock(&self.expected).expects(&uuid, Instant::now())
     }
 }
 
@@ -182,13 +279,29 @@ where
     B: serde::Serialize + zbus::zvariant::DynamicType,
     R: for<'d> zbus::zvariant::DynamicDeserialize<'d>,
 {
+    call(conn, LOGIN, path, iface, method, body).await
+}
+
+/// `body` of a call to `dest` on `conn`, within the connection's method timeout.
+async fn call<B, R>(
+    conn: &zbus::Connection,
+    dest: &str,
+    path: &str,
+    iface: &str,
+    method: &str,
+    body: &B,
+) -> Option<R>
+where
+    B: serde::Serialize + zbus::zvariant::DynamicType,
+    R: for<'d> zbus::zvariant::DynamicDeserialize<'d>,
+{
     let reply = conn
-        .call_method(Some(LOGIN), path, Some(iface), method, body)
+        .call_method(Some(dest), path, Some(iface), method, body)
         .await;
     match reply.and_then(|m| m.body().deserialize::<R>()) {
         Ok(r) => Some(r),
         Err(e) => {
-            log::warn!("logind {method} on {path}: {e}");
+            log::warn!("{dest} {method} on {path}: {e}");
             None
         }
     }
@@ -252,7 +365,7 @@ async fn subscribe(
     (!all.is_empty()).then_some(all)
 }
 
-/// The pause after a failed logind read that followed a pause of `last`.
+/// The pause after a failed logind or active connection read that followed a pause of `last`.
 fn read_retry(last: Option<Duration>) -> Duration {
     last.map_or(READ_RETRY, |d| (d * 2).min(READ_RETRY_MAX))
 }
@@ -325,10 +438,141 @@ async fn follow_session(conn: &zbus::Connection, session: &str, poster: &reprise
     futures_lite::future::or(drain, read).await;
 }
 
+/// The uuids of NetworkManager's active connections that are activating; None when they can't all
+/// be read. An active connection gone before its read is not activating.
+async fn activating(conn: &zbus::Connection) -> Option<HashSet<String>> {
+    let body = ("org.freedesktop.NetworkManager", "ActiveConnections");
+    let all: OwnedVariant = call(conn, NM, NM_PATH, PROPERTIES, "Get", &body).await?;
+    let all = Vec::<OwnedObjectPath>::try_from(all).ok()?;
+    if all.len() > ACTIVES_MAX {
+        log::warn!("{} active connections; not following them", all.len());
+        return None;
+    }
+    let reads = all.iter().map(|path| async move {
+        let path = path.as_str();
+        let reply = conn
+            .call_method(Some(NM), path, Some(PROPERTIES), "GetAll", &(ACTIVE_IFACE,))
+            .await;
+        match reply.and_then(|m| m.body().deserialize::<reprisebus::Props>()) {
+            Ok(props) => {
+                let state = reprisebus::prop::<u32>(&props, "State");
+                let uuid = reprisebus::prop::<String>(&props, "Uuid");
+                Some(uuid.filter(|u| state == Some(ACTIVATING) && u.len() <= model::UUID_MAX))
+            }
+            Err(e) if gone(&e) => Some(None),
+            Err(e) => {
+                log::warn!("{NM} GetAll on {path}: {e}");
+                None
+            }
+        }
+    });
+    let read: Option<Vec<Option<String>>> = futures_util::future::join_all(reads)
+        .await
+        .into_iter()
+        .collect();
+    Some(read?.into_iter().flatten().collect())
+}
+
+/// Whether `e` says the object is no longer there. GDBus, which NetworkManager answers with,
+/// names a path it no longer serves UnknownMethod or UnknownObject by version.
+fn gone(e: &zbus::Error) -> bool {
+    reprisebus::error::name(e).is_some_and(|n| {
+        matches!(
+            n.as_str(),
+            "org.freedesktop.DBus.Error.UnknownObject" | "org.freedesktop.DBus.Error.UnknownMethod"
+        )
+    })
+}
+
+/// The signals after which an active connection may have started or left activating: the
+/// manager's `ActiveConnections` and each active connection's `StateChanged`.
+fn active_rules() -> zbus::Result<Vec<zbus::MatchRule<'static>>> {
+    let from_nm = || {
+        zbus::MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .sender(NM)
+    };
+    let manager = from_nm()
+        .path(NM_PATH)
+        .interface(PROPERTIES)
+        .member("PropertiesChanged")
+        .arg(0, "org.freedesktop.NetworkManager")
+        .build()?;
+    let states = from_nm()
+        .path_namespace(ACTIVES)
+        .interface(ACTIVE_IFACE)
+        .member("StateChanged")
+        .build()?;
+    Ok(vec![manager, states])
+}
+
+/// Reads NetworkManager's active connections into `expected` after each `Expect` (`kicked`) and
+/// each signal of [`active_rules`], while anything is expected. A signal only prompts a read, so
+/// a forged one changes nothing. A failed read keeps what was known but tags no box, and is
+/// tried again after [`read_retry`] or the next signal, whichever comes first.
+async fn follow_expected(
+    conn: &zbus::Connection,
+    expected: &Shared,
+    kick: async_channel::Sender<()>,
+    kicked: async_channel::Receiver<()>,
+) {
+    let changes = match active_rules() {
+        Ok(rules) => subscribe(conn, rules).await,
+        Err(e) => {
+            log::warn!("cannot follow NetworkManager's active connections: {e}");
+            None
+        }
+    };
+    let drain = async {
+        match changes {
+            Some(changes) => {
+                changes
+                    .for_each(|_| {
+                        let _ = kick.try_send(());
+                        std::future::ready(())
+                    })
+                    .await
+            }
+            None => std::future::pending().await,
+        }
+    };
+    let read = async {
+        while kicked.recv().await.is_ok() {
+            let mut pause = None;
+            while !lock(expected).uuids().is_empty() {
+                let late = async {
+                    async_io::Timer::after(READ_LIMIT).await;
+                    None
+                };
+                if let Some(now) = futures_lite::future::or(activating(conn), late).await {
+                    lock(expected).read(&now, Instant::now());
+                    break;
+                }
+                lock(expected).read_failed();
+                let p = read_retry(pause);
+                pause = Some(p);
+                let wait = async {
+                    async_io::Timer::after(p).await;
+                };
+                let kick = async {
+                    if kicked.recv().await.is_err() {
+                        std::future::pending::<()>().await;
+                    }
+                };
+                futures_lite::future::or(wait, kick).await;
+            }
+        }
+    };
+    futures_lite::future::or(drain, read).await;
+}
+
 struct Agent {
     poster: repriseapp::Poster<Msg>,
     owner: Owner,
     next: AtomicU64,
+    expected: Shared,
+    /// The session bus, where the other sessions' agents are asked, and this agent's name on it.
+    others: Option<(zbus::Connection, String)>,
 }
 
 impl Agent {
@@ -342,8 +586,9 @@ impl Agent {
     ) -> Result<Secrets, Error> {
         let secret = need::wanted(&settings, &key.setting, flags).ok_or(Refusal::NothingAsked)?;
         model::interactive(flags)?;
+        let uuid = settings.text("connection", "uuid").to_owned();
         let network = match settings.text("connection", "id") {
-            "" => settings.text("connection", "uuid"),
+            "" => &uuid,
             id => id,
         }
         .to_owned();
@@ -354,16 +599,34 @@ impl Agent {
         let ask = Ask {
             id,
             key,
+            expected: !uuid.is_empty() && lock(&self.expected).request(&uuid, Instant::now()),
+            uuid,
             network: network.clone(),
             secret,
             again: flags & reprise_network::rules::REQUEST_NEW != 0,
+            wps: flags & reprise_network::rules::WPS_PBC_ACTIVE != 0,
+            at: Instant::now(),
         };
-        self.owner.post(hdr, &self.poster, Msg::Get { ask, done })?;
+        if ask.expected {
+            self.owner.post(hdr, &self.poster, Msg::Get { ask, done })?;
+        } else {
+            self.owner.route(hdr, &ask.key, id)?;
+            let elsewhere = self.expected_elsewhere(&ask.uuid).await;
+            let Some(_held) = self.owner.routed(&ask.key, id) else {
+                return Err(Error::AgentCanceled("the request was withdrawn".into()));
+            };
+            if elsewhere {
+                // NetworkManager replaced any older request for the key with this one.
+                self.poster.post(Msg::Cancel(ask.key));
+                return Err(Refusal::ExpectedElsewhere.into());
+            }
+            self.poster.post(Msg::Get { ask, done });
+        }
         let answer = reprisebus::within(DEADLINE, async { Ok(wait.recv().await) }).await;
         match answer {
             Ok(Ok(Answer::Secret(value))) => Ok(Secrets {
                 setting,
-                key: "psk",
+                key: secret.key(),
                 value,
             }),
             Ok(Ok(Answer::UserCanceled)) => Err(Error::UserCanceled("cancelled in the box".into())),
@@ -377,6 +640,49 @@ impl Agent {
                 Err(Error::UserCanceled("nobody answered in time".into()))
             }
         }
+    }
+}
+
+impl Agent {
+    /// Whether another session's agent expects `uuid`: each is asked within [`ASK_OTHERS`], at
+    /// once.
+    async fn expected_elsewhere(&self, uuid: &str) -> bool {
+        let Some((bus, own)) = &self.others else {
+            return false;
+        };
+        if uuid.is_empty() {
+            return false;
+        }
+        let list = async { Ok(zbus::fdo::DBusProxy::new(bus).await?.list_names().await?) };
+        let names: zbus::Result<Vec<zbus::names::OwnedBusName>> =
+            reprisebus::within(ASK_OTHERS, list).await;
+        let names = match names {
+            Ok(n) => n,
+            Err(e) => {
+                log::warn!("cannot list the other sessions' agents: {e}");
+                return false;
+            }
+        };
+        let others = names
+            .iter()
+            .map(|n| n.as_str())
+            .filter(|n| n.starts_with(reprisebus::netagent::PREFIX) && n != own)
+            .take(OTHERS_MAX);
+        let asks = others.map(|name| async move {
+            let (path, iface) = (reprisebus::netagent::PATH, reprisebus::netagent::INTERFACE);
+            let body = (uuid,);
+            let call = bus.call_method(Some(name), path, Some(iface), "Expects", &body);
+            let reply = reprisebus::within(ASK_OTHERS, call).await;
+            let yes = reply.and_then(|m| m.body().deserialize::<bool>());
+            if yes.as_ref().is_ok_and(|y| *y) {
+                log::info!("{name} expects {uuid}");
+            }
+            yes.unwrap_or(false)
+        });
+        futures_util::future::join_all(asks)
+            .await
+            .into_iter()
+            .any(|y| y)
     }
 }
 
@@ -518,7 +824,7 @@ async fn keep_registered(
     };
     let first = reprisebus::name_owner(conn, NM).await;
     let mut owned = first.is_some();
-    *owner.lock() = first;
+    owner.lock().name = first;
     let mut pause = None;
     loop {
         if owned {
@@ -561,10 +867,11 @@ static SYSTEM: OnceLock<zbus::Connection> = OnceLock::new();
 /// The session bus connection holding the session's agent name.
 static SESSION: OnceLock<zbus::Connection> = OnceLock::new();
 
-/// Takes this session's agent name, serves the agent, and on a thread of its own keeps it
-/// registered and follows the session, posting [`Msg::Closed`] once the system bus closes. None
-/// when there is no session to serve, another agent holds its name, or no system bus.
-pub fn start(waker: repriseapp::Waker) -> Option<Receiver<Msg>> {
+/// Takes this session's agent name, serves the agent and its expectations, and on a thread of its
+/// own keeps it registered and follows the session and NetworkManager's active connections,
+/// posting [`Msg::Closed`] once the system bus closes. None when there is no session to serve,
+/// another agent holds its name, or no system bus.
+pub fn start(waker: repriseapp::Waker) -> Option<(Receiver<Msg>, Shared)> {
     let session = std::env::var("XDG_SESSION_ID").unwrap_or_default();
     let Some(name) = reprisebus::netagent::name(&session) else {
         log::info!("no logind session ({session:?}); no secret agent");
@@ -579,10 +886,22 @@ pub fn start(waker: repriseapp::Waker) -> Option<Receiver<Msg>> {
                 return None;
             }
         };
+    let expected = Shared::default();
+    let (kick, kicked) = async_channel::bounded(1);
+    let expectations = Expectations {
+        expected: expected.clone(),
+        kick: kick.clone(),
+    };
+    // Served before the name is taken, so a caller that finds the name finds the object.
+    let path = reprisebus::netagent::PATH;
+    if let Err(e) = reprisebus::wait(bus.object_server().at(path, expectations)) {
+        log::warn!("cannot serve the expectations: {e}");
+        return None;
+    }
     let flags = zbus::fdo::RequestNameFlags::DO_NOT_QUEUE;
     match reprisebus::wait(bus.request_name_with_flags(name.as_str(), flags)) {
         Ok(zbus::fdo::RequestNameReply::PrimaryOwner) => {
-            let _ = SESSION.set(bus);
+            let _ = SESSION.set(bus.clone());
         }
         Ok(_) => {
             log::info!("another reprise-netagent owns {name}; exiting");
@@ -607,6 +926,8 @@ pub fn start(waker: repriseapp::Waker) -> Option<Receiver<Msg>> {
         poster: poster.clone(),
         owner: owner.clone(),
         next: AtomicU64::new(1),
+        expected: expected.clone(),
+        others: Some((bus, name.clone())),
     };
     if let Err(e) = reprisebus::wait(system.object_server().at(PATH, agent)) {
         log::warn!("cannot serve the secret agent: {e}");
@@ -614,20 +935,28 @@ pub fn start(waker: repriseapp::Waker) -> Option<Receiver<Msg>> {
     }
     let conn = system.clone();
     let _ = SYSTEM.set(system);
+    let followed = expected.clone();
     std::thread::Builder::new()
         .name("reprise-netagent-bus".into())
         .spawn(move || {
-            zbus::block_on(futures_lite::future::or(
-                keep_registered(&conn, &name, &owner, &poster),
+            let follow = futures_lite::future::or(
                 async {
                     follow_session(&conn, &session, &poster).await;
                     std::future::pending().await
                 },
+                async {
+                    follow_expected(&conn, &followed, kick, kicked).await;
+                    std::future::pending().await
+                },
+            );
+            zbus::block_on(futures_lite::future::or(
+                keep_registered(&conn, &name, &owner, &poster),
+                follow,
             ));
             poster.post(Msg::Closed);
         })
         .ok()?;
-    Some(rx)
+    Some((rx, expected))
 }
 
 /// Tells NetworkManager the agent is leaving, so it asks the next agent at once.

@@ -119,6 +119,15 @@ impl Form {
         }
     }
 
+    /// Draw secret edit `id`'s value while `on` ([`crate::textedit::TextEdit::set_shown`]). The
+    /// scroll offset counts in what was drawn, so it starts again at the left.
+    pub fn set_shown(&mut self, id: &str, on: bool) {
+        if let Some(Control::Edit { edit, first, .. }) = self.item_mut(id).map(|i| &mut i.control) {
+            edit.set_shown(on);
+            first.set(0);
+        }
+    }
+
     /// Put `s` in label `id`, or make it note `id`'s one line or group `id`'s title.
     pub fn set_text(&mut self, id: &str, s: &str) {
         match self.item_mut(id).map(|i| &mut i.control) {

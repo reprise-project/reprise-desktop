@@ -72,6 +72,9 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
         signalbars::draw(&mut c, 16 + 28 * 6, 3081, 5, false);
         let mut secret = TextEdit::secret();
         secret.paste("correcthorse", &[]);
+        let mut shown = TextEdit::secret();
+        shown.set_shown(true);
+        shown.paste("correcthorse", &[]);
         let mut kept = TextEdit::secret();
         kept.set_cue("Leave empty to keep the saved key");
         let key = form::Form::new(vec![
@@ -84,9 +87,18 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
             .read_only(),
             Item::new(
                 "key",
-                Rect::new(16, 3105, 150, 20),
+                Rect::new(16, 3105, 72, 20),
                 Control::Edit {
                     edit: secret,
+                    first: std::cell::Cell::new(0),
+                    enabled: true,
+                },
+            ),
+            Item::new(
+                "shown",
+                Rect::new(94, 3105, 72, 20),
+                Control::Edit {
+                    edit: shown,
                     first: std::cell::Cell::new(0),
                     enabled: true,
                 },

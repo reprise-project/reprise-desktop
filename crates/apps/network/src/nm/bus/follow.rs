@@ -14,7 +14,8 @@ const DEVICE_FAILED: u32 = 120;
 /// What an activation was for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Joining {
-    Wifi(Ssid),
+    /// `asked`: the key is the secret agent's to ask, so a missing one says nothing of the key.
+    Wifi { ssid: Ssid, asked: bool },
     /// Named by its active connection's `Id`.
     Vpn,
 }
@@ -89,7 +90,8 @@ fn active_why(reason: u32) -> Option<Why> {
 /// The balloon text for a failed activation of `name`.
 pub(super) fn not_joined(joining: &Joining, name: &str, why: Why) -> String {
     match (why, joining) {
-        (Why::Secrets, Joining::Wifi(_)) => tr!("nm-key-rejected", name = name),
+        (Why::Secrets, Joining::Wifi { asked: true, .. }) => tr!("nm-key-not-given", name = name),
+        (Why::Secrets, Joining::Wifi { .. }) => tr!("nm-key-rejected", name = name),
         (Why::Secrets, Joining::Vpn) => {
             tr!("nm-no-saved-secret", name = name)
         }
@@ -101,8 +103,8 @@ pub(super) fn not_joined(joining: &Joining, name: &str, why: Why) -> String {
 }
 
 /// Follow the active connection at `active` (and `device`'s state, for a join) on a task of its
-/// own; a failure comes back as a [`Wake::Ran`] carrying the balloon text, and a refused Wi-Fi
-/// key also as [`NmMsg::KeyRefused`].
+/// own; a failure comes back as a [`Wake::Ran`] carrying the balloon text, and a refused saved
+/// Wi-Fi key also as [`NmMsg::KeyRefused`].
 pub(super) fn follow(
     conn: &Connection,
     active: String,
@@ -116,12 +118,14 @@ pub(super) fn follow(
             return;
         };
         let name = match &joining {
-            Joining::Wifi(ssid) => ssid.to_string(),
+            Joining::Wifi { ssid, .. } => ssid.to_string(),
             Joining::Vpn => id,
         };
         log::info!("{name} did not connect: {why:?}");
         let reply = match (&joining, why) {
-            (Joining::Wifi(ssid), Why::Secrets) => Some(Box::new(NmMsg::KeyRefused(ssid.clone()))),
+            (Joining::Wifi { ssid, asked: false }, Why::Secrets) => {
+                Some(Box::new(NmMsg::KeyRefused(ssid.clone())))
+            }
             _ => None,
         };
         let _ = wakes
