@@ -24,7 +24,7 @@ Reprise classifies a client as sandboxed via pidfd if it connects through `wp_se
 
 Sandboxed clients cannot see the privileged globals above or `wp_security_context_manager_v1` (see `PRIVILEGED_GLOBALS` in [`src/sandbox.rs`](../src/sandbox.rs)). They can use `xdg_toplevel_drag_manager_v1` for their own windows. Screen sharing, screenshots, remote control and input capture go through the portal with consent prompts.
 
-`org.reprise.Tray`, Reprise apps' `org.freedesktop.Application`, Explorer's `org.freedesktop.FileManager1` and `org.reprise.RemoteDesktop` reject sandboxed callers with `AccessDenied`. Launching a Reprise app while a sandboxed app owns its D-Bus name ignores the name holder and starts standalone.
+`org.reprise.Tray`, Reprise apps' `org.freedesktop.Application`, Explorer's `org.freedesktop.FileManager1` and `org.reprise.RemoteDesktop` reject sandboxed callers with `AccessDenied`. Launching a Reprise app while a sandboxed app owns its D-Bus name ignores the name holder and starts standalone. `reprise-polkit` keeps serving polkit while a sandboxed app holds its session name, and Reprise programs ask it about dismissed prompts and withdraw prompts only through the first unsandboxed holder of the name, its owner or one queued for it, by its unique name.
 
 `[clipboard] trusted_apps` grants only the two data control globals to listed Flatpak app IDs ([flatpak-clipboard.md](flatpak-clipboard.md)).
 
