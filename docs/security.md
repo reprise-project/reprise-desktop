@@ -238,7 +238,7 @@ Revoke stored grants with `flatpak permissions`, `flatpak permission-remove <tab
 - **X11 clipboard exposure.** X11 apps can read X11 copies and replace the clipboard ([flatpak-clipboard.md](flatpak-clipboard.md#copy-buttons)).
 - **Background session polkit grants.** Background sessions receive `allow_inactive` grants ([Accepted risks](#accepted-risks)).
 - **Idle inhibitors block idle lock.** Any app (including sandboxed ones) can defer `[idle] lock_after` while unlocked.
-- **No NetworkManager secret agent.** Use `nmcli --ask connection up` for agent-secret profiles.
+- **The secret agent asks for Wi-Fi keys only.** Each session runs `reprise-netagent`, a NetworkManager secret agent that asks for a WPA or SAE key in a box. It never logs or stores a key, and never passes one on a command line or in the environment. 802.1X, WireGuard and VPN secrets go to the next agent, such as nm-applet, or use `nmcli --ask connection up`.
 - **Same-user code.** Unsandboxed code running as your user can ptrace, preload or claim D-Bus names. Defending against same-user code is out of scope.
 
 ## Reporting

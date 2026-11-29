@@ -21,6 +21,7 @@ mod import;
 mod keydlg;
 mod nm;
 mod ovpn;
+pub mod rules;
 mod speed;
 mod stations;
 mod status;

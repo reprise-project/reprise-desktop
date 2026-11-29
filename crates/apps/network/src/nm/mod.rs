@@ -866,9 +866,9 @@ pub fn plugin_update(
 }
 
 /// Secret flags agent-owned (0x1) and not saved (0x2): NetworkManager asks a secret agent for
-/// the secret each time it connects. Reprise runs none, so it never writes such a secret into a
-/// profile, and a profile that needs one can't be connected from here.
-pub const AGENT_FLAGS: u32 = 0x1 | 0x2;
+/// the secret each time it connects. The network program never writes such a secret into a
+/// profile, and refuses to connect a profile that needs one.
+pub const AGENT_FLAGS: u32 = crate::rules::AGENT_FLAGS;
 
 /// The message for a Wi-Fi profile whose key [`AGENT_FLAGS`] leave to a secret agent.
 pub fn wifi_needs_agent() -> String {

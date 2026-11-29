@@ -9,6 +9,7 @@ use reprisekit::textedit::TextEdit;
 use reprisekit::{kit_tr, tr};
 
 use crate::nm::{Key, Psk, Security, Ssid};
+use crate::rules;
 
 pub const CLIENT: (i32, i32) = (380, 220);
 
@@ -51,18 +52,10 @@ const HIDDEN_KINDS: [Security; 4] = [
 /// The longest SSID in bytes, 802.11's limit.
 const SSID_MAX: usize = 32;
 
-/// The shortest and longest WPA-PSK passphrase in bytes, the unit
-/// NetworkManager checks `psk` in.
-const KEY_LEN: std::ops::RangeInclusive<usize> = 8..=63;
-
 fn key_ok(key: &str, security: Security) -> bool {
     match security {
-        Security::Sae => !key.is_empty(),
-        _ => {
-            let n = key.len();
-            // 64 hex digits is a raw PSK rather than a passphrase.
-            KEY_LEN.contains(&n) || (n == 64 && key.chars().all(|c| c.is_ascii_hexdigit()))
-        }
+        Security::Sae => rules::sae_valid(key),
+        _ => rules::psk_valid(key),
     }
 }
 

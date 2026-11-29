@@ -18,8 +18,12 @@ pub const INTERFACE: &str = "reprise.polkit.Dismissals";
 /// The session bus name of the reprise-polkit serving logind session `session`. None for an id
 /// with a byte other than a letter or digit, which logind never gives.
 pub fn name(session: &str) -> Option<String> {
-    let id = !session.is_empty() && session.bytes().all(|b| b.is_ascii_alphanumeric());
-    id.then(|| format!("reprise.polkit.session{session}"))
+    session_id(session).then(|| format!("reprise.polkit.session{session}"))
+}
+
+/// Whether `session` has the form of a logind session id, so it can end a bus name.
+pub(crate) fn session_id(session: &str) -> bool {
+    !session.is_empty() && session.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
 /// The logind session polkitd judges a process by, and whose agent shows its prompts: the session
