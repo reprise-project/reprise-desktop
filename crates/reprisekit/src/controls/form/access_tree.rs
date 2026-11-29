@@ -121,7 +121,7 @@ impl Form {
                         (_, c) => (*c).into(),
                     };
                     let n = access::toggle(Role::CheckBox, b, l, state, *enabled);
-                    (tree.push(up, key, n), None)
+                    (tree.push(up, key, renamed(it, n)), None)
                 }
                 Control::Radio {
                     label: l,
@@ -134,7 +134,7 @@ impl Form {
                     let b =
                         radio_box(r, &cm, glyph_dy(it, r)).union(&radio_label_rect(r, &cm, lw + 2));
                     let n = access::toggle(Role::RadioButton, b, l, (*checked).into(), *enabled);
-                    (tree.push(up, key, n), None)
+                    (tree.push(up, key, renamed(it, n)), None)
                 }
                 Control::Button {
                     label: l,
@@ -280,6 +280,14 @@ impl Form {
 }
 
 /// `n` as a polite live region when `it` is [`live`](super::Item::live).
+/// `n` under the item's [`Item::named`](super::Item::named) name, when it has one.
+fn renamed(it: &super::Item, mut n: accesskit::Node) -> accesskit::Node {
+    if let Some(name) = &it.name {
+        n.set_label(name.as_str());
+    }
+    n
+}
+
 fn said(it: &super::Item, mut n: accesskit::Node) -> accesskit::Node {
     if it.live {
         n.set_live(accesskit::Live::Polite);

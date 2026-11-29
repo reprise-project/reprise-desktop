@@ -44,6 +44,13 @@ pub const DARK_HOURS: [&str; 4] = ["dark_hours_label", "dark_from", "dark_to_lab
 pub const DARK_SCHEME: &str = "dark_scheme";
 const DARK_SCHEME_LABEL: &str = "dark_scheme_label";
 const BLUR_POSITIONS: usize = glass::BLUR_MAX as usize;
+pub const MODE: &str = "mode";
+/// The radios under the sample picking the face it draws. They preview only: no key holds them.
+pub const FACE_LIGHT: &str = "face_light";
+pub const FACE_DARK: &str = "face_dark";
+const FACE_LABEL: &str = "face_label";
+const FACE: &str = "face";
+const FACE_Y: i32 = 235;
 
 /// The interface `s` names; an unknown one is Classic, as the compositor reads it.
 pub fn interface(s: &Settings) -> Interface {
@@ -94,9 +101,19 @@ pub fn mode_dark(s: &Settings) -> bool {
 }
 
 pub fn theme(s: &Settings) -> Theme {
+    face_theme(s, mode_dark(s))
+}
+
+/// `s`'s look in its dark face or its light one, whatever its mode says.
+pub fn face_theme(s: &Settings, dark: bool) -> Theme {
     let i = interface(s);
-    let g = glass(s);
-    let dark = mode_dark(s);
+    let g = glass::Settings {
+        mode: match dark {
+            true => glass::Mode::Dark,
+            false => glass::Mode::Light,
+        },
+        ..glass(s)
+    };
     let scheme = match (i, dark) {
         (Interface::Classic, true) => classic_dark(s),
         _ => &s.color_scheme,
@@ -204,24 +221,43 @@ pub fn page(s: &Settings, a: Area) -> Form {
                 icon: None,
             },
         ),
+        Item::label_at(FACE_LABEL, X, FACE_Y, 52, &tr!("appearancepage-preview")),
+        Item::radio(
+            FACE_LIGHT,
+            X + 56,
+            FACE_Y,
+            &tr!("appearancepage-preview-light"),
+            FACE,
+        )
+        .named(tr!("appearancepage-preview-light-name"))
+        .checked(!mode_dark(s)),
+        Item::radio(
+            FACE_DARK,
+            X + 116,
+            FACE_Y,
+            &tr!("appearancepage-preview-dark"),
+            FACE,
+        )
+        .named(tr!("appearancepage-preview-dark-name"))
+        .checked(mode_dark(s)),
         Item::label_at(
             "interface_label",
             X,
-            242,
+            252,
             lw,
             &tr!("appearancepage-interface"),
         ),
-        choice("interface", X, 258, lw, INTERFACES),
+        choice("interface", X, 268, lw, INTERFACES),
         Item::label_at(
             "scheme_label",
             X,
-            288,
+            298,
             scheme_w,
             &tr!("appearancepage-color-scheme"),
         ),
-        Item::combo(scheme_id(i), X, 304, scheme_w, &refs, refs.len().min(8)),
-        Item::label_at("mode_label", rx, 242, rw, &tr!("appearancepage-mode")),
-        choice("mode", rx, 258, rw, MODES),
+        Item::combo(scheme_id(i), X, 314, scheme_w, &refs, refs.len().min(8)),
+        Item::label_at("mode_label", rx, 252, rw, &tr!("appearancepage-mode")),
+        choice(MODE, rx, 268, rw, MODES),
     ];
     let dark_hours = |hours_y: i32| {
         [
@@ -245,7 +281,7 @@ pub fn page(s: &Settings, a: Area) -> Form {
         ]
     };
     if i != Interface::Glass {
-        items.extend(dark_hours(288));
+        items.extend(dark_hours(298));
     }
     if i == Interface::Classic {
         let dark: Vec<&str> = classic_rows()
@@ -255,11 +291,11 @@ pub fn page(s: &Settings, a: Area) -> Form {
             Item::label_at(
                 DARK_SCHEME_LABEL,
                 X,
-                334,
+                344,
                 lw,
                 &tr!("appearancepage-dark-color-scheme"),
             ),
-            Item::combo(DARK_SCHEME, X, 350, lw, &dark, dark.len().min(8)),
+            Item::combo(DARK_SCHEME, X, 360, lw, &dark, dark.len().min(8)),
         ]);
     }
     if glass {
@@ -267,87 +303,90 @@ pub fn page(s: &Settings, a: Area) -> Form {
             Item::label_at(
                 "style_label",
                 frame_x,
-                288,
+                298,
                 half_w,
                 &tr!("appearancepage-style"),
             ),
-            choice("glass_style", frame_x, 304, half_w, GLASS_STYLES),
+            choice("glass_style", frame_x, 314, half_w, GLASS_STYLES),
             Item::label_at(
                 "material_label",
                 X,
-                334,
+                344,
                 half_w,
                 &tr!("appearancepage-material"),
             ),
-            choice("glass_material", X, 350, half_w, GLASS_MATERIALS),
+            choice("glass_material", X, 360, half_w, GLASS_MATERIALS),
             Item::label_at(
                 "frame_label",
                 frame_x,
-                334,
+                344,
                 half_w,
                 &tr!("appearancepage-frame"),
             ),
-            choice("glass_frame", frame_x, 350, half_w, GLASS_FRAMES),
+            choice("glass_frame", frame_x, 360, half_w, GLASS_FRAMES),
             Item::check(
                 "glass_transparency",
                 X,
-                384,
+                390,
                 &tr!("appearancepage-enable-transparency"),
             ),
             Item::check(
                 "glass_fast_drag",
                 X,
-                406,
+                410,
                 &tr!("appearancepage-faster-glass-while-dragging"),
             ),
             Item::check(
                 "glass_blur_frames",
                 X,
-                428,
+                430,
                 &tr!("appearancepage-show-frames-behind-glass"),
             ),
             Item::check(
                 "glass_streaks",
                 rx,
-                384,
+                390,
                 &tr!("appearancepage-show-reflections"),
             ),
             Item::label_at(
                 "intensity_label",
                 rx,
-                288,
+                298,
                 rw,
                 &tr!("appearancepage-color-intensity"),
             ),
             Item::new(
                 "glass_intensity",
-                Rect::new(rx, 304, tw, trackbar::HEIGHT),
+                Rect::new(rx, 314, tw, trackbar::HEIGHT),
                 Control::TrackBar(TrackBar::new(42, INTENSITY_POSITIONS).paged(10, 5)),
             ),
-            Item::label_at("blur_label", rx, 334, rw, &tr!("appearancepage-blur")),
+            Item::label_at("blur_label", rx, 344, rw, &tr!("appearancepage-blur")),
             Item::new(
                 "glass_blur",
-                Rect::new(rx, 350, tw, trackbar::HEIGHT),
+                Rect::new(rx, 360, tw, trackbar::HEIGHT),
                 Control::TrackBar(TrackBar::new(1, BLUR_POSITIONS).paged(1, 1)),
             ),
         ]);
         // Under the intensity and blur that fill the column below Mode.
-        items.extend(dark_hours(406));
+        items.extend(dark_hours(410));
     }
     Form::new(items)
 }
 
-/// Rebuild the page when it was built for another interface than `s`'s, keeping the focus, grey
-/// the backdrop rows while the glass is opaque, and draw the sample in `s`'s look.
+/// Rebuild the page when it was built for another interface than `s`'s, keeping the focus and the
+/// preview face, grey the backdrop rows while the glass is opaque, and draw the sample in `s`'s
+/// look, in the face the preview radios pick.
 pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     let at = Page::Appearance.index();
     let id = scheme_id(interface(s));
     if sheet.pages[at].item(id).is_none() {
         let old = &sheet.pages[at];
         let focused = old.focus().and_then(|f| old.items.get(f)).map(|i| i.id);
+        let dark = face_dark(old);
         sheet.set_page(at, page(s, Area::of(sheet)));
 
         crate::pages::write_form(&mut sheet.pages[at], s);
+        pick_face(&mut sheet.pages[at], dark);
         match focused {
             Some(CLASSIC_SCHEME | BLUE_SCHEME | GLASS_COLOR) => sheet.pages[at].focus_id(id),
             Some(f) if sheet.pages[at].item(f).is_some() => sheet.pages[at].focus_id(f),
@@ -372,21 +411,37 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     for id in [DARK_SCHEME_LABEL, DARK_SCHEME] {
         form.set_enabled(id, s.mode != AppearanceMode::Light.as_str());
     }
+    let dark = face_dark(form);
     // Set every time: `Theme`'s equality cannot see the glass settings (the look compares by name).
+    if let Some(Control::Sample { theme: t, .. }) = form.item_mut(SAMPLE).map(|i| &mut i.control) {
+        *t = face_theme(s, dark);
+    }
+}
+
+/// Whether the sample draws its dark face: the Dark radio is picked.
+pub fn face_dark(form: &Form) -> bool {
+    form.checked(FACE_DARK).unwrap_or(false)
+}
+
+fn pick_face(form: &mut Form, dark: bool) {
+    form.set_check(FACE_LIGHT, !dark);
+    form.set_check(FACE_DARK, dark);
+}
+
+/// Turn the sample and its face radios to the face `s`'s mode draws now.
+pub fn show_mode_face(sheet: &mut PropSheet, s: &Settings) {
+    let form = &mut sheet.pages[Page::Appearance.index()];
+    pick_face(form, mode_dark(s));
     if let Some(Control::Sample { theme: t, .. }) = form.item_mut(SAMPLE).map(|i| &mut i.control) {
         *t = theme(s);
     }
 }
 
-/// Under a schedule, draw the sample in the session's look now, which can turn with no event;
-/// runs before each draw.
+/// Under a schedule, show the face the session wears now ([`show_mode_face`]), which can turn
+/// with no event; runs before each draw while no face is picked.
 pub fn follow_session(sheet: &mut PropSheet, s: &Settings) {
-    if !scheduled(s) {
-        return;
-    }
-    let form = &mut sheet.pages[Page::Appearance.index()];
-    if let Some(Control::Sample { theme: t, .. }) = form.item_mut(SAMPLE).map(|i| &mut i.control) {
-        *t = theme(s);
+    if scheduled(s) {
+        show_mode_face(sheet, s);
     }
 }
 
@@ -465,16 +520,16 @@ mod tests {
     }
 
     #[test]
-    fn at_200_percent_the_sample_fills_the_room_above_the_interface_row() {
+    fn at_200_percent_the_sample_fills_the_room_above_the_preview_row() {
         let f = page(&Settings::default(), Area::MIN);
         let room = |pct| {
             f.drawn_with(&Theme::default().with_text_size(pct).paint());
             let sample = f.rect(SAMPLE).expect("the page has a sample");
-            let label = f.rect("interface_label").expect("the page has a label");
-            (sample.height, label.y - sample.bottom())
+            let face = f.rect(FACE_LIGHT).expect("the page has the preview row");
+            (sample.height, face.y - sample.bottom())
         };
-        assert_eq!(room(100), (188, 10));
-        assert_eq!(room(200), (376, 20));
+        assert_eq!(room(100), (188, 3));
+        assert_eq!(room(200), (376, 6));
     }
 
     #[test]

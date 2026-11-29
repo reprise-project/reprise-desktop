@@ -26,7 +26,8 @@ pub struct Item {
     pub rect: Rect,
     pub control: Control,
     pub indent: Indent,
-    /// What a reader calls a control no drawn label names ([`Item::named`]).
+    /// What a reader calls a control no drawn label names, or a check box or radio whose drawn
+    /// label needs more context ([`Item::named`]).
     pub name: Option<String>,
     /// A framed picture or an icon list that grows with the text ([`Item::grows`]).
     pub grows: bool,

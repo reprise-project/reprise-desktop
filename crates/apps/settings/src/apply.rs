@@ -282,6 +282,12 @@ impl SettingsApp {
         keys.into_iter().filter(|k| off.contains(k)).collect()
     }
 
+    /// Turn the Appearance preview back to the face the mode draws, as after a mode pick.
+    pub(crate) fn show_mode_face(&mut self) {
+        self.face_picked = false;
+        crate::appearancepage::show_mode_face(&mut self.sheet, &self.want);
+    }
+
     /// Restore Defaults on the open page: ask with the keys it takes out of `config.toml`.
     pub(crate) fn ask_restore(&mut self) {
         let p = registry::open(&self.sheet);
@@ -295,6 +301,7 @@ impl SettingsApp {
     /// Take page `p`'s keys out of `config.toml` the way Apply writes a default, and show the
     /// defaults on the page; the other pages' unapplied changes stay unapplied.
     pub(crate) fn restore_defaults(&mut self, p: Page) {
+        let mode = self.want.mode.clone();
         let Restorable { keys, outputs } = self.restorable(p);
         let def = self.defaults_for(&keys);
         let mut next = self.loaded.clone();
@@ -332,6 +339,9 @@ impl SettingsApp {
         }
         self.config_changed();
         pages::write(&mut self.sheet, &self.want, &self.xkb, &self.system_layout);
+        if p == Page::Appearance || self.want.mode != mode {
+            self.show_mode_face();
+        }
         self.fill_wallpapers();
         self.want_preview();
         self.sync_apply();
@@ -474,9 +484,13 @@ impl SettingsApp {
             }
             return keys_moved;
         }
+        let mode = self.want.mode.clone();
         model::rebase(&mut self.want, &self.loaded, &fresh);
         self.loaded = fresh;
         pages::write(&mut self.sheet, &self.want, &self.xkb, &self.system_layout);
+        if self.want.mode != mode {
+            self.show_mode_face();
+        }
         self.menu_icons_due = true;
         self.fill_shortcuts();
         self.fill_wallpapers();
@@ -486,8 +500,11 @@ impl SettingsApp {
     }
 
     pub(crate) fn revert(&mut self) {
-        self.want = self.loaded.clone();
+        let mode = std::mem::replace(&mut self.want, self.loaded.clone()).mode;
         pages::write(&mut self.sheet, &self.want, &self.xkb, &self.system_layout);
+        if self.want.mode != mode {
+            self.show_mode_face();
+        }
         self.menu_icons_due = true;
         self.fill_shortcuts();
         let checks = self.applied_checks.clone();

@@ -120,6 +120,7 @@ pub fn sheet(s: &Settings, src: &Sources) -> PropSheet {
         items.iter().map(|(h, l)| (*h, l.as_slice())).collect();
     let forms = Page::all().map(|p| build(p, src, Area::MIN)).collect();
     let mut sheet = PropSheet::with_list(&groups, forms, pages::CLIENT);
+    crate::appearancepage::show_mode_face(&mut sheet, s);
     pages::write(&mut sheet, s, src.layouts, src.system_layout);
     sheet
 }
@@ -735,8 +736,11 @@ mod tests {
 
     /// Whether a control's label is left out of search: a tablet row's id is its position on
     /// the pad, so its label changes with the pad.
+    /// Controls search leaves out: the tablet rows, and the preview radios, which hold no setting.
     fn unlisted(p: Page, id: &str) -> bool {
+        use crate::appearancepage::{FACE_DARK, FACE_LIGHT};
         p == Page::Tablet && crate::tabletpage::ROW_IDS.contains(&id)
+            || p == Page::Appearance && [FACE_LIGHT, FACE_DARK].contains(&id)
     }
 
     #[test]

@@ -4,9 +4,9 @@ use crate::backuphost::Then;
 use crate::registry::Page;
 use crate::{
     ADD_ITEM_WIN, ADD_WIN, CHOOSER_WIN, COLOR_WIN, LAYOUT_WIN, RENAME_WIN, RULE_WIN, SAVER_WIN,
-    SHORTCUT_WIN, SettingsApp, additem, backgroundpage, defaultspage, displayhost, displaypage,
-    filepick::Pick, layoutdlg, magnifierpage, menupage, notifypage, pages, quickpage, regionpage,
-    renamedlg, saverdlg, saverpage,
+    SHORTCUT_WIN, SettingsApp, additem, appearancepage, backgroundpage, defaultspage, displayhost,
+    displaypage, filepick::Pick, layoutdlg, magnifierpage, menupage, notifypage, pages, quickpage,
+    regionpage, renamedlg, saverdlg, saverpage,
 };
 use repriseapp::keys::{dialog_key, form_clipboard};
 use repriseapp::{BTN_LEFT, BTN_RIGHT, Ctx, Event, KeyInput, PointerInput, Reply, WinId};
@@ -103,6 +103,15 @@ impl SettingsApp {
                 }
                 if self.want.glass_style != from_style {
                     self.style_moved(&from_style);
+                }
+                if p == Page::Appearance.index() {
+                    match id {
+                        appearancepage::FACE_LIGHT | appearancepage::FACE_DARK => {
+                            self.face_picked = true
+                        }
+                        appearancepage::MODE => self.show_mode_face(),
+                        _ => {}
+                    }
                 }
                 if id == saverpage::SAVER {
                     let row = self.sheet.pages[Page::ScreenSaverLock.index()].combo_selected(id);
