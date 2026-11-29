@@ -249,7 +249,7 @@ fn the_details_section_follows_the_selection() {
     );
     assert_eq!(
         window::details_text("test.zip", FolderKind::Compressed, &none, None, true)[1],
-        ("Compressed Folder".to_string(), false)
+        ("Compressed (zipped) Folder".to_string(), false)
     );
 
     let one = window::details_text("Documents", FolderKind::File, &[&file], None, true);
