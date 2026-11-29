@@ -80,13 +80,30 @@ pub(crate) fn test_env() {
              printf '%s\\n' \"$@\" >'{}'\nshift\nexec \"$@\"\n",
             argv.display()
         );
-        std::fs::write(&term, script).expect("write");
+        replace_file(&term, &script);
         std::fs::set_permissions(&term, std::fs::Permissions::from_mode(0o755)).expect("chmod");
         let config = state.join("config.toml");
-        let text = format!("terminal = \"{}\"\n", term.display());
-        std::fs::write(&config, text).expect("write");
+        write_config(&config, "");
         reprisefs::configfile::set_path(Some(config));
     });
+}
+
+/// Writes a config for the process to read at `path`: [`test_env`]'s terminal, then `rest`. Every
+/// config a test points the process at carries that terminal, since another test's thread may
+/// start it meanwhile.
+pub(crate) fn write_config(path: &Path, rest: &str) {
+    let term = scratch().join("term");
+    replace_file(path, &format!("terminal = \"{}\"\n{rest}", term.display()));
+}
+
+/// Writes `path` whole through a rename, so a test reading it on another thread never sees it
+/// half written.
+fn replace_file(path: &Path, text: &str) {
+    let mut new = path.as_os_str().to_owned();
+    new.push(".new");
+    std::fs::create_dir_all(path.parent().expect("a parent")).expect("mkdir");
+    std::fs::write(&new, text).expect("write");
+    std::fs::rename(&new, path).expect("rename");
 }
 
 /// A `Ctx` for the navigation commands, in [`test_env`]; its icon theme is a name nothing carries,
