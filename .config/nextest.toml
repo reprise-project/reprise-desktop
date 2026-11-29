@@ -26,6 +26,19 @@ slow-timeout = { period = "60s", terminate-after = 3 }
 filter = 'binary_id(reprisekit::example/gallery)'
 priority = 100
 
+# The other CPU-bound tests of 5 s or more, started next for the same reason. The GL tests stay
+# out: started beside them, the fluid tests took three times as long.
+[[profile.default.overrides]]
+filter = '''
+binary_id(reprisefs::zip_write)
+| (package(=reprise-decode) & test(/^(jxl|avif)::tests::/))
+| (package(=reprise) & test(/^input::clicktests::/))
+| (package(=reprisekit) & test(/^(interfaces::logon::|blue::logon::)/))
+| (package(=reprise-explorer) & test(/^panereader::tests::every_route_/))
+| (package(=repriseapp) & test(/^print::doc::tests::print_preview_/))
+'''
+priority = 50
+
 [profile.ci]
 fail-fast = false
 slow-timeout = { period = "60s", terminate-after = 5 }
