@@ -230,14 +230,18 @@ pub struct IconMenu {
     /// When every icon aimed at is an archive, the folder its Extract to row names: `name/` for
     /// one, else Folders.
     pub extract: Option<String>,
+    /// A lone zip that takes files, and whether it has a password: Add a Password..., or Remove
+    /// Password... and Change Password..., under the Extract rows.
+    pub zip_password: Option<bool>,
 }
 
 /// A file's or folder's context menu. A script has Run and Run in terminal in place of
 /// Open. A file gets its verbs (`print`, `edit`) and Open With, and Allow Launching with `allow_launching`. A launcher gets a greyed
 /// Run as... under Open (a program runs in the session of the logged-in user and
 /// another user's program cannot reach its display), no Open With, and Paste under
-/// Copy. Archives get Extract All..., Extract Here and Extract to under Open With. A zip gets
-/// Paste under Copy, greyed when it takes no files. A folder gets Explore, Open in Terminal, Pin to Places (or Unpin) when alone, the greyed Sharing and Security... (no sheet
+/// Copy. Archives get Extract All..., Extract Here and Extract to under Open With, and a lone zip
+/// that takes files its password rows under them. A zip gets Paste under Copy, greyed when it
+/// takes no files. A folder gets Explore, Open in Terminal, Pin to Places (or Unpin) when alone, the greyed Sharing and Security... (no sheet
 /// behind it), and Paste under Copy. On
 /// an icon `in_set` of a multi-selection it is the same menu less Sharing and
 /// Security..., its rows acting on the whole set but for Explore, Open in Terminal, Paste,
@@ -295,6 +299,24 @@ pub fn icon_menu(m: IconMenu) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
                 ),
                 (entry(&to), Some(Extract(At::Folder))),
             ]);
+        }
+        use reprisefs::zipwrite::Rekey;
+        match m.zip_password {
+            Some(false) => rows.push((
+                entry(&tr!("desk-menu-add-password")),
+                Some(ZipPassword(Rekey::Add)),
+            )),
+            Some(true) => rows.extend([
+                (
+                    entry(&tr!("desk-menu-remove-password")),
+                    Some(ZipPassword(Rekey::Remove)),
+                ),
+                (
+                    entry(&tr!("desk-menu-change-password")),
+                    Some(ZipPassword(Rekey::Change)),
+                ),
+            ]),
+            None => {}
         }
         if m.allow_launching {
             rows.push((
@@ -482,7 +504,10 @@ impl State {
                     script: matches!(entry.target, Target::Run(_, Program::Script))
                         .then_some(self.config.script_open),
                     pinned,
-                    zip: entry.zip,
+                    zip: entry.zip.map(|z| z.writes),
+                    zip_password: (entry.zip)
+                        .filter(|z| z.writes && self.selection_around(index).len() <= 1)
+                        .map(|z| z.locked),
                     extract: self.extract_label(index),
                 })
             }

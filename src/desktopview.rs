@@ -189,6 +189,8 @@ pub enum DesktopCommand {
     OpenWith,
     /// An archive's Extract All..., Extract Here or Extract to.
     Extract(reprisefs::extract::ExtractAt),
+    /// A zip's Add a Password..., Remove Password... or Change Password....
+    ZipPassword(reprisefs::zipwrite::Rekey),
     SendTo,
     SendToDest(usize),
     IconProperties,

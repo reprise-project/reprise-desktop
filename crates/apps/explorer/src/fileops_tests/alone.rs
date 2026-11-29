@@ -393,3 +393,28 @@ fn undo_of_a_named_entry_runs_only_while_it_is_on_top() {
     ex.finish_puts(&mut ctx);
     assert!(first.exists() && !second.exists());
 }
+
+#[test]
+fn zip_password_asks_for_a_password_or_says_first_why_the_zip_takes_none() {
+    use super::into_zip::zip_beside;
+    let mut ctx = test_ctx();
+    let (_t, zip, _) = zip_beside(&[("a.txt", "a")], &[], &mut ctx);
+    let mut app = started(&["--zip-password".as_ref(), "add".as_ref(), zip.as_os_str()]);
+    run(&mut app, &mut ctx, |ex| ex.dialog().is_some());
+    let up = app.inner.as_ref().and_then(|ex| ex.dialog());
+    assert!(matches!(up, Some(Dialog::Unlock(..))), "the password box");
+
+    let (_t, empty, _) = zip_beside(&[("e.txt", "")], &[], &mut ctx);
+    let mut app = started(&[
+        "--zip-password".as_ref(),
+        "remove".as_ref(),
+        empty.as_os_str(),
+    ]);
+    run(&mut app, &mut ctx, |ex| ex.dialog().is_some());
+    match app.inner.as_ref().and_then(|ex| ex.dialog()) {
+        Some(Dialog::Message { text, .. }) => {
+            assert!(text.contains("has no password"), "{text}")
+        }
+        _ => panic!("the refusal, before any password is asked"),
+    }
+}
