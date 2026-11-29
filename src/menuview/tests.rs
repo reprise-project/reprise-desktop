@@ -821,3 +821,123 @@ fn every_window_menu_and_window_list_row_with_an_arrow_opens_a_submenu() {
         "Recent Files and Move to Desktop open submenus"
     );
 }
+
+#[test]
+fn a_documents_submenu_narrows_to_the_room_beside_its_parent() {
+    let dir = crate::harness::scratch().join("documents-room");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = |name: &str| {
+        let p = dir.join(name);
+        std::fs::write(&p, "").unwrap();
+        p
+    };
+    let xbel = dir.join("recently-used.xbel");
+    let write = |paths: &[&std::path::Path]| {
+        let marks: String = (paths.iter())
+            .map(|p| format!("<bookmark href=\"file://{}\"></bookmark>\n", p.display()))
+            .collect();
+        std::fs::write(&xbel, format!("<xbel>{marks}</xbel>")).unwrap();
+    };
+    let long =
+        file("a long file name that runs well past what a menu row beside Start can hold.txt");
+    let longer =
+        file("an even longer file name that runs further still past any menu row beside Start.txt");
+    let short = file("s.txt");
+    let cases = [
+        (960, 540, 200, "bottom", true),
+        (960, 540, 200, "right", true),
+        (1920, 1080, 100, "bottom", false),
+    ];
+    for (sw, sh, text, position, cut) in cases {
+        write(&[&long]);
+        let config = crate::config::Config::parse(&format!(
+            "[appearance]\ninterface = \"classic\"\n[accessibility]\ntext_size = {text}\n\
+             [taskbar]\nposition = \"{position}\"\n"
+        ))
+        .unwrap();
+        let mut h = crate::harness::Harness::with_config(config);
+        h.output("TEST-1", sw, sh);
+        h.state.recent = crate::recentdocs::RecentDocs::reading(xbel.clone());
+        let bar = h.state.bars[0].tree;
+        h.state.toggle_start(bar);
+        let MenuKind::Entries(entries) = &h.state.menus[0].kind else {
+            panic!("a Classic Start menu");
+        };
+        let row = (entries.iter())
+            .position(|e| {
+                matches!(e, crate::config::MenuEntry::Item { target, .. }
+                    if *target == crate::config::MenuTarget::Documents)
+            })
+            .expect("a Documents row");
+        h.state.open_submenu(0, row);
+        let at = format!("{sw}x{sh} at {text}%, taskbar {position}");
+        let menu = |h: &crate::harness::Harness| {
+            let m = &h.state.menus[1];
+            let labels: Vec<String> = (m.items.iter())
+                .filter_map(|it| match it {
+                    MenuItem::Entry { label, .. } => Some(label.clone()),
+                    _ => None,
+                })
+                .collect();
+            (Rect::new(m.x, m.y, m.layout.width, m.layout.height), labels)
+        };
+        let start = Rect::new(
+            h.state.menus[0].x,
+            h.state.menus[0].y,
+            h.state.menus[0].layout.width,
+            h.state.menus[0].layout.height,
+        );
+        let usable = h.state.usable_area(None);
+        let left = position == "right";
+        let beside = |r: Rect| {
+            let clear = if left {
+                r.right() <= start.x + 8
+            } else {
+                r.x >= start.right() - 8
+            };
+            clear && r.x >= usable.x && r.right() <= usable.right()
+        };
+        let width_of = |p: &std::path::Path| {
+            let name = p.file_name().unwrap().to_string_lossy().into_owned();
+            (h.state.text).measure(&name, false, h.state.config.theme.fonts.size_px)
+        };
+        let (long_w, longer_w) = (width_of(&long), width_of(&longer));
+        let (docs, _) = menu(&h);
+        assert!(
+            beside(docs),
+            "{at}: beside Start {start:?}, not over it: {docs:?}"
+        );
+        assert_eq!(docs.width < long_w, cut, "{at}: {docs:?}");
+        let kept_edge = |r: Rect| {
+            if left {
+                r.right() == docs.right()
+            } else {
+                r.x == docs.x
+            }
+        };
+
+        write(&[&longer, &long]);
+        h.state.refresh_recent();
+        let (wider, labels) = menu(&h);
+        assert!(
+            labels.iter().any(|l| l.starts_with("an even longer")),
+            "{at}: relisted {labels:?}"
+        );
+        assert!(beside(wider), "{at}: relisted beside Start: {wider:?}");
+        assert!(kept_edge(wider), "{at}: keeps its edge by Start: {wider:?}");
+        assert_eq!(wider.width < longer_w, cut, "{at}: {wider:?}");
+
+        write(&[&short]);
+        h.state.refresh_recent();
+        let (narrower, labels) = menu(&h);
+        assert!(
+            labels.iter().any(|l| l == "s.txt") && !labels.iter().any(|l| l.starts_with("a")),
+            "{at}: relisted {labels:?}"
+        );
+        assert!(
+            narrower.width <= wider.width,
+            "{at}: no wider: {narrower:?}"
+        );
+        assert!(kept_edge(narrower), "{at}: no gap by Start: {narrower:?}");
+    }
+}

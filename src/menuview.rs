@@ -82,10 +82,10 @@ pub enum MenuKind {
         /// The document folders head the list (the Start menu's Documents, not Recent Items).
         dirs: bool,
         icon_px: i32,
-        /// The widest the menu grows when narrower than the screen: the room beside the Start
-        /// panel's Recent Items row, past which a long name is cut with an ellipsis.
+        /// The widest the menu grows when narrower than the screen: the room beside the row or
+        /// parent menu it opened from, past which a long name is cut with an ellipsis.
         widest: Option<i32>,
-        /// Stands left of the Start panel: a relist keeps its right edge.
+        /// Stands left of the row or parent menu it opened from: a relist keeps its right edge.
         grows_left: bool,
         /// The last row is Clear Recent Items.
         clears: bool,
@@ -223,8 +223,8 @@ pub enum MenuPick {
 }
 
 impl MenuKind {
-    /// How wide the menu may grow on `usable`: its width, or a Recent Items menu's room beside
-    /// its row.
+    /// How wide the menu may grow on `usable`: its width, or a recent files menu's room beside
+    /// the row or parent menu it opened from.
     pub(crate) fn widest(&self, usable: Rect) -> i32 {
         match self {
             MenuKind::Documents {
@@ -591,6 +591,9 @@ impl Menu {
 }
 
 pub(crate) const RECENT_DOCUMENTS: usize = 15;
+/// The narrowest a recent files menu gets to stand beside its row or parent menu, at 100% text:
+/// an icon and about 20 characters.
+pub(crate) const RECENT_LEAST: i32 = 160;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuPending {

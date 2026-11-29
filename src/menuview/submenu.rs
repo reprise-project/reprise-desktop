@@ -467,7 +467,7 @@ impl State {
     pub(super) fn open_submenu(&mut self, depth: usize, row: usize) {
         self.schedule_menu_hover(None);
         self.close_menus_above(depth);
-        let Some((items, kind, context, waits)) = self.submenu_rows(depth, row) else {
+        let Some((items, mut kind, context, waits)) = self.submenu_rows(depth, row) else {
             return;
         };
         let Some(parent) = self.menus.get(depth) else {
@@ -496,6 +496,10 @@ impl State {
             _ => Skin::Theme,
         };
         let usable = self.usable_area(Some(&output));
+        if let MenuKind::Documents { widest, .. } = &mut kind {
+            let least = self.config.theme.text.len(RECENT_LEAST);
+            *widest = Some(room_beside_menu(parent_rect, usable, least));
+        }
         let theme = self.menu_theme(skin, 1);
         let style = if context || skin == Skin::BlueStart {
             MenuStyle::context_for(&theme, &items)
@@ -503,7 +507,8 @@ impl State {
             MenuStyle::submenu(&theme)
         }
         .at_scale(self.draw_scale_at(Some(&output)));
-        let layout = style.layout_in(&theme, &self.text, &items, usable);
+        let room = (kind.widest(usable), usable.height);
+        let layout = style.layout_within(&self.text, &items, theme.fonts.size_px, room);
         let size = (layout.width, layout.height);
         let (x, y) = match skin {
             Skin::BlueStart => {
@@ -538,8 +543,18 @@ impl State {
             m.parent_row = Some(row);
             m.shadow_floor = floor;
             m.skin = skin;
+            if let MenuKind::Documents { grows_left, .. } = &mut m.kind {
+                *grows_left = m.x < parent_rect.x;
+            }
         }
         self.set_row_icons(depth + 1, waits);
         self.redraw_menu(depth + 1);
     }
+}
+
+/// The widest a recent files submenu gets: the wider room beside `parent`, so a long name is cut
+/// rather than the menu covering its parent; all of `usable` when neither side has `least`.
+fn room_beside_menu(parent: Rect, usable: Rect, least: i32) -> i32 {
+    let clear = (usable.right() - parent.right()).max(parent.x - usable.x);
+    if clear >= least { clear } else { usable.width }
 }

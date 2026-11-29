@@ -13,7 +13,7 @@ mod popup;
 mod shadow;
 
 pub use access::{access_menu, access_row};
-pub use draw::{BULLET_D, draw_menu, draw_menu_at};
+pub use draw::{draw_menu, draw_menu_at};
 pub use keys::{KeyAct, MenuKey, key_act, key_act_in, row_has_submenu};
 pub use layout::{
     ARROW_RIGHT_INSET, BULLET_X, CHECK_X, ContextBitmaps, MenuLayout, MenuScroll, MenuStyle,

@@ -9,14 +9,10 @@ use crate::compositor::State;
 use crate::config::{Action, PowerAction};
 use crate::dragview::DropOp;
 use crate::lockview::Origin;
-use crate::menuview::{MenuKind, Skin};
+use crate::menuview::{MenuKind, RECENT_LEAST, Skin};
 use crate::raster::Rect;
 use crate::startmenu::{JumpFileRow, MenuItem, StartRow, place_popup};
 use reprisekit::controls::endsession::Goal;
-
-/// The narrowest Recent Items gets to stand beside its row, at 100% text: an icon and about 20
-/// characters.
-pub(super) const RECENT_LEAST: i32 = 160;
 
 /// Where a flyout `size` from the panel's row `row` stands, its top at `y`: right of the row
 /// when it fits there, else left of `panel`, else left of the row over the panel's other

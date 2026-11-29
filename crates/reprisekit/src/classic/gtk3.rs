@@ -6,7 +6,7 @@
 //! ([`crate::theme::TextUnits::small`]).
 
 use crate::classic::widgets::{
-    Arrow, CheckState, draw_arrow_h, draw_arrow_v, draw_check, draw_checkbox_disabled,
+    Arrow, CheckState, draw_arrow_h, draw_arrow_v, draw_bullet, draw_check, draw_checkbox_disabled,
     draw_checkbox_held, draw_list_check, draw_radio, draw_radio_disabled,
 };
 use crate::paint::{Backdrop, Look, Paint};
@@ -48,6 +48,8 @@ fn filled(rules: &str, fills: &[(&str, String)]) -> String {
 
 const CHECK: i32 = 13;
 const RADIO: i32 = 12;
+/// The radio menu item's dot inset in its check-sized node, so it sits where the check does.
+const BULLET_AT: i32 = 4;
 
 fn fills(cs: &ColorScheme, dir: &str, k: i32) -> Vec<(&'static str, String)> {
     let mut v = vec![
@@ -86,7 +88,7 @@ fn fills(cs: &ColorScheme, dir: &str, k: i32) -> Vec<(&'static str, String)> {
 
 pub const ASSETS: &str = "assets";
 
-const ART: [&str; 25] = [
+const ART: [&str; 28] = [
     "check_off",
     "check_on",
     "check_mixed",
@@ -103,6 +105,9 @@ const ART: [&str; 25] = [
     "menu_check",
     "menu_check_lit",
     "menu_check_greyed",
+    "menu_radio",
+    "menu_radio_lit",
+    "menu_radio_greyed",
     "arrow_up",
     "arrow_down",
     "arrow_left",
@@ -226,6 +231,16 @@ fn art(cs: &ColorScheme, s: i32, k: i32) -> Vec<Canvas> {
         draw_check(c, down_right, s * k, cs.button_hilight);
         draw_check(c, r, s * k, cs.button_shadow);
     });
+    let bullet = |c: &mut Canvas, r: Rect, ink| {
+        let at = BULLET_AT * s * k;
+        draw_bullet(c, r.x + at, r.y + at, s * k, ink);
+    };
+    let menu_radio = |ink| draw(check_px, check_px, &|c, r| bullet(c, r, ink));
+    let greyed_menu_radio = draw(check_px, check_px, &|c, r| {
+        let down_right = Rect::new(r.x + s, r.y + s, r.width, r.height);
+        bullet(c, down_right, cs.button_hilight);
+        bullet(c, r, cs.button_shadow);
+    });
     vec![
         check(CheckState::Off, false),
         check(CheckState::On, false),
@@ -243,6 +258,9 @@ fn art(cs: &ColorScheme, s: i32, k: i32) -> Vec<Canvas> {
         menu_check(cs.menu_text),
         menu_check(cs.hilight_text),
         greyed_menu_check,
+        menu_radio(cs.menu_text),
+        menu_radio(cs.hilight_text),
+        greyed_menu_radio,
         arrow(Arrow::Up, false),
         arrow(Arrow::Down, false),
         arrow(Arrow::Left, false),
@@ -641,8 +659,73 @@ mod tests {
         );
     }
 
-    /// At 200% text the check boxes and radio buttons are their 100% pictures doubled pixel for
-    /// pixel, in nodes twice as large; the arrows and the dither keep their size.
+    #[test]
+    fn a_greyed_menu_radio_dot_is_etched() {
+        let cs = ColorScheme::default();
+        let css = sheet(&cs);
+        let greyed = "menu menuitem radio:checked:disabled, .menu menuitem radio:checked:disabled,";
+        assert!(rule(&css, greyed).contains("menu_radio_greyed.png"));
+        assert!(rule(&css, "menu menuitem:hover radio:checked,").contains("menu_radio_lit.png"));
+        assert!(rule(&css, "menu menuitem radio:checked,").contains("menu_radio.png"));
+        let unchecked = rule(&css, "menu menuitem check, .menu menuitem check,");
+        assert!(unchecked.contains("menu menuitem radio:disabled,"));
+        assert!(unchecked.contains("-gtk-icon-source: none;"));
+        let files = assets(&cs, 1);
+        let px = |name: &str, x: u32, y: u32| {
+            let bytes = &files.iter().find(|(n, _)| n == name).unwrap().1;
+            let mut r = png::Decoder::new(std::io::Cursor::new(bytes))
+                .read_info()
+                .unwrap();
+            let mut buf = vec![0; r.output_buffer_size().unwrap()];
+            let info = r.next_frame(&mut buf).unwrap();
+            let node = if name.contains("@2") { 26 } else { 13 };
+            assert_eq!(info.width, node, "{name} fills the check's node");
+            let i = ((y * info.width + x) * 4) as usize;
+            [buf[i], buf[i + 1], buf[i + 2], buf[i + 3]]
+        };
+        assert_eq!(
+            px("menu_radio.png", 4, 5),
+            [0, 0, 0, 255],
+            "the dot's left edge"
+        );
+        assert_eq!(
+            px("menu_radio.png", 9, 5),
+            [0, 0, 0, 255],
+            "the dot's right edge"
+        );
+        assert_eq!(px("menu_radio.png", 4, 4)[3], 0, "a clear corner");
+        assert_eq!(px("menu_radio.png", 10, 6)[3], 0, "clear beside it");
+        assert_eq!(px("menu_radio_lit.png", 9, 5), [255, 255, 255, 255]);
+        assert_eq!(
+            px("menu_radio@2.png", 8, 10),
+            [0, 0, 0, 255],
+            "at scale 2 the dot's left edge"
+        );
+        assert_eq!(
+            px("menu_radio@2.png", 8, 8)[3],
+            0,
+            "a clear corner at scale 2"
+        );
+        assert_eq!(
+            px("menu_radio@2.png", 20, 10)[3],
+            0,
+            "clear beside it at scale 2"
+        );
+        let greyed = "menu_radio_greyed.png";
+        assert_eq!(
+            px(greyed, 9, 5),
+            [0x80, 0x80, 0x80, 255],
+            "the dot in shadow"
+        );
+        assert_eq!(
+            px(greyed, 10, 6),
+            [255, 255, 255, 255],
+            "its hilight a pixel down-right"
+        );
+    }
+
+    /// At 200% text the check boxes, radio buttons and menu marks are their 100% pictures doubled
+    /// pixel for pixel, in nodes twice as large; the arrows and the dither keep their size.
     #[test]
     fn at_200_percent_the_check_boxes_and_radios_double() {
         let cs = ColorScheme::default();
@@ -661,6 +744,9 @@ mod tests {
             "check_mixed",
             "radio_on",
             "list_check_on",
+            "menu_check",
+            "menu_radio",
+            "menu_radio_lit",
             "arrow_up",
             "dither",
         ] {

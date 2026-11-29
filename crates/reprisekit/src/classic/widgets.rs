@@ -282,6 +282,17 @@ pub fn draw_spin_buttons(c: &mut Canvas, p: &Paint, up: Rect, down: Rect, enable
     }
 }
 
+pub const BULLET_D: i32 = 6;
+const BULLET_RUNS: [(i32, i32); BULLET_D as usize] =
+    [(1, 4), (0, 6), (0, 6), (0, 6), (0, 6), (1, 4)];
+
+/// A radio menu row's 6x6 dot with its top-left at `x`, `y`.
+pub fn draw_bullet(c: &mut Canvas, x: i32, y: i32, s: i32, ink: Color) {
+    for (row, (off, len)) in BULLET_RUNS.iter().enumerate() {
+        c.fill_rect(Rect::new(x + off * s, y + row as i32 * s, len * s, s), ink);
+    }
+}
+
 pub fn draw_check(c: &mut Canvas, b: Rect, s: i32, ink: Color) {
     let (x0, y0) = (b.x + 3 * s, b.y + 3 * s);
     for i in 0..7 {
