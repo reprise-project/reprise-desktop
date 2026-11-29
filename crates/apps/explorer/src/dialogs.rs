@@ -1184,6 +1184,7 @@ impl Explorer {
             b.bf.access(
                 tree,
                 &self.dialog_text,
+                &self.forms.paint(),
                 self.forms.fonts.size_px,
                 &self.forms.controls(),
             );

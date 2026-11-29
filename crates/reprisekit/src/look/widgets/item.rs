@@ -46,6 +46,14 @@ pub fn fill_desktop_label(c: &mut Canvas, p: &Paint, r: Rect, fill: Color) {
     }
 }
 
+/// Whether `p`'s look draws its own tree expanders ([`draw_expander`]) in place of Classic's
+/// plus and minus boxes.
+pub fn has_expanders(p: &Paint) -> bool {
+    p.look
+        .style()
+        .is_some_and(|st| st.part(crate::style::Part::TreeExpander).is_some())
+}
+
 /// A tree expander centred on device point `at`, grown with the text ([`Paint::small`]); false
 /// under a look without one, which keeps Classic's box.
 pub fn draw_expander(c: &mut Canvas, p: &Paint, at: (i32, i32), expanded: bool, hot: bool) -> bool {
