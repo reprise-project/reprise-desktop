@@ -91,6 +91,18 @@ menu-item-disk-usage = Disk &Usage
 menu-item-sharing-and-security = Sharing and Security...
 menu-item-run-as = Run &as...
 menu-item-open-with = Open Wit&h
+menu-item-print = &Print
+print-failed =
+    { $count ->
+        [one] Could not print { $file }
+       *[other] Could not print { NUMBER($count, useGrouping: "false") } files
+    }
+print-no-default = There is no default printer. Set one in Printers.
+print-why-folder = { $file } is a folder, and only files print.
+print-why-not-file = { $file } is not a regular file, and only files print.
+print-why-too-big = { $file } is larger than { $mb } MB, more than Reprise sends to a printer.
+print-why-unreadable = { $file } could not be read: { $why }
+print-why-cups = { $file } did not print: { $why }
 menu-item-extract-all = Extract A&ll...
 menu-item-extract = E&xtract
 menu-item-extract-here = E&xtract Here

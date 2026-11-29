@@ -40,6 +40,7 @@ mod place;
 mod pointer;
 mod preview;
 mod previewpane;
+mod print;
 mod props_dialog;
 mod props_host;
 mod props_picture;
@@ -1141,6 +1142,7 @@ impl Explorer {
             local_paths: self.selected_local().is_some(),
             compress: None,
             disk_image: false,
+            print: false,
             paste_into_zip: false,
             zip_password: None,
             into_zip: self.zip_view().is_some(),

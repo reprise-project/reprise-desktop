@@ -2,9 +2,7 @@
 //! file.
 
 use super::*;
-
-/// The largest file [`print_file`] sends; it is read whole into the request.
-pub const MAX_DOCUMENT: u64 = 256 << 20;
+use repriseapp::print::cups as print;
 
 const TEST_PAGES: [(&str, &str); 2] = [
     (
@@ -161,74 +159,42 @@ pub fn test_page(c: &Client, name: &str) -> Result<i32> {
     Ok(r.first(JOB).and_then(|g| g.int("job-id")).unwrap_or(0))
 }
 
-/// Why the file `meta` describes cannot print, worded for the box; None for a regular file.
-pub fn not_printable(meta: &std::fs::Metadata, path: &std::path::Path) -> Option<String> {
+/// Why a file did not print, worded for the box.
+pub fn refusal_text(why: &print::Refused, path: &std::path::Path) -> String {
     let path = path.display().to_string();
-    if meta.is_dir() {
-        Some(tr!("cups-print-folder", path = path))
-    } else if !meta.is_file() {
-        Some(tr!("cups-print-not-file", path = path))
-    } else {
-        None
-    }
-}
-
-/// Print the file at `path` on `name` as the account, read straight from where it is: cupsd's
-/// filters pick its type. A file over [`MAX_DOCUMENT`] is refused before anything is sent.
-pub fn print_file(c: &Client, name: &str, path: &std::path::Path) -> Result<i32> {
-    let data = document(path)?;
-    let title = path
-        .file_name()
-        .map_or_else(|| path.to_string_lossy(), |n| n.to_string_lossy());
-    let req = Request::new(PRINT_JOB)
-        .op_attr("printer-uri", Value::uri(&printer_uri(name)))
-        .op_attr(
-            "job-name",
-            Value::name(&repriseapp::print::cups::ipp_name(&title)),
-        )
-        .op_attr("document-format", Value::mime("application/octet-stream"))
-        .with_data(data);
-    let r = c.call(&format!("/printers/{}", escape(name)), req)?;
-    Ok(r.first(JOB).and_then(|g| g.int("job-id")).unwrap_or(0))
-}
-
-/// The bytes of the regular file at `path`, at most [`MAX_DOCUMENT`] of them however it grows
-/// while read. The open never waits: a FIFO, a device or a folder is refused from its `fstat`.
-pub(super) fn document(path: &std::path::Path) -> Result<Vec<u8>> {
-    use std::io::Read;
-    use std::os::unix::fs::OpenOptionsExt;
-    let unreadable = |why: String| {
-        Error::Refused(tr!(
-            "cups-file-unreadable",
-            path = path.display().to_string(),
-            why = why
-        ))
-    };
-    let too_big = || {
-        Error::Refused(tr!(
+    match why {
+        print::Refused::Folder => tr!("cups-print-folder", path = path),
+        print::Refused::NotFile => tr!("cups-print-not-file", path = path),
+        print::Refused::TooBig => tr!(
             "cups-file-too-big",
-            path = path.display().to_string(),
-            mb = MAX_DOCUMENT >> 20
-        ))
-    };
-    let f = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
-        .open(path)
-        .map_err(|e| unreadable(e.to_string()))?;
-    let meta = f.metadata().map_err(|e| unreadable(e.to_string()))?;
-    if let Some(why) = not_printable(&meta, path) {
-        return Err(Error::Refused(why));
+            path = path,
+            mb = print::MAX_DOCUMENT >> 20
+        ),
+        print::Refused::Unreadable(why) => {
+            tr!("cups-file-unreadable", path = path, why = why.as_str())
+        }
     }
-    if meta.len() > MAX_DOCUMENT {
-        return Err(too_big());
-    }
-    let mut data = Vec::with_capacity(meta.len() as usize);
-    f.take(MAX_DOCUMENT + 1)
-        .read_to_end(&mut data)
-        .map_err(|e| unreadable(e.to_string()))?;
-    if data.len() as u64 > MAX_DOCUMENT {
-        return Err(too_big());
-    }
-    Ok(data)
+}
+
+/// Print the file at `path` on `name` as the account ([`print::print_file`]), cupsd's refusals
+/// read as the other requests' are.
+pub fn print_file(c: &Client, name: &str, path: &std::path::Path) -> Result<i32> {
+    use print::Error as P;
+    print::print_file(&c.server, &c.user, name, path).map_err(|e| match e {
+        print::FileError::Refused(why) => Error::Refused(refusal_text(&why, path)),
+        print::FileError::Cups(e) => match e {
+            P::NotRunning => Error::NotRunning,
+            P::Denied
+            | P::Status(FORBIDDEN | NOT_AUTHENTICATED | NOT_AUTHORIZED)
+            | P::Server {
+                status: FORBIDDEN | NOT_AUTHENTICATED | NOT_AUTHORIZED,
+                ..
+            } => Error::Denied,
+            P::Server { why, .. } => Error::Refused(sentence(&why)),
+            P::Status(code) => {
+                Error::Refused(tr!("cups-refused-status", code = format!("{code:04x}")))
+            }
+            other => Error::Refused(other.text()),
+        },
+    })
 }

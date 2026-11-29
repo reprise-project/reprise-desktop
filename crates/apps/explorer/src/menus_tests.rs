@@ -403,6 +403,25 @@ fn the_arrange_submenu_bullets_the_sort_column() {
 }
 
 #[test]
+fn a_printable_file_has_print_under_run_as() {
+    let plain = MenuState::default();
+    let printable = MenuState {
+        print: true,
+        ..MenuState::default()
+    };
+    let m = item_menu(&printable, ItemKind::File, &[], &[]);
+    assert_eq!(label(m.items(), 2), "Print");
+    assert_eq!(m.command(&[2]), Command::Print);
+    assert_eq!(label(m.items(), 4), "Open With");
+    let m = item_menu(&plain, ItemKind::File, &[], &[]);
+    assert_eq!(
+        label(m.items(), 3),
+        "Open With",
+        "no Print row without print"
+    );
+}
+
+#[test]
 fn the_context_menus_answer_for_their_submenu_rows() {
     let s = MenuState::default();
     let apps = [("Notepad".to_string(), None), ("Browser".to_string(), None)];
