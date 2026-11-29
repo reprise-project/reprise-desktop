@@ -32,7 +32,7 @@ const fn ink(v: u32, a: u8) -> (Color, u8) {
     (Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8), a)
 }
 
-const fn opaque(outline: u32, line: (u32, u32), fill: (u32, u32)) -> LightBox {
+pub(super) const fn opaque(outline: u32, line: (u32, u32), fill: (u32, u32)) -> LightBox {
     LightBox {
         outline: ink(outline, 255),
         line: Some((ink(line.0, 255), ink(line.1, 255))),
@@ -56,7 +56,8 @@ pub(super) const DARK_SELECTED_HOT: LightBox =
 const DARK_ROW_HOT: LightBox = opaque(0x56708F, (0x4A5058, 0x434951), (0x434850, 0x3D424A));
 /// A selection without the focus: a grey box lighter than [`DARK_ROW_HOT`], so the picked row
 /// stays easy to find once the focus leaves the list and reads above the one under the pointer.
-const DARK_SELECTED_DIM: LightBox = opaque(0x7C8188, (0x60656C, 0x585D64), (0x5A5F66, 0x51565D));
+pub(super) const DARK_SELECTED_DIM: LightBox =
+    opaque(0x7C8188, (0x60656C, 0x585D64), (0x5A5F66, 0x51565D));
 const FOCUS: LightBox = LightBox {
     outline: ink(0x7A9BCD, 255),
     line: Some((ink(0xFFFFFF, 128), ink(0xFFFFFF, 128))),
@@ -81,6 +82,87 @@ const DESKTOP: LightBox = LightBox {
 const BOX_W: i32 = 10;
 const BOX_H: i32 = 70;
 const BOX_GRID: Insets = Insets::new(4, 4, 4, 4);
+
+/// A look's item boxes, one per state. With `remap_focus_and_held`, `focus` and `pressed` are
+/// light boxes drawn through the dark remap.
+pub(super) struct Boxes {
+    /// A places tile under the pointer.
+    pub hot: LightBox,
+    /// A list or tree row under the pointer.
+    pub row_hot: LightBox,
+    pub selected: LightBox,
+    pub selected_hot: LightBox,
+    pub selected_dim: LightBox,
+    pub focus: LightBox,
+    pub pressed: LightBox,
+    pub remap_focus_and_held: bool,
+}
+
+const LIGHT: Boxes = Boxes {
+    hot: HOT,
+    row_hot: HOT,
+    selected: SELECTED,
+    selected_hot: SELECTED_HOT,
+    selected_dim: SELECTED_DIM,
+    focus: FOCUS,
+    pressed: PRESSED,
+    remap_focus_and_held: false,
+};
+
+/// Dark Glass's boxes: the remap turns the light blue boxes into near-black ones alike, so
+/// the lit and selected boxes take their own blues, each lighter and bluer than the last.
+const DARK: Boxes = Boxes {
+    hot: DARK_HOT,
+    row_hot: DARK_ROW_HOT,
+    selected: DARK_SELECTED,
+    selected_hot: DARK_SELECTED_HOT,
+    selected_dim: DARK_SELECTED_DIM,
+    focus: FOCUS,
+    pressed: PRESSED,
+    remap_focus_and_held: true,
+};
+
+impl Boxes {
+    fn lit(&self, b: &LightBox, d: i32) -> Canvas {
+        panel::light_box(b, BOX_W, BOX_H, d)
+    }
+
+    /// The focus ring's or the held tile's box `b`.
+    fn focus_or_held(&self, b: &LightBox, d: i32) -> Canvas {
+        match self.remap_focus_and_held {
+            true => remapped(b, d),
+            false => self.lit(b, d),
+        }
+    }
+
+    /// The list and tree rows' boxes ([`Part::ListItem`]).
+    pub fn items(&self, d: i32) -> PartImage {
+        stack(
+            vec![
+                (self.lit(&self.row_hot, d), State::Hot),
+                (self.lit(&self.selected, d), State::Checked),
+                (self.lit(&self.selected_hot, d), State::CheckedHot),
+                (self.lit(&self.selected_dim, d), State::Inactive),
+                (self.focus_or_held(&self.focus, d), State::Focused),
+            ],
+            d,
+        )
+    }
+
+    /// The places bar's tiles ([`Part::PlacesTile`]), standing 1 px in from the bar's sides.
+    pub fn tiles(&self, d: i32) -> PartImage {
+        stack(
+            vec![
+                (self.lit(&self.hot, d), State::Hot),
+                (self.lit(&self.selected, d), State::Checked),
+                (self.lit(&self.selected_hot, d), State::CheckedHot),
+                (self.focus_or_held(&self.pressed, d), State::Pressed),
+            ],
+            d,
+        )
+        .outset(Insets::new(-1, 0, -1, 0))
+    }
+}
 
 fn boxes(boxes: &[(&LightBox, State)], d: i32) -> PartImage {
     stack(
@@ -127,16 +209,7 @@ pub fn parts(d: i32) -> [(Part, PartImage); 3] {
 }
 
 fn list_items(d: i32) -> PartImage {
-    boxes(
-        &[
-            (&HOT, State::Hot),
-            (&SELECTED, State::Checked),
-            (&SELECTED_HOT, State::CheckedHot),
-            (&SELECTED_DIM, State::Inactive),
-            (&FOCUS, State::Focused),
-        ],
-        d,
-    )
+    LIGHT.items(d)
 }
 
 fn expanders(d: i32) -> PartImage {
@@ -159,28 +232,7 @@ fn expanders(d: i32) -> PartImage {
 }
 
 fn places(d: i32) -> PartImage {
-    boxes(
-        &[
-            (&HOT, State::Hot),
-            (&SELECTED, State::Checked),
-            (&SELECTED_HOT, State::CheckedHot),
-            (&PRESSED, State::Pressed),
-        ],
-        d,
-    )
-    .outset(Insets::new(-1, 0, -1, 0))
-}
-
-/// Dark Glass's lit, selected and selected-under-the-pointer boxes: the remap turns the
-/// light blue boxes into near-black ones alike, so these take their own blues, each lighter
-/// and bluer than the last.
-fn dark_lit(hot: &LightBox, d: i32) -> Vec<(Canvas, State)> {
-    let lit = |b: &LightBox| panel::light_box(b, BOX_W, BOX_H, d);
-    vec![
-        (lit(hot), State::Hot),
-        (lit(&DARK_SELECTED), State::Checked),
-        (lit(&DARK_SELECTED_HOT), State::CheckedHot),
-    ]
+    LIGHT.tiles(d)
 }
 
 fn remapped(b: &LightBox, d: i32) -> Canvas {
@@ -191,23 +243,14 @@ fn remapped(b: &LightBox, d: i32) -> Canvas {
     c
 }
 
-/// Dark Glass's list items: [`dark_lit`]'s boxes with [`DARK_ROW_HOT`] and
-/// [`DARK_SELECTED_DIM`]; the focus ring keeps its remapped box.
+/// Dark Glass's list items ([`DARK`]); the focus ring keeps its remapped box.
 pub fn dark_items(d: i32) -> PartImage {
-    let mut items = dark_lit(&DARK_ROW_HOT, d);
-    items.push((
-        panel::light_box(&DARK_SELECTED_DIM, BOX_W, BOX_H, d),
-        State::Inactive,
-    ));
-    items.push((remapped(&FOCUS, d), State::Focused));
-    stack(items, d)
+    DARK.items(d)
 }
 
-/// Dark Glass's places tiles: [`dark_lit`]'s boxes; held keeps the remapped grey box.
+/// Dark Glass's places tiles ([`DARK`]); held keeps the remapped grey box.
 pub fn dark_places(d: i32) -> PartImage {
-    let mut tiles = dark_lit(&DARK_HOT, d);
-    tiles.push((remapped(&PRESSED, d), State::Pressed));
-    stack(tiles, d).outset(Insets::new(-1, 0, -1, 0))
+    DARK.tiles(d)
 }
 
 /// The selected desktop icon's box; the same in light and dark Glass, as it

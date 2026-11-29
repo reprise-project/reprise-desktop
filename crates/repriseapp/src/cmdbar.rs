@@ -122,9 +122,14 @@ impl Bar {
 
     /// A menu the bar asked for closed: the part that opened it stops showing held.
     pub fn menu_closed(&mut self) {
-        if self.bar.pressed.is_some_and(|h| self.opens_menu(h)) {
+        if self.menu_open() {
             self.bar.pressed = None;
         }
+    }
+
+    /// A menu the bar asked for is open: the part that opened it shows held.
+    pub fn menu_open(&self) -> bool {
+        self.bar.pressed.is_some_and(|h| self.opens_menu(h))
     }
 
     /// Whether pressing `h` opens a menu rather than holding a command.

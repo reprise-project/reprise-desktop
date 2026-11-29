@@ -436,12 +436,14 @@ pub fn draw(
         y: title_h - 1,
         ..list_rule(cs)
     };
+    // A look with pane faces titles a group in their heading ink, as a list does.
+    let heading = (p.look.style().and_then(|st| st.panes)).map_or(cs.window_text, |pn| pn.heading);
     for slot in &lay.slots {
         match &list.entries[slot.entry] {
             Entry::Header(title) => draw_group_header(
                 c,
                 text,
-                cs,
+                heading,
                 slot.rect,
                 title,
                 (HEADER_TITLE.0, title_h),
@@ -624,6 +626,52 @@ mod tests {
                 Entry::Row(2),
             ],
             ..TileList::new(TILE_H)
+        }
+    }
+
+    #[test]
+    fn a_look_with_pane_faces_titles_a_group_in_their_heading_ink() {
+        for mode in crate::glass::Mode::ALL {
+            let g = crate::glass::Settings {
+                mode,
+                ..Default::default()
+            };
+            let theme = crate::interfaces::theme_with(
+                crate::interface::Interface::Glass,
+                Default::default(),
+                false,
+                &g,
+            );
+            let text = TextRenderer::load(&theme.fonts);
+            let p = theme.paint();
+            let heading = p
+                .look
+                .style()
+                .and_then(|st| st.panes)
+                .expect("panes")
+                .heading;
+            let list = grouped();
+            let lay = layout(&list, BOX, &p.look.controls_at_100());
+            let mut c = Canvas::new(BOX.width as u32, BOX.height as u32);
+            draw(
+                &mut c,
+                &text,
+                &p,
+                &list,
+                &lay,
+                theme.fonts.size_px,
+                |_, _, _, _| {},
+            );
+            let head = lay.slots[0].rect;
+            let inks = |col: Color| {
+                (head.y..head.bottom())
+                    .any(|y| (head.x..head.right()).any(|x| c.get(x, y) == col.argb()))
+            };
+            assert!(inks(heading), "{mode:?}: Audio is in the heading ink");
+            assert!(
+                !inks(theme.colors.window_text),
+                "{mode:?}: no stem of Audio is in the text ink"
+            );
         }
     }
 

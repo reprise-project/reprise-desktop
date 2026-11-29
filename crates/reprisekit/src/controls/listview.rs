@@ -1000,6 +1000,9 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
         y: title_h - 1,
         ..list_rule(cs)
     };
+    // A look with pane faces heads a group as a shell window's grid does; its groups never fold,
+    // so the heading has no triangle.
+    let panes = p.look.style().and_then(|st| st.panes);
     for (slot, at) in lv.slots_at(lv.top, lay.text).take(lay.rows) {
         let y = body.y + at * s;
         let i = match slot {
@@ -1007,7 +1010,22 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
                 let r = Rect::new(body.x, y, body.width, lay.group_h() * s);
                 let title_box = (GROUP_TEXT_DY * s, title_h * s);
                 let title = &lv.groups[g].title;
-                draw_group_header(c, text, cs, r, title, title_box, &rule, px, s);
+                match &panes {
+                    Some(panes) => crate::controls::shellgrid::draw_heading(
+                        c, text, p, panes, r, title, title_box, false, px,
+                    ),
+                    None => draw_group_header(
+                        c,
+                        text,
+                        cs.window_text,
+                        r,
+                        title,
+                        title_box,
+                        &rule,
+                        px,
+                        s,
+                    ),
+                }
                 continue;
             }
             Slot::Row(i) => i,
@@ -1124,13 +1142,14 @@ pub(crate) fn list_rule(cs: &ColorScheme) -> GroupRule {
     }
 }
 
-/// A group header in the already-scaled `r`: bold title [`GROUP_TEXT_X`] in from the left edge in
-/// `title_box` (top offset, height), then `rule` its `y` down. Shared with the shell view's icon modes.
+/// A group header in the already-scaled `r`: bold title in `ink` [`GROUP_TEXT_X`] in from the
+/// left edge in `title_box` (top offset, height), then `rule` its `y` down. Shared with the shell
+/// view's icon modes.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_group_header(
     c: &mut Canvas,
     text: &TextRenderer,
-    cs: &ColorScheme,
+    ink: Color,
     r: Rect,
     title: &str,
     title_box: (i32, i32),
@@ -1145,7 +1164,7 @@ pub(crate) fn draw_group_header(
         title_box.1,
     );
     let shown = text.ellipsize(title, tr.width, true, px);
-    text.draw(c, tr, &shown, true, cs.window_text, Align::Left, px);
+    text.draw(c, tr, &shown, true, ink, Align::Left, px);
     let ly = r.y + rule.y * s;
     let span = rule.width.max(1);
     // Not `Canvas::hgradient`: that spreads the ramp over the rect and rounds; this runs at a fixed rate and truncates.

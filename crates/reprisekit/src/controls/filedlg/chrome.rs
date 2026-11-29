@@ -777,6 +777,7 @@ impl FileDlg {
             label: p.label.clone(),
             icon: icons.get(i).cloned().flatten(),
             id: i as u64,
+            greyed: !p.enabled,
             ..Node::default()
         };
         let places = &self.places.places;
@@ -1185,6 +1186,12 @@ impl FileDlg {
         let Some(tl) = lay.tree else {
             return Event::None;
         };
+        // A greyed row refuses the click, as a greyed place tile does.
+        if let treeview::Hit::Row(i) = h
+            && !self.chrome.tree.pickable(i)
+        {
+            return Event::None;
+        }
         self.focus = Focus::NavPane;
         let tree = &mut self.chrome.tree;
         match h {

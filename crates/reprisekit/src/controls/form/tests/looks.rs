@@ -470,3 +470,41 @@ fn a_well_on_the_window_colour_inks_its_label_in_the_window_text() {
     assert!(inked(Rect::new(10, 20, 120, 13), cs.window_text) > 20);
     assert!(inked(Rect::new(10, 60, 120, 13), cs.button_text) > 20);
 }
+
+#[test]
+fn a_focused_task_on_an_onyx_pane_rings_in_the_task_ink() {
+    for mode in crate::glass::Mode::ALL {
+        let g = crate::glass::Settings {
+            mode,
+            style: crate::glass::Style::Onyx,
+            ..Default::default()
+        };
+        let theme = crate::interfaces::theme_with(
+            crate::interface::Interface::Glass,
+            Default::default(),
+            false,
+            &g,
+        );
+        let text = TextRenderer::load(&theme.fonts);
+        let p = theme.paint();
+        let inks = crate::look::widgets::page::inks(&p).expect("Onyx has page inks");
+        let mut form = Form::new(vec![Item::task_at("task", 10, 10, 120, "Change a name")]);
+        form.focus = Some(0);
+        let shot = |cues| {
+            let mut c = Canvas::new(150, 40);
+            c.fill_rect(c.bounds(), inks.pane[0]);
+            draw(&mut c, &text, &p, &form, cues, theme.fonts.size_px);
+            c
+        };
+        let (bare, ringed) = (shot(false), shot(true));
+        let dots: Vec<u32> = (bare.pixels.iter().zip(&ringed.pixels))
+            .filter(|(a, b)| a != b)
+            .map(|(_, &b)| b)
+            .collect();
+        assert!(!dots.is_empty(), "{mode:?}: the focus ring is drawn");
+        assert!(
+            dots.iter().all(|&px| px == inks.task.argb()),
+            "{mode:?}: every dot of the ring is in the task ink"
+        );
+    }
+}

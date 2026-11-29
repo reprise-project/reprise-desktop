@@ -225,11 +225,11 @@ pub fn render_list_sheet_search(scale: i32) -> Canvas {
     })
 }
 
-/// A list sheet as Glass's settings page, light then dark, side by side at `scale`: the nav row
-/// over the glass with Back live and the crumbs Control Panel ▸ System ▸ Power Options, the side
-/// pane with its open page boxed and the pointer on the next row, a heading, a section over
-/// plans, a link and a dead link, and a task link.
-pub fn render_glass_settings_page(scale: i32) -> Canvas {
+/// A list sheet as the settings page of Glass's `style`, light then dark, side by side at
+/// `scale`: the nav row over the glass with Back live and the crumbs Control Panel ▸ System ▸
+/// Power Options, the side pane with its open page marked (boxed, or bulleted under Onyx) and
+/// the pointer on the next row, a heading, a section over plans, two links and a dead link.
+pub fn render_glass_settings_page(style: reprisekit::glass::Style, scale: i32) -> Canvas {
     use reprisekit::glass::{Mode, Settings};
     let text = TextRenderer::load(&FontConfig::default());
     let groups: &[(&str, &[pagelist::Item])] = &[
@@ -263,7 +263,7 @@ pub fn render_glass_settings_page(scale: i32) -> Canvas {
             Item::label_at("saver_note", 50, 111, 300, "Saves energy where it can."),
             Item::link_at("change", 32, 170, 200, "Change plan settings"),
             Item::link_at("dead", 32, 190, 200, "Restore plan defaults").enabled(false),
-            Item::task_at("task", 32, 210, 200, "Choose what the buttons do"),
+            Item::link_at("buttons", 32, 210, 200, "Choose what the buttons do"),
         ])
     };
     let row_h = reprisekit::controls::navrow::height(&Theme::default().controls());
@@ -273,6 +273,7 @@ pub fn render_glass_settings_page(scale: i32) -> Canvas {
     for (k, mode) in [Mode::Light, Mode::Dark].into_iter().enumerate() {
         let g = Settings {
             mode,
+            style,
             ..Settings::default()
         };
         let theme = cued(interfaces::theme_with(

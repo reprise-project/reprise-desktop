@@ -208,8 +208,12 @@ fn main() {
 fn write_scale(n: i32) {
     gallery_parts::write_all(n.max(1));
     write_preview(
-        || render_file_dialog_glass(n.max(1)),
+        || render_file_dialog_glass(reprisekit::glass::Style::Glass, n.max(1)),
         &format!("reprisekit-gallery-file-dialog-glass@{}.png", n.max(1)),
+    );
+    write_preview(
+        || render_file_dialog_glass(reprisekit::glass::Style::Onyx, n.max(1)),
+        &format!("reprisekit-gallery-file-dialog-onyx@{}.png", n.max(1)),
     );
     write_preview(
         || render_tray_arrow_schemes(n.max(1)),
@@ -243,6 +247,10 @@ fn write_scale(n: i32) {
     write_preview(
         || render_onyx_panes(n.max(1)),
         &format!("reprisekit-gallery-onyx-panes@{}.png", n.max(1)),
+    );
+    write_preview(
+        || glass::render_onyx_menu_bands(n.max(1)),
+        &format!("reprisekit-gallery-onyx-menu-bands@{}.png", n.max(1)),
     );
     write_preview(
         || glass_caption::render_glass_bare_captions(n.max(1)),
@@ -289,8 +297,12 @@ fn write_scale(n: i32) {
         &format!("reprisekit-gallery-breadcrumb@{}.png", n.max(1)),
     );
     write_preview(
-        || gallery_cpwindow::render(n.max(1)),
+        || gallery_cpwindow::render(reprisekit::glass::Style::Glass, n.max(1)),
         &format!("reprisekit-gallery-glass-cpwindow@{}.png", n.max(1)),
+    );
+    write_preview(
+        || gallery_cpwindow::render(reprisekit::glass::Style::Onyx, n.max(1)),
+        &format!("reprisekit-gallery-onyx-cpwindow@{}.png", n.max(1)),
     );
     write_preview(
         || gallery_doctabs::render(n.max(1)),
@@ -437,8 +449,12 @@ fn write_scale(n: i32) {
         &format!("reprisekit-gallery-list-sheet-search@{}.png", n.max(1)),
     );
     write_preview(
-        || render_glass_settings_page(n.max(1)),
+        || render_glass_settings_page(reprisekit::glass::Style::Glass, n.max(1)),
         &format!("reprisekit-gallery-glass-settings-page@{}.png", n.max(1)),
+    );
+    write_preview(
+        || render_glass_settings_page(reprisekit::glass::Style::Onyx, n.max(1)),
+        &format!("reprisekit-gallery-onyx-settings-page@{}.png", n.max(1)),
     );
     write_preview(
         || render_start_panel_dark(n.max(1)),
@@ -698,8 +714,12 @@ fn write_pages(with_blue: bool, names: &[Option<&str>]) {
         "reprisekit-gallery-breadcrumb@1.png",
     );
     write_preview(
-        || gallery_cpwindow::render(1),
+        || gallery_cpwindow::render(reprisekit::glass::Style::Glass, 1),
         "reprisekit-gallery-glass-cpwindow@1.png",
+    );
+    write_preview(
+        || gallery_cpwindow::render(reprisekit::glass::Style::Onyx, 1),
+        "reprisekit-gallery-onyx-cpwindow@1.png",
     );
     write_preview(
         || gallery_doctabs::render(1),
@@ -716,6 +736,10 @@ fn write_pages(with_blue: bool, names: &[Option<&str>]) {
     write_preview(
         || render_onyx_panes(1),
         "reprisekit-gallery-onyx-panes@1.png",
+    );
+    write_preview(
+        || glass::render_onyx_menu_bands(1),
+        "reprisekit-gallery-onyx-menu-bands@1.png",
     );
     write_preview(
         || gallery_commandbar::render_menus(1),
@@ -901,8 +925,12 @@ fn write_pages(with_blue: bool, names: &[Option<&str>]) {
             "reprisekit-gallery-list-sheet-search.png",
         );
         write_preview(
-            || render_glass_settings_page(1),
+            || render_glass_settings_page(reprisekit::glass::Style::Glass, 1),
             "reprisekit-gallery-glass-settings-page.png",
+        );
+        write_preview(
+            || render_glass_settings_page(reprisekit::glass::Style::Onyx, 1),
+            "reprisekit-gallery-onyx-settings-page.png",
         );
         write_preview(
             render_long_list_sheets,
@@ -946,8 +974,12 @@ fn write_pages(with_blue: bool, names: &[Option<&str>]) {
             "reprisekit-gallery-file-dialog-blue-dark.png",
         );
         write_preview(
-            || render_file_dialog_glass(1),
+            || render_file_dialog_glass(reprisekit::glass::Style::Glass, 1),
             "reprisekit-gallery-file-dialog-glass.png",
+        );
+        write_preview(
+            || render_file_dialog_glass(reprisekit::glass::Style::Onyx, 1),
+            "reprisekit-gallery-file-dialog-onyx.png",
         );
     }
 }

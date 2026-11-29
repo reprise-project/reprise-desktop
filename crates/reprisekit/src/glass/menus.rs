@@ -150,21 +150,31 @@ pub fn parts(d: i32) -> [(Part, PartImage); 6] {
         d,
     );
     let one = |c: Canvas, states: &[State]| PartImage::new(c, states, Layout::Vertical).at_scale(d);
-    let mut titles = Canvas::new((TITLE_W * d) as u32, (2 * TITLE_H * d) as u32);
-    titles.blit_over(0, 0, &title(&TITLE_HOT, d));
-    titles.blit_over(0, TITLE_H * d, &title(&TITLE_OPEN, d));
+    let [bar, titles] = bar_parts(&BAR, [&TITLE_HOT, &TITLE_OPEN], d);
     [
         (Part::MenuItem, lit),
         (Part::MenuCheck, check),
         (Part::MenuCheckMark, one(tick(d), &[State::Normal])),
         (Part::MenuRadioMark, one(bullet(d), &[State::Normal])),
+        bar,
+        titles,
+    ]
+}
+
+/// A menu bar's band in `inks` and its hot and open title frames `titles`, at `d`.
+pub(super) fn bar_parts(inks: &BarInks, titles: [&Title; 2], d: i32) -> [(Part, PartImage); 2] {
+    let one = |c: Canvas, states: &[State]| PartImage::new(c, states, Layout::Vertical).at_scale(d);
+    let mut frames = Canvas::new((TITLE_W * d) as u32, (2 * TITLE_H * d) as u32);
+    frames.blit_over(0, 0, &title(titles[0], d));
+    frames.blit_over(0, TITLE_H * d, &title(titles[1], d));
+    [
         (
             Part::MenuBar,
-            one(bar(d), &[State::Normal]).sizing(Insets::new(1, 0, 1, 2)),
+            one(bar(inks, d), &[State::Normal]).sizing(Insets::new(1, 0, 1, 2)),
         ),
         (
             Part::MenuBarItem,
-            one(titles, &[State::Hot, State::Pressed]).sizing(Insets::new(4, 4, 4, 4)),
+            one(frames, &[State::Hot, State::Pressed]).sizing(Insets::new(4, 4, 4, 4)),
         ),
     ]
 }
@@ -179,25 +189,35 @@ fn rows<const N: usize>(stops: &[(f64, u32); N]) -> [(f64, Px); N] {
 
 const BAR_W: i32 = 3;
 const BAR_H: i32 = 20;
-const BAR_FACE: [(f64, u32); 7] = [
-    (0.0, 0xFEFEFF),
-    (1.0, 0xFCFDFE),
-    (2.0, 0xF6F8FC),
-    (6.5, 0xE5EAF5),
-    (6.5, 0xD4DBED),
-    (8.0, 0xD4DBEE),
-    (17.0, 0xE1E6F6),
-];
-const BAR_LINE: u32 = 0xB6BCCC;
-const BAR_UNDER: u32 = 0xF0F0F0;
 
-fn bar(d: i32) -> Canvas {
-    let face = rows(&BAR_FACE);
+/// A menu bar's band: its face down to the line on its 19th row, then the row under the line.
+pub(super) struct BarInks {
+    pub face: [(f64, u32); 7],
+    pub line: u32,
+    pub under: u32,
+}
+
+const BAR: BarInks = BarInks {
+    face: [
+        (0.0, 0xFEFEFF),
+        (1.0, 0xFCFDFE),
+        (2.0, 0xF6F8FC),
+        (6.5, 0xE5EAF5),
+        (6.5, 0xD4DBED),
+        (8.0, 0xD4DBEE),
+        (17.0, 0xE1E6F6),
+    ],
+    line: 0xB6BCCC,
+    under: 0xF0F0F0,
+};
+
+fn bar(inks: &BarInks, d: i32) -> Canvas {
+    let face = rows(&inks.face);
     draw(BAR_W, BAR_H, d, |x, y| {
         let (x, y) = (x as i32 / d, y as i32);
         match y / d {
-            18 => opaque(BAR_LINE),
-            19 => opaque(BAR_UNDER),
+            18 => opaque(inks.line),
+            19 => opaque(inks.under),
             _ => {
                 let mid = Stops(&face).at(centre(y, d));
                 if x == 1 {
@@ -210,11 +230,13 @@ fn bar(d: i32) -> Canvas {
     })
 }
 
-struct Title {
-    outline: [(f64, u32); 5],
-    line: [(f64, u32); 5],
-    fill: [(f64, u32); 5],
-    shadow: f64,
+/// A title's frame: outline, inner line and fill shading down it, and the share of the outline
+/// the line takes along the top and left.
+pub(super) struct Title {
+    pub outline: [(f64, u32); 5],
+    pub line: [(f64, u32); 5],
+    pub fill: [(f64, u32); 5],
+    pub shadow: f64,
 }
 
 const TITLE_W: i32 = 9;

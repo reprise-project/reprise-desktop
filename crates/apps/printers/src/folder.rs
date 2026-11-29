@@ -667,8 +667,13 @@ impl Folder {
         self.list.view.edit.is_some()
     }
 
-    pub fn draw(&self, c: &mut Canvas, ctx: &Ctx) {
-        if let Some(sl) = self.shell_layout(ctx) {
+    pub fn draw(&mut self, c: &mut Canvas, ctx: &Ctx) {
+        let sl = self.shell_layout(ctx);
+        // Under the shell layout the selection greys while the keyboard or a command's menu is
+        // off the list.
+        self.list.view.inactive =
+            sl.is_some() && (self.part() != shell::Part::List || self.shell.cmdbar.menu_open());
+        if let Some(sl) = sl {
             self.draw_shell(c, &sl, ctx);
             if let Some(p) = &self.popup {
                 p.draw(c, ctx);

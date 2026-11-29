@@ -1,5 +1,6 @@
 //! Onyx's shell window parts ([`super::Style::Onyx`]): Back and Forward as two round glass
-//! buttons in a silver rim with no pill round them, a pale address and search field, a deep
+//! buttons in a silver rim with no pill round them (the picture strip's Slide Show ball takes
+//! their inks), a pale address and search field, a deep
 //! blue-teal command bar glossy over its top half with white labels, and its own panes: a pale
 //! details pane shading to blue at its right end under Onyx's light bands, blue group headings
 //! over a light blue rule.
@@ -9,7 +10,7 @@
 //! frame's glass; the fields and the panes darken as dark Glass's do ([`dark`]).
 
 use super::navrow::{self, ClearInks, FieldInks, Orb, Painter, RecentInks};
-use super::{Mode, Settings, commandbar, crumbs, dark, streak};
+use super::{Mode, Settings, commandbar, crumbs, dark, picturebar, streak};
 use crate::raster::{Canvas, Insets, Rect};
 use crate::shape::{CLEAR, Px, Stops, centre, draw, mix, over, pack, premul, rounded, shares};
 use crate::style::{Layout, PaneLook, Part, PartImage, State};
@@ -201,11 +202,12 @@ pub(super) fn restyle(st: crate::style::Style, s: &Settings, d: i32) -> crate::s
         true => dark::remap_part(img),
         false => img,
     };
-    let kept: [(Part, Painter); 4] = [
+    let kept: [(Part, Painter); 5] = [
         (Part::NavPill, pill),
         (Part::NavBack, |d| navrow::orbs(orb_inks, false, d)),
         (Part::NavForward, |d| navrow::orbs(orb_inks, true, d)),
         (Part::NavRecent, |d| navrow::recent(&RECENT, d)),
+        (Part::SlideShow, |d| picturebar::slide_show(orb_inks, d)),
     ];
     let darkened: [(Part, Painter); 4] = [
         (Part::SearchField, |d| navrow::field_part(&SEARCH, d)),
@@ -505,7 +507,7 @@ mod tests {
         frame_of(&settings(Style::Onyx, mode), part, state, d)
     }
 
-    const PARTS: [(Part, &[State]); 12] = [
+    const PARTS: [(Part, &[State]); 13] = [
         (Part::NavPill, &[State::Normal]),
         (Part::NavBack, &navrow::BUTTON_STATES),
         (Part::NavForward, &navrow::BUTTON_STATES),
@@ -527,6 +529,10 @@ mod tests {
             &[State::Hot, State::Pressed, State::Focused],
         ),
         (Part::CommandHelp, &[State::Normal]),
+        (
+            Part::SlideShow,
+            &[State::Normal, State::Hot, State::Pressed, State::Disabled],
+        ),
     ];
 
     /// The details pane `w` x `h` design px and a heading's rule, drawn at `d`.
@@ -600,8 +606,15 @@ mod tests {
 
     #[test]
     fn the_round_buttons_stand_apart_with_clear_corners_and_soft_edges_at_scale_2() {
-        for part in [Part::NavBack, Part::NavForward] {
+        for part in [Part::NavBack, Part::NavForward, Part::SlideShow] {
             for state in navrow::BUTTON_STATES {
+                let light = frame(Mode::Light, part, state, 1);
+                let dark = frame(Mode::Dark, part, state, 1);
+                assert_eq!(
+                    fnv(&light),
+                    fnv(&dark),
+                    "{part:?} {state:?} keeps its colours in dark"
+                );
                 let c = frame(Mode::Light, part, state, 2);
                 let (w, h) = (c.width as i32, c.height as i32);
                 for (x, y) in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)] {

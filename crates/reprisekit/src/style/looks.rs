@@ -307,6 +307,18 @@ pub struct PageInks {
     pub task: Color,
     /// The side pane's ground, top to bottom at [`PANE_AT`].
     pub pane: [Color; 4],
+    /// A deep side pane's own text, light over its ground; `None` keeps the page's inks there and
+    /// boxes the open page.
+    pub pane_text: Option<PaneText>,
+}
+
+/// The text over a deep side pane: its group labels, its task links lit and greyed. The open
+/// page wears a bullet before its link instead of the item box.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PaneText {
+    pub label: Color,
+    pub task_hot: Color,
+    pub greyed: Color,
 }
 
 /// Where down the side pane each of [`PageInks::pane`] lies, as a fraction of its height.
@@ -335,6 +347,7 @@ impl PageInks {
             Color::rgb(0xE7, 0xF0, 0xFB),
             Color::rgb(0xE9, 0xF3, 0xFF),
         ],
+        pane_text: None,
     };
 
     pub fn map(self, f: impl Fn(Color) -> Color) -> PageInks {
@@ -349,6 +362,11 @@ impl PageInks {
             band: f(self.band),
             task: f(self.task),
             pane: self.pane.map(&f),
+            pane_text: self.pane_text.map(|t| PaneText {
+                label: f(t.label),
+                task_hot: f(t.task_hot),
+                greyed: f(t.greyed),
+            }),
         }
     }
 }

@@ -137,6 +137,8 @@ pub struct Node {
     pub children: Vec<Node>,
     /// The host's handle for this node, to match a row back to what it stands for.
     pub id: u64,
+    /// Shown but inert: its label greys and it never lights under the pointer.
+    pub greyed: bool,
 }
 
 impl Node {
@@ -393,6 +395,17 @@ impl TreeView {
         rows
     }
 
+    /// Whether visible row `i` may take the selection: a node, and not greyed.
+    pub fn pickable(&self, i: usize) -> bool {
+        self.pickable_in(&self.visible(), i)
+    }
+
+    fn pickable_in(&self, rows: &[VisibleRow], i: usize) -> bool {
+        rows.get(i)
+            .and_then(|r| self.node(&r.path))
+            .is_some_and(|n| !n.greyed)
+    }
+
     pub fn selected_row(&self, rows: &[VisibleRow]) -> Option<usize> {
         let sel = self.selected.as_ref()?;
         rows.iter().position(|r| &r.path == sel)
@@ -577,7 +590,7 @@ impl TreeView {
         (!f.fade.settled(now)).then(|| now + FADE_FRAME)
     }
 
-    /// The pointer moved to (`x`, `y`): the row whose icon or label it is on turns hot. True when drawing changed.
+    /// The pointer moved to (`x`, `y`): the row whose icon or label it is on turns hot, unless greyed. True when drawing changed.
     pub fn hover(&mut self, lay: &Layout, text: &TextRenderer, px: u32, x: i32, y: i32) -> bool {
         let hot = match self.hit(lay, x, y) {
             Hit::Row(i) if self.tracks() => {
@@ -586,7 +599,7 @@ impl TreeView {
                 let end = lay.body.x - self.left_in(lay)
                     + self.label_x(rows[i].depth, lay.icon)
                     + text.measure(label, false, px);
-                (x < end).then_some(i)
+                (x < end && self.pickable_in(&rows, i)).then_some(i)
             }
             _ => None,
         };
@@ -630,7 +643,10 @@ impl TreeView {
     /// when the row opened with no children loaded.
     pub fn click_row(&mut self, i: usize, lay: &Layout) -> Option<Path> {
         let rows = self.visible();
-        let new = rows.get(i).filter(|r| !r.is_gap())?.path.clone();
+        if !self.pickable_in(&rows, i) {
+            return None;
+        }
+        let new = rows[i].path.clone();
         let old = self.selected.clone();
         let tracks = self.tracks() && self.style != Style::Nav;
         if tracks && let Some(old) = old.filter(|o| !new.starts_with(o)) {
@@ -676,9 +692,10 @@ impl TreeView {
 
     pub fn select(&mut self, i: usize, lay: &Layout) -> bool {
         let rows = self.visible();
-        let Some(row) = rows.get(i).filter(|r| !r.is_gap()) else {
+        if !self.pickable_in(&rows, i) {
             return false;
-        };
+        }
+        let row = &rows[i];
         let changed = self.selected.as_ref() != Some(&row.path);
         self.selected = Some(row.path.clone());
         self.show_row(i, lay);
@@ -725,13 +742,23 @@ impl TreeView {
     /// Move the selection `step` visible rows (Home / End with a big step); turns the focus ring on.
     pub fn step(&mut self, step: i64, lay: &Layout) -> bool {
         let rows = self.visible();
-        let Some(mut to) = step_index(self.selected_row(&rows), step, rows.len()) else {
+        let Some(to) = step_index(self.selected_row(&rows), step, rows.len()) else {
             return false;
         };
-        // A gap row is never first or last: step on over it.
-        if rows[to].is_gap() {
-            to = if step < 0 { to - 1 } else { to + 1 };
-        }
+        // Gap and greyed rows are never picked: step on past them, or back from the end.
+        let pick = |&i: &usize| self.pickable_in(&rows, i);
+        let to = match step < 0 {
+            true => (0..=to)
+                .rev()
+                .find(pick)
+                .or_else(|| (to..rows.len()).find(pick)),
+            false => (to..rows.len())
+                .find(pick)
+                .or_else(|| (0..to).rev().find(pick)),
+        };
+        let Some(to) = to else {
+            return false;
+        };
         let changed = self.selected.as_ref() != Some(&rows[to].path) || !self.focus_ring;
         self.selected = Some(rows[to].path.clone());
         self.focus_ring = true;
@@ -992,7 +1019,7 @@ pub fn draw(
             Rect::new(s, y, all.width - 2 * s, row_h),
             Mark {
                 selected: selected || drop,
-                hot: tv.over.row == Some(i) || drop,
+                hot: (tv.over.row == Some(i) && !node.greyed) || drop,
                 dim: tv.inactive && !drop,
                 ..Mark::default()
             },
@@ -1049,7 +1076,11 @@ pub fn draw(
         let shown = text.ellipsize(&node.label, tw, false, px);
         let tr = Rect::new(tx, y + tv.label_dy() * s, tw, row_h);
         if boxed {
-            text.draw(&mut bc, tr, &shown, false, cs.button_text, Align::Left, px);
+            let ink = match node.greyed {
+                true => cs.gray_text,
+                false => cs.button_text,
+            };
+            text.draw(&mut bc, tr, &shown, false, ink, Align::Left, px);
             continue;
         }
         // A hot label is underlined in its own ink, `hot_light` off the band, a px below the baseline.
@@ -1090,7 +1121,11 @@ pub fn draw(
             text.draw(&mut bc, tr, &shown, false, cs.hot_light, Align::Left, px);
             underline(&mut bc, cs.hot_light);
         } else {
-            text.draw(&mut bc, tr, &shown, false, cs.button_text, Align::Left, px);
+            let ink = match node.greyed {
+                true => cs.gray_text,
+                false => cs.button_text,
+            };
+            text.draw(&mut bc, tr, &shown, false, ink, Align::Left, px);
         }
     }
     if let Some(layer) = fading {
@@ -1170,6 +1205,9 @@ pub fn access(
         }
         let selected = tv.selected.as_ref() == Some(&row.path);
         item.set_selected(selected);
+        if node.greyed {
+            item.set_disabled();
+        }
         let (parent_path, place) = row.path.split_at(row.path.len() - 1);
         let siblings = match parent_path {
             [] => tv.roots.len(),

@@ -9,7 +9,7 @@ use crate::shape::{rounded, shares, stroke};
 use crate::style::{Layout, Part, PartImage, State};
 use crate::theme::Color;
 
-const ORB: i32 = 25;
+pub(super) const ORB: i32 = 25;
 pub(super) const PILL_W: i32 = 57;
 pub(super) const PILL_H: i32 = 29;
 const RECENT_W: i32 = 15;
@@ -29,7 +29,7 @@ pub(super) const CLEAR_STATES: [State; 3] = [State::Normal, State::Hot, State::P
 /// A part's painter at a scale.
 pub(super) type Painter = fn(i32) -> PartImage;
 
-const fn rgb(v: u32) -> Color {
+pub(super) const fn rgb(v: u32) -> Color {
     Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
 }
 
@@ -193,7 +193,7 @@ pub(super) fn stack(frames: impl IntoIterator<Item = Canvas>) -> Canvas {
     a
 }
 
-fn orb_inks(state: State) -> &'static Orb {
+pub(super) fn orb_inks(state: State) -> &'static Orb {
     match state {
         State::Hot => &ORB_HOT,
         State::Pressed => &ORB_PRESSED,

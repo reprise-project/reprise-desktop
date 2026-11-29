@@ -47,7 +47,7 @@ pub fn render_glass() -> Canvas {
         render_glass_materials(reprisekit::glass::Mode::Light),
         render_glass_square_frames(),
         render_glass_client_glass(&theme),
-        render_glass_menu_bands(&theme),
+        render_glass_menu_bands(&theme, 1),
         render_glass_toolbar_on_glass(&theme),
         render_glass_peek_sheet(&theme),
         render_glass_opaque_max(),
@@ -77,7 +77,7 @@ pub fn render_glass_dark() -> Canvas {
     let parts = [
         render_glass_dark_captions(&theme),
         render_glass_client_glass(&theme),
-        render_glass_menu_bands(&theme),
+        render_glass_menu_bands(&theme, 1),
         render_glass_toolbar_on_glass(&theme),
         render_glass_dark_bar(&theme),
         render_glass_choices(&theme),
@@ -687,16 +687,19 @@ fn render_glass_client_glass(theme: &Theme) -> Canvas {
     c
 }
 
-/// A program's menu bar in four Glass windows over the stripes and a white window, 950x110: a
-/// pale band inside the client under the frame's glass, focused at rest, with Edit hot and with
-/// View open, then unfocused at rest.
-fn render_glass_menu_bands(theme: &Theme) -> Canvas {
+/// A program's menu bar in four Glass windows over the stripes and a white window, 950x110 at
+/// scale `n` under a theme scaled `n`: a pale band inside the client under the frame's glass,
+/// focused at rest, with Edit hot and with View open, then unfocused at rest.
+fn render_glass_menu_bands(theme: &Theme, n: i32) -> Canvas {
     use reprisekit::controls::menubar::{self, Title};
     let text = TextRenderer::load(&FontConfig::default());
     let style = theme.look.style().unwrap();
     let caption_text = TextRenderer::load(&style.caption_text.font());
-    let mut c = blurred_stripes(950, 110);
-    c.fill_rect(Rect::new(475, 0, 475, 110), Color::rgb(0xFF, 0xFF, 0xFF));
+    let mut c = blurred_stripes(950 * n, 110 * n);
+    c.fill_rect(
+        Rect::new(475 * n, 0, 475 * n, 110 * n),
+        Color::rgb(0xFF, 0xFF, 0xFF),
+    );
     let titles: Vec<Title> = ["&File", "&Edit", "&View", "&Help"]
         .into_iter()
         .map(Title::new)
@@ -708,7 +711,7 @@ fn render_glass_menu_bands(theme: &Theme) -> Canvas {
         (false, None, None),
     ];
     for (i, (active, open, hot)) in states.into_iter().enumerate() {
-        let g = FrameGeometry::layout(&theme.metrics, 220, 50, false, Chrome::WINDOW);
+        let g = FrameGeometry::layout(&theme.metrics, 220 * n, 50 * n, false, Chrome::WINDOW);
         let themed = Theme {
             active,
             access_keys: false,
@@ -744,7 +747,28 @@ fn render_glass_menu_bands(theme: &Theme) -> Canvas {
         let mut f = Canvas::new(g.total.0 as u32, g.total.1 as u32);
         look::draw_frame(&mut f, theme, &text, &caption_text, &g, &st);
         f.blit_over(g.client.x, g.client.y, &client);
-        c.blit_over(10 + 235 * i as i32, 10, &f);
+        c.blit_over((10 + 235 * i as i32) * n, 10 * n, &f);
+    }
+    c
+}
+
+/// Onyx's menu bar in its windows ([`render_glass_menu_bands`]), light above dark, 950x220 at
+/// scale `n`.
+pub fn render_onyx_menu_bands(n: i32) -> Canvas {
+    let mut c = Canvas::new((950 * n) as u32, (220 * n) as u32);
+    for (i, mode) in reprisekit::glass::Mode::ALL.into_iter().enumerate() {
+        let theme = cued(interfaces::theme_with(
+            Interface::Glass,
+            reprisekit::blue::Variant::default(),
+            false,
+            &reprisekit::glass::Settings {
+                mode,
+                style: reprisekit::glass::Style::Onyx,
+                ..reprisekit::glass::Settings::default()
+            },
+        ))
+        .scaled(n);
+        c.blit_canvas(0, 110 * n * i as i32, &render_glass_menu_bands(&theme, n));
     }
     c
 }
