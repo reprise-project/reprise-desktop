@@ -90,6 +90,9 @@ impl Host {
         if crate::filebox::owns(win) {
             return self.file_box_event(win, ev);
         }
+        if self.app.holds_back(win, &ev) {
+            return;
+        }
         let blink = ev == Event::Blink;
         if self.edit_menu_event(win, &ev) {
             return;

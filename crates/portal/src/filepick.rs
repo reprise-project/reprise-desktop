@@ -6,6 +6,7 @@ use crate::choices;
 use crate::dialog;
 use crate::filechooser::{Input, Kind, Output, save_files_paths};
 use repriseapp::filedlg::{Host, Resolved, Step, taken};
+use repriseapp::keys::armed;
 use repriseapp::oneshot::{MsgBox, Outcome};
 use repriseapp::{App, Ctx, Event, FileDrop, MAIN, Reply, WinId};
 use reprisefs::mimetree::MimeTree;
@@ -13,7 +14,8 @@ use reprisekit::access::Tree;
 use reprisekit::controls::filedlg::{
     self, CLIENT, DlgMode, Event as FileEvent, Fields, FileDlg, FolderId,
 };
-use reprisekit::controls::{form, msgbox};
+use reprisekit::controls::form::{self, Arm};
+use reprisekit::controls::msgbox;
 use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
@@ -23,6 +25,7 @@ use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 const MSGBOX: WinId = WinId::named("msgbox");
 const EXTRA_PAD: i32 = 8;
@@ -83,6 +86,9 @@ struct Pick {
     msg: Option<(MsgBox, Option<PathBuf>)>,
     out: Arc<Mutex<Output>>,
     mime_tree: Arc<MimeTree>,
+    /// The app opens the dialog when it likes, and it takes the keyboard: typing meant for
+    /// another window must not name or save a file.
+    arm: Arm,
 }
 
 impl Pick {
@@ -155,7 +161,9 @@ impl Pick {
         self.forms = ctx.forms();
         let sound = repriseapp::sound::Event::of_box_icon(icon);
         self.msg = Some((
-            MsgBox::new(self.input.title.clone(), fields).sounding(sound),
+            MsgBox::new(self.input.title.clone(), fields)
+                .sounding(sound)
+                .armed(),
             replace,
         ));
         Reply::redraw_all()
@@ -238,7 +246,7 @@ impl App for Pick {
                 }
             };
         }
-        if win != MAIN {
+        if win != MAIN || !armed(&mut self.arm, &ev, Instant::now()) {
             return Reply::none();
         }
         let keep = self.keep_owned();
@@ -313,6 +321,10 @@ impl repriseapp::Extended for Pick {
 
     fn modal(&self) -> bool {
         self.input.modal
+    }
+
+    fn holds_back(&mut self, win: WinId, ev: &Event) -> bool {
+        win == MAIN && !armed(&mut self.arm, ev, Instant::now())
     }
 
     fn drop_file_dialog(&mut self, win: WinId) -> Option<FileDrop<'_>> {
@@ -417,6 +429,7 @@ pub fn run_dialog() {
         msg: None,
         out: out.clone(),
         mime_tree: Arc::new(MimeTree::load()),
+        arm: Arm::default(),
     }))
     .unwrap_or_else(|e| e.exit());
     let out = out.lock().unwrap().clone();
@@ -448,6 +461,120 @@ mod tests {
     fn the_dialog_takes_the_requesting_app_s_id_when_known() {
         assert_eq!(window_app_id("org.gnome.Zenity"), "org.gnome.Zenity");
         assert_eq!(window_app_id(""), "reprise.portal");
+    }
+
+    #[test]
+    fn enter_saves_only_once_the_dialog_has_had_the_keyboard_for_its_wait() {
+        use repriseapp::{KeyInput, Mods};
+        const RETURN: u32 = 0xff0d;
+        let key = || KeyInput {
+            sym: RETURN,
+            utf8: None,
+            mods: Mods::default(),
+            edit: None,
+        };
+        let t = tmp("armed");
+        let forms = Theme::default();
+        let mut host = Host::default();
+        host.set_forms(forms.clone());
+        let fields = Fields {
+            title: "Save".into(),
+            accept_label: String::new(),
+            filters: vec!["All Files".into()],
+            mode: DlgMode::Save,
+            multiple: false,
+        };
+        let mut dlg = host.open(&t, fields, forms.text);
+        dlg.set_file_name("new.txt");
+        let input = Input {
+            kind: Some(Kind::Save),
+            ..Default::default()
+        };
+        let mut pick = Pick {
+            input,
+            kind: Kind::Save,
+            dlg,
+            host,
+            text: TextRenderer::load(&forms.fonts),
+            forms,
+            msg: None,
+            out: Arc::new(Mutex::new(Output::default())),
+            mime_tree: Arc::new(MimeTree::load()),
+            arm: Arm::default(),
+        };
+        let mut ctx = crate::dialog::test_ctx(100);
+        pick.event(MAIN, Event::Focus(true), &mut ctx);
+        let early = pick.event(MAIN, Event::Key(key()), &mut ctx);
+        assert!(
+            !early.quit,
+            "Enter right after the dialog maps saves nothing"
+        );
+        assert!(pick.out.lock().unwrap().paths.is_empty());
+        pick.event(MAIN, Event::KeyUp(key()), &mut ctx);
+        pick.arm.focused(Instant::now() - form::CONSENT_ARM);
+        let armed = pick.event(MAIN, Event::Key(key()), &mut ctx);
+        assert!(armed.quit);
+        assert_eq!(
+            pick.out.lock().unwrap().paths,
+            [t.join("new.txt").as_os_str().as_bytes().to_vec()]
+        );
+    }
+
+    #[test]
+    fn the_hosts_paste_edit_menu_and_drops_wait_with_the_dialog() {
+        use repriseapp::{Extended, KeyInput, Mods, PointerInput};
+        let forms = Theme::default();
+        let mut host = Host::default();
+        host.set_forms(forms.clone());
+        let fields = Fields {
+            title: "Open".into(),
+            accept_label: String::new(),
+            filters: vec!["All Files".into()],
+            mode: DlgMode::Open,
+            multiple: false,
+        };
+        let dlg = host.open(&tmp("held"), fields, forms.text);
+        let mut pick = Pick {
+            input: Input::default(),
+            kind: Kind::Open,
+            dlg,
+            host,
+            text: TextRenderer::load(&forms.fonts),
+            forms,
+            msg: None,
+            out: Arc::new(Mutex::new(Output::default())),
+            mime_tree: Arc::new(MimeTree::load()),
+            arm: Arm::default(),
+        };
+        let paste = Event::Key(KeyInput {
+            sym: 'v' as u32,
+            utf8: None,
+            mods: Mods {
+                ctrl: true,
+                ..Default::default()
+            },
+            edit: Some(reprisekit::textedit::EditKey::Paste),
+        });
+        let menu = Event::Pointer(PointerInput::Press {
+            x: 10,
+            y: 10,
+            button: repriseapp::BTN_RIGHT,
+            time: 0,
+            mods: Mods::default(),
+        });
+        assert!(!pick.holds_back(MAIN, &Event::Focus(true)));
+        assert!(
+            pick.holds_back(MAIN, &paste),
+            "Ctrl+V asks for no clipboard"
+        );
+        assert!(
+            pick.holds_back(MAIN, &menu),
+            "a right press opens no edit menu"
+        );
+        assert!(pick.holds_back(MAIN, &Event::Pasted("x".into())));
+        pick.arm.focused(Instant::now() - form::CONSENT_ARM);
+        assert!(!pick.holds_back(MAIN, &Event::Pasted("x".into())));
+        assert!(!pick.holds_back(MAIN, &menu));
     }
 
     #[test]

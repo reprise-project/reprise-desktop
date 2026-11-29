@@ -147,6 +147,9 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
             r
         }
     };
+    // An armed form's fields and default button grey while it holds input back.
+    let waiting = form.arm_waits();
+    let default = form.default_button();
     for (i, it) in form.items.iter().enumerate() {
         let focused = form.focus == Some(i) && it.focusable();
         let cue = focused && cues;
@@ -273,6 +276,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
                 first,
                 enabled,
             } => {
+                let enabled = &(*enabled && !waiting);
                 let inner = if *enabled {
                     let ptr = form.pointer.of((i, Light::Body));
                     let inner = draw_edit_field(c, p, r, cs.window, focused, ptr);
@@ -373,15 +377,16 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
             Control::Button {
                 label,
                 enabled,
-                default,
+                default: is_default,
             } => {
+                let enabled = &(*enabled && !(waiting && default == Some(i)));
                 let ring = if form
                     .focus
                     .is_some_and(|f| matches!(form.items[f].control, Control::Button { .. }))
                 {
                     focused
                 } else {
-                    *default
+                    *is_default
                 };
                 let ptr = form.pointer.of((i, Light::Body));
                 match it.calc_key {

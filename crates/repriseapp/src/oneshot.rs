@@ -184,9 +184,11 @@ pub struct MsgBox {
     /// delete prompts, which wear the template Explorer's do.
     template: Option<Template>,
     shown: Shown,
-    /// A consent box's wait ([`MsgBox::consent`]), on a form of its own: the box's form is built
-    /// again for every event.
-    gate: Option<Form>,
+    /// The wait of an armed or consent box ([`MsgBox::armed`]): the box's form is built again
+    /// for every event.
+    gate: Option<form::Arm>,
+    /// Set on a consent box ([`MsgBox::consent`]).
+    consent: bool,
     /// Played on the box's first draw ([`MsgBox::sounding`]).
     sound: Option<SoundEvent>,
     sounded: Cell<bool>,
@@ -210,6 +212,7 @@ impl MsgBox {
             template: None,
             shown: Shown::default(),
             gate: None,
+            consent: false,
             sound: None,
             sounded: Cell::new(false),
         }
@@ -224,6 +227,7 @@ impl MsgBox {
             template: Some(template),
             shown: Shown::default(),
             gate: None,
+            consent: false,
             sound: None,
             sounded: Cell::new(false),
         }
@@ -252,37 +256,33 @@ impl MsgBox {
     /// letter needs Alt, Enter, Space and Tab leave the default on the refusing button, and keys
     /// and presses count only [`form::CONSENT_ARM`] after the box gets the keyboard.
     pub fn consent(mut self) -> MsgBox {
-        let mut gate = Form::new(Vec::new());
-        gate.set_consent();
-        self.gate = Some(gate);
+        self.consent = true;
+        self.armed()
+    }
+
+    /// Hold keys and presses back for [`form::CONSENT_ARM`] after the box gets the keyboard,
+    /// keeping their meaning: for a box that may map while the user is still typing.
+    pub fn armed(mut self) -> MsgBox {
+        self.gate = Some(form::Arm::default());
         self
     }
 
     /// The box's window got the keyboard at `now`, or the box took the place of another in a
     /// window that has it: a consent box starts its wait again.
     pub fn consent_focused(&mut self, now: Instant) {
-        if let Some(g) = &mut self.gate {
-            g.consent_focused(now);
+        if let Some(a) = &mut self.gate {
+            a.focused(now);
         }
     }
 
     pub fn event(&mut self, ev: &Event, text: &TextRenderer, theme: &Theme) -> Outcome {
         let now = Instant::now();
-        if let Some(g) = &mut self.gate {
-            match ev {
-                Event::Focus(true) => {
-                    g.consent_focused(now);
-                    return Outcome::None;
-                }
-                Event::Key(k) if !g.consent_key(k.sym, now) => return Outcome::None,
-                Event::KeyUp(k) => g.consent_key_up(k.sym),
-                Event::Pointer(PointerInput::Press {
-                    button: BTN_LEFT, ..
-                }) if !g.consent_press(now) => return Outcome::None,
-                _ => {}
-            }
+        if let Some(a) = &mut self.gate
+            && (!crate::keys::armed(a, ev, now) || matches!(ev, Event::Focus(true)))
+        {
+            return Outcome::None;
         }
-        let (template, consent) = (self.template, self.gate.is_some());
+        let (template, consent) = (self.template, self.consent);
         let step = box_event(ev, text, theme, &mut self.fields, &self.shown, |f| {
             let mut form = built(f, template, text, theme).1;
             if consent {

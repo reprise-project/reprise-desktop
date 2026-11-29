@@ -22,7 +22,7 @@ impl Form {
     }
 
     /// Take over what `old`'s controls hold, its focus, its pointer, the field a paste was asked
-    /// in and a consent form's wait when the host builds the same form again for a new text size
+    /// in and an armed form's wait when the host builds the same form again for a new text size
     /// or font. Items are matched by id; labels and notes keep their new text, which was measured
     /// for the new size.
     pub fn carry(&mut self, old: &Form) {
@@ -43,8 +43,8 @@ impl Form {
         self.set_focus(focus);
         self.carry_pointer(old);
         self.carry_paste(old);
-        if old.consent.is_some() {
-            self.consent = old.consent.clone();
+        if old.arm.is_some() {
+            self.arm = old.arm.clone();
         }
     }
 
@@ -56,12 +56,12 @@ impl Form {
             .and_then(|(_, id)| Some((self.index_of(id)?, id)));
     }
 
-    /// Take over `old`'s pointer and a consent form's wait when the host builds the prompt's next
+    /// Take over `old`'s pointer and an armed form's wait when the host builds the prompt's next
     /// stage: the controls and the focus stay as this form has them.
     pub fn carry_gate(&mut self, old: &Form) {
         self.carry_pointer(old);
-        if old.consent.is_some() {
-            self.consent = old.consent.clone();
+        if old.arm.is_some() {
+            self.arm = old.arm.clone();
         }
     }
 
