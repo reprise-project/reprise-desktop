@@ -216,6 +216,35 @@ fn spawn(argv: &[OsString], cpu_secs: u64, keys: &[Key]) -> Result<std::process:
     })
 }
 
+/// [`spawn`] reading the zip open as `zip` through `/proc/self/fd`, which `argv` names.
+fn spawn_on(
+    argv: &[OsString],
+    zip: &std::fs::File,
+    cpu_secs: u64,
+    keys: &[Key],
+) -> Result<std::process::Child, Failure> {
+    #[cfg(test)]
+    tests::RUNS.with(|r| r.borrow_mut().push(argv.to_vec()));
+    let fd = std::os::fd::AsRawFd::as_raw_fd(zip);
+    extract::spawn_keyed(argv, true, keys, |cmd| {
+        cmd.env_remove("LANGUAGE").env("LC_ALL", "C.UTF-8");
+        limit(cmd, cpu_secs, None);
+        keep_open(cmd, fd);
+    })
+}
+
+/// Leaves the descriptor `fd` open across `cmd`'s exec.
+pub(crate) fn keep_open(cmd: &mut std::process::Command, fd: std::os::fd::RawFd) {
+    use std::os::unix::process::CommandExt;
+    // SAFETY: fcntl is async-signal-safe, and the caller holds `fd` open until the spawn returns.
+    unsafe {
+        cmd.pre_exec(move || match libc::fcntl(fd, libc::F_SETFD, 0) {
+            -1 => Err(std::io::Error::last_os_error()),
+            _ => Ok(()),
+        });
+    }
+}
+
 /// Every file and folder `archive` holds, read from its headers in one `bsdtar -tv` pass. An
 /// archive of more than [`MAX_ENTRIES`] entries, or whose names add up to more than
 /// [`MAX_NAME_BYTES`], is refused as soon as the listing passes them; cancelling `m` stops it.
@@ -867,21 +896,22 @@ fn opens(archive: &Path, argv: &[OsString], key: &Key, m: &Meter) -> Result<bool
     }
 }
 
-/// Whether every file of the zip `archive` decrypts whole with `key`, each one's CRC or
+/// Whether every file of the zip open as `zip` decrypts whole with `key`, each one's CRC or
 /// authentication code holding, by bsdtar's `-x -O` under `cpu` seconds. A copy (`-c @zip`)
 /// before libarchive 3.8.11 passes over a failed authentication code and exits 0, so a rewrite
 /// cannot tell by itself. Err says why it could not tell; cancelling `m` stops it.
 pub(crate) fn decrypts_whole(
-    archive: &Path,
+    zip: &std::fs::File,
     key: &Key,
     cpu: u64,
     m: &Meter,
 ) -> Result<bool, String> {
+    let fd = std::os::fd::AsRawFd::as_raw_fd(zip);
     let argv: Vec<OsString> = (["bsdtar", "-xO", "-f"].map(OsString::from).into_iter())
-        .chain([archive.into()])
+        .chain([format!("/proc/self/fd/{fd}").into()])
         .collect();
     let why = |f: Failure| f.why();
-    let mut child = spawn(&argv, cpu, std::slice::from_ref(key)).map_err(why)?;
+    let mut child = spawn_on(&argv, zip, cpu, std::slice::from_ref(key)).map_err(why)?;
     let out = child.stdout.take().ok_or_else(|| why(extract::no_pipe()))?;
     let mut err = child.stderr.take().ok_or_else(|| why(extract::no_pipe()))?;
     let drain = std::thread::spawn(move || extract::tail(&mut err, STDERR_TAIL));
@@ -2746,6 +2776,19 @@ pub(crate) mod tests {
         ];
         bsdtar(dir, &[&args[..], &["a.txt"]].concat());
         dir.join("locked.zip")
+    }
+
+    #[test]
+    fn the_whole_decrypt_check_reads_the_open_zip_and_not_its_name() {
+        let t = tempfile::tempdir().unwrap();
+        let zip = locked_zip(t.path(), "aes256", "");
+        let open = std::fs::File::open(&zip).unwrap();
+        let other = t.path().join("other");
+        std::fs::write(&other, b"not a zip").unwrap();
+        std::fs::rename(&other, &zip).unwrap();
+        let m = Meter::default();
+        assert_eq!(decrypts_whole(&open, &key("pw"), 60, &m), Ok(true));
+        assert_eq!(decrypts_whole(&open, &key("nope"), 60, &m), Ok(false));
     }
 
     #[test]
