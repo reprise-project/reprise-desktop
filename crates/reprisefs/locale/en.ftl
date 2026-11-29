@@ -221,6 +221,10 @@ no-executable-bit = This file system cannot mark files as executable.
 places-home-of = { $user }'s Home
 places-home = Home
 
+## The places lists' recently used files and the drives
+places-recent = Recent Items
+places-computer = Computer
+
 ## The infotips of the shell folders
 place-tip-documents = Keeps your documents, pictures and other files together.
 place-tip-computer = Shows the drives and devices attached to this computer.

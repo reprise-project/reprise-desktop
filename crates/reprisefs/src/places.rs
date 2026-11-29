@@ -153,7 +153,14 @@ pub fn document_dir_paths() -> Vec<(PathBuf, &'static str)> {
 }
 
 /// The name of the recently used files' place, in the places bar as in Start.
-pub const RECENT_LABEL: &str = "Recent Items";
+pub fn recent_label() -> String {
+    tr!("places-recent")
+}
+
+/// The name of the place that lists the drives, `/` in a dialog.
+pub fn computer_label() -> String {
+    tr!("places-computer")
+}
 
 /// The folder path the Recent Items tile stands for. It is no real
 /// folder (every listed folder is absolute): [`is_recent`] tells it apart and
@@ -171,7 +178,7 @@ pub fn dialog_parent(dir: &Path) -> Option<&Path> {
 
 pub fn dialog_label(dir: &Path) -> String {
     if is_recent(dir) {
-        return RECENT_LABEL.to_string();
+        return recent_label();
     }
     dir.file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -231,7 +238,7 @@ pub fn dialog_chain(dir: &Path, home: Option<&Path>, drives: &[Drive]) -> Vec<Ch
     };
     let mut rows = Vec::new();
     if is_recent(dir) {
-        rows.push(link(dir, RECENT_LABEL.to_string(), 0, LinkKind::Recent));
+        rows.push(link(dir, recent_label(), 0, LinkKind::Recent));
     } else if holder.is_none() {
         return vec![link(dir, dialog_label(dir), 0, LinkKind::Folder)];
     }
@@ -239,7 +246,7 @@ pub fn dialog_chain(dir: &Path, home: Option<&Path>, drives: &[Drive]) -> Vec<Ch
         rows.push(link(h, home_label(), 0, LinkKind::Home));
         rows.extend(below(h, 1));
     }
-    rows.push(link(root, "Computer".to_string(), 0, LinkKind::Computer));
+    rows.push(link(root, computer_label(), 0, LinkKind::Computer));
     // A drive mounted at `/` takes the folders under it.
     if !drives.iter().any(|d| d.mount == root) {
         rows.extend(below(root, 1));
@@ -290,7 +297,7 @@ pub fn dialog_places(recent: bool) -> Vec<DialogPlace> {
     };
     vec![
         place(
-            RECENT_LABEL,
+            &recent_label(),
             "document-open-recent",
             recent.then(|| PathBuf::from(RECENT)),
         ),
@@ -310,7 +317,7 @@ pub fn dialog_places(recent: bool) -> Vec<DialogPlace> {
             "folder-download",
             user_dir("DOWNLOAD", "Downloads"),
         ),
-        place("Computer", "computer", Some(PathBuf::from("/"))),
+        place(&computer_label(), "computer", Some(PathBuf::from("/"))),
     ]
 }
 
