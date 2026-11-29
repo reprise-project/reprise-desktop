@@ -661,6 +661,21 @@ fn the_selection_greys_while_a_commands_menu_or_the_bar_has_the_keyboard() {
     f.key(&plain(keysym::ESCAPE), &s, &ctx);
     assert!(f.popup.is_none(), "Esc closes the menu");
     assert!(!drawn(&mut f, &ctx), "the list has the keyboard back");
+    f.key(&alt('o'), &s, &ctx);
+    assert_eq!(
+        f.shell.cmdbar.bar.pressed,
+        Some(BarHit::Item(0)),
+        "Alt+O holds Organize"
+    );
+    assert!(
+        drawn(&mut f, &ctx),
+        "Organize's menu from Alt+O has the keyboard"
+    );
+    f.key(&plain(keysym::ESCAPE), &s, &ctx);
+    assert!(
+        !drawn(&mut f, &ctx),
+        "the list has the keyboard back after Alt+O"
+    );
     f.shell.focus = Part::Commands;
     assert!(drawn(&mut f, &ctx), "the command bar has the keyboard");
     let blue = blue();

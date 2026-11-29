@@ -290,14 +290,20 @@ impl Bar {
     }
 
     /// Alt+letter as [`Bar::access_key`] finds it: a [`Drop::Menu`] command opens its menu under
-    /// its box, or under » while folded; any other runs.
-    pub fn access_out(&self, k: &KeyInput, l: &Layout) -> Option<Out> {
+    /// its box, or under » while folded, and that box shows held as a click holds it; any other
+    /// runs.
+    pub fn access_out(&mut self, k: &KeyInput, l: &Layout) -> Option<Out> {
         let id = self.access_key(k)?;
         let i = self.bar.left.iter().position(|it| it.command == id)?;
-        Some(match self.bar.left[i].drop {
-            Drop::Menu => Out::Menu(id, l.items.get(i).map(|s| s.main).or(l.more)?),
-            _ => Out::Run(id),
-        })
+        if self.bar.left[i].drop != Drop::Menu {
+            return Some(Out::Run(id));
+        }
+        let (held, under) = match l.items.get(i) {
+            Some(slot) => (Hit::Item(i), slot.main),
+            None => (Hit::More, l.more?),
+        };
+        self.bar.pressed = Some(held);
+        Some(Out::Menu(id, under))
     }
 
     /// The » menu's rows: the folded commands, with their access keys.
