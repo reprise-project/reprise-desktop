@@ -1103,6 +1103,14 @@ mod tests {
         use crate::eis::Kind;
         use crate::harness::Harness;
 
+        /// As if no input came for `ms`: the last activity backdated, the idle timer armed
+        /// again and the loop turned until a timer due now fires.
+        fn idle(h: &mut Harness, ms: u64) {
+            h.state.idle.since_activity -= std::time::Duration::from_millis(ms);
+            crate::idle::arm(&mut h.state);
+            h.run_for(50);
+        }
+
         fn laptop(lock_after: u32) -> Harness {
             let mut config = Config::default();
             config.idle.lock_after = lock_after;
@@ -1121,13 +1129,13 @@ mod tests {
             let mut h = laptop(0);
             let peer = h.ei_remote_session();
             crate::idle::setup(&mut h.state);
-            h.run_for(5000);
+            idle(&mut h, 5000);
             assert!(!h.state.idle.steps.screen_off, "the outputs stay powered");
             assert!(!h.state.idle.steps.suspended, "no standby");
 
             crate::lockview::lock(&mut h.state);
             crate::idle::notify_activity(&mut h.state);
-            h.run_for(5000);
+            idle(&mut h, 5000);
             assert!(
                 !h.state.idle.steps.screen_off,
                 "locked, the outputs stay powered"
@@ -1151,7 +1159,7 @@ mod tests {
             let mut h = laptop(0);
             crate::idle::setup(&mut h.state);
             crate::backend::pause_session(&mut h.state);
-            h.run_for(3500);
+            idle(&mut h, 3500);
             assert!(!h.state.idle.steps.suspended, "no standby off the seat");
         }
 
@@ -1160,7 +1168,7 @@ mod tests {
             let mut h = laptop(0);
             crate::idle::setup(&mut h.state);
             crate::backend::pause_session(&mut h.state);
-            h.run_for(3500);
+            idle(&mut h, 3500);
             crate::backend::activate_session(&mut h.state);
             crate::idle::config_changed(&mut h.state);
             h.run_for(100);
@@ -1168,7 +1176,7 @@ mod tests {
                 !h.state.idle.steps.suspended,
                 "no standby right after the return"
             );
-            h.run_for(3000);
+            idle(&mut h, 3000);
             assert!(h.state.idle.steps.suspended, "standby 3 s after the return");
         }
 
@@ -1177,7 +1185,7 @@ mod tests {
             let mut h = laptop(0);
             crate::power::remote_elsewhere_changed(&mut h.state, true);
             crate::idle::setup(&mut h.state);
-            h.run_for(3500);
+            idle(&mut h, 3500);
             assert!(
                 h.state.idle.steps.screen_off,
                 "this console's outputs go off"
@@ -1196,7 +1204,7 @@ mod tests {
         fn a_remote_session_starting_wakes_the_outputs() {
             let mut h = laptop(0);
             crate::idle::setup(&mut h.state);
-            h.run_for(2500);
+            idle(&mut h, 2500);
             assert!(h.state.idle.steps.screen_off, "the outputs go off at 2 s");
             assert!(!h.state.idle.steps.suspended, "no standby before 3 s");
 
@@ -1205,7 +1213,7 @@ mod tests {
                 !h.state.idle.steps.screen_off,
                 "the outputs come back on as the session starts"
             );
-            h.run_for(5000);
+            idle(&mut h, 5000);
             assert!(!h.state.idle.steps.screen_off, "the outputs stay powered");
             assert!(!h.state.idle.steps.suspended, "no standby");
         }
@@ -1215,7 +1223,7 @@ mod tests {
             let mut h = laptop(0);
             let _peer = h.ei_keyboard(Kind::Sender);
             crate::idle::setup(&mut h.state);
-            h.run_for(5000);
+            idle(&mut h, 5000);
             assert!(h.state.idle.steps.screen_off, "the outputs go off");
             assert!(h.state.idle.steps.suspended, "standby");
         }
@@ -1225,7 +1233,7 @@ mod tests {
             let mut h = laptop(2);
             let _peer = h.ei_remote_session();
             crate::idle::setup(&mut h.state);
-            h.run_for(3000);
+            idle(&mut h, 3000);
             assert!(h.state.console_locked());
         }
     }
