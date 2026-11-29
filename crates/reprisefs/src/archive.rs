@@ -759,21 +759,27 @@ pub(crate) struct Stored {
     pub size: u64,
 }
 
-/// Every entry of the zip `file` by its central directory, in order. None when it does not read,
-/// holds nothing, or names an entry outside its folder.
+/// Every entry of the zip `file` by its central directory, in order, less one naming its top
+/// folder (`./`). None when it does not read or names an entry outside its folder.
 pub(crate) fn zip_stored(file: &Path) -> Option<Vec<Stored>> {
     let dir = zip_directory(file)?;
-    zip_records(&dir)
-        .map(|r| {
-            let r = r?;
-            Some(Stored {
-                path: clean(r.name)?,
-                folder: r.name.ends_with(b"/"),
-                crc: r.crc as u32,
-                size: zip64_size(&r)?,
-            })
-        })
-        .collect()
+    let mut stored = Vec::new();
+    for r in zip_records(&dir) {
+        let r = r?;
+        let Some(path) = clean(r.name) else {
+            match leaves(r.name) {
+                true => return None,
+                false => continue,
+            }
+        };
+        stored.push(Stored {
+            path,
+            folder: r.name.ends_with(b"/"),
+            crc: r.crc as u32,
+            size: zip64_size(&r)?,
+        });
+    }
+    Some(stored)
 }
 
 /// A record's uncompressed size, from its zip64 extra field when the record's own is all ones.
