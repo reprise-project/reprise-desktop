@@ -209,10 +209,10 @@ impl Explorer {
         } else {
             Box::new(chosen.iter().filter_map(|&i| self.items.get(i)))
         };
-        // Computer leaves the size panel blank; a folder prints its total, "0 bytes" included.
-        let bytes: Option<u64> = self
-            .place
-            .path()
+        // Computer and a folder that did not list leave the size panel blank; a folder prints its
+        // total, "0 bytes" included.
+        let bytes: Option<u64> = (self.place.path())
+            .filter(|_| self.unread.is_none())
             .map(|_| sized.filter(|i| !i.is_folder()).map(|i| i.size).sum());
         let px = statusbar::icon_px(ctx.theme.text);
         let zone = self.chrome_waits.first(&mut ctx.icons, &["computer"], px);
@@ -232,6 +232,9 @@ impl Explorer {
                 objects = self.items.len(),
                 free = window::short_size(free)
             );
+        }
+        if self.unread.is_some() {
+            self.status.panels[0].text.clear();
         }
         if self.search.no_tool() {
             self.status.panels[0].text = reprisefs::search::no_tool();

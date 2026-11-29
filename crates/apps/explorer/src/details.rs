@@ -69,8 +69,8 @@ impl Explorer {
         rows
     }
 
-    /// Nothing selected: the folder's icon and name and how many items it lists, and its free
-    /// space once read.
+    /// Nothing selected: the folder's icon and name and how many items it lists (nothing for one
+    /// that did not list), and its free space once read.
     fn folder_facts(&self, icons: &mut IconCache) -> Facts {
         let px = detailspane::ICON;
         let icon = icons.get_unread(self.place.icon_name(), px).flatten();
@@ -82,7 +82,10 @@ impl Explorer {
         Facts {
             icon: icon.map(|ic| (*ic).clone()),
             title: self.title_of(&self.place),
-            subtitle: tr!("details-pane-items", count = self.items.len()),
+            subtitle: match self.unread {
+                Some(_) => String::new(),
+                None => tr!("details-pane-items", count = self.items.len()),
+            },
             rows,
         }
     }
@@ -233,7 +236,10 @@ mod tests {
     #[test]
     fn the_details_pane_shows_item_count_with_nothing_selected() {
         let mut ctx = test_ctx();
-        let mut ex = test_explorer(Place::Folder("/tmp/reports".into()), &mut ctx);
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let reports = dir.path().join("reports");
+        std::fs::create_dir(&reports).expect("mkdir");
+        let mut ex = test_explorer(Place::Folder(reports), &mut ctx);
         ex.items = vec![item("a.txt", false, 10, None), item("b", true, 0, None)];
         ex.sv.selection.set.clear();
         let f = ex.facts_for(&mut ctx.icons, ctx.theme.text);
