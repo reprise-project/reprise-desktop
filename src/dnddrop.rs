@@ -336,14 +336,22 @@ fn same_path(a: &std::path::Path, b: &std::path::Path) -> bool {
 }
 
 /// A document portal key is traded for its files, which blocks on the bus: runs off the loop.
-/// A sandboxed program's URI list is taken only when [`dropdata::all_exported`].
+/// A sandboxed program's link is taken only when it names no file, any other list only when
+/// [`dropdata::all_exported`].
 fn items(mime: &str, bytes: &[u8], sandboxed: bool) -> std::io::Result<Vec<Dropped>> {
     if mime != dropdata::FILE_TRANSFER {
         let items = dropdata::decode(mime, bytes);
-        if sandboxed && mime == dropdata::URI_LIST && !dropdata::all_exported(&items) {
-            return Err(std::io::Error::other(
-                "a sandboxed program's URI list names files outside the document portal",
-            ));
+        if sandboxed {
+            let refused = match dropdata::is_link_mime(mime) {
+                true => (items.iter().any(|d| matches!(d, Dropped::File(_))))
+                    .then_some("a sandboxed program's link names a file"),
+                false => (!dropdata::all_exported(&items)).then_some(
+                    "a sandboxed program's list names files outside the document portal",
+                ),
+            };
+            if let Some(why) = refused {
+                return Err(std::io::Error::other(why));
+            }
         }
         return Ok(items);
     }
@@ -1185,6 +1193,53 @@ mod tests {
             .collect();
         let (desk, file) = (dir.display().to_string(), &exported["file://".len()..]);
         assert_eq!(args, ["--put", "copy", &desk, "--", file]);
+    }
+
+    #[test]
+    fn a_sandboxed_programs_link_to_a_file_is_refused_on_the_desktop() {
+        use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
+        use wayland_client::{Proxy, protocol::wl_data_device_manager::DndAction as WcAction};
+        crate::spawn::record();
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        crate::fsjobs::setup(&mut h.state);
+        let dir = crate::harness::scratch().join("sandboxed-link-drop");
+        std::fs::create_dir_all(&dir).unwrap();
+        crate::desktopview::create(&mut h.state, dir.clone(), Default::default(), None);
+        let mut c = h.connect_sandboxed();
+        let mut drop = |link: &str| {
+            let theirs = c.data_source(&[dropdata::MOZ_URL], link.as_bytes());
+            theirs.set_actions(WcAction::Copy);
+            h.roundtrip(&mut c);
+            let ours: WlDataSource = (c.server)
+                .object_from_protocol_id(&h.state.dh, theirs.id().protocol_id())
+                .expect("the server's source");
+            let source = SeatSource::new(crate::dnd::Origin::Client(ours));
+            c.side.source_ends.clear();
+            h.state.drop_over(&source, (600.0, 400.0).into());
+            h.roundtrip(&mut c);
+            let over = h.state.dnd.drops.over.take().expect("over the desktop");
+            assert_eq!(over.answer.map(|a| a.plan), Some(Plan::Link), "{link}");
+            h.state.drop_released(source, over);
+            let end = std::time::Instant::now() + Duration::from_secs(3);
+            while c.side.source_ends.is_empty() {
+                assert!(std::time::Instant::now() < end, "the drop never ended");
+                h.run_for(5);
+                h.roundtrip(&mut c);
+            }
+            c.side.source_ends.clone()
+        };
+        assert_eq!(
+            drop("file:///home/u/.ssh/id_ed25519\nkey"),
+            [false],
+            "a link naming a file is refused"
+        );
+        assert_eq!(
+            drop("https://a.test/\nA page"),
+            [true],
+            "a web link is taken"
+        );
+        assert!(h.state.filejobs.jobs.is_empty(), "nothing goes to Explorer");
     }
 
     /// An X11 program's drag of a URI list, answering every read with `uris`.
