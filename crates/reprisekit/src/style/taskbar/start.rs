@@ -92,7 +92,13 @@ pub(super) fn draw_orb(
             let reach = past.height;
             let above = Rect::new(st.x, hang - reach, st.width, reach);
             style.draw(canvas, at(above), Part::StartAbove, look, s);
-            let button = Rect::new(st.x, st.y + hang, st.width, st.height);
+            let button = orb_box(
+                style,
+                layout,
+                Rect::new(st.x, st.y + hang, st.width, st.height),
+                look,
+                s,
+            );
             style.draw(canvas, at(button), Part::StartButton, look, s);
             let glow = at(Rect::new(st.x, h + hang, st.width, reach - hang));
             canvas.with_rows_flipped(glow, |c| {
@@ -124,7 +130,8 @@ pub(super) fn draw_orb(
             draw_bloom(canvas, style, layout, state, dx, dy, s, at(st));
         }
         _ => {
-            style.draw(canvas, at(st), Part::StartButton, look, s);
+            let button = orb_box(style, layout, st, look, s);
+            style.draw(canvas, at(button), Part::StartButton, look, s);
             draw_bloom(canvas, style, layout, state, dx, dy, s, at(st));
         }
     }
@@ -133,6 +140,23 @@ pub(super) fn draw_orb(
         Some(ic) => canvas.blit_canvas(i.x + dx, i.y + dy, ic),
         None => logo::draw_path(canvas, i.x + dx, i.y + dy, i.width, START_MARK),
     }
+}
+
+/// The orb's art at its own height in `st`, a bar's Start box that may have grown with the text:
+/// from the top when the disc stands past the bar ([`TaskbarLayout::start_disc`]), else centred
+/// down it on a whole design pixel.
+fn orb_box(style: &Style, layout: &TaskbarLayout, st: Rect, look: State, s: i32) -> Rect {
+    let Some(h) = style
+        .part(Part::StartButton)
+        .map(|i| design_size(i, look).1)
+    else {
+        return st;
+    };
+    let down = match layout.start_disc {
+        Some(_) => 0,
+        None => (st.height / s - h).max(0) / 2,
+    };
+    Rect::new(st.x, st.y + down * s, st.width, h * s)
 }
 
 const START_MARK: Color = Color::rgb(0xff, 0xff, 0xff);
