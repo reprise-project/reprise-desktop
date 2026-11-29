@@ -2857,6 +2857,9 @@ impl App for Lazy {
                     Some(Alone::Zip(paths)) => ex.zip_paths(paths.clone(), ctx),
                     Some(Alone::Extract(at, paths)) => ex.extract_alone(*at, paths.clone(), ctx),
                     Some(Alone::Undo(entry)) => ex.undo_with(*entry, false, ctx),
+                    Some(Alone::ZipPassword(rekey, zip)) => {
+                        ex.zip_password_on(zip.clone(), *rekey, ctx)
+                    }
                     None => Reply::none(),
                 };
                 ex
@@ -3148,6 +3151,9 @@ enum Alone {
     Extract(reprisefs::extract::ExtractAt, Vec<PathBuf>),
     /// `--undo ENTRY`: Undo on the session's history, of that entry while it is the top one.
     Undo(reprisefs::undo::EntryId),
+    /// `--zip-password add|remove|change ZIP`: Add a Password..., Remove Password... or Change
+    /// Password... on the zip ZIP.
+    ZipPassword(reprisefs::zipwrite::Rekey, PathBuf),
 }
 
 /// The rest of the command line as paths: None unless there is one and every one is absolute.
@@ -3278,6 +3284,10 @@ fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Start {
         Some("--undo") => (args.next())
             .and_then(|a| a.to_str()?.parse().ok())
             .map(Alone::Undo),
+        Some("--zip-password") => (args.next())
+            .and_then(|a| reprisefs::zipwrite::Rekey::from_arg(a.to_str()?))
+            .zip(absolute_paths(args.by_ref()).filter(|p| p.len() == 1))
+            .map(|(rekey, mut zip)| Alone::ZipPassword(rekey, zip.remove(0))),
         _ => None,
     };
     if let Some(alone) = alone {
@@ -3288,7 +3298,9 @@ fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Start {
             Alone::BinProperties | Alone::EmptyBin => Place::RecycleBin,
             Alone::Undo(_) => Place::Home,
             Alone::Put { target, .. } => Place::from_path(target),
-            Alone::AddToZip { zip, .. } => zip.parent().map_or(Place::Home, Place::from_path),
+            Alone::AddToZip { zip, .. } | Alone::ZipPassword(_, zip) => {
+                zip.parent().map_or(Place::Home, Place::from_path)
+            }
             Alone::Delete { paths, .. } | Alone::Zip(paths) | Alone::Extract(_, paths) => {
                 paths[0].parent().map_or(Place::Home, Place::from_path)
             }

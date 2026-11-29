@@ -2212,7 +2212,10 @@ fn files_dropped_on_a_zip_icon_go_into_it_in_explorer_and_a_read_only_zip_takes_
     h.output("TEST-1", 1024, 768);
     create(&mut h.state, "/d".into(), Default::default(), None);
     let zip = |name: &str, writes: bool| DesktopEntry {
-        zip: Some(writes),
+        zip: Some(crate::desktop::Zip {
+            writes,
+            locked: false,
+        }),
         ..file(name)
     };
     h.state.desktop.as_mut().unwrap().entries = vec![
@@ -2275,7 +2278,10 @@ fn paste_on_a_zip_icon_puts_the_clipboard_files_into_it_and_greys_on_a_read_only
     let (mut h, desk) = desktop_in("desktop-paste-zip", &["a.txt", "box.zip", "shut.zip"]);
     for (name, writes) in [("box.zip", true), ("shut.zip", false)] {
         let i = icon(&h, name);
-        h.state.desktop.as_mut().unwrap().entries[i].zip = Some(writes);
+        h.state.desktop.as_mut().unwrap().entries[i].zip = Some(crate::desktop::Zip {
+            writes,
+            locked: false,
+        });
     }
     let paste = |h: &crate::harness::Harness, name: &str| {
         let (items, commands) = h.state.icon_menu_rows(icon(h, name)).unwrap();
@@ -2307,6 +2313,63 @@ fn paste_on_a_zip_icon_puts_the_clipboard_files_into_it_and_greys_on_a_read_only
             zip.display().to_string(),
             "--".into(),
             a.display().to_string(),
+        ]]
+    );
+}
+
+#[test]
+fn a_lone_zip_that_takes_files_offers_its_password_rows_and_runs_them_in_explorer() {
+    use reprisefs::zipwrite::Rekey;
+    crate::spawn::record();
+    let (mut h, desk) = desktop_in("desktop-zip-password", &["box.zip", "lock.zip", "shut.zip"]);
+    for (name, writes, locked) in [
+        ("box.zip", true, false),
+        ("lock.zip", true, true),
+        ("shut.zip", false, false),
+    ] {
+        let i = icon(&h, name);
+        h.state.desktop.as_mut().unwrap().entries[i].zip =
+            Some(crate::desktop::Zip { writes, locked });
+    }
+    let rows = |h: &crate::harness::Harness, name: &str| {
+        let (items, commands) = h.state.icon_menu_rows(icon(h, name)).unwrap();
+        (items.iter().zip(&commands))
+            .filter_map(|(item, c)| match (item, c) {
+                (MenuItem::Entry { label, .. }, Some(DesktopCommand::ZipPassword(r))) => {
+                    Some((label.clone(), *r))
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        rows(&h, "box.zip"),
+        [("Add a Password...".into(), Rekey::Add)]
+    );
+    assert_eq!(
+        rows(&h, "lock.zip"),
+        [
+            ("Remove Password...".into(), Rekey::Remove),
+            ("Change Password...".into(), Rekey::Change),
+        ]
+    );
+    assert_eq!(
+        rows(&h, "shut.zip"),
+        [],
+        "a read-only zip takes no password"
+    );
+
+    let zip = desk.join("box.zip");
+    h.state.desktop_command(
+        DesktopCommand::ZipPassword(Rekey::Add),
+        Some(desktop::IconId::File(zip.clone())),
+    );
+    assert_eq!(
+        job_args(&h),
+        [vec![
+            "--zip-password".to_string(),
+            "add".into(),
+            zip.display().to_string(),
         ]]
     );
 }

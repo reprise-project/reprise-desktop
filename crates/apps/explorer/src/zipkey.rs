@@ -238,6 +238,12 @@ impl Explorer {
                 _ => return Reply::none(),
             }
         };
+        self.zip_password_on(zip, rekey, ctx)
+    }
+
+    /// [`Explorer::zip_password`] on the zip `zip`, as `--zip-password` asks with no folder
+    /// window: the same refusals come first.
+    pub(crate) fn zip_password_on(&mut self, zip: PathBuf, rekey: Rekey, ctx: &mut Ctx) -> Reply {
         let action = crate::acting::Action::reads(rekey_title(rekey));
         let checked = zip.clone();
         let work = move |_: &reprisefs::deadline::Gate| zipwrite::refused(&checked, rekey);

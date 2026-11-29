@@ -1,7 +1,7 @@
 //! The desktop's file jobs run in Explorer, each in a `reprise-explorer` process of its own that
 //! asks, shows the progress dialog and says why it stopped: a drop's or paste's put (`--put`), a
 //! drop onto a zip (`--add-to-zip`), a delete (`--delete`), Empty Recycle Bin (`--empty-bin`), Send To's zip (`--zip`), an archive's
-//! Extract rows (`--extract`), New >
+//! Extract rows (`--extract`), a zip's password rows (`--zip-password`), New >
 //! Shortcut's wizard (`--new-shortcut`) and an Undo that is more than a desktop New or rename
 //! (`--undo`). Each records its own undo entry.
 //!
@@ -40,6 +40,7 @@ pub enum What {
     Zip,
     AddToZip,
     Extract,
+    ZipPassword,
     Undo,
     NewShortcut,
 }
@@ -52,6 +53,7 @@ impl What {
             What::Delete | What::Empty => tr!("dlg-job-delete-failed"),
             What::Zip | What::AddToZip => reprisefs::compress::failure_title(),
             What::Extract => reprisefs::extract::failure_title(),
+            What::ZipPassword => reprisefs::compress::failure_title(),
             What::Undo => tr!("dlg-job-undo"),
             What::NewShortcut => tr!("dlg-job-new-shortcut"),
         }
@@ -192,6 +194,13 @@ impl State {
             .chain(paths.into_iter().map(OsString::from))
             .collect();
         self.file_job(What::Extract, args, Vec::new(), Vec::new());
+    }
+
+    /// Add a Password..., Remove Password... or Change Password... (`rekey`) on the zip `zip`, in
+    /// Explorer, which says first why the zip cannot take it.
+    pub(crate) fn zip_password(&mut self, rekey: reprisefs::zipwrite::Rekey, zip: PathBuf) {
+        let args = vec!["--zip-password".into(), rekey.arg().into(), zip.into()];
+        self.file_job(What::ZipPassword, args, Vec::new(), Vec::new());
     }
 
     /// Copies of `sources` dropped onto the zip `zip`, in Explorer.

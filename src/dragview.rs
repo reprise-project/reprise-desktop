@@ -819,7 +819,9 @@ impl State {
                     {
                         return Some(DropTarget::Folder(p.clone()));
                     }
-                    if let (Some(writes), Target::Open(p)) = (entry.zip, &entry.target) {
+                    if let (Some(desktop::Zip { writes, .. }), Target::Open(p)) =
+                        (entry.zip, &entry.target)
+                    {
                         let files = (sources.iter()).all(|s| {
                             matches!(s, DragSource::Icon { .. } | DragSource::File { .. })
                         });
