@@ -228,6 +228,7 @@ fn under_glass_the_first_page_of_each_heading_pins_its_pixels() {
             ..Settings::default()
         };
         let mut a = app(&format!("nav-pins-{mode:?}"));
+        sample_startup(&mut a);
         let mut ctx = test_ctx();
         ctx.theme =
             reprisekit::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
