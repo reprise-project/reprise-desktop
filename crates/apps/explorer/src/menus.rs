@@ -143,6 +143,14 @@ impl Default for MenuState {
     }
 }
 
+impl MenuState {
+    /// The shown folder's Paste: into a writable folder, or files into a zip that takes them.
+    fn pasteable(&self) -> bool {
+        (self.can_paste || self.can_paste_image) && !self.read_only
+            || self.can_paste && self.into_zip
+    }
+}
+
 /// Shown on a folder and on the background of a place with a folder on disk, which Computer and
 /// the Recycle Bin are not.
 fn terminal() -> String {
@@ -545,8 +553,7 @@ pub(crate) fn bar_menus(state: &MenuState) -> Vec<(String, Menu)> {
         keyed(tr!("menu-bar-copy"), copyable, "Ctrl+C"),
         Command::Copy,
     );
-    let pasteable = (state.can_paste || state.can_paste_image) && !state.read_only
-        || state.can_paste && state.into_zip;
+    let pasteable = state.pasteable();
     edit.row(
         keyed(tr!("menu-bar-paste"), pasteable, "Ctrl+V"),
         Command::Paste,
@@ -693,7 +700,7 @@ pub fn organize_menu(state: &MenuState, glyph: Glyphs) -> Menu {
     let files = state.selection > state.shell_rows;
     let writable = files && !state.read_only;
     let copyable = files && state.bin.is_none();
-    let pasteable = (state.can_paste || state.can_paste_image) && !state.read_only;
+    let pasteable = state.pasteable();
     let worn = |item: MenuItem, g: CmdGlyph| with_icon(item, glyph(g));
     let mut m = Menu::default();
     m.row(
@@ -1024,8 +1031,7 @@ fn bin_item_menu() -> Menu {
 
 pub fn background_menu(state: &MenuState) -> Menu {
     let writable = !state.read_only;
-    let pasteable =
-        (state.can_paste || state.can_paste_image) && writable || state.can_paste && state.into_zip;
+    let pasteable = state.pasteable();
     let mut m = Menu::default();
     m.sub(
         row(tr!("menu-background-view"), true),

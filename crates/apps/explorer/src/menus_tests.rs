@@ -1306,6 +1306,10 @@ fn a_compressed_folder_of_a_zip_that_takes_files_pastes_and_makes_new_items() {
     assert!(!enabled_by_label(back.items(), "Paste Shortcut"));
     assert!(enabled_by_label(back.items(), "New"));
     assert!(enabled_by_label(&bar_rows(&s, 1), "Paste"));
+    assert!(enabled_by_label(
+        organize_menu(&s, &no_glyphs).items(),
+        "Paste"
+    ));
     for (row, live) in [
         ("Folder", true),
         ("Shortcut...", false),
@@ -1320,6 +1324,10 @@ fn a_compressed_folder_of_a_zip_that_takes_files_pastes_and_makes_new_items() {
     };
     assert!(!enabled_by_label(background_menu(&shut).items(), "Paste"));
     assert!(!enabled_by_label(background_menu(&shut).items(), "New"));
+    assert!(!enabled_by_label(
+        organize_menu(&shut, &no_glyphs).items(),
+        "Paste"
+    ));
 }
 
 /// The rows `m` gives an icon, by label, submenu rows included.

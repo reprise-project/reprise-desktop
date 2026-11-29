@@ -585,6 +585,10 @@ fn an_encrypted_zip_asks_its_password_until_one_opens_it_then_not_again_in_the_w
     give_password(&mut ex, "pw", &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| names(ex) == ["a.txt"]);
     assert!(ex.dialog().is_none(), "the box went");
+    assert!(
+        !ex.menu_state().into_zip,
+        "an opened password zip takes no pastes"
+    );
 
     ex.app_index = opener_index();
     ex.select_paths(&[zip.join("a.txt")]);
