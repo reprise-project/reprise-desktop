@@ -124,6 +124,14 @@ fn a_colliding_rename_is_refused_with_a_box() {
         }
         _ => panic!("the refused rename raises a message box"),
     }
+    let (i, edit) = ex.sv.edit.as_mut().expect("the rename box is open again");
+    assert_eq!(
+        (*i, edit.text.as_str()),
+        (0, "two.txt"),
+        "the box holds the typed name"
+    );
+    edit.key(reprisekit::textedit::EditKey::Insert("three.txt".into()));
+    assert_eq!(edit.text, "three.txt", "the typed name opens selected");
 }
 
 /// The folder watch makes the listing live, so a name free when the
@@ -153,6 +161,12 @@ fn a_rename_onto_a_name_taken_since_the_listing_is_refused() {
         }
         _ => panic!("the refused rename raises a message box"),
     }
+    let (i, edit) = ex.sv.edit.as_ref().expect("the rename box is open again");
+    assert_eq!(
+        (*i, edit.text.as_str()),
+        (0, "b.txt"),
+        "the box holds the typed name"
+    );
     assert_eq!(
         std::fs::read_to_string(dir.path().join("b.txt")).expect("read"),
         "someone else"
