@@ -292,8 +292,10 @@ impl ArchiveJob {
     /// Deletes the entries `roots` of the zip `zip`, with everything below them, on a thread: a
     /// zip with other hard links, or a root that is or holds a link, is refused. With
     /// [`Keep::Copy`] it first copies what it takes out and deletes nothing unless that copy holds
-    /// exactly it: then it pushes the entry owning the copy itself, and lands with no undo. When
-    /// the history takes no push ([`crate::undo::SharedUndo::push_owned`]) it lands with a
+    /// exactly it: then it pushes the entry owning the copy itself, and lands with no undo. While
+    /// the history keeps the push out ([`crate::undo::SharedUndo::push_owned`]) the job shows
+    /// [`Phase::Waiting`] and logs where the copy waits, which a process killed meanwhile leaves
+    /// there until the next session starts. When the history takes no push it lands with a
     /// barrier and an [`ArchiveEvent::Failed`] naming where the copy is kept ([`unrecorded`]).
     /// When no copy can be made, or [`delete_undo`] refuses one, it sends
     /// [`ArchiveEvent::Unkept`] instead of landing. [`Keep::ForGood`]'s undo is a barrier. Its
@@ -324,7 +326,18 @@ impl ArchiveJob {
                         wrote: ZipUndo::Deleted(kept),
                     };
                     // Held locked until it is named or set out, so no forget takes it.
-                    let note = (!undo.push_owned(entry)).then(|| unrecorded(&copy, zip));
+                    let waiting = || {
+                        log::warn!(
+                            "reprisefs: what a Delete took out of {} waits in {} for the undo \
+                             history",
+                            zip.display(),
+                            copy.display()
+                        );
+                        m.set_phase(Phase::Waiting);
+                    };
+                    let pushed = undo.push_owned(entry, waiting);
+                    m.set_phase(Phase::Finishing);
+                    let note = (!pushed).then(|| unrecorded(&copy, zip));
                     file.keep();
                     match note {
                         None => Ok((ForUndo::Nothing, None)),
@@ -2933,7 +2946,14 @@ mod tests {
         let undo = undo.retrying_for(Duration::from_secs(5));
         let keep = Keep::Copy(undo.clone());
         let job = ArchiveJob::delete_in_zip(zip.clone(), vec!["b.txt".into()], keep, || {});
-        std::thread::sleep(Duration::from_millis(400));
+        let until = Instant::now() + Duration::from_secs(5);
+        while job.meter().phase() != Phase::Waiting {
+            assert!(
+                Instant::now() < until,
+                "the job says it waits for the history"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
         drop(lock);
         let got = events(job);
         assert!(
