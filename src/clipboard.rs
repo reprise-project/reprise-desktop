@@ -312,6 +312,7 @@ impl State {
     /// `new_selection` before the seat holds the new source, so the relayout and
     /// the history record wait for the next idle pass, once for every change before it.
     pub(crate) fn clipboard_changed(&mut self) {
+        self.abandon_history_read();
         if std::mem::replace(&mut self.clip.dirty, true) {
             return;
         }
