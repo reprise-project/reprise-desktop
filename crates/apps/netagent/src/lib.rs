@@ -8,7 +8,8 @@
 //! modal one, one at a time; the rest queue. Each box is a new window, so the next one never takes
 //! over the focus a closed one had. A box takes the focus as it maps (`device-prompt`) only while
 //! this session's network program still expects its connection and the request has just come
-//! ([`model::TAG_WITHIN`]); any other maps behind the focused window.
+//! ([`model::TAG_WITHIN`]); any other maps behind the focused window. An autoconnect that needs a
+//! box gets a balloon instead, whose click starts the connection as the user's ([`balloon`]).
 
 #[cfg(test)]
 reprisebus::test_session!();
@@ -17,6 +18,7 @@ reprisekit::strings!("netagent");
 
 mod agent;
 mod answered;
+mod balloon;
 mod dict;
 #[cfg(test)]
 mod fakesecrets;
@@ -178,10 +180,7 @@ impl NetAgent {
                 self.waiting.remove(&id);
                 self.requests.expired(id)
             }
-            Msg::Facts(facts) => {
-                agent::lock(&self.expected).facts = facts;
-                self.requests.session(facts)
-            }
+            Msg::Facts(facts) => self.requests.session(facts),
             Msg::Closed => {
                 self.closed = true;
                 self.requests.cancel_all()
@@ -497,6 +496,7 @@ mod tests {
             in_front: true,
             view: None,
         };
+        agent::lock(&app.expected).facts = Some(facts);
         app.handle(Msg::Facts(Some(facts)));
         for uuid in ["u-1", "u-2"] {
             agent::lock(&app.expected).expect(uuid, now);

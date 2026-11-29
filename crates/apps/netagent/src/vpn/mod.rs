@@ -3,10 +3,12 @@
 //! `Title`, `Description`) and one group per secret (`Value`, `Label`, `IsSecret`, `ShouldAsk`).
 //! A secret it says to ask gets a row in the box, its value filled in; one it doesn't is given
 //! as it is, unless empty. The reply carries them all as `vpn.secrets`. Each secret's flags are
-//! `vpn.data["<key>-flags"]`.
+//! `vpn.data["<key>-flags"]`. A plugin without the external UI mode asks in a window of its own
+//! ([`oldstyle`]).
 
 pub mod dialog;
 pub mod keyfile;
+pub mod oldstyle;
 pub mod plugin;
 #[cfg(test)]
 pub mod testdir;

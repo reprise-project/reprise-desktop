@@ -127,7 +127,9 @@ fn agent_keeping(address: &str, owner: Owner) -> Receiver<Msg> {
     std::thread::spawn(move || {
         zbus::block_on(async {
             let conn = connect(&address).await;
-            keep_registered(&conn, "reprise.netagent.session7", &owner, &poster).await;
+            keep_registered(&conn, "reprise.netagent.session7", &owner, &poster, async {
+            })
+            .await;
         })
     });
     msgs
@@ -169,6 +171,79 @@ fn a_restarted_networkmanager_cancels_every_request_and_gets_the_registration_ag
     assert!(
         seen.recv_timeout(Duration::from_millis(300)).is_err(),
         "one registration per owner"
+    );
+}
+
+#[test]
+fn the_first_registration_waits_until_the_sessions_state_is_known() {
+    let Some(bus) = bus_with_no_services() else {
+        return;
+    };
+    let (seen_tx, seen) = channel();
+    let _nm = zbus::block_on(networkmanager(&bus.1, seen_tx, 0, false));
+    let (known, first_read) = async_channel::bounded::<()>(1);
+    let (address, (poster, _msgs)) = (
+        bus.1.clone(),
+        repriseapp::Poster::channel(repriseapp::Waker::noop()),
+    );
+    std::thread::spawn(move || {
+        zbus::block_on(async {
+            let conn = connect(&address).await;
+            let known = async {
+                let _ = first_read.recv().await;
+            };
+            keep_registered(
+                &conn,
+                "reprise.netagent.session7",
+                &Owner::default(),
+                &poster,
+                known,
+            )
+            .await;
+        })
+    });
+    assert!(
+        seen.recv_timeout(Duration::from_millis(300)).is_err(),
+        "no registration while the state is unknown"
+    );
+    drop(known);
+    next(&seen, "registered once the state is known");
+}
+
+#[test]
+fn a_networkmanager_restart_during_the_wait_cancels_nothing_after_the_registration() {
+    let Some(bus) = bus_with_no_services() else {
+        return;
+    };
+    let (seen_tx, seen) = channel();
+    let first = zbus::block_on(networkmanager(&bus.1, seen_tx.clone(), 0, false));
+    let (known, first_read) = async_channel::bounded::<()>(1);
+    let (address, owner) = (bus.1.clone(), Owner::default());
+    let (poster, msgs) = repriseapp::Poster::channel(repriseapp::Waker::noop());
+    let held = owner.clone();
+    std::thread::spawn(move || {
+        zbus::block_on(async {
+            let conn = connect(&address).await;
+            let known = async {
+                let _ = first_read.recv().await;
+            };
+            keep_registered(&conn, "reprise.netagent.session7", &held, &poster, known).await;
+        })
+    });
+    assert!(seen.recv_timeout(Duration::from_millis(300)).is_err());
+    zbus::block_on(first.close()).unwrap();
+    let second = zbus::block_on(networkmanager(&bus.1, seen_tx, 0, false));
+    drop(known);
+    next(&seen, "registered with the second");
+    let unique = Some(second.unique_name().unwrap().to_string());
+    assert_eq!(owner.lock().name, unique);
+    assert!(
+        msgs.recv_timeout(Duration::from_millis(300)).is_err(),
+        "the changes queued during the wait cancel nothing"
+    );
+    assert!(
+        seen.recv_timeout(Duration::from_millis(100)).is_err(),
+        "one registration"
     );
 }
 
@@ -333,7 +408,9 @@ fn following_compositor(address: &str, compositor: Option<u32>) -> Receiver<Msg>
     std::thread::spawn(move || {
         zbus::block_on(async {
             let conn = connect(&address).await;
-            follow_session(&conn, &conn, compositor, "7", &poster).await;
+            let (known, _) = async_channel::bounded(1);
+            let expected = Shared::default();
+            follow_session(&conn, &conn, compositor, "7", &poster, &expected, known).await;
         })
     });
     msgs
@@ -528,7 +605,9 @@ fn a_session_bus_connection_that_ends_leaves_the_state_unknown() {
         zbus::block_on(async {
             let system = connect(&address).await;
             let pid = Some(std::process::id());
-            follow_session(&system, &followed, pid, "7", &poster).await;
+            let (known, _) = async_channel::bounded(1);
+            let expected = Shared::default();
+            follow_session(&system, &followed, pid, "7", &poster, &expected, known).await;
         })
     });
     assert_eq!(next_known(&msgs, "the start").view, Some(seen));
@@ -598,6 +677,29 @@ fn the_sessions_state_is_posted_at_the_start_and_on_each_change() {
 }
 
 #[test]
+fn the_state_is_set_for_requests_before_it_counts_as_known() {
+    let Some(bus) = bus_with_no_services() else {
+        return;
+    };
+    let _login = zbus::block_on(logind(&bus.1, FRONT));
+    let (address, expected) = (bus.1.clone(), Shared::default());
+    let (poster, msgs) = repriseapp::Poster::channel(repriseapp::Waker::noop());
+    let (known, first_read) = async_channel::bounded::<()>(1);
+    let followed = expected.clone();
+    std::thread::spawn(move || {
+        zbus::block_on(async {
+            let conn = connect(&address).await;
+            let pid = Some(std::process::id());
+            follow_session(&conn, &conn, pid, "7", &poster, &followed, known).await;
+        })
+    });
+    let posted = facts_posted(&msgs, "the state at the start");
+    assert!(posted.is_some());
+    assert!(first_read.is_closed(), "the state counts as known");
+    assert_eq!(lock(&expected).facts, posted);
+}
+
+#[test]
 fn a_seatless_session_is_never_in_front() {
     let Some(bus) = bus_with_no_services() else {
         return;
@@ -661,6 +763,8 @@ struct World {
     owner: Owner,
     /// The Secret Service, when the test has one.
     keyring: Option<fakesecrets::Fake>,
+    /// The balloons the agent offers.
+    offers: async_channel::Receiver<balloon::Offer>,
 }
 
 /// logind's state of an unlocked session in front of its seat.
@@ -706,6 +810,7 @@ fn world_in(keyring: Option<State>, plugins: vpn::plugin::Plugins) -> Option<Wor
     let keyring = keyring.map(|state| fakesecrets::start(&bus.1, state));
     let (poster, msgs) = repriseapp::Poster::channel(repriseapp::Waker::noop());
     let owner = Owner::default();
+    let (balloons, offers) = balloon::Offers::channel();
     let (agent, nm, expected) = zbus::block_on(async {
         let nm = connect(&bus.1).await;
         nm.request_name(NM).await.unwrap();
@@ -725,6 +830,7 @@ fn world_in(keyring: Option<State>, plugins: vpn::plugin::Plugins) -> Option<Wor
             user: Some("ann".into()),
             answered: Answered::default(),
             plugins,
+            balloons,
         };
         serve(&agent, PATH, iface).await;
         (agent, nm, expected)
@@ -739,6 +845,7 @@ fn world_in(keyring: Option<State>, plugins: vpn::plugin::Plugins) -> Option<Wor
         expected,
         owner,
         keyring,
+        offers,
     })
 }
 
@@ -944,6 +1051,37 @@ fn a_request_that_may_not_box_is_handed_on_at_once() {
         assert_eq!(reply(&rx), error("NoSecrets"), "{what}");
         assert!(w.msgs.try_recv().is_err(), "{what}: no box");
     }
+}
+
+#[test]
+fn an_autoconnect_that_needs_a_box_offers_its_balloon_and_is_handed_on() {
+    let Some(w) = world() else {
+        return;
+    };
+    let auto = reprise_network::rules::ALLOW_INTERACTION;
+    let rx = get_secrets(&w, &w.nm, home("wpa-psk"), auto);
+    assert_eq!(reply(&rx), error("NoSecrets"));
+    let offer = w.offers.try_recv().expect("a balloon is offered");
+    assert_eq!(
+        (
+            offer.uuid.as_str(),
+            offer.path.as_str(),
+            offer.network.as_str()
+        ),
+        ("u-1", CONNECTION, "Home")
+    );
+    let rx = get_secrets(&w, &w.nm, home("wpa-psk"), 0);
+    assert_eq!(reply(&rx), error("NoSecrets"));
+    lock(&w.expected).facts = Some(Facts {
+        locked: true,
+        ..SEEN
+    });
+    let rx = get_secrets(&w, &w.nm, home("wpa-psk"), auto);
+    assert_eq!(reply(&rx), error("NoSecrets"));
+    assert!(
+        w.offers.try_recv().is_err(),
+        "no balloon for a read or under a lock"
+    );
 }
 
 #[test]
@@ -2805,6 +2943,26 @@ impl FakePlugin {
         FakePlugin { dir }
     }
 
+    /// A plugin without the external UI mode whose dialog keeps its argv and stdin up to `DONE`,
+    /// then runs `tail`, which finds where they are kept in `$SEEN`.
+    fn windowed(tail: &str) -> FakePlugin {
+        let dir = crate::vpn::testdir::TestDir::new();
+        let seen = dir.path().join("seen");
+        let body = format!(
+            "SEEN={seen}\necho \"$*\" > {seen}.argv\n\
+             while read -r l; do echo \"$l\" >> {seen}.stdin; [ \"$l\" = DONE ] && break; done\n\
+             {tail}",
+            seen = seen.display()
+        );
+        let dialog = dir.script("auth-dialog", &body);
+        let name = format!(
+            "[VPN Connection]\nservice={OPENVPN}\n[GNOME]\nauth-dialog={}\nsupports-hints=true\n",
+            dialog.display()
+        );
+        dir.file("openvpn.name", &name, 0o644);
+        FakePlugin { dir }
+    }
+
     fn plugins(&self) -> vpn::plugin::Plugins {
         vpn::plugin::trusting(&[self.dir.path()], self.dir.path())
     }
@@ -3001,7 +3159,7 @@ fn a_kept_vpn_password_asked_for_again_was_refused_and_reaches_the_plugin_and_th
 }
 
 #[test]
-fn an_autoconnects_re_ask_for_a_kept_vpn_password_gets_no_secrets() {
+fn an_autoconnects_re_ask_for_a_kept_vpn_password_gets_no_secrets_and_a_balloon() {
     let plugin = FakePlugin::new(ASKS_PASSWORD, true);
     let item = kept_password("wrong");
     let Some(w) = world_in(Some(State::with(&[item], false)), plugin.plugins()) else {
@@ -3012,6 +3170,8 @@ fn an_autoconnects_re_ask_for_a_kept_vpn_password_gets_no_secrets() {
     let rx = get_vpn_hinted(&w, ovpn("1"), rules::ALLOW_INTERACTION, &REFUSED);
     assert_eq!(reply(&rx), error("NoSecrets"), "never the refused password");
     assert_eq!(plugin.seen("argv"), None);
+    let offer = w.offers.try_recv().expect("the refusal offers the balloon");
+    assert_eq!(offer.uuid, "u-2");
 }
 
 #[test]
@@ -3107,15 +3267,164 @@ fn a_vpn_request_that_may_not_box_never_runs_the_plugin() {
     assert_eq!(plugin.seen("argv"), None);
 }
 
+/// An old-style dialog's tail: it answers `password` and waits for `QUIT`.
+const ANSWERS_THEN_QUITS: &str = "printf 'password\\nhunter22\\n\\n\\n'\n\
+    while read -r l; do [ \"$l\" = QUIT ] && exit 0; done\nexit 3";
+
+/// An old-style dialog's tail that answers `password` with `value`.
+fn answers(value: &str) -> String {
+    ANSWERS_THEN_QUITS.replace("hunter22", value)
+}
+
 #[test]
-fn a_plugin_without_the_external_ui_mode_is_handed_on() {
-    let plugin = FakePlugin::new(ASKS_PASSWORD, false);
+fn a_plugin_without_the_external_ui_mode_asks_in_its_own_window() {
+    let plugin = FakePlugin::windowed(ANSWERS_THEN_QUITS);
+    let Some(w) = world_in(Some(State::default()), plugin.plugins()) else {
+        return;
+    };
+    let rx = get_vpn(&w, ovpn("1"), USER_ASKS);
+    assert_eq!(
+        vpn_secrets(reply(&rx)),
+        HashMap::from([("password".to_owned(), "hunter22".to_owned())])
+    );
+    assert!(w.msgs.try_recv().is_err(), "no box of the agent's");
+    assert_eq!(
+        plugin.seen("argv").unwrap().trim(),
+        format!("-u u-2 -n Office -s {OPENVPN} -i -t x-vpn-message:Code")
+    );
+    let stdin = plugin.seen("stdin").unwrap();
+    assert!(
+        stdin.contains("DATA_KEY=remote\nDATA_VAL=vpn.example.com\n"),
+        "{stdin}"
+    );
+    let state = &w.keyring.as_ref().unwrap().state;
+    reprisebus::testbus::until("the password is stored", || !state.lock().items.is_empty());
+    let item = state.lock().items[&0].clone();
+    assert_eq!(item.attributes["setting-key"], "password");
+    assert_eq!(item.secret, "hunter22");
+    let rx = get_vpn_hinted(&w, ovpn("1"), rules::ALLOW_INTERACTION, &REFUSED);
+    assert_eq!(
+        reply(&rx),
+        error("NoSecrets"),
+        "the window's answer is noted"
+    );
+    assert!(w.offers.try_recv().is_ok(), "the re-ask offers the balloon");
+}
+
+/// Answers ann's kept "wrong" password from the keyring, then sends the plugin's re-ask.
+fn refused_in_window(plugin: &FakePlugin) -> Option<(World, Receiver<Result<Dict, String>>)> {
+    let item = kept_password("wrong");
+    let w = world_in(Some(State::with(&[item], false)), plugin.plugins())?;
+    let rx = get_vpn(&w, ovpn("1"), rules::USER_REQUESTED);
+    assert_eq!(vpn_secrets(reply(&rx))["password"], "wrong");
+    assert_eq!(plugin.seen("argv"), None, "the keyring answered alone");
+    let rx = get_vpn_hinted(&w, ovpn("1"), USER_ASKS, &REFUSED);
+    Some((w, rx))
+}
+
+#[test]
+fn a_password_retyped_in_the_window_after_a_refusal_goes_back_and_replaces_the_item() {
+    let plugin = FakePlugin::windowed(&answers("right"));
+    let Some((w, rx)) = refused_in_window(&plugin) else {
+        return;
+    };
+    assert_eq!(vpn_secrets(reply(&rx))["password"], "right");
+    let argv = plugin.seen("argv").expect("the window ran");
+    assert!(argv.contains(" -i -r "), "{argv}");
+    let stdin = plugin.seen("stdin").unwrap();
+    assert!(!stdin.contains("SECRET_KEY=password"), "{stdin}");
+    let state = &w.keyring.as_ref().unwrap().state;
+    reprisebus::testbus::until("the typed password replaces the stored one", || {
+        state.lock().items.values().any(|i| i.secret == "right")
+    });
+    assert_eq!(state.lock().items.len(), 1);
+}
+
+#[test]
+fn a_window_giving_back_the_refused_password_gets_no_secrets() {
+    let plugin = FakePlugin::windowed(&answers("wrong"));
+    let Some((w, rx)) = refused_in_window(&plugin) else {
+        return;
+    };
+    assert_eq!(reply(&rx), error("NoSecrets"));
+    let stdin = plugin.seen("stdin").expect("the window ran");
+    assert!(!stdin.contains("SECRET_KEY=password"), "{stdin}");
+    let state = &w.keyring.as_ref().unwrap().state;
+    let items: Vec<String> = (state.lock().items.values())
+        .map(|i| i.secret.clone())
+        .collect();
+    assert_eq!(items, ["wrong"], "nothing stored");
+}
+
+#[test]
+fn closing_the_plugins_window_stops_networkmanagers_search() {
+    let plugin = FakePlugin::windowed("exit 1");
     let Some(w) = world_in(None, plugin.plugins()) else {
         return;
     };
     let rx = get_vpn(&w, ovpn("2"), USER_ASKS);
+    assert_eq!(reply(&rx), error("UserCanceled"));
+    let plugin = FakePlugin::windowed("exit 127");
+    let Some(w) = world_in(None, plugin.plugins()) else {
+        return;
+    };
+    let rx = get_vpn(&w, ovpn("2"), USER_ASKS);
+    assert_eq!(reply(&rx), error("Failed"), "a dialog that cannot run");
+}
+
+#[test]
+fn a_withdrawn_request_or_a_lock_closes_the_plugins_window() {
+    for lock_it in [false, true] {
+        let plugin = FakePlugin::windowed("echo $$ > \"$SEEN.pid\"\nsleep 60");
+        let Some(w) = world_in(None, plugin.plugins()) else {
+            return;
+        };
+        let rx = get_vpn(&w, ovpn("2"), USER_ASKS);
+        let pid = plugin.dir.path().join("seen.pid");
+        reprisebus::testbus::until("the window is up", || {
+            std::fs::read_to_string(&pid).is_ok_and(|p| p.ends_with('\n'))
+        });
+        let want = if lock_it {
+            lock(&w.expected).facts = Some(Facts {
+                locked: true,
+                ..SEEN
+            });
+            error("UserCanceled")
+        } else {
+            let path = OwnedObjectPath::try_from(CONNECTION).unwrap();
+            let _ = call(&w.nm, &w.to, "CancelGetSecrets", (path, "vpn"));
+            error("AgentCanceled")
+        };
+        assert_eq!(reply(&rx), want, "locked: {lock_it}");
+        let pid = std::fs::read_to_string(&pid).unwrap();
+        let stat = format!("/proc/{}/stat", pid.trim());
+        reprisebus::testbus::until("the dialog is gone", || {
+            std::fs::read_to_string(&stat).map_or(true, |s| s.contains(") Z"))
+        });
+    }
+}
+
+#[test]
+fn an_autoconnect_vpn_offers_its_balloon_only_with_a_dialog_to_run() {
+    let plugin = FakePlugin::new(ASKS_PASSWORD, true);
+    let Some(w) = world_in(None, plugin.plugins()) else {
+        return;
+    };
+    let rx = get_vpn(&w, ovpn("2"), rules::ALLOW_INTERACTION);
     assert_eq!(reply(&rx), error("NoSecrets"));
-    assert_eq!(plugin.seen("argv"), None);
+    let offer = w.offers.try_recv().expect("a balloon is offered");
+    assert_eq!(
+        (offer.uuid.as_str(), offer.network.as_str()),
+        ("u-2", "Office")
+    );
+    assert_eq!(offer.icon, crate::vpnbox::ICON_NAME);
+    assert_eq!(plugin.seen("argv"), None, "the dialog waits for the click");
+    let Some(w) = world() else {
+        return;
+    };
+    let rx = get_vpn(&w, ovpn("2"), rules::ALLOW_INTERACTION);
+    assert_eq!(reply(&rx), error("NoSecrets"));
+    assert!(w.offers.try_recv().is_err(), "no plugin, no balloon");
 }
 
 #[test]

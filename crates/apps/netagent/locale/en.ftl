@@ -64,8 +64,10 @@ netagent-vpn-title = Connect to { $network }
 netagent-vpn-intro = Type the password for the VPN connection "{ $network }".
 netagent-vpn-again = The password for the VPN connection "{ $network }" was not accepted. Type it again.
 
-## Balloon
+## Balloons
 netagent-timed-out = The request for the password of { $network } timed out.
+netagent-balloon = { $network } needs a password to connect.
+netagent-balloon-action = Connect...
 
 ## Keyring item names, as a keyring manager lists them
 netagent-item = Network secret for { $id }/{ $setting }/{ $key }

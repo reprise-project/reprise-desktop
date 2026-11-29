@@ -53,6 +53,7 @@ use zbus::{OwnedObjectPath, OwnedVariant, Signature, Variant};
 use zeroize::Zeroizing;
 
 use crate::answered::{self, Answered};
+use crate::balloon;
 use crate::dict::{self, Decoded, Hints};
 use crate::keyring::{self, Slot};
 use crate::model::{self, Answer, Ask, Expected, Facts, Id, Key, Refusal, View};
@@ -77,6 +78,8 @@ const READ_RETRY: Duration = Duration::from_millis(500);
 const READ_RETRY_MAX: Duration = Duration::from_secs(8);
 /// How long one read of the session's state may take.
 const READ_LIMIT: Duration = Duration::from_secs(5);
+/// How long the first registration waits for the session's state to be read.
+const STATE_WAIT: Duration = Duration::from_secs(2);
 /// How long a registration may take: NetworkManager replies once polkit has authorised the agent,
 /// which can take longer than [`reprisebus::METHOD_TIMEOUT`] while the session starts.
 const REGISTER: Duration = Duration::from_secs(30);
@@ -99,9 +102,9 @@ const NM_PATH: &str = "/org/freedesktop/NetworkManager";
 const ACTIVES: &str = "/org/freedesktop/NetworkManager/ActiveConnection";
 const ACTIVE_IFACE: &str = "org.freedesktop.NetworkManager.Connection.Active";
 /// `NMActiveConnectionState` ACTIVATING.
-const ACTIVATING: u32 = 1;
+pub(crate) const ACTIVATING: u32 = 1;
 /// `NMActiveConnectionState` ACTIVATED.
-const ACTIVATED: u32 = 2;
+pub(crate) const ACTIVATED: u32 = 2;
 /// The most active connections a read follows; past it the read fails and keeps what was known.
 const ACTIVES_MAX: usize = 64;
 /// How long another session's agent may take to say whether it expects a connection, and the
@@ -391,24 +394,27 @@ impl Expectations {
                 "not a connection uuid".into(),
             ));
         }
-        let mut expected = lock(&self.expected);
-        if !expected.may_box() {
-            log::info!(
-                "not expecting {uuid}: no box can open here ({:?})",
-                expected.facts
-            );
-            return Ok(false);
-        }
-        log::info!("expecting {uuid}");
-        expected.expect(&uuid, Instant::now());
-        drop(expected);
-        let _ = self.kick.try_send(());
-        Ok(true)
+        Ok(expect(&self.expected, &self.kick, &uuid))
     }
 
     fn expects(&self, uuid: String) -> bool {
         uuid.len() <= model::UUID_MAX && lock(&self.expected).expects(&uuid, Instant::now())
     }
+}
+
+/// Expects `uuid` if a box for it can open in this session, and wakes [`follow_expected`] through
+/// `kick`; whether it did.
+pub fn expect(expected: &Shared, kick: &async_channel::Sender<()>, uuid: &str) -> bool {
+    let mut e = lock(expected);
+    if !e.may_box() {
+        log::info!("not expecting {uuid}: no box can open here ({:?})", e.facts);
+        return false;
+    }
+    log::info!("expecting {uuid}");
+    e.expect(uuid, Instant::now());
+    drop(e);
+    let _ = kick.try_send(());
+    true
 }
 
 /// `body` of a call to logind on `conn`, within the connection's method timeout.
@@ -644,21 +650,29 @@ async fn retried<T, F: Future<Output = Option<T>>>(
     }
 }
 
-/// Posts the state of `session` as [`Msg::Facts`] at the start and after each change of the
-/// session's or a seat's properties on the system bus `conn`, or of the compositor's view on the
-/// session bus `bus`, and None while it can't be read or followed, for good once either connection
-/// ends. A signal only prompts a read, so a forged one changes nothing. Signals are drained while a
-/// read is out, and those that come meanwhile make one read after it.
+/// Sets the state of `session` in `expected` and posts it as [`Msg::Facts`] at the start and after
+/// each change of the session's or a seat's properties on the system bus `conn`, or of the
+/// compositor's view on the session bus `bus`, and None while it can't be read or followed, for
+/// good once either connection ends. `known` is dropped once a state is known. A signal only
+/// prompts a read, so a forged one changes nothing. Signals are drained while a read is out, and
+/// those that come meanwhile make one read after it.
 async fn follow_session(
     conn: &zbus::Connection,
     bus: &zbus::Connection,
     compositor: Option<u32>,
     session: &str,
     poster: &repriseapp::Poster<Msg>,
+    expected: &Shared,
+    known: async_channel::Sender<()>,
 ) {
-    let mut last = None;
+    let (mut last, mut known) = (None, Some(known));
     let mut post = |f: Option<Facts>| {
         if last != Some(f) {
+            // Set before `known` drops, so a request NetworkManager sends after it sees the state.
+            lock(expected).facts = f;
+            if f.is_some() {
+                known.take();
+            }
             poster.post(Msg::Facts(f));
             last = Some(f);
         }
@@ -718,9 +732,12 @@ async fn follow_session(
     post(None);
 }
 
-/// The uuids of NetworkManager's active connections that are activating; None when they can't all
-/// be read. An active connection gone before its read is not activating.
-async fn activating(conn: &zbus::Connection) -> Option<HashSet<String>> {
+/// The uuids of NetworkManager's active connections in a state `states` holds; None when they
+/// can't all be read. An active connection gone before its read is in none.
+pub(crate) async fn active_uuids(
+    conn: &zbus::Connection,
+    states: &[u32],
+) -> Option<HashSet<String>> {
     let body = ("org.freedesktop.NetworkManager", "ActiveConnections");
     let all: OwnedVariant = call(conn, NM, NM_PATH, PROPERTIES, "Get", &body).await?;
     let all = Vec::<OwnedObjectPath>::try_from(all).ok()?;
@@ -737,7 +754,8 @@ async fn activating(conn: &zbus::Connection) -> Option<HashSet<String>> {
             Ok(props) => {
                 let state = reprisebus::prop::<u32>(&props, "State");
                 let uuid = reprisebus::prop::<String>(&props, "Uuid");
-                Some(uuid.filter(|u| state == Some(ACTIVATING) && u.len() <= model::UUID_MAX))
+                let wanted = state.is_some_and(|s| states.contains(&s));
+                Some(uuid.filter(|u| wanted && u.len() <= model::UUID_MAX))
             }
             Err(e) if gone(&e) => Some(None),
             Err(e) => {
@@ -824,7 +842,9 @@ async fn follow_expected(
                     async_io::Timer::after(READ_LIMIT).await;
                     None
                 };
-                if let Some(now) = futures_lite::future::or(activating(conn), late).await {
+                if let Some(now) =
+                    futures_lite::future::or(active_uuids(conn, &[ACTIVATING]), late).await
+                {
                     lock(expected).read(&now, Instant::now());
                     break;
                 }
@@ -863,6 +883,7 @@ struct Agent {
     user: Option<String>,
     answered: Answered,
     plugins: vpn::plugin::Plugins,
+    balloons: balloon::Offers,
 }
 
 /// The reply for `setting`: each of its keys `names` with its value from the keyring (`found`,
@@ -1026,7 +1047,14 @@ impl Agent {
             }
         }
         let expected = !uuid.is_empty() && lock(&self.expected).request(&uuid, Instant::now());
-        model::interactive(flags)?;
+        if let Err(r) = model::interactive(flags) {
+            let icon = match asked {
+                need::Asked::WireGuard(_) => crate::wgbox::ICON_NAME,
+                _ => crate::wifi::icon_name(wired),
+            };
+            self.offer_balloon(r, flags, &key, &uuid, &network, icon);
+            return Err(r.into());
+        }
         let missing: Vec<usize> = (0..names.len()).filter(|i| found[*i].is_none()).collect();
         if missing.len() > wireguard::FIELDS_MAX {
             return Err(Refusal::TooManyKeys.into());
@@ -1566,6 +1594,28 @@ impl Agent {
             .into_iter()
             .any(|y| y)
     }
+
+    /// Offers the balloon for `uuid` when the request refused for `refusal` gets one
+    /// ([`balloon::wanted`]).
+    fn offer_balloon(
+        &self,
+        refusal: Refusal,
+        flags: u32,
+        key: &Key,
+        uuid: &str,
+        network: &str,
+        icon: &'static str,
+    ) {
+        if uuid.is_empty() || !balloon::wanted(refusal, flags, lock(&self.expected).facts) {
+            return;
+        }
+        self.balloons.post(balloon::Offer {
+            uuid: uuid.to_owned(),
+            path: key.path.clone(),
+            network: network.to_owned(),
+            icon,
+        });
+    }
 }
 
 /// The balloon saying the box for `network` closed at the deadline.
@@ -1716,14 +1766,15 @@ fn backoff(last: Option<Duration>) -> Duration {
 }
 
 /// Registers as `id` whenever NetworkManager's name has an owner, subscribed first so no restart
-/// is missed, and keeps `owner`. Each change of owner posts [`Msg::CancelAll`]; a refusal is tried
-/// again after [`backoff`] until the owner changes. Returns when the bus closes, or at once when
-/// NetworkManager can't be followed.
+/// is missed, and keeps `owner`; the first registration waits for `known`. Each change of owner
+/// posts [`Msg::CancelAll`]; a refusal is tried again after [`backoff`] until the owner changes.
+/// Returns when the bus closes, or at once when NetworkManager can't be followed.
 async fn keep_registered(
     conn: &zbus::Connection,
     id: &str,
     owner: &Owner,
     poster: &repriseapp::Poster<Msg>,
+    known: impl Future<Output = ()>,
 ) {
     let proxy: zbus::Result<zbus::Proxy<'_>> = zbus::proxy::Builder::new(conn)
         .destination(NM)
@@ -1743,7 +1794,12 @@ async fn keep_registered(
             return;
         }
     };
-    let first = reprisebus::name_owner(conn, NM).await;
+    known.await;
+    let mut first = reprisebus::name_owner(conn, NM).await;
+    // Owner changes queued during the wait are older than the read; any dropped reads it again.
+    while drop_queued(&mut owners) {
+        first = reprisebus::name_owner(conn, NM).await;
+    }
     let mut owned = first.is_some();
     owner.lock().name = first;
     let mut pause = None;
@@ -1783,15 +1839,24 @@ async fn keep_registered(
     }
 }
 
+/// Drops the items `stream` has ready; whether there were any.
+fn drop_queued<S: futures_util::Stream + Unpin>(stream: &mut S) -> bool {
+    let mut any = false;
+    while let Some(Some(_)) = futures_util::FutureExt::now_or_never(stream.next()) {
+        any = true;
+    }
+    any
+}
+
 /// The system bus connection the agent is served on, for [`unregister`].
 static SYSTEM: OnceLock<zbus::Connection> = OnceLock::new();
 /// The session bus connection holding the session's agent name.
 static SESSION: OnceLock<zbus::Connection> = OnceLock::new();
 
 /// Takes this session's agent name, serves the agent and its expectations, and on a thread of its
-/// own keeps it registered and follows the session and NetworkManager's active connections,
-/// posting [`Msg::Closed`] once the system bus closes. None when there is no session to serve,
-/// another agent holds its name, or no system bus.
+/// own keeps it registered, follows the session and NetworkManager's active connections and shows
+/// the autoconnect balloons ([`balloon::run`]), posting [`Msg::Closed`] once the system bus
+/// closes. None when there is no session to serve, another agent holds its name, or no system bus.
 pub fn start(waker: repriseapp::Waker) -> Option<(Receiver<Msg>, Shared)> {
     let session = std::env::var("XDG_SESSION_ID").unwrap_or_default();
     let Some(name) = reprisebus::netagent::name(&session) else {
@@ -1847,6 +1912,8 @@ pub fn start(waker: repriseapp::Waker) -> Option<(Receiver<Msg>, Shared)> {
         };
     let (poster, rx) = repriseapp::Poster::channel(waker);
     let owner = Owner::default();
+    let (balloons, offers) = balloon::Offers::channel();
+    let balloon_bus = bus.clone();
     let agent = Agent {
         poster: poster.clone(),
         owner: owner.clone(),
@@ -1861,6 +1928,7 @@ pub fn start(waker: repriseapp::Waker) -> Option<(Receiver<Msg>, Shared)> {
         others: Some((bus, name.clone())),
         // SAFETY: getuid cannot fail and touches no memory of ours.
         user: reprisefs::sysinfo::account(unsafe { libc::getuid() }).map(|(login, _)| login),
+        balloons,
     };
     if let Err(e) = reprisebus::wait(system.object_server().at(PATH, agent)) {
         log::warn!("cannot serve the secret agent: {e}");
@@ -1869,21 +1937,41 @@ pub fn start(waker: repriseapp::Waker) -> Option<(Receiver<Msg>, Shared)> {
     let conn = system.clone();
     let _ = SYSTEM.set(system);
     let followed = expected.clone();
+    let (known, first_read) = async_channel::bounded::<()>(1);
+    // NetworkManager asks for an autoconnect's secrets as soon as an agent registers; a request
+    // that finds the session's state unknown gets no balloon.
+    let known_or_late = async move {
+        let late = async {
+            async_io::Timer::after(STATE_WAIT).await;
+            log::warn!("the session's state is still unknown; registering anyway");
+        };
+        let read = async {
+            let _ = first_read.recv().await;
+        };
+        futures_lite::future::or(read, late).await
+    };
     std::thread::Builder::new()
         .name("reprise-netagent-bus".into())
         .spawn(move || {
+            let balloons = async {
+                balloon::run(&balloon_bus, &conn, &followed, &kick, offers).await;
+                std::future::pending().await
+            };
             let follow = futures_lite::future::or(
                 async {
-                    follow_session(&conn, &followed_bus, compositor, &session, &poster).await;
+                    let (s, k) = (&session, known);
+                    follow_session(&conn, &followed_bus, compositor, s, &poster, &followed, k)
+                        .await;
                     std::future::pending().await
                 },
                 async {
-                    follow_expected(&conn, &followed, kick, kicked).await;
+                    follow_expected(&conn, &followed, kick.clone(), kicked).await;
                     std::future::pending().await
                 },
             );
+            let follow = futures_lite::future::or(follow, balloons);
             zbus::block_on(futures_lite::future::or(
-                keep_registered(&conn, &name, &owner, &poster),
+                keep_registered(&conn, &name, &owner, &poster, known_or_late),
                 follow,
             ));
             poster.post(Msg::Closed);
@@ -1905,6 +1993,7 @@ pub fn unregister() {
 }
 
 mod vpn_secrets;
+mod vpn_window;
 
 #[cfg(test)]
 mod tests;

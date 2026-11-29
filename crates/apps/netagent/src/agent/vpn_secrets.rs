@@ -1,16 +1,19 @@
 //! A `GetSecrets` for a VPN's `vpn` setting. The secrets `vpn.data`'s flags leave to the agent
 //! come from the keyring first, which answers alone when it holds each of them and none is
 //! never saved. Otherwise a request that may box runs the plugin's auth dialog in its external UI
-//! mode with the profile and the secrets known so far, and boxes the rows it asks. The routing
+//! mode with the profile and the secrets known so far, and boxes the rows it asks; a dialog
+//! without that mode asks in its own window ([`super::vpn_window`]). The routing
 //! and the session's state are decided before the dialog runs, so a request handed on never
-//! starts it. The agent-owned secrets typed in the box are stored after it. NetworkManager never
-//! sets REQUEST_NEW for a VPN, so an interactive request within the window of a kept secret's
-//! answer ([`Answered`]) that the plugin's hints may name ([`vpn::refusable`]) is its refusal:
-//! the refused value goes neither to the dialog nor back, the dialog runs with `-r`, and a request
-//! that may not box gets NoSecrets.
+//! starts it. The agent-owned secrets typed in the box or the window are stored after it.
+//! NetworkManager never sets REQUEST_NEW for a VPN, so an interactive request within the window of
+//! a kept secret's answer ([`Answered`]) that the plugin's hints may name ([`vpn::refusable`]) is
+//! its refusal: the refused value goes neither to the dialog nor back, the dialog runs with `-r`,
+//! and a request that may not box gets NoSecrets.
 
+use super::vpn_window::Window;
 use super::*;
 use crate::vpn::dialog::{self, Failed};
+use crate::vpn::oldstyle;
 use crate::vpn::{SETTING, Secrets as VpnSecrets};
 
 impl Agent {
@@ -67,6 +70,8 @@ impl Agent {
             (slots.iter()).for_each(|slot| self.answered.note(&uuid, slot, now, window));
         };
         let mut stored = VpnSecrets::default();
+        // The refused values the keyring holds, which a window that reads it may give back.
+        let mut stale = VpnSecrets::default();
         if !kept.is_empty() {
             let (may, expects) = {
                 let e = lock(&self.expected);
@@ -87,8 +92,10 @@ impl Agent {
             let found = keyring::lookup(&self.session, &uuid, &slots, stop, due).await;
             for (k, v) in kept.iter().zip(found.values) {
                 // A refused secret goes neither to the dialog nor back to NetworkManager.
-                if let Some(v) = v.filter(|_| !refused.contains(k)) {
-                    stored.set(k, v);
+                match v {
+                    Some(v) if refused.contains(k) => stale.set(k, v),
+                    Some(v) => stored.set(k, v),
+                    None => {}
                 }
             }
             if !watch.live() {
@@ -113,22 +120,27 @@ impl Agent {
             }
         }
         if let Err(r) = model::interactive(flags) {
-            return match stored.is_empty() || renew {
+            let refuse = stored.is_empty() || renew;
+            // A click on the balloon runs the dialog, so a plugin without one gets none.
+            if refuse
+                && balloon::wanted(r, flags, lock(&self.expected).facts)
+                && (self.plugins.find(&service)).is_some_and(|p| p.auth_dialog.is_some())
+            {
+                let icon = crate::vpnbox::ICON_NAME;
+                self.offer_balloon(r, flags, &key, &uuid, &network, icon);
+            }
+            return match refuse {
                 true => Err(r.into()),
                 false => Ok(stored),
             };
         }
         let program = self.plugins.find(&service).and_then(|p| {
-            let program = p.auth_dialog.filter(|_| p.external_ui);
-            if program.is_none() {
-                log::info!(
-                    "{}: no auth dialog in the external UI mode",
-                    p.file.display()
-                );
+            if p.auth_dialog.is_none() {
+                log::info!("{}: no auth dialog", p.file.display());
             }
-            program.map(|d| (d, p.hints))
+            p.auth_dialog.map(|d| (d, p.external_ui, p.hints))
         });
-        let Some((program, takes_hints)) = program else {
+        let Some((program, external, takes_hints)) = program else {
             log::info!("{uuid} {SETTING}: no auth dialog this agent can run for {service:?}");
             return Err(Refusal::NothingAsked.into());
         };
@@ -161,6 +173,38 @@ impl Agent {
             renew,
             hints,
         };
+        if !external {
+            drop(settings);
+            let window = Window {
+                program: &program,
+                argv: oldstyle::argv(&request, takes_hints),
+                input,
+                uuid: &uuid,
+                network: &network,
+                expected,
+                end,
+            };
+            let mut secrets = self.vpn_window(&watch, window).await?;
+            // The window has no row to blank: what the user typed differs from the refused value.
+            (secrets.0).retain(|(k, v)| (stale.0.iter()).all(|(sk, sv)| sk != k || sv != v));
+            drop(stale);
+            if !refused.is_empty() && !(secrets.0.iter()).any(|(k, _)| refused.contains(k)) {
+                return Err(Error::NoSecrets(
+                    "the plugin's window gives nothing new for a refused secret".into(),
+                ));
+            }
+            note();
+            let ids = (
+                uuid.as_str(),
+                network.as_str(),
+                service.as_str(),
+                key.path.as_str(),
+            );
+            let asked = need::Asked::Vpn(vpn::Asked::default());
+            self.store_kept(hdr, &watch, ids, &kept, &secrets, asked);
+            return Ok(secrets);
+        }
+        drop(stale);
         let argv = dialog::argv(&request, takes_hints);
         let env = dialog::env(std::env::vars_os());
         drop(settings);
@@ -225,25 +269,48 @@ impl Agent {
             return Err(Error::Failed("the box answered another set of keys".into()));
         }
         note();
-        let stores: Vec<(usize, Zeroizing<String>)> = (keys.iter().zip(&values).enumerate())
+        let typed = VpnSecrets(keys.into_iter().zip(values).collect());
+        let ids = (
+            uuid.as_str(),
+            network.as_str(),
+            service.as_str(),
+            path.as_str(),
+        );
+        self.store_kept(hdr, &watch, ids, &kept, &typed, asked);
+        for (k, v) in typed.0 {
+            reply.set(&k, v);
+        }
+        Ok(reply)
+    }
+
+    /// Stores the agent-owned (`kept`) ones of the secrets typed for the profile at `path`.
+    fn store_kept(
+        &self,
+        hdr: &Header<'_>,
+        watch: &Watch,
+        (uuid, network, service, path): (&str, &str, &str, &str),
+        kept: &[String],
+        typed: &VpnSecrets,
+        asked: need::Asked,
+    ) {
+        let stores: Vec<(usize, Zeroizing<String>)> = (typed.0.iter().enumerate())
             .filter(|(_, (k, _))| kept.contains(k))
             .map(|(i, (_, v))| (i, v.clone()))
             .collect();
         // A cancel that comes after this can't be told from one after the reply.
-        if !stores.is_empty() && watch.live() {
-            let typed = Typed {
-                uuid: &uuid,
-                network: &network,
-                service: &service,
-                path: &path,
-                slots: keys.iter().map(|k| Slot::new(SETTING, k)).collect(),
-                asked,
-            };
-            self.remember_later(hdr, typed, stores, None);
+        if stores.is_empty() || !watch.live() {
+            return;
         }
-        for (k, v) in keys.iter().zip(values) {
-            reply.set(k, v);
-        }
-        Ok(reply)
+        let typed = Typed {
+            uuid,
+            network,
+            service,
+            path,
+            slots: (typed.0.iter())
+                .map(|(k, _)| Slot::new(SETTING, k))
+                .collect(),
+            asked,
+        };
+        self.remember_later(hdr, typed, stores, None);
     }
 }
