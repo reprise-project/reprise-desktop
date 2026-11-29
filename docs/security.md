@@ -208,7 +208,7 @@ Permission prompts, share pickers, Access prompts and location prompts prevent a
 - Prompts stack above always-on-top windows, mini views and X11 override-redirect windows, and accept only Wayland windows from the installed portal.
 - App RemoteDesktop sessions cannot send input to consent prompts (Reprise's own RDP viewer can).
 
-The file chooser and the Open With chooser also take focus when they open and ignore input for 500 ms after gaining focus, so typing meant for another window cannot name or save a file or pick a program. Their keys otherwise work as in any dialog.
+The file chooser, the Open With chooser, the polkit password box and the passphrase box of a drive just plugged in also take focus when they open and ignore input for 500 ms after gaining focus, so typing meant for another window cannot name or save a file, pick a program or land in a password field. Pastes, drops and the edit menu wait too, and so does the file chooser's Replace box. The password and passphrase boxes draw their field and OK greyed during the wait; when keys were typed during it, the first Enter or OK after it submits nothing, clears the field and says why. Their keys otherwise work as in any dialog.
 
 Revoke stored grants with `flatpak permissions`, `flatpak permission-remove <table> <id>`, Settings > Keyboard, or Settings > Privacy > App Permissions. Stop an active share before forgetting it so it does not re-save on close.
 

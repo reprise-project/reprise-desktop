@@ -258,7 +258,21 @@ impl Unlock {
         }
     }
 
+    /// Hold keys and presses back for [`form::CONSENT_ARM`] from now and each time the box gets
+    /// the keyboard ([`Form::set_armed`]): for a box no act of the user opened, such as a drive's
+    /// as it is plugged in, which takes the keyboard from whatever the user is typing in.
+    pub fn armed(mut self) -> Unlock {
+        self.form.set_armed();
+        self.form.consent_focused(std::time::Instant::now());
+        self
+    }
+
     pub fn event(&mut self, ev: form::Event) -> Outcome {
+        if self.form.take_retype() {
+            self.wipe();
+            self.fail(&reprisekit::tr!("unlock-retype"));
+            return Outcome::Redraw;
+        }
         match ev {
             form::Event::Changed(_) => {
                 self.sync_ok();
@@ -305,9 +319,13 @@ impl Unlock {
                 self.wear_icon(ctx);
                 Outcome::Redraw
             }
-            Event::Pasted(text) => {
+            Event::Pasted(text) if self.form.arm_open(std::time::Instant::now()) => {
                 let ev = self.form.paste(text);
                 self.event(ev)
+            }
+            Event::Pasted(text) => {
+                drop(zeroize::Zeroizing::new(text));
+                Outcome::None
             }
             ev => match form_input(&mut self.form, &ev, ctx) {
                 Some(ev) => self.event(ev),
@@ -426,7 +444,13 @@ mod tests {
             );
             let fresh = d.form.clone();
             d.fail(&wrong());
-            vec![("unlock".into(), fresh), ("wrong".into(), d.form.clone())]
+            let failed = d.form.clone();
+            d.fail(&reprisekit::tr!("unlock-retype"));
+            vec![
+                ("unlock".into(), fresh),
+                ("wrong".into(), failed),
+                ("retype".into(), d.form.clone()),
+            ]
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
@@ -629,6 +653,61 @@ mod tests {
         reprisekit::pins::check_file(&file, &got);
     }
 
+    /// An armed box with a passphrase typed draws its field and OK greyed until its wait passes,
+    /// then as any box does.
+    #[test]
+    fn an_armed_box_greys_its_field_and_ok_until_its_wait_passes() {
+        use reprisekit::interface::Interface;
+        use reprisekit::interfaces::theme_for;
+        let nowhere = Path::new("/nonexistent");
+        let mut got = Vec::new();
+        for (name, theme) in [
+            ("classic", theme_for(Interface::Classic)),
+            ("blue", theme_for(Interface::Blue)),
+            ("glass", theme_for(Interface::Glass)),
+        ] {
+            let words = Words::drive("VAULT");
+            let mut d = Unlock::new("sdc".into(), words, &[message("VAULT")], None).armed();
+            typed(&mut d, "hunter2");
+            let mut ctx = ctx_on(nowhere, "none", 100);
+            ctx.text = std::rc::Rc::new(TextRenderer::load(&theme.fonts));
+            ctx.theme = theme.clone();
+            let u = ctx.form_units();
+            let (w, h) = (u.len(CLIENT.0), u.len(CLIENT.1));
+            let field = u.rect(Rect::new(FIELD_X, FIELD_Y, FIELD_W, FIELD_H));
+            let ok = u.rect(Rect::new(OK_X, BTN_Y, BUTTON_W, BUTTON_H));
+            let mut seen = Vec::new();
+            for state in ["waiting", "ready"] {
+                if state == "ready" {
+                    let passed = std::time::Instant::now() + form::CONSENT_ARM;
+                    assert!(d.form.consent_settle(passed), "{name}: the box draws again");
+                }
+                for s in [1, 2] {
+                    let mut c = Canvas::with_scale(w as u32, h as u32, s);
+                    ctx.at_scale(s, |ctx| d.draw(&mut c, ctx));
+                    got.push((format!("{name} {state} {s}"), reprisekit::pins::hash(&c)));
+                    let crop = |r: Rect| -> Vec<u32> {
+                        (r.y * s..r.bottom() * s)
+                            .flat_map(|y| (r.x * s..r.right() * s).map(move |x| (x, y)))
+                            .map(|(x, y)| c.pixels[(y * w * s + x) as usize])
+                            .collect()
+                    };
+                    seen.push((crop(field), crop(ok)));
+                }
+            }
+            for i in [0, 1] {
+                let (waiting, ready) = (&seen[i], &seen[i + 2]);
+                assert_ne!(
+                    waiting.0, ready.0,
+                    "{name} {i}: the field greys while it waits"
+                );
+                assert_ne!(waiting.1, ready.1, "{name} {i}: OK greys while it waits");
+            }
+        }
+        let file = reprisekit::crate_dir!().join("tests/pins/unlock_armed.txt");
+        reprisekit::pins::check_file(&file, &got);
+    }
+
     #[test]
     fn ok_waits_for_a_passphrase_and_hands_it_over_once() {
         let mut d = Unlock::new(
@@ -649,6 +728,21 @@ mod tests {
             matches!(d.event(form::Event::Default), Outcome::None),
             "no second try while the first is out"
         );
+    }
+
+    #[test]
+    fn an_armed_box_takes_no_key_or_press_until_it_has_been_open_for_its_wait() {
+        let mut d = Unlock::new(
+            "sdc".into(),
+            Words::drive("VAULT"),
+            &[message("VAULT")],
+            None,
+        )
+        .armed();
+        let now = std::time::Instant::now();
+        assert!(!d.form.consent_press(now));
+        assert!(!d.form.consent_key(0x61, now));
+        assert!(d.form.consent_key(0x62, now + form::CONSENT_ARM));
     }
 
     #[test]

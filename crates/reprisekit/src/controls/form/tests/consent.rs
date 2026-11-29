@@ -204,6 +204,23 @@ fn a_consent_form_built_again_keeps_its_wait() {
 }
 
 #[test]
+fn an_armed_form_waits_like_a_consent_form_and_keeps_its_keys() {
+    let mut f = prompt();
+    f.set_armed();
+    assert!(!f.is_consent());
+    let t = Instant::now();
+    f.consent_focused(t);
+    assert!(!f.consent_key(0x61, t + Duration::from_millis(100)));
+    assert!(!f.consent_press(t + Duration::from_millis(100)));
+    assert!(f.consent_press(t + CONSENT_ARM));
+    assert_eq!(
+        f.key(Key::Char('a')),
+        Event::Pressed("allow"),
+        "a bare letter still presses its access key"
+    );
+}
+
+#[test]
 fn an_input_method_commit_refused_while_shut_counts_once_armed() {
     let mut a = Arm::default();
     let t = Instant::now();

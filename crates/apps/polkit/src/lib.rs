@@ -22,7 +22,7 @@ mod helper;
 use std::collections::VecDeque;
 use std::sync::mpsc::Receiver;
 
-use repriseapp::keys::{form_clipboard, form_input};
+use repriseapp::keys::{form_clipboard, form_holds_back, form_input};
 use repriseapp::oneshot;
 use repriseapp::{App, Child, Ctx, Event, Reply, WinId};
 use reprisekit::access::Tree;
@@ -351,9 +351,13 @@ impl PolkitApp {
             };
             match ev {
                 Event::CloseRequest => dialog::Outcome::Cancel,
-                Event::Pasted(text) => {
+                Event::Pasted(text) if a.dialog.form.arm_open(std::time::Instant::now()) => {
                     let ev = a.dialog.form.paste(text);
                     a.dialog.event(ev)
+                }
+                Event::Pasted(text) => {
+                    drop(zeroize::Zeroizing::new(text));
+                    return Reply::none();
                 }
                 ev => match form_input(&mut a.dialog.form, &ev, ctx) {
                     Some(ev) => a.dialog.event(ev),
@@ -435,9 +439,9 @@ impl App for PolkitApp {
         let mut reply = match (win, ev) {
             (_, Event::Wake) => self.wake(ctx),
             (RUNAS, ev) => {
-                let field = self
-                    .active
-                    .as_ref()
+                // A paste key the box's wait refuses asks for no clipboard.
+                let field = (self.active.as_ref())
+                    .filter(|a| a.dialog.form.arm_open(std::time::Instant::now()))
                     .and_then(|a| a.dialog.form.focused_edit());
                 let clip = form_clipboard(field, &ev);
                 self.dialog_event(ev, ctx).with_clipboard(clip)
@@ -481,6 +485,11 @@ impl App for PolkitApp {
 impl repriseapp::Extended for PolkitApp {
     fn hidden(&self) -> bool {
         true
+    }
+
+    fn holds_back(&mut self, win: WinId, ev: &Event) -> bool {
+        let a = self.active.as_mut().filter(|_| win == RUNAS);
+        a.is_some_and(|a| form_holds_back(&mut a.dialog.form, ev))
     }
 
     fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {
@@ -1418,6 +1427,8 @@ mod tests {
             open(&mut app);
             let a = app.active.as_mut().unwrap();
             a.dialog.form.focus_id("password");
+            let armed = std::time::Instant::now() - reprisekit::controls::form::CONSENT_ARM;
+            a.dialog.form.consent_focused(armed);
             Seat {
                 app,
                 wait: Default::default(),
@@ -1542,6 +1553,49 @@ mod tests {
             "nothing lands later"
         );
         assert!(!b.dialog.busy(), "the next request is not submitted");
+    }
+
+    #[test]
+    fn typing_meant_for_another_window_never_lands_in_a_box_that_just_took_the_keyboard() {
+        let mut s = Seat::new();
+        s.send(Event::Focus(true));
+        s.typed('x');
+        s.key(reprisekit::textedit::keysym::RETURN, false);
+        let a = s.app.active.as_mut().unwrap();
+        assert_eq!(a.dialog.form.edit_text("password"), "");
+        assert!(!a.dialog.busy(), "Enter submits nothing");
+        let armed = std::time::Instant::now() - reprisekit::controls::form::CONSENT_ARM;
+        a.dialog.form.consent_focused(armed);
+        s.typed('y');
+        let a = s.app.active.as_ref().unwrap();
+        assert_eq!(a.dialog.form.edit_text("password"), "y");
+    }
+
+    #[test]
+    fn enter_after_keys_typed_before_the_box_was_ready_clears_the_field_and_says_so() {
+        use repriseapp::Extended;
+        let mut s = Seat::new();
+        s.send(Event::Focus(true));
+        s.typed('x');
+        s.key(reprisekit::textedit::keysym::RETURN, true);
+        assert!(s.asked.is_empty(), "a refused Ctrl+V asks for no clipboard");
+        let pasted = Event::Pasted("secret".into());
+        assert!(s.app.holds_back(RUNAS, &pasted), "nor takes a paste");
+        let a = s.app.active.as_mut().unwrap();
+        let armed = std::time::Instant::now() - reprisekit::controls::form::CONSENT_ARM;
+        a.dialog.form.consent_focused(armed);
+        s.typed('y');
+        s.key(reprisekit::textedit::keysym::RETURN, false);
+        let a = s.app.active.as_ref().unwrap();
+        assert!(!a.dialog.busy(), "nothing goes to PAM");
+        assert_eq!(a.dialog.form.edit_text("password"), "");
+        assert_eq!(a.dialog.status(), tr!("run-as-retype"));
+        s.typed('z');
+        s.key(reprisekit::textedit::keysym::RETURN, false);
+        assert!(
+            s.app.active.as_ref().unwrap().dialog.busy(),
+            "the next Enter submits"
+        );
     }
 
     #[test]
