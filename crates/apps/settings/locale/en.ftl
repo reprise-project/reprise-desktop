@@ -1314,6 +1314,12 @@ lib-imported =
     Imported { $path }: { $what }.
     The files it replaced are in { $kept }.
 lib-cannot-remove = Cannot remove '{ $name }': { $why }.
+lib-usage =
+    Usage: reprise-settings [--page NAME [--focus CONTROL]] [--export FILE | --import FILE]
+    --page NAME opens the sheet on a page: { $pages }.
+    --focus CONTROL puts the keyboard on a control of that page.
+    --export FILE writes the settings to FILE, and --import FILE reads them back, without a window.
+lib-unknown-option = Unknown option { $option }.
 
 ## menuhost.rs
 menuhost-button-not-written = The Quick Launch button could not be written.

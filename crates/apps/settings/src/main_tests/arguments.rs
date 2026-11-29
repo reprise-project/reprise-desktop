@@ -128,6 +128,34 @@ fn focus_on_a_control_that_left_power_opens_its_page() {
 }
 
 #[test]
+fn help_and_unknown_arguments_get_the_usage_instead_of_a_window() {
+    let args = |v: &[&str]| usage_arg(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+    assert_eq!(args(&["--help"]), Some(Usage::Help));
+    assert_eq!(args(&["--page", "display", "-h"]), Some(Usage::Help));
+    assert_eq!(
+        args(&["--frobnicate"]),
+        Some(Usage::Unknown("--frobnicate".into()))
+    );
+    assert_eq!(args(&["display"]), Some(Usage::Unknown("display".into())));
+    assert_eq!(
+        args(&["--page", "--help"]),
+        None,
+        "a value, even one that reads as a flag"
+    );
+    assert_eq!(args(&["--page=display", "--focus", "dpi"]), None);
+    assert_eq!(args(&["--export", "/home/u/s.toml"]), None);
+    assert_eq!(args(&[]), None);
+}
+
+#[test]
+fn the_usage_lists_every_page_name() {
+    let text = usage();
+    for p in Page::all() {
+        assert!(text.contains(&p.slug()), "the usage names {}", p.slug());
+    }
+}
+
+#[test]
 fn export_and_import_take_a_file_and_run_without_a_window() {
     let args = |v: &[&str]| backup_arg(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
     let file = || PathBuf::from("/home/u/s.toml");

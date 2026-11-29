@@ -285,6 +285,40 @@ fn holding(entry: Entry, id: &str) -> Entry {
     Page::all().find(holds).map_or(entry, Entry::Page)
 }
 
+/// A command line that gets the usage text instead of a window.
+#[derive(Debug, PartialEq, Eq)]
+enum Usage {
+    Help,
+    /// The first argument that is no option the program reads.
+    Unknown(String),
+}
+
+/// `--help`, or an argument other than `--page`, `--focus`, `--export` and `--import` with their values.
+fn usage_arg(args: &[String]) -> Option<Usage> {
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let (flag, joined) = a
+            .split_once('=')
+            .map_or((a.as_str(), false), |(f, _)| (f, true));
+        match flag {
+            "--help" | "-h" => return Some(Usage::Help),
+            "--page" | "--focus" | "--export" | "--import" => {
+                if !joined {
+                    it.next();
+                }
+            }
+            _ => return Some(Usage::Unknown(a.clone())),
+        }
+    }
+    None
+}
+
+/// The usage text, listing every `--page` name.
+fn usage() -> String {
+    let pages: Vec<String> = Page::all().map(Page::slug).collect();
+    tr!("lib-usage", pages = pages.join(", "))
+}
+
 #[derive(Debug, PartialEq, Eq)]
 enum BackupVerb {
     Export(PathBuf),
@@ -1428,6 +1462,17 @@ pub fn main(args: Vec<std::ffi::OsString>) {
         .into_iter()
         .map(|a| a.to_string_lossy().into_owned())
         .collect();
+    match usage_arg(&args) {
+        Some(Usage::Help) => {
+            println!("{}", usage());
+            return;
+        }
+        Some(Usage::Unknown(a)) => {
+            eprintln!("{}\n{}", tr!("lib-unknown-option", option = a), usage());
+            std::process::exit(2);
+        }
+        None => {}
+    }
     if let Some(verb) = backup_arg(&args) {
         std::process::exit(run_backup(verb));
     }

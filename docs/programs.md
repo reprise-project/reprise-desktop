@@ -92,7 +92,7 @@ Press `Super+I` to open Reprise Settings (34 pages across seven groups). Rows en
 
 Press `Ctrl+F` to search pages and controls. `Restore Defaults` clears the current page's keys from `config.toml`. Display changes revert after 15 s unless confirmed. `Login Manager` saves `/etc/reprise/login.toml` via `pkexec`. `Backup` exports settings to `reprise-settings-YYYY-MM-DD.toml` and backs up prior state to `~/.config/reprise/reprise-settings-before-import.toml` on import.
 
-CLI options: `reprise-settings --page <slug>` (such as `display` or `fonts-and-icons`), `--focus <control>`, `--export FILE` and `--import FILE`.
+CLI options: `reprise-settings --page <slug>` (such as `display` or `fonts-and-icons`), `--focus <control>`, `--export FILE` and `--import FILE`; `--help` prints them with every page name.
 
 ## Volume and sound
 
