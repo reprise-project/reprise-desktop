@@ -383,6 +383,11 @@ impl Expected {
         self.set.insert(uuid.to_owned(), e);
     }
 
+    /// The activation `uuid` was expected for didn't start.
+    pub fn forget(&mut self, uuid: &str) {
+        self.set.remove(uuid);
+    }
+
     /// Whether `uuid` is expected.
     pub fn expects(&self, uuid: &str, now: Instant) -> bool {
         self.set.get(uuid).is_some_and(|e| now <= e.until)

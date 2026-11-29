@@ -1,34 +1,120 @@
-//! A one-off balloon through `org.freedesktop.Notifications`, for a program with no tray item.
+//! Balloons through `org.freedesktop.Notifications`, for a program with no tray item: a one-off
+//! ([`notify`]), or one with actions ([`send`]) whose clicks [`events`] follows.
 
 use std::collections::HashMap;
+
+use futures_util::StreamExt;
+use futures_util::stream::BoxStream;
 use zbus::Variant;
 
 const NAME: &str = "org.freedesktop.Notifications";
 const PATH: &str = "/org/freedesktop/Notifications";
 
+/// The action a click on the balloon itself invokes.
+pub const DEFAULT_ACTION: &str = "default";
+
+/// A balloon: `summary` and `body` (plain text, escaped when sent) as `app` with `icon`, a themed
+/// icon's name, and its actions as `(key, label)` pairs.
+pub struct Balloon<'a> {
+    pub app: &'a str,
+    pub icon: &'a str,
+    pub summary: &'a str,
+    pub body: &'a str,
+    pub actions: &'a [(&'a str, &'a str)],
+}
+
+/// Shows `b` on `conn`, a session bus; the server's id for it.
+pub async fn send(conn: &zbus::Connection, b: &Balloon<'_>) -> zbus::Result<u32> {
+    let hints: HashMap<&str, Variant<'_>> = HashMap::new();
+    let actions: Vec<&str> = b.actions.iter().flat_map(|(k, l)| [*k, *l]).collect();
+    let body = (
+        b.app,
+        0u32,
+        b.icon,
+        b.summary,
+        escape(b.body),
+        actions,
+        hints,
+        -1i32,
+    );
+    let reply = conn
+        .call_method(Some(NAME), PATH, Some(NAME), "Notify", &body)
+        .await?;
+    reply.body().deserialize::<u32>()
+}
+
 /// Show `summary` and `body` (plain text, escaped here) as `app` with `icon`, a themed icon's
 /// name. Blocks for at most [`crate::METHOD_TIMEOUT`].
 pub fn notify(app: &str, icon: &str, summary: &str, body: &str) -> zbus::Result<()> {
     let conn = crate::session()?;
-    let hints: HashMap<&str, Variant<'_>> = HashMap::new();
-    let actions: Vec<&str> = Vec::new();
-    crate::wait(conn.call_method(
-        Some(NAME),
-        PATH,
-        Some(NAME),
-        "Notify",
-        &(
-            app,
-            0u32,
-            icon,
-            summary,
-            escape(body),
-            actions,
-            hints,
-            -1i32,
-        ),
-    ))?;
+    let b = Balloon {
+        app,
+        icon,
+        summary,
+        body,
+        actions: &[],
+    };
+    crate::wait(send(&conn, &b))?;
     Ok(())
+}
+
+/// What the server says about the balloons it showed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Event {
+    /// Action `key` of balloon `id` was invoked.
+    Invoked {
+        id: u32,
+        key: String,
+    },
+    Closed(u32),
+    /// The server changed hands or left: the ids it gave are gone.
+    ServerChanged,
+}
+
+/// The server's events for the balloons `conn` sent, only from its current owner (see
+/// [`crate::owner_signals`]). Poll it continuously.
+pub async fn events(conn: &zbus::Connection) -> BoxStream<'static, Event> {
+    let mut rules = Vec::new();
+    for member in ["ActionInvoked", "NotificationClosed"] {
+        let rule = zbus::MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .path(PATH)
+            .interface(NAME)
+            .member(member)
+            .build();
+        match rule {
+            Ok(r) => rules.push(r.into()),
+            Err(e) => log::warn!("cannot follow the balloons' {member}: {e}"),
+        }
+    }
+    let signals = crate::owner_signals(conn, NAME, rules).await;
+    signals
+        .filter_map(|s| {
+            std::future::ready(match s {
+                crate::Signal::OwnerChanged => Some(Event::ServerChanged),
+                crate::Signal::Message(m) => event(&m),
+            })
+        })
+        .boxed()
+}
+
+fn event(m: &zbus::Message) -> Option<Event> {
+    let hdr = m.header();
+    if hdr.interface().map(|i| i.as_str()) != Some(NAME) {
+        return None;
+    }
+    let body = m.body();
+    match hdr.member()?.as_str() {
+        "ActionInvoked" => {
+            let (id, key): (u32, String) = body.deserialize().ok()?;
+            Some(Event::Invoked { id, key })
+        }
+        "NotificationClosed" => {
+            let (id, _reason): (u32, u32) = body.deserialize().ok()?;
+            Some(Event::Closed(id))
+        }
+        _ => None,
+    }
 }
 
 /// `s` as a body reads it literally: the spec lets a daemon read a markup subset.
@@ -36,4 +122,78 @@ fn escape(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testbus::{bus_with_no_services, connect, serve};
+    use std::sync::{Arc, Mutex};
+
+    type Sent = Arc<Mutex<Vec<(String, Vec<String>)>>>;
+
+    struct Server(Sent);
+
+    #[zbus::interface(name = "org.freedesktop.Notifications")]
+    impl Server {
+        #[allow(clippy::too_many_arguments)]
+        fn notify(
+            &self,
+            _app: String,
+            _replaces: u32,
+            _icon: String,
+            summary: String,
+            _body: String,
+            actions: Vec<String>,
+            _hints: HashMap<String, zbus::OwnedVariant>,
+            _timeout: i32,
+        ) -> u32 {
+            self.0.lock().unwrap().push((summary, actions));
+            41
+        }
+    }
+
+    #[test]
+    fn a_balloon_carries_its_actions_and_its_clicks_come_back() {
+        let Some(bus) = bus_with_no_services() else {
+            return;
+        };
+        let sent = Sent::default();
+        zbus::block_on(async {
+            let server = connect(&bus.1).await;
+            serve(&server, PATH, Server(sent.clone())).await;
+            server.request_name(NAME).await.unwrap();
+            let client = connect(&bus.1).await;
+            let mut events = events(&client).await;
+            let b = Balloon {
+                app: "Network Passwords",
+                icon: "network-wireless",
+                summary: "Home needs a password to connect.",
+                body: "",
+                actions: &[(DEFAULT_ACTION, ""), ("connect", "Connect...")],
+            };
+            assert_eq!(send(&client, &b).await.unwrap(), 41);
+            let to = client.unique_name().unwrap().to_string();
+            let emitter = zbus::object_server::SignalEmitter::new(&server, PATH)
+                .unwrap()
+                .set_destination(zbus::names::BusName::try_from(to).unwrap());
+            emitter
+                .emit(NAME, "ActionInvoked", &(41u32, "connect"))
+                .await
+                .unwrap();
+            emitter
+                .emit(NAME, "NotificationClosed", &(41u32, 2u32))
+                .await
+                .unwrap();
+            let invoked = Event::Invoked {
+                id: 41,
+                key: "connect".into(),
+            };
+            assert_eq!(events.next().await, Some(invoked));
+            assert_eq!(events.next().await, Some(Event::Closed(41)));
+        });
+        let sent = sent.lock().unwrap();
+        assert_eq!(sent[0].0, "Home needs a password to connect.");
+        assert_eq!(sent[0].1, ["default", "", "connect", "Connect..."]);
+    }
 }

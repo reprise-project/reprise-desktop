@@ -12,7 +12,7 @@ use std::future::Future;
 use std::io;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::CommandExt;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -46,18 +46,17 @@ pub struct Request<'a> {
 
 /// The dialog's arguments after its name.
 pub fn argv(r: &Request<'_>, takes_hints: bool) -> Vec<OsString> {
-    let mut out: Vec<OsString> = [
-        "-u",
-        r.uuid,
-        "-n",
-        r.id,
-        "-s",
-        r.service,
-        "--external-ui-mode",
-    ]
-    .into_iter()
-    .map(OsString::from)
-    .collect();
+    args(r, takes_hints, true)
+}
+
+/// [`argv`], with `--external-ui-mode` only when `external`.
+pub(super) fn args(r: &Request<'_>, takes_hints: bool, external: bool) -> Vec<OsString> {
+    let mode = external.then_some("--external-ui-mode");
+    let mut out: Vec<OsString> = ["-u", r.uuid, "-n", r.id, "-s", r.service]
+        .into_iter()
+        .chain(mode)
+        .map(OsString::from)
+        .collect();
     if r.interactive {
         out.push("-i".into());
     }
@@ -72,7 +71,7 @@ pub fn argv(r: &Request<'_>, takes_hints: bool) -> Vec<OsString> {
     out
 }
 
-fn kept(name: &OsStr) -> bool {
+pub(super) fn kept(name: &OsStr) -> bool {
     KEPT_ENV.iter().any(|k| name == *k) || name.as_bytes().starts_with(b"LC_")
 }
 
@@ -163,7 +162,7 @@ impl Drop for KillLive {
 
 /// The dialog's process group, killed when dropped. The leader is reaped only after the kill,
 /// so its pid still names the group.
-struct Group(Option<Child>);
+pub(super) struct Group(Option<Child>);
 
 impl Group {
     fn new(child: Child) -> Group {
@@ -173,7 +172,7 @@ impl Group {
     }
 
     /// How the leader ended, without reaping it; None while it runs.
-    fn ended(&self) -> Option<Failed> {
+    pub(super) fn ended(&self) -> Option<Failed> {
         let pid = self.0.as_ref()?.id();
         // SAFETY: an all-zero siginfo_t is valid, and waitid writes only into it.
         let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
@@ -241,16 +240,19 @@ fn spawn(program: &Program, argv: &[OsString], env: &[(OsString, OsString)]) -> 
     cmd.spawn()
 }
 
-/// Runs `program` with `argv` and `env`, writes `input` to it, and reads what it writes until it
-/// closes its stdout. Nothing written counts only once it exits with 0. Ends early once `stop`
-/// does, or at [`RUN_MAX`].
-pub async fn run(
+/// A dialog started: its group, and its stdin and stdout.
+pub(super) type Started = (
+    Group,
+    async_io::Async<ChildStdin>,
+    async_io::Async<ChildStdout>,
+);
+
+/// Starts `program` with `argv` and `env`.
+pub(super) async fn start(
     program: &Program,
     argv: &[OsString],
     env: &[(OsString, OsString)],
-    input: &[u8],
-    stop: impl Future<Output = ()>,
-) -> Result<Zeroizing<Vec<u8>>, Failed> {
+) -> Result<Started, Failed> {
     let mut tries = 0;
     let mut child = loop {
         match spawn(program, argv, env) {
@@ -266,8 +268,22 @@ pub async fn run(
     let (Some(stdin), Some(stdout)) = (stdin, stdout) else {
         return Err(Failed::Spawn(io::ErrorKind::BrokenPipe.into()));
     };
-    let mut stdin = async_io::Async::new(stdin).map_err(Failed::Spawn)?;
-    let mut stdout = async_io::Async::new(stdout).map_err(Failed::Spawn)?;
+    let stdin = async_io::Async::new(stdin).map_err(Failed::Spawn)?;
+    let stdout = async_io::Async::new(stdout).map_err(Failed::Spawn)?;
+    Ok((group, stdin, stdout))
+}
+
+/// Runs `program` with `argv` and `env`, writes `input` to it, and reads what it writes until it
+/// closes its stdout. Nothing written counts only once it exits with 0. Ends early once `stop`
+/// does, or at [`RUN_MAX`].
+pub async fn run(
+    program: &Program,
+    argv: &[OsString],
+    env: &[(OsString, OsString)],
+    input: &[u8],
+    stop: impl Future<Output = ()>,
+) -> Result<Zeroizing<Vec<u8>>, Failed> {
+    let (group, mut stdin, mut stdout) = start(program, argv, env).await?;
     // The answer is what counts: the run ends with the read, written out or not.
     let write = async {
         // A dialog that answers without reading all of it closes the pipe; that is its business.
