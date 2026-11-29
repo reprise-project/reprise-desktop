@@ -16,6 +16,8 @@ Light history hot 1 e7292e02120d07d6
 Light history hot 2 fa0f9c26b202ca5f
 Light editing 1 811752d5c9c1a3c9
 Light editing 2 e907409e3d9e0667
+Light leaf hot 1 1842b85e683c00fe
+Light leaf hot 2 441c14f048212bbc
 Light overflow 1 8e52b847b0c37123
 Light overflow 2 e7c9ea2caa729ab5
 Dark rest 1 1bda91a069ae8b9a
@@ -36,5 +38,7 @@ Dark history hot 1 1364512b2fac6749
 Dark history hot 2 5248281c7e649dbf
 Dark editing 1 354b85c17cf6711e
 Dark editing 2 828342c708d96bbd
+Dark leaf hot 1 0668391a859dad19
+Dark leaf hot 2 17d75050d453d063
 Dark overflow 1 4be90a4409fb4b5d
 Dark overflow 2 2e0bb8c408dc4045

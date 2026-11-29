@@ -27,6 +27,7 @@ fn trail() -> NavRow {
         .map(crumb)
         .to_vec();
     nr.crumbs.set_place(crumbs, None, "Network Connections");
+    nr.crumbs.leaf = true;
     nr.search.set_cue("Network Connections");
     nr
 }

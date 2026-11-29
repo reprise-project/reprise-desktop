@@ -67,6 +67,9 @@ pub struct Breadcrumb {
     pub field_hot: bool,
     /// The crumbs name a search: the magnifier stands in for the place's icon.
     pub searching: bool,
+    /// The last crumb has nothing under it, so no chevron follows it. [`Breadcrumb::set_place`]
+    /// clears it.
+    pub leaf: bool,
 }
 
 impl Default for Breadcrumb {
@@ -87,6 +90,7 @@ impl Breadcrumb {
             open_menu: None,
             field_hot: false,
             searching: false,
+            leaf: false,
         }
     }
 
@@ -94,7 +98,7 @@ impl Breadcrumb {
     /// mode and closes any menu.
     pub fn set_place(&mut self, crumbs: Vec<Crumb>, icon: Option<Canvas>, text: &str) {
         self.crumbs = crumbs;
-        self.searching = false;
+        (self.searching, self.leaf) = (false, false);
         self.place_text = text.to_string();
         self.edit.set_place(text, icon);
         self.editing = false;
@@ -317,6 +321,7 @@ pub struct Segment {
     /// Index into [`Breadcrumb::crumbs`].
     pub crumb: usize,
     pub button: Rect,
+    /// Zero wide after a [`Breadcrumb::leaf`].
     pub chevron: Rect,
 }
 
@@ -366,16 +371,22 @@ pub fn layout(
     let chevron_w = u.len(CHEVRON_W);
     let overflow = Rect::new(icon.right() + u.len(ICON_GAP), y, chevron_w, h);
     let pad = u.len(SEG_PAD);
+    let last = b.crumbs.len().saturating_sub(1);
+    // A segment's chevron starts on its button's last column; a leaf has none.
+    let chevron_of = |i: usize| match b.leaf && i == last {
+        true => 0,
+        false => chevron_w,
+    };
     let widths: Vec<i32> = (b.crumbs.iter())
         .map(|c| text.measure(&c.label, false, px) + 2 * pad)
         .collect();
-    // A segment's chevron starts on its button's last column.
+    let tail = |i: usize| (chevron_of(i) - 1).max(0);
     let room = history.x - overflow.right();
     let mut used = 0;
-    let shown = (widths.iter().rev())
-        .take_while(|&&w| {
-            let fits = used == 0 || used + w + chevron_w - 1 <= room;
-            used += w + chevron_w - 1;
+    let shown = (widths.iter().enumerate().rev())
+        .take_while(|&(i, &w)| {
+            let fits = used == 0 || used + w + tail(i) <= room;
+            used += w + tail(i);
             fits
         })
         .count();
@@ -384,12 +395,15 @@ pub fn layout(
     let segments = (folded..b.crumbs.len())
         .map(|i| {
             let w = if shown == 1 {
-                widths[i].min(room - chevron_w + 1).max(2 * pad)
+                widths[i].min(room - tail(i)).max(2 * pad)
             } else {
                 widths[i]
             };
             let button = Rect::new(x, y, w, h);
-            let chevron = Rect::new(button.right() - 1, y, chevron_w, h);
+            let chevron = match chevron_of(i) {
+                0 => Rect::new(button.right(), y, 0, h),
+                cw => Rect::new(button.right() - 1, y, cw, h),
+            };
             x = chevron.right();
             Segment {
                 crumb: i,
@@ -580,7 +594,7 @@ pub fn draw(
         if let Some(state) = lit(b, Part::Segment(seg.crumb)) {
             draw_box(c, p, seg.button, state);
         }
-        if let Some(state) = lit(b, Part::Chevron(seg.crumb)) {
+        if let Some(state) = lit(b, Part::Chevron(seg.crumb)).filter(|_| seg.chevron.width > 0) {
             draw_box(c, p, seg.chevron, state);
         }
         let label = &b.crumbs[seg.crumb].label;
@@ -593,6 +607,9 @@ pub fn draw(
         let shown = text.ellipsize(label, room.width * s, false, px);
         let r = room.scaled(s);
         text.draw(c, r, &shown, false, ink, Align::Left, px);
+        if seg.chevron.width == 0 {
+            continue;
+        }
         let open = b.open_menu == Some(Part::Chevron(seg.crumb));
         let g = if open {
             Glyph::ArrowDown
@@ -724,8 +741,10 @@ pub fn access(
         for seg in &lay.segments {
             let name = &b.crumbs[seg.crumb].label;
             button(tree, ("segment", seg.crumb), seg.button, name);
-            let chevron = tr!("breadcrumb-chevron", name = name.as_str());
-            button(tree, ("chevron", seg.crumb), seg.chevron, &chevron);
+            if seg.chevron.width > 0 {
+                let chevron = tr!("breadcrumb-chevron", name = name.as_str());
+                button(tree, ("chevron", seg.crumb), seg.chevron, &chevron);
+            }
         }
         button(
             tree,
