@@ -33,7 +33,7 @@ Logs record app id, window id, and pid. They omit window titles, notification te
 
 Once installed, pick "Reprise" in your login manager or run `reprise` from a TTY.
 
-On Arch, `packaging/arch/PKGBUILD` packages the compositor, programs, session file, PAM files, portal backend, and [login manager](#use-the-login-manager). Every push to `main` publishes an unsigned Arch package to the [Nightly release](https://github.com/reprise-project/reprise-desktop/releases/tag/nightly). Download it first because `pacman` rejects unsigned URLs:
+On Arch, `packaging/arch/PKGBUILD` packages the compositor, programs, session file, PAM files, portal backend, and [login manager](#use-the-login-manager). Every night the [Nightly release](https://github.com/reprise-project/reprise-desktop/releases/tag/nightly) gets an unsigned Arch package built from `main`. Download it first because `pacman` rejects unsigned URLs:
 
     curl -LO https://github.com/reprise-project/reprise-desktop/releases/download/nightly/reprise-nightly-x86_64.pkg.tar.zst
     sudo pacman -U ./reprise-nightly-x86_64.pkg.tar.zst
