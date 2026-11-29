@@ -2314,7 +2314,7 @@ fn subfolders(path: &Path, hidden: bool) -> Subfolders {
         .map(|e| (e.file_name().to_string_lossy().into_owned(), e.path()))
         .filter(|(name, _)| hidden || !name.starts_with('.'))
         .collect();
-    out.sort_by_key(|(name, _)| name.to_lowercase());
+    out.sort_by_cached_key(|(name, _)| reprisekit::names::natural_key(name));
     out
 }
 

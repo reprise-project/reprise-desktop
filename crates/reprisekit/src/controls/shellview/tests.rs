@@ -1513,6 +1513,36 @@ fn size_sorts_folders_by_name_whatever_their_inode_size() {
     assert_eq!(names, ["a", "b", "small", "big"]);
 }
 
+#[test]
+fn numbered_names_sort_by_their_numbers_by_name_and_within_a_type() {
+    let e = |name: &str| Entry {
+        name: name.into(),
+        kind: "File".into(),
+        ..Default::default()
+    };
+    let mut sv = ShellView {
+        entries: ["item10", "item2", "Item1", "item100"].map(e).to_vec(),
+        fields: details_fields(),
+        ..Default::default()
+    };
+    let names =
+        |sv: &ShellView| -> Vec<String> { sv.entries.iter().map(|e| e.name.clone()).collect() };
+    let want = ["Item1", "item2", "item10", "item100"];
+    let kind = details_fields()
+        .iter()
+        .position(|f| *f == Field::Kind)
+        .unwrap();
+    for (col, asc, want) in [
+        (0, true, want),
+        (kind, true, want),
+        (0, false, ["item100", "item10", "item2", "Item1"]),
+    ] {
+        sv.sort = Some((col, asc));
+        sort(&mut sv);
+        assert_eq!(names(&sv), want, "column {col} ascending {asc}");
+    }
+}
+
 /// A shortcut to a folder sorts among the files, by name and type alike.
 #[test]
 fn a_shortcut_to_a_folder_sorts_among_the_files() {

@@ -1,6 +1,6 @@
 //! Reading a directory the way Explorer does: folders first (a symlink
-//! to a folder is a shortcut and sorts among the files), then
-//! case-insensitively by name, hidden entries (a leading dot, or a line
+//! to a folder is a shortcut and sorts among the files), then by name
+//! ([`reprisekit::names::natural_key`]), hidden entries (a leading dot, or a line
 //! of the folder's `.hidden`) kept but flagged (the file dialog hides
 //! them), and each entry's kind and date text formatted for
 //! display. A host maps [`Item`] to the row type it draws and fills in
@@ -262,9 +262,9 @@ fn try_entries_with(
     }));
     // Sort on the collected `Item`s: re-statting in the comparator can
     // change answers mid-sort and panic.
-    // Names differing only in case break on the exact name, not on
-    // read_dir's order, which is the filesystem's hash order.
-    items.sort_by_cached_key(|(i, _)| (!i.is_folder(), i.name.to_lowercase(), i.name.clone()));
+    // `natural_key` breaks names differing only in case on the exact name, not on read_dir's
+    // order, which is the filesystem's hash order.
+    items.sort_by_cached_key(|(i, _)| (!i.is_folder(), reprisekit::names::natural_key(&i.name)));
     Ok(items)
 }
 
@@ -874,6 +874,17 @@ mod tests {
         );
         assert_eq!(link.size, "mfolder".len() as u64);
         assert!(items[0].is_folder());
+    }
+    #[test]
+    fn a_folder_lists_numbered_names_by_their_numbers() {
+        let t = tempfile::tempdir().unwrap();
+        for n in ["item10", "item2", "Item1", "item100"] {
+            std::fs::write(t.path().join(n), "x").unwrap();
+        }
+        std::fs::create_dir(t.path().join("z9")).unwrap();
+        let items = read_dir(t.path(), &MimeDb::empty());
+        let names: Vec<&str> = items.iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(names, ["z9", "Item1", "item2", "item10", "item100"]);
     }
     #[test]
     fn a_symlink_whose_target_never_answers_lists_as_a_broken_link() {

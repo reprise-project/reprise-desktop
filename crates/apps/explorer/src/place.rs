@@ -10,6 +10,7 @@ use reprisefs::places::{Drive, DriveKind, home_label};
 use reprisefs::portable::{self, Device};
 use reprisefs::udisks::{Disk, Snapshot, Volume};
 use reprisekit::controls::shellview::Field;
+use reprisekit::names::natural_key;
 use reprisekit::tr;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -536,11 +537,10 @@ pub fn folder_of(it: &Item) -> Option<&Path> {
 }
 
 /// `items`' indices in the order a column showing `field` puts them. Ascending
-/// lists folders ([`Item::is_folder`]) first, each part by the column's key (name
-/// and kind case-insensitively, size and dates numerically, a folder's size blank as
-/// its cell is, folder by path), then
-/// by name; descending reverses that. The Desktop's rows ([`Place::of_row`]) lead either way, in
-/// the tree's order. Keys are built once per item; Total Size and Free Space read Computer's
+/// lists folders ([`Item::is_folder`]) first, each part by the column's key (kind
+/// case-insensitively, size and dates numerically, a folder's size blank as its cell is, folder
+/// by path), then by name ([`natural_key`]); descending reverses that. The Desktop's rows
+/// ([`Place::of_row`]) lead either way, in the tree's order. Keys are built once per item; Total Size and Free Space read Computer's
 /// drives' `spaces`.
 pub fn sort_order(items: &[Item], field: Field, asc: bool, spaces: &Spaces) -> Vec<usize> {
     let key = |i: usize| {
@@ -556,10 +556,10 @@ pub fn sort_order(items: &[Item], field: Field, asc: bool, spaces: &Spaces) -> V
             Field::Total | Field::Free => ColumnKey::Size(spaces.key(&it.path, field)),
             Field::Name => ColumnKey::Name,
         };
-        (by, it.label().to_lowercase())
+        (!it.is_folder(), by, natural_key(it.label()))
     };
     let mut order: Vec<usize> = (0..items.len()).collect();
-    order.sort_by_cached_key(|&i| (!items[i].is_folder(), key(i)));
+    order.sort_by_cached_key(|&i| key(i));
     if !asc {
         order.reverse();
     }
@@ -1418,6 +1418,42 @@ mod tests {
         };
         assert_eq!(names(true), ["a", "b", "small", "big"]);
         assert_eq!(names(false), ["big", "small", "b", "a"]);
+    }
+
+    #[test]
+    fn numbered_names_sort_by_their_numbers_by_name_and_within_a_type() {
+        let item = |name: &str| Item {
+            name: name.to_string(),
+            path: PathBuf::from("/d").join(name),
+            is_dir: false,
+            is_link: false,
+            exec: false,
+            program: None,
+            hidden: false,
+            size: 1,
+            modified: None,
+            mime: None,
+            kind: "File".into(),
+            drive: None,
+            mount_root: false,
+            takes_writes: false,
+            has_password: false,
+            trashed: None,
+            shortcut: None,
+        };
+        let items = ["item10", "item2", "Item1", "item100"].map(item);
+        let names = |field, asc| -> Vec<&str> {
+            (sort_order(&items, field, asc, &Spaces::default()).into_iter())
+                .map(|i| items[i].name.as_str())
+                .collect()
+        };
+        let want = ["Item1", "item2", "item10", "item100"];
+        assert_eq!(names(Field::Name, true), want);
+        assert_eq!(names(Field::Kind, true), want);
+        assert_eq!(
+            names(Field::Name, false),
+            ["item100", "item10", "item2", "Item1"]
+        );
     }
 
     #[test]

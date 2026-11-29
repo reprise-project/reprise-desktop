@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use reprisefs::pictures::natural_cmp;
+use reprisekit::names::natural_key;
 
 use crate::backgroundpage::label;
 use reprisekit::tr;
@@ -51,7 +51,7 @@ pub fn skipped() -> Vec<PathBuf> {
 
 /// The pictures under `dirs` and up to `DEPTH` folders below each, the
 /// folders in `skip` left out, sorted by their row's name in
-/// `reprisefs::pictures::natural_cmp` order, then by path. A
+/// `reprisekit::names::natural_key` order, then by path. A
 /// folder that cannot be read is skipped, and so is every hidden file
 /// and folder (a thumbnail cache). A file reached twice, through a
 /// symlink, is listed once, by the path that sorts first.
@@ -79,7 +79,7 @@ pub fn scan(dirs: &[PathBuf], skip: &[PathBuf]) -> Vec<PathBuf> {
         walk(d, skip, &mut out, 0);
     }
     let mut keyed: Vec<(String, PathBuf)> = out.into_iter().map(|p| (label(&p), p)).collect();
-    keyed.sort_by(|(la, a), (lb, b)| natural_cmp(la, lb).then_with(|| a.cmp(b)));
+    keyed.sort_by_cached_key(|(l, a)| (natural_key(l), a.clone()));
     let mut out: Vec<PathBuf> = keyed.into_iter().map(|(_, p)| p).collect();
     let mut seen = std::collections::HashSet::new();
     out.retain(|p| seen.insert(std::fs::canonicalize(p).unwrap_or_else(|_| p.clone())));

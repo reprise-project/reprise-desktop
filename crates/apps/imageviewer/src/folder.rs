@@ -92,7 +92,7 @@ fn name(p: &Path) -> String {
 }
 
 fn by_name(a: &Path, b: &Path) -> std::cmp::Ordering {
-    reprisefs::pictures::natural_cmp(&name(a), &name(b)).then_with(|| a.cmp(b))
+    reprisekit::names::natural_cmp(&name(a), &name(b)).then_with(|| a.cmp(b))
 }
 
 /// The pictures straight inside `dir` that the viewer decodes, hidden files left out, in natural
@@ -107,7 +107,7 @@ pub fn list(dir: &Path) -> Vec<PathBuf> {
         .map(|e| e.path())
         .filter(|p| repriseapp::decode::is_image(p) && p.is_file())
         .collect();
-    out.sort_by(|a, b| by_name(a, b));
+    out.sort_by_cached_key(|p| (reprisekit::names::natural_key(&name(p)), p.clone()));
     out
 }
 

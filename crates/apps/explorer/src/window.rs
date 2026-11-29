@@ -1116,7 +1116,7 @@ pub fn folder_tip_text(size: u64, mut folders: Vec<String>, mut files: Vec<Strin
         if names.is_empty() {
             continue;
         }
-        names.sort_by_cached_key(|n| (n.to_lowercase(), n.clone()));
+        names.sort_by_cached_key(|n| reprisekit::names::natural_key(n));
         let more = names.len() > TIP_NAMES;
         names.truncate(TIP_NAMES);
         if more {

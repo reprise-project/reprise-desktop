@@ -95,9 +95,7 @@ impl Walk {
                 )
             })
             .collect();
-        addresses.sort_by(|a, b| {
-            reprisefs::pictures::natural_cmp(&a.0, &b.0).then_with(|| a.1.cmp(&b.1))
-        });
+        addresses.sort_by_cached_key(|a| (reprisekit::names::natural_key(&a.0), a.1.clone()));
         let mut out: Vec<PathBuf> = addresses.into_iter().map(|(_, a)| a).collect();
         if let Some(s) = &self.shown
             && let Some(i) = out.iter().position(|a| *a == s.address)
