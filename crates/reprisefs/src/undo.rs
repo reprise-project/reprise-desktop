@@ -436,8 +436,9 @@ impl std::fmt::Display for CopyKept {
 
 impl std::error::Error for CopyKept {}
 
-/// Why Undo stopped at a copied or new item: its Recycle Bin refuses it (its drive removes files
-/// immediately, or it is too big). The entry stays on the stack for an Undo that erases.
+/// Why Undo stopped at a copied or new item: its Recycle Bin refuses it (its drive has none or
+/// removes files immediately, or it is too big). The entry stays on the stack for an Undo that
+/// erases.
 #[derive(Debug)]
 pub struct NoBin {
     pub path: PathBuf,
@@ -449,7 +450,9 @@ impl NoBin {
     fn refuses(e: &io::Error) -> bool {
         matches!(
             e.kind(),
-            io::ErrorKind::Unsupported | io::ErrorKind::FileTooLarge
+            io::ErrorKind::CrossesDevices
+                | io::ErrorKind::Unsupported
+                | io::ErrorKind::FileTooLarge
         )
     }
 
@@ -466,6 +469,7 @@ impl NoBin {
         let name = crate::bincap::label(&self.path);
         match self.reason.kind() {
             io::ErrorKind::FileTooLarge => crate::bincap::too_big_text(&name),
+            io::ErrorKind::CrossesDevices => tr!("undo-erase-no-bin", name = name.as_str()),
             _ => tr!("undo-erase-one", name = name.as_str()),
         }
     }
@@ -1356,6 +1360,42 @@ mod tests {
         u.undo_in(Some(&bins), true).unwrap().unwrap();
         assert!(!a.exists() && !b.exists());
         assert!(!root.join("files").exists(), "nothing went to the bin");
+        assert_eq!(u.label(), None);
+    }
+
+    #[test]
+    fn undo_of_a_copy_onto_a_drive_without_a_bin_asks_to_erase_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path().join("home/.local/share/Trash");
+        let drive = t.path().join("media/STICK");
+        fs::create_dir_all(drive.join("docs")).unwrap();
+        let (a, b) = (drive.join("docs/a.txt"), drive.join("docs/b.txt"));
+        fs::write(&a, "a").unwrap();
+        fs::write(&b, "b").unwrap();
+        let bins = trash::Bins::new(home, vec![t.path().to_path_buf(), drive.clone()]);
+        let mut u = UndoStack::default();
+        u.push_all(vec![
+            Undoable::Copied(a.clone(), landed(&a)),
+            Undoable::Copied(b.clone(), landed(&b)),
+        ]);
+
+        fs::set_permissions(&drive, fs::Permissions::from_mode(0o555)).unwrap();
+        let refused = u.undo_in(Some(&bins), false).unwrap();
+        let (kept, label) = (a.exists() && b.exists(), u.label());
+        let erased = u.undo_in(Some(&bins), true).unwrap();
+        fs::set_permissions(&drive, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let err = refused.unwrap_err();
+        let no_bin = NoBin::of(&err).expect("the missing bin is a NoBin");
+        assert_eq!(
+            no_bin.question(false),
+            "'b.txt' is on a drive without a Recycle Bin. Do you want to delete it permanently?"
+        );
+        assert!(kept, "nothing erased unasked");
+        assert_eq!(label, Some("Undo Copy"), "the entry stays");
+        erased.unwrap();
+        assert!(!a.exists() && !b.exists());
         assert_eq!(u.label(), None);
     }
 

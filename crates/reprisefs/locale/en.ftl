@@ -167,6 +167,7 @@ delete-zip-no-undo = { $why ->
 too-big-text = '{ $name }' is too big for the Recycle Bin. Do you want to delete it permanently?
 undo-erase-many = The items Undo removes cannot go to the Recycle Bin. Do you want to delete them permanently?
 undo-erase-one = '{ $name }' is on a drive that removes files immediately. Do you want to delete it permanently?
+undo-erase-no-bin = '{ $name }' is on a drive without a Recycle Bin. Do you want to delete it permanently?
 delete-failed = Cannot delete { $name }: { $why }
 
 ## File dialog and typed locations
