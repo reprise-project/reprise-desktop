@@ -20,6 +20,19 @@ fn a_test_without_a_data_home_gets_the_scratch_bin() {
     );
 }
 
+/// A test that starts the terminal while another holds a [`DataHome`] still starts the test one.
+#[test]
+fn a_data_home_keeps_the_test_terminal() {
+    let _guard = lock(&TRASH_ENV);
+    test_ctx();
+    let term = crate::tests::scratch().join("term");
+    let home = tempfile::tempdir().expect("a temp dir");
+    let data_home = DataHome::set(home.path());
+    assert_eq!(Path::new(&repriseconf::current().terminal), term);
+    data_home.recycle_bin("max_percent = 1\n");
+    assert_eq!(Path::new(&repriseconf::current().terminal), term);
+}
+
 /// Restore in the Recycle Bin puts the selected item back (with nothing selected, the rest). Undo no
 /// longer offers to restore what Restore already put back.
 #[test]
