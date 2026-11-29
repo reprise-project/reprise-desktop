@@ -264,12 +264,21 @@ impl SharedUndo {
 
     /// [`SharedUndo::push`], tried again on this thread until it lands or [`RETRY_FOR`] runs
     /// out, saying whether it landed: a Delete in a zip lets its copy go to the entry only then.
-    /// `waiting` runs once, when the first try fails.
+    /// `waiting` runs once, when the first try fails. A try whose write landed though it failed
+    /// left the entry there, so one naming its copy is not pushed again.
     pub(crate) fn push_owned(&self, u: Undoable, waiting: impl FnOnce()) -> bool {
         let since = Instant::now();
         let mut waiting = Some(waiting);
+        let mut copies = Vec::new();
+        u.copies(&mut copies);
+        let push = |s: &mut UndoStack| {
+            let held = s.copies();
+            if !copies.iter().any(|c| held.contains(c)) {
+                s.push(u.clone());
+            }
+        };
         loop {
-            match self.edit(|s| s.push(u.clone())) {
+            match self.edit(push) {
                 Ok(()) => return true,
                 Err(e) if since.elapsed() >= self.retry_for => {
                     self.warn("dropped a push", &e);
@@ -1737,6 +1746,20 @@ mod tests {
             wrote: ZipUndo::Deleted(kept),
         };
         (u, copy)
+    }
+
+    #[test]
+    fn a_push_owning_a_copy_the_history_already_names_adds_no_second_entry() {
+        let (t, a, b) = two_windows();
+        let (u, copy) = deleted_in(&a, &t.path().join("a.zip"), 1);
+        assert!(a.push_owned(u.clone(), || {}));
+        assert!(
+            a.push_owned(u, || {}),
+            "as a retry after a save that landed"
+        );
+        let named = b.read(|s| s.entries.len());
+        assert_eq!(named, 1);
+        assert!(copy.exists());
     }
 
     #[test]
