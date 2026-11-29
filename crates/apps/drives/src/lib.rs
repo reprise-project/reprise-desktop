@@ -23,7 +23,6 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 
-use repriseapp::keys::form_clipboard;
 use repriseapp::unlock;
 use repriseapp::{App, BTN_LEFT, Child, Ctx, Event, PointerInput, Reply, WinId};
 use reprisefs::udisks::{ErrorKind, Snapshot};
@@ -398,7 +397,7 @@ impl DrivesApp {
             return;
         };
         let name = model::container_name(self.snap(), &volume);
-        self.unlock = Some(unlock::Unlock::open(volume, &name, ctx));
+        self.unlock = Some(unlock::Unlock::open(volume, &name, ctx).armed());
         self.unlock_size = unlock::Unlock::client(ctx);
     }
 
@@ -803,8 +802,11 @@ impl App for DrivesApp {
                 if ev == Event::Resized {
                     self.unlock_size = unlock::Unlock::client(ctx);
                 }
-                let field = self.unlock.as_ref().and_then(|u| u.form.focused_edit());
-                let clip = form_clipboard(field, &ev);
+                // A paste key the box's wait refuses asks for no clipboard.
+                let field = (self.unlock.as_ref())
+                    .filter(|u| u.form.arm_open(std::time::Instant::now()))
+                    .and_then(|u| u.form.focused_edit());
+                let clip = repriseapp::keys::form_clipboard(field, &ev);
                 self.unlock_event(ev, ctx).with_clipboard(clip)
             }
             _ => Reply::none(),
@@ -840,6 +842,12 @@ impl App for DrivesApp {
 impl repriseapp::Extended for DrivesApp {
     fn hidden(&self) -> bool {
         true
+    }
+
+    fn holds_back(&mut self, win: WinId, ev: &Event) -> bool {
+        let unlock = self.unlock_win();
+        let u = self.unlock.as_mut().filter(|_| win == unlock);
+        u.is_some_and(|u| repriseapp::keys::form_holds_back(&mut u.form, ev))
     }
 
     fn flyout(&self) -> Option<repriseapp::Flyout> {
@@ -1046,6 +1054,22 @@ mod tests {
     }
 
     #[test]
+    fn enter_right_after_a_plugged_in_drive_s_box_opens_submits_nothing() {
+        let sdc = "/org/freedesktop/UDisks2/block_devices/sdc";
+        let mut app = DrivesApp::default();
+        let mut ctx = test_ctx(100);
+        app.go(Arrival::Unlock(sdc.into()), true);
+        app.open_unlock(&mut ctx);
+        let win = app.unlock_win();
+        let _ = app.event(win, Event::Focus(true), &mut ctx);
+        let _ = app.event(win, Event::Pasted("secret".into()), &mut ctx);
+        let _ = app.event(win, enter(), &mut ctx);
+        assert!(app.unlocking.is_empty(), "no unlock was asked for");
+        let u = app.unlock.as_ref().unwrap();
+        assert_eq!(u.form.edit_text("passphrase"), "", "the paste never lands");
+    }
+
+    #[test]
     fn a_cancel_while_the_unlock_runs_leaves_the_drive_locked_and_unopened() {
         let sdc = "/org/freedesktop/UDisks2/block_devices/sdc";
         let clear = "/org/freedesktop/UDisks2/block_devices/dm_2d0";
@@ -1053,6 +1077,8 @@ mod tests {
         let mut ctx = test_ctx(100);
         app.go(Arrival::Unlock(sdc.into()), true);
         app.open_unlock(&mut ctx);
+        let armed = std::time::Instant::now() - reprisekit::controls::form::CONSENT_ARM;
+        app.unlock.as_mut().unwrap().form.consent_focused(armed);
         let win = app.unlock_win();
         let _ = app.event(win, ctrl_v(), &mut ctx);
         let _ = app.event(win, Event::Pasted("secret".into()), &mut ctx);
@@ -1075,6 +1101,8 @@ mod tests {
         let mut ctx = test_ctx(100);
         app.go(Arrival::Unlock(sdc.into()), true);
         app.open_unlock(&mut ctx);
+        let armed = std::time::Instant::now() - reprisekit::controls::form::CONSENT_ARM;
+        app.unlock.as_mut().unwrap().form.consent_focused(armed);
         let win = app.unlock_win();
         let _ = app.event(win, ctrl_v(), &mut ctx);
         let _ = app.event(win, Event::Pasted("secret".into()), &mut ctx);

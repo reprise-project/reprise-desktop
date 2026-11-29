@@ -203,6 +203,10 @@ impl RunAs {
         ];
         let mut form = Form::new(items);
         form.focus_id("password");
+        // Any program can start a request while the user types; a queued one opens in the
+        // window the last one had, which gets no new focus, so its wait starts here.
+        form.set_armed();
+        form.consent_focused(std::time::Instant::now());
         RunAs {
             form,
             size,
@@ -222,6 +226,12 @@ impl RunAs {
         // In the pick's own event, so no key typed after it reaches the list.
         if self.form.take_chosen() == Some("user") {
             self.form.focus_id("password");
+        }
+        if self.form.take_retype() {
+            self.take_password();
+            self.set_status(&tr!("run-as-retype"));
+            self.sync_ok();
+            return Outcome::Redraw;
         }
         match ev {
             form::Event::Changed("user") => {
@@ -692,6 +702,7 @@ mod tests {
             (/dev/sdc1) referenced in the /etc/fstab file as a removable drive";
         let statuses = [
             &failed(),
+            &tr!("run-as-retype"),
             "The account is locked due to 3 failed logins.",
             "(9 minutes left to unlock)",
             "Place your finger on the fingerprint reader",
@@ -726,6 +737,8 @@ mod tests {
         let text = reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default());
         let mut d = dialog(&["root"]);
         type_into(&mut d, "password", "hunter2");
+        d.form
+            .consent_settle(std::time::Instant::now() + form::CONSENT_ARM);
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
         c.fill_rect(c.bounds(), theme.colors.button_face);
         form::draw(
