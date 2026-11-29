@@ -1,4 +1,5 @@
-//! NetworkManager's rules on keys and secret flags, shared with reprise-netagent.
+//! NetworkManager's rules on keys and secret flags, and how a Wi-Fi network is named, shared
+//! with reprise-netagent.
 
 /// A secret's `*-flags` bit: a secret agent keeps it.
 pub const AGENT_OWNED: u32 = 0x1;
@@ -35,6 +36,16 @@ pub fn sae_valid(key: &str) -> bool {
 
 pub use crate::wg::decode_key as wireguard_key;
 
+/// How a Wi-Fi network is named to the user: its SSID, and the profile `id` with it when the
+/// two differ.
+pub fn network_name(ssid: &str, id: &str) -> String {
+    if id.is_empty() || id == ssid {
+        ssid.to_owned()
+    } else {
+        reprisekit::tr!("nm-network-profile", ssid = ssid, profile = id)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -50,6 +61,13 @@ mod tests {
         ));
         assert!(!psk_valid(&"a".repeat(65)));
         assert!(psk_valid("ééééé"), "five two-byte characters are ten bytes");
+    }
+
+    #[test]
+    fn a_network_is_named_by_its_ssid_and_a_profile_name_that_differs() {
+        assert_eq!(network_name("Home", "Home"), "Home");
+        assert_eq!(network_name("Home", ""), "Home");
+        assert_eq!(network_name("i20ap", "i20-ask"), "i20ap (i20-ask)");
     }
 
     #[test]
