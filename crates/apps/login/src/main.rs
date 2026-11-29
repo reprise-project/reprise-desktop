@@ -549,8 +549,10 @@ impl WorldCache {
     }
 }
 
-/// Whether handling `input` reads `active_vt` (start, power, hand-over, disconnect end): a cached
-/// one could be another VT's. A removal of a session the daemon does not act on reads nothing.
+/// Whether handling `input` reads the world fresh: a start, power request, hand-over or disconnect
+/// end reads `active_vt`, which a cached world could hold for another VT, and a `Started` checks
+/// logind's sessions, which a cached world lacks the new one of. A removal of a session the daemon
+/// does not act on reads nothing.
 fn reads_world(input: &Input, daemon: &Daemon) -> bool {
     if let Input::SessionRemoved { id, .. } = input {
         return daemon.acts_on_removal(id);
@@ -560,8 +562,10 @@ fn reads_world(input: &Input, daemon: &Daemon) -> bool {
         Input::GreeterRequest(
             _,
             GreeterRequest::Hello | GreeterRequest::StartSession | GreeterRequest::Power { .. }
-        ) | Input::Worker(_, FromWorker::Authenticated { .. })
-            | Input::TerminateFailed { .. }
+        ) | Input::Worker(
+            _,
+            FromWorker::Authenticated { .. } | FromWorker::Started { .. }
+        ) | Input::TerminateFailed { .. }
             | Input::Forwarded { .. }
             | Input::Timer(Timer::Disconnected { .. })
     )
@@ -1882,6 +1886,13 @@ mod tests {
                     expired: false,
                 },
             ),
+            Input::Worker(
+                w,
+                FromWorker::Started {
+                    session_id: id.clone(),
+                    uid: 1000,
+                },
+            ),
             Input::SessionRemoved {
                 id: id.clone(),
                 seat_active: None,
@@ -1896,13 +1907,6 @@ mod tests {
         }
         let cached = [
             greeter(GreeterRequest::CancelSession),
-            Input::Worker(
-                w,
-                FromWorker::Started {
-                    session_id: id,
-                    uid: 1000,
-                },
-            ),
             Input::Viewers {
                 uid: 1000,
                 count: 1,

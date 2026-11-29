@@ -295,8 +295,21 @@ impl Run {
         self.d.greeter.as_ref().map_or(GREETER, |g| g.worker)
     }
 
+    /// A message from worker `w`; logind lists the session a `Started` reports, on the VT the
+    /// worker was told, while it is handled.
     pub(super) fn worker(&mut self, w: u32, msg: FromWorker) -> Vec<Effect> {
-        self.on(Input::Worker(WorkerId(w), msg))
+        let listed = match &msg {
+            FromWorker::Started { session_id, uid } => {
+                let vt = self.d.session_vt(WorkerId(w)).unwrap_or(0);
+                Some(logind(session_id, "", *uid, vt, "user", ""))
+            }
+            _ => None,
+        };
+        let before = self.world.login_sessions.len();
+        self.world.login_sessions.extend(listed);
+        let effects = self.on(Input::Worker(WorkerId(w), msg));
+        self.world.login_sessions.truncate(before);
+        effects
     }
 
     pub(super) fn exited(&mut self, w: u32) -> Vec<Effect> {
@@ -657,35 +670,6 @@ fn a_session_logind_reports_locked_is_noted_locked() {
         greeted.iter().any(|e| matches!(e,
             Effect::Reply(GreeterReply::Greeting(g)) if g.users[0].note == Some(Note::LoggedOn))),
         "the running screen hears it: {greeted:?}"
-    );
-}
-
-#[test]
-fn a_started_session_whose_uid_has_one_already_is_ended_and_that_one_resumed() {
-    let mut run = Run::new(LoginConfig::default(), Remembered::default());
-    run.recover(vec![anna_on_7()]);
-    run.session("c1", SessionRequest::SwitchUser);
-    run.greeter(create("bert"));
-    run.worker(2, authed("bert", 1001));
-    assert_eq!(run.greeter(GreeterRequest::StartSession), start_on(2, 8));
-    let mut ends_c2 = vec![Effect::TerminateSession("c2".into())];
-    ends_c2.extend(unlock("c1", 1));
-    assert_eq!(
-        run.worker(2, started("c2", 1000)),
-        ends_c2,
-        "uid 1000 already has session c1"
-    );
-    assert_eq!(
-        run.on(Input::Unlocked { id: "c1".into() }),
-        resumed(7, "bert")
-    );
-    assert_eq!(run.removed("c2", Some("c1")), vec![]);
-    assert_eq!(run.exited(2), vec![Effect::Disallocate(8)]);
-    assert_eq!(run.exited(1), vec![], "the greeter left");
-    assert_eq!(
-        run.session("c1", SessionRequest::SwitchUser),
-        greeter_spawn(3),
-        "c1 is still in the table"
     );
 }
 
@@ -1264,6 +1248,53 @@ fn one_conversation_at_a_time() {
         ]
     );
     assert_eq!(run.greeter(create("bert")), spawn(3, Mode::Login, "bert"));
+}
+
+#[test]
+fn a_started_session_logind_does_not_list_as_the_workers_ends_the_login() {
+    let mut run = Run::booted();
+    run.greeter(create("anna"));
+    run.worker(2, authed("anna", 1000));
+    run.greeter(GreeterRequest::StartSession);
+    run.world.login_sessions = vec![
+        logind("c9", "bert", 1001, 8, "user", "reprise-login"),
+        logind("c8", "anna", 1000, 9, "user", "reprise-login"),
+    ];
+    let reported = |id: &str| Input::Worker(WorkerId(2), started(id, 1000));
+    let effects = run.on(reported("c9"));
+    assert!(effects.contains(&Effect::Kill(WorkerId(2))), "{effects:?}");
+    assert!(
+        effects.contains(&Effect::Reply(error(ErrorKind::Failed, UNCONFIRMED))),
+        "{effects:?}"
+    );
+    assert!(
+        !(effects.iter())
+            .any(|e| matches!(e, Effect::TerminateSession(_) | Effect::UnlockSession(_))),
+        "another user's session is left alone: {effects:?}"
+    );
+    assert!(run.d.sessions.by_uid(1000).is_none());
+
+    let mut run = Run::booted();
+    run.greeter(create("anna"));
+    run.worker(2, authed("anna", 1000));
+    run.greeter(GreeterRequest::StartSession);
+    run.world.login_sessions = vec![logind("c8", "anna", 1000, 9, "user", "reprise-login")];
+    let effects = run.on(reported("c8"));
+    assert!(
+        effects.contains(&Effect::Kill(WorkerId(2))),
+        "the user's own session on another VT is no match: {effects:?}"
+    );
+
+    let mut run = Run::booted();
+    run.greeter(create("anna"));
+    run.worker(2, authed("anna", 1000));
+    run.greeter(GreeterRequest::StartSession);
+    run.world.login_sessions = vec![logind("c9", "bert", 1001, 7, "user", "reprise-login")];
+    let effects = run.on(Input::Worker(WorkerId(2), started("c9", 1001)));
+    assert!(
+        effects.contains(&Effect::Kill(WorkerId(2))),
+        "the uid PAM passed counts, not the one the report names: {effects:?}"
+    );
 }
 
 #[test]

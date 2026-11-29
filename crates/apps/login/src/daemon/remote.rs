@@ -611,6 +611,14 @@ impl Daemon {
         !self.remote.starting.is_empty()
     }
 
+    /// The VT remote start worker `worker` opens its session on, a timed-out one's included.
+    pub(super) fn remote_session_vt(&self, worker: WorkerId) -> Option<u16> {
+        (self.remote.starting.values())
+            .find(|s| s.worker == worker)
+            .map(|s| s.vt)
+            .or_else(|| self.remote.stalled.get(&worker).copied())
+    }
+
     fn checking_conn(&self, worker: WorkerId) -> Option<u64> {
         (self.remote.logins.iter())
             .find(|(_, l)| matches!(l.step, Step::Checking { worker: w, .. } if w == worker))

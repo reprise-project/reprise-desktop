@@ -321,7 +321,8 @@ pub struct Unread {
     pub seat: String,
 }
 
-/// What the backend reads fresh for each `Hello`, start, power request and forwarded hand-over.
+/// What the backend reads fresh for each `Hello`, start, `Started`, power request and forwarded
+/// hand-over.
 #[derive(Clone, Debug, PartialEq)]
 pub struct World {
     /// The login accounts, as `repriselogin::users::Source::listed` picks them; the greeting
@@ -350,6 +351,7 @@ const SESSION_ENDED: &str = "the session ended";
 const UNREAD: &str = "the account's running session is not known yet; try again shortly";
 const STARTED_EARLY: &str = "the session started before it was asked to";
 const AUTH_TIMED_OUT: &str = "the login waited too long and was cancelled";
+const UNCONFIRMED: &str = "logind does not list the session the login reported";
 const BACKING_OFF: &str = "the account backs off after failed passwords";
 const STILL_CHECKING: &str = "a cancelled password check still holds the next login";
 const NAME_TOO_LONG: &str = "the entered name is too long";
@@ -531,6 +533,8 @@ pub struct Daemon {
     resolves: u32,
     /// When the hold of a conversation cancelled after an answer ends: no new one starts before.
     cancelled: Option<Instant>,
+    /// The uid each running worker's `Authenticated` gave, which its `Started` must match.
+    authed: HashMap<WorkerId, u32>,
 }
 
 impl Daemon {
@@ -567,6 +571,7 @@ impl Daemon {
             resolving: None,
             resolves: 0,
             cancelled: None,
+            authed: HashMap::new(),
         }
     }
 
@@ -712,6 +717,16 @@ impl Daemon {
 
     pub fn handle(&mut self, now: Instant, world: &World, input: Input) -> Vec<Effect> {
         let mut out = Vec::new();
+        match &input {
+            Input::Worker(worker, FromWorker::Authenticated { uid, .. }) => {
+                self.authed.insert(*worker, *uid);
+            }
+            Input::WorkerExited(worker) => {
+                self.authed.remove(worker);
+            }
+            _ => {}
+        }
+        let input = self.confirm_started(world, input, &mut out);
         match input {
             Input::GreeterRequest(w, request) if self.is_greeter(w) => {
                 self.greeter_request(now, world, request, &mut out)
@@ -874,6 +889,75 @@ impl Daemon {
             out.push(Effect::Reply(GreeterReply::Greeting(greeting)));
         }
         out
+    }
+
+    /// A worker's `Started` as the daemon acts on it: its session id comes from the PAM
+    /// environment, which a PAM module may let the user set, so logind must list that session
+    /// as the uid the worker's `Authenticated` gave (the report's own for a worker that sent
+    /// none) and, for a worker told to open one, on its VT. Else the worker is killed and
+    /// reports a failure instead.
+    fn confirm_started(&self, world: &World, input: Input, out: &mut Vec<Effect>) -> Input {
+        let Input::Worker(worker, FromWorker::Started { session_id, uid }) = input else {
+            return input;
+        };
+        let vt = self.session_vt(worker);
+        let want = self.authed.get(&worker).copied().unwrap_or(uid);
+        let listed = (world.login_sessions.iter())
+            .any(|s| s.id == session_id && s.uid == want && vt.is_none_or(|vt| s.vt == vt));
+        if listed || !self.acts_on_started(worker) {
+            return Input::Worker(worker, FromWorker::Started { session_id, uid });
+        }
+        out.push(Effect::Log(
+            Level::Warn,
+            format!(
+                "worker {} reported session {session_id}, which logind does not list as uid \
+                 {want}'s{}; ending its login",
+                worker.0,
+                vt.map_or(String::new(), |vt| format!(" on VT {vt}"))
+            ),
+        ));
+        out.push(Effect::Kill(worker));
+        let text = UNCONFIRMED.into();
+        Input::Worker(
+            worker,
+            FromWorker::Failed {
+                kind: ErrorKind::Failed,
+                text,
+            },
+        )
+    }
+
+    /// Whether a `Started` from `worker` is acted on; any other worker's is ignored.
+    fn acts_on_started(&self, worker: WorkerId) -> bool {
+        self.is_greeter(worker)
+            || self.autologin.as_ref().is_some_and(|a| a.worker == worker)
+            || (self.conversation.as_ref()).is_some_and(|c| c.worker == Some(worker))
+            || self.stalled.iter().any(|s| s.worker == worker)
+            || self.is_remote_worker(worker)
+            || self.is_account_worker(worker)
+    }
+
+    /// The VT `worker` was told to open its session on, if it was.
+    fn session_vt(&self, worker: WorkerId) -> Option<u16> {
+        if let Some(Conversation {
+            worker: Some(w),
+            phase: Phase::Starting { vt },
+            ..
+        }) = &self.conversation
+            && *w == worker
+        {
+            return Some(*vt);
+        }
+        if let Some(a) = self.autologin.as_ref().filter(|a| a.worker == worker) {
+            return Some(a.vt);
+        }
+        if self.is_greeter(worker) {
+            return Some(GREETER_VT);
+        }
+        if let Some(s) = self.stalled.iter().find(|s| s.worker == worker) {
+            return Some(s.vt);
+        }
+        self.remote_session_vt(worker)
     }
 
     /// A job for `mode` and `user`; an autologin job names the configured user apart from

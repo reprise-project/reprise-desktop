@@ -619,3 +619,25 @@ fn a_background_start_finishing_beside_a_console_session_ends_it_and_hands_over_
         [Effect::Forward { conn: 7, uid: ANNA }]
     );
 }
+
+#[test]
+fn a_console_session_whose_uid_started_one_meanwhile_is_ended_and_that_one_resumed() {
+    let mut run = remote_run(enabled());
+    run.greeter(create("anna"));
+    run.worker(2, authed("anna", ANNA));
+    run.greeter(GreeterRequest::StartSession);
+    let mut want = vec![front(FrontEvent::Verified { conn: 7 })];
+    want.extend(background_start(3, 8));
+    assert_eq!(run.verify(7, 3, "anna", ANNA), want);
+    run.worker(3, started("c3", ANNA));
+    let effects = run.worker(2, started("c2", ANNA));
+    assert_eq!(
+        effects[0],
+        Effect::TerminateSession("c2".into()),
+        "{effects:?}"
+    );
+    assert!(
+        effects.contains(&Effect::UnlockSession("c3".into())),
+        "{effects:?}"
+    );
+}
