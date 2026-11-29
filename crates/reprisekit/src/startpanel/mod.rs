@@ -87,6 +87,9 @@ pub fn user_accounts() -> String {
 pub fn no_results() -> String {
     tr!("startpanel-no-results")
 }
+pub fn see_more() -> String {
+    tr!("startpanel-see-more")
+}
 pub const MAX_RESULTS: usize = 8;
 /// A program row's icon and a tree, jump or result row's, design px at 100% text: they grow with
 /// [`StartPanel::text`] as their rows do ([`StartPanel::icon_px`]).
@@ -183,6 +186,8 @@ pub enum Spot {
     Picture,
     Search,
     Clear,
+    /// "See more results" under the results in Search mode: the host searches Home for the query.
+    SeeMore,
     Shutdown,
     ShutdownArrow,
     /// Onyx's lock button.
@@ -757,12 +762,7 @@ impl StartPanel {
 
     fn left_column(&self) -> Vec<Spot> {
         match self.mode {
-            Mode::Search => self
-                .results
-                .iter()
-                .enumerate()
-                .flat_map(|(g, grp)| (0..grp.rows.len()).map(move |r| Spot::Result(g, r)))
-                .collect(),
+            Mode::Search => layout::results_shown(self).chain([Spot::SeeMore]).collect(),
             Mode::Programs => {
                 let mut col: Vec<Spot> = self.tree_rows().into_iter().map(Spot::Tree).collect();
                 col.push(Spot::AllPrograms);
@@ -888,7 +888,13 @@ impl StartPanel {
             Some(Spot::Shutdown) if self.shape == Shape::Onyx => self.light(Spot::Lock),
             Some(Spot::Shutdown | Spot::Lock) => self.light(Spot::ShutdownArrow),
             Some(Spot::ShutdownArrow) => return Event::Activate(Spot::ShutdownArrow),
-            Some(Spot::Place(_) | Spot::Jump(_) | Spot::AllPrograms | Spot::Result(..)) => {
+            Some(
+                Spot::Place(_)
+                | Spot::Jump(_)
+                | Spot::AllPrograms
+                | Spot::Result(..)
+                | Spot::SeeMore,
+            ) => {
                 return Event::None;
             }
             _ => match self.right_column().first() {
@@ -920,7 +926,7 @@ impl StartPanel {
     fn enter(&mut self) -> Event {
         let target = match self.mode {
             Mode::Search => match self.lit() {
-                Some(s @ Spot::Result(..)) => Some(s),
+                Some(s @ (Spot::Result(..) | Spot::SeeMore)) => Some(s),
                 _ if self.focus != Spot::Search => Some(self.focus),
                 _ => self.first_result(),
             },
@@ -1232,6 +1238,45 @@ pub(crate) mod tests {
         }]);
         assert_eq!(p.lit(), Some(Spot::Result(0, 0)), "the first result is lit");
         assert_eq!(p.key(Key::Enter), Event::Activate(Spot::Result(0, 0)));
+    }
+
+    #[test]
+    fn down_skips_the_results_cut_off_above_see_more_results() {
+        let mut p = StartPanel::new();
+        p.key(typed("r"));
+        let full = || ResultGroup {
+            title: "G".into(),
+            rows: (0..8).map(|k| row(&format!("r{k}"))).collect(),
+        };
+        p.set_results(vec![full(), full()]);
+        for _ in 0..13 {
+            p.key(Key::Down);
+        }
+        assert_eq!(p.lit(), Some(Spot::Result(1, 5)), "the last row shown");
+        p.key(Key::Down);
+        assert_eq!(p.lit(), Some(Spot::SeeMore));
+    }
+
+    #[test]
+    fn see_more_results_ends_the_walk_and_enter_on_it_asks_the_host() {
+        let mut p = StartPanel::new();
+        p.key(typed("no"));
+        p.set_results(vec![ResultGroup {
+            title: "Programs (1)".into(),
+            rows: vec![row("Notepad")],
+        }]);
+        p.key(Key::Down);
+        assert_eq!(p.lit(), Some(Spot::SeeMore));
+        assert_eq!(p.key(Key::Down), Event::Redraw);
+        assert_eq!(p.lit(), Some(Spot::SeeMore), "the walk stops there");
+        assert_eq!(p.key(Key::Enter), Event::Activate(Spot::SeeMore));
+        p.set_results(Vec::new());
+        p.key(Key::Down);
+        assert_eq!(
+            p.lit(),
+            Some(Spot::SeeMore),
+            "with nothing found it is the one row"
+        );
     }
 
     #[test]

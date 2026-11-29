@@ -28,6 +28,32 @@ fn a_search_with_no_tool_says_what_it_needs_in_the_status_bar() {
 }
 
 #[test]
+fn search_for_text_opens_its_folder_searched_for_it() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::create_dir(dir.path().join("a")).expect("mkdir");
+    std::fs::write(dir.path().join("a").join("report.txt"), "x").expect("write");
+    std::fs::write(dir.path().join("other.txt"), "x").expect("write");
+    let start = parse_args(
+        ["--search", "--for", "report"]
+            .map(std::ffi::OsString::from)
+            .into_iter()
+            .chain([dir.path().as_os_str().to_os_string()]),
+    );
+    let mut ctx = test_ctx();
+    let build = |p, ctx: &mut Ctx| {
+        let mut ex = test_explorer(p, ctx);
+        ex.search_run = find_search;
+        ex
+    };
+    let ex = Explorer::open(start, |d| d.is_dir(), build, &mut ctx);
+    assert_eq!(ex.place, Place::Folder(dir.path().to_path_buf()));
+    assert_eq!(ex.search_field.text(), "report");
+    let names: Vec<&str> = ex.items.iter().map(|it| it.name.as_str()).collect();
+    assert_eq!(names, ["report.txt"]);
+    assert_eq!(ex.focus, Focus::View, "the results take the keyboard");
+}
+
+#[test]
 fn a_search_lists_matches_below_the_folder_until_escape_or_a_navigation() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let deep = dir.path().join("a").join("b");

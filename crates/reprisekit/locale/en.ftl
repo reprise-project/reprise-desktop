@@ -507,6 +507,7 @@ startpanel-search-cue = Search programs and files
 startpanel-clear = Clear
 startpanel-user-accounts = User Accounts
 startpanel-no-results = No items match your search.
+startpanel-see-more = See more results
 
 ## colorbutton
 colorbutton-other-label = &Other...

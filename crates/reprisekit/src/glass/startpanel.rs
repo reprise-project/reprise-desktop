@@ -15,7 +15,7 @@ pub use crate::startpanel::search::{
 };
 use crate::startpanel::{
     Mode, PROGRAM_ICON, SMALL_ICON, Shape, Spot, StartPanel, TreeRow, all_programs, back,
-    no_results,
+    no_results, see_more,
 };
 use crate::style::{Layout as Stack, Part, PartImage, State, Style};
 use crate::text::TextRenderer;
@@ -179,6 +179,7 @@ mod at {
     pub const DETAIL_BASE: i32 = 31;
     pub const ROW_ARROW: (i32, i32) = (231, 15);
     pub const TRIANGLE: (i32, i32) = (8, 5);
+    pub const SEE_MORE_GLYPH: (i32, i32) = (8, 5);
     pub const ALL_PEN: i32 = 38;
     pub const BACK_PEN: i32 = 39;
     pub const ALL_BASE: i32 = 16;
@@ -412,6 +413,15 @@ fn draw_contents(
                 d.glyph(glyph_at(r, at::TRIANGLE, part), part);
                 let (x, y) = off(r, (pen, at::ALL_BASE));
                 d.line(text, x, y, row_clip(r), label, inks.strong, size);
+            }
+            Spot::SeeMore => {
+                if lit == Some(spot) {
+                    d.part(at(r), Part::StartHotAll, State::Normal);
+                }
+                let part = Part::StartMagnifier;
+                d.glyph(glyph_at(r, at::SEE_MORE_GLYPH, part), part);
+                let (x, y) = off(r, (at::ALL_PEN, at::ALL_BASE));
+                d.line(text, x, y, row_clip(r), &see_more(), inks.strong, size);
             }
             Spot::Tree(i) => {
                 let Some(row) = p.tree.get(i) else { continue };

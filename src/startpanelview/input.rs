@@ -42,6 +42,24 @@ pub(super) fn key_of(k: &DialogKey) -> Option<Key> {
     special.or_else(|| k.edit.clone().filter(|_| !tab).map(Key::Char))
 }
 
+/// The most characters See more results hands Explorer, well under an argument's size limit.
+const SEE_MORE_CHARS: usize = 1024;
+
+/// See more results: Explorer searching Home for `query`, its control characters dropped (a NUL
+/// fails the exec) and cut to [`SEE_MORE_CHARS`].
+pub(super) fn see_more_argv(query: &str) -> [String; 4] {
+    let text = query
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(SEE_MORE_CHARS);
+    [
+        "reprise-explorer".into(),
+        "--search".into(),
+        "--for".into(),
+        text.collect(),
+    ]
+}
+
 pub(super) fn spot_app(
     s: Spot,
     programs: &[usize],
@@ -317,6 +335,12 @@ impl State {
                 }
             }
             Spot::AllPrograms => self.open_all_programs(),
+            Spot::SeeMore => {
+                let query = v.model.query().to_string();
+                self.close_start_panel();
+                let argv = see_more_argv(&query);
+                self.spawn_argv_activated(&argv);
+            }
             Spot::Shutdown if v.model.shape == Shape::Blue => {
                 self.close_start_panel();
                 self.blue_turn_off();

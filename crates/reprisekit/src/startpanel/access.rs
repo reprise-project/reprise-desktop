@@ -4,7 +4,7 @@
 use super::layout::Layout;
 use super::{
     Mode, Shape, Spot, StartPanel, TreeRow, all_programs, back, clear, lock, log_off, search_cue,
-    shut_down_options, turn_off, user_accounts,
+    see_more, shut_down_options, turn_off, user_accounts,
 };
 use crate::access::accesskit::{HasPopup, Node, NodeId, Role};
 use crate::access::{self, Tree};
@@ -134,6 +134,7 @@ fn spot_node(p: &StartPanel, s: Spot, r: Rect) -> Option<Node> {
             n
         }
         Spot::Clear => access::button(r, &clear(), true, false),
+        Spot::SeeMore => item(r, &see_more()),
         Spot::Shutdown if p.shape == Shape::Blue => access::button(r, &turn_off(), true, false),
         Spot::Shutdown => access::button(r, &p.power.label(), true, false),
         Spot::Lock => access::button(r, &lock(), true, false),
@@ -230,6 +231,13 @@ mod tests {
             .1;
         assert_eq!(field.value(), Some("no"));
         assert!(t.find(Role::Button, &clear()).is_some());
+        let more = t
+            .find(Role::MenuItem, "See more results")
+            .expect("See more results");
+        assert!(
+            !t.get(group).unwrap().children().contains(&more),
+            "outside the group"
+        );
     }
 
     #[test]

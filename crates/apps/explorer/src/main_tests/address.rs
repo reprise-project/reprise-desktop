@@ -149,7 +149,7 @@ fn a_blink_redraws_only_while_the_address_field_has_the_caret() {
             select: Vec::new(),
             alone: None,
             connect: None,
-            search: false,
+            search: None,
             tabs: None,
         },
         inner: Some(ex),

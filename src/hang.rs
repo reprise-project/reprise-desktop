@@ -908,7 +908,7 @@ impl State {
     }
 
     /// Task Manager's Switch To, Minimize, Maximize or End Task on one window: `act` on the mapped
-    /// window [`State::windows_by_app`] lists as `id`; a minimized one is restored to maximize it.
+    /// window [`State::windows_by_app`] lists as `id`. Maximize restores, raises and activates it too.
     /// False when there is none.
     pub fn task_window(&mut self, id: u64, act: reprisebus::tray::WindowAct) -> bool {
         use reprisebus::tray::WindowAct;
@@ -922,9 +922,7 @@ impl State {
             WindowAct::Activate => self.activate_listed(w),
             WindowAct::Minimize => self.set_minimized(w, true),
             WindowAct::Maximize => {
-                if self.win(w).is_some_and(|x| x.minimized) {
-                    self.activate_listed(w);
-                }
+                self.activate_listed(w);
                 self.set_maximized(w, true);
             }
             WindowAct::Close => self.close(w),
@@ -1541,6 +1539,40 @@ mod tests {
             (false, true),
             "a minimized b comes back maximized"
         );
+    }
+
+    #[test]
+    fn maximize_on_a_window_under_another_raises_and_activates_it() {
+        let mut h = crate::harness::Harness::new();
+        h.output("o", 800, 600);
+        let mut c = h.connect();
+        let under = h.map_titled(&mut c, "app", "Under", (200, 100));
+        let over = h.map_titled(&mut c, "app", "Over", (200, 100));
+        let frame =
+            |h: &crate::harness::Harness, w: WindowId| h.state.win(w).expect("mapped").frame_rect();
+        let shared = frame(&h, under.id).intersect(&frame(&h, over.id));
+        let (x, y) = (shared.x + shared.width / 2, shared.y + shared.height / 2);
+        let window_at = |h: &crate::harness::Harness| match h
+            .state
+            .scene_hit((f64::from(x), f64::from(y)).into())
+        {
+            crate::input::Hit::Surface { surface, .. } => h.state.window_for_surface(&surface),
+            _ => None,
+        };
+        assert_eq!(
+            h.state.focused,
+            Some(over.id),
+            "the later window starts active"
+        );
+        assert_eq!(window_at(&h), Some(over.id), "and on top");
+        assert!(h.state.task_window(under.id.raw(), WindowAct::Maximize));
+        assert!(h.state.win(under.id).expect("mapped").maximized);
+        assert_eq!(
+            h.state.focused,
+            Some(under.id),
+            "the maximized window is active"
+        );
+        assert_eq!(window_at(&h), Some(under.id), "and on top");
     }
 
     #[test]
