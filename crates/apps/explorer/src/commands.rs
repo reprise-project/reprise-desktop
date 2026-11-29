@@ -17,6 +17,8 @@ pub enum Command {
     Run(reprisefs::program::ScriptOpen),
     OpenWith(usize),
     ChooseProgram,
+    /// The selected files on the default printer ([`crate::print::print`]).
+    Print,
     Explore,
     /// The terminal in the selected folder, or in the place shown (`OpenTerminalHere`).
     OpenTerminal,
@@ -603,6 +605,7 @@ impl Explorer {
             Command::DropCancel => self.cancel_pending_drop(),
             Command::OpenWith(i) => self.open_with(i, ctx),
             Command::ChooseProgram => self.choose_program(ctx),
+            Command::Print => self.print_selected(ctx),
             Command::Undo => self.undo_last(ctx),
             Command::Properties => self.properties(ctx),
         }

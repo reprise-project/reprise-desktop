@@ -1764,6 +1764,25 @@ impl Explorer {
         }
     }
 
+    /// Prints the selected files on the default printer; one box tells what did not print.
+    pub(crate) fn print_selected(&mut self, ctx: &mut Ctx) -> Reply {
+        let Some(items) = self.selected_local() else {
+            return Reply::none();
+        };
+        let paths: Vec<PathBuf> = items.iter().map(|it| it.path.clone()).collect();
+        self.spawn_job(ctx, move || {
+            let printed = crate::print::print(&paths);
+            Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| match printed {
+                Ok(()) => Reply::none(),
+                Err(failed) => {
+                    let (title, text) = crate::print::failed_box(&failed);
+                    ex.message_over(None, &title, text, ctx)
+                }
+            })
+        });
+        Reply::none()
+    }
+
     pub fn choose_program(&mut self, ctx: &mut Ctx) -> Reply {
         let Some(path) = self.open_with_path.clone() else {
             return Reply::none();

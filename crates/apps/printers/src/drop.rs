@@ -8,8 +8,25 @@ use std::path::{Path, PathBuf};
 use repriseapp::{Accept, Actions, App, Ctx, DragAction, DropKind, Dropped, Event, Reply};
 use reprisekit::tr;
 
-use crate::PrintersApp;
 use crate::worker::Cmd;
+use crate::{PrintersApp, cups};
+
+/// The box for the first of `paths` that is a folder, a FIFO or a device. A path that cannot be
+/// read goes on, for the print to name.
+fn refused(paths: &[PathBuf]) -> Option<(String, String)> {
+    paths.iter().find_map(|p| {
+        let meta = std::fs::metadata(p).ok()?;
+        let why = repriseapp::print::cups::not_printable(&meta)?;
+        let why = cups::refusal_text(&why, p);
+        Some((tr!("fail-print-file", file = file_name(p)), why))
+    })
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map_or_else(|| path.to_string_lossy(), |n| n.to_string_lossy())
+        .into_owned()
+}
 
 /// The drag answer over a printer row: a copy, `Ask` answered as one.
 fn accept() -> Accept {
@@ -77,16 +94,8 @@ impl PrintersApp {
     /// among `paths`: then the box saying so takes the keyboard from the drag's source. A path
     /// that cannot be read goes on, for the worker's box to name.
     fn print_dropped(&mut self, printer: String, paths: &[PathBuf]) -> Reply {
-        let refused = paths.iter().find_map(|p| {
-            let meta = std::fs::metadata(p).ok()?;
-            Some((p, crate::cups::not_printable(&meta, p)?))
-        });
-        if let Some((path, why)) = refused {
-            let name = path
-                .file_name()
-                .map_or_else(|| path.to_string_lossy(), |n| n.to_string_lossy())
-                .into_owned();
-            self.notify(None, &tr!("fail-print-file", file = name), why);
+        if let Some((title, why)) = refused(paths) {
+            self.notify(None, &title, why);
             return Reply {
                 raise: self.note.win(),
                 ..Reply::redraw_all()

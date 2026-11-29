@@ -68,6 +68,9 @@ pub struct MenuState {
     pub compress: Option<String>,
     /// The selection is one disk image: the item menu's default row mounts it.
     pub disk_image: bool,
+    /// The item a menu is opened on is a local text, image or PDF file and CUPS is installed
+    /// (`lp`, as the desktop asks): the menu has Print.
+    pub print: bool,
     /// The item is a zip that pasted files go into: its menu has Paste.
     pub paste_into_zip: bool,
     /// The selection is one zip that takes writes, and whether it has a password: its menu has
@@ -127,6 +130,7 @@ impl Default for MenuState {
             local_paths: false,
             compress: None,
             disk_image: false,
+            print: false,
             paste_into_zip: false,
             zip_password: None,
             into_zip: false,
@@ -811,10 +815,10 @@ impl ItemKind {
 }
 
 /// The right-click menu of an entry in the view. A script has Run and Run in terminal in place
-/// of Open. "Run as..." sits greyed under them for every file. A folder has Open in Terminal under
-/// Explore, then Pin to Places (or Unpin, `state.pinned`) and Disk Usage, and Paste under Copy,
-/// into it. A launcher has no Open With and has Paste under Copy, opening the clipboard's files
-/// in its program. Eject sits in a group above Cut and Copy.
+/// of Open. "Run as..." sits greyed under them for every file, then Print (`state.print`). A
+/// folder has Open in Terminal under Explore, then Pin to Places (or Unpin, `state.pinned`) and
+/// Disk Usage, and Paste under Copy, into it. A launcher has no Open With and has Paste under
+/// Copy, opening the clipboard's files in its program. Eject sits in a group above Cut and Copy.
 pub fn item_menu(
     state: &MenuState,
     kind: ItemKind,
@@ -868,6 +872,9 @@ pub fn item_menu(
         );
     } else {
         m.row(row(tr!("menu-item-run-as"), false), Command::Nothing);
+        if state.print {
+            m.row(row(tr!("menu-item-print"), true), Command::Print);
+        }
         m.sep();
         if kind.is_file() {
             m.sub(

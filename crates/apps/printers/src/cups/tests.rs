@@ -1153,7 +1153,7 @@ fn a_dropped_file_prints_under_its_name_with_its_bytes_and_cupsd_picking_the_typ
     let r = print_file(&cupsd.client(), "Laser", &path);
     let sent = cupsd.sent(PRINT_JOB);
     let op = sent.first(OPERATION).expect("operation attributes");
-    let read = document(&path);
+    let read = repriseapp::print::cups::document(&path);
     std::fs::remove_dir_all(&dir).ok();
     assert_eq!(r, Ok(0));
     assert_eq!(op.str("job-name"), Some("Report.txt"));

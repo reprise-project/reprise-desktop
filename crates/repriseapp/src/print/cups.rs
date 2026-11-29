@@ -313,20 +313,7 @@ pub fn queues(server: &Server, user: &str) -> Result<Queues, Error> {
         .filter(|d| !d.name.is_empty())
         .collect();
     list.sort_by_key(|d| d.name.to_lowercase());
-    let server_default = call(
-        server,
-        user,
-        "/",
-        Request::new(CUPS_GET_DEFAULT).requested(&["printer-name"]),
-        &[],
-        LIST_TIMEOUT,
-    )
-    .ok()
-    .and_then(|r| r.first(PRINTER).map(|g| g.string("printer-name")))
-    .filter(|n| !n.is_empty());
-    let default = own_default()
-        .filter(|n| list.iter().any(|d| &d.name == n))
-        .or(server_default);
+    let default = default_of(server, user, |n| list.iter().any(|d| d.name == n));
     Ok(Queues {
         list,
         default,
@@ -492,6 +479,111 @@ pub fn print(server: &Server, user: &str, queue: &str, job: Job) -> Result<i32, 
     Ok(r.first(JOB).and_then(|g| g.int("job-id")).unwrap_or(0))
 }
 
+/// The queue printed on unless the user picks another: the account's own lpoptions default when
+/// `listed` says cupsd has it, else cupsd's.
+pub fn default_of(server: &Server, user: &str, listed: impl Fn(&str) -> bool) -> Option<String> {
+    let server_default = call(
+        server,
+        user,
+        "/",
+        Request::new(CUPS_GET_DEFAULT).requested(&["printer-name"]),
+        &[],
+        LIST_TIMEOUT,
+    )
+    .ok()
+    .and_then(|r| r.first(PRINTER).map(|g| g.string("printer-name")))
+    .filter(|n| !n.is_empty());
+    own_default().filter(|n| listed(n)).or(server_default)
+}
+
+/// [`default_of`] over the queues cupsd lists, for printing without the Print dialog.
+pub fn default_queue(server: &Server, user: &str) -> Result<Option<String>, Error> {
+    let q = queues(server, user)?;
+    Ok(q.default)
+}
+
+/// The largest file [`print_file`] sends; it is read whole into the request.
+pub const MAX_DOCUMENT: u64 = 256 << 20;
+
+/// Why a file was not sent to a printer, for the caller to word.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refused {
+    Folder,
+    /// A FIFO, a device or a socket.
+    NotFile,
+    /// Larger than [`MAX_DOCUMENT`].
+    TooBig,
+    /// The open or the read failed, with the system's words.
+    Unreadable(String),
+}
+
+/// What became of [`print_file`]: refused before anything was sent, or by cupsd.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FileError {
+    Refused(Refused),
+    Cups(Error),
+}
+
+/// Why the file `meta` describes cannot print; None for a regular file.
+pub fn not_printable(meta: &std::fs::Metadata) -> Option<Refused> {
+    if meta.is_dir() {
+        Some(Refused::Folder)
+    } else if !meta.is_file() {
+        Some(Refused::NotFile)
+    } else {
+        None
+    }
+}
+
+/// The bytes of the regular file at `path`, at most [`MAX_DOCUMENT`] of them however it grows
+/// while read. The open never waits: a FIFO, a device or a folder is refused from its `fstat`.
+pub fn document(path: &std::path::Path) -> Result<Vec<u8>, Refused> {
+    use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
+    let unreadable = |e: std::io::Error| Refused::Unreadable(e.to_string());
+    let f = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
+        .open(path)
+        .map_err(unreadable)?;
+    let meta = f.metadata().map_err(unreadable)?;
+    if let Some(why) = not_printable(&meta) {
+        return Err(why);
+    }
+    if meta.len() > MAX_DOCUMENT {
+        return Err(Refused::TooBig);
+    }
+    let mut data = Vec::with_capacity(meta.len() as usize);
+    f.take(MAX_DOCUMENT + 1)
+        .read_to_end(&mut data)
+        .map_err(unreadable)?;
+    if data.len() as u64 > MAX_DOCUMENT {
+        return Err(Refused::TooBig);
+    }
+    Ok(data)
+}
+
+/// Print the file at `path` on queue `queue` as `user`, read straight from where it is under its
+/// file name: cupsd's filters pick its type. The job id cupsd gave it.
+pub fn print_file(
+    server: &Server,
+    user: &str,
+    queue: &str,
+    path: &std::path::Path,
+) -> Result<i32, FileError> {
+    let data = document(path).map_err(FileError::Refused)?;
+    let title = path
+        .file_name()
+        .map_or_else(|| path.to_string_lossy(), |n| n.to_string_lossy());
+    let req = Request::new(PRINT_JOB)
+        .op_attr("printer-uri", Value::uri(&printer_uri(queue)))
+        .op_attr("job-name", Value::name(&ipp_name(&title)))
+        .op_attr("document-format", Value::mime("application/octet-stream"));
+    let resource = format!("/printers/{}", escape(queue));
+    let r = call(server, user, &resource, req, &data, http::TIMEOUT).map_err(FileError::Cups)?;
+    Ok(r.first(JOB).and_then(|g| g.int("job-id")).unwrap_or(0))
+}
+
 pub fn printer_uri(name: &str) -> String {
     format!("ipp://localhost/printers/{}", escape(name))
 }
@@ -579,6 +671,28 @@ mod tests {
         assert_eq!(
             Error::from(http::Error::TimedOut("os error 11".into())),
             Error::TimedOut
+        );
+    }
+
+    #[test]
+    fn a_document_is_a_regular_files_bytes_and_anything_else_is_refused_by_kind() {
+        let dir = std::env::temp_dir().join(format!("reprise-document-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.txt");
+        std::fs::write(&file, b"abc").unwrap();
+        let read = document(&file);
+        let folder = document(&dir);
+        let missing = document(&dir.join("gone.txt"));
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(read, Ok(b"abc".to_vec()));
+        assert_eq!(folder, Err(Refused::Folder));
+        assert_eq!(
+            document(std::path::Path::new("/dev/zero")),
+            Err(Refused::NotFile)
+        );
+        assert!(
+            matches!(missing, Err(Refused::Unreadable(_))),
+            "{missing:?}"
         );
     }
 

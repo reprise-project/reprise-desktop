@@ -268,17 +268,9 @@ pub fn snapshot(c: &Client) -> Result<Snapshot> {
     let printers = printers(c)?;
     let jobs = jobs(c, None)?;
     let aborted = aborted(c, None)?;
-    let server_default = c
-        .call(
-            "/",
-            Request::new(CUPS_GET_DEFAULT).requested(&["printer-name"]),
-        )
-        .ok()
-        .and_then(|r| r.first(PRINTER).map(|g| g.string("printer-name")))
-        .filter(|n| !n.is_empty());
-    let default = own_default()
-        .filter(|n| printers.iter().any(|p| &p.name == n))
-        .or(server_default);
+    let default = repriseapp::print::cups::default_of(&c.server, &c.user, |n| {
+        printers.iter().any(|p| p.name == n)
+    });
     Ok(Snapshot {
         running: true,
         printers,
