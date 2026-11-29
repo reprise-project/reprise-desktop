@@ -395,7 +395,6 @@ impl Explorer {
         let mut waits = IconWaits::default();
         let menu = match which {
             BarMenu::Organize => crate::menus::organize_menu(&self.menu_state(), &menu_glyph(ctx)),
-            BarMenu::New => crate::menus::new_items_menu(&self.menu_state()),
             BarMenu::OpenWith => match self.sv.selection.single() {
                 Some(i) => crate::menus::open_with_items(&self.build_open_with(i, &mut waits, ctx)),
                 None => Menu::default(),
@@ -808,7 +807,6 @@ pub(crate) struct BarFacts {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BarMenu {
     Organize,
-    New,
     OpenWith,
 }
 
@@ -895,12 +893,7 @@ pub(crate) fn commands_for(f: &BarFacts) -> Vec<(commandbar::Item, BarAct)> {
                 Picked::Several { archives: true } => rows.push(extract()),
                 Picked::Several { .. } | Picked::Nothing | Picked::Drive { .. } => {}
             }
-            rows.push((
-                tr!("commandbar-new-folder"),
-                Command::NewFolder,
-                Drop::Split,
-                Some(BarMenu::New),
-            ));
+            rows.push(plain(tr!("commandbar-new-folder"), Command::NewFolder));
         }
     }
     (rows.into_iter().enumerate())

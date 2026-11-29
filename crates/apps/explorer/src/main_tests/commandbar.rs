@@ -1,5 +1,5 @@
 use super::*;
-use crate::chrome::{BarFacts, BarMenu, BarPlace, Picked, commands_for};
+use crate::chrome::{BarAct, BarFacts, BarMenu, BarPlace, Picked, commands_for};
 use crate::commands::LayoutPart;
 use reprisekit::controls::commandbar::{Drop, Hit};
 use reprisekit::controls::menu::MenuItem;
@@ -45,24 +45,14 @@ fn nothing_selected_in_a_writable_folder_offers_new_folder() {
     ex.refresh_chrome(&mut ctx);
     assert_eq!(labels(&ex), ["Organize", "New folder"]);
     assert_eq!(ex.cmdbar.left[0].drop, Drop::Menu, "Organize opens a menu");
-    assert_eq!(ex.cmdbar.left[1].drop, Drop::Split);
-    assert_eq!(ex.cmdbar_acts[1].run, Command::NewFolder);
-
-    ex.command_bar_press(Hit::ItemDrop(1), BAR, false, &mut ctx);
-    let popup = ex.popup.as_ref().expect("New folder's drop opens");
-    assert_eq!(popup.from_bar, Some(Hit::ItemDrop(1)));
+    assert_eq!(ex.cmdbar.left[1].drop, Drop::None, "New folder has no drop");
     assert_eq!(
-        rows(popup)[..3],
-        ["Folder", "Shortcut...", "Text Document"],
-        "the File menu's New rows"
+        ex.cmdbar_acts[1],
+        BarAct {
+            run: Command::NewFolder,
+            menu: None
+        }
     );
-    assert_eq!(
-        ex.cmdbar_shown().pressed,
-        Some(Hit::ItemDrop(1)),
-        "held while open"
-    );
-    ex.popup = None;
-    assert_eq!(ex.cmdbar_shown().pressed, None);
 
     let read_only = facts(BarPlace::Network, Picked::Nothing);
     assert!(
@@ -85,6 +75,7 @@ fn a_file_selected_offers_open_with_its_drop() {
 
     ex.command_bar_press(Hit::ItemDrop(1), BAR, false, &mut ctx);
     let popup = ex.popup.as_ref().expect("Open's drop opens");
+    assert_eq!(popup.from_bar, Some(Hit::ItemDrop(1)));
     assert_eq!(
         rows(popup).last().map(String::as_str),
         Some("Choose Program...")
@@ -96,6 +87,13 @@ fn a_file_selected_offers_open_with_its_drop() {
         (drop.x, drop.bottom()),
         "under the drop part"
     );
+    assert_eq!(
+        ex.cmdbar_shown().pressed,
+        Some(Hit::ItemDrop(1)),
+        "held while open"
+    );
+    ex.popup = None;
+    assert_eq!(ex.cmdbar_shown().pressed, None);
 
     let sub = ex
         .items

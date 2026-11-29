@@ -767,11 +767,6 @@ pub fn organize_menu(state: &MenuState, glyph: Glyphs) -> Menu {
     m
 }
 
-/// The command bar's New folder drop: the File menu's New rows.
-pub fn new_items_menu(state: &MenuState) -> Menu {
-    new_menu(state)
-}
-
 /// The command bar's Open drop: the item menu's Open With rows.
 pub fn open_with_items(open_with: &[(String, Option<Canvas>)]) -> Menu {
     open_with_menu(open_with)
