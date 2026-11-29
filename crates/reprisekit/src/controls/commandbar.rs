@@ -29,11 +29,15 @@ const TRAIL: i32 = 12;
 const PAD: i32 = 15;
 /// The least room between the left run and the right end, and between Views and the help mark.
 const CLEAR: i32 = 8;
-/// A drop arrow: 7 x 4, 6 px after the label. A split command's drop part, and Views', is 16 wide.
+/// A drop arrow: 7 x 4, 6 px after the label. Views' drop part is 16 wide.
 const ARROW_W: i32 = 7;
 const ARROW_H: i32 = 4;
 const ARROW_GAP: i32 = 6;
 const DROP_W: i32 = 16;
+/// A split command's main part ends this far past its label, and its drop part holds the arrow
+/// centred, so the arrow sits [`ARROW_GAP`] after the label as a menu command's does.
+const SPLIT_GAP: i32 = 3;
+const SPLIT_DROP_W: i32 = ARROW_W + 2 * (ARROW_GAP - SPLIT_GAP);
 /// The » mark (two chevrons, 8 x 6) and its box's width.
 const MORE_MARK: (i32, i32) = (8, 6);
 const MORE_W: i32 = 25;
@@ -244,7 +248,7 @@ fn item_width(item: &Item, text: &TextRenderer, px: u32, cm: &ControlMetrics) ->
     match item.drop {
         Drop::None => (2 * u.len(PAD) + label, 0),
         Drop::Menu => (2 * u.len(PAD) + label + arrow, 0),
-        Drop::Split => (2 * u.len(PAD) + label, u.len(DROP_W)),
+        Drop::Split => (u.len(PAD) + label + u.len(SPLIT_GAP), u.len(SPLIT_DROP_W)),
     }
 }
 
@@ -468,10 +472,14 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, bar: &Commandbar, l:
                 draw_box(c, p, drop.scaled(s), st);
             }
         }
+        let after = match item.drop {
+            Drop::Split => p.text.len(SPLIT_GAP) * s,
+            _ => pad,
+        };
         let label = Rect::new(
             main.x + pad,
             main.y,
-            (main.width - 2 * pad).max(0),
+            (main.width - pad - after).max(0),
             main.height,
         );
         text.draw(c, label, &item.label, false, ink, Align::Left, px);
@@ -677,10 +685,17 @@ mod tests {
             "a menu command's arrow sits in its box"
         );
         let open = l.items[1];
+        let open_w = text.measure("Open", false, 11);
+        assert_eq!(open.main.width, PAD + open_w + SPLIT_GAP);
         assert_eq!(
             open.drop.map(|d| (d.x, d.width)),
-            Some((open.main.right(), DROP_W)),
+            Some((open.main.right(), SPLIT_DROP_W)),
             "a split command's drop part follows its label"
+        );
+        assert_eq!(
+            SPLIT_GAP + (SPLIT_DROP_W - ARROW_W) / 2,
+            ARROW_GAP,
+            "a split command's arrow sits as far from its label as a menu command's"
         );
         let help = l.help.expect("help");
         assert_eq!((help.right(), help.width), (700 - TRAIL, HELP_W));
