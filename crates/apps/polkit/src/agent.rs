@@ -437,7 +437,8 @@ fn foreign_session<'a>(cgroup: &'a str, session: &str) -> Option<&'a str> {
         .filter(|s| *s != session)
 }
 
-/// Takes the served session's agent name, exiting when another reprise-polkit holds it.
+/// Takes the served session's agent name, exiting when another reprise-polkit holds it. While a
+/// sandboxed program holds it, this agent runs without it and waits in the name's queue.
 async fn single_instance(served: &Served, iface: DismissalsIface) {
     let name = &served.name;
     let Ok(conn) = zbus::Connection::session().await else {
@@ -455,9 +456,23 @@ async fn single_instance(served: &Served, iface: DismissalsIface) {
     let owned = conn
         .request_name_with_flags(name.as_str(), zbus::fdo::RequestNameFlags::DO_NOT_QUEUE)
         .await;
-    if !matches!(owned, Ok(zbus::fdo::RequestNameReply::PrimaryOwner)) {
-        log::info!("another reprise-polkit owns {name}; exiting");
-        std::process::exit(0);
+    match owned {
+        Ok(zbus::fdo::RequestNameReply::PrimaryOwner) => {}
+        Ok(zbus::fdo::RequestNameReply::Exists) | Err(zbus::Error::NameTaken) => {
+            if reprisebus::polkit::host_owner(&conn, name).await.is_some() {
+                log::info!("another reprise-polkit owns {name}; exiting");
+                std::process::exit(0);
+            }
+            log::warn!("a sandboxed program holds {name}; serving polkit without it");
+            let queued = conn
+                .request_name_with_flags(name.as_str(), zbus::fdo::RequestNameFlags::empty())
+                .await;
+            if let Err(e) = queued {
+                log::warn!("cannot wait for {name}: {e}");
+            }
+        }
+        Ok(reply) => log::warn!("asking for {name} answered {reply:?}; serving polkit without it"),
+        Err(e) => log::warn!("cannot own {name}: {e}; serving polkit without it"),
     }
     let _ = SESSION_BUS.set(conn);
 }
