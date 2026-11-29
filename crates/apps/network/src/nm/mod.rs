@@ -148,15 +148,26 @@ pub struct AccessPoint {
     pub keyless: bool,
     /// Saved with `connection.autoconnect` off: it joins only when picked.
     pub manual: bool,
+    /// The saved profiles for its SSID on this radio, which Forget deletes.
+    pub profiles: Vec<SavedProfile>,
     pub active: bool,
 }
 
 /// A network saved for a client join: whether its profile holds the key
 /// ([`AccessPoint::keyless`]) and joins only when picked ([`AccessPoint::manual`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Saved {
     pub has_key: bool,
     pub manual: bool,
+    pub profiles: Vec<SavedProfile>,
+}
+
+/// One saved profile of a network: its name, and whether every user of the computer shares it
+/// (no `connection.permissions`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SavedProfile {
+    pub id: String,
+    pub shared: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -456,12 +467,13 @@ fn fold_wifi(props: &DeviceProps) -> Wifi {
             // saved profile claims it.
             let ssid = ssid_of(ap, "Ssid");
             let saved = (!ssid.is_empty())
-                .then(|| props.known_ssids.get(&ssid).copied())
+                .then(|| props.known_ssids.get(&ssid))
                 .flatten();
             AccessPoint {
                 known: saved.is_some(),
                 keyless: saved.is_some_and(|s| !s.has_key),
                 manual: saved.is_some_and(|s| s.manual),
+                profiles: saved.map(|s| s.profiles.clone()).unwrap_or_default(),
                 active: props.active_ap.as_deref() == Some(path.as_str()),
                 path: path.clone(),
                 ssid,
@@ -675,6 +687,12 @@ pub enum Cmd {
         secrets: Vec<(String, Psk)>,
     },
     DeleteVpn(String),
+    /// Delete every profile `device` joins `ssid` with. NetworkManager has the secret agent
+    /// delete the keys it keeps for them.
+    Forget {
+        device: String,
+        ssid: Ssid,
+    },
     /// Set the `connection.id` of saved connection `conn_path`, the profile of `device`'s row.
     RenameProfile {
         device: String,
@@ -820,15 +838,38 @@ pub fn known_on(saved: &[(String, HashMap<String, Props>)], radio: &Radio) -> Ha
             continue;
         };
         let has_key = s.get("802-11-wireless-security").is_none_or(psk_in_profile);
-        let manual = (s.get("connection").and_then(|c| c.get("autoconnect")))
+        let connection = s.get("connection");
+        let manual = (connection.and_then(|c| c.get("autoconnect")))
             .and_then(|v| bool::try_from(v.clone()).ok())
             == Some(false);
-        known
-            .entry(ssid)
-            .and_modify(|k| k.manual &= manual)
-            .or_insert(Saved { has_key, manual });
+        let profile = SavedProfile {
+            id: connection.map(|c| text(c, "id")).unwrap_or_default(),
+            shared: (connection.and_then(|c| c.get("permissions")))
+                .and_then(|v| Vec::<String>::try_from(v.clone()).ok())
+                .is_none_or(|p| p.is_empty()),
+        };
+        let k = known.entry(ssid).or_insert(Saved {
+            has_key,
+            manual,
+            profiles: Vec::new(),
+        });
+        k.manual &= manual;
+        k.profiles.push(profile);
     }
     known
+}
+
+/// Every saved profile for a client join of `ssid` on `radio`.
+pub fn client_profiles(
+    saved: &[(String, HashMap<String, Props>)],
+    radio: &Radio,
+    ssid: &Ssid,
+) -> Vec<String> {
+    saved
+        .iter()
+        .filter(|(_, s)| client_ssid(s, radio).as_ref() == Some(ssid))
+        .map(|(path, _)| path.clone())
+        .collect()
 }
 
 /// The saved profile a client join of `ssid` on `radio` activates.
@@ -1306,6 +1347,7 @@ mod tests {
                 Saved {
                     has_key: false,
                     manual: true,
+                    profiles: vec![SavedProfile::default()],
                 },
             )]),
             active_ap: Some("/ap/2".to_string()),
@@ -1331,6 +1373,7 @@ mod tests {
                     known: false,
                     keyless: false,
                     manual: false,
+                    profiles: vec![],
                     active: true,
                 },
                 AccessPoint {
@@ -1341,6 +1384,7 @@ mod tests {
                     known: true,
                     keyless: true,
                     manual: true,
+                    profiles: vec![SavedProfile::default()],
                     active: false,
                 },
             ]
@@ -1420,15 +1464,15 @@ mod tests {
             let mut known = known_on(&saved(second_auto), &on("wlan0"));
             known.remove(&"Cafe".into()).unwrap()
         };
-        assert_eq!(
-            cafe(true),
-            Saved {
-                has_key: false,
-                manual: false
-            },
-            "the first profile gives the key; the second autoconnects"
-        );
+        let both = cafe(true);
+        assert!(!both.has_key, "the first profile gives the key");
+        assert!(!both.manual, "the second profile autoconnects");
         assert!(cafe(false).manual, "neither profile autoconnects");
+        assert_eq!(both.profiles.len(), 2, "Forget deletes both");
+        assert_eq!(
+            client_profiles(&saved(true), &on("wlan0"), &"Cafe".into()),
+            ["/Settings/1", "/Settings/2"]
+        );
     }
 
     #[test]
@@ -1534,14 +1578,22 @@ mod tests {
                     "Intrepid 5".into(),
                     Saved {
                         has_key: true,
-                        manual: false
+                        manual: false,
+                        profiles: vec![SavedProfile {
+                            id: "Intrepid 5".into(),
+                            shared: true
+                        }]
                     }
                 ),
                 (
                     "Office".into(),
                     Saved {
                         has_key: false,
-                        manual: true
+                        manual: true,
+                        profiles: vec![SavedProfile {
+                            id: "Office".into(),
+                            shared: true
+                        }]
                     }
                 ),
             ]),

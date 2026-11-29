@@ -1,10 +1,12 @@
 use std::collections::{HashMap, HashSet};
 
-use repriseapp::{BTN_LEFT, Ctx, KeyInput};
+use repriseapp::ctxmenu::{self, Popup, Step};
+use repriseapp::{BTN_LEFT, BTN_RIGHT, Ctx, KeyInput};
 use reprisekit::access::{self, ROOT, Tree, accesskit};
 use reprisekit::art::signalbars;
 use reprisekit::classic::widgets::{BUTTON_H, LINE_H};
 use reprisekit::controls::form::{self, Control, Form, Item};
+use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::metrics::ControlMetrics;
 use reprisekit::controls::taskpane::{self, Section, TaskPane};
 use reprisekit::controls::tilelist::{self, Press, TileList};
@@ -66,6 +68,8 @@ pub enum Outcome {
     /// The last row: join a network that is in no scan.
     Hidden,
     Disconnect,
+    /// Delete the saved profile of `ssid`: "Forget this network" in a row's menu.
+    Forget(nm::Ssid),
     Rescan,
     Close,
 }
@@ -82,6 +86,7 @@ pub struct NetRow {
     pub keyless: bool,
     /// Saved, but joins only when picked ([`nm::AccessPoint::manual`]).
     pub manual: bool,
+    pub profiles: Vec<nm::SavedProfile>,
     pub active: bool,
     pub tag: String,
 }
@@ -113,6 +118,7 @@ pub fn rows_for(w: &nm::Wifi, state: nm::State, connecting: &Option<nm::Ssid>) -
                     known: ap.known,
                     keyless: ap.keyless,
                     manual: ap.manual,
+                    profiles: ap.profiles.clone(),
                     active: ap.active,
                     tag: String::new(),
                 });
@@ -178,6 +184,8 @@ pub struct Chooser {
     intro: Form,
     /// The text units the window is laid out at: its 100% layout grows by them.
     pub units: TextUnits,
+    /// The open row menu; it shows on popups of its own ([`repriseapp::Extended::popup`]).
+    pub popup: Option<Popup<RowAct>>,
 }
 
 impl Chooser {
@@ -211,6 +219,7 @@ impl Chooser {
                 &intro.lines().collect::<Vec<_>>(),
             )]),
             units,
+            popup: None,
         };
         c.refresh(d);
         c
@@ -260,8 +269,17 @@ impl Chooser {
         ((self.list_r().height - 4) / self.units.len(ROW_H)).max(1)
     }
 
+    /// A pointer press. An open menu takes every press; otherwise the right button picks a
+    /// network's row and opens its menu.
     pub fn press(&mut self, at: Click, button: u32, ctx: &Ctx) -> Outcome {
         let (x, y) = (at.x, at.y);
+        if let Some(p) = self.popup.as_mut() {
+            let step = p.press(x, y, ctx);
+            return self.popup_step(step);
+        }
+        if button == BTN_RIGHT {
+            return self.press_menu(x, y, ctx);
+        }
         if button != BTN_LEFT {
             return Outcome::None;
         }
@@ -313,6 +331,70 @@ impl Chooser {
         }
     }
 
+    fn press_menu(&mut self, x: i32, y: i32, ctx: &Ctx) -> Outcome {
+        let lay = tilelist::layout(&self.list, self.list_r(), &ctx.theme.controls());
+        let Some(tilelist::Hit::Row(i)) = tilelist::hit(&self.list, &lay, x, y) else {
+            return Outcome::None;
+        };
+        if i >= self.rows.len() {
+            return Outcome::None;
+        }
+        self.list.select_row(Some(i));
+        self.sync_button();
+        self.open_menu(x, y, ctx, false);
+        Outcome::Redraw
+    }
+
+    /// The keys an open menu takes, and Shift+F10 or the Menu key, which open the picked
+    /// network's menu under its name; None for the keys [`Chooser::key`] handles.
+    pub fn menu_key(&mut self, k: &KeyInput, ctx: &Ctx) -> Option<Outcome> {
+        if let Some(p) = self.popup.as_mut() {
+            let step = p.key(k, ctx);
+            return Some(self.popup_step(step));
+        }
+        if !(k.sym == keysym::MENU || k.sym == keysym::F10 && k.mods.shift) {
+            return None;
+        }
+        let i = self.list.selected_row().filter(|&i| i < self.rows.len())?;
+        let lay = tilelist::layout(&self.list, self.list_r(), &ctx.theme.controls());
+        let r = lay.slots.iter().find(|s| s.entry == i)?.rect;
+        let u = self.units;
+        self.open_menu(r.x + u.len(TEXT_X), r.y + u.len(CAPTION_Y), ctx, true);
+        Some(Outcome::Redraw)
+    }
+
+    fn open_menu(&mut self, x: i32, y: i32, ctx: &Ctx, by_keyboard: bool) {
+        let Some(row) = self.selected() else {
+            return;
+        };
+        let rows = row_menu(row, self.activate() != Outcome::None);
+        self.popup = Popup::open(rows, x, y, ctx, by_keyboard);
+    }
+
+    /// A chosen row acts on the picked network as it is now, which a refresh may have changed
+    /// since the menu opened.
+    fn popup_step(&mut self, step: Step<RowAct>) -> Outcome {
+        match step {
+            Step::Chosen(act) => {
+                self.popup = None;
+                match act {
+                    Some(RowAct::Button) => self.activate(),
+                    Some(RowAct::Forget) => match self.selected() {
+                        Some(row) if row.known => Outcome::Forget(row.ssid.clone()),
+                        _ => Outcome::Redraw,
+                    },
+                    None => Outcome::Redraw,
+                }
+            }
+            Step::Closed => {
+                self.popup = None;
+                Outcome::Redraw
+            }
+            Step::Redraw => Outcome::Redraw,
+            Step::None => Outcome::None,
+        }
+    }
+
     pub fn key(&mut self, k: &KeyInput, cm: &ControlMetrics) -> Outcome {
         match k.sym {
             keysym::UP | keysym::KP_UP => self.step(-1, cm),
@@ -346,6 +428,13 @@ impl Chooser {
     }
 
     pub fn motion(&mut self, x: i32, y: i32, ctx: &Ctx) -> Outcome {
+        if let Some(p) = self.popup.as_mut() {
+            return if p.motion(x, y, ctx) {
+                Outcome::Redraw
+            } else {
+                Outcome::None
+            };
+        }
         let (cm, list_r) = (ctx.theme.controls(), self.list_r());
         let lit = self.list.hover(list_r, x, y, &cm) && ctx.styled();
         if self.list.drag(list_r, y, &cm) || lit {
@@ -379,7 +468,7 @@ impl Chooser {
         }
     }
 
-    fn activate(&mut self) -> Outcome {
+    fn activate(&self) -> Outcome {
         if self.hidden_picked() {
             return Outcome::Hidden;
         }
@@ -483,6 +572,9 @@ impl Chooser {
             false,
             px,
         );
+        if let Some(p) = &self.popup {
+            p.draw(c, ctx);
+        }
     }
 }
 
@@ -520,8 +612,35 @@ impl Chooser {
             "networks",
         );
         self.button.access(tree, ROOT, &ctx.text, px);
-        tree.set_focus(row);
+        let popup = self.popup.as_ref().map(|p| p.access(tree, ROOT));
+        tree.set_focus(popup.unwrap_or(row));
     }
+}
+
+/// What a network row's menu does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowAct {
+    /// What the button does: Connect, or Disconnect on the joined network.
+    Button,
+    Forget,
+}
+
+/// A network row's menu: Connect, or Disconnect for the joined one, live when the button is
+/// (`live`), and "Forget this network" for a saved one.
+fn row_menu(row: &NetRow, live: bool) -> Vec<(MenuItem, Option<RowAct>)> {
+    let word = if row.active {
+        tr!("chooser-disconnect")
+    } else {
+        tr!("chooser-connect")
+    };
+    vec![
+        (ctxmenu::item(&word, live), live.then_some(RowAct::Button)),
+        (MenuItem::Separator, None),
+        (
+            ctxmenu::item(&tr!("chooser-forget"), row.known),
+            row.known.then_some(RowAct::Forget),
+        ),
+    ]
 }
 
 /// A network's row in `r`: its two lines sit where a 100% row puts them, grown by the theme's
@@ -671,6 +790,7 @@ mod tests {
             known: false,
             keyless: false,
             manual: false,
+            profiles: vec![],
             active: false,
         }
     }
@@ -767,6 +887,37 @@ mod tests {
             rows.iter().map(|r| r.tag.as_str()).collect::<Vec<_>>(),
             ["Connected", "Manual", "", ""]
         );
+    }
+
+    #[test]
+    fn a_right_press_opens_the_row_s_menu_which_forgets_only_a_saved_network() {
+        let ctx = ctx();
+        let mut c = chooser();
+        let (x, y) = slot_point(&ctx, &c, 1);
+        assert_eq!(c.press(one(x, y), BTN_RIGHT, &ctx), Outcome::Redraw);
+        assert_eq!(
+            c.selected().map(|r| r.ssid.to_string()).as_deref(),
+            Some("Work"),
+            "the right press picks the row"
+        );
+        assert!(c.popup.is_some(), "the row's menu is open");
+        assert_eq!(
+            c.menu_key(&key(keysym::ESCAPE), &ctx),
+            Some(Outcome::Redraw)
+        );
+        assert!(c.popup.is_none(), "Escape closes the menu");
+        assert_eq!(c.menu_key(&key(keysym::MENU), &ctx), Some(Outcome::Redraw));
+        assert!(c.popup.is_some(), "the Menu key opens it");
+        c.menu_key(&key(keysym::DOWN), &ctx);
+        assert_eq!(
+            c.menu_key(&key(keysym::RETURN), &ctx),
+            Some(Outcome::Forget("Work".into()))
+        );
+        assert!(c.popup.is_none(), "choosing closes the menu");
+        let forget = |row: &NetRow| row_menu(row, true).swap_remove(2);
+        let cafe = forget(&c.rows[2]);
+        assert!(matches!(cafe.0, MenuItem::Entry { enabled: false, .. }));
+        assert_eq!(cafe.1, None, "a network never saved has nothing to forget");
     }
 
     #[test]

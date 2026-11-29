@@ -14,6 +14,7 @@ pub(super) fn cmd_device(cmd: &Cmd) -> Option<&str> {
         | Cmd::Rescan(device)
         | Cmd::StopHotspot(device)
         | Cmd::Hotspot { device, .. }
+        | Cmd::Forget { device, .. }
         | Cmd::RenameProfile { device, .. } => Some(device),
         Cmd::VpnUp(_)
         | Cmd::VpnDown(_)

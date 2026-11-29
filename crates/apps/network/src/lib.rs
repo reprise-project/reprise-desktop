@@ -145,6 +145,8 @@ enum Notice {
     Tell(Over),
     /// Confirm Connection Delete: Yes deletes this saved connection.
     Delete(String),
+    /// Forget, over the chooser: Yes deletes every profile radio `device` joins `ssid` with.
+    Forget { device: String, ssid: nm::Ssid },
 }
 
 #[derive(Default)]
@@ -377,7 +379,11 @@ impl NetApp {
     /// sheet or dialog went.
     fn withdraw_orphans(&mut self) {
         let mut notices = std::mem::take(&mut self.notices);
-        notices.withdraw(|n| matches!(n, Notice::Tell(over) if self.window_of(over).is_none()));
+        notices.withdraw(|n| match n {
+            Notice::Tell(over) => self.window_of(over).is_none(),
+            Notice::Forget { .. } => self.chooser.is_none(),
+            Notice::Delete(_) => false,
+        });
         self.notices = notices;
         if self.import.is_some() && self.browse_over().is_none() {
             self.picked(None);
@@ -419,6 +425,45 @@ impl NetApp {
             },
         );
         self.notices.ask(b, Notice::Delete(conn_path.to_string()));
+    }
+
+    /// Asks, over the chooser, before Forget deletes the saved profiles of the chooser's row
+    /// `ssid`; No is the default.
+    fn ask_forget(&mut self, device: String, ssid: nm::Ssid) {
+        let Some(row) =
+            (self.chooser.as_ref()).and_then(|c| c.rows.iter().find(|r| r.ssid == ssid))
+        else {
+            return;
+        };
+        let name = match row.profiles.as_slice() {
+            [one] => rules::network_name(&ssid.to_string(), &one.id),
+            _ => ssid.to_string(),
+        };
+        let shared = if row.profiles.iter().any(|p| p.shared) {
+            "yes"
+        } else {
+            "no"
+        };
+        let text = tr!(
+            "chooser-forget-ask",
+            name = name.as_str(),
+            profiles = row.profiles.len().max(1),
+            shared = shared
+        );
+        let b = MsgBox::new(
+            tr!("chooser-forget-title"),
+            msgbox::Fields {
+                text,
+                icon: None,
+                buttons: vec![kit_tr!("yes"), kit_tr!("no")],
+                default: 1,
+                min_text_h: None,
+                min_w: 0,
+                max_w: repriseapp::dialog_max_w(),
+            },
+        );
+        self.notices
+            .ask_over(CHOOSER, b, Notice::Forget { device, ssid });
     }
 
     fn toggle_vpn(&mut self, key: u64) {
@@ -1075,6 +1120,10 @@ impl NetApp {
                 self.send(nm::Cmd::DeleteVpn(conn));
                 Reply::redraw_all()
             }
+            Answer::Closed(Notice::Forget { device, ssid }, Some(0)) => {
+                self.send(nm::Cmd::Forget { device, ssid });
+                Reply::redraw_all()
+            }
             Answer::Closed(..) => Reply::redraw_all(),
             Answer::Redraw => Reply::redraw(),
             Answer::None => Reply::none(),
@@ -1089,7 +1138,9 @@ impl NetApp {
             c.units = ctx.theme.text;
             match ev {
                 Event::CloseRequest => chooser::Outcome::Close,
-                Event::Key(k) => c.key(&k, &ctx.theme.controls()),
+                Event::Key(k) => c
+                    .menu_key(&k, ctx)
+                    .unwrap_or_else(|| c.key(&k, &ctx.theme.controls())),
                 Event::Pointer(PointerInput::Press {
                     x, y, button, time, ..
                 }) => c.press(ctx.theme.metrics.click(x, y, time), button, ctx),
@@ -1122,6 +1173,10 @@ impl NetApp {
             chooser::Outcome::Disconnect => {
                 self.send(nm::Cmd::Disconnect(device));
                 Reply::redraw()
+            }
+            chooser::Outcome::Forget(ssid) => {
+                self.ask_forget(device, ssid);
+                Reply::redraw_all()
             }
             chooser::Outcome::Connect {
                 ap,
@@ -1679,6 +1734,9 @@ impl repriseapp::Extended for NetApp {
         if win == repriseapp::MAIN {
             return Some(Box::new(&mut self.folder.popup));
         }
+        if win == CHOOSER {
+            return Some(Box::new(&mut self.chooser.as_mut()?.popup));
+        }
         repriseapp::reader_popup(self, win, ctx)
     }
 
@@ -2011,6 +2069,68 @@ mod tests {
         let (text, win) = shown(&app).unwrap();
         assert_eq!(text, "The gateway is missing.");
         assert_eq!(app.parent(win), Some(repriseapp::MAIN));
+    }
+
+    #[test]
+    fn forget_asks_over_the_chooser_and_only_yes_forgets() {
+        let mut ctx = test_ctx(folder::CLIENT);
+        let (nm, sent) = nm::NmHandle::channel();
+        let mut snapshot = radios(&["/dev/1"]);
+        snapshot.devices[0].wifi = Some(nm::Wifi {
+            aps: vec![nm::AccessPoint {
+                path: "/ap/1".into(),
+                ssid: "k6ap".into(),
+                security: nm::Security::Psk,
+                known: true,
+                profiles: vec![nm::SavedProfile {
+                    id: "k6-ask".into(),
+                    shared: false,
+                }],
+                ..nm::AccessPoint::default()
+            }],
+            ..nm::Wifi::default()
+        });
+        let mut app = NetApp {
+            nm: Some(nm),
+            snapshot,
+            ..NetApp::default()
+        };
+        app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
+        app.folder_outcome(folder::Outcome::ViewWireless("/dev/1".into()), &ctx);
+        let forget = || chooser::Outcome::Forget("k6ap".into());
+        app.chooser_outcome(forget());
+        let (text, win) = shown(&app).expect("Forget asks first");
+        assert_eq!(
+            text,
+            "Forget k6ap (k6-ask)? Its saved key and settings are deleted."
+        );
+        assert_eq!(app.parent(win), Some(CHOOSER));
+        app.event(win, enter(), &mut ctx);
+        assert!(sent.try_recv().is_err(), "Enter answers No");
+        let row = &mut app.chooser.as_mut().unwrap().rows[0];
+        row.profiles[0].shared = true;
+        row.profiles.push(nm::SavedProfile::default());
+        app.chooser_outcome(forget());
+        let (text, win) = shown(&app).unwrap();
+        assert_eq!(
+            text,
+            "Forget k6ap? Its 2 saved profiles, with their keys and settings, are deleted for every \
+             user of this computer."
+        );
+        let yes = Event::Key(KeyInput {
+            sym: 'y' as u32,
+            utf8: Some("y".into()),
+            mods: repriseapp::Mods::default(),
+            edit: Some(reprisekit::textedit::EditKey::Insert("y".into())),
+        });
+        app.event(win, yes, &mut ctx);
+        assert_eq!(
+            sent.try_recv(),
+            Ok(nm::Cmd::Forget {
+                device: "/dev/1".into(),
+                ssid: "k6ap".into()
+            })
+        );
     }
 
     #[test]
