@@ -9,7 +9,7 @@ Classic 200% Details x2 a26e551a7c0bc77e
 Glass 100% List x1 1412911e32e64553
 Glass 100% List x2 f5c187ee6146bf4e
 Glass 100% Details x1 52759001c65394a9
-Glass 100% Details x2 39716fa6343714c7
+Glass 100% Details x2 a608722d749efbcc
 Glass 200% List x1 14feb713bc38a86e
 Glass 200% List x2 848d3df1f29292e2
 Glass 200% Details x1 dd154ee836cc5d2b

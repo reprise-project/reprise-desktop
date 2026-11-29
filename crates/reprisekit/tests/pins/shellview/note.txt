@@ -19,9 +19,9 @@ Glass List pressed false x2 f494572fc0877ef5
 Glass List pressed true x1 c4187944d9f1d2e3
 Glass List pressed true x2 ce233cf297d217fa
 Glass Details pressed false x1 812484f49f5a397a
-Glass Details pressed false x2 fa261662fb9ec49b
+Glass Details pressed false x2 2af3713290c8c1e1
 Glass Details pressed true x1 1c00c3099d7f9975
-Glass Details pressed true x2 d3b2ff8cb34bc670
+Glass Details pressed true x2 c2d2361061fe93ae
 Classic two buttons in a row, the second pressed x1 53bdd2d63841728e
 Classic two buttons in a row, the second pressed x2 e3f38a9e61f005af
 Classic two buttons stacked, the second pressed x1 31f7482100697968
@@ -31,6 +31,6 @@ Blue two buttons in a row, the second pressed x2 5b507bcebc005f61
 Blue two buttons stacked, the second pressed x1 530ffdf3758f8939
 Blue two buttons stacked, the second pressed x2 4f703faa17d4bc64
 Glass two buttons in a row, the second pressed x1 9452c6a705ac610b
-Glass two buttons in a row, the second pressed x2 df12877b25cd6423
+Glass two buttons in a row, the second pressed x2 f4b8296aa0c1cf89
 Glass two buttons stacked, the second pressed x1 d884621e8a0e5a80
-Glass two buttons stacked, the second pressed x2 d08f9082770d2801
+Glass two buttons stacked, the second pressed x2 b79dbbfc32626ea6

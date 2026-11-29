@@ -7,6 +7,6 @@ Blue dark scale 2 9aff34626bb0e67c
 Blue light scale 1 e8e20c2b25f9c3e0
 Blue light scale 2 b678a15e37995cd0
 Glass dark scale 1 953e0c405dba87de
-Glass dark scale 2 f1d6b3e8f8cd4327
+Glass dark scale 2 84491e9b02a0bd7d
 Glass light scale 1 9960cbe0d7fa550b
-Glass light scale 2 cba7cc7763f8e271
+Glass light scale 2 2e8a78d347cd6102
