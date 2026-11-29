@@ -17,12 +17,22 @@
 //! nothing, and then:
 //! - a take returns nothing: that Undo does nothing, as does one that cannot open `.run`;
 //! - a push, `forget_gone` or `retain_non_trash` is dropped: every step checks its item before it
-//!   acts, so Undo reaching past a lost entry still never reverses the wrong item;
+//!   acts, so Undo reaching past a lost entry still never reverses the wrong item. A Delete's
+//!   push, which owns its copy, is first retried for up to [`RETRY_FOR`] on its job's thread;
 //! - a put-back or a clear is retried on a thread of its own for up to [`RETRY_FOR`], holding
 //!   `.run` so that no Undo reaches past it meanwhile: a put-back keeps its undo's hold, a clear
 //!   shares `.clearing` at once ([`Hold::Clear`]), which turns every take away while any clear
 //!   waits, and takes `.run` once a running undo or an earlier clear ends, however long it runs.
 //!   A process about to quit waits for it ([`SharedUndo::settle`]).
+//!
+//! The copies Deletes in zips keep for Undo live in the history's own folder
+//! ([`SharedUndo::kept_dir`]), and the history stores each by its name there. An entry owns its
+//! copy: an edit that drops the entry (a clear, the cap, a put-back that does not land) removes
+//! the copy under the lock, a take hands it to the undo that took it, and a new session's
+//! [`SharedUndo::forget`] removes every copy no undo holds.
+//!
+//! A history holding an entry of a kind the reader does not know is unreadable as a whole, so an
+//! older process left running beside a newer one starts over rather than reaching past it.
 
 use std::ffi::OsString;
 use std::fs::{File, OpenOptions};
@@ -36,6 +46,7 @@ use std::time::{Duration, Instant};
 
 use super::{EntryId, FileId, Landed, Undo, UndoStack, Undoable};
 use crate::trash::Trashed;
+use crate::zipwrite::{Entries, ZipUndo};
 
 /// How long an edit waits for another process's, which only rewrites a small file.
 const PATIENCE: Duration = Duration::from_millis(200);
@@ -71,6 +82,8 @@ const MAX_SIZE: u64 = 64 << 20;
 /// host hands one to a thread to edit off its loop.
 pub struct SharedUndo {
     file: Option<PathBuf>,
+    /// The folder of its entries' copies ([`SharedUndo::kept_dir`]).
+    kept: Option<PathBuf>,
     seen: Arc<Mutex<Seen>>,
     /// The threads retrying a put-back or a clear, shared by every clone.
     retries: Arc<Mutex<Vec<JoinHandle<()>>>>,
@@ -82,6 +95,7 @@ impl Default for SharedUndo {
     fn default() -> Self {
         SharedUndo {
             file: None,
+            kept: None,
             seen: Arc::default(),
             retries: Arc::default(),
             retry_for: RETRY_FOR,
@@ -92,14 +106,17 @@ impl Default for SharedUndo {
 impl Clone for SharedUndo {
     fn clone(&self) -> Self {
         let (retries, retry_for) = (self.retries.clone(), self.retry_for);
+        let kept = self.kept.clone();
         match &self.file {
             Some(file) => SharedUndo {
+                kept,
                 retries,
                 retry_for,
                 ..SharedUndo::at(file.clone())
             },
             None => SharedUndo {
                 file: None,
+                kept,
                 seen: self.seen.clone(),
                 retries,
                 retry_for,
@@ -135,22 +152,45 @@ pub enum Hold {
 }
 
 impl SharedUndo {
-    /// The session's history in `$XDG_RUNTIME_DIR`, or the process's own without one.
+    /// The session's history in `$XDG_RUNTIME_DIR`, its copies in a folder of
+    /// `$XDG_CACHE_HOME/reprise/zip-undo` named after this machine (its machine id, else its host
+    /// name) and the history's path; or the process's own without one, which keeps no copies.
     pub fn session() -> Self {
-        match std::env::var_os("XDG_RUNTIME_DIR")
-            .map(PathBuf::from)
+        let Some(file) = (std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from))
             .filter(|p| p.is_absolute())
-        {
-            Some(dir) => Self::at(dir.join("reprise-undo")),
-            None => Self::default(),
+            .map(|dir| dir.join("reprise-undo"))
+        else {
+            return Self::default();
+        };
+        let read = |p: &str| (std::fs::read(p).ok()).filter(|id| !id.trim_ascii().is_empty());
+        // A host name can change while a session runs, so it is read only without a machine id.
+        let machine = (read("/etc/machine-id").or_else(|| read("/proc/sys/kernel/hostname")))
+            .unwrap_or_default();
+        let mut key = super::Fnv::default();
+        key.write(machine.trim_ascii());
+        key.write(&[0]);
+        key.write(file.as_os_str().as_bytes());
+        let kept =
+            reprisexdg::cache_home().map(|c| c.join(format!("reprise/zip-undo/{:016x}", key.0)));
+        SharedUndo {
+            kept,
+            ..Self::at(file)
         }
     }
 
+    /// The history in `file`, its copies in the folder `<file>.kept`.
     pub fn at(file: PathBuf) -> Self {
         SharedUndo {
+            kept: Some(beside(&file, ".kept")),
             file: Some(file),
             ..SharedUndo::default()
         }
+    }
+
+    /// The folder the copies of its entries' Deletes in zips go in, the history's own; None for a
+    /// process's own history, which outlives no copy.
+    pub fn kept_dir(&self) -> Option<PathBuf> {
+        self.file.as_ref().and(self.kept.clone())
     }
 
     fn seen(&self) -> MutexGuard<'_, Seen> {
@@ -165,7 +205,7 @@ impl SharedUndo {
     fn read<R>(&self, f: impl FnOnce(&UndoStack) -> R) -> R {
         let mut seen = self.seen();
         if let Some(file) = &self.file
-            && let Err(e) = seen.refresh(file)
+            && let Err(e) = seen.refresh(file, self.kept.as_deref())
         {
             self.warn("read", &e);
         }
@@ -176,19 +216,38 @@ impl SharedUndo {
     /// an error, with nothing changed, when the lock stays held past [`PATIENCE`] or the file
     /// cannot be read or written.
     fn edit<R>(&self, f: impl FnOnce(&mut UndoStack) -> R) -> io::Result<R> {
+        self.edit_owning(Vec::new(), f, |_| Vec::new())
+    }
+
+    /// [`SharedUndo::edit`], which then removes each copy the history named before or `brought`
+    /// names, unless the history still names it or `f`'s result `carried` takes it.
+    fn edit_owning<R>(
+        &self,
+        brought: Vec<PathBuf>,
+        f: impl FnOnce(&mut UndoStack) -> R,
+        carried: impl FnOnce(&R) -> Vec<PathBuf>,
+    ) -> io::Result<R> {
         let mut seen = self.seen();
-        let Some(file) = &self.file else {
-            return Ok(f(&mut seen.stack));
+        let _lock = match &self.file {
+            Some(file) => {
+                let lock = hold(&beside(file, ".lock"), Some(PATIENCE))?;
+                seen.refresh(file, self.kept.as_deref())?;
+                Some(lock)
+            }
+            None => None,
         };
-        let _lock = hold(&beside(file, ".lock"), Some(PATIENCE))?;
-        seen.refresh(file)?;
         let mut stack = seen.stack.clone();
+        let mut owned = stack.copies();
+        owned.extend(brought);
         let r = f(&mut stack);
-        let stamp = save(file, &mut stack)?;
-        *seen = Seen {
-            stamp: Some(stamp),
-            stack,
+        let stamp = match &self.file {
+            Some(file) => Some(save(file, &mut stack)?),
+            None => None,
         };
+        let mut still = stack.copies();
+        still.extend(carried(&r));
+        owned.difference(&still).for_each(|c| remove_copy(c));
+        *seen = Seen { stamp, stack };
         Ok(r)
     }
 
@@ -203,6 +262,37 @@ impl SharedUndo {
         self.edit_or_drop("dropped a push", |s| s.push(u))
     }
 
+    /// [`SharedUndo::push`], tried again on this thread until it lands or [`RETRY_FOR`] runs
+    /// out, saying whether it landed: a Delete in a zip lets its copy go to the entry only then.
+    pub(crate) fn push_owned(&self, u: Undoable) -> bool {
+        let since = Instant::now();
+        loop {
+            match self.edit(|s| s.push(u.clone())) {
+                Ok(()) => return true,
+                Err(e) if since.elapsed() >= self.retry_for => {
+                    self.warn("dropped a push", &e);
+                    return false;
+                }
+                Err(_) => std::thread::sleep(PATIENCE),
+            }
+        }
+    }
+
+    /// [`UndoStack::explain`] for the zip `zip`, which a write not on the history (a save into
+    /// it) just left there.
+    pub fn explain(&self, zip: &Path) {
+        self.edit_or_drop("dropped a save into a zip", |s| {
+            s.explain(&[zip.to_path_buf()])
+        })
+    }
+
+    /// This history, its retries giving up after `retry_for`.
+    #[cfg(test)]
+    pub(crate) fn retrying_for(mut self, retry_for: Duration) -> Self {
+        self.retry_for = retry_for;
+        self
+    }
+
     /// [`UndoStack::push_all`].
     pub fn push_all(&self, batch: Vec<Undoable>) {
         if !batch.is_empty() {
@@ -215,25 +305,31 @@ impl SharedUndo {
         if let Err(e) = self.edit(UndoStack::clear) {
             self.warn("retrying a clear", &e);
             if let Some(file) = &self.file {
-                self.retry(UndoStack::clear, hold_for_clear(file));
+                let clear = |store: &SharedUndo| store.edit(UndoStack::clear);
+                self.retry((clear, || {}), hold_for_clear(file));
             }
         }
     }
 
-    /// Removes the history file, as a new session starts: the next push begins a history of its
-    /// own, which no undo taken from the old one reaches.
+    /// Removes the history file, as a new session starts while no other session of the user runs
+    /// (the compositor's `spawn::drops_undo_history`): the next push begins a history of its own,
+    /// which no undo taken from the old one reaches. Every copy in its folder goes with it, but
+    /// one a running undo or Delete holds locked.
     pub fn forget(&self) {
         let Some(file) = &self.file else {
             *self.seen() = Seen::default();
             return;
         };
-        let removed =
-            hold(&beside(file, ".lock"), Some(PATIENCE)).and_then(
-                |_lock| match std::fs::remove_file(file) {
-                    Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-                    _ => Ok(()),
-                },
-            );
+        let removed = hold(&beside(file, ".lock"), Some(PATIENCE)).and_then(|_lock| {
+            match std::fs::remove_file(file) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+                _ => {}
+            }
+            if let Some(dir) = &self.kept {
+                remove_idle_copies(dir);
+            }
+            Ok(())
+        });
         if let Err(e) = removed {
             self.warn("kept it", &e);
         }
@@ -325,7 +421,8 @@ impl SharedUndo {
                 }
             },
         };
-        match self.edit(take) {
+        let taken = |u: &Option<Undo>| u.as_ref().map(|u| u.copies(0)).unwrap_or_default();
+        match self.edit_owning(Vec::new(), take, taken) {
             Ok(undo) => Some((
                 undo?,
                 Running {
@@ -341,7 +438,8 @@ impl SharedUndo {
     }
 
     /// [`UndoStack::put_back`], then `running` lets the next Undo in. Returns None while a
-    /// put-back the lock kept out is retried.
+    /// put-back the lock kept out is retried. The copies of the steps it does not put back go,
+    /// as do those of one given up on.
     pub fn put_back(
         &self,
         undo: Undo,
@@ -349,15 +447,23 @@ impl SharedUndo {
         done: usize,
         error: Option<&io::Error>,
     ) -> Option<EntryId> {
-        let left = undo.leftover(done, error)?;
-        match self.edit(|s| s.restore(left.clone())) {
+        let copies = undo.copies(done);
+        let Some(left) = undo.leftover(done, error) else {
+            copies.iter().for_each(|c| remove_copy(c));
+            return None;
+        };
+        let brought = copies.clone();
+        let restore = move |store: &SharedUndo| {
+            let left = left.clone();
+            store.edit_owning(brought.clone(), |s| s.restore(left), |_| Vec::new())
+        };
+        match restore(self) {
             Ok(id) => id,
             Err(e) => {
                 self.warn("retrying a put-back", &e);
+                let gone = move || copies.iter().for_each(|c| remove_copy(c));
                 self.retry(
-                    move |s| {
-                        s.restore(left.clone());
-                    },
+                    (move |store: &SharedUndo| restore(store).map(|_| ()), gone),
                     running,
                 );
                 None
@@ -385,18 +491,26 @@ impl SharedUndo {
         }
     }
 
-    /// `op` tried again on a thread of its own until an edit takes it or [`RETRY_FOR`] runs out,
-    /// holding `running` throughout: a put-back's undo, or a clear's [`hold_for_clear`], whose
-    /// `.run` it takes first once the undo holding it ends, [`RETRY_FOR`] counting from then.
-    fn retry(&self, op: impl Fn(&mut UndoStack) + Send + 'static, running: Running) {
+    /// The edit `op` tried again on a thread of its own until it lands or [`RETRY_FOR`] runs out,
+    /// then `gone`, holding `running` throughout: a put-back's undo, or a clear's
+    /// [`hold_for_clear`], whose `.run` it takes first once the undo holding it ends,
+    /// [`RETRY_FOR`] counting from then.
+    fn retry(
+        &self,
+        (op, gone): (
+            impl Fn(&SharedUndo) -> io::Result<()> + Send + 'static,
+            impl FnOnce() + Send + 'static,
+        ),
+        running: Running,
+    ) {
         let Some(file) = self.file.clone() else {
             return;
         };
         let retry_for = self.retry_for;
+        let store = self.clone();
         let spawned = std::thread::Builder::new()
             .name("undo history".into())
             .spawn(move || {
-                let store = SharedUndo::at(file.clone());
                 let mut since = Instant::now();
                 let mut running = running;
                 let given_up = |since: Instant, e: &io::Error| {
@@ -406,22 +520,25 @@ impl SharedUndo {
                     }
                     late
                 };
-                loop {
+                let landed = loop {
                     std::thread::sleep(PATIENCE);
                     if running.run.is_none() {
                         match hold(&beside(&file, ".run"), None) {
                             Ok(r) => (running.run, since) = (Some(r), Instant::now()),
                             // An undo holds `.run` till it ends, however long it runs.
                             Err(e) if e.kind() == io::ErrorKind::WouldBlock => continue,
-                            Err(e) if given_up(since, &e) => break,
+                            Err(e) if given_up(since, &e) => break false,
                             Err(_) => continue,
                         }
                     }
-                    match store.edit(&op) {
-                        Ok(()) => break,
-                        Err(e) if given_up(since, &e) => break,
+                    match op(&store) {
+                        Ok(()) => break true,
+                        Err(e) if given_up(since, &e) => break false,
                         Err(_) => {}
                     }
+                };
+                if !landed {
+                    gone();
                 }
                 drop(running);
             });
@@ -433,10 +550,10 @@ impl SharedUndo {
 }
 
 impl Seen {
-    /// Reparse `file` when it changed since it was last read. A missing or unreadable file is a
-    /// history that starts over; one that cannot be opened or read is an error, the copy here
-    /// left as it was.
-    fn refresh(&mut self, file: &Path) -> io::Result<()> {
+    /// Reparse `file`, its copies in `kept`, when it changed since it was last read. A missing or
+    /// unreadable file is a history that starts over; one that cannot be opened or read is an
+    /// error, the copy here left as it was.
+    fn refresh(&mut self, file: &Path, kept: Option<&Path>) -> io::Result<()> {
         let f = match File::open(file) {
             Ok(f) => f,
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
@@ -453,7 +570,7 @@ impl Seen {
         }
         let mut data = Vec::new();
         f.take(MAX_SIZE + 1).read_to_end(&mut data)?;
-        self.stack = decode(&data).unwrap_or_else(|| {
+        self.stack = decode(&data, kept).unwrap_or_else(|| {
             log::warn!("reprisefs: undo history {} is unreadable", file.display());
             UndoStack::default()
         });
@@ -535,6 +652,37 @@ fn busy(path: &Path, patience: Option<Duration>) -> bool {
     matches!(hold(path, patience), Err(e) if e.kind() == io::ErrorKind::WouldBlock)
 }
 
+/// Removes a Delete's copy whose entry is gone.
+fn remove_copy(copy: &Path) {
+    match std::fs::remove_file(copy) {
+        Ok(()) => log::info!("reprisefs: removed {}, which no Undo names", copy.display()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => log::warn!("reprisefs: cannot remove {}: {e}", copy.display()),
+    }
+}
+
+/// Removes the copies in `dir` that nothing holds locked, then `dir` once it is empty.
+fn remove_idle_copies(dir: &Path) {
+    let Ok(kids) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for kid in kids.flatten() {
+        if !crate::zipwrite::is_copy_name(&kid.file_name()) {
+            continue;
+        }
+        let path = kid.path();
+        let idle = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+            .open(&path)
+            .is_ok_and(|f| crate::archive::flock(&f, libc::LOCK_EX));
+        if idle {
+            remove_copy(&path);
+        }
+    }
+    let _ = std::fs::remove_dir(dir);
+}
+
 fn save(file: &Path, stack: &mut UndoStack) -> io::Result<Stamp> {
     let new = beside(file, ".new");
     let mut f = OpenOptions::new()
@@ -601,12 +749,13 @@ fn entry_bytes((id, u): &(EntryId, Undoable)) -> Vec<u8> {
     out.0
 }
 
-fn decode(data: &[u8]) -> Option<UndoStack> {
+/// The history [`encode`] wrote, its copies in `kept`.
+fn decode(data: &[u8], kept: Option<&Path>) -> Option<UndoStack> {
     if data.len() as u64 > MAX_SIZE {
         return None;
     }
     let mut fields = data.strip_suffix(b"\0")?.split(|&b| b == 0);
-    let mut i = In(&mut fields);
+    let mut i = In(&mut fields, kept);
     if i.field()? != MAGIC {
         return None;
     }
@@ -667,6 +816,13 @@ impl Out {
         }))
     }
 
+    fn entries(&mut self, e: &Entries) {
+        self.num(e.count);
+        self.num(e.digest);
+        self.num(e.roots.len());
+        e.roots.iter().for_each(|r| self.path(r));
+    }
+
     fn item(&mut self, u: &Undoable) {
         match u {
             Undoable::Move {
@@ -709,15 +865,27 @@ impl Out {
                 self.path(p);
                 self.id(*id);
             }
-            Undoable::InZip { zip, added, made } => {
-                self.field(b"inzip");
-                self.path(zip);
-                self.num(u8::from(*made));
-                self.num(added.count);
-                self.num(added.digest);
-                self.num(added.roots.len());
-                added.roots.iter().for_each(|r| self.path(r));
-            }
+            Undoable::InZip { zip, wrote } => match wrote {
+                ZipUndo::Added { added, made } => {
+                    self.field(b"inzip");
+                    self.path(zip);
+                    self.num(u8::from(*made));
+                    self.entries(added);
+                }
+                ZipUndo::Deleted(kept) => {
+                    self.field(b"outzip");
+                    self.path(zip);
+                    self.field(kept.copy.file_name().unwrap_or_default().as_bytes());
+                    self.id(kept.zip);
+                    self.entries(&kept.entries);
+                }
+                ZipUndo::Renamed { from, now } => {
+                    self.field(b"renzip");
+                    self.path(zip);
+                    self.path(from);
+                    self.entries(now);
+                }
+            },
             Undoable::Batch(items) => {
                 self.field(b"batch");
                 self.num(items.len());
@@ -727,7 +895,8 @@ impl Out {
     }
 }
 
-struct In<'a, 'b>(&'a mut dyn Iterator<Item = &'b [u8]>);
+/// The fields of a history, and the folder of its copies.
+struct In<'a, 'b>(&'a mut dyn Iterator<Item = &'b [u8]>, Option<&'a Path>);
 
 impl<'b> In<'_, 'b> {
     fn field(&mut self) -> Option<&'b [u8]> {
@@ -745,6 +914,12 @@ impl<'b> In<'_, 'b> {
     fn path(&mut self) -> Option<PathBuf> {
         let p = PathBuf::from(OsString::from_vec(self.field()?.to_vec()));
         p.is_absolute().then_some(p)
+    }
+
+    /// A copy's name, in the history's folder of copies.
+    fn copy(&mut self) -> Option<PathBuf> {
+        let name = std::ffi::OsStr::from_bytes(self.field()?);
+        crate::zipwrite::is_copy_name(name).then(|| self.1.map(|dir| dir.join(name)))?
     }
 
     /// A path inside an archive: plain names only.
@@ -770,6 +945,16 @@ impl<'b> In<'_, 'b> {
                 Some(Some((dev.parse().ok()?, ino.parse().ok()?)))
             }
         }
+    }
+
+    fn entries(&mut self) -> Option<Entries> {
+        Some(Entries {
+            count: self.num()?,
+            digest: self.num()?,
+            roots: (0..self.num::<usize>()?)
+                .map(|_| self.inner())
+                .collect::<Option<_>>()?,
+        })
     }
 
     fn landed(&mut self) -> Option<Option<Landed>> {
@@ -819,13 +1004,24 @@ impl<'b> In<'_, 'b> {
             b"new" => Undoable::New(self.path()?, self.id()?),
             b"inzip" => Undoable::InZip {
                 zip: self.path()?,
-                made: self.num::<u8>()? == 1,
-                added: crate::zipwrite::Added {
-                    count: self.num()?,
-                    digest: self.num()?,
-                    roots: (0..self.num::<usize>()?)
-                        .map(|_| self.inner())
-                        .collect::<Option<_>>()?,
+                wrote: ZipUndo::Added {
+                    made: self.num::<u8>()? == 1,
+                    added: self.entries()?,
+                },
+            },
+            b"outzip" => Undoable::InZip {
+                zip: self.path()?,
+                wrote: ZipUndo::Deleted(crate::zipwrite::Kept {
+                    copy: self.copy()?,
+                    zip: self.id()?,
+                    entries: self.entries()?,
+                }),
+            },
+            b"renzip" => Undoable::InZip {
+                zip: self.path()?,
+                wrote: ZipUndo::Renamed {
+                    from: self.inner()?,
+                    now: self.entries()?,
                 },
             },
             b"batch" if depth < MAX_NESTING => Undoable::Batch(
@@ -974,12 +1170,37 @@ mod tests {
                 ),
                 Undoable::InZip {
                     zip: odd.clone(),
-                    added: crate::zipwrite::Added {
-                        roots: vec!["docs/caf\u{e9}.txt".into(), "docs/sub".into()],
-                        count: 7,
-                        digest: u64::MAX,
+                    wrote: ZipUndo::Added {
+                        added: crate::zipwrite::Entries {
+                            roots: vec!["docs/caf\u{e9}.txt".into(), "docs/sub".into()],
+                            count: 7,
+                            digest: u64::MAX,
+                        },
+                        made: true,
                     },
-                    made: true,
+                },
+                Undoable::InZip {
+                    zip: odd.clone(),
+                    wrote: ZipUndo::Deleted(crate::zipwrite::Kept {
+                        entries: crate::zipwrite::Entries {
+                            roots: vec!["docs".into()],
+                            count: 3,
+                            digest: 9,
+                        },
+                        copy: a.kept_dir().unwrap().join(".deleted.0123456789abcdef.zip"),
+                        zip: Some((5, 6)),
+                    }),
+                },
+                Undoable::InZip {
+                    zip: odd.clone(),
+                    wrote: ZipUndo::Renamed {
+                        from: "docs/old name".into(),
+                        now: crate::zipwrite::Entries {
+                            roots: vec!["docs/new name".into()],
+                            count: 1,
+                            digest: 4,
+                        },
+                    },
                 },
             ]),
         ];
@@ -1092,21 +1313,48 @@ mod tests {
             ),
             Undoable::InZip {
                 zip: "/a/z.zip".into(),
-                added: crate::zipwrite::Added {
-                    roots: vec!["n".into()],
-                    count: 1,
-                    digest: 2,
+                wrote: ZipUndo::Added {
+                    added: crate::zipwrite::Entries {
+                        roots: vec!["n".into()],
+                        count: 1,
+                        digest: 2,
+                    },
+                    made: true,
                 },
-                made: true,
             },
             Undoable::InZip {
                 zip: "/a/z.zip".into(),
-                added: crate::zipwrite::Added {
-                    roots: vec!["c".into()],
-                    count: 1,
-                    digest: 2,
+                wrote: ZipUndo::Added {
+                    added: crate::zipwrite::Entries {
+                        roots: vec!["c".into()],
+                        count: 1,
+                        digest: 2,
+                    },
+                    made: false,
                 },
-                made: false,
+            },
+            Undoable::InZip {
+                zip: "/a/z.zip".into(),
+                wrote: ZipUndo::Deleted(crate::zipwrite::Kept {
+                    entries: crate::zipwrite::Entries {
+                        roots: vec!["c".into()],
+                        count: 1,
+                        digest: 2,
+                    },
+                    copy: a.kept_dir().unwrap().join(".deleted.0123456789abcdef.zip"),
+                    zip: None,
+                }),
+            },
+            Undoable::InZip {
+                zip: "/a/z.zip".into(),
+                wrote: ZipUndo::Renamed {
+                    from: "c".into(),
+                    now: crate::zipwrite::Entries {
+                        roots: vec!["d".into()],
+                        count: 1,
+                        digest: 2,
+                    },
+                },
             },
             Undoable::Copied("/a/c".into(), None),
             Undoable::New("/a/n".into(), None),
@@ -1257,7 +1505,7 @@ mod tests {
 
         let data = encode(&mut stack, max);
         assert!(data.len() as u64 <= max, "{} bytes", data.len());
-        let read = decode(&data).expect("readable");
+        let read = decode(&data, None).expect("readable");
         assert_eq!(paths(&read), ["/new"].map(PathBuf::from));
         assert_eq!(
             paths(&stack),
@@ -1364,5 +1612,184 @@ mod tests {
         drop(running);
         b.clone().settle();
         assert_eq!(a.label(), None, "the clear landed");
+    }
+
+    /// A Delete in the zip `zip` of `a.txt`, its copy `n` made in `undo`'s folder.
+    fn deleted_in(undo: &SharedUndo, zip: &Path, n: u8) -> (Undoable, PathBuf) {
+        let dir = undo.kept_dir().unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        let copy = dir.join(format!(".deleted.{n:016x}.zip"));
+        std::fs::write(&copy, "copy").unwrap();
+        let kept = crate::zipwrite::Kept {
+            entries: Entries {
+                roots: vec!["a.txt".into()],
+                count: 1,
+                digest: 1,
+            },
+            copy: copy.clone(),
+            zip: None,
+        };
+        let u = Undoable::InZip {
+            zip: zip.to_path_buf(),
+            wrote: ZipUndo::Deleted(kept),
+        };
+        (u, copy)
+    }
+
+    #[test]
+    fn a_copy_goes_when_a_clear_or_the_cap_drops_its_entry_and_with_nothing_else() {
+        let (t, a, b) = two_windows();
+        let zip = t.path().join("a.zip");
+        let (u, first) = deleted_in(&a, &zip, 1);
+        a.push(u);
+        b.push(copied("/x"));
+        b.retain_non_trash();
+        assert!(
+            first.exists(),
+            "an edit that keeps the entry keeps the copy"
+        );
+        b.clear();
+        assert!(!first.exists(), "a clear removes the copy");
+
+        let (u, oldest) = deleted_in(&a, &zip, 2);
+        a.push(u);
+        for n in 0..CAP - 1 {
+            b.push(copied(&format!("/{n}")));
+        }
+        assert!(oldest.exists());
+        b.push(copied("/last"));
+        assert!(!oldest.exists(), "the cap removes the copy with its entry");
+    }
+
+    #[test]
+    fn an_undo_of_a_delete_that_may_land_later_keeps_its_entry_and_copy_and_says_where() {
+        let (t, a, b) = two_windows();
+        let (u, copy) = deleted_in(&a, &t.path().join("a.zip"), 1);
+        a.push(u);
+        let (undo, running) = a.take().unwrap();
+        assert!(copy.exists(), "a take hands the copy to the undo");
+        let kept = super::super::CopyKept::new("'a.txt' cannot go back.", &copy);
+        let error = io::Error::other(kept);
+        let said = format!(
+            "'a.txt' cannot go back. You can try Undo again; what was deleted stays in {} while \
+             Undo can reach it, until you log off at the latest.",
+            copy.display()
+        );
+        assert_eq!(error.to_string(), said);
+        assert!(a.put_back(undo, running, 0, Some(&error)).is_some());
+        assert_eq!(
+            b.label(),
+            Some("Undo Delete"),
+            "the entry stays to try again"
+        );
+        assert!(copy.exists());
+
+        let (undo, running) = a.take().unwrap();
+        b.clear();
+        assert_eq!(a.put_back(undo, running, 0, Some(&error)), None);
+        assert!(
+            !copy.exists(),
+            "an entry a clear left no room for takes its copy with it"
+        );
+    }
+
+    #[test]
+    fn a_new_session_removes_every_copy_of_its_own_history_but_one_held() {
+        let (t, a, _) = two_windows();
+        let zip = t.path().join("a.zip");
+        let (u, named) = deleted_in(&a, &zip, 1);
+        a.push(u);
+        let (_, held) = deleted_in(&a, &zip, 2);
+        let other = a.kept_dir().unwrap().join("notes.zip");
+        std::fs::write(&other, "").unwrap();
+        let elsewhere = SharedUndo::at(t.path().join("other-undo"));
+        let (_, theirs) = deleted_in(&elsewhere, &zip, 3);
+        let lock = File::open(&held).unwrap();
+        assert!(crate::archive::flock(&lock, libc::LOCK_SH));
+        a.forget();
+        assert!(!named.exists(), "the copies go with the history");
+        assert!(held.exists(), "a copy an undo holds stays");
+        assert!(other.exists() && theirs.exists(), "nothing else goes");
+    }
+
+    #[test]
+    fn a_history_reads_a_copy_only_by_its_name_in_its_own_folder() {
+        let (t, a, b) = two_windows();
+        let (u, copy) = deleted_in(&a, &t.path().join("a.zip"), 1);
+        a.push(u);
+        let kept = |s: &SharedUndo| {
+            s.top(|_, u| match u {
+                Undoable::InZip {
+                    wrote: ZipUndo::Deleted(k),
+                    ..
+                } => k.copy.clone(),
+                u => panic!("a Delete in a zip: {u:?}"),
+            })
+        };
+        assert_eq!(kept(&b), Some(copy.clone()));
+        let file = t.path().join("reprise-undo");
+        let data = std::fs::read(&file).unwrap();
+        let name = copy.file_name().unwrap().as_bytes();
+        let at = (data.windows(name.len())).position(|w| w == name).unwrap();
+        let mut forged = data[..at].to_vec();
+        forged.extend_from_slice(b"../../etc/passwd");
+        forged.extend_from_slice(&data[at + name.len()..]);
+        std::fs::write(&file, forged).unwrap();
+        assert_eq!(
+            kept(&b),
+            None,
+            "a history naming any other file is unreadable"
+        );
+    }
+
+    #[test]
+    fn a_write_recorded_in_the_same_zip_explains_its_new_file_to_the_deletes_below() {
+        let (t, a, b) = two_windows();
+        let (zip, other) = (t.path().join("a.zip"), t.path().join("b.zip"));
+        let zip_of = |s: &SharedUndo| {
+            s.read(|s| {
+                (s.entries.iter())
+                    .filter_map(|(_, u)| match u {
+                        Undoable::InZip {
+                            wrote: ZipUndo::Deleted(k),
+                            ..
+                        } => Some(k.zip),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+            })
+        };
+        let with_id = |u: Undoable| match u {
+            Undoable::InZip {
+                zip,
+                wrote: ZipUndo::Deleted(mut k),
+            } => {
+                k.zip = Some((1, 2));
+                Undoable::InZip {
+                    zip,
+                    wrote: ZipUndo::Deleted(k),
+                }
+            }
+            u => u,
+        };
+        a.push(with_id(deleted_in(&a, &zip, 1).0));
+        a.push(Undoable::InZip {
+            zip: other,
+            wrote: ZipUndo::Renamed {
+                from: "x".into(),
+                now: Entries {
+                    roots: vec!["y".into()],
+                    count: 1,
+                    digest: 1,
+                },
+            },
+        });
+        assert_eq!(
+            zip_of(&b),
+            [Some((1, 2))],
+            "a write elsewhere explains nothing"
+        );
+        a.push(with_id(deleted_in(&a, &zip, 2).0));
+        assert_eq!(zip_of(&b), [None, Some((1, 2))]);
     }
 }

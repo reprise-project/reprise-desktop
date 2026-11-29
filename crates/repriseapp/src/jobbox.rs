@@ -169,7 +169,7 @@ impl JobBox {
             match ev {
                 ArchiveEvent::Landed { .. } => r.landed = true,
                 ArchiveEvent::Failed { text, .. } => r.failed = Some(text),
-                ArchiveEvent::Locked { .. } => {}
+                ArchiveEvent::Locked { .. } | ArchiveEvent::Unkept { .. } => {}
                 ArchiveEvent::Finished => finished = true,
             }
         }

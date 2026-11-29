@@ -134,11 +134,15 @@ impl Explorer {
                 );
             }
         }
-        if self.place.read_only() {
+        let in_zip = self.zip_view().is_some();
+        if self.place.read_only() && !in_zip {
             return Reply::none();
         }
         if self.sv.selection.len() > 1 {
-            return self.begin_batch_rename();
+            return match in_zip {
+                true => Reply::none(),
+                false => self.begin_batch_rename(),
+            };
         }
         let Some(i) = self.sv.selection.single() else {
             return Reply::none();
@@ -244,6 +248,12 @@ impl Explorer {
         match verdict(&it.name, &text, &existing) {
             Verdict::Cancel => Reply::none(),
             Verdict::Refuse(text) => self.message_box(&tr!("rename-to-rename"), text, ctx),
+            Verdict::Rename(name) if self.zip_view().is_some() => {
+                match self.place.archive_entry(&it.path) {
+                    Some((_, from)) => self.rename_in_zip(from, name, ctx),
+                    None => Reply::none(),
+                }
+            }
             Verdict::Rename(name) => {
                 let to = match it.path.parent() {
                     Some(dir) => dir.join(&name),

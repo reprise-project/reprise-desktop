@@ -3886,7 +3886,9 @@ pub(crate) mod tests {
             .filter_map(|ev| match ev {
                 ArchiveEvent::Landed { into, .. } => Some(into),
                 ArchiveEvent::Failed { text, .. } => panic!("{text}"),
-                ArchiveEvent::Locked { .. } | ArchiveEvent::Finished => None,
+                ArchiveEvent::Locked { .. }
+                | ArchiveEvent::Unkept { .. }
+                | ArchiveEvent::Finished => None,
             })
             .collect();
         let [top, docs] = &landed[..] else {

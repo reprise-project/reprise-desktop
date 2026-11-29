@@ -40,8 +40,12 @@ pub(crate) struct Extracting {
     sources: Vec<PathBuf>,
     /// The archive the window's own password was handed for, unasked.
     silent: Option<usize>,
-    /// A password job's change, which titles its error box.
-    rekey: Option<Rekey>,
+    /// The title of a password job's, or a Delete's or Rename's in a zip, error box.
+    title: Option<String>,
+    /// A Delete in a zip that Undo was to take back: its zip and entries, asked again to delete
+    /// for good once it ends having deleted nothing ([`ArchiveEvent::Unkept`]).
+    deleting: Option<(PathBuf, Vec<PathBuf>)>,
+    unkept: Option<reprisefs::zipwrite::NoUndo>,
 }
 
 /// The copies a compressed folder's Copy put on the clipboard. Replacing them lets go of them;
@@ -94,6 +98,18 @@ pub(crate) enum Batch {
         zip: PathBuf,
         under: PathBuf,
         made: reprisefs::zipwrite::Made,
+    },
+    /// Delete on the entries `roots` of a zip, for good when its Confirm box said so.
+    DeleteInZip {
+        zip: PathBuf,
+        roots: Vec<PathBuf>,
+        for_good: bool,
+    },
+    /// Rename of the entry `from` of a zip to `name` in its folder.
+    RenameInZip {
+        zip: PathBuf,
+        from: PathBuf,
+        name: std::ffi::OsString,
     },
     /// Add a Password..., Remove Password... or Change Password... on a zip.
     Password {
@@ -348,8 +364,18 @@ impl Explorer {
             Batch::CopyOut { then, scratch, .. } => (Some(then.clone()), Some(scratch.clone())),
             _ => (None, None),
         };
-        let rekey = match &batch {
-            Batch::Password { password, .. } => Some(password.rekey()),
+        let title = match &batch {
+            Batch::Password { password, .. } => Some(crate::zipkey::rekey_title(password.rekey())),
+            Batch::DeleteInZip { .. } => Some(crate::fileops::delete_title()),
+            Batch::RenameInZip { .. } => Some(tr!("rename-to-rename")),
+            _ => None,
+        };
+        let deleting = match &batch {
+            Batch::DeleteInZip {
+                zip,
+                roots,
+                for_good: false,
+            } => Some((zip.clone(), roots.clone())),
             _ => None,
         };
         let sources = match &batch {
@@ -409,6 +435,29 @@ impl Explorer {
                 let job = ArchiveJob::password(zip, password, wake);
                 (job, Kind::Password(lock), from, to)
             }
+            Batch::DeleteInZip {
+                zip,
+                roots,
+                for_good,
+            } => {
+                use reprisefs::zipwrite::Keep;
+                let (from, to) = (name(zip.parent()), name(Some(&zip)));
+                let keep = match for_good {
+                    true => Keep::ForGood,
+                    false => Keep::Copy(self.undos.clone()),
+                };
+                let job = ArchiveJob::delete_in_zip(zip, roots, keep, wake);
+                (job, Kind::Compress, from, to)
+            }
+            Batch::RenameInZip {
+                zip,
+                from: entry,
+                name: to_name,
+            } => {
+                let (from, to) = (name(zip.parent()), name(Some(&zip)));
+                let job = ArchiveJob::rename_in_zip(zip, entry, to_name, wake);
+                (job, Kind::Compress, from, to)
+            }
             Batch::MakeInZip { zip, under, made } => {
                 let (from, to) = (name(zip.parent()), name(Some(&zip)));
                 (
@@ -431,7 +480,9 @@ impl Explorer {
             scratch,
             sources,
             silent: None,
-            rekey,
+            title,
+            deleting,
+            unkept: None,
         });
     }
 
@@ -461,6 +512,7 @@ impl Explorer {
                     }
                 }
                 ArchiveEvent::Failed { text, .. } => ask = Some(text),
+                ArchiveEvent::Unkept { no_undo } => ex.unkept = Some(no_undo),
                 ArchiveEvent::Locked { index, ask } => locked = Some((index, ask)),
                 ArchiveEvent::Finished => finished = true,
             }
@@ -500,8 +552,8 @@ impl Explorer {
             ));
         }
         let failed = ask.map(|text| match (zipping, copying) {
-            (true, _) => match ex.rekey {
-                Some(rekey) => (crate::zipkey::rekey_title(rekey), text),
+            (true, _) => match &ex.title {
+                Some(title) => (title.clone(), text),
                 None => (compress::failure_title(), text),
             },
             (_, true) => {
@@ -578,7 +630,13 @@ impl Explorer {
             Some(dir) => reply.and(self.go(Place::from_path(&dir), ctx)),
             None => reply,
         };
-        Some(match boxed {
+        let asked = match (ex.deleting, ex.unkept) {
+            (Some(deleting), Some(no_undo)) => {
+                Some(self.ask_delete_for_good(deleting, &no_undo, ctx))
+            }
+            _ => None,
+        };
+        Some(match boxed.or(asked) {
             Some(b) => reply.and(b),
             None => reply,
         })

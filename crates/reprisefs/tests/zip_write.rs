@@ -115,7 +115,9 @@ fn wait(job: &mut ArchiveJob) -> Vec<ArchiveEvent> {
 
 /// A save of `bytes` over `inner` of `zip` on its job: the error box's text when it failed.
 fn update(zip: &Path, inner: &str, bytes: &[u8]) -> Result<(), String> {
-    let mut job = ArchiveJob::update_entry(zip.into(), inner.into(), bytes.to_vec(), None, || {});
+    let undo = reprisefs::undo::SharedUndo::default();
+    let mut job =
+        ArchiveJob::update_entry(zip.into(), inner.into(), bytes.to_vec(), None, undo, || {});
     match wait(&mut job).as_slice() {
         [ArchiveEvent::Landed { .. }, ArchiveEvent::Finished] => Ok(()),
         [ArchiveEvent::Failed { text, .. }, ArchiveEvent::Finished] => Err(text.clone()),

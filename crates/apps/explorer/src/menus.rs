@@ -57,7 +57,7 @@ pub struct MenuState {
     /// The selection is archives: the item menu's Extract to row names this folder.
     pub extract: Option<String>,
     /// The place is a compressed folder: the item menu holds only Open, Copy, Extract and
-    /// Extract All.
+    /// Extract All, and Delete and Rename with `into_zip`.
     pub archive: bool,
     /// The compressed folder's own folder is known and takes writes: its item menu's Extract puts
     /// the selection there.
@@ -73,7 +73,8 @@ pub struct MenuState {
     /// The selection is one zip that takes writes, and whether it has a password: its menu has
     /// Add a Password..., or Remove Password... and Change Password...
     pub zip_password: Option<bool>,
-    /// The compressed folder shown is a zip that takes files: Paste and New put them into it.
+    /// The compressed folder shown is a zip that takes files: Paste and New put them into it,
+    /// and Delete and Rename change its entries.
     pub into_zip: bool,
     /// The selection is one drive whose label Rename sets.
     pub relabel: bool,
@@ -489,6 +490,7 @@ pub(crate) fn bar_menus(state: &MenuState) -> Vec<(String, Menu)> {
     let sel = state.selection > 0;
     let files = state.selection > state.shell_rows;
     let writable = files && !state.read_only;
+    let changes = writable || files && state.into_zip;
 
     let mut file = Menu::default();
     match state.bin {
@@ -514,14 +516,14 @@ pub(crate) fn bar_menus(state: &MenuState) -> Vec<(String, Menu)> {
     // An item in the Recycle Bin can only be deleted for good.
     let (delete, erase) = match state.bin {
         Some(_) => (sel, true),
-        None => (writable, false),
+        None => (changes, false),
     };
     file.row(
         row(tr!("menu-bar-delete"), delete),
         Command::Delete { erase },
     );
     file.row(
-        row(tr!("menu-bar-rename"), writable || state.relabel),
+        row(tr!("menu-bar-rename"), changes || state.relabel),
         Command::Rename,
     );
     // With nothing selected, Properties is the place's own sheet, which
@@ -699,6 +701,7 @@ pub fn organize_menu(state: &MenuState, glyph: Glyphs) -> Menu {
     let sel = state.selection > 0;
     let files = state.selection > state.shell_rows;
     let writable = files && !state.read_only;
+    let changes = writable || files && state.into_zip;
     let copyable = files && state.bin.is_none();
     let pasteable = state.pasteable();
     let worn = |item: MenuItem, g: CmdGlyph| with_icon(item, glyph(g));
@@ -742,14 +745,14 @@ pub fn organize_menu(state: &MenuState, glyph: Glyphs) -> Menu {
     m.sep();
     let (delete, erase) = match state.bin {
         Some(_) => (sel, true),
-        None => (writable, false),
+        None => (changes, false),
     };
     m.row(
         worn(row(tr!("menu-bar-delete"), delete), CmdGlyph::Delete),
         Command::Delete { erase },
     );
     m.row(
-        row(tr!("menu-bar-rename"), writable || state.relabel),
+        row(tr!("menu-bar-rename"), changes || state.relabel),
         Command::Rename,
     );
     m.row(
@@ -827,7 +830,7 @@ pub fn item_menu(
         return bin_item_menu();
     }
     if state.archive {
-        return archive_item_menu(state.extract_entries);
+        return archive_item_menu(state.extract_entries, state.into_zip);
     }
     let writable = !state.read_only;
     let mut m = Menu::default();
@@ -990,8 +993,8 @@ pub fn shell_row_menu(place: &Place) -> Menu {
 
 /// An entry of a compressed folder opens (a file as a read-only copy) or copies out, the
 /// selection extracts beside the archive (greyed unless `extracts`), or the whole archive
-/// extracts.
-fn archive_item_menu(extracts: bool) -> Menu {
+/// extracts; in a zip that takes files (`writes`) it is also deleted or renamed.
+fn archive_item_menu(extracts: bool, writes: bool) -> Menu {
     let mut m = Menu::default();
     m.row(bold(tr!("menu-item-open"), true), Command::Open);
     m.sep();
@@ -1002,6 +1005,14 @@ fn archive_item_menu(extracts: bool) -> Menu {
         Command::ExtractEntries,
     );
     m.row(row(tr!("menu-item-extract-all"), true), Command::ExtractAll);
+    if writes {
+        m.sep();
+        m.row(
+            row(tr!("menu-item-delete"), true),
+            Command::Delete { erase: false },
+        );
+        m.row(row(tr!("menu-item-rename"), true), Command::Rename);
+    }
     m
 }
 
