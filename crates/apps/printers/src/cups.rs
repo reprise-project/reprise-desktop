@@ -149,7 +149,9 @@ impl Client {
     /// Send `req` to `resource` and read the answer, whatever its IPP status.
     fn send(&self, resource: &str, req: Request) -> Result<Response> {
         let req = req.op_attr("requesting-user-name", Value::name(&self.user));
-        let reply = http::post(&self.server, resource, &req.encode(), &self.user)?;
+        let head = req.encode_head();
+        let parts: [&[u8]; 2] = [&head, &req.data];
+        let reply = http::post_parts(&self.server, resource, &parts, &self.user, http::TIMEOUT)?;
         ipp::parse(&reply.body)
             .map_err(|e| Error::Refused(tr!("cups-unreadable-reply", why = e.0.to_string())))
     }
@@ -202,4 +204,4 @@ fn job_uri(id: i32) -> String {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
