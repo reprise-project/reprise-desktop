@@ -663,6 +663,39 @@ impl Folder {
         Outcome::Redraw
     }
 
+    /// Lights the printer row under (`x`, `y`) as a drop target, or none; true when that changed.
+    pub fn drop_target(&mut self, at: Option<(i32, i32)>, ctx: &Ctx) -> bool {
+        let row = at.and_then(|(x, y)| {
+            let (_, r) = self.layout(ctx);
+            let lay = self.list.layout(r, ctx);
+            match self.list.view.hit(&lay, x, y) {
+                listview::Hit::Row(i) if i < self.names.len() => Some(i),
+                _ => None,
+            }
+        });
+        std::mem::replace(&mut self.list.view.drop_row, row) != row
+    }
+
+    pub fn drop_printer(&self) -> Option<&str> {
+        self.list
+            .view
+            .drop_row
+            .and_then(|i| self.names.get(i))
+            .map(String::as_str)
+    }
+
+    /// A point inside printer `name`'s row.
+    #[cfg(test)]
+    pub fn row_point(&self, name: &str, ctx: &Ctx) -> Option<(i32, i32)> {
+        let i = self.names.iter().position(|n| n == name)?;
+        let (_, r) = self.layout(ctx);
+        let lay = self.list.layout(r, ctx);
+        Some((
+            lay.body.x + 20,
+            lay.body.y + lay.row_h() / 2 + i as i32 * lay.row_h(),
+        ))
+    }
+
     pub fn editing(&self) -> bool {
         self.list.view.edit.is_some()
     }

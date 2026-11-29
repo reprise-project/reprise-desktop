@@ -1142,3 +1142,61 @@ fn a_job_that_finished_or_went_before_its_move_is_left_and_the_rest_move() {
         );
     }
 }
+
+#[test]
+fn a_dropped_file_prints_under_its_name_with_its_bytes_and_cupsd_picking_the_type() {
+    let dir = std::env::temp_dir().join(format!("reprise-print-file-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("Report.txt");
+    std::fs::write(&path, b"three\nlines\nhere\n").unwrap();
+    let cupsd = FakeCupsd::start(|_| ok());
+    let r = print_file(&cupsd.client(), "Laser", &path);
+    let sent = cupsd.sent(PRINT_JOB);
+    let op = sent.first(OPERATION).expect("operation attributes");
+    let read = document(&path);
+    std::fs::remove_dir_all(&dir).ok();
+    assert_eq!(r, Ok(0));
+    assert_eq!(op.str("job-name"), Some("Report.txt"));
+    assert_eq!(op.str("document-format"), Some("application/octet-stream"));
+    assert_eq!(read.as_deref(), Ok(&b"three\nlines\nhere\n"[..]));
+}
+
+/// A FIFO named `name` in a fresh folder under the temp dir, and that folder.
+pub(crate) fn fifo(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = std::env::temp_dir().join(format!("reprise-fifo-{}-{name}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(name);
+    let c = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+    // SAFETY: `c` is a NUL-terminated path that lives across the call.
+    assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0, "mkfifo");
+    (dir, path)
+}
+
+#[test]
+fn a_fifo_or_a_device_is_refused_without_waiting_for_a_writer() {
+    let cupsd = FakeCupsd::start(|_| ok());
+    let (dir, pipe) = fifo("pipe");
+    let fifo = print_file(&cupsd.client(), "Laser", &pipe);
+    std::fs::remove_dir_all(&dir).ok();
+    let device = print_file(&cupsd.client(), "Laser", std::path::Path::new("/dev/zero"));
+    let not_file =
+        |r: &Result<i32>| matches!(r, Err(Error::Refused(m)) if m.contains("not a regular file"));
+    assert!(not_file(&fifo), "{fifo:?}");
+    assert!(not_file(&device), "{device:?}");
+    assert!(cupsd.requests().is_empty(), "cupsd is never asked");
+}
+
+#[test]
+fn a_folder_or_a_missing_file_is_refused_before_anything_is_sent() {
+    let cupsd = FakeCupsd::start(|_| ok());
+    let folder = print_file(&cupsd.client(), "Laser", &std::env::temp_dir());
+    let missing = print_file(
+        &cupsd.client(),
+        "Laser",
+        std::path::Path::new("/nonexistent/Report.txt"),
+    );
+    assert!(matches!(folder, Err(Error::Refused(_))), "{folder:?}");
+    assert!(matches!(missing, Err(Error::Refused(_))), "{missing:?}");
+    assert!(cupsd.requests().is_empty(), "cupsd is never asked");
+}

@@ -1,0 +1,225 @@
+//! Files dropped on a printer row print there. A folder, a FIFO or a device among them is refused
+//! with a box and nothing is sent; a drag that leaves or is cancelled sends nothing.
+
+use std::path::PathBuf;
+
+use repriseapp::{Accept, Actions, App, Ctx, DragAction, DropKind, Dropped, Event, Reply};
+use reprisekit::tr;
+
+use crate::PrintersApp;
+use crate::worker::Cmd;
+
+/// The drag answer over a printer row: a copy, `Ask` answered as one.
+fn accept() -> Accept {
+    Accept {
+        kind: DropKind::Files,
+        actions: Actions {
+            copy: true,
+            move_: false,
+            ask: true,
+        },
+        preferred: Some(DragAction::Copy),
+    }
+}
+
+impl PrintersApp {
+    /// A drag event on the main window; None for any other event.
+    pub(crate) fn drag_event(&mut self, ev: &Event, ctx: &Ctx) -> Option<Reply> {
+        let reply = match *ev {
+            Event::DragEnter { x, y, offered, .. } => {
+                let modal = self.children().iter().any(|c| c.modal);
+                self.drag_files = offered.files && !offered.link && !modal;
+                self.drag_to(Some((x, y)), ctx)
+            }
+            Event::DragMotion { x, y, .. } => self.drag_to(Some((x, y)), ctx),
+            Event::DragLeave => self.drag_to(None, ctx),
+            Event::DragDrop {
+                x,
+                y,
+                ref data,
+                action,
+                ..
+            } => {
+                self.folder.drop_target(Some((x, y)), ctx);
+                let printer = self.folder.drop_printer().map(str::to_owned);
+                self.folder.drop_target(None, ctx);
+                let files = self.drag_files;
+                self.drag_files = false;
+                match (printer, data) {
+                    (Some(p), Dropped::Files(paths)) if files => {
+                        let mut reply = self.print_dropped(p, paths);
+                        if action == DragAction::Ask {
+                            reply.answer_drop = Some(Some(DragAction::Copy));
+                        }
+                        reply
+                    }
+                    _ => Reply::redraw(),
+                }
+            }
+            _ => return None,
+        };
+        Some(reply)
+    }
+
+    fn drag_to(&mut self, at: Option<(i32, i32)>, ctx: &Ctx) -> Reply {
+        let at = at.filter(|_| self.drag_files);
+        let lit = self.folder.drop_target(at, ctx);
+        let accept = self.folder.drop_printer().map(|_| accept());
+        Reply {
+            redraw: lit,
+            ..Reply::drag_accept(accept)
+        }
+    }
+
+    /// Sends one print job per file to `printer`, or none when a folder, a FIFO or a device is
+    /// among `paths`. A path that cannot be read goes on, for the worker's box to name.
+    fn print_dropped(&mut self, printer: String, paths: &[PathBuf]) -> Reply {
+        let refused = paths.iter().find_map(|p| {
+            let meta = std::fs::metadata(p).ok()?;
+            Some((p, crate::cups::not_printable(&meta, p)?))
+        });
+        if let Some((path, why)) = refused {
+            let name = path
+                .file_name()
+                .map_or_else(|| path.to_string_lossy(), |n| n.to_string_lossy())
+                .into_owned();
+            self.notify(None, &tr!("fail-print-file", file = name), why);
+            return Reply::redraw_all();
+        }
+        for path in paths {
+            self.send(Cmd::PrintFile {
+                printer: printer.clone(),
+                path: path.clone(),
+            });
+        }
+        Reply::redraw()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::folder;
+    use crate::tests::{test_ctx, two_printers};
+    use crate::worker;
+    use repriseapp::{MAIN, Offered};
+
+    fn files() -> Offered {
+        Offered {
+            files: true,
+            ..Offered::default()
+        }
+    }
+
+    /// The app with its worker swapped for a channel, and that channel.
+    fn app() -> (PrintersApp, std::sync::mpsc::Receiver<Cmd>, Ctx) {
+        let mut app = two_printers();
+        let (handle, rx) = worker::Handle::channel();
+        app.worker = Some(handle);
+        let mut ctx = test_ctx(folder::CLIENT);
+        app.event(MAIN, Event::Blink, &mut ctx);
+        (app, rx, ctx)
+    }
+
+    fn row_point(app: &PrintersApp, ctx: &Ctx, name: &str) -> (i32, i32) {
+        app.folder
+            .row_point(name, ctx)
+            .expect("the printer has a row")
+    }
+
+    fn enter(app: &mut PrintersApp, ctx: &Ctx, (x, y): (i32, i32)) -> Reply {
+        let ev = Event::DragEnter {
+            x,
+            y,
+            offered: files(),
+            source: Actions::default(),
+            action: None,
+            own: false,
+        };
+        app.drag_event(&ev, ctx).expect("a drag event")
+    }
+
+    fn drop(app: &mut PrintersApp, ctx: &Ctx, (x, y): (i32, i32), paths: Vec<PathBuf>) -> Reply {
+        let ev = Event::DragDrop {
+            x,
+            y,
+            data: Dropped::Files(paths),
+            action: DragAction::Ask,
+            source: Actions::default(),
+        };
+        app.drag_event(&ev, ctx).expect("a drag event")
+    }
+
+    fn sent(rx: &std::sync::mpsc::Receiver<Cmd>) -> Vec<String> {
+        rx.try_iter()
+            .filter_map(|c| match c {
+                Cmd::PrintFile { printer, path } => Some(format!("{printer} {}", path.display())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn files_dropped_on_a_printer_row_print_there_one_job_each() {
+        let (mut app, rx, ctx) = app();
+        let at = row_point(&app, &ctx, "Inkjet");
+        let r = enter(&mut app, &ctx, at);
+        assert!(
+            matches!(r.drag_accept, Some(Some(_))),
+            "a row takes the drag"
+        );
+        assert_eq!(app.folder.drop_printer(), Some("Inkjet"));
+        let r = drop(
+            &mut app,
+            &ctx,
+            at,
+            vec!["/tmp/a.pdf".into(), "/tmp/b.txt".into()],
+        );
+        assert_eq!(r.answer_drop, Some(Some(DragAction::Copy)));
+        assert_eq!(sent(&rx), ["Inkjet /tmp/a.pdf", "Inkjet /tmp/b.txt"]);
+        assert_eq!(app.folder.drop_printer(), None, "the drop row is let go");
+    }
+
+    #[test]
+    fn a_drag_off_the_rows_is_refused_and_a_drag_that_leaves_sends_nothing() {
+        let (mut app, rx, ctx) = app();
+        let (x, _) = row_point(&app, &ctx, "Inkjet");
+        let r = enter(&mut app, &ctx, (x, folder::CLIENT.1 - 4));
+        assert!(
+            matches!(r.drag_accept, Some(None)),
+            "below the rows nothing takes it"
+        );
+        let laser = row_point(&app, &ctx, "Laser");
+        enter(&mut app, &ctx, laser);
+        app.drag_event(&Event::DragLeave, &ctx);
+        assert_eq!(app.folder.drop_printer(), None);
+        let below = (x, folder::CLIENT.1 - 4);
+        drop(&mut app, &ctx, below, vec!["/tmp/a.pdf".into()]);
+        assert!(sent(&rx).is_empty(), "nothing is queued");
+    }
+
+    #[test]
+    fn a_fifo_among_the_files_is_refused_with_a_box_and_nothing_prints() {
+        let (mut app, rx, ctx) = app();
+        let at = row_point(&app, &ctx, "Laser");
+        enter(&mut app, &ctx, at);
+        let (dir, pipe) = crate::cups::tests::fifo("drop");
+        drop(&mut app, &ctx, at, vec!["/tmp/a.pdf".into(), pipe]);
+        std::fs::remove_dir_all(&dir).ok();
+        assert!(sent(&rx).is_empty(), "nothing is queued");
+        let boxes = app.children().into_iter().filter(|c| c.modal).count();
+        assert_eq!(boxes, 1, "one box says a pipe cannot print");
+    }
+
+    #[test]
+    fn a_folder_among_the_files_is_refused_with_a_box_and_nothing_prints() {
+        let (mut app, rx, ctx) = app();
+        let at = row_point(&app, &ctx, "Laser");
+        enter(&mut app, &ctx, at);
+        let dir = std::env::temp_dir();
+        drop(&mut app, &ctx, at, vec!["/tmp/a.pdf".into(), dir.clone()]);
+        assert!(sent(&rx).is_empty(), "nothing is queued");
+        let boxes = app.children().into_iter().filter(|c| c.modal).count();
+        assert_eq!(boxes, 1, "one box says a folder cannot print");
+    }
+}

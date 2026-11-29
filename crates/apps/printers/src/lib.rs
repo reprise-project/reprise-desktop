@@ -12,6 +12,7 @@ reprisekit::strings!("printers");
 mod addwiz;
 mod avahi;
 mod cups;
+mod drop;
 mod folder;
 use repriseapp::print::{http, ipp};
 mod lpwatch;
@@ -111,6 +112,8 @@ struct PrintersApp {
     text: Option<Rc<TextRenderer>>,
     /// `Ctx::forms` at the last event, for `children` and `initial_size`, which have no `Ctx`.
     forms: Theme,
+    /// The drag over the main window carries files and no box covers it.
+    drag_files: bool,
 }
 
 impl PrintersApp {
@@ -649,6 +652,9 @@ impl PrintersApp {
                 let reply = self.main_event_list(ev, ctx);
                 return Reply::redraw().and(reply);
             }
+        }
+        if let Some(reply) = self.drag_event(&ev, ctx) {
+            return reply;
         }
         if let Event::Pasted(text) = &ev {
             let out = self.folder.paste(text, &self.snapshot);
@@ -1373,7 +1379,7 @@ mod tests {
         assert_eq!(activate, Some((queue, handoff)));
     }
 
-    fn two_printers() -> PrintersApp {
+    pub(crate) fn two_printers() -> PrintersApp {
         let printer = |name: &str| cups::Printer {
             name: name.into(),
             ..Default::default()

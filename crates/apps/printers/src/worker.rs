@@ -49,6 +49,11 @@ pub enum Cmd {
         change: Change,
     },
     TestPage(String),
+    /// Print a file dropped on `printer`.
+    PrintFile {
+        printer: String,
+        path: std::path::PathBuf,
+    },
     Job {
         id: i32,
         op: JobOp,
@@ -201,6 +206,13 @@ fn title(cmd: &Cmd) -> String {
         Cmd::Rename { .. } => tr!("fail-rename"),
         Cmd::Modify { .. } => tr!("fail-modify"),
         Cmd::TestPage(_) => tr!("fail-test-page"),
+        Cmd::PrintFile { path, .. } => tr!(
+            "fail-print-file",
+            file = path
+                .file_name()
+                .map_or_else(|| path.to_string_lossy(), |n| n.to_string_lossy())
+                .into_owned()
+        ),
         Cmd::Job {
             op: JobOp::Cancel | JobOp::Remove,
             ..
@@ -390,6 +402,7 @@ impl State {
             Cmd::TestPage(p) => cups::test_page(c, p).map(|_| {
                 self.poster.post(Msg::TestPage(p.clone()));
             }),
+            Cmd::PrintFile { printer, path } => cups::print_file(c, printer, path).map(|_| ()),
             Cmd::Job { id, op } => cups::job_op(c, *id, *op),
             Cmd::Options(p) => {
                 let r = cups::options(c, p);
@@ -463,7 +476,9 @@ fn failed(cmd: &Cmd, about: Option<&str>, e: &cups::Error) -> Option<Msg> {
 /// admin group's refusal of printer changes that [`cups::Error::text`] words.
 fn body(cmd: &Cmd, e: &cups::Error) -> String {
     match (cmd, e) {
-        (Cmd::TestPage(_), cups::Error::Denied) => tr!("cups-print-denied"),
+        (Cmd::TestPage(_) | Cmd::PrintFile { .. }, cups::Error::Denied) => {
+            tr!("cups-print-denied")
+        }
         (Cmd::Job { .. }, cups::Error::NeedsHelper) => {
             tr!("cups-needs-helper", denied = tr!("cups-job-denied"))
         }
@@ -480,6 +495,7 @@ fn printer<'a>(cmd: &'a Cmd, last: Option<&'a Snapshot>) -> Option<&'a str> {
         | Cmd::SetDefault(p)
         | Cmd::Delete(p)
         | Cmd::TestPage(p)
+        | Cmd::PrintFile { printer: p, .. }
         | Cmd::Rename { old: p, .. }
         | Cmd::Modify { printer: p, .. } => Some(p),
         Cmd::Job { id, .. } => last?.jobs.iter().find(|j| j.id == *id).map(|j| &*j.printer),
@@ -765,6 +781,25 @@ mod tests {
             body,
             "You are not allowed to print on this printer. An administrator decides who may print on it."
         );
+    }
+
+    #[test]
+    fn a_dropped_file_cupsd_refuses_names_the_file_and_is_told_as_a_print_refusal() {
+        let print = Cmd::PrintFile {
+            printer: "Office".into(),
+            path: "/home/ann/Report.pdf".into(),
+        };
+        let Some(Msg::Failed {
+            title,
+            body,
+            printer,
+        }) = failed(&print, printer(&print, None), &cups::Error::Denied)
+        else {
+            panic!("a refused print is told");
+        };
+        assert_eq!(title, "Could not print Report.pdf");
+        assert_eq!(body, tr!("cups-print-denied"));
+        assert_eq!(printer.as_deref(), Some("Office"));
     }
 
     #[test]
