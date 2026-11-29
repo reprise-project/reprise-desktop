@@ -1015,6 +1015,56 @@ fn icon_menu_has_its_rows_with_open_bold() {
 }
 
 #[test]
+fn paste_on_an_icon_greys_when_the_clipboard_holds_nothing_it_takes() {
+    let paste = |m: IconMenu| {
+        let (items, commands) = icon_menu(m);
+        let at = commands
+            .iter()
+            .position(|c| {
+                matches!(
+                    c,
+                    Some(DesktopCommand::PasteInto | DesktopCommand::PasteOpen)
+                )
+            })
+            .expect("a Paste row");
+        matches!(&items[at], MenuItem::Entry { label, enabled, .. } if label == "Paste" && *enabled)
+    };
+    let folder = |paste| IconMenu {
+        is_dir: true,
+        paste,
+        ..Default::default()
+    };
+    let zip = |paste| IconMenu {
+        zip: Some(true),
+        paste,
+        ..Default::default()
+    };
+    let launcher = |paste| IconMenu {
+        launcher: true,
+        paste,
+        ..Default::default()
+    };
+    for (what, m, live) in [
+        ("folder", folder(Pastable::Nothing), false),
+        ("folder", folder(Pastable::Picture), true),
+        ("folder", folder(Pastable::Files), true),
+        ("zip", zip(Pastable::Nothing), false),
+        ("zip", zip(Pastable::Picture), false),
+        ("zip", zip(Pastable::Files), true),
+        ("launcher", launcher(Pastable::Nothing), false),
+        ("launcher", launcher(Pastable::Picture), false),
+        ("launcher", launcher(Pastable::Files), true),
+    ] {
+        let clip = format!("{:?}", m.paste);
+        assert_eq!(
+            paste(m),
+            live,
+            "a {what}'s Paste with {clip} on the clipboard"
+        );
+    }
+}
+
+#[test]
 fn a_folder_offers_paste_and_a_launcher_a_greyed_run_as() {
     use DesktopCommand::*;
     let label = |items: &[MenuItem], i: usize| match &items[i] {
@@ -1026,6 +1076,7 @@ fn a_folder_offers_paste_and_a_launcher_a_greyed_run_as() {
         let (items, commands) = icon_menu(IconMenu {
             is_dir: true,
             in_set,
+            paste: Pastable::Files,
             ..Default::default()
         });
         let copy = commands.iter().position(|c| *c == Some(Copy)).unwrap();
@@ -1093,6 +1144,7 @@ fn a_launcher_has_paste_under_copy_and_no_open_with() {
     let (items, commands) = icon_menu(IconMenu {
         launcher: true,
         edit: true,
+        paste: Pastable::Files,
         ..Default::default()
     });
     assert_eq!(
@@ -2290,9 +2342,11 @@ fn paste_on_a_zip_icon_puts_the_clipboard_files_into_it_and_greys_on_a_read_only
             .position(|c| *c == Some(DesktopCommand::PasteInto));
         at.map(|at| matches!(&items[at], MenuItem::Entry { label, enabled, .. } if label == "Paste" && *enabled))
     };
-    assert_eq!(paste(&h, "box.zip"), Some(true));
-    assert_eq!(paste(&h, "shut.zip"), Some(false), "greyed");
-    assert_eq!(paste(&h, "a.txt"), None);
+    assert_eq!(
+        paste(&h, "box.zip"),
+        Some(false),
+        "greyed with nothing copied"
+    );
 
     let clip = crate::clipboard::FileClip {
         paths: vec![desk.join("a.txt")],
@@ -2300,6 +2354,9 @@ fn paste_on_a_zip_icon_puts_the_clipboard_files_into_it_and_greys_on_a_read_only
     };
     h.state
         .clip_offer_each(crate::clipboard::file_offers(&clip).unwrap());
+    assert_eq!(paste(&h, "box.zip"), Some(true));
+    assert_eq!(paste(&h, "shut.zip"), Some(false), "greyed");
+    assert_eq!(paste(&h, "a.txt"), None);
     let zip = desk.join("box.zip");
     h.state.desktop_command(
         DesktopCommand::PasteInto,

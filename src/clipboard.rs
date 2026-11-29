@@ -374,6 +374,18 @@ impl State {
         }
     }
 
+    /// What the clipboard offers the desktop's and a file's Paste rows.
+    pub fn clip_pastable(&self) -> crate::desktopview::Pastable {
+        use crate::desktopview::Pastable;
+        if self.clip_has_files() {
+            Pastable::Files
+        } else if self.clip_has_image() {
+            Pastable::Picture
+        } else {
+            Pastable::Nothing
+        }
+    }
+
     /// Whether the clipboard holds a picture a paste saves ([`reprisefs::stillfile::PASTE_MIMES`]).
     pub fn clip_has_image(&self) -> bool {
         match self.own_offers() {

@@ -67,7 +67,11 @@ impl State {
             .then(|| path.file_name())
             .flatten()
             .and_then(|n| self.with_mime(|db| db.mime_of_name(&n.to_string_lossy())));
-        file_menu(found_menu(facts, self.config.script_open), mime.as_deref())
+        let m = IconMenu {
+            paste: self.clip_pastable(),
+            ..found_menu(facts, self.config.script_open)
+        };
+        file_menu(m, mime.as_deref())
     }
 
     /// How a found folder, launcher, program or web link opens, from its `facts`: as its icon on

@@ -1,0 +1,16 @@
+glass MessageBox 1 aac8df160fb218b5
+glass MessageBox 2 1d7bcb64000a5b67
+glass MultiDelete 1 646664c07ae0f730
+glass MultiDelete 2 4e3dfa9bf210b73b
+glass dark MessageBox 1 6f3c711c4f6791b9
+glass dark MessageBox 2 b840a846a8d5066d
+glass dark MultiDelete 1 045c425d03fe74b6
+glass dark MultiDelete 2 384391b3f0a84324
+classic MessageBox 1 ea3f1dc2180cb910
+classic MessageBox 2 e57ea3f9edb59f09
+classic MultiDelete 1 37ba6ebb9e5f4b90
+classic MultiDelete 2 6935ee172298a889
+blue MessageBox 1 8d87387401e74c69
+blue MessageBox 2 2feecb2a491faff1
+blue MultiDelete 1 bafc994c18d1e83a
+blue MultiDelete 2 5856f42dcdb549ee

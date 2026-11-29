@@ -4,11 +4,13 @@
 //! nothing; an item New makes stays shown until its name's edit ends. Enter runs [`reprisefs::search`] rooted at the folder shown on a listing
 //! thread, and its results take the folder's place in the view until the field is emptied,
 //! Escape, Back or a navigation, each of which empties the field. A refresh searches again for the
-//! same text.
+//! same text. New over results ends the search: the item is made in the folder's listing, where
+//! its rename field opens, as the results would neither name it past the folder's names nor list
+//! it.
 
 use crate::commands::Command;
 use crate::place::{Listed, Place};
-use crate::{Explorer, Focus, NoteAct, Read};
+use crate::{AfterRead, Explorer, Focus, NoteAct, Read};
 use repriseapp::listicons::ReadIcons;
 use repriseapp::{Ctx, Reply};
 use reprisefs::netshare::Share;
@@ -455,24 +457,39 @@ impl Explorer {
             return Reply::none();
         };
         let reply = self.go(place.clone(), ctx);
-        self.searching = Some((place, text));
-        reply.and(self.search_pending(ctx).unwrap_or_default())
+        reply.and(self.once_listed(place, AfterRead::Search(text), ctx))
     }
 
-    /// Runs the search [`Explorer::search_again_in`] holds once its place's listing has landed.
-    pub(crate) fn search_pending(&mut self, ctx: &mut Ctx) -> Option<Reply> {
-        if self.reading.is_some() {
-            return None;
-        }
-        let (place, text) = self.searching.take()?;
-        if place != self.place {
-            return None;
-        }
+    /// Searches the place shown for `text`, put in the field: the no-match note's search once its
+    /// place's listing lands.
+    pub(crate) fn search_in_place(&mut self, text: String, ctx: &mut Ctx) -> Reply {
         self.navrow.search.clear();
         self.navrow
             .search
             .key(reprisekit::textedit::EditKey::Insert(text));
-        Some(self.run_search(ctx))
+        self.run_search(ctx)
+    }
+
+    /// Whether a New waits for the folder's listing: a search runs or shows, or the listing a New
+    /// over results waits on has not landed, so the view still holds the results.
+    pub(crate) fn new_waits(&self) -> bool {
+        self.search.asked().is_some()
+            || (self.reading.as_ref()).is_some_and(|r| r.key.0 == self.place && !r.after.is_empty())
+    }
+
+    /// New `cmd` while a search runs or shows: the search ends as Escape ends it, and `cmd` runs
+    /// on the folder's listing, now or once that read lands ([`Explorer::once_listed`]). One New
+    /// waits at a time: another press meanwhile is dropped, as it would be named before the
+    /// first is made.
+    pub(crate) fn new_out_of_search(&mut self, cmd: Command, ctx: &mut Ctx) -> Reply {
+        let waiting = (self.reading.as_ref())
+            .is_some_and(|r| r.after.iter().any(|a| matches!(a, AfterRead::New(_))));
+        if waiting {
+            return Reply::none();
+        }
+        let left = self.cancel_search(ctx).unwrap_or_default();
+        let place = self.place.clone();
+        left.and(self.once_listed(place, AfterRead::New(cmd), ctx))
     }
 
     /// A refresh while a search is under way or shown searches again for the same text.

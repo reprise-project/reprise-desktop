@@ -5,7 +5,7 @@
 //! takes [`Layout::client`] and [`form`], which grows with the form.
 
 use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H, ROW_H};
-use crate::controls::form::{Form, Item};
+use crate::controls::form::{BAND_ABOVE, Form, Item};
 use crate::controls::msgbox;
 use crate::raster::{Canvas, Rect};
 use crate::text::{TextRenderer, split_mnemonic, wrap};
@@ -359,7 +359,8 @@ pub fn delete_default_index(buttons: &[impl AsRef<str>], erase: bool) -> usize {
 }
 
 /// A form over a client-side `lay` with no field: the icon, top-aligned text and `buttons` left to
-/// right, the `default`-th ringed and focused. Panics past four buttons.
+/// right, the `default`-th ringed and focused, the buttons on the band ([`Form::band`]). Panics
+/// past four buttons.
 pub fn form(lay: &Layout, icon: Option<Canvas>, buttons: &[String], default: usize) -> Form {
     let mut items = Vec::new();
     if let Some(r) = lay.icon {
@@ -380,6 +381,10 @@ pub fn form(lay: &Layout, icon: Option<Canvas>, buttons: &[String], default: usi
     }
     let mut form = Form::new(items);
     form.focus_id(BUTTON_IDS[default]);
+    if let Some(first) = lay.buttons.first() {
+        let band_y = first.y - BAND_ABOVE;
+        form.band = Some(Rect::new(0, band_y, lay.size.0, lay.size.1 - band_y));
+    }
     form
 }
 
@@ -639,6 +644,96 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Under Glass, light and dark, a delete prompt on either template holds Yes and No on a face
+    /// band under a rule [`BAND_ABOVE`] over them, its icon and text on the window colour;
+    /// Classic and Blue keep one face.
+    #[test]
+    fn under_glass_a_delete_prompt_holds_its_buttons_on_a_band() {
+        use crate::glass::{Mode, Settings};
+        use crate::interface::Interface;
+        use crate::interfaces::{theme_for, theme_with};
+        let dark = Settings {
+            mode: Mode::Dark,
+            ..Settings::default()
+        };
+        let themes = [
+            ("glass", theme_for(Interface::Glass)),
+            (
+                "glass dark",
+                theme_with(Interface::Glass, Default::default(), false, &dark),
+            ),
+            ("classic", theme_for(Interface::Classic)),
+            ("blue", theme_for(Interface::Blue)),
+        ];
+        let buttons = [yes(), no()];
+        let mut got = Vec::new();
+        for (name, theme) in themes {
+            let (text, px) = (TextRenderer::load(&theme.fonts), theme.fonts.size_px);
+            for (template, question) in [
+                (
+                    Template::MessageBox,
+                    "Are you sure you want to delete 'notes.txt'?",
+                ),
+                (
+                    Template::MultiDelete,
+                    "Are you sure you want to delete these 3 items?",
+                ),
+            ] {
+                let f = Fields {
+                    text: question,
+                    icon: true,
+                    field: false,
+                    buttons: &buttons,
+                    text_h: None,
+                };
+                let lay = layout(template, &text, px, &f, TextUnits::ONE).client();
+                let (w, h) = lay.size;
+                // A 32 px icon with a clear 4 px rim, which shows the content under it.
+                let mut icon = Canvas::new(ICON_PX as u32, ICON_PX as u32);
+                icon.fill_rect(
+                    Rect::new(4, 4, 24, 24),
+                    crate::theme::Color::rgb(200, 40, 40),
+                );
+                let built = form(&lay, Some(icon), &buttons, 0);
+                let rim = lay.icon.map(|r| (r.x + 1, r.y + 1)).expect("an icon");
+                for s in [1, 2] {
+                    let tag = format!("{name} {template:?} {s}");
+                    let theme = theme.scaled(s);
+                    let cs = &theme.colors;
+                    let mut c = Canvas::new((w * s) as u32, (h * s) as u32);
+                    c.fill_rect(c.bounds(), cs.button_face);
+                    let paint = theme.paint();
+                    let device_px = px * s as u32;
+                    crate::controls::form::draw(&mut c, &text, &paint, &built, false, device_px);
+                    got.push((tag.clone(), crate::pins::hash(&c)));
+                    let rule = (lay.buttons[0].y - BAND_ABOVE) * s;
+                    let at = |y: i32| c.pixels[(y * w * s + 2) as usize];
+                    let under_icon = c.pixels[(rim.1 * s * w * s + rim.0 * s) as usize];
+                    assert_eq!(at(rule + s), cs.button_face.argb(), "{tag}: the band");
+                    assert_eq!(at(h * s - 1), cs.button_face.argb(), "{tag}: its foot");
+                    match theme.look.style().and_then(|st| st.dialog_band) {
+                        Some(ink) => {
+                            assert_eq!(at(rule - 1), cs.window.argb(), "{tag}: the content");
+                            assert_eq!(at(0), cs.window.argb(), "{tag}: from the top");
+                            assert_eq!(under_icon, cs.window.argb(), "{tag}: under the icon");
+                            for y in rule..rule + s {
+                                assert_eq!(at(y), ink.argb(), "{tag}: the rule's row {y}");
+                            }
+                        }
+                        None => {
+                            assert!(!name.starts_with("glass"), "{tag} has a band");
+                            for y in [0, rule - 1, rule] {
+                                assert_eq!(at(y), cs.button_face.argb(), "{tag}: one face");
+                            }
+                            assert_eq!(under_icon, cs.button_face.argb(), "{tag}: under the icon");
+                        }
+                    }
+                }
+            }
+        }
+        crate::pins::check("controls/dlgtemplate_band", &got);
     }
 
     #[test]

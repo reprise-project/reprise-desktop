@@ -1117,6 +1117,13 @@ impl Explorer {
         if self.zip_view().is_some() {
             return self.confirm_zip_delete(ctx);
         }
+        if let Some(zip) = self.locked_zip_view()
+            && !self.sv.selection.is_empty()
+        {
+            let why = reprisefs::archive::refusal(None);
+            let text = reprisefs::zipwrite::failure(&zip, &why);
+            return self.message_box(&delete_title(), text, ctx);
+        }
         let in_bin = self.place == Place::RecycleBin;
         if self.place.read_only() && !in_bin {
             return Reply::none();

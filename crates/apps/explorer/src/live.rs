@@ -1853,6 +1853,8 @@ pub(crate) mod tests {
                 read()
             }),
             again: false,
+            after: Vec::new(),
+            fresh: false,
         });
         let before = ex.place.clone();
 
@@ -1882,6 +1884,8 @@ pub(crate) mod tests {
                 before
             }),
             again: false,
+            after: Vec::new(),
+            fresh: false,
         });
 
         ex.go(home.clone(), &mut ctx);
@@ -1911,6 +1915,8 @@ pub(crate) mod tests {
             key: (place, ex.folders.show_hidden, ctx.icons.scale()),
             job: repriseapp::listjob::Job::spawn(None, move || before),
             again: false,
+            after: Vec::new(),
+            fresh: false,
         });
         std::fs::write(dir.path().join("late.txt"), "x").expect("write");
 
