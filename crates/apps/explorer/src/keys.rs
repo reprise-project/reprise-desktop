@@ -135,7 +135,7 @@ impl Explorer {
             }
         }
 
-        // Search field: Enter searches; Escape empties the field, then stops a search and leaves.
+        // Search field: Enter searches; Escape empties the field, which ends a search, then leaves.
         if self.focus == Focus::Search && !k.mods.alt {
             if matches!(k.sym, keysym::RETURN | keysym::KP_ENTER) {
                 return self.run_search(ctx);

@@ -150,7 +150,7 @@ fn back_on(ex: &Explorer) -> bool {
 }
 
 #[test]
-fn escape_in_the_search_field_clears_the_query_then_leaves_the_search() {
+fn escape_in_the_search_field_clears_the_query_and_the_search_then_leaves_the_field() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("report.txt"), "x").expect("write");
     std::fs::write(dir.path().join("other.txt"), "x").expect("write");
@@ -161,22 +161,55 @@ fn escape_in_the_search_field_clears_the_query_then_leaves_the_search() {
     ex.search_field
         .key(reprisekit::textedit::EditKey::Insert("report".into()));
     press(&mut ex, keysym::RETURN, &mut ctx);
+    ex.follow_search_text(std::time::Instant::now(), &mut ctx);
     assert_eq!(ex.items.len(), 1);
     ex.run(Command::SearchFocus, &mut ctx);
 
     press(&mut ex, keysym::ESCAPE, &mut ctx);
+    ex.follow_search_text(std::time::Instant::now(), &mut ctx);
     assert_eq!(ex.search_field.text(), "");
     assert_eq!(
         ex.focus,
         Focus::Search,
         "the first Escape stays in the field"
     );
-    assert!(ex.search.caption(&[]).is_some(), "the results stay");
+    assert_eq!(
+        ex.search.caption(&[]),
+        None,
+        "the emptied field ends the search"
+    );
+    assert_eq!(ex.items.len(), 2, "the folder's listing is back");
 
     press(&mut ex, keysym::ESCAPE, &mut ctx);
     assert_eq!(ex.focus, Focus::View);
-    assert_eq!(ex.search.caption(&[]), None);
-    assert_eq!(ex.items.len(), 2, "the folder's listing is back");
+}
+
+#[test]
+fn emptying_the_search_field_over_results_returns_to_the_folder_searched() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::create_dir(dir.path().join("a")).expect("mkdir");
+    std::fs::write(dir.path().join("a").join("report.txt"), "x").expect("write");
+    std::fs::write(dir.path().join("other.txt"), "x").expect("write");
+    let mut ctx = test_ctx();
+    let place = Place::Folder(dir.path().to_path_buf());
+    let mut ex = test_explorer(place.clone(), &mut ctx);
+    ex.search_run = find_search;
+    ex.run(Command::SearchFocus, &mut ctx);
+    ex.search_field
+        .key(reprisekit::textedit::EditKey::Insert("report".into()));
+    press(&mut ex, keysym::RETURN, &mut ctx);
+    ex.follow_search_text(std::time::Instant::now(), &mut ctx);
+    assert_eq!(ex.items.len(), 1, "the deep hit alone");
+
+    ex.run(Command::SearchFocus, &mut ctx);
+    press(&mut ex, keysym::BACKSPACE, &mut ctx);
+    assert_eq!(ex.search_field.text(), "");
+    ex.follow_search_text(std::time::Instant::now(), &mut ctx);
+    assert_eq!(ex.search.caption(&[]), None, "the search is over");
+    assert_eq!(ex.place, place);
+    let mut names: Vec<_> = ex.items.iter().map(|it| it.name.as_str()).collect();
+    names.sort();
+    assert_eq!(names, ["a", "other.txt"], "the folder searched is back");
 }
 
 #[test]

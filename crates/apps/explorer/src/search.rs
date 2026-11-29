@@ -2,8 +2,9 @@
 //! its text once the text has held still [`NARROW_AFTER`]; an emptied field shows the whole
 //! folder at once. The narrowing filters the folder's last listing in memory, so typing reads
 //! nothing; an item New makes stays shown until its name's edit ends. Enter runs [`reprisefs::search`] rooted at the folder shown on a listing
-//! thread, and its results take the folder's place in the view until Escape, Back or a navigation,
-//! each of which empties the field. A refresh searches again for the same text.
+//! thread, and its results take the folder's place in the view until the field is emptied,
+//! Escape, Back or a navigation, each of which empties the field. A refresh searches again for the
+//! same text.
 
 use crate::commands::Command;
 use crate::place::{Listed, Place};
@@ -226,7 +227,8 @@ pub(crate) type Runner = fn(&Query, &AtomicBool) -> Option<Vec<PathBuf>>;
 impl Explorer {
     /// Follows the field's text after an event at `now`: a change narrows the folder
     /// [`NARROW_AFTER`] later, an emptied field at once; typing while a search runs or shows
-    /// waits for Enter. The listing's reply, and whether a tick is wanted.
+    /// waits for Enter, and emptying the field ends it. The listing's reply, and whether a tick
+    /// is wanted.
     pub(crate) fn follow_search_text(&mut self, now: Instant, ctx: &mut Ctx) -> (Reply, bool) {
         let text = self.search_field.text().trim();
         if text != self.narrow.seen {
@@ -236,6 +238,11 @@ impl Explorer {
                 NARROW_AFTER
             };
             self.narrow.seen = text.to_string();
+            if text.is_empty()
+                && let Some(left) = self.cancel_search(ctx)
+            {
+                return (left, false);
+            }
             self.narrow.due = (self.search.asked().is_none()).then_some(now + after);
         }
         if let Some(made) = self.narrow.made.as_deref() {
