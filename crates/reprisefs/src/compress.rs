@@ -566,7 +566,7 @@ mod tests {
         };
         let got = events(&c, &Meter::default(), None);
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
-        if is_root() {
+        if !crate::testfs::modes_bind() {
             return;
         }
         let want =
@@ -577,11 +577,6 @@ mod tests {
             "{got:?}"
         );
         assert_eq!(names_in(d), ["Docs"], "no zip or temp file is left");
-    }
-
-    fn is_root() -> bool {
-        // SAFETY: geteuid takes no arguments and cannot fail.
-        unsafe { libc::geteuid() == 0 }
     }
 
     #[test]
@@ -604,7 +599,7 @@ mod tests {
         for p in &shut {
             std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
-        if is_root() {
+        if !crate::testfs::modes_bind() {
             return;
         }
         let want = |sub| {
@@ -642,7 +637,7 @@ mod tests {
         for p in &shut {
             std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
-        if is_root() {
+        if !crate::testfs::modes_bind() {
             return;
         }
         let want = "Cannot compress x.zip: x: Couldn't visit directory: Permission denied, \
