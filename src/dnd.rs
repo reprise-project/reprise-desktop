@@ -163,6 +163,18 @@ struct ButtonWindow {
     host: bool,
 }
 
+impl ButtonWindow {
+    fn of(w: &crate::window::Window) -> ButtonWindow {
+        ButtonWindow {
+            app: w.app_id(),
+            parent: w.parent_handle().is_some(),
+            host: w.xdg().is_some()
+                && w.wl_client()
+                    .is_some_and(|c| !crate::sandbox::client_sandboxed(&c)),
+        }
+    }
+}
+
 /// Which of a task button's windows a drag over the button goes to. None where Reprise has a
 /// target of its own there or the drag is programs (`own_target`: a program pinned onto the row).
 fn button_drop_window(
@@ -932,11 +944,7 @@ impl State {
         let windows: Vec<_> = windows.iter().filter_map(|&w| self.win(w)).collect();
         let i = button_drop_window(
             self.own_target_at(pos).is_some() || self.own_drag_is_programs(),
-            windows.iter().map(|w| ButtonWindow {
-                app: w.app_id(),
-                parent: w.parent_handle().is_some(),
-                host: crate::sandbox::window_app(w) == Ok(None),
-            }),
+            windows.iter().map(|&w| ButtonWindow::of(w)),
         )?;
         let w = windows[i];
         w.xdg()?;
@@ -1568,6 +1576,20 @@ mod tests {
             win("reprise.notepad", false, true),
         ];
         assert_eq!(button_drop_window(false, others), None);
+    }
+
+    #[test]
+    fn a_sandboxed_window_named_like_printers_is_no_host_window() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut sandboxed = h.connect_sandboxed();
+        let impostor = h.map_toplevel(&mut sandboxed, BUTTON_DROP_APP, 300, 200);
+        let mut host = h.connect();
+        let printers = h.map_toplevel(&mut host, BUTTON_DROP_APP, 300, 200);
+        let of = |t: &crate::harness::Toplevel| ButtonWindow::of(h.state.win(t.id).unwrap());
+        assert!(!of(&impostor).host, "a sandboxed client's window");
+        assert_eq!(of(&impostor).app, BUTTON_DROP_APP);
+        assert!(of(&printers).host, "a host client's window");
     }
 
     #[test]
