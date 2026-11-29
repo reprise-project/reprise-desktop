@@ -8,9 +8,11 @@ use std::future::Future;
 use std::io;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::net::UnixStream as StdStream;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::rc::Rc;
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use repriselogin::fdpass::{self, FdFrameReader};
@@ -60,17 +62,46 @@ pub async fn open(uid: u32) -> io::Result<UnixStream> {
 /// [`open`] with `dir` for `/run/user/<uid>`. Both directories must be `uid`'s, writable by
 /// nobody else and no symlinks; the socket must be `uid`'s, and so must its peer.
 pub async fn open_at(dir: &Path, uid: u32) -> io::Result<UnixStream> {
-    // On a thread of its own: a FUSE mount over the directory can hang these calls for good,
-    // and a caller's timeout then abandons that thread, not the loop or the blocking pool.
+    // On a thread of its own: a FUSE mount over the directory can hang the lookups and the
+    // connect's permission check for good, and a caller's timeout then abandons that thread,
+    // not the loop or the blocking pool.
+    let opening = Opening::begin(dir)?;
     let (tx, rx) = oneshot::channel();
     let dir = dir.to_owned();
     std::thread::Builder::new()
         .name("intake-open".into())
         .spawn(move || {
-            let _ = tx.send(socket_at(&dir, uid));
+            let opened = socket_at(&dir, uid).and_then(|socket| connect_to(&socket, uid));
+            drop(opening);
+            let _ = tx.send(opened);
         })?;
-    let socket = rx.await.map_err(io::Error::other)??;
-    connect_to(&socket, uid).await
+    UnixStream::from_std(rx.await.map_err(io::Error::other)??)
+}
+
+/// The runtime directories with an open still on its thread.
+static OPENING: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+/// A runtime directory's open on its thread. One per directory: a stalled open is abandoned
+/// with its thread and fds, so a user can strand at most one.
+struct Opening(PathBuf);
+
+impl Opening {
+    fn begin(dir: &Path) -> io::Result<Opening> {
+        let mut opening = OPENING.lock().unwrap_or_else(PoisonError::into_inner);
+        if !opening.insert(dir.to_owned()) {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                format!("an earlier open of {} still runs", dir.display()),
+            ));
+        }
+        Ok(Opening(dir.to_owned()))
+    }
+}
+
+impl Drop for Opening {
+    fn drop(&mut self) {
+        (OPENING.lock().unwrap_or_else(PoisonError::into_inner)).remove(&self.0);
+    }
 }
 
 /// An `O_PATH` fd of `dir`'s hand-over socket after checking it and both directories.
@@ -138,21 +169,75 @@ fn open_owned(
 
 /// Connects to the socket `socket` names through its `/proc/self/fd` link, which resolves to
 /// that inode with no further lookup.
-async fn connect_to(socket: &OwnedFd, uid: u32) -> io::Result<UnixStream> {
+fn connect_to(socket: &OwnedFd, uid: u32) -> io::Result<StdStream> {
     let path = PathBuf::from(format!("/proc/self/fd/{}", socket.as_raw_fd()));
-    connect(&path, uid).await
+    connect(&path, uid)
 }
 
-/// Connects to `path` and checks that its peer runs as `uid`.
-async fn connect(path: &Path, uid: u32) -> io::Result<UnixStream> {
-    let stream = UnixStream::connect(path).await?;
-    let peer = stream.peer_cred()?.uid();
+/// Connects to `path` and checks that its peer runs as `uid`. The socket is non-blocking from
+/// the start, so a listener with a full backlog refuses rather than holds the thread.
+fn connect(path: &Path, uid: u32) -> io::Result<StdStream> {
+    // SAFETY: `sockaddr_un` is a plain C struct; all zeroes is a valid value.
+    let mut addr: libc::sockaddr_un = unsafe { std::mem::zeroed() };
+    let bytes = path.as_os_str().as_bytes();
+    if bytes.len() >= addr.sun_path.len() || bytes.contains(&0) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    addr.sun_family = libc::AF_UNIX as libc::sa_family_t;
+    for (to, &from) in addr.sun_path.iter_mut().zip(bytes) {
+        *to = from as libc::c_char;
+    }
+    let kind = libc::SOCK_STREAM | libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC;
+    // SAFETY: socket has no preconditions.
+    let fd = unsafe { libc::socket(libc::AF_UNIX, kind, 0) };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: the call just returned this fd, and nothing else owns it.
+    let stream = StdStream::from(unsafe { OwnedFd::from_raw_fd(fd) });
+    let len = std::mem::size_of::<libc::sa_family_t>() + bytes.len() + 1;
+    // SAFETY: `addr` outlives the call and `len` is within it.
+    let r = unsafe {
+        libc::connect(
+            stream.as_raw_fd(),
+            (&raw const addr).cast(),
+            len as libc::socklen_t,
+        )
+    };
+    if r != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let peer = peer_uid(&stream)?;
     if peer != uid {
         return Err(refused(format!(
             "the hand-over socket's peer is uid {peer}"
         )));
     }
     Ok(stream)
+}
+
+/// The uid of the process that connected `stream`'s peer end (`SO_PEERCRED`).
+fn peer_uid(stream: &StdStream) -> io::Result<u32> {
+    let mut cred = libc::ucred {
+        pid: 0,
+        uid: 0,
+        gid: 0,
+    };
+    let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    // SAFETY: getsockopt writes at most `len` bytes into `cred`.
+    let r = unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            (&raw mut cred).cast(),
+            &mut len,
+        )
+    };
+    if r != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(cred.uid)
 }
 
 /// Opens a link; production passes [`open`].
@@ -854,7 +939,7 @@ pub(crate) mod tests {
         let path = dir.path().join(DIR).join(SOCKET);
         std::fs::rename(&path, dir.path().join(DIR).join("moved.sock")).unwrap();
         symlink(other.path().join(DIR).join(SOCKET), &path).unwrap();
-        let _stream = connect_to(&socket, own_uid()).await.unwrap();
+        let _stream = connect_to(&socket, own_uid()).unwrap();
         let reached = tokio::time::timeout(WAIT, checked.accept()).await;
         assert!(reached.is_ok(), "the checked socket is the one reached");
         no_connection(&other_l).await;
@@ -864,9 +949,46 @@ pub(crate) mod tests {
     async fn an_intake_peer_of_another_uid_is_refused() {
         let (dir, _l) = runtime_dir();
         let path = dir.path().join(DIR).join(SOCKET);
-        assert!(connect(&path, own_uid()).await.is_ok());
-        let e = connect(&path, own_uid() + 1).await.unwrap_err();
+        assert!(connect(&path, own_uid()).is_ok());
+        let e = connect(&path, own_uid() + 1).unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::PermissionDenied, "{e}");
+    }
+
+    #[tokio::test]
+    async fn a_second_open_of_a_directory_is_refused_while_one_runs() {
+        let (dir, _l) = runtime_dir();
+        let held = Opening::begin(dir.path()).unwrap();
+        let e = open_at(dir.path(), own_uid()).await.unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::WouldBlock, "{e}");
+        drop(held);
+        assert!(open_at(dir.path(), own_uid()).await.is_ok());
+        assert!(
+            open_at(dir.path(), own_uid()).await.is_ok(),
+            "a finished open leaves no mark"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_intake_connects_while_the_loop_is_busy() {
+        let dir = tempfile::tempdir().unwrap();
+        let rdp = dir.path().join(DIR);
+        std::fs::create_dir(&rdp).unwrap();
+        mode(&rdp, 0o700);
+        let listener = std::os::unix::net::UnixListener::bind(rdp.join(SOCKET)).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let at = dir.path().to_owned();
+        let opening = tokio::spawn(async move { open_at(&at, own_uid()).await });
+        tokio::task::yield_now().await;
+        let busy_until = std::time::Instant::now() + WAIT;
+        let reached = loop {
+            match listener.accept() {
+                Ok(_) => break true,
+                Err(_) if std::time::Instant::now() >= busy_until => break false,
+                Err(_) => std::thread::sleep(Duration::from_millis(10)),
+            }
+        };
+        assert!(reached, "the connect is made off the loop's thread");
+        assert!(opening.await.unwrap().is_ok());
     }
 
     async fn next(rx: &mut Receiver<Input>) -> Input {

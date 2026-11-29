@@ -160,7 +160,7 @@ A remote login without an existing session starts a locked session on the first 
 - **Residual hashes.** NT hashes remain on disk after group removal until cleared.
 - **Faillock coupling.** Failed `account.sock` or admin-dialog passwords count toward `pam_faillock`.
 - **Polkit grants.** Background sessions receive `allow_inactive` polkit permissions (or `allow_active` if the user is active elsewhere, such as over SSH).
-- **Denial of service.** 10 failed logins pause remote logins for 10 minutes, multiple IPs can keep every login place taken by reconnecting before each 70 s deadline, repeated failures grow the journal, a user's FUSE mount on `$XDG_RUNTIME_DIR` can stall a daemon thread, and a user's hand-over server can hold the sleep inhibitor.
+- **Denial of service.** 10 failed logins pause remote logins for 10 minutes, multiple IPs can keep every login place taken by reconnecting before each 70 s deadline, repeated failures grow the journal, a user's FUSE mount on `$XDG_RUNTIME_DIR` can stall the one daemon thread that opens their `handover.sock` (never its event loop; a second open of theirs is refused until it returns), and a user's hand-over server can hold the sleep inhibitor.
 - **Other gaps.** Late refusals can distinguish valid passwords, system accounts in the remote group with a login shell can use TLS (NLA blocks UID < 1000), and any program of a local admin can change the time zone without a password ([Programs and files](#programs-and-files)).
 
 ## Keyboard shortcuts
