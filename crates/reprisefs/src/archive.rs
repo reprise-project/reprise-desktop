@@ -5,6 +5,7 @@
 //! die with the thread that started them. docs/security.md "Extracting archives" has the rules.
 
 use crate::extract::{self, ArchiveEvent, ArchiveJob, Failure, MAX_ENTRIES, STDERR_TAIL};
+use crate::flock::Locked;
 use crate::progress::Meter;
 use reprisekit::tr;
 use std::collections::{BTreeMap, VecDeque};
@@ -1565,7 +1566,7 @@ fn sweep_scratch(base: &Path, keep_secs: u64) -> std::io::Result<()> {
             continue;
         }
         // The lock stays until the folder is gone, so no hold is taken on it meanwhile.
-        if let Some(d) = open_dir(&e.path()).filter(|d| flock(d, libc::LOCK_EX)) {
+        if let Some(d) = open_dir(&e.path()).and_then(|d| Locked::try_new(d, libc::LOCK_EX).ok()) {
             let _ = std::fs::remove_dir_all(e.path());
             drop(d);
         }
@@ -1601,7 +1602,7 @@ pub struct Scratch(Arc<Held>);
 /// exclusive lock, renames the folder to end in [`GONE_SUFFIX`] and removes it on a thread.
 struct Held {
     path: PathBuf,
-    dir: Option<std::fs::File>,
+    dir: Option<Locked>,
 }
 
 impl Scratch {
@@ -1619,9 +1620,7 @@ impl Scratch {
         make_base(base)?;
         let path = make_temp(base, &format!("{HELD_PREFIX}XXXXXX"))?;
         let dir = open_dir(&path).ok_or_else(std::io::Error::last_os_error)?;
-        if !flock(&dir, libc::LOCK_SH) {
-            return Err(std::io::Error::last_os_error());
-        }
+        let dir = Locked::try_new(dir, libc::LOCK_SH)?;
         Ok(Scratch(Arc::new(Held {
             path,
             dir: Some(dir),
@@ -1644,13 +1643,11 @@ impl Scratch {
             return None;
         }
         let path = base.join(name);
-        let dir = open_dir(&path)?;
-        flock(&dir, libc::LOCK_SH).then(|| {
-            Scratch(Arc::new(Held {
-                path,
-                dir: Some(dir),
-            }))
-        })
+        let dir = Locked::try_new(open_dir(&path)?, libc::LOCK_SH).ok()?;
+        Some(Scratch(Arc::new(Held {
+            path,
+            dir: Some(dir),
+        })))
     }
 
     /// Lets go of the folder without removing it, for a program that may read it at any later
@@ -1677,7 +1674,7 @@ impl Drop for Held {
         let Some(dir) = self.dir.take() else {
             return;
         };
-        if !flock(&dir, libc::LOCK_EX) || dir.metadata().is_ok_and(|m| handed_over(&m)) {
+        if !dir.try_exclusive() || dir.metadata().is_ok_and(|m| handed_over(&m)) {
             return;
         }
         let mut gone = self.path.clone().into_os_string();
@@ -1717,13 +1714,6 @@ fn open_dir(path: &Path) -> Option<std::fs::File> {
         .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
         .open(path)
         .ok()
-}
-
-/// Takes `how` (`LOCK_SH` or `LOCK_EX`) on `file` without waiting: whether it was granted.
-pub(crate) fn flock(file: &std::fs::File, how: libc::c_int) -> bool {
-    use std::os::fd::AsRawFd;
-    // SAFETY: flock on a file descriptor `file` keeps open.
-    unsafe { libc::flock(file.as_raw_fd(), how | libc::LOCK_NB) == 0 }
 }
 
 /// [`copy_tree_out`] into the empty folder of `scratch` on a job, which holds it while it runs,

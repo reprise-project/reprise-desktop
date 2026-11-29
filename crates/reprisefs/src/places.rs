@@ -306,14 +306,18 @@ pub fn dialog_places(recent: bool) -> Vec<DialogPlace> {
             "user-home",
             std::env::var_os("HOME").map(PathBuf::from),
         ),
-        place("Desktop", "user-desktop", user_dir("DESKTOP", "Desktop")),
         place(
-            "Documents",
+            &tr!("places-desktop"),
+            "user-desktop",
+            user_dir("DESKTOP", "Desktop"),
+        ),
+        place(
+            &tr!("places-documents"),
             "folder-documents",
             user_dir("DOCUMENTS", "Documents"),
         ),
         place(
-            "Downloads",
+            &tr!("places-downloads"),
             "folder-download",
             user_dir("DOWNLOAD", "Downloads"),
         ),
@@ -623,16 +627,16 @@ impl Gadget {
 }
 
 impl DriveKind {
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            DriveKind::Local => "Local Disk",
-            DriveKind::Removable => "Removable Disk",
-            DriveKind::Optical => "CD Drive",
-            DriveKind::Network => "Network Drive",
-            DriveKind::Server => "Server",
-            DriveKind::Portable(Gadget::Phone) => "Mobile Phone",
-            DriveKind::Portable(Gadget::Camera) => "Digital Camera",
-            DriveKind::Portable(Gadget::Player) => "Portable Device",
+            DriveKind::Local => tr!("places-drive-local"),
+            DriveKind::Removable => tr!("places-drive-removable"),
+            DriveKind::Optical => tr!("places-drive-optical"),
+            DriveKind::Network => tr!("places-drive-network"),
+            DriveKind::Server => tr!("places-drive-server"),
+            DriveKind::Portable(Gadget::Phone) => tr!("places-drive-phone"),
+            DriveKind::Portable(Gadget::Camera) => tr!("places-drive-camera"),
+            DriveKind::Portable(Gadget::Player) => tr!("places-drive-player"),
         }
     }
 
@@ -662,8 +666,9 @@ impl Drive {
     }
 
     pub fn name(&self) -> String {
-        let label = self.label.as_deref().unwrap_or(self.kind().label());
-        format!("{label} ({})", self.mount.display())
+        let label = self.label.clone().unwrap_or_else(|| self.kind().label());
+        let mount = self.mount.display().to_string();
+        tr!("places-drive-name", label = label, mount = mount)
     }
 }
 

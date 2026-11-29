@@ -233,18 +233,15 @@ fn past_the_deadline_the_whole_process_group_is_killed() {
 
 #[test]
 fn with_every_slot_taken_nothing_runs() {
-    use std::os::fd::AsRawFd;
     let dir = tempfile::tempdir().unwrap();
     let ran = dir.path().join("ran");
     let fake = script(dir.path(), "f.sh", &format!("touch '{}'", ran.display()));
     let t = Thumbnailer::parse(&entry(&format!("{} %i %o", fake.display()), "a/b"), "f").unwrap();
-    let held: Vec<std::fs::File> = (0..SLOTS)
+    let held: Vec<Locked> = (0..SLOTS)
         .map(|n| {
             let f = std::fs::File::create(dir.path().join(format!("reprise-thumbnailer-{n}.lock")))
                 .unwrap();
-            // SAFETY: `f` is open for the call.
-            assert_eq!(unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX) }, 0);
-            f
+            Locked::try_new(f, libc::LOCK_EX).expect("the slot is free")
         })
         .collect();
     let r = runner(dir.path(), Duration::from_millis(200));

@@ -13,6 +13,7 @@
 
 use super::{Entries, Listed, MOST_ROOT_BYTES, MOST_ROOTS, fingerprint, listed, plain};
 use crate::archive::{self, Entry, Kind, Stored};
+use crate::flock::Locked;
 use reprisekit::tr;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
@@ -102,7 +103,7 @@ pub(super) struct Edit {
     pub renaming: Option<(PathBuf, PathBuf, Vec<Relative>)>,
     /// An Undo of a Delete's: the copy whose entries go back, as listed, held under a shared lock
     /// so no [`crate::undo::SharedUndo::forget`] removes it meanwhile.
-    pub back: Option<(PathBuf, Vec<Listed>, std::fs::File)>,
+    pub back: Option<(PathBuf, Vec<Listed>, Locked)>,
 }
 
 impl Edit {
@@ -266,10 +267,12 @@ pub(super) fn putting_back(
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
         .open(&kept.copy)
         .map_err(|_| changed())?;
-    let regular = lock.metadata().is_ok_and(|m| m.is_file());
-    if !regular || !archive::flock(&lock, libc::LOCK_SH) {
+    if !lock.metadata().is_ok_and(|m| m.is_file()) {
         return Err(changed());
     }
+    let Ok(lock) = Locked::try_new(lock, libc::LOCK_SH) else {
+        return Err(changed());
+    };
     if !archive::zip_stored(&kept.copy).is_some_and(|s| holds(&s, &kept.entries)) {
         return Err(changed());
     }
@@ -485,7 +488,7 @@ fn keep_rules(roots: &[PathBuf]) -> Result<Vec<OsString>, String> {
 #[derive(Debug)]
 pub(crate) struct KeptFile {
     pub path: PathBuf,
-    file: Option<std::fs::File>,
+    file: Option<Locked>,
 }
 
 impl KeptFile {
@@ -495,19 +498,19 @@ impl KeptFile {
         (std::fs::DirBuilder::new().recursive(true).mode(0o700)).create(dir)?;
         let mode = std::fs::Permissions::from_mode(0o600);
         let (file, path) = crate::ops::create_temp_ending(&dir.join(KEPT_NAME), Some(mode), "zip")?;
+        let file = match Locked::try_new(file, libc::LOCK_EX) {
+            Ok(file) => file,
+            Err(e) => {
+                let _ = std::fs::remove_file(&path);
+                return Err(e);
+            }
+        };
+        let out = file.try_clone();
         let kept = KeptFile {
             path,
             file: Some(file),
         };
-        let held = kept
-            .file
-            .as_ref()
-            .ok_or_else(std::io::Error::last_os_error)?;
-        if !archive::flock(held, libc::LOCK_EX) {
-            return Err(std::io::Error::last_os_error());
-        }
-        let out = held.try_clone()?;
-        Ok((kept, out))
+        Ok((kept, out?))
     }
 
     /// Lets the copy stay, for the history entry that names it now.

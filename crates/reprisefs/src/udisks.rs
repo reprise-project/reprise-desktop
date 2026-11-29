@@ -6,6 +6,7 @@
 //! change. Polkit decides every call; the session's agent prompts when it has to. A disk image
 //! is set up read-only on a loop device ([`Udisks::mount_image`]) and stands in for a drive.
 
+use crate::places::DriveKind;
 use reprisekit::tr;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -87,8 +88,8 @@ impl Disk {
     pub fn name(&self) -> String {
         let name = format!("{} {}", self.vendor.trim(), self.model.trim());
         match name.trim() {
-            "" if self.optical => "CD Drive".into(),
-            "" => "USB Mass Storage Device".into(),
+            "" if self.optical => DriveKind::Optical.label(),
+            "" => tr!("places-drive-usb"),
             n => n.to_string(),
         }
     }
@@ -205,8 +206,8 @@ impl Volume {
         match &self.label {
             Some(l) => l.clone(),
             None if image.is_some() => image.unwrap_or_default().to_string_lossy().into_owned(),
-            None if disk.is_some_and(|d| d.optical) => "CD Drive".into(),
-            None => "Removable Disk".into(),
+            None if disk.is_some_and(|d| d.optical) => DriveKind::Optical.label(),
+            None => DriveKind::Removable.label(),
         }
     }
 }

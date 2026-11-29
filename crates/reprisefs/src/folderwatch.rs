@@ -546,8 +546,23 @@ mod tests {
         watch.sync();
         assert!(!watch.take_changed(), "its writes are not");
         drop(f);
-        watch.sync();
-        assert!(watch.take_changed(), "its close is");
+        assert!(changes_soon(&mut watch), "its close is");
+    }
+
+    /// Whether the folder changes within a deadline past `scope::hold`'s limit: a child forked
+    /// meanwhile shares an open file till its exec, so the file's close comes then.
+    fn changes_soon(watch: &mut Watch) -> bool {
+        let until = Instant::now() + Duration::from_secs(10);
+        loop {
+            watch.sync();
+            if watch.take_changed() {
+                return true;
+            }
+            if Instant::now() >= until {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 
     /// A folder watched for one entry wakes for that entry only.
