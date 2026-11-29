@@ -681,7 +681,7 @@ impl<'a> Sender<'a> {
             return;
         };
         let Some(text) = device.interface::<ei::Text>() else {
-            log::debug!("the session takes no text; keysym {sym:#x} is dropped");
+            log::debug!("the session takes no text; a keysym is dropped");
             return;
         };
         text.keysym(sym, key_state(pressed));
