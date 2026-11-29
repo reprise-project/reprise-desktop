@@ -2,8 +2,8 @@ use super::decoders::Decoders;
 use super::item::{DECODERS, icon_ref, owner_pid};
 use super::{Icons, emit, lock};
 use crate::tray::{
-    ACTION_ICON_SIZES, APP_CHARS, BODY_CHARS, NOTIFY_SIZES, Notification, REPLY_SEND, Reply,
-    SUMMARY_CHARS, TrayEvent, clip, decode_named_at, notify, shorten,
+    ACTION_ICON_SIZES, APP_CHARS, BODY_CHARS, NOTIFY_SIZES, Notification, Reply, SUMMARY_CHARS,
+    TrayEvent, clip, decode_named_at, notify, reply_send, shorten,
 };
 use repriseaudio::sounds::Sound;
 use reprisebus::peer::{AppIdentity, Identities};
@@ -193,7 +193,7 @@ impl Notifications {
                         notify::ACTION_LABEL_CHARS,
                     ),
                     send: shown_line(
-                        &hints.reply_send.unwrap_or_else(|| REPLY_SEND.into()),
+                        &hints.reply_send.unwrap_or_else(reply_send),
                         notify::ACTION_LABEL_CHARS,
                     ),
                 })
