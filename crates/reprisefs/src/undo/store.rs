@@ -1495,6 +1495,12 @@ mod tests {
         hold(&t.path().join("reprise-undo.lock"), None).unwrap()
     }
 
+    /// Waits for `s` to see no hold. A hold closed while a child forked by another test had not
+    /// exec'd yet stays locked till that exec: the child's copy of the fd shares its flock.
+    fn let_go(s: &SharedUndo) {
+        until("every hold let go", || s.held().is_none());
+    }
+
     fn until(what: &str, done: impl Fn() -> bool) {
         let start = Instant::now();
         while !done() {
@@ -1620,7 +1626,7 @@ mod tests {
         let (undo, running) = a.take().unwrap();
         assert_eq!((a.held(), b.held()), (Some(Hold::Undo), Some(Hold::Undo)));
         a.put_back(undo, running, 1, None, Vec::new());
-        assert_eq!(b.held(), None);
+        let_go(&b);
     }
 
     #[test]
@@ -1658,7 +1664,7 @@ mod tests {
         assert!(a.take().is_none(), "no Undo reaches past the clear");
         until("the clear lands", || a.label().is_none());
         b.clone().settle();
-        assert_eq!(a.held(), None);
+        let_go(&a);
     }
 
     #[test]
@@ -1679,7 +1685,8 @@ mod tests {
         );
         drop(lock);
         c.clone().settle();
-        assert_eq!((a.held(), a.label()), (None, None));
+        let_go(&a);
+        assert_eq!(a.label(), None);
     }
 
     #[test]
@@ -1691,7 +1698,8 @@ mod tests {
         assert_eq!(a.held(), Some(Hold::Clear));
         drop(lock);
         b.clone().settle();
-        assert_eq!((a.held(), a.label()), (None, None));
+        let_go(&a);
+        assert_eq!(a.label(), None);
     }
 
     #[test]
