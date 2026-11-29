@@ -2,7 +2,8 @@
 //! rectangle to keep (undimmed, with a 1 px white line just outside it) and a tip beside the
 //! pointer reads its size, "W x H". A click that never moves `DRAG_PX` picks the point instead (the
 //! host takes the window under it). A tip at the top of the pointer's screen names the mode, which
-//! V switches, or for a screenshot an app asked for, the app; V does nothing then.
+//! V switches, or for a screenshot an app asked for, the app; V does nothing then, and a click picks
+//! nothing: the app opens the overlay when it likes, so a click meant for a window must not take it.
 
 use crate::access::{self, Tree, accesskit};
 use crate::controls::tooltip::{draw_tip, tip_size};
@@ -98,12 +99,16 @@ impl RegionSelect {
     }
 
     /// The button came up: the rectangle, the clicked point, or Cancel for a drag that ended where
-    /// it began.
+    /// it began. A click for an app picks nothing and leaves the overlay open.
     pub fn release(&mut self, p: (i32, i32)) -> Event {
         self.motion(p);
         let Some(anchor) = self.anchor else {
             return Event::None;
         };
+        if !self.dragging && self.app.is_some() {
+            self.anchor = None;
+            return Event::Redraw;
+        }
         if !self.dragging {
             return Event::Point(anchor.0, anchor.1);
         }
@@ -337,6 +342,20 @@ mod tests {
     }
 
     #[test]
+    fn a_click_for_an_app_picks_nothing_and_a_drag_after_it_still_picks() {
+        let mut m = RegionSelect::for_app((0, 0), "Paint");
+        m.press((50, 60));
+        assert_eq!(m.release((51, 60)), Event::Redraw);
+        assert_eq!(m.selection(), None, "the click leaves no anchor");
+        m.press((10, 10));
+        m.motion((40, 30));
+        assert_eq!(
+            m.release((40, 30)),
+            Event::Region(Rect::new(10, 10, 30, 20))
+        );
+    }
+
+    #[test]
     fn a_drag_that_comes_back_to_its_start_cancels() {
         let mut m = dragged((50, 50), (80, 80));
         assert_eq!(m.release((50, 50)), Event::Cancel);
@@ -443,10 +462,7 @@ mod tests {
         let mut m = RegionSelect::for_app((0, 0), "Paint");
         assert_eq!(m.toggle_record(), Event::None);
         assert!(!m.records());
-        assert_eq!(
-            mode_text(&m),
-            "Screenshot for Paint: drag an area or click a window."
-        );
+        assert_eq!(mode_text(&m), "Screenshot for Paint: drag an area.");
         let m = RegionSelect::for_app((0, 0), "");
         assert!(mode_text(&m).starts_with("Screenshot for an app:"));
     }

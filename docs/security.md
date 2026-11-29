@@ -190,7 +190,7 @@ Background apps cannot steal focus via `xdg_activation_v1`, except for 30 s afte
 Remembered permissions by portal:
 
 - **ScreenCast and RemoteDesktop.** Checking Remember saves a per-app restore token in xdg-desktop-portal (`screencast`, `remote-desktop`). Restored RemoteDesktop sessions still show the red dot and a persistent critical notification with Stop and forget.
-- **Screenshot.** Non-interactive and Active Window requests store permission in table `screenshot`. Interactive picks and area drags are one-shot. Area and Active Window fail while locked.
+- **Screenshot.** Non-interactive and Active Window requests store permission in table `screenshot`. Interactive picks and area drags are one-shot. An app's area overlay takes only a drag, never a click on a window, and it and an app's colour picker ignore clicks and Enter for 500 ms after opening. Area and Active Window fail while locked.
 - **Wallpaper.** Table `wallpaper` stores `yes` (Remember on Allow) or `no` (never remembered from Deny). Prompts preview sealed in-memory bytes and accept only BMP, JPEG, PNG, JPEG XL and AVIF within 16384 px and 512 MiB (max 1 open request per app, 4 total).
 - **InputCapture.** Remember saves Allow in table `input-capture` by app ID.
 - **GlobalShortcuts.** Allowed apps live in `[[global_shortcuts]]` and denied ones in `[portal] shortcuts_denied`. Reprise blocks unmodified typing/editing keys from being bound.

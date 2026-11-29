@@ -888,8 +888,8 @@ batchrename-bad-names =
        *[other] { NUMBER($count, useGrouping: "false") } new names cannot be used.
     }
 locationprompt-question = Allow { $program } to use your location?
-regionselect-shot-app = Screenshot for an app: drag an area or click a window.
-regionselect-shot-for = Screenshot for { $app }: drag an area or click a window.
+regionselect-shot-app = Screenshot for an app: drag an area.
+regionselect-shot-for = Screenshot for { $app }: drag an area.
 regionselect-shot = Screenshot: drag an area or click a window. Press V to record instead.
 regionselect-record = Record: drag an area or click a window. Press V for a screenshot instead.
 replacebox-title-file = Confirm File Replace
