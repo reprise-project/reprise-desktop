@@ -14,7 +14,8 @@ use reprisefs::compress::{self, Compress};
 use reprisefs::extract::{self, Archive, ArchiveEvent, ArchiveJob, Ask, ForUndo};
 use reprisefs::listing::Item;
 use reprisefs::ops::DropOp;
-use reprisekit::controls::copyprogress::Kind;
+use reprisefs::zipwrite::Rekey;
+use reprisekit::controls::copyprogress::{Kind, Lock};
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -39,6 +40,8 @@ pub(crate) struct Extracting {
     sources: Vec<PathBuf>,
     /// The archive the window's own password was handed for, unasked.
     silent: Option<usize>,
+    /// A password job's change, which titles its error box.
+    rekey: Option<Rekey>,
 }
 
 /// The copies a compressed folder's Copy put on the clipboard. Replacing them lets go of them;
@@ -92,10 +95,10 @@ pub(crate) enum Batch {
         under: PathBuf,
         made: reprisefs::zipwrite::Made,
     },
-    /// Add a Password... on a zip.
-    AddPassword {
+    /// Add a Password..., Remove Password... or Change Password... on a zip.
+    Password {
         zip: PathBuf,
-        key: reprisefs::archive::Key,
+        password: reprisefs::zipwrite::Password,
     },
 }
 
@@ -345,6 +348,10 @@ impl Explorer {
             Batch::CopyOut { then, scratch, .. } => (Some(then.clone()), Some(scratch.clone())),
             _ => (None, None),
         };
+        let rekey = match &batch {
+            Batch::Password { password, .. } => Some(password.rekey()),
+            _ => None,
+        };
         let sources = match &batch {
             Batch::Extract(b) => b.iter().map(|a| a.src.clone()).collect(),
             _ => Vec::new(),
@@ -392,10 +399,15 @@ impl Explorer {
                     to,
                 )
             }
-            Batch::AddPassword { zip, key } => {
+            Batch::Password { zip, password } => {
                 let (from, to) = (name(zip.parent()), name(Some(&zip)));
-                let job = ArchiveJob::add_password(zip, key, wake);
-                (job, Kind::Compress, from, to)
+                let lock = match password.rekey() {
+                    Rekey::Add => Lock::Add,
+                    Rekey::Remove => Lock::Remove,
+                    Rekey::Change => Lock::Change,
+                };
+                let job = ArchiveJob::password(zip, password, wake);
+                (job, Kind::Password(lock), from, to)
             }
             Batch::MakeInZip { zip, under, made } => {
                 let (from, to) = (name(zip.parent()), name(Some(&zip)));
@@ -419,6 +431,7 @@ impl Explorer {
             scratch,
             sources,
             silent: None,
+            rekey,
         });
     }
 
@@ -427,7 +440,7 @@ impl Explorer {
     /// again with the new folders or zip selected and starts the next batch.
     pub(crate) fn poll_extract(&mut self, ctx: &mut Ctx) -> Option<Reply> {
         let ex = self.extracting.as_mut()?;
-        let zipping = ex.progress.kind == Kind::Compress;
+        let zipping = matches!(ex.progress.kind, Kind::Compress | Kind::Password(_));
         let copying = ex.then.is_some();
         let mut ask = None;
         let mut locked = None;
@@ -487,7 +500,10 @@ impl Explorer {
             ));
         }
         let failed = ask.map(|text| match (zipping, copying) {
-            (true, _) => (compress::failure_title(), text),
+            (true, _) => match ex.rekey {
+                Some(rekey) => (crate::zipkey::rekey_title(rekey), text),
+                None => (compress::failure_title(), text),
+            },
             (_, true) => {
                 let name = ex.progress.from.clone();
                 let text = tr!("archive-copy-out-failed", name = name, why = text);

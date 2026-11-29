@@ -5,7 +5,7 @@
 use reprisefs::archive::{self, Kind};
 use reprisefs::extract::{ArchiveEvent, ArchiveJob};
 use reprisefs::progress::Meter;
-use reprisefs::zipwrite::{self, Adding, Bound};
+use reprisefs::zipwrite::{self, Adding, Bound, Password, Rekey};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -725,7 +725,12 @@ fn key(typed: &str) -> archive::Key {
 
 /// An add of a password to `zip` on its job: the error box's text when it failed.
 fn add_password(zip: &Path, typed: &str) -> Result<(), String> {
-    let mut job = ArchiveJob::add_password(zip.into(), key(typed), || {});
+    rekey(zip, Password::Add(key(typed)))
+}
+
+/// A password job on `zip`: the error box's text when it failed.
+fn rekey(zip: &Path, password: Password) -> Result<(), String> {
+    let mut job = ArchiveJob::password(zip.into(), password, || {});
     match wait(&mut job).as_slice() {
         [ArchiveEvent::Landed { .. }, ArchiveEvent::Finished] => Ok(()),
         [ArchiveEvent::Failed { text, .. }, ArchiveEvent::Finished] => Err(text.clone()),
@@ -901,6 +906,27 @@ fn a_zip_with_a_link_named_outside_it_gets_the_outside_reason() {
     );
 }
 
+#[test]
+fn a_zip_holding_an_entry_for_its_top_folder_takes_and_changes_a_password() {
+    let dir = fresh(&[("a.txt", b"alpha")]);
+    let zip = zip_of(&dir, &[".", "./a.txt"]);
+    assert_eq!(zipwrite::refused(&zip, Rekey::Add), None);
+    add_password(&zip, "pw").expect("the password is added");
+    assert_eq!(
+        read_locked(&zip, "./a.txt", "pw").as_deref(),
+        Some(&b"alpha"[..])
+    );
+    let change = Password::Change {
+        old: key("pw"),
+        new: key("new"),
+    };
+    rekey(&zip, change).expect("the password is changed");
+    assert_eq!(
+        read_locked(&zip, "./a.txt", "new").as_deref(),
+        Some(&b"alpha"[..])
+    );
+}
+
 /// `zip` with every name `from` replaced by `to`, of the same length.
 fn rename_entry(mut zip: Vec<u8>, from: &[u8], to: &[u8]) -> Vec<u8> {
     assert_eq!(from.len(), to.len());
@@ -943,35 +969,400 @@ fn children() -> Vec<String> {
         .collect()
 }
 
+/// The entries of the encrypted `zip`, listed with the password `typed`.
+fn listing_keyed(zip: &Path, typed: &str) -> Vec<(String, Kind, u64)> {
+    let window = archive::Listings::default();
+    let opened = window.check_key(zip, key(typed)).expect("checked");
+    window.keep(opened.expect("opened"));
+    let entries = window.entries(zip).expect("listed");
+    (entries.iter())
+        .map(|e| (e.path.display().to_string(), e.kind, e.size))
+        .collect()
+}
+
+/// `names` of `dir/src` zipped as `dir/a.zip`, every file with bytes encrypted with AES by
+/// `typed`.
+fn locked_zip_of(dir: &Path, names: &[&str], typed: &str) -> PathBuf {
+    let zip = dir.join("a.zip");
+    let status = Command::new("bsdtar")
+        .args(["--format", "zip", "--options", "zip:encryption=aes256"])
+        .args(["--passphrase", typed, "-cf"])
+        .arg(&zip)
+        .arg("-C")
+        .arg(dir.join("src"))
+        .args(names)
+        .status()
+        .expect("bsdtar");
+    assert!(status.success());
+    zip
+}
+
 #[test]
-fn a_cancelled_password_leaves_the_zip_as_it_was_and_the_password_off_bsdtars_command_line() {
-    let (_dir, zip) = big_zip(96);
-    let before = std::fs::read(&zip).expect("read");
-    let typed = "s3cret-passw0rd";
-    let mut job = ArchiveJob::add_password(zip.clone(), key(typed), || {});
-    assert!(wait_for_temp(&zip), "the rewrite started");
-    // The temp file comes before bsdtar, which a paused job stops as it starts, so it is held
-    // mid-write however slow the machine.
-    job.meter().set_paused(true);
-    let temp = temps(&zip).pop().expect("a temp file");
-    assert_eq!(
-        temp.parent(),
-        zip.parent(),
-        "the temp file is beside the zip"
-    );
-    let held = stopped_bsdtar();
-    let cmdline = std::fs::read(held.join("cmdline")).expect("its command line");
-    let environ = std::fs::read(held.join("environ")).expect("its environment");
-    for (what, bytes) in [("command line", &cmdline), ("environment", &environ)] {
-        let holds = bytes.windows(typed.len()).any(|w| w == typed.as_bytes());
-        assert!(!holds, "the password is not on bsdtar's {what}");
+fn a_cancelled_password_job_leaves_the_zip_as_it_was_and_the_passwords_off_bsdtars_command_line() {
+    let (old, new) = ("s3cret-passw0rd", "n3w-passw0rd-2");
+    let jobs = [
+        (Password::Add(key(new)), None),
+        (
+            Password::Change {
+                old: key(old),
+                new: key(new),
+            },
+            Some(old),
+        ),
+        (Password::Remove(key(old)), Some(old)),
+    ];
+    for (password, locked) in jobs {
+        let what = format!("{:?}", password.rekey());
+        let (dir, zip) = big_zip(96);
+        if let Some(typed) = locked {
+            std::fs::remove_file(&zip).expect("remove");
+            locked_zip_of(&dir, &["noise.bin", "small.txt"], typed);
+        }
+        let before = std::fs::read(&zip).expect("read");
+        let mut job = ArchiveJob::password(zip.clone(), password, || {});
+        assert!(wait_for_temp(&zip), "{what}: the rewrite started");
+        // The temp file comes before bsdtar, which a paused job stops as it starts, so it is
+        // held mid-write however slow the machine.
+        job.meter().set_paused(true);
+        let temp = temps(&zip).pop().expect("a temp file");
+        assert_eq!(
+            temp.parent(),
+            zip.parent(),
+            "{what}: the temp file is beside the zip"
+        );
+        let held = stopped_bsdtar();
+        let cmdline = std::fs::read(held.join("cmdline")).expect("its command line");
+        let environ = std::fs::read(held.join("environ")).expect("its environment");
+        for (place, bytes) in [("command line", &cmdline), ("environment", &environ)] {
+            for typed in [old, new] {
+                let holds = bytes.windows(typed.len()).any(|w| w == typed.as_bytes());
+                assert!(!holds, "{what}: no password is on bsdtar's {place}");
+            }
+        }
+        job.meter().cancel();
+        let events = wait(&mut job);
+        assert!(
+            matches!(events.as_slice(), [ArchiveEvent::Finished]),
+            "{what}: {events:?}"
+        );
+        assert_eq!(std::fs::read(&zip).expect("read"), before, "{what}");
+        assert!(
+            temps(&zip).is_empty(),
+            "{what}: Cancel removes the temp file"
+        );
     }
-    job.meter().cancel();
-    let events = wait(&mut job);
+}
+
+#[test]
+fn remove_password_writes_every_file_plain_and_keeps_the_entries() {
+    let dir = fresh(&[("a.txt", b"alpha"), ("sub/b.txt", b"beta"), ("e", b"")]);
+    let zip = locked_zip_of(&dir, &["a.txt", "sub", "sub/b.txt", "e"], "pw 1");
+    let m = Meter::default();
+    let before = sorted(listing_keyed(&zip, "pw 1"));
+    rekey(&zip, Password::Remove(key("pw 1"))).expect("the password is removed");
+    assert!(!archive::zip_encrypted(&zip), "no entry is encrypted");
+    for (name, method) in methods(&std::fs::read(&zip).expect("read")) {
+        assert_ne!(method, 99, "{name} is not AES");
+    }
+    assert_eq!(sorted(listing(&zip)), before);
+    assert_eq!(read_entry(&zip, "sub/b.txt"), b"beta");
     assert!(
-        matches!(events.as_slice(), [ArchiveEvent::Finished]),
-        "{events:?}"
+        archive::list(&zip, &m).is_ok(),
+        "it lists without a password"
     );
-    assert_eq!(std::fs::read(&zip).expect("read"), before);
-    assert!(temps(&zip).is_empty(), "Cancel removes the temp file");
+    assert!(
+        temps(&zip).is_empty(),
+        "the temp file was renamed into place"
+    );
+}
+
+#[test]
+fn change_password_writes_every_file_with_the_new_one_and_the_old_one_no_longer_opens_it() {
+    let dir = fresh(&[("a.txt", b"alpha"), ("sub/b.txt", b"beta"), ("e", b"")]);
+    let zip = locked_zip_of(&dir, &["a.txt", "sub", "sub/b.txt", "e"], "old pw");
+    let before = sorted(listing_keyed(&zip, "old pw"));
+    let change = Password::Change {
+        old: key("old pw"),
+        new: key("new pw"),
+    };
+    rekey(&zip, change).expect("the password is changed");
+    for (name, method) in methods(&std::fs::read(&zip).expect("read")) {
+        let want = match name.as_str() {
+            "sub/" => 0,
+            "e" => 8,
+            _ => 99,
+        };
+        assert_eq!(method, want, "{name} is stored with method {want}");
+    }
+    let m = Meter::default();
+    assert!(archive::try_key(&zip, &key("new pw"), &m).expect("checked"));
+    assert!(!archive::try_key(&zip, &key("old pw"), &m).expect("checked"));
+    assert_eq!(
+        read_locked(&zip, "a.txt", "new pw").as_deref(),
+        Some(&b"alpha"[..])
+    );
+    assert_eq!(read_locked(&zip, "a.txt", "old pw"), None);
+    assert_eq!(sorted(listing_keyed(&zip, "new pw")), before);
+    assert!(
+        temps(&zip).is_empty(),
+        "the temp file was renamed into place"
+    );
+}
+
+#[test]
+fn a_wrong_old_password_is_refused_before_anything_is_written() {
+    let dir = fresh(&[("a.txt", b"alpha")]);
+    let zip = locked_zip_of(&dir, &["a.txt"], "right");
+    let before = std::fs::read(&zip).expect("read");
+    let jobs = [
+        (Password::Remove(key("wrong")), "remove the password from"),
+        (
+            Password::Change {
+                old: key("wrong"),
+                new: key("new"),
+            },
+            "change the password of",
+        ),
+    ];
+    for (password, doing) in jobs {
+        let why = rekey(&zip, password).expect_err("a wrong password");
+        assert_eq!(
+            why,
+            format!("Cannot {doing} a.zip: the password given does not open it.")
+        );
+        assert_eq!(std::fs::read(&zip).expect("read"), before);
+        assert!(temps(&zip).is_empty(), "no temp file was made");
+    }
+}
+
+#[test]
+fn a_stored_file_whose_authentication_fails_is_refused_before_anything_is_written() {
+    let dir = fresh(&[
+        ("a", b"a"),
+        ("b", b"bb"),
+        ("c", b"ccc"),
+        ("d", &[b'd'; 4096]),
+    ]);
+    let zip = dir.join("a.zip");
+    let made = Command::new("bsdtar")
+        .args([
+            "--format",
+            "zip",
+            "--options",
+            "zip:encryption=aes256,zip:compression=store",
+        ])
+        .args(["--passphrase", "pw", "-cf"])
+        .arg(&zip)
+        .arg("-C")
+        .arg(dir.join("src"))
+        .args(["a", "b", "c", "d"])
+        .status()
+        .expect("bsdtar");
+    assert!(made.success());
+    let mut bytes = std::fs::read(&zip).expect("read");
+    let at = local_data(&bytes, "d") + 1000;
+    bytes[at] ^= 0xff;
+    std::fs::write(&zip, &bytes).expect("write");
+    assert!(
+        archive::try_key(&zip, &key("pw"), &Meter::default()).expect("checked"),
+        "the smallest files open"
+    );
+    let change = || Password::Change {
+        old: key("pw"),
+        new: key("new"),
+    };
+    for (password, doing) in [
+        (Password::Remove(key("pw")), "remove the password from"),
+        (change(), "change the password of"),
+    ] {
+        let why = rekey(&zip, password).expect_err("d does not decrypt");
+        assert_eq!(
+            why,
+            format!(
+                "Cannot {doing} a.zip: not every file in it decrypts whole with that password, so it was left as it was."
+            )
+        );
+        assert_eq!(std::fs::read(&zip).expect("read"), bytes);
+        assert!(temps(&zip).is_empty(), "no temp file was made");
+    }
+}
+
+/// `zip` with the entry `name` flagged as encrypted in its local header and central directory.
+fn flag_encrypted(mut zip: Vec<u8>, name: &str) -> Vec<u8> {
+    for (sig, flags, name_at) in [(b"PK\x03\x04", 6, 30), (b"PK\x01\x02", 8, 46)] {
+        let mut at = 0;
+        while let Some(i) = zip[at..].windows(4).position(|w| w == sig) {
+            let e = at + i;
+            if zip[e + name_at..].starts_with(name.as_bytes()) {
+                zip[e + flags] |= 1;
+            }
+            at = e + 4;
+        }
+    }
+    zip
+}
+
+#[test]
+fn remove_password_refuses_a_zip_holding_a_link_even_one_flagged_encrypted() {
+    let dir = fresh(&[("a.txt", b"alpha")]);
+    std::os::unix::fs::symlink("a.txt", dir.join("src/link")).expect("symlink");
+    let zip = locked_zip_of(&dir, &["a.txt", "link"], "pw");
+    for flagged in [false, true] {
+        if flagged {
+            let bytes = flag_encrypted(std::fs::read(&zip).expect("read"), "link");
+            std::fs::write(&zip, bytes).expect("write");
+        }
+        let before = std::fs::read(&zip).expect("read");
+        let said = "Cannot remove the password from a.zip: it holds links or special files, whose password cannot be taken off.";
+        assert_eq!(
+            zipwrite::refused(&zip, Rekey::Remove).as_deref(),
+            Some(said)
+        );
+        let why = rekey(&zip, Password::Remove(key("pw"))).expect_err("a link");
+        assert_eq!(why, said, "flagged {flagged}");
+        assert_eq!(std::fs::read(&zip).expect("read"), before);
+    }
+}
+
+#[test]
+fn only_an_encrypted_file_with_bytes_vouches_for_a_password() {
+    let dir = fresh(&[("a.txt", b"alpha"), ("e", b"")]);
+    let zip = zip_of(&dir, &["a.txt", "e"]);
+    let bytes = flag_encrypted(std::fs::read(&zip).expect("read"), "e");
+    std::fs::write(&zip, bytes).expect("write");
+    assert!(archive::zip_encrypted(&zip));
+    assert_eq!(
+        zipwrite::refused(&zip, Rekey::Remove).as_deref(),
+        Some(
+            "Cannot remove the password from a.zip: none of its files with anything in them has a password to check."
+        )
+    );
+
+    let zip = locked_zip_of(&dir, &["e", "a.txt"], "pw");
+    let bytes = flag_encrypted(std::fs::read(&zip).expect("read"), "e");
+    std::fs::write(&zip, bytes).expect("write");
+    let m = Meter::default();
+    for wrong in ["x", "y", "z", "wrong"] {
+        assert!(
+            !archive::try_key(&zip, &key(wrong), &m).expect("checked"),
+            "{wrong} is checked against a.txt, not the empty file"
+        );
+    }
+    assert!(archive::try_key(&zip, &key("pw"), &m).expect("checked"));
+}
+
+/// Where the data of the entry `name` starts in `zip`, past its local header.
+fn local_data(zip: &[u8], name: &str) -> usize {
+    let mut at = 0;
+    while let Some(i) = zip[at..].windows(4).position(|w| w == b"PK\x03\x04") {
+        let e = at + i;
+        let u16_at = |o: usize| usize::from(u16::from_le_bytes([zip[e + o], zip[e + o + 1]]));
+        let (n, x) = (u16_at(26), u16_at(28));
+        if &zip[e + 30..e + 30 + n] == name.as_bytes() {
+            return e + 30 + n + x;
+        }
+        at = e + 4;
+    }
+    panic!("{name} is in the zip")
+}
+
+#[test]
+fn a_password_job_refuses_what_it_cannot_do_before_any_password_is_asked() {
+    let dir = fresh(&[("a.txt", b"a"), ("e", b"")]);
+    let plain = zip_of(&dir, &["a.txt"]);
+    let why = |zip: &Path, rekey: Rekey| zipwrite::refused(zip, rekey);
+    assert_eq!(why(&plain, Rekey::Add), None);
+    let link = dir.join("link.zip");
+    std::os::unix::fs::symlink(&plain, &link).expect("symlink");
+    assert_eq!(
+        why(&link, Rekey::Add).as_deref(),
+        Some("Cannot add a password to link.zip: it is a link, or not a file of yours.")
+    );
+    let cut = dir.join("cut.zip");
+    std::fs::write(&cut, b"PK\x03\x04 and no central directory").expect("write");
+    assert_eq!(
+        why(&cut, Rekey::Add).as_deref(),
+        Some("Cannot add a password to cut.zip: the list of what it holds could not be read.")
+    );
+    assert_eq!(
+        why(&plain, Rekey::Remove).as_deref(),
+        Some("Cannot remove the password from a.zip: it has no password.")
+    );
+    assert_eq!(
+        why(&plain, Rekey::Change).as_deref(),
+        Some("Cannot change the password of a.zip: it has no password.")
+    );
+    let other = dir.join("backup.zip");
+    std::fs::hard_link(&plain, &other).expect("link");
+    assert_eq!(
+        why(&plain, Rekey::Add).as_deref(),
+        Some(
+            "Cannot add a password to a.zip: it has other links to it, which would keep it without a password."
+        )
+    );
+    std::fs::remove_file(&other).expect("remove");
+
+    let empty = dir.join("empty.zip");
+    std::fs::write(&empty, zipwrite::EMPTY_ZIP).expect("write");
+    assert_eq!(
+        why(&empty, Rekey::Add).as_deref(),
+        Some(
+            "Cannot add a password to empty.zip: it holds no files with anything in them for a password to protect."
+        )
+    );
+    std::os::unix::fs::symlink("a.txt", dir.join("src/link")).expect("symlink");
+    let linked = zip_of(&dir, &["a.txt", "link"]);
+    assert_eq!(
+        why(&linked, Rekey::Add).as_deref(),
+        Some(
+            "Cannot add a password to a.zip: it holds links or special files, which a password cannot protect."
+        )
+    );
+
+    let locked = locked_zip_of(&dir, &["a.txt", "e"], "pw");
+    assert_eq!(
+        why(&locked, Rekey::Add).as_deref(),
+        Some("Cannot add a password to a.zip: it already has a password.")
+    );
+    assert_eq!(why(&locked, Rekey::Remove), None);
+    assert_eq!(why(&locked, Rekey::Change), None);
+    let other = dir.join("backup.zip");
+    std::fs::hard_link(&locked, &other).expect("link");
+    assert_eq!(
+        why(&locked, Rekey::Remove).as_deref(),
+        Some(
+            "Cannot remove the password from a.zip: it has other links to it, which would keep the old password."
+        )
+    );
+    let before = std::fs::read(&locked).expect("read");
+    let why = rekey(&locked, Password::Remove(key("pw"))).expect_err("linked");
+    assert!(why.ends_with("which would keep the old password."), "{why}");
+    assert_eq!(std::fs::read(&locked).expect("read"), before);
+    assert_eq!(std::fs::read(&other).expect("read"), before);
+}
+
+#[test]
+fn change_password_refuses_a_zip_only_some_of_whose_files_have_one() {
+    let dir = fresh(&[("a.txt", b"alpha"), ("b.txt", b"beta")]);
+    let zip = locked_zip_of(&dir, &["a.txt", "b.txt"], "pw");
+    let mut bytes = std::fs::read(&zip).expect("read");
+    // b.txt's records lose the encryption flag; the reason reads off the central directory.
+    let central = bytes
+        .windows(4)
+        .position(|w| w == b"PK\x01\x02")
+        .expect("central");
+    let b = central
+        + bytes[central..]
+            .windows(5)
+            .position(|w| w == b"b.txt")
+            .expect("b.txt")
+        - 46;
+    bytes[b + 8] &= !1;
+    std::fs::write(&zip, &bytes).expect("write");
+    assert_eq!(
+        zipwrite::refused(&zip, Rekey::Change).as_deref(),
+        Some(
+            "Cannot change the password of a.zip: only some of its files have a password. Remove it, then add one."
+        )
+    );
 }

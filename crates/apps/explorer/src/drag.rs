@@ -583,6 +583,7 @@ impl Explorer {
             Some(reprisefs::apps::Shortcut::App(app)) => Some(PasteTo::App(Box::new(app.clone()))),
             _ => None,
         });
+        let has_password = item.is_some_and(|it| it.has_password);
         let kind = match (&self.menu_paste, item.and_then(|it| it.program)) {
             (Some(PasteTo::Folder(_)), _) => ItemKind::Folder,
             (Some(PasteTo::App(_)), _) => ItemKind::Launcher,
@@ -607,8 +608,9 @@ impl Explorer {
             compress: self.compress_label(),
             disk_image: self.selected_disk_image().is_some(),
             paste_into_zip: matches!(self.menu_paste, Some(PasteTo::Zip(_))),
-            add_password: self.sv.selection.set.len() == 1
-                && matches!(self.menu_paste, Some(PasteTo::Zip(_))),
+            zip_password: (self.sv.selection.set.len() == 1
+                && matches!(self.menu_paste, Some(PasteTo::Zip(_))))
+            .then_some(has_password),
             pinned,
             ..self.menu_state()
         };
