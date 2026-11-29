@@ -191,6 +191,13 @@ impl PropSheet {
         self.row.crumbs.start_edit();
     }
 
+    /// The address takes the keyboard again on `typed`, selected
+    /// ([`breadcrumb::Breadcrumb::retype`]): the host answered it with a box.
+    pub fn retype(&mut self, typed: &str) {
+        self.edit_address();
+        self.row.crumbs.retype(typed);
+    }
+
     /// The address lets go of the keyboard: edit mode ends. True when it had it.
     pub(super) fn leave_address(&mut self) -> bool {
         self.row.crumbs.focus_lost()

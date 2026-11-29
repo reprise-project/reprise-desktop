@@ -89,6 +89,8 @@ struct PowerApp {
     asked_menu: Option<(propsheet::RowMenu, Rect)>,
     /// The nav row's place icon.
     nav_icon: PlaceIcon,
+    /// The icon of the box an unknown address gets.
+    error_icon: PlaceIcon,
     /// The sheet was built before an event gave us a `&mut Ctx` to read the icon from, so it draws a placeholder and wants rebuilding.
     iconless: bool,
     hidden: bool,
@@ -335,6 +337,8 @@ impl PowerApp {
     /// Fetches the nav row's place icon at the crumbs' size, again once the text size or the
     /// scale moved it.
     fn follow_nav_icon(&mut self, ctx: &mut Ctx) {
+        use repriseapp::navrow::{ERROR_ICON, ERROR_ICON_PX};
+        (self.error_icon).follow_px(&[ERROR_ICON], ERROR_ICON_PX, &mut ctx.icons);
         if !(self.nav_icon).follow(&[NAV_ICON], ctx.form_units(), &mut ctx.icons) {
             return;
         }
@@ -391,11 +395,11 @@ impl PowerApp {
         }
     }
 
-    /// What a menu row (`row` false), a crumb or the typed address opens, from this window: a
-    /// crumb and typed text open places only.
+    /// What a menu row (`row` false), a crumb or the typed address opens, from this window
+    /// ([`panel::row_target`] for a crumb and typed text).
     fn nav_go(text: &str, row: bool) -> Reply {
         let target = match row {
-            true => panel::row_place(text),
+            true => panel::row_target(text),
             false => panel::Target::parse(text),
         };
         match target.and_then(|t| t.argv(ME)) {
@@ -593,6 +597,15 @@ impl PowerApp {
             }
             sheet::Outcome::KeepAwake(on) => {
                 self.set_awake(on);
+                Reply::redraw()
+            }
+            sheet::Outcome::Go(t) if panel::unknown(&t) => {
+                let icon = self.error_icon.icon().cloned();
+                self.error
+                    .show(&tr!("error-title"), panel::not_found(&t), icon);
+                if let Some(s) = &mut self.sheet {
+                    s.sheet.retype(&t);
+                }
                 Reply::redraw()
             }
             sheet::Outcome::Go(t) => PowerApp::nav_go(&t, true),
@@ -1320,9 +1333,26 @@ mod tests {
     }
 
     #[test]
-    fn a_typed_program_target_starts_nothing_and_a_menu_row_starts_it() {
+    fn a_typed_address_that_names_nothing_says_it_cannot_find_it() {
+        let mut app = PowerApp::default();
+        let reply = app.outcome(sheet::Outcome::Go("zzz".into()));
+        assert!(reply.spawn.is_empty());
+        let said = app.error.shown().map(|b| b.fields.text.clone());
+        assert_eq!(
+            said.as_deref(),
+            Some("Cannot find 'zzz'. Check the spelling and try again.")
+        );
+    }
+
+    #[test]
+    fn a_typed_program_target_starts_nothing_and_a_menu_row_or_a_typed_name_starts_it() {
         let target = "program:reprise-network.desktop";
         assert!(super::PowerApp::nav_go(target, true).spawn.is_empty());
+        let printers = super::PowerApp::nav_go("Printers", true).spawn;
+        assert_eq!(
+            printers,
+            [vec![std::ffi::OsString::from("reprise-printers")]]
+        );
         assert!(!super::PowerApp::nav_go(target, false).spawn.is_empty());
         assert!(
             !super::PowerApp::nav_go("heading:System", true)

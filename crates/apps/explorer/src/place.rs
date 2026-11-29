@@ -368,10 +368,7 @@ pub fn desktop_places() -> [Place; 5] {
 }
 
 pub fn not_found_text(typed: &str) -> String {
-    tr!(
-        "place-not-found-text-cannot-find-typed-check-the-spelling",
-        typed = typed
-    )
+    repriseapp::navrow::panel::not_found(typed)
 }
 
 /// A folder listing, or (for `Computer`) the three device groups: name and the

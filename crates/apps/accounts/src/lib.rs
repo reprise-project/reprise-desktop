@@ -1509,6 +1509,25 @@ mod tests {
     }
 
     #[test]
+    fn a_typed_address_that_names_nothing_says_it_cannot_find_it() {
+        let mut app = AccountsApp::new();
+        let ctx = test_ctx();
+        let lay = app.users.nav.layout(&ctx);
+        let reply = app.nav_out(repriseapp::navrow::Out::Go("zzz".into()), &lay, &ctx);
+        assert!(reply.spawn.is_empty());
+        assert_eq!(
+            error_text(&app).as_deref(),
+            Some("Cannot find 'zzz'. Check the spelling and try again.")
+        );
+        let edit = app.users.nav.row.crumbs.edit.combo.edit.as_ref();
+        assert_eq!(
+            edit.map(|e| e.selected_text()),
+            Some("zzz"),
+            "the address edits it again"
+        );
+    }
+
+    #[test]
     fn an_apply_from_a_closed_sheet_lands_on_no_other_sheet() {
         let rows = vec![user(1000, "jo", true, true), user(1001, "al", false, false)];
         let mut app = AccountsApp::new();

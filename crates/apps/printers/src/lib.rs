@@ -633,6 +633,14 @@ impl PrintersApp {
                 spawn: vec![argv],
                 ..Reply::none()
             },
+            O::NotFound(typed) => {
+                let text = repriseapp::navrow::panel::not_found(&typed);
+                let nav = &mut self.folder.shell.nav;
+                self.note
+                    .show_over(MAIN, &tray::title(), text, nav.error_icon());
+                nav.retype(&typed);
+                Reply::redraw_all()
+            }
         }
     }
 

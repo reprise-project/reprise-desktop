@@ -330,3 +330,20 @@ fn the_place_icon_grows_with_the_text_and_the_scale() {
     panel::set_place(&mut n, ME);
     assert_eq!(worn(&n), Some(grown as u32), "a new place keeps it");
 }
+
+#[test]
+fn a_retyped_address_edits_the_typed_text_selected() {
+    let mut n = nav();
+    n.retype("zzz");
+    assert_eq!(n.focus(), Some(Focus::Address));
+    let edit = n
+        .row
+        .crumbs
+        .edit
+        .combo
+        .edit
+        .as_ref()
+        .expect("an editable field");
+    assert_eq!(edit.text, "zzz");
+    assert_eq!(edit.selected_text(), "zzz", "typing again replaces it");
+}

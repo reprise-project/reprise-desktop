@@ -107,3 +107,5 @@ unlock-wrong = The passphrase is not correct.
 
 ## A window's nav row under a Settings heading: its first crumb, which opens Settings
 navrow-control-panel = Control Panel
+# What a Control Panel window says of text typed into its address that names no page, heading or program.
+navrow-not-found = Cannot find '{ $typed }'. Check the spelling and try again.

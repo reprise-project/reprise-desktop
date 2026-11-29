@@ -198,7 +198,6 @@ place-title-documents = Documents
 place-title-computer = Computer
 place-title-recycle-bin = Recycle Bin
 place-title-network = Network
-place-not-found-text-cannot-find-typed-check-the-spelling = Cannot find '{ $typed }'. Check the spelling and try again.
 place-row-item-system-folder = System Folder
 place-build-computer-files-stored-on-this-computer = Files Stored on This Computer
 place-build-computer-file-folder = File Folder

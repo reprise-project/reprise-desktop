@@ -148,6 +148,17 @@ pub fn chevron(me: &str, i: usize) -> Vec<(MenuItem, Option<String>)> {
     }
 }
 
+/// Whether the address's text `text` names nothing: no crumb target, no name [`typed`] knows.
+/// Blank text is no address.
+pub fn unknown(text: &str) -> bool {
+    !text.trim().is_empty() && Target::parse(text).is_none() && typed(text).is_none()
+}
+
+/// What a window says of an [`unknown`] address `typed`.
+pub fn not_found(typed: &str) -> String {
+    tr!("navrow-not-found", typed = typed)
+}
+
 /// [`typed`] without the programs: typed text opens a place, never starts a program.
 pub fn typed_place(text: &str) -> Option<Target> {
     typed(text).filter(|t| !matches!(t, Target::Program(_)))
@@ -160,10 +171,25 @@ pub fn row_place(text: &str) -> Option<Target> {
     (Target::parse(text).filter(|t| !matches!(t, Target::Program(_)))).or_else(|| typed_place(text))
 }
 
+/// [`row_place`] that also starts a program the typed address names, as the folder windows'
+/// address does. A `program:` target is the window's own crumb and starts nothing.
+pub fn row_target(text: &str) -> Option<Target> {
+    match Target::parse(text) {
+        Some(t) => Some(t).filter(|t| !matches!(t, Target::Program(_))),
+        None => typed(text),
+    }
+}
+
 /// What text typed into the address names: its last `\`-separated part, matched without case
-/// to a page's or a program's name, a heading or Control Panel.
+/// to a page's or a program's name, a heading or Control Panel. None for text that names none of
+/// them, which the window answers with [`not_found`]'s box ([`unknown`]).
 pub fn typed(text: &str) -> Option<Target> {
-    let name = text.rsplit('\\').next()?.trim();
+    let name = text
+        .trim()
+        .trim_end_matches('\\')
+        .rsplit('\\')
+        .next()?
+        .trim();
     let is = |s: &str| s.eq_ignore_ascii_case(name);
     if is(&tr!("navrow-control-panel")) {
         return Some(Target::Settings);
@@ -267,6 +293,42 @@ mod tests {
         );
         assert_eq!(typed("devices"), Some(Target::Heading("Devices")));
         assert_eq!(typed("/etc"), None);
+    }
+
+    #[test]
+    fn text_that_names_nothing_is_unknown_and_the_box_names_it() {
+        assert!(unknown("Netwrk Conections"));
+        assert!(unknown("Control Panel\\Nowhere"));
+        let known = [
+            "printers",
+            "heading:System",
+            "Control Panel",
+            "Control Panel\\Devices\\",
+            "  ",
+        ];
+        for known in known {
+            assert!(!unknown(known), "{known:?}");
+        }
+        assert_eq!(
+            not_found("zzz"),
+            "Cannot find 'zzz'. Check the spelling and try again."
+        );
+    }
+
+    #[test]
+    fn a_sheet_row_starts_a_typed_program_but_not_a_program_target() {
+        let printers = Some(Target::Program("reprise-printers.desktop"));
+        assert_eq!(row_target("Printers"), printers);
+        assert_eq!(row_target("program:reprise-printers.desktop"), None);
+        assert_eq!(
+            row_target("heading:System"),
+            Some(Target::Heading("System"))
+        );
+        assert_eq!(
+            row_place("Printers"),
+            None,
+            "Settings searches for it instead"
+        );
     }
 
     #[test]

@@ -32,9 +32,9 @@ fn spawn(argv: Option<Vec<OsString>>) -> Reply {
     }
 }
 
-/// A crumb's target or the typed address: a place, never a program.
+/// A crumb's target or the typed address ([`panel::row_target`]).
 fn row_go(text: &str) -> Reply {
-    spawn(panel::row_place(text).and_then(|t| t.argv(ME)))
+    spawn(panel::row_target(text).and_then(|t| t.argv(ME)))
 }
 
 impl AccountsApp {
@@ -119,9 +119,15 @@ impl AccountsApp {
         )
     }
 
-    fn nav_out(&mut self, out: nav::Out, lay: &navrow::Layout, ctx: &Ctx) -> Reply {
+    pub(crate) fn nav_out(&mut self, out: nav::Out, lay: &navrow::Layout, ctx: &Ctx) -> Reply {
         match out {
             nav::Out::None => Reply::none(),
+            nav::Out::Go(t) if panel::unknown(&t) => {
+                let icon = self.users.nav.error_icon();
+                self.error.show(&crate::title(), panel::not_found(&t), icon);
+                self.users.nav.retype(&t);
+                Reply::redraw()
+            }
             nav::Out::Go(t) => row_go(&t),
             nav::Out::Menu(m, under) => {
                 let rows = match m {
@@ -170,8 +176,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_typed_program_target_starts_nothing() {
+    fn a_typed_program_target_starts_nothing_and_a_typed_name_starts_it() {
         assert!(row_go("program:reprise-network.desktop").spawn.is_empty());
         assert!(!row_go("heading:System").spawn.is_empty());
+        assert_eq!(
+            row_go("Printers").spawn,
+            [vec![OsString::from("reprise-printers")]]
+        );
     }
 }
