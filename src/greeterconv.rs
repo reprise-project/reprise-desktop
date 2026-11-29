@@ -36,6 +36,10 @@ pub enum Failure {
     /// Turning off or restarting is refused: others are logged on, or the account may not.
     PowerRefused,
     PowerFailed,
+    /// The account backs off after failed passwords.
+    Backoff,
+    /// A cancelled password check still holds the next try.
+    Checking,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -272,6 +276,8 @@ impl Conversation {
                 Failure::Pam(notes.unwrap_or_else(|| repriselogin::clean_prompt(text).join("\n")))
             }
             ErrorKind::Refused | ErrorKind::Failed => Failure::Failed,
+            ErrorKind::Backoff => Failure::Backoff,
+            ErrorKind::Checking => Failure::Checking,
         }
     }
 }
@@ -288,6 +294,8 @@ pub fn show(m: &mut Logon, step: Step) {
             Failure::Failed => logon::text::failed(),
             Failure::PowerRefused => logon::text::power_refused(),
             Failure::PowerFailed => logon::text::power_failed(),
+            Failure::Backoff => logon::text::backoff(),
+            Failure::Checking => logon::text::checking(),
         }),
         Step::Starting => m.starting(),
         Step::Idle => m.set_busy(false),
@@ -551,6 +559,21 @@ mod tests {
             assert_eq!(
                 c.on_reply(error(kind, "another login is in progress")),
                 vec![Step::Fail(Failure::Failed)],
+                "{kind:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_backoff_or_a_held_check_has_its_own_failure() {
+        for (kind, want) in [
+            (ErrorKind::Backoff, Failure::Backoff),
+            (ErrorKind::Checking, Failure::Checking),
+        ] {
+            let mut c = submitted();
+            assert_eq!(
+                c.on_reply(error(kind, "the account backs off")),
+                vec![Step::Fail(want)],
                 "{kind:?}"
             );
         }

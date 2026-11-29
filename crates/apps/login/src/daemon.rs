@@ -13,6 +13,7 @@ use repriselogin::greeter::{
 };
 use repriselogin::machine::MachineConfig;
 use repriselogin::session::SessionRequest;
+use repriselogin::throttle::{Attempt, Throttle};
 use repriselogin::{GREETER_USER, Interface, frame};
 
 use crate::greeterruns::{AfterGreeter, GreeterRuns, MAX_FAILURES};
@@ -172,6 +173,12 @@ pub enum Input {
         member: bool,
         failed: bool,
     },
+    /// `Effect::ResolveName` `id`'s uid; `None` for an unknown name, or a look-up that failed or
+    /// ran past its wait.
+    Resolved {
+        id: u32,
+        uid: Option<u32>,
+    },
     /// The link to `uid`'s hand-over socket is up; a new link's first `Viewers` follows.
     IntakeOpen {
         uid: u32,
@@ -245,6 +252,12 @@ pub enum Effect {
         key: LookUpKey,
         user: String,
         groups: Vec<String>,
+    },
+    /// Looks up the uid of a name the login screen entered, off the loop, answered by
+    /// `Input::Resolved`.
+    ResolveName {
+        id: u32,
+        name: String,
     },
     /// Opens the link to `uid`'s hand-over socket, answered by `IntakeOpen` once its server
     /// reports, or `IntakeLost`.
@@ -333,6 +346,15 @@ const SESSION_ENDED: &str = "the session ended";
 const UNREAD: &str = "the account's running session is not known yet; try again shortly";
 const STARTED_EARLY: &str = "the session started before it was asked to";
 const AUTH_TIMED_OUT: &str = "the login waited too long and was cancelled";
+const BACKING_OFF: &str = "the account backs off after failed passwords";
+const STILL_CHECKING: &str = "a cancelled password check still holds the next login";
+const NAME_TOO_LONG: &str = "the entered name is too long";
+/// The login screen's back-off starts with an account's third failed password.
+pub const CONSOLE_FREE_FAILURES: u32 = 2;
+/// The longest name the login screen may try, in bytes; a longer one fails before PAM.
+pub const MAX_NAME: usize = 256;
+/// The most names the console throttle holds.
+pub const CONSOLE_KEYS: usize = 1024;
 /// What the greeter hears of a failed power call; logind's own error is only logged.
 const POWER_FAILED: &str = "the computer could not be turned off or restarted";
 
@@ -385,6 +407,29 @@ struct Conversation {
     phase: Phase,
     /// When the greeter last asked for or answered the conversation.
     heard: Instant,
+    purpose: Purpose,
+    /// What the console throttle counts the entered name as.
+    key: ConsoleKey,
+    /// The console throttle's failures counted at each answer for `key`, taken back once PAM
+    /// passes it.
+    attempts: Vec<Attempt>,
+}
+
+/// What the console throttle counts a try for an entered name as.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum ConsoleKey {
+    /// The account NSS resolves the name to, so its aliases share one count.
+    Uid(u32),
+    /// A name NSS does not know, case folded.
+    Name(String),
+    /// Every name over `MAX_NAME` bytes.
+    TooLong,
+}
+
+/// A login or administrator check the login screen asked for, waiting for its name's uid.
+struct Resolving {
+    id: u32,
+    user: String,
     purpose: Purpose,
 }
 
@@ -475,6 +520,13 @@ pub struct Daemon {
     next_worker: u32,
     unlocks: u32,
     remote: remote::Remote,
+    /// Failed answers on the console by account (`console_gate`), the login screen's logins and
+    /// administrator checks alike.
+    console_throttle: Throttle<ConsoleKey>,
+    resolving: Option<Resolving>,
+    resolves: u32,
+    /// When the hold of a conversation cancelled after an answer ends: no new one starts before.
+    cancelled: Option<Instant>,
 }
 
 impl Daemon {
@@ -507,6 +559,10 @@ impl Daemon {
             next_worker: 1,
             unlocks: 0,
             remote: remote::Remote::default(),
+            console_throttle: Throttle::with_free(CONSOLE_FREE_FAILURES).capped(CONSOLE_KEYS),
+            resolving: None,
+            resolves: 0,
+            cancelled: None,
         }
     }
 
@@ -755,6 +811,7 @@ impl Daemon {
             Input::FrontLost => self.front_lost(&mut out),
             Input::Front(request) => self.front_request(now, request, &mut out),
             Input::FrontReady { conn, user } => self.front_ready(conn, &user, &mut out),
+            Input::Resolved { id, uid } => self.resolved(now, id, uid, &mut out),
             Input::Member {
                 key: LookUpKey::Conn(conn),
                 uid,
@@ -852,26 +909,21 @@ impl Daemon {
                 let greeting = self.greeting(world);
                 out.push(Effect::Reply(GreeterReply::Greeting(greeting)));
             }
-            GreeterRequest::CreateSession { user } => {
-                if self.conversation.is_some() {
-                    return out.push(refused(BUSY));
-                }
-                let route = self.sessions.route(&user);
-                let mode = match route {
-                    Route::Start => Mode::Login,
-                    Route::Resume { .. } => Mode::Reauth,
-                };
-                self.converse(now, mode, user, route, Purpose::Login, out);
-            }
+            GreeterRequest::CreateSession { user } => self.open(now, user, Purpose::Login, out),
             GreeterRequest::PostAuthResponse { response } => match &mut self.conversation {
                 Some(Conversation {
                     worker: Some(worker),
                     phase: phase @ Phase::Authenticating { asked: true },
                     heard,
+                    attempts,
+                    key,
                     ..
                 }) => {
                     *phase = Phase::Authenticating { asked: false };
                     *heard = now;
+                    if response.is_some() {
+                        attempts.push(self.console_throttle.failed(key.clone(), now));
+                    }
                     out.push(Effect::ToWorker {
                         worker: *worker,
                         msg: ToWorker::Answer(response),
@@ -896,16 +948,19 @@ impl Daemon {
                     out.push(Effect::Reply(GreeterReply::AdminNeeded { action }));
                 }
             }
-            GreeterRequest::PowerAs { action, user } => self.power_as(now, action, user, out),
+            GreeterRequest::PowerAs { action, user } => {
+                self.open(now, user, Purpose::Power(action), out)
+            }
         }
     }
 
-    /// Spawns `mode`'s worker for `user` and opens the greeter's conversation with it.
+    /// Spawns `mode`'s worker for `user` and opens the greeter's conversation with it; `key` is
+    /// the name's from `console_gate`.
     fn converse(
         &mut self,
         now: Instant,
         mode: Mode,
-        user: String,
+        (user, key): (String, ConsoleKey),
         route: Route,
         purpose: Purpose,
         out: &mut Vec<Effect>,
@@ -927,7 +982,73 @@ impl Daemon {
             phase: Phase::Authenticating { asked: false },
             heard: now,
             purpose,
+            key,
+            attempts: Vec::new(),
         });
+    }
+
+    /// Starts the login screen's login or administrator check for `user` by resolving its name
+    /// off the loop; `resolved` opens the conversation. A name over `MAX_NAME` bytes fails as a
+    /// wrong password would, counted, before any look-up.
+    fn open(&mut self, now: Instant, user: String, purpose: Purpose, out: &mut Vec<Effect>) {
+        if self.conversation.is_some() || self.resolving.is_some() {
+            return out.push(refused(BUSY));
+        }
+        if user.len() > MAX_NAME {
+            self.console_throttle.failed(ConsoleKey::TooLong, now);
+            return out.push(Effect::Reply(error(ErrorKind::Auth, NAME_TOO_LONG.into())));
+        }
+        self.resolves = self.resolves.wrapping_add(1);
+        let id = self.resolves;
+        out.push(Effect::ResolveName {
+            id,
+            name: user.clone(),
+        });
+        self.resolving = Some(Resolving { id, user, purpose });
+    }
+
+    /// Opens the conversation `ResolveName` `id` waited for, keyed by its account's uid, or by
+    /// the name case folded when NSS gave none, unless `console_gate` refuses it.
+    fn resolved(&mut self, now: Instant, id: u32, uid: Option<u32>, out: &mut Vec<Effect>) {
+        let Some(Resolving { user, purpose, .. }) = self.resolving.take_if(|r| r.id == id) else {
+            return;
+        };
+        let key = match uid {
+            Some(uid) => ConsoleKey::Uid(uid),
+            // NSS may match names in any case.
+            None => ConsoleKey::Name(user.to_lowercase()),
+        };
+        if let Some((kind, why)) = self.console_gate(now, &key) {
+            return out.push(Effect::Reply(error(kind, why.into())));
+        }
+        let (mode, route) = match purpose {
+            Purpose::Login => match self.sessions.route(&user) {
+                route @ Route::Start => (Mode::Login, route),
+                route @ Route::Resume { .. } => (Mode::Reauth, route),
+            },
+            Purpose::Power(_) => (Mode::Check, Route::Start),
+        };
+        self.converse(now, mode, (user, key), route, purpose, out);
+    }
+
+    /// The refusal of a new conversation for `key`, if any: an account backs off after failed
+    /// answers, and a conversation cancelled after an answer holds the next one until
+    /// `REFUSE_DELAY` after that answer, so cancelling never skips a failure's wait.
+    fn console_gate(
+        &mut self,
+        now: Instant,
+        key: &ConsoleKey,
+    ) -> Option<(ErrorKind, &'static str)> {
+        if self.cancelled.is_some_and(|until| now >= until) {
+            self.cancelled = None;
+        }
+        if self.cancelled.is_some() {
+            Some((ErrorKind::Checking, STILL_CHECKING))
+        } else if !self.console_throttle.delay(key.clone(), now).is_zero() {
+            Some((ErrorKind::Backoff, BACKING_OFF))
+        } else {
+            None
+        }
     }
 
     /// The configured interface, else the last one used; users capped to fit one frame, none
@@ -1148,6 +1269,9 @@ impl Daemon {
             },
             FromWorker::Authenticated { user, uid, .. } => {
                 if let Phase::Authenticating { .. } = c.phase {
+                    for attempt in c.attempts.drain(..) {
+                        self.console_throttle.succeeded(c.key.clone(), attempt, now);
+                    }
                     self.authenticated(now, worker, user, uid, out);
                 }
             }
@@ -1298,11 +1422,13 @@ impl Daemon {
             self.conversation = Some(Conversation {
                 worker: None,
                 greeter,
+                key: ConsoleKey::Uid(entry.uid),
                 user: entry.user,
                 route,
                 phase,
                 heard: now,
                 purpose: Purpose::Login,
+                attempts: Vec::new(),
             });
             return;
         }
@@ -1351,8 +1477,11 @@ impl Daemon {
         }
     }
 
-    /// Ends a conversation that has not reached `Start`, killing its worker.
+    /// Ends a conversation that has not reached `Start`, killing its worker, or forgets one still
+    /// resolving its name. One cancelled while its last answer is checked or its refusal held
+    /// holds the next conversation (`console_gate`).
     fn drop_conversation(&mut self, out: &mut Vec<Effect>) {
+        self.resolving = None;
         let Some(c) = &self.conversation else {
             return;
         };
@@ -1361,6 +1490,13 @@ impl Daemon {
         }
         if let Some(worker) = c.worker {
             out.push(Effect::Kill(worker));
+        }
+        let checked = matches!(
+            c.phase,
+            Phase::Authenticating { asked: false } | Phase::Refusing { .. }
+        );
+        if checked && !c.attempts.is_empty() {
+            self.cancelled = Some(c.heard + REFUSE_DELAY);
         }
         self.conversation = None;
     }

@@ -1,7 +1,8 @@
-//! Failed logins: a per-address back-off after repeated failures, and a pause of every login
+//! Failed logins: a per-source back-off after repeated failures, and a pause of every login
 //! after many. The caller passes the time, so the throttle reads no clock.
 
 use std::collections::{HashMap, VecDeque};
+use std::hash::Hash;
 use std::net::IpAddr;
 use std::time::{Duration, Instant};
 
@@ -14,11 +15,14 @@ pub const PAUSE_AFTER: usize = 10;
 pub const PAUSE_WINDOW: Duration = Duration::from_secs(600);
 pub const PAUSE: Duration = Duration::from_secs(600);
 
-/// After `FREE_FAILURES` an address waits a back-off doubling up to `MAX_WAIT`. A login counts as
-/// failed from the start of its check, so a check cut short still counts.
-#[derive(Default)]
-pub struct Throttle {
-    peers: HashMap<IpAddr, Failures>,
+/// After its free failures (`FREE_FAILURES` by default) a source (`K`, an address by default)
+/// waits a back-off doubling up to `MAX_WAIT`. A login counts as failed from the start of its
+/// check, so a check cut short still counts.
+pub struct Throttle<K = IpAddr> {
+    peers: HashMap<K, Failures>,
+    free: u32,
+    /// The most sources held; a new one past it evicts another (`evict`).
+    max: usize,
     /// Failures from every address, oldest first, dropped once older than `PAUSE_WINDOW + PAUSE`.
     recent: VecDeque<Instant>,
     /// The end of the pause last reported as started.
@@ -38,31 +42,61 @@ pub enum Pause {
 
 struct Failures {
     count: u32,
+    last: Instant,
     until: Instant,
 }
 
-impl Throttle {
+impl<K> Default for Throttle<K> {
+    fn default() -> Self {
+        Throttle::with_free(FREE_FAILURES)
+    }
+}
+
+impl<K> Throttle<K> {
+    /// A throttle whose sources' first `free` failures cost no wait.
+    pub fn with_free(free: u32) -> Self {
+        Throttle {
+            peers: HashMap::new(),
+            free,
+            max: usize::MAX,
+            recent: VecDeque::new(),
+            announced: None,
+        }
+    }
+
+    /// The throttle holding at most `max` sources.
+    pub fn capped(self, max: usize) -> Self {
+        Throttle { max, ..self }
+    }
+}
+
+impl<K: Eq + Hash + Clone> Throttle<K> {
     /// How long `peer` is still refused before its next login is checked.
-    pub fn delay(&self, peer: IpAddr, now: Instant) -> Duration {
+    pub fn delay(&self, peer: K, now: Instant) -> Duration {
         self.peers
             .get(&peer)
             .map_or(Duration::ZERO, |f| f.until.saturating_duration_since(now))
     }
 
-    pub fn failed(&mut self, peer: IpAddr, now: Instant) -> Attempt {
+    pub fn failed(&mut self, peer: K, now: Instant) -> Attempt {
         self.forget(now);
+        if self.peers.len() >= self.max && !self.peers.contains_key(&peer) {
+            self.evict(now);
+        }
         let f = self.peers.entry(peer).or_insert(Failures {
             count: 0,
+            last: now,
             until: now,
         });
         f.count += 1;
-        f.until = now + wait_after(f.count);
+        f.last = now;
+        f.until = now + wait_after(f.count, self.free);
         self.recent.push_back(now);
         Attempt(now)
     }
 
     /// Takes back `attempt`'s failure and forgets `peer`'s; the failures of other logins stay.
-    pub fn succeeded(&mut self, peer: IpAddr, attempt: Attempt, now: Instant) {
+    pub fn succeeded(&mut self, peer: K, attempt: Attempt, now: Instant) {
         self.forget(now);
         self.peers.remove(&peer);
         if let Some(i) = self.recent.iter().rposition(|&t| t == attempt.0) {
@@ -85,19 +119,29 @@ impl Throttle {
         Pause::Started
     }
 
-    pub fn failures(&self, peer: IpAddr) -> u32 {
+    pub fn failures(&self, peer: K) -> u32 {
         self.peers.get(&peer).map_or(0, |f| f.count)
     }
 
     fn forget(&mut self, now: Instant) {
         self.peers
-            .retain(|_, f| now.duration_since(f.until - wait_after(f.count)) < FORGET);
+            .retain(|_, f| now.duration_since(f.last) < FORGET);
         while self
             .recent
             .front()
             .is_some_and(|&t| now.duration_since(t) >= PAUSE_WINDOW + PAUSE)
         {
             self.recent.pop_front();
+        }
+    }
+
+    /// Drops the source failed longest ago among those no longer waiting, else among all.
+    fn evict(&mut self, now: Instant) {
+        let oldest = (self.peers.iter())
+            .min_by_key(|(_, f)| (f.until > now, f.last))
+            .map(|(peer, _)| peer.clone());
+        if let Some(peer) = oldest {
+            self.peers.remove(&peer);
         }
     }
 
@@ -111,8 +155,8 @@ impl Throttle {
     }
 }
 
-fn wait_after(failures: u32) -> Duration {
-    match failures.checked_sub(FREE_FAILURES) {
+fn wait_after(failures: u32, free: u32) -> Duration {
+    match failures.checked_sub(free) {
         None | Some(0) => Duration::ZERO,
         Some(n) => Duration::from_secs(1u64 << n.min(6)).min(MAX_WAIT),
     }
@@ -150,6 +194,41 @@ mod tests {
             waits.push(t.delay(A, now).as_secs());
         }
         assert_eq!(waits, [0, 0, 0, 2, 4, 8, 16, 32, 60, 60]);
+    }
+
+    #[test]
+    fn a_throttle_with_two_free_failures_waits_from_the_third() {
+        let mut t = Throttle::with_free(2);
+        let now = Instant::now();
+        let mut waits = Vec::new();
+        for _ in 0..4 {
+            t.failed("anna", now);
+            waits.push(t.delay("anna", now).as_secs());
+        }
+        assert_eq!(waits, [0, 0, 2, 4]);
+    }
+
+    #[test]
+    fn a_full_throttle_evicts_the_oldest_source_done_waiting_then_the_oldest() {
+        let mut t = Throttle::with_free(0).capped(3);
+        let t0 = Instant::now();
+        let now = t0 + secs(10);
+        t.failed("a", t0);
+        t.failed("b", t0 + secs(1));
+        t.failed("c", t0 + secs(9));
+        t.failed("d", now);
+        let held = |t: &Throttle<&str>| ["a", "b", "c", "d", "e", "f"].map(|k| t.failures(k));
+        assert_eq!(held(&t), [0, 1, 1, 1, 0, 0], "a waited until t0 + 2 s");
+        t.failed("e", now);
+        assert_eq!(held(&t), [0, 0, 1, 1, 1, 0], "b waited until t0 + 3 s");
+        t.failed("f", now);
+        assert_eq!(
+            held(&t),
+            [0, 0, 0, 1, 1, 1],
+            "every source waits; c failed first"
+        );
+        t.failed("f", now);
+        assert_eq!(held(&t), [0, 0, 0, 1, 1, 2], "a held source evicts none");
     }
 
     #[test]

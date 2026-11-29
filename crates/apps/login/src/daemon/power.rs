@@ -7,11 +7,9 @@ use log::Level;
 use repriselogin::greeter::{ErrorKind, GreeterReply, PowerAction};
 
 use super::{
-    BUSY, Conversation, Daemon, Effect, LookUpKey, Phase, Purpose, REFUSE_DELAY, Timer, WorkerId,
-    refused,
+    Conversation, Daemon, Effect, LookUpKey, Phase, Purpose, REFUSE_DELAY, Timer, WorkerId,
 };
-use crate::table::Route;
-use crate::worker::{AUTH_FAILED, Mode};
+use crate::worker::AUTH_FAILED;
 
 /// The groups whose members are administrators: `wheel` on Arch, `sudo` and the legacy
 /// `admin` on Ubuntu (its polkit rules name both).
@@ -20,21 +18,6 @@ pub const ADMIN_GROUPS: [&str; 3] = ["wheel", "sudo", "admin"];
 pub const ADMIN_REFUSE_DELAY: Duration = REFUSE_DELAY;
 
 impl Daemon {
-    /// Opens a check conversation for `user`; its prompts relay as a login's do.
-    pub(super) fn power_as(
-        &mut self,
-        now: Instant,
-        action: PowerAction,
-        user: String,
-        out: &mut Vec<Effect>,
-    ) {
-        if self.conversation.is_some() {
-            return out.push(refused(BUSY));
-        }
-        let purpose = Purpose::Power(action);
-        self.converse(now, Mode::Check, user, Route::Start, purpose, out);
-    }
-
     /// PAM passed the account: anyone but root is looked up in `ADMIN_GROUPS`.
     pub(super) fn admin_authenticated(
         &mut self,

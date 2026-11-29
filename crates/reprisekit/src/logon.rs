@@ -70,6 +70,12 @@ pub mod text {
     pub fn failed() -> String {
         tr!("logon-failed")
     }
+    pub fn backoff() -> String {
+        tr!("logon-backoff")
+    }
+    pub fn checking() -> String {
+        tr!("logon-checking")
+    }
     pub fn session_ended_early() -> String {
         tr!("logon-session-ended-early")
     }
