@@ -32,8 +32,9 @@ const OBJECT_MANAGER: &str = "org.freedesktop.DBus.ObjectManager";
 /// prompt the user is still reading.
 const CALL_TIMEOUT: Duration = Duration::from_secs(300);
 
-/// How long a new loop device's file systems take to be probed and announced.
-const PROBE_WAIT: Duration = Duration::from_secs(5);
+/// How long a new loop device's file systems take to be probed and announced. The tests' fake
+/// UDisks2 announces them with the setup's reply.
+const PROBE_WAIT: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 });
 const PROBE_POLL: Duration = Duration::from_millis(100);
 
 /// The types Explorer mounts as disk images, under their current and their older names.
