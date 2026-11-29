@@ -1468,18 +1468,6 @@ fn stages(
     Ok(argvs)
 }
 
-/// What bsdtar asks for a password with when it has no terminal: on stderr, with no line break,
-/// so it lands at the end of the `-v` line of the entry it reads.
-const ASK: &[u8] = b"Enter passphrase:";
-
-/// `name` without the asks for a password bsdtar wrote after it.
-fn without_asks(mut name: &[u8]) -> &[u8] {
-    while let Some(n) = name.strip_suffix(ASK) {
-        name = n;
-    }
-    name
-}
-
 /// Entries per second of CPU time [`ArchiveJob::password`] allows for on top of the bytes: zip
 /// AES derives a key per entry.
 const KEYED_ENTRIES_PER_SEC: u64 = 100;
@@ -1584,7 +1572,7 @@ fn run(
             match line.strip_prefix(b"a ") {
                 Some(name) => {
                     done = (done + 1).min(total.items);
-                    m.set_current(OsStr::from_bytes(without_asks(name)));
+                    m.set_current(OsStr::from_bytes(extract::without_asks(name)));
                     let share = u128::from(total.bytes) * u128::from(done);
                     m.settle(Totals {
                         items: done,
@@ -2076,15 +2064,6 @@ mod tests {
             .filter(|e| e.file_name().to_string_lossy().ends_with(TEMP_SUFFIX))
             .collect();
         assert!(left.is_empty(), "no temp file is left: {left:?}");
-    }
-
-    #[test]
-    fn a_name_loses_the_asks_for_a_password_bsdtar_wrote_after_it() {
-        assert_eq!(
-            without_asks(b"a.txtEnter passphrase:Enter passphrase:"),
-            b"a.txt"
-        );
-        assert_eq!(without_asks(b"a.txt"), b"a.txt");
     }
 
     #[test]
