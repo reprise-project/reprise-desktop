@@ -49,6 +49,12 @@ pub enum Engine {
     Fd(PathBuf),
 }
 
+/// The kernel's and the runtime's trees, which a search from a folder above them never enters,
+/// [`RUN_MEDIA`] aside. /run holds gvfs's mounts, which may not answer.
+const PSEUDO_DIRS: [&str; 4] = ["/dev", "/proc", "/run", "/sys"];
+/// Where udisks mounts removable drives: searched though /run is not.
+const RUN_MEDIA: &str = "/run/media";
+
 /// Trees a [`Filter`] with `system` off leaves out.
 pub const SYSTEM_DIRS: [&str; 14] = [
     "/bin", "/boot", "/dev", "/etc", "/lib", "/lib64", "/opt", "/proc", "/run", "/sbin", "/srv",
@@ -257,6 +263,13 @@ fn fd_argv(bin: &Path, q: &Query, within: Option<u64>) -> Vec<OsString> {
         v.push("--changed-within".into());
         v.push(format!("{secs}s").into());
     }
+    // fd anchors a leading `/` at the root it walks.
+    for dir in fd_skips(&q.root) {
+        if let Ok(rel) = dir.strip_prefix(&q.root) {
+            v.push("--exclude".into());
+            v.push(format!("/{}", rel.display()).into());
+        }
+    }
     v.push("--".into());
     v.push(q.text.as_str().into());
     v.push(q.root.as_os_str().to_owned());
@@ -282,6 +295,9 @@ pub fn keep(q: &Query, path: &Path) -> bool {
         return false;
     }
     if !q.filter.system && in_system(path) && !in_system(&q.root) {
+        return false;
+    }
+    if pseudo_below(&q.root).any(|d| path.starts_with(d)) && !path.starts_with(RUN_MEDIA) {
         return false;
     }
     let mut depth = 0;
@@ -314,6 +330,31 @@ fn listed_below(
         dir.push(c);
     }
     false
+}
+
+/// [`PSEUDO_DIRS`] strictly below `root`.
+fn pseudo_below(root: &Path) -> impl Iterator<Item = &'static Path> {
+    (PSEUDO_DIRS.iter())
+        .map(Path::new)
+        .filter(move |d| d.starts_with(root) && *d != root)
+}
+
+/// The trees fd keeps out of a walk from `root`: [`pseudo_below`], /run by its children but
+/// [`RUN_MEDIA`]. /run is a tmpfs, so listing it never blocks.
+fn fd_skips(root: &Path) -> Vec<PathBuf> {
+    let mut skips = Vec::new();
+    for dir in pseudo_below(root) {
+        match dir == Path::new("/run") {
+            false => skips.push(dir.to_path_buf()),
+            true => skips.extend(
+                (std::fs::read_dir(dir).into_iter().flatten().flatten())
+                    .map(|e| e.path())
+                    .filter(|p| p != Path::new(RUN_MEDIA)),
+            ),
+        }
+    }
+    skips.sort();
+    skips
 }
 
 fn in_system(path: &Path) -> bool {
@@ -745,6 +786,46 @@ mod tests {
             at < v.iter().position(|a| a == "--").unwrap(),
             "before the pattern"
         );
+    }
+
+    #[test]
+    fn a_search_from_the_root_never_enters_the_kernel_and_runtime_trees() {
+        let excluded = |root: &str| -> Vec<String> {
+            let v = fd_argv(Path::new("fd"), &q(root, None), None);
+            (v.windows(2).filter(|w| w[0] == "--exclude"))
+                .map(|w| w[1].to_string_lossy().into_owned())
+                .collect()
+        };
+        let all = excluded("/");
+        for dir in ["/dev", "/proc", "/sys"] {
+            assert!(all.iter().any(|e| e == dir), "{dir}");
+        }
+        let stick = Path::new("/run/media/u/STICK/note");
+        assert!(
+            !all.iter().any(|e| stick.starts_with(e)),
+            "removable drives stay searchable: {all:?}"
+        );
+        if Path::new("/run/user").is_dir() {
+            assert!(
+                all.iter().any(|e| e == "/run/user"),
+                "gvfs's mounts stay out"
+            );
+        }
+        assert!(excluded("/home/u").is_empty());
+        assert!(excluded("/run").is_empty(), "a search inside one walks it");
+        assert!(excluded("/run/media/u").is_empty());
+        let root = q("/", None);
+        assert!(
+            !keep(&root, Path::new("/proc/1/note")),
+            "plocate's hits too"
+        );
+        assert!(keep(&root, Path::new("/home/u/proc/note")));
+        assert!(keep(&root, stick));
+        assert!(!keep(&root, Path::new("/run/user/1000/gvfs/x")));
+        assert!(keep(
+            &q("/run/media/u", None),
+            Path::new("/run/media/u/note")
+        ));
     }
 
     #[test]

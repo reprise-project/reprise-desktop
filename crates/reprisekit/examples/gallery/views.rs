@@ -569,8 +569,8 @@ pub fn render_drives(scale: i32) -> Canvas {
     out
 }
 
-/// A compressed folder's password note in List over Details, then a note without a button, a
-/// column per interface.
+/// A compressed folder's password note in List over Details, then a search miss's note with two
+/// buttons, a column per interface.
 pub fn render_view_note(scale: i32) -> Canvas {
     let (w, h) = (360, 120);
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
@@ -593,11 +593,12 @@ pub fn render_view_note(scale: i32) -> Canvas {
             let note = match row {
                 2 => shellview::Note {
                     text: "No items match your search.".into(),
-                    ..Default::default()
+                    labels: vec!["Search &Computer".into(), "Search H&ome".into()],
+                    button: Default::default(),
                 },
                 _ => shellview::Note {
                     text: "This folder is password-protected.".into(),
-                    label: "&Enter Password...".into(),
+                    labels: vec!["&Enter Password...".into()],
                     button: Default::default(),
                 },
             };

@@ -194,6 +194,7 @@ impl Explorer {
     /// Opens `t` in the window: its folder lists again, then its selection and scroll come back.
     fn put_tab(&mut self, t: TabState, ctx: &mut Ctx) -> Reply {
         self.popup = None;
+        self.searching = None;
         self.sv.edit = None;
         self.history = t.history;
         self.sv.set_mode(t.mode);

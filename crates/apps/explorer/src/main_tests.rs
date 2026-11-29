@@ -272,6 +272,19 @@ pub(crate) fn wake_until(ex: &mut Explorer, ctx: &mut Ctx, done: impl Fn(&Explor
     }
 }
 
+/// Alt with `c`.
+fn alt(c: char) -> Event {
+    Event::Key(repriseapp::KeyInput {
+        sym: c as u32,
+        utf8: Some(c.into()),
+        mods: repriseapp::Mods {
+            alt: true,
+            ..Default::default()
+        },
+        edit: Some(reprisekit::textedit::EditKey::Insert(c.into())),
+    })
+}
+
 /// Whether `reply` spawns something that opens `path`.
 fn opens(reply: &Reply, path: &std::path::Path) -> bool {
     reply

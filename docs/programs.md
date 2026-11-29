@@ -12,7 +12,7 @@ Switch between five views (Thumbnails, Tiles, Icons, List, Details) and sort by 
 
 Press `Ctrl+H` to toggle dotfiles and `.hidden` entries across Explorer and the desktop. Open `Tools > Folder Options` to set click mode, window reuse, hidden items, known file extensions (shown by default in Explorer, while the desktop uses `desktop_extensions`), infotips, the thumbnail cache and Default Programs (`File Types` tab).
 
-Use `Ctrl+T` for a new tab, `Ctrl+W` to close, `Ctrl+Tab` to switch, and middle-click to open folders in a background tab. Press `Ctrl+F` or `F3` to search by name using `plocate` or `fd` (`Escape` clears).
+Use `Ctrl+T` for a new tab, `Ctrl+W` to close, `Ctrl+Tab` to switch, and middle-click to open folders in a background tab. Press `Ctrl+F` or `F3` to search by name using `plocate` or `fd` (`Escape` clears). When nothing in the folder matches, `Search Computer` and `Search Home` search the whole file system or your home folder for the same text.
 
 Right-click a folder for `Open in Terminal` (`terminal`), `Pin to Places` or [Disk Usage](#disk-usage). Favorites share `$XDG_CONFIG_HOME/gtk-3.0/bookmarks` with GTK apps and portal dialogs.
 

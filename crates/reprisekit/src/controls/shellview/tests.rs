@@ -1958,7 +1958,19 @@ fn noted(mode: Mode) -> ShellView {
         mode,
         note: Some(Note {
             text: "This folder is password-protected.".into(),
-            label: "&Enter Password...".into(),
+            labels: vec!["&Enter Password...".into()],
+            button: Default::default(),
+        }),
+        ..view(0)
+    }
+}
+
+fn two_buttons(mode: Mode) -> ShellView {
+    ShellView {
+        mode,
+        note: Some(Note {
+            text: "No items match your search.".into(),
+            labels: vec!["Search &Computer".into(), "Search H&ome".into()],
             button: Default::default(),
         }),
         ..view(0)
@@ -1975,7 +1987,10 @@ fn a_note_centres_its_text_and_button_at_the_top_of_the_cells() {
     for mode in [Mode::List, Mode::Details, Mode::Icons] {
         let sv = noted(mode);
         let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
-        let [line, button] = note_rects(&sv, &lay, &text, px).expect("a note");
+        let (line, buttons) = note_rects(&sv, &lay, &text, px).expect("a note");
+        let [button] = buttons[..] else {
+            panic!("{mode:?}: one button");
+        };
         let top = match mode {
             Mode::Details => lay.body.y + lay.controls.list_header,
             _ => lay.body.y,
@@ -1994,9 +2009,14 @@ fn a_note_centres_its_text_and_button_at_the_top_of_the_cells() {
             );
         }
         let (bx, by) = (button.x + 2, button.y + 2);
-        assert!(on_note_button(&sv, &lay, &text, px, bx, by), "{mode:?}");
-        assert!(
-            !on_note_button(&sv, &lay, &text, px, bx, line.y),
+        assert_eq!(
+            on_note_button(&sv, &lay, &text, px, bx, by),
+            Some(0),
+            "{mode:?}"
+        );
+        assert_eq!(
+            on_note_button(&sv, &lay, &text, px, bx, line.y),
+            None,
             "{mode:?}"
         );
         let mut tree = Tree::window("", (400, 200));
@@ -2014,7 +2034,74 @@ fn a_note_centres_its_text_and_button_at_the_top_of_the_cells() {
     );
 }
 
-/// The note in each interface, at rest and pressed, at scale 1 and 2.
+/// Two buttons sit in one centred row 6 px apart, each found by the pointer and read by name.
+#[test]
+fn a_note_with_two_buttons_centres_them_in_a_row() {
+    use crate::access::{ROOT, Tree};
+    let (text, px) = rend();
+    let r = Rect::new(0, 0, 400, 200);
+    let sv = two_buttons(Mode::Details);
+    let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
+    let (line, buttons) = note_rects(&sv, &lay, &text, px).expect("a note");
+    let [a, b] = buttons[..] else {
+        panic!("two buttons");
+    };
+    assert_eq!((a.y, b.y), (line.bottom() + 8, line.bottom() + 8));
+    assert_eq!(b.x, a.right() + 6, "6 px apart");
+    let mid = lay.body.x + lay.body.width / 2;
+    assert!(
+        ((a.x + b.right()) / 2 - mid).abs() <= 1,
+        "the row is centred"
+    );
+    let hit = |x: i32| on_note_button(&sv, &lay, &text, px, x, a.y + 2);
+    assert_eq!(
+        (hit(a.x + 2), hit(b.x + 2), hit(a.right() + 3)),
+        (Some(0), Some(1), None)
+    );
+    let mut tree = Tree::window("", (400, 200));
+    access(&sv, &lay, &text, px, &mut tree, ROOT, "view");
+    for name in ["Search Computer", "Search Home"] {
+        assert!(tree.find(Role::Button, name).is_some(), "{name}");
+    }
+}
+
+/// A row wider than the cells stacks its buttons, each centred, 6 px apart; the pointer finds
+/// only the part of a button inside the cells.
+#[test]
+fn a_note_too_narrow_for_its_row_stacks_the_buttons() {
+    let (text, px) = rend();
+    let r = Rect::new(0, 0, 150, 200);
+    let sv = two_buttons(Mode::Icons);
+    let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
+    let (line, buttons) = note_rects(&sv, &lay, &text, px).expect("a note");
+    let [a, b] = buttons[..] else {
+        panic!("two buttons");
+    };
+    assert_eq!(a.y, line.bottom() + 8);
+    assert_eq!(b.y, a.bottom() + 6, "stacked 6 px apart");
+    let area = cells_area(&sv, &lay);
+    let mid = area.x + area.width / 2;
+    for b in [a, b] {
+        assert!((b.x + b.width / 2 - mid).abs() <= 1, "centred");
+    }
+
+    let mut cut = two_buttons(Mode::Icons);
+    if let Some(n) = cut.note.as_mut() {
+        n.labels[0] = "A label far wider than the cells".into();
+    }
+    let lay = layout(&cut, r, &ControlMetrics::CLASSIC);
+    let (_, buttons) = note_rects(&cut, &lay, &text, px).expect("a note");
+    let area = cells_area(&cut, &lay);
+    assert!(buttons[0].x < area.x, "the label overflows the cells");
+    let y = buttons[0].y + 2;
+    assert_eq!(on_note_button(&cut, &lay, &text, px, area.x - 1, y), None);
+    assert_eq!(
+        on_note_button(&cut, &lay, &text, px, area.x + 1, y),
+        Some(0)
+    );
+}
+
+/// The note in each interface, at rest and pressed, at scale 1 and 2, and with two buttons.
 #[test]
 fn a_note_draws_its_pixels() {
     use crate::interface::Interface;
@@ -2030,7 +2117,7 @@ fn a_note_draws_its_pixels() {
             for pressed in [false, true] {
                 let mut sv = noted(mode);
                 if pressed {
-                    sv.note.as_mut().unwrap().button.press(Some(()), false);
+                    sv.note.as_mut().unwrap().button.press(Some(0), false);
                 }
                 let lay = layout(&sv, r, &cm);
                 let mut shots = Vec::new();
@@ -2066,6 +2153,25 @@ fn a_note_draws_its_pixels() {
     }
     let differ = |a: usize, b: usize| got[a].1 != got[b].1;
     assert!(differ(0, 2), "a pressed button draws otherwise");
+    for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let mut theme = crate::interfaces::theme_for(look);
+        let text = TextRenderer::load(&theme.fonts);
+        let px = theme.fonts.size_px;
+        let mut sv = two_buttons(Mode::Details);
+        sv.note.as_mut().unwrap().button.press(Some(1), false);
+        let rows = [(320, "in a row"), (160, "stacked")];
+        for (r, how) in rows.map(|(w, how)| (Rect::new(0, 0, w, 120), how)) {
+            let lay = layout(&sv, r, &theme.controls());
+            for s in [1, 2] {
+                theme.scale = s;
+                let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
+                let px = px * s as u32;
+                draw(&mut c, &text, &theme.paint(), &sv, &lay, None, px);
+                let name = format!("{look:?} two buttons {how}, the second pressed x{s}");
+                got.push((name, fnv(&c)));
+            }
+        }
+    }
     crate::pins::check("shellview/note", &got);
 }
 
@@ -2090,16 +2196,12 @@ fn a_note_without_a_button_shows_its_text_alone() {
             ..view(0)
         };
         let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
-        let [line, button] = note_rects(&sv, &lay, &text, px).expect("a note");
-        assert!(button.is_empty(), "{mode:?}: no button");
-        assert!(!on_note_button(
-            &sv,
-            &lay,
-            &text,
-            px,
-            line.x + 2,
-            line.bottom() + 10
-        ));
+        let (line, buttons) = note_rects(&sv, &lay, &text, px).expect("a note");
+        assert!(buttons.is_empty(), "{mode:?}: no button");
+        assert_eq!(
+            on_note_button(&sv, &lay, &text, px, line.x + 2, line.bottom() + 10),
+            None
+        );
         let bare = ShellView {
             note: None,
             ..sv.clone()
