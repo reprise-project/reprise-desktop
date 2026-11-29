@@ -15,6 +15,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 use tokio::sync::watch;
@@ -155,6 +156,9 @@ pub trait Login: CredentialValidator + Send + Sync + 'static {
     fn refused(&self, level: Level, peer: SocketAddr, _kind: &'static str, why: impl Display) {
         log::log!(level, "{peer}: {why}");
     }
+    /// The connection's login time ran out; a throttled login whose password was never checked
+    /// counts it as a failure.
+    fn expired(&self) {}
 }
 
 /// Makes the login of each new connection.
@@ -164,6 +168,10 @@ pub trait Logins {
     fn check(&self, peer: SocketAddr, admission: Admission) -> Arc<Self::Check>;
     /// How long connections from `peer` are still refused after failed logins.
     fn backoff(&self, peer: IpAddr) -> Duration;
+    /// Whether every login is paused, so new connections are refused.
+    fn paused(&self) -> bool {
+        false
+    }
     /// Logs a refusal of `peer` before its login, as [`Throttle::refused`] does.
     fn refused(&self, level: Level, peer: SocketAddr, _kind: &'static str, why: impl Display) {
         log::log!(level, "{peer}: {why}");
@@ -213,6 +221,10 @@ impl Logins for PasswordLogins {
         self.throttle.lock().unwrap().delay(peer)
     }
 
+    fn paused(&self) -> bool {
+        self.throttle.lock().unwrap().paused()
+    }
+
     fn refused(&self, level: Level, peer: SocketAddr, kind: &'static str, why: impl Display) {
         self.throttle
             .lock()
@@ -232,6 +244,8 @@ pub struct PasswordCheck {
     peer: SocketAddr,
     throttle: Arc<Mutex<Throttle>>,
     login: watch::Sender<Stage>,
+    /// A password check has started, and counted.
+    checked: AtomicBool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -277,6 +291,7 @@ impl PasswordCheck {
             peer,
             throttle,
             login: watch::Sender::new(Stage::Waiting),
+            checked: AtomicBool::new(false),
         }
     }
 
@@ -286,6 +301,7 @@ impl PasswordCheck {
 
     async fn check(&self, credentials: &Credentials) -> io::Result<bool> {
         let peer = self.peer;
+        self.checked.store(true, Ordering::Relaxed);
         let attempt = self.throttle.lock().unwrap().failed(peer.ip());
         // The typed name stays out of the log: it may be a password typed into the name field.
         if repriselogin::account_name(&credentials.username) != self.user {
@@ -360,6 +376,16 @@ impl Login for PasswordCheck {
             .lock()
             .unwrap()
             .refused(level, peer, kind, why);
+    }
+
+    /// A pause counts nothing: no login is checked during one, so its end stays put.
+    fn expired(&self) {
+        let mut throttle = self.throttle.lock().unwrap();
+        if self.checked.load(Ordering::Relaxed) || throttle.paused() {
+            return;
+        }
+        throttle.failed(self.peer.ip());
+        throttle.paused();
     }
 }
 
@@ -906,6 +932,33 @@ pub(crate) mod tests {
             assert_eq!(started.elapsed(), REFUSE_DELAY, "{name} {password:?}");
         }
         assert_eq!(throttle.lock().unwrap().failures(A), 3);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_expiry_counts_only_unchecked_and_outside_a_pause() {
+        let dir = tempfile::tempdir().unwrap();
+        let throttle = Arc::<Mutex<Throttle>>::default();
+        let _scripts = SCRIPTS.lock().await;
+        let new_check = || {
+            PasswordCheck::new(
+                "alice".into(),
+                &helper(dir.path()),
+                SocketAddr::new(A, 50000),
+                throttle.clone(),
+            )
+        };
+        let failures = || throttle.lock().unwrap().failures(A);
+        new_check().expired();
+        assert_eq!(failures(), 1, "an expiry with no check counts");
+        let checked = new_check();
+        let refused = checked.validate(&credentials("alice", "guess")).await;
+        assert_eq!(refused.unwrap(), CredentialDecision::Reject);
+        checked.expired();
+        assert_eq!(failures(), 2, "a checked login counts once");
+        let idle = new_check();
+        spread_failures(&throttle, PAUSE_AFTER);
+        idle.expired();
+        assert_eq!(failures(), 2, "nothing counts during a pause");
     }
 
     #[test]

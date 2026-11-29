@@ -315,6 +315,10 @@ pub async fn serve<D, I, L>(
                     logins.refused(Level::Info, peer, "backed off", format_args!("closed; {ip} has {left} s of back-off left after failed logins"));
                     continue;
                 }
+                if logins.paused() {
+                    logins.refused(Level::Info, peer, "paused", "closed; logins are paused after repeated failures");
+                    continue;
+                }
                 let (max, second) = {
                     let config = server.config.borrow();
                     (config.max_viewers, config.second_client)
@@ -626,6 +630,7 @@ async fn run<L: Leave + 'static, C: Login, S>(
         }
         expired = login_expired(&*check, &seen) => {
             check.refused(Level::Warn, peer, "deadline", format_args!("dropped; {expired}"));
+            check.expired();
             None
         }
         () = ending.0.gone.wait() => {

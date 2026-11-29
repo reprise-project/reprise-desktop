@@ -92,7 +92,7 @@ Passwords check against the `reprise-rdp` PAM service (`pam_unix` `auth` with `n
 - **Per address:** 3 free failures, then 2 s exponential backoff up to 60 s (connections close before TLS). Clears on success or after 20 minutes.
 - **All addresses:** 10 failures in 10 minutes pause all logins for 10 minutes.
 
-Clients have 10 s for X.224 and TLS ClientHello, then 60 s to authenticate. Up to `max_viewers` connections run concurrently (max 2 authenticating per IPv4 or IPv6 `/64`). With `second_client = "replace"`, one extra connection may authenticate before replacing existing viewers.
+Clients have 10 s for X.224 and TLS ClientHello, then 60 s to authenticate; a connection whose time runs out counts as a failed login, unless its password was checked or logins are paused. One that closes just before its deadline counts nothing, so a few addresses reconnecting that way can keep every place taken (an accepted denial of service). While logins are paused, new connections close before TLS. Up to `max_viewers` connections run concurrently (max 2 authenticating per IPv4 or IPv6 `/64`). With `second_client = "replace"`, one extra connection may authenticate before replacing existing viewers.
 
 Screen capture starts only after authentication and stops on disconnect. Disconnecting the last viewer locks the session unless `[remote_desktop] lock_on_leave = false` ([remote-desktop.md](remote-desktop.md#disconnecting)). Calling `Disconnect` on `org.reprise.RemoteDesktop` drops clients and locks the session (sandboxed callers are refused). Clipboard sync shares text and images only while unlocked and excludes password-marked items.
 
@@ -160,7 +160,7 @@ A remote login without an existing session starts a locked session on the first 
 - **Residual hashes.** NT hashes remain on disk after group removal until cleared.
 - **Faillock coupling.** Failed `account.sock` or admin-dialog passwords count toward `pam_faillock`.
 - **Polkit grants.** Background sessions receive `allow_inactive` polkit permissions (or `allow_active` if the user is active elsewhere, such as over SSH).
-- **Denial of service.** 10 failed logins pause remote logins for 10 minutes, multiple IPs can occupy login slots for up to 70 s, repeated failures grow the journal, a user's FUSE mount on `$XDG_RUNTIME_DIR` can stall a daemon thread, and a user's hand-over server can hold the sleep inhibitor.
+- **Denial of service.** 10 failed logins pause remote logins for 10 minutes, multiple IPs can keep every login place taken by reconnecting before each 70 s deadline, repeated failures grow the journal, a user's FUSE mount on `$XDG_RUNTIME_DIR` can stall a daemon thread, and a user's hand-over server can hold the sleep inhibitor.
 - **Other gaps.** Late refusals can distinguish valid passwords, system accounts in the remote group with a login shell can use TLS (NLA blocks UID < 1000), and any program of a local admin can change the time zone without a password ([Programs and files](#programs-and-files)).
 
 ## Keyboard shortcuts
