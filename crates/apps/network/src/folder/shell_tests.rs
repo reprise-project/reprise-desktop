@@ -709,3 +709,27 @@ fn the_selection_greys_while_a_commands_menu_or_the_bar_has_the_keyboard() {
     f.shell.focus = Part::Commands;
     assert!(!drawn(&mut f, &blue), "Blue keeps its own list");
 }
+
+#[test]
+fn at_200_percent_the_glass_folder_pins_its_grown_rows() {
+    reprisekit::pins::fonts();
+    let s = snapshot();
+    let mut got = Vec::new();
+    for mode in [Mode::Light, Mode::Dark] {
+        for scale in [1, 2] {
+            let mut ctx = glass(mode);
+            ctx.theme = ctx.theme.with_text_size(200);
+            ctx.size = (2 * CLIENT.0, 2 * CLIENT.1);
+            let mut f = Folder::new();
+            f.follow_look(&s, &ctx);
+            f.icon_px = listview::icon_px(ctx.theme.text);
+            f.refresh(&s, None);
+            f.fit_columns(&ctx);
+            let mut c = Canvas::with_scale(ctx.size.0 as u32, ctx.size.1 as u32, scale);
+            f.draw(&mut c, &ctx);
+            got.push((format!("{mode:?} {scale}"), fnv(&c)));
+        }
+    }
+    let dir = reprisekit::crate_dir!().join("tests/pins");
+    reprisekit::pins::check_file(&dir.join("shell_200.txt"), &got);
+}

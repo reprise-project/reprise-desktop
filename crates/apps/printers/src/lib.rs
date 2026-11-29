@@ -41,7 +41,7 @@ use reprisekit::access::Tree;
 use reprisekit::controls::filedlg::{DlgMode, Fields as FileFields, FileDlg};
 use reprisekit::controls::hosted::Hosted;
 use reprisekit::controls::msgbox::Fields;
-use reprisekit::controls::{form, propsheet, wizard};
+use reprisekit::controls::{form, listview, propsheet, wizard};
 use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
@@ -92,10 +92,12 @@ struct PrintersApp {
     confirm: Asks<Ask>,
     note: ErrorBox,
     warn_icon: Option<Canvas>,
-    icon16: Option<Canvas>,
+    /// The folder's rows' icon, at [`listview::icon_px`] for the text size.
+    row_icon: Option<Canvas>,
     icon32: Option<Canvas>,
     doc_icon: Option<Canvas>,
-    icons_read: bool,
+    /// The rows' icon edge and the scale the icons were fetched at; 0 before the first fetch.
+    icons_at: (i32, i32),
     refit: bool,
     refit_queues: HashSet<WinId>,
     /// The folder's least width under the shell layout, at the last draw.
@@ -234,7 +236,7 @@ impl PrintersApp {
             self.confirm
                 .withdraw(|ask| snap.printer(ask.printer()).is_none());
         }
-        self.folder.refresh(&self.snapshot, self.icon16.as_ref());
+        self.folder.refresh(&self.snapshot, self.row_icon.as_ref());
         self.refit = true;
         let (snap, renaming) = (&self.snapshot, &self.renaming);
         self.queues.retain(|q| {
@@ -542,30 +544,38 @@ impl PrintersApp {
         Reply::redraw()
     }
 
+    /// Fetches the icons on the first event with a [`Ctx`], which `Event::Wake` does not carry,
+    /// and before each draw: the crumbs' and the rows' follow the text size, all of them the scale.
     fn read_icons(&mut self, ctx: &mut Ctx) {
-        if self.icons_read {
+        self.folder
+            .shell
+            .nav
+            .follow(&[PRINTER_ICON, "document-print"], ctx);
+        let at = (listview::icon_px(ctx.theme.text), ctx.icons.scale());
+        if self.icons_at == at {
             return;
         }
-        self.icons_read = true;
-        let big = reprisekit::controls::detailspane::ICON;
-        self.folder.folder_icon =
-            (ctx.icons.get(PRINTER_ICON, big)).or_else(|| ctx.icons.get("document-print", big));
-        self.icon16 = ctx
+        if self.icons_at.1 != at.1 {
+            let big = reprisekit::controls::detailspane::ICON;
+            self.folder.folder_icon =
+                (ctx.icons.get(PRINTER_ICON, big)).or_else(|| ctx.icons.get("document-print", big));
+            self.icon32 = ctx
+                .icons
+                .get(PRINTER_ICON, 32)
+                .or_else(|| ctx.icons.get("document-print", 32));
+            self.warn_icon = ctx.icons.get("dialog-warning", 32);
+            self.doc_icon = ctx
+                .icons
+                .get("text-x-generic", 16)
+                .or_else(|| ctx.icons.get("x-office-document", 16));
+        }
+        self.icons_at = at;
+        let px = at.0;
+        self.row_icon = ctx
             .icons
-            .get(PRINTER_ICON, 16)
-            .or_else(|| ctx.icons.get("document-print", 16));
-        let nav = &mut self.folder.shell.nav;
-        repriseapp::navrow::panel::set_place(nav, folder::ME, self.icon16.clone());
-        self.icon32 = ctx
-            .icons
-            .get(PRINTER_ICON, 32)
-            .or_else(|| ctx.icons.get("document-print", 32));
-        self.warn_icon = ctx.icons.get("dialog-warning", 32);
-        self.doc_icon = ctx
-            .icons
-            .get("text-x-generic", 16)
-            .or_else(|| ctx.icons.get("x-office-document", 16));
-        self.folder.refresh(&self.snapshot, self.icon16.as_ref());
+            .get(PRINTER_ICON, px)
+            .or_else(|| ctx.icons.get("document-print", px));
+        self.folder.refresh(&self.snapshot, self.row_icon.as_ref());
         self.refit = true;
     }
 
@@ -1105,6 +1115,12 @@ impl App for PrintersApp {
 }
 
 impl repriseapp::Extended for PrintersApp {
+    fn follow_scale(&mut self, win: WinId, _scale: i32, ctx: &mut Ctx) {
+        if win == MAIN {
+            self.read_icons(ctx);
+        }
+    }
+
     fn hidden(&self) -> bool {
         self.hidden
     }
@@ -1302,33 +1318,88 @@ mod tests {
     /// and text size.
     #[test]
     fn every_column_title_fits_its_header() {
-        let over = reprisekit::interfaces::overflows(|_, theme, text| {
-            let lists = [
-                ("folder", folder::Folder::new().list),
-                ("queue", queue::Queue::new("Laser").list),
-            ];
+        fn header_over<R: listview::Rows>(
+            name: &str,
+            view: &listview::ListView<R>,
+            theme: &reprisekit::theme::Theme,
+            text: &reprisekit::text::TextRenderer,
+        ) -> Vec<(String, &'static str, i32)> {
             let p = reprisekit::look::Paint {
                 s: 1,
                 ..theme.paint()
             };
-            let mut over = Vec::new();
-            for (name, list) in &lists {
-                let r = reprisekit::raster::Rect::new(0, 0, 900, 400);
-                let lay = reprisekit::controls::listview::layout(&list.view, r, &theme.controls());
-                for (ci, by) in reprisekit::controls::listview::header_overflows(
-                    &list.view,
-                    &lay,
-                    text,
-                    &p,
-                    theme.fonts.size_px,
-                ) {
-                    let title = list.view.columns[ci].title.clone();
-                    over.push((format!("{name} {title}"), "header", by));
-                }
-            }
+            let r = reprisekit::raster::Rect::new(0, 0, 900, 400);
+            let lay = listview::layout(view, r, &theme.controls());
+            let over = listview::header_overflows(view, &lay, text, &p, theme.fonts.size_px);
+            (over.into_iter())
+                .map(|(ci, by)| (format!("{name} {}", view.columns[ci].title), "header", by))
+                .collect()
+        }
+        let over = reprisekit::interfaces::overflows(|_, theme, text| {
+            let mut over = header_over("folder", &folder::Folder::new().list.view, theme, text);
+            let queue = queue::Queue::new("Laser");
+            over.extend(header_over("queue", &queue.list.view, theme, text));
             over
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
+    }
+
+    /// A theme with the printer icon as a flat square at 16, 24, 32 and 48 px.
+    fn printer_theme(root: &std::path::Path) -> reprisekit::icontheme::IconCache {
+        let theme = root.join("flat");
+        let dirs = [
+            "16x16/devices",
+            "24x24/devices",
+            "32x32/devices",
+            "48x48/devices",
+        ];
+        let mut index = format!("[Icon Theme]\nName=Flat\nDirectories={}\n", dirs.join(","));
+        for (d, px) in dirs.iter().zip([16u32, 24, 32, 48]) {
+            index += &format!("\n[{d}]\nSize={px}\nType=Fixed\n");
+            std::fs::create_dir_all(theme.join(d)).expect("mkdir");
+            let mut c = Canvas::new(px, px);
+            c.pixels.fill(0xff20_8040);
+            let png = reprisekit::raster::to_png(&c);
+            std::fs::write(theme.join(d).join(format!("{PRINTER_ICON}.png")), &png).expect("write");
+        }
+        std::fs::write(theme.join("index.theme"), index).expect("write");
+        reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
+            "flat",
+            &[root.to_path_buf()],
+        ))
+    }
+
+    #[test]
+    fn the_rows_and_the_crumbs_wear_icons_at_the_text_size() {
+        let root = tempfile::tempdir().expect("a temp dir");
+        let mut app = PrintersApp::default();
+        app.snapshot.running = true;
+        app.snapshot.printers.push(cups::Printer {
+            name: "Laser".into(),
+            ..Default::default()
+        });
+        let mut ctx = test_ctx(folder::CLIENT);
+        ctx.icons = printer_theme(root.path());
+        let row = |app: &PrintersApp| app.folder.list.view.rows[0].icon.as_ref().map(|c| c.width);
+        let crumb = |app: &PrintersApp| app.folder.shell.nav.row.crumbs.icon().map(|c| c.width);
+        app.follow_scale(MAIN, 1, &mut ctx);
+        assert_eq!((row(&app), crumb(&app)), (Some(16), Some(16)));
+        ctx.theme = ctx.theme.with_text_size(200);
+        app.follow_scale(MAIN, 1, &mut ctx);
+        let field = reprisekit::controls::addressbar::field_icon_px(ctx.theme.text) as u32;
+        assert_eq!(row(&app), Some(32), "the rows grow with the text");
+        assert_eq!(
+            crumb(&app),
+            Some(field),
+            "the crumbs' icon grows with its field"
+        );
+        ctx.icons.set_scale(2);
+        app.follow_scale(MAIN, 2, &mut ctx);
+        let scale = app.folder.list.view.rows[0]
+            .icon
+            .as_ref()
+            .map(|c| c.scale());
+        assert_eq!(scale, Some(2), "fetched again at the new scale");
     }
 
     /// A wake that shows no window leaves a second instance's handoff for the wake whose raise does.

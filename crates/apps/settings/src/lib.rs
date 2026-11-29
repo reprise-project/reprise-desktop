@@ -1296,6 +1296,12 @@ impl repriseapp::Extended for SettingsApp {
         false
     }
 
+    fn follow_scale(&mut self, win: WinId, _scale: i32, ctx: &mut Ctx) {
+        if win == repriseapp::MAIN {
+            self.prime_nav_icon(ctx);
+        }
+    }
+
     fn hidden(&self) -> bool {
         self.closing
     }

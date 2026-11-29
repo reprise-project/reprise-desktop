@@ -23,3 +23,6 @@ inotify.workspace = true
 zbus.workspace = true
 serde.workspace = true
 log.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

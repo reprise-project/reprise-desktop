@@ -111,6 +111,10 @@ impl Breadcrumb {
         self.edit.combo.icon.as_ref()
     }
 
+    pub fn set_icon(&mut self, icon: Option<Canvas>) {
+        self.edit.combo.icon = icon;
+    }
+
     /// The history drop's rows, newest first.
     pub fn set_history(&mut self, rows: Vec<ListItem>) {
         let n = rows.len().max(1);
