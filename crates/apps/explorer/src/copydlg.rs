@@ -90,7 +90,7 @@ impl Progress {
     fn task_state(&self) -> Option<(f64, bool)> {
         let cp = &self.shown.as_ref()?.cp;
         let fraction = match cp.status.phase {
-            Phase::Preparing => 0.0,
+            Phase::Preparing | Phase::Waiting => 0.0,
             _ => cp.fraction(),
         };
         Some((fraction, cp.status.paused))

@@ -10,7 +10,8 @@
 //! authentication code, and the temp file must then hold only files encrypted with AES that the
 //! new password opens, or no encrypted entry.
 //! The temp file is listed and must hold exactly the old entries kept plus the files added, and
-//! is renamed over the zip only while the zip is still the file that was read. A failure, Cancel
+//! takes the zip's place only while the zip is still the file that was read, and a rewrite holds
+//! the zip locked for its whole run, so rewrites of one zip take turns. A failure, Cancel
 //! or the deadline removes the temp file. A crash leaves it hidden beside the zip
 //! (`.<name>.<tag>.zipwrite`), the zip untouched; a rewrite holds its
 //! temp file locked, and the next rewrite of that zip removes one no rewrite holds that was not
@@ -45,6 +46,9 @@ const DEADLINE_ENV: &str = "REPRISE_ZIP_DEADLINE_SECS";
 /// What a rewrite's temp file ends in, apart from a document save's `.tmp`, which only its
 /// sweep removes.
 const TEMP_SUFFIX: &str = "zipwrite";
+
+/// How often a rewrite waiting for another rewrite of its zip tries the zip's lock.
+const HELD_EVERY: Duration = Duration::from_millis(50);
 
 /// How often a rewrite's deadline counts the time it ran.
 const WATCH_EVERY: Duration = Duration::from_millis(250);
@@ -715,10 +719,17 @@ fn rewrite_keeping(
         deadline: forced.map(Duration::from_secs).or(bound.deadline),
         ..bound
     };
-    let cpu = archive::cpu_secs(archive::archive_bytes(zip));
+    // A save goes into the zip its file came out of, so it never follows the name to another.
+    let stay = matches!(writes, Writes::Adds { keep_modes: true });
+    let held = match open_held(zip, m, stay) {
+        Ok(held) => held,
+        Err(_) if m.cancelled() => return Err(Unwritten::Cancelled),
+        Err(why) => return Err(Unwritten::Failed(why)),
+    };
+    let cpu = archive::cpu_secs(held.meta.len());
     let first = bound.deadline.unwrap_or(Duration::from_secs(2 * cpu));
     let watch = Watch::start(m.clone(), first);
-    let wrote = rewrite_watched(zip, pick, (m, &watch), bound, writes, first);
+    let wrote = rewrite_watched((zip, held), pick, (m, &watch), bound, writes, first);
     match wrote {
         Ok(wrote) => Ok(wrote),
         Err(_) if watch.passed() => Err(Unwritten::TooLong),
@@ -747,7 +758,7 @@ fn held_kinds<'a>(old: &'a [Entry], left_out: &'a HashSet<PathBuf>) -> HashMap<&
 }
 
 fn rewrite_watched(
-    zip: &Path,
+    (zip, held): (&Path, Held),
     pick: Pick,
     (m, watch): (&Meter, &Watch),
     Bound { most, deadline }: Bound,
@@ -763,7 +774,11 @@ fn rewrite_watched(
     let new_key = password.and_then(Password::new_key);
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
     let io = |e: std::io::Error| e.to_string();
-    let (file, before) = open_zip(zip)?;
+    let Held {
+        file,
+        meta: before,
+        lock: _held,
+    } = held;
     if let Some(most) = most
         && before.len() > most
     {
@@ -907,9 +922,11 @@ fn rewrite_watched(
     let keeps_old =
         (adds.is_empty() && taking.is_empty()) || count > old.len() as u64 || old.iter().any(stays);
     if keeps_old || !adds.is_empty() {
+        // A copy of the held descriptor, so the lock outlives the chain.
+        let input = file.try_clone().map_err(io)?;
         let argvs = match password {
             Some(_) => {
-                let fd = std::os::fd::AsRawFd::as_raw_fd(&file);
+                let fd = std::os::fd::AsRawFd::as_raw_fd(&input);
                 vec![keyed_stage(fd, new_key.is_some())]
             }
             None => stages(&work, keeps_old.then_some(excluded.as_slice()), adds)?,
@@ -921,7 +938,7 @@ fn rewrite_watched(
             items: expected.len() as u64,
         };
         let sink = out.try_clone().map_err(io)?;
-        run(&argvs, (file, sink), &keys, (budget, out_most), total, m)?;
+        run(&argvs, (input, sink), &keys, (budget, out_most), total, m)?;
     } else {
         (&out).write_all(&EMPTY_ZIP).map_err(io)?;
     }
@@ -943,30 +960,204 @@ fn rewrite_watched(
         return Err(tr!("archive-update-mismatch"));
     }
     let wrote = recorded(&tmp.0, &walked, &held);
-    let now = std::fs::symlink_metadata(zip).map_err(io)?;
-    let same = |a: &std::fs::Metadata, b: &std::fs::Metadata| {
-        (a.dev(), a.ino(), a.len(), a.mtime(), a.mtime_nsec())
-            == (b.dev(), b.ino(), b.len(), b.mtime(), b.mtime_nsec())
+    let stamp = |m: &std::fs::Metadata| (m.dev(), m.ino(), m.len(), m.mtime(), m.mtime_nsec());
+    let unchanged = |now: &std::fs::Metadata| {
+        if !now.is_file() || stamp(now) != stamp(&before) {
+            return Err(tr!("archive-update-changed"));
+        }
+        // A name made for the zip meanwhile would keep the old file.
+        match password {
+            Some(p) if now.nlink() > 1 => Err(tr!("archive-key-linked", doing = p.rekey().word())),
+            _ => Ok(()),
+        }
     };
-    if !now.is_file() || !same(&before, &now) {
-        return Err(tr!("archive-update-changed"));
-    }
-    // A name made for the zip meanwhile would keep the old file.
-    if let Some(p) = password
-        && now.nlink() > 1
-    {
-        return Err(tr!("archive-key-linked", doing = p.rekey().word()));
-    }
+    unchanged(&std::fs::symlink_metadata(zip).map_err(io)?)?;
     if m.cancelled() {
         return Err(Failure::Cancelled.why());
     }
-    std::fs::rename(&tmp.0, zip).map_err(io)?;
-    std::mem::forget(tmp);
+    #[cfg(test)]
+    tests::reached(zip, tests::Hook::Renaming);
+    let ours = out.metadata().map_err(io)?;
+    replace((tmp, (ours.dev(), ours.ino())), zip, unchanged)?;
     if let Ok(d) = std::fs::File::open(dir) {
         let _ = d.sync_all();
     }
     m.set_phase(Phase::Finishing);
     Ok(wrote)
+}
+
+/// Puts the temp file `tmp` (the file `ours`, by device and inode) in the place of `zip` while
+/// `unchanged` holds for what `zip` names: the two swapped in one step and swapped back when what
+/// came out fails it, so nothing renamed over the zip after the check is lost. A file system that
+/// cannot swap gets a rename instead, right after one more check.
+fn replace(
+    (tmp, ours): (Temp, (u64, u64)),
+    zip: &Path,
+    unchanged: impl Fn(&std::fs::Metadata) -> Result<(), String>,
+) -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt;
+    let io = |e: std::io::Error| e.to_string();
+    match exchange(&tmp.0, zip) {
+        Ok(()) => {}
+        Err(e) if matches!(e.raw_os_error(), Some(libc::EINVAL | libc::ENOSYS)) => {
+            unchanged(&std::fs::symlink_metadata(zip).map_err(io)?)?;
+            std::fs::rename(&tmp.0, zip).map_err(io)?;
+            std::mem::forget(tmp);
+            return Ok(());
+        }
+        Err(e) => return Err(io(e)),
+    }
+    // `tmp` names what the zip's name did; dropping it removes that file or, swapped back, ours.
+    let out = std::fs::symlink_metadata(&tmp.0).map_err(io);
+    let Err(why) = out.and_then(|now| unchanged(&now)) else {
+        return Ok(());
+    };
+    if let Err(e) = exchange(&tmp.0, zip) {
+        log::error!("reprisefs: cannot swap {} back: {e}", zip.display());
+        return Err(kept_apart(tmp, zip));
+    }
+    let back = std::fs::symlink_metadata(&tmp.0).map(|m| (m.dev(), m.ino()));
+    if back.ok() != Some(ours) {
+        log::error!("reprisefs: {} is no longer this rewrite's", tmp.0.display());
+        std::mem::forget(tmp);
+    }
+    Err(why)
+}
+
+/// What a rewrite says when the zip's name holds its output and the file it swapped out, which
+/// is not the zip it read, cannot go back: that file renamed beside the zip under a free name the
+/// sweep leaves alone, or else left where it is.
+fn kept_apart(tmp: Temp, zip: &Path) -> String {
+    let dir = zip.parent().unwrap_or(Path::new("."));
+    let name = zip.file_name().unwrap_or_default();
+    let free = crate::names::first_free(name, |n| dir.join(n).symlink_metadata().is_ok());
+    let kept = match std::fs::rename(&tmp.0, dir.join(&free)) {
+        Ok(()) => free,
+        Err(e) => {
+            log::error!("reprisefs: cannot rename {}: {e}", tmp.0.display());
+            tmp.0.file_name().unwrap_or_default().to_owned()
+        }
+    };
+    std::mem::forget(tmp);
+    tr!(
+        "archive-update-kept",
+        kept = kept.to_string_lossy().into_owned()
+    )
+}
+
+/// Swaps what the names `a` and `b` of one folder name, in one step (`RENAME_EXCHANGE`).
+fn exchange(a: &Path, b: &Path) -> std::io::Result<()> {
+    let a = crate::ops::at::c_path(a)?;
+    let b = crate::ops::at::c_path(b)?;
+    // SAFETY: both names are NUL-terminated and outlive the call.
+    let r = unsafe {
+        libc::renameat2(
+            libc::AT_FDCWD,
+            a.as_ptr(),
+            libc::AT_FDCWD,
+            b.as_ptr(),
+            libc::RENAME_EXCHANGE,
+        )
+    };
+    match r {
+        0 => Ok(()),
+        _ => Err(std::io::Error::last_os_error()),
+    }
+}
+
+/// The zip a rewrite reads, opened once ([`open_zip`]), with its metadata and the descriptor
+/// holding its lock.
+struct Held {
+    file: std::fs::File,
+    meta: std::fs::Metadata,
+    lock: Option<std::fs::File>,
+}
+
+/// The zip at `zip` as [`open_zip`] opens it, held by the exclusive `flock` every rewrite takes on
+/// it for its whole run, so rewrites of one zip run one after another. The lock is taken on a
+/// second descriptor open to write, as NFS and CIFS grant an exclusive lock only to one. One that
+/// waited reopens the file the rewrite before it put in place, unless it must `stay` with the
+/// file it first opened. Cancelling `m` stops the wait.
+fn open_held(zip: &Path, m: &Meter, stay: bool) -> Result<Held, String> {
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let io = |e: std::io::Error| e.to_string();
+    let id = |m: &std::fs::Metadata| (m.dev(), m.ino());
+    let mut first = None;
+    loop {
+        if m.cancelled() {
+            return Err(Failure::Cancelled.why());
+        }
+        let (file, opened) = open_zip(zip)?;
+        if stay && first.is_some_and(|f| f != id(&opened)) {
+            return Err(tr!("archive-update-changed"));
+        }
+        first.get_or_insert(id(&opened));
+        let lock = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+            .open(zip)
+            .map_err(io)?;
+        if id(&lock.metadata().map_err(io)?) == id(&opened) {
+            let lock = take_lock(lock, zip, m)?;
+            let meta = file.metadata().map_err(io)?;
+            let named = std::fs::symlink_metadata(zip).map_err(io)?;
+            if id(&meta) == id(&named) {
+                return Ok(Held { file, meta, lock });
+            }
+        }
+        std::thread::sleep(HELD_EVERY);
+    }
+}
+
+/// `lock` once this process holds the exclusive `flock` on it, waiting (as [`Phase::Waiting`])
+/// while another rewrite holds it; None where the file system refuses locks, which leaves the
+/// rewrite to the swap's check alone.
+fn take_lock(lock: std::fs::File, zip: &Path, m: &Meter) -> Result<Option<std::fs::File>, String> {
+    use std::os::fd::AsRawFd;
+    let mut waited = false;
+    loop {
+        #[cfg(test)]
+        let refused = tests::lock_refused(zip);
+        #[cfg(not(test))]
+        let refused: Option<i32> = None;
+        let e = match refused {
+            Some(errno) => std::io::Error::from_raw_os_error(errno),
+            None => {
+                // SAFETY: flock on a descriptor `lock` holds open.
+                if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+                    break;
+                }
+                std::io::Error::last_os_error()
+            }
+        };
+        match e.raw_os_error() {
+            Some(libc::EINTR) => continue,
+            Some(libc::ENOLCK | libc::EOPNOTSUPP | libc::EBADF) => {
+                log::warn!(
+                    "reprisefs: {} takes no lock ({e}); rewriting unheld",
+                    zip.display()
+                );
+                return Ok(None);
+            }
+            Some(libc::EWOULDBLOCK) => {}
+            _ => return Err(e.to_string()),
+        }
+        if m.cancelled() {
+            return Err(Failure::Cancelled.why());
+        }
+        if !waited {
+            waited = true;
+            m.set_phase(Phase::Waiting);
+        }
+        #[cfg(test)]
+        tests::reached(zip, tests::Hook::Waiting);
+        std::thread::sleep(HELD_EVERY);
+    }
+    if waited {
+        m.set_phase(Phase::Preparing);
+    }
+    Ok(Some(lock))
 }
 
 /// The temp file a rewrite of `zip` (as `before`) writes, locked while it lives: the zip's
@@ -1105,7 +1296,8 @@ fn keep_open(cmd: &mut std::process::Command, fd: std::os::fd::RawFd) {
     }
 }
 
-/// The temp file a rewrite writes, removed unless it was renamed over the zip.
+/// The temp file a rewrite writes, removed unless it was renamed over the zip; once swapped with
+/// the zip, the old zip.
 struct Temp(PathBuf);
 
 impl Drop for Temp {
@@ -1442,6 +1634,52 @@ fn run(
 mod tests {
     use super::*;
 
+    /// Where a rewrite calls the hook a test set for its zip.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(super) enum Hook {
+        /// Another rewrite holds the zip.
+        Waiting,
+        /// The checks passed and the temp file is about to take the zip's place.
+        Renaming,
+    }
+
+    type Hooks = Vec<(PathBuf, Arc<dyn Fn(Hook) + Send + Sync>)>;
+
+    static HOOKS: Mutex<Hooks> = Mutex::new(Vec::new());
+
+    static REFUSED: Mutex<Vec<(PathBuf, i32)>> = Mutex::new(Vec::new());
+
+    /// The error a test makes `flock` give on `zip`.
+    pub(super) fn lock_refused(zip: &Path) -> Option<i32> {
+        (REFUSED.lock().unwrap().iter())
+            .find(|(z, _)| z == zip)
+            .map(|(_, e)| *e)
+    }
+
+    pub(super) fn reached(zip: &Path, at: Hook) {
+        let hook = (HOOKS.lock().unwrap().iter())
+            .find(|(z, _)| z == zip)
+            .map(|(_, h)| h.clone());
+        if let Some(hook) = hook {
+            hook(at);
+        }
+    }
+
+    /// Calls `hook` at each [`Hook`] a rewrite of `zip` reaches, until the guard drops.
+    fn hook(zip: &Path, hook: impl Fn(Hook) + Send + Sync + 'static) -> impl Drop {
+        struct Unhook(PathBuf);
+        impl Drop for Unhook {
+            fn drop(&mut self) {
+                HOOKS.lock().unwrap().retain(|(z, _)| *z != self.0);
+            }
+        }
+        HOOKS
+            .lock()
+            .unwrap()
+            .push((zip.to_path_buf(), Arc::new(hook)));
+        Unhook(zip.to_path_buf())
+    }
+
     /// `a.zip` of the files `in_zip` (path, contents), with the folder `src` beside it holding the
     /// files `outside`; a contents of `-> target` makes a link.
     fn zip_of(in_zip: &[(&str, &str)], outside: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
@@ -1671,6 +1909,147 @@ mod tests {
             events(cancelled).as_slice(),
             [ArchiveEvent::Finished]
         ));
+    }
+
+    #[test]
+    fn a_second_rewrite_of_a_zip_waits_for_the_first_and_writes_on_what_it_left() {
+        let (_t, zip) = zip_of(&[("a.txt", "a")], &[("b.txt", "b"), ("c.txt", "c")]);
+        let (at_rename, renaming) = std::sync::mpsc::channel();
+        let (go, gate) = std::sync::mpsc::channel::<()>();
+        let (seen_waiting, waiting) = std::sync::mpsc::channel();
+        let gate = Mutex::new(gate);
+        let _hook = hook(&zip, move |at| match at {
+            Hook::Renaming => {
+                let _ = at_rename.send(());
+                let _ = gate.lock().unwrap().recv_timeout(Duration::from_secs(60));
+            }
+            Hook::Waiting => _ = seen_waiting.send(()),
+        });
+        let first = std::thread::spawn({
+            let zip = zip.clone();
+            move || paste(&zip, &["b.txt"])
+        });
+        renaming
+            .recv_timeout(Duration::from_secs(60))
+            .expect("the first reaches its rename");
+        let second = std::thread::spawn({
+            let zip = zip.clone();
+            move || paste(&zip, &["c.txt"])
+        });
+        let waited = waiting.recv_timeout(Duration::from_secs(20));
+        go.send(()).unwrap();
+        // The second passes its rename too, once the first has put its zip in place.
+        go.send(()).unwrap();
+        let (first, second) = (first.join().unwrap(), second.join().unwrap());
+        assert!(
+            waited.is_ok(),
+            "the second waits while the first holds the zip"
+        );
+        assert!(first.is_ok() && second.is_ok(), "{first:?} {second:?}");
+        assert_eq!(held(&zip), ["a.txt", "b.txt", "c.txt"]);
+    }
+
+    #[test]
+    fn a_file_system_that_refuses_the_lock_still_takes_the_rewrite() {
+        for errno in [libc::ENOLCK, libc::EOPNOTSUPP, libc::EBADF] {
+            let (_t, zip) = zip_of(&[("a.txt", "a")], &[("b.txt", "b")]);
+            REFUSED.lock().unwrap().push((zip.clone(), errno));
+            let out = paste(&zip, &["b.txt"]);
+            REFUSED.lock().unwrap().retain(|(z, _)| *z != zip);
+            assert!(out.is_ok(), "errno {errno}: {out:?}");
+            assert_eq!(held(&zip), ["a.txt", "b.txt"], "errno {errno}");
+        }
+        let (_t, zip) = zip_of(&[("a.txt", "a")], &[("b.txt", "b")]);
+        REFUSED.lock().unwrap().push((zip.clone(), libc::EIO));
+        let out = paste(&zip, &["b.txt"]);
+        REFUSED.lock().unwrap().retain(|(z, _)| *z != zip);
+        assert!(out.is_err(), "another error fails the rewrite");
+        assert_eq!(held(&zip), ["a.txt"]);
+    }
+
+    #[test]
+    fn a_save_that_waited_on_another_rewrite_is_refused_and_the_other_kept() {
+        let (_t, zip) = zip_of(&[("a.txt", "a")], &[("b.txt", "b")]);
+        let (at_rename, renaming) = std::sync::mpsc::channel();
+        let (go, gate) = std::sync::mpsc::channel::<()>();
+        let (seen_waiting, waiting) = std::sync::mpsc::channel();
+        let gate = Mutex::new(gate);
+        let _hook = hook(&zip, move |at| match at {
+            Hook::Renaming => {
+                let _ = at_rename.send(());
+                let _ = gate.lock().unwrap().recv_timeout(Duration::from_secs(60));
+            }
+            Hook::Waiting => _ = seen_waiting.send(()),
+        });
+        let first = std::thread::spawn({
+            let zip = zip.clone();
+            move || paste(&zip, &["b.txt"])
+        });
+        renaming
+            .recv_timeout(Duration::from_secs(60))
+            .expect("the paste reaches its rename");
+        let m = meter();
+        let save = std::thread::spawn({
+            let (zip, m) = (zip.clone(), m.clone());
+            move || update(&zip, Path::new("a.txt"), b"saved", &m).map_err(|e| e.why())
+        });
+        let waited = waiting.recv_timeout(Duration::from_secs(20));
+        assert_eq!(m.phase(), Phase::Waiting, "the save says it waits");
+        go.send(()).unwrap();
+        let (first, save) = (first.join().unwrap(), save.join().unwrap());
+        assert!(waited.is_ok() && first.is_ok(), "{first:?}");
+        assert_eq!(save, Err(tr!("archive-update-changed")));
+        assert_eq!(held(&zip), ["a.txt", "b.txt"]);
+    }
+
+    #[test]
+    fn a_file_that_cannot_swap_back_is_kept_under_a_free_name_the_sweep_leaves() {
+        let t = tempfile::tempdir().unwrap();
+        let zip = t.path().join("a.zip");
+        std::fs::write(&zip, "ours").unwrap();
+        let tmp = t.path().join(".a.zip.0123456789abcdef.zipwrite");
+        std::fs::write(&tmp, "theirs").unwrap();
+        let why = kept_apart(Temp(tmp.clone()), &zip);
+        assert!(why.ends_with("was kept as a (2).zip."), "{why}");
+        assert_eq!(
+            std::fs::read(t.path().join("a (2).zip")).unwrap(),
+            b"theirs"
+        );
+        assert!(!tmp.exists());
+        assert_eq!(temp_of("a (2).zip"), None);
+    }
+
+    #[test]
+    fn a_zip_replaced_between_the_check_and_the_rename_is_kept_and_the_rewrite_refused() {
+        let (_t, zip) = zip_of(&[("a.txt", "a")], &[("b.txt", "b")]);
+        let other = zip.with_file_name("other.zip");
+        std::fs::copy(&zip, &other).unwrap();
+        by_hand(
+            &other,
+            &["-C", zip.with_file_name("src").to_str().unwrap(), "b.txt"],
+        );
+        let theirs = std::fs::read(&other).unwrap();
+        let _hook = hook(&zip, {
+            let (zip, other) = (zip.clone(), other.clone());
+            move |at| {
+                if at == Hook::Renaming {
+                    std::fs::rename(&other, &zip).unwrap();
+                }
+            }
+        });
+        let out = paste(&zip, &["b.txt"]);
+        assert_eq!(out, Err(tr!("archive-update-changed")));
+        assert_eq!(
+            std::fs::read(&zip).unwrap(),
+            theirs,
+            "the zip put there stays"
+        );
+        let left: Vec<_> = std::fs::read_dir(zip.parent().unwrap())
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(TEMP_SUFFIX))
+            .collect();
+        assert!(left.is_empty(), "no temp file is left: {left:?}");
     }
 
     #[test]

@@ -575,6 +575,12 @@ pub fn render_copy_progress(with_blue: bool, scale: i32) -> Canvas {
         ),
         (
             cued(interfaces::classic()),
+            Kind::Move,
+            Phase::Waiting,
+            true,
+        ),
+        (
+            cued(interfaces::classic()),
             Kind::Delete,
             Phase::Copying,
             true,

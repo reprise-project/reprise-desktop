@@ -85,6 +85,7 @@ pub fn status(s: Snapshot, waiting: usize) -> Status {
     Status {
         phase: match s.phase {
             JobPhase::Preparing => Phase::Preparing,
+            JobPhase::Waiting => Phase::Waiting,
             JobPhase::Copying => Phase::Copying,
             JobPhase::Finishing => Phase::Finishing,
         },
