@@ -1,7 +1,9 @@
-//! Files dropped on a printer row print there. A folder, a FIFO or a device among them is refused
-//! with a box and nothing is sent; a drag that leaves or is cancelled sends nothing.
+//! Files dropped on a printer row print there, and on the list's empty space or the taskbar button
+//! on the default printer ([`crate::folder::Folder::drop_target`]). A folder, a FIFO or a device
+//! among them is refused with a box and nothing is sent; a drag that leaves or is cancelled sends
+//! nothing.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use repriseapp::{Accept, Actions, App, Ctx, DragAction, DropKind, Dropped, Event, Reply};
 use reprisekit::tr;
@@ -117,7 +119,14 @@ mod tests {
 
     /// The app with its worker swapped for a channel, and that channel.
     fn app() -> (PrintersApp, std::sync::mpsc::Receiver<Cmd>, Ctx) {
+        app_with_default(None)
+    }
+
+    fn app_with_default(
+        default: Option<&str>,
+    ) -> (PrintersApp, std::sync::mpsc::Receiver<Cmd>, Ctx) {
         let mut app = two_printers();
+        app.snapshot.default = default.map(str::to_owned);
         let (handle, rx) = worker::Handle::channel();
         app.worker = Some(handle);
         let mut ctx = test_ctx(folder::CLIENT);
@@ -185,7 +194,7 @@ mod tests {
     }
 
     #[test]
-    fn a_drag_off_the_rows_is_refused_and_a_drag_that_leaves_sends_nothing() {
+    fn a_drag_off_the_rows_with_no_default_printer_is_refused_and_one_that_leaves_sends_nothing() {
         let (mut app, rx, ctx) = app();
         let (x, _) = row_point(&app, &ctx, "Inkjet");
         let r = enter(&mut app, &ctx, (x, folder::CLIENT.1 - 4));
@@ -200,6 +209,28 @@ mod tests {
         let below = (x, folder::CLIENT.1 - 4);
         drop(&mut app, &ctx, below, vec!["/tmp/a.pdf".into()]);
         assert!(sent(&rx).is_empty(), "nothing is queued");
+    }
+
+    #[test]
+    fn files_dropped_on_the_empty_list_or_the_taskbar_button_print_on_the_default_printer() {
+        let (mut app, rx, ctx) = app_with_default(Some("Inkjet"));
+        let (x, _) = row_point(&app, &ctx, "Inkjet");
+        let empty = (x, folder::CLIENT.1 - 4);
+        let r = enter(&mut app, &ctx, empty);
+        assert!(
+            matches!(r.drag_accept, Some(Some(_))),
+            "the empty list takes the drag"
+        );
+        assert_eq!(
+            app.folder.drop_printer(),
+            Some("Inkjet"),
+            "the default lights"
+        );
+        drop(&mut app, &ctx, empty, vec!["/tmp/a.pdf".into()]);
+        let button = reprisefs::dropdata::TASK_BUTTON_POINT;
+        enter(&mut app, &ctx, button);
+        drop(&mut app, &ctx, button, vec!["/tmp/b.txt".into()]);
+        assert_eq!(sent(&rx), ["Inkjet /tmp/a.pdf", "Inkjet /tmp/b.txt"]);
     }
 
     #[test]

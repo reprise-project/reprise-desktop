@@ -1191,6 +1191,18 @@ fn row_drop(layout: &TaskbarLayout, hit: TaskbarHit, x: i32, y: i32) -> Option<i
     on_row.then_some(at)
 }
 
+impl State {
+    /// Whether the desktop's drag on the seat is all programs ([`pins_on_row`]), which the task
+    /// row pins with `[taskbar] pinned` on and which are never documents to hand a window.
+    pub(crate) fn own_drag_is_programs(&self) -> bool {
+        let Some(d) = self.drags.armed.as_ref().filter(|d| d.seat) else {
+            return false;
+        };
+        let entries = self.desktop.as_ref().map_or(&[][..], |v| &v.entries[..]);
+        !d.sources.is_empty() && d.sources.iter().all(|s| pins_on_row(s, entries))
+    }
+}
+
 /// Whether `source` becomes a pin on the task row: a Start menu program, a launcher or a program
 /// file. A desktop icon goes by its entry in `entries` as the scan read it; a launcher whose
 /// program is untrusted counts, and gets Allow Launching's question (`quicklaunch::add`).

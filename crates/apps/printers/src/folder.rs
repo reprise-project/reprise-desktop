@@ -264,6 +264,7 @@ pub struct Folder {
     names: Vec<String>,
     all_names: Vec<String>,
     all_cells: Vec<listview::Row>,
+    default: Option<String>,
     popup: Option<Popup<Act>>,
     tasks: Vec<Option<Act>>,
     /// The printer an open menu acts on: a refresh that drops it closes the menu.
@@ -308,6 +309,7 @@ impl Folder {
             names: Vec::new(),
             all_names: Vec::new(),
             all_cells: Vec::new(),
+            default: None,
             popup: None,
             tasks: Vec::new(),
             popup_for: None,
@@ -325,6 +327,7 @@ impl Folder {
             self.menus_closed();
         }
         self.all_names = s.printers.iter().map(|p| p.name.clone()).collect();
+        self.default = s.default.clone();
         self.all_cells = s
             .printers
             .iter()
@@ -663,13 +666,25 @@ impl Folder {
         Outcome::Redraw
     }
 
-    /// Lights the printer row under (`x`, `y`) as a drop target, or none; true when that changed.
+    /// Lights the row a drop at (`x`, `y`) prints on, or none; true when that changed. A row takes
+    /// its own printer; the list's empty space and a point left of or above the window take the
+    /// default printer. The compositor hands a drop on the taskbar button over at
+    /// [`reprisefs::dropdata::TASK_BUTTON_POINT`].
     pub fn drop_target(&mut self, at: Option<(i32, i32)>, ctx: &Ctx) -> bool {
         let row = at.and_then(|(x, y)| {
-            let (_, r) = self.layout(ctx);
-            let lay = self.list.layout(r, ctx);
-            match self.list.view.hit(&lay, x, y) {
+            let hit = if x < 0 || y < 0 {
+                listview::Hit::Background
+            } else {
+                let (_, r) = self.layout(ctx);
+                let lay = self.list.layout(r, ctx);
+                self.list.view.hit(&lay, x, y)
+            };
+            match hit {
                 listview::Hit::Row(i) if i < self.names.len() => Some(i),
+                listview::Hit::Background => {
+                    let default = self.default.as_deref()?;
+                    self.names.iter().position(|n| n == default)
+                }
                 _ => None,
             }
         });

@@ -21,6 +21,10 @@ pub const HOST_FILES: &str = "application/x-reprise-host-files";
 /// program make (it takes the mime off any other program's): its file list names host files
 /// only under the document portal ([`all_exported`]).
 pub const SANDBOXED: &str = "application/x-reprise-sandboxed";
+
+/// Where the compositor puts a drag over a task button on the surface of the window that takes
+/// it: outside the surface, where no pointer over the window can be.
+pub const TASK_BUTTON_POINT: (i32, i32) = (-1, -1);
 /// Offered by a drag whose files are written after it starts, as a copy out of a compressed
 /// folder: read as this, its URI list comes at once, while its [`URI_LIST`] waits until the files
 /// are there. A Reprise target reads such a drop for up to [`STAGED_WAIT`].
