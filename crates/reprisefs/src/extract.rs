@@ -763,7 +763,7 @@ fn extract(
             match line.strip_prefix(b"x ") {
                 Some(entry) => {
                     n += 1;
-                    m.set_current(OsStr::from_bytes(entry));
+                    m.set_current(OsStr::from_bytes(without_asks(entry)));
                     m.settle(Totals {
                         bytes: 0,
                         items: before + n,
@@ -1217,6 +1217,18 @@ pub(crate) fn spawn_with(
 }
 
 /// The most passwords one archive's extraction collects ([`spawn_keyed`] writes them all).
+/// What bsdtar asks for a password with when it has no terminal: on stderr, with no line break,
+/// so it lands at the end of the `-v` line of the entry it reads.
+const ASK: &[u8] = b"Enter passphrase:";
+
+/// `name` without the asks for a password bsdtar wrote after it.
+pub(crate) fn without_asks(mut name: &[u8]) -> &[u8] {
+    while let Some(n) = name.strip_suffix(ASK) {
+        name = n;
+    }
+    name
+}
+
 pub(crate) const MOST_KEYS: usize = 8;
 
 /// [`spawn_with`], with `keys` for bsdtar to read, one per line, each time it asks for a
@@ -1668,6 +1680,15 @@ mod tests {
     /// [`run_job`], answering each [`ArchiveEvent::Locked`] with the next of `keys`, None for
     /// a box cancelled.
     fn run_keyed(items: Vec<Archive>, pick: Decision, keys: &[Option<&str>]) -> Vec<ArchiveEvent> {
+        run_keyed_on(items, pick, keys).0
+    }
+
+    /// [`run_keyed`], with the job's meter as it ended.
+    fn run_keyed_on(
+        items: Vec<Archive>,
+        pick: Decision,
+        keys: &[Option<&str>],
+    ) -> (Vec<ArchiveEvent>, Arc<Meter>) {
         let (wtx, woke) = mpsc::channel();
         let mut job = ArchiveJob::extract(items, move || {
             let _ = wtx.send(());
@@ -1691,7 +1712,7 @@ mod tests {
                 all.push(ev);
             }
         }
-        all
+        (all, job.meter().clone())
     }
 
     #[test]
@@ -1742,6 +1763,42 @@ mod tests {
             let out = std::fs::read_to_string(d.join("out/locked/a.txt")).unwrap();
             assert_eq!(out, "secret", "{how}");
         }
+    }
+
+    #[test]
+    fn a_name_loses_the_asks_for_a_password_bsdtar_wrote_after_it() {
+        assert_eq!(
+            without_asks(b"a.txtEnter passphrase:Enter passphrase:"),
+            b"a.txt"
+        );
+        assert_eq!(without_asks(b"a.txt"), b"a.txt");
+    }
+
+    #[test]
+    fn extract_names_an_encrypted_file_without_the_ask_for_its_password() {
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path();
+        std::fs::write(d.join("a.txt"), "secret").unwrap();
+        let args = ["--options", "zip:encryption=aes256", "--passphrase", "pw"];
+        bsdtar(
+            d,
+            &[&args[..], &["-a", "-cf", "locked.zip", "a.txt"]].concat(),
+        );
+        std::fs::create_dir(d.join("out")).unwrap();
+        let (got, m) = run_keyed_on(
+            vec![Archive {
+                src: d.join("locked.zip"),
+                here: false,
+                to: Some(d.join("out")),
+            }],
+            Decision::Abort,
+            &[Some("pw")],
+        );
+        assert!(
+            matches!(got.last(), Some(ArchiveEvent::Finished)),
+            "{got:?}"
+        );
+        assert_eq!(m.snapshot().current, "a.txt");
     }
 
     #[test]
