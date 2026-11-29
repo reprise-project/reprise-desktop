@@ -7,7 +7,10 @@
 use crate::art::glyph::Glyph;
 use crate::classic::frame::{Chrome, caption_buttons};
 use crate::classic::widgets::{Arrow, DROP_W, draw_caption, draw_disabled_label};
-use crate::look::widgets::{draw_arrow_button, draw_button, draw_field_frame, draw_scrollbar};
+use crate::look::widgets::{
+    dialog_banded, draw_arrow_button, draw_button, draw_dialog_band, draw_field_frame,
+    draw_scrollbar,
+};
 use crate::paint::Paint;
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, EdgeStyle, Rect};
@@ -98,12 +101,20 @@ fn draw_sample_scrollbar(c: &mut Canvas, p: &Paint, inner: Rect) {
 /// The least gap between the message box's client area and its text, px: Classic's at 100%.
 const TEXT_GAP: i32 = 3;
 
+/// Under a look with a button band, the sample's band starts this far under where OK would sit
+/// without one.
+const BAND_GAP: i32 = 1;
+/// How far the sample's band starts over OK: shallower than a dialog's, so the box grows little
+/// and still clears the Active Window's text.
+const BAND_OVER_OK: i32 = 3;
+
 /// The sample's message box: a 3 px frame with a caption and X, the text and a plain OK. With
 /// `frames` the frame is the look's, and the text keeps at least [`TEXT_GAP`] inside its client
 /// area. The box grows by however much taller its frame's top is than Classic's 21 px at 100% text, so
 /// the text and OK keep their place under the caption. OK sits 12 px under the caption, or under
 /// the text's ink where that reaches further, the box growing to match, and stays centred in a
-/// box widened for its title.
+/// box widened for its title. Under a look with a button band OK sits on the band, which starts
+/// [`BAND_GAP`] under where OK would be, and the box grows to hold it.
 pub fn draw_message_box(
     c: &mut Canvas,
     theme: &Theme,
@@ -117,11 +128,8 @@ pub fn draw_message_box(
     let m = &theme.metrics;
     let f = frame.scaled(s);
     let f = Rect::new(f.x, f.y, f.width, f.height + message_growth(theme, text));
-    let (left, top) = match frames {
-        Some(paint) => {
-            let client = paint(c, f, &message_title(), true, Chrome::DIALOG);
-            (client.x, client.y)
-        }
+    let client = match frames {
+        Some(paint) => paint(c, f, &message_title(), true, Chrome::DIALOG),
         None => {
             c.fill_rect(f, cs.button_face);
             c.edge_t(f, EdgeStyle::WindowRaised, cs, s);
@@ -140,12 +148,15 @@ pub fn draw_message_box(
                 px,
                 s,
             );
-            (caption.x, caption.bottom())
+            let top = caption.bottom();
+            Rect::new(caption.x, top, caption.width, f.bottom() - b - top)
         }
     };
-    let (body, ok) = message_parts(text, theme.text, px, s, f.x, top);
+    let banded = dialog_banded(p);
+    let (body, ok) = message_parts(text, theme.text, px, s, f.x, client.y, banded);
+    draw_dialog_band(c, p, client, ok.y - theme.text.len(BAND_OVER_OK) * s);
     let body = Rect {
-        x: body.x.max(left + TEXT_GAP * s),
+        x: body.x.max(client.x + TEXT_GAP * s),
         ..body
     };
     let wider = f.width - theme.text.len(MESSAGE_W) * s;
@@ -170,7 +181,8 @@ pub fn draw_message_box(
 
 /// The message box's text row and OK button, device px, in a box whose left edge is `x` and
 /// whose caption ends at `top`: the row a line of the font tall (13 px at least), OK [`OK_X`] in
-/// and 12 px down or under the text's ink. The px are 100% px grown by `u`.
+/// and 12 px down or under the text's ink, `banded` on a band under it. The px are 100% px grown
+/// by `u`.
 fn message_parts(
     text: &TextRenderer,
     u: TextUnits,
@@ -178,6 +190,7 @@ fn message_parts(
     s: i32,
     x: i32,
     top: i32,
+    banded: bool,
 ) -> (Rect, Rect) {
     let u = |v: i32| u.len(v) * s;
     let line = text
@@ -186,6 +199,10 @@ fn message_parts(
     let body = Rect::new(x + u(6), top + u(3), u(201), line.max(u(13)));
     let ink = text.ink_box(body, &message(), false, px, 1);
     let ok_y = (top + u(12)).max(ink.bottom());
+    let ok_y = match banded {
+        true => ok_y + u(BAND_GAP) + u(BAND_OVER_OK),
+        false => ok_y,
+    };
     (body, Rect::new(x + u(OK_X), ok_y, u(72), u(24)))
 }
 
@@ -194,8 +211,12 @@ fn message_parts(
 /// grown by the text size. Negative where the caption grew less than the text.
 fn message_growth(theme: &Theme, text: &TextRenderer) -> i32 {
     let (m, s, u) = (&theme.metrics, theme.scale.max(1), theme.text);
+    let banded = dialog_banded(&theme.paint());
     let caption = m.dialog_frame_width + m.caption_height - u.len(21) * s;
-    let ok = message_parts(text, u, theme.fonts.size_px, s, 0, 0).1.y - u.len(12) * s;
+    let ok = message_parts(text, u, theme.fonts.size_px, s, 0, 0, banded)
+        .1
+        .y
+        - u.len(12) * s;
     caption + ok
 }
 
@@ -319,7 +340,7 @@ mod tests {
         assert_eq!(c.get(328, 80), cs.button_text.argb());
         assert_eq!(c.get(328, 106), cs.button_face.argb());
         assert_eq!(c.get(31, 116), cs.active_title.argb());
-        let below = message_parts(&text, theme.text, theme.fonts.size_px, 1, 0, 0)
+        let below = message_parts(&text, theme.text, theme.fonts.size_px, 1, 0, 0, false)
             .1
             .y
             - 12;
@@ -335,7 +356,7 @@ mod tests {
             for s in [1, 2] {
                 let theme = Theme::default().with_text_size(pct).scaled(s);
                 let px = theme.fonts.size_px;
-                let (body, ok) = message_parts(&text, theme.text, px, s, 0, 0);
+                let (body, ok) = message_parts(&text, theme.text, px, s, 0, 0, false);
                 let ink = text.ink_box(body, &message(), false, px, 1);
                 assert!(
                     ink.bottom() <= ok.y,
@@ -495,5 +516,78 @@ mod tests {
         assert_eq!(c.get(48, 70), cs.active_title.argb());
         assert_eq!(c.get(48, 105), cs.active_title.argb());
         assert_eq!(c.get(48, 106), cs.menu.argb());
+    }
+
+    /// Under Glass the message box holds OK on a band under a rule, its text on the window
+    /// colour above, the box grown to hold it; Classic and Blue keep one face.
+    #[test]
+    fn under_glass_the_message_boxs_ok_sits_on_a_band() {
+        use crate::glass::{Mode, Settings};
+        use crate::interface::Interface;
+        use crate::interfaces::{theme_for, theme_with};
+        let dark = Settings {
+            mode: Mode::Dark,
+            ..Settings::default()
+        };
+        let themes = [
+            ("glass", theme_for(Interface::Glass)),
+            (
+                "glass dark",
+                theme_with(Interface::Glass, Default::default(), false, &dark),
+            ),
+            ("classic", Theme::default()),
+            ("blue", theme_for(Interface::Blue)),
+        ];
+        let mut got = Vec::new();
+        for (name, theme) in themes {
+            let banded = dialog_banded(&theme.paint());
+            assert_eq!(banded, name.starts_with("glass"), "{name}");
+            for s in [1, 2] {
+                let theme = theme.scaled(s);
+                let (cs, px) = (&theme.colors, theme.fonts.size_px);
+                let text = TextRenderer::load(&theme.fonts);
+                let face = cs.button_face;
+                let frame = |c: &mut Canvas, r: Rect, _: &str, _: bool, _: Chrome| {
+                    c.fill_rect(r, face);
+                    Rect::new(
+                        r.x + 3 * s,
+                        r.y + 21 * s,
+                        r.width - 6 * s,
+                        r.height - 24 * s,
+                    )
+                };
+                let h = 63 * s + message_growth(&theme, &text);
+                let mut c = Canvas::new((MESSAGE_W * s) as u32, h as u32);
+                draw_message_box(
+                    &mut c,
+                    &theme,
+                    &text,
+                    Rect::new(0, 0, MESSAGE_W, 63),
+                    Some(&frame),
+                );
+                got.push((format!("{name} {s}"), crate::pins::hash(&c)));
+                let (body, ok) = message_parts(&text, theme.text, px, s, 0, 21 * s, banded);
+                let rule = ok.y - theme.text.len(BAND_OVER_OK) * s;
+                let at = |y: i32| c.get(4 * s, y);
+                let tag = format!("{name} {s}");
+                assert_eq!(at(ok.y), face.argb(), "{tag}: OK's row");
+                assert_eq!(at(h - 3 * s - 1), face.argb(), "{tag}: the client's foot");
+                match theme.look.style().and_then(|st| st.dialog_band) {
+                    Some(ink) => {
+                        let text_ink = text.ink_box(body, &message(), false, px, 1);
+                        assert!(text_ink.bottom() < rule, "{tag}: the text over the rule");
+                        assert_eq!(at(21 * s), cs.window.argb(), "{tag}: the content");
+                        assert_eq!(at(rule - 1), cs.window.argb(), "{tag}: the content's foot");
+                        assert_eq!(at(rule), ink.argb(), "{tag}: the rule");
+                        assert_eq!(at(rule + s), face.argb(), "{tag}: the band");
+                        assert!(ok.bottom() < h - 3 * s, "{tag}: OK on the band");
+                    }
+                    None => {
+                        assert_eq!(at(21 * s), face.argb(), "{tag}: one face");
+                    }
+                }
+            }
+        }
+        crate::pins::check("look/sample_message_band", &got);
     }
 }
