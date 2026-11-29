@@ -74,7 +74,7 @@ impl AppChooser {
         let (tx, rx) = mpsc::channel();
         let key = handle.to_string();
         self.live.lock().unwrap().insert(key.clone(), tx);
-        let out = crate::with_request(server, &handle, &asker, None, move |cancel| {
+        let out = crate::with_request(server, &handle, &asker, &app_id, None, move |cancel| {
             ask(&input, rx, cancel)
         })
         .await;

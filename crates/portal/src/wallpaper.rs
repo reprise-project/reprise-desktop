@@ -83,7 +83,7 @@ impl Wallpaper {
         #[zbus(object_server)] server: &zbus::ObjectServer,
     ) -> zbus::fdo::Result<u32> {
         let asker = self.frontend.check(&hdr).await?;
-        let request = crate::Served::new(server, &handle, &asker).await?;
+        let request = crate::Served::new(server, &handle, &asker, &app_id).await?;
         let code = self
             .set(&request, app_id, parent_window, uri, &options)
             .await;

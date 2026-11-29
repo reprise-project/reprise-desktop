@@ -46,6 +46,7 @@ use reprisebus::mutex::lock;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use wayland::{Target, Wayland};
 use zbus::object_server::SignalEmitter;
 use zbus::{
@@ -112,8 +113,60 @@ pub(crate) fn sender(hdr: &zbus::message::Header<'_>) -> String {
     hdr.sender().map(|s| s.to_string()).unwrap_or_default()
 }
 
-/// The cancel flag of every request with a dialog up, by the unique name that made it.
-type Requests = Arc<Mutex<Vec<(String, Arc<AtomicBool>)>>>;
+/// A request with its `Request` object served, while it may have a dialog up.
+struct Open {
+    /// The unique name that made it.
+    name: String,
+    app_id: String,
+    sandboxed: bool,
+    cancel: Arc<AtomicBool>,
+}
+
+/// The requests served now, and when sandboxed apps' last ones were closed.
+#[derive(Default)]
+struct Ledger {
+    open: Vec<Open>,
+    /// A sandboxed app's request it or the frontend closed, by app id: each may have mapped a
+    /// dialog that took the keyboard, and a new one is free to take it again.
+    closed: Vec<(String, Instant)>,
+    /// An app id refused for its closes: until when, and the wait that set it.
+    held_off: HashMap<String, (Instant, Duration)>,
+}
+
+impl Ledger {
+    /// Whether sandboxed `app`'s closes hold its next request off at `now`. A refusal waits
+    /// [`CLOSED_WINDOW`], or twice the last wait when that ended within [`QUIET`], up to
+    /// [`HOLD_OFF_MAX`].
+    fn held_off(&mut self, app: &str, now: Instant) -> bool {
+        let since = |t: Instant| now.saturating_duration_since(t);
+        self.closed.retain(|(_, t)| since(*t) < CLOSED_WINDOW);
+        self.held_off.retain(|_, (until, _)| since(*until) < QUIET);
+        let last = self.held_off.get(app).copied();
+        if last.is_some_and(|(until, _)| now < until) {
+            return true;
+        }
+        if (self.closed.iter()).filter(|(a, _)| a == app).count() < CLOSED_PER_APP {
+            return false;
+        }
+        let wait = last.map_or(CLOSED_WINDOW, |(_, w)| (w * 2).min(HOLD_OFF_MAX));
+        self.held_off.insert(app.to_owned(), (now + wait, wait));
+        true
+    }
+}
+
+type Requests = Arc<Mutex<Ledger>>;
+
+/// The most requests one app id may have served at once, and all of them together: each may map
+/// a dialog that takes the keyboard. An app with no id counts toward the total only.
+const REQUESTS_PER_APP: usize = 2;
+const REQUESTS: usize = 8;
+/// A sandboxed app id whose requests were closed this many times within [`CLOSED_WINDOW`] is
+/// held off ([`Ledger::held_off`]): opening and closing in turn would keep taking the keyboard
+/// as surely as many open at once.
+const CLOSED_PER_APP: usize = 3;
+const CLOSED_WINDOW: Duration = Duration::from_secs(10);
+const QUIET: Duration = Duration::from_secs(60);
+const HOLD_OFF_MAX: Duration = Duration::from_secs(300);
 
 /// The unique name that owns `FRONTEND`, kept current by `watch_frontends`.
 #[derive(Clone, Default)]
@@ -131,17 +184,55 @@ pub(crate) struct Caller {
 }
 
 impl Caller {
-    /// Note `cancel` as this caller's until the guard drops, so its leaving the bus sets it. Set
-    /// at once when the caller left before this.
-    fn hold(&self, cancel: &Arc<AtomicBool>) -> Held {
-        lock(&self.frontend.requests).push((self.name.clone(), cancel.clone()));
+    /// Note `cancel` as `app_id`'s request from this caller until the guard drops, so its leaving
+    /// the bus sets it. Set at once when the caller left before this. Err past
+    /// [`REQUESTS_PER_APP`] or [`REQUESTS`], or while a `sandboxed` app is held off for its
+    /// closes; xdg-desktop-portal answers the app Other for it.
+    fn hold(
+        &self,
+        cancel: &Arc<AtomicBool>,
+        app_id: &str,
+        sandboxed: bool,
+    ) -> zbus::fdo::Result<Held> {
+        self.hold_at(cancel, app_id, sandboxed, Instant::now())
+    }
+
+    fn hold_at(
+        &self,
+        cancel: &Arc<AtomicBool>,
+        app_id: &str,
+        sandboxed: bool,
+        now: Instant,
+    ) -> zbus::fdo::Result<Held> {
+        let mut ledger = lock(&self.frontend.requests);
+        let sandboxed = sandboxed && !app_id.is_empty();
+        let held_off = sandboxed && ledger.held_off(app_id, now);
+        let open = &ledger.open;
+        let of_app = open.iter().filter(|o| o.app_id == app_id).count();
+        let full = open.len() >= REQUESTS || !app_id.is_empty() && of_app >= REQUESTS_PER_APP;
+        if full || held_off {
+            log::warn!(
+                "refusing a request for {app_id:?}: {of_app} of its {} open, held off for closes: {held_off}",
+                open.len()
+            );
+            return Err(zbus::fdo::Error::LimitsExceeded(format!(
+                "{app_id:?} has too many requests open or just closed"
+            )));
+        }
+        ledger.open.push(Open {
+            name: self.name.clone(),
+            app_id: app_id.to_owned(),
+            sandboxed,
+            cancel: cancel.clone(),
+        });
+        drop(ledger);
         if !self.frontend.owns(&self.name) {
             cancel.store(true, Ordering::SeqCst);
         }
-        Held {
+        Ok(Held {
             requests: self.frontend.requests.clone(),
             cancel: cancel.clone(),
-        }
+        })
     }
 }
 
@@ -153,7 +244,15 @@ pub(crate) struct Held {
 
 impl Drop for Held {
     fn drop(&mut self) {
-        lock(&self.requests).retain(|(_, c)| !Arc::ptr_eq(c, &self.cancel));
+        let mut ledger = lock(&self.requests);
+        let Some(i) = (ledger.open.iter()).position(|o| Arc::ptr_eq(&o.cancel, &self.cancel))
+        else {
+            return;
+        };
+        let o = ledger.open.remove(i);
+        if o.cancel.load(Ordering::SeqCst) && o.sandboxed {
+            ledger.closed.push((o.app_id, Instant::now()));
+        }
     }
 }
 
@@ -164,8 +263,8 @@ impl Frontend {
 
     /// Cancel every request `name` made that still has a dialog up.
     fn cancel_requests_of(&self, name: &str) {
-        for (_, cancel) in lock(&self.requests).iter().filter(|(n, _)| n == name) {
-            cancel.store(true, Ordering::SeqCst);
+        for o in lock(&self.requests).open.iter().filter(|o| o.name == name) {
+            o.cancel.store(true, Ordering::SeqCst);
         }
     }
 
@@ -342,6 +441,7 @@ impl<'a> Served<'a> {
         server: &'a zbus::ObjectServer,
         handle: &ObjectPath<'a>,
         asker: &Caller,
+        app_id: &str,
     ) -> zbus::fdo::Result<Served<'a>> {
         check_handle(handle, REQUEST_PREFIX)?;
         let cancel = Arc::new(AtomicBool::new(false));
@@ -354,10 +454,19 @@ impl<'a> Served<'a> {
         if server.at(handle.clone(), request).await?.is_some() {
             return Err(zbus::fdo::Error::Failed(format!("{handle} is in use")));
         }
+        // Asked once the Request is served, so a Close meanwhile lands on it.
+        let sandboxed = !app_id.is_empty() && asker.frontend.sandboxed_app(handle.as_str()).await;
+        let held = match asker.hold(&cancel, app_id, sandboxed) {
+            Ok(h) => h,
+            Err(e) => {
+                let _ = server.remove::<Request, _>(handle).await;
+                return Err(e);
+            }
+        };
         Ok(Served {
             server,
             handle: handle.clone(),
-            _held: asker.hold(&cancel),
+            _held: held,
             cancel,
         })
     }
@@ -410,10 +519,11 @@ pub(crate) async fn with_request<T: Send + 'static>(
     server: &zbus::ObjectServer,
     handle: &ObjectPath<'_>,
     asker: &Caller,
+    app_id: &str,
     session: Option<(&Sessions, &str)>,
     dialog: impl FnOnce(Arc<AtomicBool>) -> T + Send + 'static,
 ) -> zbus::fdo::Result<T> {
-    let request = Served::new(server, handle, asker).await?;
+    let request = Served::new(server, handle, asker, app_id).await?;
     let out = request.run(session, dialog).await;
     request.end().await;
     Ok(out)
@@ -704,7 +814,7 @@ impl ScreenCast {
         #[zbus(connection)] conn: &zbus::Connection,
     ) -> zbus::fdo::Result<(u32, StartResults)> {
         let asker = self.frontend.check(&hdr).await?;
-        let request = Served::new(server, &handle, &asker).await?;
+        let request = Served::new(server, &handle, &asker, &app_id).await?;
         let key = session_handle.to_string();
         let parent = dialog::parent_handle(&parent_window);
         let caller = trusted::session_caller(conn, &key).await;
@@ -2106,14 +2216,21 @@ mod tests {
             let handle = ObjectPath::try_from(format!("{REQUEST_PREFIX}1_1/t")).unwrap();
             let shown = Arc::new(AtomicBool::new(false));
             let up = shown.clone();
-            let dialog = with_request(portal.object_server(), &handle, &asker, None, move |c| {
-                up.store(true, Ordering::SeqCst);
-                let end = std::time::Instant::now() + reprisebus::testbus::REPLY;
-                while !c.load(Ordering::SeqCst) && std::time::Instant::now() < end {
-                    std::thread::sleep(std::time::Duration::from_millis(5));
-                }
-                c.load(Ordering::SeqCst)
-            });
+            let dialog = with_request(
+                portal.object_server(),
+                &handle,
+                &asker,
+                "",
+                None,
+                move |c| {
+                    up.store(true, Ordering::SeqCst);
+                    let end = std::time::Instant::now() + reprisebus::testbus::REPLY;
+                    while !c.load(Ordering::SeqCst) && std::time::Instant::now() < end {
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                    }
+                    c.load(Ordering::SeqCst)
+                },
+            );
             let leave = async {
                 while !shown.load(Ordering::SeqCst) {
                     async_io::Timer::after(std::time::Duration::from_millis(5)).await;
@@ -2127,7 +2244,7 @@ mod tests {
                 .interface::<_, Request>(&handle)
                 .await;
             assert!(served.is_err(), "no Request object stays behind");
-            assert!(lock(&frontend.requests).is_empty());
+            assert!(lock(&frontend.requests).open.is_empty());
         });
     }
 
@@ -2140,10 +2257,118 @@ mod tests {
             name: ":1.5".into(),
         };
         let cancel = Arc::new(AtomicBool::new(false));
-        let held = asker.hold(&cancel);
+        let held = asker.hold(&cancel, "org.example.App", true).unwrap();
         assert!(cancel.load(Ordering::SeqCst));
         drop(held);
-        assert!(lock(&frontend.requests).is_empty());
+        assert!(lock(&frontend.requests).open.is_empty());
+    }
+
+    #[test]
+    fn requests_past_an_app_s_two_or_eight_in_all_are_refused_until_one_ends() {
+        let frontend = Frontend::default();
+        frontend.set(Some(":1.5".into()));
+        let asker = Caller {
+            frontend,
+            name: ":1.5".into(),
+        };
+        let hold = |app: &str| asker.hold(&Arc::new(AtomicBool::new(false)), app, true);
+        let first = hold("org.example.Flood").unwrap();
+        let _second = hold("org.example.Flood").unwrap();
+        assert!(matches!(
+            hold("org.example.Flood"),
+            Err(zbus::fdo::Error::LimitsExceeded(_))
+        ));
+        drop(first);
+        let _third = hold("org.example.Flood").expect("a slot came free");
+        let no_id: Vec<_> = (0..REQUESTS - 2).map(|_| hold("").unwrap()).collect();
+        assert!(hold("org.example.Other").is_err(), "all eight are open");
+        drop(no_id);
+        assert!(hold("org.example.Other").is_ok());
+    }
+
+    #[test]
+    fn a_sandboxed_app_whose_requests_were_closed_three_times_in_ten_seconds_waits_for_the_next() {
+        let frontend = Frontend::default();
+        frontend.set(Some(":1.5".into()));
+        let asker = Caller {
+            frontend,
+            name: ":1.5".into(),
+        };
+        let now = Instant::now();
+        let close = |app: &str, sandboxed: bool| {
+            let cancel = Arc::new(AtomicBool::new(false));
+            let held = asker.hold_at(&cancel, app, sandboxed, now);
+            cancel.store(true, Ordering::SeqCst);
+            held
+        };
+        for _ in 0..CLOSED_PER_APP {
+            drop(close("org.example.Churn", true).expect("open, then closed"));
+        }
+        assert!(matches!(
+            close("org.example.Churn", true),
+            Err(zbus::fdo::Error::LimitsExceeded(_))
+        ));
+        assert!(
+            close("org.example.Churn", false).is_ok(),
+            "a host program with the id is not held"
+        );
+        assert!(
+            close("org.example.Other", true).is_ok(),
+            "nor are other apps"
+        );
+        for _ in 0..CLOSED_PER_APP + 1 {
+            drop(close("org.example.Host", false).expect("a host program's closes"));
+        }
+        let answered = asker.hold_at(
+            &Arc::new(AtomicBool::new(false)),
+            "org.example.Calm",
+            true,
+            now,
+        );
+        drop(answered.unwrap());
+        assert!(
+            (lock(&asker.frontend.requests).closed.iter())
+                .all(|(a, _)| a != "org.example.Calm" && a != "org.example.Host"),
+            "a request that ends with its answer, or a host program's, is not counted"
+        );
+        let later = Instant::now() + CLOSED_WINDOW;
+        let cancel = Arc::new(AtomicBool::new(false));
+        let reopened = asker.hold_at(&cancel, "org.example.Churn", true, later);
+        assert!(
+            reopened.is_ok(),
+            "the hold-off and the closes are ten seconds old"
+        );
+    }
+
+    #[test]
+    fn each_hold_off_soon_after_the_last_waits_twice_as_long_up_to_five_minutes() {
+        let t = Instant::now();
+        let mut l = Ledger::default();
+        let churn = |l: &mut Ledger, at: Instant| {
+            for _ in 0..CLOSED_PER_APP {
+                l.closed.push(("c".into(), at));
+            }
+            assert!(l.held_off("c", at), "held off once it churned");
+        };
+        churn(&mut l, t);
+        let s = Duration::from_secs;
+        assert!(l.held_off("c", t + s(9)));
+        assert!(!l.held_off("c", t + s(10)));
+        churn(&mut l, t + s(15));
+        assert!(l.held_off("c", t + s(34)), "twenty seconds this time");
+        assert!(!l.held_off("c", t + s(35)));
+        let mut at = t + s(40);
+        for _ in 0..8 {
+            churn(&mut l, at);
+            at += l.held_off["c"].1;
+        }
+        assert_eq!(l.held_off["c"].1, HOLD_OFF_MAX);
+        let quiet = at + QUIET;
+        churn(&mut l, quiet);
+        assert_eq!(
+            l.held_off["c"].1, CLOSED_WINDOW,
+            "a quiet minute starts it over"
+        );
     }
 
     #[test]
@@ -2172,14 +2397,21 @@ mod tests {
                 let (up, server, sessions, key) =
                     (up.clone(), portal.object_server(), &sessions, &key);
                 async move {
-                    with_request(server, &handle, asker, Some((sessions, key)), move |c| {
-                        up.fetch_add(1, Ordering::SeqCst);
-                        let end = std::time::Instant::now() + reprisebus::testbus::REPLY;
-                        while !c.load(Ordering::SeqCst) && std::time::Instant::now() < end {
-                            std::thread::sleep(std::time::Duration::from_millis(5));
-                        }
-                        c.load(Ordering::SeqCst)
-                    })
+                    with_request(
+                        server,
+                        &handle,
+                        asker,
+                        "",
+                        Some((sessions, key)),
+                        move |c| {
+                            up.fetch_add(1, Ordering::SeqCst);
+                            let end = std::time::Instant::now() + reprisebus::testbus::REPLY;
+                            while !c.load(Ordering::SeqCst) && std::time::Instant::now() < end {
+                                std::thread::sleep(std::time::Duration::from_millis(5));
+                            }
+                            c.load(Ordering::SeqCst)
+                        },
+                    )
                     .await
                     .unwrap()
                 }

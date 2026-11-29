@@ -244,19 +244,20 @@ impl FileChooser {
         asked: Vec<PathBuf>,
         app_id: String,
     ) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
-        input.app_id = app_id;
+        input.app_id = app_id.clone();
         let filters = input.filters.clone();
-        let out: Output = crate::with_request(server, handle, asker, None, move |cancel| {
-            input.start = start_in(asked);
-            dialog::run_toml(&["--file"], &input, &cancel)
-                .and_then(|s| {
-                    toml::from_str(&s)
-                        .map_err(|e| log::warn!("file answer: {e}"))
-                        .ok()
-                })
-                .unwrap_or_default()
-        })
-        .await?;
+        let out: Output =
+            crate::with_request(server, handle, asker, &app_id, None, move |cancel| {
+                input.start = start_in(asked);
+                dialog::run_toml(&["--file"], &input, &cancel)
+                    .and_then(|s| {
+                        toml::from_str(&s)
+                            .map_err(|e| log::warn!("file answer: {e}"))
+                            .ok()
+                    })
+                    .unwrap_or_default()
+            })
+            .await?;
         Ok(reply(&out, &filters))
     }
 }

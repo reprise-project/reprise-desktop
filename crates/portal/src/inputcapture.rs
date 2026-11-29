@@ -180,7 +180,7 @@ impl InputCapture {
         );
         let id = app_id.clone();
         let parent = crate::dialog::parent_handle(&parent_window);
-        let ok = crate::with_request(server, &handle, &asker, None, move |cancel| {
+        let ok = crate::with_request(server, &handle, &asker, &app_id, None, move |cancel| {
             permit(&id, caps, parent, cancel)
         })
         .await?;

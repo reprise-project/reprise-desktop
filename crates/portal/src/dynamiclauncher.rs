@@ -33,7 +33,7 @@ impl DynamicLauncher {
         let asker = self.frontend.check(&hdr).await?;
         let ask = Ask::from_call(name, &icon_v, &options);
         let (id, shown) = (app_id.clone(), ask.clone());
-        let out = crate::with_request(server, &handle, &asker, None, move |cancel| {
+        let out = crate::with_request(server, &handle, &asker, &app_id, None, move |cancel| {
             let who = crate::permit::who(&crate::remotedesktop::display_name(&id));
             access::ask(&input(&who, &parent_window, &shown), cancel)
         })
