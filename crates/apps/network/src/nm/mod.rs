@@ -143,8 +143,8 @@ pub struct AccessPoint {
     pub known: bool,
     /// The saved connection has no key NetworkManager can use on its
     /// own: its `psk-flags` leave the passphrase to a secret agent, the
-    /// way plasma-nm and nm-applet keep it in a wallet. Reprise runs no
-    /// agent, so it can't connect it.
+    /// way plasma-nm and nm-applet keep it in a wallet. It joins without
+    /// a key, and reprise-netagent asks.
     pub keyless: bool,
     pub active: bool,
 }
@@ -867,16 +867,25 @@ pub fn plugin_update(
 
 /// Secret flags agent-owned (0x1) and not saved (0x2): NetworkManager asks a secret agent for
 /// the secret each time it connects. The network program never writes such a secret into a
-/// profile, and refuses to connect a profile that needs one.
+/// profile. reprise-netagent asks for a WPA or SAE key; a join that needs one is refused while
+/// the agent can't open a box in this session. An 802.1X, VPN or WireGuard profile that needs one
+/// is refused ([`needs_agent`]), and so is an 802.1X login typed for it.
 pub const AGENT_FLAGS: u32 = crate::rules::AGENT_FLAGS;
 
-/// The message for a Wi-Fi profile whose key [`AGENT_FLAGS`] leave to a secret agent.
-pub fn wifi_needs_agent() -> String {
-    tr!("wifi-needs-agent")
-}
 /// The message for a VPN whose password or key [`AGENT_FLAGS`] leave to a secret agent.
 pub fn vpn_needs_agent() -> String {
     tr!("vpn-needs-agent")
+}
+
+/// The message for an 802.1X network whose password [`AGENT_FLAGS`] leave to a secret agent.
+pub fn wifi_password_needs_agent() -> String {
+    tr!("wifi-password-needs-agent")
+}
+
+/// The message for a Wi-Fi network whose key [`AGENT_FLAGS`] leave to a secret agent while this
+/// session's agent can't ask for it.
+pub fn wifi_key_unasked() -> String {
+    tr!("wifi-key-unasked")
 }
 
 /// `flags` when they leave their secret to a secret agent, else 0.
@@ -894,17 +903,27 @@ pub fn psk_in_profile(security: &Props) -> bool {
     }
 }
 
+/// Whether a profile's security group leaves its Wi-Fi key to a secret agent: a WPA or SAE
+/// passphrase, WEP keys or a LEAP password whose flags say so.
+pub fn agent_key(security: &Props) -> bool {
+    let flags = match (
+        text(security, "key-mgmt").as_str(),
+        text(security, "auth-alg"),
+    ) {
+        ("wpa-psk" | "sae", _) => "psk-flags",
+        ("none", _) => "wep-key-flags",
+        ("ieee8021x", alg) if alg == "leap" => "leap-password-flags",
+        _ => return false,
+    };
+    agent_flags(uint(security, flags)) != 0
+}
+
 /// Whether connecting the saved profile `s` (`GetSettings`) takes a secret its flags leave to a
-/// secret agent: a Wi-Fi key, an 802.1X password or key password, an OpenVPN password or a
-/// WireGuard key. An OpenVPN key's password is left out: the plugin asks for one only when the
-/// key file is encrypted.
+/// secret agent that Reprise has none for: an 802.1X password or key password, an OpenVPN
+/// password or a WireGuard key. A Wi-Fi key is reprise-netagent's. An OpenVPN key's password is
+/// left out: the plugin asks for one only when the key file is encrypted.
 pub fn needs_agent(s: &HashMap<String, Props>) -> bool {
     let asked = |g: &Props, key: &str| agent_flags(uint(g, key)) != 0;
-    if s.get("802-11-wireless-security")
-        .is_some_and(|g| !psk_in_profile(g))
-    {
-        return true;
-    }
     if let Some(x) = s.get("802-1x") {
         let eap = x
             .get("eap")
@@ -1345,7 +1364,33 @@ mod tests {
     }
 
     #[test]
-    fn a_profile_needs_an_agent_when_a_secret_it_dials_with_is_left_to_one() {
+    fn a_wpa_wep_or_leap_key_can_be_left_to_an_agent() {
+        let security = |entries: Vec<(&str, Variant<'static>)>| props(entries);
+        let cases = [
+            ("wpa-psk", "", "psk-flags"),
+            ("sae", "", "psk-flags"),
+            ("none", "", "wep-key-flags"),
+            ("ieee8021x", "leap", "leap-password-flags"),
+        ];
+        for (mgmt, alg, key) in cases {
+            for (flags, held) in [(0u32, false), (1, true), (2, true)] {
+                let s = security(vec![
+                    ("key-mgmt", Variant::from(mgmt)),
+                    ("auth-alg", Variant::from(alg)),
+                    (key, Variant::from(flags)),
+                ]);
+                assert_eq!(agent_key(&s), held, "{mgmt} {key} {flags}");
+            }
+        }
+        let eap = security(vec![
+            ("key-mgmt", Variant::from("wpa-eap")),
+            ("psk-flags", Variant::from(2u32)),
+        ]);
+        assert!(!agent_key(&eap), "an 802.1X password is not a Wi-Fi key");
+    }
+
+    #[test]
+    fn a_profile_needs_an_agent_when_a_secret_it_dials_with_is_left_to_one_reprise_lacks() {
         let group = |name: &str, entries: Vec<(&str, Variant<'static>)>| {
             HashMap::from([(name.to_string(), props(entries))])
         };
@@ -1358,8 +1403,12 @@ mod tests {
                 ],
             )
         };
-        assert!(!needs_agent(&wifi(0)));
-        assert!(needs_agent(&wifi(1)) && needs_agent(&wifi(2)));
+        for flags in [0, 1, 2] {
+            assert!(
+                !needs_agent(&wifi(flags)),
+                "reprise-netagent asks a Wi-Fi key"
+            );
+        }
         let dot1x = |eap: &str, key: &str, flags: u32| {
             group(
                 "802-1x",

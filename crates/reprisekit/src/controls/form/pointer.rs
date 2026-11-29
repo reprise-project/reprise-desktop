@@ -398,7 +398,7 @@ impl Form {
                         let at = crate::textedit::index_at(text, &shown.text[from..], dx, px);
                         // Through the bullets and back, so `click` places
                         // the caret in the value, not in what hides it.
-                        Part::Edit(if edit.is_secret() {
+                        Part::Edit(if edit.is_masked() {
                             unmasked_index(edit, from + at)
                         } else {
                             from + at

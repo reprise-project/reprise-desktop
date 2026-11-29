@@ -575,6 +575,83 @@ fn masked_edit_draws_bullets() {
     assert!(ink > 20, "three bullets' worth of ink, not {ink} px");
 }
 
+/// A shown secret draws its value as a plain field does, and clicks place the caret in it; it
+/// still refuses Copy, keeps no undo and reads out only bullets.
+#[test]
+fn a_shown_secret_draws_its_value_and_stays_secret() {
+    crate::pins::fonts();
+    let t = tr();
+    let cs = &Theme::default().colors;
+    let form = |secret: bool, shown: bool| {
+        let mut f = edit_form();
+        let Control::Edit { edit, .. } = &mut f.items[1].control else {
+            panic!("the fixture's second item is the edit")
+        };
+        *edit = if secret {
+            TextEdit::secret()
+        } else {
+            TextEdit::new("", false)
+        };
+        edit.set_shown(shown);
+        edit.paste("hunter22", &[]);
+        f.caret = false;
+        f
+    };
+    let shot = |f: &Form| {
+        let mut c = Canvas::new(200, 80);
+        c.fill_rect(c.bounds(), cs.button_face);
+        draw(&mut c, &t, &classic_paint(cs, 1), f, true, PX);
+        c
+    };
+    let shown = form(true, true);
+    let drawn = shot(&shown);
+    assert_eq!(drawn.pixels, shot(&form(false, false)).pixels);
+    assert_ne!(drawn.pixels, shot(&form(true, false)).pixels);
+    let field = shown.items[1].rect;
+    let end = shown.hit(field.right() - 3, field.y + 10, &t, PX);
+    assert_eq!(
+        end.map(|h| h.part),
+        Some(Part::Edit(8)),
+        "a click counts in the value"
+    );
+    let edit = shown.focused_edit().expect("the field has the focus");
+    assert_eq!(edit.copy_text(), None, "no copy");
+    let Control::Edit { edit, .. } = &shown.items[1].control else {
+        unreachable!()
+    };
+    assert!(edit.is_secret() && !edit.is_masked());
+    assert!(!edit.can_undo(), "no undo");
+    let mut tree = crate::access::Tree::window("Key", (220, 170));
+    shown.access(&mut tree, crate::access::ROOT, &t, PX);
+    assert!(
+        tree.nodes()
+            .all(|(_, n)| !n.value().is_some_and(|v| v.contains("hunter"))),
+        "its access value is bullets"
+    );
+    assert!(tree.nodes().any(|(_, n)| n.role() == Role::PasswordInput));
+    crate::pins::check(
+        "form/shown_secret",
+        &[("focused, hunter22 shown".into(), crate::pins::fnv(&drawn))],
+    );
+}
+
+#[test]
+fn showing_a_secret_scrolls_its_field_back_to_the_left() {
+    let mut f = edit_form();
+    let Control::Edit { edit, first, .. } = &mut f.items[1].control else {
+        panic!("the fixture's second item is the edit")
+    };
+    *edit = TextEdit::secret();
+    edit.paste("hunter22", &[]);
+    first.set(4);
+    f.set_shown("find", true);
+    let Control::Edit { edit, first, .. } = &f.items[1].control else {
+        unreachable!()
+    };
+    assert!(edit.is_shown());
+    assert_eq!(first.get(), 0, "the offset counted in bullets");
+}
+
 /// An empty field with a cue draws it in grey text; typing replaces it,
 /// and a masked field shows its cue rather than bullets.
 #[test]

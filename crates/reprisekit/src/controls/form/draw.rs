@@ -282,7 +282,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
                     draw_disabled_field(c, p, r)
                 };
                 let masked;
-                let shown = if edit.is_secret() {
+                let shown = if edit.is_masked() {
                     masked = edit.masked();
                     &masked
                 } else {

@@ -4,7 +4,9 @@
 //!
 //! No main window: the process lives for the session, and each request that gets a box opens a
 //! modal one, one at a time; the rest queue. Each box is a new window, so the next one never takes
-//! over the focus a closed one had.
+//! over the focus a closed one had. A box takes the focus as it maps (`device-prompt`) only while
+//! this session's network program still expects its connection and the request has just come
+//! ([`model::TAG_WITHIN`]); any other maps behind the focused window.
 
 #[cfg(test)]
 reprisebus::test_session!();
@@ -19,6 +21,7 @@ mod wifi;
 
 use std::collections::HashMap;
 use std::sync::mpsc::Receiver;
+use std::time::Instant;
 
 use repriseapp::keys::{form_clipboard, form_input};
 use repriseapp::oneshot;
@@ -49,6 +52,10 @@ struct NetAgent {
     waiting: HashMap<Id, async_channel::Sender<Answer>>,
     /// The box and the request it shows.
     shown: Option<(Id, WifiBox)>,
+    /// The connections this session expects, shared with the agent's bus threads.
+    expected: agent::Shared,
+    /// The shown box takes the focus as it maps.
+    tagged: bool,
     /// The text size the box opened at.
     units: TextUnits,
     /// A box closed since the last reply: the pastes it asked for must not reach the next one.
@@ -70,7 +77,10 @@ impl NetAgent {
                 self.waiting.remove(&id);
                 self.requests.expired(id)
             }
-            Msg::Facts(facts) => self.requests.session(facts),
+            Msg::Facts(facts) => {
+                agent::lock(&self.expected).facts = facts;
+                self.requests.session(facts)
+            }
             Msg::Closed => {
                 self.closed = true;
                 self.requests.cancel_all()
@@ -101,10 +111,14 @@ impl NetAgent {
         };
         let forms = ctx.forms();
         let (px, width) = (forms.fonts.size_px, forms.text.len(wifi::INTRO_W));
-        let intro = wifi::intro(&ask.network, ask.again);
-        let lines = reprisekit::text::wrap(&ctx.text, &intro, width, px);
+        let wrap = |s: &str| reprisekit::text::wrap(&ctx.text, s, width, px);
+        let mut lines = wrap(&wifi::intro(&ask.network, ask.secret, ask.again));
+        if ask.wps {
+            lines.extend(wrap(&wifi::wps()));
+        }
         let icon = ctx.icons.get(wifi::ICON_NAME, 32);
         let b = WifiBox::new(wifi::title(&ask.network), &lines, icon, ask.secret);
+        self.tagged = agent::lock(&self.expected).tags(ask, Instant::now());
         self.shown = Some((ask.id, b));
         self.units = forms.text;
     }
@@ -175,8 +189,9 @@ impl App for NetAgent {
 
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
         match agent::start(waker) {
-            Some(rx) => {
+            Some((rx, expected)) => {
                 self.msgs = Some(rx);
+                self.expected = expected;
                 repriseapp::Start::Continue
             }
             None => repriseapp::Start::Exit(0),
@@ -217,9 +232,10 @@ impl App for NetAgent {
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
         let forms = ctx.forms();
         c.fill_rect(c.bounds(), forms.colors.button_face);
-        if let Some((id, b)) = &self.shown
+        if let Some((id, b)) = &mut self.shown
             && win == box_win(*id)
         {
+            b.set_caps_lock(repriseapp::caps_lock());
             let paint = Paint {
                 s: 1,
                 ..forms.paint()
@@ -232,6 +248,14 @@ impl App for NetAgent {
 impl repriseapp::Extended for NetAgent {
     fn hidden(&self) -> bool {
         true
+    }
+
+    fn device_prompt(&self, win: WinId) -> bool {
+        self.tagged
+            && self
+                .shown
+                .as_ref()
+                .is_some_and(|(id, _)| win == box_win(*id))
     }
 
     fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {
@@ -278,4 +302,92 @@ pub fn main(_args: Vec<std::ffi::OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
     no_core_dumps();
     repriseapp::run(Box::new(NetAgent::default())).unwrap_or_else(|e| e.exit());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use model::{Ask, Facts, Key, TAG_WITHIN};
+    use repriseapp::Extended;
+    use std::time::Duration;
+
+    fn ctx() -> Ctx {
+        Ctx {
+            theme: reprisekit::theme::Theme::default(),
+            text: reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default())
+                .into(),
+            icons: reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
+                "test",
+                &[],
+            )),
+            caret_on: true,
+            size: (wifi::CLIENT_W, 160),
+            maximized: false,
+            origin: (0, 0),
+            wake: repriseapp::Waker::noop(),
+            heads: Default::default(),
+            want_tick: Default::default(),
+            output_size: None,
+            at_pick: false,
+            text_size: 100,
+        }
+    }
+
+    /// An expected request `id` for connection `uuid`, come at `at`.
+    fn get(app: &mut NetAgent, id: Id, uuid: &str, at: Instant) {
+        let ask = Ask {
+            id,
+            key: Key {
+                path: format!("/c/{id}"),
+                setting: "802-11-wireless-security".into(),
+            },
+            uuid: uuid.into(),
+            network: uuid.into(),
+            secret: need::Secret::Psk,
+            again: false,
+            wps: false,
+            expected: true,
+            at,
+        };
+        let (done, _) = async_channel::bounded(1);
+        app.handle(Msg::Get { ask, done });
+    }
+
+    #[test]
+    fn a_box_that_waited_behind_another_opens_behind_the_focused_window() {
+        let (mut ctx, mut app) = (ctx(), NetAgent::default());
+        let now = Instant::now();
+        let facts = Facts {
+            locked: false,
+            active: true,
+            in_front: true,
+        };
+        app.handle(Msg::Facts(Some(facts)));
+        for uuid in ["u-1", "u-2"] {
+            agent::lock(&app.expected).expect(uuid, now);
+        }
+        get(&mut app, 1, "u-1", now);
+        let waited = now
+            .checked_sub(TAG_WITHIN + Duration::from_secs(1))
+            .unwrap();
+        get(&mut app, 2, "u-2", waited);
+        get(&mut app, 3, "u-3", now);
+        app.sync_box(&mut ctx);
+        assert!(app.device_prompt(box_win(1)), "box 1 takes the focus");
+
+        let replies = app.requests.answered(Answer::UserCanceled);
+        app.send(replies);
+        app.sync_box(&mut ctx);
+        assert_eq!(app.shown.as_ref().map(|(id, _)| *id), Some(2));
+        assert!(!app.device_prompt(box_win(2)), "box 2 came too late");
+
+        let replies = app.requests.answered(Answer::UserCanceled);
+        app.send(replies);
+        app.sync_box(&mut ctx);
+        assert_eq!(app.shown.as_ref().map(|(id, _)| *id), Some(3));
+        assert!(
+            !app.device_prompt(box_win(3)),
+            "box 3's connection is no longer expected"
+        );
+    }
 }

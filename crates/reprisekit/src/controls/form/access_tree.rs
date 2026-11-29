@@ -16,7 +16,11 @@ use crate::text::TextRenderer;
 use crate::trackbar;
 use accesskit::{NodeId, Role};
 
-use super::field::{as_shown, visible_from};
+use std::borrow::Cow;
+
+use crate::textedit::mask::BULLET;
+
+use super::field::visible_from;
 use super::layout::{
     check_box, check_label_rect, glyph_dy, icon_list_layout, radio_box, radio_label_rect,
 };
@@ -181,9 +185,22 @@ impl Form {
                     first,
                     enabled,
                 } => {
-                    // A masked field reads out its bullets, never the value.
-                    let shown = as_shown(edit);
-                    let from = visible_from(&shown, first);
+                    // A secret field reads out its bullets, never the value, even while drawn
+                    // shown; `first` then counts in the value, so it moves onto the bullets.
+                    let (shown, from) = if edit.is_secret() {
+                        let from = match edit.is_shown() {
+                            true => {
+                                edit.text[..visible_from(edit, first)].chars().count()
+                                    * BULLET.len()
+                            }
+                            false => first.get(),
+                        };
+                        let masked = edit.masked();
+                        let from = visible_from(&masked, &std::cell::Cell::new(from));
+                        (Cow::Owned(masked), from)
+                    } else {
+                        (Cow::Borrowed(edit), visible_from(edit, first))
+                    };
                     let id = widgets::access_edit(
                         &shown,
                         from,

@@ -135,8 +135,6 @@ enum Browse {
 /// The window an OK box was raised from: it covers that window and leaves with it.
 enum Over {
     Main,
-    /// The chooser while it shows this radio.
-    Chooser(String),
     /// VPN sheet number `n` ([`NetApp::vpn_opened`]) while it is open.
     Vpn(u64),
 }
@@ -361,9 +359,6 @@ impl NetApp {
     fn window_of(&self, over: &Over) -> Option<WinId> {
         match over {
             Over::Main => Some(repriseapp::MAIN),
-            Over::Chooser(radio) => (self.chooser.as_ref())
-                .filter(|c| &c.device_path == radio)
-                .map(|_| CHOOSER),
             Over::Vpn(n) => (self.vpn.is_some() && *n == self.vpn_opened).then_some(VPN),
         }
     }
@@ -1130,16 +1125,6 @@ impl NetApp {
             chooser::Outcome::Connect { ap, ssid, .. } => {
                 self.dial(device, ap, ssid, None, false);
                 Reply::redraw()
-            }
-            chooser::Outcome::NeedsAgent => {
-                let title = self
-                    .snapshot
-                    .devices
-                    .iter()
-                    .find(|d| d.path == device)
-                    .map_or_else(|| tr!("network-title"), |d| d.shell_name.clone());
-                self.tell_over(Over::Chooser(device), &title, &nm::wifi_needs_agent());
-                Reply::redraw_all()
             }
             chooser::Outcome::Hidden => {
                 self.key = Some(keydlg::KeyDialog::hidden(&device));
@@ -1984,9 +1969,9 @@ mod tests {
         let mut ctx = test_ctx(folder::CLIENT);
         let mut app = NetApp::default();
         app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
-        app.tell_over(Over::Chooser("/dev/gone".into()), "Wi-Fi", "No agent.");
+        app.tell_over(Over::Vpn(99), "VPN", "The gateway is missing.");
         let (text, win) = shown(&app).unwrap();
-        assert_eq!(text, "No agent.");
+        assert_eq!(text, "The gateway is missing.");
         assert_eq!(app.parent(win), Some(repriseapp::MAIN));
     }
 
@@ -1998,13 +1983,6 @@ mod tests {
             ..NetApp::default()
         };
         app.folder_outcome(folder::Outcome::ViewWireless("/dev/1".into()), &ctx);
-        app.chooser_outcome(chooser::Outcome::NeedsAgent);
-        let (_, notice) = shown(&app).expect("the agent notice is up");
-        assert_eq!(
-            app.parent(notice),
-            Some(CHOOSER),
-            "the notice covers the chooser"
-        );
         let connect = |security| chooser::Outcome::Connect {
             ap: "/ap/1".into(),
             ssid: "Lab".into(),
@@ -2032,7 +2010,6 @@ mod tests {
         );
 
         app.event(CHOOSER, Event::CloseRequest, &mut ctx);
-        assert!(app.notices.is_empty(), "the notice left with the chooser");
         assert!(app.eap.is_none(), "the login dialog left with the chooser");
         assert!(app.import.is_none(), "Browse left with the login dialog");
     }
@@ -2085,12 +2062,10 @@ mod tests {
             app.withdraw_orphans();
         };
         view(&mut app, "/dev/1");
-        app.chooser_outcome(chooser::Outcome::NeedsAgent);
         app.chooser_outcome(needs_key("/ap/1", nm::Security::Psk));
         type_key(&mut app, &mut ctx, "hunter22");
         view(&mut app, "/dev/2");
         assert!(app.key.is_none(), "the key prompt left with radio 1");
-        assert!(app.notices.is_empty(), "so did the agent notice");
         assert!(sent.try_recv().is_err(), "nothing dialled");
 
         view(&mut app, "/dev/1");

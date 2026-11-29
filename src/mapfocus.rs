@@ -1,4 +1,4 @@
-//! Whether a toplevel takes the keyboard when it first maps: when it presents a trusted activation token, belongs to or is owned by the focused window's program, Reprise just started or clicked its program, follows its program's window that just left with the keyboard, is one of Reprise's own prompts (a Bluetooth device's included), or nothing has focus. A sticky note is the exception: it takes the keyboard only with a token or from the focused program, so one restored at login never holds it unasked. Any other window maps behind the focused one, so a background program cannot pop up mid-typing and read the keys.
+//! Whether a toplevel takes the keyboard when it first maps: when it presents a trusted activation token, belongs to or is owned by the focused window's program, Reprise just started or clicked its program, follows its program's window that just left with the keyboard, is one of Reprise's own prompts (a Bluetooth device's, and the key box of a network the user is joining, included), or nothing has focus. A sticky note is the exception: it takes the keyboard only with a token or from the focused program, so one restored at login never holds it unasked. Any other window maps behind the focused one, so a background program cannot pop up mid-typing and read the keys.
 
 use crate::mutex::lock;
 use std::sync::Mutex;
@@ -322,10 +322,11 @@ pub fn is_prompt(pid: i32) -> bool {
 #[cfg(test)]
 pub const TEST_PROMPT_PID: i32 = i32::MAX - 1;
 
-/// The installed programs whose windows tagged `device-prompt` are prompts another device asked
-/// for: reprise-bluetooth's Pairing Request box and file offer prompt. Their other windows stack
+/// The installed programs whose windows tagged `device-prompt` are prompts another device or the
+/// user asked for: reprise-bluetooth's Pairing Request box and file offer prompt, and
+/// reprise-netagent's box for the key of a network the user is joining. Their other windows stack
 /// like any other program's, and the tag from any other program is ignored.
-const DEVICE_PROMPTS: &[&str] = &["reprise-bluetooth"];
+const DEVICE_PROMPTS: &[&str] = &["reprise-bluetooth", "reprise-netagent"];
 
 /// Whether a window of process `pid` takes focus as a prompt: any window of a [`PROMPTS`]
 /// program, or one tagged `device-prompt` (`device_prompt`) by a [`DEVICE_PROMPTS`] program.

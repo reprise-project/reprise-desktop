@@ -215,9 +215,10 @@ pub(crate) fn visible_from(edit: &TextEdit, first: &Cell<usize>) -> usize {
     }
 }
 
-/// What a field shows of `edit`: its bullets when masked ([`TextEdit::masked`]), else the value.
+/// What a field draws of `edit`: its bullets when masked ([`TextEdit::is_masked`]), else the
+/// value.
 pub(super) fn as_shown(edit: &TextEdit) -> Cow<'_, TextEdit> {
-    if edit.is_secret() {
+    if edit.is_masked() {
         Cow::Owned(edit.masked())
     } else {
         Cow::Borrowed(edit)

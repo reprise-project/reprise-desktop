@@ -35,7 +35,7 @@ impl Limit {
     }
 }
 
-/// Text with a caret and a selection anchor, byte offsets on char boundaries; `caret == anchor` means nothing selected. A `secret` edit holds a password: no undo snapshot, no buffer freed without zeroizing, zeroized on drop, `Debug` redacted. A `read_only` edit refuses every key that would change its text; the caret, the selection and Copy work as ever.
+/// Text with a caret and a selection anchor, byte offsets on char boundaries; `caret == anchor` means nothing selected. A `secret` edit holds a password: no undo snapshot, no buffer freed without zeroizing, zeroized on drop, `Debug` redacted, drawn as bullets unless [`TextEdit::set_shown`]. A `read_only` edit refuses every key that would change its text; the caret, the selection and Copy work as ever.
 #[derive(Clone, PartialEq, Eq, Default)]
 pub struct TextEdit {
     pub text: String,
@@ -43,6 +43,7 @@ pub struct TextEdit {
     anchor: usize,
     undo: Undo<usize>,
     secret: bool,
+    shown: bool,
     read_only: bool,
     cue: String,
     limit: Option<Limit>,
@@ -59,6 +60,7 @@ impl std::fmt::Debug for TextEdit {
         d.field("caret", &self.caret)
             .field("anchor", &self.anchor)
             .field("secret", &self.secret)
+            .field("shown", &self.shown)
             .field("read_only", &self.read_only)
             .field("cue", &self.cue)
             .finish()
@@ -701,6 +703,7 @@ impl TextEdit {
             text,
             undo: Undo::default(),
             secret: false,
+            shown: false,
             read_only: false,
             cue: String::new(),
             limit: None,
@@ -731,6 +734,7 @@ impl TextEdit {
             anchor: 0,
             undo: Undo::default(),
             secret: true,
+            shown: false,
             read_only: false,
             cue: String::new(),
             limit: None,
@@ -778,6 +782,21 @@ impl TextEdit {
         self.secret
     }
 
+    /// A secret field draws its value in place of bullets while `on`. It stays secret otherwise:
+    /// no undo, no copy, its access value and input method still see only bullets.
+    pub fn set_shown(&mut self, on: bool) {
+        self.shown = on;
+    }
+
+    pub fn is_shown(&self) -> bool {
+        self.shown
+    }
+
+    /// Whether the field draws bullets ([`TextEdit::masked`]) in place of its value.
+    pub fn is_masked(&self) -> bool {
+        self.secret && !self.shown
+    }
+
     pub fn set_read_only(&mut self, on: bool) {
         self.read_only = on;
     }
@@ -821,10 +840,11 @@ impl TextEdit {
     }
 
     pub fn set_selected(&mut self, text: impl Into<String>) {
-        let (secret, read_only) = (self.secret, self.read_only);
+        let (secret, shown, read_only) = (self.secret, self.shown, self.read_only);
         let cue = std::mem::take(&mut self.cue);
         *self = TextEdit::new(text, true);
         self.secret = secret;
+        self.shown = shown;
         self.read_only = read_only;
         self.cue = cue;
     }
