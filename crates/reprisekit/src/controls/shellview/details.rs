@@ -171,10 +171,11 @@ pub fn sort_by_column(sv: &mut ShellView, col: usize) {
 
 /// Puts `sv.entries` in `sv.sort`'s order, the selection following its rows.
 /// Ascending lists folders ([`Entry::is_folder`]) first, each part by the
-/// column's key (name and type case-insensitively, size and date numerically),
-/// then by name; descending is that order reversed, so files come first. A
-/// view with no sort, or with groups, keeps the host's order. The file
-/// dialog's [`details_fields`] are the columns it sorts; any other sorts by name.
+/// column's key (type case-insensitively, size and date numerically), then by
+/// name ([`crate::names::natural_cmp`]); descending is that order reversed, so
+/// files come first. A view with no sort, or with groups, keeps the host's
+/// order. The file dialog's [`details_fields`] are the columns it sorts; any
+/// other sorts by name.
 pub fn sort(sv: &mut ShellView) {
     let Some((col, asc)) = sv.sort else {
         return;
@@ -199,7 +200,7 @@ pub fn sort(sv: &mut ShellView) {
             Field::Total => Key::Size(e.space.as_ref().map_or(0, |sp| sp.total)),
             Field::Free => Key::Size(e.space.as_ref().map_or(0, |sp| sp.free)),
         };
-        (!e.is_folder(), by, e.name.to_lowercase(), e.name.clone())
+        (!e.is_folder(), by, crate::names::natural_key(&e.name))
     };
     let mut order: Vec<usize> = (0..sv.entries.len()).collect();
     order.sort_by_cached_key(|&i| key(&sv.entries[i]));
