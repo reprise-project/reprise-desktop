@@ -3013,3 +3013,170 @@ fn the_lined_page_keeps_whole_pixels_at_every_size() {
     );
     assert_eq!(cache.get("text-plain", 96), centred(96, &TEXT_48, 2));
 }
+
+/// Back, Forward, Up and the program icon keep the theme's PNG where it is as big as the slot's
+/// device px, else take Reprise's drawing at that size.
+#[test]
+fn a_go_arrow_or_program_icon_smaller_than_its_slot_is_reprises_drawing() {
+    use crate::art::goarrow::{self, Arrow};
+    use crate::art::programicon;
+    let root = fixture("test", INDEX, &[]);
+    let (small, big) = (root.join("test/16x16/apps"), root.join("test/32x32/apps"));
+    fs::create_dir_all(&small).unwrap();
+    fs::create_dir_all(&big).unwrap();
+    let ink = |rgba: [u8; 4], n: usize| rgba.repeat(n * n);
+    write_png(
+        &small.join("go-previous.png"),
+        16,
+        16,
+        &ink([255, 0, 0, 255], 16),
+    );
+    write_png(&big.join("go-up.png"), 32, 32, &ink([0, 0, 255, 255], 32));
+    write_png(
+        &small.join("gnome-mime-application-x-executable.png"),
+        16,
+        16,
+        &ink([0, 255, 0, 255], 16),
+    );
+    let cache = |scale| {
+        let mut c = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
+        c.set_scale(scale);
+        c
+    };
+    let all = |c: Option<Canvas>, px: u32| c.is_some_and(|c| c.pixels.iter().all(|&p| p == px));
+    let mut one = cache(1);
+    assert!(
+        all(one.get("go-previous", 16), 0xFFFF_0000),
+        "the theme's 16 px Back at 16"
+    );
+    assert_eq!(
+        one.get("go-previous", 24),
+        Some(goarrow::draw(Arrow::Back, 24)),
+        "the drawn Back at 24, over the theme's 16 px one"
+    );
+    assert!(
+        all(one.get("go-up", 24), 0xFF00_00FF),
+        "the theme's 32 px Up shrunk to 24"
+    );
+    assert!(!one.has("go-next"));
+    assert_eq!(
+        one.get("go-next", 48),
+        None,
+        "no Forward where no theme has one"
+    );
+    assert!(
+        one.has("application-x-executable"),
+        "through its legacy spelling"
+    );
+    assert!(
+        all(one.get("application-x-executable", 16), 0xFF00_FF00),
+        "the theme's legacy spelling at 16"
+    );
+    assert_eq!(
+        one.get("application-x-executable", 32),
+        Some(programicon::draw(32))
+    );
+
+    let mut probed = cache(1);
+    probed.set_probe_px(32);
+    assert!(probed.has("go-previous"));
+    assert_eq!(
+        probed.get("go-previous", 32),
+        Some(goarrow::draw(Arrow::Back, 32)),
+        "the drawn Back after a probe at that size"
+    );
+
+    let mut two = cache(2);
+    assert_eq!(
+        two.get("go-previous", 16),
+        Some(goarrow::draw(Arrow::Back, 32).at_scale(2)),
+        "16 px at scale 2 is the 32 px drawing"
+    );
+    let up = two.get("go-up", 16);
+    assert_eq!(up.as_ref().map(Canvas::scale), Some(2));
+    assert!(
+        all(up, 0xFF00_00FF),
+        "the theme's 32 px Up at 16 px, scale 2"
+    );
+    assert_eq!(
+        two.get("application-x-executable", 32),
+        Some(programicon::draw(64).at_scale(2)),
+        "a desktop icon at scale 2 is the 64 px drawing"
+    );
+    fs::remove_dir_all(&root).unwrap();
+}
+
+/// A theme PNG over three quarters of the slot's device px keeps its place; at or under it the
+/// drawing stands in, which a deferring loop past 64 device px leaves to a job.
+#[test]
+fn a_go_arrow_png_over_three_quarters_of_the_slot_keeps_its_place() {
+    use crate::art::goarrow::{self, Arrow};
+    let root = fixture("test", INDEX, &[]);
+    let small = root.join("test/16x16/apps");
+    fs::create_dir_all(&small).unwrap();
+    write_png(
+        &small.join("go-previous.png"),
+        22,
+        22,
+        &[255, 0, 0, 255].repeat(22 * 22),
+    );
+    let mut cache = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
+    let theirs = |c: Option<Canvas>| c.is_some_and(|c| c.pixels.iter().all(|&p| p == 0xFFFF_0000));
+    assert!(
+        theirs(cache.get("go-previous", 24)),
+        "22 px in a 24 px slot"
+    );
+    assert!(
+        theirs(cache.get("go-previous", 29)),
+        "22 px in a 29 px slot"
+    );
+    assert_eq!(
+        cache.get("go-previous", 30),
+        Some(goarrow::draw(Arrow::Back, 30)),
+        "22 px is under three quarters of a 30 px slot"
+    );
+    let drawn = |px| Some(std::sync::Arc::new(goarrow::draw(Arrow::Back, px)));
+    assert_eq!(cache.get_unread("go-previous", 48), Some(drawn(48)));
+    assert_eq!(
+        cache.get_unread("go-previous", 96),
+        None,
+        "drawn off the loop"
+    );
+    assert_eq!(cache.take_wanted(), vec![("go-previous".to_string(), 96)]);
+    assert_eq!(
+        load_icon(&cache.theme(), "go-previous", 96, 1),
+        Some(goarrow::draw(Arrow::Back, 96))
+    );
+    fs::remove_dir_all(&root).unwrap();
+}
+
+/// A FIFO or a link to a device where a go-arrow PNG should be is never opened: the lookup moves
+/// on to the next file.
+#[test]
+fn a_go_arrow_lookup_passes_a_fifo_or_a_device() {
+    use crate::art::goarrow::{self, Arrow};
+    let root = fixture("test", INDEX, &[]);
+    let (small, big) = (root.join("test/16x16/apps"), root.join("test/32x32/apps"));
+    fs::create_dir_all(&small).unwrap();
+    fs::create_dir_all(&big).unwrap();
+    let fifo = std::ffi::CString::new(big.join("go-next.png").to_str().unwrap()).unwrap();
+    // SAFETY: `fifo` is a NUL-terminated path that outlives the call.
+    assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+    std::os::unix::fs::symlink("/dev/zero", big.join("go-up.png")).unwrap();
+    for name in ["go-next", "go-up"] {
+        let path = small.join(format!("{name}.png"));
+        write_png(&path, 16, 16, &[255, 0, 0, 255].repeat(16 * 16));
+    }
+    let mut cache = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
+    assert_eq!(
+        cache.get("go-next", 32),
+        Some(goarrow::draw(Arrow::Forward, 32)),
+        "past the FIFO to the 16 px PNG, too small for 32"
+    );
+    assert_eq!(
+        cache.get("go-up", 32),
+        Some(goarrow::draw(Arrow::Up, 32)),
+        "past the link to /dev/zero"
+    );
+    fs::remove_dir_all(&root).unwrap();
+}

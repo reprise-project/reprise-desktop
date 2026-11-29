@@ -1271,27 +1271,33 @@ const JPEG_SIGNATURE: &[u8] = b"\xff\xd8\xff";
 /// The most of an icon file read.
 pub const MAX_ICON_BYTES: u64 = 8 << 20;
 
-/// Read an icon file without stalling on a peer-chosen path: held `O_PATH` until it is known to
-/// be a regular file (a FIFO or device is never opened), read capped at `MAX_ICON_BYTES`.
-fn read_icon_file(path: &Path) -> std::io::Result<Vec<u8>> {
-    use std::io::{Error, ErrorKind, Read};
+/// `path` opened for reading without stalling on a peer-chosen path: held `O_PATH` until it is
+/// known to be a regular file (a FIFO or device is never opened), then opened non-blocking.
+pub(super) fn open_icon_file(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::io::{Error, ErrorKind};
     use std::os::fd::AsRawFd;
     use std::os::unix::fs::OpenOptionsExt;
     let held = std::fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_PATH)
         .open(path)?;
-    let meta = held.metadata()?;
-    if !meta.file_type().is_file() {
+    if !held.metadata()?.file_type().is_file() {
         return Err(Error::new(ErrorKind::InvalidInput, "not a regular file"));
     }
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
+        .open(format!("/proc/self/fd/{}", held.as_raw_fd()))
+}
+
+/// Read an icon file through [`open_icon_file`], capped at `MAX_ICON_BYTES`.
+pub(super) fn read_icon_file(path: &Path) -> std::io::Result<Vec<u8>> {
+    use std::io::{Error, ErrorKind, Read};
+    let f = open_icon_file(path)?;
+    let meta = f.metadata()?;
     if meta.len() > MAX_ICON_BYTES {
         return Err(Error::new(ErrorKind::InvalidData, "larger than an icon"));
     }
-    let f = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
-        .open(format!("/proc/self/fd/{}", held.as_raw_fd()))?;
     let mut bytes = Vec::with_capacity(meta.len() as usize);
     f.take(MAX_ICON_BYTES).read_to_end(&mut bytes)?;
     Ok(bytes)
