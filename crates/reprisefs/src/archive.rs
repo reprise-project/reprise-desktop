@@ -2933,39 +2933,45 @@ pub(crate) mod tests {
         parts: &[(&OsStr, &str, Option<&str>)],
         out: &str,
     ) -> PathBuf {
-        let one = |name: &OsStr, body: &str, pw: Option<&str>| {
-            std::fs::write(dir.join(name), body).unwrap();
-            let mut args: Vec<OsString> = Vec::new();
-            if let Some(pw) = pw {
-                let lock = ["--options", "zip:encryption=zipcrypt", "--passphrase", pw];
-                args.extend(lock.map(OsString::from));
-            }
-            args.extend(["-a", "-cf", "one.zip"].map(OsString::from));
-            args.push(name.into());
-            let st = Command::new("bsdtar")
-                .current_dir(dir)
-                .args(&args)
-                .status()
-                .unwrap();
-            assert!(st.success());
-            std::fs::remove_file(dir.join(name)).unwrap();
-            let zip = std::fs::read(dir.join("one.zip")).unwrap();
-            std::fs::remove_file(dir.join("one.zip")).unwrap();
-            zip
-        };
-        let le = |z: &[u8], at: usize, n: usize| {
-            (z[at..at + n].iter().rev()).fold(0usize, |v, &x| v << 8 | usize::from(x))
-        };
+        let zips: Vec<Vec<u8>> = (parts.iter())
+            .map(|&(name, body, pw)| one_zip(dir, name, body, pw))
+            .collect();
+        join_zips(dir, &zips, out)
+    }
+
+    /// The zip bsdtar writes of the file `name` holding `body`, encrypted with ZipCrypto by `pw`.
+    fn one_zip(dir: &Path, name: &OsStr, body: &str, pw: Option<&str>) -> Vec<u8> {
+        std::fs::write(dir.join(name), body).unwrap();
+        let mut args: Vec<OsString> = Vec::new();
+        if let Some(pw) = pw {
+            let lock = ["--options", "zip:encryption=zipcrypt", "--passphrase", pw];
+            args.extend(lock.map(OsString::from));
+        }
+        args.extend(["-a", "-cf", "one.zip"].map(OsString::from));
+        args.push(name.into());
+        let st = Command::new("bsdtar")
+            .current_dir(dir)
+            .args(&args)
+            .status()
+            .unwrap();
+        assert!(st.success());
+        std::fs::remove_file(dir.join(name)).unwrap();
+        let zip = std::fs::read(dir.join("one.zip")).unwrap();
+        std::fs::remove_file(dir.join("one.zip")).unwrap();
+        zip
+    }
+
+    fn le(z: &[u8], at: usize, n: usize) -> usize {
+        (z[at..at + n].iter().rev()).fold(0usize, |v, &x| v << 8 | usize::from(x))
+    }
+
+    /// The single-file zips `zips` joined into one, as `dir`'s `out`.
+    fn join_zips(dir: &Path, zips: &[Vec<u8>], out: &str) -> PathBuf {
         let (mut data, mut dir_bytes, mut count) = (Vec::new(), Vec::new(), 0);
-        for &(name, body, pw) in parts {
-            let z = one(name, body, pw);
+        for z in zips {
             let end = z.len() - 22;
             assert_eq!(&z[end..end + 4], b"PK\x05\x06");
-            let (n, size, off) = (
-                le(&z, end + 10, 2),
-                le(&z, end + 12, 4),
-                le(&z, end + 16, 4),
-            );
+            let (n, size, off) = (le(z, end + 10, 2), le(z, end + 12, 4), le(z, end + 16, 4));
             let mut cd = z[off..off + size].to_vec();
             let mut at = 0;
             while at < cd.len() {
@@ -2987,6 +2993,40 @@ pub(crate) mod tests {
         let zip = dir.join(out);
         std::fs::write(&zip, [data, dir_bytes, end].concat()).unwrap();
         zip
+    }
+
+    /// Whether `pw` passes the ZipCrypto check of the single-file zip `z`: the last byte of the
+    /// decrypted 12-byte header against the CRC's top byte, or the time's with a data descriptor
+    /// (APPNOTE 6.1).
+    fn zipcrypto_passes(z: &[u8], pw: &str) -> bool {
+        let crc32 = |crc: u32, b: u8| {
+            let mut c = (crc ^ u32::from(b)) & 0xff;
+            for _ in 0..8 {
+                c = (c >> 1) ^ (0xEDB8_8320 & (c & 1).wrapping_neg());
+            }
+            (crc >> 8) ^ c
+        };
+        let mut keys = [0x1234_5678u32, 0x2345_6789, 0x3456_7890];
+        let update = |keys: &mut [u32; 3], b: u8| {
+            keys[0] = crc32(keys[0], b);
+            keys[1] = (keys[1].wrapping_add(keys[0] & 0xff))
+                .wrapping_mul(134_775_813)
+                .wrapping_add(1);
+            keys[2] = crc32(keys[2], (keys[1] >> 24) as u8);
+        };
+        for &b in pw.as_bytes() {
+            update(&mut keys, b);
+        }
+        let (flags, time, crc) = (le(z, 6, 2), le(z, 10, 2), le(z, 14, 4));
+        let data = 30 + le(z, 26, 2) + le(z, 28, 2);
+        let mut last = 0;
+        for &b in &z[data..data + 12] {
+            let t = (keys[2] | 2) & 0xffff;
+            last = b ^ (t.wrapping_mul(t ^ 1) >> 8) as u8;
+            update(&mut keys, last);
+        }
+        let check = if flags & 8 != 0 { time >> 8 } else { crc >> 24 };
+        usize::from(last) == check
     }
 
     /// A zip of `a.txt` encrypted with `pw1` and `b.txt` with `pw2`, each password refused by
@@ -3036,10 +3076,19 @@ pub(crate) mod tests {
                 .unwrap();
             out.stderr
         };
-        // 1 in 256 headers passes a wrong password.
+        // 1 in 256 headers passes a wrong password: b's zip is made again until pw1 passes its
+        // check, and a's while pw2 passes a's.
+        let one = |&(name, body, pw): &(&OsStr, &str, Option<&str>)| one_zip(dir, name, body, pw);
+        let mut a = one(&parts[0]);
         for _ in 0..4096 {
-            let zip = joined_zip(dir, &parts, "garbling.zip");
-            if garbled(&stderr(&zip, "pw1", None)) && locked(&stderr(&zip, "pw2", Some("a.txt"))) {
+            let b = one(&parts[1]);
+            if !zipcrypto_passes(&b, "pw1") {
+                continue;
+            }
+            let zip = join_zips(dir, &[a.clone(), b], "garbling.zip");
+            if !locked(&stderr(&zip, "pw2", Some("a.txt"))) {
+                a = one(&parts[0]);
+            } else if garbled(&stderr(&zip, "pw1", None)) {
                 return zip;
             }
         }
