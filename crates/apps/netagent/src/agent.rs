@@ -10,7 +10,12 @@
 //! other session's agent expects it. A screen lock that ends the prompt cancels the request, as it
 //! cancels a box; any other loss of the prompt leaves the request to the model, which hands it on.
 //! The store after a box may prompt while someone still sees the session unlocked
-//! ([`Expected::may_box`]), since its connection leaves activating once the reply is in.
+//! ([`Expected::may_box`]), since its connection leaves activating once the reply is in. A
+//! Remember row the person flipped writes the profile's flags after that store, once the
+//! activation has left activating, since NetworkManager refuses a later request of an activation
+//! whose profile changed; a flip to kept waits for ACTIVATED, else its stored key is deleted. It
+//! runs on a task of its own, never on the connection's executor, since NetworkManager may call
+//! the agent (SaveSecrets, a flags-0 GetSecrets) while it handles the update.
 //!
 //! Order: zbus starts a task per call in the order the calls arrive, and a handler checks the
 //! caller and takes its [`Watch`] before its first await, so a `CancelGetSecrets` finds the
@@ -48,6 +53,7 @@ use crate::dict::{self, Decoded, Hints};
 use crate::keyring::{self, Slot};
 use crate::model::{self, Answer, Ask, Expected, Facts, Id, Key, Refusal, View};
 use crate::need;
+use crate::remember;
 
 pub const PATH: &str = "/org/freedesktop/NetworkManager/SecretAgent";
 const NM: &str = "org.freedesktop.NetworkManager";
@@ -88,6 +94,8 @@ const ACTIVES: &str = "/org/freedesktop/NetworkManager/ActiveConnection";
 const ACTIVE_IFACE: &str = "org.freedesktop.NetworkManager.Connection.Active";
 /// `NMActiveConnectionState` ACTIVATING.
 const ACTIVATING: u32 = 1;
+/// `NMActiveConnectionState` ACTIVATED.
+const ACTIVATED: u32 = 2;
 /// The most active connections a read follows; past it the read fails and keeps what was known.
 const ACTIVES_MAX: usize = 64;
 /// How long another session's agent may take to say whether it expects a connection, and the
@@ -796,7 +804,12 @@ struct Agent {
     others: Option<(zbus::Connection, String)>,
     /// The session bus, where the keyring is.
     session: zbus::Connection,
+    /// The system bus, where NetworkManager is.
+    system: zbus::Connection,
     turns: keyring::Turns,
+    flips: Flips,
+    /// This user's login name, as a profile's `user:` permission names it.
+    user: Option<String>,
 }
 
 /// The reply at [`DEADLINE`], with the balloon saying the box for `network` closed.
@@ -835,8 +848,12 @@ impl Agent {
             id => id,
         }
         .to_owned();
-        let kept = !uuid.is_empty()
-            && settings.uint(&key.setting, secret.flags_key()) == rules::AGENT_OWNED;
+        let secret_flags = settings.uint(&key.setting, secret.flags_key());
+        let kept = !uuid.is_empty() && secret_flags == rules::AGENT_OWNED;
+        let owned = !uuid.is_empty()
+            && (self.user.as_deref()).is_some_and(|me| {
+                remember::owned_by(settings.list("connection", "permissions"), me)
+            });
         drop(settings);
         let start = Instant::now();
         let end = start + DEADLINE;
@@ -845,6 +862,8 @@ impl Agent {
             .watch(hdr, Some(key.clone()))
             .ok_or_else(withdrawn)?;
         let slot = Slot::new(&key.setting, secret.key());
+        // Whether a Secret Service answered the lookup, when one ran.
+        let mut service = None;
         if kept && flags & rules::REQUEST_NEW == 0 {
             let (may, expects) = {
                 let e = lock(&self.expected);
@@ -866,10 +885,11 @@ impl Agent {
             });
             let found = keyring::lookup(&self.session, &uuid, &slot, unlock.then_some(stop), due);
             let found = found.await;
+            service = Some(found.service);
             if !watch.live() {
                 return Err(withdrawn());
             }
-            if let Some(value) = found.filter(|v| secret.valid(v)) {
+            if let Some(value) = found.value.filter(|v| secret.valid(v)) {
                 log::info!("{uuid} {}: from the keyring", key.setting);
                 return Ok(Secrets {
                     setting: key.setting,
@@ -888,10 +908,24 @@ impl Agent {
         }
         let expected = !uuid.is_empty() && lock(&self.expected).request(&uuid, Instant::now());
         model::interactive(flags)?;
+        // A box asked again within an activation starts from a flip still waiting on it.
+        let shown_flags = (!uuid.is_empty())
+            .then(|| self.flips.pending(&uuid))
+            .flatten()
+            .unwrap_or(secret_flags);
+        let probe = async || {
+            let keyring = remember::in_keyring(shown_flags)
+                && !uuid.is_empty()
+                && match service {
+                    Some(up) => up,
+                    None => keyring::available(&self.session).await,
+                };
+            remember::row(shown_flags, owned, keyring)
+        };
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let setting = key.setting.clone();
         let (done, wait) = async_channel::bounded(1);
-        let ask = Ask {
+        let mut ask = Ask {
             id,
             key,
             expected,
@@ -901,13 +935,22 @@ impl Agent {
             again: flags & rules::REQUEST_NEW != 0,
             wps: flags & rules::WPS_PBC_ACTIVE != 0,
             at: Instant::now(),
+            remember: remember::Row::default(),
         };
-        if ask.expected {
+        let path = ask.key.path.clone();
+        let row = if ask.expected {
+            ask.remember = probe().await;
+            let row = ask.remember;
             let msg = Msg::Get { ask, done };
             self.owner.post(hdr, &self.poster, Some(&watch), msg)?;
+            row
         } else {
             self.owner.route(hdr, &ask.key, id, &watch)?;
             let elsewhere = self.expected_elsewhere(&ask.uuid).await;
+            if !elsewhere {
+                ask.remember = probe().await;
+            }
+            let row = ask.remember;
             let Some(_held) = self.owner.routed(&ask.key, id) else {
                 return Err(withdrawn());
             };
@@ -917,14 +960,22 @@ impl Agent {
                 return Err(Refusal::ExpectedElsewhere.into());
             }
             self.poster.post(Msg::Get { ask, done });
-        }
+            row
+        };
         let left = end.saturating_duration_since(Instant::now());
         let answer = reprisebus::within(left, async { Ok(wait.recv().await) }).await;
         match answer {
-            Ok(Ok(Answer::Secret(value))) => {
+            Ok(Ok(Answer::Secret { value, remember })) => {
+                let plan = remember::plan(shown_flags, row, remember);
                 // A cancel that comes after this can't be told from one after the reply.
-                if kept && watch.live() {
-                    self.store_later(hdr, (&uuid, &network), slot, value.clone());
+                if (plan.store || plan.flags.is_some()) && watch.live() {
+                    let typed = Typed {
+                        uuid: &uuid,
+                        network: &network,
+                        path: &path,
+                        secret,
+                    };
+                    self.remember_later(hdr, typed, slot, value.clone(), plan);
                 }
                 Ok(Secrets {
                     setting,
@@ -943,45 +994,353 @@ impl Agent {
         }
     }
 
-    /// Stores the key typed for profile `uuid` named `network` at `slot`, in the uuid's turn,
-    /// while the reply goes back. The keyring's prompt shows only if the session may show it as
-    /// the box is answered ([`Expected::may_prompt`]), and ends once nobody sees the session
-    /// unlocked ([`Expected::may_box`]), at [`DEADLINE`], or when NetworkManager's name changes
-    /// owner.
-    fn store_later(
+    /// Carries out `plan` for the key `typed`, while the reply goes back: stores it at `slot` in
+    /// the uuid's turn, then writes the flags the Remember row chose ([`reflag`]) once the
+    /// activation has left activating ([`settled`]), unless a later box's flip superseded it
+    /// ([`Flips`]). A flip to kept is written only after a store and an ACTIVATED; otherwise the
+    /// key just stored is deleted while the profile doesn't keep it. The keyring's prompt shows
+    /// only if the session may show it as the box is answered ([`Expected::may_prompt`]), and
+    /// ends once nobody sees the session unlocked ([`Expected::may_box`]), at [`DEADLINE`], or
+    /// when NetworkManager's name changes owner.
+    fn remember_later(
         &self,
         hdr: &Header<'_>,
-        (uuid, network): (&str, &str),
+        typed: Typed<'_>,
         slot: Slot,
         value: Zeroizing<String>,
+        plan: remember::Plan,
     ) {
         let Some(watch) = self.owner.watch(hdr, None) else {
             return;
         };
+        let uuid = typed.uuid;
         let prompts = lock(&self.expected).may_prompt(uuid, Instant::now());
-        let mut turn = self.turns.take(uuid);
-        let conn = self.session.clone();
-        let expected = self.expected.clone();
-        let (uuid, network) = (uuid.to_owned(), network.to_owned());
+        let turn = plan.store.then(|| self.turns.take(uuid));
+        let flip = plan
+            .flags
+            .map(|flags| (flags, self.flips.start(uuid, flags)));
+        let (conn, system) = (self.session.clone(), self.system.clone());
+        let (expected, turns) = (self.expected.clone(), self.turns.clone());
+        let flips = self.flips.clone();
+        let (uuid, network) = (uuid.to_owned(), typed.network.to_owned());
+        let (path, secret) = (typed.path.to_owned(), typed.secret);
         let task = async move {
-            turn.wait().await;
-            let stop: Until<'_> = pin!(async {
-                let deadline = async {
-                    async_io::Timer::after(DEADLINE).await;
+            let mut stored = false;
+            if let Some(mut turn) = turn {
+                turn.wait().await;
+                let stop: Until<'_> = pin!(async {
+                    let deadline = async {
+                        async_io::Timer::after(DEADLINE).await;
+                    };
+                    let lost = lost(&expected, |e, _| e.may_box());
+                    let end = futures_lite::future::or(deadline, lost);
+                    futures_lite::future::or(watch.ended(), end).await;
+                });
+                let ids = (uuid.as_str(), network.as_str());
+                let stop = prompts.then_some(stop);
+                match keyring::store(&conn, ids, &slot, &value, stop).await {
+                    Ok(()) => {
+                        stored = true;
+                        log::info!("{uuid} {}: stored in the keyring", slot.setting)
+                    }
+                    Err(e) => {
+                        log::warn!("{uuid} {}: not stored in the keyring ({e})", slot.setting)
+                    }
+                }
+            }
+            drop(value);
+            let Some((flags, generation)) = flip else {
+                return;
+            };
+            let setting = slot.setting.as_str();
+            let keeps = flags == rules::AGENT_OWNED;
+            let written = async {
+                if keeps && !stored {
+                    log::info!("{uuid} {setting}: flags kept, the key isn't stored");
+                    return Some(false);
+                }
+                let ended = async {
+                    watch.ended().await;
+                    Settled::Unknown
                 };
-                let lost = lost(&expected, |e, _| e.may_box());
-                futures_lite::future::or(watch.ended(), futures_lite::future::or(deadline, lost))
-                    .await;
-            });
-            let ids = (uuid.as_str(), network.as_str());
-            let stop = prompts.then_some(stop);
-            match keyring::store(&conn, ids, &slot, &value, stop).await {
-                Ok(()) => log::info!("{uuid} {}: stored in the keyring", slot.setting),
-                Err(e) => log::warn!("{uuid} {}: not stored in the keyring ({e})", slot.setting),
+                let settled = futures_lite::future::or(ended, settled(&system, &path)).await;
+                if !flips.current(&uuid, generation) {
+                    log::info!("{uuid} {setting}: flags {flags} superseded by a later box");
+                    return None;
+                }
+                let ready = match settled {
+                    Settled::Activated => true,
+                    Settled::Failed => !keeps,
+                    Settled::Unknown => false,
+                };
+                if !ready {
+                    log::info!("{uuid} {setting}: flags kept, the activation {settled:?}");
+                    return Some(false);
+                }
+                // The update's SaveSecrets takes the uuid's turn: the store's turn has ended.
+                let out = reflag(&system, &path, setting, secret, flags).await;
+                match &out {
+                    Ok(()) => log::info!("{uuid} {setting}: flags {flags} written"),
+                    Err(e) => log::warn!("{uuid} {setting}: flags kept ({e})"),
+                }
+                Some(out.is_ok())
+            };
+            let written = written.await;
+            flips.end(&uuid, generation);
+            if keeps && stored && written == Some(false) {
+                let mut turn = turns.take(&uuid);
+                turn.wait().await;
+                // Another flow may have made the profile keep a key meanwhile.
+                let now = flags_of(&system, &path, setting, secret).await;
+                if now == Some(rules::AGENT_OWNED) {
+                    log::info!("{uuid} {setting}: the stored key stays, the profile keeps it");
+                    return;
+                }
+                match keyring::delete(&conn, &uuid, &slot).await {
+                    Ok(()) => log::info!("{uuid} {setting}: the stored key deleted"),
+                    Err(e) => log::warn!("{uuid} {setting}: the stored key stays ({e})"),
+                }
             }
         };
         blocking::unblock(move || zbus::block_on(task)).detach();
     }
+}
+
+/// The profile a key was typed for: its uuid, `connection.id` and settings path, and the secret.
+struct Typed<'a> {
+    uuid: &'a str,
+    network: &'a str,
+    path: &'a str,
+    secret: need::Secret,
+}
+
+/// The Remember flips waiting on their activation, per uuid: the flags the latest will write and
+/// its generation. A later box starts from those flags, and its own flip supersedes the older.
+#[derive(Clone, Default)]
+struct Flips(Arc<Mutex<Pending>>);
+
+#[derive(Default)]
+struct Pending {
+    last: u64,
+    /// Per uuid, the flags and generation of its latest flip.
+    flips: HashMap<String, (u32, u64)>,
+}
+
+impl Flips {
+    fn lock(&self) -> MutexGuard<'_, Pending> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The flags the latest flip for `uuid` will write.
+    fn pending(&self, uuid: &str) -> Option<u32> {
+        self.lock().flips.get(uuid).map(|&(flags, _)| flags)
+    }
+
+    /// Notes a flip to `flags` for `uuid`; its generation.
+    fn start(&self, uuid: &str, flags: u32) -> u64 {
+        let mut f = self.lock();
+        f.last += 1;
+        let generation = f.last;
+        f.flips.insert(uuid.to_owned(), (flags, generation));
+        generation
+    }
+
+    /// Whether the flip of `generation` is still the latest for `uuid`.
+    fn current(&self, uuid: &str, generation: u64) -> bool {
+        self.lock()
+            .flips
+            .get(uuid)
+            .is_some_and(|&(_, g)| g == generation)
+    }
+
+    fn end(&self, uuid: &str, generation: u64) {
+        let mut f = self.lock();
+        if f.flips.get(uuid).is_some_and(|&(_, g)| g == generation) {
+            f.flips.remove(uuid);
+        }
+    }
+}
+
+/// How an activation left activating.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Settled {
+    Activated,
+    /// It deactivated, or no active connection is the profile's.
+    Failed,
+    /// Still activating at [`SETTLE_MAX`], never read, or NetworkManager left.
+    Unknown,
+}
+
+/// How long a Remember flip waits for its activation: a box asked again within the activation
+/// has [`DEADLINE`], and the address comes after it.
+const SETTLE_MAX: Duration = Duration::from_secs(240);
+/// How often that wait reads the activation's state.
+const SETTLE_CHECK: Duration = Duration::from_millis(250);
+
+/// How the activation of the profile at `path` leaves activating. The first read pins the active
+/// connections of the profile then, so a later activation of it isn't taken for this one; the
+/// wait lasts while any of them activates, and one gone counts as deactivated.
+async fn settled(system: &zbus::Connection, path: &str) -> Settled {
+    let read = async {
+        let mut pinned: Option<Vec<OwnedObjectPath>> = None;
+        loop {
+            let states = match &pinned {
+                None => activations(system, path).await.map(|found| {
+                    let (paths, states) = found.into_iter().unzip();
+                    pinned = Some(paths);
+                    states
+                }),
+                Some(paths) => active_states(system, paths).await,
+            };
+            if let Some(states) = states {
+                let activating = states.iter().any(|s| matches!(s, Some(0 | ACTIVATING)));
+                if !activating {
+                    return match states.contains(&Some(ACTIVATED)) {
+                        true => Settled::Activated,
+                        false => Settled::Failed,
+                    };
+                }
+            }
+            async_io::Timer::after(SETTLE_CHECK).await;
+        }
+    };
+    let late = async {
+        async_io::Timer::after(SETTLE_MAX).await;
+        Settled::Unknown
+    };
+    futures_lite::future::or(read, late).await
+}
+
+/// The properties of active connection `active`; Ok(None) once it is gone.
+async fn active_props(
+    system: &zbus::Connection,
+    active: &str,
+) -> Result<Option<reprisebus::Props>, ()> {
+    let reply = system
+        .call_method(
+            Some(NM),
+            active,
+            Some(PROPERTIES),
+            "GetAll",
+            &(ACTIVE_IFACE,),
+        )
+        .await;
+    match reply.and_then(|m| m.body().deserialize::<reprisebus::Props>()) {
+        Ok(props) => Ok(Some(props)),
+        Err(e) if gone(&e) => Ok(None),
+        Err(e) => {
+            log::warn!("{NM} GetAll on {active}: {e}");
+            Err(())
+        }
+    }
+}
+
+/// The active connections whose `Connection` is `path`, with their `State`; None when they can't
+/// be read.
+async fn activations(
+    system: &zbus::Connection,
+    path: &str,
+) -> Option<Vec<(OwnedObjectPath, Option<u32>)>> {
+    let body = ("org.freedesktop.NetworkManager", "ActiveConnections");
+    let all: OwnedVariant = call(system, NM, NM_PATH, PROPERTIES, "Get", &body).await?;
+    let all = Vec::<OwnedObjectPath>::try_from(all).ok()?;
+    let mut found = Vec::new();
+    for active in all.into_iter().take(ACTIVES_MAX) {
+        let Some(props) = active_props(system, active.as_str()).await.ok()? else {
+            continue;
+        };
+        let of = reprisebus::prop::<OwnedObjectPath>(&props, "Connection");
+        if of.as_ref().map(|p| p.as_str()) == Some(path) {
+            found.push((active, reprisebus::prop::<u32>(&props, "State")));
+        }
+    }
+    Some(found)
+}
+
+/// The `State` of each of `actives`, None for one gone; None when they can't be read.
+async fn active_states(
+    system: &zbus::Connection,
+    actives: &[OwnedObjectPath],
+) -> Option<Vec<Option<u32>>> {
+    let mut states = Vec::new();
+    for active in actives {
+        let props = active_props(system, active.as_str()).await.ok()?;
+        states.push(props.and_then(|p| reprisebus::prop::<u32>(&p, "State")));
+    }
+    Some(states)
+}
+
+/// The flags of `secret` of `setting` in the profile at `path`; None when it can't be read.
+async fn flags_of(
+    system: &zbus::Connection,
+    path: &str,
+    setting: &str,
+    secret: need::Secret,
+) -> Option<u32> {
+    let get = system.call_method(Some(NM), path, Some(SETTINGS_IFACE), "GetSettings", &());
+    let profile: remember::Profile = get.await.ok()?.body().deserialize().ok()?;
+    let flags = profile.get(setting)?.get(secret.flags_key());
+    Some(flags.and_then(|f| u32::try_from(f).ok()).unwrap_or(0))
+}
+
+/// `Update2`'s flags: leave the device's applied settings alone. No persist flag keeps the
+/// profile where it is stored, on disk or in memory.
+const UPDATE_NO_REAPPLY: u32 = 0x40;
+const SETTINGS_IFACE: &str = "org.freedesktop.NetworkManager.Settings.Connection";
+/// The error of an `Update2` whose `version-id` is no longer the profile's.
+const VERSION_ID_MISMATCH: &str = "org.freedesktop.NetworkManager.Settings.VersionIdMismatch";
+
+/// Writes `flags` for `secret` of `setting` into the profile at `path` ([`reflag_once`]), read
+/// again once when someone else changed it meanwhile.
+async fn reflag(
+    system: &zbus::Connection,
+    path: &str,
+    setting: &str,
+    secret: need::Secret,
+    flags: u32,
+) -> zbus::Result<()> {
+    match reflag_once(system, path, setting, secret, flags).await {
+        Err(e)
+            if reprisebus::error::name(&e).is_some_and(|n| n.as_str() == VERSION_ID_MISMATCH) =>
+        {
+            log::info!("{path}: changed during the update; read again");
+            reflag_once(system, path, setting, secret, flags).await
+        }
+        out => out,
+    }
+}
+
+/// Reads the profile at `path` with its `VersionId` and `GetSettings`, and writes it back with
+/// `Update2` at that version. Its polkit check may prompt in a session that must authenticate, so
+/// the call gives up after [`reprisebus::polkit::PROMPT_TIMEOUT`].
+async fn reflag_once(
+    system: &zbus::Connection,
+    path: &str,
+    setting: &str,
+    secret: need::Secret,
+    flags: u32,
+) -> zbus::Result<()> {
+    let body = (SETTINGS_IFACE, "VersionId");
+    let get = system.call_method(Some(NM), path, Some(PROPERTIES), "Get", &body);
+    let version: OwnedVariant = get.await?.body().deserialize()?;
+    let version = u64::try_from(version)?;
+    let get = system.call_method(Some(NM), path, Some(SETTINGS_IFACE), "GetSettings", &());
+    let profile: remember::Profile = get.await?.body().deserialize()?;
+    let profile = remember::updated(profile, setting, secret, flags);
+    let args = HashMap::from([("version-id", Variant::from(version))]);
+    let body = (profile, UPDATE_NO_REAPPLY, args);
+    let saved = zbus::proxy::Builder::<zbus::Proxy<'_>>::new(system)
+        .destination(NM)
+        .path(zbus::ObjectPath::try_from(path)?)
+        .interface(SETTINGS_IFACE)
+        .cache_properties(zbus::proxy::CacheProperties::No)
+        .build()
+        .await?;
+    // A call with flags passes the connection's method timeout by, so the prompt has its own.
+    let interactive = zbus::proxy::MethodFlags::ALLOW_INTERACTIVE_AUTH;
+    let update = saved.call_with_flags::<_, _, reprisebus::Props>("Update2", interactive, &body);
+    reprisebus::polkit::asking(reprisebus::polkit::PROMPT_TIMEOUT, true, update).await?;
+    Ok(())
 }
 
 impl Agent {
@@ -1308,8 +1667,12 @@ pub fn start(waker: repriseapp::Waker) -> Option<(Receiver<Msg>, Shared)> {
         next: AtomicU64::new(1),
         expected: expected.clone(),
         session: bus.clone(),
+        system: system.clone(),
         turns: keyring::Turns::default(),
+        flips: Flips::default(),
         others: Some((bus, name.clone())),
+        // SAFETY: getuid cannot fail and touches no memory of ours.
+        user: reprisefs::sysinfo::account(unsafe { libc::getuid() }).map(|(login, _)| login),
     };
     if let Err(e) = reprisebus::wait(system.object_server().at(PATH, agent)) {
         log::warn!("cannot serve the secret agent: {e}");

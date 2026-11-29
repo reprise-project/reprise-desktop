@@ -22,6 +22,7 @@ mod fakesecrets;
 mod keyring;
 mod model;
 mod need;
+mod remember;
 mod wifi;
 
 use std::collections::HashMap;
@@ -121,8 +122,11 @@ impl NetAgent {
         if ask.wps {
             lines.extend(wrap(&wifi::wps()));
         }
+        let note = ask.remember.greyed.map(remember::note);
+        let note = note.map(|n| wrap(&n)).unwrap_or_default();
         let icon = ctx.icons.get(wifi::ICON_NAME, 32);
-        let b = WifiBox::new(wifi::title(&ask.network), &lines, icon, ask.secret);
+        let title = wifi::title(&ask.network);
+        let b = WifiBox::new(title, &lines, icon, ask.secret, ask.remember, &note);
         self.tagged = agent::lock(&self.expected).tags(ask, Instant::now());
         self.shown = Some((ask.id, b));
         self.units = forms.text;
@@ -155,7 +159,7 @@ impl NetAgent {
         let answer = match out {
             wifi::Outcome::None => return Reply::none(),
             wifi::Outcome::Redraw => return Reply::redraw(),
-            wifi::Outcome::Connect(key) => Answer::Secret(key),
+            wifi::Outcome::Connect(value, remember) => Answer::Secret { value, remember },
             wifi::Outcome::Cancel => Answer::UserCanceled,
         };
         let replies = self.requests.answered(answer);
@@ -353,6 +357,7 @@ mod tests {
             wps: false,
             expected: true,
             at,
+            remember: Default::default(),
         };
         let (done, _) = async_channel::bounded(1);
         app.handle(Msg::Get { ask, done });

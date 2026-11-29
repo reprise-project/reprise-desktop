@@ -1,7 +1,7 @@
 //! The box that asks for a Wi-Fi network's key or password: the icon and the intro (with the WPS
-//! line while push-button pairing runs), the secret's field, Show characters, a status line for
-//! Caps Lock and the WPA key rule, Connect, greyed until NetworkManager would take the secret, and
-//! Cancel.
+//! line while push-button pairing runs), the secret's field, Show characters, Remember (with a note
+//! when greyed, [`crate::remember`]), a status line for Caps Lock and the WPA key rule, Connect,
+//! greyed until NetworkManager would take the secret, and Cancel.
 
 use std::cell::Cell;
 
@@ -13,6 +13,7 @@ use reprisekit::{kit_tr, tr};
 use zeroize::Zeroizing;
 
 use crate::need::Secret;
+use crate::remember::Row;
 
 pub const ICON_NAME: &str = "network-wireless";
 
@@ -34,6 +35,8 @@ const FIELD_H: i32 = 20;
 /// A 13 px label centred in its field.
 const LABEL_DY: i32 = 4;
 const CHECK_GAP: i32 = 7;
+const CHECKS_GAP: i32 = 6;
+const NOTE_GAP: i32 = 4;
 const STATUS_GAP: i32 = 8;
 /// The status line holds Caps Lock's notice and the key rule.
 const STATUS_LINES: i32 = 2;
@@ -84,7 +87,8 @@ fn label(secret: Secret) -> String {
 pub enum Outcome {
     None,
     Redraw,
-    Connect(Zeroizing<String>),
+    /// The typed key, and whether Remember is checked.
+    Connect(Zeroizing<String>, bool),
     Cancel,
 }
 
@@ -94,7 +98,7 @@ impl std::fmt::Debug for Outcome {
         f.write_str(match self {
             Outcome::None => "None",
             Outcome::Redraw => "Redraw",
-            Outcome::Connect(_) => "Connect(<redacted>)",
+            Outcome::Connect(..) => "Connect(<redacted>)",
             Outcome::Cancel => "Cancel",
         })
     }
@@ -109,13 +113,28 @@ pub struct WifiBox {
 }
 
 impl WifiBox {
-    /// `intro` is [`intro`], and [`wps`] after it, already wrapped to [`INTRO_W`].
-    pub fn new(title: String, intro: &[String], icon: Option<Canvas>, secret: Secret) -> WifiBox {
+    /// `intro` is [`intro`], and [`wps`] after it, and `note` the greyed row's
+    /// [`crate::remember::note`], each already wrapped to [`INTRO_W`].
+    pub fn new(
+        title: String,
+        intro: &[String],
+        icon: Option<Canvas>,
+        secret: Secret,
+        remember: Row,
+        note: &[String],
+    ) -> WifiBox {
         let refs: Vec<&str> = intro.iter().map(|s| s.as_str()).collect();
+        let note: Vec<&str> = note.iter().map(|s| s.as_str()).collect();
         let intro_h = LINE_H * refs.len() as i32;
         let row_y = ROW_Y.max(INTRO_Y + intro_h + ROW_GAP);
         let check_y = row_y + FIELD_H + CHECK_GAP;
-        let status_y = check_y + CHECK + STATUS_GAP;
+        let remember_y = check_y + CHECK + CHECKS_GAP;
+        let note_y = remember_y + CHECK + NOTE_GAP;
+        let note_h = LINE_H * note.len() as i32;
+        let status_y = match note_h {
+            0 => remember_y + CHECK,
+            h => note_y + h,
+        } + STATUS_GAP;
         let btn_y = status_y + STATUS_LINES * LINE_H + BUTTONS_GAP;
         let mut edit = TextEdit::secret();
         edit.set_limit(Limit::Bytes(key_max(secret)));
@@ -137,6 +156,10 @@ impl WifiBox {
                 },
             ),
             Item::check("show", FIELD_X, check_y, &tr!("netagent-show")),
+            Item::check("remember", FIELD_X, remember_y, &tr!("netagent-remember"))
+                .checked(remember.checked)
+                .enabled(remember.greyed.is_none()),
+            Item::lines("note", Rect::new(TEXT_X, note_y, INTRO_W, note_h), &note),
             Item::lines(
                 "status",
                 Rect::new(TEXT_X, status_y, INTRO_W, STATUS_LINES * LINE_H),
@@ -187,7 +210,7 @@ impl WifiBox {
                 }
                 let key = Zeroizing::new(self.key().to_owned());
                 self.wipe();
-                Outcome::Connect(key)
+                Outcome::Connect(key, self.form.checked("remember") == Some(true))
             }
             form::Event::Pressed("cancel") | form::Event::Cancel => Outcome::Cancel,
             form::Event::Redraw => Outcome::Redraw,
@@ -256,6 +279,7 @@ impl Drop for WifiBox {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::remember::{Greyed, note};
     use reprisekit::interface::Interface;
     use reprisekit::text::TextRenderer;
     use reprisekit::theme::Theme;
@@ -268,9 +292,28 @@ mod tests {
         kind: crate::need::WepKind::Key,
     };
 
+    const REMEMBERED: Row = Row {
+        checked: true,
+        greyed: None,
+    };
+
     fn wifi_box(network: &str, again: bool, secret: Secret) -> WifiBox {
+        remembering(network, again, secret, REMEMBERED)
+    }
+
+    fn remembering(network: &str, again: bool, secret: Secret, row: Row) -> WifiBox {
         let lines = reprisekit::text::wrap_chars(&intro(network, secret, again), INTRO_COLS);
-        WifiBox::new(title(network), &lines, None, secret)
+        let note = row
+            .greyed
+            .map(|g| reprisekit::text::wrap_chars(&note(g), INTRO_COLS));
+        WifiBox::new(
+            title(network),
+            &lines,
+            None,
+            secret,
+            row,
+            &note.unwrap_or_default(),
+        )
     }
 
     fn status(b: &WifiBox) -> Vec<String> {
@@ -332,8 +375,8 @@ mod tests {
         assert!(!connect_enabled(&b));
         type_into(&mut b, "e");
         assert!(connect_enabled(&b), "five characters are a WEP key");
-        let Outcome::Connect(key) = b.event(form::Event::Default) else {
-            panic!("Enter connects");
+        let Outcome::Connect(key, true) = b.event(form::Event::Default) else {
+            panic!("Enter connects, remembering");
         };
         assert_eq!(key.as_str(), "abcde");
         let mut b = wifi_box("Lab", false, Secret::Leap);
@@ -388,10 +431,15 @@ mod tests {
 
     #[test]
     fn the_rows_stack_inside_the_client() {
-        let b = wifi_box(
+        let shared = Row {
+            checked: true,
+            greyed: Some(Greyed::Shared),
+        };
+        let b = remembering(
             "A network with a rather long name indeed",
             false,
             Secret::Psk,
+            shared,
         );
         let (w, h) = b.size;
         let intro = rect(&b, "intro");
@@ -405,8 +453,12 @@ mod tests {
             show.y > key.bottom() && show.x == key.x,
             "Show sits under the field"
         );
+        let remember = rect(&b, "remember");
+        assert!(remember.y > show.bottom() && remember.x == key.x);
+        let note = rect(&b, "note");
+        assert!(note.y > remember.bottom() && note.height > 0);
         let status = rect(&b, "status");
-        assert!(status.y > show.bottom());
+        assert!(status.y > note.bottom());
         for id in ["connect", "cancel"] {
             let r = rect(&b, id);
             assert!(r.y > status.bottom());
@@ -418,6 +470,46 @@ mod tests {
     }
 
     #[test]
+    fn remember_goes_out_with_the_key_and_a_greyed_one_stays_put() {
+        let mut b = wifi_box("Home", false, Secret::Psk);
+        type_into(&mut b, "hunter22");
+        b.form.focus_id("remember");
+        let ev = b.form.key(form::Key::Space);
+        b.event(ev);
+        assert!(matches!(
+            b.event(form::Event::Default),
+            Outcome::Connect(_, false)
+        ));
+
+        let shared = Row {
+            checked: true,
+            greyed: Some(Greyed::Shared),
+        };
+        let mut b = remembering("Home", false, Secret::Psk, shared);
+        assert!(matches!(
+            &b.form.item("remember").unwrap().control,
+            Control::Check {
+                checked: true,
+                enabled: false,
+                ..
+            }
+        ));
+        assert!(
+            matches!(&b.form.item("note").unwrap().control, Control::Lines(l) if !l.is_empty()),
+            "a greyed row says why"
+        );
+        type_into(&mut b, "hunter22");
+        b.form.focus_id("show");
+        let ev = b.form.key(form::Key::Tab { back: false });
+        b.event(ev);
+        assert_ne!(b.form.focus(), b.form.index_of("remember"), "no tab stop");
+        assert!(matches!(
+            b.event(form::Event::Default),
+            Outcome::Connect(_, true)
+        ));
+    }
+
+    #[test]
     fn connect_waits_for_a_key_networkmanager_takes() {
         let mut b = wifi_box("Home", false, Secret::Psk);
         assert!(!connect_enabled(&b), "greyed while empty");
@@ -426,7 +518,7 @@ mod tests {
         assert!(matches!(b.event(form::Event::Default), Outcome::None));
         type_into(&mut b, "er!!");
         assert!(connect_enabled(&b), "eight bytes");
-        let Outcome::Connect(key) = b.event(form::Event::Default) else {
+        let Outcome::Connect(key, _) = b.event(form::Event::Default) else {
             panic!("Enter connects");
         };
         assert_eq!(key.as_str(), "shorter!!");
@@ -471,12 +563,21 @@ mod tests {
             let px = theme.fonts.size_px;
             let w = theme.paint().text.len(INTRO_W);
             let mut out = Vec::new();
-            for secret in [Secret::Psk, WEP, Secret::Leap] {
+            let greyed = [Greyed::Shared, Greyed::NoKeyring];
+            for (secret, why) in [Secret::Psk, WEP, Secret::Leap]
+                .into_iter()
+                .zip(greyed.into_iter().cycle())
+            {
                 for again in [false, true] {
                     let mut lines =
                         reprisekit::text::wrap(text, &intro("Home", secret, again), w, px);
                     lines.extend(reprisekit::text::wrap(text, &wps(), w, px));
-                    let mut b = WifiBox::new(title("Home"), &lines, None, secret);
+                    let row = Row {
+                        checked: false,
+                        greyed: Some(why),
+                    };
+                    let note = reprisekit::text::wrap(text, &note(why), w, px);
+                    let mut b = WifiBox::new(title("Home"), &lines, None, secret, row, &note);
                     type_into(&mut b, "short");
                     b.set_caps_lock(true);
                     out.push((format!("{secret:?} again {again}"), b.form.clone()));
@@ -487,8 +588,8 @@ mod tests {
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
 
-    /// One state of the box: its secret, whether the last was refused, WPS, what is typed, Show
-    /// and Caps Lock.
+    /// One state of the box: its secret, whether the last was refused, WPS, what is typed, Show,
+    /// Caps Lock and the Remember row.
     struct State {
         name: &'static str,
         secret: Secret,
@@ -497,6 +598,7 @@ mod tests {
         typed: &'static str,
         show: bool,
         caps: bool,
+        remember: Row,
     }
 
     const EMPTY: State = State {
@@ -507,10 +609,12 @@ mod tests {
         typed: "",
         show: false,
         caps: false,
+        remember: REMEMBERED,
     };
 
     /// The box empty, typed into, shown, after a refused key, with WPS, Caps Lock and a short key,
-    /// and asking a WEP key and a LEAP password, in Classic, Blue and Glass at scale 1 and 2.
+    /// asking a WEP key and a LEAP password, and with Remember unchecked, greyed on a shared
+    /// profile and greyed without a keyring, in Classic, Blue and Glass at scale 1 and 2.
     fn drawn() -> Vec<(String, Canvas)> {
         let mut out = Vec::new();
         let states = [
@@ -552,6 +656,30 @@ mod tests {
                 secret: Secret::Leap,
                 ..EMPTY
             },
+            State {
+                name: "forget",
+                remember: Row {
+                    checked: false,
+                    greyed: None,
+                },
+                ..EMPTY
+            },
+            State {
+                name: "shared",
+                remember: Row {
+                    checked: true,
+                    greyed: Some(Greyed::Shared),
+                },
+                ..EMPTY
+            },
+            State {
+                name: "no keyring",
+                remember: Row {
+                    checked: false,
+                    greyed: Some(Greyed::NoKeyring),
+                },
+                ..EMPTY
+            },
         ];
         for st in states {
             for (look, i) in [
@@ -570,7 +698,13 @@ mod tests {
                 if st.wps {
                     lines.extend(wrap(&wps()));
                 }
-                let mut b = WifiBox::new(title("Home"), &lines, None, st.secret);
+                let note = st
+                    .remember
+                    .greyed
+                    .map(|g| wrap(&note(g)))
+                    .unwrap_or_default();
+                let mut b =
+                    WifiBox::new(title("Home"), &lines, None, st.secret, st.remember, &note);
                 type_into(&mut b, st.typed);
                 if st.show {
                     b.form.focus_id("show");

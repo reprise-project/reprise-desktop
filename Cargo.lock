@@ -5041,6 +5041,7 @@ dependencies = [
  "reprise-network",
  "repriseapp",
  "reprisebus",
+ "reprisefs",
  "reprisekit",
  "serde",
  "zbus 6.5.0",

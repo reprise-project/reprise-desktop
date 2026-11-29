@@ -27,6 +27,7 @@ pub use reprisebus::view::View;
 use zeroize::Zeroizing;
 
 use crate::need::Secret;
+use crate::remember::Row;
 
 /// The most requests waiting behind the open box.
 pub const QUEUE_MAX: usize = 8;
@@ -58,11 +59,17 @@ pub struct Ask {
     pub expected: bool,
     /// When the request came.
     pub at: Instant,
+    /// The Remember row as the box opens.
+    pub remember: Row,
 }
 
 /// The reply a request gets.
 pub enum Answer {
-    Secret(Zeroizing<String>),
+    /// The typed secret, and the Remember row as the box closed.
+    Secret {
+        value: Zeroizing<String>,
+        remember: bool,
+    },
     /// Cancel or Esc in the box, or the deadline: NetworkManager stops asking.
     UserCanceled,
     /// The box closed under a lock: NetworkManager stops asking, as no agent may ask under it.
@@ -76,7 +83,9 @@ pub enum Answer {
 impl fmt::Debug for Answer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Answer::Secret(_) => "Secret(<redacted>)",
+            Answer::Secret { remember, .. } => {
+                return write!(f, "Secret(<redacted>, remember {remember})");
+            }
             Answer::UserCanceled => "UserCanceled",
             Answer::Locked => "Locked",
             Answer::AgentCanceled => "AgentCanceled",
@@ -88,7 +97,16 @@ impl fmt::Debug for Answer {
 impl PartialEq for Answer {
     fn eq(&self, other: &Answer) -> bool {
         match (self, other) {
-            (Answer::Secret(a), Answer::Secret(b)) => a == b,
+            (
+                Answer::Secret {
+                    value: a,
+                    remember: r,
+                },
+                Answer::Secret {
+                    value: b,
+                    remember: s,
+                },
+            ) => a == b && r == s,
             (Answer::NoSecrets(a), Answer::NoSecrets(b)) => a == b,
             (a, b) => std::mem::discriminant(a) == std::mem::discriminant(b),
         }
@@ -433,6 +451,7 @@ mod tests {
             wps: false,
             expected: false,
             at: Instant::now(),
+            remember: Row::default(),
         }
     }
 
@@ -630,8 +649,17 @@ mod tests {
         assert_eq!(ids(&r), (Some(1), vec![2, 3]));
         let key = Zeroizing::new("hunter22".to_owned());
         assert_eq!(
-            r.answered(Answer::Secret(key.clone())),
-            [(1, Answer::Secret(key))]
+            r.answered(Answer::Secret {
+                value: key.clone(),
+                remember: true
+            }),
+            [(
+                1,
+                Answer::Secret {
+                    value: key,
+                    remember: true
+                }
+            )]
         );
         assert_eq!(ids(&r), (Some(2), vec![3]));
         assert_eq!(

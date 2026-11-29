@@ -274,6 +274,17 @@ fn slot_of(item: &secrets::Item) -> Option<Slot> {
     Some(Slot::new(a.get(SETTING)?, a.get(KEY)?))
 }
 
+/// Whether a Secret Service answers on `conn`.
+pub async fn available(conn: &zbus::Connection) -> bool {
+    match open(conn).await {
+        Some(s) => {
+            s.close().await;
+            true
+        }
+        None => false,
+    }
+}
+
 /// A session with the Secret Service on `conn`; None, logged, when there is none.
 async fn open(conn: &zbus::Connection) -> Option<Secrets> {
     Secrets::connect(conn.clone())
@@ -282,17 +293,43 @@ async fn open(conn: &zbus::Connection) -> Option<Secrets> {
         .ok()
 }
 
+/// What a [`lookup`] found.
+pub struct Lookup {
+    /// A Secret Service answered.
+    pub service: bool,
+    pub value: Option<Zeroizing<String>>,
+}
+
 /// The stored secret of profile `uuid` at `slot`. Only unlocked items are read, unless `unlock`
 /// is given: then a keyring holding only locked ones shows its prompt, which `unlock` ends early.
-/// None once `due` passes; the session is then closed in the background.
+/// No value once `due` passes; the session is then closed in the background.
 pub async fn lookup(
     conn: &zbus::Connection,
     uuid: &str,
     slot: &Slot,
     unlock: Option<Until<'_>>,
     due: Instant,
+) -> Lookup {
+    let Some(s) = open(conn).await else {
+        return Lookup {
+            service: false,
+            value: None,
+        };
+    };
+    let value = read(s, uuid, slot, unlock, due).await;
+    Lookup {
+        service: true,
+        value,
+    }
+}
+
+async fn read(
+    s: Secrets,
+    uuid: &str,
+    slot: &Slot,
+    unlock: Option<Until<'_>>,
+    due: Instant,
 ) -> Option<Zeroizing<String>> {
-    let s = open(conn).await?;
     let query = HashMap::from([(UUID, uuid), (SETTING, slot.setting.as_str())]);
     let read = async {
         let items = s.search(&query, unlock).await?;
@@ -452,6 +489,26 @@ pub async fn forget(conn: &zbus::Connection, uuid: &str) -> Result<(), String> {
             });
         }
         log::info!("{uuid}: {} keyring items found to delete", items.len());
+        out
+    }
+    .await;
+    sec.close().await;
+    out.map_err(|e| e.to_string())
+}
+
+/// Deletes the items of profile `uuid` at `slot`; a locked one stays.
+pub async fn delete(conn: &zbus::Connection, uuid: &str, slot: &Slot) -> Result<(), String> {
+    let sec = open(conn).await.ok_or("no Secret Service")?;
+    let out = async {
+        let query = HashMap::from([(UUID, uuid), (SETTING, slot.setting.as_str())]);
+        let items = sec.search(&query, None).await?;
+        let mut out = Ok(());
+        for item in items.iter().filter(|i| slot_of(i).as_ref() == Some(slot)) {
+            out = out.and(match item.locked {
+                true => Err(secrets::Error::Locked),
+                false => sec.delete(item).await,
+            });
+        }
         out
     }
     .await;

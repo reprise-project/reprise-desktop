@@ -140,6 +140,14 @@ impl Settings {
         }
     }
 
+    /// `group.key` when it is a list of strings, else empty.
+    pub fn list(&self, group: &str, key: &str) -> &[String] {
+        match self.get(group, key) {
+            Some(Value::List(l)) => l,
+            _ => &[],
+        }
+    }
+
     /// `group.key` when it is a number, else 0, NetworkManager's default for flags.
     pub fn uint(&self, group: &str, key: &str) -> u32 {
         match self.get(group, key) {
