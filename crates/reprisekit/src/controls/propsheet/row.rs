@@ -45,9 +45,11 @@ pub enum RowPointer {
 
 impl PropSheet {
     /// The crumbs the row shows, the text the address edits from, the place the search cue
-    /// names and the place's icon. The address leaves edit mode.
+    /// names and the place's icon. The address leaves edit mode. The last crumb is the open page,
+    /// a [`leaf`](crate::controls::breadcrumb::Breadcrumb::leaf).
     pub fn set_trail(&mut self, crumbs: Vec<Crumb>, text: &str, cue: &str, icon: Option<Canvas>) {
         self.row.crumbs.set_place(crumbs, icon, text);
+        self.row.crumbs.leaf = true;
         self.row.search.set_cue(cue);
     }
 

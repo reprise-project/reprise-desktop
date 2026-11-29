@@ -136,7 +136,7 @@ fn a_crumb_or_a_typed_name_opens_a_page_and_other_text_is_searched_for() {
 }
 
 #[test]
-fn the_chevrons_list_the_headings_and_the_open_pages_heading() {
+fn the_chevrons_list_the_headings_and_the_open_pages_heading_and_the_page_has_none() {
     let mut a = app("nav-chevron");
     let ctx = under(Interface::Glass);
     a.open_page(Page::Mouse, None);
@@ -145,7 +145,8 @@ fn the_chevrons_list_the_headings_and_the_open_pages_heading() {
     assert_eq!(heads[3], "Devices");
     let rows = labels(a.nav_rows(RowMenu::Chevron(1), &ctx));
     assert!(rows.contains(&"Mouse".to_string()) && rows.contains(&"Printers".to_string()));
-    assert!(a.nav_rows(RowMenu::Chevron(2), &ctx).is_empty());
+    a.sync_trail();
+    assert!(a.sheet.row.crumbs.leaf, "no chevron follows Mouse");
 }
 
 /// Under the row a query opens the first page it finds; Back from there returns to the page

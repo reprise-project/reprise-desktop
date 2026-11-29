@@ -87,6 +87,28 @@ fn segments_lay_out_left_to_right_with_a_chevron_after_each() {
 }
 
 #[test]
+fn a_leaf_crumb_has_no_chevron_to_press_or_name() {
+    let mut b = home_music();
+    b.leaf = true;
+    let l = lay(&b, FIELD);
+    let (albums, music) = (l.segments[2], l.segments[1]);
+    assert_eq!(albums.chevron.width, 0);
+    assert_eq!(
+        music.chevron.width, CHEVRON_W,
+        "the crumbs before it keep theirs"
+    );
+    assert_eq!(l.empty.x, albums.button.right());
+    let (x, y) = (albums.button.right() + 2, mid(albums.button).1);
+    assert_eq!(hit(&b, &l, x, y), Hit::Empty);
+    let mut tree = Tree::window("Network Connections", (420, 30));
+    access(&b, &l, &stub(), PX, &mut tree, access::ROOT);
+    assert!(tree.find(Role::Button, "Folders in Music").is_some());
+    assert!(tree.find(Role::Button, "Folders in Albums").is_none());
+    b.set_place(b.crumbs.clone(), None, "/home/u");
+    assert!(!b.leaf, "a new place clears it");
+}
+
+#[test]
 fn narrow_crumbs_fold_leading_segments_into_the_overflow_menu() {
     let b = home_music();
     // The stub's segments with their chevrons take 48, 54 and 60 px; the icon, the lead chevron,
@@ -392,6 +414,13 @@ fn states() -> Vec<(&'static str, Breadcrumb)> {
             }),
         ),
         ("editing", with(&Breadcrumb::start_edit)),
+        (
+            "leaf hot",
+            with(&|b| {
+                b.leaf = true;
+                b.hover(Hit::Segment(2));
+            }),
+        ),
     ]
 }
 

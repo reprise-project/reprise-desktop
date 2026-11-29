@@ -102,18 +102,20 @@ pub fn crumbs(me: &str) -> Option<(Vec<Crumb>, String, String)> {
     Some((crumbs, text, label))
 }
 
-/// Shows `me`'s crumbs on `nav`, Back and Forward greyed; false for an id under no heading.
+/// Shows `me`'s crumbs on `nav`, Back and Forward greyed; false for an id under no heading. The
+/// window's own crumb is a [`leaf`](reprisekit::controls::breadcrumb::Breadcrumb::leaf).
 pub fn set_place(nav: &mut Nav, me: &str, icon: Option<reprisekit::raster::Canvas>) -> bool {
     let Some((crumbs, text, label)) = crumbs(me) else {
         return false;
     };
     nav.set_place(crumbs, icon, &text, &label);
+    nav.row.crumbs.leaf = true;
     (nav.row.buttons.can_back, nav.row.buttons.can_forward) = (false, false);
     true
 }
 
 /// The rows of the chevron after crumb `i`: the headings after Control Panel, the heading's
-/// rows after it, nothing after the window's own.
+/// rows after it. The window's own crumb is a leaf, with no chevron.
 pub fn chevron(me: &str, i: usize) -> Vec<(MenuItem, Option<String>)> {
     let row = |label: &str, t: Target| {
         let live = t.argv(me).is_some();
@@ -241,7 +243,16 @@ mod tests {
             labels(rows),
             ["Network Connections", "Airplane & Proxy", "Remote Desktop"]
         );
-        assert!(chevron(ME, 2).is_empty());
+    }
+
+    #[test]
+    fn the_windows_own_crumb_is_a_leaf() {
+        let mut nav = Nav::default();
+        assert!(set_place(&mut nav, ME, None));
+        assert!(
+            nav.row.crumbs.leaf,
+            "no chevron follows Network Connections"
+        );
     }
 
     #[test]
