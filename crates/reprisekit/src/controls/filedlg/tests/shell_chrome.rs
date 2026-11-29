@@ -825,3 +825,105 @@ fn the_chrome_is_drawn_as_pinned() {
     }
     crate::pins::check("filedlg_chrome", &got);
 }
+
+#[test]
+fn a_missing_pin_greys_in_the_pane_and_never_lights() {
+    let mut got = Vec::new();
+    for style in crate::glass::Style::ALL {
+        for mode in crate::glass::Mode::ALL {
+            let g = crate::glass::Settings {
+                mode,
+                style,
+                ..Default::default()
+            };
+            let theme =
+                crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+            let text = TextRenderer::load(&theme.fonts);
+            let mut d = dialog(DlgMode::Open);
+            let mut p = places();
+            p[3].enabled = false;
+            d.set_places(p, vec![Some(HOME), Some(DOCS), Some(ROOT), None]);
+            d.follow_look(&theme.paint());
+            shot(&d, &theme, &text, 1);
+            let tl = parts(&d).tree.unwrap();
+            let row = Rect::new(tl.body.x, tl.body.y + 3 * tl.row_h, tl.body.width, tl.row_h);
+            d.motion(&text, 12, client(&d), row.x + 30, row.y + 4);
+            for s in [1, 2] {
+                let c = shot(&d, &theme, &text, s);
+                got.push((format!("{style:?} {mode:?} @{s}"), crate::pins::fnv(&c)));
+            }
+            let c = shot(&d, &theme, &text, 1);
+            let cs = theme.paint().cs;
+            let inks: Vec<u32> = (row.y..row.bottom())
+                .flat_map(|y| (row.x..row.right()).map(move |x| (x, y)))
+                .map(|(x, y)| c.get(x, y))
+                .collect();
+            assert!(
+                inks.iter().any(|&px| crate::pins::inks(px, cs.gray_text)),
+                "{style:?} {mode:?}: Projects reads in the grey text"
+            );
+            assert!(
+                !inks.iter().any(|&px| crate::pins::inks(px, cs.button_text)),
+                "{style:?} {mode:?}: no stem of Projects is in the text ink"
+            );
+            let ground = c.get(row.x + 2, row.y + row.height / 2);
+            assert_eq!(
+                ground,
+                cs.window.argb(),
+                "{style:?} {mode:?}: the row under the pointer stays unlit"
+            );
+            let mut tree = crate::access::Tree::window("Open", d.client());
+            d.access(&mut tree, client(&d), &text, 12);
+            let pin = tree.find(crate::access::accesskit::Role::TreeItem, "Projects");
+            assert!(
+                pin.and_then(|id| tree.get(id))
+                    .is_some_and(|n| n.is_disabled()),
+                "{style:?} {mode:?}: the access tree marks Projects disabled"
+            );
+        }
+    }
+    crate::pins::check("filedlg_greyed_pin", &got);
+}
+
+#[test]
+fn a_missing_pin_refuses_the_click_and_the_arrows() {
+    let (mut d, _, text) = glass(DlgMode::Open);
+    let mut p = places();
+    p[3].enabled = false;
+    d.set_places(p, vec![Some(HOME), Some(DOCS), Some(ROOT), None]);
+    let tl = parts(&d).tree.expect("the pane");
+    let row = |i: usize| {
+        (
+            tl.body.x + 40,
+            tl.body.y + i as i32 * tl.row_h + tl.row_h / 2,
+        )
+    };
+    assert_eq!(
+        d.chrome.tree.selected,
+        Some(vec![0, 1]),
+        "Documents is shown"
+    );
+    assert_eq!(
+        click(&mut d, &text, row(3))[0],
+        format!("{:?}", Event::None),
+        "a click on Projects does nothing"
+    );
+    assert_eq!(
+        d.chrome.tree.selected,
+        Some(vec![0, 1]),
+        "Documents keeps the selection"
+    );
+    d.focus = Focus::NavPane;
+    key(&mut d, form::Key::Down);
+    assert_eq!(
+        d.chrome.tree.selected,
+        Some(vec![1]),
+        "Down steps past Projects and the gap onto Computer"
+    );
+    key(&mut d, form::Key::Up);
+    assert_eq!(
+        d.chrome.tree.selected,
+        Some(vec![0, 1]),
+        "Up steps back past Projects"
+    );
+}

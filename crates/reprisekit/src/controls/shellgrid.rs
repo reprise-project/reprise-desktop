@@ -49,9 +49,11 @@ pub(crate) const GRID_TOP: i32 = 4;
 pub(crate) const TILE_TOP: i32 = 2;
 pub(crate) const LINE_PITCH: i32 = 13;
 /// A look with its own group headings ([`PaneLook`]): the collapse triangle's middle and the
-/// title's left edge in from the heading's left, and the gaps either side of the rule.
+/// title's left edge in from the heading's left, with the triangle and without it, and the gaps
+/// either side of the rule.
 const HEADING_TRIANGLE_X: i32 = 8;
 const HEADING_TEXT_X: i32 = 20;
+const HEADING_BARE_TEXT_X: i32 = 10;
 const HEADING_RULE_GAP: i32 = 8;
 
 /// An icon mode's flow at a text size: the cells' text and the group headers grow by `u`, icons and air stay.
@@ -371,10 +373,11 @@ pub(crate) fn draw_thumb(
 }
 
 /// A group heading under a look with its own ([`PaneLook`]), in the already-scaled `r`: an open
-/// collapse triangle, the title in the heading ink in `title_box` (top offset, height), and the
-/// look's rule from past the title to the heading's right end.
+/// collapse triangle when `triangle`, the title in the heading ink in `title_box` (top offset,
+/// height), and the look's rule from past the title to the heading's right end. The icon modes
+/// and a list's Details groups share it.
 #[allow(clippy::too_many_arguments)]
-fn draw_heading(
+pub(crate) fn draw_heading(
     c: &mut Canvas,
     text: &TextRenderer,
     p: &Paint,
@@ -382,13 +385,20 @@ fn draw_heading(
     r: Rect,
     title: &str,
     (top, h): (i32, i32),
+    triangle: bool,
     px: u32,
 ) {
     let s = p.s;
     let line = Rect::new(r.x, r.y + top, r.width, h);
     let mid = line.y + line.height / 2;
-    item::draw_expander(c, p, (r.x + HEADING_TRIANGLE_X * s, mid), true, false);
-    let x = r.x + HEADING_TEXT_X * s;
+    let text_x = match triangle {
+        true => {
+            item::draw_expander(c, p, (r.x + HEADING_TRIANGLE_X * s, mid), true, false);
+            HEADING_TEXT_X
+        }
+        false => HEADING_BARE_TEXT_X,
+    };
+    let x = r.x + text_x * s;
     let room = (r.right() - x - HEADING_RULE_GAP * s).max(0);
     let shown = text.ellipsize(title, room, false, px);
     let tr = Rect::new(x, line.y, room, line.height);
@@ -428,7 +438,9 @@ pub(crate) fn draw_grid(
         if !r.intersect(&all).is_empty() {
             let title_box = (u.len(GROUP_TITLE_Y) * s, px as i32 + u.len(3) * s);
             match p.look.style().and_then(|st| st.panes) {
-                Some(panes) => draw_heading(&mut bc, text, p, &panes, r, &g.title, title_box, px),
+                Some(panes) => {
+                    draw_heading(&mut bc, text, p, &panes, r, &g.title, title_box, true, px)
+                }
                 None => {
                     let rule = GroupRule {
                         from: cs.gradient_active_title,
@@ -436,7 +448,17 @@ pub(crate) fn draw_grid(
                         width: GROUP_LINE_W,
                         y: u.len(GROUP_RULE_Y),
                     };
-                    draw_group_header(&mut bc, text, cs, r, &g.title, title_box, &rule, px, s);
+                    draw_group_header(
+                        &mut bc,
+                        text,
+                        cs.window_text,
+                        r,
+                        &g.title,
+                        title_box,
+                        &rule,
+                        px,
+                        s,
+                    );
                 }
             }
         }

@@ -40,6 +40,6 @@ Glass Gpu("card1") @1 ee9517215caa8c9a
 Glass Gpu("card1") @2 1478cbf5ffaa06ca
 Glass Gpu("card2") @1 baa1bde80a193836
 Glass Gpu("card2") @2 1dd4a6864d803a1f
-Glass Sensors @1 bb2cebf517e7b2e7
-Glass Sensors @2 25cdf3535df92058
+Glass Sensors @1 14c14f1c1e139bf8
+Glass Sensors @2 6eb7b8b256ff1def
 Glass per core @1 ef53579954a3b2a0

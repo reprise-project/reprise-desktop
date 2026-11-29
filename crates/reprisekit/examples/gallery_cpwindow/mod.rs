@@ -1,6 +1,7 @@
-//! A Control Panel window's top in Glass light and dark: the nav row with its Control Panel
-//! trail over the frame's glass, then the command bar, at rest, a crumb hot, the search holding
-//! text and at the row's least width, written to `target/reprisekit-gallery-glass-cpwindow@<scale>.png`.
+//! A Control Panel window's top in a Glass style, light and dark: the nav row with its Control
+//! Panel trail over the frame's glass, then the command bar, at rest, a crumb hot, the search
+//! holding text and at the row's least width, written to
+//! `target/reprisekit-gallery-<style>-cpwindow@<scale>.png`.
 
 use crate::interfaces;
 use reprisekit::controls::breadcrumb::{Crumb, Part};
@@ -56,7 +57,7 @@ fn states() -> Vec<(&'static str, NavRow, Option<Focus>, bool)> {
     ]
 }
 
-fn looks() -> Vec<(String, Theme)> {
+fn looks(style: reprisekit::glass::Style) -> Vec<(String, Theme)> {
     [
         reprisekit::glass::Mode::Light,
         reprisekit::glass::Mode::Dark,
@@ -65,16 +66,17 @@ fn looks() -> Vec<(String, Theme)> {
     .map(|mode| {
         let g = reprisekit::glass::Settings {
             mode,
+            style,
             ..Default::default()
         };
         let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
-        (format!("Glass {mode:?}"), t)
+        (format!("{style:?} {mode:?}"), t)
     })
     .collect()
 }
 
-pub fn render(s: i32) -> Canvas {
-    let looks = looks();
+pub fn render(style: reprisekit::glass::Style, s: i32) -> Canvas {
+    let looks = looks(style);
     let states = states();
     let cm0 = looks[0].1.controls();
     let top_h = navrow::height(&cm0) + cm0.rebar.closing + commandbar::height(&cm0);

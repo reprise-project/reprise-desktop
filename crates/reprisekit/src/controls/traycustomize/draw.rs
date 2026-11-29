@@ -488,7 +488,17 @@ impl TrayCustomize {
                     let gap = r.height - g.group_h;
                     let top = r.y + gap + g.rule_y - crate::controls::listview::GROUP_RULE_Y;
                     let hr = Rect::new(r.x, top, r.width, g.group_h).scaled(s);
-                    draw_group_header(c, text, cs, hr, "", (0, 0), &list_rule(cs), px, s);
+                    draw_group_header(
+                        c,
+                        text,
+                        cs.window_text,
+                        hr,
+                        "",
+                        (0, 0),
+                        &list_rule(cs),
+                        px,
+                        s,
+                    );
                     let tr = Rect::new(
                         r.x + GROUP_TEXT_X,
                         r.y + gap,

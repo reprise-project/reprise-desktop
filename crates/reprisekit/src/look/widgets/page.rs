@@ -6,6 +6,7 @@
 use crate::classic::widgets::draw_label;
 use crate::look::Paint;
 use crate::raster::{Canvas, Rect};
+use crate::shape;
 use crate::style::{PANE_AT, PageInks};
 use crate::text::{Align, TextRenderer};
 use crate::theme::Color;
@@ -107,14 +108,37 @@ pub fn draw_section(
     }
 }
 
-/// A link's ink: a task's or a content link's, lighter under the pointer, `gray` when dead.
+/// A link's ink: a task's or a content link's, lighter under the pointer, `gray` when dead; a
+/// task over a deep pane takes the pane's own inks ([`PageInks::pane_text`]).
 pub fn link_ink(inks: &PageInks, task: bool, enabled: bool, hot: bool, gray: Color) -> Color {
+    let pane = inks.pane_text.filter(|_| task);
     match (enabled, hot, task) {
-        (false, ..) => gray,
-        (true, true, _) => inks.link_hot,
+        (false, ..) => pane.map_or(gray, |t| t.greyed),
+        (true, true, _) => pane.map_or(inks.link_hot, |t| t.task_hot),
         (true, false, true) => inks.task,
         (true, false, false) => inks.link,
     }
+}
+
+/// The bullet's width before the open page on a deep pane.
+const BULLET: i32 = 5;
+
+/// The bullet before the open page on a deep pane, centred in `r`, drawn at `s` pixels per
+/// design pixel on the canvas's own scale.
+pub fn draw_bullet(c: &mut Canvas, s: i32, r: Rect, ink: Color) {
+    let d = s * c.scale();
+    let n = f64::from(BULLET * d) / 2.0;
+    let dot = shape::draw(BULLET, BULLET, d, |x, y| {
+        shape::scale(shape::premul(ink, 0xFF), shape::ellipse(x, y, n, n, n, n))
+    });
+    let w = BULLET * s;
+    let at = (r.x + (r.width - w) / 2, r.y + (r.height - w) / 2);
+    c.blit_over(at.0, at.1, &dot.at_scale(c.scale()));
+}
+
+/// A side pane's group label's ink.
+pub fn pane_label_ink(inks: &PageInks) -> Color {
+    inks.pane_text.map_or(inks.detail, |t| t.label)
 }
 
 /// `label` from the left of `r` in `ink`, underlined one row under the baseline when `hot`.

@@ -936,10 +936,10 @@ fn render_file_dialog_in(theme: &Theme) -> Canvas {
     c
 }
 
-/// The Open dialog under Glass, light then dark, at `scale`: the nav row over the glass, the
-/// command bar, the navigation pane beside a Details view, and File name, the type filter and the
-/// buttons on the band; the dark one with Organize open.
-pub fn render_file_dialog_glass(scale: i32) -> Canvas {
+/// The Open dialog under Glass's `style`, light then dark, at `scale`: the nav row over the glass,
+/// the command bar, the navigation pane beside a Details view, and File name, the type filter and
+/// the buttons on the band; the dark one with Organize open.
+pub fn render_file_dialog_glass(style: reprisekit::glass::Style, scale: i32) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let modes = [
         reprisekit::glass::Mode::Light,
@@ -951,6 +951,7 @@ pub fn render_file_dialog_glass(scale: i32) -> Canvas {
     for (i, mode) in modes.into_iter().enumerate() {
         let g = reprisekit::glass::Settings {
             mode,
+            style,
             ..Default::default()
         };
         let theme = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);

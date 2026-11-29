@@ -26,6 +26,7 @@ mod navrow;
 pub mod notify;
 mod onyx;
 mod onyxorb;
+mod onyxparts;
 mod onyxshell;
 mod onyxstart;
 mod orb;

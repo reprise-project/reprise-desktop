@@ -399,10 +399,15 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
                 let r = at_ink(r);
                 let shown = text.ellipsize(label, r.width, false, px);
                 let r = text.ink_box(r, &shown, false, px, c.scale());
+                let mut ring_ink = cs.button_text;
                 if let Some(inks) = page::inks(p) {
                     let hot = *enabled && form.pointer.of((i, Light::Body)) != Interaction::Idle;
                     let ink = page::link_ink(&inks, *task, *enabled, hot, cs.gray_text);
                     page::draw_link(c, text, s, r, &shown, ink, hot, px);
+                    // A task on a pane with inks of its own rings in its ink: the text ink sinks into it.
+                    if *task && inks.pane_text.is_some() {
+                        ring_ink = ink;
+                    }
                 } else if *enabled {
                     draw_link(c, text, p, r, &shown, true, px);
                 } else {
@@ -411,7 +416,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
                 if cue {
                     let w = text.measure(&shown, false, px);
                     let ring = Rect::new(r.x - s, r.y, w + 2 * s, r.height);
-                    draw_focus_ring(c, ring, s, cs.button_text);
+                    draw_focus_ring(c, ring, s, ring_ink);
                 }
             }
             Control::Picture { canvas, frame } => {

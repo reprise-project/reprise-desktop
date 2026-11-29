@@ -114,6 +114,7 @@ fn tree_node(
         expanded: false,
         children: Vec::new(),
         id,
+        greyed: false,
     }
 }
 

@@ -1361,6 +1361,64 @@ fn a_group_header_is_bold_over_the_gradient_rule() {
 }
 
 #[test]
+fn a_look_with_pane_faces_heads_a_group_as_the_grid_does() {
+    crate::pins::fonts();
+    let lv = grouped();
+    let r = Rect::new(0, 0, 400, 200);
+    let mut got = Vec::new();
+    for style in crate::glass::Style::ALL {
+        for mode in crate::glass::Mode::ALL {
+            let g = crate::glass::Settings {
+                mode,
+                style,
+                ..Default::default()
+            };
+            let theme = crate::interfaces::theme_with(
+                crate::interface::Interface::Glass,
+                Default::default(),
+                false,
+                &g,
+            );
+            let text = TextRenderer::load(&theme.fonts);
+            let p = theme.paint();
+            let heading = p
+                .look
+                .style()
+                .and_then(|st| st.panes)
+                .expect("pane faces")
+                .heading;
+            let lay = layout(&lv, r, &p.look.controls_at_100());
+            for s in [1, 2] {
+                let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
+                let px = theme.fonts.size_px * s as u32;
+                draw(&mut c, &text, &Paint { s, ..p }, &lv, &lay, None, px);
+                got.push((format!("{style:?} {mode:?} @{s}"), crate::pins::fnv(&c)));
+            }
+            let mut c = Canvas::new(r.width as u32, r.height as u32);
+            draw(&mut c, &text, &p, &lv, &lay, None, theme.fonts.size_px);
+            let title = Rect::new(lay.body.x, lay.body.y, lay.body.width, ROW_H);
+            let inks = |col: Color| {
+                (title.y..title.bottom())
+                    .any(|y| (title.x..title.right()).any(|x| c.get(x, y) == col.argb()))
+            };
+            assert!(
+                inks(heading),
+                "{style:?} {mode:?}: the title is in the heading ink"
+            );
+            assert!(
+                !inks(theme.colors.window_text),
+                "{style:?} {mode:?}: no stem of the title is in the text ink"
+            );
+            let before = (title.y..title.bottom())
+                .flat_map(|y| (title.x..title.x + 10).map(move |x| (x, y)))
+                .all(|(x, y)| c.get(x, y) == theme.colors.window.argb());
+            assert!(before, "{style:?} {mode:?}: no triangle before the title");
+        }
+    }
+    crate::pins::check("listview_pane_headings", &got);
+}
+
+#[test]
 fn a_header_at_the_top_pushes_its_own_rows_down() {
     let mut lv = view(10);
     lv.groups = vec![Group {

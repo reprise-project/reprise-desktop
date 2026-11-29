@@ -603,3 +603,31 @@ fn render_glass_folder_preview() {
         reprisekit::raster::write_preview(&c, &format!("network-glass-{name}.png"));
     }
 }
+
+#[test]
+fn the_selection_greys_while_a_commands_menu_or_the_bar_has_the_keyboard() {
+    let ctx = glass(Mode::Light);
+    let mut f = folder(&ctx);
+    let s = snapshot();
+    let drawn = |f: &mut Folder, ctx: &Ctx| {
+        f.draw(&mut Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32), ctx);
+        f.list.view.inactive
+    };
+    select(&mut f, Some(0));
+    assert!(!drawn(&mut f, &ctx), "the list has the keyboard");
+    let sl = f.shell_layout(&ctx).unwrap();
+    let cl = f.cmdbar_layout(sl.command, &ctx);
+    let (x, y) = mid(cl.items[0].main);
+    f.shell_pointer(&press(x, y), &s, &ctx);
+    assert!(f.popup.is_some(), "Organize opens");
+    assert!(drawn(&mut f, &ctx), "Organize's menu has the keyboard");
+    f.key(&plain(keysym::ESCAPE), &s, &ctx);
+    assert!(f.popup.is_none(), "Esc closes the menu");
+    assert!(!drawn(&mut f, &ctx), "the list has the keyboard back");
+    f.shell.focus = Part::Commands;
+    assert!(drawn(&mut f, &ctx), "the command bar has the keyboard");
+    let blue = blue();
+    let mut f = folder(&blue);
+    f.shell.focus = Part::Commands;
+    assert!(!drawn(&mut f, &blue), "Blue keeps its own list");
+}

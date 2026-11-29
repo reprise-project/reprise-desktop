@@ -481,7 +481,10 @@ pub fn draw(
             if let Row::Heading(h) = row {
                 let tr = Rect::new(r.x + HEADING_X * s, r.y, r.width - HEADING_X * s, r.height);
                 match inks {
-                    Some(inks) => text.draw(c, tr, h, false, inks.detail, Align::Left, px),
+                    Some(inks) => {
+                        let ink = page::pane_label_ink(&inks);
+                        text.draw(c, tr, h, false, ink, Align::Left, px)
+                    }
                     None => text.draw(c, tr, h, true, group_label_ink(p), Align::Left, px),
                 }
                 continue;
@@ -545,8 +548,8 @@ struct Shown<'a> {
 }
 
 /// A page or link row. Under a look with page inks the rows are task links: the open page stands
-/// in the look's item box, darker while the list has the keyboard, and the others underline under
-/// the pointer.
+/// in the look's item box, darker while the list has the keyboard (on a deep pane it wears a
+/// bullet, ringed while the list has the keyboard), and the others underline under the pointer.
 #[expect(clippy::too_many_arguments)]
 fn draw_item_row(
     c: &mut Canvas,
@@ -570,6 +573,17 @@ fn draw_item_row(
     let tr = Rect::new(tx, r.y, r.right() - tx, r.height);
     if let Some(inks) = page::inks(p) {
         let hot = hot && enabled && !selected;
+        let ink = page::link_ink(&inks, true, enabled, hot, cs.gray_text);
+        if selected && inks.pane_text.is_some() {
+            page::draw_bullet(c, s, Rect::new(r.x, r.y, PAGE_X * s, r.height), ink);
+            page::draw_link(c, text, s, tr, label, ink, false, px);
+            if focused && cues {
+                let w = text.measure(label, false, px);
+                let ring = Rect::new(tx - s, r.y, w + 2 * s, r.height).intersect(inner);
+                draw_focus_ring(c, p, ring, ink);
+            }
+            return;
+        }
         if selected {
             let mark = Mark {
                 selected: true,
@@ -583,7 +597,6 @@ fn draw_item_row(
                 mark,
             );
         }
-        let ink = page::link_ink(&inks, true, enabled, hot, cs.gray_text);
         page::draw_link(c, text, s, tr, label, ink, hot, px);
         return;
     }
@@ -1370,6 +1383,95 @@ mod tests {
             }
         }
         crate::pins::check("controls/page_list_links", &got);
+    }
+
+    /// Onyx's deep pane: the open page wears a bullet and no box, the labels and links read in
+    /// the pane's inks; then the list focused with cues, which rings the open page.
+    #[test]
+    fn a_deep_pane_bullets_the_open_page_in_its_own_inks() {
+        let g = crate::glass::Settings {
+            style: crate::glass::Style::Onyx,
+            ..Default::default()
+        };
+        let mut got = Vec::new();
+        for mode in crate::glass::Mode::ALL {
+            let g = crate::glass::Settings { mode, ..g };
+            for s in [1, 2] {
+                let base =
+                    crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+                let theme = base.scaled(s);
+                let text = TextRenderer::load(&theme.fonts);
+                let (p, px) = (theme.paint(), theme.fonts.size_px);
+                let inks = page::inks(&p).expect("Onyx has page inks");
+                let pane = inks.pane_text.expect("Onyx's pane has inks of its own");
+                let cm = p.look.controls_at_100().grown(p.text);
+                let mut list = PageList::new(LINK_GROUPS);
+                list.set_link_enabled(1, false);
+                let lay = layout(&list, LINK_FRAME, &cm);
+                for (state, focused) in [("rest", false), ("focused", true)] {
+                    let mut c = Canvas::new(160 * s as u32, 160 * s as u32);
+                    c.fill_rect(c.bounds(), inks.pane[0]);
+                    draw(
+                        &mut c,
+                        &text,
+                        &p,
+                        &list,
+                        &strip(1, focused),
+                        &lay,
+                        focused,
+                        px,
+                    );
+                    got.push((format!("{mode:?} {s} {state}"), fnv(&c)));
+                    if s != 1 || focused {
+                        continue;
+                    }
+                    let has = |r: Rect, col: Color| {
+                        (r.y..r.bottom())
+                            .any(|y| (r.x..r.right()).any(|x| crate::pins::inks(c.get(x, y), col)))
+                    };
+                    let (r0, r2, r6) = (lay.rows[0], lay.rows[2], lay.rows[6]);
+                    let dot = (r2.x + PAGE_X / 2, r2.y + r2.height / 2);
+                    assert_eq!(
+                        c.get(dot.0, dot.1),
+                        inks.task.argb(),
+                        "{mode:?}: the bullet"
+                    );
+                    assert_eq!(
+                        c.get(r2.x + 40, r2.y),
+                        inks.pane[0].argb(),
+                        "{mode:?}: no box"
+                    );
+                    assert!(
+                        has(r0, pane.label),
+                        "{mode:?}: the heading in the pane's label ink"
+                    );
+                    assert!(
+                        has(r6, pane.greyed),
+                        "{mode:?}: Printers greys in the pane's grey"
+                    );
+                }
+            }
+        }
+        let theme = crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+        let text = TextRenderer::load(&theme.fonts);
+        let (p, px) = (theme.paint(), theme.fonts.size_px);
+        let cm = p.look.controls_at_100().grown(p.text);
+        let list = PageList::new(LINK_GROUPS);
+        let lay = layout(&list, LINK_FRAME, &cm);
+        let mut c = Canvas::with_scale(160, 160, 2);
+        c.fill_rect(c.bounds(), Color::rgb(0, 0, 0));
+        draw(&mut c, &text, &p, &list, &strip(1, false), &lay, false, px);
+        let r2 = lay.rows[2];
+        let y = 2 * (r2.y + r2.height / 2);
+        let at = |x: i32| c.pixels[(y * 320 + x) as usize];
+        let lit = (0..2 * (r2.x + PAGE_X))
+            .filter(|&x| at(x) >> 8 & 0xFF > 0x80)
+            .count();
+        assert!(
+            lit >= 8,
+            "a scale 2 canvas draws the bullet 10 px wide, {lit} lit"
+        );
+        crate::pins::check("controls/page_list_onyx", &got);
     }
 
     #[test]

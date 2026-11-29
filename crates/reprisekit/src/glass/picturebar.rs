@@ -3,6 +3,7 @@
 //! the pale ground behind a picture. Drawn from shapes at the style's scale; dark mode remaps all
 //! but the round button, which keeps its blue as the nav row's round buttons do.
 
+use super::navrow::{self, Orb};
 use crate::raster::Insets;
 use crate::shape::{CLEAR, Px, Stops, centre, draw, ellipse, mix, over, polygon, premul};
 use crate::shape::{rounded, shares, stroke};
@@ -73,87 +74,11 @@ const STEP_GREYED: StepInks = StepInks {
 
 /// The round Slide Show button: a 45 px glass ball in the nav row's family, a ring, a gloss over
 /// its upper part breaking into a deep blue that lightens downwards, a glow along its lower rim,
-/// and a play mark. Stops run over the ball's height, 0 to 1.
+/// and a play mark. It takes the look's nav row ball inks, their stops stretched over its height.
 pub const ORB: i32 = 45;
 const ORB_SPLIT: f64 = 0.44;
 const ORB_RIM: f64 = 5.4;
 const ORB_STATES: [State; 4] = [State::Normal, State::Hot, State::Pressed, State::Disabled];
-
-struct OrbInks {
-    ring: [Color; 2],
-    upper: [(f64, Color); 3],
-    lower: [(f64, Color); 4],
-    rim: Option<Color>,
-    mark: (Color, u8),
-}
-
-const ORB_REST: OrbInks = OrbInks {
-    ring: [Color::rgb(0x4B, 0x62, 0x80), Color::rgb(0x07, 0x37, 0x88)],
-    upper: [
-        (0.04, Color::rgb(0xDC, 0xE8, 0xF5)),
-        (0.2, Color::rgb(0xBD, 0xD4, 0xEC)),
-        (0.42, Color::rgb(0x52, 0x82, 0xC2)),
-    ],
-    lower: [
-        (0.46, Color::rgb(0x2F, 0x62, 0xAB)),
-        (0.5, Color::rgb(0x01, 0x1B, 0x5B)),
-        (0.72, Color::rgb(0x01, 0x53, 0xA0)),
-        (0.92, Color::rgb(0x0A, 0x68, 0xB8)),
-    ],
-    rim: Some(Color::rgb(0x44, 0xA8, 0xEE)),
-    mark: (WHITE, 0xFF),
-};
-
-const ORB_HOT: OrbInks = OrbInks {
-    ring: [Color::rgb(0x4B, 0x62, 0x80), Color::rgb(0x0A, 0x3F, 0x94)],
-    upper: [
-        (0.04, Color::rgb(0xE2, 0xF0, 0xFB)),
-        (0.2, Color::rgb(0xD0, 0xE7, 0xF7)),
-        (0.42, Color::rgb(0x68, 0xA6, 0xE3)),
-    ],
-    lower: [
-        (0.46, Color::rgb(0x2C, 0x6F, 0xC0)),
-        (0.5, Color::rgb(0x01, 0x38, 0x88)),
-        (0.72, Color::rgb(0x01, 0x78, 0xE2)),
-        (0.92, Color::rgb(0x2A, 0x95, 0xF0)),
-    ],
-    rim: Some(Color::rgb(0x54, 0xC6, 0xFC)),
-    mark: (WHITE, 0xFF),
-};
-
-const ORB_PRESSED: OrbInks = OrbInks {
-    ring: [Color::rgb(0x3E, 0x52, 0x70), Color::rgb(0x06, 0x2C, 0x6E)],
-    upper: [
-        (0.04, Color::rgb(0xB5, 0xC4, 0xD4)),
-        (0.2, Color::rgb(0x98, 0xAC, 0xC1)),
-        (0.42, Color::rgb(0x4C, 0x68, 0x8F)),
-    ],
-    lower: [
-        (0.46, Color::rgb(0x20, 0x40, 0x6E)),
-        (0.5, Color::rgb(0x01, 0x07, 0x2E)),
-        (0.72, Color::rgb(0x01, 0x53, 0x92)),
-        (0.92, Color::rgb(0x0A, 0x5E, 0x9E)),
-    ],
-    rim: None,
-    mark: (WHITE, 0xFF),
-};
-
-const ORB_GREYED: OrbInks = OrbInks {
-    ring: [Color::rgb(0x50, 0x6A, 0x8C), Color::rgb(0x3E, 0x58, 0x78)],
-    upper: [
-        (0.04, Color::rgb(0xDC, 0xE5, 0xEE)),
-        (0.16, Color::rgb(0xC7, 0xD6, 0xE3)),
-        (0.42, Color::rgb(0x8F, 0xA4, 0xBD)),
-    ],
-    lower: [
-        (0.46, Color::rgb(0x7D, 0x92, 0xAE)),
-        (0.52, Color::rgb(0x62, 0x7C, 0x9E)),
-        (0.72, Color::rgb(0x6F, 0x87, 0xA7)),
-        (0.92, Color::rgb(0x82, 0x96, 0xB1)),
-    ],
-    rim: None,
-    mark: (Color::rgb(0xE8, 0xED, 0xF2), 0xA0),
-};
 
 /// The play mark, design px over the ball's box, and how far its shadow drops.
 const PLAY: [(f64, f64); 3] = [(18.0, 13.5), (31.5, 22.5), (18.0, 31.5)];
@@ -214,7 +139,7 @@ pub fn parts(d: i32) -> [(Part, PartImage); 6] {
         (Part::PictureStrip, strip(d)),
         (Part::PicturePill, pill(d)),
         (Part::PictureStep, step(d)),
-        (Part::SlideShow, orb(d)),
+        (Part::SlideShow, slide_show(navrow::orb_inks, d)),
         (Part::PictureGlyph, glyphs(d)),
         (Part::PictureGround, ground(d)),
     ]
@@ -318,16 +243,8 @@ fn step(d: i32) -> PartImage {
         .at_scale(d)
 }
 
-fn orb_inks(state: State) -> &'static OrbInks {
-    match state {
-        State::Hot => &ORB_HOT,
-        State::Pressed => &ORB_PRESSED,
-        State::Disabled => &ORB_GREYED,
-        _ => &ORB_REST,
-    }
-}
-
-fn orb(d: i32) -> PartImage {
+/// The Slide Show ball in `inks`, a look's nav row ball per state.
+pub(super) fn slide_show(inks: fn(State) -> &'static Orb, d: i32) -> PartImage {
     let k = f64::from(d);
     let fh = ORB * d;
     let size = f64::from(ORB);
@@ -338,7 +255,8 @@ fn orb(d: i32) -> PartImage {
     let (mark, shadow) = (scaled(&PLAY, 0.0), scaled(&PLAY, 1.0));
     let atlas = draw(ORB, ORB * ORB_STATES.len() as i32, d, |x, y| {
         let i = (y as i32 / fh) as usize;
-        let o = orb_inks(ORB_STATES[i]);
+        let o = inks(ORB_STATES[i]);
+        let along = |(at, v): (f64, u32)| (at / f64::from(navrow::ORB), c(navrow::rgb(v)));
         let y = y - f64::from(i as i32 * fh);
         let outer = ellipse(x, y, r * k, r * k, r * k, r * k);
         if outer <= 0.0 {
@@ -347,8 +265,7 @@ fn orb(d: i32) -> PartImage {
         let inner = ellipse(x, y, r * k, r * k, (r - 1.0) * k, (r - 1.0) * k);
         let (cx, cy) = (centre(x as i32, d), centre(y as i32, d));
         let t = cy / (size - 1.0);
-        let upper = o.upper.map(|(s, v)| (s, c(v)));
-        let lower = o.lower.map(|(s, v)| (s, c(v)));
+        let (upper, lower) = (o.upper.map(along), o.lower.map(along));
         let mut body = if t < ORB_SPLIT {
             Stops(&upper).at(t)
         } else {
@@ -358,12 +275,13 @@ fn orb(d: i32) -> PartImage {
             let from_edge = r - 0.5 - (cx - (r - 0.5)).hypot(cy - (r - 0.5));
             let low = ((t - 0.52) / 0.32).clamp(0.0, 1.0);
             let near = (1.0 - from_edge / ORB_RIM).clamp(0.0, 1.0);
-            body = mix(body, c(rim), low * near * 0.85);
+            body = mix(body, c(navrow::rgb(rim)), low * near * 0.85);
         }
-        let ring = between(o.ring, t);
+        let ring = between(o.ring.map(navrow::rgb), t);
         let ball = shares(&[(ring, outer - inner), (body, inner)]);
         let dark = crate::shape::scale(premul(BLACK, MARK_SHADOW), polygon(x, y, &shadow));
-        let ink = crate::shape::scale(premul(o.mark.0, o.mark.1), polygon(x, y, &mark));
+        let (mark_ink, mark_alpha) = (navrow::rgb(o.arrow.0), o.arrow.1);
+        let ink = crate::shape::scale(premul(mark_ink, mark_alpha), polygon(x, y, &mark));
         over(ink, over(dark, ball))
     });
     let mut img = PartImage::new(atlas, &ORB_STATES, Layout::Vertical).at_scale(d);

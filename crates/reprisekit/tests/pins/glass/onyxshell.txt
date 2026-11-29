@@ -60,6 +60,14 @@ Light CommandButton Focused @1 a0f2103aafe61e77
 Light CommandButton Focused @2 567210cc982daf3a
 Light CommandHelp Normal @1 1e5966ff2ddc5b39
 Light CommandHelp Normal @2 87289a1643589e21
+Light SlideShow Normal @1 5041cfd239260332
+Light SlideShow Normal @2 33e229d37f597d39
+Light SlideShow Hot @1 52edf91b0a61ff86
+Light SlideShow Hot @2 3b7fac490e34d2c5
+Light SlideShow Pressed @1 7869b55fe0dc6430
+Light SlideShow Pressed @2 426cd7fe14028a99
+Light SlideShow Disabled @1 a3e27b103ad26bcd
+Light SlideShow Disabled @2 f04b33ff6257ae4b
 Light details pane and rule @1 b1631274e18153c8
 Light details pane and rule @2 0bf74272e29262f1
 Dark NavPill Normal @1 99b2b907d66659b0
@@ -124,5 +132,13 @@ Dark CommandButton Focused @1 a0f2103aafe61e77
 Dark CommandButton Focused @2 567210cc982daf3a
 Dark CommandHelp Normal @1 1e5966ff2ddc5b39
 Dark CommandHelp Normal @2 87289a1643589e21
+Dark SlideShow Normal @1 5041cfd239260332
+Dark SlideShow Normal @2 33e229d37f597d39
+Dark SlideShow Hot @1 52edf91b0a61ff86
+Dark SlideShow Hot @2 3b7fac490e34d2c5
+Dark SlideShow Pressed @1 7869b55fe0dc6430
+Dark SlideShow Pressed @2 426cd7fe14028a99
+Dark SlideShow Disabled @1 a3e27b103ad26bcd
+Dark SlideShow Disabled @2 f04b33ff6257ae4b
 Dark details pane and rule @1 08fadc5794be5572
 Dark details pane and rule @2 974108a6ec1a87ca
