@@ -3,10 +3,12 @@ on:
   push:
     branches: [main]
   pull_request:
+  merge_group:
 # A PR's newer push cancels its older run. Each main commit gets a group of its own: a shared group
-# would still drop a queued run when a newer one arrives, leaving that commit untested.
+# would still drop a queued run when a newer one arrives, leaving that commit untested. A queue
+# entry's ref (gh-readonly-queue/main/pr-N-SHA) is its own, and the queue drops entries itself.
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  group: ci-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
@@ -34,8 +36,9 @@ jobs:
       - uses: ./.github/actions/build
         with:
           checks: lint
-  # A pull request tests the crates its changes can reach; main tests everything. compile builds
-  # the tests once into nextest archives, three test jobs run a third each.
+  # A pull request or a merge queue group tests the crates its changes can reach; main tests
+  # everything. compile builds the tests once into nextest archives, three test jobs run a third
+  # each.
   compile:
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -54,12 +57,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # HEAD^ is the base of a pull request's merge commit.
-          fetch-depth: 2
+          # HEAD^ is the base of a pull request's merge commit. A queue group's base can sit
+          # several commits down, so its checkout fetches the history.
+          fetch-depth: ${{ github.event_name == 'merge_group' && '0' || '2' }}
       - uses: ./.github/actions/build
         with:
           checks: test
-          affected: ${{ github.event_name == 'pull_request' }}
+          base: ${{ github.event_name == 'pull_request' && 'HEAD^' || github.event.merge_group.base_sha }}
           archive: /home/builder/archive
       # No archive when the changes reach no crate.
       - id: archived
