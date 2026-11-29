@@ -895,7 +895,7 @@ fn rewrite_watched(
         if deadline.is_none() {
             watch.reset(Duration::from_secs(2 * budget));
         }
-        if !archive::decrypts_whole(zip, key, budget, m)? {
+        if !archive::decrypts_whole(&file, key, budget, m)? {
             return Err(tr!("archive-key-undecrypted"));
         }
     }
@@ -1284,18 +1284,6 @@ fn open_zip(zip: &Path) -> Result<(std::fs::File, std::fs::Metadata), String> {
     Ok((file, meta))
 }
 
-/// Leaves the descriptor `fd` open across `cmd`'s exec.
-fn keep_open(cmd: &mut std::process::Command, fd: std::os::fd::RawFd) {
-    use std::os::unix::process::CommandExt;
-    // SAFETY: fcntl is async-signal-safe, and the caller holds `fd` open until the spawn returns.
-    unsafe {
-        cmd.pre_exec(move || match libc::fcntl(fd, libc::F_SETFD, 0) {
-            -1 => Err(std::io::Error::last_os_error()),
-            _ => Ok(()),
-        });
-    }
-}
-
 /// The temp file a rewrite writes, removed unless it was renamed over the zip; once swapped with
 /// the zip, the old zip.
 struct Temp(PathBuf);
@@ -1540,7 +1528,7 @@ fn run(
             [] => extract::spawn_io(argv, (input, output), env),
             keys => extract::spawn_keyed_io(argv, output, keys, |cmd| {
                 env(cmd);
-                keep_open(cmd, zip_fd);
+                archive::keep_open(cmd, zip_fd);
             }),
         };
         let mut child = match spawned {
