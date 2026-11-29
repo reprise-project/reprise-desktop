@@ -540,11 +540,11 @@ fn an_encrypted_zip_is_refused() {
 fn big_zip(mb: usize) -> (PathBuf, PathBuf) {
     let mut bytes = vec![0u8; mb << 20];
     let mut x = 0x9e37_79b9_7f4a_7c15u64;
-    for b in &mut bytes {
+    for word in bytes.as_chunks_mut::<8>().0 {
         x ^= x << 13;
         x ^= x >> 7;
         x ^= x << 17;
-        *b = x as u8;
+        *word = x.to_le_bytes();
     }
     let dir = fresh(&[("noise.bin", &bytes), ("small.txt", b"small")]);
     let zip = zip_of(&dir, &["noise.bin", "small.txt"]);
@@ -1039,13 +1039,21 @@ fn a_cancelled_password_job_leaves_the_zip_as_it_was_and_the_passwords_off_bsdta
         ),
         (Password::Remove(key(old)), Some(old)),
     ];
+    // Each job starts from a copy: deflating the noise is most of the test's time.
+    let (dir, zip) = big_zip(96);
+    let kept = dir.join("kept");
+    std::fs::create_dir(&kept).expect("mkdir");
+    std::fs::rename(&zip, kept.join("plain.zip")).expect("keep the plain zip");
+    locked_zip_of(&dir, &["noise.bin", "small.txt"], old);
+    std::fs::rename(&zip, kept.join("locked.zip")).expect("keep the locked zip");
     for (password, locked) in jobs {
         let what = format!("{:?}", password.rekey());
-        let (dir, zip) = big_zip(96);
-        if let Some(typed) = locked {
-            std::fs::remove_file(&zip).expect("remove");
-            locked_zip_of(&dir, &["noise.bin", "small.txt"], typed);
-        }
+        let from = if locked.is_some() {
+            "locked.zip"
+        } else {
+            "plain.zip"
+        };
+        std::fs::copy(kept.join(from), &zip).expect("copy the zip");
         let before = std::fs::read(&zip).expect("read");
         let mut job = ArchiveJob::password(zip.clone(), password, || {});
         assert!(wait_for_temp(&zip), "{what}: the rewrite started");
