@@ -428,6 +428,12 @@ pub(super) async fn act(conn: &Connection, cmd: &Cmd) -> Result<(), Failure> {
             };
             update(conn, conn_path, plugin_update(current, name, data, secrets)).await
         }
+        Cmd::RenameProfile {
+            conn_path, name, ..
+        } => {
+            let current = settings_of(conn, conn_path).await?;
+            update(conn, conn_path, renamed(current, name)).await
+        }
         Cmd::DeleteVpn(conn_path) => {
             let p = proxy(conn, conn_path, CONNECTION_IFACE).await?;
             call_auth::<_, ()>(&p, "Delete", &()).await.map(|_| ())

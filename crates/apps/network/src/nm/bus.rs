@@ -326,9 +326,15 @@ fn ran(cmd: &Cmd, result: Result<Option<NmMsg>, Failure>) -> Wake {
             log::info!("{cmd:?}: the password prompt was dismissed");
             (None, None)
         }
-        Err(Failure::Text(e)) => {
-            log::warn!("{cmd:?} failed: {e}");
-            (None, Some(e))
+        Err(Failure::Text(why)) => {
+            log::warn!("{cmd:?} failed: {why}");
+            match cmd {
+                Cmd::RenameProfile { device, .. } => {
+                    let device = device.clone();
+                    (Some(Box::new(NmMsg::RenameRefused { device, why })), None)
+                }
+                _ => (None, Some(why)),
+            }
         }
     };
     Wake::Ran {

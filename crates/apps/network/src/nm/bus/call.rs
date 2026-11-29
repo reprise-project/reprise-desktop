@@ -13,7 +13,8 @@ pub(super) fn cmd_device(cmd: &Cmd) -> Option<&str> {
         | Cmd::Repair(device)
         | Cmd::Rescan(device)
         | Cmd::StopHotspot(device)
-        | Cmd::Hotspot { device, .. } => Some(device),
+        | Cmd::Hotspot { device, .. }
+        | Cmd::RenameProfile { device, .. } => Some(device),
         Cmd::VpnUp(_)
         | Cmd::VpnDown(_)
         | Cmd::LoadVpn(_)
@@ -30,7 +31,7 @@ pub(super) fn cmd_device(cmd: &Cmd) -> Option<&str> {
 pub(super) fn failure_title(device: Option<&str>, snapshot: &Snapshot) -> String {
     device
         .and_then(|p| snapshot.devices.iter().find(|d| d.path == p))
-        .map(|d| d.shell_name.clone())
+        .map(|d| d.name().to_string())
         .unwrap_or_else(|| "Network Connections".into())
 }
 

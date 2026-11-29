@@ -1,4 +1,4 @@
-use super::act::{hotspot_on, hotspot_settings, import_error, join_wifi, told};
+use super::act::{act, hotspot_on, hotspot_settings, import_error, join_wifi, told};
 use super::call::{Failure, auth_failure, clean};
 use super::follow::{Joining, Seen, Settle, Why, not_joined};
 use super::wifi::{
@@ -1022,4 +1022,56 @@ fn a_join_whose_key_the_agent_asks_waits_for_a_box_this_session_can_open() {
         Ok(()),
         "another agent may ask"
     );
+}
+
+#[test]
+fn a_rename_rewrites_the_profile_with_the_password_prompt_allowed() {
+    let calls = Calls::default();
+    let (a, b) = std::os::unix::net::UnixStream::pair().unwrap();
+    let recorded = calls.clone();
+    zbus::block_on(async move {
+        let (server, client) = futures_util::future::join(
+            zbus::connection::Builder::unix_stream(a)
+                .server(zbus::Guid::generate())
+                .p2p()
+                .serve_at(HOME, FakeProfile(recorded, home))
+                .build(),
+            zbus::connection::Builder::unix_stream(b).p2p().build(),
+        )
+        .await;
+        let (_server, client) = (server.unwrap(), client.unwrap());
+        let rename = Cmd::RenameProfile {
+            device: DEV.into(),
+            conn_path: HOME.into(),
+            name: "Office".into(),
+        };
+        act(&client, &rename).await.unwrap();
+    });
+    assert_eq!(*calls.lock().unwrap(), vec![("Update", true)]);
+}
+
+#[test]
+fn a_refused_rename_comes_back_for_a_box_and_another_refusal_for_the_balloon() {
+    let rename = Cmd::RenameProfile {
+        device: DEV.into(),
+        conn_path: HOME.into(),
+        name: "Office".into(),
+    };
+    let Wake::Ran { error, reply, .. } = ran(&rename, Err(Failure::Text("No.".into()))) else {
+        panic!("a command's wake");
+    };
+    assert_eq!(error, None, "no balloon");
+    assert_eq!(
+        reply.as_deref(),
+        Some(&NmMsg::RenameRefused {
+            device: DEV.into(),
+            why: "No.".into(),
+        })
+    );
+    let Wake::Ran { error, reply, .. } =
+        ran(&Cmd::Repair(DEV.into()), Err(Failure::Text("No.".into())))
+    else {
+        panic!("a command's wake");
+    };
+    assert_eq!((error.as_deref(), reply), (Some("No."), None));
 }

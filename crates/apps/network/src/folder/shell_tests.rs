@@ -213,9 +213,12 @@ fn a_command_runs_its_row_and_organize_lists_delete_and_properties() {
     let (x, y) = mid(cl.items[0].main);
     f.shell_pointer(&press(x, y), &s, &ctx);
     assert!(f.popup.is_some(), "Organize opens on the press");
-    let (mx, my) = (x, sl.command.bottom() + 8);
-    let step = f.popup.as_mut().unwrap().press(mx, my, &ctx);
-    assert_eq!(f.popup_step(step), Outcome::VpnDelete("/settings/7".into()));
+    let d = key('d' as u32, Mods::default(), Some("d"));
+    let step = f.popup.as_mut().unwrap().key(&d, &ctx);
+    assert_eq!(
+        f.popup_step(step, &s),
+        Outcome::VpnDelete("/settings/7".into())
+    );
     assert_eq!(f.shell.cmdbar.bar.pressed, None, "Organize lets go");
 }
 
@@ -228,10 +231,44 @@ fn organize_properties_on_a_managed_device_opens_its_status() {
     let lan = Row::Device("/dev/1".into());
     assert_eq!(
         outs(&lan, &s),
-        [None, Some(Outcome::OpenStatus("/dev/1".into()))]
+        [None, None, Some(Outcome::OpenStatus("/dev/1".into()))]
     );
     s.devices[0].managed = false;
-    assert_eq!(outs(&lan, &s), [None, None], "an unmanaged device greys it");
+    assert_eq!(
+        outs(&lan, &s),
+        [None, None, None],
+        "an unmanaged device greys it"
+    );
+}
+
+#[test]
+fn organize_renames_a_device_that_has_a_profile() {
+    let mut s = snapshot();
+    s.devices[0].profile = Some(nm::Profile {
+        path: "/settings/3".into(),
+        id: "Wired connection 1".into(),
+        transient: false,
+    });
+    let labels: Vec<String> = organize(Some(&Row::Device("/dev/1".into())), &s)
+        .into_iter()
+        .map(|(m, o)| match m {
+            MenuItem::Entry { label, .. } => format!("{label} {}", o.is_some()),
+            _ => "-".into(),
+        })
+        .collect();
+    assert_eq!(labels, ["Rename true", "Delete false", "Properties true"]);
+    let ctx = glass(Mode::Light);
+    let mut f = folder(&ctx);
+    f.refresh(&s, None);
+    select(&mut f, Some(0));
+    f.key(&alt('o'), &s, &ctx);
+    let m = key('m' as u32, Mods::default(), Some("m"));
+    assert_eq!(f.key(&m, &s, &ctx), Outcome::Redraw);
+    let (_, ed) = f.list.view.edit.as_ref().expect("Rename opens the name");
+    assert_eq!(ed.text, "Wired connection 1");
+    s.devices[0].profile.as_mut().unwrap().transient = true;
+    let rename = organize(Some(&Row::Device("/dev/1".into())), &s).remove(0);
+    assert!(rename.1.is_none(), "an external profile's Rename is greyed");
 }
 
 #[test]
@@ -266,7 +303,7 @@ fn control_panel_opens_settings_and_its_chevron_lists_the_headings() {
     let (x, y) = mid(bl.segments[0].chevron);
     f.shell_pointer(&press(x, y), &s, &ctx);
     assert!(f.popup.is_some(), "the headings");
-    f.popup_step(Step::Closed);
+    f.popup_step(Step::Closed, &s);
     assert_eq!(f.shell.nav.row.crumbs.open_menu, None);
 }
 
@@ -431,7 +468,7 @@ fn alt_o_opens_organize_and_disable_keeps_its_own_letter() {
     select(&mut f, Some(0));
     f.key(&alt('o'), &s, &ctx);
     assert!(f.popup.is_some(), "Organize opens");
-    f.popup_step(Step::Closed);
+    f.popup_step(Step::Closed, &s);
     assert_eq!(f.key(&alt('b'), &s, &ctx), Outcome::Toggle("/dev/1".into()));
 }
 

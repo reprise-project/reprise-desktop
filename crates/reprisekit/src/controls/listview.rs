@@ -1311,6 +1311,31 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
         parent: NodeId,
         key: impl std::hash::Hash,
     ) -> NodeId {
+        self.access_rows(lay, None, tree, parent, key)
+    }
+
+    /// [`ListView::access`] for a list whose rows rename in place: an open name edit is a text
+    /// input under its row, and it takes the focus.
+    pub fn access_editing(
+        &self,
+        lay: &Layout,
+        text: &TextRenderer,
+        px: u32,
+        tree: &mut Tree,
+        parent: NodeId,
+        key: impl std::hash::Hash,
+    ) -> NodeId {
+        self.access_rows(lay, Some((text, px)), tree, parent, key)
+    }
+
+    fn access_rows(
+        &self,
+        lay: &Layout,
+        edit_text: Option<(&TextRenderer, u32)>,
+        tree: &mut Tree,
+        parent: NodeId,
+        key: impl std::hash::Hash,
+    ) -> NodeId {
         let mut n = access::node(Role::ListBox, lay.body);
         n.set_multiselectable();
         access::focusable(&mut n, true);
@@ -1357,6 +1382,14 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
             let oid = tree.push(id, i, o);
             if sel.focus == Some(i) {
                 focus = oid;
+            }
+            if let (Some((text, px)), Some((k, ed))) = (edit_text, &self.edit)
+                && *k == i
+            {
+                let r = self.edit_rect(lay, i, text, px);
+                focus = crate::classic::widgets::access_edit(
+                    ed, 0, false, r, true, text, px, tree, oid, "rename",
+                );
             }
         }
         focus
