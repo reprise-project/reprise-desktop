@@ -359,8 +359,11 @@ hotspot-clients =
        *[other] { NUMBER($count, useGrouping: "false") } devices
     })
 vpn-needs-agent = This connection asks for its password or key each time it connects, and Reprise can't ask for it yet.
-wifi-password-needs-agent = This network asks for its password each time it connects, and Reprise can't ask for it yet.
-wifi-key-unasked = This network asks for its key each time it connects, and Reprise can't ask for it in this session.
+# $secret is "password" for an 802.1X login, else "key".
+wifi-secret-unasked = { $secret ->
+    [password] This network asks for its password each time it connects, and Reprise can't ask for it in this session.
+   *[key] This network asks for its key each time it connects, and Reprise can't ask for it in this session.
+}
 
 ## Failures reported by the NetworkManager side
 nm-no-active-connection = NetworkManager answered with no active connection.

@@ -12,6 +12,8 @@ use zbus::zvariant::Type;
 use zbus::{OwnedVariant, Signature};
 use zeroize::Zeroizing;
 
+use crate::need;
+
 /// Bytes in a string.
 pub const STR_MAX: usize = 64 * 1024;
 /// Bytes in an `ay`: an 802.1X blob such as a PKCS#12 key fits.
@@ -33,6 +35,8 @@ enum Kind {
     Str,
     Secret,
     U32,
+    /// An `i`, read as a [`Value::U32`] with a negative one as 0.
+    I32,
     List,
     Bytes,
     Map,
@@ -44,6 +48,7 @@ impl Kind {
         match self {
             Kind::Str | Kind::Secret => "s",
             Kind::U32 => "u",
+            Kind::I32 => "i",
             Kind::List => "as",
             Kind::Bytes => "ay",
             Kind::Map => "a{ss}",
@@ -62,25 +67,12 @@ fn kind(group: &str, key: &str) -> Option<Kind> {
         ("vpn", "service-type") => Kind::Str,
         ("vpn", "data" | "secrets") => Kind::Map,
         (WIFI, "key-mgmt" | "auth-alg") => Kind::Str,
-        (WIFI, "psk" | "wep-key0" | "wep-key1" | "wep-key2" | "wep-key3" | "leap-password") => {
-            Kind::Secret
-        }
         (WIFI, "wep-key-type" | "wep-tx-keyidx") => Kind::U32,
         ("802-1x", "eap") => Kind::List,
         ("802-1x", "phase2-auth" | "phase2-autheap") => Kind::Str,
-        ("802-1x", "private-key" | "phase2-private-key") => Kind::Bytes,
-        (
-            "802-1x",
-            "password"
-            | "private-key-password"
-            | "phase2-private-key-password"
-            | "pin"
-            | "ca-cert-password"
-            | "client-cert-password"
-            | "phase2-ca-cert-password"
-            | "phase2-client-cert-password",
-        ) => Kind::Secret,
-        ("wireguard", "private-key") => Kind::Secret,
+        ("802-1x", "auth-timeout") => Kind::I32,
+        ("802-1x", "private-key" | "phase2-private-key" | "password-raw") => Kind::Bytes,
+        (g, k) if need::secret_keys(g).contains(&k) => Kind::Secret,
         ("wireguard", "peers") => Kind::Peers,
         (PEER, "public-key") => Kind::Str,
         (PEER, "preshared-key") => Kind::Secret,
@@ -127,7 +119,7 @@ pub type Group = HashMap<String, Value>;
 pub struct Settings(pub HashMap<String, Group>);
 
 impl Settings {
-    fn get(&self, group: &str, key: &str) -> Option<&Value> {
+    pub(crate) fn get(&self, group: &str, key: &str) -> Option<&Value> {
         self.0.get(group)?.get(key)
     }
 
@@ -363,6 +355,7 @@ impl<'de> DeserializeSeed<'de> for Read<'_> {
             Kind::Str => self.text(d)?.map(|s| Value::Str(s.to_owned())),
             Kind::Secret => (self.text(d)?).map(|s| Value::Secret(Zeroizing::new(s.to_owned()))),
             Kind::U32 => Some(Value::U32(u32::deserialize(d)?)),
+            Kind::I32 => Some(Value::U32(i32::deserialize(d)?.max(0).unsigned_abs())),
             Kind::List => {
                 let list = d.deserialize_seq(List {
                     at: self.at,
@@ -570,6 +563,16 @@ mod tests {
             s.get("802-1x", "phase2-client-cert-password"),
             Some(Value::Secret(v)) if v.as_str() == "1234"
         ));
+    }
+
+    #[test]
+    fn the_authentication_timeout_is_read_as_a_count_of_seconds() {
+        let timeout = |t: i32| {
+            let d = dict(&[("802-1x", vec![("auth-timeout", V::from(t))])]);
+            read(&d).unwrap().uint("802-1x", "auth-timeout")
+        };
+        assert_eq!(timeout(60), 60);
+        assert_eq!(timeout(-1), 0);
     }
 
     #[test]

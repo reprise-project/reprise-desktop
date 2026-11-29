@@ -49,6 +49,7 @@ struct Held {
     psk: u32,
     password: u32,
     key_password: u32,
+    phase2_key_password: u32,
 }
 
 impl Held {
@@ -59,6 +60,7 @@ impl Held {
             psk: flags("802-11-wireless-security", "psk-flags"),
             password: flags("802-1x", "password-flags"),
             key_password: flags("802-1x", "private-key-password-flags"),
+            phase2_key_password: flags("802-1x", "phase2-private-key-password-flags"),
         }
     }
 
@@ -66,8 +68,11 @@ impl Held {
     fn leaves(self, key: &Key) -> bool {
         match key {
             Key::Psk(_) | Key::Sae(_) => self.psk != 0,
-            Key::Enterprise(e) if e.eap == Eap::Tls => self.key_password != 0,
-            Key::Enterprise(_) => self.password != 0,
+            Key::Enterprise(e) => match e.secret() {
+                LoginSecret::Password => self.password != 0,
+                LoginSecret::KeyPassword => self.key_password != 0,
+                LoginSecret::Phase2KeyPassword => self.phase2_key_password != 0,
+            },
         }
     }
 }
@@ -280,8 +285,8 @@ pub(super) async fn connection_for(conn: &Connection, device: &str, ssid: &Ssid)
 /// Write a new key into a saved connection; its uuid, and whether the profile leaves the key to
 /// an agent. `GetSettings` omits secrets and `Update` replaces the whole profile, so the map sent
 /// back is everything else plus the key. A key the profile leaves to an agent is not written:
-/// saved it would land on disk. A WPA or SAE key is then asked by the agent as the profile
-/// activates; an 802.1X login is refused, as no agent here asks for one.
+/// saved it would land on disk; the agent asks for it as the profile activates. An 802.1X login
+/// still writes the rest of the login.
 pub(super) async fn rekey(
     conn: &Connection,
     conn_path: &str,
@@ -292,15 +297,13 @@ pub(super) async fn rekey(
     let reply = p.call_method("GetSettings", &()).await.map_err(clean)?;
     let current: HashMap<String, Props> = reply.body().deserialize().map_err(clean)?;
     let uuid = uuid_of(&current);
-    if agent_held(&current, key) {
-        return match key {
-            Key::Psk(_) | Key::Sae(_) => Ok((uuid, true)),
-            Key::Enterprise(_) => Err(wifi_password_needs_agent().into()),
-        };
+    let held = agent_held(&current, key);
+    if held && !matches!(key, Key::Enterprise(_)) {
+        return Ok((uuid, true));
     }
     call_auth::<_, ()>(&p, "Update", &(rekeyed(current, key, offered),))
         .await
-        .map(|_| (uuid, false))
+        .map(|_| (uuid, held))
 }
 
 /// `connection.uuid` of a profile's settings.

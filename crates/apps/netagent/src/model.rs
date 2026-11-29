@@ -51,10 +51,12 @@ pub struct Ask {
     /// `connection.id`, which titles the box.
     pub network: String,
     pub secret: Secret,
-    /// The last key was refused (REQUEST_NEW).
+    /// The last key was refused: REQUEST_NEW, or asked for again soon after its answer.
     pub again: bool,
     /// WPS push-button pairing runs beside the request (WPS_PBC_ACTIVE).
     pub wps: bool,
+    /// The connection is wired (Ethernet or MACsec).
+    pub wired: bool,
     /// This session expected the connection when the request came.
     pub expected: bool,
     /// When the request came.
@@ -449,6 +451,7 @@ mod tests {
             secret: Secret::Psk,
             again: false,
             wps: false,
+            wired: false,
             expected: false,
             at: Instant::now(),
             remember: Row::default(),

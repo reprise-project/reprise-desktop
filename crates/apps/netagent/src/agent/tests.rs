@@ -14,6 +14,7 @@ use crate::remember::Row;
 
 const AGENT_IFACE: &str = "org.freedesktop.NetworkManager.SecretAgent";
 const WIFI: &str = "802-11-wireless-security";
+const EAP: &str = "802-1x";
 const SESSION_PATH: &str = "/org/freedesktop/login1/session/_37";
 const SEAT_PATH: &str = "/org/freedesktop/login1/seat/seat0";
 const USER_ASKS: u32 =
@@ -711,6 +712,7 @@ fn world_with(keyring: Option<State>) -> Option<World> {
             turns: keyring::Turns::default(),
             flips: Flips::default(),
             user: Some("ann".into()),
+            answered: Answered::default(),
         };
         serve(&agent, PATH, iface).await;
         (agent, nm, expected)
@@ -790,9 +792,26 @@ fn get_secrets(
     dict: Dict,
     flags: u32,
 ) -> Receiver<Result<Dict, String>> {
+    get_setting(w, from, dict, WIFI, &[], flags)
+}
+
+/// `GetSecrets` for `setting` with `hints`.
+fn get_setting(
+    w: &World,
+    from: &zbus::Connection,
+    dict: Dict,
+    setting: &'static str,
+    hints: &[&str],
+    flags: u32,
+) -> Receiver<Result<Dict, String>> {
     let path = OwnedObjectPath::try_from(CONNECTION).unwrap();
-    let hints: Vec<String> = Vec::new();
-    call(from, &w.to, "GetSecrets", (dict, path, WIFI, hints, flags))
+    let hints: Vec<String> = hints.iter().map(|h| h.to_string()).collect();
+    call(
+        from,
+        &w.to,
+        "GetSecrets",
+        (dict, path, setting, hints, flags),
+    )
 }
 
 fn reply(rx: &Receiver<Result<Dict, String>>) -> Result<Dict, String> {
@@ -827,6 +846,42 @@ fn a_user_started_request_in_front_gets_the_key_typed_in_the_box() {
     assert_eq!(String::try_from(psk).unwrap(), "hunter22");
     assert_eq!(secrets.len(), 1);
     assert_eq!(secrets[WIFI].len(), 1, "only the key goes back");
+}
+
+#[test]
+fn an_8021x_request_gets_the_password_its_method_needs() {
+    let Some(w) = world() else {
+        return;
+    };
+    let v = |s: &str| OwnedVariant::try_from(Variant::from(s)).unwrap();
+    let mut dict = home("wpa-eap");
+    dict.insert(
+        EAP.into(),
+        HashMap::from([
+            (
+                "eap".into(),
+                OwnedVariant::try_from(Variant::from(vec!["peap"])).unwrap(),
+            ),
+            ("phase2-auth".into(), v("mschapv2")),
+            ("identity".into(), v("ann")),
+            ("password-flags".into(), OwnedVariant::from(2u32)),
+        ]),
+    );
+    let rx = get_setting(&w, &w.nm, dict, EAP, &[], USER_ASKS);
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+        panic!("the request reaches the box");
+    };
+    assert_eq!(ask.secret, Secret::Password);
+    assert_eq!(ask.key.setting, EAP);
+    done.try_send(Answer::Secret {
+        value: Zeroizing::new("hunter22".into()),
+        remember: ask.remember.checked,
+    })
+    .unwrap();
+    let secrets = reply(&rx).unwrap();
+    let password = secrets[EAP]["password"].clone();
+    assert_eq!(String::try_from(password).unwrap(), "hunter22");
+    assert_eq!(secrets[EAP].len(), 1, "only the password goes back");
 }
 
 #[test]
@@ -1157,6 +1212,7 @@ fn a_failed_read_of_active_connections_tags_nothing_and_is_tried_again() {
         secret: Secret::Psk,
         again: false,
         wps: false,
+        wired: false,
         expected: true,
         at: t,
         remember: Default::default(),
@@ -1289,6 +1345,136 @@ fn request_new_skips_the_keyring_for_the_box() {
     assert!(!called(&w, "SearchItems"));
     done.try_send(Answer::UserCanceled).unwrap();
     assert_eq!(reply(&rx), error("UserCanceled"));
+}
+
+/// A wired EAP-TLS profile whose private key password the agent owns.
+fn tls_kept() -> Dict {
+    let v = |s: &str| OwnedVariant::try_from(Variant::from(s)).unwrap();
+    let mut d = home("wpa-eap");
+    d.remove(WIFI);
+    let connection = d.get_mut("connection").unwrap();
+    connection.insert("type".into(), v("802-3-ethernet"));
+    let eap = OwnedVariant::try_from(Variant::from(vec!["tls"])).unwrap();
+    d.insert(
+        EAP.into(),
+        HashMap::from([
+            ("eap".into(), eap),
+            ("identity".into(), v("ann")),
+            (
+                "private-key-password-flags".into(),
+                OwnedVariant::from(1u32),
+            ),
+        ]),
+    );
+    d
+}
+
+fn stored_key_password(value: &str) -> Stored {
+    Stored {
+        label: "Network secret for Home/802-1x/private-key-password".into(),
+        attributes: HashMap::from([
+            ("xdg:schema".to_owned(), keyring::SCHEMA.to_owned()),
+            ("connection-uuid".to_owned(), "u-1".to_owned()),
+            ("setting-name".to_owned(), EAP.to_owned()),
+            ("setting-key".to_owned(), "private-key-password".to_owned()),
+        ]),
+        secret: value.to_owned(),
+    }
+}
+
+fn key_password_of(reply: Result<Dict, String>) -> String {
+    let secrets = reply.expect("the secrets");
+    String::try_from(secrets[EAP]["private-key-password"].clone()).unwrap()
+}
+
+#[test]
+fn request_new_refuses_a_kept_key_password_and_boxes_past_the_keyring() {
+    let Some(w) = world_with(Some(State::with(&[stored_key_password("wrong")], false))) else {
+        return;
+    };
+    let flags = USER_ASKS | rules::REQUEST_NEW;
+    let rx = get_setting(&w, &w.nm, tls_kept(), EAP, &[], flags);
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+        panic!("the request reaches the box");
+    };
+    assert!(!called(&w, "SearchItems"));
+    assert_eq!(ask.secret, Secret::KeyPassword);
+    assert!(ask.again);
+    done.try_send(Answer::UserCanceled).unwrap();
+    assert_eq!(reply(&rx), error("UserCanceled"));
+}
+
+#[test]
+fn a_key_password_asked_for_again_was_refused_and_boxes_past_the_keyring() {
+    let Some(w) = world_with(Some(State::with(&[stored_key_password("wrong")], false))) else {
+        return;
+    };
+    let ask = || get_setting(&w, &w.nm, tls_kept(), EAP, &[], USER_ASKS);
+    assert_eq!(key_password_of(reply(&ask())), "wrong");
+    assert!(w.msgs.try_recv().is_err(), "no box");
+    let searches = || calls(&w).iter().filter(|c| *c == "SearchItems").count();
+    assert_eq!(searches(), 1);
+    let rx = ask();
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+        panic!("the repeat reaches the box");
+    };
+    assert_eq!(searches(), 1, "the keyring's value is not handed out again");
+    assert_eq!(ask.secret, Secret::KeyPassword);
+    assert!(ask.again, "the box says the password was not accepted");
+    assert!(ask.wired);
+    done.try_send(Answer::Secret {
+        value: Zeroizing::new("right".into()),
+        remember: ask.remember.checked,
+    })
+    .unwrap();
+    assert_eq!(key_password_of(reply(&rx)), "right");
+    let state = &w.keyring.as_ref().unwrap().state;
+    reprisebus::testbus::until("the typed password replaces the stored one", || {
+        state.lock().items.values().any(|i| i.secret == "right")
+    });
+    assert_eq!(state.lock().items.len(), 1);
+}
+
+#[test]
+fn only_a_request_that_may_box_counts_a_repeat() {
+    let Some(w) = world_with(Some(State::with(&[stored_key_password("pw")], false))) else {
+        return;
+    };
+    let ask = |flags| get_setting(&w, &w.nm, tls_kept(), EAP, &[], flags);
+    assert_eq!(key_password_of(reply(&ask(USER_ASKS))), "pw");
+    for flags in [rules::ALLOW_INTERACTION, 0] {
+        let from_keyring = key_password_of(reply(&ask(flags)));
+        assert_eq!(
+            from_keyring, "pw",
+            "an autoconnect or a read, flags {flags:#x}"
+        );
+    }
+    assert!(w.msgs.try_recv().is_err(), "no box");
+    let _rx = ask(USER_ASKS);
+    assert!(
+        next_get(&w).again,
+        "the record is still there for the user's retry"
+    );
+}
+
+#[test]
+fn a_never_saved_secret_asked_again_is_not_called_refused() {
+    let Some(w) = world() else {
+        return;
+    };
+    for _ in 0..2 {
+        let rx = get_secrets(&w, &w.nm, home("wpa-psk"), USER_ASKS);
+        let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+            panic!("the request reaches the box");
+        };
+        assert!(!ask.again);
+        done.try_send(Answer::Secret {
+            value: Zeroizing::new("hunter22".into()),
+            remember: ask.remember.checked,
+        })
+        .unwrap();
+        reply(&rx).unwrap();
+    }
 }
 
 /// A request whose keyring lookup waits on an unlock prompt that stays up.
@@ -2035,4 +2221,128 @@ fn remember_is_greyed_on_a_shared_profile_and_without_a_keyring() {
         greyed: Some(remember::Greyed::NoKeyring),
     };
     connect_with(&w, &rx, no_keyring, false);
+}
+
+/// A Wi-Fi PEAP profile of ann's whose password has `password_flags`.
+fn anns_peap(password_flags: u32) -> Dict {
+    let v = |s: &str| OwnedVariant::try_from(Variant::from(s)).unwrap();
+    let mut d = anns(home("wpa-eap"));
+    let eap = OwnedVariant::try_from(Variant::from(vec!["peap"])).unwrap();
+    d.insert(
+        EAP.into(),
+        HashMap::from([
+            ("eap".into(), eap),
+            ("phase2-auth".into(), v("mschapv2")),
+            ("identity".into(), v("ann")),
+            ("password-flags".into(), OwnedVariant::from(password_flags)),
+        ]),
+    );
+    d
+}
+
+/// Answers the 802.1X box of the request `rx` waits on with "hunter22" and Remember at
+/// `remember`, after checking the row it opened with.
+fn password_with(w: &World, rx: &Receiver<Result<Dict, String>>, row: Row, remember: bool) {
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+        panic!("the request reaches the box");
+    };
+    assert_eq!(ask.secret, Secret::Password);
+    assert_eq!(ask.remember, row);
+    let value = Zeroizing::new("hunter22".into());
+    done.try_send(Answer::Secret { value, remember }).unwrap();
+    let secrets = reply(rx).unwrap();
+    let password = String::try_from(secrets[EAP]["password"].clone()).unwrap();
+    assert_eq!(password, "hunter22");
+}
+
+#[test]
+fn checking_remember_on_an_8021x_password_writes_its_flags_once_activated() {
+    let Some(w) = world_with(Some(State::default())) else {
+        return;
+    };
+    let profile = anns_peap(rules::NOT_SAVED);
+    let nm = saved(&w, profile.clone(), Fake::default());
+    let rx = get_setting(&w, &w.nm, profile.clone(), EAP, &[], USER_ASKS);
+    password_with(&w, &rx, UNCHECKED, true);
+    let state = &w.keyring.as_ref().unwrap().state;
+    reprisebus::testbus::until("the password is stored", || {
+        (state.lock().items.values()).any(|i| i.attributes["setting-key"] == "password")
+    });
+    nm.no_update();
+    nm.set(ACTIVATED);
+    let update = nm.update();
+    assert_eq!(update.state, ACTIVATED, "written after the activation");
+    let mut want = profile;
+    let flags = OwnedVariant::from(rules::AGENT_OWNED);
+    want.get_mut(EAP)
+        .unwrap()
+        .insert("password-flags".into(), flags);
+    assert_eq!(
+        update.settings, want,
+        "the profile, with the new flags alone"
+    );
+}
+
+#[test]
+fn an_8021x_box_asked_again_starts_from_its_waiting_flip() {
+    let Some(w) = world_with(Some(State::default())) else {
+        return;
+    };
+    let profile = anns_peap(rules::NOT_SAVED);
+    let nm = saved(&w, profile.clone(), Fake::default());
+    let rx = get_setting(&w, &w.nm, profile.clone(), EAP, &[], USER_ASKS);
+    password_with(&w, &rx, UNCHECKED, true);
+    let again = USER_ASKS | rules::REQUEST_NEW;
+    let rx = get_setting(&w, &w.nm, profile, EAP, &[], again);
+    let checked = Row {
+        checked: true,
+        greyed: None,
+    };
+    password_with(&w, &rx, checked, false);
+    nm.set(ACTIVATED);
+    let update = nm.update();
+    let flags = u32::try_from(&update.settings[EAP]["password-flags"]).unwrap();
+    assert_eq!(flags, rules::NOT_SAVED, "the later box's flip");
+    nm.no_update();
+}
+
+#[test]
+fn a_waiting_flip_seeds_only_the_row_of_its_own_slot() {
+    let flips = Flips::default();
+    let password = Slot::new(EAP, "password");
+    let key = Slot::new(EAP, "private-key-password");
+    let first = flips.start("u-1", &password, rules::AGENT_OWNED);
+    assert_eq!(flips.pending("u-1", &password), Some(rules::AGENT_OWNED));
+    assert_eq!(flips.pending("u-1", &key), None);
+    let later = flips.start("u-1", &password, rules::NOT_SAVED);
+    assert!(!flips.current("u-1", &password, first));
+    flips.end("u-1", &password, first);
+    assert_eq!(flips.pending("u-1", &password), Some(rules::NOT_SAVED));
+    flips.end("u-1", &password, later);
+    assert_eq!(flips.pending("u-1", &password), None);
+}
+
+#[test]
+fn a_reply_that_may_box_carries_back_the_unasked_secrets_networkmanager_sent() {
+    let Some(w) = world_with(Some(State::with(&[stored_key_password("kp")], false))) else {
+        return;
+    };
+    let v = |s: &str| OwnedVariant::try_from(Variant::from(s)).unwrap();
+    let mut profile = tls_kept();
+    let eap = profile.get_mut(EAP).unwrap();
+    eap.insert("ca-cert-password".into(), v("ca"));
+    eap.insert("ca-cert-password-flags".into(), OwnedVariant::from(0u32));
+    let rx = get_setting(&w, &w.nm, profile.clone(), EAP, &[], USER_ASKS);
+    let secrets = reply(&rx).unwrap();
+    let got: HashMap<String, String> = (secrets[EAP].iter())
+        .map(|(k, v)| (k.clone(), String::try_from(v.clone()).unwrap()))
+        .collect();
+    let want = HashMap::from([
+        ("private-key-password".to_owned(), "kp".to_owned()),
+        ("ca-cert-password".to_owned(), "ca".to_owned()),
+    ]);
+    assert_eq!(got, want, "no identity, no flags");
+    let rx = get_setting(&w, &w.nm, profile, EAP, &[], 0);
+    let secrets = reply(&rx).unwrap();
+    assert_eq!(secrets[EAP].len(), 1, "a read gets the asked secret alone");
 }

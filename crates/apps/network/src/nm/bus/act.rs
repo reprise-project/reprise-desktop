@@ -113,26 +113,35 @@ pub(super) async fn join_wifi(conn: &Connection, cmd: &Cmd) -> Result<(String, b
     let known = connection_for(conn, device, ssid).await;
     match connect_plan(known.as_deref(), key.as_ref()) {
         ConnectPlan::Activate(connection) => {
-            let mut asked = false;
-            let why = wifi_password_needs_agent();
-            if let Some(s) = needs_no_agent(conn, &connection, &why).await? {
-                asked = s.get("802-11-wireless-security").is_some_and(agent_key);
+            let mut asked = Asked::Nothing;
+            if let Ok(s) = settings_of(conn, &connection).await {
+                if s.get("802-11-wireless-security").is_some_and(agent_key) {
+                    asked = Asked::Key;
+                } else if s.get("802-1x").is_some_and(agent_login) {
+                    asked = Asked::Password;
+                }
                 expect(&uuid_of(&s), asked).await?;
             }
-            Ok((activate(conn, &connection, device, ap).await?, asked))
+            let active = activate(conn, &connection, device, ap).await?;
+            Ok((active, asked != Asked::Nothing))
         }
         ConnectPlan::Rekey { conn_path, key } => {
             let offered = ap_key_mgmt(conn, ap).await;
-            let (uuid, asked) = rekey(conn, &conn_path, key, offered).await?;
+            let (uuid, held) = rekey(conn, &conn_path, key, offered).await?;
+            let asked = match key {
+                _ if !held => Asked::Nothing,
+                Key::Enterprise(_) => Asked::Password,
+                _ => Asked::Key,
+            };
             expect(&uuid, asked).await?;
-            Ok((activate(conn, &conn_path, device, ap).await?, asked))
+            Ok((activate(conn, &conn_path, device, ap).await?, held))
         }
         ConnectPlan::Add { key } => {
             let owner = new_profile_owner(conn).await;
             let key_mgmt = ap_key_mgmt(conn, ap).await;
             let manager = proxy(conn, MANAGER_PATH, NAME).await?;
             let uuid = new_uuid()?;
-            expect(&uuid, false).await?;
+            expect(&uuid, Asked::Nothing).await?;
             let asked_at = std::time::Instant::now();
             let added = call_auth::<_, (zbus::OwnedObjectPath, zbus::OwnedObjectPath)>(
                 &manager,
@@ -145,7 +154,7 @@ pub(super) async fn join_wifi(conn: &Connection, cmd: &Cmd) -> Result<(String, b
             )
             .await?;
             if asked_at.elapsed() > EXPECT_AGAIN {
-                expect(&uuid, false).await?;
+                expect(&uuid, Asked::Nothing).await?;
             }
             added
                 .map(|(_, active)| (active.as_str().to_string(), false))
@@ -158,9 +167,19 @@ pub(super) async fn join_wifi(conn: &Connection, cmd: &Cmd) -> Result<(String, b
 /// told of its uuid again: half the time the agent keeps an expectation it hasn't seen activate.
 const EXPECT_AGAIN: std::time::Duration = std::time::Duration::from_secs(60);
 
+/// The secret a join leaves to the secret agent to ask.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Asked {
+    Nothing,
+    /// A Wi-Fi key.
+    Key,
+    /// An 802.1X password or private key password.
+    Password,
+}
+
 /// Tells this session's reprise-netagent the user is about to activate the connection `uuid`, so
 /// the box for its key opens in this session and takes the focus. Without an agent nothing waits.
-async fn expect(uuid: &str, asked: bool) -> Result<(), Failure> {
+async fn expect(uuid: &str, asked: Asked) -> Result<(), Failure> {
     if uuid.is_empty() {
         return Ok(());
     }
@@ -171,12 +190,14 @@ async fn expect(uuid: &str, asked: bool) -> Result<(), Failure> {
     told(answer, asked)
 }
 
-/// A join after the agent's `answer` to its `Expect`: refused when the key is the agent's to ask
+/// A join after the agent's `answer` to its `Expect`: refused when a secret is the agent's to ask
 /// (`asked`) and the agent can open no box in this session, as NetworkManager would fail it with
 /// no word. With no agent to answer, another agent may ask.
-pub(super) fn told(answer: Result<bool, String>, asked: bool) -> Result<(), Failure> {
+pub(super) fn told(answer: Result<bool, String>, asked: Asked) -> Result<(), Failure> {
     match answer {
-        Ok(false) if asked => Err(wifi_key_unasked().into()),
+        Ok(false) if asked != Asked::Nothing => {
+            Err(wifi_secret_unasked(asked == Asked::Password).into())
+        }
         _ => Ok(()),
     }
 }
