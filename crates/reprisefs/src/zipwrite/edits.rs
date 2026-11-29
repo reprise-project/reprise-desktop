@@ -305,12 +305,17 @@ fn holds(stored: &[Stored], taken: &Entries) -> bool {
 }
 
 /// Whether no Undo of the Delete that left `kept` in `zip` can ever land: the zip is gone or
-/// another file than the one the Delete left, or the copy no longer holds what it took out.
+/// another file than the one the Delete left, or the copy no longer holds what it took out. A
+/// zip missing with its folder, or from a folder now on another device (a drive unplugged or a
+/// share unmounted), may come back.
 pub(crate) fn never_back(zip: &Path, kept: &Kept) -> bool {
     use std::os::unix::fs::MetadataExt;
     let zip_gone = match std::fs::symlink_metadata(zip) {
         Ok(m) => !m.is_file() || kept.zip != crate::undo::ZipFile::of(&m),
-        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (zip.parent())
+            .and_then(|d| std::fs::metadata(d).ok())
+            .is_some_and(|d| d.dev() == kept.zip.dev),
+        Err(_) => false,
     };
     zip_gone || !archive::zip_stored(&kept.copy).is_some_and(|s| holds(&s, &kept.entries))
 }

@@ -3183,6 +3183,29 @@ mod tests {
     }
 
     #[test]
+    fn a_zip_missing_with_its_folder_or_from_a_folder_on_another_device_may_come_back() {
+        let (t, zip) = zip_of(&[("a.txt", "a"), ("b.txt", "b")], &[]);
+        let (stick, away) = (t.path().join("stick"), t.path().join("away"));
+        std::fs::create_dir(&stick).expect("mkdir");
+        let zip = {
+            let on_stick = stick.join("a.zip");
+            std::fs::rename(&zip, &on_stick).expect("move");
+            on_stick
+        };
+        let mut gone = kept(&zip, &["a.txt"], &t.path().join("keep"));
+        std::fs::rename(&stick, &away).expect("the drive goes");
+        assert!(!edits::never_back(&zip, &gone), "its folder went with it");
+        std::fs::rename(&away, &stick).expect("the drive comes back");
+        std::fs::remove_file(&zip).expect("remove");
+        assert!(edits::never_back(&zip, &gone), "removed from its folder");
+        gone.zip.dev ^= 1;
+        assert!(
+            !edits::never_back(&zip, &gone),
+            "its folder is a mount point left behind"
+        );
+    }
+
+    #[test]
     fn a_delete_past_what_the_copies_may_take_together_deletes_nothing_and_says_why() {
         let (t, zip) = zip_of(&[("a.txt", "a")], &[]);
         let keep = t.path().join("keep");
