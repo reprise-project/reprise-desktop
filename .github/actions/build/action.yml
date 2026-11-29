@@ -7,9 +7,9 @@ inputs:
   checks:
     description: "lint (fmt and clippy), test, or all."
     default: all
-  affected:
-    description: Test only the crates scripts/affected-tests picks against HEAD^, the merge commit's base.
-    default: "false"
+  base:
+    description: Test only the crates scripts/affected-tests picks against this commit; empty tests the whole workspace.
+    default: ""
   archive:
     description: Build the tests into nextest archives in this directory instead of running them.
     default: ""
@@ -58,7 +58,7 @@ runs:
       shell: bash
       run: runuser -u builder -- env HOME=/home/builder cargo build --locked -p reprise-encode-jxl
     # Target selection as in scripts/affected-tests: the gallery is the one example with tests.
-    - if: inputs.checks != 'lint' && inputs.affected != 'true' && inputs.partition == ''
+    - if: inputs.checks != 'lint' && inputs.base == '' && inputs.partition == ''
       shell: bash
       env:
         ARCHIVE: ${{ inputs.archive }}
@@ -69,11 +69,12 @@ runs:
           verb=(archive --archive-file "$ARCHIVE/tests.tar.zst")
         fi
         runuser -u builder -- env HOME=/home/builder REPRISE_TEST_FONTS="$REPRISE_TEST_FONTS" cargo nextest "${verb[@]}" --workspace --lib --bins --tests --example gallery --locked --profile ci
-    - if: inputs.checks != 'lint' && inputs.affected == 'true' && inputs.partition == ''
+    - if: inputs.checks != 'lint' && inputs.base != '' && inputs.partition == ''
       shell: bash
       env:
         ARCHIVE: ${{ inputs.archive }}
-      run: runuser -u builder -- env HOME=/home/builder REPRISE_TEST_FONTS="$REPRISE_TEST_FONTS" scripts/affected-tests ${ARCHIVE:+--archive "$ARCHIVE"} HEAD^ --profile ci
+        BASE: ${{ inputs.base }}
+      run: runuser -u builder -- env HOME=/home/builder REPRISE_TEST_FONTS="$REPRISE_TEST_FONTS" scripts/affected-tests ${ARCHIVE:+--archive "$ARCHIVE"} "$BASE" --profile ci
     # The archives hold absolute paths (CARGO_BIN_EXE_*), so they extract into the checkout at the
     # path they were built in.
     - if: inputs.partition != ''
