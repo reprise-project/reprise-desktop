@@ -198,6 +198,12 @@ fn base_input(
         (Kind::Open, _) => tr!("chooser-open"),
         _ => tr!("chooser-save"),
     };
+    let title = match title.trim() {
+        "" if folder_mode => tr!("chooser-title-select-folder"),
+        "" if kind == Kind::Open => tr!("chooser-title-open"),
+        "" => tr!("chooser-title-save"),
+        _ => title,
+    };
     let (filters, filter) = filters::with_current(
         o.get("filters")
             .map(filters::parse_filters)
@@ -392,6 +398,20 @@ mod tests {
         };
         let back: Output = toml::from_str(&toml::to_string(&out).unwrap()).unwrap();
         assert_eq!(back, out);
+    }
+
+    #[test]
+    fn a_pick_without_a_title_is_named_for_what_it_does() {
+        let title = |kind, directory: bool, title: &str| {
+            let mut o: HashMap<String, Variant<'_>> = HashMap::new();
+            o.insert("directory".into(), Variant::Bool(directory));
+            base_input(kind, "", title.into(), &o).title
+        };
+        assert_eq!(title(Kind::Open, false, ""), "Open");
+        assert_eq!(title(Kind::Open, true, " "), "Select Folder");
+        assert_eq!(title(Kind::Save, false, ""), "Save As");
+        assert_eq!(title(Kind::SaveFiles, false, ""), "Select Folder");
+        assert_eq!(title(Kind::Open, false, "Pick a song"), "Pick a song");
     }
 
     #[test]

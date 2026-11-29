@@ -10,6 +10,29 @@ fn set_check_moves_a_radios_own_dot_only() {
     assert_eq!(f.checked("all"), Some(true), "another group stays");
 }
 
+#[test]
+fn a_focus_in_the_group_follows_the_radio_the_host_checks() {
+    let mut f = Form::new(vec![
+        Item::radio("saver", 10, 10, "&Saver", "plan"),
+        Item::radio("balanced", 10, 32, "&Balanced", "plan"),
+        Item::radio("all", 10, 60, "&All", "range"),
+    ]);
+    assert_eq!(f.focus, f.index_of("saver"), "none checked: the first");
+    f.set_check("saver", false);
+    f.set_check("balanced", true);
+    assert_eq!(f.focus, f.index_of("balanced"));
+    f.set_check("all", true);
+    assert_eq!(f.focus, f.index_of("balanced"), "another group leaves it");
+}
+
+#[test]
+fn a_focus_the_host_put_on_an_unchecked_radio_stays() {
+    let mut f = radio_form();
+    f.focus_id("up");
+    f.set_check("down", true);
+    assert_eq!(f.focus, f.index_of("up"));
+}
+
 fn checked(f: &Form, id: &str) -> bool {
     matches!(
         f.item(id).map(|i| &i.control),

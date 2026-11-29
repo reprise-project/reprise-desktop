@@ -220,6 +220,21 @@ fn a_command_runs_its_row_and_organize_lists_delete_and_properties() {
 }
 
 #[test]
+fn organize_properties_on_a_managed_device_opens_its_status() {
+    let mut s = snapshot();
+    let outs = |row: &Row, s: &nm::Snapshot| -> Vec<Option<Outcome>> {
+        organize(Some(row), s).into_iter().map(|(_, o)| o).collect()
+    };
+    let lan = Row::Device("/dev/1".into());
+    assert_eq!(
+        outs(&lan, &s),
+        [None, Some(Outcome::OpenStatus("/dev/1".into()))]
+    );
+    s.devices[0].managed = false;
+    assert_eq!(outs(&lan, &s), [None, None], "an unmanaged device greys it");
+}
+
+#[test]
 fn control_panel_opens_settings_and_its_chevron_lists_the_headings() {
     let ctx = glass(Mode::Light);
     let mut f = folder(&ctx);
@@ -238,7 +253,11 @@ fn control_panel_opens_settings_and_its_chevron_lists_the_headings() {
     let (x, y) = mid(bl.segments[1].button);
     f.shell_pointer(&press(x, y), &s, &ctx);
     let (out, _) = f.shell_pointer(&release(x, y), &s, &ctx);
-    let page: Vec<OsString> = vec!["reprise-settings".into(), "--page".into(), "network".into()];
+    let page: Vec<OsString> = vec![
+        "reprise-settings".into(),
+        "--page".into(),
+        "airplane-and-proxy".into(),
+    ];
     assert_eq!(out, Some(Outcome::Spawn(page)));
     let (x, y) = mid(bl.segments[2].button);
     f.shell_pointer(&press(x, y), &s, &ctx);

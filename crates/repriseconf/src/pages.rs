@@ -173,6 +173,7 @@ const ALIASES: &[(&str, Page)] = &[
     ("accessibility", Page::TextKeys),
     ("vision", Page::MagnifierFilters),
     ("sounds", Page::Sound),
+    ("network", Page::Network),
 ];
 
 /// Old `--page` names of pages a separate program took over.
@@ -396,13 +397,46 @@ impl Page {
         ids.all(|other| other == id).then_some(id)
     }
 
-    /// Its `--page` name: the label in lower case, "&" spelled "and",
-    /// spaces as hyphens (`fonts-and-icons`).
+    /// Its `--page` name, fixed in code so a translated label never renames it.
     pub fn slug(self) -> String {
-        self.label()
-            .to_lowercase()
-            .replace('&', "and")
-            .replace(' ', "-")
+        match self {
+            Page::Appearance => "appearance",
+            Page::Background => "background",
+            Page::ScreenSaverLock => "screen-saver-and-lock",
+            Page::Display => "display",
+            Page::NightLight => "night-light",
+            Page::FontsAndIcons => "fonts-and-icons",
+            Page::Effects => "effects",
+            Page::Taskbar => "taskbar",
+            Page::StartMenu => "start-menu",
+            Page::Search => "search",
+            Page::Switcher => "window-switcher",
+            Page::VirtualDesktops => "virtual-desktops",
+            Page::WindowBehavior => "window-behavior",
+            Page::WindowRules => "window-rules",
+            Page::Keyboard => "keyboard",
+            Page::Mouse => "mouse",
+            Page::Touchpad => "touchpad",
+            Page::Tablet => "tablet",
+            Page::Thunderbolt => "thunderbolt",
+            Page::Cursor => "cursor",
+            Page::TextKeys => "text-and-keys",
+            Page::PointerAlerts => "pointer-and-alerts",
+            Page::MagnifierFilters => "magnifier-and-filters",
+            Page::Sound => "sound",
+            Page::ScreenCapture => "screen-capture",
+            Page::Notifications => "notifications",
+            Page::Startup => "startup",
+            Page::DefaultPrograms => "default-programs",
+            Page::Privacy => "privacy",
+            Page::RegionLanguage => "region-and-language",
+            Page::Network => "airplane-and-proxy",
+            Page::RemoteDesktop => "remote-desktop",
+            Page::LoginManager => "login-manager",
+            Page::Advanced => "advanced",
+            Page::Backup => "backup",
+        }
+        .to_string()
     }
 
     /// The page `name` opens: its slug, or an old name the page went by.
@@ -797,6 +831,74 @@ mod tests {
                 "User Accounts",
                 "Software Updates"
             ]
+        );
+    }
+
+    /// A test cannot swap the catalog (it loads once per process), so this pins the names
+    /// themselves; the old label-derived ones, and `network`, still open their pages.
+    #[test]
+    fn page_names_are_fixed_and_the_old_ones_still_open() {
+        let fixed: Vec<String> = Page::all().map(Page::slug).collect();
+        assert_eq!(
+            fixed,
+            [
+                "appearance",
+                "background",
+                "screen-saver-and-lock",
+                "fonts-and-icons",
+                "effects",
+                "taskbar",
+                "start-menu",
+                "search",
+                "window-switcher",
+                "virtual-desktops",
+                "window-behavior",
+                "window-rules",
+                "display",
+                "night-light",
+                "sound",
+                "screen-capture",
+                "notifications",
+                "keyboard",
+                "mouse",
+                "touchpad",
+                "cursor",
+                "tablet",
+                "thunderbolt",
+                "text-and-keys",
+                "pointer-and-alerts",
+                "magnifier-and-filters",
+                "airplane-and-proxy",
+                "remote-desktop",
+                "startup",
+                "default-programs",
+                "privacy",
+                "region-and-language",
+                "login-manager",
+                "advanced",
+                "backup",
+            ]
+        );
+        for (p, name) in Page::all().zip(&fixed) {
+            assert_eq!(Page::named(name), Some(p));
+        }
+        assert_eq!(Page::named("network"), Some(Page::Network));
+    }
+
+    #[test]
+    fn no_entry_shares_its_headings_name() {
+        for (heading, entries) in GROUPS {
+            for e in *entries {
+                let label = match e {
+                    Entry::Page(p) => p.label(),
+                    Entry::Program(id) => program(id).unwrap().label.to_string(),
+                };
+                assert_ne!(&label, heading, "an entry under {heading} has its own name");
+            }
+        }
+        assert_eq!(
+            trail("network"),
+            Some(("Network", "Airplane & Proxy".to_string()))
         );
     }
 

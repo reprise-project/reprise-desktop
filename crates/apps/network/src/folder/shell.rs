@@ -126,16 +126,24 @@ fn commands(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(String, bool, Option<Ou
     }
 }
 
-/// Organize's rows: Delete and Properties, live for a saved VPN.
-fn organize(row: Option<&Row>) -> Vec<(MenuItem, Option<Outcome>)> {
-    let conn = match row {
-        Some(Row::Vpn(c)) => Some(c.clone()),
-        _ => None,
+/// Organize's rows: Delete and Properties, live for a saved VPN. Properties on a managed
+/// device opens its Status sheet, which holds its addresses.
+fn organize(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(MenuItem, Option<Outcome>)> {
+    let (delete, properties) = match row {
+        Some(Row::Vpn(c)) => (
+            Some(Outcome::VpnDelete(c.clone())),
+            Some(Outcome::VpnProperties(c.clone())),
+        ),
+        Some(Row::Device(p)) => {
+            let live = s.devices.iter().any(|d| &d.path == p && d.managed);
+            (None, live.then(|| Outcome::OpenStatus(p.clone())))
+        }
+        None => (None, None),
     };
     let row = |label: String, out: Option<Outcome>| (item(&label, out.is_some()), out);
     vec![
-        row(tr!("folder-delete"), conn.clone().map(Outcome::VpnDelete)),
-        row(tr!("folder-properties"), conn.map(Outcome::VpnProperties)),
+        row(tr!("folder-delete"), delete),
+        row(tr!("folder-properties"), properties),
     ]
 }
 
@@ -291,7 +299,7 @@ impl Folder {
         self.shell.nav.row.search.text()
     }
 
-    fn bar_out(&mut self, out: cmdbar::Out, ctx: &Ctx) -> Outcome {
+    fn bar_out(&mut self, out: cmdbar::Out, s: &nm::Snapshot, ctx: &Ctx) -> Outcome {
         match out {
             cmdbar::Out::None => Outcome::None,
             cmdbar::Out::Redraw => Outcome::Redraw,
@@ -301,7 +309,7 @@ impl Folder {
             cmdbar::Out::Menu(ORGANIZE, under) => {
                 let row = self.list.selected().and_then(|i| self.rows.get(i)).cloned();
                 self.popup_for = row.as_ref().map(|r| r.key().to_string());
-                self.open_rows(organize(row.as_ref()), under, ctx)
+                self.open_rows(organize(row.as_ref(), s), under, ctx)
             }
             cmdbar::Out::Menu(..) => Outcome::None,
             cmdbar::Out::More(under) => {
@@ -415,7 +423,7 @@ impl Folder {
         let cl = self.cmdbar_layout(sl.command, ctx);
         let (bar, relit) = self.shell.cmdbar.window_pointer(p, &cl);
         if let Some(out) = bar {
-            return (Some(self.bar_out(out, ctx)), false);
+            return (Some(self.bar_out(out, s, ctx)), false);
         }
         if let PointerInput::Press { x, y, .. } = *p
             && sl.list.contains(x, y)
@@ -441,7 +449,7 @@ impl Folder {
             return Some(self.nav_out(out, &sl.nav, s, ctx));
         }
         if let Some(out) = self.shell.cmdbar.access_out(k, &cl) {
-            return Some(self.bar_out(out, ctx));
+            return Some(self.bar_out(out, s, ctx));
         }
         let tab = matches!(k.sym, keysym::TAB | keysym::ISO_LEFT_TAB);
         if tab && !k.mods.ctrl && !k.mods.alt {
@@ -455,7 +463,7 @@ impl Folder {
                     if !self.shell.cmdbar.focused() {
                         self.shell.focus = Part::List;
                     }
-                    self.bar_out(out, ctx)
+                    self.bar_out(out, s, ctx)
                 }
                 None => Outcome::None,
             });

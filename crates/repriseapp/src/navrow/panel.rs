@@ -203,7 +203,7 @@ mod tests {
             Some(vec![
                 "reprise-settings".into(),
                 "--page".into(),
-                "network".into()
+                "airplane-and-proxy".into()
             ])
         );
         assert_eq!(argv(2), None, "this window is already open");
@@ -239,7 +239,7 @@ mod tests {
         assert_eq!(own.1, None, "the window's own row opens nothing");
         assert_eq!(
             labels(rows),
-            ["Network Connections", "Network", "Remote Desktop"]
+            ["Network Connections", "Airplane & Proxy", "Remote Desktop"]
         );
         assert!(chevron(ME, 2).is_empty());
     }
