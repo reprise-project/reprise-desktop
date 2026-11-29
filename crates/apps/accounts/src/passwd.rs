@@ -356,12 +356,14 @@ mod tests {
         );
     }
 
-    /// A stand-in for passwd: three prompts, then success when the current password is "old" and the new one matches twice.
+    /// A stand-in for passwd: three prompts, each read with echo off, then success when the
+    /// current password is "old" and the new one matches twice.
     fn fake_passwd() -> Command {
         let mut c = Command::new("sh");
         c.arg("-c").arg(
-            "printf 'Changing password for jo.\\nCurrent password: '; read a; \
-             printf 'New password: '; read b; printf 'Retype new password: '; read c; \
+            "ask() { printf '%s' \"$1\"; stty -echo; read -r \"$2\"; stty echo; printf '\\n'; }; \
+             printf 'Changing password for jo.\\n'; \
+             ask 'Current password: ' a; ask 'New password: ' b; ask 'Retype new password: ' c; \
              if [ \"$a\" = old ] && [ \"$b\" = \"$c\" ]; then \
                echo 'passwd: password updated successfully'; \
              else echo 'passwd: Authentication token manipulation error'; exit 10; fi",
