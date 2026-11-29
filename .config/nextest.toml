@@ -36,3 +36,8 @@ final-status-level = "slow"
 
 [profile.ci.junit]
 path = "junit.xml"
+
+# An archive carries test and program binaries only; reprise-encode loads its codec from beside
+# itself.
+[profile.default.archive]
+include = [{ path = "debug/libreprise_encode_jxl.so", relative-to = "target", on-missing = "error" }]
