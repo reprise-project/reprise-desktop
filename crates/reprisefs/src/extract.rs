@@ -232,7 +232,10 @@ pub enum ForUndo {
     /// zip.
     Nothing,
     /// The entry that takes back the folder it made or what it put into a zip.
-    Entry(Undoable),
+    Entry(Box<Undoable>),
+    /// No entry, though it rewrote the zip: the host explains that to the Deletes there
+    /// ([`crate::undo::SharedUndo::explain`]).
+    Rewrote(std::path::PathBuf, crate::undo::Rewrote),
     /// Its entries were merged among what the folder held, or replaced a zip's files, or a zip's
     /// files were written again under another password, so Undo must not reach past it.
     Barrier,
@@ -483,7 +486,7 @@ fn run(
             Ok((into, made)) => ArchiveEvent::Landed {
                 undo: match made {
                     true => crate::undo::landed(&into).map_or(ForUndo::Nothing, |l| {
-                        ForUndo::Entry(Undoable::Extracted(into.clone(), l))
+                        ForUndo::Entry(Box::new(Undoable::Extracted(into.clone(), l)))
                     }),
                     false => ForUndo::Barrier,
                 },

@@ -29,10 +29,12 @@ pub(crate) enum Purpose {
     Undo,
 }
 
-/// The entry an undo removal reverses, the folders it touches and the failure that stopped it.
+/// The entry an undo removal reverses, the folders it touches, the zips its steps rewrote and the
+/// failure that stopped it.
 pub(crate) struct Undoing {
     undo: Undo,
     dirs: Vec<PathBuf>,
+    rewrote: Vec<(PathBuf, reprisefs::undo::Rewrote)>,
     error: Option<std::io::Error>,
     /// Keeps every other window's Undo off until what this one leaves is back.
     running: Running,
@@ -169,6 +171,7 @@ impl PendingRemoval {
             Some(Undoable::InZip {
                 zip,
                 wrote: ZipUndo::Deleted(_) | ZipUndo::Renamed { .. },
+                ..
             }) => (
                 Kind::Compress,
                 title(zip),
@@ -197,6 +200,7 @@ impl PendingRemoval {
             undo: Some(Undoing {
                 dirs: undo.dirs(),
                 undo,
+                rewrote: Vec::new(),
                 error: None,
                 running,
             }),
@@ -256,7 +260,12 @@ impl Explorer {
                         }
                         Removed::Erased | Removed::Restored(_) => r.gone.push(path),
                         Removed::Emptied(n) => log::info!("explorer: emptied {n} items"),
-                        Removed::Undone { purged } => r.gone.extend(purged),
+                        Removed::Undone(done) => {
+                            r.gone.extend(done.purged);
+                            if let Some(u) = r.undo.as_mut() {
+                                u.rewrote.extend(done.rewrote);
+                            }
+                        }
                     }
                 }
                 RemoveEvent::Failed { error, .. } if r.purpose == Purpose::Undo => {
@@ -353,7 +362,7 @@ impl Explorer {
             undos.push_all(batch);
             let error = undo.and_then(|u| {
                 let items = u.undo.steps().len().saturating_sub(done);
-                let left = undos.put_back(u.undo, u.running, done, u.error.as_ref());
+                let left = undos.put_back(u.undo, u.running, done, u.error.as_ref(), u.rewrote);
                 u.error.map(|e| (e, left.map(|id| (id, items))))
             });
             undos.forget_gone(&gone);

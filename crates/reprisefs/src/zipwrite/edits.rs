@@ -81,13 +81,13 @@ pub fn delete_undo(entries: &[Entry], roots: &[PathBuf]) -> Result<(), NoUndo> {
 
 /// What a Delete took out of a zip, for its Undo: the entries at or below `entries.roots`, as
 /// their [`fingerprint`] says, kept in the zip `copy`. `zip` is the device and inode the Delete
-/// left at the zip's path, until a later write into it recorded on the history explains another
-/// ([`crate::undo::UndoStack::push`]).
+/// left at the zip's path, and Undo's only target: a later write of that file known to the history
+/// moves it on to the file the write left ([`crate::undo::UndoStack::explain`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Kept {
     pub entries: Entries,
     pub copy: PathBuf,
-    pub zip: Option<crate::undo::FileId>,
+    pub zip: crate::undo::ZipFile,
 }
 
 /// What a rewrite does besides adding and keeping entries.
@@ -247,7 +247,7 @@ pub(super) fn renaming(
 /// what the Delete took out, or when anything in the zip took the place of a root, at it, below
 /// it, or as a file or link on the way to it.
 pub(super) fn putting_back(
-    (kept, zip): (&Kept, crate::undo::FileId),
+    (kept, zip): (&Kept, crate::undo::ZipFile),
     held: &HashMap<&Path, Kind>,
     left_out: &HashSet<PathBuf>,
     m: &crate::progress::Meter,
@@ -255,7 +255,7 @@ pub(super) fn putting_back(
     use std::os::unix::fs::OpenOptionsExt;
     let roots = &kept.entries.roots;
     let first = roots.first().map(|r| name_of(r)).unwrap_or_default();
-    if kept.zip.is_some_and(|id| id != zip) {
+    if kept.zip != zip {
         return Err(tr!("archive-undo-other-zip", name = &*first));
     }
     let changed = || tr!("archive-undo-copy-changed", name = &*first);
@@ -309,7 +309,7 @@ fn holds(stored: &[Stored], taken: &Entries) -> bool {
 pub(crate) fn never_back(zip: &Path, kept: &Kept) -> bool {
     use std::os::unix::fs::MetadataExt;
     let zip_gone = match std::fs::symlink_metadata(zip) {
-        Ok(m) => !m.is_file() || kept.zip.is_some_and(|id| id != (m.dev(), m.ino())),
+        Ok(m) => !m.is_file() || kept.zip != crate::undo::ZipFile::of(&m),
         Err(e) => e.kind() == std::io::ErrorKind::NotFound,
     };
     zip_gone || !archive::zip_stored(&kept.copy).is_some_and(|s| holds(&s, &kept.entries))

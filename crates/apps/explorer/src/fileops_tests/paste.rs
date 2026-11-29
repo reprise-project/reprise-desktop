@@ -528,7 +528,7 @@ fn undo_greys_and_ctrl_z_says_so_while_another_window_undoes() {
         d => panic!("a box: {:?}", d.is_some()),
     }
     ex.take_up();
-    other.put_back(undo, running, 1, None);
+    other.put_back(undo, running, 1, None, Vec::new());
     ex.sync_undo();
     assert_eq!(ex.undo, Some("Copy"));
 }

@@ -497,6 +497,7 @@ impl Explorer {
         let mut locked = None;
         let mut finished = false;
         let mut barrier = false;
+        let mut rewrote = Vec::new();
         for ev in ex.job.poll() {
             match ev {
                 ArchiveEvent::Landed { into, undo, .. } => {
@@ -504,10 +505,11 @@ impl Explorer {
                     match undo {
                         ForUndo::Entry(u) => {
                             if let Some(us) = &mut ex.undos {
-                                us.push(u);
+                                us.push(*u);
                             }
                         }
                         ForUndo::Barrier => barrier |= ex.undos.take().is_some(),
+                        ForUndo::Rewrote(zip, r) => rewrote.push((zip, r)),
                         ForUndo::Nothing => {}
                     }
                 }
@@ -519,6 +521,8 @@ impl Explorer {
         }
         if barrier {
             self.record_undos(ctx, |u| u.clear());
+        } else if !rewrote.is_empty() {
+            self.record_undos(ctx, move |u| u.explain(&rewrote));
         }
         let ex = self.extracting.as_mut()?;
         if let Some((index, ask)) = locked.filter(|_| !finished)
