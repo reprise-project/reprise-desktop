@@ -945,9 +945,14 @@ pub fn group_click_pick<T: Copy + PartialEq>(
         .or_else(|| windows.first().copied())
 }
 
-/// A label for a group of `app_id`'s windows: the last dotted segment (`org.gnome.Nautilus` reads
-/// `Nautilus`), else the id, else `Window`.
-pub fn group_name(app_id: &str) -> String {
+/// A label for a group of `app_id`'s windows: the Name of its desktop entry in `index`, else the
+/// id's last dotted segment (`org.gnome.Nautilus` reads `Nautilus`), else `Window`.
+pub fn group_name(index: &[reprisefs::apps::AppEntry], app_id: &str) -> String {
+    let entry = reprisefs::apps::AppId::new(app_id)
+        .and_then(|a| reprisefs::apps::entry_for_app_id(index, &a, |_| true));
+    if let Some(e) = entry {
+        return e.name.clone();
+    }
     let base = app_id.rsplit('.').next().unwrap_or(app_id).trim();
     if base.is_empty() {
         tr!("bar-group-name-fallback")
