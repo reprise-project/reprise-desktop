@@ -1426,6 +1426,47 @@ mod tests {
         );
     }
 
+    /// Glass's today box holds its number at any text size: a row clear above and below the
+    /// number's text box, pinned at text 150 and 200, scale 1 and 2.
+    #[test]
+    fn a_glass_today_box_grows_round_its_number_with_the_text() {
+        use crate::interface::Interface;
+        crate::pins::fonts();
+        let text = TextRenderer::load(&FontConfig::default());
+        let mut cal = Calendar::new(2026, 11, None, 0);
+        let mut got = Vec::new();
+        for pct in [150, 200] {
+            for s in [1, 2] {
+                let theme = crate::interfaces::theme_for(Interface::Glass)
+                    .with_text_size(pct)
+                    .scaled(s);
+                let cm = theme.controls();
+                let (w, h) = size(&cm);
+                let lay = layout(Rect::new(0, 0, w, h), &cm);
+                let px = theme.fonts.size_px;
+                let grid = |cal: &Calendar| {
+                    let mut c = Canvas::new((w * s) as u32, (h * s) as u32);
+                    draw(&mut c, &text, &theme.paint(), cal, &lay, false, px);
+                    c
+                };
+                cal.today = None;
+                let plain = grid(&cal);
+                cal.today = Some((2026, 11, 30));
+                let boxed = grid(&cal);
+                let number = lay
+                    .number_box(cal.cell_of(30), text.measure("30", false, px) / s)
+                    .scaled(s);
+                let ink = plain.differing_rect(&boxed);
+                assert!(
+                    ink.y < number.y && ink.bottom() > number.bottom(),
+                    "text {pct} scale {s}: the box {ink:?} spans the number {number:?}"
+                );
+                got.push((format!("text {pct} scale {s}"), crate::pins::fnv(&boxed)));
+            }
+        }
+        crate::pins::check("controls/calendar_today_grown", &got);
+    }
+
     /// A tick redraws the clock's square over the drawn popup, and the result is the popup drawn
     /// whole at the new time.
     #[test]

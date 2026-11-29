@@ -1,0 +1,4 @@
+text 150 scale 1 24f6d7af7fbbebd8
+text 150 scale 2 a021d16d8651386e
+text 200 scale 1 3e55b1554020347a
+text 200 scale 2 0be5db2261cd5d32
