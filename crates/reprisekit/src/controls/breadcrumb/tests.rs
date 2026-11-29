@@ -328,6 +328,27 @@ fn access_names_each_segment_and_its_chevron() {
     );
 }
 
+#[test]
+fn a_crumb_access_name_keeps_its_ampersand() {
+    let mut b = Breadcrumb::new();
+    b.set_place(
+        vec![crumb("Display & Sound", "group"), crumb("Sound", "sound")],
+        None,
+        "sound",
+    );
+    let l = lay(&b, FIELD);
+    let mut tree = Tree::window("Settings", (420, 30));
+    access(&b, &l, &stub(), PX, &mut tree, access::ROOT);
+    let names: Vec<String> = tree
+        .nodes()
+        .filter(|(_, n)| n.role() == Role::Button)
+        .filter_map(|(_, n)| n.label().map(str::to_string))
+        .collect();
+    for want in ["Display & Sound", "Folders in Display & Sound"] {
+        assert!(names.iter().any(|n| n == want), "{want} in {names:?}");
+    }
+}
+
 /// The states the pins draw: the name, then how to bring the breadcrumb there.
 fn states() -> Vec<(&'static str, Breadcrumb)> {
     let with = |f: &dyn Fn(&mut Breadcrumb)| {
