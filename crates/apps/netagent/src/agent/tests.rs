@@ -318,17 +318,223 @@ fn change(logind: &zbus::Connection, to: Logind) {
     });
 }
 
-/// Runs [`follow_session`] for session 7 against the bus at `address`.
+/// Runs [`follow_session`] for session 7 against the bus at `address`, as both buses, with this
+/// process as the compositor.
 fn following(address: &str) -> Receiver<Msg> {
+    following_compositor(address, Some(std::process::id()))
+}
+
+fn following_compositor(address: &str, compositor: Option<u32>) -> Receiver<Msg> {
     let address = address.to_owned();
     let (poster, msgs) = repriseapp::Poster::channel(repriseapp::Waker::noop());
     std::thread::spawn(move || {
         zbus::block_on(async {
             let conn = connect(&address).await;
-            follow_session(&conn, "7", &poster).await;
+            follow_session(&conn, &conn, compositor, "7", &poster).await;
         })
     });
     msgs
+}
+
+const VIEW_NAME: &str = "reprise.view.session7";
+
+/// The compositor's `reprise.View`, as the fake serves it.
+struct FakeView(View);
+
+#[zbus::interface(name = "reprise.View")]
+impl FakeView {
+    #[zbus(property)]
+    fn viewed(&self) -> bool {
+        self.0.viewed
+    }
+
+    #[zbus(property)]
+    fn locked(&self) -> bool {
+        self.0.locked
+    }
+}
+
+/// A compositor on `address` publishing `view` for session 7.
+async fn compositor(address: &str, view: View) -> zbus::Connection {
+    let conn = connect(address).await;
+    serve(&conn, reprisebus::view::PATH, FakeView(view)).await;
+    conn.request_name(VIEW_NAME).await.unwrap();
+    conn
+}
+
+/// The fake compositor's view changed to `to`, with the signals it sends.
+fn change_view(compositor: &zbus::Connection, to: View) {
+    zbus::block_on(async {
+        let iface = (compositor.object_server())
+            .interface::<_, FakeView>(reprisebus::view::PATH)
+            .await
+            .unwrap();
+        iface.get_mut().await.0 = to;
+        let v = iface.get().await;
+        v.viewed_changed(iface.signal_emitter()).await.unwrap();
+        v.locked_changed(iface.signal_emitter()).await.unwrap();
+    });
+}
+
+/// The first non-None state posted within 5 s; None posts while it is unknown are skipped.
+fn next_known(msgs: &Receiver<Msg>, what: &str) -> Facts {
+    loop {
+        if let Some(f) = facts_posted(msgs, what) {
+            return f;
+        }
+    }
+}
+
+/// A remote desktop session in the background: logind has it locked and inactive.
+const BACKGROUND: Logind = Logind {
+    locked: true,
+    active: false,
+    seat: true,
+    in_front: false,
+};
+
+#[test]
+fn the_compositors_view_is_posted_beside_loginds_state_and_followed() {
+    let Some(bus) = bus_with_no_services() else {
+        return;
+    };
+    let _login = zbus::block_on(logind(&bus.1, BACKGROUND));
+    let seen = View {
+        viewed: true,
+        locked: false,
+    };
+    let shell = zbus::block_on(compositor(&bus.1, seen));
+    let msgs = following(&bus.1);
+    let facts = next_known(&msgs, "the state at the start");
+    assert_eq!(facts.view, Some(seen));
+    assert_eq!(facts.allow(true), Ok(()), "its client sees it unlocked");
+
+    let unseen = View {
+        viewed: false,
+        locked: true,
+    };
+    change_view(&shell, unseen);
+    let facts = next_known(&msgs, "the client left");
+    assert_eq!(facts.view, Some(unseen));
+    assert_eq!(facts.allow(true), Err(Refusal::Locked));
+}
+
+#[test]
+fn without_a_compositor_view_logind_decides() {
+    let Some(bus) = bus_with_no_services() else {
+        return;
+    };
+    let _login = zbus::block_on(logind(&bus.1, BACKGROUND));
+    let msgs = following(&bus.1);
+    let facts = facts_posted(&msgs, "the state at the start").unwrap();
+    assert_eq!(facts.view, None);
+    assert_eq!(facts.allow(true), Err(Refusal::Locked));
+}
+
+#[test]
+fn a_compositor_that_appears_later_is_followed() {
+    let Some(bus) = bus_with_no_services() else {
+        return;
+    };
+    let _login = zbus::block_on(logind(&bus.1, BACKGROUND));
+    let msgs = following(&bus.1);
+    assert_eq!(facts_posted(&msgs, "logind alone").unwrap().view, None);
+    let seen = View {
+        viewed: true,
+        locked: false,
+    };
+    let _shell = zbus::block_on(compositor(&bus.1, seen));
+    assert_eq!(next_known(&msgs, "the compositor came").view, Some(seen));
+}
+
+#[test]
+fn a_view_that_cannot_be_read_or_whose_compositor_left_is_unknown() {
+    let Some(bus) = bus_with_no_services() else {
+        return;
+    };
+    let login = zbus::block_on(logind(&bus.1, BACKGROUND));
+    let seen = View {
+        viewed: true,
+        locked: false,
+    };
+    let shell = zbus::block_on(compositor(&bus.1, seen));
+    let msgs = following(&bus.1);
+    assert_eq!(next_known(&msgs, "the start").view, Some(seen));
+
+    zbus::block_on(async {
+        let server = shell.object_server();
+        server
+            .remove::<FakeView, _>(reprisebus::view::PATH)
+            .await
+            .unwrap();
+    });
+    // The object is gone without a signal; logind's next change prompts the read.
+    change(&login, BACKGROUND);
+    assert_eq!(
+        facts_posted(&msgs, "the failed read"),
+        None,
+        "no box while the view is unknown"
+    );
+
+    zbus::block_on(serve(&shell, reprisebus::view::PATH, FakeView(seen)));
+    assert_eq!(next_known(&msgs, "read again").view, Some(seen));
+    zbus::block_on(shell.release_name(VIEW_NAME)).unwrap();
+    assert_eq!(
+        facts_posted(&msgs, "the compositor left"),
+        None,
+        "a compositor seen once never hands back to logind"
+    );
+}
+
+#[test]
+fn a_view_from_a_process_other_than_the_compositor_is_never_trusted() {
+    let Some(bus) = bus_with_no_services() else {
+        return;
+    };
+    let _login = zbus::block_on(logind(&bus.1, BACKGROUND));
+    let seen = View {
+        viewed: true,
+        locked: false,
+    };
+    let _squatter = zbus::block_on(compositor(&bus.1, seen));
+    let msgs = following_compositor(&bus.1, Some(std::process::id() + 1));
+    assert_eq!(facts_posted(&msgs, "the start"), None);
+    let msgs = following_compositor(&bus.1, None);
+    assert_eq!(
+        facts_posted(&msgs, "no compositor pid"),
+        None,
+        "an owner nobody can check"
+    );
+}
+
+#[test]
+fn a_session_bus_connection_that_ends_leaves_the_state_unknown() {
+    let Some(bus) = bus_with_no_services() else {
+        return;
+    };
+    let _login = zbus::block_on(logind(&bus.1, BACKGROUND));
+    let seen = View {
+        viewed: true,
+        locked: false,
+    };
+    let _shell = zbus::block_on(compositor(&bus.1, seen));
+    let session_bus = zbus::block_on(connect(&bus.1));
+    let (followed, address) = (session_bus.clone(), bus.1.clone());
+    let (poster, msgs) = repriseapp::Poster::channel(repriseapp::Waker::noop());
+    std::thread::spawn(move || {
+        zbus::block_on(async {
+            let system = connect(&address).await;
+            let pid = Some(std::process::id());
+            follow_session(&system, &followed, pid, "7", &poster).await;
+        })
+    });
+    assert_eq!(next_known(&msgs, "the start").view, Some(seen));
+    zbus::block_on(session_bus.close()).unwrap();
+    assert_eq!(
+        facts_posted(&msgs, "the session bus ended"),
+        None,
+        "no box on a view nobody follows"
+    );
 }
 
 fn facts_posted(msgs: &Receiver<Msg>, what: &str) -> Option<Facts> {
@@ -349,6 +555,7 @@ fn the_sessions_state_is_posted_at_the_start_and_on_each_change() {
         locked: false,
         active: true,
         in_front: true,
+        view: None,
     };
     assert_eq!(facts_posted(&msgs, "the state at the start"), Some(front));
 
@@ -375,6 +582,7 @@ fn the_sessions_state_is_posted_at_the_start_and_on_each_change() {
         locked: false,
         active: false,
         in_front: false,
+        view: None,
     };
     assert_eq!(
         facts_posted(&msgs, "the switch to another session"),
@@ -457,6 +665,7 @@ const SEEN: Facts = Facts {
     locked: false,
     active: true,
     in_front: true,
+    view: None,
 };
 
 /// Serves [`Expectations`] as session `session`'s agent on a connection of its own.

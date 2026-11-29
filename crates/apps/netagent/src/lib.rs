@@ -366,6 +366,7 @@ mod tests {
             locked: false,
             active: true,
             in_front: true,
+            view: None,
         };
         app.handle(Msg::Facts(Some(facts)));
         for uuid in ["u-1", "u-2"] {

@@ -2,13 +2,15 @@
 //! network program said it is starting.
 //!
 //! A request gets a box only when the user started the activation (USER_REQUESTED) and NetworkManager
-//! lets the agent ask (ALLOW_INTERACTION), and this session is unlocked and active. A request for a
-//! connection this session [`Expected`] boxes here, a seatless session's included; one nobody
-//! expected boxes only when this session is its seat's active session, a console in front of it.
+//! lets the agent ask (ALLOW_INTERACTION), and someone sees this session unlocked: the compositor
+//! says so ([`View`]), or, from a compositor that publishes no view, logind says the session is
+//! unlocked and active. A request for a connection this session [`Expected`] boxes here, a seatless
+//! session's included; one nobody expected boxes only when this session is its seat's active
+//! session, a console in front of it.
 //! Every other request is answered at once, outside the queue. One box is open at a time; the rest
 //! wait in order. The session's state is checked again when a waiting request reaches the front,
-//! and an open box closes once that no longer holds: as UserCanceled when the session locks, so no
-//! other agent asks under the lock, else as NoSecrets, so the agent of the session now in front,
+//! and an open box closes once that no longer holds: as [`Answer::Locked`] when the session locks,
+//! so no other agent asks under the lock, else as NoSecrets, so the agent of the session now in front,
 //! or the next one, can ask.
 //!
 //! An expectation starts with the network program's `Expect`, lives while NetworkManager's active
@@ -21,6 +23,7 @@ use std::fmt;
 use std::time::{Duration, Instant};
 
 use reprise_network::rules;
+pub use reprisebus::view::View;
 use zeroize::Zeroizing;
 
 use crate::need::Secret;
@@ -62,6 +65,8 @@ pub enum Answer {
     Secret(Zeroizing<String>),
     /// Cancel or Esc in the box, or the deadline: NetworkManager stops asking.
     UserCanceled,
+    /// The box closed under a lock: NetworkManager stops asking, as no agent may ask under it.
+    Locked,
     /// NetworkManager withdrew the request, another took its place, or the agent is ending.
     AgentCanceled,
     /// NetworkManager asks the next agent.
@@ -73,6 +78,7 @@ impl fmt::Debug for Answer {
         f.write_str(match self {
             Answer::Secret(_) => "Secret(<redacted>)",
             Answer::UserCanceled => "UserCanceled",
+            Answer::Locked => "Locked",
             Answer::AgentCanceled => "AgentCanceled",
             Answer::NoSecrets(r) => return write!(f, "NoSecrets({r:?})"),
         })
@@ -98,6 +104,8 @@ pub enum Refusal {
     NoSession,
     Locked,
     Inactive,
+    /// The compositor says nobody sees the session, as a remote desktop session with no client.
+    Unseen,
     NotInFront,
     /// Another session's agent expects the connection.
     ExpectedElsewhere,
@@ -113,6 +121,7 @@ impl fmt::Display for Refusal {
             Refusal::NoSession => "the session's state is unknown",
             Refusal::Locked => "the session is locked",
             Refusal::Inactive => "the session is not active",
+            Refusal::Unseen => "nobody sees the session",
             Refusal::NotInFront => "the session is not its seat's active session",
             Refusal::ExpectedElsewhere => "another session started the connection",
             Refusal::QueueFull => "too many requests waiting",
@@ -131,22 +140,28 @@ pub fn interactive(flags: u32) -> Result<(), Refusal> {
     }
 }
 
-/// logind's state of this session.
+/// logind's state of this session, and the compositor's view of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Facts {
     pub locked: bool,
     pub active: bool,
-    /// This session is its seat's `ActiveSession`. A seatless session (RDP) never is.
+    /// This session is its seat's `ActiveSession`. A seatless session never is.
     pub in_front: bool,
+    /// None from a compositor that publishes no view; then `locked` and `active` stand for it.
+    pub view: Option<View>,
 }
 
 impl Facts {
     /// Whether a box may open in this session for a request it `expected` or not.
     pub fn allow(&self, expected: bool) -> Result<(), Refusal> {
-        if self.locked {
+        let (locked, seen, unseen) = match self.view {
+            Some(v) => (v.locked, v.viewed, Refusal::Unseen),
+            None => (self.locked, self.active, Refusal::Inactive),
+        };
+        if locked {
             Err(Refusal::Locked)
-        } else if !self.active {
-            Err(Refusal::Inactive)
+        } else if !seen {
+            Err(unseen)
         } else if !self.in_front && !expected {
             Err(Refusal::NotInFront)
         } else {
@@ -160,7 +175,7 @@ impl Facts {
 pub struct Requests {
     open: Option<Ask>,
     queue: VecDeque<Ask>,
-    /// logind's latest state of the session; None until it has given one.
+    /// The session's latest state; None until it has been read.
     facts: Option<Facts>,
 }
 
@@ -194,7 +209,7 @@ impl Requests {
         out
     }
 
-    /// logind's new state of the session; None when it can't be read.
+    /// The session's new state; None when it can't be read.
     pub fn session(&mut self, facts: Option<Facts>) -> Replies {
         self.facts = facts;
         let mut out = Vec::new();
@@ -202,7 +217,7 @@ impl Requests {
             && let Some(a) = self.open.take()
         {
             let answer = match r {
-                Refusal::Locked => Answer::UserCanceled,
+                Refusal::Locked => Answer::Locked,
                 r => Answer::NoSecrets(r),
             };
             out.push((a.id, answer));
@@ -293,8 +308,8 @@ struct Expectation {
     activating: bool,
 }
 
-/// The connections this session's network program is starting, by uuid, and logind's latest
-/// state of the session.
+/// The connections this session's network program is starting, by uuid, and the session's latest
+/// state.
 #[derive(Debug, Default)]
 pub struct Expected {
     set: HashMap<String, Expectation>,
@@ -311,7 +326,7 @@ impl Expected {
     }
 
     /// Whether the keyring's prompt may show for a request for `uuid` at `now`: the session expects
-    /// it, or is in front, and is active and unlocked.
+    /// it, or is in front, and someone sees it unlocked, by the box's rule ([`Facts::allow`]).
     pub fn may_prompt(&self, uuid: &str, now: Instant) -> bool {
         self.facts
             .is_some_and(|f| f.allow(self.expects(uuid, now)).is_ok())
@@ -432,6 +447,20 @@ mod tests {
         locked: false,
         active: true,
         in_front: true,
+        view: None,
+    };
+
+    const SEEN: View = View {
+        viewed: true,
+        locked: false,
+    };
+    /// A remote desktop session on a VT of its own with a client: logind has it locked, inactive
+    /// and behind the seat's console.
+    const BACKGROUND: Facts = Facts {
+        locked: true,
+        active: false,
+        in_front: false,
+        view: Some(SEEN),
     };
 
     /// No requests, in a session in front of its seat.
@@ -490,6 +519,105 @@ mod tests {
             seatless.allow(true),
             Ok(()),
             "a connection the session started"
+        );
+    }
+
+    #[test]
+    fn the_compositors_view_stands_for_loginds_lock_and_activity() {
+        let view = |viewed, locked| Some(View { viewed, locked });
+        let (ok, locked, unseen) = (Ok(()), Err(Refusal::Locked), Err(Refusal::Unseen));
+        for (logind_locked, active) in [(false, true), (true, true), (true, false), (false, false)]
+        {
+            for (seen, want) in [
+                (view(true, false), ok),
+                (view(true, true), locked),
+                (view(false, true), locked),
+                (view(false, false), unseen),
+            ] {
+                let facts = Facts {
+                    locked: logind_locked,
+                    active,
+                    in_front: true,
+                    view: seen,
+                };
+                assert_eq!(facts.allow(true), want, "{facts:?}");
+                assert_eq!(facts.allow(false), want, "{facts:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_seen_remote_session_boxes_what_it_expected_and_the_seats_front_keeps_the_rest() {
+        assert_eq!(BACKGROUND.allow(true), Ok(()));
+        assert_eq!(BACKGROUND.allow(false), Err(Refusal::NotInFront));
+        let lock_mode = Facts {
+            locked: true,
+            active: true,
+            in_front: true,
+            view: Some(SEEN),
+        };
+        assert_eq!(lock_mode.allow(true), Ok(()), "the remote side unlocked");
+        assert_eq!(lock_mode.allow(false), Ok(()));
+        let disconnected = Facts {
+            view: Some(View {
+                viewed: false,
+                locked: true,
+            }),
+            ..BACKGROUND
+        };
+        assert_eq!(disconnected.allow(true), Err(Refusal::Locked));
+    }
+
+    #[test]
+    fn without_a_view_logind_decides() {
+        let lock_mode = Facts {
+            locked: true,
+            ..FRONT
+        };
+        assert_eq!(lock_mode.allow(true), Err(Refusal::Locked));
+        let background = Facts {
+            view: None,
+            ..BACKGROUND
+        };
+        assert_eq!(background.allow(true), Err(Refusal::Locked));
+        let behind = Facts {
+            active: false,
+            ..FRONT
+        };
+        assert_eq!(behind.allow(true), Err(Refusal::Inactive));
+    }
+
+    #[test]
+    fn a_remote_box_closes_as_the_remote_side_locks_or_its_client_leaves() {
+        let mut r = Requests::default();
+        r.session(Some(BACKGROUND));
+        r.get(expected(1, "/a"));
+        assert_eq!(ids(&r), (Some(1), vec![]), "the box is up");
+        let locked = Facts {
+            view: Some(View {
+                viewed: true,
+                locked: true,
+            }),
+            ..BACKGROUND
+        };
+        assert_eq!(r.session(Some(locked)), [(1, Answer::Locked)]);
+
+        r.session(Some(BACKGROUND));
+        r.get(expected(2, "/b"));
+        let gone = Facts {
+            view: Some(View {
+                viewed: false,
+                locked: false,
+            }),
+            ..BACKGROUND
+        };
+        assert_eq!(
+            r.session(Some(gone)),
+            [(2, Answer::NoSecrets(Refusal::Unseen))]
+        );
+        assert_eq!(
+            r.get(expected(3, "/c")),
+            [(3, Answer::NoSecrets(Refusal::Unseen))]
         );
     }
 
@@ -618,7 +746,7 @@ mod tests {
         assert_eq!(
             r.session(Some(locked)),
             [
-                (1, Answer::UserCanceled),
+                (1, Answer::Locked),
                 (2, Answer::NoSecrets(Refusal::Locked)),
                 (3, Answer::NoSecrets(Refusal::Locked)),
             ]
@@ -705,7 +833,7 @@ mod tests {
             locked: true,
             ..seatless
         };
-        assert_eq!(r.session(Some(locked)), [(2, Answer::UserCanceled)]);
+        assert_eq!(r.session(Some(locked)), [(2, Answer::Locked)]);
     }
 
     #[test]
@@ -808,7 +936,16 @@ mod tests {
             ..FRONT
         });
         assert!(e.may_box(), "a session behind no seat");
+        e.facts = Some(BACKGROUND);
+        assert!(e.may_box(), "a remote session its client sees");
         for facts in [
+            Facts {
+                view: Some(View {
+                    viewed: false,
+                    locked: false,
+                }),
+                ..BACKGROUND
+            },
             Facts {
                 active: false,
                 ..FRONT
@@ -842,6 +979,37 @@ mod tests {
             ..FRONT
         });
         assert!(!e.may_prompt("u", t), "locked");
+    }
+
+    #[test]
+    fn a_remote_desktop_session_its_client_sees_unlocked_may_show_the_keyrings_prompt() {
+        let t = Instant::now();
+        let mut e = Expected {
+            facts: Some(BACKGROUND),
+            ..Default::default()
+        };
+        assert!(!e.may_prompt("u", t), "behind, not expected");
+        e.expect("u", t);
+        assert!(
+            e.may_prompt("u", t),
+            "logind's lock and activity are left aside"
+        );
+        e.facts = Some(Facts {
+            view: Some(View {
+                viewed: true,
+                locked: true,
+            }),
+            ..BACKGROUND
+        });
+        assert!(!e.may_prompt("u", t), "the remote side locked");
+        e.facts = Some(Facts {
+            view: Some(View {
+                viewed: false,
+                locked: false,
+            }),
+            ..BACKGROUND
+        });
+        assert!(!e.may_prompt("u", t), "nobody sees it");
     }
 
     #[test]
