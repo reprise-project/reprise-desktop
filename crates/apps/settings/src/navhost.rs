@@ -6,6 +6,7 @@
 use crate::SettingsApp;
 use crate::registry::{self, Entry, GROUPS, Page};
 use repriseapp::ctxmenu::{Popup, Step};
+use repriseapp::navrow::PlaceIcon;
 use repriseapp::navrow::panel::{self, Target};
 use repriseapp::{Ctx, KeyInput, Reply};
 use reprisekit::controls::breadcrumb::Crumb;
@@ -26,10 +27,10 @@ pub(crate) enum Pick {
 pub(crate) struct NavHost {
     /// A menu the row opened; it shows on popups of its own.
     pub menu: Option<Popup<Pick>>,
-    /// The page the crumbs name, and whether they had the icon.
-    trail_for: Option<(Page, bool)>,
-    /// The place's icon the address shows, once loaded.
-    icon: Option<reprisekit::raster::Canvas>,
+    /// The page the crumbs name.
+    trail_for: Option<Page>,
+    /// The place's icon the address shows.
+    icon: PlaceIcon,
     /// The menu the row asked for, opened once the event has a context.
     pub asked: Option<(RowMenu, Rect)>,
 }
@@ -64,23 +65,25 @@ pub(crate) fn crumbs(page: Page) -> (Vec<Crumb>, String) {
 }
 
 impl SettingsApp {
-    /// Load the address's icon.
+    /// Fetches the address's icon at the crumbs' size: on the first event and before each draw,
+    /// again once the text size or the scale moved it.
     pub(crate) fn prime_nav_icon(&mut self, ctx: &mut Ctx) {
-        if self.nav.icon.is_none() {
-            self.nav.icon = ctx.icons.get("preferences-system", 16);
+        let u = ctx.form_units();
+        if (self.nav.icon).follow(&["preferences-system"], u, &mut ctx.icons) {
+            (self.sheet.row.crumbs).set_icon(self.nav.icon.icon().cloned());
         }
     }
 
     /// The crumbs follow the open page.
     pub(crate) fn sync_trail(&mut self) {
         let page = registry::open(&self.sheet);
-        let now = Some((page, self.nav.icon.is_some()));
+        let now = Some(page);
         if self.nav.trail_for == now || self.sheet.editing_address() {
             return;
         }
         self.nav.trail_for = now;
         let (crumbs, text) = crumbs(page);
-        let icon = self.nav.icon.clone();
+        let icon = self.nav.icon.icon().cloned();
         (self.sheet).set_trail(crumbs, &text, &panel::root(), icon);
     }
 

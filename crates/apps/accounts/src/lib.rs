@@ -1302,6 +1302,12 @@ impl App for AccountsApp {
 }
 
 impl repriseapp::Extended for AccountsApp {
+    fn follow_scale(&mut self, win: WinId, _scale: i32, ctx: &mut Ctx) {
+        if win == repriseapp::MAIN {
+            self.follow_row_icon(ctx);
+        }
+    }
+
     fn fixed(&self) -> bool {
         true
     }

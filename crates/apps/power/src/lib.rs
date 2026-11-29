@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 
 use repriseapp::ctxmenu::{Popup, Step};
 use repriseapp::keys::sheet_input;
-use repriseapp::navrow::panel;
+use repriseapp::navrow::{PlaceIcon, panel};
 use repriseapp::oneshot::{self, ErrorBox};
 use repriseapp::{App, Child, Ctx, Event, PointerInput, Reply, WinId};
 use reprisebus::charge::{self, ChargeLimit};
@@ -53,6 +53,7 @@ use upower::{Power, State};
 
 /// Power Options' desktop entry id, which its crumbs name.
 const ME: &str = "reprise-power.desktop";
+const NAV_ICON: &str = "preferences-system-power-management";
 
 /// What a row of a menu the nav row opened does.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -87,9 +88,7 @@ struct PowerApp {
     /// The nav row asked for this menu; it opens once the event has a context.
     asked_menu: Option<(propsheet::RowMenu, Rect)>,
     /// The nav row's place icon.
-    nav_icon: Option<Canvas>,
-    /// The sheet's crumbs carry the place icon.
-    trail_icon: bool,
+    nav_icon: PlaceIcon,
     /// The sheet was built before an event gave us a `&mut Ctx` to read the icon from, so it draws a placeholder and wants rebuilding.
     iconless: bool,
     hidden: bool,
@@ -325,14 +324,23 @@ impl PowerApp {
     }
 
     fn ensure(&mut self, ctx: &mut Ctx) {
-        if self.nav_icon.is_none() {
-            self.nav_icon = ctx.icons.get("preferences-system-power-management", 16);
-        }
+        self.follow_nav_icon(ctx);
         let icon = ctx
             .icons
-            .get("preferences-system-power-management", 32)
+            .get(NAV_ICON, 32)
             .or_else(|| ctx.icons.get("battery", 32));
         self.build(Some(icon));
+    }
+
+    /// Fetches the nav row's place icon at the crumbs' size, again once the text size or the
+    /// scale moved it.
+    fn follow_nav_icon(&mut self, ctx: &mut Ctx) {
+        if !(self.nav_icon).follow(&[NAV_ICON], ctx.form_units(), &mut ctx.icons) {
+            return;
+        }
+        if let Some(s) = &mut self.sheet {
+            (s.sheet.row.crumbs).set_icon(self.nav_icon.icon().cloned());
+        }
     }
 
     /// Lay the sheet out for the look: a settings page with a side pane under a look with page
@@ -351,14 +359,11 @@ impl PowerApp {
         s.sheet.fit_list(&ctx.text, forms.fonts.size_px);
         let glass = reprisekit::look::client_glass(&ctx.theme, true).is_some();
         s.sheet.set_row(glass, &forms.controls());
-        // Setting the trail ends an edit and a press on a crumb: only a new sheet or the icon's
-        // arrival sets it.
-        let icon_came = self.nav_icon.is_some() && !self.trail_icon;
-        if s.sheet.row.crumbs.crumbs.is_empty() || icon_came {
+        // Setting the trail ends an edit and a press on a crumb: only a new sheet sets it.
+        if s.sheet.row.crumbs.crumbs.is_empty() {
             let (crumbs, text, label) = panel::crumbs(ME).unwrap_or_default();
-            s.sheet
-                .set_trail(crumbs, &text, &label, self.nav_icon.clone());
-            self.trail_icon = self.nav_icon.is_some();
+            let icon = self.nav_icon.icon().cloned();
+            s.sheet.set_trail(crumbs, &text, &label, icon);
         }
     }
 
@@ -802,6 +807,12 @@ impl App for PowerApp {
 }
 
 impl repriseapp::Extended for PowerApp {
+    fn follow_scale(&mut self, win: WinId, _scale: i32, ctx: &mut Ctx) {
+        if win == repriseapp::MAIN {
+            self.follow_nav_icon(ctx);
+        }
+    }
+
     fn fixed(&self) -> bool {
         true
     }

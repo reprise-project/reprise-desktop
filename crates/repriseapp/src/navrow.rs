@@ -19,10 +19,12 @@ use reprisekit::controls::breadcrumb::{self, Crumb};
 use reprisekit::controls::form;
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::navrow::{self, Focus, Hit, Layout, NavRow};
+use reprisekit::icontheme::IconCache;
 use reprisekit::look::Paint;
 use reprisekit::pointer::Shape;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::textedit::{Caret, TextEdit, keysym};
+use reprisekit::theme::TextUnits;
 
 /// A menu the row asks the program to open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,6 +55,32 @@ pub enum Out {
     Leave,
 }
 
+/// A window's place icon in its crumbs, fetched at the crumbs' icon size for their text size.
+#[derive(Clone, Debug, Default)]
+pub struct PlaceIcon {
+    /// The size (logical px) and scale it was fetched at.
+    at: Option<(i32, i32)>,
+    icon: Option<Canvas>,
+}
+
+impl PlaceIcon {
+    /// Fetches the first of `names` the theme has, for crumbs at text `u`, when that size or
+    /// `icons`' scale moved since the last fetch; true when it fetched.
+    pub fn follow(&mut self, names: &[&str], u: TextUnits, icons: &mut IconCache) -> bool {
+        let at = (addressbar::field_icon_px(u), icons.scale());
+        if self.at == Some(at) {
+            return false;
+        }
+        self.at = Some(at);
+        self.icon = names.iter().find_map(|n| icons.get(n, at.0));
+        true
+    }
+
+    pub fn icon(&self) -> Option<&Canvas> {
+        self.icon.as_ref()
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Nav {
     pub row: NavRow,
@@ -62,12 +90,23 @@ pub struct Nav {
     keyboard: bool,
     /// The field a Ctrl+V asked the clipboard for.
     paste_to: Option<Focus>,
+    icon: PlaceIcon,
 }
 
 impl Nav {
-    /// A new place: its crumbs, its icon, the text the address edits from and the place the
-    /// search cue names.
-    pub fn set_place(&mut self, crumbs: Vec<Crumb>, icon: Option<Canvas>, text: &str, cue: &str) {
+    /// The place's icon follows the row's text size and the scale ([`PlaceIcon::follow`]). A
+    /// program calls it on its events and before each draw
+    /// ([`Extended::follow_scale`](crate::Extended::follow_scale)).
+    pub fn follow(&mut self, names: &[&str], ctx: &mut Ctx) {
+        if self.icon.follow(names, ctx.theme.text, &mut ctx.icons) {
+            self.row.crumbs.set_icon(self.icon.icon().cloned());
+        }
+    }
+
+    /// A new place: its crumbs, the text the address edits from and the place the search cue
+    /// names. The crumbs wear the place's icon ([`Nav::follow`]).
+    pub fn set_place(&mut self, crumbs: Vec<Crumb>, text: &str, cue: &str) {
+        let icon = self.icon.icon().cloned();
         self.row.crumbs.set_place(crumbs, icon, text);
         self.row.search.set_cue(cue);
         if self.focus == Some(Focus::Address) {

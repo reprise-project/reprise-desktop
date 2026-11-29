@@ -11,6 +11,8 @@ use std::ffi::OsString;
 
 /// User Accounts' desktop entry id, which its crumbs name.
 pub(crate) const ME: &str = "reprise-accounts.desktop";
+/// The theme icon the crumbs show.
+const PLACE_ICON: &str = "system-users";
 
 /// A menu the nav row opened, each row the command line it starts.
 pub(crate) type NavMenu = Option<Popup<Vec<OsString>>>;
@@ -43,9 +45,16 @@ impl AccountsApp {
             false => 0,
         };
         self.users.set_row(h);
+        self.follow_row_icon(ctx);
         if self.users.row_height() > 0 && self.users.nav.row.crumbs.crumbs.is_empty() {
-            let icon = ctx.icons.get("system-users", 16);
-            panel::set_place(&mut self.users.nav, ME, icon);
+            panel::set_place(&mut self.users.nav, ME);
+        }
+    }
+
+    /// Before each draw: the crumbs' icon follows the text size and the scale.
+    pub(crate) fn follow_row_icon(&mut self, ctx: &mut Ctx) {
+        if self.users.row_height() > 0 {
+            self.users.nav.follow(&[PLACE_ICON], ctx);
         }
     }
 

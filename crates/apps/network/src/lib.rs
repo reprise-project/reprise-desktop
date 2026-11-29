@@ -45,6 +45,7 @@ use reprisekit::art::neticon;
 use reprisekit::controls::filedlg::{self, DlgMode, Fields, FileDlg};
 use reprisekit::controls::form;
 use reprisekit::controls::hosted::Hosted;
+use reprisekit::controls::listview;
 use reprisekit::controls::msgbox;
 use reprisekit::controls::propsheet::{self, PropSheet};
 use reprisekit::look::Paint;
@@ -185,9 +186,10 @@ struct NetApp {
     dialog_text: Option<Rc<TextRenderer>>,
     /// `Ctx::forms` as of the last event, which `children` and `initial_size` size windows by.
     forms: Theme,
-    /// The icon theme's "network-vpn" at 16 px; see `read_icons`.
+    /// The icon theme's "network-vpn" at the rows' art size; see `read_icons`.
     vpn_icon: Option<Canvas>,
-    icons_read: bool,
+    /// The rows' icon edge and the scale the icons were fetched at; 0 before the first fetch.
+    icons_at: (i32, i32),
     /// The rows changed: the next draw of the folder fits its last
     /// column to the body again and scrolls the selection back into view.
     refit: bool,
@@ -1359,15 +1361,21 @@ impl NetApp {
         });
     }
 
-    /// Hand the folder its VPN icon on the first event with a [`Ctx`],
-    /// which `Event::Wake` does not carry.
+    /// Hand the folder its icons on the first event with a [`Ctx`], which `Event::Wake` does not
+    /// carry, and before each draw: the crumbs' and the rows' follow the text size, all of them
+    /// the scale.
     fn read_icons(&mut self, ctx: &mut Ctx) {
-        if self.icons_read {
+        self.folder.shell.nav.follow(&[folder::PLACE_ICON], ctx);
+        let at = (listview::icon_px(ctx.theme.text), ctx.icons.scale());
+        if self.icons_at == at {
             return;
         }
-        self.icons_read = true;
-        self.vpn_icon = ctx.icons.get("network-vpn", 16);
-        self.folder.wear_icons(|name, px| ctx.icons.get(name, px));
+        if self.icons_at.1 != at.1 {
+            self.folder.wear_icons(|name, px| ctx.icons.get(name, px));
+        }
+        self.icons_at = at;
+        self.folder.icon_px = at.0;
+        self.vpn_icon = ctx.icons.get("network-vpn", folder::art_px(at.0));
         self.folder.refresh(&self.snapshot, self.vpn_icon.clone());
         self.refit = true;
     }
@@ -1655,6 +1663,12 @@ impl App for NetApp {
 }
 
 impl repriseapp::Extended for NetApp {
+    fn follow_scale(&mut self, win: WinId, _scale: i32, ctx: &mut Ctx) {
+        if win == repriseapp::MAIN {
+            self.read_icons(ctx);
+        }
+    }
+
     fn hidden(&self) -> bool {
         self.hidden
     }
@@ -1875,6 +1889,32 @@ mod tests {
         app.event(KEY, ctrl(b'a'), &mut ctx);
         assert_eq!(app.event(KEY, ctrl(b'c'), &mut ctx).copy, None);
         assert_eq!(app.event(KEY, ctrl(b'x'), &mut ctx).copy, None);
+    }
+
+    #[test]
+    fn the_rows_wear_art_at_the_text_size() {
+        use repriseapp::Extended as _;
+        let mut app = NetApp {
+            snapshot: nm::Snapshot {
+                devices: vec![nm::Device {
+                    path: "/dev/1".into(),
+                    kind: nm::Kind::Wired,
+                    state: nm::State::Connected,
+                    managed: true,
+                    ..Default::default()
+                }],
+                nm_running: true,
+                ..Default::default()
+            },
+            ..NetApp::default()
+        };
+        let mut ctx = test_ctx(folder::CLIENT);
+        let worn = |app: &NetApp| app.folder.list.view.rows[0].icon.as_ref().map(|c| c.width);
+        app.follow_scale(repriseapp::MAIN, 1, &mut ctx);
+        assert_eq!(worn(&app), Some(16));
+        ctx.theme = ctx.theme.with_text_size(200);
+        app.follow_scale(repriseapp::MAIN, 1, &mut ctx);
+        assert_eq!(worn(&app), Some(32), "the 32 px art at 200%");
     }
 
     /// The text of the notice up and its window.

@@ -5,7 +5,7 @@ use repriseapp::{BTN_LEFT, BTN_RIGHT, Ctx, KeyInput};
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::art::printbadge::{self, Badge};
 use reprisekit::controls::hosted::Hosted;
-use reprisekit::controls::listview::{self, Column};
+use reprisekit::controls::listview::{self, Column, IconRows};
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::taskpane::{self, Body, Section, TaskPane};
 use reprisekit::look::Paint;
@@ -259,7 +259,7 @@ pub fn check_name(old: &str, typed: &str, s: &Snapshot) -> Result<Option<String>
 
 pub struct Folder {
     pub pane: TaskPane,
-    pub list: List,
+    pub list: List<IconRows>,
     /// The printers shown: under the shell layout, those the search keeps of `all_names`.
     names: Vec<String>,
     all_names: Vec<String>,
@@ -289,7 +289,7 @@ impl Folder {
 
     pub fn new() -> Folder {
         let mut shell = shell::Shell::default();
-        repriseapp::navrow::panel::set_place(&mut shell.nav, ME, None);
+        repriseapp::navrow::panel::set_place(&mut shell.nav, ME);
         Folder {
             pane: TaskPane {
                 sections: vec![

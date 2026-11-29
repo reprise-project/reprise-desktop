@@ -5,7 +5,7 @@ use repriseapp::detailslist::{List, Press};
 use repriseapp::{BTN_RIGHT, Ctx, KeyInput};
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::art::neticon::{self, NetIcon};
-use reprisekit::controls::listview::{self, Column};
+use reprisekit::controls::listview::{self, Column, IconRows};
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::taskpane::{self, Body, Section, TaskPane};
 use reprisekit::look::Paint;
@@ -22,6 +22,9 @@ mod shell;
 pub use shell::{ME, Part};
 
 pub const CLIENT: (i32, i32) = (792, 470);
+
+/// The folder's own icon, which the crumbs and the details pane show.
+pub const PLACE_ICON: &str = "preferences-system-network";
 
 const PANE_W: i32 = 200;
 /// The list is borderless: y 1 puts the header's face on y 2 and the body on y 18.
@@ -130,6 +133,12 @@ pub enum Outcome {
         conn_path: String,
         name: String,
     },
+}
+
+/// The edge (logical px) of the art a row draws at icon edge `icon_px`: the 16 px art grows to
+/// 32 once the row has room for it.
+pub fn art_px(icon_px: i32) -> i32 {
+    if icon_px >= 32 { 32 } else { 16 }
 }
 
 /// The list's rows, cells and groups from a snapshot: adapters first, saved VPNs under their own heading; empty without NetworkManager. Icons are left to [`Folder::refresh`], which has the icon theme.
@@ -410,7 +419,9 @@ fn folder_lines() -> Vec<(String, bool)> {
 /// The window's model: task pane and list. Nothing here reads the bus; the host owns the snapshot and acts on the [`Outcome`]s.
 pub struct Folder {
     pub pane: TaskPane,
-    pub list: List,
+    pub list: List<IconRows>,
+    /// The rows' icon edge ([`listview::icon_px`] at the text size), which picks their art.
+    pub icon_px: i32,
     /// The rows shown: under the shell layout, those the search keeps of `all_rows`.
     rows: Vec<Row>,
     all_rows: Vec<Row>,
@@ -437,7 +448,7 @@ impl Default for Folder {
 impl Folder {
     pub fn new() -> Folder {
         let mut shell = shell::Shell::default();
-        repriseapp::navrow::panel::set_place(&mut shell.nav, ME, None);
+        repriseapp::navrow::panel::set_place(&mut shell.nav, ME);
         Folder {
             pane: TaskPane {
                 sections: pane_sections(),
@@ -449,6 +460,7 @@ impl Folder {
                 Column::new(&tr!("folder-column-status"), STATUS_W),
                 Column::new(&tr!("folder-column-device"), DEVICE_W),
             ]),
+            icon_px: listview::ICON_PX,
             rows: Vec::new(),
             all_rows: Vec::new(),
             all_cells: Vec::new(),
@@ -461,33 +473,34 @@ impl Folder {
         }
     }
 
-    /// Other Places' icons, the crumbs' place icon and the details pane's icons, each the
-    /// `icon` it names at its size.
+    /// Other Places' icons and the details pane's icons, each the `icon` it names at its size.
     pub fn wear_icons(&mut self, mut icon: impl FnMut(&str, i32) -> Option<Canvas>) {
         if let Some(Body::Links(rows)) = self.pane.sections.get_mut(OTHER).map(|s| &mut s.body) {
             for (row, (name, _)) in rows.iter_mut().zip(OTHER_PLACES) {
                 row.icon = icon(name, 16);
             }
         }
-        let place = icon("preferences-system-network", 16);
-        repriseapp::navrow::panel::set_place(&mut self.shell.nav, ME, place);
         let big = reprisekit::controls::detailspane::ICON;
-        self.folder_icon = icon("preferences-system-network", big);
+        self.folder_icon = icon(PLACE_ICON, big);
         self.big_icons = shell::BIG_ICONS.map(|name| icon(name, big));
     }
 
-    /// A new snapshot: rows, icons and Details lines. The selection follows its row's path. `vpn_icon` is the theme's "network-vpn" at 16 px; without it a VPN row gets the wired icon's VPN badge.
+    /// A new snapshot: rows, icons and Details lines. The selection follows its row's path. `vpn_icon` is the theme's "network-vpn" at [`art_px`]; without it a VPN row gets the wired icon's VPN badge.
     pub fn refresh(&mut self, s: &nm::Snapshot, vpn_icon: Option<Canvas>) {
         let (rows, mut cells, _) = rows_for(s);
+        let art = match art_px(self.icon_px) == 32 {
+            true => neticon::draw32,
+            false => neticon::draw,
+        };
         for (row, cell) in rows.iter().zip(cells.iter_mut()) {
             cell.icon = Some(std::rc::Rc::new(match row {
                 Row::Device(path) => match s.devices.iter().find(|d| &d.path == path) {
-                    Some(d) => neticon::draw(status::device_icon(d), false),
-                    None => neticon::draw(NetIcon::Wired, false),
+                    Some(d) => art(status::device_icon(d), false),
+                    None => art(NetIcon::Wired, false),
                 },
                 Row::Vpn(_) => vpn_icon
                     .clone()
-                    .unwrap_or_else(|| neticon::draw(NetIcon::Wired, true)),
+                    .unwrap_or_else(|| art(NetIcon::Wired, true)),
             }));
         }
         if let Some(key) = &self.popup_for

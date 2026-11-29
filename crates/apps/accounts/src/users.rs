@@ -634,7 +634,7 @@ pub(crate) mod tests {
                 let mut u = Users::new();
                 u.restyle(true);
                 u.set_row(row_h);
-                repriseapp::navrow::panel::set_place(&mut u.nav, crate::navhost::ME, None);
+                repriseapp::navrow::panel::set_place(&mut u.nav, crate::navhost::ME);
                 u.refresh(three(), vec![None; 3]);
                 let (w, h) = ctx.size;
                 let mut c = Canvas::with_scale(w as u32, h as u32, k);
