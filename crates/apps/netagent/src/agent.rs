@@ -4,11 +4,21 @@
 //! until the box is done or [`DEADLINE`] passes; zbus runs each call on its own task, so
 //! `CancelGetSecrets` gets through meanwhile.
 //!
+//! A request for an agent-owned key first reads the keyring, within [`LOOKUP_MAX`], and only one
+//! the keyring can't answer goes on. The keyring's unlock prompt shows only for a request that may
+//! box, while the session expects its connection or is in front ([`Expected::may_prompt`]) and no
+//! other session's agent expects it. A screen lock that ends the prompt cancels the request, as it
+//! cancels a box; any other loss of the prompt leaves the request to the model, which hands it on.
+//! The store after a box may prompt while the session stays active and unlocked
+//! ([`Expected::may_box`]), since its connection leaves activating once the reply is in.
+//!
 //! Order: zbus starts a task per call in the order the calls arrive, and a handler checks the
-//! caller and posts to the model, or notes the request as routing, before its first await, so a
-//! `CancelGetSecrets` finds the `GetSecrets` it follows. Each post is made under the lock of
-//! [`Owner`], which a new owner of NetworkManager's name takes to post [`Msg::CancelAll`], so no
-//! request of an old owner comes after it.
+//! caller and takes its [`Watch`] before its first await, so a `CancelGetSecrets` finds the
+//! `GetSecrets` it follows. A request whose watch ended neither posts to the model nor routes.
+//! Watches are taken and ended, each post is made, and each request is noted as routing under the
+//! lock of [`Owner`], which a new owner of NetworkManager's name takes to end every watch and post
+//! [`Msg::CancelAll`], so no request of an old owner comes after it. Saves, deletes and the store
+//! after a box take their uuid's turn ([`keyring::Turns`]) before their first await too.
 //!
 //! Routing: a request for a connection this session's network program `Expect`ed boxes here.
 //! Otherwise every other session's agent is asked `Expects` on the session bus, within
@@ -17,12 +27,15 @@
 //! model, so two agents asking each other never wait on each other.
 
 use std::collections::{HashMap, HashSet};
+use std::pin::pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
+use reprise_network::rules;
+use reprisebus::secrets::{self, Until};
 use reprisekit::tr;
 use serde::ser::{Serialize, SerializeMap, Serializer};
 use zbus::message::Header;
@@ -30,7 +43,8 @@ use zbus::zvariant::Type;
 use zbus::{OwnedObjectPath, OwnedVariant, Signature, Variant};
 use zeroize::Zeroizing;
 
-use crate::dict::{self, Decoded, Hints, Skipped};
+use crate::dict::{self, Decoded, Hints};
+use crate::keyring::{self, Slot};
 use crate::model::{self, Answer, Ask, Expected, Facts, Id, Key, Refusal};
 use crate::need;
 
@@ -150,6 +164,34 @@ pub struct Held {
     name: Option<String>,
     /// The requests asking other agents before they reach the model, by key.
     routing: HashMap<Key, Id>,
+    next: u64,
+    /// Each live watch's request key (none for a store after a box), and the sender whose drop
+    /// ends it.
+    watches: HashMap<u64, (Option<Key>, async_channel::Sender<()>)>,
+}
+
+/// A request's life before it reaches the model, or a store's after its box: a
+/// `CancelGetSecrets` for its key, or a new owner of NetworkManager's name, ends it.
+struct Watch {
+    id: u64,
+    ended: async_channel::Receiver<()>,
+    owner: Owner,
+}
+
+impl Watch {
+    fn live(&self) -> bool {
+        !self.ended.is_closed()
+    }
+
+    async fn ended(&self) {
+        let _ = self.ended.recv().await;
+    }
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        self.owner.lock().watches.remove(&self.id);
+    }
 }
 
 /// NetworkManager's unique name, kept by [`keep_registered`]. Only it may call the agent.
@@ -167,40 +209,75 @@ impl Owner {
     }
 
     /// The lock, if `hdr`'s sender holds NetworkManager's name.
-    fn held(&self, hdr: &Header<'_>) -> Result<MutexGuard<'_, Held>, Error> {
+    fn holder(&self, hdr: &Header<'_>) -> Option<MutexGuard<'_, Held>> {
         let owner = self.lock();
         let sender = hdr.sender().map(|s| s.as_str());
-        if reprisebus::sent_by(sender, owner.name.as_deref()) {
-            return Ok(owner);
-        }
-        log::warn!("refusing a secret agent call from {sender:?}, which is not {NM}");
-        Err(Error::PermissionDenied(format!(
-            "only {NM} may call the agent"
-        )))
+        reprisebus::sent_by(sender, owner.name.as_deref()).then_some(owner)
     }
 
-    /// Posts `msg` if `hdr`'s sender holds NetworkManager's name. A request or a cancel for a
-    /// key ends the routing of an older request for it.
+    /// The lock, if `hdr`'s sender holds NetworkManager's name; else a refusal, logged.
+    fn held(&self, hdr: &Header<'_>) -> Result<MutexGuard<'_, Held>, Error> {
+        self.holder(hdr).ok_or_else(|| {
+            let sender = hdr.sender().map(|s| s.as_str());
+            log::warn!("refusing a secret agent call from {sender:?}, which is not {NM}");
+            Error::PermissionDenied(format!("only {NM} may call the agent"))
+        })
+    }
+
+    /// The lock, if `hdr`'s sender holds NetworkManager's name and `watch` is live.
+    fn live(&self, hdr: &Header<'_>, watch: Option<&Watch>) -> Result<MutexGuard<'_, Held>, Error> {
+        let held = self.held(hdr)?;
+        match watch.is_none_or(Watch::live) {
+            true => Ok(held),
+            false => Err(withdrawn()),
+        }
+    }
+
+    /// Posts `msg` if `hdr`'s sender holds NetworkManager's name and `watch` is live. A request
+    /// or a cancel for a key ends the routing of an older request for it; a cancel ends its
+    /// watches too.
     fn post(
         &self,
         hdr: &Header<'_>,
         poster: &repriseapp::Poster<Msg>,
+        watch: Option<&Watch>,
         msg: Msg,
     ) -> Result<(), Error> {
-        let mut held = self.held(hdr)?;
+        let mut held = self.live(hdr, watch)?;
         match &msg {
-            Msg::Get { ask, .. } => held.routing.remove(&ask.key),
-            Msg::Cancel(key) => held.routing.remove(key),
-            _ => None,
-        };
+            Msg::Get { ask, .. } => {
+                held.routing.remove(&ask.key);
+            }
+            Msg::Cancel(key) => {
+                held.routing.remove(key);
+                held.watches.retain(|_, (k, _)| k.as_ref() != Some(key));
+            }
+            _ => {}
+        }
         poster.post(msg);
         Ok(())
     }
 
-    /// Notes request `id` for `key` as routing, if `hdr`'s sender holds NetworkManager's name.
-    fn route(&self, hdr: &Header<'_>, key: &Key, id: Id) -> Result<(), Error> {
-        self.held(hdr)?.routing.insert(key.clone(), id);
+    /// Notes request `id` for `key` as routing, if `hdr`'s sender holds NetworkManager's name and
+    /// `watch` is live.
+    fn route(&self, hdr: &Header<'_>, key: &Key, id: Id, watch: &Watch) -> Result<(), Error> {
+        self.live(hdr, Some(watch))?.routing.insert(key.clone(), id);
         Ok(())
+    }
+
+    /// A watch for request `key`, or for a store after a box with none, if `hdr`'s sender still
+    /// holds NetworkManager's name.
+    fn watch(&self, hdr: &Header<'_>, key: Option<Key>) -> Option<Watch> {
+        let mut held = self.holder(hdr)?;
+        let id = held.next;
+        held.next += 1;
+        let (alive, ended) = async_channel::bounded(1);
+        held.watches.insert(id, (key, alive));
+        Some(Watch {
+            id,
+            ended,
+            owner: self.clone(),
+        })
     }
 
     /// Ends the routing of request `id` for `key`; the lock if it was still routing, else None:
@@ -213,13 +290,18 @@ impl Owner {
         })
     }
 
-    /// NetworkManager's name has `owner` now: the old owner's requests end.
+    /// NetworkManager's name has `owner` now: the old owner's requests and watches end.
     fn changed(&self, owner: Option<String>, poster: &repriseapp::Poster<Msg>) {
         let mut held = self.lock();
         held.name = owner;
         held.routing.clear();
+        held.watches.clear();
         poster.post(Msg::CancelAll);
     }
+}
+
+fn withdrawn() -> Error {
+    Error::AgentCanceled("the request was withdrawn".into())
 }
 
 /// The connections expected, shared by the session bus's [`Expectations`], the request handlers
@@ -573,6 +655,29 @@ struct Agent {
     expected: Shared,
     /// The session bus, where the other sessions' agents are asked, and this agent's name on it.
     others: Option<(zbus::Connection, String)>,
+    /// The session bus, where the keyring is.
+    session: zbus::Connection,
+    turns: keyring::Turns,
+}
+
+/// The reply at [`DEADLINE`], with the balloon saying the box for `network` closed.
+fn late(network: String) -> Error {
+    blocking::unblock(move || timed_out(&network)).detach();
+    Error::UserCanceled("nobody answered in time".into())
+}
+
+/// The longest a request's keyring lookup takes, its unlock prompt included, so a box after it
+/// keeps most of [`DEADLINE`].
+const LOOKUP_MAX: Duration = Duration::from_secs(60);
+
+/// How often a keyring prompt's wait reads whether the session still may show it.
+const PROMPT_CHECK: Duration = Duration::from_millis(250);
+
+/// Ends once `may` no longer holds for the session.
+async fn lost(expected: &Shared, may: impl Fn(&Expected, Instant) -> bool) {
+    while may(&lock(expected), Instant::now()) {
+        async_io::Timer::after(PROMPT_CHECK).await;
+    }
 }
 
 impl Agent {
@@ -585,35 +690,84 @@ impl Agent {
         flags: u32,
     ) -> Result<Secrets, Error> {
         let secret = need::wanted(&settings, &key.setting, flags).ok_or(Refusal::NothingAsked)?;
-        model::interactive(flags)?;
         let uuid = settings.text("connection", "uuid").to_owned();
         let network = match settings.text("connection", "id") {
             "" => &uuid,
             id => id,
         }
         .to_owned();
+        let kept = !uuid.is_empty()
+            && settings.uint(&key.setting, secret.flags_key()) == rules::AGENT_OWNED;
         drop(settings);
+        let start = Instant::now();
+        let end = start + DEADLINE;
+        let watch = self
+            .owner
+            .watch(hdr, Some(key.clone()))
+            .ok_or_else(withdrawn)?;
+        let slot = Slot::new(&key.setting, secret.key());
+        if kept && flags & rules::REQUEST_NEW == 0 {
+            let (may, expects) = {
+                let e = lock(&self.expected);
+                (e.may_prompt(&uuid, start), e.expects(&uuid, start))
+            };
+            let unlock = model::interactive(flags).is_ok()
+                && may
+                && (expects || !self.expected_elsewhere(&uuid).await);
+            let due = start + LOOKUP_MAX;
+            // The prompt ends one call before the lookup is due, so its Dismiss fits.
+            let prompt_end = due - secrets::CALL;
+            let stop: Until<'_> = pin!(async {
+                let deadline = async {
+                    async_io::Timer::at(prompt_end).await;
+                };
+                let lost = lost(&self.expected, |e, now| e.may_prompt(&uuid, now));
+                futures_lite::future::or(watch.ended(), futures_lite::future::or(deadline, lost))
+                    .await;
+            });
+            let found = keyring::lookup(&self.session, &uuid, &slot, unlock.then_some(stop), due);
+            let found = found.await;
+            if !watch.live() {
+                return Err(withdrawn());
+            }
+            if let Some(value) = found.filter(|v| secret.valid(v)) {
+                log::info!("{uuid} {}: from the keyring", key.setting);
+                return Ok(Secrets {
+                    setting: key.setting,
+                    key: secret.key(),
+                    value,
+                });
+            }
+            if unlock && lock(&self.expected).facts.is_some_and(|f| f.locked) {
+                return Err(Error::UserCanceled(
+                    "the screen locked during the keyring's prompt".into(),
+                ));
+            }
+        }
+        let expected = !uuid.is_empty() && lock(&self.expected).request(&uuid, Instant::now());
+        model::interactive(flags)?;
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let setting = key.setting.clone();
         let (done, wait) = async_channel::bounded(1);
         let ask = Ask {
             id,
             key,
-            expected: !uuid.is_empty() && lock(&self.expected).request(&uuid, Instant::now()),
-            uuid,
+            expected,
+            uuid: uuid.clone(),
             network: network.clone(),
             secret,
-            again: flags & reprise_network::rules::REQUEST_NEW != 0,
-            wps: flags & reprise_network::rules::WPS_PBC_ACTIVE != 0,
+            again: flags & rules::REQUEST_NEW != 0,
+            wps: flags & rules::WPS_PBC_ACTIVE != 0,
             at: Instant::now(),
         };
         if ask.expected {
-            self.owner.post(hdr, &self.poster, Msg::Get { ask, done })?;
+            let msg = Msg::Get { ask, done };
+            self.owner.post(hdr, &self.poster, Some(&watch), msg)?;
         } else {
-            self.owner.route(hdr, &ask.key, id)?;
+            self.owner.route(hdr, &ask.key, id, &watch)?;
             let elsewhere = self.expected_elsewhere(&ask.uuid).await;
             let Some(_held) = self.owner.routed(&ask.key, id) else {
-                return Err(Error::AgentCanceled("the request was withdrawn".into()));
+                return Err(withdrawn());
             };
             if elsewhere {
                 // NetworkManager replaced any older request for the key with this one.
@@ -622,24 +776,68 @@ impl Agent {
             }
             self.poster.post(Msg::Get { ask, done });
         }
-        let answer = reprisebus::within(DEADLINE, async { Ok(wait.recv().await) }).await;
+        let left = end.saturating_duration_since(Instant::now());
+        let answer = reprisebus::within(left, async { Ok(wait.recv().await) }).await;
         match answer {
-            Ok(Ok(Answer::Secret(value))) => Ok(Secrets {
-                setting,
-                key: secret.key(),
-                value,
-            }),
+            Ok(Ok(Answer::Secret(value))) => {
+                // A cancel that comes after this can't be told from one after the reply.
+                if kept && watch.live() {
+                    self.store_later(hdr, (&uuid, &network), slot, value.clone());
+                }
+                Ok(Secrets {
+                    setting,
+                    key: secret.key(),
+                    value,
+                })
+            }
             Ok(Ok(Answer::UserCanceled)) => Err(Error::UserCanceled("cancelled in the box".into())),
             Ok(Ok(Answer::NoSecrets(r))) => Err(r.into()),
-            Ok(Ok(Answer::AgentCanceled) | Err(_)) => {
-                Err(Error::AgentCanceled("the request was withdrawn".into()))
-            }
+            Ok(Ok(Answer::AgentCanceled) | Err(_)) => Err(withdrawn()),
             Err(_) => {
                 self.poster.post(Msg::Expired(id));
-                blocking::unblock(move || timed_out(&network)).detach();
-                Err(Error::UserCanceled("nobody answered in time".into()))
+                Err(late(network))
             }
         }
+    }
+
+    /// Stores the key typed for profile `uuid` named `network` at `slot`, in the uuid's turn,
+    /// while the reply goes back. The keyring's prompt shows only if the session may show it as
+    /// the box is answered ([`Expected::may_prompt`]), and ends once the session locks or goes
+    /// inactive ([`Expected::may_box`]), at [`DEADLINE`], or when NetworkManager's name changes
+    /// owner.
+    fn store_later(
+        &self,
+        hdr: &Header<'_>,
+        (uuid, network): (&str, &str),
+        slot: Slot,
+        value: Zeroizing<String>,
+    ) {
+        let Some(watch) = self.owner.watch(hdr, None) else {
+            return;
+        };
+        let prompts = lock(&self.expected).may_prompt(uuid, Instant::now());
+        let mut turn = self.turns.take(uuid);
+        let conn = self.session.clone();
+        let expected = self.expected.clone();
+        let (uuid, network) = (uuid.to_owned(), network.to_owned());
+        let task = async move {
+            turn.wait().await;
+            let stop: Until<'_> = pin!(async {
+                let deadline = async {
+                    async_io::Timer::after(DEADLINE).await;
+                };
+                let lost = lost(&expected, |e, _| e.may_box());
+                futures_lite::future::or(watch.ended(), futures_lite::future::or(deadline, lost))
+                    .await;
+            });
+            let ids = (uuid.as_str(), network.as_str());
+            let stop = prompts.then_some(stop);
+            match keyring::store(&conn, ids, &slot, &value, stop).await {
+                Ok(()) => log::info!("{uuid} {}: stored in the keyring", slot.setting),
+                Err(e) => log::warn!("{uuid} {}: not stored in the keyring ({e})", slot.setting),
+            }
+        };
+        blocking::unblock(move || zbus::block_on(task)).detach();
     }
 }
 
@@ -746,26 +944,61 @@ impl Agent {
             path: connection_path.to_string(),
             setting: setting_name,
         };
-        self.owner.post(&hdr, &self.poster, Msg::Cancel(key))
+        self.owner.post(&hdr, &self.poster, None, Msg::Cancel(key))
     }
 
+    /// Makes the keyring follow the profile's flags, key by key ([`keyring::diff`]).
     async fn save_secrets(
         &self,
-        _connection: Skipped,
+        connection: Decoded,
         _connection_path: OwnedObjectPath,
         #[zbus(header)] hdr: Header<'_>,
     ) -> Result<(), Error> {
         self.owner.check(&hdr)?;
-        Err(Error::Failed("this agent stores no secrets".into()))
+        let settings = profile(connection)?;
+        let uuid = settings.text("connection", "uuid").to_owned();
+        let kind = settings.text("connection", "type");
+        if !keyring::kept_type(kind) {
+            return Err(Error::Failed(format!("this agent keeps no {kind} secrets")));
+        }
+        let mut turn = self.turns.take(&uuid);
+        turn.wait().await;
+        let out = keyring::save(&self.session, &settings).await;
+        match &out {
+            Ok(()) => log::info!("{uuid} save: kept"),
+            Err(e) => log::warn!("{uuid} save: {e}"),
+        }
+        out.map_err(Error::Failed)
     }
 
+    /// Deletes every keyring item of the profile.
     async fn delete_secrets(
         &self,
-        _connection: Skipped,
+        connection: Decoded,
         _connection_path: OwnedObjectPath,
         #[zbus(header)] hdr: Header<'_>,
     ) -> Result<(), Error> {
-        self.owner.check(&hdr)
+        self.owner.check(&hdr)?;
+        let uuid = profile(connection)?.text("connection", "uuid").to_owned();
+        let mut turn = self.turns.take(&uuid);
+        turn.wait().await;
+        let out = keyring::forget(&self.session, &uuid).await;
+        match &out {
+            Ok(()) => log::info!("{uuid} delete: done"),
+            Err(e) => log::warn!("{uuid} delete: {e}"),
+        }
+        out.map_err(Error::Failed)
+    }
+}
+
+/// The profile a save or delete carries, which must name its uuid.
+fn profile(connection: Decoded) -> Result<dict::Settings, Error> {
+    let settings = connection
+        .0
+        .map_err(|e| Error::InvalidConnection(e.to_string()))?;
+    match settings.text("connection", "uuid") {
+        "" => Err(Error::InvalidConnection("the profile has no uuid".into())),
+        _ => Ok(settings),
     }
 }
 
@@ -927,6 +1160,8 @@ pub fn start(waker: repriseapp::Waker) -> Option<(Receiver<Msg>, Shared)> {
         owner: owner.clone(),
         next: AtomicU64::new(1),
         expected: expected.clone(),
+        session: bus.clone(),
+        turns: keyring::Turns::default(),
         others: Some((bus, name.clone())),
     };
     if let Err(e) = reprisebus::wait(system.object_server().at(PATH, agent)) {

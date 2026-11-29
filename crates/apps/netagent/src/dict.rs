@@ -69,9 +69,17 @@ fn kind(group: &str, key: &str) -> Option<Kind> {
         ("802-1x", "eap") => Kind::List,
         ("802-1x", "phase2-auth" | "phase2-autheap") => Kind::Str,
         ("802-1x", "private-key" | "phase2-private-key") => Kind::Bytes,
-        ("802-1x", "password" | "private-key-password" | "phase2-private-key-password" | "pin") => {
-            Kind::Secret
-        }
+        (
+            "802-1x",
+            "password"
+            | "private-key-password"
+            | "phase2-private-key-password"
+            | "pin"
+            | "ca-cert-password"
+            | "client-cert-password"
+            | "phase2-ca-cert-password"
+            | "phase2-client-cert-password",
+        ) => Kind::Secret,
         ("wireguard", "private-key") => Kind::Secret,
         ("wireguard", "peers") => Kind::Peers,
         (PEER, "public-key") => Kind::Str,
@@ -206,20 +214,6 @@ impl<'de> de::Deserialize<'de> for Hints {
             Some(p) => Err(p),
             None => Ok(list),
         }))
-    }
-}
-
-/// An `a{sa{sv}}` argument read for nothing: SaveSecrets and DeleteSecrets, whose dicts this
-/// agent has no use for, are skipped without a copy.
-pub struct Skipped;
-
-impl Type for Skipped {
-    const SIGNATURE: &'static Signature = Decoded::SIGNATURE;
-}
-
-impl<'de> de::Deserialize<'de> for Skipped {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        IgnoredAny::deserialize(d).map(|_| Skipped)
     }
 }
 
@@ -555,6 +549,19 @@ mod tests {
             "the SSID blob is unread"
         );
         assert!(!s.0.contains_key("ipv4"));
+    }
+
+    #[test]
+    fn an_8021x_cert_password_is_read_as_a_secret() {
+        let d = dict(&[(
+            "802-1x",
+            vec![("phase2-client-cert-password", V::from("1234"))],
+        )]);
+        let s = read(&d).unwrap();
+        assert!(matches!(
+            s.get("802-1x", "phase2-client-cert-password"),
+            Some(Value::Secret(v)) if v.as_str() == "1234"
+        ));
     }
 
     #[test]

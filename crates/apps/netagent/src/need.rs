@@ -83,7 +83,7 @@ impl Secret {
     }
 
     /// The key of the secret's flags.
-    fn flags_key(self) -> &'static str {
+    pub fn flags_key(self) -> &'static str {
         match self {
             Secret::Psk | Secret::Sae => "psk-flags",
             Secret::Wep { .. } => "wep-key-flags",

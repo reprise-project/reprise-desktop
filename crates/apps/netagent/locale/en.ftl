@@ -24,3 +24,7 @@ netagent-connect = &Connect
 
 ## Balloon
 netagent-timed-out = The request for the password of { $network } timed out.
+
+## Keyring item names, as a keyring manager lists them
+netagent-item = Network secret for { $id }/{ $setting }/{ $key }
+netagent-vpn-item = VPN { $key } secret for { $id }/{ $service }/{ $setting }

@@ -1,0 +1,518 @@
+//! NetworkManager's agent-owned secrets in the Secret Service. Each secret is one item whose
+//! attributes are `xdg:schema` [`SCHEMA`] and the profile's uuid, setting and key. A search names
+//! only the uuid, and the setting for a lookup, so items stored without `xdg:schema` are found
+//! too.
+//!
+//! A save follows the new profile's flags key by key, since NetworkManager sends with it only the
+//! agent-owned secrets its update held ([`diff`]): a key no longer exactly AGENT_OWNED, or gone
+//! from the profile, loses its item; an AGENT_OWNED key with a value is written; one without
+//! keeps its item; an item for a key the agent doesn't know stays. A save never shows the
+//! keyring's prompt, so a locked keyring fails it. A write deletes the key's older unlocked items,
+//! so a lookup reads the new one. Writes and deletes of one uuid run one at a time, in the order
+//! their [`Turns`] were taken.
+
+use std::collections::{BTreeSet, HashMap};
+use std::fmt;
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use reprise_network::rules::AGENT_OWNED;
+use reprisebus::secrets::{self, Secrets, Until};
+use reprisekit::tr;
+use zeroize::Zeroizing;
+
+use crate::dict::{Group, Settings, Value};
+use crate::need::WIRELESS_SECURITY;
+
+pub const SCHEMA: &str = "org.freedesktop.NetworkManager.Connection";
+const XDG_SCHEMA: &str = "xdg:schema";
+const UUID: &str = "connection-uuid";
+const SETTING: &str = "setting-name";
+const KEY: &str = "setting-key";
+
+/// The connection types whose secrets a save keeps; a save of another type fails, so the next
+/// agent can keep it.
+const KEPT_TYPES: [&str; 4] = ["802-11-wireless", "802-3-ethernet", "wireguard", "vpn"];
+
+/// The Wi-Fi security secrets and the flags key of each.
+const WIFI_KEYS: [(&str, &str); 6] = [
+    ("psk", "psk-flags"),
+    ("wep-key0", "wep-key-flags"),
+    ("wep-key1", "wep-key-flags"),
+    ("wep-key2", "wep-key-flags"),
+    ("wep-key3", "wep-key-flags"),
+    ("leap-password", "leap-password-flags"),
+];
+/// The 802.1X secrets; each has its `<key>-flags`.
+const EAP_KEYS: [&str; 8] = [
+    "password",
+    "private-key-password",
+    "phase2-private-key-password",
+    "pin",
+    "ca-cert-password",
+    "client-cert-password",
+    "phase2-ca-cert-password",
+    "phase2-client-cert-password",
+];
+const EAP: &str = "802-1x";
+const WIREGUARD: &str = "wireguard";
+const VPN: &str = "vpn";
+
+/// Where a secret is kept: the setting and key its item names.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Slot {
+    pub setting: String,
+    pub key: String,
+}
+
+impl Slot {
+    pub fn new(setting: &str, key: &str) -> Slot {
+        Slot {
+            setting: setting.to_owned(),
+            key: key.to_owned(),
+        }
+    }
+}
+
+/// One secret key a profile defines: where it is kept, its flags, and the value the dict
+/// carried, if any.
+struct Held<'a> {
+    slot: Slot,
+    flags: u32,
+    value: Option<&'a str>,
+}
+
+/// What a save does to the keyring.
+#[derive(PartialEq, Eq)]
+pub enum Change<'a> {
+    Write(Slot, &'a str),
+    Delete(Slot),
+}
+
+impl fmt::Debug for Change<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Change::Write(slot, _) => write!(f, "Write({slot:?}, <secret>)"),
+            Change::Delete(slot) => write!(f, "Delete({slot:?})"),
+        }
+    }
+}
+
+/// Whether a save of a connection of type `kind` is this agent's to keep.
+pub fn kept_type(kind: &str) -> bool {
+    KEPT_TYPES.contains(&kind)
+}
+
+fn nonempty(v: Option<&str>) -> Option<&str> {
+    v.filter(|v| !v.is_empty())
+}
+
+fn secret_in<'a>(g: &'a Group, key: &str) -> Option<&'a str> {
+    match g.get(key) {
+        Some(Value::Secret(s)) => nonempty(Some(s.as_str())),
+        _ => None,
+    }
+}
+
+fn uint_in(g: &Group, key: &str) -> u32 {
+    match g.get(key) {
+        Some(Value::U32(n)) => *n,
+        _ => 0,
+    }
+}
+
+fn map_in<'a>(g: &'a Group, key: &str) -> Option<&'a HashMap<String, Zeroizing<String>>> {
+    match g.get(key) {
+        Some(Value::Map(m)) => Some(m),
+        _ => None,
+    }
+}
+
+/// Every secret key `s` defines, by the groups it holds, sorted by group name.
+fn held(s: &Settings) -> Vec<Held<'_>> {
+    let mut groups: Vec<(&String, &Group)> = s.0.iter().collect();
+    groups.sort_by_key(|(name, _)| *name);
+    let mut out = Vec::new();
+    for (name, g) in groups {
+        match name.as_str() {
+            WIRELESS_SECURITY => {
+                for (key, flags) in WIFI_KEYS {
+                    out.push(Held {
+                        slot: Slot::new(name, key),
+                        flags: uint_in(g, flags),
+                        value: secret_in(g, key),
+                    });
+                }
+            }
+            EAP => {
+                for key in EAP_KEYS {
+                    out.push(Held {
+                        slot: Slot::new(name, key),
+                        flags: uint_in(g, &format!("{key}-flags")),
+                        value: secret_in(g, key),
+                    });
+                }
+            }
+            WIREGUARD => {
+                out.push(Held {
+                    slot: Slot::new(name, "private-key"),
+                    flags: uint_in(g, "private-key-flags"),
+                    value: secret_in(g, "private-key"),
+                });
+                let peers = match g.get("peers") {
+                    Some(Value::Peers(p)) => p.as_slice(),
+                    _ => &[],
+                };
+                for peer in peers {
+                    let Some(Value::Str(public)) = peer.get("public-key") else {
+                        continue;
+                    };
+                    out.push(Held {
+                        slot: Slot::new(name, &format!("peers.{public}.preshared-key")),
+                        flags: uint_in(peer, "preshared-key-flags"),
+                        value: secret_in(peer, "preshared-key"),
+                    });
+                }
+            }
+            VPN => {
+                let data = map_in(g, "data");
+                let secrets = map_in(g, "secrets");
+                let flagged = data
+                    .into_iter()
+                    .flat_map(|d| d.keys())
+                    .filter_map(|k| k.strip_suffix("-flags"));
+                let valued = secrets
+                    .into_iter()
+                    .flat_map(|s| s.keys())
+                    .map(String::as_str);
+                let keys: BTreeSet<&str> = flagged.chain(valued).collect();
+                for key in keys {
+                    let flags = data
+                        .and_then(|d| d.get(&format!("{key}-flags")))
+                        .and_then(|f| f.trim().parse().ok())
+                        .unwrap_or(0);
+                    let value = secrets.and_then(|s| s.get(key)).map(|v| v.as_str());
+                    out.push(Held {
+                        slot: Slot::new(name, key),
+                        flags,
+                        value: nonempty(value),
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Whether `slot` is a key [`held`] lists when its profile defines it.
+fn modeled(slot: &Slot) -> bool {
+    let key = slot.key.as_str();
+    match slot.setting.as_str() {
+        WIRELESS_SECURITY => WIFI_KEYS.iter().any(|(k, _)| *k == key),
+        EAP => EAP_KEYS.contains(&key),
+        WIREGUARD => {
+            key == "private-key"
+                || key
+                    .strip_prefix("peers.")
+                    .is_some_and(|k| k.ends_with(".preshared-key"))
+        }
+        VPN => true,
+        _ => false,
+    }
+}
+
+/// The changes a save of `s` makes to a keyring holding `stored` for its uuid.
+pub fn diff<'a>(s: &'a Settings, stored: &BTreeSet<Slot>) -> Vec<Change<'a>> {
+    let held = held(s);
+    let owned = |slot: &Slot| {
+        held.iter()
+            .any(|h| h.slot == *slot && h.flags == AGENT_OWNED)
+    };
+    let mut out: Vec<Change<'_>> = stored
+        .iter()
+        .filter(|slot| modeled(slot) && !owned(slot))
+        .map(|slot| Change::Delete(slot.clone()))
+        .collect();
+    for h in held {
+        if h.flags == AGENT_OWNED
+            && let Some(value) = h.value
+        {
+            out.push(Change::Write(h.slot, value));
+        }
+    }
+    out
+}
+
+/// The label of `slot`'s item for the profile named `id`, of VPN plugin `service` for a VPN.
+pub fn label(id: &str, service: &str, slot: &Slot) -> String {
+    let key = slot.key.as_str();
+    match slot.setting.as_str() {
+        VPN => tr!(
+            "netagent-vpn-item",
+            key = key,
+            id = id,
+            service = service,
+            setting = VPN
+        ),
+        setting => tr!("netagent-item", id = id, setting = setting, key = key),
+    }
+}
+
+/// The attributes `slot`'s item of profile `uuid` is stored under.
+pub fn attributes<'a>(uuid: &'a str, slot: &'a Slot) -> HashMap<&'a str, &'a str> {
+    HashMap::from([
+        (XDG_SCHEMA, SCHEMA),
+        (UUID, uuid),
+        (SETTING, slot.setting.as_str()),
+        (KEY, slot.key.as_str()),
+    ])
+}
+
+fn slot_of(item: &secrets::Item) -> Option<Slot> {
+    let a = &item.attributes;
+    Some(Slot::new(a.get(SETTING)?, a.get(KEY)?))
+}
+
+/// A session with the Secret Service on `conn`; None, logged, when there is none.
+async fn open(conn: &zbus::Connection) -> Option<Secrets> {
+    Secrets::connect(conn.clone())
+        .await
+        .inspect_err(|e| log::info!("no Secret Service ({e})"))
+        .ok()
+}
+
+/// The stored secret of profile `uuid` at `slot`. Only unlocked items are read, unless `unlock`
+/// is given: then a keyring holding only locked ones shows its prompt, which `unlock` ends early.
+/// None once `due` passes; the session is then closed in the background.
+pub async fn lookup(
+    conn: &zbus::Connection,
+    uuid: &str,
+    slot: &Slot,
+    unlock: Option<Until<'_>>,
+    due: Instant,
+) -> Option<Zeroizing<String>> {
+    let s = open(conn).await?;
+    let query = HashMap::from([(UUID, uuid), (SETTING, slot.setting.as_str())]);
+    let read = async {
+        let items = s.search(&query, unlock).await?;
+        let item = items
+            .iter()
+            .find(|i| !i.locked && slot_of(i).as_ref() == Some(slot));
+        match item {
+            Some(item) => s.secret(item).await.map(Some),
+            None => Ok(None),
+        }
+    };
+    let late = async {
+        async_io::Timer::at(due).await;
+        None
+    };
+    let Some(found) = futures_lite::future::or(async { Some(read.await) }, late).await else {
+        log::warn!("{uuid} {}: the keyring didn't answer in time", slot.setting);
+        blocking::unblock(move || zbus::block_on(s.close())).detach();
+        return None;
+    };
+    s.close().await;
+    found
+        .inspect_err(|e| log::warn!("{uuid} {}: cannot read the keyring: {e}", slot.setting))
+        .ok()
+        .flatten()
+}
+
+/// Stores `value` at `slot` for profile `uuid` named `id`. A locked or missing keyring shows its
+/// prompt only with `prompt`, which ends it early.
+pub async fn store(
+    conn: &zbus::Connection,
+    (uuid, id): (&str, &str),
+    slot: &Slot,
+    value: &str,
+    prompt: Option<Until<'_>>,
+) -> Result<(), String> {
+    let s = open(conn).await.ok_or("no Secret Service")?;
+    let out = put(&s, uuid, &label(id, "", slot), slot, value, prompt).await;
+    s.close().await;
+    out.map_err(|e| e.to_string())
+}
+
+/// Writes `value` at `slot` for profile `uuid`, then deletes the slot's other unlocked items,
+/// which `CreateItem` replaces only when their attributes are the same: one without
+/// `xdg:schema`, in another collection, or with more attributes.
+async fn put(
+    sec: &Secrets,
+    uuid: &str,
+    label: &str,
+    slot: &Slot,
+    value: &str,
+    prompt: Option<Until<'_>>,
+) -> Result<(), secrets::Error> {
+    let Some(written) = sec
+        .write(label, &attributes(uuid, slot), value, prompt)
+        .await?
+    else {
+        return Ok(());
+    };
+    let query = HashMap::from([(UUID, uuid), (SETTING, slot.setting.as_str())]);
+    let items = match sec.search(&query, None).await {
+        Ok(items) => items,
+        Err(e) => {
+            log::info!(
+                "{uuid} {}/{}: no search for older items: {e}",
+                slot.setting,
+                slot.key
+            );
+            return Ok(());
+        }
+    };
+    // A path the search doesn't report can't be told from the older items.
+    if !items.iter().any(|i| i.path == written) {
+        return Ok(());
+    }
+    let older = items
+        .iter()
+        .filter(|i| !i.locked && i.path != written && slot_of(i).as_ref() == Some(slot));
+    for item in older {
+        match sec.delete(item).await {
+            Ok(()) => log::info!(
+                "{uuid} {}/{}: an older item deleted",
+                slot.setting,
+                slot.key
+            ),
+            Err(e) => log::info!(
+                "{uuid} {}/{}: an older item stays: {e}",
+                slot.setting,
+                slot.key
+            ),
+        }
+    }
+    Ok(())
+}
+
+/// Makes the keyring follow a save of `s` ([`diff`]).
+pub async fn save(conn: &zbus::Connection, s: &Settings) -> Result<(), String> {
+    let uuid = s.text("connection", "uuid");
+    let Some(sec) = open(conn).await else {
+        return match diff(s, &BTreeSet::new()).is_empty() {
+            true => Ok(()),
+            false => Err("no Secret Service to keep the secrets".into()),
+        };
+    };
+    let out = apply(&sec, s, uuid).await;
+    sec.close().await;
+    out
+}
+
+async fn apply(sec: &Secrets, s: &Settings, uuid: &str) -> Result<(), String> {
+    let items = sec
+        .search(&HashMap::from([(UUID, uuid)]), None)
+        .await
+        .map_err(|e| e.to_string())?;
+    let stored: BTreeSet<Slot> = items.iter().filter_map(slot_of).collect();
+    let (id, service) = (s.text("connection", "id"), s.text(VPN, "service-type"));
+    let mut failed = None;
+    for change in diff(s, &stored) {
+        let (slot, out) = match change {
+            Change::Delete(slot) => {
+                let mine = items.iter().filter(|i| slot_of(i).as_ref() == Some(&slot));
+                let mut out = Ok(());
+                for item in mine {
+                    out = out.and(sec.delete(item).await);
+                }
+                (slot, out.map(|()| "deleted"))
+            }
+            Change::Write(slot, value) => {
+                let label = label(id, service, &slot);
+                let out = put(sec, uuid, &label, &slot, value, None).await;
+                (slot, out.map(|()| "written"))
+            }
+        };
+        match out {
+            Ok(done) => log::info!("{uuid} {}/{}: {done}", slot.setting, slot.key),
+            Err(e) => {
+                log::warn!("{uuid} {}/{}: {e}", slot.setting, slot.key);
+                failed.get_or_insert(e);
+            }
+        }
+    }
+    failed.map_or(Ok(()), |e| Err(e.to_string()))
+}
+
+/// Deletes every item of profile `uuid`; a locked one stays.
+pub async fn forget(conn: &zbus::Connection, uuid: &str) -> Result<(), String> {
+    let Some(sec) = open(conn).await else {
+        return Ok(());
+    };
+    let out = async {
+        let items = sec.search(&HashMap::from([(UUID, uuid)]), None).await?;
+        let mut out = Ok(());
+        for item in &items {
+            out = out.and(match item.locked {
+                true => Err(secrets::Error::Locked),
+                false => sec.delete(item).await,
+            });
+        }
+        log::info!("{uuid}: {} keyring items found to delete", items.len());
+        out
+    }
+    .await;
+    sec.close().await;
+    out.map_err(|e| e.to_string())
+}
+
+/// Keyring writes and deletes of one uuid, run one at a time in the order their turns were
+/// taken. Each uuid's line holds its live turns, a turn's channel closing when it is dropped.
+#[derive(Clone, Default)]
+pub struct Turns(Arc<Mutex<HashMap<String, Vec<async_channel::Receiver<()>>>>>);
+
+/// A place in a uuid's line: [`Turn::wait`] returns once every turn taken before it has been
+/// dropped. It waits on each of them, so one dropped before its own wait returned lets no later
+/// turn overtake those ahead of it.
+pub struct Turn {
+    before: Vec<async_channel::Receiver<()>>,
+    mine: async_channel::Receiver<()>,
+    _held: async_channel::Sender<()>,
+    uuid: String,
+    turns: Turns,
+}
+
+impl Turns {
+    /// The next turn for `uuid`. Taken before the first await, turns follow arrival order.
+    pub fn take(&self, uuid: &str) -> Turn {
+        let (held, mine) = async_channel::bounded(1);
+        let mut lines = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let line = lines.entry(uuid.to_owned()).or_default();
+        let before = line.clone();
+        line.push(mine.clone());
+        Turn {
+            before,
+            mine,
+            _held: held,
+            uuid: uuid.to_owned(),
+            turns: self.clone(),
+        }
+    }
+}
+
+impl Turn {
+    pub async fn wait(&mut self) {
+        while let Some(before) = self.before.first() {
+            let _ = before.recv().await;
+            self.before.remove(0);
+        }
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        let mut lines = self.turns.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(line) = lines.get_mut(&self.uuid) {
+            line.retain(|r| !r.same_channel(&self.mine));
+            if line.is_empty() {
+                lines.remove(&self.uuid);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -310,6 +310,13 @@ impl Expected {
         self.facts.is_some_and(|f| f.allow(true).is_ok())
     }
 
+    /// Whether the keyring's prompt may show for a request for `uuid` at `now`: the session expects
+    /// it, or is in front, and is active and unlocked.
+    pub fn may_prompt(&self, uuid: &str, now: Instant) -> bool {
+        self.facts
+            .is_some_and(|f| f.allow(self.expects(uuid, now)).is_ok())
+    }
+
     /// Whether `ask`'s box takes the focus as it opens at `now`: its connection is still
     /// expected, the last read of NetworkManager's active connections succeeded, and the request
     /// came within [`TAG_WITHIN`].
@@ -814,6 +821,27 @@ mod tests {
             e.facts = Some(facts);
             assert!(!e.may_box(), "{facts:?}");
         }
+    }
+
+    #[test]
+    fn the_keyring_prompt_follows_the_box_rule() {
+        let t = Instant::now();
+        let mut e = Expected::default();
+        assert!(!e.may_prompt("u", t), "no facts yet");
+        e.facts = Some(Facts {
+            in_front: false,
+            ..FRONT
+        });
+        assert!(!e.may_prompt("u", t), "behind, not expected");
+        e.expect("u", t);
+        assert!(e.may_prompt("u", t), "behind, expected");
+        e.facts = Some(FRONT);
+        assert!(e.may_prompt("v", t), "in front");
+        e.facts = Some(Facts {
+            locked: true,
+            ..FRONT
+        });
+        assert!(!e.may_prompt("u", t), "locked");
     }
 
     #[test]

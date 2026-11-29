@@ -5448,6 +5448,8 @@ dependencies = [
  "anstream",
  "const-oid 0.10.3",
  "digest 0.11.3",
+ "event-listener",
+ "event-listener-strategy",
  "fastrand",
  "getrandom 0.3.4",
  "hashbrown",
@@ -5535,6 +5537,7 @@ dependencies = [
 name = "reprisefs"
 version = "0.1.0"
 dependencies = [
+ "async-channel",
  "async-io",
  "futures-util",
  "hmac 0.13.0",
