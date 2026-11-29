@@ -124,17 +124,22 @@ impl Launcher {
     }
 
     pub fn read(path: &Path) -> Option<Launcher> {
-        let mut l = Launcher::parse(&read_desktop_file(path).ok()?)?;
+        Launcher::from_text(&read_desktop_file(path).ok()?)
+    }
+
+    fn from_text(text: &str) -> Option<Launcher> {
+        let mut l = Launcher::parse(text)?;
         l.location = l.program().map(|p| folder_name(&p)).unwrap_or_default();
         Some(l)
     }
 
+    /// The trusted launcher (by the text the trust check read) or symlink at `path`.
     pub fn at(path: &Path, db: &crate::apps::MimeDb) -> Option<Launcher> {
-        let listed =
-            std::fs::metadata(path).is_ok_and(|m| crate::apps::shortcut_at(path, &m).is_some());
+        let listed = std::fs::metadata(path)
+            .ok()
+            .and_then(|m| crate::apps::shortcut_text(path, &m));
         listed
-            .then(|| Launcher::read(path))
-            .flatten()
+            .and_then(|(_, text)| Launcher::from_text(&text))
             .or_else(|| Launcher::symlink(path, db))
     }
 
@@ -341,12 +346,7 @@ pub fn write_keys<S: AsRef<str>>(path: &Path, edits: &[(Key, S)]) -> std::io::Re
     {
         return Err(Error::new(ErrorKind::InvalidInput, "not a web address"));
     }
-    let old = read_desktop_file(path)?;
-    let new = with_keys(&old, edits);
-    if new == old {
-        return Ok(());
-    }
-    crate::apps::rewrite_launcher(path, &new)
+    crate::apps::rewrite_launcher(path, |old| with_keys(old, edits))
 }
 
 pub fn relink(link: &Path, to: &str) -> std::io::Result<()> {

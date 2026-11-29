@@ -62,7 +62,7 @@ pub(crate) fn remove_tree(path: &Path) -> io::Result<()> {
 /// entries have landed: each one landing moves the folder's mtime.
 fn copy_dir_meta(from: &Path, to: &Path) -> io::Result<()> {
     let meta = std::fs::metadata(from)?;
-    super::fileio::copy_meta(from, &meta, &std::fs::File::open(to)?, true)
+    super::fileio::copy_meta(from, &meta, &std::fs::File::open(to)?, None)
 }
 
 /// The entries of `src` sorted by name, read before `dest` is created.
@@ -239,7 +239,7 @@ pub(crate) fn copy_new(from: &Path, to: &Path) -> io::Result<()> {
                 io::copy(&mut src, &mut dst)?;
             }
         }
-        super::fileio::copy_meta(from, &src.metadata()?, &dst, false)
+        super::fileio::copy_meta(from, &src.metadata()?, &dst, Some(&src))
     })()
     .inspect_err(|_| {
         let _ = std::fs::remove_file(to);

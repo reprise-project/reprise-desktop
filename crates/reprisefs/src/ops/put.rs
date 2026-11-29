@@ -773,8 +773,8 @@ pub(super) fn replace_file(
 /// and past what `dir` holds: a copy or move onto a taken name lands numbered, "x
 /// (2)". [`put_in_with`] with `replace` puts it over the taken name instead, once
 /// the user said so ([`crate::replace`]). `is_app` marks a program's .desktop
-/// file, which is always copied and made a launcher
-/// ([`crate::apps::allow_launching`]). `shortcut` builds the launcher text for a
+/// file, which is always copied, read once and written as a launcher
+/// ([`crate::apps::write_launcher`]). `shortcut` builds the launcher text for a
 /// `Shortcut` drop from the display name; None refuses the drop. The launcher is
 /// written 0755 and trusted ([`crate::apps::write_launcher`]). Returns the file
 /// name of what landed, byte for byte (a name that is not UTF-8 is kept).
@@ -943,11 +943,14 @@ pub(crate) fn put_in_until(
                 let swap = replace_into(src, &dest, false, r.seen.id(), &r.files, stop)?;
                 return Ok(Landing::new(landing(swap, name)));
             }
-            let dest = copy_numbered(src, dir, &name, stop)?;
-            if is_app && let Err(e) = crate::apps::allow_launching(&dest) {
-                let _ = std::fs::remove_file(&dest);
-                return Err(e.into());
+            if is_app {
+                let text = crate::apps::read_desktop_file(src)?;
+                go_on(stop)?;
+                let name =
+                    at_free_name(dir, &name, |dest| crate::apps::write_launcher(dest, &text))?;
+                return Ok(Landing::new((name, false)));
             }
+            let dest = copy_numbered(src, dir, &name, stop)?;
             Ok(Landing::new((
                 dest.file_name().map(OsStr::to_owned).unwrap_or(name),
                 false,

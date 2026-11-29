@@ -1859,7 +1859,10 @@ fn a_copy_off_a_drive_carries_no_attributes_and_no_trust() {
     }
     let copy = |name: &str, from_drive: bool| {
         let to = t.path().join(name);
-        super::fileio::copy_xattrs_as(&from, &fs::File::create(&to).unwrap(), from_drive);
+        fs::copy(&from, &to).unwrap();
+        let file = fs::OpenOptions::new().write(true).open(&to).unwrap();
+        let from_file = fs::File::open(&from).unwrap();
+        super::fileio::copy_xattrs_as(&from, &file, from_drive, Some(&from_file));
         to
     };
     let off = copy("off.desktop", true);
@@ -1939,6 +1942,24 @@ fn copy_new_keeps_a_read_only_launcher_trusted() {
         fs::metadata(&to).unwrap().permissions().mode() & 0o7777,
         0o555
     );
+}
+
+#[test]
+fn a_copy_of_a_trusted_launcher_written_over_in_place_trusts_only_its_trusted_text() {
+    use crate::apps::tests::{Flipping, trusted_good};
+    let t = tempfile::tempdir().unwrap();
+    let Some(from) = trusted_good(t.path()) else {
+        return;
+    };
+    let _flip = Flipping::over(&from);
+    for n in 0..300 {
+        let to = t.path().join(format!("copy{n}.desktop"));
+        copy_new(&from, &to).unwrap();
+        if crate::apps::is_trusted(&to) {
+            assert_eq!(fs::read_to_string(&to).unwrap(), crate::apps::tests::GOOD);
+        }
+        fs::remove_file(&to).unwrap();
+    }
 }
 
 #[test]

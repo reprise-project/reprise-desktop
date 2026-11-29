@@ -681,27 +681,27 @@ impl Shortcut {
 
 /// The shortcut the file at `path` is (`meta` followed through a symlink);
 /// None for a file that shows as itself. Only a regular, executable,
-/// [trusted](is_trusted) `.desktop` file is read: an archive restores the
+/// [trusted](is_trusted) `.desktop` file is read ([`read_trusted`]): an archive restores the
 /// execute bit but not the marker. One that cannot be read, or holds
 /// neither a program nor a web link, is none, so it can still be deleted
 /// or renamed.
 pub fn shortcut_at(path: &Path, meta: &std::fs::Metadata) -> Option<Shortcut> {
+    shortcut_text(path, meta).map(|(s, _)| s)
+}
+
+/// [`shortcut_at`] with the text it was parsed from.
+pub(crate) fn shortcut_text(path: &Path, meta: &std::fs::Metadata) -> Option<(Shortcut, String)> {
     use std::os::unix::fs::PermissionsExt;
     let file_name = path.file_name()?.to_string_lossy();
     let id = DesktopId::from_file_name(&file_name)?;
-    if !meta.is_file()
-        || meta.len() > DESKTOP_FILE_MAX
-        || meta.permissions().mode() & 0o111 == 0
-        || !is_trusted(path)
-    {
+    if !meta.is_file() || meta.len() > DESKTOP_FILE_MAX || meta.permissions().mode() & 0o111 == 0 {
         return None;
     }
-    let text = read_desktop_file(path)
-        .map_err(|e| log::warn!("{}: {e}", path.display()))
-        .ok()?;
-    parse_desktop(&text, &id)
+    let text = read_trusted(path)?;
+    let shortcut = parse_desktop(&text, &id)
         .map(Shortcut::App)
-        .or_else(|| parse_link(&text).map(Shortcut::Link))
+        .or_else(|| parse_link(&text).map(Shortcut::Link))?;
+    Some((shortcut, text))
 }
 
 /// Write launcher `text` to a new file at `path`, mode 0755 and
@@ -718,7 +718,7 @@ pub fn write_launcher(path: &Path, text: &str) -> std::io::Result<()> {
         .open(path)?;
     let written = file
         .write_all(text.as_bytes())
-        .and_then(|()| set_trusted_fd(&file));
+        .and_then(|()| mark_written(&file, text.as_bytes()));
     if written.is_err() {
         let _ = std::fs::remove_file(path);
     }
@@ -855,26 +855,35 @@ pub fn set_launcher_name(path: &Path, name: &str) -> std::io::Result<()> {
     if name.replace(char::is_control, "").trim().is_empty() {
         return Err(Error::new(ErrorKind::InvalidInput, "empty name"));
     }
-    rewrite_launcher(path, &with_name(&read_desktop_file(path)?, name))
+    rewrite_launcher(path, |old| with_name(old, name))
 }
 
-/// Replace the launcher at `path` with `text`: a temp file beside it takes
-/// the mode and trust marker, then replaces it in one rename. A symlinked
-/// launcher becomes a copy of its target holding `text`.
-pub(crate) fn rewrite_launcher(path: &Path, text: &str) -> std::io::Result<()> {
+/// Replace the launcher at `path` with `edit` of its text, read once ([`read_trusted`]), through
+/// a temp file renamed over it; a symlinked launcher becomes a copy of its target.
+pub(crate) fn rewrite_launcher(
+    path: &Path,
+    edit: impl FnOnce(&str) -> String,
+) -> std::io::Result<()> {
     use std::io::{Error, ErrorKind, Write};
     use std::os::unix::fs::PermissionsExt;
     let mode = std::fs::metadata(path)?.permissions().mode() & 0o7777;
-    let trusted = is_trusted(path);
     if path.file_name().is_none() {
         return Err(Error::new(ErrorKind::InvalidInput, "no file name"));
+    }
+    let (old, trusted) = match read_trusted(path) {
+        Some(text) => (text, true),
+        None => (read_desktop_file(path)?, false),
+    };
+    let text = edit(&old);
+    if text == old {
+        return Ok(());
     }
     let (mut file, tmp) =
         crate::ops::create_temp_beside(path, Some(std::fs::Permissions::from_mode(mode)))?;
     let written = (|| {
         file.write_all(text.as_bytes())?;
         if trusted {
-            set_trusted_fd(&file)?;
+            mark_written(&file, text.as_bytes())?;
         }
         file.sync_all()?;
         std::fs::rename(&tmp, path)
@@ -1644,8 +1653,8 @@ mod desktopid;
 mod trust;
 pub use appid::{AppId, entry_for_app_id};
 pub use desktopid::DesktopId;
-pub(crate) use trust::{TRUST_XATTR, set_trusted_fd, verifies};
-pub use trust::{allow_launching, is_trusted, set_trusted};
+pub(crate) use trust::{TRUST_XATTR, carry_trust, mark_written};
+pub use trust::{allow_launching, is_trusted, read_trusted, set_trusted};
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
