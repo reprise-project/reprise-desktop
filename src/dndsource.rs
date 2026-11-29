@@ -213,6 +213,12 @@ impl State {
 
     /// The desktop's own drag is over Reprise's drawing at `pos`: find the target there (never one
     /// of the dragged icons), answer for it and draw the folder icon under it selected.
+    /// Reprise's own target for the desktop's drag at `pos`, as [`State::own_over`] finds it.
+    pub(crate) fn own_target_at(&self, pos: Point<f64, Logical>) -> Option<DropTarget> {
+        let sources = &self.drags.armed.as_ref().filter(|d| d.seat)?.sources;
+        self.drop_target_at(sources, pos)
+    }
+
     pub fn own_over(&mut self, pos: Point<f64, Logical>) -> Option<&'static [&'static str]> {
         let (sources, button) = self
             .drags

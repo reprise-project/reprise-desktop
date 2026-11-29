@@ -44,6 +44,7 @@ use smithay::{
     },
 };
 
+use reprisefs::dropdata;
 use reprisefs::ops::DropOp;
 use reprisekit::taskbar::TaskbarHit;
 use reprisescene::{Input, SurfaceId, TreeId};
@@ -147,6 +148,37 @@ fn marked(mut offered: Vec<String>, sandboxed: bool) -> Vec<String> {
 /// sandboxed then.
 pub(crate) fn x11_drag_sandboxed(focused_app: Option<Result<Option<String>, ()>>) -> bool {
     !matches!(focused_app, Some(Ok(None)))
+}
+
+/// The program whose taskbar button takes a drop: Printers prints the files on its default
+/// printer. The drag goes to its folder window, the one without a parent, at
+/// [`dropdata::TASK_BUTTON_POINT`].
+const BUTTON_DROP_APP: &str = "reprise.printers";
+
+/// A task button's window as a drag over the button sees it.
+struct ButtonWindow {
+    app: String,
+    parent: bool,
+    /// Its client runs outside a sandbox, so its app id is its own.
+    host: bool,
+}
+
+/// Which of a task button's windows a drag over the button goes to. None where Reprise has a
+/// target of its own there or the drag is programs (`own_target`: a program pinned onto the row).
+fn button_drop_window(
+    own_target: bool,
+    windows: impl IntoIterator<Item = ButtonWindow>,
+) -> Option<usize> {
+    if own_target {
+        return None;
+    }
+    (windows.into_iter()).position(|w| w.host && w.app == BUTTON_DROP_APP && !w.parent)
+}
+
+/// The origin that puts a drag at `pos` at [`dropdata::TASK_BUTTON_POINT`] on its surface.
+fn button_drop_origin(pos: Point<f64, Logical>) -> Point<f64, Logical> {
+    let (x, y) = dropdata::TASK_BUTTON_POINT;
+    pos - Point::from((f64::from(x), f64::from(y)))
 }
 
 fn rested(since: u32, now: u32) -> bool {
@@ -772,12 +804,7 @@ impl State {
         if self.drag_finger() != Some(slot) {
             return false;
         }
-        let focus = match self.scene_hit(pos) {
-            Hit::Surface {
-                surface, origin, ..
-            } => Some((surface, origin)),
-            _ => None,
-        };
+        let focus = self.drag_focus(self.scene_hit(pos), pos);
         let surface = focus.as_ref().map(|(s, _)| s.clone());
         if let Some(d) = self.dnd.drag.as_mut() {
             if d.focus != surface {
@@ -806,8 +833,9 @@ impl State {
     /// The pointer moved to `pos` during the drag: the surface under it
     /// gets the drag's focus. Over the compositor's own drawing the focus
     /// clears, and a desktop or taskbar target answers for itself; a
-    /// taskbar button starts the spring-load rest. No other hover of the
-    /// compositor's own reacts.
+    /// taskbar button starts the spring-load rest, and Printers' button
+    /// hands the drag to its window ([`BUTTON_DROP_APP`]). No other hover
+    /// of the compositor's own reacts.
     pub fn drag_motion(&mut self, pos: Point<f64, Logical>, time: InputTime) {
         if !self.drag_running() || self.drag_finger().is_some() {
             return;
@@ -820,12 +848,7 @@ impl State {
             } => Some((bar, i)),
             _ => None,
         };
-        let focus = match hit {
-            Hit::Surface {
-                surface, origin, ..
-            } => Some((surface, origin)),
-            _ => None,
-        };
+        let focus = self.drag_focus(hit, pos);
         // A new target is heard from afresh: what the old one accepted
         // goes before Reprise answers for its own.
         let surface = focus.as_ref().map(|(s, _)| s.clone());
@@ -877,6 +900,47 @@ impl State {
         self.place_drag_image(pos);
         self.carry_to(pos);
         self.update_drag_cursor();
+    }
+
+    /// The surface a drag at `pos` over `hit` goes to, and its origin.
+    fn drag_focus(
+        &self,
+        hit: Hit,
+        pos: Point<f64, Logical>,
+    ) -> Option<(WlSurface, Point<f64, Logical>)> {
+        match hit {
+            Hit::Surface {
+                surface, origin, ..
+            } => Some((surface, origin)),
+            Hit::Taskbar {
+                bar,
+                hit: TaskbarHit::Task(i),
+            } => self.button_drop(bar, i, pos),
+            _ => None,
+        }
+    }
+
+    /// The surface a drag over task button `button` of bar `bar` goes to, and the origin that
+    /// puts `pos` at [`dropdata::TASK_BUTTON_POINT`] on it ([`BUTTON_DROP_APP`]).
+    fn button_drop(
+        &self,
+        bar: TreeId,
+        button: usize,
+        pos: Point<f64, Logical>,
+    ) -> Option<(WlSurface, Point<f64, Logical>)> {
+        let windows = &self.bar(bar)?.slots.get(button)?.windows;
+        let windows: Vec<_> = windows.iter().filter_map(|&w| self.win(w)).collect();
+        let i = button_drop_window(
+            self.own_target_at(pos).is_some() || self.own_drag_is_programs(),
+            windows.iter().map(|w| ButtonWindow {
+                app: w.app_id(),
+                parent: w.parent_handle().is_some(),
+                host: crate::sandbox::window_app(w) == Ok(None),
+            }),
+        )?;
+        let w = windows[i];
+        w.xdg()?;
+        Some((w.wl_surface().clone(), button_drop_origin(pos)))
     }
 
     fn drag_pointer_motion(
@@ -1134,6 +1198,13 @@ impl State {
         let still = match (self.scene_hit(pos), focus) {
             (Hit::Surface { surface, .. }, Some(f)) => surface == f,
             (Hit::Surface { .. }, None) => false,
+            (
+                Hit::Taskbar {
+                    bar,
+                    hit: TaskbarHit::Task(i),
+                },
+                Some(f),
+            ) => self.button_drop(bar, i, pos).is_some_and(|(s, _)| s == f),
             (_, f) => f.is_none() && self.drag_finger().is_some(),
         };
         if still {
@@ -1462,6 +1533,49 @@ mod tests {
         assert!(rested(1000, 1500));
         assert!(rested(u32::MAX - 100, 400));
         assert!(!rested(u32::MAX - 100, 300));
+    }
+
+    #[test]
+    fn a_drag_over_a_task_button_goes_only_to_the_printers_folder_window() {
+        let win = |app: &str, parent, host| ButtonWindow {
+            app: app.into(),
+            parent,
+            host,
+        };
+        let queue_then_folder = || {
+            [
+                win("reprise.printers", true, true),
+                win("reprise.printers", false, true),
+            ]
+        };
+        assert_eq!(button_drop_window(false, queue_then_folder()), Some(1));
+        assert_eq!(
+            button_drop_window(true, queue_then_folder()),
+            None,
+            "a program pinned onto the row stays Reprise's"
+        );
+        let impostor_first = [
+            win("reprise.printers", false, false),
+            win("reprise.printers", false, true),
+        ];
+        assert_eq!(
+            button_drop_window(false, impostor_first),
+            Some(1),
+            "a sandboxed client's app id is not taken at its word"
+        );
+        let others = [
+            win("reprise.explorer", false, true),
+            win("reprise.notepad", false, true),
+        ];
+        assert_eq!(button_drop_window(false, others), None);
+    }
+
+    #[test]
+    fn a_drag_over_the_button_lands_at_the_task_button_point_on_the_surface() {
+        let pos = Point::from((412.5, 1060.25));
+        let local = pos - button_drop_origin(pos);
+        let (x, y) = dropdata::TASK_BUTTON_POINT;
+        assert_eq!(local, Point::from((f64::from(x), f64::from(y))));
     }
 
     #[derive(Default)]
