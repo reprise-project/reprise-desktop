@@ -4,8 +4,8 @@ use crate::clipboard::read_capped;
 use crate::draw::copy_pixels;
 use crate::sizing::MAX_SIDE;
 use crate::{
-    Accept, Actions, DragAction, DragOut, DropKind, Dropped, Event, Host, Offered, URI_LIST, WinId,
-    dnd,
+    Accept, Actions, BTN_LEFT, DragAction, DragOut, DropKind, Dropped, Event, Host, Mods, Offered,
+    PointerInput, URI_LIST, WinId, dnd,
 };
 use reprisekit::raster::Canvas;
 use smithay_client_toolkit::{
@@ -586,7 +586,17 @@ impl DataDeviceHandler for Host {
         let Some(inc) = self.drag_in.take() else {
             return;
         };
-        let (Some((accept, mime)), Some(action)) = (inc.accept, inc.action) else {
+        // The window's wait judges the drop as the press it is, when the button comes up.
+        let (x, y) = inc.pos;
+        let press = Event::Pointer(PointerInput::Press {
+            x,
+            y,
+            button: BTN_LEFT,
+            time: 0,
+            mods: Mods::default(),
+        });
+        let held = self.app.holds_back(inc.win, &press);
+        let (Some((accept, mime)), Some(action), false) = (inc.accept, inc.action, held) else {
             inc.offer.destroy();
             self.send(inc.win, Event::DragLeave);
             return;

@@ -208,6 +208,8 @@ Permission prompts, share pickers, Access prompts and location prompts prevent a
 - Prompts stack above always-on-top windows, mini views and X11 override-redirect windows, and accept only Wayland windows from the installed portal.
 - App RemoteDesktop sessions cannot send input to consent prompts (Reprise's own RDP viewer can).
 
+The file chooser and the Open With chooser also take focus when they open and ignore input for 500 ms after gaining focus, so typing meant for another window cannot name or save a file or pick a program. Their keys otherwise work as in any dialog.
+
 Revoke stored grants with `flatpak permissions`, `flatpak permission-remove <table> <id>`, Settings > Keyboard, or Settings > Privacy > App Permissions. Stop an active share before forgetting it so it does not re-save on close.
 
 ## Programs and files

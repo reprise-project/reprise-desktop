@@ -279,27 +279,64 @@ pub fn hotkey_input(form: &mut Form, k: &KeyInput, down: bool) -> Option<form::E
     form.hotkey_key(k.sym, &name, held, down)
 }
 
+/// Whether `ev`, at `now`, may reach a prompt `arm` holds back: getting the keyboard starts the
+/// wait again, and keys, presses and pastes count only once it has passed ([`form::Arm`]). A
+/// drop is a press where it lands.
+pub fn armed(arm: &mut form::Arm, ev: &Event, now: std::time::Instant) -> bool {
+    match ev {
+        Event::Focus(true) => {
+            arm.focused(now);
+            true
+        }
+        Event::Key(k) if is_modifier(k.sym) => arm.modifier(k.sym, now),
+        Event::Key(k) => arm.key(k.sym, now),
+        Event::KeyUp(k) => {
+            arm.key_up(k.sym);
+            true
+        }
+        Event::Pointer(PointerInput::Press { .. }) => arm.press(now),
+        Event::Pasted(_) => arm.is_open(now),
+        _ => true,
+    }
+}
+
+/// Shift_L to Hyper_R, and the ISO level and group shifts and locks.
+fn is_modifier(sym: u32) -> bool {
+    matches!(sym, 0xffe1..=0xffee | 0xfe01..=0xfe0f)
+}
+
+/// [`armed`] for an armed form's window ([`Form::set_armed`]), for
+/// [`Extended::holds_back`](crate::Extended::holds_back); false on any other form.
+pub fn form_holds_back(form: &mut Form, ev: &Event) -> bool {
+    let now = std::time::Instant::now();
+    form.arm_mut().is_some_and(|a| !armed(a, ev, now))
+}
+
 /// [`sheet_input`] for a one-form window: a dialog. A focused hot-key field gets
 /// the keys first ([`hotkey_input`]), and is blurred when the window loses the
 /// keyboard or the compositor takes its shortcuts back.
 pub fn form_input(form: &mut Form, ev: &Event, ctx: &Ctx) -> Option<form::Event> {
     let out = form_event(form, ev, ctx);
     note_tip(form.tip_waiting());
+    // An armed form greys until its wait passes, which a tick notes.
+    if form.arm_waits() {
+        ctx.want_tick.set(true);
+    }
     out
 }
 
 fn form_event(form: &mut Form, ev: &Event, ctx: &Ctx) -> Option<form::Event> {
     let px = form.units().px(ctx.base_px());
     let now = std::time::Instant::now();
+    if form.arm_mut().is_some_and(|a| !armed(a, ev, now)) {
+        return None;
+    }
     Some(match ev {
-        Event::Focus(true) => {
-            form.consent_focused(now);
-            return None;
-        }
+        Event::Focus(true) => return None,
+        Event::Tick if form.consent_settle(now) => form::Event::Redraw,
         Event::Focus(false) | Event::ShortcutsInactive => {
             form.blur_hotkey().then_some(form::Event::Redraw)?
         }
-        Event::Key(k) if !form.consent_key(k.sym, now) => return None,
         Event::Key(k) => match hotkey_input(form, k, true) {
             Some(e) => e,
             None => {
@@ -308,14 +345,8 @@ fn form_event(form: &mut Form, ev: &Event, ctx: &Ctx) -> Option<form::Event> {
             }
         },
         Event::Pasted(text) => form.paste(text.clone()),
-        Event::KeyUp(k) => {
-            form.consent_key_up(k.sym);
-            hotkey_input(form, k, false)?
-        }
+        Event::KeyUp(k) => hotkey_input(form, k, false)?,
         Event::Blink => form.tip_tick().then_some(form::Event::Redraw)?,
-        Event::Pointer(PointerInput::Press {
-            button: BTN_LEFT, ..
-        }) if !form.consent_press(now) => return None,
         Event::Pointer(PointerInput::Press {
             x,
             y,

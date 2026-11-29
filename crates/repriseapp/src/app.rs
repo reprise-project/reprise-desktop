@@ -208,6 +208,11 @@ pub trait Extended {
     fn drop_file_dialog(&mut self, _win: WinId) -> Option<FileDrop<'_>> {
         None
     }
+    /// Whether window `win`'s prompt holds `ev` back ([`keys::armed`](crate::keys::armed)), from
+    /// the host's own edit menu, clipboard keys and drops too.
+    fn holds_back(&mut self, _win: WinId, _ev: &Event) -> bool {
+        false
+    }
     /// A modal child mapped over window `win`, which will see no pointer event until it closes,
     /// the release included: whatever `win` holds lets go. Its popups closed just before
     /// ([`cover`]). Defaults to [`reader_cancel_pointer`].

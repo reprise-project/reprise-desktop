@@ -6,16 +6,19 @@
 
 use crate::appchooser::{Input, Output, Update};
 use crate::dialog;
+use repriseapp::keys::armed;
 use repriseapp::openwith::ChooserInput;
 use repriseapp::{App, Ctx, Event, Reply, Waker, WinId};
 use reprisefs::apps::{AppEntry, DesktopId};
 use reprisekit::access::Tree;
+use reprisekit::controls::form::Arm;
 use reprisekit::controls::openwith::{self, Check, OpenWith, Program};
 use reprisekit::icontheme::IconCache;
 use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 /// The caller's ids as chooser rows: those whose desktop entry opens
 /// `content_type` or is its `default` (a desktop-file id) are recommended,
@@ -100,6 +103,9 @@ struct Choose {
     pending: Arc<Mutex<Vec<String>>>,
     input_state: ChooserInput,
     out: Arc<Mutex<Output>>,
+    /// The app opens the chooser when it likes, and it takes the keyboard: typing meant for
+    /// another window must not pick a program.
+    arm: Arm,
 }
 
 impl Choose {
@@ -198,6 +204,7 @@ impl App for Choose {
                     ..Default::default()
                 };
             }
+            ev if !armed(&mut self.arm, &ev, Instant::now()) => return Reply::none(),
             ev => {
                 let lay = self.ow.layout(
                     &ctx.text,
@@ -309,6 +316,7 @@ pub fn run_dialog() {
         pending: Arc::new(Mutex::new(Vec::new())),
         input_state: ChooserInput::default(),
         out: out.clone(),
+        arm: Arm::default(),
     };
     app.resolve_icons();
     repriseapp::run(Box::new(app)).unwrap_or_else(|e| e.exit());
@@ -456,6 +464,7 @@ mod tests {
             pending: Arc::new(Mutex::new(Vec::new())),
             input_state: ChooserInput::default(),
             out: Arc::new(Mutex::new(Output::default())),
+            arm: Arm::default(),
         };
         let update = Update {
             choices: vec!["vim".into(), "zed".into(), "ark".into()],
@@ -486,6 +495,52 @@ mod tests {
     }
 
     #[test]
+    fn enter_chooses_only_once_the_chooser_has_had_the_keyboard_for_its_wait() {
+        use repriseapp::{KeyInput, Mods};
+        const RETURN: u32 = 0xff0d;
+        let key = || KeyInput {
+            sym: RETURN,
+            utf8: None,
+            mods: Mods::default(),
+            edit: None,
+        };
+        let input = Input {
+            choices: vec!["zed".into()],
+            last_choice: Some("zed".into()),
+            ..Default::default()
+        };
+        let apps = vec![e("zed.desktop", "Zed", &[])];
+        let mut app = Choose {
+            ow: chooser(&input, &apps, None),
+            default: None,
+            input,
+            apps,
+            icon: None,
+            row_icons: Vec::new(),
+            icons: IconCache::new(reprisekit::icontheme::IconTheme::load("hicolor", &[])),
+            updates: None,
+            pending: Arc::new(Mutex::new(Vec::new())),
+            input_state: ChooserInput::default(),
+            out: Arc::new(Mutex::new(Output::default())),
+            arm: Arm::default(),
+        };
+        let mut ctx = crate::dialog::test_ctx(100);
+        app.event(repriseapp::MAIN, Event::Focus(true), &mut ctx);
+        let early = app.event(repriseapp::MAIN, Event::Key(key()), &mut ctx);
+        assert!(
+            !early.quit,
+            "Enter right after the chooser maps picks nothing"
+        );
+        assert_eq!(app.out.lock().unwrap().choice, None);
+        app.event(repriseapp::MAIN, Event::KeyUp(key()), &mut ctx);
+        app.arm
+            .focused(Instant::now() - reprisekit::controls::form::CONSENT_ARM);
+        let armed = app.event(repriseapp::MAIN, Event::Key(key()), &mut ctx);
+        assert!(armed.quit);
+        assert_eq!(app.out.lock().unwrap().choice.as_deref(), Some("zed"));
+    }
+
+    #[test]
     fn a_text_size_change_resizes_the_chooser_to_its_grown_size() {
         let input = Input::default();
         let mut app = Choose {
@@ -500,6 +555,7 @@ mod tests {
             pending: Arc::new(Mutex::new(Vec::new())),
             input_state: ChooserInput::default(),
             out: Arc::new(Mutex::new(Output::default())),
+            arm: Arm::default(),
         };
         let mut ctx = crate::dialog::test_ctx(200);
         let reply = app.event(repriseapp::MAIN, Event::Resized, &mut ctx);

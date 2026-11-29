@@ -204,6 +204,106 @@ fn a_consent_form_built_again_keeps_its_wait() {
 }
 
 #[test]
+fn an_input_method_commit_refused_while_shut_counts_once_armed() {
+    let mut a = Arm::default();
+    let t = Instant::now();
+    a.focused(t);
+    assert!(!a.key(0, t));
+    assert!(
+        a.key(0, t + CONSENT_ARM),
+        "a commit has no key-up to wait for"
+    );
+}
+
+#[test]
+fn enter_after_keys_an_armed_form_dropped_is_not_taken_and_asks_for_the_text_again() {
+    let mut f = prompt();
+    f.set_armed();
+    let t = Instant::now();
+    f.consent_focused(t);
+    assert!(!f.consent_key(0x61, t));
+    f.consent_key_up(0x61);
+    assert!(f.consent_key(RETURN, t + CONSENT_ARM));
+    assert_eq!(f.key(Key::Enter), Event::Redraw, "Deny is not pressed");
+    assert!(f.take_retype());
+    assert!(!f.take_retype(), "asking clears it");
+    assert_eq!(
+        f.key(Key::Enter),
+        Event::Pressed("deny"),
+        "the next Enter counts"
+    );
+}
+
+#[test]
+fn a_click_on_the_default_button_after_dropped_keys_is_not_taken_either() {
+    let mut f = prompt();
+    f.set_armed();
+    let t = Instant::now();
+    f.consent_focused(t);
+    assert!(!f.consent_key(0x61, t));
+    let h = f.hit(100, 50, &tr(), PX);
+    assert_eq!(h.map(|h| h.item), f.index_of("deny"));
+    f.click(h);
+    assert_eq!(f.release(), Event::Redraw, "Deny is not pressed");
+    assert!(f.take_retype());
+}
+
+#[test]
+fn a_modifier_dropped_in_the_wait_leaves_enter_alone() {
+    const SHIFT_L: u32 = 0xffe1;
+    let mut a = Arm::default();
+    let t = Instant::now();
+    a.focused(t);
+    assert!(!a.modifier(SHIFT_L, t), "refused like any key");
+    assert!(!a.take_dropped(), "but it typed nothing");
+    assert!(!a.key(0x61, t));
+    assert!(a.take_dropped());
+}
+
+#[test]
+fn a_consent_form_takes_enter_after_dropped_keys_as_its_refusal() {
+    let mut f = consent();
+    let t = Instant::now();
+    f.consent_focused(t);
+    assert!(!f.consent_key(0x61, t));
+    assert_eq!(f.key(Key::Enter), Event::Pressed("deny"));
+    assert!(!f.take_retype());
+}
+
+#[test]
+fn an_armed_form_draws_its_wait_until_a_settle_finds_it_passed() {
+    let mut f = prompt();
+    f.set_armed();
+    assert!(f.arm_waits(), "it waits for the keyboard");
+    let t = Instant::now();
+    f.consent_focused(t);
+    assert!(!f.consent_settle(t + Duration::from_millis(100)));
+    assert!(f.arm_waits());
+    assert!(
+        f.consent_settle(t + CONSENT_ARM),
+        "the wait passing redraws"
+    );
+    assert!(!f.arm_waits());
+    f.consent_focused(t + CONSENT_ARM);
+    assert!(f.arm_waits(), "getting the keyboard again starts it over");
+    assert!(!prompt().arm_waits(), "a plain form never waits");
+    assert!(!consent().arm_waits(), "nor does a consent form");
+}
+
+#[test]
+fn a_key_held_through_a_new_focus_counts_once_that_wait_passes() {
+    let mut a = Arm::default();
+    let t = Instant::now();
+    a.focused(t);
+    assert!(!a.key(0x61, t));
+    a.focused(t + CONSENT_ARM);
+    assert!(
+        a.key(0x61, t + CONSENT_ARM * 2),
+        "its release went to another window"
+    );
+}
+
+#[test]
 fn a_plain_form_counts_every_key_and_press() {
     let mut f = prompt();
     let t = Instant::now();

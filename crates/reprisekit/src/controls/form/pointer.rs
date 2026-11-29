@@ -1048,6 +1048,9 @@ impl Form {
     /// A push button, check box or radio released over: a greyed one does nothing.
     fn act(&mut self, i: usize) -> Event {
         let id = self.items[i].id;
+        if self.default_button() == Some(i) && self.retype_submit() {
+            return Event::Redraw;
+        }
         match &mut self.items[i].control {
             Control::Button { enabled: true, .. } | Control::Link { enabled: true, .. } => {
                 Event::Pressed(id)

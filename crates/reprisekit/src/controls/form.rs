@@ -27,7 +27,7 @@ use crate::textedit::TextEdit;
 use crate::theme::{TextUnits, Theme};
 use crate::trackbar::{self, TrackBar};
 
-pub use consent::ARM as CONSENT_ARM;
+pub use consent::{ARM as CONSENT_ARM, Arm};
 pub(crate) use draw::greyed_field_scheme;
 pub use draw::{draw, draw_popups, draw_tip};
 use field::FieldDrop;
@@ -262,7 +262,9 @@ pub struct Form {
     /// it out.
     hosted: bool,
     /// Set on a consent prompt's form ([`Form::set_consent`]).
-    consent: Option<consent::Gate>,
+    consent: bool,
+    /// Set on an armed form ([`Form::set_armed`]), a consent one included.
+    arm: Option<Arm>,
     /// The edit the last paste key was pressed in, by index and id ([`Form::ask_paste`]).
     paste_to: Option<(usize, &'static str)>,
     /// The last left press on a field, by item, pairing the next into a double click
@@ -526,7 +528,8 @@ impl Form {
             tip: LabelTip::default(),
             rendered: Rendered::default(),
             hosted: false,
-            consent: None,
+            consent: false,
+            arm: None,
             paste_to: None,
             clicks: DoubleClick::default(),
         };

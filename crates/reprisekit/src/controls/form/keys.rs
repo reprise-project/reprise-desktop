@@ -196,7 +196,7 @@ impl Form {
                 Key::Tab { back } => self.move_focus(back),
                 Key::Escape => Event::Cancel,
                 Key::Access(ch) => self.access_key(ch),
-                Key::Char(ch) if self.consent.is_none() => self.access_key(ch),
+                Key::Char(ch) if !self.consent => self.access_key(ch),
                 Key::Edit(k) => flat_key(&k).map_or(Event::None, |flat| self.key(flat)),
                 _ => Event::None,
             };
@@ -235,6 +235,9 @@ impl Form {
             }
             k => k,
         };
+        if key == Key::Enter && self.retype_submit() {
+            return Event::Redraw;
+        }
         // An editing key goes to a focused edit field or spinner that takes it; elsewhere it
         // degrades to its flat key. Above the popup guard, since an open drop-list takes these keys too.
         if let Key::Edit(k) = &key {
@@ -283,7 +286,7 @@ impl Form {
             Key::Tab { back } => self.move_focus(back),
             Key::Escape => Event::Cancel,
             Key::Enter => match self.focus {
-                _ if self.consent.is_some() => match self.default_button() {
+                _ if self.consent => match self.default_button() {
                     Some(d) => Event::Pressed(self.items[d].id),
                     None => Event::Default,
                 },
@@ -322,7 +325,7 @@ impl Form {
                     return Event::None;
                 };
                 // A consent form's keyboard grants only through an Alt access key.
-                let plain = self.consent.is_none();
+                let plain = !self.consent;
                 let refusing = self.default_button() == Some(i);
                 let (id, grows) = (self.items[i].id, self.items[i].grows);
                 let rect = self.at(&self.items[i]);
@@ -630,7 +633,7 @@ impl Form {
                 _ => {}
             }
         }
-        if self.consent.is_some() {
+        if self.consent {
             return Event::None;
         }
         self.access_key(ch)
