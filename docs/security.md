@@ -111,7 +111,7 @@ With `[remote_desktop] enabled = true` in `/etc/reprise/login.toml` ([configurat
 
 `reprise-login-rdp.socket` binds the port at boot in `sockets.target` so local users cannot squat on it while enabled. `/run/reprise-login/front.sock` accepts only `reprise-login-rdp`, and `account.sock` (`0666`) lets each user manage their own Remote Desktop password by `SO_PEERCRED` UID.
 
-The front is treated as untrusted and runs heavily sandboxed (`ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, `PrivateDevices`, `ProtectProc=invisible`, `NoNewPrivileges`, `@system-service`, empty network namespace, `AF_UNIX` only, seccomp blocking new IP sockets/`io_uring`/`MSG_FASTOPEN`, and Landlock TCP rules on Linux 6.7+). Even if compromised, it cannot log in using NT hashes alone because the daemon requires the plaintext password and hands sockets only to the verified UID.
+The front is treated as untrusted and runs heavily sandboxed (`ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, `PrivateDevices`, `ProtectProc=invisible`, `NoNewPrivileges`, `@system-service`, empty network namespace, `AF_UNIX` only, seccomp blocking new IP sockets/`io_uring`/`MSG_FASTOPEN`, and Landlock TCP rules on Linux 6.7+). Even if compromised, it cannot log in by passing an NT hash on, because the daemon requires the plaintext password and hands sockets only to the verified UID. It does hold the NT hash of every user with a Remote Desktop password, though, and an unsalted MD4 hash of a short or guessable password can be cracked offline in hours or less, giving the plaintext the daemon accepts. Only a long random Remote Desktop password resists that ([Remote Desktop password](#remote-desktop-password)).
 
 ### Checks
 
@@ -139,7 +139,7 @@ The front certificate lives in `/var/lib/reprise-login-rdp/` (fingerprint shown 
 
 ### Remote Desktop password
 
-NLA requires a separate Remote Desktop password (at least 8 characters, distinct from your login password), set in User Accounts and stored as an unsalted MD4 NT hash in `/var/lib/reprise-login/remote-passwords` (`0600`, root).
+NLA requires a separate Remote Desktop password (at least 8 characters, distinct from your login password), set in User Accounts and stored as an unsalted MD4 NT hash in `/var/lib/reprise-login/remote-passwords` (`0600`, root). The front gets these hashes to run NLA, so pick a long random password: 8 characters is the floor, not enough against a cracked front.
 
 - Setting or clearing via `account.sock` requires the caller's own UID and login password.
 - Locking a login password (`passwd -l`) does not disable the Remote Desktop password. Clear it or remove the user from `reprise-remote`. Expired accounts are blocked either way.
