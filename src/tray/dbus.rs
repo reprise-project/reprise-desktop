@@ -2,6 +2,7 @@
 
 use super::screensaver::{self, SCREENSAVER_NAME, SCREENSAVER_PATHS};
 use super::settings::{self, Appearance, SETTINGS_NAME, SETTINGS_PATH, Settings};
+use super::view;
 use super::{TrayCommand, TrayEvent, TrayItem};
 use crate::icontheme::{IconCache, IconTheme};
 use crate::mutex::lock;
@@ -562,6 +563,7 @@ struct Loop {
     /// The watcher's items and registrations while another process holds its name.
     idle_watcher: Option<(WatcherItems, async_channel::Receiver<Wake>)>,
     screensaver: screensaver::Shared,
+    view: view::Shared,
     streams: SelectAll<BoxStream<'static, Wake>>,
     appearance: Arc<Mutex<Appearance>>,
     icons: Icons,
@@ -917,6 +919,7 @@ impl Loop {
                     }
                 }
             }
+            TrayCommand::View(v) => view::set(&self.conn, &self.view, v).await,
             TrayCommand::Replied { id, text } => {
                 if let Some(to) = self.to_sender(id).await {
                     let _ = Notifications::notification_replied(&to, id, &text).await;
@@ -1214,7 +1217,7 @@ async fn host_screensaver(
     Ok(())
 }
 
-async fn own(
+pub(super) async fn own(
     conn: &Connection,
     name: &str,
     flags: zbus::fdo::RequestNameFlags,
@@ -1242,6 +1245,9 @@ struct Kept {
     responding: Arc<Mutex<Responding>>,
     identities: Arc<Identities>,
     screensaver: screensaver::Shared,
+    view: view::Shared,
+    /// The session's [`reprisebus::view::name`]; None outside a session of our own.
+    view_name: Option<String>,
     /// So a notification's id is never reused by a later connection.
     next_id: Arc<AtomicU32>,
     defers: bool,
@@ -1325,6 +1331,9 @@ async fn setup(kept: &Kept, address: Option<&str>) -> Result<Loop, String> {
     }
     let screensaver = kept.screensaver.clone();
     host_screensaver(&conn, &screensaver, kept.defers).await?;
+    if let Some(name) = &kept.view_name {
+        view::host(&conn, &kept.view, name).await?;
+    }
     let current = kept.appearance.clone();
     conn.object_server()
         .at(
@@ -1423,6 +1432,7 @@ async fn setup(kept: &Kept, address: Option<&str>) -> Result<Loop, String> {
         published,
         idle_watcher,
         screensaver,
+        view: kept.view.clone(),
         streams,
         appearance: current,
         icons,
@@ -1472,6 +1482,14 @@ async fn serve(kept: &Kept, address: Option<&str>) {
     }
 }
 
+/// How the thread asks for its well-known names, and the session's own one.
+pub struct Names {
+    /// The session defers to another Reprise session (`name_flags`).
+    pub defers: bool,
+    /// The session's [`reprisebus::view::name`]; None outside a session of our own.
+    pub view: Option<String>,
+}
+
 /// Start the D-Bus thread. `None` means it could not be spawned; a later bus failure arrives as
 /// `TrayEvent::Unavailable`.
 pub fn start(
@@ -1481,7 +1499,7 @@ pub fn start(
     icon_theme: String,
     pads: crate::tabletpad::Shared,
     icon_sizes: Vec<i32>,
-    defers: bool,
+    names: Names,
 ) -> Option<(async_channel::Sender<TrayCommand>, JoinHandle<()>)> {
     let (tx, rx) = async_channel::unbounded::<TrayCommand>();
     let handle = std::thread::Builder::new()
@@ -1503,8 +1521,10 @@ pub fn start(
                 responding: Arc::default(),
                 identities: Arc::default(),
                 screensaver: screensaver::Shared::new(events, fd),
+                view: view::unseen(),
+                view_name: names.view,
                 next_id: Arc::new(AtomicU32::new(1)),
-                defers,
+                defers: names.defers,
             };
             zbus::block_on(serve(&kept, None));
             drop(eventfd);

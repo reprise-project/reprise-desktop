@@ -12,6 +12,7 @@ pub mod screensaver;
 pub mod settings;
 #[cfg(test)]
 mod tests;
+pub mod view;
 
 pub(crate) use customize::customize_icon_landed;
 pub use customize::{Remembered, apply_choices, customize};
@@ -383,6 +384,9 @@ pub enum TrayCommand {
     /// The desktop locked or unlocked ([`State::desktop_locked`]): `GetActive` answers it and
     /// `ActiveChanged` goes out.
     Locked(bool),
+    /// Who sees the desktop or whether that view is locked changed ([`State::view`]):
+    /// `reprise.View`'s properties follow it.
+    View(reprisebus::view::View),
     /// The session this one gave way to ended: ask again for the names nobody holds now.
     RetakeNames,
     Shutdown,
@@ -451,6 +455,8 @@ pub struct Tray {
     icon_sizes: Vec<i32>,
     /// The desktop's lock as last sent, `None` before the first.
     locked: Option<bool>,
+    /// The session's view as last sent, `None` before the first.
+    view: Option<reprisebus::view::View>,
 }
 
 impl Tray {
@@ -617,8 +623,11 @@ pub fn setup(state: &mut State) {
     let icon_theme = state.config.icons.theme.clone();
     let pads = state.devices.pads.shared();
     let sizes = drawn_sizes(state);
-    let defers = state.env.defers_user_units;
-    let started = dbus::start(tx, thread_fd, appearance, icon_theme, pads, sizes, defers);
+    let names = dbus::Names {
+        defers: state.env.defers_user_units,
+        view: (state.env.logind_session.as_deref()).and_then(reprisebus::view::name),
+    };
+    let started = dbus::start(tx, thread_fd, appearance, icon_theme, pads, sizes, names);
     let Some((commands, thread)) = started else {
         log::warn!("tray: could not start the D-Bus thread; tray disabled");
         return;
@@ -689,6 +698,7 @@ fn install(
         icon_cache: HashMap::new(),
         icon_sizes: drawn_sizes(state),
         locked: None,
+        view: None,
     });
 }
 
@@ -708,14 +718,18 @@ pub fn notification_closed(state: &mut State, id: u32, reason: u32) {
     send(state, TrayCommand::NotificationClosed { id, reason });
 }
 
-/// Sends [`TrayCommand::Locked`] when the desktop's lock changed.
+/// Sends [`TrayCommand::Locked`] when the desktop's lock changed, and [`TrayCommand::View`] when
+/// the session's view did.
 pub(crate) fn publish_lock(state: &mut State) {
-    let locked = state.desktop_locked();
+    let (locked, view) = (state.desktop_locked(), state.view());
     let Some(tray) = state.tray.as_mut() else {
         return;
     };
     if tray.locked.replace(locked) != Some(locked) {
         tray.send(TrayCommand::Locked(locked));
+    }
+    if tray.view.replace(view) != Some(view) {
+        tray.send(TrayCommand::View(view));
     }
 }
 

@@ -97,6 +97,7 @@ pub mod testbus;
 pub mod testsession;
 pub mod tray;
 pub mod units;
+pub mod view;
 
 use crate::mutex::lock;
 use futures_util::future::ready;
