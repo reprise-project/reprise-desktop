@@ -6,10 +6,12 @@
 //! `reprise_color_pick_v1`.
 
 use reprisekit::controls::colorpick::{self, ColorPick, Event, Still};
+use reprisekit::controls::form::CONSENT_ARM;
 use reprisekit::tr;
 use reprisescene::{BufferId, TreeId};
 use smithay::backend::input::InputTime;
 use smithay::reexports::wayland_server::Resource;
+use std::time::Instant;
 
 use crate::compositor::State;
 use crate::inputproto::proto::reprise_color_pick_v1::RepriseColorPickV1;
@@ -41,6 +43,16 @@ pub struct ColorPickView {
     asker: Asker,
     /// The buttons pressed since it opened: only their releases act.
     pressed: Vec<u32>,
+    /// When a portal's picker opened: the app picks the moment, so a press or key picks only
+    /// [`CONSENT_ARM`] later.
+    opened: Option<Instant>,
+}
+
+impl ColorPickView {
+    fn armed(&self, now: Instant) -> bool {
+        self.opened
+            .is_none_or(|t| now.saturating_duration_since(t) >= CONSENT_ARM)
+    }
 }
 
 /// The picker's point over the stills.
@@ -175,6 +187,7 @@ impl State {
             pick,
             tree,
             loupe,
+            opened: matches!(asker, Asker::Portal(_)).then(Instant::now),
             asker,
             pressed: Vec::new(),
         };
@@ -214,15 +227,17 @@ impl State {
         }
     }
 
-    /// A button went down or came up: the release of one pressed since it opened acts, the left
-    /// picking the point under it and the right cancelling.
+    /// A button went down or came up: the release of one pressed since it opened (and was armed)
+    /// acts, the left picking the point under it and the right cancelling.
     pub fn color_pick_button(&mut self, button: u32, pressed: bool) {
         let p = self.pointer_location();
         let Some(v) = self.panels.colorpick.as_mut() else {
             return;
         };
         if pressed {
-            v.pressed.push(button);
+            if v.armed(Instant::now()) {
+                v.pressed.push(button);
+            }
             return;
         }
         let Some(i) = v.pressed.iter().position(|&b| b == button) else {
@@ -243,7 +258,10 @@ impl State {
 
     pub fn color_pick_key(&mut self, sym: u32) {
         if let Some(v) = self.panels.colorpick.as_mut() {
-            let e = v.pick.key(sym);
+            let e = match v.pick.key(sym) {
+                Event::Pick(_) if !v.armed(Instant::now()) => Event::None,
+                e => e,
+            };
             self.apply_color_pick(e);
         }
     }
@@ -342,6 +360,30 @@ mod tests {
         };
         v.motion(p);
         v
+    }
+
+    #[test]
+    fn a_portal_s_picker_takes_no_click_or_enter_until_armed() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let r = h.state.layout_box(None);
+        let still = flat((r.width, r.height), 0xff11_2233);
+        h.state.show_color_pick(vec![(r, still)], Asker::Bind);
+        let opened = |h: &mut crate::harness::Harness, at: Instant| {
+            h.state.panels.colorpick.as_mut().expect("open").opened = Some(at);
+        };
+        opened(&mut h, Instant::now());
+        h.state.color_pick_button(BTN_LEFT, true);
+        h.state.color_pick_button(BTN_LEFT, false);
+        h.state.color_pick_key(keysym::RETURN);
+        assert!(
+            h.state.panels.colorpick.is_some(),
+            "a click and Enter right after it opens pick nothing"
+        );
+        opened(&mut h, Instant::now() - CONSENT_ARM);
+        h.state.color_pick_button(BTN_LEFT, true);
+        h.state.color_pick_button(BTN_LEFT, false);
+        assert!(h.state.panels.colorpick.is_none(), "an armed click picks");
     }
 
     #[test]
@@ -448,6 +490,7 @@ mod tests {
             loupe,
             asker: Asker::Bind,
             pressed: Vec::new(),
+            opened: None,
         });
         click_lock_cancel(&mut h);
         assert_eq!(lock_input(&h), "", "Cancel cleared the field");
@@ -467,6 +510,7 @@ mod tests {
             loupe,
             asker: Asker::Bind,
             pressed: Vec::new(),
+            opened: None,
         });
         s.lock.console.as_mut().unwrap().set_input("secret");
         h.remote_pointer_to(2200.0, 300.0);

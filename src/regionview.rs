@@ -7,11 +7,13 @@
 //! mode the pick starts a recording (`screenrecord`) instead. Opened for the
 //! Screenshot portal's Area target, the pick goes to its `reprise_area_pick_v1`.
 
+use reprisekit::controls::form::CONSENT_ARM;
 use reprisekit::controls::regionselect::{self, BORDER, DIM, Event, RegionSelect};
 use reprisekit::tr;
 use reprisescene::{BufferId, RectId, TreeId};
 use smithay::backend::input::InputTime;
 use smithay::reexports::wayland_server::Resource;
+use std::time::Instant;
 
 use crate::compositor::State;
 use crate::input::Hit;
@@ -32,6 +34,16 @@ pub struct RegionView {
     mode: BufferId,
     /// The portal's object that hears the pick, for an app's screenshot.
     asker: Option<RepriseAreaPickV1>,
+    /// When an app's overlay opened: the app picks the moment, so presses count only
+    /// [`CONSENT_ARM`] later.
+    opened: Option<Instant>,
+}
+
+impl RegionView {
+    fn armed(&self, now: Instant) -> bool {
+        self.opened
+            .is_none_or(|t| now.saturating_duration_since(t) >= CONSENT_ARM)
+    }
 }
 
 /// `argb` (premultiplied) as the scene's float colour.
@@ -88,6 +100,7 @@ impl State {
             border,
             readout,
             mode,
+            opened: asker.is_some().then(Instant::now),
             asker,
         });
         self.clear_pointer_focus();
@@ -128,7 +141,7 @@ impl State {
     }
 
     /// A button went down or came up: the left one selects, a press of
-    /// any other cancels.
+    /// any other cancels. An app's overlay takes no left press until it is armed.
     pub fn region_button(&mut self, button: u32, pressed: bool) {
         let p = self.pointer_location();
         let p = (p.x as i32, p.y as i32);
@@ -136,6 +149,7 @@ impl State {
             return;
         };
         let e = match (button == BTN_LEFT, pressed) {
+            (true, true) if !v.armed(Instant::now()) => Event::None,
             (true, true) => v.model.press(p),
             (true, false) => v.model.release(p),
             (false, true) => v.model.escape(),
@@ -303,8 +317,21 @@ mod tests {
         std::mem::take(&mut *log.lock().unwrap())
     }
 
+    fn drag(h: &mut Harness, from: (f64, f64), to: (f64, f64)) {
+        h.pointer_to(from.0, from.1);
+        h.button(LEFT, true);
+        h.pointer_to(to.0, to.1);
+        h.button(LEFT, false);
+    }
+
+    /// The overlay as it is [`CONSENT_ARM`] after it opened.
+    fn armed(h: &mut Harness) {
+        let v = h.state.panels.region.as_mut().expect("open");
+        v.opened = Some(Instant::now() - CONSENT_ARM);
+    }
+
     #[test]
-    fn a_portal_area_pick_hears_the_dragged_area_or_the_clicked_screen() {
+    fn a_portal_area_pick_hears_a_drag_made_once_armed_and_no_click() {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
         let mut portal = h.connect_portal();
@@ -315,24 +342,28 @@ mod tests {
         tap(&mut h, KEY_V);
         let v = h.state.panels.region.as_ref().expect("V leaves it open");
         assert!(!v.model.records(), "V does not switch to a recording");
-        h.pointer_to(100.0, 100.0);
+        drag(&mut h, (100.0, 100.0), (300.0, 200.0));
+        h.roundtrip(&mut portal);
+        assert_eq!(heard(&log), [], "a drag right after it opens picks nothing");
+        armed(&mut h);
         h.button(LEFT, true);
-        h.pointer_to(300.0, 200.0);
         h.button(LEFT, false);
+        h.roundtrip(&mut portal);
+        assert_eq!(heard(&log), [], "a click picks nothing");
+        assert!(h.state.panels.region.is_some(), "a click leaves it open");
+        drag(&mut h, (100.0, 100.0), (300.0, 200.0));
         h.roundtrip(&mut portal);
         assert_eq!(heard(&log), [Heard::Picked(100, 100, 200, 100)]);
         assert!(h.state.panels.region.is_none(), "the pick closes it");
+    }
 
-        let (_pick, log) = portal.pick_area("Paint");
-        h.roundtrip(&mut portal);
-        h.button(LEFT, true);
-        h.button(LEFT, false);
-        h.roundtrip(&mut portal);
-        assert_eq!(
-            heard(&log),
-            [Heard::Picked(0, 0, 1024, 768)],
-            "a click on the desktop picks its screen"
-        );
+    #[test]
+    fn the_bind_s_overlay_takes_a_click_at_once() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state.open_region(false);
+        let v = h.state.panels.region.as_ref().expect("the overlay opens");
+        assert!(v.armed(Instant::now()));
     }
 
     #[test]
