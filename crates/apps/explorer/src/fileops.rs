@@ -180,7 +180,7 @@ pub(crate) fn file_label(path: &Path) -> String {
 }
 
 /// The title of a delete's error boxes.
-fn delete_title() -> String {
+pub(crate) fn delete_title() -> String {
     tr!("fileops-delete-title-error-deleting-file-or-folder")
 }
 
@@ -1114,6 +1114,9 @@ impl Explorer {
     /// fate is read on a listing thread: it stats the item and its mount.
     pub fn confirm_delete(&mut self, erase: bool, ctx: &mut Ctx) -> Reply {
         use reprisefs::bincap::delete_mode;
+        if self.zip_view().is_some() {
+            return self.confirm_zip_delete(ctx);
+        }
         let in_bin = self.place == Place::RecycleBin;
         if self.place.read_only() && !in_bin {
             return Reply::none();
@@ -1151,6 +1154,84 @@ impl Explorer {
             let icon = IconSlot::chrome(&mut ctx.icons, &names, 32);
             ex.confirm_box(kind, &name, paths, erase, no_bin, icon, None, bin)
         })
+    }
+
+    /// Delete, or Shift+Delete, in a compressed folder of a zip that takes files
+    /// ([`Explorer::zip_view`]): always asked, as for a drive with no Recycle Bin, worded for a
+    /// removal for good and led by why Undo cannot take it back when the listing shows it cannot
+    /// ([`reprisefs::zipwrite::delete_undo`]). Yes rewrites the zip without the selection.
+    fn confirm_zip_delete(&mut self, ctx: &mut Ctx) -> Reply {
+        let Some((zip, _)) = self.zip_view() else {
+            return Reply::none();
+        };
+        let zip = zip.to_path_buf();
+        // `picked` leaves a compressed folder's entries out, as they are not on disk.
+        let paths = self.selection_paths();
+        let roots: Vec<PathBuf> = (paths.iter())
+            .filter_map(|p| Some(self.place.archive_entry(p)?.1))
+            .filter(|r| !r.as_os_str().is_empty())
+            .collect();
+        if roots.is_empty() || roots.len() != paths.len() {
+            return Reply::none();
+        }
+        let single = self.sv.selection.single();
+        let only = single.and_then(|i| self.items.get(i));
+        let is_dir = only.is_some_and(|it| it.is_dir);
+        let name = only.map(|it| it.label().to_string()).unwrap_or_default();
+        let kind = ConfirmKind::of(roots.len(), is_dir);
+        let own_icon = (single.and_then(|i| self.sv.entries.get(i)))
+            .and_then(|e| e.icon32.as_ref().or(e.icon.as_ref()).or(e.icon48.as_ref()))
+            .and_then(|worn| self.list_icons.name_of(worn))
+            .map(str::to_string);
+        let names: Vec<&str> = (own_icon.as_deref().into_iter())
+            .chain(TRASH_ICON.iter().copied())
+            .collect();
+        let icon = IconSlot::chrome(&mut ctx.icons, &names, 32);
+        let entries = self.archives.kept(&zip).unwrap_or_default();
+        let no_undo = reprisefs::zipwrite::delete_undo(&entries, &roots).err();
+        self.zip_delete_box((zip, roots), (kind, &name, icon), no_undo.as_ref())
+    }
+
+    /// The Confirm box of a Delete of the entries `roots` of `zip`, which removes them for good
+    /// when `no_undo` says why Undo cannot take it back.
+    fn zip_delete_box(
+        &mut self,
+        (zip, roots): (PathBuf, Vec<PathBuf>),
+        (kind, name, icon): (ConfirmKind, &str, IconSlot),
+        no_undo: Option<&reprisefs::zipwrite::NoUndo>,
+    ) -> Reply {
+        let count = roots.len();
+        let none = BinLack::None;
+        let mut c = self.delete_question(kind, name, roots, true, none, icon, None, None);
+        (c.title, c.text) = reprisefs::bincap::zip_delete_prompt(kind, name, count, no_undo);
+        c.in_zip = Some((zip, no_undo.is_some()));
+        self.raise(Dialog::Confirm(c))
+    }
+
+    /// A Delete of `roots` in `zip` that deleted nothing, as Undo could not take it back
+    /// (`no_undo`): its Confirm box again, saying why, Yes deleting for good.
+    pub(crate) fn ask_delete_for_good(
+        &mut self,
+        (zip, roots): (PathBuf, Vec<PathBuf>),
+        no_undo: &reprisefs::zipwrite::NoUndo,
+        ctx: &mut Ctx,
+    ) -> Reply {
+        let entries = self.archives.kept(&zip).unwrap_or_default();
+        let is_dir = match &roots[..] {
+            [root] => {
+                (entries.iter()).any(|e| e.path.starts_with(root) && e.path != *root)
+                    || (entries.iter())
+                        .any(|e| e.path == *root && e.kind == reprisefs::archive::Kind::Folder)
+            }
+            _ => false,
+        };
+        let name = roots
+            .first()
+            .map(|r| reprisefs::bincap::label(r))
+            .unwrap_or_default();
+        let kind = ConfirmKind::of(roots.len(), is_dir);
+        let icon = IconSlot::chrome(&mut ctx.icons, TRASH_ICON, 32);
+        self.zip_delete_box((zip, roots), (kind, &name, icon), Some(no_undo))
     }
 
     pub fn confirm_empty_bin(&mut self, ctx: &mut Ctx) -> Reply {

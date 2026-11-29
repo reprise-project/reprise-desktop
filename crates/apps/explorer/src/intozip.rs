@@ -1,7 +1,8 @@
 //! Files dropped or pasted onto a zip, or into a compressed folder of one, go into it, as do New's
 //! folder, text document and compressed folder made there. Each name the zip's folder already
 //! holds asks the replace prompt, a folder over a folder as a merge; then a job rewrites the zip
-//! with them ([`reprisefs::zipwrite`]), its progress and Cancel in the compress dialog.
+//! with them ([`reprisefs::zipwrite`]), its progress and Cancel in the compress dialog. Delete
+//! and Rename on the compressed folder's entries rewrite it the same way.
 
 use crate::Explorer;
 use crate::acting::Action;
@@ -139,6 +140,36 @@ impl Explorer {
         };
         self.queue_archive_job(batch, ctx);
         Reply::none()
+    }
+
+    /// Yes on the Confirm box of a Delete in a compressed folder: the entries `roots` of `zip`
+    /// go on a job, which removes them for good when `for_good`.
+    pub(crate) fn delete_in_zip(
+        &mut self,
+        zip: PathBuf,
+        roots: Vec<PathBuf>,
+        for_good: bool,
+        ctx: &Ctx,
+    ) -> Reply {
+        let batch = Batch::DeleteInZip {
+            zip,
+            roots,
+            for_good,
+        };
+        self.queue_archive_job(batch, ctx);
+        Reply::redraw_all()
+    }
+
+    /// A rename of the entry `from` of the zip shown ([`Explorer::zip_view`]) to `name` in its
+    /// folder, on a job; the item keeps its old name until the zip is listed again.
+    pub(crate) fn rename_in_zip(&mut self, from: PathBuf, name: String, ctx: &Ctx) -> Reply {
+        let Some((zip, _)) = self.zip_view() else {
+            return Reply::none();
+        };
+        let zip = zip.to_path_buf();
+        let name = name.into();
+        self.queue_archive_job(Batch::RenameInZip { zip, from, name }, ctx);
+        Reply::redraw()
     }
 
     /// Starts the job adding what is left of `pending` after its prompts into its zip.

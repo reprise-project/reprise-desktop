@@ -11,6 +11,7 @@ use reprisefs::netshare::Share;
 use reprisefs::removal::{Removal, RemoveEvent, RemoveJob, Removed};
 use reprisefs::trash::Bins;
 use reprisefs::undo::{Running, Undo, Undoable};
+use reprisefs::zipwrite::ZipUndo;
 use reprisekit::controls::copyprogress::Kind;
 use reprisekit::tr;
 use std::path::PathBuf;
@@ -163,6 +164,15 @@ impl PendingRemoval {
                 Kind::Restore,
                 Some(Place::RecycleBin.title()),
                 title(&t.original),
+            ),
+            // Putting a Delete's entries back or a Rename's name rewrites the zip.
+            Some(Undoable::InZip {
+                zip,
+                wrote: ZipUndo::Deleted(_) | ZipUndo::Renamed { .. },
+            }) => (
+                Kind::Compress,
+                title(zip),
+                zip.file_name().map(|n| n.to_string_lossy().into_owned()),
             ),
             Some(
                 Undoable::Copied(p, _)

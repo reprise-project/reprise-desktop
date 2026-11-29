@@ -313,6 +313,7 @@ impl Explorer {
             script: None,
             mount: true,
             job: None,
+            in_zip: None,
         }))
     }
 

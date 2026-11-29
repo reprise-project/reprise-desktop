@@ -71,6 +71,9 @@ pub struct Confirm {
     /// An item of a job failed and the job holds for the answer: Skip, Retry or Cancel
     /// ([`reprisefs::progress::Decision`]).
     pub job: Option<reprisefs::progress::Asked>,
+    /// Raised in a compressed folder of this zip: Yes deletes `paths`, the entries' paths in it,
+    /// for good when the bool is set.
+    pub in_zip: Option<(PathBuf, bool)>,
 }
 
 /// The buttons of the box a failed item raises, in [`Explorer::ask_failed`]'s order.
@@ -747,6 +750,7 @@ impl Explorer {
             script: None,
             mount: false,
             job: None,
+            in_zip: None,
         }
     }
 
@@ -785,6 +789,7 @@ impl Explorer {
             script: None,
             mount: false,
             job: Some(asked),
+            in_zip: None,
         }))
     }
 
@@ -838,6 +843,7 @@ impl Explorer {
             script: Some((open, asked)),
             mount: false,
             job: None,
+            in_zip: None,
         }))
     }
 
@@ -1481,6 +1487,11 @@ impl Explorer {
                 Some(Dialog::Confirm(Confirm {
                     bin: Some(items), ..
                 })) => self.erase_from_bin(items, ctx),
+                Some(Dialog::Confirm(Confirm {
+                    in_zip: Some((zip, for_good)),
+                    paths,
+                    ..
+                })) => self.delete_in_zip(zip, paths, for_good, ctx),
                 Some(Dialog::Confirm(c)) => self.delete_now(&c.paths, c.erase, ctx),
                 Some(Dialog::AttrConfirm(a)) => self.attrs_confirmed(a, ctx),
                 Some(Dialog::Advanced { form, .. }) => self.advanced_chosen(&form),

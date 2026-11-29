@@ -547,6 +547,50 @@ fn a_compressed_folders_entries_open_copy_or_extract_and_nothing_else() {
 }
 
 #[test]
+fn a_zip_that_takes_files_deletes_and_renames_its_entries() {
+    let s = MenuState {
+        selection: 1,
+        archive: true,
+        extract_entries: true,
+        read_only: true,
+        into_zip: true,
+        ..MenuState::default()
+    };
+    let m = item_menu(&s, ItemKind::File, &[], &[]);
+    let rows: Vec<&str> = (0..m.items().len()).map(|i| label(m.items(), i)).collect();
+    let want = [
+        "Open",
+        "",
+        "Copy",
+        "",
+        "Extract",
+        "Extract All...",
+        "",
+        "Delete",
+        "Rename",
+    ];
+    assert_eq!(rows, want);
+    assert_eq!(m.command(&[7]), Command::Delete { erase: false });
+    assert_eq!(m.command(&[8]), Command::Rename);
+    assert!(enabled_by_label(&bar_rows(&s, 0), "Delete"));
+    assert!(enabled_by_label(&bar_rows(&s, 0), "Rename"));
+    assert!(
+        !enabled_by_label(&bar_rows(&s, 1), "Cut"),
+        "an entry is not cut"
+    );
+    let organize = organize_menu(&s, &no_glyphs);
+    assert!(enabled_by_label(organize.items(), "Delete"));
+    assert!(enabled_by_label(organize.items(), "Rename"));
+    let shut = MenuState {
+        into_zip: false,
+        ..s
+    };
+    assert!(!enabled_by_label(&bar_rows(&shut, 0), "Delete"));
+    assert!(!enabled_by_label(&bar_rows(&shut, 0), "Rename"));
+    assert_eq!(item_menu(&shut, ItemKind::File, &[], &[]).items().len(), 6);
+}
+
+#[test]
 fn compress_to_names_its_zip_above_send_to_on_files_and_folders() {
     let rows = |m: &Menu| {
         (0..m.items().len())
@@ -1240,6 +1284,14 @@ fn no_two_rows_of_a_menu_share_an_access_key() {
         MenuState {
             bin: Some(2),
             selection: 1,
+            ..MenuState::default()
+        },
+        MenuState {
+            selection: 1,
+            archive: true,
+            extract_entries: true,
+            into_zip: true,
+            read_only: true,
             ..MenuState::default()
         },
     ];

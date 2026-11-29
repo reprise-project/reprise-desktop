@@ -417,3 +417,116 @@ fn undo_of_new_in_an_empty_zip_writes_it_empty_again() {
         reprisefs::zipwrite::EMPTY_ZIP
     );
 }
+
+/// `ex` showing a compressed folder with its item at `path` selected.
+fn select_in(ex: &mut Explorer, path: &Path, ctx: &mut repriseapp::Ctx) {
+    crate::tests::wake_until(ex, ctx, |ex| !ex.items.is_empty());
+    let at = ex.items.iter().position(|it| it.path == path);
+    assert!(at.is_some(), "{} is listed", path.display());
+    ex.sv.selection.set_only(at);
+}
+
+fn answer_yes(ex: &mut Explorer, ctx: &mut repriseapp::Ctx) {
+    ex.event(ex.dialog_win(), key_event_alt('y'), ctx);
+    ex.finish_extracts(reprisefs::progress::Decision::Abort, ctx);
+    crate::tests::wake_until(ex, ctx, |ex| ex.undo_edits_pending == 0);
+}
+
+#[test]
+fn delete_in_a_compressed_folder_asks_then_takes_the_entry_out_and_undo_puts_it_back() {
+    let mut ctx = test_ctx();
+    let (t, zip, _) = zip_beside(
+        &[("docs/old.txt", "old"), ("top.txt", "top")],
+        &[],
+        &mut ctx,
+    );
+    let before = zip_holds(&zip);
+    let mut ex = zip_view(&zip, "docs", &mut ctx);
+    ex.undos = reprisefs::undo::SharedUndo::at(t.path().join("reprise-undo"));
+    select_in(&mut ex, &zip.join("docs/old.txt"), &mut ctx);
+    ex.run(Command::Delete { erase: false }, &mut ctx);
+    match ex.dialog() {
+        Some(Dialog::Confirm(c)) => {
+            assert_eq!(c.title, "Confirm File Delete");
+            assert_eq!(c.text, "Are you sure you want to delete 'old.txt'?");
+            assert_eq!(c.paths, [PathBuf::from("docs/old.txt")]);
+        }
+        _ => panic!("the Confirm box"),
+    }
+    answer_yes(&mut ex, &mut ctx);
+    assert_eq!(zip_holds(&zip), [("top.txt".into(), "top".into())]);
+    assert_eq!(ex.undo, Some("Delete"));
+
+    ex.undo_last(&mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(ex.dialog().is_none(), "the undo ran without a box");
+    assert_eq!(zip_holds(&zip), before, "the entry is back");
+}
+
+#[test]
+fn a_delete_in_a_compressed_folder_whose_copy_cannot_be_kept_asks_again_to_delete_for_good() {
+    let mut ctx = test_ctx();
+    let (_t, zip, _) = zip_beside(
+        &[("docs/old.txt", "old"), ("top.txt", "top")],
+        &[],
+        &mut ctx,
+    );
+    let before = zip_holds(&zip);
+    let mut ex = zip_view(&zip, "", &mut ctx);
+    // A window's own history, which outlives no copy.
+    ex.undos = reprisefs::undo::SharedUndo::default();
+    select_in(&mut ex, &zip.join("docs"), &mut ctx);
+    ex.run(Command::Delete { erase: false }, &mut ctx);
+    answer_yes(&mut ex, &mut ctx);
+    assert_eq!(zip_holds(&zip), before, "nothing was deleted");
+    match ex.dialog() {
+        Some(Dialog::Confirm(c)) => {
+            assert_eq!(c.title, "Confirm Folder Delete");
+            assert_eq!(
+                c.text,
+                "This cannot be undone: Undo could not keep a copy of it, as there is no folder \
+                 to keep it in. Are you sure you want to remove the folder 'docs' and all its \
+                 contents?"
+            );
+        }
+        _ => panic!("the Confirm box again"),
+    }
+    answer_yes(&mut ex, &mut ctx);
+    assert_eq!(zip_holds(&zip), [("top.txt".into(), "top".into())]);
+    assert_eq!(ex.undo, None, "a Delete for good leaves nothing to undo");
+}
+
+#[test]
+fn rename_in_a_compressed_folder_renames_the_entry_refuses_a_held_name_and_undoes() {
+    let mut ctx = test_ctx();
+    let (_t, zip, _) = zip_beside(&[("a.txt", "a"), ("b.txt", "b")], &[], &mut ctx);
+    let before = zip_holds(&zip);
+    let mut ex = zip_view(&zip, "", &mut ctx);
+    select_in(&mut ex, &zip.join("a.txt"), &mut ctx);
+    ex.run(Command::Rename, &mut ctx);
+    let (i, _) = ex.sv.edit.clone().expect("the box is up");
+    ex.sv.edit = Some((i, reprisekit::textedit::TextEdit::new("b.txt", false)));
+    ex.commit_rename(&mut ctx);
+    match ex.dialog() {
+        Some(Dialog::Message { text, .. }) => assert!(text.contains("already exists"), "{text}"),
+        _ => panic!("the clash's box"),
+    }
+    assert_eq!(zip_holds(&zip), before);
+    ex.dismiss_up(&mut ctx);
+
+    ex.run(Command::Rename, &mut ctx);
+    ex.sv.edit = Some((i, reprisekit::textedit::TextEdit::new("c.txt", false)));
+    ex.commit_rename(&mut ctx);
+    ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.undo_edits_pending == 0);
+    assert_eq!(
+        zip_holds(&zip),
+        [("b.txt".into(), "b".into()), ("c.txt".into(), "a".into())]
+    );
+    assert_eq!(ex.undo, Some("Rename"));
+
+    ex.undo_last(&mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(ex.dialog().is_none(), "the undo ran without a box");
+    assert_eq!(zip_holds(&zip), before, "the name is back");
+}
