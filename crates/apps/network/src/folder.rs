@@ -195,7 +195,7 @@ fn vpn_status(v: &nm::Vpn) -> String {
     }
 }
 
-/// The row's context menu and what each row does. A device carries Disable / Status / Repair, a radio the wireless chooser under a separator; a disabled device offers Enable and greys the rest.
+/// The row's context menu and what each row does. A device carries Disable / Status / Repair, then Rename and Properties (its Status sheet), a radio the wireless chooser under a separator; a disabled device offers Enable and greys the rest.
 pub fn context_menu(row: &Row, s: &nm::Snapshot) -> (Vec<MenuItem>, Vec<Option<Outcome>>) {
     match row {
         Row::Device(path) => {
@@ -216,6 +216,7 @@ pub fn context_menu(row: &Row, s: &nm::Snapshot) -> (Vec<MenuItem>, Vec<Option<O
                 item(&tr!("folder-repair"), live),
                 MenuItem::Separator,
                 item(&tr!("folder-rename"), d.renamable().is_some()),
+                item(&tr!("folder-properties"), live),
             ];
             let mut actions = vec![
                 Some(Outcome::Toggle(path.clone())),
@@ -223,6 +224,7 @@ pub fn context_menu(row: &Row, s: &nm::Snapshot) -> (Vec<MenuItem>, Vec<Option<O
                 live.then(|| Outcome::Repair(path.clone())),
                 None,
                 d.renamable().map(|_| Outcome::Rename(path.clone())),
+                live.then(|| Outcome::OpenStatus(path.clone())),
             ];
             if d.kind == nm::Kind::Wifi {
                 items.push(MenuItem::Separator);
@@ -268,10 +270,6 @@ pub fn context_menu(row: &Row, s: &nm::Snapshot) -> (Vec<MenuItem>, Vec<Option<O
     }
 }
 
-const TASK_WIREGUARD: usize = 0;
-const TASK_IMPORT: usize = 1;
-const TASK_HOTSPOT: usize = 2;
-
 fn hotspot_radio(s: &nm::Snapshot) -> Option<&nm::Device> {
     crate::tray::wifi_device(s).filter(|d| d.managed && d.hotspot.is_none())
 }
@@ -280,17 +278,86 @@ fn item(label: &str, enabled: bool) -> MenuItem {
     MenuItem::item(label).enabled(enabled)
 }
 
-fn task_links(s: &nm::Snapshot) -> Vec<taskpane::Row> {
-    let link = |text: &str, enabled| taskpane::Row {
-        icon: None,
-        text: text.into(),
-        enabled,
-    };
-    vec![
-        link(&tr!("folder-task-wireguard"), s.nm_running),
-        link(&tr!("folder-task-import"), s.nm_running),
-        link(&tr!("folder-task-hotspot"), hotspot_radio(s).is_some()),
-    ]
+/// The Tasks section: the folder's own tasks, then the selected row's, each with what it does. A
+/// task without an outcome greys.
+fn tasks(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(String, Option<Outcome>)> {
+    let on = |live: bool, o: Outcome| live.then_some(o);
+    let mut t = vec![
+        (
+            tr!("folder-task-wireguard"),
+            on(s.nm_running, Outcome::NewWireGuard),
+        ),
+        (tr!("folder-task-import"), on(s.nm_running, Outcome::Import)),
+        (
+            tr!("folder-task-hotspot"),
+            hotspot_radio(s).map(|d| Outcome::CreateHotspot(d.path.clone())),
+        ),
+    ];
+    match row {
+        Some(Row::Device(path)) => {
+            let Some(d) = s.devices.iter().find(|d| &d.path == path) else {
+                return t;
+            };
+            let (live, p) = (d.managed, || path.clone());
+            let toggle = match live {
+                true => tr!("folder-task-disable"),
+                false => tr!("folder-task-enable"),
+            };
+            t.push((toggle, Some(Outcome::Toggle(p()))));
+            t.push((tr!("folder-task-repair"), on(live, Outcome::Repair(p()))));
+            if d.kind == nm::Kind::Wifi {
+                t.push((
+                    tr!("folder-task-wireless"),
+                    on(live, Outcome::ViewWireless(p())),
+                ));
+            }
+            t.push((
+                tr!("folder-task-rename"),
+                d.renamable().map(|_| Outcome::Rename(p())),
+            ));
+            t.push((
+                tr!("folder-task-status"),
+                on(live, Outcome::OpenStatus(p())),
+            ));
+            t.push((
+                tr!("folder-task-properties"),
+                on(live, Outcome::OpenStatus(p())),
+            ));
+        }
+        Some(Row::Vpn(conn)) => {
+            let active = (s.vpns.iter()).any(|v| &v.conn_path == conn && v.active);
+            t.push(match active {
+                true => (
+                    tr!("folder-task-disconnect"),
+                    Some(Outcome::VpnDown(conn.clone())),
+                ),
+                false => (
+                    tr!("folder-task-connect"),
+                    Some(Outcome::VpnUp(conn.clone())),
+                ),
+            });
+            t.push((
+                tr!("folder-task-delete"),
+                Some(Outcome::VpnDelete(conn.clone())),
+            ));
+            t.push((
+                tr!("folder-task-properties"),
+                Some(Outcome::VpnProperties(conn.clone())),
+            ));
+        }
+        None => {}
+    }
+    t
+}
+
+fn task_links(row: Option<&Row>, s: &nm::Snapshot) -> Vec<taskpane::Row> {
+    (tasks(row, s).into_iter())
+        .map(|(text, out)| taskpane::Row {
+            icon: None,
+            text,
+            enabled: out.is_some(),
+        })
+        .collect()
 }
 
 /// The pane's three sections. Other Places' rows get their icons from [`Folder::wear_icons`].
@@ -299,7 +366,10 @@ fn pane_sections() -> Vec<Section> {
         .map(|(_, o)| taskpane::Row::new(o.label(), None))
         .collect();
     vec![
-        Section::links(tr!("folder-tasks"), task_links(&nm::Snapshot::default())),
+        Section::links(
+            tr!("folder-tasks"),
+            task_links(None, &nm::Snapshot::default()),
+        ),
         Section::links(tr!("folder-other-places"), other),
         Section::lines(tr!("folder-details"), folder_lines()),
     ]
@@ -428,9 +498,6 @@ impl Folder {
         }
         self.all_rows = rows;
         self.all_cells = cells;
-        if let Some(tasks) = self.pane.sections.get_mut(TASKS) {
-            tasks.body = Body::Links(task_links(s));
-        }
         self.filter(s);
     }
 
@@ -448,7 +515,10 @@ impl Folder {
 
     fn set_details(&mut self, s: &nm::Snapshot) {
         let row = self.list.selected().and_then(|i| self.rows.get(i));
-        let lines = details_lines(row, s);
+        let (links, lines) = (task_links(row, s), details_lines(row, s));
+        if let Some(t) = self.pane.sections.get_mut(TASKS) {
+            t.body = Body::Links(links);
+        }
         if let Some(d) = self.pane.sections.get_mut(DETAILS) {
             d.body = Body::Lines(lines);
         }
@@ -536,12 +606,13 @@ impl Folder {
                     .get(i)
                     .map_or(Outcome::None, |(_, o)| Outcome::Spawn(o.argv())),
                 taskpane::Event::None => Outcome::None,
-                taskpane::Event::Row(TASKS, TASK_WIREGUARD) => Outcome::NewWireGuard,
-                taskpane::Event::Row(TASKS, TASK_IMPORT) => Outcome::Import,
-                taskpane::Event::Row(TASKS, TASK_HOTSPOT) => match hotspot_radio(s) {
-                    Some(d) => Outcome::CreateHotspot(d.path.clone()),
-                    None => Outcome::None,
-                },
+                taskpane::Event::Row(TASKS, i) => {
+                    let row = self.list.selected().and_then(|i| self.rows.get(i));
+                    match tasks(row, s).into_iter().nth(i).and_then(|(_, o)| o) {
+                        Some(Outcome::Rename(_)) => self.begin_rename(s),
+                        out => out.unwrap_or(Outcome::None),
+                    }
+                }
                 _ => Outcome::Redraw,
             };
         }
@@ -814,6 +885,10 @@ mod tests {
     use reprisekit::classic::widgets::{Axis, ScrollHit};
     use reprisekit::controls::hosted::Chain;
     use reprisekit::controls::metrics::ControlMetrics;
+
+    const TASK_WIREGUARD: usize = 0;
+    const TASK_IMPORT: usize = 1;
+    const TASK_HOTSPOT: usize = 2;
 
     /// A press that never completes a double click.
     fn one(x: i32, y: i32) -> Click {
@@ -1093,7 +1168,7 @@ mod tests {
         let (items, actions) = context_menu(&Row::Device("/dev/1".into()), &s);
         assert_eq!(
             labels(&items),
-            ["Disable", "Status", "Repair", "-", "Rename"]
+            ["Disable", "Status", "Repair", "-", "Rename", "Properties"]
         );
         assert_eq!(
             actions,
@@ -1103,8 +1178,9 @@ mod tests {
                 Some(Outcome::Repair("/dev/1".into())),
                 None,
                 None,
+                Some(Outcome::OpenStatus("/dev/1".into())),
             ],
-            "Rename is grey without a profile"
+            "Rename is grey without a profile; Properties opens the Status sheet"
         );
         let (items, actions) = context_menu(&Row::Device("/dev/2".into()), &s);
         assert_eq!(
@@ -1115,29 +1191,31 @@ mod tests {
                 "Repair",
                 "-",
                 "Rename",
+                "Properties",
                 "-",
                 "View Available Wireless Networks",
                 "Create Hotspot..."
             ]
         );
-        assert_eq!(actions[5], None);
-        assert_eq!(actions[6], Some(Outcome::ViewWireless("/dev/2".into())));
-        assert_eq!(actions[7], Some(Outcome::CreateHotspot("/dev/2".into())));
+        assert_eq!(actions[6], None);
+        assert_eq!(actions[7], Some(Outcome::ViewWireless("/dev/2".into())));
+        assert_eq!(actions[8], Some(Outcome::CreateHotspot("/dev/2".into())));
         let mut on = s.clone();
         on.devices[1].hotspot = Some("Desk".into());
         let (items, actions) = context_menu(&Row::Device("/dev/2".into()), &on);
-        assert_eq!(labels(&items)[7], "Stop Hotspot");
-        assert_eq!(actions[7], Some(Outcome::StopHotspot("/dev/2".into())));
+        assert_eq!(labels(&items)[8], "Stop Hotspot");
+        assert_eq!(actions[8], Some(Outcome::StopHotspot("/dev/2".into())));
         let mut off = s.clone();
         off.devices[0].managed = false;
         let (items, actions) = context_menu(&Row::Device("/dev/1".into()), &off);
         assert_eq!(
             labels(&items),
-            ["Enable", "Status", "Repair", "-", "Rename"]
+            ["Enable", "Status", "Repair", "-", "Rename", "Properties"]
         );
         assert!(matches!(items[1], MenuItem::Entry { enabled: false, .. }));
         assert!(matches!(items[2], MenuItem::Entry { enabled: false, .. }));
-        assert_eq!(actions[1..], [None, None, None, None]);
+        assert!(matches!(items[5], MenuItem::Entry { enabled: false, .. }));
+        assert_eq!(actions[1..], [None, None, None, None, None]);
         let (items, actions) = context_menu(&Row::Vpn("/settings/7".into()), &s);
         assert_eq!(labels(&items), ["Connect", "-", "Delete", "Properties"]);
         assert_eq!(
@@ -1448,6 +1526,132 @@ mod tests {
             Outcome::Redraw
         );
         assert!(!f.pane.sections[0].open, "the header folded the section");
+    }
+
+    fn task_texts(f: &Folder) -> Vec<(String, bool)> {
+        match &f.pane.sections[TASKS].body {
+            Body::Links(rows) => rows.iter().map(|r| (r.text.clone(), r.enabled)).collect(),
+            Body::Lines(_) => Vec::new(),
+        }
+    }
+
+    fn select(f: &mut Folder, s: &nm::Snapshot, i: usize) {
+        f.list.view.selection.set_only(Some(i));
+        f.set_details(s);
+    }
+
+    #[test]
+    fn the_selected_connection_adds_its_tasks_and_each_does_what_its_menu_does() {
+        let ctx = ctx();
+        let mut s = snapshot();
+        s.devices[0] = named(wired(), "Office");
+        let mut f = folder();
+        f.refresh(&s, None);
+        assert_eq!(
+            task_texts(&f).len(),
+            3,
+            "nothing selected: the folder's own"
+        );
+        select(&mut f, &s, 0);
+        let names: Vec<String> = task_texts(&f)[3..].iter().map(|t| t.0.clone()).collect();
+        assert_eq!(
+            names,
+            [
+                "Disable this network device",
+                "Repair this connection",
+                "Rename this connection",
+                "View status of this connection",
+                "Change settings of this connection"
+            ]
+        );
+        let (pane_r, _) = f.layout(&ctx);
+        let controls = ctx.theme.look.controls_at_100();
+        let lay = taskpane::layout(
+            &f.pane,
+            &ctx.text,
+            ctx.theme.fonts.size_px,
+            pane_r,
+            &controls,
+        );
+        let click = |f: &mut Folder, j: usize| {
+            let r = lay.rows[TASKS][j];
+            f.press(one(r.x + 2, r.y + 2), BTN_LEFT, &s, &ctx)
+        };
+        let dev = || "/dev/1".to_string();
+        assert_eq!(click(&mut f, 3), Outcome::Toggle(dev()));
+        assert_eq!(click(&mut f, 4), Outcome::Repair(dev()));
+        assert_eq!(click(&mut f, 6), Outcome::OpenStatus(dev()));
+        assert_eq!(click(&mut f, 7), Outcome::OpenStatus(dev()), "Properties");
+        assert_eq!(click(&mut f, 5), Outcome::Redraw);
+        assert!(f.list.view.edit.is_some(), "Rename opens the name's edit");
+        f.list.view.edit = None;
+
+        select(&mut f, &s, 1);
+        let names: Vec<String> = task_texts(&f)[3..].iter().map(|t| t.0.clone()).collect();
+        assert_eq!(names[2], "View available wireless networks", "a radio");
+        assert!(!task_texts(&f)[6].1, "Rename greys without a profile");
+
+        select(&mut f, &s, 2);
+        assert_eq!(
+            task_texts(&f)[3..],
+            [
+                ("Connect this VPN".to_string(), true),
+                ("Delete this connection".to_string(), true),
+                ("Change settings of this connection".to_string(), true)
+            ]
+        );
+        let lay = taskpane::layout(
+            &f.pane,
+            &ctx.text,
+            ctx.theme.fonts.size_px,
+            pane_r,
+            &controls,
+        );
+        let r = lay.rows[TASKS][5];
+        assert_eq!(
+            f.press(one(r.x + 2, r.y + 2), BTN_LEFT, &s, &ctx),
+            Outcome::VpnProperties("/settings/7".into())
+        );
+
+        s.devices[0].managed = false;
+        f.refresh(&s, None);
+        select(&mut f, &s, 0);
+        let got: Vec<bool> = task_texts(&f)[3..].iter().map(|t| t.1).collect();
+        assert_eq!(task_texts(&f)[3].0, "Enable this network device");
+        assert_eq!(got, [true, false, true, false, false], "a disabled device");
+    }
+
+    #[test]
+    fn the_classic_and_blue_folders_pin_a_selected_device_and_vpn() {
+        use reprisekit::interface::Interface;
+        reprisekit::pins::fonts();
+        let mut s = snapshot();
+        s.devices[0] = named(wired(), "Office");
+        let mut got = Vec::new();
+        for i in [Interface::Classic, Interface::Blue] {
+            let mut ctx = ctx();
+            ctx.theme = reprisekit::interfaces::theme_for(i);
+            ctx.text = reprisekit::text::TextRenderer::load(&ctx.theme.fonts).into();
+            for (name, row) in [("device", 0), ("vpn", 2)] {
+                let mut f = Folder::new();
+                // The home link names $USER.
+                if let Body::Links(rows) = &mut f.pane.sections[OTHER].body {
+                    rows[1].text = "Home".into();
+                }
+                f.refresh(&s, None);
+                select(&mut f, &s, row);
+                for d in [1, 2] {
+                    let mut c = Canvas::with_scale(CLIENT.0 as u32, CLIENT.1 as u32, d);
+                    ctx.at_scale(d, |ctx| f.draw(&mut c, ctx));
+                    got.push((
+                        format!("{} {name} @{d}", i.as_str()),
+                        reprisekit::pins::fnv(&c),
+                    ));
+                }
+            }
+        }
+        let pins = reprisekit::crate_dir!().join("tests/pins/folder.txt");
+        reprisekit::pins::check_file(&pins, &got);
     }
 
     #[test]
