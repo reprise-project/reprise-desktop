@@ -3,6 +3,7 @@ use super::layout::{
     ARROW_RIGHT_INSET, ARROW_SPACE, BANNER_OVER, BANNER_PAD, BULLET_X, CHECK_DY, CHECK_X,
     MenuLayout, ScrollArrow,
 };
+use crate::classic::widgets::{BULLET_D, draw_bullet};
 use crate::keycap;
 use crate::raster::{Canvas, EdgeStyle, Rect};
 use crate::text::{Align, TextRenderer};
@@ -19,19 +20,6 @@ fn draw_check(canvas: &mut Canvas, x: i32, y: i32, s: i32, color: crate::theme::
 const HEADING_GAP: i32 = 4;
 /// A greyed row's icon in a gutter menu: in greys at this share of its alpha.
 const GREYED_ICON: (u32, u32) = (1, 2);
-
-pub const BULLET_D: i32 = 6;
-const BULLET_RUNS: [(i32, i32); BULLET_D as usize] =
-    [(1, 4), (0, 6), (0, 6), (0, 6), (0, 6), (1, 4)];
-
-fn draw_bullet(canvas: &mut Canvas, x: i32, y: i32, s: i32, color: crate::theme::Color) {
-    for (row, (off, len)) in BULLET_RUNS.iter().enumerate() {
-        canvas.fill_rect(
-            Rect::new(x + off * s, y + row as i32 * s, len * s, s),
-            color,
-        );
-    }
-}
 
 fn draw_arrow(canvas: &mut Canvas, x: i32, y: i32, s: i32, color: crate::theme::Color) {
     for col in 0..4 {

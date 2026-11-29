@@ -321,7 +321,10 @@ menu menuitem:disabled:backdrop, .menu menuitem:disabled:backdrop, .context-menu
 menu menuitem accelerator, .menu menuitem accelerator { color: inherit; }
 menu menuitem check, .menu menuitem check, .context-menu menuitem check,
 menu menuitem check:hover, .menu menuitem check:hover, .context-menu menuitem check:hover,
-menu menuitem check:disabled, .menu menuitem check:disabled, .context-menu menuitem check:disabled {
+menu menuitem check:disabled, .menu menuitem check:disabled, .context-menu menuitem check:disabled,
+menu menuitem radio, .menu menuitem radio, .context-menu menuitem radio,
+menu menuitem radio:hover, .menu menuitem radio:hover, .context-menu menuitem radio:hover,
+menu menuitem radio:disabled, .menu menuitem radio:disabled, .context-menu menuitem radio:disabled {
   min-width: %check_px%;
   min-height: %check_px%;
   border: none;
@@ -337,6 +340,13 @@ menu menuitem:hover check:checked, .menu menuitem:hover check:checked,
 .context-menu menuitem:hover check:checked { background-image: %menu_check_lit%; }
 menu menuitem check:checked:disabled, .menu menuitem check:checked:disabled,
 .context-menu menuitem check:checked:disabled { background-image: %menu_check_greyed%; }
+menu menuitem radio:checked, .menu menuitem radio:checked, .context-menu menuitem radio:checked {
+  background-image: %menu_radio%;
+}
+menu menuitem:hover radio:checked, .menu menuitem:hover radio:checked,
+.context-menu menuitem:hover radio:checked { background-image: %menu_radio_lit%; }
+menu menuitem radio:checked:disabled, .menu menuitem radio:checked:disabled,
+.context-menu menuitem radio:checked:disabled { background-image: %menu_radio_greyed%; }
 menu separator, .menu separator, .context-menu separator {
   min-height: 2px;
   margin: 3px 0;
