@@ -189,8 +189,9 @@ fn client_at_200(i: Interface) -> (i32, i32) {
 }
 
 /// At 200% on a 1080-line screen the work area is shorter than the smallest sheet under every
-/// interface, and every page, the Remote Desktop page under the login manager too, still ends
-/// above the window's bottom with its buttons inside it.
+/// interface, and every page, the Remote Desktop page under the login manager too, keeps its
+/// buttons inside the window: under Classic and Blue the page ends above the window's bottom,
+/// under Glass a tall page scrolls under the nav row.
 #[test]
 fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
     let all = [Interface::Classic, Interface::Blue, Interface::Glass];
@@ -221,7 +222,8 @@ fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
             Interface::Glass => (546, 528),
             _ => (544, 528),
         };
-        assert_eq!(app.min_size(MAIN), Some(u.size(smallest)));
+        let (sw, sh) = u.size(smallest);
+        assert_eq!(app.min_size(MAIN), Some((sw, sh + app.sheet.row_height())));
         assert_eq!(
             app.sheet.size.1, 528,
             "the pages keep their smallest height"
@@ -233,8 +235,10 @@ fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
             app.sheet.tabs.open = pg.index();
             app.draw(MAIN, &mut c, &ctx);
             let l = app.sheet.layout(&ctx.text, ctx.forms().fonts.size_px);
-            assert_eq!(
-                l.bar, None,
+            // Glass's nav row takes the last of the height: a tall page scrolls down instead,
+            // by no more than the row (below).
+            assert!(
+                l.bar.is_none() || i == Interface::Glass,
                 "{i:?}: {pg:?} (managed {managed}) ends above the window's bottom"
             );
             for id in [propsheet::OK, propsheet::CANCEL, propsheet::APPLY] {
@@ -254,6 +258,21 @@ fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
             &app.sheet.pages[Page::RemoteDesktop.index()]
         ));
         fits(&mut app, Page::RemoteDesktop, true);
+        if i == Interface::Glass {
+            // Given back the row's height, every page ends above the window's bottom again.
+            ctx.size = (w, h + app.sheet.row_height());
+            app.event(MAIN, Event::Resized, &mut ctx);
+            let mut c = Canvas::new(w as u32, ctx.size.1 as u32);
+            for pg in Page::all() {
+                app.sheet.tabs.open = pg.index();
+                app.draw(MAIN, &mut c, &ctx);
+                let l = app.sheet.layout(&ctx.text, ctx.forms().fonts.size_px);
+                assert_eq!(
+                    l.bar, None,
+                    "{pg:?} runs past the window by the row at most"
+                );
+            }
+        }
     }
 }
 

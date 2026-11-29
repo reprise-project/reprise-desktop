@@ -98,8 +98,9 @@ fn a_found_page_clicked_in_the_list_focuses_the_control_it_found() {
 fn a_page_handed_over_clears_a_query_that_hides_it() {
     let mut a = app("handoff-hidden");
     let query = |a: &mut SettingsApp, q: &str| {
-        a.sheet.search.clear();
+        a.sheet.row.search.clear();
         a.sheet
+            .row
             .search
             .key(reprisekit::textedit::EditKey::Insert(q.into()));
         a.sheet_event(propsheet::Event::Search);
@@ -113,14 +114,14 @@ fn a_page_handed_over_clears_a_query_that_hides_it() {
     );
     assert!(a.request(&page_request("mouse-and-touchpad")));
     assert_eq!(registry::open(&a.sheet), Page::Mouse);
-    assert_eq!(a.sheet.search.text(), "");
+    assert_eq!(a.sheet.row.search.text(), "");
     assert!(a.search_hits.is_empty());
     assert_eq!(a.sheet.list_mut().unwrap().filter(), None);
 
     query(&mut a, "mouse");
     assert!(a.request(&page_request("pointer-and-alerts")));
     assert_eq!(
-        a.sheet.search.text(),
+        a.sheet.row.search.text(),
         "mouse",
         "a query showing the page stays"
     );
@@ -150,11 +151,13 @@ fn an_emptied_query_drops_the_hits() {
     let mut a = app("search-clear");
     a.open_page(Page::Backup, None);
     a.sheet
+        .row
         .search
-        .key(reprisekit::textedit::EditKey::Insert("night".into()));
+        .key(reprisekit::textedit::EditKey::Insert("backup".into()));
     a.sheet_event(propsheet::Event::Search);
-    assert!(a.search_hits[Page::NightLight.index()].is_some());
-    a.sheet.search.clear();
+    assert_eq!(registry::open(&a.sheet), Page::Backup);
+    assert!(!a.search_hits.is_empty());
+    a.sheet.row.search.clear();
     a.sheet_event(propsheet::Event::Search);
     assert!(a.search_hits.is_empty());
     let list = a.sheet.list_mut().unwrap();

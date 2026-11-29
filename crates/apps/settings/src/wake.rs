@@ -283,7 +283,7 @@ impl SettingsApp {
             .get(page.index())
             .is_some_and(Option::is_none);
         if hidden {
-            self.sheet.search.clear();
+            self.sheet.row.search.clear();
             self.search("");
         }
         if self.sheet.tabs.open == page.index() && focus.is_none() {

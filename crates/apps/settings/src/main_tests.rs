@@ -20,6 +20,8 @@ mod config_file;
 mod display;
 #[path = "main_tests/keyboard.rs"]
 mod keyboard;
+#[path = "main_tests/navrow.rs"]
+mod navrow;
 #[path = "main_tests/page_controls.rs"]
 mod page_controls;
 #[path = "main_tests/privacy.rs"]
@@ -47,6 +49,33 @@ fn tmp(tag: &str) -> PathBuf {
 
 fn app(tag: &str) -> SettingsApp {
     SettingsApp::open(tmp(tag).join("config.toml"), "us".into())
+}
+
+/// Two Startup entries and no keyboard layout registry, whatever the machine has installed.
+fn sample_startup(app: &mut SettingsApp) {
+    app.xkb.clear();
+    app.layouts_changed(None);
+    let entry = |id: &str, name: &str, exec: &str| reprisefs::autostart::Entry {
+        id: id.into(),
+        name: name.into(),
+        exec: exec.into(),
+        exec_line: exec.into(),
+        hidden: false,
+        only_show_in: Vec::new(),
+        not_show_in: Vec::new(),
+        try_exec: None,
+        path: None,
+        terminal: false,
+        under_systemd: false,
+        user: true,
+        stand_in: false,
+    };
+    app.entries = vec![
+        entry("notes.desktop", "Notes", "reprise-notes"),
+        entry("sync.desktop", "File Sync", "/usr/bin/sync-daemon"),
+    ];
+    app.applied_checks = vec![true; 2];
+    app.show_startup(&[]);
 }
 
 pub(super) fn test_ctx() -> Ctx {

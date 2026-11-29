@@ -4,7 +4,7 @@
 
 use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::hotkey;
-use reprisekit::controls::propsheet::{self, PropSheet};
+use reprisekit::controls::propsheet::{self, PropSheet, RowPointer};
 use reprisekit::pointer::Shape;
 use reprisekit::textedit::EditKey;
 
@@ -155,7 +155,8 @@ pub(crate) fn take_clipboard() -> Reply {
 /// open page's, a tick stepping a held scrollbar arrow, a blink timing the tip of an ellipsized
 /// label ([`Form::tip_tick`]), clipboard keys for the focused field ([`form_clipboard`]) and
 /// `Event::Pasted` for the field Ctrl+V was pressed in. `None` is an event the host answers
-/// itself. First the sheet fits the window ([`PropSheet::fit`], [`PropSheet::fit_tabs`]): a
+/// itself. A list sheet's nav row ([`PropSheet::row_pointer`], [`PropSheet::row_key`]) takes its
+/// presses, keys and the mouse's side buttons first. First the sheet fits the window ([`PropSheet::fit`], [`PropSheet::fit_tabs`]): a
 /// window cut short or narrow scrolls the page, and one cut narrow wraps the tabs to it. A
 /// window at its program's pick that the compositor cut short grows by the page's scrollbar
 /// ([`PropSheet::fit_bar_room`]). While an arrow is held the host keeps ticking ([`Ctx::want_tick`]).
@@ -186,6 +187,9 @@ fn sheet_event(sheet: &mut PropSheet, ev: &Event, ctx: &Ctx) -> Option<propsheet
             .tip_tick()
             .then_some(propsheet::Event::Redraw)?,
         Event::Key(k) => {
+            if let Some(ev) = sheet.row_key(k.sym, k.mods.ctrl, k.mods.alt, k.mods.shift) {
+                return Some(ev);
+            }
             note_clipboard(sheet.focused_edit(), ev);
             let ctrl_tab = propsheet::page_step(k.sym, k.mods.ctrl, k.mods.shift);
             sheet.key(form_key(k)?, ctrl_tab)
@@ -198,9 +202,17 @@ fn sheet_event(sheet: &mut PropSheet, ev: &Event, ctx: &Ctx) -> Option<propsheet
             time,
             ..
         }) => {
+            let row = sheet.row_pointer(RowPointer::Press(*x, *y), &ctx.text, px);
+            if let (Some(ev), _) = row {
+                return Some(ev);
+            }
             let hit = sheet.hit(*x, *y, &ctx.text, px);
             sheet.press(hit, ctx.theme.metrics.click(*x, *y, *time))
         }
+        Event::Pointer(PointerInput::Press {
+            button: button @ (BTN_SIDE | BTN_EXTRA),
+            ..
+        }) => sheet.history_step(if *button == BTN_SIDE { -1 } else { 1 }),
         Event::Pointer(PointerInput::Press {
             x,
             y,
@@ -214,21 +226,44 @@ fn sheet_event(sheet: &mut PropSheet, ev: &Event, ctx: &Ctx) -> Option<propsheet
             }
         }
         Event::Pointer(PointerInput::Motion { x, y }) => {
+            let (_, lit) = sheet.row_pointer(RowPointer::Motion(*x, *y), &ctx.text, px);
             let hit = sheet.hit(*x, *y, &ctx.text, px);
-            note_pointer(sheet.shape(hit));
-            sheet.motion(*x, *y, hit)
+            let row = sheet.row_shape(*x, *y, &ctx.text, px);
+            note_pointer(row.unwrap_or_else(|| sheet.shape(hit)));
+            relit(sheet.motion(*x, *y, hit), lit)
         }
         Event::Pointer(PointerInput::Scroll { x, y, rows }) => {
             let hit = sheet.hit(*x, *y, &ctx.text, px);
             sheet.wheel(hit, *rows)
         }
         Event::Pointer(PointerInput::Release {
-            button: BTN_LEFT, ..
-        }) => sheet.release(),
-        Event::Pointer(PointerInput::Leave) => sheet.leave(),
+            x,
+            y,
+            button: BTN_LEFT,
+            ..
+        }) => match sheet.row_pointer(RowPointer::Release(*x, *y), &ctx.text, px) {
+            (Some(ev), _) => ev,
+            _ => sheet.release(),
+        },
+        Event::Pointer(PointerInput::Leave) => {
+            let (_, lit) = sheet.row_pointer(RowPointer::Leave, &ctx.text, px);
+            relit(sheet.leave(), lit)
+        }
         Event::FieldDropped(e) => sheet.dropped(*e),
         _ => return None,
     })
+}
+
+/// The mouse's side buttons, which go back and forward.
+pub const BTN_SIDE: u32 = 0x113;
+pub const BTN_EXTRA: u32 = 0x114;
+
+/// `ev`, or a redraw for nothing when the nav row relit.
+fn relit(ev: propsheet::Event, lit: bool) -> propsheet::Event {
+    match ev {
+        propsheet::Event::None if lit => propsheet::Event::Redraw,
+        ev => ev,
+    }
 }
 
 /// A press or release for a focused hot-key field, which reads raw keys ahead
@@ -887,14 +922,14 @@ mod tests {
             Some("power"),
             "read before the cut"
         );
-        assert_eq!(sheet.search.text(), "");
+        assert_eq!(sheet.row.search.text(), "");
         sheet_input(&mut sheet, &ctrl(b'v'), &ctx);
         assert!(take_clipboard().paste);
         assert_eq!(
             sheet_input(&mut sheet, &Event::Pasted("mouse".into()), &ctx),
             Some(propsheet::Event::Search)
         );
-        assert_eq!(sheet.search.text(), "mouse");
+        assert_eq!(sheet.row.search.text(), "mouse");
     }
 
     /// Ctrl+Home and Ctrl+End take a memo's caret to its first and last

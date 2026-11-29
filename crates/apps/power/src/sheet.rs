@@ -136,6 +136,10 @@ pub enum Outcome {
     },
     /// The Keep Awake check changed: the host takes or gives back its idle inhibitor at once.
     KeepAwake(bool),
+    /// A crumb's target or the address typed into the nav row.
+    Go(String),
+    /// The nav row asks for a menu under this box.
+    Menu(propsheet::RowMenu, Rect),
 }
 
 pub struct Sheet {
@@ -190,7 +194,7 @@ impl Sheet {
     }
 
     /// Lay the sheet out with a side pane listing its pages (`pane`), or with tabs, keeping the
-    /// open page and what is pending.
+    /// open page, what is pending, the nav row and the pages visited.
     pub fn restyle(&mut self, pane: bool) {
         if self.pane == pane {
             return;
@@ -198,11 +202,14 @@ impl Sheet {
         self.pane = pane;
         let open = self.sheet.tabs.open;
         let awake = self.sheet.pages[TAB_SCHEMES].checked(KEEP_AWAKE);
+        let (row, history) = (self.sheet.row.clone(), self.sheet.history.clone());
         self.sheet = sheet_for(pane, self.icon.clone(), self.power.limit.as_ref());
         self.open_tab(open);
+        (self.sheet.row, self.sheet.history) = (row, history);
         self.set_awake(awake.unwrap_or(false));
         self.set_charging(self.charging);
         self.write();
+        self.filter_pages();
     }
 
     /// The file changed under us: take it as the new baseline, keeping what the user has not applied.
@@ -276,7 +283,31 @@ impl Sheet {
     }
 
     pub fn open_tab(&mut self, tab: usize) {
-        self.sheet.tabs.open = tab.min(TAB_ADVANCED);
+        self.sheet.set_open(tab.min(TAB_ADVANCED));
+    }
+
+    /// The window shown again on `tab`: its history and search start afresh.
+    pub fn show_again(&mut self, tab: usize) {
+        self.open_tab(tab);
+        self.sheet.forget_history();
+        self.sheet.set_search("");
+        self.filter_pages();
+    }
+
+    /// The pane lists the pages whose names hold the search's text (any case).
+    fn filter_pages(&mut self) {
+        let query = self.sheet.row.search.text().trim().to_lowercase();
+        let shown: Vec<bool> = (self.sheet.tabs.labels.iter())
+            .map(|l| l.to_lowercase().contains(&query))
+            .collect();
+        let Some(list) = self.sheet.list_mut() else {
+            return;
+        };
+        let filter = pagelist::Filter {
+            pages: shown,
+            links: vec![true; list.links.len()],
+        };
+        list.set_filter((!query.is_empty()).then_some(&filter));
     }
 
     pub fn dirty(&self) -> bool {
@@ -285,10 +316,17 @@ impl Sheet {
 
     pub fn event(&mut self, ev: propsheet::Event) -> Outcome {
         match ev {
-            propsheet::Event::None | propsheet::Event::Link(_) | propsheet::Event::Search => {
-                Outcome::None
+            propsheet::Event::None | propsheet::Event::Link(_) => Outcome::None,
+            propsheet::Event::Search => {
+                self.filter_pages();
+                Outcome::Redraw
             }
             propsheet::Event::Redraw => Outcome::Redraw,
+            propsheet::Event::Row => match self.sheet.take_row() {
+                Some(propsheet::RowAsk::Go(t)) => Outcome::Go(t),
+                Some(propsheet::RowAsk::Menu(m, under)) => Outcome::Menu(m, under),
+                Some(propsheet::RowAsk::Turned) | None => Outcome::Redraw,
+            },
             propsheet::Event::Page(_, form::Event::Changed(CHARGE_LIMIT)) => self.charge_toggled(),
             propsheet::Event::Page(_, form::Event::Changed(KEEP_AWAKE)) => {
                 let on = self.sheet.pages[TAB_SCHEMES].checked(KEEP_AWAKE);
@@ -1118,6 +1156,99 @@ mod tests {
             p.item("bat_standby").unwrap().rect,
             Rect::new(262, 246, 108, 21)
         );
+    }
+
+    /// Glass to Blue and back keeps the open page, the pages visited and the typed search.
+    #[test]
+    fn a_look_switch_keeps_the_open_page_the_pages_visited_and_the_search() {
+        let mut s = row_sheet();
+        s.sheet.set_open(TAB_ALARMS);
+        s.sheet.set_search("lid");
+        s.restyle(false);
+        s.restyle(true);
+        // The host lays the row out again for the look, as Glass's restyle does.
+        s.sheet
+            .set_row(true, &reprisekit::theme::Theme::default().controls());
+        assert_eq!(s.sheet.tabs.open, TAB_ALARMS);
+        assert_eq!(s.sheet.row.search.text(), "lid");
+        assert_eq!(s.sheet.history_step(-1), propsheet::Event::Row);
+        assert_eq!(s.sheet.tabs.open, TAB_SCHEMES);
+    }
+
+    /// Back under Glass, the pane lists only the pages the kept search finds.
+    #[test]
+    fn a_look_switch_filters_the_pages_by_the_kept_search() {
+        let mut s = row_sheet();
+        let alarms = s.sheet.tabs.labels[TAB_ALARMS].to_lowercase();
+        s.sheet.set_search(&alarms);
+        s.event(propsheet::Event::Search);
+        s.restyle(false);
+        s.restyle(true);
+        let shown = s
+            .sheet
+            .list_mut()
+            .unwrap()
+            .filter()
+            .map(|f| f.pages.clone());
+        let mut want = vec![false; 4];
+        want[TAB_ALARMS] = true;
+        assert_eq!(shown, Some(want));
+    }
+
+    /// A settings-page sheet with the nav row on, its history started on Plans.
+    fn row_sheet() -> Sheet {
+        let mut s = sheet();
+        s.restyle(true);
+        s.sheet
+            .set_row(true, &reprisekit::theme::Theme::default().controls());
+        s.sheet.forget_history();
+        s
+    }
+
+    /// A page the host opens, as the tray's Power Meter does, goes into the history.
+    #[test]
+    fn a_page_opened_by_the_host_is_one_back_returns_to() {
+        let mut s = row_sheet();
+        s.open_tab(TAB_METER);
+        s.sheet.set_open(TAB_ADVANCED);
+        assert_eq!(s.sheet.history_step(-1), propsheet::Event::Row);
+        assert_eq!(s.sheet.tabs.open, TAB_METER);
+    }
+
+    /// The search lists the pages whose names hold it; emptied, every page shows again.
+    #[test]
+    fn the_search_filters_the_pages() {
+        let mut s = row_sheet();
+        let alarms = s.sheet.tabs.labels[TAB_ALARMS].to_lowercase();
+        s.sheet.set_search(&alarms);
+        assert_eq!(s.event(propsheet::Event::Search), Outcome::Redraw);
+        let shown = |s: &mut Sheet| {
+            s.sheet
+                .list_mut()
+                .unwrap()
+                .filter()
+                .map(|f| f.pages.clone())
+        };
+        let mut want = vec![false; 4];
+        want[TAB_ALARMS] = true;
+        assert_eq!(shown(&mut s), Some(want));
+        s.sheet.set_search("");
+        s.event(propsheet::Event::Search);
+        assert_eq!(shown(&mut s), None);
+    }
+
+    /// The tray showing the window again empties the search and lists every page.
+    #[test]
+    fn a_window_shown_again_starts_with_no_search() {
+        let mut s = row_sheet();
+        s.sheet.set_search("met");
+        s.event(propsheet::Event::Search);
+        s.sheet.set_open(TAB_ALARMS);
+        s.show_again(TAB_METER);
+        assert_eq!(s.sheet.row.search.text(), "");
+        assert!(s.sheet.list_mut().unwrap().filter().is_none());
+        assert_eq!(s.sheet.tabs.open, TAB_METER);
+        assert_eq!(s.sheet.history_step(-1), propsheet::Event::None);
     }
 
     #[test]

@@ -61,7 +61,7 @@ pub const DEFAULTS: &str = "defaults";
 pub const PROGRAMS: &str = "programs";
 
 /// The sheet and what its boxes say against what was last saved, so Apply greys when they agree.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct FolderSheet {
     pub pending: Settings,
     pub applied: Settings,
@@ -279,9 +279,10 @@ impl FolderSheet {
             }
             propsheet::Event::Page(page, FormEvent::Changed(_)) => self.changed(page),
             propsheet::Event::Page(..) => Outcome::Redraw,
-            propsheet::Event::None | propsheet::Event::Link(_) | propsheet::Event::Search => {
-                Outcome::None
-            }
+            propsheet::Event::None
+            | propsheet::Event::Link(_)
+            | propsheet::Event::Search
+            | propsheet::Event::Row => Outcome::None,
         }
     }
 

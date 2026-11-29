@@ -17,6 +17,7 @@ mod hover;
 mod lists;
 mod page;
 mod restore_defaults;
+mod row;
 mod scrolling;
 mod search;
 mod tabs;

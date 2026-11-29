@@ -26,17 +26,21 @@ mod upower;
 
 use std::time::{Duration, Instant};
 
+use repriseapp::ctxmenu::{Popup, Step};
 use repriseapp::keys::sheet_input;
+use repriseapp::navrow::panel;
 use repriseapp::oneshot::{self, ErrorBox};
-use repriseapp::{App, Child, Ctx, Event, Reply, WinId};
+use repriseapp::{App, Child, Ctx, Event, PointerInput, Reply, WinId};
 use reprisebus::charge::{self, ChargeLimit};
 use reprisekit::access::Tree;
 use reprisekit::art::powericon;
+use reprisekit::controls::hosted::Hosted;
+use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::pagelist;
 use reprisekit::controls::propsheet;
 use reprisekit::look::Paint;
 use reprisekit::look::widgets::page;
-use reprisekit::raster::Canvas;
+use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
 use reprisekit::tr;
@@ -46,6 +50,18 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 
 use settings::Settings;
 use upower::{Power, State};
+
+/// Power Options' desktop entry id, which its crumbs name.
+const ME: &str = "reprise-power.desktop";
+
+/// What a row of a menu the nav row opened does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Pick {
+    /// A crumb's target ([`panel::Target`] as text).
+    Go(String),
+    /// A step through the pages visited.
+    Step(isize),
+}
 
 #[derive(Default)]
 struct PowerApp {
@@ -66,6 +82,14 @@ struct PowerApp {
     waiting: Option<Waiting>,
     tray_state: Option<reprisetray::Shown>,
     sheet: Option<sheet::Sheet>,
+    /// A menu the nav row opened; it shows on popups of its own.
+    menu: Option<Popup<Pick>>,
+    /// The nav row asked for this menu; it opens once the event has a context.
+    asked_menu: Option<(propsheet::RowMenu, Rect)>,
+    /// The nav row's place icon.
+    nav_icon: Option<Canvas>,
+    /// The sheet's crumbs carry the place icon.
+    trail_icon: bool,
     /// The sheet was built before an event gave us a `&mut Ctx` to read the icon from, so it draws a placeholder and wants rebuilding.
     iconless: bool,
     hidden: bool,
@@ -296,10 +320,14 @@ impl PowerApp {
         if let Some(old) = &self.sheet {
             s.open_tab(old.sheet.tabs.open);
         }
+        s.sheet.forget_history();
         self.sheet = Some(s);
     }
 
     fn ensure(&mut self, ctx: &mut Ctx) {
+        if self.nav_icon.is_none() {
+            self.nav_icon = ctx.icons.get("preferences-system-power-management", 16);
+        }
         let icon = ctx
             .icons
             .get("preferences-system-power-management", 32)
@@ -321,6 +349,78 @@ impl PowerApp {
         s.restyle(page::inks(&p).is_some());
         s.sheet.drawn_with(&p);
         s.sheet.fit_list(&ctx.text, forms.fonts.size_px);
+        let glass = reprisekit::look::client_glass(&ctx.theme, true).is_some();
+        s.sheet.set_row(glass, &forms.controls());
+        // Setting the trail ends an edit and a press on a crumb: only a new sheet or the icon's
+        // arrival sets it.
+        let icon_came = self.nav_icon.is_some() && !self.trail_icon;
+        if s.sheet.row.crumbs.crumbs.is_empty() || icon_came {
+            let (crumbs, text, label) = panel::crumbs(ME).unwrap_or_default();
+            s.sheet
+                .set_trail(crumbs, &text, &label, self.nav_icon.clone());
+            self.trail_icon = self.nav_icon.is_some();
+        }
+    }
+
+    /// The rows of the menu the nav row asked for.
+    fn nav_rows(&self, m: propsheet::RowMenu, ctx: &Ctx) -> Vec<(MenuItem, Option<Pick>)> {
+        let Some(s) = &self.sheet else {
+            return Vec::new();
+        };
+        let go = |rows: Vec<(MenuItem, Option<String>)>| -> Vec<(MenuItem, Option<Pick>)> {
+            (rows.into_iter())
+                .map(|(m, t)| (m, t.map(Pick::Go)))
+                .collect()
+        };
+        match m {
+            propsheet::RowMenu::Recent => (s.sheet.recent().into_iter())
+                .map(|(label, here, n)| (MenuItem::entry(label).checked(here), Some(Pick::Step(n))))
+                .collect(),
+            propsheet::RowMenu::Chevron(i) => go(panel::chevron(ME, i)),
+            propsheet::RowMenu::Folded => {
+                let px = s.sheet.open().units().px(ctx.base_px());
+                go((s.sheet.folded(&ctx.text, px).into_iter())
+                    .map(|(label, t)| (MenuItem::entry(label), Some(t)))
+                    .collect())
+            }
+        }
+    }
+
+    /// What a menu row (`row` false), a crumb or the typed address opens, from this window: a
+    /// crumb and typed text open places only.
+    fn nav_go(text: &str, row: bool) -> Reply {
+        let target = match row {
+            true => panel::row_place(text),
+            false => panel::Target::parse(text),
+        };
+        match target.and_then(|t| t.argv(ME)) {
+            Some(argv) => Reply {
+                spawn: vec![argv],
+                ..Reply::redraw()
+            },
+            None => Reply::redraw(),
+        }
+    }
+
+    fn menu_step(&mut self, step: Step<Pick>) -> Reply {
+        let done = matches!(step, Step::Chosen(_) | Step::Closed);
+        if done {
+            self.menu = None;
+            if let Some(s) = self.sheet.as_mut() {
+                s.sheet.menu_closed();
+            }
+        }
+        match step {
+            Step::Chosen(Some(Pick::Go(t))) => PowerApp::nav_go(&t, false),
+            Step::Chosen(Some(Pick::Step(n))) => {
+                if let Some(s) = self.sheet.as_mut() {
+                    s.sheet.history_step(n);
+                }
+                Reply::redraw()
+            }
+            Step::Chosen(None) | Step::Closed | Step::Redraw => Reply::redraw(),
+            Step::None => Reply::none(),
+        }
     }
 
     fn reload_settings(&mut self) {
@@ -490,6 +590,11 @@ impl PowerApp {
                 self.set_awake(on);
                 Reply::redraw()
             }
+            sheet::Outcome::Go(t) => PowerApp::nav_go(&t, true),
+            sheet::Outcome::Menu(m, under) => {
+                self.asked_menu = Some((m, under));
+                Reply::redraw()
+            }
         }
     }
 
@@ -574,7 +679,7 @@ impl PowerApp {
                     self.reload_settings();
                     self.build(None);
                     if let Some(s) = &mut self.sheet {
-                        s.open_tab(if msg == tray::TrayMsg::OpenMeter {
+                        s.show_again(if msg == tray::TrayMsg::OpenMeter {
                             sheet::TAB_METER
                         } else {
                             sheet::TAB_SCHEMES
@@ -663,7 +768,9 @@ impl App for PowerApp {
             .sheet
             .as_ref()
             .map_or(sheet::CLIENT, sheet::Sheet::size);
-        let size = self.forms.text.size(client);
+        let (w, h) = self.forms.text.size(client);
+        let row = self.sheet.as_ref().map_or(0, |s| s.sheet.row_height());
+        let size = (w, h + row);
         reply.ask_size(&mut self.asked, size);
         reply
     }
@@ -699,6 +806,19 @@ impl repriseapp::Extended for PowerApp {
         true
     }
 
+    /// The nav row names the window, so its caption shows neither the icon nor the title.
+    fn bare_caption(&self, win: WinId, theme: &Theme) -> bool {
+        let row = self.sheet.as_ref().is_some_and(|s| s.sheet.is_list());
+        win == repriseapp::MAIN && row && reprisekit::look::client_glass(theme, true).is_some()
+    }
+
+    fn popup(&mut self, win: WinId, ctx: &Ctx) -> Option<Box<dyn Hosted + '_>> {
+        if win == repriseapp::MAIN && self.menu.is_some() {
+            return Some(Box::new(&mut self.menu));
+        }
+        repriseapp::reader_popup(self, win, ctx)
+    }
+
     fn hidden(&self) -> bool {
         self.hidden
     }
@@ -714,6 +834,10 @@ impl repriseapp::Extended for PowerApp {
             self.error.access(tree, &ctx.text, &forms);
         } else if let Some(s) = &self.sheet {
             oneshot::access_sheet(&s.sheet, tree, &ctx.text, forms.fonts.size_px);
+            if let Some(m) = &self.menu {
+                let menu = m.access(tree, reprisekit::access::ROOT);
+                tree.set_focus(menu);
+            }
         }
     }
 }
@@ -730,6 +854,23 @@ impl PowerApp {
             return self.error.event(win, &ev, text, &self.forms);
         }
         self.ensure(ctx);
+        if let Some(menu) = self.menu.as_mut() {
+            let step = match &ev {
+                Event::Key(k) => Some(menu.key(k, ctx)),
+                Event::Pointer(PointerInput::Press { x, y, .. }) => Some(menu.press(*x, *y, ctx)),
+                Event::Pointer(PointerInput::Motion { x, y }) => {
+                    Some(if menu.motion(*x, *y, ctx) {
+                        Step::Redraw
+                    } else {
+                        Step::None
+                    })
+                }
+                _ => None,
+            };
+            if let Some(step) = step {
+                return self.menu_step(step);
+            }
+        }
         let Some(s) = &mut self.sheet else {
             return Reply::none();
         };
@@ -743,7 +884,18 @@ impl PowerApp {
                 None => return Reply::none(),
             },
         };
-        self.outcome(out)
+        let reply = self.outcome(out);
+        let Some((m, under)) = self.asked_menu.take() else {
+            return reply;
+        };
+        let rows = self.nav_rows(m, ctx);
+        self.menu = Popup::open(rows, under.x, under.bottom(), ctx, false);
+        if self.menu.is_none()
+            && let Some(s) = self.sheet.as_mut()
+        {
+            s.sheet.menu_closed();
+        }
+        reply
     }
 }
 
@@ -783,6 +935,62 @@ mod tests {
     use super::*;
     use reprisekit::controls::form;
     use upower::Battery;
+
+    /// Under Glass light and dark at scale 1 and 2, the Plans page under the nav row, its crumbs
+    /// Control Panel ▸ System ▸ Power Options.
+    #[test]
+    fn under_glass_the_plans_page_pins_its_pixels() {
+        use reprisekit::glass::{Mode, Settings};
+        use reprisekit::icontheme::{IconCache, IconTheme};
+        use reprisekit::interface::Interface;
+        reprisekit::pins::fonts();
+        let mut got = Vec::new();
+        for mode in [Mode::Light, Mode::Dark] {
+            let g = Settings {
+                mode,
+                ..Settings::default()
+            };
+            let theme =
+                reprisekit::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
+            let mut ctx = Ctx {
+                text: reprisekit::text::TextRenderer::load(&theme.fonts).into(),
+                icons: IconCache::new(IconTheme::load("test", &[])),
+                caret_on: true,
+                size: (10, 10),
+                maximized: false,
+                origin: (0, 0),
+                wake: repriseapp::Waker::noop(),
+                heads: Default::default(),
+                want_tick: Default::default(),
+                output_size: None,
+                at_pick: false,
+                text_size: 100,
+                theme,
+            };
+            let mut app = PowerApp::default();
+            app.build(None);
+            app.event(repriseapp::MAIN, Event::Resized, &mut ctx);
+            let s = &app.sheet.as_ref().unwrap().sheet;
+            assert_eq!(s.tabs.open, sheet::TAB_SCHEMES);
+            let labels: Vec<&str> = (s.row.crumbs.crumbs.iter())
+                .map(|c| c.label.as_str())
+                .collect();
+            assert_eq!(labels, ["Control Panel", "System", "Power Options"]);
+            let row_h = s.row_height();
+            assert!(row_h > 0, "the row is on");
+            ctx.size = s.client();
+            let (w, h) = ctx.size;
+            for k in [1, 2] {
+                let mut c = Canvas::with_scale(w as u32, h as u32, k);
+                ctx.at_scale(k, |ctx| app.draw(repriseapp::MAIN, &mut c, ctx));
+                let glass = (0..row_h).all(|y| c.get(1, y) >> 24 == 0);
+                assert!(glass, "{mode:?} x{k}: the row's edge is the glass");
+                got.push((format!("{mode:?} @{k}"), reprisekit::pins::hash(&c)));
+            }
+        }
+        let path = reprisekit::crate_dir!().join("tests/pins/glass_plans.txt");
+        reprisekit::pins::check_file(&path, &got);
+    }
 
     /// An edit another writer made while the sheet stayed hidden reaches the alarms with the next battery snapshot.
     #[test]
@@ -1097,6 +1305,18 @@ mod tests {
             awake_checks(&app).0,
             Some(true),
             "a new sheet shows the held cookie"
+        );
+    }
+
+    #[test]
+    fn a_typed_program_target_starts_nothing_and_a_menu_row_starts_it() {
+        let target = "program:reprise-network.desktop";
+        assert!(super::PowerApp::nav_go(target, true).spawn.is_empty());
+        assert!(!super::PowerApp::nav_go(target, false).spawn.is_empty());
+        assert!(
+            !super::PowerApp::nav_go("heading:System", true)
+                .spawn
+                .is_empty()
         );
     }
 }

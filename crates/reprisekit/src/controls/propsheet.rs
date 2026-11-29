@@ -24,6 +24,15 @@
 //! Ctrl+Tab, Ctrl+Page Down and their reverses step pages in either mode
 //! ([`page_step`]).
 //!
+//! A list sheet whose host turns the nav row on ([`PropSheet::set_row`], under a look whose frame's
+//! glass runs under the client) lays [`navrow`] across the client's top and the rest under it:
+//! the row's search field is the sheet's, so the pane holds the list alone. Back and Forward walk
+//! the pages opened this session ([`History`]); the host names the crumbs
+//! ([`PropSheet::set_trail`]) and answers what [`Event::Row`] asks. The row's keys
+//! ([`PropSheet::row_key`]): Alt+Left and Alt+Right go back and forward, Alt+Up to the crumb
+//! before the last, Alt+D and F4 edit the address (Enter goes, Esc returns to the crumbs), Ctrl+E
+//! and Ctrl+F take the search field. Tab runs address, search, list, page, buttons.
+//!
 //! Tabs that wrap onto more rows push the page down 18 px a row; a host calls
 //! [`PropSheet::fit_tabs`] to grow the sheet by as much.
 //!
@@ -47,20 +56,24 @@
 
 use crate::classic::widgets::{BUTTON_H, BUTTON_W, BarHit};
 use crate::controls::form::{self, Control, Form, Item};
+use crate::controls::navrow::{self, NavRow};
 use crate::controls::pagelist::{self, PageList};
 use crate::controls::scrollview::ScrollView;
-use crate::controls::searchfield::SearchField;
 use crate::controls::tabstrip::TabStrip;
 use crate::raster::Rect;
 use crate::text::DialogFont;
 
 mod access_tree;
 mod draw;
+mod history;
 mod input;
 mod layout;
 mod nav;
+mod row;
 pub use draw::{draw, draw_popups};
+pub use history::History;
 pub use nav::{StripKey, find_key, page_step};
+pub use row::{RowAsk, RowMenu, RowPointer};
 
 pub const OK: &str = "ok";
 pub const CANCEL: &str = "cancel";
@@ -103,7 +116,7 @@ pub enum Nav {
     List(PageList),
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct PropSheet {
     pub tabs: TabStrip,
     pub pages: Vec<Form>,
@@ -127,8 +140,19 @@ pub struct PropSheet {
     /// How much wider than built the sheet is for its page's scrollbar, at 100%
     /// ([`PropSheet::fit_bar_room`]).
     bar_room: i32,
-    /// The search field over the page list, in list mode.
-    pub search: SearchField,
+    /// The nav row; its search field is the one over the page list, in the row or in the pane.
+    pub row: NavRow,
+    /// The row's height on the surface, 0 while it is off ([`PropSheet::set_row`]).
+    row_h: i32,
+    /// The client's top-left on the surface, where the row starts; `origin` is `row_h` below it.
+    outer: (i32, i32),
+    /// The pages opened this session, which Back and Forward walk.
+    pub history: History,
+    /// What the last [`Event::Row`] asks, until [`PropSheet::take_row`].
+    asked: Option<RowAsk>,
+    /// The page open when a search first turned the sheet, while the page it shows is one the
+    /// search opened ([`PropSheet::open_found`]).
+    found: Option<usize>,
     /// The field has the keyboard: neither the list (`tabs.focused`) nor the page does.
     pub search_focused: bool,
     /// Where the last paste key was pressed ([`PropSheet::paste`]).
@@ -138,6 +162,7 @@ pub struct PropSheet {
 /// The search field, or the page whose edit a paste was asked in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PasteTo {
+    Address,
     Search,
     Page(usize),
 }
@@ -152,8 +177,10 @@ pub enum Event {
     Apply,
     /// Link `k` of the page list was pressed, or Enter was pressed with the list resting on it.
     Link(usize),
-    /// The search field's text changed; it is [`PropSheet::search`]'s.
+    /// The search field's text changed; it is the row's ([`NavRow::search`]).
     Search,
+    /// The nav row asks something of the host: [`PropSheet::take_row`] holds what.
+    Row,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -169,6 +196,8 @@ pub enum Hit {
     PageBar(BarHit),
     /// The page's sideways scrollbar, along its bottom.
     PageHBar(BarHit),
+    /// The nav row, which [`PropSheet::row_pointer`] takes.
+    Row,
     Control(form::Hit),
 }
 
@@ -177,8 +206,10 @@ pub struct Layout {
     pub strip: (i32, i32),
     pub page: Rect,
     pub tabs: Vec<Rect>,
-    /// The search field, in list mode.
+    /// The search field, in list mode while the nav row is off.
     pub search: Option<Rect>,
+    /// The nav row, while it is on.
+    pub row: Option<navrow::Layout>,
     pub list: Option<pagelist::Layout>,
     pub title: Rect,
     pub ok: Rect,
@@ -237,7 +268,12 @@ impl PropSheet {
             restore_w: RESTORE_W,
             scroll: ScrollView::default(),
             bar_room: 0,
-            search: SearchField::default(),
+            row: NavRow::default(),
+            row_h: 0,
+            outer: (0, 0),
+            history: History::default(),
+            asked: None,
+            found: None,
             search_focused: false,
             paste_to: None,
         };
@@ -277,7 +313,12 @@ impl PropSheet {
             restore_w: RESTORE_W,
             scroll: ScrollView::default(),
             bar_room: 0,
-            search: SearchField::default(),
+            row: NavRow::default(),
+            row_h: 0,
+            outer: (0, 0),
+            history: History::default(),
+            asked: None,
+            found: None,
             search_focused: false,
             paste_to: None,
         };
@@ -293,7 +334,8 @@ impl PropSheet {
         }
     }
 
-    fn is_list(&self) -> bool {
+    /// Whether the pages are picked from a list ([`PropSheet::with_list`]).
+    pub fn is_list(&self) -> bool {
         matches!(self.nav, Nav::List(_))
     }
 

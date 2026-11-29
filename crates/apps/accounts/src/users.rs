@@ -2,10 +2,12 @@
 //! heading) with picture, name and administrator status, over Add...,
 //! Remove and Properties. Under a look with page inks ([`Users::restyle`]) it is a settings page:
 //! the three are task links in a side pane, a heading tops the list and Close sits on the
-//! button band. It reads no bus; the host feeds it accounts and acts on the [`Outcome`]s it
-//! returns.
+//! button band. Under a look whose frame's glass runs under the client ([`Users::set_row`]) the
+//! nav row tops it all, its crumbs Control Panel ▸ System ▸ User Accounts. It reads no bus; the
+//! host feeds it accounts and acts on the [`Outcome`]s it returns.
 
 use repriseapp::Ctx;
+use repriseapp::navrow::Nav;
 use repriseapp::oneshot;
 use reprisekit::access::{self, Tree};
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
@@ -68,13 +70,22 @@ pub struct Users {
     pub busy: bool,
     /// Laid out as a settings page with a side pane ([`Users::restyle`]).
     pane: bool,
+    /// The nav row across the top, while [`Users::row_height`] is not 0.
+    pub nav: Nav,
+    /// The nav row's height on the surface; 0 while it is off.
+    top: i32,
 }
 
-/// The list's entries: your account under one heading, the rest under another.
-pub fn entries(rows: &[User]) -> Vec<Entry> {
+/// The list's entries: your account under one heading, the rest under another, each name holding
+/// `query` (any case) shown.
+pub fn entries(rows: &[User], query: &str) -> Vec<Entry> {
+    let query = query.trim().to_lowercase();
     let mut out = Vec::new();
     let mut others = false;
     for (i, u) in rows.iter().enumerate() {
+        if !u.shown_name().to_lowercase().contains(&query) {
+            continue;
+        }
         if u.you {
             out.push(Entry::Header(tr!("accounts-your-account")));
         } else if !others {
@@ -169,6 +180,8 @@ impl Users {
             loaded: false,
             busy: false,
             pane: false,
+            nav: Nav::default(),
+            top: 0,
         };
         u.write();
         u
@@ -181,18 +194,49 @@ impl Users {
         }
         self.pane = pane;
         self.form = if pane { pane_form() } else { window_form() };
+        self.set_row(self.top);
         self.write();
     }
 
-    /// The client at 100%.
+    /// The client at 100%, under the nav row.
     pub fn client(&self) -> (i32, i32) {
         if self.pane { PANE_CLIENT } else { CLIENT }
     }
 
+    /// Lay the nav row `h` tall across the top of a settings page, the rest moved down under
+    /// it; 0 takes it away. The row's search filters the list only while it shows.
+    pub fn set_row(&mut self, h: i32) {
+        let top = if self.pane { h } else { 0 };
+        let toggled = (top > 0) != (self.top > 0);
+        self.top = top;
+        self.form.origin = (0, self.top);
+        if toggled {
+            self.filter();
+        }
+    }
+
+    /// The text the list is filtered by: the row's search while the row shows.
+    fn query(&self) -> &str {
+        match self.top > 0 {
+            true => self.nav.row.search.text(),
+            false => "",
+        }
+    }
+
+    /// The nav row's height on the surface; 0 while it is off.
+    pub fn row_height(&self) -> i32 {
+        self.top
+    }
+
+    /// `r`, laid out at 100% under the row, on the surface at the text size of the last draw.
+    fn at(&self, r: Rect) -> Rect {
+        let r = self.form.units().rect(r);
+        Rect::new(r.x, r.y + self.top, r.width, r.height)
+    }
+
     /// The list's rect at the text size the form was last drawn at.
     pub fn list_rect(&self) -> Rect {
-        let list = if self.pane { PANE_LIST } else { LIST };
-        self.form.units().rect(list)
+        self.at(if self.pane { PANE_LIST } else { LIST })
     }
 
     pub fn selected(&self) -> Option<&User> {
@@ -208,7 +252,7 @@ impl Users {
         let keep = self.selected_uid();
         self.rows = rows;
         self.pictures = pictures;
-        self.list.entries = entries(&self.rows);
+        self.list.entries = entries(&self.rows, self.query());
         self.list.labels = (self.rows.iter())
             .map(|u| u.shown_name().to_string())
             .collect();
@@ -220,6 +264,16 @@ impl Users {
         self.list.clamp(self.list_rect(), self.form.units());
         self.failed = None;
         self.loaded = true;
+        self.write();
+    }
+
+    /// The nav row's search changed: the list shows the accounts whose names hold it. A
+    /// selected account the search hides stays unselected after the query clears.
+    pub fn filter(&mut self) {
+        let keep = self.list.selected_row();
+        self.list.entries = entries(&self.rows, self.query());
+        self.list.select_row(keep);
+        self.list.clamp(self.list_rect(), self.form.units());
         self.write();
     }
 
@@ -325,8 +379,15 @@ impl Users {
         let px = ctx.forms().fonts.size_px;
         oneshot::access_form(&self.form, tree, &ctx.text, px);
         let root = access::ROOT;
+        let row = (self.top > 0).then(|| {
+            let lay = self.nav.layout(ctx);
+            self.nav.access(&lay, tree, root, ctx)
+        });
+        if let Some(Some(f)) = row {
+            tree.set_focus(f);
+        }
         if self.pane {
-            let r = self.form.units().rect(HEADING);
+            let r = self.at(HEADING);
             tree.push(
                 root,
                 "heading",
@@ -373,6 +434,10 @@ impl Users {
             None => form_paint,
         };
         form::draw(c, &ctx.text, &form_paint, &self.form, !self.list_focus, fpx);
+        let row = (self.top > 0).then(|| self.nav.layout(ctx));
+        if let Some(lay) = &row {
+            self.nav.draw(c, lay, ctx);
+        }
         let px = ctx.theme.fonts.size_px;
         let paint = Paint {
             s: 1,
@@ -411,6 +476,9 @@ impl Users {
                 tilelist::draw_tile(c, &ctx.text, &paint, r, &tile, sel, px, lay.text);
             },
         );
+        if let Some(lay) = &row {
+            self.nav.draw_lists(c, lay, ctx);
+        }
     }
 }
 
@@ -425,13 +493,14 @@ impl Users {
         inks: &PageInks,
         px: u32,
     ) -> Paint<'a> {
-        let u = self.form.units();
-        let client = Rect::new(0, 0, u.len(PANE_CLIENT.0), u.len(PANE_CLIENT.1));
-        let band_y = u.len(BAND_Y);
+        let client = self.at(Rect::new(0, 0, PANE_CLIENT.0, PANE_CLIENT.1));
+        let band_y = self.at(Rect::new(0, BAND_Y, 0, 0)).y;
         let content = draw_dialog_band(c, p, client, band_y);
-        page::draw_pane(c, p, Rect::new(0, 0, u.len(PANE_W), band_y));
+        let pane_w = self.at(Rect::new(0, 0, PANE_W, 0)).width;
+        let pane = Rect::new(0, client.y, pane_w, band_y - client.y);
+        page::draw_pane(c, p, pane);
         let heading = tr!("accounts-heading");
-        page::draw_heading(c, &ctx.text, inks, u.rect(HEADING), &heading, px);
+        page::draw_heading(c, &ctx.text, inks, self.at(HEADING), &heading, px);
         content
     }
 }
@@ -524,8 +593,9 @@ pub(crate) mod tests {
         ));
     }
 
-    /// Glass's settings page, light and dark at scale 1 and 2: the pane down to the band, the
-    /// heading in the heading ink and the list beside the pane.
+    /// Glass's settings page, light and dark at scale 1 and 2: the nav row over the glass, the
+    /// pane under it down to the band, the heading in the heading ink and the list beside the
+    /// pane.
     #[test]
     fn the_settings_page_pins_its_pixels() {
         use reprisekit::glass::{Mode, Settings};
@@ -543,13 +613,14 @@ pub(crate) mod tests {
                     false,
                     &g,
                 );
+                let row_h = reprisekit::controls::navrow::height(&theme.controls());
                 let ctx = Ctx {
                     text: reprisekit::text::TextRenderer::load(&theme.fonts).into(),
                     icons: reprisekit::icontheme::IconCache::new(
                         reprisekit::icontheme::IconTheme::load("test", &[]),
                     ),
                     caret_on: true,
-                    size: PANE_CLIENT,
+                    size: (PANE_CLIENT.0, PANE_CLIENT.1 + row_h),
                     maximized: false,
                     origin: (0, 0),
                     wake: repriseapp::Waker::noop(),
@@ -562,19 +633,23 @@ pub(crate) mod tests {
                 };
                 let mut u = Users::new();
                 u.restyle(true);
+                u.set_row(row_h);
+                repriseapp::navrow::panel::set_place(&mut u.nav, crate::navhost::ME, None);
                 u.refresh(three(), vec![None; 3]);
-                let (w, h) = PANE_CLIENT;
+                let (w, h) = ctx.size;
                 let mut c = Canvas::with_scale(w as u32, h as u32, k);
                 u.draw(&mut c, &ctx, None);
                 got.push((format!("{mode:?} {k}"), reprisekit::pins::hash(&c)));
                 let inks = page::inks(&ctx.forms().paint()).unwrap();
                 let cs = &ctx.theme.colors;
-                let pane = c.get(2, 200);
+                let glass = (0..row_h).all(|y| c.get(1, y) >> 24 == 0);
+                assert!(glass, "{mode:?} x{k}: the row's edge is the glass");
+                let pane = c.get(2, row_h + 200);
                 assert!(
                     pane != cs.window.argb() && pane != cs.button_face.argb(),
                     "{mode:?}"
                 );
-                let hd = HEADING;
+                let hd = Rect::new(HEADING.x, HEADING.y + row_h, HEADING.width, HEADING.height);
                 let heading = (hd.y..hd.bottom())
                     .any(|y| (hd.x..hd.right()).any(|x| c.get(x, y) == inks.heading.argb()));
                 assert!(heading, "{mode:?} x{k}: the heading");
@@ -588,7 +663,7 @@ pub(crate) mod tests {
     #[test]
     fn yours_and_the_others_get_their_own_headings() {
         assert_eq!(
-            entries(&three()),
+            entries(&three(), ""),
             vec![
                 Entry::Header(tr!("accounts-your-account")),
                 Entry::Row(0),
@@ -597,6 +672,69 @@ pub(crate) mod tests {
                 Entry::Row(2),
             ]
         );
+    }
+
+    #[test]
+    fn a_search_shows_the_accounts_whose_names_hold_it() {
+        let rows = three();
+        let name = rows[2].shown_name().to_uppercase();
+        assert_eq!(
+            entries(&rows, &name),
+            vec![Entry::Header(tr!("accounts-other-accounts")), Entry::Row(2)]
+        );
+        assert_eq!(entries(&rows, "zzz"), vec![]);
+    }
+
+    fn search(u: &mut Users, text: &str) {
+        u.nav.row.search.clear();
+        u.nav.row.search.edit.paste(text, &[]);
+        u.filter();
+    }
+
+    /// Users under Glass's settings page with the row on, the accounts read.
+    fn with_row() -> Users {
+        let mut u = Users::new();
+        u.restyle(true);
+        u.set_row(30);
+        u.refresh(three(), vec![None; 3]);
+        u
+    }
+
+    #[test]
+    fn a_search_that_hides_the_selected_account_greys_its_buttons() {
+        let mut u = with_row();
+        u.list.select_row(Some(2));
+        search(&mut u, "sam");
+        assert_eq!(u.selected().map(|s| s.uid), Some(1002));
+        assert!(enabled(&u, PROPS) && enabled(&u, REMOVE));
+        search(&mut u, "zzz");
+        assert_eq!(u.selected().map(|s| s.uid), None);
+        assert!(!enabled(&u, PROPS) && !enabled(&u, REMOVE) && enabled(&u, ADD));
+        search(&mut u, "");
+        assert_eq!(u.selected().map(|s| s.uid), None);
+        assert!(!enabled(&u, PROPS) && !enabled(&u, REMOVE));
+    }
+
+    /// A live switch to Blue takes the row away and the filter with it; back under Glass the
+    /// kept text filters again.
+    #[test]
+    fn a_search_filters_the_list_only_while_the_row_shows() {
+        let mut u = with_row();
+        search(&mut u, "zzz");
+        assert!(u.list.entries.is_empty());
+        u.restyle(false);
+        u.set_row(0);
+        assert_eq!(u.list.entries, entries(&u.rows, ""));
+        u.refresh(three(), vec![None; 3]);
+        assert_eq!(
+            u.list.entries,
+            entries(&u.rows, ""),
+            "a refresh keeps it off"
+        );
+        assert_eq!(u.nav.row.search.text(), "zzz");
+        u.restyle(true);
+        u.set_row(30);
+        assert!(u.list.entries.is_empty());
     }
 
     #[test]

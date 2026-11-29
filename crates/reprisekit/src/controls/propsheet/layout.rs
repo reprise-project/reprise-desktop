@@ -2,6 +2,8 @@
 
 use crate::classic::widgets::BarHit;
 use crate::controls::form::{self, Form, Item};
+use crate::controls::metrics::ControlMetrics;
+use crate::controls::navrow;
 use crate::controls::pagelist;
 use crate::controls::scrollview::{self, Frame, Hit, Moved};
 use crate::controls::tabstrip;
@@ -19,15 +21,63 @@ impl PropSheet {
     /// Put the client's top-left at `origin` on the surface the sheet is drawn on,
     /// moving every control with it. Idempotent.
     pub fn place(&mut self, origin: (i32, i32)) {
+        self.outer = origin;
+        let origin = (origin.0, origin.1 + self.row_h);
         for page in &mut self.pages {
             page.origin = origin;
         }
         self.origin = origin;
     }
 
-    /// The client's top-left on the surface the sheet is drawn on ([`PropSheet::place`]).
+    /// Where the sheet under the nav row starts on the surface: the client's top-left
+    /// ([`PropSheet::place`]), lower by the row while it is on.
     pub fn origin(&self) -> (i32, i32) {
         self.origin
+    }
+
+    /// Lay the nav row across the client's top (`on`, in list mode), `cm` the controls' metrics
+    /// at the text size, moving the sheet down under it; off, the sheet starts at the client's
+    /// top again. Idempotent; true when the sheet moved.
+    pub fn set_row(&mut self, on: bool, cm: &ControlMetrics) -> bool {
+        let h = match on && self.is_list() {
+            true => navrow::height(cm),
+            false => 0,
+        };
+        if h == 0 {
+            // A host may carry the row over from another sheet: an address left editing would
+            // take the keys of a sheet that no longer shows it.
+            self.leave_address();
+        }
+        if h == self.row_h {
+            return false;
+        }
+        self.row_h = h;
+        if h > 0 {
+            // A page opened while the row was off joins the history as the row comes back.
+            self.history.visit(self.tabs.open);
+            self.sync_history();
+        }
+        self.place(self.outer);
+        true
+    }
+
+    /// The nav row's height on the surface; 0 while it is off.
+    pub fn row_height(&self) -> i32 {
+        self.row_h
+    }
+
+    pub(super) fn has_row(&self) -> bool {
+        self.row_h > 0
+    }
+
+    /// The nav row across the client's top, while it is on.
+    pub(super) fn row_layout(&self) -> Option<navrow::Layout> {
+        if !self.has_row() {
+            return None;
+        }
+        let w = self.units().len(self.shown().0);
+        let row = Rect::new(self.outer.0, self.outer.1, w, self.row_h);
+        Some(navrow::layout(row, &self.open().controls()))
     }
 
     /// Lay the sheet out for `p`'s look and text size until it is drawn: a host that sizes
@@ -45,9 +95,10 @@ impl PropSheet {
     }
 
     /// The client size at the text size the sheet was last drawn at: [`PropSheet::size`] grown,
-    /// less what [`PropSheet::fit`] cut.
+    /// less what [`PropSheet::fit`] cut, and the nav row over it.
     pub fn client(&self) -> (i32, i32) {
-        self.units().size(self.shown())
+        let (w, h) = self.units().size(self.shown());
+        (w, h + self.row_h)
     }
 
     /// Show the sheet in a client of `size` at 100%. Smaller than [`PropSheet::size`], the
@@ -460,7 +511,8 @@ impl PropSheet {
                 let (top, bottom) = (u.len(STRIP.1 + 2), u.len(STRIP.1 + 2 + pagelist::ROW_H));
                 let title = Rect::new(page.x, oy + top, page.width, bottom - top);
                 let search = at(Rect::new(MARGIN, STRIP.1, self.list_w, SEARCH_H));
-                (Vec::new(), Some(search), self.list_layout(), title)
+                let search = (!self.has_row()).then_some(search);
+                (Vec::new(), search, self.list_layout(), title)
             }
         };
         let (bar, hbar) = self.bars_in(page);
@@ -469,6 +521,7 @@ impl PropSheet {
             page,
             tabs,
             search,
+            row: self.row_layout(),
             list,
             title,
             ok,
@@ -543,14 +596,18 @@ impl PropSheet {
         self.page_clip(text, px).is_none_or(|r| r.contains(x, y))
     }
 
-    /// The page list's rects in list mode, under the search field, which need no text; its
-    /// scrollbar has the width of the look the open page was last drawn in.
+    /// The page list's rects in list mode, under the search field while the field is in the
+    /// pane, which need no text; its scrollbar has the width of the look the open page was last
+    /// drawn in.
     pub(super) fn list_layout(&self) -> Option<pagelist::Layout> {
         let Nav::List(rows) = &self.nav else {
             return None;
         };
         let (ox, oy) = self.origin;
-        let top = STRIP.1 + SEARCH_H + SEARCH_GAP;
+        let top = match self.has_row() {
+            true => STRIP.1,
+            false => STRIP.1 + SEARCH_H + SEARCH_GAP,
+        };
         let h = self.shown().1 - top - PAGE_BOTTOM;
         let r = self.units().rect(Rect::new(MARGIN, top, self.list_w, h));
         let frame = Rect::new(r.x + ox, r.y + oy, r.width, r.height);

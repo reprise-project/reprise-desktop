@@ -24,7 +24,8 @@ pub enum Target {
 }
 
 impl Target {
-    fn text(&self) -> String {
+    /// The target as a crumb carries it, which [`Target::parse`] reads back.
+    pub fn text(&self) -> String {
         match self {
             Target::Settings => "settings".into(),
             Target::Heading(h) => format!("heading:{h}"),
@@ -74,6 +75,11 @@ fn entry_target(e: &Entry) -> Target {
         Entry::Page(p) => Target::Page(*p),
         Entry::Program(id) => Target::Program(id),
     }
+}
+
+/// The root crumb's name, which [`typed`] also takes as the root.
+pub fn root() -> String {
+    tr!("navrow-control-panel")
 }
 
 /// `me`'s crumbs, the text its address edits from and its own name; `None` for a desktop entry
@@ -140,6 +146,18 @@ pub fn chevron(me: &str, i: usize) -> Vec<(MenuItem, Option<String>)> {
     }
 }
 
+/// [`typed`] without the programs: typed text opens a place, never starts a program.
+pub fn typed_place(text: &str) -> Option<Target> {
+    typed(text).filter(|t| !matches!(t, Target::Program(_)))
+}
+
+/// What a crumb's target or the typed address opens: a place, never a program. A row carries
+/// both as one text, so a typed `program:` target is unknown text; menu rows use
+/// [`Target::parse`].
+pub fn row_place(text: &str) -> Option<Target> {
+    (Target::parse(text).filter(|t| !matches!(t, Target::Program(_)))).or_else(|| typed_place(text))
+}
+
 /// What text typed into the address names: its last `\`-separated part, matched without case
 /// to a page's or a program's name, a heading or Control Panel.
 pub fn typed(text: &str) -> Option<Target> {
@@ -189,6 +207,18 @@ mod tests {
             ])
         );
         assert_eq!(argv(2), None, "this window is already open");
+    }
+
+    #[test]
+    fn a_row_opens_places_and_never_a_program() {
+        assert_eq!(row_place("heading:System"), Some(Target::Heading("System")));
+        assert_eq!(row_place("Network"), Some(Target::Heading("Network")));
+        assert_eq!(row_place(&format!("program:{ME}")), None);
+        assert_eq!(
+            Target::parse(&format!("program:{ME}")),
+            Some(Target::Program(ME)),
+            "a menu row still starts it"
+        );
     }
 
     #[test]
