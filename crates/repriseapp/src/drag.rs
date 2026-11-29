@@ -41,6 +41,8 @@ pub(crate) struct Outgoing {
     staged: Option<crate::Staged>,
     pub(crate) icon: Option<DragIcon>,
     source: DragSource,
+    /// The mime naming this drag ([`dnd::drag_mark`]).
+    mark: Option<String>,
 }
 
 pub(crate) struct DragIcon {
@@ -151,13 +153,15 @@ impl Host {
             return;
         };
         let transfers = reprisebus::filetransfer::Transfers::for_drag();
-        let (mimes, actions) = match out.staged {
+        let (mut mimes, actions) = match out.staged {
             None => (dnd::source_mimes(transfers.offered()), DndAction::all()),
             Some(_) => {
                 let mimes = [dnd::STAGED].into_iter().chain(dnd::source_mimes(false));
                 (mimes.collect(), DndAction::Copy)
             }
         };
+        let mark = dnd::drag_mark();
+        mimes.extend(mark.as_deref());
         let source = manager.create_drag_and_drop_source(&self.qh, mimes, actions);
         let icon = self.drag_icon(&out.image, out.grab);
         source.start_drag(
@@ -178,7 +182,19 @@ impl Host {
             staged: out.staged,
             icon,
             source,
+            mark,
         });
+    }
+
+    /// A pointer button came up on one of this program's surfaces. A running drag takes every
+    /// button, so once none is held a drag that has not dropped never started.
+    pub(crate) fn pointer_released(&mut self) {
+        if self.buttons_held > 0 {
+            return;
+        }
+        if let Some(out) = self.drag_out.take_if(|o| !o.dropped) {
+            self.drag_ended(out, false);
+        }
     }
 
     fn drag_icon(&self, image: &Canvas, grab: (i32, i32)) -> Option<DragIcon> {
@@ -513,9 +529,10 @@ impl DataDeviceHandler for Host {
         let source = Actions::from_wl(offer.source_actions);
         let (x, y) = (x as i32, y as i32);
         // One dropped elsewhere and awaiting its finish is over.
-        let own = self.drag_out.as_ref().is_some_and(|o| !o.dropped);
+        let mark = self.drag_out.as_ref().filter(|o| !o.dropped);
+        let own = dnd::own_drag(&mimes, mark.and_then(|o| o.mark.as_deref()));
         let portal = dnd::through_portal(&mimes, own);
-        let sandboxed = !own && reprisefs::dropdata::sandboxed(&mimes);
+        let sandboxed = reprisefs::dropdata::sandboxed(&mimes);
         let source = source.read_as(portal || sandboxed);
         let peek = dnd::peek_mime(&mimes, portal);
         self.drag_in = Some(Incoming {

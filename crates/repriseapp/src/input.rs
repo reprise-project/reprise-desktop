@@ -464,8 +464,19 @@ impl PointerHandler for Host {
     ) {
         for event in events {
             let local = (event.position.0 as i32, event.position.1 as i32);
-            if let PointerEventKind::Enter { serial } = event.kind {
-                self.shape.entered(serial);
+            match event.kind {
+                // A client holds no button across an enter or leave: a drag's grab took them.
+                PointerEventKind::Enter { serial } => {
+                    self.shape.entered(serial);
+                    self.buttons_held = 0;
+                }
+                PointerEventKind::Leave { .. } => self.buttons_held = 0,
+                PointerEventKind::Press { .. } => self.buttons_held += 1,
+                PointerEventKind::Release { .. } => {
+                    self.buttons_held = self.buttons_held.saturating_sub(1);
+                    self.pointer_released();
+                }
+                _ => {}
             }
             let own = self.slot_of(&event.surface).is_some();
             self.shape.on_window = own;

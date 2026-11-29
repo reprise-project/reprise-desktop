@@ -28,7 +28,7 @@ Sandboxed clients cannot see the privileged globals above or `wp_security_contex
 
 `[clipboard] trusted_apps` grants only the two data control globals to listed Flatpak app IDs ([flatpak-clipboard.md](flatpak-clipboard.md)).
 
-Sandboxed file drags and clipboard file lists work only through the document portal (`$XDG_RUNTIME_DIR/doc`), never as cuts. Reprise marks them `application/x-reprise-sandboxed` so Reprise apps copy instead of move. A link a sandboxed program drags onto the desktop or a folder is refused when it names a file.
+Sandboxed file drags and clipboard file lists work only through the document portal (`$XDG_RUNTIME_DIR/doc`), never as cuts. Reprise marks them `application/x-reprise-sandboxed` so Reprise apps copy instead of move. A link a sandboxed program drags onto the desktop or a folder is refused when it names a file. A Reprise app takes a drag as its own only when it carries the mime naming that one drag and no such mark.
 
 `reprise_input_v1` is exposed only to `reprise-portal` running from `/usr/bin` or `/usr/local/bin`. The portal skips consent prompts only for the enabled `app-org.reprise.RemoteDesktop.service` (or `reprise-rdp-handover.service`) running `reprise-rdp` from `/usr/bin` or `/usr/local/bin`, and for one user-initiated `reprise-record` start within 10 s. Reprise's portal clients accept replies only from the owner of `org.freedesktop.portal.Desktop`.
 

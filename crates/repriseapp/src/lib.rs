@@ -347,6 +347,8 @@ struct Host {
     portal_done: Sender<OnLoop>,
     /// The last pointer press's serial, which a drag must name.
     press_serial: u32,
+    /// The pointer buttons pressed on this program's surfaces and not yet released.
+    buttons_held: u32,
     /// The last key or pointer press's serial, which a menu's grab names.
     input_serial: u32,
     /// The surface the keyboard is on and the window it counts for: a window's menu popups
