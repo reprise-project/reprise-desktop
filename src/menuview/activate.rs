@@ -4,7 +4,7 @@ use reprisescene::TreeId;
 
 use crate::{
     compositor::State,
-    startmenu::MenuItem,
+    startmenu::{MenuItem, RecentFileRow, StartRow},
     taskbar::{QuickCommand, TaskbarCommand},
     window::WindowId,
 };
@@ -44,6 +44,12 @@ impl State {
         if let MenuPick::Edit { editor, command } = pick {
             self.close_menu();
             self.edit_menu_pick(editor, command);
+            return;
+        }
+        // Remove from this list leaves the recent files under it open, the file gone from them.
+        if let MenuPick::StartPanel(row @ StartRow::RecentFile(RecentFileRow::Remove, _)) = pick {
+            self.close_menus_above(depth.saturating_sub(1));
+            self.start_row(row);
             return;
         }
         if pick_closes_start_panel(&pick) {

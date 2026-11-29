@@ -52,6 +52,21 @@ impl State {
         place: impl FnOnce((i32, i32), (i32, i32), Rect) -> (i32, i32),
         skin: Skin,
     ) {
+        self.push_context_menu_at(0, at, items, kind, from, place, skin);
+    }
+
+    /// [`State::push_context_menu_looked`] as menu `depth`, over the menus below it.
+    #[allow(clippy::too_many_arguments)]
+    fn push_context_menu_at(
+        &mut self,
+        depth: usize,
+        at: (i32, i32),
+        items: Vec<MenuItem>,
+        kind: MenuKind,
+        from: MenuFrom,
+        place: impl FnOnce((i32, i32), (i32, i32), Rect) -> (i32, i32),
+        skin: Skin,
+    ) {
         let send_to = Some(DesktopCommand::SendTo);
         if let MenuKind::Desktop { commands, .. } | MenuKind::File { commands, .. } = &kind
             && commands.contains(&send_to)
@@ -72,11 +87,43 @@ impl State {
                 (kind.widest(usable), usable.height),
             );
         let pos = place(at, (layout.width, layout.height), usable);
-        self.push_menu(0, pos, layout, items, output, kind, from);
+        self.push_menu(depth, pos, layout, items, output, kind, from);
         if let Some(m) = self.menus.last_mut() {
             m.skin = skin;
         }
-        self.redraw_menu(0);
+        self.redraw_menu(depth);
+    }
+
+    /// The menu of the recent file on row `row` of the Documents menu at `depth`, at `at` over
+    /// that menu, which stays open under it so a removed file leaves the rest listed. False when
+    /// the row is no recent file or no menu opened.
+    pub(crate) fn open_recent_file_menu(
+        &mut self,
+        depth: usize,
+        row: usize,
+        at: (i32, i32),
+    ) -> bool {
+        let Some(m) = self.menus.get(depth) else {
+            return false;
+        };
+        let (MenuKind::Documents { .. }, MenuPick::Document(path)) = (&m.kind, m.kind.pick(row))
+        else {
+            return false;
+        };
+        if self.recent.is_document_dir(&path) {
+            return false;
+        }
+        let from = m.from;
+        self.close_menus_above(depth);
+        self.set_menu_hover(depth, Some(row));
+        let (items, rows) = crate::startmenu::recent_file_menu(&path);
+        let kind = MenuKind::StartPanel { rows };
+        self.push_context_menu_at(depth + 1, at, items, kind, from, place_popup, Skin::Theme);
+        let Some(m) = self.menus.get_mut(depth + 1) else {
+            return false;
+        };
+        m.parent_row = Some(row);
+        true
     }
 
     fn window_menu_state(&self, w: WindowId, from_taskbar: bool) -> Option<WindowMenuState> {

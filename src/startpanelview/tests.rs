@@ -1744,6 +1744,82 @@ fn recent_items_name_the_folder_only_of_files_sharing_a_name() {
     );
 }
 
+#[test]
+fn remove_from_this_list_takes_one_file_off_and_leaves_recent_items_open() {
+    use crate::input::BTN_RIGHT;
+    let dir = crate::harness::scratch().join("recent-items-remove");
+    std::fs::create_dir_all(&dir).unwrap();
+    let [a, b] = ["a.txt", "b.txt"].map(|n| dir.join(n));
+    for f in [&a, &b] {
+        std::fs::write(f, "").unwrap();
+    }
+    let xbel = dir.join("recently-used.xbel");
+    std::fs::write(&xbel, xbel_of(&[&a, &b])).unwrap();
+    let mut h = recent_items_open(&xbel);
+    let (x, y) = {
+        let m = &h.state.menus[0];
+        let r = m.layout.rows[0];
+        (m.x + r.x + r.width / 2, m.y + r.y + r.height / 2)
+    };
+    h.pointer_to(f64::from(x), f64::from(y));
+    h.button(BTN_RIGHT, true);
+    h.button(BTN_RIGHT, false);
+    assert_eq!(
+        h.state.menus.len(),
+        2,
+        "the file's menu opens over Recent Items"
+    );
+    let names: Vec<String> = labels_at(&h, 1).into_iter().map(|(l, _)| l).collect();
+    assert_eq!(
+        names,
+        ["Open", "Open file location", "Remove from this list"]
+    );
+    h.state.menu_hover(0, Some(0));
+    assert_eq!(
+        h.state.menu_pending, None,
+        "resting on its row keeps the menu"
+    );
+    let remove = h.state.menus[1].items.len() - 1;
+    h.state.menu_activate(1, remove);
+    let text = std::fs::read_to_string(&xbel).unwrap();
+    assert!(
+        !text.contains("a.txt") && text.contains("b.txt"),
+        "only a.txt leaves the xbel: {text}"
+    );
+    assert_eq!(h.state.menus.len(), 1, "Recent Items stays open");
+    let names: Vec<String> = labels_at(&h, 0).into_iter().map(|(l, _)| l).collect();
+    assert_eq!(
+        names,
+        ["b.txt", "Clear Recent Items"],
+        "relisted without it"
+    );
+
+    h.state.set_menu_hover(0, Some(0));
+    h.state.menu_key(keys::KEY_Menu);
+    assert_eq!(
+        h.state.menus.len(),
+        2,
+        "the Menu key opens the lit file's menu"
+    );
+    assert_eq!(h.state.menus[1].hovered, Some(0), "Open is lit");
+    h.state.menu_key(keys::KEY_Escape);
+    assert_eq!(h.state.menus.len(), 1, "Escape goes back to Recent Items");
+    assert_eq!(h.state.menus[0].hovered, Some(0));
+    let clear = h.state.menus[0].items.len() - 1;
+    h.state.set_menu_hover(0, Some(clear));
+    h.state.menu_key(keys::KEY_Menu);
+    assert_eq!(h.state.menus.len(), 1, "Clear Recent Items has no menu");
+    let output = h.state.menus[0].output.clone();
+    h.state.scene.remove_output(&output);
+    h.state.set_menu_hover(0, Some(0));
+    h.state.menu_key(keys::KEY_Menu);
+    assert_eq!(
+        h.state.menus.len(),
+        1,
+        "with its output gone before the key lands, no menu opens and nothing panics"
+    );
+}
+
 /// With the taskbar on the screen's right edge, Recent Items has no room right of its row and
 /// stands left of the panel in Glass and Blue at 200% text: whole on a 1920x1080 screen, narrowed
 /// to the room on a 1300x700 one, and its right edge stays on the panel's left when a longer

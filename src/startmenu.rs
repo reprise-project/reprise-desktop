@@ -276,6 +276,34 @@ pub enum StartRow {
         std::path::PathBuf,
         Option<crate::menuview::JumpListAt>,
     ),
+    /// A row of the menu of a file on Recent Items or Documents ([`recent_file_menu`]).
+    RecentFile(RecentFileRow, std::path::PathBuf),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecentFileRow {
+    Open,
+    OpenLocation,
+    /// Takes the file off the recent files of every program.
+    Remove,
+}
+
+/// The menu of recent file `path`: Open (bold), Open file location, then Remove from this list.
+pub fn recent_file_menu(path: &std::path::Path) -> (Vec<MenuItem>, Vec<Option<StartRow>>) {
+    use RecentFileRow::*;
+    let row = |r: RecentFileRow| Some(StartRow::RecentFile(r, path.into()));
+    let open = MenuItem::item(&tr!("start-open")).bold(true);
+    [
+        (open, row(Open)),
+        (
+            MenuItem::item(&tr!("start-open-location")),
+            row(OpenLocation),
+        ),
+        (MenuItem::Separator, None),
+        (MenuItem::item(&tr!("start-remove-from-list")), row(Remove)),
+    ]
+    .into_iter()
+    .unzip()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

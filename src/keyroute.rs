@@ -784,8 +784,11 @@ fn menu_press(modes: &Modes, k: &KeyPress, binds: &[Keybind]) -> KeyRoute {
     }
 }
 
-/// A press in the open menu stack: its first keysym that is not Super.
+/// A press in the open menu stack: its first keysym that is not Super, Shift+F10 as the Menu key.
 fn menu_key(k: &KeyPress) -> KeyRoute {
+    if k.mods == MOD_SHIFT && k.has(KEY_F10) {
+        return KeyRoute::Menu(KEY_Menu);
+    }
     k.syms
         .iter()
         .copied()

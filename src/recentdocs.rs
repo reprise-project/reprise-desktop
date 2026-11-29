@@ -277,6 +277,20 @@ impl State {
         });
     }
 
+    /// Takes `path` off the recent files of every program in `recently-used.xbel` on a file job,
+    /// then reads them again.
+    pub fn remove_recent(&mut self, path: PathBuf) {
+        let Some(xbel) = self.recent.xbel.clone() else {
+            return;
+        };
+        self.spawn_fs_job(move || {
+            if let Err(e) = reprisefs::recent::remove_at(&xbel, &path) {
+                log::warn!("recent files: could not remove {}: {e}", path.display());
+            }
+            Box::new(|s: &mut State| s.refresh_recent())
+        });
+    }
+
     /// Empties `recently-used.xbel` on a file job, then reads it again.
     pub fn clear_recent(&mut self) {
         let Some(xbel) = self.recent.xbel.clone() else {

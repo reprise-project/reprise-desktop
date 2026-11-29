@@ -114,12 +114,8 @@ pub fn parse_xbel(text: &str) -> Vec<Bookmark> {
             .find("<bookmark ")
             .map_or(tag_start.len(), |j| end + j);
         let body = &tag_start[end..body_end];
-        if let Some(href) = attr(tag, "href").map(|h| xml_unescape(&h))
-            && let Some(path) = href.strip_prefix("file://")
-        {
+        if let Some(path) = bookmark_file(tag) {
             let modified = attr(tag, "modified").unwrap_or_default();
-            let path: OsString =
-                std::os::unix::ffi::OsStringExt::from_vec(crate::trash::percent_decode(path));
             let apps = body
                 .split("<bookmark:application ")
                 .skip(1)
@@ -132,13 +128,7 @@ pub fn parse_xbel(text: &str) -> Vec<Bookmark> {
                     ))
                 })
                 .collect();
-            found.push((
-                modified,
-                Bookmark {
-                    path: PathBuf::from(path),
-                    apps,
-                },
-            ));
+            found.push((modified, Bookmark { path, apps }));
         }
         rest = &tag_start[body_end..];
     }
@@ -309,26 +299,32 @@ fn record_locked(
         }
         Some(new)
     };
-    rewrite_locked(xbel, patience, busy, |held| edited(held, edit))
+    rewrite_locked(xbel, Missing::Create, patience, busy, |held| {
+        edited(held, edit)
+    })
 }
 
 /// Take `path` off the jump list of the program `entry`: its bookmark loses the application
 /// entries [`used_by_app`] matches, and goes once no program is left on it.
 pub fn forget_at(xbel: &Path, path: &Path, entry: &AppEntry) -> std::io::Result<()> {
     let edit = |old: String| forgotten(&old, path, |name, exec| used_by_app(name, exec, entry));
-    rewrite_locked(xbel, LOCK_PATIENCE, || {}, |held| edited(held, edit))
+    rewrite_locked(
+        xbel,
+        Missing::Leave,
+        LOCK_PATIENCE,
+        || {},
+        |held| edited(held, edit),
+    )
 }
 
 /// `old` with the application entries `used` picks (by name and exec) taken off `path`'s
 /// bookmarks, one left with none taken out whole, every other byte kept; None for no xbel.
 pub fn forgotten(old: &str, path: &Path, used: impl Fn(&str, &str) -> bool) -> Option<String> {
-    let uri = crate::thumbnails::file_uri(path);
     let mut out = String::with_capacity(old.len());
     let mut at = 0;
     for span in bookmark_spans(old)? {
         let el = &old[span.clone()];
-        let tag = &el[..el.find('>').unwrap_or(el.len())];
-        if tag_attr(tag, "href").as_deref() != Some(&uri) {
+        if !marks_file(el, path) {
             continue;
         }
         let mut kept = el.to_string();
@@ -356,9 +352,7 @@ pub fn forgotten(old: &str, path: &Path, used: impl Fn(&str, &str) -> bool) -> O
             continue;
         }
         let cut = if left == 0 {
-            let before = old[..span.start].trim_end_matches([' ', '\t']);
-            let before = before.strip_suffix('\n').unwrap_or(before);
-            out.push_str(&old[at..before.len().max(at)]);
+            out.push_str(&old[at..line_start(old, span.start).max(at)]);
             ""
         } else {
             out.push_str(&old[at..span.start]);
@@ -371,36 +365,101 @@ pub fn forgotten(old: &str, path: &Path, used: impl Fn(&str, &str) -> bool) -> O
     Some(out)
 }
 
+/// Take `path` off the recent files for every program: each bookmark of it goes whole.
+pub fn remove_at(xbel: &Path, path: &Path) -> std::io::Result<()> {
+    let edit = |old: String| removed(&old, path);
+    rewrite_locked(
+        xbel,
+        Missing::Leave,
+        LOCK_PATIENCE,
+        || {},
+        |held| edited(held, edit),
+    )
+}
+
+/// `old` with every bookmark of `path` taken out whole, every other byte kept; None for no xbel.
+pub fn removed(old: &str, path: &Path) -> Option<String> {
+    let mut out = String::with_capacity(old.len());
+    let mut at = 0;
+    for span in bookmark_spans(old)? {
+        if !marks_file(&old[span.clone()], path) {
+            continue;
+        }
+        out.push_str(&old[at..line_start(old, span.start).max(at)]);
+        at = span.end;
+    }
+    out.push_str(&old[at..]);
+    Some(out)
+}
+
+/// Whether bookmark element `el` is of `path`, its href decoded as [`parse_xbel`] reads it, so a
+/// writer's other spelling of the same file matches.
+fn marks_file(el: &str, path: &Path) -> bool {
+    bookmark_file(&el[..el.find('>').unwrap_or(el.len())]).as_deref() == Some(path)
+}
+
+/// The local file a `<bookmark ...>` opening tag's href names; None for another scheme.
+fn bookmark_file(tag: &str) -> Option<PathBuf> {
+    let href = tag_attr(tag, "href")?;
+    let path = href.strip_prefix("file://")?;
+    use std::os::unix::ffi::OsStringExt;
+    Some(OsString::from_vec(crate::trash::percent_decode(path)).into())
+}
+
+/// Where the line holding the bookmark at `start` begins, with the line break before it, so
+/// taking it out leaves no blank line.
+fn line_start(old: &str, start: usize) -> usize {
+    let before = old[..start].trim_end_matches([' ', '\t']);
+    before.strip_suffix('\n').unwrap_or(before).len()
+}
+
+/// What a rewrite does with no xbel: an adding writer makes one, a taking one has nothing to do.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Missing {
+    Create,
+    Leave,
+}
+
 /// Replace `xbel` with what `edit` makes of it in one rename under its lock, so a reader sees
-/// the old file or the new one. GLib's writers take no lock, so a bookmark one writes meanwhile
-/// is lost.
+/// the old file or the new one; `edit` giving None leaves the file as it is. GLib's writers take
+/// no lock, so a bookmark one writes meanwhile is lost.
 fn rewrite_locked(
     xbel: &Path,
+    missing: Missing,
     patience: std::time::Duration,
     busy: impl FnMut(),
-    edit: impl FnOnce(&std::fs::File) -> std::io::Result<String>,
+    edit: impl FnOnce(&std::fs::File) -> std::io::Result<Option<String>>,
 ) -> std::io::Result<()> {
-    let held = locked(xbel, patience, busy)?;
+    let held = match locked(xbel, missing, patience, busy) {
+        Err(e) if missing == Missing::Leave && e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(());
+        }
+        held => held?,
+    };
     sweep_temps(xbel);
-    let new = edit(&held)?;
+    let Some(new) = edit(&held)? else {
+        return Ok(());
+    };
     let mode = held.metadata()?.permissions();
     replace(xbel, mode, &new)
 }
 
-/// The held xbel's text run through `edit`; InvalidData when it is no readable xbel.
+/// The held xbel's text run through `edit`, None when that changes nothing; InvalidData when it
+/// is no readable xbel.
 fn edited(
     held: &std::fs::File,
     edit: impl FnOnce(String) -> Option<String>,
-) -> std::io::Result<String> {
+) -> std::io::Result<Option<String>> {
     let bytes = crate::ops::read_opened(held, MAX_XBEL_BYTES)?;
     let old = String::from_utf8(bytes)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-    edit(old).ok_or_else(|| {
+    let new = edit(old.clone()).ok_or_else(|| {
         std::io::Error::new(
             std::io::ErrorKind::InvalidData,
             "unreadable recently-used.xbel",
         )
-    })
+    })?;
+    Ok((new != old).then_some(new))
 }
 
 /// Forget every recently used file: the session's `recently-used.xbel` is left with no
@@ -414,7 +473,13 @@ pub fn clear() -> std::io::Result<()> {
 /// not read.
 pub fn clear_at(xbel: &Path) -> std::io::Result<()> {
     let empty = format!("{XBEL_HEAD}\n</xbel>\n");
-    rewrite_locked(xbel, LOCK_PATIENCE, || {}, |_| Ok(empty))
+    rewrite_locked(
+        xbel,
+        Missing::Create,
+        LOCK_PATIENCE,
+        || {},
+        |_| Ok(Some(empty)),
+    )
 }
 
 /// Replace `xbel` with `text` in one rename, keeping `mode`.
@@ -432,10 +497,12 @@ fn replace(xbel: &Path, mode: std::fs::Permissions, text: &str) -> std::io::Resu
     written
 }
 
-/// `xbel` under an exclusive `flock`, made empty and 0600 when missing, or `TimedOut` past
-/// `patience`; `busy` runs after each try another holder refused.
+/// `xbel` under an exclusive `flock`, made empty and 0600 when missing unless `missing` leaves it
+/// (then NotFound), or `TimedOut` past `patience`; `busy` runs after each try another holder
+/// refused.
 fn locked(
     xbel: &Path,
+    missing: Missing,
     patience: std::time::Duration,
     mut busy: impl FnMut(),
 ) -> std::io::Result<std::fs::File> {
@@ -459,7 +526,7 @@ fn locked(
     let deadline = std::time::Instant::now() + patience;
     loop {
         let f = match open(false) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && missing == Missing::Create => {
                 if let Some(dir) = xbel.parent() {
                     std::fs::create_dir_all(dir)?;
                 }
@@ -746,7 +813,7 @@ pub fn recorded(
     for span in &spans {
         let el = &old[span.clone()];
         let tag = &el[..el.find('>').unwrap_or(el.len())];
-        if tag_attr(tag, "href").as_deref() != Some(&uri) {
+        if !marks_file(el, path) {
             kept.push((tag_attr(tag, "modified").unwrap_or_default(), el));
             continue;
         }
@@ -1126,7 +1193,7 @@ mod tests {
         let notes = editor();
 
         let patience = std::time::Duration::from_secs(30);
-        let held = locked(&xbel, patience, || {}).unwrap();
+        let held = locked(&xbel, Missing::Create, patience, || {}).unwrap();
         let (refused, waiting) = std::sync::mpsc::channel();
         let waiter = {
             let (xbel, doc, notes) = (xbel.clone(), waiting_doc.clone(), notes.clone());
@@ -1175,7 +1242,7 @@ mod tests {
         let xbel = dir.path().join("recently-used.xbel");
         std::fs::write(&xbel, "").unwrap();
         let patience = std::time::Duration::from_millis(30);
-        let _held = locked(&xbel, patience, || {}).unwrap();
+        let _held = locked(&xbel, Missing::Create, patience, || {}).unwrap();
         let opened = [(doc.as_path(), Some(&editor()), None)];
         let e = record_locked(&xbel, &opened, SystemTime::now, patience, || {}).unwrap_err();
         assert_eq!(e.kind(), std::io::ErrorKind::TimedOut);
@@ -1435,6 +1502,72 @@ mod tests {
         );
         let other = forgotten(&old, Path::new("/home/u/a.txt"), |n, _| n == "Paint").unwrap();
         assert_eq!(other, old, "a program that never used the file leaves it");
+        let spelled = old.replace("file:///home/u/a.txt", "file:///home/u/a%2Etxt");
+        assert_eq!(
+            forgotten(&spelled, Path::new("/home/u/a.txt"), is_mail).unwrap(),
+            doc(&mark("b.png", &both)),
+            "another spelling of the file's href matches"
+        );
+    }
+
+    #[test]
+    fn removing_a_file_takes_each_of_its_bookmarks_out_whole() {
+        let mark = |href: &str| {
+            format!(
+                "  <bookmark href=\"{href}\" added=\"2026-01-01T00:00:00Z\" modified=\"2026-01-01T00:00:00Z\">\n    <info>\n      <metadata owner=\"http://freedesktop.org\">\n          <bookmark:applications>\n            <bookmark:application name=\"Mail\" exec=\"&apos;mail %u&apos;\" modified=\"2026-01-01T00:00:00Z\" count=\"1\"/>\n          </bookmark:applications>\n      </metadata>\n    </info>\n  </bookmark>\n"
+            )
+        };
+        let bare =
+            "  <bookmark href=\"file:///home/u/a%20b.txt\" modified=\"2026-01-02T00:00:00Z\"/>\n";
+        let doc = |marks: &str| format!("{XBEL_HEAD}\n{marks}</xbel>\n");
+        let (ab, ab2, c) = (
+            mark("file:///home/u/a%20b.txt"),
+            mark("file:///home/u/a b.txt"),
+            mark("file:///home/u/c.txt"),
+        );
+        let old = doc(&format!("{ab}{c}{bare}{ab2}"));
+        assert_eq!(
+            removed(&old, Path::new("/home/u/a b.txt")).unwrap(),
+            doc(&c),
+            "every spelling of the file goes, with no blank line left"
+        );
+        assert_eq!(
+            removed(&old, Path::new("/home/u/d.txt")).unwrap(),
+            old,
+            "a file it holds no bookmark of leaves every byte"
+        );
+        let open = format!("{XBEL_HEAD}\n  <bookmark href=\"file:///home/u/c.txt\">\n");
+        assert_eq!(removed(&open, Path::new("/home/u/c.txt")), None);
+    }
+
+    #[test]
+    fn removing_rewrites_the_xbel_only_when_a_bookmark_goes() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let file = |n: &str| {
+            let p = dir.path().join(n);
+            std::fs::write(&p, "").unwrap();
+            p
+        };
+        let (a, b) = (file("a.txt"), file("b.txt"));
+        let xbel = dir.path().join("recently-used.xbel");
+        record_at(&xbel, &[(&a, None, None), (&b, None, None)]).unwrap();
+        std::fs::set_permissions(&xbel, std::fs::Permissions::from_mode(0o640)).unwrap();
+        remove_at(&xbel, &a).unwrap();
+        assert_eq!(
+            RecentFiles::at(Some(xbel.clone())).current(10),
+            std::slice::from_ref(&b)
+        );
+        let mode = std::fs::metadata(&xbel).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o640);
+        use std::os::unix::fs::MetadataExt;
+        let inode = || std::fs::metadata(&xbel).unwrap().ino();
+        let before = inode();
+        remove_at(&xbel, &a).unwrap();
+        assert_eq!(inode(), before, "nothing to take leaves the file unwritten");
+        std::fs::remove_file(&xbel).unwrap();
+        remove_at(&xbel, &b).unwrap();
+        assert!(!xbel.exists(), "taking from no xbel makes none");
     }
 
     #[test]
