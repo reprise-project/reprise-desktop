@@ -36,6 +36,15 @@ impl State {
         };
         self.schedule_menu_hover(None);
         self.enter_menu_keys();
+        if sym == crate::keys::KEY_Menu
+            && let Some((row, at)) = self.lit_row_centre(depth)
+            && self.open_recent_file_menu(depth, row, at)
+            && let Some(m) = self.menus.get(depth + 1)
+        {
+            let first = step_selection(&m.items, None, 1, KeyStops::of(&self.config.theme));
+            self.set_menu_hover(depth + 1, first);
+            return;
+        }
         let ch = smithay::input::keyboard::Keysym::new(sym)
             .key_char()
             .map(String::from);
@@ -46,6 +55,15 @@ impl State {
         let stops = KeyStops::of(&self.config.theme);
         let act = key_act_in(&menu.items, &menu.layout, menu.hovered, key, stops);
         self.apply_menu_key(depth, act);
+    }
+
+    /// Menu `depth`'s lit row and the middle of it on screen, where the Menu key opens its menu.
+    fn lit_row_centre(&self, depth: usize) -> Option<(usize, (i32, i32))> {
+        let m = self.menus.get(depth)?;
+        let row = m.hovered?;
+        let r = m.layout.rows.get(row)?;
+        let (x, y) = (m.x + m.shift.0 + r.x, m.y + m.shift.1 + r.y);
+        Some((row, (x + r.width / 2, y + r.height / 2)))
     }
 
     fn apply_menu_key(&mut self, depth: usize, act: KeyAct) {
@@ -81,7 +99,9 @@ impl State {
             let pending = if self.row_opens_submenu(depth, i) {
                 (!self.submenu_open_for(depth, i)).then_some(MenuPending::Open { depth, row: i })
             } else {
-                (self.menus.len() > depth + 1).then_some(MenuPending::CloseAbove { depth })
+                // A recent file's menu hangs off its row, which keeps it open.
+                (self.menus.len() > depth + 1 && !self.submenu_open_for(depth, i))
+                    .then_some(MenuPending::CloseAbove { depth })
             };
             self.schedule_menu_hover(pending);
         }

@@ -869,6 +869,17 @@ fn the_prtsc_keys_binds_run_over_menus_and_popups() {
 }
 
 #[test]
+fn shift_f10_drives_an_open_menu_as_the_menu_key() {
+    let m = Modes {
+        menus_open: true,
+        ..Modes::default()
+    };
+    let rm = |k: &KeyPress| route(&m, k, &menu_binds(), &[]).route;
+    assert_eq!(rm(&press(KEY_F10, MOD_SHIFT)), KeyRoute::Menu(KEY_Menu));
+    assert_eq!(rm(&press(KEY_F10, 0)), KeyRoute::Menu(KEY_F10));
+}
+
+#[test]
 fn a_letter_under_ctrl_or_super_is_no_access_key() {
     let m = Modes {
         menus_open: true,

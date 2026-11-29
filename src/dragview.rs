@@ -350,6 +350,14 @@ impl State {
         }
         if button == BTN_RIGHT
             && let Some(row) = row
+        {
+            let p = self.pointer_location();
+            if self.open_recent_file_menu(depth, row, (p.x as i32, p.y as i32)) {
+                return;
+            }
+        }
+        if button == BTN_RIGHT
+            && let Some(row) = row
             && let Some(MenuKind::Programs(apps)) = self.menus.get(depth).map(|m| &m.kind)
             && let Some(app) = apps
                 .get(row)

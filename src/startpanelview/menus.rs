@@ -11,7 +11,7 @@ use crate::dragview::DropOp;
 use crate::lockview::Origin;
 use crate::menuview::{MenuKind, RECENT_LEAST, Skin};
 use crate::raster::Rect;
-use crate::startmenu::{JumpFileRow, MenuItem, StartRow, place_popup};
+use crate::startmenu::{JumpFileRow, MenuItem, RecentFileRow, StartRow, place_popup};
 use reprisekit::controls::endsession::Goal;
 
 /// Where a flyout `size` from the panel's row `row` stands, its top at `y`: right of the row
@@ -409,6 +409,17 @@ impl State {
                 let e = entry(self, a);
                 self.jump_file_row(*r, a, path, e, *list);
             }
+            StartRow::RecentFile(r, path) => match r {
+                RecentFileRow::Open => {
+                    self.close_start_panel();
+                    self.open_recent_with(None, path);
+                }
+                RecentFileRow::OpenLocation => {
+                    self.close_start_panel();
+                    self.open_file_location(path);
+                }
+                RecentFileRow::Remove => self.remove_recent(path.clone()),
+            },
             StartRow::OpenFileLocation(a) => {
                 let file = entry(self, a).and_then(|e| reprisefs::apps::find_file(&e.id));
                 self.close_start_panel();
