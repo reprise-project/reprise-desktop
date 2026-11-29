@@ -571,6 +571,39 @@ mod tests {
         fits_its_room(Interface::Glass, 201, 201);
     }
 
+    /// The Appearance sample's message box leaves the Active Window's "Window Text" whole in
+    /// every look, at 100% and 200% text and scale 1 and 2: every fully inked pixel of the label
+    /// drawn alone is in the sample.
+    #[test]
+    fn the_samples_message_box_leaves_the_window_text_whole() {
+        let mark = crate::theme::Color::rgb(255, 0, 255);
+        let marked = |c: &Canvas| c.pixels.iter().filter(|&&p| p == mark.argb()).count();
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for pct in [100, 200] {
+                for s in [1, 2] {
+                    let mut theme = theme_for(i).with_text_size(pct);
+                    theme.colors.window_text = mark;
+                    let scaled = theme.scaled(s);
+                    let (px, text) = (scaled.fonts.size_px, TextRenderer::load(&scaled.fonts));
+                    let mut alone = Canvas::new(400 * s as u32, 60 * s as u32);
+                    let r = Rect::new(0, 0, 400 * s, 60 * s);
+                    text.draw(
+                        &mut alone,
+                        r,
+                        "Window Text",
+                        true,
+                        mark,
+                        crate::text::Align::Left,
+                        px,
+                    );
+                    assert!(marked(&alone) > 0, "{i:?} {pct}% @{s}: the label inks");
+                    let c = draw_sample(false, &theme, s, &text, None);
+                    assert_eq!(marked(&c), marked(&alone), "{i:?} {pct}% @{s}");
+                }
+            }
+        }
+    }
+
     /// At 100% text the Appearance sample's message box under Blue and Glass is wide enough for
     /// its title and keeps its text inside the frame, at scale 1 and 2.
     #[test]
