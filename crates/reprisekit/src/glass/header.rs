@@ -10,10 +10,9 @@ use crate::theme::Color;
 
 pub const LIST_LINE: Color = Color::rgb(0x7F, 0x84, 0x8E);
 
-/// The title's box inside an item: the rows the title is centred on, 5
-/// under the top and 5 over the bottom, so its capitals start on row 8
-/// and it stands on row 15.
-const TITLE: Insets = Insets::new(0, 5, 0, 5);
+/// The title's box inside an item: the 16 rows the title is centred on,
+/// 4 under the top and 4 over the bottom, which hold a 12 px line whole.
+const TITLE: Insets = Insets::new(0, 4, 0, 4);
 
 /// An item's width: two left columns, one middle column that stretches,
 /// three right columns. Every header part is the header's 24 rows.
@@ -356,9 +355,9 @@ mod tests {
 
     #[test]
     fn a_glass_header_title_sits_on_the_item_s_middle_rows() {
-        assert_eq!(item(Interaction::Idle, false).1, Rect::new(0, 5, 64, 14));
-        assert_eq!(item(Interaction::Pressed, false).1, Rect::new(1, 6, 64, 14));
-        assert_eq!(item(Interaction::Idle, true).1, Rect::new(0, 5, 64, 14));
+        assert_eq!(item(Interaction::Idle, false).1, Rect::new(0, 4, 64, 16));
+        assert_eq!(item(Interaction::Pressed, false).1, Rect::new(1, 5, 64, 16));
+        assert_eq!(item(Interaction::Idle, true).1, Rect::new(0, 4, 64, 16));
     }
 
     #[test]
@@ -458,6 +457,67 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(ink(&sorted), ink(&plain), "the title keeps its place");
+    }
+
+    /// The column titles drawn in `font` at each text size, at scale 2 by the paint and by the
+    /// canvas: `(text size, scale, by the canvas, title, ink rows cut)` for each title cut above
+    /// or below its box.
+    fn header_cuts(font: &FontConfig) -> Vec<(u32, i32, bool, String, u32)> {
+        let theme = theme_for(Interface::Glass);
+        let text = TextRenderer::load(font);
+        let lv: ListView = ListView {
+            columns: ["Name", "Date modified", "Type", "Size"]
+                .map(|t| Column::new(t, 110))
+                .to_vec(),
+            frame: false,
+            ..ListView::default()
+        };
+        let mut cut = Vec::new();
+        for pct in [100, 125, 150, 175, 200] {
+            let px = crate::theme::text_px(theme.fonts.size_px, pct);
+            let u = crate::theme::TextUnits::new(px, theme.fonts.size_px);
+            let cm = theme.look.controls_at_100().grown(u);
+            let r = Rect::new(0, 0, 4 * u.len(110), cm.list_header + 20);
+            let lay = listview::layout(&lv, r, &cm);
+            for (s, by_canvas) in [(1, false), (2, false), (2, true)] {
+                let (ps, scale) = if by_canvas { (1, s) } else { (s, 1) };
+                let th = theme.scaled(ps);
+                let p = Paint {
+                    text: u,
+                    ..th.paint()
+                };
+                let (w, h) = ((r.width * ps) as u32, (r.height * ps) as u32);
+                let mut c = Canvas::with_scale(w, h, scale);
+                let ((), cuts) = crate::pins::clipped_ink(|| {
+                    listview::draw(&mut c, &text, &p, &lv, &lay, None, px * ps as u32)
+                });
+                cut.extend(
+                    cuts.into_iter()
+                        .filter(|c| c.rows > 0)
+                        .map(|c| (pct, s, by_canvas, c.text, c.rows)),
+                );
+            }
+        }
+        cut
+    }
+
+    #[test]
+    fn a_glass_header_keeps_its_titles_descenders() {
+        crate::pins::fonts();
+        let mut cut = Vec::new();
+        for (what, font) in [
+            ("the UI font", FontConfig::default()),
+            ("Glass's font", crate::glass::text_font()),
+        ] {
+            cut.extend(header_cuts(&font).into_iter().map(|c| (what, "", c)));
+            let without = crate::pins::without_tahoma(|| header_cuts(&font));
+            cut.extend(without.into_iter().map(|c| (what, "without Tahoma", c)));
+        }
+        assert_eq!(
+            cut,
+            Vec::new(),
+            "(font, (text size, scale, by the canvas, title, ink rows cut))"
+        );
     }
 
     #[test]

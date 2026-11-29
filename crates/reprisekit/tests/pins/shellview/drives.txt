@@ -9,4 +9,4 @@ Blue Details 2 251de2602b604765
 Glass Tiles 1 b0ea0ffd74060843
 Glass Tiles 2 26a2cc597e3ba07b
 Glass Details 1 7de134098d44b058
-Glass Details 2 f04e50c07b6e13ad
+Glass Details 2 cdcde6730079cee1
