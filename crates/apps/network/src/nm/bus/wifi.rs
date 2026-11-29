@@ -274,12 +274,20 @@ pub(super) async fn new_profile_owner(conn: &Connection) -> Option<String> {
 
 /// The saved profile a join of `ssid` on radio `device` activates ([`client_profile`]).
 pub(super) async fn connection_for(conn: &Connection, device: &str, ssid: &Ssid) -> Option<String> {
+    client_profile(&saved(conn).await, &radio_of(conn, device).await, ssid)
+}
+
+/// Every saved profile for a client join of `ssid` on radio `device`.
+pub(super) async fn connections_for(conn: &Connection, device: &str, ssid: &Ssid) -> Vec<String> {
+    client_profiles(&saved(conn).await, &radio_of(conn, device).await, ssid)
+}
+
+async fn radio_of(conn: &Connection, device: &str) -> Radio {
     let (props, wireless) = futures_util::join!(
         get_all(conn, device, DEVICE_IFACE),
         get_all(conn, device, WIRELESS_IFACE),
     );
-    let radio = Radio::of(&props.unwrap_or_default(), &wireless.unwrap_or_default());
-    client_profile(&saved(conn).await, &radio, ssid)
+    Radio::of(&props.unwrap_or_default(), &wireless.unwrap_or_default())
 }
 
 /// Write a new key into a saved connection; its uuid, and whether the profile leaves the key to

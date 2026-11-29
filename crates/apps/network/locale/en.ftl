@@ -55,6 +55,22 @@ chooser-security-enterprise = Security-enabled wireless network (802.1X)
 chooser-security-wep = This network requires configuration
 chooser-connect = &Connect
 chooser-disconnect = &Disconnect
+chooser-forget = &Forget this network
+chooser-forget-title = Forget Network
+# $name is the network, $profiles how many saved profiles it has, $shared "yes" when every user of the computer shares one.
+chooser-forget-ask =
+    { $shared ->
+        [yes]
+            { $profiles ->
+                [one] Forget { $name }? Its saved key and settings are deleted for every user of this computer.
+               *[other] Forget { $name }? Its { $profiles } saved profiles, with their keys and settings, are deleted for every user of this computer.
+            }
+       *[no]
+            { $profiles ->
+                [one] Forget { $name }? Its saved key and settings are deleted.
+               *[other] Forget { $name }? Its { $profiles } saved profiles, with their keys and settings, are deleted.
+            }
+    }
 chooser-tasks = Network Tasks
 chooser-refresh = Refresh network list
 chooser-set-up = Set up a wireless network for a home or small office

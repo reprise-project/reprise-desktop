@@ -4,7 +4,8 @@ use super::call::{Failure, activate, call_auth, clean, opath, proxy};
 use super::follow::{Joining, follow};
 use super::snapshot::{get_all, object, saved};
 use super::wifi::{
-    ap_key_mgmt, connection_for, new_profile_owner, new_uuid, rekey, uuid_of, wifi_settings,
+    ap_key_mgmt, connection_for, connections_for, new_profile_owner, new_uuid, rekey, uuid_of,
+    wifi_settings,
 };
 use super::*;
 use reprisekit::tr;
@@ -215,6 +216,11 @@ async fn needs_no_agent(
         Ok(s) => Ok(Some(s)),
         Err(_) => Ok(None),
     }
+}
+
+async fn delete(conn: &Connection, conn_path: &str) -> Result<(), Failure> {
+    let p = proxy(conn, conn_path, CONNECTION_IFACE).await?;
+    call_auth::<_, ()>(&p, "Delete", &()).await.map(|_| ())
 }
 
 async fn settings_of(
@@ -455,9 +461,12 @@ pub(super) async fn act(conn: &Connection, cmd: &Cmd) -> Result<(), Failure> {
             let current = settings_of(conn, conn_path).await?;
             update(conn, conn_path, renamed(current, name)).await
         }
-        Cmd::DeleteVpn(conn_path) => {
-            let p = proxy(conn, conn_path, CONNECTION_IFACE).await?;
-            call_auth::<_, ()>(&p, "Delete", &()).await.map(|_| ())
+        Cmd::DeleteVpn(conn_path) => delete(conn, conn_path).await,
+        Cmd::Forget { device, ssid } => {
+            for conn_path in connections_for(conn, device, ssid).await {
+                delete(conn, &conn_path).await?;
+            }
+            Ok(())
         }
         Cmd::Import { path, kinds } => {
             let mut last = Err(tr!("nm-no-vpn-plugin").into());
