@@ -246,6 +246,8 @@ impl Unlock {
         ]);
         let mut form = Form::new(items);
         form.focus_id("passphrase");
+        let band_y = BTN_Y + dy - form::BAND_ABOVE;
+        form.band = Some(Rect::new(0, band_y, CLIENT.0, CLIENT.1 + dy - band_y));
         Unlock {
             volume,
             words,
@@ -536,6 +538,95 @@ mod tests {
         crate::iconjobs::decode_now(&mut ctx.icons);
         assert!(d.land_icon(&mut ctx));
         assert_eq!(icon_mid(&d), None, "no icon");
+    }
+
+    /// Under Glass the box, drawn as its window draws it, holds OK and Cancel on a band under a
+    /// rule, its fields and status line on the window colour above, at 100% and 200% text;
+    /// Classic and Blue keep one face. The confirm box's band moves down with it.
+    #[test]
+    fn under_glass_the_buttons_sit_on_a_band() {
+        use reprisekit::glass::{Mode, Settings};
+        use reprisekit::interface::Interface;
+        use reprisekit::interfaces::{theme_for, theme_with};
+        let dark = Settings {
+            mode: Mode::Dark,
+            ..Settings::default()
+        };
+        let themes = [
+            ("glass", theme_for(Interface::Glass)),
+            (
+                "glass dark",
+                theme_with(Interface::Glass, Default::default(), false, &dark),
+            ),
+            ("classic", theme_for(Interface::Classic)),
+            ("blue", theme_for(Interface::Blue)),
+        ];
+        let confirm = Words {
+            confirm: Some(Confirm {
+                label: "Confirm:".into(),
+                mismatch: String::new(),
+            }),
+            ..Words::drive("VAULT")
+        };
+        let nowhere = Path::new("/nonexistent");
+        let mut got = Vec::new();
+        for (name, theme) in themes {
+            for (what, words) in [
+                ("drive", Words::drive("VAULT")),
+                ("confirm", confirm.clone()),
+            ] {
+                let dy = if words.confirm.is_some() {
+                    CONFIRM_DY
+                } else {
+                    0
+                };
+                let mut d = Unlock::new("sdc".into(), words, &[message("VAULT")], None);
+                d.fail("The passphrase is not correct.");
+                for pct in [100, 200] {
+                    let mut ctx = ctx_on(nowhere, "none", pct);
+                    ctx.text = std::rc::Rc::new(TextRenderer::load(&theme.fonts));
+                    ctx.theme = theme.clone();
+                    let u = ctx.form_units();
+                    let (w, h) = (u.len(CLIENT.0), u.len(CLIENT.1 + dy));
+                    let rule = u.len(BTN_Y + dy - form::BAND_ABOVE);
+                    let status = u.rect(Rect::new(LABEL_X, STATUS_Y + dy, MSG_W, LINE_H));
+                    assert!(
+                        status.bottom() <= rule,
+                        "{name} {what} {pct}%: status over the rule"
+                    );
+                    assert!(
+                        rule < u.len(BTN_Y + dy),
+                        "{name} {what} {pct}%: rule over OK"
+                    );
+                    for s in [1, 2] {
+                        let tag = format!("{name} {what} {pct}% {s}");
+                        let mut c = Canvas::with_scale(w as u32, h as u32, s);
+                        ctx.at_scale(s, |ctx| d.draw(&mut c, ctx));
+                        got.push((tag.clone(), reprisekit::pins::hash(&c)));
+                        let cs = &theme.colors;
+                        let at = |y: i32| c.pixels[(y * w * s + 2 * s) as usize];
+                        let rule = rule * s;
+                        assert_eq!(at(rule + s), cs.button_face.argb(), "{tag}: the band");
+                        assert_eq!(at(h * s - 1), cs.button_face.argb(), "{tag}: its foot");
+                        match theme.look.style().and_then(|st| st.dialog_band) {
+                            Some(ink) => {
+                                assert_eq!(at(rule - 1), cs.window.argb(), "{tag}: the content");
+                                assert_eq!(at(0), cs.window.argb(), "{tag}: from the top");
+                                assert_eq!(at(rule), ink.argb(), "{tag}: the rule");
+                            }
+                            None => {
+                                assert!(!name.starts_with("glass"), "{tag} has a band");
+                                for y in [0, rule - 1, rule] {
+                                    assert_eq!(at(y), cs.button_face.argb(), "{tag}: one face");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let file = reprisekit::crate_dir!().join("tests/pins/unlock_band.txt");
+        reprisekit::pins::check_file(&file, &got);
     }
 
     #[test]

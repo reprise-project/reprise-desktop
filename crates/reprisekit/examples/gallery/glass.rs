@@ -1178,29 +1178,30 @@ fn render_glass_opaque_max() -> Canvas {
     c
 }
 
-/// Glass's dialogs at scale `n`, light over dark, 950x780: an interior wizard page and a
-/// Yes/No/Cancel box, each with its buttons on the band under the content, and a tile list with
-/// its second row selected in the item box.
+/// Glass's dialogs at scale `n`, light over dark, 1290x780: an interior wizard page, a
+/// Yes/No/Cancel box and the folder picker, each with its buttons on the band under the content,
+/// and a tile list with its second row selected in the item box.
 pub fn render_glass_dialogs(n: i32) -> Canvas {
     use reprisekit::controls::tilelist::{self, Entry, TILE_H, Tile, TileList};
-    use reprisekit::controls::{form, msgbox, wizard};
+    use reprisekit::controls::treeview::{self, Node, TreeView};
+    use reprisekit::controls::{browsefolder, form, msgbox, wizard};
     use reprisekit::glass::{Mode, Settings};
     use reprisekit::look::Paint;
     let text = TextRenderer::load(&FontConfig::default());
     let row_h = 390;
-    let mut all = Canvas::with_scale(950, 2 * row_h as u32, n);
+    let mut all = Canvas::with_scale(1290, 2 * row_h as u32, n);
     for (k, mode) in [Mode::Light, Mode::Dark].into_iter().enumerate() {
         let g = Settings {
             mode,
             ..Settings::default()
         };
-        let theme = cued(interfaces::theme_with(
+        let base = cued(interfaces::theme_with(
             Interface::Glass,
             reprisekit::blue::Variant::default(),
             false,
             &g,
-        ))
-        .scaled(n);
+        ));
+        let theme = base.scaled(n);
         let (p, px, cs) = (
             Paint {
                 s: 1,
@@ -1210,7 +1211,7 @@ pub fn render_glass_dialogs(n: i32) -> Canvas {
             &theme.colors,
         );
         let y0 = k as i32 * row_h;
-        all.fill_rect(Rect::new(0, y0, 950, row_h), cs.background);
+        all.fill_rect(Rect::new(0, y0, 1290, row_h), cs.background);
 
         let wiz = wizard::Wizard::new(
             wizard::Style::Interior {
@@ -1272,6 +1273,25 @@ pub fn render_glass_dialogs(n: i32) -> Canvas {
             tilelist::draw_tile(c, &text, &p, rr, &tile, sel, px, lay.text);
         });
         all.blit_canvas(520, y0 + 140, &c);
+
+        let mut desk = Node::new("Desktop", true);
+        desk.expanded = true;
+        desk.children = vec![Node::new("Documents", true), Node::new("Stuff", false)];
+        let mut tv = TreeView::new(vec![desk], treeview::Style::Picker);
+        tv.selected = Some(vec![0, 1]);
+        let mut bf = browsefolder::BrowseFolder::new(
+            "Pick the folder to extract to.".into(),
+            "Extract".into(),
+            tv,
+        );
+        // As a program draws it: text at the 100% px on a canvas at scale `n`.
+        let (cm, bpx) = (base.controls(), base.fonts.size_px);
+        let (bw, bh) = browsefolder::client(&cm);
+        bf.set_size((bw, bh), &text, bpx, &cm);
+        let lay = bf.layout(&text, bpx, &cm);
+        let mut c = Canvas::with_scale(bw as u32, bh as u32, n);
+        bf.draw(&mut c, &text, &p, &lay, bpx);
+        all.blit_canvas(960, y0 + 10, &c);
     }
     all
 }

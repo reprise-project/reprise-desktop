@@ -4,15 +4,16 @@
 //! A button takes focus on press and acts on release over it. A folder made by
 //! Make New Folder opens in the tree's rename box; the default ring follows a
 //! focused button, but Make New Folder takes it only from a pointer press.
+//! Under a look with a button band the buttons sit on it ([`form::BAND_ABOVE`] over them).
 
 use crate::access::{self, Tree};
 use crate::classic::widgets::BarHit;
-use crate::controls::form;
 use crate::controls::metrics::ControlMetrics;
 use crate::controls::treeview::{self, Path, TreeView};
+use crate::controls::{fit, form};
 use crate::cues::Cues;
 use crate::look::Paint;
-use crate::look::widgets::{draw_button, draw_size_grip};
+use crate::look::widgets::{draw_button, draw_dialog_band, draw_size_grip, item};
 use crate::pointer::Pointer;
 use crate::raster::{Canvas, Rect};
 use crate::text::{self, Align, TextRenderer};
@@ -31,8 +32,13 @@ pub fn client(cm: &ControlMetrics) -> (i32, i32) {
 pub fn min(cm: &ControlMetrics) -> (i32, i32) {
     cm.text.size(MIN)
 }
-pub fn hint() -> String {
-    tr!("browsefolder-hint")
+/// The line under the tree, naming what `p`'s look draws on a folder with folders inside.
+pub fn hint(p: &Paint) -> String {
+    let expander = match item::has_expanders(p) {
+        true => "arrow",
+        false => "box",
+    };
+    tr!("browsefolder-hint", expander = expander)
 }
 pub fn new_folder_label() -> String {
     tr!("browsefolder-new-folder-label")
@@ -239,13 +245,24 @@ impl BrowseFolder {
         let mut lay = Layout {
             prompt: grow(PROMPT, dw, 0),
             tree: treeview::layout(&self.tree, text, px, grow(TREE, dw, dh), cm),
-            hint: shift(grow(HINT_RECT, dw, 0), 0, dh),
+            hint: {
+                let r = grow(HINT_RECT, dw, 0);
+                Rect::new(r.x, r.y + dh, r.width, r.height)
+            },
             new_folder: shift(NEW_FOLDER, 0, dh),
             accept: shift(ACCEPT, dw, dh),
             cancel: shift(CANCEL, dw, dh),
             grip: Rect::new(self.size.0 - GRIP, self.size.1 - GRIP, GRIP, GRIP),
             edit: None,
         };
+        // Make New Folder widens to its label as a form's push button does (controls::fit), up
+        // to the gap before the accept button.
+        let label = text::split_mnemonic(&new_folder_label()).0;
+        let need = text.ink_width(&label, false, px) + 2 * u.len(fit::BUTTON_PAD);
+        let room = lay.accept.x - u.len(fit::GAP) - lay.new_folder.x;
+        if need > lay.new_folder.width {
+            lay.new_folder.width = need.min(room);
+        }
         lay.edit = self.tree.edit_bounds(&lay.tree, text, px);
         lay
     }
@@ -544,13 +561,16 @@ impl BrowseFolder {
 
     pub fn draw(&self, c: &mut Canvas, text: &TextRenderer, p: &Paint, lay: &Layout, px: u32) {
         let cs = p.cs;
-        let s = c.scale();
+        let s = p.s;
         c.fill_rect(c.bounds(), cs.button_face);
+        let band_y = (lay.accept.y - p.text.len(form::BAND_ABOVE)) * s;
+        let client = c.bounds();
+        let content = draw_dialog_band(c, p, client, band_y);
         let line_h = p.text.len(LINE_H);
         draw_lines(c, text, cs, lay.prompt, &self.prompt, line_h, px, s);
-        treeview::draw(c, text, &Paint { s, ..*p }, &self.tree, &lay.tree, None, px);
-        draw_lines(c, text, cs, lay.hint, &hint(), line_h, px, s);
-        draw_size_grip(c, &Paint { s, ..*p }, lay.grip.scaled(s));
+        treeview::draw(c, text, &content, &self.tree, &lay.tree, None, px);
+        draw_lines(c, text, cs, lay.hint, &hint(p), line_h, px, s);
+        draw_size_grip(c, p, lay.grip.scaled(s));
         let ring = |f: Focus| match self.focus {
             Focus::Tree | Focus::NewFolder => f == self.default,
             focus => f == focus,
@@ -569,7 +589,7 @@ impl BrowseFolder {
             draw_button(
                 c,
                 text,
-                &Paint { s, ..*p },
+                p,
                 r.scaled(s),
                 &self.cues.label(label),
                 ring(f),
@@ -581,7 +601,14 @@ impl BrowseFolder {
         }
     }
 
-    pub fn access(&self, tree: &mut Tree, text: &TextRenderer, px: u32, cm: &ControlMetrics) {
+    pub fn access(
+        &self,
+        tree: &mut Tree,
+        text: &TextRenderer,
+        p: &Paint,
+        px: u32,
+        cm: &ControlMetrics,
+    ) {
         let root = access::ROOT;
         let lay = self.layout(text, px, cm);
         tree.push(
@@ -610,7 +637,7 @@ impl BrowseFolder {
             "cancel",
             access::button(lay.cancel, &tr!("cancel"), true, false),
         );
-        tree.push(root, "hint", access::label(lay.hint, &hint(), true));
+        tree.push(root, "hint", access::label(lay.hint, &hint(p), true));
         tree.set_focus(match self.focus {
             Focus::Tree => tv,
             Focus::NewFolder => new_folder,
@@ -1413,6 +1440,105 @@ mod tests {
             !inked(51, 60),
             "nothing between the third line and the tree"
         );
+    }
+
+    /// Under Glass the buttons sit on a band under a rule, the prompt, tree and hint on the
+    /// window colour above, at 100% and 200% text, and the hint says to click a folder; Classic
+    /// and Blue keep one face and the plus signs.
+    #[test]
+    fn under_glass_the_buttons_sit_on_a_band_and_the_hint_says_click_a_folder() {
+        use crate::glass::{Mode, Settings};
+        use crate::interface::Interface;
+        use crate::interfaces::{theme_for, theme_with};
+        let dark = Settings {
+            mode: Mode::Dark,
+            ..Settings::default()
+        };
+        let themes = [
+            ("glass", theme_for(Interface::Glass)),
+            (
+                "glass dark",
+                theme_with(Interface::Glass, Default::default(), false, &dark),
+            ),
+            ("classic", theme_for(Interface::Classic)),
+            ("blue", theme_for(Interface::Blue)),
+        ];
+        let mut got = Vec::new();
+        for (name, theme) in themes {
+            let glass = name.starts_with("glass");
+            let want = match glass {
+                true => "Click a folder to see the folders inside.",
+                false => "Click a plus sign to see the folders inside.",
+            };
+            assert_eq!(hint(&theme.paint()), want, "{name}");
+            for pct in [100, 200] {
+                // As a program draws it: text at the 100% scale's px on a canvas at scale `s`.
+                let theme = theme.with_text_size(pct);
+                let (t, px) = (TextRenderer::load(&theme.fonts), theme.fonts.size_px);
+                let cm = theme.controls();
+                let (w, h) = client(&cm);
+                for s in [1, 2] {
+                    let tag = format!("{name} {pct}% {s}");
+                    let mut d = sample();
+                    d.set_size((w, h), &t, px, &cm);
+                    let lay = d.layout(&t, px, &cm);
+                    let mut c = Canvas::with_scale(w as u32, h as u32, s);
+                    let scaled = theme.scaled(s);
+                    let p = Paint {
+                        s: 1,
+                        ..scaled.paint()
+                    };
+                    d.draw(&mut c, &t, &p, &lay, px);
+                    got.push((tag.clone(), crate::pins::hash(&c)));
+                    let cs = &theme.colors;
+                    let rule = lay.accept.y - cm.text.len(form::BAND_ABOVE);
+                    assert!(lay.hint.bottom() <= rule, "{tag}: the hint over the rule");
+                    let rule = rule * s;
+                    let at = |y: i32| c.pixels[(y * w * s + 2 * s) as usize];
+                    assert_eq!(at(rule + s), cs.button_face.argb(), "{tag}: the band");
+                    match theme.look.style().and_then(|st| st.dialog_band) {
+                        Some(ink) => {
+                            assert_eq!(at(rule - 1), cs.window.argb(), "{tag}: the content");
+                            assert_eq!(at(0), cs.window.argb(), "{tag}: from the top");
+                            assert_eq!(at(rule), ink.argb(), "{tag}: the rule");
+                        }
+                        None => {
+                            assert!(!glass, "{tag} has a band");
+                            for y in [0, rule - 1, rule] {
+                                assert_eq!(at(y), cs.button_face.argb(), "{tag}: one face");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        crate::pins::check("controls/browsefolder_band", &got);
+    }
+
+    /// Make New Folder is as wide as its label needs in every look and text size, and stops
+    /// short of the accept button.
+    #[test]
+    fn make_new_folder_holds_its_label_short_of_the_accept_button() {
+        use crate::interface::Interface;
+        use crate::interfaces::theme_for;
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for pct in [100, 150, 200] {
+                let theme = theme_for(i).with_text_size(pct);
+                let (t, px) = (TextRenderer::load(&theme.fonts), theme.fonts.size_px);
+                let cm = theme.controls();
+                let mut d = sample();
+                d.set_size(client(&cm), &t, px, &cm);
+                let lay = d.layout(&t, px, &cm);
+                let label = text::split_mnemonic(&new_folder_label()).0;
+                let need = t.ink_width(&label, false, px) + 2 * cm.text.len(fit::BUTTON_PAD);
+                let tag = format!("{i:?} {pct}%");
+                assert!(lay.new_folder.width >= need, "{tag}: {lay:?} for {need}");
+                assert!(
+                    lay.new_folder.right() + cm.text.len(fit::GAP) <= lay.accept.x,
+                    "{tag}: short of the accept button"
+                );
+            }
+        }
     }
 
     #[test]

@@ -360,7 +360,11 @@ breadcrumb-refresh = Refresh
 calendar-settings = Date and Time settings...
 
 ## browsefolder
-browsefolder-hint = Click a plus sign to see the folders inside.
+# $expander is what the tree draws on a folder with folders inside: box (a plus sign) or arrow
+browsefolder-hint = { $expander ->
+        [arrow] Click a folder to see the folders inside.
+       *[box] Click a plus sign to see the folders inside.
+    }
 browsefolder-new-folder-label = &Make New Folder
 
 ## fingerprints
