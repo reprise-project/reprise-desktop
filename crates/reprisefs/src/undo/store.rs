@@ -44,7 +44,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use super::{EntryId, FileId, Landed, Undo, UndoStack, Undoable};
+use super::{EntryId, FileId, Landed, Rewrote, Undo, UndoStack, Undoable, ZipFile};
 use crate::trash::Trashed;
 use crate::zipwrite::{Entries, ZipUndo};
 
@@ -54,7 +54,7 @@ const PATIENCE: Duration = Duration::from_millis(200);
 /// How long a put-back or a clear the lock kept out keeps trying.
 const RETRY_FOR: Duration = Duration::from_secs(30);
 
-const MAGIC: &[u8] = b"reprise-undo 5";
+const MAGIC: &[u8] = b"reprise-undo 6";
 
 /// Every [`Undoable`] label, as [`SharedUndo::label`] reads one back from the history's head.
 const LABELS: [&str; 6] = [
@@ -278,12 +278,12 @@ impl SharedUndo {
         }
     }
 
-    /// [`UndoStack::explain`] for the zip `zip`, which a write not on the history (a save into
-    /// it) just left there.
-    pub fn explain(&self, zip: &Path) {
-        self.edit_or_drop("dropped a save into a zip", |s| {
-            s.explain(&[zip.to_path_buf()])
-        })
+    /// [`UndoStack::explain`] for rewrites of zips the history holds no entry for: a save into
+    /// one.
+    pub fn explain(&self, rewrites: &[(PathBuf, Rewrote)]) {
+        if !rewrites.is_empty() {
+            self.edit_or_drop("dropped a rewrite of a zip", |s| s.explain(rewrites))
+        }
     }
 
     /// This history, its retries giving up after `retry_for`.
@@ -437,25 +437,36 @@ impl SharedUndo {
         }
     }
 
-    /// [`UndoStack::put_back`], then `running` lets the next Undo in. Returns None while a
-    /// put-back the lock kept out is retried. The copies of the steps it does not put back go,
-    /// as do those of one given up on.
+    /// [`UndoStack::put_back`], explaining the rewrites of zips its done steps made
+    /// ([`super::Reversed`]), then `running` lets the next Undo in. Returns None while a put-back
+    /// or an explain the lock kept out is retried. The copies of the steps it does not put back
+    /// go, as do those of one given up on.
     pub fn put_back(
         &self,
         undo: Undo,
         running: Running,
         done: usize,
         error: Option<&io::Error>,
+        rewrote: Vec<(PathBuf, Rewrote)>,
     ) -> Option<EntryId> {
-        let copies = undo.copies(done);
-        let Some(left) = undo.leftover(done, error) else {
-            copies.iter().for_each(|c| remove_copy(c));
-            return None;
-        };
+        let mut copies = undo.copies(done);
+        let left = undo.leftover(done, error);
+        if left.is_none() {
+            copies.drain(..).for_each(|c| remove_copy(&c));
+            if rewrote.is_empty() {
+                return None;
+            }
+        }
         let brought = copies.clone();
+        // With nothing to put back the explain is still retried: a Delete below waits on it.
         let restore = move |store: &SharedUndo| {
             let left = left.clone();
-            store.edit_owning(brought.clone(), |s| s.restore(left), |_| Vec::new())
+            let restored = |s: &mut UndoStack| {
+                let id = left.and_then(|left| s.restore(left));
+                s.explain(&rewrote);
+                id
+            };
+            store.edit_owning(brought.clone(), restored, |_| Vec::new())
         };
         match restore(self) {
             Ok(id) => id,
@@ -809,6 +820,11 @@ impl Out {
         self.opt(id.map(|(dev, ino)| format!("{dev}:{ino}")))
     }
 
+    fn zip_file(&mut self, z: ZipFile) {
+        let (secs, nsec) = z.mtime;
+        self.field(format!("{}:{}:{}:{secs}:{nsec}", z.dev, z.ino, z.len).as_bytes());
+    }
+
     fn landed(&mut self, l: Option<Landed>) {
         self.opt(l.map(|l| {
             let ((dev, ino), contents) = (l.id, l.contents);
@@ -865,27 +881,35 @@ impl Out {
                 self.path(p);
                 self.id(*id);
             }
-            Undoable::InZip { zip, wrote } => match wrote {
-                ZipUndo::Added { added, made } => {
-                    self.field(b"inzip");
-                    self.path(zip);
-                    self.num(u8::from(*made));
-                    self.entries(added);
+            Undoable::InZip {
+                zip,
+                rewrote,
+                wrote,
+            } => {
+                self.field(match wrote {
+                    ZipUndo::Added { .. } => b"inzip",
+                    ZipUndo::Deleted(_) => b"outzip",
+                    ZipUndo::Renamed { .. } => b"renzip",
+                });
+                self.path(zip);
+                self.zip_file(rewrote.read);
+                self.zip_file(rewrote.left);
+                match wrote {
+                    ZipUndo::Added { added, made } => {
+                        self.num(u8::from(*made));
+                        self.entries(added);
+                    }
+                    ZipUndo::Deleted(kept) => {
+                        self.field(kept.copy.file_name().unwrap_or_default().as_bytes());
+                        self.zip_file(kept.zip);
+                        self.entries(&kept.entries);
+                    }
+                    ZipUndo::Renamed { from, now } => {
+                        self.path(from);
+                        self.entries(now);
+                    }
                 }
-                ZipUndo::Deleted(kept) => {
-                    self.field(b"outzip");
-                    self.path(zip);
-                    self.field(kept.copy.file_name().unwrap_or_default().as_bytes());
-                    self.id(kept.zip);
-                    self.entries(&kept.entries);
-                }
-                ZipUndo::Renamed { from, now } => {
-                    self.field(b"renzip");
-                    self.path(zip);
-                    self.path(from);
-                    self.entries(now);
-                }
-            },
+            }
             Undoable::Batch(items) => {
                 self.field(b"batch");
                 self.num(items.len());
@@ -947,6 +971,26 @@ impl<'b> In<'_, 'b> {
         }
     }
 
+    fn rewrote(&mut self) -> Option<Rewrote> {
+        Some(Rewrote {
+            read: self.zip_file()?,
+            left: self.zip_file()?,
+        })
+    }
+
+    fn zip_file(&mut self) -> Option<ZipFile> {
+        let fields: Vec<&str> = self.text()?.split(':').collect();
+        let [dev, ino, len, secs, nsec] = fields[..] else {
+            return None;
+        };
+        Some(ZipFile {
+            dev: dev.parse().ok()?,
+            ino: ino.parse().ok()?,
+            len: len.parse().ok()?,
+            mtime: (secs.parse().ok()?, nsec.parse().ok()?),
+        })
+    }
+
     fn entries(&mut self) -> Option<Entries> {
         Some(Entries {
             count: self.num()?,
@@ -1004,6 +1048,7 @@ impl<'b> In<'_, 'b> {
             b"new" => Undoable::New(self.path()?, self.id()?),
             b"inzip" => Undoable::InZip {
                 zip: self.path()?,
+                rewrote: self.rewrote()?,
                 wrote: ZipUndo::Added {
                     made: self.num::<u8>()? == 1,
                     added: self.entries()?,
@@ -1011,14 +1056,16 @@ impl<'b> In<'_, 'b> {
             },
             b"outzip" => Undoable::InZip {
                 zip: self.path()?,
+                rewrote: self.rewrote()?,
                 wrote: ZipUndo::Deleted(crate::zipwrite::Kept {
                     copy: self.copy()?,
-                    zip: self.id()?,
+                    zip: self.zip_file()?,
                     entries: self.entries()?,
                 }),
             },
             b"renzip" => Undoable::InZip {
                 zip: self.path()?,
+                rewrote: self.rewrote()?,
                 wrote: ZipUndo::Renamed {
                     from: self.inner()?,
                     now: self.entries()?,
@@ -1085,7 +1132,7 @@ mod tests {
         assert!(b.take().is_none(), "b waits for a's undo");
         assert!(a.take().is_none(), "so does a second Undo in a");
         assert_eq!(b.label(), Some("Undo Copy"), "the entry below stays");
-        a.put_back(undo, running, 1, None);
+        a.put_back(undo, running, 1, None, Vec::new());
         let (undo, _) = b.take().expect("b's turn");
         assert_eq!(path_of(&undo), Path::new("/x"));
     }
@@ -1097,7 +1144,7 @@ mod tests {
         let (undo, running) = a.take().unwrap();
         b.push(Undoable::New("/newer".into(), None));
         let left = a
-            .put_back(undo, running, 0, None)
+            .put_back(undo, running, 0, None, Vec::new())
             .expect("a cancel keeps it");
         assert_eq!(path_of(&b.take().unwrap().0), Path::new("/newer"));
         let (undo, _) = b.take_entry(left).expect("ids hold across windows");
@@ -1114,7 +1161,7 @@ mod tests {
         new.forget();
         assert_eq!(new.label(), None);
         assert!(new.take().is_none(), "nothing to undo");
-        assert_eq!(old.put_back(undo, running, 0, None), None);
+        assert_eq!(old.put_back(undo, running, 0, None, Vec::new()), None);
         new.push(Undoable::Copied("/z".into(), None));
         assert_eq!(paths(&new.seen().stack), [PathBuf::from("/z")]);
     }
@@ -1125,7 +1172,7 @@ mod tests {
         a.push(Undoable::Copied("/x".into(), None));
         let (undo, running) = a.take().unwrap();
         b.clear();
-        assert_eq!(a.put_back(undo, running, 0, None), None);
+        assert_eq!(a.put_back(undo, running, 0, None, Vec::new()), None);
         assert_eq!(b.label(), None);
     }
 
@@ -1170,6 +1217,15 @@ mod tests {
                 ),
                 Undoable::InZip {
                     zip: odd.clone(),
+                    rewrote: Rewrote {
+                        read: ZipFile {
+                            dev: u64::MAX,
+                            ino: 2,
+                            len: 3,
+                            mtime: (-4, 999_999_999),
+                        },
+                        left: file(6),
+                    },
                     wrote: ZipUndo::Added {
                         added: crate::zipwrite::Entries {
                             roots: vec!["docs/caf\u{e9}.txt".into(), "docs/sub".into()],
@@ -1181,6 +1237,10 @@ mod tests {
                 },
                 Undoable::InZip {
                     zip: odd.clone(),
+                    rewrote: Rewrote {
+                        read: file(2),
+                        left: file(6),
+                    },
                     wrote: ZipUndo::Deleted(crate::zipwrite::Kept {
                         entries: crate::zipwrite::Entries {
                             roots: vec!["docs".into()],
@@ -1188,11 +1248,15 @@ mod tests {
                             digest: 9,
                         },
                         copy: a.kept_dir().unwrap().join(".deleted.0123456789abcdef.zip"),
-                        zip: Some((5, 6)),
+                        zip: file(6),
                     }),
                 },
                 Undoable::InZip {
                     zip: odd.clone(),
+                    rewrote: Rewrote {
+                        read: file(2),
+                        left: file(6),
+                    },
                     wrote: ZipUndo::Renamed {
                         from: "docs/old name".into(),
                         now: crate::zipwrite::Entries {
@@ -1226,7 +1290,7 @@ mod tests {
         let (t, a, _) = two_windows();
         let entry = |files: &str| {
             let fields = [
-                "reprise-undo 5",
+                "reprise-undo 6",
                 "Undo Delete",
                 "0:1",
                 "0",
@@ -1253,7 +1317,7 @@ mod tests {
     fn a_history_nested_or_grown_past_what_reprise_writes_is_unreadable() {
         let (t, a, _) = two_windows();
         let nested = |depth: usize| {
-            let mut fields = ["reprise-undo 5", "Undo New", "0:1", "0", "1", "0", "1", "1"]
+            let mut fields = ["reprise-undo 6", "Undo New", "0:1", "0", "1", "0", "1", "1"]
                 .map(String::from)
                 .to_vec();
             fields.extend((0..depth).flat_map(|_| ["batch".into(), "1".into()]));
@@ -1313,6 +1377,10 @@ mod tests {
             ),
             Undoable::InZip {
                 zip: "/a/z.zip".into(),
+                rewrote: Rewrote {
+                    read: file(2),
+                    left: file(6),
+                },
                 wrote: ZipUndo::Added {
                     added: crate::zipwrite::Entries {
                         roots: vec!["n".into()],
@@ -1324,6 +1392,10 @@ mod tests {
             },
             Undoable::InZip {
                 zip: "/a/z.zip".into(),
+                rewrote: Rewrote {
+                    read: file(2),
+                    left: file(6),
+                },
                 wrote: ZipUndo::Added {
                     added: crate::zipwrite::Entries {
                         roots: vec!["c".into()],
@@ -1335,6 +1407,10 @@ mod tests {
             },
             Undoable::InZip {
                 zip: "/a/z.zip".into(),
+                rewrote: Rewrote {
+                    read: file(2),
+                    left: file(6),
+                },
                 wrote: ZipUndo::Deleted(crate::zipwrite::Kept {
                     entries: crate::zipwrite::Entries {
                         roots: vec!["c".into()],
@@ -1342,11 +1418,15 @@ mod tests {
                         digest: 2,
                     },
                     copy: a.kept_dir().unwrap().join(".deleted.0123456789abcdef.zip"),
-                    zip: None,
+                    zip: file(6),
                 }),
             },
             Undoable::InZip {
                 zip: "/a/z.zip".into(),
+                rewrote: Rewrote {
+                    read: file(2),
+                    left: file(6),
+                },
                 wrote: ZipUndo::Renamed {
                     from: "c".into(),
                     now: crate::zipwrite::Entries {
@@ -1377,7 +1457,7 @@ mod tests {
         a.push(Undoable::Copied("/old".into(), None));
         let (undo, running) = a.take().unwrap();
         let asked = a
-            .put_back(undo, running, 0, None)
+            .put_back(undo, running, 0, None, Vec::new())
             .expect("a cancel keeps it");
         for n in 0..=CAP {
             a.push(Undoable::Copied(format!("/c{n}").into(), None));
@@ -1386,7 +1466,7 @@ mod tests {
 
         std::fs::write(t.path().join("reprise-undo"), b"garbage").unwrap();
         b.push(Undoable::Copied("/new".into(), None));
-        assert_eq!(a.put_back(under_way, running, 0, None), None);
+        assert_eq!(a.put_back(under_way, running, 0, None, Vec::new()), None);
         assert!(
             b.take_entry(asked).is_none(),
             "the old id names no new entry"
@@ -1436,7 +1516,7 @@ mod tests {
         a.push(Undoable::Copied("/x".into(), None));
         let (undo, running) = a.take().unwrap();
         let lock = locked(&t);
-        assert_eq!(a.put_back(undo, running, 0, None), None);
+        assert_eq!(a.put_back(undo, running, 0, None, Vec::new()), None);
         assert!(a.retrying());
         drop(lock);
         assert!(b.take().is_none(), "the retry holds the undo's hold");
@@ -1522,7 +1602,7 @@ mod tests {
         assert_eq!(b.held(), None);
         let (undo, running) = a.take().unwrap();
         assert_eq!((a.held(), b.held()), (Some(Hold::Undo), Some(Hold::Undo)));
-        a.put_back(undo, running, 1, None);
+        a.put_back(undo, running, 1, None, Vec::new());
         assert_eq!(b.held(), None);
     }
 
@@ -1614,7 +1694,18 @@ mod tests {
         assert_eq!(a.label(), None, "the clear landed");
     }
 
-    /// A Delete in the zip `zip` of `a.txt`, its copy `n` made in `undo`'s folder.
+    /// The `n`th file of a chain of rewrites of a zip.
+    fn file(n: u64) -> ZipFile {
+        ZipFile {
+            dev: 1,
+            ino: n,
+            len: 7,
+            mtime: (1_700_000_000, 5),
+        }
+    }
+
+    /// A Delete in the zip `zip` of `a.txt`, its copy `n` made in `undo`'s folder, the `n`th of a
+    /// chain of rewrites of that zip.
     fn deleted_in(undo: &SharedUndo, zip: &Path, n: u8) -> (Undoable, PathBuf) {
         let dir = undo.kept_dir().unwrap();
         std::fs::create_dir_all(&dir).unwrap();
@@ -1627,10 +1718,14 @@ mod tests {
                 digest: 1,
             },
             copy: copy.clone(),
-            zip: None,
+            zip: file(u64::from(n) + 1),
         };
         let u = Undoable::InZip {
             zip: zip.to_path_buf(),
+            rewrote: Rewrote {
+                read: file(u64::from(n)),
+                left: kept.zip,
+            },
             wrote: ZipUndo::Deleted(kept),
         };
         (u, copy)
@@ -1676,7 +1771,10 @@ mod tests {
             copy.display()
         );
         assert_eq!(error.to_string(), said);
-        assert!(a.put_back(undo, running, 0, Some(&error)).is_some());
+        assert!(
+            a.put_back(undo, running, 0, Some(&error), Vec::new())
+                .is_some()
+        );
         assert_eq!(
             b.label(),
             Some("Undo Delete"),
@@ -1686,7 +1784,7 @@ mod tests {
 
         let (undo, running) = a.take().unwrap();
         b.clear();
-        assert_eq!(a.put_back(undo, running, 0, Some(&error)), None);
+        assert_eq!(a.put_back(undo, running, 0, Some(&error), Vec::new()), None);
         assert!(
             !copy.exists(),
             "an entry a clear left no room for takes its copy with it"
@@ -1743,7 +1841,7 @@ mod tests {
     }
 
     #[test]
-    fn a_write_recorded_in_the_same_zip_explains_its_new_file_to_the_deletes_below() {
+    fn writes_recorded_in_a_zip_move_on_only_the_deletes_there_expecting_the_file_they_read() {
         let (t, a, b) = two_windows();
         let (zip, other) = (t.path().join("a.zip"), t.path().join("b.zip"));
         let zip_of = |s: &SharedUndo| {
@@ -1759,22 +1857,9 @@ mod tests {
                     .collect::<Vec<_>>()
             })
         };
-        let with_id = |u: Undoable| match u {
-            Undoable::InZip {
-                zip,
-                wrote: ZipUndo::Deleted(mut k),
-            } => {
-                k.zip = Some((1, 2));
-                Undoable::InZip {
-                    zip,
-                    wrote: ZipUndo::Deleted(k),
-                }
-            }
-            u => u,
-        };
-        a.push(with_id(deleted_in(&a, &zip, 1).0));
-        a.push(Undoable::InZip {
-            zip: other,
+        let renamed = |zip: &Path, read: ZipFile, left: ZipFile| Undoable::InZip {
+            zip: zip.to_path_buf(),
+            rewrote: Rewrote { read, left },
             wrote: ZipUndo::Renamed {
                 from: "x".into(),
                 now: Entries {
@@ -1783,13 +1868,29 @@ mod tests {
                     digest: 1,
                 },
             },
-        });
+        };
+        a.push(deleted_in(&a, &zip, 1).0);
+        assert_eq!(zip_of(&b), [file(2)]);
+        a.push(renamed(&other, file(2), file(9)));
+        assert_eq!(zip_of(&b), [file(2)], "a write elsewhere moves nothing on");
+        a.push(renamed(&zip, file(7), file(9)));
         assert_eq!(
             zip_of(&b),
-            [Some((1, 2))],
-            "a write elsewhere explains nothing"
+            [file(2)],
+            "a write of another file at the zip's path moves nothing on"
         );
-        a.push(with_id(deleted_in(&a, &zip, 2).0));
-        assert_eq!(zip_of(&b), [None, Some((1, 2))]);
+        a.push(deleted_in(&a, &zip, 2).0);
+        assert_eq!(
+            zip_of(&b),
+            [file(3), file(3)],
+            "a write of its file moves it on"
+        );
+        a.push(renamed(&zip, file(4), file(5)));
+        a.push(renamed(&zip, file(3), file(4)));
+        assert_eq!(
+            zip_of(&b),
+            [file(5), file(5)],
+            "two writes pushed out of their order carry them along"
+        );
     }
 }

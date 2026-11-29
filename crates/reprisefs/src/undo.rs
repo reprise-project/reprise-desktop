@@ -44,10 +44,12 @@ pub enum Undoable {
     /// trashes a file and removes a folder only while it is empty, and refuses a different item
     /// that took the path since.
     New(PathBuf, Option<FileId>),
-    /// A paste, New, Delete or Rename in the zip `zip`. Undoing it rewrites the zip again
-    /// ([`crate::zipwrite::ZipUndo`]), and refuses when anything it would take back changed since.
+    /// A paste, New, Delete or Rename in the zip `zip`, which `rewrote` it. Undoing it rewrites
+    /// the zip again ([`crate::zipwrite::ZipUndo`]), and refuses when anything it would take back
+    /// changed since.
     InZip {
         zip: PathBuf,
+        rewrote: Rewrote,
         wrote: crate::zipwrite::ZipUndo,
     },
     Batch(Vec<Undoable>),
@@ -132,22 +134,22 @@ impl Undoable {
         }
     }
 
-    /// Reverse it; a batch last member first, stopping at the first failure. `bins` are where an
-    /// undone copy or new file goes; the `files/` path of each item their cap erases to make room
-    /// joins `purged`. An item its bin refuses ([`NoBin`]) fails the reversal unless `erase`, which
-    /// removes it for good: a copy with everything in it, a new file alone.
+    /// Reverse it; a batch last member first, stopping at the first failure, adding to `out` what
+    /// it did besides ([`Reversed`]). `bins` are where an undone copy or new file goes. An item its
+    /// bin refuses ([`NoBin`]) fails the reversal unless `erase`, which removes it for good: a copy
+    /// with everything in it, a new file alone.
     pub(crate) fn reverse(
         &self,
         bins: Option<&trash::Bins>,
         erase: bool,
-        purged: &mut Vec<PathBuf>,
+        out: &mut Reversed,
     ) -> io::Result<()> {
         let mut trash_in = |path: &Path, remove: fn(&Path) -> io::Result<()>| {
             let bins =
                 bins.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no trash directory"))?;
             match bins.trash(path) {
                 Ok((_, gone)) => {
-                    purged.extend(gone);
+                    out.purged.extend(gone);
                     Ok(())
                 }
                 Err(e) if NoBin::refuses(&e) && erase => remove(path),
@@ -220,24 +222,26 @@ impl Undoable {
                     trash_in(path, |p| std::fs::remove_file(p))
                 }
             }
-            Undoable::InZip { zip, wrote } => {
+            Undoable::InZip { zip, wrote, .. } => {
                 let m = crate::progress::current().unwrap_or_default();
-                match wrote {
-                    ZipUndo::Added { added, .. } => crate::zipwrite::take_out(zip, added, &m),
-                    ZipUndo::Deleted(kept) => {
-                        return crate::zipwrite::put_back(zip, kept, &m)
-                            .map_err(|e| not_back(zip, kept, &e));
+                let other = |e: crate::zipwrite::Unwritten| io::Error::other(e.why());
+                let rewrote = match wrote {
+                    ZipUndo::Added { added, .. } => {
+                        crate::zipwrite::take_out(zip, added, &m).map_err(other)
                     }
+                    ZipUndo::Deleted(kept) => crate::zipwrite::put_back(zip, kept, &m)
+                        .map_err(|e| not_back(zip, kept, &e)),
                     ZipUndo::Renamed { from, now } => {
-                        crate::zipwrite::rename_back(zip, from, now, &m)
+                        crate::zipwrite::rename_back(zip, from, now, &m).map_err(other)
                     }
-                }
-                .map_err(|e| io::Error::other(e.why()))
+                }?;
+                out.rewrote.push((zip.clone(), rewrote));
+                Ok(())
             }
             Undoable::Batch(items) => items
                 .iter()
                 .rev()
-                .try_for_each(|i| i.reverse(bins, erase, purged)),
+                .try_for_each(|i| i.reverse(bins, erase, out)),
         }
     }
 
@@ -253,25 +257,31 @@ impl Undoable {
         }
     }
 
-    /// Add to `out` the zips it wrote into.
-    fn zips(&self, out: &mut Vec<PathBuf>) {
+    /// Add to `out` its rewrites of zips, a batch's in the order they ran.
+    fn rewrites(&self, out: &mut Vec<(PathBuf, Rewrote)>) {
         match self {
-            Undoable::InZip { zip, .. } => out.push(zip.clone()),
-            Undoable::Batch(items) => items.iter().for_each(|i| i.zips(out)),
+            Undoable::InZip { zip, rewrote, .. } => out.push((zip.clone(), *rewrote)),
+            Undoable::Batch(items) => items.iter().for_each(|i| i.rewrites(out)),
             _ => {}
         }
     }
 
-    /// Forgets the zip each of its Deletes in one of `zips` left, as a write recorded since
-    /// explains another there.
-    fn explained(&mut self, zips: &[PathBuf]) {
+    /// Points each of its Deletes in the zip `at` that expects the file `r` read at the one `r`
+    /// left there, saying whether one moved.
+    fn explained(&mut self, (at, r): (&Path, Rewrote)) -> bool {
         match self {
             Undoable::InZip {
                 zip,
                 wrote: ZipUndo::Deleted(kept),
-            } if zips.contains(zip) => kept.zip = None,
-            Undoable::Batch(items) => items.iter_mut().for_each(|i| i.explained(zips)),
-            _ => {}
+                ..
+            } if zip == at && kept.zip == r.read && kept.zip != r.left => {
+                kept.zip = r.left;
+                true
+            }
+            Undoable::Batch(items) => {
+                (items.iter_mut()).fold(false, |moved, i| i.explained((at, r)) | moved)
+            }
+            _ => false,
         }
     }
 
@@ -315,21 +325,21 @@ impl Undo {
     }
 
     /// Reverses the steps in order up to the first failure ([`Undoable::reverse`]): how many went,
-    /// that failure, and the `files/` paths a bin's cap erased to make room.
+    /// that failure, and what they did besides.
     pub fn reverse(
         &self,
         bins: Option<&trash::Bins>,
         erase: bool,
-    ) -> (usize, Option<io::Error>, Vec<PathBuf>) {
-        let mut purged = Vec::new();
+    ) -> (usize, Option<io::Error>, Reversed) {
+        let mut out = Reversed::default();
         let mut done = 0;
         for step in &self.steps {
-            match step.reverse(bins, erase, &mut purged) {
+            match step.reverse(bins, erase, &mut out) {
                 Ok(()) => done += 1,
-                Err(e) => return (done, Some(e), purged),
+                Err(e) => return (done, Some(e), out),
             }
         }
-        (done, None, purged)
+        (done, None, out)
     }
 
     /// What goes back on the stack once the first `done` steps were reversed and the next one
@@ -471,6 +481,43 @@ impl std::error::Error for NoBin {}
 
 /// An item's (device, inode), told apart from a different item that later takes its path.
 pub type FileId = (u64, u64);
+
+/// A zip file as a write into it read or left it: with its size and modification time, so a
+/// file made later on the inode a removed zip freed is told apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ZipFile {
+    pub dev: u64,
+    pub ino: u64,
+    pub len: u64,
+    /// Seconds and nanoseconds.
+    pub mtime: (i64, i64),
+}
+
+impl ZipFile {
+    pub fn of(m: &std::fs::Metadata) -> Self {
+        ZipFile {
+            dev: m.dev(),
+            ino: m.ino(),
+            len: m.len(),
+            mtime: (m.mtime(), m.mtime_nsec()),
+        }
+    }
+}
+
+/// A rewrite of a zip: the file at its path it read, and the one it left there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rewrote {
+    pub read: ZipFile,
+    pub left: ZipFile,
+}
+
+/// What reversing undo steps did besides: the `files/` path of each item a bin's cap erased to
+/// make room ([`UndoStack::forget_gone`]), and each zip it rewrote ([`UndoStack::explain`]).
+#[derive(Debug, Default)]
+pub struct Reversed {
+    pub purged: Vec<PathBuf>,
+    pub rewrote: Vec<(PathBuf, Rewrote)>,
+}
 
 /// `path`'s own metadata, unless the item is gone or `id` names another item than the one there
 /// now: it was moved, deleted or replaced since, so reversing it would act on the wrong file.
@@ -644,26 +691,46 @@ impl Default for UndoStack {
 }
 
 impl UndoStack {
-    /// Pushes `u`, which explains a new file at the path of each zip it wrote into to the Deletes
-    /// there below it ([`UndoStack::explain`]).
+    /// Pushes `u`, explaining its rewrites of zips to the Deletes there ([`UndoStack::follow`]).
     pub fn push(&mut self, u: Undoable) {
-        let mut zips = Vec::new();
-        u.zips(&mut zips);
-        self.explain(&zips);
         self.pushed += 1;
         let id = EntryId {
             history: self.nonce,
             n: self.pushed,
         };
         self.entries.push((id, u));
+        self.follow();
         self.trim();
     }
 
-    /// Lets the Deletes in each of `zips` put their entries back into whatever file is at its
-    /// path now, as a write recorded since left it there ([`crate::zipwrite::Kept`]).
-    pub fn explain(&mut self, zips: &[PathBuf]) {
-        if !zips.is_empty() {
-            (self.entries.iter_mut()).for_each(|(_, e)| e.explained(zips));
+    /// Lets each Delete in a zip of `rewrites`, rewrites no entry records (a save, an Undo's
+    /// steps), that expects the file one read put its entries back into the file it left, then
+    /// follows the recorded ones from there ([`UndoStack::follow`]).
+    pub fn explain(&mut self, rewrites: &[(PathBuf, Rewrote)]) {
+        for (zip, r) in rewrites {
+            (self.entries.iter_mut()).for_each(|(_, e)| _ = e.explained((zip, *r)));
+        }
+        self.follow();
+    }
+
+    /// Moves each Delete in a zip on along the rewrites its entries record, from the file it
+    /// expects to the file the write that read it left, until none moves: a chain of writes
+    /// carries it along whatever order their entries were pushed in ([`crate::zipwrite::Kept`]).
+    /// A Delete expecting a file no recorded write read, as one put in the zip's place, stays.
+    fn follow(&mut self) {
+        let mut rewrites = Vec::new();
+        (self.entries.iter()).for_each(|(_, e)| e.rewrites(&mut rewrites));
+        // Each pass moves a Delete one write along, and no chain is longer than every write.
+        for _ in 0..=rewrites.len() {
+            let mut moved = false;
+            for (zip, r) in &rewrites {
+                for (_, e) in self.entries.iter_mut() {
+                    moved |= e.explained((zip, *r));
+                }
+            }
+            if !moved {
+                break;
+            }
         }
     }
 
@@ -768,11 +835,8 @@ impl UndoStack {
                 .rposition(|(e, _)| left.below.contains(e))
                 .map_or(0, |i| i + 1),
         };
-        let mut zips = Vec::new();
-        (self.entries[at..].iter()).for_each(|(_, e)| e.zips(&mut zips));
-        let mut item = left.item;
-        item.explained(&zips);
-        self.entries.insert(at, (id, item));
+        self.entries.insert(at, (id, left.item));
+        self.follow();
         self.trim();
         self.entries.iter().any(|(e, _)| *e == id).then_some(id)
     }
@@ -787,9 +851,10 @@ impl UndoStack {
     #[cfg(test)]
     fn undo_in(&mut self, bins: Option<&trash::Bins>, erase: bool) -> Option<io::Result<()>> {
         let undo = self.take()?;
-        let (done, error, purged) = undo.reverse(bins, erase);
+        let (done, error, reversed) = undo.reverse(bins, erase);
         self.put_back(undo, done, error.as_ref());
-        self.forget_gone(&purged);
+        self.forget_gone(&reversed.purged);
+        self.explain(&reversed.rewrote);
         Some(error.map_or(Ok(()), Err))
     }
 

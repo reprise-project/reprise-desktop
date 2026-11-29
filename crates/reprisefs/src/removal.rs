@@ -56,10 +56,8 @@ pub enum Removed {
     Restored(PathBuf),
     /// That many entries went.
     Emptied(usize),
-    /// An undo step reversed, with the `files/` paths of what was erased to make room in a bin.
-    Undone {
-        purged: Vec<PathBuf>,
-    },
+    /// An undo step reversed, and what it did besides.
+    Undone(crate::undo::Reversed),
 }
 
 #[derive(Debug)]
@@ -154,9 +152,9 @@ impl Removal {
             }
             Removal::Empty(root) => trash::empty_with(root, Some(m)).map(Removed::Emptied),
             Removal::Undo { step, erase } => {
-                let mut purged = Vec::new();
-                step.reverse(bins, *erase, &mut purged)
-                    .map(|()| Removed::Undone { purged })
+                let mut out = crate::undo::Reversed::default();
+                step.reverse(bins, *erase, &mut out)
+                    .map(|()| Removed::Undone(out))
             }
         }
     }
