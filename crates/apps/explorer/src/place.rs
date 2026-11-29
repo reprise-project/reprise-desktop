@@ -384,7 +384,8 @@ pub struct Listed {
     /// Why the place could not be read.
     pub error: Option<Unread>,
     /// The place is a compressed folder of a zip that files dropped, pasted or made in it go
-    /// into: a zip of the user's that takes writes ([`reprisefs::zipwrite::takes_writes`]).
+    /// into: a zip of the user's that takes writes ([`reprisefs::zipwrite::takes_writes`]) and
+    /// holds no encrypted entry.
     pub zip_writes: bool,
     /// Where a compressed folder's Extract copies entries to: the folder holding the archive, or
     /// for one opened out of another the folder holding that one, when it takes writes.
@@ -782,7 +783,8 @@ pub fn archive_listing(
                 .collect(),
             zip_writes: std::fs::symlink_metadata(file)
                 .is_ok_and(|m| reprisefs::zipwrite::takes_writes(&m))
-                && reprisefs::zipwrite::is_zip(file),
+                && reprisefs::zipwrite::is_zip(file)
+                && !reprisefs::archive::zip_encrypted(file),
             extract_to: reprisefs::archivecopy::dialog_folder(file)
                 .filter(|d| reprisefs::ops::can_write(d)),
             ..empty_listed()
