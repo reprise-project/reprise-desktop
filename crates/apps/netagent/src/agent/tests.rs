@@ -9,7 +9,7 @@ use zbus::{OwnedObjectPath, OwnedVariant, Variant};
 
 use super::*;
 use crate::fakesecrets::{self, State, Stored};
-use crate::need::Secret;
+use crate::need::{Asked, Secret};
 use crate::remember::Row;
 
 const AGENT_IFACE: &str = "org.freedesktop.NetworkManager.SecretAgent";
@@ -832,12 +832,12 @@ fn a_user_started_request_in_front_gets_the_key_typed_in_the_box() {
         panic!("the request reaches the box");
     };
     assert_eq!(ask.network, "Home");
-    assert_eq!(ask.secret, Secret::Psk);
+    assert_eq!(ask.asked, Asked::One(Secret::Psk));
     assert_eq!(ask.key.path, CONNECTION);
     assert_eq!(ask.key.setting, WIFI);
     assert!(!ask.again);
-    done.try_send(Answer::Secret {
-        value: Zeroizing::new("hunter22".into()),
+    done.try_send(Answer::Secrets {
+        values: vec![Zeroizing::new("hunter22".into())],
         remember: true,
     })
     .unwrap();
@@ -871,10 +871,10 @@ fn an_8021x_request_gets_the_password_its_method_needs() {
     let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
         panic!("the request reaches the box");
     };
-    assert_eq!(ask.secret, Secret::Password);
+    assert_eq!(ask.asked, Asked::One(Secret::Password));
     assert_eq!(ask.key.setting, EAP);
-    done.try_send(Answer::Secret {
-        value: Zeroizing::new("hunter22".into()),
+    done.try_send(Answer::Secrets {
+        values: vec![Zeroizing::new("hunter22".into())],
         remember: ask.remember.checked,
     })
     .unwrap();
@@ -898,7 +898,7 @@ fn the_boxs_cancel_stops_networkmanagers_search() {
     let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
         panic!("the request reaches the box");
     };
-    assert_eq!(ask.secret, Secret::Sae);
+    assert_eq!(ask.asked, Asked::One(Secret::Sae));
     assert!(ask.again, "REQUEST_NEW says the last key was refused");
     done.try_send(Answer::UserCanceled).unwrap();
     assert_eq!(reply(&rx), error("UserCanceled"));
@@ -1209,7 +1209,7 @@ fn a_failed_read_of_active_connections_tags_nothing_and_is_tried_again() {
         },
         uuid: "u-1".into(),
         network: "Home".into(),
-        secret: Secret::Psk,
+        asked: Asked::One(Secret::Psk),
         again: false,
         wps: false,
         wired: false,
@@ -1398,7 +1398,7 @@ fn request_new_refuses_a_kept_key_password_and_boxes_past_the_keyring() {
         panic!("the request reaches the box");
     };
     assert!(!called(&w, "SearchItems"));
-    assert_eq!(ask.secret, Secret::KeyPassword);
+    assert_eq!(ask.asked, Asked::One(Secret::KeyPassword));
     assert!(ask.again);
     done.try_send(Answer::UserCanceled).unwrap();
     assert_eq!(reply(&rx), error("UserCanceled"));
@@ -1419,11 +1419,11 @@ fn a_key_password_asked_for_again_was_refused_and_boxes_past_the_keyring() {
         panic!("the repeat reaches the box");
     };
     assert_eq!(searches(), 1, "the keyring's value is not handed out again");
-    assert_eq!(ask.secret, Secret::KeyPassword);
+    assert_eq!(ask.asked, Asked::One(Secret::KeyPassword));
     assert!(ask.again, "the box says the password was not accepted");
     assert!(ask.wired);
-    done.try_send(Answer::Secret {
-        value: Zeroizing::new("right".into()),
+    done.try_send(Answer::Secrets {
+        values: vec![Zeroizing::new("right".into())],
         remember: ask.remember.checked,
     })
     .unwrap();
@@ -1468,8 +1468,8 @@ fn a_never_saved_secret_asked_again_is_not_called_refused() {
             panic!("the request reaches the box");
         };
         assert!(!ask.again);
-        done.try_send(Answer::Secret {
-            value: Zeroizing::new("hunter22".into()),
+        done.try_send(Answer::Secrets {
+            values: vec![Zeroizing::new("hunter22".into())],
             remember: ask.remember.checked,
         })
         .unwrap();
@@ -1521,8 +1521,8 @@ fn typed(w: &World, rx: &Receiver<Result<Dict, String>>, key: &str) -> String {
     let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
         panic!("the request reaches the box");
     };
-    done.try_send(Answer::Secret {
-        value: Zeroizing::new(key.into()),
+    done.try_send(Answer::Secrets {
+        values: vec![Zeroizing::new(key.into())],
         remember: true,
     })
     .unwrap();
@@ -1554,8 +1554,8 @@ fn a_store_after_the_session_locked_leaves_the_keyring_locked() {
         locked: true,
         ..SEEN
     });
-    done.try_send(Answer::Secret {
-        value: Zeroizing::new("hunter22".into()),
+    done.try_send(Answer::Secrets {
+        values: vec![Zeroizing::new("hunter22".into())],
         remember: true,
     })
     .unwrap();
@@ -1720,8 +1720,8 @@ fn a_key_answered_after_its_cancel_is_not_stored() {
     };
     let cancel = call(&w.nm, &w.to, "CancelGetSecrets", (conn_path(), WIFI));
     assert_eq!(reply(&cancel), Ok(Dict::new()));
-    done.try_send(Answer::Secret {
-        value: Zeroizing::new("hunter22".into()),
+    done.try_send(Answer::Secrets {
+        values: vec![Zeroizing::new("hunter22".into())],
         remember: true,
     })
     .unwrap();
@@ -1998,7 +1998,11 @@ fn connect_with(w: &World, rx: &Receiver<Result<Dict, String>>, row: Row, rememb
     };
     assert_eq!(ask.remember, row);
     let value = Zeroizing::new("hunter22".into());
-    done.try_send(Answer::Secret { value, remember }).unwrap();
+    done.try_send(Answer::Secrets {
+        values: vec![value],
+        remember,
+    })
+    .unwrap();
     assert_eq!(psk_of(reply(rx)), "hunter22");
 }
 
@@ -2246,10 +2250,14 @@ fn password_with(w: &World, rx: &Receiver<Result<Dict, String>>, row: Row, remem
     let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
         panic!("the request reaches the box");
     };
-    assert_eq!(ask.secret, Secret::Password);
+    assert_eq!(ask.asked, Asked::One(Secret::Password));
     assert_eq!(ask.remember, row);
     let value = Zeroizing::new("hunter22".into());
-    done.try_send(Answer::Secret { value, remember }).unwrap();
+    done.try_send(Answer::Secrets {
+        values: vec![value],
+        remember,
+    })
+    .unwrap();
     let secrets = reply(rx).unwrap();
     let password = String::try_from(secrets[EAP]["password"].clone()).unwrap();
     assert_eq!(password, "hunter22");
@@ -2345,4 +2353,411 @@ fn a_reply_that_may_box_carries_back_the_unasked_secrets_networkmanager_sent() {
     let rx = get_setting(&w, &w.nm, profile, EAP, &[], 0);
     let secrets = reply(&rx).unwrap();
     assert_eq!(secrets[EAP].len(), 1, "a read gets the asked secret alone");
+}
+
+const WG: &str = "wireguard";
+const WG_KEY: &str = "yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=";
+const PEER: &str = "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=";
+const PEER_KEY: &str = "HIgo9xNzJMWLKASShiTqIybxZ0U3wGLiUeJ1PKf8ykw=";
+
+/// A WireGuard profile whose private key has `key_flags` and whose one peer's preshared key has
+/// `psk_flags`, neither carried.
+fn office(key_flags: u32, psk_flags: u32) -> Dict {
+    let v = |s: &str| OwnedVariant::try_from(Variant::from(s)).unwrap();
+    let peer = HashMap::from([
+        ("public-key", Variant::from(PEER)),
+        ("preshared-key-flags", Variant::from(psk_flags)),
+        ("endpoint", Variant::from("192.0.2.1:51820")),
+    ]);
+    let peers = OwnedVariant::try_from(Variant::from(vec![peer])).unwrap();
+    HashMap::from([
+        (
+            "connection".into(),
+            HashMap::from([
+                ("id".into(), v("Office")),
+                ("uuid".into(), v("u-1")),
+                ("type".into(), v(WG)),
+            ]),
+        ),
+        (
+            WG.into(),
+            HashMap::from([
+                ("private-key-flags".into(), OwnedVariant::from(key_flags)),
+                ("peers".into(), peers),
+            ]),
+        ),
+    ])
+}
+
+fn get_wireguard(w: &World, dict: Dict, flags: u32) -> Receiver<Result<Dict, String>> {
+    let path = OwnedObjectPath::try_from(CONNECTION).unwrap();
+    let hints: Vec<String> = Vec::new();
+    call(&w.nm, &w.to, "GetSecrets", (dict, path, WG, hints, flags))
+}
+
+/// The reply's private key and its peers' public and preshared keys.
+fn wg_reply(secrets: &Dict) -> (Option<String>, Vec<(String, String)>) {
+    let g = &secrets[WG];
+    let private = g
+        .get("private-key")
+        .map(|k| String::try_from(k.clone()).unwrap());
+    let peers = g.get("peers").map_or_else(Vec::new, |p| {
+        let peers = Vec::<HashMap<String, OwnedVariant>>::try_from(p.clone()).unwrap();
+        (peers.into_iter())
+            .map(|p| {
+                let text = |k: &str| String::try_from(p[k].clone()).unwrap();
+                assert_eq!(p.len(), 2, "only the public and preshared keys");
+                (text("public-key"), text("preshared-key"))
+            })
+            .collect()
+    });
+    (private, peers)
+}
+
+fn stored_wg(key: &str, value: &str) -> Stored {
+    Stored {
+        label: format!("Network secret for Office/wireguard/{key}"),
+        attributes: HashMap::from([
+            ("xdg:schema".to_owned(), keyring::SCHEMA.to_owned()),
+            ("connection-uuid".to_owned(), "u-1".to_owned()),
+            ("setting-name".to_owned(), WG.to_owned()),
+            ("setting-key".to_owned(), key.to_owned()),
+        ]),
+        secret: value.to_owned(),
+    }
+}
+
+fn peer_slot() -> String {
+    format!("peers.{PEER}.preshared-key")
+}
+
+#[test]
+fn a_wireguard_box_answers_the_private_key_and_each_peers_preshared_key() {
+    let Some(w) = world() else {
+        return;
+    };
+    let rx = get_wireguard(&w, office(rules::NOT_SAVED, rules::NOT_SAVED), USER_ASKS);
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+        panic!("the request reaches the box");
+    };
+    let fields = vec![
+        wireguard::Field::Private,
+        wireguard::Field::Preshared(PEER.into()),
+    ];
+    assert_eq!(ask.asked, Asked::WireGuard(fields));
+    assert_eq!(ask.network, "Office");
+    let keys = [WG_KEY, PEER_KEY].map(|k| Zeroizing::new(k.to_owned()));
+    done.try_send(Answer::Secrets {
+        values: keys.into(),
+        remember: false,
+    })
+    .unwrap();
+    let secrets = reply(&rx).unwrap();
+    assert_eq!(secrets.len(), 1);
+    assert_eq!(secrets[WG].len(), 2, "the private key and the peers");
+    let peers = vec![(PEER.to_owned(), PEER_KEY.to_owned())];
+    assert_eq!(wg_reply(&secrets), (Some(WG_KEY.to_owned()), peers));
+}
+
+/// [`office`] whose peer's preshared key is NetworkManager's own (flags 0) and sent along.
+fn office_with_system_psk(key_flags: u32) -> Dict {
+    let mut dict = office(key_flags, 0);
+    let peer = HashMap::from([
+        ("public-key", Variant::from(PEER)),
+        ("preshared-key", Variant::from(PEER_KEY)),
+        ("preshared-key-flags", Variant::from(0u32)),
+    ]);
+    let peers = OwnedVariant::try_from(Variant::from(vec![peer])).unwrap();
+    dict.get_mut(WG).unwrap().insert("peers".into(), peers);
+    dict
+}
+
+#[test]
+fn an_activation_reply_carries_back_the_system_keys_networkmanager_sent() {
+    let stored = [stored_wg("private-key", WG_KEY)];
+    let Some(w) = world_with(Some(State::with(&stored, false))) else {
+        return;
+    };
+    let peers = vec![(PEER.to_owned(), PEER_KEY.to_owned())];
+    let rx = get_wireguard(&w, office_with_system_psk(rules::AGENT_OWNED), USER_ASKS);
+    assert_eq!(
+        wg_reply(&reply(&rx).unwrap()),
+        (Some(WG_KEY.to_owned()), peers.clone()),
+        "from the keyring"
+    );
+    let rx = get_wireguard(&w, office_with_system_psk(rules::NOT_SAVED), USER_ASKS);
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+        panic!("the private key needs the box");
+    };
+    assert_eq!(ask.asked, Asked::WireGuard(vec![wireguard::Field::Private]));
+    done.try_send(Answer::Secrets {
+        values: vec![Zeroizing::new(WG_KEY.into())],
+        remember: ask.remember.checked,
+    })
+    .unwrap();
+    assert_eq!(
+        wg_reply(&reply(&rx).unwrap()),
+        (Some(WG_KEY.to_owned()), peers),
+        "from the box"
+    );
+    let read = get_wireguard(&w, office_with_system_psk(rules::AGENT_OWNED), 0);
+    assert_eq!(
+        wg_reply(&reply(&read).unwrap()),
+        (Some(WG_KEY.to_owned()), vec![]),
+        "a read keeps its own"
+    );
+}
+
+#[test]
+fn a_wireguard_box_asks_only_what_the_keyring_lacks_and_the_reply_carries_both() {
+    let stored = [stored_wg("private-key", WG_KEY)];
+    let Some(w) = world_with(Some(State::with(&stored, false))) else {
+        return;
+    };
+    let dict = office(rules::AGENT_OWNED, rules::AGENT_OWNED);
+    let rx = get_wireguard(&w, dict, USER_ASKS);
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+        panic!("the preshared key needs the box");
+    };
+    let only_peer = vec![wireguard::Field::Preshared(PEER.into())];
+    assert_eq!(ask.asked, Asked::WireGuard(only_peer));
+    done.try_send(Answer::Secrets {
+        values: vec![Zeroizing::new(PEER_KEY.into())],
+        remember: ask.remember.checked,
+    })
+    .unwrap();
+    let peers = vec![(PEER.to_owned(), PEER_KEY.to_owned())];
+    assert_eq!(
+        wg_reply(&reply(&rx).unwrap()),
+        (Some(WG_KEY.to_owned()), peers)
+    );
+    let state = &w.keyring.as_ref().unwrap().state;
+    reprisebus::testbus::until("the preshared key is stored", || {
+        state.lock().items.len() == 2
+    });
+    let mut keys = state.lock().keys();
+    keys.sort();
+    assert_eq!(
+        keys,
+        [
+            (peer_slot(), PEER_KEY.to_owned()),
+            ("private-key".to_owned(), WG_KEY.to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn a_flags_0_read_of_wireguard_keys_is_answered_beside_an_open_box() {
+    let stored = [stored_wg("private-key", WG_KEY)];
+    let Some(w) = world_with(Some(State::with(&stored, false))) else {
+        return;
+    };
+    let rx = get_wireguard(
+        &w,
+        office(rules::AGENT_OWNED, rules::AGENT_OWNED),
+        USER_ASKS,
+    );
+    let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+        panic!("the preshared key needs the box");
+    };
+    let read = get_wireguard(&w, office(rules::AGENT_OWNED, rules::AGENT_OWNED), 0);
+    assert_eq!(
+        wg_reply(&reply(&read).unwrap()),
+        (Some(WG_KEY.to_owned()), vec![])
+    );
+    assert!(
+        w.msgs.try_recv().is_err(),
+        "the read reaches no box and replaces nothing"
+    );
+    assert!(rx.try_recv().is_err(), "the box's request is still open");
+    done.try_send(Answer::UserCanceled).unwrap();
+    assert_eq!(reply(&rx), error("UserCanceled"));
+}
+
+#[test]
+fn a_flags_0_read_gets_what_the_keyring_holds_and_no_secrets_without_it() {
+    let stored = [stored_wg("private-key", WG_KEY)];
+    let Some(w) = world_with(Some(State::with(&stored, false))) else {
+        return;
+    };
+    let read = get_wireguard(&w, office(rules::AGENT_OWNED, rules::AGENT_OWNED), 0);
+    assert_eq!(
+        wg_reply(&reply(&read).unwrap()),
+        (Some(WG_KEY.to_owned()), vec![])
+    );
+    let read = get_wireguard(&w, office(rules::NOT_SAVED, rules::NOT_SAVED), 0);
+    assert_eq!(reply(&read), error("NoSecrets"));
+    assert!(w.msgs.try_recv().is_err(), "no box");
+}
+
+#[test]
+fn an_autoconnect_with_a_key_the_keyring_lacks_gets_no_secrets_so_another_agent_is_asked() {
+    let stored = [stored_wg("private-key", WG_KEY)];
+    let Some(w) = world_with(Some(State::with(&stored, false))) else {
+        return;
+    };
+    for psk_flags in [rules::AGENT_OWNED, rules::NOT_SAVED] {
+        let dict = office(rules::AGENT_OWNED, psk_flags);
+        let rx = get_wireguard(&w, dict, rules::ALLOW_INTERACTION);
+        assert_eq!(
+            reply(&rx),
+            error("NoSecrets"),
+            "preshared key flags {psk_flags}"
+        );
+    }
+    assert!(w.msgs.try_recv().is_err(), "no box");
+}
+
+/// `n` peers' public keys, each a valid WireGuard key.
+fn peer_keys(n: usize) -> Vec<String> {
+    (0..n as u8)
+        .map(|i| {
+            let mut key = [b'A'; 44];
+            key[0] = b'A' + i;
+            key[43] = b'=';
+            String::from_utf8(key.to_vec()).unwrap()
+        })
+        .collect()
+}
+
+/// `dict` with its peers replaced by peers of `publics` whose preshared keys have `flags`.
+fn with_peers(mut dict: Dict, publics: &[String], flags: u32) -> Dict {
+    let peers: Vec<_> = (publics.iter())
+        .map(|key| {
+            HashMap::from([
+                ("public-key", Variant::from(key.as_str())),
+                ("preshared-key-flags", Variant::from(flags)),
+            ])
+        })
+        .collect();
+    let peers = OwnedVariant::try_from(Variant::from(peers)).unwrap();
+    dict.get_mut(WG).unwrap().insert("peers".into(), peers);
+    dict
+}
+
+#[test]
+fn more_stored_wireguard_keys_than_a_box_holds_are_answered_from_the_keyring() {
+    let publics = peer_keys(wireguard::FIELDS_MAX);
+    let slot = |p: &String| format!("peers.{p}.preshared-key");
+    let stored: Vec<Stored> = std::iter::once(stored_wg("private-key", WG_KEY))
+        .chain(publics.iter().map(|p| stored_wg(&slot(p), PEER_KEY)))
+        .collect();
+    let Some(w) = world_with(Some(State::with(&stored, false))) else {
+        return;
+    };
+    let dict = with_peers(office(rules::AGENT_OWNED, 0), &publics, rules::AGENT_OWNED);
+    let rx = get_wireguard(&w, dict, USER_ASKS);
+    let peers: Vec<(String, String)> = (publics.iter())
+        .map(|p| (p.clone(), PEER_KEY.to_owned()))
+        .collect();
+    assert_eq!(
+        wg_reply(&reply(&rx).unwrap()),
+        (Some(WG_KEY.to_owned()), peers)
+    );
+    assert!(w.msgs.try_recv().is_err(), "no box");
+}
+
+#[test]
+fn a_wireguard_profile_wanting_more_keys_than_a_box_holds_is_handed_on() {
+    let Some(w) = world() else {
+        return;
+    };
+    let publics = peer_keys(wireguard::FIELDS_MAX);
+    let dict = with_peers(office(rules::NOT_SAVED, 0), &publics, rules::NOT_SAVED);
+    let rx = get_wireguard(&w, dict, USER_ASKS);
+    assert_eq!(reply(&rx), error("NoSecrets"));
+    assert!(w.msgs.try_recv().is_err(), "no box");
+}
+
+#[test]
+fn a_stored_wireguard_key_asked_again_soon_after_its_answer_boxes_past_the_keyring() {
+    let stored = [stored_wg("private-key", WG_KEY)];
+    let Some(w) = world_with(Some(State::with(&stored, false))) else {
+        return;
+    };
+    let dict = || office(rules::AGENT_OWNED, rules::NOT_REQUIRED);
+    let rx = get_wireguard(&w, dict(), USER_ASKS);
+    let first = wg_reply(&reply(&rx).unwrap());
+    assert_eq!(first, (Some(WG_KEY.to_owned()), vec![]), "from the keyring");
+    let rx = get_wireguard(&w, dict(), USER_ASKS);
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+        panic!("the repeat reaches the box");
+    };
+    assert!(ask.again, "the box says the key was not accepted");
+    assert_eq!(ask.asked, Asked::WireGuard(vec![wireguard::Field::Private]));
+    done.try_send(Answer::Secrets {
+        values: vec![Zeroizing::new(PEER_KEY.into())],
+        remember: ask.remember.checked,
+    })
+    .unwrap();
+    let typed = wg_reply(&reply(&rx).unwrap());
+    assert_eq!(typed, (Some(PEER_KEY.to_owned()), vec![]), "the typed key");
+}
+
+/// The `wireguard` group of `update` with its first peer.
+fn wg_update(
+    update: &Update,
+) -> (
+    &HashMap<String, OwnedVariant>,
+    HashMap<String, OwnedVariant>,
+) {
+    let wg = &update.settings[WG];
+    let peers = Vec::<HashMap<String, OwnedVariant>>::try_from(wg["peers"].clone()).unwrap();
+    (wg, peers.into_iter().next().unwrap())
+}
+
+#[test]
+fn remember_on_a_wireguard_box_flips_the_private_key_and_the_asked_peer_both_ways() {
+    let Some(w) = world_with(Some(State::default())) else {
+        return;
+    };
+    let never = anns(office(rules::NOT_SAVED, rules::NOT_SAVED));
+    let nm = saved(&w, never.clone(), Fake::default());
+    let rx = get_wireguard(&w, never, USER_ASKS);
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+        panic!("the request reaches the box");
+    };
+    assert_eq!(ask.remember, UNCHECKED);
+    let values = || Vec::from([WG_KEY, PEER_KEY].map(|k| Zeroizing::new(k.to_owned())));
+    done.try_send(Answer::Secrets {
+        values: values(),
+        remember: true,
+    })
+    .unwrap();
+    assert!(reply(&rx).is_ok());
+    reprisebus::testbus::until("both keys are stored", || items(&w) == 2);
+    nm.no_update();
+    nm.set(ACTIVATED);
+    let update = nm.update();
+    let (wg, peer) = wg_update(&update);
+    let flags = |g: &HashMap<String, OwnedVariant>, k: &str| u32::try_from(&g[k]).unwrap();
+    assert_eq!(flags(wg, "private-key-flags"), rules::AGENT_OWNED);
+    assert_eq!(flags(&peer, "preshared-key-flags"), rules::AGENT_OWNED);
+    assert!(!peer.contains_key("preshared-key"), "no secret");
+    assert!(peer.contains_key("endpoint"), "the peer as read");
+
+    let kept = || anns(office(rules::AGENT_OWNED, rules::AGENT_OWNED));
+    let rx = get_wireguard(&w, kept(), USER_ASKS);
+    let peers = vec![(PEER.to_owned(), PEER_KEY.to_owned())];
+    let from_keyring = wg_reply(&reply(&rx).unwrap());
+    assert_eq!(from_keyring, (Some(WG_KEY.to_owned()), peers), "kept");
+    let rx = get_wireguard(&w, kept(), USER_ASKS);
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+        panic!("the repeat reaches the box");
+    };
+    let checked = Row {
+        checked: true,
+        greyed: None,
+    };
+    assert_eq!(ask.remember, checked);
+    done.try_send(Answer::Secrets {
+        values: values(),
+        remember: false,
+    })
+    .unwrap();
+    assert!(reply(&rx).is_ok());
+    let update = nm.update();
+    let (wg, peer) = wg_update(&update);
+    assert_eq!(flags(wg, "private-key-flags"), rules::NOT_SAVED);
+    assert_eq!(flags(&peer, "preshared-key-flags"), rules::NOT_SAVED);
 }

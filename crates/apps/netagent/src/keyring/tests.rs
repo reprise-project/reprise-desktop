@@ -279,12 +279,51 @@ fn a_written_item_carries_the_schema_and_the_three_attributes() {
     assert_eq!(only[0].secret, "hunter22");
 }
 
+/// The lookup of one slot.
+async fn lookup(
+    conn: &zbus::Connection,
+    uuid: &str,
+    slot: &Slot,
+    unlock: Option<Until<'_>>,
+    due: Instant,
+) -> Option<Zeroizing<String>> {
+    let mut found = super::lookup(conn, uuid, std::slice::from_ref(slot), unlock, due)
+        .await
+        .values;
+    found.pop().flatten()
+}
+
+#[test]
+fn a_lookup_of_several_slots_reads_each_in_order_from_one_search() {
+    let wg = |key: &str, value: &str| {
+        let mut i = item(key, value);
+        i.attributes.insert("setting-name".into(), WIREGUARD.into());
+        i
+    };
+    let peer = "peers.xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=.preshared-key";
+    let stored = [wg("private-key", "private"), wg(peer, "preshared")];
+    let Some((_bus, fake, conn)) = keyring(State::with(&stored, false)) else {
+        return;
+    };
+    let slots = [
+        Slot::new(WIREGUARD, peer),
+        Slot::new(WIREGUARD, "peers.other.preshared-key"),
+        Slot::new(WIREGUARD, "private-key"),
+    ];
+    let found = zbus::block_on(super::lookup(&conn, UUID_1, &slots, None, far()));
+    let found: Vec<Option<&str>> = (found.values.iter())
+        .map(|v| v.as_deref().map(String::as_str))
+        .collect();
+    assert_eq!(found, [Some("preshared"), None, Some("private")]);
+    assert_eq!(fake.state.lock().searches.len(), 1);
+}
+
 #[test]
 fn a_lookup_searches_by_uuid_and_setting_alone() {
     let Some((_bus, fake, conn)) = keyring(State::with(&[item("psk", "hunter22")], false)) else {
         return;
     };
-    let found = zbus::block_on(lookup(&conn, UUID_1, &psk(), None, far())).value;
+    let found = zbus::block_on(lookup(&conn, UUID_1, &psk(), None, far()));
     assert_eq!(found.as_deref().map(String::as_str), Some("hunter22"));
     let state = fake.state.lock();
     let query = HashMap::from([
@@ -300,11 +339,7 @@ fn a_lookup_in_a_locked_keyring_without_unlock_shows_no_prompt() {
     let Some((_bus, fake, conn)) = keyring(State::with(&[item("psk", "hunter22")], true)) else {
         return;
     };
-    assert!(
-        zbus::block_on(lookup(&conn, UUID_1, &psk(), None, far()))
-            .value
-            .is_none()
-    );
+    assert!(zbus::block_on(lookup(&conn, UUID_1, &psk(), None, far())).is_none());
     let state = fake.state.lock();
     assert!(
         !state.calls.iter().any(|c| c == "Unlock" || c == "Prompt"),
@@ -319,7 +354,7 @@ fn a_lookup_with_unlock_reads_a_locked_item_once_unlocked() {
         return;
     };
     let until: Until<'_> = pin!(std::future::pending());
-    let found = zbus::block_on(lookup(&conn, UUID_1, &psk(), Some(until), far())).value;
+    let found = zbus::block_on(lookup(&conn, UUID_1, &psk(), Some(until), far()));
     assert_eq!(found.as_deref().map(String::as_str), Some("hunter22"));
     assert!(fake.state.lock().calls.iter().any(|c| c == "Prompt"));
 }
@@ -462,7 +497,7 @@ fn a_store_deletes_the_keys_older_items_so_a_lookup_reads_the_new_one() {
         ],
         "only the psk's older item goes"
     );
-    let found = zbus::block_on(lookup(&conn, UUID_1, &psk(), None, far())).value;
+    let found = zbus::block_on(lookup(&conn, UUID_1, &psk(), None, far()));
     assert_eq!(found.as_deref().map(String::as_str), Some("new"));
 }
 
@@ -489,11 +524,7 @@ fn a_lookup_past_its_deadline_still_closes_its_session() {
     };
     let until: Until<'_> = pin!(std::future::pending());
     let due = Instant::now() + std::time::Duration::from_millis(300);
-    assert!(
-        zbus::block_on(lookup(&conn, UUID_1, &psk(), Some(until), due))
-            .value
-            .is_none()
-    );
+    assert!(zbus::block_on(lookup(&conn, UUID_1, &psk(), Some(until), due)).is_none());
     reprisebus::testbus::until("the session is closed", || {
         fake.state.lock().calls.iter().any(|c| c == "Close")
     });

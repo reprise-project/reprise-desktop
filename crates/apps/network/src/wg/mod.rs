@@ -25,8 +25,8 @@ pub struct Peer {
     /// NetworkManager holds a preshared key it did not give out; an empty
     /// `preshared_key` keeps it.
     pub stored_psk: bool,
-    /// The preshared key's flags when they leave it to a secret agent, else 0: the key is then
-    /// never written, and the flags go back as they were.
+    /// The preshared key's flags when they leave it to a secret agent, else 0. The flags go back
+    /// as they were; a typed key goes with them only under AGENT_OWNED, for the agent to keep.
     pub psk_flags: u32,
 }
 
@@ -52,11 +52,11 @@ pub struct Config {
     pub key_flags: u32,
 }
 
-/// What a save says about one secret: a new value, the stored one kept, none, or one a secret
-/// agent keeps under these flags.
+/// What a save says about one secret: a new value under its flags, the stored one kept, none, or
+/// one a secret agent keeps under these flags.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Secret<'a> {
-    New(&'a str),
+    New(&'a str, u32),
     Kept,
     None,
     Agent(u32),
@@ -64,11 +64,19 @@ enum Secret<'a> {
 
 fn secret(value: &str, stored: bool, agent: u32) -> Secret<'_> {
     match value.trim() {
+        v if agent != 0 && typed(agent) && !v.is_empty() => Secret::New(v, agent),
         _ if agent != 0 => Secret::Agent(agent),
         "" if stored => Secret::Kept,
         "" => Secret::None,
-        v => Secret::New(v),
+        v => Secret::New(v, 0),
     }
+}
+
+/// Whether a key under `agent` ([`Config::key_flags`], [`Peer::psk_flags`]) is typed in the
+/// sheet: one NetworkManager keeps, or one reprise-netagent keeps in the keyring, which a typed
+/// value replaces through SaveSecrets.
+pub fn typed(agent: u32) -> bool {
+    agent == 0 || agent == crate::rules::AGENT_OWNED
 }
 
 impl Config {
@@ -351,7 +359,7 @@ pub fn check(cfg: &Config) -> Option<Problem> {
         )
         .collect();
     if let Some(&(field, _)) = secrets.iter().find(|(_, s)| *s == Secret::Kept)
-        && secrets.iter().any(|(_, s)| matches!(s, Secret::New(_)))
+        && secrets.iter().any(|(_, s)| matches!(s, Secret::New(..)))
     {
         return bad(field, &tr!("wg-check-kept-key"));
     }
@@ -363,8 +371,7 @@ pub fn check(cfg: &Config) -> Option<Problem> {
                 &tr!("wg-check-peer-public-key", number = n.to_string()),
             );
         }
-        if p.psk_flags == 0 && !p.preshared_key.is_empty() && decode_key(&p.preshared_key).is_none()
-        {
+        if matches!(p.psk_secret(), Secret::New(..)) && decode_key(&p.preshared_key).is_none() {
             return bad(
                 Field::PresharedKey(i),
                 &tr!("wg-check-peer-preshared", number = n.to_string()),
@@ -394,9 +401,10 @@ pub type Settings = HashMap<String, HashMap<String, Variant<'static>>>;
 const SECRET_NOT_REQUIRED: u32 = crate::rules::NOT_REQUIRED;
 
 /// `cfg` as NetworkManager's setting groups. With an `owner` the profile
-/// is that login's own (`settings.modify.own`), else system-wide. Every
-/// secret goes in with flags 0, so NetworkManager keeps it itself; a kept
-/// one, or one an agent keeps, goes in as its flags alone.
+/// is that login's own (`settings.modify.own`), else system-wide. A typed
+/// secret goes in with its flags: under 0 NetworkManager keeps it, under
+/// AGENT_OWNED it hands it to the agent's SaveSecrets. A kept one, or one
+/// asked at each connect, goes in as its flags alone.
 pub fn settings(cfg: &Config, owner: Option<&str>) -> Settings {
     let mut connection: HashMap<String, Variant<'static>> = HashMap::from([
         ("id".to_string(), Variant::from(cfg.name.trim().to_string())),
@@ -443,9 +451,9 @@ pub fn settings(cfg: &Config, owner: Option<&str>) -> Settings {
                 Secret::Kept => {
                     m.insert("preshared-key-flags".into(), Variant::from(0u32));
                 }
-                Secret::New(k) => {
+                Secret::New(k, flags) => {
                     m.insert("preshared-key".into(), Variant::from(k.to_string()));
-                    m.insert("preshared-key-flags".into(), Variant::from(0u32));
+                    m.insert("preshared-key-flags".into(), Variant::from(flags));
                 }
                 Secret::Agent(flags) => {
                     m.insert("preshared-key-flags".into(), Variant::from(flags));
@@ -461,7 +469,7 @@ pub fn settings(cfg: &Config, owner: Option<&str>) -> Settings {
         ),
         ("peers".to_string(), Variant::from(peers)),
     ]);
-    if let Secret::New(k) = cfg.private_secret() {
+    if let Secret::New(k, _) = cfg.private_secret() {
         wireguard.insert("private-key".into(), Variant::from(k.to_string()));
     }
     if let Some(port) = cfg.listen_port {
@@ -962,11 +970,10 @@ AllowedIPs = 0.0.0.0/0
     }
 
     #[test]
-    fn keys_an_agent_keeps_are_never_written_and_keep_their_flags() {
+    fn keys_asked_at_each_connect_are_never_written_and_keep_their_flags() {
         let mut c = good();
         c.key_flags = 2;
         c.peers[0].psk_flags = 1;
-        c.peers[0].preshared_key = Psk::new(KEY_A);
         assert_eq!(check(&c), None);
         let s = settings(&c, None);
         assert!(!s["wireguard"].contains_key("private-key"));
@@ -977,6 +984,33 @@ AllowedIPs = 0.0.0.0/0
         assert_eq!(peers[0]["preshared-key-flags"], Variant::from(1u32));
         c.private_key = Psk::new("");
         assert_eq!(check(&c), None, "an agent's key needs none typed");
+    }
+
+    #[test]
+    fn a_key_typed_for_the_agent_goes_out_with_its_value_and_flags_1() {
+        let mut c = good();
+        c.key_flags = 1;
+        c.peers[0].psk_flags = 1;
+        c.peers[0].preshared_key = Psk::new(KEY_B);
+        assert_eq!(check(&c), None);
+        let s = settings(&c, None);
+        assert_eq!(s["wireguard"]["private-key"], Variant::from(KEY_A));
+        assert_eq!(s["wireguard"]["private-key-flags"], Variant::from(1u32));
+        let peers =
+            Vec::<HashMap<String, Variant>>::try_from(s["wireguard"]["peers"].clone()).unwrap();
+        assert_eq!(peers[0]["preshared-key"], Variant::from(KEY_B));
+        assert_eq!(peers[0]["preshared-key-flags"], Variant::from(1u32));
+        c.private_key = Psk::new("not a key");
+        assert_eq!(check(&c).map(|p| p.field), Some(Field::PrivateKey));
+        let mut c = kept();
+        c.key_flags = 1;
+        c.stored_key = false;
+        c.private_key = Psk::new(KEY_A);
+        assert_eq!(
+            check(&c).map(|p| p.field),
+            Some(Field::PresharedKey(0)),
+            "a typed agent key is a secret in the update, so a kept one beside it is lost"
+        );
     }
 
     #[test]

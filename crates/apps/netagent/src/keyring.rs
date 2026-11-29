@@ -297,64 +297,71 @@ async fn open(conn: &zbus::Connection) -> Option<Secrets> {
 pub struct Lookup {
     /// A Secret Service answered.
     pub service: bool,
-    pub value: Option<Zeroizing<String>>,
+    /// One value per slot asked, in order.
+    pub values: Vec<Option<Zeroizing<String>>>,
 }
 
-/// The stored secret of profile `uuid` at `slot`. Only unlocked items are read, unless `unlock`
-/// is given: then a keyring holding only locked ones shows its prompt, which `unlock` ends early.
-/// No value once `due` passes; the session is then closed in the background.
+/// The stored secrets of profile `uuid` at `slots`, which name one setting, in their order. Only
+/// unlocked items are read, unless `unlock` is given: then a keyring holding only locked ones
+/// shows its prompt, which `unlock` ends early. No values once `due` passes; the session is then
+/// closed in the background.
 pub async fn lookup(
     conn: &zbus::Connection,
     uuid: &str,
-    slot: &Slot,
+    slots: &[Slot],
     unlock: Option<Until<'_>>,
     due: Instant,
 ) -> Lookup {
-    let Some(s) = open(conn).await else {
+    let none = || slots.iter().map(|_| None).collect();
+    let (Some(setting), Some(s)) = (slots.first(), open(conn).await) else {
         return Lookup {
             service: false,
-            value: None,
+            values: none(),
         };
     };
-    let value = read(s, uuid, slot, unlock, due).await;
+    let values = read(s, uuid, &setting.setting, slots, unlock, due).await;
     Lookup {
         service: true,
-        value,
+        values: values.unwrap_or_else(none),
     }
 }
 
 async fn read(
     s: Secrets,
     uuid: &str,
-    slot: &Slot,
+    setting: &str,
+    slots: &[Slot],
     unlock: Option<Until<'_>>,
     due: Instant,
-) -> Option<Zeroizing<String>> {
-    let query = HashMap::from([(UUID, uuid), (SETTING, slot.setting.as_str())]);
+) -> Option<Vec<Option<Zeroizing<String>>>> {
+    let query = HashMap::from([(UUID, uuid), (SETTING, setting)]);
     let read = async {
         let items = s.search(&query, unlock).await?;
-        let item = items
-            .iter()
-            .find(|i| !i.locked && slot_of(i).as_ref() == Some(slot));
-        match item {
-            Some(item) => s.secret(item).await.map(Some),
-            None => Ok(None),
+        let mut out = Vec::with_capacity(slots.len());
+        for slot in slots {
+            let item = items
+                .iter()
+                .find(|i| !i.locked && slot_of(i).as_ref() == Some(slot));
+            out.push(match item {
+                Some(item) => Some(s.secret(item).await?),
+                None => None,
+            });
         }
+        Ok::<_, secrets::Error>(out)
     };
     let late = async {
         async_io::Timer::at(due).await;
         None
     };
     let Some(found) = futures_lite::future::or(async { Some(read.await) }, late).await else {
-        log::warn!("{uuid} {}: the keyring didn't answer in time", slot.setting);
+        log::warn!("{uuid} {setting}: the keyring didn't answer in time");
         blocking::unblock(move || zbus::block_on(s.close())).detach();
         return None;
     };
     s.close().await;
     found
-        .inspect_err(|e| log::warn!("{uuid} {}: cannot read the keyring: {e}", slot.setting))
+        .inspect_err(|e| log::warn!("{uuid} {setting}: cannot read the keyring: {e}"))
         .ok()
-        .flatten()
 }
 
 /// Stores `value` at `slot` for profile `uuid` named `id`. A locked or missing keyring shows its

@@ -14,7 +14,7 @@ use reprisekit::{kit_tr, tr};
 use zeroize::Zeroizing;
 
 use crate::need::Secret;
-use crate::remember::Row;
+use crate::remember::{self, Row};
 
 /// The box's and balloon's icon for a wired or a wireless connection.
 pub fn icon_name(wired: bool) -> &'static str {
@@ -26,32 +26,32 @@ pub fn icon_name(wired: bool) -> &'static str {
 }
 
 pub const CLIENT_W: i32 = 380;
-const MARGIN: i32 = 12;
-const ICON: Rect = Rect::new(MARGIN, MARGIN, 32, 32);
-const TEXT_X: i32 = 56;
+pub const MARGIN: i32 = 12;
+pub const ICON: Rect = Rect::new(MARGIN, MARGIN, 32, 32);
+pub const TEXT_X: i32 = 56;
 /// The intro's column, which the host wraps it to.
 pub const INTRO_W: i32 = CLIENT_W - TEXT_X - MARGIN;
 /// The intro's cap top shares the icon's top (a 13 px label draws its caps 2 px into its rect).
-const INTRO_Y: i32 = 10;
+pub const INTRO_Y: i32 = 10;
 /// The key row's lowest top: clear of the icon.
-const ROW_Y: i32 = ICON.y + ICON.height + 16;
-const ROW_GAP: i32 = 12;
+pub const ROW_Y: i32 = ICON.y + ICON.height + 16;
+pub const ROW_GAP: i32 = 12;
 const LABEL_W: i32 = 84;
 /// The label column for a private key's password, the longest label.
 const KEY_LABEL_W: i32 = 132;
 const FIELD_GAP: i32 = 4;
-const FIELD_H: i32 = 20;
+pub const FIELD_H: i32 = 20;
 /// A 13 px label centred in its field.
 const LABEL_DY: i32 = 4;
-const CHECK_GAP: i32 = 7;
-const CHECKS_GAP: i32 = 6;
-const NOTE_GAP: i32 = 4;
-const STATUS_GAP: i32 = 8;
+pub const CHECK_GAP: i32 = 7;
+pub const CHECKS_GAP: i32 = 6;
+pub const NOTE_GAP: i32 = 4;
+pub const STATUS_GAP: i32 = 8;
 /// The status line holds Caps Lock's notice and the key rule.
-const STATUS_LINES: i32 = 2;
-const BUTTONS_GAP: i32 = 8;
-const CANCEL_X: i32 = CLIENT_W - MARGIN - BUTTON_W;
-const CONNECT_X: i32 = CANCEL_X - BUTTON_GAP - BUTTON_W;
+pub const STATUS_LINES: i32 = 2;
+pub const BUTTONS_GAP: i32 = 8;
+pub const CANCEL_X: i32 = CLIENT_W - MARGIN - BUTTON_W;
+pub const CONNECT_X: i32 = CANCEL_X - BUTTON_GAP - BUTTON_W;
 
 /// The longest secret the field takes, in bytes: a WPA or WEP key is at most 64, a password at
 /// most 1024.
@@ -181,9 +181,14 @@ impl WifiBox {
                 },
             ),
             Item::check("show", field_x, check_y, &tr!("netagent-show")),
-            Item::check("remember", field_x, remember_y, &tr!("netagent-remember"))
-                .checked(remember.checked)
-                .enabled(remember.greyed.is_none()),
+            Item::check(
+                "remember",
+                field_x,
+                remember_y,
+                &tr!("netagent-remember", what = remember::PASSWORD),
+            )
+            .checked(remember.checked)
+            .enabled(remember.greyed.is_none()),
             Item::lines("note", Rect::new(TEXT_X, note_y, INTRO_W, note_h), &note),
             Item::lines(
                 "status",
@@ -330,7 +335,7 @@ mod tests {
         let lines = reprisekit::text::wrap_chars(&intro(network, secret, again), INTRO_COLS);
         let note = row
             .greyed
-            .map(|g| reprisekit::text::wrap_chars(&note(g), INTRO_COLS));
+            .map(|g| reprisekit::text::wrap_chars(&note(g, remember::PASSWORD), INTRO_COLS));
         WifiBox::new(
             title(network),
             &lines,
@@ -633,7 +638,7 @@ mod tests {
                         checked: false,
                         greyed: Some(why),
                     };
-                    let note = reprisekit::text::wrap(text, &note(why), w, px);
+                    let note = reprisekit::text::wrap(text, &note(why, remember::PASSWORD), w, px);
                     let mut b = WifiBox::new(title("Home"), &lines, None, secret, row, &note);
                     type_into(&mut b, "short");
                     b.set_caps_lock(true);
@@ -806,7 +811,7 @@ mod tests {
                 let note = st
                     .remember
                     .greyed
-                    .map(|g| wrap(&note(g)))
+                    .map(|g| wrap(&note(g, remember::PASSWORD)))
                     .unwrap_or_default();
                 let mut b =
                     WifiBox::new(title("Home"), &lines, None, st.secret, st.remember, &note);

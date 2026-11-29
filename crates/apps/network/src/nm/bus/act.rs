@@ -89,7 +89,20 @@ pub(super) async fn command(
             Ok(None)
         }
         Cmd::VpnUp(connection) => {
-            needs_no_agent(conn, connection, &vpn_needs_agent()).await?;
+            let s = needs_no_agent(conn, connection, &vpn_needs_agent()).await?;
+            let wireguard = |s: &HashMap<String, Props>| {
+                s.get("connection")
+                    .is_some_and(|c| text(c, "type") == "wireguard")
+            };
+            if let Some(s) = s.filter(wireguard) {
+                let asked = match wireguard_agent_key(&s) {
+                    true => Asked::WireGuard {
+                        unsaved: wireguard_unsaved_keys(&s),
+                    },
+                    false => Asked::Nothing,
+                };
+                expect(&uuid_of(&s), asked).await?;
+            }
             let active = activate(conn, connection, "/", "/").await?;
             follow(conn, active, None, Joining::Vpn, wakes.clone());
             Ok(None)
@@ -168,7 +181,7 @@ pub(super) async fn join_wifi(conn: &Connection, cmd: &Cmd) -> Result<(String, b
 /// told of its uuid again: half the time the agent keeps an expectation it hasn't seen activate.
 const EXPECT_AGAIN: std::time::Duration = std::time::Duration::from_secs(60);
 
-/// The secret a join leaves to the secret agent to ask.
+/// The secret a connect leaves to the secret agent to ask.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Asked {
     Nothing,
@@ -176,6 +189,10 @@ pub(super) enum Asked {
     Key,
     /// An 802.1X password or private key password.
     Password,
+    /// WireGuard private or preshared keys, `unsaved` of them never saved.
+    WireGuard {
+        unsaved: usize,
+    },
 }
 
 /// Tells this session's reprise-netagent the user is about to activate the connection `uuid`, so
@@ -191,13 +208,21 @@ async fn expect(uuid: &str, asked: Asked) -> Result<(), Failure> {
     told(answer, asked)
 }
 
-/// A join after the agent's `answer` to its `Expect`: refused when a secret is the agent's to ask
-/// (`asked`) and the agent can open no box in this session, as NetworkManager would fail it with
-/// no word. With no agent to answer, another agent may ask.
+/// A connect after the agent's `answer` to its `Expect`: refused when a secret is the agent's to
+/// ask (`asked`) and the agent can open no box in this session, as NetworkManager would fail it
+/// with no word, or when it asks more never-saved keys than the box holds, which the agent hands
+/// on. With no agent to answer, another agent may ask.
 pub(super) fn told(answer: Result<bool, String>, asked: Asked) -> Result<(), Failure> {
-    match answer {
-        Ok(false) if asked != Asked::Nothing => {
-            Err(wifi_secret_unasked(asked == Asked::Password).into())
+    let why = match asked {
+        Asked::Nothing => return Ok(()),
+        Asked::Key => wifi_secret_unasked(false),
+        Asked::Password => wifi_secret_unasked(true),
+        Asked::WireGuard { .. } => wireguard_key_unasked(),
+    };
+    match (answer, asked) {
+        (Ok(false), _) => Err(why.into()),
+        (Ok(true), Asked::WireGuard { unsaved }) if unsaved > crate::rules::BOX_KEYS_MAX => {
+            Err(wireguard_too_many_keys(unsaved).into())
         }
         _ => Ok(()),
     }

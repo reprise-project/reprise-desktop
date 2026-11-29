@@ -10,6 +10,9 @@ pub const NOT_REQUIRED: u32 = 0x4;
 /// Either bit leaves the secret to a secret agent.
 pub const AGENT_FLAGS: u32 = AGENT_OWNED | NOT_SAVED;
 
+/// The most keys reprise-netagent's box asks at once; a request wanting more is handed on.
+pub const BOX_KEYS_MAX: usize = 6;
+
 /// A `GetSecrets` flag: the agent may ask the user.
 pub const ALLOW_INTERACTION: u32 = 0x1;
 /// A `GetSecrets` flag: the secret NetworkManager has was refused, so a stored one is skipped.

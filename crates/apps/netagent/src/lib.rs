@@ -24,7 +24,9 @@ mod keyring;
 mod model;
 mod need;
 mod remember;
+mod wgbox;
 mod wifi;
+mod wireguard;
 
 use std::collections::HashMap;
 use std::sync::mpsc::Receiver;
@@ -44,11 +46,85 @@ use zeroize::Zeroizing;
 
 use agent::Msg;
 use model::{Answer, Id, Replies, Requests};
+use need::Asked;
+use wgbox::WgBox;
 use wifi::WifiBox;
 
 /// The window of request `id`'s box.
 fn box_win(id: Id) -> WinId {
     repriseapp::window_id(id as usize)
+}
+
+/// The open box.
+enum Prompt {
+    Wifi(WifiBox),
+    WireGuard(WgBox),
+}
+
+/// What a box made of a form event.
+enum Step {
+    None,
+    Redraw,
+    Answer(Answer),
+}
+
+impl Prompt {
+    fn form(&self) -> &form::Form {
+        match self {
+            Prompt::Wifi(b) => &b.form,
+            Prompt::WireGuard(b) => &b.form,
+        }
+    }
+
+    fn form_mut(&mut self) -> &mut form::Form {
+        match self {
+            Prompt::Wifi(b) => &mut b.form,
+            Prompt::WireGuard(b) => &mut b.form,
+        }
+    }
+
+    fn size(&self) -> (i32, i32) {
+        match self {
+            Prompt::Wifi(b) => b.size,
+            Prompt::WireGuard(b) => b.size,
+        }
+    }
+
+    fn title(&self) -> &str {
+        match self {
+            Prompt::Wifi(b) => &b.title,
+            Prompt::WireGuard(b) => &b.title,
+        }
+    }
+
+    fn set_caps_lock(&mut self, on: bool) {
+        match self {
+            Prompt::Wifi(b) => b.set_caps_lock(on),
+            Prompt::WireGuard(b) => b.set_caps_lock(on),
+        }
+    }
+
+    fn event(&mut self, ev: form::Event) -> Step {
+        match self {
+            Prompt::Wifi(b) => match b.event(ev) {
+                wifi::Outcome::None => Step::None,
+                wifi::Outcome::Redraw => Step::Redraw,
+                wifi::Outcome::Connect(value, remember) => Step::Answer(Answer::Secrets {
+                    values: vec![value],
+                    remember,
+                }),
+                wifi::Outcome::Cancel => Step::Answer(Answer::UserCanceled),
+            },
+            Prompt::WireGuard(b) => match b.event(ev) {
+                wgbox::Outcome::None => Step::None,
+                wgbox::Outcome::Redraw => Step::Redraw,
+                wgbox::Outcome::Connect(values, remember) => {
+                    Step::Answer(Answer::Secrets { values, remember })
+                }
+                wgbox::Outcome::Cancel => Step::Answer(Answer::UserCanceled),
+            },
+        }
+    }
 }
 
 #[derive(Default)]
@@ -58,7 +134,7 @@ struct NetAgent {
     /// Each pending request's reply channel, by id.
     waiting: HashMap<Id, async_channel::Sender<Answer>>,
     /// The box and the request it shows.
-    shown: Option<(Id, WifiBox)>,
+    shown: Option<(Id, Prompt)>,
     /// The connections this session expects, shared with the agent's bus threads.
     expected: agent::Shared,
     /// The shown box takes the focus as it maps.
@@ -119,15 +195,30 @@ impl NetAgent {
         let forms = ctx.forms();
         let (px, width) = (forms.fonts.size_px, forms.text.len(wifi::INTRO_W));
         let wrap = |s: &str| reprisekit::text::wrap(&ctx.text, s, width, px);
-        let mut lines = wrap(&wifi::intro(&ask.network, ask.secret, ask.again));
-        if ask.wps {
-            lines.extend(wrap(&wifi::wps()));
-        }
-        let note = ask.remember.greyed.map(remember::note);
-        let note = note.map(|n| wrap(&n)).unwrap_or_default();
-        let icon = ctx.icons.get(wifi::icon_name(ask.wired), 32);
+        let note = |what| {
+            (ask.remember.greyed)
+                .map(|g| wrap(&remember::note(g, what)))
+                .unwrap_or_default()
+        };
         let title = wifi::title(&ask.network);
-        let b = WifiBox::new(title, &lines, icon, ask.secret, ask.remember, &note);
+        let b = match &ask.asked {
+            Asked::One(secret) => {
+                let mut lines = wrap(&wifi::intro(&ask.network, *secret, ask.again));
+                if ask.wps {
+                    lines.extend(wrap(&wifi::wps()));
+                }
+                let icon = ctx.icons.get(wifi::icon_name(ask.wired), 32);
+                let note = note(remember::PASSWORD);
+                let b = WifiBox::new(title, &lines, icon, *secret, ask.remember, &note);
+                Prompt::Wifi(b)
+            }
+            Asked::WireGuard(fields) => {
+                let lines = wrap(&wgbox::intro(&ask.network, fields, ask.again));
+                let icon = ctx.icons.get(wgbox::ICON_NAME, 32);
+                let note = note(remember::keys(fields.len()));
+                Prompt::WireGuard(WgBox::new(title, &lines, icon, fields, ask.remember, &note))
+            }
+        };
         self.tagged = agent::lock(&self.expected).tags(ask, Instant::now());
         self.shown = Some((ask.id, b));
         self.units = forms.text;
@@ -147,21 +238,20 @@ impl NetAgent {
             return Reply::none();
         };
         let out = match ev {
-            Event::CloseRequest => wifi::Outcome::Cancel,
+            Event::CloseRequest => Step::Answer(Answer::UserCanceled),
             Event::Pasted(text) => {
-                let ev = b.form.paste(text);
+                let ev = b.form_mut().paste(text);
                 b.event(ev)
             }
-            ev => match form_input(&mut b.form, &ev, ctx) {
+            ev => match form_input(b.form_mut(), &ev, ctx) {
                 Some(ev) => b.event(ev),
                 None => return Reply::none(),
             },
         };
         let answer = match out {
-            wifi::Outcome::None => return Reply::none(),
-            wifi::Outcome::Redraw => return Reply::redraw(),
-            wifi::Outcome::Connect(value, remember) => Answer::Secret { value, remember },
-            wifi::Outcome::Cancel => Answer::UserCanceled,
+            Step::None => return Reply::none(),
+            Step::Redraw => return Reply::redraw(),
+            Step::Answer(a) => a,
         };
         let replies = self.requests.answered(answer);
         self.send(replies);
@@ -181,7 +271,7 @@ impl App for NetAgent {
     fn initial_size(&self) -> (i32, i32) {
         self.shown
             .as_ref()
-            .map_or((wifi::CLIENT_W, 160), |(_, b)| self.units.size(b.size))
+            .map_or((wifi::CLIENT_W, 160), |(_, b)| self.units.size(b.size()))
     }
 
     fn children(&self) -> Vec<Child> {
@@ -189,8 +279,8 @@ impl App for NetAgent {
             .iter()
             .map(|(id, b)| Child {
                 id: box_win(*id),
-                title: b.title.clone(),
-                size: self.units.size(b.size),
+                title: b.title().to_owned(),
+                size: self.units.size(b.size()),
                 fixed: true,
                 modal: true,
             })
@@ -219,7 +309,10 @@ impl App for NetAgent {
                 }
             }
             (win, ev) if Some(win) == shown => {
-                let field = self.shown.as_ref().and_then(|(_, b)| b.form.focused_edit());
+                let field = self
+                    .shown
+                    .as_ref()
+                    .and_then(|(_, b)| b.form().focused_edit());
                 let clip = form_clipboard(field, &ev);
                 self.box_event(ev, ctx).with_clipboard(clip)
             }
@@ -250,7 +343,7 @@ impl App for NetAgent {
                 s: 1,
                 ..forms.paint()
             };
-            form::draw(c, &ctx.text, &paint, &b.form, true, forms.fonts.size_px);
+            form::draw(c, &ctx.text, &paint, b.form(), true, forms.fonts.size_px);
         }
     }
 }
@@ -272,14 +365,14 @@ impl repriseapp::Extended for NetAgent {
         if let Some((id, b)) = &self.shown
             && win == box_win(*id)
         {
-            let px = b.form.units().px(ctx.base_px());
-            oneshot::access_form(&b.form, tree, &ctx.text, px);
+            let px = b.form().units().px(ctx.base_px());
+            oneshot::access_form(b.form(), tree, &ctx.text, px);
         }
     }
 
     fn popup(&mut self, win: WinId, _: &Ctx) -> Option<Box<dyn Hosted + '_>> {
         let (_, b) = self.shown.as_mut().filter(|(id, _)| win == box_win(*id))?;
-        Some(Box::new(&mut b.form))
+        Some(Box::new(b.form_mut()))
     }
 
     /// Every request ends with AgentCanceled, so NetworkManager asks the next agent.
@@ -353,7 +446,7 @@ mod tests {
             },
             uuid: uuid.into(),
             network: uuid.into(),
-            secret: need::Secret::Psk,
+            asked: Asked::One(need::Secret::Psk),
             again: false,
             wps: false,
             wired: false,

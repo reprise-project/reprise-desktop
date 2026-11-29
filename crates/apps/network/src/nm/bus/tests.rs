@@ -1016,7 +1016,29 @@ fn a_join_whose_key_the_agent_asks_waits_for_a_box_this_session_can_open() {
     };
     assert_eq!(told(Ok(false), Asked::Key), unasked("key"));
     assert_eq!(told(Ok(false), Asked::Password), unasked("password"));
+    assert_eq!(
+        told(Ok(false), Asked::WireGuard { unsaved: 1 }),
+        Err(Failure::Text(
+            "This connection asks for its keys when it connects, and Reprise can't ask for them \
+             in this session."
+                .into()
+        ))
+    );
     assert_eq!(told(Ok(true), Asked::Key), Ok(()));
+    assert_eq!(told(Ok(true), Asked::WireGuard { unsaved: 6 }), Ok(()));
+    assert_eq!(
+        told(Ok(true), Asked::WireGuard { unsaved: 7 }),
+        Err(Failure::Text(
+            "This connection asks for 7 keys each time it connects, and Reprise can ask for at \
+             most 6 at once."
+                .into()
+        ))
+    );
+    assert_eq!(
+        told(Err("no agent".into()), Asked::WireGuard { unsaved: 7 }),
+        Ok(()),
+        "another agent may ask them all"
+    );
     assert_eq!(
         told(Ok(false), Asked::Nothing),
         Ok(()),

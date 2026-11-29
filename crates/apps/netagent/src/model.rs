@@ -26,7 +26,7 @@ use reprise_network::rules;
 pub use reprisebus::view::View;
 use zeroize::Zeroizing;
 
-use crate::need::Secret;
+use crate::need::Asked;
 use crate::remember::Row;
 
 /// The most requests waiting behind the open box.
@@ -50,7 +50,7 @@ pub struct Ask {
     pub uuid: String,
     /// `connection.id`, which titles the box.
     pub network: String,
-    pub secret: Secret,
+    pub asked: Asked,
     /// The last key was refused: REQUEST_NEW, or asked for again soon after its answer.
     pub again: bool,
     /// WPS push-button pairing runs beside the request (WPS_PBC_ACTIVE).
@@ -67,9 +67,9 @@ pub struct Ask {
 
 /// The reply a request gets.
 pub enum Answer {
-    /// The typed secret, and the Remember row as the box closed.
-    Secret {
-        value: Zeroizing<String>,
+    /// One typed value per asked key, in its order, and the Remember row as the box closed.
+    Secrets {
+        values: Vec<Zeroizing<String>>,
         remember: bool,
     },
     /// Cancel or Esc in the box, or the deadline: NetworkManager stops asking.
@@ -85,8 +85,8 @@ pub enum Answer {
 impl fmt::Debug for Answer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Answer::Secret { remember, .. } => {
-                return write!(f, "Secret(<redacted>, remember {remember})");
+            Answer::Secrets { remember, .. } => {
+                return write!(f, "Secrets(<redacted>, remember {remember})");
             }
             Answer::UserCanceled => "UserCanceled",
             Answer::Locked => "Locked",
@@ -100,12 +100,12 @@ impl PartialEq for Answer {
     fn eq(&self, other: &Answer) -> bool {
         match (self, other) {
             (
-                Answer::Secret {
-                    value: a,
+                Answer::Secrets {
+                    values: a,
                     remember: r,
                 },
-                Answer::Secret {
-                    value: b,
+                Answer::Secrets {
+                    values: b,
                     remember: s,
                 },
             ) => a == b && r == s,
@@ -130,6 +130,8 @@ pub enum Refusal {
     /// Another session's agent expects the connection.
     ExpectedElsewhere,
     QueueFull,
+    /// More keys than one box asks for.
+    TooManyKeys,
 }
 
 impl fmt::Display for Refusal {
@@ -145,6 +147,7 @@ impl fmt::Display for Refusal {
             Refusal::NotInFront => "the session is not its seat's active session",
             Refusal::ExpectedElsewhere => "another session started the connection",
             Refusal::QueueFull => "too many requests waiting",
+            Refusal::TooManyKeys => "more keys than one box asks for",
         })
     }
 }
@@ -434,6 +437,7 @@ impl Expected {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::need::Secret;
 
     fn key(path: &str) -> Key {
         Key {
@@ -448,7 +452,7 @@ mod tests {
             key: key(path),
             uuid: format!("u-{id}"),
             network: format!("net{id}"),
-            secret: Secret::Psk,
+            asked: Asked::One(Secret::Psk),
             again: false,
             wps: false,
             wired: false,
@@ -652,14 +656,14 @@ mod tests {
         assert_eq!(ids(&r), (Some(1), vec![2, 3]));
         let key = Zeroizing::new("hunter22".to_owned());
         assert_eq!(
-            r.answered(Answer::Secret {
-                value: key.clone(),
+            r.answered(Answer::Secrets {
+                values: vec![key.clone()],
                 remember: true
             }),
             [(
                 1,
-                Answer::Secret {
-                    value: key,
+                Answer::Secrets {
+                    values: vec![key],
                     remember: true
                 }
             )]
