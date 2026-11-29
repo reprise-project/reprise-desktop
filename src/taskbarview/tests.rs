@@ -286,7 +286,10 @@ mod per_bar {
     fn a_button_change_asks_no_frame_of_an_auto_hidden_bar() {
         let (mut h, mut c, t) = two_outputs("[taskbar]\nauto_hide = true");
         h.pointer_to(700.0, 767.0);
-        h.run_for(6000);
+        h.until("TEST-2's bar hidden", |s| {
+            let out = s.scene.outputs().iter().find(|x| x.name() == "TEST-2");
+            out.is_some_and(|o| s.bar_hide.drawn(o) == 1.0)
+        });
         // The bar's rows on its output, against its thickness.
         let rows = |h: &Harness, o: &str| {
             let out = (h.state.scene.outputs().iter())
