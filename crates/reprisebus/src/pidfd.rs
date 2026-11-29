@@ -1,4 +1,4 @@
-//! Process file descriptors: by pid, a socket peer's, and the pid one names.
+//! Process file descriptors (by pid, or a socket peer's), the pid one names, and a socket peer's pid.
 
 use std::io;
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
@@ -36,6 +36,30 @@ pub fn peer(socket: &impl AsRawFd) -> io::Result<OwnedFd> {
     owned(fd.into())
 }
 
+/// The pid of the process that connected `socket`'s peer end (`SO_PEERCRED`).
+pub fn peer_pid(socket: &impl AsRawFd) -> io::Result<u32> {
+    let mut cred = libc::ucred {
+        pid: 0,
+        uid: 0,
+        gid: 0,
+    };
+    let mut len = size_of::<libc::ucred>() as libc::socklen_t;
+    // SAFETY: getsockopt writes at most `len` bytes into `cred`.
+    let r = unsafe {
+        libc::getsockopt(
+            socket.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            (&raw mut cred).cast(),
+            &mut len,
+        )
+    };
+    if r < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    u32::try_from(cred.pid).map_err(|_| io::ErrorKind::InvalidData.into())
+}
+
 fn owned(fd: libc::c_long) -> io::Result<OwnedFd> {
     if fd < 0 {
         return Err(io::Error::last_os_error());
@@ -66,6 +90,7 @@ mod tests {
         let (a, _b) = std::os::unix::net::UnixStream::pair().unwrap();
         let fd = peer(&a).unwrap();
         assert_eq!(pid_of(&fd).unwrap(), Some(std::process::id()));
+        assert_eq!(peer_pid(&a).unwrap(), std::process::id());
     }
 
     #[test]

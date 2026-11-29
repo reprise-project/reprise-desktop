@@ -50,6 +50,16 @@ pub(crate) fn on_signals(socket: BorrowedFd) {
     }
 }
 
+/// The pid of the compositor at the other end of the display connection, from the socket's peer
+/// credentials; an error before [`crate::run`] has connected.
+pub fn compositor_pid() -> Result<u32, String> {
+    let fd = SOCKET.load(Ordering::Acquire);
+    if fd < 0 {
+        return Err("no display connection".into());
+    }
+    reprisebus::pidfd::peer_pid(&fd).map_err(|e| format!("the compositor's credentials: {e}"))
+}
+
 /// Hands the first ending signal to `handle`'s loop, which runs `rescue` and then ends the
 /// program by that signal. A second signal, [`GRACE_S`] without the loop, or a rescue past
 /// [`RESCUE_S`] ends it at once.

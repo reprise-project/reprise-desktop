@@ -95,29 +95,8 @@ pub fn compositor_pid() -> Result<u32, String> {
 
 /// The pid of the process at the other end of `conn`, from its socket's peer credentials.
 fn peer_pid(conn: &Connection) -> Result<u32, String> {
-    let fd = conn.backend().poll_fd().as_raw_fd();
-    let mut cred = libc::ucred {
-        pid: 0,
-        uid: 0,
-        gid: 0,
-    };
-    let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
-    // SAFETY: `fd` is the connection's socket, open while `conn` lives, and `cred` and `len`
-    // describe a writable `ucred`.
-    let got = unsafe {
-        libc::getsockopt(
-            fd,
-            libc::SOL_SOCKET,
-            libc::SO_PEERCRED,
-            (&raw mut cred).cast(),
-            &raw mut len,
-        )
-    };
-    if got != 0 {
-        let e = io::Error::last_os_error();
-        return Err(format!("the compositor's credentials: {e}"));
-    }
-    u32::try_from(cred.pid).map_err(|_| format!("the compositor's pid {}", cred.pid))
+    reprisebus::pidfd::peer_pid(&conn.backend().poll_fd())
+        .map_err(|e| format!("the compositor's credentials: {e}"))
 }
 
 fn connect_to(name: &str) -> Result<Connection, String> {
