@@ -1907,3 +1907,69 @@ fn a_black_outlined_icon_gets_a_light_halo_on_a_dark_list_only() {
     }
     crate::pins::check("controls/listview_dark_icons", &hashes);
 }
+
+#[test]
+fn a_list_without_rows_draws_its_note_atop_the_body_and_rows_hide_it() {
+    crate::pins::fonts();
+    let msg = "No items match your search.";
+    let mut lv = view(0);
+    lv.note = Some(msg.into());
+    let r = Rect::new(0, 0, 300, 120);
+    let mut got = Vec::new();
+    for mode in crate::glass::Mode::ALL {
+        let g = crate::glass::Settings {
+            mode,
+            ..Default::default()
+        };
+        let theme = crate::interfaces::theme_with(
+            crate::interface::Interface::Glass,
+            Default::default(),
+            false,
+            &g,
+        );
+        let text = TextRenderer::load(&theme.fonts);
+        let p = theme.paint();
+        let lay = layout(&lv, r, &p.look.controls_at_100());
+        for s in [1, 2] {
+            let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
+            let px = theme.fonts.size_px * s as u32;
+            draw(&mut c, &text, &Paint { s, ..p }, &lv, &lay, None, px);
+            got.push((format!("{mode:?} @{s}"), crate::pins::fnv(&c)));
+        }
+    }
+    crate::pins::check("listview_note", &got);
+    let (c, lay, theme) = render(&lv, r);
+    let band = note::band(lay.body, lay.text);
+    let ink = theme.colors.window_text.argb();
+    let inked = (band.y..band.bottom()).any(|y| (band.x..band.right()).any(|x| c.get(x, y) == ink));
+    assert!(inked, "the note is drawn in its band");
+    let (bare, ..) = render(&view(0), r);
+    let below = Rect::new(
+        lay.body.x,
+        band.bottom(),
+        lay.body.width,
+        lay.body.bottom() - band.bottom(),
+    );
+    for y in below.y..below.bottom() {
+        for x in below.x..below.right() {
+            assert_eq!(
+                c.get(x, y),
+                bare.get(x, y),
+                "nothing under the note's band at ({x}, {y})"
+            );
+        }
+    }
+    let mut full = view(1);
+    full.note = Some(msg.into());
+    assert_eq!(
+        render(&full, r).0.pixels,
+        render(&view(1), r).0.pixels,
+        "a row hides the note"
+    );
+    let mut tree = Tree::window("Network Connections", (300, 120));
+    lv.access(&lay, &mut tree, access::ROOT, "list");
+    let said = tree
+        .nodes()
+        .any(|(_, n)| n.role() == Role::Label && n.value() == Some(msg));
+    assert!(said, "a reader hears the note");
+}

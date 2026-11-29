@@ -2045,7 +2045,7 @@ impl Explorer {
             (true, false) => (
                 Some(shellview::Note {
                     labels: search::again_labels(),
-                    ..note(tr!("search-no-match"))
+                    ..note(shellview::no_match())
                 }),
                 NoteAct::SearchAgain,
             ),

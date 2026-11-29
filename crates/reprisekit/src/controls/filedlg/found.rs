@@ -140,6 +140,7 @@ impl FileDlg {
         sv.edit = None;
         (sv.top, sv.left) = (0, 0);
         self.marquee = None;
+        self.note_misses();
         true
     }
 

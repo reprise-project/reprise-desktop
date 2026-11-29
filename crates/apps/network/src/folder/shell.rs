@@ -13,6 +13,7 @@ use repriseapp::navrow::{self as nav, Nav, panel};
 use reprisekit::controls::commandbar::{Drop, Item};
 use reprisekit::controls::detailspane::{self, DetailsPane, Facts};
 use reprisekit::controls::navrow;
+use reprisekit::controls::shellview;
 
 /// The desktop entry the crumbs name.
 pub const ME: &str = "reprise-network.desktop";
@@ -569,6 +570,8 @@ impl Folder {
         self.rows = shown.iter().map(|&i| self.all_rows[i].clone()).collect();
         let view = &mut self.list.view;
         view.rows = shown.iter().map(|&i| self.all_cells[i].clone()).collect();
+        let missed = s.nm_running && !want.is_empty() && shown.is_empty();
+        view.note = missed.then(shellview::no_match);
         let devices = (self.rows.iter())
             .filter(|r| matches!(r, Row::Device(_)))
             .count();
