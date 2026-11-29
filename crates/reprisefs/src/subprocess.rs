@@ -37,13 +37,10 @@ impl std::fmt::Display for Error {
     }
 }
 
-/// Run `cmd` for at most `within`, reading the stdout and stderr it pipes. Whatever the program
-/// leaves running in its group is killed once it ends. The program's death signal follows the
-/// calling thread, which waits here until it ends.
-pub fn run(cmd: &mut Command, within: Duration) -> Result<Ran, Error> {
-    let end = Instant::now() + within;
+/// `cmd`'s program gets SIGKILL when the thread that spawns it ends, or the process does. A
+/// set-id program drops the signal at exec.
+pub fn die_with_thread(cmd: &mut Command) {
     let parent = std::process::id() as libc::pid_t;
-    cmd.process_group(0);
     // SAFETY: prctl and getppid are async-signal-safe, and nothing allocates between fork and
     // exec. A parent gone before prctl leaves the child reparented, which getppid catches.
     unsafe {
@@ -57,6 +54,15 @@ pub fn run(cmd: &mut Command, within: Duration) -> Result<Ran, Error> {
             Ok(())
         });
     }
+}
+
+/// Run `cmd` for at most `within`, reading the stdout and stderr it pipes. Whatever the program
+/// leaves running in its group is killed once it ends. The program's death signal follows the
+/// calling thread, which waits here until it ends.
+pub fn run(cmd: &mut Command, within: Duration) -> Result<Ran, Error> {
+    let end = Instant::now() + within;
+    cmd.process_group(0);
+    die_with_thread(cmd);
     let mut child = cmd.spawn().map_err(Error::Spawn)?;
     let group = child.id() as libc::pid_t;
     // Each pipe drains on a thread of its own, so a full one cannot hold the program up.
@@ -175,6 +181,36 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
         true
+    }
+
+    #[test]
+    fn a_program_dies_with_the_thread_that_spawned_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let left = dir.path().join("left");
+        let script = format!("echo $$ >{}; exec sleep 60", left.display());
+        let mut child = std::thread::spawn(move || {
+            let mut cmd = Command::new("/bin/sh");
+            cmd.args(["-c", &script]);
+            die_with_thread(&mut cmd);
+            let child = cmd.spawn().unwrap();
+            let started = Instant::now();
+            while !std::fs::read_to_string(&left).is_ok_and(|s| s.ends_with('\n')) {
+                assert!(
+                    started.elapsed() < Duration::from_secs(5),
+                    "the program starts"
+                );
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            child
+        })
+        .join()
+        .unwrap();
+        assert!(
+            gone(dir.path()),
+            "the program is killed when its thread ends"
+        );
+        let status = child.wait().unwrap();
+        assert_eq!(status.signal(), Some(libc::SIGKILL));
     }
 
     #[test]

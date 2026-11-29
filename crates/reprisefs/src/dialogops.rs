@@ -86,7 +86,8 @@ pub fn delete_failed_text(path: &Path, e: &io::Error) -> String {
 }
 
 /// Where `name`, typed into File name, points from `base`, the folder shown: `~` and `~/` from
-/// `home`, a listed name through `aliases` ([`alias`]), else from `base`. Lexical, so `..` climbs.
+/// `home`, a listed name or a search result's path through `aliases` ([`alias`]), else from
+/// `base`. Lexical, so `..` climbs.
 /// Err with the text to show for a relative name with no folder shown, or one My Recent
 /// Documents does not list.
 pub fn typed_path(
@@ -98,7 +99,7 @@ pub fn typed_path(
     let raw = match (name, home) {
         ("~", Some(h)) => h.to_path_buf(),
         (n, Some(h)) if n.starts_with("~/") => h.join(&n[2..]),
-        (n, _) if n.starts_with('/') => PathBuf::from(n),
+        (n, _) if n.starts_with('/') => aliases.get(n).map_or_else(|| n.into(), PathBuf::from),
         (n, _) => {
             let base = base.ok_or_else(|| tr!("folder-gone"))?;
             match aliases.get(n) {
@@ -147,7 +148,11 @@ mod tests {
         use std::os::unix::ffi::OsStrExt;
         let (home, base) = (Path::new("/home/u"), Path::new("/home/u/Documents"));
         let raw = std::ffi::OsStr::from_bytes(b"caf\xe9.txt").to_os_string();
-        let aliases = HashMap::from([("caf\u{FFFD}.txt".to_string(), raw.clone())]);
+        let found = Path::new("/srv").join(&raw);
+        let aliases = HashMap::from([
+            ("caf\u{FFFD}.txt".to_string(), raw.clone()),
+            ("/srv/caf\u{FFFD}.txt".to_string(), found.clone().into()),
+        ]);
         let f = |n: &str| typed_path(Some(base), n, Some(home), &aliases);
         assert_eq!(f("~"), Ok("/home/u".into()));
         assert_eq!(f("~/bin/tool"), Ok("/home/u/bin/tool".into()));
@@ -155,6 +160,7 @@ mod tests {
         assert_eq!(f("a.txt"), Ok("/home/u/Documents/a.txt".into()));
         assert_eq!(f("../Music"), Ok("/home/u/Music".into()));
         assert_eq!(f("caf\u{FFFD}.txt"), Ok(base.join(&raw)));
+        assert_eq!(f("/srv/caf\u{FFFD}.txt"), Ok(found));
         assert_eq!(
             typed_path(None, "~/x", Some(home), &aliases),
             Ok("/home/u/x".into())

@@ -1,15 +1,18 @@
-//! The host side of `reprisekit::controls::filedlg` every program shares: places tiles, icons and
-//! folder listings. Folder ids are handles in the program's `FolderTable`.
+//! The host side of `reprisekit::controls::filedlg` every program shares: places tiles, icons,
+//! folder listings and the search Enter runs below the folder shown. Folder ids are handles in the
+//! program's `FolderTable`.
 
 use std::collections::{BTreeSet, HashMap};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::{Event, PointerInput};
 use reprisefs::listing::{Item, Row};
 use reprisefs::pins::{Pin, Pins};
 use reprisefs::places::{ComputerDrives, DialogPlace, DriveKind, LinkKind};
+use reprisefs::search::Query;
 use reprisekit::controls::filedlg::DlgMode;
 use reprisekit::controls::form;
 use reprisekit::raster::Rect;
@@ -453,6 +456,57 @@ fn listing(
     }
 }
 
+/// What a search found, as the dialog lists results ([`FileDlg::set_found`]): each entry's In
+/// Folder text is its folder's path, a path that text and the name do not spell is aliased by
+/// them ([`reprisekit::controls::filedlg::found_path`]), and no file asks for a thumbnail.
+fn found_listing(
+    folders: &mut FolderTable,
+    id: FolderId,
+    read: Read,
+    icons: &mut IconCache,
+    exec_icon: bool,
+) -> (Vec<Entry>, Vec<(String, OsString)>, ListingIcons) {
+    let paths: Vec<PathBuf> = read.rows.iter().map(|r| r.item.path.clone()).collect();
+    let l = listing(folders, id, read, icons, exec_icon);
+    let mut aliases = Vec::new();
+    let entries = (l.folder.entries.into_iter().zip(paths))
+        .map(|(mut e, path)| {
+            e.folder = (path.parent()).map_or_else(String::new, |d| d.display().to_string());
+            if !e.is_dir {
+                e.id = 0;
+            }
+            let shown = reprisekit::controls::filedlg::found_path(&e.folder, &e.name);
+            if Path::new(&shown) != path {
+                aliases.push((shown, path.into_os_string()));
+            }
+            e
+        })
+        .collect();
+    (entries, aliases, l.icons)
+}
+
+/// The tool behind the dialog's search: [`reprisefs::search::try_run`] unless a test gives another.
+type Runner = Arc<dyn Fn(&Query, &AtomicBool) -> Option<Vec<PathBuf>> + Send + Sync>;
+
+/// A search Enter asked for, read on a listing thread; dropping it stops the tool.
+struct Searching {
+    serial: u64,
+    cancel: Arc<AtomicBool>,
+    job: Job<Found>,
+}
+
+impl Drop for Searching {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+}
+
+/// What search `serial` found, read as a listing is ([`read`]).
+struct Found {
+    serial: u64,
+    read: Read,
+}
+
 /// Starts thumbnails for the file dialog in window `win` ([`crate::Extended::drop_file_dialog`]):
 /// the repriseapp host calls it before each event, so no program wires them up.
 pub(crate) fn thumbs_on(app: &mut dyn crate::App, win: crate::WinId, wake: &crate::Waker) {
@@ -708,6 +762,9 @@ pub struct Host {
     forms: Option<Theme>,
     /// The paths dropped on the navigation pane, read for folders off the loop.
     dropped: Option<Job<Vec<PathBuf>>>,
+    /// The search Enter in the dialog's search field runs ([`Host::search`]).
+    searching: Option<Searching>,
+    search_run: Option<Runner>,
 }
 
 /// How long the dialog waits for a listing before it goes on. Tests wait as long as it takes.
@@ -778,6 +835,7 @@ impl Host {
         self.watched = None;
         self.ask.drain();
         self.deleting = None;
+        self.searching = None;
         if let Some(w) = &mut self.watch {
             w.clear();
             w.take_changed();
@@ -1152,7 +1210,8 @@ impl Host {
         let pinned = self.follow_pins(dlg);
         let landed = self.icons_landed(dlg, cache) | self.box_landed(cache);
         let chevron = self.land_chevron(dlg);
-        self.take_listed(dlg, cache) || stepped || pinned || landed || chevron
+        let listed = self.take_listed(dlg, cache);
+        self.land_found(dlg, cache) || listed || stepped || pinned || landed || chevron
     }
 
     /// Puts the places, toolbar and Look in folder icons on `dlg`.
@@ -1267,6 +1326,10 @@ impl Host {
             ..forms.paint()
         });
         let mut step = self.event_inner(dlg, ev, text, forms.fonts.size_px, size, metrics);
+        match step {
+            Step::Closed => self.end_search(dlg),
+            _ => self.follow_search(dlg),
+        }
         if self.complete(dlg) && matches!(step, Step::None) {
             step = Step::Redraw;
         }
@@ -1871,9 +1934,13 @@ impl Host {
             drop(Job::spawn(None, move || add.run()));
             self.watched = Some(path);
         }
-        self.aliases.clear();
+        // The kit stashes a relist behind results shown, and asks for the folder again once
+        // they end, so the results' aliases and icons stay until then.
+        if !(dlg.found_shown() && dlg.folder() == Some(id)) {
+            self.aliases.clear();
+            self.list_icons.listed(l.icons, icons.scale());
+        }
         self.aliases.extend(l.aliases);
-        self.list_icons.listed(l.icons, icons.scale());
         self.listed_theme = Some(icons.theme());
         self.restyling = None;
         let p = &mut self.pictures;
@@ -2006,9 +2073,13 @@ impl Host {
         K: Fn(&Item) -> bool + Clone + Send + 'static,
     {
         use reprisekit::controls::filedlg::Event as E;
-        match out {
+        let driven = match out {
             E::NeedListing(id) => {
                 self.list(dlg, id, icons, &keep(dlg));
+                Driven::Reply(Box::new(crate::Reply::redraw()))
+            }
+            E::Search { serial, text } => {
+                self.search(dlg, serial, &text, icons.scale(), keep(dlg));
                 Driven::Reply(Box::new(crate::Reply::redraw()))
             }
             E::FilterChanged(_) => {
@@ -2024,7 +2095,95 @@ impl Host {
             E::Cancel => Driven::Cancelled,
             E::Redraw => Driven::Reply(Box::new(crate::Reply::redraw())),
             _ => Driven::Reply(Box::new(crate::Reply::none())),
+        };
+        match driven {
+            Driven::Cancelled | Driven::Picked(_) => self.end_search(dlg),
+            Driven::Reply(_) => self.follow_search(dlg),
         }
+        driven
+    }
+
+    /// Enter in the search: what [`reprisefs::search`] finds below the folder shown, as Explorer's
+    /// Search finds it, read on a listing thread with icons at `scale` and kept as a listing keeps
+    /// entries; the answer lands through [`Host::take_thumbs`]. A search under way stops. Recent
+    /// Items has no folder to search, so the dialog stops waiting at once. A host that routes the
+    /// dialog's events itself calls it for [`Event::Search`](reprisekit::controls::filedlg::Event).
+    pub fn search<K>(&mut self, dlg: &mut FileDlg, serial: u64, text: &str, scale: i32, keep: K)
+    where
+        K: Fn(&Item) -> bool + Clone + Send + 'static,
+    {
+        self.searching = None;
+        let root = (self.folder.and_then(|id| self.folders.path(id)))
+            .filter(|p| !reprisefs::places::is_recent(p))
+            .map(Path::to_path_buf);
+        let Some(root) = root else {
+            dlg.stop_search();
+            return;
+        };
+        let mut query = Query::folder(text, &root);
+        query.filter.hidden = dlg.show_hidden();
+        let folders_only = dlg.mode() == DlgMode::Folder;
+        let keep = picks(folders_only, dlg.wildcard().map(str::to_string), keep);
+        let sizes = shellview::listing_px(dlg.text());
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (stop, run) = (cancel.clone(), self.search_run.clone());
+        let job = Job::spawn(self.wake.as_ref(), move || {
+            let paths = match run {
+                Some(run) => run(&query, &stop),
+                None => reprisefs::search::try_run(&query, &stop),
+            };
+            let globs = reprisefs::apps::mime_globs();
+            let live = (paths.iter().flatten())
+                .take_while(|_| !stop.load(Ordering::Relaxed))
+                .map(PathBuf::as_path);
+            let rows = reprisefs::listing::found_rows(live, &globs, query.filter.hidden, keep);
+            let icons = ReadIcons::read(rows.iter().map(|r| &r.item), sizes, scale);
+            let read = Read {
+                path: query.root,
+                rows,
+                icons,
+                sizes,
+            };
+            Found { serial, read }
+        });
+        self.searching = Some(Searching {
+            serial,
+            cancel,
+            job,
+        });
+    }
+
+    /// The search's answer: the dialog shows it when it still waits for that search.
+    fn land_found(&mut self, dlg: &mut FileDlg, icons: &mut IconCache) -> bool {
+        self.follow_search(dlg);
+        let Some(found) = self.searching.as_ref().and_then(|s| s.job.take()) else {
+            return false;
+        };
+        self.searching = None;
+        let Some(id) = dlg.folder() else {
+            return false;
+        };
+        let (entries, aliases, worn) =
+            found_listing(&mut self.folders, id, found.read, icons, self.exec_icon);
+        if !dlg.set_found(found.serial, entries) {
+            return false;
+        }
+        self.aliases.extend(aliases);
+        self.list_icons.listed(worn, icons.scale());
+        true
+    }
+
+    /// Stops the search under way once the dialog no longer waits for it.
+    fn follow_search(&mut self, dlg: &FileDlg) {
+        if (self.searching.as_ref()).is_some_and(|s| Some(s.serial) != dlg.searching()) {
+            self.searching = None;
+        }
+    }
+
+    /// The dialog closed or picked: the search under way stops.
+    fn end_search(&mut self, dlg: &mut FileDlg) {
+        self.searching = None;
+        dlg.stop_search();
     }
 
     /// Accept on `name`: a file is picked, a folder opens in `dlg` with the name field emptied,

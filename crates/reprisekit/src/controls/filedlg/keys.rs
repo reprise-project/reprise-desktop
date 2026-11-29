@@ -125,7 +125,8 @@ impl FileDlg {
     /// The default action. A selected folder whose name is all the File
     /// name field holds opens, or, from the accept button in folder mode,
     /// is picked. Otherwise the field's names are accepted, else the
-    /// focused file's, else (folder mode) the open folder as `.`.
+    /// focused file's, else (folder mode) the open folder as `.`. A search
+    /// result is accepted by its full path ([`super::found_path`]).
     pub(super) fn activate(&mut self, from_button: bool) -> Event {
         if self.focus == Focus::Places {
             return match self.places.selected {
@@ -145,7 +146,7 @@ impl FileDlg {
             && (self.filename.text.is_empty() || self.filename.text == entry.name)
         {
             if folder_pick {
-                return Event::Accept(vec![entry.name.clone()]);
+                return Event::Accept(vec![self.pick_name(entry)]);
             }
             let (id, name) = (entry.id, entry.name.clone());
             return self.enter(id, &name);
@@ -157,11 +158,11 @@ impl FileDlg {
             return ev;
         }
         if !names.is_empty() {
-            return Event::Accept(names);
+            return Event::Accept(self.pick_names(names));
         }
         if let Some(entry) = focused.and_then(|i| self.shell.entries.get(i)) {
             if !entry.is_dir {
-                return Event::Accept(vec![entry.name.clone()]);
+                return Event::Accept(vec![self.pick_name(entry)]);
             }
             let (id, name) = (entry.id, entry.name.clone());
             return self.enter(id, &name);
@@ -208,6 +209,7 @@ impl FileDlg {
         let ev = self.left_address(ev);
         if self.filetype.selected != before && matches!(ev, Event::Redraw | Event::None) {
             self.wildcard = None;
+            self.end_found_for_relist();
             Event::FilterChanged(self.filetype.selected)
         } else {
             ev
@@ -414,8 +416,12 @@ impl FileDlg {
         }
     }
 
-    /// Opens the rename box on the one selected entry, its name but the extension selected.
+    /// Opens the rename box on the one selected entry, its name but the extension selected; none
+    /// on a search result.
     pub(super) fn begin_rename(&mut self) -> Event {
+        if self.found_shown() {
+            return Event::None;
+        }
         let Some(i) = self.shell.selection.single() else {
             return Event::None;
         };
@@ -479,10 +485,10 @@ impl FileDlg {
     }
 
     /// Delete on the selection (for good with `erase`): its names to the host, nothing with none
-    /// selected.
+    /// selected or on search results.
     pub(super) fn delete_selected(&self, erase: bool) -> Event {
         let names: Vec<String> = self.selected().iter().map(|e| e.name.clone()).collect();
-        if names.is_empty() {
+        if names.is_empty() || self.found_shown() {
             Event::None
         } else {
             Event::Delete { names, erase }

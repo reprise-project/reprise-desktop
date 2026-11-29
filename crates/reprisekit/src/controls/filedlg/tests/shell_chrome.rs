@@ -430,7 +430,10 @@ fn enter_in_a_search_never_accepts_a_file_the_search_hides() {
     d.shortcut(client(&d), u32::from('e'), true, false, false);
     typed(&mut d, "RE");
     assert_eq!(names(&d), ["Report.txt"]);
-    assert!(matches!(key(&mut d, form::Key::Enter), Event::None));
+    assert!(matches!(
+        key(&mut d, form::Key::Enter),
+        Event::Search { .. }
+    ));
     key(&mut d, form::Key::Escape);
     assert_eq!(d.focus, Focus::Search);
     let accepted = key(&mut d, form::Key::Enter);
@@ -502,6 +505,226 @@ fn new_folder_ends_the_search_and_a_relist_keeps_it() {
     assert_eq!(d.chrome.nav.search.text(), "");
     d.set_listing(work());
     assert!(d.chrome.unsearched.is_none());
+}
+
+/// A search result in `folder`, its In Folder text.
+fn found(name: &str, folder: &str, is_dir: bool) -> shellview::Entry {
+    let e = if is_dir { dir(name) } else { file(name) };
+    shellview::Entry {
+        folder: folder.into(),
+        ..e
+    }
+}
+
+/// Types `text` into the search and presses Enter: the search's serial.
+fn search(d: &mut FileDlg, text: &str) -> u64 {
+    d.shortcut(client(d), u32::from('e'), true, false, false);
+    typed(d, text);
+    match key(d, form::Key::Enter) {
+        Event::Search { serial, .. } => serial,
+        ev => panic!("Enter in the search searches, got {ev:?}"),
+    }
+}
+
+fn plan_results() -> Vec<shellview::Entry> {
+    vec![
+        found("plan.txt", "/home/u/Documents/Work", false),
+        found("Plans", "/home/u/Documents", true),
+    ]
+}
+
+#[test]
+fn enter_in_the_search_asks_below_the_folder_and_a_new_enter_replaces_the_search() {
+    let (mut d, _, _) = glass(DlgMode::Open);
+    d.shortcut(client(&d), u32::from('e'), true, false, false);
+    typed(&mut d, "plan ");
+    let Event::Search {
+        serial: first,
+        text,
+    } = key(&mut d, form::Key::Enter)
+    else {
+        panic!("Enter in the search searches");
+    };
+    assert_eq!(text, "plan", "the text is trimmed");
+    assert_eq!(d.searching(), Some(first));
+    let Event::Search { serial: second, .. } = key(&mut d, form::Key::Enter) else {
+        panic!("a second Enter searches again");
+    };
+    assert_ne!(first, second);
+    assert_eq!(d.searching(), Some(second));
+    assert!(
+        !d.set_found(first, plan_results()),
+        "the first answer is dropped"
+    );
+    assert!(names(&d).is_empty(), "the folder's names stay narrowed");
+    assert!(d.set_found(second, plan_results()));
+    assert_eq!(names(&d), ["Plans", "plan.txt"]);
+    assert_eq!(d.searching(), None);
+    assert_eq!(d.focus, Focus::Search);
+}
+
+#[test]
+fn results_show_their_folders_until_the_text_changes_or_esc_empties_it() {
+    let (mut d, _, _) = glass(DlgMode::Open);
+    d.shell.set_mode(Mode::Details);
+    d.shell.sort = Some((2, false));
+    let serial = search(&mut d, "plan");
+    assert!(d.set_found(serial, plan_results()));
+    let titles: Vec<&str> = d.shell.columns.iter().map(|c| c.title.as_str()).collect();
+    assert_eq!(
+        titles,
+        ["Name", "In Folder", "Size", "Type", "Date Modified"]
+    );
+    assert_eq!(d.shell.sort, Some((3, false)), "still by Type, descending");
+    assert_eq!(d.entries()[1].folder, "/home/u/Documents");
+    assert_eq!(
+        d.chrome.nav.crumbs.crumbs[0].label,
+        "Search results in Documents"
+    );
+    assert_eq!(d.remembered().sort, shellview::Field::Kind);
+    assert!(matches!(
+        key(&mut d, form::Key::Edit(EditKey::Insert("x".into()))),
+        Event::Refresh
+    ));
+    assert!(
+        names(&d).is_empty(),
+        "the folder narrows to \"planx\" again"
+    );
+    assert_eq!(d.shell.fields, shellview::details_fields());
+    assert_eq!(d.shell.sort, Some((2, false)));
+    let serial = search(&mut d, "");
+    assert!(d.set_found(serial, plan_results()));
+    assert!(matches!(key(&mut d, form::Key::Escape), Event::Refresh));
+    assert_eq!(names(&d), ["Report.txt", "notes.txt", "Music", "Letters"]);
+    assert_eq!(d.shell.columns.len(), 4);
+}
+
+#[test]
+fn results_show_in_details_and_the_folder_s_view_comes_back_after() {
+    let (mut d, _, _) = glass(DlgMode::Open);
+    d.shell.set_mode(Mode::Icons);
+    let serial = search(&mut d, "plan");
+    assert!(d.set_found(serial, plan_results()));
+    assert_eq!(d.view(), Mode::Details);
+    assert_eq!(
+        d.remembered().mode,
+        Mode::Icons,
+        "the folder's view is kept"
+    );
+    assert!(matches!(key(&mut d, form::Key::Escape), Event::Refresh));
+    assert_eq!(d.view(), Mode::Icons);
+    for picked in [Mode::List, Mode::Details] {
+        let serial = search(&mut d, "plan");
+        assert!(d.set_found(serial, plan_results()));
+        d.pick_view(picked);
+        assert_eq!(d.remembered().mode, picked, "a view picked over results");
+        assert!(matches!(key(&mut d, form::Key::Escape), Event::Refresh));
+        assert_eq!(d.view(), picked, "a view picked over results stays");
+    }
+}
+
+#[test]
+fn a_filter_or_hidden_change_ends_the_results_before_the_relist() {
+    let (mut d, _, _) = glass(DlgMode::Open);
+    let serial = search(&mut d, "plan");
+    assert!(d.set_found(serial, plan_results()));
+    assert!(matches!(d.toggle_hidden(), Event::Refresh));
+    assert!(!d.found_shown());
+    assert_eq!(d.shell.fields, shellview::details_fields());
+    let serial = search(&mut d, "plan");
+    assert!(d.set_found(serial, plan_results()));
+    d.filetype.selected = 1;
+    assert!(matches!(
+        d.filter_event(0, Event::None),
+        Event::FilterChanged(1)
+    ));
+    assert!(!d.found_shown(), "results read under the old filter go");
+    let waiting = search(&mut d, "plan");
+    d.filetype.selected = 0;
+    assert!(matches!(
+        d.filter_event(1, Event::None),
+        Event::FilterChanged(0)
+    ));
+    assert_eq!(d.searching(), None, "a search under way stops");
+    assert!(
+        !d.set_found(waiting, plan_results()),
+        "its answer is dropped"
+    );
+}
+
+#[test]
+fn two_selected_results_of_one_name_are_picked_by_both_paths() {
+    let (mut d, _, _) = glass(DlgMode::Open);
+    let serial = search(&mut d, "plan");
+    let twins = vec![
+        found("plan.txt", "/home/u/a", false),
+        found("plan.txt", "/home/u/b", false),
+    ];
+    assert!(d.set_found(serial, twins));
+    d.shell.selection.set = [0, 1].into();
+    let names = d.pick_names(vec!["plan.txt".into(), "plan.txt".into()]);
+    let folders: Vec<&str> = d.entries().iter().map(|e| e.folder.as_str()).collect();
+    let want: Vec<String> = folders.iter().map(|f| format!("{f}/plan.txt")).collect();
+    assert_eq!(names, want);
+}
+
+#[test]
+fn esc_before_the_answer_stops_the_search_and_the_late_answer_is_dropped() {
+    let (mut d, _, _) = glass(DlgMode::Open);
+    let serial = search(&mut d, "plan");
+    assert!(matches!(key(&mut d, form::Key::Escape), Event::Refresh));
+    assert_eq!(d.searching(), None);
+    assert!(!d.set_found(serial, plan_results()));
+    assert_eq!(names(&d), ["Letters", "Music", "notes.txt", "Report.txt"]);
+}
+
+#[test]
+fn a_relist_keeps_the_results_and_another_folder_ends_them() {
+    let (mut d, _, _) = glass(DlgMode::Open);
+    let serial = search(&mut d, "plan");
+    assert!(d.set_found(serial, plan_results()));
+    d.set_listing(docs(vec![dir("Letters"), file("plans.md")]));
+    assert_eq!(names(&d), ["Plans", "plan.txt"]);
+    d.set_listing(work());
+    assert_eq!(names(&d), ["plan.txt"]);
+    assert_eq!(d.entries()[0].folder, "", "the folder's own entry");
+    assert_eq!(d.shell.fields, shellview::details_fields());
+    assert_eq!(d.chrome.nav.search.text(), "");
+}
+
+#[test]
+fn a_result_is_picked_by_its_full_path_and_rename_and_delete_leave_it_alone() {
+    let (mut d, _, _) = glass(DlgMode::Open);
+    let serial = search(&mut d, "plan");
+    assert!(d.set_found(serial, plan_results()));
+    let r = client(&d);
+    let picked = d.double_click(r, Some(Hit::Shell(shellview::Hit::Entry(1))));
+    assert!(
+        matches!(&picked, Event::Accept(n) if n == &["/home/u/Documents/Work/plan.txt"]),
+        "got {picked:?}"
+    );
+    assert!(matches!(d.begin_rename(), Event::None));
+    assert!(matches!(d.delete_selected(false), Event::None));
+    d.open_context(true, (10, 10), false);
+    let rows = menu_labels(&d);
+    assert!(!rows.iter().any(|l| l.contains("Pin")), "no Pin: {rows:?}");
+
+    let (mut d, _, _) = glass(DlgMode::Save);
+    let serial = search(&mut d, "plan");
+    assert!(d.set_found(serial, plan_results()));
+    d.shell.selection.set_only(Some(1));
+    d.sync_name_field();
+    let saved = d.activate(true);
+    assert!(
+        matches!(&saved, Event::Accept(n) if n == &["/home/u/Documents/Work/plan.txt"]),
+        "got {saved:?}"
+    );
+    d.set_file_name("other.txt");
+    let typed = d.activate(true);
+    assert!(
+        matches!(&typed, Event::Accept(n) if n == &["other.txt"]),
+        "a typed name stays in the folder shown, got {typed:?}"
+    );
 }
 
 #[test]
@@ -739,14 +962,15 @@ fn a_live_look_switch_relayouts_and_keeps_the_dialogs_state() {
 
 /// The dialog under the chrome, light and dark at scale 1 and 2: Open at rest in Details, Save
 /// As with a name typed, a folder pick, a crumb hot with its chevron's menu open, Organize open,
-/// the Views menu open, the pane with a row hot, a search, the dialog at its narrowest, text at
+/// the Views menu open, the pane with a row hot, a search, its results below the folder, the
+/// dialog at its narrowest, text at
 /// 200%, and names holding a line break and a right-to-left mark in the crumbs, the view, the
 /// pane and a chevron's menu.
 #[test]
 fn the_chrome_is_drawn_as_pinned() {
     crate::pins::fonts();
     type Setup = fn(&mut FileDlg, &TextRenderer);
-    let states: [(&str, DlgMode, Setup); 10] = [
+    let states: [(&str, DlgMode, Setup); 11] = [
         ("open", DlgMode::Open, |_, _| {}),
         ("save", DlgMode::Save, |d, _| {
             d.set_file_name("Letter to Ann")
@@ -779,6 +1003,10 @@ fn the_chrome_is_drawn_as_pinned() {
         ("search", DlgMode::Open, |d, _| {
             d.shortcut(client(d), u32::from('e'), true, false, false);
             typed(d, "o");
+        }),
+        ("found", DlgMode::Open, |d, _| {
+            let serial = search(d, "plan");
+            d.set_found(serial, plan_results());
         }),
         ("narrow", DlgMode::Open, |d, _| {
             let min = d.min_client();

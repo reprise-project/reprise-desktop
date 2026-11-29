@@ -567,6 +567,9 @@ fn collect_with(
     mut check: impl FnMut(&Path, &AtomicBool) -> bool + Send + 'static,
 ) -> Vec<PathBuf> {
     let started = Instant::now();
+    // Only a live search reaps and kills the tool; a dialog process that exits mid-search takes
+    // fd with it. plocate is setgid, which drops the signal, and ends at its next write.
+    crate::subprocess::die_with_thread(&mut cmd);
     let child = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

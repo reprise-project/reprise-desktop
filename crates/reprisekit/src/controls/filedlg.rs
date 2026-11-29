@@ -40,6 +40,7 @@ mod chrome;
 mod context;
 mod drag;
 mod draw;
+mod found;
 mod keys;
 mod layout;
 mod pointer;
@@ -47,6 +48,7 @@ mod popped;
 mod remembered;
 
 pub use chrome::{NavDrive, SHELL_CLIENT};
+pub use found::found_path;
 pub use popped::Popped;
 pub use remembered::Remembered;
 
@@ -358,6 +360,13 @@ pub enum Event {
     /// The size grip was pressed: the host resizes its window from the
     /// lower-right corner, and hands the new size to `set_size`.
     Resize,
+    /// Enter in the search: the host searches below the folder shown for `text` off the loop
+    /// and hands what it finds to [`FileDlg::set_found`] with `serial`. It stops the search once
+    /// [`FileDlg::searching`] names another.
+    Search {
+        serial: u64,
+        text: String,
+    },
     Cancel,
 }
 
@@ -687,12 +696,18 @@ impl FileDlg {
 
     /// Replaces the listing, pushing the outgoing folder onto history (onto
     /// forward after Back) and resetting selection and scroll. A relist of the
-    /// folder shown keeps them instead, by name ([`FileDlg::kept_view`]).
+    /// folder shown keeps them instead, by name ([`FileDlg::kept_view`]), and while search results
+    /// show it waits behind them.
     pub fn set_listing(&mut self, folder: Folder) {
         let same = self.folder == Some(folder.id);
+        if same && self.found_shown() {
+            self.chrome.unsearched = Some(folder.entries);
+            return;
+        }
         let kept = (same && !self.shell.entries.is_empty()).then(|| self.kept_view());
         if !same {
             self.expected = None;
+            self.end_found();
         }
         if let Some(prev) = self.folder
             && prev != folder.id
@@ -1267,21 +1282,24 @@ impl FileDlg {
     /// View > Hidden Items moves: the host lists the folder again.
     pub(super) fn toggle_hidden(&mut self) -> Event {
         self.show_hidden = !self.show_hidden;
+        self.end_found_for_relist();
         Event::Refresh
     }
 
     /// The view and sort to hand the next dialog. A view with no sort column reads as Name.
     pub fn remembered(&self) -> Remembered {
-        let (col, ascending) = self.shell.sort.unwrap_or((0, true));
-        match self.shell.fields.get(col) {
+        let (fields, sort) = self.folder_sort();
+        let (col, ascending) = sort.unwrap_or((0, true));
+        let mode = self.folder_mode();
+        match fields.get(col) {
             Some(&sort) => Remembered {
-                mode: self.shell.mode,
+                mode,
                 sort,
                 ascending,
                 hidden: self.show_hidden,
             },
             None => Remembered {
-                mode: self.shell.mode,
+                mode,
                 hidden: self.show_hidden,
                 ..Remembered::default()
             },
