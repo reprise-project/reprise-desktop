@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::hash::Hash;
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv6Addr};
 use std::time::{Duration, Instant};
 
 pub const FREE_FAILURES: u32 = 3;
@@ -152,6 +152,15 @@ impl<K: Eq + Hash + Clone> Throttle<K> {
         let first = *self.recent.get(n.checked_sub(PAUSE_AFTER)?)?;
         let last = *self.recent.back()?;
         (last.duration_since(first) < PAUSE_WINDOW).then_some(last + PAUSE)
+    }
+}
+
+/// What a throttle keyed by address counts `ip` as: itself for IPv4, its /64 for IPv6, which one
+/// host may hold whole.
+pub fn place(ip: IpAddr) -> IpAddr {
+    match ip.to_canonical() {
+        IpAddr::V6(v6) => IpAddr::V6(Ipv6Addr::from_bits(v6.to_bits() & (u128::MAX << 64))),
+        v4 => v4,
     }
 }
 

@@ -16,7 +16,7 @@ use repriselogin::account::{nt_hash, same_hash};
 use repriselogin::front::{FrontEvent, FrontRequest, NlaUser, Secret};
 use repriselogin::greeter::{AuthKind, Note};
 use repriselogin::machine::MachineConfig;
-use repriselogin::throttle::{Attempt, Pause, Throttle};
+use repriselogin::throttle::{Attempt, Pause, Throttle, place};
 use zeroize::Zeroizing;
 
 use super::account::Accounts;
@@ -726,7 +726,7 @@ impl Daemon {
         let checks: usize = (self.remote.logins.values())
             .map(|l| l.lookups as usize + usize::from(matches!(l.step, Step::Checking { .. })))
             .sum();
-        let peer = peer.ip();
+        let peer = peer.ip().to_canonical();
         let nla = matches!(secret, Secret::Delegated(_));
         self.remote.logins.insert(
             conn,
@@ -745,8 +745,8 @@ impl Daemon {
         );
         let gate = self.gate(now, peer, nla, checks, out);
         let throttle = self.remote.throttle_mut(nla);
-        let attempt = gate.is_none().then(|| throttle.failed(peer, now));
-        let backoff = throttle.delay(peer, now);
+        let attempt = gate.is_none().then(|| throttle.failed(place(peer), now));
+        let backoff = throttle.delay(place(peer), now);
         if let Some(l) = self.remote.logins.get_mut(&conn) {
             l.attempt = attempt;
             l.backoff_s = u32::try_from(backoff.as_millis().div_ceil(1000)).unwrap_or(u32::MAX);
@@ -787,7 +787,7 @@ impl Daemon {
             return Some("remote logins are off");
         }
         let throttle = self.remote.throttle_mut(nla);
-        if !throttle.delay(peer, now).is_zero() {
+        if !throttle.delay(place(peer), now).is_zero() {
             return Some(match nla {
                 true => "the address backs off after failed NLA logins",
                 false => "the address backs off after failed TLS logins",
@@ -984,7 +984,7 @@ impl Daemon {
                 true => &mut self.remote.nla_throttle,
                 false => &mut self.remote.tls_throttle,
             };
-            throttle.succeeded(l.peer, attempt, now);
+            throttle.succeeded(place(l.peer), attempt, now);
             l.backoff_s = 0;
         }
         let cancel = Effect::ToWorker {
@@ -1332,10 +1332,28 @@ impl Daemon {
     }
 
     /// Forwards an accepted login to its session; one whose session ended since is denied, so the
-    /// intake never opens a link for a uid the daemon no longer tracks.
-    pub(super) fn front_ready(&mut self, conn: u64, user: &str, out: &mut Vec<Effect>) {
+    /// intake never opens a link for a uid the daemon no longer tracks. `peer` is the address the
+    /// passed socket is connected to, which must be the one the login was checked and throttled as.
+    pub(super) fn front_ready(
+        &mut self,
+        conn: u64,
+        user: &str,
+        peer: Option<IpAddr>,
+        out: &mut Vec<Effect>,
+    ) {
         match self.remote.logins.get_mut(&conn) {
             Some(l) if l.user == user && matches!(l.step, Step::Accepted { .. }) => {
+                if peer != Some(l.peer) {
+                    out.push(Effect::Log(
+                        Level::Warn,
+                        format!(
+                            "dropping conn {conn}: its socket is not connected to {}",
+                            l.peer
+                        ),
+                    ));
+                    self.forget(conn, out);
+                    return out.push(Effect::DropConn { conn });
+                }
                 let Step::Accepted { uid } = l.step else {
                     unreachable!()
                 };
