@@ -288,6 +288,7 @@ pub(super) fn details_listview(sv: &ShellView) -> DetailsView<'_> {
         clicks: Default::default(),
         thumb: Default::default(),
         typed: Default::default(),
+        note: None,
     }
 }
 
@@ -345,6 +346,7 @@ pub(super) fn with_details<T>(
         clicks: Default::default(),
         thumb: Default::default(),
         typed: Default::default(),
+        note: None,
     };
     let lv_lay = listview::layout(&lv, lay.frame, &lay.controls);
     let out = f(&mut lv, &lv_lay);

@@ -37,7 +37,7 @@ mod hit;
 mod keys;
 mod layout;
 mod marquee;
-mod note;
+pub(crate) mod note;
 mod rename;
 mod scroll;
 
@@ -56,7 +56,7 @@ pub use keys::{step, type_ahead};
 pub(crate) use layout::LAYOUTS;
 pub use layout::{LayoutCache, label_rect, layout};
 pub use marquee::{MARQUEE_SLOP, MarqueeDrag};
-pub use note::{Note, note_rects, on_note_button};
+pub use note::{Note, no_match, note_rects, on_note_button};
 pub(crate) use rename::draw_wrapped_rename;
 pub use rename::{edit_index_at, rename_rect};
 pub use scroll::{

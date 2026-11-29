@@ -14,6 +14,7 @@ use repriseapp::navrow::{self as nav, Nav, panel};
 use reprisekit::controls::commandbar::{Drop, Item};
 use reprisekit::controls::detailspane::{self, DetailsPane, Facts};
 use reprisekit::controls::navrow;
+use reprisekit::controls::shellview;
 use reprisekit::text::Align;
 
 /// The desktop entry the crumbs name.
@@ -484,6 +485,8 @@ impl Folder {
         let (sel, edit_at) = (at(keep), at(edit));
         let view = &mut self.list.view;
         view.rows = shown.iter().map(|&i| self.all_cells[i].clone()).collect();
+        let missed = s.running && !want.is_empty() && shown.is_empty();
+        view.note = missed.then(shellview::no_match);
         view.selection.set_only(sel);
         view.top = view.top.min(view.rows.len().saturating_sub(1));
         match (edit_at, view.edit.as_mut()) {

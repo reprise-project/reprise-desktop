@@ -463,6 +463,27 @@ fn the_search_narrows_the_view_and_esc_brings_the_folder_back() {
 }
 
 #[test]
+fn a_search_with_no_hits_says_so_until_it_ends() {
+    let (mut d, _, _) = glass(DlgMode::Open);
+    d.shortcut(client(&d), u32::from('e'), true, false, false);
+    typed(&mut d, "zz");
+    assert!(names(&d).is_empty());
+    let note = d.shell.note.as_ref().map(|n| n.text.as_str());
+    assert_eq!(note, Some("No items match your search."));
+    key(&mut d, form::Key::Escape);
+    assert_eq!(d.shell.note, None);
+}
+
+#[test]
+fn results_from_below_the_folder_take_the_no_hits_note_away() {
+    let (mut d, _, _) = glass(DlgMode::Open);
+    let serial = search(&mut d, "plan");
+    assert!(d.shell.note.is_some(), "the open folder holds no plan");
+    assert!(d.set_found(serial, plan_results()));
+    assert_eq!(d.shell.note, None);
+}
+
+#[test]
 fn a_paste_goes_into_the_search_or_the_address_with_the_keyboard() {
     let (mut d, _, _) = glass(DlgMode::Open);
     let r = client(&d);

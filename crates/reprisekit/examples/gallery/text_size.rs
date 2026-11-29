@@ -668,7 +668,13 @@ pub fn render_tree_icons(pct: u32) -> Canvas {
                 columns: lv.columns.clone(),
                 ..listview::ListView::default()
             };
-            for lv in [&lv, &bare] {
+            let missed = listview::ListView {
+                rows: listview::IconRows::default(),
+                columns: lv.columns.clone(),
+                note: Some(reprisekit::controls::shellview::no_match()),
+                ..listview::ListView::default()
+            };
+            for lv in [&lv, &bare, &missed] {
                 let mut l = Canvas::new((frame.width * s) as u32, (frame.height * s) as u32);
                 listview::draw(&mut l, text, &theme.paint(), lv, &lay, None, font);
                 parts.push(l);

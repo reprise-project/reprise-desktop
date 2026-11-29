@@ -22,6 +22,7 @@ use crate::classic::widgets::{
 };
 use crate::controls::metrics::ControlMetrics;
 use crate::controls::scrollbar::{self, ThumbDrag};
+use crate::controls::shellview::note;
 use crate::look::Paint;
 use crate::look::widgets::header as header_widgets;
 use crate::look::widgets::item::{self, Mark};
@@ -272,6 +273,10 @@ pub struct ListView<R: Rows = Vec<Row>, C = Vec<Column>, S = Selection> {
     pub thumb: ThumbDrag,
     /// The letters typed on the list in a row, for [`ListView::jump`].
     pub typed: TypeAhead,
+    /// The line the list shows while it has no rows, as a shell view's note
+    /// ([`shellview::no_match`](crate::controls::shellview::no_match) for a search that found
+    /// nothing).
+    pub note: Option<String>,
 }
 
 impl<R: Rows + Default> Default for ListView<R> {
@@ -298,6 +303,7 @@ impl<R: Rows + Default> Default for ListView<R> {
             clicks: DoubleClick::default(),
             thumb: ThumbDrag::default(),
             typed: TypeAhead::default(),
+            note: None,
         }
     }
 }
@@ -1223,6 +1229,10 @@ pub fn draw<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
     let left = lv.left_in(lay);
     c.with_clip(header, |c| draw_header(c, text, p, lv, lay, header, px));
     c.with_clip(body, |c| draw_rows(c, text, p, lv, lay, body, px));
+    if let Some(msg) = lv.shown_note() {
+        let line = note::line_in(lay.body, msg, text, px / s.max(1) as u32, lay.text);
+        c.with_clip(body, |c| note::draw_line(c, text, p, line, msg, px));
+    }
     if let Some(sb) = lay.scrollbar {
         draw_scrollbar(
             c,
@@ -1299,6 +1309,10 @@ pub fn sample() -> ListView {
 }
 
 impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
+    fn shown_note(&self) -> Option<&str> {
+        self.note.as_deref().filter(|_| self.rows.is_empty())
+    }
+
     /// The list view's `access` part: one option per row in view and for the focused row, named by
     /// its first column, described by the others and placed in the set by its index. Selected rows
     /// are marked, check rows carry their check. The list's bounds are the body, so a row scrolled
@@ -1344,6 +1358,10 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
         n.set_scroll_y_min(0.0);
         n.set_scroll_y_max(self.max_top(lay) as f64 * row_h);
         let id = tree.push(parent, key, n);
+        if let Some(msg) = self.shown_note() {
+            let line = note::band(lay.body, lay.text);
+            tree.push(id, "note", access::static_text(line, msg, true));
+        }
         let sel = self.selection.borrow();
         let cols = self.columns.as_ref();
         let mut focus = id;

@@ -1,6 +1,8 @@
 //! The note a view shows in place of its items, such as a compressed folder that wants its
 //! password: a line of text centred at the top of the cells' area, and a centred row of push
-//! buttons under it when the note has any, stacked when the row is wider than the cells.
+//! buttons under it when the note has any, stacked when the row is wider than the cells. A
+//! Details list ([`ListView::note`](crate::controls::listview::ListView::note)) draws the same
+//! line over its body.
 
 use super::{Layout, ShellView, cells_area};
 use crate::access::{self, Tree, accesskit};
@@ -9,6 +11,7 @@ use crate::look::{Paint, widgets};
 use crate::pointer::Pointer;
 use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer, split_mnemonic};
+use crate::theme::TextUnits;
 use accesskit::NodeId;
 
 /// From the top of the cells' area to the note's text, 100% px.
@@ -31,6 +34,39 @@ pub struct Note {
     pub button: Pointer<usize>,
 }
 
+/// What a view whose search found nothing says in place of its items.
+pub fn no_match() -> String {
+    tr!("shellview-no-match")
+}
+
+/// The band across `area` (a view's cells) the note's line sits in.
+pub(crate) fn band(area: Rect, u: TextUnits) -> Rect {
+    Rect::new(area.x, area.y + u.len(TOP), area.width, u.len(LINE_H))
+}
+
+/// The note's line `msg` in `area`, centred in its [`band`]; the font `px` at scale 1.
+pub(crate) fn line_in(area: Rect, msg: &str, text: &TextRenderer, px: u32, u: TextUnits) -> Rect {
+    let band = band(area, u);
+    let tw = text.measure(msg, false, px).min(band.width);
+    let line = Rect::new(band.x + (band.width - tw) / 2, band.y, tw, band.height);
+    text.ink_box(line, msg, false, px, 1)
+}
+
+/// Draws `msg` on `line` (logical px) in the window's text; `px` is the font's size at `p.s`.
+pub(crate) fn draw_line(
+    c: &mut Canvas,
+    text: &TextRenderer,
+    p: &Paint,
+    line: Rect,
+    msg: &str,
+    px: u32,
+) {
+    let s = p.s.max(1);
+    let shown = text.ellipsize(msg, line.width, false, px / s as u32);
+    let ink = p.cs.window_text;
+    widgets::draw_label(c, text, p, line.scaled(s), &shown, ink, Align::Center, px);
+}
+
 /// The note's text rect and its buttons' rects in `lay`, in logical px, the font `px` at scale
 /// 1; None without a note.
 pub fn note_rects(
@@ -42,14 +78,7 @@ pub fn note_rects(
     let note = sv.note.as_ref()?;
     let area = cells_area(sv, lay);
     let u = lay.controls.text;
-    let tw = text.measure(&note.text, false, px).min(area.width);
-    let line = Rect::new(
-        area.x + (area.width - tw) / 2,
-        area.y + u.len(TOP),
-        tw,
-        u.len(LINE_H),
-    );
-    let line = text.ink_box(line, &note.text, false, px, 1);
+    let line = line_in(area, &note.text, text, px, u);
     let widths: Vec<i32> = (note.labels.iter())
         .map(|l| {
             let ink = text.measure(&split_mnemonic(l).0, false, px);
@@ -105,11 +134,9 @@ pub(super) fn draw(
     let (Some(note), Some((line, buttons))) = (&sv.note, note_rects(sv, lay, text, one)) else {
         return;
     };
-    let shown = text.ellipsize(&note.text, line.width, false, one);
     let focus = sv.focus_ring && sv.entries.is_empty();
     c.with_clip(cells_area(sv, lay).scaled(s), |c| {
-        let ink = p.cs.window_text;
-        widgets::draw_label(c, text, p, line.scaled(s), &shown, ink, Align::Center, px);
+        draw_line(c, text, p, line, &note.text, px);
         for (i, (label, b)) in note.labels.iter().zip(buttons).enumerate() {
             let (r, ptr) = (b.scaled(s), note.button.of(i));
             let lone = note.labels.len() == 1;

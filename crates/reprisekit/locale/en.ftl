@@ -1024,6 +1024,8 @@ details-original-location = Original Location
 details-date-deleted = Date Deleted
 details-in-folder = In Folder
 shellview-free-of = { $free } free of { $total }
+# A view or list while its search text matches none of its names.
+shellview-no-match = No items match your search.
 
 ## fingerprints, importsheet, deskwidget
 fingerprints-reader = Reader: { $name }

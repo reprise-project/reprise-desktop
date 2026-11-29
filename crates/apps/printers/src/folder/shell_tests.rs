@@ -316,6 +316,22 @@ fn the_search_keeps_the_printers_named_by_its_text_and_esc_brings_them_back() {
 }
 
 #[test]
+fn a_search_with_no_hits_says_so_until_it_finds_one() {
+    let ctx = glass(Mode::Light);
+    let mut f = folder(&ctx);
+    let s = snapshot();
+    f.key(&ctrl('e'), &s, &ctx);
+    for ch in "ZZ".chars() {
+        f.key(&typed(ch), &s, &ctx);
+    }
+    assert!(f.names.is_empty());
+    let note = f.list.view.note.as_deref();
+    assert_eq!(note, Some("No items match your search."));
+    f.key(&plain(keysym::ESCAPE), &s, &ctx);
+    assert_eq!(f.list.view.note, None);
+}
+
+#[test]
 fn tab_walks_the_nav_row_the_command_bar_and_the_list() {
     let ctx = glass(Mode::Light);
     let mut f = folder(&ctx);

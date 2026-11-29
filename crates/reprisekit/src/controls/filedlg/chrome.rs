@@ -863,14 +863,23 @@ impl FileDlg {
             self.search_crumbs(false);
         }
         let needle = self.chrome.nav.search.text().to_lowercase();
-        if needle.is_empty() {
-            return;
+        if !needle.is_empty() {
+            let all = self.shell.entries.clone();
+            self.shell
+                .entries
+                .retain(|e| e.name.to_lowercase().contains(&needle));
+            self.chrome.unsearched = Some(all);
         }
-        let all = self.shell.entries.clone();
-        self.shell
-            .entries
-            .retain(|e| e.name.to_lowercase().contains(&needle));
-        self.chrome.unsearched = Some(all);
+        self.note_misses();
+    }
+
+    /// A search that keeps no name says so in place of the view's items.
+    pub(super) fn note_misses(&mut self) {
+        let missed = self.chrome.unsearched.is_some() && self.shell.entries.is_empty();
+        self.shell.note = missed.then(|| shellview::Note {
+            text: shellview::no_match(),
+            ..Default::default()
+        });
     }
 
     /// The search's text changed: Enter's search ends, the view narrows to the names holding
@@ -897,6 +906,7 @@ impl FileDlg {
             self.chrome.unsearched = Some(all);
         }
         self.search_crumbs(searching);
+        self.note_misses();
         self.shell.selection.set_only(None);
         self.shell.edit = None;
         (self.shell.top, self.shell.left) = (0, 0);
