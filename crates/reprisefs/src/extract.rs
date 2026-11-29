@@ -725,29 +725,28 @@ fn extract(
         io_count(pid, "wchar").map(|w| w > allowed)
     };
     // Without a write count (no /proc, or one that does not show it), each entry bsdtar reports
-    // is measured once as it lands instead. A count lost mid-run starts that from what landed.
+    // is measured once as it lands instead. A count lost mid-run starts that from what landed,
+    // and the count is still read each tick, as it is cumulative should it come back.
     let counted = std::cell::Cell::new(io_count(pid, "wchar").is_some());
     let landed = std::cell::RefCell::new(Landed::default());
     let mut sampled: Option<std::time::Instant> = None;
     let tick = || {
         let due = sampled.is_none_or(|s| s.elapsed() >= WRITES_EVERY);
-        if !counted.get() || !due || past.get() {
+        if !due || past.get() {
             return;
         }
         sampled = Some(std::time::Instant::now());
         match wrote_past() {
             Some(true) => stop(),
             Some(false) => {}
-            None => {
+            None if counted.get() => {
                 counted.set(false);
                 let mut landed = landed.borrow_mut();
-                let walked = landed_files(&into, |st| {
-                    landed.add(st);
-                });
-                if walked.is_err() || landed.bytes > listed.bytes {
+                if catch_up(&into, &mut landed).is_err() || landed.bytes > listed.bytes {
                     stop();
                 }
             }
+            None => {}
         }
     };
     let mut n = 0;
@@ -1454,36 +1453,69 @@ pub(crate) fn finish_status(
 /// followed, and an entry gone before it is read holds none.
 fn landed_bytes(root: &Path) -> std::io::Result<u64> {
     let mut bytes = 0u64;
-    landed_files(root, |st| bytes = bytes.saturating_add(st.st_size as u64))?;
+    landed_files(root, false, |st| {
+        bytes = bytes.saturating_add(st.st_size as u64)
+    })?;
     Ok(bytes)
 }
 
+/// Counts into `landed` what has landed under `into` when the write count goes mid-run, passing
+/// over each folder it may not list or look into. bsdtar sets a folder's mode only as it closes
+/// the archive (one that exists keeps its own), so such a folder takes no more writes, and the
+/// check after `open_up` measures what it holds.
+fn catch_up(into: &Path, landed: &mut Landed) -> std::io::Result<()> {
+    landed_files(into, true, |st| {
+        landed.add(st);
+    })
+}
+
 /// Calls `each` with every regular file under `root`, once however many links it has, as
-/// [`landed_bytes`] walks.
-fn landed_files(root: &Path, mut each: impl FnMut(&libc::stat)) -> std::io::Result<()> {
+/// [`landed_bytes`] walks. With `skip_unreadable`, a folder it may not list or whose entries it may
+/// not stat is passed over whole.
+fn landed_files(
+    root: &Path,
+    skip_unreadable: bool,
+    mut each: impl FnMut(&libc::stat),
+) -> std::io::Result<()> {
     use crate::ops::at::{c_path, cwd, open_dir, stat_at};
     let gone = |e: &std::io::Error| e.kind() == std::io::ErrorKind::NotFound;
+    let shut =
+        |e: &std::io::Error| skip_unreadable && e.kind() == std::io::ErrorKind::PermissionDenied;
     let mut seen = std::collections::HashSet::new();
     // A folder still to list holds its parent's descriptor, so about one is open per level.
     let mut pending = Vec::new();
     let mut next = Some(std::rc::Rc::new(open_dir(cwd(), &c_path(root)?, true)?));
     while let Some(fd) = next.take() {
-        for (name, _) in crate::ops::entries_at(fd.as_fd())? {
-            let st = match stat_at(fd.as_fd(), &name) {
-                Err(e) if gone(&e) => continue,
-                st => st?,
-            };
-            match st.st_mode & libc::S_IFMT {
-                libc::S_IFDIR => pending.push((fd.clone(), name)),
-                libc::S_IFREG if st.st_nlink == 1 || seen.insert((st.st_dev, st.st_ino)) => {
-                    each(&st);
+        let read = || -> std::io::Result<_> {
+            let (mut files, mut folders) = (Vec::new(), Vec::new());
+            for (name, _) in crate::ops::entries_at(fd.as_fd())? {
+                let st = match stat_at(fd.as_fd(), &name) {
+                    Err(e) if gone(&e) => continue,
+                    st => st?,
+                };
+                match st.st_mode & libc::S_IFMT {
+                    libc::S_IFDIR => folders.push(name),
+                    libc::S_IFREG => files.push(st),
+                    _ => {}
                 }
-                _ => {}
+            }
+            Ok((files, folders))
+        };
+        match read() {
+            Err(e) if shut(&e) => {}
+            read => {
+                let (files, folders) = read?;
+                for st in files {
+                    if st.st_nlink == 1 || seen.insert((st.st_dev, st.st_ino)) {
+                        each(&st);
+                    }
+                }
+                pending.extend(folders.into_iter().map(|name| (fd.clone(), name)));
             }
         }
         while let Some((parent, name)) = pending.pop() {
             match open_dir(parent.as_fd(), &name, false) {
-                Err(e) if gone(&e) => {}
+                Err(e) if gone(&e) || shut(&e) => {}
                 fd => {
                     next = Some(fd?.into());
                     break;
@@ -1516,9 +1548,10 @@ impl Landed {
 }
 
 /// What landed as `entry`, a name bsdtar reported, under the folder open as `into`, each step
-/// opened without following a link.
+/// opened without following a link. A step is held `O_PATH`, so like bsdtar it needs only search
+/// permission on each folder.
 fn landed_at(into: std::os::fd::BorrowedFd, entry: &[u8]) -> std::io::Result<libc::stat> {
-    use crate::ops::at::{c_name, open_dir, stat_at};
+    use crate::ops::at::{c_name, open_at, stat_at};
     let name = crate::archive::unescape(entry);
     let mut parts = Vec::new();
     for c in Path::new(OsStr::from_bytes(&name)).components() {
@@ -1532,7 +1565,8 @@ fn landed_at(into: std::os::fd::BorrowedFd, entry: &[u8]) -> std::io::Result<lib
     let mut at: Option<std::os::fd::OwnedFd> = None;
     for step in steps {
         let dir = at.as_ref().map_or(into, |fd| fd.as_fd());
-        at = Some(open_dir(dir, step, false)?);
+        let flags = libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW;
+        at = Some(open_at(dir, step, flags)?);
     }
     stat_at(at.as_ref().map_or(into, |fd| fd.as_fd()), leaf)
 }
@@ -1564,6 +1598,59 @@ pub(crate) fn io_count(pid: u32, field: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_walk_after_a_lost_write_count_passes_over_a_folder_it_may_not_list_or_look_into() {
+        use std::os::unix::fs::PermissionsExt;
+        if !crate::testfs::modes_bind() {
+            return;
+        }
+        for mode in [0o300, 0o600] {
+            let t = tempfile::tempdir().unwrap();
+            let shut = t.path().join("shut");
+            std::fs::create_dir(&shut).unwrap();
+            std::fs::write(t.path().join("a.txt"), "ab").unwrap();
+            std::fs::write(shut.join("b.txt"), "xyz").unwrap();
+            std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(mode)).unwrap();
+            let mut landed = Landed::default();
+            let walked = catch_up(t.path(), &mut landed);
+            let strict = landed_bytes(t.path());
+            std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o700)).unwrap();
+            assert!(walked.is_ok(), "{mode:o}: {walked:?}");
+            assert_eq!(landed.bytes, 2, "{mode:o}: only a.txt is counted");
+            assert_eq!(
+                strict.map_err(|e| e.kind()),
+                Err(std::io::ErrorKind::PermissionDenied),
+                "{mode:o}: the check after open_up refuses a folder it may not read"
+            );
+        }
+    }
+
+    #[test]
+    fn an_entry_landing_in_a_folder_the_walk_passed_over_still_counts_toward_the_listing() {
+        use crate::ops::at::{c_path, cwd, open_dir};
+        use std::os::unix::fs::PermissionsExt;
+        if !crate::testfs::modes_bind() {
+            return;
+        }
+        let t = tempfile::tempdir().unwrap();
+        let shut = t.path().join("shut");
+        std::fs::create_dir(&shut).unwrap();
+        std::fs::write(shut.join("b.txt"), "xyz").unwrap();
+        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o300)).unwrap();
+        let mut landed = Landed::default();
+        let walked = catch_up(t.path(), &mut landed);
+        let into = open_dir(cwd(), &c_path(t.path()).unwrap(), true).unwrap();
+        let st = landed_at(into.as_fd(), b"./shut/b.txt");
+        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(walked.is_ok(), "{walked:?}");
+        assert_eq!(landed.bytes, 0, "the walk passes over the folder");
+        let listed = 2;
+        assert!(
+            landed.add(&st.unwrap()) > listed,
+            "the reported entry is measured and passes a 2-byte listing"
+        );
+    }
 
     fn bsdtar(dir: &Path, args: &[&str]) {
         let st = Command::new("bsdtar")
@@ -2154,6 +2241,9 @@ mod tests {
     #[test]
     fn a_made_folder_that_cannot_be_read_back_leaves_no_undo_entry() {
         use std::os::unix::fs::PermissionsExt;
+        if !crate::testfs::modes_bind() {
+            return;
+        }
         let t = tempfile::tempdir().unwrap();
         let d = t.path();
         std::fs::create_dir_all(d.join("src")).unwrap();

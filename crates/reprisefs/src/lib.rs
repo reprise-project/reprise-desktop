@@ -99,6 +99,19 @@ pub(crate) mod testfs {
         assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
     }
 
+    /// Whether a folder's mode keeps this process out, as it does not for root or a process with
+    /// `CAP_DAC_READ_SEARCH`.
+    pub fn modes_bind() -> bool {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let shut = t.path().join("shut");
+        std::fs::create_dir(&shut).unwrap();
+        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o300)).unwrap();
+        let binds = std::fs::read_dir(&shut).is_err();
+        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o700)).unwrap();
+        binds
+    }
+
     /// Runs the test `name` again with `env` set, in a process of its own in a new user and mount
     /// namespace (as root there); skipped where the host allows none.
     pub fn in_own_namespace(name: &str, env: &str) {
