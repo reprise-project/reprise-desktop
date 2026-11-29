@@ -267,11 +267,11 @@ pub struct DialogPlace {
     pub pin: Option<PathBuf>,
 }
 
-/// "<user>'s Home", or "Home" without `$USER`.
+/// The home folder's name, `$USER`'s.
 pub fn home_label() -> String {
     match std::env::var("USER") {
-        Ok(user) if !user.is_empty() => format!("{user}'s Home"),
-        _ => "Home".to_string(),
+        Ok(user) if !user.is_empty() => tr!("places-home-of", user = user),
+        _ => tr!("places-home"),
     }
 }
 

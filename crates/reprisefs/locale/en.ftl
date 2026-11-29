@@ -189,6 +189,10 @@ link-no-program = Reprise cannot find the program '{ $name }'.
 link-no-target = Reprise cannot find '{ $name }'.
 no-executable-bit = This file system cannot mark files as executable.
 
+## The home folder's name in places lists and titles: the user's, or plain Home without a user name
+places-home-of = { $user }'s Home
+places-home = Home
+
 ## The infotips of the shell folders
 place-tip-documents = Keeps your documents, pictures and other files together.
 place-tip-computer = Shows the drives and devices attached to this computer.
