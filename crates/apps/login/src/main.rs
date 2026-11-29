@@ -7,6 +7,7 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode, Stdio};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -56,6 +57,9 @@ const LEADER_POLL: Duration = Duration::from_millis(500);
 const LEADER_POLLS: u32 = 10;
 /// How long an account look-up may take before the account counts as no member.
 const LOOKUP_WAIT: Duration = Duration::from_secs(5);
+/// How long the uid of a name the login screen entered may take before the name counts as
+/// unknown.
+const RESOLVE_WAIT: Duration = Duration::from_secs(2);
 /// Threads for account look-ups and the account list. One stuck in NSS keeps its thread for
 /// good, so the pool is capped; a look-up waiting for a thread counts against its own wait.
 const LOOKUP_THREADS: usize = 8;
@@ -229,6 +233,7 @@ async fn run() -> Result<(), String> {
         world: WorldCache::default(),
         users: UserList::default(),
         listing_jobs: ListingJobs::default(),
+        name_job: OneJob::default(),
         front: front.clone(),
         front_units: logind.front_units(),
         accounts: serve_account(input.clone()),
@@ -513,6 +518,7 @@ struct Runtime {
     world: WorldCache,
     users: UserList,
     listing_jobs: ListingJobs,
+    name_job: OneJob,
     front: Rc<RefCell<Front>>,
     front_units: mpsc::UnboundedSender<FrontUnit>,
     accounts: Replies,
@@ -774,6 +780,22 @@ impl Runtime {
                     let _ = events.send(Event::Input(member));
                 });
             }
+            Effect::ResolveName { id, name } => {
+                let events = self.events.clone();
+                let Some(hold) = self.name_job.hold() else {
+                    log::warn!("the last login name look-up still runs; the name counts as typed");
+                    let _ = events.send(Event::Input(Input::Resolved { id, uid: None }));
+                    return;
+                };
+                tokio::task::spawn_local(async move {
+                    let job = move || {
+                        let _hold = hold;
+                        users::lookup(&name).map(|e| e.map(|e| e.uid))
+                    };
+                    let uid = resolve(RESOLVE_WAIT, job).await;
+                    let _ = events.send(Event::Input(Input::Resolved { id, uid }));
+                });
+            }
             Effect::OpenIntake { uid } => self.links.open(uid),
             Effect::Forward { conn, uid } => {
                 let held = self.front.borrow_mut().take(conn);
@@ -959,6 +981,44 @@ impl Drop for ListingHold {
     fn drop(&mut self) {
         (self.0.0.lock().unwrap_or_else(|e| e.into_inner())).remove(&self.1);
     }
+}
+
+/// One job at a time, past its wait too, so NSS that hangs holds at most one thread for it.
+#[derive(Clone, Default)]
+struct OneJob(Arc<AtomicBool>);
+
+impl OneJob {
+    /// Holds the job until the hold drops with it, or `None` while the last one runs.
+    fn hold(&self) -> Option<OneJobHold> {
+        let free = self
+            .0
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire);
+        free.is_ok().then(|| OneJobHold(self.clone()))
+    }
+}
+
+struct OneJobHold(OneJob);
+
+impl Drop for OneJobHold {
+    fn drop(&mut self) {
+        self.0.0.store(false, Ordering::Release);
+    }
+}
+
+/// The uid `job` resolves a login name to, run off the loop; `None` when it fails or runs past
+/// `wait`.
+async fn resolve(
+    wait: Duration,
+    job: impl FnOnce() -> io::Result<Option<u32>> + Send + 'static,
+) -> Option<u32> {
+    let why = match tokio::time::timeout(wait, tokio::task::spawn_blocking(job)).await {
+        Ok(Ok(Ok(uid))) => return uid,
+        Ok(Ok(Err(e))) => e.to_string(),
+        Ok(Err(e)) => e.to_string(),
+        Err(_) => format!("it took over {wait:?}"),
+    };
+    log::warn!("looking up a login name: {why}");
+    None
 }
 
 /// The answer to `Effect::LookUp` from `job`, run off the loop. One that fails or takes past
@@ -2000,6 +2060,28 @@ mod tests {
         assert!(bert.is_some(), "another uid has its own");
         drop(anna);
         assert!(jobs.hold(1001).is_some(), "anna's job ended");
+    }
+
+    #[tokio::test]
+    async fn a_name_look_up_that_never_answers_counts_as_no_uid_and_holds_the_next() {
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let names = OneJob::default();
+        let hold = names.hold().expect("the first hold");
+        let hung = move || {
+            let _hold = hold;
+            let _ = held.recv();
+            Ok(Some(1000))
+        };
+        assert_eq!(resolve(Duration::from_millis(20), hung).await, None);
+        assert!(
+            names.hold().is_none(),
+            "the hung look-up still holds its thread"
+        );
+        assert_eq!(
+            resolve(Duration::from_secs(5), || Ok(Some(1001))).await,
+            Some(1001)
+        );
+        drop(release);
     }
 
     fn entry(name: &str) -> UserEntry {

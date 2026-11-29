@@ -192,6 +192,8 @@ pub(super) struct Run {
     pub(super) d: Daemon,
     pub(super) now: Instant,
     pub(super) world: World,
+    /// Answers each `ResolveName` at once; `None` leaves them unanswered.
+    pub(super) resolve: Option<fn(&str) -> Option<u32>>,
 }
 
 impl Run {
@@ -208,6 +210,7 @@ impl Run {
             d: Daemon::new(config, Remembered::default()),
             now: Instant::now(),
             world: world(),
+            resolve: Some(|_| None),
         }
     }
 
@@ -262,7 +265,21 @@ impl Run {
     }
 
     pub(super) fn on(&mut self, input: Input) -> Vec<Effect> {
-        self.d.handle(self.now, &self.world, input)
+        let effects = self.d.handle(self.now, &self.world, input);
+        let Some(resolve) = self.resolve else {
+            return effects;
+        };
+        let mut out = Vec::new();
+        for effect in effects {
+            match effect {
+                Effect::ResolveName { id, name } => {
+                    let uid = resolve(&name);
+                    out.extend(self.on(Input::Resolved { id, uid }));
+                }
+                effect => out.push(effect),
+            }
+        }
+        out
     }
 
     /// A request from the running greeter, or from worker 1 with none running.
@@ -802,6 +819,207 @@ fn a_wrong_password_reports_an_auth_error_and_the_greeter_can_retry() {
     );
     assert_eq!(run.exited(2), vec![]);
     assert_eq!(run.greeter(create("anna")), spawn(3, Mode::Login, "anna"));
+}
+
+/// Worker `w`'s login of `user` with a wrong password, to its exit.
+fn fail_login(run: &mut Run, w: u32, user: &str) {
+    assert_eq!(run.greeter(create(user)), spawn(w, Mode::Login, user));
+    run.worker(w, secret("Password:"));
+    run.greeter(answer("wrong"));
+    run.worker(
+        w,
+        FromWorker::Failed {
+            kind: ErrorKind::Auth,
+            text: "Authentication failure".into(),
+        },
+    );
+    run.exited(w);
+}
+
+fn wait_reply(kind: ErrorKind, text: &str) -> Vec<Effect> {
+    reply(error(kind, text))
+}
+
+#[test]
+fn an_account_backs_off_after_three_failed_answers_until_its_password_passes() {
+    let mut run = Run::booted();
+    for w in 2..=4 {
+        fail_login(&mut run, w, "anna");
+    }
+    let backoff = wait_reply(ErrorKind::Backoff, BACKING_OFF);
+    assert_eq!(run.greeter(create("anna")), backoff);
+    assert_eq!(run.greeter(create("Anna")), backoff, "names fold case");
+    run.now += Duration::from_secs(2);
+    assert_eq!(run.greeter(create("anna")), spawn(5, Mode::Login, "anna"));
+    run.worker(5, secret("Password:"));
+    run.greeter(answer("right"));
+    assert_eq!(
+        run.worker(5, authed("anna", 1000)),
+        reply(GreeterReply::Success)
+    );
+    run.greeter(GreeterRequest::CancelSession);
+    for w in 6..=7 {
+        fail_login(&mut run, w, "anna");
+    }
+    assert_eq!(
+        run.greeter(create("anna")),
+        spawn(8, Mode::Login, "anna"),
+        "a passed password clears the failures before it"
+    );
+}
+
+#[test]
+fn another_accounts_passed_password_leaves_an_accounts_failures() {
+    let mut run = Run::booted();
+    for w in 2..=3 {
+        fail_login(&mut run, w, "anna");
+    }
+    assert_eq!(run.greeter(create("bert")), spawn(4, Mode::Login, "bert"));
+    run.worker(4, secret("Password:"));
+    run.greeter(answer("bert's own"));
+    run.worker(4, authed("bert", 1001));
+    run.greeter(GreeterRequest::CancelSession);
+    fail_login(&mut run, 5, "anna");
+    assert_eq!(
+        run.greeter(create("anna")),
+        wait_reply(ErrorKind::Backoff, BACKING_OFF)
+    );
+}
+
+#[test]
+fn every_name_of_an_account_counts_toward_its_back_off() {
+    let mut run = Run::booted();
+    run.resolve = Some(|name| match name {
+        "anna" | "anna@corp.example" | "CORP\\anna" => Some(1000),
+        _ => None,
+    });
+    fail_login(&mut run, 2, "anna");
+    fail_login(&mut run, 3, "anna@corp.example");
+    fail_login(&mut run, 4, "CORP\\anna");
+    assert_eq!(
+        run.greeter(create("anna")),
+        wait_reply(ErrorKind::Backoff, BACKING_OFF)
+    );
+    assert_eq!(run.greeter(create("bert")), spawn(5, Mode::Login, "bert"));
+}
+
+#[test]
+fn a_name_whose_look_up_never_answers_holds_only_its_own_login() {
+    let mut run = Run::booted();
+    run.resolve = None;
+    let asked = run.greeter(create("anna"));
+    let [Effect::ResolveName { id, name }] = &asked[..] else {
+        panic!("one ResolveName, got {asked:?}");
+    };
+    assert_eq!(name, "anna");
+    let id = *id;
+    assert!(matches!(
+        &run.greeter(GreeterRequest::Hello)[..],
+        [Effect::Reply(GreeterReply::Greeting(_))]
+    ));
+    assert_eq!(run.greeter(create("bert")), vec![refused(BUSY)]);
+    assert_eq!(
+        run.on(Input::Resolved { id, uid: None }),
+        spawn(2, Mode::Login, "anna"),
+        "the runtime's timeout answers with no uid, and the name stands as typed"
+    );
+    assert_eq!(
+        run.on(Input::Resolved {
+            id,
+            uid: Some(1000)
+        }),
+        vec![],
+        "a late answer finds nothing waiting"
+    );
+}
+
+#[test]
+fn a_login_cancelled_while_its_name_resolves_never_opens() {
+    let mut run = Run::booted();
+    run.resolve = None;
+    let asked = run.greeter(create("anna"));
+    let [Effect::ResolveName { id, .. }] = asked[..] else {
+        panic!("one ResolveName, got {asked:?}");
+    };
+    assert_eq!(
+        run.greeter(GreeterRequest::CancelSession),
+        reply(GreeterReply::Success)
+    );
+    assert_eq!(run.on(Input::Resolved { id, uid: None }), vec![]);
+}
+
+#[test]
+fn a_name_over_256_bytes_fails_before_pam_and_counts() {
+    let mut run = Run::booted();
+    let long = "a".repeat(MAX_NAME + 1);
+    assert_eq!(
+        run.greeter(create(&long)),
+        wait_reply(ErrorKind::Auth, NAME_TOO_LONG)
+    );
+    let power_as = GreeterRequest::PowerAs {
+        action: PowerAction::PowerOff,
+        user: long,
+    };
+    assert_eq!(
+        run.greeter(power_as),
+        wait_reply(ErrorKind::Auth, NAME_TOO_LONG)
+    );
+    assert_eq!(run.d.console_throttle.failures(ConsoleKey::TooLong), 2);
+    let longest = "a".repeat(MAX_NAME);
+    assert_eq!(
+        run.greeter(create(&longest)),
+        spawn(2, Mode::Login, &longest)
+    );
+}
+
+#[test]
+fn a_flood_of_new_names_leaves_a_backing_off_accounts_failures() {
+    let mut run = Run::booted();
+    for w in 2..=4 {
+        fail_login(&mut run, w, "anna");
+    }
+    for i in 0..CONSOLE_KEYS as u32 {
+        run.now += Duration::from_millis(1);
+        fail_login(&mut run, 5 + i, &format!("guest{i}"));
+    }
+    assert_eq!(
+        run.greeter(create("anna")),
+        wait_reply(ErrorKind::Backoff, BACKING_OFF)
+    );
+    assert_eq!(
+        run.d
+            .console_throttle
+            .failures(ConsoleKey::Name("guest0".into())),
+        0
+    );
+}
+
+#[test]
+fn a_login_cancelled_during_its_check_holds_the_next_for_the_refuse_delay() {
+    let mut run = Run::booted();
+    run.greeter(create("anna"));
+    run.worker(2, secret("Password:"));
+    run.greeter(answer("guess"));
+    run.now += Duration::from_millis(300);
+    run.greeter(GreeterRequest::CancelSession);
+    run.exited(2);
+    let held = wait_reply(ErrorKind::Checking, STILL_CHECKING);
+    assert_eq!(
+        run.greeter(create("bert")),
+        held,
+        "the worker's exit does not end the hold"
+    );
+    let power_as = GreeterRequest::PowerAs {
+        action: PowerAction::PowerOff,
+        user: "bert".into(),
+    };
+    assert_eq!(run.greeter(power_as), held);
+    run.now += REFUSE_DELAY - Duration::from_millis(300);
+    assert_eq!(
+        run.greeter(create("bert")),
+        spawn(3, Mode::Login, "bert"),
+        "REFUSE_DELAY after the answer"
+    );
 }
 
 #[test]

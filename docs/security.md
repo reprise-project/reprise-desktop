@@ -70,7 +70,7 @@ With `[power] locker` set, Reprise keeps the session locked if the external lock
 
 Unix sockets in `/run/reprise-login` (`0755`, root):
 
-- `greeter.sock` (`0660`, group `reprise-greeter`): accepts one connection from `reprise-greeter` (`SO_PEERCRED`) to run logins and power actions. Root logins are rejected before PAM, and failures wait 2 s.
+- `greeter.sock` (`0660`, group `reprise-greeter`): accepts one connection from `reprise-greeter` (`SO_PEERCRED`) to run logins and power actions. Root logins are rejected before PAM, and failures wait 2 s. After 3 failed passwords for one account on the login screen (logins and administrator checks together), the next try for that account waits 2 s, doubling with each failure up to 60 s, until that account's password passes. Every name NSS resolves to the account counts toward it (a name whose look-up fails or takes over 2 s counts as typed), and a name over 256 bytes fails at once as a wrong password would. A try cancelled after its password went out holds the next one until 3 s after that answer.
 - `session.sock` (`0666`): accepts only known logind sessions matching their UID to report interface changes and request Switch User.
 
 Passwords use zeroed buffers and redact in debug output. The daemon unit cannot use systemd sandboxing because user sessions descend from it. Restarting `reprise-login` leaves running sessions alive.

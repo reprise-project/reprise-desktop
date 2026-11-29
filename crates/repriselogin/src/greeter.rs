@@ -156,6 +156,10 @@ pub enum ErrorKind {
     Account,
     Refused,
     Failed,
+    /// The account backs off after failed passwords; the login screen may try again shortly.
+    Backoff,
+    /// A cancelled password check still holds the next login for a moment.
+    Checking,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
