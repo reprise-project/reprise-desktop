@@ -39,6 +39,8 @@ pub struct Offer {
     /// `connection.id`, which the balloon names.
     pub network: String,
     pub icon: &'static str,
+    /// What is missing, "pin" or "password", as the balloon says it.
+    pub secret: &'static str,
 }
 
 /// Whether a request refused for `refusal` gets a balloon: an autoconnect NetworkManager lets the
@@ -165,7 +167,11 @@ pub async fn run(
 }
 
 async fn show(session: &zbus::Connection, o: &Offer) -> zbus::Result<u32> {
-    let summary = tr!("netagent-balloon", network = o.network.as_str());
+    let summary = tr!(
+        "netagent-balloon",
+        network = o.network.as_str(),
+        secret = o.secret
+    );
     let (app, action) = (tr!("netagent-title"), tr!("netagent-balloon-action"));
     let b = notify::Balloon {
         app: &app,
@@ -233,6 +239,7 @@ mod tests {
             path: "/org/freedesktop/NetworkManager/Settings/3".into(),
             network: "Home".into(),
             icon: "network-wireless",
+            secret: "password",
         }
     }
 
@@ -428,12 +435,19 @@ mod tests {
             network: "Cafe".into(),
             ..home.clone()
         });
-        until("both balloons", || shown.lock().unwrap().len() == 2);
+        offers.post(Offer {
+            uuid: "u-3".into(),
+            network: "Dial".into(),
+            secret: "pin",
+            ..home.clone()
+        });
+        until("three balloons", || shown.lock().unwrap().len() == 3);
         assert_eq!(
             *shown.lock().unwrap(),
             [
                 "Home needs a password to connect.",
-                "Cafe needs a password to connect."
+                "Cafe needs a password to connect.",
+                "Dial needs a PIN to connect."
             ],
             "NetworkManager's retry got no second balloon"
         );

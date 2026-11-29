@@ -1,8 +1,9 @@
-//! The box that asks for a Wi-Fi network's key or password, or a Wi-Fi or wired network's 802.1X
-//! password or private key password: the icon and the intro (with the WPS line while push-button
-//! pairing runs), the secret's field, Show characters, Remember (with a note when greyed,
-//! [`crate::remember`]), a status line for Caps Lock and the WPA key rule, Connect, greyed until
-//! NetworkManager would take the secret, and Cancel.
+//! The box that asks for a Wi-Fi network's key or password, a Wi-Fi or wired network's 802.1X
+//! password or private key password, a PPPoE or mobile broadband password, or a SIM card's PIN: the
+//! icon and the intro (with the WPS line while push-button pairing runs), the secret's field, Show
+//! characters, Remember (with a note when greyed, [`crate::remember`]), a status line for Caps Lock
+//! and the WPA key or PIN rule, Connect, greyed until NetworkManager would take the secret, and
+//! Cancel.
 
 use std::cell::Cell;
 
@@ -22,6 +23,23 @@ pub fn icon_name(wired: bool) -> &'static str {
         "network-wired"
     } else {
         "network-wireless"
+    }
+}
+
+/// A mobile broadband box's icon names, best first: themes name a modem's icon in several ways.
+const MOBILE_ICONS: [&str; 4] = [
+    "network-cellular-connected",
+    "network-mobile-available",
+    "modem",
+    "network-wireless",
+];
+
+/// The box's icon names for `secret` of a wired or a wireless connection, best first.
+pub fn icon_names(wired: bool, secret: Secret) -> &'static [&'static str] {
+    match secret {
+        Secret::MobilePassword | Secret::SimPin => &MOBILE_ICONS,
+        _ if wired => &["network-wired"],
+        _ => &["network-wireless"],
     }
 }
 
@@ -53,16 +71,19 @@ pub const BUTTONS_GAP: i32 = 8;
 pub const CANCEL_X: i32 = CLIENT_W - MARGIN - BUTTON_W;
 pub const CONNECT_X: i32 = CANCEL_X - BUTTON_GAP - BUTTON_W;
 
-/// The longest secret the field takes, in bytes: a WPA or WEP key is at most 64, a password at
-/// most 1024.
+/// The longest secret the field takes, in bytes: a WPA or WEP key is at most 64, a PIN 8 and a
+/// password 1024.
 fn key_max(secret: Secret) -> usize {
     match secret {
         Secret::Psk | Secret::Wep { .. } => 64,
+        Secret::SimPin => 8,
         Secret::Sae
         | Secret::Leap
         | Secret::Password
         | Secret::KeyPassword
-        | Secret::Phase2KeyPassword => 1024,
+        | Secret::Phase2KeyPassword
+        | Secret::DslPassword
+        | Secret::MobilePassword => 1024,
     }
 }
 
@@ -77,10 +98,19 @@ pub fn title(network: &str) -> String {
     tr!("netagent-wifi-title", network = network)
 }
 
+/// The `$what` of the Remember row's messages for `secret`.
+pub fn what(secret: Secret) -> &'static str {
+    match secret {
+        Secret::SimPin => "pin",
+        _ => remember::PASSWORD,
+    }
+}
+
 /// The intro for `network`'s `secret`; `again` when the last one was refused.
 pub fn intro(network: &str, secret: Secret, again: bool) -> String {
     let what = match secret {
         Secret::Psk | Secret::Sae | Secret::Wep { .. } => "key",
+        Secret::SimPin => "pin",
         _ => "password",
     };
     match (again, secret) {
@@ -91,6 +121,9 @@ pub fn intro(network: &str, secret: Secret, again: bool) -> String {
         (false, Secret::KeyPassword | Secret::Phase2KeyPassword) => {
             tr!("netagent-key-password-intro", network = network)
         }
+        (false, Secret::DslPassword) => tr!("netagent-dsl-intro", network = network),
+        (false, Secret::MobilePassword) => tr!("netagent-mobile-intro", network = network),
+        (false, Secret::SimPin) => tr!("netagent-pin-intro", network = network),
     }
 }
 
@@ -103,8 +136,11 @@ fn label(secret: Secret) -> String {
     match secret {
         Secret::Psk | Secret::Sae => tr!("netagent-key"),
         Secret::Wep { .. } => tr!("netagent-wep-key"),
-        Secret::Leap | Secret::Password => tr!("netagent-password"),
+        Secret::Leap | Secret::Password | Secret::DslPassword | Secret::MobilePassword => {
+            tr!("netagent-password")
+        }
         Secret::KeyPassword | Secret::Phase2KeyPassword => tr!("netagent-key-password"),
+        Secret::SimPin => tr!("netagent-pin"),
     }
 }
 
@@ -185,7 +221,7 @@ impl WifiBox {
                 "remember",
                 field_x,
                 remember_y,
-                &tr!("netagent-remember", what = remember::PASSWORD),
+                &tr!("netagent-remember", what = what(secret)),
             )
             .checked(remember.checked)
             .enabled(remember.greyed.is_none()),
@@ -280,14 +316,17 @@ impl WifiBox {
         if focused && !valid {
             self.form.focus_id("key");
         }
-        let rule = self.secret == Secret::Psk && !valid && !self.key().is_empty();
-        let lines: Vec<String> = [
-            self.caps_lock.then(|| tr!("netagent-caps")),
-            rule.then(|| tr!("netagent-psk-rule")),
-        ]
-        .into_iter()
-        .flatten()
-        .collect();
+        let rule = match self.secret {
+            _ if valid || self.key().is_empty() => None,
+            Secret::Psk => Some(tr!("netagent-psk-rule")),
+            Secret::SimPin => Some(tr!("netagent-pin-rule")),
+            _ => None,
+        };
+        let caps = self.caps_lock && self.secret != Secret::SimPin;
+        let lines: Vec<String> = [caps.then(|| tr!("netagent-caps")), rule]
+            .into_iter()
+            .flatten()
+            .collect();
         self.form.set_lines("status", &lines);
     }
 
@@ -335,7 +374,7 @@ mod tests {
         let lines = reprisekit::text::wrap_chars(&intro(network, secret, again), INTRO_COLS);
         let note = row
             .greyed
-            .map(|g| reprisekit::text::wrap_chars(&note(g, remember::PASSWORD), INTRO_COLS));
+            .map(|g| reprisekit::text::wrap_chars(&note(g, what(secret)), INTRO_COLS));
         WifiBox::new(
             title(network),
             &lines,
@@ -446,6 +485,63 @@ mod tests {
             1024,
             "a password stops at 1024 bytes"
         );
+    }
+
+    #[test]
+    fn a_dial_up_box_asks_for_its_password_or_the_sim_pin() {
+        assert_eq!(
+            intro("Dial", Secret::DslPassword, false),
+            "The PPPoE connection \"Dial\" needs your password."
+        );
+        assert_eq!(
+            intro("Dial", Secret::MobilePassword, false),
+            "The mobile broadband connection \"Dial\" needs your password."
+        );
+        assert_eq!(
+            intro("Dial", Secret::SimPin, false),
+            "The SIM card for \"Dial\" is locked. Type its PIN to unlock it."
+        );
+        assert_eq!(
+            intro("Dial", Secret::SimPin, true),
+            "The PIN for \"Dial\" was not accepted. Type it again."
+        );
+        let b = wifi_box("Dial", false, Secret::SimPin);
+        assert!(matches!(
+            &b.form.item("key_l").unwrap().control,
+            Control::Label { text, .. } if text == "&PIN:"
+        ));
+        assert!(matches!(
+            &b.form.item("remember").unwrap().control,
+            Control::Check { label, .. } if label == "&Remember this PIN"
+        ));
+        assert_eq!(icon_names(true, Secret::DslPassword), ["network-wired"]);
+        assert_eq!(
+            icon_names(false, Secret::SimPin)[0],
+            "network-cellular-connected"
+        );
+        assert_eq!(icon_names(false, Secret::MobilePassword), MOBILE_ICONS);
+    }
+
+    #[test]
+    fn a_sim_pin_takes_four_to_eight_digits_and_says_so() {
+        let mut b = wifi_box("Dial", false, Secret::SimPin);
+        type_into(&mut b, "123");
+        assert!(!connect_enabled(&b));
+        assert_eq!(status(&b), ["A PIN is 4 to 8 digits."]);
+        b.set_caps_lock(true);
+        assert_eq!(status(&b), ["A PIN is 4 to 8 digits."], "no Caps Lock line");
+        type_into(&mut b, "4");
+        assert!(connect_enabled(&b), "four digits");
+        assert!(status(&b).is_empty());
+        type_into(&mut b, "x");
+        assert!(!connect_enabled(&b), "a letter is no digit");
+        let mut b = wifi_box("Dial", false, Secret::SimPin);
+        type_into(&mut b, "1234567890");
+        assert_eq!(b.form.edit_text("key"), "12345678", "the field stops at 8");
+        let Outcome::Connect(pin, _) = b.event(form::Event::Default) else {
+            panic!("Enter connects");
+        };
+        assert_eq!(pin.as_str(), "12345678");
     }
 
     #[test]
@@ -626,10 +722,16 @@ mod tests {
             let w = theme.paint().text.len(INTRO_W);
             let mut out = Vec::new();
             let greyed = [Greyed::Shared, Greyed::NoKeyring];
-            for (secret, why) in [Secret::Psk, WEP, Secret::Leap, Secret::KeyPassword]
-                .into_iter()
-                .zip(greyed.into_iter().cycle())
-            {
+            let secrets = [
+                Secret::Psk,
+                WEP,
+                Secret::Leap,
+                Secret::KeyPassword,
+                Secret::DslPassword,
+                Secret::MobilePassword,
+                Secret::SimPin,
+            ];
+            for (secret, why) in secrets.into_iter().zip(greyed.into_iter().cycle()) {
                 for again in [false, true] {
                     let mut lines =
                         reprisekit::text::wrap(text, &intro("Home", secret, again), w, px);
@@ -638,7 +740,7 @@ mod tests {
                         checked: false,
                         greyed: Some(why),
                     };
-                    let note = reprisekit::text::wrap(text, &note(why, remember::PASSWORD), w, px);
+                    let note = reprisekit::text::wrap(text, &note(why, what(secret)), w, px);
                     let mut b = WifiBox::new(title("Home"), &lines, None, secret, row, &note);
                     type_into(&mut b, "short");
                     b.set_caps_lock(true);
@@ -788,6 +890,64 @@ mod tests {
         ]
     }
 
+    /// The PPPoE box empty and after a refused password, the mobile broadband box typed into, and
+    /// the SIM PIN box empty, short of digits under Caps Lock, after a refused PIN, and with
+    /// Remember greyed on a shared profile and without a keyring.
+    fn ppp_states() -> Vec<State> {
+        let dsl = State {
+            name: "dsl",
+            secret: Secret::DslPassword,
+            ..EMPTY
+        };
+        let pin = State {
+            name: "pin",
+            secret: Secret::SimPin,
+            ..EMPTY
+        };
+        vec![
+            State {
+                name: "dsl refused",
+                again: true,
+                ..dsl
+            },
+            State {
+                name: "mobile typed",
+                secret: Secret::MobilePassword,
+                typed: "hunter22",
+                ..EMPTY
+            },
+            State {
+                name: "pin short",
+                typed: "12",
+                caps: true,
+                ..pin
+            },
+            State {
+                name: "pin refused",
+                again: true,
+                ..pin
+            },
+            State {
+                name: "pin shared",
+                remember: Row {
+                    checked: false,
+                    greyed: Some(Greyed::Shared),
+                },
+                ..pin
+            },
+            State {
+                name: "pin no keyring",
+                remember: Row {
+                    checked: false,
+                    greyed: Some(Greyed::NoKeyring),
+                },
+                ..pin
+            },
+            dsl,
+            pin,
+        ]
+    }
+
     /// Each of `states` in Classic, Blue and Glass at scale 1 and 2.
     fn drawn(states: Vec<State>) -> Vec<(String, Canvas)> {
         let mut out = Vec::new();
@@ -811,7 +971,7 @@ mod tests {
                 let note = st
                     .remember
                     .greyed
-                    .map(|g| wrap(&note(g, remember::PASSWORD)))
+                    .map(|g| wrap(&note(g, what(st.secret))))
                     .unwrap_or_default();
                 let mut b =
                     WifiBox::new(title("Home"), &lines, None, st.secret, st.remember, &note);
@@ -852,5 +1012,10 @@ mod tests {
     #[test]
     fn the_eap_box_pins_its_pixels_in_every_look() {
         pin(eap_states(), "eap.txt");
+    }
+
+    #[test]
+    fn the_dial_up_box_pins_its_pixels_in_every_look() {
+        pin(ppp_states(), "ppp.txt");
     }
 }

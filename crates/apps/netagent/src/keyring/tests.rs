@@ -98,11 +98,11 @@ fn an_agent_owned_cert_password_keeps_its_item_and_is_written() {
 
 #[test]
 fn an_item_for_a_key_the_agent_doesnt_know_stays() {
-    let pppoe = Slot::new("pppoe", "password");
+    let adsl = Slot::new("adsl", "password");
     let unknown = Slot::new(EAP, "phase3-password");
     let s = eap(vec![("password-flags", Value::U32(AGENT_OWNED))]);
-    assert_eq!(diff(&s, &stored(&[pppoe.clone(), unknown.clone()])), []);
-    assert_eq!(diff(&profile(vec![]), &stored(&[pppoe, unknown])), []);
+    assert_eq!(diff(&s, &stored(&[adsl.clone(), unknown.clone()])), []);
+    assert_eq!(diff(&profile(vec![]), &stored(&[adsl, unknown])), []);
 }
 
 #[test]
@@ -171,6 +171,61 @@ fn a_wireguard_peers_key_is_kept_under_its_public_key() {
     let s = profile(vec![(WIREGUARD, vec![("peers", Value::Peers(vec![peer]))])]);
     let slot = Slot::new(WIREGUARD, "peers.PUB=.preshared-key");
     assert_eq!(diff(&s, &stored(&[])), [Change::Write(slot, "PSK=")]);
+}
+
+#[test]
+fn dial_up_passwords_and_a_sim_pin_are_kept_by_their_flags() {
+    let s = profile(vec![
+        (
+            PPPOE,
+            vec![
+                ("password", secret("dsl")),
+                ("password-flags", Value::U32(AGENT_OWNED)),
+            ],
+        ),
+        (
+            GSM,
+            vec![
+                ("pin", secret("1234")),
+                ("pin-flags", Value::U32(AGENT_OWNED)),
+                ("password-flags", Value::U32(NOT_SAVED)),
+                ("sim-id", Value::Str("8944".into())),
+            ],
+        ),
+    ]);
+    let pin = |sim: Option<&str>| Slot {
+        sim: sim.map(str::to_owned),
+        ..Slot::new(GSM, "pin")
+    };
+    let stale = [
+        Slot::new(GSM, "password"),
+        Slot::new(CDMA, "password"),
+        pin(Some("other")),
+    ];
+    assert_eq!(
+        diff(&s, &stored(&stale)),
+        [
+            Change::Delete(Slot::new(CDMA, "password")),
+            Change::Delete(Slot::new(GSM, "password")),
+            Change::Delete(pin(Some("other"))),
+            Change::Write(pin(Some("8944")), "1234"),
+            Change::Write(Slot::new(PPPOE, "password"), "dsl"),
+        ],
+        "a CDMA item its profile no longer defines and another SIM's PIN go too"
+    );
+    assert_eq!(attributes(UUID_1, &pin(Some("8944")))["sim-id"], "8944");
+    let mut no_sim = s;
+    no_sim.0.get_mut(GSM).unwrap().remove("sim-id");
+    assert!(
+        !diff(&no_sim, &stored(&[pin(None)]))
+            .iter()
+            .any(|c| matches!(c, Change::Write(slot, _) if slot.is_sim_pin())),
+        "a PIN of a profile naming no SIM is never written"
+    );
+    assert!(diff(&no_sim, &stored(&[pin(None)])).contains(&Change::Delete(pin(None))));
+    for kind in ["pppoe", "gsm", "cdma", "bluetooth"] {
+        assert!(kept_type(kind), "{kind}");
+    }
 }
 
 #[test]

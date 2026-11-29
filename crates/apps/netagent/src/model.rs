@@ -55,7 +55,7 @@ pub struct Ask {
     pub again: bool,
     /// WPS push-button pairing runs beside the request (WPS_PBC_ACTIVE).
     pub wps: bool,
-    /// The connection is wired (Ethernet or MACsec).
+    /// The connection is wired (Ethernet, MACsec or PPPoE).
     pub wired: bool,
     /// This session expected the connection when the request came.
     pub expected: bool,

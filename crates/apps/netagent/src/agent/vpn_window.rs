@@ -79,7 +79,13 @@ impl Agent {
                     Some(Ok(())) | None => Refusal::NoSession.into(),
                 });
             }
-            Ended::Late => return Err(late(w.network.to_owned(), false)),
+            Ended::Late => {
+                return Err(late(
+                    w.network.to_owned(),
+                    crate::wifi::icon_name(false),
+                    remember::PASSWORD,
+                ));
+            }
         };
         let secrets = oldstyle::read(&out).map_err(|e| {
             log::warn!("{uuid} {SETTING}: {}: {e}", w.program.path.display());

@@ -1,0 +1,48 @@
+dsl refused Classic 1 eb6f6e75f004f366
+dsl refused Classic 2 fd1661ee3365fcde
+dsl refused Blue 1 b71289513d11f487
+dsl refused Blue 2 c9d4c8b8c8f58f13
+dsl refused Glass 1 73f0b205ba83ad70
+dsl refused Glass 2 391f002bc7057d7d
+mobile typed Classic 1 d480c50d99ea40de
+mobile typed Classic 2 a691a68d862b3302
+mobile typed Blue 1 054a630ef3065730
+mobile typed Blue 2 ebdff6505297345c
+mobile typed Glass 1 04fc81fb5966add4
+mobile typed Glass 2 142966660e9b2e8b
+pin short Classic 1 eda6b66fc66df0e6
+pin short Classic 2 46c405601f41146a
+pin short Blue 1 74c3a5348489fc3f
+pin short Blue 2 4d81d416c7efd979
+pin short Glass 1 16b1043f33e8ed35
+pin short Glass 2 852af63bf25edc37
+pin refused Classic 1 8dc6bb518c0cecb2
+pin refused Classic 2 4eb4133658353d72
+pin refused Blue 1 1da7f4534e89f921
+pin refused Blue 2 723e0521c1fe3e01
+pin refused Glass 1 ab9ab14c46c7cde7
+pin refused Glass 2 6bedf843a497a7b0
+pin shared Classic 1 162f4593d9c95860
+pin shared Classic 2 1a7ade35949c518b
+pin shared Blue 1 40b847bdcd7b2a3d
+pin shared Blue 2 41ee766f490d44e3
+pin shared Glass 1 95dfa0eabce08293
+pin shared Glass 2 71c3dc4b32274732
+pin no keyring Classic 1 52b28c1c07cfbf6b
+pin no keyring Classic 2 d003a68b29afa4f5
+pin no keyring Blue 1 65044af852ec0c62
+pin no keyring Blue 2 6eb41ee2efbd7d2d
+pin no keyring Glass 1 afb6ca57e656036a
+pin no keyring Glass 2 c0e564532bdebad0
+dsl Classic 1 8789a722daf695ea
+dsl Classic 2 5e5e2c2491e2d792
+dsl Blue 1 6156092838339ae5
+dsl Blue 2 9d58ffc88ca664f9
+dsl Glass 1 07c994cef004cf77
+dsl Glass 2 6d71f89ea2795f6d
+pin Classic 1 0fbc4464ad0908fa
+pin Classic 2 258c737583216d26
+pin Blue 1 ffaa4f5a64182ff1
+pin Blue 2 4ba552ead5f0810b
+pin Glass 1 29c934628a76d3a7
+pin Glass 2 01e43c09c9be7767
