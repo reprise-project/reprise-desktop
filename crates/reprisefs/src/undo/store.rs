@@ -45,6 +45,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use super::{EntryId, FileId, Landed, Rewrote, Undo, UndoStack, Undoable, ZipFile};
+use crate::flock::Locked;
 use crate::trash::Trashed;
 use crate::zipwrite::{Entries, ZipUndo};
 
@@ -138,8 +139,8 @@ type Stamp = (u64, u64, i64, i64, u64);
 /// Undo in once what it left is back.
 pub struct Running {
     /// A retried clear's share of `.clearing` ([`Hold::Clear`]), let go before `.run`.
-    _clearing: Option<File>,
-    run: Option<File>,
+    _clearing: Option<Locked>,
+    run: Option<Locked>,
 }
 
 /// What holds every Undo off ([`SharedUndo::held`]).
@@ -631,12 +632,12 @@ fn beside(file: &Path, suffix: &str) -> PathBuf {
 
 /// `path` (made 0600 when missing) under an exclusive `flock`, waiting up to `patience` for
 /// another holder; `WouldBlock` once it runs out.
-fn hold(path: &Path, patience: Option<Duration>) -> io::Result<File> {
+fn hold(path: &Path, patience: Option<Duration>) -> io::Result<Locked> {
     hold_with(path, patience, File::try_lock)
 }
 
 /// [`hold`] under a shared `flock`, which any number of holders take at once.
-fn hold_shared(path: &Path, patience: Option<Duration>) -> io::Result<File> {
+fn hold_shared(path: &Path, patience: Option<Duration>) -> io::Result<Locked> {
     hold_with(path, patience, File::try_lock_shared)
 }
 
@@ -644,7 +645,7 @@ fn hold_with(
     path: &Path,
     patience: Option<Duration>,
     try_lock: fn(&File) -> Result<(), std::fs::TryLockError>,
-) -> io::Result<File> {
+) -> io::Result<Locked> {
     let f = OpenOptions::new()
         .read(true)
         .write(true)
@@ -655,7 +656,7 @@ fn hold_with(
     let deadline = Instant::now() + patience.unwrap_or_default();
     loop {
         match try_lock(&f) {
-            Ok(()) => return Ok(f),
+            Ok(()) => return Ok(Locked::new(f)),
             Err(std::fs::TryLockError::Error(e)) => return Err(e),
             Err(std::fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
                 std::thread::sleep(Duration::from_millis(1))
@@ -699,12 +700,13 @@ fn remove_idle_copies(dir: &Path) {
             continue;
         }
         let path = kid.path();
-        let idle = OpenOptions::new()
+        let probe = OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
             .open(&path)
-            .is_ok_and(|f| crate::archive::flock(&f, libc::LOCK_EX));
-        if idle {
+            .and_then(|f| Locked::try_new(f, libc::LOCK_EX));
+        // Held till the copy is gone, so no Undo takes it up meanwhile.
+        if let Ok(_idle) = probe {
             remove_copy(&path);
         }
     }
@@ -1491,14 +1493,8 @@ mod tests {
         assert_eq!(b.label(), Some("Undo Copy"));
     }
 
-    fn locked(t: &tempfile::TempDir) -> File {
+    fn locked(t: &tempfile::TempDir) -> Locked {
         hold(&t.path().join("reprise-undo.lock"), None).unwrap()
-    }
-
-    /// Waits for `s` to see no hold. A hold closed while a child forked by another test had not
-    /// exec'd yet stays locked till that exec: the child's copy of the fd shares its flock.
-    fn let_go(s: &SharedUndo) {
-        until("every hold let go", || s.held().is_none());
     }
 
     fn until(what: &str, done: impl Fn() -> bool) {
@@ -1626,7 +1622,48 @@ mod tests {
         let (undo, running) = a.take().unwrap();
         assert_eq!((a.held(), b.held()), (Some(Hold::Undo), Some(Hold::Undo)));
         a.put_back(undo, running, 1, None, Vec::new());
-        let_go(&b);
+        assert_eq!(b.held(), None, "every hold is let go");
+    }
+
+    /// A forked child sharing every open file of the test, paused till dropped, which kills and
+    /// reaps it even when the test panics.
+    struct Paused(libc::pid_t);
+
+    impl Paused {
+        fn fork() -> Paused {
+            // SAFETY: the child calls only pause.
+            let child = unsafe { libc::fork() };
+            assert!(child >= 0, "fork");
+            if child == 0 {
+                loop {
+                    // SAFETY: pause is async-signal-safe; the child waits in it till it is killed.
+                    unsafe { libc::pause() };
+                }
+            }
+            Paused(child)
+        }
+    }
+
+    impl Drop for Paused {
+        fn drop(&mut self) {
+            // SAFETY: `self.0` is this test's own child, not yet reaped.
+            unsafe {
+                libc::kill(self.0, libc::SIGKILL);
+                libc::waitpid(self.0, std::ptr::null_mut(), 0);
+            }
+        }
+    }
+
+    #[test]
+    fn a_hold_let_go_while_a_forked_child_waits_before_its_exec_is_free_at_once() {
+        let (_t, a, b) = two_windows();
+        a.push(copied("/x"));
+        let (undo, running) = a.take().unwrap();
+        let child = Paused::fork();
+        a.put_back(undo, running, 1, None, Vec::new());
+        let held = b.held();
+        drop(child);
+        assert_eq!(held, None, "the hold is free while the child waits");
     }
 
     #[test]
@@ -1664,7 +1701,7 @@ mod tests {
         assert!(a.take().is_none(), "no Undo reaches past the clear");
         until("the clear lands", || a.label().is_none());
         b.clone().settle();
-        let_go(&a);
+        assert_eq!(a.held(), None, "every hold is let go");
     }
 
     #[test]
@@ -1685,7 +1722,7 @@ mod tests {
         );
         drop(lock);
         c.clone().settle();
-        let_go(&a);
+        assert_eq!(a.held(), None, "every hold is let go");
         assert_eq!(a.label(), None);
     }
 
@@ -1698,7 +1735,7 @@ mod tests {
         assert_eq!(a.held(), Some(Hold::Clear));
         drop(lock);
         b.clone().settle();
-        let_go(&a);
+        assert_eq!(a.held(), None, "every hold is let go");
         assert_eq!(a.label(), None);
     }
 
@@ -1841,8 +1878,7 @@ mod tests {
         std::fs::write(&other, "").unwrap();
         let elsewhere = SharedUndo::at(t.path().join("other-undo"));
         let (_, theirs) = deleted_in(&elsewhere, &zip, 3);
-        let lock = File::open(&held).unwrap();
-        assert!(crate::archive::flock(&lock, libc::LOCK_SH));
+        let _lock = Locked::try_new(File::open(&held).unwrap(), libc::LOCK_SH).unwrap();
         a.forget();
         assert!(!named.exists(), "the copies go with the history");
         assert!(held.exists(), "a copy an undo holds stays");

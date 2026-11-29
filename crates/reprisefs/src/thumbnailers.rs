@@ -1,6 +1,7 @@
 //! The freedesktop `*.thumbnailer` programs and [`Runner::run`]: no shell, idle priority, inside
 //! a [`Jail`], its process group killed past [`DEADLINE`].
 
+use crate::flock::Locked;
 use std::ffi::OsString;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
@@ -449,7 +450,7 @@ impl Runner {
 
     /// One of the [`SLOTS`] lock files, held until the file is dropped; None when all stay taken
     /// for the whole deadline.
-    fn slot(&self) -> Option<std::fs::File> {
+    fn slot(&self) -> Option<Locked> {
         let end = Instant::now() + self.deadline;
         loop {
             for n in 0..SLOTS {
@@ -464,9 +465,7 @@ impl Runner {
                 else {
                     continue;
                 };
-                use std::os::fd::AsRawFd;
-                // SAFETY: `f` is an open file for the whole call.
-                if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+                if let Ok(f) = Locked::try_new(f, libc::LOCK_EX) {
                     return Some(f);
                 }
             }

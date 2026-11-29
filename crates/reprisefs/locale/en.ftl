@@ -225,6 +225,25 @@ places-home = Home
 places-recent = Recent Items
 places-computer = Computer
 
+## The Open and Save dialogs' places bar tiles for the user directories
+places-desktop = Desktop
+places-documents = Documents
+places-downloads = Downloads
+
+## What a drive or device is, named when it carries no label of its own
+places-drive-local = Local Disk
+places-drive-removable = Removable Disk
+places-drive-optical = CD Drive
+places-drive-network = Network Drive
+places-drive-server = Server
+places-drive-phone = Mobile Phone
+places-drive-camera = Digital Camera
+places-drive-player = Portable Device
+places-drive-usb = USB Mass Storage Device
+
+## A drive's name in Computer and the places lists: its label or kind, then where it is mounted
+places-drive-name = { $label } ({ $mount })
+
 ## The infotips of the shell folders
 place-tip-documents = Keeps your documents, pictures and other files together.
 place-tip-computer = Shows the drives and devices attached to this computer.

@@ -2,6 +2,7 @@
 //! and [`record`] adds the files Reprise opens.
 
 use crate::apps::{self, AppEntry};
+use crate::flock::Locked;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -505,7 +506,7 @@ fn locked(
     missing: Missing,
     patience: std::time::Duration,
     mut busy: impl FnMut(),
-) -> std::io::Result<std::fs::File> {
+) -> std::io::Result<Locked> {
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
     // Opened for writing even when it exists: NFS takes an exclusive flock only on a writable fd.
     let open = |create: bool| {
@@ -548,6 +549,7 @@ fn locked(
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
+        let f = Locked::new(f);
         // The lock is on the inode, which the last holder may have replaced.
         let held = f.metadata()?;
         match std::fs::metadata(xbel) {

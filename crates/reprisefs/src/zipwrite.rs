@@ -20,6 +20,7 @@
 
 use crate::archive::{self, Entry, Key, Kind, Scratch};
 use crate::extract::{self, ArchiveEvent, ArchiveJob, Failure, ForUndo, MAX_ENTRIES, STDERR_TAIL};
+use crate::flock::Locked;
 use crate::progress::{Meter, Phase, Totals};
 use crate::undo::{Rewrote, ZipFile};
 use reprisekit::tr;
@@ -1283,7 +1284,7 @@ fn rewrite_watched(
             m,
         )?;
     } else {
-        (&out).write_all(&EMPTY_ZIP).map_err(io)?;
+        (&*out).write_all(&EMPTY_ZIP).map_err(io)?;
     }
     out.sync_all().map_err(io)?;
     if password.is_some() && new_key.is_none() && archive::zip_encrypted(&tmp.0) {
@@ -1533,7 +1534,7 @@ fn exchange(a: &Path, b: &Path) -> std::io::Result<()> {
 struct Held {
     file: std::fs::File,
     meta: std::fs::Metadata,
-    lock: Option<std::fs::File>,
+    lock: Option<Locked>,
 }
 
 /// The zip at `zip` as [`open_zip`] opens it, held by the exclusive `flock` every rewrite takes on
@@ -1576,7 +1577,7 @@ fn open_held(zip: &Path, m: &Meter, stay: bool) -> Result<Held, String> {
 /// `lock` once this process holds the exclusive `flock` on it, waiting (as [`Phase::Waiting`])
 /// while another rewrite holds it; None where the file system refuses locks, which leaves the
 /// rewrite to the swap's check alone.
-fn take_lock(lock: std::fs::File, zip: &Path, m: &Meter) -> Result<Option<std::fs::File>, String> {
+fn take_lock(lock: std::fs::File, zip: &Path, m: &Meter) -> Result<Option<Locked>, String> {
     use std::os::fd::AsRawFd;
     let mut waited = false;
     loop {
@@ -1620,28 +1621,23 @@ fn take_lock(lock: std::fs::File, zip: &Path, m: &Meter) -> Result<Option<std::f
     if waited {
         m.set_phase(Phase::Preparing);
     }
-    Ok(Some(lock))
+    Ok(Some(Locked::new(lock)))
 }
 
 /// The temp file a rewrite of `zip` (as `before`) writes, locked while it lives: the zip's
 /// xattrs and ACLs, then its group where this user may give it (else no group bits and no access
 /// ACL), then its mode.
-fn temp_beside(
-    zip: &Path,
-    before: &std::fs::Metadata,
-) -> std::io::Result<(std::fs::File, PathBuf)> {
+fn temp_beside(zip: &Path, before: &std::fs::Metadata) -> std::io::Result<(Locked, PathBuf)> {
     use std::os::fd::AsRawFd;
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
     let mut mode = before.mode() & 0o777;
     let (out, tmp) =
         crate::ops::create_temp_ending(zip, Some(Permissions::from_mode(0o600)), TEMP_SUFFIX)?;
     let made = (|| {
-        if !archive::flock(&out, libc::LOCK_EX) {
-            return Err(std::io::Error::last_os_error());
-        }
+        let out = Locked::try_new(out, libc::LOCK_EX)?;
         // Copied while the temp file is still the owner's to write, before its mode.
         crate::ops::copy_xattrs(zip, &out);
-        if std::os::unix::fs::fchown(&out, None, Some(before.gid())).is_err()
+        if std::os::unix::fs::fchown(&*out, None, Some(before.gid())).is_err()
             && out.metadata()?.gid() != before.gid()
         {
             mode &= !0o070;
@@ -1649,10 +1645,10 @@ fn temp_beside(
             unsafe { libc::fremovexattr(out.as_raw_fd(), c"system.posix_acl_access".as_ptr()) };
         }
         out.set_permissions(Permissions::from_mode(mode))?;
-        Ok(())
+        Ok(out)
     })();
     match made {
-        Ok(()) => Ok((out, tmp)),
+        Ok(out) => Ok((out, tmp)),
         Err(e) => {
             let _ = std::fs::remove_file(&tmp);
             Err(e)
@@ -1697,9 +1693,9 @@ fn sweep_temps(dir: &Path, zip: &Path, stale: Duration) {
         if !meta.is_file() || meta.uid() != me || idle.is_none_or(|t| t < stale) {
             continue;
         }
-        if !archive::flock(&f, libc::LOCK_EX) {
+        let Ok(_f) = Locked::try_new(f, libc::LOCK_EX) else {
             continue;
-        }
+        };
         let same = std::fs::symlink_metadata(&path)
             .is_ok_and(|now| (now.dev(), now.ino()) == (meta.dev(), meta.ino()));
         if same && std::fs::remove_file(&path).is_ok() {
@@ -2916,7 +2912,7 @@ mod tests {
         let file = t.path().join("reprise-undo");
         let undo = crate::undo::SharedUndo::at(file).retrying_for(Duration::from_millis(300));
         let lock = std::fs::File::create(t.path().join("reprise-undo.lock")).expect("the lock");
-        assert!(archive::flock(&lock, libc::LOCK_EX));
+        let lock = Locked::try_new(lock, libc::LOCK_EX).expect("the lock is free");
         let keep = Keep::Copy(undo.clone());
         let job = ArchiveJob::delete_in_zip(zip.clone(), vec!["a.txt".into()], keep, || {});
         let got = events(job);
@@ -3064,7 +3060,7 @@ mod tests {
         let (done, error, reversed) = u.reverse(None, false);
         assert!(error.is_none(), "Undo takes c.txt out: {error:?}");
         let lock = std::fs::File::create(t.path().join("reprise-undo.lock")).expect("the lock");
-        assert!(archive::flock(&lock, libc::LOCK_EX));
+        let lock = Locked::try_new(lock, libc::LOCK_EX).expect("the lock is free");
         let left = undo.put_back(u, running, done, None, reversed.rewrote);
         assert_eq!(left, None);
         assert!(undo.retrying(), "the explain waits for the history");

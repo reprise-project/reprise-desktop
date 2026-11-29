@@ -147,11 +147,11 @@ pub fn locked_edit<E>(
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| "out".into());
     let lock = std::fs::File::create(dir.join(format!(".{name}.lock")))?;
-    // SAFETY: a valid fd from the open file above; LOCK_EX blocks until
-    // the other editor is done and the lock goes with the fd on drop.
+    // SAFETY: a valid fd from the open file above; LOCK_EX blocks until the other editor is done.
     if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) } != 0 {
         return Err(io::Error::last_os_error());
     }
+    let _lock = crate::flock::Locked::new(lock);
     let mut stale = false;
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
