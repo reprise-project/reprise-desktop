@@ -1237,7 +1237,7 @@ mod tests {
             assert_eq!(desk.start(1, APP, true).await, RESPONSE_OK, "no dialog");
             assert_eq!(desk.balloons(1).await, [controlled(APP)]);
             async_io::Timer::after(Duration::from_millis(200)).await;
-            assert_eq!(desk.balloons(2).await.len(), 1, "exactly one balloon");
+            assert_eq!(desk.noted.lock().unwrap().len(), 1, "exactly one balloon");
         });
     }
 
