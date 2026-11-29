@@ -155,10 +155,12 @@ fn only_programs_with_a_settings_window_are_filed_under_settings() {
 }
 
 /// The entries whose program opens no window when started, so a launcher's activation token would
-/// never be used and its busy cursor never end: a server, a tray icon and the polkit agent.
-const NO_WINDOW_AT_START: [&str; 4] = [
+/// never be used and its busy cursor never end: a server, a tray icon and the polkit and network
+/// agents.
+const NO_WINDOW_AT_START: [&str; 5] = [
     "org.reprise.RemoteDesktop",
     "reprise-drives",
+    "reprise-netagent",
     "reprise-phone",
     "reprise-polkit",
 ];

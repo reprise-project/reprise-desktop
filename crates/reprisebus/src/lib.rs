@@ -79,6 +79,7 @@ pub mod login;
 pub mod logind;
 pub mod mpris;
 pub mod mutex;
+pub mod netagent;
 pub mod notify;
 pub mod offline;
 pub mod peer;

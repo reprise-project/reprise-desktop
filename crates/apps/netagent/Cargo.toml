@@ -1,0 +1,28 @@
+[package]
+name = "reprise-netagent"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+description = "NetworkManager's secret agent: the box that asks for a network's key"
+
+[lints]
+workspace = true
+
+[dependencies]
+repriseapp = { path = "../../repriseapp" }
+reprisebus = { path = "../../reprisebus" }
+reprisekit = { path = "../../reprisekit" }
+reprise-network = { path = "../network" }
+zbus.workspace = true
+async-channel.workspace = true
+async-io = "2"
+blocking.workspace = true
+futures-lite.workspace = true
+futures-util.workspace = true
+zeroize.workspace = true
+serde.workspace = true
+libc.workspace = true
+log.workspace = true

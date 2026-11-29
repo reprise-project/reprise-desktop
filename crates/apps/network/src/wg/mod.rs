@@ -391,7 +391,7 @@ pub type Settings = HashMap<String, HashMap<String, Variant<'static>>>;
 /// `preshared-key-flags` for a peer with no preshared key: not required,
 /// so NetworkManager asks no secret agent for one. It is also the flags'
 /// value when a peer's settings leave them out.
-const SECRET_NOT_REQUIRED: u32 = 0x4;
+const SECRET_NOT_REQUIRED: u32 = crate::rules::NOT_REQUIRED;
 
 /// `cfg` as NetworkManager's setting groups. With an `owner` the profile
 /// is that login's own (`settings.modify.own`), else system-wide. Every

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Network Passwords
+Comment=Asks for a network's key when a connection needs one (the NetworkManager secret agent).
+Exec=reprise-netagent
+Icon=network-wireless
+Categories=System;
+StartupWMClass=reprise.netagent
+NoDisplay=true
+Terminal=false

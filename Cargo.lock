@@ -4785,6 +4785,7 @@ dependencies = [
  "reprise-fonts",
  "reprise-imageviewer",
  "reprise-import",
+ "reprise-netagent",
  "reprise-network",
  "reprise-notepad",
  "reprise-notes",
@@ -5023,6 +5024,26 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-rustls",
+ "zeroize",
+]
+
+[[package]]
+name = "reprise-netagent"
+version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "async-io",
+ "blocking",
+ "futures-lite",
+ "futures-util",
+ "libc",
+ "log",
+ "reprise-network",
+ "repriseapp",
+ "reprisebus",
+ "reprisekit",
+ "serde",
+ "zbus 6.5.0",
  "zeroize",
 ]
 

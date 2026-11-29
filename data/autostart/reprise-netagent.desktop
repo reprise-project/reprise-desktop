@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Network Passwords
+Exec=reprise-netagent
+OnlyShowIn=reprise;
+NoDisplay=true

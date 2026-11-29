@@ -33,6 +33,7 @@ members = [
     "crates/apps/bluetooth",
     "crates/apps/drives",
     "crates/apps/polkit",
+    "crates/apps/netagent",
     "crates/apps/updates",
     "crates/apps/printers",
     "crates/apps/diskusage",

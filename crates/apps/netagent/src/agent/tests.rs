@@ -1,0 +1,684 @@
+use std::collections::HashMap;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::{Duration, Instant};
+
+use reprisebus::testbus::{bus_with_no_services, connect, serve};
+use zbus::DBusError;
+use zbus::{OwnedObjectPath, OwnedVariant, Variant};
+
+use super::*;
+use crate::need::Secret;
+
+const AGENT_IFACE: &str = "org.freedesktop.NetworkManager.SecretAgent";
+const WIFI: &str = "802-11-wireless-security";
+const SESSION_PATH: &str = "/org/freedesktop/login1/session/_37";
+const SEAT_PATH: &str = "/org/freedesktop/login1/seat/seat0";
+const USER_ASKS: u32 =
+    reprise_network::rules::USER_REQUESTED | reprise_network::rules::ALLOW_INTERACTION;
+
+#[test]
+fn a_cancel_in_the_box_carries_the_name_that_stops_networkmanagers_search() {
+    assert_eq!(
+        Error::UserCanceled(String::new()).name().as_str(),
+        "org.freedesktop.NetworkManager.SecretAgent.UserCanceled"
+    );
+}
+
+#[test]
+fn error_names_are_networkmanagers() {
+    let name = |e: Error| e.name().as_str().to_owned();
+    let prefix = "org.freedesktop.NetworkManager.SecretAgent.";
+    for (e, n) in [
+        (Error::PermissionDenied(String::new()), "PermissionDenied"),
+        (Error::InvalidConnection(String::new()), "InvalidConnection"),
+        (Error::UserCanceled(String::new()), "UserCanceled"),
+        (Error::AgentCanceled(String::new()), "AgentCanceled"),
+        (Error::NoSecrets(String::new()), "NoSecrets"),
+        (Error::Failed(String::new()), "Failed"),
+    ] {
+        assert_eq!(name(e), format!("{prefix}{n}"));
+    }
+}
+
+#[test]
+fn a_refusal_backs_off_from_a_second_up_to_a_minute() {
+    let mut last = None;
+    let pauses: Vec<u64> = (0..8)
+        .map(|_| {
+            let p = backoff(last);
+            last = Some(p);
+            p.as_secs()
+        })
+        .collect();
+    assert_eq!(pauses, [1, 2, 4, 8, 16, 32, 60, 60]);
+}
+
+/// Each registration NetworkManager saw: the identifier, the capabilities and when.
+type Registration = (String, u32, Instant);
+
+struct Manager {
+    seen: Sender<Registration>,
+    refuse: std::sync::atomic::AtomicU32,
+    /// The refusals say the identifier is already registered.
+    taken: bool,
+}
+
+#[derive(zbus::DBusError, Debug)]
+#[zbus(prefix = "org.freedesktop.NetworkManager.AgentManager")]
+enum ManagerError {
+    Failed(String),
+    PermissionDenied(String),
+}
+
+#[zbus::interface(name = "org.freedesktop.NetworkManager.AgentManager")]
+impl Manager {
+    fn register_with_capabilities(&self, id: String, caps: u32) -> Result<(), ManagerError> {
+        let _ = self.seen.send((id, caps, Instant::now()));
+        let left = self.refuse.load(Ordering::Relaxed);
+        if left == 0 {
+            return Ok(());
+        }
+        self.refuse.store(left - 1, Ordering::Relaxed);
+        Err(match self.taken {
+            true => ManagerError::PermissionDenied(
+                "An agent with this ID is already registered for this user.".into(),
+            ),
+            false => ManagerError::Failed("not yet".into()),
+        })
+    }
+}
+
+/// A NetworkManager on `address` that refuses its first `refuse` registrations, saying the
+/// identifier is already registered when `taken`.
+async fn networkmanager(
+    address: &str,
+    seen: Sender<Registration>,
+    refuse: u32,
+    taken: bool,
+) -> zbus::Connection {
+    let conn = connect(address).await;
+    let manager = Manager {
+        seen,
+        refuse: refuse.into(),
+        taken,
+    };
+    serve(&conn, MANAGER_PATH, manager).await;
+    conn.request_name(NM).await.unwrap();
+    conn
+}
+
+fn next(seen: &Receiver<Registration>, what: &str) -> Registration {
+    seen.recv_timeout(Duration::from_secs(5))
+        .unwrap_or_else(|_| panic!("{what}"))
+}
+
+/// Runs [`keep_registered`] as `reprise.netagent.session7` against the bus at `address`.
+fn agent_registering(address: &str) -> Receiver<Msg> {
+    agent_keeping(address, Owner::default())
+}
+
+fn agent_keeping(address: &str, owner: Owner) -> Receiver<Msg> {
+    let address = address.to_owned();
+    let (poster, msgs) = repriseapp::Poster::channel(repriseapp::Waker::noop());
+    std::thread::spawn(move || {
+        zbus::block_on(async {
+            let conn = connect(&address).await;
+            keep_registered(&conn, "reprise.netagent.session7", &owner, &poster).await;
+        })
+    });
+    msgs
+}
+
+#[test]
+fn a_restarted_networkmanager_cancels_every_request_and_gets_the_registration_again() {
+    let Some(bus) = bus_with_no_services() else {
+        return;
+    };
+    let (seen_tx, seen) = channel();
+    let first = zbus::block_on(networkmanager(&bus.1, seen_tx.clone(), 0, false));
+    let owner = Owner::default();
+    let msgs = agent_keeping(&bus.1, owner.clone());
+    let (id, caps, _) = next(&seen, "registered at start");
+    assert_eq!(
+        (id.as_str(), caps),
+        ("reprise.netagent.session7", VPN_HINTS)
+    );
+    assert!(msgs.try_recv().is_err(), "nothing is cancelled at start");
+    let unique = |c: &zbus::Connection| Some(c.unique_name().unwrap().to_string());
+    assert_eq!(*owner.lock(), unique(&first), "only the first may call");
+
+    zbus::block_on(first.close()).unwrap();
+    let left = msgs.recv_timeout(Duration::from_secs(5));
+    assert!(
+        matches!(left, Ok(Msg::CancelAll)),
+        "the requests of the NetworkManager that left are cancelled"
+    );
+    assert_eq!(*owner.lock(), None, "nobody may call");
+    let second = zbus::block_on(networkmanager(&bus.1, seen_tx, 0, false));
+    let (id, ..) = next(&seen, "registered with the new owner");
+    assert_eq!(id, "reprise.netagent.session7");
+    assert_eq!(*owner.lock(), unique(&second), "only the second may call");
+    assert!(
+        seen.recv_timeout(Duration::from_millis(300)).is_err(),
+        "one registration per owner"
+    );
+}
+
+#[test]
+fn a_networkmanager_that_appears_later_gets_the_registration() {
+    let Some(bus) = bus_with_no_services() else {
+        return;
+    };
+    let msgs = agent_registering(&bus.1);
+    // Most likely subscribed by then; an owner it finds at once is registered with too.
+    std::thread::sleep(Duration::from_millis(300));
+    let (seen_tx, seen) = channel();
+    let _nm = zbus::block_on(networkmanager(&bus.1, seen_tx, 0, false));
+    next(&seen, "registered once NetworkManager appeared");
+    drop(msgs);
+}
+
+#[test]
+fn only_a_refused_registration_is_tried_again_after_a_pause() {
+    let Some(bus) = bus_with_no_services() else {
+        return;
+    };
+    let (seen_tx, seen) = channel();
+    let _nm = zbus::block_on(networkmanager(&bus.1, seen_tx, 1, false));
+    let _msgs = agent_registering(&bus.1);
+    let (.., refused) = next(&seen, "the first try");
+    let (.., taken) = next(&seen, "the try after the pause");
+    let pause = taken - refused;
+    assert!(
+        (Duration::from_millis(900)..Duration::from_secs(3)).contains(&pause),
+        "{pause:?}"
+    );
+    assert!(
+        seen.recv_timeout(Duration::from_millis(2500)).is_err(),
+        "no try after the registration is taken"
+    );
+}
+
+#[test]
+fn already_registered_counts_as_registered() {
+    let Some(bus) = bus_with_no_services() else {
+        return;
+    };
+    let (seen_tx, seen) = channel();
+    let _nm = zbus::block_on(networkmanager(&bus.1, seen_tx, 1, true));
+    let _msgs = agent_registering(&bus.1);
+    next(&seen, "the first try");
+    assert!(
+        seen.recv_timeout(Duration::from_millis(2500)).is_err(),
+        "no try after NetworkManager says the identifier is taken"
+    );
+}
+
+/// logind's view of session 7, as the fake serves it.
+#[derive(Clone, Copy)]
+struct Logind {
+    locked: bool,
+    active: bool,
+    seat: bool,
+    in_front: bool,
+}
+
+const FRONT: Logind = Logind {
+    locked: false,
+    active: true,
+    seat: true,
+    in_front: true,
+};
+
+struct LoginManager;
+
+#[zbus::interface(name = "org.freedesktop.login1.Manager")]
+impl LoginManager {
+    fn get_session(&self, id: String) -> zbus::fdo::Result<OwnedObjectPath> {
+        match id.as_str() {
+            "7" => Ok(OwnedObjectPath::try_from(SESSION_PATH).unwrap()),
+            _ => Err(zbus::fdo::Error::Failed("no such session".into())),
+        }
+    }
+}
+
+struct LoginSession(Logind);
+
+#[zbus::interface(name = "org.freedesktop.login1.Session")]
+impl LoginSession {
+    #[zbus(property)]
+    fn locked_hint(&self) -> bool {
+        self.0.locked
+    }
+
+    #[zbus(property)]
+    fn active(&self) -> bool {
+        self.0.active
+    }
+
+    #[zbus(property)]
+    fn seat(&self) -> (String, OwnedObjectPath) {
+        if self.0.seat {
+            (
+                "seat0".into(),
+                OwnedObjectPath::try_from(SEAT_PATH).unwrap(),
+            )
+        } else {
+            (String::new(), OwnedObjectPath::try_from("/").unwrap())
+        }
+    }
+}
+
+struct LoginSeat(Logind);
+
+#[zbus::interface(name = "org.freedesktop.login1.Seat")]
+impl LoginSeat {
+    #[zbus(property)]
+    fn active_session(&self) -> (String, OwnedObjectPath) {
+        let id = if self.0.in_front { "7" } else { "8" };
+        (id.into(), OwnedObjectPath::try_from(SESSION_PATH).unwrap())
+    }
+}
+
+/// logind on `address` showing `state` for session 7.
+async fn logind(address: &str, state: Logind) -> zbus::Connection {
+    let logind = connect(address).await;
+    serve(&logind, LOGIN_PATH, LoginManager).await;
+    serve(&logind, SESSION_PATH, LoginSession(state)).await;
+    serve(&logind, SEAT_PATH, LoginSeat(state)).await;
+    logind.request_name(LOGIN).await.unwrap();
+    logind
+}
+
+/// The fake's `state` changed to `to`, with the signal logind sends.
+fn change(logind: &zbus::Connection, to: Logind) {
+    zbus::block_on(async {
+        let server = logind.object_server();
+        let session = server
+            .interface::<_, LoginSession>(SESSION_PATH)
+            .await
+            .unwrap();
+        session.get_mut().await.0 = to;
+        let s = session.get().await;
+        s.locked_hint_changed(session.signal_emitter())
+            .await
+            .unwrap();
+        s.active_changed(session.signal_emitter()).await.unwrap();
+        let seat = server.interface::<_, LoginSeat>(SEAT_PATH).await.unwrap();
+        seat.get_mut().await.0 = to;
+        let s = seat.get().await;
+        s.active_session_changed(seat.signal_emitter())
+            .await
+            .unwrap();
+    });
+}
+
+/// Runs [`follow_session`] for session 7 against the bus at `address`.
+fn following(address: &str) -> Receiver<Msg> {
+    let address = address.to_owned();
+    let (poster, msgs) = repriseapp::Poster::channel(repriseapp::Waker::noop());
+    std::thread::spawn(move || {
+        zbus::block_on(async {
+            let conn = connect(&address).await;
+            follow_session(&conn, "7", &poster).await;
+        })
+    });
+    msgs
+}
+
+fn facts_posted(msgs: &Receiver<Msg>, what: &str) -> Option<Facts> {
+    match msgs.recv_timeout(Duration::from_secs(5)) {
+        Ok(Msg::Facts(f)) => f,
+        _ => panic!("{what}"),
+    }
+}
+
+#[test]
+fn the_sessions_state_is_posted_at_the_start_and_on_each_change() {
+    let Some(bus) = bus_with_no_services() else {
+        return;
+    };
+    let login = zbus::block_on(logind(&bus.1, FRONT));
+    let msgs = following(&bus.1);
+    let front = Facts {
+        locked: false,
+        active: true,
+        in_front: true,
+    };
+    assert_eq!(facts_posted(&msgs, "the state at the start"), Some(front));
+
+    change(
+        &login,
+        Logind {
+            locked: true,
+            ..FRONT
+        },
+    );
+    let locked = Facts {
+        locked: true,
+        ..front
+    };
+    assert_eq!(facts_posted(&msgs, "the lock"), Some(locked));
+
+    let away = Logind {
+        active: false,
+        in_front: false,
+        ..FRONT
+    };
+    change(&login, away);
+    let away = Facts {
+        locked: false,
+        active: false,
+        in_front: false,
+    };
+    assert_eq!(
+        facts_posted(&msgs, "the switch to another session"),
+        Some(away)
+    );
+    assert!(
+        msgs.recv_timeout(Duration::from_millis(300)).is_err(),
+        "one post per change of state"
+    );
+}
+
+#[test]
+fn a_seatless_session_is_never_in_front() {
+    let Some(bus) = bus_with_no_services() else {
+        return;
+    };
+    let seatless = Logind {
+        seat: false,
+        in_front: false,
+        ..FRONT
+    };
+    let _login = zbus::block_on(logind(&bus.1, seatless));
+    let msgs = following(&bus.1);
+    let facts = facts_posted(&msgs, "the state at the start").unwrap();
+    assert!(!facts.in_front);
+}
+
+#[test]
+fn a_failed_read_posts_an_unknown_state_until_a_read_succeeds() {
+    let Some(bus) = bus_with_no_services() else {
+        return;
+    };
+    let login = zbus::block_on(logind(&bus.1, FRONT));
+    let msgs = following(&bus.1);
+    assert!(facts_posted(&msgs, "the state at the start").is_some());
+
+    let locked = Logind {
+        locked: true,
+        ..FRONT
+    };
+    zbus::block_on(async {
+        let server = login.object_server();
+        server
+            .remove::<LoginSession, _>(SESSION_PATH)
+            .await
+            .unwrap();
+        let seat = server.interface::<_, LoginSeat>(SEAT_PATH).await.unwrap();
+        let s = seat.get().await;
+        s.active_session_changed(seat.signal_emitter())
+            .await
+            .unwrap();
+    });
+    assert_eq!(
+        facts_posted(&msgs, "the failed read"),
+        None,
+        "no box while the state is unknown"
+    );
+    zbus::block_on(serve(&login, SESSION_PATH, LoginSession(locked)));
+    let read = facts_posted(&msgs, "the read tried again").unwrap();
+    assert!(read.locked);
+}
+
+/// A test bus with the agent for session 7 and a NetworkManager that calls it: the bus, the
+/// agent's messages, NetworkManager's connection and the agent's name.
+struct World {
+    _bus: reprisebus::testbus::Bus,
+    _agent: zbus::Connection,
+    msgs: Receiver<Msg>,
+    nm: zbus::Connection,
+    to: String,
+}
+
+fn world() -> Option<World> {
+    let bus = bus_with_no_services()?;
+    let (poster, msgs) = repriseapp::Poster::channel(repriseapp::Waker::noop());
+    let (agent, nm) = zbus::block_on(async {
+        let nm = connect(&bus.1).await;
+        nm.request_name(NM).await.unwrap();
+        let owner = Owner::default();
+        *owner.lock() = nm.unique_name().map(|n| n.to_string());
+        let agent = connect(&bus.1).await;
+        let iface = Agent {
+            poster,
+            owner,
+            next: AtomicU64::new(1),
+        };
+        serve(&agent, PATH, iface).await;
+        (agent, nm)
+    });
+    let to = agent.unique_name().unwrap().to_string();
+    Some(World {
+        _bus: bus,
+        _agent: agent,
+        msgs,
+        nm,
+        to,
+    })
+}
+
+type Dict = HashMap<String, HashMap<String, OwnedVariant>>;
+
+fn home(key_mgmt: &str) -> Dict {
+    let v = |s: &str| OwnedVariant::try_from(Variant::from(s)).unwrap();
+    HashMap::from([
+        (
+            "connection".into(),
+            HashMap::from([
+                ("id".into(), v("Home")),
+                ("uuid".into(), v("u-1")),
+                ("type".into(), v("802-11-wireless")),
+            ]),
+        ),
+        (
+            WIFI.into(),
+            HashMap::from([
+                ("key-mgmt".into(), v(key_mgmt)),
+                ("psk-flags".into(), OwnedVariant::from(2u32)),
+            ]),
+        ),
+    ])
+}
+
+const CONNECTION: &str = "/org/freedesktop/NetworkManager/Settings/3";
+
+/// `method` with `body` from `from` to the agent, on a thread of its own; its reply as the secrets
+/// or the error's name.
+fn call<B>(
+    from: &zbus::Connection,
+    to: &str,
+    method: &'static str,
+    body: B,
+) -> Receiver<Result<Dict, String>>
+where
+    B: serde::Serialize + zbus::zvariant::DynamicType + Send + 'static,
+{
+    let (from, to) = (from.clone(), to.to_owned());
+    let (tx, rx) = channel();
+    std::thread::spawn(move || {
+        let reply = zbus::block_on(from.call_method(
+            Some(to.as_str()),
+            PATH,
+            Some(AGENT_IFACE),
+            method,
+            &body,
+        ));
+        let out = match reply {
+            Ok(m) => Ok(m.body().deserialize::<Dict>().unwrap_or_default()),
+            Err(zbus::Error::MethodError(name, ..)) => Err(name.to_string()),
+            Err(e) => Err(e.to_string()),
+        };
+        let _ = tx.send(out);
+    });
+    rx
+}
+
+fn get_secrets(
+    w: &World,
+    from: &zbus::Connection,
+    dict: Dict,
+    flags: u32,
+) -> Receiver<Result<Dict, String>> {
+    let path = OwnedObjectPath::try_from(CONNECTION).unwrap();
+    let hints: Vec<String> = Vec::new();
+    call(from, &w.to, "GetSecrets", (dict, path, WIFI, hints, flags))
+}
+
+fn reply(rx: &Receiver<Result<Dict, String>>) -> Result<Dict, String> {
+    rx.recv_timeout(Duration::from_secs(10)).expect("a reply")
+}
+
+fn error(name: &str) -> Result<Dict, String> {
+    Err(format!("org.freedesktop.NetworkManager.SecretAgent.{name}"))
+}
+
+#[test]
+fn a_user_started_request_in_front_gets_the_key_typed_in_the_box() {
+    let Some(w) = world() else {
+        return;
+    };
+    let rx = get_secrets(&w, &w.nm, home("wpa-psk"), USER_ASKS);
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+        panic!("the request reaches the box");
+    };
+    assert_eq!(ask.network, "Home");
+    assert_eq!(ask.secret, Secret::Psk);
+    assert_eq!(ask.key.path, CONNECTION);
+    assert_eq!(ask.key.setting, WIFI);
+    assert!(!ask.again);
+    done.try_send(Answer::Secret(Zeroizing::new("hunter22".into())))
+        .unwrap();
+    let secrets = reply(&rx).unwrap();
+    let psk = secrets[WIFI]["psk"].clone();
+    assert_eq!(String::try_from(psk).unwrap(), "hunter22");
+    assert_eq!(secrets.len(), 1);
+    assert_eq!(secrets[WIFI].len(), 1, "only the key goes back");
+}
+
+#[test]
+fn the_boxs_cancel_stops_networkmanagers_search() {
+    let Some(w) = world() else {
+        return;
+    };
+    let rx = get_secrets(
+        &w,
+        &w.nm,
+        home("sae"),
+        USER_ASKS | reprise_network::rules::REQUEST_NEW,
+    );
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+        panic!("the request reaches the box");
+    };
+    assert_eq!(ask.secret, Secret::Sae);
+    assert!(ask.again, "REQUEST_NEW says the last key was refused");
+    done.try_send(Answer::UserCanceled).unwrap();
+    assert_eq!(reply(&rx), error("UserCanceled"));
+}
+
+#[test]
+fn a_request_the_model_hands_on_gets_no_secrets() {
+    let Some(w) = world() else {
+        return;
+    };
+    let rx = get_secrets(&w, &w.nm, home("wpa-psk"), USER_ASKS);
+    let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+        panic!("the request reaches the model");
+    };
+    done.try_send(Answer::NoSecrets(Refusal::Locked)).unwrap();
+    assert_eq!(reply(&rx), error("NoSecrets"));
+}
+
+#[test]
+fn a_request_that_may_not_box_is_handed_on_at_once() {
+    let cases = [
+        ("autoconnect", reprise_network::rules::ALLOW_INTERACTION),
+        ("no interaction", reprise_network::rules::USER_REQUESTED),
+        ("flags 0", 0),
+    ];
+    for (what, flags) in cases {
+        let Some(w) = world() else {
+            return;
+        };
+        let rx = get_secrets(&w, &w.nm, home("wpa-psk"), flags);
+        assert_eq!(reply(&rx), error("NoSecrets"), "{what}");
+        assert!(w.msgs.try_recv().is_err(), "{what}: no box");
+    }
+}
+
+#[test]
+fn a_method_this_agent_doesnt_ask_for_is_handed_on() {
+    let Some(w) = world() else {
+        return;
+    };
+    let rx = get_secrets(&w, &w.nm, home("wpa-eap"), USER_ASKS);
+    assert_eq!(reply(&rx), error("NoSecrets"));
+}
+
+#[test]
+fn only_networkmanager_may_call_the_agent() {
+    let Some(w) = world() else {
+        return;
+    };
+    let other = zbus::block_on(connect(&w._bus.1));
+    let rx = get_secrets(&w, &other, home("wpa-psk"), USER_ASKS);
+    assert_eq!(reply(&rx), error("PermissionDenied"));
+    let path = OwnedObjectPath::try_from(CONNECTION).unwrap();
+    let rx = call(&other, &w.to, "CancelGetSecrets", (path, WIFI));
+    assert_eq!(reply(&rx), error("PermissionDenied"));
+    assert!(w.msgs.try_recv().is_err(), "nothing reaches the box");
+}
+
+#[test]
+fn a_dict_past_a_limit_is_refused_as_invalid() {
+    let Some(w) = world() else {
+        return;
+    };
+    let mut dict = home("wpa-psk");
+    let long = OwnedVariant::try_from(Variant::from("x".repeat(dict::STR_MAX + 1))).unwrap();
+    dict.get_mut("connection")
+        .unwrap()
+        .insert("id".into(), long);
+    let rx = get_secrets(&w, &w.nm, dict, USER_ASKS);
+    assert_eq!(reply(&rx), error("InvalidConnection"));
+}
+
+#[test]
+fn a_cancel_is_passed_on_and_an_unknown_one_is_no_error() {
+    let Some(w) = world() else {
+        return;
+    };
+    let path = OwnedObjectPath::try_from(CONNECTION).unwrap();
+    let rx = call(&w.nm, &w.to, "CancelGetSecrets", (path, WIFI));
+    assert_eq!(reply(&rx), Ok(Dict::new()));
+    let Ok(Msg::Cancel(key)) = w.msgs.recv_timeout(Duration::from_secs(5)) else {
+        panic!("the cancel reaches the model");
+    };
+    assert_eq!(
+        (key.path.as_str(), key.setting.as_str()),
+        (CONNECTION, WIFI)
+    );
+}
+
+#[test]
+fn save_fails_and_delete_succeeds_until_secrets_are_stored() {
+    let Some(w) = world() else {
+        return;
+    };
+    let path = || OwnedObjectPath::try_from(CONNECTION).unwrap();
+    let rx = call(&w.nm, &w.to, "SaveSecrets", (home("wpa-psk"), path()));
+    assert_eq!(reply(&rx), error("Failed"));
+    let rx = call(&w.nm, &w.to, "DeleteSecrets", (home("wpa-psk"), path()));
+    assert_eq!(reply(&rx), Ok(Dict::new()));
+}
