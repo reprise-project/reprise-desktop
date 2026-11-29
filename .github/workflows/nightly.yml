@@ -1,14 +1,15 @@
 name: nightly
+# Once a night at a quiet hour, from main's tip; a dispatch builds on demand.
 on:
-  push:
-    branches: [main]
+  schedule:
+    - cron: "41 3 * * *"
   workflow_dispatch:
 # Only publish gets a write token; build runs every dependency's build script.
 permissions:
   contents: read
 jobs:
   build:
-    # A newer commit on the same ref cancels the build in progress.
+    # A newer run on the same ref cancels the build in progress.
     concurrency:
       group: nightly-build-${{ github.ref }}
       cancel-in-progress: true
@@ -114,7 +115,7 @@ jobs:
       && (needs.build.result == 'success' || needs.deb.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # A newer commit waits for a publish in progress; cancelling it mid-upload would leave the
+    # A newer run waits for a publish in progress; cancelling it mid-upload would leave the
     # tag on one commit and the asset from another.
     concurrency:
       group: nightly-publish
