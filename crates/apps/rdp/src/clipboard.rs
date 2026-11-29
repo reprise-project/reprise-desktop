@@ -46,15 +46,9 @@ const PNG_NAME: &str = "PNG";
 /// A password manager's mark on a copy; Reprise's history skips a copy whose hint reads `secret`.
 const HINT_MIME: &str = "x-kde-passwordManagerHint";
 const SECRET: &[u8] = b"secret";
-/// The registered formats that keep a copy out of the client's clipboard history and cloud
-/// clipboard: any data for the first, a DWORD 0 for the others.
+/// The registered formats a client lists to keep its copy out of its clipboard history.
 const EXCLUDE_NAME: &str = "ExcludeClipboardContentFromMonitorProcessing";
 const HISTORY_NAME: &str = "CanIncludeInClipboardHistory";
-const CLOUD_NAME: &str = "CanUploadToCloudClipboard";
-const EXCLUDE_ID: ClipboardFormatId = ClipboardFormatId(0xC0A1);
-const HISTORY_ID: ClipboardFormatId = ClipboardFormatId(0xC0A2);
-const CLOUD_ID: ClipboardFormatId = ClipboardFormatId(0xC0A3);
-const DWORD_ZERO: [u8; 4] = [0; 4];
 
 /// A clipboard format both sides can carry, named for its bytes on the wire.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -188,8 +182,7 @@ impl ClientFormats {
     }
 }
 
-/// The formats the client is offered for a desktop copy of `mimes`. A copy carrying the hint
-/// lists the history formats; any hint counts, so its value is never read.
+/// The formats the client is offered for a desktop copy of `mimes`.
 fn formats_for(mimes: &[String]) -> Vec<ClipboardFormat> {
     let mut formats = Vec::new();
     if text_mime(mimes).is_some() {
@@ -201,18 +194,10 @@ fn formats_for(mimes: &[String]) -> Vec<ClipboardFormat> {
             ClipboardFormat::new(PNG_ID).with_name(ClipboardFormatName::new_static(PNG_NAME)),
         );
     }
-    if !formats.is_empty() && marked(mimes) {
-        for (id, name) in [
-            (EXCLUDE_ID, EXCLUDE_NAME),
-            (HISTORY_ID, HISTORY_NAME),
-            (CLOUD_ID, CLOUD_NAME),
-        ] {
-            formats.push(ClipboardFormat::new(id).with_name(ClipboardFormatName::new_static(name)));
-        }
-    }
     formats
 }
 
+/// Any hint counts, so its value is never read.
 fn marked(mimes: &[String]) -> bool {
     mimes.iter().any(|m| m == HINT_MIME)
 }
@@ -231,7 +216,6 @@ struct Held {
 /// How a client's request is answered, in turn.
 enum Ask {
     Read(String, Kind),
-    Fixed(&'static [u8]),
     Fail,
 }
 
@@ -288,8 +272,14 @@ impl<S> Clipboard<S> {
         let _ = self.rdp.send(ServerEvent::Clipboard(message));
     }
 
-    /// The desktop's clipboard changed to a copy offering `mimes` (none when it was cleared).
-    pub fn desktop_copied(&mut self, mimes: Vec<String>) {
+    /// The desktop's clipboard changed to a copy offering `mimes` (none when it was cleared). A
+    /// password-marked copy reaches the client as a cleared clipboard: a client may keep any copy
+    /// in a history of its own.
+    pub fn desktop_copied(&mut self, mut mimes: Vec<String>) {
+        if marked(&mimes) {
+            log::debug!("clipboard: a password-marked copy is not offered to the client");
+            mimes.clear();
+        }
         self.client_owns = false;
         if let Some(held) = &mut self.locked {
             held.desktop = Some(mimes);
@@ -325,9 +315,6 @@ impl<S> Clipboard<S> {
         let has_png = self.desktop.iter().any(|m| m == PNG_MIME);
         let read = |mime: Option<&str>, kind| mime.map_or(Ask::Fail, |m| Ask::Read(m.into(), kind));
         let ask = match format {
-            EXCLUDE_ID | HISTORY_ID | CLOUD_ID if !marked(&self.desktop) => Ask::Fail,
-            EXCLUDE_ID => Ask::Fixed(&[]),
-            HISTORY_ID | CLOUD_ID => Ask::Fixed(&DWORD_ZERO),
             ClipboardFormatId::CF_UNICODETEXT => read(text_mime(&self.desktop), Kind::Text),
             ClipboardFormatId::CF_DIB => read(has_png.then_some(PNG_MIME), Kind::Dib),
             PNG_ID => read(has_png.then_some(PNG_MIME), Kind::Png),
@@ -364,10 +351,6 @@ impl<S> Clipboard<S> {
                 Ask::Read(mime, kind) if self.locked.is_none() => {
                     d.read(mime, *kind);
                     self.reading = true;
-                }
-                &Ask::Fixed(bytes) if self.locked.is_none() => {
-                    self.asked.pop_front();
-                    self.answer(Some(bytes.to_vec()));
                 }
                 _ => {
                     self.asked.pop_front();
@@ -1017,63 +1000,27 @@ mod tests {
     }
 
     #[test]
-    fn a_password_managers_session_copy_reaches_the_client_marked_for_no_history() {
+    fn a_password_marked_session_copy_never_reaches_the_client() {
         let (mut c, mut d, mut rx) = session();
+        c.desktop_copied(mimes(&["UTF8_STRING"]));
+        sent(&mut rx);
         c.desktop_copied(mimes(&[
             "text/plain;charset=utf-8",
             "x-kde-passwordManagerHint",
         ]));
         assert_eq!(
             lists(&mut rx),
-            [vec![
-                (13, None),
-                (
-                    0xC0A1,
-                    Some("ExcludeClipboardContentFromMonitorProcessing".to_string())
-                ),
-                (0xC0A2, Some("CanIncludeInClipboardHistory".to_string())),
-                (0xC0A3, Some("CanUploadToCloudClipboard".to_string())),
-            ]],
-            "the hint itself is not listed"
+            [vec![]],
+            "the client's clipboard is cleared"
         );
         c.client_asks(ClipboardFormatId::CF_UNICODETEXT, &mut d);
-        c.client_asks(ClipboardFormatId(0xC0A1), &mut d);
-        c.client_asks(ClipboardFormatId(0xC0A2), &mut d);
-        c.client_asks(ClipboardFormatId(0xC0A3), &mut d);
-        assert_eq!(d.reads.len(), 1, "only the text is read from the session");
-        assert!(answers(&mut rx).is_empty(), "the answers wait for the text");
-        c.desktop_read(Some(b"pw".to_vec()), &mut d);
-        assert_eq!(
-            answers(&mut rx),
-            [
-                (false, b"pw".to_vec()),
-                (false, vec![]),
-                (false, vec![0, 0, 0, 0]),
-                (false, vec![0, 0, 0, 0]),
-            ],
-            "in turn: the text, an empty exclude, and DWORD 0 for history and cloud"
-        );
+        assert!(d.reads.is_empty(), "nothing is read from the session");
+        assert_eq!(answers(&mut rx), [(true, vec![])]);
 
         c.lock(&mut d);
-        c.client_asks(ClipboardFormatId(0xC0A2), &mut d);
-        assert_eq!(answers(&mut rx), [(true, vec![])], "nothing while locked");
-
-        let (mut c, mut d, mut rx) = session();
-        c.desktop_copied(mimes(&["UTF8_STRING"]));
-        sent(&mut rx);
-        c.client_asks(ClipboardFormatId(0xC0A1), &mut d);
-        c.client_asks(ClipboardFormatId(0xC0A2), &mut d);
-        assert_eq!(
-            answers(&mut rx),
-            [(true, vec![]), (true, vec![])],
-            "an unmarked copy fails both"
-        );
-        c.desktop_copied(mimes(&["x-kde-passwordManagerHint"]));
-        assert_eq!(
-            lists(&mut rx),
-            [vec![]],
-            "a hint with nothing to paste lists nothing"
-        );
+        c.desktop_copied(mimes(&["image/png", "x-kde-passwordManagerHint"]));
+        c.unlock(&mut d);
+        assert_eq!(lists(&mut rx), [vec![]], "nor one copied while locked");
     }
 
     fn named(id: u32, name: &'static str) -> ClipboardFormat {

@@ -75,7 +75,7 @@ Keys go by position and use this computer's keyboard layout. Caps Lock and Num L
 
 Text and pictures copy both ways while connected. Limits are 16 MiB of text (UTF-16 over RDP, about 8 MiB of ASCII) and 64 MiB for pictures. Files do not copy across.
 
-Nothing crosses the clipboard while the session is locked (or while the remote side is locked in lock mode).
+Nothing crosses the clipboard while the session is locked (or while the remote side is locked in lock mode). A copy a password manager marks as secret stays in the session: the client's clipboard is cleared instead.
 
 ### Sound
 
