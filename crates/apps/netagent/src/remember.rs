@@ -23,6 +23,8 @@ pub enum Greyed {
     Shared,
     /// The secret would be kept in the keyring, and no Secret Service runs.
     NoKeyring,
+    /// A SIM PIN of a profile that names no SIM (`gsm.sim-id`), which is never kept.
+    NoSim,
 }
 
 /// The row as the box opens.
@@ -93,7 +95,7 @@ pub fn plan(flags: u32, row: Row, remember: bool) -> Plan {
     };
     let kept = new.unwrap_or(flags) == rules::AGENT_OWNED;
     Plan {
-        store: kept && row.greyed != Some(Greyed::NoKeyring),
+        store: kept && matches!(row.greyed, None | Some(Greyed::Shared)),
         flags: new,
     }
 }
@@ -111,6 +113,7 @@ pub fn note(greyed: Greyed, what: &str) -> String {
     match greyed {
         Greyed::Shared => tr!("netagent-shared", what = what),
         Greyed::NoKeyring => tr!("netagent-no-keyring", what = what),
+        Greyed::NoSim => tr!("netagent-no-sim"),
     }
 }
 

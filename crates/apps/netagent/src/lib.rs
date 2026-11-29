@@ -224,8 +224,9 @@ impl NetAgent {
                 if ask.wps {
                     lines.extend(wrap(&wifi::wps()));
                 }
-                let icon = ctx.icons.get(wifi::icon_name(ask.wired), 32);
-                let note = note(remember::PASSWORD);
+                let names = wifi::icon_names(ask.wired, *secret);
+                let icon = names.iter().find_map(|n| ctx.icons.get(n, 32));
+                let note = note(wifi::what(*secret));
                 let b = WifiBox::new(title, &lines, icon, *secret, ask.remember, &note);
                 Prompt::Wifi(b)
             }

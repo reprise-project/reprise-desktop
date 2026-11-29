@@ -126,8 +126,8 @@ impl Agent {
                 && balloon::wanted(r, flags, lock(&self.expected).facts)
                 && (self.plugins.find(&service)).is_some_and(|p| p.auth_dialog.is_some())
             {
-                let icon = crate::vpnbox::ICON_NAME;
-                self.offer_balloon(r, flags, &key, &uuid, &network, icon);
+                let shown = (crate::vpnbox::ICON_NAME, remember::PASSWORD);
+                self.offer_balloon(r, flags, &key, &uuid, &network, shown);
             }
             return match refuse {
                 true => Err(r.into()),
@@ -264,7 +264,14 @@ impl Agent {
         let path = ask.key.path.clone();
         self.owner
             .post(hdr, &self.poster, Some(&watch), Msg::Get { ask, done })?;
-        let (values, _) = self.typed(id, wait, end, (&network, false)).await?;
+        let (values, _) = self
+            .typed(
+                id,
+                wait,
+                end,
+                (&network, crate::wifi::icon_name(false), remember::PASSWORD),
+            )
+            .await?;
         if values.len() != keys.len() {
             return Err(Error::Failed("the box answered another set of keys".into()));
         }

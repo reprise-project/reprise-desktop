@@ -72,6 +72,7 @@ fn kind(group: &str, key: &str) -> Option<Kind> {
         ("802-1x", "phase2-auth" | "phase2-autheap") => Kind::Str,
         ("802-1x", "auth-timeout") | ("vpn", "timeout") => Kind::I32,
         ("802-1x", "private-key" | "phase2-private-key" | "password-raw") => Kind::Bytes,
+        ("gsm" | "cdma", "username") | ("gsm", "sim-id") => Kind::Str,
         (g, k) if need::secret_keys(g).contains(&k) => Kind::Secret,
         ("wireguard", "peers") => Kind::Peers,
         (PEER, "public-key") => Kind::Str,
@@ -83,7 +84,10 @@ fn kind(group: &str, key: &str) -> Option<Kind> {
 
 /// The groups that hold a method's secrets.
 fn is_method(group: &str) -> bool {
-    matches!(group, "802-11-wireless-security" | "802-1x" | "wireguard")
+    matches!(
+        group,
+        "802-11-wireless-security" | "802-1x" | "wireguard" | "pppoe" | "gsm" | "cdma"
+    )
 }
 
 /// What one read key held.

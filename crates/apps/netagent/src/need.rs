@@ -13,8 +13,13 @@
 //! still takes REQUEST_NEW as its refusal, see agent.rs), and NOT_REQUIRED passes on to the next
 //! method. With nothing wanted, an interactive request asks a listed key password before the
 //! first method's secret: a refused password would have been wanted. Hints, when NetworkManager
-//! sends them, name the secret whatever its value. SIM and the methods with no secret want
+//! sends them, name the secret whatever its value. EAP-SIM and the methods with no secret want
 //! nothing here.
+//!
+//! PPPoE wants its password. GSM and CDMA want theirs only when the profile names a user, and GSM
+//! its SIM PIN only when NetworkManager hints it: while the modem is locked and the profile holds
+//! no PIN, with REQUEST_NEW when the modem still asks after one. A PIN the modem refuses outright
+//! fails the activation instead (agent.rs follows it).
 
 use std::collections::HashMap;
 
@@ -27,6 +32,9 @@ use crate::wireguard::{self, Field};
 
 pub const WIRELESS_SECURITY: &str = "802-11-wireless-security";
 pub const DOT1X: &str = "802-1x";
+pub const PPPOE: &str = "pppoe";
+pub const GSM: &str = "gsm";
+pub const CDMA: &str = "cdma";
 
 /// How a WEP key is typed (`wep-key-type`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,6 +88,12 @@ pub enum Secret {
     KeyPassword,
     /// The password of a phase 2 TLS private key.
     Phase2KeyPassword,
+    /// A PPPoE password.
+    DslPassword,
+    /// A GSM or CDMA password.
+    MobilePassword,
+    /// A GSM SIM card's PIN.
+    SimPin,
 }
 
 impl Secret {
@@ -89,9 +103,15 @@ impl Secret {
             Secret::Psk => rules::psk_valid(key),
             Secret::Sae => rules::sae_valid(key),
             Secret::Wep { kind, .. } => kind.valid(key),
-            Secret::Leap | Secret::Password | Secret::KeyPassword | Secret::Phase2KeyPassword => {
-                !key.is_empty()
+            Secret::SimPin => {
+                (4..=8).contains(&key.len()) && key.bytes().all(|b| b.is_ascii_digit())
             }
+            Secret::Leap
+            | Secret::Password
+            | Secret::KeyPassword
+            | Secret::Phase2KeyPassword
+            | Secret::DslPassword
+            | Secret::MobilePassword => !key.is_empty(),
         }
     }
 
@@ -103,9 +123,10 @@ impl Secret {
                 ["wep-key0", "wep-key1", "wep-key2", "wep-key3"][index as usize]
             }
             Secret::Leap => "leap-password",
-            Secret::Password => "password",
+            Secret::Password | Secret::DslPassword | Secret::MobilePassword => "password",
             Secret::KeyPassword => "private-key-password",
             Secret::Phase2KeyPassword => "phase2-private-key-password",
+            Secret::SimPin => "pin",
         }
     }
 
@@ -115,9 +136,10 @@ impl Secret {
             Secret::Psk | Secret::Sae => "psk-flags",
             Secret::Wep { .. } => "wep-key-flags",
             Secret::Leap => "leap-password-flags",
-            Secret::Password => "password-flags",
+            Secret::Password | Secret::DslPassword | Secret::MobilePassword => "password-flags",
             Secret::KeyPassword => "private-key-password-flags",
             Secret::Phase2KeyPassword => "phase2-private-key-password-flags",
+            Secret::SimPin => "pin-flags",
         }
     }
 
@@ -185,28 +207,46 @@ fn eap_method(s: &Settings, method: &str, inner: bool) -> Option<Secret> {
     })
 }
 
-/// The 802.1X secret a hint names.
-fn hinted(hint: &str) -> Option<Secret> {
-    [
-        Secret::Password,
-        Secret::KeyPassword,
-        Secret::Phase2KeyPassword,
-    ]
-    .into_iter()
-    .find(|secret| secret.key() == hint)
+/// The secret of `setting` a hint names.
+fn hinted(setting: &str, hint: &str) -> Option<Secret> {
+    let named: &[Secret] = match setting {
+        DOT1X => &[
+            Secret::Password,
+            Secret::KeyPassword,
+            Secret::Phase2KeyPassword,
+        ],
+        PPPOE => &[Secret::DslPassword],
+        GSM => &[Secret::MobilePassword, Secret::SimPin],
+        CDMA => &[Secret::MobilePassword],
+        _ => &[],
+    };
+    named.iter().copied().find(|secret| secret.key() == hint)
+}
+
+/// The password a PPPoE, GSM or CDMA `setting` of `s` dials with: GSM and CDMA have one only
+/// for a named user.
+fn dial_password(s: &Settings, setting: &str) -> Option<Secret> {
+    match setting {
+        PPPOE => Some(Secret::DslPassword),
+        GSM | CDMA if !s.text(setting, "username").is_empty() => Some(Secret::MobilePassword),
+        _ => None,
+    }
 }
 
 /// The secret a `GetSecrets` for `setting` of `s` with `flags` and `hints` wants; None when it
 /// wants none or is for a method this agent doesn't ask for.
 pub fn wanted(s: &Settings, setting: &str, flags: u32, hints: &[String]) -> Option<Secret> {
-    let by_hint = setting == DOT1X && !hints.is_empty();
+    let by_hint = setting != WIRELESS_SECURITY && !hints.is_empty();
     let methods: Vec<Secret> = match setting {
         WIRELESS_SECURITY => method(s).into_iter().collect(),
-        DOT1X if by_hint => hints.iter().filter_map(|h| hinted(h)).collect(),
+        DOT1X | PPPOE | GSM | CDMA if by_hint => {
+            hints.iter().filter_map(|h| hinted(setting, h)).collect()
+        }
         DOT1X => match s.get(DOT1X, "eap") {
             Some(Value::List(eap)) => eap.iter().filter_map(|m| eap_method(s, m, false)).collect(),
             _ => Vec::new(),
         },
+        PPPOE | GSM | CDMA => dial_password(s, setting).into_iter().collect(),
         _ => return None,
     };
     let not_required = |m: &Secret| s.uint(setting, m.flags_key()) & rules::NOT_REQUIRED != 0;
@@ -250,6 +290,8 @@ pub fn secret_keys(setting: &str) -> &'static [&'static str] {
             "phase2-client-cert-password",
         ],
         "wireguard" => &["private-key"],
+        PPPOE | CDMA => &["password"],
+        GSM => &["password", "pin", "initial-eps-bearer-password"],
         _ => &[],
     }
 }
@@ -779,5 +821,134 @@ mod tests {
             ["wep-key1"]
         );
         assert!(carried_keys(&wep, "vpn", &[], ASK).is_empty());
+    }
+
+    fn hints(h: &[&str]) -> Vec<String> {
+        h.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// A dial-up `setting` with `keys` (its secret keys as secrets) and `flags`.
+    fn dial(setting: &str, keys: &[(&str, &str)], flags: &[(&str, u32)]) -> Settings {
+        let mut g: HashMap<String, Value> = (keys.iter())
+            .map(|(k, v)| {
+                let v = match *k {
+                    "password" | "pin" | "initial-eps-bearer-password" => {
+                        Value::Secret(Zeroizing::new((*v).to_owned()))
+                    }
+                    _ => Value::Str((*v).to_owned()),
+                };
+                ((*k).to_owned(), v)
+            })
+            .collect();
+        g.extend(flags.iter().map(|(k, n)| ((*k).to_owned(), Value::U32(*n))));
+        Settings(HashMap::from([(setting.to_owned(), g)]))
+    }
+
+    #[test]
+    fn a_pppoe_password_is_wanted_when_missing_refused_or_never_saved() {
+        let want = Some(Secret::DslPassword);
+        let missing = dial(PPPOE, &[("username", "ann")], &[]);
+        assert_eq!(wanted(&missing, PPPOE, 0, &[]), want, "missing");
+        let set = dial(PPPOE, &[("username", "ann"), ("password", "pw")], &[]);
+        assert_eq!(wanted(&set, PPPOE, 0, &[]), None, "set");
+        assert_eq!(wanted(&set, PPPOE, rules::REQUEST_NEW, &[]), want);
+        assert_eq!(
+            wanted(&set, PPPOE, ASK, &[]),
+            want,
+            "NetworkManager's call asks"
+        );
+        let never = dial(PPPOE, &[("password", "pw")], &[("password-flags", 2)]);
+        assert_eq!(wanted(&never, PPPOE, 0, &[]), want, "never saved");
+        let optional = dial(PPPOE, &[], &[("password-flags", rules::NOT_REQUIRED)]);
+        assert_eq!(
+            wanted(&optional, PPPOE, ASK | rules::REQUEST_NEW, &[]),
+            None
+        );
+        assert_eq!(wanted(&missing, PPPOE, ASK, &hints(&["password"])), want);
+        assert_eq!(
+            asked(&missing, PPPOE, ASK, &[]),
+            Some(Asked::One(Secret::DslPassword))
+        );
+    }
+
+    #[test]
+    fn a_mobile_password_is_wanted_only_for_a_named_user() {
+        let want = Some(Secret::MobilePassword);
+        for setting in [GSM, CDMA] {
+            let user = dial(setting, &[("username", "ann")], &[]);
+            assert_eq!(wanted(&user, setting, 0, &[]), want, "{setting}");
+            let set = dial(setting, &[("username", "ann"), ("password", "pw")], &[]);
+            assert_eq!(wanted(&set, setting, 0, &[]), None, "{setting}");
+            assert_eq!(wanted(&set, setting, rules::REQUEST_NEW, &[]), want);
+            let nobody = dial(setting, &[], &[("password-flags", 2)]);
+            let flags = ASK | rules::REQUEST_NEW;
+            assert_eq!(wanted(&nobody, setting, flags, &[]), None, "no user");
+            let optional = dial(
+                setting,
+                &[("username", "ann")],
+                &[("password-flags", rules::NOT_REQUIRED)],
+            );
+            assert_eq!(wanted(&optional, setting, ASK, &[]), None, "{setting}");
+            assert_eq!(wanted(&user, setting, ASK, &hints(&["password"])), want);
+        }
+    }
+
+    #[test]
+    fn a_sim_pin_is_wanted_when_networkmanager_hints_it() {
+        let want = Some(Secret::SimPin);
+        let keys = [("username", "ann"), ("password", "pw"), ("pin", "1234")];
+        let gsm = dial(GSM, &keys, &[]);
+        let pin = hints(&["pin"]);
+        assert_eq!(wanted(&gsm, GSM, ASK, &pin), want, "whatever its value");
+        assert_eq!(wanted(&gsm, GSM, ASK | rules::REQUEST_NEW, &pin), want);
+        let locked = dial(GSM, &[], &[]);
+        assert_eq!(
+            wanted(&locked, GSM, ASK | rules::REQUEST_NEW, &[]),
+            None,
+            "never without the hint"
+        );
+        let cdma = dial(CDMA, &keys, &[]);
+        assert_eq!(wanted(&cdma, CDMA, ASK, &pin), None, "CDMA has no SIM");
+        let optional = dial(GSM, &[], &[("pin-flags", rules::NOT_REQUIRED)]);
+        assert_eq!(wanted(&optional, GSM, ASK, &pin), None, "not required");
+        assert_eq!(Secret::SimPin.key(), "pin");
+        assert_eq!(Secret::SimPin.flags_key(), "pin-flags");
+    }
+
+    #[test]
+    fn a_sim_pin_is_four_to_eight_digits() {
+        for (pin, ok) in [
+            ("", false),
+            ("123", false),
+            ("1234", true),
+            ("12345678", true),
+            ("123456789", false),
+            ("12a4", false),
+            (" 1234", false),
+        ] {
+            assert_eq!(Secret::SimPin.valid(pin), ok, "{pin:?}");
+        }
+        assert!(Secret::DslPassword.valid("x") && !Secret::MobilePassword.valid(""));
+    }
+
+    #[test]
+    fn a_dial_up_reply_carries_back_the_other_secret_of_its_setting() {
+        let gsm = dial(
+            GSM,
+            &[("username", "ann"), ("pin", "1234")],
+            &[("pin-flags", 0)],
+        );
+        assert_eq!(carried_keys(&gsm, GSM, &["password"], ASK), ["pin"]);
+        assert!(carried_keys(&gsm, GSM, &["pin"], ASK).is_empty());
+        let eps = dial(GSM, &[("initial-eps-bearer-password", "eps")], &[]);
+        assert_eq!(
+            carried_keys(&eps, GSM, &["pin"], ASK),
+            ["initial-eps-bearer-password"]
+        );
+        let pppoe = dial(PPPOE, &[("username", "ann"), ("password", "pw")], &[]);
+        assert!(carried_keys(&pppoe, PPPOE, &["password"], ASK).is_empty());
+        assert_eq!(carried_keys(&pppoe, PPPOE, &[], ASK), ["password"]);
+        let cdma = dial(CDMA, &[("password", "pw")], &[]);
+        assert_eq!(carried_keys(&cdma, CDMA, &[], ASK), ["password"]);
     }
 }

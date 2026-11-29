@@ -9,36 +9,46 @@ netagent-wifi-intro = The network "{ $network }" needs a network key (also calle
 netagent-wep-intro = The network "{ $network }" needs a WEP key.
 netagent-eap-intro = "{ $network }" needs your password to log on.
 netagent-key-password-intro = "{ $network }" needs the password of your private key to log on.
-# $secret is "password" for a password, else "key".
+netagent-dsl-intro = The PPPoE connection "{ $network }" needs your password.
+netagent-mobile-intro = The mobile broadband connection "{ $network }" needs your password.
+netagent-pin-intro = The SIM card for "{ $network }" is locked. Type its PIN to unlock it.
+# $secret is "password" for a password, "pin" for a SIM card's PIN, else "key".
 netagent-wifi-again = { $secret ->
     [password] The password for "{ $network }" was not accepted. Type it again.
+    [pin] The PIN for "{ $network }" was not accepted. Type it again.
    *[key] The key for "{ $network }" was not accepted. Type it again.
 }
 netagent-wps = You can also press the WPS button on the router.
 netagent-key = Network &key:
 netagent-wep-key = &WEP key:
 netagent-password = &Password:
+netagent-pin = &PIN:
 netagent-key-password = Private key pass&word:
 netagent-show = &Show characters
-# $what is "password" in the Wi-Fi box, "key" or "keys" in a WireGuard box asking one key or
-# several; the same in netagent-shared and netagent-no-keyring.
+# $what is "password" in the Wi-Fi box, "pin" when it asks a SIM card's PIN, "key" or "keys" in a
+# WireGuard box asking one key or several; the same in netagent-shared and netagent-no-keyring.
 netagent-remember = { $what ->
     [key] &Remember this key
     [keys] &Remember these keys
+    [pin] &Remember this PIN
    *[password] &Remember this password
 }
 netagent-shared = { $what ->
     [key] This connection isn't yours alone, so its settings decide whether the key is kept.
     [keys] This connection isn't yours alone, so its settings decide whether the keys are kept.
+    [pin] This connection isn't yours alone, so its settings decide whether the PIN is kept.
    *[password] This connection isn't yours alone, so its settings decide whether the password is kept.
 }
 netagent-no-keyring = { $what ->
     [key] No keyring is running, so this key can't be remembered.
     [keys] No keyring is running, so these keys can't be remembered.
+    [pin] No keyring is running, so this PIN can't be remembered.
    *[password] No keyring is running, so this password can't be remembered.
 }
+netagent-no-sim = This connection isn't tied to one SIM card, so its PIN can't be remembered.
 netagent-caps = Caps Lock is on.
 netagent-psk-rule = A WPA key is 8 to 63 characters, or 64 hexadecimal digits.
+netagent-pin-rule = A PIN is 4 to 8 digits.
 netagent-connect = &Connect
 
 ## WireGuard box
@@ -65,8 +75,16 @@ netagent-vpn-intro = Type the password for the VPN connection "{ $network }".
 netagent-vpn-again = The password for the VPN connection "{ $network }" was not accepted. Type it again.
 
 ## Balloons
-netagent-timed-out = The request for the password of { $network } timed out.
-netagent-balloon = { $network } needs a password to connect.
+# $secret is "pin" after a box asking a SIM card's PIN, else "password".
+netagent-timed-out = { $secret ->
+    [pin] The request for the PIN of { $network } timed out.
+   *[password] The request for the password of { $network } timed out.
+}
+# $secret is "pin" for a SIM card's PIN, else "password".
+netagent-balloon = { $secret ->
+    [pin] { $network } needs a PIN to connect.
+   *[password] { $network } needs a password to connect.
+}
 netagent-balloon-action = Connect...
 
 ## Keyring item names, as a keyring manager lists them

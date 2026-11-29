@@ -22,17 +22,28 @@ use reprisekit::tr;
 use zeroize::Zeroizing;
 
 use crate::dict::{Group, Settings, Value};
-use crate::need::WIRELESS_SECURITY;
+use crate::need::{self, CDMA, GSM, PPPOE, WIRELESS_SECURITY};
 
 pub const SCHEMA: &str = "org.freedesktop.NetworkManager.Connection";
 const XDG_SCHEMA: &str = "xdg:schema";
 const UUID: &str = "connection-uuid";
 const SETTING: &str = "setting-name";
 const KEY: &str = "setting-key";
+/// The SIM a kept SIM PIN is for: the profile's `gsm.sim-id`.
+const SIM: &str = "sim-id";
 
 /// The connection types whose secrets a save keeps; a save of another type fails, so the next
-/// agent can keep it.
-const KEPT_TYPES: [&str; 4] = ["802-11-wireless", "802-3-ethernet", "wireguard", "vpn"];
+/// agent can keep it. A Bluetooth dial-up profile dials with its `gsm` or `cdma` setting.
+const KEPT_TYPES: [&str; 8] = [
+    "802-11-wireless",
+    "802-3-ethernet",
+    "wireguard",
+    "vpn",
+    "pppoe",
+    "gsm",
+    "cdma",
+    "bluetooth",
+];
 
 /// The Wi-Fi security secrets and the flags key of each.
 const WIFI_KEYS: [(&str, &str); 6] = [
@@ -58,11 +69,14 @@ const EAP: &str = "802-1x";
 const WIREGUARD: &str = "wireguard";
 const VPN: &str = "vpn";
 
-/// Where a secret is kept: the setting and key its item names.
+/// Where a secret is kept: the setting and key its item names, and for a SIM PIN the SIM.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Slot {
     pub setting: String,
     pub key: String,
+    /// The SIM a SIM PIN is for; None for every other secret, and for a PIN of a profile that
+    /// names no SIM, which is never kept.
+    pub sim: Option<String>,
 }
 
 impl Slot {
@@ -70,7 +84,29 @@ impl Slot {
         Slot {
             setting: setting.to_owned(),
             key: key.to_owned(),
+            sim: None,
         }
+    }
+
+    /// The slot of `key` of `setting` in profile `s`: a SIM PIN's names `gsm.sim-id`.
+    pub fn of(s: &Settings, setting: &str, key: &str) -> Slot {
+        let sim = (setting == GSM && key == "pin")
+            .then(|| s.text(GSM, "sim-id"))
+            .filter(|sim| !sim.is_empty());
+        Slot {
+            sim: sim.map(str::to_owned),
+            ..Slot::new(setting, key)
+        }
+    }
+
+    pub fn is_sim_pin(&self) -> bool {
+        self.setting == GSM && self.key == "pin"
+    }
+
+    /// Whether the keyring may keep this slot: a SIM PIN only for the SIM it names, so another
+    /// SIM never gets it.
+    pub fn keepable(&self) -> bool {
+        !self.is_sim_pin() || self.sim.is_some()
     }
 }
 
@@ -144,11 +180,17 @@ fn held(s: &Settings) -> Vec<Held<'_>> {
                     });
                 }
             }
-            EAP => {
-                for key in EAP_KEYS {
+            EAP | PPPOE | GSM | CDMA => {
+                let keys = match name.as_str() {
+                    EAP => &EAP_KEYS[..],
+                    dial => need::secret_keys(dial),
+                };
+                for &key in keys {
+                    let slot = Slot::of(s, name, key);
+                    let flags = uint_in(g, &format!("{key}-flags"));
                     out.push(Held {
-                        slot: Slot::new(name, key),
-                        flags: uint_in(g, &format!("{key}-flags")),
+                        flags: if slot.keepable() { flags } else { 0 },
+                        slot,
                         value: secret_in(g, key),
                     });
                 }
@@ -218,6 +260,7 @@ fn modeled(slot: &Slot) -> bool {
                     .is_some_and(|k| k.ends_with(".preshared-key"))
         }
         VPN => true,
+        PPPOE | GSM | CDMA => need::secret_keys(&slot.setting).contains(&key),
         _ => false,
     }
 }
@@ -261,17 +304,24 @@ pub fn label(id: &str, service: &str, slot: &Slot) -> String {
 
 /// The attributes `slot`'s item of profile `uuid` is stored under.
 pub fn attributes<'a>(uuid: &'a str, slot: &'a Slot) -> HashMap<&'a str, &'a str> {
-    HashMap::from([
+    let mut a = HashMap::from([
         (XDG_SCHEMA, SCHEMA),
         (UUID, uuid),
         (SETTING, slot.setting.as_str()),
         (KEY, slot.key.as_str()),
-    ])
+    ]);
+    if let Some(sim) = &slot.sim {
+        a.insert(SIM, sim);
+    }
+    a
 }
 
 fn slot_of(item: &secrets::Item) -> Option<Slot> {
     let a = &item.attributes;
-    Some(Slot::new(a.get(SETTING)?, a.get(KEY)?))
+    Some(Slot {
+        sim: a.get(SIM).cloned(),
+        ..Slot::new(a.get(SETTING)?, a.get(KEY)?)
+    })
 }
 
 /// Whether a Secret Service answers on `conn`.

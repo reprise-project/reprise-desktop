@@ -909,9 +909,10 @@ fn reply(
     }
 }
 
-/// The reply at [`DEADLINE`], with the balloon saying the box for `network` closed.
-fn late(network: String, wired: bool) -> Error {
-    blocking::unblock(move || timed_out(&network, wired)).detach();
+/// The reply at [`DEADLINE`], with the balloon saying the box for `network`'s `what` ("pin" or
+/// "password") closed.
+fn late(network: String, icon: &'static str, what: &'static str) -> Error {
+    blocking::unblock(move || timed_out(&network, icon, what)).detach();
     Error::UserCanceled("nobody answered in time".into())
 }
 
@@ -949,9 +950,13 @@ impl Agent {
         }
         .to_owned();
         let names = asked.keys();
+        let slots: Vec<Slot> = (names.iter())
+            .map(|n| Slot::of(&settings, &key.setting, n))
+            .collect();
+        let pin = asked == need::Asked::One(need::Secret::SimPin);
         let own_flags = asked.flags(&settings, &key.setting);
-        let kept: Vec<bool> = (own_flags.iter())
-            .map(|f| !uuid.is_empty() && *f == rules::AGENT_OWNED)
+        let kept: Vec<bool> = (own_flags.iter().zip(&slots))
+            .map(|(f, slot)| !uuid.is_empty() && *f == rules::AGENT_OWNED && slot.keepable())
             .collect();
         let owned = !uuid.is_empty()
             && (self.user.as_deref()).is_some_and(|me| {
@@ -959,9 +964,17 @@ impl Agent {
             });
         let wired = matches!(
             settings.text("connection", "type"),
-            "802-3-ethernet" | "macsec"
+            "802-3-ethernet" | "macsec" | "pppoe"
         );
-        let window = answered::window(&settings);
+        // The last name is one every theme has, as the balloon tries only one.
+        let icon = match &asked {
+            need::Asked::One(secret) => crate::wifi::icon_names(wired, *secret).last(),
+            _ => None,
+        }
+        .copied()
+        .unwrap_or_else(|| crate::wifi::icon_name(wired));
+        let what = if pin { "pin" } else { remember::PASSWORD };
+        let window = answered::window_for(&settings, &asked);
         let carried = need::carried(&settings, &key.setting, &names, flags);
         drop(settings);
         let start = Instant::now();
@@ -970,21 +983,21 @@ impl Agent {
             .owner
             .watch(hdr, Some(key.clone()))
             .ok_or_else(withdrawn)?;
-        let slots: Vec<Slot> = names.iter().map(|n| Slot::new(&key.setting, n)).collect();
         // REQUEST_NEW refuses a key password too: one NetworkManager doesn't check on the key
         // reaches the supplicant, and its failure comes back as REQUEST_NEW.
         let refused = flags & rules::REQUEST_NEW != 0;
         // Only a kept secret a box may ask for again counts its repeats: an autoconnect or a
         // flags-0 read still gets the keyring's answer, and a never-saved one no "not accepted".
+        // A kept SIM PIN counts every answer, as each wrong one spends one of the SIM's tries.
         let interactive = model::interactive(flags).is_ok();
-        let counts: Vec<bool> = kept.iter().map(|k| *k && interactive).collect();
-        // Every counted slot is read, so each repeat counts once.
+        let counts: Vec<bool> = kept.iter().map(|k| *k && (interactive || pin)).collect();
         let repeated = (slots.iter().zip(&counts))
-            .filter(|(slot, c)| **c && self.answered.repeated(&uuid, slot, start))
-            .count()
-            > 0;
+            .any(|(slot, c)| *c && self.answered.repeated(&uuid, slot, start));
         if repeated {
             log::info!("{uuid} {}: asked again, so refused", key.setting);
+        }
+        if pin && kept[0] && (refused || repeated) {
+            self.forget_pin(uuid.clone(), slots[0].clone(), "refused");
         }
         let note = |i: usize| {
             if counts[i] {
@@ -1035,6 +1048,9 @@ impl Agent {
             if all || (nobody && found.iter().any(Option::is_some)) {
                 log::info!("{uuid} {}: from the keyring", key.setting);
                 (0..slots.len()).for_each(note);
+                if pin {
+                    self.follow_pin(uuid.clone(), key.path.clone(), slots[0].clone());
+                }
                 return Ok(reply(key.setting, &names, found, Vec::new(), carried));
             }
             if unlock
@@ -1050,9 +1066,9 @@ impl Agent {
         if let Err(r) = model::interactive(flags) {
             let icon = match asked {
                 need::Asked::WireGuard(_) => crate::wgbox::ICON_NAME,
-                _ => crate::wifi::icon_name(wired),
+                _ => icon,
             };
-            self.offer_balloon(r, flags, &key, &uuid, &network, icon);
+            self.offer_balloon(r, flags, &key, &uuid, &network, (icon, what));
             return Err(r.into());
         }
         let missing: Vec<usize> = (0..names.len()).filter(|i| found[*i].is_none()).collect();
@@ -1068,9 +1084,19 @@ impl Agent {
                     .flatten()
                     .unwrap_or(own_flags[i])
             })
+            // NetworkManager saves no PIN typed for a profile that keeps it (flags 0), so its
+            // row starts as never saved.
+            .map(|f| if pin && f == 0 { rules::NOT_SAVED } else { f })
             .collect();
         let row_flags = remember::shown(&shown_flags);
+        let no_sim = pin && !slots[0].keepable();
         let probe = async || {
+            if no_sim {
+                return remember::Row {
+                    checked: false,
+                    greyed: Some(remember::Greyed::NoSim),
+                };
+            }
             let keyring = remember::in_keyring(row_flags)
                 && !uuid.is_empty()
                 && match service {
@@ -1120,7 +1146,7 @@ impl Agent {
             self.poster.post(Msg::Get { ask, done });
             row
         };
-        let (typed, remember) = self.typed(id, wait, end, (&network, wired)).await?;
+        let (typed, remember) = self.typed(id, wait, end, (&network, icon, what)).await?;
         if typed.len() != missing.len() {
             return Err(Error::Failed("the box answered another set of keys".into()));
         }
@@ -1163,7 +1189,7 @@ impl Agent {
         id: Id,
         wait: async_channel::Receiver<Answer>,
         end: Instant,
-        (network, wired): (&str, bool),
+        (network, icon, what): (&str, &'static str, &'static str),
     ) -> Result<(Vec<Zeroizing<String>>, bool), Error> {
         let left = end.saturating_duration_since(Instant::now());
         let answer = reprisebus::within(left, async { Ok(wait.recv().await) }).await;
@@ -1175,7 +1201,7 @@ impl Agent {
             Ok(Ok(Answer::AgentCanceled) | Err(_)) => Err(withdrawn()),
             Err(_) => {
                 self.poster.post(Msg::Expired(id));
-                Err(late(network.to_owned(), wired))
+                Err(late(network.to_owned(), icon, what))
             }
         }
     }
@@ -1201,7 +1227,9 @@ impl Agent {
         };
         let uuid = typed.uuid;
         let prompts = lock(&self.expected).may_prompt(uuid, Instant::now());
-        let turn = (!stores.is_empty()).then(|| self.turns.take(uuid));
+        // A typed PIN is kept only once the modem took it, so a typo never replaces the kept one.
+        let pin = typed.asked == need::Asked::One(need::Secret::SimPin);
+        let turn = (!stores.is_empty() && !pin).then(|| self.turns.take(uuid));
         let flip = flip.map(|flags| {
             let generations: Vec<u64> = (typed.slots.iter())
                 .map(|slot| self.flips.start(uuid, slot, flags))
@@ -1210,12 +1238,31 @@ impl Agent {
         });
         let (conn, system) = (self.session.clone(), self.system.clone());
         let (expected, turns) = (self.expected.clone(), self.turns.clone());
-        let flips = self.flips.clone();
+        let (flips, answered) = (self.flips.clone(), self.answered.clone());
         let (uuid, network) = (uuid.to_owned(), typed.network.to_owned());
         let service = typed.service.to_owned();
         let (path, asked, slots) = (typed.path.to_owned(), typed.asked, typed.slots);
         let task = async move {
             let mut stored = Vec::new();
+            let turn = match turn {
+                None if pin && !stores.is_empty() => {
+                    let ended = async {
+                        watch.ended().await;
+                        Settled::Unknown
+                    };
+                    match futures_lite::future::or(ended, settled(&system, &path)).await {
+                        Settled::Activated => {
+                            answered.clear(&uuid, &slots[0]);
+                            Some(turns.take(&uuid))
+                        }
+                        other => {
+                            log::info!("{uuid} gsm: the PIN isn't kept, the activation {other:?}");
+                            None
+                        }
+                    }
+                }
+                turn => turn,
+            };
             if let Some(mut turn) = turn {
                 turn.wait().await;
                 for (i, value) in stores {
@@ -1304,6 +1351,51 @@ impl Agent {
             }
         };
         blocking::unblock(move || zbus::block_on(task)).detach();
+    }
+
+    /// Deletes the kept SIM PIN at `slot` of `uuid`, which `why` says was refused, in the uuid's
+    /// turn: the next connect boxes instead of spending another of the SIM's tries on it.
+    fn forget_pin(&self, uuid: String, slot: Slot, why: &'static str) {
+        let turn = self.turns.take(&uuid);
+        let task = drop_pin(self.session.clone(), turn, uuid, slot, why);
+        blocking::unblock(move || zbus::block_on(task)).detach();
+    }
+
+    /// Follows the activation of profile `path` that the kept SIM PIN at `slot` answered: a
+    /// failed one, whatever failed, deletes the PIN; one that activates drops its repeat mark.
+    fn follow_pin(&self, uuid: String, path: String, slot: Slot) {
+        let system = self.system.clone();
+        let (conn, turns, answered) = (
+            self.session.clone(),
+            self.turns.clone(),
+            self.answered.clone(),
+        );
+        let task = async move {
+            match settled(&system, &path).await {
+                Settled::Activated => answered.clear(&uuid, &slot),
+                Settled::Failed => {
+                    let turn = turns.take(&uuid);
+                    drop_pin(conn, turn, uuid, slot, "its activation failed").await;
+                }
+                Settled::Unknown => {}
+            }
+        };
+        blocking::unblock(move || zbus::block_on(task)).detach();
+    }
+}
+
+/// Deletes the kept SIM PIN at `slot` of `uuid` once `turn` comes.
+async fn drop_pin(
+    conn: zbus::Connection,
+    mut turn: keyring::Turn,
+    uuid: String,
+    slot: Slot,
+    why: &str,
+) {
+    turn.wait().await;
+    match keyring::delete(&conn, &uuid, &slot).await {
+        Ok(()) => log::info!("{uuid} gsm: the kept PIN deleted, {why}"),
+        Err(e) => log::warn!("{uuid} gsm: the kept PIN stays ({e})"),
     }
 }
 
@@ -1604,7 +1696,7 @@ impl Agent {
         key: &Key,
         uuid: &str,
         network: &str,
-        icon: &'static str,
+        (icon, secret): (&'static str, &'static str),
     ) {
         if uuid.is_empty() || !balloon::wanted(refusal, flags, lock(&self.expected).facts) {
             return;
@@ -1614,15 +1706,15 @@ impl Agent {
             path: key.path.clone(),
             network: network.to_owned(),
             icon,
+            secret,
         });
     }
 }
 
 /// The balloon saying the box for `network` closed at the deadline.
-fn timed_out(network: &str, wired: bool) {
-    let text = tr!("netagent-timed-out", network = network);
+fn timed_out(network: &str, icon: &str, what: &str) {
+    let text = tr!("netagent-timed-out", network = network, secret = what);
     let app = tr!("netagent-title");
-    let icon = crate::wifi::icon_name(wired);
     if let Err(e) = reprisebus::notify::notify(&app, icon, &text, "") {
         log::warn!("no balloon for the timeout: {e}");
     }
