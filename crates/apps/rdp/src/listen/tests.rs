@@ -1625,6 +1625,10 @@ const WAIT: Duration = Duration::from_secs(5);
 
 /// A client that logs on over TLS as the session user with the empty password a hand-over's
 /// replayed Client Info carries.
+#[expect(
+    deprecated,
+    reason = "a `Config` literal names every field, the deprecated `enable_audio_playback` too"
+)]
 fn handed_over_client(local: SocketAddr) -> ironrdp_connector::ClientConnector {
     use ironrdp_connector::{Config, Credentials, DesktopSize};
     use ironrdp_pdu::gcc;
@@ -1669,6 +1673,7 @@ fn handed_over_client(local: SocketAddr) -> ironrdp_connector::ClientConnector {
         request_data: None,
         autologon: false,
         enable_audio_playback: false,
+        audio_playback_mode: None,
         enable_audio_capture: false,
         performance_flags: Default::default(),
         license_cache: None,
