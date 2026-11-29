@@ -454,9 +454,21 @@ impl State {
 fn failed(cmd: &Cmd, about: Option<&str>, e: &cups::Error) -> Option<Msg> {
     (*e != cups::Error::Dismissed).then(|| Msg::Failed {
         title: title(cmd),
-        body: e.text(),
+        body: body(cmd, e),
         printer: about.map(str::to_owned),
     })
+}
+
+/// What the box says `e` was: cupsd refusing a print or another account's document is not the
+/// admin group's refusal of printer changes that [`cups::Error::text`] words.
+fn body(cmd: &Cmd, e: &cups::Error) -> String {
+    match (cmd, e) {
+        (Cmd::TestPage(_), cups::Error::Denied) => tr!("cups-print-denied"),
+        (Cmd::Job { .. }, cups::Error::NeedsHelper) => {
+            tr!("cups-needs-helper", denied = tr!("cups-job-denied"))
+        }
+        _ => e.text(),
+    }
 }
 
 /// The printer a request is about; `last` names a job's printer.
@@ -738,6 +750,43 @@ mod tests {
         assert_eq!(title, "Could not delete the printer");
         assert_eq!(body, cups::Error::NotAuthorized.text());
         assert_eq!(printer.as_deref(), Some("Office"));
+    }
+
+    #[test]
+    fn a_test_page_cupsd_refuses_is_told_as_a_print_refusal() {
+        let test = Cmd::TestPage("Office".into());
+        let Some(Msg::Failed { title, body, .. }) =
+            failed(&test, Some("Office"), &cups::Error::Denied)
+        else {
+            panic!("a refused print is told");
+        };
+        assert_eq!(title, "Could not print a test page");
+        assert_eq!(
+            body,
+            "You are not allowed to print on this printer. An administrator decides who may print on it."
+        );
+    }
+
+    #[test]
+    fn another_account_s_document_without_the_helper_names_the_document() {
+        let cancel = Cmd::Job {
+            id: 7,
+            op: JobOp::Cancel,
+        };
+        let Some(Msg::Failed { body, .. }) = failed(&cancel, None, &cups::Error::NeedsHelper)
+        else {
+            panic!("a refused cancel is told");
+        };
+        assert!(
+            body.starts_with("You are not allowed to change this document."),
+            "{body}"
+        );
+        assert!(
+            body.ends_with(
+                "Install cups-pk-helper to make changes with an administrator's password."
+            ),
+            "{body}"
+        );
     }
 
     #[test]
