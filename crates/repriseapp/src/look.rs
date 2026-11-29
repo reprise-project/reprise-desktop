@@ -381,8 +381,9 @@ impl Host {
             s.dirty = true;
         }
         self.menu_relooked();
-        // A file dialog lays out anew when the look takes the shell's chrome or leaves it, and its
-        // window keeps to the new least size.
+        // A file dialog lays out anew when the look takes the shell's chrome or leaves it, or draws
+        // another dialog font, and its window refits. A window that keeps its size still sends it:
+        // the dialog picked a size of its own.
         let theme = self.ctx.forms();
         let forms = reprisekit::look::Paint {
             s: 1,
@@ -392,8 +393,8 @@ impl Host {
         for id in ids {
             let relaid =
                 (self.app.drop_file_dialog(id)).is_some_and(|f| f.host.follow_look(f.dlg, &forms));
-            if relaid {
-                self.refit(id);
+            if relaid && !self.refit(id) {
+                self.send(id, Event::Resized);
             }
         }
         // Forms and the windows that hold them grow with the text size: each window hears it as

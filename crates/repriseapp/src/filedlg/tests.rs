@@ -2841,3 +2841,33 @@ fn a_relist_behind_results_keeps_the_results_lossy_names_pickable() {
     );
     let _ = std::fs::remove_dir_all(&t);
 }
+
+#[test]
+fn after_a_look_switch_and_back_the_dialog_lays_out_at_its_windows_size() {
+    use reprisekit::interface::Interface;
+    let t = tmp("relook-size");
+    let mut h = host_in(&t);
+    let look = |i| reprisekit::interfaces::theme_for(i).with_form_text(200);
+    let (glass, blue) = (look(Interface::Glass), look(Interface::Blue));
+    assert_ne!(glass.text, blue.text, "the looks' dialog fonts differ");
+    h.set_forms(glass.clone());
+    let mut dlg = h.open(&t, open_fields(), glass.text);
+    let (text, metrics) = (
+        TextRenderer::load(&reprisekit::theme::FontConfig::default()),
+        Metrics::default(),
+    );
+    let given = (1000, 850);
+    for (forms, size) in [(&glass, Some(given)), (&blue, None), (&glass, Some(given))] {
+        h.follow_look(
+            &mut dlg,
+            &Paint {
+                s: 1,
+                ..forms.paint()
+            },
+        );
+        let size = size.unwrap_or(dlg.client());
+        h.event(&mut dlg, &Event::Resized, &text, forms, size, &metrics);
+        assert_eq!(dlg.client(), size, "the window's client size");
+    }
+    let _ = std::fs::remove_dir_all(&t);
+}
