@@ -9,7 +9,6 @@
 //! still routing for Reprise so it rereads the desktop.
 
 use std::io::Read;
-use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 
@@ -34,7 +33,8 @@ pub fn connect() -> Result<Compositor, String> {
     let path = socket_path(&display, runtime.as_deref())
         .ok_or_else(|| format!("no socket path for WAYLAND_DISPLAY={display}"))?;
     let stream = UnixStream::connect(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let pid = peer_pid(&stream).map_err(|e| format!("{}: peer: {e}", path.display()))?;
+    let pid = reprisebus::pidfd::peer_pid(&stream)
+        .map_err(|e| format!("{}: peer: {e}", path.display()))?;
     let exe = std::fs::read_link(format!("/proc/{pid}/exe"))
         .map_err(|e| format!("compositor {pid}: {e}"))?;
     if !is_reprise_exe(&exe) {
@@ -43,7 +43,6 @@ pub fn connect() -> Result<Compositor, String> {
             exe.display()
         ));
     }
-    let pid = u32::try_from(pid).map_err(|_| format!("the compositor's pid {pid}"))?;
     Ok(Compositor { stream, pid })
 }
 
@@ -78,30 +77,6 @@ fn socket_path(display: &str, runtime_dir: Option<&str>) -> Option<PathBuf> {
         return None;
     }
     Some(Path::new(runtime_dir.filter(|d| !d.is_empty())?).join(display))
-}
-
-fn peer_pid(s: &UnixStream) -> std::io::Result<libc::pid_t> {
-    let mut cred = libc::ucred {
-        pid: 0,
-        uid: 0,
-        gid: 0,
-    };
-    let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
-    // SAFETY: `s` is an open socket for the whole call, and `cred` and
-    // `len` are live locals of the size SO_PEERCRED writes.
-    let r = unsafe {
-        libc::getsockopt(
-            s.as_raw_fd(),
-            libc::SOL_SOCKET,
-            libc::SO_PEERCRED,
-            (&mut cred as *mut libc::ucred).cast(),
-            &mut len,
-        )
-    };
-    if r != 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    Ok(cred.pid)
 }
 
 /// Whether `exe`, a `/proc/<pid>/exe` link, is the compositor: named `reprise`
@@ -226,7 +201,7 @@ mod tests {
         let path = dir.path().join("wayland-test");
         let _listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
         let s = UnixStream::connect(&path).unwrap();
-        assert_eq!(peer_pid(&s).unwrap(), std::process::id() as libc::pid_t);
+        assert_eq!(reprisebus::pidfd::peer_pid(&s).unwrap(), std::process::id());
         let exe = std::fs::read_link("/proc/self/exe").unwrap();
         assert!(!is_reprise_exe(&exe));
     }

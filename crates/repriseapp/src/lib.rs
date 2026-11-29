@@ -130,6 +130,7 @@ pub use deliver::TICK_MS;
 pub use dnd::{Accept, Actions, DragAction, DragOut, DropKind, Dropped, Offered, Staged, Uri};
 pub use event::{BTN_LEFT, BTN_RIGHT, Event, KeyInput, Mods, PointerInput};
 pub use fielddrop::{DropForm, FileDrop};
+pub use hangup::compositor_pid;
 pub use input::caps_lock;
 pub use look::{
     caption_fit, dialog_max_w, session_dark, set_session_dark, start_forms, start_px, start_text,
