@@ -1090,7 +1090,7 @@ fn entry_constructor_defaults() {
     let e = MenuItem::entry("x");
     assert!(matches!(
         e,
-        MenuItem::Entry { ref label, icon: None, enabled: true, checked: false, toggle: false, radio: false, submenu: false, mnemonic: None, shortcut: None, bold: false, glyph: None, enter_only: false } if label == "x"
+        MenuItem::Entry { ref label, icon: None, enabled: true, checked: false, toggle: false, radio: false, submenu: false, mnemonic: None, shortcut: None, bold: false, glyph: None, enter_only: false, detail: None } if label == "x"
     ));
 }
 
@@ -2912,4 +2912,98 @@ fn glass_icon_rows_pin_in_light_and_dark_at_scale_1_and_2() {
         }
     }
     crate::pins::check("menu/glass_icon_rows", &got);
+}
+
+#[test]
+fn a_detail_draws_dimmed_after_its_label_and_widens_the_menu() {
+    crate::pins::fonts();
+    let text = TextRenderer::load(&FontConfig::default());
+    let items = vec![
+        MenuItem::entry("notes.txt").detail(Some("~/docs".into())),
+        MenuItem::entry("notes.txt").detail(Some("~/work/old".into())),
+    ];
+    let bare = [MenuItem::entry("notes.txt")];
+    let mut got = Vec::new();
+    for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let base = crate::interfaces::theme_for(interface);
+        let size = base.fonts.size_px;
+        let style = MenuStyle::context_for(&base, &items);
+        let wide = style.fit(&text, &items, size, 400);
+        assert!(
+            wide.width > style.fit(&text, &bare, size, 400).width,
+            "{interface:?}: the detail widens the menu"
+        );
+        let l = MenuLayout::compute_styled(&wide, &items, usize::MAX);
+        for s in [1, 2] {
+            let (theme, layout) = (base.scaled(s), l.scaled(s));
+            let mut c = Canvas::new(layout.width as u32, layout.height as u32);
+            draw_menu(&mut c, &theme, &text, &layout, &items, Some(1), "", false);
+            got.push((format!("{interface:?} {s}"), fnv(&c)));
+            if interface == Interface::Classic {
+                let r = layout.rows[0];
+                let label_end =
+                    r.x + layout.text_x + text.measure("notes.txt", false, theme.fonts.size_px);
+                let grey = theme.colors.gray_text.argb();
+                let greyed: Vec<i32> = (r.x..r.right())
+                    .filter(|&x| (r.y..r.bottom()).any(|y| c.get(x, y) == grey))
+                    .collect();
+                assert!(
+                    greyed.first().is_some_and(|&x| x > label_end),
+                    "{s}: the unlit detail is grey, right of the label: {greyed:?}"
+                );
+                let lit = layout.rows[1];
+                let ink =
+                    |x: i32, colour: u32| (lit.y..lit.bottom()).any(|y| c.get(x, y) == colour);
+                assert!(
+                    !(lit.x..lit.right()).any(|x| ink(x, grey)),
+                    "{s}: no grey on the lit row"
+                );
+                let white = theme.colors.hilight_text.argb();
+                assert!(
+                    (label_end + 4 * s..lit.right()).any(|x| ink(x, white)),
+                    "{s}: the lit row's detail is drawn in the lit text colour"
+                );
+            }
+        }
+    }
+    crate::pins::check("menu/detail", &got);
+    let lay = MenuLayout::compute_styled(
+        &MenuStyle::context(&Theme::default(), ContextBitmaps::None),
+        &items,
+        99,
+    );
+    let mut t = Tree::window("", (400, 300));
+    let (_, rows, _) = access_menu(
+        &mut t,
+        access::ROOT,
+        0,
+        &items,
+        &lay,
+        Rect::new(0, 0, 9, 9),
+        None,
+        None,
+    );
+    let row = t.get(rows[0]).unwrap();
+    assert_eq!(row.label(), Some("notes.txt"));
+    assert_eq!(
+        row.description(),
+        Some("~/docs"),
+        "the reader hears the detail"
+    );
+}
+
+#[test]
+fn a_cut_detail_keeps_its_end() {
+    crate::pins::fonts();
+    let text = TextRenderer::load(&FontConfig::default());
+    let size = Theme::default().fonts.size_px;
+    let folder = "~/work/clients/acme/2026/q1";
+    let room = text.measure(folder, false, size) / 2;
+    let cut = super::draw::cut_detail(&text, folder, room, size);
+    assert!(
+        cut.starts_with("...") && cut.ends_with("/2026/q1"),
+        "the start goes, the end stays: {cut}"
+    );
+    assert!(text.measure(&cut, false, size) <= room);
+    assert_eq!(super::draw::cut_detail(&text, folder, 999, size), folder);
 }

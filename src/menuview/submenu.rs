@@ -308,7 +308,8 @@ impl State {
     }
 
     /// A Documents menu's rows from the last recent read and check: with `with_dirs` the document
-    /// folders, then the recent files, else the recent files alone (Recent Items).
+    /// folders, then the recent files, else the recent files alone (Recent Items). A file sharing
+    /// its name with another listed one shows its folder after the name.
     pub(crate) fn documents_rows(
         &mut self,
         px: i32,
@@ -345,10 +346,16 @@ impl State {
             paths.push(None);
             tips.push(None);
         }
-        for file in &recent {
+        let names: Vec<String> = recent.iter().map(name).collect();
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        for (file, shown) in recent.iter().zip(&names) {
             let icon = reprisefs::icons::drawn_icon_for_file(file);
             let art = self.menu_icon(items.len(), icon, px, &mut icons);
-            items.push(MenuItem::entry(name(file)).icon(art));
+            let twin = names.iter().filter(|n| *n == shown).count() > 1;
+            let folder = (file.parent())
+                .filter(|_| twin)
+                .map(|d| crate::search::tilde(d, home.as_deref()));
+            items.push(MenuItem::entry(shown.clone()).icon(art).detail(folder));
             paths.push(Some(file.clone()));
             tips.push(None);
         }

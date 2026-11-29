@@ -1651,6 +1651,99 @@ fn clear_recent_items_runs_from_enter_not_its_letter_and_empties_the_xbel() {
     assert_eq!(labels(&mut h), [("(Empty)".to_string(), false)]);
 }
 
+/// A Glass harness reading `xbel` with Recent Items open.
+fn recent_items_open(xbel: &Path) -> crate::harness::Harness {
+    let config = crate::config::Config::parse(
+        "[appearance]\ninterface = \"glass\"\n[privacy]\nrecent_files = true\n",
+    )
+    .unwrap();
+    let mut h = crate::harness::Harness::with_config(config);
+    h.output("TEST-1", 1920, 1080);
+    h.state.recent = crate::recentdocs::RecentDocs::reading(xbel.to_path_buf());
+    h.state.toggle_start(h.state.bars[0].tree);
+    let v = h.state.start_panel.as_ref().expect("the menu opened");
+    let i = (v.model.places.iter())
+        .position(|p| p.submenu)
+        .expect("a Recent Items row");
+    h.state.open_recent_items(i);
+    h
+}
+
+/// The labels and details of menu `depth`'s entries.
+fn labels_at(h: &crate::harness::Harness, depth: usize) -> Vec<(String, Option<String>)> {
+    (h.state.menus[depth].items.iter())
+        .filter_map(|it| match it {
+            crate::startmenu::MenuItem::Entry { label, detail, .. } => {
+                Some((label.clone(), detail.clone()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn xbel_of(files: &[&Path]) -> String {
+    let marks: String = (files.iter())
+        .map(|p| format!("<bookmark href=\"file://{}\"></bookmark>\n", p.display()))
+        .collect();
+    format!("<xbel>{marks}</xbel>")
+}
+
+#[test]
+fn recent_items_name_the_folder_only_of_files_sharing_a_name() {
+    let dir = crate::harness::scratch().join("recent-items-twins");
+    let (one, two) = (dir.join("one"), dir.join("two"));
+    for d in [&one, &two] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let [a, b, c] = [
+        one.join("notes.txt"),
+        two.join("notes.txt"),
+        one.join("todo.txt"),
+    ];
+    for f in [&a, &b, &c] {
+        std::fs::write(f, "").unwrap();
+    }
+    let xbel = dir.join("recently-used.xbel");
+    let respelled = xbel_of(&[&a]).replace("notes.txt", "notes%2Etxt");
+    let twice = xbel_of(&[&a, &b, &c]).replace("<xbel>", &respelled.replace("</xbel>", ""));
+    std::fs::write(&xbel, twice).unwrap();
+    let mut h = recent_items_open(&xbel);
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    let folder = |d: &Path| Some(crate::search::tilde(d, home.as_deref()));
+    let want = [
+        ("notes.txt".to_string(), folder(&one)),
+        ("notes.txt".to_string(), folder(&two)),
+        ("todo.txt".to_string(), None),
+        ("Clear Recent Items".to_string(), None),
+    ];
+    assert_eq!(
+        labels_at(&h, 0),
+        want,
+        "Recent Items, a file two bookmarks spell differently listed once"
+    );
+    let (items, ..) = h.state.documents_rows(16, true);
+    let got: Vec<_> = (items.iter())
+        .filter_map(|it| match it {
+            crate::startmenu::MenuItem::Entry { label, detail, .. } => {
+                Some((label.clone(), detail.clone()))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        got[got.len() - want.len()..],
+        want,
+        "Documents, past its folders"
+    );
+    std::fs::write(&xbel, xbel_of(&[&a, &c])).unwrap();
+    h.state.refresh_recent();
+    assert_eq!(
+        labels_at(&h, 0)[0],
+        ("notes.txt".to_string(), None),
+        "the open list drops the folder once the name is alone"
+    );
+}
+
 /// With the taskbar on the screen's right edge, Recent Items has no room right of its row and
 /// stands left of the panel in Glass and Blue at 200% text: whole on a 1920x1080 screen, narrowed
 /// to the room on a 1300x700 one, and its right edge stays on the panel's left when a longer

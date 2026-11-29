@@ -20,6 +20,7 @@ pub fn access_row(item: &MenuItem, r: Rect, open: bool) -> Option<Node> {
         radio,
         submenu,
         shortcut,
+        detail,
         ..
     } = item
     else {
@@ -40,6 +41,9 @@ pub fn access_row(item: &MenuItem, r: Rect, open: bool) -> Option<Node> {
     if *submenu {
         n.set_has_popup(accesskit::HasPopup::Menu);
         n.set_expanded(open);
+    }
+    if let Some(d) = detail {
+        n.set_description(d.as_str());
     }
     if let Some(s) = shortcut {
         n.set_keyboard_shortcut(keycap::shown_chord(s));

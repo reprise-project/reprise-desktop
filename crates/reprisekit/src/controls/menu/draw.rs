@@ -1,7 +1,7 @@
 use super::MenuItem;
 use super::layout::{
     ARROW_RIGHT_INSET, ARROW_SPACE, BANNER_OVER, BANNER_PAD, BULLET_X, CHECK_DY, CHECK_X,
-    MenuLayout, ScrollArrow,
+    DETAIL_GAP, MenuLayout, ScrollArrow,
 };
 use crate::classic::widgets::{BULLET_D, draw_bullet};
 use crate::keycap;
@@ -287,6 +287,7 @@ pub fn draw_menu_at(
                 submenu,
                 mnemonic,
                 shortcut,
+                detail,
                 bold,
                 glyph,
                 ..
@@ -410,6 +411,15 @@ pub fn draw_menu_at(
                     size,
                     s,
                 );
+                if let Some(d) = detail {
+                    let ink = if *enabled && !hovered_here {
+                        cs.gray_text
+                    } else {
+                        fg
+                    };
+                    let gap = DETAIL_GAP * s;
+                    draw_detail(canvas, text, text_rect, (&shown, *bold), d, ink, size, gap);
+                }
             }
         }
     }
@@ -444,6 +454,40 @@ fn draw_label(
             canvas.fill_rect(ul.intersect(&r), fg);
         }
     }
+}
+
+/// `detail` in `ink`, `gap` past the end of the drawn label `shown` in `r`, cut from its start
+/// ([`cut_detail`]) to end at `r`'s right; nothing when no room is left.
+#[allow(clippy::too_many_arguments)]
+fn draw_detail(
+    canvas: &mut Canvas,
+    text: &TextRenderer,
+    r: Rect,
+    (shown, bold): (&str, bool),
+    detail: &str,
+    ink: crate::theme::Color,
+    size: u32,
+    gap: i32,
+) {
+    let x = r.x + text.measure(shown, bold, size) + gap;
+    let room = r.right() - x;
+    if room <= 0 {
+        return;
+    }
+    let cut = cut_detail(text, detail, room, size);
+    let at = Rect::new(x, r.y, room, r.height);
+    text.draw(canvas, at, &cut, false, ink, Align::Left, size);
+}
+
+/// `detail` within `room`, cut from its start behind "...", so a folder keeps the parts that
+/// tell it from another.
+pub(super) fn cut_detail<'t>(
+    text: &TextRenderer,
+    detail: &'t str,
+    room: i32,
+    size: u32,
+) -> Cow<'t, str> {
+    text.ellipsize_keeping(detail, detail.len(), room, false, size)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -526,6 +570,7 @@ fn draw_gutter_menu(
             submenu,
             mnemonic,
             shortcut,
+            detail,
             bold,
             glyph,
             ..
@@ -628,5 +673,10 @@ fn draw_gutter_menu(
             size,
             s,
         );
+        if let Some(d) = detail {
+            let ink = if *enabled && !lit { m.greyed } else { fg };
+            let gap = DETAIL_GAP * s;
+            draw_detail(canvas, text, text_rect, (&shown, *bold), d, ink, size, gap);
+        }
     }
 }

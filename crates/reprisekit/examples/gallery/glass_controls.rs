@@ -412,7 +412,7 @@ pub fn render_glass_ranges(theme: &Theme) -> Canvas {
     c
 }
 
-/// Glass's menus on white: the menu bars and context menu of `gallery_p3::menu`, a desktop menu with its View submenu open, the Start panel's Shut down options with Restart lit, and a task button's jump list with its Recent and Tasks headings.
+/// Glass's menus on white: the menu bars and context menu of `gallery_p3::menu`, a desktop menu with its View submenu open, the Start panel's Shut down options with Restart lit, and a task button's jump list with its Recent and Tasks headings, two same-named files showing their folders.
 pub fn render_glass_menus(theme: &Theme) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let mut c = Canvas::new(950, 520);
@@ -488,7 +488,12 @@ pub fn render_glass_menus(theme: &Theme) -> Canvas {
     for item in [
         MenuItem::heading("Recent"),
         MenuItem::entry("notes.txt").icon(Some(file.clone())),
-        MenuItem::entry("todo.txt").icon(Some(file)),
+        MenuItem::entry("todo.txt")
+            .icon(Some(file.clone()))
+            .detail(Some("~/Documents".into())),
+        MenuItem::entry("todo.txt")
+            .icon(Some(file))
+            .detail(Some("~/Desktop".into())),
         MenuItem::heading("Tasks"),
         MenuItem::entry("New Window"),
         MenuItem::Separator,

@@ -33,6 +33,8 @@ pub(super) const ROOT_RIGHT_PAD: i32 = 26;
 pub(super) const BANNER_PAD: i32 = 4;
 pub(super) const BANNER_OVER: i32 = 3;
 const SHORTCUT_GAP: i32 = 24;
+/// Design px between a label and its dimmed detail.
+pub(super) const DETAIL_GAP: i32 = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ContextBitmaps {
@@ -345,15 +347,17 @@ fn longest_row(
                 label,
                 bold,
                 shortcut,
+                detail,
                 ..
             } => {
+                let detail = (detail.as_deref()).map_or(0, |d| DETAIL_GAP + measure(d, false));
                 let sc = shortcut
                     .as_deref()
                     .map(|sc| {
                         measure(&keycap::shown_chord(sc), false) + SHORTCUT_GAP + shortcut_pad
                     })
                     .unwrap_or(right_pad);
-                measure(label, *bold) + sc
+                measure(label, *bold) + detail + sc
             }
             MenuItem::Heading(title) => measure(title, true) + right_pad,
             MenuItem::Separator => right_pad,
