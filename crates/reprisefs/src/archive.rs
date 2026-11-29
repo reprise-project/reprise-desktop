@@ -125,23 +125,38 @@ pub fn open_argv(archive: &Path, entry: &Path) -> Vec<OsString> {
 /// name as a pattern, so every byte but `/` is escaped, the closing `$` stops it matching what
 /// lies below the name, and the leading `./` keeps a name like `-C` from reading as an option.
 fn members_argv<'a>(archive: &Path, entries: impl IntoIterator<Item = &'a Path>) -> Vec<OsString> {
-    let pattern = |entry: &Path| {
-        let mut pattern = b"./".to_vec();
-        for &b in entry.as_os_str().as_bytes() {
-            if b != b'/' {
-                pattern.push(b'\\');
-            }
-            pattern.push(b);
-        }
-        pattern.push(b'$');
-        OsString::from_vec(pattern)
-    };
     ["bsdtar", "-xqO", "-f"]
         .map(OsString::from)
         .into_iter()
         .chain([archive.into()])
-        .chain(entries.into_iter().map(pattern))
+        .chain(
+            entries
+                .into_iter()
+                .map(|e| member(e.as_os_str().as_bytes())),
+        )
         .collect()
+}
+
+/// The pattern bsdtar picks the entry `name` alone by, as [`members_argv`] says.
+pub(crate) fn member(name: &[u8]) -> OsString {
+    OsString::from_vec([b"./".as_slice(), &escaped(name), b"$"].concat())
+}
+
+/// The `--exclude` pattern that leaves the entry `name` alone out: anchored at both ends.
+pub(crate) fn excluding(name: &[u8]) -> OsString {
+    OsString::from_vec([b"^".as_slice(), &escaped(name), b"$"].concat())
+}
+
+/// `name` with every byte but `/` escaped, so a pattern matches it as it is.
+pub(crate) fn escaped(name: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(2 * name.len());
+    for &b in name {
+        if b != b'/' {
+            out.push(b'\\');
+        }
+        out.push(b);
+    }
+    out
 }
 
 /// The most files one bsdtar run copies out, each run decompressing a compressed tar from its
@@ -151,7 +166,7 @@ const BATCH_FILES: usize = 128;
 /// The most bytes of escaped names (each with its pointer) one bsdtar run's arguments hold:
 /// a quarter of what `ARG_MAX` leaves past the environment, between one name of the longest
 /// path and 256 KiB.
-fn batch_name_bytes() -> usize {
+pub(crate) fn batch_name_bytes() -> usize {
     // SAFETY: sysconf only reads a limit.
     let arg_max = usize::try_from(unsafe { libc::sysconf(libc::_SC_ARG_MAX) }).unwrap_or(0);
     let env: usize = (std::env::vars_os())
@@ -545,6 +560,19 @@ const KEY_CHECK_BYTES: u64 = 64 << 20;
 /// held (ASCII, or flagged and valid UTF-8), smallest first. Stops at the first encrypted entry when `most` is 0.
 fn zip_locked(file: &Path, most: usize) -> Option<(bool, Vec<Vec<u8>>)> {
     directory_locked(&zip_directory(file)?, most)
+}
+
+/// The raw names of every encrypted entry of the zip `file`, by its central directory.
+pub(crate) fn zip_locked_names(file: &Path) -> Option<Vec<Vec<u8>>> {
+    let dir = zip_directory(file)?;
+    let mut names = Vec::new();
+    for r in zip_records(&dir) {
+        let r = r?;
+        if r.flags & 1 != 0 {
+            names.push(r.name.to_vec());
+        }
+    }
+    Some(names)
 }
 
 /// [`zip_locked`] for the central directory `dir`.
@@ -1093,7 +1121,7 @@ pub(crate) fn unescape(name: &[u8]) -> Vec<u8> {
 
 /// `name` without its leading `./` and trailing `/`, when every step of it is a plain name;
 /// `None` for the top folder itself and for a path from the root or with a `..` step.
-fn clean(name: &[u8]) -> Option<PathBuf> {
+pub(crate) fn clean(name: &[u8]) -> Option<PathBuf> {
     let mut path = PathBuf::new();
     for c in Path::new(OsStr::from_bytes(name)).components() {
         match c {
@@ -2989,6 +3017,36 @@ pub(crate) mod tests {
             }
         }
         panic!("no two-password zip in 32 refused both crossed passwords");
+    }
+
+    /// A zip of `a.txt` encrypted with `pw1` and the file `b` with `pw2`, where `pw1` passes
+    /// `b`'s check and decrypts it garbled, and `pw2` is refused by `a.txt`'s.
+    pub(crate) fn garbling_zip(dir: &Path, b: &str) -> PathBuf {
+        if let Some(parent) = Path::new(b).parent() {
+            std::fs::create_dir_all(dir.join(parent)).unwrap();
+        }
+        let parts = [
+            (OsStr::new("a.txt"), "first", Some("pw1")),
+            (OsStr::new(b), "second", Some("pw2")),
+        ];
+        let stderr = |zip: &Path, pw: &str, name: Option<&str>| {
+            let out = Command::new("bsdtar")
+                .args(["-xO", "--passphrase", pw, "-f"])
+                .arg(zip)
+                .args(name)
+                .stdin(std::process::Stdio::null())
+                .output()
+                .unwrap();
+            out.stderr
+        };
+        // 1 in 256 headers passes a wrong password.
+        for _ in 0..4096 {
+            let zip = joined_zip(dir, &parts, "garbling.zip");
+            if garbled(&stderr(&zip, "pw1", None)) && locked(&stderr(&zip, "pw2", Some("a.txt"))) {
+                return zip;
+            }
+        }
+        panic!("no zip in 4096 whose {b} pw1 garbles");
     }
 
     #[test]

@@ -418,6 +418,7 @@ fn run(
     let name = |a: &Archive| a.src.file_name().unwrap_or_default().to_owned();
     let mut lists: Vec<Result<Listed, Failure>> = Vec::new();
     let mut keys: Vec<Vec<Key>> = vec![Vec::new(); items.len()];
+    let mut apart: Vec<Vec<Apart>> = vec![Vec::new(); items.len()];
     for (index, a) in items.iter().enumerate() {
         m.set_current(&name(a));
         let listed = list_unlocked((index, &a.src), &mut keys[index], given, m, send);
@@ -454,10 +455,15 @@ fn run(
         }
         let r = match &lists[index] {
             Ok(l) => loop {
-                match extract((a, &keys[index]), m, done, *l, limits) {
+                let mut failed = Vec::new();
+                let on = (a, keys[index].as_slice(), apart[index].as_slice());
+                match extract(on, &mut failed, m, done, *l, limits) {
                     Err(Failure::WrongKey) if keys[index].len() < MOST_KEYS => {
                         match ask_key(index, Ask::Another, given, m, send) {
-                            Ok(typed) => keys[index].push(typed),
+                            Ok(typed) => {
+                                keys[index].push(typed);
+                                go_apart(&mut apart[index], failed, keys[index].len() - 1);
+                            }
                             Err(Failure::Locked) => break Err(Failure::WrongKey),
                             Err(e) => break Err(e),
                         }
@@ -511,6 +517,25 @@ fn run(
         index += 1;
     }
     send(ArchiveEvent::Finished);
+}
+
+/// An encrypted entry of a zip extracted in a run of its own: its raw name, and the index of the
+/// only key that run is given.
+type Apart = (Vec<u8>, usize);
+
+/// Puts the entries `failed` apart with the key `k` alone, while their names fit on one bsdtar
+/// command line; one whose path is no plain path or longer than a path may be stays with the rest.
+fn go_apart(apart: &mut Vec<Apart>, failed: Vec<Vec<u8>>, k: usize) {
+    let fits =
+        |n: &[u8]| crate::archive::clean(n).is_some() && 2 * n.len() + 3 < libc::PATH_MAX as usize;
+    apart.retain(|(n, _)| !failed.contains(n));
+    apart.extend(failed.into_iter().filter(|n| fits(n)).map(|n| (n, k)));
+    let mut bytes = 0usize;
+    let most = crate::archive::batch_name_bytes();
+    apart.retain(|(n, _)| {
+        bytes = bytes.saturating_add(2 * n.len() + 3 + 8);
+        bytes <= most
+    });
 }
 
 /// [`list`], asking the host for an encrypted zip's password ([`ArchiveEvent::Locked`]) until
@@ -676,9 +701,12 @@ fn is_same_dir(a: &Path, b: &Path) -> bool {
 
 /// Extracts `a`, the batch having counted `before` items, into a fresh folder that Extract to keeps
 /// and Extract Here merges into place: the folder it ended in, and whether it made that folder.
-/// docs/security.md "Extracting archives" has the rules.
+/// The entries of `apart` come out in runs of their own, each with only the key it names; on
+/// [`Failure::WrongKey`], `failed` holds the encrypted entries to try alone with the next key
+/// typed. docs/security.md "Extracting archives" has the rules.
 fn extract(
-    (a, keys): (&Archive, &[Key]),
+    (a, keys, apart): (&Archive, &[Key], &[Apart]),
+    failed: &mut Vec<Vec<u8>>,
     m: &Meter,
     before: u64,
     listed: Listed,
@@ -697,130 +725,168 @@ fn extract(
         remove();
         e
     };
-    let argv = extract_argv(&a.src, &into);
+    let runs = runs(&extract_argv(&a.src, &into), keys, apart);
+    let encrypted = match keys.is_empty() {
+        true => Vec::new(),
+        false => crate::archive::zip_locked_names(&a.src).unwrap_or_default(),
+    };
     let budget = crate::archive::archive_bytes(&a.src).saturating_add(listed.bytes);
-    let mut child = spawn_keyed(&argv, false, keys, |cmd| {
-        crate::archive::limit(cmd, crate::archive::cpu_secs(budget), Some(listed.bytes));
-    })
-    .map_err(undo)?;
-    let err = child.stderr.take().ok_or_else(no_pipe).map_err(undo)?;
-    let pid = child.id();
+    // The runs share one CPU limit.
+    let cpu = crate::archive::cpu_secs(budget);
+    let mut cpu_spent = 0u64;
     let io = |e: std::io::Error| Failure::Tool(e.to_string());
     let into_fd = crate::ops::at::c_path(&into)
         .and_then(|p| crate::ops::at::open_dir(crate::ops::at::cwd(), &p, true))
         .map_err(io)
         .map_err(undo)?;
-    // What bsdtar may write: the listed bytes, its stderr, and what that pipe still holds.
+    // What bsdtar may write: the listed bytes, its stderr, and what that pipe still holds; the
+    // runs before this one count what they wrote (`spent`).
     let said_bytes = std::cell::Cell::new(0u64);
-    let past = std::cell::Cell::new(false);
-    let stop = || {
-        past.set(true);
-        // SAFETY: `pid` is our own unreaped child, so the id names no other process.
-        unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
-    };
-    let wrote_past = || {
-        let allowed = (listed.bytes)
-            .saturating_add(said_bytes.get())
-            .saturating_add(WRITE_SLACK);
-        io_count(pid, "wchar").map(|w| w > allowed)
-    };
-    // Without a write count (no /proc, or one that does not show it), each entry bsdtar reports
-    // is measured once as it lands instead. A count lost mid-run starts that from what landed,
-    // and the count is still read each tick, as it is cumulative should it come back.
-    let counted = std::cell::Cell::new(io_count(pid, "wchar").is_some());
+    let spent = std::cell::Cell::new(0u64);
     let landed = std::cell::RefCell::new(Landed::default());
-    let mut sampled: Option<std::time::Instant> = None;
-    let tick = || {
-        let due = sampled.is_none_or(|s| s.elapsed() >= WRITES_EVERY);
-        if !due || past.get() {
-            return;
-        }
-        sampled = Some(std::time::Instant::now());
-        match wrote_past() {
-            Some(true) => stop(),
-            Some(false) => {}
-            None if counted.get() => {
-                counted.set(false);
-                let mut landed = landed.borrow_mut();
-                if catch_up(&into, &mut landed).is_err() || landed.bytes > listed.bytes {
-                    stop();
-                }
-            }
-            None => {}
-        }
-    };
     let mut n = 0;
     let mut first = None;
     let mut others = 0;
     let mut locked = false;
     let mut garbled = false;
-    let read = lines_ticking(
-        &mut child,
-        err,
-        m,
-        |line| {
-            said_bytes.set(said_bytes.get() + line.len() as u64 + 1);
-            match line.strip_prefix(b"x ") {
-                Some(entry) => {
-                    n += 1;
-                    m.set_current(OsStr::from_bytes(without_asks(entry)));
-                    m.settle(Totals {
-                        bytes: 0,
-                        items: before + n,
-                    });
-                    // bsdtar ends an entry's line once it is written, with `: why` when that failed.
-                    // A name holding `: ` is told apart by having landed.
-                    let failed = entry.windows(2).any(|w| w == b": ");
-                    let measured = !counted.get() && !past.get();
-                    let stat = (failed || measured)
-                        .then(|| landed_at(into_fd.as_fd(), entry).ok())
-                        .flatten();
-                    // The entry past the listing has landed whole, and so have those whose lines
-                    // the pipe still holds: each under RLIMIT_FSIZE, which stops the one bsdtar
-                    // is writing at the listing's total.
-                    if let Some(st) = stat.as_ref().filter(|_| measured)
-                        && landed.borrow_mut().add(st) > listed.bytes
-                    {
+    let mut ok = true;
+    for (argv, keys, alone) in &runs {
+        let mut child = spawn_keyed(argv, false, keys, |cmd| {
+            crate::archive::limit(
+                cmd,
+                cpu.saturating_sub(cpu_spent).max(1),
+                Some(listed.bytes),
+            );
+        })
+        .map_err(undo)?;
+        let err = child.stderr.take().ok_or_else(no_pipe).map_err(undo)?;
+        let pid = child.id();
+        let past = std::cell::Cell::new(false);
+        let stop = || {
+            past.set(true);
+            // SAFETY: `pid` is our own unreaped child, so the id names no other process.
+            unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
+        };
+        let wrote = || io_count(pid, "wchar");
+        let wrote_past = || {
+            let allowed = (listed.bytes)
+                .saturating_add(said_bytes.get())
+                .saturating_add(WRITE_SLACK);
+            wrote().map(|w| spent.get().saturating_add(w) > allowed)
+        };
+        // Without a write count (no /proc, or one that does not show it), each entry bsdtar
+        // reports is measured once as it lands instead. A count lost mid-run starts that from
+        // what landed, and the count is still read each tick, as it is cumulative should it come
+        // back.
+        let counted = std::cell::Cell::new(wrote().is_some());
+        // A run measured by what lands starts from what the runs before it wrote.
+        if !counted.get() && spent.get() > 0 {
+            let mut landed = landed.borrow_mut();
+            if catch_up(&into, &mut landed).is_err() || landed.bytes > listed.bytes {
+                stop();
+            }
+        }
+        let mut sampled: Option<std::time::Instant> = None;
+        let tick = || {
+            let due = sampled.is_none_or(|s| s.elapsed() >= WRITES_EVERY);
+            if !due || past.get() {
+                return;
+            }
+            sampled = Some(std::time::Instant::now());
+            match wrote_past() {
+                Some(true) => stop(),
+                Some(false) => {}
+                None if counted.get() => {
+                    counted.set(false);
+                    let mut landed = landed.borrow_mut();
+                    if catch_up(&into, &mut landed).is_err() || landed.bytes > listed.bytes {
                         stop();
                     }
-                    if failed && stat.is_none() {
-                        // Only a failed entry's line: a name that landed says nothing.
-                        locked |= crate::archive::locked(entry);
-                        garbled |= crate::archive::garbled(entry);
-                        match first {
-                            None => first = Some(entry.to_vec()),
-                            Some(_) => others += 1,
-                        }
-                    }
-                }
-                None if !String::from_utf8_lossy(line).contains(DELAYED) => {
-                    locked |= crate::archive::locked(line);
-                    garbled |= crate::archive::garbled(line);
-                    first.get_or_insert_with(|| line.to_vec());
                 }
                 None => {}
             }
-            true
-        },
-        tick,
-    );
-    // The child is unreaped, so its count is still there when it ended between samples.
-    if !past.get() && matches!(read, Ok(true)) && wrote_past() == Some(true) {
-        past.set(true);
+        };
+        let read = lines_ticking(
+            &mut child,
+            err,
+            m,
+            |line| {
+                said_bytes.set(said_bytes.get() + line.len() as u64 + 1);
+                match line.strip_prefix(b"x ") {
+                    Some(entry) => {
+                        n += 1;
+                        m.set_current(OsStr::from_bytes(without_asks(entry)));
+                        m.settle(Totals {
+                            bytes: 0,
+                            items: before + n,
+                        });
+                        // bsdtar ends an entry's line once it is written, with `: why` when that
+                        // failed. A name holding `: ` is told apart by having landed.
+                        let fails = entry.windows(2).any(|w| w == b": ");
+                        let measured = !counted.get() && !past.get();
+                        let stat = (fails || measured)
+                            .then(|| landed_at(into_fd.as_fd(), entry).ok())
+                            .flatten();
+                        // The entry past the listing has landed whole, and so have those whose
+                        // lines the pipe still holds: each under RLIMIT_FSIZE, which stops the one
+                        // bsdtar is writing at the listing's total.
+                        if let Some(st) = stat.as_ref().filter(|_| measured)
+                            && landed.borrow_mut().add(st) > listed.bytes
+                        {
+                            stop();
+                        }
+                        if fails && stat.is_none() {
+                            // Only a failed entry's line: a name that landed says nothing.
+                            let entry_locked = crate::archive::locked(entry);
+                            let entry_garbled = crate::archive::garbled(entry);
+                            locked |= entry_locked;
+                            garbled |= entry_garbled;
+                            // A key that passed an entry's check and garbled it is tried on it
+                            // first again, so it goes alone with the next key; and so does an
+                            // entry its own key did not open.
+                            if (entry_garbled || *alone && entry_locked)
+                                && let Some(name) = failed_name(entry, &encrypted)
+                            {
+                                failed.push(name.to_vec());
+                            }
+                            match first {
+                                None => first = Some(entry.to_vec()),
+                                Some(_) => others += 1,
+                            }
+                        }
+                    }
+                    None if !String::from_utf8_lossy(line).contains(DELAYED) => {
+                        locked |= crate::archive::locked(line);
+                        garbled |= crate::archive::garbled(line);
+                        first.get_or_insert_with(|| line.to_vec());
+                    }
+                    None => {}
+                }
+                true
+            },
+            tick,
+        );
+        // The child is unreaped, so its count is still there when it ended between samples.
+        if !past.get() && matches!(read, Ok(true)) && wrote_past() == Some(true) {
+            past.set(true);
+        }
+        spent.set(spent.get().saturating_add(wrote().unwrap_or(0)));
+        cpu_spent = cpu_spent.saturating_add(cpu_used(pid).unwrap_or(0));
+        let status = finish_status(child, &read).map_err(undo)?;
+        let wrote_too_much =
+            std::os::unix::process::ExitStatusExt::signal(&status) == Some(libc::SIGXFSZ);
+        if past.get() || wrote_too_much {
+            return Err(undo(Failure::Refused(tr!("archive-more-than-listed"))));
+        }
+        if crate::archive::ran_out(&status) {
+            return Err(undo(Failure::Refused(tr!("extract-too-long"))));
+        }
+        ok &= status.success();
     }
-    let status = finish_status(child, &read).map_err(undo)?;
-    let wrote_too_much =
-        std::os::unix::process::ExitStatusExt::signal(&status) == Some(libc::SIGXFSZ);
-    if past.get() || wrote_too_much {
-        return Err(undo(Failure::Refused(tr!("archive-more-than-listed"))));
-    }
-    if crate::archive::ran_out(&status) {
-        return Err(undo(Failure::Refused(tr!("extract-too-long"))));
-    }
-    let ok = status.success();
     if !ok && !keys.is_empty() && (locked || garbled) {
         return Err(undo(Failure::WrongKey));
     }
+    failed.clear();
     if !ok && locked {
         return Err(undo(Failure::Refused(tr!("archive-locked"))));
     }
@@ -870,6 +936,57 @@ fn extract(
         remove();
     }
     merged.map(|_| (dir.to_path_buf(), false))
+}
+
+/// The bsdtar runs of an extraction by `argv` with `keys`: one of every entry but those `apart`
+/// names, then one per key `apart` names of its entries alone with that key, each flagged as
+/// such.
+fn runs<'a>(
+    argv: &[OsString],
+    keys: &'a [Key],
+    apart: &[Apart],
+) -> Vec<(Vec<OsString>, &'a [Key], bool)> {
+    let mut all = argv.to_vec();
+    // bsdtar matches a pattern against the path less its `./` and doubled slashes.
+    let path = |name: &[u8]| crate::archive::clean(name).map(PathBuf::into_os_string);
+    let apart: Vec<(OsString, usize)> = (apart.iter())
+        .filter(|(_, k)| *k < keys.len())
+        .filter_map(|(name, k)| Some((path(name)?, *k)))
+        .collect();
+    for (path, _) in &apart {
+        all.extend([
+            "--exclude".into(),
+            crate::archive::excluding(path.as_bytes()),
+        ]);
+    }
+    let mut runs = vec![(all, keys, false)];
+    let mut by_key: std::collections::BTreeMap<usize, Vec<&[u8]>> = Default::default();
+    for (path, k) in &apart {
+        by_key.entry(*k).or_default().push(path.as_bytes());
+    }
+    for (k, names) in by_key {
+        let mut alone = argv.to_vec();
+        alone.extend(names.into_iter().map(crate::archive::member));
+        runs.push((alone, std::slice::from_ref(&keys[k]), true));
+    }
+    runs
+}
+
+/// The name, among the zip's `encrypted` entries, that the failed `x` line `entry` reports: the
+/// longest one it starts with, after bsdtar's escapes, before any asks for a password and `: `.
+fn failed_name<'a>(entry: &[u8], encrypted: &'a [Vec<u8>]) -> Option<&'a [u8]> {
+    let line = crate::archive::unescape(entry);
+    let ends = |rest: &[u8]| {
+        let mut rest = rest;
+        while let Some(r) = rest.strip_prefix(ASK) {
+            rest = r;
+        }
+        rest.starts_with(b": ")
+    };
+    (encrypted.iter())
+        .filter(|n| line.strip_prefix(n.as_slice()).is_some_and(ends))
+        .max_by_key(|n| n.len())
+        .map(Vec::as_slice)
 }
 
 /// Gives every folder under `root` its owner's read, write and search bits, so the walk and the
@@ -1590,6 +1707,22 @@ thread_local! {
     static IO_COUNTS_LEFT: std::cell::Cell<u32> = const { std::cell::Cell::new(u32::MAX) };
 }
 
+/// The whole seconds of CPU time the process `pid` has used, rounded up, from `/proc`.
+fn cpu_used(pid: u32) -> Option<u64> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let mut fields = stat
+        .get(stat.rfind(')')? + 1..)?
+        .split_whitespace()
+        .skip(11);
+    let user: u64 = fields.next()?.parse().ok()?;
+    let system: u64 = fields.next()?.parse().ok()?;
+    // SAFETY: sysconf only reads a limit.
+    let tick = u64::try_from(unsafe { libc::sysconf(libc::_SC_CLK_TCK) })
+        .ok()?
+        .max(1);
+    Some((user + system).div_ceil(tick))
+}
+
 /// The count `field` (`rchar`, `wchar`) of process `pid` and its reaped children, from
 /// `/proc/<pid>/io`.
 pub(crate) fn io_count(pid: u32, field: &str) -> Option<u64> {
@@ -1802,6 +1935,98 @@ mod tests {
     }
 
     #[test]
+    fn a_file_garbled_by_the_first_password_comes_out_with_the_one_typed_for_it() {
+        for (b, lands) in [
+            ("b.txt", "b.txt"),
+            ("./b.txt", "b.txt"),
+            ("a//b.txt", "a/b.txt"),
+        ] {
+            let t = tempfile::tempdir().unwrap();
+            let zip = crate::archive::tests::garbling_zip(t.path(), b);
+            std::fs::create_dir(t.path().join("out")).unwrap();
+            let got = run_keyed(
+                vec![Archive {
+                    src: zip,
+                    here: false,
+                    to: Some(t.path().join("out")),
+                }],
+                Decision::Abort,
+                &[Some("pw1"), Some("pw2"), None],
+            );
+            assert!(
+                matches!(
+                    &got[..],
+                    [
+                        ArchiveEvent::Locked {
+                            index: 0,
+                            ask: Ask::First
+                        },
+                        ArchiveEvent::Locked {
+                            index: 0,
+                            ask: Ask::Another
+                        },
+                        ArchiveEvent::Landed { index: 0, .. },
+                        ArchiveEvent::Finished,
+                    ]
+                ),
+                "{b}: {got:?}"
+            );
+            let read = |n: &str| std::fs::read_to_string(t.path().join("out/garbling").join(n));
+            assert_eq!(
+                (read("a.txt").unwrap(), read(lands).unwrap()),
+                ("first".into(), "second".into()),
+                "{b}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_child_counts_the_cpu_time_it_used() {
+        let mut child = Command::new("sh")
+            .args([
+                "-c",
+                "i=0; while [ $i -lt 400000 ]; do i=$((i+1)); done; sleep 30",
+            ])
+            .spawn()
+            .unwrap();
+        let until = Instant::now() + std::time::Duration::from_secs(20);
+        while cpu_used(child.id()) == Some(0) {
+            assert!(Instant::now() < until, "the loop takes some CPU time");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(cpu_used(child.id()).is_some_and(|s| s >= 1));
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!(cpu_used(u32::MAX), None);
+    }
+
+    #[test]
+    fn a_name_that_is_no_plain_path_or_too_long_stays_with_the_rest() {
+        let mut apart = Vec::new();
+        let long = vec![b'a'; 4000];
+        go_apart(
+            &mut apart,
+            vec![b"../x".to_vec(), long, b"./b.txt".to_vec()],
+            1,
+        );
+        assert_eq!(apart, [(b"./b.txt".to_vec(), 1)]);
+    }
+
+    #[test]
+    fn a_failed_line_names_the_encrypted_entry_it_reports() {
+        let names = [b"a".to_vec(), b"a: b".to_vec(), b"c d".to_vec()];
+        let name = |line: &[u8]| failed_name(line, &names);
+        assert_eq!(name(b"a: ZIP bad CRC"), Some(&b"a"[..]));
+        assert_eq!(
+            name(b"a: bEnter passphrase:: ZIP bad CRC"),
+            Some(&b"a: b"[..])
+        );
+        assert_eq!(name(b"c\\040d: Incorrect passphrase"), Some(&b"c d"[..]));
+        assert_eq!(name(b"c d: Incorrect passphrase"), Some(&b"c d"[..]));
+        assert_eq!(name(b"e: ZIP bad CRC"), None);
+    }
+
+    #[test]
     fn extract_asks_for_another_password_when_the_first_opens_only_some_files() {
         let t = tempfile::tempdir().unwrap();
         let zip = crate::archive::tests::two_password_zip(t.path());
@@ -1944,7 +2169,14 @@ mod tests {
                 ..Listed::default()
             };
             assert_eq!(
-                extract((&a, &[]), &Meter::default(), 0, lying, room),
+                extract(
+                    (&a, &[], &[]),
+                    &mut Vec::new(),
+                    &Meter::default(),
+                    0,
+                    lying,
+                    room
+                ),
                 Err(Failure::Refused(
                     "it holds more than its listing says.".into()
                 )),
@@ -2004,10 +2236,9 @@ mod tests {
         };
         let m = Meter::default();
         assert_eq!(
-            extract((&a, &[]), &m, 0, lying, |_| Limits::from_free(
-                u64::MAX,
-                None
-            )),
+            extract((&a, &[], &[]), &mut Vec::new(), &m, 0, lying, |_| {
+                Limits::from_free(u64::MAX, None)
+            }),
             Err(Failure::Refused(
                 "it holds more than its listing says.".into()
             ))
