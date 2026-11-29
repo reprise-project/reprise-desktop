@@ -146,20 +146,6 @@ mod tests {
         assert_eq!(background(), Some(Background::Picture));
     }
 
-    /// `w` x `h` RGBA pixels of noise as a PNG, which compresses to about its raw size.
-    fn noise_png(w: u32, h: u32) -> Vec<u8> {
-        let mut seed = 0x2545_f491_u32;
-        let noise = image::RgbaImage::from_fn(w, h, |_, _| {
-            seed ^= seed << 13;
-            seed ^= seed >> 17;
-            seed ^= seed << 5;
-            image::Rgba(seed.to_le_bytes())
-        });
-        let mut png = std::io::Cursor::new(Vec::new());
-        noise.write_to(&mut png, image::ImageFormat::Png).unwrap();
-        png.into_inner()
-    }
-
     #[test]
     fn a_stored_picture_is_shown_by_its_header_alone_up_to_the_stored_size() {
         let dir = tempfile::tempdir().unwrap();
@@ -171,8 +157,9 @@ mod tests {
         .unwrap();
         let picture = dir.path().join("background");
         let background = || load_with(&path, &picture).login.background;
-        let big = noise_png(3000, 3000);
-        assert!(big.len() > repriselogin::machine::MAX_PICTURE);
+        let png_header = crate::machinewrite::tests::png_header;
+        let mut big = png_header(3000, 3000);
+        big.resize(repriselogin::machine::MAX_PICTURE + 1, 0);
         std::fs::write(&picture, &big).unwrap();
         assert_eq!(
             background(),
@@ -185,7 +172,6 @@ mod tests {
             Some(Background::Picture),
             "the body is the greeter's to decode"
         );
-        let png_header = crate::machinewrite::tests::png_header;
         std::fs::write(&picture, png_header(16000, 2000)).unwrap();
         assert_eq!(background(), Some(Background::Picture), "a panorama");
         std::fs::write(&picture, png_header(7681, 4320)).unwrap();
