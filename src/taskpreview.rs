@@ -208,11 +208,7 @@ fn arm(state: &mut State, bar: TreeId, hit: TaskbarHit, keys: bool) {
         Timer::from_duration(Duration::from_millis(SHOW_MS)),
         |_, _, state| {
             state.task_preview.timer = None;
-            let awake = std::mem::take(&mut state.task_preview.awake);
-            if let Some((bar, i)) = state.task_preview.pending.take() {
-                show(state, bar, i);
-            }
-            resuspend(state, awake);
+            rested(state);
             TimeoutAction::Drop
         },
     );
@@ -220,6 +216,15 @@ fn arm(state: &mut State, bar: TreeId, hit: TaskbarHit, keys: bool) {
         Ok(t) => state.task_preview.timer = Some(t),
         Err(e) => log::warn!("task preview timer: {}", e.error),
     }
+}
+
+/// The rest timer ran out: the pending button's panel shows.
+fn rested(state: &mut State) {
+    let awake = std::mem::take(&mut state.task_preview.awake);
+    if let Some((bar, i)) = state.task_preview.pending.take() {
+        show(state, bar, i);
+    }
+    resuspend(state, awake);
 }
 
 /// With a pointer's panel shown on bar `bar`, where the pointer lies along its task buttons, so the
@@ -1078,7 +1083,7 @@ mod tests {
             let (ib, bx, by) = centre(b.id);
             let on = |s: &State, i| (s.task_preview.shown.as_ref()).is_some_and(|p| p.button == i);
             h.pointer_to(ax, ay);
-            h.until("the panel on a rest", |s| on(s, ia));
+            rest(&mut h, "the panel on a rest", |s| on(s, ia));
             // Brings it up, then minimizes it.
             for _ in 0..2 {
                 h.button(crate::input::BTN_LEFT, true);
@@ -1091,11 +1096,11 @@ mod tests {
             }
             h.pointer_to(512.0, 300.0);
             h.pointer_to(ax, ay);
-            h.until("the panel once the pointer is back", |s| on(s, ia));
+            rest(&mut h, "the panel once the pointer is back", |s| on(s, ia));
             h.button(crate::input::BTN_LEFT, true);
             h.button(crate::input::BTN_LEFT, false);
             h.pointer_to(bx, by);
-            h.until("the panel on the next button", |s| on(s, ib));
+            rest(&mut h, "the panel on the next button", |s| on(s, ib));
         }
     }
 
@@ -1113,6 +1118,24 @@ mod tests {
         (s.task_preview.shown.as_ref()).is_some_and(|p| p.button == i)
     }
 
+    /// Ends an armed rest as its timer would, then checks `done`. A real rest runs in
+    /// `the_taskbars_focus_on_a_task_button_shows_its_panel_after_the_hover_delay`.
+    fn rest(h: &mut crate::harness::Harness, what: &str, done: impl Fn(&State) -> bool) {
+        if let Some(t) = h.state.task_preview.timer.take() {
+            h.state.handle.remove(t);
+            rested(&mut h.state);
+            h.state.turn_end();
+        }
+        assert!(done(&h.state), "{what}");
+    }
+
+    /// A turn of the loop, then no panel shows and no rest is armed to show one.
+    fn no_panel_coming(h: &mut crate::harness::Harness) -> bool {
+        h.dispatch();
+        let v = &h.state.task_preview;
+        !v.is_shown() && v.timer.is_none() && v.pending.is_none()
+    }
+
     #[test]
     fn under_onyx_a_panel_fits_its_window_and_shows_its_title_in_a_tip_later() {
         let onyx = "[appearance]\ninterface = \"glass\"\n[glass]\nstyle = \"onyx\"\n";
@@ -1123,7 +1146,7 @@ mod tests {
         let a = h.map_toplevel(&mut c, "one", 300, 200);
         let (i, x, y) = centre(&h, a.id);
         h.pointer_to(x, y);
-        h.until("the panel on a rest", |s| on(s, i));
+        rest(&mut h, "the panel on a rest", |s| on(s, i));
         let frame = h.state.win(a.id).expect("the window").frame_rect();
         let p = h.state.task_preview.shown.as_ref().expect("the panel");
         assert_eq!(
@@ -1164,18 +1187,19 @@ mod tests {
             assert_eq!((ib, id), (0, 1), "the row closed up");
             if next {
                 h.pointer_to(dx, dy);
-                h.until("the panel of the button that took its slot", |s| on(s, id));
+                rest(&mut h, "the panel of the button that took its slot", |s| {
+                    on(s, id)
+                });
                 continue;
             }
             h.pointer_to(bx, by);
-            h.run_for(2 * SHOW_MS);
             assert!(
-                !h.state.task_preview.is_shown(),
+                no_panel_coming(&mut h),
                 "no panel for the pressed button in its new slot"
             );
             h.pointer_to(512.0, 300.0);
             h.pointer_to(bx, by);
-            h.until("its panel once the pointer is back", |s| on(s, ib));
+            rest(&mut h, "its panel once the pointer is back", |s| on(s, ib));
         }
     }
 
@@ -1213,19 +1237,20 @@ mod tests {
                 h.pointer_to(ax + (bx + 10.0 - ax) * f64::from(n) / 8.0, ay);
             }
             h.button(crate::input::BTN_LEFT, false);
-            h.run_for(2 * SHOW_MS);
             let (na, ax, ay) = centre(&h, a.id);
             let (nb, bx, by) = centre(&h, b.id);
             assert_eq!((na, nb), (ib, ia), "the buttons swapped, pins {pins}");
             assert!(
-                !h.state.task_preview.is_shown(),
+                no_panel_coming(&mut h),
                 "no panel while the pointer rests where it dropped it, pins {pins}"
             );
             h.pointer_to(bx, by);
-            h.until("the panel of the button in its old slot", |s| on(s, nb));
+            rest(&mut h, "the panel of the button in its old slot", |s| {
+                on(s, nb)
+            });
             h.pointer_to(512.0, 300.0);
             h.pointer_to(ax, ay);
-            h.until("its panel once the pointer is back", |s| on(s, na));
+            rest(&mut h, "its panel once the pointer is back", |s| on(s, na));
         }
     }
 
@@ -1848,7 +1873,7 @@ mod tests {
         let (i, x, y) = centre(&h, ws[0]);
         assert_eq!(i, 0, "the first window's button comes first");
         h.pointer_to(x, y);
-        h.until("the panel on a rest", |s| on(s, 0));
+        rest(&mut h, "the panel on a rest", |s| on(s, 0));
         let panel = h.state.task_preview.shown.as_ref().unwrap().layout.rect;
         (h, c, buttons, panel)
     }
@@ -1898,7 +1923,7 @@ mod tests {
                         (f64::from(a.x + a.width / 2), row),
                         f64::from(b.x + 2),
                     );
-                    h.until("the next button's panel", |s| on(s, 1));
+                    rest(&mut h, "the next button's panel", |s| on(s, 1));
                     let panel = h.state.task_preview.shown.as_ref().unwrap().layout.rect;
                     let past = f64::from(b.right().max(panel.right()) + 2);
                     walk(&mut h, (f64::from(b.x + b.width / 2), row), past);
