@@ -10,6 +10,8 @@ use std::time::Duration;
 
 use zbus::Variant;
 
+use crate::within;
+
 pub const PATH: &str = "/reprise/polkit/Dismissals";
 pub const INTERFACE: &str = "reprise.polkit.Dismissals";
 
@@ -95,21 +97,7 @@ fn withdraw_with(method: &str) {
 /// time to read the prompt, find the password and type it. Past it the prompt is withdrawn.
 pub const PROMPT_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// `call`, or a timeout error once `limit` passes: zbus applies a connection's method timeout to
-/// plain calls only, not to `call_with_flags`.
-pub async fn within<T>(
-    limit: Duration,
-    call: impl Future<Output = zbus::Result<T>>,
-) -> zbus::Result<T> {
-    let late = async {
-        async_io::Timer::after(limit).await;
-        let e = std::io::Error::from(std::io::ErrorKind::TimedOut);
-        Err(zbus::Error::InputOutput(std::sync::Arc::new(e)))
-    };
-    futures_lite::future::or(call, late).await
-}
-
-/// [`within`] for a call that lets polkit ask for a password when `interactive`. A call that
+/// [`within`](crate::within) for a call that lets polkit ask for a password when `interactive`. A call that
 /// gives up on its prompt ([`gave_up`]) or is dropped meanwhile leaves the prompt open; since
 /// [`withdraw`] takes every prompt of this process, the last such call to end withdraws them.
 pub async fn asking<T>(

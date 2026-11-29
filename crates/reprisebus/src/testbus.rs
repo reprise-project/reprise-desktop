@@ -3,7 +3,7 @@
 //! which every test that needs something this machine may lack reports through.
 
 use std::io::{BufRead, BufReader};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::{Duration, Instant};
@@ -94,7 +94,7 @@ impl Drop for Bus {
 /// A new session bus of the test's own, or None after [`skipped`] when `dbus-daemon` cannot run.
 #[track_caller]
 pub fn bus() -> Option<Bus> {
-    let bus = spawn(true);
+    let bus = spawn(Services::Session);
     if bus.is_none() {
         skipped("no dbus-daemon");
     }
@@ -105,7 +105,17 @@ pub fn bus() -> Option<Bus> {
 /// call to a name one of them covers starts the real service.
 #[track_caller]
 pub fn bus_with_no_services() -> Option<Bus> {
-    let bus = spawn(false);
+    let bus = spawn(Services::None);
+    if bus.is_none() {
+        skipped("no dbus-daemon");
+    }
+    bus
+}
+
+/// A [`bus`] that starts only the services the `.service` files in `dir` describe.
+#[track_caller]
+pub fn bus_with_services_in(dir: &Path) -> Option<Bus> {
+    let bus = spawn(Services::In(dir));
     if bus.is_none() {
         skipped("no dbus-daemon");
     }
@@ -139,16 +149,30 @@ fn no_services() -> Option<&'static std::path::Path> {
     file.as_deref()
 }
 
-fn spawn(services: bool) -> Option<Bus> {
+enum Services<'a> {
+    Session,
+    None,
+    In(&'a Path),
+}
+
+fn spawn(services: Services) -> Option<Bus> {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let dir = crate::testsession::dir().join(format!("bus-{}", NEXT.fetch_add(1, Relaxed)));
     std::fs::create_dir_all(&dir).ok()?;
     let mut command = Command::new("dbus-daemon");
-    if services {
-        command.arg("--session");
-    } else {
-        command.arg("--config-file").arg(no_services()?);
-    }
+    match services {
+        Services::Session => command.arg("--session"),
+        Services::None => command.arg("--config-file").arg(no_services()?),
+        Services::In(services) => {
+            let dir_line = format!(
+                "  <servicedir>{}</servicedir>\n</busconfig>",
+                services.display()
+            );
+            let config = dir.join("bus.conf");
+            std::fs::write(&config, NO_SERVICES.replace("</busconfig>", &dir_line)).ok()?;
+            command.arg("--config-file").arg(config)
+        }
+    };
     let child = command
         .args(["--nofork", "--print-address"])
         .arg(format!("--address=unix:dir={}", dir.display()))
