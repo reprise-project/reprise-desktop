@@ -817,11 +817,11 @@ impl Daemon {
             Input::FrontReady { conn, user, peer } => self.front_ready(conn, &user, peer, &mut out),
             Input::Resolved { id, uid } => self.resolved(now, id, uid, &mut out),
             Input::Member {
-                key: LookUpKey::Conn(conn),
+                key: LookUpKey::Conn { conn, generation },
                 uid,
                 member,
                 failed,
-            } => self.member(now, conn, uid, member, failed, &mut out),
+            } => self.member(now, conn, generation, uid, member, failed, &mut out),
             Input::Member {
                 key: LookUpKey::Account(link),
                 uid,

@@ -112,7 +112,10 @@ fn armed(conn: u64) -> Vec<Effect> {
 fn looked_up(conn: u64, user: &str) -> Vec<Effect> {
     let mut effects = armed(conn);
     effects.push(Effect::LookUp {
-        key: LookUpKey::Conn(conn),
+        key: LookUpKey::Conn {
+            conn,
+            generation: 0,
+        },
         user: user.into(),
         groups: vec!["reprise-remote".into()],
     });
@@ -138,7 +141,10 @@ fn link_member(uid: u32, found: Option<u32>, member: bool) -> Input {
 
 fn member(conn: u64, uid: u32) -> Input {
     Input::Member {
-        key: LookUpKey::Conn(conn),
+        key: LookUpKey::Conn {
+            conn,
+            generation: 0,
+        },
         uid: Some(uid),
         member: true,
         failed: false,
