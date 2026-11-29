@@ -294,9 +294,9 @@ impl FileDlg {
 
     /// The dialog follows `p`'s look from here on, as [`FileDlg::drawn_with`] does; when that
     /// takes the chrome and the last did not, or the other way round, its menus and lists close,
-    /// the keyboard leaves a part the new layout lacks, a search ends, and a client at its opening
-    /// size takes the new one. The folder, the selection, File name and the view stay. True when
-    /// it changed.
+    /// the keyboard leaves a part the new layout lacks, and a client at its opening size takes the
+    /// new one. A search waits for the next look with the chrome while its folder shows. The
+    /// folder, the selection, File name and the view stay. True when it changed.
     pub fn follow_look(&mut self, p: &Paint) -> bool {
         let (was, open) = (self.glass(), self.open_client());
         self.drawn_with(p);
@@ -307,10 +307,14 @@ impl FileDlg {
         self.chrome.nav.crumbs.focus_lost();
         // Blue and Classic have no search field to clear a filter with.
         if !self.glass() && !self.chrome.nav.search.text().is_empty() {
+            self.set_search_aside();
             let kept = self.kept_view();
             self.chrome.nav.search.clear();
             self.searched();
             self.restore_view(kept);
+        }
+        if self.glass() {
+            self.bring_search_back();
         }
         if matches!(
             self.focus,

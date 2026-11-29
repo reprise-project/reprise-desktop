@@ -6,9 +6,10 @@
 //! Enter's answer is taken. A pick names a result by its full path ([`found_path`]); Rename,
 //! Delete and Pin leave results alone.
 
-use super::{Event, FileDlg};
+use super::{Event, FileDlg, FolderId};
 use crate::controls::listview;
 use crate::controls::shellview::{self, Entry, Field, Mode};
+use crate::textedit::TextEdit;
 
 /// The searches the dialog asked for, and the folder's columns behind results shown.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -18,6 +19,18 @@ pub(super) struct Found {
     /// The search the dialog waits for.
     running: Option<u64>,
     behind: Option<Behind>,
+    /// The search a look without the search field set aside ([`FileDlg::set_search_aside`]).
+    aside: Option<Aside>,
+    /// Enter's search came back with a look and waits to be asked again ([`FileDlg::take_rerun`]).
+    rerun: bool,
+}
+
+/// A search set aside: the folder it was in, the field, and whether Enter's search was asked.
+#[derive(Clone, Debug, PartialEq)]
+struct Aside {
+    folder: Option<FolderId>,
+    edit: TextEdit,
+    deep: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -45,6 +58,44 @@ impl FileDlg {
         Event::Search {
             serial: f.asked,
             text: text.trim().to_string(),
+        }
+    }
+
+    /// A look without the search field takes over: the field and whether Enter's search was
+    /// asked wait for the next look with it.
+    pub(super) fn set_search_aside(&mut self) {
+        let deep = self.chrome.found.running.is_some() || self.found_shown();
+        self.chrome.found.aside = Some(Aside {
+            folder: self.folder,
+            edit: self.chrome.nav.search.edit.clone(),
+            deep,
+        });
+    }
+
+    /// A look with the search field again: the search set aside comes back while its folder still
+    /// shows, narrowing the view, and Enter's search is due again ([`FileDlg::take_rerun`]).
+    pub(super) fn bring_search_back(&mut self) {
+        let Some(aside) = self.chrome.found.aside.take() else {
+            return;
+        };
+        if aside.folder != self.folder {
+            return;
+        }
+        self.chrome.nav.search.edit = aside.edit;
+        self.searched();
+        self.chrome.found.rerun = aside.deep;
+    }
+
+    /// Enter's search a look switch brought back, asked again as Enter asks it: its serial and
+    /// text, for the host to run as an [`Event::Search`].
+    pub fn take_rerun(&mut self) -> Option<(u64, String)> {
+        if !std::mem::take(&mut self.chrome.found.rerun) {
+            return None;
+        }
+        let text = self.chrome.nav.search.text().to_string();
+        match self.deep_search(&text) {
+            Event::Search { serial, text } => Some((serial, text)),
+            _ => None,
         }
     }
 
