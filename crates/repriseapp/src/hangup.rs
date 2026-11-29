@@ -14,7 +14,8 @@ static WAKE: AtomicI32 = AtomicI32::new(-1);
 static PENDING: AtomicI32 = AtomicI32::new(0);
 
 /// Seconds the loop has to pick up a routed signal; a loop stuck on a dead mount never would.
-const GRACE_S: libc::c_uint = 3;
+/// The tests' rescues outlast a 2 s grace.
+const GRACE_S: libc::c_uint = if cfg!(test) { 2 } else { 3 };
 /// Seconds the rescue has once the loop picked the signal up; below systemd's stop timeout.
 const RESCUE_S: libc::c_uint = 10;
 
@@ -227,7 +228,7 @@ mod tests {
             let mut event_loop: EventLoop<()> = EventLoop::try_new().unwrap();
             on_signals(ours.as_fd());
             route_to(&event_loop.handle(), |_| {
-                std::thread::sleep(Duration::from_secs(4));
+                std::thread::sleep(Duration::from_millis(2500));
                 println!("RESCUE DONE");
             });
             let worker = std::thread::spawn(|| std::thread::sleep(Duration::from_secs(20)));
@@ -253,7 +254,7 @@ mod tests {
         let stdout = String::from_utf8_lossy(&out.stdout);
         assert!(
             stdout.contains("RESCUE DONE"),
-            "the 4 s rescue outlasts the 3 s grace: {stdout} {:?}",
+            "the 2.5 s rescue outlasts the 2 s grace: {stdout} {:?}",
             out.status
         );
         assert!(!stdout.contains("SURVIVED"), "the program ends: {stdout}");
@@ -375,7 +376,7 @@ mod tests {
         assert_eq!(out.status.signal(), Some(libc::SIGTERM), "{:?}", out.status);
         assert!(
             started.elapsed() < Duration::from_secs(5),
-            "it ends 3 s after the signal: {:?}",
+            "it ends the 2 s grace after the signal: {:?}",
             started.elapsed()
         );
     }
@@ -388,7 +389,7 @@ mod tests {
             let mut event_loop: EventLoop<()> = EventLoop::try_new().unwrap();
             on_signals(ours.as_fd());
             route_to(&event_loop.handle(), |_| {
-                std::thread::sleep(Duration::from_secs(4));
+                std::thread::sleep(Duration::from_millis(2500));
                 println!("RESCUE DONE");
             });
             // SAFETY: raise on this process.
