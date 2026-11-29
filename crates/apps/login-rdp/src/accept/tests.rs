@@ -1,6 +1,6 @@
 use super::*;
 use crate::link;
-use ironrdp_connector::credssp::CredsspSequence;
+use ironrdp_connector::credssp::{CredsspAuth, CredsspSequence};
 use ironrdp_connector::sspi::credssp::write_ts_credentials;
 use ironrdp_connector::sspi::credssp::{
     ClientMode, ClientState, CredSspClient, CredSspMode, EarlyUserAuthResult, TsRequest,
@@ -183,6 +183,10 @@ fn client_tls(key_log: Option<Arc<dyn KeyLog>>) -> TlsConnector {
     TlsConnector::from(Arc::new(config))
 }
 
+#[expect(
+    deprecated,
+    reason = "a `Config` literal names every field, the deprecated `enable_audio_playback` too"
+)]
 pub(crate) fn client_config(user: &str, password: &str) -> Config {
     Config {
         desktop_size: ironrdp_connector::DesktopSize {
@@ -224,6 +228,7 @@ pub(crate) fn client_config(user: &str, password: &str) -> Config {
         request_data: None,
         autologon: false,
         enable_audio_playback: false,
+        audio_playback_mode: None,
         enable_audio_capture: false,
         performance_flags: Default::default(),
         license_cache: None,
@@ -1040,7 +1045,7 @@ async fn nla_client(
                 &connector,
                 ironrdp_connector::ServerName::new(HOST),
                 public_key,
-                None,
+                CredsspAuth::Ntlm,
             )?;
             let sequence = ironrdp_tokio::perform_credssp_with_context(
                 &mut framed,
