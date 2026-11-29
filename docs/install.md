@@ -150,7 +150,7 @@ Read remote login logs with:
 - **Graphics and input:** libudev, libinput 1.26 or later, libdrm, Mesa (GBM, EGL, OpenGL ES), libglvnd, libdisplay-info, libxkbcommon, and xkeyboard-config.
 - **Core libraries:** freetype2, fontconfig, PAM, libxcrypt, dbus, PipeWire 1.4 or later, zlib, and FFmpeg 8 or later (with libx264 and libopus). libx265 and libsvtav1 add CPU H.265 and AV1 recording.
 - **libjxl:** Needed for JPEG XL screenshots via `/usr/lib/reprise/libreprise_encode_jxl.so`. Without it, they save as PNG.
-- **D-Bus:** dbus-broker, or dbus-daemon 1.15 or later, for peer credentials with a process fd (Remote Desktop and Inhibit portal).
+- **D-Bus:** dbus-broker, or dbus-daemon 1.15 or later, for peer credentials with a process fd (Remote Desktop, the Inhibit portal, and the Wi-Fi key box). On an older bus the secret agent can't tell the compositor's view of the session from another program's, so it opens no box in any session and NetworkManager asks the next agent.
 - **Xwayland:** Needed for X11 programs.
 - **Fonts and icons:** A UI font (`ttf-tahoma` from Arch AUR recommended, fallback DejaVu Sans) and an icon theme. See [assets](assets.md#fonts) and [assets](assets.md#icons). Ubuntu's `.deb` recommends `adwaita-icon-theme-legacy`.
 - **Desktop file system:** A file system with `user.` extended attributes (ext4, btrfs, xfs, or tmpfs) for desktop `.desktop` files marked `user.reprise.trusted`.

@@ -1011,7 +1011,7 @@ fn an_8021x_join_whose_password_an_agent_keeps_is_refused() {
 fn a_join_whose_key_the_agent_asks_waits_for_a_box_this_session_can_open() {
     let unasked = Err(Failure::Text(
         "This network asks for its key each time it connects, and Reprise can't ask for it in \
-         this session yet."
+         this session."
             .into(),
     ));
     assert_eq!(told(Ok(false), true), unasked);
