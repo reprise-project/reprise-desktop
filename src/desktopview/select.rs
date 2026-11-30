@@ -74,13 +74,23 @@ pub(super) fn band_crop(edge: Rect, vertical: bool, scale: i32) -> Rect {
 }
 
 impl State {
+    /// The icon whose picture or label (`desktop::hit_rects`) lies under (`lx`, `ly`).
     pub fn desktop_hit(&self, lx: f64, ly: f64) -> Option<usize> {
         let view = self.desktop.as_ref()?;
         let (x, y) = (lx.floor() as i32, ly.floor() as i32);
-        view.cells
-            .iter()
-            .position(|c| c.contains(x, y))
-            .filter(|&i| i < view.entries.len())
+        let (grid, theme) = (self.desktop_grid(), &self.config.theme);
+        let text = self.text.for_output(1);
+        let i = view.cells.iter().position(|c| c.contains(x, y))?;
+        let e = view.entries.get(i)?;
+        let parts = desktop::hit_rects(
+            text,
+            &e.label,
+            theme.fonts.size_px,
+            grid,
+            theme.text,
+            view.cells[i],
+        );
+        parts.iter().any(|r| r.contains(x, y)).then_some(i)
     }
 
     /// A left press on the desktop at `at`: on a cell it clicks it (Ctrl toggles,
@@ -217,8 +227,14 @@ impl State {
 
     /// The pointer moved to (`lx`, `ly`) with a marquee armed: past
     /// `desktop::DRAG_PX` the band spans the press point and the pointer and every
-    /// icon it touches is selected (toggled against the press-time set with Ctrl).
+    /// icon whose picture or label it touches (`desktop::hit_rects`) is selected (toggled against
+    /// the press-time set with Ctrl).
     pub fn drag_marquee(&mut self, lx: f64, ly: f64) {
+        let (grid, u, px) = (
+            self.desktop_grid(),
+            self.config.theme.text,
+            self.config.theme.fonts.size_px,
+        );
         let Some(view) = self.desktop.as_mut() else {
             return;
         };
@@ -239,7 +255,18 @@ impl State {
         m.band = Some(band);
         let (base, ctrl) = (m.base.clone(), m.ctrl);
         let before = view.selection.clone();
-        view.selection.marquee(&view.cells, band, &base, ctrl);
+        let text = self.text.for_output(1);
+        let touches = |r: &Rect| !r.intersect(&band).is_empty();
+        let touched = (view.entries.iter().zip(&view.cells).enumerate())
+            .filter(|(_, (_, cell))| touches(cell))
+            .filter(|(_, (e, cell))| {
+                desktop::hit_rects(text, &e.label, px, grid, u, **cell)
+                    .iter()
+                    .any(touches)
+            })
+            .map(|(i, _)| i)
+            .collect();
+        view.selection.band_select(touched, &base, ctrl);
         if view.selection != before {
             self.relayout_desktop();
         }

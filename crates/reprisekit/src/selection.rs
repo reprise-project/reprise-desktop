@@ -116,11 +116,17 @@ impl Selection {
             .filter(|(_, cell)| !cell.intersect(&band).is_empty())
             .map(|(i, _)| i)
             .collect();
-        self.focus = intersecting.iter().next_back().copied();
+        self.band_select(intersecting, base, ctrl);
+    }
+
+    /// A marquee band touching the items `touched`: they become the set, or with `ctrl` toggle
+    /// against `base`, the press-time set; the last one touched has the focus.
+    pub fn band_select(&mut self, touched: BTreeSet<usize>, base: &BTreeSet<usize>, ctrl: bool) {
+        self.focus = touched.iter().next_back().copied();
         self.set = if ctrl {
-            base.symmetric_difference(&intersecting).copied().collect()
+            base.symmetric_difference(&touched).copied().collect()
         } else {
-            intersecting
+            touched
         };
     }
 
