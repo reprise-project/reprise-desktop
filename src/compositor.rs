@@ -260,6 +260,10 @@ pub struct State {
     pub shown_desktop: Option<crate::menuview::ShownDesktop>,
     /// The last window that left with the keyboard, for its program's next window.
     pub focus_handover: Option<crate::mapfocus::Handover>,
+    /// The programs Task Manager asked to close a window of, for the box each answers with.
+    pub close_answers: Vec<crate::mapfocus::Handover>,
+    /// The window a close answer gave the keyboard: lifted over on-top windows while it has it.
+    pub close_answered: Option<WindowId>,
     pub keyring_grant: crate::mapfocus::KeyringGrant,
     /// The window whose caption button is lit (`State::frame_hover`).
     pub hot_frame: Option<WindowId>,
@@ -746,6 +750,8 @@ impl State {
             focus_order: Vec::new(),
             shown_desktop: None,
             focus_handover: None,
+            close_answers: Vec::new(),
+            close_answered: None,
             keyring_grant: Default::default(),
             hot_frame: None,
             fading_frames: Vec::new(),

@@ -892,7 +892,8 @@ impl State {
     }
 
     /// Task Manager's End Task: the mapped windows whose client is one of `pids`, each asked to
-    /// close as its X button does when `close`. Returns how many there are.
+    /// close as its X button does when `close`, the box it answers with taking the keyboard
+    /// ([`State::note_close_asked`]). Returns how many there are.
     pub fn end_task_windows(&mut self, pids: &[i32], close: bool) -> usize {
         let shown: Vec<WindowId> = (self.windows.iter())
             .filter(|w| w.mapped && !w.override_redirect)
@@ -901,6 +902,7 @@ impl State {
             .collect();
         if close {
             for &w in &shown {
+                self.note_close_asked(w);
                 self.close(w);
             }
         }
@@ -925,7 +927,10 @@ impl State {
                 self.activate_listed(w);
                 self.set_maximized(w, true);
             }
-            WindowAct::Close => self.close(w),
+            WindowAct::Close => {
+                self.note_close_asked(w);
+                self.close(w);
+            }
         }
         true
     }
@@ -1507,6 +1512,60 @@ mod tests {
             !h.state.task_window(u64::MAX, WindowAct::Close),
             "no such window"
         );
+    }
+
+    #[test]
+    fn the_box_a_program_answers_end_task_with_takes_the_keyboard_from_task_manager() {
+        const EDITOR: i32 = i32::MAX - 817;
+        const TASKMGR: i32 = i32::MAX - 818;
+        const OTHER: i32 = i32::MAX - 819;
+        let mut h = crate::harness::Harness::new();
+        h.output("o", 800, 600);
+        let mut editor = h.connect_as(EDITOR);
+        let mut taskmgr = h.connect_as(TASKMGR);
+        let mut other = h.connect_as(OTHER);
+        let main = h.map_toplevel(&mut editor, "notepad", 300, 200);
+        let tm = h.map_toplevel(&mut taskmgr, "taskmgr", 300, 200);
+        let elsewhere = h.map_toplevel(&mut other, "other", 300, 200);
+        let end_task =
+            |h: &mut crate::harness::Harness, c: &mut crate::harness::TestClient, by_pid: bool| {
+                h.state.focus_window(tm.id);
+                match by_pid {
+                    true => assert_eq!(h.state.end_task_windows(&[EDITOR], true), 1),
+                    false => assert!(h.state.task_window(main.id.raw(), WindowAct::Close)),
+                }
+                h.roundtrip(c);
+            };
+
+        end_task(&mut h, &mut editor, false);
+        let save = h.map_modal(&mut editor, "notepad", main, (200, 100));
+        assert_eq!(h.state.focused, Some(save.id), "the save box comes forward");
+        editor.destroy(save);
+        h.roundtrip(&mut editor);
+
+        end_task(&mut h, &mut editor, true);
+        let save = h.map_modal(&mut editor, "notepad", main, (200, 100));
+        assert_eq!(h.state.focused, Some(save.id), "End Task by process too");
+        editor.destroy(save);
+        h.roundtrip(&mut editor);
+
+        end_task(&mut h, &mut editor, false);
+        h.state.focus_window(elsewhere.id);
+        let save = h.map_modal(&mut editor, "notepad", main, (200, 100));
+        assert_eq!(
+            h.state.focused,
+            Some(elsewhere.id),
+            "the window the user turned to since keeps the keyboard"
+        );
+        editor.destroy(save);
+        h.roundtrip(&mut editor);
+
+        end_task(&mut h, &mut editor, false);
+        for a in &mut h.state.close_answers {
+            a.at -= crate::mapfocus::CLOSE_ANSWER;
+        }
+        h.map_modal(&mut editor, "notepad", main, (200, 100));
+        assert_eq!(h.state.focused, Some(tm.id), "a box long after maps behind");
     }
 
     #[test]

@@ -92,7 +92,8 @@ const LOG: WinId = WinId::named("log");
 /// How many samples a history graph spans.
 const HISTORY: usize = 100;
 /// How long a program or process has to end after End Task or End Process before End Now is
-/// offered.
+/// offered. A program that answers End Task with a box of its own waits for the user instead, and
+/// is offered End Now only once it stops answering pings.
 pub(crate) const END_WAIT: Duration = Duration::from_secs(5);
 /// How long the pointer rests on a process before its command line shows.
 const TIP_DELAY: Duration = Duration::from_millis(600);
@@ -188,6 +189,10 @@ struct Ending {
     since: Instant,
     /// End Now was offered already.
     asked: bool,
+    /// The windows its program showed when asked to end; one it shows since is its answer.
+    shown: Vec<u64>,
+    /// It answered with a box ([`Ending::shown`]), which the user has yet to answer.
+    answered: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -219,6 +224,20 @@ fn alive(starts: &HashMap<i32, u64>, scopes: &[Scope], t: &Target) -> bool {
         Target::Client { pid, start, .. } => starts.get(pid) == Some(start),
         Target::Processes(ps) => ps.iter().any(|p| starts.get(&p.pid) == Some(&p.start)),
     }
+}
+
+/// The windows in `snap` that `t`'s program shows.
+fn windows_of<'a>(snap: &'a Snapshot, entries: &[AppEntry], t: &Target) -> Vec<&'a AppWindow> {
+    let windows = snap.windows.as_deref().unwrap_or(&[]);
+    let pid = |w: &AppWindow| i32::try_from(w.pid).unwrap_or(0);
+    let mine = |w: &&AppWindow| match t {
+        Target::Scope(unit) => (snap.scopes.iter())
+            .find(|s| &s.unit == unit)
+            .is_some_and(|sc| is_program_window(sc, &snap.scopes, entries, w, &snap.sandboxed)),
+        Target::Client { pid: p, .. } => pid(w) == *p,
+        Target::Processes(ps) => ps.iter().any(|p| p.pid == pid(w)),
+    };
+    windows.iter().filter(mine).collect()
 }
 
 /// Whether End Task or End Process still waits on `t`: it runs and, where `snap` knows the
@@ -959,6 +978,7 @@ impl TaskMgr {
         if hung != self.hung {
             self.hung = hung;
             self.refresh_apps(ctx);
+            self.check_ending();
         }
     }
 
@@ -1175,7 +1195,10 @@ impl TaskMgr {
     }
 
     /// Drops what is done ([`waits_on`]) and the questions about it, and offers End Now for each
-    /// that outlived [`END_WAIT`].
+    /// that outlived [`END_WAIT`] showing no box in answer, or stopped answering pings since. A
+    /// box is a window with no task button. One whose box went with every window it showed still
+    /// up was answered Cancel and is no longer waited on; one that closed a window too is ending,
+    /// and is waited on afresh.
     fn check_ending(&mut self) {
         let (starts, snap, entries) = (&self.starts, &self.snap, &self.entries);
         let waits = |t: &Target| waits_on(starts, snap, entries, t);
@@ -1183,13 +1206,29 @@ impl TaskMgr {
         self.asks
             .withdraw(|a| a.target().is_some_and(|t| !waits(&t)));
         let now = Instant::now();
+        let mut cancelled = Vec::new();
         for e in (self.ending.iter_mut()).filter(|e| !e.asked) {
-            if now.duration_since(e.since) >= END_WAIT {
+            let shows = windows_of(snap, entries, &e.target);
+            let boxed = (shows.iter()).any(|w| !w.button && !e.shown.contains(&w.id));
+            let hung = (shows.iter())
+                .any(|w| (self.hung.iter()).any(|(a, p)| *a == w.app_id && *p == w.pid));
+            if e.answered && !boxed && snap.windows.is_some() {
+                if (e.shown.iter()).all(|id| shows.iter().any(|w| w.id == *id)) {
+                    cancelled.push(e.target.clone());
+                    continue;
+                }
+                e.answered = false;
+                e.since = now;
+                e.shown = shows.iter().map(|w| w.id).collect();
+            }
+            e.answered |= boxed;
+            if now.duration_since(e.since) >= END_WAIT && (hung || !e.answered) {
                 e.asked = true;
                 self.asks
                     .ask(end_now_box(&e.name, true), Ask::EndNow(e.target.clone()));
             }
         }
+        self.ending.retain(|e| !cancelled.contains(&e.target));
     }
 
     /// End Task on the selected program: one in an app scope ends as [`worker::end_task`] does,
@@ -1287,12 +1326,24 @@ impl TaskMgr {
         if let Some(w) = &self.worker {
             worker::sample_after(w.tx.clone(), END_WAIT);
         }
+        // Asked again while its box is up, it is still answering the first time.
+        let (shown, answered) = match self.ending.iter().find(|e| e.target == target) {
+            Some(e) => (e.shown.clone(), e.answered),
+            None => (
+                (windows_of(&self.snap, &self.entries, &target).iter())
+                    .map(|w| w.id)
+                    .collect(),
+                false,
+            ),
+        };
         self.ending.retain(|e| e.target != target);
         self.ending.push(Ending {
             target,
             name,
             since: Instant::now(),
             asked: false,
+            shown,
+            answered,
         });
     }
 

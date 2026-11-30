@@ -1286,6 +1286,100 @@ fn a_window_whose_client_was_gone_when_first_seen_is_never_offered_end_now() {
 }
 
 #[test]
+fn a_program_that_answers_end_task_with_a_box_is_offered_end_now_only_once_it_stops_answering() {
+    let mut ctx = ctx();
+    let save = || AppWindow {
+        button: false,
+        ..titled(11, "reprise.calc", LONE_PID, "Calculator")
+    };
+    let answering = |ctx: &mut Ctx| {
+        let mut t = mgr();
+        t.on_window = record_act;
+        t.take(lone_snapshot(900, vec![calculator()]), ctx);
+        t.event(MAIN, Event::Resized, ctx);
+        select_app(&mut t, ctx, "reprise.calc");
+        t.event(MAIN, key(keysym::DELETE), ctx);
+        ACTED.take();
+        t.take(lone_snapshot(900, vec![calculator(), save()]), ctx);
+        t
+    };
+
+    let mut t = answering(&mut ctx);
+    t.ending[0].since -= END_WAIT;
+    t.take(lone_snapshot(900, vec![calculator(), save()]), &mut ctx);
+    assert!(t.asks.is_empty(), "no End Now while its box is up");
+    t.set_hung(vec![("reprise.calc".into(), LONE_PID)], &mut ctx);
+    assert!(
+        matches!(
+            t.asks.up(),
+            Some((_, Ask::EndNow(Target::Client { window: 7, .. })))
+        ),
+        "End Now once it stops answering"
+    );
+
+    let mut t = answering(&mut ctx);
+    t.take(lone_snapshot(900, vec![calculator()]), &mut ctx);
+    assert!(
+        t.ending.is_empty() && t.asks.is_empty(),
+        "its box went with the program left running: Cancel"
+    );
+}
+
+#[test]
+fn end_task_waits_on_a_box_across_a_second_press_and_afresh_once_a_window_closed_with_it() {
+    let mut ctx = ctx();
+    let ark = |id: u64, button: bool| AppWindow {
+        button,
+        ..titled(id, "org.kde.ark", 41, "Ark")
+    };
+    let with = |windows: Vec<AppWindow>| Snapshot {
+        windows: Some(windows),
+        ..snapshot()
+    };
+    let mut t = loaded(&mut ctx);
+    let unit = program(&t, "Ark").unit.clone().unwrap();
+    let asked = |t: &TaskMgr| t.asks.iter().any(|(_, a)| matches!(a, Ask::EndNow(_)));
+
+    t.take(with(vec![ark(1, true), ark(2, true)]), &mut ctx);
+    t.wait_for(Target::Scope(unit.clone()), "Ark".into());
+    t.take(
+        with(vec![ark(1, true), ark(2, true), ark(3, true)]),
+        &mut ctx,
+    );
+    t.ending[0].since -= END_WAIT;
+    t.take(
+        with(vec![ark(1, true), ark(2, true), ark(3, true)]),
+        &mut ctx,
+    );
+    assert!(asked(&t), "a window with a task button is no answer");
+
+    let mut t = loaded(&mut ctx);
+    t.take(with(vec![ark(1, true), ark(2, true)]), &mut ctx);
+    t.wait_for(Target::Scope(unit.clone()), "Ark".into());
+    t.take(
+        with(vec![ark(1, true), ark(2, true), ark(3, false)]),
+        &mut ctx,
+    );
+    t.wait_for(Target::Scope(unit.clone()), "Ark".into());
+    t.ending[0].since -= END_WAIT;
+    t.take(
+        with(vec![ark(1, true), ark(2, true), ark(3, false)]),
+        &mut ctx,
+    );
+    assert!(!asked(&t), "End Task again while its box is up");
+
+    t.take(with(vec![ark(1, true)]), &mut ctx);
+    assert_eq!(
+        t.ending.len(),
+        1,
+        "its box went with a window: it is ending"
+    );
+    t.ending[0].since -= END_WAIT;
+    t.take(with(vec![ark(1, true)]), &mut ctx);
+    assert!(asked(&t), "End Now once it outlives the wait");
+}
+
+#[test]
 fn a_window_in_no_app_scope_is_offered_end_now_only_for_the_users_own_process_outside_services() {
     let ask = |pid: u32, uid: u32, service: bool| {
         let mut ctx = ctx();

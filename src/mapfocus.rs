@@ -64,28 +64,35 @@ pub fn give_back(launch: Launch) {
 /// place: the box a program puts up once the one before it is answered.
 pub const HANDOVER: Duration = Duration::from_secs(1);
 
-/// A window that left while it had the keyboard: its client, the window the keyboard went to
-/// (`heir`) and when.
+/// How long after Task Manager asks a window to close a window of its program maps with the
+/// keyboard: the save prompt it answers with.
+pub const CLOSE_ANSWER: Duration = Duration::from_secs(5);
+
+/// A window that left while it had the keyboard, or was asked to close from another window
+/// ([`CLOSE_ANSWER`]): its client, the window that holds the keyboard meanwhile (`heir`), when,
+/// and for how long its program's next window may take the keyboard.
 #[derive(Clone, Copy, Debug)]
 pub struct Handover {
     pub client: usize,
     pub heir: Option<crate::window::WindowId>,
     pub at: Instant,
+    pub within: Duration,
 }
 
 impl Handover {
-    /// Whether a window of `client` mapping at `now` takes the keyboard back: within [`HANDOVER`],
-    /// with the keyboard still on the heir (`focused`), so a window the user turned to since keeps
-    /// it.
+    /// Whether a window of `client` mapping at `now` takes the keyboard: within `within`, with the
+    /// keyboard still on the heir (`focused`), so a window the user turned to since keeps it.
     pub fn hands_to(
         &self,
         client: Option<usize>,
         focused: Option<crate::window::WindowId>,
         now: Instant,
     ) -> bool {
-        client == Some(self.client)
-            && focused == self.heir
-            && now.saturating_duration_since(self.at) < HANDOVER
+        client == Some(self.client) && focused == self.heir && !self.lapsed(now)
+    }
+
+    pub fn lapsed(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.at) >= self.within
     }
 }
 
