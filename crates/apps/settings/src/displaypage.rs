@@ -1983,7 +1983,7 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(keys.iter().filter(|k| **k == 'a').count(), 1);
+        assert_eq!(keys.iter().filter(|k| **k == 't').count(), 1);
         d.pick_monitor(1);
         let f = page(&d, Area::MIN);
         assert!(

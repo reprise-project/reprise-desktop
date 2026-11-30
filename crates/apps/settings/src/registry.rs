@@ -356,8 +356,8 @@ mod tests {
     const SIDE_LIST: &str = "side_list";
 
     /// Every page in `a` at its fullest: the Glass Appearance page, two outputs,
-    /// a pad with two columns of rows. A page with a host-drawn list carries its
-    /// rect as an item, so nothing may cover it.
+    /// a pad with two columns of rows; then each other form a page swaps in ([`variants`]). A
+    /// page with a host-drawn list carries its rect as an item, so nothing may cover it.
     fn every_page(a: Area) -> Vec<(Page, Form)> {
         let themes = vec!["hicolor".to_string()];
         let src = Sources {
@@ -415,8 +415,68 @@ mod tests {
                 f.items.extend(list.map(side));
                 (p, f)
             })
-            .chain(capture_variants(a))
+            .chain(variants(a))
             .collect()
+    }
+
+    /// The forms a page swaps in for its state, besides [`every_page`]'s: the Appearance page
+    /// under Classic and Blue, the panel Start menus' page, Remote Desktop under the login
+    /// manager and the Screen Capture rows ([`capture_variants`]).
+    fn variants(a: Area) -> impl Iterator<Item = (Page, Form)> {
+        let appearance = ["classic", "blue"].map(|i| {
+            let s = Settings {
+                interface: i.into(),
+                ..Settings::default()
+            };
+            (Page::Appearance, crate::appearancepage::page(&s, a))
+        });
+        let managed = pages::Prints {
+            fingerprint: String::new(),
+            thumbprint: String::new(),
+        };
+        let others = [
+            (Page::StartMenu, crate::menupage::page(a, false)),
+            (
+                Page::RemoteDesktop,
+                pages::remote_desktop(a, None, false, Some(&managed)),
+            ),
+        ];
+        appearance
+            .into_iter()
+            .chain(others)
+            .chain(capture_variants(a))
+    }
+
+    /// Alt plus a letter reaches the first control holding it, so on no page, in any form it
+    /// takes, does a control share an access key with another or with the sheet's Apply.
+    #[test]
+    fn no_page_gives_an_access_key_twice() {
+        use reprisekit::controls::form::Control;
+        let mut clashes = Vec::new();
+        for (p, f) in every_page(Area::MIN) {
+            let mut held = std::collections::BTreeMap::from([(
+                'a',
+                vec![reprisekit::controls::propsheet::APPLY],
+            )]);
+            for it in &f.items {
+                let key = match &it.control {
+                    Control::Label { text: l, .. }
+                    | Control::Check { label: l, .. }
+                    | Control::Radio { label: l, .. }
+                    | Control::Button { label: l, .. } => reprisekit::text::access_key(l),
+                    _ => None,
+                };
+                if let Some(k) = key {
+                    held.entry(k).or_default().push(it.id);
+                }
+            }
+            clashes.extend(
+                (held.into_iter())
+                    .filter(|(_, ids)| ids.len() > 1)
+                    .map(|(k, ids)| format!("{} {k}: {ids:?}", p.label())),
+            );
+        }
+        assert!(clashes.is_empty(), "access keys held twice: {clashes:#?}");
     }
 
     /// The Screen Capture page with each row the format, rate mode and audio codec swap in.
@@ -745,23 +805,11 @@ mod tests {
 
     #[test]
     fn every_control_label_is_in_its_pages_search_terms() {
-        let appearance = ["classic", "blue"].map(|interface| {
-            let s = Settings {
-                interface: interface.into(),
-                ..Settings::default()
-            };
-            (Page::Appearance, crate::appearancepage::page(&s, Area::MIN))
-        });
         let mut built: Vec<(Page, Vec<(&str, String)>)> =
             Page::all().map(|p| (p, Vec::new())).collect();
         use reprisekit::controls::form::Control as C;
         let mut titles: Vec<(Page, String)> = Vec::new();
-        let panel = (Page::StartMenu, crate::menupage::page(Area::MIN, false));
-        for (p, f) in every_page(Area::MIN)
-            .into_iter()
-            .chain(appearance)
-            .chain([panel])
-        {
+        for (p, f) in every_page(Area::MIN) {
             let (_, terms) = built.iter_mut().find(|(q, _)| *q == p).unwrap();
             for t in control_labels(&f) {
                 if !unlisted(p, t.0) && !terms.contains(&t) {
