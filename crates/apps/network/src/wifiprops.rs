@@ -39,7 +39,8 @@ const OK_X: i32 = CANCEL_X - BUTTON_GAP - BUTTON_W;
 /// A profile's `key-mgmt` as the sheet names it.
 fn security_name(key_mgmt: &str) -> String {
     match key_mgmt {
-        "" | "owe" => tr!("key-security-open"),
+        "" => tr!("key-security-open"),
+        "owe" => tr!("wifiprops-security-owe"),
         "wpa-psk" => tr!("key-security-psk"),
         "sae" => tr!("key-security-sae"),
         "none" => tr!("wifiprops-security-wep"),
@@ -555,5 +556,11 @@ mod tests {
             },
             "a WPA3 password of any length"
         );
+    }
+
+    #[test]
+    fn an_enhanced_open_profile_is_named_apart_from_an_open_one() {
+        assert_eq!(security_name(""), "Open");
+        assert_eq!(security_name("owe"), "Enhanced Open");
     }
 }

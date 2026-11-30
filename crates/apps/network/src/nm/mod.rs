@@ -82,11 +82,18 @@ pub enum Security {
     Sae,
     Enterprise,
     Wep,
+    /// Opportunistic Wireless Encryption (Enhanced Open): encrypted, but joined like an open
+    /// network, with no key.
+    Owe,
+    /// 802.1X in Suite-B 192 mode only, which joins through a saved `wpa-eap-suite-b-192`
+    /// profile; the 802.1X dialog builds plain `wpa-eap`.
+    SuiteB,
 }
 
 impl Security {
-    /// `Flags` (bit 0 privacy), `WpaFlags` and `RsnFlags` (0x100 PSK,
-    /// 0x200 802.1X, 0x400 SAE). WEP is privacy with neither WPA nor RSN.
+    /// `Flags` (bit 0 privacy), `WpaFlags` and `RsnFlags` (0x100 PSK, 0x200 802.1X, 0x400 SAE,
+    /// 0x800 OWE, 0x1000 OWE transition, 0x2000 802.1X Suite-B 192). WEP is privacy with no
+    /// key management at all.
     pub fn from_flags(flags: u32, wpa: u32, rsn: u32) -> Security {
         let both = wpa | rsn;
         if both & 0x200 != 0 {
@@ -95,6 +102,10 @@ impl Security {
             Security::Psk
         } else if rsn & 0x400 != 0 {
             Security::Sae
+        } else if both & 0x2000 != 0 {
+            Security::SuiteB
+        } else if rsn & (0x800 | 0x1000) != 0 {
+            Security::Owe
         } else if flags & 1 != 0 {
             Security::Wep
         } else {
@@ -1504,6 +1515,27 @@ mod tests {
         );
         assert_eq!(Security::from_flags(1, 0, 0x200), Security::Enterprise);
         assert_eq!(Security::from_flags(1, 0, 0), Security::Wep);
+    }
+
+    #[test]
+    fn owe_reads_as_enhanced_open_and_suite_b_on_its_own() {
+        assert_eq!(Security::from_flags(1, 0, 0x800), Security::Owe);
+        assert_eq!(
+            Security::from_flags(0, 0, 0x1000),
+            Security::Owe,
+            "the open half of a transition pair"
+        );
+        assert_eq!(
+            Security::from_flags(1, 0, 0x900),
+            Security::Psk,
+            "PSK beside OWE is Psk"
+        );
+        assert_eq!(Security::from_flags(1, 0, 0x2000), Security::SuiteB);
+        assert_eq!(
+            Security::from_flags(1, 0, 0x2200),
+            Security::Enterprise,
+            "plain 802.1X beside Suite-B is Enterprise"
+        );
     }
 
     #[test]

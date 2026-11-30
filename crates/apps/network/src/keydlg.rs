@@ -254,7 +254,7 @@ impl KeyDialog {
                     Outcome::None
                 } else {
                     match self.security() {
-                        Security::Open => Outcome::Connect(None),
+                        Security::Open | Security::Owe => Outcome::Connect(None),
                         Security::Enterprise => Outcome::Enterprise,
                         Security::Sae => {
                             Outcome::Connect(Some(Key::Sae(Psk::new(self.field("key")))))
@@ -264,6 +264,8 @@ impl KeyDialog {
                         }
                         // A WEP key typed here would be saved as a passphrase.
                         Security::Wep => Outcome::None,
+                        // The 802.1X dialog builds plain wpa-eap, which a Suite-B network refuses.
+                        Security::SuiteB => Outcome::None,
                     }
                 }
             }
@@ -279,7 +281,7 @@ impl KeyDialog {
         }
         let key = self.field("key");
         match self.security() {
-            Security::Open | Security::Enterprise => true,
+            Security::Open | Security::Owe | Security::Enterprise => true,
             _ if !self.remembered() => true,
             security => key == self.field("confirm") && key_ok(key, security),
         }
@@ -295,7 +297,10 @@ impl KeyDialog {
         let valid = self.valid();
         let focused = self.form.focus() == self.form.index_of("connect");
         let security = self.security();
-        let keyed = !matches!(security, Security::Open | Security::Enterprise);
+        let keyed = !matches!(
+            security,
+            Security::Open | Security::Owe | Security::Enterprise
+        );
         let remembered = self.remembered();
         for id in ["key_l", "key", "confirm_l", "confirm"] {
             self.form.set_enabled(id, keyed && remembered);

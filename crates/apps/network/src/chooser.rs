@@ -98,13 +98,19 @@ pub struct NetRow {
 }
 
 impl NetRow {
-    /// Whether the button and the menu act on it: a WEP network joins only through a saved WEP
-    /// profile, the one a join activates, since this applet builds none; a joined one disconnects.
+    /// Whether the button and the menu act on it: a WEP or Suite-B network joins only through a
+    /// saved profile of its kind, the one a join activates, since this applet builds none; a
+    /// joined one disconnects.
     pub fn joinable(&self) -> bool {
+        let saved = |kinds: &[&str]| {
+            (self.profiles.first()).is_some_and(|p| kinds.contains(&p.key_mgmt.as_str()))
+        };
         self.active
-            || self.security != nm::Security::Wep
-            || (self.profiles.first())
-                .is_some_and(|p| matches!(p.key_mgmt.as_str(), "none" | "ieee8021x"))
+            || match self.security {
+                nm::Security::Wep => saved(&["none", "ieee8021x"]),
+                nm::Security::SuiteB => saved(&["wpa-eap-suite-b-192"]),
+                _ => true,
+            }
     }
 }
 
@@ -185,16 +191,18 @@ fn tag(row: &NetRow, state: nm::State, connecting: &Option<nm::Ssid>) -> String 
 }
 
 /// The second line of a row: what it says about the network's
-/// security. A WEP network that isn't [`NetRow::joinable`] needs a profile this applet cannot
-/// build, so it sends the user to NetworkManager's own editor.
+/// security. A WEP or Suite-B network that isn't [`NetRow::joinable`] needs a profile this applet
+/// cannot build, so it sends the user to NetworkManager's own editor.
 pub fn caption(sec: nm::Security, joinable: bool) -> String {
     match sec {
         nm::Security::Open => tr!("chooser-security-open"),
+        nm::Security::Owe => tr!("chooser-security-owe"),
         nm::Security::Psk => tr!("chooser-security-wpa2"),
         nm::Security::Sae => tr!("chooser-security-wpa3"),
         nm::Security::Enterprise => tr!("chooser-security-enterprise"),
+        nm::Security::SuiteB if joinable => tr!("chooser-security-enterprise"),
         nm::Security::Wep if joinable => tr!("chooser-security-wep-saved"),
-        nm::Security::Wep => tr!("chooser-security-wep"),
+        nm::Security::Wep | nm::Security::SuiteB => tr!("chooser-security-configure"),
     }
 }
 
@@ -634,13 +642,15 @@ impl Chooser {
             return Outcome::None;
         }
         // A profile whose key a secret agent keeps joins as it is: the agent asks. The key box
-        // builds no WEP key, so a saved WEP profile joins as it is too.
+        // builds no WEP key nor Suite-B login, so a saved profile of either joins as it is too.
         Outcome::Connect {
             ap: row.ap.clone(),
             ssid: row.ssid.clone(),
             security: row.security,
-            needs_key: !matches!(row.security, nm::Security::Open | nm::Security::Wep)
-                && !row.keyless
+            needs_key: !matches!(
+                row.security,
+                nm::Security::Open | nm::Security::Owe | nm::Security::Wep | nm::Security::SuiteB
+            ) && !row.keyless
                 && (!row.known || self.refused.contains(&row.ssid)),
         }
     }
@@ -1240,6 +1250,93 @@ mod tests {
         assert_eq!(
             caption(nm::Security::Wep, true),
             "Security-enabled wireless network (WEP)"
+        );
+    }
+
+    #[test]
+    fn an_unsaved_enhanced_open_network_joins_without_a_key() {
+        let d = nm::Device {
+            wifi: Some(nm::Wifi {
+                aps: vec![ap("/ap/7", "Station", 60, nm::Security::Owe)],
+                ..nm::Wifi::default()
+            }),
+            state: nm::State::Disconnected,
+            ..device()
+        };
+        let mut c = Chooser::new(&d, TextUnits::ONE);
+        c.list.select_row(Some(0));
+        c.sync_button();
+        assert!(button_live(&c), "Connect is live");
+        assert_eq!(
+            c.activate(),
+            Outcome::Connect {
+                ap: "/ap/7".into(),
+                ssid: "Station".into(),
+                security: nm::Security::Owe,
+                needs_key: false,
+            }
+        );
+        assert_eq!(
+            caption(nm::Security::Owe, false),
+            "Security-enabled wireless network (Enhanced Open)"
+        );
+    }
+
+    #[test]
+    fn a_suite_b_network_joins_only_through_a_saved_suite_b_profile() {
+        let saved = |key_mgmt: &str| nm::AccessPoint {
+            known: true,
+            profiles: vec![profile(key_mgmt)],
+            ..ap("/ap/7", "Vault", 60, nm::Security::SuiteB)
+        };
+        let joinable = |a: nm::AccessPoint| {
+            let w = nm::Wifi {
+                aps: vec![a],
+                ..nm::Wifi::default()
+            };
+            let rows = rows_for(&w, nm::State::Disconnected, &None);
+            (
+                rows[0].joinable(),
+                caption(rows[0].security, rows[0].joinable()),
+            )
+        };
+        let configure = "This network requires configuration".to_string();
+        assert_eq!(
+            joinable(ap("/ap/7", "Vault", 60, nm::Security::SuiteB)),
+            (false, configure.clone()),
+            "unsaved"
+        );
+        assert_eq!(
+            joinable(saved("wpa-eap")),
+            (false, configure),
+            "a plain 802.1X profile"
+        );
+        assert_eq!(
+            joinable(saved("wpa-eap-suite-b-192")),
+            (
+                true,
+                "Security-enabled wireless network (802.1X)".to_string()
+            )
+        );
+        let d = nm::Device {
+            wifi: Some(nm::Wifi {
+                aps: vec![saved("wpa-eap-suite-b-192")],
+                ..nm::Wifi::default()
+            }),
+            state: nm::State::Disconnected,
+            ..device()
+        };
+        let mut c = Chooser::new(&d, TextUnits::ONE);
+        c.list.select_row(Some(0));
+        assert_eq!(
+            c.activate(),
+            Outcome::Connect {
+                ap: "/ap/7".into(),
+                ssid: "Vault".into(),
+                security: nm::Security::SuiteB,
+                needs_key: false,
+            },
+            "the saved profile joins as it is"
         );
     }
 

@@ -6,8 +6,8 @@ use super::call::{Failure, activate, auth_failure, call_auth, call_auth_raw, cle
 use super::follow::{Joining, follow};
 use super::snapshot::{get_all, object, saved};
 use super::wifi::{
-    ap_key_mgmt, connection_for, connections_for, forgets, login_name, new_flags, new_owner,
-    new_uuid, psk_flags, rekey, retyped_flags, uuid_of, wifi_settings, with_props,
+    ap_key_mgmt, connection_for, connections_for, forgets, login_name, new_flags, new_key_mgmt,
+    new_owner, new_uuid, psk_flags, rekey, retyped_flags, uuid_of, wifi_settings, with_props,
 };
 use super::*;
 use reprisekit::tr;
@@ -194,7 +194,7 @@ pub(super) async fn join_wifi(
             let keyring = secret && !*unsaved && agent_keeps().await;
             let flags = new_flags(*unsaved, keyring);
             log::info!("a new profile's secret takes flags {flags}");
-            let key_mgmt = ap_key_mgmt(conn, ap).await;
+            let key_mgmt = new_key_mgmt(conn, ap, key.is_some()).await;
             let manager = proxy(conn, MANAGER_PATH, NAME).await?;
             let uuid = new_uuid()?;
             let asked = Asked::of_new(key, flags);
