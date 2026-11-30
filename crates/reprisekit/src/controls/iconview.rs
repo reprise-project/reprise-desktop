@@ -170,6 +170,27 @@ pub fn layout_free(
         .collect()
 }
 
+/// Save in `positions` the cell each of `names` without one took in `cells` (laid out by
+/// [`layout_free`]), so icons already shown stay put when another arrives. An icon flowed past
+/// the grid's end keeps flowing. True when any was saved.
+pub fn pin_flowed(
+    cell: Cell,
+    area: Rect,
+    names: &[&str],
+    cells: &[Rect],
+    positions: &mut std::collections::BTreeMap<String, (i32, i32)>,
+) -> bool {
+    let mut pinned = false;
+    for (name, r) in names.iter().zip(cells) {
+        if !positions.contains_key(*name) && area.contains(r.x, r.y) {
+            let at = cell_at(cell, area, r.x, r.y);
+            positions.insert(name.to_string(), to_saved(cell, at));
+            pinned = true;
+        }
+    }
+    pinned
+}
+
 pub fn free_cell_near(
     cell: Cell,
     area: Rect,
@@ -980,6 +1001,45 @@ mod tests {
         let cells = layout_free(square, area, &["a", "b", "c"], &pos, &HashSet::new());
         assert_eq!(cells[1], cell_rect(Cell::square(CELL), area, 0, 0));
         assert_eq!(cells[2], cell_rect(Cell::square(CELL), area, 0, 2));
+    }
+
+    #[test]
+    fn a_flowed_icon_keeps_its_cell_when_a_file_sorting_before_it_arrives() {
+        use std::collections::BTreeMap;
+        let area = Rect::new(0, 0, 4 * CELL, 3 * CELL);
+        let grid = Cell::square(CELL);
+        let mut positions = BTreeMap::from([("Recycle Bin".to_string(), (0, 0))]);
+        let blocked = HashSet::new();
+        let names = ["Recycle Bin", "later.txt", "todo.txt"];
+        let cells = layout_free(grid, area, &names, &positions, &blocked);
+        assert!(pin_flowed(grid, area, &names, &cells, &mut positions));
+        assert!(!pin_flowed(grid, area, &names, &cells, &mut positions));
+        assert_eq!(positions.get("todo.txt"), Some(&(0, 2)));
+
+        let names = ["Recycle Bin", "fresh.txt", "later.txt", "todo.txt"];
+        let after = layout_free(grid, area, &names, &positions, &blocked);
+        assert_eq!(&after[0], &cells[0]);
+        assert_eq!(&after[2..], &cells[1..], "later and todo stay put");
+        assert_eq!(
+            after[1],
+            cell_rect(grid, area, 1, 0),
+            "fresh takes the next free cell"
+        );
+
+        let full: Vec<String> = (0..14).map(|i| format!("f{i:02}")).collect();
+        let names: Vec<&str> = full.iter().map(String::as_str).collect();
+        let mut positions = BTreeMap::new();
+        let cells = layout_free(grid, area, &names, &positions, &blocked);
+        assert!(pin_flowed(grid, area, &names, &cells, &mut positions));
+        assert_eq!(
+            positions.len(),
+            12,
+            "the 12 cells of the grid, not the two past its end"
+        );
+        let again = layout_free(grid, area, &names, &positions, &blocked);
+        let held: HashSet<(i32, i32)> = again[..12].iter().map(|r| (r.x, r.y)).collect();
+        assert_eq!(held.len(), 12, "no two icons share a cell");
+        assert!(again[12..].iter().all(|r| !area.contains(r.x, r.y)));
     }
 
     #[test]

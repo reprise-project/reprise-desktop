@@ -1,11 +1,11 @@
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use super::drives::{drive_tops, drive_trash_wants, read_drive_bin};
 use super::layout::landing_cell;
 use super::scan::{
-    TRASH_MASK, home_trash_wants, icon_files, listed, migrate_launcher_keys, picture_wants,
-    read_icons, remap, rereads_bins, watch_wants,
+    TRASH_MASK, home_trash_wants, icon_files, keep_cells, listed, migrate_launcher_keys,
+    picture_wants, read_icons, remap, rereads_bins, watch_wants,
 };
 use super::select::{band_crop, band_strip, source_of};
 use super::*;
@@ -2099,6 +2099,19 @@ fn ctrl_z(h: &mut crate::harness::Harness) {
 
 /// A desktop in a fresh scratch folder `name` holding `files`.
 fn desktop_in(name: &str, files: &[&str]) -> (crate::harness::Harness, std::path::PathBuf) {
+    desktop_saved(name, files, BTreeMap::new())
+}
+
+/// [`desktop_in`] with the saved cells `positions` an earlier session left.
+fn desktop_saved(
+    name: &str,
+    files: &[&str],
+    positions: BTreeMap<String, (i32, i32)>,
+) -> (crate::harness::Harness, std::path::PathBuf) {
+    let persisted = crate::state::Persisted {
+        desktop_positions: positions,
+        ..Default::default()
+    };
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     let desk = crate::harness::scratch().join(name);
@@ -2107,7 +2120,7 @@ fn desktop_in(name: &str, files: &[&str]) -> (crate::harness::Harness, std::path
     for f in files {
         std::fs::write(desk.join(f), "").unwrap();
     }
-    create(&mut h.state, desk.clone(), Default::default(), None);
+    create(&mut h.state, desk.clone(), persisted, None);
     h.state.rescan_desktop();
     (h, desk)
 }
@@ -2115,6 +2128,213 @@ fn desktop_in(name: &str, files: &[&str]) -> (crate::harness::Harness, std::path
 fn icon(h: &crate::harness::Harness, name: &str) -> usize {
     let view = h.state.desktop.as_ref().unwrap();
     view.entries.iter().position(|e| e.name == name).unwrap()
+}
+
+#[test]
+fn a_file_arriving_from_outside_takes_the_next_free_cell_and_moves_no_icon() {
+    let (mut h, desk) = desktop_in("desktop-arrivals", &["later.txt", "todo.txt"]);
+    let cell = |h: &crate::harness::Harness, name: &str| {
+        h.state.desktop.as_ref().unwrap().cells[icon(h, name)]
+    };
+    let (later, todo) = (cell(&h, "later.txt"), cell(&h, "todo.txt"));
+    std::fs::write(desk.join("fresh.txt"), "").unwrap();
+    std::fs::write(desk.join("Shortcut to plans.txt"), "").unwrap();
+    h.state.rescan_desktop();
+    assert_eq!(cell(&h, "later.txt"), later);
+    assert_eq!(cell(&h, "todo.txt"), todo);
+    let view = h.state.desktop.as_ref().unwrap();
+    let taken: HashSet<_> = view.cells.iter().map(|r| (r.x, r.y)).collect();
+    assert_eq!(
+        taken.len(),
+        view.entries.len(),
+        "every icon has a cell of its own"
+    );
+    let next = |r: Rect| r.y > todo.y || r.x > todo.x;
+    assert!(next(cell(&h, "fresh.txt")) && next(cell(&h, "Shortcut to plans.txt")));
+
+    h.state.arrange_by_name();
+    let v = h.state.desktop.as_ref().unwrap();
+    let mut by_cell: Vec<_> = v.entries.iter().zip(&v.cells).collect();
+    by_cell.sort_by_key(|(_, r)| (r.x, r.y));
+    let shown: Vec<_> = by_cell.into_iter().map(|(e, _)| &e.name).collect();
+    let listed: Vec<_> = v.entries.iter().map(|e| &e.name).collect();
+    assert_eq!(
+        shown, listed,
+        "Arrange Icons By Name lays them out in name order"
+    );
+}
+
+fn listed_on(s: &State, name: &str) -> bool {
+    (s.desktop.as_ref().unwrap().entries.iter()).any(|e| e.name == name)
+}
+
+fn cell_of(h: &crate::harness::Harness, name: &str) -> Rect {
+    h.state.desktop.as_ref().unwrap().cells[icon(h, name)]
+}
+
+#[test]
+fn a_placed_icon_deleted_and_brought_back_returns_to_its_cell() {
+    let (mut h, desk) = desktop_in("desktop-gone-back", &["a.txt", "b.txt"]);
+    h.state.place_icon("b.txt", (3, 3));
+    let placed = cell_of(&h, "b.txt");
+    std::fs::remove_file(desk.join("b.txt")).unwrap();
+    h.state.rescan_desktop();
+    h.until("b.txt gone", |s| !listed_on(s, "b.txt"));
+    let view = h.state.desktop.as_ref().unwrap();
+    assert!(
+        !view.positions.contains_key("b.txt"),
+        "not saved while gone"
+    );
+    assert!(view.parked.contains_key("b.txt"));
+    std::fs::write(desk.join("b.txt"), "").unwrap();
+    h.state.rescan_desktop();
+    h.until("b.txt back", |s| listed_on(s, "b.txt"));
+    assert_eq!(
+        cell_of(&h, "b.txt"),
+        placed,
+        "Undo puts it back where it was"
+    );
+    assert!(
+        h.state
+            .desktop
+            .as_ref()
+            .unwrap()
+            .positions
+            .contains_key("b.txt")
+    );
+}
+
+#[test]
+fn a_file_saved_by_rename_and_replace_keeps_its_cell() {
+    let (mut h, desk) = desktop_in("desktop-save-replace", &["a.txt", "b.txt"]);
+    h.state.place_icon("b.txt", (3, 3));
+    let placed = cell_of(&h, "b.txt");
+    std::fs::rename(desk.join("b.txt"), desk.join("b.txt.bak")).unwrap();
+    h.state.rescan_desktop();
+    h.until("b.txt gone", |s| !listed_on(s, "b.txt"));
+    std::fs::write(desk.join("b.txt"), "saved").unwrap();
+    h.state.rescan_desktop();
+    h.until("b.txt back", |s| listed_on(s, "b.txt"));
+    assert_eq!(cell_of(&h, "b.txt"), placed);
+    assert_ne!(cell_of(&h, "b.txt.bak"), placed);
+}
+
+#[test]
+fn a_file_missing_at_the_first_scan_parks_its_cell_and_the_next_session_drops_it() {
+    let positions = BTreeMap::from([
+        ("a.txt".to_string(), (2, 2)),
+        ("gone.txt".to_string(), (3, 3)),
+        ("Computer".to_string(), (4, 4)),
+    ]);
+    let (mut h, desk) = desktop_saved("desktop-gone-session", &["a.txt"], positions);
+    let view = h.state.desktop.as_ref().unwrap();
+    assert!(
+        !view.positions.contains_key("gone.txt"),
+        "not saved while gone"
+    );
+    assert_eq!(view.positions.get("a.txt"), Some(&(2, 2)));
+    assert_eq!(
+        view.positions.get("Computer"),
+        Some(&(4, 4)),
+        "system keys stay"
+    );
+    let gone = desktop::cell_rect(h.state.desktop_grid(), h.state.desktop_area(), 3, 3);
+    std::fs::write(desk.join("gone.txt"), "").unwrap();
+    h.state.rescan_desktop();
+    h.until("gone.txt listed", |s| listed_on(s, "gone.txt"));
+    assert_eq!(cell_of(&h, "gone.txt"), gone, "back within the session");
+
+    std::fs::remove_file(desk.join("gone.txt")).unwrap();
+    h.state.rescan_desktop();
+    h.until("gone.txt gone", |s| !listed_on(s, "gone.txt"));
+    let saved = h.state.desktop.as_ref().unwrap().positions.clone();
+    drop(h);
+    let (mut h, desk) = desktop_saved("desktop-gone-session", &["a.txt"], saved);
+    std::fs::write(desk.join("gone.txt"), "").unwrap();
+    h.state.rescan_desktop();
+    h.until("gone.txt listed", |s| listed_on(s, "gone.txt"));
+    assert_ne!(
+        cell_of(&h, "gone.txt"),
+        gone,
+        "the next session gives it the next free cell"
+    );
+}
+
+#[test]
+fn a_listing_holding_none_of_the_saved_files_keeps_their_cells() {
+    let positions = BTreeMap::from([("a.txt".to_string(), (2, 2))]);
+    let (mut h, desk) = desktop_saved("desktop-late-mount", &[], positions);
+    let view = h.state.desktop.as_ref().unwrap();
+    assert_eq!(
+        view.positions.get("a.txt"),
+        Some(&(2, 2)),
+        "an empty mountpoint"
+    );
+    let placed = desktop::cell_rect(h.state.desktop_grid(), h.state.desktop_area(), 2, 2);
+    std::fs::write(desk.join("a.txt"), "").unwrap();
+    h.state.rescan_desktop();
+    h.until("a.txt listed", |s| listed_on(s, "a.txt"));
+    assert_eq!(cell_of(&h, "a.txt"), placed, "the drive mounted");
+}
+
+/// A desktop whose folder `name` does not exist yet, with the saved cells `positions`.
+fn desktop_unread(
+    name: &str,
+    positions: BTreeMap<String, (i32, i32)>,
+) -> (crate::harness::Harness, std::path::PathBuf) {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let desk = crate::harness::scratch().join(name);
+    let _ = std::fs::remove_dir_all(&desk);
+    let persisted = crate::state::Persisted {
+        desktop_positions: positions,
+        ..Default::default()
+    };
+    create(&mut h.state, desk.clone(), persisted, None);
+    h.state.rescan_desktop();
+    (h, desk)
+}
+
+#[test]
+fn a_listing_that_fails_drops_no_saved_cell() {
+    let positions = BTreeMap::from([
+        ("a.txt".to_string(), (2, 2)),
+        ("gone.txt".to_string(), (3, 3)),
+    ]);
+    let (mut h, desk) = desktop_unread("desktop-unlisted", positions);
+    let saved = |h: &crate::harness::Harness, n: &str| {
+        (h.state.desktop.as_ref().unwrap().positions).contains_key(n)
+    };
+    assert!(saved(&h, "gone.txt"), "an unreadable folder drops nothing");
+    std::fs::create_dir(&desk).unwrap();
+    std::fs::write(desk.join("a.txt"), "").unwrap();
+    h.state.rescan_desktop();
+    assert!(!saved(&h, "gone.txt"), "a whole listing drops it");
+    assert!(saved(&h, "a.txt"));
+}
+
+#[test]
+fn a_parked_cell_another_icon_took_is_not_given_back() {
+    let entries = [file("a"), file("b"), file("c")];
+    let names = |n: &[&str]| n.iter().map(|n| n.to_string()).collect::<HashSet<_>>();
+    let mut positions = BTreeMap::from([("a".to_string(), (1, 1)), ("b".to_string(), (2, 2))]);
+    let mut parked = HashMap::new();
+    assert!(keep_cells(
+        &entries,
+        &names(&["a"]),
+        &mut positions,
+        &mut parked
+    ));
+    assert_eq!(parked, HashMap::from([("b".to_string(), (2, 2))]));
+    positions.insert("c".into(), (2, 2));
+    keep_cells(
+        &entries,
+        &names(&["a", "b", "c"]),
+        &mut positions,
+        &mut parked,
+    );
+    assert_eq!(positions.get("b"), None, "b flows to the next free cell");
+    assert!(parked.is_empty());
 }
 
 #[test]
@@ -2996,7 +3216,7 @@ fn a_read_running_when_a_rename_begins_is_dropped_so_the_renamed_icon_stays_sele
     h.state.desktop.as_mut().unwrap().scanning = true;
     h.state.commit_rename();
     h.state
-        .desktop_scanned(before, Vec::new(), crate::desktop::ICON_PX);
+        .desktop_scanned(before, Vec::new(), crate::desktop::ICON_PX, None);
     let i = icon(&h, "b.txt");
     let view = h.state.desktop.as_ref().unwrap();
     assert!(
@@ -3055,7 +3275,7 @@ fn an_undone_rename_keeps_the_icon_selected_past_an_overlapping_read_and_f2_rena
     ctrl_z(&mut h);
     assert!(desk.join("a.txt").exists(), "the rename undone");
     h.state
-        .desktop_scanned(before, Vec::new(), crate::desktop::ICON_PX);
+        .desktop_scanned(before, Vec::new(), crate::desktop::ICON_PX, None);
     let i = icon(&h, "a.txt");
     let view = h.state.desktop.as_ref().unwrap();
     assert!(

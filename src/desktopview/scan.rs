@@ -1,4 +1,14 @@
-use std::collections::BTreeMap;
+//! Reading the desktop folder into icons, and the life of each icon's saved cell.
+//!
+//! A file's saved cell lives while the file exists, shown or not. A listing of the folder that
+//! misses a file drops its saved cell and parks it in memory for the session; when a file of that
+//! name comes back (Undo, Restore, an editor saving by rename and replace, a sync tool's swap,
+//! the file made again) it takes the parked cell if no other icon holds it, else the next free
+//! cell. Parked cells are never saved, so a file gone at the end of a session loses its cell. A
+//! listing that fails at any step, or that holds none of the saved files while some are saved (a
+//! drive not mounted yet), changes no cell. A system icon's cell is never dropped.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::time::Duration;
 
@@ -115,6 +125,53 @@ pub(super) fn migrate_launcher_keys(
         }
     }
     moved
+}
+
+/// Every name in `dir`, hidden ones too; None when the listing fails at any step.
+fn folder_names(dir: &Path) -> Option<HashSet<String>> {
+    std::fs::read_dir(dir)
+        .ok()?
+        .map(|e| e.map(|e| e.file_name().to_string_lossy().into_owned()))
+        .collect::<Result<_, _>>()
+        .ok()
+}
+
+/// Bring the saved cells in line with `present`, one whole listing of the folder, by the module
+/// header's rule: a file gone parks its cell, and a parked name listed again takes its cell back
+/// while no saved cell holds it. True when `positions` changed.
+pub(super) fn keep_cells(
+    entries: &[DesktopEntry],
+    present: &HashSet<String>,
+    positions: &mut BTreeMap<String, (i32, i32)>,
+    parked: &mut HashMap<String, (i32, i32)>,
+) -> bool {
+    let system: HashSet<&str> = (entries.iter())
+        .filter(|e| e.kind != desktop::Kind::File)
+        .map(|e| e.name.as_str())
+        .collect();
+    let mut files = positions
+        .keys()
+        .filter(|k| !system.contains(k.as_str()))
+        .peekable();
+    if files.peek().is_some() && !files.any(|k| present.contains(k)) {
+        return false;
+    }
+    let mut changed = false;
+    positions.retain(|name, &mut cell| {
+        let keep = system.contains(name.as_str()) || present.contains(name);
+        if !keep {
+            parked.insert(name.clone(), cell);
+            changed = true;
+        }
+        keep
+    });
+    for (name, cell) in parked.extract_if(|name, _| present.contains(name)) {
+        if !positions.contains_key(&name) && !positions.values().any(|&c| c == cell) {
+            positions.insert(name, cell);
+            changed = true;
+        }
+    }
+    changed
 }
 
 /// What the desktop watch covers besides the drives' bins. When `files` shows the folder's files:
@@ -329,6 +386,7 @@ impl State {
             {
                 entries.iter_mut().for_each(|e| e.zip = None);
             }
+            let present = folder_names(&dir);
             let pictures = picture_wants(&entries);
             let art = icon_files(&entries, px);
             let send_dirs = sendto::Dirs::read(&dir);
@@ -341,7 +399,7 @@ impl State {
                     view.templates = templates;
                 }
                 state.desktop_watched(want, pictures, added);
-                state.desktop_scanned(entries, art, px)
+                state.desktop_scanned(entries, art, px, present)
             })
         });
     }
@@ -443,12 +501,14 @@ impl State {
     }
 
     /// A desktop read is done: its icon files go into the icon cache, its plain files wear the
-    /// theme's icons, and the icons on screen are replaced.
+    /// theme's icons, and the icons on screen are replaced. `present` is the folder's every name,
+    /// None when the listing failed, for [`keep_cells`].
     pub(super) fn desktop_scanned(
         &mut self,
         mut entries: Vec<DesktopEntry>,
         art: Vec<(String, Option<reprisekit::raster::Canvas>)>,
         px: i32,
+        present: Option<HashSet<String>>,
     ) {
         let State {
             desktop: Some(view),
@@ -487,7 +547,16 @@ impl State {
             .take()
             .and_then(|(i, edit)| Some((remap(&i)?, edit)));
         view.last_click.reset();
-        if migrate_launcher_keys(&view.entries, &mut view.positions) {
+        let mut save = migrate_launcher_keys(&view.entries, &mut view.positions);
+        if let Some(present) = &present {
+            save |= keep_cells(
+                &view.entries,
+                present,
+                &mut view.positions,
+                &mut view.parked,
+            );
+        }
+        if save {
             crate::state::save_desktop(view.auto_arrange, &view.positions);
         }
         // A scan that began before New made its item leaves it to the next one.
