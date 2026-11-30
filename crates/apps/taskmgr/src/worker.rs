@@ -18,6 +18,8 @@ pub enum Cmd {
     Disk(bool),
     /// Read each process's GPU clients, for the GPU column.
     Gpu(bool),
+    /// Read the user's processes' swap, for the Applications page.
+    Programs(bool),
 }
 
 pub struct Handle {
@@ -46,6 +48,10 @@ pub fn spawn(mut sampler: Sampler, wake: impl Fn() + Send + 'static) -> Handle {
                 }
                 Ok(Cmd::Disk(on)) => {
                     sampler.disk = on;
+                    continue;
+                }
+                Ok(Cmd::Programs(on)) => {
+                    sampler.programs = on;
                     continue;
                 }
                 Ok(Cmd::Gpu(on)) => {
@@ -202,16 +208,6 @@ pub fn signal(fd: &OwnedFd, sig: i32) -> std::io::Result<()> {
         )
     };
     if r == 0 {
-        Ok(())
-    } else {
-        Err(std::io::Error::last_os_error())
-    }
-}
-
-/// Sends `sig` to process `pid`.
-pub fn kill_pid(pid: i32, sig: i32) -> std::io::Result<()> {
-    // SAFETY: kill takes plain integers and touches no memory.
-    if unsafe { libc::kill(pid, sig) } == 0 {
         Ok(())
     } else {
         Err(std::io::Error::last_os_error())

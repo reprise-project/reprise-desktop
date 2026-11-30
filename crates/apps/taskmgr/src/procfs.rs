@@ -10,6 +10,7 @@ pub struct Stat {
     pub pid: i32,
     pub comm: String,
     pub state: char,
+    pub ppid: i32,
     /// User and system time, in clock ticks.
     pub ticks: u64,
     pub threads: u32,
@@ -31,6 +32,7 @@ pub fn parse_stat(s: &str) -> Option<Stat> {
         pid,
         comm,
         state: f.first()?.chars().next()?,
+        ppid: f.get(1)?.parse().ok()?,
         ticks: num(11)? + num(12)?,
         threads: num(17)? as u32,
         start: num(19)?,
@@ -191,6 +193,17 @@ pub fn read_io(root: &Path, pid: i32) -> Option<u64> {
     parse_io(&std::fs::read_to_string(root.join(pid.to_string()).join("io")).ok()?)
 }
 
+/// `/proc/<pid>/status`'s VmSwap: the process's memory swapped out, in KiB. None for a kernel
+/// thread, which has no such line.
+pub fn parse_swap(s: &str) -> Option<u64> {
+    let v = s.lines().find_map(|l| l.strip_prefix("VmSwap:"))?;
+    v.split_whitespace().next()?.parse().ok()
+}
+
+pub fn read_swap(root: &Path, pid: i32) -> Option<u64> {
+    parse_swap(&std::fs::read_to_string(root.join(pid.to_string()).join("status")).ok()?)
+}
+
 pub fn read_cpu(root: &Path) -> Option<(CpuTimes, Vec<CpuTimes>)> {
     parse_cpu(&std::fs::read_to_string(root.join("stat")).ok()?)
 }
@@ -215,6 +228,7 @@ mod tests {
         assert_eq!(s.pid, 4242);
         assert_eq!(s.comm, "Web Content (x)");
         assert_eq!(s.state, 'S');
+        assert_eq!(s.ppid, 1);
         assert_eq!(s.ticks, 300, "utime 250 + stime 50");
         assert_eq!(s.threads, 7);
         assert_eq!(s.start, 98765);
@@ -289,6 +303,13 @@ mod tests {
                     write_bytes: 8192\ncancelled_write_bytes: 0\n";
         assert_eq!(parse_io(text), Some(12288));
         assert_eq!(parse_io("rchar: 900\n"), None);
+    }
+
+    #[test]
+    fn swap_is_read_from_vmswap_and_a_kernel_thread_has_none() {
+        let text = "Name:\tfoot\nVmRSS:\t  51200 kB\nVmSwap:\t    1024 kB\nThreads:\t3\n";
+        assert_eq!(parse_swap(text), Some(1024));
+        assert_eq!(parse_swap("Name:\tkworker/0:1\nThreads:\t1\n"), None);
     }
 
     #[test]

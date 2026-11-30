@@ -18,6 +18,7 @@ use crate::scopes::{self, Scope};
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ProcRow {
     pub pid: i32,
+    pub ppid: i32,
     /// When it started, in clock ticks after boot: with the pid, it names the process.
     pub start: u64,
     pub name: String,
@@ -34,6 +35,11 @@ pub struct ProcRow {
     /// The share of its busiest GPU engine, 0 to 1; None while the GPU column is hidden or
     /// where none of its DRM clients we can read gives engine time.
     pub gpu: Option<f64>,
+    /// Swapped out, in KiB; None while the Applications page is not read or for a kernel thread.
+    pub swap_kb: Option<u64>,
+    /// Bytes its DRM clients hold resident; None while the Applications page is not read or
+    /// where it holds none we can read.
+    pub gpu_mem: Option<u64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -102,6 +108,9 @@ pub struct Sampler {
     page_kb: u64,
     /// Read `/proc/<pid>/io` too, for the Disk column.
     pub disk: bool,
+    /// Read the swap of `uid`'s processes too, for the Applications page, which lists them.
+    pub programs: bool,
+    uid: u32,
     /// Each process's storage bytes at the last reading, and when that was.
     io: HashMap<Key, u64>,
     at: Option<Instant>,
@@ -128,6 +137,9 @@ impl Sampler {
             sandboxed: |_| false,
             page_kb: (page.max(4096) as u64) / 1024,
             disk: false,
+            programs: false,
+            // SAFETY: getuid has no failure case and touches no memory.
+            uid: unsafe { libc::getuid() },
             io: HashMap::new(),
             at: None,
             devices: None,
@@ -205,6 +217,7 @@ impl Sampler {
                 });
             procs.push(ProcRow {
                 pid,
+                ppid: p.stat.ppid,
                 start: p.stat.start,
                 name: procfs::image_name(&p.stat.comm, &cmdline.argv0),
                 uid: p.uid,
@@ -219,6 +232,10 @@ impl Sampler {
                 cmdline: cmdline.line,
                 disk,
                 gpu: None,
+                swap_kb: (self.programs && p.uid == self.uid)
+                    .then(|| procfs::read_swap(root, pid))
+                    .flatten(),
+                gpu_mem: None,
             });
         }
         self.cmdlines.retain(|k, _| ticks.contains_key(k));
@@ -234,6 +251,7 @@ impl Sampler {
             .unwrap_or_default();
         for p in &mut procs {
             p.gpu = devices.proc_gpu.get(&p.pid).copied();
+            p.gpu_mem = devices.proc_gpu_mem.get(&p.pid).copied();
         }
         let scopes = self.slice.as_deref().map(scopes::read).unwrap_or_default();
         let windows = self.windows();
@@ -426,7 +444,7 @@ mod tests {
         let fdinfo = |ns: u64| {
             format!(
                 "drm-driver:\ti915\ndrm-client-id:\t4\ndrm-pdev:\t0000:00:02.0\n\
-                 drm-engine-render:\t{ns} ns\n"
+                 drm-engine-render:\t{ns} ns\ndrm-resident-system0:\t64 KiB\n"
             )
         };
         std::fs::write(proc.join("10/fdinfo/3"), fdinfo(0)).unwrap();
@@ -440,6 +458,9 @@ mod tests {
         std::fs::write(proc.join("10/fdinfo/3"), fdinfo(500_000_000)).unwrap();
         let hidden = s.sample_at(t0 + std::time::Duration::from_secs(1));
         assert_eq!(gpu(&hidden, 10), None, "the column is hidden");
+        let mem =
+            |snap: &Snapshot, pid: i32| snap.procs.iter().find(|p| p.pid == pid).unwrap().gpu_mem;
+        assert_eq!(mem(&hidden, 10), None, "nor is its memory read");
         s.devices.as_mut().unwrap().proc_gpu = true;
         s.sample_at(t0 + std::time::Duration::from_secs(2));
         std::fs::write(proc.join("10/fdinfo/3"), fdinfo(750_000_000)).unwrap();
@@ -450,6 +471,26 @@ mod tests {
             "a quarter second busy in a second"
         );
         assert_eq!(gpu(&next, 11), None, "no DRM client");
+        assert_eq!((mem(&next, 10), mem(&next, 11)), (Some(64 * 1024), None));
+    }
+
+    #[test]
+    fn swap_is_read_only_for_applications_and_the_users_own_processes() {
+        let root = tempfile::tempdir().unwrap();
+        let r = root.path();
+        write(
+            r,
+            "cpu 0 0 0 1000 0 0 0 0\n",
+            &[(10, stat(10, "editor", 1, 5))],
+        );
+        std::fs::write(r.join("10/status"), "Name:\teditor\nVmSwap:\t  2048 kB\n").unwrap();
+        let mut s = Sampler::new(r, None, HashMap::new());
+        let swap = |s: &mut Sampler| s.sample().procs[0].swap_kb;
+        assert_eq!(swap(&mut s), None, "Applications is not shown");
+        s.programs = true;
+        assert_eq!(swap(&mut s), Some(2048));
+        s.uid += 1;
+        assert_eq!(swap(&mut s), None, "another user's process is not listed");
     }
 
     #[test]
