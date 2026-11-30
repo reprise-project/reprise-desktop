@@ -28,6 +28,8 @@ pub const CALL: Duration = Duration::from_secs(5);
 /// How long the blocking [`Secrets::lookup`] and [`Secrets::store`] wait on the keyring's
 /// prompt: time to type a keyring password, after which a prompt nobody answers frees the thread.
 pub const PROMPT_WAIT: Duration = Duration::from_secs(120);
+/// How often [`Secrets::appears`] searches again.
+pub const APPEAR_POLL: Duration = Duration::from_millis(100);
 
 /// The compositor view that gives each keyring prompt the keyboard, and the turn its prompts take
 /// one at a time, as gnome-keyring shows them, so the window a grant focuses is that prompt's.
@@ -380,6 +382,37 @@ impl Secrets {
         Ok(OwnedObjectPath::try_from(result).ok())
     }
 
+    /// Whether an unlocked item with every one of `attributes`, whose `Modified` is at or after
+    /// `since` (Unix seconds), turns up within `wait`, searched every [`APPEAR_POLL`]: a store
+    /// another process makes, such as a secret agent's SaveSecrets, lands after the call that
+    /// caused it returns. An older or locked item is one that store didn't write.
+    pub async fn appears(
+        &self,
+        attributes: &HashMap<&str, &str>,
+        since: u64,
+        wait: Duration,
+    ) -> bool {
+        let end = std::time::Instant::now() + wait;
+        loop {
+            match self.paths(attributes).await {
+                Ok((unlocked, _)) => {
+                    for item in &unlocked {
+                        match self.modified(item).await {
+                            Ok(at) if at >= since => return true,
+                            Ok(_) => {}
+                            Err(e) => log::info!("no Modified of {} ({e})", item.as_str()),
+                        }
+                    }
+                }
+                Err(e) => log::info!("no search of the keyring ({e})"),
+            }
+            if std::time::Instant::now() >= end {
+                return false;
+            }
+            async_io::Timer::after(APPEAR_POLL).await;
+        }
+    }
+
     async fn paths(
         &self,
         attributes: &HashMap<&str, &str>,
@@ -388,6 +421,20 @@ impl Secrets {
             .call(PATH, SERVICE, "SearchItems", &(attributes,))
             .await?;
         Ok(reply.body().deserialize()?)
+    }
+
+    async fn modified(&self, item: &OwnedObjectPath) -> Result<u64, Error> {
+        let body = (ITEM, "Modified");
+        let reply = self
+            .call(
+                item.as_str(),
+                "org.freedesktop.DBus.Properties",
+                "Get",
+                &body,
+            )
+            .await?;
+        let at: OwnedVariant = reply.body().deserialize()?;
+        Ok(u64::try_from(at)?)
     }
 
     async fn attributes(&self, item: &OwnedObjectPath) -> Result<HashMap<String, String>, Error> {
@@ -645,6 +692,93 @@ mod tests {
         #[zbus(property)]
         fn locked(&self) -> bool {
             self.0
+        }
+    }
+
+    const FOUND: &str = "/org/freedesktop/secrets/collection/login/1";
+
+    /// A service whose search finds [`FOUND`] from its `from`th call on (never with `None`),
+    /// `locked` or not.
+    struct Search {
+        calls: std::sync::atomic::AtomicU32,
+        from: Option<u32>,
+        locked: bool,
+    }
+
+    #[zbus::interface(name = "org.freedesktop.Secret.Service")]
+    impl Search {
+        fn search_items(
+            &self,
+            _attributes: HashMap<String, String>,
+        ) -> (Vec<OwnedObjectPath>, Vec<OwnedObjectPath>) {
+            let n = self.calls.fetch_add(1, Ordering::Relaxed) + 1;
+            let found = self.from.is_some_and(|from| n >= from);
+            let item = found.then(|| OwnedObjectPath::try_from(FOUND).unwrap());
+            match self.locked {
+                true => (Vec::new(), item.into_iter().collect()),
+                false => (item.into_iter().collect(), Vec::new()),
+            }
+        }
+    }
+
+    struct Stamped(u64);
+
+    #[zbus::interface(name = "org.freedesktop.Secret.Item")]
+    impl Stamped {
+        #[zbus(property)]
+        fn modified(&self) -> u64 {
+            self.0
+        }
+    }
+
+    #[test]
+    fn only_an_unlocked_item_written_since_the_call_appears() {
+        const SINCE: u64 = 1_800_000_000;
+        let cases = [
+            (Some(1), false, SINCE, true, "stored at once"),
+            (
+                Some(4),
+                false,
+                SINCE + 1,
+                true,
+                "stored after three searches",
+            ),
+            (None, false, SINCE, false, "never stored"),
+            (Some(1), true, SINCE, false, "a locked item"),
+            (
+                Some(1),
+                false,
+                SINCE - 60,
+                false,
+                "an item older than the call",
+            ),
+        ];
+        for (from, locked, modified, want, what) in cases {
+            let Some(bus) = crate::testbus::bus_with_no_services() else {
+                return;
+            };
+            let connect = |a: &str| crate::wait(crate::testbus::connect(a));
+            let service = connect(&bus.1);
+            let search = Search {
+                calls: std::sync::atomic::AtomicU32::new(0),
+                from,
+                locked,
+            };
+            crate::wait(crate::testbus::serve(&service, PATH, search));
+            crate::wait(crate::testbus::serve(&service, FOUND, Stamped(modified)));
+            crate::wait(service.request_name(NAME)).unwrap();
+            let secrets = Secrets {
+                conn: connect(&bus.1),
+                session: OwnedObjectPath::try_from("/").unwrap(),
+                arm: None,
+            };
+            let attributes = HashMap::from([("connection-uuid", "u-1")]);
+            let wait = Duration::from_millis(600);
+            assert_eq!(
+                crate::wait(secrets.appears(&attributes, SINCE, wait)),
+                want,
+                "{what}"
+            );
         }
     }
 

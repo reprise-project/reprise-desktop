@@ -5,7 +5,7 @@ use super::follow::{Joining, follow};
 use super::snapshot::{get_all, object, saved};
 use super::wifi::{
     ap_key_mgmt, connection_for, connections_for, login_name, new_flags, new_owner, new_uuid,
-    psk_flags, rekey, uuid_of, wifi_settings, with_props,
+    psk_flags, rekey, retyped_flags, uuid_of, wifi_settings, with_props,
 };
 use super::*;
 use reprisekit::tr;
@@ -156,14 +156,25 @@ pub(super) async fn join_wifi(conn: &Connection, cmd: &Cmd) -> Result<(String, b
         }
         ConnectPlan::Rekey { conn_path, key } => {
             let offered = ap_key_mgmt(conn, ap).await;
-            let (uuid, held) = rekey(conn, &conn_path, key, offered, *unsaved).await?;
+            let keyring = !*unsaved && agent_keeps().await;
+            // The agent's store after the update may show the keyring's prompt for an expected
+            // connection only.
+            if keyring && let Ok(s) = settings_of(conn, &conn_path).await {
+                expect(&uuid_of(&s), Asked::Nothing).await?;
+            }
+            let since = now();
+            let (uuid, held, moved) =
+                rekey(conn, &conn_path, key, offered, *unsaved, keyring).await?;
+            if moved {
+                keyring_or_keyfile(conn, &conn_path, &uuid, key.secret_slot(), since).await?;
+            }
             let asked = match key {
                 _ if !held => Asked::Nothing,
                 Key::Enterprise(_) => Asked::Password,
                 _ => Asked::Key,
             };
             expect(&uuid, asked).await?;
-            Ok((activate(conn, &conn_path, device, ap).await?, held))
+            Ok((activate(conn, &conn_path, device, ap).await?, held || moved))
         }
         ConnectPlan::Add { key } => {
             let Some(owner) = login_name(conn).await else {
@@ -244,6 +255,13 @@ async fn keyring_unlocked() -> bool {
             false
         }
     }
+}
+
+/// Whether a secret written AGENT_OWNED lands in the keyring: this session's agent runs and the
+/// keyring is unlocked. NetworkManager doesn't tell `Update` whether the agent stored it.
+async fn agent_keeps() -> bool {
+    let session = reprisebus::netagent::session(repriseapp::compositor_pid().ok());
+    reprisebus::netagent::running(&session).await && keyring_unlocked().await
 }
 
 /// Tells this session's reprise-netagent the user is about to activate the connection `uuid`, so
@@ -358,26 +376,27 @@ async fn save_wifi_once(conn: &Connection, cmd: &Cmd) -> Result<Option<String>, 
     };
     let kept = psk_flags(&current);
     let typed = *remember && key.is_some();
-    let mut flags = match kept {
-        f if typed && f & crate::rules::NOT_SAVED != 0 => new_flags(false, mine),
-        f => f,
+    let mut flags = match typed {
+        true => retyped_flags(kept, mine),
+        false => kept,
     };
     let agent = || async {
         let session = reprisebus::netagent::session(repriseapp::compositor_pid().ok());
         reprisebus::netagent::running(&session).await
     };
     let mut note = None;
-    if typed && flags == crate::rules::AGENT_OWNED && !(agent().await && keyring_unlocked().await) {
+    if typed && flags == crate::rules::AGENT_OWNED && !agent_keeps().await {
         if !mine {
             return Err(Write::Failed(tr!("nm-key-not-kept").into()));
         }
         flags = 0;
-        note = Some(tr!("nm-key-in-keyfile"));
+        note = (kept != 0).then(|| tr!("nm-key-in-keyfile"));
     }
     if !*remember && kept == crate::rules::AGENT_OWNED && !agent().await {
         return Err(Write::Failed(tr!("nm-key-not-forgotten").into()));
     }
     log::info!("Properties write the key at flags {flags}");
+    let uuid = uuid_of(&current);
     let offered = match key {
         Some(Key::Sae(_)) => "sae",
         _ => "wpa-psk",
@@ -390,7 +409,14 @@ async fn save_wifi_once(conn: &Connection, cmd: &Cmd) -> Result<Option<String>, 
         offered,
         flags,
     );
+    let since = now();
     update_at(conn, conn_path, settings, version).await?;
+    let moved = typed && flags == crate::rules::AGENT_OWNED && kept != crate::rules::AGENT_OWNED;
+    if let Some(key) = key.as_ref().filter(|_| moved)
+        && !keyring_or_keyfile(conn, conn_path, &uuid, key.secret_slot(), since).await?
+    {
+        note = Some(tr!("nm-key-in-keyfile"));
+    }
     Ok(note)
 }
 
@@ -478,12 +504,20 @@ async fn vpn_secrets(
         .unwrap_or_default())
 }
 
+/// Where a hotspot's passphrase `psk` is kept.
+fn hotspot_slot(psk: &str) -> (&'static str, &'static str, &str) {
+    ("802-11-wireless-security", "psk", psk)
+}
+
+/// A hotspot profile sharing this computer's connection on `ssid`, its passphrase `psk` at
+/// `flags` (0 in the profile, AGENT_OWNED for the keyring), `owner`'s own when given.
 pub(super) fn hotspot_settings(
     ssid: &str,
     psk: &str,
     wpa3: bool,
     band: Band,
     owner: Option<&str>,
+    flags: u32,
 ) -> crate::wg::Settings {
     let mut connection: HashMap<String, Variant<'static>> = HashMap::from([
         ("id".to_string(), Variant::from("Hotspot")),
@@ -521,7 +555,7 @@ pub(super) fn hotspot_settings(
         ),
         ("group".to_string(), Variant::from(vec!["ccmp".to_string()])),
         ("psk".to_string(), Variant::from(psk.to_string())),
-        ("psk-flags".to_string(), Variant::from(0u32)),
+        ("psk-flags".to_string(), Variant::from(flags)),
     ]);
     HashMap::from([
         ("connection".to_string(), connection),
@@ -619,6 +653,80 @@ async fn own(
         Variant::from(vec![format!("user:{owner}")]),
     );
     update(conn, path, fresh).await
+}
+
+/// The wall clock in Unix seconds, the unit of a keyring item's `Modified`.
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// How long the agent's SaveSecrets may take to land in the keyring after an update.
+const KEPT_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Whether the keyring holds the item for `uuid`'s secret `setting`/`key`, written at or after
+/// `since`, once NetworkManager handed it to the agent: it doesn't tell whether the agent stored
+/// it, and an older item may hold a key the profile no longer has.
+async fn kept_by_agent(uuid: &str, setting: &str, key: &str, since: u64) -> bool {
+    let Ok(session) = reprisebus::session() else {
+        return false;
+    };
+    let Ok(secrets) = reprisebus::secrets::Secrets::connect(session).await else {
+        return false;
+    };
+    let attributes = HashMap::from([
+        ("connection-uuid", uuid),
+        ("setting-name", setting),
+        ("setting-key", key),
+    ]);
+    let kept = secrets.appears(&attributes, since, KEPT_WAIT).await;
+    secrets.close().await;
+    kept
+}
+
+/// Puts `value` back into the profile at `path` at flags 0, for a secret written AGENT_OWNED
+/// that the agent did not keep, so it isn't left with no copy but NetworkManager's memory. Tried
+/// twice, as the write before it just went through.
+async fn into_keyfile(
+    conn: &Connection,
+    path: &str,
+    (setting, key, value): (&str, &str, &str),
+) -> Result<(), Failure> {
+    log::warn!("{setting}/{key} isn't in the keyring; it goes back to the profile");
+    let write = || async {
+        let mut fresh = owned_to_values(settings_of(conn, path).await?);
+        let group = fresh.entry(setting.into()).or_default();
+        group.insert(key.into(), Variant::from(value.to_string()));
+        group.insert(format!("{key}-flags"), Variant::from(0u32));
+        update(conn, path, fresh).await
+    };
+    if let Err(e) = write().await {
+        log::info!("{setting}/{key} of {path} isn't back in the profile ({e:?}); again");
+        return write().await.inspect_err(|e| {
+            log::error!(
+                "{path} keeps {setting}/{key} at flags 1 with no keyring item: \
+                 the key is only in NetworkManager's memory ({e:?})"
+            );
+        });
+    }
+    Ok(())
+}
+
+/// Checks that a secret written AGENT_OWNED for the profile `uuid` at `path`, by a write begun at
+/// `since` ([`now`]), reached the keyring, and puts it back into the profile when it didn't.
+/// True when it is kept in the keyring.
+async fn keyring_or_keyfile(
+    conn: &Connection,
+    path: &str,
+    uuid: &str,
+    slot: (&str, &str, &str),
+    since: u64,
+) -> Result<bool, Failure> {
+    if kept_by_agent(uuid, slot.0, slot.1, since).await {
+        return Ok(true);
+    }
+    into_keyfile(conn, path, slot).await.map(|()| false)
 }
 
 async fn add_connection(conn: &Connection, settings: crate::wg::Settings) -> Result<(), Failure> {
@@ -783,21 +891,39 @@ pub(super) async fn act(conn: &Connection, cmd: &Cmd) -> Result<(), Failure> {
             match existing {
                 Some(path) => {
                     let current = settings_of(conn, &path).await?;
-                    let fresh = hotspot_settings(ssid, psk, *wpa3, *band, None);
+                    let mine = match login_name(conn).await {
+                        Some(me) => crate::nm::owned(&current, &me),
+                        None => false,
+                    };
+                    let flags = new_flags(false, mine && agent_keeps().await);
+                    let uuid = uuid_of(&current);
+                    let fresh = hotspot_settings(ssid, psk, *wpa3, *band, None, flags);
+                    let since = now();
                     update(conn, &path, merge_groups(current, fresh)).await?;
+                    if flags == crate::rules::AGENT_OWNED {
+                        keyring_or_keyfile(conn, &path, &uuid, hotspot_slot(psk), since).await?;
+                    }
                     activate(conn, &path, device, "/").await.map(|_| ())
                 }
                 None => {
                     let owner = new_owner(conn).await?;
-                    let fresh = hotspot_settings(ssid, psk, *wpa3, *band, Some(&owner));
+                    let flags = new_flags(false, agent_keeps().await);
+                    let fresh = hotspot_settings(ssid, psk, *wpa3, *band, Some(&owner), flags);
                     let manager = proxy(conn, MANAGER_PATH, NAME).await?;
-                    call_auth::<_, (zbus::OwnedObjectPath, zbus::OwnedObjectPath)>(
+                    let since = now();
+                    let (path, _) = call_auth::<_, (zbus::OwnedObjectPath, zbus::OwnedObjectPath)>(
                         &manager,
                         "AddAndActivateConnection",
                         &(fresh, opath(device)?, opath("/")?),
                     )
-                    .await
-                    .map(|_| ())
+                    .await?
+                    .ok_or_else(|| Failure::from(tr!("nm-no-active-connection")))?;
+                    if flags == crate::rules::AGENT_OWNED {
+                        let uuid = uuid_of(&settings_of(conn, path.as_str()).await?);
+                        let slot = hotspot_slot(psk);
+                        keyring_or_keyfile(conn, path.as_str(), &uuid, slot, since).await?;
+                    }
+                    Ok(())
                 }
             }
         }
