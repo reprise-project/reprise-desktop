@@ -49,12 +49,13 @@ pub type Offers = Arc<[Offer]>;
 #[derive(Clone, Debug)]
 pub enum Owner {
     Reprise(Offers),
-    X11(XwmId),
+    /// An X11 claim, as the seat offered it (`xwayland::claims`).
+    X11(XwmId, crate::xwayland::Offered),
 }
 
 impl Owner {
     pub fn is_x11(&self, xwm: XwmId) -> bool {
-        matches!(self, Owner::X11(id) if *id == xwm)
+        matches!(self, Owner::X11(id, _) if *id == xwm)
     }
 }
 
@@ -68,6 +69,8 @@ pub struct Clip {
     /// Whether a sandboxed client set the clipboard, or the recorded entry Reprise offers again.
     pub(crate) sandboxed: bool,
     paste: Option<Paste>,
+    /// Counts clipboard changes, so a paste read in steps reads all from one selection.
+    changes: u64,
     dirty: bool,
     #[cfg(test)]
     relayouts: usize,
@@ -83,6 +86,7 @@ impl Clip {
             offered: Vec::new(),
             sandboxed: false,
             paste: None,
+            changes: 0,
             dirty: false,
             #[cfg(test)]
             relayouts: 0,
@@ -124,7 +128,7 @@ enum Files {
 
 /// `x11_app` is the focused X11 window's Flatpak app (`Some(Ok(None))` for a host window, an
 /// error when its X client has no pid), `None` when no X11 window has focus; then
-/// `wayland_focus` answers for the keyboard focus's client. An X11 owner not told apart counts
+/// `wayland_focus` answers for the keyboard focus's client. An X11 window not told apart counts
 /// as sandboxed, as an X11 drag does.
 fn owner_sandboxed(
     x11_app: Option<Result<Option<String>, ()>>,
@@ -260,7 +264,7 @@ impl SelectionHandler for State {
                     reprisefs::pipe::write_detached(fd, bytes.clone());
                 }
             }
-            Owner::X11(_) => self.x11_selection_to_wayland(ty, mime_type, fd),
+            Owner::X11(_, from) => self.x11_selection_to_wayland(ty, *from, mime_type, fd),
         }
     }
 }
@@ -312,6 +316,7 @@ impl State {
     /// `new_selection` before the seat holds the new source, so the relayout and
     /// the history record wait for the next idle pass, once for every change before it.
     pub(crate) fn clipboard_changed(&mut self) {
+        self.clip.changes += 1;
         self.abandon_history_read();
         if std::mem::replace(&mut self.clip.dirty, true) {
             return;
@@ -337,8 +342,9 @@ impl State {
         }
     }
 
-    /// Whether the focused window's program runs sandboxed: the owner of an X11 selection, or
-    /// of a Wayland source whose client is gone.
+    /// Whether the focused window's program runs sandboxed: the focus rule for an X11 selection
+    /// (a file list's mark also waits for a census, `xwayland::claims`), and the owner of a
+    /// Wayland source whose client is gone.
     pub(crate) fn clip_owner_sandboxed(&self) -> bool {
         owner_sandboxed(self.focused_x11_app(), || {
             // Smithay takes a data device selection only from the client holding the keyboard.
@@ -433,9 +439,17 @@ impl State {
                 return;
             }
         };
-        let sandboxed = self.clip.sandboxed;
+        let (sandboxed, changes) = (self.clip.sandboxed, self.clip.changes);
         let read_files = move |state: &mut State, kde_cut: bool| {
+            if state.clip.changes != changes {
+                log::debug!("paste: the clipboard changed while its files were read");
+                return;
+            }
             state.clip_read(source.files, move |state, buf| {
+                if state.clip.changes != changes {
+                    log::debug!("paste: the clipboard changed while its files were read");
+                    return;
+                }
                 let mut clip = fileclip::decode(source.files, buf.bytes());
                 clip.cut |= kde_cut;
                 if sandboxed && !fileclip::sandboxed_list_taken(&clip) {
@@ -485,13 +499,16 @@ impl State {
     pub fn own_offers(&self) -> Option<Offers> {
         current_data_device_selection_userdata(&self.seat).and_then(|o| match &*o {
             Owner::Reprise(offers) => Some(offers.clone()),
-            Owner::X11(_) => None,
+            Owner::X11(..) => None,
         })
     }
 
-    fn x11_clipboard(&self) -> bool {
-        current_data_device_selection_userdata(&self.seat)
-            .is_some_and(|o| matches!(*o, Owner::X11(_)))
+    /// The X11 claim the clipboard offers, if an X11 client holds it.
+    fn x11_clipboard(&self) -> Option<crate::xwayland::Offered> {
+        current_data_device_selection_userdata(&self.seat).and_then(|o| match &*o {
+            Owner::X11(_, from) => Some(*from),
+            Owner::Reprise(_) => None,
+        })
     }
 
     pub fn clip_paste(&mut self, target: PasteTarget) {
@@ -587,8 +604,8 @@ impl State {
         mime: &str,
         fd: std::os::fd::OwnedFd,
     ) -> Result<(), String> {
-        if self.x11_clipboard() {
-            self.x11_selection_to_wayland(SelectionTarget::Clipboard, mime.into(), fd);
+        if let Some(from) = self.x11_clipboard() {
+            self.x11_selection_to_wayland(SelectionTarget::Clipboard, from, mime.into(), fd);
             Ok(())
         } else {
             request_data_device_client_selection(&self.seat, mime.into(), fd)
@@ -903,7 +920,7 @@ mod tests {
     }
 
     #[test]
-    fn an_x11_selection_is_sandboxed_by_its_windows_app_whatever_the_wayland_focus() {
+    fn a_gone_source_is_sandboxed_by_the_focused_x11_windows_app_whatever_the_wayland_focus() {
         let flatpak = Some(Ok(Some("org.example.App".to_string())));
         assert!(
             owner_sandboxed(flatpak.clone(), || false),
@@ -917,7 +934,7 @@ mod tests {
     }
 
     #[test]
-    fn an_x11_selection_whose_window_has_no_pid_counts_as_sandboxed() {
+    fn a_gone_source_under_an_x11_window_with_no_pid_counts_as_sandboxed() {
         assert!(owner_sandboxed(Some(Err(())), || false));
     }
 

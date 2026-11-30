@@ -136,7 +136,7 @@ impl Host {
     }
 
     /// Read the clipboard's files for `win`: a cut marked in [`reprisefs::fileclip::KDE_CUT`]
-    /// first, then the files.
+    /// first, then the files, both through the offer the mark was read from.
     pub(crate) fn paste_files(&mut self, win: WinId) {
         use reprisefs::fileclip;
         let Some(offer) = self.selection_offer() else {
@@ -147,7 +147,7 @@ impl Host {
         };
         let sandboxed = offer.with_mime_types(reprisefs::dropdata::sandboxed);
         if !source.kde_cut {
-            return self.paste_files_as(win, None, source.files, false, sandboxed);
+            return self.paste_files_as(win, &offer, None, source.files, false, sandboxed);
         }
         let Ok(read_pipe) = offer.receive(fileclip::KDE_CUT.to_string()) else {
             return;
@@ -160,7 +160,8 @@ impl Host {
             PASTE_TIMEOUT,
             move |host: &mut Host, buf| {
                 let cut = buf.is_some_and(|b| fileclip::is_cut_marker(b.bytes()));
-                host.paste_files_as(win, Some((id, asked)), source.files, cut, sandboxed);
+                let out = Some((id, asked));
+                host.paste_files_as(win, &offer, out, source.files, cut, sandboxed);
             },
         );
         if !reading {
@@ -173,12 +174,13 @@ impl Host {
     fn paste_files_as(
         &mut self,
         win: WinId,
+        offer: &SelectionOffer,
         out: Option<(PasteId, Instant)>,
         mime: &'static str,
         kde_cut: bool,
         sandboxed: bool,
     ) {
-        let pipe = (self.selection_offer()).and_then(|o| o.receive(mime.to_string()).ok());
+        let pipe = offer.receive(mime.to_string()).ok();
         let Some(pipe) = pipe else {
             if let Some((id, _)) = out {
                 self.paste_landed(id, None);

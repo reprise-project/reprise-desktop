@@ -38,6 +38,27 @@ pub const GNOME_FILES: &str = "x-special/gnome-copied-files";
 pub const TEXT_UTF8: &str = "text/plain;charset=utf-8";
 pub const FILE_MIMES: [&str; 3] = [URI_LIST, GNOME_FILES, TEXT_UTF8];
 
+/// The types a target reads files or links from, never text, and the marker that says whether
+/// it moves them: what [`SANDBOXED`] holds to the sandbox rules.
+pub const FILE_TYPES: [&str; 6] = [
+    URI_LIST,
+    GNOME_FILES,
+    MOZ_URL,
+    FILE_TRANSFER,
+    STAGED,
+    crate::fileclip::KDE_CUT,
+];
+
+/// Whether `mime` is one of the [`FILE_TYPES`].
+pub fn is_file_type(mime: &str) -> bool {
+    FILE_TYPES.contains(&mime)
+}
+
+/// Whether an offer of `offered` carries files, links or the cut marker ([`FILE_TYPES`]).
+pub fn names_files<S: AsRef<str>>(offered: &[S]) -> bool {
+    offered.iter().any(|m| is_file_type(m.as_ref()))
+}
+
 /// The schemes a dropped link may have: the rest (`javascript:`,
 /// `about:`, a program's own scheme) makes no link file.
 const LINK_SCHEMES: [&str; 3] = ["http", "https", "ftp"];

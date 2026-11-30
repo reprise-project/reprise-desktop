@@ -1,11 +1,16 @@
 //! A second X11 connection beside Smithay's window manager, on its own thread so a round trip never holds up the event loop. It moves the X input focus, reads `_NET_WM_ICON`, hears X11 programs' bells (XKB `BellNotify`, on a second thread), and counts X11 programs (X-Resource) as top-level windows go, saying so once none has been connected for [`IDLE_GRACE`], which stops the server. Xwayland's `-terminate` never fires, since this connection and the window manager's keep it up.
+//!
+//! A third connection, on a thread of its own, takes the census an X11 file copy or drag may lose its sandbox mark by (`census`), so no queue of icon reads stands before it.
 
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use reprisekit::icon::{IconSource, MAX_CLIENT_ICON, closer_to_target, premultiply};
 use smithay::input::dnd::DndAction;
 use smithay::reexports::calloop::channel::Sender;
+
+use super::census::{self, Census};
 use x11rb::{
     CURRENT_TIME, NONE,
     connection::{Connection, RequestConnection},
@@ -52,6 +57,8 @@ pub enum Back {
     /// An X11 program rang the bell from the window at the top of this X window's tree (a child
     /// of the root), or from none (a core `Bell`).
     Bell(Option<u32>),
+    /// A census's verdict, whether the copy or drag it was asked for may go unmarked.
+    Census(bool, super::Asked),
 }
 
 pub const IDLE_GRACE: Duration = Duration::from_secs(10);
@@ -74,30 +81,71 @@ const MAX_ICON_LEN: u32 = 1 << 21;
 
 pub struct Helper {
     tx: mpsc::Sender<Req>,
+    census: Census<super::Asked>,
 }
 
 impl Helper {
     pub fn spawn(display: u32, cookie: [u8; 16], back: Sender<Back>) -> std::io::Result<Helper> {
         let (tx, rx) = mpsc::channel();
         let recount = tx.clone();
+        // The census connection's resource base, which the program count leaves out.
+        let census_base = Arc::new(AtomicU32::new(0));
+        let census = {
+            let (base, back) = (census_base.clone(), back.clone());
+            Census::spawn(
+                census::Limits::DEFAULT,
+                move || census::Xserver::connect(display, cookie, &base),
+                |pid| {
+                    let proc = std::path::Path::new("/proc");
+                    crate::sandbox::x11_client(pid, std::process::id(), proc)
+                },
+                move |clears, asked| {
+                    // A closed channel means the server went; dropping `asked` leaves the mark.
+                    let _ = back.send(Back::Census(clears, asked));
+                },
+            )?
+        };
         std::thread::Builder::new()
             .name("x11-helper".into())
             .spawn(move || {
-                if let Err(e) = run(display, cookie, (&rx, recount), &back) {
+                if let Err(e) = run(display, cookie, (&rx, recount), &back, &census_base) {
                     log::warn!("X11 focus connection: {e}");
                 }
             })?;
-        Ok(Helper { tx })
+        Ok(Helper { tx, census })
     }
 
     pub fn send(&self, req: Req) {
         // A closed channel means the thread is gone; it logged why.
         let _ = self.tx.send(req);
     }
+
+    pub fn census(&self) -> &Census<super::Asked> {
+        &self.census
+    }
+}
+
+/// The pid X-Resource records for the client that created `window`.
+pub(super) fn client_pid(conn: &RustConnection, window: u32) -> Option<u32> {
+    let spec = res::ClientIdSpec {
+        client: window,
+        mask: res::ClientIdMask::LOCAL_CLIENT_PID,
+    };
+    let reply = conn.res_query_client_ids(&[spec]).ok()?.reply().ok()?;
+    local_pid(reply.ids.iter())
+}
+
+pub(super) fn local_pid<'a>(mut ids: impl Iterator<Item = &'a res::ClientIdValue>) -> Option<u32> {
+    ids.find(|id| id.spec.mask.contains(res::ClientIdMask::LOCAL_CLIENT_PID))
+        .and_then(|id| id.value.first().copied())
+        .filter(|&pid| pid != 0)
 }
 
 /// The compositor's environment has no `XAUTHORITY`, so the cookie is handed over here.
-fn connect(display: u32, cookie: [u8; 16]) -> Result<RustConnection, Box<dyn std::error::Error>> {
+pub(super) fn connect(
+    display: u32,
+    cookie: [u8; 16],
+) -> Result<RustConnection, Box<dyn std::error::Error>> {
     let socket = std::os::unix::net::UnixStream::connect(format!("/tmp/.X11-unix/X{display}"))?;
     let (stream, _) = DefaultStream::from_unix_stream(socket)?;
     Ok(RustConnection::connect_to_stream_with_auth_info(
@@ -113,6 +161,7 @@ fn run(
     cookie: [u8; 16],
     (rx, recount): (&mpsc::Receiver<Req>, mpsc::Sender<Req>),
     back: &Sender<Back>,
+    census_base: &AtomicU32,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let conn = Arc::new(connect(display, cookie)?);
     let root = conn.setup().roots[0].root;
@@ -201,7 +250,11 @@ fn run(
             counted = Instant::now();
             let clients = conn.res_query_clients()?.reply()?.clients;
             let clients = clients.iter().map(|c| (c.resource_base, c.resource_mask));
-            let n = programs(clients, conn.setup().resource_id_base, wm_window);
+            let own = [
+                conn.setup().resource_id_base,
+                census_base.load(Ordering::Relaxed),
+            ];
+            let n = programs(clients, &own, wm_window);
             every = if n == 0 {
                 COUNT_EVERY
             } else {
@@ -291,15 +344,7 @@ fn run(
                 log::info!("x11 window {window:#x}: no X-Resource to confirm pid {pid}; kept");
             }
             Req::KillOwner { window, pid } => {
-                let spec = res::ClientIdSpec {
-                    client: window,
-                    mask: res::ClientIdMask::LOCAL_CLIENT_PID,
-                };
-                let owner = conn
-                    .res_query_client_ids(&[spec])?
-                    .reply()
-                    .ok()
-                    .and_then(|r| r.ids.iter().find_map(|id| id.value.first().copied()));
+                let owner = client_pid(&conn, window);
                 if owner == Some(pid) {
                     log::info!("x11 window {window:#x}: disconnecting its client, pid {pid}");
                     conn.kill_client(window)?;
@@ -419,10 +464,14 @@ fn top_of(conn: &RustConnection, root: u32, window: u32) -> u32 {
 }
 
 /// The X11 programs among the server's clients, as X-Resource lists them: all but the server (base 0), this connection (`own`) and the window manager's, which owns `wm_window`.
-fn programs(clients: impl Iterator<Item = (u32, u32)>, own: u32, wm_window: Option<u32>) -> usize {
+fn programs(
+    clients: impl Iterator<Item = (u32, u32)>,
+    own: &[u32],
+    wm_window: Option<u32>,
+) -> usize {
     clients
         .filter(|&(base, mask)| {
-            base != 0 && base != own && wm_window.is_none_or(|w| w & !mask != base)
+            base != 0 && !own.contains(&base) && wm_window.is_none_or(|w| w & !mask != base)
         })
         .count()
 }
@@ -500,14 +549,16 @@ mod tests {
         let mask = 0x001f_ffff;
         let server = (0, mask);
         let own = (0x0040_0000, mask);
+        let census = (0x0080_0000, mask);
         let wm = (0x0020_0000, mask);
         let xterm = (0x0060_0000, mask);
         let wm_window = Some(0x0020_0001);
-        let n = |c: &[(u32, u32)]| programs(c.iter().copied(), own.0, wm_window);
-        assert_eq!(n(&[server, own, wm]), 0);
-        assert_eq!(n(&[server, own, wm, xterm]), 1);
+        let ours = [own.0, census.0];
+        let n = |c: &[(u32, u32)]| programs(c.iter().copied(), &ours, wm_window);
+        assert_eq!(n(&[server, own, census, wm]), 0);
+        assert_eq!(n(&[server, own, census, wm, xterm]), 1);
         assert_eq!(
-            programs([server, own, wm].into_iter(), own.0, None),
+            programs([server, own, wm].into_iter(), &ours, None),
             1,
             "with no check window, the window manager counts and the server stays up"
         );

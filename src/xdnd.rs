@@ -9,7 +9,7 @@
 //! When that grab first offers the drag to a target, Reprise takes it up
 //! ([`State::x11_drag_started`]) and routes motion, cursor, keys and drops
 //! as for any other drag (`dnd`). Its source is wrapped like a client's
-//! ([`Origin::X11`]). Over Reprise's drawing the focus is
+//! ([`crate::dnd::Origin::X11`]). Over Reprise's drawing the focus is
 //! [`PointerFocus::Reprise`], whose offer holds when Reprise takes the drop.
 //! An X11 drag over its own program's windows stays that program's.
 
@@ -33,14 +33,15 @@ use smithay::{
         },
     },
     reexports::wayland_server::{DisplayHandle, Resource, protocol::wl_surface::WlSurface},
-    utils::{IsAlive, Logical, Point, Serial},
+    utils::{IsAlive, Logical, Point, SERIAL_COUNTER, Serial},
     wayland::{seat::WaylandFocus, selection::data_device::WlOfferData},
     xwayland::{X11Surface, XWaylandClientData, xwm::XwmOfferData},
 };
 
 use crate::{
     compositor::State,
-    dnd::{DragSource, Origin},
+    dnd::DragSource,
+    xwayland::{Asked, census::Owner::Xdnd},
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -155,7 +156,11 @@ fn from_xwayland(s: &WlSurface) -> bool {
 }
 
 pub enum Offer {
-    Wl(WlOfferData<DragSource>),
+    /// A client's offer, and whether the drag was marked sandboxed as it was made.
+    Wl {
+        data: WlOfferData<DragSource>,
+        marked: bool,
+    },
     X11(X11Offer),
     Reprise(DragSource),
 }
@@ -191,7 +196,7 @@ impl X11Offer {
 impl OfferData for Offer {
     fn disable(&self) {
         match self {
-            Offer::Wl(o) => o.disable(),
+            Offer::Wl { data, .. } => data.disable(),
             Offer::X11(o) => o.lock().disable(),
             Offer::Reprise(_) => {}
         }
@@ -199,7 +204,7 @@ impl OfferData for Offer {
 
     fn drop(&self) {
         match self {
-            Offer::Wl(o) => o.drop(),
+            Offer::Wl { data, .. } => data.drop(),
             Offer::X11(o) => OfferData::drop(&*o.lock()),
             Offer::Reprise(_) => {}
         }
@@ -207,7 +212,7 @@ impl OfferData for Offer {
 
     fn validated(&self) -> bool {
         match self {
-            Offer::Wl(o) => o.validated(),
+            Offer::Wl { data, .. } => data.validated(),
             Offer::X11(o) => o.lock().validated(),
             Offer::Reprise(s) => s.reprise_target(),
         }
@@ -254,7 +259,9 @@ impl DndFocus<State> for PointerFocus {
             Target::X11(x) => DndFocus::enter(&*x, data, dh, source, seat, location, serial)
                 .map(|o| Offer::X11(X11Offer(Arc::new(Mutex::new(o))))),
             Target::Wl(s) => {
-                DndFocus::enter(&s, data, dh, source, seat, location, serial).map(Offer::Wl)
+                let marked = source.sandboxed();
+                DndFocus::enter(&s, data, dh, source, seat, location, serial)
+                    .map(|data| Offer::Wl { data, marked })
             }
             Target::Reprise => Some(Offer::Reprise((*source).clone())),
         }
@@ -281,7 +288,10 @@ impl DndFocus<State> for PointerFocus {
                 data.flush_motion();
                 DndFocus::<State>::motion::<S>(&*x, data, None, seat, location, time)
             }
-            (Target::Wl(s), Some(Offer::Wl(o))) => {
+            (Target::Wl(s), Some(offer @ Offer::Wl { .. })) if data.x11_mark_moved(offer) => {
+                data.reoffer(&s, offer, seat, location);
+            }
+            (Target::Wl(s), Some(Offer::Wl { data: o, .. })) => {
                 // The offer only passes on a change of the source's actions.
                 if data.dnd_actions_changed() {
                     data.flush_motion();
@@ -302,7 +312,9 @@ impl DndFocus<State> for PointerFocus {
                 DndFocus::leave(&*x, data, Some(&mut *o.lock()), seat)
             }
             (Target::X11(x), None) => DndFocus::<State>::leave::<S>(&*x, data, None, seat),
-            (Target::Wl(s), Some(Offer::Wl(o))) => DndFocus::leave(&s, data, Some(o), seat),
+            (Target::Wl(s), Some(Offer::Wl { data: o, .. })) => {
+                DndFocus::leave(&s, data, Some(o), seat)
+            }
             (Target::Wl(s), None) => DndFocus::<State>::leave::<S>(&s, data, None, seat),
             _ => {}
         }
@@ -315,7 +327,9 @@ impl DndFocus<State> for PointerFocus {
                 DndFocus::drop(&*x, data, Some(&mut *o.lock()), seat)
             }
             (Target::X11(x), None) => DndFocus::<State>::drop::<S>(&*x, data, None, seat),
-            (Target::Wl(s), Some(Offer::Wl(o))) => DndFocus::drop(&s, data, Some(o), seat),
+            (Target::Wl(s), Some(Offer::Wl { data: o, .. })) => {
+                DndFocus::drop(&s, data, Some(o), seat)
+            }
             (Target::Wl(s), None) => DndFocus::<State>::drop::<S>(&s, data, None, seat),
             _ => {}
         }
@@ -326,6 +340,37 @@ impl State {
     pub fn x11_window_of(&self, surface: &WlSurface) -> Option<X11Surface> {
         let w = self.window_for_surface(surface)?;
         self.win(w)?.x11().cloned()
+    }
+
+    /// Whether an X11 drag's mark changed since client offer `offer` was made.
+    fn x11_mark_moved(&self, offer: &Offer) -> bool {
+        matches!(offer, Offer::Wl { marked, .. } if self.drag_source().is_some_and(|d| d.sandboxed() != *marked))
+    }
+
+    /// Give `s`'s client a new offer for the drag in place of `offer`, whose types predate a
+    /// change of its mark: a client's offer never changes its types. Runs at the next motion; a
+    /// refused drag's files are never read through the old offer.
+    fn reoffer(
+        &mut self,
+        s: &WlSurface,
+        offer: &mut Offer,
+        seat: &Seat<State>,
+        at: Point<f64, Logical>,
+    ) {
+        let (Offer::Wl { data: old, .. }, Some(source)) = (&mut *offer, self.drag_source()) else {
+            return;
+        };
+        self.flush_motion();
+        DndFocus::leave(s, self, Some(old), seat);
+        old.disable();
+        let (dh, serial, marked) = (
+            self.dh.clone(),
+            SERIAL_COUNTER.next_serial(),
+            source.sandboxed(),
+        );
+        if let Some(new) = DndFocus::enter(s, self, &dh, Arc::new(source), seat, at, &serial) {
+            *offer = Offer::Wl { data: new, marked };
+        }
     }
 
     /// The drag source a target is handed for the grab's `source`: the running
@@ -339,8 +384,13 @@ impl State {
             log::debug!("refusing a drag Reprise does not carry");
             return None;
         }
-        let source: Arc<dyn Source> = source;
-        let sandboxed = crate::dnd::x11_drag_sandboxed(self.focused_x11_app());
-        Some(self.x11_drag_started(DragSource::new(Origin::X11 { source, sandboxed })))
+        let offered = source.metadata().map(|m| m.mime_types).unwrap_or_default();
+        let (mark, census) = self.x11_drag_mark(&offered);
+        let asker = self.xwayland.census().cloned();
+        let drag = DragSource::x11(source, mark, asker.clone());
+        if let (true, Some(asker)) = (census, asker) {
+            asker.ask(Xdnd, Asked::Drag(drag.clone()));
+        }
+        Some(self.x11_drag_started(drag))
     }
 }

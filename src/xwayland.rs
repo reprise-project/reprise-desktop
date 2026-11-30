@@ -3,9 +3,13 @@
 
 mod auth;
 mod bridge;
+pub mod census;
+mod claims;
 mod helper;
 pub mod menus;
 mod sockets;
+
+pub use claims::Offered;
 
 use std::os::fd::OwnedFd;
 use std::process::Stdio;
@@ -89,6 +93,8 @@ pub struct Xwayland {
     /// The mime types of the Wayland clipboard and primary selection, for
     /// a server that starts after they were set.
     selections: [Option<Vec<String>>; 2],
+    /// The sandbox marks of the X11 selections on the seat.
+    claims: claims::Claims,
     /// The X11 menus `menus::dismiss` has pressed for.
     pressed: Vec<X11Window>,
     /// The untyped override-redirect windows that showed while an X client held the pointer
@@ -135,6 +141,7 @@ impl Xwayland {
             started: None,
             early_exits: Vec::new(),
             selections: [None, None],
+            claims: claims::Claims::default(),
             pressed: Vec::new(),
             grabbing: Vec::new(),
         }
@@ -165,6 +172,38 @@ impl Xwayland {
         if let Some(h) = &self.helper {
             h.send(req);
         }
+    }
+
+    pub fn census(&self) -> Option<&census::Census<Asked>> {
+        self.helper.as_ref().map(|h| h.census())
+    }
+}
+
+/// What a census was asked for, carried through it to [`State::x11_census_answered`].
+pub enum Asked {
+    /// Whether X11 claim `id` of `selection` may go on the seat unmarked.
+    Claim { selection: SelectionTarget, id: u64 },
+    /// A Wayland client's read of a file type from claim `id`.
+    Read {
+        selection: SelectionTarget,
+        id: u64,
+        mime: String,
+        fd: OwnedFd,
+    },
+    /// Whether an X11 drag may go on unmarked.
+    Drag(crate::dnd::DragSource),
+    /// A target's read of a file type from an unmarked X11 drag.
+    DragRead {
+        drag: crate::dnd::DragSource,
+        mime: String,
+        fd: OwnedFd,
+    },
+}
+
+fn owner(selection: SelectionTarget) -> census::Owner {
+    match selection {
+        SelectionTarget::Clipboard => census::Owner::Clipboard,
+        SelectionTarget::Primary => census::Owner::Primary,
     }
 }
 
@@ -405,6 +444,9 @@ fn start_helper(state: &mut State, display: u32) -> Option<helper::Helper> {
                 }
             }
             ChannelEvent::Msg(helper::Back::Bell(window)) => state.x11_bell(window),
+            ChannelEvent::Msg(helper::Back::Census(clears, asked)) => {
+                state.x11_census_answered(clears, asked);
+            }
             ChannelEvent::Closed => {}
         });
     if let Err(e) = source {
@@ -529,8 +571,93 @@ impl State {
             .filter(|&w| self.win(w).is_some_and(|w| w.mapped))
     }
 
-    /// The focused window, as the clipboard bridge sees it.
+    /// The mark the X11 drag starting now has (docs/security.md, "X11"), and the census that may
+    /// take it off asked for.
+    pub(crate) fn x11_drag_mark(&self, offered: &[String]) -> (crate::dnd::X11Mark, bool) {
+        use crate::dnd::X11Mark;
+        if crate::dnd::x11_drag_sandboxed(self.focused_x11_app()) {
+            (X11Mark::Held, false)
+        } else if reprisefs::dropdata::names_files(offered) {
+            (X11Mark::Marked, true)
+        } else {
+            (X11Mark::Cleared, false)
+        }
+    }
+
+    /// A census came back with `clears` for `asked`.
+    fn x11_census_answered(&mut self, clears: bool, asked: Asked) {
+        match asked {
+            Asked::Claim { selection, id } => {
+                if let Some(mimes) = self.xwayland.claims.answered(slot(selection), id, clears) {
+                    let from = Offered {
+                        claim: id,
+                        marked: false,
+                    };
+                    self.x11_offer(selection, from, mimes);
+                }
+            }
+            Asked::Read {
+                selection,
+                id,
+                mime,
+                fd,
+            } => match self
+                .xwayland
+                .claims
+                .read_answered(slot(selection), id, clears)
+            {
+                claims::Read::Send => self.x11_send_selection(selection, mime, fd),
+                claims::Read::Refuse(again) => {
+                    log::info!(
+                        "X11 clipboard: a read of {mime} is refused, as no census clears it"
+                    );
+                    drop(fd);
+                    if let Some(mimes) = again {
+                        let from = Offered {
+                            claim: id,
+                            marked: true,
+                        };
+                        self.x11_offer(selection, from, mimes);
+                    }
+                }
+            },
+            Asked::Drag(drag) if clears => drag.x11_clear(),
+            Asked::Drag(_) => {}
+            Asked::DragRead { drag, mime, fd } if clears && !drag.sandboxed() => {
+                drag.x11_send(&mime, fd);
+            }
+            Asked::DragRead { drag, mime, .. } => {
+                log::info!("X11 drag: a read of {mime} is refused, as no census clears it");
+                drag.x11_refuse();
+            }
+        }
+    }
+
+    /// Put X11 claim `from` of `selection` on the seat offering `mimes`.
+    fn x11_offer(&mut self, selection: SelectionTarget, from: Offered, mimes: Vec<String>) {
+        let Some(xwm) = self.xwayland.wm_id() else {
+            return;
+        };
+        let sandboxed = from.marked;
+        match selection {
+            SelectionTarget::Clipboard => {
+                self.clip.offered.clone_from(&mimes);
+                self.clip.sandboxed = sandboxed;
+                set_data_device_selection(&self.dh, &self.seat, mimes, Owner::X11(xwm, from));
+                self.clipboard_changed();
+            }
+            SelectionTarget::Primary => {
+                set_primary_selection(&self.dh, &self.seat, mimes, Owner::X11(xwm, from));
+            }
+        }
+    }
+
+    /// The focused window, as the clipboard bridge sees it: none while the desktop is locked, as
+    /// the lock leaves the window it covers focused.
     fn bridge_focus(&self) -> bridge::Focus {
+        if self.desktop_locked() {
+            return bridge::Focus::None;
+        }
         match self.focused.and_then(|w| self.win(w)) {
             None => bridge::Focus::None,
             Some(w) if w.x11().is_some() => bridge::Focus::X11,
@@ -623,6 +750,7 @@ impl State {
         mime_types: Option<Vec<String>>,
     ) {
         self.xwayland.selections[slot(target)].clone_from(&mime_types);
+        self.xwayland.claims.gone(slot(target));
         if let Some(wm) = self.xwayland.wm.as_mut()
             && let Err(e) = wm.new_selection(target, mime_types)
         {
@@ -640,8 +768,41 @@ impl State {
         }
     }
 
-    /// A Wayland client reads the selection an X11 client set.
-    pub fn x11_selection_to_wayland(&mut self, target: SelectionTarget, mime: String, fd: OwnedFd) {
+    /// A Wayland client reads, through offer `from`, the selection an X11 client set. A file
+    /// type waits for a census or is refused as `claims` rules.
+    pub fn x11_selection_to_wayland(
+        &mut self,
+        target: SelectionTarget,
+        from: Offered,
+        mime: String,
+        fd: OwnedFd,
+    ) {
+        match (
+            self.xwayland.claims.read(slot(target), from, &mime),
+            self.xwayland.census(),
+        ) {
+            (claims::Plan::Census(id), Some(census)) => {
+                let then = Asked::Read {
+                    selection: target,
+                    id,
+                    mime,
+                    fd,
+                };
+                census.ask(owner(target), then);
+            }
+            (claims::Plan::Census(_), None) => {
+                log::info!("X11 clipboard: a read of {mime} is refused, as no census runs");
+            }
+            (claims::Plan::Refuse, _) => {
+                log::info!(
+                    "X11 clipboard: a read of {mime} is refused, as its copy is no longer the clipboard's"
+                );
+            }
+            (claims::Plan::Send, _) => self.x11_send_selection(target, mime, fd),
+        }
+    }
+
+    fn x11_send_selection(&mut self, target: SelectionTarget, mime: String, fd: OwnedFd) {
         if let Some(wm) = self.xwayland.wm.as_mut()
             && let Err(e) = wm.send_selection(target, mime, fd)
         {
@@ -1058,12 +1219,12 @@ impl XwmHandler for State {
             SelectionTarget::Clipboard => current_data_device_selection_userdata(&self.seat)
                 .and_then(|o| match &*o {
                     Owner::Reprise(offers) => answer(offers, &mime_type).cloned(),
-                    Owner::X11(_) => None,
+                    Owner::X11(..) => None,
                 }),
             SelectionTarget::Primary => {
                 current_primary_selection_userdata(&self.seat).and_then(|o| match &*o {
                     Owner::Reprise(offers) => answer(offers, &mime_type).cloned(),
-                    Owner::X11(_) => None,
+                    Owner::X11(..) => None,
                 })
             }
         };
@@ -1086,28 +1247,20 @@ impl XwmHandler for State {
 
     /// An X11 client took a selection and listed its targets: Wayland clients get it as the
     /// bridge rules.
-    fn new_selection(
-        &mut self,
-        xwm: XwmId,
-        selection: SelectionTarget,
-        mut mime_types: Vec<String>,
-    ) {
+    fn new_selection(&mut self, xwm: XwmId, selection: SelectionTarget, mime_types: Vec<String>) {
         if self.bridge_verdict(xwm, bridge::Event::Targets, selection) != bridge::Verdict::Allow {
             return;
         }
         self.xwayland.selections[slot(selection)] = None;
-        let sandboxed = self.clip_owner_sandboxed();
-        reprisefs::dropdata::mark_sandboxed(&mut mime_types, sandboxed);
-        match selection {
-            SelectionTarget::Clipboard => {
-                self.clip.offered.clone_from(&mime_types);
-                self.clip.sandboxed = sandboxed;
-                set_data_device_selection(&self.dh, &self.seat, mime_types, Owner::X11(xwm));
-                self.clipboard_changed();
-            }
-            SelectionTarget::Primary => {
-                set_primary_selection(&self.dh, &self.seat, mime_types, Owner::X11(xwm));
-            }
+        let by_focus = self.clip_owner_sandboxed();
+        let (from, offered, census) =
+            self.xwayland
+                .claims
+                .take(slot(selection), mime_types, by_focus);
+        self.x11_offer(selection, from, offered);
+        if let (true, Some(c)) = (census, self.xwayland.census()) {
+            let id = from.claim;
+            c.ask(owner(selection), Asked::Claim { selection, id });
         }
     }
 
@@ -1121,6 +1274,7 @@ impl XwmHandler for State {
         if self.bridge_verdict(xwm, bridge::Event::Cleared, selection) != bridge::Verdict::Clear {
             return;
         }
+        self.xwayland.claims.gone(slot(selection));
         match selection {
             SelectionTarget::Clipboard => {
                 self.clip.offered.clear();
@@ -1148,6 +1302,7 @@ impl XwmHandler for State {
         log::info!("the X11 window manager lost Xwayland");
         self.selection_gone(xwm, SelectionTarget::Clipboard, SelectionGone::OwnerGone);
         self.cleared_selection(xwm, SelectionTarget::Primary);
+        self.xwayland.claims.reset();
         self.xwayland.wm = None;
         self.xwayland.helper = None;
         self.xwayland.pid = 0;
@@ -1190,6 +1345,18 @@ mod tests {
         h.map_toplevel(&mut host, "foot", 300, 200);
         assert_eq!(h.state.bridge_focus(), bridge::Focus::Wayland(None));
         h.state.focus_desktop();
+        assert_eq!(h.state.bridge_focus(), bridge::Focus::None);
+    }
+
+    #[test]
+    fn the_bridge_sees_no_focus_while_the_desktop_is_locked() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let pass = "org.example.Pass";
+        let mut app = h.connect_in_flatpak(pass);
+        h.map_toplevel(&mut app, pass, 300, 200);
+        crate::lockview::lock(&mut h.state);
+        assert!(h.state.desktop_locked());
         assert_eq!(h.state.bridge_focus(), bridge::Focus::None);
     }
 
