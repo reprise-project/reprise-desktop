@@ -245,11 +245,18 @@ fn only_your_own_processes_show_until_all_users_is_ticked() {
     let mut ctx = ctx();
     let mut t = loaded(&mut ctx);
     open(&mut t, &mut ctx, Page::Processes);
+    let count = |t: &TaskMgr| pages::status_bar(t).panels[0].text.clone();
     assert_eq!(t.proc_rows.len(), 3);
+    assert_eq!(
+        count(&t),
+        "Processes: 3",
+        "the status counts the rows shown"
+    );
     let check = t.form.rect(pages::ALL_USERS).unwrap();
     click(&mut t, &mut ctx, (check.x + 5, check.y + 5));
     assert!(t.all_users);
     assert_eq!(t.proc_rows.len(), 4);
+    assert_eq!(count(&t), "Processes: 4");
     let sys = t.proc_rows.iter().position(|p| p.uid == 0).unwrap();
     click_row(&mut t, &mut ctx, sys);
     pages::follow_form(&mut t, &ctx);

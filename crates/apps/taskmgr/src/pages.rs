@@ -258,7 +258,8 @@ pub fn follow_form(t: &mut TaskMgr, ctx: &Ctx) {
     }
 }
 
-fn status_bar(t: &TaskMgr) -> StatusBar {
+/// The panels under every page; the process count is the Processes list's rows.
+pub(crate) fn status_bar(t: &TaskMgr) -> StatusBar {
     let s = &t.snap;
     let pct = |used: u64, total: u64| (used * 100).checked_div(total).unwrap_or(0);
     let cpu = (t.cpu.latest().unwrap_or(0.0) * 100.0).round() as u64;
@@ -271,7 +272,7 @@ fn status_bar(t: &TaskMgr) -> StatusBar {
     StatusBar {
         panels: vec![
             panel(
-                tr!("status-processes", count = s.procs.len().to_string()),
+                tr!("status-processes", count = t.proc_rows.len().to_string()),
                 110,
             ),
             panel(tr!("status-cpu", percent = cpu.to_string()), 110),
