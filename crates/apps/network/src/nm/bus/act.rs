@@ -4,8 +4,8 @@ use super::call::{Failure, activate, auth_failure, call_auth, call_auth_raw, cle
 use super::follow::{Joining, follow};
 use super::snapshot::{get_all, object, saved};
 use super::wifi::{
-    ap_key_mgmt, connection_for, connections_for, login_name, new_flags, new_owner, new_uuid,
-    psk_flags, rekey, retyped_flags, uuid_of, wifi_settings, with_props,
+    ap_key_mgmt, connection_for, connections_for, forgets, login_name, new_flags, new_owner,
+    new_uuid, psk_flags, rekey, retyped_flags, uuid_of, wifi_settings, with_props,
 };
 use super::*;
 use reprisekit::tr;
@@ -336,7 +336,7 @@ const VERSION_ID_MISMATCH: &str = "org.freedesktop.NetworkManager.Settings.Versi
 /// does not tell `Update` whether the agent stored it: without them, a profile that is the user's
 /// alone keeps the key in the keyfile, and another is refused. Remember off on such a key needs
 /// the agent to delete the keyring's item. A change since the read is read again once.
-async fn save_wifi(conn: &Connection, cmd: &Cmd) -> Result<Option<String>, Failure> {
+pub(super) async fn save_wifi(conn: &Connection, cmd: &Cmd) -> Result<Option<String>, Failure> {
     once_more(|| save_wifi_once(conn, cmd)).await
 }
 
@@ -387,6 +387,9 @@ async fn save_wifi_once(conn: &Connection, cmd: &Cmd) -> Result<Option<String>, 
         None => false,
     };
     let kept = psk_flags(&current);
+    if forgets(!*remember, kept & crate::rules::NOT_SAVED == 0, mine).is_none() {
+        return Err(Write::Failed(tr!("nm-remember-shared-kept").into()));
+    }
     let typed = *remember && key.is_some();
     let mut flags = match typed {
         true => retyped_flags(kept, mine),

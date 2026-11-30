@@ -66,16 +66,21 @@ impl Held {
         }
     }
 
-    /// Whether `key` would join with a secret an agent holds: typing it here can't connect.
-    fn leaves(self, key: &Key) -> bool {
+    /// The agent flags of `key`'s secret.
+    fn of_key(self, key: &Key) -> u32 {
         match key {
-            Key::Psk(_) | Key::Sae(_) => self.psk != 0,
+            Key::Psk(_) | Key::Sae(_) => self.psk,
             Key::Enterprise(e) => match e.secret() {
-                LoginSecret::Password => self.password != 0,
-                LoginSecret::KeyPassword => self.key_password != 0,
-                LoginSecret::Phase2KeyPassword => self.phase2_key_password != 0,
+                LoginSecret::Password => self.password,
+                LoginSecret::KeyPassword => self.key_password,
+                LoginSecret::Phase2KeyPassword => self.phase2_key_password,
             },
         }
+    }
+
+    /// Whether `key` would join with a secret an agent holds: typing it here can't connect.
+    fn leaves(self, key: &Key) -> bool {
+        self.of_key(key) != 0
     }
 }
 
@@ -324,7 +329,8 @@ async fn radio_of(conn: &Connection, device: &str) -> Radio {
 /// the key (one an agent holds, or any secret under `unsaved`: Remember off), and whether a key
 /// the profile of this user's alone kept moved to the agent, which `keyring` allows (the agent
 /// runs and the keyring is unlocked). Remember off on a profile not this user's alone is refused
-/// ([`forgets`]).
+/// ([`forgets`]), and so is an empty secret the profile would keep itself, as the agent no longer
+/// asks for it.
 pub(super) async fn rekey(
     conn: &Connection,
     conn_path: &str,
@@ -342,7 +348,16 @@ pub(super) async fn rekey(
         Some(me) => crate::nm::owned(&current, &me),
         None => false,
     };
-    let unsaved = forgets(unsaved, held || key.has_secret(), mine)?;
+    let asked_each_time = Held::of(&current).of_key(key) & NOT_SAVED != 0;
+    let unsaved = forgets(
+        unsaved,
+        !asked_each_time && (held || key.has_secret()),
+        mine,
+    )
+    .ok_or_else(|| Failure::from(reprisekit::tr!("nm-remember-shared")))?;
+    if !held && !unsaved && key.has_secret() && key.secret_slot().2.is_empty() {
+        return Err(reprisekit::tr!("nm-settings-changed").into());
+    }
     if held && !unsaved && !matches!(key, Key::Enterprise(_)) {
         return Ok((uuid, true, false));
     }
@@ -354,13 +369,14 @@ pub(super) async fn rekey(
         .map(|_| (uuid, held || unsaved, moved))
 }
 
-/// Whether a retyped key's Remember off (`unsaved`) makes its `secret` NOT_SAVED. A profile not
+/// Whether a retyped key's Remember off (`unsaved`) makes its `secret` NOT_SAVED, where one isn't
+/// NOT_SAVED already. A profile not
 /// this user's alone (`mine`) keeps its flags, as they are every user's, so Remember off on its
-/// secret is refused rather than writing the secret it was asked not to keep.
-pub(super) fn forgets(unsaved: bool, secret: bool, mine: bool) -> Result<bool, Failure> {
+/// secret is refused (None) rather than writing the secret it was asked not to keep.
+pub(super) fn forgets(unsaved: bool, secret: bool, mine: bool) -> Option<bool> {
     match (unsaved && secret, mine) {
-        (true, false) => Err(reprisekit::tr!("nm-remember-shared").into()),
-        (forget, _) => Ok(forget),
+        (true, false) => None,
+        (forget, _) => Some(forget),
     }
 }
 

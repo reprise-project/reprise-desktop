@@ -1,6 +1,6 @@
 use super::act::{
     Asked, Write, act, added_uuid, hotspot_on, hotspot_settings, import_error, import_of,
-    join_wifi, once_more, told,
+    join_wifi, once_more, save_wifi, told,
 };
 use super::call::{Failure, auth_failure, clean};
 use super::follow::{Joining, Seen, Settle, Why, not_joined};
@@ -1403,13 +1403,29 @@ fn joins(
     profile: fn() -> HashMap<String, Props>,
     each: Vec<(&'static str, Option<Key>)>,
 ) -> (Vec<Joined>, Calls) {
-    joins_as(true, false, profile, each)
+    joins_as(Bus::default(), profile, each)
 }
 
-/// [`joins`], with logind naming the user only when `named`, and Remember off when `unsaved`.
-fn joins_as(
+/// How [`joins_as`] differs from [`joins`].
+struct Bus {
+    /// logind names the user.
     named: bool,
+    /// Remember is off.
     unsaved: bool,
+}
+
+impl Default for Bus {
+    fn default() -> Bus {
+        Bus {
+            named: true,
+            unsaved: false,
+        }
+    }
+}
+
+/// [`joins`] on `bus`.
+fn joins_as(
+    bus: Bus,
     profile: fn() -> HashMap<String, Props>,
     each: Vec<(&'static str, Option<Key>)>,
 ) -> (Vec<Joined>, Calls) {
@@ -1424,7 +1440,7 @@ fn joins_as(
             .serve_at(SETTINGS_PATH, FakeSettings)
             .serve_at(NEW, FakeProfile(recorded.clone(), home))
             .serve_at(HOME, FakeProfile(recorded, profile));
-        if named {
+        if bus.named {
             server = server.serve_at("/org/freedesktop/login1/user/self", FakeUser);
         }
         let (server, client) = futures_util::future::join(
@@ -1441,7 +1457,7 @@ fn joins_as(
                 ssid: ssid.into(),
                 key,
                 hidden: false,
-                unsaved,
+                unsaved: bus.unsaved,
             };
             results.push(join_wifi(&client, &cmd).await);
         }
@@ -1453,7 +1469,14 @@ fn joins_as(
 #[test]
 fn a_new_network_is_not_saved_for_a_user_logind_does_not_name() {
     let key = Some(Key::Psk(Psk::new("new key")));
-    let (results, calls) = joins_as(false, false, home, vec![("Cafe", key)]);
+    let (results, calls) = joins_as(
+        Bus {
+            named: false,
+            ..Bus::default()
+        },
+        home,
+        vec![("Cafe", key)],
+    );
     assert_eq!(
         results[0],
         Err(Failure::Text(
@@ -1485,6 +1508,103 @@ fn a_first_join_puts_the_key_into_the_profile_when_the_keyring_did_not_keep_it()
     }
 }
 
+/// Runs `f` against NetworkManager with the saved profile "Home" made by `profile`, logind naming
+/// the user alice: its result and the calls made.
+fn on_bus<T>(
+    profile: fn() -> HashMap<String, Props>,
+    f: impl AsyncFnOnce(&zbus::Connection) -> T,
+) -> (T, Calls) {
+    let calls = Calls::default();
+    let (a, b) = std::os::unix::net::UnixStream::pair().unwrap();
+    let recorded = calls.clone();
+    let out = zbus::block_on(async move {
+        let server = zbus::connection::Builder::unix_stream(a)
+            .server(zbus::Guid::generate())
+            .p2p()
+            .serve_at(SETTINGS_PATH, FakeSettings)
+            .serve_at(HOME, FakeProfile(recorded, profile))
+            .serve_at("/org/freedesktop/login1/user/self", FakeUser);
+        let (server, client) = futures_util::future::join(
+            server.build(),
+            zbus::connection::Builder::unix_stream(b).p2p().build(),
+        )
+        .await;
+        let (_server, client) = (server.unwrap(), client.unwrap());
+        f(&client).await
+    });
+    (out, calls)
+}
+
+/// "Home" with its WPA key at `psk_flags`, shared with every user.
+fn home_psk(psk_flags: u32) -> HashMap<String, Props> {
+    let mut s = home();
+    s.insert(
+        "802-11-wireless-security".into(),
+        props(vec![
+            ("key-mgmt", Variant::from("wpa-psk")),
+            ("psk-flags", Variant::from(psk_flags)),
+        ]),
+    );
+    s
+}
+
+#[test]
+fn properties_keep_remember_on_a_profile_shared_with_other_users() {
+    let save = Cmd::SaveWifi {
+        device: DEV.into(),
+        conn_path: HOME.into(),
+        autoconnect: true,
+        remember: false,
+        key: None,
+    };
+    let (saved, calls) = on_bus(|| home_psk(0), async |c| save_wifi(c, &save).await);
+    assert_eq!(
+        saved,
+        Err(Failure::Text(reprisekit::tr!("nm-remember-shared-kept")))
+    );
+    assert!(calls.lock().unwrap().is_empty(), "no Update");
+}
+
+#[test]
+fn remember_off_on_a_shared_key_asked_each_time_changes_nothing() {
+    let each_time = || home_psk(NOT_SAVED);
+    let (results, calls) = joins_as(unsaved(), each_time, vec![("Home", Some(psk("")))]);
+    assert!(matches!(results[0], Ok((_, true))), "{results:?}");
+    assert_eq!(*calls.lock().unwrap(), vec![("ActivateConnection", true)]);
+}
+
+#[test]
+fn a_login_with_no_password_never_overwrites_one_the_profile_keeps() {
+    let kept = || {
+        let mut s = home_eap_agent_held();
+        s.insert(
+            "802-1x".into(),
+            props(vec![
+                ("eap", Variant::from(vec!["peap".to_string()])),
+                ("password-flags", Variant::from(0u32)),
+            ]),
+        );
+        s
+    };
+    let login = Key::Enterprise(Box::new(Enterprise {
+        identity: "alice".into(),
+        ..Enterprise::default()
+    }));
+    let (results, calls) = joins(kept, vec![("Home", Some(login))]);
+    assert_eq!(
+        results[0],
+        Err(Failure::Text(reprisekit::tr!("nm-settings-changed")))
+    );
+    assert!(calls.lock().unwrap().is_empty(), "no Update");
+}
+
+fn unsaved() -> Bus {
+    Bus {
+        unsaved: true,
+        ..Bus::default()
+    }
+}
+
 /// "Home" limited to alice.
 fn home_of_alice() -> HashMap<String, Props> {
     let mut s = home();
@@ -1501,7 +1621,7 @@ fn home_of_alice() -> HashMap<String, Props> {
 #[test]
 fn remember_off_on_a_retyped_key_changes_only_the_users_own_profile() {
     let retyped = || vec![("Home", Some(psk("hunter22")))];
-    let (results, calls) = joins_as(true, true, home, retyped());
+    let (results, calls) = joins_as(unsaved(), home, retyped());
     assert_eq!(
         results[0],
         Err(Failure::Text(reprisekit::tr!("nm-remember-shared")))
@@ -1510,7 +1630,7 @@ fn remember_off_on_a_retyped_key_changes_only_the_users_own_profile() {
         calls.lock().unwrap().is_empty(),
         "a shared profile is neither updated nor joined"
     );
-    let (results, calls) = joins_as(true, true, home_of_alice, retyped());
+    let (results, calls) = joins_as(unsaved(), home_of_alice, retyped());
     assert!(matches!(results[0], Ok((_, true))), "{results:?}");
     assert_eq!(
         *calls.lock().unwrap(),
@@ -1520,13 +1640,13 @@ fn remember_off_on_a_retyped_key_changes_only_the_users_own_profile() {
 
 #[test]
 fn remember_off_forgets_a_secret_only_on_the_users_own_profile() {
-    assert_eq!(forgets(true, true, true), Ok(true));
-    assert!(forgets(true, true, false).is_err(), "shared: refused");
-    assert_eq!(forgets(false, true, false), Ok(false), "Remember on");
+    assert_eq!(forgets(true, true, true), Some(true));
+    assert_eq!(forgets(true, true, false), None, "shared: refused");
+    assert_eq!(forgets(false, true, false), Some(false), "Remember on");
     assert_eq!(
         forgets(true, false, false),
-        Ok(false),
-        "no secret to forget"
+        Some(false),
+        "nothing to forget"
     );
 }
 

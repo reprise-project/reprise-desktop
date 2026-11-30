@@ -173,8 +173,8 @@ pub struct SavedProfile {
     pub autoconnect: bool,
     /// `802-11-wireless-security.key-mgmt`, empty for an open network.
     pub key_mgmt: String,
-    /// The passphrase is kept, by NetworkManager or a secret agent; false when its `psk-flags`
-    /// say NOT_SAVED and it is asked at each connect.
+    /// The passphrase or 802.1X secret is kept, by NetworkManager or a secret agent; false when
+    /// its flags say NOT_SAVED and it is asked at each connect.
     pub remembered: bool,
     /// This user's alone ([`crate::rules::owned_by`]), so whether its key is kept may change.
     pub mine: bool,
@@ -1045,7 +1045,12 @@ pub fn known_on(
             autoconnect: !manual,
             key_mgmt: security.map(|s| text(s, "key-mgmt")).unwrap_or_default(),
             remembered: security
-                .is_none_or(|s| uint(s, "psk-flags") & crate::rules::NOT_SAVED == 0),
+                .is_none_or(|s| uint(s, "psk-flags") & crate::rules::NOT_SAVED == 0)
+                && s.get("802-1x").is_none_or(|d| {
+                    [LoginSecret::Password, LoginSecret::KeyPassword]
+                        .iter()
+                        .all(|k| uint(d, k.flags_key()) & crate::rules::NOT_SAVED == 0)
+                }),
             agent_login: s.get("802-1x").map(AgentLogin::of).unwrap_or_default(),
             id: connection.map(|c| text(c, "id")).unwrap_or_default(),
             shared: shared(s),

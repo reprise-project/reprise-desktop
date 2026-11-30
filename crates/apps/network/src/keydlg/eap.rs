@@ -165,11 +165,12 @@ impl EapDialog {
     }
 
     /// The login for a network whose saved profile isn't this user's alone (`shared`): its flags
-    /// are every user's, so Remember stays checked and greyed.
-    pub fn shared(mut self, shared: bool) -> EapDialog {
+    /// are every user's, so Remember stays greyed, checked as the profile keeps the secret
+    /// (`remembered`).
+    pub fn shared(mut self, shared: bool, remembered: bool) -> EapDialog {
         self.shared = shared;
         if shared {
-            self.form.set_check("remember", true);
+            self.form.set_check("remember", remembered);
         }
         self.sync();
         self

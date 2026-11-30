@@ -134,11 +134,12 @@ impl KeyDialog {
     }
 
     /// The prompt for a network whose saved profile isn't this user's alone (`shared`): its flags
-    /// are every user's, so Remember stays checked and greyed.
-    pub fn shared(mut self, shared: bool) -> KeyDialog {
+    /// are every user's, so Remember stays greyed, checked as the profile keeps the key
+    /// (`remembered`).
+    pub fn shared(mut self, shared: bool, remembered: bool) -> KeyDialog {
         self.shared = shared;
         if shared {
-            self.form.set_check("remember", true);
+            self.form.set_check("remember", remembered);
             self.sync_button();
         }
         self

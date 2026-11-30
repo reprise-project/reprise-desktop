@@ -310,9 +310,12 @@ impl NetApp {
     }
 
     /// Whether `ssid` on radio `device` has a saved profile that isn't this user's alone, whose
-    /// flags Remember may not change.
-    fn shared_profile(&self, device: &str, ssid: &nm::Ssid) -> bool {
-        self.known_profile(device, ssid).is_some_and(|p| !p.mine)
+    /// flags Remember may not change, and whether that profile keeps its secret.
+    fn shared_profile(&self, device: &str, ssid: &nm::Ssid) -> (bool, bool) {
+        match self.known_profile(device, ssid) {
+            Some(p) if !p.mine => (true, p.remembered),
+            _ => (false, true),
+        }
     }
 
     fn sync_refused(&mut self) {
@@ -1438,8 +1441,8 @@ impl NetApp {
             } => {
                 self.eap_agent = self.netagent_runs();
                 let agent = self.asked_by_agent(&device, &ssid);
-                let shared = self.shared_profile(&device, &ssid);
-                let d = keydlg::eap::EapDialog::new(&device, &ssid, &ap).shared(shared);
+                let (shared, remembered) = self.shared_profile(&device, &ssid);
+                let d = keydlg::eap::EapDialog::new(&device, &ssid, &ap).shared(shared, remembered);
                 self.eap = Some(d.asked_by_agent(agent));
                 Reply::redraw_all()
             }
@@ -1449,9 +1452,9 @@ impl NetApp {
                 security,
                 needs_key: true,
             } => {
-                let shared = self.shared_profile(&device, &ssid);
+                let (shared, remembered) = self.shared_profile(&device, &ssid);
                 let d = keydlg::KeyDialog::new(&device, &ssid, &ap, security);
-                self.key = Some(d.shared(shared));
+                self.key = Some(d.shared(shared, remembered));
                 Reply::redraw_all()
             }
             chooser::Outcome::Connect { ap, ssid, .. } => {
@@ -1513,9 +1516,9 @@ impl NetApp {
             }
             keydlg::Outcome::Enterprise => {
                 if let Some(k) = self.key.take() {
-                    let shared = self.shared_profile(&k.device, &k.ssid());
-                    let mut d =
-                        keydlg::eap::EapDialog::new(&k.device, &k.ssid(), &k.ap).shared(shared);
+                    let (shared, remembered) = self.shared_profile(&k.device, &k.ssid());
+                    let mut d = keydlg::eap::EapDialog::new(&k.device, &k.ssid(), &k.ap)
+                        .shared(shared, remembered);
                     d.hidden = k.hidden;
                     self.eap = Some(d);
                 }
@@ -2488,7 +2491,7 @@ mod tests {
     }
 
     #[test]
-    fn a_known_network_not_the_users_alone_keeps_remember_checked_and_greyed() {
+    fn a_known_network_not_the_users_alone_greys_remember_as_its_profile_keeps_the_key() {
         let ctx = test_ctx(folder::CLIENT);
         let remember =
             |form: &reprisekit::controls::form::Form| match &form.item("remember").unwrap().control
@@ -2498,7 +2501,12 @@ mod tests {
                 } => (*checked, *enabled),
                 other => panic!("remember is {other:?}"),
             };
-        for (mine, live) in [(false, false), (true, true)] {
+        // (mine, remembered by the profile, Remember checked, Remember live)
+        for (mine, remembered, checked, live) in [
+            (false, true, true, false),
+            (false, false, false, false),
+            (true, false, true, true),
+        ] {
             let mut snapshot = radios(&["/dev/1"]);
             snapshot.devices[0].wifi = Some(nm::Wifi {
                 aps: vec![nm::AccessPoint {
@@ -2509,6 +2517,7 @@ mod tests {
                         path: "/settings/4".into(),
                         id: "Lab".into(),
                         mine,
+                        remembered,
                         ..nm::SavedProfile::default()
                     }],
                     ..nm::AccessPoint::default()
@@ -2524,12 +2533,13 @@ mod tests {
             app.chooser_outcome(needs_key("/ap/1", nm::Security::Psk));
             let k = app.key.as_mut().unwrap();
             k.event(form::Event::Changed("key"));
-            assert_eq!(remember(&k.form), (true, live), "key prompt, mine: {mine}");
+            let case = format!("mine: {mine}, remembered: {remembered}");
+            assert_eq!(remember(&k.form), (checked, live), "key prompt, {case}");
             app.event(KEY, Event::CloseRequest, &mut test_ctx(folder::CLIENT));
             app.chooser_outcome(needs_key("/ap/1", nm::Security::Enterprise));
             let d = app.eap.as_mut().unwrap();
             d.event(form::Event::Changed("user"));
-            assert_eq!(remember(&d.form), (true, live), "login, mine: {mine}");
+            assert_eq!(remember(&d.form), (checked, live), "login, {case}");
         }
     }
 
@@ -2551,6 +2561,7 @@ mod tests {
                         password: true,
                         key_password: false,
                     },
+                    remembered: true,
                     ..nm::SavedProfile::default()
                 }],
                 ..nm::AccessPoint::default()
