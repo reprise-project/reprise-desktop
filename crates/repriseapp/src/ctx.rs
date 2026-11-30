@@ -4,7 +4,7 @@ use crate::{Slot, heads};
 use reprisekit::icontheme::IconCache;
 use reprisekit::raster::Rect;
 use reprisekit::text::TextRenderer;
-use reprisekit::theme::Theme;
+use reprisekit::theme::{TextUnits, Theme};
 use smithay_client_toolkit::reexports::calloop::ping::{Ping, make_ping};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -56,10 +56,20 @@ impl Ctx {
         }
     }
 
+    /// [`Ctx::forms`] at the largest text size, from 100% up to [`Ctx::text_size`], at which a
+    /// 100% layout of `size` fits `room`: for a fixed window the compositor holds smaller than
+    /// its program asked. At 100% when even that overflows.
+    pub fn forms_within(&self, size: (i32, i32), room: (i32, i32)) -> Theme {
+        let mut t = self.forms();
+        t.text = (t.text.fitting(size.0, room.0)).fitting(size.1, room.1);
+        t.fonts.size_px = t.text.px(self.base_px());
+        t
+    }
+
     /// How [`Ctx::forms`] grows a 100% layout, without building its theme.
-    pub fn form_units(&self) -> reprisekit::theme::TextUnits {
+    pub fn form_units(&self) -> TextUnits {
         let base = self.base_px();
-        reprisekit::theme::TextUnits::new(reprisekit::theme::text_px(base, self.text_size), base)
+        TextUnits::new(reprisekit::theme::text_px(base, self.text_size), base)
     }
 
     /// What a menu shown on popups fits its width to and stays inside: the largest output, or the

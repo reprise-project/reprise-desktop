@@ -17,6 +17,7 @@ use reprisekit::controls::menubar::{self, Action, Bar, Key};
 use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::textedit::{EditKey, keysym};
+use reprisekit::theme::Theme;
 use reprisekit::tr;
 
 mod title {
@@ -99,6 +100,18 @@ impl Calculator {
             .text
             .size(calculator::client(self.calc.mode, self.history));
         (w, h + menubar::bar_h(&ctx.theme.controls()))
+    }
+
+    /// The pad's theme and origin: the forms at the largest text size that fits the window under
+    /// the menu bar (the compositor may hold it smaller than [`Calculator::size`]), the pad
+    /// centred across it.
+    fn pad(&self, ctx: &Ctx) -> (Theme, (i32, i32)) {
+        let bar = menubar::bar_h(&ctx.theme.controls());
+        let client = calculator::client(self.calc.mode, self.history);
+        let room = (ctx.size.0, ctx.size.1 - bar);
+        let forms = ctx.forms_within(client, room);
+        let w = forms.text.size(client).0;
+        (forms, ((room.0 - w).max(0) / 2, bar))
     }
 
     fn bar_layout(&self, ctx: &Ctx) -> menubar::Layout {
@@ -290,7 +303,7 @@ impl App for Calculator {
     }
 
     fn event(&mut self, _win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
-        self.form.origin = (0, menubar::bar_h(&ctx.theme.controls()));
+        self.form.origin = self.pad(ctx).1;
         let mut reply = match &ev {
             Event::Key(k) => self.key(k, &ev, ctx),
             Event::KeyUp(k) => self.key_up(k, ctx),
@@ -322,8 +335,8 @@ impl App for Calculator {
     }
 
     fn draw(&mut self, _win: WinId, c: &mut Canvas, ctx: &Ctx) {
-        let forms = ctx.forms();
-        self.form.origin = (0, menubar::bar_h(&ctx.theme.controls()));
+        let (forms, origin) = self.pad(ctx);
+        self.form.origin = origin;
         c.fill_rect(c.bounds(), forms.colors.button_face);
         let p = Paint {
             s: 1,
@@ -356,7 +369,7 @@ impl Extended for Calculator {
 
     fn access(&mut self, _win: WinId, tree: &mut Tree, ctx: &Ctx) {
         let menus = self.bar.access(&self.bar_layout(ctx), tree, ROOT);
-        let px = ctx.forms().fonts.size_px;
+        let px = self.pad(ctx).0.fonts.size_px;
         let focus = calculator::access(&self.form, &self.calc, tree, ROOT, &ctx.text, px);
         if let Some(f) = menus.or(focus) {
             tree.set_focus(f);

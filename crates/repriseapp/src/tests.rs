@@ -472,6 +472,35 @@ fn forms_grow_the_text_once() {
     assert_eq!(ctx.forms().text, grown);
 }
 
+/// A fixed window held smaller than it asked draws its forms at the largest text that fits,
+/// never above the text size nor below 100%.
+#[test]
+fn forms_within_take_the_largest_text_that_fits() {
+    let theme = Theme::default();
+    let ctx = Ctx {
+        theme: theme.with_text_size(200),
+        text: Rc::new(TextRenderer::load(&theme.fonts)),
+        icons: IconCache::new(IconTheme::load("test", &[])),
+        caret_on: true,
+        size: (40, 30),
+        maximized: false,
+        origin: (0, 0),
+        wake: Waker::noop(),
+        heads: Default::default(),
+        want_tick: Default::default(),
+        output_size: None,
+        at_pick: false,
+        text_size: 200,
+    };
+    let size = (100, 50);
+    assert_eq!(ctx.forms_within(size, (400, 400)).fonts.size_px, 22);
+    let t = ctx.forms_within(size, (160, 400));
+    assert_eq!(t.fonts.size_px, 17);
+    assert_eq!(t.text.size(size), (155, 77));
+    assert_eq!(reprisekit::theme::TextUnits::new(18, 11).size(size).0, 164);
+    assert_eq!(ctx.forms_within(size, (50, 50)).fonts.size_px, 11);
+}
+
 /// A text-sized program's theme is already at 150%: its form units, and the px a form drawn
 /// at them hit-tests with, grow the 100% font once.
 #[test]
