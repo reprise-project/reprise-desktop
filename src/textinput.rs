@@ -773,16 +773,20 @@ impl HeardMods {
     }
 }
 
-pub fn popup_origin(caret: Rect, size: (i32, i32), output: Rect) -> (i32, i32) {
+/// Where a `size` popup for `caret` opens inside `area`: below the caret, or above it when
+/// there is more room there. A caret outside `area` (the pointer on a bar) counts as its edge.
+pub fn popup_origin(caret: Rect, size: (i32, i32), area: Rect) -> (i32, i32) {
     let (w, h) = size;
-    let below = output.bottom() - caret.bottom();
-    let above = caret.y - output.y;
+    let top = caret.y.max(area.y).min(area.bottom());
+    let bottom = caret.bottom().max(area.y).min(area.bottom());
+    let below = area.bottom() - bottom;
+    let above = top - area.y;
     let y = if below < h && above > below {
-        caret.y - h
+        top - h
     } else {
-        caret.bottom()
+        bottom
     };
-    let x = caret.x.min(output.right() - w).max(output.x);
+    let x = caret.x.min(area.right() - w).max(area.x);
     (x, y)
 }
 
@@ -1526,6 +1530,20 @@ mod tests {
         let right = Rect::new(1920, 0, 1280, 800);
         let caret = Rect::new(3100, 790, 2, 10);
         assert_eq!(popup_origin(caret, (200, 40), right), (3000, 750));
+    }
+
+    #[test]
+    fn popup_anchored_on_a_bottom_bar_ends_at_the_bar_s_top() {
+        let above_bar = Rect::new(0, 0, 1920, 1050);
+        let pointer = Rect::new(1000, 1065, 1, 1);
+        assert_eq!(popup_origin(pointer, (300, 400), above_bar), (1000, 650));
+    }
+
+    #[test]
+    fn popup_anchored_on_a_top_bar_starts_under_the_bar() {
+        let below_bar = Rect::new(0, 30, 1920, 1050);
+        let pointer = Rect::new(1000, 10, 1, 1);
+        assert_eq!(popup_origin(pointer, (300, 400), below_bar), (1000, 30));
     }
 
     #[test]
