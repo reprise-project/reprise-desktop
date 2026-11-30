@@ -6,7 +6,8 @@
 //! An item of a profile not limited to this user also names what the secret is for: the SSID and
 //! key management, the 802.1X settings, the VPN plugin and its settings ([`binding`]). Someone
 //! else may repoint such a profile, so a lookup reads only items whose binding still matches, and
-//! the box asks again.
+//! the box asks again. A save doesn't write such a profile a key another binding's item holds
+//! ([`apply`]).
 //!
 //! A save follows the new profile's flags key by key, since NetworkManager sends with it only the
 //! agent-owned secrets its update held ([`diff`]): a key no longer exactly AGENT_OWNED, or gone
@@ -84,6 +85,8 @@ const KEY_MGMT: &str = "key-mgmt";
 const EAP_SETTINGS: &str = "802-1x";
 const VPN_SETTINGS: &str = "vpn";
 const MACSEC_SETTINGS: &str = "macsec";
+/// Every attribute [`binding`] may give an item.
+const BINDING_KEYS: [&str; 5] = [SSID, KEY_MGMT, EAP_SETTINGS, VPN_SETTINGS, MACSEC_SETTINGS];
 
 /// The attributes an item of profile `s` carries beside its slot's when the profile isn't limited
 /// to this user: the SSID in hex and the Wi-Fi key management; a digest of every 802.1X setting
@@ -130,6 +133,14 @@ pub fn binding(s: &Settings, owned: bool) -> Vec<Attribute> {
         out.push((VPN_SETTINGS, digest(parts)));
     }
     out
+}
+
+/// Whether `item` is bound as `bound` is ([`binding`]): each attribute the same, or absent from both.
+fn bound_as(item: &secrets::Item, bound: &[Attribute]) -> bool {
+    BINDING_KEYS.iter().all(|k| {
+        let theirs = item.attributes.get(*k).map(String::as_str);
+        theirs == bound.iter().find(|(b, _)| b == k).map(|(_, v)| v.as_str())
+    })
 }
 
 /// A digest of group `g`'s keys but those `skip` names, in key order, each value tagged with its
@@ -648,22 +659,36 @@ pub async fn save(
             false => Err("no Secret Service to keep the secrets".into()),
         };
     };
-    let out = apply(&sec, s, uuid, &binding(s, owned), prompt).await;
+    let out = apply(&sec, s, uuid, (owned, &binding(s, owned)), prompt).await;
     sec.close().await;
     out
 }
 
+/// [`save`]'s changes. On a profile not limited to this user, NetworkManager folds the key it
+/// holds from the last connect into a save whose update carried none, so a key equal to an item
+/// kept for another binding is that item's, not one typed for the profile as it now is: it is
+/// not written, and the box asks for the new target's key.
 async fn apply(
     sec: &Secrets,
     s: &Settings,
     uuid: &str,
-    bound: &[Attribute],
+    (owned, bound): (bool, &[Attribute]),
     mut prompt: Option<Until<'_>>,
 ) -> Result<(), String> {
-    let items = sec
-        .search(&HashMap::from([(UUID, uuid)]), None)
-        .await
-        .map_err(|e| e.to_string())?;
+    let query = HashMap::from([(UUID, uuid)]);
+    let mut items = sec.search(&query, None).await.map_err(|e| e.to_string())?;
+    let writes = (diff(s, &BTreeSet::new()).iter()).any(|c| matches!(c, Change::Write(..)));
+    // A shared profile's writes are checked against the items they replace, read unlocked first.
+    if !owned
+        && writes
+        && items.iter().any(|i| i.locked)
+        && let Some(unlock) = prompt.take()
+    {
+        items = sec
+            .search(&query, Some(unlock))
+            .await
+            .map_err(|e| e.to_string())?;
+    }
     let stored: BTreeSet<Slot> = items.iter().filter_map(slot_of).collect();
     let (id, service) = (s.text("connection", "id"), s.text(VPN, "service-type"));
     let mut failed = None;
@@ -678,10 +703,21 @@ async fn apply(
                 (slot, out.map(|()| "deleted"))
             }
             Change::Write(slot, value) => {
-                let label = label(id, service, &slot);
-                // The first write's prompt unlocks the keyring for the rest.
-                let out = put(sec, (uuid, bound), &label, &slot, value, prompt.take()).await;
-                (slot, out.map(|()| "written"))
+                let elsewhere = match owned {
+                    true => Ok(None),
+                    false => kept_elsewhere(sec, &items, (&slot, bound), value).await,
+                };
+                let out = match elsewhere {
+                    Ok(Some(why)) => Ok(why),
+                    Ok(None) => {
+                        let label = label(id, service, &slot);
+                        // The first write's prompt unlocks the keyring for the rest.
+                        let put = put(sec, (uuid, bound), &label, &slot, value, prompt.take());
+                        put.await.map(|()| "written")
+                    }
+                    Err(e) => Err(e),
+                };
+                (slot, out)
             }
         };
         match out {
@@ -693,6 +729,30 @@ async fn apply(
         }
     }
     failed.map_or(Ok(()), |e| Err(e.to_string()))
+}
+
+/// Why `value` for `slot` is not written, as it may be a key kept for another binding than
+/// `bound`: an unlocked item of the slot bound otherwise holds it, or a locked item of the
+/// profile can't be read to rule that out. None when it may be written.
+async fn kept_elsewhere(
+    sec: &Secrets,
+    items: &[secrets::Item],
+    (slot, bound): (&Slot, &[Attribute]),
+    value: &str,
+) -> Result<Option<&'static str>, secrets::Error> {
+    if items.iter().any(|i| i.locked) {
+        return Ok(Some(
+            "not written, a locked item may hold a key kept for another target",
+        ));
+    }
+    let others =
+        (items.iter()).filter(|i| slot_of(i).as_ref() == Some(slot) && !bound_as(i, bound));
+    for item in others {
+        if sec.secret(item).await?.as_str() == value {
+            return Ok(Some("not written, it may be a key kept for another target"));
+        }
+    }
+    Ok(None)
 }
 
 /// Deletes every item of profile `uuid`; a locked one stays.
