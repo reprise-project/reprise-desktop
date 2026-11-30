@@ -499,6 +499,7 @@ nm-key-not-kept = The key was not changed: the keyring is locked or no secret ag
 nm-key-in-keyfile = The keyring is locked or no secret agent is running, so the key is kept in the network's settings file under /etc/NetworkManager, which only administrators can read.
 nm-settings-changed = The network's settings changed meanwhile. Try again.
 nm-key-not-forgotten = Remember was not changed: no secret agent is running to remove the key from the keyring.
+nm-remember-shared = The network was not connected: other users of this computer share its settings, so Remember can't be cleared for it.
 nm-hotspot-not-running = The hotspot is not running.
 nm-no-vpn-plugin = No VPN plugin for NetworkManager is installed.
 nm-network-profile = { $ssid } ({ $profile })
