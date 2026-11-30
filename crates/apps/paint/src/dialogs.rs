@@ -1,12 +1,15 @@
-//! Attributes, Resize and Skew, Flip and Rotate, the text toolbar, About and the prompts.
+//! Attributes, Resize and Skew, Flip and Rotate, the effects, the text toolbar, About and the
+//! prompts.
 
 use super::*;
 use crate::bitmap::skewed_size;
 use repriseapp::asks::Answer;
+use repriseapp::picture::{Effect, Filter, resize_bytes};
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::combo::Combo;
 use reprisekit::controls::form::{Control, Item};
 use reprisekit::controls::msgbox;
+use std::time::Instant;
 
 /// The largest side a picture may be given, in pixels.
 pub const MAX_SIDE: i32 = 16384;
@@ -19,6 +22,12 @@ const RESIZE_H: &str = "resize-h";
 const RESIZE_V: &str = "resize-v";
 const SKEW_H: &str = "skew-h";
 const SKEW_V: &str = "skew-v";
+const FILTER: &str = "filter";
+const BRIGHTNESS: &str = "brightness";
+const CONTRAST: &str = "contrast";
+const RADIUS: &str = "radius";
+const AMOUNT: &str = "amount";
+const HUE: &str = "hue";
 const FLIPS: [&str; 5] = ["flip-h", "flip-v", "rot-90", "rot-180", "rot-270"];
 const FAMILY: &str = "family";
 const SIZE: &str = "size";
@@ -26,11 +35,24 @@ const BOLD: &str = "bold";
 
 pub const FONTS_CLIENT: (i32, i32) = (290, 36);
 
+/// An effect dialog's note that its preview is off.
+pub(crate) const PREVIEW_OFF: &str = "preview-off";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Attributes,
     Stretch,
     Flip,
+    Effect(Fx),
+}
+
+/// The effects that ask for settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fx {
+    Brightness,
+    Blur,
+    Sharpen,
+    Hue,
 }
 
 impl Kind {
@@ -39,14 +61,19 @@ impl Kind {
             Kind::Attributes => tr!("title-attributes"),
             Kind::Stretch => tr!("title-stretch"),
             Kind::Flip => tr!("title-flip"),
+            Kind::Effect(Fx::Brightness) => tr!("title-brightness"),
+            Kind::Effect(Fx::Blur) => tr!("title-blur"),
+            Kind::Effect(Fx::Sharpen) => tr!("title-sharpen"),
+            Kind::Effect(Fx::Hue) => tr!("title-hue"),
         }
     }
 
     pub fn client(self) -> (i32, i32) {
         match self {
             Kind::Attributes => (230, 80),
-            Kind::Stretch => (270, 210),
+            Kind::Stretch => (270, 238),
             Kind::Flip => (270, 170),
+            Kind::Effect(_) => (280, 96),
         }
     }
 }
@@ -108,7 +135,7 @@ pub fn stretch_form() -> Form {
     };
     let mut items = vec![Item::group(
         "resize",
-        Rect::new(8, 6, 254, 80),
+        Rect::new(8, 6, 254, 108),
         &tr!("stretch-resize"),
     )];
     items.extend(rows(
@@ -118,13 +145,28 @@ pub fn stretch_form() -> Form {
         "100",
         &tr!("stretch-percent"),
     ));
+    let filters = Filter::ALL.map(|f| match f {
+        Filter::Nearest => tr!("filter-nearest"),
+        Filter::Bilinear => tr!("filter-bilinear"),
+        Filter::Bicubic => tr!("filter-bicubic"),
+        Filter::Lanczos3 => tr!("filter-lanczos"),
+    });
+    let filters = filters.each_ref().map(String::as_str);
+    items.push(Item::label_at(
+        "filter-label",
+        22,
+        85,
+        84,
+        &tr!("stretch-filter"),
+    ));
+    items.push(Item::combo(FILTER, 110, 82, 136, &filters, filters.len()));
     items.push(Item::group(
         "skew",
-        Rect::new(8, 92, 254, 80),
+        Rect::new(8, 120, 254, 80),
         &tr!("stretch-skew"),
     ));
     items.extend(rows(
-        112,
+        140,
         [SKEW_H, SKEW_V, "skew-h-label", "skew-v-label"],
         [tr!("stretch-skew-horizontal"), tr!("stretch-skew-vertical")],
         "0",
@@ -152,6 +194,63 @@ pub fn flip_form() -> Form {
     }
     items.extend(buttons(Kind::Flip.client(), false));
     Form::new(items)
+}
+
+/// An effect's fields, one row each, with OK and Cancel down the right edge.
+pub fn effect_form(fx: Fx) -> Form {
+    let fields: Vec<(&'static str, String, i32, String)> = match fx {
+        Fx::Brightness => vec![
+            (BRIGHTNESS, tr!("effect-brightness"), 0, String::new()),
+            (CONTRAST, tr!("effect-contrast"), 0, String::new()),
+        ],
+        Fx::Blur => vec![(RADIUS, tr!("effect-radius"), 2, tr!("effect-pixels"))],
+        Fx::Sharpen => vec![
+            (RADIUS, tr!("effect-radius"), 2, tr!("effect-pixels")),
+            (AMOUNT, tr!("effect-amount"), 100, tr!("stretch-percent")),
+        ],
+        Fx::Hue => vec![(HUE, tr!("effect-hue"), 0, tr!("stretch-degrees"))],
+    };
+    let mut items = Vec::new();
+    for (i, (id, label, value, unit)) in fields.into_iter().enumerate() {
+        let y = 12 + 30 * i as i32;
+        items.push(Item::label_at("", 10, y + 3, 70, &label));
+        items.push(edit(id, 84, y, 50, &value.to_string()));
+        items.push(Item::label_at("", 140, y + 3, 52, &unit));
+    }
+    items.push(Item::label_at(PREVIEW_OFF, 10, 74, 260, ""));
+    items.extend(buttons(Kind::Effect(fx).client(), true));
+    Form::new(items)
+}
+
+/// What a dialog's OK does to the picture.
+enum Change {
+    Picture(Bitmap),
+    Effect(Effect),
+}
+
+/// A whole number in `lo..=hi`, else the message asking for one.
+fn ranged(f: &Form, id: &str, lo: i32, hi: i32) -> Result<i32, String> {
+    number(f, id, lo, hi).ok_or_else(|| tr!("bad-number", lo = lo, hi = hi))
+}
+
+/// The effect an effect dialog's fields ask for.
+fn effect(fx: Fx, f: &Form) -> Result<Effect, String> {
+    Ok(match fx {
+        Fx::Brightness => Effect::BrightnessContrast {
+            brightness: ranged(f, BRIGHTNESS, -100, 100)?,
+            contrast: ranged(f, CONTRAST, -100, 100)?,
+        },
+        Fx::Blur => Effect::Blur {
+            radius: ranged(f, RADIUS, 1, 100)? as u32,
+        },
+        Fx::Sharpen => Effect::Sharpen {
+            radius: ranged(f, RADIUS, 1, 100)? as u32,
+            amount: ranged(f, AMOUNT, 0, 500)? as u32,
+        },
+        Fx::Hue => Effect::HueShift {
+            degrees: ranged(f, HUE, -360, 360)?,
+        },
+    })
 }
 
 pub fn fonts_form(families: &[String], font: &textbox::Font) -> Form {
@@ -232,27 +331,63 @@ impl Paint {
 
     pub(crate) fn open_dialog(&mut self, kind: Kind) {
         self.commit_text();
-        self.doc.finish();
+        if let Kind::Effect(_) = kind {
+            self.doc.settle();
+        } else {
+            self.doc.finish();
+        }
         let f = match kind {
             Kind::Attributes => attributes_form(self.doc.img.w, self.doc.img.h),
             Kind::Stretch => stretch_form(),
             Kind::Flip => flip_form(),
+            Kind::Effect(fx) => effect_form(fx),
+        };
+        let first = match kind {
+            Kind::Effect(fx) => effect(fx, &f).ok(),
+            _ => None,
         };
         self.dialog = Some((kind, f));
+        if let Some(e) = first
+            && self.previews(e)
+        {
+            self.preview_effect(e);
+        }
+    }
+
+    /// The effect an open effect dialog's fields hold, `None` while one holds no valid value.
+    pub(crate) fn dialog_effect(&self) -> Option<Effect> {
+        match &self.dialog {
+            Some((Kind::Effect(fx), f)) => effect(*fx, f).ok(),
+            _ => None,
+        }
+    }
+
+    /// Closes the dialog; an effect's preview is taken back.
+    pub(crate) fn close_dialog(&mut self) {
+        if let Some((Kind::Effect(_), _)) = self.dialog.take() {
+            self.take_back_effect();
+        }
     }
 
     pub(crate) fn dialog_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
         if ev == Event::CloseRequest {
-            self.dialog = None;
+            self.close_dialog();
             return Reply::redraw_all();
         }
         let Some((kind, f)) = &mut self.dialog else {
             return Reply::none();
         };
         let kind = *kind;
+        if ev == Event::Tick {
+            let e = self.dialog_effect();
+            return Reply {
+                tick: self.effect_tick(e, Instant::now()),
+                ..Reply::none()
+            };
+        }
         match repriseapp::keys::form_input(f, &ev, ctx) {
             Some(form::Event::Cancel | form::Event::Pressed(CANCEL)) => {
-                self.dialog = None;
+                self.close_dialog();
                 Reply::redraw_all()
             }
             Some(form::Event::Default | form::Event::Pressed(OK)) => {
@@ -263,15 +398,24 @@ impl Paint {
                 Reply::redraw_all()
             }
             Some(form::Event::None) | None => Reply::none(),
+            Some(form::Event::Changed(_)) if matches!(kind, Kind::Effect(_)) => {
+                let e = self.dialog_effect();
+                Reply {
+                    tick: self.effect_changed(e, Instant::now()),
+                    ..Reply::redraw_all()
+                }
+            }
             Some(_) => Reply::redraw(),
         }
     }
 
     /// The dialog's OK: the picture changed as one step, with a paste that landed while the
-    /// dialog was up laid down first. False when a field is out of range or the result would
-    /// pass [`MAX_SIDE`].
+    /// dialog was up laid down first. False when a field is out of range, the result would pass
+    /// [`MAX_SIDE`] or memory, or an effect keeps the dialog up until its worker lands.
     fn apply(&mut self, kind: Kind) -> bool {
-        self.doc.finish();
+        if !matches!(kind, Kind::Effect(_)) {
+            self.doc.finish();
+        }
         let Some((_, f)) = &self.dialog else {
             return false;
         };
@@ -283,7 +427,9 @@ impl Paint {
                     number(f, WIDTH, 1, MAX_SIDE),
                     number(f, HEIGHT, 1, MAX_SIDE),
                 ) {
-                    (Some(w), Some(h)) => Ok(img.with_size(w, h, self.doc.secondary)),
+                    (Some(w), Some(h)) => {
+                        Ok(Change::Picture(img.with_size(w, h, self.doc.secondary)))
+                    }
                     _ => Err(bad_size(MAX_SIDE)),
                 }
             }
@@ -300,13 +446,19 @@ impl Paint {
                             (i64::from(n) * i64::from(pct) / 100).clamp(1, MAX_SIDE.into()) as i32
                         };
                         let (w, h) = (side(img.w, rh), side(img.h, rv));
+                        let filter = Filter::ALL[f.combo_selected(FILTER).unwrap_or(0)];
                         let (grown_w, grown_h) = skewed_size(w, h, sh, sv);
+                        let sides = |w: i32, h: i32| (w as u32, h as u32);
+                        let bytes = resize_bytes(sides(img.w, img.h), sides(w, h), filter);
                         if grown_w > MAX_SIDE.into() || grown_h > MAX_SIDE.into() {
                             Err(tr!("too-large", max = MAX_SIDE))
+                        } else if bytes > effects::MEMORY_CAP {
+                            Err(tr!("resize-too-large"))
                         } else if (sh, sv) == (0, 0) {
-                            Ok(img.resized(w, h))
+                            Ok(Change::Picture(img.resized(w, h, filter)))
                         } else {
-                            Ok(img.resized(w, h).skewed(sh, sv, self.doc.secondary))
+                            let out = img.resized(w, h, filter);
+                            Ok(Change::Picture(out.skewed(sh, sv, self.doc.secondary)))
                         }
                     }
                     _ => Err(bad_size(500)),
@@ -314,19 +466,24 @@ impl Paint {
             }
             Kind::Flip => {
                 let pick = FLIPS.iter().position(|id| f.checked(id) == Some(true));
-                Ok(match pick {
+                Ok(Change::Picture(match pick {
                     Some(1) => img.flipped_v(),
                     Some(2) => img.rotated(1),
                     Some(3) => img.rotated(2),
                     Some(4) => img.rotated(3),
                     _ => img.flipped_h(),
-                })
+                }))
             }
+            Kind::Effect(fx) => effect(fx, f).map(Change::Effect),
         };
         match out {
-            Ok(img) => {
+            Ok(Change::Picture(img)) => {
                 self.doc.replace(img);
                 true
+            }
+            Ok(Change::Effect(e)) => {
+                self.keep_effect(e);
+                false
             }
             Err(text) => {
                 self.error(text);

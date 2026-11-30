@@ -1,6 +1,8 @@
 //! The picture: opaque 0xFFRRGGBB pixels in rows, and the whole-picture operations of the Image
 //! menu.
 
+use image::RgbaImage;
+use repriseapp::picture::{self, Effect, Filter};
 use reprisekit::raster::{Canvas, Rect};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -158,16 +160,13 @@ impl Bitmap {
         }
     }
 
-    /// Stretched to `w`x`h`, each new pixel taking the old one under its centre.
-    pub fn resized(&self, w: i32, h: i32) -> Bitmap {
-        let (w, h) = (w.max(1), h.max(1));
-        let (sw, sh) = (self.w as i64, self.h as i64);
-        self.mapped(w, h, |x, y| {
-            (
-                ((2 * x as i64 + 1) * sw / (2 * w as i64)) as i32,
-                ((2 * y as i64 + 1) * sh / (2 * h as i64)) as i32,
-            )
-        })
+    pub fn resized(&self, w: i32, h: i32, filter: Filter) -> Bitmap {
+        Bitmap::from_rgba(&picture::resize(
+            &self.to_rgba(),
+            w.max(1) as u32,
+            h.max(1) as u32,
+            filter,
+        ))
     }
 
     /// Slanted by `h_deg` (rows shift right going down) and `v_deg` (columns shift down going
@@ -199,8 +198,10 @@ impl Bitmap {
         out
     }
 
-    pub fn invert(&mut self) {
-        self.invert_rect(self.bounds());
+    pub fn with_effect(&self, effect: Effect) -> Bitmap {
+        let mut rgba = self.to_rgba();
+        effect.apply(&mut rgba);
+        Bitmap::from_rgba(&rgba)
     }
 
     pub fn invert_rect(&mut self, r: Rect) {
@@ -253,6 +254,29 @@ impl Bitmap {
             w: c.width as i32,
             h: c.height as i32,
             px,
+        }
+    }
+
+    pub fn to_rgba(&self) -> RgbaImage {
+        let bytes = self
+            .px
+            .iter()
+            .flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8, 0xFF])
+            .collect();
+        RgbaImage::from_raw(self.w as u32, self.h as u32, bytes).expect("w*h pixels")
+    }
+
+    /// Alpha is dropped: the operations keep [`Bitmap::to_rgba`]'s opaque pixels opaque.
+    pub fn from_rgba(img: &RgbaImage) -> Bitmap {
+        Bitmap {
+            w: img.width() as i32,
+            h: img.height() as i32,
+            px: img
+                .pixels()
+                .map(|p| {
+                    0xFF00_0000 | u32::from(p[0]) << 16 | u32::from(p[1]) << 8 | u32::from(p[2])
+                })
+                .collect(),
         }
     }
 
@@ -332,9 +356,9 @@ mod tests {
     #[test]
     fn resize_doubles_and_halves_by_nearest_pixel() {
         let b = from_rows(&["#.", ".#"]);
-        assert_eq!(rows(&b.resized(4, 2)), ["##..", "..##"]);
+        assert_eq!(rows(&b.resized(4, 2, Filter::Nearest)), ["##..", "..##"]);
         let big = from_rows(&["##..", "##..", "..##", "..##"]);
-        assert_eq!(rows(&big.resized(2, 2)), ["#.", ".#"]);
+        assert_eq!(rows(&big.resized(2, 2, Filter::Nearest)), ["#.", ".#"]);
     }
 
     #[test]
@@ -346,8 +370,8 @@ mod tests {
 
     #[test]
     fn invert_and_attributes_keep_the_corner() {
-        let mut b = from_rows(&["#."]);
-        b.invert();
+        let b = from_rows(&["#."]);
+        let b = b.with_effect(Effect::Invert);
         assert_eq!(rows(&b), [".#"]);
         assert_eq!(rows(&b.with_size(3, 2, R)), [".#r", "rrr"]);
         assert_eq!(rows(&b.with_size(1, 1, R)), ["."]);

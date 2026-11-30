@@ -37,6 +37,12 @@ menu-invert = &Invert Colors
 menu-attributes = A&ttributes...
 menu-clear-image = &Clear Image
 menu-crop = Crop to &Selection
+menu-grayscale = &Grayscale
+menu-sepia = Se&pia
+menu-brightness = &Brightness/Contrast...
+menu-blur = Bl&ur...
+menu-sharpen = Sh&arpen...
+menu-hue = &Hue Shift...
 menu-colors = &Colors
 menu-edit-colors = &Edit Colors...
 menu-help = &Help
@@ -95,6 +101,7 @@ option-zoom = { $n }x
 status-position = { $x },{ $y }
 status-size = { $w }x{ $h }
 status-saving = Saving the picture...
+status-applying = Applying the effect...
 
 ## Attributes
 title-attributes = Attributes
@@ -111,6 +118,26 @@ stretch-skew-horizontal = H&orizontal:
 stretch-skew-vertical = V&ertical:
 stretch-percent = %
 stretch-degrees = Degrees
+stretch-filter = &Filter:
+filter-nearest = Nearest neighbor
+filter-bilinear = Bilinear
+filter-bicubic = Bicubic
+filter-lanczos = Lanczos
+
+## The effects that ask for settings
+title-brightness = Brightness/Contrast
+title-blur = Blur
+title-sharpen = Sharpen
+title-hue = Hue Shift
+effect-brightness = &Brightness:
+effect-contrast = &Contrast:
+effect-radius = &Radius:
+effect-amount = &Amount:
+effect-hue = &Hue:
+effect-pixels = Pixels
+effect-preview-off = Preview off for a picture this large.
+effect-too-large = The picture is too large for this effect.
+effect-failed = The effect stopped before it was done.
 
 ## Flip and Rotate
 title-flip = Flip and Rotate
@@ -166,5 +193,7 @@ unreadable = This is not a picture Paint reads.
 picture-too-large = This picture is too large to open.
 encode-stopped = The picture stopped encoding before it was done.
 bad-size = Please enter a whole number from 1 to { $max }.
+bad-number = Please enter a whole number from { $lo } to { $hi }.
 too-large = The picture would be more than { $max } pixels wide or high.
+resize-too-large = The picture is too large to resize with this filter.
 draw-failed = Paint could not draw this window. { $error }

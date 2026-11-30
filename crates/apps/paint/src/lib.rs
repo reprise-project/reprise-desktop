@@ -6,6 +6,7 @@ mod bitmap;
 mod colors;
 mod dialogs;
 mod doc;
+mod effects;
 mod file;
 mod files;
 mod history;
@@ -106,6 +107,8 @@ struct Paint {
     encoding: Option<files::Encoding>,
     /// What a JPEG XL's worker encodes with; tests put their own in.
     encoder: files::Encoder,
+    /// Effects working on their worker.
+    fx: effects::Effects,
     waker: Option<Waker>,
     /// JPEG quality, from Save As.
     quality: u8,
@@ -189,6 +192,7 @@ impl Paint {
             zip_then: None,
             encoding: None,
             encoder: file::encode,
+            fx: effects::Effects::default(),
             waker: None,
             path,
             quality: file::DEFAULT_QUALITY,
@@ -377,12 +381,15 @@ impl App for Paint {
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         self.dialog_text = ctx.text.clone();
         self.prime(ctx);
-        // A save into a zip or a JPEG XL save writes the picture as it was: no window edits or
-        // saves meanwhile.
-        let saving = self.zip_save.running() || self.encoding.is_some();
-        if saving && !self.zip_save.owns(win) && repriseapp::jobbox::is_input(&ev) {
-            if let (MAIN, Event::CloseRequest, Some(e)) = (win, &ev, &mut self.encoding) {
-                e.close = true;
+        // A save into a zip or a JPEG XL save writes the picture as it was, and an effect being
+        // kept changes it: no window edits or saves meanwhile.
+        let busy = self.zip_save.running() || self.encoding.is_some() || self.fx.applying;
+        if busy && !self.zip_save.owns(win) && repriseapp::jobbox::is_input(&ev) {
+            if (win, &ev) == (MAIN, &Event::CloseRequest) {
+                match &mut self.encoding {
+                    Some(e) => e.close = true,
+                    None => self.fx.close = self.fx.applying,
+                }
             }
             return Reply::none();
         }
@@ -396,6 +403,10 @@ impl App for Paint {
         };
         let encoded = match (win, &ev) {
             (MAIN, Event::Wake) => self.encode_woke(),
+            _ => None,
+        };
+        let effected = match (win, &ev) {
+            (MAIN, Event::Wake) => self.effect_woke(),
             _ => None,
         };
         let reply = match win {
@@ -416,6 +427,10 @@ impl App for Paint {
             Woke::Ended(ended) => reply.and(self.zip_saved(ended)),
         };
         let reply = match encoded {
+            Some(landed) => reply.and(landed),
+            None => reply,
+        };
+        let reply = match effected {
             Some(landed) => reply.and(landed),
             None => reply,
         };
