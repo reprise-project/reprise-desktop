@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Document Viewer
+Comment=Shows the pages of a PDF document, scrolled, zoomed and printed.
+Exec=reprise-docview %f
+StartupNotify=true
+Icon=x-office-document
+Categories=Office;Viewer;
+MimeType=application/pdf;
+StartupWMClass=reprise.docview
+Terminal=false

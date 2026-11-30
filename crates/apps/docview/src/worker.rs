@@ -42,7 +42,6 @@ pub enum Msg<K> {
         /// Counts the pictures posted, so the viewer can say which it has taken in.
         seq: u64,
         key: K,
-        ask: Ask,
         pixels: Result<Vec<u32>, PageError>,
     },
 }
@@ -209,7 +208,6 @@ fn work<K: Clone + PartialEq>(
                     generation,
                     seq,
                     key: want.key,
-                    ask: want.ask,
                     pixels,
                 });
             }

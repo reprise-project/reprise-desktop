@@ -1,0 +1,305 @@
+//! The viewer driven in process: documents opened and pages drawn by [`render::serve`] on the
+//! spot in place of the worker and its renderer.
+
+use super::*;
+use crate::fixture;
+use crate::fonts::Mapped;
+use crate::render::Limits;
+use menu::{row, title};
+use repriseapp::{KeyInput, Mods, PointerInput};
+use reprisekit::interface::Interface;
+use reprisekit::pins::fnv;
+use reprisekit::textedit::{EditKey, keysym};
+use reprisekit::theme::FontConfig;
+
+fn test_ctx() -> Ctx {
+    Ctx {
+        theme: Theme::default(),
+        text: TextRenderer::load(&FontConfig::default()).into(),
+        icons: reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
+            "test",
+            &[],
+        )),
+        caret_on: true,
+        size: (560, 400),
+        maximized: false,
+        origin: (0, 0),
+        wake: repriseapp::Waker::noop(),
+        heads: Default::default(),
+        want_tick: Default::default(),
+        output_size: None,
+        at_pick: false,
+        text_size: 100,
+    }
+}
+
+const LIMITS: Limits = Limits {
+    file: 1 << 20,
+    cpu_seconds: 60,
+};
+
+/// The renderer's replies to opening `file` and to `asks`, from one run of [`render::serve`].
+fn serve(file: &[u8], asks: &[Ask]) -> Vec<u8> {
+    let mut input = Vec::new();
+    proto::write_hello(&mut input, file.len() as u64).unwrap();
+    input.extend_from_slice(file);
+    for a in asks {
+        input.extend(a.to_bytes());
+    }
+    let mut out = Vec::new();
+    render::serve(&mut input.as_slice(), &mut out, LIMITS, Mapped::default()).unwrap();
+    out
+}
+
+/// The viewer on `file`, opened as the worker would answer.
+fn opened(file: Vec<u8>) -> Viewer {
+    let mut v = Viewer::new(Some("/docs/manual.pdf".into()));
+    v.load();
+    let out = serve(&file, &[]);
+    let doc = proto::read_opened(&mut out.as_slice())
+        .unwrap()
+        .map_err(|_| OpenError::Unreadable("fixture".into()));
+    v.handle(Msg::Opened {
+        generation: v.generation,
+        doc,
+        bytes: Some(Arc::new(file)),
+    });
+    v
+}
+
+/// Draws the main window at scale `s` until it wants no more pictures, drawing each want in
+/// process; returns the last canvas.
+fn settle(v: &mut Viewer, ctx: &mut Ctx, s: i32) -> Canvas {
+    v.follow_scale(MAIN, s, ctx);
+    for _ in 0..8 {
+        let mut c = Canvas::with_scale(ctx.size.0 as u32, ctx.size.1 as u32, s);
+        ctx.at_scale(s, |ctx| v.draw(MAIN, &mut c, ctx));
+        if v.wants.is_empty() {
+            return c;
+        }
+        let file = v.doc.as_ref().unwrap().bytes.clone();
+        let asks: Vec<Ask> = v.wants.iter().map(|w| w.ask).collect();
+        let out = serve(&file, &asks);
+        let mut r = out.as_slice();
+        proto::read_opened(&mut r).unwrap().unwrap();
+        for ask in asks {
+            let pixels = proto::read_picture(&mut r, &ask)
+                .unwrap()
+                .map_err(PageError::Failed);
+            v.seen += 1;
+            v.handle(Msg::Drawn {
+                generation: v.generation,
+                seq: v.seen,
+                key: ask,
+                pixels,
+            });
+        }
+    }
+    panic!("the window still wants {:?}", v.wants);
+}
+
+fn key(v: &mut Viewer, sym: u32, ctrl: bool, ctx: &mut Ctx) -> Reply {
+    let mods = Mods {
+        ctrl,
+        ..Mods::default()
+    };
+    let ev = Event::Key(KeyInput {
+        sym,
+        utf8: None,
+        mods,
+        edit: None,
+    });
+    v.event(MAIN, ev, ctx)
+}
+
+fn typed(v: &mut Viewer, text: &str, ctx: &mut Ctx) {
+    for ch in text.chars() {
+        let ev = Event::Key(KeyInput {
+            sym: u32::from(ch),
+            utf8: Some(ch.to_string()),
+            mods: Mods::default(),
+            edit: Some(EditKey::Insert(ch.to_string())),
+        });
+        v.event(MAIN, ev, ctx);
+    }
+}
+
+fn status(v: &mut Viewer, ctx: &Ctx) -> [String; 2] {
+    v.status_texts(ctx)
+}
+
+#[test]
+fn the_main_window_is_pinned_per_interface_and_scale() {
+    reprisekit::pins::fonts();
+    let mut got = Vec::new();
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        for s in [1, 2] {
+            let mut v = opened(fixture::pages(&[(200, 100), (100, 300), (200, 100)]));
+            let mut ctx = test_ctx();
+            ctx.theme = reprisekit::interfaces::theme_for(i);
+            v.toggle_side(Side::Thumbnails);
+            let c = settle(&mut v, &mut ctx, s);
+            got.push((format!("{i:?}@{s}"), fnv(&c)));
+            v.toggle_side(Side::Bookmarks);
+            v.doc.as_mut().unwrap().outline = vec![Entry {
+                depth: 0,
+                title: "Cover".into(),
+                page: Some(0),
+            }];
+            v.outline = sidebar::outline_tree(&v.doc.as_ref().unwrap().outline);
+            v.failed.insert(1);
+            let c = settle(&mut v, &mut ctx, s);
+            got.push((format!("{i:?}@{s} bookmarks"), fnv(&c)));
+        }
+    }
+    let file = reprisekit::crate_dir!().join("tests/pins/main_window.txt");
+    reprisekit::pins::check_file(&file, &got);
+}
+
+#[test]
+fn a_drawn_window_settles_with_every_page_in_view_drawn() {
+    let mut v = opened(fixture::pages(&[(200, 100), (100, 300)]));
+    let mut ctx = test_ctx();
+    v.toggle_side(Side::Thumbnails);
+    v.follow_scale(MAIN, 1, &mut ctx);
+    let mut c = Canvas::with_scale(560, 400, 1);
+    v.draw(MAIN, &mut c, &ctx);
+    let asked: Vec<(u32, bool)> = (v.wants.iter())
+        .map(|w| (w.ask.page, w.ask.rect[2] <= 96))
+        .collect();
+    assert_eq!(
+        asked,
+        [(0, false), (1, false), (0, true), (1, true)],
+        "the pages in view first, then their thumbnails"
+    );
+    settle(&mut v, &mut ctx, 1);
+    let mut again = Canvas::with_scale(560, 400, 1);
+    v.draw(MAIN, &mut again, &ctx);
+    assert!(v.wants.is_empty(), "nothing asked twice: {:?}", v.wants);
+}
+
+#[test]
+fn the_keys_and_the_page_field_go_from_page_to_page() {
+    let mut v = opened(fixture::pages(&[(612, 792); 5]));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    assert_eq!(status(&mut v, &ctx)[0], "Page 1 of 5");
+    key(&mut v, keysym::RIGHT, false, &mut ctx);
+    assert_eq!((v.current, v.field.value()), (1, 2));
+    key(&mut v, keysym::END, false, &mut ctx);
+    assert_eq!(v.current, 4);
+    assert!(!v.row_live(title::VIEW, row::NEXT), "no page past the last");
+    key(&mut v, keysym::HOME, false, &mut ctx);
+    assert_eq!(v.current, 0);
+    key(&mut v, u32::from(b'g'), true, &mut ctx);
+    assert_eq!(v.focus, Focus::Field);
+    typed(&mut v, "3", &mut ctx);
+    assert_eq!(v.current, 0, "typing alone goes nowhere");
+    key(&mut v, keysym::RETURN, false, &mut ctx);
+    assert_eq!((v.current, v.focus), (2, Focus::Pages));
+    assert_eq!(status(&mut v, &ctx)[0], "Page 3 of 5");
+    let top = v.pages.top;
+    key(&mut v, keysym::PAGE_DOWN, false, &mut ctx);
+    assert!(v.pages.top > top, "Page Down scrolls");
+}
+
+#[test]
+fn a_scroll_names_the_page_filling_most_of_the_view() {
+    let mut v = opened(fixture::pages(&[(612, 792); 4]));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    let f = v.frame(&ctx).unwrap();
+    v.pages.top = f.col.rects[2].y + 10;
+    v.pages.pan(0, 0, &f.lay);
+    v.scrolled(&ctx);
+    assert_eq!(v.current, 2);
+}
+
+#[test]
+fn the_zoom_steps_fits_and_keeps_the_page_in_view() {
+    let mut v = opened(fixture::pages(&[(612, 792); 3]));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    key(&mut v, u32::from(b'0'), true, &mut ctx);
+    assert_eq!(status(&mut v, &ctx)[1], "100%");
+    key(&mut v, u32::from(b'='), true, &mut ctx);
+    assert_eq!(status(&mut v, &ctx)[1], "150%");
+    key(&mut v, u32::from(b'1'), true, &mut ctx);
+    assert_eq!(v.zoom, Zoom::Page);
+    let f = v.frame(&ctx).unwrap();
+    let (b, page) = (f.lay.device_view(), f.page(0));
+    assert!(
+        page.height <= b.height && page.y >= b.y,
+        "a page fits whole"
+    );
+    key(&mut v, keysym::END, false, &mut ctx);
+    key(&mut v, u32::from(b'2'), true, &mut ctx);
+    let f = v.frame(&ctx).unwrap();
+    assert!(
+        f.shown().contains(&2),
+        "fitting the width kept the last page in view"
+    );
+}
+
+#[test]
+fn a_document_that_cannot_open_says_why_and_a_failed_page_is_not_asked_again() {
+    let mut v = Viewer::new(Some("/docs/locked.pdf".into()));
+    v.load();
+    v.handle(Msg::Opened {
+        generation: v.generation,
+        doc: Err(OpenError::Encrypted),
+        bytes: None,
+    });
+    assert_eq!(v.blank_text(), tr!("protected"));
+    assert!(!v.row_live(title::FILE, row::PRINT));
+    let mut v = opened(fixture::pages(&[(612, 792)]));
+    let mut ctx = test_ctx();
+    v.follow_scale(MAIN, 1, &mut ctx);
+    let mut c = Canvas::with_scale(560, 400, 1);
+    v.draw(MAIN, &mut c, &ctx);
+    let ask = v.wants[0].ask;
+    v.handle(Msg::Drawn {
+        generation: v.generation,
+        seq: 1,
+        key: ask,
+        pixels: Err(PageError::Lost("crashed".into())),
+    });
+    v.draw(MAIN, &mut c, &ctx);
+    assert!(v.wants.is_empty(), "{:?}", v.wants);
+}
+
+#[test]
+fn an_outline_entry_goes_to_its_page() {
+    let mut v = opened(fixture::with_outline());
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    assert!(v.row_live(title::VIEW, row::BOOKMARKS));
+    v.command(title::VIEW, row::BOOKMARKS, &ctx);
+    v.focus = Focus::Side;
+    key(&mut v, keysym::DOWN, false, &mut ctx);
+    key(&mut v, keysym::DOWN, false, &mut ctx);
+    key(&mut v, keysym::RETURN, false, &mut ctx);
+    let picked = v.outline.selected.clone().unwrap();
+    let id = v.outline.node(&picked).unwrap().id as usize;
+    let page = v.doc.as_ref().unwrap().outline[id].page.unwrap() as usize;
+    assert_eq!(v.current, page);
+}
+
+#[test]
+fn a_click_on_a_thumbnail_goes_to_its_page() {
+    let mut v = opened(fixture::pages(&[(612, 792); 3]));
+    let mut ctx = test_ctx();
+    v.toggle_side(Side::Thumbnails);
+    settle(&mut v, &mut ctx, 1);
+    let t = v.thumbs_frame(&ctx).unwrap();
+    let r = pages::moved(t.col.rects[1], t.origin);
+    let press = PointerInput::Press {
+        x: r.x + r.width / 2,
+        y: r.y + r.height / 2,
+        button: repriseapp::BTN_LEFT,
+        time: 0,
+        mods: Mods::default(),
+    };
+    v.event(MAIN, Event::Pointer(press), &mut ctx);
+    assert_eq!((v.current, v.focus), (1, Focus::Side));
+}
