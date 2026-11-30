@@ -594,7 +594,7 @@ fn each_layout_in(
 fn each_pane_fits_its_graphs_and_figure_column_inside_the_page_at_any_size() {
     let wide = (1000, 680);
     each_layout(
-        &[pages::CLIENT, pages::MIN, (760, 560), wide],
+        &[pages::CLIENT, pages::MIN, (590, 460), wide],
         |size, k, lay, t, ctx| {
             let pane = k.pane();
             let inner = pages::layout(t, ctx).inner;
@@ -669,7 +669,7 @@ fn no_figure_label_or_value_is_cut_at_any_size_from_the_smallest_and_at_150_perc
 fn no_figure_cut_in(ctx: Ctx) {
     each_layout_in(
         ctx,
-        &[pages::MIN, pages::CLIENT, (760, 560), (1000, 680)],
+        &[pages::MIN, (590, 460), pages::CLIENT, (1000, 680)],
         |size, k, lay, t, ctx| {
             let size = (size, ctx.theme.text);
             let px = ctx.theme.fonts.size_px;
@@ -744,14 +744,14 @@ fn a_figure_that_wrapped_stays_wrapped_until_the_device_or_the_size_changes() {
             .map(|(_, at)| at.wrapped)
             .expect("the governor figure")
     };
-    let long = "a governor named far too long for its line, longer than any column is wide";
+    let long = "a governor named far too long for its line, longer than the column is wide at any size this test lays the page out at";
     t.take(governor("powersave"), &mut ctx);
     assert!(!wrapped(&t, &ctx));
     t.take(governor(long), &mut ctx);
     assert!(wrapped(&t, &ctx));
     t.take(governor("powersave"), &mut ctx);
     assert!(wrapped(&t, &ctx), "the next, short sample keeps the wrap");
-    ctx.size = (760, 560);
+    ctx.size = (1000, 680);
     assert!(!wrapped(&t, &ctx), "another size measures afresh");
     t.take(governor(long), &mut ctx);
     t.take(governor("powersave"), &mut ctx);
@@ -787,7 +787,10 @@ fn the_figures_column_scrolls_under_the_wheel_and_starts_at_the_top_for_another_
     pages::follow_form(&mut t, &ctx);
     let lay = pages::layout(&t, &ctx).perf.unwrap();
     let col = lay.column.unwrap();
-    assert!(col.view.bar.is_some(), "the Disk pane scrolls at 590x460");
+    assert!(
+        col.view.bar.is_some(),
+        "the Disk pane scrolls at the opening size"
+    );
     let group = |t: &TaskMgr| t.form.item("activity").unwrap().rect;
     let before = group(&t);
     let (x, y) = centre(col.view.clip);
