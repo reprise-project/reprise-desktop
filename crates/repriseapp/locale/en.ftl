@@ -132,3 +132,15 @@ unlock-retype = Keys came too early, so the passphrase was cleared.
 navrow-control-panel = Control Panel
 # What a Control Panel window says of text typed into its address that names no page, heading or program.
 navrow-not-found = Cannot find '{ $typed }'. Check the spelling and try again.
+
+## Save As for a picture: Files of type, the quality row under it, and a failed encode
+filter-png = PNG (*.png)
+filter-jpeg = JPEG (*.jpg;*.jpeg)
+filter-jxl = JPEG XL (*.jxl)
+filter-bmp = Bitmap (*.bmp)
+quality-label = &Quality:
+quality-best = Best (100)
+quality-high = High (90)
+quality-good = Good (75)
+quality-small = Small (50)
+encode-stopped = The picture stopped encoding before it was done.

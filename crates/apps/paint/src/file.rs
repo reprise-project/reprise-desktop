@@ -1,42 +1,11 @@
 //! Reading and writing pictures. Anything `repriseapp::decode` reads opens; PNG, JPEG, JPEG XL
-//! and BMP save through `reprisefs::stillfile`, the type following the name's extension.
+//! and BMP save through `reprisefs::stillfile`.
 
 use crate::bitmap::Bitmap;
 use repriseapp::decode::{Budget, Decoders, Unread};
-use repriseconf::config::{ScreenshotConfig, ShotFormat};
-use reprisefs::stillfile::{self, Pixels, PngLevel, Still};
+use reprisefs::stillfile::{self, Pixels, Still};
 use reprisekit::tr;
 use std::path::Path;
-
-pub const DEFAULT_QUALITY: u8 = 90;
-
-/// Save As's types in its list's order, JPEG at `quality`. PNG saves at the default level and
-/// JPEG XL at `[screenshot]`'s default JPEG XL settings.
-pub fn save_types(quality: u8) -> [Still; 4] {
-    let jxl = ScreenshotConfig {
-        format: ShotFormat::Jxl,
-        ..Default::default()
-    };
-    [
-        Still::Png(PngLevel::Default),
-        Still::Jpg(quality),
-        jxl.still(),
-        Still::Bmp,
-    ]
-}
-
-/// The type a file named `path` saves as, JPEG at `quality`; None for a type Paint does not save.
-pub fn still_of(path: &Path, quality: u8) -> Option<Still> {
-    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
-    let at = match ext.as_str() {
-        "png" => 0,
-        "jpg" | "jpeg" | "jpe" => 1,
-        "jxl" => 2,
-        "bmp" | "dib" => 3,
-        _ => return None,
-    };
-    Some(save_types(quality)[at])
-}
 
 /// `bytes` as a picture, turned upright by its Exif orientation, transparent pixels on white.
 pub fn decode(bytes: &[u8]) -> Result<Bitmap, String> {
@@ -87,6 +56,7 @@ mod tests {
     use super::*;
     use crate::bitmap::{BLACK, WHITE};
     use image::ImageEncoder;
+    use reprisefs::stillfile::PngLevel;
 
     fn sample() -> Bitmap {
         let mut b = Bitmap::new(5, 3, WHITE);
@@ -103,7 +73,7 @@ mod tests {
         for how in [PNG, Still::Bmp] {
             let path = dir.path().join(format!("pic.{}", how.extension()));
             save(&sample(), &path, &how).unwrap();
-            assert_eq!(still_of(&path, DEFAULT_QUALITY), Some(how));
+            assert_eq!(repriseapp::saveas::still_of(&path, 90), Some(how));
             assert_eq!(load(&path).unwrap(), sample(), "{how:?}");
         }
     }
@@ -188,15 +158,5 @@ mod tests {
         assert!(r > 200 && bl < 60, "top is red");
         let [_, r, _, bl] = b.get(1, 6).unwrap().to_be_bytes();
         assert!(r < 60 && bl > 200, "bottom is blue");
-    }
-
-    #[test]
-    fn extensions_pick_the_type() {
-        let of = |p: &str| still_of(Path::new(p), 75);
-        assert_eq!(of("/home/u/a.JPEG"), Some(Still::Jpg(75)));
-        assert_eq!(of("/home/u/a.dib"), Some(Still::Bmp));
-        assert!(matches!(of("/home/u/a.jxl"), Some(Still::Jxl(_))));
-        assert_eq!(of("/home/u/a.gif"), None);
-        assert_eq!(of("/home/u/a"), None);
     }
 }

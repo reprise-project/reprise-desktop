@@ -726,24 +726,8 @@ fn no_on_the_recovered_question_removes_the_file_and_leaves_the_picture() {
 }
 
 #[test]
-fn save_as_adds_the_types_extension_only_when_missing() {
-    let p = PathBuf::from("/home/u/Pictures/cat");
-    assert_eq!(
-        files::with_ext(p.clone(), &Still::Jpg(90)),
-        PathBuf::from("/home/u/Pictures/cat.jpg")
-    );
-    let jxl = file::save_types(90)[2];
-    assert_eq!(
-        files::with_ext(p, &jxl),
-        PathBuf::from("/home/u/Pictures/cat.jxl")
-    );
-    let png = PathBuf::from("/home/u/Pictures/cat.PNG");
-    assert_eq!(files::with_ext(png.clone(), &Still::Bmp), png);
-}
-
-#[test]
 fn save_as_offers_png_jpeg_jpeg_xl_and_bmp_in_that_order() {
-    let types = file::save_types(75);
+    let types = repriseapp::saveas::types(75);
     let exts: Vec<&str> = types.iter().map(Still::extension).collect();
     assert_eq!(exts, ["png", "jpg", "jxl", "bmp"]);
     assert_eq!(types[1], Still::Jpg(75), "JPEG takes the quality row's");

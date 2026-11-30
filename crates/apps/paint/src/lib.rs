@@ -195,7 +195,7 @@ impl Paint {
             fx: effects::Effects::default(),
             waker: None,
             path,
-            quality: file::DEFAULT_QUALITY,
+            quality: repriseapp::saveas::DEFAULT_QUALITY,
             zoom: 1,
             magnify: 4,
             grid: true,

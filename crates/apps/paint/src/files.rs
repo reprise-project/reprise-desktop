@@ -3,24 +3,17 @@
 
 use super::*;
 use repriseapp::filedlg::{Driven, taken};
+use repriseapp::saveas::{self, Worker};
 use reprisefs::stillfile::{PngLevel, Still};
-use reprisekit::controls::combo::{self, Combo};
-use reprisekit::controls::filedlg::{self, DlgMode, Fields};
-use reprisekit::controls::form::{Control, Item};
+use reprisekit::controls::filedlg::{DlgMode, Fields};
 use std::path::Path;
-use std::sync::mpsc::{Receiver, TryRecvError};
-
-const QUALITY: &str = "quality";
-const QUALITIES: [u8; 4] = [100, 90, 75, 50];
-const QUALITY_ROW_H: i32 = combo::COMBO_H + 8;
 
 /// The type an unsaved picture is kept in for recovery: quick to write when Paint is ending.
 const RECOVERY: Still = Still::Png(PngLevel::Fast);
 
 /// A JPEG XL encode on its worker, and where its bytes go once it ends.
 pub(crate) struct Encoding {
-    /// The worker's answer: the encode's result, or None when it panicked.
-    answer: Receiver<Option<Result<Vec<u8>, String>>>,
+    job: Worker<Vec<u8>>,
     to: Dest,
     /// The main window's close box was pressed meanwhile: it is acted on once the encode ends.
     pub(crate) close: bool,
@@ -42,48 +35,6 @@ enum After {
     Then(Option<Then>),
     /// Save As's file: the picture takes its name, Save As closes and what waited on it runs.
     SaveAs,
-}
-
-fn quality_row(quality: u8) -> Form {
-    let names = [
-        tr!("quality-best"),
-        tr!("quality-high"),
-        tr!("quality-good"),
-        tr!("quality-small"),
-    ];
-    let names: Vec<&str> = names.iter().map(String::as_str).collect();
-    let at = QUALITIES.iter().position(|&q| q == quality).unwrap_or(1);
-    let field = Rect::new(
-        filedlg::FIELD_X,
-        filedlg::EXTRA_Y,
-        filedlg::field_w(filedlg::CLIENT.0),
-        combo::COMBO_H,
-    );
-    Form::new(vec![
-        Item::label_at(
-            "quality-label",
-            filedlg::ROW_LABEL_X,
-            filedlg::EXTRA_Y + 3,
-            filedlg::FIELD_X - filedlg::ROW_LABEL_X,
-            &tr!("quality-label"),
-        ),
-        Item::new(
-            QUALITY,
-            field,
-            Control::Combo(Combo::new(&names, at, names.len())),
-        ),
-    ])
-}
-
-/// `path` with the type's extension added when its own names no type Paint saves.
-pub fn with_ext(path: PathBuf, how: &Still) -> PathBuf {
-    if file::still_of(&path, file::DEFAULT_QUALITY).is_some() {
-        return path;
-    }
-    let mut s = path.into_os_string();
-    s.push(".");
-    s.push(how.extension());
-    PathBuf::from(s)
 }
 
 fn default_dir() -> PathBuf {
@@ -114,9 +65,9 @@ impl Paint {
             multiple: false,
             filters: vec![
                 tr!("filter-pictures"),
-                tr!("filter-png"),
-                tr!("filter-jpeg"),
-                tr!("filter-bmp"),
+                saveas::filter(&Still::Png(PngLevel::Default)),
+                saveas::filter(&Still::Jpg(self.quality)),
+                saveas::filter(&Still::Bmp),
                 tr!("filter-all"),
             ],
         });
@@ -131,16 +82,11 @@ impl Paint {
             accept_label: tr!("save-button"),
             mode: DlgMode::Save,
             multiple: false,
-            filters: vec![
-                tr!("filter-png"),
-                tr!("filter-jpeg"),
-                tr!("filter-jxl"),
-                tr!("filter-bmp"),
-            ],
+            filters: saveas::filters(),
         });
-        dlg.set_extra(quality_row(self.quality), QUALITY_ROW_H);
+        saveas::add_quality_row(&mut dlg, self.quality);
         if let Some(stem) = (self.path.as_deref())
-            .filter(|p| file::still_of(p, self.quality).is_none())
+            .filter(|p| saveas::still_of(p, self.quality).is_none())
             .and_then(Path::file_stem)
         {
             dlg.set_file_name(&format!("{}.png", stem.to_string_lossy()));
@@ -314,13 +260,10 @@ impl Paint {
         let (Some(dlg), Some(path)) = (self.saveas.as_mut(), self.path.as_deref()) else {
             return;
         };
-        let Some(how) = file::still_of(path, self.quality) else {
+        let Some(how) = saveas::still_of(path, self.quality) else {
             return;
         };
-        let Some(at) = file::save_types(self.quality)
-            .iter()
-            .position(|t| *t == how)
-        else {
+        let Some(at) = saveas::types(self.quality).iter().position(|t| *t == how) else {
             return;
         };
         dlg.set_file_name(&path.file_name().unwrap_or_default().to_string_lossy());
@@ -331,7 +274,7 @@ impl Paint {
     /// opened goes through Save As.
     fn writable(&self) -> Option<(PathBuf, Still)> {
         let path = self.path.clone()?;
-        file::still_of(&path, self.quality).map(|how| (path, how))
+        saveas::still_of(&path, self.quality).map(|how| (path, how))
     }
 
     /// Notes a Yes to updating the zip the picture came out of, so its saves stop asking.
@@ -438,34 +381,25 @@ impl Paint {
             return self.encoded(bytes, to);
         }
         let waker = self.waker.clone().unwrap_or_else(Waker::noop);
-        let (poster, answer) = repriseapp::Poster::channel(waker);
         let img = self.doc.img.clone();
         let encode = self.encoder;
-        let worker = std::thread::Builder::new()
-            .name("paint-encode".into())
-            .spawn(move || {
-                let run = std::panic::AssertUnwindSafe(|| encode(&img, &how));
-                poster.post(std::panic::catch_unwind(run).ok());
-            });
-        if let Err(e) = worker {
-            return self.encoded(Err(e.to_string()), to);
+        match Worker::spawn("paint-encode", waker, move || encode(&img, &how)) {
+            Ok(job) => {
+                self.encoding = Some(Encoding {
+                    job,
+                    to,
+                    close: false,
+                });
+                Reply::redraw_all()
+            }
+            Err(e) => self.encoded(Err(e.to_string()), to),
         }
-        self.encoding = Some(Encoding {
-            answer,
-            to,
-            close: false,
-        });
-        Reply::redraw_all()
     }
 
     /// On `Event::Wake`: a worker's encode that ended goes where it was headed, and a close box
     /// pressed meanwhile is acted on.
     pub(crate) fn encode_woke(&mut self) -> Option<Reply> {
-        let bytes = match self.encoding.as_ref()?.answer.try_recv() {
-            Ok(Some(bytes)) => bytes,
-            Ok(None) | Err(TryRecvError::Disconnected) => Err(tr!("encode-stopped")),
-            Err(TryRecvError::Empty) => return None,
-        };
+        let bytes = self.encoding.as_ref()?.job.ended()?;
         let Encoding { to, close, .. } = self.encoding.take()?;
         let landed = self.encoded(bytes, to);
         Some(match close {
@@ -498,7 +432,7 @@ impl Paint {
         let then = match after {
             After::Then(then) => then,
             After::SaveAs => {
-                if let Some(q) = self.saveas_quality() {
+                if let Some(q) = self.saveas.as_ref().and_then(saveas::quality) {
                     self.quality = q;
                 }
                 self.path = Some(path);
@@ -690,14 +624,7 @@ impl Paint {
                 return Reply::redraw_all();
             }
         };
-        let quality = self.saveas_quality().unwrap_or(self.quality);
-        let types = file::save_types(quality);
-        let how = (self.saveas.as_ref())
-            .and_then(|d| types.get(d.filter()).copied())
-            .unwrap_or(types[0]);
-        let quoted = self.saveas.as_ref().is_some_and(FileDlg::name_quoted);
-        let path = if quoted { path } else { with_ext(path, &how) };
-        let how = file::still_of(&path, quality).unwrap_or(how);
+        let (path, how) = saveas::picked(self.saveas.as_ref(), path, self.quality);
         if self.refused(&path) {
             return Reply::redraw_all();
         }
@@ -711,14 +638,6 @@ impl Paint {
             return Reply::redraw_all();
         }
         self.write(path, how, After::SaveAs)
-    }
-
-    /// The JPEG quality Save As's row shows.
-    fn saveas_quality(&self) -> Option<u8> {
-        (self.saveas.as_ref())
-            .and_then(FileDlg::extra)
-            .and_then(|f| f.combo_selected(QUALITY))
-            .and_then(|i| QUALITIES.get(i).copied())
     }
 }
 
