@@ -76,7 +76,7 @@ mod tests {
 
     use crate::config::LockMedia;
     use crate::console::Side;
-    use crate::harness::Harness;
+    use crate::harness::{Harness, TestClient};
     use crate::lockview::{Helpers, Lock};
 
     const BUS: &str = "org.mpris.MediaPlayer2.mpv.instance7";
@@ -149,8 +149,9 @@ mod tests {
         }
     }
 
-    /// A harness locked behind its own screen over one window, the password check never passing.
-    fn locked(with: Option<Players>) -> Harness {
+    /// A harness locked behind its own screen over one window, the password check never passing,
+    /// and the window's client, which keeps the window while it lives.
+    fn locked(with: Option<Players>) -> (Harness, TestClient) {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
         let mut c = h.connect();
@@ -168,7 +169,7 @@ mod tests {
             h.state.preview_players.players = p;
         }
         crate::lockview::lock(&mut h.state);
-        h
+        (h, c)
     }
 
     fn lock(h: &Harness) -> &Lock {
@@ -191,17 +192,20 @@ mod tests {
         h.dispatch();
     }
 
-    /// The lock's state the strip must leave alone: still locked, the window behind unfocused,
+    /// The lock's state the strip must leave alone: still locked, no client taking the keyboard,
     /// nothing typed.
-    fn untouched(h: &Harness) {
+    fn untouched(h: &mut Harness, c: &mut TestClient) {
         assert!(h.state.console_locked(), "the session stays locked");
-        assert_eq!(h.state.focused, None, "no window takes the keyboard");
+        let kb = h.state.seat.get_keyboard().expect("a keyboard");
+        assert_eq!(kb.current_focus(), None, "no client takes the keyboard");
+        h.roundtrip(c);
+        assert_eq!(c.side.keys, [], "the window behind hears no key");
         assert_eq!(lock(h).input(), "", "nothing reaches the password");
     }
 
     #[test]
     fn the_strips_buttons_call_only_the_players_previous_play_pause_and_next_by_its_unique_name() {
-        let mut h = locked(Some(players("Playing", true)));
+        let (mut h, mut c) = locked(Some(players("Playing", true)));
         for t in Transport::ALL {
             click(&mut h, Part::Media(t));
         }
@@ -214,7 +218,7 @@ mod tests {
                 (bus, "Next")
             ]
         );
-        untouched(&h);
+        untouched(&mut h, &mut c);
         assert_eq!(
             lock(&h).view.model.focus,
             Part::Password,
@@ -224,15 +228,15 @@ mod tests {
 
     #[test]
     fn a_greyed_button_calls_nothing() {
-        let mut h = locked(Some(players("Paused", false)));
+        let (mut h, mut c) = locked(Some(players("Paused", false)));
         click(&mut h, Part::Media(Transport::Previous));
         assert!(sent(&h).is_empty(), "the player can't go back");
-        untouched(&h);
+        untouched(&mut h, &mut c);
     }
 
     #[test]
     fn tab_reaches_the_buttons_after_the_screens_own_and_enter_presses_them() {
-        let mut h = locked(Some(players("Playing", true)));
+        let (mut h, mut c) = locked(Some(players("Playing", true)));
         let stops = lock(&h).view.model.stops();
         let at = |p| stops.iter().position(|&s| s == p).unwrap();
         assert_eq!(at(Part::Password), 0, "the password comes first");
@@ -249,12 +253,12 @@ mod tests {
         assert_eq!(tree.find(Role::Button, "Pause"), Some(tree.focus()));
         tap(&mut h, KEY_ENTER);
         assert_eq!(sent(&h), [(OWNER.to_string(), "PlayPause")]);
-        untouched(&h);
+        untouched(&mut h, &mut c);
     }
 
     #[test]
     fn typing_on_a_focused_media_button_types_into_the_password() {
-        let mut h = locked(Some(players("Playing", true)));
+        let (mut h, _c) = locked(Some(players("Playing", true)));
         for _ in 0..lock(&h).view.model.stops().len() - 2 {
             tap(&mut h, KEY_TAB);
         }
@@ -273,7 +277,7 @@ mod tests {
 
     #[test]
     fn the_strip_shows_the_title_and_artist_and_nothing_else_of_the_player() {
-        let h = locked(Some(players("Playing", true)));
+        let (h, _c) = locked(Some(players("Playing", true)));
         assert_eq!(
             lock(&h)
                 .view
@@ -329,7 +333,7 @@ mod tests {
 
     #[test]
     fn a_player_going_while_locked_takes_the_strip_and_its_focus_away() {
-        let mut h = locked(Some(players("Playing", true)));
+        let (mut h, _c) = locked(Some(players("Playing", true)));
         for _ in 0..lock(&h).view.model.stops().len() - 1 {
             tap(&mut h, KEY_TAB);
         }
@@ -353,8 +357,8 @@ mod tests {
 
     #[test]
     fn with_no_player_the_lock_has_no_strip_and_the_same_stops_and_parts() {
-        let h = locked(None);
-        let bare = locked(Some(players("Stopped", true)));
+        let (h, _c) = locked(None);
+        let (bare, _bare_c) = locked(Some(players("Stopped", true)));
         for h in [&h, &bare] {
             let l = lock(h);
             assert_eq!(l.view.model.media, None, "a stopped player shows nothing");
@@ -367,7 +371,7 @@ mod tests {
 
     #[test]
     fn the_remote_sides_lock_shows_no_player() {
-        let mut h = locked(Some(players("Playing", true)));
+        let (mut h, _c) = locked(Some(players("Playing", true)));
         assert!(super::shown(&h.state, Side::Remote).is_none());
         super::press(&mut h.state, Side::Remote, Transport::PlayPause);
         assert!(sent(&h).is_empty());
@@ -375,7 +379,7 @@ mod tests {
 
     #[test]
     fn in_lock_mode_the_consoles_lock_shows_no_player_and_presses_nothing() {
-        let mut h = locked(Some(players("Playing", true)));
+        let (mut h, _c) = locked(Some(players("Playing", true)));
         assert!(strip_title(&h).is_some());
         let mut portal = h.connect_portal();
         let remote = portal.lock_screen();
@@ -409,7 +413,7 @@ mod tests {
             "Paused",
             true,
         );
-        let mut h = locked(Some(p.clone()));
+        let (mut h, _c) = locked(Some(p.clone()));
         let agree = |h: &Harness, title: &str, owner: &str| {
             assert_eq!(strip_title(h).as_deref(), Some(title));
             assert_eq!(
@@ -438,7 +442,7 @@ mod tests {
 
     #[test]
     fn a_press_goes_to_the_player_the_strip_showed() {
-        let mut h = locked(Some(players("Playing", true)));
+        let (mut h, _c) = locked(Some(players("Playing", true)));
         let mut p = players("Playing", true);
         add(
             &mut p,
@@ -455,7 +459,7 @@ mod tests {
 
     #[test]
     fn only_a_change_the_strip_shows_redraws_the_lock() {
-        let mut h = locked(Some(players("Playing", true)));
+        let (mut h, _c) = locked(Some(players("Playing", true)));
         assert!(!super::moved(&h.state));
         let mut p = players("Playing", true);
         add(
@@ -475,7 +479,7 @@ mod tests {
 
     #[test]
     fn when_lock_mode_ends_with_the_console_locked_its_lock_shows_the_player_again() {
-        let mut h = locked(Some(players("Playing", true)));
+        let (mut h, _c) = locked(Some(players("Playing", true)));
         let power = lock(&h).view.model.offers_power();
         let mut portal = h.connect_portal();
         let remote = portal.lock_screen();
@@ -496,7 +500,7 @@ mod tests {
     fn in_lock_mode_the_computers_media_keys_leave_the_player_alone_and_keep_the_volume() {
         const KEY_VOLUMEUP: u32 = 115;
         const PLAYER_KEYS: [u32; 4] = [163, 164, 165, 166];
-        let mut h = locked(Some(players("Playing", true)));
+        let (mut h, _c) = locked(Some(players("Playing", true)));
         let mut portal = h.connect_portal();
         let remote = portal.lock_screen();
         remote.set_layout(&[(0, 0, 1280, 720, 100)]);
