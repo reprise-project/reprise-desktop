@@ -164,6 +164,15 @@ pub fn updated(mut profile: Profile, setting: &str, asked: &Asked, flags: u32) -
     Some(profile)
 }
 
+/// The flags of a VPN's secret `key`, from its `vpn.data`; 0 when unset.
+pub fn vpn_flags(profile: &Profile, key: &str) -> u32 {
+    (profile.get("vpn"))
+        .and_then(|g| g.get("data"))
+        .and_then(|v| HashMap::<String, String>::try_from(v.clone()).ok())
+        .and_then(|data| data.get(&format!("{key}-flags"))?.parse().ok())
+        .unwrap_or(0)
+}
+
 /// The flags of each `asked` secret of `setting` in `profile`, in order; 0 when unset.
 pub fn flags(profile: &Profile, setting: &str, asked: &Asked) -> Vec<u32> {
     let Some(group) = profile.get(setting) else {
@@ -176,16 +185,7 @@ pub fn flags(profile: &Profile, setting: &str, asked: &Asked) -> Vec<u32> {
     };
     match asked {
         Asked::One(secret) => vec![uint(group, secret.flags_key())],
-        Asked::Vpn(a) => {
-            let data = (group.get("data"))
-                .and_then(|v| HashMap::<String, String>::try_from(v.clone()).ok())
-                .unwrap_or_default();
-            let flags = |key: &str| {
-                data.get(&format!("{key}-flags"))
-                    .and_then(|f| f.parse().ok())
-            };
-            a.rows.iter().map(|r| flags(&r.key).unwrap_or(0)).collect()
-        }
+        Asked::Vpn(a) => a.rows.iter().map(|r| vpn_flags(profile, &r.key)).collect(),
         Asked::WireGuard(fields) => {
             let list = peers(group).unwrap_or_default();
             (fields.iter())

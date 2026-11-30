@@ -207,7 +207,7 @@ impl Agent {
                 key.path.as_str(),
             );
             let asked = need::Asked::Vpn(vpn::Asked::default());
-            self.store_kept(hdr, &watch, (ids, &bound), &kept, &secrets, asked);
+            (self.store_kept(hdr, &watch, (ids, &bound), &kept, &secrets, asked)).await;
             return Ok(secrets);
         }
         drop(stale);
@@ -290,15 +290,16 @@ impl Agent {
             service.as_str(),
             path.as_str(),
         );
-        self.store_kept(hdr, &watch, (ids, &bound), &kept, &typed, asked);
+        (self.store_kept(hdr, &watch, (ids, &bound), &kept, &typed, asked)).await;
         for (k, v) in typed.0 {
             reply.set(&k, v);
         }
         Ok(reply)
     }
 
-    /// Stores the agent-owned (`kept`) ones of the secrets typed for the profile at `path`.
-    fn store_kept(
+    /// Stores the agent-owned (`kept`) ones of the secrets typed for the profile at `path` once
+    /// its activation is up ([`Agent::remember_later`]).
+    async fn store_kept(
         &self,
         hdr: &Header<'_>,
         watch: &Watch,
@@ -311,10 +312,6 @@ impl Agent {
             .filter(|(_, (k, _))| kept.contains(k))
             .map(|(i, (_, v))| (i, v.clone()))
             .collect();
-        // A cancel that comes after this can't be told from one after the reply.
-        if stores.is_empty() || !watch.live() {
-            return;
-        }
         let typed = Typed {
             uuid,
             id,
@@ -325,7 +322,13 @@ impl Agent {
                 .map(|(k, _)| Slot::new(SETTING, k))
                 .collect(),
             asked,
+            flags: (typed.0.iter())
+                .map(|(k, _)| match kept.contains(k) {
+                    true => rules::AGENT_OWNED,
+                    false => 0,
+                })
+                .collect(),
         };
-        self.remember_later(hdr, typed, stores, None);
+        self.remember_later(hdr, watch, typed, stores, None).await;
     }
 }
