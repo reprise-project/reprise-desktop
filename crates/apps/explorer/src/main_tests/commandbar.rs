@@ -114,6 +114,7 @@ fn a_file_selected_offers_open_with_its_drop() {
         Picked::File {
             image: true,
             archive: true,
+            print: false,
         },
     );
     let names: Vec<String> = runs(&archive).into_iter().map(|r| r.0).collect();
@@ -125,6 +126,22 @@ fn a_file_selected_offers_open_with_its_drop() {
             "Mount",
             "Extract all files",
             "New folder"
+        ]
+    );
+}
+
+#[test]
+fn a_printable_document_offers_print_after_open() {
+    let document = Picked::File {
+        image: false,
+        archive: false,
+        print: true,
+    };
+    assert_eq!(
+        runs(&facts(BarPlace::Folder, document))[1..3],
+        [
+            ("Open".to_string(), Command::Open),
+            ("Print".to_string(), Command::Print)
         ]
     );
 }

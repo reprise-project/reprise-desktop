@@ -485,6 +485,7 @@ props-picture-all-files = All Files (*.*)
 ## The command bar under Glass, and its Organize menu
 commandbar-organize = Organize
 commandbar-open = Open
+commandbar-print = Print
 commandbar-mount = Mount
 commandbar-extract-all = Extract all files
 commandbar-new-folder = New folder

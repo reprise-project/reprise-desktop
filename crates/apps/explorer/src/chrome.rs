@@ -302,9 +302,10 @@ impl Explorer {
                     .then(|| self.share_selected(i)),
             },
             [i] if self.items[i].is_folder() => Picked::Folder,
-            [_] => Picked::File {
+            [i] => Picked::File {
                 image: self.selected_disk_image().is_some(),
                 archive: self.extract_label().is_some(),
+                print: self.offers_print(i),
             },
             _ => Picked::Several {
                 archives: self.extract_label().is_some(),
@@ -787,6 +788,7 @@ pub(crate) enum Picked {
     File {
         image: bool,
         archive: bool,
+        print: bool,
     },
     Several {
         archives: bool,
@@ -875,13 +877,20 @@ pub(crate) fn commands_for(f: &BarFacts) -> Vec<(commandbar::Item, BarAct)> {
         }
         (BarPlace::Folder, picked) => {
             match picked {
-                Picked::File { image, archive } => {
+                Picked::File {
+                    image,
+                    archive,
+                    print,
+                } => {
                     rows.push((
                         tr!("commandbar-open"),
                         Command::Open,
                         Drop::Split,
                         Some(BarMenu::OpenWith),
                     ));
+                    if print {
+                        rows.push(plain(tr!("commandbar-print"), Command::Print));
+                    }
                     if image {
                         rows.push(plain(tr!("commandbar-mount"), Command::MountImage));
                     }

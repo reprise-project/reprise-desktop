@@ -584,9 +584,6 @@ impl Explorer {
             _ => None,
         });
         let has_password = item.is_some_and(|it| it.has_password);
-        let printable = item.is_some_and(|it| {
-            !it.is_dir && reprisefs::props::verbs(it.mime.as_deref(), reprisefs::props::has_lp()).0
-        });
         let kind = match (&self.menu_paste, item.and_then(|it| it.program)) {
             (Some(PasteTo::Folder(_)), _) => ItemKind::Folder,
             (Some(PasteTo::App(_)), _) => ItemKind::Launcher,
@@ -610,7 +607,7 @@ impl Explorer {
             extract: self.extract_label(),
             compress: self.compress_label(),
             disk_image: self.selected_disk_image().is_some(),
-            print: kind == ItemKind::File && printable && self.selected_local().is_some(),
+            print: self.offers_print(i),
             paste_into_zip: matches!(self.menu_paste, Some(PasteTo::Zip(_))),
             zip_password: (self.sv.selection.set.len() == 1
                 && matches!(self.menu_paste, Some(PasteTo::Zip(_))))
