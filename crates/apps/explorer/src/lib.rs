@@ -983,6 +983,13 @@ impl Explorer {
         self.show(start, ctx);
     }
 
+    /// The keyboard leaves a task pane folded away by a narrow window for the view.
+    fn leave_folded_pane(&mut self, ctx: &Ctx) {
+        if self.focus == Focus::Tasks && self.layout(ctx).tasks.is_none() {
+            self.focus = Focus::View;
+        }
+    }
+
     /// The keyboard cannot be left in a tree that is gone.
     pub fn sync_bar(&mut self) {
         let gone = match self.focus {
@@ -2833,9 +2840,13 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
             ex.keyboard_entered(ctx).and(Reply::redraw())
         }
         // A maximized window's size is the screen's: a hand size still pending is saved.
-        Event::Resized if ctx.maximized => Reply::redraw(),
+        Event::Resized if ctx.maximized => {
+            ex.leave_folded_pane(ctx);
+            Reply::redraw()
+        }
         // Only a size the user gives is kept: the opening configure leaves the file alone.
         Event::Resized => {
+            ex.leave_folded_pane(ctx);
             ex.window_px = (!ctx.at_pick).then_some(ctx.size);
             ex.settings_dirty |= ex.window_px.is_some();
             Reply::redraw()
