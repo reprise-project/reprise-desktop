@@ -1462,19 +1462,6 @@ fn wrap(entry: &AppEntry, terminal: &str, argv: Vec<OsString>) -> Vec<OsString> 
     }
 }
 
-pub fn in_terminal(terminal: &str, mut argv: Vec<OsString>) -> Vec<OsString> {
-    let mut wrapped = terminal_argv(terminal);
-    wrapped.push("-e".into());
-    wrapped.append(&mut argv);
-    wrapped
-}
-
-/// The `terminal` command line on its own, which opens a shell in the working directory it is
-/// started in.
-pub fn terminal_argv(terminal: &str) -> Vec<OsString> {
-    split_exec(terminal, |_| Vec::new())
-}
-
 /// The app scope `terminal` runs in: the app of the desktop entry its program names, else the
 /// program's file name.
 pub fn terminal_app(terminal: &str, apps: &[AppEntry]) -> Option<AppId> {
@@ -1703,9 +1690,11 @@ pub fn icon_for_app_id<'a>(entries: &'a [AppEntry], app_id: &AppId) -> Option<&'
 
 mod appid;
 mod desktopid;
+mod terminal;
 mod trust;
 pub use appid::{AppId, entry_for_app_id};
 pub use desktopid::DesktopId;
+pub use terminal::{CommandForm, command_form, in_terminal, terminal_argv};
 #[cfg(test)]
 pub(crate) use trust::is_trusted;
 pub use trust::{
