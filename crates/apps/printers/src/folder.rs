@@ -17,6 +17,7 @@ use reprisekit::tr;
 use crate::cups::{self, Printer, PrinterState, Snapshot};
 use repriseapp::ctxmenu::{Popup, Step, item};
 use repriseapp::detailslist::{List, Press};
+use repriseapp::print::cups::{NoTarget, target};
 use std::ffi::OsString;
 
 mod shell;
@@ -270,6 +271,8 @@ pub struct Folder {
     all_names: Vec<String>,
     all_cells: Vec<listview::Row>,
     default: Option<String>,
+    /// Why a drop on the list's empty space has no printer to print on ([`Folder::drop_target`]).
+    drop_nowhere: Option<NoTarget>,
     popup: Option<Popup<Act>>,
     tasks: Vec<Option<Act>>,
     /// The printer an open menu acts on: a refresh that drops it closes the menu.
@@ -315,6 +318,7 @@ impl Folder {
             all_names: Vec::new(),
             all_cells: Vec::new(),
             default: None,
+            drop_nowhere: None,
             popup: None,
             tasks: Vec::new(),
             popup_for: None,
@@ -673,9 +677,11 @@ impl Folder {
 
     /// Lights the row a drop at (`x`, `y`) prints on, or none; true when that changed. A row takes
     /// its own printer; the list's empty space and a point left of or above the window take the
-    /// default printer. The compositor hands a drop on the taskbar button over at
-    /// [`reprisefs::dropdata::TASK_BUTTON_POINT`].
+    /// default printer, else the only one ([`target`]), and with neither
+    /// [`Folder::drop_nowhere`] says why. The compositor hands a drop on the taskbar button over
+    /// at [`reprisefs::dropdata::TASK_BUTTON_POINT`].
     pub fn drop_target(&mut self, at: Option<(i32, i32)>, ctx: &Ctx) -> bool {
+        let mut nowhere = None;
         let row = at.and_then(|(x, y)| {
             let hit = if x < 0 || y < 0 {
                 listview::Hit::Background
@@ -687,13 +693,24 @@ impl Folder {
             match hit {
                 listview::Hit::Row(i) if i < self.names.len() => Some(i),
                 listview::Hit::Background => {
-                    let default = self.default.as_deref()?;
-                    self.names.iter().position(|n| n == default)
+                    let names = self.all_names.iter().map(String::as_str);
+                    match target(self.default.as_deref(), names) {
+                        Ok(name) => self.names.iter().position(|n| n == name),
+                        Err(no) => {
+                            nowhere = Some(no);
+                            None
+                        }
+                    }
                 }
                 _ => None,
             }
         });
+        self.drop_nowhere = nowhere;
         std::mem::replace(&mut self.list.view.drop_row, row) != row
+    }
+
+    pub fn drop_nowhere(&self) -> Option<NoTarget> {
+        self.drop_nowhere
     }
 
     pub fn drop_printer(&self) -> Option<&str> {
