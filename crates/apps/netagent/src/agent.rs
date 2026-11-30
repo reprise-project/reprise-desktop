@@ -1386,8 +1386,6 @@ impl Agent {
             }
             return;
         };
-        // Noted before the reply goes back, as NetworkManager saves the PIN when it gets it.
-        let noted = (typed.unproven).then(|| self.unproven.clone()).flatten();
         let pin_setting = typed
             .slots
             .first()
@@ -1398,17 +1396,23 @@ impl Agent {
             .filter(|(pin, (_, flags))| *pin && **flags == 0)
             .map(|(_, (slot, _))| slot.key.clone())
             .collect();
-        if let Some(at) = &noted {
-            let pending = unproven::Pending {
-                uuid: uuid.to_owned(),
-                setting: pin_setting.clone(),
-                keys: pin_keys.clone(),
-            };
-            unproven::note(at, &pending);
-        }
+        let note = unproven::Pending::new(uuid, &pin_setting, pin_keys.clone());
+        // Noted before the reply goes back, as NetworkManager saves the PIN when it gets it; off
+        // the bus's thread, as the write syncs and waits for the notes' lock.
+        let noted = match (typed.unproven).then(|| self.unproven.clone()).flatten() {
+            Some(at) => {
+                let (to, p) = (at.clone(), note.clone());
+                blocking::unblock(move || unproven::note(&to, &p))
+                    .await
+                    .then_some(at)
+            }
+            None => None,
+        };
         let prompts = lock(&self.expected).may_prompt(uuid, Instant::now());
         // Read before the reply goes back, so the answered activation is still activating.
         let pinned = activating(&self.system, typed.path).await;
+        // Unread, no activation is known to be the answered one, so none proves the PIN.
+        let proving = pinned.clone().unwrap_or_default();
         let tries = typed.asked.spends_tries();
         let (conn, system) = (self.session.clone(), self.system.clone());
         let (expected, turns) = (self.expected.clone(), self.turns.clone());
@@ -1509,13 +1513,22 @@ impl Agent {
                 }
                 let mut done = out.is_ok() || settled == Settled::Activated;
                 if out.is_err() && unproven && flags == rules::NOT_SAVED {
-                    let still = || {
-                        (slots.iter().zip(&generations))
-                            .all(|(slot, g)| flips.current(&uuid, slot, *g))
+                    for (slot, g) in slots.iter().zip(&generations) {
+                        flips.quiet(&uuid, slot, *g);
+                    }
+                    // A later answer, in this session or another, supersedes the retries.
+                    let hold = || {
+                        let current = (slots.iter().zip(&generations))
+                            .all(|(slot, g)| flips.current(&uuid, slot, *g));
+                        match &noted {
+                            _ if !current => None,
+                            Some(at) => unproven::hold(at, &note).map(Some),
+                            None => Some(None),
+                        }
                     };
                     let keys = &pin_keys;
-                    done |=
-                        never_save(&system, &path, setting, keys, NEVER_SAVE_RETRY, still).await;
+                    let at = (path.as_str(), Some(proving.as_slice()));
+                    done |= never_save(&system, at, setting, keys, NEVER_SAVE_RETRY, hold).await;
                 }
                 if out.is_ok() || stored.is_empty() {
                     return done;
@@ -1539,7 +1552,7 @@ impl Agent {
             };
             let done = work.await;
             if done && let Some(at) = &noted {
-                unproven::clear(at, &uuid, &pin_setting);
+                unproven::clear(at, &note);
             }
             for (slot, g) in slots.iter().zip(&generations) {
                 flips.end(&uuid, slot, *g);
@@ -1661,6 +1674,17 @@ impl Flips {
         f.flips
             .insert((uuid.to_owned(), slot.clone()), (flags, generation));
         generation
+    }
+
+    /// The answer of `generation` for `slot` of `uuid` no longer says what a box asked meanwhile
+    /// starts from; it stays the latest.
+    fn quiet(&self, uuid: &str, slot: &Slot, generation: u64) {
+        let at = (uuid.to_owned(), slot.clone());
+        if let Some((flags, g)) = self.lock().flips.get_mut(&at)
+            && *g == generation
+        {
+            *flags = None;
+        }
     }
 
     /// Whether the answer of `generation` is still the latest for `slot` of `uuid`.
@@ -1926,20 +1950,31 @@ const NEVER_SAVE_RETRY: [Duration; 4] = [
 ];
 
 /// Makes those of `keys` of `setting` the profile at `path` still keeps itself (flags 0) never
-/// saved, trying once after each of `waits` without a password prompt, while `still` holds. True
-/// once the profile keeps none of them itself.
-async fn never_save(
+/// saved, trying once after each of `waits` without a password prompt, while `hold` gives a hold
+/// kept over the try. True once the profile keeps none of them itself, or the card took the PIN:
+/// one of the activations the PIN `answered` is up, or with None, any activation of the profile.
+async fn never_save<H>(
     system: &zbus::Connection,
-    path: &str,
+    (path, answered): (&str, Option<&[OwnedObjectPath]>),
     setting: &str,
     keys: &[String],
     waits: impl IntoIterator<Item = Duration>,
-    still: impl Fn() -> bool,
+    hold: impl Fn() -> Option<H>,
 ) -> bool {
     for wait in waits {
         async_io::Timer::after(wait).await;
-        if !still() {
+        let Some(_held) = hold() else {
+            log::info!("{path} {setting}: a later answer took over the saved PIN");
             return false;
+        };
+        let up = match answered {
+            Some(actives) => active_states(system, actives).await,
+            None => (activations(system, path).await)
+                .map(|found| found.into_iter().map(|(_, state)| state).collect()),
+        };
+        if up.is_some_and(|states| states.contains(&Some(ACTIVATED))) {
+            log::info!("{path} {setting}: the profile is up, the card took the PIN");
+            return true;
         }
         let get = system.call_method(Some(NM), path, Some(SETTINGS_IFACE), "GetSettings", &());
         let profile: Option<remember::Profile> =
@@ -1971,12 +2006,24 @@ async fn never_save(
 const SETTINGS_PATH: &str = "/org/freedesktop/NetworkManager/Settings";
 const SETTINGS_MANAGER: &str = "org.freedesktop.NetworkManager.Settings";
 
-/// Makes the PINs noted at `at` never saved ([`unproven`]), unless the card took them since:
-/// the agent stopped, or NetworkManager refused the change, before it landed. A note naming
-/// anything but card PINs of a profile only `user` may use is dropped untouched, as the agent
-/// notes no other.
-async fn resume_unproven(system: zbus::Connection, at: std::path::PathBuf, user: Option<String>) {
-    for p in unproven::load(&at) {
+/// How long a start waits for its first try at the noted PINs ([`resume_unproven`]) before it
+/// registers with NetworkManager, whose autoconnect could otherwise try a saved PIN first.
+const RESUME_FIRST: Duration = Duration::from_secs(5);
+
+/// Makes the PINs of `notes` at `at` never saved ([`unproven`]), unless the card took them since,
+/// trying after each of `waits`: the agent stopped, or NetworkManager refused the change, before
+/// it landed. A note naming anything but card PINs of a profile only `user` may use is dropped
+/// untouched, as the agent notes no other. A try acts only while its note is the latest
+/// ([`unproven::hold`]). The notes still waiting after the last try.
+async fn resume_unproven(
+    system: &zbus::Connection,
+    at: &std::path::Path,
+    user: Option<&str>,
+    notes: Vec<unproven::Pending>,
+    waits: &[Duration],
+) -> Vec<unproven::Pending> {
+    let mut left = Vec::new();
+    for p in notes {
         let (uuid, setting) = (p.uuid.as_str(), p.setting.as_str());
         let call = (system.call_method(
             Some(NM),
@@ -1990,11 +2037,12 @@ async fn resume_unproven(system: zbus::Connection, at: std::path::PathBuf, user:
             Ok(path) => path,
             Err(zbus::Error::MethodError(..)) => {
                 log::info!("{uuid}: the profile whose PIN waited is gone");
-                unproven::clear(&at, uuid, setting);
+                unproven::clear(at, &p);
                 continue;
             }
             Err(e) => {
                 log::warn!("{uuid}: the PIN stays noted, NetworkManager didn't answer ({e})");
+                left.push(p);
                 continue;
             }
         };
@@ -2009,32 +2057,68 @@ async fn resume_unproven(system: zbus::Connection, at: std::path::PathBuf, user:
             Ok(Decoded(read)) => read.ok(),
             Err(e) => {
                 log::warn!("{uuid}: the PIN stays noted, the profile wasn't read ({e})");
+                left.push(p);
                 continue;
             }
         };
         let pins = settings.is_some_and(|s| {
-            let owned = (user.as_deref())
-                .is_some_and(|me| remember::owned_by(s.list("connection", "permissions"), me));
+            let owned =
+                user.is_some_and(|me| remember::owned_by(s.list("connection", "permissions"), me));
             owned && need::card_pins(&s, setting, &p.keys)
         });
         if !pins {
             log::warn!(
                 "{uuid} {setting}: dropped a note that names no card PIN of a profile only this user may use"
             );
-            unproven::clear(&at, uuid, setting);
+            unproven::clear(at, &p);
             continue;
         }
-        let done = match settled(&system, path.as_str()).await {
+        let done = match settled(system, path.as_str()).await {
             Settled::Activated => true,
             Settled::Failed | Settled::Unknown => {
-                let waits = std::iter::once(Duration::ZERO).chain(NEVER_SAVE_RETRY);
-                never_save(&system, path.as_str(), setting, &p.keys, waits, || true).await
+                let hold = || unproven::hold(at, &p);
+                let waits = waits.iter().copied();
+                never_save(system, (path.as_str(), None), setting, &p.keys, waits, hold).await
             }
         };
-        if done {
-            unproven::clear(&at, uuid, setting);
+        match done {
+            true => unproven::clear(at, &p),
+            false => left.push(p),
         }
     }
+    left
+}
+
+/// Tries the PINs noted at `at` once, within [`RESUME_FIRST`], then again over
+/// [`NEVER_SAVE_RETRY`] on a thread of their own ([`resume_unproven`]).
+fn resume_at_start(system: &zbus::Connection, at: std::path::PathBuf, user: Option<String>) {
+    let notes = unproven::load(&at);
+    if notes.is_empty() {
+        return;
+    }
+    let first = resume_unproven(
+        system,
+        &at,
+        user.as_deref(),
+        notes.clone(),
+        &[Duration::ZERO],
+    );
+    let (left, waits) =
+        match reprisebus::wait(reprisebus::within(RESUME_FIRST, async { Ok(first.await) })) {
+            Ok(left) => (left, NEVER_SAVE_RETRY.to_vec()),
+            Err(_) => {
+                log::info!("the noted PINs are tried again after registering");
+                (notes, [&[Duration::ZERO][..], &NEVER_SAVE_RETRY].concat())
+            }
+        };
+    if left.is_empty() {
+        return;
+    }
+    let system = system.clone();
+    let task = async move {
+        resume_unproven(&system, &at, user.as_deref(), left, &waits).await;
+    };
+    blocking::unblock(move || zbus::block_on(task)).detach();
 }
 
 impl Agent {
@@ -2544,9 +2628,9 @@ pub fn start(waker: repriseapp::Waker) -> Option<(Receiver<Msg>, Shared)> {
         log::warn!("cannot serve the secret agent: {e}");
         return None;
     }
+    // Before registering, so NetworkManager's autoconnect finds the noted PINs never saved.
     if let Some(at) = unproven::path() {
-        let system = system.clone();
-        blocking::unblock(move || zbus::block_on(resume_unproven(system, at, user))).detach();
+        resume_at_start(&system, at, user);
     }
     let conn = system.clone();
     let _ = SYSTEM.set(system);

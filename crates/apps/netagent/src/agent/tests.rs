@@ -2121,9 +2121,14 @@ fn a_box_with_a_kept_password_notes_only_the_card_pin_until_it_is_never_saved() 
     nm.update();
     let try_now = || {
         let waits = [Duration::ZERO];
-        zbus::block_on(never_save(&w._agent, CONNECTION, EAP, &keys, waits, || {
-            true
-        }))
+        zbus::block_on(never_save(
+            &w._agent,
+            (CONNECTION, None),
+            EAP,
+            &keys,
+            waits,
+            || Some(()),
+        ))
     };
     assert!(!try_now(), "the PIN is still saved in the profile");
     assert_eq!(
@@ -2144,12 +2149,37 @@ struct ByUuid;
 
 #[zbus::interface(name = "org.freedesktop.NetworkManager.Settings")]
 impl ByUuid {
-    fn get_connection_by_uuid(&self, uuid: &str) -> zbus::fdo::Result<OwnedObjectPath> {
+    fn get_connection_by_uuid(&self, uuid: &str) -> Result<OwnedObjectPath, SettingsError> {
         match uuid {
             "u-1" => Ok(OwnedObjectPath::try_from(CONNECTION).unwrap()),
-            _ => Err(zbus::fdo::Error::InvalidArgs("no such profile".into())),
+            _ => Err(SettingsError::InvalidConnection("no such profile".into())),
         }
     }
+}
+
+fn note_pin(at: &std::path::Path, uuid: &str, setting: &str, key: &str) -> unproven::Pending {
+    let p = unproven::Pending::new(uuid, setting, vec![key.into()]);
+    assert!(unproven::note(at, &p));
+    p
+}
+
+/// [`resume_unproven`] as `user` over the notes at `at`, trying after each of `waits`; the notes
+/// left waiting.
+fn resume(
+    w: &World,
+    at: &std::path::Path,
+    user: &str,
+    waits: &[Duration],
+) -> Vec<unproven::Pending> {
+    let notes = unproven::load(at);
+    zbus::block_on(resume_unproven(&w._agent, at, Some(user), notes, waits))
+}
+
+/// [`card_in_profile`] served at [`CONNECTION`], found by uuid `u-1`, answering as `fake` says.
+fn resumable(w: &World, fake: Fake) -> Saved {
+    let nm = saved(w, card_in_profile(), fake);
+    zbus::block_on(serve(&w.nm, SETTINGS_PATH, ByUuid));
+    nm
 }
 
 #[test]
@@ -2157,38 +2187,171 @@ fn a_note_for_anything_but_this_users_card_pins_is_dropped_untouched() {
     let Some(w) = world() else {
         return;
     };
-    let nm = saved(&w, card_in_profile(), Fake::default());
+    let nm = resumable(&w, Fake::default());
     nm.set(DEACTIVATED);
-    zbus::block_on(serve(&w.nm, SETTINGS_PATH, ByUuid));
     let at = notes("resume");
-    let resume = |user: &str| {
-        let user = Some(user.to_owned());
-        zbus::block_on(resume_unproven(w._agent.clone(), at.clone(), user))
-    };
-    let note = |setting: &str, key: &str| {
-        let p = unproven::Pending {
-            uuid: "u-1".into(),
-            setting: setting.into(),
-            keys: vec![key.into()],
-        };
-        unproven::note(&at, &p);
-    };
-    note(WIFI, "psk");
-    resume("ann");
+    note_pin(&at, "u-1", WIFI, "psk");
+    resume(&w, &at, "ann", &[Duration::ZERO]);
     assert_eq!(unproven::load(&at), [], "a Wi-Fi key is never noted");
     nm.no_update();
-    note(EAP, "client-cert-password");
-    resume("bob");
+    note_pin(&at, "u-1", EAP, "client-cert-password");
+    resume(&w, &at, "bob", &[Duration::ZERO]);
     assert_eq!(unproven::load(&at), [], "ann's profile is not bob's");
     nm.no_update();
-    note(EAP, "client-cert-password");
-    resume("ann");
+    note_pin(&at, "u-1", EAP, "client-cert-password");
+    resume(&w, &at, "ann", &[Duration::ZERO]);
     assert_eq!(
         eap_flags(&nm.update()),
         [0, rules::NOT_SAVED],
         "the noted PIN is made never saved"
     );
     assert_eq!(unproven::load(&at), []);
+}
+
+#[test]
+fn a_note_for_a_profile_gone_or_up_is_dropped_untouched() {
+    let Some(w) = world() else {
+        return;
+    };
+    let nm = resumable(&w, Fake::default());
+    let at = notes("gone-or-up");
+    note_pin(&at, "u-2", EAP, "client-cert-password");
+    assert_eq!(resume(&w, &at, "ann", &[Duration::ZERO]), []);
+    assert_eq!(unproven::load(&at), [], "no profile has uuid u-2");
+    nm.set(ACTIVATED);
+    note_pin(&at, "u-1", EAP, "client-cert-password");
+    assert_eq!(resume(&w, &at, "ann", &[Duration::ZERO]), []);
+    assert_eq!(unproven::load(&at), [], "the card took the saved PIN");
+    nm.no_update();
+}
+
+#[test]
+fn a_refused_try_at_start_keeps_the_note_and_a_later_try_lands() {
+    let Some(w) = world() else {
+        return;
+    };
+    let once = Fake {
+        refusals: 1,
+        ..Fake::default()
+    };
+    let nm = resumable(&w, once);
+    nm.set(DEACTIVATED);
+    let at = notes("retry");
+    let p = note_pin(&at, "u-1", EAP, "client-cert-password");
+    assert_eq!(
+        resume(&w, &at, "ann", &[Duration::ZERO]),
+        std::slice::from_ref(&p),
+        "the refused note waits"
+    );
+    nm.update();
+    assert_eq!(unproven::load(&at), [p]);
+    assert_eq!(
+        resume(&w, &at, "ann", &[Duration::ZERO, Duration::ZERO]),
+        []
+    );
+    assert_eq!(eap_flags(&nm.update()), [0, rules::NOT_SAVED]);
+    assert_eq!(unproven::load(&at), []);
+}
+
+#[test]
+fn a_try_at_a_note_a_later_answer_replaced_changes_nothing() {
+    let Some(w) = world() else {
+        return;
+    };
+    let nm = resumable(&w, Fake::default());
+    nm.set(DEACTIVATED);
+    let at = notes("replaced");
+    let first = note_pin(&at, "u-1", EAP, "client-cert-password");
+    let later = note_pin(&at, "u-1", EAP, "client-cert-password");
+    let left = zbus::block_on(resume_unproven(
+        &w._agent,
+        &at,
+        Some("ann"),
+        vec![first],
+        &[Duration::ZERO],
+    ));
+    assert_eq!(left.len(), 1, "the try stops before the profile changes");
+    nm.no_update();
+    assert_eq!(unproven::load(&at), [later], "the later note stays");
+}
+
+#[test]
+fn a_pin_the_card_took_between_tries_stays_saved() {
+    let Some(w) = world() else {
+        return;
+    };
+    let nm = resumable(&w, Fake::default());
+    nm.set(ACTIVATED);
+    let keys = ["client-cert-password".to_owned()];
+    let waits = [Duration::ZERO];
+    let done = zbus::block_on(never_save(
+        &w._agent,
+        (CONNECTION, None),
+        EAP,
+        &keys,
+        waits,
+        || Some(()),
+    ));
+    assert!(done, "the profile is up with the saved PIN");
+    nm.no_update();
+}
+
+#[test]
+fn a_pin_is_proven_only_by_the_activation_it_answered() {
+    let Some(w) = world() else {
+        return;
+    };
+    let nm = resumable(&w, Fake::default());
+    nm.set(ACTIVATED);
+    nm.activate(ACTIVE_2, DEACTIVATED);
+    let answered = [OwnedObjectPath::try_from(ACTIVE_2).unwrap()];
+    let keys = ["client-cert-password".to_owned()];
+    let at = (CONNECTION, Some(&answered[..]));
+    let done = zbus::block_on(never_save(
+        &w._agent,
+        at,
+        EAP,
+        &keys,
+        [Duration::ZERO],
+        || Some(()),
+    ));
+    assert!(done);
+    nm.update();
+}
+
+#[test]
+fn a_box_asked_while_a_refused_flip_waits_starts_from_the_profiles_flags() {
+    let Some(w) = world_with(Some(State::default())) else {
+        return;
+    };
+    let refused = Fake {
+        refused: true,
+        ..Fake::default()
+    };
+    let nm = saved(&w, card_in_profile(), refused);
+    let rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], USER_ASKS);
+    type_card_pin(&w, &rx, "1111", false);
+    nm.set(DEACTIVATED);
+    assert_eq!(eap_flags(&nm.update()), [rules::NOT_SAVED; 2]);
+    let flips = zbus::block_on(async {
+        let iface = w._agent.object_server().interface::<_, Agent>(PATH).await;
+        iface.unwrap().get().await.flips.clone()
+    });
+    reprisebus::testbus::until("the refused flip is quiet", || {
+        flips
+            .lock()
+            .flips
+            .values()
+            .all(|(flags, _)| flags.is_none())
+    });
+    let _rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], USER_ASKS);
+    let Ok(Msg::Get { ask, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+        panic!("the request reaches the box");
+    };
+    assert!(
+        ask.remember.checked,
+        "Remember starts from the profile, as the refused flip is retried"
+    );
 }
 
 #[test]
@@ -2827,6 +2990,7 @@ enum SettingsError {
     ZBus(zbus::Error),
     VersionIdMismatch(String),
     PermissionDenied(String),
+    InvalidConnection(String),
 }
 
 /// One `Update2` the profile got: its settings, flags and `version-id`, and the activation's state
@@ -2840,8 +3004,9 @@ struct Update {
 
 /// NetworkManager's profile at [`CONNECTION`]: `GetSettings` gives `settings`, which a written
 /// `Update2` replaces, and each `Update2` is sent on. The first `raced` updates find the profile
-/// edited since its `VersionId` was read; with `refused`, polkit refuses every update, and with
-/// `kept_meanwhile` another writer makes the key agent-owned as it does.
+/// edited since its `VersionId` was read; with `refused`, polkit refuses every update (the first
+/// `refusals` without it), and with `kept_meanwhile` another writer makes the key agent-owned as
+/// it does.
 struct SavedProfile {
     settings: Arc<Mutex<Dict>>,
     updates: Sender<Update>,
@@ -2849,6 +3014,7 @@ struct SavedProfile {
     version: AtomicU64,
     raced: AtomicU32,
     refused: bool,
+    refusals: AtomicU32,
     kept_meanwhile: bool,
     reads: Arc<AtomicU32>,
 }
@@ -2887,7 +3053,10 @@ impl SavedProfile {
         if version != Some(self.version.load(Ordering::Relaxed)) {
             return Err(SettingsError::VersionIdMismatch("changed".into()));
         }
-        if self.refused {
+        let refused_once = (self.refusals)
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1))
+            .is_ok();
+        if self.refused || refused_once {
             if self.kept_meanwhile {
                 let mut saved = self.settings.lock().unwrap();
                 let flags = OwnedVariant::from(rules::AGENT_OWNED);
@@ -2948,6 +3117,7 @@ fn anns(mut d: Dict) -> Dict {
 struct Fake {
     raced: u32,
     refused: bool,
+    refusals: u32,
     kept_meanwhile: bool,
 }
 
@@ -3017,6 +3187,7 @@ fn saved(w: &World, settings: Dict, fake: Fake) -> Saved {
         version: AtomicU64::new(7),
         raced: AtomicU32::new(fake.raced),
         refused: fake.refused,
+        refusals: AtomicU32::new(fake.refusals),
         kept_meanwhile: fake.kept_meanwhile,
         reads: reads.clone(),
     };
