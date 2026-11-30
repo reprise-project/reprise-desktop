@@ -1,0 +1,15 @@
+Classic Stretch c7324b22e91f4dce
+Classic Effect(Brightness) 05cba4c509e3cb1a
+Classic Effect(Blur) 27cdb68de1e93946
+Classic Effect(Sharpen) fcb51b2bb317c366
+Classic Effect(Hue) 7ab1051c81586727
+Blue Stretch 8a9da80599f26d9f
+Blue Effect(Brightness) e39c3dded037c841
+Blue Effect(Blur) b777c82ebd26c9f0
+Blue Effect(Sharpen) c53d401b9637382b
+Blue Effect(Hue) e8a179e07152b94b
+Glass Stretch 626a5bc7de8e352e
+Glass Effect(Brightness) 98c3cdabbde07b99
+Glass Effect(Blur) 981251d1d9f3319b
+Glass Effect(Sharpen) 557c7ea3ad12f843
+Glass Effect(Hue) fb48a39c7cd5be32

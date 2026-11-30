@@ -350,7 +350,7 @@ fn whole_picture_changes_undo_as_one_step() {
     let mut d = doc(3, 2);
     d.img.set(0, 0, BLACK);
     let before = d.img.clone();
-    d.replace(d.img.resized(6, 4));
+    d.replace(d.img.resized(6, 4, repriseapp::picture::Filter::Nearest));
     assert_eq!((d.img.w, d.img.h), (6, 4));
     assert_eq!(d.img.get(1, 1), Some(BLACK));
     d.undo();
@@ -376,4 +376,23 @@ fn text_coverage_blends_into_the_primary_colour() {
     assert_eq!(d.img.px, [BLACK, WHITE, 0xFF7F_7F7F]);
     assert!(d.text_box.is_none());
     assert_eq!(d.hist.depth(), 1);
+}
+
+#[test]
+fn an_effect_on_a_free_form_selection_half_off_the_picture_keeps_its_masked_pixels() {
+    let mut d = doc(4, 3);
+    d.sel = Some(Selection {
+        rect: Rect::new(-2, 1, 4, 2),
+        mask: Some(vec![
+            true, true, true, false, //
+            true, true, false, true,
+        ]),
+        float: None,
+    });
+    let (r, src) = d.effect_source();
+    assert_eq!(r, Rect::new(0, 1, 2, 2), "the part on the picture");
+    d.lay(r, &src.with_effect(repriseapp::picture::Effect::Invert));
+    assert_eq!(rows(&d), ["....", "#...", ".#.."]);
+    d.commit();
+    assert!(d.hist.can_undo());
 }

@@ -54,6 +54,9 @@ impl Paint {
         }
         match file::decode_with(&self.decoders, bytes) {
             Ok(pic) => {
+                if let Some((dialogs::Kind::Effect(_), _)) = self.dialog {
+                    self.close_dialog();
+                }
                 self.commit_text();
                 self.pick_tool(Tool::Select);
                 let l = self.lay(ctx);

@@ -526,6 +526,7 @@ fn resize_and_flip_change_the_whole_picture() {
     p.event(DIALOG, key(0xff0d, false), &mut ctx);
     assert_eq!(p.doc.img.get(19, 0), Some(BLACK), "flipped left to right");
     p.command(menu::title::IMAGE, menu::row::INVERT, &ctx);
+    land_effects(&mut p, &mut ctx);
     assert_eq!(p.doc.img.get(19, 0), Some(WHITE));
 }
 
@@ -1534,4 +1535,339 @@ fn yes_on_the_update_box_says_why_a_zip_cannot_be_written() {
     );
     assert!(p.doc.dirty, "the changes are kept");
     assert_eq!(std::fs::read(&zip).unwrap(), b"not a zip");
+}
+
+fn dialog_typed(p: &mut Paint, ctx: &mut Ctx, s: &str) {
+    for ch in s.chars() {
+        let ch = ch.to_string();
+        p.event(
+            DIALOG,
+            Event::Key(KeyInput {
+                sym: ch.chars().next().unwrap() as u32,
+                utf8: Some(ch.clone()),
+                mods: Mods::default(),
+                edit: Some(reprisekit::textedit::EditKey::Insert(ch)),
+            }),
+            ctx,
+        );
+    }
+}
+
+const RED: u32 = 0xFFFF_0000;
+
+fn red_with_selection(rect: Rect) -> Paint {
+    let mut p = Paint::new(None);
+    p.doc.img = Bitmap::new(8, 6, RED);
+    p.doc.sel = Some(doc::Selection {
+        rect,
+        mask: None,
+        float: None,
+    });
+    p
+}
+
+/// Hands the effect worker's answers to `p` through wakes, as the program's loop does, until no
+/// job runs.
+fn land_effects(p: &mut Paint, ctx: &mut Ctx) {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while p.fx.busy() {
+        p.event(MAIN, Event::Wake, ctx);
+        assert!(std::time::Instant::now() < until, "the effect lands");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}
+
+/// The dialog's preview, run as the tick after its fields held still would run it.
+fn settle_preview(p: &mut Paint, ctx: &mut Ctx) {
+    let e = p.dialog_effect();
+    p.effect_tick(e, std::time::Instant::now() + effects::SETTLE);
+    land_effects(p, ctx);
+}
+
+#[test]
+fn an_effect_changes_only_the_selection_and_undoes_in_one_step() {
+    let mut ctx = test_ctx();
+    let sel = Rect::new(2, 1, 3, 2);
+    for row in [menu::row::GRAYSCALE, menu::row::INVERT] {
+        let mut p = red_with_selection(sel);
+        p.command(menu::title::IMAGE, row, &ctx);
+        land_effects(&mut p, &mut ctx);
+        for (x, y) in [(0, 0), (1, 1), (5, 1), (2, 3), (7, 5)] {
+            assert_eq!(
+                p.doc.img.get(x, y),
+                Some(RED),
+                "({x},{y}) outside stays red"
+            );
+        }
+        for (x, y) in [(2, 1), (4, 2)] {
+            assert_ne!(p.doc.img.get(x, y), Some(RED), "({x},{y}) inside changes");
+        }
+        assert_eq!(
+            p.doc.sel.as_ref().map(|s| s.rect),
+            Some(sel),
+            "still selected"
+        );
+        p.doc.undo();
+        assert_eq!(p.doc.img, Bitmap::new(8, 6, RED), "one undo takes it back");
+        assert!(!p.doc.hist.can_undo());
+    }
+}
+
+#[test]
+fn an_effect_with_nothing_selected_changes_the_whole_picture() {
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.doc.img = Bitmap::new(8, 6, RED);
+    p.command(menu::title::IMAGE, menu::row::GRAYSCALE, &ctx);
+    land_effects(&mut p, &mut ctx);
+    assert_eq!(p.doc.img, Bitmap::new(8, 6, 0xFF36_3636));
+}
+
+#[test]
+fn a_moved_selection_is_laid_down_before_its_effect() {
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.doc.img = Bitmap::new(8, 6, WHITE);
+    p.doc.paste(Bitmap::new(2, 2, RED), (3, 3));
+    p.command(menu::title::IMAGE, menu::row::INVERT, &ctx);
+    land_effects(&mut p, &mut ctx);
+    assert_eq!(
+        p.doc.img.get(3, 3),
+        Some(0xFF00_FFFF),
+        "the pasted red, inverted"
+    );
+    assert_eq!(p.doc.img.get(0, 0), Some(WHITE));
+    p.doc.undo();
+    assert_eq!(
+        p.doc.img.get(3, 3),
+        Some(RED),
+        "the paste stays a step of its own"
+    );
+}
+
+#[test]
+fn an_effect_being_kept_holds_input_and_a_close_until_it_lands() {
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.doc.img = Bitmap::new(8, 6, RED);
+    p.command(menu::title::IMAGE, menu::row::SEPIA, &ctx);
+    assert!(p.fx.applying, "the effect runs on its worker");
+    let (bar, _) = p.status(&p.lay(&ctx), &ctx).unwrap();
+    assert_eq!(bar.panels[0].text, "Applying the effect...");
+    p.event(MAIN, key(0x7a, true), &mut ctx);
+    p.event(MAIN, Event::CloseRequest, &mut ctx);
+    assert!(p.prompt.is_empty(), "nothing acts while the effect runs");
+    land_effects(&mut p, &mut ctx);
+    assert!(
+        !p.fx.applying && p.doc.hist.can_undo(),
+        "kept as a step, Ctrl+Z dropped"
+    );
+    assert!(
+        !p.prompt.is_empty(),
+        "the close box pressed meanwhile asks to save"
+    );
+}
+
+#[test]
+fn an_effect_dialog_previews_once_the_fields_settle_and_cancel_takes_it_back() {
+    let mut ctx = test_ctx();
+    let mut p = red_with_selection(Rect::new(0, 0, 2, 2));
+    p.command(menu::title::IMAGE, menu::row::BRIGHTNESS, &ctx);
+    land_effects(&mut p, &mut ctx);
+    set_edit(&mut p.dialog.as_mut().unwrap().1, "brightness", "10");
+    dialog_typed(&mut p, &mut ctx, "0");
+    assert_eq!(
+        p.doc.img.get(0, 0),
+        Some(RED),
+        "no preview while the fields move"
+    );
+    settle_preview(&mut p, &mut ctx);
+    assert_eq!(
+        p.doc.img.get(0, 0),
+        Some(WHITE),
+        "the preview once they settle"
+    );
+    assert_eq!(p.doc.img.get(2, 0), Some(RED), "outside the selection");
+    p.event(DIALOG, key(0xff1b, false), &mut ctx);
+    assert!(p.dialog.is_none());
+    assert_eq!(
+        p.doc.img,
+        Bitmap::new(8, 6, RED),
+        "cancel takes the preview back"
+    );
+    assert!(!p.doc.hist.can_undo() && !p.doc.dirty);
+}
+
+#[test]
+fn a_field_without_a_value_shows_the_picture_as_it_was() {
+    let mut ctx = test_ctx();
+    let mut p = red_with_selection(Rect::new(0, 0, 2, 2));
+    p.open_dialog(dialogs::Kind::Effect(dialogs::Fx::Hue));
+    set_edit(&mut p.dialog.as_mut().unwrap().1, "hue", "12");
+    dialog_typed(&mut p, &mut ctx, "0");
+    settle_preview(&mut p, &mut ctx);
+    assert_eq!(p.doc.img.get(0, 0), Some(0xFF00_FF00));
+    set_edit(&mut p.dialog.as_mut().unwrap().1, "hue", "");
+    dialog_typed(&mut p, &mut ctx, "-");
+    assert_eq!(p.doc.img, Bitmap::new(8, 6, RED), "\"-\" holds no value");
+}
+
+#[test]
+fn a_newer_preview_supersedes_one_still_running() {
+    let mut ctx = test_ctx();
+    let mut p = red_with_selection(Rect::new(0, 0, 2, 2));
+    p.open_dialog(dialogs::Kind::Effect(dialogs::Fx::Hue));
+    for hue in ["60", "120"] {
+        set_edit(&mut p.dialog.as_mut().unwrap().1, "hue", hue);
+        let e = p.dialog_effect();
+        p.effect_tick(e, std::time::Instant::now());
+        p.effect_changed(e, std::time::Instant::now());
+        p.effect_tick(e, std::time::Instant::now() + effects::SETTLE);
+    }
+    land_effects(&mut p, &mut ctx);
+    assert_eq!(
+        p.doc.img.get(0, 0),
+        Some(0xFF00_FF00),
+        "only the latest lands"
+    );
+}
+
+#[test]
+fn an_effect_dialogs_ok_is_one_step_and_a_bad_value_is_refused() {
+    let mut ctx = test_ctx();
+    let mut p = red_with_selection(Rect::new(0, 0, 2, 2));
+    p.open_dialog(dialogs::Kind::Effect(dialogs::Fx::Hue));
+    set_edit(&mut p.dialog.as_mut().unwrap().1, "hue", "400");
+    p.event(DIALOG, key(0xff0d, false), &mut ctx);
+    assert!(p.dialog.is_some(), "the dialog stays up");
+    assert_eq!(
+        p.prompt.up().map(|(b, _)| b.fields.text.as_str()),
+        Some("Please enter a whole number from -360 to 360.")
+    );
+    p.prompt.close();
+    set_edit(&mut p.dialog.as_mut().unwrap().1, "hue", "120");
+    p.event(DIALOG, key(0xff0d, false), &mut ctx);
+    land_effects(&mut p, &mut ctx);
+    assert!(p.dialog.is_none());
+    assert_eq!(
+        p.doc.img.get(1, 1),
+        Some(0xFF00_FF00),
+        "red turned to green"
+    );
+    assert_eq!(p.doc.img.get(2, 2), Some(RED));
+    p.doc.undo();
+    assert_eq!(p.doc.img, Bitmap::new(8, 6, RED));
+}
+
+#[test]
+fn a_costly_blur_previews_off_and_still_applies_on_ok() {
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.doc.img = Bitmap::new(2400, 2400, WHITE);
+    p.doc.img.fill_rect(Rect::new(0, 0, 1200, 2400), BLACK);
+    p.open_dialog(dialogs::Kind::Effect(dialogs::Fx::Blur));
+    land_effects(&mut p, &mut ctx);
+    set_edit(&mut p.dialog.as_mut().unwrap().1, "radius", "10");
+    dialog_typed(&mut p, &mut ctx, "0");
+    let f = &p.dialog.as_ref().unwrap().1;
+    assert!(
+        f.item(dialogs::PREVIEW_OFF).is_some_and(|i| matches!(
+            &i.control,
+            form::Control::Label { text, .. } if text == "Preview off for a picture this large."
+        )),
+        "the dialog says the preview is off"
+    );
+    assert!(!p.fx.busy());
+    assert_eq!(
+        p.doc.img.get(1199, 5),
+        Some(BLACK),
+        "the radius 2 preview is taken back"
+    );
+    p.event(DIALOG, key(0xff0d, false), &mut ctx);
+    land_effects(&mut p, &mut ctx);
+    assert!(p.dialog.is_none());
+    let edge = p.doc.img.get(1199, 1200).unwrap();
+    assert!(
+        edge != BLACK && edge != WHITE,
+        "blurred across the edge: {edge:08x}"
+    );
+}
+
+#[test]
+fn a_paste_landing_under_an_effect_dialog_closes_it_first() {
+    let mut ctx = test_ctx();
+    let mut p = red_with_selection(Rect::new(0, 0, 4, 4));
+    p.doc.img.set(3, 3, WHITE);
+    let before = p.doc.img.clone();
+    p.open_dialog(dialogs::Kind::Effect(dialogs::Fx::Blur));
+    land_effects(&mut p, &mut ctx);
+    assert_ne!(p.doc.img, before, "the preview is up");
+    let png = file::encode(&Bitmap::new(2, 2, BLACK), &PNG).unwrap();
+    p.event(MAIN, Event::PastedImage(png), &mut ctx);
+    assert!(p.dialog.is_none(), "the dialog closed for the paste");
+    p.doc.finish();
+    assert_eq!(p.doc.img.get(0, 0), Some(BLACK));
+    assert_eq!(
+        p.doc.img.get(3, 3),
+        Some(WHITE),
+        "the preview was taken back"
+    );
+    assert!(p.doc.dirty, "the paste is a step");
+    p.doc.undo();
+    assert_eq!(p.doc.img, before);
+}
+
+#[test]
+fn resize_draws_through_the_chosen_filter() {
+    let mut ctx = test_ctx();
+    let grey = |p: &Paint| p.doc.img.px.iter().any(|&c| c != WHITE && c != BLACK);
+    for (filter, smooth) in [(0, false), (1, true), (2, true), (3, true)] {
+        let mut p = Paint::new(None);
+        p.doc.img = Bitmap::new(4, 4, WHITE);
+        p.doc.img.fill_rect(Rect::new(0, 0, 2, 4), BLACK);
+        p.open_dialog(dialogs::Kind::Stretch);
+        let f = &mut p.dialog.as_mut().unwrap().1;
+        assert_eq!(f.combo_selected("filter"), Some(0), "Nearest by default");
+        f.set_combo("filter", filter);
+        set_edit(f, "resize-h", "300");
+        p.event(DIALOG, key(0xff0d, false), &mut ctx);
+        assert_eq!((p.doc.img.w, p.doc.img.h), (12, 4));
+        assert_eq!(grey(&p), smooth, "filter {filter} draws greys: {smooth}");
+    }
+}
+
+#[test]
+fn the_resize_and_effect_dialogs_are_pinned_in_each_interface() {
+    use dialogs::{Fx, Kind};
+    reprisekit::pins::fonts();
+    let mut got = Vec::new();
+    for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        for kind in [
+            Kind::Stretch,
+            Kind::Effect(Fx::Brightness),
+            Kind::Effect(Fx::Blur),
+            Kind::Effect(Fx::Sharpen),
+            Kind::Effect(Fx::Hue),
+        ] {
+            let mut ctx = test_ctx();
+            ctx.theme = reprisekit::interfaces::theme_for(look);
+            let mut p = Paint::new(None);
+            p.draw(DIALOG, &mut Canvas::new(1, 1), &ctx);
+            p.open_dialog(kind);
+            let size = p
+                .children()
+                .into_iter()
+                .find(|c| c.id == DIALOG)
+                .unwrap()
+                .size;
+            ctx.size = size;
+            let mut c = Canvas::new(size.0 as u32, size.1 as u32);
+            p.draw(DIALOG, &mut c, &ctx);
+            if std::env::var_os("REPRISE_PAINT_PREVIEW").is_some() {
+                reprisekit::raster::write_preview(&c, &format!("paint-{look:?}-{kind:?}"));
+            }
+            got.push((format!("{look:?} {kind:?}"), fnv(&c)));
+        }
+    }
+    check_pins("dialogs", &got);
 }

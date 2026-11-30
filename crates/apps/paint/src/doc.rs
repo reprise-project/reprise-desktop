@@ -704,6 +704,57 @@ impl Doc {
         Some(out)
     }
 
+    /// Ends whatever is in progress as [`Doc::finish`] does, but keeps the selection where it
+    /// lies, laid down, for an effect to work on.
+    pub fn settle(&mut self) {
+        let kept = self.sel.as_ref().map(|s| Selection {
+            rect: s.rect,
+            mask: s.mask.clone(),
+            float: None,
+        });
+        self.finish();
+        self.sel = kept;
+    }
+
+    /// Opens a step if none is open, and returns what an effect works on: the selection's bounds
+    /// on the picture, else the whole picture, with the pixels as the step began.
+    pub fn effect_source(&mut self) -> (Rect, Bitmap) {
+        self.settle();
+        self.begin();
+        let src = self.base.as_ref().unwrap_or(&self.img);
+        let b = src.bounds();
+        let r = self.sel.as_ref().map_or(b, |s| s.rect.intersect(&b));
+        let r = if r.width > 0 && r.height > 0 {
+            r
+        } else {
+            Rect::new(0, 0, 0, 0)
+        };
+        (r, src.copy(r, self.secondary))
+    }
+
+    /// Lays `out`, an effect's result for [`Doc::effect_source`]'s `r`, on the picture where the
+    /// selection holds.
+    pub fn lay(&mut self, r: Rect, out: &Bitmap) {
+        let sel = &self.sel;
+        for y in 0..r.height.min(out.h) {
+            for x in 0..r.width.min(out.w) {
+                let (px, py) = (r.x + x, r.y + y);
+                let held = sel.as_ref().is_none_or(|s| {
+                    !s.masked(((py - s.rect.y) * s.rect.width + px - s.rect.x) as usize)
+                });
+                if held {
+                    self.img.set(px, py, out.px[(y * out.w + x) as usize]);
+                }
+            }
+        }
+    }
+
+    /// Ends the open step with the picture as it began.
+    pub fn take_back(&mut self) {
+        self.restore();
+        self.base = None;
+    }
+
     /// Clears the selection to the secondary colour, as one step.
     pub fn delete_selection(&mut self) {
         let Some(s) = self.sel.take() else {

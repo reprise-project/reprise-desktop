@@ -1,6 +1,8 @@
 //! The menu bar's rows, what each does, and the keys that reach them without the menu.
 
 use super::*;
+use crate::dialogs::{Fx, Kind};
+use repriseapp::picture::Effect;
 use reprisefs::stillfile::{PngLevel, Still};
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::textedit::keysym;
@@ -58,6 +60,12 @@ pub(crate) mod row {
     pub const ATTRIBUTES: usize = 3;
     pub const CLEAR_IMAGE: usize = 4;
     pub const CROP: usize = 5;
+    pub const GRAYSCALE: usize = 7;
+    pub const SEPIA: usize = 8;
+    pub const BRIGHTNESS: usize = 9;
+    pub const BLUR: usize = 10;
+    pub const SHARPEN: usize = 11;
+    pub const HUE: usize = 12;
 
     pub const EDIT_COLORS: usize = 0;
 
@@ -117,6 +125,13 @@ pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
                 mi(&tr!("menu-attributes"), Some("Ctrl+E")),
                 mi(&tr!("menu-clear-image"), Some("Ctrl+Shift+N")),
                 mi(&tr!("menu-crop"), None),
+                MenuItem::Separator,
+                mi(&tr!("menu-grayscale"), None),
+                mi(&tr!("menu-sepia"), None),
+                mi(&tr!("menu-brightness"), None),
+                mi(&tr!("menu-blur"), None),
+                mi(&tr!("menu-sharpen"), None),
+                mi(&tr!("menu-hue"), None),
             ],
         ),
         (tr!("menu-colors"), vec![mi(&tr!("menu-edit-colors"), None)]),
@@ -184,12 +199,13 @@ impl Paint {
             (title::IMAGE, row::FLIP) => self.open_dialog(dialogs::Kind::Flip),
             (title::IMAGE, row::STRETCH) => self.open_dialog(dialogs::Kind::Stretch),
             (title::IMAGE, row::ATTRIBUTES) => self.open_dialog(dialogs::Kind::Attributes),
-            (title::IMAGE, row::INVERT) => {
-                self.commit_text();
-                let mut img = self.doc.img.clone();
-                img.invert();
-                self.doc.replace(img);
-            }
+            (title::IMAGE, row::INVERT) => self.picture_effect(Effect::Invert),
+            (title::IMAGE, row::GRAYSCALE) => self.picture_effect(Effect::Grayscale),
+            (title::IMAGE, row::SEPIA) => self.picture_effect(Effect::Sepia),
+            (title::IMAGE, row::BRIGHTNESS) => self.open_dialog(Kind::Effect(Fx::Brightness)),
+            (title::IMAGE, row::BLUR) => self.open_dialog(Kind::Effect(Fx::Blur)),
+            (title::IMAGE, row::SHARPEN) => self.open_dialog(Kind::Effect(Fx::Sharpen)),
+            (title::IMAGE, row::HUE) => self.open_dialog(Kind::Effect(Fx::Hue)),
             (title::IMAGE, row::CLEAR_IMAGE) => {
                 self.commit_text();
                 let img = Bitmap::new(self.doc.img.w, self.doc.img.h, self.doc.secondary);
@@ -245,6 +261,11 @@ impl Paint {
         for (t, r, on) in ticks {
             self.bar.menus[t][r].set_checked(on);
         }
+    }
+
+    fn picture_effect(&mut self, e: Effect) {
+        self.commit_text();
+        self.keep_effect(e);
     }
 
     fn floating(&self) -> bool {

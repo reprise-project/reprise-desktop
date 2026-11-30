@@ -428,9 +428,10 @@ impl Paint {
             pad: statusbar::TEXT_PAD,
             icon: None,
         };
-        let hint = match self.encoding {
-            Some(_) => tr!("status-saving"),
-            None => tool_hint(self.tool),
+        let hint = match (&self.encoding, self.fx.applying) {
+            (Some(_), _) => tr!("status-saving"),
+            (None, true) => tr!("status-applying"),
+            (None, false) => tool_hint(self.tool),
         };
         let bar = StatusBar {
             panels: vec![panel(hint, 0), panel(pos, 96), panel(size, 96)],
