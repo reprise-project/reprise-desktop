@@ -140,7 +140,7 @@ impl State {
         if on == win.maximized {
             return;
         }
-        if on && (win.is_owned() || !win.is_resizable()) {
+        if on && !win.can_maximize() {
             return;
         }
         // Fullscreen owns the geometry; ignored until it ends.
@@ -422,7 +422,7 @@ impl State {
         if on == win.minimized {
             return;
         }
-        if on && win.is_owned() {
+        if on && !win.can_minimize() {
             return;
         }
         win.enter(Change::Minimize(on));

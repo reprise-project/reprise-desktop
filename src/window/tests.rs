@@ -2650,6 +2650,88 @@ fn a_child_whose_parent_is_gone_gets_a_task_button() {
     assert!(can_minimize(&h, d.id));
 }
 
+/// The capabilities the client last heard for `t`: (Minimize, Maximize).
+fn told(c: &crate::harness::TestClient, t: crate::harness::Toplevel) -> (bool, bool) {
+    use smithay::reexports::wayland_protocols::xdg::shell::client::xdg_toplevel::WmCapabilities;
+    let caps = c.side.shells[t.shell]
+        .wm_caps
+        .clone()
+        .expect("wm_capabilities");
+    (
+        caps.contains(&WmCapabilities::Minimize),
+        caps.contains(&WmCapabilities::Maximize),
+    )
+}
+
+#[test]
+fn an_unowned_tagged_dialog_is_told_it_cannot_minimize_or_maximize() {
+    let mut h = forgetful();
+    let mut c = h.connect();
+    for tag in [PROMPT_TAG, HELP_DIALOG_TAG, FIXED_DIALOG_TAG] {
+        let d = h.map_dialog(&mut c, "test.app", None, tag, (200, 100));
+        assert_eq!(h.state.owner(d.id), None);
+        assert!(h.state.win(d.id).unwrap().is_resizable());
+        assert_eq!(told(&c, d), (false, false), "{tag}");
+    }
+    let w = h.map_toplevel(&mut c, "test.app", 300, 200);
+    assert_eq!(told(&c, w), (true, true));
+    h.state.set_tag(w.id, PROMPT_TAG);
+    h.roundtrip(&mut c);
+    assert_eq!(
+        told(&c, w),
+        (false, false),
+        "a tag set after the map sends the capabilities again"
+    );
+}
+
+#[test]
+fn a_resizable_prompt_asking_to_open_maximized_opens_at_its_own_size() {
+    use wayland_protocols::xdg::toplevel_tag::v1::client::xdg_toplevel_tag_manager_v1::XdgToplevelTagManagerV1;
+    let mut h = forgetful();
+    let mut c = h.connect();
+    let tags: XdgToplevelTagManagerV1 = c.bind("xdg_toplevel_tag_manager_v1", 1);
+    let t = h.open_toplevel(&mut c, "asker", |t| {
+        tags.set_toplevel_tag(t, PROMPT_TAG.into());
+        t.set_maximized();
+    });
+    assert_eq!(h.state.win(t.id).unwrap().dialog_tag, DialogTag::Prompt);
+    let out = h.state.first_output().expect("an output");
+    let area = h.state.usable_area(Some(&out));
+    let asked = c.side.shells[t.shell].asked();
+    assert!(
+        asked.0 < area.width && asked.1 < area.height,
+        "not asked for the work area: {asked:?}"
+    );
+    h.resize_self(&mut c, t, 300, 200);
+    let win = h.state.win(t.id).unwrap();
+    assert!(!win.maximized);
+    assert!(
+        win.frame_rect().width < area.width,
+        "{:?}",
+        win.frame_rect()
+    );
+}
+
+#[test]
+fn an_unowned_prompt_refuses_minimize_and_maximize_requests_and_the_minimize_key() {
+    let mut h = forgetful();
+    let mut c = h.connect();
+    let d = h.map_dialog(&mut c, "test.app", None, PROMPT_TAG, (200, 100));
+    let toplevel = c.side.shells[d.shell].toplevel.clone();
+    toplevel.set_minimized();
+    toplevel.set_maximized();
+    h.roundtrip(&mut c);
+    let win = h.state.win(d.id).unwrap();
+    assert!(!win.minimized && !win.maximized, "both requests refused");
+    assert!(
+        win.is_resizable() && !win.snappable(),
+        "resizable, yet it does not snap"
+    );
+    assert_eq!(h.state.focused, Some(d.id));
+    h.state.run_action(&crate::config::Action::Minimize, 0);
+    assert!(!h.state.win(d.id).unwrap().minimized, "the Minimize key");
+}
+
 #[test]
 fn an_x11_parent_reprise_does_not_manage_owns_nothing() {
     let mut h = forgetful();

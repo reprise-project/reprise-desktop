@@ -339,7 +339,7 @@ impl State {
         let maximized = planned
             .as_ref()
             .is_some_and(|p| p.state == Some(WindowState::Maximized));
-        let chrome = (self.win(w)).map(|x| x.opening_chrome(maximized && x.is_resizable()));
+        let chrome = (self.win(w)).map(|x| x.opening_chrome(maximized && x.can_maximize()));
         let metrics = &self.config.theme.metrics;
         let most = chrome.map(|c| area_client(metrics, area, c));
         let Some(win) = self.win_mut(w) else {
@@ -365,7 +365,7 @@ impl State {
             return;
         };
         let limits = win.size_limits();
-        let resizable = limits.resizable();
+        let maximizable = win.can_maximize();
         let size = first_configure_size(
             &self.config.theme.metrics,
             &want,
@@ -380,10 +380,10 @@ impl State {
                     Some(WindowState::Fullscreen) => {
                         s.states.set(xdg_toplevel::State::Fullscreen);
                     }
-                    Some(WindowState::Maximized) if resizable => {
+                    Some(WindowState::Maximized) if maximizable => {
                         s.states.set(xdg_toplevel::State::Maximized);
                     }
-                    // Refused as `set_maximized` refuses it once mapped.
+                    // Refused, as `set_maximized` refuses it once mapped: no Maximize button.
                     Some(WindowState::Maximized) => {
                         s.states.unset(xdg_toplevel::State::Maximized);
                     }

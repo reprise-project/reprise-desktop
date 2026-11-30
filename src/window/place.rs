@@ -1,4 +1,4 @@
-use reprisekit::classic::frame::{Chrome, Edges, FrameGeometry};
+use reprisekit::classic::frame::{CaptionButton, Chrome, Edges, FrameGeometry};
 use smithay::utils::Serial;
 
 use crate::compositor::State;
@@ -249,7 +249,8 @@ pub(super) fn narrowed_inside(
 
 /// Client size for a first configure; a CSD client is asked for the whole frame. A normal size
 /// fits `area` and goes under the client's `limits` only where they would not fit it. A fixed-size
-/// window asking to be maximized is asked for its one size.
+/// window asking to be maximized is asked for its one size; a resizable one whose `chrome` has no
+/// Maximize is treated as asking for none.
 pub fn first_configure_size(
     m: &Metrics,
     want: &Want,
@@ -259,16 +260,17 @@ pub fn first_configure_size(
     chrome: Chrome,
 ) -> Option<(i32, i32)> {
     let resizable = limits.resizable();
+    let maximizable = chrome.buttons.has(CaptionButton::Maximize);
     match want.state {
         Some(WindowState::Fullscreen) => Some((screen.width, screen.height)),
-        Some(WindowState::Maximized) if resizable => Some(FrameGeometry::client_size_for_total(
+        Some(WindowState::Maximized) if maximizable => Some(FrameGeometry::client_size_for_total(
             m,
             area.width,
             area.height,
             true,
             chrome,
         )),
-        Some(WindowState::Maximized) => {
+        Some(WindowState::Maximized) if !resizable => {
             let most = area_client(m, area, chrome);
             Some((limits.min.0.min(most.0), limits.min.1.min(most.1)))
         }
