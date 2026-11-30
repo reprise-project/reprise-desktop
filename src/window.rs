@@ -555,13 +555,24 @@ impl Window {
     }
 
     pub fn snappable(&self) -> bool {
-        crate::snap::snappable(crate::snap::SnapTraits {
+        crate::snap::snappable(self.snap_traits())
+    }
+
+    pub fn snap_traits(&self) -> crate::snap::SnapTraits {
+        crate::snap::SnapTraits {
             mapped: self.mapped,
             fullscreen: self.fullscreen,
             resizable: self.is_resizable(),
             owned: self.is_owned(),
             tab_hidden: self.tab_hidden,
-        })
+            minimizable: self.can_minimize(),
+        }
+    }
+
+    /// Whether the title bar offers Minimize, which the window menu and Super+Down follow. An
+    /// override-redirect window has no title bar and no task button to come back from.
+    pub fn can_minimize(&self) -> bool {
+        !self.override_redirect && self.chrome().buttons.has(CaptionButton::Minimize)
     }
 
     pub fn is_resizable(&self) -> bool {

@@ -924,8 +924,9 @@ action = "center"
 # layout: halves until a layout is picked, then the picked one, at the
 # splits a shared edge was dragged to. Left and Right step to the next
 # zone and on to the next screen; Up steps up or maximizes; Down steps
-# down, restores a maximized window, then gives it its size from before
-# the snap back.
+# down, restores a maximized window, gives a snapped one its size from
+# before the snap back, then minimizes it. A window whose title bar has
+# no Minimize (a dialog) and a fullscreen window stay put.
 [[keybinds]]
 keys = "Super+Left"
 action = "snap-left"

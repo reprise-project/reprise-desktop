@@ -1443,3 +1443,138 @@ fn a_snapped_window_carried_to_the_other_output_takes_the_same_zone_there() {
         "unsnapped, it stays on the big output"
     );
 }
+
+#[test]
+fn super_down_walks_maximized_and_snapped_back_to_restored_then_minimizes() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let before = h.state.win(t.id).expect("window").frame_rect();
+    let restored = |h: &crate::harness::Harness| {
+        let w = h.state.win(t.id).expect("window");
+        assert!(
+            !w.maximized && w.snapped.is_none() && !w.minimized,
+            "restored"
+        );
+        assert_eq!(w.frame_rect(), before, "at its size and place from before");
+    };
+
+    super_arrow(&mut h, &mut c, KEY_UP);
+    assert!(h.state.win(t.id).expect("window").maximized, "maximized");
+    super_arrow(&mut h, &mut c, KEY_DOWN);
+    restored(&h);
+    super_arrow(&mut h, &mut c, KEY_DOWN);
+    assert!(h.state.win(t.id).expect("window").minimized, "minimized");
+    h.state.set_minimized(t.id, false);
+    h.roundtrip(&mut c);
+    restored(&h);
+
+    super_arrow(&mut h, &mut c, KEY_LEFT);
+    assert!(
+        h.state.win(t.id).expect("window").snapped.is_some(),
+        "snapped"
+    );
+    super_arrow(&mut h, &mut c, KEY_DOWN);
+    restored(&h);
+    super_arrow(&mut h, &mut c, KEY_DOWN);
+    assert!(h.state.win(t.id).expect("window").minimized, "minimized");
+    super_arrow(&mut h, &mut c, KEY_DOWN);
+    assert!(
+        h.state.win(t.id).expect("window").minimized,
+        "a further press leaves it minimized"
+    );
+}
+
+#[test]
+fn super_down_minimizes_only_what_the_title_bar_could() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let main = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let fixed = h.map_toplevel_after(&mut c, "fixed.app", 300, 200, |hs, c, t| {
+        let top = &c.side.shells[t.shell].toplevel;
+        top.set_min_size(300, 200);
+        top.set_max_size(300, 200);
+        hs.roundtrip(c);
+    });
+    assert!(!h.state.win(fixed.id).expect("window").snappable());
+    assert_eq!(h.state.focused, Some(fixed.id));
+    super_arrow(&mut h, &mut c, KEY_DOWN);
+    assert!(
+        h.state.win(fixed.id).expect("window").minimized,
+        "a fixed-size window has a Minimize button and is always restored"
+    );
+
+    h.state.focus_window(main.id);
+    h.state.set_fullscreen(main.id, true);
+    h.roundtrip(&mut c);
+    super_arrow(&mut h, &mut c, KEY_DOWN);
+    let w = h.state.win(main.id).expect("window");
+    assert!(
+        w.fullscreen && !w.minimized,
+        "a fullscreen window is off the chain"
+    );
+    h.state.set_fullscreen(main.id, false);
+    h.roundtrip(&mut c);
+
+    let dialog = h.map_modal(&mut c, "test.app", main, (200, 100));
+    assert_eq!(h.state.focused, Some(dialog.id));
+    super_arrow(&mut h, &mut c, KEY_DOWN);
+    assert!(
+        !h.state.win(dialog.id).expect("window").minimized,
+        "a dialog has no Minimize button"
+    );
+    assert!(!h.state.win(main.id).expect("window").minimized);
+}
+
+#[test]
+fn super_down_leaves_unowned_prompts_fixed_dialogs_and_override_redirect_windows_alone() {
+    use crate::window::{FIXED_DIALOG_TAG, PROMPT_TAG};
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let prompt = h.map_dialog(&mut c, "test.app", None, PROMPT_TAG, (300, 200));
+    let fixed = h.map_dialog(&mut c, "test.app", None, FIXED_DIALOG_TAG, (300, 200));
+    let popup = h.map_toplevel(&mut c, "test.app", 200, 100);
+    if let Some(w) = h.state.win_mut(popup.id) {
+        w.override_redirect = true;
+    }
+    for (t, what) in [
+        (prompt, "a prompt"),
+        (fixed, "a fixed dialog"),
+        (popup, "an override-redirect window"),
+    ] {
+        h.state.focus_window(t.id);
+        assert_eq!(h.state.focused, Some(t.id), "{what} has the focus");
+        super_arrow(&mut h, &mut c, KEY_DOWN);
+        assert!(
+            !h.state.win(t.id).expect("window").minimized,
+            "{what} has no Minimize and stays"
+        );
+    }
+}
+
+#[test]
+fn super_down_leaves_a_maximized_window_that_turned_fixed_size_maximized() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    super_arrow(&mut h, &mut c, KEY_UP);
+    assert!(h.state.win(t.id).expect("window").maximized);
+    let (w, ht) = c.side.shells[t.shell].size;
+    let top = c.side.shells[t.shell].toplevel.clone();
+    top.set_min_size(w, ht);
+    top.set_max_size(w, ht);
+    h.draw_self(&mut c, t, 0xff_ff_ff_ff);
+    let win = h.state.win(t.id).expect("window");
+    assert!(!win.snappable(), "fixed size");
+    assert!(win.maximized);
+    super_arrow(&mut h, &mut c, KEY_DOWN);
+    let win = h.state.win(t.id).expect("window");
+    assert!(
+        win.maximized && !win.minimized,
+        "no step from maximized without a resize"
+    );
+}

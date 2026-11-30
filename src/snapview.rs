@@ -629,7 +629,7 @@ impl State {
     }
 
     /// Super and an arrow: the bind window (`bind_window`) steps across the active layout, on to
-    /// the next output, then maximized or back to its pre-snap size.
+    /// the next output, then maximized; Down goes back to its pre-snap size, then minimizes.
     pub fn key_snap(&mut self, dir: Dir) {
         if self.snap_assist_open() {
             self.close_overview();
@@ -640,6 +640,16 @@ impl State {
         let Some(win) = self.win(w) else {
             return;
         };
+        // Ahead of the snap checks: a fixed-size window minimizes too, as by its title bar.
+        let restored =
+            !win.maximized && win.snapped.is_none() && self.wm.snap.group_of(w).is_none();
+        if dir == Dir::Down && restored {
+            if crate::snap::down_minimizes(win.snap_traits()) {
+                self.cancel_interaction_for(w);
+                self.set_minimized(w, true);
+            }
+            return;
+        }
         if !win.snappable() {
             return;
         }
@@ -704,7 +714,14 @@ impl State {
                 }
             }
             KeyStep::Unsnap => self.unsnap(w),
-            KeyStep::Nothing => {}
+            KeyStep::Minimize
+                if self
+                    .win(w)
+                    .is_some_and(|x| crate::snap::down_minimizes(x.snap_traits())) =>
+            {
+                self.set_minimized(w, true)
+            }
+            KeyStep::Minimize | KeyStep::Nothing => {}
         }
     }
 

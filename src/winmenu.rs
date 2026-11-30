@@ -74,8 +74,8 @@ pub struct WindowMenuState {
     /// Opened from the taskbar button: the bold default row is then Maximize
     /// (or Restore); from the caption it is Close.
     pub from_taskbar: bool,
-    /// The client set a parent or tagged a help dialog: Restore, Size, Minimize
-    /// and Maximize grey out regardless of state.
+    /// A dialog, whose title bar has no Minimize (`Window::can_minimize`): Restore, Size,
+    /// Minimize and Maximize grey out regardless of state.
     pub owned: bool,
     /// A fixed-size window greys out Size and Maximize.
     pub resizable: bool,
