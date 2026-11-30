@@ -124,8 +124,12 @@ const APP_TRACK_Y: i32 = SOURCE_Y + 128;
 /// The output row sits over the volume row.
 const APP_OUTPUT_Y: i32 = APP_TRACK_Y - 37;
 
+/// The theme names of the playback and recording groups' icons.
+pub const SPEAKER_ICON: &str = "audio-speakers";
+pub const MIC_ICON: &str = "audio-input-microphone";
+
 /// The theme's speaker and microphone, at 32 px for the group boxes and
-/// `small_px` for the list rows. A missing one becomes the magenta placeholder
+/// `small_px` for the list rows. A missing one becomes Reprise's own picture
 /// in a group box and nothing in a row.
 #[derive(Default)]
 pub struct Icons {
@@ -221,13 +225,10 @@ pub struct Sheet {
 
 impl Sheet {
     pub fn new(snap: &Snapshot, icons: Icons, connect: OnConnect) -> Sheet {
-        let mut items = row_items(&SINK, SINK_Y, &tr!("group-playback"), icons.speaker);
-        items.extend(row_items(
-            &SOURCE,
-            SOURCE_Y,
-            &tr!("group-recording"),
-            icons.mic,
-        ));
+        let speaker = icons.speaker.unwrap_or_else(|| own_icon(SPEAKER_ICON));
+        let mut items = row_items(&SINK, SINK_Y, &tr!("group-playback"), speaker);
+        let mic = icons.mic.unwrap_or_else(|| own_icon(MIC_ICON));
+        items.extend(row_items(&SOURCE, SOURCE_Y, &tr!("group-recording"), mic));
         items.push(Item::label_at(
             CONNECT_LABEL,
             21,
@@ -1167,7 +1168,7 @@ fn row_changes(
     }
 }
 
-fn row_items(ids: &Row, y: i32, title: &str, icon: Option<Canvas>) -> Vec<Item> {
+fn row_items(ids: &Row, y: i32, title: &str, icon: Canvas) -> Vec<Item> {
     let inset = (ICON_CELL - ICON_PX) / 2;
     vec![
         Item::new(
@@ -1179,7 +1180,7 @@ fn row_items(ids: &Row, y: i32, title: &str, icon: Option<Canvas>) -> Vec<Item> 
             ids.icon,
             Rect::new(28 + inset, y + 18 + inset, ICON_PX, ICON_PX),
             Control::Picture {
-                canvas: Some(icon.unwrap_or_else(|| placeholder(ICON_PX))),
+                canvas: Some(icon),
                 frame: 0,
             },
         ),
@@ -1256,8 +1257,10 @@ impl Pending {
     }
 }
 
-fn placeholder(px: i32) -> Canvas {
-    reprisekit::classic::widgets::placeholder(px, px)
+/// Reprise's own picture for theme icon `name` at the group boxes' size. The form draws a
+/// scale 1 picture's pixels as whole cells, as a scale 2 drawing of these would.
+fn own_icon(name: &str) -> Canvas {
+    reprisekit::art::standin::draw(&[name], ICON_PX, 1)
 }
 
 #[cfg(test)]
@@ -1317,6 +1320,21 @@ mod tests {
 
     fn sheet(snap: &Snapshot) -> Sheet {
         Sheet::new(snap, Icons::default(), OnConnect::Playback)
+    }
+
+    #[test]
+    fn a_group_the_theme_has_no_icon_for_wears_reprises_speaker_or_microphone() {
+        let s = sheet(&fixture());
+        for (id, name) in [(SINK.icon, SPEAKER_ICON), (SOURCE.icon, MIC_ICON)] {
+            let Some(Control::Picture {
+                canvas: Some(c), ..
+            }) = s.sheet.open().item(id).map(|i| &i.control)
+            else {
+                panic!("{id} is a picture with a canvas");
+            };
+            let own = reprisekit::art::standin::draw(&[name], ICON_PX, 1);
+            assert!(c.pixels == own.pixels, "{id} wears Reprise's {name}");
+        }
     }
 
     /// Both pages fit their text under every interface and text size.
