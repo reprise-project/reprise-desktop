@@ -85,13 +85,22 @@ const KEY_MGMT: &str = "key-mgmt";
 const EAP_SETTINGS: &str = "802-1x";
 const VPN_SETTINGS: &str = "vpn";
 const MACSEC_SETTINGS: &str = "macsec";
+const PPPOE_SETTINGS: &str = "pppoe";
 /// Every attribute [`binding`] may give an item.
-const BINDING_KEYS: [&str; 5] = [SSID, KEY_MGMT, EAP_SETTINGS, VPN_SETTINGS, MACSEC_SETTINGS];
+const BINDING_KEYS: [&str; 6] = [
+    SSID,
+    KEY_MGMT,
+    EAP_SETTINGS,
+    VPN_SETTINGS,
+    MACSEC_SETTINGS,
+    PPPOE_SETTINGS,
+];
 
 /// The attributes an item of profile `s` carries beside its slot's when the profile isn't limited
 /// to this user: the SSID in hex and the Wi-Fi key management; a digest of every 802.1X setting
 /// but the secrets and their flags, and one of every MACsec setting but its key; a digest of the
-/// VPN plugin, the VPN user name and the plugin's data but its flags. Empty for a profile only
+/// PPPoE settings but the password, the interface and PPP's authentication choices; a digest of
+/// the VPN plugin, the VPN user name and the plugin's data but its flags. Empty for a profile only
 /// this user may change.
 pub fn binding(s: &Settings, owned: bool) -> Vec<Attribute> {
     if owned {
@@ -116,6 +125,9 @@ pub fn binding(s: &Settings, owned: bool) -> Vec<Attribute> {
         let secret = |k: &str| matches!(k, "mka-cak" | "mka-cak-flags");
         out.push((MACSEC_SETTINGS, group_digest(g, secret)));
     }
+    if let Some(g) = s.0.get(PPPOE) {
+        out.push((PPPOE_SETTINGS, dial_digest(s, g, PPPOE)));
+    }
     if s.0.contains_key(VPN) {
         let mut parts: Vec<&[u8]> = Vec::new();
         for key in ["service-type", "user-name"] {
@@ -133,6 +145,25 @@ pub fn binding(s: &Settings, owned: bool) -> Vec<Attribute> {
         out.push((VPN_SETTINGS, digest(parts)));
     }
     out
+}
+
+/// A digest of dial-up group `g` of `s`, named `setting`, but its secrets and their flags, with
+/// the interface it dials on and the `ppp` settings, which say how the password may go out.
+fn dial_digest(s: &Settings, g: &Group, setting: &str) -> String {
+    let secret = |k: &str| {
+        let key = k.strip_suffix("-flags").unwrap_or(k);
+        need::secret_keys(setting).contains(&key)
+    };
+    let group = group_digest(g, secret);
+    let ppp = (s.0.get("ppp")).map(|g| group_digest(g, |_| false));
+    let parts = [
+        group.as_bytes(),
+        b"\0",
+        s.text("connection", "interface-name").as_bytes(),
+        b"\0",
+        ppp.as_deref().unwrap_or_default().as_bytes(),
+    ];
+    digest(parts)
 }
 
 /// Whether `item` is bound as `bound` is ([`binding`]): each attribute the same, or absent from both.

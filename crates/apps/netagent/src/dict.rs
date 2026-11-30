@@ -60,13 +60,21 @@ impl Kind {
     }
 }
 
-/// The keys the agent reads, by group: the connection's names, each method's keys, secrets and
-/// flags, the VPN plugin's data and secrets, and the WireGuard peers.
+/// The keys the agent reads, by group: the connection's names and interface, each method's keys,
+/// secrets and flags, PPP's authentication choices, the VPN plugin's data and secrets, and the
+/// WireGuard peers.
 fn kind(group: &str, key: &str) -> Option<Kind> {
     const WIFI: &str = "802-11-wireless-security";
     Some(match (group, key) {
         ("connection", "id" | "uuid" | "type") => Kind::Str,
         ("connection", "permissions") => Kind::List,
+        ("connection", "interface-name") => Kind::Str,
+        ("pppoe", "parent" | "service" | "username") => Kind::Str,
+        (
+            "ppp",
+            "noauth" | "refuse-eap" | "refuse-pap" | "refuse-chap" | "refuse-mschap"
+            | "refuse-mschapv2" | "require-mppe" | "require-mppe-128",
+        ) => Kind::Bool,
         ("vpn", "service-type" | "user-name") => Kind::Str,
         ("vpn", "data" | "secrets") => Kind::Map,
         ("802-11-wireless", "ssid") => Kind::Bytes,
@@ -279,7 +287,9 @@ impl<'de> Visitor<'de> for Groups<'_> {
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
         let mut out: HashMap<String, Group> = HashMap::new();
         while let Some(name) = map.next_key::<&str>()? {
-            if !(matches!(name, "connection" | "802-11-wireless" | "vpn") || is_method(name)) {
+            if !(matches!(name, "connection" | "802-11-wireless" | "vpn" | "ppp")
+                || is_method(name))
+            {
                 map.next_value::<IgnoredAny>()?;
                 continue;
             }
@@ -643,6 +653,33 @@ mod tests {
         assert_eq!(s.uint("macsec", "mka-cak-flags"), 1);
         assert_eq!(s.uint("macsec", "encrypt"), 1);
         assert_eq!(s.uint("macsec", "validation"), 2);
+    }
+
+    #[test]
+    fn a_pppoe_profile_is_read_with_its_interface_and_ppp_authentication() {
+        let d = dict(&[
+            ("connection", vec![("interface-name", V::from("ppp0"))]),
+            (
+                "pppoe",
+                vec![
+                    ("parent", V::from("eth0")),
+                    ("service", V::from("isp")),
+                    ("username", V::from("ann")),
+                    ("password", V::from("pw")),
+                ],
+            ),
+            (
+                "ppp",
+                vec![("refuse-pap", V::from(false)), ("mtu", V::from(1492u32))],
+            ),
+        ]);
+        let s = read(&d).unwrap();
+        assert_eq!(s.text("connection", "interface-name"), "ppp0");
+        assert_eq!(s.text("pppoe", "parent"), "eth0");
+        assert_eq!(s.text("pppoe", "service"), "isp");
+        assert!(matches!(s.get("pppoe", "password"), Some(Value::Secret(_))));
+        assert_eq!(s.get("ppp", "refuse-pap").map(|_| ()), Some(()));
+        assert!(s.get("ppp", "mtu").is_none(), "a key not read is skipped");
     }
 
     #[test]
