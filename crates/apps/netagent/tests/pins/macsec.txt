@@ -1,0 +1,24 @@
+macsec short Classic 1 447871eace725b32
+macsec short Classic 2 8a90770eecb8c1ba
+macsec short Blue 1 33b550c110ff88b3
+macsec short Blue 2 a9b7c460f8106701
+macsec short Glass 1 eff79966832a776e
+macsec short Glass 2 fae4d313f26c7779
+macsec refused Classic 1 b9d38e6f7abd1cea
+macsec refused Classic 2 c4bf73252855d3ae
+macsec refused Blue 1 9c9cd000fe401ab3
+macsec refused Blue 2 9a3149ad5e7c6d73
+macsec refused Glass 1 952e5995b168e2fc
+macsec refused Glass 2 6212d26755bcf0d6
+macsec unnamed Classic 1 27f1dfeb2ebc1804
+macsec unnamed Classic 2 a79746d7ca00a05e
+macsec unnamed Blue 1 ca772102fdce5ec1
+macsec unnamed Blue 2 810d9f3e3551832d
+macsec unnamed Glass 1 ed1050da2b0ba6ae
+macsec unnamed Glass 2 98133360ccec507a
+macsec Classic 1 5faba1f2bd245eca
+macsec Classic 2 c77805c49cfddb1a
+macsec Blue 1 25667de378067853
+macsec Blue 2 66841e3da454b441
+macsec Glass 1 5474fed46acb61ea
+macsec Glass 2 e415c9cd5681f9b7

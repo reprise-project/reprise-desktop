@@ -988,11 +988,13 @@ pub(crate) fn network_name(s: &dict::Settings) -> String {
     }
 }
 
-/// The account `asked` logs on as in profile `s`: 802.1X's identity, LEAP's username, else empty.
+/// The account `asked` logs on as in profile `s`: 802.1X's identity, LEAP's username; a MACsec
+/// key's name; else empty.
 fn identity(s: &dict::Settings, asked: &need::Asked) -> String {
     let name = match asked {
         need::Asked::One(need::Secret::Password) => s.text("802-1x", "identity"),
         need::Asked::One(need::Secret::Leap) => s.text(need::WIRELESS_SECURITY, "leap-username"),
+        need::Asked::One(need::Secret::MacsecCak) => s.text(need::MACSEC, "mka-ckn"),
         _ => "",
     };
     crate::shown(name, NAME_MAX, false)
@@ -1081,12 +1083,13 @@ impl Agent {
         // A kept PIN counts every answer, as each wrong one spends one of the card's tries.
         let interactive = model::interactive(flags).is_ok();
         let counts: Vec<bool> = kept.iter().map(|k| *k && (interactive || tries)).collect();
-        // An activation that took the answer ends its repeat window, but a WireGuard connection
-        // and an open-system WEP one activate whatever the key, and a PIN follows its own
+        // An activation that took the answer ends its repeat window, but a WireGuard, MACsec or
+        // open-system WEP connection activates whatever the key, and a PIN follows its own
         // activation (`follow_pins`).
         let any_key = matches!(
             asked,
-            need::Asked::WireGuard(_) | need::Asked::One(need::Secret::Wep { .. })
+            need::Asked::WireGuard(_)
+                | need::Asked::One(need::Secret::Wep { .. } | need::Secret::MacsecCak)
         );
         let clears = !tries && !any_key && counts.contains(&true);
         let repeated = (slots.iter().zip(&counts))

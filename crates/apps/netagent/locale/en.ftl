@@ -16,6 +16,9 @@ netagent-tls-again = The private key password or the PIN for '{ $network }' was 
 netagent-dsl-intro = The PPPoE connection '{ $network }' needs your password.
 netagent-mobile-intro = The mobile broadband connection '{ $network }' needs your password.
 netagent-pin-intro = The SIM card for '{ $network }' is locked. Type its PIN to unlock it.
+netagent-macsec-intro = The MACsec connection '{ $network }' needs its pre-shared key (CAK).
+# $ckn is the key's name, up to 64 hexadecimal digits.
+netagent-macsec-ckn = Key name (CKN): { $ckn }
 # $secret is "password" for a password, "pin" for a SIM card's or smart card's PIN, else "key".
 netagent-wifi-again = { $secret ->
     [password] The password for '{ $network }' was not accepted. Type it again.
@@ -31,6 +34,7 @@ netagent-key-password = Private key pass&word:
 netagent-card-pin = Smart card &PIN:
 # $card is the smart card's name, when a box asks the PINs of several cards.
 netagent-card-pin-named = PIN for { $card }:
+netagent-cak = &Key (CAK):
 netagent-show = &Show characters
 # $what is "key" for a Wi-Fi network key, "pin" for a SIM card's or smart card's PIN, "password"
 # for any other password, "keys" in a WireGuard box asking several; the same in netagent-shared and
@@ -67,6 +71,9 @@ netagent-retype = { $what ->
 }
 netagent-psk-rule = A WPA key is 8 to 63 characters, or 64 hexadecimal digits.
 netagent-pin-rule = A PIN is 4 to 8 digits.
+netagent-cak-rule = A MACsec key is 32 hexadecimal digits.
+# "Half a minute" is the agent's repeat window, counted from the answer (answered::REPEAT_WITHIN).
+netagent-macsec-note = A wrong key still connects, but passes no traffic. To type it again, connect again within half a minute.
 netagent-connect = &Connect
 
 ## WireGuard box
@@ -94,14 +101,14 @@ netagent-vpn-again = The password for the VPN connection '{ $network }' was not 
 
 ## Balloons
 # $secret is "pin" after a box asking a SIM card's or smart card's PIN, "key" for a Wi-Fi network
-# key, else "password".
+# key or a MACsec key, else "password".
 netagent-timed-out = { $secret ->
     [pin] The request for the PIN of { $network } timed out.
     [key] The request for the network key of { $network } timed out.
    *[password] The request for the password of { $network } timed out.
 }
-# $secret is "pin" for a SIM card's or smart card's PIN, "key" for a Wi-Fi network key, else
-# "password".
+# $secret is "pin" for a SIM card's or smart card's PIN, "key" for a Wi-Fi network key or a MACsec
+# key, else "password".
 netagent-balloon = { $secret ->
     [pin] { $network } needs a PIN to connect.
     [key] { $network } needs a network key to connect.

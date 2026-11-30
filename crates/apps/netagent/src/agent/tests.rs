@@ -1108,6 +1108,98 @@ fn an_8021x_request_gets_the_password_its_method_needs() {
 }
 
 #[test]
+fn a_macsec_request_gets_the_key_typed_in_the_box_naming_its_key_name() {
+    let Some(w) = world() else {
+        return;
+    };
+    let v = |s: &str| OwnedVariant::try_from(Variant::from(s)).unwrap();
+    let mut dict = home("wpa-psk");
+    dict.remove(WIFI);
+    let connection = dict.get_mut("connection").unwrap();
+    connection.insert("type".into(), v("macsec"));
+    dict.insert(
+        "macsec".into(),
+        HashMap::from([
+            ("parent".into(), v("eth0")),
+            ("mka-ckn".into(), v("ab12")),
+            ("mka-cak-flags".into(), OwnedVariant::from(2u32)),
+        ]),
+    );
+    let rx = get_setting(&w, &w.nm, dict, "macsec", &[], USER_ASKS);
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+        panic!("the request reaches the box");
+    };
+    assert_eq!(ask.asked, Asked::One(Secret::MacsecCak));
+    assert_eq!(ask.identity, "ab12");
+    assert!(ask.wired);
+    let cak = "00112233445566778899aabbccddeeff";
+    done.try_send(Answer::Secrets {
+        values: vec![Zeroizing::new(cak.into())],
+        remember: ask.remember.checked,
+    })
+    .unwrap();
+    let secrets = reply(&rx).unwrap();
+    assert_eq!(
+        String::try_from(secrets["macsec"]["mka-cak"].clone()).unwrap(),
+        cak
+    );
+    assert_eq!(secrets["macsec"].len(), 1, "only the key goes back");
+}
+
+/// A MACsec profile (uuid u-1) whose key the agent keeps.
+fn macsec_kept() -> Dict {
+    let v = |s: &str| OwnedVariant::try_from(Variant::from(s)).unwrap();
+    let mut dict = home("wpa-psk");
+    dict.remove(WIFI);
+    let connection = dict.get_mut("connection").unwrap();
+    connection.insert("type".into(), v("macsec"));
+    let macsec = HashMap::from([
+        ("parent".into(), v("eth0")),
+        ("mka-ckn".into(), v("ab12")),
+        ("mka-cak-flags".into(), OwnedVariant::from(1u32)),
+    ]);
+    dict.insert("macsec".into(), macsec);
+    dict
+}
+
+#[test]
+fn a_macsec_reconnect_soon_after_a_kept_key_activated_is_taken_as_refused() {
+    let cak = "00112233445566778899aabbccddeeff";
+    let mut attributes = HashMap::from([
+        ("xdg:schema".to_owned(), keyring::SCHEMA.to_owned()),
+        ("connection-uuid".to_owned(), "u-1".to_owned()),
+        ("setting-name".to_owned(), "macsec".to_owned()),
+        ("setting-key".to_owned(), "mka-cak".to_owned()),
+    ]);
+    attributes.extend(bound(&macsec_kept()));
+    let item = Stored {
+        label: "Network secret for Home/macsec/mka-cak".into(),
+        attributes,
+        secret: cak.to_owned(),
+    };
+    let Some(w) = world_with(Some(State::with(&[item], false))) else {
+        return;
+    };
+    let nm = saved(&w, macsec_kept(), Fake::default());
+    let ask = || get_setting(&w, &w.nm, macsec_kept(), "macsec", &[], USER_ASKS);
+    let first = reply(&ask()).unwrap();
+    assert_eq!(
+        String::try_from(first["macsec"]["mka-cak"].clone()).unwrap(),
+        cak
+    );
+    nm.set(ACTIVATED);
+    // The follow would read ACTIVATED within 250 ms, were it to drop the mark.
+    std::thread::sleep(Duration::from_secs(1));
+    let rx = ask();
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+        panic!("a wrong key activates too, so the reconnect boxes");
+    };
+    assert!(ask.again);
+    done.try_send(Answer::UserCanceled).unwrap();
+    assert_eq!(reply(&rx), error("UserCanceled"));
+}
+
+#[test]
 fn the_boxs_cancel_stops_networkmanagers_search() {
     let Some(w) = world() else {
         return;
