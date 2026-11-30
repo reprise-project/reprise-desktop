@@ -340,6 +340,11 @@ impl State {
             || holder
                 .and_then(|h| h.pid)
                 .is_some_and(|f| mapfocus::serves(&lineage, f));
+        // Minimised, the prompt would leave the connect waiting with nothing on screen.
+        if keyring && let Some(win) = self.win_mut(w) {
+            win.dialog_tag = crate::window::DialogTag::Fixed;
+            self.ownership_changed(w);
+        }
         if !takes {
             log::info!(
                 "window {w:?} ({:?}, pid {new_pid:?}) maps behind the focused one",
