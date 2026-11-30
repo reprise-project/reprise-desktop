@@ -2871,3 +2871,27 @@ fn after_a_look_switch_and_back_the_dialog_lays_out_at_its_windows_size() {
     }
     let _ = std::fs::remove_dir_all(&t);
 }
+
+#[test]
+fn a_dialog_relaid_outside_a_relook_refits_its_window_instead_of_dragging_its_grip() {
+    use reprisekit::interface::Interface;
+    let t = tmp("relaid-refit");
+    let mut h = host_in(&t);
+    let look = |i| reprisekit::interfaces::theme_for(i).with_form_text(200);
+    let (glass, blue) = (look(Interface::Glass), look(Interface::Blue));
+    h.set_forms(glass.clone());
+    let mut dlg = h.open(&t, open_fields(), glass.text);
+    let (text, metrics) = (
+        TextRenderer::load(&reprisekit::theme::FontConfig::default()),
+        Metrics::default(),
+    );
+    let size = dlg.client();
+    let step = h.event(&mut dlg, &Event::Tick, &text, &blue, size, &metrics);
+    assert!(matches!(step, Step::Refit), "a refit, got {step:?}");
+    let step = h.event(&mut dlg, &Event::Tick, &text, &blue, size, &metrics);
+    assert!(
+        !matches!(step, Step::Refit | Step::Resize),
+        "the next event asks no size, got {step:?}"
+    );
+    let _ = std::fs::remove_dir_all(&t);
+}
