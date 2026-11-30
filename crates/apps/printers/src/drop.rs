@@ -1,11 +1,13 @@
 //! Files dropped on a printer row print there, and on the list's empty space or the taskbar button
-//! on the default printer ([`crate::folder::Folder::drop_target`]). A folder, a FIFO or a device
-//! among them is skipped and named in a box; a drag that leaves or is cancelled sends nothing.
+//! on the default printer, else the only one ([`crate::folder::Folder::drop_target`]); with
+//! several and no default, or none, a box says so. A folder, a FIFO or a device among them is
+//! skipped and named in a box; a drag that leaves or is cancelled sends nothing.
 
 use std::path::PathBuf;
 
-use repriseapp::print::cups as print;
+use repriseapp::print::cups::{self as print, NoTarget};
 use repriseapp::{Accept, Actions, App, Ctx, DragAction, DropKind, Dropped, Event, Reply};
+use reprisekit::tr;
 
 use crate::PrintersApp;
 use crate::worker::Cmd;
@@ -51,14 +53,22 @@ impl PrintersApp {
             } => {
                 self.folder.drop_target(Some((x, y)), ctx);
                 let printer = self.folder.drop_printer().map(str::to_owned);
+                let nowhere = self.folder.drop_nowhere();
                 self.folder.drop_target(None, ctx);
                 let files = self.drag_files;
                 self.drag_files = false;
-                match (printer, data) {
-                    (Some(p), Dropped::Files(paths)) if files => {
+                match (printer, nowhere, data) {
+                    (Some(p), _, Dropped::Files(paths)) if files => {
                         let mut reply = self.print_dropped(p, paths);
                         if action == DragAction::Ask {
                             reply.answer_drop = Some(Some(DragAction::Copy));
+                        }
+                        reply
+                    }
+                    (None, Some(no), Dropped::Files(paths)) if files && !paths.is_empty() => {
+                        let mut reply = self.refuse_nowhere(no, paths);
+                        if action == DragAction::Ask {
+                            reply.answer_drop = Some(None);
                         }
                         reply
                     }
@@ -73,7 +83,8 @@ impl PrintersApp {
     fn drag_to(&mut self, at: Option<(i32, i32)>, ctx: &Ctx) -> Reply {
         let at = at.filter(|_| self.drag_files);
         let lit = self.folder.drop_target(at, ctx);
-        let accept = self.folder.drop_printer().map(|_| accept());
+        let takes = self.folder.drop_printer().is_some() || self.folder.drop_nowhere().is_some();
+        let accept = takes.then(accept);
         Reply {
             redraw: lit,
             ..Reply::drag_accept(accept)
@@ -105,7 +116,23 @@ impl PrintersApp {
             let files: Vec<PathBuf> = files.into_iter().cloned().collect();
             lines.push(print::sent_text(&files, &printer));
         }
-        self.notify(None, &title, lines.join("\n"));
+        self.box_over_drop(&title, lines.join("\n"))
+    }
+
+    /// The box for files dropped where no printer takes them: several printers and no default, or
+    /// none at all.
+    fn refuse_nowhere(&mut self, no: NoTarget, paths: &[PathBuf]) -> Reply {
+        let title = print::failed_title(&paths[0], paths.len());
+        let why = match no {
+            NoTarget::NoDefault => tr!("drop-no-default"),
+            NoTarget::NoPrinter => tr!("drop-no-printer"),
+        };
+        self.box_over_drop(&title, why)
+    }
+
+    /// A box that takes the keyboard from the drag's source.
+    fn box_over_drop(&mut self, title: &str, text: String) -> Reply {
+        self.notify(None, title, text);
         Reply {
             raise: self.note.win(),
             ..Reply::redraw_all()
@@ -136,7 +163,18 @@ mod tests {
     fn app_with_default(
         default: Option<&str>,
     ) -> (PrintersApp, std::sync::mpsc::Receiver<Cmd>, Ctx) {
+        app_of(&["Laser", "Inkjet"], default)
+    }
+
+    /// [`app`] with only the printers `keep` of Laser and Inkjet, and `default`.
+    fn app_of(
+        keep: &[&str],
+        default: Option<&str>,
+    ) -> (PrintersApp, std::sync::mpsc::Receiver<Cmd>, Ctx) {
         let mut app = two_printers();
+        app.snapshot
+            .printers
+            .retain(|p| keep.contains(&p.name.as_str()));
         app.snapshot.default = default.map(str::to_owned);
         let (handle, rx) = worker::Handle::channel();
         app.worker = Some(handle);
@@ -205,14 +243,9 @@ mod tests {
     }
 
     #[test]
-    fn a_drag_off_the_rows_with_no_default_printer_is_refused_and_one_that_leaves_sends_nothing() {
+    fn a_drag_that_leaves_sends_nothing() {
         let (mut app, rx, ctx) = app();
         let (x, _) = row_point(&app, &ctx, "Inkjet");
-        let r = enter(&mut app, &ctx, (x, folder::CLIENT.1 - 4));
-        assert!(
-            matches!(r.drag_accept, Some(None)),
-            "below the rows nothing takes it"
-        );
         let laser = row_point(&app, &ctx, "Laser");
         enter(&mut app, &ctx, laser);
         app.drag_event(&Event::DragLeave, &ctx);
@@ -220,6 +253,43 @@ mod tests {
         let below = (x, folder::CLIENT.1 - 4);
         drop(&mut app, &ctx, below, vec!["/tmp/a.pdf".into()]);
         assert!(sent(&rx).is_empty(), "nothing is queued");
+    }
+
+    #[test]
+    fn with_no_default_the_only_printer_takes_a_drop_on_the_empty_list() {
+        let (mut app, rx, ctx) = app_of(&["Laser"], None);
+        let (x, _) = row_point(&app, &ctx, "Laser");
+        let empty = (x, folder::CLIENT.1 - 4);
+        enter(&mut app, &ctx, empty);
+        assert_eq!(
+            app.folder.drop_printer(),
+            Some("Laser"),
+            "the only printer lights"
+        );
+        drop(&mut app, &ctx, empty, vec!["/tmp/a.pdf".into()]);
+        assert_eq!(sent(&rx), ["Laser /tmp/a.pdf"]);
+    }
+
+    #[test]
+    fn several_printers_and_no_default_take_the_drop_and_say_why_nothing_printed() {
+        let (mut app, rx, ctx) = app();
+        let (x, _) = row_point(&app, &ctx, "Inkjet");
+        let empty = (x, folder::CLIENT.1 - 4);
+        let r = enter(&mut app, &ctx, empty);
+        assert!(
+            matches!(r.drag_accept, Some(Some(_))),
+            "the empty list takes the drag"
+        );
+        assert_eq!(app.folder.drop_printer(), None, "no row lights");
+        let r = drop(&mut app, &ctx, empty, vec!["/tmp/a.pdf".into()]);
+        assert!(sent(&rx).is_empty(), "nothing is queued");
+        assert_eq!(r.answer_drop, Some(None), "the drop is declined");
+        let shown = app.note.shown().expect("the box is up");
+        assert_eq!(shown.title, "Could not print a.pdf");
+        assert_eq!(
+            shown.fields.text,
+            "There is no default printer. Drop the files on a printer, or set one as the default."
+        );
     }
 
     #[test]

@@ -1,6 +1,6 @@
-//! Print on a file's menu: each selected file goes to the default printer as its own job, through
-//! repriseapp's CUPS client. A folder, a FIFO or a device among them is skipped, and the box that
-//! names it says what went to the printer.
+//! Print on a file's menu: each selected file goes to the default printer, else the only printer
+//! there is ([`cups::target`]), as its own job through repriseapp's CUPS client. A folder, a FIFO
+//! or a device among them is skipped, and the box that names it says what went to the printer.
 
 use std::path::{Path, PathBuf};
 
@@ -10,16 +10,19 @@ use reprisekit::tr;
 /// Why the files of a Print did not all print.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Failed {
-    /// cupsd has no default printer, or could not be asked for it; nothing was sent.
-    NoDefault {
-        files: Vec<PathBuf>,
-        why: Option<cups::Error>,
-    },
+    /// There is no printer to print on, or cupsd could not be asked for one; nothing was sent.
+    Nowhere { files: Vec<PathBuf>, why: Nowhere },
     /// `failed` were skipped or not taken by cupsd; `sent` went to a printer all the same.
     Files {
         failed: Vec<(PathBuf, Why)>,
         sent: Option<Sent>,
     },
+}
+
+#[derive(Debug, PartialEq)]
+pub(crate) enum Nowhere {
+    Target(cups::NoTarget),
+    Cups(cups::Error),
 }
 
 #[derive(Debug, PartialEq)]
@@ -35,12 +38,12 @@ pub(crate) struct Sent {
     pub files: Vec<PathBuf>,
 }
 
-/// Prints `paths` on the default printer. Blocks on cupsd.
+/// Prints `paths` on the default printer, else the only one. Blocks on cupsd.
 pub(crate) fn print(paths: &[PathBuf]) -> Result<(), Failed> {
     let (server, user) = (Server::find(), login_name());
     print_with(
         paths,
-        || cups::default_queue(&server, &user),
+        || cups::target_queue(&server, &user),
         |queue, p| cups::print_file(&server, &user, queue, p).map(drop),
     )
 }
@@ -49,7 +52,7 @@ pub(crate) fn print(paths: &[PathBuf]) -> Result<(), Failed> {
 /// for the printer only when a file is left to send.
 fn print_with(
     paths: &[PathBuf],
-    queue: impl FnOnce() -> Result<Option<String>, cups::Error>,
+    queue: impl FnOnce() -> Result<Result<String, cups::NoTarget>, cups::Error>,
     mut send: impl FnMut(&str, &Path) -> Result<(), cups::FileError>,
 ) -> Result<(), Failed> {
     let (mut failed, mut files) = (Vec::new(), Vec::new());
@@ -65,9 +68,9 @@ fn print_with(
     let mut sent = None;
     if !files.is_empty() {
         let printer = match queue() {
-            Ok(Some(q)) => q,
-            Ok(None) => return Err(no_default(paths, None)),
-            Err(e) => return Err(no_default(paths, Some(e))),
+            Ok(Ok(q)) => q,
+            Ok(Err(no)) => return Err(nowhere(paths, Nowhere::Target(no))),
+            Err(e) => return Err(nowhere(paths, Nowhere::Cups(e))),
         };
         let mut took = Vec::new();
         for p in files {
@@ -88,8 +91,8 @@ fn print_with(
     }
 }
 
-fn no_default(paths: &[PathBuf], why: Option<cups::Error>) -> Failed {
-    Failed::NoDefault {
+fn nowhere(paths: &[PathBuf], why: Nowhere) -> Failed {
+    Failed::Nowhere {
         files: paths.to_vec(),
         why,
     }
@@ -98,11 +101,14 @@ fn no_default(paths: &[PathBuf], why: Option<cups::Error>) -> Failed {
 /// The box's title and text: one sentence per file that did not print, then what was sent.
 pub(crate) fn failed_box(failed: &Failed) -> (String, String) {
     let (files, text) = match failed {
-        Failed::NoDefault { files, why: None } => (files.len(), tr!("print-no-default")),
-        Failed::NoDefault {
-            files,
-            why: Some(e),
-        } => (files.len(), e.text()),
+        Failed::Nowhere { files, why } => (
+            files.len(),
+            match why {
+                Nowhere::Target(cups::NoTarget::NoPrinter) => tr!("print-no-printer"),
+                Nowhere::Target(cups::NoTarget::NoDefault) => tr!("print-no-default"),
+                Nowhere::Cups(e) => e.text(),
+            },
+        ),
         Failed::Files { failed, sent } => {
             let mut lines: Vec<String> = failed.iter().map(|(p, why)| sentence(p, why)).collect();
             lines.extend(sent.as_ref().map(|s| cups::sent_text(&s.files, &s.printer)));
@@ -110,7 +116,7 @@ pub(crate) fn failed_box(failed: &Failed) -> (String, String) {
         }
     };
     let first = match failed {
-        Failed::NoDefault { files, .. } => files.first(),
+        Failed::Nowhere { files, .. } => files.first(),
         Failed::Files { failed, .. } => failed.first().map(|(p, _)| p),
     };
     let title = first.map_or_else(String::new, |p| cups::failed_title(p, files));
@@ -164,17 +170,21 @@ mod tests {
     }
 
     #[test]
-    fn no_default_printer_is_one_sentence_for_every_file() {
-        let none = Failed::NoDefault {
-            files: vec!["/a/note.txt".into()],
-            why: None,
+    fn with_nowhere_to_print_one_sentence_says_why() {
+        let nowhere = |no| Failed::Nowhere {
+            files: vec!["/a/note.txt".into(), "/a/b.txt".into()],
+            why: Nowhere::Target(no),
         };
         assert_eq!(
-            failed_box(&none),
+            failed_box(&nowhere(cups::NoTarget::NoDefault)),
             (
-                "Could not print note.txt".to_string(),
+                "Could not print 2 files".to_string(),
                 "There is no default printer. Set one in Printers.".to_string()
             )
+        );
+        assert_eq!(
+            failed_box(&nowhere(cups::NoTarget::NoPrinter)).1,
+            "There is no printer. Add one in Printers."
         );
     }
 
@@ -216,7 +226,7 @@ mod tests {
         let mut jobs = Vec::new();
         let r = print_with(
             &[hello.clone(), pipe.clone()],
-            || Ok(Some("PDF".into())),
+            || Ok(Ok("PDF".into())),
             |q, p| {
                 jobs.push(format!("{q} {}", cups::file_name(p)));
                 Ok(())

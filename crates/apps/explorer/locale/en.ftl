@@ -93,6 +93,7 @@ menu-item-run-as = Run &as...
 menu-item-open-with = Open Wit&h
 menu-item-print = &Print
 print-no-default = There is no default printer. Set one in Printers.
+print-no-printer = There is no printer. Add one in Printers.
 print-why-cups = { $file } did not print: { $why }
 menu-item-extract-all = Extract A&ll...
 menu-item-extract = E&xtract

@@ -496,10 +496,34 @@ pub fn default_of(server: &Server, user: &str, listed: impl Fn(&str) -> bool) ->
     own_default().filter(|n| listed(n)).or(server_default)
 }
 
-/// [`default_of`] over the queues cupsd lists, for printing without the Print dialog.
-pub fn default_queue(server: &Server, user: &str) -> Result<Option<String>, Error> {
+/// Why a print with no printer picked has nowhere to go ([`target`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoTarget {
+    NoPrinter,
+    /// Several printers and none of them the default.
+    NoDefault,
+}
+
+/// The printer a print with none picked goes to: the default, else the only printer there is.
+pub fn target<'a>(
+    default: Option<&'a str>,
+    mut printers: impl Iterator<Item = &'a str>,
+) -> Result<&'a str, NoTarget> {
+    if let Some(d) = default {
+        return Ok(d);
+    }
+    match (printers.next(), printers.next()) {
+        (Some(only), None) => Ok(only),
+        (None, _) => Err(NoTarget::NoPrinter),
+        (Some(_), Some(_)) => Err(NoTarget::NoDefault),
+    }
+}
+
+/// [`target`] over the queues cupsd lists, for printing without the Print dialog.
+pub fn target_queue(server: &Server, user: &str) -> Result<Result<String, NoTarget>, Error> {
     let q = queues(server, user)?;
-    Ok(q.default)
+    let names = q.list.iter().map(|d| d.name.as_str());
+    Ok(target(q.default.as_deref(), names).map(str::to_owned))
 }
 
 /// The largest file [`print_file`] sends; it is read whole into the request.
@@ -696,6 +720,18 @@ mod tests {
         );
         assert_eq!(failed_title(pipe, 1), "Could not print pipe");
         assert_eq!(failed_title(pipe, 3), "Could not print 3 files");
+    }
+
+    #[test]
+    fn with_no_default_the_only_printer_is_the_target() {
+        let names = |n: &'static [&'static str]| n.iter().copied();
+        assert_eq!(target(Some("PDF"), names(&["Laser", "PDF"])), Ok("PDF"));
+        assert_eq!(target(None, names(&["PDF"])), Ok("PDF"));
+        assert_eq!(
+            target(None, names(&["Laser", "PDF"])),
+            Err(NoTarget::NoDefault)
+        );
+        assert_eq!(target(None, names(&[])), Err(NoTarget::NoPrinter));
     }
 
     #[test]
