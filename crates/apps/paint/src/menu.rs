@@ -1,6 +1,7 @@
 //! The menu bar's rows, what each does, and the keys that reach them without the menu.
 
 use super::*;
+use reprisefs::stillfile::{PngLevel, Still};
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::textedit::keysym;
 
@@ -289,7 +290,7 @@ impl Paint {
     /// The selection as PNG bytes for the clipboard.
     fn selection_png(&self) -> Option<std::sync::Arc<Vec<u8>>> {
         let pic = self.doc.selected()?;
-        match file::encode(&pic, file::Kind::Png, file::DEFAULT_QUALITY) {
+        match file::encode(&pic, &Still::Png(PngLevel::Fast)) {
             Ok(png) => Some(std::sync::Arc::new(png)),
             Err(e) => {
                 log::warn!("copy: {e}");

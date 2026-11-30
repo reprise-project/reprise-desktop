@@ -1,39 +1,41 @@
-//! Reading and writing pictures. Anything `repriseapp::decode` reads opens; PNG, JPEG and BMP
-//! save, the type following the name's extension.
+//! Reading and writing pictures. Anything `repriseapp::decode` reads opens; PNG, JPEG, JPEG XL
+//! and BMP save through `reprisefs::stillfile`, the type following the name's extension.
 
 use crate::bitmap::Bitmap;
-use image::ImageEncoder;
 use repriseapp::decode::{Budget, Decoders, Unread};
+use repriseconf::config::{ScreenshotConfig, ShotFormat};
+use reprisefs::stillfile::{self, Pixels, PngLevel, Still};
 use reprisekit::tr;
 use std::path::Path;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    Png,
-    Jpeg,
-    Bmp,
-}
-
 pub const DEFAULT_QUALITY: u8 = 90;
 
-impl Kind {
-    pub fn of(path: &Path) -> Option<Kind> {
-        let ext = path.extension()?.to_str()?.to_ascii_lowercase();
-        match ext.as_str() {
-            "png" => Some(Kind::Png),
-            "jpg" | "jpeg" | "jpe" => Some(Kind::Jpeg),
-            "bmp" | "dib" => Some(Kind::Bmp),
-            _ => None,
-        }
-    }
+/// Save As's types in its list's order, JPEG at `quality`. PNG saves at the default level and
+/// JPEG XL at `[screenshot]`'s default JPEG XL settings.
+pub fn save_types(quality: u8) -> [Still; 4] {
+    let jxl = ScreenshotConfig {
+        format: ShotFormat::Jxl,
+        ..Default::default()
+    };
+    [
+        Still::Png(PngLevel::Default),
+        Still::Jpg(quality),
+        jxl.still(),
+        Still::Bmp,
+    ]
+}
 
-    pub fn ext(self) -> &'static str {
-        match self {
-            Kind::Png => "png",
-            Kind::Jpeg => "jpg",
-            Kind::Bmp => "bmp",
-        }
-    }
+/// The type a file named `path` saves as, JPEG at `quality`; None for a type Paint does not save.
+pub fn still_of(path: &Path, quality: u8) -> Option<Still> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    let at = match ext.as_str() {
+        "png" => 0,
+        "jpg" | "jpeg" | "jpe" => 1,
+        "jxl" => 2,
+        "bmp" | "dib" => 3,
+        _ => return None,
+    };
+    Some(save_types(quality)[at])
 }
 
 /// `bytes` as a picture, turned upright by its Exif orientation, transparent pixels on white.
@@ -62,35 +64,29 @@ pub fn load(path: &Path) -> Result<Bitmap, String> {
     decode(&bytes)
 }
 
-/// `img` encoded as `kind`; `quality` (1-100) is JPEG's.
-pub fn encode(img: &Bitmap, kind: Kind, quality: u8) -> Result<Vec<u8>, String> {
-    let rgb = img.to_rgb();
+/// `img` encoded `how`. Blocking: a JPEG XL takes seconds.
+pub fn encode(img: &Bitmap, how: &Still) -> Result<Vec<u8>, String> {
     let (w, h) = (img.w as u32, img.h as u32);
-    let mut out = Vec::new();
-    let ty = image::ExtendedColorType::Rgb8;
-    match kind {
-        Kind::Png => image::codecs::png::PngEncoder::new(&mut out).write_image(&rgb, w, h, ty),
-        Kind::Jpeg => {
-            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality.clamp(1, 100))
-                .write_image(&rgb, w, h, ty)
-        }
-        Kind::Bmp => image::codecs::bmp::BmpEncoder::new(&mut out).write_image(&rgb, w, h, ty),
-    }
-    .map_err(|e| e.to_string())?;
-    Ok(out)
+    stillfile::encode(Pixels::Rgb(&img.to_rgb()), w, h, how).map_err(|e| e.to_string())
 }
 
-/// Writes `img` to `path` so a failed save leaves the old file whole
+/// Writes an encoded picture to `path` so a failed save leaves the old file whole
 /// ([`reprisefs::ops::write_document`]).
-pub fn save(img: &Bitmap, path: &Path, kind: Kind, quality: u8) -> Result<(), String> {
-    let bytes = encode(img, kind, quality)?;
-    reprisefs::ops::write_document(path, &bytes).map_err(|e| e.to_string())
+pub fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    reprisefs::ops::write_document(path, bytes).map_err(|e| e.to_string())
+}
+
+/// [`encode`], then [`write`].
+#[cfg(test)]
+pub fn save(img: &Bitmap, path: &Path, how: &Still) -> Result<(), String> {
+    write(path, &encode(img, how)?)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::bitmap::{BLACK, WHITE};
+    use image::ImageEncoder;
 
     fn sample() -> Bitmap {
         let mut b = Bitmap::new(5, 3, WHITE);
@@ -99,14 +95,16 @@ mod tests {
         b
     }
 
+    const PNG: Still = Still::Png(PngLevel::Default);
+
     #[test]
     fn png_and_bmp_round_trip_exactly() {
         let dir = tempfile::tempdir().unwrap();
-        for kind in [Kind::Png, Kind::Bmp] {
-            let path = dir.path().join(format!("pic.{}", kind.ext()));
-            save(&sample(), &path, kind, DEFAULT_QUALITY).unwrap();
-            assert_eq!(Kind::of(&path), Some(kind));
-            assert_eq!(load(&path).unwrap(), sample(), "{kind:?}");
+        for how in [PNG, Still::Bmp] {
+            let path = dir.path().join(format!("pic.{}", how.extension()));
+            save(&sample(), &path, &how).unwrap();
+            assert_eq!(still_of(&path, DEFAULT_QUALITY), Some(how));
+            assert_eq!(load(&path).unwrap(), sample(), "{how:?}");
         }
     }
 
@@ -116,8 +114,8 @@ mod tests {
         for i in 0..noisy.px.len() {
             noisy.px[i] ^= (i as u32).wrapping_mul(2_654_435_761) & 0x003F_3F3F;
         }
-        let low = encode(&noisy, Kind::Jpeg, 10).unwrap();
-        let high = encode(&noisy, Kind::Jpeg, 100).unwrap();
+        let low = encode(&noisy, &Still::Jpg(10)).unwrap();
+        let high = encode(&noisy, &Still::Jpg(100)).unwrap();
         assert!(low.len() < high.len());
         let back = decode(&high).unwrap();
         assert_eq!((back.w, back.h), (32, 32));
@@ -130,7 +128,7 @@ mod tests {
         let path = dir.path().join("pic.png");
         std::fs::write(&path, b"old").unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap();
-        save(&sample(), &path, Kind::Png, DEFAULT_QUALITY).unwrap();
+        save(&sample(), &path, &PNG).unwrap();
         assert_eq!(load(&path).unwrap(), sample());
         let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o640);
@@ -149,7 +147,7 @@ mod tests {
         let link = dir.path().join("logo.png");
         std::fs::write(&real, b"old").unwrap();
         std::os::unix::fs::symlink("shared/logo.png", &link).unwrap();
-        save(&sample(), &link, Kind::Png, DEFAULT_QUALITY).unwrap();
+        save(&sample(), &link, &PNG).unwrap();
         let lstat = std::fs::symlink_metadata(&link).unwrap();
         assert!(lstat.file_type().is_symlink(), "the link stays a link");
         assert_eq!(load(&real).unwrap(), sample());
@@ -163,7 +161,7 @@ mod tests {
         let probe = dir.path().join("probe");
         std::fs::File::create(&probe).unwrap();
         let path = dir.path().join("pic.png");
-        save(&sample(), &path, Kind::Png, DEFAULT_QUALITY).unwrap();
+        save(&sample(), &path, &PNG).unwrap();
         assert_eq!(mode(&path), mode(&probe));
     }
 
@@ -193,9 +191,12 @@ mod tests {
     }
 
     #[test]
-    fn extensions_pick_the_kind() {
-        assert_eq!(Kind::of(Path::new("/home/u/a.JPEG")), Some(Kind::Jpeg));
-        assert_eq!(Kind::of(Path::new("/home/u/a.gif")), None);
-        assert_eq!(Kind::of(Path::new("/home/u/a")), None);
+    fn extensions_pick_the_type() {
+        let of = |p: &str| still_of(Path::new(p), 75);
+        assert_eq!(of("/home/u/a.JPEG"), Some(Still::Jpg(75)));
+        assert_eq!(of("/home/u/a.dib"), Some(Still::Bmp));
+        assert!(matches!(of("/home/u/a.jxl"), Some(Still::Jxl(_))));
+        assert_eq!(of("/home/u/a.gif"), None);
+        assert_eq!(of("/home/u/a"), None);
     }
 }
