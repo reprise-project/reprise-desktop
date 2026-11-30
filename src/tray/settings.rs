@@ -41,6 +41,8 @@ pub struct Appearance {
     pub glass_material: reprisekit::glass::Material,
     pub glass_style: reprisekit::glass::Style,
     pub glass_opaque_max: bool,
+    pub glass_color: reprisekit::theme::Color,
+    pub glass_intensity: u8,
     /// `[cursor] theme`, else `XCURSOR_THEME`, else "default".
     pub cursor_theme: String,
     /// `[cursor] size` in pixels, else `XCURSOR_SIZE`, else 24.
@@ -88,6 +90,8 @@ impl Appearance {
             glass_material: cfg.glass.material,
             glass_style: cfg.glass.style,
             glass_opaque_max: cfg.glass.opaque_when_maximized,
+            glass_color: cfg.glass.color,
+            glass_intensity: cfg.glass.intensity,
             cursor_theme,
             cursor_size: cursor_size as i32,
             font_name: font_name(&cfg.theme.fonts, cfg.accessibility.text_factor()),
@@ -196,6 +200,16 @@ impl Appearance {
                 look::NAMESPACE,
                 look::GLASS_OPAQUE_MAXIMIZED,
                 zbus::Variant::from(self.glass_opaque_max.to_string()),
+            ),
+            (
+                look::NAMESPACE,
+                look::GLASS_COLOR,
+                zbus::Variant::from(self.glass_color.hex()),
+            ),
+            (
+                look::NAMESPACE,
+                look::GLASS_INTENSITY,
+                zbus::Variant::from(self.glass_intensity.to_string()),
             ),
             (
                 look::NAMESPACE,
@@ -501,7 +515,7 @@ mod tests {
         };
         assert_eq!(
             s.read_all(vec![look::NAMESPACE.into()])[look::NAMESPACE].len(),
-            13
+            15
         );
         let text = |key| String::try_from(s.lookup(look::NAMESPACE, key).unwrap()).unwrap();
         assert_eq!(text(look::INTERFACE), "blue");
@@ -515,6 +529,8 @@ mod tests {
         assert_eq!(text(look::GLASS_MATERIAL), "frosted");
         assert_eq!(text(look::GLASS_STYLE), "glass");
         assert_eq!(text(look::GLASS_OPAQUE_MAXIMIZED), "false");
+        assert_eq!(text(look::GLASS_COLOR), "#70affc");
+        assert_eq!(text(look::GLASS_INTENSITY), "42");
         assert_eq!(text(look::TEXT_SIZE), "100");
         assert_eq!(text(look::DOUBLE_CLICK_MS), "500");
         assert!(s.lookup(look::NAMESPACE, "color-scheme").is_err());

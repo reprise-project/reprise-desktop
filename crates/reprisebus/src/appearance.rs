@@ -37,19 +37,27 @@ pub const GLASS_STYLE: &str = "glass-style";
 /// `[glass] opaque_when_maximized`, `true` or `false`, as `REPRISE_GLASS_OPAQUE_MAXIMIZED`.
 pub const GLASS_OPAQUE_MAXIMIZED: &str = "glass-opaque-maximized";
 
+/// `[glass] color` as `#rrggbb`; a program starts with `config.toml`'s.
+pub const GLASS_COLOR: &str = "glass-color";
+
+/// `[glass] intensity`, 0 to 100 ("42"); a program starts with `config.toml`'s.
+pub const GLASS_INTENSITY: &str = "glass-intensity";
+
 /// `[accessibility] text_size`, in percent ("150").
 pub const TEXT_SIZE: &str = "text-size";
 
 /// `[metrics] double_click_ms` in force, in ms ("500").
 pub const DOUBLE_CLICK_MS: &str = "double-click-ms";
 
-const KEYS: [&str; 13] = [
+const KEYS: [&str; 15] = [
     INTERFACE,
     BLUE_VARIANT,
     MODE,
     GLASS_MATERIAL,
     GLASS_STYLE,
     GLASS_OPAQUE_MAXIMIZED,
+    GLASS_COLOR,
+    GLASS_INTENSITY,
     COLORS,
     ICON_THEME,
     SHELL_DLG,

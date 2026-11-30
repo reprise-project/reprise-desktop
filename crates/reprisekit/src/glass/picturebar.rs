@@ -134,12 +134,12 @@ impl Glyph {
 
 const GLYPH_STATES: [State; 2] = [State::Normal, State::Disabled];
 
-pub fn parts(d: i32) -> [(Part, PartImage); 6] {
+/// The strip's parts but the Slide Show ball, which takes the glass colour ([`slide_show`]).
+pub fn parts(d: i32) -> [(Part, PartImage); 5] {
     [
         (Part::PictureStrip, strip(d)),
         (Part::PicturePill, pill(d)),
         (Part::PictureStep, step(d)),
-        (Part::SlideShow, slide_show(navrow::orb_inks, d)),
         (Part::PictureGlyph, glyphs(d)),
         (Part::PictureGround, ground(d)),
     ]
@@ -244,7 +244,7 @@ fn step(d: i32) -> PartImage {
 }
 
 /// The Slide Show ball in `inks`, a look's nav row ball per state.
-pub(super) fn slide_show(inks: fn(State) -> &'static Orb, d: i32) -> PartImage {
+pub(super) fn slide_show(inks: impl Fn(State) -> Orb, d: i32) -> PartImage {
     let k = f64::from(d);
     let fh = ORB * d;
     let size = f64::from(ORB);

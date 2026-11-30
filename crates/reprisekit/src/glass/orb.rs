@@ -116,7 +116,7 @@ fn hsv(h: f64, s: f64, v: f64) -> Color {
     Color::rgb(ch(r), ch(g), ch(b))
 }
 
-fn hue_of(c: Color) -> (f64, f64) {
+pub(super) fn hue_of(c: Color) -> (f64, f64) {
     let [r, g, b] = [c.r, c.g, c.b].map(|v| f64::from(v) / 255.0);
     let (hi, lo) = (r.max(g).max(b), r.min(g).min(b));
     let span = hi - lo;
