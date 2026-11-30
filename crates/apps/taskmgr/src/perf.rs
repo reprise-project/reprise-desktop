@@ -1740,14 +1740,16 @@ pub fn draw(t: &TaskMgr, c: &mut Canvas, ctx: &Ctx, lay: &Layout, p: &Paint) {
 }
 
 /// The figures column's scroll view node, while it scrolls: the form's figures and the
-/// partitions go under it. It is named, and focusable while it is the pane's keyboard stop.
+/// partitions go under it. It is named, and focusable whenever it is the pane's keyboard stop
+/// (no sensors list shows), whether or not the keys are there. It offers Focus alone: the tree
+/// drops an action aimed at a scroll view, so a reader's click would do nothing.
 pub fn column_access(t: &TaskMgr, tree: &mut Tree, lay: &Layout) -> Option<NodeId> {
     let col = lay.column.filter(|c| c.view.bar.is_some())?;
     let id = (t.perf.figs).access(&col.frame, &col.view, tree, ROOT, "figures");
     if let Some(n) = tree.get_mut(id) {
         n.set_label(tr!("figures-column"));
         if t.pane_part(lay) == Some(PanePart::Figures(col)) {
-            access::focusable(n, true);
+            n.add_action(access::accesskit::Action::Focus);
         }
     }
     Some(id)
