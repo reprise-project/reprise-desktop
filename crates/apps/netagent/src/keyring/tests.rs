@@ -401,7 +401,7 @@ fn a_written_item_carries_the_schema_and_the_three_attributes() {
         return;
     };
     let s = wifi(AGENT_OWNED, Some("hunter22"));
-    zbus::block_on(save(&conn, &s, true, None)).unwrap();
+    zbus::block_on(save(&conn, &s, (true, None), None)).unwrap();
     let state = fake.state.lock();
     let only: Vec<&Stored> = state.items.values().collect();
     assert_eq!(only.len(), 1);
@@ -502,7 +502,7 @@ fn a_save_follows_the_flags_against_the_service() {
     let Some((_bus, fake, conn)) = keyring(State::with(&[item("psk", "old"), other], false)) else {
         return;
     };
-    zbus::block_on(save(&conn, &wifi(AGENT_OWNED, None), true, None)).unwrap();
+    zbus::block_on(save(&conn, &wifi(AGENT_OWNED, None), (true, None), None)).unwrap();
     assert_eq!(
         fake.state.lock().keys(),
         [
@@ -510,7 +510,13 @@ fn a_save_follows_the_flags_against_the_service() {
             ("psk".into(), "theirs".into())
         ]
     );
-    zbus::block_on(save(&conn, &wifi(AGENT_OWNED, Some("new")), true, None)).unwrap();
+    zbus::block_on(save(
+        &conn,
+        &wifi(AGENT_OWNED, Some("new")),
+        (true, None),
+        None,
+    ))
+    .unwrap();
     assert_eq!(
         fake.state.lock().keys(),
         [
@@ -518,7 +524,7 @@ fn a_save_follows_the_flags_against_the_service() {
             ("psk".into(), "theirs".into())
         ]
     );
-    zbus::block_on(save(&conn, &wifi(NOT_SAVED, None), true, None)).unwrap();
+    zbus::block_on(save(&conn, &wifi(NOT_SAVED, None), (true, None), None)).unwrap();
     assert_eq!(
         fake.state.lock().keys(),
         [("psk".into(), "theirs".into())],
@@ -534,7 +540,7 @@ fn a_save_into_a_locked_keyring_fails_without_a_prompt() {
     let out = zbus::block_on(save(
         &conn,
         &wifi(AGENT_OWNED, Some("hunter22")),
-        true,
+        (true, None),
         None,
     ));
     assert!(out.is_err());
@@ -553,12 +559,12 @@ fn a_save_without_a_service_fails_only_when_it_has_a_secret_to_keep() {
         return;
     };
     let conn = zbus::block_on(reprisebus::testbus::connect(&bus.1));
-    assert!(zbus::block_on(save(&conn, &wifi(NOT_SAVED, None), true, None)).is_ok());
+    assert!(zbus::block_on(save(&conn, &wifi(NOT_SAVED, None), (true, None), None)).is_ok());
     assert!(
         zbus::block_on(save(
             &conn,
             &wifi(AGENT_OWNED, Some("hunter22")),
-            true,
+            (true, None),
             None
         ))
         .is_err()
@@ -663,7 +669,7 @@ fn a_save_into_a_keyring_without_a_default_collection_asks_for_none() {
     let out = zbus::block_on(save(
         &conn,
         &wifi(AGENT_OWNED, Some("hunter22")),
-        true,
+        (true, None),
         None,
     ));
     assert!(out.is_err());
@@ -855,7 +861,13 @@ fn a_shared_profile_repointed_to_another_network_reads_no_kept_key() {
     let Some((_bus, fake, conn)) = keyring(State::default()) else {
         return;
     };
-    zbus::block_on(save(&conn, &wifi_on(b"Home", "hunter22"), false, None)).unwrap();
+    zbus::block_on(save(
+        &conn,
+        &wifi_on(b"Home", "hunter22"),
+        shared_typed(),
+        None,
+    ))
+    .unwrap();
     let attrs = fake
         .state
         .lock()
@@ -895,21 +907,52 @@ fn kept_for(fake: &fakesecrets::Fake, ssid: &[u8]) -> Vec<String> {
         .collect()
 }
 
+/// A save of a profile others may change whose PSK `hunter22` was typed in Network Connections.
+fn shared_typed() -> (bool, Option<&'static [String]>) {
+    static PSK: std::sync::LazyLock<[String; 1]> = std::sync::LazyLock::new(|| {
+        [reprisebus::netagent::typed_digest(
+            UUID_1,
+            WIRELESS_SECURITY,
+            "psk",
+            "hunter22",
+        )]
+    });
+    (false, Some(&*PSK))
+}
+
 #[test]
-fn a_shared_profiles_save_never_rebinds_a_key_kept_for_another_network() {
+fn a_shared_profiles_save_keeps_only_a_key_typed_for_it() {
     let Some((_bus, fake, conn)) = keyring(State::default()) else {
         return;
     };
-    zbus::block_on(save(&conn, &wifi_on(b"Home", "hunter22"), false, None)).unwrap();
-    zbus::block_on(save(&conn, &wifi_on(b"Evil", "hunter22"), false, None)).unwrap();
+    let save = |s: &Settings, how| zbus::block_on(save(&conn, s, how, None)).unwrap();
+    save(&wifi_on(b"Home", "hunter22"), shared_typed());
+    save(&wifi_on(b"Evil", "hunter22"), (false, Some(&[])));
     assert_eq!(
         kept_for(&fake, b"Evil"),
         Vec::<String>::new(),
-        "Home's key isn't kept for Evil"
+        "NetworkManager's copy of Home's key isn't kept for Evil"
     );
     assert_eq!(kept_for(&fake, b"Home"), ["hunter22"], "Home's item stays");
-    zbus::block_on(save(&conn, &wifi_on(b"Evil", "other"), false, None)).unwrap();
-    assert_eq!(kept_for(&fake, b"Evil"), ["other"], "a new key is kept");
+    save(&wifi_on(b"Evil", "hunter2"), shared_typed());
+    assert_eq!(
+        kept_for(&fake, b"Evil"),
+        Vec::<String>::new(),
+        "a value other than the one typed isn't kept"
+    );
+    save(&wifi_on(b"Evil", "hunter22"), shared_typed());
+    assert_eq!(
+        kept_for(&fake, b"Evil"),
+        ["hunter22"],
+        "a key typed for Evil is kept"
+    );
+    fake.state.lock().items.clear();
+    save(&wifi_on(b"Evil", "hunter22"), (false, Some(&[])));
+    assert_eq!(
+        kept_for(&fake, b"Evil"),
+        Vec::<String>::new(),
+        "a removed key stays removed"
+    );
 }
 
 #[test]
@@ -917,8 +960,20 @@ fn an_owned_profiles_save_keeps_the_key_whatever_another_binding_holds() {
     let Some((_bus, fake, conn)) = keyring(State::default()) else {
         return;
     };
-    zbus::block_on(save(&conn, &wifi_on(b"Home", "hunter22"), false, None)).unwrap();
-    zbus::block_on(save(&conn, &wifi_on(b"Home", "hunter22"), true, None)).unwrap();
+    zbus::block_on(save(
+        &conn,
+        &wifi_on(b"Home", "hunter22"),
+        shared_typed(),
+        None,
+    ))
+    .unwrap();
+    zbus::block_on(save(
+        &conn,
+        &wifi_on(b"Home", "hunter22"),
+        (true, None),
+        None,
+    ))
+    .unwrap();
     assert_eq!(
         fake.state.lock().keys(),
         [("psk".into(), "hunter22".into())],

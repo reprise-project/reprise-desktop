@@ -326,6 +326,11 @@ pub const TAG_WITHIN: Duration = Duration::from_secs(5);
 pub const EXPECTED_MAX: usize = 32;
 /// The longest uuid an `Expect` takes: NetworkManager's are 36 bytes.
 pub const UUID_MAX: usize = 64;
+/// How long values typed in the network program wait for the save of their profile: its update
+/// may first wait on the admin password box.
+pub const TYPED_FOR: Duration = Duration::from_secs(150);
+/// The most values a profile's `Typed` calls name at once; past it the oldest are forgotten.
+pub const TYPED_KEYS_MAX: usize = 64;
 
 #[derive(Clone, Copy, Debug)]
 struct Expectation {
@@ -339,6 +344,11 @@ struct Expectation {
 #[derive(Debug, Default)]
 pub struct Expected {
     set: HashMap<String, Expectation>,
+    /// The digests of values typed in the network program for a profile's saves
+    /// ([`reprisebus::netagent::typed_digest`]), by uuid, until [`TYPED_FOR`] after the last.
+    typed: HashMap<String, (Instant, Vec<String>)>,
+    /// The profiles seen shared with another user ([`Expected::shared`]).
+    shared: HashSet<String>,
     pub facts: Option<Facts>,
     /// The last read of NetworkManager's active connections failed, so an activation may have
     /// ended unseen.
@@ -439,6 +449,65 @@ impl Expected {
 
     fn prune(&mut self, now: Instant) {
         self.set.retain(|_, e| now <= e.until);
+        self.typed.retain(|_, (until, _)| now <= *until);
+    }
+
+    /// The network program typed the values of `digests` for profile `uuid` into the update it
+    /// is about to send, at `now`. Past [`EXPECTED_MAX`] profiles the stalest is forgotten.
+    pub fn typed(&mut self, uuid: &str, digests: Vec<String>, now: Instant) {
+        self.prune(now);
+        if !self.typed.contains_key(uuid) && self.typed.len() >= EXPECTED_MAX {
+            let stalest = (self.typed.iter())
+                .min_by_key(|(_, (until, _))| *until)
+                .map(|(u, _)| u.clone());
+            stalest.map(|u| self.typed.remove(&u));
+        }
+        let (until, all) = (self.typed)
+            .entry(uuid.to_owned())
+            .or_insert_with(|| (now, Vec::new()));
+        *until = now + TYPED_FOR;
+        all.retain(|d| !digests.contains(d));
+        all.extend(digests);
+        let over = all.len().saturating_sub(TYPED_KEYS_MAX);
+        all.drain(..over);
+    }
+
+    /// Forgets `digests` for profile `uuid`: the update they were typed for failed.
+    pub fn untyped(&mut self, uuid: &str, digests: &[String]) {
+        if let Some((_, all)) = self.typed.get_mut(uuid) {
+            all.retain(|d| !digests.contains(d));
+            if all.is_empty() {
+                self.typed.remove(uuid);
+            }
+        }
+    }
+
+    /// Those of `carried`, the digests of the values a save of profile `uuid` carries, that were
+    /// typed for it, at `now`; each is taken, so it covers one save.
+    pub fn take_typed(&mut self, uuid: &str, carried: &[String], now: Instant) -> Vec<String> {
+        self.prune(now);
+        let Some((_, all)) = self.typed.get_mut(uuid) else {
+            return Vec::new();
+        };
+        let taken: Vec<String> = (carried.iter())
+            .filter(|d| all.contains(d))
+            .cloned()
+            .collect();
+        all.retain(|d| !taken.contains(d));
+        if all.is_empty() {
+            self.typed.remove(uuid);
+        }
+        taken
+    }
+
+    /// Whether profile `uuid` was seen shared with another user, marking it when it is now
+    /// (`shared_now`). NetworkManager folds the secret it holds into an update that carries none,
+    /// so a key another user gave stays in a profile a change made this user's alone.
+    pub fn shared(&mut self, uuid: &str, shared_now: bool) -> bool {
+        if shared_now && !uuid.is_empty() && !self.shared.contains(uuid) {
+            self.shared.insert(uuid.to_owned());
+        }
+        self.shared.contains(uuid)
     }
 }
 
@@ -510,6 +579,65 @@ mod tests {
             r.open().map(|a| a.id),
             r.queue.iter().map(|a| a.id).collect(),
         )
+    }
+
+    #[test]
+    fn a_typed_value_covers_one_save_carrying_it_within_its_time() {
+        let mut e = Expected::default();
+        let t0 = Instant::now();
+        let (x, y) = (vec!["x".repeat(64)], vec!["y".repeat(64)]);
+        let none = Vec::<String>::new();
+        e.typed("u-1", x.clone(), t0);
+        assert_eq!(e.take_typed("u-2", &x, t0), none);
+        assert_eq!(e.take_typed("u-1", &y, t0), none, "another value");
+        assert_eq!(
+            e.take_typed("u-1", &x, t0),
+            x,
+            "a save of another value left it"
+        );
+        assert_eq!(e.take_typed("u-1", &x, t0), none, "one save takes it");
+        e.typed("u-1", x.clone(), t0);
+        let late = t0 + TYPED_FOR + Duration::from_secs(1);
+        assert_eq!(e.take_typed("u-1", &x, late), none);
+    }
+
+    #[test]
+    fn a_failed_updates_values_are_withdrawn() {
+        let mut e = Expected::default();
+        let t0 = Instant::now();
+        let (x, y) = ("x".repeat(64), "y".repeat(64));
+        let both = vec![x.clone(), y.clone()];
+        e.typed("u-1", both.clone(), t0);
+        e.untyped("u-1", &both[..1]);
+        assert_eq!(
+            e.take_typed("u-1", &both, t0),
+            [y],
+            "only the withdrawn value is gone"
+        );
+    }
+
+    #[test]
+    fn a_profiles_typed_values_are_kept_once_each_up_to_the_cap() {
+        let mut e = Expected::default();
+        let t0 = Instant::now();
+        let d = |i: usize| format!("{i:064x}");
+        for _ in 0..3 {
+            e.typed("u-1", vec![d(0)], t0);
+        }
+        e.typed("u-1", (1..=TYPED_KEYS_MAX).map(d).collect(), t0);
+        let all: Vec<String> = (0..=TYPED_KEYS_MAX).map(d).collect();
+        let taken = e.take_typed("u-1", &all, t0);
+        assert_eq!(taken.len(), TYPED_KEYS_MAX);
+        assert!(!taken.contains(&d(0)), "the oldest went past the cap");
+    }
+
+    #[test]
+    fn a_profile_seen_shared_stays_marked_once_it_reads_as_this_users() {
+        let mut e = Expected::default();
+        assert!(!e.shared("u-1", false));
+        assert!(e.shared("u-1", true));
+        assert!(e.shared("u-1", false));
+        assert!(!e.shared("u-2", false));
     }
 
     #[test]

@@ -385,8 +385,22 @@ pub fn lock(e: &Shared) -> MutexGuard<'_, Expected> {
     e.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// `reprisebus::netagent`'s object on the session bus: the network program's `Expect`, and the
-/// other sessions' agents' `Expects`.
+/// Refuses a `Typed` or `Untyped` call for no profile, or past [`model::TYPED_KEYS_MAX`] values.
+fn typed_args(uuid: &str, digests: &[String]) -> zbus::fdo::Result<()> {
+    let digests_ok = digests.len() <= model::TYPED_KEYS_MAX
+        && digests
+            .iter()
+            .all(|d| reprisebus::netagent::is_typed_digest(d));
+    match !uuid.is_empty() && uuid.len() <= model::UUID_MAX && digests_ok {
+        true => Ok(()),
+        false => Err(zbus::fdo::Error::InvalidArgs(
+            "not a connection's typed values".into(),
+        )),
+    }
+}
+
+/// `reprisebus::netagent`'s object on the session bus: the network program's `Expect`, `Typed`
+/// and `Untyped`, and the other sessions' agents' `Expects`.
 struct Expectations {
     expected: Shared,
     /// Wakes [`follow_expected`] to read the new connection's state.
@@ -418,6 +432,41 @@ impl Expectations {
             ));
         }
         Ok(expect(&self.expected, &self.kick, &uuid))
+    }
+
+    /// Network Connections typed the values of `digests` ([`reprisebus::netagent::typed_digest`])
+    /// for profile `uuid` into the update it is about to send: a save that carries one of them
+    /// keeps it, though others may change the profile ([`keyring::save`]).
+    async fn typed(
+        &self,
+        uuid: String,
+        digests: Vec<String>,
+        #[zbus(header)] hdr: Header<'_>,
+        #[zbus(connection)] conn: &zbus::Connection,
+    ) -> zbus::fdo::Result<()> {
+        self.host_only.check(conn, &hdr).await?;
+        typed_args(&uuid, &digests)?;
+        log::info!(
+            "{uuid}: {} values typed in Network Connections",
+            digests.len()
+        );
+        lock(&self.expected).typed(&uuid, digests, Instant::now());
+        Ok(())
+    }
+
+    /// The update [`Self::typed`] told of failed: its `digests` keep nothing.
+    async fn untyped(
+        &self,
+        uuid: String,
+        digests: Vec<String>,
+        #[zbus(header)] hdr: Header<'_>,
+        #[zbus(connection)] conn: &zbus::Connection,
+    ) -> zbus::fdo::Result<()> {
+        self.host_only.check(conn, &hdr).await?;
+        typed_args(&uuid, &digests)?;
+        log::info!("{uuid}: {} typed values withdrawn", digests.len());
+        lock(&self.expected).untyped(&uuid, &digests);
+        Ok(())
     }
 
     async fn expects(
@@ -915,6 +964,84 @@ async fn follow_expected(
         }
     };
     futures_lite::future::or(drain, read).await;
+}
+
+/// Marks the profile at `path` when NetworkManager shows it shared with someone other than `me`
+/// ([`Expected::shared`]); a profile this user can't read is left alone.
+async fn mark_shared(conn: &zbus::Connection, expected: &Shared, me: &str, path: &str) {
+    let get = conn.call_method(Some(NM), path, Some(SETTINGS_IFACE), "GetSettings", &());
+    let Ok(Decoded(Ok(s))) = get.await.and_then(|m| m.body().deserialize::<Decoded>()) else {
+        return;
+    };
+    let uuid = s.text("connection", "uuid");
+    if uuid.len() <= model::UUID_MAX {
+        let shared = !remember::owned_by(s.list("connection", "permissions"), me);
+        lock(expected).shared(uuid, shared);
+    }
+}
+
+/// Marks every profile NetworkManager lists now that is shared with someone other than `me`.
+async fn scan_shared(conn: &zbus::Connection, expected: &Shared, me: &str) {
+    let listed: Option<Vec<OwnedObjectPath>> = call(
+        conn,
+        NM,
+        SETTINGS_PATH,
+        SETTINGS_MANAGER,
+        "ListConnections",
+        &(),
+    )
+    .await;
+    for path in listed.unwrap_or_default() {
+        mark_shared(conn, expected, me, path.as_str()).await;
+    }
+}
+
+/// Marks the profiles shared with someone other than `me` ([`mark_shared`]): those listed at the
+/// start, and each one added or changed since, subscribed first so none is missed. A signal only
+/// prompts a read, so a forged one changes nothing.
+async fn follow_shared(conn: &zbus::Connection, expected: &Shared, me: &str) {
+    let from_nm = || {
+        zbus::MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .sender(NM)
+    };
+    let rules = (|| {
+        let added = (from_nm().path(SETTINGS_PATH).interface(SETTINGS_MANAGER))
+            .member("NewConnection")
+            .build()?;
+        let updated = (from_nm()
+            .path_namespace(SETTINGS_PATH)
+            .interface(SETTINGS_IFACE))
+        .member("Updated")
+        .build()?;
+        zbus::Result::Ok(vec![added, updated])
+    })();
+    let changes = match rules {
+        Ok(rules) => subscribe(conn, rules).await,
+        Err(e) => {
+            log::warn!("cannot follow NetworkManager's profiles: {e}");
+            None
+        }
+    };
+    scan_shared(conn, expected, me).await;
+    let Some(changes) = changes else {
+        return;
+    };
+    changes
+        .for_each(|m| async move {
+            let Ok(m) = m else {
+                return;
+            };
+            let header = m.header();
+            let path = match header.member().map(|n| n.as_str()) {
+                Some("NewConnection") => m.body().deserialize::<OwnedObjectPath>().ok(),
+                _ => header.path().map(|p| p.to_owned().into()),
+            };
+            if let Some(path) = path {
+                mark_shared(conn, expected, me, path.as_str()).await;
+            }
+        })
+        .await;
 }
 
 struct Agent {
@@ -2255,6 +2382,7 @@ impl Agent {
             ));
         }
         let uuid = settings.text("connection", "uuid").to_owned();
+        lock(&self.expected).shared(&uuid, !self.owns(&settings));
         let key = Key {
             path: connection_path.to_string(),
             setting: setting_name,
@@ -2288,7 +2416,9 @@ impl Agent {
         self.owner.post(&hdr, &self.poster, None, Msg::Cancel(key))
     }
 
-    /// Makes the keyring follow the profile's flags, key by key ([`keyring::diff`]).
+    /// Makes the keyring follow the profile's flags, key by key ([`keyring::diff`]); a profile
+    /// seen shared with others ([`Expected::shared`]) keeps only the values Network Connections
+    /// said it typed ([`Expected::typed`]).
     async fn save_secrets(
         &self,
         connection: Decoded,
@@ -2313,6 +2443,12 @@ impl Agent {
         let watch = self.owner.watch(&hdr, None);
         turn.wait().await;
         let owned = self.owns(&settings);
+        let typed = {
+            let mut e = lock(&self.expected);
+            let carried = keyring::written_digests(&settings);
+            e.shared(&uuid, !owned)
+                .then(|| e.take_typed(&uuid, &carried, Instant::now()))
+        };
         let stop: Until<'_> = pin!(async {
             let deadline = async {
                 async_io::Timer::after(DEADLINE).await;
@@ -2325,7 +2461,7 @@ impl Agent {
             }
         });
         let prompt = (prompts && watch.is_some()).then_some(stop);
-        let out = keyring::save(&self.session, &settings, owned, prompt).await;
+        let out = keyring::save(&self.session, &settings, (owned, typed.as_deref()), prompt).await;
         match &out {
             Ok(()) => log::info!("{uuid} save: kept"),
             Err(e) => log::warn!("{uuid} save: {e}"),
@@ -2630,11 +2766,11 @@ pub fn start(waker: repriseapp::Waker) -> Option<(Receiver<Msg>, Shared)> {
     }
     // Before registering, so NetworkManager's autoconnect finds the noted PINs never saved.
     if let Some(at) = unproven::path() {
-        resume_at_start(&system, at, user);
+        resume_at_start(&system, at, user.clone());
     }
     let conn = system.clone();
     let _ = SYSTEM.set(system);
-    let followed = expected.clone();
+    let (followed, shared) = (expected.clone(), expected.clone());
     let (known, first_read) = async_channel::bounded::<()>(1);
     // NetworkManager asks for an autoconnect's secrets as soon as an agent registers; a request
     // that finds the session's state unknown gets no balloon.
@@ -2668,6 +2804,12 @@ pub fn start(waker: repriseapp::Waker) -> Option<(Receiver<Msg>, Shared)> {
                 },
             );
             let follow = futures_lite::future::or(follow, balloons);
+            let follow = futures_lite::future::or(follow, async {
+                if let Some(me) = &user {
+                    follow_shared(&conn, &shared, me).await;
+                }
+                std::future::pending().await
+            });
             zbus::block_on(futures_lite::future::or(
                 keep_registered(&conn, &name, &owner, &poster, known_or_late),
                 follow,

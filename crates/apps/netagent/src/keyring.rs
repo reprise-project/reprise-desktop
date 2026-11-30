@@ -88,16 +88,6 @@ const VPN_SETTINGS: &str = "vpn";
 const MACSEC_SETTINGS: &str = "macsec";
 const PPPOE_SETTINGS: &str = "pppoe";
 const ADSL_SETTINGS: &str = "adsl";
-/// Every attribute [`binding`] may give an item.
-const BINDING_KEYS: [&str; 7] = [
-    SSID,
-    KEY_MGMT,
-    EAP_SETTINGS,
-    VPN_SETTINGS,
-    MACSEC_SETTINGS,
-    PPPOE_SETTINGS,
-    ADSL_SETTINGS,
-];
 
 /// The attributes an item of profile `s` carries beside its slot's when the profile isn't limited
 /// to this user: the SSID in hex and the Wi-Fi key management; a digest of every 802.1X setting
@@ -184,14 +174,6 @@ fn dial_digest(s: &Settings, g: &Group, setting: &str) -> String {
         ]);
     }
     digest(parts)
-}
-
-/// Whether `item` is bound as `bound` is ([`binding`]): each attribute the same, or absent from both.
-fn bound_as(item: &secrets::Item, bound: &[Attribute]) -> bool {
-    BINDING_KEYS.iter().all(|k| {
-        let theirs = item.attributes.get(*k).map(String::as_str);
-        theirs == bound.iter().find(|(b, _)| b == k).map(|(_, v)| v.as_str())
-    })
 }
 
 /// A digest of group `g`'s keys but those `skip` names, in key order, each value tagged with its
@@ -695,12 +677,29 @@ async fn put(
     Ok(())
 }
 
-/// Makes the keyring follow a save of `s` ([`diff`]), only this user's when `owned`. A locked
-/// keyring shows its prompt only with `prompt`, which ends it early.
+/// The digest of each value a save of `s` writes ([`reprisebus::netagent::typed_digest`]).
+pub fn written_digests(s: &Settings) -> Vec<String> {
+    let uuid = s.text("connection", "uuid");
+    (diff(s, &BTreeSet::new()).iter())
+        .filter_map(|c| match c {
+            Change::Write(slot, value) => Some(typed_digest(uuid, slot, value)),
+            Change::Delete(_) => None,
+        })
+        .collect()
+}
+
+fn typed_digest(uuid: &str, slot: &Slot, value: &str) -> String {
+    reprisebus::netagent::typed_digest(uuid, &slot.setting, &slot.key, value)
+}
+
+/// Makes the keyring follow a save of `s` ([`diff`]), only this user's when `owned`. With
+/// `typed`, a profile seen shared with others, it writes only the values whose digests `typed`
+/// holds ([`written_digests`]). A locked keyring shows its prompt only with `prompt`, which ends
+/// it early.
 pub async fn save(
     conn: &zbus::Connection,
     s: &Settings,
-    owned: bool,
+    (owned, typed): (bool, Option<&[String]>),
     prompt: Option<Until<'_>>,
 ) -> Result<(), String> {
     let uuid = s.text("connection", "uuid");
@@ -710,38 +709,30 @@ pub async fn save(
             false => Err("no Secret Service to keep the secrets".into()),
         };
     };
-    let out = apply(&sec, s, uuid, (owned, &binding(s, owned)), prompt).await;
+    let out = apply(&sec, s, uuid, (typed, &binding(s, owned)), prompt).await;
     sec.close().await;
     out
 }
 
-/// [`save`]'s changes. On a profile not limited to this user, NetworkManager folds the key it
-/// holds from the last connect into a save whose update carried none, so a key equal to an item
-/// kept for another binding is that item's, not one typed for the profile as it now is: it is
-/// not written, and the box asks for the new target's key.
+/// [`save`]'s changes. NetworkManager folds the key it holds from the last connect into a save
+/// whose update carried none, which on a profile shared with others may be another user's key,
+/// one for another target than the profile's now, or one Saved Network Keys removed. So on such
+/// a profile, even once a change made it this user's alone, only a value the user typed for it in
+/// Network Connections (`typed`) is written; the box asks for the rest.
 async fn apply(
     sec: &Secrets,
     s: &Settings,
     uuid: &str,
-    (owned, bound): (bool, &[Attribute]),
+    (typed, bound): (Option<&[String]>, &[Attribute]),
     mut prompt: Option<Until<'_>>,
 ) -> Result<(), String> {
     let query = HashMap::from([(UUID, uuid)]);
-    let mut items = sec.search(&query, None).await.map_err(|e| e.to_string())?;
-    let writes = (diff(s, &BTreeSet::new()).iter()).any(|c| matches!(c, Change::Write(..)));
-    // A shared profile's writes are checked against the items they replace, read unlocked first.
-    if !owned
-        && writes
-        && items.iter().any(|i| i.locked)
-        && let Some(unlock) = prompt.take()
-    {
-        items = sec
-            .search(&query, Some(unlock))
-            .await
-            .map_err(|e| e.to_string())?;
-    }
+    let items = sec.search(&query, None).await.map_err(|e| e.to_string())?;
     let stored: BTreeSet<Slot> = items.iter().filter_map(slot_of).collect();
     let (id, service) = (s.text("connection", "id"), s.text(VPN, "service-type"));
+    let typed_for = |slot: &Slot, value: &str| {
+        typed.is_none_or(|typed| typed.contains(&typed_digest(uuid, slot, value)))
+    };
     let mut failed = None;
     for change in diff(s, &stored) {
         let (slot, out) = match change {
@@ -753,22 +744,14 @@ async fn apply(
                 }
                 (slot, out.map(|()| "deleted"))
             }
+            Change::Write(slot, value) if !typed_for(&slot, value) => {
+                (slot, Ok("not written, not typed in Network Connections"))
+            }
             Change::Write(slot, value) => {
-                let elsewhere = match owned {
-                    true => Ok(None),
-                    false => kept_elsewhere(sec, &items, (&slot, bound), value).await,
-                };
-                let out = match elsewhere {
-                    Ok(Some(why)) => Ok(why),
-                    Ok(None) => {
-                        let label = label(id, service, &slot);
-                        // The first write's prompt unlocks the keyring for the rest.
-                        let put = put(sec, (uuid, bound), &label, &slot, value, prompt.take());
-                        put.await.map(|()| "written")
-                    }
-                    Err(e) => Err(e),
-                };
-                (slot, out)
+                let label = label(id, service, &slot);
+                // The first write's prompt unlocks the keyring for the rest.
+                let put = put(sec, (uuid, bound), &label, &slot, value, prompt.take()).await;
+                (slot, put.map(|()| "written"))
             }
         };
         match out {
@@ -780,30 +763,6 @@ async fn apply(
         }
     }
     failed.map_or(Ok(()), |e| Err(e.to_string()))
-}
-
-/// Why `value` for `slot` is not written, as it may be a key kept for another binding than
-/// `bound`: an unlocked item of the slot bound otherwise holds it, or a locked item of the
-/// profile can't be read to rule that out. None when it may be written.
-async fn kept_elsewhere(
-    sec: &Secrets,
-    items: &[secrets::Item],
-    (slot, bound): (&Slot, &[Attribute]),
-    value: &str,
-) -> Result<Option<&'static str>, secrets::Error> {
-    if items.iter().any(|i| i.locked) {
-        return Ok(Some(
-            "not written, a locked item may hold a key kept for another target",
-        ));
-    }
-    let others =
-        (items.iter()).filter(|i| slot_of(i).as_ref() == Some(slot) && !bound_as(i, bound));
-    for item in others {
-        if sec.secret(item).await?.as_str() == value {
-            return Ok(Some("not written, it may be a key kept for another target"));
-        }
-    }
-    Ok(None)
 }
 
 /// Deletes every item of profile `uuid`; a locked one stays.

@@ -2149,6 +2149,10 @@ struct ByUuid;
 
 #[zbus::interface(name = "org.freedesktop.NetworkManager.Settings")]
 impl ByUuid {
+    fn list_connections(&self) -> Vec<OwnedObjectPath> {
+        vec![OwnedObjectPath::try_from(CONNECTION).unwrap()]
+    }
+
     fn get_connection_by_uuid(&self, uuid: &str) -> Result<OwnedObjectPath, SettingsError> {
         match uuid {
             "u-1" => Ok(OwnedObjectPath::try_from(CONNECTION).unwrap()),
@@ -2748,7 +2752,7 @@ fn saves_follow_the_flags_and_a_delete_forgets_the_profile() {
     let Some(w) = world_with(Some(State::default())) else {
         return;
     };
-    let save = |d: Dict| reply(&call(&w.nm, &w.to, "SaveSecrets", (d, conn_path())));
+    let save = |d: Dict| reply(&call(&w.nm, &w.to, "SaveSecrets", (anns(d), conn_path())));
     assert_eq!(save(owned(Some("hunter22"))), Ok(Dict::new()));
     assert_eq!(keys(&w), [("psk".into(), "hunter22".into())]);
     assert_eq!(save(owned(None)), Ok(Dict::new()));
@@ -2758,6 +2762,115 @@ fn saves_follow_the_flags_and_a_delete_forgets_the_profile() {
     assert_eq!(save(owned(Some("hunter22"))), Ok(Dict::new()));
     let delete = call(&w.nm, &w.to, "DeleteSecrets", (owned(None), conn_path()));
     assert_eq!(reply(&delete), Ok(Dict::new()));
+    assert_eq!(keys(&w), []);
+}
+
+/// The digest Network Connections tells of the PSK `psk` typed for profile `u-1`.
+fn typed_psk(psk: &str) -> String {
+    reprisebus::netagent::typed_digest("u-1", WIFI, "psk", psk)
+}
+
+/// Calls `method` (`Typed` or `Untyped`) on the agent's expectations for `u-1` with `digests`.
+fn tell(w: &World, method: &str, digests: &[String]) -> zbus::Result<zbus::Message> {
+    let (path, iface) = (reprisebus::netagent::PATH, reprisebus::netagent::INTERFACE);
+    let to = Some(w.to.as_str());
+    zbus::block_on(w.nm.call_method(to, path, Some(iface), method, &("u-1", digests)))
+}
+
+/// SaveSecrets of `d` on `w`'s agent.
+fn save_on(w: &World, d: Dict) {
+    let save = reply(&call(&w.nm, &w.to, "SaveSecrets", (d, conn_path())));
+    assert_eq!(save, Ok(Dict::new()));
+}
+
+#[test]
+fn a_shared_profiles_save_keeps_a_key_only_when_network_connections_typed_its_value() {
+    let Some(w) = world_with(Some(State::default())) else {
+        return;
+    };
+    save_on(&w, owned(Some("hunter22")));
+    assert_eq!(keys(&w), [], "NetworkManager's copy of a key isn't kept");
+    tell(&w, "Typed", &[typed_psk("hunter22")]).unwrap();
+    save_on(&w, owned(Some("hunter22")));
+    assert_eq!(
+        keys(&w),
+        [("psk".into(), "hunter22".into())],
+        "a typed key is kept"
+    );
+    w.keyring.as_ref().unwrap().state.lock().items.clear();
+    save_on(&w, owned(Some("hunter22")));
+    assert_eq!(keys(&w), [], "one save took the typed value");
+}
+
+/// B typed a key in Properties for a shared profile and cancelled the admin password box, or a
+/// secret-less edit of the profile came between the announcement and its update, or the save
+/// lands in another session's agent: the save that carries the key NetworkManager holds from
+/// another user's connect keeps nothing, and the typed value still covers its own save.
+#[test]
+fn a_typed_value_covers_no_save_of_another_value() {
+    let Some(w) = world_with(Some(State::default())) else {
+        return;
+    };
+    tell(&w, "Typed", &[typed_psk("bs-key")]).unwrap();
+    save_on(&w, owned(Some("as-key")));
+    assert_eq!(keys(&w), [], "the other user's key isn't kept");
+    save_on(&w, owned(Some("bs-key")));
+    assert_eq!(keys(&w), [("psk".into(), "bs-key".into())]);
+}
+
+#[test]
+fn a_value_withdrawn_after_a_failed_update_keeps_nothing() {
+    let Some(w) = world_with(Some(State::default())) else {
+        return;
+    };
+    tell(&w, "Typed", &[typed_psk("bs-key")]).unwrap();
+    tell(&w, "Untyped", &[typed_psk("bs-key")]).unwrap();
+    save_on(&w, owned(Some("bs-key")));
+    assert_eq!(keys(&w), []);
+}
+
+#[test]
+fn typed_refuses_what_isnt_a_profiles_digests() {
+    let Some(w) = world_with(Some(State::default())) else {
+        return;
+    };
+    let invalid = |r: zbus::Result<zbus::Message>| {
+        let e = r.expect_err("refused");
+        reprisebus::error::name(&e).is_some_and(|n| n.as_str().ends_with(".InvalidArgs"))
+    };
+    assert!(invalid(tell(&w, "Typed", &["psk".into()])), "a key name");
+    let many: Vec<String> = (0..=model::TYPED_KEYS_MAX)
+        .map(|i| format!("{i:064x}"))
+        .collect();
+    assert!(invalid(tell(&w, "Typed", &many)), "past the cap");
+    assert!(invalid(tell(&w, "Untyped", &["".into()])));
+}
+
+/// A user with modify rights makes a shared profile theirs (`connection.permissions`) after
+/// another user connected last: the save carries that user's key, though the profile now reads
+/// as this user's.
+#[test]
+fn a_save_that_makes_a_shared_profile_this_users_keeps_no_merged_key() {
+    let Some(w) = world_with(Some(State::default())) else {
+        return;
+    };
+    let _nm = saved(&w, owned(None), Fake::default());
+    zbus::block_on(serve(&w.nm, SETTINGS_PATH, ByUuid));
+    zbus::block_on(scan_shared(&w._agent, &w.expected, "ann"));
+    save_on(&w, anns(owned(Some("as-key"))));
+    assert_eq!(keys(&w), [], "the other user's key isn't kept");
+    tell(&w, "Typed", &[typed_psk("anns-key")]).unwrap();
+    save_on(&w, anns(owned(Some("anns-key"))));
+    assert_eq!(keys(&w), [("psk".into(), "anns-key".into())]);
+}
+
+#[test]
+fn a_profile_seen_shared_in_a_request_keeps_no_merged_key_once_it_is_this_users() {
+    let Some(w) = world_with(Some(State::default())) else {
+        return;
+    };
+    save_on(&w, owned(Some("as-key")));
+    save_on(&w, anns(owned(Some("as-key"))));
     assert_eq!(keys(&w), []);
 }
 
@@ -2803,12 +2916,12 @@ fn a_first_joins_save_unlocks_the_keyring_and_the_lookup_after_it_reads_the_key(
         &w.nm,
         &w.to,
         "SaveSecrets",
-        (owned(Some("hunter22")), conn_path()),
+        (anns(owned(Some("hunter22"))), conn_path()),
     );
     reprisebus::testbus::until("the save's prompt is up", || called(&w, "Prompt"));
     let searches = || w.keyring.as_ref().unwrap().state.lock().searches.len();
     let before = searches();
-    let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS);
+    let rx = get_secrets(&w, &w.nm, anns(owned(None)), USER_ASKS);
     assert!(
         rx.recv_timeout(Duration::from_millis(300)).is_err(),
         "the lookup waits for the save"
@@ -2834,7 +2947,7 @@ fn a_save_for_a_connection_nobody_here_starts_leaves_a_locked_keyring_locked() {
         &w.nm,
         &w.to,
         "SaveSecrets",
-        (owned(Some("hunter22")), conn_path()),
+        (anns(owned(Some("hunter22"))), conn_path()),
     );
     assert_eq!(reply(&save), error("Failed"));
     assert!(!called(&w, "Prompt"), "{:?}", calls(&w));
