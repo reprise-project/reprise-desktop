@@ -15,6 +15,7 @@ use std::time::Duration;
 
 use repriselogin::frame::{self, FrameError, FrameReader};
 use repriselogin::greeter::{GreeterReply, GreeterRequest};
+use repriselogin::machine::ShownOutput;
 use repriselogin::session::{SessionReply, SessionRequest};
 use repriselogin::{GREETER_SOCKET, SESSION_SOCKET};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -23,6 +24,7 @@ use tokio::sync::{Notify, mpsc};
 use tokio::task::AbortHandle;
 use zeroize::Zeroizing;
 
+use crate::connectors;
 use crate::daemon::{Input, WorkerId};
 use crate::pidfd;
 
@@ -257,6 +259,8 @@ pub struct Server {
     pub gate: Rc<RefCell<Gate>>,
     pub session_of: SessionOf,
     pub seat_active: SeatActive,
+    /// The sizes each connector's monitor lists; a session's `Outputs` must keep to them.
+    pub modes: crate::connectors::Modes,
     /// The daemon's loop; capped at [`QUEUE`], so a reader waits while it is full.
     pub input: mpsc::Sender<Input>,
 }
@@ -563,11 +567,21 @@ async fn read_greeter(
 }
 
 /// Forwards a session's requests, each with seat0's active session as it is queued. One Hello
-/// waits at a time, a later one replacing it; a SwitchUser pauses reading until it is queued.
+/// and one Outputs wait at a time, a later one replacing its kind; a SwitchUser pauses reading
+/// until it is queued. An Outputs the login screen can't take is skipped as it is read; the one
+/// waiting is checked against what the monitors list as it is queued (`listed`). A skip is logged
+/// once per link.
 async fn read_session(stream: UnixStream, id: String, serial: u64, s: Rc<Server>) {
     let mut frames = Frames::new(stream);
     let bad = Spell::default();
     let mut hello = None;
+    let mut outputs = None;
+    let mut skipped_outputs = false;
+    let skip_outputs = |skipped: &mut bool| {
+        if !std::mem::replace(skipped, true) {
+            log::warn!("session {id}: skipped outputs the login screen cannot take");
+        }
+    };
     let input = |request, seat_active| Input::Session {
         id: id.clone(),
         request,
@@ -575,10 +589,20 @@ async fn read_session(stream: UnixStream, id: String, serial: u64, s: Rc<Server>
     };
     let why = loop {
         let next = tokio::select! {
-            permit = s.input.reserve(), if hello.is_some() => {
+            permit = s.input.reserve(), if hello.is_some() || outputs.is_some() => {
                 let Ok(permit) = permit else { return };
+                let request = match hello.take() {
+                    Some(h) => h,
+                    None => match listed(outputs.take().expect("a request waits"), s.modes).await {
+                        Some(o) => o,
+                        None => {
+                            skip_outputs(&mut skipped_outputs);
+                            continue;
+                        }
+                    },
+                };
                 let seat_active = (s.seat_active)().await;
-                permit.send(input(hello.take().expect("a Hello waits"), seat_active));
+                permit.send(input(request, seat_active));
                 continue;
             }
             next = frames.next() => next,
@@ -602,21 +626,41 @@ async fn read_session(stream: UnixStream, id: String, serial: u64, s: Rc<Server>
                 hello = Some(request);
                 continue;
             }
+            SessionRequest::Outputs { outputs: ref shown } => {
+                if ShownOutput::layout_ok(shown) {
+                    outputs = Some(request);
+                } else {
+                    skip_outputs(&mut skipped_outputs);
+                }
+                continue;
+            }
             SessionRequest::SwitchUser => {}
         }
+        let waiting_outputs = match outputs.take() {
+            Some(o) => listed(o, s.modes).await,
+            None => None,
+        };
         let seat_active = (s.seat_active)().await;
-        if let Some(h) = hello.take()
-            && s.input.send(input(h, seat_active.clone())).await.is_err()
-        {
-            return;
+        for waiting in [hello.take(), waiting_outputs].into_iter().flatten() {
+            if s.input
+                .send(input(waiting, seat_active.clone()))
+                .await
+                .is_err()
+            {
+                return;
+            }
         }
         if s.input.send(input(request, seat_active)).await.is_err() {
             return;
         }
     };
-    if let Some(h) = hello.take() {
+    let waiting_outputs = match outputs.take() {
+        Some(o) => listed(o, s.modes).await,
+        None => None,
+    };
+    for waiting in [hello.take(), waiting_outputs].into_iter().flatten() {
         let seat_active = (s.seat_active)().await;
-        let _ = s.input.send(input(h, seat_active)).await;
+        let _ = s.input.send(input(waiting, seat_active)).await;
     }
     if why != FrameError::Closed {
         log::warn!("session {id}: dropping its link: {}", error_kind(&why));
@@ -624,6 +668,23 @@ async fn read_session(stream: UnixStream, id: String, serial: u64, s: Rc<Server>
     let mut gate = s.gate.borrow_mut();
     if gate.session_links.get(&id).is_some_and(|l| l.0 == serial) {
         gate.session_links.remove(&id);
+    }
+}
+
+/// How long a session's Outputs waits for the monitors' mode lists before it is skipped.
+const LISTED_WAIT: Duration = Duration::from_secs(2);
+
+/// `request`, an Outputs, if every size it names is one its connector's monitor lists. The lists
+/// are read on the blocking pool: a probe can hold the kernel's mode lock for seconds.
+async fn listed(request: SessionRequest, modes: connectors::Modes) -> Option<SessionRequest> {
+    let SessionRequest::Outputs { outputs } = &request else {
+        return Some(request);
+    };
+    let shown = outputs.clone();
+    let check = tokio::task::spawn_blocking(move || connectors::listed(&shown, modes));
+    match tokio::time::timeout(LISTED_WAIT, check).await {
+        Ok(Ok(true)) => Some(request),
+        _ => None,
     }
 }
 
@@ -789,6 +850,7 @@ mod tests {
                 lookup()
             }),
             seat_active: Rc::new(|| Box::pin(async { Some("3".into()) })),
+            modes: |_| vec![(1280, 1080), (1600, 1080), (1920, 1080)],
             input: tx,
         };
         serve(greeter, session, server).unwrap();
@@ -1214,6 +1276,97 @@ mod tests {
                 }
                 assert!(heard.len() <= QUEUE + 1, "{} heard", heard.len());
                 assert!(rx.try_recv().is_err(), "nothing follows the last Hello");
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn an_outputs_flood_queues_at_most_the_cap_and_ends_on_the_last_layout() {
+        use repriselogin::machine::{LoginMode, ShownOutput};
+        let layout = |width| SessionRequest::Outputs {
+            outputs: vec![ShownOutput {
+                name: "DP-1".into(),
+                mode: LoginMode {
+                    width,
+                    height: 1080,
+                    refresh_mhz: None,
+                },
+                quarters: 4,
+            }],
+        };
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let dir = tempfile::tempdir().unwrap();
+                let (_gate, mut rx) = serve_in(dir.path(), ids().0, "3");
+                let mut c = UnixStream::connect(dir.path().join("session.sock"))
+                    .await
+                    .unwrap();
+                let layouts = [1280, 1600].map(|w| encode(&layout(w)).unwrap());
+                let last = encode(&layout(1920)).unwrap();
+                let flood = tokio::task::spawn_local(async move {
+                    for i in 0..FLOOD {
+                        c.write_all(&layouts[i % 2]).await.unwrap();
+                    }
+                    c.write_all(&last).await.unwrap();
+                    c
+                });
+                let c = tokio::time::timeout(Duration::from_secs(5), flood)
+                    .await
+                    .expect("the reader keeps reading while the queue is full")
+                    .unwrap();
+                read_through(&c).await;
+                assert!(rx.len() <= QUEUE, "{} queued", rx.len());
+                let last = Input::Session {
+                    id: "3".into(),
+                    request: layout(1920),
+                    seat_active: Some("3".into()),
+                };
+                let mut heard = vec![next(&mut rx).await];
+                while heard.last() != Some(&last) {
+                    heard.push(next(&mut rx).await);
+                }
+                assert!(heard.len() <= QUEUE + 1, "{} heard", heard.len());
+                assert!(rx.try_recv().is_err(), "nothing follows the last layout");
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn outputs_with_a_size_the_monitor_lacks_or_a_bad_scale_never_reach_the_daemon() {
+        use repriselogin::machine::{LoginMode, ShownOutput};
+        let layout = |width, quarters| SessionRequest::Outputs {
+            outputs: vec![ShownOutput {
+                name: "DP-1".into(),
+                mode: LoginMode {
+                    width,
+                    height: 1080,
+                    refresh_mhz: None,
+                },
+                quarters,
+            }],
+        };
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let dir = tempfile::tempdir().unwrap();
+                let (_gate, mut rx) = serve_in(dir.path(), ids().0, "3");
+                let mut c = UnixStream::connect(dir.path().join("session.sock"))
+                    .await
+                    .unwrap();
+                for bad in [layout(1024, 4), layout(1920, 3)] {
+                    send(&mut c, &bad).await;
+                }
+                send(&mut c, &hello()).await;
+                assert_eq!(
+                    next(&mut rx).await,
+                    Input::Session {
+                        id: "3".into(),
+                        request: hello(),
+                        seat_active: Some("3".into()),
+                    }
+                );
+                assert!(rx.try_recv().is_err(), "neither layout was queued");
             })
             .await;
     }

@@ -3,6 +3,7 @@ use std::time::Instant;
 
 use repriselogin::Interface;
 use repriselogin::greeter::Note;
+use repriselogin::machine::ShownOutput;
 
 /// A user session started by reprise-login, or found in logind after a restart.
 #[derive(Clone, Debug, PartialEq)]
@@ -18,6 +19,8 @@ pub struct SessionEntry {
     pub background: bool,
     /// Its last `Hello`; `None` for a session found in logind until it says hello.
     pub interface: Option<Interface>,
+    /// Its last `Outputs`; empty until it sends one.
+    pub outputs: Vec<ShownOutput>,
 }
 
 /// Every running user session, at most one per user.
@@ -79,6 +82,12 @@ impl Sessions {
         }
     }
 
+    pub fn set_outputs(&mut self, id: &str, outputs: Vec<ShownOutput>) {
+        if let Some(e) = self.entries.iter_mut().find(|e| e.id == id) {
+            e.outputs = outputs;
+        }
+    }
+
     pub fn set_interface(&mut self, id: &str, interface: Interface) {
         if let Some(e) = self.entries.iter_mut().find(|e| e.id == id) {
             e.interface = Some(interface);
@@ -130,6 +139,7 @@ mod tests {
             started: Some(Instant::now()),
             background: false,
             interface: None,
+            outputs: Vec::new(),
         }
     }
 

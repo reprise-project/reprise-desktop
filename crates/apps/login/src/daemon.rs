@@ -12,7 +12,7 @@ use repriselogin::greeter::{
     ErrorKind, GreeterReply, GreeterRequest, Greeting, Keyboard, Note, Notice, PowerAction,
     UserEntry,
 };
-use repriselogin::machine::MachineConfig;
+use repriselogin::machine::{MachineConfig, ShownOutput};
 use repriselogin::session::SessionRequest;
 use repriselogin::throttle::{Attempt, Throttle};
 use repriselogin::{GREETER_USER, Interface, frame};
@@ -751,7 +751,7 @@ impl Daemon {
                 id,
                 request,
                 seat_active,
-            } => self.session_request(&id, request, seat_active, &mut out),
+            } => self.session_request(world, &id, request, seat_active, &mut out),
             Input::SessionRemoved { id, seat_active } => {
                 self.session_removed(now, world, &id, seat_active, &mut out)
             }
@@ -1139,8 +1139,8 @@ impl Daemon {
         }
     }
 
-    /// The configured interface, else the last one used; users capped to fit one frame, none
-    /// while `show_users` is off.
+    /// The configured interface and outputs, else the console's last ones; users capped to fit
+    /// one frame, none while `show_users` is off.
     fn greeting(&mut self, world: &World) -> Greeting {
         let notes = self.notes();
         if let Some(g) = self.greeter.as_mut() {
@@ -1162,7 +1162,13 @@ impl Daemon {
             last_user: self.remembered.last_user.clone(),
             keyboard: world.keyboard.clone(),
             notice: None,
-            outputs: self.config.outputs.clone(),
+            outputs: if self.config.outputs.is_empty() {
+                (self.remembered.last_outputs.iter())
+                    .map(ShownOutput::login)
+                    .collect()
+            } else {
+                self.config.outputs.clone()
+            },
             background: self.config.login.background.clone(),
             animation: self.config.login.animation,
         };
@@ -1258,6 +1264,7 @@ impl Daemon {
             started: None,
             background: false,
             interface: None,
+            outputs: Vec::new(),
         });
         Some((s.id, s.vt))
     }
@@ -1316,6 +1323,7 @@ impl Daemon {
                     started: Some(now),
                     background: false,
                     interface: None,
+                    outputs: Vec::new(),
                 };
                 self.session_started(now, worker, entry, None, out);
             }
@@ -1384,6 +1392,7 @@ impl Daemon {
                     started: Some(now),
                     background: false,
                     interface: None,
+                    outputs: Vec::new(),
                 };
                 self.session_started(now, worker, entry, c.greeter, out);
             }
@@ -1728,6 +1737,7 @@ impl Daemon {
 
     fn session_request(
         &mut self,
+        world: &World,
         id: &str,
         request: SessionRequest,
         seat_active: Option<String>,
@@ -1739,6 +1749,9 @@ impl Daemon {
         match request {
             SessionRequest::Hello { interface } => {
                 self.hello(id, interface, seat_active.as_deref(), out)
+            }
+            SessionRequest::Outputs { outputs } => {
+                self.shown_outputs(world, id, outputs, seat_active.as_deref(), out)
             }
             // Only the session on screen may hand the console to the login screen.
             SessionRequest::SwitchUser if seat_active.as_deref() == Some(id) => {
@@ -2059,6 +2072,7 @@ fn table_entry(
         background: seat_active != Some(&s.id)
             && before.map_or(remote_service(&s.service), |ids| ids.contains(&s.id)),
         interface: None,
+        outputs: Vec::new(),
     })
 }
 

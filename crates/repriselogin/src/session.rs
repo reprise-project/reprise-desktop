@@ -3,12 +3,19 @@
 use serde::{Deserialize, Serialize};
 
 use crate::Interface;
+use crate::machine::ShownOutput;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum SessionRequest {
-    Hello { interface: Interface },
+    Hello {
+        interface: Interface,
+    },
     SwitchUser,
+    /// The session's outputs as they run now: sent after `Hello` and on each layout change.
+    Outputs {
+        outputs: Vec<ShownOutput>,
+    },
 }
 
 /// Sent before reprise-login closes a session's link because the session is not one of its own.
@@ -35,6 +42,20 @@ mod tests {
         assert_eq!(
             body(&SessionRequest::SwitchUser),
             br#"{"type":"switch_user"}"#
+        );
+        assert_eq!(
+            body(&SessionRequest::Outputs {
+                outputs: vec![ShownOutput {
+                    name: "DP-1".into(),
+                    mode: crate::machine::LoginMode {
+                        width: 1920,
+                        height: 1080,
+                        refresh_mhz: None,
+                    },
+                    quarters: 4,
+                }],
+            }),
+            br#"{"type":"outputs","outputs":[{"name":"DP-1","mode":{"width":1920,"height":1080,"refresh_mhz":null},"quarters":4}]}"#
         );
         assert_eq!(
             encode(&SessionReply::Refused).unwrap()[4..],
