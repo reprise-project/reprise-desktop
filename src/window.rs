@@ -675,7 +675,11 @@ impl State {
             && !tag.is_empty()
             && DialogTag::from_tag(tag) == DialogTag::None)
             .then(|| capped(tag.to_string()));
-        let tag = DialogTag::from_tag(tag);
+        // A device prompt is a dialog, so it wears a fixed dialog's caption.
+        let tag = match device_prompt {
+            true => DialogTag::Fixed,
+            false => DialogTag::from_tag(tag),
+        };
         let Some(win) = self.win_mut(w) else {
             return;
         };
