@@ -562,10 +562,9 @@ impl Window {
         crate::snap::SnapTraits {
             mapped: self.mapped,
             fullscreen: self.fullscreen,
-            resizable: self.is_resizable(),
-            owned: self.is_owned(),
             tab_hidden: self.tab_hidden,
             minimizable: self.can_minimize(),
+            maximizable: self.can_maximize(),
         }
     }
 
@@ -573,6 +572,11 @@ impl Window {
     /// override-redirect window has no title bar and no task button to come back from.
     pub fn can_minimize(&self) -> bool {
         !self.override_redirect && self.chrome().buttons.has(CaptionButton::Minimize)
+    }
+
+    /// Whether the title bar offers Maximize: a resizable window with Minimize.
+    pub fn can_maximize(&self) -> bool {
+        !self.override_redirect && self.chrome().buttons.has(CaptionButton::Maximize)
     }
 
     pub fn is_resizable(&self) -> bool {

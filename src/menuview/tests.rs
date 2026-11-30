@@ -776,7 +776,7 @@ fn every_window_menu_and_window_list_row_with_an_arrow_opens_a_submenu() {
         minimized: false,
         snapped: false,
         from_taskbar: true,
-        owned: false,
+        can_minimize: true,
         resizable: true,
         on_top: false,
         open_here: OpenHereState::Off,

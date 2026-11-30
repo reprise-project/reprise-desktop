@@ -103,15 +103,15 @@ pub fn lone_side(start: Rect, end: Rect, edges: Edges, followed: &[Edges]) -> bo
 pub struct SnapTraits {
     pub mapped: bool,
     pub fullscreen: bool,
-    pub resizable: bool,
-    pub owned: bool,
     pub tab_hidden: bool,
     /// The title bar offers Minimize (`Window::can_minimize`).
     pub minimizable: bool,
+    /// The title bar offers Maximize (`Window::can_maximize`): resizable and no dialog.
+    pub maximizable: bool,
 }
 
 pub fn snappable(t: SnapTraits) -> bool {
-    t.mapped && !t.fullscreen && t.resizable && !t.owned && !t.tab_hidden
+    t.mapped && !t.fullscreen && t.maximizable && !t.tab_hidden
 }
 
 /// Whether Super+Down minimizes the window when it is neither maximized nor snapped.
@@ -722,10 +722,10 @@ mod tests {
     }
 
     #[test]
-    fn only_a_mapped_resizable_window_that_is_no_dialog_or_hidden_tab_snaps() {
+    fn only_a_mapped_window_the_title_bar_could_maximize_that_is_no_hidden_tab_snaps() {
         let ok = SnapTraits {
             mapped: true,
-            resizable: true,
+            maximizable: true,
             ..SnapTraits::default()
         };
         assert!(snappable(ok));
@@ -745,12 +745,11 @@ mod tests {
         );
         assert!(
             !snappable(SnapTraits {
-                resizable: false,
+                maximizable: false,
                 ..ok
             }),
-            "fixed size"
+            "a fixed-size window or a dialog"
         );
-        assert!(!snappable(SnapTraits { owned: true, ..ok }), "a dialog");
         assert!(
             !snappable(SnapTraits {
                 tab_hidden: true,
@@ -769,7 +768,7 @@ mod tests {
         };
         assert!(down_minimizes(ok), "a fixed-size window");
         assert!(down_minimizes(SnapTraits {
-            resizable: true,
+            maximizable: true,
             ..ok
         }));
         assert!(

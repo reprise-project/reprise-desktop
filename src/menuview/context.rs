@@ -133,7 +133,7 @@ impl State {
             minimized: win.minimized,
             snapped: win.snapped.is_some(),
             from_taskbar,
-            owned: !win.can_minimize(),
+            can_minimize: win.can_minimize(),
             resizable: win.is_resizable(),
             on_top: self.stays_on_top(w),
             open_here: self.open_here_state(w),

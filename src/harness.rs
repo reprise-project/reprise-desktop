@@ -1310,6 +1310,7 @@ impl TestClient {
             heard: Vec::new(),
             configures: 0,
             suspended: Vec::new(),
+            wm_caps: None,
         });
         i
     }
@@ -1629,6 +1630,8 @@ pub struct Shell {
     pub configures: usize,
     /// Whether each toplevel configure carried the suspended state, oldest first.
     pub suspended: Vec<bool>,
+    /// The capabilities the last `wm_capabilities` event offered; None before any.
+    pub wm_caps: Option<Vec<xdg_toplevel::WmCapabilities>>,
 }
 
 impl Shell {
@@ -1865,6 +1868,15 @@ impl wc::Dispatch<xdg_toplevel::XdgToplevel, usize> for ClientSide {
             xdg_toplevel::Event::ConfigureBounds { width, height } => {
                 st.shells[i].bounds = (width, height);
                 st.shells[i].heard.push((width, height));
+            }
+            xdg_toplevel::Event::WmCapabilities { capabilities } => {
+                st.shells[i].wm_caps = Some(
+                    (capabilities.as_chunks::<4>().0.iter())
+                        .filter_map(|&b| {
+                            xdg_toplevel::WmCapabilities::try_from(u32::from_ne_bytes(b)).ok()
+                        })
+                        .collect(),
+                );
             }
             xdg_toplevel::Event::Close => st.closes.push(i),
             _ => {}
@@ -2174,6 +2186,7 @@ wc::delegate_noop!(ClientSide: ignore ZwlrForeignToplevelHandleV1);
 wc::delegate_noop!(ClientSide: ignore wayland_protocols::xdg::dialog::v1::client::xdg_wm_dialog_v1::XdgWmDialogV1);
 wc::delegate_noop!(ClientSide: ignore wayland_protocols::xdg::dialog::v1::client::xdg_dialog_v1::XdgDialogV1);
 wc::delegate_noop!(ClientSide: ignore WlCompositor);
+wc::delegate_noop!(ClientSide: ignore wayland_protocols::xdg::toplevel_tag::v1::client::xdg_toplevel_tag_manager_v1::XdgToplevelTagManagerV1);
 wc::delegate_noop!(ClientSide: ignore wp_alpha_modifier_v1::WpAlphaModifierV1);
 wc::delegate_noop!(ClientSide: ignore wp_alpha_modifier_surface_v1::WpAlphaModifierSurfaceV1);
 wc::delegate_noop!(ClientSide: ignore wp_fifo_manager_v1::WpFifoManagerV1);

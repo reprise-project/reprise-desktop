@@ -82,10 +82,7 @@ impl State {
                 continue;
             };
             win.owned = !win.owned;
-            if win.send_capabilities() == Some(true) {
-                self.send_configure(k);
-            }
-            self.reframe(k);
+            self.resend_capabilities(k);
         }
         if !changed.is_empty() {
             self.redraw_taskbars();
@@ -202,8 +199,16 @@ impl State {
     pub(crate) fn ownership_changed(&mut self, w: WindowId) {
         self.session.owe();
         if !self.refresh_owned().contains(&w) {
-            self.reframe(w);
+            self.resend_capabilities(w);
         }
+    }
+
+    /// Sends `w` its capabilities again if its chrome changed them, then reframes it.
+    fn resend_capabilities(&mut self, w: WindowId) {
+        if self.win_mut(w).and_then(Window::send_capabilities) == Some(true) {
+            self.send_configure(w);
+        }
+        self.reframe(w);
     }
 
     /// Reorder `home`'s family in the slots it holds in `w`'s layer, in [`State::raise_children`]'s

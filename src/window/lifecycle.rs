@@ -823,8 +823,7 @@ impl Window {
         let Kind::Xdg(toplevel) = &self.kind else {
             return Some(false);
         };
-        let owned = self.is_owned();
-        let caps = (!owned, !owned && self.is_resizable());
+        let caps = (self.can_minimize(), self.can_maximize());
         // Resending on every commit risks a configure / ack / commit loop.
         let caps_changed = self.wm_caps != Some(caps);
         if caps_changed {

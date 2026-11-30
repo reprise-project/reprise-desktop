@@ -74,12 +74,12 @@ pub struct WindowMenuState {
     /// Opened from the taskbar button: the bold default row is then Maximize
     /// (or Restore); from the caption it is Close.
     pub from_taskbar: bool,
-    /// A dialog, whose title bar has no Minimize (`Window::can_minimize`): Restore, Size,
-    /// Minimize and Maximize grey out regardless of state.
-    pub owned: bool,
+    /// The title bar has Minimize (`Window::can_minimize`); a dialog without it greys Restore,
+    /// Size, Minimize and Maximize regardless of state.
+    pub can_minimize: bool,
     /// A fixed-size window greys out Size and Maximize.
     pub resizable: bool,
-    /// Always on Top is checked. An owned window shows its owner's state greyed.
+    /// Always on Top is checked. A window without Minimize shows its owner's state greyed.
     pub on_top: bool,
     pub open_here: OpenHereState,
     /// Mini View is checked: the window has one open.
@@ -115,26 +115,26 @@ pub fn window_menu(
         (
             Restore,
             tr!("start-win-restore"),
-            (!normal || state.snapped) && !state.owned,
+            (!normal || state.snapped) && state.can_minimize,
             Some(MenuGlyph::Restore),
         ),
         (Move, tr!("start-win-move"), normal, None),
         (
             Size,
             tr!("start-win-size"),
-            normal && state.resizable && !state.owned && state.shade != Some(true),
+            normal && state.resizable && state.can_minimize && state.shade != Some(true),
             None,
         ),
         (
             Minimize,
             tr!("start-win-minimize"),
-            !state.minimized && !state.owned,
+            !state.minimized && state.can_minimize,
             Some(MenuGlyph::Minimize),
         ),
         (
             Maximize,
             tr!("start-win-maximize"),
-            !state.maximized && !state.owned && state.resizable,
+            !state.maximized && state.can_minimize && state.resizable,
             Some(MenuGlyph::Maximize),
         ),
     ];
@@ -149,7 +149,7 @@ pub fn window_menu(
     let mut group = vec![(
         AlwaysOnTop,
         tr!("start-win-always-on-top"),
-        !state.owned,
+        state.can_minimize,
         None,
         None,
     )];
@@ -162,14 +162,14 @@ pub fn window_menu(
         group.push((
             AllDesktops,
             tr!("start-win-all-desktops"),
-            !state.owned,
+            state.can_minimize,
             None,
             None,
         ));
         group.push((
             MoveToMenu,
             tr!("start-win-move-to-desktop"),
-            !state.owned && !state.sticky,
+            state.can_minimize && !state.sticky,
             None,
             None,
         ));
@@ -370,7 +370,7 @@ mod tests {
             minimized: false,
             snapped: false,
             from_taskbar: false,
-            owned: false,
+            can_minimize: true,
             resizable: true,
             on_top: false,
             open_here: OpenHereState::Absent,
@@ -434,7 +434,7 @@ mod tests {
             minimized: false,
             snapped: false,
             from_taskbar: true,
-            owned: false,
+            can_minimize: true,
             resizable: true,
             on_top: false,
             open_here: OpenHereState::Absent,
@@ -461,7 +461,7 @@ mod tests {
             minimized: true,
             snapped: false,
             from_taskbar: true,
-            owned: false,
+            can_minimize: true,
             resizable: true,
             on_top: false,
             open_here: OpenHereState::Absent,
@@ -485,7 +485,7 @@ mod tests {
             minimized: false,
             snapped: false,
             from_taskbar: false,
-            owned: true,
+            can_minimize: false,
             resizable: false,
             on_top: false,
             open_here: OpenHereState::Absent,
@@ -513,7 +513,7 @@ mod tests {
             minimized: false,
             snapped: false,
             from_taskbar: false,
-            owned: false,
+            can_minimize: true,
             resizable: true,
             on_top: true,
             open_here: OpenHereState::Absent,
@@ -542,7 +542,7 @@ mod tests {
             minimized: false,
             snapped: false,
             from_taskbar: false,
-            owned: false,
+            can_minimize: true,
             resizable: true,
             on_top: false,
             open_here: OpenHereState::Off,
@@ -598,7 +598,7 @@ mod tests {
             minimized: false,
             snapped: false,
             from_taskbar: false,
-            owned: false,
+            can_minimize: true,
             resizable: true,
             on_top: false,
             open_here: OpenHereState::Absent,
@@ -630,7 +630,13 @@ mod tests {
         let (items, _) = window_menu(WindowMenuState { sticky: true, ..st }, None);
         assert!(matches!(&items[8], MenuItem::Entry { checked: true, .. }));
         assert_eq!(row(&items, 9), ("Move to Desktop", false, false));
-        let (items, _) = window_menu(WindowMenuState { owned: true, ..st }, None);
+        let (items, _) = window_menu(
+            WindowMenuState {
+                can_minimize: false,
+                ..st
+            },
+            None,
+        );
         assert_eq!(row(&items, 8), ("Show on All Desktops", false, false));
         assert_eq!(row(&items, 9), ("Move to Desktop", false, false));
     }
@@ -642,7 +648,7 @@ mod tests {
             minimized: false,
             snapped: false,
             from_taskbar: false,
-            owned: false,
+            can_minimize: true,
             resizable: true,
             on_top: false,
             open_here: OpenHereState::Absent,
@@ -707,7 +713,7 @@ mod tests {
             minimized: false,
             snapped: false,
             from_taskbar: false,
-            owned: false,
+            can_minimize: true,
             resizable: true,
             on_top: false,
             open_here: OpenHereState::Absent,
@@ -820,7 +826,7 @@ mod tests {
             minimized: false,
             snapped: false,
             from_taskbar: false,
-            owned: false,
+            can_minimize: true,
             resizable: false,
             on_top: false,
             open_here: OpenHereState::Absent,
@@ -852,7 +858,7 @@ mod tests {
             minimized: false,
             snapped: false,
             from_taskbar: false,
-            owned: false,
+            can_minimize: true,
             resizable: true,
             on_top: false,
             open_here: OpenHereState::Off,
@@ -883,7 +889,7 @@ mod tests {
             minimized: false,
             snapped: false,
             from_taskbar: false,
-            owned: false,
+            can_minimize: true,
             resizable: true,
             on_top: false,
             open_here: OpenHereState::Absent,
