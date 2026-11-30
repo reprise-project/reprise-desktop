@@ -30,11 +30,17 @@ pub fn five(strength: u8) -> u8 {
 /// greyed indicator draws every bar in [`OFF`]: the strength shows only
 /// while the list it sits in can act on it.
 pub fn draw(c: &mut Canvas, x: i32, y: i32, bars: u8, enabled: bool) {
+    draw_grown(c, x, y, bars, enabled, 1);
+}
+
+/// [`draw`] `k` times as large in each direction, in a box `k * WIDTH` by `k * HEIGHT`: beside
+/// text grown by [`crate::theme::TextUnits::small`].
+pub fn draw_grown(c: &mut Canvas, x: i32, y: i32, bars: u8, enabled: bool, k: i32) {
     for (i, h) in BAR_H.iter().enumerate() {
         let lit = enabled && (i as u8) < bars;
         let color = if lit { ON } else { OFF };
-        let bx = x + i as i32 * (BAR_W + BAR_GAP);
-        c.fill_rect(Rect::new(bx, y + HEIGHT - h, BAR_W, *h), color);
+        let bx = x + k * i as i32 * (BAR_W + BAR_GAP);
+        c.fill_rect(Rect::new(bx, y + k * (HEIGHT - h), k * BAR_W, k * h), color);
     }
 }
 
@@ -69,5 +75,24 @@ mod tests {
         let mut off = Canvas::new(WIDTH as u32, HEIGHT as u32);
         draw(&mut off, 0, 0, 3, false);
         assert_eq!(px(&off, BAR3.0, BAR3.1), Some(OFF));
+    }
+
+    #[test]
+    fn grown_bars_double_every_bar_gap_and_height() {
+        let mut one = Canvas::new(WIDTH as u32, HEIGHT as u32);
+        draw(&mut one, 0, 0, 3, true);
+        let mut two = Canvas::new(2 * WIDTH as u32, 2 * HEIGHT as u32);
+        draw_grown(&mut two, 0, 0, 3, true, 2);
+        for y in 0..2 * HEIGHT {
+            for x in 0..2 * WIDTH {
+                assert_eq!(
+                    two.get(x, y),
+                    one.get(x / 2, y / 2),
+                    "({x}, {y}) is ({}, {})'s",
+                    x / 2,
+                    y / 2
+                );
+            }
+        }
     }
 }

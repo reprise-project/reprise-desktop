@@ -70,6 +70,8 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
             signalbars::draw(&mut c, 16 + 28 * n as i32, 3081, n, true);
         }
         signalbars::draw(&mut c, 16 + 28 * 6, 3081, 5, false);
+        c.fill_rect(Rect::new(426, 3075, 50, 44), cs.button_face);
+        signalbars::draw_grown(&mut c, 431, 3081, 3, true, 2);
         let mut secret = TextEdit::secret();
         secret.paste("correcthorse", &[]);
         let mut shown = TextEdit::secret();
