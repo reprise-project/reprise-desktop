@@ -127,6 +127,8 @@ desk-new-compressed-folder = New Compressed (zipped) Folder
 desk-create-failed = Cannot create { $what }: { $error }
 
 ## Desktop system icons
+# What a screen reader calls the desktop's icons.
+desk-icons = Desktop
 desk-place-documents = Documents
 desk-place-computer = Computer
 desk-recycle-bin = Recycle Bin

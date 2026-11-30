@@ -280,6 +280,7 @@ impl State {
         }
         if changed {
             self.redraw_nodes(was, &[tree.into()]);
+            crate::access::frame_changed(self);
         }
         self.water_obstacles();
     }
