@@ -106,10 +106,17 @@ pub struct SnapTraits {
     pub resizable: bool,
     pub owned: bool,
     pub tab_hidden: bool,
+    /// The title bar offers Minimize (`Window::can_minimize`).
+    pub minimizable: bool,
 }
 
 pub fn snappable(t: SnapTraits) -> bool {
     t.mapped && !t.fullscreen && t.resizable && !t.owned && !t.tab_hidden
+}
+
+/// Whether Super+Down minimizes the window when it is neither maximized nor snapped.
+pub fn down_minimizes(t: SnapTraits) -> bool {
+    t.mapped && !t.fullscreen && t.minimizable && !t.tab_hidden
 }
 
 pub fn commit_size(client: (i32, i32), limits: SizeLimits) -> (i32, i32) {
@@ -502,6 +509,7 @@ pub enum KeyStep {
     Maximize,
     Unmaximize,
     Unsnap,
+    Minimize,
     Nothing,
 }
 
@@ -528,7 +536,7 @@ pub fn key_step(
             neighbour(zones, i, Dir::Down).map_or(KeyStep::Unsnap, KeyStep::Zone)
         }
         (Dir::Down, None) if snapped => KeyStep::Unsnap,
-        (Dir::Down, None) => KeyStep::Nothing,
+        (Dir::Down, None) => KeyStep::Minimize,
     }
 }
 
@@ -749,6 +757,48 @@ mod tests {
                 ..ok
             }),
             "a hidden tab: snap assist offers its group's shown tab only"
+        );
+    }
+
+    #[test]
+    fn super_down_minimizes_a_restored_window_the_title_bar_could_minimize() {
+        let ok = SnapTraits {
+            mapped: true,
+            minimizable: true,
+            ..SnapTraits::default()
+        };
+        assert!(down_minimizes(ok), "a fixed-size window");
+        assert!(down_minimizes(SnapTraits {
+            resizable: true,
+            ..ok
+        }));
+        assert!(
+            !down_minimizes(SnapTraits {
+                minimizable: false,
+                ..ok
+            }),
+            "a dialog"
+        );
+        assert!(
+            !down_minimizes(SnapTraits {
+                fullscreen: true,
+                ..ok
+            }),
+            "fullscreen"
+        );
+        assert!(
+            !down_minimizes(SnapTraits {
+                mapped: false,
+                ..ok
+            }),
+            "unmapped"
+        );
+        assert!(
+            !down_minimizes(SnapTraits {
+                tab_hidden: true,
+                ..ok
+            }),
+            "a hidden tab"
         );
     }
 
@@ -1291,7 +1341,11 @@ mod tests {
         assert_eq!(step(None, true, Dir::Up), KeyStep::Nothing);
         assert_eq!(step(None, true, Dir::Down), KeyStep::Unmaximize);
         assert_eq!(step(Some(0), false, Dir::Down), KeyStep::Unsnap);
-        assert_eq!(step(None, false, Dir::Down), KeyStep::Nothing);
+        assert_eq!(
+            step(None, false, Dir::Down),
+            KeyStep::Minimize,
+            "a restored window minimizes"
+        );
         assert_eq!(
             key_step(WORK, &z, None, false, true, 500, Dir::Down),
             KeyStep::Unsnap,

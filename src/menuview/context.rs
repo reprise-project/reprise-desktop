@@ -133,7 +133,7 @@ impl State {
             minimized: win.minimized,
             snapped: win.snapped.is_some(),
             from_taskbar,
-            owned: win.is_owned() || win.dialog_tag != crate::window::DialogTag::None,
+            owned: !win.can_minimize(),
             resizable: win.is_resizable(),
             on_top: self.stays_on_top(w),
             open_here: self.open_here_state(w),
