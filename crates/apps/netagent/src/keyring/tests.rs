@@ -978,3 +978,31 @@ fn a_pppoe_item_is_bound_to_its_interface_service_and_ppp_authentication() {
     assert_ne!(bound(&pap), home, "another PPP authentication choice");
     assert!(binding(&pppoe("eth0", "isp"), true).is_empty());
 }
+
+#[test]
+fn a_pppoe_item_is_bound_to_the_card_and_match_rules_that_pick_its_device() {
+    let bound = |s: &Settings| binding(s, false);
+    let on = |group: &str, key: &str, v: Value| {
+        let mut s = pppoe("", "isp");
+        s.0.insert(group.into(), Group::from([(key.into(), v)]));
+        bound(&s)
+    };
+    let mac = |b: &[u8]| Value::Bytes(Zeroizing::new(b.to_vec()));
+    let home = on("802-3-ethernet", "mac-address", mac(&[2, 0, 0, 0, 0, 1]));
+    assert_ne!(home, bound(&pppoe("", "isp")), "a pinned card");
+    let other = on("802-3-ethernet", "mac-address", mac(&[2, 0, 0, 0, 0, 2]));
+    assert_ne!(other, home, "another card");
+    let list = |v: &[&str]| Value::List(v.iter().map(|s| (*s).to_owned()).collect());
+    let eth0 = on("match", "interface-name", list(&["eth0"]));
+    assert_ne!(eth0, bound(&pppoe("", "isp")), "a match rule");
+    assert_ne!(on("match", "interface-name", list(&["eth1"])), eth0);
+    assert_ne!(on("match", "path", list(&["pci-0000:01:00.0"])), eth0);
+    assert_ne!(on("match", "driver", list(&["r8169"])), eth0);
+    let mut unpinned = pppoe("", "isp");
+    unpinned.0.insert("802-3-ethernet".into(), Group::new());
+    assert_eq!(
+        bound(&unpinned),
+        bound(&pppoe("", "isp")),
+        "a card setting with no address pins nothing"
+    );
+}

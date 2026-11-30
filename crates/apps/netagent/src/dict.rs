@@ -60,15 +60,17 @@ impl Kind {
     }
 }
 
-/// The keys the agent reads, by group: the connection's names and interface, each method's keys,
-/// secrets and flags, PPP's authentication choices, the VPN plugin's data and secrets, and the
-/// WireGuard peers.
+/// The keys the agent reads, by group: the connection's names and interface, the card and match
+/// rules a profile may use, each method's keys, secrets and flags, PPP's authentication choices,
+/// the VPN plugin's data and secrets, and the WireGuard peers.
 fn kind(group: &str, key: &str) -> Option<Kind> {
     const WIFI: &str = "802-11-wireless-security";
     Some(match (group, key) {
         ("connection", "id" | "uuid" | "type") => Kind::Str,
         ("connection", "permissions") => Kind::List,
         ("connection", "interface-name") => Kind::Str,
+        ("802-3-ethernet", "mac-address") => Kind::Bytes,
+        ("match", "interface-name" | "path" | "driver" | "kernel-command-line") => Kind::List,
         ("pppoe", "parent" | "service" | "username") => Kind::Str,
         ("adsl", "username" | "protocol" | "encapsulation") => Kind::Str,
         ("adsl", "vpi" | "vci") => Kind::U32,
@@ -296,8 +298,10 @@ impl<'de> Visitor<'de> for Groups<'_> {
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
         let mut out: HashMap<String, Group> = HashMap::new();
         while let Some(name) = map.next_key::<&str>()? {
-            if !(matches!(name, "connection" | "802-11-wireless" | "vpn" | "ppp")
-                || is_method(name))
+            if !(matches!(
+                name,
+                "connection" | "802-11-wireless" | "802-3-ethernet" | "match" | "vpn" | "ppp"
+            ) || is_method(name))
             {
                 map.next_value::<IgnoredAny>()?;
                 continue;
@@ -689,6 +693,24 @@ mod tests {
         assert!(matches!(s.get("pppoe", "password"), Some(Value::Secret(_))));
         assert_eq!(s.get("ppp", "refuse-pap").map(|_| ()), Some(()));
         assert!(s.get("ppp", "mtu").is_none(), "a key not read is skipped");
+    }
+
+    #[test]
+    fn the_card_and_match_rules_a_profile_may_use_are_read() {
+        let d = dict(&[
+            (
+                "802-3-ethernet",
+                vec![
+                    ("mac-address", V::from(vec![2u8, 0, 0, 0, 0, 1])),
+                    ("mtu", V::from(1500u32)),
+                ],
+            ),
+            ("match", vec![("path", V::from(vec!["pci-0000:01:00.0"]))]),
+        ]);
+        let s = read(&d).unwrap();
+        assert_eq!(s.bytes("802-3-ethernet", "mac-address"), [2, 0, 0, 0, 0, 1]);
+        assert!(s.get("802-3-ethernet", "mtu").is_none());
+        assert_eq!(s.list("match", "path"), ["pci-0000:01:00.0"]);
     }
 
     #[test]
