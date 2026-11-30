@@ -1,5 +1,6 @@
 //! What a program prints, cut into pages and drawn away from its event loop: a text wrapped
-//! between the margins, or a picture placed between them as Page Setup's scaling says. Pages are
+//! between the margins, a picture placed between them as Page Setup's scaling says, or a
+//! document's pages, each drawn by the program at the size its place asks. Pages are
 //! drawn one at a time and deflated before the next is drawn, so a long document holds one raw
 //! page at once, and a picture larger than it prints is shrunk as it is laid out, so the job does
 //! not keep it whole.
@@ -67,7 +68,17 @@ pub enum Doc {
         turns: u8,
         dpi: u32,
     },
+    /// A document's pages, page `i` `sizes[i]` points, each on a sheet of its own placed as Page
+    /// Setup's scaling says. `draw` draws a page into a picture of the px asked; a page it
+    /// cannot draw prints blank.
+    Pages {
+        sizes: Vec<(f32, f32)>,
+        draw: PageDrawer,
+    },
 }
+
+/// Draws page `i` of a [`Doc::Pages`] at `(width, height)` px, called on the print thread.
+pub type PageDrawer = Arc<dyn Fn(u32, (u32, u32)) -> Option<Canvas> + Send + Sync>;
 
 /// A [`Doc`] cut into pages at a page setup.
 pub struct Laid {
@@ -108,6 +119,10 @@ impl Laid {
                     },
                     vec![Vec::new()],
                 )
+            }
+            Doc::Pages { sizes, draw } => {
+                let rows = vec![Vec::new(); sizes.len()];
+                (Doc::Pages { sizes, draw }, rows)
             }
         };
         Laid {
@@ -184,6 +199,22 @@ impl Laid {
                 let raw = Raw::new(imageview::render(picture, *turns, drawn));
                 out(0, &raw.0, at);
             }
+            Doc::Pages { sizes, draw } => {
+                for i in range.of(self.pages()) {
+                    let Some(&size) = sizes.get(i as usize) else {
+                        continue;
+                    };
+                    let at = sheet_place(&self.setup, size);
+                    let px = |v: i32| pagesetup::px(v, DPI).max(1) as u32;
+                    let picture = draw(i, (px(at.width), px(at.height)));
+                    let raw = Raw::new(picture.unwrap_or_else(|| {
+                        let mut c = Canvas::new(1, 1);
+                        c.pixels[0] = 0xFFFF_FFFF;
+                        c
+                    }));
+                    out(i, &raw.0, at);
+                }
+            }
         }
     }
 }
@@ -242,6 +273,12 @@ fn fitted(size: (u32, u32), at: Rect) -> (u32, u32) {
 fn picture_place(s: &PageSetup, size: (u32, u32), turns: u8, dpi: u32) -> Rect {
     let shown = imageview::turned(size, turns);
     printpage::place(shown, dpi, s.body(), s.scaling)
+}
+
+/// Where a page `size` points goes on a sheet of `s`.
+fn sheet_place(s: &PageSetup, (w, h): (f32, f32)) -> Rect {
+    let pt = |v: f32| v.max(1.0).ceil() as u32;
+    printpage::place((pt(w), pt(h)), 72, s.body(), s.scaling)
 }
 
 /// `picture` shrunk to the size it prints at in `at` when it is larger, unturned.

@@ -11,7 +11,7 @@ pub mod http;
 pub mod ipp;
 pub mod pdf;
 
-pub use doc::{Doc, TextFont};
+pub use doc::{Doc, PageDrawer, TextFont};
 
 use crate::keys::form_input;
 use crate::oneshot::{self, ErrorBox};
