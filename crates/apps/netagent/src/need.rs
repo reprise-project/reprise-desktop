@@ -254,6 +254,24 @@ fn on_card(s: &Settings, key: &str) -> bool {
     s.bytes(DOT1X, key).starts_with(b"pkcs11:")
 }
 
+/// Whether each of `keys` of `setting` in `s` is the PIN of a PKCS#11 object: an 802.1X
+/// `[phase2-]{private-key,client-cert,ca-cert}-password` whose object is on a card.
+pub fn card_pins(s: &Settings, setting: &str, keys: &[String]) -> bool {
+    const OBJECTS: [&str; 6] = [
+        "private-key",
+        "client-cert",
+        "ca-cert",
+        "phase2-private-key",
+        "phase2-client-cert",
+        "phase2-ca-cert",
+    ];
+    let pin = |key: &String| {
+        key.strip_suffix("-password")
+            .is_some_and(|object| OBJECTS.contains(&object) && on_card(s, object))
+    };
+    setting == DOT1X && !keys.is_empty() && keys.iter().all(pin)
+}
+
 /// The secrets of a TLS method, `phase2` for phase 2 TLS: its private key's password, a smart
 /// card's PIN when the key is a PKCS#11 object, and the PIN of each certificate that is one.
 fn tls(s: &Settings, phase2: bool) -> Vec<Secret> {

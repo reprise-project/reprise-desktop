@@ -16,6 +16,7 @@ repriseapp = { path = "../../repriseapp" }
 reprisebus = { path = "../../reprisebus" }
 reprisefs = { path = "../../reprisefs" }
 reprisekit = { path = "../../reprisekit" }
+reprisexdg = { path = "../../reprisexdg" }
 reprise-network = { path = "../network" }
 zbus.workspace = true
 async-channel.workspace = true

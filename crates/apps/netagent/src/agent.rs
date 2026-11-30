@@ -66,6 +66,7 @@ use crate::keyring::{self, Slot};
 use crate::model::{self, Answer, Ask, Expected, Facts, Id, Key, Refusal, View};
 use crate::need;
 use crate::remember;
+use crate::unproven;
 use crate::vpn;
 use crate::wireguard;
 
@@ -936,6 +937,8 @@ struct Agent {
     answered: Answered,
     plugins: vpn::plugin::Plugins,
     balloons: balloon::Offers,
+    /// Where the PINs waiting to be made never saved are noted ([`unproven`]); None for no notes.
+    unproven: Option<std::path::PathBuf>,
 }
 
 /// The reply for `setting`: each of its keys `names` with its value from the keyring (`found`,
@@ -1383,6 +1386,26 @@ impl Agent {
             }
             return;
         };
+        // Noted before the reply goes back, as NetworkManager saves the PIN when it gets it.
+        let noted = (typed.unproven).then(|| self.unproven.clone()).flatten();
+        let pin_setting = typed
+            .slots
+            .first()
+            .map_or(String::new(), |s| s.setting.clone());
+        // NetworkManager saves only the card PINs the profile keeps itself.
+        let pin_keys: Vec<String> = (typed.asked.pins().into_iter())
+            .zip(typed.slots.iter().zip(&typed.flags))
+            .filter(|(pin, (_, flags))| *pin && **flags == 0)
+            .map(|(_, (slot, _))| slot.key.clone())
+            .collect();
+        if let Some(at) = &noted {
+            let pending = unproven::Pending {
+                uuid: uuid.to_owned(),
+                setting: pin_setting.clone(),
+                keys: pin_keys.clone(),
+            };
+            unproven::note(at, &pending);
+        }
         let prompts = lock(&self.expected).may_prompt(uuid, Instant::now());
         // Read before the reply goes back, so the answered activation is still activating.
         let pinned = activating(&self.system, typed.path).await;
@@ -1396,6 +1419,7 @@ impl Agent {
         let (seen, unproven) = (typed.flags, typed.unproven);
         let keeps = flip == Some(rules::AGENT_OWNED);
         let task = async move {
+            // True once a noted PIN is never saved, or the card took it.
             let work = async {
                 let ended = async {
                     watch.ended().await;
@@ -1408,7 +1432,7 @@ impl Agent {
                 let setting = slots.first().map_or("", |s| s.setting.as_str());
                 if !current {
                     log::info!("{uuid} {setting}: superseded by a later box");
-                    return;
+                    return false;
                 }
                 if tries && settled == Settled::Activated {
                     (slots.iter()).for_each(|slot| answered.clear(&uuid, slot));
@@ -1459,7 +1483,7 @@ impl Agent {
                     );
                 }
                 let Some(flags) = flip else {
-                    return;
+                    return false;
                 };
                 // A PIN NetworkManager saved before the card took it leaves the profile, unless
                 // the card took it: then a failed store leaves the proven PIN where it is.
@@ -1475,15 +1499,26 @@ impl Agent {
                 };
                 if !ready {
                     log::info!("{uuid} {setting}: flags kept, the activation {settled:?}");
-                    return;
+                    return settled == Settled::Activated;
                 }
-                let out = reflag(&system, &path, setting, &asked, flags).await;
+                let edit = |p| remember::updated(p, setting, &asked, flags);
+                let out = reflag(&system, &path, &edit, true).await;
                 match &out {
                     Ok(()) => log::info!("{uuid} {setting}: flags {flags} written"),
                     Err(e) => log::warn!("{uuid} {setting}: flags kept ({e})"),
                 }
+                let mut done = out.is_ok() || settled == Settled::Activated;
+                if out.is_err() && unproven && flags == rules::NOT_SAVED {
+                    let still = || {
+                        (slots.iter().zip(&generations))
+                            .all(|(slot, g)| flips.current(&uuid, slot, *g))
+                    };
+                    let keys = &pin_keys;
+                    done |=
+                        never_save(&system, &path, setting, keys, NEVER_SAVE_RETRY, still).await;
+                }
                 if out.is_ok() || stored.is_empty() {
-                    return;
+                    return done;
                 }
                 let mut turn = turns.take(&uuid);
                 turn.wait().await;
@@ -1500,8 +1535,12 @@ impl Agent {
                         Err(e) => log::warn!("{uuid} {setting}: the stored key stays ({e})"),
                     }
                 }
+                done
             };
-            work.await;
+            let done = work.await;
+            if done && let Some(at) = &noted {
+                unproven::clear(at, &uuid, &pin_setting);
+            }
             for (slot, g) in slots.iter().zip(&generations) {
                 flips.end(&uuid, slot, *g);
             }
@@ -1815,35 +1854,37 @@ const SETTINGS_IFACE: &str = "org.freedesktop.NetworkManager.Settings.Connection
 /// The error of an `Update2` whose `version-id` is no longer the profile's.
 const VERSION_ID_MISMATCH: &str = "org.freedesktop.NetworkManager.Settings.VersionIdMismatch";
 
-/// Writes `flags` for each `asked` secret of `setting` into the profile at `path`
-/// ([`reflag_once`]), read again once when someone else changed it meanwhile.
+/// A change of a profile's flags ([`remember::updated`]); None when it can't be made.
+type Reflag<'a> = &'a (dyn Fn(remember::Profile) -> Option<remember::Profile> + Sync);
+
+/// Writes the profile at `path` changed by `edit` ([`reflag_once`]), read again once when
+/// someone else changed it meanwhile.
 async fn reflag(
     system: &zbus::Connection,
     path: &str,
-    setting: &str,
-    asked: &need::Asked,
-    flags: u32,
+    edit: Reflag<'_>,
+    interactive: bool,
 ) -> zbus::Result<()> {
-    match reflag_once(system, path, setting, asked, flags).await {
+    match reflag_once(system, path, edit, interactive).await {
         Err(e)
             if reprisebus::error::name(&e).is_some_and(|n| n.as_str() == VERSION_ID_MISMATCH) =>
         {
             log::info!("{path}: changed during the update; read again");
-            reflag_once(system, path, setting, asked, flags).await
+            reflag_once(system, path, edit, interactive).await
         }
         out => out,
     }
 }
 
-/// Reads the profile at `path` with its `VersionId` and `GetSettings`, and writes it back with
-/// `Update2` at that version. Its polkit check may prompt in a session that must authenticate, so
-/// the call gives up after [`reprisebus::polkit::PROMPT_TIMEOUT`].
+/// Reads the profile at `path` with its `VersionId` and `GetSettings`, and writes it back changed
+/// by `edit` with `Update2` at that version. When `interactive`, its polkit check may prompt in a
+/// session that must authenticate, so the call gives up after
+/// [`reprisebus::polkit::PROMPT_TIMEOUT`].
 async fn reflag_once(
     system: &zbus::Connection,
     path: &str,
-    setting: &str,
-    asked: &need::Asked,
-    flags: u32,
+    edit: Reflag<'_>,
+    interactive: bool,
 ) -> zbus::Result<()> {
     let body = (SETTINGS_IFACE, "VersionId");
     let get = system.call_method(Some(NM), path, Some(PROPERTIES), "Get", &body);
@@ -1851,7 +1892,7 @@ async fn reflag_once(
     let version = u64::try_from(version)?;
     let get = system.call_method(Some(NM), path, Some(SETTINGS_IFACE), "GetSettings", &());
     let profile: remember::Profile = get.await?.body().deserialize()?;
-    let Some(profile) = remember::updated(profile, setting, asked, flags) else {
+    let Some(profile) = edit(profile) else {
         return Err(zbus::Error::Failure(
             "the profile's peers can't be read".into(),
         ));
@@ -1866,10 +1907,134 @@ async fn reflag_once(
         .build()
         .await?;
     // A call with flags passes the connection's method timeout by, so the prompt has its own.
-    let interactive = zbus::proxy::MethodFlags::ALLOW_INTERACTIVE_AUTH;
-    let update = saved.call_with_flags::<_, _, reprisebus::Props>("Update2", interactive, &body);
-    reprisebus::polkit::asking(reprisebus::polkit::PROMPT_TIMEOUT, true, update).await?;
+    let flags = match interactive {
+        true => zbus::proxy::MethodFlags::ALLOW_INTERACTIVE_AUTH,
+        false => Default::default(),
+    };
+    let update = saved.call_with_flags::<_, _, reprisebus::Props>("Update2", flags, &body);
+    reprisebus::polkit::asking(reprisebus::polkit::PROMPT_TIMEOUT, interactive, update).await?;
     Ok(())
+}
+
+/// How long the agent waits before each new try at making a PIN never saved once a try failed
+/// ([`never_save`]); past the last, its next start tries again ([`resume_unproven`]).
+const NEVER_SAVE_RETRY: [Duration; 4] = [
+    Duration::from_secs(10),
+    Duration::from_secs(30),
+    Duration::from_secs(120),
+    Duration::from_secs(300),
+];
+
+/// Makes those of `keys` of `setting` the profile at `path` still keeps itself (flags 0) never
+/// saved, trying once after each of `waits` without a password prompt, while `still` holds. True
+/// once the profile keeps none of them itself.
+async fn never_save(
+    system: &zbus::Connection,
+    path: &str,
+    setting: &str,
+    keys: &[String],
+    waits: impl IntoIterator<Item = Duration>,
+    still: impl Fn() -> bool,
+) -> bool {
+    for wait in waits {
+        async_io::Timer::after(wait).await;
+        if !still() {
+            return false;
+        }
+        let get = system.call_method(Some(NM), path, Some(SETTINGS_IFACE), "GetSettings", &());
+        let profile: Option<remember::Profile> =
+            get.await.ok().and_then(|m| m.body().deserialize().ok());
+        let kept: Vec<String> = match &profile {
+            Some(profile) => (remember::key_flags(profile, setting, keys).into_iter())
+                .zip(keys)
+                .filter(|(f, _)| *f == 0)
+                .map(|(_, key)| key.clone())
+                .collect(),
+            None => keys.to_vec(),
+        };
+        if kept.is_empty() {
+            log::info!("{path} {setting}: the profile no longer keeps the PIN");
+            return true;
+        }
+        let edit = |p| Some(remember::flagged(p, setting, &kept, rules::NOT_SAVED));
+        match reflag(system, path, &edit, false).await {
+            Ok(()) => {
+                log::info!("{path} {setting}: the saved PIN made never saved");
+                return true;
+            }
+            Err(e) => log::info!("{path} {setting}: the saved PIN stays for now ({e})"),
+        }
+    }
+    false
+}
+
+const SETTINGS_PATH: &str = "/org/freedesktop/NetworkManager/Settings";
+const SETTINGS_MANAGER: &str = "org.freedesktop.NetworkManager.Settings";
+
+/// Makes the PINs noted at `at` never saved ([`unproven`]), unless the card took them since:
+/// the agent stopped, or NetworkManager refused the change, before it landed. A note naming
+/// anything but card PINs of a profile only `user` may use is dropped untouched, as the agent
+/// notes no other.
+async fn resume_unproven(system: zbus::Connection, at: std::path::PathBuf, user: Option<String>) {
+    for p in unproven::load(&at) {
+        let (uuid, setting) = (p.uuid.as_str(), p.setting.as_str());
+        let call = (system.call_method(
+            Some(NM),
+            SETTINGS_PATH,
+            Some(SETTINGS_MANAGER),
+            "GetConnectionByUuid",
+            &(uuid,),
+        ))
+        .await;
+        let path = match call.and_then(|m| m.body().deserialize::<OwnedObjectPath>()) {
+            Ok(path) => path,
+            Err(zbus::Error::MethodError(..)) => {
+                log::info!("{uuid}: the profile whose PIN waited is gone");
+                unproven::clear(&at, uuid, setting);
+                continue;
+            }
+            Err(e) => {
+                log::warn!("{uuid}: the PIN stays noted, NetworkManager didn't answer ({e})");
+                continue;
+            }
+        };
+        let get = system.call_method(
+            Some(NM),
+            path.as_str(),
+            Some(SETTINGS_IFACE),
+            "GetSettings",
+            &(),
+        );
+        let settings = match get.await.and_then(|m| m.body().deserialize::<Decoded>()) {
+            Ok(Decoded(read)) => read.ok(),
+            Err(e) => {
+                log::warn!("{uuid}: the PIN stays noted, the profile wasn't read ({e})");
+                continue;
+            }
+        };
+        let pins = settings.is_some_and(|s| {
+            let owned = (user.as_deref())
+                .is_some_and(|me| remember::owned_by(s.list("connection", "permissions"), me));
+            owned && need::card_pins(&s, setting, &p.keys)
+        });
+        if !pins {
+            log::warn!(
+                "{uuid} {setting}: dropped a note that names no card PIN of a profile only this user may use"
+            );
+            unproven::clear(&at, uuid, setting);
+            continue;
+        }
+        let done = match settled(&system, path.as_str()).await {
+            Settled::Activated => true,
+            Settled::Failed | Settled::Unknown => {
+                let waits = std::iter::once(Duration::ZERO).chain(NEVER_SAVE_RETRY);
+                never_save(&system, path.as_str(), setting, &p.keys, waits, || true).await
+            }
+        };
+        if done {
+            unproven::clear(&at, uuid, setting);
+        }
+    }
 }
 
 impl Agent {
@@ -2356,6 +2521,8 @@ pub fn start(waker: repriseapp::Waker) -> Option<(Receiver<Msg>, Shared)> {
     let owner = Owner::default();
     let (balloons, offers) = balloon::Offers::channel();
     let balloon_bus = bus.clone();
+    // SAFETY: getuid cannot fail and touches no memory of ours.
+    let user = reprisefs::sysinfo::account(unsafe { libc::getuid() }).map(|(login, _)| login);
     let agent = Agent {
         poster: poster.clone(),
         owner: owner.clone(),
@@ -2369,13 +2536,17 @@ pub fn start(waker: repriseapp::Waker) -> Option<(Receiver<Msg>, Shared)> {
         plugins: vpn::plugin::Plugins::default(),
         others: Some((bus, name.clone())),
         host_only: HostOnly::default(),
-        // SAFETY: getuid cannot fail and touches no memory of ours.
-        user: reprisefs::sysinfo::account(unsafe { libc::getuid() }).map(|(login, _)| login),
+        user: user.clone(),
         balloons,
+        unproven: unproven::path(),
     };
     if let Err(e) = reprisebus::wait(system.object_server().at(PATH, agent)) {
         log::warn!("cannot serve the secret agent: {e}");
         return None;
+    }
+    if let Some(at) = unproven::path() {
+        let system = system.clone();
+        blocking::unblock(move || zbus::block_on(resume_unproven(system, at, user))).detach();
     }
     let conn = system.clone();
     let _ = SYSTEM.set(system);
