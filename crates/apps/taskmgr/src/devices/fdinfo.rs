@@ -136,7 +136,7 @@ fn add_bytes(sum: &mut Option<u64>, region: &str, value: &str) {
 
 /// Each process's GPU memory in bytes from the clients read in one pass, each with the process
 /// it was found in: a client open in two processes counts for the first.
-pub fn memory(clients: &[(i32, Client)]) -> HashMap<i32, u64> {
+pub fn memory<'a>(clients: impl IntoIterator<Item = &'a (i32, Client)>) -> HashMap<i32, u64> {
     let mut seen = std::collections::HashSet::new();
     let mut out = HashMap::new();
     for (pid, c) in clients {
@@ -145,6 +145,19 @@ pub fn memory(clients: &[(i32, Client)]) -> HashMap<i32, u64> {
         {
             *out.entry(*pid).or_insert(0) += bytes;
         }
+    }
+    out
+}
+
+/// [`memory`], except on the cards in `nvml` (by PCI address), whose per-process counts stand in
+/// for their clients': NVIDIA's fdinfo seldom gives memory.
+pub fn memory_with(
+    clients: &[(i32, Client)],
+    nvml: &HashMap<String, HashMap<i32, u64>>,
+) -> HashMap<i32, u64> {
+    let mut out = memory(clients.iter().filter(|(_, c)| !nvml.contains_key(&c.pdev)));
+    for (&pid, &bytes) in nvml.values().flatten() {
+        *out.entry(pid).or_insert(0) += bytes;
     }
     out
 }
@@ -179,7 +192,7 @@ pub fn read_client(proc: &Path, pid: i32, fd: u32) -> Option<Client> {
 pub struct Usage {
     pub devices: HashMap<String, f64>,
     pub procs: HashMap<i32, f64>,
-    /// Each process's GPU memory in bytes ([`memory`]).
+    /// Each process's GPU memory in bytes ([`memory_with`]), NVML's counts on NVIDIA cards.
     pub memory: HashMap<i32, u64>,
 }
 
@@ -424,5 +437,29 @@ mod tests {
             memory(&clients),
             HashMap::from([(10, 8 * 1024), (11, 8 * 1024)])
         );
+    }
+
+    #[test]
+    fn nvml_counts_stand_in_for_the_clients_on_its_cards() {
+        let held = |pid, pdev, id| {
+            let mut c = client(pdev, id, &[]);
+            c.memory = Some(4096);
+            (pid, c)
+        };
+        let clients = [
+            held(10, "0000:00:02.0", 1),
+            held(11, "0000:01:00.0", 2),
+            held(12, "0000:01:00.0", 3),
+        ];
+        let nvml = HashMap::from([(
+            "0000:01:00.0".to_string(),
+            HashMap::from([(11, 1 << 20), (99, 2 << 20)]),
+        )]);
+        assert_eq!(
+            memory_with(&clients, &nvml),
+            HashMap::from([(10, 4096), (11, 1 << 20), (99, 2 << 20)]),
+            "pid 12 is not in NVML's list, and another user's 99 is"
+        );
+        assert_eq!(memory_with(&clients, &HashMap::new()), memory(&clients));
     }
 }
