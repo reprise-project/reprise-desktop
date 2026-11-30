@@ -451,13 +451,13 @@ pub async fn available(conn: &zbus::Connection) -> bool {
     }
 }
 
-/// The session's compositor view name, asked to give each keyring prompt the keyboard.
-static VIEW: OnceLock<String> = OnceLock::new();
+/// The session's compositor view, asked to give each keyring prompt the keyboard.
+static VIEW: OnceLock<secrets::Arming> = OnceLock::new();
 
 /// Lets the keyring's prompts take the keyboard through the compositor at view name `view`
 /// ([`Secrets::arming`]).
 pub fn arm_prompts_at(view: String) {
-    let _ = VIEW.set(view);
+    let _ = VIEW.set(secrets::Arming::new(view));
 }
 
 /// A session with the Secret Service on `conn`; None, logged, when there is none.
