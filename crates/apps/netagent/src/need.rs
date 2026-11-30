@@ -39,6 +39,7 @@ use crate::wireguard::{self, Field};
 pub const WIRELESS_SECURITY: &str = "802-11-wireless-security";
 pub const DOT1X: &str = "802-1x";
 pub const PPPOE: &str = "pppoe";
+pub const ADSL: &str = "adsl";
 pub const GSM: &str = "gsm";
 pub const CDMA: &str = "cdma";
 pub const MACSEC: &str = "macsec";
@@ -111,6 +112,8 @@ pub enum Secret {
     CardPin { object: CardObject, phase2: bool },
     /// A PPPoE password.
     DslPassword,
+    /// An ADSL password.
+    AdslPassword,
     /// A GSM or CDMA password.
     MobilePassword,
     /// A GSM SIM card's PIN.
@@ -136,6 +139,7 @@ impl Secret {
             | Secret::Phase2KeyPassword
             | Secret::CardPin { .. }
             | Secret::DslPassword
+            | Secret::AdslPassword
             | Secret::MobilePassword => !key.is_empty(),
         }
     }
@@ -148,7 +152,10 @@ impl Secret {
                 ["wep-key0", "wep-key1", "wep-key2", "wep-key3"][index as usize]
             }
             Secret::Leap => "leap-password",
-            Secret::Password | Secret::DslPassword | Secret::MobilePassword => "password",
+            Secret::Password
+            | Secret::DslPassword
+            | Secret::AdslPassword
+            | Secret::MobilePassword => "password",
             Secret::KeyPassword => "private-key-password",
             Secret::Phase2KeyPassword => "phase2-private-key-password",
             Secret::CardPin { object, phase2 } => match (object, phase2) {
@@ -170,7 +177,10 @@ impl Secret {
             Secret::Psk | Secret::Sae => "psk-flags",
             Secret::Wep { .. } => "wep-key-flags",
             Secret::Leap => "leap-password-flags",
-            Secret::Password | Secret::DslPassword | Secret::MobilePassword => "password-flags",
+            Secret::Password
+            | Secret::DslPassword
+            | Secret::AdslPassword
+            | Secret::MobilePassword => "password-flags",
             Secret::KeyPassword => "private-key-password-flags",
             Secret::Phase2KeyPassword => "phase2-private-key-password-flags",
             Secret::CardPin { object, phase2 } => match (object, phase2) {
@@ -289,6 +299,7 @@ fn hinted(s: &Settings, setting: &str, hint: &str) -> Option<Secret> {
     let named: Vec<Secret> = match setting {
         DOT1X => [vec![Secret::Password], tls(s, false), tls(s, true)].concat(),
         PPPOE => vec![Secret::DslPassword],
+        ADSL => vec![Secret::AdslPassword],
         GSM => vec![Secret::MobilePassword, Secret::SimPin],
         CDMA => vec![Secret::MobilePassword],
         MACSEC => vec![Secret::MacsecCak],
@@ -297,11 +308,12 @@ fn hinted(s: &Settings, setting: &str, hint: &str) -> Option<Secret> {
     named.into_iter().find(|secret| secret.key() == hint)
 }
 
-/// The password a PPPoE, GSM or CDMA `setting` of `s` dials with: GSM and CDMA have one only
-/// for a named user.
+/// The password a PPPoE, ADSL, GSM or CDMA `setting` of `s` dials with: GSM and CDMA have one
+/// only for a named user.
 fn dial_password(s: &Settings, setting: &str) -> Option<Secret> {
     match setting {
         PPPOE => Some(Secret::DslPassword),
+        ADSL => Some(Secret::AdslPassword),
         GSM | CDMA if !s.text(setting, "username").is_empty() => Some(Secret::MobilePassword),
         _ => None,
     }
@@ -312,7 +324,7 @@ fn dial_password(s: &Settings, setting: &str) -> Option<Secret> {
 fn wants(s: &Settings, setting: &str, flags: u32, hints: &[String]) -> Vec<Secret> {
     let by_hint = setting != WIRELESS_SECURITY && !hints.is_empty();
     let not_required = |m: &Secret| s.uint(setting, m.flags_key()) & rules::NOT_REQUIRED != 0;
-    if by_hint && matches!(setting, DOT1X | PPPOE | GSM | CDMA | MACSEC) {
+    if by_hint && matches!(setting, DOT1X | PPPOE | ADSL | GSM | CDMA | MACSEC) {
         let named = hints.iter().filter_map(|h| hinted(s, setting, h));
         return named.filter(|m| !not_required(m)).collect();
     }
@@ -325,7 +337,7 @@ fn wants(s: &Settings, setting: &str, flags: u32, hints: &[String]) -> Vec<Secre
                 .collect(),
             _ => Vec::new(),
         },
-        PPPOE | GSM | CDMA => dial_password(s, setting)
+        PPPOE | ADSL | GSM | CDMA => dial_password(s, setting)
             .into_iter()
             .map(|m| vec![m])
             .collect(),
@@ -380,7 +392,7 @@ pub fn secret_keys(setting: &str) -> &'static [&'static str] {
             "phase2-client-cert-password",
         ],
         "wireguard" => &["private-key"],
-        PPPOE | CDMA => &["password"],
+        PPPOE | ADSL | CDMA => &["password"],
         GSM => &["password", "pin", "initial-eps-bearer-password"],
         MACSEC => &["mka-cak"],
         _ => &[],
@@ -1262,6 +1274,23 @@ mod tests {
             .collect();
         g.extend(flags.iter().map(|(k, n)| ((*k).to_owned(), Value::U32(*n))));
         Settings(HashMap::from([(setting.to_owned(), g)]))
+    }
+
+    #[test]
+    fn an_adsl_password_is_wanted_like_a_pppoe_one() {
+        let want = Some(Secret::AdslPassword);
+        let missing = dial(ADSL, &[("username", "ann")], &[]);
+        assert_eq!(wanted(&missing, ADSL, 0, &[]), want, "missing");
+        let set = dial(ADSL, &[("username", "ann"), ("password", "pw")], &[]);
+        assert_eq!(wanted(&set, ADSL, 0, &[]), None, "set");
+        assert_eq!(wanted(&set, ADSL, rules::REQUEST_NEW, &[]), want);
+        let never = dial(ADSL, &[("password", "pw")], &[("password-flags", 2)]);
+        assert_eq!(wanted(&never, ADSL, 0, &[]), want, "never saved");
+        let optional = dial(ADSL, &[], &[("password-flags", rules::NOT_REQUIRED)]);
+        assert_eq!(wanted(&optional, ADSL, ASK | rules::REQUEST_NEW, &[]), None);
+        assert_eq!(wanted(&missing, ADSL, ASK, &hints(&["password"])), want);
+        assert_eq!(Secret::AdslPassword.key(), "password");
+        assert_eq!(Secret::AdslPassword.flags_key(), "password-flags");
     }
 
     #[test]

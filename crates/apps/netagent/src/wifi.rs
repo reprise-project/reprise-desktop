@@ -1,10 +1,10 @@
 //! The box that asks for a Wi-Fi network's key or password, an 802.1X password, private key
-//! password or smart card PIN, a PPPoE or mobile broadband password, a SIM card's PIN, or a MACsec
-//! key: the icon and the intro (with the WPS line while push-button pairing runs), a field per
-//! secret (a TLS method's key file password beside its card's PIN), Show characters, Remember (with
-//! a note when greyed, [`crate::remember`]), a status line for Caps Lock and the key's rule or the
-//! note that keys came too early, Connect, greyed until NetworkManager would take every field, and
-//! Cancel.
+//! password or smart card PIN, a PPPoE, DSL or mobile broadband password, a SIM card's PIN, or a
+//! MACsec key: the icon and the intro (with the WPS line while push-button pairing runs), a field
+//! per secret (a TLS method's key file password beside its card's PIN), Show characters, Remember
+//! (with a note when greyed, [`crate::remember`]), a status line for Caps Lock and the key's rule
+//! or the note that keys came too early, Connect, greyed until NetworkManager would take every
+//! field, and Cancel.
 
 use std::cell::Cell;
 
@@ -94,6 +94,7 @@ fn key_max(secret: Secret) -> usize {
         | Secret::Phase2KeyPassword
         | Secret::CardPin { .. }
         | Secret::DslPassword
+        | Secret::AdslPassword
         | Secret::MobilePassword => 1024,
     }
 }
@@ -154,6 +155,7 @@ fn paragraph(network: &str, identity: &str, secret: Secret, again: bool) -> Stri
         }
         (false, Secret::CardPin { .. }) => tr!("netagent-card-intro", network = network),
         (false, Secret::DslPassword) => tr!("netagent-dsl-intro", network = network),
+        (false, Secret::AdslPassword) => tr!("netagent-adsl-intro", network = network),
         (false, Secret::MobilePassword) => tr!("netagent-mobile-intro", network = network),
         (false, Secret::SimPin) => tr!("netagent-pin-intro", network = network),
         (false, Secret::MacsecCak) => tr!("netagent-macsec-intro", network = network),
@@ -174,7 +176,11 @@ fn label(secret: Secret) -> String {
     match secret {
         Secret::Psk | Secret::Sae => tr!("netagent-key"),
         Secret::Wep { .. } => tr!("netagent-wep-key"),
-        Secret::Leap | Secret::Password | Secret::DslPassword | Secret::MobilePassword => {
+        Secret::Leap
+        | Secret::Password
+        | Secret::DslPassword
+        | Secret::AdslPassword
+        | Secret::MobilePassword => {
             tr!("netagent-password")
         }
         Secret::KeyPassword | Secret::Phase2KeyPassword => tr!("netagent-key-password"),
@@ -668,6 +674,10 @@ mod tests {
         assert_eq!(
             intro("Dial", "", Secret::DslPassword, false),
             "The PPPoE connection 'Dial' needs your password."
+        );
+        assert_eq!(
+            intro("Dial", "", Secret::AdslPassword, false),
+            "The DSL connection 'Dial' needs your password."
         );
         assert_eq!(
             intro("Dial", "", Secret::MobilePassword, false),

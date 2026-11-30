@@ -2439,7 +2439,7 @@ fn a_save_of_a_type_this_agent_doesnt_keep_goes_to_the_next_agent() {
         return;
     };
     let mut d = owned(Some("1234"));
-    let kind = OwnedVariant::try_from(Variant::from("adsl")).unwrap();
+    let kind = OwnedVariant::try_from(Variant::from("infiniband")).unwrap();
     d.get_mut("connection").unwrap().insert("type".into(), kind);
     let save = call(&w.nm, &w.to, "SaveSecrets", (d, conn_path()));
     assert_eq!(reply(&save), error("Failed"));

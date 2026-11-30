@@ -1052,7 +1052,7 @@ impl Agent {
         let bound = keyring::binding(&settings, owned);
         let wired = matches!(
             settings.text("connection", "type"),
-            "802-3-ethernet" | "macsec" | "pppoe"
+            "802-3-ethernet" | "macsec" | "pppoe" | "adsl"
         );
         // The last name is one every theme has, as the balloon tries only one.
         let icon = match &asked {
