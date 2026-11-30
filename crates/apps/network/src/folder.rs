@@ -475,11 +475,12 @@ impl Folder {
         }
     }
 
-    /// Other Places' icons and the details pane's icons, each the `icon` it names at its size.
-    pub fn wear_icons(&mut self, mut icon: impl FnMut(&str, i32) -> Option<Canvas>) {
+    /// Other Places' icons at `pane_px` ([`taskpane::icon_px`] at the text size) and the
+    /// details pane's icons, each the `icon` it names at its size.
+    pub fn wear_icons(&mut self, pane_px: i32, mut icon: impl FnMut(&str, i32) -> Option<Canvas>) {
         if let Some(Body::Links(rows)) = self.pane.sections.get_mut(OTHER).map(|s| &mut s.body) {
             for (row, (name, _)) in rows.iter_mut().zip(OTHER_PLACES) {
-                row.icon = icon(name, 16);
+                row.icon = icon(name, pane_px);
             }
         }
         let big = reprisekit::controls::detailspane::ICON;
@@ -1683,6 +1684,47 @@ mod tests {
             }
         }
         let pins = reprisekit::crate_dir!().join("tests/pins/folder.txt");
+        reprisekit::pins::check_file(&pins, &got);
+    }
+
+    /// At 200% Classic's and Blue's Other Places wear icons as tall as their grown links, beside
+    /// rows that wear the 32 px art.
+    #[test]
+    fn at_200_percent_the_classic_and_blue_folders_pin_their_grown_icons() {
+        use reprisekit::interface::Interface;
+        reprisekit::pins::fonts();
+        let s = snapshot();
+        let mut got = Vec::new();
+        for i in [Interface::Classic, Interface::Blue] {
+            let mut ctx = ctx_sized((2 * CLIENT.0, 2 * CLIENT.1));
+            ctx.theme = reprisekit::interfaces::theme_for(i).with_text_size(200);
+            ctx.text = reprisekit::text::TextRenderer::load(&ctx.theme.fonts).into();
+            let mut f = Folder::new();
+            if let Body::Links(rows) = &mut f.pane.sections[OTHER].body {
+                rows[1].text = "Home".into();
+            }
+            let mut asked = Vec::new();
+            f.wear_icons(taskpane::icon_px(ctx.theme.text), |name, px| {
+                asked.push(px);
+                let mut c = Canvas::new(px as u32, px as u32);
+                let shade = 0x40 + 0x18 * asked.len().min(7) as u8;
+                c.fill_rect(c.bounds(), reprisekit::theme::Color::rgb(shade, 0x80, 0x40));
+                (name != PLACE_ICON).then_some(c)
+            });
+            assert_eq!(
+                asked[..OTHER_PLACES.len()],
+                [32; 4],
+                "Other Places' icons are 32 px"
+            );
+            f.icon_px = listview::icon_px(ctx.theme.text);
+            f.refresh(&s, None);
+            for d in [1, 2] {
+                let mut c = Canvas::with_scale(ctx.size.0 as u32, ctx.size.1 as u32, d);
+                ctx.at_scale(d, |ctx| f.draw(&mut c, ctx));
+                got.push((format!("{} @{d}", i.as_str()), reprisekit::pins::fnv(&c)));
+            }
+        }
+        let pins = reprisekit::crate_dir!().join("tests/pins/folder_200.txt");
         reprisekit::pins::check_file(&pins, &got);
     }
 

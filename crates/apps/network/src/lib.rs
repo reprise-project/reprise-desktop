@@ -49,6 +49,7 @@ use reprisekit::controls::hosted::Hosted;
 use reprisekit::controls::listview;
 use reprisekit::controls::msgbox;
 use reprisekit::controls::propsheet::{self, PropSheet};
+use reprisekit::controls::taskpane;
 use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
@@ -1474,17 +1475,17 @@ impl NetApp {
     }
 
     /// Hand the folder its icons on the first event with a [`Ctx`], which `Event::Wake` does not
-    /// carry, and before each draw: the crumbs' and the rows' follow the text size, all of them
-    /// the scale.
+    /// carry, and before each draw: the crumbs', the rows' and Other Places' follow the text
+    /// size, all of them the scale.
     fn read_icons(&mut self, ctx: &mut Ctx) {
         self.folder.shell.nav.follow(&[folder::PLACE_ICON], ctx);
         let at = (listview::icon_px(ctx.theme.text), ctx.icons.scale());
         if self.icons_at == at {
             return;
         }
-        if self.icons_at.1 != at.1 {
-            self.folder.wear_icons(|name, px| ctx.icons.get(name, px));
-        }
+        let pane_px = taskpane::icon_px(ctx.theme.text);
+        self.folder
+            .wear_icons(pane_px, |name, px| ctx.icons.get(name, px));
         self.icons_at = at;
         self.warn_icon = ctx.icons.get("dialog-warning", 32);
         self.folder.icon_px = at.0;
