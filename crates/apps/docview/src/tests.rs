@@ -227,9 +227,11 @@ fn a_renderer_out_of_cpu_time_is_started_again_for_the_same_picture() {
     let dir = tempfile::tempdir().unwrap();
     let mut both = opened_reply();
     both.extend(picture());
+    // RLIMIT_CORE 1 skips the core dump, as the renderer's PR_SET_DUMPABLE 0 does: a dump to a
+    // core_pattern pipe holds stdout open, past the page deadline under load.
     let program = scripted(
         &[&opened_reply(), &both],
-        "[ $n = 1 ] && kill -XCPU $$; exec sleep 30",
+        "[ $n = 1 ] && prlimit --core=1 --pid $$ && kill -XCPU $$; exec sleep 30",
         &dir,
     );
     let (w, rx) = worker_on(program, &dir);
