@@ -505,7 +505,7 @@ pub fn default_queue(server: &Server, user: &str) -> Result<Option<String>, Erro
 /// The largest file [`print_file`] sends; it is read whole into the request.
 pub const MAX_DOCUMENT: u64 = 256 << 20;
 
-/// Why a file was not sent to a printer, for the caller to word.
+/// Why a file was not sent to a printer, worded by [`refusal_text`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refused {
     Folder,
@@ -533,6 +533,35 @@ pub fn not_printable(meta: &std::fs::Metadata) -> Option<Refused> {
     } else {
         None
     }
+}
+
+/// Why the file at `path` did not print: one sentence naming it, the same in every program.
+pub fn refusal_text(why: &Refused, path: &std::path::Path) -> String {
+    let file = file_name(path);
+    match why {
+        Refused::Folder => tr!("print-refused-folder", file = file),
+        Refused::NotFile => tr!("print-refused-not-file", file = file),
+        Refused::TooBig => tr!(
+            "print-refused-too-big",
+            file = file,
+            mb = MAX_DOCUMENT >> 20
+        ),
+        Refused::Unreadable(why) => {
+            tr!("print-refused-unreadable", file = file, why = why.as_str())
+        }
+    }
+}
+
+/// The title of the box over `count` files that did not print: `first` when it is alone.
+pub fn failed_title(first: &std::path::Path, count: usize) -> String {
+    tr!("print-files-failed", count = count, file = file_name(first))
+}
+
+/// `path` as the print boxes name it: its file name.
+pub fn file_name(path: &std::path::Path) -> String {
+    path.file_name()
+        .map_or_else(|| path.to_string_lossy(), |n| n.to_string_lossy())
+        .into_owned()
 }
 
 /// The bytes of the regular file at `path`, at most [`MAX_DOCUMENT`] of them however it grows
@@ -641,6 +670,21 @@ pub fn lpoptions_text() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refusal_names_the_file_and_one_title_counts_several() {
+        let pipe = std::path::Path::new("/home/ann/i21/pipe");
+        assert_eq!(
+            refusal_text(&Refused::NotFile, pipe),
+            "pipe is not a regular file, and only files print."
+        );
+        assert_eq!(
+            refusal_text(&Refused::Folder, std::path::Path::new("/home/ann/sub")),
+            "sub is a folder, and only files print."
+        );
+        assert_eq!(failed_title(pipe, 1), "Could not print pipe");
+        assert_eq!(failed_title(pipe, 3), "Could not print 3 files");
+    }
 
     #[test]
     fn a_driverless_printer_that_cupsd_cannot_reach_is_named_unreachable() {

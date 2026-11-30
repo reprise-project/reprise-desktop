@@ -3,29 +3,22 @@
 //! among them is refused with a box and nothing is sent; a drag that leaves or is cancelled sends
 //! nothing.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
+use repriseapp::print::cups as print;
 use repriseapp::{Accept, Actions, App, Ctx, DragAction, DropKind, Dropped, Event, Reply};
-use reprisekit::tr;
 
+use crate::PrintersApp;
 use crate::worker::Cmd;
-use crate::{PrintersApp, cups};
 
 /// The box for the first of `paths` that is a folder, a FIFO or a device. A path that cannot be
 /// read goes on, for the print to name.
 fn refused(paths: &[PathBuf]) -> Option<(String, String)> {
     paths.iter().find_map(|p| {
         let meta = std::fs::metadata(p).ok()?;
-        let why = repriseapp::print::cups::not_printable(&meta)?;
-        let why = cups::refusal_text(&why, p);
-        Some((tr!("fail-print-file", file = file_name(p)), why))
+        let why = print::not_printable(&meta)?;
+        Some((print::failed_title(p, 1), print::refusal_text(&why, p)))
     })
-}
-
-fn file_name(path: &Path) -> String {
-    path.file_name()
-        .map_or_else(|| path.to_string_lossy(), |n| n.to_string_lossy())
-        .into_owned()
 }
 
 /// The drag answer over a printer row: a copy, `Ask` answered as one.

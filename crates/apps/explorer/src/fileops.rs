@@ -1764,7 +1764,7 @@ impl Explorer {
         }
     }
 
-    /// Prints the selected files on the default printer; one box tells what did not print.
+    /// Prints the selected files on the default printer; one warning box tells what did not print.
     pub(crate) fn print_selected(&mut self, ctx: &mut Ctx) -> Reply {
         let Some(items) = self.selected_local() else {
             return Reply::none();
@@ -1776,7 +1776,7 @@ impl Explorer {
                 Ok(()) => Reply::none(),
                 Err(failed) => {
                     let (title, text) = crate::print::failed_box(&failed);
-                    ex.message_over(None, &title, text, ctx)
+                    ex.warning_over(None, &title, text, ctx)
                 }
             })
         });

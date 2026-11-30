@@ -91,6 +91,17 @@ print-name-taken = Another printer is already called { $name }.
 print-network-printer = { $name } on { $host }
 # why is one of the print-* messages above.
 print-failed = The document was not printed. { $why }
+# The title of the box over files that did not print; file is the first one's name.
+print-files-failed =
+    { $count ->
+        [one] Could not print { $file }
+       *[other] Could not print { NUMBER($count, useGrouping: "false") } files
+    }
+print-refused-folder = { $file } is a folder, and only files print.
+print-refused-not-file = { $file } is not a regular file, and only files print.
+print-refused-too-big = { $file } is larger than { $mb } MB, more than Reprise sends to a printer.
+# why is the system's own message.
+print-refused-unreadable = { $file } could not be read: { $why }
 
 ## Open With's Browse...: the file dialog for a program
 browse-programs-title = Browse
