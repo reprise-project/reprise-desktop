@@ -1,9 +1,9 @@
-on Classic 7ac2b5ef501a3a9c
-on Blue 7db131013a07e0ee
-on Glass 49faed576ed3a4fb
-no radio Classic 8b27d158535a1850
-no radio Blue 53f90accda02f602
-no radio Glass b4a40286b90cffa3
-hardware kill Classic 49e12413dff652d8
-hardware kill Blue ed3395beeff5d5f6
-hardware kill Glass b473531483aa7129
+on Classic 1c9a837e2023e39c
+on Blue b24b7bac1b64c6ce
+on Glass c2e3ae10ecea53e5
+no radio Classic 13bda71eed2452fd
+no radio Blue ef1dc35a6af0ae5a
+no radio Glass d3418c7f83a832d6
+hardware kill Classic ce67b215c66c706d
+hardware kill Blue bb96d54c08621476
+hardware kill Glass 4e366bd3858e19ac

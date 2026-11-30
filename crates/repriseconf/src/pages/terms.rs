@@ -581,6 +581,7 @@ pub(super) fn ids(p: Page) -> &'static [(&'static str, &'static str)] {
                 "pages-system-allow-remote-connections-to-this-computer",
             ),
             ("port", "pages-system-port"),
+            ("rd_password_accounts", "pages-system-user-accounts"),
             ("print", "pages-system-certificate"),
             ("fingerprint", "pages-system-sha-256-fingerprint"),
             ("regenerate", "pages-system-new-certificate"),

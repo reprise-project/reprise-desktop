@@ -204,10 +204,14 @@ fn a_side_list_never_fires_the_pages_access_keys() {
             "{page:?}: {letter} stays on the list"
         );
         a.key(
-            key_input(u32::from(b'a'), alt, Some("a")),
+            key_input(u32::from(b'd'), alt, Some("d")),
             &ctx.forms().controls(),
         );
-        assert_eq!(holders(&a), PAGE, "{page:?}: Alt+A takes it to the page");
+        assert_eq!(
+            holders(&a),
+            PAGE,
+            "{page:?}: Alt+D for Add takes it to the page"
+        );
     }
 }
 
@@ -509,4 +513,30 @@ fn an_access_key_after_a_page_list_click_gives_its_field_the_arrows() {
     plain_key(&mut a, &ctx, keysym::UP);
     assert_eq!(registry::open(&a.sheet), Page::ScreenCapture);
     assert_eq!(a.want.screenshot_delay, 1, "Up steps the delay");
+}
+
+#[test]
+fn alt_a_applies_a_change_on_the_glass_appearance_page() {
+    let dir = tmp("alt-a-glass");
+    let path = dir.join("config.toml");
+    std::fs::write(&path, "[appearance]\ninterface = \"glass\"\n").unwrap();
+    let mut a = SettingsApp::open(path.clone(), "us".into());
+    let mut ctx = test_ctx();
+    ctx.theme = reprisekit::interfaces::theme_for(Interface::Glass);
+    a.open_page(Page::Appearance, None);
+    a.event(MAIN, Event::Resized, &mut ctx);
+    let alt = |a: &mut SettingsApp, ch: &str| {
+        let mods = Mods {
+            alt: true,
+            ..Mods::default()
+        };
+        let k = key_input(u32::from(ch.as_bytes()[0]), mods, Some(ch));
+        a.key(k, &ctx.forms().controls());
+    };
+    alt(&mut a, "r");
+    assert!(a.dirty(), "Alt+R unticks Show reflections");
+    alt(&mut a, "a");
+    assert!(!a.dirty(), "Alt+A applies it");
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("streaks = false"), "{text}");
 }

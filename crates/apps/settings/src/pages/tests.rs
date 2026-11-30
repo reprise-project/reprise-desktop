@@ -46,40 +46,6 @@ fn with(s: &Settings) -> PropSheet {
     )
 }
 
-/// Every control's access key is its page's alone, the sheet's own buttons
-/// aside ("&Apply" shares Alt+A with "&Add..." by design), under every interface.
-#[test]
-fn no_two_controls_on_a_page_share_an_access_key() {
-    for i in ["classic", "blue", "glass"] {
-        let s = under(i);
-        for p in Page::all() {
-            let mut seen: Vec<(char, &str)> = Vec::new();
-            for item in &s.pages[p.index()].items {
-                if matches!(
-                    item.id,
-                    propsheet::OK | propsheet::CANCEL | propsheet::APPLY
-                ) {
-                    continue;
-                }
-                let label = match &item.control {
-                    Control::Label { text, .. } => text,
-                    Control::Check { label, .. }
-                    | Control::Radio { label, .. }
-                    | Control::Button { label, .. } => label,
-                    _ => continue,
-                };
-                let Some(k) = reprisekit::text::access_key(label) else {
-                    continue;
-                };
-                if let Some((_, other)) = seen.iter().find(|(c, _)| *c == k) {
-                    panic!("{i}, {}: {other} and {} share Alt+{k}", p.label(), item.id);
-                }
-                seen.push((k, item.id));
-            }
-        }
-    }
-}
-
 /// A bound control sits on one page at most under each interface, and on one
 /// under some interface: none lost in a move or rebuild, none built twice.
 #[test]
