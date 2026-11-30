@@ -131,7 +131,14 @@ gpu-no-data = No usage data
 sensors-none = None
 kind-ethernet = Ethernet
 kind-wifi = Wi-Fi
+kind-bridge = Bridge
+kind-tunnel = Tunnel
 kind-other = Network
+net-unavailable = Unavailable
+tile-send = Send: { $rate }
+tile-receive = Receive: { $rate }
+# A device row as a screen reader describes it: its model, then its reading.
+tile-description = { $detail }, { $figure }
 gpu-named = { $driver } GPU
 cpu-fallback = CPU
 

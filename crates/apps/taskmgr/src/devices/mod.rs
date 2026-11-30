@@ -43,9 +43,11 @@ pub struct DiskReading {
 #[derive(Clone, Debug, PartialEq)]
 pub struct NetReading {
     pub adapter: net::Adapter,
+    /// None while it is down, and on the first sample.
     pub rate: Option<Rate>,
     /// Bytes since the interface came up.
     pub total: Counters,
+    pub up: bool,
 }
 
 /// Where a GPU's usage comes from.
@@ -230,16 +232,22 @@ impl Sampler {
             .net_meter
             .sample_each(now, &counters)
             .unwrap_or_default();
-        (self.nets.iter())
+        let mut out: Vec<NetReading> = (self.nets.iter())
             .filter_map(|a| {
                 let total = counters.iter().find(|(n, _)| *n == a.name)?.1;
+                let up = net::up(&self.root, &a.name);
                 Some(NetReading {
                     adapter: a.clone(),
-                    rate: rates.iter().find(|(n, _)| *n == a.name).map(|(_, r)| *r),
+                    rate: (rates.iter())
+                        .find(|(n, _)| *n == a.name && up)
+                        .map(|(_, r)| *r),
                     total,
+                    up,
                 })
             })
-            .collect()
+            .collect();
+        out.sort_by_key(|n| !n.up);
+        out
     }
 
     fn gpu(&self, c: &gpu::Card, sensors: &[hwmon::Chip]) -> GpuReading {

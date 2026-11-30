@@ -1297,6 +1297,7 @@ pub fn render_glass_dialogs(n: i32) -> Canvas {
                 icon: None,
                 title,
                 tag: "",
+                detail: "",
                 caption,
                 greyed: i == 2,
             };

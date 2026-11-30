@@ -12,7 +12,7 @@ use reprisekit::classic::widgets::LINE_H;
 use reprisekit::controls::form::Item;
 use reprisekit::controls::listview::{self, Column, Group};
 use reprisekit::controls::perfgraph::{self, History};
-use reprisekit::controls::tilelist::{self, TILE_H, Tile, TileList};
+use reprisekit::controls::tilelist::{self, Tile, TileList};
 use reprisekit::look::Paint;
 use reprisekit::pointer::Click;
 use reprisekit::raster::{Canvas, Rect};
@@ -25,11 +25,16 @@ use crate::sample::Snapshot;
 use crate::{HISTORY, TaskMgr, grouped};
 
 /// The device list's width at most, and at least while the window is narrow.
-pub const LIST_W: i32 = 190;
-const LIST_MIN_W: i32 = 140;
+pub const LIST_W: i32 = 250;
+const LIST_MIN_W: i32 = 180;
+/// A device row's height at 100% text: its sparkline, or its three lines of text.
+const ROW_H: i32 = 58;
 /// A row's sparkline, in the tile's icon slot.
-const SPARK: (i32, i32) = (40, 32);
+const SPARK: (i32, i32) = (64, 46);
 const PAD: i32 = 7;
+/// The heading's line to the first group box: room for the box's caption, which stands 5 px
+/// above its top edge, and a gap.
+const HEADING_GAP: i32 = 12;
 /// A group box's insets round what it holds: the title band above, the edge elsewhere.
 const GROUP_TOP: i32 = 16;
 const GROUP_EDGE: i32 = 8;
@@ -82,12 +87,15 @@ impl Key {
     }
 }
 
-/// A row of the device list.
+/// A row of the device list: its title, the model under it, and its reading.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Device {
     pub key: Key,
     pub title: String,
+    pub detail: String,
     pub figure: String,
+    /// An adapter that is down.
+    pub greyed: bool,
 }
 
 /// A device's histories past the CPU's and memory's, which [`TaskMgr`] keeps for the status bar.
@@ -125,7 +133,7 @@ impl Perf {
         ]);
         sensors.view.frame = true;
         let mut p = Perf {
-            list: TileList::new(TILE_H),
+            list: TileList::new(ROW_H),
             devices: Vec::new(),
             hist: HashMap::new(),
             sensors,
@@ -296,25 +304,32 @@ pub fn devices(s: &Snapshot) -> Vec<Device> {
     out.push(Device {
         key: Key::Cpu,
         title: tr!("device-cpu"),
+        detail: d.cpu_name.clone(),
         figure: match d.cpu_temp {
             Some(t) if !cpu.is_empty() => format!("{cpu}  {}", celsius(t)),
             _ => cpu,
         },
+        greyed: false,
     });
     let m = &s.mem;
+    let (detail, figure) = if m.total == 0 {
+        Default::default()
+    } else {
+        (
+            tr!("installed", size = bytes_text(m.total * 1024)),
+            format!(
+                "{} ({})",
+                bytes_text(m.used() * 1024),
+                pct(m.used() as f64 / m.total as f64)
+            ),
+        )
+    };
     out.push(Device {
         key: Key::Memory,
         title: tr!("device-memory"),
-        figure: if m.total == 0 {
-            String::new()
-        } else {
-            format!(
-                "{}/{} ({})",
-                bytes_text(m.used() * 1024),
-                bytes_text(m.total * 1024),
-                pct(m.used() as f64 / m.total as f64)
-            )
-        },
+        detail,
+        figure,
+        greyed: false,
     });
     for (i, r) in d.disks.iter().enumerate() {
         out.push(Device {
@@ -324,10 +339,20 @@ pub fn devices(s: &Snapshot) -> Vec<Device> {
                 index = i.to_string(),
                 name = r.disk.name.as_str()
             ),
+            detail: r.disk.model.clone(),
             figure: r.rates.map_or_else(String::new, |x| pct(x.active)),
+            greyed: false,
         });
     }
     for n in &d.nets {
+        let (detail, figure) = match n.rate {
+            _ if !n.up => (String::new(), tr!("net-unavailable")),
+            Some(r) => (
+                tr!("tile-send", rate = netspeed::format(r.up)),
+                tr!("tile-receive", rate = netspeed::format(r.down)),
+            ),
+            None => Default::default(),
+        };
         out.push(Device {
             key: Key::Net(n.adapter.name.clone()),
             title: tr!(
@@ -335,7 +360,9 @@ pub fn devices(s: &Snapshot) -> Vec<Device> {
                 kind = n.adapter.kind.label(),
                 name = n.adapter.name.as_str()
             ),
-            figure: n.rate.map_or_else(String::new, netspeed::line),
+            detail,
+            figure,
+            greyed: !n.up,
         });
     }
     for (i, g) in d.gpus.iter().enumerate() {
@@ -350,13 +377,17 @@ pub fn devices(s: &Snapshot) -> Vec<Device> {
         out.push(Device {
             key: Key::Gpu(g.card.card.clone()),
             title: tr!("device-gpu", index = i.to_string()),
+            detail: g.card.name.clone(),
             figure,
+            greyed: false,
         });
     }
     out.push(Device {
         key: Key::Sensors,
         title: tr!("device-sensors"),
+        detail: String::new(),
         figure: hottest_of(&d.sensors).map_or_else(|| tr!("sensors-none"), celsius),
+        greyed: false,
     });
     out
 }
@@ -610,7 +641,7 @@ pub fn layout(inner: Rect, pane: Pane, u: TextUnits) -> Layout {
     let sp = spec(pane);
     let line_h = u.len(LINE_H);
     let heading = Rect::new(r.x, r.y, r.width, line_h);
-    let top = heading.bottom() + 4;
+    let top = heading.bottom() + u.len(HEADING_GAP);
     let (figures, fig_y) = if sp.figures.is_empty() {
         (Vec::new(), r.bottom())
     } else {
@@ -1007,8 +1038,9 @@ pub fn draw(t: &TaskMgr, c: &mut Canvas, ctx: &Ctx, lay: &Layout, p: &Paint) {
             icon: Some(&art),
             title: &d.title,
             tag: "",
+            detail: &d.detail,
             caption: &d.figure,
-            greyed: false,
+            greyed: d.greyed,
         };
         tilelist::draw_tile(c, &ctx.text, p, r, &tile, sel, px, tl.text);
     });
@@ -1049,8 +1081,17 @@ pub fn access(
         &t.perf.list,
         &tl,
         |i| {
-            (t.perf.devices.get(i))
-                .map_or_else(Default::default, |d| (d.title.clone(), d.figure.clone()))
+            (t.perf.devices.get(i)).map_or_else(Default::default, |d| {
+                let about = match d.detail.as_str() {
+                    "" => d.figure.clone(),
+                    detail => tr!(
+                        "tile-description",
+                        detail = detail,
+                        figure = d.figure.as_str()
+                    ),
+                };
+                (d.title.clone(), about)
+            })
         },
         tree,
         ROOT,

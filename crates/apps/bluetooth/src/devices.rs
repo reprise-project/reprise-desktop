@@ -516,6 +516,7 @@ impl Devices {
                     icon: Some(&icon),
                     title: &d.alias,
                     tag: "",
+                    detail: "",
                     caption: &caption,
                     greyed: false,
                 };
