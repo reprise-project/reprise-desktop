@@ -1,4 +1,5 @@
-use super::call::{Failure, call_auth, clean, proxy, proxy_on};
+use super::act::{Write, once_more, read_versioned, update_at};
+use super::call::{Failure, proxy_on};
 use super::snapshot::{get_all, saved};
 use super::*;
 use crate::rules::{AGENT_OWNED, NOT_REQUIRED, NOT_SAVED};
@@ -381,7 +382,7 @@ async fn radio_of(conn: &Connection, device: &str) -> Radio {
 /// the profile of this user's alone kept moved to the agent, which `keyring` allows (the agent
 /// runs and the keyring is unlocked). Remember off on a profile not this user's alone is refused
 /// ([`forgets`]), and so is an empty secret the profile would keep itself, as the agent no longer
-/// asks for it.
+/// asks for it. The write is at the profile's `VersionId`, read again once when it changed.
 pub(super) async fn rekey(
     conn: &Connection,
     conn_path: &str,
@@ -390,9 +391,18 @@ pub(super) async fn rekey(
     unsaved: bool,
     keyring: bool,
 ) -> Result<(String, bool, bool), Failure> {
-    let p = proxy(conn, conn_path, CONNECTION_IFACE).await?;
-    let reply = p.call_method("GetSettings", &()).await.map_err(clean)?;
-    let current: HashMap<String, Props> = reply.body().deserialize().map_err(clean)?;
+    once_more(|| rekey_once(conn, conn_path, key, offered, unsaved, keyring)).await
+}
+
+async fn rekey_once(
+    conn: &Connection,
+    conn_path: &str,
+    key: &Key,
+    offered: &'static str,
+    unsaved: bool,
+    keyring: bool,
+) -> Result<(String, bool, bool), Write> {
+    let (version, current) = read_versioned(conn, conn_path).await?;
     let uuid = uuid_of(&current);
     let held = agent_held(&current, key);
     let mine = match login_name(conn).await {
@@ -407,7 +417,7 @@ pub(super) async fn rekey(
     )
     .ok_or_else(|| Failure::from(reprisekit::tr!("nm-remember-shared")))?;
     if !held && !unsaved && key.has_secret() && key.secret_slot().2.is_empty() {
-        return Err(reprisekit::tr!("nm-settings-changed").into());
+        return Err(Failure::from(reprisekit::tr!("nm-settings-changed")).into());
     }
     if held && !unsaved && !matches!(key, Key::Enterprise(_)) {
         return Ok((uuid, true, false));
@@ -415,9 +425,8 @@ pub(super) async fn rekey(
     let moved = keyring && mine && !held && key.has_secret();
     log::info!("a retyped key moves into the keyring: {moved}");
     let settings = rekeyed(current, key, offered, unsaved, moved);
-    call_auth::<_, ()>(&p, "Update", &(settings,))
-        .await
-        .map(|_| (uuid, held || unsaved, moved))
+    update_at(conn, conn_path, settings, version).await?;
+    Ok((uuid, held || unsaved, moved))
 }
 
 /// Whether a retyped key's Remember off (`unsaved`) makes its `secret` NOT_SAVED, where one isn't

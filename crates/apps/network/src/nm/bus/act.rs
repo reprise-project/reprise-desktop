@@ -785,20 +785,24 @@ async fn kept_by_agent(uuid: &str, setting: &str, key: &str, since: u64) -> bool
 }
 
 /// Puts `value` back into the profile at `path` at flags 0, for a secret written AGENT_OWNED
-/// that the agent did not keep, so it isn't left with no copy but NetworkManager's memory. Tried
-/// twice, as the write before it just went through.
+/// that the agent did not keep, so it isn't left with no copy but NetworkManager's memory. Written
+/// at the profile's `VersionId` ([`update_at`]) and tried twice, as the write before it just went
+/// through.
 async fn into_keyfile(
     conn: &Connection,
     path: &str,
     (setting, key, value): (&str, &str, &str),
 ) -> Result<(), Failure> {
     log::warn!("{setting}/{key} isn't in the keyring; it goes back to the profile");
-    let write = || async {
-        let mut fresh = owned_to_values(settings_of(conn, path).await?);
-        let group = fresh.entry(setting.into()).or_default();
-        group.insert(key.into(), Variant::from(value.to_string()));
-        group.insert(format!("{key}-flags"), Variant::from(0u32));
-        update(conn, path, fresh).await
+    let write = || {
+        once_more(|| async {
+            let (version, current) = read_versioned(conn, path).await?;
+            let mut fresh = owned_to_values(current);
+            let group = fresh.entry(setting.into()).or_default();
+            group.insert(key.into(), Variant::from(value.to_string()));
+            group.insert(format!("{key}-flags"), Variant::from(0u32));
+            update_at(conn, path, fresh, version).await
+        })
     };
     if let Err(e) = write().await {
         log::info!("{setting}/{key} of {path} isn't back in the profile ({e:?}); again");
