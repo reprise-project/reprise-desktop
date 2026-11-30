@@ -727,6 +727,28 @@ pub fn draw_cell_at(
     }
 }
 
+/// What of an icon a press or a marquee band takes it by: its icon down to its label, and its
+/// label's box, in logical px, for `at`, its cell rect in a grid of `cell`, and `name` drawn with
+/// `px` text at text size `u`.
+pub fn hit_rects(
+    text: &TextRenderer,
+    name: &str,
+    px: u32,
+    cell: Cell,
+    u: TextUnits,
+    at: Rect,
+) -> [Rect; 2] {
+    let ix = (cell.w - cell.icon + 1) / 2;
+    let icon = Rect::new(
+        at.x + ix,
+        at.y + ICON_TOP,
+        cell.icon,
+        cell.label_top() - ICON_TOP,
+    );
+    let l = label_layout(text, name, px, 1, cell, u).rect;
+    [icon, Rect::new(at.x + l.x, at.y + l.y, l.width, l.height)]
+}
+
 /// Black under a light label, white under a dark one.
 fn label_shadow(ink: Color) -> Color {
     let (black, white) = (Color::rgb(0, 0, 0), Color::rgb(0xFF, 0xFF, 0xFF));
@@ -1001,6 +1023,37 @@ mod tests {
         let cells = layout_free(square, area, &["a", "b", "c"], &pos, &HashSet::new());
         assert_eq!(cells[1], cell_rect(Cell::square(CELL), area, 0, 0));
         assert_eq!(cells[2], cell_rect(Cell::square(CELL), area, 0, 2));
+    }
+
+    #[test]
+    fn a_band_takes_an_icon_by_its_icon_and_label_not_its_cell() {
+        let t = text();
+        let u = TextUnits::default();
+        let grid = Cell::grown(u);
+        let at = Rect::new(0, 150, grid.w, grid.h);
+        let [icon, label] = hit_rects(&t, "Recycle Bin", 11, grid, u, at);
+        assert_eq!(
+            icon,
+            Rect::new(22, 152, ICON_PX, grid.label_top() - ICON_TOP)
+        );
+        assert_eq!(label.y, at.y + grid.label_top());
+        assert!(label.right() <= at.right() && label.bottom() < at.bottom());
+        let hits = |band: Rect| [icon, label].iter().any(|r| !r.intersect(&band).is_empty());
+        let below = Rect::new(5, label.bottom(), 95, at.bottom() + 100 - label.bottom());
+        assert!(
+            !below.intersect(&at).is_empty(),
+            "the band crosses the cell"
+        );
+        assert!(!hits(below), "but neither the icon nor the label");
+        assert!(
+            hits(Rect::new(5, label.bottom() - 1, 95, 100)),
+            "a band on the label"
+        );
+        assert!(hits(Rect::new(30, 100, 4, 53)), "a band on the icon");
+        assert!(
+            !hits(Rect::new(0, 150, 10, 30)),
+            "a band in the cell's corner"
+        );
     }
 
     #[test]

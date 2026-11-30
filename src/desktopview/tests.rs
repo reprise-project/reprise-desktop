@@ -1334,6 +1334,50 @@ fn a_drag_carries_the_grabbed_icon_first_then_its_set() {
 }
 
 #[test]
+fn a_band_below_an_icons_label_leaves_it_and_selects_the_icons_it_crosses() {
+    let (mut h, _) = desktop_in("desktop-band", &["diary.txt", "fresh.txt", "later.txt"]);
+    let (first, second) = (icon(&h, "diary.txt"), icon(&h, "fresh.txt"));
+    let (cells, u, px) = (
+        h.state.desktop.as_ref().unwrap().cells.clone(),
+        h.state.config.theme.text,
+        h.state.config.theme.fonts.size_px,
+    );
+    let label = h.state.desktop.as_ref().unwrap().entries[first]
+        .label
+        .clone();
+    let [_, under] = desktop::hit_rects(
+        h.state.text.for_output(1),
+        &label,
+        px,
+        h.state.desktop_grid(),
+        u,
+        cells[first],
+    );
+    let top = under.bottom() + 1;
+    assert!(
+        top < cells[first].bottom(),
+        "room below the label in its cell"
+    );
+    let x = cells[second].x + 40;
+    let mid = |r: Rect| (f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
+    let on_label = mid(under);
+    assert_eq!(h.state.desktop_hit(on_label.0, on_label.1), Some(first));
+    let hit = h.state.desktop_hit(f64::from(x), f64::from(top));
+    assert_eq!(hit, None, "under the label is bare desktop to a press too");
+    h.state
+        .desktop_press(hit, (x, top), 0, reprisekit::selection::Mods::default());
+    let to = cells[second].bottom() + 2;
+    h.state.drag_marquee(f64::from(x - 10), f64::from(to));
+    let set = &h.state.desktop.as_ref().unwrap().selection.set;
+    assert!(
+        !set.contains(&first),
+        "the band misses diary's icon and label"
+    );
+    assert!(set.contains(&second), "it crosses fresh");
+    h.state.end_marquee();
+}
+
+#[test]
 fn a_marquee_asks_for_frames_only_on_the_outputs_its_band_covers_or_covered() {
     for look in ["classic", "glass"] {
         let text = format!("[appearance]\ninterface = \"{look}\"\n");
