@@ -178,6 +178,25 @@ pub struct SavedProfile {
     pub remembered: bool,
     /// This user's alone ([`crate::rules::owned_by`]), so whether its key is kept may change.
     pub mine: bool,
+    pub agent_login: AgentLogin,
+}
+
+/// The 802.1X secrets a profile's flags leave to a secret agent ([`agent_flags`]), which the
+/// agent asks for as it connects.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AgentLogin {
+    pub password: bool,
+    pub key_password: bool,
+}
+
+impl AgentLogin {
+    pub fn of(dot1x: &Props) -> AgentLogin {
+        let held = |key: LoginSecret| agent_flags(uint(dot1x, key.flags_key())) != 0;
+        AgentLogin {
+            password: held(LoginSecret::Password),
+            key_password: held(LoginSecret::KeyPassword),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -1009,6 +1028,7 @@ pub fn known_on(
             key_mgmt: security.map(|s| text(s, "key-mgmt")).unwrap_or_default(),
             remembered: security
                 .is_none_or(|s| uint(s, "psk-flags") & crate::rules::NOT_SAVED == 0),
+            agent_login: s.get("802-1x").map(AgentLogin::of).unwrap_or_default(),
             id: connection.map(|c| text(c, "id")).unwrap_or_default(),
             shared: shared(s),
             mine: me.is_some_and(|me| owned(s, me)),
@@ -1805,6 +1825,7 @@ mod tests {
                             key_mgmt: "wpa-psk".into(),
                             remembered: true,
                             mine: false,
+                            agent_login: AgentLogin::default(),
                         }]
                     }
                 ),
@@ -1821,6 +1842,7 @@ mod tests {
                             key_mgmt: "wpa-psk".into(),
                             remembered: true,
                             mine: false,
+                            agent_login: AgentLogin::default(),
                         }]
                     }
                 ),
@@ -1870,6 +1892,37 @@ mod tests {
             ("psk-flags", Variant::from(2u32)),
         ]);
         assert!(!agent_key(&eap), "an 802.1X password is not a Wi-Fi key");
+    }
+
+    #[test]
+    fn a_login_names_each_secret_its_flags_leave_to_the_agent() {
+        let of = |entries: Vec<(&str, u32)>| {
+            let entries = entries.into_iter().map(|(k, f)| (k, Variant::from(f)));
+            AgentLogin::of(&props(entries.collect()))
+        };
+        assert_eq!(
+            of(vec![
+                ("password-flags", 1),
+                ("private-key-password-flags", 0)
+            ]),
+            AgentLogin {
+                password: true,
+                key_password: false
+            }
+        );
+        assert_eq!(
+            of(vec![("private-key-password-flags", 2)]),
+            AgentLogin {
+                password: false,
+                key_password: true
+            },
+            "asked at each connect"
+        );
+        assert_eq!(
+            of(vec![("password-flags", 4)]),
+            AgentLogin::default(),
+            "not required"
+        );
     }
 
     #[test]
