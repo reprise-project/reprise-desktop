@@ -30,6 +30,9 @@ pub struct Fields {
     pub goal: Goal,
     pub rows: Vec<Row>,
     pub icon: Option<Canvas>,
+    /// A critical battery ends the programs whatever the answer: Cancel is greyed and the text
+    /// says so.
+    pub critical: bool,
 }
 
 impl Fields {
@@ -46,6 +49,13 @@ impl Fields {
             Goal::LogOff => tr!("endsession-intro-log-off"),
             Goal::TurnOff => tr!("endsession-intro-turn-off"),
             Goal::Restart => tr!("endsession-intro-restart"),
+        }
+    }
+
+    fn outro(&self) -> String {
+        match self.critical {
+            true => tr!("endsession-outro-critical"),
+            false => tr!("endsession-outro"),
         }
     }
 }
@@ -93,7 +103,7 @@ fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Plan {
     let intro_end = TEXT_Y + intro.len() as i32 * LINE_H;
     let list_y = intro_end.max(ICON_XY.1 + ICON) + GAP;
     let outro_y = list_y + LIST_H + GAP;
-    let outro = crate::text::wrap(text, &tr!("endsession-outro"), u.len(W - 2 * MARGIN), px);
+    let outro = crate::text::wrap(text, &f.outro(), u.len(W - 2 * MARGIN), px);
     let button_y = outro_y + outro.len() as i32 * LINE_H + BUTTON_GAP_Y;
     Plan {
         intro,
@@ -104,7 +114,7 @@ fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Plan {
     }
 }
 
-/// The client size the prompt needs. It depends on the goal alone, so
+/// The client size the prompt needs. It depends on the goal and `critical` alone, so
 /// refilling the list never moves the frame.
 pub fn client(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> (i32, i32) {
     (W, plan(f, text, px, u).button_y + BUTTON_H + MARGIN)
@@ -163,18 +173,26 @@ pub fn form(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
         Rect::new(end_x, p.button_y, BUTTON_W, BUTTON_H),
         &tr!("endsession-end-now"),
         true,
-        false,
+        f.critical,
     ));
     items.push(Item::button(
         CANCEL,
         Rect::new(cancel_x, p.button_y, BUTTON_W, BUTTON_H),
         &tr!("cancel"),
-        true,
-        true,
+        !f.critical,
+        !f.critical,
     ));
     let mut form = Form::new(items);
-    form.focus_id(CANCEL);
+    form.focus_id(if f.critical { END_NOW } else { CANCEL });
     form
+}
+
+/// Whether `form` was built for a critical battery ([`Fields::critical`]).
+pub fn critical(form: &Form) -> bool {
+    matches!(
+        form.item(CANCEL).map(|i| &i.control),
+        Some(Control::Button { enabled: false, .. })
+    )
 }
 
 pub fn set_rows(form: &mut Form, rows: &[Row]) -> bool {
@@ -229,6 +247,7 @@ mod tests {
                 row("Text Editor", "There are unsaved documents"),
             ],
             icon: None,
+            critical: false,
         }
     }
 
@@ -252,6 +271,25 @@ mod tests {
         assert_eq!(choice(&Event::Default), Some(Choice::Cancel));
         assert_eq!(choice(&Event::Cancel), Some(Choice::Cancel));
         assert_eq!(choice(&Event::Redraw), None);
+    }
+
+    #[test]
+    fn a_critical_prompt_greys_cancel_and_says_the_programs_end() {
+        let (text, px) = rend();
+        let f = Fields {
+            critical: true,
+            ..fields()
+        };
+        assert!(f.outro().contains("critically low"));
+        let form = form(&f, &text, px, TextUnits::ONE);
+        assert!(critical(&form));
+        assert_eq!(
+            form.default_button().map(|i| form.items[i].id),
+            Some(END_NOW)
+        );
+        assert_eq!(form.focus().map(|i| form.items[i].id), Some(END_NOW));
+        let calm = super::form(&fields(), &text, px, TextUnits::ONE);
+        assert!(!critical(&calm), "Cancel stays for any other end");
     }
 
     #[test]

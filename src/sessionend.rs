@@ -1,7 +1,10 @@
 //! Ending the session: Log Off, Turn Off and Restart close programs first so nothing unsaved is lost without a word.
-//! `begin` asks every window to close, then the session ends once no window, inhibitor or recording holds it; after `PROMPT_AFTER`
-//! the session-end prompt lists what is left. A program holding off log off through the Inhibit portal isn't asked until it lets go:
-//! closing its window could stop the work it holds for, as closing a copy's progress dialog cancels the copy. A critical battery kills the remainder after `PROMPT_AFTER` without a prompt.
+//! An end asks the programs before it closes anything, then asks every window to close, then goes on; [`machine`] holds
+//! the stages and what each event does there. The poll thread reports the holders: logind's block inhibitors and the
+//! portal's Logout holds, after `SessionEnd.Query(true)` moved its Inhibit monitors to query-end and their answers came
+//! (1 s at most). It moves them back to running on every way out, and the portal does too once the poll's bus name leaves.
+//! A program holding off log off while its windows close isn't asked until it lets go:
+//! closing its window could stop the work it holds for, as closing a copy's progress dialog cancels the copy.
 //! Turn Off and Restart ask logind first (a Restart Into for its target too), and a refusal before or after the programs close shows a message box;
 //! one that needs a password runs before the fade, so polkit's prompt shows over the desktop.
 //! Stand By and Hibernate close nothing; a refusal shows the same message box.
@@ -33,7 +36,11 @@ use crate::lockview::Origin;
 use crate::restartinto::{Aimed, BootTarget, Kind};
 use crate::window::WindowId;
 
-const PROMPT_AFTER: Duration = Duration::from_secs(5);
+mod machine;
+
+use machine::{Effect, Event, Stage};
+
+/// How often the poll reports, so also how long two clear reports in a row take to settle the asking.
 const POLL: Duration = Duration::from_millis(500);
 const CALL_TIMEOUT: Duration = Duration::from_secs(2);
 /// How long a logind power call may take, its password prompts included: logind may ask two in
@@ -74,59 +81,15 @@ pub struct Ending {
     aim: Aim,
     updates: Updates,
     holders: Option<Vec<Holder>>,
+    /// The holds End Now overrode in the asking: they no longer hold the end.
+    overridden: Vec<Holder>,
     stop: Option<async_channel::Sender<()>>,
-    /// The poll moves the portal's monitors to query-end ([`asks_portal`]).
-    asked_portal: bool,
     timer: Option<RegistrationToken>,
     reports: Option<RegistrationToken>,
-    mode: Mode,
+    stage: Stage,
     password: Password,
-    /// The windows open when the end began that are not asked to close yet ([`ask_windows`]).
+    /// The windows open when the closing began that are not asked to close yet ([`ask_windows`]).
     unasked: Vec<WindowId>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Mode {
-    Waiting,
-    Prompted,
-    Critical,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Step {
-    Wait,
-    Prompt,
-    Force,
-}
-
-impl Mode {
-    fn new(critical: bool) -> Mode {
-        if critical {
-            Mode::Critical
-        } else {
-            Mode::Waiting
-        }
-    }
-
-    fn waited(self) -> (Mode, Step) {
-        match self {
-            Mode::Critical => (Mode::Critical, Step::Force),
-            Mode::Waiting | Mode::Prompted => (Mode::Prompted, Step::Prompt),
-        }
-    }
-
-    /// Another end was asked for while this one is under way. A critical
-    /// one takes over, forcing at once if the wait is already over; any
-    /// other shows the prompt, unless a critical end is under way, which
-    /// it leaves alone.
-    fn again(self, critical: bool) -> (Mode, Step) {
-        match (self, critical) {
-            (Mode::Critical, _) => (Mode::Critical, Step::Wait),
-            (Mode::Waiting, true) => (Mode::Critical, Step::Wait),
-            (Mode::Prompted, true) => (Mode::Critical, Step::Force),
-            (_, false) => (Mode::Prompted, Step::Prompt),
-        }
-    }
 }
 
 pub fn begin(state: &mut State, goal: Goal, cmd: Option<String>, origin: Origin) {
@@ -385,8 +348,7 @@ fn start(
     password: Password,
 ) {
     if let Some(e) = state.ending.as_mut() {
-        let (mode, step) = e.mode.again(critical);
-        if e.mode != Mode::Critical {
+        if !e.stage.critical() {
             log::info!("session end: now {goal:?}");
             e.goal = goal;
             e.cmd = cmd;
@@ -394,8 +356,7 @@ fn start(
             e.updates = updates;
             e.password = e.password.or(password);
         }
-        e.mode = mode;
-        run_step(state, step);
+        feed(state, Event::Start { critical });
         return;
     }
     log::info!(
@@ -404,10 +365,9 @@ fn start(
     );
     state.session.kept = false;
     state.powering.went_on = false;
-    crate::session::end(state);
-    state.session.kept = true;
     if state.locked_for(origin) {
         log::info!("session end: locked, nobody to ask");
+        keep_session(state);
         go_on(state, goal, cmd, aim, updates, false, password, critical);
         return;
     }
@@ -415,31 +375,131 @@ fn start(
     let reports = state
         .handle
         .insert_source(rx, |event, _, state| {
-            if let channel::Event::Msg(h) = event
-                && let Some(e) = state.ending.as_mut()
-            {
-                e.holders = Some(h);
-                ask_windows(state);
+            if let channel::Event::Msg(h) = event {
+                hear(state, h);
             }
         })
         .map_err(|e| log::warn!("session end: no report channel: {}", e.error))
         .ok();
     let ask_portal = asks_portal(&state.env, goal, crate::spawn::another_session_runs_reprise);
-    let stop = spawn_poll(tx, ask_portal);
+    let stop = match reports {
+        Some(_) => spawn_poll(tx, ask_portal),
+        None => None,
+    };
+    let no_reports = stop.is_none();
+    state.ending = Some(Ending {
+        goal,
+        cmd,
+        aim,
+        updates,
+        holders: None,
+        overridden: Vec::new(),
+        stop,
+        timer: None,
+        reports,
+        stage: Stage::Idle,
+        password,
+        unasked: Vec::new(),
+    });
+    feed(state, Event::Start { critical });
+    if no_reports {
+        // Without the thread nothing is known to hold the session.
+        if let Some(e) = state.ending.as_mut() {
+            e.holders = Some(Vec::new());
+        }
+        feed(state, Event::NoReports);
+    }
+}
+
+/// Feed `event` to the end under way and carry out what its stage says ([`machine::step`]).
+fn feed(state: &mut State, event: Event) {
+    let Some(e) = state.ending.as_mut() else {
+        return;
+    };
+    let was = e.stage;
+    let (stage, effects) = machine::step(was, event, std::time::Instant::now());
+    if stage != was {
+        log::info!("session end: {was:?} to {stage:?} on {event:?}");
+    }
+    e.stage = stage;
+    for effect in effects {
+        match effect {
+            Effect::Arm(after) => arm(state, after),
+            Effect::Prompt => sync_prompt(state),
+            Effect::EndHolders => end_holders(state),
+            Effect::Close => start_closing(state),
+            Effect::AskWindows => ask_windows(state),
+            Effect::EndAll => end_all(state),
+            Effect::Finish {
+                override_inhibitors,
+            } => finish(state, override_inhibitors, was.critical()),
+            Effect::Stop => cancel(state),
+        }
+    }
+}
+
+/// The holders the poll reported.
+fn hear(state: &mut State, holders: Vec<Holder>) {
+    let Some(e) = state.ending.as_mut() else {
+        return;
+    };
+    e.holders = Some(holders);
+    let held = !holding_now(e).is_empty();
+    feed(state, Event::Report { held });
+}
+
+/// The holds that keep `e` waiting: those its goal heeds, less those End Now overrode.
+fn holding_now(e: &Ending) -> Vec<Holder> {
+    let mut h = holding(e.holders.as_deref().unwrap_or(&[]), e.goal);
+    h.retain(|h| !e.overridden.iter().any(|o| same_holder(o, h)));
+    h
+}
+
+/// Whether `a` and `b` are one holder, whatever reason each gives: a holder that rewords its
+/// hold takes a new one.
+fn same_holder(a: &Holder, b: &Holder) -> bool {
+    (a.who.as_str(), a.pid, a.shutdown_only) == (b.who.as_str(), b.pid, b.shutdown_only)
+}
+
+/// Arm the end's one deadline `after` from now, in place of the one armed.
+fn arm(state: &mut State, after: Duration) {
+    let Some(old) = state.ending.as_mut().map(|e| e.timer.take()) else {
+        return;
+    };
+    if let Some(t) = old {
+        state.handle.remove(t);
+    }
     let timer = state
         .handle
-        .insert_source(Timer::from_duration(PROMPT_AFTER), |_, _, state| {
+        .insert_source(Timer::from_duration(after), |_, _, state| {
             if let Some(e) = state.ending.as_mut() {
                 e.timer = None;
-                let (mode, step) = e.mode.waited();
-                e.mode = mode;
-                run_step(state, step);
+                feed(state, Event::Deadline);
             }
             TimeoutAction::Drop
         })
         .map_err(|e| log::warn!("session end: no timer: {}", e.error))
         .ok();
-    // The compositor's own dialogs (Run, a hide question) go first.
+    armed(state, timer);
+}
+
+/// Keep the deadline `timer`; with none, a critical end, which nothing else bounds, forces now.
+fn armed(state: &mut State, timer: Option<RegistrationToken>) {
+    let Some(e) = state.ending.as_mut() else {
+        return;
+    };
+    let force = timer.is_none() && e.stage.critical();
+    e.timer = timer;
+    if force {
+        feed(state, Event::Deadline);
+    }
+}
+
+/// Keep the session for the next login, take down the compositor's own boxes (the prompt
+/// included) and ask every window open now to close ([`ask_windows`]).
+fn start_closing(state: &mut State) {
+    log::info!("session end: closing the programs");
+    keep_session(state);
     // The windows are asked once the end is under way, so a program
     // already known to hang gets no End Program of its own.
     state.close_all_dialogs();
@@ -449,41 +509,38 @@ fn start(
         .filter(|w| w.mapped && !w.override_redirect)
         .map(|w| w.id)
         .collect();
-    state.ending = Some(Ending {
-        goal,
-        cmd,
-        aim,
-        updates,
-        // Without the thread nothing is known to hold the session.
-        holders: stop.is_none().then(Vec::new),
-        stop,
-        asked_portal: ask_portal,
-        timer,
-        reports,
-        mode: Mode::new(critical),
-        password,
-        unasked,
-    });
+    if let Some(e) = state.ending.as_mut() {
+        e.unasked = unasked;
+        // Closing before any report (the asking's deadline, a critical battery) waits on no one.
+        e.holders.get_or_insert_with(Vec::new);
+    }
     ask_windows(state);
 }
 
+/// Keep the session as it is now for the next login: a Cancel before the windows close leaves
+/// the saved session alone.
+fn keep_session(state: &mut State) {
+    crate::session::end(state);
+    state.session.kept = true;
+}
+
 /// Ask the windows still unasked to close once the holders are known, all but those of a process
-/// holding off log off through the portal, which wait until it lets go, and modal dialogs over
-/// their program's windows ([`modal_over_own`]).
+/// holding off log off, which wait until it lets go, and modal dialogs over their program's
+/// windows ([`modal_over_own`]).
 fn ask_windows(state: &mut State) {
+    let Some(e) = state.ending.as_ref() else {
+        return;
+    };
+    if e.holders.is_none() {
+        return;
+    }
+    let pids: Vec<i32> = holding_now(e).iter().filter_map(|h| h.pid).collect();
     let Some(e) = state.ending.as_mut() else {
         return;
     };
-    let Some(holders) = e.holders.as_ref() else {
-        return;
-    };
-    let held: Vec<i32> = (holders.iter())
-        .filter(|h| !h.shutdown_only)
-        .filter_map(|h| h.pid)
-        .collect();
     let unasked = std::mem::take(&mut e.unasked);
     let (wait, ask): (Vec<WindowId>, Vec<WindowId>) = (unasked.into_iter())
-        .partition(|&w| state.client_pid(w).is_some_and(|pid| held.contains(&pid)));
+        .partition(|&w| state.client_pid(w).is_some_and(|pid| pids.contains(&pid)));
     if let Some(e) = state.ending.as_mut() {
         e.unasked = wait;
     }
@@ -507,100 +564,98 @@ pub fn tick(state: &mut State) {
     let Some(e) = state.ending.as_ref() else {
         return;
     };
-    let programs = programs(state);
-    let holders = e.holders.as_ref().map(|h| holding(h, e.goal));
-    let busy = crate::screenrecord::finishing(state);
-    if programs.is_empty() && !busy && holders.as_ref().is_some_and(Vec::is_empty) {
-        log::info!("session end: every program closed");
-        finish(state, false);
+    let done = e.holders.is_some()
+        && holding_now(e).is_empty()
+        && !crate::screenrecord::finishing(state)
+        && programs(state).is_empty();
+    feed(state, Event::Tick { done });
+}
+
+/// End the processes behind the rows the prompt lists and override every hold it lists; a holder
+/// with no window is overridden only.
+fn end_holders(state: &mut State) {
+    let Some(e) = state.ending.as_ref() else {
         return;
+    };
+    let listed = holding_now(e);
+    for pid in holder_pids(&programs(state), &listed) {
+        log::info!("session end: ending holder pid {pid}");
+        state.end_process(pid);
     }
-    if e.mode == Mode::Prompted {
-        sync_prompt(state);
-    }
-}
-
-fn run_step(state: &mut State, step: Step) {
-    match step {
-        Step::Wait => {}
-        Step::Prompt => sync_prompt(state),
-        Step::Force => {
-            log::info!("session end: critical battery, ending what is left");
-            end_now(state, true);
-        }
+    if let Some(e) = state.ending.as_mut() {
+        e.overridden.extend(listed);
     }
 }
 
-/// `override_inhibitors`: End Now, after the prompt showed the inhibitors,
-/// or a critical battery, which takes the power anyway.
-fn end_now(state: &mut State, override_inhibitors: bool) {
+/// The processes of `programs` the `listed` holders hold off the end in.
+fn holder_pids(programs: &[Program], listed: &[Holder]) -> Vec<i32> {
+    (programs.iter())
+        .filter(|p| listed.iter().any(|h| holds(h, p)))
+        .filter_map(|p| p.pid)
+        .collect()
+}
+
+/// End every program with a window.
+fn end_all(state: &mut State) {
     let pids: Vec<i32> = programs(state).iter().filter_map(|p| p.pid).collect();
     for pid in pids {
         log::info!("session end: ending pid {pid}");
         state.end_process(pid);
     }
-    finish(state, override_inhibitors);
 }
 
 pub fn answer(state: &mut State, choice: Choice) {
+    // A critical end's box has no Cancel; Escape or its close box leave it up.
+    let critical = (state.ending.as_ref()).is_some_and(|e| e.stage.critical());
+    if critical && choice == Choice::Cancel {
+        return;
+    }
     if let Some(i) = prompt_index(state) {
         state.close_dialog_at(i);
     }
     match choice {
         Choice::EndNow => {
             log::info!("session end: End Now");
-            end_now(state, true);
+            feed(state, Event::EndNow);
         }
-        Choice::Cancel => cancel(state),
+        Choice::Cancel => feed(state, Event::Cancel),
     }
 }
 
+/// A cancelled end: the windows already closed stay closed, nothing further is asked, the poll
+/// stops and the session saves resume.
 fn cancel(state: &mut State) {
     let Some(mut e) = state.ending.take() else {
         return;
     };
     log::info!("session end: cancelled");
     state.powering.went_on = false;
-    if let Some(stop) = e.stop.take() {
-        let _ = stop.try_send(());
-    }
-    drop_sources(state, &mut e);
+    stop_poll(state, &mut e);
     state.session.kept = false;
 }
 
-fn finish(state: &mut State, override_inhibitors: bool) {
+/// Go on with the end; `override_inhibitors` for End Now and a critical battery, or when End Now
+/// overrode a logind inhibitor in the asking.
+fn finish(state: &mut State, override_inhibitors: bool, critical: bool) {
     let Some(mut e) = state.ending.take() else {
         return;
     };
-    drop_sources(state, &mut e);
+    keep_session(state);
+    stop_poll(state, &mut e);
     if let Some(i) = prompt_index(state) {
         state.close_dialog_at(i);
     }
-    if resets_portal(&e, &state.env, crate::spawn::another_session_runs_reprise)
-        && let Some(stop) = e.stop.take()
-    {
-        let _ = stop.try_send(());
-    }
+    let overrode = e.overridden.iter().any(|h| h.shutdown_only);
     go_on(
         state,
         e.goal,
         e.cmd,
         e.aim,
         e.updates,
-        override_inhibitors,
+        override_inhibitors || overrode,
         e.password,
-        e.mode == Mode::Critical,
+        critical,
     );
-}
-
-/// Whether a committed end moves the portal's monitors back to running: a command (Turn Off,
-/// Restart) leaves the compositor running, and another session may have started since the ask.
-fn resets_portal(
-    e: &Ending,
-    env: &crate::spawn::SessionEnv,
-    another_runs: impl FnOnce() -> bool,
-) -> bool {
-    e.cmd.is_some() || (e.asked_portal && !asks_portal(env, e.goal, another_runs))
 }
 
 /// Wait for screenshot files under way, [`SAVE_SHOTS`] at most, fade the screen out, then end: stop
@@ -1822,10 +1877,13 @@ fn command_failure(cmd: &str, status: &std::process::ExitStatus, stderr: &[u8]) 
     }
 }
 
-fn drop_sources(state: &mut State, e: &mut Ending) {
+/// Drop the end's deadline and reports; the poll, its channels gone, moves the portal's monitors
+/// back to running.
+fn stop_poll(state: &mut State, e: &mut Ending) {
     for t in [e.timer.take(), e.reports.take()].into_iter().flatten() {
         state.handle.remove(t);
     }
+    e.stop = None;
 }
 
 /// The programs whose windows are open.
@@ -1918,6 +1976,16 @@ fn holding(holders: &[Holder], goal: Goal) -> Vec<Holder> {
         .collect()
 }
 
+/// Whether `h` is program `p` holding off the end: the same process when the portal named it,
+/// else the same app id.
+fn holds(h: &Holder, p: &Program) -> bool {
+    !h.shutdown_only
+        && match h.pid {
+            Some(pid) => p.pid == Some(pid),
+            None => !h.who.is_empty() && p.app_id == h.who,
+        }
+}
+
 fn rows(programs: &[Program], holders: &[Holder], name_of: impl Fn(&str) -> String) -> Vec<Row> {
     let mut rows: Vec<Row> = programs
         .iter()
@@ -1927,12 +1995,7 @@ fn rows(programs: &[Program], holders: &[Holder], name_of: impl Fn(&str) -> Stri
         })
         .collect();
     for h in holders {
-        let ours = |p: &Program| {
-            (h.pid.is_some() && p.pid == h.pid) || (!h.who.is_empty() && p.app_id == h.who)
-        };
-        let window = (!h.shutdown_only)
-            .then(|| programs.iter().position(ours))
-            .flatten();
+        let window = programs.iter().position(|p| holds(h, p));
         match window {
             Some(i) if rows[i].reason.is_empty() || rows[i].reason == h.why => {
                 rows[i].reason = h.why.clone();
@@ -1964,13 +2027,18 @@ fn prompt_index(state: &State) -> Option<usize> {
     (state.dialogs.views.iter()).position(|v| is_prompt(&v.dialog))
 }
 
+/// Whether a session end has asked the windows to close, so its prompt lists a window that hangs.
+pub(crate) fn closing(state: &State) -> bool {
+    (state.ending.as_ref()).is_some_and(|e| matches!(e.stage, Stage::Closing { .. }))
+}
+
 /// Whether the session end waits on its prompt.
 pub(crate) fn prompting(state: &State) -> bool {
-    (state.ending.as_ref()).is_some_and(|e| e.mode == Mode::Prompted)
+    (state.ending.as_ref()).is_some_and(|e| e.stage.prompted())
 }
 
 fn sync_prompt(state: &mut State) {
-    let Some(e) = state.ending.as_ref().filter(|e| e.mode == Mode::Prompted) else {
+    let Some(e) = state.ending.as_ref().filter(|e| e.stage.prompted()) else {
         return;
     };
     // A prompt waiting under a Welcome panel takes its rows once it opens.
@@ -1982,8 +2050,12 @@ fn sync_prompt(state: &mut State) {
         return;
     }
     let goal = e.goal;
-    let holders = holding(e.holders.as_deref().unwrap_or(&[]), goal);
-    let programs = programs(state);
+    let holders = holding_now(e);
+    let mut programs = programs(state);
+    // While asking, only what holds the end is listed: the rest is not closing.
+    if matches!(e.stage, Stage::Asking { .. }) {
+        programs.retain(|p| holders.iter().any(|h| holds(h, p)));
+    }
     let apps = &state.app_index;
     let name_of = |app_id: &str| {
         if app_id.is_empty() {
@@ -1998,6 +2070,7 @@ fn sync_prompt(state: &mut State) {
         goal,
         rows: rows(&programs, &holders, name_of),
         icon: None,
+        critical: e.stage.critical(),
     };
     if crate::screenrecord::finishing(state) {
         fields.rows.push(Row {
@@ -2006,7 +2079,11 @@ fn sync_prompt(state: &mut State) {
         });
     }
     match prompt_index(state) {
-        Some(i) if state.dialogs.views[i].dialog.title == fields.title() => {
+        Some(i)
+            if state.dialogs.views[i].dialog.title == fields.title()
+                && (state.dialogs.views[i].dialog.form())
+                    .is_some_and(|f| endsession::critical(f.open_page()) == fields.critical) =>
+        {
             let changed = state.dialogs.views[i]
                 .dialog
                 .end_session_form()
@@ -2066,7 +2143,8 @@ fn asks_portal(
     goal != Goal::LogOff || (!env.defers_user_units && !another_runs())
 }
 
-/// Polls the inhibitors, and the portal's with `ask_portal`.
+/// Polls the inhibitors, and the portal's with `ask_portal`, until the end drops the stop sender or
+/// the reports.
 fn spawn_poll(
     tx: channel::Sender<Vec<Holder>>,
     ask_portal: bool,
@@ -2117,24 +2195,20 @@ async fn poll(
             held.extend(logind_holders(c, Verb::PowerOff.inhibited_by()).await);
         }
         if tx.send(held).is_err() {
-            return;
+            break;
         }
-        let stopped = futures_lite::future::or(async { Some(stop.recv().await.is_ok()) }, async {
+        let stopped = futures_lite::future::or(async { stop.recv().await.is_err() }, async {
             async_io::Timer::after(POLL).await;
-            None
+            false
         })
         .await;
-        match stopped {
-            None => {}
-            // Cancelled: the portal's monitors go back to running.
-            Some(true) => {
-                if let Some(c) = &session {
-                    portal_holders(c, false).await;
-                }
-                return;
-            }
-            Some(false) => return,
+        if stopped {
+            break;
         }
+    }
+    // However the end stopped (Cancel, gone on, dropped), even with a query in flight when it did.
+    if let Some(c) = &session {
+        portal_holders(c, false).await;
     }
 }
 
@@ -2234,11 +2308,11 @@ mod tests {
             updates: Updates::Leave,
             // Unknown holders keep the end from finishing while the loop turns.
             holders: None,
+            overridden: Vec::new(),
             stop: None,
-            asked_portal: false,
             timer: None,
             reports: None,
-            mode: Mode::Prompted,
+            stage: closing(machine::Mode::Prompted),
             password: Password::No,
             unasked: Vec::new(),
         });
@@ -2420,11 +2494,11 @@ mod tests {
             aim: Aim::Leave,
             updates: Updates::Leave,
             holders: None,
+            overridden: Vec::new(),
             stop: None,
-            asked_portal: false,
             timer: None,
             reports: None,
-            mode: Mode::Waiting,
+            stage: closing(machine::Mode::Waiting),
             password: Password::Yes,
             unasked: Vec::new(),
         });
@@ -2466,11 +2540,11 @@ mod tests {
             aim: Aim::Clear,
             updates: Updates::Install,
             holders: None,
+            overridden: Vec::new(),
             stop: None,
-            asked_portal: false,
             timer: None,
             reports: None,
-            mode: Mode::Waiting,
+            stage: closing(machine::Mode::Waiting),
             password: Password::No,
             unasked: Vec::new(),
         });
@@ -2487,7 +2561,7 @@ mod tests {
         begin(&mut h.state, Goal::LogOff, None, Origin::Desktop);
         assert_eq!(updates(&h), Updates::Leave, "nor does Log Off");
         let e = h.state.ending.as_mut().unwrap();
-        (e.updates, e.mode) = (Updates::Install, Mode::Waiting);
+        (e.updates, e.stage) = (Updates::Install, closing(machine::Mode::Waiting));
         begin_critical(&mut h.state, "true".into());
         assert_eq!(updates(&h), Updates::Leave, "nor a critical battery");
     }
@@ -2598,11 +2672,11 @@ mod tests {
             aim: Aim::Clear,
             updates: Updates::Leave,
             holders: None,
+            overridden: Vec::new(),
             stop: None,
-            asked_portal: false,
             timer: None,
             reports: None,
-            mode: Mode::Waiting,
+            stage: closing(machine::Mode::Waiting),
             password: Password::No,
             unasked: Vec::new(),
         });
@@ -2651,11 +2725,11 @@ mod tests {
             aim: Aim::Clear,
             updates: Updates::Leave,
             holders: None,
+            overridden: Vec::new(),
             stop: None,
-            asked_portal: false,
             timer: None,
             reports: None,
-            mode: Mode::Waiting,
+            stage: closing(machine::Mode::Waiting),
             password: Password::No,
             unasked: Vec::new(),
         });
@@ -2760,6 +2834,8 @@ mod tests {
             drop(held);
             id
         };
+        // A Log Off asking first leaves the boxes up, and an identical one would not open again.
+        h.state.close_all_dialogs();
         let id = unsure(&mut h);
         begin(&mut h.state, Goal::LogOff, None, Origin::Desktop);
         cancel(&mut h.state);
@@ -3020,12 +3096,7 @@ mod tests {
         h.output("TEST-1", 1024, 768);
         let id = h.state.powering.begin();
         begin_critical(&mut h.state, "true".into());
-        assert!(
-            h.state
-                .ending
-                .as_ref()
-                .is_some_and(|e| e.mode == Mode::Critical)
-        );
+        assert!(h.state.ending.as_ref().is_some_and(|e| e.stage.critical()));
         let open = dialogs(&h);
         answered(
             &mut h.state,
@@ -3413,11 +3484,11 @@ mod tests {
             aim: Aim::Clear,
             updates: Updates::Leave,
             holders: None,
+            overridden: Vec::new(),
             stop: None,
-            asked_portal: false,
             timer: None,
             reports: None,
-            mode: Mode::Prompted,
+            stage: closing(machine::Mode::Prompted),
             password: Password::No,
             unasked: Vec::new(),
         });
@@ -3443,11 +3514,11 @@ mod tests {
             aim: Aim::Clear,
             updates: Updates::Leave,
             holders: None,
+            overridden: Vec::new(),
             stop: None,
-            asked_portal: false,
             timer: None,
             reports: None,
-            mode: Mode::Prompted,
+            stage: closing(machine::Mode::Prompted),
             password: Password::No,
             unasked: Vec::new(),
         });
@@ -3477,11 +3548,11 @@ mod tests {
             aim: Aim::Clear,
             updates: Updates::Leave,
             holders: None,
+            overridden: Vec::new(),
             stop: None,
-            asked_portal: false,
             timer: None,
             reports: None,
-            mode: Mode::Prompted,
+            stage: closing(machine::Mode::Prompted),
             password: Password::No,
             unasked: Vec::new(),
         });
@@ -3602,11 +3673,11 @@ mod tests {
             aim: Aim::Clear,
             updates: Updates::Leave,
             holders: Some(Vec::new()),
+            overridden: Vec::new(),
             stop: None,
-            asked_portal: false,
             timer: None,
             reports: None,
-            mode: Mode::Prompted,
+            stage: closing(machine::Mode::Prompted),
             password: Password::No,
             unasked: Vec::new(),
         });
@@ -3643,11 +3714,11 @@ mod tests {
             aim: Aim::Clear,
             updates: Updates::Leave,
             holders: Some(vec![copying]),
+            overridden: Vec::new(),
             stop: None,
-            asked_portal: false,
             timer: None,
             reports: None,
-            mode: Mode::Prompted,
+            stage: closing(machine::Mode::Prompted),
             password: Password::No,
             unasked: vec![w],
         });
@@ -3686,11 +3757,11 @@ mod tests {
             aim: Aim::Clear,
             updates: Updates::Leave,
             holders: Some(Vec::new()),
+            overridden: Vec::new(),
             stop: None,
-            asked_portal: false,
             timer: None,
             reports: None,
-            mode: Mode::Waiting,
+            stage: closing(machine::Mode::Waiting),
             password: Password::No,
             unasked: vec![notepad.id, save.id, find.id],
         });
@@ -3823,41 +3894,6 @@ mod tests {
                 "{goal:?} ends them all"
             );
         }
-    }
-
-    #[test]
-    fn a_log_off_hands_the_portal_back_to_a_session_started_during_its_prompt() {
-        let env = crate::spawn::SessionEnv::default();
-        let ending = |goal, cmd: Option<&str>, asked_portal| Ending {
-            goal,
-            cmd: cmd.map(String::from),
-            aim: Aim::Clear,
-            updates: Updates::Leave,
-            holders: None,
-            stop: None,
-            asked_portal,
-            timer: None,
-            reports: None,
-            mode: Mode::Waiting,
-            password: Password::No,
-            unasked: Vec::new(),
-        };
-        let asked = ending(Goal::LogOff, None, true);
-        assert!(
-            resets_portal(&asked, &env, || true),
-            "another session runs by now"
-        );
-        assert!(
-            !resets_portal(&asked, &env, || false),
-            "the portal ends with it"
-        );
-        let unasked = ending(Goal::LogOff, None, false);
-        assert!(!resets_portal(&unasked, &env, || true), "it never moved");
-        let turn_off = ending(Goal::TurnOff, Some("true"), true);
-        assert!(
-            resets_portal(&turn_off, &env, || false),
-            "a command keeps the compositor"
-        );
     }
 
     #[test]
@@ -4007,18 +4043,285 @@ mod tests {
         assert_eq!(holding(&h, Goal::Restart).len(), 2);
     }
 
-    #[test]
-    fn a_critical_end_forces_without_the_prompt() {
-        let m = Mode::new(true);
-        assert_eq!(m.waited(), (Mode::Critical, Step::Force));
-        assert_eq!(m.again(false), (Mode::Critical, Step::Wait));
-        assert_eq!(m.again(true), (Mode::Critical, Step::Wait));
-        assert_eq!(Mode::Waiting.again(true), (Mode::Critical, Step::Wait));
-        assert_eq!(Mode::Prompted.again(true), (Mode::Critical, Step::Force));
+    fn closing(mode: machine::Mode) -> Stage {
+        Stage::Closing {
+            since: std::time::Instant::now(),
+            mode,
+        }
+    }
 
-        let m = Mode::new(false);
-        assert_eq!(m.waited(), (Mode::Prompted, Step::Prompt));
-        assert_eq!(m.again(false), (Mode::Prompted, Step::Prompt));
+    /// An end of `goal` with no poll, asking and no report heard yet.
+    fn asking(h: &mut crate::harness::Harness, goal: Goal) {
+        h.state.ending = Some(Ending {
+            goal,
+            cmd: None,
+            aim: Aim::Clear,
+            updates: Updates::Leave,
+            holders: None,
+            overridden: Vec::new(),
+            stop: None,
+            timer: None,
+            reports: None,
+            stage: Stage::Idle,
+            password: Password::No,
+            unasked: Vec::new(),
+        });
+        feed(&mut h.state, Event::Start { critical: false });
+    }
+
+    fn job() -> Holder {
+        Holder {
+            who: String::new(),
+            why: "Burning a disc".into(),
+            shutdown_only: false,
+            pid: None,
+        }
+    }
+
+    fn stage(h: &crate::harness::Harness) -> Option<Stage> {
+        h.state.ending.as_ref().map(|e| e.stage)
+    }
+
+    fn listed(h: &mut crate::harness::Harness, rows: &[Row]) -> bool {
+        let i = prompt_index(&h.state).expect("the prompt");
+        let form = h.state.dialogs.views[i].dialog.end_session_form().unwrap();
+        !endsession::set_rows(form, rows)
+    }
+
+    #[test]
+    fn a_held_end_closes_nothing_and_its_cancel_leaves_every_window_and_the_saved_session() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        h.map_titled(&mut c, "reprise.notepad", "notes.txt - Notepad", (400, 300));
+        h.map_titled(&mut c, "reprise.explorer", "Documents", (400, 300));
+        asking(&mut h, Goal::LogOff);
+        hear(&mut h.state, vec![job()]);
+        h.roundtrip(&mut c);
+        assert!(c.side.closes.is_empty(), "nothing closes while held");
+        assert!(
+            !h.state.session.kept,
+            "the session is kept only once closing"
+        );
+        let row = Row {
+            name: "A program".into(),
+            reason: "Burning a disc".into(),
+        };
+        assert!(
+            listed(&mut h, &[row]),
+            "only the holder is listed, not the windows that are not closing"
+        );
+        answer(&mut h.state, Choice::Cancel);
+        h.roundtrip(&mut c);
+        assert!(h.state.ending.is_none());
+        assert!(
+            c.side.closes.is_empty(),
+            "a cancel leaves every window open"
+        );
+        assert!(!h.state.session.kept, "and the saved session alone");
+    }
+
+    #[test]
+    fn a_held_end_closes_the_windows_once_two_reports_in_a_row_hold_nothing() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        h.map_titled(&mut c, "reprise.notepad", "notes.txt - Notepad", (400, 300));
+        h.map_titled(&mut c, "reprise.explorer", "Documents", (400, 300));
+        asking(&mut h, Goal::LogOff);
+        hear(&mut h.state, vec![job()]);
+        hear(&mut h.state, Vec::new());
+        h.roundtrip(&mut c);
+        assert!(
+            c.side.closes.is_empty(),
+            "one clear report may miss a hold on its way"
+        );
+        assert!(prompt_index(&h.state).is_some(), "the box stays meanwhile");
+        hear(&mut h.state, Vec::new());
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.closes.len(), 2, "every window is asked");
+        assert!(prompt_index(&h.state).is_none(), "the box goes");
+        assert!(!prompting(&h.state));
+        assert!(
+            h.state.session.kept,
+            "the session is kept for the next login"
+        );
+    }
+
+    #[test]
+    fn end_now_while_asking_overrides_the_holders_and_asks_every_other_window() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        h.map_titled(&mut c, "reprise.notepad", "notes.txt - Notepad", (400, 300));
+        h.map_titled(&mut c, "org.gnome.TextEditor", "Untitled", (400, 300));
+        asking(&mut h, Goal::LogOff);
+        hear(&mut h.state, vec![job()]);
+        answer(&mut h.state, Choice::EndNow);
+        h.roundtrip(&mut c);
+        assert!(
+            matches!(
+                stage(&h),
+                Some(Stage::Closing {
+                    mode: machine::Mode::Waiting,
+                    ..
+                })
+            ),
+            "the end goes on to close the rest, it does not end them"
+        );
+        assert_eq!(
+            c.side.closes.len(),
+            2,
+            "each other window gets its own question"
+        );
+        let reworded = Holder {
+            why: "Burning a disc: 40%".into(),
+            ..job()
+        };
+        hear(&mut h.state, vec![reworded]);
+        let e = h.state.ending.as_ref().unwrap();
+        assert!(
+            holding_now(e).is_empty(),
+            "the overridden holder no longer holds, under a new reason too"
+        );
+        tick(&mut h.state);
+        assert!(
+            h.state.ending.is_some(),
+            "the windows still open keep it waiting"
+        );
+    }
+
+    #[test]
+    fn a_critical_battery_keeps_the_closing_box_up_without_its_cancel() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        h.map_titled(&mut c, "reprise.notepad", "notes.txt - Notepad", (400, 300));
+        asking(&mut h, Goal::LogOff);
+        hear(&mut h.state, Vec::new());
+        hear(&mut h.state, Vec::new());
+        feed(&mut h.state, Event::Deadline);
+        let i = prompt_index(&h.state).expect("the closing box");
+        assert!(!endsession::critical(
+            h.state.dialogs.views[i].dialog.form().unwrap().open_page()
+        ));
+        let critical = Some("true".to_string());
+        let console = Origin::Console;
+        start(
+            &mut h.state,
+            Goal::TurnOff,
+            critical,
+            Aim::Clear,
+            Updates::Leave,
+            true,
+            console,
+            Password::No,
+        );
+        let i = prompt_index(&h.state).expect("the box stays up");
+        let form = h.state.dialogs.views[i].dialog.form().unwrap().open_page();
+        assert!(
+            endsession::critical(form),
+            "with Cancel greyed and the end said"
+        );
+        answer(&mut h.state, Choice::Cancel);
+        assert!(prompt_index(&h.state).is_some(), "Escape leaves it up");
+        assert!(
+            stage(&h).is_some_and(Stage::critical),
+            "and the end goes on"
+        );
+    }
+
+    #[test]
+    fn a_critical_end_whose_deadline_cannot_be_armed_forces_at_once() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        asking(&mut h, Goal::LogOff);
+        let e = h.state.ending.as_mut().unwrap();
+        e.stage = closing(machine::Mode::Critical { shown: false });
+        armed(&mut h.state, None);
+        assert!(h.state.ending.is_none(), "nothing else bounds it");
+        asking(&mut h, Goal::LogOff);
+        armed(&mut h.state, None);
+        assert!(
+            h.state.ending.is_some(),
+            "an end that is not critical waits"
+        );
+    }
+
+    #[test]
+    fn end_now_while_asking_ends_only_the_programs_the_box_lists() {
+        let p = |pid, app: &str| Program {
+            pid: Some(pid),
+            app_id: app.into(),
+            name: app.into(),
+        };
+        let programs = [
+            p(10, "reprise.terminal"),
+            p(20, "org.gnome.TextEditor"),
+            p(30, "reprise.notepad"),
+        ];
+        let by_pid = Holder {
+            pid: Some(10),
+            ..holder("reprise.terminal", "A program is still running", false)
+        };
+        let by_app = holder("reprise.notepad", "Unsaved", false);
+        assert_eq!(holder_pids(&programs, &[by_pid, by_app, job()]), [10, 30]);
+        let elsewhere = Holder {
+            pid: Some(40),
+            ..holder("reprise.terminal", "A program is still running", false)
+        };
+        assert!(
+            holder_pids(&programs, &[elsewhere]).is_empty(),
+            "a holder whose own process has no window ends no other process of its app"
+        );
+    }
+
+    #[test]
+    fn a_critical_battery_while_asking_asks_every_window_keeps_the_box_and_ends_nothing_in_that_turn()
+     {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        h.map_titled(&mut c, "reprise.notepad", "notes.txt - Notepad", (400, 300));
+        asking(&mut h, Goal::LogOff);
+        hear(&mut h.state, vec![job()]);
+        let critical = Some("true".to_string());
+        let console = Origin::Console;
+        start(
+            &mut h.state,
+            Goal::TurnOff,
+            critical,
+            Aim::Clear,
+            Updates::Leave,
+            true,
+            console,
+            Password::No,
+        );
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.closes.len(), 1, "the window is asked first");
+        assert!(
+            stage(&h).is_some_and(Stage::critical),
+            "and forced at the deadline"
+        );
+        let i = prompt_index(&h.state).expect("the asking's box stays up");
+        let form = h.state.dialogs.views[i].dialog.form().unwrap().open_page();
+        assert!(endsession::critical(form), "without its Cancel");
+    }
+
+    #[test]
+    fn an_asking_no_report_reached_closes_the_windows_at_its_deadline() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        h.map_titled(&mut c, "reprise.notepad", "notes.txt - Notepad", (400, 300));
+        asking(&mut h, Goal::TurnOff);
+        feed(&mut h.state, Event::Deadline);
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.closes.len(), 1, "each program gets its own question");
+        assert!(
+            prompt_index(&h.state).is_none(),
+            "the box waits for the closing's deadline"
+        );
     }
 
     #[test]

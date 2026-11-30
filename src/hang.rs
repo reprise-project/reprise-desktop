@@ -753,7 +753,7 @@ impl State {
             return;
         }
         h.close_asked = false;
-        if self.ending.is_some() {
+        if crate::sessionend::closing(self) {
             log::info!("window {w:?} ({app_id:?}) is not responding; the session end lists it");
             return;
         }
@@ -826,9 +826,9 @@ impl State {
             .any(|(&w, h)| h.liveness.is_hung() && self.client_pid(w) == Some(pid))
     }
 
-    /// Offer End Program for each hung window it is due for; none while a session end lists them.
+    /// Offer End Program for each hung window it is due for; none while a closing session end lists them.
     pub(crate) fn offer_due_ends(&mut self) {
-        if self.ending.is_some() {
+        if crate::sessionend::closing(self) {
             return;
         }
         let due: Vec<WindowId> = (self.hang.windows.iter())
