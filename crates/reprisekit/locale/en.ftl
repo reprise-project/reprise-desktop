@@ -419,6 +419,8 @@ remotepassword-has-none-short = You have no Remote Desktop password.
 remotepassword-remote-off = Remote logins are turned off on this computer. An administrator can turn them on in Settings > Login Manager.
 remotepassword-silent = Reprise's login manager isn't answering. Trying again...
 remotepassword-root = The root account can't log on remotely, so it has no Remote Desktop password.
+remotepassword-not-in-group = You can't set a Remote Desktop password because you aren't in the { $group } group. An administrator can add you.
+remotepassword-too-short = Your Remote Desktop password may be too short to be safe. Change it to a longer one.
 
 ## trayflyout
 trayflyout-link = Customize...

@@ -55,7 +55,7 @@ impl fmt::Debug for AccountRequest {
 #[serde(rename_all = "snake_case")]
 pub enum AccountReply {
     Status {
-        remote_password: bool,
+        remote_password: RemotePassword,
         access: RemoteAccess,
     },
     Done,
@@ -77,6 +77,16 @@ pub enum RemoteAccess {
     },
     /// root never logs on remotely.
     Root,
+}
+
+/// Whether the caller has a Remote Desktop password.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RemotePassword {
+    Unset,
+    Set,
+    /// Set under a lower minimum than [`MIN_REMOTE_PASSWORD`], so it may be shorter.
+    TooShort,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -232,12 +242,12 @@ mod tests {
         assert_eq!(body(&AccountRequest::Status), r#""status""#);
         assert_eq!(
             body(&AccountReply::Status {
-                remote_password: true,
+                remote_password: RemotePassword::TooShort,
                 access: RemoteAccess::NotInGroup {
                     group: "rdp users".into()
                 },
             }),
-            r#"{"status":{"remote_password":true,"access":{"not_in_group":{"group":"rdp users"}}}}"#
+            r#"{"status":{"remote_password":"too_short","access":{"not_in_group":{"group":"rdp users"}}}}"#
         );
     }
 

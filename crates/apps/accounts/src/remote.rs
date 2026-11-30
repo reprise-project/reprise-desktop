@@ -10,7 +10,7 @@ use std::time::Duration;
 use reprisebus::login;
 use reprisekit::controls::remotepassword::{Access, Action, Answer, Facts, Manager};
 use repriselogin::account::{
-    ACCOUNT_SOCKET, AccountRefusal, AccountReply, AccountRequest, RemoteAccess,
+    ACCOUNT_SOCKET, AccountRefusal, AccountReply, AccountRequest, RemoteAccess, RemotePassword,
 };
 use repriselogin::frame::{read_msg, write_msg};
 
@@ -89,7 +89,7 @@ pub fn read(src: &Sources, failed: log::Level) -> Found {
                 Ok(AccountReply::Status {
                     remote_password,
                     access,
-                }) => (Answer::Has(remote_password), access_of(access)),
+                }) => (answer_of(remote_password), access_of(access)),
                 Ok(other) => silent(format!("answered {other:?}")),
                 Err(e) => silent(e),
             }
@@ -98,6 +98,14 @@ pub fn read(src: &Sources, failed: log::Level) -> Found {
     Found {
         manager: Manager::Running(answer),
         access,
+    }
+}
+
+fn answer_of(held: RemotePassword) -> Answer {
+    match held {
+        RemotePassword::Unset => Answer::Has(false),
+        RemotePassword::Set => Answer::Has(true),
+        RemotePassword::TooShort => Answer::TooShort,
     }
 }
 

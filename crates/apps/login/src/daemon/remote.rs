@@ -62,6 +62,8 @@ pub struct StoredPassword {
     pub user: String,
     pub uid: u32,
     pub nt_hash: Zeroizing<String>,
+    /// The minimum length in force when it was set.
+    pub min_len: usize,
 }
 
 impl fmt::Debug for StoredPassword {
@@ -70,6 +72,7 @@ impl fmt::Debug for StoredPassword {
             .field("user", &self.user)
             .field("uid", &self.uid)
             .field("nt_hash", &format_args!("<redacted>"))
+            .field("min_len", &self.min_len)
             .finish()
     }
 }
