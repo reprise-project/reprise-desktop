@@ -59,6 +59,7 @@ fn proc(pid: i32, name: &str, uid: u32, cpu: f64, mem_kb: u64) -> ProcRow {
         threads: 2,
         cmdline: format!("/usr/bin/{name} --flag"),
         disk: None,
+        io: None,
         gpu: None,
         ppid: 1,
         swap_kb: None,
@@ -888,6 +889,38 @@ fn the_gpu_memory_column_reads_the_gpu_clients_and_shows_each_process_s_memory()
     assert!(t.procs.view.columns[5].right);
     assert_eq!(t.procs.view.rows[0].cells[5], "3,072 K");
     assert_eq!(t.procs.view.rows[1].cells[5], "", "blank without a client");
+}
+
+#[test]
+fn a_split_disk_column_turns_the_io_reading_on_and_shows_each_direction() {
+    let mut ctx = ctx();
+    let mut t = loaded(&mut ctx);
+    let (tx, cmds) = std::sync::mpsc::channel();
+    let (_out, rx) = std::sync::mpsc::channel();
+    t.worker = Some(worker::Handle { tx, rx });
+    open(&mut t, &mut ctx, Page::Processes);
+    sent(&cmds);
+    pick_columns(&mut t, &mut ctx, &["disk_write", "disk_read_total"]);
+    assert_eq!(
+        sent(&cmds),
+        [Sent::Disk(true), Sent::Gpu(false), Sent::Programs(false)]
+    );
+    let mut s = snapshot();
+    s.procs[2].io = Some(sample::Io {
+        read_rate: 0,
+        write_rate: 3072,
+        read: 5 << 20,
+        write: 0,
+    });
+    t.take(s, &mut ctx);
+    assert_eq!(titles(&t)[5..], ["Disk Write/s", "Disk Read Total"]);
+    assert_eq!(t.procs.view.rows[0].cells[5..], ["3 KB/s", "5,120 K"]);
+    assert_eq!(t.procs.view.rows[1].cells[5], "", "blank where unreadable");
+    t.set_columns(columns::defaults());
+    assert_eq!(
+        sent(&cmds),
+        [Sent::Disk(false), Sent::Gpu(false), Sent::Programs(false)]
+    );
 }
 
 #[test]

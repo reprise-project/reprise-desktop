@@ -888,8 +888,8 @@ impl TaskMgr {
     /// picked.
     fn want_readings(&self) {
         let apps = self.page() == Page::Applications;
-        let has = |c| self.columns.contains(&c);
-        self.send(worker::Cmd::Disk(apps || has(ProcColumn::Disk)));
+        let disk = self.columns.iter().any(|c| c.reads_disk());
+        self.send(worker::Cmd::Disk(apps || disk));
         let drm = self.columns.iter().any(|c| c.reads_drm());
         self.send(worker::Cmd::Gpu(apps || drm));
         self.send(worker::Cmd::Programs(apps));
@@ -2136,7 +2136,7 @@ impl App for TaskMgr {
         self.svc.post = Some(post);
         if let Some(mut s) = self.sampler.take() {
             let apps = self.page() == Page::Applications;
-            s.disk = apps || self.columns.contains(&ProcColumn::Disk);
+            s.disk = apps || self.columns.iter().any(|c| c.reads_disk());
             s.programs = apps;
             if let Some(d) = s.devices.as_mut() {
                 d.proc_gpu = apps || self.columns.iter().any(|c| c.reads_drm());

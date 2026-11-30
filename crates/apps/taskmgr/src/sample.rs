@@ -14,6 +14,16 @@ use crate::devices;
 use crate::procfs::{self, CpuTimes, MemInfo};
 use crate::scopes::{self, Scope};
 
+/// A process's storage reads and writes: bytes per second since the last reading, and bytes
+/// since it started.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Io {
+    pub read_rate: u64,
+    pub write_rate: u64,
+    pub read: u64,
+    pub write: u64,
+}
+
 /// A process row. `cpu` is its share of the whole machine since the last reading, in percent.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ProcRow {
@@ -29,9 +39,11 @@ pub struct ProcRow {
     pub mem_kb: u64,
     pub threads: u32,
     pub cmdline: String,
-    /// Bytes per second read from and written to storage since the last reading; None while the
-    /// Disk column is hidden or where `/proc/<pid>/io` is unreadable.
+    /// Bytes per second read from and written to storage since the last reading; None while no
+    /// disk column is shown or where `/proc/<pid>/io` is unreadable.
     pub disk: Option<u64>,
+    /// The reads and writes apart, read along with [`Self::disk`].
+    pub io: Option<Io>,
     /// The share of its busiest GPU engine, 0 to 1; None while the GPU column is hidden or
     /// where none of its DRM clients we can read gives engine time.
     pub gpu: Option<f64>,
@@ -107,13 +119,13 @@ pub struct Sampler {
     windows: Option<Vec<AppWindow>>,
     sandboxed: fn(u32) -> bool,
     page_kb: u64,
-    /// Read `/proc/<pid>/io` too, for the Disk column.
+    /// Read `/proc/<pid>/io` too, for the disk columns.
     pub disk: bool,
     /// Read the swap of `uid`'s processes too, for the Applications page, which lists them.
     pub programs: bool,
     uid: u32,
     /// Each process's storage bytes at the last reading, and when that was.
-    io: HashMap<Key, u64>,
+    io: HashMap<Key, procfs::IoBytes>,
     at: Option<Instant>,
     /// Disks, adapters, GPUs and sensors; None reads only processes, CPU and memory.
     pub devices: Option<devices::Sampler>,
@@ -206,16 +218,27 @@ impl Sampler {
                 .entry(key)
                 .or_insert_with(|| procfs::read_cmdline(root, pid))
                 .clone();
-            let disk = (self.disk)
-                .then(|| procfs::read_io(root, pid))
-                .flatten()
-                .map(|bytes| {
-                    io.insert(key, bytes);
-                    match (self.io.get(&key), secs) {
-                        (Some(&prev), Some(s)) => (bytes.saturating_sub(prev) as f64 / s) as u64,
-                        _ => 0,
-                    }
-                });
+            let read = (self.disk).then(|| procfs::read_io(root, pid)).flatten();
+            let rates = read.map(|bytes| {
+                io.insert(key, bytes);
+                let rate =
+                    |now: u64, then: u64, s: f64| (now.saturating_sub(then) as f64 / s) as u64;
+                match (self.io.get(&key), secs) {
+                    (Some(prev), Some(s)) => (
+                        rate(bytes.read + bytes.write, prev.read + prev.write, s),
+                        rate(bytes.read, prev.read, s),
+                        rate(bytes.write, prev.write, s),
+                    ),
+                    _ => (0, 0, 0),
+                }
+            });
+            let disk = rates.map(|(both, _, _)| both);
+            let io_row = read.zip(rates).map(|(bytes, (_, r, w))| Io {
+                read_rate: r,
+                write_rate: w,
+                read: bytes.read,
+                write: bytes.write,
+            });
             procs.push(ProcRow {
                 pid,
                 ppid: p.stat.ppid,
@@ -232,6 +255,7 @@ impl Sampler {
                 threads: p.stat.threads,
                 cmdline: cmdline.line,
                 disk,
+                io: io_row,
                 gpu: None,
                 swap_kb: (self.programs && p.uid == self.uid)
                     .then(|| procfs::read_swap(root, pid))
@@ -508,6 +532,8 @@ mod tests {
             ],
         );
         let io = |bytes: u64| format!("read_bytes: 0\nwrite_bytes: {bytes}\n");
+        let io_of =
+            |snap: &Snapshot, pid: i32| snap.procs.iter().find(|p| p.pid == pid).unwrap().io;
         std::fs::write(r.join("10/io"), io(1 << 20)).unwrap();
         let mut s = Sampler::new(r, None, HashMap::new());
         let t0 = Instant::now();
@@ -517,10 +543,33 @@ mod tests {
         s.disk = true;
         let first = s.sample_at(t0 + std::time::Duration::from_secs(1));
         assert_eq!(disk(&first, 10), Some(0), "nothing to measure against yet");
-        std::fs::write(r.join("10/io"), io(3 << 20)).unwrap();
+        assert_eq!(
+            io_of(&first, 10),
+            Some(Io {
+                write: 1 << 20,
+                ..Io::default()
+            }),
+            "the totals show from the first reading"
+        );
+        std::fs::write(r.join("10/io"), "read_bytes: 4096\nwrite_bytes: 3145728\n").unwrap();
         let next = s.sample_at(t0 + std::time::Duration::from_secs(3));
-        assert_eq!(disk(&next, 10), Some(1 << 20), "2 MiB over 2 s");
+        assert_eq!(
+            disk(&next, 10),
+            Some((1 << 20) + 2048),
+            "2 MiB and 4 KiB over 2 s"
+        );
+        assert_eq!(
+            io_of(&next, 10),
+            Some(Io {
+                read_rate: 2048,
+                write_rate: 1 << 20,
+                read: 4096,
+                write: 3 << 20,
+            }),
+            "each direction over the same 2 s"
+        );
         assert_eq!(disk(&next, 11), None, "no io file to read");
+        assert_eq!(io_of(&next, 11), None);
     }
 
     #[test]
