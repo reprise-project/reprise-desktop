@@ -1064,8 +1064,9 @@ fn a_size_the_user_gave_comes_back_when_the_text_size_does() {
         given: None,
         held: (false, false),
         stated: false,
+        text: 100,
     };
-    let at200 = at100.refitted(min200, None, Some((1088, 1056)));
+    let at200 = at100.refitted(min200, None, Some((1088, 1056)), 200);
     assert_eq!(at200.size, (1088, 1002));
     let at200 = at200.configured(ask(996, 576), Some((1904, 976)), false, false);
     assert_eq!(
@@ -1076,7 +1077,7 @@ fn a_size_the_user_gave_comes_back_when_the_text_size_does() {
     let at200 = at200.configured(ask(1088, 976), None, false, false);
     assert_eq!(at200.size, (1088, 976));
 
-    let back = at200.refitted(min100, None, Some((948, 532)));
+    let back = at200.refitted(min100, None, Some((948, 532)), 100);
     assert_eq!(
         back.size,
         (996, 576),
@@ -1086,18 +1087,56 @@ fn a_size_the_user_gave_comes_back_when_the_text_size_does() {
     assert_eq!(back.size, (996, 576));
     assert_eq!(back.given, None);
 
-    let at150 = at100.refitted(min150, None, Some((948, 532)));
+    let at150 = at100.refitted(min150, None, Some((948, 532)), 150);
     assert_eq!(at150.size, (996, 764));
-    let at200 = at150.refitted(min200, None, None);
-    assert_eq!(at200.refitted(min150, None, None).size, (996, 764));
-    assert_eq!(at200.refitted(min100, None, None).size, (996, 576));
+    let at200 = at150.refitted(min200, None, None, 200);
+    assert_eq!(at200.refitted(min150, None, None, 150).size, (996, 764));
+    assert_eq!(at200.refitted(min100, None, None, 100).size, (996, 576));
 
     let dragged = at200.configured(ask(1200, 990), None, true, false);
     assert_eq!(
         dragged.given, None,
         "a resize drag gives the window a new size"
     );
-    assert_eq!(dragged.refitted(min100, None, None).size, (1200, 990));
+    assert_eq!(dragged.refitted(min100, None, None, 100).size, (1200, 990));
+}
+
+/// Network Connections opens at 784x458, the frame the compositor kept, where it picks 792x470
+/// at 100% and 1584x940 at 200%.
+#[test]
+fn a_size_the_compositor_gave_scales_with_the_text_size_and_comes_back() {
+    let opened = Fit {
+        size: (792, 470),
+        picked: (792, 470),
+        bounds: None,
+        asked: (None, None),
+        own: false,
+        left: None,
+        given: None,
+        held: (true, true),
+        stated: false,
+        text: 100,
+    };
+    let kept = opened.configured((Some(784), Some(458)), Some((1904, 1002)), false, false);
+    assert!(!kept.at_pick());
+    let min = (313, 1);
+    let at200 = kept.refitted(min, None, Some((1584, 940)), 200);
+    assert_eq!(
+        at200.size,
+        (1568, 916),
+        "twice the kept size, short of the pick"
+    );
+    let at150 = kept.refitted(min, None, Some((1188, 705)), 150);
+    assert_eq!(at150.size, (1176, 687));
+    let back = at200.refitted(min, None, Some((792, 470)), 100);
+    assert_eq!(back.size, (784, 458), "the kept size again");
+    assert_eq!(back.given, None);
+    let past = kept.refitted(min, None, Some((1000, 600)), 200);
+    assert_eq!(
+        past.size,
+        (1000, 600),
+        "the pick, under twice the kept size"
+    );
 }
 
 /// A window is at its program's pick until the user or the compositor gives a side another
@@ -1129,6 +1168,7 @@ fn explorer_opened() -> Fit {
         given: None,
         held: (true, true),
         stated: false,
+        text: 100,
     }
 }
 
@@ -1155,7 +1195,7 @@ fn a_size_the_bounds_cut_stays_the_users() {
     let cut = sized.configured(ask(944, 462), SCALE2, false, false);
     assert_eq!(cut.size, (944, 462));
     assert!(!cut.at_pick(), "944x462 is the bounds', not the pick");
-    let refit = cut.refitted((544, 300), None, Some((1088, 1056)));
+    let refit = cut.refitted((544, 300), None, Some((1088, 1056)), 100);
     assert_eq!(refit.size, (944, 462));
     assert_eq!(refit.picked, (1912, 1016));
     let back = refit.configured(ask(1000, 600), SCALE1, false, false);
@@ -1190,7 +1230,7 @@ fn assert_follows_its_pick(fit: Fit) {
     assert!(fit.at_pick());
     let grown = fit.configured(fit.asked, Some((1912, 1016)), false, false);
     assert_eq!(grown.size, (1912, 1016));
-    let refit = fit.refitted((544, 528), None, Some((1088, 1056)));
+    let refit = fit.refitted((544, 528), None, Some((1088, 1056)), 100);
     assert_eq!(refit.size, (1088, 1002));
 }
 
@@ -1250,10 +1290,11 @@ fn a_new_pick_cut_by_the_bounds_is_held() {
         given: None,
         held: (true, true),
         stated: false,
+        text: 100,
     }
     .configured(ask(600, 400), Some(cut), false, false);
     assert!(!given.at_pick());
-    let barred = given.refitted(cut, Some(cut), Some((817, 700)));
+    let barred = given.refitted(cut, Some(cut), Some((817, 700)), 100);
     assert_eq!(barred.size, cut);
     assert!(barred.at_pick());
     let grown = barred.configured(ask(680, 465), Some((1904, 1002)), false, false);
@@ -1297,6 +1338,7 @@ fn a_configure_asking_the_size_the_window_left_keeps_its_new_size() {
         given: None,
         held: (true, true),
         stated: false,
+        text: 100,
     };
     let fit = grown.configured((Some(960), Some(500)), Some((1912, 1000)), false, false);
     assert_eq!(fit.size, (1912, 1000), "200% keeps its grown size");
@@ -1313,6 +1355,7 @@ fn a_configure_asking_the_size_the_window_left_keeps_its_new_size() {
         given: None,
         held: (true, true),
         stated: false,
+        text: 100,
     };
     let fit = shrunk.configured((Some(1912), Some(1000)), Some((1912, 1026)), false, false);
     assert_eq!(fit.size, (960, 500), "100% keeps its shrunk size");
@@ -1344,6 +1387,7 @@ fn settings_opened(bounds: (i32, i32)) -> Fit {
         given: None,
         held: (true, true),
         stated: false,
+        text: 100,
     };
     fit.configured((Some(568), Some(bounds.1)), Some(bounds), false, false)
 }
@@ -1396,6 +1440,7 @@ fn an_interface_switch_leaves_a_window_inside_its_bounds_at_its_size() {
         given: None,
         held: (true, true),
         stated: false,
+        text: 100,
     }
     .configured((None, None), Some(classic), false, false);
     assert_eq!(
@@ -1689,11 +1734,12 @@ fn a_fixed_window_cut_by_its_bounds_regrows_when_they_grow() {
         given: None,
         held: (true, true),
         stated: false,
+        text: 100,
     };
     let opened = opened.configured(ask(680, 465), Some(cut), false, false);
     assert_eq!(opened.size, cut);
     let sheet = (817, 680);
-    let barred = opened.refitted(cut, Some(cut), Some(sheet));
+    let barred = opened.refitted(cut, Some(cut), Some(sheet), 100);
     assert_eq!(barred.size, cut);
     let grown = barred.configured(ask(680, 465), big, false, false);
     assert_eq!(grown.size, sheet, "the sheet's whole ask");
@@ -1710,8 +1756,9 @@ fn a_fixed_window_cut_by_its_bounds_regrows_when_they_grow() {
         given: None,
         held: (false, false),
         stated: false,
+        text: 100,
     };
-    let sized = sized.refitted((544, 300), None, Some((948, 532)));
+    let sized = sized.refitted((544, 300), None, Some((948, 532)), 100);
     assert_eq!(
         sized.configured(ask(600, 400), big, false, false).size,
         (600, 400)
