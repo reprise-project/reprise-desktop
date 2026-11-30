@@ -3,6 +3,7 @@ use super::call::{Failure, auth_failure, clean};
 use super::follow::{Joining, Seen, Settle, Why, not_joined};
 use super::wifi::{
     agent_held, key_mgmt_for, new_uuid, profile_owner, rekey_mgmt, rekeyed, wifi_settings,
+    with_props,
 };
 use super::*;
 use zbus::Variant;
@@ -1123,4 +1124,40 @@ fn a_refused_rename_comes_back_for_a_box_and_another_refusal_for_the_balloon() {
         panic!("a command's wake");
     };
     assert_eq!((error.as_deref(), reply), (Some("No."), None));
+}
+
+#[test]
+fn properties_set_autoconnect_and_write_a_typed_key_only() {
+    let current = || {
+        HashMap::from([
+            (
+                "connection".to_string(),
+                props(vec![
+                    ("id", Variant::from("Home")),
+                    ("autoconnect", Variant::from(true)),
+                ]),
+            ),
+            (
+                "802-11-wireless-security".to_string(),
+                props(vec![
+                    ("key-mgmt", Variant::from("wpa-psk")),
+                    ("psk-flags", Variant::from(0u32)),
+                ]),
+            ),
+        ])
+    };
+    let s = with_props(current(), false, None, "");
+    assert_eq!(s["connection"]["autoconnect"], Variant::from(false));
+    assert_eq!(s["connection"]["id"], Variant::from("Home"));
+    assert!(
+        !s["802-11-wireless-security"].contains_key("psk"),
+        "the saved key stays"
+    );
+    let key = psk("hunter22");
+    let s = with_props(current(), true, Some(&key), "wpa-psk");
+    assert_eq!(s["connection"]["autoconnect"], Variant::from(true));
+    assert_eq!(
+        s["802-11-wireless-security"]["psk"],
+        Variant::from("hunter22")
+    );
 }

@@ -320,6 +320,24 @@ fn commands(
 }
 
 fn ran(cmd: &Cmd, result: Result<Option<NmMsg>, Failure>) -> Wake {
+    if let Cmd::SaveWifi { conn_path, .. } = cmd {
+        let why = match result {
+            Ok(_) => None,
+            Err(Failure::Dismissed) => Some(String::new()),
+            Err(Failure::Text(why)) => {
+                log::warn!("{cmd:?} failed: {why}");
+                Some(why)
+            }
+        };
+        return Wake::Ran {
+            device: cmd_device(cmd).map(str::to_string),
+            error: None,
+            reply: Some(Box::new(NmMsg::WifiSaved {
+                conn_path: conn_path.clone(),
+                why,
+            })),
+        };
+    }
     let (reply, error) = match result {
         Ok(reply) => (reply.map(Box::new), None),
         Err(Failure::Dismissed) => {

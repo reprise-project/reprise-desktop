@@ -28,6 +28,7 @@ mod status;
 mod tray;
 mod vpnsheet;
 mod wg;
+mod wifiprops;
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -60,6 +61,7 @@ use reprisekit::{kit_tr, tr};
 const CHOOSER: WinId = WinId::named("chooser");
 const KEY: WinId = WinId::named("key");
 const EAP: WinId = WinId::named("eap");
+const PROPS: WinId = WinId::named("wifiprops");
 const STATUS: WinId = WinId::named("status");
 const VPN: WinId = WinId::named("vpn");
 const IMPORT: WinId = WinId::named("import");
@@ -138,6 +140,8 @@ enum Over {
     Main,
     /// VPN sheet number `n` ([`NetApp::vpn_opened`]) while it is open.
     Vpn(u64),
+    /// A saved network's Properties sheet while it is open.
+    Props,
 }
 
 /// What a notice box answers for.
@@ -167,6 +171,8 @@ struct NetApp {
     refused: HashSet<nm::Ssid>,
     key: Option<keydlg::KeyDialog>,
     eap: Option<keydlg::eap::EapDialog>,
+    /// A saved network's Properties, over the chooser.
+    props: Option<wifiprops::WifiProps>,
     status: Option<status::Status>,
     /// Reads the Status sheet's interface counters while the sheet is open.
     speed: Option<speed::Ticker>,
@@ -270,6 +276,7 @@ impl NetApp {
         self.chooser = None;
         self.key = None;
         self.eap = None;
+        self.props = None;
     }
 
     fn primary_path(&self) -> Option<String> {
@@ -369,6 +376,7 @@ impl NetApp {
         match over {
             Over::Main => Some(repriseapp::MAIN),
             Over::Vpn(n) => (self.vpn.is_some() && *n == self.vpn_opened).then_some(VPN),
+            Over::Props => self.props.as_ref().map(|_| PROPS),
         }
     }
 
@@ -688,6 +696,7 @@ impl NetApp {
                         t.notify(&title, &body);
                     }
                 }
+                nm::NmMsg::WifiSaved { conn_path, why } => self.wifi_saved(&conn_path, why),
                 nm::NmMsg::RenameRefused { device, why } => {
                     let title = (self.snapshot.devices.iter())
                         .find(|d| d.path == device)
@@ -1049,6 +1058,69 @@ impl NetApp {
         }
     }
 
+    fn props_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
+        let out = {
+            let Some(p) = self.props.as_mut() else {
+                return Reply::none();
+            };
+            match ev {
+                Event::CloseRequest => wifiprops::Outcome::Cancel,
+                Event::Pasted(text) => {
+                    let ev = p.form.paste(text);
+                    p.event(ev)
+                }
+                ev => match form_input(&mut p.form, &ev, ctx) {
+                    Some(ev) => p.event(ev),
+                    None => return Reply::none(),
+                },
+            }
+        };
+        match out {
+            wifiprops::Outcome::None => Reply::none(),
+            wifiprops::Outcome::Redraw => Reply::redraw(),
+            wifiprops::Outcome::Cancel => {
+                self.props = None;
+                Reply::redraw_all()
+            }
+            wifiprops::Outcome::Save { autoconnect, key } => {
+                let Some(p) = self.props.as_mut() else {
+                    return Reply::none();
+                };
+                p.set_saving(true);
+                let cmd = nm::Cmd::SaveWifi {
+                    device: p.device.clone(),
+                    conn_path: p.conn_path.clone(),
+                    autoconnect,
+                    key,
+                };
+                self.send(cmd);
+                Reply::redraw()
+            }
+        }
+    }
+
+    /// NetworkManager's answer to the Properties sheet's OK: saved closes the sheet; refused keeps
+    /// it with what was typed, under a box saying why (none for a dismissed password prompt). An
+    /// answer for a sheet closed before it came leaves a reopened one alone.
+    fn wifi_saved(&mut self, conn_path: &str, why: Option<String>) {
+        let Some(p) = self.props.as_mut() else {
+            return;
+        };
+        if !p.saving() || p.conn_path != conn_path {
+            return;
+        }
+        match why {
+            None => self.props = None,
+            Some(why) => {
+                p.set_saving(false);
+                let title = p.title();
+                if !why.is_empty() {
+                    self.tell_over(Over::Props, &title, &why);
+                }
+            }
+        }
+    }
+
     fn hotspot_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
         let out = {
             let Some(d) = self.hotspot.as_mut() else {
@@ -1180,7 +1252,17 @@ impl NetApp {
             Some(c) => c.device_path.clone(),
             None => return Reply::none(),
         };
-        match out {
+        let asks = matches!(
+            out,
+            chooser::Outcome::Forget(_)
+                | chooser::Outcome::Properties(_)
+                | chooser::Outcome::Hidden
+                | chooser::Outcome::Connect {
+                    needs_key: true,
+                    ..
+                }
+        );
+        let reply = match out {
             chooser::Outcome::None => Reply::none(),
             chooser::Outcome::Redraw => Reply::redraw(),
             chooser::Outcome::Close => {
@@ -1197,6 +1279,12 @@ impl NetApp {
             }
             chooser::Outcome::Forget(ssid) => {
                 self.ask_forget(device, ssid);
+                Reply::redraw_all()
+            }
+            chooser::Outcome::Properties(ssid) => {
+                let c = self.chooser.as_ref();
+                let row = c.and_then(|c| c.rows.iter().find(|r| r.ssid == ssid));
+                self.props = row.and_then(|row| wifiprops::WifiProps::new(&device, row));
                 Reply::redraw_all()
             }
             chooser::Outcome::Connect {
@@ -1225,7 +1313,12 @@ impl NetApp {
                 self.key = Some(keydlg::KeyDialog::hidden(&device));
                 Reply::redraw_all()
             }
+        };
+        // The sheet or box opened over the chooser has the pointer now.
+        if let Some(c) = self.chooser.as_mut().filter(|_| asks) {
+            c.let_go();
         }
+        reply
     }
 
     fn key_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
@@ -1435,6 +1528,15 @@ impl App for NetApp {
                 modal: true,
             });
         }
+        if let Some(p) = &self.props {
+            out.push(Child {
+                id: PROPS,
+                title: p.title(),
+                size: u.size(p.client),
+                fixed: true,
+                modal: true,
+            });
+        }
         if self.eap.is_some() {
             out.push(Child {
                 id: EAP,
@@ -1531,6 +1633,11 @@ impl App for NetApp {
                 let clip = form_clipboard(field, &ev);
                 self.key_event(ev, ctx).with_clipboard(clip)
             }
+            PROPS => {
+                let field = self.props.as_ref().and_then(|p| p.form.focused_edit());
+                let clip = form_clipboard(field, &ev);
+                self.props_event(ev, ctx).with_clipboard(clip)
+            }
             EAP => {
                 let field = self.eap.as_ref().and_then(|d| d.form.focused_edit());
                 let clip = form_clipboard(field, &ev);
@@ -1580,6 +1687,22 @@ impl App for NetApp {
                             ..forms.paint()
                         },
                         &k.form,
+                        true,
+                        form_px,
+                    );
+                }
+            }
+            PROPS => {
+                c.fill_rect(c.bounds(), cs.button_face);
+                if let Some(p) = &self.props {
+                    form::draw(
+                        c,
+                        &ctx.text,
+                        &Paint {
+                            s: 1,
+                            ..forms.paint()
+                        },
+                        &p.form,
                         true,
                         form_px,
                     );
@@ -1697,7 +1820,7 @@ impl repriseapp::Extended for NetApp {
     /// dialogs the chooser, a notice its [`Over`], a file dialog [`NetApp::browse_over`].
     fn parent(&self, win: WinId) -> Option<WinId> {
         let over = match win {
-            KEY | EAP => self.chooser.as_ref().map(|_| CHOOSER),
+            KEY | EAP | PROPS => self.chooser.as_ref().map(|_| CHOOSER),
             IMPORT => self.browse_over(),
             w => self.notices.parent(w),
         };
@@ -1731,6 +1854,11 @@ impl repriseapp::Extended for NetApp {
             KEY => {
                 if let Some(k) = &self.key {
                     oneshot::access_form(&k.form, tree, &ctx.text, form_px);
+                }
+            }
+            PROPS => {
+                if let Some(p) = &self.props {
+                    oneshot::access_form(&p.form, tree, &ctx.text, form_px);
                 }
             }
             EAP => {
@@ -1780,6 +1908,7 @@ impl repriseapp::Extended for NetApp {
             HOTSPOT => &mut self.hotspot.as_mut()?.form,
             KEY => &mut self.key.as_mut()?.form,
             EAP => &mut self.eap.as_mut()?.form,
+            PROPS => &mut self.props.as_mut()?.form,
             _ => return None,
         };
         Some(DropForm { form, px: None })
@@ -2144,6 +2273,198 @@ mod tests {
     }
 
     #[test]
+    fn properties_open_over_the_chooser_and_ok_saves_the_profile() {
+        let mut ctx = test_ctx(folder::CLIENT);
+        let (nm, sent) = nm::NmHandle::channel();
+        let mut snapshot = radios(&["/dev/1"]);
+        snapshot.devices[0].wifi = Some(nm::Wifi {
+            aps: vec![nm::AccessPoint {
+                path: "/ap/1".into(),
+                ssid: "k6ap".into(),
+                security: nm::Security::Psk,
+                known: true,
+                manual: true,
+                profiles: vec![nm::SavedProfile {
+                    path: "/settings/3".into(),
+                    id: "k6ap".into(),
+                    key_mgmt: "wpa-psk".into(),
+                    has_key: true,
+                    ..nm::SavedProfile::default()
+                }],
+                ..nm::AccessPoint::default()
+            }],
+            ..nm::Wifi::default()
+        });
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut app = NetApp {
+            nm: Some(nm),
+            nm_rx: Some(rx),
+            snapshot,
+            ..NetApp::default()
+        };
+        app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
+        app.folder_outcome(folder::Outcome::ViewWireless("/dev/1".into()), &ctx);
+        app.chooser_outcome(chooser::Outcome::Properties("k6ap".into()));
+        let child = app.children().into_iter().find(|c| c.id == PROPS);
+        assert_eq!(child.map(|c| c.title).as_deref(), Some("k6ap Properties"));
+        assert_eq!(app.parent(PROPS), Some(CHOOSER));
+        app.event(PROPS, enter(), &mut ctx);
+        assert!(
+            app.props.is_none(),
+            "OK with nothing changed closes at once"
+        );
+        app.chooser_outcome(chooser::Outcome::Properties("k6ap".into()));
+        let p = app.props.as_mut().unwrap();
+        for id in ["key", "confirm"] {
+            p.form.focus_id(id);
+            for ch in "hunter22".chars() {
+                let ev = p.form.key(reprisekit::controls::form::Key::Char(ch));
+                p.event(ev);
+            }
+        }
+        app.event(PROPS, enter(), &mut ctx);
+        assert_eq!(
+            sent.try_recv(),
+            Ok(nm::Cmd::SaveWifi {
+                device: "/dev/1".into(),
+                conn_path: "/settings/3".into(),
+                autoconnect: false,
+                key: Some(nm::Key::Psk(nm::Psk::new("hunter22"))),
+            })
+        );
+        assert!(app.props.is_some(), "the sheet waits for NetworkManager");
+        tx.send(nm::NmMsg::WifiSaved {
+            conn_path: "/settings/3".into(),
+            why: Some("Not authorized.".into()),
+        })
+        .unwrap();
+        app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
+        let (text, win) = shown(&app).expect("a refusal is told");
+        assert_eq!(text, "Not authorized.");
+        assert_eq!(app.parent(win), Some(PROPS));
+        assert!(app.props.is_some(), "a refused save keeps the sheet");
+        app.event(win, enter(), &mut ctx);
+        app.event(PROPS, enter(), &mut ctx);
+        assert!(sent.try_recv().is_ok(), "OK again sends the save again");
+        tx.send(nm::NmMsg::WifiSaved {
+            conn_path: "/settings/3".into(),
+            why: None,
+        })
+        .unwrap();
+        app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
+        assert!(app.props.is_none(), "saved closes the sheet");
+    }
+
+    #[test]
+    fn a_save_answered_after_its_sheet_closed_leaves_the_reopened_sheet_alone() {
+        let mut ctx = test_ctx(folder::CLIENT);
+        let (nm, sent) = nm::NmHandle::channel();
+        let mut snapshot = radios(&["/dev/1"]);
+        let ap = |ssid: &str, path: &str| nm::AccessPoint {
+            path: format!("/ap/{ssid}"),
+            ssid: ssid.into(),
+            security: nm::Security::Psk,
+            known: true,
+            profiles: vec![nm::SavedProfile {
+                path: path.into(),
+                id: ssid.into(),
+                key_mgmt: "wpa-psk".into(),
+                has_key: true,
+                autoconnect: true,
+                ..nm::SavedProfile::default()
+            }],
+            ..nm::AccessPoint::default()
+        };
+        snapshot.devices[0].wifi = Some(nm::Wifi {
+            aps: vec![ap("home", "/settings/1"), ap("cafe", "/settings/2")],
+            ..nm::Wifi::default()
+        });
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut app = NetApp {
+            nm: Some(nm),
+            nm_rx: Some(rx),
+            snapshot,
+            ..NetApp::default()
+        };
+        app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
+        app.folder_outcome(folder::Outcome::ViewWireless("/dev/1".into()), &ctx);
+        app.chooser_outcome(chooser::Outcome::Properties("home".into()));
+        let p = app.props.as_mut().unwrap();
+        p.form.focus_id("auto");
+        let ev = p.form.key(reprisekit::controls::form::Key::Space);
+        p.event(ev);
+        app.event(PROPS, enter(), &mut ctx);
+        assert!(sent.try_recv().is_ok(), "the unchecked box is saved");
+        app.event(PROPS, Event::CloseRequest, &mut ctx);
+        let reply = |conn_path: &str, why: Option<&str>| nm::NmMsg::WifiSaved {
+            conn_path: conn_path.into(),
+            why: why.map(str::to_string),
+        };
+        for path in ["/settings/1", "/settings/2"] {
+            let ssid = if path.ends_with('1') { "home" } else { "cafe" };
+            app.chooser_outcome(chooser::Outcome::Properties(ssid.into()));
+            tx.send(reply("/settings/1", None)).unwrap();
+            tx.send(reply("/settings/1", Some("Not authorized.")))
+                .unwrap();
+            app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
+            assert_eq!(
+                app.props.as_ref().map(|p| p.conn_path.as_str()),
+                Some(path),
+                "the reopened sheet stays open"
+            );
+            assert!(shown(&app).is_none(), "no box over the reopened sheet");
+            app.event(PROPS, Event::CloseRequest, &mut ctx);
+        }
+    }
+
+    #[test]
+    fn the_properties_sheet_is_pinned_in_every_interface_at_1_and_2() {
+        use reprisekit::interface::Interface;
+        reprisekit::pins::fonts();
+        let row = chooser::NetRow {
+            ap: "/ap/1".into(),
+            ssid: "Home".into(),
+            strength: 70,
+            security: nm::Security::Psk,
+            known: true,
+            keyless: false,
+            manual: false,
+            profiles: vec![nm::SavedProfile {
+                id: "Home".into(),
+                autoconnect: true,
+                key_mgmt: "wpa-psk".into(),
+                has_key: true,
+                ..nm::SavedProfile::default()
+            }],
+            active: false,
+            tag: String::new(),
+        };
+        let mut app = NetApp {
+            props: wifiprops::WifiProps::new("/dev/1", &row),
+            ..NetApp::default()
+        };
+        let size = app.props.as_ref().unwrap().client;
+        let mut got = Vec::new();
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            let theme = reprisekit::interfaces::theme_for(i);
+            let mut ctx = test_ctx(size);
+            ctx.text = reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig {
+                family: vec!["Tahoma".into()],
+                ..theme.fonts.clone()
+            })
+            .into();
+            ctx.theme = theme;
+            for d in [1, 2] {
+                let mut c = Canvas::with_scale(size.0 as u32, size.1 as u32, d);
+                ctx.at_scale(d, |ctx| app.draw(PROPS, &mut c, ctx));
+                got.push((format!("{} @{d}", i.as_str()), reprisekit::pins::fnv(&c)));
+            }
+        }
+        let pins = reprisekit::crate_dir!().join("tests/pins/wifiprops.txt");
+        reprisekit::pins::check_file(&pins, &got);
+    }
+
+    #[test]
     fn forget_asks_over_the_chooser_and_only_yes_forgets() {
         let mut ctx = test_ctx(folder::CLIENT);
         let (nm, sent) = nm::NmHandle::channel();
@@ -2157,6 +2478,7 @@ mod tests {
                 profiles: vec![nm::SavedProfile {
                     id: "k6-ask".into(),
                     shared: false,
+                    ..nm::SavedProfile::default()
                 }],
                 ..nm::AccessPoint::default()
             }],

@@ -4,8 +4,8 @@ use super::call::{Failure, activate, call_auth, clean, opath, proxy};
 use super::follow::{Joining, follow};
 use super::snapshot::{get_all, object, saved};
 use super::wifi::{
-    ap_key_mgmt, connection_for, connections_for, new_profile_owner, new_uuid, rekey, uuid_of,
-    wifi_settings,
+    agent_held, ap_key_mgmt, connection_for, connections_for, new_profile_owner, new_uuid, rekey,
+    uuid_of, wifi_settings, with_props,
 };
 use super::*;
 use reprisekit::tr;
@@ -489,6 +489,28 @@ pub(super) async fn act(conn: &Connection, cmd: &Cmd) -> Result<(), Failure> {
             update(conn, conn_path, renamed(current, name)).await
         }
         Cmd::DeleteVpn(conn_path) => delete(conn, conn_path).await,
+        Cmd::SaveWifi {
+            conn_path,
+            autoconnect,
+            key,
+            ..
+        } => {
+            let current = settings_of(conn, conn_path).await?;
+            // A key the profile turned over to a secret agent since the sheet opened would be
+            // left out of the update and lost without a word.
+            if key.as_ref().is_some_and(|k| agent_held(&current, k)) {
+                return Err(tr!("nm-key-now-agent").into());
+            }
+            let offered = match key {
+                Some(Key::Sae(_)) => "sae",
+                _ => "wpa-psk",
+            };
+            let p = proxy(conn, conn_path, CONNECTION_IFACE).await?;
+            let settings = with_props(current, *autoconnect, key.as_ref(), offered);
+            call_auth::<_, ()>(&p, "Update", &(settings,))
+                .await
+                .map(|_| ())
+        }
         Cmd::Forget { device, ssid } => {
             for conn_path in connections_for(conn, device, ssid).await {
                 delete(conn, &conn_path).await?;
