@@ -419,22 +419,30 @@ fn shortcut_target(sc: apps::Shortcut) -> Target {
     }
 }
 
-/// The argument vector that opens a file's `target`, run with no shell. A program's is its bare
-/// path: hosts start a [`Target::Run`] through `run_program`, which may put a script in a terminal.
-pub fn open_argv(
+/// What opening a file's `target` runs, with no shell: a launcher's plan ([`apps::LaunchPlan`])
+/// in its app scope and folder, which stats its program's path. A program's is its bare path:
+/// hosts start a [`Target::Run`] through `run_program`, which may put a script in a terminal.
+pub fn opening(
     target: &Target,
     mime: &apps::MimeDb,
     programs: &[AppEntry],
     terminal: &str,
-) -> Result<Vec<std::ffi::OsString>, apps::ExecRefused> {
+) -> Result<reprisefs::props::Opening, apps::ExecRefused> {
+    let bare = |argv| reprisefs::props::Opening {
+        argv,
+        app: None,
+        dir: None,
+    };
     Ok(match target {
-        Target::Launch(app) => apps::launch_argv(app, terminal)?,
-        Target::Open(path) => match reprisefs::props::open_in(path, mime, programs, terminal)? {
-            Some(open) => open.argv,
-            None => apps::open_argv_for(path),
-        },
-        Target::Run(path, _) => vec![path.into()],
-        Target::Uri(uri) => vec!["xdg-open".into(), uri.into()],
+        Target::Launch(app) => apps::launch_plan(app, terminal)?.opening(),
+        Target::Open(path) => bare(
+            match reprisefs::props::open_in(path, mime, programs, terminal)? {
+                Some(open) => open.argv,
+                None => apps::open_argv_for(path),
+            },
+        ),
+        Target::Run(path, _) => bare(vec![path.into()]),
+        Target::Uri(uri) => bare(vec!["xdg-open".into(), uri.into()]),
     })
 }
 
@@ -914,7 +922,7 @@ mod tests {
         std::fs::write(dir.join(".hidden"), "listed.txt\n").unwrap();
         std::fs::write(dir.join("listed.txt"), "hi").unwrap();
         for f in ["firefox.desktop", "noicon.desktop", "broken.desktop"] {
-            apps::allow_launching(&dir.join(f)).unwrap();
+            crate::harness::trust_launcher(&dir.join(f));
         }
         let list = scan(&dir, &apps::mime_globs(), names::Extensions::Hide, false);
         let names: Vec<&str> = list.iter().map(|e| e.name.as_str()).collect();
@@ -1034,7 +1042,7 @@ mod tests {
         let text = "[Desktop Entry]\nType=Application\nName=Firefox\nExec=firefox\n";
         for f in ["firefox.desktop", "firefox (2).desktop"] {
             std::fs::write(dir.join(f), text).unwrap();
-            apps::allow_launching(&dir.join(f)).unwrap();
+            crate::harness::trust_launcher(&dir.join(f));
         }
         let list = scan(&dir, &apps::mime_globs(), names::Extensions::Hide, false);
         let keys: Vec<(&str, &str)> = list
@@ -1076,7 +1084,7 @@ mod tests {
         .unwrap();
         std::os::unix::fs::symlink(dir.join("notes.txt"), dir.join("link.txt")).unwrap();
         std::os::unix::fs::symlink(dir.join("Reports"), dir.join("Reports link")).unwrap();
-        apps::allow_launching(&dir.join("app.desktop")).unwrap();
+        crate::harness::trust_launcher(&dir.join("app.desktop"));
         let list = scan(&dir, &apps::mime_globs(), names::Extensions::Hide, false);
         let flag = |n: &str| list.iter().find(|e| e.name == n).unwrap().shortcut;
         assert!(!flag("Reports"));
@@ -1314,7 +1322,7 @@ mod tests {
         let list = scan(&dir, &apps::mime_globs(), names::Extensions::Hide, false);
         assert!(plain(&list), "untrusted: a file");
         assert!(list[0].allow_launching);
-        apps::allow_launching(&path).unwrap();
+        crate::harness::trust_launcher(&path);
         let list = scan(&dir, &apps::mime_globs(), names::Extensions::Hide, false);
         assert_eq!(list[0].label, "Document");
         assert!(
@@ -1365,7 +1373,7 @@ mod tests {
             ),
         ] {
             std::fs::write(dir.join(file), text).unwrap();
-            apps::allow_launching(&dir.join(file)).unwrap();
+            crate::harness::trust_launcher(&dir.join(file));
         }
         let list = scan(&dir, &apps::mime_globs(), names::Extensions::Hide, false);
         let names: Vec<&str> = list.iter().map(|e| e.name.as_str()).collect();
@@ -1409,7 +1417,7 @@ mod tests {
             "[Desktop Entry]\nType=Application\nName=Editor\nExec=true\n",
         )
         .unwrap();
-        apps::allow_launching(&app).unwrap();
+        crate::harness::trust_launcher(&app);
         let globs = apps::MimeDb::parse([concat!(
             "50:application/pdf:*.pdf\n50:application/gzip:*.gz\n",
             "50:text/plain:*.txt\n50:application/x-desktop:*.desktop\n",
@@ -1598,7 +1606,7 @@ mod tests {
             "x".repeat(64 * 1024)
         );
         std::fs::write(dir.join("big.desktop"), big).unwrap();
-        apps::allow_launching(&dir.join("big.desktop")).unwrap();
+        crate::harness::trust_launcher(&dir.join("big.desktop"));
         let list = scan(&dir, &apps::mime_globs(), names::Extensions::Hide, false);
         let names: Vec<&str> = list.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, vec!["big.desktop", "pipe.desktop"]);
@@ -1613,19 +1621,25 @@ mod tests {
         let dir = fixture("found");
         let _cleanup = Cleanup(dir.clone());
         let path = dir.join("tool.desktop");
-        std::fs::write(
-            &path,
-            "[Desktop Entry]\nType=Application\nName=Tool\nExec=reprise-tool --go\n",
-        )
-        .unwrap();
-        let argv = || open_argv(&file_target(&path), &apps::MimeDb::empty(), &[], "foot").unwrap();
+        let tool = dir.join("reprise-tool");
+        std::fs::write(&tool, "#!/bin/sh\n").unwrap();
+        chmod_exec(&tool);
+        let text = format!(
+            "[Desktop Entry]\nType=Application\nName=Tool\nExec={} --go\nPath={}\n",
+            tool.display(),
+            dir.display()
+        );
+        std::fs::write(&path, text).unwrap();
+        let opened = || opening(&file_target(&path), &apps::MimeDb::empty(), &[], "foot").unwrap();
+        let argv = || opened().argv;
         assert_eq!(file_target(&path), Target::Open(path.clone()));
         assert!(can_allow_launching_at(&path, &file_target(&path)));
         assert_eq!(argv(), ["xdg-open".into(), path.clone().into_os_string()]);
-        apps::allow_launching(&path).unwrap();
+        crate::harness::trust_launcher(&path);
         assert!(matches!(file_target(&path), Target::Launch(_)));
         assert!(!can_allow_launching_at(&path, &file_target(&path)));
-        assert_eq!(argv(), ["reprise-tool", "--go"]);
+        assert_eq!(argv(), [tool.into_os_string(), "--go".into()]);
+        assert_eq!(opened().dir, Some(dir.clone()), "in its folder");
         match file_target(&path) {
             Target::Launch(app) => assert_eq!(app.id, "tool.desktop", "its app scope"),
             t => panic!("{t:?}"),
@@ -1665,13 +1679,13 @@ mod tests {
         assert_eq!(target("plain.sh"), Target::Open(plain.clone()));
         assert_eq!(target("Photos"), Target::Open(dir.join("Photos")));
         assert_eq!(target("app.desktop"), Target::Open(launcher.clone()));
-        apps::allow_launching(&launcher).unwrap();
+        crate::harness::trust_launcher(&launcher);
         assert!(matches!(file_target(&launcher), Target::Launch(_)));
         for p in [&script, &elf, &photo, &plain] {
             let from_scan = target(&p.file_name().unwrap().to_string_lossy());
             assert_eq!(file_target(p), from_scan, "{}", p.display());
         }
-        let argv = |t: &Target| open_argv(t, &globs, &[], "foot").unwrap();
+        let argv = |t: &Target| opening(t, &globs, &[], "foot").unwrap().argv;
         assert_eq!(argv(&target("hi.sh")), [script.into_os_string()]);
         assert_eq!(
             argv(&target("photo.png")),

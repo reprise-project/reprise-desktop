@@ -44,6 +44,59 @@ pub fn invisible(c: char) -> bool {
     )
 }
 
+/// `text` with every character a reader could miss written as a `\u{...}` escape: anything but
+/// a letter, mark, number, punctuation, symbol or single space, the marks and letters that draw
+/// nothing (variation selectors, fillers, blank patterns), a mark after two in a row (a stack
+/// that could draw over the next line) and a space at the end. Nothing is dropped, so the result
+/// reads back to `text` exactly.
+pub fn shown_exact(text: &str) -> String {
+    use unicode_properties::{GeneralCategoryGroup as G, UnicodeGeneralCategory};
+    let blank = |c: char| {
+        invisible(c)
+            || matches!(
+                c,
+                '\u{034f}'
+                    | '\u{115f}'..='\u{1160}'
+                    | '\u{17b4}'..='\u{17b5}'
+                    | '\u{180b}'..='\u{180f}'
+                    | '\u{2800}'
+                    | '\u{3164}'
+                    | '\u{fe00}'..='\u{fe0f}'
+                    | '\u{ffa0}'
+                    | '\u{e0100}'..='\u{e01ef}'
+            )
+    };
+    const MARKS_MAX: usize = 2;
+    let mut out = String::with_capacity(text.len());
+    let (mut after_space, mut marks) = (false, 0);
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        let group = c.general_category_group();
+        marks = match group {
+            G::Mark => marks + 1,
+            _ => 0,
+        };
+        let plain = match c {
+            ' ' => !after_space && chars.peek().is_some(),
+            '\\' => false,
+            c => {
+                !blank(c)
+                    && match group {
+                        G::Mark => marks <= MARKS_MAX,
+                        G::Letter | G::Number | G::Punctuation | G::Symbol => true,
+                        _ => false,
+                    }
+            }
+        };
+        match plain {
+            true => out.push(c),
+            false => out.extend(c.escape_unicode()),
+        }
+        after_space = c == ' ';
+    }
+    out
+}
+
 #[cfg(test)]
 mod emoji_tests;
 pub mod fontfile;

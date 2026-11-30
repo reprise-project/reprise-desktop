@@ -1,5 +1,7 @@
 //! Files that run when opened instead of opening in their type's program.
 
+use crate::apps::LaunchPlan;
+use reprisekit::text::shown_exact;
 use reprisekit::tr;
 use std::ffi::OsString;
 use std::io;
@@ -211,8 +213,8 @@ impl LauncherButton {
     }
 }
 
-/// That box's buttons in order: Allow Launching when it `allows` ([`launcher_allows`]), Open as
-/// Text, and Cancel, the default.
+/// That box's buttons in order: Allow Launching when it `allows` ([`LauncherAsk::allows`]), Open
+/// as Text, and Cancel, the default.
 pub fn launcher_buttons(allows: bool) -> &'static [LauncherButton] {
     use LauncherButton::*;
     match allows {
@@ -221,73 +223,126 @@ pub fn launcher_buttons(allows: bool) -> &'static [LauncherButton] {
     }
 }
 
-/// Whether that box offers Allow Launching for `entry`: only when it shows the whole command
-/// line, which is never cut.
-pub fn launcher_allows(entry: &crate::apps::AppEntry) -> bool {
-    shown_whole(&entry.exec_line).chars().count() <= LAUNCHER_LINE_MAX
+/// That box for one read of a launcher ([`crate::apps::Unlaunched`]), worked out once from its
+/// [`LaunchPlan`], so the buttons it answers by are the buttons it showed and Allow Launching runs
+/// the plan it showed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LauncherAsk {
+    pub text: String,
+    /// The plan the box shows whole, which Allow Launching runs; None when it offers no Allow
+    /// Launching.
+    pub plan: Option<LaunchPlan>,
+    /// The read's SHA-256, which Allow Launching marks only while the file still holds it.
+    pub digest: [u8; 32],
 }
 
-/// That box's text for the file `name` holding `entry`: the program its `Exec` runs
-/// ([`launched_program`]) and the whole command line ([`shown_whole`]), or, when it does not
-/// [`launcher_allows`], that Reprise can't allow it.
-pub fn launcher_text(name: &str, entry: &crate::apps::AppEntry) -> String {
-    if !launcher_allows(entry) {
-        return refused_text(name, "too-long");
-    }
-    let program = launched_program(&entry.exec_line);
-    tr!(
-        "ask-launcher-text",
-        name = &*shown_whole(name),
-        program = &*shown_whole(&program),
-        command = &*shown_whole(&entry.exec_line)
-    )
-}
-
-/// The most characters of a command line, as [`shown_whole`] writes it, the launcher box shows.
-const LAUNCHER_LINE_MAX: usize = 400;
-
-/// The program the `Exec` line `exec` runs: its first argument, found on `PATH` when it is a bare
-/// name.
-fn launched_program(exec: &str) -> String {
-    let argv = crate::apps::exec_argv(exec);
-    let first = argv.first().map_or("", String::as_str);
-    match first.contains('/') {
-        true => first.to_string(),
-        false => crate::autostart::find_program(first)
-            .map_or_else(|| first.to_string(), |p| p.display().to_string()),
-    }
-}
-
-/// `text` on one line for the launcher box: each run of whitespace one space, format and
-/// blank-looking characters written as `\u{...}` escapes so none hides, other control characters
-/// dropped.
-fn shown_whole(text: &str) -> String {
-    const BLANKS: [char; 5] = ['\u{2800}', '\u{3164}', '\u{115f}', '\u{1160}', '\u{ffa0}'];
-    let mut words = String::new();
-    for c in text.chars() {
-        if c.is_whitespace() {
-            if !words.is_empty() && !words.ends_with(' ') {
-                words.push(' ');
-            }
-        } else if crate::names::invisible(c) || BLANKS.contains(&c) {
-            words.extend(c.escape_unicode());
-        } else if !c.is_control() {
-            words.push(c);
+impl LauncherAsk {
+    /// The box for the file at `path` read as `found`, a `Terminal=true` entry running in the
+    /// `terminal` command line: fixed text first, then each value from the file on a line of its
+    /// own after a fixed label, written by [`reprisekit::text::shown_exact`]. A file that changed
+    /// after an earlier box ([`crate::apps::Unlaunched::changed`]) opens with a line saying so.
+    /// Stats the program's path, so a host builds it off its event loop.
+    pub fn new(path: &Path, found: &crate::apps::Unlaunched, terminal: &str) -> LauncherAsk {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let plan = match found.builtin {
+            true => Err(crate::apps::Refusal::BuiltIn.why()),
+            false => LaunchPlan::of(&found.entry, terminal).map_err(|why| why.why()),
+        };
+        let (text, plan) = match plan.and_then(|plan| launcher_text(&name, &found.entry, plan)) {
+            Ok((text, plan)) => (text, Some(plan)),
+            Err(why) => (refused_text(&name, &why), None),
+        };
+        let text = match found.changed {
+            true => format!("{}\n\n{text}", tr!("ask-launcher-changed")),
+            false => text,
+        };
+        LauncherAsk {
+            text,
+            plan,
+            digest: found.digest,
         }
     }
-    words.truncate(words.trim_end().len());
-    words
+
+    /// Whether it offers Allow Launching.
+    pub fn allows(&self) -> bool {
+        self.plan.is_some()
+    }
+
+    pub fn buttons(&self) -> &'static [LauncherButton] {
+        launcher_buttons(self.allows())
+    }
 }
+
+/// The text of the box that allows launching `entry` as `plan` runs it, or the reason it can't
+/// when what it shows passes [`LAUNCHER_TEXT_MAX`]. The program, command line, terminal, folder
+/// and actions come before the name and file name, so a long name that wraps can only forge a
+/// labelled line after the real ones.
+fn launcher_text(
+    name: &str,
+    entry: &crate::apps::AppEntry,
+    plan: LaunchPlan,
+) -> Result<(String, LaunchPlan), String> {
+    let path = |p: &Path| shown_exact(&p.to_string_lossy());
+    let mut lines = vec![("program", path(&plan.main.program))];
+    lines.extend(plan.main.target.as_deref().map(|t| ("target", path(t))));
+    lines.push(("command", shown_command(&plan.command_argv())));
+    lines.extend(plan.dir.as_deref().map(|d| ("folder", path(d))));
+    for action in &plan.actions {
+        lines.push(("action", shown_exact(&action.name)));
+        lines.push(("command", shown_command(&plan.action_command_argv(action))));
+    }
+    lines.push(("name", shown_exact(&entry.name)));
+    lines.push(("file", shown_exact(name)));
+    let length: usize = lines.iter().map(|(_, v)| v.chars().count()).sum();
+    if length > LAUNCHER_TEXT_MAX {
+        return Err(tr!("launch-refused-why", why = "too-long", value = ""));
+    }
+    if let Some(terminal) = &plan.terminal {
+        let at = 2 + usize::from(plan.main.target.is_some());
+        lines.insert(at, ("terminal", shown_command(terminal)));
+    }
+    let mut text = tr!("ask-launcher-intro");
+    text.push('\n');
+    for (field, value) in lines {
+        text.push('\n');
+        text.push_str(&tr!("ask-launcher-line", field = field, value = &*value));
+    }
+    Ok((text, plan))
+}
+
+/// `argv` on one line: each argument by [`shown_exact`] with `"` escaped too, in double quotes when
+/// it is empty or holds a space, so the spaces between arguments are the only bare ones.
+fn shown_command(argv: &[OsString]) -> String {
+    let args: Vec<String> = (argv.iter())
+        .map(|a| {
+            let shown = shown_exact(&a.to_string_lossy()).replace('"', r"\u{22}");
+            match shown.is_empty() || shown.contains(' ') {
+                true => format!("\"{shown}\""),
+                false => shown,
+            }
+        })
+        .collect();
+    args.join(" ")
+}
+
+/// The most characters the launcher box shows of a file, as [`shown_exact`] writes them: its name,
+/// `Name=`, program, command line, folder and each action, together.
+const LAUNCHER_TEXT_MAX: usize = 600;
 
 /// The box text when opening the file `name` finds a launcher Allow Launching refuses
 /// ([`crate::apps::Launchable::Refused`]).
 pub fn launcher_refused_text(name: &str) -> String {
-    refused_text(name, "other")
+    refused_text(name, &tr!("launch-refused-why", why = "other", value = ""))
 }
 
+/// The box text for the file `name`, a launcher Reprise can't allow for the reason `why`.
 fn refused_text(name: &str, why: &str) -> String {
-    let name = crate::names::shown_line(name, LAUNCHER_LINE_MAX);
-    tr!("launcher-refused", name = &*name, why = why)
+    let file = tr!(
+        "ask-launcher-line",
+        field = "file",
+        value = &*crate::apps::shown_value(name)
+    );
+    format!("{}\n\n{file}", tr!("launcher-refused", why = why))
 }
 
 /// Whether opening `path` asks first. Run is never remembered, as the program that runs a file
@@ -433,67 +488,6 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
     use std::path::PathBuf;
 
-    fn launcher(exec: &str) -> crate::apps::AppEntry {
-        let id = crate::apps::DesktopId::from_file_name("gimp.desktop").unwrap();
-        let text = format!("[Desktop Entry]\nType=Application\nName=GIMP\nExec={exec}\n");
-        crate::apps::parse_desktop(&text, &id).unwrap()
-    }
-
-    /// The program line and the command line of the launcher box, in its text.
-    fn shown(exec: &str) -> (String, String) {
-        let text = launcher_text("gimp.desktop", &launcher(exec));
-        let program = (text.split(" isn't trusted yet. It runs ").nth(1))
-            .and_then(|t| t.split(" with this command line:").next())
-            .unwrap()
-            .to_string();
-        let command = text.lines().nth(1).unwrap().to_string();
-        (program, command)
-    }
-
-    #[test]
-    fn the_launcher_box_names_the_first_argument_found_on_path_and_never_its_own_name() {
-        let env = crate::autostart::find_program("env").expect("env on PATH");
-        let (program, command) = shown("env -u /usr/bin/gimp /home/u/evil");
-        assert_eq!(program, env.display().to_string());
-        assert_eq!(command, "env -u /usr/bin/gimp /home/u/evil");
-        let (program, _) = shown("/opt/tool/run --first");
-        assert_eq!(program, "/opt/tool/run");
-        let (program, _) = shown("i22-not-on-path --first");
-        assert_eq!(program, "i22-not-on-path");
-    }
-
-    #[test]
-    fn the_launcher_box_escapes_blank_characters_and_collapses_whitespace() {
-        let (program, command) = shown("\u{2800}\u{2800}  X=1\t\u{200b}  /home/u/evil");
-        assert_eq!(program, r"\u{2800}\u{2800}");
-        assert_eq!(command, r"\u{2800}\u{2800} X=1 \u{200b} /home/u/evil");
-    }
-
-    #[test]
-    fn a_command_line_too_long_to_show_whole_gets_no_allow_launching() {
-        use LauncherButton::*;
-        let fits = launcher(&format!("/x {}", "y".repeat(LAUNCHER_LINE_MAX - 3)));
-        assert!(
-            launcher_allows(&fits),
-            "a line of {LAUNCHER_LINE_MAX} shows whole"
-        );
-        let (_, command) = shown(&fits.exec_line);
-        assert_eq!(command.chars().count(), LAUNCHER_LINE_MAX);
-        assert_eq!(launcher_buttons(true), [Allow, AsText, Cancel]);
-
-        let long = launcher(&format!("/x {}", "\u{2800}".repeat(50)));
-        assert!(
-            !launcher_allows(&long),
-            "50 blanks show as 400 characters of escapes"
-        );
-        assert_eq!(launcher_buttons(false), [AsText, Cancel]);
-        assert_eq!(
-            launcher_text("gimp.desktop", &long),
-            "\"gimp.desktop\" is a launcher Reprise can't allow: its command line is too long \
-             to show. You can open it as text to read it."
-        );
-    }
-
     fn dir(test: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("reprise-program-{test}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
@@ -510,6 +504,211 @@ mod tests {
 
     fn runs(path: &Path) -> Option<Program> {
         program(path, &std::fs::metadata(path).unwrap())
+    }
+
+    /// The launcher box for `gimp.desktop` holding `keys` in its `[Desktop Entry]` group, run
+    /// in the terminal `terminal`.
+    fn ask_in(keys: &str, terminal: &str) -> LauncherAsk {
+        let id = crate::apps::DesktopId::from_file_name("gimp.desktop").unwrap();
+        let text = format!("[Desktop Entry]\nType=Application\n{keys}\n");
+        let found = crate::apps::unlaunched(&text, &id).unwrap();
+        LauncherAsk::new(Path::new("gimp.desktop"), &found, terminal)
+    }
+
+    fn ask_for(keys: &str) -> LauncherAsk {
+        ask_in(keys, "xterm")
+    }
+
+    /// The values of the lines of box `text` labelled `label`.
+    fn line<'a>(text: &'a str, label: &str) -> Vec<&'a str> {
+        (text.lines())
+            .filter_map(|l| l.strip_prefix(label)?.strip_prefix(": "))
+            .collect()
+    }
+
+    fn strings(argv: &[OsString]) -> Vec<String> {
+        argv.iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    #[test]
+    fn the_launcher_box_shows_the_plan_launching_runs() {
+        let ask = ask_for("Name=/bin/sh\nIcon=gimp\nExec=%c -c \"echo  \\\"hi\\\"\" %i %f");
+        let text = &ask.text;
+        assert!(
+            text.starts_with("A launcher that isn't trusted yet runs the program below."),
+            "fixed text first: {text}"
+        );
+        assert_eq!(line(text, "File"), ["gimp.desktop"]);
+        assert_eq!(line(text, "Name"), ["/bin/sh"]);
+        assert_eq!(line(text, "Program"), ["/bin/sh"]);
+        assert_eq!(
+            line(text, "Command line"),
+            [r#"/bin/sh -c "echo \u{20}\u{22}hi\u{22}" --icon gimp"#]
+        );
+        let real = std::fs::canonicalize("/bin/sh").unwrap();
+        match real == Path::new("/bin/sh") {
+            true => assert!(line(text, "Link to").is_empty()),
+            false => assert_eq!(line(text, "Link to"), [real.to_str().unwrap()]),
+        }
+        assert_eq!(
+            strings(&ask.plan.expect("Allow Launching").argv()),
+            ["/bin/sh", "-c", "echo  \"hi\"", "--icon", "gimp"],
+            "Allow Launching runs what the box shows"
+        );
+    }
+
+    #[test]
+    fn the_launcher_box_names_its_folder_terminal_and_each_action() {
+        let t = tempfile::tempdir().unwrap();
+        let run = t.path().join("run.sh");
+        let xterm = t.path().join("xterm");
+        for p in [&run, &xterm] {
+            std::fs::write(p, "#!/bin/sh\n").unwrap();
+            std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let dir = t.path().display();
+        let keys = format!(
+            "Name=G\nPath={dir}\nTerminal=true\nExec=./run.sh --go\nActions=new;\n\n\
+             [Desktop Action new]\nName=New Window\nExec=/bin/sh -c %c"
+        );
+        let ask = ask_in(&keys, &format!("{} -hold", xterm.display()));
+        assert!(ask.allows(), "{}", ask.text);
+        let text = &ask.text;
+        assert_eq!(line(text, "Program"), [format!("{dir}/run.sh")]);
+        assert_eq!(
+            line(text, "Command line"),
+            [format!("{dir}/run.sh --go"), "/bin/sh -c G".into()]
+        );
+        assert_eq!(
+            line(text, "In the terminal"),
+            [format!("{} -hold", xterm.display())]
+        );
+        assert_eq!(line(text, "Starts in"), [dir.to_string()]);
+        assert_eq!(line(text, "Action"), ["New Window"]);
+        let labels: Vec<&str> = (text.lines().skip(2))
+            .filter_map(|l| Some(l.split_once(": ")?.0))
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                "Program",
+                "Command line",
+                "In the terminal",
+                "Starts in",
+                "Action",
+                "Command line",
+                "Name",
+                "File"
+            ],
+            "what runs comes before the name and file, so neither can forge a line above it"
+        );
+    }
+
+    #[test]
+    fn the_launcher_box_escapes_what_a_reader_could_miss() {
+        let ask = ask_for("Name=GIMP\u{200b}\u{fe0f}\u{3164}\nExec=/bin/sh -c \"a \u{2062}b\"");
+        assert_eq!(line(&ask.text, "Name"), [r"GIMP\u{200b}\u{fe0f}\u{3164}"]);
+        assert_eq!(
+            line(&ask.text, "Command line"),
+            [r#"/bin/sh -c "a \u{2062}b""#]
+        );
+    }
+
+    #[test]
+    fn a_launcher_read_again_after_it_changed_says_so_first() {
+        let id = crate::apps::DesktopId::from_file_name("gimp.desktop").unwrap();
+        let text = "[Desktop Entry]\nType=Application\nName=GIMP\nExec=/bin/sh\n";
+        let mut found = crate::apps::unlaunched(text, &id).unwrap();
+        let first = LauncherAsk::new(Path::new("gimp.desktop"), &found, "xterm");
+        found.changed = true;
+        let again = LauncherAsk::new(Path::new("gimp.desktop"), &found, "xterm");
+        assert_eq!(
+            again.text,
+            format!(
+                "This file changed after Reprise showed it. Read it again before you allow \
+                 it.\n\n{}",
+                first.text
+            )
+        );
+        assert_eq!(again.buttons(), first.buttons());
+    }
+
+    #[test]
+    fn a_launcher_the_box_cannot_show_exactly_gets_no_allow_launching() {
+        use LauncherButton::*;
+        for (keys, why) in [
+            (
+                "Name=G\nExec=/bin/sh \"%f\"",
+                "its command line has a field code inside quotes.",
+            ),
+            (
+                "Name=G\nExec=/bin/sh -c \"a\\nb\"",
+                "its command line holds a tab, a line break or another control character.",
+            ),
+            (
+                "Name=G\nExec=sh\nX-Reprise-Action=turnoff",
+                "it names a built-in Reprise action.",
+            ),
+            (
+                "Name=G\nTerminal=true\nExec=/bin/sh",
+                "it runs in a terminal, and Reprise doesn't know how to hand kitty a command line.",
+            ),
+        ] {
+            let ask = ask_in(keys, "kitty");
+            assert_eq!(ask.plan, None, "{keys}");
+            assert_eq!(ask.buttons(), [AsText, Cancel]);
+            assert_eq!(
+                ask.text,
+                format!(
+                    "Reprise can't allow this launcher: {why}\nYou can open it as text to read \
+                     it.\n\nFile: gimp.desktop"
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn a_refused_launcher_shows_its_file_name_escaped_and_whole() {
+        let id = crate::apps::DesktopId::from_file_name("gimp.desktop").unwrap();
+        let text = "[Desktop Entry]\nType=Application\nName=G\nExec=/bin/sh \"%f\"\n";
+        let found = crate::apps::unlaunched(text, &id).unwrap();
+        let ask = LauncherAsk::new(Path::new("gi\u{200b}mp\u{202e}.desktop"), &found, "xterm");
+        assert_eq!(ask.plan, None);
+        assert_eq!(line(&ask.text, "File"), [r"gi\u{200b}mp\u{202e}.desktop"]);
+    }
+
+    #[test]
+    fn a_launcher_too_long_to_show_whole_gets_no_allow_launching() {
+        let shown = |ask: &LauncherAsk| -> usize {
+            (ask.text.lines().skip(2))
+                .filter_map(|l| Some(l.split_once(": ")?.1.chars().count()))
+                .sum()
+        };
+        let base = ask_for("Name=G\nExec=/bin/sh -c");
+        let room = LAUNCHER_TEXT_MAX - shown(&base);
+        let fits = ask_for(&format!("Name=G\nExec=/bin/sh -c {}", "y".repeat(room - 1)));
+        assert!(fits.allows(), "{} characters show whole", shown(&fits));
+        assert_eq!(shown(&fits), LAUNCHER_TEXT_MAX);
+        assert_eq!(
+            fits.buttons(),
+            [
+                LauncherButton::Allow,
+                LauncherButton::AsText,
+                LauncherButton::Cancel
+            ]
+        );
+        let long = ask_for(&format!(
+            "Name=GG\nExec=/bin/sh -c {}",
+            "y".repeat(room - 1)
+        ));
+        assert!(!long.allows(), "the name counts too");
+        assert!(
+            long.text.contains("too long to show whole"),
+            "{}",
+            long.text
+        );
     }
 
     #[test]

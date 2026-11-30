@@ -435,11 +435,11 @@ pub enum Outcome {
     /// [`DialogAction::MountImage`].
     MountImage(std::path::PathBuf),
     /// The untrusted launcher box's answer for the `.desktop` file at `path`: Allow Launching
-    /// while it holds the bytes the box showed (their SHA-256) and launch it, or (None) open it in
+    /// while it holds the bytes the box showed and run the plan it showed, or (None) open it in
     /// Notepad.
     Launcher {
         path: std::path::PathBuf,
-        allow: Option<[u8; 32]>,
+        allow: Option<Box<reprisefs::program::LauncherAsk>>,
     },
     /// [`DialogAction::UndoErase`].
     UndoErase(reprisefs::undo::EntryId),

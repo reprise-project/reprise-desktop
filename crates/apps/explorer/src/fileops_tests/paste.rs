@@ -881,9 +881,14 @@ fn paste_on_a_folder_lands_the_clipboards_files_inside_it() {
 #[test]
 fn paste_on_a_launcher_opens_the_clipboards_files_in_its_program() {
     let dir = tempfile::tempdir().expect("a temp dir");
+    let bin = tempfile::tempdir().expect("a temp dir");
+    let editor = crate::tests::program_in(bin.path(), "editor");
     reprisefs::apps::write_launcher(
         &dir.path().join("editor.desktop"),
-        "[Desktop Entry]\nType=Application\nName=Editor\nExec=editor %f\n",
+        &format!(
+            "[Desktop Entry]\nType=Application\nName=Editor\nExec={} %f\n",
+            editor.display()
+        ),
     )
     .expect("write");
     std::fs::write(dir.path().join("a.txt"), "1").expect("write");
@@ -903,8 +908,8 @@ fn paste_on_a_launcher_opens_the_clipboards_files_in_its_program() {
     assert_eq!(
         reply.spawn,
         [
-            vec![OsString::from("editor"), dir.path().join("a.txt").into()],
-            vec![OsString::from("editor"), OsString::from("/srv/b.txt")],
+            vec![editor.clone().into(), dir.path().join("a.txt").into()],
+            vec![editor.into(), OsString::from("/srv/b.txt")],
         ]
     );
     assert_eq!(reply.spawn_app.as_ref().map(|a| a.as_str()), Some("editor"));

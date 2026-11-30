@@ -45,20 +45,6 @@ pub struct DesktopAction {
     pub exec_line: String,
 }
 
-/// `dir` when it is a folder, else None with a warning, so a launch whose `Path=` is gone starts
-/// in the caller's own folder.
-pub fn start_dir(dir: Option<&Path>) -> Option<&Path> {
-    let dir = dir?;
-    if dir.is_dir() {
-        return Some(dir);
-    }
-    log::warn!(
-        "{} is not a folder; starting in the default one",
-        dir.display()
-    );
-    None
-}
-
 impl AppEntry {
     /// The names search matches: `name`, then `plain_name`.
     pub fn search_names(&self) -> impl Iterator<Item = &str> {
@@ -137,9 +123,16 @@ pub fn exec_argv(exec: &str) -> Vec<String> {
 /// `exec`'s first argument as [`exec_argv`] reads it, and the unparsed rest
 /// of the line after it.
 pub fn exec_program_and_rest(exec: &str) -> (String, &str) {
+    let first = first_word(exec);
+    let program = exec_argv(first).pop().unwrap_or_default();
+    let exec = exec.trim_start();
+    (program, exec[first.len()..].trim())
+}
+
+/// `exec`'s first argument as written, quotes and field codes kept.
+pub(crate) fn first_word(exec: &str) -> &str {
     let exec = exec.trim_start();
     let mut quoted = false;
-    let mut end = exec.len();
     let mut chars = exec.char_indices();
     while let Some((i, c)) = chars.next() {
         match c {
@@ -147,15 +140,11 @@ pub fn exec_program_and_rest(exec: &str) -> (String, &str) {
             '\\' if quoted => {
                 chars.next();
             }
-            c if c.is_whitespace() && !quoted => {
-                end = i;
-                break;
-            }
+            c if c.is_whitespace() && !quoted => return &exec[..i],
             _ => {}
         }
     }
-    let program = exec_argv(&exec[..end]).pop().unwrap_or_default();
-    (program, exec[end..].trim())
+    exec
 }
 
 /// `arg` written so [`exec_argv`] reads it back as one argument.
@@ -245,7 +234,7 @@ const FIELD_CODES: &str = "fFuUdDnNickvm";
 
 /// Whether `exec` puts a field code inside a quoted argument, which the Desktop Entry spec
 /// forbids: a shell given that argument would read a file's name as shell text.
-fn quotes_a_field_code(exec: &str) -> bool {
+pub(crate) fn quotes_a_field_code(exec: &str) -> bool {
     let mut quoted = false;
     let mut chars = exec.chars();
     while let Some(c) = chars.next() {
@@ -266,16 +255,19 @@ fn quotes_a_field_code(exec: &str) -> bool {
     false
 }
 
-/// A desktop entry that [`open_argv`] and [`launch_argv`] refuse to run: its `Exec` has a field
-/// code inside quotes. Its text is the message a host shows.
+/// A desktop entry Reprise refuses to run: [`open_argv`] and [`launch_argv`] refuse a field code
+/// inside quotes, [`LaunchPlan::of`] a launcher it can't plan. Its text is the message a host
+/// shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExecRefused {
     pub name: String,
+    pub why: Box<Refusal>,
 }
 
 impl std::fmt::Display for ExecRefused {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&tr!("exec-refused", name = &*self.name))
+        let why = self.why.why();
+        f.write_str(&tr!("exec-refused", name = &*self.name, why = &*why))
     }
 }
 
@@ -289,6 +281,7 @@ fn refuse_quoted(exec: &str, id: &DesktopId, name: &str) -> Result<(), ExecRefus
         log::warn!("{id}: Exec has a field code inside quotes; not run");
         return Err(ExecRefused {
             name: name.to_string(),
+            why: Box::new(Refusal::Quoted),
         });
     }
     Ok(())
@@ -696,6 +689,11 @@ pub struct Unlaunched {
     /// SHA-256 of the bytes `entry` was parsed from, which Allow Launching marks only while the
     /// file still holds them ([`allow_shown`]).
     pub digest: [u8; 32],
+    /// Read again by Allow Launching because the file held other bytes than the box showed.
+    pub changed: bool,
+    /// It holds `X-Reprise-Action`, a key only Reprise writes, which a Quick Launch copy of it
+    /// would run as a built-in action.
+    pub builtin: bool,
 }
 
 /// The [`Unlaunched`] the `.desktop` text `text` of desktop id `id` is, when it holds a program
@@ -704,7 +702,12 @@ pub(crate) fn unlaunched(text: &str, id: &DesktopId) -> Option<Unlaunched> {
     use sha2::Digest;
     let entry = parse_desktop(text, id)?;
     let digest = sha2::Sha256::digest(text.as_bytes()).into();
-    Some(Unlaunched { entry, digest })
+    Some(Unlaunched {
+        entry,
+        digest,
+        changed: false,
+        builtin: desktop_entry_kv(text).contains_key(crate::quicklaunch::ACTION_KEY),
+    })
 }
 
 /// What opening a file finds of a program `.desktop` file that is not a launcher yet.
@@ -1690,18 +1693,17 @@ pub fn icon_for_app_id<'a>(entries: &'a [AppEntry], app_id: &AppId) -> Option<&'
 
 mod appid;
 mod desktopid;
+mod plan;
 mod terminal;
 mod trust;
 pub use appid::{AppId, entry_for_app_id};
 pub use desktopid::DesktopId;
+pub use plan::{LaunchPlan, PlannedAction, PlannedCommand, Refusal, launch_plan, shown_value};
 pub use terminal::{CommandForm, command_form, in_terminal, terminal_argv};
-#[cfg(test)]
-pub(crate) use trust::is_trusted;
-pub use trust::{
-    Allowed, allow_failed_why, allow_launching, allow_shown, allow_written, read_trusted,
-    set_trusted,
-};
+pub use trust::{Allowed, allow_failed_why, allow_shown, allow_written, read_trusted};
 pub(crate) use trust::{TRUST_XATTR, carry_trust, mark_written};
+#[cfg(test)]
+pub(crate) use trust::{is_trusted, set_trusted};
 
 #[cfg(test)]
 pub(crate) mod tests;

@@ -732,9 +732,14 @@ fn about_opens_the_shared_box_with_the_explorer_name() {
 fn a_launcher_lists_runs_and_renames_by_its_name() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let path = dir.path().join("a.foot.desktop");
+    let bin = tempfile::tempdir().expect("a temp dir");
+    let foot = crate::tests::program_in(bin.path(), "foot");
     reprisefs::apps::write_launcher(
         &path,
-        "[Desktop Entry]\nType=Application\nName=Terminal\nExec=foot\nIcon=utilities-terminal\n",
+        &format!(
+            "[Desktop Entry]\nType=Application\nName=Terminal\nExec={}\nIcon=utilities-terminal\n",
+            foot.display()
+        ),
     )
     .expect("write");
     std::fs::write(dir.path().join("notes.txt"), "x").expect("write");
@@ -750,7 +755,7 @@ fn a_launcher_lists_runs_and_renames_by_its_name() {
 
     ex.sv.selection.set_only(Some(1));
     let reply = ex.open_selected(&mut ctx);
-    assert_eq!(reply.spawn, [vec![std::ffi::OsString::from("foot")]]);
+    assert_eq!(reply.spawn, [vec![foot.into_os_string()]]);
 
     ex.properties(&mut ctx);
     let p = ex.props.as_ref().expect("the sheet");

@@ -74,8 +74,9 @@ impl State {
         file_menu(m, mime.as_deref())
     }
 
-    /// How a found folder, launcher, program or web link opens, from its `facts`: as its icon on
-    /// the desktop would. A file opens through [`State::open_document`].
+    /// How a found folder, program or web link opens, from its `facts`: as its icon on the desktop
+    /// would. A file opens through [`State::open_document`], a launcher through
+    /// [`State::launch_launcher`].
     fn found_opening(&self, facts: &desktop::FileFacts) -> Result<Opening, apps::ExecRefused> {
         Ok(match &facts.target {
             Target::Open(dir) if facts.is_dir => Opening {
@@ -83,14 +84,9 @@ impl State {
                 app: None,
                 dir: None,
             },
-            Target::Launch(app) => Opening::of(app, apps::launch_argv(app, &self.config.terminal)?),
-            target => Opening {
-                argv: self.with_mime(|db| {
-                    desktop::open_argv(target, db, &self.app_index, &self.config.terminal)
-                })?,
-                app: None,
-                dir: None,
-            },
+            target => self.with_mime(|db| {
+                desktop::opening(target, db, &self.app_index, &self.config.terminal)
+            })?,
         })
     }
 
@@ -106,6 +102,7 @@ impl State {
         match &facts.target {
             Target::Run(file, program) => self.run_program(file, *program, open, how),
             Target::Open(file) if !facts.is_dir => self.open_document(file, None, how, true),
+            Target::Launch(app) => self.launch_launcher((**app).clone()),
             _ => match self.found_opening(facts) {
                 Ok(open) => self.spawn_opening_activated(&open),
                 Err(refused) => self.exec_refused(&refused),
@@ -127,7 +124,7 @@ impl State {
             Dc::Run(open) => self.open_found_as(facts, open, Confirm::Skip),
             Dc::AllowLaunching => {
                 if facts.allow_launching {
-                    self.allow_launching(&[path]);
+                    self.ask_allow_launching(path);
                 }
             }
             Dc::OpenFileLocation => self.open_file_location(&path),
@@ -342,7 +339,7 @@ mod tests {
         assert_eq!(commands[allow - 1], Some(DesktopCommand::OpenWith));
         assert!(!items.iter().any(|(l, _)| l == "Run as..."));
 
-        apps::allow_launching(&path).unwrap();
+        crate::harness::trust_launcher(&path);
         let (items, commands) = rows(&path);
         assert!(!commands.contains(&Some(DesktopCommand::AllowLaunching)));
         assert!(

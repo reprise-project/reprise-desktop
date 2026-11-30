@@ -249,18 +249,10 @@ fn marker_of(file: &std::fs::File) -> Option<Vec<u8>> {
 }
 
 /// Mark the file at `path` trusted as it is now; any later change to its contents drops it.
-pub fn set_trusted(path: &Path) -> io::Result<()> {
+#[cfg(test)]
+pub(crate) fn set_trusted(path: &Path) -> io::Result<()> {
     let file = open(path)?;
     mark(&file)
-}
-
-/// Allow the `.desktop` file at `path` to launch: the trust marker over what it holds, then the
-/// owner's execute bit. A symlink is refused, and both land on the one file opened; where the
-/// marker cannot be written the mode stays as it was.
-pub fn allow_launching(path: &Path) -> io::Result<()> {
-    let file = open_own(path)?;
-    mark(&file)?;
-    allow_exec(&file)
 }
 
 /// Allow the launcher this process just wrote as `bytes` through `file` to launch: the marker over
@@ -300,7 +292,10 @@ pub fn allow_shown(path: &Path, shown: &[u8; 32]) -> io::Result<Allowed> {
     let id = (name.and_then(|n| super::DesktopId::from_file_name(&n))).ok_or_else(not_a_program)?;
     let found = super::unlaunched(&text, &id).ok_or_else(not_a_program)?;
     if found.digest != *shown {
-        return Ok(Allowed::Changed(found));
+        return Ok(Allowed::Changed(super::Unlaunched {
+            changed: true,
+            ..found
+        }));
     }
     mark_written(&file, text.as_bytes())?;
     allow_exec(&file)?;
@@ -375,6 +370,7 @@ pub(crate) fn carry_trust(src: &std::fs::File, to: &std::fs::File) -> io::Result
 }
 
 /// Mark `file` with the marker of what it holds.
+#[cfg(test)]
 fn mark(file: &std::fs::File) -> io::Result<()> {
     set_marker(file, &value(&key()?, &ident_fd(file)?))
 }

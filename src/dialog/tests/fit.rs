@@ -54,10 +54,7 @@ fn measured_forms() -> Vec<Measured> {
             icon: None,
         }),
         Measured::Consent(reprisekit::controls::msgbox::Fields {
-            text: reprisefs::program::launcher_text(
-                "calc.desktop",
-                &crate::dialogview::tests::calc_launcher().entry,
-            ),
+            text: crate::dialogview::tests::calc_launcher().text,
             icon: Some(crate::raster::Canvas::new(32, 32)),
             buttons: (reprisefs::program::launcher_buttons(true).iter())
                 .map(|b| b.label())

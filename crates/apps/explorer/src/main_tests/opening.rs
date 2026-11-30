@@ -233,7 +233,8 @@ fn opening_a_launcher_not_allowed_yet_asks_and_allow_launching_launches_what_it_
 
     open(&mut ex, &mut ctx);
     assert!(
-        text(&ex).contains("/true with this command line"),
+        text(&ex).contains("\nProgram: /")
+            && text(&ex).ends_with("/true\nName: I22 Calc\nFile: i22calc.desktop"),
         "{}",
         text(&ex)
     );
@@ -272,6 +273,11 @@ fn opening_a_launcher_not_allowed_yet_asks_and_allow_launching_launches_what_it_
     assert!(reply.spawn.is_empty(), "nothing launches");
     assert!(text(&ex).contains("ruin"), "asked again: {}", text(&ex));
     assert!(
+        text(&ex).starts_with("This file changed after Reprise showed it."),
+        "the second box says the file changed: {}",
+        text(&ex)
+    );
+    assert!(
         reprisefs::apps::read_trusted(&path).is_none(),
         "nothing marked"
     );
@@ -286,9 +292,10 @@ fn opening_a_launcher_not_allowed_yet_asks_and_allow_launching_launches_what_it_
         return;
     }
     assert_eq!(reply.spawn.len(), 1, "Allow Launching launches it");
-    assert_eq!(
-        reply.spawn[0].last(),
-        Some(&std::ffi::OsString::from("true"))
+    let ran = std::path::Path::new(&reply.spawn[0][0]);
+    assert!(
+        ran.is_absolute() && ran.file_name() == Some("true".as_ref()),
+        "the plan's program by its path: {ran:?}"
     );
 }
 
@@ -299,7 +306,7 @@ fn a_launcher_too_long_to_show_whole_offers_open_as_text_and_no_allow_launching(
     use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event};
     let dir = tempfile::tempdir().expect("a temp dir");
     let path = dir.path().join("long.desktop");
-    let exec = format!("true{}", " --flag".repeat(60));
+    let exec = format!("true{}", " --flag".repeat(100));
     let text = format!("[Desktop Entry]\nType=Application\nName=Long\nExec={exec}\n");
     std::fs::write(&path, text).expect("write");
     let mut ctx = test_ctx();

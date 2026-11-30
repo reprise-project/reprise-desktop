@@ -107,6 +107,7 @@ fn describe(a: &Action) -> (&'static str, String) {
     match a {
         Action::Spawn(cmd) => (PROGRAMS, tr!("dlg-keys-run", command = cmd.as_str())),
         Action::Exec { app, .. } => (PROGRAMS, tr!("dlg-keys-start", app = app.as_str())),
+        Action::LaunchFile(app) => (PROGRAMS, tr!("dlg-keys-start", app = app.id.as_str())),
         a => named(a.name().unwrap_or_default()),
     }
 }

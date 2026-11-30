@@ -10,9 +10,8 @@ pub enum Kind {
     EndSession,
     /// Location prompt for this desktop id; `location_event`.
     Location(String),
-    /// The box before the untrusted launcher at this path, shown holding the bytes of this
-    /// SHA-256 when it offers Allow Launching, opens; `launcher_event`.
-    Launcher(std::path::PathBuf, Option<[u8; 32]>),
+    /// The box `LauncherAsk` before the untrusted launcher at this path opens; `launcher_event`.
+    Launcher(std::path::PathBuf, Box<reprisefs::program::LauncherAsk>),
 }
 
 /// A form dialog: its size at 100% text, its form, and which dialog it is. The client sits
@@ -174,7 +173,7 @@ impl FormDialog {
         match self.kind {
             FormKind::EndSession => session_end_event(ev),
             FormKind::Location(ref id) => location_event(self, id.clone(), ev),
-            FormKind::Launcher(ref path, shown) => launcher_event(path, shown, ev),
+            FormKind::Launcher(ref path, ref ask) => launcher_event(path, ask, ev),
         }
     }
 
@@ -211,25 +210,28 @@ fn session_end_event(ev: reprisekit::controls::form::Event) -> Outcome {
     }
 }
 
-/// The untrusted launcher box's events ([`reprisefs::program::launcher_buttons`]): Allow
-/// Launching (while the file holds the `shown` bytes) and Open as Text answer for the file at
-/// `path`; Enter presses Cancel.
+/// The untrusted launcher box `ask`'s events ([`reprisefs::program::LauncherAsk::buttons`]):
+/// Allow Launching (while the file holds the bytes it showed) and Open as Text answer for the file
+/// at `path`; Enter presses Cancel.
 fn launcher_event(
     path: &std::path::Path,
-    shown: Option<[u8; 32]>,
+    ask: &reprisefs::program::LauncherAsk,
     ev: reprisekit::controls::form::Event,
 ) -> Outcome {
-    use reprisefs::program::{LauncherButton, launcher_buttons};
+    use reprisefs::program::LauncherButton;
     use reprisekit::controls::{form::Event, msgbox};
     let path = path.to_path_buf();
     let pick = |id| {
         (0..)
-            .zip(launcher_buttons(shown.is_some()))
+            .zip(ask.buttons())
             .find_map(|(i, &b)| (msgbox::button_id(i) == id).then_some(b))
     };
     match ev {
         Event::Pressed(id) => match pick(id) {
-            Some(LauncherButton::Allow) => Outcome::Launcher { path, allow: shown },
+            Some(LauncherButton::Allow) => Outcome::Launcher {
+                path,
+                allow: Some(Box::new(ask.clone())),
+            },
             Some(LauncherButton::AsText) => Outcome::Launcher { path, allow: None },
             Some(LauncherButton::Cancel) | None => Outcome::Close,
         },

@@ -1001,21 +1001,25 @@ pub fn spawn_argv<S: AsRef<std::ffi::OsStr> + std::fmt::Debug>(
     spawn_argv_in(argv, None, None, env, launch);
 }
 
-/// `spawn_argv` in `dir` (else, or when it is no folder, reprise's own) inside
+/// `spawn_argv` in `dir` (else reprise's own; a `dir` that is no folder fails it) inside
 /// `app-reprise-<name>-*.scope`, which gives the portal its app id: `name` is `app`, else the
-/// program's name.
+/// program's name. False when the program did not start, which it logs.
 pub fn spawn_argv_in<S: AsRef<std::ffi::OsStr> + std::fmt::Debug>(
     argv: &[S],
     app: Option<&AppId>,
     dir: Option<&std::path::Path>,
     env: &SessionEnv,
     launch: Option<&Launch>,
-) {
+) -> bool {
     let program = argv.first().map(|p| p.as_ref().to_string_lossy());
     let name = (program.as_ref()).and_then(|p| AppId::new(&log_name(app, p)));
-    if let Err(e) = try_spawn_argv_in(argv, name.as_ref(), dir, env, launch) {
-        // The arguments stay out of the log: they may hold text the user typed.
-        log::error!("spawn {}: {e}", program.unwrap_or_default());
+    match try_spawn_argv_in(argv, name.as_ref(), dir, env, launch) {
+        Ok(_) => true,
+        Err(e) => {
+            // The arguments stay out of the log: they may hold text the user typed.
+            log::error!("spawn {}: {e}", program.unwrap_or_default());
+            false
+        }
     }
 }
 
@@ -1035,7 +1039,7 @@ pub fn try_spawn_argv_in<S: AsRef<std::ffi::OsStr> + std::fmt::Debug>(
     let Some(mut c) = command_argv(&name, &argv[0], &argv[1..], env, launch) else {
         return Ok(None);
     };
-    if let Some(dir) = reprisefs::apps::start_dir(dir) {
+    if let Some(dir) = dir {
         c.current_dir(dir);
     }
     start(c, &what, Some(&name)).map(Some)
@@ -1056,7 +1060,7 @@ pub fn try_spawn_held<S: AsRef<std::ffi::OsStr> + std::fmt::Debug>(
     let Some(mut c) = command_argv(&name, &argv[0], &argv[1..], env, launch) else {
         return Ok(None);
     };
-    if let Some(dir) = reprisefs::apps::start_dir(dir) {
+    if let Some(dir) = dir {
         c.current_dir(dir);
     }
     if let Some(app) = app {
@@ -1617,7 +1621,7 @@ mod tests {
     fn a_document_shortcut_names_its_file_and_a_program_launcher_names_none() {
         let argv = |exec: &str| {
             let text = format!("[Desktop Entry]\nType=Application\nName=N\nExec={exec}\n");
-            match crate::quicklaunch::parse(&text, &"n.desktop".parse().unwrap(), "foot")
+            match crate::quicklaunch::parse(&text, &"n.desktop".parse().unwrap(), "foot", false)
                 .unwrap()
                 .action
             {
@@ -1633,6 +1637,11 @@ mod tests {
         assert_eq!(xdg_open_file(&argv("xdg-open https://example.org/")), None);
         assert_eq!(xdg_open_file(&argv("xdg-open a.txt b.txt")), None);
         assert_eq!(xdg_open_file(&argv("gedit /home/u/a.txt")), None);
+        assert_eq!(
+            xdg_open_file(&argv("/home/u/Downloads/xdg-open /home/u/a.txt")),
+            None,
+            "a program of that name elsewhere runs as itself"
+        );
     }
 
     #[test]

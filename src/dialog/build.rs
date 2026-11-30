@@ -346,24 +346,20 @@ impl Dialog {
         Dialog::run_question(&path, asked, buttons)
     }
 
-    /// The box before the `.desktop` file at `path`, which is not allowed to launch yet and was
-    /// read as `found`, opens: the program and command line it runs, Allow Launching (only when
-    /// the whole line shows), Open as Text and Cancel, the default, on a consent form.
+    /// The box `ask` before the `.desktop` file at `path`, which is not allowed to launch yet,
+    /// opens: the program and command line it runs, Allow Launching (only when the whole line
+    /// shows), Open as Text and Cancel, the default, on a consent form.
     pub fn ask_launcher(
         path: std::path::PathBuf,
-        found: &reprisefs::apps::Unlaunched,
+        ask: &reprisefs::program::LauncherAsk,
         text: &TextRenderer,
         px: u32,
         u: TextUnits,
     ) -> Dialog {
         use reprisekit::controls::msgbox;
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
-        let allows = reprisefs::program::launcher_allows(&found.entry);
-        let buttons: Vec<String> = (reprisefs::program::launcher_buttons(allows).iter())
-            .map(|b| b.label())
-            .collect();
+        let buttons: Vec<String> = ask.buttons().iter().map(|b| b.label()).collect();
         let fields = msgbox::Fields {
-            text: reprisefs::program::launcher_text(&name, &found.entry),
+            text: ask.text.clone(),
             // The column the dialog's own icon is drawn in.
             icon: Some(crate::raster::Canvas::new(32, 32)),
             default: buttons.len() - 1,
@@ -378,7 +374,7 @@ impl Dialog {
                 reprisefs::program::ask_title(),
                 Style::Form(Box::new(FormDialog::measured(
                     Measured::Consent(fields),
-                    FormKind::Launcher(path, allows.then_some(found.digest)),
+                    FormKind::Launcher(path, Box::new(ask.clone())),
                     text,
                     px,
                     u,

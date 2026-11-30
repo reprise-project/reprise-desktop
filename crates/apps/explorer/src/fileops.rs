@@ -378,14 +378,11 @@ impl Explorer {
             None => return Reply::none(),
             Some(PasteTo::App(app)) => {
                 let terminal = repriseconf::current().terminal.clone();
-                let spawn = (clip.paths.iter())
-                    .map(|p| reprisefs::apps::open_argv(&app, &terminal, p))
-                    .collect();
-                return match spawn {
-                    Ok(spawn) => Reply {
-                        spawn,
-                        spawn_dir: app.path,
-                        spawn_app: Some(app.id.app_id()),
+                return match reprisefs::apps::launch_plan(&app, &terminal) {
+                    Ok(plan) => Reply {
+                        spawn: clip.paths.iter().map(|p| plan.open_argv(p)).collect(),
+                        spawn_dir: plan.dir.clone(),
+                        spawn_app: Some(plan.app_id()),
                         ..Default::default()
                     },
                     Err(refused) => self.exec_refused(&refused, ctx),
@@ -1683,17 +1680,16 @@ impl Explorer {
         }
     }
 
-    /// How a launcher or web link shortcut opens.
+    /// How a launcher or web link shortcut opens, a launcher in a `Terminal=true` entry's
+    /// `terminal` as its plan says ([`apps::LaunchPlan`]). Stats the program's path, so off the
+    /// loop.
     pub fn open_for(
-        &self,
         shortcut: &apps::Shortcut,
+        terminal: &str,
     ) -> Result<reprisefs::props::Opening, apps::ExecRefused> {
         use reprisefs::props::Opening;
         Ok(match shortcut {
-            apps::Shortcut::App(app) => Opening::of(
-                app,
-                apps::launch_argv(app, &repriseconf::current().terminal)?,
-            ),
+            apps::Shortcut::App(app) => apps::launch_plan(app, terminal)?.opening(),
             apps::Shortcut::Link(link) => Opening {
                 argv: vec!["xdg-open".into(), link.url.clone().into()],
                 app: None,

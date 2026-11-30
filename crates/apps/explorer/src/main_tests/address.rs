@@ -89,9 +89,14 @@ fn a_typed_file_opens_with_its_program() {
 fn a_typed_launcher_runs_and_a_typed_disk_image_asks_to_mount() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let launcher = dir.path().join("a.foot.desktop");
+    let bin = tempfile::tempdir().expect("a temp dir");
+    let foot = crate::tests::program_in(bin.path(), "foot");
     reprisefs::apps::write_launcher(
         &launcher,
-        "[Desktop Entry]\nType=Application\nName=Terminal\nExec=foot\n",
+        &format!(
+            "[Desktop Entry]\nType=Application\nName=Terminal\nExec={}\n",
+            foot.display()
+        ),
     )
     .expect("write");
     let image = dir.path().join("disk.iso");
@@ -100,7 +105,7 @@ fn a_typed_launcher_runs_and_a_typed_disk_image_asks_to_mount() {
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
 
     let reply = ex.run(Command::Navigate(launcher.display().to_string()), &mut ctx);
-    assert_eq!(reply.spawn, [vec![std::ffi::OsString::from("foot")]]);
+    assert_eq!(reply.spawn, [vec![foot.into_os_string()]]);
 
     ex.run(Command::Navigate(image.display().to_string()), &mut ctx);
     match ex.dialog() {

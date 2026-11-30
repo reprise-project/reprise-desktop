@@ -46,7 +46,7 @@ fn parses_application_and_strips_codes() {
 }
 
 #[test]
-fn path_is_the_folder_an_entry_starts_in_and_a_missing_one_falls_back() {
+fn path_is_the_folder_an_entry_starts_in() {
     let entry = |path: &str| {
         let text = format!("[Desktop Entry]\nType=Application\nName=G\nExec=g\n{path}");
         parse_desktop(&text, &"g.desktop".parse().unwrap())
@@ -56,10 +56,6 @@ fn path_is_the_folder_an_entry_starts_in_and_a_missing_one_falls_back() {
     assert_eq!(entry("Path=/opt/game\n"), Some("/opt/game".into()));
     assert_eq!(entry("Path=\n"), None);
     assert_eq!(entry(""), None);
-    let dir = tempfile::tempdir().unwrap();
-    assert_eq!(start_dir(Some(dir.path())), Some(dir.path()));
-    assert_eq!(start_dir(Some(&dir.path().join("gone"))), None);
-    assert_eq!(start_dir(None), None);
 }
 
 #[test]
@@ -1168,6 +1164,7 @@ fn a_field_code_inside_quotes_refuses_the_entry_and_runs_nothing() {
         let e = exec_entry(exec);
         let refused = Err(ExecRefused {
             name: "My Ed".into(),
+            why: Box::new(Refusal::Quoted),
         });
         for path in hostile_names(t.path()) {
             assert_eq!(open_argv(&e, "foot", &path), refused, "{exec} on {path:?}");
@@ -1183,6 +1180,7 @@ fn a_field_code_inside_quotes_refuses_the_entry_and_runs_nothing() {
 fn refused_text() -> String {
     ExecRefused {
         name: "My Ed".into(),
+        why: Box::new(Refusal::Quoted),
     }
     .to_string()
 }
@@ -1534,7 +1532,8 @@ fn an_action_runs_its_own_command_with_the_entrys_field_codes_and_terminal() {
     assert_eq!(
         action_argv(&e, &quoted, "foot"),
         Err(ExecRefused {
-            name: "Write Message".into()
+            name: "Write Message".into(),
+            why: Box::new(Refusal::Quoted),
         })
     );
 }
@@ -1742,15 +1741,16 @@ fn allow_launching_applies_to_a_program_entry_until_it_launches() {
         launchable(&put("gone.desktop", missing, 0o644)),
         Launchable::Refused
     );
-    if allow_launching(&app).is_err() {
+    if set_trusted(&app).is_err() {
         eprintln!("SKIPPED: {} takes no user xattrs", t.path().display());
         return;
     }
+    std::fs::set_permissions(&app, std::fs::Permissions::from_mode(0o755)).unwrap();
     assert_eq!(launchable(&app), Launchable::No, "a launcher once allowed");
 }
 
 #[test]
-fn allow_launching_refuses_a_symlink_and_leaves_its_target_alone() {
+fn allow_shown_refuses_a_symlink_and_leaves_its_target_alone() {
     use sha2::Digest;
     use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
@@ -1761,13 +1761,8 @@ fn allow_launching_refuses_a_symlink_and_leaves_its_target_alone() {
     std::os::unix::fs::symlink(&target, &link).unwrap();
     assert_eq!(launchable(&link), Launchable::Refused);
     let digest = sha2::Sha256::digest(GOOD).into();
-    for allowed in [
-        allow_launching(&link).map(|_| None),
-        allow_shown(&link, &digest).map(Some),
-    ] {
-        let e = allowed.expect_err("a symlink is refused");
-        assert_eq!(e.raw_os_error(), Some(libc::ELOOP));
-    }
+    let e = allow_shown(&link, &digest).expect_err("a symlink is refused");
+    assert_eq!(e.raw_os_error(), Some(libc::ELOOP));
     let mode = std::fs::metadata(&target).unwrap().permissions().mode() & 0o7777;
     assert_eq!(mode, 0o600, "the target keeps its mode");
     assert!(!is_trusted(&target), "and carries no marker");
@@ -1788,7 +1783,10 @@ fn allow_shown_marks_only_the_bytes_the_box_showed() {
     std::fs::write(&path, RUIN).unwrap();
     set_mode().unwrap();
     match allow_shown(&path, &shown.digest) {
-        Ok(Allowed::Changed(now)) => assert_eq!(now.entry.exec_line, "ruin"),
+        Ok(Allowed::Changed(now)) => {
+            assert_eq!(now.entry.exec_line, "ruin");
+            assert!(now.changed, "read again as changed");
+        }
         other => panic!("{other:?}"),
     }
     let mode = || std::fs::metadata(&path).unwrap().permissions().mode() & 0o7777;

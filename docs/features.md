@@ -50,7 +50,7 @@ After snapping, snap assist offers live thumbnails of other windows for empty zo
 
 The desktop shows Documents, Computer, Home, Recycle Bin and `~/Desktop` (`desktop_extensions`), sharing a `Ctrl+Z` undo history with Explorer. The New menu lists templates from `XDG_TEMPLATES_DIR` (`~/Templates`), and the context menu includes Open in Terminal (`terminal`). Enable clock, calendar and system meter widgets from the desktop menu or Settings > Background (`desktop_widgets`).
 
-`.desktop` files on the desktop require Allow Launching before running. Opening one that isn't allowed yet, on the desktop or in Explorer, asks whether to Allow Launching (and launch it) or open it as text. Executable files prompt each time they are opened (`confirm_scripts`, `script_open`).
+`.desktop` files on the desktop require Allow Launching before running. Opening one that isn't allowed yet, on the desktop or in Explorer, or picking Allow Launching on its menu, asks whether to Allow Launching (and launch it) or open it as text. Executable files prompt each time they are opened (`confirm_scripts`, `script_open`).
 
 File dialogs remember folder, view, sort, size and position per app, update live, support band selection and keys (`F5`, `Ctrl+H`, `Alt+arrows`, `Ctrl+Shift+N`, `F2`, `Delete`), and share GTK bookmarks via Pin to Places. Under Glass they wear Explorer's shell: Back and Forward with the recent places, the crumbs (`Alt+D` or `F4` types a path), a search that narrows the folder shown (`Ctrl+E`), Organize, New folder and Views, and a navigation pane of places, pinned folders and drives, where a dropped folder is pinned.
 

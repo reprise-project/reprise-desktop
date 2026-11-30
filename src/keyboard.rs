@@ -724,6 +724,7 @@ impl State {
                 Ok(argv) => self.spawn_launcher_activated(argv, &app.app_id(), dir.as_deref()),
                 Err(refused) => self.exec_refused(refused),
             },
+            Action::LaunchFile(app) => self.launch_launcher((**app).clone()),
             Action::Terminal => {
                 let cmd = self.config.terminal.clone();
                 self.spawn_command_activated(&cmd);

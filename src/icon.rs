@@ -624,8 +624,13 @@ pub(crate) mod tests {
             format!("[Desktop Entry]\nType=Application\nName=Editor\nExec=ed\nIcon={file}\n");
         let item = crate::quicklaunch::QuickItem {
             file: "editor.desktop".into(),
-            entry: crate::quicklaunch::parse(&text, &"editor.desktop".parse().unwrap(), "foot")
-                .unwrap(),
+            entry: crate::quicklaunch::parse(
+                &text,
+                &"editor.desktop".parse().unwrap(),
+                "foot",
+                false,
+            )
+            .unwrap(),
             app: reprisefs::apps::parse_desktop(&text, &"editor.desktop".parse().unwrap()),
         };
         let mut icons = IconCache::new(IconTheme::load("none", &[]));

@@ -1663,7 +1663,7 @@ fn opening_a_launcher_not_allowed_yet_asks_and_allow_launching_launches_what_it_
     h.state.open_document(&path, None, Confirm::Ask, false);
     let (shown, enter, allow, as_text) = up(&mut h);
     assert!(
-        shown.contains("/true with this command line") && !shown.contains("I22 Calc"),
+        shown.contains("Name: I22 Calc") && shown.contains("Command line: /"),
         "{shown}"
     );
     assert!(
@@ -1692,6 +1692,10 @@ fn opening_a_launcher_not_allowed_yet_asks_and_allow_launching_launches_what_it_
         shown.contains("ruin"),
         "asked again about what it holds now: {shown}"
     );
+    assert!(
+        shown.starts_with("This file changed after Reprise showed it."),
+        "the second box says the file changed: {shown}"
+    );
     assert_ne!(allow_new, allow_shown);
     assert_eq!(
         crate::spawn::recorded(),
@@ -1715,10 +1719,132 @@ fn opening_a_launcher_not_allowed_yet_asks_and_allow_launching_launches_what_it_
     }
     assert!(left.is_none(), "{left:?}");
     assert_eq!(mode(), 0o744, "the owner's execute bit");
-    assert_eq!(
-        crate::spawn::recorded(),
-        ["reprise-notepad", "true"],
-        "launched"
+    let recorded = crate::spawn::recorded();
+    assert_eq!(recorded[0], "reprise-notepad");
+    assert!(
+        recorded.len() == 2 && recorded[1].starts_with('/') && recorded[1].ends_with("/true"),
+        "the plan launched by its program's path: {recorded:?}"
+    );
+}
+
+/// Allow Launching from a launcher's menu raises the box opening it raises, and nothing is marked
+/// or launched before that box's Allow Launching.
+#[test]
+fn allow_launching_from_the_menu_asks_with_the_launcher_box() {
+    use crate::dialog::{Kind as FormKind, Style};
+    crate::spawn::record();
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let dir = crate::harness::scratch().join("menu-launcher");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("tool.desktop");
+    let text = "[Desktop Entry]\nType=Application\nName=Tool\nExec=true\n";
+    std::fs::write(&path, text).unwrap();
+    let facts = crate::desktop::file_facts(&path);
+    assert!(facts.allow_launching);
+    let asked = |h: &mut crate::harness::Harness| {
+        let v = h.state.dialogs.views.last().expect("the launcher box");
+        let Style::Form(f) = &v.dialog.style else {
+            panic!("the launcher box is a form");
+        };
+        assert!(
+            matches!(&f.kind, FormKind::Launcher(p, ask) if *p == path && ask.allows()),
+            "the box offering Allow Launching for {}",
+            path.display()
+        );
+        assert!(
+            reprisefs::apps::read_trusted(&path).is_none(),
+            "nothing marked"
+        );
+        assert!(crate::spawn::recorded().is_empty(), "nothing launched");
+        h.state.close_dialog_at(h.state.dialogs.views.len() - 1);
+    };
+
+    h.state
+        .file_command(DesktopCommand::AllowLaunching, path.clone(), &facts);
+    asked(&mut h);
+
+    create(&mut h.state, dir.clone(), Default::default(), None);
+    let mut icon = file("tool.desktop");
+    icon.path = path.clone();
+    icon.target = Target::Open(path.clone());
+    icon.allow_launching = true;
+    h.state.desktop.as_mut().unwrap().entries.push(icon);
+    h.state.desktop_command(
+        DesktopCommand::AllowLaunching,
+        Some(desktop::IconId::File(path.clone())),
+    );
+    asked(&mut h);
+}
+
+/// A trusted launcher whose plan breaks a rule, opened as a file or run from Quick Launch, raises
+/// an error box with the reason, and nothing runs.
+#[test]
+fn a_trusted_launcher_that_breaks_a_rule_says_why_and_runs_nothing() {
+    use std::os::unix::fs::PermissionsExt;
+    crate::spawn::record();
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let dir = crate::harness::scratch().join("launcher-link");
+    let bin = dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let real = bin.join("real");
+    std::fs::write(&real, "#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let link = bin.join("tool");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let path = dir.join("tool.desktop");
+    let text = format!(
+        "[Desktop Entry]\nType=Application\nName=Tool\nExec={}\n",
+        link.display()
+    );
+    std::fs::write(&path, text).unwrap();
+    crate::harness::trust_launcher(&path);
+    let facts = crate::desktop::file_facts(&path);
+    let Target::Launch(entry) = facts.target.clone() else {
+        panic!("a launcher: {:?}", facts.target);
+    };
+    let said = |h: &mut crate::harness::Harness| {
+        let d = &h.state.dialogs.views.last().expect("the error box").dialog;
+        assert!(
+            d.text
+                .contains("Reprise cannot run 'Tool' safely: its program is behind a link"),
+            "{}",
+            d.text
+        );
+        assert!(d.text.contains(&*link.to_string_lossy()), "{}", d.text);
+        assert!(crate::spawn::recorded().is_empty(), "nothing ran");
+        h.state.close_dialog_at(h.state.dialogs.views.len() - 1);
+    };
+
+    h.state.open_found(&facts);
+    said(&mut h);
+
+    h.state
+        .run_action(&crate::config::Action::LaunchFile(entry), 0);
+    said(&mut h);
+}
+
+/// A menu entry whose `Path=` folder is gone starts nothing and says why in a box.
+#[test]
+fn a_menu_entry_whose_folder_is_gone_says_so() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let gone = crate::harness::scratch().join("gone-folder");
+    let text = format!(
+        "[Desktop Entry]\nType=Application\nName=Gone\nExec=true\nPath={}\n",
+        gone.display()
+    );
+    let entry = reprisefs::apps::parse_desktop(&text, &"gone.desktop".parse().unwrap()).unwrap();
+    h.state.launch_entry(&entry);
+    let d = &h.state.dialogs.views.last().expect("the error box").dialog;
+    assert!(
+        d.text.contains(&format!(
+            "the folder it starts in, {}, isn't an absolute path to an existing folder.",
+            gone.display()
+        )),
+        "{}",
+        d.text
     );
 }
 
@@ -1756,10 +1882,6 @@ fn a_launcher_that_is_a_symlink_is_refused_and_its_target_left_alone() {
         .dialog;
     assert!(d.text.contains("can't allow"), "{}", d.text);
     assert!(crate::spawn::recorded().is_empty(), "no Notepad");
-    assert!(
-        reprisefs::apps::allow_launching(&link).is_err(),
-        "a link is refused"
-    );
     let digest = [0; 32];
     assert!(reprisefs::apps::allow_shown(&link, &digest).is_err());
     let mode = std::fs::metadata(&target).unwrap().permissions().mode() & 0o7777;
@@ -1783,7 +1905,7 @@ fn a_launcher_too_long_to_show_whole_offers_open_as_text_and_no_allow_launching(
     let dir = crate::harness::scratch().join("open-launcher-long");
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("long.desktop");
-    let exec = format!("true{}", " --flag".repeat(60));
+    let exec = format!("true{}", " --flag".repeat(100));
     let text = format!("[Desktop Entry]\nType=Application\nName=Long\nExec={exec}\n");
     std::fs::write(&path, text).unwrap();
 

@@ -216,16 +216,23 @@ ask-program-text =
     Do you want to run it?
 ask-allow-launching = Allow &Launching
 ask-open-as-text = Open as &Text
-ask-launcher-text =
-    "{ $name }" is a launcher that isn't trusted yet. It runs { $program } with this command line:
-    { $command }
-
-    Launching it can change or delete your files. Allow it only if you know where it came from, or open it as text to read it first.
-launcher-refused =
-    { $why ->
-        [too-long] "{ $name }" is a launcher Reprise can't allow: its command line is too long to show. You can open it as text to read it.
-       *[other] "{ $name }" is a launcher Reprise can't allow: it is a link to another file, or the program it names is missing or isn't shown on this desktop.
+ask-launcher-changed = This file changed after Reprise showed it. Read it again before you allow it.
+ask-launcher-intro = A launcher that isn't trusted yet runs the program below. Launching it can change or delete your files. Allow it only if you know where it came from, or open it as text to read it first.
+# One line of the launcher box: a fixed label, then $value from the file.
+ask-launcher-line =
+    { $field ->
+        [file] File: { $value }
+        [name] Name: { $value }
+        [program] Program: { $value }
+        [target] Link to: { $value }
+        [command] Command line: { $value }
+        [terminal] In the terminal: { $value }
+        [folder] Starts in: { $value }
+       *[action] Action: { $value }
     }
+launcher-refused =
+    Reprise can't allow this launcher: { $why }
+    You can open it as text to read it.
 launcher-not-a-program = It no longer holds a program.
 launcher-no-marker = This drive can't keep the mark that allows a launcher, so the file was left as it was.
 launcher-is-a-link = It is a link to another file.
@@ -238,7 +245,23 @@ size-bytes =
     }
 
 ## Other errors
-exec-refused = Reprise cannot run '{ $name }' safely: its command line has a field code inside quotes.
+exec-refused = Reprise cannot run '{ $name }' safely: { $why }
+# Why Reprise won't run a launcher, ending a sentence; $value is the path, program or terminal named.
+launch-refused-why =
+    { $why ->
+        [quoted] its command line has a field code inside quotes.
+        [coded] its program is a field code.
+        [characters] its command line holds a tab, a line break or another control character.
+        [dots] its program or folder path goes through "." or "..".
+        [relative] its program is a relative path and it names no folder to start in.
+        [folder] the folder it starts in, { $value }, isn't an absolute path to an existing folder.
+        [link] its program is behind a link Reprise can't vouch for: { $value }
+        [missing] its program { $value } isn't there or isn't a program.
+        [terminal] it runs in a terminal, and Reprise doesn't know how to hand { $value } a command line.
+        [builtin] it names a built-in Reprise action.
+        [too-long] what it would show is too long to show whole.
+       *[other] it is a link to another file, or the program it names is missing or isn't shown on this desktop.
+    }
 link-no-program = Reprise cannot find the program '{ $name }'.
 link-no-target = Reprise cannot find '{ $name }'.
 no-executable-bit = This file system cannot mark files as executable.
