@@ -19,7 +19,7 @@ use reprisekit::{kit_tr, tr};
 
 use crate::nm::{AgentLogin, CaSource, Eap, Enterprise, Inner, Psk, Ssid};
 
-pub const CLIENT: (i32, i32) = (420, 500);
+pub const CLIENT: (i32, i32) = (420, 507);
 
 const MARGIN: i32 = 12;
 const TEXT_W: i32 = CLIENT.0 - 2 * MARGIN;
@@ -50,6 +50,7 @@ const PKEY_Y: i32 = CERT_Y + PITCH;
 const PKEY_PW_Y: i32 = PKEY_Y + PITCH;
 const SHOW_Y: i32 = PKEY_PW_Y + FIELD_H + 7;
 const REMEMBER_Y: i32 = SHOW_Y + CHECK + 6;
+const STATUS_Y: i32 = REMEMBER_Y + CHECK + 6;
 
 const BTN_Y: i32 = CLIENT.1 - MARGIN - BUTTON_H;
 const CANCEL_X: i32 = CLIENT.0 - MARGIN - BUTTON_W;
@@ -133,6 +134,7 @@ impl EapDialog {
             secret("pkey_pw", PKEY_PW_Y),
             Item::check("show", FIELD_X, SHOW_Y, &tr!("eap-show")),
             Item::check("remember", FIELD_X, REMEMBER_Y, &tr!("eap-remember")).checked(true),
+            super::status(STATUS_Y, TEXT_W),
             Item::button(
                 "connect",
                 Rect::new(CONNECT_X, BTN_Y, BUTTON_W, BUTTON_H),
@@ -154,7 +156,7 @@ impl EapDialog {
             ssid: ssid.clone(),
             ap: ap.into(),
             hidden: false,
-            form: Form::new(items),
+            form: super::armed(items),
             agent: AgentLogin::default(),
             shared: false,
         };
@@ -208,6 +210,11 @@ impl EapDialog {
     }
 
     pub fn event(&mut self, ev: form::Event) -> Outcome {
+        if super::too_early(&mut self.form, &ev, || tr!("eap-retype")) {
+            self.wipe();
+            self.sync();
+            return Outcome::Redraw;
+        }
         match ev {
             form::Event::Changed("method") => {
                 self.sync_method();
@@ -880,6 +887,7 @@ mod tests {
             "pkey_pw",
             "show",
             "remember",
+            "status",
             "connect",
         ];
         for asked in [None, Some(false), Some(true)] {
