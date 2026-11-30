@@ -239,7 +239,7 @@ pub fn page(a: Area) -> Form {
         CONFIRM_SCRIPTS,
         X,
         y + ROW_STEP,
-        &tr!("defaultspage-ask-before-running-a-program-the"),
+        &tr!("defaultspage-ask-before-running-a-program"),
     ));
     let y = list.y - 20;
     items.push(Item::label_at(

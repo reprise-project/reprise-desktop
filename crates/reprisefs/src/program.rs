@@ -140,12 +140,11 @@ pub fn run_rows(program: Program, open: ScriptOpen) -> Option<[(ScriptOpen, bool
 /// question ([`Asked`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Confirm {
-    /// Ask unless Run was picked for this file before.
+    /// Ask unless the system installed the file.
     Ask,
-    /// Run without asking: a Run row of the file's menu, or `confirm_scripts = false`.
+    /// Run without asking: the question's Run, a Run row of the file's menu, or
+    /// `confirm_scripts = false`.
     Skip,
-    /// Run and remember the pick: the question's Run.
-    Allow,
 }
 
 impl Confirm {
@@ -193,18 +192,12 @@ impl Asked {
     }
 }
 
-/// Whether opening `path` asks first; [`Confirm::Allow`] marks the file so it opens bare from
-/// then on. Reads and writes an xattr, so a host calls it off its event loop.
+/// Whether opening `path` asks first. Run is never remembered, as the program that runs a file
+/// reads it again after any check. Stats the file, so a host calls it off its event loop.
 pub fn asks_first(path: &Path, how: Confirm) -> bool {
     match how {
         Confirm::Skip => false,
-        Confirm::Allow => {
-            if let Err(e) = crate::apps::set_trusted(path) {
-                log::warn!("remember running {}: {e}", path.display());
-            }
-            false
-        }
-        Confirm::Ask => !installed(path) && !crate::apps::is_trusted(path),
+        Confirm::Ask => !installed(path),
     }
 }
 
@@ -594,23 +587,21 @@ mod tests {
     }
 
     #[test]
-    fn a_script_or_a_binary_asks_until_run_is_picked() {
+    fn a_script_a_binary_or_an_exe_asks_every_time_even_with_an_old_trust_marker() {
         let t = tempfile::tempdir().unwrap();
         for (name, bytes) in [
             ("a.sh", &b"#!/bin/sh\n"[..]),
             ("a.pdf", &b"\x7fELF\x02\x01\x01\0"[..]),
+            ("a.exe", &b"MZ"[..]),
         ] {
             let path = t.path().join(name);
             std::fs::write(&path, bytes).unwrap();
-            assert!(asks_first(&path, Confirm::Ask), "{name}");
-            assert!(!asks_first(&path, Confirm::Skip), "{name}");
-            assert!(!asks_first(&path, Confirm::Allow), "{name}");
-            if crate::apps::is_trusted(&path) {
-                assert!(
-                    !asks_first(&path, Confirm::Ask),
-                    "Run is remembered for {name}"
-                );
+            if crate::apps::set_trusted(&path).is_err() {
+                eprintln!("SKIPPED: {} takes no user xattrs", t.path().display());
             }
+            assert!(asks_first(&path, Confirm::Ask), "{name} asks");
+            assert!(!asks_first(&path, Confirm::Skip), "{name} runs on Run");
+            assert!(asks_first(&path, Confirm::Ask), "{name} asks again");
         }
     }
 

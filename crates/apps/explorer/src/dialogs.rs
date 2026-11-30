@@ -911,7 +911,7 @@ impl Explorer {
         };
         let notepad = asked == reprisefs::program::Asked::Script;
         let reply = match pick {
-            0 => self.open_file(&path, true, open, reprisefs::program::Confirm::Allow, ctx),
+            0 => self.open_file(&path, true, open, reprisefs::program::Confirm::Skip, ctx),
             1 if notepad => Reply {
                 spawn: vec![reprisefs::program::notepad_argv(&path)],
                 spawn_app: Some(reprisefs::apps::AppId::from_static("reprise-notepad")),

@@ -681,7 +681,7 @@ impl Shortcut {
 
 /// The shortcut the file at `path` is (`meta` followed through a symlink);
 /// None for a file that shows as itself. Only a regular, executable,
-/// [trusted](is_trusted) `.desktop` file is read ([`read_trusted`]): an archive restores the
+/// trusted `.desktop` file is read ([`read_trusted`]): an archive restores the
 /// execute bit but not the marker. One that cannot be read, or holds
 /// neither a program nor a web link, is none, so it can still be deleted
 /// or renamed.
@@ -705,7 +705,7 @@ pub(crate) fn shortcut_text(path: &Path, meta: &std::fs::Metadata) -> Option<(Sh
 }
 
 /// Write launcher `text` to a new file at `path`, mode 0755 and
-/// [trusted](is_trusted), as the desktop shows a launcher only while both.
+/// trusted ([`set_trusted`]), as the desktop shows a launcher only while both.
 /// An existing `path` is `AlreadyExists`; a file system without `user.`
 /// xattrs fails and leaves no file behind.
 pub fn write_launcher(path: &Path, text: &str) -> std::io::Result<()> {
@@ -1653,8 +1653,10 @@ mod desktopid;
 mod trust;
 pub use appid::{AppId, entry_for_app_id};
 pub use desktopid::DesktopId;
+#[cfg(test)]
+pub(crate) use trust::is_trusted;
 pub(crate) use trust::{TRUST_XATTR, carry_trust, mark_written};
-pub use trust::{allow_launching, is_trusted, read_trusted, set_trusted};
+pub use trust::{allow_launching, read_trusted, set_trusted};
 
 #[cfg(test)]
 pub(crate) mod tests;

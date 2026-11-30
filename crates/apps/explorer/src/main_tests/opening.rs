@@ -138,7 +138,7 @@ fn the_script_question_fits_its_button_labels() {
 }
 
 /// Opening an executable script asks Run / Open in Notepad / Cancel before anything runs; Run
-/// runs it and is remembered, Open in Notepad opens it there, and a binary never asks.
+/// runs it, Open in Notepad opens it there, and neither is remembered.
 #[test]
 fn opening_an_executable_script_asks_before_it_runs() {
     use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event};
@@ -195,10 +195,8 @@ fn opening_an_executable_script_asks_before_it_runs() {
     }
     std::fs::remove_file(&marker).unwrap();
 
-    if reprisefs::apps::is_trusted(&script) {
-        ex.open_selected(&mut ctx);
-        assert!(ex.dialog().is_none(), "Run is remembered for the file");
-    }
+    ex.open_selected(&mut ctx);
+    assert!(asked(&ex), "Run is not remembered");
 }
 
 /// The question up in `ex`, as its buttons.
