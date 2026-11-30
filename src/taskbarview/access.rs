@@ -21,7 +21,7 @@ impl State {
                     .get(k)
                     .map(|q| (q.entry.label.clone(), false))
             }
-            [w] => Some((w.title(), live(w))),
+            [w] => Some((crate::taskbar::task_title(&self.app_index, w), live(w))),
             many => {
                 let name = crate::taskbar::group_name(&self.app_index, &many[0].app_id());
                 let active = many.iter().any(|w| live(w));

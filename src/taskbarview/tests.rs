@@ -144,6 +144,46 @@ fn redrawing_one_taskbar_asks_its_output_only_when_it_changed() {
     );
 }
 
+#[test]
+fn an_untitled_windows_button_reads_its_apps_name() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    h.state.app_index = vec![reprisefs::apps::AppEntry {
+        plain_name: None,
+        name: "Access Prompt".into(),
+        exec_line: "gcr-prompter".into(),
+        terminal: false,
+        id: "gcr-prompter.desktop".parse().unwrap(),
+        icon: None,
+        startup_wm_class: None,
+        categories: Vec::new(),
+        mime_types: Vec::new(),
+        shown: false,
+        path: None,
+        actions: Vec::new(),
+    }];
+    let mut c = h.connect();
+    h.map_toplevel(&mut c, "gcr-prompter", 300, 200);
+    h.map_toplevel(&mut c, "org.example.Tool", 300, 200);
+    h.map_titled(&mut c, "editor", "notes.txt", (300, 200));
+    h.dispatch();
+    let bar = &h.state.bars[0];
+    let drawn: Vec<String> = (bar
+        .drawn
+        .as_ref()
+        .expect("the bar is drawn")
+        .state
+        .tasks
+        .iter())
+    .map(|t| t.title.clone())
+    .collect();
+    assert_eq!(drawn, ["Access Prompt", "Tool", "notes.txt"]);
+    let named: Vec<String> = (0..3)
+        .filter_map(|i| h.state.task_button_name(bar, i).map(|(n, _)| n))
+        .collect();
+    assert_eq!(named, drawn, "the buttons' accessible names read the same");
+}
+
 mod under_a_lock {
     use crate::backend::{take_asks, take_scene_outputs};
     use crate::harness::{Harness, TestClient, Toplevel};

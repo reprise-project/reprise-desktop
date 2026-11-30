@@ -945,6 +945,15 @@ pub fn group_click_pick<T: Copy + PartialEq>(
         .or_else(|| windows.first().copied())
 }
 
+/// What a lone window's task button reads: its title, else its app's [`group_name`].
+pub fn task_title(index: &[reprisefs::apps::AppEntry], win: &crate::window::Window) -> String {
+    let title = win.title();
+    match title.trim().is_empty() {
+        true => group_name(index, &win.app_id()),
+        false => title,
+    }
+}
+
 /// A label for a group of `app_id`'s windows: the Name of its desktop entry in `index`, else the
 /// id's last dotted segment (`org.gnome.Nautilus` reads `Nautilus`), else `Window`.
 pub fn group_name(index: &[reprisefs::apps::AppEntry], app_id: &str) -> String {
