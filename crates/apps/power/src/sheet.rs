@@ -7,6 +7,7 @@
 //! or a bus: the host feeds it [`Settings`], [`Power`] and [`Profiles`] snapshots and applies the
 //! [`Settings`] and profile it hands back.
 
+use reprisekit::art::powericon;
 use reprisekit::classic::widgets::LINE_H;
 use reprisekit::controls::combo;
 use reprisekit::controls::form::{self, Control, Form, Item};
@@ -161,7 +162,7 @@ pub struct Sheet {
 }
 
 impl Sheet {
-    /// `icon` is the theme's power icon at 32 px; a missing one becomes the magenta placeholder.
+    /// `icon` is the theme's power icon at 32 px; a missing one becomes the mains plug.
     pub fn new(
         settings: &Settings,
         power: &Power,
@@ -632,7 +633,7 @@ impl Sheet {
         if let Some(item) = page.item_mut("battery_icon") {
             let src = crate::icon_for(&power, &self.pending);
             item.control = Control::Picture {
-                canvas: Some(upscale(&reprisekit::art::powericon::draw(src), 2)),
+                canvas: Some(upscale(&powericon::draw(src), 2)),
                 frame: 0,
             };
         }
@@ -732,7 +733,7 @@ fn picture(id: &'static str, x: i32, y: i32, px: i32, canvas: Option<Canvas>) ->
     Item::picture(
         id,
         Rect::new(x, y, px, px),
-        Some(canvas.unwrap_or_else(|| reprisekit::classic::widgets::placeholder(px, px))),
+        Some(canvas.unwrap_or_else(|| upscale(&powericon::draw(powericon::Source::Ac), 2))),
     )
 }
 
@@ -934,6 +935,20 @@ mod tests {
             &Profiles::default(),
             None,
         )
+    }
+
+    #[test]
+    fn without_the_themes_power_icon_the_intro_wears_the_mains_plug() {
+        let s = sheet();
+        let item = s.sheet.pages.iter().find_map(|p| p.item("intro_icon"));
+        let Some(Control::Picture {
+            canvas: Some(c), ..
+        }) = item.map(|i| &i.control)
+        else {
+            panic!("the intro icon is a picture with a canvas");
+        };
+        let plug = upscale(&powericon::draw(powericon::Source::Ac), 2);
+        assert!(c.pixels == plug.pixels, "the 16 px plug, doubled");
     }
 
     /// Every page's text fits under every interface and text size, in Tahoma and in DejaVu
