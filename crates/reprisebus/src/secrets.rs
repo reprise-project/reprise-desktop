@@ -29,9 +29,23 @@ pub const CALL: Duration = Duration::from_secs(5);
 /// prompt: time to type a keyring password, after which a prompt nobody answers frees the thread.
 pub const PROMPT_WAIT: Duration = Duration::from_secs(120);
 
-/// One prompt at a time for the whole process, as gnome-keyring shows them, so the window the
-/// compositor's grant focuses is that prompt's ([`Secrets::prompt`]).
-static PROMPT_TURN: futures_util::lock::Mutex<()> = futures_util::lock::Mutex::new(());
+/// The compositor view that gives each keyring prompt the keyboard, and the turn its prompts take
+/// one at a time, as gnome-keyring shows them, so the window a grant focuses is that prompt's.
+/// Built once per view; every [`Secrets`] armed with a clone shares the turn.
+#[derive(Clone)]
+pub struct Arming {
+    view: String,
+    turn: std::sync::Arc<futures_util::lock::Mutex<()>>,
+}
+
+impl Arming {
+    pub fn new(view: String) -> Arming {
+        Arming {
+            view,
+            turn: Default::default(),
+        }
+    }
+}
 
 /// Ends a wait on the service's prompt early; the prompt is then dismissed.
 pub type Until<'a> = Pin<&'a mut (dyn Future<Output = ()> + Send)>;
@@ -87,10 +101,9 @@ pub struct Item {
 pub struct Secrets {
     conn: Connection,
     session: OwnedObjectPath,
-    /// The compositor's view name, asked to give each prompt the keyboard before it shows.
-    arm: Option<String>,
-    /// Held from a prompt's arm to its disarm ([`PROMPT_TURN`]).
-    turn: &'static futures_util::lock::Mutex<()>,
+    /// Asked to give each prompt the keyboard before it shows; its turn is held from the arm to
+    /// the disarm.
+    arm: Option<Arming>,
 }
 
 /// Whether a Secret Service is running or can be started on the session bus.
@@ -168,15 +181,14 @@ impl Secrets {
             conn,
             session,
             arm: None,
-            turn: &PROMPT_TURN,
         })
     }
 
-    /// Asks the compositor at view name `view` to give each prompt's window the keyboard while
-    /// that prompt is up ([`crate::view::arm_keyring_prompt`]).
-    pub fn arming(self, view: String) -> Secrets {
+    /// Asks the compositor `arming` names to give each prompt's window the keyboard while that
+    /// prompt is up ([`crate::view::arm_keyring_prompt`]).
+    pub fn arming(self, arming: Arming) -> Secrets {
         Secrets {
-            arm: Some(view),
+            arm: Some(arming),
             ..self
         }
     }
@@ -429,7 +441,7 @@ impl Secrets {
     }
 
     /// Runs the service's prompt at `shown` ("/" is none) and waits for the person's answer, its
-    /// result, once no other prompt holds the turn. [`Error::Locked`] without `until`;
+    /// result, once no other prompt armed the same way holds the turn ([`Arming`]). [`Error::Locked`] without `until`;
     /// [`Error::Dismissed`] when the person dismissed it, `until` ended first, or the service left
     /// the bus meanwhile.
     async fn prompt(
@@ -451,13 +463,19 @@ impl Secrets {
             .build()?;
         // A service may address Completed to the caller alone instead of broadcasting it.
         let stream = crate::owner_signals(&self.conn, NAME, vec![rule.into()]).await;
-        let turn = async { Some(self.turn.lock().await) };
-        let ended = async {
-            until.as_mut().await;
-            None
-        };
-        let Some(_turn) = futures_lite::future::or(turn, ended).await else {
-            return Err(Error::Dismissed);
+        let _turn = match &self.arm {
+            Some(arming) => {
+                let turn = async { Some(arming.turn.lock().await) };
+                let ended = async {
+                    until.as_mut().await;
+                    None
+                };
+                let Some(turn) = futures_lite::future::or(turn, ended).await else {
+                    return Err(Error::Dismissed);
+                };
+                Some(turn)
+            }
+            None => None,
         };
         let armed = self.arm().await;
         let answer = self.answer(shown, stream, until, armed).await;
@@ -472,7 +490,7 @@ impl Secrets {
     /// The view name of the compositor that gave the next prompt the keyboard and the grant's
     /// serial, if one did.
     async fn arm(&self) -> Option<(&str, u64)> {
-        let view = self.arm.as_deref()?;
+        let view = self.arm.as_ref()?.view.as_str();
         match crate::view::arm_keyring_prompt(&self.conn, view).await {
             Ok(serial) => Some((view, serial)),
             Err(e) => {
@@ -605,7 +623,6 @@ mod tests {
             conn: connect(&bus.1),
             session: OwnedObjectPath::try_from("/").unwrap(),
             arm: None,
-            turn: Box::leak(Box::default()),
         };
         (service, secrets)
     }
@@ -725,10 +742,10 @@ mod tests {
 
     /// A compositor's view that answers each arm with a new serial and tells its channel when a
     /// prompt is armed, disarmed and closed, and whether by the serial armed last.
-    struct Arming(mpsc::Sender<&'static str>, AtomicU64);
+    struct ArmingView(mpsc::Sender<&'static str>, AtomicU64);
 
     #[zbus::interface(name = "reprise.View")]
-    impl Arming {
+    impl ArmingView {
         fn arm_keyring_prompt(&self) -> u64 {
             let _ = self.0.send("armed");
             self.1.fetch_add(1, Ordering::SeqCst) + 1
@@ -753,7 +770,7 @@ mod tests {
         }
     }
 
-    /// A session on `bus` whose prompts the compositor's [`Arming`] view arms, and what the view
+    /// A session on `bus` whose prompts the compositor's [`ArmingView`] arms, and what the view
     /// and a prompt whose `Prompt` call `fails` saw.
     fn arming(
         bus: &crate::testbus::Bus,
@@ -767,13 +784,13 @@ mod tests {
         let (shown, seen) = mpsc::channel();
         let (service, secrets) = serving_to(bus, fails, shown.clone());
         let view = crate::wait(crate::testbus::connect(&bus.1));
-        let arming = Arming(shown, AtomicU64::new(0));
+        let arming = ArmingView(shown, AtomicU64::new(0));
         crate::wait(crate::testbus::serve(&view, crate::view::PATH, arming));
         crate::wait(view.request_name("reprise.view.session1")).unwrap();
         (
             service,
             view,
-            secrets.arming("reprise.view.session1".into()),
+            secrets.arming(super::Arming::new("reprise.view.session1".into())),
             seen,
         )
     }
