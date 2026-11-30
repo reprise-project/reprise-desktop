@@ -213,10 +213,11 @@ pub fn put<T: Branch>(roots: &mut Vec<T>, path: &[usize], e: T) -> Option<()> {
 
 /// Where a new entry goes with `selected` picked (None for the menu
 /// itself): at the end of a picked folder of entries, else right after
-/// the picked row, else at the end of the menu.
+/// the picked row, else at the menu's end above its session rows (Log
+/// Off, Turn Off, ...) and the separator over them.
 pub fn insertion(entries: &[Entry], selected: Option<&[usize]>) -> Vec<usize> {
     let Some(sel) = selected.filter(|s| !s.is_empty()) else {
-        return vec![entries.len()];
+        return vec![menu_end(entries)];
     };
     if let Some(items) = get(entries, sel).and_then(Entry::items) {
         let mut p = sel.to_vec();
@@ -228,6 +229,23 @@ pub fn insertion(entries: &[Entry], selected: Option<&[usize]>) -> Vec<usize> {
         *last += 1;
     }
     p
+}
+
+/// The actions that end or leave the session, which close the menu as one block.
+const SESSION_ACTIONS: &[&str] = &["lock", "logoff", "turnoff", "exit"];
+
+/// The index above the session rows (Log Off, Turn Off, ...) that end `entries`, and the
+/// separator over them.
+fn menu_end(entries: &[Entry]) -> usize {
+    let session = |e: &Entry| matches!(e, Entry::Item { target: Target::Action(a, _), .. } if SESSION_ACTIONS.contains(&a.as_str()));
+    let mut end = entries.len();
+    while end > 0 && session(&entries[end - 1]) {
+        end -= 1;
+    }
+    if end < entries.len() && end > 0 && matches!(entries[end - 1], Entry::Separator { .. }) {
+        end -= 1;
+    }
+    end
 }
 
 pub fn get<'a>(entries: &'a [Entry], path: &[usize]) -> Option<&'a Entry> {
@@ -1097,8 +1115,21 @@ command = \"a\"
     #[test]
     fn a_new_row_goes_into_a_picked_folder_or_after_the_picked_row() {
         let m = default_menu();
-        assert_eq!(insertion(&m, None), vec![9], "the menu's end");
-        assert_eq!(insertion(&m, Some(&[])), vec![9]);
+        assert_eq!(
+            insertion(&m, None),
+            vec![6],
+            "the menu's end, above the separator over Log Off and Turn Off"
+        );
+        assert_eq!(insertion(&m, Some(&[])), vec![6]);
+        let mut bare = m.clone();
+        bare.truncate(6);
+        assert_eq!(insertion(&bare, None), vec![6], "a menu without them");
+        let mut lock = m.clone();
+        lock.insert(
+            8,
+            Entry::item("&Lock", "", Target::Action("lock".into(), None)),
+        );
+        assert_eq!(insertion(&lock, None), vec![6], "a Lock row joins them");
         assert_eq!(insertion(&m, Some(&[2])), vec![2, 5], "into Settings");
         assert_eq!(
             insertion(&m, Some(&[2, 1])),
@@ -1109,6 +1140,70 @@ command = \"a\"
             insertion(&m, Some(&[0])),
             vec![1],
             "Programs is filled by the compositor, so after it"
+        );
+    }
+
+    #[test]
+    fn a_row_added_after_log_off_stays_above_turn_off() {
+        let mut m = default_menu();
+        let logoff = (m.iter().position(|e| e.id() == Some("logoff"))).unwrap();
+        let at = insertion(&m, Some(&[logoff]));
+        put(&mut m, &at, Entry::program("Plans", "", "plans".into())).unwrap();
+        let text = saved("", &m);
+        assert_eq!(load(&text), m);
+        let changes: Vec<_> = (repriseconf::config::startmenu_changes_in(&text).unwrap())
+            .into_iter()
+            .flatten()
+            .collect();
+        let labels: Vec<_> = (repriseconf::config::startmenu_with(&changes).iter())
+            .rev()
+            .take(3)
+            .map(|e| e.label.clone().unwrap_or_default())
+            .collect();
+        assert_eq!(
+            labels,
+            ["T&urn Off Computer...", "Plans", "&Log Off {user}..."],
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_row_added_to_a_whole_list_stays_where_it_was_put() {
+        let text = r#"[appearance]
+interface = "classic"
+
+[[startmenu]]
+label = "&Run..."
+action = "run"
+
+[[startmenu]]
+label = "&Log Off {user}..."
+action = "logoff"
+
+[[startmenu]]
+label = "T&urn Off Computer..."
+action = "turnoff"
+
+[[outputs]]
+name = "Virtual-1"
+"#;
+        let mut m = load(text);
+        let at = insertion(&m, Some(&[1]));
+        put(&mut m, &at, Entry::program("Plans", "", "plans".into())).unwrap();
+        let saved = saved(text, &m);
+        let labels: Vec<_> = load(&saved)
+            .iter()
+            .filter_map(|e| e.label().map(str::to_string))
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                "&Run...",
+                "&Log Off {user}...",
+                "Plans",
+                "T&urn Off Computer..."
+            ],
+            "{saved}"
         );
     }
 

@@ -605,12 +605,13 @@ mod tests {
     }
 
     #[test]
-    fn with_nothing_picked_a_row_goes_to_the_menus_end() {
+    fn with_nothing_picked_a_row_goes_above_log_off_and_turn_off() {
         let mut m = default_menu();
         let mut f = open(&m);
         let e = Entry::item("Last", "", Target::Command("x".into()));
-        assert_eq!(insert(&mut f, &mut m, e, &CM), Some(vec![9]));
-        assert_eq!(labels(&f, &[]).last().map(String::as_str), Some("Last"));
+        assert_eq!(insert(&mut f, &mut m, e, &CM), Some(vec![6]));
+        assert_eq!(labels(&f, &[])[5..7], ["Run...", "Last"]);
+        assert_eq!(selected(&f), Some(vec![6]));
     }
 
     #[test]

@@ -1012,6 +1012,8 @@ tabletpage-button = Button { $n }:
 additem-pick-a-program-or-type-a = &Pick a program, or type a name and a command:
 additem-name = &Name:
 additem-command = &Command:
+# A program row whose name another row shares: $source is the program it runs, or its desktop entry id when that is shared too.
+additem-name-and-source = { $name } ({ $source })
 
 ## airplanehost.rs
 airplanehost-failed-on =

@@ -262,11 +262,13 @@ impl State {
                 MenuEntry::Item { label, icon, .. } => {
                     let (label, mnemonic) =
                         split_mnemonic(&crate::startmenu::expand_label(label, &user));
+                    // A row of the user's own may name no icon; it wears what Settings shows.
+                    let icon = icon.as_deref().unwrap_or(match e.opens_submenu() {
+                        true => "folder",
+                        false => crate::icon::STAND_IN,
+                    });
                     MenuItem::entry(label)
-                        .icon(
-                            icon.as_deref()
-                                .and_then(|n| self.menu_icon(row, n, px, &mut waits)),
-                        )
+                        .icon(self.menu_icon(row, icon, px, &mut waits))
                         .submenu(e.opens_submenu())
                         .mnemonic(mnemonic)
                 }
