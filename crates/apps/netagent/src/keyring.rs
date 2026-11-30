@@ -3,6 +3,11 @@
 //! only the uuid, and the setting for a lookup, so items stored without `xdg:schema` are found
 //! too.
 //!
+//! An item of a profile not limited to this user also names what the secret is for: the SSID and
+//! key management, the 802.1X settings, the VPN plugin and its settings ([`binding`]). Someone
+//! else may repoint such a profile, so a lookup reads only items whose binding still matches, and
+//! the box asks again.
+//!
 //! A save follows the new profile's flags key by key, since NetworkManager sends with it only the
 //! agent-owned secrets its update held ([`diff`]): a key no longer exactly AGENT_OWNED, or gone
 //! from the profile, loses its item; an AGENT_OWNED key with a value is written; one without
@@ -68,6 +73,99 @@ const EAP_KEYS: [&str; 8] = [
 const EAP: &str = "802-1x";
 const WIREGUARD: &str = "wireguard";
 const VPN: &str = "vpn";
+
+/// An item attribute of a shared profile's binding ([`binding`]) and its value.
+pub type Attribute = (&'static str, String);
+
+/// What an item of a shared profile is bound to ([`binding`]).
+const SSID: &str = "ssid";
+const KEY_MGMT: &str = "key-mgmt";
+const EAP_SETTINGS: &str = "802-1x";
+const VPN_SETTINGS: &str = "vpn";
+
+/// The attributes an item of profile `s` carries beside its slot's when the profile isn't limited
+/// to this user: the SSID in hex and the Wi-Fi key management; a digest of every 802.1X setting
+/// but the secrets and their flags; a digest of the VPN plugin, the VPN user name and the
+/// plugin's data but its flags. Empty for a profile only this user may change.
+pub fn binding(s: &Settings, owned: bool) -> Vec<Attribute> {
+    if owned {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let ssid = s.bytes("802-11-wireless", "ssid");
+    if !ssid.is_empty() {
+        out.push((SSID, hex(ssid)));
+    }
+    if s.0.contains_key(WIRELESS_SECURITY) {
+        out.push((KEY_MGMT, s.text(WIRELESS_SECURITY, "key-mgmt").to_owned()));
+    }
+    if let Some(g) = s.0.get(EAP) {
+        let secret = |k: &str| {
+            let key = k.strip_suffix("-flags").unwrap_or(k);
+            need::secret_keys(EAP).contains(&key)
+        };
+        out.push((EAP_SETTINGS, group_digest(g, secret)));
+    }
+    if s.0.contains_key(VPN) {
+        let mut parts: Vec<&[u8]> = Vec::new();
+        for key in ["service-type", "user-name"] {
+            parts.extend([s.text(VPN, key).as_bytes(), b"\0"]);
+        }
+        let mut data: Vec<(&String, &Zeroizing<String>)> = (s.map(VPN, "data").into_iter())
+            .flatten()
+            .filter(|(k, _)| !k.ends_with("-flags"))
+            .collect();
+        data.sort_by_key(|(k, _)| *k);
+        parts.extend(
+            data.iter()
+                .flat_map(|(k, v)| [k.as_bytes(), b"\0", v.as_bytes(), b"\0"]),
+        );
+        out.push((VPN_SETTINGS, digest(parts)));
+    }
+    out
+}
+
+/// A digest of group `g`'s keys but those `skip` names, in key order, each value tagged with its
+/// type and length so no two groups share a serialisation.
+fn group_digest(g: &Group, skip: impl Fn(&str) -> bool) -> String {
+    let mut keys: Vec<&String> = g.keys().filter(|k| !skip(k)).collect();
+    keys.sort();
+    let mut parts: Vec<Vec<u8>> = Vec::new();
+    let field = |tag: u8, bytes: &[u8]| {
+        let mut f = vec![tag];
+        f.extend((bytes.len() as u64).to_le_bytes());
+        f.extend(bytes);
+        f
+    };
+    for k in keys {
+        parts.push(field(b'k', k.as_bytes()));
+        match &g[k] {
+            Value::Str(v) => parts.push(field(b's', v.as_bytes())),
+            Value::U32(n) => parts.push(field(b'u', &n.to_le_bytes())),
+            Value::Bytes(b) => parts.push(field(b'y', b)),
+            Value::List(l) => {
+                parts.push(field(b'a', &(l.len() as u64).to_le_bytes()));
+                parts.extend(l.iter().map(|v| field(b's', v.as_bytes())));
+            }
+            Value::Secret(_) | Value::Map(_) | Value::Peers(_) => parts.push(field(b'-', &[])),
+        }
+    }
+    digest(parts.iter().map(Vec::as_slice))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The SHA-256 of `parts` one after another, in hex.
+fn digest<'a>(parts: impl IntoIterator<Item = &'a [u8]>) -> String {
+    use sha2::Digest;
+    let mut h = sha2::Sha256::new();
+    for p in parts {
+        h.update(p);
+    }
+    hex(&h.finalize())
+}
 
 /// Where a secret is kept: the setting and key its item names, and for a SIM PIN the SIM.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -302,8 +400,13 @@ pub fn label(id: &str, service: &str, slot: &Slot) -> String {
     }
 }
 
-/// The attributes `slot`'s item of profile `uuid` is stored under.
-pub fn attributes<'a>(uuid: &'a str, slot: &'a Slot) -> HashMap<&'a str, &'a str> {
+/// The attributes `slot`'s item of profile `uuid` is stored under, with its `bound` ones
+/// ([`binding`]).
+pub fn attributes<'a>(
+    uuid: &'a str,
+    slot: &'a Slot,
+    bound: &'a [Attribute],
+) -> HashMap<&'a str, &'a str> {
     let mut a = HashMap::from([
         (XDG_SCHEMA, SCHEMA),
         (UUID, uuid),
@@ -313,7 +416,20 @@ pub fn attributes<'a>(uuid: &'a str, slot: &'a Slot) -> HashMap<&'a str, &'a str
     if let Some(sim) = &slot.sim {
         a.insert(SIM, sim);
     }
+    a.extend(bound.iter().map(|(k, v)| (*k, v.as_str())));
     a
+}
+
+/// A search for the items of profile `uuid`, of `setting` when given, bound as `bound` is.
+fn query<'a>(
+    uuid: &'a str,
+    setting: Option<&'a str>,
+    bound: &'a [Attribute],
+) -> HashMap<&'a str, &'a str> {
+    let mut q = HashMap::from([(UUID, uuid)]);
+    q.extend(setting.map(|s| (SETTING, s)));
+    q.extend(bound.iter().map(|(k, v)| (*k, v.as_str())));
+    q
 }
 
 fn slot_of(item: &secrets::Item) -> Option<Slot> {
@@ -351,13 +467,13 @@ pub struct Lookup {
     pub values: Vec<Option<Zeroizing<String>>>,
 }
 
-/// The stored secrets of profile `uuid` at `slots`, which name one setting, in their order. Only
-/// unlocked items are read, unless `unlock` is given: then a keyring holding only locked ones
-/// shows its prompt, which `unlock` ends early. No values once `due` passes; the session is then
-/// closed in the background.
+/// The stored secrets of profile `uuid` at `slots`, which name one setting, in their order, from
+/// items `bound` as the profile now is ([`binding`]). Only unlocked items are read, unless
+/// `unlock` is given: then a keyring holding only locked ones shows its prompt, which `unlock`
+/// ends early. No values once `due` passes; the session is then closed in the background.
 pub async fn lookup(
     conn: &zbus::Connection,
-    uuid: &str,
+    (uuid, bound): (&str, &[Attribute]),
     slots: &[Slot],
     unlock: Option<Until<'_>>,
     due: Instant,
@@ -369,7 +485,7 @@ pub async fn lookup(
             values: none(),
         };
     };
-    let values = read(s, uuid, &setting.setting, slots, unlock, due).await;
+    let values = read(s, (uuid, bound), &setting.setting, slots, unlock, due).await;
     Lookup {
         service: true,
         values: values.unwrap_or_else(none),
@@ -378,13 +494,13 @@ pub async fn lookup(
 
 async fn read(
     s: Secrets,
-    uuid: &str,
+    (uuid, bound): (&str, &[Attribute]),
     setting: &str,
     slots: &[Slot],
     unlock: Option<Until<'_>>,
     due: Instant,
 ) -> Option<Vec<Option<Zeroizing<String>>>> {
-    let query = HashMap::from([(UUID, uuid), (SETTING, setting)]);
+    let query = query(uuid, Some(setting), bound);
     let read = async {
         let items = s.search(&query, unlock).await?;
         let mut out = Vec::with_capacity(slots.len());
@@ -414,17 +530,19 @@ async fn read(
         .ok()
 }
 
-/// Stores `value` at `slot` for profile `uuid` named `id`, of VPN plugin `service` for a VPN. A
-/// locked or missing keyring shows its prompt only with `prompt`, which ends it early.
+/// Stores `value` at `slot` for profile `uuid` named `id`, of VPN plugin `service` for a VPN,
+/// `bound` as [`binding`] gives. A locked or missing keyring shows its prompt only with `prompt`,
+/// which ends it early.
 pub async fn store(
     conn: &zbus::Connection,
     (uuid, id, service): (&str, &str, &str),
-    slot: &Slot,
+    (slot, bound): (&Slot, &[Attribute]),
     value: &str,
     prompt: Option<Until<'_>>,
 ) -> Result<(), String> {
     let s = open(conn).await.ok_or("no Secret Service")?;
-    let out = put(&s, uuid, &label(id, service, slot), slot, value, prompt).await;
+    let label = label(id, service, slot);
+    let out = put(&s, (uuid, bound), &label, slot, value, prompt).await;
     s.close().await;
     out.map_err(|e| e.to_string())
 }
@@ -434,14 +552,14 @@ pub async fn store(
 /// `xdg:schema`, in another collection, or with more attributes.
 async fn put(
     sec: &Secrets,
-    uuid: &str,
+    (uuid, bound): (&str, &[Attribute]),
     label: &str,
     slot: &Slot,
     value: &str,
     prompt: Option<Until<'_>>,
 ) -> Result<(), secrets::Error> {
     let Some(written) = sec
-        .write(label, &attributes(uuid, slot), value, prompt)
+        .write(label, &attributes(uuid, slot, bound), value, prompt)
         .await?
     else {
         return Ok(());
@@ -482,8 +600,8 @@ async fn put(
     Ok(())
 }
 
-/// Makes the keyring follow a save of `s` ([`diff`]).
-pub async fn save(conn: &zbus::Connection, s: &Settings) -> Result<(), String> {
+/// Makes the keyring follow a save of `s` ([`diff`]), only this user's when `owned`.
+pub async fn save(conn: &zbus::Connection, s: &Settings, owned: bool) -> Result<(), String> {
     let uuid = s.text("connection", "uuid");
     let Some(sec) = open(conn).await else {
         return match diff(s, &BTreeSet::new()).is_empty() {
@@ -491,12 +609,12 @@ pub async fn save(conn: &zbus::Connection, s: &Settings) -> Result<(), String> {
             false => Err("no Secret Service to keep the secrets".into()),
         };
     };
-    let out = apply(&sec, s, uuid).await;
+    let out = apply(&sec, s, uuid, &binding(s, owned)).await;
     sec.close().await;
     out
 }
 
-async fn apply(sec: &Secrets, s: &Settings, uuid: &str) -> Result<(), String> {
+async fn apply(sec: &Secrets, s: &Settings, uuid: &str, bound: &[Attribute]) -> Result<(), String> {
     let items = sec
         .search(&HashMap::from([(UUID, uuid)]), None)
         .await
@@ -516,7 +634,7 @@ async fn apply(sec: &Secrets, s: &Settings, uuid: &str) -> Result<(), String> {
             }
             Change::Write(slot, value) => {
                 let label = label(id, service, &slot);
-                let out = put(sec, uuid, &label, &slot, value, None).await;
+                let out = put(sec, (uuid, bound), &label, &slot, value, None).await;
                 (slot, out.map(|()| "written"))
             }
         };

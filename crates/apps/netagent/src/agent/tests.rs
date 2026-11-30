@@ -1637,14 +1637,16 @@ fn owned(psk: Option<&str>) -> Dict {
 }
 
 fn stored_psk(value: &str) -> Stored {
+    let mut attributes = HashMap::from([
+        ("xdg:schema".to_owned(), keyring::SCHEMA.to_owned()),
+        ("connection-uuid".to_owned(), "u-1".to_owned()),
+        ("setting-name".to_owned(), WIFI.to_owned()),
+        ("setting-key".to_owned(), "psk".to_owned()),
+    ]);
+    attributes.extend(bound(&owned(None)));
     Stored {
         label: "Network secret for Home/802-11-wireless-security/psk".into(),
-        attributes: HashMap::from([
-            ("xdg:schema".to_owned(), keyring::SCHEMA.to_owned()),
-            ("connection-uuid".to_owned(), "u-1".to_owned()),
-            ("setting-name".to_owned(), WIFI.to_owned()),
-            ("setting-key".to_owned(), "psk".to_owned()),
-        ]),
+        attributes,
         secret: value.to_owned(),
     }
 }
@@ -1749,15 +1751,28 @@ fn tls_kept() -> Dict {
     d
 }
 
+/// What a kept item of shared profile `d` is bound to ([`keyring::binding`]).
+fn bound(d: &Dict) -> Vec<(String, String)> {
+    let ctxt = zbus::zvariant::serialized::Context::new(zbus::zvariant::LE, 0);
+    let bytes = zbus::zvariant::to_bytes(ctxt, d).unwrap();
+    let (decoded, _): (Decoded, _) = bytes.deserialize().unwrap();
+    let settings = decoded.0.unwrap();
+    (keyring::binding(&settings, false).into_iter())
+        .map(|(k, v)| (k.to_owned(), v))
+        .collect()
+}
+
 fn stored_key_password(value: &str) -> Stored {
+    let mut attributes = HashMap::from([
+        ("xdg:schema".to_owned(), keyring::SCHEMA.to_owned()),
+        ("connection-uuid".to_owned(), "u-1".to_owned()),
+        ("setting-name".to_owned(), EAP.to_owned()),
+        ("setting-key".to_owned(), "private-key-password".to_owned()),
+    ]);
+    attributes.extend(bound(&tls_kept()));
     Stored {
         label: "Network secret for Home/802-1x/private-key-password".into(),
-        attributes: HashMap::from([
-            ("xdg:schema".to_owned(), keyring::SCHEMA.to_owned()),
-            ("connection-uuid".to_owned(), "u-1".to_owned()),
-            ("setting-name".to_owned(), EAP.to_owned()),
-            ("setting-key".to_owned(), "private-key-password".to_owned()),
-        ]),
+        attributes,
         secret: value.to_owned(),
     }
 }
@@ -2410,9 +2425,12 @@ fn checking_remember_writes_agent_owned_once_activated_and_carries_no_secret() {
     let profile = anns(home("wpa-psk"));
     let nm = saved(&w, profile.clone(), Fake::default());
     checked_and_stored(&w, &profile);
+    let mut own = stored_psk("hunter22");
+    own.attributes.remove("key-mgmt");
     assert_eq!(
         w.keyring.as_ref().unwrap().state.lock().items[&0],
-        stored_psk("hunter22")
+        own,
+        "a profile only ann may change binds nothing"
     );
     nm.no_update();
     nm.set(ACTIVATED);
@@ -3259,14 +3277,16 @@ fn get_vpn_hinted(
 
 /// The OpenVPN profile's password `secret` as the keyring keeps it.
 fn kept_password(secret: &str) -> Stored {
+    let mut attributes = HashMap::from([
+        ("xdg:schema".to_owned(), keyring::SCHEMA.to_owned()),
+        ("connection-uuid".to_owned(), "u-2".to_owned()),
+        ("setting-name".to_owned(), "vpn".to_owned()),
+        ("setting-key".to_owned(), "password".to_owned()),
+    ]);
+    attributes.extend(bound(&ovpn("1")));
     Stored {
         label: format!("VPN password secret for Office/{OPENVPN}/vpn"),
-        attributes: HashMap::from([
-            ("xdg:schema".to_owned(), keyring::SCHEMA.to_owned()),
-            ("connection-uuid".to_owned(), "u-2".to_owned()),
-            ("setting-name".to_owned(), "vpn".to_owned()),
-            ("setting-key".to_owned(), "password".to_owned()),
-        ]),
+        attributes,
         secret: secret.to_owned(),
     }
 }

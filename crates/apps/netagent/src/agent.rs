@@ -1010,10 +1010,8 @@ impl Agent {
         let kept: Vec<bool> = (own_flags.iter().zip(&slots))
             .map(|(f, slot)| !uuid.is_empty() && *f == rules::AGENT_OWNED && slot.keepable())
             .collect();
-        let owned = !uuid.is_empty()
-            && (self.user.as_deref()).is_some_and(|me| {
-                remember::owned_by(settings.list("connection", "permissions"), me)
-            });
+        let owned = !uuid.is_empty() && self.owns(&settings);
+        let bound = keyring::binding(&settings, owned);
         let wired = matches!(
             settings.text("connection", "type"),
             "802-3-ethernet" | "macsec" | "pppoe"
@@ -1081,7 +1079,8 @@ impl Agent {
                 .map(|(s, _)| s.clone())
                 .collect();
             let prompt = unlock.then_some(stop);
-            let lookup = keyring::lookup(&self.session, &uuid, &kept_slots, prompt, due).await;
+            let ids = (uuid.as_str(), bound.as_slice());
+            let lookup = keyring::lookup(&self.session, ids, &kept_slots, prompt, due).await;
             service = Some(lookup.service);
             if !watch.live() {
                 return Err(withdrawn());
@@ -1219,6 +1218,7 @@ impl Agent {
             let typed = Typed {
                 uuid: &uuid,
                 id: &profile,
+                bound: &bound,
                 service: "",
                 path: &path,
                 asked: boxed,
@@ -1292,7 +1292,7 @@ impl Agent {
         let (conn, system) = (self.session.clone(), self.system.clone());
         let (expected, turns) = (self.expected.clone(), self.turns.clone());
         let (flips, answered) = (self.flips.clone(), self.answered.clone());
-        let (uuid, id) = (uuid.to_owned(), typed.id.to_owned());
+        let (uuid, id, bound) = (uuid.to_owned(), typed.id.to_owned(), typed.bound.to_vec());
         let service = typed.service.to_owned();
         let (path, asked, slots) = (typed.path.to_owned(), typed.asked, typed.slots);
         let task = async move {
@@ -1330,7 +1330,7 @@ impl Agent {
                     });
                     let ids = (uuid.as_str(), id.as_str(), service.as_str());
                     let stop = prompts.then_some(stop);
-                    match keyring::store(&conn, ids, slot, &value, stop).await {
+                    match keyring::store(&conn, ids, (slot, &bound), &value, stop).await {
                         Ok(()) => {
                             stored.push(i);
                             log::info!("{uuid} {}: stored in the keyring", slot.setting)
@@ -1457,6 +1457,8 @@ async fn drop_pin(
 struct Typed<'a> {
     uuid: &'a str,
     id: &'a str,
+    /// What the profile's items are bound to ([`keyring::binding`]).
+    bound: &'a [keyring::Attribute],
     service: &'a str,
     path: &'a str,
     asked: need::Asked,
@@ -1699,6 +1701,12 @@ async fn reflag_once(
 }
 
 impl Agent {
+    /// Whether profile `s` is this user's alone ([`remember::owned_by`]).
+    fn owns(&self, s: &dict::Settings) -> bool {
+        (self.user.as_deref())
+            .is_some_and(|me| remember::owned_by(s.list("connection", "permissions"), me))
+    }
+
     /// Whether another session's agent expects `uuid`: each is asked within [`ASK_OTHERS`], at
     /// once.
     async fn expected_elsewhere(&self, uuid: &str) -> bool {
@@ -1854,7 +1862,8 @@ impl Agent {
         }
         let mut turn = self.turns.take(&uuid);
         turn.wait().await;
-        let out = keyring::save(&self.session, &settings).await;
+        let owned = self.owns(&settings);
+        let out = keyring::save(&self.session, &settings, owned).await;
         match &out {
             Ok(()) => log::info!("{uuid} save: kept"),
             Err(e) => log::warn!("{uuid} save: {e}"),
