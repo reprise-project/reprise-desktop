@@ -30,6 +30,18 @@ pub fn name(session: &str) -> Option<String> {
     crate::polkit::session_id(session).then(|| format!("reprise.view.session{session}"))
 }
 
+/// The unique name holding view name `name`, when that connection is process `pid`'s, the
+/// compositor's. Calls to the view name itself would reach whoever holds it.
+pub async fn owner(conn: &zbus::Connection, name: &str, pid: u32) -> Result<String, String> {
+    let owner =
+        (crate::name_owner(conn, name).await).ok_or_else(|| format!("{name} has no owner"))?;
+    match crate::peer::is_process(conn, &owner, pid).await {
+        Ok(true) => Ok(owner),
+        Ok(false) => Err(format!("{name}'s owner {owner} is not the compositor")),
+        Err(e) => Err(format!("the process behind {name}'s owner {owner}: {e}")),
+    }
+}
+
 /// How long a keyring prompt's slot waits for the prompter's window, at most: the bus may have to
 /// start the prompter first. The compositor holds an arm behind a withdrawn prompt for no longer.
 pub const KEYRING_GRANT: std::time::Duration = std::time::Duration::from_secs(5);
@@ -47,15 +59,15 @@ pub const ARM_HELD_MAX: std::time::Duration =
 /// How long a disarm or close waits for the compositor, which answers from its main loop.
 const CALL_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
 
-/// Asks the compositor holding view name `name` to let the keyring's next prompt window take the
-/// keyboard; returns the grant's serial once armed, which waits while an earlier withdrawn prompt's
-/// window may still come. Only reprise-netagent may ask.
+/// Asks the compositor at unique name `name` ([`owner`]) to let the keyring's next prompt window
+/// take the keyboard; returns the grant's serial once armed, which waits while an earlier withdrawn
+/// prompt's window may still come. Only reprise-netagent may ask.
 pub async fn arm_keyring_prompt(conn: &zbus::Connection, name: &str) -> zbus::Result<u64> {
     let call = conn.call_method(Some(name), PATH, Some(INTERFACE), "ArmKeyringPrompt", &());
     crate::within(ARM_WAIT, call).await?.body().deserialize()
 }
 
-/// Ends grant `serial` at view name `name`, once that prompt is over.
+/// Ends grant `serial` at the compositor's unique name `name`, once that prompt is over.
 pub async fn disarm_keyring_prompt(
     conn: &zbus::Connection,
     name: &str,
@@ -64,8 +76,8 @@ pub async fn disarm_keyring_prompt(
     keyring_grant(conn, name, "DisarmKeyringPrompt", serial).await
 }
 
-/// Asks the compositor holding view name `name` to close grant `serial`'s prompt window, now or as
-/// it maps, after the prompt was dismissed: the prompter leaves a dismissed prompt's window up.
+/// Asks the compositor at unique name `name` to close grant `serial`'s prompt window, now or as it
+/// maps, after the prompt was dismissed: the prompter leaves a dismissed prompt's window up.
 pub async fn close_keyring_prompt(
     conn: &zbus::Connection,
     name: &str,
