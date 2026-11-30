@@ -41,6 +41,7 @@ members = [
     "crates/apps/terminal",
     "crates/apps/phone",
     "crates/apps/imageviewer",
+    "crates/apps/docview",
     "crates/apps/paint",
     "crates/apps/calc",
     "crates/apps/charmap",

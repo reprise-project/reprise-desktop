@@ -1,0 +1,309 @@
+//! The viewer's side of the renderer against stand-ins that misbehave.
+
+use std::sync::Arc;
+use std::sync::mpsc::Receiver;
+use std::time::{Duration, Instant};
+
+use crate::client::{Deadlines, OpenError, PageError, Program, Session};
+use crate::proto::{self, Ask, Entry, Opened};
+use crate::render::{Args, Limits};
+use crate::worker::{Msg, Want, Worker};
+
+const QUICK: Deadlines = Deadlines {
+    open: Duration::from_secs(2),
+    page: Duration::from_millis(500),
+};
+
+fn args() -> Args {
+    Args {
+        limits: Limits {
+            file: 1 << 20,
+            cpu_seconds: 60,
+        },
+        faces: Vec::new(),
+    }
+}
+
+/// A renderer that writes `reply` whatever it is asked, then hangs.
+fn replying(reply: &[u8], dir: &tempfile::TempDir) -> Program {
+    scripted(&[reply], "exec sleep 30", dir)
+}
+
+/// A renderer that counts its starts in `dir`'s `starts`, writes the reply of its start
+/// (`replies[n]`, the last one past the end), then runs `then`.
+fn scripted(replies: &[&[u8]], then: &str, dir: &tempfile::TempDir) -> Program {
+    let d = dir.path().display();
+    for (i, r) in replies.iter().enumerate() {
+        std::fs::write(dir.path().join(format!("reply{}", i + 1)), r).unwrap();
+    }
+    let last = replies.len();
+    let script = format!(
+        "echo >> '{d}/starts'; n=$(wc -l < '{d}/starts'); [ $n -gt {last} ] && n={last}; \
+         cat \"{d}/reply$n\"; {then}"
+    );
+    Program {
+        path: "/bin/sh".into(),
+        arg0: "sh".into(),
+        lead: vec!["-c".into(), script.into(), "sh".into()],
+    }
+}
+
+fn starts(dir: &tempfile::TempDir) -> usize {
+    let read = std::fs::read_to_string(dir.path().join("starts"));
+    read.map_or(0, |s| s.lines().count())
+}
+
+fn opened_reply() -> Vec<u8> {
+    opened_of(1)
+}
+
+/// An opened reply of `n` pages, Letter size.
+fn opened_of(n: usize) -> Vec<u8> {
+    let doc = Opened {
+        pages: vec![(612.0, 792.0); n],
+        outline: vec![Entry {
+            depth: 0,
+            title: "One".into(),
+            page: Some(0),
+        }],
+    };
+    let mut b = Vec::new();
+    proto::write_opened(&mut b, &doc).unwrap();
+    b
+}
+
+const ASK: Ask = Ask {
+    page: 0,
+    scale: 1.0,
+    rect: [0, 0, 2, 1],
+};
+
+#[test]
+fn a_renderer_that_never_answers_or_never_reads_is_killed_at_the_deadline() {
+    let dir = tempfile::tempdir().unwrap();
+    for file in [b"%PDF".to_vec(), vec![0; 8 << 20]] {
+        let started = Instant::now();
+        let got = Session::open(&replying(b"", &dir), &args(), &file, QUICK);
+        let Err(OpenError::Lost(why)) = got else {
+            panic!("lost")
+        };
+        assert!(why.contains("past its time"), "{why}");
+        assert!(started.elapsed() < Duration::from_secs(10));
+    }
+}
+
+#[test]
+fn a_hostile_opened_reply_ends_the_renderer() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut reply = opened_reply();
+    reply[1..5].copy_from_slice(&(proto::MAX_PAGES + 1).to_le_bytes());
+    let got = Session::open(&replying(&reply, &dir), &args(), b"%PDF", QUICK);
+    let Err(OpenError::Lost(why)) = got else {
+        panic!("lost")
+    };
+    assert!(why.contains("page count past its cap"), "{why}");
+}
+
+#[test]
+fn a_picture_of_another_size_ends_the_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut reply = opened_reply();
+    proto::write_picture(&mut reply, 1, 1, [0]).unwrap();
+    let mut s = Session::open(&replying(&reply, &dir), &args(), b"%PDF", QUICK).unwrap();
+    assert_eq!(s.doc.outline[0].title, "One");
+    let Err(PageError::Lost(why)) = s.render(&ASK) else {
+        panic!("lost")
+    };
+    assert!(why.contains("size past its cap"), "{why}");
+    assert!(
+        matches!(s.render(&ASK), Err(PageError::Lost(_))),
+        "and stays over"
+    );
+}
+
+#[test]
+fn a_page_past_its_deadline_ends_the_session_and_a_failed_one_does_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut reply = opened_reply();
+    proto::write_failed(&mut reply, "no").unwrap();
+    let mut s = Session::open(&replying(&reply, &dir), &args(), b"%PDF", QUICK).unwrap();
+    assert_eq!(s.render(&ASK), Err(PageError::Failed("no".into())));
+    let Err(PageError::Lost(why)) = s.render(&ASK) else {
+        panic!("lost")
+    };
+    assert!(why.contains("past its time"), "{why}");
+}
+
+#[test]
+fn a_renderer_that_cannot_start_says_so() {
+    let p = Program {
+        path: "/nonexistent/reprise-docview".into(),
+        arg0: "reprise-docview".into(),
+        lead: Vec::new(),
+    };
+    let Err(OpenError::Lost(why)) = Session::open(&p, &args(), b"", QUICK) else {
+        panic!("lost")
+    };
+    assert!(why.starts_with("cannot start"), "{why}");
+}
+
+/// A picture of [`ASK`]'s size.
+fn picture() -> Vec<u8> {
+    let mut b = Vec::new();
+    proto::write_picture(&mut b, 2, 1, [7, 7]).unwrap();
+    b
+}
+
+#[test]
+fn print_preview_then_print_on_another_thread_draws_every_page() {
+    use repriseapp::print::Doc;
+    let dir = tempfile::tempdir().unwrap();
+    let doc = Opened {
+        pages: vec![(2.0, 1.0); 2],
+        outline: Vec::new(),
+    };
+    let mut reply = Vec::new();
+    proto::write_opened(&mut reply, &doc).unwrap();
+    reply.extend(picture());
+    reply.extend(picture());
+    let program = replying(&reply, &dir);
+    let Doc::Pages { draw, .. } =
+        crate::print::doc(program, QUICK, Arc::new(vec![0; 4]), doc.pages)
+    else {
+        panic!("pages")
+    };
+    let preview = draw.clone();
+    let shown = std::thread::spawn(move || preview(0, (2, 1)).is_some());
+    assert!(shown.join().unwrap(), "the preview's page");
+    let printed = std::thread::spawn(move || [0, 1].map(|i| draw(i, (2, 1)).is_some()));
+    assert_eq!(printed.join().unwrap(), [true, true], "the printed pages");
+    assert_eq!(starts(&dir), 2, "a renderer for each thread");
+}
+
+/// A worker on a stand-in renderer, `doc.pdf` opened as document 1.
+fn worker_on(program: Program, dir: &tempfile::TempDir) -> (Worker<u32>, Receiver<Msg<u32>>) {
+    let (post, rx) = repriseapp::Poster::channel(repriseapp::Waker::noop());
+    let w = Worker::spawn(program, QUICK, post);
+    let file = dir.path().join("doc.pdf");
+    std::fs::write(&file, b"%PDF").unwrap();
+    w.open(1, file);
+    let Ok(Msg::Opened { doc, .. }) = rx.recv_timeout(Duration::from_secs(5)) else {
+        panic!("opened")
+    };
+    assert!(doc.is_ok(), "{doc:?}");
+    (w, rx)
+}
+
+/// The next picture the worker posts: its key and whether it drew.
+fn next_drawn(rx: &Receiver<Msg<u32>>) -> (u64, u32, Result<Vec<u32>, PageError>) {
+    match rx.recv_timeout(Duration::from_secs(5)) {
+        Ok(Msg::Drawn {
+            seq, key, pixels, ..
+        }) => (seq, key, pixels),
+        _ => panic!("drawn"),
+    }
+}
+
+fn want(key: u32) -> Want<u32> {
+    Want { key, ask: ASK }
+}
+
+#[test]
+fn the_worker_starts_a_lost_renderer_again_for_the_next_picture() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut reply = opened_reply();
+    reply.extend(picture());
+    let (w, rx) = worker_on(scripted(&[&reply], "exit 0", &dir), &dir);
+    w.want(vec![want(1), want(2), want(3)], 0);
+    assert_eq!(next_drawn(&rx).2, Ok(vec![7, 7]));
+    let (_, key, lost) = next_drawn(&rx);
+    assert!(matches!(lost, Err(PageError::Lost(_))), "{key}: {lost:?}");
+    assert_eq!(next_drawn(&rx).2, Ok(vec![7, 7]), "through a new renderer");
+    assert_eq!(starts(&dir), 2);
+}
+
+#[test]
+fn a_renderer_out_of_cpu_time_is_started_again_for_the_same_picture() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut both = opened_reply();
+    both.extend(picture());
+    let program = scripted(
+        &[&opened_reply(), &both],
+        "[ $n = 1 ] && kill -XCPU $$; exec sleep 30",
+        &dir,
+    );
+    let (w, rx) = worker_on(program, &dir);
+    w.want(vec![want(1)], 0);
+    assert_eq!(next_drawn(&rx), (1, 1, Ok(vec![7, 7])));
+    assert_eq!(starts(&dir), 2);
+}
+
+#[test]
+fn a_picture_posted_and_not_yet_seen_is_not_asked_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut reply = opened_reply();
+    for _ in 0..3 {
+        reply.extend(picture());
+    }
+    let (w, rx) = worker_on(replying(&reply, &dir), &dir);
+    w.want(vec![want(1)], 0);
+    let (seq, key, _) = next_drawn(&rx);
+    w.want(vec![want(1), want(2)], 0);
+    assert_eq!(next_drawn(&rx).1, 2, "1 is posted and not seen yet");
+    w.want(vec![want(1)], seq);
+    assert_eq!(
+        next_drawn(&rx).1,
+        key,
+        "once seen, a list that wants it asks again"
+    );
+}
+
+#[test]
+fn a_slow_picture_no_longer_wanted_is_abandoned() {
+    let dir = tempfile::tempdir().unwrap();
+    let slow = Deadlines {
+        open: Duration::from_secs(5),
+        page: Duration::from_secs(30),
+    };
+    let (post, rx) = repriseapp::Poster::channel(repriseapp::Waker::noop());
+    let w = Worker::spawn(replying(&opened_reply(), &dir), slow, post);
+    let file = dir.path().join("doc.pdf");
+    std::fs::write(&file, b"%PDF").unwrap();
+    w.open(1, file.clone());
+    assert!(matches!(
+        rx.recv_timeout(Duration::from_secs(5)),
+        Ok(Msg::Opened { .. })
+    ));
+    w.want(vec![want(1)], 0);
+    std::thread::sleep(Duration::from_millis(200));
+    let started = Instant::now();
+    w.open(2, file);
+    let Ok(Msg::Opened { generation, .. }) = rx.recv_timeout(Duration::from_secs(5)) else {
+        panic!("the second file opens without a picture of the first posted")
+    };
+    assert_eq!(generation, 2);
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert_eq!(starts(&dir), 2);
+}
+
+#[test]
+fn a_fifo_or_a_link_to_a_device_is_refused_without_waiting() {
+    let dir = tempfile::tempdir().unwrap();
+    let fifo = dir.path().join("fifo.pdf");
+    let path = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+    // SAFETY: a valid C string.
+    assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+    let zero = dir.path().join("zero.pdf");
+    std::os::unix::fs::symlink("/dev/zero", &zero).unwrap();
+    let (post, rx) = repriseapp::Poster::channel(repriseapp::Waker::noop());
+    let w: Worker<u32> = Worker::spawn(replying(&opened_reply(), &dir), QUICK, post);
+    for (g, path) in [(1, &fifo), (2, &zero)] {
+        w.open(g, path.to_path_buf());
+        let Ok(Msg::Opened { doc, bytes, .. }) = rx.recv_timeout(Duration::from_secs(5)) else {
+            panic!("{}: no answer", path.display())
+        };
+        assert!(matches!(doc, Err(OpenError::Unreadable(_))), "{doc:?}");
+        assert!(bytes.is_none());
+    }
+    assert_eq!(starts(&dir), 0, "no renderer started");
+}
