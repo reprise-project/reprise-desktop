@@ -301,6 +301,7 @@ eap-pkey = Private &key:
 eap-pkey-password = Private key pass&word:
 eap-show = &Show characters
 eap-remember = &Remember this password
+eap-retype = Keys came too early, so the password was cleared.
 eap-connect = &Connect
 eap-browse = Browse...
 

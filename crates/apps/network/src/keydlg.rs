@@ -111,7 +111,7 @@ impl KeyDialog {
             ),
             field("confirm", ROW_Y[1]),
             remember(ROW_Y[1]),
-            status(STATUS_Y),
+            status(STATUS_Y, INTRO_W),
             connect_button(false),
             Item::button_at(
                 "cancel",
@@ -184,7 +184,7 @@ impl KeyDialog {
             label("confirm_l", 3, &tr!("key-confirm")),
             confirm,
             remember(HIDDEN_ROW_Y[3]),
-            status(HIDDEN_STATUS_Y),
+            status(HIDDEN_STATUS_Y, INTRO_W),
             connect,
             Item::button_at(
                 "cancel",
@@ -231,14 +231,10 @@ impl KeyDialog {
     }
 
     pub fn event(&mut self, ev: form::Event) -> Outcome {
-        if self.form.take_retype() {
+        if too_early(&mut self.form, &ev, || tr!("key-retype")) {
             self.wipe();
-            self.form.set_lines("status", &[tr!("key-retype")]);
             self.sync_button();
             return Outcome::Redraw;
-        }
-        if let form::Event::Changed(_) = ev {
-            self.form.set_lines("status", &[]);
         }
         match ev {
             form::Event::Changed("remember") => {
@@ -357,8 +353,22 @@ fn armed(items: Vec<Item>) -> Form {
     form
 }
 
-fn status(y: i32) -> Item {
-    Item::lines("status", Rect::new(MARGIN, y, INTRO_W, LINE_H), &[]).live()
+/// Whether `ev` is the first submit after keys an armed form dropped ([`Form::take_retype`]); the
+/// form's status line then says `why`, and the next change clears it.
+fn too_early(form: &mut Form, ev: &form::Event, why: impl FnOnce() -> String) -> bool {
+    if form.take_retype() {
+        form.set_lines("status", &[why()]);
+        return true;
+    }
+    if let form::Event::Changed(_) = ev {
+        form.set_lines("status", &[]);
+    }
+    false
+}
+
+/// The status line at `y`, `w` wide, which says why the secrets were cleared.
+fn status(y: i32, w: i32) -> Item {
+    Item::lines("status", Rect::new(MARGIN, y, w, LINE_H), &[]).live()
 }
 
 fn field(id: &'static str, y: i32) -> Item {

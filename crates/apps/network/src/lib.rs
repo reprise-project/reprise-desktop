@@ -2005,8 +2005,12 @@ impl repriseapp::Extended for NetApp {
     }
 
     fn holds_back(&mut self, win: WinId, ev: &Event) -> bool {
-        let k = self.key.as_mut().filter(|_| win == KEY);
-        k.is_some_and(|k| form_holds_back(&mut k.form, ev))
+        let form = match win {
+            KEY => self.key.as_mut().map(|k| &mut k.form),
+            EAP => self.eap.as_mut().map(|d| &mut d.form),
+            _ => None,
+        };
+        form.is_some_and(|f| form_holds_back(f, ev))
     }
 
     /// A box covers the window it was raised from while that one is open: the key and login
@@ -3074,14 +3078,22 @@ mod tests {
         app.chooser_outcome(needs_key("/ap/1", nm::Security::Psk));
     }
 
-    /// `ev` to the key prompt as the host hands it on: past its arm first.
-    fn to_key(app: &mut NetApp, ctx: &mut Ctx, ev: Event) {
-        if !app.holds_back(KEY, &ev) {
-            app.event(KEY, ev, ctx);
+    /// `ev` to window `win` as the host hands it on: past its arm first.
+    fn to(app: &mut NetApp, ctx: &mut Ctx, win: WinId, ev: Event) {
+        if !app.holds_back(win, &ev) {
+            app.event(win, ev, ctx);
         }
     }
 
+    fn to_key(app: &mut NetApp, ctx: &mut Ctx, ev: Event) {
+        to(app, ctx, KEY, ev);
+    }
+
     fn typed(app: &mut NetApp, ctx: &mut Ctx, s: &str) {
+        typed_in(app, ctx, KEY, s);
+    }
+
+    fn typed_in(app: &mut NetApp, ctx: &mut Ctx, win: WinId, s: &str) {
         for c in s.chars() {
             let k = KeyInput {
                 sym: c as u32,
@@ -3089,8 +3101,117 @@ mod tests {
                 mods: Default::default(),
                 edit: Some(reprisekit::textedit::EditKey::Insert(c.into())),
             };
-            to_key(app, ctx, Event::Key(k));
+            to(app, ctx, win, Event::Key(k));
         }
+    }
+
+    /// Radio /dev/1's chooser asking for /ap/1's Enterprise login, with no agent running.
+    fn login_prompt(app: &mut NetApp) {
+        app.netagent = Some(false);
+        let view = folder::Outcome::ViewWireless("/dev/1".into());
+        app.folder_outcome(view, &test_ctx(folder::CLIENT));
+        app.chooser_outcome(needs_key("/ap/1", nm::Security::Enterprise));
+    }
+
+    /// The login's arm, as if it got the keyboard [`form::CONSENT_ARM`] ago.
+    fn login_ready(app: &mut NetApp) {
+        let armed = std::time::Instant::now() - reprisekit::controls::form::CONSENT_ARM;
+        app.eap.as_mut().unwrap().form.consent_focused(armed);
+    }
+
+    #[test]
+    fn keys_typed_as_the_login_takes_the_keyboard_are_dropped_and_enter_clears_the_password() {
+        let mut ctx = test_ctx(folder::CLIENT);
+        let (mut app, sent) = with_radios(&["/dev/1"]);
+        login_prompt(&mut app);
+        while sent.try_recv().is_ok() {}
+        let focus = |app: &mut NetApp, id| app.eap.as_mut().unwrap().form.focus_id(id);
+        focus(&mut app, "password");
+        to(&mut app, &mut ctx, EAP, Event::Focus(true));
+        typed_in(&mut app, &mut ctx, EAP, "hun");
+        let d = app.eap.as_ref().unwrap();
+        assert_eq!(
+            d.form.edit_text("password"),
+            "",
+            "no password lands during the wait"
+        );
+        login_ready(&mut app);
+        let d = app.eap.as_mut().unwrap();
+        d.form.set_check("no_ca", true);
+        d.event(form::Event::Changed("no_ca"));
+        focus(&mut app, "user");
+        typed_in(&mut app, &mut ctx, EAP, "alice");
+        focus(&mut app, "password");
+        typed_in(&mut app, &mut ctx, EAP, "ter22");
+        to(&mut app, &mut ctx, EAP, enter());
+        assert!(sent.try_recv().is_err(), "nothing dialled");
+        let d = app.eap.as_ref().unwrap();
+        assert_eq!(d.form.edit_text("password"), "");
+        assert_eq!(
+            d.form.edit_text("user"),
+            "alice",
+            "only the secrets are cleared"
+        );
+        let status = match d.form.item("status").map(|i| &i.control) {
+            Some(reprisekit::controls::form::Control::Lines(l)) => l.clone(),
+            _ => panic!("the status is lines"),
+        };
+        assert_eq!(status, [tr!("eap-retype")]);
+
+        typed_in(&mut app, &mut ctx, EAP, "hunter22");
+        to(&mut app, &mut ctx, EAP, enter());
+        assert!(
+            matches!(
+                sent.try_recv(),
+                Ok(nm::Cmd::Connect {
+                    key: Some(nm::Key::Enterprise(_)),
+                    ..
+                })
+            ),
+            "the retyped login dials"
+        );
+    }
+
+    /// The login still waiting, and after an Enter that followed dropped keys, in Classic, Blue
+    /// and Glass at scale 1 and 2.
+    #[test]
+    fn the_armed_login_pins_its_pixels_in_every_look() {
+        use reprisekit::interface::Interface;
+        reprisekit::pins::fonts();
+        let mut got = Vec::new();
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for retyped in [false, true] {
+                let theme = reprisekit::interfaces::theme_for(i);
+                let mut ctx = test_ctx(keydlg::eap::CLIENT);
+                ctx.text = reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig {
+                    family: vec!["Tahoma".into()],
+                    ..theme.fonts.clone()
+                })
+                .into();
+                ctx.theme = theme;
+                let (mut app, _sent) = with_radios(&["/dev/1"]);
+                login_prompt(&mut app);
+                if retyped {
+                    app.eap.as_mut().unwrap().form.focus_id("password");
+                    to(&mut app, &mut ctx, EAP, Event::Focus(true));
+                    typed_in(&mut app, &mut ctx, EAP, "x");
+                    login_ready(&mut app);
+                    to(&mut app, &mut ctx, EAP, Event::Tick);
+                    typed_in(&mut app, &mut ctx, EAP, "y");
+                    to(&mut app, &mut ctx, EAP, enter());
+                }
+                let state = if retyped { "retyped" } else { "waiting" };
+                for d in [1, 2] {
+                    let size = keydlg::eap::CLIENT;
+                    let mut c = Canvas::with_scale(size.0 as u32, size.1 as u32, d);
+                    ctx.at_scale(d, |ctx| app.draw(EAP, &mut c, ctx));
+                    let key = format!("{} {state} @{d}", i.as_str());
+                    got.push((key, reprisekit::pins::fnv(&c)));
+                }
+            }
+        }
+        let pins = reprisekit::crate_dir!().join("tests/pins/eapdlg.txt");
+        reprisekit::pins::check_file(&pins, &got);
     }
 
     #[test]
