@@ -4,11 +4,12 @@ use super::call::{Failure, activate, auth_failure, call_auth, call_auth_raw, cle
 use super::follow::{Joining, follow};
 use super::snapshot::{get_all, object, saved};
 use super::wifi::{
-    ap_key_mgmt, connection_for, connections_for, login_name, new_flags, new_profile_owner,
-    new_uuid, psk_flags, rekey, uuid_of, wifi_settings, with_props,
+    ap_key_mgmt, connection_for, connections_for, login_name, new_flags, new_owner, new_uuid,
+    psk_flags, rekey, uuid_of, wifi_settings, with_props,
 };
 use super::*;
 use reprisekit::tr;
+use std::collections::HashSet;
 use zbus::Variant;
 
 /// `Device.Disconnect`; Disable and Repair only log its error, since a device already down refuses
@@ -568,6 +569,58 @@ async fn nmcli_import(path: &std::path::Path, kind: &str) -> Result<(), Failure>
     Ok(rx.recv().await.map_err(|e| e.to_string())??)
 }
 
+/// Every saved profile's object path. NetworkManager never reuses one, so a profile read before
+/// an import can't look new after it.
+async fn listed(conn: &Connection) -> Result<HashSet<String>, Failure> {
+    let p = proxy(conn, SETTINGS_PATH, SETTINGS_IFACE).await?;
+    let reply = p.call_method("ListConnections", &()).await.map_err(clean)?;
+    let paths: Vec<zbus::OwnedObjectPath> = reply.body().deserialize().map_err(clean)?;
+    Ok(paths.iter().map(|p| p.as_str().to_string()).collect())
+}
+
+/// The profile an import added: the one path in `after` that `before` lacks. None when `after`
+/// couldn't be listed, or the import added none or several, as another program added one
+/// meanwhile.
+pub(super) fn added<'a>(
+    before: &HashSet<String>,
+    after: Option<&'a HashSet<String>>,
+) -> Option<&'a str> {
+    let mut new = after?.iter().filter(|p| !before.contains(*p));
+    match (new.next(), new.next()) {
+        (Some(one), None) => Some(one.as_str()),
+        _ => None,
+    }
+}
+
+/// Whether `settings` are what an nmcli import of a `kind` VPN makes: a VPN profile of that
+/// plugin, shared with every user. Anything else isn't the import's to limit or delete.
+pub(super) fn import_of(settings: &HashMap<String, Props>, kind: &str) -> bool {
+    let read = |group: &str, key: &str| settings.get(group).and_then(|g| g.get(key)).cloned();
+    let text = |group, key| read(group, key).and_then(|v| String::try_from(v).ok());
+    let shared = read("connection", "permissions")
+        .and_then(|v| Vec::<String>::try_from(v).ok())
+        .is_none_or(|p| p.is_empty());
+    let service = text("vpn", "service-type").unwrap_or_default();
+    text("connection", "type").as_deref() == Some("vpn")
+        && service.rsplit('.').next() == Some(kind)
+        && shared
+}
+
+/// Limits the profile at `path`, whose settings are `current`, to `owner`.
+async fn own(
+    conn: &Connection,
+    path: &str,
+    current: HashMap<String, Props>,
+    owner: &str,
+) -> Result<(), Failure> {
+    let mut fresh = owned_to_values(current);
+    fresh.entry("connection".into()).or_default().insert(
+        "permissions".into(),
+        Variant::from(vec![format!("user:{owner}")]),
+    );
+    update(conn, path, fresh).await
+}
+
 async fn add_connection(conn: &Connection, settings: crate::wg::Settings) -> Result<(), Failure> {
     let p = proxy(conn, SETTINGS_PATH, SETTINGS_IFACE).await?;
     call_auth::<_, zbus::OwnedObjectPath>(&p, "AddConnection", &(settings,))
@@ -642,17 +695,17 @@ pub(super) async fn act(conn: &Connection, cmd: &Cmd) -> Result<(), Failure> {
                 None => Err(tr!("nm-hotspot-not-running").into()),
             }
         }
-        Cmd::SaveWireGuard { conn_path, cfg } => {
-            let owner = new_profile_owner(conn).await;
-            let fresh = crate::wg::settings(cfg, owner.as_deref());
-            match conn_path {
-                Some(path) => {
-                    let current = settings_of(conn, path).await?;
-                    update(conn, path, crate::wg::merge(current, fresh)).await
-                }
-                None => add_connection(conn, fresh).await,
+        Cmd::SaveWireGuard { conn_path, cfg } => match conn_path {
+            Some(path) => {
+                let current = settings_of(conn, path).await?;
+                let fresh = crate::wg::settings(cfg, None);
+                update(conn, path, crate::wg::merge(current, fresh)).await
             }
-        }
+            None => {
+                let owner = new_owner(conn).await?;
+                add_connection(conn, crate::wg::settings(cfg, Some(&owner))).await
+            }
+        },
         Cmd::SavePluginVpn {
             conn_path,
             name,
@@ -683,14 +736,41 @@ pub(super) async fn act(conn: &Connection, cmd: &Cmd) -> Result<(), Failure> {
             Ok(())
         }
         Cmd::Import { path, kinds } => {
-            let mut last = Err(tr!("nm-no-vpn-plugin").into());
+            let owner = new_owner(conn).await?;
+            let before = listed(conn).await?;
+            let mut imported = Err(tr!("nm-no-vpn-plugin").into());
             for kind in kinds {
-                last = nmcli_import(path, kind).await;
-                if last.is_ok() {
+                imported = nmcli_import(path, kind).await.map(|()| kind);
+                if imported.is_ok() {
                     break;
                 }
             }
-            last
+            let kind = imported?;
+            let after = listed(conn).await;
+            let picked = match added(&before, after.as_ref().ok()) {
+                Some(path) => match settings_of(conn, path).await {
+                    Ok(s) if import_of(&s, kind) => Some((path, s)),
+                    _ => None,
+                },
+                None => None,
+            };
+            let Some((path, current)) = picked else {
+                log::warn!("the import's profile isn't told apart; it stays system-wide");
+                return Err(tr!("nm-import-unknown").into());
+            };
+            let name = (current.get("connection"))
+                .and_then(|c| c.get("id"))
+                .and_then(|v| String::try_from(v.clone()).ok())
+                .unwrap_or_default();
+            let Err(e) = own(conn, path, current, &owner).await else {
+                return Ok(());
+            };
+            log::warn!("the imported {path} isn't limited to {owner} ({e:?}); deleting it");
+            if let Err(e) = delete(conn, path).await {
+                log::warn!("the imported {path} stays: {e:?}");
+                return Err(tr!("nm-import-shared", name = name).into());
+            }
+            Err(tr!("nm-import-not-own").into())
         }
         Cmd::Hotspot {
             device,
@@ -699,16 +779,17 @@ pub(super) async fn act(conn: &Connection, cmd: &Cmd) -> Result<(), Failure> {
             wpa3,
             band,
         } => {
-            let owner = new_profile_owner(conn).await;
-            let fresh = hotspot_settings(ssid, psk, *wpa3, *band, owner.as_deref());
             let existing = hotspot_profiles(&saved(conn).await).into_keys().min();
             match existing {
                 Some(path) => {
                     let current = settings_of(conn, &path).await?;
+                    let fresh = hotspot_settings(ssid, psk, *wpa3, *band, None);
                     update(conn, &path, merge_groups(current, fresh)).await?;
                     activate(conn, &path, device, "/").await.map(|_| ())
                 }
                 None => {
+                    let owner = new_owner(conn).await?;
+                    let fresh = hotspot_settings(ssid, psk, *wpa3, *band, Some(&owner));
                     let manager = proxy(conn, MANAGER_PATH, NAME).await?;
                     call_auth::<_, (zbus::OwnedObjectPath, zbus::OwnedObjectPath)>(
                         &manager,

@@ -257,41 +257,13 @@ pub(super) fn rekey_mgmt<'a>(current: &'a str, offered: &'a str) -> &'a str {
     }
 }
 
-/// Who a new profile belongs to: nobody (system-wide) when NM allows `settings.modify.system`, else
-/// `login`; a system-wide profile would cost everyone else an admin password on every join.
-pub(super) fn profile_owner(
-    perms: &HashMap<String, String>,
-    login: Option<String>,
-) -> Option<String> {
-    if perms.get(MODIFY_SYSTEM).is_some_and(|r| r == "yes") {
-        None
-    } else {
-        login
-    }
-}
-
-pub(super) async fn new_profile_owner(conn: &Connection) -> Option<String> {
-    let perms = async {
-        let manager = proxy(conn, MANAGER_PATH, NAME).await?;
-        let reply = manager
-            .call_method("GetPermissions", &())
-            .await
-            .map_err(clean)?;
-        reply
-            .body()
-            .deserialize::<HashMap<String, String>>()
-            .map_err(clean)
-    }
-    .await
-    .unwrap_or_else(|e| {
-        log::debug!("GetPermissions: {e}");
-        HashMap::new()
-    });
-    let owner = profile_owner(&perms, login_name(conn).await);
-    if owner.is_none() && !perms.get(MODIFY_SYSTEM).is_some_and(|r| r == "yes") {
-        log::warn!("logind has no name for this user; a new profile is system-wide");
-    }
-    owner
+/// The login a new hotspot, WireGuard or imported VPN profile belongs to (`user:<login>`), as a
+/// joined network does; refused without one.
+pub(super) async fn new_owner(conn: &Connection) -> Result<String, Failure> {
+    login_name(conn).await.ok_or_else(|| {
+        log::warn!("logind has no name for this user; the profile is not saved");
+        reprisekit::tr!("nm-no-login-profile").into()
+    })
 }
 
 /// This user's login name, from logind.

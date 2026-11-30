@@ -29,7 +29,6 @@ const WIRELESS_IFACE: &str = "org.freedesktop.NetworkManager.Device.Wireless";
 const AP_IFACE: &str = "org.freedesktop.NetworkManager.AccessPoint";
 const IP4_IFACE: &str = "org.freedesktop.NetworkManager.IP4Config";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
-const MODIFY_SYSTEM: &str = "org.freedesktop.NetworkManager.settings.modify.system";
 const LOGIND: &str = "org.freedesktop.login1";
 
 /// How long [`NmHandle::quit`] waits for the thread to flush, so a wedged daemon cannot hold up
