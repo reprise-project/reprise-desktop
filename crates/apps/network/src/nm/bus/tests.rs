@@ -252,10 +252,30 @@ fn only_a_bare_signal_update_skips_the_rebuild() {
 }
 
 #[test]
-fn a_bare_scan_stamp_wakes_nothing() {
+fn a_scan_stamp_patches_the_radio_without_a_read() {
     let dev = "/org/freedesktop/NetworkManager/Devices/3";
     let stamp = props(vec![("LastScan", Variant::from(5000i64))]);
-    assert_eq!(wake_for_change(dev, WIRELESS_IFACE, &stamp), None);
+    assert_eq!(
+        wake_for_change(dev, WIRELESS_IFACE, &stamp),
+        Some(Wake::Link {
+            path: dev.into(),
+            kbit: None,
+            scan: Some(5000)
+        })
+    );
+    let mut snap = Snapshot {
+        devices: vec![Device {
+            path: dev.into(),
+            kind: Kind::Wifi,
+            speed_mbit: 6,
+            wifi: Some(Wifi::default()),
+            ..Device::default()
+        }],
+        ..Snapshot::default()
+    };
+    assert!(patch_link(&mut snap, dev, None, Some(5000)));
+    assert_eq!(snap.devices[0].wifi.as_ref().unwrap().last_scan, 5000);
+    assert_eq!(snap.devices[0].speed_mbit, 6, "the bitrate stays");
 }
 
 #[test]
@@ -266,12 +286,18 @@ fn a_bitrate_update_patches_the_radio_without_a_read() {
         p.extend(props(extra));
         wake_for_change(dev, WIRELESS_IFACE, &p)
     };
-    let patched = Some(Wake::Bitrate {
-        path: dev.into(),
-        kbit: 54000,
-    });
-    assert_eq!(rate(vec![]), patched);
-    assert_eq!(rate(vec![("LastScan", Variant::from(5000i64))]), patched);
+    let patched = |scan| {
+        Some(Wake::Link {
+            path: dev.into(),
+            kbit: Some(54000),
+            scan,
+        })
+    };
+    assert_eq!(rate(vec![]), patched(None));
+    assert_eq!(
+        rate(vec![("LastScan", Variant::from(5000i64))]),
+        patched(Some(5000))
+    );
     assert_eq!(
         rate(vec![(
             "ActiveAccessPoint",
@@ -289,10 +315,15 @@ fn a_bitrate_update_patches_the_radio_without_a_read() {
         }],
         ..Snapshot::default()
     };
-    assert!(patch_bitrate(&mut snap, dev, 54000));
+    assert!(patch_link(&mut snap, dev, Some(54000), None));
     assert_eq!(snap.devices[0].speed_mbit, 54);
     assert!(
-        !patch_bitrate(&mut snap, "/org/freedesktop/NetworkManager/Devices/9", 1000),
+        !patch_link(
+            &mut snap,
+            "/org/freedesktop/NetworkManager/Devices/9",
+            Some(1000),
+            None
+        ),
         "an unknown device wants a read"
     );
 }
@@ -312,6 +343,8 @@ fn a_strength_update_patches_the_ap_and_keeps_the_list_in_order() {
             wifi: Some(Wifi {
                 active_ssid: Some("Home".into()),
                 strength: 70,
+                last_scan: 0,
+                saved: Default::default(),
                 aps: vec![
                     ap("/ap/1", "Home", 70, true),
                     ap("/ap/2", "Cafe", 40, false),

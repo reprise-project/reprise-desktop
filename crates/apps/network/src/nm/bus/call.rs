@@ -12,6 +12,7 @@ pub(super) fn cmd_device(cmd: &Cmd) -> Option<&str> {
         | Cmd::Enable(device)
         | Cmd::Repair(device)
         | Cmd::Rescan(device)
+        | Cmd::Scan(device)
         | Cmd::StopHotspot(device)
         | Cmd::Hotspot { device, .. }
         | Cmd::Forget { device, .. }

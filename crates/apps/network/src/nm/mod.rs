@@ -185,6 +185,10 @@ pub struct Wifi {
     pub active_ssid: Option<String>,
     pub strength: u8,
     pub aps: Vec<AccessPoint>,
+    /// `LastScan`: when the radio's last scan ended, in ms of `CLOCK_BOOTTIME`; -1 before one.
+    pub last_scan: i64,
+    /// The networks saved for a client join on this radio ([`known_on`]).
+    pub saved: HashMap<Ssid, Saved>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -525,6 +529,11 @@ fn fold_wifi(props: &DeviceProps) -> Wifi {
         active_ssid: active.map(|a| a.ssid.to_string()),
         strength: active.map(|a| a.strength).unwrap_or(0),
         aps,
+        last_scan: (props.wireless.as_ref())
+            .and_then(|w| w.get("LastScan"))
+            .and_then(|v| i64::try_from(v.clone()).ok())
+            .unwrap_or(-1),
+        saved: props.known_ssids.clone(),
     }
 }
 
@@ -767,6 +776,8 @@ pub enum Cmd {
     /// autoconnect again (`Disconnect` would block that until the user picks one).
     StopHotspot(String),
     Rescan(String),
+    /// A scan the chooser starts as it opens; a refusal is only logged.
+    Scan(String),
     Airplane(bool),
     /// Read every device and saved connection afresh.
     Refresh,

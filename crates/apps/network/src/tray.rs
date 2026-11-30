@@ -473,6 +473,8 @@ mod tests {
             wifi: Some(nm::Wifi {
                 active_ssid: ssid.map(str::to_string),
                 strength,
+                last_scan: 0,
+                saved: Default::default(),
                 aps: vec![],
             }),
             ..Default::default()
