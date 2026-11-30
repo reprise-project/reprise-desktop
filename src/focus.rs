@@ -307,22 +307,8 @@ impl State {
                 owns: self.is_owner_of(f, w),
             });
         let holder = mapfocus::holder(reprise, window);
-        // By its Wayland peer, as an X11 window may claim any pid.
-        let caller = (window.is_some() && !reprise)
-            .then(|| self.focused.and_then(|f| self.prompt_pid(f)))
-            .flatten();
         let new_prompt = self.prompt_pid(w);
-        let keyring = new_prompt.and_then(|pid| {
-            let now = std::time::Instant::now();
-            mapfocus::keyring_granted(pid, &mut self.keyring_grant.armed, caller, now)
-        });
-        if let Some(serial) = keyring {
-            log::info!(
-                "window {w:?} is the keyring's armed prompt {serial} and takes the keyboard"
-            );
-            self.keyring_grant.window = Some((serial, w));
-        }
-        let keyring = keyring.is_some();
+        let keyring = self.keyring_grant.focuses(w);
         let new = mapfocus::Arrival {
             activated,
             client: client(self, w),
@@ -354,31 +340,132 @@ impl State {
         takes
     }
 
-    /// Carries out reprise-netagent's `call` on the keyring prompt's grants
-    /// ([`mapfocus::KeyringGrant`]); the serial an `Arm` answered, else 0.
-    pub fn keyring_call(&mut self, call: crate::tray::KeyringCall) -> u64 {
-        use crate::tray::KeyringCall;
-        match call {
-            KeyringCall::Arm => {
-                let serial = self.keyring_grant.arm(std::time::Instant::now());
-                log::info!("the keyring's next prompt window may take the keyboard ({serial})");
-                return serial;
+    /// Fills or ends the keyring prompt's slot ([`mapfocus::KeyringGrant`]) with `w`, mapping, before
+    /// anything decides where it goes, so a window mapping while locked or on another desktop counts
+    /// too. True when `w` is a withdrawn prompt's window, now asked to close.
+    pub fn keyring_on_map(&mut self, w: WindowId) -> bool {
+        let Some(pid) = self.prompt_pid(w) else {
+            return false;
+        };
+        let reprise = self.dialogs.active || self.bar_shared.keys.is_some();
+        // By its Wayland peer, as an X11 window may claim any pid.
+        let caller = (!reprise)
+            .then(|| {
+                (self.focused)
+                    .filter(|&f| self.win(f).is_some_and(|f| f.mapped && !f.hidden()))
+                    .and_then(|f| self.prompt_pid(f))
+            })
+            .flatten();
+        let now = std::time::Instant::now();
+        match self.keyring_grant.map(pid, w, caller, now) {
+            mapfocus::KeyringMap::None => false,
+            mapfocus::KeyringMap::Prompt { serial, focus } => {
+                log::info!(
+                    "window {w:?} is the keyring's armed prompt {serial}{}",
+                    if focus { " and takes the keyboard" } else { "" }
+                );
+                false
             }
+            mapfocus::KeyringMap::Withdrawn => {
+                log::info!("closing window {w:?}, the keyring's prompt withdrawn before it mapped");
+                self.close(w);
+                self.keyring_slot_ended(now);
+                true
+            }
+        }
+    }
+
+    /// Carries out reprise-netagent's `call` on the keyring prompt's slot
+    /// ([`mapfocus::KeyringGrant`]), answering on `reply`: an `Arm` with its serial, at once or once a
+    /// withdrawn prompt's slot ends; the rest with 0.
+    pub fn keyring_call(
+        &mut self,
+        call: crate::tray::KeyringCall,
+        reply: async_channel::Sender<u64>,
+    ) {
+        use crate::tray::KeyringCall;
+        let now = std::time::Instant::now();
+        match call {
+            KeyringCall::Arm => match self.keyring_grant.busy_until(now) {
+                Some(until) => {
+                    log::info!("an arm waits for the keyring's withdrawn prompt to map or lapse");
+                    // A second held arm drops the first's reply: that caller goes on without one.
+                    self.keyring_grant.held = Some((reply, now));
+                    self.keyring_lapse_at(until);
+                    return;
+                }
+                None => {
+                    let serial = self.keyring_grant.arm(now);
+                    log::info!("the keyring's next prompt window may take the keyboard ({serial})");
+                    let _ = reply.try_send(serial);
+                    return;
+                }
+            },
             KeyringCall::Disarm(serial) => {
-                if self.keyring_grant.disarm(serial) {
+                if self.keyring_grant.disarm(serial, now) {
                     log::info!(
                         "the keyring's prompt {serial} is over before a window took the keyboard"
                     );
                 }
             }
-            KeyringCall::Close(serial) => {
-                if let Some(w) = self.keyring_grant.take_window(serial) {
+            KeyringCall::Close(serial) => match self.keyring_grant.close(serial, now) {
+                Some(w) => {
                     log::info!("closing the keyring's withdrawn prompt {serial} {w:?}");
                     self.close(w);
                 }
-            }
+                None if self.keyring_grant.slot.is_some_and(|s| {
+                    s.serial == serial && s.stage == mapfocus::Stage::Withdrawn
+                }) =>
+                {
+                    log::info!(
+                        "the keyring's prompt {serial} is withdrawn before its window mapped"
+                    )
+                }
+                None => {}
+            },
         }
-        0
+        let _ = reply.try_send(0);
+    }
+
+    /// Ends a withdrawn prompt's slot as it lapses at `at`.
+    fn keyring_lapse_at(&mut self, at: std::time::Instant) {
+        use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+        if let Some(t) = self.keyring_grant.lapse.take() {
+            self.handle.remove(t);
+        }
+        let token = self
+            .handle
+            .insert_source(Timer::from_deadline(at), |_, _, state| {
+                state.keyring_grant.lapse = None;
+                state.keyring_slot_ended(std::time::Instant::now());
+                TimeoutAction::Drop
+            });
+        match token {
+            Ok(t) => self.keyring_grant.lapse = Some(t),
+            Err(e) => log::warn!("keyring lapse timer: {}", e.error),
+        }
+    }
+
+    /// Once no withdrawn prompt's slot is live at `now`, answers the arm held behind it. One held
+    /// past what reprise-netagent waits for an answer is dropped: it went on without one.
+    pub fn keyring_slot_ended(&mut self, now: std::time::Instant) {
+        if self.keyring_grant.busy_until(now).is_some() {
+            return;
+        }
+        if let Some(t) = self.keyring_grant.lapse.take() {
+            self.handle.remove(t);
+        }
+        let Some((reply, since)) = self.keyring_grant.held.take() else {
+            return;
+        };
+        if now.saturating_duration_since(since) > reprisebus::view::ARM_HELD_MAX {
+            return;
+        }
+        let serial = self.keyring_grant.arm(now);
+        log::info!(
+            "the keyring's next prompt window may take the keyboard ({serial}), after a hold"
+        );
+        let _ = reply.try_send(serial);
     }
 
     /// A trusted token for a window opened for the process `lineage` and `session` describe while
