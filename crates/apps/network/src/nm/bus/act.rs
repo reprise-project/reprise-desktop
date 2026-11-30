@@ -89,6 +89,7 @@ pub(super) async fn command(
             Ok(None)
         }
         Cmd::VpnUp(connection) => {
+            let mut agent_asks = false;
             if let Ok(s) = settings_of(conn, connection).await {
                 let wireguard =
                     (s.get("connection")).is_some_and(|c| text(c, "type") == "wireguard");
@@ -99,10 +100,12 @@ pub(super) async fn command(
                     false if vpn_agent_secret(&s) => Asked::Vpn,
                     _ => Asked::Nothing,
                 };
+                agent_asks = asked != Asked::Nothing;
                 expect(&uuid_of(&s), asked).await?;
             }
             let active = activate(conn, connection, "/", "/").await?;
-            follow(conn, active, None, Joining::Vpn, wakes.clone());
+            let joining = Joining::Vpn { asked: agent_asks };
+            follow(conn, active, None, joining, wakes.clone());
             Ok(None)
         }
         cmd => act(conn, cmd).await.map(|()| None),

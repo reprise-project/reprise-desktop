@@ -395,6 +395,7 @@ nm-no-vpn-plugin = No VPN plugin for NetworkManager is installed.
 nm-network-profile = { $ssid } ({ $profile })
 nm-key-rejected = The key for { $name } was not accepted.
 nm-key-not-given = { $name } was not connected: no key was given.
+nm-secret-not-given = { $name } was not connected: no password or key was given.
 nm-no-saved-secret = { $name } asked for a password or key, and none is saved.
 nm-login-rejected = The server for { $name } did not accept the login.
 nm-not-found = { $name } could not be found.

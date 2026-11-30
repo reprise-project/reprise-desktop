@@ -158,11 +158,25 @@ fn a_vpn_the_server_refuses_names_the_login() {
         .flatten()
         .unwrap();
     assert_eq!(
-        not_joined(&Joining::Vpn, "Office", why),
+        not_joined(&Joining::Vpn { asked: false }, "Office", why),
         "The server for Office did not accept the login."
     );
     assert_eq!(settled(&[Seen::Active(4, 9)]), Some(Some(Why::Secrets)));
     assert_eq!(settled(&[Seen::Active(4, 6)]), Some(Some(Why::Other)));
+}
+
+#[test]
+fn a_vpn_secret_box_cancelled_says_none_was_given() {
+    let cancelled = [Seen::Active(1, 0), Seen::Device(120, 7), Seen::Active(4, 3)];
+    let why = settled(&cancelled).flatten().unwrap();
+    assert_eq!(
+        not_joined(&Joining::Vpn { asked: true }, "i21wg", why),
+        "i21wg was not connected: no password or key was given."
+    );
+    assert_eq!(
+        not_joined(&Joining::Vpn { asked: false }, "i21wg", why),
+        "i21wg asked for a password or key, and none is saved."
+    );
 }
 
 #[test]
