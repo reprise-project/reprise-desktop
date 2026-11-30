@@ -51,7 +51,8 @@ pub(super) fn wifi_settings<'a>(
 }
 
 /// A saved profile's secret flags that leave a secret to an agent ([`agent_flags`]); 0 where
-/// NetworkManager keeps the secret, and for a new profile.
+/// NetworkManager keeps the secret, for a new profile, and for a secret the profile's `key-mgmt`
+/// and EAP methods don't use, whose flags [`keep_left_out`] may have kept.
 #[derive(Clone, Copy, Default)]
 struct Held {
     psk: u32,
@@ -62,14 +63,36 @@ struct Held {
 
 impl Held {
     fn of(current: &HashMap<String, Props>) -> Held {
-        let flags =
-            |group: &str, key: &str| current.get(group).map_or(0, |g| agent_flags(uint(g, key)));
-        Held {
-            psk: flags("802-11-wireless-security", "psk-flags"),
-            password: flags("802-1x", "password-flags"),
-            key_password: flags("802-1x", "private-key-password-flags"),
-            phase2_key_password: flags("802-1x", "phase2-private-key-password-flags"),
+        let security = current.get("802-11-wireless-security");
+        let key_mgmt = security.map(|s| text(s, "key-mgmt")).unwrap_or_default();
+        let flags = |g: &Props, key: &str| agent_flags(uint(g, key));
+        let mut held = Held::default();
+        match (key_mgmt.as_str(), security) {
+            ("wpa-psk" | "sae", Some(s)) => held.psk = flags(s, "psk-flags"),
+            ("wpa-eap" | "wpa-eap-suite-b-192" | "ieee8021x", _) => {
+                let Some(dot1x) = current.get("802-1x") else {
+                    return held;
+                };
+                let phase2 = match text(dot1x, "phase2-auth") {
+                    auth if auth.is_empty() => text(dot1x, "phase2-autheap"),
+                    auth => auth,
+                };
+                let eap = (dot1x.get("eap"))
+                    .and_then(|v| Vec::<String>::try_from(v.clone()).ok())
+                    .unwrap_or_default();
+                for m in eap {
+                    let secret = LoginSecret::of(&m, &phase2);
+                    let f = flags(dot1x, secret.flags_key());
+                    match secret {
+                        LoginSecret::Password => held.password = f,
+                        LoginSecret::KeyPassword => held.key_password = f,
+                        LoginSecret::Phase2KeyPassword => held.phase2_key_password = f,
+                    }
+                }
+            }
+            _ => {}
         }
+        held
     }
 
     /// The agent flags of `key`'s secret.
@@ -478,7 +501,7 @@ pub(super) fn with_props<'a>(
 /// `key-mgmt`, else takes `offered`; an 802.1X login replaces the whole `802-1x` group. Secret
 /// flags that leave a secret to an agent stay, and that secret is left out; `unsaved` makes it
 /// NOT_SAVED. `to_agent` makes a secret the profile keeps itself AGENT_OWNED, its value going to
-/// the agent.
+/// the agent. A write with no secret keeps the flags of those it leaves out ([`keep_left_out`]).
 pub(super) fn rekeyed<'a>(
     current: HashMap<String, Props>,
     key: &'a Key,
@@ -492,6 +515,7 @@ pub(super) fn rekeyed<'a>(
         .unwrap_or_default();
     let key_mgmt = rekey_mgmt(&key_mgmt, offered).to_string();
     let held = Held::of(&current);
+    let was = secret_flags(&current);
     let mut settings: HashMap<String, HashMap<String, Variant<'a>>> = current
         .into_iter()
         .map(|(group, entries)| {
@@ -508,5 +532,77 @@ pub(super) fn rekeyed<'a>(
         to_agent,
     };
     secure(&mut settings, key, &key_mgmt, keep);
+    keep_left_out(&was, &mut settings);
     settings
+}
+
+/// Each secret flags key of the Wi-Fi security and 802.1X groups, and the secrets it covers.
+const SECRET_FLAGS: [(&str, &str, &[&str]); 12] = [
+    ("802-11-wireless-security", "psk-flags", &["psk"]),
+    (
+        "802-11-wireless-security",
+        "wep-key-flags",
+        &["wep-key0", "wep-key1", "wep-key2", "wep-key3"],
+    ),
+    (
+        "802-11-wireless-security",
+        "leap-password-flags",
+        &["leap-password"],
+    ),
+    ("802-1x", "password-flags", &["password"]),
+    ("802-1x", "password-raw-flags", &["password-raw"]),
+    ("802-1x", "pin-flags", &["pin"]),
+    (
+        "802-1x",
+        "private-key-password-flags",
+        &["private-key-password"],
+    ),
+    (
+        "802-1x",
+        "phase2-private-key-password-flags",
+        &["phase2-private-key-password"],
+    ),
+    ("802-1x", "ca-cert-password-flags", &["ca-cert-password"]),
+    (
+        "802-1x",
+        "client-cert-password-flags",
+        &["client-cert-password"],
+    ),
+    (
+        "802-1x",
+        "phase2-ca-cert-password-flags",
+        &["phase2-ca-cert-password"],
+    ),
+    (
+        "802-1x",
+        "phase2-client-cert-password-flags",
+        &["phase2-client-cert-password"],
+    ),
+];
+
+/// A profile's flags of each secret in [`SECRET_FLAGS`].
+fn secret_flags(current: &HashMap<String, Props>) -> [u32; SECRET_FLAGS.len()] {
+    SECRET_FLAGS.map(|(group, flags, _)| current.get(group).map_or(0, |g| uint(g, flags)))
+}
+
+/// Puts back the old non-zero flags (`was`) of each secret a write with no secret leaves at 0:
+/// NetworkManager folds its in-memory secrets into such a write and keyfiles those at flags 0.
+fn keep_left_out(
+    was: &[u32; SECRET_FLAGS.len()],
+    settings: &mut HashMap<String, HashMap<String, Variant<'_>>>,
+) {
+    let carries = SECRET_FLAGS.iter().any(|(group, _, secrets)| {
+        (settings.get(*group)).is_some_and(|g| secrets.iter().any(|s| g.contains_key(*s)))
+    });
+    if carries {
+        return;
+    }
+    for (&was, (group, flags, _)) in was.iter().zip(SECRET_FLAGS) {
+        let Some(g) = settings.get_mut(group).filter(|_| was != 0) else {
+            continue;
+        };
+        if !matches!(g.get(flags), Some(Variant::U32(n)) if *n != 0) {
+            g.insert(flags.into(), Variant::from(was));
+        }
+    }
 }

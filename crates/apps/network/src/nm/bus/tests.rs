@@ -740,10 +740,19 @@ fn an_empty_key_password_is_not_required_unless_an_agent_holds_one() {
     assert_eq!(flags(&s), NOT_SAVED, "typed with Remember off: asked");
     assert!(!s["802-1x"].contains_key("private-key-password"));
     let saved = |held: u32| {
-        HashMap::from([(
-            "802-1x".to_string(),
-            props(vec![("private-key-password-flags", Variant::from(held))]),
-        )])
+        HashMap::from([
+            (
+                "802-11-wireless-security".to_string(),
+                props(vec![("key-mgmt", Variant::from("wpa-eap"))]),
+            ),
+            (
+                "802-1x".to_string(),
+                props(vec![
+                    ("eap", Variant::from(vec!["tls"])),
+                    ("private-key-password-flags", Variant::from(held)),
+                ]),
+            ),
+        ])
     };
     let s = rekeyed(saved(0), &bare, "wpa-psk", true, false);
     assert_eq!(
@@ -992,6 +1001,10 @@ fn a_rekey_never_writes_a_key_the_profile_leaves_to_an_agent() {
 
 #[test]
 fn an_enterprise_rekey_never_writes_a_password_an_agent_keeps() {
+    let eap_of = |flags_key: &str| match flags_key {
+        "private-key-password-flags" => "tls",
+        _ => "peap",
+    };
     let current = |flags_key: &str, flags: u32| {
         HashMap::from([
             (
@@ -1000,7 +1013,10 @@ fn an_enterprise_rekey_never_writes_a_password_an_agent_keeps() {
             ),
             (
                 "802-1x".to_string(),
-                props(vec![(flags_key, Variant::from(flags))]),
+                props(vec![
+                    (flags_key, Variant::from(flags)),
+                    ("eap", Variant::from(vec![eap_of(flags_key)])),
+                ]),
             ),
         ])
     };
@@ -1035,6 +1051,152 @@ fn an_enterprise_rekey_never_writes_a_password_an_agent_keeps() {
         !agent_held(&current("password-flags", 0), &peap),
         "flags 0: NetworkManager keeps it"
     );
+}
+
+#[test]
+fn a_rekey_that_leaves_a_secret_out_keeps_its_flags() {
+    let profile = |groups: Vec<(&str, Vec<(&str, Variant<'static>)>)>| {
+        (groups.into_iter())
+            .map(|(g, e)| (g.to_string(), props(e)))
+            .collect::<HashMap<String, Props>>()
+    };
+    let unencrypted_tls = Key::Enterprise(Box::new(Enterprise {
+        eap: Eap::Tls,
+        identity: "alice".into(),
+        private_key: Some("/home/alice/alice.key".into()),
+        ..Enterprise::default()
+    }));
+    let psk_profile = |flags: u32| {
+        profile(vec![(
+            "802-11-wireless-security",
+            vec![
+                ("key-mgmt", Variant::from("wpa-psk")),
+                ("psk-flags", Variant::from(flags)),
+            ],
+        )])
+    };
+    let s = rekeyed(
+        psk_profile(AGENT_OWNED),
+        &unencrypted_tls,
+        "wpa-psk",
+        false,
+        false,
+    );
+    let sec = &s["802-11-wireless-security"];
+    assert_eq!(sec["key-mgmt"], Variant::from("wpa-eap"));
+    assert_eq!(sec["psk-flags"], Variant::from(AGENT_OWNED));
+    assert!(!sec.contains_key("psk"));
+    let s = rekeyed(psk_profile(0), &unencrypted_tls, "wpa-psk", false, false);
+    assert!(
+        !s["802-11-wireless-security"].contains_key("psk-flags"),
+        "a key the profile keeps itself stays where it is"
+    );
+
+    let peap_profile = profile(vec![
+        (
+            "802-11-wireless-security",
+            vec![("key-mgmt", Variant::from("wpa-eap"))],
+        ),
+        (
+            "802-1x",
+            vec![
+                ("eap", Variant::from(vec!["peap"])),
+                ("password-flags", Variant::from(AGENT_OWNED)),
+            ],
+        ),
+    ]);
+    let s = rekeyed(peap_profile, &unencrypted_tls, "wpa-psk", false, false);
+    assert_eq!(s["802-1x"]["password-flags"], Variant::from(AGENT_OWNED));
+    assert_eq!(
+        s["802-1x"]["private-key-password-flags"],
+        Variant::from(NOT_REQUIRED)
+    );
+    assert!(!s["802-1x"].contains_key("password"));
+
+    let tls_profile = profile(vec![
+        (
+            "802-11-wireless-security",
+            vec![("key-mgmt", Variant::from("wpa-eap"))],
+        ),
+        (
+            "802-1x",
+            vec![
+                ("eap", Variant::from(vec!["tls"])),
+                ("private-key-password-flags", Variant::from(AGENT_OWNED)),
+            ],
+        ),
+    ]);
+    let peap = Key::Enterprise(Box::new(Enterprise {
+        identity: "alice".into(),
+        password: Psk::new("hunter22"),
+        ..Enterprise::default()
+    }));
+    let s = rekeyed(tls_profile.clone(), &peap, "wpa-psk", true, false);
+    assert_eq!(s["802-1x"]["password-flags"], Variant::from(NOT_SAVED));
+    assert_eq!(
+        s["802-1x"]["private-key-password-flags"],
+        Variant::from(AGENT_OWNED),
+        "Remember off: the write carries no secret"
+    );
+    let s = rekeyed(tls_profile, &peap, "wpa-psk", false, false);
+    assert_eq!(s["802-1x"]["password"], Variant::from("hunter22"));
+    assert_eq!(s["802-1x"]["password-flags"], Variant::from(0u32));
+    assert!(
+        !s["802-1x"].contains_key("private-key-password-flags"),
+        "a write carrying a secret keeps no left-out flags"
+    );
+}
+
+/// `settings` as `GetSettings` would read them back.
+fn read_back(settings: HashMap<String, HashMap<String, Variant<'_>>>) -> HashMap<String, Props> {
+    (settings.into_iter())
+        .map(|(g, e)| {
+            let e = (e.into_iter()).map(|(k, v)| (k, v.try_to_owned().unwrap()));
+            (g, e.collect())
+        })
+        .collect()
+}
+
+#[test]
+fn a_flag_kept_for_a_secret_the_profile_no_longer_uses_is_not_held_by_the_agent() {
+    let unencrypted_tls = Key::Enterprise(Box::new(Enterprise {
+        eap: Eap::Tls,
+        identity: "alice".into(),
+        private_key: Some("/home/alice/alice.key".into()),
+        ..Enterprise::default()
+    }));
+    let psk_profile = HashMap::from([(
+        "802-11-wireless-security".to_string(),
+        props(vec![
+            ("key-mgmt", Variant::from("wpa-psk")),
+            ("psk-flags", Variant::from(AGENT_OWNED)),
+        ]),
+    )]);
+    let passphrase = psk("hunter22");
+    assert!(agent_held(&psk_profile, &passphrase));
+    let tls = read_back(rekeyed(
+        psk_profile,
+        &unencrypted_tls,
+        "wpa-psk",
+        false,
+        false,
+    ));
+    assert!(!agent_held(&tls, &passphrase), "the profile is 802.1X now");
+    let back = rekeyed(tls.clone(), &passphrase, "wpa-psk", false, false);
+    let sec = &back["802-11-wireless-security"];
+    assert_eq!(sec["key-mgmt"], Variant::from("wpa-psk"));
+    assert_eq!(sec["psk"], Variant::from("hunter22"));
+
+    let peap = Key::Enterprise(Box::new(Enterprise {
+        identity: "alice".into(),
+        password: Psk::new("hunter22"),
+        ..Enterprise::default()
+    }));
+    let mut tls = tls;
+    (tls.get_mut("802-1x").unwrap()).insert("password-flags".into(), AGENT_OWNED.into());
+    assert!(!agent_held(&tls, &peap), "a TLS login uses no password");
+    let s = rekeyed(tls, &peap, "wpa-psk", false, false);
+    assert_eq!(s["802-1x"]["password"], Variant::from("hunter22"));
 }
 
 #[test]
