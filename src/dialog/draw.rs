@@ -236,12 +236,6 @@ pub fn draw(
             px,
         );
     }
-    if let (Some(f), Some(l)) = (
-        d.field.as_ref().filter(|f| f.combo.open.is_some()),
-        layout.list,
-    ) {
-        draw_list(&mut c, &paint, text, f, l, layout.scrollbar(d), px);
-    }
     if let Some((f, l)) = layout.completion(d) {
         pathcomplete::draw(&f.complete, &mut c, text, &paint, &l, px);
     }
@@ -343,26 +337,33 @@ pub fn draw_delete_badge(c: &mut Canvas, x: i32, y: i32, s: i32) {
     reprisekit::art::icons::DELETE_BADGE.paint(c, x + 3 * s, y + 18 * s, s);
 }
 
-fn draw_list(
-    c: &mut Canvas,
-    p: &Paint,
+/// Run's open drop list at `theme.scale` on a canvas of its own, which shows on a node over the
+/// dialog so the list can reach past its edges: the list with its shadow, and the canvas's rect
+/// in dialog px.
+pub fn draw_drop(
+    theme: &Theme,
     text: &TextRenderer,
-    f: &Field,
-    l: Rect,
-    scrollbar: Option<Rect>,
-    px: u32,
-) {
+    layout: &DialogLayout,
+    d: &Dialog,
+) -> Option<(Canvas, Rect)> {
+    let f = d.field.as_ref().filter(|f| f.combo.open.is_some())?;
+    let l = layout.list(d)?;
+    let (s, shadow) = (theme.scale.max(1), combo::list_shadow(theme));
+    let at = Rect::new(l.x, l.y, l.width + shadow, l.height + shadow);
+    let mut c = Canvas::new((at.width * s).max(1) as u32, (at.height * s).max(1) as u32);
+    let moved = |r: Rect| Rect::new(r.x - at.x, r.y - at.y, r.width, r.height);
     combo::draw_list(
-        c,
+        &mut c,
         text,
-        p,
+        &theme.paint(),
         &f.combo.items,
         f.combo.open,
         f.combo.top,
         f.combo.rows,
-        l,
-        scrollbar,
+        moved(l),
+        layout.scrollbar(d).map(moved),
         None,
-        px,
+        theme.fonts.size_px,
     );
+    Some((c, at))
 }

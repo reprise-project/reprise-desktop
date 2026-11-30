@@ -796,3 +796,48 @@ fn the_switcher_unlights_the_run_field_until_it_closes_and_a_picked_window_keeps
     h.until("drawn unlit under the window", |s| !keyed(s));
     assert_eq!(selected(&h.state), "a", "the selection waits");
 }
+
+#[test]
+fn runs_list_on_the_taskbar_opens_eight_rows_over_its_field_past_the_box_and_takes_clicks() {
+    use crate::dialog::DialogHit;
+    let mut h = Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let history: Vec<String> = (0..12).map(|i| format!("cmd{i}")).collect();
+    h.state.open_dialog(Dialog::run(&history));
+    let out = h.state.dialogs.views[0].output.clone();
+    let area = h.state.usable_area(Some(&out));
+    let size = h.state.dialogs.views[0].layout.size;
+    h.state.move_dialog(0, area.x, area.bottom() - size.1);
+    let v = &h.state.dialogs.views[0];
+    let (vx, vy) = (v.x, v.y);
+    let drop = v.layout.drop.expect("a drop button");
+    h.click(
+        f64::from(vx + drop.x + drop.width / 2),
+        f64::from(vy + drop.y + drop.height / 2),
+    );
+    let v = &h.state.dialogs.views[0];
+    let field = v.layout.field.expect("a field");
+    let row = (v.dialog.field.as_ref().unwrap().combo).row_h(&v.layout.controls);
+    let list = v.layout.list(&v.dialog).expect("a list");
+    let high = 8 * row + 2;
+    assert_eq!(
+        list,
+        Rect::new(field.x, field.y - high, field.width, high),
+        "eight rows over the field"
+    );
+    assert!(list.y < 0, "the list reaches past the box's top");
+    let (x, y) = (
+        f64::from(vx + list.x + 10),
+        f64::from(vy + list.y + 1 + row + row / 2),
+    );
+    assert!(matches!(
+        h.state.scene_hit((x, y).into()),
+        crate::input::Hit::Dialog {
+            index: 0,
+            button: Some(DialogHit::Row(1))
+        }
+    ));
+    h.click(x, y);
+    let f = h.state.dialogs.views[0].dialog.field.as_ref().unwrap();
+    assert_eq!((f.combo.open, f.combo.text()), (None, "cmd1"));
+}
