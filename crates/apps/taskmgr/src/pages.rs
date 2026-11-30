@@ -117,8 +117,15 @@ pub fn layout(t: &TaskMgr, ctx: &Ctx) -> Layout {
         Page::Processes => Some(list_area),
     };
     let perf = (t.page() == Page::Performance).then(|| {
-        let (pane, parts) = perf::shape(t);
-        perf::layout(inner, pane, parts, ctx.theme.text)
+        let pane = t.perf.selected().pane();
+        let content = perf::content(t, ctx);
+        perf::layout(
+            inner,
+            pane,
+            &content,
+            t.perf.figs.offset().1,
+            ctx.theme.text,
+        )
     });
     Layout {
         bar,
@@ -219,7 +226,11 @@ fn build_form(t: &TaskMgr, lay: &Layout) -> Form {
             ]
         }
     };
-    Form::new(items)
+    let mut f = Form::new(items);
+    if let Some(perf) = &lay.perf {
+        perf::set_view(&mut f, perf);
+    }
+    f
 }
 
 /// Keeps the form on the page and size shown, its buttons live as the selection allows and its
@@ -228,14 +239,22 @@ pub fn follow_form(t: &mut TaskMgr, ctx: &Ctx) {
     if t.refit {
         t.fit_lists(ctx);
     }
-    let pane = (t.page() == Page::Performance).then(|| perf::shape(t));
-    let key = (t.page(), pane, ctx.size);
-    if t.form_for != Some(key) {
-        let lay = layout(t, ctx);
+    if t.perf.figs_for != *t.perf.selected() {
+        t.perf.figs_for = t.perf.selected().clone();
+        t.perf.figs = Default::default();
+    }
+    let lay = layout(t, ctx);
+    if let Some(col) = lay.perf.as_ref().and_then(|p| p.column) {
+        let top = t.perf.figs.offset().1;
+        t.perf.figs.scroll_to(&col.frame, top);
+    }
+    let key = (t.page(), ctx.size);
+    if t.form_for != Some(key) || t.form_perf != lay.perf {
         let mut f = build_form(t, &lay);
         f.carry(&t.form);
         t.form = f;
         t.form_for = Some(key);
+        t.form_perf = lay.perf;
     }
     let app = t.selected_app();
     let (end_task, switch) = (
@@ -385,12 +404,13 @@ pub fn access(t: &mut TaskMgr, tree: &mut Tree, ctx: &Ctx) {
             _ => (t.procs.view).access(&t.procs.layout(r, ctx), tree, ROOT, "processes"),
         });
     }
-    let form_focus = t.form.access(tree, ROOT, &ctx.text, px);
+    let view = (lay.perf.as_ref()).and_then(|perf| perf::column_access(t, tree, perf));
+    let form_focus = t.form.access_in(tree, ROOT, view, &ctx.text, px);
     if t.filter_focused() {
         focus = form_focus;
     }
     if let Some(perf) = &lay.perf {
-        focus = Some(perf::access(t, tree, ctx, perf));
+        focus = Some(perf::access(t, tree, ctx, perf, view));
     }
     statusbar::access(&status_bar(t), lay.status, ctx.theme.text, tree, ROOT);
     let popup = t.popup.as_ref().map(|m| m.access(tree, ROOT));

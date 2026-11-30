@@ -7,16 +7,18 @@ use std::collections::HashMap;
 use repriseapp::detailslist::List;
 use repriseapp::{BTN_LEFT, BTN_RIGHT, Ctx, KeyInput, Reply};
 use reprisefs::netspeed;
+use reprisekit::access::accesskit::NodeId;
 use reprisekit::access::{self, ROOT, Tree};
 use reprisekit::classic::widgets::LINE_H;
-use reprisekit::controls::form::Item;
+use reprisekit::controls::form::{Form, Item, View};
 use reprisekit::controls::listview::{self, Column, Group};
 use reprisekit::controls::perfgraph::{self, History};
+use reprisekit::controls::scrollview::{self, Frame, ScrollView};
 use reprisekit::controls::tilelist::{self, Tile, TileList};
 use reprisekit::look::{Paint, widgets};
 use reprisekit::pointer::Click;
 use reprisekit::raster::{Canvas, Rect};
-use reprisekit::text::Align;
+use reprisekit::text::{Align, TextRenderer};
 use reprisekit::textedit::keysym;
 use reprisekit::theme::TextUnits;
 use reprisekit::tr;
@@ -36,19 +38,21 @@ const PAD: i32 = 7;
 /// The heading's line to the first group box: room for the box's caption, which stands 5 px
 /// above its top edge, and a gap.
 const HEADING_GAP: i32 = 12;
+/// Room over a group box's rect for its caption at the top of the figures column.
+const CAPTION_ROOM: i32 = 6;
 /// A group box's insets round what it holds: the title band above, the edge elsewhere.
 const GROUP_TOP: i32 = 16;
 const GROUP_EDGE: i32 = 8;
 const METER_GROUP_W: i32 = 84;
 /// A figure row's top to the next one's.
 const FIGURE_STEP: i32 = LINE_H + 2;
-/// A partition in its group: its name, mounts, bar and sizes, and the gap after it.
-const PART_H: i32 = 4 * FIGURE_STEP + PAD;
+/// The least gap between a figure's label and its value on one line, and how far a value on
+/// lines of its own stands in from its label.
+const VALUE_GAP: i32 = 8;
+const VALUE_INDENT: i32 = 12;
 /// The figures column right of the graphs, and the least the graphs keep beside it.
 const FIG_W: i32 = 250;
 const GRAPHS_MIN_W: i32 = 300;
-/// A figures column under the graphs at least.
-const FIG_COL_MIN_W: i32 = 160;
 /// The least a graph row keeps of the height.
 const GRAPH_MIN_H: i32 = 60;
 /// Per-core graphs in a row before they wrap.
@@ -130,6 +134,9 @@ pub struct Perf {
     pub devices: Vec<Device>,
     pub hist: HashMap<Key, Hist>,
     pub sensors: List,
+    /// The figures column's scroll, and the device it scrolls for.
+    pub figs: ScrollView,
+    pub figs_for: Key,
 }
 
 impl Perf {
@@ -147,6 +154,8 @@ impl Perf {
             devices: Vec::new(),
             hist: HashMap::new(),
             sensors,
+            figs: ScrollView::default(),
+            figs_for: Key::Cpu,
         };
         p.set_devices(devices(&Snapshot::default()));
         p
@@ -731,24 +740,46 @@ fn boxed(group: Rect, u: TextUnits) -> Boxed {
     }
 }
 
-/// A figure group's height at 100% text for `rows` rows.
-fn figures_h(rows: usize) -> i32 {
-    let n = rows as i32;
-    GROUP_TOP + n * FIGURE_STEP - 2 + GROUP_EDGE
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GraphRow {
     pub meter: Option<Boxed>,
     pub graphs: Vec<Boxed>,
 }
 
-/// A figure group placed: its index in the pane's figures (one past them is the partitions
-/// group) and its box.
+/// A figure's label and value: on one line, or with the value on lines of its own under the
+/// label (`wrapped`) when it is too wide for the label's line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FigureAt {
+    pub label: Rect,
+    pub value: Rect,
+    pub wrapped: bool,
+}
+
+/// A partition's rects: its name and file system's line, its mount points' lines with its share
+/// in use right of the first, its bar, and its used and whole sizes' line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PartAt {
+    pub name: Rect,
+    pub mounts: Vec<(Rect, String)>,
+    pub share: Rect,
+    pub bar: Rect,
+    pub sizes: Rect,
+}
+
+/// A figure group placed: its index in the pane's figures (one past them is the partitions
+/// group), its box and its figures.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Placed {
     pub index: usize,
     pub group: Rect,
+    pub rows: Vec<FigureAt>,
+}
+
+/// The figures column: its frame at 100% and its view in px.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FigureColumn {
+    pub frame: Frame,
+    pub view: scrollview::Layout,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -759,24 +790,161 @@ pub struct Layout {
     pub text: TextUnits,
     pub heading: Rect,
     pub rows: Vec<GraphRow>,
-    /// The figure groups that fit, in a column right of the graphs or in columns under them.
+    /// The figure groups down the column, moved up by its scroll.
     pub figures: Vec<Placed>,
-    /// The figures stand in a column right of the graphs.
+    pub column: Option<FigureColumn>,
+    /// The column stands right of the graphs.
     pub beside: bool,
-    /// Inside the partitions group, on the Disk pane with partitions.
-    pub parts: Option<Rect>,
+    /// The partitions, in the last group on the Disk pane.
+    pub parts: Vec<PartAt>,
     pub note: Option<Rect>,
     /// The sensors list, on the Sensors pane.
     pub sensors: Option<Rect>,
 }
 
-/// The page laid out in `inner` (the tab sheet's inside) for `pane`, a disk's with `parts`
-/// partitions, its text rows grown by `u`.
+/// What the figures column measures: the picked device's figures and partitions as `text` draws
+/// them at `px`, and the scroll bar's width in px.
+pub struct Content<'a> {
+    pub values: Vec<(&'static str, String)>,
+    pub parts: Vec<PartLines>,
+    pub text: &'a TextRenderer,
+    pub px: u32,
+    pub bar: i32,
+}
+
+impl Content<'_> {
+    /// Nothing to measure: a pane laid out for its graphs and lists alone.
+    pub fn none(ctx: &Ctx) -> Content<'_> {
+        Content {
+            values: Vec::new(),
+            parts: Vec::new(),
+            text: &ctx.text,
+            px: ctx.theme.fonts.size_px,
+            bar: ctx.theme.controls().scroll,
+        }
+    }
+
+    fn value(&self, id: &str) -> &str {
+        (self.values.iter())
+            .find(|(i, _)| *i == id)
+            .map_or("", |(_, v)| v.as_str())
+    }
+
+    fn width(&self, s: &str) -> i32 {
+        self.text.measure(s, false, self.px)
+    }
+
+    /// `s`'s lines wrapped to `w`, at least one.
+    fn lines(&self, s: &str, w: i32) -> Vec<String> {
+        let lines = reprisekit::text::wrap(self.text, s, w.max(1), self.px);
+        if lines.is_empty() {
+            vec![String::new()]
+        } else {
+            lines
+        }
+    }
+}
+
+/// What `t` shows on the Performance page, measured with `ctx`'s text.
+pub fn content<'a>(t: &TaskMgr, ctx: &'a Ctx) -> Content<'a> {
+    Content {
+        values: shown(t).values,
+        parts: parts_shown(t),
+        ..Content::none(ctx)
+    }
+}
+
+/// The pane's figure groups stacked down a column, and how tall they are.
+struct Stack {
+    groups: Vec<Placed>,
+    parts: Vec<PartAt>,
+    height: i32,
+}
+
+/// Stacks the groups at (`x`, `y`), `w` wide. A figure takes one line while its value fits
+/// right of its label, else its label's lines and then its value's, indented.
+fn stack(pane: Pane, c: &Content, (x, y): (i32, i32), w: i32, u: TextUnits) -> Stack {
+    let sp = spec(pane);
+    let (line_h, step) = (u.len(LINE_H), u.len(FIGURE_STEP));
+    let lead = step - line_h;
+    let (gap, indent) = (u.len(VALUE_GAP), u.len(VALUE_INDENT));
+    let (ix, iw) = (x + GROUP_EDGE, (w - 2 * GROUP_EDGE).max(1));
+    let tall = |n: usize| u.len(n as i32 * LINE_H);
+    let mut s = Stack {
+        groups: Vec::new(),
+        parts: Vec::new(),
+        height: 0,
+    };
+    let mut gy = y;
+    let close = |s: &mut Stack, index: usize, bottom: i32, rows: Vec<FigureAt>, gy: &mut i32| {
+        let group = Rect::new(x, *gy, w, bottom + GROUP_EDGE - *gy);
+        s.groups.push(Placed { index, group, rows });
+        s.height = group.bottom() - y;
+        *gy = group.bottom() + PAD;
+    };
+    for (index, (_, _, figures)) in sp.figures.iter().enumerate() {
+        let mut ry = gy + u.len(GROUP_TOP);
+        let mut bottom = ry;
+        let mut rows = Vec::new();
+        for (id, _, label) in figures.iter() {
+            let (label, value) = (label(), c.value(id));
+            let lw = c.width(&label);
+            let at = if lw + gap + c.width(value) <= iw {
+                FigureAt {
+                    label: Rect::new(ix, ry, lw, line_h),
+                    value: Rect::new(ix + lw + gap, ry, iw - lw - gap, line_h),
+                    wrapped: false,
+                }
+            } else {
+                let label = Rect::new(ix, ry, iw, tall(c.lines(&label, iw).len()));
+                let n = c.lines(value, iw - indent).len();
+                FigureAt {
+                    label,
+                    value: Rect::new(ix + indent, label.bottom(), iw - indent, tall(n)),
+                    wrapped: true,
+                }
+            };
+            bottom = at.value.bottom().max(at.label.bottom());
+            ry = bottom + lead;
+            rows.push(at);
+        }
+        close(&mut s, index, bottom, rows, &mut gy);
+    }
+    if pane == Pane::Disk && !c.parts.is_empty() {
+        let mut py = gy + u.len(GROUP_TOP);
+        let mut bottom = py;
+        for l in &c.parts {
+            let name = Rect::new(ix, py, iw, line_h);
+            let share_w = c.width(&l.share);
+            let mw = if share_w > 0 { iw - share_w - gap } else { iw };
+            let my = name.bottom() + lead;
+            let mounts: Vec<(Rect, String)> = (c.lines(&l.mounts, mw).into_iter().enumerate())
+                .map(|(k, m)| (Rect::new(ix, my + k as i32 * step, mw.max(1), line_h), m))
+                .collect();
+            let under = my + mounts.len() as i32 * step;
+            let at = PartAt {
+                name,
+                share: Rect::new(ix + iw - share_w, my, share_w, line_h),
+                mounts,
+                bar: Rect::new(ix, under + 1, iw, line_h - 2),
+                sizes: Rect::new(ix, under + step, iw, line_h),
+            };
+            bottom = at.sizes.bottom();
+            py = bottom + lead + PAD;
+            s.parts.push(at);
+        }
+        close(&mut s, sp.figures.len(), bottom, Vec::new(), &mut gy);
+    }
+    s
+}
+
+/// The page laid out in `inner` (the tab sheet's inside) for `pane`, its figures column showing
+/// `c` scrolled down `scroll` (at 100%), its text rows grown by `u`.
 ///
 /// The figures stand in a column right of the graphs once the pane is wide enough for both,
-/// else in up to three columns under them, each group in the shortest column. Graphs keep
-/// [`GRAPH_MIN_H`] a row; a group that would squeeze them past it is left out, in order.
-pub fn layout(inner: Rect, pane: Pane, parts: usize, u: TextUnits) -> Layout {
+/// else under them, as tall as they are as far as the graphs keep [`GRAPH_MIN_H`] a row. The
+/// column scrolls when they don't fit.
+pub fn layout(inner: Rect, pane: Pane, c: &Content, scroll: i32, u: TextUnits) -> Layout {
     let list_w = (inner.width * 2 / 5).clamp(u.len(LIST_MIN_W), u.len(LIST_W));
     let list = Rect::new(inner.x, inner.y, list_w.min(inner.width / 2), inner.height);
     let px = list.right() + PAD;
@@ -785,61 +953,52 @@ pub fn layout(inner: Rect, pane: Pane, parts: usize, u: TextUnits) -> Layout {
     let line_h = u.len(LINE_H);
     let heading = Rect::new(r.x, r.y, r.width, line_h);
     let top = heading.bottom() + u.len(HEADING_GAP);
-    let mut heights: Vec<(usize, i32)> = (sp.figures.iter().enumerate())
-        .map(|(i, f)| (i, u.len(figures_h(f.2.len()))))
-        .collect();
-    if pane == Pane::Disk && parts > 0 {
-        let h = GROUP_TOP + parts as i32 * PART_H - PAD + GROUP_EDGE;
-        heights.push((sp.figures.len(), u.len(h)));
-    }
+    let room = (r.bottom() - top).max(1);
     let n = sp.rows.len() as i32;
     let note_h = if sp.note { line_h + PAD } else { 0 };
     let graphs_min = n * u.len(GRAPH_MIN_H) + (n - 1).max(0) * PAD + note_h;
     let fig_w = u.len(FIG_W);
-    let beside = !heights.is_empty() && r.width >= u.len(GRAPHS_MIN_W) + PAD + fig_w;
-    let mut figures = Vec::new();
-    let graphs = if beside {
-        let col = Rect::new(r.right() - fig_w, top, fig_w, r.bottom() - top);
-        let mut y = col.y;
-        for (index, h) in heights {
-            if y + h <= col.bottom() {
-                figures.push(Placed {
-                    index,
-                    group: Rect::new(col.x, y, col.width, h),
-                });
-                y += h + PAD;
-            }
-        }
-        Rect::new(r.x, top, (col.x - PAD - r.x).max(1), r.bottom() - top)
+    let has_figures = !sp.figures.is_empty();
+    let beside = has_figures && r.width >= u.len(GRAPHS_MIN_W) + PAD + fig_w;
+    let (view, graphs) = if !has_figures {
+        (None, Rect::new(r.x, top, r.width, room))
+    } else if beside {
+        let view = Rect::new(r.right() - fig_w, top, fig_w, room);
+        let graphs = Rect::new(r.x, top, (view.x - PAD - r.x).max(1), room);
+        (Some(view), graphs)
     } else {
-        let cols = (r.width / u.len(FIG_COL_MIN_W)).clamp(1, 3);
-        let col_w = (r.width - (cols - 1) * PAD) / cols;
-        let budget = r.bottom() - top - graphs_min - PAD;
-        let mut used = vec![0; cols as usize];
-        let mut placed: Vec<(usize, usize, i32, i32)> = Vec::new();
-        for (index, h) in heights {
-            let (c, &at) = (used.iter().enumerate())
-                .min_by_key(|(_, h)| **h)
-                .expect("a column");
-            let y = if at == 0 { 0 } else { at + PAD };
-            if y + h <= budget {
-                placed.push((index, c, y, h));
-                used[c] = y + h;
-            }
-        }
-        let figs_h = used.iter().copied().max().unwrap_or(0);
-        let fy = r.bottom() - figs_h;
-        for (index, c, y, h) in placed {
-            let x = r.x + c as i32 * (col_w + PAD);
-            figures.push(Placed {
-                index,
-                group: Rect::new(x, fy + y, col_w, h),
-            });
-        }
-        figures.sort_by_key(|f| f.index);
-        let bottom = if figs_h == 0 { r.bottom() } else { fy - PAD };
-        Rect::new(r.x, top, r.width, (bottom - top).max(1))
+        let full = u.len(CAPTION_ROOM) + stack(pane, c, (r.x, 0), r.width, u).height;
+        let h = full.min(room - graphs_min - PAD).max(line_h);
+        let view = Rect::new(r.x, r.bottom() - h, r.width, h);
+        let graphs = Rect::new(r.x, top, r.width, (view.y - PAD - top).max(1));
+        (Some(view), graphs)
     };
+    let mut figures = Vec::new();
+    let mut parts = Vec::new();
+    let column = view.map(|v| {
+        let mut w = v.width;
+        let room = u.len(CAPTION_ROOM);
+        let mut height = room + stack(pane, c, (v.x, 0), w, u).height;
+        if height > v.height {
+            w = (v.width - c.bar).max(1);
+            height = room + stack(pane, c, (v.x, 0), w, u).height;
+        }
+        let inside = u.within_rect(v);
+        let frame = Frame {
+            inside,
+            reach: (inside.x + u.within(w), inside.y + u.design(height)),
+            bar: u.design(c.bar),
+            edge: 0,
+        };
+        let down = scroll.clamp(0, frame.range().1);
+        let s = stack(pane, c, (v.x, v.y + room - u.len(down)), w, u);
+        figures = s.groups;
+        parts = s.parts;
+        FigureColumn {
+            frame,
+            view: scrollview::layout(&frame, v, c.bar),
+        }
+    });
     let note = sp
         .note
         .then(|| Rect::new(graphs.x, graphs.bottom() - line_h, graphs.width, line_h));
@@ -860,9 +1019,6 @@ pub fn layout(inner: Rect, pane: Pane, parts: usize, u: TextUnits) -> Layout {
             GraphRow { meter, graphs }
         })
         .collect();
-    let parts = (figures.iter())
-        .find(|f| f.index == sp.figures.len())
-        .map(|f| boxed(f.group, u).inside);
     let sensors =
         (pane == Pane::Sensors).then(|| Rect::new(r.x, top, r.width, (r.bottom() - top).max(1)));
     Layout {
@@ -872,12 +1028,33 @@ pub fn layout(inner: Rect, pane: Pane, parts: usize, u: TextUnits) -> Layout {
         heading,
         rows,
         figures,
+        column,
         beside,
         parts,
         note,
         sensors,
     }
 }
+
+/// The ids of the items the figures column leaves in place: the heading, the note and every
+/// pane's meters and graphs.
+pub const FIXED: &[&str] = &[
+    "heading",
+    "note",
+    "cpu_meter",
+    "cpu_history",
+    "mem_meter",
+    "mem_history",
+    "disk_active_history",
+    "disk_read_history",
+    "disk_write_history",
+    "net_down_history",
+    "net_up_history",
+    "gpu_meter",
+    "gpu_history",
+    "vram_meter",
+    "vram_history",
+];
 
 /// The form items of `lay`'s pane: heading, group boxes, figure labels and values, note. The
 /// form is at 100% and grows by `u`, onto the rects of `lay`, which are at the text size.
@@ -894,25 +1071,36 @@ pub fn form_items(lay: &Layout, u: TextUnits) -> Vec<Item> {
         }
     }
     for f in &lay.figures {
-        let r = &at_100(f.group);
+        let r = at_100(f.group);
         let Some((id, title, rows)) = sp.figures.get(f.index) else {
-            items.push(Item::group("partitions", *r, &tr!("group-partitions")));
+            items.push(Item::group("partitions", r, &tr!("group-partitions")));
             continue;
         };
-        items.push(Item::group(id, *r, &title()));
-        let w = r.width - 2 * GROUP_EDGE;
-        let label_w = w * 11 / 20;
-        for (i, (value, label_id, label)) in rows.iter().enumerate() {
-            let y = r.y + GROUP_TOP + i as i32 * FIGURE_STEP;
-            let x = r.x + GROUP_EDGE;
-            items.push(Item::label_at(label_id, x, y, label_w, &label()));
-            items.push(Item::value_at(value, x + label_w, y, w - label_w, ""));
+        items.push(Item::group(id, r, &title()));
+        for ((value, label_id, label), at) in rows.iter().zip(&f.rows) {
+            let (lr, vr) = (at_100(at.label), at_100(at.value));
+            if at.wrapped {
+                items.push(Item::lines(label_id, lr, &[&label()]));
+                items.push(Item::lines(value, vr, &[""]));
+            } else {
+                items.push(Item::label(label_id, lr, &label()));
+                items.push(Item::aligned(value, vr, "", Align::Right));
+            }
         }
     }
     if let Some(n) = lay.note {
         items.push(Item::label("note", at_100(n), ""));
     }
     items
+}
+
+/// `form` scrolled as `lay`'s figures column shows it: everything but [`FIXED`] draws inside
+/// the column.
+pub fn set_view(form: &mut Form, lay: &Layout) {
+    form.view = (lay.column).map(|c| View {
+        rect: c.frame.clip(),
+        keep: FIXED,
+    });
 }
 
 /// What a pane's row shows: its meter's fill and value, and each graph's lines.
@@ -1276,21 +1464,6 @@ pub fn shown(t: &TaskMgr) -> Shown {
     Shown { values, art }
 }
 
-/// What the Performance page's form is built for: the picked device's pane, and on a disk's
-/// the number of its partitions.
-pub type Shape = (Pane, usize);
-
-pub fn shape(t: &TaskMgr) -> Shape {
-    let key = t.perf.selected();
-    let parts = match key {
-        Key::Disk(name) => (t.snap.devices.disks.iter())
-            .find(|d| &d.disk.name == name)
-            .map_or(0, |d| d.parts.len()),
-        _ => 0,
-    };
-    (key.pane(), parts)
-}
-
 /// Graph rects for `n` per-core graphs inside `r`, in rows of up to [`CORES_PER_ROW`].
 pub fn core_rects(r: Rect, n: usize) -> Vec<Rect> {
     if n == 0 {
@@ -1346,7 +1519,8 @@ fn spark(t: &TaskMgr, i: usize, p: &Paint, scale: i32) -> Canvas {
 
 /// A partition's lines: its name and file system, its mount points and share in use, and its
 /// used and whole sizes over the bar that `fill` fills.
-struct PartLines {
+#[derive(Clone, Debug, PartialEq)]
+pub struct PartLines {
     name: String,
     fs: String,
     mounts: String,
@@ -1354,6 +1528,15 @@ struct PartLines {
     used: String,
     total: String,
     fill: Option<f64>,
+}
+
+fn parts_shown(t: &TaskMgr) -> Vec<PartLines> {
+    match t.perf.selected() {
+        Key::Disk(name) => (t.snap.devices.disks.iter())
+            .find(|d| &d.disk.name == name)
+            .map_or_else(Vec::new, |d| d.parts.iter().map(part_lines).collect()),
+        _ => Vec::new(),
+    }
 }
 
 fn part_lines(r: &PartReading) -> PartLines {
@@ -1374,34 +1557,7 @@ fn part_lines(r: &PartReading) -> PartLines {
     }
 }
 
-/// The partitions of the disk the page shows, when its pane has room for them.
-fn shown_parts<'a>(t: &'a TaskMgr, lay: &Layout) -> Option<(Rect, &'a [PartReading])> {
-    let Key::Disk(name) = t.perf.selected() else {
-        return None;
-    };
-    let r = t.snap.devices.disks.iter().find(|r| &r.disk.name == name)?;
-    Some((lay.parts?, &r.parts))
-}
-
-/// Each partition's rect inside `inside`, one [`PART_H`] apart, and its line rects.
-fn part_rects(inside: Rect, n: usize, u: TextUnits) -> Vec<[Rect; 4]> {
-    let (step, line_h) = (u.len(FIGURE_STEP), u.len(LINE_H));
-    (0..n as i32)
-        .map(|i| {
-            let y = inside.y + i * u.len(PART_H);
-            [0, 1, 2, 3].map(|k| Rect::new(inside.x, y + k * step, inside.width, line_h))
-        })
-        .collect()
-}
-
-fn draw_parts(
-    c: &mut Canvas,
-    ctx: &Ctx,
-    p: &Paint,
-    inside: Rect,
-    parts: &[PartReading],
-    u: TextUnits,
-) {
+fn draw_parts(c: &mut Canvas, ctx: &Ctx, p: &Paint, lay: &Layout, parts: &[PartLines]) {
     let px = ctx.theme.fonts.size_px;
     let ink = p.cs.button_text;
     let text = &ctx.text;
@@ -1417,17 +1573,16 @@ fn draw_parts(
             px,
         );
     };
-    for (part, rs) in parts.iter().zip(part_rects(inside, parts.len(), u)) {
-        let l = part_lines(part);
-        let half = |r: Rect| Rect::new(r.x, r.y, r.width * 3 / 4, r.height);
-        put(c, half(rs[0]), &l.name, Align::Left);
-        put(c, rs[0], &l.fs, Align::Right);
-        put(c, half(rs[1]), &l.mounts, Align::Left);
-        put(c, rs[1], &l.share, Align::Right);
-        let bar = Rect::new(rs[2].x, rs[2].y + 1, rs[2].width, rs[2].height - 2);
-        widgets::draw_progress(c, p, bar, l.fill.unwrap_or(0.0), l.fill.is_some());
-        put(c, rs[3], &l.used, Align::Left);
-        put(c, rs[3], &l.total, Align::Right);
+    for (l, at) in parts.iter().zip(&lay.parts) {
+        put(c, at.name, &l.name, Align::Left);
+        put(c, at.name, &l.fs, Align::Right);
+        for (r, m) in &at.mounts {
+            put(c, *r, m, Align::Left);
+        }
+        put(c, at.share, &l.share, Align::Right);
+        widgets::draw_progress(c, p, at.bar, l.fill.unwrap_or(0.0), l.fill.is_some());
+        put(c, at.sizes, &l.used, Align::Left);
+        put(c, at.sizes, &l.total, Align::Right);
     }
 }
 
@@ -1474,9 +1629,22 @@ pub fn draw(t: &TaskMgr, c: &mut Canvas, ctx: &Ctx, lay: &Layout, p: &Paint) {
             perfgraph::draw(c, p, g.inside, &refs);
         }
     }
-    if let Some((inside, parts)) = shown_parts(t, lay) {
-        draw_parts(c, ctx, p, inside, parts, lay.text);
+    if let Some(col) = &lay.column {
+        let parts = parts_shown(t);
+        c.with_clip(col.view.clip, |c| draw_parts(c, ctx, p, lay, &parts));
+        t.perf.figs.draw(c, p, &col.frame, &col.view);
     }
+}
+
+/// The figures column's scroll view node, while it scrolls: the form's figures and the
+/// partitions go under it.
+pub fn column_access(t: &TaskMgr, tree: &mut Tree, lay: &Layout) -> Option<NodeId> {
+    let col = lay.column.filter(|c| c.view.bar.is_some())?;
+    Some(
+        t.perf
+            .figs
+            .access(&col.frame, &col.view, tree, ROOT, "figures"),
+    )
 }
 
 pub fn access(
@@ -1484,7 +1652,9 @@ pub fn access(
     tree: &mut Tree,
     ctx: &Ctx,
     lay: &Layout,
-) -> reprisekit::access::accesskit::NodeId {
+    view: Option<NodeId>,
+) -> NodeId {
+    let parent = view.unwrap_or(ROOT);
     let cm = ctx.theme.controls();
     let tl = tilelist::layout(&t.perf.list, lay.list, &cm);
     let focus = tilelist::access(
@@ -1524,26 +1694,29 @@ pub fn access(
             perfgraph::access(tree, ROOT, g.inside, &title, &value);
         }
     }
-    if let Some((inside, parts)) = shown_parts(t, lay) {
-        for (part, rs) in parts.iter().zip(part_rects(inside, parts.len(), lay.text)) {
-            let l = part_lines(part);
-            let lines = [
-                (rs[0], tr!("part-access-name", name = l.name, fs = l.fs)),
-                (rs[1], l.mounts),
-                (
-                    rs[3],
-                    tr!(
-                        "part-access-usage",
-                        used = l.used,
-                        total = l.total,
-                        share = l.share
-                    ),
-                ),
-            ];
-            for (r, s) in lines {
-                tree.push(ROOT, ("partition", r.y), access::static_text(r, &s, true));
-            }
+    let from = tree.pushed();
+    for (l, at) in parts_shown(t).into_iter().zip(&lay.parts) {
+        let usage = match l.fill {
+            Some(_) => tr!(
+                "part-access-usage",
+                used = l.used,
+                total = l.total,
+                share = l.share
+            ),
+            None => tr!("part-access-size", total = l.total),
+        };
+        let mounts = (at.mounts.iter()).fold(at.share, |r, (m, _)| r.union(m));
+        let lines = [
+            (at.name, tr!("part-access-name", name = l.name, fs = l.fs)),
+            (mounts, l.mounts),
+            (at.sizes, usage),
+        ];
+        for (r, s) in lines {
+            tree.push(parent, ("partition", r.y), access::static_text(r, &s, true));
         }
+    }
+    if let Some(col) = &lay.column {
+        tree.clip(from, col.view.clip);
     }
     if let Some(r) = lay.sensors
         && !t.perf.sensors.view.rows.is_empty()
@@ -1581,6 +1754,14 @@ impl TaskMgr {
             self.perf.sensors.press(at, button, r, ctx);
             return Some(Reply::redraw());
         }
+        if let Some(col) = &lay.column
+            && let Some(hit) = (self.perf.figs).hit(&col.frame, &col.view, cm.thumb_min, x, y)
+        {
+            if button == BTN_LEFT {
+                self.perf.figs.press(&col.frame, hit);
+            }
+            return Some(Reply::redraw());
+        }
         if button == BTN_RIGHT
             && let Some(g) = cpu_graph(lay)
             && g.contains(x, y)
@@ -1598,7 +1779,15 @@ impl TaskMgr {
             Some(r) => self.perf.sensors.motion(x, y, r, ctx),
             None => false,
         };
-        drag || bar || sensors
+        let figs = lay.column.is_some_and(|col| {
+            let thumb_min = cm.thumb_min;
+            if let Some(by) = (self.perf.figs).drag(&col.frame, &col.view, thumb_min, x, y) {
+                return by != (0, 0);
+            }
+            let hit = (self.perf.figs).hit(&col.frame, &col.view, thumb_min, x, y);
+            self.perf.figs.motion(hit)
+        });
+        drag || bar || sensors || figs
     }
 
     /// A key on the Performance page: the arrows and type-ahead by title pick a device; the Menu
@@ -1628,6 +1817,15 @@ impl TaskMgr {
         if lay.list.contains(x, y) {
             return self.perf.list.scroll(rows, lay.list, ctx.theme.text);
         }
+        if let Some(col) = &lay.column
+            && col
+                .view
+                .clip
+                .union(&col.view.bar.unwrap_or(col.view.clip))
+                .contains(x, y)
+        {
+            return self.perf.figs.wheel(&col.frame, rows) != (0, 0);
+        }
         match lay.sensors {
             Some(r) if r.contains(x, y) => self.perf.sensors.wheel(rows, r, ctx),
             _ => false,
@@ -1635,7 +1833,7 @@ impl TaskMgr {
     }
 
     pub(crate) fn perf_leave(&mut self, ctx: &Ctx) -> bool {
-        let list = self.perf.list.leave();
+        let list = self.perf.list.leave() | self.perf.figs.leave();
         self.perf.sensors.leave(ctx) || list
     }
 }
