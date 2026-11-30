@@ -37,6 +37,18 @@ pub fn sae_valid(key: &str) -> bool {
     !key.is_empty()
 }
 
+/// Whether `permissions` hold one entry, and it names `user`. NetworkManager reads `user:<name>`
+/// back as `user:<name>:`.
+pub fn owned_by(permissions: &[String], user: &str) -> bool {
+    let [only] = permissions else {
+        return false;
+    };
+    let name = only
+        .strip_prefix("user:")
+        .and_then(|rest| rest.split(':').next());
+    !user.is_empty() && name == Some(user)
+}
+
 pub use crate::wg::decode_key as wireguard_key;
 
 /// How a Wi-Fi network is named to the user: its SSID, and the profile `id` with it when the
@@ -52,6 +64,18 @@ pub fn network_name(ssid: &str, id: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_profile_is_owned_only_by_its_one_user_entry() {
+        let perms = |p: &[&str]| p.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(owned_by(&perms(&["user:ann"]), "ann"), "as written");
+        assert!(owned_by(&perms(&["user:ann:"]), "ann"), "as read back");
+        assert!(!owned_by(&perms(&["user:anna:"]), "ann"));
+        assert!(!owned_by(&perms(&["user:ann:", "user:bob:"]), "ann"));
+        assert!(!owned_by(&perms(&[]), "ann"), "system-wide");
+        assert!(!owned_by(&perms(&["ann"]), "ann"));
+        assert!(!owned_by(&perms(&["user::"]), ""));
+    }
 
     #[test]
     fn a_psk_is_8_to_63_bytes_or_64_hex_digits() {

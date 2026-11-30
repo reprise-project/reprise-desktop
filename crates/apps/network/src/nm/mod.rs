@@ -173,8 +173,11 @@ pub struct SavedProfile {
     pub autoconnect: bool,
     /// `802-11-wireless-security.key-mgmt`, empty for an open network.
     pub key_mgmt: String,
-    /// NetworkManager keeps the key in the profile ([`psk_in_profile`]).
-    pub has_key: bool,
+    /// The passphrase is kept, by NetworkManager or a secret agent; false when its `psk-flags`
+    /// say NOT_SAVED and it is asked at each connect.
+    pub remembered: bool,
+    /// This user's alone ([`crate::rules::owned_by`]), so whether its key is kept may change.
+    pub mine: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -710,11 +713,13 @@ pub enum Cmd {
     },
     Disconnect(String),
     /// A saved network's Properties: profile `conn_path`, listed on radio `device`, joins on its
-    /// own when `autoconnect`, and takes `key` when one was typed.
+    /// own when `autoconnect`, and takes `key` when one was typed. `remember` off leaves the key
+    /// to be asked at each connect.
     SaveWifi {
         device: String,
         conn_path: String,
         autoconnect: bool,
+        remember: bool,
         key: Option<Key>,
     },
     Disable(String),
@@ -811,6 +816,8 @@ pub enum NmMsg {
     WifiSaved {
         conn_path: String,
         why: Option<String>,
+        /// Saved, with where the key went when that was not where it was asked to go.
+        note: Option<String>,
     },
 }
 
@@ -884,7 +891,11 @@ fn client_ssid(s: &HashMap<String, Props>, radio: &Radio) -> Option<Ssid> {
 /// is the one a join activates ([`client_profile`]) and gives `has_key`; the network is manual
 /// only when every profile is, since NetworkManager autoconnects any of them. NetworkManager
 /// leaves out an `autoconnect` that is on.
-pub fn known_on(saved: &[(String, HashMap<String, Props>)], radio: &Radio) -> HashMap<Ssid, Saved> {
+pub fn known_on(
+    saved: &[(String, HashMap<String, Props>)],
+    radio: &Radio,
+    me: Option<&str>,
+) -> HashMap<Ssid, Saved> {
     let mut known: HashMap<Ssid, Saved> = HashMap::new();
     for (path, s) in saved {
         let wifi = (s.get("connection")).is_some_and(|c| text(c, "type") == "802-11-wireless");
@@ -901,11 +912,11 @@ pub fn known_on(saved: &[(String, HashMap<String, Props>)], radio: &Radio) -> Ha
             path: path.clone(),
             autoconnect: !manual,
             key_mgmt: security.map(|s| text(s, "key-mgmt")).unwrap_or_default(),
-            has_key,
+            remembered: security
+                .is_none_or(|s| uint(s, "psk-flags") & crate::rules::NOT_SAVED == 0),
             id: connection.map(|c| text(c, "id")).unwrap_or_default(),
-            shared: (connection.and_then(|c| c.get("permissions")))
-                .and_then(|v| Vec::<String>::try_from(v.clone()).ok())
-                .is_none_or(|p| p.is_empty()),
+            shared: shared(s),
+            mine: me.is_some_and(|me| owned(s, me)),
         };
         let k = known.entry(ssid).or_insert(Saved {
             has_key,
@@ -916,6 +927,25 @@ pub fn known_on(saved: &[(String, HashMap<String, Props>)], radio: &Radio) -> Ha
         k.profiles.push(profile);
     }
     known
+}
+
+/// Whether a profile's settings leave it to every user of the computer: no `connection.permissions`.
+pub fn shared(settings: &HashMap<String, Props>) -> bool {
+    (settings
+        .get("connection")
+        .and_then(|c| c.get("permissions")))
+    .and_then(|v| Vec::<String>::try_from(v.clone()).ok())
+    .is_none_or(|p| p.is_empty())
+}
+
+/// Whether a profile's settings make it `me`'s alone ([`crate::rules::owned_by`]).
+pub fn owned(settings: &HashMap<String, Props>, me: &str) -> bool {
+    let permissions = (settings
+        .get("connection")
+        .and_then(|c| c.get("permissions")))
+    .and_then(|v| Vec::<String>::try_from(v.clone()).ok())
+    .unwrap_or_default();
+    crate::rules::owned_by(&permissions, me)
 }
 
 /// Every saved profile for a client join of `ssid` on `radio`.
@@ -1091,10 +1121,10 @@ pub fn plugin_update(
 }
 
 /// Secret flags agent-owned (0x1) and not saved (0x2): NetworkManager asks a secret agent for
-/// the secret each time it connects. The network program never writes such a secret into a
-/// profile. reprise-netagent asks for a Wi-Fi key, an 802.1X password, WireGuard keys and a VPN
-/// plugin's secrets; a connect that needs one is refused while the agent can't open a box in this
-/// session.
+/// the secret each time it connects. The network program writes such a secret into a profile only
+/// from the Properties sheet, and NetworkManager hands it on to the agent. reprise-netagent asks
+/// for a Wi-Fi key, an 802.1X password, WireGuard keys and a VPN plugin's secrets; a connect that
+/// needs one is refused while the agent can't open a box in this session.
 pub const AGENT_FLAGS: u32 = crate::rules::AGENT_FLAGS;
 
 /// The message for a Wi-Fi network whose key, or 802.1X password when `password`, [`AGENT_FLAGS`]
@@ -1554,7 +1584,7 @@ mod tests {
             ]
         };
         let cafe = |second_auto| {
-            let mut known = known_on(&saved(second_auto), &on("wlan0"));
+            let mut known = known_on(&saved(second_auto), &on("wlan0"), None);
             known.remove(&"Cafe".into()).unwrap()
         };
         let both = cafe(true);
@@ -1665,7 +1695,7 @@ mod tests {
             ),
         ];
         assert_eq!(
-            known_on(&saved, &on("wlan0")),
+            known_on(&saved, &on("wlan0"), None),
             HashMap::from([
                 (
                     "Intrepid 5".into(),
@@ -1678,7 +1708,8 @@ mod tests {
                             shared: true,
                             autoconnect: true,
                             key_mgmt: "wpa-psk".into(),
-                            has_key: true,
+                            remembered: true,
+                            mine: false,
                         }]
                     }
                 ),
@@ -1693,7 +1724,8 @@ mod tests {
                             shared: true,
                             autoconnect: false,
                             key_mgmt: "wpa-psk".into(),
-                            has_key: false,
+                            remembered: true,
+                            mine: false,
                         }]
                     }
                 ),
@@ -1903,7 +1935,7 @@ mod tests {
             ),
         ];
         let known = |iface| {
-            let mut ssids: Vec<String> = (known_on(&saved, &on(iface)).into_keys())
+            let mut ssids: Vec<String> = (known_on(&saved, &on(iface), None).into_keys())
                 .map(|s| s.to_string())
                 .collect();
             ssids.sort();
@@ -1965,7 +1997,7 @@ mod tests {
                 iface: "wlan9".into(),
                 mac,
             };
-            let mut ssids: Vec<String> = (known_on(&saved, &radio).into_keys())
+            let mut ssids: Vec<String> = (known_on(&saved, &radio, None).into_keys())
                 .map(|s| s.to_string())
                 .collect();
             ssids.sort();

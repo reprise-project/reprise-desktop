@@ -1,8 +1,10 @@
-use super::act::{Asked, act, hotspot_on, hotspot_settings, import_error, join_wifi, told};
+use super::act::{
+    Asked, Write, act, hotspot_on, hotspot_settings, import_error, join_wifi, once_more, told,
+};
 use super::call::{Failure, auth_failure, clean};
 use super::follow::{Joining, Seen, Settle, Why, not_joined};
 use super::wifi::{
-    agent_held, key_mgmt_for, new_flags, new_uuid, profile_owner, rekey_mgmt, rekeyed,
+    agent_held, key_mgmt_for, new_flags, new_uuid, profile_owner, psk_flags, rekey_mgmt, rekeyed,
     wifi_settings, with_props,
 };
 use super::*;
@@ -1452,8 +1454,8 @@ fn a_refused_rename_comes_back_for_a_box_and_another_refusal_for_the_balloon() {
 }
 
 #[test]
-fn properties_set_autoconnect_and_write_a_typed_key_only() {
-    let current = || {
+fn properties_set_autoconnect_and_write_a_typed_key_at_the_flags_given() {
+    let current = |flags: u32| {
         HashMap::from([
             (
                 "connection".to_string(),
@@ -1466,12 +1468,12 @@ fn properties_set_autoconnect_and_write_a_typed_key_only() {
                 "802-11-wireless-security".to_string(),
                 props(vec![
                     ("key-mgmt", Variant::from("wpa-psk")),
-                    ("psk-flags", Variant::from(0u32)),
+                    ("psk-flags", Variant::from(flags)),
                 ]),
             ),
         ])
     };
-    let s = with_props(current(), false, None, "");
+    let s = with_props(current(0), false, true, None, "", 0);
     assert_eq!(s["connection"]["autoconnect"], Variant::from(false));
     assert_eq!(s["connection"]["id"], Variant::from("Home"));
     assert!(
@@ -1479,10 +1481,60 @@ fn properties_set_autoconnect_and_write_a_typed_key_only() {
         "the saved key stays"
     );
     let key = psk("hunter22");
-    let s = with_props(current(), true, Some(&key), "wpa-psk");
-    assert_eq!(s["connection"]["autoconnect"], Variant::from(true));
+    for flags in [0, AGENT_OWNED] {
+        let s = with_props(current(flags), true, true, Some(&key), "wpa-psk", flags);
+        assert_eq!(s["connection"]["autoconnect"], Variant::from(true));
+        let security = &s["802-11-wireless-security"];
+        assert_eq!(security["psk"], Variant::from("hunter22"), "flags {flags}");
+        assert_eq!(security["psk-flags"], Variant::from(flags));
+    }
+}
+
+#[test]
+fn properties_with_remember_off_drop_the_key_and_mark_it_not_saved() {
+    let current = HashMap::from([(
+        "802-11-wireless-security".to_string(),
+        props(vec![
+            ("key-mgmt", Variant::from("wpa-psk")),
+            ("psk", Variant::from("hunter22")),
+            ("psk-flags", Variant::from(0u32)),
+        ]),
+    )]);
+    assert_eq!(psk_flags(&current), 0);
+    let s = with_props(current, true, false, None, "", 0);
+    let security = &s["802-11-wireless-security"];
+    assert!(!security.contains_key("psk"));
+    assert_eq!(security["psk-flags"], Variant::from(NOT_SAVED));
+}
+
+#[test]
+fn a_profile_changed_during_the_update_is_read_again_once() {
+    let run = |changes: u32, fails: bool| {
+        let tries = std::cell::Cell::new(0);
+        let out = zbus::block_on(once_more(|| {
+            tries.set(tries.get() + 1);
+            let n = tries.get();
+            async move {
+                match n {
+                    n if n <= changes => Err(Write::Changed),
+                    _ if fails => Err(Write::Failed(Failure::Text("No.".into()))),
+                    n => Ok(n),
+                }
+            }
+        }));
+        (out, tries.get())
+    };
+    assert_eq!(run(0, false), (Ok(1), 1));
+    assert_eq!(run(1, false), (Ok(2), 2), "read and written again");
     assert_eq!(
-        s["802-11-wireless-security"]["psk"],
-        Variant::from("hunter22")
+        run(2, false),
+        (
+            Err(Failure::Text(
+                "The network's settings changed meanwhile. Try again.".into()
+            )),
+            2
+        ),
+        "changed again: said, not tried a third time"
     );
+    assert_eq!(run(0, true), (Err(Failure::Text("No.".into())), 1));
 }

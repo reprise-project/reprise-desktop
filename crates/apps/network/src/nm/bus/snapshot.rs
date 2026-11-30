@@ -105,6 +105,7 @@ pub(super) async fn build(
     conn: &Connection,
     prev: &Snapshot,
     saved: &[(String, HashMap<String, Props>)],
+    me: Option<&str>,
 ) -> Snapshot {
     let Some(manager_props) = get_all(conn, MANAGER_PATH, NAME).await else {
         log::info!("NetworkManager is not answering");
@@ -184,7 +185,7 @@ pub(super) async fn build(
             .flatten();
         let dhcp = object(&props, "Dhcp4Config").is_some();
         let radio = Radio::of(&props, link.as_ref().unwrap_or(&Props::new()));
-        let known_ssids = known_on(saved, &radio);
+        let known_ssids = known_on(saved, &radio, me);
         let hotspot = object(&props, "ActiveConnection")
             .and_then(|a| profile_of.get(&a))
             .and_then(|c| hotspots.get(c))

@@ -376,18 +376,39 @@ pub(super) fn new_uuid() -> Result<String, Failure> {
     ))
 }
 
+/// A saved profile's `psk-flags`, 0 for one with no passphrase.
+pub(super) fn psk_flags(current: &HashMap<String, Props>) -> u32 {
+    current
+        .get("802-11-wireless-security")
+        .map_or(0, |s| uint(s, "psk-flags"))
+}
+
 /// A saved network's Properties written into its settings `current` for `Update`:
-/// `connection.autoconnect`, and `key` when one was typed ([`rekeyed`]).
+/// `connection.autoconnect`, and the passphrase. Not `remember`ed, it goes NOT_SAVED with no value;
+/// else a typed `key` replaces it at `flags`, which NetworkManager hands on to the agent when
+/// AGENT_OWNED. No key keeps the kept one.
 pub(super) fn with_props<'a>(
     current: HashMap<String, Props>,
     autoconnect: bool,
+    remember: bool,
     key: Option<&'a Key>,
     offered: &'static str,
+    flags: u32,
 ) -> HashMap<String, HashMap<String, Variant<'a>>> {
-    let mut settings = match key {
-        Some(key) => rekeyed(current, key, offered, false),
-        None => crate::nm::owned_to_values(current),
-    };
+    let key_mgmt = current
+        .get("802-11-wireless-security")
+        .map(|s| text(s, "key-mgmt"))
+        .unwrap_or_default();
+    let key_mgmt = rekey_mgmt(&key_mgmt, offered).to_string();
+    let mut settings = crate::nm::owned_to_values(current);
+    if !remember {
+        if let Some(security) = settings.get_mut("802-11-wireless-security") {
+            security.remove("psk");
+            security.insert("psk-flags".into(), Variant::from(NOT_SAVED));
+        }
+    } else if let Some(key) = key {
+        secure(&mut settings, key, &key_mgmt, Keep::New(flags));
+    }
     settings
         .entry("connection".into())
         .or_default()
