@@ -1,9 +1,11 @@
 //! Input and the consent prompts: the portal's prompt windows (`Window::consent`) and the location
 //! prompt, a consent form ([`Form::set_consent`]). An app's RemoteDesktop session reaches neither.
+//! The keyring prompt a grant gave the keyboard is armed too ([`crate::mapfocus::KeyringGrant`]).
 
 use std::time::Instant;
 
-use reprisekit::controls::form::Form;
+use reprisekit::controls::form::{Arm, Form};
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point, SERIAL_COUNTER};
 
 use crate::compositor::State;
@@ -18,6 +20,23 @@ impl State {
 
     fn focused_consent(&self) -> bool {
         (self.focused.and_then(|w| self.win(w))).is_some_and(|w| w.consent)
+    }
+
+    /// The arm of the keyring prompt a grant focused, while it holds the keyboard.
+    fn keyring_arm(&mut self) -> Option<&mut Arm> {
+        let w = self.focused?;
+        self.keyring_grant.arm_of(w)
+    }
+
+    /// The keyboard just moved to the window of `surface`: a keyring prompt a grant focused starts
+    /// its arm again.
+    pub fn follow_keyring_keyboard(&mut self, surface: Option<&WlSurface>) {
+        let Some(w) = surface.and_then(|s| self.window_for_surface(s)) else {
+            return;
+        };
+        if let Some(arm) = self.keyring_grant.arm_of(w) {
+            arm.focused(Instant::now());
+        }
     }
 
     /// The consent form of the dialog with the keyboard.
@@ -39,16 +58,24 @@ impl State {
     }
 
     /// Whether key `code`, pressed or released and routed to `route`, stays away from a consent
-    /// prompt: an app's RemoteDesktop session's key, or a press the location prompt's arm delay
-    /// refuses. A release always reaches the prompt's gate.
+    /// prompt: an app's RemoteDesktop session's key, or a press the location prompt's or the
+    /// keyring prompt's arm delay refuses. A release always reaches the prompt's gate.
     pub fn consent_refuses_key(&mut self, route: &KeyRoute, code: u32, pressed: bool) -> bool {
         if !pressed {
             if let Some(f) = self.consent_dialog_mut() {
                 f.consent_key_up(code);
             }
+            if let Some(arm) = self.keyring_arm() {
+                arm.key_up(code);
+            }
             return false;
         }
         if self.consent_refuses_text(route) {
+            return true;
+        }
+        if *route == KeyRoute::Client
+            && (self.keyring_arm()).is_some_and(|a| !a.key(code, Instant::now()))
+        {
             return true;
         }
         *route == KeyRoute::Dialog
@@ -56,14 +83,19 @@ impl State {
     }
 
     /// Whether a press at `pos` stays away from a consent prompt: an app's RemoteDesktop session's
-    /// press on one, or one the location prompt's arm delay refuses.
+    /// press on one, or one the location prompt's or the keyring prompt's arm delay refuses.
     pub fn consent_refuses_press(&self, pos: Point<f64, Logical>) -> bool {
         let consent = |w| self.win(w).is_some_and(|x| x.consent);
+        let keyring_shut = |w| {
+            self.focused == Some(w)
+                && (self.keyring_grant.arm.as_ref())
+                    .is_some_and(|(a, arm)| *a == w && !arm.press(Instant::now()))
+        };
         match self.scene_hit(pos) {
             Hit::Surface {
                 window: Some(w), ..
-            }
-            | Hit::Frame { window: w, .. } => self.app_input() && consent(w),
+            } => self.app_input() && consent(w) || keyring_shut(w),
+            Hit::Frame { window: w, .. } => self.app_input() && consent(w),
             Hit::Dialog { index, .. } => {
                 let view = self.dialogs.views.get(index);
                 let form = view
@@ -111,9 +143,9 @@ impl State {
         let Some(focus) = keyboard.current_focus() else {
             return;
         };
-        let consent = (self.window_for_surface(&focus))
-            .and_then(|w| self.win(w))
-            .is_some_and(|w| w.consent);
+        let window = self.window_for_surface(&focus);
+        let consent = window.and_then(|w| self.win(w)).is_some_and(|w| w.consent)
+            || window.is_some_and(|w| self.keyring_grant.arm_of(w).is_some());
         if consent {
             self.flush_motion();
             keyboard.set_focus(self, None, SERIAL_COUNTER.next_serial());
@@ -372,5 +404,90 @@ mod tests {
             h.state.dialogs.views.is_empty(),
             "the viewer's Escape closes it"
         );
+    }
+
+    /// The keyring's prompt mapped through an armed grant over the network program's window,
+    /// with the keyboard.
+    fn granted_prompt(h: &mut Harness) -> (TestClient, Toplevel) {
+        h.output("o", 800, 600);
+        let mut net = h.connect_as(crate::mapfocus::TEST_NETWORK_PID);
+        let chooser = h.map_toplevel(&mut net, "reprise.network", 600, 440);
+        h.state.focus_window(chooser.id);
+        h.state.keyring_grant.arm(Instant::now());
+        let mut gcr = h.connect_as(crate::mapfocus::TEST_PROMPTER_PID);
+        let prompt = h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
+        assert_eq!(
+            h.state.focused,
+            Some(prompt.id),
+            "the prompt has the keyboard"
+        );
+        (gcr, prompt)
+    }
+
+    /// Moves the keyring prompt's arm `by` into the past.
+    fn age_keyring_arm(h: &mut Harness, w: crate::window::WindowId, by: std::time::Duration) {
+        let arm = h.state.keyring_grant.arm_of(w).unwrap();
+        arm.focused(Instant::now() - by);
+    }
+
+    #[test]
+    fn the_keyring_prompt_a_grant_focused_ignores_keys_right_after_it_opens() {
+        let mut h = Harness::new();
+        let (mut gcr, prompt) = granted_prompt(&mut h);
+        tap(&mut h, InputSource::Physical, KEY_A);
+        h.roundtrip(&mut gcr);
+        assert_eq!(gcr.side.keys, [], "a key typed ahead reaches nothing");
+        age_keyring_arm(&mut h, prompt.id, CONSENT_ARM);
+        tap(&mut h, InputSource::Physical, KEY_A);
+        h.roundtrip(&mut gcr);
+        assert_eq!(
+            gcr.side.keys,
+            [(KEY_A, true), (KEY_A, false)],
+            "a key after the arm types"
+        );
+    }
+
+    #[test]
+    fn the_keyring_prompt_a_grant_focused_ignores_clicks_right_after_it_opens() {
+        let mut h = Harness::new();
+        let (mut gcr, prompt) = granted_prompt(&mut h);
+        click(&mut h, InputSource::Physical, &prompt);
+        h.roundtrip(&mut gcr);
+        assert_eq!(gcr.side.buttons, [], "a click right away presses nothing");
+        age_keyring_arm(&mut h, prompt.id, CONSENT_ARM);
+        click(&mut h, InputSource::Physical, &prompt);
+        h.roundtrip(&mut gcr);
+        assert_eq!(
+            gcr.side.buttons.len(),
+            2,
+            "a click after the arm presses and releases"
+        );
+    }
+
+    #[test]
+    fn the_keyring_prompt_waits_again_each_time_it_gets_the_keyboard() {
+        let mut h = Harness::new();
+        let (mut gcr, prompt) = granted_prompt(&mut h);
+        age_keyring_arm(&mut h, prompt.id, CONSENT_ARM);
+        let mut c = h.connect();
+        let editor = h.map_toplevel(&mut c, "editor", 300, 150);
+        h.state.focus_window(editor.id);
+        h.state.focus_window(prompt.id);
+        tap(&mut h, InputSource::Physical, KEY_A);
+        h.roundtrip(&mut gcr);
+        assert_eq!(gcr.side.keys, [], "back with the keyboard, it waits again");
+    }
+
+    #[test]
+    fn an_unarmed_keyring_prompt_takes_keys_at_once() {
+        let mut h = Harness::new();
+        h.output("o", 800, 600);
+        let mut gcr = h.connect_as(crate::mapfocus::TEST_PROMPTER_PID);
+        let prompt = h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
+        assert_eq!(h.state.focused, Some(prompt.id));
+        assert!(h.state.keyring_grant.arm.is_none());
+        tap(&mut h, InputSource::Physical, KEY_A);
+        h.roundtrip(&mut gcr);
+        assert_eq!(gcr.side.keys, [(KEY_A, true), (KEY_A, false)]);
     }
 }

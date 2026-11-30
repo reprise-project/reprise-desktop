@@ -203,6 +203,7 @@ impl SeatHandler for State {
         set_primary_focus(&self.dh, seat, client);
         self.refresh_inhibitors(focused);
         self.ime_focus_changed(focused);
+        self.follow_keyring_keyboard(focused);
         // Checked once the focus change is done, outside the seat's locks.
         self.insert_idle_woken(|state| state.refresh_constraint());
     }
