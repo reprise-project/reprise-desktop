@@ -1,8 +1,8 @@
 //! The box that asks for a VPN's secrets: the icon and the plugin's description (or Reprise's
 //! intro), a labelled field per secret the plugin's auth dialog asks, filled with what it gave,
-//! Show characters while one is a password, a status line for Caps Lock, Connect, greyed until
-//! every field holds something, and Cancel. The plugin's title, description and labels are drawn
-//! as plain text, the description at most [`INTRO_LINES`] lines.
+//! Show characters while one is a password, a status line for Caps Lock or the note that keys came
+//! too early, Connect, greyed until every field holds something, and Cancel. The plugin's title,
+//! description and labels are drawn as plain text, the description at most [`INTRO_LINES`] lines.
 
 use std::cell::Cell;
 
@@ -95,6 +95,8 @@ pub struct VpnBox {
     pub title: String,
     rows: usize,
     caps_lock: bool,
+    /// The status says the secrets were cleared ([`VpnBox::retyped`]) until a field changes.
+    retyped: bool,
 }
 
 impl VpnBox {
@@ -166,6 +168,7 @@ impl VpnBox {
             title,
             rows,
             caps_lock: false,
+            retyped: false,
         };
         let first_empty = (0..rows).find(|&i| b.value(i).is_empty()).unwrap_or(0);
         if rows > 0 {
@@ -194,6 +197,7 @@ impl VpnBox {
                 Outcome::Redraw
             }
             form::Event::Changed(_) => {
+                self.retyped = false;
                 self.sync();
                 Outcome::Redraw
             }
@@ -230,12 +234,38 @@ impl VpnBox {
         if focused && !valid && self.rows > 0 {
             self.form.focus_id(FIELDS[0]);
         }
-        let caps: Vec<String> = self
-            .caps_lock
-            .then(|| tr!("netagent-caps"))
-            .into_iter()
-            .collect();
-        self.form.set_lines("status", &caps);
+        // One line: the note that keys came too early stands in for Caps Lock's until it goes.
+        let status = match (self.retyped, self.caps_lock) {
+            (true, _) => {
+                let what = if self.secrets().count() == 1 {
+                    "password"
+                } else {
+                    "passwords"
+                };
+                Some(tr!("netagent-retype", what = what))
+            }
+            (false, caps) => caps.then(|| tr!("netagent-caps")),
+        };
+        let lines: Vec<String> = status.into_iter().collect();
+        self.form.set_lines("status", &lines);
+    }
+
+    /// The masked fields' edits, which Enter after dropped keys clears.
+    fn secrets(&mut self) -> impl Iterator<Item = &mut TextEdit> {
+        (self.form.items.iter_mut())
+            .filter(|it| FIELDS[..self.rows].contains(&it.id))
+            .filter_map(|it| match &mut it.control {
+                Control::Edit { edit, .. } if edit.is_secret() => Some(edit),
+                _ => None,
+            })
+    }
+
+    /// Enter came after keys the box dropped ([`Form::take_retype`]): every secret is cleared,
+    /// and the rest, drawn as typed, stays for the user to check.
+    pub fn retyped(&mut self) {
+        self.secrets().for_each(TextEdit::wipe);
+        self.retyped = true;
+        self.sync();
     }
 
     /// Wipes every field in place.
@@ -294,6 +324,27 @@ mod tests {
             let ev = b.form.key(form::Key::Char(c));
             b.event(ev);
         }
+    }
+
+    #[test]
+    fn enter_after_dropped_keys_clears_the_secrets_and_keeps_the_rest() {
+        let a = asked(vec![
+            row("user", "User name", "alice", false),
+            row("password", "Password", "", true),
+        ]);
+        let mut b = vpn_box(&a);
+        b.set_caps_lock(true);
+        type_into(&mut b, "row1", "hunter22");
+        b.retyped();
+        assert_eq!((b.value(0), b.value(1)), ("alice", ""));
+        let status = |b: &VpnBox| match b.form.item("status").map(|i| &i.control) {
+            Some(Control::Lines(l)) => l.clone(),
+            _ => panic!("the status is lines"),
+        };
+        let note = tr!("netagent-retype", what = "password");
+        assert_eq!(status(&b), [note], "the note stands in for Caps Lock's");
+        type_into(&mut b, "row1", "h");
+        assert_eq!(status(&b), [tr!("netagent-caps")]);
     }
 
     fn connect_enabled(b: &VpnBox) -> bool {

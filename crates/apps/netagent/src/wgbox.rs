@@ -1,8 +1,8 @@
 //! The box that asks for a WireGuard connection's keys: the icon and the intro, a labelled field
 //! per key (the private key, each peer's preshared key named by the start of the peer's public
 //! key), Show characters, Remember for every asked key (with a note when greyed,
-//! [`crate::remember`]), a status line for Caps Lock and the key rule, Connect, greyed until
-//! every field holds a key, and Cancel.
+//! [`crate::remember`]), a status line for Caps Lock and the key rule or the note that keys came
+//! too early, Connect, greyed until every field holds a key, and Cancel.
 
 use std::cell::Cell;
 
@@ -71,6 +71,8 @@ pub struct WgBox {
     pub title: String,
     fields: usize,
     caps_lock: bool,
+    /// The status says the keys were cleared ([`WgBox::retyped`]) until a field changes.
+    retyped: bool,
 }
 
 impl WgBox {
@@ -161,6 +163,7 @@ impl WgBox {
             title,
             fields: fields.len(),
             caps_lock: false,
+            retyped: false,
         }
     }
 
@@ -179,6 +182,7 @@ impl WgBox {
                 Outcome::Redraw
             }
             form::Event::Changed(_) => {
+                self.retyped = false;
                 self.sync();
                 Outcome::Redraw
             }
@@ -206,6 +210,12 @@ impl WgBox {
         }
     }
 
+    /// Enter came after keys the box dropped ([`Form::take_retype`]): every key is cleared.
+    pub fn retyped(&mut self) {
+        self.retyped = true;
+        self.wipe();
+    }
+
     fn valid(&self) -> bool {
         (self.ids().iter()).all(|id| crate::wireguard::valid(self.form.edit_text(id)))
     }
@@ -225,6 +235,7 @@ impl WgBox {
         });
         let lines: Vec<String> = [
             self.caps_lock.then(|| tr!("netagent-caps")),
+            (self.retyped).then(|| tr!("netagent-retype", what = remember::keys(self.fields))),
             wrong.then(|| tr!("netagent-wg-rule")),
         ]
         .into_iter()
