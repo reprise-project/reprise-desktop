@@ -66,10 +66,11 @@ fn kind(group: &str, key: &str) -> Option<Kind> {
         ("connection", "permissions") => Kind::List,
         ("vpn", "service-type") => Kind::Str,
         ("vpn", "data" | "secrets") => Kind::Map,
-        (WIFI, "key-mgmt" | "auth-alg") => Kind::Str,
+        ("802-11-wireless", "ssid") => Kind::Bytes,
+        (WIFI, "key-mgmt" | "auth-alg" | "leap-username") => Kind::Str,
         (WIFI, "wep-key-type" | "wep-tx-keyidx") => Kind::U32,
         ("802-1x", "eap") => Kind::List,
-        ("802-1x", "phase2-auth" | "phase2-autheap") => Kind::Str,
+        ("802-1x", "phase2-auth" | "phase2-autheap" | "identity") => Kind::Str,
         ("802-1x", "auth-timeout") | ("vpn", "timeout") => Kind::I32,
         ("802-1x", "private-key" | "phase2-private-key" | "password-raw") => Kind::Bytes,
         ("gsm" | "cdma", "username") | ("gsm", "sim-id") => Kind::Str,
@@ -149,6 +150,14 @@ impl Settings {
         match self.get(group, key) {
             Some(Value::U32(n)) => *n,
             _ => 0,
+        }
+    }
+
+    /// `group.key` when it is an `ay`, else empty.
+    pub fn bytes(&self, group: &str, key: &str) -> &[u8] {
+        match self.get(group, key) {
+            Some(Value::Bytes(b)) => b,
+            _ => &[],
         }
     }
 
@@ -241,7 +250,7 @@ impl<'de> Visitor<'de> for Groups<'_> {
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
         let mut out: HashMap<String, Group> = HashMap::new();
         while let Some(name) = map.next_key::<&str>()? {
-            if !(name == "connection" || is_method(name) || name == "vpn") {
+            if !(matches!(name, "connection" | "802-11-wireless" | "vpn") || is_method(name)) {
                 map.next_value::<IgnoredAny>()?;
                 continue;
             }
@@ -521,7 +530,6 @@ mod tests {
 
     #[test]
     fn the_read_keys_come_out_and_the_rest_is_skipped() {
-        let blob = vec![7u8; 4096];
         let d = dict(&[
             (
                 "connection",
@@ -542,7 +550,13 @@ mod tests {
                     ("proto", V::from(vec!["rsn"])),
                 ],
             ),
-            ("802-11-wireless", vec![("ssid", V::from(blob.clone()))]),
+            (
+                "802-11-wireless",
+                vec![
+                    ("ssid", V::from(b"Home\n".to_vec())),
+                    ("mode", V::from("infrastructure")),
+                ],
+            ),
             ("ipv4", vec![("method", V::from("auto"))]),
         ]);
         let s = read(&d).unwrap();
@@ -557,10 +571,8 @@ mod tests {
         ));
         assert!(s.get("connection", "timestamp").is_none());
         assert!(s.get("802-11-wireless-security", "proto").is_none());
-        assert!(
-            !s.0.contains_key("802-11-wireless"),
-            "the SSID blob is unread"
-        );
+        assert_eq!(s.bytes("802-11-wireless", "ssid"), b"Home\n");
+        assert!(s.get("802-11-wireless", "mode").is_none());
         assert!(!s.0.contains_key("ipv4"));
     }
 

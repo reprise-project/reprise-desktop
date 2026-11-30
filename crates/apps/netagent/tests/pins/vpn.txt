@@ -28,9 +28,9 @@ caps Blue 1 2a2ad7c6f79a6847
 caps Blue 2 45b38cd3bc54cbb5
 caps Glass 1 cd19bad000402e25
 caps Glass 2 7547da3e12a0270b
-bare Classic 1 ba27b3fd793eb8b7
-bare Classic 2 3419e76fc40ed6da
-bare Blue 1 f64df9a282d49a26
-bare Blue 2 33fed2202a504a69
-bare Glass 1 5c1b4403ac6a6dd8
-bare Glass 2 359d882f56de4b2f
+bare Classic 1 b824955ff1b3c07f
+bare Classic 2 b91a8b06d5c8d83a
+bare Blue 1 36d27c2dfb9e14f6
+bare Blue 2 d5113f1a47022c29
+bare Glass 1 c878e996507b77f0
+bare Glass 2 66c07c33e346918f

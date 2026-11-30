@@ -55,6 +55,32 @@ use vpnbox::VpnBox;
 use wgbox::WgBox;
 use wifi::WifiBox;
 
+/// `s` as plain text of at most `max` characters, the last kept "..." when cut, its control
+/// characters spaces except a newline where `lines` keeps them, and the characters text never
+/// draws ([`reprisekit::text::invisible`]) dropped.
+pub(crate) fn shown(s: &str, max: usize, lines: bool) -> String {
+    let plain: String = s
+        .chars()
+        .filter(|c| !reprisekit::text::invisible(*c))
+        .map(|c| match c {
+            '\n' if lines => '\n',
+            c if c.is_control() => ' ',
+            c => c,
+        })
+        .collect();
+    let plain = plain.trim();
+    match plain.char_indices().nth(max) {
+        None => plain.to_owned(),
+        Some(_) => {
+            let kept: String = plain.chars().take(max - 3).collect();
+            format!("{}...", kept.trim_end())
+        }
+    }
+}
+
+/// The most lines a box's intro or note wraps to.
+const INTRO_LINES: usize = 6;
+
 /// The window of request `id`'s box.
 fn box_win(id: Id) -> WinId {
     repriseapp::window_id(id as usize)
@@ -211,7 +237,8 @@ impl NetAgent {
         };
         let forms = ctx.forms();
         let (px, width) = (forms.fonts.size_px, forms.text.len(wifi::INTRO_W));
-        let wrap = |s: &str| reprisekit::text::wrap(&ctx.text, s, width, px);
+        let wrap =
+            |s: &str| reprisekit::text::wrap_capped(&ctx.text, s, width, px, false, INTRO_LINES);
         let note = |what| {
             (ask.remember.greyed)
                 .map(|g| wrap(&remember::note(g, what)))
@@ -220,7 +247,8 @@ impl NetAgent {
         let title = wifi::title(&ask.network);
         let b = match &ask.asked {
             Asked::One(secret) => {
-                let mut lines = wrap(&wifi::intro(&ask.network, *secret, ask.again));
+                let intro = wifi::intro(&ask.network, &ask.identity, *secret, ask.again);
+                let mut lines = wrap(&intro);
                 if ask.wps {
                     lines.extend(wrap(&wifi::wps()));
                 }
@@ -475,6 +503,7 @@ mod tests {
             },
             uuid: uuid.into(),
             network: uuid.into(),
+            identity: String::new(),
             asked: Asked::One(need::Secret::Psk),
             again: false,
             wps: false,

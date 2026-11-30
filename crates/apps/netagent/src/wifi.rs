@@ -106,8 +106,9 @@ pub fn what(secret: Secret) -> &'static str {
     }
 }
 
-/// The intro for `network`'s `secret`; `again` when the last one was refused.
-pub fn intro(network: &str, secret: Secret, again: bool) -> String {
+/// The intro for `network`'s `secret`, naming the account it logs on as when `identity` isn't
+/// empty; `again` when the last one was refused.
+pub fn intro(network: &str, identity: &str, secret: Secret, again: bool) -> String {
     let what = match secret {
         Secret::Psk | Secret::Sae | Secret::Wep { .. } => "key",
         Secret::SimPin => "pin",
@@ -117,7 +118,16 @@ pub fn intro(network: &str, secret: Secret, again: bool) -> String {
         (true, _) => tr!("netagent-wifi-again", network = network, secret = what),
         (false, Secret::Psk | Secret::Sae) => tr!("netagent-wifi-intro", network = network),
         (false, Secret::Wep { .. }) => tr!("netagent-wep-intro", network = network),
-        (false, Secret::Leap | Secret::Password) => tr!("netagent-eap-intro", network = network),
+        (false, Secret::Leap | Secret::Password) if identity.is_empty() => {
+            tr!("netagent-eap-intro", network = network)
+        }
+        (false, Secret::Leap | Secret::Password) => {
+            tr!(
+                "netagent-eap-intro-as",
+                network = network,
+                identity = identity
+            )
+        }
         (false, Secret::KeyPassword | Secret::Phase2KeyPassword) => {
             tr!("netagent-key-password-intro", network = network)
         }
@@ -371,7 +381,7 @@ mod tests {
     }
 
     fn remembering(network: &str, again: bool, secret: Secret, row: Row) -> WifiBox {
-        let lines = reprisekit::text::wrap_chars(&intro(network, secret, again), INTRO_COLS);
+        let lines = reprisekit::text::wrap_chars(&intro(network, "", secret, again), INTRO_COLS);
         let note = row
             .greyed
             .map(|g| reprisekit::text::wrap_chars(&note(g, what(secret)), INTRO_COLS));
@@ -416,19 +426,19 @@ mod tests {
     #[test]
     fn the_box_is_titled_and_introduced_by_the_connection_name() {
         assert_eq!(title("Home"), "Connect to Home");
-        let psk = intro("Home", Secret::Psk, false);
-        assert!(psk.starts_with("The network \"Home\" needs a network key"));
+        let psk = intro("Home", "", Secret::Psk, false);
+        assert!(psk.starts_with("The network 'Home' needs a network key"));
         assert_eq!(
-            intro("Home", Secret::Psk, true),
-            "The key for \"Home\" was not accepted. Type it again."
+            intro("Home", "", Secret::Psk, true),
+            "The key for 'Home' was not accepted. Type it again."
         );
         assert_eq!(
-            intro("Home", WEP, false),
-            "The network \"Home\" needs a WEP key."
+            intro("Home", "", WEP, false),
+            "The network 'Home' needs a WEP key."
         );
         assert_eq!(
-            intro("Home", Secret::Leap, true),
-            "The password for \"Home\" was not accepted. Type it again."
+            intro("Home", "", Secret::Leap, true),
+            "The password for 'Home' was not accepted. Type it again."
         );
     }
 
@@ -467,16 +477,24 @@ mod tests {
     #[test]
     fn an_eap_box_asks_for_the_password_it_needs() {
         assert_eq!(
-            intro("Office", Secret::Password, false),
-            "\"Office\" needs your password to log on."
+            intro("Office", "", Secret::Password, false),
+            "'Office' needs your password to log on."
         );
         assert_eq!(
-            intro("Office", Secret::Phase2KeyPassword, false),
-            "\"Office\" needs the password of your private key to log on."
+            intro("Office", "alice", Secret::Password, false),
+            "'Office' needs the password for 'alice' to log on."
         );
         assert_eq!(
-            intro("Office", Secret::KeyPassword, true),
-            "The password for \"Office\" was not accepted. Type it again."
+            intro("Office", "alice", Secret::Leap, false),
+            "'Office' needs the password for 'alice' to log on."
+        );
+        assert_eq!(
+            intro("Office", "", Secret::Phase2KeyPassword, false),
+            "'Office' needs the password of your private key to log on."
+        );
+        assert_eq!(
+            intro("Office", "", Secret::KeyPassword, true),
+            "The password for 'Office' was not accepted. Type it again."
         );
         let mut b = wifi_box("Office", false, Secret::Password);
         type_into(&mut b, &"p".repeat(1100));
@@ -490,20 +508,20 @@ mod tests {
     #[test]
     fn a_dial_up_box_asks_for_its_password_or_the_sim_pin() {
         assert_eq!(
-            intro("Dial", Secret::DslPassword, false),
-            "The PPPoE connection \"Dial\" needs your password."
+            intro("Dial", "", Secret::DslPassword, false),
+            "The PPPoE connection 'Dial' needs your password."
         );
         assert_eq!(
-            intro("Dial", Secret::MobilePassword, false),
-            "The mobile broadband connection \"Dial\" needs your password."
+            intro("Dial", "", Secret::MobilePassword, false),
+            "The mobile broadband connection 'Dial' needs your password."
         );
         assert_eq!(
-            intro("Dial", Secret::SimPin, false),
-            "The SIM card for \"Dial\" is locked. Type its PIN to unlock it."
+            intro("Dial", "", Secret::SimPin, false),
+            "The SIM card for 'Dial' is locked. Type its PIN to unlock it."
         );
         assert_eq!(
-            intro("Dial", Secret::SimPin, true),
-            "The PIN for \"Dial\" was not accepted. Type it again."
+            intro("Dial", "", Secret::SimPin, true),
+            "The PIN for 'Dial' was not accepted. Type it again."
         );
         let b = wifi_box("Dial", false, Secret::SimPin);
         assert!(matches!(
@@ -734,7 +752,7 @@ mod tests {
             for (secret, why) in secrets.into_iter().zip(greyed.into_iter().cycle()) {
                 for again in [false, true] {
                     let mut lines =
-                        reprisekit::text::wrap(text, &intro("Home", secret, again), w, px);
+                        reprisekit::text::wrap(text, &intro("Home", "", secret, again), w, px);
                     lines.extend(reprisekit::text::wrap(text, &wps(), w, px));
                     let row = Row {
                         checked: false,
@@ -964,7 +982,7 @@ mod tests {
                 let text = TextRenderer::load(&theme.fonts);
                 let px = theme.fonts.size_px;
                 let wrap = |s: &str| reprisekit::text::wrap(&text, s, INTRO_W, px);
-                let mut lines = wrap(&intro("Home", st.secret, st.again));
+                let mut lines = wrap(&intro("Home", "", st.secret, st.again));
                 if st.wps {
                     lines.extend(wrap(&wps()));
                 }

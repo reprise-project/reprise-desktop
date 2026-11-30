@@ -314,10 +314,10 @@ mod tests {
         assert_eq!(title(&bare, "Office"), "Connect to Office");
         assert_eq!(
             intro(&bare, "Office", false),
-            "Type the password for the VPN connection \"Office\"."
+            "Type the password for the VPN connection 'Office'."
         );
         let refused =
-            "The password for the VPN connection \"Office\" was not accepted. Type it again.";
+            "The password for the VPN connection 'Office' was not accepted. Type it again.";
         assert_eq!(intro(&bare, "Office", true), refused);
         let again = intro(&a, "Office", true);
         assert_eq!(

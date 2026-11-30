@@ -48,8 +48,10 @@ pub struct Ask {
     pub key: Key,
     /// `connection.uuid`.
     pub uuid: String,
-    /// `connection.id`, which titles the box.
+    /// How the box names the profile (`agent::network_name`).
     pub network: String,
+    /// The account the box logs on as, when it asks an 802.1X or LEAP password; else empty.
+    pub identity: String,
     pub asked: Asked,
     /// The last key was refused: REQUEST_NEW, or asked for again soon after its answer.
     pub again: bool,
@@ -457,6 +459,7 @@ mod tests {
             key: key(path),
             uuid: format!("u-{id}"),
             network: format!("net{id}"),
+            identity: String::new(),
             asked: Asked::One(Secret::Psk),
             again: false,
             wps: false,

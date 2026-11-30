@@ -335,24 +335,24 @@ mod tests {
     fn the_intro_says_which_keys() {
         assert_eq!(
             intro("Office", &[Field::Private], false),
-            "The WireGuard connection \"Office\" needs its private key."
+            "The WireGuard connection 'Office' needs its private key."
         );
         assert_eq!(
             intro("Office", &[psk(PEER_A)], false),
-            "The WireGuard connection \"Office\" needs the preshared key below."
+            "The WireGuard connection 'Office' needs the preshared key below."
         );
         assert_eq!(
             intro("Office", &all(), false),
-            "The WireGuard connection \"Office\" needs the keys below."
+            "The WireGuard connection 'Office' needs the keys below."
         );
         assert_eq!(
             intro("Office", &[Field::Private], true),
-            "The private key for the WireGuard connection \"Office\" was not accepted. Type it \
+            "The private key for the WireGuard connection 'Office' was not accepted. Type it \
              again."
         );
         assert_eq!(
             intro("Office", &all(), true),
-            "The keys for the WireGuard connection \"Office\" were not accepted. Type them again."
+            "The keys for the WireGuard connection 'Office' were not accepted. Type them again."
         );
     }
 
