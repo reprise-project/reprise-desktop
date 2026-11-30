@@ -147,13 +147,44 @@ pub(crate) type FaceFile = (PathBuf, u32);
 /// emoji font). `None` when no such face has it, or fontconfig cannot
 /// start.
 pub(crate) fn fontconfig_face_for(ch: char, bold: bool, bitmap: bool) -> Option<FaceFile> {
+    #[cfg(test)]
+    FONTCONFIG_ASKS.set(FONTCONFIG_ASKS.get() + 1);
+    let q = FaceQuery {
+        family: c"sans-serif",
+        lang: None,
+        ch,
+        bold,
+        italic: None,
+    };
+    sorted_face(&q, bitmap)
+}
+
+/// What [`system_face`] looks for: a face of fontconfig family `family` (a generic name such
+/// as `serif` or a family) for language `lang` (`ja`, `zh-cn`) that has `ch`, bold, and upright
+/// or italic when `italic` says.
+pub struct FaceQuery<'a> {
+    pub family: &'a CStr,
+    pub lang: Option<&'a CStr>,
+    pub ch: char,
+    pub bold: bool,
+    pub italic: Option<bool>,
+}
+
+/// The file and face index of the outline face fontconfig ranks first for `q`, as the user's
+/// fontconfig rules and locale order them; never a colour face. `None` when no face has `q.ch`
+/// or fontconfig cannot start.
+pub fn system_face(q: &FaceQuery) -> Option<(PathBuf, u32)> {
+    sorted_face(q, false)
+}
+
+fn sorted_face(q: &FaceQuery, bitmap: bool) -> Option<FaceFile> {
     use fontconfig_sys::constants::{
-        FC_CHARSET, FC_FAMILY, FC_WEIGHT, FC_WEIGHT_BOLD, FC_WEIGHT_REGULAR,
+        FC_CHARSET, FC_FAMILY, FC_LANG, FC_SLANT, FC_SLANT_ITALIC, FC_SLANT_ROMAN, FC_WEIGHT,
+        FC_WEIGHT_BOLD, FC_WEIGHT_REGULAR,
     };
     use fontconfig_sys::*;
     use std::ptr::null_mut;
-    #[cfg(test)]
-    FONTCONFIG_ASKS.set(FONTCONFIG_ASKS.get() + 1);
+    let (ch, bold) = (q.ch, q.bold);
     // SAFETY: every object made here is destroyed before the return; the
     // strings and charsets read from the sorted set's patterns are only
     // read while the set lives.
@@ -168,7 +199,23 @@ pub(crate) fn fontconfig_face_for(ch: char, bold: bool, bitmap: bool) -> Option<
         if pat.is_null() {
             return None;
         }
-        FcPatternAddString(pat, FC_FAMILY.as_ptr(), c"sans-serif".as_ptr().cast());
+        FcPatternAddString(pat, FC_FAMILY.as_ptr(), q.family.as_ptr().cast());
+        if let Some(italic) = q.italic {
+            let slant = if italic {
+                FC_SLANT_ITALIC
+            } else {
+                FC_SLANT_ROMAN
+            };
+            FcPatternAddInteger(pat, FC_SLANT.as_ptr(), slant);
+        }
+        if let Some(lang) = q.lang {
+            let langs = FcLangSetCreate();
+            if !langs.is_null() {
+                FcLangSetAdd(langs, lang.as_ptr().cast());
+                FcPatternAddLangSet(pat, FC_LANG.as_ptr(), langs);
+                FcLangSetDestroy(langs);
+            }
+        }
         let weight = if bold {
             FC_WEIGHT_BOLD
         } else {
@@ -450,6 +497,37 @@ mod tests {
     fn an_empty_sorted_set_names_no_face() {
         // SAFETY: no patterns to read.
         assert_eq!(unsafe { first_with(&[], '中', false) }, None);
+    }
+
+    #[test]
+    fn a_system_face_is_named_by_family_weight_slant_and_language() {
+        // Only CI's font environment (scripts/pin-env: DejaVu alone) fixes the faces there are.
+        if !std::env::var_os("REPRISE_TEST_STRICT").is_some_and(|v| v != "0") {
+            return;
+        }
+        let file = |family: &CStr, lang: Option<&CStr>, ch, bold, italic| {
+            let q = FaceQuery {
+                family,
+                lang,
+                ch,
+                bold,
+                italic,
+            };
+            system_face(&q).map(|(p, _)| p.file_name().unwrap().to_string_lossy().into_owned())
+        };
+        assert_eq!(
+            file(c"serif", None, 'a', true, Some(true)).as_deref(),
+            Some("DejaVuSerif-BoldItalic.ttf")
+        );
+        assert_eq!(
+            file(c"monospace", None, 'a', false, Some(false)).as_deref(),
+            Some("DejaVuSansMono.ttf")
+        );
+        assert_eq!(
+            file(c"sans-serif", Some(c"ja"), '\u{4E00}', false, None),
+            None,
+            "no face has Han"
+        );
     }
 
     #[test]
