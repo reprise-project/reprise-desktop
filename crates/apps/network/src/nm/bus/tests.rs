@@ -1,11 +1,12 @@
 use super::act::{
-    Asked, Write, act, hotspot_on, hotspot_settings, import_error, join_wifi, once_more, told,
+    Asked, Write, act, added, hotspot_on, hotspot_settings, import_error, import_of, join_wifi,
+    once_more, told,
 };
 use super::call::{Failure, auth_failure, clean};
 use super::follow::{Joining, Seen, Settle, Why, not_joined};
 use super::wifi::{
-    agent_held, key_mgmt_for, new_flags, new_uuid, profile_owner, psk_flags, rekey_mgmt, rekeyed,
-    wifi_settings, with_props,
+    agent_held, key_mgmt_for, new_flags, new_uuid, psk_flags, rekey_mgmt, rekeyed, wifi_settings,
+    with_props,
 };
 use super::*;
 use crate::rules::{AGENT_OWNED, NOT_REQUIRED, NOT_SAVED};
@@ -370,27 +371,6 @@ fn a_strength_update_patches_the_ap_and_keeps_the_list_in_order() {
         !patch_strength(&mut snap, "/ap/9", Some(1)),
         "an unknown access point wants a read"
     );
-}
-
-#[test]
-fn a_new_profile_is_the_users_own_unless_they_may_modify_system_ones() {
-    let login = || Some("alice".to_string());
-    let with = |r: &str| HashMap::from([(MODIFY_SYSTEM.to_string(), r.to_string())]);
-    assert_eq!(profile_owner(&with("yes"), login()), None);
-    assert_eq!(
-        profile_owner(&with("auth"), login()).as_deref(),
-        Some("alice")
-    );
-    assert_eq!(
-        profile_owner(&with("no"), login()).as_deref(),
-        Some("alice")
-    );
-    assert_eq!(
-        profile_owner(&HashMap::new(), login()).as_deref(),
-        Some("alice"),
-        "no answer from NetworkManager keeps the profile private"
-    );
-    assert_eq!(profile_owner(&with("auth"), None), None);
 }
 
 #[test]
@@ -1128,6 +1108,68 @@ fn a_rewritten_hotspot_keeps_its_uuid_and_drops_the_old_band() {
     );
     assert_eq!(m["connection"]["uuid"], Variant::from("u-1"));
     assert!(!m["802-11-wireless"].contains_key("band"));
+}
+
+#[test]
+fn an_import_owns_only_the_one_path_it_added() {
+    let set = |paths: &[&str]| {
+        paths
+            .iter()
+            .map(|p| p.to_string())
+            .collect::<std::collections::HashSet<_>>()
+    };
+    let before = set(&["/s/1"]);
+    let after = set(&["/s/1", "/s/2"]);
+    assert_eq!(added(&before, Some(&after)), Some("/s/2"));
+    assert_eq!(added(&before, Some(&before)), None, "nothing added");
+    let two = set(&["/s/1", "/s/2", "/s/3"]);
+    assert_eq!(
+        added(&before, Some(&two)),
+        None,
+        "another program added one meanwhile"
+    );
+    assert_eq!(
+        added(&before, None),
+        None,
+        "the list after the import failed"
+    );
+}
+
+#[test]
+fn only_a_shared_vpn_of_the_imported_plugin_is_the_imports() {
+    let profile = |kind: &str, service: &str, permissions: &[&str]| {
+        let permissions: Vec<String> = permissions.iter().map(|p| p.to_string()).collect();
+        HashMap::from([
+            (
+                "connection".to_string(),
+                props(vec![
+                    ("type", Variant::from(kind.to_string())),
+                    ("permissions", Variant::from(permissions)),
+                ]),
+            ),
+            (
+                "vpn".to_string(),
+                props(vec![("service-type", Variant::from(service.to_string()))]),
+            ),
+        ])
+    };
+    let openvpn = "org.freedesktop.NetworkManager.openvpn";
+    assert!(import_of(&profile("vpn", openvpn, &[]), "openvpn"));
+    assert!(
+        !import_of(&profile("vpn", openvpn, &["user:bob"]), "openvpn"),
+        "another user's profile"
+    );
+    assert!(
+        !import_of(
+            &profile("vpn", "org.freedesktop.NetworkManager.vpnc", &[]),
+            "openvpn"
+        ),
+        "another plugin's profile"
+    );
+    assert!(
+        !import_of(&profile("802-3-ethernet", openvpn, &[]), "openvpn"),
+        "a wired profile"
+    );
 }
 
 #[test]

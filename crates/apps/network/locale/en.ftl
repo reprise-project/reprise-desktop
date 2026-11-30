@@ -484,6 +484,10 @@ vpn-secret-unasked = This connection asks for its password or key, and Reprise c
 ## Failures reported by the NetworkManager side
 nm-no-active-connection = NetworkManager answered with no active connection.
 nm-no-login = The network was not saved: the login service names no user for this session, and a network joined here belongs to the user who joins it.
+nm-no-login-profile = The connection was not saved: the login service names no user for this session, and a connection made here belongs to the user who makes it.
+nm-import-not-own = The connection was not imported: it could not be made yours alone, and a connection imported here belongs to the user who imports it.
+nm-import-unknown = The connection was imported, but it could not be told apart from another connection added at the same time, so it was not made yours alone and every user of this computer may use it.
+nm-import-shared = { $name } was imported, but it could not be made yours alone, so every user of this computer may use it.
 nm-import-failed = The file could not be imported.
 nm-nmcli-failed = nmcli could not be started: { $why }
 nm-not-active = That connection is not active.
