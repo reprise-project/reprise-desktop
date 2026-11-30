@@ -96,6 +96,8 @@ mod page_shell;
 mod popups;
 #[path = "gallery/sheets.rs"]
 mod sheets;
+#[path = "gallery/stand_ins.rs"]
+mod stand_ins;
 #[path = "gallery/start.rs"]
 mod start;
 #[path = "gallery/taskbar.rs"]
@@ -275,6 +277,10 @@ fn write_scale(n: i32) {
     write_preview(
         || gallery_power::render(n.max(1)),
         &format!("reprisekit-gallery-power@{}.png", n.max(1)),
+    );
+    write_preview(
+        || stand_ins::render(n.max(1)),
+        &format!("reprisekit-gallery-stand-ins@{}.png", n.max(1)),
     );
     write_preview(
         || gallery_logon::render(n.max(1)),
@@ -800,6 +806,10 @@ fn write_pages(with_blue: bool, names: &[Option<&str>]) {
     write_preview(
         || gallery_power::render(1),
         "reprisekit-gallery-power@1.png",
+    );
+    write_preview(
+        || stand_ins::render(1),
+        "reprisekit-gallery-stand-ins@1.png",
     );
     write_preview(
         || gallery_logon::render(1),

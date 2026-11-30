@@ -212,7 +212,53 @@ icons! {
     TEXT_32 = "text-plain-32.png";
     /// The text document at 48x48.
     TEXT_48 = "text-plain-48.png";
+    /// A desk microphone: a grilled capsule in a yoke on a stem and a round foot, 32x32.
+    MICROPHONE = "microphone.png";
+    /// A closed folder: the olive back with its tab behind the yellow front, 16x16.
+    FOLDER_16 = "folder-16.png";
+    /// The closed folder at 24x24.
+    FOLDER_24 = "folder-24.png";
+    /// The closed folder at 32x32.
+    FOLDER_32 = "folder-32.png";
+    /// A waste bin: a lid with a handle over a tapered, ribbed body, 16x16.
+    TRASH_16 = "trash-16.png";
+    /// The waste bin at 32x32.
+    TRASH_32 = "trash-32.png";
+    /// A red disc with a white cross, 32x32.
+    ERROR = "error.png";
+    /// An amber triangle with a black exclamation mark, 32x32.
+    WARNING = "warning.png";
 }
+
+/// The drawing of `set` (one picture at several sizes, smallest first) for a slot `dpx` device px
+/// square, kept sharp: the drawing and whole multiple (up to [`MAX_CELLS`]) that fill the most of
+/// the slot, centred. A slot larger than every drawing and more than 5/4 of that fill takes a
+/// resample of the largest drawing instead.
+pub fn sized(set: &[&'static Icon], dpx: i32) -> Canvas {
+    let dpx = dpx.max(1);
+    let mut c = Canvas::new(dpx as u32, dpx as u32);
+    // Smallest first, so a tie goes to the larger drawing at fewer cells.
+    let best = (set.iter())
+        .map(|&i| (i, i.size().0 as i32))
+        .map(|(i, side)| (i, side, (dpx / side).min(MAX_CELLS)))
+        .filter(|&(_, _, cells)| cells > 0)
+        .max_by_key(|&(_, side, cells)| side * cells);
+    let largest = set[set.len() - 1];
+    match best {
+        Some((icon, side, cells))
+            if dpx <= largest.size().0 as i32 || dpx * 4 <= side * cells * 5 =>
+        {
+            let at = (dpx - side * cells) / 2;
+            icon.paint(&mut c, at, at, cells);
+            c
+        }
+        Some(_) => largest.canvas().resample_box(c.width, c.height),
+        None => set[0].canvas().resample_box(c.width, c.height),
+    }
+}
+
+/// The most device px one drawing pixel spans in [`sized`].
+const MAX_CELLS: i32 = 4;
 
 #[cfg(test)]
 mod tests {
@@ -316,6 +362,18 @@ mod tests {
             out.push((format!("text 16 at {s}"), TEXT_16.canvas_at(s)));
             out.push((format!("text 32 at {s}"), TEXT_32.canvas_at(s)));
             out.push((format!("text 48 at {s}"), TEXT_48.canvas_at(s)));
+            for icon in [
+                &MICROPHONE,
+                &FOLDER_16,
+                &FOLDER_24,
+                &FOLDER_32,
+                &TRASH_16,
+                &TRASH_32,
+                &ERROR,
+                &WARNING,
+            ] {
+                out.push((format!("{icon:?} at {s}"), icon.canvas_at(s)));
+            }
         }
         out
     }

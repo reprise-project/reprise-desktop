@@ -110,9 +110,25 @@ folder page 1 dd92d47d95d93ae8
 text 16 at 1 2130c6c73273d266
 text 32 at 1 feee9aed582eeadb
 text 48 at 1 32206de88efedfa0
+microphone.png at 1 4d2065cad0252af5
+folder-16.png at 1 1c57c71fcf5501eb
+folder-24.png at 1 045643fc7b76bf0b
+folder-32.png at 1 e1d00fcff86b379b
+trash-16.png at 1 a74ea2ce7e45240d
+trash-32.png at 1 b9d7e5506a464831
+error.png at 1 98cf954d4f599acc
+warning.png at 1 4ca8775500a5fdb8
 shortcut 2 8e458d4c16aecf04
 set 2 7b798bbe03297dd7
 folder page 2 1de17bd6848f8467
 text 16 at 2 37648b41e81b72e7
 text 32 at 2 60e4a9d3345adf27
 text 48 at 2 f7721bc59711a5c7
+microphone.png at 2 43c043a1b41bd3e7
+folder-16.png at 2 bf332e7568c15a97
+folder-24.png at 2 2d0f29ed3b36da37
+folder-32.png at 2 083e07ea1e96d197
+trash-16.png at 2 58851fb5de151a27
+trash-32.png at 2 6ad5a91e91716a57
+error.png at 2 65194868461e1fd7
+warning.png at 2 32e8741c44fc9a47

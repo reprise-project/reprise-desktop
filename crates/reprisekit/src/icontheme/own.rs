@@ -10,7 +10,7 @@
 
 use super::decode::{open_icon_file, read_icon_file};
 use crate::art::goarrow::{self, Arrow};
-use crate::art::icons::{Icon, TEXT_16, TEXT_32, TEXT_48};
+use crate::art::icons::{self, Icon, TEXT_16, TEXT_32, TEXT_48};
 use crate::art::programicon;
 use crate::raster::Canvas;
 use std::io::Read;
@@ -60,35 +60,11 @@ impl Own {
         })
     }
 
-    /// The drawing at `dpx` device px, kept sharp: the drawing and whole multiple (up to
-    /// [`MAX_CELLS`]) that fill the most of the slot, centred. A slot larger than every drawing
-    /// and more than 5/4 of that fill takes a resample of the largest drawing instead.
+    /// The drawing at `dpx` device px ([`icons::sized`]).
     pub(super) fn draw(&self, dpx: i32) -> Canvas {
-        let dpx = dpx.max(1);
-        let mut c = Canvas::new(dpx as u32, dpx as u32);
-        // Smallest first, so a tie goes to the larger drawing at fewer cells.
-        let best = (self.icons.iter())
-            .map(|&i| (i, i.size().0 as i32))
-            .map(|(i, side)| (i, side, (dpx / side).min(MAX_CELLS)))
-            .filter(|&(_, _, cells)| cells > 0)
-            .max_by_key(|&(_, side, cells)| side * cells);
-        let largest = self.icons[self.icons.len() - 1];
-        match best {
-            Some((icon, side, cells))
-                if dpx <= largest.size().0 as i32 || dpx * 4 <= side * cells * 5 =>
-            {
-                let at = (dpx - side * cells) / 2;
-                icon.paint(&mut c, at, at, cells);
-                c
-            }
-            Some(_) => largest.canvas().resample_box(c.width, c.height),
-            None => self.icons[0].canvas().resample_box(c.width, c.height),
-        }
+        icons::sized(self.icons, dpx)
     }
 }
-
-/// The most device px one drawing pixel spans.
-const MAX_CELLS: i32 = 4;
 
 pub(super) struct Sharp {
     /// The name, then other spellings a theme may carry the picture under.

@@ -16,5 +16,6 @@ pub mod powericon;
 pub mod printbadge;
 pub mod programicon;
 pub mod signalbars;
+pub mod standin;
 pub mod userpic;
 pub mod viewsicon;
