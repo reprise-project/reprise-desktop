@@ -1,6 +1,6 @@
 //! A Details list as a program's window uses it: the `ListView` and what the pointer and keys do to
-//! it (selection, scrollbars, their lit parts, the wheel, a column title, a divider drag), so each
-//! window keeps only what its rows mean.
+//! it (selection, scrollbars, their lit parts, the wheel, a column title, a divider drag, a title
+//! dragged to move its column), so each window keeps only what its rows mean.
 
 use crate::{BTN_LEFT, Ctx, KeyInput, PointerInput};
 use reprisekit::classic::widgets::{Axis, ScrollHit};
@@ -35,6 +35,9 @@ pub struct Released {
     pub redraw: bool,
     /// The column whose title the press and the release were both on: a click that sorts by it.
     pub column: Option<usize>,
+    /// A title dragged to another place ([`ListView::reorder`]): the column's old and new index.
+    /// The window moves its columns, as it owns what each one shows.
+    pub moved: Option<(usize, usize)>,
 }
 
 /// The character `k` types on a list for type-ahead, None for a key with Ctrl or Alt or any other.
@@ -124,7 +127,10 @@ impl<R: Rows + Default> List<R> {
                 Press::Background
             }
             _ if button != BTN_LEFT => moved(false),
-            listview::Hit::Header(n) => Press::Column(n),
+            listview::Hit::Header(n) => {
+                self.view.press_header(n, x);
+                Press::Column(n)
+            }
             listview::Hit::Divider(i) => {
                 let width = self.view.columns.get(i).map_or(0, |c| c.width);
                 self.resizing = Some((i, x, width));
@@ -148,6 +154,13 @@ impl<R: Rows + Default> List<R> {
                 .resize_column(i, u.within(u.len(width) + x - from));
             return self.view.columns.get(i).map(|c| c.width) != before;
         }
+        if self.view.moving.is_some() {
+            let lay = self.layout(r, ctx);
+            let drawn = self.view.drag_header(&lay, x);
+            if self.view.moving.is_some_and(|m| m.live) {
+                return drawn;
+            }
+        }
         let over = self.bar_at(x, y, r, ctx);
         let column = self.column_at(x, y, r, ctx);
         let held = self.view.header.holding();
@@ -161,29 +174,35 @@ impl<R: Rows + Default> List<R> {
         self.view.pointer(drag, &lay, r, false) == Some(listview::Took::Moved) || lit
     }
 
-    /// The left release: everything held lets go where it is.
+    /// The left release: everything held lets go where it is, and a title dragged away drops.
     pub fn release(&mut self, ctx: &Ctx) -> Released {
-        let held = self.view.header.holding();
+        let held = self.view.header.holding() || self.view.moving.is_some_and(|m| m.live);
         let column = self.view.header.release();
+        let moved = self.view.drop_header();
         let bars = self.let_go();
         Released {
             redraw: held || (bars && ctx.styled()),
             column,
+            moved,
         }
     }
 
     /// The release without its pointer, for a window that will not see it: the thumb, a divider
-    /// drag, the held column title and bar part let go where they are. True when a lit part did.
+    /// drag, the held column title and bar part let go where they are, and a moving title goes
+    /// back. True when a lit part did.
     pub fn let_go(&mut self) -> bool {
         self.view.thumb.release();
         self.resizing = None;
+        let moving = self.view.cancel_move();
         let column = self.view.header.holding();
         self.view.header.release();
-        self.view.bars.release_bar() || column
+        self.view.bars.release_bar() || column || moving
     }
 
+    /// The pointer left the window: lit parts go cold and a moving title goes back.
     pub fn leave(&mut self, ctx: &Ctx) -> bool {
-        (self.view.bars.leave() | self.view.header.leave()) && ctx.styled()
+        let moving = self.view.cancel_move();
+        ((self.view.bars.leave() | self.view.header.leave()) && ctx.styled()) || moving
     }
 
     /// A motion, left release or leave that the window's form sees too: the list follows it
@@ -200,6 +219,7 @@ impl<R: Rows + Default> List<R> {
         Released {
             redraw,
             column: None,
+            moved: None,
         }
     }
 
@@ -214,9 +234,13 @@ impl<R: Rows + Default> List<R> {
         self.view.hscroll(by, &lay)
     }
 
-    /// The arrows, Home, End and the page keys move the selection, and a character typed
-    /// without Ctrl or Alt jumps ([`ListView::jump`]); `None` for any other key.
+    /// Esc drops a title held to move where it was. The arrows, Home, End and the page keys move
+    /// the selection, and a character typed without Ctrl or Alt jumps ([`ListView::jump`]);
+    /// `None` for any other key.
     pub fn key(&mut self, k: &KeyInput, r: Rect, ctx: &Ctx) -> Option<bool> {
+        if k.sym == keysym::ESCAPE && self.view.cancel_move() {
+            return Some(true);
+        }
         let lay = self.layout(r, ctx);
         if let Some(c) = typed_char(k) {
             return Some(self.view.jump(c, &lay));
@@ -356,5 +380,63 @@ mod tests {
             "only the left button works the bar"
         );
         assert_eq!(l.view.top, end - lay.rows);
+    }
+
+    /// Name, Size and Type 60, 40 and 50 wide, moves on, laid out with their edges at 60, 100 and
+    /// 150 px.
+    fn movable() -> List {
+        let mut l: List = List::new(vec![
+            Column::new("Name", 60),
+            Column::new("Size", 40),
+            Column::new("Type", 50),
+        ]);
+        l.view.reorder = true;
+        l
+    }
+
+    /// Press Size's title, move to `to` and let go.
+    fn drag(l: &mut List, to: i32, r: Rect, ctx: &Ctx) -> Released {
+        let y = 5;
+        let at = ctx.theme.metrics.click(80, y, 0);
+        assert_eq!(l.press(at, BTN_LEFT, r, ctx), Press::Column(1));
+        l.motion(to, y, r, ctx);
+        let up = PointerInput::Release {
+            x: to,
+            y,
+            button: BTN_LEFT,
+            mods: Default::default(),
+        };
+        l.follow_pointer(&up, r, ctx)
+    }
+
+    #[test]
+    fn a_title_dragged_reports_its_move_and_a_short_one_its_click() {
+        let ctx = ctx();
+        let r = Rect::new(0, 0, 200, 100);
+        let mut l = movable();
+        let moved = drag(&mut l, 145, r, &ctx);
+        assert_eq!((moved.column, moved.moved), (None, Some((1, 2))));
+        assert!(moved.redraw);
+        let titles: Vec<&str> = l.view.columns.iter().map(|c| c.title.as_str()).collect();
+        assert_eq!(titles, ["Name", "Size", "Type"], "the window moves them");
+        let short = drag(&mut l, 82, r, &ctx);
+        assert_eq!((short.column, short.moved), (Some(1), None));
+    }
+
+    #[test]
+    fn esc_drops_a_dragged_title_where_it_was() {
+        let ctx = ctx();
+        let r = Rect::new(0, 0, 200, 100);
+        let mut l = movable();
+        l.press(ctx.theme.metrics.click(80, 5, 0), BTN_LEFT, r, &ctx);
+        assert!(l.motion(145, 5, r, &ctx), "the title follows");
+        let esc = KeyInput {
+            sym: keysym::ESCAPE,
+            utf8: None,
+            mods: Default::default(),
+            edit: None,
+        };
+        assert_eq!(l.key(&esc, r, &ctx), Some(true));
+        assert_eq!(l.release(&ctx).moved, None);
     }
 }
