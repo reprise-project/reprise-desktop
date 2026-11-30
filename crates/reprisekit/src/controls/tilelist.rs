@@ -29,6 +29,8 @@ const ICON_PX: i32 = 32;
 const TEXT_X: i32 = 9;
 const NAME_Y: i32 = 9;
 const CAPTION_Y: i32 = 28;
+/// A three-line tile's step from one line's top to the next.
+const LINE_STEP: i32 = 15;
 const TEXT_RIGHT: i32 = 8;
 const TAG_GAP: i32 = 8;
 
@@ -472,6 +474,8 @@ pub struct Tile<'a> {
     pub icon: Option<&'a Canvas>,
     pub title: &'a str,
     pub tag: &'a str,
+    /// A line between the title and the caption, when not empty; the row needs room for three.
+    pub detail: &'a str,
     pub caption: &'a str,
     pub greyed: bool,
 }
@@ -503,8 +507,9 @@ pub fn draw_ground(c: &mut Canvas, p: &Paint, r: Rect, selected: bool, greyed: b
     }
 }
 
-/// A tile in row `r`: its two lines sit where a 100% row puts them, grown by `u`; the icon draws
-/// at its own size, centred down the row, and the text starts past it.
+/// A tile in row `r`: its two lines sit where a 100% row puts them, grown by `u` and moved down by
+/// half of any height the row has past [`TILE_H`]; three lines (a `detail`) are centred down the
+/// row. The icon draws at its own size, centred down the row, and the text starts past it.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_tile(
     c: &mut Canvas,
@@ -517,7 +522,15 @@ pub fn draw_tile(
     u: TextUnits,
 ) {
     let cs = p.cs;
-    let (name_y, caption_y, line_h) = (u.len(NAME_Y), u.len(CAPTION_Y), u.len(LINE_H));
+    let line_h = u.len(LINE_H);
+    let (name_y, caption_y) = if tile.detail.is_empty() {
+        let extra = ((r.height - u.len(TILE_H)) / 2).max(0);
+        (u.len(NAME_Y) + extra, u.len(CAPTION_Y) + extra)
+    } else {
+        let step = u.len(LINE_STEP);
+        let top = (r.height - 2 * step - line_h) / 2;
+        (top, top + 2 * step)
+    };
     let ink = draw_ground(c, p, r, selected, tile.greyed);
     let mut tx = r.x + TEXT_X;
     if let Some(icon) = tile.icon {
@@ -558,6 +571,19 @@ pub fn draw_tile(
         Align::Left,
         px,
     );
+    if !tile.detail.is_empty() {
+        let detail = text.ellipsize(tile.detail, right - tx, false, px);
+        let dr = Rect::new(tx, r.y + (name_y + caption_y) / 2, right - tx, line_h);
+        text.draw(
+            c,
+            text.ink_box(dr, &detail, false, px, c.scale()),
+            &detail,
+            false,
+            ink,
+            Align::Left,
+            px,
+        );
+    }
     let caption = text.ellipsize(tile.caption, right - tx, false, px);
     let cr = Rect::new(tx, r.y + caption_y, right - tx, line_h);
     text.draw(
@@ -931,6 +957,7 @@ mod tests {
                 icon: Some(&icon),
                 title: "Mouse",
                 tag: "",
+                detail: "",
                 caption: "Connected",
                 greyed: false,
             };
@@ -980,6 +1007,7 @@ mod tests {
             icon: None,
             title: "Memory",
             tag: "(jy)|",
+            detail: "",
             caption: "2.0 GB/8.0 GB (25%) [Qj]|",
             greyed: false,
         };
@@ -1018,6 +1046,54 @@ mod tests {
         );
     }
 
+    /// A detail line puts three lines in a taller row, centred down it, one band of ink apiece.
+    #[test]
+    fn a_detail_line_sits_between_the_title_and_the_caption() {
+        crate::pins::fonts();
+        let text = TextRenderer::load(&FontConfig::default());
+        let theme = Theme::default();
+        let cs = &theme.colors;
+        let px = theme.fonts.size_px;
+        let mut got = Vec::new();
+        for s in [1, 2] {
+            let r = Rect::new(0, 0, 220, 58);
+            let mut c = Canvas::with_scale(220, 58, s);
+            let tile = Tile {
+                icon: None,
+                title: "Disk 0 (nvme0n1)",
+                tag: "",
+                detail: "Disk Model 2000",
+                caption: "7%",
+                greyed: false,
+            };
+            let p = crate::paint::classic_paint(cs, 1);
+            draw_tile(&mut c, &text, &p, r, &tile, false, px, TextUnits::ONE);
+            got.push((format!("detail @{s}"), crate::pins::hash(&c)));
+            if s != 1 {
+                continue;
+            }
+            let inked: Vec<bool> = (0..58)
+                .map(|y| (0..220).any(|x| c.get(x, y) != cs.window.argb()))
+                .collect();
+            let mut bands: Vec<(i32, i32)> = Vec::new();
+            for (y, on) in inked.iter().enumerate() {
+                let y = y as i32;
+                match bands.last_mut() {
+                    Some(last) if *on && last.1 == y - 1 => last.1 = y,
+                    _ if *on => bands.push((y, y)),
+                    _ => {}
+                }
+            }
+            assert_eq!(bands.len(), 3, "three lines of ink, {bands:?}");
+            let (top, bottom) = (bands[0].0, 57 - bands[2].1);
+            assert!(
+                (top - bottom).abs() <= 3,
+                "centred down the row, {top} above and {bottom} below"
+            );
+        }
+        crate::pins::check("controls/tilelist_detail", &got);
+    }
+
     #[test]
     fn draw_tile_ellipsizes_a_long_title() {
         let text = TextRenderer::load(&FontConfig::default());
@@ -1030,6 +1106,7 @@ mod tests {
             icon: None,
             title: "An extremely long device name that cannot fit",
             tag: "",
+            detail: "",
             caption: "Connected",
             greyed: false,
         };
@@ -1069,6 +1146,7 @@ mod tests {
                 icon: Some(&icon),
                 title: "Jo",
                 tag: "",
+                detail: "",
                 caption: "",
                 greyed: false,
             };
@@ -1111,6 +1189,7 @@ mod tests {
             icon: None,
             title: "Mouse",
             tag: "",
+            detail: "",
             caption: "",
             greyed: false,
         };
@@ -1150,6 +1229,7 @@ mod tests {
             icon: None,
             title: "Mouse",
             tag: "",
+            detail: "",
             caption: "Connected",
             greyed: false,
         };

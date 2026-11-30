@@ -221,6 +221,7 @@ fn text_size_panes(theme: &Theme, text: &TextRenderer) -> Canvas {
             icon: None,
             title,
             tag,
+            detail: "",
             caption,
             greyed: false,
         };

@@ -56,20 +56,34 @@ fn readings(k: f64) -> devices::Readings {
             read_total: 3 << 30,
             written_total: 5 << 30,
         }],
-        nets: vec![NetReading {
-            adapter: net::Adapter {
-                name: "enp4s0".into(),
-                kind: net::Kind::Ethernet,
+        nets: vec![
+            NetReading {
+                adapter: net::Adapter {
+                    name: "enp4s0".into(),
+                    kind: net::Kind::Ethernet,
+                    physical: true,
+                },
+                rate: Some(Rate {
+                    down: (2000.0 * k) as u64,
+                    up: 10,
+                }),
+                total: Counters {
+                    rx: 3_000_000,
+                    tx: 10_000,
+                },
+                up: true,
             },
-            rate: Some(Rate {
-                down: (2000.0 * k) as u64,
-                up: 10,
-            }),
-            total: Counters {
-                rx: 3_000_000,
-                tx: 10_000,
+            NetReading {
+                adapter: net::Adapter {
+                    name: "wlan0".into(),
+                    kind: net::Kind::WiFi,
+                    physical: true,
+                },
+                rate: None,
+                total: Counters::default(),
+                up: false,
             },
-        }],
+        ],
         gpus: vec![
             GpuReading {
                 card: card("card1", "amdgpu", "AMD/ATI Test GPU"),
@@ -141,19 +155,32 @@ fn pick(t: &mut TaskMgr, k: &Key) {
 #[test]
 fn the_device_list_holds_each_device_with_its_figure() {
     let rows = devices(&with_devices(1.0));
-    let got: Vec<(&str, &str)> = (rows.iter())
-        .map(|d| (d.title.as_str(), d.figure.as_str()))
+    let got: Vec<(&str, &str, &str, bool)> = (rows.iter())
+        .map(|d| {
+            (
+                d.title.as_str(),
+                d.detail.as_str(),
+                d.figure.as_str(),
+                d.greyed,
+            )
+        })
         .collect();
     assert_eq!(
         got,
         [
-            ("CPU", "25%  62 \u{b0}C"),
-            ("Memory", "2.0 GB/8.0 GB (25%)"),
-            ("Disk 0 (nvme0n1)", "50%"),
-            ("Ethernet (enp4s0)", "\u{2193} 2.0 KB/s \u{2191} 10 B/s"),
-            ("GPU 0", "40%  52 \u{b0}C"),
-            ("GPU 1", "No usage data"),
-            ("Sensors", "62 \u{b0}C"),
+            ("CPU", "Test CPU 9000", "25%  62 \u{b0}C", false),
+            ("Memory", "8.0 GB installed", "2.0 GB (25%)", false),
+            ("Disk 0 (nvme0n1)", "Disk Model", "50%", false),
+            (
+                "Ethernet (enp4s0)",
+                "Send: 10 B/s",
+                "Receive: 2.0 KB/s",
+                false
+            ),
+            ("Wi-Fi (wlan0)", "", "Unavailable", true),
+            ("GPU 0", "AMD/ATI Test GPU", "40%  52 \u{b0}C", false),
+            ("GPU 1", "Red Hat Virtio 1.0 GPU", "No usage data", false),
+            ("Sensors", "", "62 \u{b0}C", false),
         ]
     );
     let bare = devices(&Snapshot::default());
@@ -280,6 +307,14 @@ fn each_pane_fits_its_graphs_and_figures_inside_the_page_at_either_size() {
             rects.extend(&lay.figures);
             rects.extend(lay.note);
             rects.extend(lay.sensors);
+            for g in &rects[2..] {
+                assert!(
+                    g.y - 5 > lay.heading.bottom(),
+                    "{size:?} {pane:?}: a box's caption at {} clears the heading ending at {}",
+                    g.y - 5,
+                    lay.heading.bottom()
+                );
+            }
             for (i, a) in rects.iter().enumerate() {
                 let inside = inner.contains(a.x, a.y)
                     && a.right() <= inner.right()
@@ -304,6 +339,7 @@ fn the_panes_are_pinned_in_every_interface_at_1_and_2() {
         Key::Memory,
         Key::Disk("nvme0n1".into()),
         Key::Net("enp4s0".into()),
+        Key::Net("wlan0".into()),
         Key::Gpu("card1".into()),
         Key::Gpu("card2".into()),
         Key::Sensors,

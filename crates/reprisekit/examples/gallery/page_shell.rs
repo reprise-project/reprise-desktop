@@ -659,6 +659,7 @@ pub fn page_desk(
                 icon: None,
                 title,
                 tag,
+                detail: "",
                 caption,
                 greyed,
             };

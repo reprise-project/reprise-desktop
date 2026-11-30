@@ -596,6 +596,7 @@ impl AddWizard {
                     icon: Some(&icon),
                     title: &d.alias,
                     tag: "",
+                    detail: "",
                     caption: &d.kind.name(),
                     greyed: false,
                 };

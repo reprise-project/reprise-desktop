@@ -470,6 +470,7 @@ impl Users {
                     icon: self.pictures.get(i).and_then(Option::as_ref).or(face),
                     title: u.shown_name(),
                     tag: "",
+                    detail: "",
                     caption: &cap,
                     greyed: false,
                 };
