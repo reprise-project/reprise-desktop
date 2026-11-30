@@ -280,6 +280,10 @@ key-remember = &Remember this key
 ## Enterprise network login dialog
 eap-title = Enterprise Network Login
 eap-intro = The network '{ $ssid }' asks for an 802.1X login. Type the details your network administrator gave you, and then click Connect.
+eap-asked = { $secret ->
+        [key] The key password is asked for as it connects.
+       *[password] The password is asked for as it connects.
+    }
 eap-no-ca-warning = Not using a Certificate Authority (CA) certificate can result in connections to insecure, rogue Wi-Fi networks.
 eap-domain-needed = A domain is needed so this network's server can be told apart from any other server the CA has certified.
 eap-domain-partial = Enter the server's full domain, such as radius.example.org.

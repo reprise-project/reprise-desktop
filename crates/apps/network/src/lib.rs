@@ -178,6 +178,11 @@ struct NetApp {
     refused: HashSet<nm::Ssid>,
     key: Option<keydlg::KeyDialog>,
     eap: Option<keydlg::eap::EapDialog>,
+    /// This session's reprise-netagent answered as the login opened, so it asks for a secret
+    /// the profile leaves to an agent.
+    eap_agent: bool,
+    /// Stands in for the bus's answer to whether the agent runs ([`NetApp::netagent_runs`]).
+    netagent: Option<bool>,
     /// A saved network's Properties, over the chooser.
     props: Option<wifiprops::WifiProps>,
     status: Option<status::Status>,
@@ -275,6 +280,31 @@ impl NetApp {
     }
 
     /// Hand the chooser the networks whose key it asks for again.
+    /// Whether this session's reprise-netagent answers on the bus, so a secret a profile leaves
+    /// to an agent is asked for in its box.
+    fn netagent_runs(&self) -> bool {
+        self.netagent.unwrap_or_else(|| {
+            let session = reprisebus::netagent::session(repriseapp::compositor_pid().ok());
+            reprisebus::wait(reprisebus::netagent::running(&session))
+        })
+    }
+
+    /// The login secrets the saved profile of `ssid` on radio `device` leaves to the agent, when
+    /// the agent ran as the login opened ([`NetApp::eap_agent`]); none otherwise.
+    fn asked_by_agent(&self, device: &str, ssid: &nm::Ssid) -> nm::AgentLogin {
+        let radio = self.snapshot.devices.iter().find(|d| d.path == device);
+        let aps = radio
+            .and_then(|d| d.wifi.as_ref())
+            .map(|w| w.aps.as_slice());
+        let profile = (aps.unwrap_or_default().iter())
+            .find(|ap| &ap.ssid == ssid && !ap.profiles.is_empty())
+            .and_then(|ap| ap.profiles.first());
+        match profile {
+            Some(p) if self.eap_agent => p.agent_login,
+            _ => nm::AgentLogin::default(),
+        }
+    }
+
     fn sync_refused(&mut self) {
         if let Some(c) = &mut self.chooser {
             c.refused = self.refused.clone();
@@ -636,6 +666,16 @@ impl NetApp {
             if s.nm_running { "up" } else { "down" }
         );
         self.snapshot = s;
+        if let Some((device, ssid)) = self
+            .eap
+            .as_ref()
+            .map(|d| (d.device.clone(), d.ssid.clone()))
+        {
+            let agent = self.asked_by_agent(&device, &ssid);
+            if let Some(d) = self.eap.as_mut() {
+                d.set_asked(agent);
+            }
+        }
         let devices = &self.snapshot.devices;
         let joined = |ssid: &nm::Ssid| {
             (devices.iter().filter_map(|d| d.wifi.as_ref()))
@@ -1386,7 +1426,10 @@ impl NetApp {
                 security: nm::Security::Enterprise,
                 needs_key: true,
             } => {
-                self.eap = Some(keydlg::eap::EapDialog::new(&device, &ssid, &ap));
+                self.eap_agent = self.netagent_runs();
+                let agent = self.asked_by_agent(&device, &ssid);
+                let d = keydlg::eap::EapDialog::new(&device, &ssid, &ap);
+                self.eap = Some(d.asked_by_agent(agent));
                 Reply::redraw_all()
             }
             chooser::Outcome::Connect {
@@ -2423,6 +2466,62 @@ mod tests {
         let (text, win) = shown(&app).unwrap();
         assert_eq!(text, "The gateway is missing.");
         assert_eq!(app.parent(win), Some(repriseapp::MAIN));
+    }
+
+    #[test]
+    fn a_login_greys_the_password_only_while_the_agent_runs_and_keeps_it() {
+        let ctx = test_ctx(folder::CLIENT);
+        let mut snapshot = radios(&["/dev/1"]);
+        snapshot.devices[0].wifi = Some(nm::Wifi {
+            aps: vec![nm::AccessPoint {
+                path: "/ap/1".into(),
+                ssid: "Lab".into(),
+                security: nm::Security::Enterprise,
+                known: true,
+                profiles: vec![nm::SavedProfile {
+                    path: "/settings/4".into(),
+                    id: "Lab".into(),
+                    key_mgmt: "wpa-eap".into(),
+                    agent_login: nm::AgentLogin {
+                        password: true,
+                        key_password: false,
+                    },
+                    ..nm::SavedProfile::default()
+                }],
+                ..nm::AccessPoint::default()
+            }],
+            ..nm::Wifi::default()
+        });
+        let live =
+            |app: &NetApp, id| match &app.eap.as_ref().unwrap().form.item(id).unwrap().control {
+                reprisekit::controls::form::Control::Edit { enabled, .. } => *enabled,
+                other => panic!("{id} is {other:?}"),
+            };
+        for (runs, greyed) in [(true, true), (false, false)] {
+            let mut app = NetApp {
+                snapshot: snapshot.clone(),
+                netagent: Some(runs),
+                ..NetApp::default()
+            };
+            app.folder_outcome(folder::Outcome::ViewWireless("/dev/1".into()), &ctx);
+            app.chooser_outcome(needs_key("/ap/1", nm::Security::Enterprise));
+            assert_eq!(!live(&app, "password"), greyed, "the agent runs: {runs}");
+            assert!(live(&app, "user"));
+        }
+        let mut app = NetApp {
+            snapshot: snapshot.clone(),
+            netagent: Some(true),
+            ..NetApp::default()
+        };
+        app.folder_outcome(folder::Outcome::ViewWireless("/dev/1".into()), &ctx);
+        let mut kept = snapshot.clone();
+        kept.devices[0].wifi.as_mut().unwrap().aps[0].profiles[0].agent_login =
+            nm::AgentLogin::default();
+        app.snapshot_in(kept);
+        app.chooser_outcome(needs_key("/ap/1", nm::Security::Enterprise));
+        assert!(live(&app, "password"), "the profile keeps its password");
+        app.snapshot_in(snapshot);
+        assert!(!live(&app, "password"), "the agent took it over meanwhile");
     }
 
     #[test]

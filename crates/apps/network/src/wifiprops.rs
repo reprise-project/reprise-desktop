@@ -296,6 +296,7 @@ mod tests {
             key_mgmt: key_mgmt.into(),
             remembered: true,
             mine: true,
+            ..SavedProfile::default()
         }
     }
 

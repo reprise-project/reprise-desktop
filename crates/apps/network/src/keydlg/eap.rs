@@ -3,6 +3,9 @@
 //! Remember off greys and empties the password row: the secret agent asks for the password at
 //! each connect, so the first connect asks it there too. TLS keeps its key password row, empty
 //! for a key that has none; one typed with Remember off is asked at each connect the same way.
+//! A saved profile whose flags leave the method's secret to a running reprise-netagent greys its
+//! row too, and the intro says it is asked for as the network connects, as the profile keeps no
+//! value typed here.
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
@@ -14,7 +17,7 @@ use reprisekit::raster::Rect;
 use reprisekit::textedit::TextEdit;
 use reprisekit::{kit_tr, tr};
 
-use crate::nm::{CaSource, Eap, Enterprise, Inner, Psk, Ssid};
+use crate::nm::{AgentLogin, CaSource, Eap, Enterprise, Inner, Psk, Ssid};
 
 pub const CLIENT: (i32, i32) = (420, 500);
 
@@ -30,6 +33,8 @@ const PATH_W: i32 = FIELD_W - BUTTON_GAP - BROWSE_W;
 const LABEL_DY: i32 = 4;
 const PITCH: i32 = 28;
 
+/// The intro's room above the first row, for a long SSID or the note that the agent asks.
+const INTRO_LINES: i32 = 3;
 const METHOD_Y: i32 = 60;
 const ANON_Y: i32 = METHOD_Y + PITCH;
 const CA_Y: i32 = ANON_Y + PITCH;
@@ -72,16 +77,22 @@ pub struct EapDialog {
     /// The network is in no scan: its profile probes for it by name.
     pub hidden: bool,
     pub form: Form,
+    /// The secrets the saved profile leaves to the agent.
+    agent: AgentLogin,
 }
 
 impl EapDialog {
     pub fn new(device: &str, ssid: &Ssid, ap: &str) -> EapDialog {
-        let intro = intro_lines(&ssid.to_string());
+        let intro = intro_lines(&ssid.to_string(), None);
         let intro: Vec<&str> = intro.iter().map(String::as_str).collect();
         let methods: Vec<&str> = Eap::ALL.iter().map(|m| m.label()).collect();
         let label = |id, y, text: &str| Item::label_at(id, MARGIN, y + LABEL_DY, LABEL_W, text);
         let items = vec![
-            Item::lines_at("intro", MARGIN, MARGIN, TEXT_W, &intro),
+            Item::lines(
+                "intro",
+                Rect::new(MARGIN, MARGIN, TEXT_W, INTRO_LINES * LINE_H),
+                &intro,
+            ),
             label("method_l", METHOD_Y, &tr!("eap-method")),
             Item::combo(
                 "method",
@@ -143,9 +154,40 @@ impl EapDialog {
             ap: ap.into(),
             hidden: false,
             form: Form::new(items),
+            agent: AgentLogin::default(),
         };
         d.sync_method();
         d
+    }
+
+    /// The login for a saved profile that leaves `agent`'s secrets to the agent.
+    pub fn asked_by_agent(mut self, agent: AgentLogin) -> EapDialog {
+        self.set_asked(agent);
+        self
+    }
+
+    /// Takes the secrets the agent asks for now; a row that greys loses what was typed in it.
+    pub fn set_asked(&mut self, agent: AgentLogin) {
+        let greys = [
+            ("password", agent.password && !self.agent.password),
+            ("pkey_pw", agent.key_password && !self.agent.key_password),
+        ];
+        for (id, _) in greys.into_iter().filter(|(_, g)| *g) {
+            if let Some(Control::Edit { edit, .. }) = self.form.item_mut(id).map(|i| &mut i.control)
+            {
+                edit.wipe();
+            }
+        }
+        self.agent = agent;
+        self.sync();
+    }
+
+    /// Whether the agent asks for the chosen method's secret.
+    fn agent_asks(&self) -> bool {
+        match self.method() {
+            Eap::Tls => self.agent.key_password,
+            Eap::Peap | Eap::Ttls => self.agent.password,
+        }
     }
 
     pub fn window_title() -> String {
@@ -246,8 +288,9 @@ impl EapDialog {
         for id in ["anon_l", "anon", "inner_l", "inner"] {
             self.form.set_enabled(id, !tls);
         }
+        let asked = self.agent_asks();
         for id in ["password_l", "password"] {
-            self.form.set_enabled(id, !tls && remembered);
+            self.form.set_enabled(id, !tls && remembered && !asked);
         }
         for id in [
             "cert_l",
@@ -260,8 +303,10 @@ impl EapDialog {
             self.form.set_enabled(id, tls);
         }
         for id in ["pkey_pw_l", "pkey_pw"] {
-            self.form.set_enabled(id, tls);
+            self.form.set_enabled(id, tls && !asked);
         }
+        let intro = intro_lines(&self.ssid.to_string(), asked.then_some(tls));
+        self.form.set_lines("intro", &intro);
         for id in ["ca_l", "ca", "ca_browse"] {
             self.form.set_enabled(id, !no_ca && !system_ca);
         }
@@ -318,6 +363,11 @@ impl EapDialog {
             (ca, domain.into())
         };
         let remembered = self.remembered();
+        let asked = self.agent_asks();
+        let typed = |id| match asked {
+            true => Psk::new(""),
+            false => Psk::new(self.form.edit_text(id)),
+        };
         let mut e = Enterprise {
             eap,
             ca,
@@ -327,18 +377,18 @@ impl EapDialog {
         };
         match eap {
             Eap::Peap | Eap::Ttls => {
-                let password = self.form.edit_text("password");
-                if remembered && password.is_empty() {
+                let password = typed("password");
+                if remembered && !asked && password.is_empty() {
                     return None;
                 }
                 e.anonymous_identity = self.form.edit_text("anon").into();
                 e.inner = self.inner();
-                e.password = Psk::new(password);
+                e.password = password;
             }
             Eap::Tls => {
                 e.client_cert = Some(self.absolute("cert")?);
                 e.private_key = Some(self.absolute("pkey")?);
-                e.private_key_password = Psk::new(self.form.edit_text("pkey_pw"));
+                e.private_key_password = typed("pkey_pw");
             }
         }
         Some(e)
@@ -389,8 +439,15 @@ impl Drop for EapDialog {
     }
 }
 
-fn intro_lines(ssid: &str) -> Vec<String> {
-    reprisekit::text::wrap_chars(&tr!("eap-intro", ssid = ssid), TEXT_COLS)
+/// The intro, with a sentence saying the password (`Some(false)`) or the private key password
+/// (`Some(true)`) is asked for as the network connects.
+fn intro_lines(ssid: &str, asked_key: Option<bool>) -> Vec<String> {
+    let mut text = tr!("eap-intro", ssid = ssid);
+    if let Some(key) = asked_key {
+        let secret = if key { "key" } else { "password" };
+        text = format!("{text} {}", tr!("eap-asked", secret = secret));
+    }
+    reprisekit::text::wrap_chars(&text, TEXT_COLS)
 }
 
 fn field_r(y: i32, w: i32) -> Rect {
@@ -490,9 +547,15 @@ mod tests {
             pick(&mut d, "method", 1);
             let mut domain = dialog();
             tick(&mut domain, "system_ca");
+            let mut asked = dialog().asked_by_agent(AgentLogin {
+                password: false,
+                key_password: true,
+            });
+            pick(&mut asked, "method", 2);
             vec![
                 ("eap".into(), d.form.clone()),
                 ("eap-domain".into(), domain.form.clone()),
+                ("eap-asked".into(), asked.form.clone()),
             ]
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
@@ -708,6 +771,49 @@ mod tests {
     }
 
     #[test]
+    fn a_secret_the_agent_asks_for_greys_its_row_and_the_intro_says_so() {
+        let intro = |d: &EapDialog| match &d.form.item("intro").unwrap().control {
+            Control::Lines(lines) => lines.join(" "),
+            other => panic!("the intro is {other:?}"),
+        };
+        let password = AgentLogin {
+            password: true,
+            key_password: false,
+        };
+        let mut d = dialog().asked_by_agent(password);
+        assert!(!live(&d, "password") && !live(&d, "password_l"));
+        assert!(
+            intro(&d).ends_with("The password is asked for as it connects."),
+            "{}",
+            intro(&d)
+        );
+        tick_no_ca(&mut d);
+        type_into(&mut d, "user", "alice");
+        let Outcome::Connect(e) = d.event(form::Event::Default) else {
+            panic!("the login needs no password the agent asks for");
+        };
+        assert!(e.password.is_empty());
+        pick(&mut d, "method", 2);
+        assert!(live(&d, "pkey_pw"), "the profile keeps its key password");
+        assert!(
+            intro(&d).ends_with("and then click Connect."),
+            "{}",
+            intro(&d)
+        );
+        let mut tls = dialog().asked_by_agent(AgentLogin {
+            password: false,
+            key_password: true,
+        });
+        pick(&mut tls, "method", 2);
+        assert!(!live(&tls, "pkey_pw") && !live(&tls, "pkey_pw_l"));
+        assert!(
+            intro(&tls).ends_with("The key password is asked for as it connects."),
+            "{}",
+            intro(&tls)
+        );
+    }
+
+    #[test]
     fn browse_asks_for_its_own_field() {
         let mut d = dialog();
         assert_eq!(
@@ -762,7 +868,11 @@ mod tests {
             "remember",
             "connect",
         ];
-        assert!(r("method").y > r("intro").y + intro_lines(&"x".repeat(32)).len() as i32 * LINE_H);
+        for asked in [None, Some(false), Some(true)] {
+            let lines = intro_lines(&"x".repeat(32), asked).len() as i32;
+            assert!(lines <= INTRO_LINES, "{asked:?}: {lines} lines");
+        }
+        assert!(r("method").y > r("intro").y + INTRO_LINES * LINE_H);
         for w in rows.windows(2) {
             assert!(r(w[1]).y > r(w[0]).y, "{} sits below {}", w[1], w[0]);
         }
