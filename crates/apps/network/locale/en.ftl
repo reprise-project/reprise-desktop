@@ -272,6 +272,7 @@ key-security-sae = WPA3-SAE
 key-security-enterprise = Enterprise (802.1X)
 key-next = &Next >
 key-connect = &Connect
+key-remember = &Remember this key
 
 ## Enterprise network login dialog
 eap-title = Enterprise Network Login
@@ -291,6 +292,8 @@ eap-password = &Password:
 eap-cert = Us&er certificate:
 eap-pkey = Private &key:
 eap-pkey-password = Private key pass&word:
+eap-show = &Show characters
+eap-remember = &Remember this password
 eap-connect = &Connect
 eap-browse = Browse...
 
@@ -414,6 +417,7 @@ vpn-secret-unasked = This connection asks for its password or key, and Reprise c
 
 ## Failures reported by the NetworkManager side
 nm-no-active-connection = NetworkManager answered with no active connection.
+nm-no-login = The network was not saved: the login service names no user for this session, and a network joined here belongs to the user who joins it.
 nm-import-failed = The file could not be imported.
 nm-nmcli-failed = nmcli could not be started: { $why }
 nm-not-active = That connection is not active.

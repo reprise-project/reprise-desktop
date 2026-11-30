@@ -4,8 +4,8 @@ use super::call::{Failure, activate, call_auth, clean, opath, proxy};
 use super::follow::{Joining, follow};
 use super::snapshot::{get_all, object, saved};
 use super::wifi::{
-    agent_held, ap_key_mgmt, connection_for, connections_for, new_profile_owner, new_uuid, rekey,
-    uuid_of, wifi_settings, with_props,
+    agent_held, ap_key_mgmt, connection_for, connections_for, login_name, new_flags,
+    new_profile_owner, new_uuid, rekey, uuid_of, wifi_settings, with_props,
 };
 use super::*;
 use reprisekit::tr;
@@ -121,6 +121,7 @@ pub(super) async fn join_wifi(conn: &Connection, cmd: &Cmd) -> Result<(String, b
         ssid,
         key,
         hidden,
+        unsaved,
     } = cmd
     else {
         unreachable!("`command` joins only a Connect");
@@ -142,7 +143,7 @@ pub(super) async fn join_wifi(conn: &Connection, cmd: &Cmd) -> Result<(String, b
         }
         ConnectPlan::Rekey { conn_path, key } => {
             let offered = ap_key_mgmt(conn, ap).await;
-            let (uuid, held) = rekey(conn, &conn_path, key, offered).await?;
+            let (uuid, held) = rekey(conn, &conn_path, key, offered, *unsaved).await?;
             let asked = match key {
                 _ if !held => Asked::Nothing,
                 Key::Enterprise(_) => Asked::Password,
@@ -152,27 +153,36 @@ pub(super) async fn join_wifi(conn: &Connection, cmd: &Cmd) -> Result<(String, b
             Ok((activate(conn, &conn_path, device, ap).await?, held))
         }
         ConnectPlan::Add { key } => {
-            let owner = new_profile_owner(conn).await;
+            let Some(owner) = login_name(conn).await else {
+                log::warn!("logind has no name for this user; the network is not saved");
+                return Err(tr!("nm-no-login").into());
+            };
+            let secret = key.is_some_and(Key::has_secret);
+            let keyring = secret && !*unsaved && keyring_unlocked().await;
+            let flags = new_flags(*unsaved, keyring);
+            log::info!("a new profile's secret takes flags {flags}");
             let key_mgmt = ap_key_mgmt(conn, ap).await;
             let manager = proxy(conn, MANAGER_PATH, NAME).await?;
             let uuid = new_uuid()?;
-            expect(&uuid, Asked::Nothing).await?;
+            let asked = Asked::of_new(key, flags);
+            expect(&uuid, asked).await?;
             let asked_at = std::time::Instant::now();
             let added = call_auth::<_, (zbus::OwnedObjectPath, zbus::OwnedObjectPath)>(
                 &manager,
                 "AddAndActivateConnection",
                 &(
-                    wifi_settings(&uuid, ssid, key, key_mgmt, *hidden, owner.as_deref()),
+                    wifi_settings(&uuid, ssid, key, key_mgmt, *hidden, Some(&owner), flags),
                     opath(device)?,
                     opath(ap)?,
                 ),
             )
             .await?;
             if asked_at.elapsed() > EXPECT_AGAIN {
-                expect(&uuid, Asked::Nothing).await?;
+                expect(&uuid, asked).await?;
             }
+            let agents = secret && flags != 0;
             added
-                .map(|(_, active)| (active.as_str().to_string(), false))
+                .map(|(_, active)| (active.as_str().to_string(), agents))
                 .ok_or_else(|| tr!("nm-no-active-connection").into())
         }
     }
@@ -196,6 +206,31 @@ pub(super) enum Asked {
     },
     /// A VPN plugin's secret.
     Vpn,
+}
+
+impl Asked {
+    /// What a new profile for `key` whose secret takes `flags` ([`new_flags`]) leaves the agent to
+    /// ask: only a NOT_SAVED secret.
+    pub(super) fn of_new(key: Option<&Key>, flags: u32) -> Asked {
+        match key {
+            Some(k) if flags != crate::rules::NOT_SAVED || !k.has_secret() => Asked::Nothing,
+            None => Asked::Nothing,
+            Some(Key::Enterprise(_)) => Asked::Password,
+            Some(_) => Asked::Key,
+        }
+    }
+}
+
+/// Whether this session's Secret Service can keep a new profile's secret without a prompt
+/// ([`reprisebus::secrets::default_unlocked`]).
+async fn keyring_unlocked() -> bool {
+    match reprisebus::session() {
+        Ok(conn) => reprisebus::secrets::default_unlocked(&conn).await,
+        Err(e) => {
+            log::info!("no session bus for the keyring: {e}");
+            false
+        }
+    }
 }
 
 /// Tells this session's reprise-netagent the user is about to activate the connection `uuid`, so

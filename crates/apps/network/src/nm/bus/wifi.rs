@@ -1,12 +1,13 @@
 use super::call::{Failure, call_auth, clean, proxy, proxy_on};
 use super::snapshot::{get_all, saved};
 use super::*;
+use crate::rules::{AGENT_OWNED, NOT_REQUIRED, NOT_SAVED};
 use zbus::Variant;
 
 /// A fresh Wi-Fi profile `uuid` for `ssid`, secured by `key` when one was typed: `key_mgmt` for
-/// a passphrase, `wpa-eap` for an 802.1X login. A `hidden` network is probed for by name, as it
-/// beacons none. With an `owner` it is that login's own profile (`settings.modify.own`), else
-/// system-wide.
+/// a passphrase, `wpa-eap` for an 802.1X login, its secrets at `flags` ([`new_flags`]). A
+/// `hidden` network is probed for by name, as it beacons none. With an `owner` it is that
+/// login's own profile (`settings.modify.own`), else system-wide.
 pub(super) fn wifi_settings<'a>(
     uuid: &str,
     ssid: &Ssid,
@@ -14,6 +15,7 @@ pub(super) fn wifi_settings<'a>(
     key_mgmt: &'static str,
     hidden: bool,
     owner: Option<&str>,
+    flags: u32,
 ) -> HashMap<String, HashMap<String, Variant<'a>>> {
     let mut out: HashMap<String, HashMap<String, Variant<'a>>> = HashMap::new();
     let mut connection = HashMap::from([
@@ -37,7 +39,7 @@ pub(super) fn wifi_settings<'a>(
     }
     out.insert("802-11-wireless".into(), wireless);
     if let Some(key) = key {
-        secure(&mut out, key, key_mgmt, Held::default());
+        secure(&mut out, key, key_mgmt, Keep::New(flags));
     }
     out
 }
@@ -82,14 +84,45 @@ pub(super) fn agent_held(current: &HashMap<String, Props>, key: &Key) -> bool {
     Held::of(current).leaves(key)
 }
 
+/// The flags a new profile's secrets take: NOT_SAVED when `unsaved`, else AGENT_OWNED with an
+/// unlocked `keyring` and 0 (the root-only keyfile) without one (docs/security.md).
+pub(super) fn new_flags(unsaved: bool, keyring: bool) -> u32 {
+    match (unsaved, keyring) {
+        (true, _) => NOT_SAVED,
+        (false, true) => AGENT_OWNED,
+        (false, false) => 0,
+    }
+}
+
+/// How [`secure`] writes a key's secrets.
+#[derive(Clone, Copy)]
+enum Keep {
+    /// A saved profile's flags: a secret an agent holds goes in as its flags alone, any other
+    /// as the profile's own (flags 0). `unsaved` (Remember off) makes it NOT_SAVED with no value.
+    Saved { held: Held, unsaved: bool },
+    /// A new profile's flags ([`new_flags`]): the value goes in beside them unless NOT_SAVED.
+    New(u32),
+}
+
+impl Keep {
+    /// A secret's flags, and whether its value goes in. `held` reads a saved profile's flags
+    /// for it.
+    fn secret(self, held: impl Fn(Held) -> u32) -> (u32, bool) {
+        match self {
+            Keep::Saved { unsaved: true, .. } | Keep::New(NOT_SAVED) => (NOT_SAVED, false),
+            Keep::Saved { held: h, .. } => (held(h), held(h) == 0),
+            Keep::New(flags) => (flags, true),
+        }
+    }
+}
+
 /// Put `key` into `settings`' security groups: a passphrase under `key_mgmt`, or an 802.1X
-/// login as `wpa-eap` with its own `802-1x` group. A secret `held` by an agent goes in as its
-/// flags alone.
+/// login as `wpa-eap` with its own `802-1x` group, its secrets as `keep` says.
 fn secure<'a>(
     settings: &mut HashMap<String, HashMap<String, Variant<'a>>>,
     key: &'a Key,
     key_mgmt: &str,
-    held: Held,
+    keep: Keep,
 ) {
     let security = settings
         .entry("802-11-wireless-security".into())
@@ -102,26 +135,26 @@ fn secure<'a>(
                 key_mgmt
             };
             security.insert("key-mgmt".into(), Variant::from(key_mgmt.to_string()));
-            if held.psk == 0 {
+            let (flags, value) = keep.secret(|h| h.psk);
+            if value {
                 security.insert("psk".into(), Variant::from(&**psk));
             } else {
                 security.remove("psk");
             }
-            security.insert("psk-flags".into(), Variant::from(held.psk));
+            security.insert("psk-flags".into(), Variant::from(flags));
         }
         Key::Enterprise(e) => {
             security.insert("key-mgmt".into(), Variant::from("wpa-eap"));
             security.remove("psk");
             security.remove("psk-flags");
-            settings.insert("802-1x".into(), dot1x(e, held));
+            settings.insert("802-1x".into(), dot1x(e, keep));
         }
     }
 }
 
-/// The `802-1x` group for `e`. Secrets carry flags 0 so NetworkManager stores them in the
-/// profile, unless `held` keeps an agent's flags; an empty private-key password is marked not
-/// required (0x4), as an unencrypted key needs none.
-fn dot1x(e: &Enterprise, held: Held) -> HashMap<String, Variant<'_>> {
+/// The `802-1x` group for `e`, its secrets as `keep` says; an empty private-key password is
+/// marked not required whatever `keep` says, as an unencrypted key needs none.
+fn dot1x(e: &Enterprise, keep: Keep) -> HashMap<String, Variant<'_>> {
     let mut g = HashMap::from([
         (
             "eap".to_string(),
@@ -158,10 +191,11 @@ fn dot1x(e: &Enterprise, held: Held) -> HashMap<String, Variant<'_>> {
                 _ => "phase2-auth",
             };
             g.insert(phase2.into(), Variant::from(e.inner.label().to_lowercase()));
-            if held.password == 0 {
+            let (flags, value) = keep.secret(|h| h.password);
+            if value {
                 g.insert("password".into(), Variant::from(&*e.password));
             }
-            g.insert("password-flags".into(), Variant::from(held.password));
+            g.insert("password-flags".into(), Variant::from(flags));
         }
         Eap::Tls => {
             if let Some(cert) = &e.client_cert {
@@ -170,20 +204,18 @@ fn dot1x(e: &Enterprise, held: Held) -> HashMap<String, Variant<'_>> {
             if let Some(key) = &e.private_key {
                 g.insert("private-key".into(), Variant::from(cert_path(key)));
             }
-            if held.key_password != 0 {
-                g.insert(
-                    "private-key-password-flags".into(),
-                    Variant::from(held.key_password),
-                );
-            } else if e.private_key_password.is_empty() {
-                g.insert("private-key-password-flags".into(), Variant::from(4u32));
-            } else {
+            let held = matches!(keep, Keep::Saved { held, .. } if held.key_password != 0);
+            let (flags, value) = match e.private_key_password.is_empty() && !held {
+                true => (NOT_REQUIRED, false),
+                false => keep.secret(|h| h.key_password),
+            };
+            if value {
                 g.insert(
                     "private-key-password".into(),
                     Variant::from(&*e.private_key_password),
                 );
-                g.insert("private-key-password-flags".into(), Variant::from(0u32));
             }
+            g.insert("private-key-password-flags".into(), Variant::from(flags));
         }
     }
     g
@@ -255,7 +287,16 @@ pub(super) async fn new_profile_owner(conn: &Connection) -> Option<String> {
         log::debug!("GetPermissions: {e}");
         HashMap::new()
     });
-    let login = match proxy_on(
+    let owner = profile_owner(&perms, login_name(conn).await);
+    if owner.is_none() && !perms.get(MODIFY_SYSTEM).is_some_and(|r| r == "yes") {
+        log::warn!("logind has no name for this user; a new profile is system-wide");
+    }
+    owner
+}
+
+/// This user's login name, from logind.
+pub(super) async fn login_name(conn: &Connection) -> Option<String> {
+    match proxy_on(
         conn,
         LOGIND,
         "/org/freedesktop/login1/user/self",
@@ -265,11 +306,7 @@ pub(super) async fn new_profile_owner(conn: &Connection) -> Option<String> {
     {
         Ok(user) => user.get_property::<String>("Name").await.ok(),
         Err(_) => None,
-    };
-    if login.is_none() {
-        log::warn!("logind has no name for this user; a new profile is system-wide");
     }
-    profile_owner(&perms, login)
 }
 
 /// The saved profile a join of `ssid` on radio `device` activates ([`client_profile`]).
@@ -290,28 +327,27 @@ async fn radio_of(conn: &Connection, device: &str) -> Radio {
     Radio::of(&props.unwrap_or_default(), &wireless.unwrap_or_default())
 }
 
-/// Write a new key into a saved connection; its uuid, and whether the profile leaves the key to
-/// an agent. `GetSettings` omits secrets and `Update` replaces the whole profile, so the map sent
-/// back is everything else plus the key. A key the profile leaves to an agent is not written:
-/// saved it would land on disk; the agent asks for it as the profile activates. An 802.1X login
-/// still writes the rest of the login.
+/// Write a new key into a saved connection ([`rekeyed`]); its uuid, and whether the agent asks
+/// for the key: one an agent holds, or any secret under `unsaved` (Remember off).
 pub(super) async fn rekey(
     conn: &Connection,
     conn_path: &str,
     key: &Key,
     offered: &'static str,
+    unsaved: bool,
 ) -> Result<(String, bool), Failure> {
     let p = proxy(conn, conn_path, CONNECTION_IFACE).await?;
     let reply = p.call_method("GetSettings", &()).await.map_err(clean)?;
     let current: HashMap<String, Props> = reply.body().deserialize().map_err(clean)?;
     let uuid = uuid_of(&current);
     let held = agent_held(&current, key);
-    if held && !matches!(key, Key::Enterprise(_)) {
+    let unsaved = unsaved && (held || key.has_secret());
+    if held && !unsaved && !matches!(key, Key::Enterprise(_)) {
         return Ok((uuid, true));
     }
-    call_auth::<_, ()>(&p, "Update", &(rekeyed(current, key, offered),))
+    call_auth::<_, ()>(&p, "Update", &(rekeyed(current, key, offered, unsaved),))
         .await
-        .map(|_| (uuid, held))
+        .map(|_| (uuid, held || unsaved))
 }
 
 /// `connection.uuid` of a profile's settings.
@@ -349,7 +385,7 @@ pub(super) fn with_props<'a>(
     offered: &'static str,
 ) -> HashMap<String, HashMap<String, Variant<'a>>> {
     let mut settings = match key {
-        Some(key) => rekeyed(current, key, offered),
+        Some(key) => rekeyed(current, key, offered, false),
         None => crate::nm::owned_to_values(current),
     };
     settings
@@ -361,11 +397,13 @@ pub(super) fn with_props<'a>(
 
 /// `current` with `key` in place of its key. A passphrase keeps a PSK profile's own
 /// `key-mgmt`, else takes `offered`; an 802.1X login replaces the whole `802-1x` group. Secret
-/// flags that leave a secret to an agent stay, and that secret is left out.
+/// flags that leave a secret to an agent stay, and that secret is left out; `unsaved` makes it
+/// NOT_SAVED.
 pub(super) fn rekeyed<'a>(
     current: HashMap<String, Props>,
     key: &'a Key,
     offered: &'static str,
+    unsaved: bool,
 ) -> HashMap<String, HashMap<String, Variant<'a>>> {
     let key_mgmt = current
         .get("802-11-wireless-security")
@@ -383,6 +421,6 @@ pub(super) fn rekeyed<'a>(
             (group, entries)
         })
         .collect();
-    secure(&mut settings, key, &key_mgmt, held);
+    secure(&mut settings, key, &key_mgmt, Keep::Saved { held, unsaved });
     settings
 }

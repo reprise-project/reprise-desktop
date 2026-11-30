@@ -11,7 +11,7 @@ use reprisekit::{kit_tr, tr};
 use crate::nm::{Key, Psk, Security, Ssid};
 use crate::rules;
 
-pub const CLIENT: (i32, i32) = (380, 220);
+pub const CLIENT: (i32, i32) = (380, 240);
 
 const MARGIN: i32 = 12;
 const INTRO_Y: i32 = MARGIN;
@@ -25,13 +25,15 @@ const FIELD_W: i32 = CLIENT.0 - MARGIN - FIELD_X;
 const FIELD_H: i32 = 20;
 const ROW_Y: [i32; 2] = [112, 140];
 const LABEL_DY: i32 = 4;
+/// The Remember row's gap under the confirmation field.
+const REMEMBER_DY: i32 = 7;
 
 const BTN_Y: i32 = CLIENT.1 - MARGIN - BUTTON_H;
 const CANCEL_X: i32 = CLIENT.0 - MARGIN - BUTTON_W;
 const CONNECT_X: i32 = CANCEL_X - BUTTON_GAP - BUTTON_W;
 
 /// The hidden-network dialog: the name and security rows above the two key rows.
-pub const HIDDEN_CLIENT: (i32, i32) = (CLIENT.0, 204);
+pub const HIDDEN_CLIENT: (i32, i32) = (CLIENT.0, 224);
 const HIDDEN_ROW_Y: [i32; 4] = [48, 76, 104, 132];
 const HIDDEN_SECURITY_COUNT: usize = 4;
 
@@ -104,6 +106,7 @@ impl KeyDialog {
                 &tr!("key-confirm"),
             ),
             field("confirm", ROW_Y[1]),
+            remember(ROW_Y[1]),
             connect_button(false),
             Item::button_at(
                 "cancel",
@@ -163,6 +166,7 @@ impl KeyDialog {
             key,
             label("confirm_l", 3, &tr!("key-confirm")),
             confirm,
+            remember(HIDDEN_ROW_Y[3]),
             connect,
             Item::button_at(
                 "cancel",
@@ -209,6 +213,13 @@ impl KeyDialog {
 
     pub fn event(&mut self, ev: form::Event) -> Outcome {
         match ev {
+            form::Event::Changed("remember") => {
+                if !self.remembered() {
+                    self.wipe();
+                }
+                self.sync_button();
+                Outcome::Redraw
+            }
             form::Event::Changed(_) => {
                 self.sync_button();
                 Outcome::Redraw
@@ -240,8 +251,15 @@ impl KeyDialog {
         let key = self.field("key");
         match self.security() {
             Security::Open | Security::Enterprise => true,
+            _ if !self.remembered() => true,
             security => key == self.field("confirm") && key_ok(key, security),
         }
+    }
+
+    /// Whether Remember this key is checked; off, the join saves the key NOT_SAVED and the
+    /// secret agent asks for it at each connect, the first included.
+    pub fn remembered(&self) -> bool {
+        self.form.checked("remember") == Some(true)
     }
 
     pub fn sync_button(&mut self) {
@@ -249,9 +267,11 @@ impl KeyDialog {
         let focused = self.form.focus() == self.form.index_of("connect");
         let security = self.security();
         let keyed = !matches!(security, Security::Open | Security::Enterprise);
+        let remembered = self.remembered();
         for id in ["key_l", "key", "confirm_l", "confirm"] {
-            self.form.set_enabled(id, keyed);
+            self.form.set_enabled(id, keyed && remembered);
         }
+        self.form.set_enabled("remember", keyed);
         let word = if security == Security::Enterprise {
             tr!("key-next")
         } else {
@@ -311,6 +331,17 @@ fn field(id: &'static str, y: i32) -> Item {
             enabled: true,
         },
     )
+}
+
+/// Remember this key, checked, under the confirmation field at `confirm_y`.
+fn remember(confirm_y: i32) -> Item {
+    Item::check(
+        "remember",
+        FIELD_X,
+        confirm_y + FIELD_H + REMEMBER_DY,
+        &tr!("key-remember"),
+    )
+    .checked(true)
 }
 
 fn connect_button(enabled: bool) -> Item {
@@ -415,6 +446,35 @@ mod tests {
     }
 
     #[test]
+    fn remember_off_greys_and_empties_the_key_and_joins_without_one() {
+        let mut d = dialog();
+        assert!(d.remembered(), "Remember starts checked");
+        type_into(&mut d, "key", "hunter22");
+        d.form.set_check("remember", false);
+        d.event(form::Event::Changed("remember"));
+        assert!(!live(&d, "key") && !live(&d, "confirm"));
+        assert_eq!(d.field("key"), "", "the typed key is wiped");
+        assert!(enabled(&d, "connect"), "no key is needed now");
+        assert_eq!(
+            d.event(form::Event::Default),
+            Outcome::Connect(Some(Key::Psk(Psk::new(""))))
+        );
+        let mut open = KeyDialog::hidden("/dev/1");
+        assert!(
+            !matches!(
+                open.form.item("remember").unwrap().control,
+                Control::Check { enabled: true, .. }
+            ),
+            "an open network keeps no key"
+        );
+        pick_security(&mut open, 1);
+        assert!(matches!(
+            open.form.item("remember").unwrap().control,
+            Control::Check { enabled: true, .. }
+        ));
+    }
+
+    #[test]
     fn the_hidden_dialog_fits_its_text() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
             vec![("hidden".into(), KeyDialog::hidden("/dev/1").form.clone())]
@@ -479,7 +539,9 @@ mod tests {
     fn the_hidden_rows_stack_inside_the_client() {
         let d = KeyDialog::hidden("/dev/1");
         let r = |id: &str| rect(&d, id);
-        let rows = ["intro", "ssid", "security", "key", "confirm", "connect"];
+        let rows = [
+            "intro", "ssid", "security", "key", "confirm", "remember", "connect",
+        ];
         for w in rows.windows(2) {
             assert!(r(w[1]).y > r(w[0]).bottom(), "{} sits below {}", w[1], w[0]);
         }
@@ -573,10 +635,11 @@ mod tests {
             rect(&d, "key").y > rect(&d, "intro").bottom(),
             "the fields clear the paragraphs"
         );
+        assert!(rect(&d, "remember").y > rect(&d, "confirm").bottom());
         for id in ["connect", "cancel"] {
             let r = rect(&d, id);
             assert!(r.right() <= CLIENT.0 && r.bottom() <= CLIENT.1);
-            assert!(r.y > rect(&d, "confirm").bottom());
+            assert!(r.y > rect(&d, "remember").bottom());
         }
         assert_eq!(rect(&d, "cancel").right(), CLIENT.0 - MARGIN);
         assert!(rect(&d, "connect").right() < rect(&d, "cancel").x);
