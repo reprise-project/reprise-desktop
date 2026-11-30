@@ -139,7 +139,7 @@ The front certificate lives in `/var/lib/reprise-login-rdp/` (fingerprint shown 
 
 ### Remote Desktop password
 
-NLA requires a separate Remote Desktop password, set in User Accounts and stored as an unsalted MD4 NT hash in `/var/lib/reprise-login/remote-passwords` (`0600`, root). The daemon refuses one under 12 characters, one equal to your login password, one character repeated, and any of the 300 most common passwords of 12 or more characters (case ignored). The front gets these hashes to run NLA, so pick a long random password: 12 characters is the floor, and a guessable 12 does not hold against a cracked front.
+NLA requires a separate Remote Desktop password, set in User Accounts and stored as an unsalted MD4 NT hash in `/var/lib/reprise-login/remote-passwords` (`0600`, root). The daemon refuses one under 12 characters, one equal to your login password, one character repeated, and any of the 300 most common passwords of 12 or more characters (case ignored). The front gets these hashes to run NLA, so pick a long random password: 12 characters is the floor, and a guessable 12 does not hold against a cracked front. A password set under the earlier 8-character minimum keeps working, and User Accounts warns that it may be too short until you change it.
 
 - Setting or clearing via `account.sock` requires the caller's own UID and login password.
 - Locking a login password (`passwd -l`) does not disable the Remote Desktop password. Clear it or remove the user from `reprise-remote`. Expired accounts are blocked either way.

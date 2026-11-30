@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::net::SocketAddr;
 
-use repriselogin::account::nt_hash;
+use repriselogin::account::{MIN_REMOTE_PASSWORD, nt_hash};
 use repriselogin::front::{FrontEvent, FrontRequest, NlaUser, Secret};
 use repriselogin::greeter::{AuthKind, ErrorKind, GreeterRequest, Note};
 use repriselogin::machine::{MachineConfig, MachineRemote};
@@ -240,6 +240,7 @@ fn stored(user: &str, uid: u32, password: &str) -> StoredPassword {
         user: user.into(),
         uid,
         nt_hash: nt_hash(password),
+        min_len: MIN_REMOTE_PASSWORD,
     }
 }
 

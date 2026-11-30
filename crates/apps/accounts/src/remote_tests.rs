@@ -5,7 +5,9 @@ use std::time::Duration;
 use reprisebus::login;
 use reprisekit::controls::form::{self, Control, Form};
 use reprisekit::controls::remotepassword::{self, Action};
-use repriselogin::account::{AccountRefusal, AccountReply, AccountRequest, RemoteAccess};
+use repriselogin::account::{
+    AccountRefusal, AccountReply, AccountRequest, RemoteAccess, RemotePassword,
+};
 use repriselogin::frame::{read_msg, write_msg};
 use zeroize::Zeroizing;
 
@@ -128,7 +130,11 @@ fn status_is(has: bool) -> AccountReply {
 
 fn answering(has: bool, access: RemoteAccess) -> AccountReply {
     AccountReply::Status {
-        remote_password: has,
+        remote_password: if has {
+            RemotePassword::Set
+        } else {
+            RemotePassword::Unset
+        },
         access,
     }
 }
@@ -256,6 +262,25 @@ fn without_the_login_manager_the_password_page_has_no_section() {
     assert!(a.remote.found.is_some(), "read");
     assert!(page(&a).item(remotepassword::CREATE).is_none());
     assert!(page(&a).item(remotepassword::NOTE).is_none());
+}
+
+#[test]
+fn a_password_set_under_a_lower_minimum_warns_and_offers_change() {
+    let dir = tmp("rd-too-short");
+    let short = AccountReply::Status {
+        remote_password: RemotePassword::TooShort,
+        access: RemoteAccess::Allowed,
+    };
+    let (socket, _seen) = account_daemon(&dir, vec![short]);
+    let a = app_with(running(socket), true);
+    let note = page(&a)
+        .item(remotepassword::NOTE)
+        .map(|i| i.control.clone());
+    assert_eq!(
+        note,
+        Some(Control::Lines(vec![remotepassword::too_short()]))
+    );
+    assert!(lit(&a, remotepassword::CHANGE));
 }
 
 #[test]

@@ -1,4 +1,5 @@
-//! The Remote Desktop passwords as NT hashes, in a root-only file of `user uid HEX` lines.
+//! The Remote Desktop passwords as NT hashes, in a root-only file of `user uid HEX MIN` lines,
+//! MIN the minimum length in force when the password was set.
 
 use std::io;
 use std::path::Path;
@@ -9,6 +10,8 @@ use crate::atomic;
 use crate::daemon::StoredPassword;
 
 pub const STORE: &str = "/var/lib/reprise-login/remote-passwords";
+/// The minimum of a line that has no MIN, written before the store kept one.
+const UNRECORDED_MIN: usize = 8;
 
 /// The passwords in `path`; none when it is missing, an error when it can't be read. A
 /// malformed line is skipped and logged by its number only, as it may hold a typed password.
@@ -34,6 +37,10 @@ pub fn load(path: &Path) -> io::Result<Vec<StoredPassword>> {
 fn parse(line: &str) -> Option<StoredPassword> {
     let mut fields = line.split(' ');
     let (user, uid, hash) = (fields.next()?, fields.next()?, fields.next()?);
+    let min_len = match fields.next() {
+        None => UNRECORDED_MIN,
+        Some(min) => min.parse().ok()?,
+    };
     let hex = |b: u8| b.is_ascii_digit() || (b'A'..=b'F').contains(&b);
     if fields.next().is_some() || user.is_empty() || hash.len() != 32 || !hash.bytes().all(hex) {
         return None;
@@ -42,6 +49,7 @@ fn parse(line: &str) -> Option<StoredPassword> {
         user: user.into(),
         uid: uid.parse().ok()?,
         nt_hash: Zeroizing::new(hash.into()),
+        min_len,
     })
 }
 
@@ -50,13 +58,13 @@ pub fn save(path: &Path, all: &[StoredPassword]) -> io::Result<()> {
     // Sized for a 10-digit uid up front: a reallocation would free an unzeroed copy of the hashes.
     let len = all
         .iter()
-        .map(|p| p.user.len() + 2 + 10 + p.nt_hash.len() + 1)
+        .map(|p| p.user.len() + 2 + 10 + p.nt_hash.len() + 1 + 20 + 1)
         .sum();
     let mut text = Zeroizing::new(String::with_capacity(len));
     for p in all {
         text.push_str(&format!("{} {} ", p.user, p.uid));
         text.push_str(&p.nt_hash);
-        text.push('\n');
+        text.push_str(&format!(" {}\n", p.min_len));
     }
     atomic::replace(path, text.as_bytes(), 0o700, 0o600)
 }
@@ -94,7 +102,7 @@ mod tests {
     use std::fs::Permissions;
     use std::os::unix::fs::PermissionsExt;
 
-    use repriselogin::account::nt_hash;
+    use repriselogin::account::{MIN_REMOTE_PASSWORD, nt_hash};
 
     use super::*;
 
@@ -103,6 +111,7 @@ mod tests {
             user: user.into(),
             uid,
             nt_hash: nt_hash(password),
+            min_len: MIN_REMOTE_PASSWORD,
         }
     }
 
@@ -126,7 +135,7 @@ mod tests {
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
             format!(
-                "anna 1001 {}\nbert 1002 {}\n",
+                "anna 1001 {} 12\nbert 1002 {} 12\n",
                 *nt_hash("anna-remote"),
                 *nt_hash("b")
             )
@@ -150,15 +159,16 @@ mod tests {
         std::fs::write(
             &path,
             format!(
-                "anna 1001 {}\n\
+                "anna 1001 {} 12\n\
                  bert 1002\n\
                  carl x {}\n\
                  dora 1004 {lower}\n\
                  emil 1005 {short}\n\
                  fred 1006 {} extra\n\
                  \n\
-                 gina 1007 {}\n",
-                *hash, *hash, *hash, *hash
+                 gina 1007 {} 12\n\
+                 hans 1008 {} x\n",
+                *hash, *hash, *hash, *hash, *hash
             ),
         )
         .unwrap();
@@ -168,6 +178,20 @@ mod tests {
                 stored("anna", 1001, "password"),
                 stored("gina", 1007, "password")
             ]
+        );
+    }
+
+    #[test]
+    fn a_line_without_a_minimum_was_set_under_eight_characters() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("remote-passwords");
+        std::fs::write(&path, format!("anna 1001 {}\n", *nt_hash("password"))).unwrap();
+        assert_eq!(
+            load(&path).unwrap(),
+            vec![StoredPassword {
+                min_len: 8,
+                ..stored("anna", 1001, "password")
+            }]
         );
     }
 

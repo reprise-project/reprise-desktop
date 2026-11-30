@@ -1,4 +1,7 @@
-use repriselogin::account::{AccountRefusal, AccountReply, AccountRequest, RemoteAccess, nt_hash};
+use repriselogin::account::{
+    AccountRefusal, AccountReply, AccountRequest, MIN_REMOTE_PASSWORD, RemoteAccess,
+    RemotePassword, nt_hash,
+};
 use repriselogin::front::{FrontEvent, FrontRequest, NlaUser};
 use repriselogin::greeter::{AuthKind, ErrorKind};
 use zeroize::Zeroizing;
@@ -37,6 +40,7 @@ fn stored(user: &str, uid: u32, password: &str) -> StoredPassword {
         user: user.into(),
         uid,
         nt_hash: nt_hash(password),
+        min_len: MIN_REMOTE_PASSWORD,
     }
 }
 
@@ -140,7 +144,7 @@ fn setting_a_remote_password_checks_the_login_password_first() {
         answered(
             99,
             AccountReply::Status {
-                remote_password: false,
+                remote_password: RemotePassword::Unset,
                 access: RemoteAccess::Off,
             }
         )
@@ -180,7 +184,7 @@ fn setting_a_remote_password_checks_the_login_password_first() {
         answered(
             99,
             AccountReply::Status {
-                remote_password: true,
+                remote_password: RemotePassword::Set,
                 access: RemoteAccess::Off,
             }
         )
@@ -251,7 +255,7 @@ fn a_wrong_login_password_stores_nothing() {
         answered(
             99,
             AccountReply::Status {
-                remote_password: false,
+                remote_password: RemotePassword::Unset,
                 access: RemoteAccess::Off,
             }
         )
@@ -495,7 +499,7 @@ fn stores_go_one_at_a_time_and_each_builds_on_the_last() {
         answered(
             3,
             AccountReply::Status {
-                remote_password: true,
+                remote_password: RemotePassword::Set,
                 access: RemoteAccess::Off,
             }
         ),
@@ -535,10 +539,24 @@ fn a_status_counts_only_a_password_stored_under_the_account_name() {
         answered(
             99,
             AccountReply::Status {
-                remote_password: false,
+                remote_password: RemotePassword::Unset,
                 access: RemoteAccess::Off,
             }
         )
+    );
+}
+
+#[test]
+fn a_status_calls_a_password_set_under_a_lower_minimum_too_short() {
+    let mut run = run();
+    let old = StoredPassword {
+        min_len: 8,
+        ..stored("anna", ANNA, "eight888")
+    };
+    run.d.set_remote_passwords(vec![old]);
+    assert_eq!(
+        status(&mut run, ANNA),
+        status_of(RemotePassword::TooShort, RemoteAccess::Off)
     );
 }
 
@@ -552,7 +570,7 @@ fn remote_on() -> Run {
     run
 }
 
-fn status_of(remote_password: bool, access: RemoteAccess) -> Vec<Effect> {
+fn status_of(remote_password: RemotePassword, access: RemoteAccess) -> Vec<Effect> {
     answered(
         99,
         AccountReply::Status {
@@ -570,7 +588,7 @@ fn a_status_with_remote_logins_on_asks_the_group_first() {
     assert_eq!(status(&mut run, ANNA), looked_up(99, "anna"));
     assert_eq!(
         run.quiet(member(99, Some(ANNA), true)),
-        status_of(true, RemoteAccess::Allowed)
+        status_of(RemotePassword::Set, RemoteAccess::Allowed)
     );
 }
 
@@ -584,7 +602,7 @@ fn a_status_outside_the_group_names_the_group() {
         assert_eq!(status(&mut run, ANNA), looked_up(99, "anna"));
         assert_eq!(
             run.quiet(member(99, uid, member_)),
-            status_of(false, not_in()),
+            status_of(RemotePassword::Unset, not_in()),
             "{uid:?} {member_}"
         );
     }
@@ -606,7 +624,10 @@ fn a_status_whose_group_look_up_fails_is_refused_as_failed() {
 #[test]
 fn a_status_with_remote_logins_off_answers_without_a_look_up() {
     let mut run = run();
-    assert_eq!(status(&mut run, ANNA), status_of(false, RemoteAccess::Off));
+    assert_eq!(
+        status(&mut run, ANNA),
+        status_of(RemotePassword::Unset, RemoteAccess::Off)
+    );
 }
 
 #[test]
@@ -614,7 +635,7 @@ fn a_status_for_root_says_root_never_logs_on_remotely() {
     let mut run = remote_on();
     assert_eq!(
         run.account(99, "root", 0, AccountRequest::Status),
-        status_of(false, RemoteAccess::Root)
+        status_of(RemotePassword::Unset, RemoteAccess::Root)
     );
 }
 

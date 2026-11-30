@@ -48,6 +48,10 @@ fn states() -> Vec<Facts> {
         yours(false),
         yours(true),
         Facts {
+            manager: Manager::Running(Answer::TooShort),
+            ..yours(true)
+        },
+        Facts {
             access: Access::NotInGroup("reprise-remote".into()),
             ..yours(false)
         },

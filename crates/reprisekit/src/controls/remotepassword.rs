@@ -1,6 +1,7 @@
 //! The Remote Desktop password section of an account's Password page: whether you have one,
-//! the actions on it and, while one is greyed, why. [`section`] reads the [`Facts`], [`items`]
-//! lays a [`Section`] out in a group box, and [`action`] reads a press on it.
+//! the actions on it and a note saying why one is greyed or, when none is, that yours may be too
+//! short. [`section`] reads the [`Facts`], [`items`] lays a [`Section`] out in a group box, and
+//! [`action`] reads a press on it.
 
 use crate::classic::widgets::{BUTTON_H, LINE_H};
 use crate::controls::form::{Event, Item};
@@ -45,6 +46,9 @@ pub fn root() -> String {
 pub fn not_yours() -> String {
     tr!("remotepassword-not-yours")
 }
+pub fn too_short() -> String {
+    tr!("remotepassword-too-short")
+}
 
 /// Reprise's login manager, which keeps the Remote Desktop passwords.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,6 +66,8 @@ pub enum Answer {
     Silent,
     /// Whether you have one.
     Has(bool),
+    /// You have one, set under a lower minimum length than today's.
+    TooShort,
 }
 
 /// Whether you may set a Remote Desktop password, as the login manager answered.
@@ -151,15 +157,15 @@ pub fn section(f: &Facts) -> Option<Section> {
     let has = match answer {
         Answer::Silent => return shown(None, vec![(Action::Create, false)], Some(silent())),
         Answer::Has(has) => has,
+        Answer::TooShort => true,
     };
     let why = match &f.access {
         Access::Allowed => None,
         Access::Root => return shown(None, vec![(Action::Create, false)], Some(root())),
         Access::RemoteLoginsOff => Some(remote_off()),
-        Access::NotInGroup(group) => Some(format!(
-            "You can't set a Remote Desktop password because you aren't in the {} group. An \
-             administrator can add you.",
-            cut_short(group)
+        Access::NotInGroup(group) => Some(tr!(
+            "remotepassword-not-in-group",
+            group = cut_short(group).as_ref()
         )),
     };
     let set = why.is_none() && !f.busy;
@@ -174,7 +180,11 @@ pub fn section(f: &Facts) -> Option<Section> {
     } else {
         vec![(Action::Create, set)]
     };
-    shown(Some(status), actions, why)
+    let note = match why {
+        None if answer == Answer::TooShort => Some(too_short()),
+        why => why,
+    };
+    shown(Some(status), actions, note)
 }
 
 /// The longest group name `groupadd` takes; a longer one from a directory is cut to it, so the

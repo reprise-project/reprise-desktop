@@ -122,6 +122,29 @@ fn in_the_group_with_remote_logins_on_every_action_is_lit() {
 }
 
 #[test]
+fn a_password_set_under_a_lower_minimum_warns_and_asks_to_change_it() {
+    let short = facts(Manager::Running(Answer::TooShort));
+    assert_eq!(
+        shown(&short),
+        Section {
+            status: Some(has_one()),
+            actions: vec![(Action::Change, true), (Action::Remove, true)],
+            note: Some(too_short()),
+            note_greyed: false,
+        }
+    );
+    let off = Facts {
+        access: Access::RemoteLoginsOff,
+        ..short
+    };
+    assert_eq!(
+        shown(&off).note,
+        Some(remote_off()),
+        "while it can't be changed, the note says why"
+    );
+}
+
+#[test]
 fn with_remote_logins_off_create_and_change_grey_and_say_so() {
     for has in [false, true] {
         let f = Facts {
@@ -243,6 +266,7 @@ fn states() -> Vec<(&'static str, Facts)> {
     vec![
         ("none set", running(false)),
         ("set", running(true)),
+        ("set too short", facts(Manager::Running(Answer::TooShort))),
         (
             "outside the group",
             Facts {

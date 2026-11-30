@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 
 use log::Level;
 use repriselogin::account::{
-    AccountRefusal, AccountReply, AccountRequest, RemoteAccess, nt_hash, refusal,
+    AccountRefusal, AccountReply, AccountRequest, MIN_REMOTE_PASSWORD, RemoteAccess,
+    RemotePassword, nt_hash, refusal,
 };
 use repriselogin::greeter::{AuthKind, ErrorKind};
 use zeroize::Zeroizing;
@@ -144,8 +145,12 @@ impl Daemon {
     }
 
     fn status(&self, uid: u32, user: &str, access: RemoteAccess) -> AccountReply {
-        let remote_password =
-            (self.remote.passwords.iter()).any(|p| p.uid == uid && p.user == user);
+        let stored = (self.remote.passwords.iter()).find(|p| p.uid == uid && p.user == user);
+        let remote_password = match stored {
+            None => RemotePassword::Unset,
+            Some(p) if p.min_len < MIN_REMOTE_PASSWORD => RemotePassword::TooShort,
+            Some(_) => RemotePassword::Set,
+        };
         AccountReply::Status {
             remote_password,
             access,
@@ -350,6 +355,7 @@ impl Daemon {
             user: c.user.clone(),
             uid: c.uid,
             nt_hash,
+            min_len: MIN_REMOTE_PASSWORD,
         }));
         all
     }
