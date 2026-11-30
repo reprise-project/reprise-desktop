@@ -121,6 +121,33 @@ fn rows_join_the_loaded_services_and_the_files_not_loaded() {
 }
 
 #[test]
+fn the_autostart_generator_s_units_are_left_out_loaded_or_not() {
+    let generated = "/run/user/1000/systemd/generator.late";
+    let loaded = [
+        unit(
+            "app-reprise\\x2dsound@autostart.service",
+            "loaded",
+            "inactive",
+            "dead",
+        ),
+        unit("app-sync@1.service", "loaded", "active", "running"),
+    ];
+    let files = [
+        file(
+            &format!("{generated}/app-reprise\\x2dsound@autostart.service"),
+            "generated",
+        ),
+        file(
+            &format!("{generated}/app-syncthing@autostart.service"),
+            "generated",
+        ),
+    ];
+    let got = rows(Manager::User, &loaded, &files, |_| String::new());
+    let names: Vec<&str> = got.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["app-sync@1.service"]);
+}
+
+#[test]
 fn a_description_is_the_last_one_the_unit_section_sets() {
     let text = "# Description=commented\n[Unit]\nDescription = First\nDescription=Sync files\n\
                 After=network.target\n[Service]\nDescription=not the unit's\n";
@@ -267,7 +294,7 @@ fn the_filter_finds_text_in_the_shown_name_or_description_and_may_ask_for_failed
         startup: Startup::Manual,
     };
     let bt = s(
-        "app-reprise\\x2dbluetooth@autostart.service",
+        "app-reprise\\x2dbluetooth.service",
         "Bluetooth",
         Status::Running,
     );

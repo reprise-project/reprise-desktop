@@ -2257,7 +2257,7 @@ fn a_manager_change_reads_the_services_again_while_the_page_shows() {
 fn a_service_shows_its_unescaped_name_and_its_jobs_keep_the_real_one() {
     let mut ctx = ctx();
     let mut t = services_mgr(&mut ctx);
-    let real = "app-reprise\\x2dbluetooth@autostart.service";
+    let real = "app-reprise\\x2dbluetooth@1.service";
     let rows = vec![service(
         real,
         Manager::User,
@@ -2265,10 +2265,7 @@ fn a_service_shows_its_unescaped_name_and_its_jobs_keep_the_real_one() {
         services::Startup::Manual,
     )];
     list_services(&mut t, &mut ctx, rows, true);
-    assert_eq!(
-        t.svc.list.view.rows[0].cells[0],
-        "app-reprise-bluetooth@autostart"
-    );
+    assert_eq!(t.svc.list.view.rows[0].cells[0], "app-reprise-bluetooth@1");
     click_row(&mut t, &mut ctx, 0);
     t.form_event(form::Event::Pressed(pages::START), &mut ctx);
     assert_eq!(JOBS.take(), [job(Manager::User, real, Verb::Start)]);
@@ -2276,7 +2273,7 @@ fn a_service_shows_its_unescaped_name_and_its_jobs_keep_the_real_one() {
     assert_eq!(LOGS.take(), [(Manager::User, real.to_string())]);
     assert_eq!(
         t.svc.log.as_ref().unwrap().title(),
-        "app-reprise-bluetooth@autostart - Log"
+        "app-reprise-bluetooth@1 - Log"
     );
 }
 
