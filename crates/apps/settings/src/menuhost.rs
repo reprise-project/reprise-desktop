@@ -211,7 +211,7 @@ impl SettingsApp {
             self.quick.push(quickpage::Launcher {
                 file: file.clone(),
                 name: v.name.clone(),
-                icon: None,
+                icon: v.icon.clone(),
             });
             quickpage::store(&dir, &self.quick).map(|()| file)
         });

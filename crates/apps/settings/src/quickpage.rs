@@ -111,7 +111,7 @@ pub fn store(dir: &Path, list: &[Launcher]) -> std::io::Result<()> {
 
 /// Write a button for `item` into `dir` and return its file. A picked program's
 /// `.desktop` is copied under its own name (renamed if changed) so the taskbar
-/// matches its windows; a typed command becomes a launcher of its own.
+/// matches its windows; a typed command becomes a launcher of its own, wearing `item`'s icon.
 pub fn add(dir: &Path, item: &NewItem) -> std::io::Result<String> {
     std::fs::create_dir_all(dir)?;
     let copied = item.app.as_ref().and_then(|a| {
@@ -126,13 +126,17 @@ pub fn add(dir: &Path, item: &NewItem) -> std::io::Result<String> {
     let (file, text) = match copied {
         Some(c) => c,
         None => {
-            let text = apps::launcher_text(&item.name, None, apps::Launch::Exec(&item.command))
-                .ok_or_else(|| {
-                    std::io::Error::new(
-                        std::io::ErrorKind::InvalidInput,
-                        tr!("quickpage-the-command-holds-a-control-character"),
-                    )
-                })?;
+            let text = apps::launcher_text(
+                &item.name,
+                item.icon.as_deref(),
+                apps::Launch::Exec(&item.command),
+            )
+            .ok_or_else(|| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    tr!("quickpage-the-command-holds-a-control-character"),
+                )
+            })?;
             let name = format!("{}.desktop", ql::slug(&item.name));
             (ql::unique_name(dir, &name), text)
         }
@@ -253,7 +257,7 @@ mod tests {
     }
 
     #[test]
-    fn a_typed_command_becomes_a_launcher_named_after_it() {
+    fn a_typed_command_becomes_a_launcher_named_after_it_wearing_its_icon() {
         let dir = tmp("typed");
         let item = NewItem {
             name: "My Files".into(),
@@ -265,6 +269,14 @@ mod tests {
         assert_eq!(add(&dir, &item).unwrap(), "my-files (2).desktop");
         let text = std::fs::read_to_string(dir.join("my-files.desktop")).unwrap();
         assert!(text.contains("Name=My Files\n") && text.contains("Exec=nautilus --new-window\n"));
+        assert!(!text.contains("Icon="), "{text}");
+        let item = NewItem {
+            icon: Some("org.gnome.Nautilus".into()),
+            ..item
+        };
+        assert_eq!(add(&dir, &item).unwrap(), "my-files (3).desktop");
+        let text = std::fs::read_to_string(dir.join("my-files (3).desktop")).unwrap();
+        assert!(text.contains("Icon=org.gnome.Nautilus\n"), "{text}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
