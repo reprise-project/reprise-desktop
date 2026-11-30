@@ -188,6 +188,8 @@ struct NetApp {
     forms: Theme,
     /// The icon theme's "network-vpn" at the rows' art size; see `read_icons`.
     vpn_icon: Option<Canvas>,
+    /// The Forget box's icon, fetched with the rows' icons.
+    warn_icon: Option<Canvas>,
     /// The rows' icon edge and the scale the icons were fetched at; 0 before the first fetch.
     icons_at: (i32, i32),
     /// The rows changed: the next draw of the folder fits its last
@@ -449,17 +451,23 @@ impl NetApp {
         } else {
             "no"
         };
+        let secret = match row.security {
+            nm::Security::Enterprise => "password",
+            nm::Security::Open => "none",
+            nm::Security::Psk | nm::Security::Sae | nm::Security::Wep => "key",
+        };
         let text = tr!(
             "chooser-forget-ask",
             name = name.as_str(),
             profiles = row.profiles.len().max(1),
-            shared = shared
+            shared = shared,
+            secret = secret
         );
         let b = MsgBox::new(
             tr!("chooser-forget-title"),
             msgbox::Fields {
                 text,
-                icon: None,
+                icon: self.warn_icon.clone(),
                 buttons: vec![kit_tr!("yes"), kit_tr!("no")],
                 default: 1,
                 min_text_h: None,
@@ -1385,6 +1393,7 @@ impl NetApp {
             self.folder.wear_icons(|name, px| ctx.icons.get(name, px));
         }
         self.icons_at = at;
+        self.warn_icon = ctx.icons.get("dialog-warning", 32);
         self.folder.icon_px = at.0;
         self.vpn_icon = ctx.icons.get("network-vpn", folder::art_px(at.0));
         self.folder.refresh(&self.snapshot, self.vpn_icon.clone());
@@ -2156,6 +2165,7 @@ mod tests {
         let mut app = NetApp {
             nm: Some(nm),
             snapshot,
+            warn_icon: Some(Canvas::new(32, 32)),
             ..NetApp::default()
         };
         app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
@@ -2167,10 +2177,23 @@ mod tests {
             text,
             "Forget k6ap (k6-ask)? Its saved key and settings are deleted."
         );
+        let icon = app.notices.up().and_then(|(b, _)| b.fields.icon.as_ref());
+        assert!(icon.is_some(), "the Forget box wears the warning icon");
         assert_eq!(app.parent(win), Some(CHOOSER));
         app.event(win, enter(), &mut ctx);
         assert!(sent.try_recv().is_err(), "Enter answers No");
         let row = &mut app.chooser.as_mut().unwrap().rows[0];
+        row.security = nm::Security::Enterprise;
+        app.chooser_outcome(forget());
+        assert_eq!(
+            shown(&app).unwrap().0,
+            "Forget k6ap (k6-ask)? Its saved password and settings are deleted.",
+            "an 802.1X network signs in with a password"
+        );
+        let win = shown(&app).unwrap().1;
+        app.event(win, enter(), &mut ctx);
+        let row = &mut app.chooser.as_mut().unwrap().rows[0];
+        row.security = nm::Security::Psk;
         row.profiles[0].shared = true;
         row.profiles.push(nm::SavedProfile::default());
         app.chooser_outcome(forget());
