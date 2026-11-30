@@ -6,7 +6,8 @@
 //! association that fails on the secret: that timeout plus [`MARGIN`], at least [`REPEAT_WITHIN`];
 //! a SIM PIN's is [`PIN_WITHIN`], and a VPN's outlasts its connect timeout ([`vpn_window`]). A box
 //! cancelled or timed out leaves the mark, so the retry still skips the keyring; an activation
-//! that took the answer drops it.
+//! that took the answer drops it, and so does the repeat of a connection that may come up
+//! whatever the key (WireGuard, WEP).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};

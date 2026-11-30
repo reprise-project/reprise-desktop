@@ -2217,7 +2217,7 @@ fn wep_kept() -> Dict {
 }
 
 #[test]
-fn a_wep_reconnect_after_its_activation_still_repeats() {
+fn a_wep_reconnect_after_its_activation_boxes_once() {
     let mut attributes = HashMap::from([
         ("xdg:schema".to_owned(), keyring::SCHEMA.to_owned()),
         ("connection-uuid".to_owned(), "u-1".to_owned()),
@@ -2242,14 +2242,19 @@ fn a_wep_reconnect_after_its_activation_still_repeats() {
     );
     nm.set(ACTIVATED);
     std::thread::sleep(Duration::from_secs(1));
-    let _again = ask();
-    assert!(
-        matches!(
-            w.msgs.recv_timeout(Duration::from_secs(10)),
-            Ok(Msg::Get { .. })
-        ),
-        "the box asks again"
+    let again = ask();
+    let Ok(Msg::Get { ask: boxed, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+        panic!("the box asks again");
+    };
+    assert!(boxed.again, "the box says the key was not accepted");
+    done.try_send(Answer::UserCanceled).unwrap();
+    assert_eq!(reply(&again), error("UserCanceled"));
+    let secrets = reply(&ask()).expect("the keyring answers the connect after the cancel");
+    assert_eq!(
+        String::try_from(secrets[WIFI]["wep-key0"].clone()).unwrap(),
+        "abcde"
     );
+    assert!(w.msgs.try_recv().is_err(), "no box");
 }
 
 #[test]

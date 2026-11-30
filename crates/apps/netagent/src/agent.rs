@@ -1096,6 +1096,13 @@ impl Agent {
             .any(|(slot, c)| *c && self.answered.repeated(&uuid, slot, start));
         if repeated {
             log::info!("{uuid} {}: asked again, so refused", key.setting);
+            // With no activation to end it, the repeat boxes once: cancelled, the next connect
+            // reads the keyring, and an answer marks the slots again.
+            if any_key {
+                for (slot, _) in slots.iter().zip(&counts).filter(|(_, c)| **c) {
+                    self.answered.clear(&uuid, slot);
+                }
+            }
         }
         let kept_slots: Vec<Slot> = (slots.iter().zip(&kept))
             .filter(|(_, k)| **k)
