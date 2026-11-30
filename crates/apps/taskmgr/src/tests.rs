@@ -91,6 +91,7 @@ pub(crate) fn snapshot() -> Snapshot {
             total: 8 << 20,
             available: 6 << 20,
             cached: 1 << 20,
+            committed: 3 << 20,
             swap_total: 2 << 20,
             swap_free: 2 << 20,
         },

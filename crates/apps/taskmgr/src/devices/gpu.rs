@@ -109,6 +109,69 @@ pub fn amd_vram(dev: &Path) -> Option<(u64, u64)> {
     Some((n("mem_info_vram_used")?, n("mem_info_vram_total")?)).filter(|&(_, t)| t > 0)
 }
 
+/// What a card reports past its usage, each read where its driver gives it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Extra {
+    /// Core and memory clocks in MHz.
+    pub core_mhz: Option<u64>,
+    pub mem_mhz: Option<u64>,
+    pub watts: Option<f64>,
+    /// Shared (GTT) memory in use and in all, in bytes.
+    pub shared: Option<(u64, u64)>,
+    /// The video engine's busy share, 0 to 1.
+    pub video: Option<f64>,
+    /// The PCIe link's generation and lane count.
+    pub link: Option<(u8, u32)>,
+}
+
+/// The current level's clock in an amdgpu `pp_dpm_*` table: the line marked `*`, "1: 800Mhz *".
+pub fn dpm_current(s: &str) -> Option<u64> {
+    let l = s.lines().find(|l| l.trim_end().ends_with('*'))?;
+    let mhz = l.split_whitespace().nth(1)?;
+    mhz.trim_end_matches(|c: char| c.is_ascii_alphabetic())
+        .parse()
+        .ok()
+}
+
+/// The PCIe generation running at `speed`, as `current_link_speed` writes it: "16.0 GT/s PCIe".
+pub fn pcie_gen(speed: &str) -> Option<u8> {
+    let gts: f64 = speed.split_whitespace().next()?.parse().ok()?;
+    [2.5, 5.0, 8.0, 16.0, 32.0, 64.0]
+        .iter()
+        .position(|g| (gts - g).abs() < 0.1)
+        .map(|i| i as u8 + 1)
+}
+
+/// The link, clocks and AMD's shared memory of card `c` under `root`; power and the video
+/// engine come from the hwmon chip and NVML.
+pub fn extra(root: &Path, c: &Card) -> Extra {
+    let n = |p: PathBuf| read_trim(&p)?.parse::<u64>().ok();
+    let pci = pci_of(&c.dev).unwrap_or(&c.dev);
+    let link = read_trim(&pci.join("current_link_speed"))
+        .and_then(|s| pcie_gen(&s))
+        .zip(n(pci.join("current_link_width")).map(|w| w as u32))
+        .filter(|(_, w)| *w > 0);
+    let class = root.join("sys/class/drm").join(&c.card);
+    let mut e = Extra {
+        link,
+        ..Extra::default()
+    };
+    match c.driver.as_str() {
+        "amdgpu" => {
+            let dpm = |f: &str| dpm_current(&std::fs::read_to_string(c.dev.join(f)).ok()?);
+            e.core_mhz = dpm("pp_dpm_sclk");
+            e.mem_mhz = dpm("pp_dpm_mclk");
+            e.shared = n(c.dev.join("mem_info_gtt_used"))
+                .zip(n(c.dev.join("mem_info_gtt_total")))
+                .filter(|&(_, t)| t > 0);
+        }
+        "i915" => e.core_mhz = n(class.join("gt_act_freq_mhz")),
+        "xe" => e.core_mhz = n(c.dev.join("tile0/gt0/freq0/act_freq")),
+        _ => {}
+    }
+    e
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -187,5 +250,26 @@ mod tests {
         assert_eq!(amd_busy(&cards[0].dev), Some(0.37));
         assert_eq!(amd_vram(&cards[0].dev), Some((256 << 20, 512 << 20)));
         assert_eq!(amd_busy(&cards[1].dev), None);
+    }
+
+    #[test]
+    fn amd_reads_its_clocks_shared_memory_and_link() {
+        let root = tempfile::tempdir().unwrap();
+        let r = root.path();
+        let amd = card(r, 1, "0000:07:00.0", "amdgpu", Some(("0x1002", "0x1638")));
+        let w = |f: &str, v: &str| std::fs::write(amd.join(f), v).unwrap();
+        w("pp_dpm_sclk", "0: 800Mhz *\n1: 2600Mhz\n");
+        w("pp_dpm_mclk", "0: 400Mhz\n1: 2800Mhz *\n");
+        w("mem_info_gtt_used", "144703488\n");
+        w("mem_info_gtt_total", "13529202688\n");
+        w("current_link_speed", "16.0 GT/s PCIe\n");
+        w("current_link_width", "16\n");
+        let cards = scan(r, &mut Names::default());
+        let e = extra(r, &cards[0]);
+        assert_eq!((e.core_mhz, e.mem_mhz), (Some(800), Some(2800)));
+        assert_eq!(e.shared, Some((144_703_488, 13_529_202_688)));
+        assert_eq!(e.link, Some((4, 16)), "16 GT/s is the fourth generation");
+        assert_eq!(pcie_gen("2.5 GT/s PCIe"), Some(1));
+        assert_eq!(pcie_gen("Unknown"), None);
     }
 }

@@ -144,6 +144,8 @@ cpu-fallback = CPU
 
 ## Performance panes
 installed = { $size } installed
+# The memory installed and its type: "16.0 GB DDR5".
+installed-kind = { $size } { $kind }
 adapter-heading = { $kind } adapter { $name }
 scaled-title = { $title } (scale { $scale })
 gpu-note-asleep = The GPU is asleep; it is not read, so it stays asleep.
@@ -163,33 +165,87 @@ sensors-heading =
 figure-procs = Processes
 figure-threads = Threads
 figure-programs = Programs
+figure-uptime = Up time
+figure-cpu-speed = Speed
+figure-cpu-base = Base speed
+figure-sockets = Sockets
 figure-cores = Cores
+figure-logical = Logical CPUs
+figure-virt = Virtualization
+figure-guest = Virtual machine
 figure-cpu-temp = Temperature
 figure-cpu-fan = Fan
-figure-mem-total = Total
+figure-cpu-watts = Power
+figure-cpu-driver = Driver
+figure-cpu-governor = Governor
+figure-cpu-epp = Energy preference
+figure-l1 = L1 cache
+figure-l2 = L2 cache
+figure-l3 = L3 cache
+figure-mem-used = In use
 figure-mem-avail = Available
+figure-mem-committed = Committed
 figure-mem-cached = Cached
+figure-mem-total = Total
+figure-mem-speed = Speed
+figure-mem-slots = Slots used
+figure-mem-form = Form factor
+figure-mem-type = Type
 figure-swap-total = Total
 figure-swap-used = In use
-figure-swap-free = Free
+figure-swap-free = Available
 figure-disk-active = Active time
+figure-disk-response = Response time
 figure-disk-read = Read speed
 figure-disk-write = Write speed
 figure-disk-size = Capacity
+figure-disk-formatted = Formatted
+figure-disk-system = System disk
+figure-disk-type = Type
+figure-disk-temp = Temperature
+figure-disk-serial = Serial number
+figure-disk-wwn = WWN
 figure-disk-read-total = Read
 figure-disk-written = Written
 figure-net-down = Receive
 figure-net-up = Send
+figure-net-name = Interface
 figure-net-kind = Type
+figure-net-status = Status
+figure-net-speed = Link speed
+figure-net-mac = MAC address
+figure-net-v4 = IPv4 address
+figure-net-v6 = IPv6 address
 figure-net-rx = Received
 figure-net-tx = Sent
-figure-net-name = Adapter
 figure-gpu-busy = Usage
+figure-gpu-core = Core clock
+figure-gpu-mem-clock = Memory clock
+figure-gpu-watts = Power
+figure-gpu-video = Video engine
 figure-gpu-temp = Temperature
 figure-gpu-fan = Fan
-figure-vram-total = Total
-figure-vram-used = In use
-figure-vram-free = Free
+figure-vram-dedicated = Dedicated
+figure-vram-shared = Shared
+figure-gpu-driver = Driver
+figure-gpu-bus = Bus address
+figure-gpu-link = PCIe link
+
+## Figure values
+value-yes = Yes
+value-no = No
+# Memory in use beside memory in all, or slots holding a module beside slots in all.
+used-of-total = { $used } of { $total }
+disk-nvme = NVMe
+disk-ssd = SSD
+disk-hdd = HDD
+net-connected = Connected
+net-disconnected = Disconnected
+pcie-link = PCIe Gen { $generation } x{ $width }
+part-not-mounted = Not mounted
+# A partition's first line as a screen reader reads it: its device and file system.
+part-access-name = { $name } { $fs }
+part-access-usage = { $used } of { $total } in use ({ $share })
 
 ## Pane meters and graphs
 meter-cpu-meter = CPU Usage
@@ -209,14 +265,21 @@ graph-vram-history = Video Memory History
 ## Pane groups
 group-totals = Totals
 group-processor = Processor
-group-physical = Physical Memory (MB)
-group-swap = Swap (MB)
+group-cpu-power = Power and Policy
+group-cache = Cache
+group-physical = Physical Memory
+group-swap = Swap
+group-modules = Modules
 group-activity = Activity
 group-disk-totals = Since Startup
+group-disk-info = Disk
+group-partitions = Partitions
 group-throughput = Throughput
 group-net-totals = Since Connected
+group-net-adapter = Adapter
 group-gpu = GPU
-group-vram = Video Memory (MB)
+group-vram = Video Memory
+group-gpu-device = Device
 
 ## Services page
 col-svc-name = Name
