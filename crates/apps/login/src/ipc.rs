@@ -568,14 +568,18 @@ async fn read_greeter(
 
 /// Forwards a session's requests, each with seat0's active session as it is queued. One Hello
 /// and one Outputs wait at a time, a later one replacing its kind; a SwitchUser pauses reading
-/// until it is queued. An Outputs the login screen can't take is skipped as it is read; the one
-/// waiting is checked against what the monitors list as it is queued (`listed`). A skip is logged
-/// once per link.
+/// until it is queued. An Outputs goes at most once per [`OUTPUTS_SPACING`]; the one waiting also
+/// goes ahead of a SwitchUser while the session is seat0's active one, so the console's layout
+/// lands before the login screen shows, and at the link's end. A flood costs one mode check and
+/// one handling per spacing, besides those two. An Outputs the login screen can't take is
+/// skipped as it is read; the one waiting is checked against what the monitors list as it is
+/// queued (`listed`). A skip is logged once per link.
 async fn read_session(stream: UnixStream, id: String, serial: u64, s: Rc<Server>) {
     let mut frames = Frames::new(stream);
     let bad = Spell::default();
     let mut hello = None;
     let mut outputs = None;
+    let mut outputs_due = tokio::time::Instant::now();
     let mut skipped_outputs = false;
     let skip_outputs = |skipped: &mut bool| {
         if !std::mem::replace(skipped, true) {
@@ -588,21 +592,29 @@ async fn read_session(stream: UnixStream, id: String, serial: u64, s: Rc<Server>
         seat_active,
     };
     let why = loop {
+        let outputs_ready = outputs.is_some() && tokio::time::Instant::now() >= outputs_due;
         let next = tokio::select! {
-            permit = s.input.reserve(), if hello.is_some() || outputs.is_some() => {
+            permit = s.input.reserve(), if hello.is_some() || outputs_ready => {
                 let Ok(permit) = permit else { return };
                 let request = match hello.take() {
                     Some(h) => h,
-                    None => match listed(outputs.take().expect("a request waits"), s.modes).await {
-                        Some(o) => o,
-                        None => {
-                            skip_outputs(&mut skipped_outputs);
-                            continue;
+                    None => {
+                        outputs_due = tokio::time::Instant::now() + OUTPUTS_SPACING;
+                        let waiting = outputs.take().expect("a request waits");
+                        match listed(waiting, s.modes).await {
+                            Some(o) => o,
+                            None => {
+                                skip_outputs(&mut skipped_outputs);
+                                continue;
+                            }
                         }
-                    },
+                    }
                 };
                 let seat_active = (s.seat_active)().await;
                 permit.send(input(request, seat_active));
+                continue;
+            }
+            () = tokio::time::sleep_until(outputs_due), if outputs.is_some() && !outputs_ready => {
                 continue;
             }
             next = frames.next() => next,
@@ -636,11 +648,15 @@ async fn read_session(stream: UnixStream, id: String, serial: u64, s: Rc<Server>
             }
             SessionRequest::SwitchUser => {}
         }
-        let waiting_outputs = match outputs.take() {
-            Some(o) => listed(o, s.modes).await,
+        let seat_active = (s.seat_active)().await;
+        let console = seat_active.as_deref() == Some(id.as_str());
+        let waiting_outputs = match outputs.take_if(|_| console) {
+            Some(o) => {
+                outputs_due = tokio::time::Instant::now() + OUTPUTS_SPACING;
+                listed(o, s.modes).await
+            }
             None => None,
         };
-        let seat_active = (s.seat_active)().await;
         for waiting in [hello.take(), waiting_outputs].into_iter().flatten() {
             if s.input
                 .send(input(waiting, seat_active.clone()))
@@ -670,6 +686,10 @@ async fn read_session(stream: UnixStream, id: String, serial: u64, s: Rc<Server>
         gate.session_links.remove(&id);
     }
 }
+
+/// The least time between two Outputs a session link forwards; a later one waits, replaced by
+/// any newer one.
+const OUTPUTS_SPACING: Duration = Duration::from_secs(1);
 
 /// How long a session's Outputs waits for the monitors' mode lists before it is skipped.
 const LISTED_WAIT: Duration = Duration::from_secs(2);
@@ -822,7 +842,17 @@ mod tests {
         greeter_uid: u32,
         peer_session: &'static str,
     ) -> (Rc<RefCell<Gate>>, Receiver<Input>) {
-        let (gate, rx, _) = serve_with(dir, greeter_uid, move || {
+        serve_on_seat(dir, greeter_uid, peer_session, "3")
+    }
+
+    /// Like `serve_in`, with `seat_active` as seat0's active session.
+    fn serve_on_seat(
+        dir: &Path,
+        greeter_uid: u32,
+        peer_session: &'static str,
+        seat_active: &'static str,
+    ) -> (Rc<RefCell<Gate>>, Receiver<Input>) {
+        let (gate, rx, _) = serve_with(dir, greeter_uid, seat_active, move || {
             Box::pin(async move { Some(peer_session.into()) })
         });
         (gate, rx)
@@ -833,6 +863,7 @@ mod tests {
     fn serve_with(
         dir: &Path,
         greeter_uid: u32,
+        seat_active: &'static str,
         lookup: impl Fn() -> Pin<Box<dyn Future<Output = Option<String>>>> + 'static,
     ) -> (Rc<RefCell<Gate>>, Receiver<Input>, Rc<Cell<u32>>) {
         let (greeter, session) = bind(&paths(dir), ids().1).unwrap();
@@ -849,7 +880,7 @@ mod tests {
                 counted.set(counted.get() + 1);
                 lookup()
             }),
-            seat_active: Rc::new(|| Box::pin(async { Some("3".into()) })),
+            seat_active: Rc::new(move || Box::pin(async move { Some(seat_active.into()) })),
             modes: |_| vec![(1280, 1080), (1600, 1080), (1920, 1080)],
             input: tx,
         };
@@ -1021,7 +1052,7 @@ mod tests {
         local
             .run_until(async {
                 let dir = tempfile::tempdir().unwrap();
-                let (gate, _rx, lookups) = serve_with(dir.path(), ids().0 + 1, || {
+                let (gate, _rx, lookups) = serve_with(dir.path(), ids().0 + 1, "3", || {
                     Box::pin(async { Some("3".into()) })
                 });
                 gate.borrow_mut().sessions = HashMap::from([("3".into(), ids().0 + 1)]);
@@ -1045,7 +1076,12 @@ mod tests {
             .run_until(async {
                 let dir = tempfile::tempdir().unwrap();
                 let (_gate, _rx, lookups) =
-                    serve_with(dir.path(), ids().0, || Box::pin(std::future::pending()));
+                    serve_with(
+                        dir.path(),
+                        ids().0,
+                        "3",
+                        || Box::pin(std::future::pending()),
+                    );
                 let path = dir.path().join("session.sock");
                 let mut waiting = Vec::new();
                 for _ in 0..MAX_PENDING_PER_UID {
@@ -1280,10 +1316,9 @@ mod tests {
             .await;
     }
 
-    #[tokio::test]
-    async fn an_outputs_flood_queues_at_most_the_cap_and_ends_on_the_last_layout() {
+    fn dp1_at(width: u32) -> SessionRequest {
         use repriselogin::machine::{LoginMode, ShownOutput};
-        let layout = |width| SessionRequest::Outputs {
+        SessionRequest::Outputs {
             outputs: vec![ShownOutput {
                 name: "DP-1".into(),
                 mode: LoginMode {
@@ -1293,7 +1328,11 @@ mod tests {
                 },
                 quarters: 4,
             }],
-        };
+        }
+    }
+
+    #[tokio::test]
+    async fn an_outputs_flood_goes_once_per_spacing_and_ends_on_the_last_layout() {
         let local = tokio::task::LocalSet::new();
         local
             .run_until(async {
@@ -1302,8 +1341,9 @@ mod tests {
                 let mut c = UnixStream::connect(dir.path().join("session.sock"))
                     .await
                     .unwrap();
-                let layouts = [1280, 1600].map(|w| encode(&layout(w)).unwrap());
-                let last = encode(&layout(1920)).unwrap();
+                let layouts = [1280, 1600].map(|w| encode(&dp1_at(w)).unwrap());
+                let last = encode(&dp1_at(1920)).unwrap();
+                let start = std::time::Instant::now();
                 let flood = tokio::task::spawn_local(async move {
                     for i in 0..FLOOD {
                         c.write_all(&layouts[i % 2]).await.unwrap();
@@ -1313,21 +1353,101 @@ mod tests {
                 });
                 let c = tokio::time::timeout(Duration::from_secs(5), flood)
                     .await
-                    .expect("the reader keeps reading while the queue is full")
+                    .expect("the reader keeps reading while an Outputs waits")
                     .unwrap();
                 read_through(&c).await;
-                assert!(rx.len() <= QUEUE, "{} queued", rx.len());
                 let last = Input::Session {
                     id: "3".into(),
-                    request: layout(1920),
+                    request: dp1_at(1920),
                     seat_active: Some("3".into()),
                 };
                 let mut heard = vec![next(&mut rx).await];
                 while heard.last() != Some(&last) {
                     heard.push(next(&mut rx).await);
                 }
-                assert!(heard.len() <= QUEUE + 1, "{} heard", heard.len());
+                let spacings = start.elapsed().div_duration_f64(OUTPUTS_SPACING);
+                assert!(
+                    heard.len() as f64 <= spacings.floor() + 1.0,
+                    "{} forwarded in {spacings:.2} spacings",
+                    heard.len()
+                );
                 assert!(rx.try_recv().is_err(), "nothing follows the last layout");
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn a_switch_user_takes_the_waiting_outputs_along_before_its_spacing() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let dir = tempfile::tempdir().unwrap();
+                let (_gate, mut rx) = serve_in(dir.path(), ids().0, "3");
+                let mut c = UnixStream::connect(dir.path().join("session.sock"))
+                    .await
+                    .unwrap();
+                let input = |request| Input::Session {
+                    id: "3".into(),
+                    request,
+                    seat_active: Some("3".into()),
+                };
+                let start = std::time::Instant::now();
+                send(&mut c, &dp1_at(1280)).await;
+                assert_eq!(next(&mut rx).await, input(dp1_at(1280)));
+                send(&mut c, &dp1_at(1920)).await;
+                send(&mut c, &SessionRequest::SwitchUser).await;
+                assert_eq!(next(&mut rx).await, input(dp1_at(1920)));
+                assert_eq!(next(&mut rx).await, input(SessionRequest::SwitchUser));
+                assert!(start.elapsed() < OUTPUTS_SPACING, "{:?}", start.elapsed());
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn outputs_between_switch_users_off_the_console_keep_their_spacing() {
+        const PAIRS: usize = 50;
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let dir = tempfile::tempdir().unwrap();
+                let (_gate, mut rx) = serve_on_seat(dir.path(), ids().0, "3", "4");
+                let mut c = UnixStream::connect(dir.path().join("session.sock"))
+                    .await
+                    .unwrap();
+                let start = std::time::Instant::now();
+                for i in 0..PAIRS {
+                    send(&mut c, &dp1_at([1280, 1600][i % 2])).await;
+                    send(&mut c, &SessionRequest::SwitchUser).await;
+                }
+                send(&mut c, &dp1_at(1920)).await;
+                let last = Input::Session {
+                    id: "3".into(),
+                    request: dp1_at(1920),
+                    seat_active: Some("4".into()),
+                };
+                let mut heard = vec![next(&mut rx).await];
+                while heard.last() != Some(&last) {
+                    heard.push(next(&mut rx).await);
+                }
+                let switches = heard
+                    .iter()
+                    .filter(|i| {
+                        matches!(
+                            i,
+                            Input::Session {
+                                request: SessionRequest::SwitchUser,
+                                ..
+                            }
+                        )
+                    })
+                    .count();
+                let outputs = heard.len() - switches;
+                let spacings = start.elapsed().div_duration_f64(OUTPUTS_SPACING);
+                assert_eq!(switches, PAIRS);
+                assert!(
+                    outputs as f64 <= spacings.floor() + 1.0,
+                    "{outputs} forwarded in {spacings:.2} spacings"
+                );
             })
             .await;
     }
