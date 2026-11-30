@@ -147,9 +147,14 @@ fn sort_rows(rows: &mut [NetRow]) {
 }
 
 /// The network being dialled wins over the one NetworkManager still calls
-/// active: the device is on its way off that one.
+/// active: the device is on its way off that one. A connect started elsewhere
+/// (`nmcli`) dials the device's own access point.
 fn tag(row: &NetRow, state: nm::State, connecting: &Option<nm::Ssid>) -> String {
-    if state == nm::State::Connecting && connecting.as_ref() == Some(&row.ssid) {
+    let dialled = match connecting {
+        Some(ssid) => *ssid == row.ssid,
+        None => row.active,
+    };
+    if state == nm::State::Connecting && dialled {
         return tr!("chooser-connecting");
     }
     if row.active {
@@ -1096,6 +1101,13 @@ mod tests {
         c.connecting = Some("Neighbour".into());
         c.refresh(&failed);
         assert_eq!(c.connecting, None);
+    }
+
+    #[test]
+    fn a_network_another_program_dials_reads_connecting() {
+        let rows = rows_for(&wifi(), nm::State::Connecting, &None);
+        let home = rows.iter().find(|r| r.ssid == "Home".into()).unwrap();
+        assert_eq!(home.tag, "Connecting");
     }
 
     #[test]
