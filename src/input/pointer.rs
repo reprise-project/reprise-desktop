@@ -167,9 +167,20 @@ impl State {
     pub fn scene_hit(&self, pos: Point<f64, Logical>) -> Hit {
         #[cfg(test)]
         SCENE_HITS.set(SCENE_HITS.get() + 1);
-        let Some(h) = self.scene.node_at(self.scene.root(), pos) else {
+        let Some(mut h) = self.scene.node_at(self.scene.root(), pos) else {
             return Hit::Desktop { index: None };
         };
+        if let Some(SceneOwner::Window(w)) = self.scene.find_data(h.node).map(|(_, o)| *o)
+            && self.is_sheet(w)
+        {
+            // The peek's target and its menus draw above every sheet, so they take the point first.
+            let target =
+                (self.peek.hoisted().iter().rev()).find_map(|&n| self.scene.node_at(n, pos));
+            match target {
+                Some(t) => h = t,
+                None => return Hit::Nothing,
+            }
+        }
         let window = match self.scene.find_data(h.node).map(|(_, owner)| *owner) {
             Some(SceneOwner::Window(w)) => Some(w),
             Some(SceneOwner::Desktop) => {

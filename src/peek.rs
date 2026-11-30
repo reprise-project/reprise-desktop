@@ -7,7 +7,8 @@
 //! Leaving puts back the enabled states the peek found.
 //!
 //! The target draws above every other window while the peek runs (`hoist`,
-//! render only); focus and stacking keep the real order. A minimized target is
+//! render only); focus and stacking keep the real order. A sheet swallows the
+//! pointer, and the target takes it first wherever it draws (`scene_hit`). A minimized target is
 //! shown in place for the peek and goes again when it moves or ends. The Alt+Tab
 //! switcher arms a peek with [`arm`] (which checks `[switcher] peek`) and ends
 //! it with [`leave`]. The `peek-desktop` bind starts a desktop peek at once
@@ -81,6 +82,11 @@ struct Undo {
 impl Peek {
     pub fn active(&self) -> bool {
         self.running.is_some()
+    }
+
+    /// The trees drawn above every window, bottom first: the target and what goes with it.
+    pub fn hoisted(&self) -> &[NodeId] {
+        &self.hoisted
     }
 
     /// The running peek turned `w`'s content off.
@@ -723,5 +729,142 @@ mod tests {
         p.hide(w(2), true, alone);
         assert_eq!(p.forgot(w(1)).restore, vec![(w(2), true)]);
         assert!(!p.active());
+    }
+
+    /// Under Glass: a 300x200 window `below` at (100, 100) and `above` at (250, 150), overlapping
+    /// it.
+    fn stacked_sheets() -> (
+        crate::harness::Harness,
+        crate::harness::TestClient,
+        WindowId,
+        WindowId,
+    ) {
+        let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
+        let mut h = crate::harness::Harness::with_config(config);
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let below = h.map_toplevel(&mut c, "below.app", 300, 200).id;
+        let above = h.map_toplevel(&mut c, "above.app", 300, 200).id;
+        h.state.move_to(below, 100, 100);
+        h.state.move_to(above, 250, 150);
+        h.dispatch();
+        h.run_for(700);
+        h.state.finish_window_anims();
+        (h, c, below, above)
+    }
+
+    /// A point 40 px in from `w`'s top left corner.
+    fn near_start(h: &crate::harness::Harness, w: WindowId) -> (f64, f64) {
+        let r = h.state.win(w).unwrap().frame_rect();
+        (f64::from(r.x + 40), f64::from(r.y + 40))
+    }
+
+    /// A point 40 px in from `w`'s bottom right corner.
+    fn near_end(h: &crate::harness::Harness, w: WindowId) -> (f64, f64) {
+        let r = h.state.win(w).unwrap().frame_rect();
+        (
+            f64::from(r.x + r.width - 40),
+            f64::from(r.y + r.height - 40),
+        )
+    }
+
+    fn window_at(h: &crate::harness::Harness, (x, y): (f64, f64)) -> Option<WindowId> {
+        match h.state.scene_hit((x, y).into()) {
+            crate::input::Hit::Surface { window, .. } => window,
+            crate::input::Hit::Frame { window, .. } => Some(window),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn a_sheet_swallows_the_point_and_the_desktop_around_it_stays_live() {
+        let (mut h, _c, below, above) = stacked_sheets();
+        key_down(&mut h.state);
+        assert!(h.state.is_sheet(below) && h.state.is_sheet(above));
+        for p in [
+            near_start(&h, below),
+            near_start(&h, above),
+            near_end(&h, above),
+        ] {
+            assert_eq!(
+                h.state.scene_hit(p.into()),
+                crate::input::Hit::Nothing,
+                "{p:?}"
+            );
+        }
+        assert!(
+            matches!(
+                h.state.scene_hit((700.0, 500.0).into()),
+                crate::input::Hit::Desktop { .. }
+            ),
+            "the desktop beside the sheets takes the point"
+        );
+        let r = h.state.win(above).unwrap().frame_rect();
+        let corner = (f64::from(r.x + r.width - 1), f64::from(r.y + r.height - 1));
+        assert!(
+            matches!(
+                h.state.scene_hit(corner.into()),
+                crate::input::Hit::Desktop { .. }
+            ),
+            "a sheet's clear corner passes the point to the desktop"
+        );
+        key_up(&mut h.state);
+        assert_eq!(
+            window_at(&h, near_start(&h, above)),
+            Some(above),
+            "the peek is over"
+        );
+    }
+
+    #[test]
+    fn the_peeked_window_takes_the_point_over_the_sheets_above_it() {
+        let (mut h, _c, below, above) = stacked_sheets();
+        arm(&mut h.state, PeekTarget::Window(below));
+        h.run_for(700);
+        assert_eq!(h.state.peek.running, Some(PeekTarget::Window(below)));
+        assert!(h.state.is_sheet(above));
+        assert_eq!(
+            window_at(&h, near_end(&h, below)),
+            Some(below),
+            "under `above`"
+        );
+        assert_eq!(window_at(&h, near_start(&h, below)), Some(below));
+        assert_eq!(
+            h.state.scene_hit(near_end(&h, above).into()),
+            crate::input::Hit::Nothing,
+            "the sheet beside the peeked window"
+        );
+    }
+
+    /// A menu of the peeked window (an override-redirect child) draws above every sheet with it,
+    /// so it takes the point where a sheet lies above it in stacking order.
+    #[test]
+    fn the_peeked_windows_menu_takes_the_point_over_a_sheet_above_it() {
+        let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
+        let mut h = crate::harness::Harness::with_config(config);
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let below = h.map_toplevel(&mut c, "below.app", 300, 200);
+        let menu = (h.map_dialog(&mut c, "below.app", Some(below), "menu", (80, 60))).id;
+        let above = h.map_toplevel(&mut c, "above.app", 300, 200).id;
+        h.state.move_to(below.id, 100, 100);
+        h.state.move_to(above, 250, 150);
+        h.state.move_to(menu, 450, 250);
+        if let Some(w) = h.state.win_mut(menu) {
+            w.override_redirect = true;
+        }
+        h.dispatch();
+        h.run_for(700);
+        h.state.finish_window_anims();
+        let on_menu = near_start(&h, menu);
+        assert_eq!(
+            window_at(&h, on_menu),
+            Some(above),
+            "the menu is under `above`"
+        );
+        arm(&mut h.state, PeekTarget::Window(below.id));
+        h.run_for(700);
+        assert!(h.state.is_sheet(above) && !h.state.is_sheet(menu));
+        assert_eq!(window_at(&h, on_menu), Some(menu));
     }
 }

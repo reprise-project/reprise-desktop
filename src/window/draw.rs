@@ -145,7 +145,7 @@ impl State {
     }
 
     /// Draw `w` as a sheet over its whole rect: edges in the four strips, plain glass stretched in
-    /// between; the pointer passes through.
+    /// between. The sheet takes the pointer (`scene_hit` swallows it) except at its clear corners.
     fn draw_sheet(&mut self, w: WindowId) {
         self.thumbs_frame(w);
         let Some(scale) = self.win(w).map(|x| x.frame_scale.max(1)) else {
@@ -181,7 +181,14 @@ impl State {
             reprisekit::look::draw_sheet(&mut c, &theme, whole((r.x * scale, r.y * scale)));
             upload_scaled(&mut self.scene, sb, &c, scale);
             self.scene.set_position(sb, r.x, r.y);
-            self.scene.set_input(sb, Input::Passthrough);
+            let look = self.config.theme.look.clone();
+            self.scene.set_input(
+                sb,
+                Input::Test(Box::new(move |p| {
+                    let (x, y) = (p.x.floor() as i32 + r.x, p.y.floor() as i32 + r.y);
+                    reprisekit::look::sheet_takes(&look, (fw, fh), x, y)
+                })),
+            );
             self.scene.set_enabled(sb, true);
         }
         let inside = Rect::new(e, e, fw - 2 * e, fh - 2 * e);

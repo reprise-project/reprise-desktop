@@ -63,6 +63,15 @@ pub fn draw_sheet(canvas: &mut Canvas, theme: &Theme, r: Rect) {
     }
 }
 
+/// Whether point (`x`, `y`) of a `size` sheet (logical, from its top left) takes the pointer:
+/// the clear pixels of its rounded corners pass through. False in a look without a sheet.
+pub fn sheet_takes(look: &Look, size: (i32, i32), x: i32, y: i32) -> bool {
+    use crate::style::{Part, State};
+    let r = Rect::new(0, 0, size.0, size.1);
+    look.style()
+        .is_some_and(|s| s.opaque_at(Part::WindowSheet, State::Inactive, r, 1, x, y))
+}
+
 /// The frame's plain glass where it runs down under a client's top
 /// ([`FrameGeometry::glass_top`]), focused or not, as one premultiplied pixel; None in a look
 /// whose frame never does.
@@ -674,6 +683,26 @@ mod tests {
             p.atlas.get(f.x + 8, f.y + 8),
             "the middle is the unfocused sheet's plain glass"
         );
+    }
+
+    #[test]
+    fn a_sheet_takes_the_pointer_but_its_clear_corners_pass_it() {
+        let glass = theme_for(Interface::Glass).look;
+        let size = (100, 80);
+        for (x, y) in [(50, 40), (8, 0), (0, 40), (99, 40), (50, 79)] {
+            assert!(
+                sheet_takes(&glass, size, x, y),
+                "({x}, {y}) is on the sheet"
+            );
+        }
+        for (x, y) in [(0, 0), (99, 0), (0, 79), (99, 79)] {
+            assert!(
+                !sheet_takes(&glass, size, x, y),
+                "corner ({x}, {y}) is clear"
+            );
+        }
+        let classic = theme_for(Interface::Classic).look;
+        assert!(!sheet_takes(&classic, size, 50, 40), "no sheet in Classic");
     }
 
     #[test]
