@@ -74,6 +74,7 @@ pub mod notifysheet;
 pub mod openwith;
 pub mod osd;
 pub mod overview;
+pub mod pagecolumn;
 pub mod pagelist;
 pub mod pagesetup;
 pub mod palette;
