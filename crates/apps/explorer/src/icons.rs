@@ -7,7 +7,7 @@ use reprisekit::raster::Canvas;
 use std::path::{Path, PathBuf};
 
 /// A chrome icon: the first of `names`, alternatives for one icon, the theme carries in
-/// [`IconCache::rank`]'s order, else the magenta placeholder; a blank stand-in noted in `waits`
+/// [`IconCache::rank`]'s order, else Reprise's own picture for them; a blank stand-in noted in `waits`
 /// while a name decodes off the loop. Only the window's own buttons and links go through this; a
 /// file's icon falls back down its MIME chain instead.
 pub fn chrome_icon_unread(
@@ -17,28 +17,20 @@ pub fn chrome_icon_unread(
     px: i32,
 ) -> Option<Canvas> {
     let names = icons.rank(names);
-    first_or_placeholder(waits, icons, &names, px)
+    first_or_own(waits, icons, &names, px)
 }
 
-/// The first of `names` the theme carries, in list order, else the magenta placeholder.
-fn first_or_placeholder(
+/// The first of `names` the theme carries, in list order, else Reprise's own picture for them.
+fn first_or_own(
     waits: &mut IconWaits,
     icons: &mut IconCache,
     names: &[&str],
     px: i32,
 ) -> Option<Canvas> {
-    (waits.first(icons, names, px)).or_else(|| placeholder(names, px, icons.scale()))
-}
-
-fn placeholder(names: &[&str], px: i32, scale: i32) -> Option<Canvas> {
-    log::debug!("icon theme has none of {names:?} at {px} px: placeholder");
-    let s = scale.max(1);
-    let device = (px * s) as u32;
-    Some(
-        reprisekit::classic::widgets::placeholder(px, px)
-            .resample_box(device, device)
-            .at_scale(s),
-    )
+    (waits.first(icons, names, px)).or_else(|| {
+        log::debug!("icon theme has none of {names:?} at {px} px: Reprise's own");
+        Some(reprisekit::art::standin::draw(names, px, icons.scale()))
+    })
 }
 
 /// The icon of the name `pick` picks by what the theme has: a blank stand-in noted in `waits`
@@ -69,7 +61,7 @@ pub fn picked_icon(
 /// Where an [`IconSlot`] finds its icon.
 #[derive(Debug)]
 pub enum Pick {
-    /// The first of these names the theme carries, in list order, else the magenta placeholder:
+    /// The first of these names the theme carries, in list order, else Reprise's own picture:
     /// a box's names differ in meaning, or lead with the file's own icon.
     Chrome(Vec<String>),
     /// The icon a file of `mime` at `path` wears, or the folder's.
@@ -122,7 +114,7 @@ impl IconSlot {
         self.icon = match &self.pick {
             Pick::Chrome(names) => {
                 let names: Vec<&str> = names.iter().map(String::as_str).collect();
-                first_or_placeholder(waits, icons, &names, px)
+                first_or_own(waits, icons, &names, px)
             }
             Pick::File { is_dir: true, .. } => waits.first(icons, &["folder"], px),
             Pick::File { path, mime, .. } => picked_icon(waits, icons, px, |has| {
@@ -183,14 +175,19 @@ mod tests {
     use std::path::Path;
 
     #[test]
-    fn the_placeholder_is_drawn_at_the_cache_scale() {
+    fn a_name_the_theme_lacks_gets_reprises_own_picture_at_the_cache_scale() {
         let mut ctx = crate::tests::test_ctx();
         ctx.icons.set_scale(2);
         let mut waits = IconWaits::default();
         let c = chrome_icon_unread(&mut waits, &mut ctx.icons, &["no-such-icon"], 24)
-            .expect("a placeholder");
+            .expect("Reprise's own picture");
         assert_eq!((c.width, c.height, c.scale()), (24, 24, 2));
         assert_eq!(c.device_size(), (48, 48));
+        let own = reprisekit::art::standin::draw(&["no-such-icon"], 24, 2);
+        assert!(
+            c.pixels == own.pixels,
+            "the program icon, drawn at 48 device px"
+        );
     }
 
     #[test]
