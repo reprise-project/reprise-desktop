@@ -1937,7 +1937,9 @@ mod tests {
                     let gap = f64::from(a.y) - step;
                     h.pointer_to(x, gap);
                     assert!(on(&h.state, 0), "{what:?}: open above the button");
-                    let past = f64::from(a.right().max(panel.right()) + 2);
+                    // Past the gap to the next button too: a panel narrower than its button ends
+                    // before the gap, which keeps the panel.
+                    let past = f64::from((a.right().max(panel.right()) + 2).max(b.x + 2));
                     walk(&mut h, (x, gap), past);
                     assert!(!on(&h.state, 0), "{what:?}: off the panel past it");
                     let shown = h.state.task_preview.shown.as_ref();

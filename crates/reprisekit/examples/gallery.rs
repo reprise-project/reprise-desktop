@@ -6,7 +6,7 @@
 //! page. `REPRISE_GALLERY_LOOK=classic` leaves the Blue bands blank and skips
 //! the Blue, Glass and taskbar PNGs. `REPRISE_GALLERY_TEXT_SIZE=<percent>` writes
 //! only a message box, a property sheet, window controls, panes and the shell
-//! view's icon modes in each look at that text size, About's system view, the caption tabs,
+//! view's icon modes and each look's taskbar at that text size, About's system view, the caption tabs,
 //! the popups (media keys, notification and clipboard history, emoji) and the Start menus.
 //! `REPRISE_GALLERY_THREADS=<n>` draws the pages on `n` threads (default one per CPU).
 
