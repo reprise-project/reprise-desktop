@@ -166,6 +166,39 @@ fn a_short_client_pins_the_buttons_and_scrolls_the_rest_under_the_bar() {
 }
 
 #[test]
+fn an_inset_view_starts_under_the_header_and_ends_its_gap_over_the_buttons() {
+    let t = classic().with_form_text(150);
+    let u = t.text;
+    let mut f = form();
+    f.drawn_with(&t.paint());
+    let mut fs = FormScroll::new(KEEP, as_built).inset(20, 12);
+    let text = TextRenderer::load(&t.fonts);
+    fs.fit(&mut f, u.size((200, 141)), &text, t.fonts.size_px);
+    assert!(fs.scrolls(&f));
+    assert_eq!(rect(&f, "ok").y, 109);
+    let view = f.view.unwrap().rect;
+    assert_eq!((view.y, view.bottom()), (20, 109 - 12));
+    assert_eq!(
+        fs.bar(&f).map(|b| (b.y, b.bottom())),
+        Some((u.len(20), u.len(97))),
+        "the bar runs down the view in px"
+    );
+    assert!(fs.wheel(&mut f, 1000));
+    assert_eq!(
+        rect(&f, "check").bottom(),
+        97,
+        "the range ends at the view's bottom"
+    );
+    f.focus_id("first");
+    assert!(fs.reveal_focus(&mut f));
+    assert_eq!(
+        rect(&f, "first").y,
+        20,
+        "a control revealed shows under the inset"
+    );
+}
+
+#[test]
 fn a_narrow_client_scrolls_across_too() {
     let (mut f, mut fs) = fitted(&classic(), 100, (150, 241), as_built);
     let hbar = fs.hbar(&f).expect("a bar along the view");
