@@ -272,7 +272,8 @@ impl State {
                     None => app_icon(icons, index, &apps[group[0]], task_px),
                 };
                 let title = if group.len() == 1 {
-                    win(group[0]).map(|w| w.title()).unwrap_or_default()
+                    (win(group[0]).map(|w| crate::taskbar::task_title(index, w)))
+                        .unwrap_or_default()
                 } else {
                     let name = crate::taskbar::group_name(index, &apps[group[0]]);
                     tr!(
