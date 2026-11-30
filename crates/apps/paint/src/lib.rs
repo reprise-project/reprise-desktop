@@ -104,6 +104,8 @@ struct Paint {
     zip_then: Option<Then>,
     /// A JPEG XL save's encode while its worker runs.
     encoding: Option<files::Encoding>,
+    /// What a JPEG XL's worker encodes with; tests put their own in.
+    encoder: files::Encoder,
     waker: Option<Waker>,
     /// JPEG quality, from Save As.
     quality: u8,
@@ -186,6 +188,7 @@ impl Paint {
             zip_save: JobBox::default(),
             zip_then: None,
             encoding: None,
+            encoder: file::encode,
             waker: None,
             path,
             quality: file::DEFAULT_QUALITY,
@@ -378,6 +381,9 @@ impl App for Paint {
         // saves meanwhile.
         let saving = self.zip_save.running() || self.encoding.is_some();
         if saving && !self.zip_save.owns(win) && repriseapp::jobbox::is_input(&ev) {
+            if let (MAIN, Event::CloseRequest, Some(e)) = (win, &ev, &mut self.encoding) {
+                e.close = true;
+            }
             return Reply::none();
         }
         if win != MAIN {

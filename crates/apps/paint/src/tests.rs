@@ -746,38 +746,95 @@ fn save_as_offers_png_jpeg_jpeg_xl_and_bmp_in_that_order() {
     let exts: Vec<&str> = types.iter().map(Still::extension).collect();
     assert_eq!(exts, ["png", "jpg", "jxl", "bmp"]);
     assert_eq!(types[1], Still::Jpg(75), "JPEG takes the quality row's");
-    let mut p = Paint::new(None);
-    p.saveas_dialog();
-    let dlg = p.saveas.as_mut().unwrap();
-    dlg.set_filter(2);
-    dlg.set_file_name("cat");
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("cat");
-    p.saveas_driven(Driven::Picked(path));
-    let encoding = p.encoding.is_some();
-    let landed = wait_for_encode(&mut p);
-    assert!(encoding, "a JPEG XL encodes on a worker");
-    if landed {
-        assert_eq!(
-            p.path.as_deref(),
-            Some(dir.path().join("cat.jxl").as_path())
-        );
-        assert!(p.saveas.is_none() && !p.doc.dirty);
-    } else {
-        assert!(p.saveas.is_some() && p.path.is_none(), "Save As stays up");
-    }
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.encoder = |_, how| Ok(format!("{how:?}").into_bytes());
+    p.doc.dirty = true;
+    p.saveas_dialog();
+    p.saveas.as_mut().unwrap().set_filter(2);
+    p.saveas_driven(Driven::Picked(dir.path().join("cat")));
+    assert!(p.encoding.is_some(), "a JPEG XL encodes on a worker");
+    land_encode(&mut p, &mut ctx);
+    let jxl = dir.path().join("cat.jxl");
+    assert_eq!(p.path.as_deref(), Some(jxl.as_path()));
+    assert_eq!(
+        std::fs::read(&jxl).unwrap(),
+        format!("{:?}", types[2]).into_bytes(),
+        "the worker's bytes, encoded at the JPEG XL settings"
+    );
+    assert!(p.saveas.is_none() && !p.doc.dirty);
 }
 
-/// Lets a JPEG XL save's worker end and its result land, as the loop does on its wake; whether
-/// the file landed. Without reprise-encode and its codec here the save fails into its box.
-fn wait_for_encode(p: &mut Paint) -> bool {
+/// Hands a JPEG XL save's worker answer to `p` through wakes, as the program's loop does; the
+/// reply of the wake it landed on.
+fn land_encode(p: &mut Paint, ctx: &mut Ctx) -> Reply {
     let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    while p.encode_woke().is_none() {
+    loop {
+        let reply = p.event(MAIN, Event::Wake, ctx);
+        if p.encoding.is_none() {
+            return reply;
+        }
         assert!(std::time::Instant::now() < until, "the encode ends");
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
-    assert!(p.encoding.is_none());
-    p.prompt.is_empty()
+}
+
+#[test]
+fn a_jxl_save_refuses_input_until_it_lands_then_acts_on_a_close_box_pressed_meanwhile() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.encoder = |_, _| Ok(b"jxl".to_vec());
+    pick(&mut p, &mut ctx, Tool::Pencil);
+    drag(&mut p, &mut ctx, (1, 1), (6, 1), BTN_LEFT);
+    let jxl = dir.path().join("cat.jxl");
+    p.path = Some(jxl.clone());
+    p.save();
+    assert!(p.encoding.is_some());
+    let l = p.lay(&ctx);
+    let (bar, _) = p.status(&l, &ctx).expect("the status bar");
+    assert_eq!(bar.panels[0].text, "Saving the picture...");
+
+    let before = p.doc.img.clone();
+    drag(&mut p, &mut ctx, (1, 3), (6, 3), BTN_LEFT);
+    assert_eq!(p.doc.img, before, "no drawing while the save runs");
+    assert!(!p.event(MAIN, Event::CloseRequest, &mut ctx).quit);
+
+    let reply = land_encode(&mut p, &mut ctx);
+    assert_eq!(std::fs::read(&jxl).unwrap(), b"jxl");
+    assert!(!p.doc.dirty);
+    assert!(
+        reply.quit,
+        "the close box pressed during the save quits once it landed"
+    );
+}
+
+#[test]
+fn a_jxl_encoder_that_panics_fails_the_save_and_paint_takes_input_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.encoder = |_, _| panic!("the codec broke");
+    let jxl = dir.path().join("cat.jxl");
+    p.path = Some(jxl.clone());
+    p.doc.dirty = true;
+    p.save();
+    let reply = land_encode(&mut p, &mut ctx);
+    assert!(!reply.quit);
+    assert_eq!(
+        prompt_text(&p),
+        Some(format!(
+            "Paint cannot save {}.\nThe picture stopped encoding before it was done.",
+            jxl.display()
+        ))
+    );
+    assert!(p.doc.dirty && !jxl.exists());
+    p.prompt.close();
+    let before = p.doc.img.clone();
+    pick(&mut p, &mut ctx, Tool::Pencil);
+    drag(&mut p, &mut ctx, (1, 1), (6, 1), BTN_LEFT);
+    assert_ne!(p.doc.img, before, "the picture takes drawing again");
 }
 
 #[test]
@@ -1331,14 +1388,14 @@ fn saving_a_copy_out_of_a_zip_asks_to_update_it_and_no_opens_save_as() {
 }
 
 /// A zip holding `dunes.bmp`, the read-only picture beside it.
-fn zip_of(dir: &Path) -> PathBuf {
+fn zip_of(dir: &Path, name: &str) -> PathBuf {
     let zip = dir.join("Photos.zip");
     let made = std::process::Command::new("bsdtar")
         .args(["-c", "--format", "zip", "-f"])
         .arg(&zip)
         .arg("-C")
         .arg(dir)
-        .arg("dunes.bmp")
+        .arg(name)
         .status()
         .expect("bsdtar");
     assert!(made.success());
@@ -1362,7 +1419,7 @@ fn closing_a_changed_copy_out_of_a_zip_asks_once_and_yes_updates_the_zip_then_qu
     let Some((dir, pic)) = read_only_picture() else {
         return;
     };
-    let zip = zip_of(dir.path());
+    let zip = zip_of(dir.path(), "dunes.bmp");
     let mut p = Paint::new(Some(pic));
     p.zip_entry = Some((zip, "dunes.bmp".into(), false));
     p.doc.dirty = true;
@@ -1380,6 +1437,33 @@ fn closing_a_changed_copy_out_of_a_zip_asks_once_and_yes_updates_the_zip_then_qu
     let reply = finish_zip_save(&mut p);
     assert!(reply.quit, "the quit runs once the zip holds the save");
     assert!(!p.doc.dirty);
+}
+
+#[test]
+fn a_jxl_copy_out_of_a_zip_encodes_on_the_worker_then_updates_the_zip() {
+    let dir = tempfile::tempdir().unwrap();
+    let pic = dir.path().join("dunes.jxl");
+    std::fs::write(&pic, b"old").unwrap();
+    let zip = zip_of(dir.path(), "dunes.jxl");
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.encoder = |_, _| Ok(b"new".to_vec());
+    p.path = Some(pic.clone());
+    p.zip_entry = Some((zip.clone(), "dunes.jxl".into(), true));
+    p.doc.dirty = true;
+    p.save();
+    assert!(p.encoding.is_some() && !p.zip_save.running());
+    land_encode(&mut p, &mut ctx);
+    assert!(p.zip_save.running(), "the bytes go to the zip's job");
+    finish_zip_save(&mut p);
+    assert!(!p.doc.dirty);
+    let entry = std::process::Command::new("bsdtar")
+        .args(["-x", "-O", "-f"])
+        .arg(&zip)
+        .arg("dunes.jxl")
+        .output()
+        .expect("bsdtar");
+    assert_eq!(entry.stdout, b"new", "the zip holds the new picture");
 }
 
 #[test]
@@ -1401,7 +1485,7 @@ fn after_one_yes_to_updating_the_zip_later_saves_update_it_without_asking() {
     let Some((dir, pic)) = read_only_picture() else {
         return;
     };
-    let zip = zip_of(dir.path());
+    let zip = zip_of(dir.path(), "dunes.bmp");
     let mut p = Paint::new(Some(pic));
     p.zip_entry = Some((zip, "dunes.bmp".into(), false));
     p.doc.dirty = true;

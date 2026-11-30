@@ -19,9 +19,15 @@ const RECOVERY: Still = Still::Png(PngLevel::Fast);
 
 /// A JPEG XL encode on its worker, and where its bytes go once it ends.
 pub(crate) struct Encoding {
-    bytes: Receiver<Result<Vec<u8>, String>>,
+    /// The worker's answer: the encode's result, or None when it panicked.
+    answer: Receiver<Option<Result<Vec<u8>, String>>>,
     to: Dest,
+    /// The main window's close box was pressed meanwhile: it is acted on once the encode ends.
+    pub(crate) close: bool,
 }
+
+/// What a worker encodes a picture with.
+pub(crate) type Encoder = fn(&Bitmap, &Still) -> Result<Vec<u8>, String>;
 
 /// Where an encoded picture goes.
 enum Dest {
@@ -336,14 +342,11 @@ impl Paint {
     }
 
     /// Encodes the picture for the zip it came out of, then [`Paint::update_zip`] writes it
-    /// there and `then` runs once it lands; refused while a save runs.
+    /// there and `then` runs once it lands.
     fn update_then(&mut self, then: Option<Then>) {
         let Some((_, how)) = self.writable() else {
             return;
         };
-        if self.zip_save.running() || self.encoding.is_some() {
-            return;
-        }
         self.doc.finish();
         self.encode_to(how, Dest::Zip(then));
     }
@@ -423,40 +426,52 @@ impl Paint {
         self.encode_to(how, Dest::File(path, after))
     }
 
-    /// Encodes the picture `how` for `to`. A JPEG XL takes seconds, so it encodes on a worker
-    /// and Paint's windows take no input until it ends ([`Paint::encode_woke`]).
+    /// Encodes the picture `how` for `to`; refused while a save runs. A JPEG XL takes seconds,
+    /// so it encodes on a worker and Paint's windows take no input until it ends
+    /// ([`Paint::encode_woke`]).
     fn encode_to(&mut self, how: Still, to: Dest) -> Reply {
+        if self.encoding.is_some() || self.zip_save.running() {
+            return Reply::redraw_all();
+        }
         if !matches!(how, Still::Jxl(_)) {
             let bytes = file::encode(&self.doc.img, &how);
             return self.encoded(bytes, to);
         }
-        let (tx, rx) = std::sync::mpsc::channel();
+        let waker = self.waker.clone().unwrap_or_else(Waker::noop);
+        let (poster, answer) = repriseapp::Poster::channel(waker);
         let img = self.doc.img.clone();
-        let wake = self.waker.clone();
+        let encode = self.encoder;
         let worker = std::thread::Builder::new()
             .name("paint-encode".into())
             .spawn(move || {
-                let _ = tx.send(file::encode(&img, &how));
-                if let Some(w) = wake {
-                    w.wake();
-                }
+                let run = std::panic::AssertUnwindSafe(|| encode(&img, &how));
+                poster.post(std::panic::catch_unwind(run).ok());
             });
         if let Err(e) = worker {
             return self.encoded(Err(e.to_string()), to);
         }
-        self.encoding = Some(Encoding { bytes: rx, to });
+        self.encoding = Some(Encoding {
+            answer,
+            to,
+            close: false,
+        });
         Reply::redraw_all()
     }
 
-    /// On `Event::Wake`: a worker's encode that ended goes where it was headed.
+    /// On `Event::Wake`: a worker's encode that ended goes where it was headed, and a close box
+    /// pressed meanwhile is acted on.
     pub(crate) fn encode_woke(&mut self) -> Option<Reply> {
-        let bytes = match self.encoding.as_ref()?.bytes.try_recv() {
-            Ok(bytes) => bytes,
+        let bytes = match self.encoding.as_ref()?.answer.try_recv() {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) | Err(TryRecvError::Disconnected) => Err(tr!("encode-stopped")),
             Err(TryRecvError::Empty) => return None,
-            Err(TryRecvError::Disconnected) => Err(tr!("encode-stopped")),
         };
-        let to = self.encoding.take()?.to;
-        Some(self.encoded(bytes, to))
+        let Encoding { to, close, .. } = self.encoding.take()?;
+        let landed = self.encoded(bytes, to);
+        Some(match close {
+            true => landed.and(self.confirm(Then::Quit)),
+            false => landed,
+        })
     }
 
     fn encoded(&mut self, bytes: Result<Vec<u8>, String>, to: Dest) -> Reply {
@@ -483,6 +498,9 @@ impl Paint {
         let then = match after {
             After::Then(then) => then,
             After::SaveAs => {
+                if let Some(q) = self.saveas_quality() {
+                    self.quality = q;
+                }
                 self.path = Some(path);
                 self.zip_entry = None;
                 self.saveas = None;
@@ -672,20 +690,14 @@ impl Paint {
                 return Reply::redraw_all();
             }
         };
-        if let Some(q) = (self.saveas.as_ref())
-            .and_then(FileDlg::extra)
-            .and_then(|f| f.combo_selected(QUALITY))
-            .and_then(|i| QUALITIES.get(i))
-        {
-            self.quality = *q;
-        }
-        let types = file::save_types(self.quality);
+        let quality = self.saveas_quality().unwrap_or(self.quality);
+        let types = file::save_types(quality);
         let how = (self.saveas.as_ref())
             .and_then(|d| types.get(d.filter()).copied())
             .unwrap_or(types[0]);
         let quoted = self.saveas.as_ref().is_some_and(FileDlg::name_quoted);
         let path = if quoted { path } else { with_ext(path, &how) };
-        let how = file::still_of(&path, self.quality).unwrap_or(how);
+        let how = file::still_of(&path, quality).unwrap_or(how);
         if self.refused(&path) {
             return Reply::redraw_all();
         }
@@ -699,6 +711,14 @@ impl Paint {
             return Reply::redraw_all();
         }
         self.write(path, how, After::SaveAs)
+    }
+
+    /// The JPEG quality Save As's row shows.
+    fn saveas_quality(&self) -> Option<u8> {
+        (self.saveas.as_ref())
+            .and_then(FileDlg::extra)
+            .and_then(|f| f.combo_selected(QUALITY))
+            .and_then(|i| QUALITIES.get(i).copied())
     }
 }
 
