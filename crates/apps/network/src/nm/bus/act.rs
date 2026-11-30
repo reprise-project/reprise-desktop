@@ -239,7 +239,8 @@ async fn expect(uuid: &str, asked: Asked) -> Result<(), Failure> {
     if uuid.is_empty() {
         return Ok(());
     }
-    let answer = reprisebus::netagent::expect(uuid).await;
+    let session = reprisebus::netagent::session(repriseapp::compositor_pid().ok());
+    let answer = reprisebus::netagent::expect(&session, uuid).await;
     if let Err(e) = &answer {
         log::info!("no secret agent told of {uuid}: {e}");
     }

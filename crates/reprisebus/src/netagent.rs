@@ -18,24 +18,92 @@ pub fn name(session: &str) -> Option<String> {
     crate::polkit::session_id(session).then(|| format!("{PREFIX}{session}"))
 }
 
-/// Tells the agent of this process's session (`XDG_SESSION_ID`) that the connection `uuid` is
-/// about to be activated by the user; whether the agent can open a box for it in this session
-/// (false while the session is locked or inactive, or before logind has answered). Waits at most a
+/// The logind session whose agent serves the programs of the compositor with pid `compositor`:
+/// the one its cgroup puts it in, whose screen the boxes open on, else this process's
+/// `XDG_SESSION_ID` ([`served_session`]).
+pub fn session(compositor: Option<u32>) -> String {
+    let cgroup = compositor
+        .and_then(|pid| std::fs::read_to_string(format!("/proc/{pid}/cgroup")).ok())
+        .unwrap_or_default();
+    let xdg = std::env::var("XDG_SESSION_ID").unwrap_or_default();
+    served_session(&cgroup, &xdg)
+}
+
+/// The session the compositor's `cgroup` listing names, else `xdg`. A process started outside the
+/// session (a user unit, a shell over ssh) has another `XDG_SESSION_ID`, or none.
+pub fn served_session(cgroup: &str, xdg: &str) -> String {
+    match crate::logind::session_of_cgroup(cgroup) {
+        Some(own) => own.to_owned(),
+        None => xdg.to_owned(),
+    }
+}
+
+/// Tells the agent of logind session `session` ([`session`]) that the connection `uuid` is about
+/// to be activated by the user; whether the agent can open a box for it in this session (false
+/// while the session is locked or inactive, or before logind has answered). Waits at most a
 /// second; with no agent there is nothing to tell.
-pub async fn expect(uuid: &str) -> Result<bool, String> {
-    let session = std::env::var("XDG_SESSION_ID").unwrap_or_default();
-    let agent = name(&session).ok_or("no logind session")?;
+pub async fn expect(session: &str, uuid: &str) -> Result<bool, String> {
+    let agent = name(session).ok_or("no logind session")?;
     let conn = crate::session().map_err(|e| e.to_string())?;
-    let body = (uuid,);
-    let call = conn.call_method(Some(agent.as_str()), PATH, Some(INTERFACE), "Expect", &body);
+    let call = async {
+        // A sandboxed program may own the name ahead of the agent, which then waits in its queue.
+        let Some(owner) = host_owner(&conn, &agent).await? else {
+            return Err(zbus::Error::Failure(format!(
+                "{agent} has no owner outside a sandbox"
+            )));
+        };
+        let body = (uuid,);
+        let to = Some(owner.as_str());
+        let reply = conn.call_method(to, PATH, Some(INTERFACE), "Expect", &body);
+        reply.await?.body().deserialize::<bool>()
+    };
     crate::within(EXPECT_LIMIT, call)
         .await
-        .and_then(|m| m.body().deserialize::<bool>())
         .map_err(|e| e.to_string())
+}
+
+/// The first unique name in agent name `name`'s queue, its owner first, that runs outside a
+/// sandbox, as [`crate::polkit::host_owner`] finds it.
+pub async fn host_owner(conn: &zbus::Connection, name: &str) -> zbus::Result<Option<String>> {
+    host_owner_judged(conn, name, &crate::peer::HostOnly::default()).await
+}
+
+/// [`host_owner`], its peers judged by `judge`.
+pub async fn host_owner_judged(
+    conn: &zbus::Connection,
+    name: &str,
+    judge: &crate::peer::HostOnly,
+) -> zbus::Result<Option<String>> {
+    let dbus = zbus::fdo::DBusProxy::new(conn).await?;
+    let name = zbus::names::WellKnownName::try_from(name)?;
+    for peer in dbus.list_queued_owners(name).await? {
+        if !judge.sandboxed(conn, peer.as_str()).await {
+            return Ok(Some(peer.to_string()));
+        }
+    }
+    Ok(None)
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_agent_is_the_compositors_sessions() {
+        let scope = "0::/user.slice/user-1000.slice/session-4.scope\n";
+        let unit = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/x.service\n";
+        assert_eq!(
+            super::served_session(scope, "198"),
+            "4",
+            "not the ssh session a program was started from"
+        );
+        assert_eq!(super::served_session(scope, ""), "4");
+        assert_eq!(
+            super::served_session(unit, "4"),
+            "4",
+            "XDG_SESSION_ID when the compositor's is unknown"
+        );
+        assert_eq!(super::served_session("", ""), "");
+    }
+
     #[test]
     fn each_session_has_its_own_name() {
         assert_eq!(

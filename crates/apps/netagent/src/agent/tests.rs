@@ -105,6 +105,39 @@ fn a_network_name_is_one_short_line_of_plain_text() {
     assert!(long.ends_with("..."), "a cut name ends in an ellipsis");
 }
 
+#[test]
+fn an_expect_from_a_sandboxed_caller_is_refused() {
+    let Some(bus) = bus_with_no_services() else {
+        return;
+    };
+    let proc = vpn::testdir::TestDir::new();
+    let root = proc
+        .path()
+        .join(std::process::id().to_string())
+        .join("root");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join(".flatpak-info"), "[Application]\nname=x\n").unwrap();
+    zbus::block_on(async {
+        let judged = HostOnly::under(proc.path());
+        let (agent, expected) = expectations_judged(&bus.1, "7", judged).await;
+        lock(&expected).facts = Some(SEEN);
+        let caller = connect(&bus.1).await;
+        let to = agent.unique_name().unwrap().to_string();
+        let (path, iface) = (reprisebus::netagent::PATH, reprisebus::netagent::INTERFACE);
+        for member in ["Expect", "Expects"] {
+            let reply = caller
+                .call_method(Some(to.as_str()), path, Some(iface), member, &("u-1",))
+                .await;
+            let denied = format!("{:?}", reply.as_ref().err());
+            assert!(denied.contains("AccessDenied"), "{member}: {reply:?}");
+        }
+        assert!(
+            !lock(&expected).expects("u-1", Instant::now()),
+            "nothing expected"
+        );
+    });
+}
+
 /// Each registration NetworkManager saw: the identifier, the capabilities and when.
 type Registration = (String, u32, Instant);
 
@@ -825,12 +858,22 @@ const SEEN: Facts = Facts {
 
 /// Serves [`Expectations`] as session `session`'s agent on a connection of its own.
 async fn expectations(address: &str, session: &str) -> (zbus::Connection, Shared) {
+    expectations_judged(address, session, HostOnly::default()).await
+}
+
+/// [`expectations`] judging its callers by `host_only`.
+async fn expectations_judged(
+    address: &str,
+    session: &str,
+    host_only: HostOnly,
+) -> (zbus::Connection, Shared) {
     let conn = connect(address).await;
     let expected = Shared::default();
     let (kick, _) = async_channel::bounded(1);
     let iface = Expectations {
         expected: expected.clone(),
         kick,
+        host_only,
     };
     serve(&conn, reprisebus::netagent::PATH, iface).await;
     let name = reprisebus::netagent::name(session).unwrap();
@@ -854,6 +897,15 @@ fn world_with(keyring: Option<State>) -> Option<World> {
 
 /// [`world_with`], the VPN plugins found in `plugins`.
 fn world_in(keyring: Option<State>, plugins: vpn::plugin::Plugins) -> Option<World> {
+    world_judged(keyring, plugins, HostOnly::default())
+}
+
+/// [`world_in`], the owners of the other sessions' agent names judged by `host_only`.
+fn world_judged(
+    keyring: Option<State>,
+    plugins: vpn::plugin::Plugins,
+    host_only: HostOnly,
+) -> Option<World> {
     let bus = bus_with_no_services()?;
     let keyring = keyring.map(|state| fakesecrets::start(&bus.1, state));
     let (poster, msgs) = repriseapp::Poster::channel(repriseapp::Waker::noop());
@@ -871,6 +923,7 @@ fn world_in(keyring: Option<State>, plugins: vpn::plugin::Plugins) -> Option<Wor
             next: AtomicU64::new(1),
             expected: expected.clone(),
             others: Some((agent.clone(), "reprise.netagent.session7".into())),
+            host_only,
             session: agent.clone(),
             system: agent.clone(),
             turns: keyring::Turns::default(),
@@ -1284,6 +1337,134 @@ fn a_connection_another_session_expects_is_handed_on_to_its_agent() {
     let _rx = get_secrets(&w, &w.nm, home("wpa-psk"), USER_ASKS);
     let ask = next_get(&w);
     assert!(!ask.expected, "nobody expects a reauth after it connected");
+}
+
+/// The bus address the squatter child of
+/// [`names_of_another_form_dont_crowd_out_another_sessions_agent`] takes its names on.
+const SQUAT_BUS: &str = "REPRISE_TEST_SQUAT_BUS";
+
+#[test]
+fn names_of_another_form_dont_crowd_out_another_sessions_agent() {
+    let squats = 4 * OTHERS_MAX;
+    // As the child: names a sandboxed program could hold, until stdin closes.
+    if let Ok(address) = std::env::var(SQUAT_BUS) {
+        let _held = zbus::block_on(async {
+            let c = connect(&address).await;
+            for i in 0..squats {
+                let name = reprisebus::netagent::name(&format!("a{i}")).unwrap();
+                c.request_name(name.as_str()).await.unwrap();
+            }
+            c
+        });
+        println!("READY");
+        std::io::Read::read_to_end(&mut std::io::stdin(), &mut Vec::new()).unwrap();
+        return;
+    }
+    // Under this root only the test's own process runs outside a sandbox.
+    let proc = vpn::testdir::TestDir::new();
+    let pid = std::process::id().to_string();
+    std::os::unix::fs::symlink(format!("/proc/{pid}"), proc.path().join(&pid)).unwrap();
+    let plugins = vpn::plugin::Plugins {
+        dirs: Vec::new(),
+        ..Default::default()
+    };
+    let Some(w) = world_judged(None, plugins, HostOnly::under(proc.path())) else {
+        return;
+    };
+    let mut sandboxed = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "agent::tests::names_of_another_form_dont_crowd_out_another_sessions_agent",
+            "--nocapture",
+        ])
+        .env(SQUAT_BUS, &w._bus.1)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut out = std::io::BufReader::new(sandboxed.stdout.take().unwrap());
+    let ready = std::io::BufRead::lines(&mut out).any(|l| l.is_ok_and(|l| l == "READY"));
+    assert!(ready, "the sandboxed squatter holds its names");
+    let dotted = zbus::block_on(async {
+        let c = connect(&w._bus.1).await;
+        for i in 0..squats {
+            let name = format!("{}x.y{i}", reprisebus::netagent::PREFIX);
+            c.request_name(name.as_str()).await.unwrap();
+        }
+        c
+    });
+    let agents: Vec<_> = (8..16)
+        .map(|s| zbus::block_on(expectations(&w._bus.1, &s.to_string())))
+        .collect();
+    let listed = zbus::block_on(async {
+        let dbus = zbus::fdo::DBusProxy::new(&w.nm).await.unwrap();
+        dbus.list_names().await.unwrap()
+    });
+    let listed: Vec<&str> = listed.iter().map(|n| n.as_str()).collect();
+    // A cap before the form filter asks the first real and dotted names listed, one before the
+    // sandbox filter the first real and sandboxed ones; OTHERS_MAX of either come before the
+    // agent that expects u-1.
+    let ahead = |session: usize| {
+        let at = (listed.iter())
+            .position(|n| *n == format!("{}{session}", reprisebus::netagent::PREFIX))
+            .unwrap();
+        let count = |kind: &str| {
+            let kind = format!("{}{kind}", reprisebus::netagent::PREFIX);
+            listed[..at].iter().filter(|n| n.starts_with(&kind)).count()
+        };
+        let real = (8..16)
+            .filter(|s| listed[..at].contains(&&*format!("{}{s}", reprisebus::netagent::PREFIX)))
+            .count();
+        (count("x.") + real).min(count("a") + real)
+    };
+    let expecting = (8..16).max_by_key(|s| ahead(*s)).unwrap();
+    assert!(
+        ahead(expecting) >= OTHERS_MAX,
+        "session {expecting} is listed after {} squats of either kind, not {OTHERS_MAX}",
+        ahead(expecting)
+    );
+    lock(&agents[expecting - 8].1).expect("u-1", Instant::now());
+    let rx = get_secrets(&w, &w.nm, home("wpa-psk"), USER_ASKS);
+    assert_eq!(
+        reply(&rx),
+        error("NoSecrets"),
+        "handed on to session {expecting}"
+    );
+    drop((dotted, sandboxed.stdin.take()));
+    assert!(sandboxed.wait().unwrap().success(), "the squatter ends");
+    drop(out);
+}
+
+#[test]
+fn a_name_toggled_by_a_sandboxed_owner_never_makes_the_agent_exit() {
+    use zbus::fdo::RequestNameReply::{Exists, PrimaryOwner};
+    let released = || -> zbus::Result<Option<String>> {
+        Err(zbus::fdo::Error::NameHasNoOwner("released".into()).into())
+    };
+    let held = || Ok(Exists);
+    let none = Duration::ZERO;
+    assert_eq!(
+        taking("n", held, released, none),
+        Taken::Queue,
+        "let go before each read of its queue"
+    );
+    let mut replies = [Exists, Exists, PrimaryOwner].into_iter();
+    assert_eq!(
+        taking("n", || Ok(replies.next().unwrap()), released, none),
+        Taken::Owned,
+        "let go for good"
+    );
+    let mut owners = [released(), Ok(None)].into_iter();
+    assert_eq!(
+        taking("n", held, || owners.next().unwrap(), none),
+        Taken::Queue,
+        "taken back by the sandboxed program"
+    );
+    assert_eq!(
+        taking("n", held, || Ok(Some(":1.5".into())), none),
+        Taken::Exit,
+        "held by an agent outside a sandbox"
+    );
 }
 
 #[test]

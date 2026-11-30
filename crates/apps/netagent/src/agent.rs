@@ -44,6 +44,7 @@ use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use reprise_network::rules;
+use reprisebus::peer::HostOnly;
 use reprisebus::secrets::{self, Until};
 use reprisekit::tr;
 use serde::ser::{Serialize, SerializeMap, Serializer};
@@ -383,12 +384,21 @@ struct Expectations {
     expected: Shared,
     /// Wakes [`follow_expected`] to read the new connection's state.
     kick: async_channel::Sender<()>,
+    host_only: HostOnly,
 }
 
+/// Both methods refuse a sandboxed caller ([`HostOnly`]): an `Expect` makes the next box take the
+/// focus.
 #[zbus::interface(name = "reprise.netagent.Expectations")]
 impl Expectations {
     /// Whether a box for `uuid` can open in this session; only then is it expected.
-    fn expect(&self, uuid: String) -> zbus::fdo::Result<bool> {
+    async fn expect(
+        &self,
+        uuid: String,
+        #[zbus(header)] hdr: Header<'_>,
+        #[zbus(connection)] conn: &zbus::Connection,
+    ) -> zbus::fdo::Result<bool> {
+        self.host_only.check(conn, &hdr).await?;
         if uuid.is_empty() || uuid.len() > model::UUID_MAX {
             return Err(zbus::fdo::Error::InvalidArgs(
                 "not a connection uuid".into(),
@@ -397,8 +407,14 @@ impl Expectations {
         Ok(expect(&self.expected, &self.kick, &uuid))
     }
 
-    fn expects(&self, uuid: String) -> bool {
-        uuid.len() <= model::UUID_MAX && lock(&self.expected).expects(&uuid, Instant::now())
+    async fn expects(
+        &self,
+        uuid: String,
+        #[zbus(header)] hdr: Header<'_>,
+        #[zbus(connection)] conn: &zbus::Connection,
+    ) -> zbus::fdo::Result<bool> {
+        self.host_only.check(conn, &hdr).await?;
+        Ok(uuid.len() <= model::UUID_MAX && lock(&self.expected).expects(&uuid, Instant::now()))
     }
 }
 
@@ -873,6 +889,8 @@ struct Agent {
     expected: Shared,
     /// The session bus, where the other sessions' agents are asked, and this agent's name on it.
     others: Option<(zbus::Connection, String)>,
+    /// Judges the owners of the other sessions' agent names.
+    host_only: HostOnly,
     /// The session bus, where the keyring is.
     session: zbus::Connection,
     /// The system bus, where NetworkManager is.
@@ -1700,15 +1718,23 @@ impl Agent {
                 return false;
             }
         };
-        let others = names
-            .iter()
-            .map(|n| n.as_str())
-            .filter(|n| n.starts_with(reprisebus::netagent::PREFIX) && n != own)
-            .take(OTHERS_MAX);
-        let asks = others.map(|name| async move {
+        let agent_name = |n: &&str| {
+            let session = n.strip_prefix(reprisebus::netagent::PREFIX);
+            *n != own && session.and_then(reprisebus::netagent::name).as_deref() == Some(*n)
+        };
+        // A sandboxed program may hold names of the form; their owners are dropped before the
+        // cap, so they can't crowd out another session's agent.
+        let owners = (names.iter().map(|n| n.as_str()).filter(agent_name)).map(|name| async move {
+            let owner = reprisebus::netagent::host_owner_judged(bus, name, &self.host_only);
+            let owner = reprisebus::within(ASK_OTHERS, owner);
+            owner.await.ok().flatten().map(|o| (name, o))
+        });
+        let owners = futures_util::future::join_all(owners).await;
+        let others = owners.into_iter().flatten().take(OTHERS_MAX);
+        let asks = others.map(|(name, owner)| async move {
             let (path, iface) = (reprisebus::netagent::PATH, reprisebus::netagent::INTERFACE);
             let body = (uuid,);
-            let call = bus.call_method(Some(name), path, Some(iface), "Expects", &body);
+            let call = bus.call_method(Some(owner.as_str()), path, Some(iface), "Expects", &body);
             let reply = reprisebus::within(ASK_OTHERS, call).await;
             let yes = reply.and_then(|m| m.body().deserialize::<bool>());
             if yes.as_ref().is_ok_and(|y| *y) {
@@ -1975,6 +2001,74 @@ fn drop_queued<S: futures_util::Stream + Unpin>(stream: &mut S) -> bool {
     any
 }
 
+/// Takes the session's agent name `name` on `bus`; false when another agent outside a sandbox
+/// holds it. While a sandboxed program holds it, the agent waits in the name's queue and serves
+/// NetworkManager meanwhile: a caller of the name asks its owner outside a sandbox.
+fn take_name(bus: &zbus::Connection, name: &str) -> bool {
+    let flags = zbus::fdo::RequestNameFlags::DO_NOT_QUEUE;
+    let request = || reprisebus::wait(bus.request_name_with_flags(name, flags));
+    let host = || reprisebus::wait(reprisebus::netagent::host_owner(bus, name));
+    match taking(name, request, host, TAKE_PAUSE) {
+        Taken::Owned => true,
+        Taken::Exit => false,
+        Taken::Queue => {
+            log::warn!("a sandboxed program holds {name}; serving the agent without it");
+            let queued = zbus::fdo::RequestNameFlags::empty();
+            if let Err(e) = reprisebus::wait(bus.request_name_with_flags(name, queued)) {
+                log::warn!("cannot wait for {name}: {e}");
+            }
+            true
+        }
+    }
+}
+
+/// What [`take_name`] does about its name.
+#[derive(Debug, PartialEq)]
+enum Taken {
+    Owned,
+    /// Wait in the name's queue behind a sandboxed holder.
+    Queue,
+    Exit,
+}
+
+/// How many times [`taking`] asks for the name, [`TAKE_PAUSE`] apart.
+const TAKE_TRIES: u32 = 5;
+const TAKE_PAUSE: Duration = Duration::from_millis(50);
+
+/// Asks for `name` with `request` until it is owned or `host` finds its holder's queue: Exit for
+/// a holder outside a sandbox, else Queue. A failed `host` asks again after `pause`, since a
+/// sandboxed holder may let go between the two calls; only a confirmed host holder means Exit.
+fn taking(
+    name: &str,
+    mut request: impl FnMut() -> zbus::Result<zbus::fdo::RequestNameReply>,
+    mut host: impl FnMut() -> zbus::Result<Option<String>>,
+    pause: Duration,
+) -> Taken {
+    for _ in 0..TAKE_TRIES {
+        match request() {
+            Ok(zbus::fdo::RequestNameReply::PrimaryOwner) => return Taken::Owned,
+            Ok(zbus::fdo::RequestNameReply::Exists) | Err(zbus::Error::NameTaken) => match host() {
+                Ok(None) => return Taken::Queue,
+                Ok(Some(_)) => {
+                    log::info!("another reprise-netagent owns {name}; exiting");
+                    return Taken::Exit;
+                }
+                Err(e) => log::info!("cannot tell who holds {name} ({e}); asking again"),
+            },
+            Ok(reply) => {
+                log::info!("asking for {name} answered {reply:?}; no secret agent");
+                return Taken::Exit;
+            }
+            Err(e) => {
+                log::info!("cannot take {name} ({e}); no secret agent");
+                return Taken::Exit;
+            }
+        }
+        std::thread::sleep(pause);
+    }
+    Taken::Queue
+}
+
 /// The system bus connection the agent is served on, for [`unregister`].
 static SYSTEM: OnceLock<zbus::Connection> = OnceLock::new();
 /// The session bus connection holding the session's agent name.
@@ -1985,7 +2079,14 @@ static SESSION: OnceLock<zbus::Connection> = OnceLock::new();
 /// the autoconnect balloons ([`balloon::run`]), posting [`Msg::Closed`] once the system bus
 /// closes. None when there is no session to serve, another agent holds its name, or no system bus.
 pub fn start(waker: repriseapp::Waker) -> Option<(Receiver<Msg>, Shared)> {
-    let session = std::env::var("XDG_SESSION_ID").unwrap_or_default();
+    let compositor = repriseapp::compositor_pid()
+        .inspect_err(|e| log::warn!("{e}; no box until logind or the compositor can be trusted"))
+        .ok();
+    let session = reprisebus::netagent::session(compositor);
+    let xdg = std::env::var("XDG_SESSION_ID").unwrap_or_default();
+    if !xdg.is_empty() && xdg != session {
+        log::info!("serving the compositor's session {session}, not XDG_SESSION_ID {xdg}");
+    }
     let Some(name) = reprisebus::netagent::name(&session) else {
         log::info!("no logind session ({session:?}); no secret agent");
         return None;
@@ -2001,13 +2102,11 @@ pub fn start(waker: repriseapp::Waker) -> Option<(Receiver<Msg>, Shared)> {
         };
     let expected = Shared::default();
     let followed_bus = bus.clone();
-    let compositor = repriseapp::compositor_pid()
-        .inspect_err(|e| log::warn!("{e}; no box until logind or the compositor can be trusted"))
-        .ok();
     let (kick, kicked) = async_channel::bounded(1);
     let expectations = Expectations {
         expected: expected.clone(),
         kick: kick.clone(),
+        host_only: HostOnly::default(),
     };
     // Served before the name is taken, so a caller that finds the name finds the object.
     let path = reprisebus::netagent::PATH;
@@ -2015,20 +2114,10 @@ pub fn start(waker: repriseapp::Waker) -> Option<(Receiver<Msg>, Shared)> {
         log::warn!("cannot serve the expectations: {e}");
         return None;
     }
-    let flags = zbus::fdo::RequestNameFlags::DO_NOT_QUEUE;
-    match reprisebus::wait(bus.request_name_with_flags(name.as_str(), flags)) {
-        Ok(zbus::fdo::RequestNameReply::PrimaryOwner) => {
-            let _ = SESSION.set(bus.clone());
-        }
-        Ok(_) => {
-            log::info!("another reprise-netagent owns {name}; exiting");
-            return None;
-        }
-        Err(e) => {
-            log::info!("cannot take {name} ({e}); no secret agent");
-            return None;
-        }
+    if !take_name(&bus, &name) {
+        return None;
     }
+    let _ = SESSION.set(bus.clone());
     let system =
         match reprisebus::connect(zbus::connection::Builder::system().method_timeout(timeout)) {
             Ok(c) => c,
@@ -2053,6 +2142,7 @@ pub fn start(waker: repriseapp::Waker) -> Option<(Receiver<Msg>, Shared)> {
         answered: Answered::default(),
         plugins: vpn::plugin::Plugins::default(),
         others: Some((bus, name.clone())),
+        host_only: HostOnly::default(),
         // SAFETY: getuid cannot fail and touches no memory of ours.
         user: reprisefs::sysinfo::account(unsafe { libc::getuid() }).map(|(login, _)| login),
         balloons,
