@@ -147,7 +147,7 @@ Connect on port 3389 (unless changed) with your user name and the password from 
 
 Open User Accounts, open your account's Properties, and use the Password tab to create, change, or remove your Remote Desktop password. The User Accounts... button on Settings > Remote Desktop opens this tab.
 
-It needs at least 8 characters and must differ from your login password. Reprise stores it as a weak hash, so pick a strong one ([security.md](security.md#remote-desktop-password)). Locking your login password does not clear it.
+It needs at least 12 characters, must differ from your login password, and can't be a common password. Reprise stores it as a weak hash, so pick a strong one ([security.md](security.md#remote-desktop-password)). Locking your login password does not clear it.
 
 Each user sets their own. Create and Change are greyed out while remote logins are off, if you are not in `reprise-remote`, or as root. Remove stays open.
 

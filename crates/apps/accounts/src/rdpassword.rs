@@ -63,8 +63,11 @@ impl fmt::Debug for RdPasswordDialog {
 pub fn refusal_text(r: AccountRefusal) -> String {
     match r {
         AccountRefusal::WrongPassword => tr!("rdpassword-wrong-password"),
-        AccountRefusal::TooShort => tr!("rdpassword-too-short"),
+        AccountRefusal::TooShort => {
+            tr!("rdpassword-too-short", min = MIN_REMOTE_PASSWORD as i64)
+        }
         AccountRefusal::SameAsLogin => tr!("rdpassword-same-as-login"),
+        AccountRefusal::TooCommon => tr!("rdpassword-too-common"),
         AccountRefusal::NotRemoteUser => tr!("rdpassword-not-remote-user"),
         AccountRefusal::Busy | AccountRefusal::Failed => tr!("rdpassword-failed"),
     }
@@ -177,7 +180,9 @@ impl RdPasswordDialog {
         self.form.set_text(WHY, &refusal_text(r));
         let wrong: &[&str] = match r {
             AccountRefusal::WrongPassword => &[LOGIN],
-            AccountRefusal::TooShort | AccountRefusal::SameAsLogin => &[NEW, CONFIRM],
+            AccountRefusal::TooShort | AccountRefusal::SameAsLogin | AccountRefusal::TooCommon => {
+                &[NEW, CONFIRM]
+            }
             _ => &[],
         };
         for id in wrong {
@@ -256,30 +261,36 @@ mod tests {
     }
 
     #[test]
-    fn the_dialog_needs_matching_new_passwords_of_8_or_more() {
+    fn the_dialog_needs_matching_new_passwords_of_12_or_more() {
         let mut d = RdPasswordDialog::new(Action::Create, 1);
         assert!(!ok_lit(&d), "greyed when empty");
         type_into(&mut d, LOGIN, "hunter2");
-        type_into(&mut d, NEW, "sword12");
-        type_into(&mut d, CONFIRM, "sword12");
-        assert!(!ok_lit(&d), "7 characters");
+        type_into(&mut d, NEW, "swordfish12");
+        type_into(&mut d, CONFIRM, "swordfish12");
+        assert!(!ok_lit(&d), "11 characters");
         assert!(matches!(d.event(form::Event::Default), Outcome::None));
         type_into(&mut d, NEW, "é");
         assert!(!ok_lit(&d), "the two differ");
         type_into(&mut d, CONFIRM, "é");
-        assert!(ok_lit(&d), "8 characters, the same twice");
+        assert!(ok_lit(&d), "12 characters, the same twice");
         match d.event(form::Event::Pressed(OK)) {
             Outcome::Send(req) => assert_eq!(
                 req,
                 AccountRequest::SetRemotePassword {
                     login_password: Zeroizing::new("hunter2".into()),
-                    remote_password: Zeroizing::new("sword12é".into()),
+                    remote_password: Zeroizing::new("swordfish12é".into()),
                 }
             ),
             _ => panic!("OK sends the request"),
         }
         assert!(!ok_lit(&d), "greyed while the request is out");
         assert!(matches!(d.event(form::Event::Default), Outcome::None));
+        d.refused(AccountRefusal::TooCommon);
+        assert_eq!(d.why(), "That password is too common. Use another.");
+        assert_eq!(d.form.edit_text(NEW), "");
+        assert_eq!(d.form.edit_text(CONFIRM), "");
+        d.refused(AccountRefusal::TooShort);
+        assert_eq!(d.why(), "Use 12 or more characters.");
         d.refused(AccountRefusal::SameAsLogin);
         assert_eq!(d.why(), "Use a password other than your login password.");
         assert_eq!(d.form.edit_text(NEW), "");
@@ -315,8 +326,8 @@ mod tests {
     fn debug_of_the_dialog_never_shows_the_passwords() {
         let mut d = RdPasswordDialog::new(Action::Create, 1);
         type_into(&mut d, LOGIN, "hunter2");
-        type_into(&mut d, NEW, "swordfish");
-        type_into(&mut d, CONFIRM, "swordfish");
+        type_into(&mut d, NEW, "swordfish-12");
+        type_into(&mut d, CONFIRM, "swordfish-12");
         let Outcome::Send(req) = d.event(form::Event::Default) else {
             panic!("OK sends the request");
         };
@@ -367,10 +378,17 @@ mod tests {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
             [Action::Create, Action::Change, Action::Remove]
                 .into_iter()
-                .map(|a| {
-                    let mut d = RdPasswordDialog::new(a, 1);
-                    d.refused(AccountRefusal::SameAsLogin);
-                    (d.title(), d.form)
+                .flat_map(|a| {
+                    [
+                        AccountRefusal::SameAsLogin,
+                        AccountRefusal::TooShort,
+                        AccountRefusal::TooCommon,
+                    ]
+                    .map(|r| {
+                        let mut d = RdPasswordDialog::new(a, 1);
+                        d.refused(r);
+                        (format!("{} {r:?}", d.title()), d.form)
+                    })
                 })
                 .collect()
         });
@@ -419,7 +437,7 @@ mod tests {
             got.push((format!("{a:?} empty"), pins(&d)));
             for id in [LOGIN, NEW, CONFIRM] {
                 if d.form.item(id).is_some() {
-                    type_into(&mut d, id, "swordfish");
+                    type_into(&mut d, id, "swordfish-12");
                 }
             }
             got.push((format!("{a:?} typed"), pins(&d)));

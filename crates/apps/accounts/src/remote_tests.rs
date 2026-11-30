@@ -118,8 +118,8 @@ fn cancel(a: &mut AccountsApp) {
 
 const SET_NEW: [(&str, &str); 3] = [
     (LOGIN, "hunter2"),
-    (NEW, "swordfish"),
-    (CONFIRM, "swordfish"),
+    (NEW, "swordfish-12"),
+    (CONFIRM, "swordfish-12"),
 ];
 
 fn status_is(has: bool) -> AccountReply {
@@ -156,7 +156,7 @@ fn create_sends_the_login_and_remote_passwords_and_shows_done() {
         seen.recv_timeout(ANSWERED),
         Ok(AccountRequest::SetRemotePassword {
             login_password: Zeroizing::new("hunter2".into()),
-            remote_password: Zeroizing::new("swordfish".into()),
+            remote_password: Zeroizing::new("swordfish-12".into()),
         })
     );
     assert!(a.rd_password.is_none(), "Done closes the dialog");

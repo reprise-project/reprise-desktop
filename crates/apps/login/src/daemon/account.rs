@@ -5,8 +5,7 @@ use std::collections::BTreeMap;
 
 use log::Level;
 use repriselogin::account::{
-    AccountRefusal, AccountReply, AccountRequest, MIN_REMOTE_PASSWORD, RemoteAccess, nt_hash,
-    same_hash,
+    AccountRefusal, AccountReply, AccountRequest, RemoteAccess, nt_hash, refusal,
 };
 use repriselogin::greeter::{AuthKind, ErrorKind};
 use zeroize::Zeroizing;
@@ -74,14 +73,10 @@ impl Daemon {
                 login_password,
                 remote_password,
             } => {
-                if remote_password.chars().count() < MIN_REMOTE_PASSWORD {
-                    return refuse(link, AccountRefusal::TooShort, out);
+                if let Some(why) = refusal(&login_password, &remote_password) {
+                    return refuse(link, why, out);
                 }
-                let hash = nt_hash(&remote_password);
-                if same_hash(&nt_hash(&login_password), &hash) {
-                    return refuse(link, AccountRefusal::SameAsLogin, out);
-                }
-                (login_password, Some(hash))
+                (login_password, Some(nt_hash(&remote_password)))
             }
             AccountRequest::ClearRemotePassword { login_password } => (login_password, None),
         };
