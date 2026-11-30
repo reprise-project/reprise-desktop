@@ -717,21 +717,23 @@ fn row_menu(row: &NetRow, live: bool) -> Vec<(MenuItem, Option<RowAct>)> {
 }
 
 /// A network's row in `r`: its two lines sit where a 100% row puts them, grown by the theme's
-/// text; the bars, the padlock and the star keep their size.
+/// text; the bars, the padlock and the star grow by whole multiples ([`TextUnits::small`]).
 pub fn draw_row(c: &mut Canvas, ctx: &Ctx, p: &Paint, r: Rect, row: &NetRow, selected: bool) {
     let px = ctx.theme.fonts.size_px;
     let u = ctx.theme.text;
+    let k = u.small();
     let (name_y, caption_y, line_h) = (r.y + u.len(NAME_Y), r.y + u.len(CAPTION_Y), u.len(LINE_H));
-    let lift = (line_h - LINE_H) / 2;
+    let lift = (line_h - k * LINE_H) / 2;
     let greyed = row.security == nm::Security::Wep;
     let ink = tilelist::draw_ground(c, p, r, selected, greyed);
-    let bars_x = r.right() - BARS_RIGHT - signalbars::WIDTH;
-    signalbars::draw(
+    let bars_x = r.right() - k * (BARS_RIGHT + signalbars::WIDTH);
+    signalbars::draw_grown(
         c,
         bars_x,
-        r.y + (r.height - signalbars::HEIGHT) / 2,
+        r.y + (r.height - k * signalbars::HEIGHT) / 2,
         signalbars::five(row.strength),
         !greyed,
+        k,
     );
     let name_r = ctx
         .text
@@ -740,7 +742,7 @@ pub fn draw_row(c: &mut Canvas, ctx: &Ctx, p: &Paint, r: Rect, row: &NetRow, sel
         .draw(c, name_r, &row.ssid.to_string(), true, ink, Align::Left, px);
     if !row.tag.is_empty() {
         let w = ctx.text.measure(&row.tag, false, px);
-        let tag_x = bars_x - TAG_GAP - w;
+        let tag_x = bars_x - k * TAG_GAP - w;
         ctx.text.draw(
             c,
             ctx.text
@@ -751,13 +753,13 @@ pub fn draw_row(c: &mut Canvas, ctx: &Ctx, p: &Paint, r: Rect, row: &NetRow, sel
             Align::Left,
             px,
         );
-        sprite(c, tag_x - STAR_W, name_y + lift + 3, &STAR, ink);
+        sprite(c, tag_x - k * STAR_W, name_y + lift + k * 3, &STAR, ink, k);
     }
     let lock = row.security != nm::Security::Open;
     if lock {
-        padlock(c, r.x + TEXT_X, caption_y + lift + 2, ink);
+        sprite(c, r.x + TEXT_X, caption_y + lift + k * 2, &PADLOCK, ink, k);
     }
-    let cap_x = r.x + TEXT_X + if lock { LOCK_W } else { 0 };
+    let cap_x = r.x + TEXT_X + if lock { k * LOCK_W } else { 0 };
     ctx.text.draw(
         c,
         ctx.text
@@ -787,15 +789,12 @@ fn draw_hidden_row(c: &mut Canvas, ctx: &Ctx, p: &Paint, r: Rect, selected: bool
     );
 }
 
-pub fn padlock(c: &mut Canvas, x: i32, y: i32, ink: Color) {
-    sprite(c, x, y, &PADLOCK, ink);
-}
-
-fn sprite(c: &mut Canvas, x: i32, y: i32, map: &[&str], ink: Color) {
+/// `map`'s `#` cells in `ink` from (`x`, `y`), each a `k` px square.
+fn sprite(c: &mut Canvas, x: i32, y: i32, map: &[&str], ink: Color, k: i32) {
     for (dy, row) in map.iter().enumerate() {
         for (dx, ch) in row.chars().enumerate() {
             if ch == '#' {
-                c.put(x + dx as i32, y + dy as i32, ink);
+                c.fill_rect(Rect::new(x + k * dx as i32, y + k * dy as i32, k, k), ink);
             }
         }
     }
@@ -1253,7 +1252,7 @@ mod tests {
         reprisekit::pins::fonts();
         let mut got = Vec::new();
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-            for pct in [100, 150] {
+            for pct in [100, 150, 200] {
                 let (mut ctx, mut c) = themed(i, pct, "Tahoma");
                 c.list.select_row(Some(2));
                 c.sync_button();
@@ -1267,6 +1266,21 @@ mod tests {
         }
         let pins = reprisekit::crate_dir!().join("tests/pins/chooser.txt");
         reprisekit::pins::check_file(&pins, &got);
+    }
+
+    #[test]
+    fn a_grown_glyph_draws_each_cell_as_a_square() {
+        let ink = Color::rgb(0, 0, 0);
+        let (w, h) = (PADLOCK[0].len() as i32, PADLOCK.len() as i32);
+        let mut one = Canvas::new(w as u32, h as u32);
+        sprite(&mut one, 0, 0, &PADLOCK, ink, 1);
+        let mut two = Canvas::new(2 * w as u32, 2 * h as u32);
+        sprite(&mut two, 0, 0, &PADLOCK, ink, 2);
+        for y in 0..2 * h {
+            for x in 0..2 * w {
+                assert_eq!(two.get(x, y), one.get(x / 2, y / 2), "({x}, {y})");
+            }
+        }
     }
 
     /// An unsaved 802.1X network asks for its login; a saved one dials as it is.
