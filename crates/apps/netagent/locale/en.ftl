@@ -26,8 +26,9 @@ netagent-password = &Password:
 netagent-pin = &PIN:
 netagent-key-password = Private key pass&word:
 netagent-show = &Show characters
-# $what is "password" in the Wi-Fi box, "pin" when it asks a SIM card's PIN, "key" or "keys" in a
-# WireGuard box asking one key or several; the same in netagent-shared and netagent-no-keyring.
+# $what is "key" for a Wi-Fi network key, "pin" for a SIM card's PIN, "password" for any other
+# password, "keys" in a WireGuard box asking several; the same in netagent-shared and
+# netagent-no-keyring.
 netagent-remember = { $what ->
     [key] &Remember this key
     [keys] &Remember these keys
@@ -76,14 +77,17 @@ netagent-vpn-intro = Type the password for the VPN connection '{ $network }'.
 netagent-vpn-again = The password for the VPN connection '{ $network }' was not accepted. Type it again.
 
 ## Balloons
-# $secret is "pin" after a box asking a SIM card's PIN, else "password".
+# $secret is "pin" after a box asking a SIM card's PIN, "key" for a Wi-Fi network key, else
+# "password".
 netagent-timed-out = { $secret ->
     [pin] The request for the PIN of { $network } timed out.
+    [key] The request for the network key of { $network } timed out.
    *[password] The request for the password of { $network } timed out.
 }
-# $secret is "pin" for a SIM card's PIN, else "password".
+# $secret is "pin" for a SIM card's PIN, "key" for a Wi-Fi network key, else "password".
 netagent-balloon = { $secret ->
     [pin] { $network } needs a PIN to connect.
+    [key] { $network } needs a network key to connect.
    *[password] { $network } needs a password to connect.
 }
 netagent-balloon-action = Connect...

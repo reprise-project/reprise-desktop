@@ -39,7 +39,7 @@ pub struct Offer {
     /// `connection.id`, which the balloon names.
     pub network: String,
     pub icon: &'static str,
-    /// What is missing, "pin" or "password", as the balloon says it.
+    /// What is missing, as [`crate::wifi::what`] names it: "pin", "key" or "password".
     pub secret: &'static str,
 }
 
@@ -441,13 +441,20 @@ mod tests {
             secret: "pin",
             ..home.clone()
         });
-        until("three balloons", || shown.lock().unwrap().len() == 3);
+        offers.post(Offer {
+            uuid: "u-4".into(),
+            network: "Lab".into(),
+            secret: "key",
+            ..home.clone()
+        });
+        until("four balloons", || shown.lock().unwrap().len() == 4);
         assert_eq!(
             *shown.lock().unwrap(),
             [
                 "Home needs a password to connect.",
                 "Cafe needs a password to connect.",
-                "Dial needs a PIN to connect."
+                "Dial needs a PIN to connect.",
+                "Lab needs a network key to connect."
             ],
             "NetworkManager's retry got no second balloon"
         );

@@ -966,8 +966,8 @@ fn identity(s: &dict::Settings, asked: &need::Asked) -> String {
     crate::shown(name, NAME_MAX, false)
 }
 
-/// The reply at [`DEADLINE`], with the balloon saying the box for `network`'s `what` ("pin" or
-/// "password") closed.
+/// The reply at [`DEADLINE`], with the balloon saying the box for `network`'s `what` (as
+/// [`crate::wifi::what`] words it) closed.
 fn late(network: String, icon: &'static str, what: &'static str) -> Error {
     blocking::unblock(move || timed_out(&network, icon, what)).detach();
     Error::UserCanceled("nobody answered in time".into())
@@ -1025,7 +1025,10 @@ impl Agent {
         }
         .copied()
         .unwrap_or_else(|| crate::wifi::icon_name(wired));
-        let what = if pin { "pin" } else { remember::PASSWORD };
+        let what = match &asked {
+            need::Asked::One(secret) => crate::wifi::what(*secret),
+            _ => remember::PASSWORD,
+        };
         let window = answered::window_for(&settings, &asked);
         let carried = need::carried(&settings, &key.setting, &names, flags);
         drop(settings);

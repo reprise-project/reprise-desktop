@@ -90,15 +90,15 @@ pub fn plan(flags: u32, row: Row, remember: bool) -> Plan {
     }
 }
 
-/// The `$what` of the row's messages in a box asking `fields` keys ([`PASSWORD`] in the Wi-Fi
-/// box).
+/// The `$what` of the row's messages in a box asking `fields` keys ([`crate::wifi::what`] in
+/// the Wi-Fi box).
 pub fn keys(fields: usize) -> &'static str {
     if fields == 1 { "key" } else { "keys" }
 }
 
 pub const PASSWORD: &str = "password";
 
-/// The note under a greyed row; `what` is [`PASSWORD`] or [`keys`].
+/// The note under a greyed row; `what` is [`crate::wifi::what`] or [`keys`].
 pub fn note(greyed: Greyed, what: &str) -> String {
     match greyed {
         Greyed::Shared => tr!("netagent-shared", what = what),
