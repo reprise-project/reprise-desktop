@@ -48,7 +48,12 @@ new-task = &New Task...
 all-users = &Show processes from all users
 end-process = &End Process
 apps-end-process = End &Process
-status-processes = Processes: { $count }
+# The Processes page's rows: the user's own, or every user's once Show processes from all users is ticked.
+status-processes =
+    { $shown ->
+        [own] Your processes: { $count }
+       *[all] All processes: { $count }
+    }
 status-cpu = CPU Usage: { $percent }%
 status-memory = Memory: { $percent }%
 
@@ -162,7 +167,8 @@ sensors-heading =
     }
 
 ## Pane figures
-figure-procs = Processes
+# Every process on the system, whoever runs it.
+figure-procs = All processes
 figure-threads = Threads
 figure-programs = Programs
 figure-uptime = Up time
