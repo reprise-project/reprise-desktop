@@ -46,6 +46,7 @@ const MIN_W: i32 = 162;
 pub const WRAP_W: i32 = 360;
 
 /// What the box shows.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Fields {
     /// May embed `\n`; each line is its own `LINE_H` row.
     pub text: String,

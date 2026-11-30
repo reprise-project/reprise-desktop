@@ -53,6 +53,20 @@ fn measured_forms() -> Vec<Measured> {
             program: "Maps".into(),
             icon: None,
         }),
+        Measured::Consent(reprisekit::controls::msgbox::Fields {
+            text: reprisefs::program::launcher_text(
+                "calc.desktop",
+                &crate::dialogview::tests::calc_launcher().entry,
+            ),
+            icon: Some(crate::raster::Canvas::new(32, 32)),
+            buttons: (reprisefs::program::launcher_buttons(true).iter())
+                .map(|b| b.label())
+                .collect(),
+            default: 2,
+            min_text_h: None,
+            min_w: 0,
+            max_w: 0,
+        }),
     ]
 }
 
@@ -105,6 +119,7 @@ fn a_measured_dialog_built_again_keeps_what_its_controls_hold() {
         match m {
             Measured::Location(_) => form.set_check(locationprompt::REMEMBER, false),
             Measured::EndSession(_) => assert!(endsession::set_rows(form, &rows)),
+            Measured::Consent(_) => assert!(form.is_consent()),
         }
         let last = form.items.iter().rev().find_map(|it| match it.control {
             Control::Button { .. } => Some(it.id),

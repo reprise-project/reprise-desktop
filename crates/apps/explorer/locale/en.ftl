@@ -244,6 +244,8 @@ dialogs-title-rename = Rename
 dialogs-not-found-explorer = Explorer
 dialogs-about-box-explorer = Explorer
 dialogs-children-browse = Browse
+launcher-allow-failed-title = Allow Launching
+launcher-allow-failed = Cannot allow { $name } to launch: { $error }
 
 ## folder-options
 folder-options-title-folder-options = Folder Options

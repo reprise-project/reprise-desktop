@@ -93,6 +93,13 @@ impl State {
                 let with = with.and_then(|id| self.app_index.iter().find(|a| a.id == id).cloned());
                 self.open_document(&path, with, Confirm::Skip, recent);
             }
+            Outcome::Launcher { path, allow } => {
+                self.close_dialog();
+                match allow {
+                    Some(shown) => self.allow_shown(path, shown),
+                    None => self.spawn_argv_activated(&reprisefs::program::notepad_argv(&path)),
+                }
+            }
             Outcome::MountImage(path) => {
                 self.close_dialog();
                 self.mount_image(&path);

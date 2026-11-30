@@ -1615,6 +1615,206 @@ fn opening_a_program_or_a_runnable_type_asks_and_records_only_on_run() {
     }
 }
 
+/// Opening a launcher that is not allowed to launch yet raises a consent box naming its program
+/// and command line instead of opening its text: Enter cancels, Open as Text opens Notepad, and
+/// Allow Launching marks and launches only the bytes the box showed. A file rewritten while the
+/// box is up is asked about again, unmarked and with its mode kept.
+#[test]
+fn opening_a_launcher_not_allowed_yet_asks_and_allow_launching_launches_what_it_showed() {
+    use crate::dialog::{Kind as FormKind, Outcome, Style};
+    use reprisefs::program::Confirm;
+    use reprisekit::controls::form::{Event, Key};
+    use reprisekit::controls::msgbox;
+    use std::os::unix::fs::PermissionsExt;
+    crate::spawn::record();
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let dir = crate::harness::scratch().join("open-launcher");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("i22calc.desktop");
+    let entry =
+        |exec: &str| format!("[Desktop Entry]\nType=Application\nName=I22 Calc\nExec={exec}\n");
+    std::fs::write(&path, entry("true")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let mode = || std::fs::metadata(&path).unwrap().permissions().mode() & 0o7777;
+    // The box up: its text, and what each of its buttons and Enter answer.
+    let up = |h: &mut crate::harness::Harness| {
+        let v = h.state.dialogs.views.last_mut().expect("the launcher box");
+        assert_eq!(v.dialog.title, "Open File");
+        let Style::Form(f) = &mut v.dialog.style else {
+            panic!("the launcher box is a form");
+        };
+        assert!(matches!(&f.kind, FormKind::Launcher(p, _) if *p == path));
+        let form = f.open_page_mut();
+        assert!(form.is_consent(), "a consent box");
+        let shown: String = (form.items.iter())
+            .filter_map(|it| match &it.control {
+                reprisekit::controls::form::Control::Lines(l) => Some(l.join(" ")),
+                reprisekit::controls::form::Control::Button { label, .. } => Some(label.clone()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("|");
+        let enter = form.key(Key::Enter);
+        let press = |i| f.event(Event::Pressed(msgbox::button_id(i)));
+        (shown, f.event(enter), press(0), press(1))
+    };
+
+    h.state.open_document(&path, None, Confirm::Ask, false);
+    let (shown, enter, allow, as_text) = up(&mut h);
+    assert!(
+        shown.contains("/true with this command line") && !shown.contains("I22 Calc"),
+        "{shown}"
+    );
+    assert!(
+        shown.ends_with("Allow &Launching|Open as &Text|Cancel"),
+        "{shown}"
+    );
+    assert_eq!(enter, Outcome::Close, "Enter presses Cancel");
+    assert!(
+        crate::spawn::recorded().is_empty(),
+        "nothing opens before the answer"
+    );
+    h.state.apply_dialog(as_text);
+    assert_eq!(
+        crate::spawn::recorded(),
+        ["reprise-notepad"],
+        "Open as Text"
+    );
+
+    h.state.open_document(&path, None, Confirm::Ask, false);
+    let (.., allow_shown, _) = up(&mut h);
+    assert_eq!(allow, allow_shown, "the same bytes, the same answer");
+    std::fs::write(&path, entry("ruin")).unwrap();
+    h.state.apply_dialog(allow_shown.clone());
+    let (shown, .., allow_new, _) = up(&mut h);
+    assert!(
+        shown.contains("ruin"),
+        "asked again about what it holds now: {shown}"
+    );
+    assert_ne!(allow_new, allow_shown);
+    assert_eq!(
+        crate::spawn::recorded(),
+        ["reprise-notepad"],
+        "nothing launched"
+    );
+    assert!(
+        reprisefs::apps::read_trusted(&path).is_none(),
+        "nothing marked"
+    );
+    assert_eq!(mode(), 0o644, "the mode is kept");
+
+    std::fs::write(&path, entry("true")).unwrap();
+    h.state.close_dialog_at(h.state.dialogs.views.len() - 1);
+    h.state.apply_dialog(allow);
+    let left = h.state.dialogs.views.last().map(|v| v.dialog.text.clone());
+    if reprisefs::apps::read_trusted(&path).is_none() {
+        eprintln!("SKIPPED: {} takes no user xattrs: {left:?}", dir.display());
+        assert_eq!(mode(), 0o644, "no marker, no execute bit");
+        return;
+    }
+    assert!(left.is_none(), "{left:?}");
+    assert_eq!(mode(), 0o744, "the owner's execute bit");
+    assert_eq!(
+        crate::spawn::recorded(),
+        ["reprise-notepad", "true"],
+        "launched"
+    );
+}
+
+/// A `.desktop` symlink to a program entry is refused with a box that says why, and Allow
+/// Launching on it changes neither the link nor its target.
+#[test]
+fn a_launcher_that_is_a_symlink_is_refused_and_its_target_left_alone() {
+    use reprisefs::program::Confirm;
+    use std::os::unix::fs::PermissionsExt;
+    crate::spawn::record();
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let dir = crate::harness::scratch().join("open-launcher-link");
+    std::fs::create_dir_all(&dir).unwrap();
+    let target = dir.join("target.txt");
+    std::fs::write(
+        &target,
+        "[Desktop Entry]\nType=Application\nName=Calc\nExec=true\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let link = dir.join("calc.desktop");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    assert_eq!(
+        reprisefs::apps::launchable(&link),
+        reprisefs::apps::Launchable::Refused
+    );
+    h.state.open_document(&link, None, Confirm::Ask, false);
+    let d = &h
+        .state
+        .dialogs
+        .views
+        .last()
+        .expect("a box saying why")
+        .dialog;
+    assert!(d.text.contains("can't allow"), "{}", d.text);
+    assert!(crate::spawn::recorded().is_empty(), "no Notepad");
+    assert!(
+        reprisefs::apps::allow_launching(&link).is_err(),
+        "a link is refused"
+    );
+    let digest = [0; 32];
+    assert!(reprisefs::apps::allow_shown(&link, &digest).is_err());
+    let mode = std::fs::metadata(&target).unwrap().permissions().mode() & 0o7777;
+    assert_eq!(mode, 0o600, "the target's mode is kept");
+    assert!(
+        reprisefs::apps::read_trusted(&target).is_none(),
+        "and it is not marked"
+    );
+}
+
+/// A launcher whose command line is too long to show whole gets the box saying Reprise can't
+/// allow it, with Open as Text and Cancel only.
+#[test]
+fn a_launcher_too_long_to_show_whole_offers_open_as_text_and_no_allow_launching() {
+    use crate::dialog::{Outcome, Style};
+    use reprisefs::program::Confirm;
+    use reprisekit::controls::{form, msgbox};
+    crate::spawn::record();
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let dir = crate::harness::scratch().join("open-launcher-long");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("long.desktop");
+    let exec = format!("true{}", " --flag".repeat(60));
+    let text = format!("[Desktop Entry]\nType=Application\nName=Long\nExec={exec}\n");
+    std::fs::write(&path, text).unwrap();
+
+    h.state.open_document(&path, None, Confirm::Ask, false);
+    let v = h.state.dialogs.views.last_mut().expect("the launcher box");
+    let Style::Form(f) = &mut v.dialog.style else {
+        panic!("the launcher box is a form");
+    };
+    let shown: String = (f.open_page_mut().items.iter())
+        .filter_map(|it| match &it.control {
+            form::Control::Lines(l) => Some(l.join(" ")),
+            form::Control::Button { label, .. } => Some(label.clone()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("|");
+    assert!(shown.contains("too long to show"), "{shown}");
+    assert!(shown.ends_with("|Open as &Text|Cancel"), "{shown}");
+    let as_text = f.event(form::Event::Pressed(msgbox::button_id(0)));
+    assert_eq!(
+        as_text,
+        Outcome::Launcher {
+            path: path.clone(),
+            allow: None
+        }
+    );
+    h.state.apply_dialog(as_text);
+    assert_eq!(crate::spawn::recorded(), ["reprise-notepad"]);
+    assert!(reprisefs::apps::read_trusted(&path).is_none(), "not marked");
+}
+
 /// A file whose first icon name turns out to be a broken SVG once its decode lands wears the next
 /// name the theme has, and its cell draws with it.
 #[test]

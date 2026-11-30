@@ -294,7 +294,7 @@ fn refuse_quoted(exec: &str, id: &DesktopId, name: &str) -> Result<(), ExecRefus
     Ok(())
 }
 
-const DESKTOP_FILE_MAX: u64 = 64 * 1024;
+pub(crate) const DESKTOP_FILE_MAX: u64 = 64 * 1024;
 
 /// The text of the `.desktop` file at `path`, following symlinks. Only a
 /// regular file of at most 64 KiB is read, and the open does not block, so
@@ -687,6 +687,59 @@ impl Shortcut {
 /// or renamed.
 pub fn shortcut_at(path: &Path, meta: &std::fs::Metadata) -> Option<Shortcut> {
     shortcut_text(path, meta).map(|(s, _)| s)
+}
+
+/// A launcher not allowed to launch yet, as read for the box that asks ([`launchable`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unlaunched {
+    pub entry: AppEntry,
+    /// SHA-256 of the bytes `entry` was parsed from, which Allow Launching marks only while the
+    /// file still holds them ([`allow_shown`]).
+    pub digest: [u8; 32],
+}
+
+/// The [`Unlaunched`] the `.desktop` text `text` of desktop id `id` is, when it holds a program
+/// the menus would show.
+pub(crate) fn unlaunched(text: &str, id: &DesktopId) -> Option<Unlaunched> {
+    use sha2::Digest;
+    let entry = parse_desktop(text, id)?;
+    let digest = sha2::Sha256::digest(text.as_bytes()).into();
+    Some(Unlaunched { entry, digest })
+}
+
+/// What opening a file finds of a program `.desktop` file that is not a launcher yet.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Launchable {
+    /// Not one: it opens as a file.
+    No,
+    /// Allow Launching applies to it, as read here.
+    Asks(Box<Unlaunched>),
+    /// A program entry Allow Launching refuses: a symlink, or one the menus would not show (its
+    /// program missing, hidden, or meant for another desktop).
+    Refused,
+}
+
+/// What the `.desktop` file at `path` is to Allow Launching ([`Launchable`]); a launcher already
+/// ([`shortcut_at`]) is [`Launchable::No`]. Reads the file, so a host asks it off its event loop.
+pub fn launchable(path: &Path) -> Launchable {
+    let name = path.file_name().map(|n| n.to_string_lossy());
+    let Some(id) = name.and_then(|n| DesktopId::from_file_name(&n)) else {
+        return Launchable::No;
+    };
+    if std::fs::metadata(path).is_ok_and(|m| shortcut_at(path, &m).is_some()) {
+        return Launchable::No;
+    }
+    let Ok(text) = read_desktop_file(path) else {
+        return Launchable::No;
+    };
+    if desktop_entry_kv(&text).get("Type").map(|t| t.as_ref()) != Some("Application") {
+        return Launchable::No;
+    }
+    let link = std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink());
+    match unlaunched(&text, &id) {
+        Some(u) if !link => Launchable::Asks(Box::new(u)),
+        _ => Launchable::Refused,
+    }
 }
 
 /// [`shortcut_at`] with the text it was parsed from.
@@ -1655,8 +1708,10 @@ pub use appid::{AppId, entry_for_app_id};
 pub use desktopid::DesktopId;
 #[cfg(test)]
 pub(crate) use trust::is_trusted;
+pub use trust::{
+    Allowed, allow_failed_why, allow_launching, allow_shown, read_trusted, set_trusted,
+};
 pub(crate) use trust::{TRUST_XATTR, carry_trust, mark_written};
-pub use trust::{allow_launching, read_trusted, set_trusted};
 
 #[cfg(test)]
 pub(crate) mod tests;

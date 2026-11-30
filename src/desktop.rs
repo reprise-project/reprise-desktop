@@ -352,18 +352,10 @@ pub fn document_tip(icon: &str) -> Option<String> {
 }
 
 /// Whether Allow Launching applies to a file at `path` opening `target`: shown as a plain file,
-/// it holds a displayable application. Reads the file (a regular file of at most 64 KiB, opened
-/// without blocking; see `apps::read_desktop_file`), so a host asks it off its event loop.
+/// it holds a displayable application ([`apps::Launchable::Asks`]). Reads the file, so a host
+/// asks it off its event loop.
 pub fn can_allow_launching_at(path: &Path, target: &Target) -> bool {
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy())
-        .unwrap_or_default();
-    let Some(id) = apps::DesktopId::from_file_name(&name) else {
-        return false;
-    };
-    matches!(target, Target::Open(_))
-        && apps::read_desktop_file(path).is_ok_and(|text| apps::parse_desktop(&text, &id).is_some())
+    matches!(target, Target::Open(_)) && matches!(apps::launchable(path), apps::Launchable::Asks(_))
 }
 
 /// What a file or folder found outside the desktop is, for its menu and for opening it.
@@ -1154,7 +1146,10 @@ mod tests {
             wait,
         );
         assert_eq!(by(&full, "Music").icon, "folder-music");
-        assert!(by(&full, "app.desktop").allow_launching);
+        assert!(
+            !by(&full, "app.desktop").allow_launching,
+            "Allow Launching never applies to a symlink"
+        );
     }
 
     #[test]

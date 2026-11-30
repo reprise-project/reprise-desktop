@@ -10,6 +10,9 @@ pub enum Kind {
     EndSession,
     /// Location prompt for this desktop id; `location_event`.
     Location(String),
+    /// The box before the untrusted launcher at this path, shown holding the bytes of this
+    /// SHA-256 when it offers Allow Launching, opens; `launcher_event`.
+    Launcher(std::path::PathBuf, Option<[u8; 32]>),
 }
 
 /// A form dialog: its size at 100% text, its form, and which dialog it is. The client sits
@@ -32,6 +35,8 @@ pub struct FormDialog {
 pub enum Measured {
     EndSession(reprisekit::controls::endsession::Fields),
     Location(reprisekit::controls::locationprompt::Fields),
+    /// A message box that grants something, a consent form ([`Form::set_consent`]).
+    Consent(reprisekit::controls::msgbox::Fields),
 }
 
 impl Measured {
@@ -42,7 +47,7 @@ impl Measured {
         px: u32,
         u: TextUnits,
     ) -> ((i32, i32), reprisekit::controls::form::Form) {
-        use reprisekit::controls::{endsession, locationprompt};
+        use reprisekit::controls::{endsession, locationprompt, msgbox};
         match self {
             Measured::EndSession(f) => (
                 endsession::client(f, text, px, u),
@@ -52,6 +57,11 @@ impl Measured {
                 locationprompt::client(f, text, px, u),
                 locationprompt::form(f, text, px, u),
             ),
+            Measured::Consent(f) => {
+                let mut form = msgbox::form(f, text, px, u);
+                form.set_consent();
+                (msgbox::client(f, text, px, u), form)
+            }
         }
     }
 }
@@ -164,6 +174,7 @@ impl FormDialog {
         match self.kind {
             FormKind::EndSession => session_end_event(ev),
             FormKind::Location(ref id) => location_event(self, id.clone(), ev),
+            FormKind::Launcher(ref path, shown) => launcher_event(path, shown, ev),
         }
     }
 
@@ -197,6 +208,34 @@ fn session_end_event(ev: reprisekit::controls::form::Event) -> Outcome {
         Some(c) => Outcome::SessionEnd(c),
         None if ev == Event::None => Outcome::Nothing,
         None => Outcome::Redraw,
+    }
+}
+
+/// The untrusted launcher box's events ([`reprisefs::program::launcher_buttons`]): Allow
+/// Launching (while the file holds the `shown` bytes) and Open as Text answer for the file at
+/// `path`; Enter presses Cancel.
+fn launcher_event(
+    path: &std::path::Path,
+    shown: Option<[u8; 32]>,
+    ev: reprisekit::controls::form::Event,
+) -> Outcome {
+    use reprisefs::program::{LauncherButton, launcher_buttons};
+    use reprisekit::controls::{form::Event, msgbox};
+    let path = path.to_path_buf();
+    let pick = |id| {
+        (0..)
+            .zip(launcher_buttons(shown.is_some()))
+            .find_map(|(i, &b)| (msgbox::button_id(i) == id).then_some(b))
+    };
+    match ev {
+        Event::Pressed(id) => match pick(id) {
+            Some(LauncherButton::Allow) => Outcome::Launcher { path, allow: shown },
+            Some(LauncherButton::AsText) => Outcome::Launcher { path, allow: None },
+            Some(LauncherButton::Cancel) | None => Outcome::Close,
+        },
+        Event::Default | Event::Cancel => Outcome::Close,
+        Event::None => Outcome::Nothing,
+        _ => Outcome::Redraw,
     }
 }
 
