@@ -397,6 +397,10 @@ fn the_figures_take_the_keyboard_while_they_scroll_and_the_keys_scroll_them() {
         "a reader names the figures on Tab"
     );
     assert!(n.supports_action(Action::Focus), "they take the focus");
+    assert!(
+        !n.supports_action(Action::Click),
+        "no click: the tree drops one aimed at a scroll view"
+    );
     t.event(MAIN, key(keysym::DOWN), &mut ctx);
     assert_eq!(t.perf.figs.offset().1, LINE_H, "Down scrolls a line");
     assert_eq!(t.perf.selected(), &disk, "the sidebar stays");

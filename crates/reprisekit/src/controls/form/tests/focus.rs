@@ -367,3 +367,24 @@ fn a_greyed_focused_button_keeps_the_focus_and_takes_only_tab() {
     f.key(Key::Tab { back: true });
     assert_eq!(f.focus, f.index_of("back"));
 }
+
+#[test]
+fn focus_live_holds_while_the_focused_control_can_take_the_keyboard() {
+    let mut f = Form::new(vec![
+        Item::button("ok", Rect::new(10, 10, 75, 23), "OK", true, true),
+        Item::button("apply", Rect::new(90, 10, 75, 23), "&Apply", true, false),
+    ]);
+    f.set_focus(None);
+    assert!(!f.focus_live(), "no focus");
+    f.set_focus(f.index_of("apply"));
+    assert!(f.focus_live());
+    f.set_enabled("ok", false);
+    assert!(f.focus_live(), "another control greying leaves it");
+    f.set_enabled("apply", false);
+    assert!(!f.focus_live(), "the focused control greyed");
+    assert_eq!(
+        f.focus(),
+        f.index_of("apply"),
+        "the focus stays where it was"
+    );
+}
