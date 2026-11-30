@@ -2,35 +2,35 @@ typed Classic 1 89cffbba799533a6
 typed Classic 2 8b97ea210e59956e
 typed Blue 1 f28d79f8f319aec8
 typed Blue 2 0c080f6b1ca8069a
-typed Glass 1 480bfd5fbdbca557
-typed Glass 2 14d18cea89bb9c64
+typed Glass 1 50c7e3bfe8d06af9
+typed Glass 2 741162aac764c17e
 refused Classic 1 84af5a5123dca72e
 refused Classic 2 4244039d29d1acfe
 refused Blue 1 a8bddf54aee00067
 refused Blue 2 6b6ed69ffda19cab
-refused Glass 1 8d5c27c5c92ed0c8
-refused Glass 2 6a79a8d1b362a74d
+refused Glass 1 751b5026264f48f3
+refused Glass 2 eb9204d702a28bcf
 key Classic 1 149c873477ede516
 key Classic 2 3458cd8c5a63305e
 key Blue 1 12ed96a17772792f
 key Blue 2 29e406361d889473
-key Glass 1 19711e70d94a34e6
-key Glass 2 616277117a660157
+key Glass 1 b35d3cdc3331d499
+key Glass 2 baaee46034efb2ee
 phase2 key Classic 1 f172479c1c3ba6f6
 phase2 key Classic 2 3740f7a8c3f5cafe
 phase2 key Blue 1 2bfd9a9ffaba1f48
 phase2 key Blue 2 2ebbedf386dec90a
-phase2 key Glass 1 3e0fa763fd9a9551
-phase2 key Glass 2 0cbd7bf69e96b614
+phase2 key Glass 1 fdae9b87531a61c6
+phase2 key Glass 2 7175e312fa80b29d
 key shared Classic 1 e70a2a5335934644
 key shared Classic 2 2b34d44ef1b7a69a
 key shared Blue 1 bfbf672216c2a6f7
 key shared Blue 2 f73dcbd0705e776b
-key shared Glass 1 4d01ca4c224601a5
-key shared Glass 2 d52adca6a3abd4e4
+key shared Glass 1 eb61db2fe1a8b9b6
+key shared Glass 2 c17e58d037c94940
 password Classic 1 b86d549b068b5186
 password Classic 2 353cd2ff55a8d0ce
 password Blue 1 beb56294664be5af
 password Blue 2 ad48756f75a98d03
-password Glass 1 f205bd4feff32c80
-password Glass 2 b12842b58b9fbae7
+password Glass 1 e37afacf6d4b8ede
+password Glass 2 36ee13da14007999

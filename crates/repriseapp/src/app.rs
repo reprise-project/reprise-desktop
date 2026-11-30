@@ -114,8 +114,9 @@ pub trait Extended {
         None
     }
     /// Whether window `win` is a prompt another device asked for (a pairing request, a file
-    /// offer). Its xdg-toplevel-tag is then `device-prompt` in place of its caption's, and the
-    /// compositor focuses it as it maps when this program is one it trusts with the tag.
+    /// offer). Its xdg-toplevel-tag is then `device-prompt` in place of its caption's: the
+    /// compositor gives it a fixed dialog's caption, and focuses it as it maps when this program
+    /// is one it trusts with the tag.
     fn device_prompt(&self, _win: WinId) -> bool {
         false
     }

@@ -71,6 +71,12 @@ pub const BUTTONS_GAP: i32 = 8;
 pub const CANCEL_X: i32 = CLIENT_W - MARGIN - BUTTON_W;
 pub const CONNECT_X: i32 = CANCEL_X - BUTTON_GAP - BUTTON_W;
 
+/// A box's button band for its buttons' row at `btn_y`, down to the client's foot.
+pub fn band(btn_y: i32) -> Rect {
+    let top = btn_y - form::BAND_ABOVE;
+    Rect::new(0, top, CLIENT_W, btn_y + BUTTON_H + MARGIN - top)
+}
+
 /// The longest secret the field takes, in bytes: a WPA or WEP key is at most 64, a PIN 8 and a
 /// password 1024.
 fn key_max(secret: Secret) -> usize {
@@ -259,6 +265,7 @@ impl WifiBox {
         ];
         let mut form = Form::new(items);
         form.focus_id("key");
+        form.band = Some(band(btn_y));
         WifiBox {
             form,
             size: (CLIENT_W, btn_y + BUTTON_H + MARGIN),

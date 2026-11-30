@@ -158,8 +158,10 @@ impl VpnBox {
                 false,
             ),
         ]);
+        let mut form = Form::new(items);
+        form.band = Some(crate::wifi::band(btn_y));
         let mut b = VpnBox {
-            form: Form::new(items),
+            form,
             size: (CLIENT_W, btn_y + BUTTON_H + MARGIN),
             title,
             rows,

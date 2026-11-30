@@ -154,6 +154,7 @@ impl WgBox {
         ]);
         let mut form = Form::new(items);
         form.focus_id(FIELD_IDS[0]);
+        form.band = Some(crate::wifi::band(btn_y));
         WgBox {
             form,
             size: (CLIENT_W, btn_y + BUTTON_H + MARGIN),

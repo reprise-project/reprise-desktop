@@ -237,6 +237,7 @@ impl NetAgent {
         };
         let forms = ctx.forms();
         let (px, width) = (forms.fonts.size_px, forms.text.len(wifi::INTRO_W));
+        let icon_px = forms.text.len(wifi::ICON.width);
         let wrap =
             |s: &str| reprisekit::text::wrap_capped(&ctx.text, s, width, px, false, INTRO_LINES);
         let note = |what| {
@@ -253,21 +254,21 @@ impl NetAgent {
                     lines.extend(wrap(&wifi::wps()));
                 }
                 let names = wifi::icon_names(ask.wired, *secret);
-                let icon = names.iter().find_map(|n| ctx.icons.get(n, 32));
+                let icon = names.iter().find_map(|n| ctx.icons.get(n, icon_px));
                 let note = note(wifi::what(*secret));
                 let b = WifiBox::new(title, &lines, icon, *secret, ask.remember, &note);
                 Prompt::Wifi(b)
             }
             Asked::WireGuard(fields) => {
                 let lines = wrap(&wgbox::intro(&ask.network, fields, ask.again));
-                let icon = ctx.icons.get(wgbox::ICON_NAME, 32);
+                let icon = ctx.icons.get(wgbox::ICON_NAME, icon_px);
                 let note = note(remember::keys(fields.len()));
                 Prompt::WireGuard(WgBox::new(title, &lines, icon, fields, ask.remember, &note))
             }
             Asked::Vpn(asked) => {
                 let lines =
                     vpnbox::intro_lines(&ctx.text, asked, &ask.network, ask.again, width, px);
-                let icon = ctx.icons.get(vpnbox::ICON_NAME, 32);
+                let icon = ctx.icons.get(vpnbox::ICON_NAME, icon_px);
                 let title = vpnbox::title(asked, &ask.network);
                 Prompt::Vpn(VpnBox::new(title, &lines, icon, asked))
             }
@@ -404,6 +405,11 @@ impl App for NetAgent {
 impl repriseapp::Extended for NetAgent {
     fn hidden(&self) -> bool {
         true
+    }
+
+    /// A box is a dialog of its own, with no Minimize: NetworkManager waits on it.
+    fn caption(&self, _win: WinId) -> repriseapp::Caption {
+        repriseapp::Caption::Fixed
     }
 
     fn device_prompt(&self, win: WinId) -> bool {
@@ -554,5 +560,40 @@ mod tests {
             !app.device_prompt(box_win(3)),
             "box 3's connection is no longer expected"
         );
+    }
+
+    #[test]
+    fn a_box_fetches_its_icon_at_the_text_size_and_has_no_minimize() {
+        let (mut ctx, mut app) = (ctx(), NetAgent::default());
+        ctx.text_size = 200;
+        let theme = ctx.icons.theme();
+        let icons = [32, 64]
+            .map(|px| {
+                (
+                    "network-wireless".to_owned(),
+                    px,
+                    Some(Canvas::new(px as u32, px as u32)),
+                )
+            })
+            .into();
+        ctx.icons.put_icons(&theme, icons);
+        let facts = Facts {
+            locked: false,
+            active: true,
+            in_front: true,
+            view: None,
+        };
+        app.handle(Msg::Facts(Some(facts)));
+        get(&mut app, 1, "u-1", Instant::now());
+        app.sync_box(&mut ctx);
+        let (_, b) = app.shown.as_ref().expect("the box opened");
+        let width = match b.form().item("icon").map(|i| &i.control) {
+            Some(form::Control::Picture {
+                canvas: Some(c), ..
+            }) => c.width,
+            _ => 0,
+        };
+        assert_eq!(width, 64, "a 32 px icon at 100% text is 64 px at 200%");
+        assert_eq!(app.caption(box_win(1)), repriseapp::Caption::Fixed);
     }
 }

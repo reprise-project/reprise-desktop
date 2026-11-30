@@ -860,6 +860,12 @@ mod tests {
         );
         let place = h.state.win(prompt.id).and_then(|w| w.place_tag.clone());
         assert_eq!(place, None, "the tag names no place to keep");
+        let buttons = h.state.win(prompt.id).map(|w| w.chrome().buttons);
+        assert_eq!(
+            buttons,
+            Some(reprisekit::classic::frame::ButtonSet::Close),
+            "a device-prompt has the close box alone"
+        );
         let mut other = h.connect_as(i32::MAX - 3);
         h.state.focus_window(editor.id);
         h.map_dialog(&mut other, "reprise.bluetooth", None, tag, (300, 150));
