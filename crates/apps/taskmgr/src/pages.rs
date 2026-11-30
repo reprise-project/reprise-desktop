@@ -31,6 +31,7 @@ pub const RESTART: &str = "restart";
 pub const FILTER_LABEL: &str = "filter_label";
 pub const FILTER: &str = "filter";
 pub const FAILED: &str = "failed_only";
+pub const SUMMARY: &str = "summary";
 
 /// The window edge to the sheet, and the sheet's edge to what it holds.
 const MARGIN: i32 = 6;
@@ -49,8 +50,10 @@ pub struct Layout {
     pub status: Rect,
     /// The list on the open page, if it has one.
     pub list: Option<Rect>,
-    /// Where the Applications and Processes lists sit.
+    /// Where the Processes list sits.
     pub list_area: Rect,
+    /// Where the Applications list sits, under its summary line.
+    pub apps_list: Rect,
     /// Where the Services list sits, under its filter row.
     pub svc_list: Rect,
     /// The bottom row of buttons on the pages with a list.
@@ -102,7 +105,7 @@ pub fn layout(t: &TaskMgr, ctx: &Ctx) -> Layout {
         (buttons_y - PAD - inner.y).max(1),
     );
     let filter_h = ctx.theme.text.len(FILTER_H) + GAP;
-    let svc_list = Rect::new(
+    let under_row = Rect::new(
         list_area.x,
         list_area.y + filter_h,
         list_area.width,
@@ -110,8 +113,8 @@ pub fn layout(t: &TaskMgr, ctx: &Ctx) -> Layout {
     );
     let list = match t.page() {
         Page::Performance => None,
-        Page::Services => Some(svc_list),
-        _ => Some(list_area),
+        Page::Services | Page::Applications => Some(under_row),
+        Page::Processes => Some(list_area),
     };
     let perf = (t.page() == Page::Performance)
         .then(|| perf::layout(inner, t.perf.selected().pane(), ctx.theme.text));
@@ -122,7 +125,8 @@ pub fn layout(t: &TaskMgr, ctx: &Ctx) -> Layout {
         status,
         list,
         list_area,
-        svc_list,
+        apps_list: under_row,
+        svc_list: under_row,
         buttons_y,
         inner,
         perf,
@@ -136,6 +140,15 @@ fn build_form(t: &TaskMgr, lay: &Layout) -> Form {
     let by = u.within(lay.buttons_y);
     let items = match t.page() {
         Page::Applications => vec![
+            Item::label_at(SUMMARY, inner.x, inner.y + 4, inner.width, ""),
+            Item::button_at(
+                END_PROCESS,
+                inner.right() - 4 * BUTTON_W - 3 * GAP - 15,
+                by,
+                BUTTON_W + 15,
+                &tr!("apps-end-process"),
+                true,
+            ),
             Item::button_at(
                 END_TASK,
                 inner.right() - 3 * BUTTON_W - 2 * GAP,
@@ -222,8 +235,13 @@ pub fn follow_form(t: &mut TaskMgr, ctx: &Ctx) {
         t.form = f;
         t.form_for = Some(key);
     }
-    let app = t.selected_app().is_some();
+    let app = t.selected_app();
+    let (end_task, switch) = (
+        app.is_some_and(|a| a.unit.is_some() || !a.windows.is_empty()),
+        app.is_some_and(|a| !a.windows.is_empty()),
+    );
     let own = t.selected_proc().is_some_and(|p| p.uid == t.uid);
+    let summary = t.summary();
     let all = t.all_users;
     let svc = t.selected_service();
     let may = |verb| svc.is_some_and(|s| t.service_may(s, verb));
@@ -236,8 +254,10 @@ pub fn follow_form(t: &mut TaskMgr, ctx: &Ctx) {
     let f = &mut t.form;
     match key.0 {
         Page::Applications => {
-            f.set_enabled(END_TASK, app);
-            f.set_enabled(SWITCH_TO, app);
+            f.set_enabled(END_TASK, end_task);
+            f.set_enabled(SWITCH_TO, switch);
+            f.set_enabled(END_PROCESS, own);
+            f.set_text(SUMMARY, &summary);
         }
         Page::Processes => {
             f.set_check(ALL_USERS, all);
@@ -302,13 +322,12 @@ pub fn draw(t: &mut TaskMgr, c: &mut Canvas, ctx: &Ctx) {
     draw_page(c, &p, lay.page);
     tabstrip::draw(c, &ctx.text, &p, &t.tabs, &lay.tabs, lay.page, false, px);
     if let Some(r) = lay.list {
-        let list = match t.page() {
-            Page::Applications => &t.apps,
-            Page::Services => &t.svc.list,
-            _ => &t.procs,
-        };
         c.fill_rect(r, ctx.theme.colors.window);
-        list.draw(c, r, ctx);
+        match t.page() {
+            Page::Applications => t.apps.draw(c, r, ctx),
+            Page::Services => t.svc.list.draw(c, r, ctx),
+            _ => t.procs.draw(c, r, ctx),
+        }
     }
     form::draw(c, &ctx.text, &p, &t.form, ctx.theme.access_keys, px);
     if let Some(perf) = &lay.perf {
@@ -354,13 +373,15 @@ pub fn access(t: &mut TaskMgr, tree: &mut Tree, ctx: &Ctx) {
     let tabs = tabstrip::access(&t.tabs, &lay.tabs, tree, ROOT, "tabs");
     let mut focus = tabs.get(t.tabs.open).copied();
     if let Some(r) = lay.list {
-        let (list, name) = match t.page() {
-            Page::Applications => (&t.apps, "programs"),
-            Page::Services => (&t.svc.list, "services"),
-            _ => (&t.procs, "processes"),
-        };
-        let l = list.layout(r, ctx);
-        focus = Some(list.view.access(&l, tree, ROOT, name));
+        focus = Some(match t.page() {
+            Page::Applications => {
+                (t.apps.view).access(&t.apps.layout(r, ctx), tree, ROOT, "programs")
+            }
+            Page::Services => {
+                (t.svc.list.view).access(&t.svc.list.layout(r, ctx), tree, ROOT, "services")
+            }
+            _ => (t.procs.view).access(&t.procs.layout(r, ctx), tree, ROOT, "processes"),
+        });
     }
     let form_focus = t.form.access(tree, ROOT, &ctx.text, px);
     if t.filter_focused() {

@@ -1,5 +1,5 @@
 //! GPU use from DRM fdinfo (the kernel's drm-usage-stats): each open DRM client's busy time per
-//! engine, read from the fds of the processes we can see.
+//! engine and the memory it holds, read from the fds of the processes we can see.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -29,6 +29,10 @@ pub struct Client {
     pub pdev: String,
     pub id: u64,
     pub engines: Vec<Engine>,
+    /// Bytes resident over the device's memory regions (`drm-resident-*`, else an older
+    /// driver's `drm-memory-*`); the `cpu` region is system memory a client pinned, which a
+    /// process's own memory counts already. None without either line.
+    pub resident: Option<u64>,
 }
 
 /// A client in fdinfo text, None unless it is a DRM client with a device and an id.
@@ -39,6 +43,7 @@ pub fn parse(s: &str) -> Option<Client> {
     let mut cycles: HashMap<String, u64> = HashMap::new();
     let mut totals: HashMap<String, u64> = HashMap::new();
     let mut capacity: HashMap<String, u32> = HashMap::new();
+    let (mut resident, mut legacy): (Option<u64>, Option<u64>) = (None, None);
     let mut drm = false;
     for line in s.lines() {
         let Some((key, value)) = line.split_once(':') else {
@@ -52,6 +57,10 @@ pub fn parse(s: &str) -> Option<Client> {
             pdev = Some(value.to_string());
         } else if key == "drm-client-id" {
             id = number();
+        } else if let Some(region) = key.strip_prefix("drm-resident-") {
+            add_bytes(&mut resident, region, value);
+        } else if let Some(region) = key.strip_prefix("drm-memory-") {
+            add_bytes(&mut legacy, region, value);
         } else if let Some(e) = key.strip_prefix("drm-engine-capacity-") {
             if let Some(n) = number() {
                 capacity.insert(e.into(), n.max(1) as u32);
@@ -99,7 +108,41 @@ pub fn parse(s: &str) -> Option<Client> {
         pdev: pdev?,
         id: id?,
         engines,
+        resident: resident.or(legacy),
     })
+}
+
+/// Adds a memory region's amount (`123 KiB`) to `sum`, leaving out the `cpu` region.
+fn add_bytes(sum: &mut Option<u64>, region: &str, value: &str) {
+    if region == "cpu" {
+        return;
+    }
+    let mut parts = value.split_whitespace();
+    let Some(n) = parts.next().and_then(|n| n.parse::<u64>().ok()) else {
+        return;
+    };
+    let unit = match parts.next() {
+        Some("KiB") => 1 << 10,
+        Some("MiB") => 1 << 20,
+        Some("GiB") => 1 << 30,
+        _ => 1,
+    };
+    *sum = Some(sum.unwrap_or(0) + n * unit);
+}
+
+/// Each process's GPU memory in bytes from the clients read in one pass, each with the process
+/// it was found in: a client open in two processes counts for the first.
+pub fn memory(clients: &[(i32, Client)]) -> HashMap<i32, u64> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = HashMap::new();
+    for (pid, c) in clients {
+        if let Some(bytes) = c.resident
+            && seen.insert((c.pdev.as_str(), c.id))
+        {
+            *out.entry(*pid).or_insert(0) += bytes;
+        }
+    }
+    out
 }
 
 /// The fds of process `pid` under `proc` that are open on a DRM device; empty when they cannot
@@ -127,11 +170,13 @@ pub fn read_client(proc: &Path, pid: i32, fd: u32) -> Option<Client> {
 }
 
 /// What one sample of every visible client came to: each device's busiest engine and each
-/// process's, as fractions 0 to 1.
+/// process's, as fractions 0 to 1, and each process's memory.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Usage {
     pub devices: HashMap<String, f64>,
     pub procs: HashMap<i32, f64>,
+    /// Each process's GPU memory in bytes ([`memory`]).
+    pub memory: HashMap<i32, u64>,
 }
 
 /// An engine of a client: device, client id and engine name.
@@ -273,6 +318,7 @@ mod tests {
                     capacity: 1,
                 })
                 .collect(),
+            resident: None,
         }
     }
 
@@ -327,5 +373,49 @@ mod tests {
             .sample(t + Duration::from_millis(10), &c(250, 2000))
             .unwrap();
         assert!((u.devices["p"] - 0.25).abs() < 1e-9);
+    }
+
+    #[test]
+    fn resident_memory_sums_the_device_regions_in_bytes() {
+        let text = "drm-driver:\tamdgpu\ndrm-pdev:\t0000:03:00.0\ndrm-client-id:\t12\n\
+                    drm-total-vram:\t4096 KiB\ndrm-resident-vram:\t2048 KiB\n\
+                    drm-resident-gtt:\t1 MiB\ndrm-resident-cpu:\t512 KiB\n";
+        let c = parse(text).unwrap();
+        assert_eq!(
+            c.resident,
+            Some(2048 * 1024 + 1024 * 1024),
+            "vram and gtt, not cpu"
+        );
+    }
+
+    #[test]
+    fn an_older_driver_reports_memory_without_resident_lines() {
+        let text = "drm-driver:\tamdgpu\ndrm-pdev:\t0000:03:00.0\ndrm-client-id:\t3\n\
+                    drm-memory-vram:\t100 KiB\ndrm-memory-gtt:\t28 KiB\n";
+        assert_eq!(parse(text).unwrap().resident, Some(128 * 1024));
+        assert_eq!(
+            parse(I915).unwrap().resident,
+            None,
+            "drm-total is not resident"
+        );
+    }
+
+    #[test]
+    fn a_client_shared_by_two_processes_holds_memory_for_the_first() {
+        let held = |pid, id| {
+            let mut c = client("0000:00:02.0", id, &[]);
+            c.resident = Some(8 * 1024);
+            (pid, c)
+        };
+        let clients = [
+            held(10, 9),
+            held(11, 9),
+            held(11, 4),
+            (12, client("0000:00:02.0", 5, &[])),
+        ];
+        assert_eq!(
+            memory(&clients),
+            HashMap::from([(10, 8 * 1024), (11, 8 * 1024)])
+        );
     }
 }

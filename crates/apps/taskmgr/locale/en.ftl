@@ -10,11 +10,18 @@ tab-applications = Applications
 tab-processes = Processes
 tab-performance = Performance
 tab-services = Services
-column-task = Task
 column-status = Status
 task-untitled = Untitled window
-status-running = Running
-status-not-responding = Not Responding
+program-not-responding = { $name } (Not Responding)
+section-applications = Applications
+section-processes = Processes
+apps-summary = { $programs ->
+        [one] { $programs } program
+       *[other] { $programs } programs
+    } and { $processes ->
+        [one] { $processes } process
+       *[other] { $processes } processes
+    } running
 
 ## Menus
 menu-file = &File
@@ -40,11 +47,13 @@ switch-to = &Switch To
 new-task = &New Task...
 all-users = &Show processes from all users
 end-process = &End Process
+apps-end-process = End &Process
 status-processes = Processes: { $count }
 status-cpu = CPU Usage: { $percent }%
 status-memory = Memory: { $percent }%
 
 ## Applications menu
+menu-end-process-tree = End Process &Tree
 menu-minimize = Mi&nimize
 menu-maximize = Ma&ximize
 menu-go-to-process = &Go To Process
@@ -64,6 +73,12 @@ col-threads = Threads
 col-disk = Disk
 col-gpu = GPU
 col-cmdline = Command Line
+col-program-name = Name
+col-program-memory = Memory
+col-swap = Swap
+col-gpu-memory = GPU Mem
+column-total = { $title } { $percent }%
+value-unreadable = -
 
 ## Select Columns dialog
 intro = Pick the columns the Processes page shows.
@@ -82,6 +97,17 @@ end-process-text =
     Ending { $name } (PID { $pid }) can lose the data it holds, and a program that needs it may stop working.
 
     Are you sure you want to end this process?
+end-tree-text =
+    { $under ->
+        [0] Ending { $name } (PID { $pid }) can lose the data it holds, and a program that needs it may stop working.
+        [one] Ending { $name } (PID { $pid }) and the process under it can lose the data they hold, and a program that needs them may stop working.
+       *[other] Ending { $name } (PID { $pid }) and the { $under } processes under it can lose the data they hold, and a program that needs them may stop working.
+    }
+
+    Are you sure you want to end { $under ->
+        [0] this process
+       *[other] these processes
+    }?
 end-now-title = End Program - { $name }
 end-now-asked =
     { $name } is not responding to the request to end.

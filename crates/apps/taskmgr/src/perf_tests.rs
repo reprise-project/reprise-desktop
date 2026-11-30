@@ -103,6 +103,7 @@ fn readings(k: f64) -> devices::Readings {
             chip("thinkpad", &[("fan1", Rpm, 2950.0)]),
         ],
         proc_gpu: Default::default(),
+        proc_gpu_mem: Default::default(),
     }
 }
 

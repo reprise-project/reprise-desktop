@@ -7,6 +7,7 @@ reprisebus::test_session!();
 
 reprisekit::strings!("taskmgr");
 
+mod apptree;
 mod columns;
 mod devices;
 mod pages;
@@ -44,7 +45,7 @@ use reprisefs::apps::{AppEntry, AppId};
 use reprisekit::access::Tree;
 use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::hosted::Hosted;
-use reprisekit::controls::listview::{self, Column};
+use reprisekit::controls::listview::{self, Branch, Column, Group, TreeRows, TreeStep};
 use reprisekit::controls::menu::{MenuItem, MenuTree};
 use reprisekit::controls::menubar::{Action, Bar, Key};
 use reprisekit::controls::msgbox::Fields;
@@ -55,10 +56,32 @@ use reprisekit::raster::Canvas;
 use reprisekit::textedit::keysym;
 use reprisekit::tr;
 
+use apptree::{Col as TreeCol, NodeKey, Program};
 use columns::Column as ProcColumn;
 use sample::{ProcRow, Snapshot};
 use scopes::Scope;
 use state::State;
+
+/// `$body` on the open page's list as `$l`, whichever rows it holds; None on Performance.
+macro_rules! on_list {
+    ($t:expr, |$l:ident| $body:expr) => {
+        match $t.page() {
+            Page::Applications => Some({
+                let $l = &mut $t.apps;
+                $body
+            }),
+            Page::Processes => Some({
+                let $l = &mut $t.procs;
+                $body
+            }),
+            Page::Services => Some({
+                let $l = &mut $t.svc.list;
+                $body
+            }),
+            Page::Performance => None,
+        }
+    };
+}
 
 const ASK: WinId = WinId::named("ask");
 const PICK: WinId = WinId::named("pick");
@@ -124,45 +147,10 @@ impl Page {
     ];
 }
 
-/// A row on the Applications page: a window with a task button, or, while the compositor lists
-/// no windows, a program (one app scope).
-#[derive(Clone, Debug, PartialEq)]
-pub struct AppRow {
-    /// Its program's app scope; None for a window whose client runs in none.
-    pub unit: Option<String>,
-    pub app: Option<AppId>,
-    /// The program's name, from its desktop entry.
-    pub name: String,
-    pub icon: Option<String>,
-    pub window: Option<AppWindow>,
-    /// Its window, or a window of the program, stopped answering pings.
-    pub hung: bool,
-}
-
-impl AppRow {
-    /// The Task column: the window's title, else the program's name.
-    pub fn task(&self) -> &str {
-        match &self.window {
-            Some(w) if !w.title.is_empty() => &w.title,
-            _ => &self.name,
-        }
-    }
-
-    pub fn status(&self) -> String {
-        if self.hung {
-            tr!("status-not-responding")
-        } else {
-            tr!("status-running")
-        }
-    }
-}
-
 /// What End Task or End Process is waiting on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
     Scope(String),
-    /// One window of a program showing others, by its scope and the compositor's id for it.
-    Window(String, u64),
     /// A window whose client runs in no app scope, by the compositor's id for it, and that
     /// client's pid and start time as first sampled with the window up.
     Client {
@@ -170,9 +158,26 @@ pub enum Target {
         pid: i32,
         start: u64,
     },
-    /// A pid and the process's start time, so a reused pid is not taken for it.
-    Process(i32, u64),
+    /// End Process's process, or End Process Tree's with every one under it, the root first.
+    Processes(Vec<Held>),
 }
+
+/// A process End Process asked about, with the pidfd opened then, so no later signal reaches a
+/// pid reused since. Two are equal when pid and start time are.
+#[derive(Clone, Debug)]
+pub struct Held {
+    pub pid: i32,
+    pub start: u64,
+    fd: Rc<OwnedFd>,
+}
+
+impl PartialEq for Held {
+    fn eq(&self, o: &Held) -> bool {
+        (self.pid, self.start) == (o.pid, o.start)
+    }
+}
+
+impl Eq for Held {}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Ending {
@@ -185,12 +190,10 @@ struct Ending {
 
 #[derive(Clone, Debug)]
 enum Ask {
-    /// `fd` names the process the box was opened for, so Yes never signals a pid reused since.
+    /// End Process, or End Process Tree with the processes under the one named.
     EndProcess {
-        pid: i32,
-        start: u64,
         name: String,
-        fd: Rc<OwnedFd>,
+        procs: Vec<Held>,
     },
     EndNow(Target),
     StopService(services::Job),
@@ -200,7 +203,7 @@ impl Ask {
     /// What the box asks to end, which takes it down once it has ended.
     fn target(&self) -> Option<Target> {
         match self {
-            Ask::EndProcess { pid, start, .. } => Some(Target::Process(*pid, *start)),
+            Ask::EndProcess { procs, .. } => Some(Target::Processes(procs.clone())),
             Ask::EndNow(t) => Some(t.clone()),
             Ask::StopService(_) => None,
         }
@@ -210,10 +213,9 @@ impl Ask {
 /// Whether `t` is still running in the snapshot with these `scopes` and process `starts`.
 fn alive(starts: &HashMap<i32, u64>, scopes: &[Scope], t: &Target) -> bool {
     match t {
-        Target::Scope(unit) | Target::Window(unit, _) => scopes.iter().any(|s| &s.unit == unit),
-        Target::Client { pid, start, .. } | Target::Process(pid, start) => {
-            starts.get(pid) == Some(start)
-        }
+        Target::Scope(unit) => scopes.iter().any(|s| &s.unit == unit),
+        Target::Client { pid, start, .. } => starts.get(pid) == Some(start),
+        Target::Processes(ps) => ps.iter().any(|p| starts.get(&p.pid) == Some(&p.start)),
     }
 }
 
@@ -234,8 +236,8 @@ fn waits_on(starts: &HashMap<i32, u64>, snap: &Snapshot, entries: &[AppEntry], t
     alive(starts, &snap.scopes, t)
         && match t {
             Target::Scope(unit) => shows(unit),
-            Target::Window(_, id) | Target::Client { window: id, .. } => up(*id),
-            Target::Process(..) => true,
+            Target::Client { window: id, .. } => up(*id),
+            Target::Processes(..) => true,
         }
 }
 
@@ -257,6 +259,7 @@ enum Act {
     /// The process menu's rows, on the selected process.
     OpenLocation,
     EndProcess,
+    EndProcessTree,
     Properties,
     /// The service menu's rows, on the selected service.
     Service(Verb),
@@ -279,8 +282,13 @@ pub struct TaskMgr {
     suspended: bool,
     snap: Snapshot,
     tabs: TabStrip,
-    apps: List,
-    app_rows: Vec<AppRow>,
+    apps: List<TreeRows>,
+    forest: apptree::Forest,
+    /// The Applications rows as shown.
+    lines: Vec<apptree::Line>,
+    /// The Applications branches open.
+    open: std::collections::HashSet<NodeKey>,
+    app_sort: (TreeCol, bool),
     /// The windows not answering pings, as the compositor reports them.
     hung: Vec<Hung>,
     hung_rx: Option<Receiver<Vec<Hung>>>,
@@ -360,11 +368,18 @@ impl TaskMgr {
                 ],
                 0,
             ),
-            apps: List::new(vec![
-                Column::new(&tr!("column-task"), 260),
-                Column::new(&tr!("column-status"), 100),
-            ]),
-            app_rows: Vec::new(),
+            apps: List::new(
+                (TreeCol::ALL.iter())
+                    .map(|&c| Column {
+                        right: c != TreeCol::Name,
+                        ..Column::new(&tree_title(c), tree_width(c))
+                    })
+                    .collect(),
+            ),
+            forest: apptree::Forest::default(),
+            lines: Vec::new(),
+            open: Default::default(),
+            app_sort: (TreeCol::Name, true),
             hung: Vec::new(),
             hung_rx: None,
             end_task: worker::end_task,
@@ -409,6 +424,7 @@ impl TaskMgr {
         };
         t.show_columns();
         t.apps.view.frame = true;
+        t.apps.view.sort = Some((0, true));
         t.procs.view.frame = true;
         t.set_menus();
         t
@@ -493,20 +509,26 @@ impl TaskMgr {
         let row = |label: String, live: bool, act: Act| {
             (MenuItem::item(&label).enabled(live), live.then_some(act))
         };
-        Some(vec![
+        let mut rows = vec![
             row(tr!("menu-open-location"), file, Act::OpenLocation),
             (MenuItem::Separator, None),
             row(tr!("menu-end-process"), own, Act::EndProcess),
-            (MenuItem::Separator, None),
-            row(tr!("menu-properties"), file, Act::Properties),
-        ])
+        ];
+        if self.page() == Page::Applications {
+            rows.push(row(tr!("menu-end-process-tree"), own, Act::EndProcessTree));
+        }
+        rows.push((MenuItem::Separator, None));
+        rows.push(row(tr!("menu-properties"), file, Act::Properties));
+        Some(rows)
     }
 
-    /// The selected Applications row's menu: Minimize and Maximize grey for a program showing
-    /// no window, Go To Process for one whose process is not listed.
+    /// The selected Applications row's menu: a process's, or for a program, Minimize and
+    /// Maximize grey when it shows no window, Go To Process when its process is not listed.
     fn app_menu(&self) -> Option<Vec<(MenuItem, Option<Act>)>> {
-        let r = self.selected_app()?;
-        let window = r.window.is_some();
+        let Some(r) = self.selected_app() else {
+            return self.proc_menu();
+        };
+        let window = !r.windows.is_empty();
         let row = |label: String, live: bool, act: Act| {
             (MenuItem::item(&label).enabled(live), live.then_some(act))
         };
@@ -525,11 +547,11 @@ impl TaskMgr {
         ])
     }
 
-    /// The listed process behind Applications row `r`: its window's client, else the first of
-    /// its app scope's.
-    fn process_of(&self, r: &AppRow) -> Option<i32> {
+    /// The listed process behind program `r`: its first window's client, else the first of its
+    /// app scope's.
+    fn process_of(&self, r: &Program) -> Option<i32> {
         let listed = |pid: &i32| self.proc_rows.iter().any(|p| p.pid == *pid);
-        let client = (r.window.as_ref()).and_then(|w| i32::try_from(w.pid).ok());
+        let client = (r.windows.first()).and_then(|w| i32::try_from(w.pid).ok());
         let scope = (r.unit.as_ref())
             .and_then(|u| self.snap.scopes.iter().find(|s| s.unit == *u))
             .and_then(|s| s.pids.iter().copied().find(listed));
@@ -553,8 +575,7 @@ impl TaskMgr {
             .iter()
             .position(|p| *p == Page::Processes)
             .unwrap_or(1);
-        self.form_for = None;
-        self.set_menus();
+        self.page_shown();
         let at = self.proc_rows.iter().position(|p| p.pid == pid);
         if let Some(r) = pages::layout(self, ctx).list {
             self.procs.select(at, r, ctx);
@@ -600,6 +621,7 @@ impl TaskMgr {
                 self.popup = None;
                 match act {
                     Some(Act::EndProcess) => self.ask_end_process(ctx),
+                    Some(Act::EndProcessTree) => self.ask_end_tree(ctx),
                     Some(Act::SwitchTo) => self.on_app_window(WindowAct::Activate),
                     Some(Act::Minimize) => self.on_app_window(WindowAct::Minimize),
                     Some(Act::Maximize) => self.on_app_window(WindowAct::Maximize),
@@ -663,6 +685,7 @@ impl TaskMgr {
             Act::OpenLocation => return self.proc_file(reprisefs::apps::open_location_argv),
             Act::Properties => return self.proc_file(reprisefs::apps::properties_argv),
             Act::EndProcess
+            | Act::EndProcessTree
             | Act::Service(_)
             | Act::OpenLog
             | Act::SwitchTo
@@ -736,8 +759,7 @@ impl TaskMgr {
             .collect();
         let at = self.columns.iter().position(|&c| c == self.sort.0);
         self.procs.view.sort = at.map(|i| (i, self.sort.1));
-        self.send(worker::Cmd::Disk(self.columns.contains(&ProcColumn::Disk)));
-        self.send(worker::Cmd::Gpu(self.columns.contains(&ProcColumn::Gpu)));
+        self.want_readings();
         self.refresh_procs();
         self.refit = true;
     }
@@ -778,12 +800,16 @@ impl TaskMgr {
     fn fit_lists(&mut self, ctx: &Ctx) {
         let lay = pages::layout(self, ctx);
         let r = lay.list_area;
-        self.apps.fit_last(r, ctx);
+        let cm = ctx.theme.controls();
+        self.apps.view.fill_beside_bar(0, lay.apps_list, &cm);
+        if let Some(name) = self.apps.view.columns.first_mut() {
+            name.width = name.width.max(NAME_MIN);
+        }
         self.svc.list.fit_last(lay.svc_list, ctx);
         // The process list nearly always scrolls: fill beside its bar, or a horizontal one appears.
         let last = self.procs.view.columns.len() - 1;
         (self.procs.view).fill_beside_bar(last, r, &ctx.theme.controls());
-        self.apps.follow(r, ctx);
+        self.apps.follow(lay.apps_list, ctx);
         self.procs.follow(r, ctx);
         self.svc.list.follow(lay.svc_list, ctx);
         self.refit = false;
@@ -811,6 +837,24 @@ impl TaskMgr {
             Some(form::Event::None) | None => Reply::none(),
             Some(_) => Reply::redraw(),
         }
+    }
+
+    /// The page just opened: its form, menus and what the sampler reads.
+    fn page_shown(&mut self) {
+        self.form_for = None;
+        self.set_menus();
+        self.want_readings();
+        self.services_shown();
+    }
+
+    /// Reads what the open page shows: the Applications columns, or the Processes columns
+    /// picked.
+    fn want_readings(&self) {
+        let apps = self.page() == Page::Applications;
+        let has = |c| self.columns.contains(&c);
+        self.send(worker::Cmd::Disk(apps || has(ProcColumn::Disk)));
+        self.send(worker::Cmd::Gpu(apps || has(ProcColumn::Gpu)));
+        self.send(worker::Cmd::Programs(apps));
     }
 
     fn send(&self, cmd: worker::Cmd) {
@@ -880,65 +924,170 @@ impl TaskMgr {
         }
     }
 
-    /// The Applications rows: each program's windows with a task button, in the order they
-    /// opened, then the windows whose client runs in no app scope, or each program while the
-    /// compositor lists no windows.
+    /// The Applications tree from the last snapshot ([`apptree::build`]), its rows as
+    /// [`TaskMgr::open`] and the sort show them, and the column titles with their totals.
     fn refresh_apps(&mut self, ctx: &mut Ctx) {
-        let row_key = |r: &AppRow| (r.unit.clone(), r.window.as_ref().map(|w| w.id));
-        let keep = (self.apps.selected())
-            .and_then(|i| self.app_rows.get(i))
-            .map(row_key);
+        let keep = self.selected_line().map(|l| l.key.clone());
         let entries = self.entries.clone();
-        let (scopes, sandboxed) = (&self.snap.scopes, &self.snap.sandboxed);
-        let hung = |app_id: &str, pid: u32| self.hung.iter().any(|(a, p)| a == app_id && *p == pid);
-        self.app_rows = match self.snap.windows.as_deref() {
-            Some(windows) => {
-                let buttons = || windows.iter().filter(|w| w.button);
-                let scoped = (scopes.iter()).flat_map(|sc| {
-                    buttons()
-                        .filter(|w| is_program_window(sc, scopes, &entries, w, sandboxed))
-                        .map(|w| AppRow {
-                            hung: hung(&w.app_id, w.pid),
-                            window: Some(w.clone()),
-                            ..app_row(sc, &entries)
-                        })
-                });
-                let lone = buttons()
-                    .filter(|w| {
-                        !(scopes.iter())
-                            .any(|sc| is_program_window(sc, scopes, &entries, w, sandboxed))
-                    })
-                    .map(|w| AppRow {
-                        hung: hung(&w.app_id, w.pid),
-                        ..lone_row(w, &entries, &self.snap.procs)
-                    });
-                scoped.chain(lone).collect()
-            }
-            None => (scopes.iter())
-                .map(|sc| AppRow {
-                    hung: (self.hung.iter())
-                        .any(|(a, p)| is_client_of(sc, scopes, &entries, a, *p, sandboxed)),
-                    ..app_row(sc, &entries)
-                })
-                .collect(),
-        };
-        let rows: Vec<listview::Row> = (0..self.app_rows.len())
+        self.forest = apptree::build(&apptree::Session {
+            procs: &self.snap.procs,
+            uid: self.uid,
+            scopes: &self.snap.scopes,
+            windows: self.snap.windows.as_deref(),
+            sandboxed: &self.snap.sandboxed,
+            entries: &entries,
+            hung: &self.hung,
+        });
+        self.relines(keep, ctx);
+    }
+
+    /// The Applications rows again after the tree, a branch or the sort changed; `keep` stays
+    /// selected while it shows.
+    fn relines(&mut self, keep: Option<NodeKey>, ctx: &mut Ctx) {
+        let (lines, others) =
+            apptree::lines(&self.forest, &self.snap.procs, &self.open, self.app_sort);
+        self.lines = lines;
+        let rows: Vec<(listview::Row, Branch)> = (0..self.lines.len())
             .map(|i| {
-                let icon = self.app_rows[i].icon.clone();
-                listview::Row {
+                let icon = self.lines[i].icon.clone();
+                let l = &self.lines[i];
+                let branch = Branch {
+                    depth: l.depth,
+                    open: l.open,
+                };
+                let cells = TreeCol::ALL.iter().map(|&c| l.cell(c)).collect();
+                let row = listview::Row {
                     icon: icon.and_then(|n| self.icon(&n, ctx)),
-                    cells: vec![
-                        self.app_rows[i].task().to_string(),
-                        self.app_rows[i].status(),
-                    ],
-                }
+                    cells,
+                };
+                (row, branch)
             })
             .collect();
-        self.apps.view.rows = rows;
-        let at = keep.and_then(|k| self.app_rows.iter().position(|r| row_key(r) == k));
-        self.apps.view.selection.set_only(at);
-        let n = self.app_rows.len();
-        self.apps.view.top = self.apps.view.top.min(n.saturating_sub(1));
+        let v = &mut self.apps.view;
+        v.rows = TreeRows(rows);
+        v.groups = [
+            (others > 0).then(|| Group {
+                title: tr!("section-applications"),
+                first: 0,
+            }),
+            (others < self.lines.len()).then(|| Group {
+                title: tr!("section-processes"),
+                first: others,
+            }),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let at = keep.and_then(|k| self.lines.iter().position(|l| l.key == k));
+        v.selection.set_only(at);
+        v.top = v.top.min(self.lines.len().saturating_sub(1));
+        self.title_apps(ctx);
+    }
+
+    /// The Applications column titles, each with the machine's total for it where one is known,
+    /// and each column widened to its title.
+    fn title_apps(&mut self, ctx: &Ctx) {
+        let s = &self.snap;
+        let pct = |used: u64, total: u64| (total > 0).then(|| used as f64 / total as f64);
+        let (vram_used, vram_total) = (s.devices.gpus.iter())
+            .filter_map(|g| g.vram)
+            .fold((0, 0), |(u, t), (a, b)| (u + a, t + b));
+        let busiest = |v: &mut dyn Iterator<Item = f64>| v.reduce(f64::max);
+        let totals = [
+            None,
+            None,
+            s.cpu,
+            pct(s.mem.used(), s.mem.total),
+            pct(s.mem.swap_used(), s.mem.swap_total),
+            busiest(
+                &mut s
+                    .devices
+                    .disks
+                    .iter()
+                    .filter_map(|d| d.rates.map(|r| r.active)),
+            ),
+            busiest(&mut s.devices.gpus.iter().filter_map(|g| g.busy)),
+            pct(vram_used, vram_total),
+        ];
+        for ((col, c), total) in (self.apps.view.columns.iter_mut())
+            .zip(TreeCol::ALL)
+            .zip(totals)
+        {
+            let title = tree_title(c);
+            col.title = match total {
+                Some(f) => tr!(
+                    "column-total",
+                    title = title.as_str(),
+                    percent = ((f * 100.0).round() as u64).to_string()
+                ),
+                None => title,
+            };
+        }
+        let before: Vec<i32> = self.apps.view.columns.iter().map(|c| c.width).collect();
+        let (p, px) = (ctx.theme.paint(), ctx.theme.fonts.size_px);
+        (self.apps.view).fit_titles(&ctx.text, &p, px, ctx.theme.text);
+        self.refit |= self.apps.view.columns.iter().map(|c| c.width).ne(before);
+    }
+
+    /// Sorts the Applications rows by column `col`, the same column again the other way.
+    fn sort_apps(&mut self, col: usize, ctx: &mut Ctx) {
+        let Some(&c) = TreeCol::ALL.get(col) else {
+            return;
+        };
+        let ascending = match self.app_sort {
+            (old, asc) if old == c => !asc,
+            _ => c.ascending(),
+        };
+        self.app_sort = (c, ascending);
+        self.apps.view.sort = Some((col, ascending));
+        let keep = self.selected_line().map(|l| l.key.clone());
+        self.relines(keep, ctx);
+    }
+
+    /// Opens or closes the branch on Applications row `row`; a row under it that was selected
+    /// hands the selection to it.
+    fn toggle(&mut self, row: usize, ctx: &mut Ctx) {
+        let Some(l) = self.lines.get(row) else {
+            return;
+        };
+        let key = l.key.clone();
+        let depth = l.depth;
+        let inside = (self.apps.selected())
+            .filter(|&s| s > row)
+            .is_some_and(|s| self.lines[row + 1..=s].iter().all(|l| l.depth > depth));
+        if !self.open.remove(&key) {
+            self.open.insert(key.clone());
+        }
+        let keep = match inside {
+            true => Some(key),
+            false => self.selected_line().map(|l| l.key.clone()),
+        };
+        self.relines(keep, ctx);
+    }
+
+    /// Left or Right on the selected Applications row.
+    fn tree_key(&mut self, right: bool, r: reprisekit::raster::Rect, ctx: &mut Ctx) -> Reply {
+        let Some(row) = self.apps.selected() else {
+            return Reply::none();
+        };
+        match self.apps.view.tree_step(row, right) {
+            Some(TreeStep::Toggle(i)) => self.toggle(i, ctx),
+            Some(TreeStep::Select(i)) => {
+                self.apps.select(Some(i), r, ctx);
+                self.apps.view.focus_ring = true;
+            }
+            None => return Reply::none(),
+        }
+        Reply::redraw()
+    }
+
+    /// The summary over the Applications list: how many programs and processes run.
+    pub(crate) fn summary(&self) -> String {
+        tr!(
+            "apps-summary",
+            programs = self.forest.programs.len(),
+            processes = apptree::count(&self.forest)
+        )
     }
 
     fn refresh_procs(&mut self) {
@@ -961,12 +1110,30 @@ impl TaskMgr {
         self.procs.view.top = self.procs.view.top.min(n.saturating_sub(1));
     }
 
+    /// The selected process: on Applications, a process row's, else the Processes list's.
     fn selected_proc(&self) -> Option<&ProcRow> {
-        self.procs.selected().and_then(|i| self.proc_rows.get(i))
+        if self.page() != Page::Applications {
+            return self.procs.selected().and_then(|i| self.proc_rows.get(i));
+        }
+        match self.selected_line()?.key {
+            NodeKey::Process(pid, start) => {
+                (self.snap.procs.iter()).find(|p| p.pid == pid && p.start == start)
+            }
+            NodeKey::Program(_) => None,
+        }
     }
 
-    fn selected_app(&self) -> Option<&AppRow> {
-        self.apps.selected().and_then(|i| self.app_rows.get(i))
+    fn selected_line(&self) -> Option<&apptree::Line> {
+        self.apps.selected().and_then(|i| self.lines.get(i))
+    }
+
+    /// The program on the selected Applications row, when that row is a program's.
+    fn selected_app(&self) -> Option<&Program> {
+        let l = self.selected_line()?;
+        let NodeKey::Program(_) = l.key else {
+            return None;
+        };
+        self.forest.programs.get(l.program?)
     }
 
     /// Drops what is done ([`waits_on`]) and the questions about it, and offers End Now for each
@@ -987,49 +1154,25 @@ impl TaskMgr {
         }
     }
 
-    /// End Task: a window of a program showing others, or of a client in no app scope, is asked
-    /// to close alone; the last one ends its program as [`worker::end_task`] does; one not
-    /// answering offers End Now at once.
+    /// End Task on the selected program: one in an app scope ends as [`worker::end_task`] does,
+    /// windows in none are asked to close; one not answering offers End Now at once.
     fn end_task(&mut self) -> Reply {
-        let Some(row) = self.selected_app().cloned() else {
+        let Some(prog) = self.selected_app().cloned() else {
             return Reply::none();
         };
-        let task = row.task().to_string();
-        let Some(unit) = row.unit else {
-            return self.end_lone(row.window, task, row.hung);
+        let task = prog.name.clone();
+        let Some(unit) = prog.unit else {
+            return self.end_lone(prog.windows, task, prog.hung);
         };
-        if row.hung {
+        if prog.hung {
             let target = Target::Scope(unit);
-            self.ending.retain(|e| e.target != target);
-            if !(self.asks.iter()).any(|(_, a)| matches!(a, Ask::EndNow(t) if *t == target)) {
-                self.asks
-                    .ask(end_now_box(&task, false), Ask::EndNow(target));
-            }
+            self.offer_end_now(target, &task);
             return Reply::redraw_all();
-        }
-        if let Some(w) = &row.window {
-            let others = (self.app_rows.iter()).any(|r| {
-                r.unit.as_ref() == Some(&unit) && r.window.as_ref().is_some_and(|o| o.id != w.id)
-            });
-            if others {
-                (self.on_window)(w.clone(), WindowAct::Close);
-                self.wait_for(Target::Window(unit, w.id), task);
-                return Reply::redraw();
-            }
         }
         let Some(sc) = self.snap.scopes.iter().find(|s| s.unit == unit) else {
             return Reply::none();
         };
-        let outside: Vec<u32> = (self.snap.windows.iter().flatten())
-            .filter(|w| {
-                is_program_window(
-                    sc,
-                    &self.snap.scopes,
-                    &self.entries,
-                    w,
-                    &self.snap.sandboxed,
-                )
-            })
+        let outside: Vec<u32> = (prog.windows.iter())
             .map(|w| w.pid)
             .filter(|&pid| !i32::try_from(pid).is_ok_and(|p| sc.pids.contains(&p)))
             .collect();
@@ -1045,31 +1188,44 @@ impl TaskMgr {
         Reply::redraw()
     }
 
-    /// End Task on window `w`, whose client runs in no app scope: asks it to close, and offers
-    /// End Now (at once when it is not answering) only for a client [`TaskMgr::client_of`] names.
-    fn end_lone(&mut self, w: Option<AppWindow>, task: String, hung: bool) -> Reply {
-        let Some(w) = w else {
-            return Reply::none();
-        };
-        match self.client_of(&w) {
-            Some(target) if hung => {
-                self.ending.retain(|e| e.target != target);
-                if !(self.asks.iter()).any(|(_, a)| matches!(a, Ask::EndNow(t) if *t == target)) {
-                    self.asks
-                        .ask(end_now_box(&task, false), Ask::EndNow(target));
+    /// End Now for `target`, unless it is up already.
+    fn offer_end_now(&mut self, target: Target, task: &str) {
+        self.ending.retain(|e| e.target != target);
+        if !(self.asks.iter()).any(|(_, a)| matches!(a, Ask::EndNow(t) if *t == target)) {
+            self.asks.ask(end_now_box(task, false), Ask::EndNow(target));
+        }
+    }
+
+    /// End Task on `windows`, whose clients run in no app scope: asks each to close, and offers
+    /// End Now (at once, for each client, when the program is not answering) only for clients
+    /// [`TaskMgr::client_of`] names.
+    fn end_lone(&mut self, windows: Vec<AppWindow>, task: String, hung: bool) -> Reply {
+        if hung {
+            let process = |t: &Target| match t {
+                Target::Client { pid, start, .. } => Some((*pid, *start)),
+                _ => None,
+            };
+            let mut clients: Vec<Target> = Vec::new();
+            for t in windows.iter().filter_map(|w| self.client_of(w)) {
+                if !clients.iter().any(|c| process(c) == process(&t)) {
+                    clients.push(t);
                 }
-                Reply::redraw_all()
             }
-            Some(target) => {
-                (self.on_window)(w, WindowAct::Close);
-                self.wait_for(target, task);
-                Reply::redraw()
-            }
-            None => {
-                (self.on_window)(w, WindowAct::Close);
-                Reply::redraw()
+            if !clients.is_empty() {
+                for t in clients {
+                    self.offer_end_now(t, &task);
+                }
+                return Reply::redraw_all();
             }
         }
+        for w in windows {
+            let target = self.client_of(&w);
+            (self.on_window)(w, WindowAct::Close);
+            if let Some(target) = target {
+                self.wait_for(target, task.clone());
+            }
+        }
+        Reply::redraw()
     }
 
     /// What End Now may end for window `w`, whose client runs in no app scope: its client as
@@ -1102,14 +1258,27 @@ impl TaskMgr {
         });
     }
 
+    /// A double click or Enter on Applications row `row`: Switch To on a program showing a
+    /// window, else the row's branch opens or closes.
+    fn activate(&mut self, row: usize, ctx: &mut Ctx) -> Reply {
+        if self.selected_app().is_some_and(|p| !p.windows.is_empty()) {
+            return self.switch_to();
+        }
+        if self.lines.get(row).is_some_and(|l| l.open.is_some()) {
+            self.toggle(row, ctx);
+            return Reply::redraw();
+        }
+        Reply::none()
+    }
+
     fn switch_to(&mut self) -> Reply {
         self.on_app_window(WindowAct::Activate)
     }
 
-    /// Does `act` to the selected Applications row's window. A row has none without the
+    /// Does `act` to the selected program's first window. A program has none without the
     /// compositor's window list, and then the act does nothing.
     fn on_app_window(&mut self, act: WindowAct) -> Reply {
-        if let Some(w) = self.selected_app().and_then(|r| r.window.clone()) {
+        if let Some(w) = self.selected_app().and_then(|r| r.windows.first().cloned()) {
             (self.on_window)(w, act);
         }
         Reply::none()
@@ -1122,37 +1291,83 @@ impl TaskMgr {
         if p.uid != self.uid {
             return Reply::none();
         }
-        let fd = match (self.open_process)(p.pid, p.start) {
-            Ok(fd) => Rc::new(fd),
+        let held = match (self.open_process)(p.pid, p.start) {
+            Ok(fd) => Held {
+                pid: p.pid,
+                start: p.start,
+                fd: Rc::new(fd),
+            },
             Err(e) => {
                 log::info!("end process {}: {e}", p.pid);
                 return Reply::none();
             }
         };
-        let b = MsgBox::new(
-            tr!("warning-title"),
-            Fields {
-                text: tr!(
-                    "end-process-text",
-                    name = p.name.as_str(),
-                    pid = p.pid.to_string()
-                ),
-                icon: ctx.icons.get("dialog-warning", 32),
-                buttons: vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
-                default: 1,
-                min_text_h: None,
-                min_w: 0,
-                max_w: repriseapp::dialog_max_w(),
-            },
-        )
-        .sounding(repriseapp::sound::Event::Warning);
+        let b = end_process_box(
+            tr!(
+                "end-process-text",
+                name = p.name.as_str(),
+                pid = p.pid.to_string()
+            ),
+            ctx,
+        );
         self.asks.ask(
             b,
             Ask::EndProcess {
-                pid: p.pid,
-                start: p.start,
                 name: p.name,
-                fd,
+                procs: vec![held],
+            },
+        );
+        Reply::redraw()
+    }
+
+    /// End Process Tree on the selected Applications process: asks first, as End Process does,
+    /// naming the process and how many under it it holds a pidfd for.
+    fn ask_end_tree(&mut self, ctx: &mut Ctx) -> Reply {
+        let Some(p) = self.selected_proc().cloned() else {
+            return Reply::none();
+        };
+        let key = NodeKey::Process(p.pid, p.start);
+        let Some(node) = apptree::find(&self.forest, &self.snap.procs, &key) else {
+            return Reply::none();
+        };
+        let mut all = Vec::new();
+        apptree::subtree(node, &mut all);
+        let procs: Vec<&ProcRow> = (all.iter())
+            .map(|&i| &self.snap.procs[i])
+            .filter(|q| q.uid == self.uid)
+            .collect();
+        if procs.first().is_none_or(|q| q.pid != p.pid) {
+            return Reply::none();
+        }
+        let mut held = Vec::new();
+        for q in procs {
+            match (self.open_process)(q.pid, q.start) {
+                Ok(fd) => held.push(Held {
+                    pid: q.pid,
+                    start: q.start,
+                    fd: Rc::new(fd),
+                }),
+                Err(e) if q.pid == p.pid => {
+                    log::info!("end process tree {}: {e}", p.pid);
+                    return Reply::none();
+                }
+                Err(e) => log::info!("end process tree {}: {}: {e}", p.pid, q.pid),
+            }
+        }
+        let b = end_process_box(
+            tr!(
+                "end-tree-text",
+                name = p.name.as_str(),
+                pid = p.pid.to_string(),
+                under = held.len() - 1
+            ),
+            ctx,
+        );
+        self.asks.ask(
+            b,
+            Ask::EndProcess {
+                name: p.name,
+                procs: held,
             },
         );
         Reply::redraw()
@@ -1166,29 +1381,35 @@ impl TaskMgr {
             return;
         }
         match ask {
-            Ask::EndProcess {
-                pid,
-                start,
-                name,
-                fd,
-            } => match worker::signal(&fd, SIGTERM) {
-                Ok(()) => self.wait_for(Target::Process(pid, start), name),
-                Err(e) => log::warn!("end process {pid}: {e}"),
-            },
+            Ask::EndProcess { name, procs } => {
+                let sent = (procs.iter())
+                    .filter(|h| match worker::signal(&h.fd, SIGTERM) {
+                        Ok(()) => true,
+                        Err(e) => {
+                            log::info!("end process {}: {e}", h.pid);
+                            false
+                        }
+                    })
+                    .count();
+                if sent > 0 {
+                    self.wait_for(Target::Processes(procs), name);
+                }
+            }
             Ask::EndNow(Target::Client { window, pid, start }) => {
                 match (self.open_process)(pid, start).and_then(|fd| worker::signal(&fd, SIGKILL)) {
                     Ok(()) => {}
                     Err(e) => log::info!("end window {window} now: pid {pid}: {e}"),
                 }
             }
-            Ask::EndNow(Target::Scope(unit) | Target::Window(unit, _)) => {
-                worker::kill_scope(unit, SIGKILL)
-            }
-            Ask::EndNow(Target::Process(pid, start)) => {
-                if self.starts.get(&pid) == Some(&start)
-                    && let Err(e) = worker::kill_pid(pid, SIGKILL)
-                {
-                    log::warn!("end process {pid} now: {e}");
+            Ask::EndNow(Target::Scope(unit)) => worker::kill_scope(unit, SIGKILL),
+            Ask::EndNow(Target::Processes(procs)) => {
+                for h in &procs {
+                    match worker::signal(&h.fd, SIGKILL) {
+                        Err(e) if e.raw_os_error() != Some(libc::ESRCH) => {
+                            log::warn!("end process {} now: {e}", h.pid);
+                        }
+                        _ => {}
+                    }
                 }
             }
             Ask::StopService(job) => self.run_service_job(job, ctx),
@@ -1250,15 +1471,6 @@ impl TaskMgr {
         }
     }
 
-    fn list(&mut self) -> Option<&mut List> {
-        match self.page() {
-            Page::Applications => Some(&mut self.apps),
-            Page::Processes => Some(&mut self.procs),
-            Page::Services => Some(&mut self.svc.list),
-            Page::Performance => None,
-        }
-    }
-
     fn press(&mut self, at: Click, button: u32, ctx: &mut Ctx) -> Reply {
         let (x, y) = (at.x, at.y);
         self.alt_arm.interrupt();
@@ -1284,9 +1496,7 @@ impl TaskMgr {
             }
             if let Some(i) = reprisekit::controls::tabstrip::hit(&lay.tabs, x, y) {
                 self.tabs.open = i;
-                self.form_for = None;
-                self.set_menus();
-                self.services_shown();
+                self.page_shown();
                 return Reply::redraw();
             }
         }
@@ -1302,10 +1512,17 @@ impl TaskMgr {
             if self.filter_focused() {
                 self.form.set_focus(None);
             }
-            let list = self.list().expect("a page with a list");
-            let press = list.press(at, button, r, ctx);
+            if page == Page::Applications && button == BTN_LEFT {
+                let l = self.apps.layout(r, ctx);
+                if let Some(row) = self.apps.view.expander_at(&l, x, y) {
+                    self.apps.select(Some(row), r, ctx);
+                    self.toggle(row, ctx);
+                    return Reply::redraw();
+                }
+            }
+            let press = on_list!(self, |l| l.press(at, button, r, ctx)).unwrap_or(Press::None);
             return match press {
-                Press::Activate(_) if page == Page::Applications => self.switch_to(),
+                Press::Activate(i) if page == Page::Applications => self.activate(i, ctx),
                 Press::Row(_) if page == Page::Applications && button == BTN_RIGHT => {
                     self.open_app_menu(x, y, ctx, false)
                 }
@@ -1339,10 +1556,9 @@ impl TaskMgr {
         let hot = reprisekit::controls::tabstrip::hit(&lay.tabs, x, y);
         let tab = self.tabs.hover(hot) && ctx.styled();
         let mut tick = false;
-        let list = match (lay.list, self.list()) {
-            (Some(r), Some(l)) => l.motion(x, y, r, ctx),
-            _ => false,
-        };
+        let list = lay
+            .list
+            .is_some_and(|r| on_list!(self, |l| l.motion(x, y, r, ctx)) == Some(true));
         let perf = match &lay.perf {
             Some(pl) => self.perf_motion(x, y, pl, ctx),
             None => false,
@@ -1401,9 +1617,7 @@ impl TaskMgr {
             let n = Page::ALL.len();
             let back = k.mods.shift || k.sym == keysym::ISO_LEFT_TAB;
             self.tabs.open = (self.tabs.open + if back { n - 1 } else { 1 }) % n;
-            self.form_for = None;
-            self.set_menus();
-            self.services_shown();
+            self.page_shown();
             return Reply::redraw();
         }
         if k.mods.alt
@@ -1420,8 +1634,17 @@ impl TaskMgr {
             return Reply::redraw();
         }
         let lay = pages::layout(self, ctx);
-        if let (Some(r), Some(list)) = (lay.list, self.list())
-            && let Some(moved) = list.key(k, r, ctx)
+        if let Some(r) = lay.list
+            && self.page() == Page::Applications
+            && matches!(
+                k.sym,
+                keysym::LEFT | keysym::KP_LEFT | keysym::RIGHT | keysym::KP_RIGHT
+            )
+        {
+            return self.tree_key(matches!(k.sym, keysym::RIGHT | keysym::KP_RIGHT), r, ctx);
+        }
+        if let Some(r) = lay.list
+            && let Some(Some(moved)) = on_list!(self, |l| l.key(k, r, ctx))
         {
             return redraw(moved);
         }
@@ -1432,12 +1655,17 @@ impl TaskMgr {
         }
         let menu_key = k.sym == keysym::MENU || (k.sym == keysym::F10 && k.mods.shift);
         if menu_key && self.page() != Page::Performance {
-            let (Some(r), Some(list)) = (lay.list, self.list()) else {
+            let Some(r) = lay.list else {
                 return Reply::none();
             };
-            let l = list.layout(r, ctx);
-            let row = list.selected().unwrap_or(0) as i32;
-            let y = l.body.y + (row - list.view.top as i32 + 1) * l.row_h();
+            let Some((l, row, top)) = on_list!(self, |l| (
+                l.layout(r, ctx),
+                l.selected().unwrap_or(0) as i32,
+                l.view.top as i32
+            )) else {
+                return Reply::none();
+            };
+            let y = l.body.y + (row - top + 1) * l.row_h();
             return match self.page() {
                 Page::Applications => self.open_app_menu(l.body.x + 20, y, ctx, true),
                 Page::Services => self.open_service_menu(l.body.x + 20, y, ctx, true),
@@ -1446,9 +1674,15 @@ impl TaskMgr {
         }
         match (k.sym, self.page()) {
             (keysym::F5, _) => self.act(Act::Refresh),
-            (keysym::DELETE | keysym::KP_DELETE, Page::Applications) => self.end_task(),
+            (keysym::DELETE | keysym::KP_DELETE, Page::Applications) => match self.selected_app() {
+                Some(_) => self.end_task(),
+                None => self.ask_end_process(ctx),
+            },
             (keysym::DELETE | keysym::KP_DELETE, Page::Processes) => self.ask_end_process(ctx),
-            (keysym::RETURN | keysym::KP_ENTER, Page::Applications) => self.switch_to(),
+            (keysym::RETURN | keysym::KP_ENTER, Page::Applications) => match self.apps.selected() {
+                Some(i) => self.activate(i, ctx),
+                None => Reply::none(),
+            },
             (keysym::RETURN | keysym::KP_ENTER, Page::Services) => self.open_log(ctx),
             _ => Reply::none(),
         }
@@ -1576,20 +1810,20 @@ impl TaskMgr {
             }
             Event::Pointer(PointerInput::Motion { x, y }) => self.motion(x, y, ctx),
             Event::Pointer(PointerInput::Release { .. }) => {
-                let held = [
-                    &mut self.apps,
-                    &mut self.procs,
-                    &mut self.perf.sensors,
-                    &mut self.svc.list,
-                ]
-                .map(|l| l.release(ctx));
-                if let Some(c) = held[1].column {
+                let apps = self.apps.release(ctx);
+                let held = [&mut self.procs, &mut self.perf.sensors, &mut self.svc.list]
+                    .map(|l| l.release(ctx));
+                if let Some(c) = apps.column {
+                    self.sort_apps(c, ctx);
+                }
+                if let Some(c) = held[0].column {
                     self.sort_by(c);
                 }
-                if let Some(c) = held[3].column {
+                if let Some(c) = held[2].column {
                     self.sort_services(c);
                 }
-                let list = self.let_go_lists(ctx.styled()) | held.iter().any(|h| h.redraw);
+                let list =
+                    self.let_go_lists(ctx.styled()) | apps.redraw | held.iter().any(|h| h.redraw);
                 let ev = self.form.release();
                 let r = self.form_event(ev, ctx);
                 Reply {
@@ -1599,7 +1833,8 @@ impl TaskMgr {
             }
             Event::Pointer(PointerInput::Leave) => {
                 let tip = self.tip.take().is_some_and(|t| t.shown);
-                let list = self.list().is_some_and(|l| l.leave(ctx)) | self.perf_leave(ctx);
+                let list = on_list!(self, |l| l.leave(ctx)) == Some(true);
+                let list = list | self.perf_leave(ctx);
                 let title = self.bar.leave() && ctx.styled();
                 let tab = self.tabs.hover(None) && ctx.styled();
                 let form = !matches!(self.form.leave(), form::Event::None);
@@ -1610,15 +1845,19 @@ impl TaskMgr {
                 if let Some(pl) = &lay.perf {
                     return redraw(self.perf_wheel(rows, x, y, pl, ctx));
                 }
-                match (lay.list, self.list()) {
-                    (Some(r), Some(l)) if r.contains(x, y) => redraw(l.wheel(rows, r, ctx)),
+                match lay.list {
+                    Some(r) if r.contains(x, y) => {
+                        redraw(on_list!(self, |l| l.wheel(rows, r, ctx)) == Some(true))
+                    }
                     _ => Reply::none(),
                 }
             }
             Event::Pointer(PointerInput::ScrollAcross { x, y, cols }) => {
                 let lay = pages::layout(self, ctx);
-                match (lay.list, self.list()) {
-                    (Some(r), Some(l)) if r.contains(x, y) => redraw(l.wheel_across(cols, r, ctx)),
+                match lay.list {
+                    Some(r) if r.contains(x, y) => {
+                        redraw(on_list!(self, |l| l.wheel_across(cols, r, ctx)) == Some(true))
+                    }
                     _ => Reply::none(),
                 }
             }
@@ -1629,44 +1868,6 @@ impl TaskMgr {
             }
             _ => Reply::none(),
         }
-    }
-}
-
-fn app_row(sc: &scopes::Scope, entries: &[AppEntry]) -> AppRow {
-    let e = reprisefs::apps::entry_for_app_id(entries, &sc.app, |_| true);
-    AppRow {
-        unit: Some(sc.unit.clone()),
-        app: Some(sc.app.clone()),
-        name: e.map_or_else(|| sc.app.to_string(), |e| e.name.clone()),
-        icon: e.and_then(|e| e.icon.clone()),
-        window: None,
-        hung: false,
-    }
-}
-
-/// The row of window `w`, whose client runs in no app scope: named and drawn from the entry its
-/// app id names, else named by its app id, its client's process name or as untitled.
-fn lone_row(w: &AppWindow, entries: &[AppEntry], procs: &[ProcRow]) -> AppRow {
-    let app = AppId::new(&w.app_id);
-    let e = (app.as_ref()).and_then(|a| reprisefs::apps::entry_for_app_id(entries, a, |_| true));
-    let process = || {
-        let pid = i32::try_from(w.pid).ok().filter(|&p| p > 0)?;
-        (procs.iter())
-            .find(|p| p.pid == pid)
-            .map(|p| p.name.clone())
-    };
-    let name = match e {
-        Some(e) => e.name.clone(),
-        None if !w.app_id.is_empty() => w.app_id.clone(),
-        None => process().unwrap_or_else(|| tr!("task-untitled")),
-    };
-    AppRow {
-        unit: None,
-        app,
-        name,
-        icon: e.and_then(|e| e.icon.clone()),
-        window: Some(w.clone()),
-        hung: false,
     }
 }
 
@@ -1735,6 +1936,52 @@ pub fn grouped(n: u64) -> String {
         out.push(c);
     }
     out
+}
+
+/// End Process's question, `text` naming what it ends.
+fn end_process_box(text: String, ctx: &mut Ctx) -> MsgBox {
+    MsgBox::new(
+        tr!("warning-title"),
+        Fields {
+            text,
+            icon: ctx.icons.get("dialog-warning", 32),
+            buttons: vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
+            default: 1,
+            min_text_h: None,
+            min_w: 0,
+            max_w: repriseapp::dialog_max_w(),
+        },
+    )
+    .sounding(repriseapp::sound::Event::Warning)
+}
+
+/// The Applications column `c`'s width at 100%; Name takes what the others leave
+/// ([`TaskMgr::fit_lists`]).
+fn tree_width(c: TreeCol) -> i32 {
+    match c {
+        TreeCol::Name => NAME_MIN,
+        TreeCol::Pid => 42,
+        TreeCol::Cpu | TreeCol::Gpu => 44,
+        TreeCol::Memory | TreeCol::GpuMemory => 72,
+        TreeCol::Swap => 56,
+        TreeCol::Disk => 60,
+    }
+}
+
+/// The narrowest the Applications Name column fits into, at 100%.
+const NAME_MIN: i32 = 120;
+
+fn tree_title(c: TreeCol) -> String {
+    match c {
+        TreeCol::Name => tr!("col-program-name"),
+        TreeCol::Pid => tr!("col-pid"),
+        TreeCol::Cpu => tr!("col-cpu"),
+        TreeCol::Memory => tr!("col-program-memory"),
+        TreeCol::Swap => tr!("col-swap"),
+        TreeCol::Disk => tr!("col-disk"),
+        TreeCol::Gpu => tr!("col-gpu"),
+        TreeCol::GpuMemory => tr!("col-gpu-memory"),
+    }
 }
 
 /// End Now for `name`, which `asked` to end first, or found not responding.
@@ -1822,9 +2069,11 @@ impl App for TaskMgr {
         self.svc.reader = Some(services::spawn(post.clone()));
         self.svc.post = Some(post);
         if let Some(mut s) = self.sampler.take() {
-            s.disk = self.columns.contains(&ProcColumn::Disk);
+            let apps = self.page() == Page::Applications;
+            s.disk = apps || self.columns.contains(&ProcColumn::Disk);
+            s.programs = apps;
             if let Some(d) = s.devices.as_mut() {
-                d.proc_gpu = self.columns.contains(&ProcColumn::Gpu);
+                d.proc_gpu = apps || self.columns.contains(&ProcColumn::Gpu);
             }
             let (tx, rx) = std::sync::mpsc::channel();
             let wake = waker.clone();

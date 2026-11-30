@@ -84,6 +84,8 @@ pub struct Readings {
     pub sensors: Vec<hwmon::Chip>,
     /// Each process's share of its busiest GPU engine, 0 to 1, when asked for.
     pub proc_gpu: HashMap<i32, f64>,
+    /// Each process's GPU memory in bytes, read along with [`Self::proc_gpu`].
+    pub proc_gpu_mem: HashMap<i32, u64>,
 }
 
 /// The CPU's name in `/proc/cpuinfo` text.
@@ -189,6 +191,7 @@ impl Sampler {
                 }
             }
             r.proc_gpu = usage.procs;
+            r.proc_gpu_mem = usage.memory;
         } else {
             self.gpu_meter = fdinfo::Meter::default();
             self.drm_fds.clear();
@@ -300,7 +303,9 @@ impl Sampler {
                 }
             }
         }
-        self.gpu_meter.sample(now, &clients).unwrap_or_default()
+        let mut usage = self.gpu_meter.sample(now, &clients).unwrap_or_default();
+        usage.memory = fdinfo::memory(&clients);
+        usage
     }
 }
 

@@ -60,6 +60,9 @@ fn proc(pid: i32, name: &str, uid: u32, cpu: f64, mem_kb: u64) -> ProcRow {
         cmdline: format!("/usr/bin/{name} --flag"),
         disk: None,
         gpu: None,
+        ppid: 1,
+        swap_kb: None,
+        gpu_mem: None,
     }
 }
 
@@ -179,18 +182,41 @@ pub(crate) fn centre(r: reprisekit::raster::Rect) -> (i32, i32) {
     (r.x + r.width / 2, r.y + r.height / 2)
 }
 
+/// The middle of row `i`'s height, 20 px into the body, past any group heading above it.
 fn row_point(t: &TaskMgr, ctx: &Ctx, i: usize) -> (i32, i32) {
     let r = pages::layout(t, ctx).list.unwrap();
-    let list = match t.page() {
-        Page::Applications => &t.apps,
-        Page::Services => &t.svc.list,
-        _ => &t.procs,
+    let hit = |x: i32, y: i32| match t.page() {
+        Page::Applications => t.apps.view.hit(&t.apps.layout(r, ctx), x, y),
+        Page::Services => t.svc.list.view.hit(&t.svc.list.layout(r, ctx), x, y),
+        _ => t.procs.view.hit(&t.procs.layout(r, ctx), x, y),
     };
-    let l = list.layout(r, ctx);
-    (
-        l.body.x + 20,
-        l.body.y + l.row_h() / 2 + i as i32 * l.row_h(),
-    )
+    let l = t.procs.layout(r, ctx);
+    let x = l.body.x + 20;
+    let ys: Vec<i32> = (l.body.y..l.body.bottom())
+        .filter(|&y| hit(x, y) == listview::Hit::Row(i))
+        .collect();
+    (x, ys[ys.len() / 2])
+}
+
+/// The Applications rows' names, as shown.
+fn app_names(t: &TaskMgr) -> Vec<&str> {
+    t.lines.iter().map(|l| l.name.as_str()).collect()
+}
+
+/// Clicks the Applications row named `name`.
+fn select_app(t: &mut TaskMgr, ctx: &mut Ctx, name: &str) {
+    let i = app_names(t)
+        .iter()
+        .position(|n| *n == name)
+        .expect("a row of that name");
+    click_row(t, ctx, i);
+}
+
+/// The program named `name` on Applications.
+fn program<'a>(t: &'a TaskMgr, name: &str) -> &'a apptree::Program {
+    (t.forest.programs.iter())
+        .find(|p| p.name == name)
+        .expect("a program of that name")
 }
 
 fn click_row(t: &mut TaskMgr, ctx: &mut Ctx, i: usize) {
@@ -209,13 +235,16 @@ pub(crate) fn open(t: &mut TaskMgr, ctx: &mut Ctx, page: Page) {
 fn each_app_scope_is_one_program_named_by_its_desktop_entry() {
     let mut ctx = ctx();
     let t = loaded(&mut ctx);
-    let names: Vec<&str> = t.app_rows.iter().map(|r| r.name.as_str()).collect();
     assert_eq!(
-        names,
-        ["Ark", "Notepad", "mystery"],
-        "an entry-less scope shows its id"
+        app_names(&t),
+        ["Ark", "mystery", "Notepad"],
+        "by name; an entry-less scope shows its id"
     );
-    assert_eq!(t.apps.view.rows[0].cells, ["Ark", "Running"]);
+    assert_eq!(
+        t.apps.view.rows[0].0.cells,
+        ["Ark", "", "12", "82,048 K", "", "-", "", ""],
+        "a program sums its processes"
+    );
 }
 
 #[test]
@@ -327,27 +356,28 @@ fn end_process_asks_first_and_offers_end_now_once_it_outlives_the_wait() {
     open(&mut t, &mut ctx, Page::Processes);
     click_row(&mut t, &mut ctx, 2);
     t.event(MAIN, key(keysym::DELETE), &mut ctx);
-    let Some((_, Ask::EndProcess { pid, start, .. })) = t.asks.up() else {
+    let Some((_, Ask::EndProcess { procs, .. })) = t.asks.up() else {
         panic!("Delete asks before ending");
     };
-    assert_eq!((*pid, *start), (42, 142));
+    assert_eq!(procs[..], [held(42, 142)]);
     assert_eq!(t.children().len(), 1, "the warning opens as a window");
     t.asks.close();
-    t.wait_for(Target::Process(42, 142), "helper".into());
+    t.wait_for(Target::Processes(vec![held(42, 142)]), "helper".into());
     t.take(snapshot(), &mut ctx);
     assert!(t.asks.is_empty(), "it has a few seconds to end");
     t.ending[0].since -= END_WAIT;
     t.take(snapshot(), &mut ctx);
     assert!(matches!(
         t.asks.up(),
-        Some((_, Ask::EndNow(Target::Process(42, 142))))
+        Some((_, Ask::EndNow(Target::Processes(ps)))) if ps[..] == [held(42, 142)]
     ));
     t.asks.close();
-    t.answered(Ask::EndNow(Target::Process(42, 142)), Some(1), &ctx);
+    let target = Target::Processes(vec![held(42, 142)]);
+    t.answered(Ask::EndNow(target), Some(1), &ctx);
     assert!(t.ending.is_empty(), "Cancel stops waiting");
     let mut s = snapshot();
     s.procs[3].start = 999;
-    t.wait_for(Target::Process(42, 142), "helper".into());
+    t.wait_for(Target::Processes(vec![held(42, 142)]), "helper".into());
     t.take(s, &mut ctx);
     assert!(
         t.ending.is_empty(),
@@ -373,7 +403,7 @@ fn end_process_asks_nothing_for_a_process_gone_since_the_sample() {
 fn an_ended_program_is_no_longer_waited_on() {
     let mut ctx = ctx();
     let mut t = loaded(&mut ctx);
-    let unit = t.app_rows[0].unit.clone().unwrap();
+    let unit = program(&t, "Ark").unit.clone().unwrap();
     t.wait_for(Target::Scope(unit), "Ark".into());
     t.ending[0].since -= END_WAIT;
     let mut s = snapshot();
@@ -391,12 +421,12 @@ fn a_question_about_a_process_that_exits_is_withdrawn_and_the_next_comes_up() {
     open(&mut t, &mut ctx, Page::Processes);
     click_row(&mut t, &mut ctx, 2);
     t.event(MAIN, key(keysym::DELETE), &mut ctx);
-    let unit = t.app_rows[0].unit.clone().unwrap();
+    let unit = program(&t, "Ark").unit.clone().unwrap();
     t.wait_for(Target::Scope(unit.clone()), "Ark".into());
     t.ending[0].since -= END_WAIT;
     t.take(snapshot(), &mut ctx);
     assert!(
-        matches!(t.asks.up(), Some((_, Ask::EndProcess { pid: 42, .. }))),
+        matches!(t.asks.up(), Some((_, Ask::EndProcess { procs, .. })) if procs[0].pid == 42),
         "End Now waits behind the End Process question"
     );
     let first = t.asks.win();
@@ -419,8 +449,17 @@ fn the_buttons_follow_the_selection() {
     assert!(!enabled(&t, pages::END_TASK));
     click_row(&mut t, &mut ctx, 0);
     pages::follow_form(&mut t, &ctx);
-    assert!(enabled(&t, pages::END_TASK));
-    assert!(enabled(&t, pages::SWITCH_TO));
+    let live = |t: &TaskMgr| {
+        [pages::END_PROCESS, pages::END_TASK, pages::SWITCH_TO].map(|id| enabled(t, id))
+    };
+    assert_eq!(live(&t), [false, true, false], "Ark shows no window");
+    t.take(notepads(), &mut ctx);
+    pages::follow_form(&mut t, &ctx);
+    assert_eq!(live(&t), [false, true, true]);
+    t.event(MAIN, key(keysym::RIGHT), &mut ctx);
+    t.event(MAIN, key(keysym::DOWN), &mut ctx);
+    pages::follow_form(&mut t, &ctx);
+    assert_eq!(live(&t), [true, false, false], "a process of Ark's");
 }
 
 #[derive(Debug, PartialEq)]
@@ -429,6 +468,7 @@ enum Sent {
     Now,
     Disk(bool),
     Gpu(bool),
+    Programs(bool),
 }
 
 fn sent(rx: &std::sync::mpsc::Receiver<worker::Cmd>) -> Vec<Sent> {
@@ -438,6 +478,7 @@ fn sent(rx: &std::sync::mpsc::Receiver<worker::Cmd>) -> Vec<Sent> {
             worker::Cmd::Now => Sent::Now,
             worker::Cmd::Disk(on) => Sent::Disk(on),
             worker::Cmd::Gpu(on) => Sent::Gpu(on),
+            worker::Cmd::Programs(on) => Sent::Programs(on),
         })
         .collect()
 }
@@ -604,15 +645,31 @@ fn the_disk_column_turns_the_io_reading_on_and_off() {
     let (_out, rx) = std::sync::mpsc::channel();
     t.worker = Some(worker::Handle { tx, rx });
     open(&mut t, &mut ctx, Page::Processes);
+    assert_eq!(
+        sent(&cmds),
+        [Sent::Disk(false), Sent::Gpu(false), Sent::Programs(false)],
+        "Applications read them all; Processes only for its columns"
+    );
     pick_columns(&mut t, &mut ctx, &["disk"]);
-    assert_eq!(sent(&cmds), [Sent::Disk(true), Sent::Gpu(false)]);
+    assert_eq!(
+        sent(&cmds),
+        [Sent::Disk(true), Sent::Gpu(false), Sent::Programs(false)]
+    );
     let mut s = snapshot();
     s.procs[2].disk = Some(2048);
     t.take(s, &mut ctx);
     assert_eq!(t.procs.view.rows[0].cells[5], "2 KB/s");
     assert_eq!(t.procs.view.rows[1].cells[5], "", "blank where unreadable");
     t.set_columns(columns::defaults());
-    assert_eq!(sent(&cmds), [Sent::Disk(false), Sent::Gpu(false)]);
+    assert_eq!(
+        sent(&cmds),
+        [Sent::Disk(false), Sent::Gpu(false), Sent::Programs(false)]
+    );
+    open(&mut t, &mut ctx, Page::Applications);
+    assert_eq!(
+        sent(&cmds),
+        [Sent::Disk(true), Sent::Gpu(true), Sent::Programs(true)]
+    );
 }
 
 #[test]
@@ -623,8 +680,12 @@ fn the_gpu_column_turns_the_gpu_client_reading_on_and_off() {
     let (_out, rx) = std::sync::mpsc::channel();
     t.worker = Some(worker::Handle { tx, rx });
     open(&mut t, &mut ctx, Page::Processes);
+    sent(&cmds);
     pick_columns(&mut t, &mut ctx, &["gpu"]);
-    assert_eq!(sent(&cmds), [Sent::Disk(false), Sent::Gpu(true)]);
+    assert_eq!(
+        sent(&cmds),
+        [Sent::Disk(false), Sent::Gpu(true), Sent::Programs(false)]
+    );
     let mut s = snapshot();
     s.procs[2].gpu = Some(0.25);
     t.take(s, &mut ctx);
@@ -632,7 +693,10 @@ fn the_gpu_column_turns_the_gpu_client_reading_on_and_off() {
     assert_eq!(t.procs.view.rows[0].cells[5], "25");
     assert_eq!(t.procs.view.rows[1].cells[5], "", "blank without a client");
     t.set_columns(columns::defaults());
-    assert_eq!(sent(&cmds), [Sent::Disk(false), Sent::Gpu(false)]);
+    assert_eq!(
+        sent(&cmds),
+        [Sent::Disk(false), Sent::Gpu(false), Sent::Programs(false)]
+    );
 }
 
 #[test]
@@ -693,32 +757,25 @@ fn columns_widths_and_view_picks_persist_in_the_state_file() {
     );
 }
 
-fn statuses(t: &TaskMgr) -> Vec<String> {
-    t.apps
-        .view
-        .rows
-        .iter()
-        .map(|r| r.cells[1].clone())
-        .collect()
-}
-
 #[test]
 fn a_program_whose_window_stopped_answering_reads_not_responding() {
     let mut ctx = ctx();
     let mut t = loaded(&mut ctx);
-    assert_eq!(statuses(&t), ["Running"; 3]);
     t.set_hung(vec![("org.kde.ark".into(), 42)], &mut ctx);
-    assert_eq!(statuses(&t), ["Not Responding", "Running", "Running"]);
+    assert_eq!(
+        app_names(&t),
+        ["Ark (Not Responding)", "mystery", "Notepad"]
+    );
     t.set_hung(Vec::new(), &mut ctx);
     assert_eq!(
-        statuses(&t),
-        ["Running"; 3],
-        "an answer brings Running back"
+        app_names(&t),
+        ["Ark", "mystery", "Notepad"],
+        "an answer clears it"
     );
 }
 
 #[test]
-fn applications_lists_only_programs_showing_a_window() {
+fn every_scope_is_a_program_and_a_window_outside_them_is_one_of_its_own() {
     let mut ctx = ctx();
     let mut t = mgr();
     t.take(
@@ -728,8 +785,12 @@ fn applications_lists_only_programs_showing_a_window() {
         },
         &mut ctx,
     );
-    let names: Vec<&str> = t.app_rows.iter().map(|r| r.name.as_str()).collect();
-    assert_eq!(names, ["Ark"], "a tray or background program is left out");
+    assert_eq!(
+        app_names(&t),
+        ["Ark", "mystery", "Notepad"],
+        "a tray or background program is listed too"
+    );
+    assert_eq!(program(&t, "Ark").windows.len(), 1);
     t.take(
         Snapshot {
             windows: Some(vec![window("reprise.notepad", 8888)]),
@@ -737,14 +798,15 @@ fn applications_lists_only_programs_showing_a_window() {
         },
         &mut ctx,
     );
-    let rows: Vec<(Option<&str>, Option<u64>)> = (t.app_rows.iter())
-        .map(|r| (r.unit.as_deref(), r.window.as_ref().map(|w| w.id)))
+    let keys: Vec<(&apptree::ProgramKey, usize)> = (t.forest.programs.iter())
+        .map(|p| (&p.key, p.windows.len()))
         .collect();
     assert_eq!(
-        rows,
-        [(None, Some(8888))],
-        "a host window outside every scope is a row of its own, not Notepad's scope"
+        keys[3],
+        (&apptree::ProgramKey::App("reprise.notepad".into()), 1),
+        "a host window outside every scope is a program of its own, not Notepad's scope"
     );
+    assert_eq!(keys[2].1, 0);
 }
 
 /// A pid past the kernel's largest, so no process on the machine running the tests has it.
@@ -796,9 +858,21 @@ fn applications_lists_a_window_whose_client_runs_in_no_app_scope() {
     );
     t.event(MAIN, Event::Resized, &mut ctx);
     assert_eq!(
-        tasks(&t),
-        ["Ark", "Calculator", "calc", "Untitled window"],
-        "by title, else by its process's name, else as untitled; a box has no row"
+        app_names(&t),
+        [
+            "Ark",
+            "calc",
+            "mystery",
+            "Notepad",
+            "reprise.calc",
+            "Untitled window"
+        ],
+        "by app id, else by its process's name, else as untitled; a box has no row"
+    );
+    assert_eq!(
+        program(&t, "reprise.calc").procs.len(),
+        1,
+        "it holds its client"
     );
 }
 
@@ -818,7 +892,7 @@ fn end_now_on_calculator(t: &mut TaskMgr, ctx: &mut Ctx, first: u64, then: u64) 
     t.open_process = record_open;
     t.take(lone_snapshot(first, vec![calculator()]), ctx);
     t.event(MAIN, Event::Resized, ctx);
-    click_row(t, ctx, 0);
+    select_app(t, ctx, "reprise.calc");
     t.event(MAIN, key(keysym::DELETE), ctx);
     assert_eq!(
         ACTED.take(),
@@ -887,7 +961,7 @@ fn a_window_in_no_app_scope_is_offered_end_now_only_for_the_users_own_process_ou
         t.on_window = record_act;
         t.take(s.clone(), &mut ctx);
         t.event(MAIN, Event::Resized, &mut ctx);
-        click_row(&mut t, &mut ctx, 0);
+        select_app(&mut t, &mut ctx, "reprise.calc");
         t.event(MAIN, key(keysym::DELETE), &mut ctx);
         ACTED.take();
         if let Some(e) = t.ending.first_mut() {
@@ -930,37 +1004,43 @@ fn notepads() -> Snapshot {
     }
 }
 
-fn tasks(t: &TaskMgr) -> Vec<String> {
-    t.apps
-        .view
-        .rows
-        .iter()
-        .map(|r| r.cells[0].clone())
-        .collect()
+/// `s` with Ark's helper under its main process, and a shell of the user's with an editor under
+/// it in no program.
+fn with_others(mut s: Snapshot) -> Snapshot {
+    s.procs[3].ppid = 41;
+    s.procs.push(proc(60, "bash", UID, 1.0, 5_120));
+    s.procs.push(ProcRow {
+        ppid: 60,
+        ..proc(61, "vim", UID, 0.0, 9_216)
+    });
+    s
+}
+
+/// Ark's branch opened, its first process selected and its own branch opened.
+fn open_ark(t: &mut TaskMgr, ctx: &mut Ctx) {
+    select_app(t, ctx, "Ark");
+    t.event(MAIN, key(keysym::RIGHT), ctx);
+    t.event(MAIN, key(keysym::DOWN), ctx);
 }
 
 #[test]
-fn applications_lists_each_window_with_a_task_button_by_its_title() {
+fn a_program_holds_its_windows_with_task_buttons_and_stays_selected_across_samples() {
     let mut ctx = ctx();
     let mut t = mgr();
     t.take(notepads(), &mut ctx);
     t.event(MAIN, Event::Resized, &mut ctx);
-    assert_eq!(
-        tasks(&t),
-        ["Ark", "a.txt - Notepad", "b.txt - Notepad"],
-        "an untitled window shows its program's name; an owned box has no row"
-    );
-    click_row(&mut t, &mut ctx, 2);
+    let ids: Vec<u64> = program(&t, "Notepad")
+        .windows
+        .iter()
+        .map(|w| w.id)
+        .collect();
+    assert_eq!(ids, [1, 2], "an owned box is not one of them");
+    select_app(&mut t, &mut ctx, "Notepad");
     let mut s = notepads();
     s.windows.as_mut().unwrap()[1].title = "c.txt - Notepad".into();
+    s.procs[2].cpu = 99.0;
     t.take(s, &mut ctx);
-    assert_eq!(
-        t.selected_app()
-            .and_then(|r| r.window.as_ref())
-            .map(|w| w.id),
-        Some(2),
-        "the selection follows its window through a new title"
-    );
+    assert_eq!(t.selected_app().map(|p| p.name.as_str()), Some("Notepad"));
 }
 
 thread_local! {
@@ -973,73 +1053,43 @@ fn record_act(w: AppWindow, act: WindowAct) {
 }
 
 #[test]
-fn switch_to_minimize_and_maximize_act_on_the_picked_row_of_two_same_titled_windows() {
+fn switch_to_minimize_and_maximize_act_on_the_programs_first_window() {
     let mut ctx = ctx();
     let mut t = mgr();
     t.on_window = record_act;
-    t.take(
-        Snapshot {
-            windows: Some(vec![
-                titled(5, "reprise.explorer", 50, "Documents"),
-                titled(6, "reprise.explorer", 51, "Documents"),
-            ]),
-            ..snapshot()
-        },
-        &mut ctx,
-    );
+    t.take(notepads(), &mut ctx);
     t.event(MAIN, Event::Resized, &mut ctx);
-    let row_of = |t: &TaskMgr, id: u64| {
-        (t.app_rows.iter())
-            .position(|r| r.window.as_ref().is_some_and(|w| w.id == id))
-            .expect("a row per window")
-    };
-    for (id, act) in [
-        (6, WindowAct::Minimize),
-        (5, WindowAct::Maximize),
-        (6, WindowAct::Activate),
-        (5, WindowAct::Activate),
+    select_app(&mut t, &mut ctx, "Notepad");
+    for act in [
+        WindowAct::Minimize,
+        WindowAct::Maximize,
+        WindowAct::Activate,
     ] {
-        let i = row_of(&t, id);
-        click_row(&mut t, &mut ctx, i);
         t.on_app_window(act);
-        assert_eq!(ACTED.take(), [(id, act)], "{act:?} goes to window {id}");
+        assert_eq!(ACTED.take(), [(1, act)], "{act:?} goes to a.txt's window");
     }
 }
 
 #[test]
-fn end_task_on_one_of_a_programs_windows_closes_only_that_one() {
+fn end_task_on_windows_outside_every_scope_asks_each_to_close() {
     let mut ctx = ctx();
     let mut t = mgr();
-    t.end_task = record_end;
     t.on_window = record_act;
-    t.take(notepads(), &mut ctx);
+    let two = vec![
+        calculator(),
+        titled(8, "reprise.calc", LONE_PID, "Calculator"),
+    ];
+    t.take(lone_snapshot(900, two), &mut ctx);
     t.event(MAIN, Event::Resized, &mut ctx);
-    click_row(&mut t, &mut ctx, 1);
+    select_app(&mut t, &mut ctx, "reprise.calc");
     t.event(MAIN, key(keysym::DELETE), &mut ctx);
-    assert_eq!(
-        ACTED.take(),
-        [(1, WindowAct::Close)],
-        "a.txt's window is asked to close"
-    );
-    assert!(ENDED.take().is_empty(), "Notepad is not ended");
-    let unit = t.app_rows[1].unit.clone().unwrap();
-    assert!(matches!(&t.ending[..], [e] if e.target == Target::Window(unit.clone(), 1)));
-    let mut s = notepads();
-    s.windows.as_mut().unwrap().remove(0);
-    t.take(s.clone(), &mut ctx);
-    assert!(t.ending.is_empty(), "done once that window is gone");
-    assert_eq!(tasks(&t), ["Ark", "b.txt - Notepad"]);
-    click_row(&mut t, &mut ctx, 1);
-    t.event(MAIN, key(keysym::DELETE), &mut ctx);
-    assert!(
-        !(ACTED.take().iter()).any(|(_, act)| *act == WindowAct::Close),
-        "no one window is closed"
-    );
-    assert_eq!(
-        ENDED.take(),
-        [(unit, vec![40], false)],
-        "the last window ends its program"
-    );
+    assert_eq!(ACTED.take(), [(7, WindowAct::Close), (8, WindowAct::Close)]);
+    let client = Target::Client {
+        window: 7,
+        pid: LONE_PID as i32,
+        start: 900,
+    };
+    assert_eq!(t.ending.first().map(|e| &e.target), Some(&client));
 }
 
 #[test]
@@ -1091,7 +1141,7 @@ fn end_task_on_a_program_that_answers_closes_its_windows_and_waits_for_it() {
     t.end_task = record_end;
     click_row(&mut t, &mut ctx, 0);
     t.event(MAIN, key(keysym::DELETE), &mut ctx);
-    let unit = t.app_rows[0].unit.clone().unwrap();
+    let unit = program(&t, "Ark").unit.clone().unwrap();
     let pids = (t.snap.scopes.iter().find(|s| s.unit == unit))
         .unwrap()
         .pids
@@ -1119,14 +1169,13 @@ fn end_task_on_a_program_listed_for_a_sandboxed_window_closes_it_and_spares_the_
         &mut ctx,
     );
     t.event(MAIN, Event::Resized, &mut ctx);
-    let names: Vec<&str> = t.app_rows.iter().map(|r| r.name.as_str()).collect();
-    assert_eq!(names, ["Ark"]);
+    assert_eq!(program(&t, "Ark").windows.len(), 1);
     click_row(&mut t, &mut ctx, 0);
     t.event(MAIN, key(keysym::DELETE), &mut ctx);
     assert_eq!(
         ENDED.take(),
         [(
-            t.app_rows[0].unit.clone().unwrap(),
+            program(&t, "Ark").unit.clone().unwrap(),
             vec![41, 42, 9999],
             true
         )],
@@ -1177,7 +1226,7 @@ fn end_task_on_a_program_not_responding_offers_end_now_at_once() {
     t.set_hung(vec![("org.kde.ark".into(), 41)], &mut ctx);
     click_row(&mut t, &mut ctx, 0);
     t.event(MAIN, key(keysym::DELETE), &mut ctx);
-    let unit = t.app_rows[0].unit.clone().unwrap();
+    let unit = program(&t, "Ark").unit.clone().unwrap();
     assert!(matches!(t.asks.up(), Some((_, Ask::EndNow(Target::Scope(u)))) if *u == unit));
     assert!(
         t.ending.is_empty(),
@@ -1335,15 +1384,15 @@ fn the_pages_are_pinned_in_every_interface_at_1_and_2() {
             got.push((format!("{i:?} Applications not responding @{d}"), fnv(&c)));
         }
         t.set_hung(Vec::new(), &mut ctx);
-        t.take(notepads(), &mut ctx);
-        click_row(&mut t, &mut ctx, 2);
+        t.take(with_others(notepads()), &mut ctx);
+        open_ark(&mut t, &mut ctx);
         t.event(MAIN, Event::Pointer(PointerInput::Leave), &mut ctx);
         for d in [1, 2] {
             t.follow_scale(MAIN, d, &mut ctx);
             let (w, h) = ctx.size;
             let mut c = Canvas::with_scale(w as u32, h as u32, d);
             ctx.at_scale(d, |ctx| t.draw(MAIN, &mut c, ctx));
-            got.push((format!("{i:?} Applications windows @{d}"), fnv(&c)));
+            got.push((format!("{i:?} Applications open @{d}"), fnv(&c)));
         }
         t.exe_of = ark_file;
         open(&mut t, &mut ctx, Page::Processes);
@@ -1407,7 +1456,8 @@ fn render_pages() {
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let mut ctx = themed_ctx(reprisekit::interfaces::theme_for(i));
         let mut t = loaded(&mut ctx);
-        t.take(notepads(), &mut ctx);
+        t.take(with_others(notepads()), &mut ctx);
+        open_ark(&mut t, &mut ctx);
         for k in 0..60 {
             t.cpu.push(0.4 + (f64::from(k) * 0.4).sin() * 0.3);
             t.mem.push(0.3);
@@ -1612,7 +1662,7 @@ fn a_process_menu_opens_its_files_folder_or_its_properties_and_ends_it() {
         t.event(MAIN, key(k), &mut ctx);
     }
     assert!(
-        matches!(t.asks.up(), Some((_, Ask::EndProcess { pid: 41, .. }))),
+        matches!(t.asks.up(), Some((_, Ask::EndProcess { procs, .. })) if procs[0].pid == 41),
         "End Process asks as the button does"
     );
     t.asks.close();
@@ -2449,4 +2499,205 @@ fn go_to_process_selects_the_window_client_on_processes() {
         Some(42),
         "the window's client, not the scope's first process"
     );
+}
+
+/// The point on Applications row `i`'s expander.
+fn expander_point(t: &TaskMgr, ctx: &Ctx, i: usize) -> (i32, i32) {
+    let r = pages::layout(t, ctx).list.unwrap();
+    let l = t.apps.layout(r, ctx);
+    let (_, y) = row_point(t, ctx, i);
+    let x = (l.body.x..l.body.right())
+        .find(|&x| t.apps.view.expander_at(&l, x, y) == Some(i))
+        .expect("an expander on the row");
+    (x, y)
+}
+
+#[test]
+fn a_branch_opens_and_closes_by_its_expander_and_the_arrow_keys() {
+    let mut ctx = ctx();
+    let mut t = mgr();
+    t.take(with_others(snapshot()), &mut ctx);
+    t.event(MAIN, Event::Resized, &mut ctx);
+    assert_eq!(app_names(&t), ["Ark", "mystery", "Notepad", "bash"]);
+    let at = expander_point(&t, &ctx, 3);
+    click(&mut t, &mut ctx, at);
+    assert_eq!(app_names(&t), ["Ark", "mystery", "Notepad", "bash", "vim"]);
+    assert_eq!(
+        t.apps
+            .view
+            .groups
+            .iter()
+            .map(|g| g.first)
+            .collect::<Vec<_>>(),
+        [0, 3]
+    );
+    select_app(&mut t, &mut ctx, "Ark");
+    let selected = |t: &TaskMgr| t.selected_line().map(|l| l.name.clone());
+    for (sym, names, on) in [
+        (keysym::RIGHT, &["Ark", "ark", "mystery"][..], "Ark"),
+        (keysym::RIGHT, &["Ark", "ark", "mystery"], "ark"),
+        (keysym::RIGHT, &["Ark", "ark", "helper"], "ark"),
+        (keysym::RIGHT, &["Ark", "ark", "helper"], "helper"),
+        (keysym::LEFT, &["Ark", "ark", "helper"], "ark"),
+        (keysym::LEFT, &["Ark", "ark", "mystery"], "ark"),
+        (keysym::LEFT, &["Ark", "ark", "mystery"], "Ark"),
+        (keysym::LEFT, &["Ark", "mystery"], "Ark"),
+    ] {
+        t.event(MAIN, key(sym), &mut ctx);
+        assert_eq!(&app_names(&t)[..names.len()], names);
+        assert_eq!(selected(&t).as_deref(), Some(on));
+    }
+    t.event(MAIN, key(keysym::RIGHT), &mut ctx);
+    t.event(MAIN, key(keysym::DOWN), &mut ctx);
+    let at = expander_point(&t, &ctx, 0);
+    click(&mut t, &mut ctx, at);
+    assert_eq!(
+        selected(&t).as_deref(),
+        Some("Ark"),
+        "closing hands the selection up"
+    );
+}
+
+#[test]
+fn a_column_title_sorts_the_programs_and_each_level_under_them() {
+    let mut ctx = ctx();
+    let mut t = mgr();
+    t.take(with_others(snapshot()), &mut ctx);
+    t.event(MAIN, Event::Resized, &mut ctx);
+    let r = pages::layout(&t, &ctx).list.unwrap();
+    let l = t.apps.layout(r, &ctx);
+    let cpu = (l.header.x..l.header.right())
+        .find(|&x| t.apps.view.hit(&l, x, l.header.y + 3) == listview::Hit::Header(2))
+        .unwrap();
+    click(&mut t, &mut ctx, (cpu + 2, l.header.y + 3));
+    assert_eq!(t.app_sort, (TreeCol::Cpu, false));
+    assert_eq!(app_names(&t), ["Ark", "Notepad", "mystery", "bash"]);
+    assert_eq!(t.apps.view.sort, Some((2, false)));
+}
+
+#[test]
+fn the_titles_carry_the_machines_totals_and_the_summary_counts_programs_and_processes() {
+    let mut ctx = ctx();
+    let mut t = mgr();
+    t.take(with_others(snapshot()), &mut ctx);
+    let titles: Vec<&str> = t
+        .apps
+        .view
+        .columns
+        .iter()
+        .map(|c| c.title.as_str())
+        .collect();
+    assert_eq!(
+        titles,
+        [
+            "Name",
+            "PID",
+            "CPU 25%",
+            "Memory 25%",
+            "Swap 0%",
+            "Disk",
+            "GPU",
+            "GPU Mem"
+        ],
+        "a total the machine does not give is left out"
+    );
+    assert_eq!(t.summary(), "3 programs and 5 processes running");
+}
+
+#[test]
+fn end_process_tree_asks_once_for_the_process_and_those_under_it() {
+    let mut ctx = ctx();
+    let mut t = mgr();
+    t.open_process = |_, _| reprisebus::pidfd::open(std::process::id());
+    t.take(with_others(snapshot()), &mut ctx);
+    t.event(MAIN, Event::Resized, &mut ctx);
+    t.exe_of = |_| None;
+    open_ark(&mut t, &mut ctx);
+    assert_eq!(
+        app_live_rows(&t),
+        [None, Some(Act::EndProcess), Some(Act::EndProcessTree), None],
+        "a process row's menu, its file rows grey"
+    );
+    t.popup = None;
+    t.ask_end_tree(&mut ctx);
+    let Some((_, Ask::EndProcess { procs, .. })) = t.asks.up() else {
+        panic!("End Process Tree asks first");
+    };
+    let pids: Vec<i32> = procs.iter().map(|h| h.pid).collect();
+    assert_eq!(pids, [41, 42], "ark and its helper");
+}
+
+/// A process End Process holds, by a pidfd of the test itself, which no test signals.
+fn held(pid: i32, start: u64) -> Held {
+    let fd = reprisebus::pidfd::open(std::process::id()).unwrap();
+    Held {
+        pid,
+        start,
+        fd: Rc::new(fd),
+    }
+}
+
+/// Spawns `sh -c script` and returns it once its process runs `sleep`, with its start time.
+fn sleeper(script: &str) -> (std::process::Child, u64) {
+    let mut child = std::process::Command::new("sh")
+        .args(["-c", script])
+        .spawn()
+        .unwrap();
+    let pid = child.id();
+    for _ in 0..500 {
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+        let s = crate::procfs::parse_stat(&stat).unwrap();
+        if s.comm == "sleep" {
+            return (child, s.start);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    panic!("{script} never ran sleep");
+}
+
+#[test]
+fn end_process_tree_waits_for_a_child_that_ignores_sigterm_and_end_now_kills_it() {
+    use std::os::unix::process::ExitStatusExt;
+    let (mut root, root_start) = sleeper("exec sleep 30");
+    let (mut stub, stub_start) = sleeper("trap '' TERM; exec sleep 30");
+    let (rp, sp) = (root.id() as i32, stub.id() as i32);
+    let row = |pid, ppid, start| ProcRow {
+        ppid,
+        start,
+        ..proc(pid, "sleep", UID, 0.0, 512)
+    };
+    let with = |rows: Vec<ProcRow>| {
+        let mut s = snapshot();
+        s.procs.extend(rows);
+        s
+    };
+    let mut ctx = ctx();
+    let mut t = mgr();
+    t.open_process = worker::open_process;
+    t.take(
+        with(vec![row(rp, 1, root_start), row(sp, rp, stub_start)]),
+        &mut ctx,
+    );
+    t.event(MAIN, Event::Resized, &mut ctx);
+    let i = t.lines.iter().position(|l| l.pid == Some(rp)).unwrap();
+    click_row(&mut t, &mut ctx, i);
+    t.ask_end_tree(&mut ctx);
+    let (_, ask) = t.asks.up().expect("End Process Tree asks first");
+    let ask = ask.clone();
+    t.asks.close();
+    t.answered(ask, Some(0), &ctx);
+    assert_eq!(root.wait().unwrap().signal(), Some(libc::SIGTERM));
+    t.take(with(vec![row(sp, 1, stub_start)]), &mut ctx);
+    assert_eq!(t.ending.len(), 1, "a child outlived the root");
+    t.ending[0].since -= END_WAIT;
+    t.take(with(vec![row(sp, 1, stub_start)]), &mut ctx);
+    let Some((_, ask @ Ask::EndNow(Target::Processes(_)))) = t.asks.up() else {
+        panic!("End Now is offered while the child runs");
+    };
+    let ask = ask.clone();
+    t.asks.close();
+    t.answered(ask, Some(0), &ctx);
+    assert_eq!(stub.wait().unwrap().signal(), Some(libc::SIGKILL));
 }
