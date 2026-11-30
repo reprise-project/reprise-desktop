@@ -933,6 +933,45 @@ fn hiding_the_sorted_column_sorts_by_image_name() {
 }
 
 #[test]
+fn a_last_column_past_the_lists_width_keeps_its_width_and_the_list_scrolls_across_to_it() {
+    reprisekit::pins::fonts();
+    let mut ctx = themed_ctx(Theme::default().with_text_size(125));
+    let mut t = loaded(&mut ctx);
+    open(&mut t, &mut ctx, Page::Processes);
+    let hidden: Vec<&str> = (columns::SPECS.iter())
+        .filter(|s| !s.shown && s.col != ProcColumn::CommandLine)
+        .map(|s| s.key)
+        .collect();
+    pick_columns(&mut t, &mut ctx, &hidden);
+    let last = *t.columns.last().unwrap();
+    let col = t.procs.view.columns.last().unwrap();
+    let (p, px, u) = (ctx.theme.paint(), ctx.theme.fonts.size_px, ctx.theme.text);
+    let title = listview::title_width(&col.title, &ctx.text, &p, px, u);
+    assert!(
+        col.width >= columns::spec(last).width && col.width >= title,
+        "{:?} is {} wide, its own width {} and title {title}",
+        col.title,
+        col.width,
+        columns::spec(last).width
+    );
+    let r = pages::layout(&t, &ctx).list_area;
+    assert!(
+        t.procs.layout(r, &ctx).hscroll.is_some(),
+        "the list scrolls across to it"
+    );
+    t.event(MAIN, Event::Pointer(PointerInput::Leave), &mut ctx);
+    let mut got = Vec::new();
+    for d in [1, 2] {
+        t.follow_scale(MAIN, d, &mut ctx);
+        let (w, h) = ctx.size;
+        let mut c = Canvas::with_scale(w as u32, h as u32, d);
+        ctx.at_scale(d, |ctx| t.draw(MAIN, &mut c, ctx));
+        got.push((format!("Classic every column at 125% text @{d}"), fnv(&c)));
+    }
+    pins("columns", &got);
+}
+
+#[test]
 fn columns_widths_and_view_picks_persist_in_the_state_file() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("taskmgr.toml");

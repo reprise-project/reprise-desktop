@@ -1073,20 +1073,26 @@ pub fn layout(inner: Rect, pane: Pane, c: &Content, scroll: i32, u: TextUnits) -
     let mut figures = Vec::new();
     let mut parts = Vec::new();
     let column = view.map(|v| {
-        let mut w = v.width;
         let room = u.len(CAPTION_ROOM);
-        let mut height = room + stack(pane, c, (v.x, 0), w, u).height;
-        if height > v.height {
-            w = (v.width - c.bar).max(1);
-            height = room + stack(pane, c, (v.x, 0), w, u).height;
-        }
         let inside = u.within_rect(v);
-        let frame = Frame {
+        let bar = u.design(c.bar);
+        // The frame at 100% decides whether the bar shows, as rounding to it can add a pixel
+        // the px column lacks; the groups then fill what it leaves, never reaching across.
+        let frame_for = |w: i32, beside_bar: bool| Frame {
             inside,
-            reach: (inside.x + u.within(w), inside.y + u.design(height)),
-            bar: u.design(c.bar),
+            reach: (
+                inside.right() - if beside_bar { bar } else { 0 },
+                inside.y + u.design(room + stack(pane, c, (v.x, 0), w, u).height),
+            ),
+            bar,
             edge: 0,
         };
+        let mut w = v.width;
+        let mut frame = frame_for(w, false);
+        if frame.bars().0 {
+            w = (v.width - c.bar).max(1);
+            frame = frame_for(w, true);
+        }
         let down = scroll.clamp(0, frame.range().1);
         let s = stack(pane, c, (v.x, v.y + room - u.len(down)), w, u);
         figures = s.groups;

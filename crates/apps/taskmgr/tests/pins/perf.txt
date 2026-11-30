@@ -49,3 +49,11 @@ Glass Gpu("card2") @2 fe70df9f30cadf1c
 Glass Sensors @1 35aeb8992e827159
 Glass Sensors @2 ea942fb9b19aa022
 Glass per core @1 79ab33ea8065768c
+Classic Cpu (760, 560) 125% text @1 f0f4f01a7b9499ae
+Classic Cpu (760, 560) 125% text @2 5765ab34c7314bc9
+Classic Memory (760, 560) 125% text @1 ef71f0aaa347cc91
+Classic Memory (760, 560) 125% text @2 ca5b6f58d2769153
+Classic Cpu (720, 500) 125% text @1 e7fb1a87b45f2f8e
+Classic Cpu (720, 500) 125% text @2 3bbe25be6d91561c
+Classic Memory (720, 500) 125% text @1 333b14b41e77bd92
+Classic Memory (720, 500) 125% text @2 aece1ac6efba793f
