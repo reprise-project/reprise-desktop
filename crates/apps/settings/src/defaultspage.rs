@@ -572,7 +572,7 @@ impl Defaults {
 fn terminals(apps: &[AppEntry]) -> Vec<Terminal> {
     let mut out: Vec<Terminal> = apps
         .iter()
-        .filter(|a| a.shown && a.in_category(&tr!("defaultspage-terminalemulator")))
+        .filter(|a| a.shown && a.in_category("TerminalEmulator"))
         .filter_map(|a| {
             let command = reprisefs::apps::exec_argv(&a.exec_line)
                 .into_iter()
