@@ -565,11 +565,16 @@ impl HostOnly {
         }
     }
 
+    /// Whether `peer` on `conn` runs in a sandbox, as [`sandboxed`] judges it.
+    pub async fn sandboxed(&self, conn: &Connection, peer: &str) -> bool {
+        sandboxed_under(conn, peer, &self.proc).await
+    }
+
     /// Ok when the call `header` carries came from outside a sandbox, as [`sandboxed`] judges it.
     pub async fn check(&self, conn: &Connection, header: &Header<'_>) -> zbus::fdo::Result<()> {
         let refused = || zbus::fdo::Error::AccessDenied("not from a sandbox".into());
         let sender = header.sender().ok_or_else(refused)?;
-        if !sandboxed_under(conn, sender, &self.proc).await {
+        if !self.sandboxed(conn, sender).await {
             return Ok(());
         }
         let member = header.member().map_or("", |m| m.as_str());
