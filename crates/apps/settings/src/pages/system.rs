@@ -374,21 +374,25 @@ pub fn backup(a: Area) -> Form {
 
 const FROM_DESKTOP_W: i32 = 150;
 
-/// The button that opens Sounds and Audio Devices, the sound theme picked from `sound_themes`, the bell,
-/// event sounds and the volume's reach.
+/// The button that opens Sounds and Audio Devices under the note that leads to it, the sound
+/// theme picked from `sound_themes`, the bell, event sounds and the volume's reach. The button
+/// sits at the column's left, so it shows wherever the page does, scrolled sideways or not; a
+/// note rewrapped to more lines moves it and the rest down.
 pub fn sound(a: Area, sound_themes: &[String]) -> Form {
+    let button_y = 44 + 2 * LINE_H + 6;
+    let dy = button_y + BUTTON_H + 10 - 80;
     Form::new(vec![
         Item::new(
             "audio_devices_note",
-            Rect::new(X, 44, a.w - 118, 2 * LINE_H),
+            Rect::new(X, 44, a.w, 2 * LINE_H),
             Control::Lines(vec![tr!(
                 "pages-system-to-pick-speakers-and-microphones-or"
             )]),
         ),
         Item::button_at(
             AUDIO_DEVICES,
-            a.right() - 110,
-            44,
+            X,
+            button_y,
             110,
             &tr!("pages-system-audio-devices"),
             true,
@@ -396,21 +400,21 @@ pub fn sound(a: Area, sound_themes: &[String]) -> Form {
         group(
             a,
             "sound_theme_group",
-            80,
+            80 + dy,
             52,
             &tr!("pages-system-sound-theme"),
         ),
         Item::label_at(
             SOUND_CONTROLS[0],
             GX,
-            106,
+            106 + dy,
             80,
             &tr!("pages-system-sound-theme-2"),
         ),
         combo(
             SOUND_CONTROLS[1],
             GX + 84,
-            102,
+            102 + dy,
             a.combo(200),
             sound_themes,
             sound_themes.len().clamp(1, 8),
@@ -418,33 +422,33 @@ pub fn sound(a: Area, sound_themes: &[String]) -> Form {
         group(
             a,
             "sound_events_group",
-            142,
+            142 + dy,
             72,
             &tr!("pages-system-play-sounds"),
         ),
         Item::check(
             BELL,
             GX,
-            164,
+            164 + dy,
             &tr!("pages-system-play-a-sound-when-a-program"),
         ),
         Item::check(
             SOUND_EVENTS,
             GX,
-            188,
+            188 + dy,
             &tr!("pages-system-play-sounds-for-desktop-events"),
         ),
-        group(a, "volume_group", 224, 74, &tr!("pages-system-volume")),
+        group(a, "volume_group", 224 + dy, 74, &tr!("pages-system-volume")),
         Item::check(
             ALLOW_BOOST,
             GX,
-            246,
+            246 + dy,
             &tr!("pages-system-allow-volume-above-100"),
         ),
         Item::label_at(
             "allow_boost_note",
             GX + 18,
-            266,
+            266 + dy,
             a.gw() - 18,
             &tr!("pages-system-sliders-and-the-volume-keys-go"),
         ),
