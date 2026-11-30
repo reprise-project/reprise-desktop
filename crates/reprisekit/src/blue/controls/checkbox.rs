@@ -4,7 +4,9 @@
 //! A 1 px rim round a diagonally shaded well. Hot adds a 2 px inner band
 //! round a flat core. Disabled has a grey rim and a flat well, or a clear
 //! one where the scheme's greyed face has no fill (silver). The tick has
-//! 45 degree edges; the mixed mark is a 7x7 square 3 px in.
+//! 45 degree edges; the mixed mark is a 7x7 square 3 px in. A box grown with
+//! the text ([`sided`]) keeps the rim and band widths; the tick and the mixed
+//! square grow with it.
 
 use crate::blue::Tone;
 use crate::blue::scheme::{CheckBoxFaces, Face, Grad};
@@ -14,22 +16,32 @@ use crate::theme::Color;
 
 const BOX: i32 = 13;
 
-const WELL: (i32, i32) = (1, BOX - 2);
-
 const HOT_BAND: i32 = 2;
 
-const MIXED_AT: i32 = 3;
-const MIXED_SIDE: i32 = 7;
+/// The tick's and the mixed square's inset and side in a box `side` px square: 3 and 7 in a
+/// 13 px box, the inset rounded so the mark stays centred.
+fn mark_square(side: i32) -> (i32, i32) {
+    let at = (6 * side + 13) / 26;
+    (at, side - 2 * at)
+}
 
-/// The tick's outline in design px: a short left arm and a long right arm, 3 px tall per column.
-const TICK: [(f64, f64); 6] = [
-    (3.0, 4.5),
-    (5.5, 7.0),
-    (10.0, 2.5),
-    (10.0, 5.5),
-    (5.5, 10.0),
-    (3.0, 7.5),
-];
+/// The tick's outline in design px in a box `side` px square: a short left arm and a long right
+/// arm, each column a whole number of px tall (3 in a 13 px box).
+fn tick(side: i32) -> [(f64, f64); 6] {
+    let (at, t) = mark_square(side);
+    let h = (3 * t + 3) / 7;
+    let (x0, x1, valley) = (f64::from(at), f64::from(at + t), f64::from(at + t - h));
+    let (h, run) = (f64::from(h), f64::from(h) - 0.5);
+    let rise = f64::from(t) - run;
+    [
+        (x0, valley - run),
+        (x0 + run, valley),
+        (x1, valley - rise),
+        (x1, valley - rise + h),
+        (x0 + run, valley + h),
+        (x0, valley - run + h),
+    ]
+}
 
 const CHECKS: [Check; 3] = [Check::Unchecked, Check::Checked, Check::Mixed];
 
@@ -40,19 +52,25 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
 
 /// `v`'s twelve frames at `d` stacked top to bottom, in [`PartImage::new_check`] order.
 fn check_box(v: Tone, d: i32) -> PartImage {
+    sided(v, BOX, d)
+}
+
+/// [`check_box`] `side` design px square.
+pub(super) fn sided(v: Tone, side: i32, d: i32) -> PartImage {
     let faces = &v.scheme().check_box;
     let frames: Vec<Frame> = CHECKS
         .iter()
-        .flat_map(|&check| CHECK_STATES.map(|state| Frame::new(faces, check, state)))
+        .flat_map(|&check| CHECK_STATES.map(|state| Frame::new(faces, check, state, side)))
         .collect();
-    let a = draw(BOX, BOX * frames.len() as i32, d, |x, y| {
-        let i = y as i32 / (BOX * d);
-        frames[i as usize].paint(x, y - f64::from(i * BOX * d), d)
+    let a = draw(side, side * frames.len() as i32, d, |x, y| {
+        let i = y as i32 / (side * d);
+        frames[i as usize].paint(x, y - f64::from(i * side * d), d)
     });
     PartImage::new_check(a, &CHECKS, Layout::Vertical).at_scale(d)
 }
 
 struct Frame {
+    side: i32,
     rim: Px,
     well: Option<Well>,
     hot: bool,
@@ -60,7 +78,7 @@ struct Frame {
 }
 
 impl Frame {
-    fn new(f: &CheckBoxFaces, check: Check, state: State) -> Frame {
+    fn new(f: &CheckBoxFaces, check: Check, state: State, side: i32) -> Frame {
         let face = face(f, check, state);
         // The Hot face's mark names its band's colour; a lit box keeps its resting tick.
         let ink = match (check, state) {
@@ -68,8 +86,9 @@ impl Frame {
             _ => face.mark,
         };
         Frame {
+            side,
             rim: solid(face.rim),
-            well: Well::of(face.down, WELL.0, WELL.1),
+            well: Well::of(face.down, 1),
             hot: state == State::Hot,
             mark: match check {
                 Check::Unchecked => None,
@@ -80,7 +99,8 @@ impl Frame {
 
     fn paint(&self, x: f64, y: f64, d: i32) -> Px {
         let (i, j) = (x as i32 / d, y as i32 / d);
-        let edge = |v: i32| v < WELL.0 || v > WELL.1;
+        let (first, last) = (1, self.side - 2);
+        let edge = |v: i32| v < first || v > last;
         if edge(i) || edge(j) {
             return self.rim;
         }
@@ -88,11 +108,11 @@ impl Frame {
             return self.mark_over(CLEAR, x, y, d);
         };
         let (cx, cy) = (centre(x as i32, d), centre(y as i32, d));
-        let band = |v: i32| v < WELL.0 + HOT_BAND || v > WELL.1 - HOT_BAND;
+        let band = |v: i32| v < first + HOT_BAND || v > last - HOT_BAND;
         let base = if self.hot && !band(i) && !band(j) {
             well.mid
         } else {
-            well.diagonal(cx, cy, WELL.0, WELL.1)
+            well.diagonal(cx, cy, self.side)
         };
         self.mark_over(base, x, y, d)
     }
@@ -101,16 +121,19 @@ impl Frame {
         let Some((check, ink)) = self.mark else {
             return base;
         };
-        let k = f64::from(d);
         let cover = match check {
             Check::Mixed => {
+                let (at, m) = mark_square(self.side);
                 let inside = |v: f64| {
                     let v = v as i32 / d;
-                    (MIXED_AT..MIXED_AT + MIXED_SIDE).contains(&v)
+                    (at..at + m).contains(&v)
                 };
                 if inside(x) && inside(y) { 1.0 } else { 0.0 }
             }
-            _ => polygon(x, y, &TICK.map(|(px, py)| (px * k, py * k))),
+            _ => {
+                let k = f64::from(d);
+                polygon(x, y, &tick(self.side).map(|(px, py)| (px * k, py * k)))
+            }
         };
         over(scale(ink, cover), base)
     }
@@ -137,17 +160,21 @@ pub(super) fn solid(c: Color) -> Px {
     premul(c, 255)
 }
 
-/// A 13 px check part's well: colours at top-left, middle and bottom-right from a face's `down` gradient.
+/// A check part's well `inset` px inside its edge: colours at top-left, middle and bottom-right
+/// from a face's `down` gradient.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Well {
     pub tl: Px,
     pub mid: Px,
     pub br: Px,
+    inset: i32,
 }
 
 impl Well {
-    /// The well pixels `first..=last` of a face's `down` span; None where no stop falls there (a clear well).
-    pub(super) fn of(down: Grad, first: i32, last: i32) -> Option<Well> {
+    /// The well a face's `down` spans over a 13 px part; None where no stop falls there (a clear
+    /// well). A grown part takes the same colours.
+    pub(super) fn of(down: Grad, inset: i32) -> Option<Well> {
+        let (first, last) = (inset, BOX - 1 - inset);
         let at = |v: i32| (v as f32 + 0.5) / BOX as f32;
         let span = at(first) - 0.01..=at(last) + 0.01;
         let mut inside = down.iter().filter(|(t, _)| span.contains(t));
@@ -161,11 +188,13 @@ impl Well {
             tl: solid(tl),
             mid: Stops(&stops).at(0.5),
             br: solid(br),
+            inset,
         })
     }
 
-    pub(super) fn diagonal(&self, cx: f64, cy: f64, first: i32, last: i32) -> Px {
-        let (a, b) = (f64::from(first), f64::from(last));
+    /// The well's shade at the design-px centre `cx`, `cy` of a part `side` px square.
+    pub(super) fn diagonal(&self, cx: f64, cy: f64, side: i32) -> Px {
+        let (a, b) = (f64::from(self.inset), f64::from(side - 1 - self.inset));
         let u = (cx - a + cy - a) / (2.0 * (b - a));
         Stops(&[(0.0, self.tl), (1.0, self.br)]).at(u)
     }

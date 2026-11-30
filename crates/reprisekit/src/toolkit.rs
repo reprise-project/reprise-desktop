@@ -19,10 +19,10 @@ fn hex(c: Color) -> String {
     format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b)
 }
 
-/// The multiple GTK's check boxes and radio buttons grow by at `text_size` percent: GTK scales
-/// its text by `text_size / 100` and leaves its widgets' sizes to the theme.
-fn gtk_small(text_size: u32) -> i32 {
-    crate::theme::TextUnits::new(text_size, 100).small()
+/// How GTK's text grows at `text_size` percent: GTK scales its text by `text_size / 100` and
+/// leaves its widgets' sizes to the theme.
+fn gtk_units(text_size: u32) -> crate::theme::TextUnits {
+    crate::theme::TextUnits::new(text_size, 100)
 }
 
 /// The generated theme's `gtk-3.0/gtk.css` at `text_size` percent.
@@ -35,7 +35,7 @@ pub fn gtk3_css(cs: &ColorScheme, interface: Interface, text_size: u32) -> Strin
     let sheet = format!("resource:///org/gtk/libgtk/theme/Adwaita/{adwaita}");
     let mut out = recoloured(cs, interface, &sheet, &[GTK3_RULES]);
     if interface == Interface::Classic {
-        out += &crate::classic::gtk3::bevels(cs, gtk_small(text_size));
+        out += &crate::classic::gtk3::bevels(cs, gtk_units(text_size));
     }
     out
 }
@@ -56,7 +56,7 @@ pub fn gtk4_theme_css(cs: &ColorScheme, interface: Interface, text_size: u32) ->
         &[GTK3_RULES, GTK4_RULES],
     );
     if interface == Interface::Classic {
-        out += &crate::classic::gtk3::gtk4_bevels(cs, gtk_small(text_size));
+        out += &crate::classic::gtk3::gtk4_bevels(cs, gtk_units(text_size));
     }
     out
 }
@@ -70,7 +70,7 @@ pub fn gtk3_assets(
         return Vec::new();
     }
     let dir = crate::classic::gtk3::ASSETS;
-    crate::classic::gtk3::assets(cs, gtk_small(text_size))
+    crate::classic::gtk3::assets(cs, gtk_units(text_size))
         .into_iter()
         .map(|(name, bytes)| (format!("{dir}/{name}"), bytes))
         .collect()
@@ -445,7 +445,10 @@ mod tests {
         let tokyo = crate::schemes::scheme("Tokyo Night").unwrap();
         let std = ColorScheme::default();
         let classic = gtk4_theme_css(&std, Interface::Classic, 100);
-        assert!(classic.ends_with(&crate::classic::gtk3::gtk4_bevels(&std, 1)));
+        assert!(classic.ends_with(&crate::classic::gtk3::gtk4_bevels(
+            &std,
+            crate::theme::TextUnits::ONE
+        )));
         assert!(!gtk4_theme_css(&std, Interface::Blue, 100).contains("../gtk-3.0/assets"));
         let got = [
             ("Classic".into(), fnv(&classic)),

@@ -687,7 +687,7 @@ mod tests {
         let cs = [
             choices::Choice {
                 id: "open".into(),
-                label: "Open the exported picture in the image viewer when it is done".into(),
+                label: "Open the exported picture in the image viewer when done".into(),
                 options: Vec::new(),
                 initial: "true".into(),
             },

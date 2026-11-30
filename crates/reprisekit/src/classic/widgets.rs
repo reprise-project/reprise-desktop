@@ -293,11 +293,19 @@ pub fn draw_bullet(c: &mut Canvas, x: i32, y: i32, s: i32, ink: Color) {
     }
 }
 
+/// The tick of a check box `b` at `s` device px per design px: a centred square 7 px across in a
+/// 13 px box, its columns 3/7 of the tick tall.
 pub fn draw_check(c: &mut Canvas, b: Rect, s: i32, ink: Color) {
-    let (x0, y0) = (b.x + 3 * s, b.y + 3 * s);
-    for i in 0..7 {
-        let dy = if i < 3 { 2 + i } else { 4 - (i - 2) };
-        c.fill_rect(Rect::new(x0 + i * s, y0 + dy * s, s, 3 * s), ink);
+    let s = s.max(1);
+    let side = b.width / s;
+    let at = (6 * side + 13) / 26;
+    let t = side - 2 * at;
+    let h = (3 * t + 3) / 7;
+    let (x0, y0) = (b.x + at * s, b.y + at * s);
+    let (low, top) = (h - 1, t - 2 * h + 1);
+    for i in 0..t {
+        let dy = top + low - (i - low).abs();
+        c.fill_rect(Rect::new(x0 + i * s, y0 + dy * s, s, h * s), ink);
     }
 }
 
@@ -379,27 +387,6 @@ pub fn draw_checkbox_held(c: &mut Canvas, p: &Paint, b: Rect, state: CheckState,
         CheckState::Mixed => draw_check(c, b, s, cs.button_shadow),
     }
 }
-
-const RADIO: i32 = 12;
-
-/// The rim, a row of roles per pixel: `s` shadow, `d` dkshadow, `h` hilight, `f` face, `w` window,
-/// `.` nothing.
-const RADIO_RIM: [&str; RADIO as usize] = [
-    "....ssss....",
-    "..ssddddss..",
-    ".sddwwwwddh.",
-    ".sdwwwwwwfh.",
-    "sdwwwwwwwwfh",
-    "sdwwwwwwwwfh",
-    "sdwwwwwwwwfh",
-    "sdwwwwwwwwfh",
-    ".sdwwwwwwfh.",
-    ".sffwwwwffh.",
-    "..hhffffhh..",
-    "....hhhh....",
-];
-
-const RADIO_DOT: [(i32, i32, i32); 4] = [(4, 5, 2), (5, 4, 4), (6, 4, 4), (7, 5, 2)];
 
 pub fn caption_gradient(
     c: &mut Canvas,
@@ -513,24 +500,47 @@ pub fn draw_radio(c: &mut Canvas, p: &Paint, b: Rect, checked: bool) {
     radio(c, cs, b, checked, s, true);
 }
 
+/// A radio button's side at 100% text.
+pub const RADIO: i32 = 12;
+
+/// A radio button filling `b` at `s` device px per design px: a 1 px outer and inner ring, each
+/// dark above and left, light below and right (up and down win a diagonal), round the well.
 fn radio(c: &mut Canvas, cs: &ColorScheme, b: Rect, checked: bool, s: i32, enabled: bool) {
-    c.paint_map(b.x, b.y, s, &RADIO_RIM, |role| match role {
-        's' => Some(cs.button_shadow),
-        'd' => Some(cs.button_dk_shadow),
-        'h' => Some(cs.button_hilight),
-        'f' => Some(cs.button_face),
-        'w' if enabled => Some(cs.window),
-        'w' => Some(cs.button_face),
-        _ => None,
-    });
-    if checked {
-        let dot = if enabled {
-            cs.button_text
-        } else {
-            cs.button_shadow
-        };
-        for (y, x, w) in RADIO_DOT {
-            c.fill_rect(Rect::new(b.x + x * s, b.y + y * s, w * s, s), dot);
+    let s = s.max(1);
+    let n = b.width.min(b.height) / s;
+    let dot = if enabled {
+        cs.button_text
+    } else {
+        cs.button_shadow
+    };
+    let well = if enabled { cs.window } else { cs.button_face };
+    for row in 0..n {
+        for col in 0..n {
+            // Twice the pixel centre's offset from the circle's, so both stay whole.
+            let (dx, dy) = (2 * col + 1 - n, 2 * row + 1 - n);
+            let d2 = dx * dx + dy * dy;
+            if d2 >= n * n {
+                continue;
+            }
+            let dark = if dy.abs() >= dx.abs() { dy < 0 } else { dx < 0 };
+            let ink = if checked && 9 * d2 < n * n {
+                dot
+            } else if d2 >= (n - 2) * (n - 2) {
+                if dark {
+                    cs.button_shadow
+                } else {
+                    cs.button_hilight
+                }
+            } else if d2 >= (n - 4) * (n - 4) {
+                if dark {
+                    cs.button_dk_shadow
+                } else {
+                    cs.button_face
+                }
+            } else {
+                well
+            };
+            c.fill_rect(Rect::new(b.x + col * s, b.y + row * s, s, s), ink);
         }
     }
 }

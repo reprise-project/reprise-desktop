@@ -489,7 +489,7 @@ impl OpenWith {
         let at = |r: Rect| moved(u.rect(r));
         let (plain_group, _) = split_mnemonic(&group());
         let (plain_always, _) = split_mnemonic(&always());
-        // The box grows by its own whole multiple, centred down the label's grown line.
+        // The box grows with the text, centred down the label's grown line.
         let line = at(Rect::new(
             CHECK_AT.0,
             CHECK_AT.1,

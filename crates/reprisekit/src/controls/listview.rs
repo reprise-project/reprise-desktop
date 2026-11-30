@@ -514,10 +514,9 @@ pub fn layout<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
 
 /// A row's check box, centred down a row taller than 17 px.
 fn check_box(lay: &Layout, at: i32) -> Rect {
-    let k = lay.text.small();
-    let grew = lay.check - lay.check / k;
+    let grew = lay.check - lay.text.within(lay.check);
     Rect::new(
-        lay.frame.x + k * CHECK_X,
+        lay.frame.x + lay.text.len(CHECK_X),
         lay.body.y + at + CHECK_Y + (lay.row_h() - ROW_H) / 2 - grew / 2,
         lay.check,
         lay.check,
@@ -769,7 +768,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
         let cx = lay.body.x - self.left_in(lay);
         let cw = self.columns.as_ref().first().map_or(0, |c| lay.col_w(c));
         let tx = match &self.checks {
-            Some(_) => check_box(lay, 0).right() + lay.text.small() * CHECK_TEXT_GAP,
+            Some(_) => check_box(lay, 0).right() + lay.text.len(CHECK_TEXT_GAP),
             None => {
                 cx + name_x(self.rows.icon_slot(lay.text)) + tree_shift(self.tree(row), lay.text)
             }
@@ -1202,7 +1201,7 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
                     } else {
                         draw_checkbox(c, p, cr, checked, lv.held_check.of(i));
                     }
-                    let tx = cr.right() + lay.text.small() * CHECK_TEXT_GAP * s;
+                    let tx = cr.right() + lay.text.len(CHECK_TEXT_GAP) * s;
                     (tx, cx + cw - tx - 2 * s)
                 } else {
                     let branch = lv.tree(i);

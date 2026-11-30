@@ -185,7 +185,7 @@ impl TrayCustomize {
         );
         let (plain, _) = split_mnemonic(&all_icons());
         let check_label = Rect::new(
-            check.x + cm.text.small() * PAGE_CHECK_LABEL,
+            check.x + cm.text.len(PAGE_CHECK_LABEL),
             row.y - 1,
             text.measure(&plain, false, px),
             row.height,

@@ -194,31 +194,33 @@ fn ramp(c: &[Color; 2], t: f64) -> Px {
     Stops(&[(0.0, premul(c[0], 255)), (1.0, premul(c[1], 255))]).at(t)
 }
 
-fn check_box(ink: &BoxInks, check: Check, d: i32) -> Canvas {
-    let k = f64::from(d);
+/// A check box `side` design px square at `d`: its border and ring stay 1 px as it grows, and the
+/// tick grows with it.
+fn check_box(ink: &BoxInks, check: Check, side: i32, d: i32) -> Canvas {
+    let k = f64::from(side) / f64::from(BOX) * f64::from(d);
     let tick: Vec<(f64, f64)> = TICK.iter().map(|&(x, y)| (x * k, y * k)).collect();
     let tick_ink = premul(ink.tick, 255);
     let halo = premul(Color::rgb(0xFF, 0xFF, 0xFF), ink.halo);
-    draw(BOX, BOX, d, |x, y| {
+    draw(side, side, d, |x, y| {
         let cell = ((x as i32) / d, (y as i32) / d);
         let mid = (centre(x as i32, d), centre(y as i32, d));
-        let edge = |c: i32| c == 0 || c == BOX - 1;
-        let ringed = |c: i32| c == 1 || c == BOX - 2;
+        let edge = |c: i32| c == 0 || c == side - 1;
+        let ringed = |c: i32| c == 1 || c == side - 2;
         let base = if edge(cell.0) || edge(cell.1) {
             premul(ink.border, 255)
         } else if let (Some(ring), true) = (ink.ring, ringed(cell.0) || ringed(cell.1)) {
             premul(ring, 255)
         } else if check == Check::Mixed && !ringed(cell.0) && !ringed(cell.1) {
-            bevel(ink.mark, 2, BOX - 4, cell, mid)
+            bevel(ink.mark, 2, side - 4, cell, mid)
         } else if ink.ring.is_some() {
-            bevel(&ink.well, 2, BOX - 4, cell, mid)
+            bevel(&ink.well, 2, side - 4, cell, mid)
         } else {
-            bevel(&ink.well, 1, BOX - 2, cell, mid)
+            bevel(&ink.well, 1, side - 2, cell, mid)
         };
         if check != Check::Checked {
             return base;
         }
-        let inside = cell.0 > 0 && cell.1 > 0 && cell.0 < BOX - 1 && cell.1 < BOX - 1;
+        let inside = cell.0 > 0 && cell.1 > 0 && cell.0 < side - 1 && cell.1 < side - 1;
         let lit = if inside {
             over(scale(halo, stroke(x, y, &tick, HALO_WIDTH * k)), base)
         } else {
@@ -293,18 +295,25 @@ const DOT: f64 = 3.3;
 const DOT_BODY: f64 = 2.3;
 const GLOSS: (f64, f64, f64, f64) = (5.3, 4.9, 1.4, 1.0);
 
-fn radio(ink: &RadioInks, checked: bool, d: i32) -> Canvas {
+/// A radio button `side` design px across at `d`: its rim and pale ring stay 1 px as it grows, and
+/// the dot grows with it.
+fn radio(ink: &RadioInks, checked: bool, side: i32, d: i32) -> Canvas {
     let k = f64::from(d);
-    let c = f64::from(DISC) / 2.0 * k;
+    let (grow, g) = (
+        f64::from(side - DISC) / 2.0,
+        f64::from(side) / f64::from(DISC),
+    );
+    let c = f64::from(side) / 2.0 * k;
     let disc = |x: f64, y: f64, r: f64| ellipse(x, y, c, c, r * k, r * k);
-    let span = 2.0 * WELL * std::f64::consts::SQRT_2;
-    draw(DISC, DISC, d, |x, y| {
-        let (rim, ring, well) = (disc(x, y, RIM), disc(x, y, RING), disc(x, y, WELL));
+    let (rim_r, ring_r, well_r) = (RIM + grow, RING + grow, WELL + grow);
+    let span = 2.0 * well_r * std::f64::consts::SQRT_2;
+    draw(side, side, d, |x, y| {
+        let (rim, ring, well) = (disc(x, y, rim_r), disc(x, y, ring_r), disc(x, y, well_r));
         if rim == 0.0 {
             return CLEAR;
         }
         let (u, v) = (centre(x as i32, d) + 0.5, centre(y as i32, d) + 0.5);
-        let t = 0.5 + (u + v - f64::from(DISC)) / span;
+        let t = 0.5 + (u + v - f64::from(side)) / span;
         let base = shares(&[
             (premul(ink.rim, 255), rim - ring),
             (premul(ink.ring, 255), ring - well),
@@ -313,7 +322,7 @@ fn radio(ink: &RadioInks, checked: bool, d: i32) -> Canvas {
         if !checked {
             return base;
         }
-        let (outer, body) = (disc(x, y, DOT), disc(x, y, DOT_BODY));
+        let (outer, body) = (disc(x, y, DOT * g), disc(x, y, DOT_BODY * g));
         if outer == 0.0 {
             return base;
         }
@@ -322,9 +331,10 @@ fn radio(ink: &RadioInks, checked: bool, d: i32) -> Canvas {
             (0.0, premul(dot.body[0], 255)),
             (1.0, premul(dot.body[1], 255)),
         ]);
-        let from = ((u - 6.0).powi(2) + (v - 6.6).powi(2)).sqrt() / DOT_BODY;
+        let from = ((u - 6.0 * g).powi(2) + (v - 6.6 * g).powi(2)).sqrt() / (DOT_BODY * g);
         let (gx, gy, rx, ry) = GLOSS;
-        let gloss = ellipse(x, y, gx * k, gy * k, rx * k, ry * k);
+        let gk = g * k;
+        let gloss = ellipse(x, y, gx * gk, gy * gk, rx * gk, ry * gk);
         let lit = over(scale(premul(dot.gloss, 0xE0), gloss), middle.at(from));
         over(
             shares(&[(premul(dot.rim, 255), outer - body), (lit, body)]),
@@ -335,10 +345,16 @@ fn radio(ink: &RadioInks, checked: bool, d: i32) -> Canvas {
 
 /// The check box and radio parts painted at `d`, the same in every glass colour.
 pub fn parts(d: i32) -> [(Part, PartImage); 2] {
+    sided(BOX, DISC, d)
+}
+
+/// [`parts`] with the box `side` and the disc `disc` design px across, for a text size that grows
+/// them.
+pub fn sided(side: i32, disc: i32, d: i32) -> [(Part, PartImage); 2] {
     let states = [&BOX_NORMAL, &BOX_HOT, &BOX_PRESSED, &BOX_DISABLED];
     let boxes: Vec<Canvas> = [Check::Unchecked, Check::Checked, Check::Mixed]
         .into_iter()
-        .flat_map(|c| states.map(|ink| check_box(ink, c, d)))
+        .flat_map(|c| states.map(|ink| check_box(ink, c, side, d)))
         .collect();
     let check = PartImage::new_check(
         Canvas::stacked(&boxes),
@@ -349,7 +365,7 @@ pub fn parts(d: i32) -> [(Part, PartImage); 2] {
     let states = [&RADIO_NORMAL, &RADIO_HOT, &RADIO_PRESSED, &RADIO_DISABLED];
     let discs: Vec<Canvas> = [false, true]
         .into_iter()
-        .flat_map(|on| states.map(|ink| radio(ink, on, d)))
+        .flat_map(|on| states.map(|ink| radio(ink, on, disc, d)))
         .collect();
     let mut radio = PartImage::new_check(
         Canvas::stacked(&discs),
@@ -498,10 +514,10 @@ mod tests {
     #[test]
     fn the_tick_is_solid_at_scale_1_and_smooth_at_2() {
         let tick = BOX_NORMAL.tick.argb();
-        let one = check_box(&BOX_NORMAL, Check::Checked, 1);
+        let one = check_box(&BOX_NORMAL, Check::Checked, BOX, 1);
         let solid = one.pixels.iter().filter(|&&p| p == tick).count();
         assert!(solid >= 6, "{solid} solid tick pixels");
-        let two = check_box(&BOX_NORMAL, Check::Checked, 2);
+        let two = check_box(&BOX_NORMAL, Check::Checked, BOX, 2);
         let soft = two
             .pixels
             .iter()
@@ -554,8 +570,8 @@ mod tests {
 
     #[test]
     fn the_checked_radio_shows_a_dark_rimmed_dot() {
-        let off = radio(&RADIO_NORMAL, false, 1);
-        let on = radio(&RADIO_NORMAL, true, 1);
+        let off = radio(&RADIO_NORMAL, false, DISC, 1);
+        let on = radio(&RADIO_NORMAL, true, DISC, 1);
         assert!(
             lum(on.get(6, 6)) < lum(off.get(6, 6)),
             "the dot is darker than the well"

@@ -464,19 +464,21 @@ impl ControlMetrics {
 }
 
 impl ControlMetrics {
-    /// These sizes for text grown by `u`: the rows that hold a line of text grow; check boxes,
-    /// radio buttons, scrollbars, drop buttons, spin columns and the Explorer bar's close box (and
-    /// their offsets) grow by [`TextUnits::small`](crate::theme::TextUnits::small); icons keep their size. A trackbar's
-    /// layout grows its own thumb ([`crate::trackbar::layout_grown`]), so `vtrack_thumb` stays.
+    /// These sizes for text grown by `u`: the rows that hold a line of text, check boxes and radio
+    /// buttons with their label gaps grow with the text ([`TextUnits::len`](crate::theme::TextUnits::len));
+    /// scrollbars, drop buttons, spin columns and the Explorer bar's close box (and their offsets)
+    /// grow by [`TextUnits::small`](crate::theme::TextUnits::small); icons keep their size. A
+    /// trackbar's layout grows its own thumb ([`crate::trackbar::layout_grown`]), so `vtrack_thumb`
+    /// stays.
     pub fn grown(self, u: crate::theme::TextUnits) -> ControlMetrics {
         let k = u.small();
         ControlMetrics {
-            radio: k * self.radio,
-            radio_x: k * self.radio_x,
-            radio_label: k * self.radio_label,
-            check: k * self.check,
-            check_label: k * self.check_label,
-            check_wrap: k * self.check_wrap,
+            radio: u.len(self.radio),
+            radio_x: u.len(self.radio_x),
+            radio_label: u.len(self.radio_label),
+            check: u.len(self.check),
+            check_label: u.len(self.check_label),
+            check_wrap: u.len(self.check_wrap),
             scroll: k * self.scroll,
             thumb_min: k * self.thumb_min,
             combo_drop: k * self.combo_drop,
@@ -521,7 +523,12 @@ impl ControlMetrics {
     /// The check box's side at 100% text: what a layout drawn in 100% px reserves for it before
     /// growing its rects through [`ControlMetrics::text`].
     pub fn check_100(&self) -> i32 {
-        self.check / self.text.small()
+        self.text.within(self.check)
+    }
+
+    /// How much taller than at 100% text a check box or radio button `side` px square grew.
+    pub fn glyph_growth(&self, side: i32) -> i32 {
+        side - self.text.within(side)
     }
 
     /// How much thicker than at 100% text a scrollbar is.

@@ -40,9 +40,9 @@ fn sized_form() -> Form {
 }
 
 /// At 150% and 200% every control's rect grows with the text from its 100% place (both
-/// edges, so neighbours stay apart), a picture keeps its size, a check box's 13 px box grows by
-/// the text's whole multiple (twice at 200%) centred on its taller row, and the open combo's rows
-/// grow; 100% is the rect as laid out.
+/// edges, so neighbours stay apart), a picture keeps its size, a check box's 13 px box grows with
+/// the text centred on its taller row, and the open combo's rows grow; 100% is the rect as laid
+/// out.
 #[test]
 fn grown_form_draws_rects_with_the_text_and_keeps_glyphs() {
     let theme = Theme::default();
@@ -84,10 +84,10 @@ fn grown_form_draws_rects_with_the_text_and_keeps_glyphs() {
         );
         assert_eq!(f.rect("p").unwrap().width, 32, "the picture keeps its size");
 
-        // The check box: 13 px times the text's whole multiple, centred down the row.
+        // The check box: 13 px grown with the text, centred down the row.
         let row = f.rect("c").unwrap();
         assert_eq!(row.height, u.len(52 + CHECK) - u.len(52));
-        let side = u.small() * CHECK;
+        let side = u.len(CHECK);
         let by = row.y + (row.height - side) / 2;
         assert_eq!(
             c.get(row.x, by),

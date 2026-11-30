@@ -114,6 +114,8 @@ pub struct Style {
     rescaled: Rescaled,
     button_side: Option<ButtonSide>,
     sided: Rescaled,
+    choice_side: Option<ButtonSide>,
+    choices: Rescaled,
     start_pill: Option<StartPill>,
     task_marks: Option<TaskMarks>,
 }
@@ -160,7 +162,8 @@ impl Clone for Rescaled {
 
 type Rescale = Arc<dyn Fn(i32) -> Style + Send + Sync>;
 
-/// Paints a look's caption and ? buttons `side` design px square at the style's scale.
+/// Paints a look's caption and ? buttons, or its check box and radio button, `side` design px
+/// square at the style's scale.
 type ButtonSide = Arc<dyn Fn(i32) -> Vec<(Part, PartImage)> + Send + Sync>;
 /// Paints the task pane's [`Part::TaskCollapseMark`] and [`Part::TaskExpandMark`] at a factor of
 /// their design size, at the style's scale ([`Style::with_task_marks`]).
@@ -263,6 +266,8 @@ impl Style {
             start_pill: None,
             task_marks: None,
             sided: Rescaled::default(),
+            choice_side: None,
+            choices: Rescaled::default(),
         }
     }
 
@@ -284,6 +289,37 @@ impl Style {
     ) -> Style {
         self.button_side = Some(Arc::new(paint));
         self
+    }
+
+    /// A check box and radio button that `paint` draws at any side, for boxes grown with the text
+    /// size ([`Style::at_choice_side`]).
+    pub(crate) fn with_choice_side(
+        mut self,
+        paint: impl Fn(i32) -> Vec<(Part, PartImage)> + Send + Sync + 'static,
+    ) -> Style {
+        self.choice_side = Some(Arc::new(paint));
+        self
+    }
+
+    /// This style with its check box and radio button `side` design px square, built once per
+    /// side and painted at first use; `None` when they already are or the style draws them at one
+    /// size only.
+    pub fn at_choice_side(&self, side: i32) -> Option<Arc<Style>> {
+        let paint = self.choice_side.clone()?;
+        let own = self.part(Part::CheckBox)?;
+        if own.frame(State::Normal).height / own.scale == side {
+            return None;
+        }
+        let mut kept = lock(&self.choices.0);
+        if let Some((_, st)) = kept.iter().find(|(k, _)| *k == side) {
+            return Some(st.clone());
+        }
+        let st = Arc::new(
+            self.clone()
+                .with_painted_group(&[Part::CheckBox, Part::Radio], move || paint(side)),
+        );
+        kept.push((side, st.clone()));
+        Some(st)
     }
 
     /// A Start button that `paint` draws at any width and height, for a bar grown with the text

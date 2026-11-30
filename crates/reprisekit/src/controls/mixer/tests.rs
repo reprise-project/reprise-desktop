@@ -542,9 +542,9 @@ fn inked(c: &Canvas, r: Rect, ink: u32) -> usize {
         .count()
 }
 
-/// At 150% and 200% the columns, their text rows, the channels and the Advanced button grow
-/// with the text, and the thumbs and the check box by its whole multiple; the speakers and the
-/// slots keep their size, and every label is inked inside its grown row.
+/// At 150% and 200% the columns, their text rows, the channels, the check box and the Advanced
+/// button grow with the text, and the thumbs by their whole multiple; the speakers and the slots
+/// keep their size, and every label is inked inside its grown row.
 #[test]
 fn a_grown_text_size_grows_the_columns_and_keeps_the_glyphs() {
     for (pct, px) in [(150, 17), (200, 22)] {
@@ -577,7 +577,7 @@ fn a_grown_text_size_grows_the_columns_and_keeps_the_glyphs() {
         );
         assert_eq!(d.balance.channel.width, u.len(BALANCE_W), "{pct}%");
         assert_eq!(d.speakers[0].width, SPEAKER, "{pct}%");
-        assert_eq!(d.check.width, u.small() * 13, "{pct}%");
+        assert_eq!(d.check.width, u.len(13), "{pct}%");
         assert_eq!(
             d.check.y - d.check_label.y,
             (u.len(ROW_H) - d.check.height) / 2,
