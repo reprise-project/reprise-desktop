@@ -75,6 +75,20 @@ pub fn draw_focus_ring(c: &mut Canvas, ring: Rect, s: i32, ink: Color) {
     }
 }
 
+/// [`draw_focus_ring`] over a solid line in `paper`, so the dots read on any picture.
+pub fn draw_focus_ring_on(c: &mut Canvas, ring: Rect, s: i32, ink: Color, paper: Color) {
+    let s = s.max(1);
+    for edge in [
+        Rect::new(ring.x, ring.y, ring.width, s),
+        Rect::new(ring.x, ring.bottom() - s, ring.width, s),
+        Rect::new(ring.x, ring.y, s, ring.height),
+        Rect::new(ring.right() - s, ring.y, s, ring.height),
+    ] {
+        c.fill_rect(edge, paper);
+    }
+    draw_focus_ring(c, ring, s, ink);
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum RingInk {
     Solid(Color),

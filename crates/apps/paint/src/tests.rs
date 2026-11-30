@@ -1855,3 +1855,66 @@ fn the_resize_and_effect_dialogs_are_pinned_in_each_interface() {
     }
     check_pins("dialogs", &got);
 }
+
+#[test]
+fn the_selection_outline_is_black_dots_on_a_white_line_over_a_dark_picture() {
+    reprisekit::pins::fonts();
+    let mut got = Vec::new();
+    for s in [1, 2] {
+        let mut ctx = test_ctx();
+        let mut p = Paint::new(None);
+        p.doc.img = Bitmap::new(120, 80, BLACK);
+        pick(&mut p, &mut ctx, Tool::Select);
+        drag(&mut p, &mut ctx, (10, 10), (60, 40), BTN_LEFT);
+        let l = p.lay(&ctx);
+        let ring = p.on_window(&l, p.doc.sel.as_ref().unwrap().rect).inset(-1);
+        let mut c = Canvas::with_scale(ctx.size.0 as u32, ctx.size.1 as u32, s);
+        ctx.at_scale(s, |ctx| p.draw(MAIN, &mut c, ctx));
+        let mut seen = [0; 2];
+        let rows = (ring.x..ring.right()).flat_map(|x| [(x, ring.y), (x, ring.bottom() - 1)]);
+        let cols = (ring.y..ring.bottom()).flat_map(|y| [(ring.x, y), (ring.right() - 1, y)]);
+        for (x, y) in rows.chain(cols) {
+            match c.get(x, y) {
+                BLACK => seen[0] += 1,
+                WHITE => seen[1] += 1,
+                v => panic!("({x}, {y}) is {v:08x}, want black or white"),
+            }
+        }
+        let third = 2 * (ring.width + ring.height) / 3;
+        assert!(
+            seen.iter().all(|&n| n > third),
+            "black dots and white gaps each fill about half the edge at scale {s}: {seen:?}"
+        );
+        got.push((format!("Classic {s}"), fnv(&c)));
+    }
+    check_pins("marquee", &got);
+}
+
+#[test]
+fn a_slowly_dragged_free_form_path_alternates_black_and_white() {
+    reprisekit::pins::fonts();
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.doc.img = Bitmap::new(120, 80, BLACK);
+    pick(&mut p, &mut ctx, Tool::FreeSelect);
+    let l = p.lay(&ctx);
+    let a = at(&p, &l, 10, 10);
+    p.event(MAIN, press(a.0, a.1, BTN_LEFT), &mut ctx);
+    for x in 11..=40 {
+        let b = at(&p, &l, x, 10);
+        p.event(MAIN, motion(b.0, b.1), &mut ctx);
+    }
+    let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
+    p.draw(MAIN, &mut c, &ctx);
+    let row: Vec<u32> = (10..=40)
+        .map(|x| {
+            let r = p.on_window(&l, Rect::new(x, 10, 1, 1));
+            c.get(r.x, r.y)
+        })
+        .collect();
+    let want: Vec<u32> = (0..row.len()).map(|i| [BLACK, WHITE][i % 2]).collect();
+    assert_eq!(
+        row, want,
+        "the path alternates black and white, one pixel each"
+    );
+}

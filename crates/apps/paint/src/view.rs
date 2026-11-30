@@ -14,7 +14,7 @@ use reprisekit::controls::scrollbar;
 use reprisekit::controls::statusbar::{self, Panel, StatusBar};
 use reprisekit::controls::toolbox::{self, Choice, ToolBox};
 use reprisekit::look::widgets::{
-    draw_hscrollbar, draw_marquee, draw_scroll_corner, draw_scrollbar, draw_workspace,
+    draw_hscrollbar, draw_picture_marquee, draw_scroll_corner, draw_scrollbar, draw_workspace,
 };
 use reprisekit::theme::Color;
 use std::cell::RefCell;
@@ -538,7 +538,7 @@ impl Paint {
                 }
             }
         });
-        let ink = Color::rgb(0, 0, 0);
+        let dashes = [Color::rgb(0, 0, 0), Color::rgb(0xFF, 0xFF, 0xFF)];
         let paint = Look {
             s,
             ..ctx.theme.paint()
@@ -549,11 +549,15 @@ impl Paint {
         rings.extend(self.doc.text_box.map(|b| self.text.fit(b)));
         for r in rings {
             let ring = self.on_window(l, r).inset(-1);
-            c.in_device_px(|d| draw_marquee(d, &paint, ring.scaled(s), ink));
+            c.in_device_px(|d| draw_picture_marquee(d, &paint, ring.scaled(s)));
         }
         if let Some(path) = self.doc.lasso_path() {
-            for &(x, y) in &crate::shapes::polyline(path) {
-                c.fill_rect(self.on_window(l, Rect::new(x, y, 1, 1)), ink);
+            // Each segment repeats the joint it shares with the next; a repeat would break the
+            // alternation, and a slow drag's one-pixel segments would all end black.
+            let mut pts = crate::shapes::polyline(path);
+            pts.dedup();
+            for (i, &(x, y)) in pts.iter().enumerate() {
+                c.fill_rect(self.on_window(l, Rect::new(x, y, 1, 1)), dashes[i % 2]);
             }
         }
     }

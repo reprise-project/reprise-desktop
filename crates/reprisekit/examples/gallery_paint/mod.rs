@@ -1,12 +1,13 @@
-//! A raster editor's tool box, colour box, sizing handles and work area in Classic, Blue and
-//! Glass light and dark, written to `target/reprisekit-gallery-paint@<scale>.png`.
+//! A raster editor's tool box, colour box, sizing handles, work area and a marquee over a dark
+//! picture in Classic, Blue and Glass light and dark, written to
+//! `target/reprisekit-gallery-paint@<scale>.png`.
 
 use crate::interfaces::{self, theme_for};
 use reprisekit::controls::palette::{self, Palette};
 use reprisekit::controls::sizehandles;
 use reprisekit::controls::toolbox::{self, Choice, Tool, ToolBox};
 use reprisekit::interface::Interface;
-use reprisekit::look::widgets::draw_workspace;
+use reprisekit::look::widgets::{draw_picture_marquee, draw_workspace};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::shape::{self, ellipse, polygon, rounded, stroke};
 use reprisekit::theme::{Color, Theme};
@@ -179,6 +180,9 @@ pub fn render(scale: i32) -> Canvas {
         sizehandles::draw(&mut c, &p, &sizehandles::layout(sheet));
         let grown = Rect::new(sheet.x, sheet.y, 160, 66);
         sizehandles::draw_outline(&mut c, &p, grown);
+        let night = Rect::new(view.x + 176, view.y + 8, 72, 56);
+        c.fill_rect(night.scaled(scale), Color::rgb(0x10, 0x14, 0x30));
+        draw_picture_marquee(&mut c, &p, night.inset(12).scaled(scale));
     }
     c
 }

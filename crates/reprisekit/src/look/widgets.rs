@@ -1179,6 +1179,23 @@ pub fn draw_marquee(c: &mut Canvas, p: &Paint, ring: Rect, ink: Color) {
     classic::widgets::draw_focus_ring(c, ring, p.s, ink)
 }
 
+/// A marquee over a picture: the style's selection box, else black dots on a white line, which
+/// read on any picture.
+pub fn draw_picture_marquee(c: &mut Canvas, p: &Paint, ring: Rect) {
+    if let Some(st) = p.look.style()
+        && styled::selbox::draw_marquee(st, c, ring, p.s)
+    {
+        return;
+    }
+    classic::widgets::draw_focus_ring_on(
+        c,
+        ring,
+        p.s,
+        Color::rgb(0, 0, 0),
+        Color::rgb(0xFF, 0xFF, 0xFF),
+    )
+}
+
 /// The look's selection box, for a host that lays it out as solid rects;
 /// None for a look that draws the dotted marquee and checkered outline.
 pub fn selection_box(look: &crate::paint::Look) -> Option<crate::style::SelectionBox> {
