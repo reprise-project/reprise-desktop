@@ -142,6 +142,18 @@ pub(crate) fn key(sym: u32) -> Event {
     })
 }
 
+fn alt_key(c: char) -> KeyInput {
+    KeyInput {
+        sym: c as u32,
+        utf8: Some(c.to_string()),
+        mods: Mods {
+            alt: true,
+            ..Mods::default()
+        },
+        edit: Some(reprisekit::textedit::EditKey::Insert(c.to_string())),
+    }
+}
+
 pub(crate) fn click(t: &mut TaskMgr, ctx: &mut Ctx, (x, y): (i32, i32)) {
     t.event(
         MAIN,
@@ -709,9 +721,9 @@ fn titles(t: &TaskMgr) -> Vec<String> {
 /// Ticks `keys` in Select Columns and presses OK.
 fn pick_columns(t: &mut TaskMgr, ctx: &mut Ctx, keys: &[&str]) {
     t.act(t.menu_act(2, &[4]).expect("Select Columns..."));
-    let f = t.pick.as_mut().expect("Select Columns opens");
+    let p = t.pick.as_mut().expect("Select Columns opens");
     for k in keys {
-        f.set_check(k, true);
+        p.tick(columns::by_key(k).expect("a column key"), true);
     }
     t.event(PICK, key(keysym::RETURN), ctx);
     assert!(t.pick.is_none(), "OK closes it");
@@ -730,9 +742,15 @@ fn select_columns_opens_from_the_processes_page_only() {
     let kids = t.children();
     assert_eq!(kids.len(), 1);
     assert!(kids[0].modal && kids[0].title == "Select Columns");
-    let f = t.pick.as_ref().unwrap();
-    assert_eq!(f.checked("name"), Some(true));
-    assert_eq!(f.checked("command_line"), Some(false));
+    let rows = t.pick.as_ref().unwrap().rows();
+    assert_eq!(rows[0], (ProcColumn::Name, true));
+    assert!(rows.contains(&(ProcColumn::CommandLine, false)));
+    let mut tree = Tree::window("Select Columns", selectcols::CLIENT);
+    Extended::access(&mut t, PICK, &mut tree, &ctx);
+    let option = reprisekit::access::accesskit::Role::ListBoxOption;
+    let row = |label| tree.get(tree.find(option, label).unwrap()).unwrap();
+    assert!(row("Image Name").is_disabled() && row("Image Name").is_selected() == Some(true));
+    assert!(!row("User Name").is_disabled());
     t.event(PICK, key(keysym::ESCAPE), &mut ctx);
     assert!(t.pick.is_none(), "Escape cancels");
     assert_eq!(titles(&t).len(), 5);
@@ -904,6 +922,117 @@ fn columns_widths_and_view_picks_persist_in_the_state_file() {
     assert!(
         kept.contains("command_line") && kept.contains("pid = 78"),
         "{kept}"
+    );
+}
+
+/// Drags Processes title `from` to the right edge of column `edge`, holding it at the end when
+/// `drop` is false.
+fn drag_title(t: &mut TaskMgr, ctx: &mut Ctx, from: usize, edge: usize, drop: bool) {
+    let r = pages::layout(t, ctx).list.unwrap();
+    let l = t.procs.layout(r, ctx);
+    let edges = edges(t, &l);
+    let y = l.header.y + 4;
+    press_at(t, ctx, (edges[from] - 10, y));
+    for x in [edges[from] - 20, edges[edge]] {
+        t.event(MAIN, Event::Pointer(PointerInput::Motion { x, y }), ctx);
+    }
+    if drop {
+        click_release(t, ctx, (edges[edge], y));
+    }
+}
+
+#[test]
+fn a_dragged_processes_title_moves_its_column_and_the_order_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("taskmgr.toml");
+    let mut ctx = ctx();
+    let mut t = loaded(&mut ctx);
+    t.restore(path.clone());
+    open(&mut t, &mut ctx, Page::Processes);
+    t.sort_by(4);
+    let sorted = t.sort;
+    drag_title(&mut t, &mut ctx, 4, 1, true);
+    assert_eq!(
+        titles(&t),
+        ["Image Name", "PID", "Mem Usage", "User Name", "CPU"]
+    );
+    assert_eq!(t.sort, sorted, "the release sorts nothing");
+    assert_eq!(
+        t.procs.view.sort,
+        Some((2, sorted.1)),
+        "the sort follows Mem Usage"
+    );
+    let mem = columns::text(ProcColumn::Memory, &t.proc_rows[0]);
+    assert_eq!(t.procs.view.rows[0].cells[2], mem, "cells follow the order");
+    t.act(Act::SelectColumns);
+    let shown: Vec<ProcColumn> = (t.pick.as_ref().unwrap().rows().into_iter())
+        .take_while(|r| r.1)
+        .map(|r| r.0)
+        .collect();
+    assert_eq!(shown, t.columns, "Select Columns lists the dragged order");
+    t.event(PICK, key(keysym::ESCAPE), &mut ctx);
+    let mut again = loaded(&mut ctx);
+    again.restore(path);
+    assert_eq!(titles(&again), titles(&t), "a restart keeps the order");
+
+    drag_title(&mut t, &mut ctx, 3, 0, false);
+    assert!(t.procs.view.moving.is_some_and(|m| m.live));
+    t.event(MAIN, key(keysym::ESCAPE), &mut ctx);
+    assert_eq!(t.procs.view.moving, None, "Esc drops it");
+    click_release(&mut t, &mut ctx, (0, 0));
+    assert_eq!(titles(&t), titles(&again), "Esc moved nothing");
+}
+
+#[test]
+fn select_columns_move_up_and_down_set_the_order_ok_applies() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("taskmgr.toml");
+    let mut ctx = ctx();
+    let mut t = loaded(&mut ctx);
+    t.restore(path.clone());
+    open(&mut t, &mut ctx, Page::Processes);
+    t.act(Act::SelectColumns);
+    let p = t.pick.as_mut().unwrap();
+    p.select(ProcColumn::Cpu);
+    t.event(PICK, Event::Key(alt_key('u')), &mut ctx);
+    t.event(PICK, Event::Key(alt_key('u')), &mut ctx);
+    let p = t.pick.as_mut().unwrap();
+    p.select(ProcColumn::Pid);
+    t.event(PICK, Event::Key(alt_key('d')), &mut ctx);
+    t.pick.as_mut().unwrap().form.focus_id(selectcols::LIST);
+    t.event(PICK, key(keysym::RETURN), &mut ctx);
+    assert!(t.pick.is_none());
+    assert_eq!(
+        titles(&t),
+        ["Image Name", "CPU", "User Name", "PID", "Mem Usage"]
+    );
+    let kept = std::fs::read_to_string(&path).unwrap();
+    assert!(
+        kept.contains(r#"columns = ["name", "cpu", "user", "pid", "memory"]"#),
+        "{kept}"
+    );
+}
+
+#[test]
+fn a_state_file_in_table_order_loads_as_before() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("taskmgr.toml");
+    std::fs::write(
+        &path,
+        "columns = [\"name\", \"pid\", \"threads\", \"command_line\"]\n",
+    )
+    .unwrap();
+    let mut ctx = ctx();
+    let mut t = loaded(&mut ctx);
+    t.restore(path);
+    assert_eq!(
+        t.columns,
+        [
+            ProcColumn::Name,
+            ProcColumn::Pid,
+            ProcColumn::Threads,
+            ProcColumn::CommandLine
+        ]
     );
 }
 

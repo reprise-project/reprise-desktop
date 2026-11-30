@@ -1,5 +1,6 @@
 //! The Processes page's columns. [`SPECS`] is the table View > Select Columns... picks from: a
-//! column is one row there, an arm in [`text`] and one in [`sort`].
+//! column is one row there, an arm in [`text`] and one in [`sort`]. The shown ones keep the order
+//! the dialog or a dragged title gave them.
 
 use std::cmp::Ordering;
 
@@ -36,8 +37,8 @@ pub struct Spec {
     pub ascending: bool,
 }
 
-/// Every column in the order they show. Image Name always shows; Command Line comes last, where
-/// the list's leftover width goes.
+/// Every column in the order they show by default and Select Columns lists the hidden ones in.
+/// Image Name always shows, first.
 pub const SPECS: [Spec; 9] = [
     Spec {
         col: Column::Name,
@@ -146,13 +147,15 @@ pub fn defaults() -> Vec<Column> {
     SPECS.iter().filter(|s| s.shown).map(|s| s.col).collect()
 }
 
-/// `picked` in table order, Image Name included whether picked or not.
+/// `picked` in its order, each column once, Image Name first whether picked or not.
 pub fn shown(picked: impl IntoIterator<Item = Column>) -> Vec<Column> {
-    let picked: Vec<Column> = picked.into_iter().collect();
-    (SPECS.iter())
-        .map(|s| s.col)
-        .filter(|c| *c == Column::Name || picked.contains(c))
-        .collect()
+    let mut shown = vec![Column::Name];
+    for c in picked {
+        if !shown.contains(&c) {
+            shown.push(c);
+        }
+    }
+    shown
 }
 
 /// What a process with no arguments (a kernel thread, a zombie) shows for its command line: its
@@ -282,10 +285,15 @@ mod tests {
     }
 
     #[test]
-    fn image_name_always_shows_and_the_rest_keep_the_table_order() {
+    fn image_name_always_shows_first_and_the_rest_keep_their_order() {
         assert_eq!(
             shown([Column::CommandLine, Column::Pid]),
-            [Column::Name, Column::Pid, Column::CommandLine]
+            [Column::Name, Column::CommandLine, Column::Pid]
+        );
+        assert_eq!(
+            shown([Column::Cpu, Column::Name, Column::Cpu, Column::Pid]),
+            [Column::Name, Column::Cpu, Column::Pid],
+            "Image Name moves first and a repeat drops"
         );
         assert_eq!(
             defaults(),

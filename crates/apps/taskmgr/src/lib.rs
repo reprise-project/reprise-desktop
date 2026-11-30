@@ -327,7 +327,7 @@ pub struct TaskMgr {
     form_perf: Option<perf::Layout>,
     asks: Asks<Ask>,
     /// Select Columns, while open.
-    pick: Option<Form>,
+    pick: Option<selectcols::Pick>,
     ending: Vec<Ending>,
     /// End Task on a program that answers ([`worker::end_task`]): its scope, the pids whose
     /// windows to close, and whether to spare the scope.
@@ -437,6 +437,7 @@ impl TaskMgr {
         t.procs.view.frame = true;
         t.apps.view.sorts = true;
         t.procs.view.sorts = true;
+        t.procs.view.reorder = true;
         t.set_menus();
         t
     }
@@ -690,7 +691,7 @@ impl TaskMgr {
             Act::PerCore(on) => self.per_core = on,
             Act::OnTop(on) => self.on_top = on,
             Act::SelectColumns => {
-                self.pick = Some(selectcols::form(&self.columns));
+                self.pick = Some(selectcols::Pick::new(&self.columns));
                 return Reply::redraw_all();
             }
             Act::OpenLocation => return self.proc_file(reprisefs::apps::open_location_argv),
@@ -775,6 +776,20 @@ impl TaskMgr {
         self.refit = true;
     }
 
+    /// A Processes title dragged from column `from` to `to`: the widths are kept first, as the last
+    /// column's fill moves with the order.
+    fn move_column(&mut self, from: usize, to: usize) {
+        let n = self.columns.len();
+        if from == 0 || to == 0 || from >= n || to >= n {
+            return;
+        }
+        self.note_widths();
+        let c = self.columns.remove(from);
+        self.columns.insert(to, c);
+        self.show_columns();
+        self.persist();
+    }
+
     fn set_columns(&mut self, picked: Vec<ProcColumn>) {
         self.columns = columns::shown(picked);
         self.show_columns();
@@ -827,23 +842,31 @@ impl TaskMgr {
     }
 
     fn pick_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
-        let Some(f) = &mut self.pick else {
+        let Some(p) = &mut self.pick else {
             return Reply::none();
         };
         if ev == Event::CloseRequest {
             self.pick = None;
             return Reply::redraw_all();
         }
-        match repriseapp::keys::form_input(f, &ev, ctx) {
+        match repriseapp::keys::form_input(&mut p.form, &ev, ctx) {
             Some(form::Event::Cancel | form::Event::Pressed(selectcols::CANCEL)) => {
                 self.pick = None;
                 Reply::redraw_all()
             }
             Some(form::Event::Default | form::Event::Pressed(selectcols::OK)) => {
-                let picked = selectcols::picked(f);
+                let picked = p.picked();
                 self.pick = None;
                 self.set_columns(picked);
                 Reply::redraw_all()
+            }
+            Some(form::Event::Pressed(id @ (selectcols::UP | selectcols::DOWN))) => {
+                p.move_picked(id == selectcols::UP);
+                Reply::redraw()
+            }
+            Some(form::Event::Changed(selectcols::LIST)) => {
+                p.follow();
+                Reply::redraw()
             }
             Some(form::Event::None) | None => Reply::none(),
             Some(_) => Reply::redraw(),
@@ -1605,6 +1628,9 @@ impl TaskMgr {
     }
 
     fn key(&mut self, k: &KeyInput, ctx: &mut Ctx) -> Reply {
+        if k.sym == keysym::ESCAPE && self.procs.view.cancel_move() {
+            return Reply::redraw();
+        }
         if k.sym == keysym::ALT_L || k.sym == keysym::ALT_R {
             self.alt_arm.press_alt();
             return Reply::none();
@@ -1852,6 +1878,9 @@ impl TaskMgr {
                 }
                 if let Some(c) = held[0].column {
                     self.sort_by(c);
+                }
+                if let Some((from, to)) = held[0].moved {
+                    self.move_column(from, to);
                 }
                 if let Some(c) = held[2].column {
                     self.sort_services(c);
@@ -2162,13 +2191,13 @@ impl App for TaskMgr {
             return;
         }
         if win == PICK {
-            if let Some(f) = &self.pick {
+            if let Some(pick) = &self.pick {
                 c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
                 let p = reprisekit::look::Paint {
                     s: 1,
                     ..ctx.theme.paint()
                 };
-                form::draw(c, &ctx.text, &p, f, true, ctx.theme.fonts.size_px);
+                form::draw(c, &ctx.text, &p, &pick.form, true, ctx.theme.fonts.size_px);
             }
             return;
         }
@@ -2230,8 +2259,8 @@ impl repriseapp::Extended for TaskMgr {
             return;
         }
         if win == PICK {
-            if let Some(f) = &self.pick {
-                oneshot::access_form(f, tree, &ctx.text, ctx.theme.fonts.size_px);
+            if let Some(p) = &self.pick {
+                p.access(tree, &ctx.text, ctx.theme.fonts.size_px);
             }
             return;
         }

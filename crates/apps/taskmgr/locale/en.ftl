@@ -87,15 +87,17 @@ value-unreadable = -
 
 ## Select Columns dialog
 intro = Pick the columns the Processes page shows.
-pick-name = &Image Name
-pick-pid = &PID (Process Identifier)
-pick-user = &User Name
-pick-cpu = &CPU Usage
-pick-memory = &Memory Usage
-pick-threads = &Thread Count
-pick-disk = &Disk Read and Write
-pick-gpu = &GPU Usage
-pick-cmdline = Command &Line
+pick-name = Image Name
+pick-pid = PID (Process Identifier)
+pick-user = User Name
+pick-cpu = CPU Usage
+pick-memory = Memory Usage
+pick-threads = Thread Count
+pick-disk = Disk Read and Write
+pick-gpu = GPU Usage
+pick-cmdline = Command Line
+move-up = Move &Up
+move-down = Move &Down
 
 ## End Process and End Program boxes
 end-process-text =

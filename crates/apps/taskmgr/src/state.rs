@@ -13,7 +13,8 @@ pub struct State {
     pub on_top: bool,
     pub speed: Speed,
     pub per_core: bool,
-    /// The Processes columns shown, by [`crate::columns::Spec::key`]; None shows the defaults.
+    /// The Processes columns shown, in their order, by [`crate::columns::Spec::key`]; None shows
+    /// the defaults.
     pub columns: Option<Vec<String>>,
     /// Column widths a divider drag set, in 100% px, by key.
     pub widths: BTreeMap<String, i32>,
