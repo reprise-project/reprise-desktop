@@ -57,7 +57,24 @@ impl State {
                 client: client_key(&c),
                 heir,
                 at: std::time::Instant::now(),
+                within: mapfocus::HANDOVER,
             });
+    }
+
+    /// Notes `w` asked to close from the focused window ([`mapfocus::CLOSE_ANSWER`]), so the box
+    /// its program answers with maps in front of the asker.
+    pub(crate) fn note_close_asked(&mut self, w: WindowId) {
+        let Some(c) = self.win(w).and_then(|x| x.wl_client()) else {
+            return;
+        };
+        let (client, now) = (client_key(&c), std::time::Instant::now());
+        (self.close_answers).retain(|h| h.client != client && !h.lapsed(now));
+        self.close_answers.push(mapfocus::Handover {
+            client,
+            heir: self.focused,
+            at: now,
+            within: mapfocus::CLOSE_ANSWER,
+        });
     }
 
     /// A press on the desktop gives it the keyboard: dialogs and the focused window
@@ -93,6 +110,7 @@ impl State {
     /// for the focus drops back ([`State::restack`]).
     pub(crate) fn unfocus(&mut self) {
         if let Some(w) = self.focused.take() {
+            self.close_answered = None;
             self.toplevels.dirty = true;
             self.set_activated(w, false);
             self.redraw_frame(w);
@@ -104,13 +122,13 @@ impl State {
     /// `bind_window`), `layers.menu` (over the dialogs, `Window::over_dialog`), `layers.prompts`
     /// (consent prompts), `layers.popups` (X11 menus and tooltips of the focused client),
     /// `layers.on_top` (also the
-    /// focused modal dialog with what it owns) or `layers.windows`. Walks all
+    /// focused modal dialog or close answer with what it owns) or `layers.windows`. Walks all
     /// windows: one that just left fullscreen or on top has its flag cleared and still has to come
     /// down. Reparenting lands a tree on top of its new parent, so this runs before the focused
     /// window is raised.
     pub fn restack(&mut self) {
         let top = self.bind_window();
-        let modal = self.focused_modal();
+        let lifts = [self.focused_modal(), self.focused_answer()];
         let all: Vec<WindowId> = self.windows.iter().map(|w| w.id).collect();
         for w in all {
             let Some(win) = self.win(w) else {
@@ -126,7 +144,7 @@ impl State {
             } else if win.override_redirect && self.serves_focus(w) {
                 self.layers.popups
             } else if self.stays_on_top(w)
-                || modal.is_some_and(|m| m == w || self.is_owner_of(m, w))
+                || (lifts.iter().flatten()).any(|&m| m == w || self.is_owner_of(m, w))
             {
                 self.layers.on_top
             } else {
@@ -181,6 +199,13 @@ impl State {
             }
         }
         modal
+    }
+
+    /// The focused window, when a close answer gave it the keyboard ([`State::note_close_asked`]):
+    /// it stacks over an on-top asker as a focused modal does, since a program's save box may
+    /// have no modal hint.
+    fn focused_answer(&self) -> Option<WindowId> {
+        self.close_answered.filter(|&w| self.focused == Some(w))
     }
 
     /// Focus and raise `w`, showing its desktop first. A window a modal dialog covers
@@ -262,6 +287,9 @@ impl State {
             if let Some(p) = self.win_mut(prev) {
                 p.launch = None;
             }
+            if self.close_answered == Some(prev) {
+                self.close_answered = None;
+            }
             self.set_activated(prev, false);
             self.redraw_frame(prev);
         }
@@ -286,13 +314,18 @@ impl State {
         let pid = |s: &State, w: WindowId| s.client_pid(w);
         let new_pid = pid(self, w);
         let reprise = self.dialogs.active || self.bar_shared.keys.is_some();
-        let handed = !reprise
-            && (self.focus_handover).is_some_and(|h| {
-                h.hands_to(client(self, w), self.focused, std::time::Instant::now())
-            });
-        if handed {
+        let (key, now) = (client(self, w), std::time::Instant::now());
+        let hands = |h: &mapfocus::Handover| !reprise && h.hands_to(key, self.focused, now);
+        let left = self.focus_handover.as_ref().is_some_and(hands);
+        let answer = self.close_answers.iter().any(hands);
+        if left {
             self.focus_handover = None;
         }
+        (self.close_answers).retain(|h| !h.lapsed(now) && !(answer && Some(h.client) == key));
+        if answer {
+            self.close_answered = Some(w);
+        }
+        let handed = left || answer;
         let (lineage, session) = new_pid.map(mapfocus::lineage).unwrap_or_default();
         let launch = mapfocus::take_recorded_launch(&lineage, session);
         if let Some(win) = self.win_mut(w) {

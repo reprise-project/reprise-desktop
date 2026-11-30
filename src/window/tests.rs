@@ -3096,6 +3096,36 @@ fn a_focused_modal_box_stacks_over_an_on_top_window_until_the_focus_leaves() {
 }
 
 #[test]
+fn a_box_answering_end_task_stacks_over_an_on_top_task_manager_while_it_has_the_keyboard() {
+    use crate::window::FIXED_DIALOG_TAG;
+    const EDITOR: i32 = i32::MAX - 820;
+    const TASKMGR: i32 = i32::MAX - 821;
+    let mut h = forgetful();
+    let mut editor = h.connect_as(EDITOR);
+    let mut taskmgr = h.connect_as(TASKMGR);
+    let main = h.map_toplevel(&mut editor, "editor", 400, 300);
+    let tm = h.map_toplevel(&mut taskmgr, "taskmgr", 500, 400);
+    h.state.set_on_top(tm.id, true);
+    h.state.focus_window(tm.id);
+    assert_eq!(h.state.end_task_windows(&[EDITOR], true), 1);
+    h.roundtrip(&mut editor);
+    let save = h.map_dialog(
+        &mut editor,
+        "editor",
+        Some(main),
+        FIXED_DIALOG_TAG,
+        (300, 200),
+    );
+    assert_eq!(h.state.focused, Some(save.id));
+    assert!(
+        above(&h, save.id, tm.id),
+        "the box with no modal hint is over the on-top Task Manager"
+    );
+    h.state.focus_window(tm.id);
+    assert!(above(&h, tm.id, save.id), "Task Manager covers it again");
+}
+
+#[test]
 fn an_x11_popup_stays_over_the_focused_modal_box_it_belongs_to() {
     let mut h = forgetful();
     let mut c = h.connect();
