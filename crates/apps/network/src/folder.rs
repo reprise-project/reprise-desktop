@@ -199,10 +199,10 @@ fn device_status(d: &nm::Device) -> String {
 }
 
 fn vpn_status(v: &nm::Vpn) -> String {
-    if v.active {
-        tr!("folder-connected")
-    } else {
-        tr!("folder-disconnected")
+    match v.state {
+        nm::VpnState::Up => tr!("folder-connected"),
+        nm::VpnState::Connecting => tr!("folder-connecting"),
+        nm::VpnState::Down => tr!("folder-disconnected"),
     }
 }
 
@@ -257,7 +257,7 @@ pub fn context_menu(row: &Row, s: &nm::Snapshot) -> (Vec<MenuItem>, Vec<Option<O
                 .vpns
                 .iter()
                 .find(|v| &v.conn_path == conn)
-                .is_some_and(|v| v.active);
+                .is_some_and(nm::Vpn::live);
             let (label, out) = if active {
                 (tr!("folder-disconnect"), Outcome::VpnDown(conn.clone()))
             } else {
@@ -336,7 +336,7 @@ fn tasks(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(String, Option<Outcome>)> 
             ));
         }
         Some(Row::Vpn(conn)) => {
-            let active = (s.vpns.iter()).any(|v| &v.conn_path == conn && v.active);
+            let active = (s.vpns.iter()).any(|v| &v.conn_path == conn && v.live());
             t.push(match active {
                 true => (
                     tr!("folder-task-disconnect"),
@@ -872,7 +872,7 @@ impl Folder {
                     .vpns
                     .iter()
                     .find(|v| &v.conn_path == conn)
-                    .is_some_and(|v| v.active);
+                    .is_some_and(nm::Vpn::live);
                 if active {
                     Outcome::VpnDown(conn.clone())
                 } else {
@@ -977,7 +977,7 @@ mod tests {
             conn_path: "/settings/7".into(),
             name: "Work VPN".into(),
             kind: "openvpn".into(),
-            active: false,
+            state: nm::VpnState::Down,
         }
     }
 
@@ -1161,7 +1161,7 @@ mod tests {
             ]
         );
         let mut s = snapshot();
-        s.vpns[0].active = true;
+        s.vpns[0].state = nm::VpnState::Up;
         s.devices[0].managed = false;
         let (_, cells, _) = rows_for(&s);
         assert_eq!(cells[0].cells[2], "Disabled");
@@ -1243,7 +1243,7 @@ mod tests {
             ]
         );
         let mut up = s.clone();
-        up.vpns[0].active = true;
+        up.vpns[0].state = nm::VpnState::Up;
         let (items, actions) = context_menu(&Row::Vpn("/settings/7".into()), &up);
         assert_eq!(labels(&items)[0], "Disconnect");
         assert_eq!(actions[0], Some(Outcome::VpnDown("/settings/7".into())));
@@ -1463,7 +1463,7 @@ mod tests {
             f.press(two(x, y), BTN_LEFT, &s, &ctx),
             Outcome::VpnUp("/settings/7".into())
         );
-        s.vpns[0].active = true;
+        s.vpns[0].state = nm::VpnState::Up;
         f.refresh(&s, None);
         f.press(one(x, y), BTN_LEFT, &s, &ctx);
         assert_eq!(
@@ -1553,6 +1553,23 @@ mod tests {
     fn select(f: &mut Folder, s: &nm::Snapshot, i: usize) {
         f.list.view.selection.set_only(Some(i));
         f.set_details(s);
+    }
+
+    #[test]
+    fn a_vpn_coming_up_reads_connecting_and_offers_disconnect() {
+        let mut s = snapshot();
+        s.vpns[0].state = nm::VpnState::Connecting;
+        let row = Row::Vpn("/settings/7".into());
+        assert_eq!(details_lines(Some(&row), &s)[2].0, "Connecting");
+        assert_eq!(
+            tasks(Some(&row), &s)[3],
+            (
+                "Disconnect this VPN".to_string(),
+                Some(Outcome::VpnDown("/settings/7".into()))
+            )
+        );
+        let (_, actions) = context_menu(&row, &s);
+        assert_eq!(actions[0], Some(Outcome::VpnDown("/settings/7".into())));
     }
 
     #[test]

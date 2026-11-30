@@ -84,6 +84,7 @@ folder-type-lan = LAN or High-Speed Internet
 folder-type-vpn = Virtual Private Network
 folder-starting-hotspot = Starting hotspot
 folder-connected = Connected
+folder-connecting = Connecting
 folder-disconnected = Disconnected
 folder-disable = &Disable
 folder-enable = &Enable

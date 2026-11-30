@@ -476,7 +476,7 @@ impl NetApp {
         let Some(v) = vpns.iter().find(|v| tray::vpn_key(&v.conn_path) == key) else {
             return;
         };
-        let cmd = if v.active {
+        let cmd = if v.live() {
             nm::Cmd::VpnDown(v.conn_path.clone())
         } else {
             nm::Cmd::VpnUp(v.conn_path.clone())

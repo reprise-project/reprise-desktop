@@ -123,16 +123,21 @@ pub(super) async fn build(
     );
     let mut vpns = saved_vpns(saved);
 
-    let mut active_vpns = HashSet::new();
+    let mut vpn_states = HashMap::new();
     let primary_active = object(&manager_props, "PrimaryConnection");
     let mut primary = None;
     let mut profile_of = HashMap::new();
     for (path, props) in actives {
         if let Some(conn_path) = object(&props, "Connection") {
             profile_of.insert(path.clone(), conn_path.clone());
-            if uint(&props, "State") == 2 {
-                active_vpns.insert(conn_path);
-            }
+            let state = match uint(&props, "State") {
+                1 => VpnState::Connecting,
+                2 => VpnState::Up,
+                _ => VpnState::Down,
+            };
+            // A profile going down while it comes up again has two active connections.
+            let seen: &mut VpnState = vpn_states.entry(conn_path).or_default();
+            *seen = (*seen).max(state);
         }
         if primary_active.as_deref() == Some(path.as_str()) {
             primary = props
@@ -142,7 +147,7 @@ pub(super) async fn build(
         }
     }
     for vpn in &mut vpns {
-        vpn.active = active_vpns.contains(&vpn.conn_path);
+        vpn.state = vpn_states.get(&vpn.conn_path).copied().unwrap_or_default();
     }
 
     let hotspots = hotspot_profiles(saved);

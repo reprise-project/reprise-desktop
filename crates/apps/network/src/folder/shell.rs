@@ -112,7 +112,7 @@ fn commands(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(String, bool, Option<Ou
             c
         }
         Some(Row::Vpn(conn)) => {
-            let active = (s.vpns.iter()).any(|v| &v.conn_path == conn && v.active);
+            let active = (s.vpns.iter()).any(|v| &v.conn_path == conn && v.live());
             vec![match active {
                 true => cmd(
                     tr!("folder-cmd-disconnect"),

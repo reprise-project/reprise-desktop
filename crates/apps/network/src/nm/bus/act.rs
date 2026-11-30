@@ -424,13 +424,26 @@ pub(super) async fn act(conn: &Connection, cmd: &Cmd) -> Result<(), Failure> {
         }
         Cmd::VpnDown(connection) => {
             let actives = actives(conn).await?;
-            let up = actives.iter().find(|(_, props)| {
-                object(props, "Connection").as_deref() == Some(connection.as_str())
-            });
-            match up {
-                Some((active, _)) => deactivate(conn, active).await,
-                None => Err(tr!("nm-not-active").into()),
+            // A profile coming up again while its last activation goes down has two: end every
+            // one that is activating or activated.
+            let live: Vec<&String> = (actives.iter())
+                .filter(|(_, props)| {
+                    object(props, "Connection").as_deref() == Some(connection.as_str())
+                        && uint(props, "State") < 3
+                })
+                .map(|(active, _)| active)
+                .collect();
+            if live.is_empty() {
+                return Err(tr!("nm-not-active").into());
             }
+            let mut first = Ok(());
+            for active in live {
+                let done = deactivate(conn, active).await;
+                if first.is_ok() {
+                    first = done;
+                }
+            }
+            first
         }
         Cmd::StopHotspot(device) => {
             let (actives, saved) = futures_util::join!(actives(conn), saved(conn));

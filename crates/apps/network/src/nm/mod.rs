@@ -6,7 +6,7 @@ mod bus;
 pub use bus::{NmHandle, watch};
 
 use reprisekit::tr;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::time::Instant;
 use zbus::OwnedVariant;
 use zeroize::Zeroizing;
@@ -256,7 +256,27 @@ pub struct Vpn {
     pub conn_path: String,
     pub name: String,
     pub kind: String,
-    pub active: bool,
+    pub state: VpnState,
+}
+
+/// Where a saved VPN's active connection is: `NMActiveConnectionState` 1 is Connecting, 2 Up.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum VpnState {
+    #[default]
+    Down,
+    Connecting,
+    Up,
+}
+
+impl Vpn {
+    pub fn up(&self) -> bool {
+        self.state == VpnState::Up
+    }
+
+    /// Up or on its way: Disconnect ends it, and Connect would only start it again.
+    pub fn live(&self) -> bool {
+        self.state != VpnState::Down
+    }
 }
 
 /// The name shown for a VPN kind: NM's plugin service name without its
@@ -905,7 +925,7 @@ pub fn saved_vpns(saved: &[(String, HashMap<String, Props>)]) -> Vec<Vpn> {
             conn_path: path.clone(),
             name: text(&meta, "id"),
             kind,
-            active: false,
+            state: VpnState::Down,
         });
     }
     vpns.sort_by(|a, b| a.name.cmp(&b.name));
@@ -1638,13 +1658,13 @@ mod tests {
                     conn_path: "/Settings/4".into(),
                     name: "Away".into(),
                     kind: "wireguard".into(),
-                    active: false,
+                    state: VpnState::Down,
                 },
                 Vpn {
                     conn_path: "/Settings/3".into(),
                     name: "Work".into(),
                     kind: "openvpn".into(),
-                    active: false,
+                    state: VpnState::Down,
                 },
             ]
         );

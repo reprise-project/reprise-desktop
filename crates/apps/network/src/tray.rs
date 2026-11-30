@@ -140,7 +140,7 @@ pub fn menu_shape(s: &nm::Snapshot) -> MenuShape {
         has_device: primary.is_some(),
         hotspot_on: wifi_device(s).is_some_and(|d| d.hotspot.is_some()),
         vpns: (s.vpns.iter())
-            .map(|v| (vpn_key(&v.conn_path), v.name.clone(), v.active))
+            .map(|v| (vpn_key(&v.conn_path), v.name.clone(), v.live()))
             .collect(),
         airplane: s.airplane,
     }
@@ -286,7 +286,7 @@ fn link_tip(s: &nm::Snapshot) -> String {
 /// The icon for the primary device, and whether a padlock goes over it. A wired
 /// device neither connected nor connecting gets the red cross.
 pub fn icon_for(s: &nm::Snapshot) -> (NetIcon, bool) {
-    let vpn = s.vpns.iter().any(|v| v.active);
+    let vpn = s.vpns.iter().any(nm::Vpn::up);
     let Some(d) = primary(s).filter(|_| s.nm_running) else {
         return (NetIcon::WiredUnplugged, vpn);
     };
@@ -952,7 +952,7 @@ mod tests {
             conn_path: "/Settings/3".into(),
             name: "Work".into(),
             kind: "wireguard".into(),
-            active: true,
+            state: nm::VpnState::Up,
         }];
         assert_eq!(
             icon_for(&vpn_only),
@@ -964,7 +964,7 @@ mod tests {
             conn_path: "/Settings/3".into(),
             name: "Work".into(),
             kind: "openvpn".into(),
-            active: true,
+            state: nm::VpnState::Up,
         }];
         assert_eq!(icon_for(&vpn), (NetIcon::Wired, true));
     }
@@ -975,7 +975,7 @@ mod tests {
             conn_path: path.into(),
             name: name.into(),
             kind: "wireguard".into(),
-            active: false,
+            state: nm::VpnState::Down,
         };
         let mut s = snap(vec![]);
         s.vpns = vec![vpn("/Settings/3", "Work")];
