@@ -37,6 +37,8 @@ enum Kind {
     U32,
     /// An `i`, read as a [`Value::U32`] with a negative one as 0.
     I32,
+    /// A `b`, read as a [`Value::U32`] of 0 or 1.
+    Bool,
     List,
     Bytes,
     Map,
@@ -49,6 +51,7 @@ impl Kind {
             Kind::Str | Kind::Secret => "s",
             Kind::U32 => "u",
             Kind::I32 => "i",
+            Kind::Bool => "b",
             Kind::List => "as",
             Kind::Bytes => "ay",
             Kind::Map => "a{ss}",
@@ -64,15 +67,38 @@ fn kind(group: &str, key: &str) -> Option<Kind> {
     Some(match (group, key) {
         ("connection", "id" | "uuid" | "type") => Kind::Str,
         ("connection", "permissions") => Kind::List,
-        ("vpn", "service-type") => Kind::Str,
+        ("vpn", "service-type" | "user-name") => Kind::Str,
         ("vpn", "data" | "secrets") => Kind::Map,
         ("802-11-wireless", "ssid") => Kind::Bytes,
         (WIFI, "key-mgmt" | "auth-alg" | "leap-username") => Kind::Str,
         (WIFI, "wep-key-type" | "wep-tx-keyidx") => Kind::U32,
-        ("802-1x", "eap") => Kind::List,
-        ("802-1x", "phase2-auth" | "phase2-autheap" | "identity") => Kind::Str,
+        ("802-1x", "eap" | "altsubject-matches" | "phase2-altsubject-matches") => Kind::List,
+        (
+            "802-1x",
+            "phase2-auth"
+            | "phase2-autheap"
+            | "identity"
+            | "anonymous-identity"
+            | "ca-path"
+            | "phase2-ca-path"
+            | "domain-suffix-match"
+            | "phase2-domain-suffix-match"
+            | "domain-match"
+            | "phase2-domain-match"
+            | "subject-match"
+            | "phase2-subject-match"
+            | "phase1-peapver"
+            | "phase1-peaplabel"
+            | "phase1-fast-provisioning"
+            | "pac-file",
+        ) => Kind::Str,
+        ("802-1x", "system-ca-certs") => Kind::Bool,
         ("802-1x", "auth-timeout") | ("vpn", "timeout") => Kind::I32,
-        ("802-1x", "private-key" | "phase2-private-key" | "password-raw") => Kind::Bytes,
+        (
+            "802-1x",
+            "private-key" | "phase2-private-key" | "password-raw" | "ca-cert" | "phase2-ca-cert"
+            | "client-cert" | "phase2-client-cert",
+        ) => Kind::Bytes,
         ("gsm" | "cdma", "username") | ("gsm", "sim-id") => Kind::Str,
         (g, k) if need::secret_keys(g).contains(&k) => Kind::Secret,
         ("wireguard", "peers") => Kind::Peers,
@@ -377,6 +403,7 @@ impl<'de> DeserializeSeed<'de> for Read<'_> {
             Kind::Secret => (self.text(d)?).map(|s| Value::Secret(Zeroizing::new(s.to_owned()))),
             Kind::U32 => Some(Value::U32(u32::deserialize(d)?)),
             Kind::I32 => Some(Value::U32(i32::deserialize(d)?.max(0).unsigned_abs())),
+            Kind::Bool => Some(Value::U32(u32::from(bool::deserialize(d)?))),
             Kind::List => {
                 let list = d.deserialize_seq(List {
                     at: self.at,
@@ -587,6 +614,15 @@ mod tests {
             s.get("802-1x", "phase2-client-cert-password"),
             Some(Value::Secret(v)) if v.as_str() == "1234"
         ));
+    }
+
+    #[test]
+    fn the_system_ca_switch_is_read_as_0_or_1() {
+        let read_ca = |on: bool| {
+            let d = dict(&[("802-1x", vec![("system-ca-certs", V::from(on))])]);
+            read(&d).unwrap().uint("802-1x", "system-ca-certs")
+        };
+        assert_eq!((read_ca(false), read_ca(true)), (0, 1));
     }
 
     #[test]

@@ -25,5 +25,6 @@ futures-lite.workspace = true
 futures-util.workspace = true
 zeroize.workspace = true
 serde.workspace = true
+sha2 = "0.11"
 libc.workspace = true
 log.workspace = true

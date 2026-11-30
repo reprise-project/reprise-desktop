@@ -35,6 +35,7 @@ impl Agent {
             super::network_name(&settings),
         );
         let service = settings.text(SETTING, "service-type").to_owned();
+        let bound = keyring::binding(&settings, self.owns(&settings));
         let none = HashMap::new();
         let data = settings.map(SETTING, "data").unwrap_or(&none);
         let kept = vpn::kept(data);
@@ -88,7 +89,8 @@ impl Agent {
                     .await;
             });
             let stop = unlock.then_some(stop);
-            let found = keyring::lookup(&self.session, &uuid, &slots, stop, due).await;
+            let ids = (uuid.as_str(), bound.as_slice());
+            let found = keyring::lookup(&self.session, ids, &slots, stop, due).await;
             for (k, v) in kept.iter().zip(found.values) {
                 // A refused secret goes neither to the dialog nor back to NetworkManager.
                 match v {
@@ -200,7 +202,7 @@ impl Agent {
                 key.path.as_str(),
             );
             let asked = need::Asked::Vpn(vpn::Asked::default());
-            self.store_kept(hdr, &watch, ids, &kept, &secrets, asked);
+            self.store_kept(hdr, &watch, (ids, &bound), &kept, &secrets, asked);
             return Ok(secrets);
         }
         drop(stale);
@@ -283,7 +285,7 @@ impl Agent {
             service.as_str(),
             path.as_str(),
         );
-        self.store_kept(hdr, &watch, ids, &kept, &typed, asked);
+        self.store_kept(hdr, &watch, (ids, &bound), &kept, &typed, asked);
         for (k, v) in typed.0 {
             reply.set(&k, v);
         }
@@ -295,7 +297,7 @@ impl Agent {
         &self,
         hdr: &Header<'_>,
         watch: &Watch,
-        (uuid, id, service, path): (&str, &str, &str, &str),
+        ((uuid, id, service, path), bound): ((&str, &str, &str, &str), &[keyring::Attribute]),
         kept: &[String],
         typed: &VpnSecrets,
         asked: need::Asked,
@@ -311,6 +313,7 @@ impl Agent {
         let typed = Typed {
             uuid,
             id,
+            bound,
             service,
             path,
             slots: (typed.0.iter())
