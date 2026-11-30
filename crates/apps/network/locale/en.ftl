@@ -53,6 +53,7 @@ chooser-security-wpa2 = Security-enabled wireless network (WPA2)
 chooser-security-wpa3 = Security-enabled wireless network (WPA3)
 chooser-security-enterprise = Security-enabled wireless network (802.1X)
 chooser-security-wep = This network requires configuration
+chooser-security-wep-saved = Security-enabled wireless network (WEP)
 chooser-connect = &Connect
 chooser-disconnect = &Disconnect
 chooser-forget = &Forget this network

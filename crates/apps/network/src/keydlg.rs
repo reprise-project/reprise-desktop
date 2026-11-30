@@ -259,7 +259,11 @@ impl KeyDialog {
                         Security::Sae => {
                             Outcome::Connect(Some(Key::Sae(Psk::new(self.field("key")))))
                         }
-                        _ => Outcome::Connect(Some(Key::Psk(Psk::new(self.field("key"))))),
+                        Security::Psk => {
+                            Outcome::Connect(Some(Key::Psk(Psk::new(self.field("key")))))
+                        }
+                        // A WEP key typed here would be saved as a passphrase.
+                        Security::Wep => Outcome::None,
                     }
                 }
             }

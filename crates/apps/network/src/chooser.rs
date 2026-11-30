@@ -97,6 +97,17 @@ pub struct NetRow {
     pub tag: String,
 }
 
+impl NetRow {
+    /// Whether the button and the menu act on it: a WEP network joins only through a saved WEP
+    /// profile, the one a join activates, since this applet builds none; a joined one disconnects.
+    pub fn joinable(&self) -> bool {
+        self.active
+            || self.security != nm::Security::Wep
+            || (self.profiles.first())
+                .is_some_and(|p| matches!(p.key_mgmt.as_str(), "none" | "ieee8021x"))
+    }
+}
+
 pub fn rows_for(w: &nm::Wifi, state: nm::State, connecting: &Option<nm::Ssid>) -> Vec<NetRow> {
     let mut rows: Vec<NetRow> = Vec::new();
     let mut by_ssid: HashMap<&nm::Ssid, usize> = HashMap::new();
@@ -174,14 +185,15 @@ fn tag(row: &NetRow, state: nm::State, connecting: &Option<nm::Ssid>) -> String 
 }
 
 /// The second line of a row: what it says about the network's
-/// security. WEP needs a profile this applet cannot build, so it sends the
-/// user to NetworkManager's own editor.
-pub fn caption(sec: nm::Security) -> String {
+/// security. A WEP network that isn't [`NetRow::joinable`] needs a profile this applet cannot
+/// build, so it sends the user to NetworkManager's own editor.
+pub fn caption(sec: nm::Security, joinable: bool) -> String {
     match sec {
         nm::Security::Open => tr!("chooser-security-open"),
         nm::Security::Psk => tr!("chooser-security-wpa2"),
         nm::Security::Sae => tr!("chooser-security-wpa3"),
         nm::Security::Enterprise => tr!("chooser-security-enterprise"),
+        nm::Security::Wep if joinable => tr!("chooser-security-wep-saved"),
         nm::Security::Wep => tr!("chooser-security-wep"),
     }
 }
@@ -618,25 +630,26 @@ impl Chooser {
         if row.active {
             return Outcome::Disconnect;
         }
-        if row.security == nm::Security::Wep {
+        if !row.joinable() {
             return Outcome::None;
         }
-        // A profile whose key a secret agent keeps joins as it is: the agent asks.
+        // A profile whose key a secret agent keeps joins as it is: the agent asks. The key box
+        // builds no WEP key, so a saved WEP profile joins as it is too.
         Outcome::Connect {
             ap: row.ap.clone(),
             ssid: row.ssid.clone(),
             security: row.security,
-            needs_key: row.security != nm::Security::Open
+            needs_key: !matches!(row.security, nm::Security::Open | nm::Security::Wep)
                 && !row.keyless
                 && (!row.known || self.refused.contains(&row.ssid)),
         }
     }
 
     /// The button's word and whether it is live: nothing picked, or a
-    /// network needing a profile this applet cannot build, greys it.
+    /// network needing a profile this applet cannot build ([`NetRow::joinable`]), greys it.
     fn sync_button(&mut self) {
         let row = self.selected();
-        let live = self.hidden_picked() || row.is_some_and(|r| r.security != nm::Security::Wep);
+        let live = self.hidden_picked() || row.is_some_and(NetRow::joinable);
         let word = if row.is_some_and(|r| r.active) {
             tr!("chooser-disconnect")
         } else {
@@ -741,7 +754,7 @@ impl Chooser {
                 let Some(r) = self.rows.get(i) else {
                     return (hidden_row(), String::new());
                 };
-                let mut about = caption(r.security);
+                let mut about = caption(r.security, r.joinable());
                 if !r.tag.is_empty() {
                     about = format!("{about}, {}", r.tag);
                 }
@@ -796,7 +809,7 @@ pub fn draw_row(c: &mut Canvas, ctx: &Ctx, p: &Paint, r: Rect, row: &NetRow, sel
     let k = u.small();
     let (name_y, caption_y, line_h) = (r.y + u.len(NAME_Y), r.y + u.len(CAPTION_Y), u.len(LINE_H));
     let lift = (line_h - k * LINE_H) / 2;
-    let greyed = row.security == nm::Security::Wep;
+    let greyed = !row.joinable();
     let ink = tilelist::draw_ground(c, p, r, selected, greyed);
     let bars_x = r.right() - k * (BARS_RIGHT + signalbars::WIDTH);
     signalbars::draw_grown(
@@ -836,7 +849,7 @@ pub fn draw_row(c: &mut Canvas, ctx: &Ctx, p: &Paint, r: Rect, row: &NetRow, sel
         c,
         ctx.text
             .line_box(Rect::new(cap_x, caption_y, r.width, line_h), false, px),
-        &caption(row.security),
+        &caption(row.security, row.joinable()),
         false,
         ink,
         Align::Left,
@@ -939,6 +952,17 @@ mod tests {
         }
     }
 
+    fn profile(key_mgmt: &str) -> nm::SavedProfile {
+        nm::SavedProfile {
+            key_mgmt: key_mgmt.into(),
+            ..Default::default()
+        }
+    }
+
+    fn wep_profile() -> nm::SavedProfile {
+        profile("none")
+    }
+
     fn wifi() -> nm::Wifi {
         nm::Wifi {
             active_ssid: Some("Home".into()),
@@ -956,14 +980,23 @@ mod tests {
                 },
                 nm::AccessPoint {
                     known: true,
+                    profiles: vec![wep_profile()],
                     ..ap("/ap/4", "Work", 10, nm::Security::Wep)
                 },
                 ap("/ap/5", "Neighbour", 50, nm::Security::Psk),
             ],
             last_scan: 1000,
-            saved: ["Home", "Work"]
-                .map(|s| (s.into(), nm::Saved::default()))
-                .into(),
+            saved: [
+                ("Home".into(), nm::Saved::default()),
+                (
+                    "Work".into(),
+                    nm::Saved {
+                        profiles: vec![wep_profile()],
+                        ..Default::default()
+                    },
+                ),
+            ]
+            .into(),
         }
     }
 
@@ -1056,13 +1089,22 @@ mod tests {
         assert!(c.popup.is_none(), "Escape closes the menu");
         assert_eq!(c.menu_key(&key(keysym::MENU), &ctx), Some(Outcome::Redraw));
         assert!(c.popup.is_some(), "the Menu key opens it");
-        assert_eq!(
-            c.menu_key(&key(keysym::RETURN), &ctx),
-            Some(Outcome::Forget("Work".into())),
+        assert!(
+            matches!(
+                c.menu_key(&key(keysym::RETURN), &ctx),
+                Some(Outcome::Connect { ssid, .. }) if ssid == "Work".into()
+            ),
             "the first live row is lit"
         );
         assert!(c.popup.is_none(), "choosing closes the menu");
         c.menu_key(&key(keysym::MENU), &ctx);
+        c.menu_key(&key(keysym::DOWN), &ctx);
+        assert_eq!(
+            c.menu_key(&key(keysym::RETURN), &ctx),
+            Some(Outcome::Forget("Work".into()))
+        );
+        c.menu_key(&key(keysym::MENU), &ctx);
+        c.menu_key(&key(keysym::DOWN), &ctx);
         c.menu_key(&key(keysym::DOWN), &ctx);
         assert_eq!(
             c.menu_key(&key(keysym::RETURN), &ctx),
@@ -1175,23 +1217,139 @@ mod tests {
 
     #[test]
     fn caption_per_security() {
-        assert_eq!(caption(nm::Security::Open), "Unsecured wireless network");
         assert_eq!(
-            caption(nm::Security::Psk),
+            caption(nm::Security::Open, false),
+            "Unsecured wireless network"
+        );
+        assert_eq!(
+            caption(nm::Security::Psk, false),
             "Security-enabled wireless network (WPA2)"
         );
         assert_eq!(
-            caption(nm::Security::Sae),
+            caption(nm::Security::Sae, false),
             "Security-enabled wireless network (WPA3)"
         );
         assert_eq!(
-            caption(nm::Security::Enterprise),
+            caption(nm::Security::Enterprise, false),
             "Security-enabled wireless network (802.1X)"
         );
         assert_eq!(
-            caption(nm::Security::Wep),
+            caption(nm::Security::Wep, false),
             "This network requires configuration"
         );
+        assert_eq!(
+            caption(nm::Security::Wep, true),
+            "Security-enabled wireless network (WEP)"
+        );
+    }
+
+    fn wep_wifi() -> nm::Wifi {
+        nm::Wifi {
+            active_ssid: None,
+            strength: 0,
+            last_scan: 0,
+            saved: Default::default(),
+            aps: vec![
+                nm::AccessPoint {
+                    known: true,
+                    profiles: vec![wep_profile()],
+                    ..ap("/ap/4", "Work", 60, nm::Security::Wep)
+                },
+                ap("/ap/8", "Attic", 50, nm::Security::Wep),
+                nm::AccessPoint {
+                    known: true,
+                    profiles: vec![profile("wpa-psk")],
+                    ..ap("/ap/9", "Lab", 40, nm::Security::Wep)
+                },
+            ],
+        }
+    }
+
+    fn button_live(c: &Chooser) -> bool {
+        match &c.button.item("connect").unwrap().control {
+            Control::Button { enabled, .. } => *enabled,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// The key box builds no WEP key, so a saved WEP profile joins as it is, even after a
+    /// refusal. A WPA2 profile for the SSID cannot join the WEP access point.
+    #[test]
+    fn a_wep_network_joins_only_through_a_saved_wep_profile() {
+        let ctx = ctx();
+        let d = nm::Device {
+            wifi: Some(wep_wifi()),
+            ..device()
+        };
+        let mut c = Chooser::new(&d, TextUnits::ONE);
+        c.refused.insert("Work".into());
+        assert_eq!(ssids(&c), ["Work", "Lab", "Attic"]);
+        let (x, y) = slot_point(&ctx, &c, 0);
+        c.press(one(x, y), BTN_LEFT, &ctx);
+        assert!(button_live(&c), "a saved WEP network's Connect is live");
+        assert_eq!(
+            c.press(two(x, y), BTN_LEFT, &ctx),
+            Outcome::Connect {
+                ap: "/ap/4".into(),
+                ssid: "Work".into(),
+                security: nm::Security::Wep,
+                needs_key: false,
+            }
+        );
+        for (slot, why) in [(1, "with a WPA2 profile"), (2, "with no profile")] {
+            let (x, y) = slot_point(&ctx, &c, slot);
+            c.press(one(x, y), BTN_LEFT, &ctx);
+            assert!(!button_live(&c), "a WEP network {why} has Connect greyed");
+            assert_eq!(c.press(two(x, y), BTN_LEFT, &ctx), Outcome::None, "{why}");
+        }
+    }
+
+    #[test]
+    fn a_joined_wep_network_with_no_profile_here_disconnects() {
+        let ctx = ctx();
+        let mut w = wep_wifi();
+        w.aps[1].active = true;
+        let d = nm::Device {
+            wifi: Some(w),
+            ..device()
+        };
+        let mut c = Chooser::new(&d, TextUnits::ONE);
+        let attic = c.rows.iter().position(|r| r.ssid == "Attic".into());
+        c.list.select_row(attic);
+        c.sync_button();
+        assert!(button_live(&c), "Disconnect is live");
+        let btn = c.button.item("connect").unwrap().rect;
+        assert_eq!(
+            c.press(one(btn.x + 4, btn.y + 4), BTN_LEFT, &ctx),
+            Outcome::Disconnect
+        );
+    }
+
+    /// A WEP row drawn live through its saved profile and greyed without one.
+    #[test]
+    fn the_wep_rows_are_pinned_at_1_and_2() {
+        reprisekit::pins::fonts();
+        let (mut ctx, _) = themed(reprisekit::interface::Interface::Classic, 100, "Tahoma");
+        let rows = rows_for(&wep_wifi(), nm::State::Disconnected, &None);
+        let r = Rect::new(0, 0, 392, ROW_H);
+        let mut got = Vec::new();
+        for (ssid, saved) in [("Work", "saved"), ("Attic", "unsaved")] {
+            let row = rows.iter().find(|r| r.ssid == ssid.into()).unwrap();
+            for d in [1, 2] {
+                let mut canvas = Canvas::with_scale(r.width as u32, r.height as u32, d);
+                ctx.at_scale(d, |ctx| {
+                    let paint = Paint {
+                        s: 1,
+                        ..ctx.theme.paint()
+                    };
+                    draw_row(&mut canvas, ctx, &paint, r, row, false);
+                });
+                got.push((format!("{saved} @{d}"), reprisekit::pins::fnv(&canvas)));
+            }
+        }
+        assert_ne!(got[0].1, got[2].1, "the unsaved row greys");
+        let pins = reprisekit::crate_dir!().join("tests/pins/chooser_wep.txt");
+        reprisekit::pins::check_file(&pins, &got);
     }
 
     #[test]
@@ -1559,13 +1717,17 @@ mod tests {
         );
         let (x, y) = slot_point(&ctx, &c, 1);
         assert_eq!(c.press(one(x, y), BTN_LEFT, &ctx), Outcome::Redraw);
-        assert_eq!(label(&c), ("&Connect".into(), false));
+        assert_eq!(label(&c), ("&Connect".into(), true));
         assert_eq!(
             c.press(one(btn.x + 4, btn.y + 4), BTN_LEFT, &ctx),
-            Outcome::None
+            Outcome::Connect {
+                ap: "/ap/4".into(),
+                ssid: "Work".into(),
+                security: nm::Security::Wep,
+                needs_key: false,
+            },
+            "a saved WEP network joins through its profile"
         );
-        c.press(one(x, y), BTN_LEFT, &ctx);
-        assert_eq!(c.press(two(x, y), BTN_LEFT, &ctx), Outcome::None);
         let (x, y) = slot_point(&ctx, &c, 5);
         assert_eq!(c.press(one(x, y), BTN_LEFT, &ctx), Outcome::None);
         assert_eq!(c.list.selected_row(), Some(1));
