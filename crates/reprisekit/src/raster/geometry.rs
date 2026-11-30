@@ -71,6 +71,14 @@ impl Rect {
         let n = n.max(1);
         Rect::new(self.x * n, self.y * n, self.width * n, self.height * n)
     }
+
+    /// The device rect at `f` device px per logical px, each edge rounded on its own, as a
+    /// compositor places a subsurface at a fractional scale.
+    pub fn scaled_by(&self, f: f64) -> Rect {
+        let at = |v: i32| (v as f64 * f).round() as i32;
+        let (x, y) = (at(self.x), at(self.y));
+        Rect::new(x, y, at(self.right()) - x, at(self.bottom()) - y)
+    }
 }
 
 /// The fixed border of a nine-grid, in pixels from each side: the corners

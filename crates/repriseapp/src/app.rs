@@ -161,6 +161,20 @@ pub trait Extended {
     /// Called before each draw of `win`, at `scale` device px per logical px, with
     /// [`Ctx::icons`] at that scale: a program fetches again what it holds at another one.
     fn follow_scale(&mut self, _win: WinId, _scale: i32, _ctx: &mut Ctx) {}
+    /// Called before each draw of `win`: `Some(scale)` when the output's scale is fractional and
+    /// the host can show a [`layer`](Extended::layer) at it, else None. The canvas `draw` gets
+    /// stays at a whole scale and the compositor resamples it, so a picture shown pixel for
+    /// pixel lays out at this scale and draws in the layer.
+    fn follow_fraction(&mut self, _win: WinId, _scale: Option<f64>) {}
+    /// The part of window `win`, logical px, that the host shows at the output's own pixels under
+    /// the canvas, which `draw` leaves clear there; [`draw_layer`](Extended::draw_layer) draws it.
+    /// Asked after each `draw` while a [`follow_fraction`](Extended::follow_fraction) scale holds.
+    fn layer(&self, _win: WinId) -> Option<Rect> {
+        None
+    }
+    /// Draw the layer: `c` is its rect's [`Rect::scaled_by`] at the fractional scale, one canvas
+    /// px per device px.
+    fn draw_layer(&mut self, _win: WinId, _c: &mut Canvas, _ctx: &Ctx) {}
     /// The image of the drag window `win` started ([`Reply::start_drag`]), drawn again at
     /// `scale` for an output of another scale, with [`Ctx::icons`] at that scale. None keeps the
     /// image it has.

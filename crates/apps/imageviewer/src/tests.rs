@@ -171,6 +171,55 @@ fn zoom_keys_step_fit_and_show_actual_size() {
 }
 
 #[test]
+fn at_scale_1_5_actual_size_shows_each_picture_pixel_on_one_device_pixel() {
+    let dir = folder(&[("photo.bmp", 800, 600)]);
+    let mut v = opened(dir.path().join("photo.bmp"));
+    let mut ctx = test_ctx();
+    ctx.size = (640, 520);
+    v.follow_scale(MAIN, 2, &mut ctx);
+    v.follow_fraction(MAIN, Some(1.5));
+    ctrl(&mut v, u32::from(b'1'), &mut ctx);
+    assert_eq!(v.status_texts(&ctx)[4], "100%");
+    let mut c = Canvas::with_scale(640, 520, 2);
+    ctx.at_scale(2, |ctx| v.draw(MAIN, &mut c, ctx));
+    let lay = v.view_layout(&ctx);
+    assert_eq!(lay.content, (800, 600), "100% is 800 x 600 device px");
+    let at = v.layer(MAIN).expect("the box shows in the layer");
+    assert_eq!(at, lay.view.inset(-1).intersect(&Rect::new(0, 0, 640, 520)));
+    let middle = lay.view.scaled(2);
+    let (mx, my) = (middle.x + middle.width / 2, middle.y + middle.height / 2);
+    let hole = c.pixels[(my * c.device_size().0 as i32 + mx) as usize];
+    assert_eq!(
+        hole >> 24,
+        0,
+        "the window leaves the box clear over the layer"
+    );
+    let device = at.scaled_by(1.5);
+    let mut layer = Canvas::new(device.width as u32, device.height as u32);
+    v.draw_layer(MAIN, &mut layer, &ctx);
+    let (ox, oy) = v.view.origin(&lay);
+    let (x0, y0) = (ox - device.x, oy - device.y);
+    let px = |x: i32, y: i32| layer.pixels[(y * device.width + x) as usize];
+    let picture = lay.device_view().intersect(&Rect::new(ox, oy, 800, 600));
+    for x in picture.x..picture.right() {
+        let red = (px(x - device.x, y0 + 300) >> 16) & 0xFF;
+        assert_eq!(
+            red as i32,
+            (x - ox) % 256,
+            "device column {x} is one picture column"
+        );
+    }
+    for y in picture.y..picture.bottom() {
+        let green = (px(x0 + 400, y - device.y) >> 8) & 0xFF;
+        assert_eq!(
+            green as i32,
+            (y - oy) % 256,
+            "device row {y} is one picture row"
+        );
+    }
+}
+
+#[test]
 fn ctrl_and_the_wheel_zoom_at_the_pointer() {
     let dir = folder(&[("big.bmp", 1200, 900), ("next.bmp", 4, 4)]);
     let mut v = opened(dir.path().join("big.bmp"));

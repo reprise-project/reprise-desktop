@@ -264,3 +264,51 @@ fn the_view_is_pinned_per_interface_and_scale() {
     }
     crate::pins::check("controls/image_view", &got);
 }
+
+#[test]
+fn at_scale_1_5_100_percent_draws_each_picture_pixel_on_one_device_pixel() {
+    let mut v = ImageView::new((800, 600));
+    v.zoom = Zoom::Scale(1.0);
+    let lay = layout_at(&v, Rect::new(0, 30, 600, 420), 2, 1.5, &cm());
+    assert_eq!(lay.device_view(), Rect::new(0, 45, 900, 630));
+    assert_eq!(lay.content, (800, 600));
+    assert_eq!((lay.vscroll, lay.hscroll), (None, None));
+    let (ox, oy) = v.origin(&lay);
+    assert_eq!((ox, oy), (50, 60));
+    assert_eq!(v.picture_rect(&lay), Rect::new(33, 40, 534, 400));
+    let pic = coded(800, 600);
+    let mut c = Canvas::new(900, 630);
+    let src = Source {
+        picture: &pic,
+        rendered: None,
+    };
+    draw_pixels(&mut c, &v, src, &lay, Color::rgb(1, 2, 3), (0, 45));
+    let (x0, y0) = (ox as u32, (oy - 45) as u32);
+    for k in 0..800 {
+        assert_eq!(
+            at(&c, x0 + k, y0 + 255).0,
+            k % 256,
+            "column {k} is picture column {k}"
+        );
+    }
+    for k in 0..600 {
+        assert_eq!(
+            at(&c, x0 + 7, y0 + k).1,
+            k % 256,
+            "row {k} is picture row {k}"
+        );
+    }
+    assert_eq!(
+        c.pixels[0],
+        Color::rgb(1, 2, 3).argb(),
+        "the ground fills the rest"
+    );
+}
+
+#[test]
+fn at_scale_1_5_a_fitted_picture_reads_its_device_zoom() {
+    let v = ImageView::new((1600, 1200));
+    let lay = layout_at(&v, Rect::new(0, 0, 600, 420), 2, 1.5, &cm());
+    assert_eq!(lay.scale, 0.525);
+    assert_eq!(lay.content, (840, 630));
+}

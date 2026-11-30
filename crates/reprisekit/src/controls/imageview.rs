@@ -1,5 +1,6 @@
 //! Image view: one picture in a box, fitted or zoomed, turned in quarter turns and panned under
-//! scrollbars. Zoom and pan are in device px, so 100% is one picture pixel per screen pixel.
+//! scrollbars. Zoom and pan are in device px, so 100% is one picture pixel per screen pixel, at a
+//! fractional scale too when the host shows the box at the output's own pixels ([`draw_pixels`]).
 
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::{BarHit, ScrollParts, axis_lit, bar_hit, scrollbar_parts};
@@ -54,8 +55,11 @@ pub struct Layout {
     pub scale: f64,
     /// The turned picture at `scale`, device px.
     pub content: (i32, i32),
-    /// Device px per logical px.
+    /// Device px per logical px of the canvas the bars draw on.
     pub s: i32,
+    /// Device px per logical px of the box: `s`, or the output's fractional scale where the host
+    /// shows the box at the output's own pixels ([`draw_pixels`]).
+    pub d: f64,
     /// The bars' thickness, logical px, whether they show or not.
     bar: i32,
     thumb_min: i32,
@@ -64,7 +68,7 @@ pub struct Layout {
 impl Layout {
     /// The box in device px.
     pub fn device_view(&self) -> Rect {
-        self.view.scaled(self.s)
+        self.view.scaled_by(self.d)
     }
 
     /// Where the bars meet, when both show.
@@ -172,7 +176,7 @@ impl ImageView {
         let scale = scale.clamp(ZOOMS[0], ZOOMS[ZOOMS.len() - 1]);
         let b = lay.device_view();
         let (ax, ay) = at.map_or((b.width / 2, b.height / 2), |(x, y)| {
-            (x * lay.s - b.x, y * lay.s - b.y)
+            (device(x, lay.d) - b.x, device(y, lay.d) - b.y)
         });
         let (ox, oy) = self.origin(lay);
         // The picture point (in turned picture px) under the anchor.
@@ -220,7 +224,7 @@ impl ImageView {
             lay.view.width + lay.vscroll.map_or(0, |r| r.width),
             lay.view.height + lay.hscroll.map_or(0, |r| r.height),
         );
-        layout_with(self, outer, lay.s, lay.bar, lay.thumb_min)
+        layout_with(self, outer, (lay.s, lay.d), lay.bar, lay.thumb_min)
     }
 
     /// The turned, zoomed picture's top-left in device px: centred on an axis it fits, panned on
@@ -243,12 +247,12 @@ impl ImageView {
     /// The picture's rect in logical px, cut to the box.
     pub fn picture_rect(&self, lay: &Layout) -> Rect {
         let (x, y) = self.origin(lay);
-        let s = lay.s.max(1);
+        let d = lay.d;
         let r = Rect::new(
-            x.div_euclid(s),
-            y.div_euclid(s),
-            (lay.content.0 + s - 1) / s,
-            (lay.content.1 + s - 1) / s,
+            (x as f64 / d).floor() as i32,
+            (y as f64 / d).floor() as i32,
+            (lay.content.0 as f64 / d).ceil() as i32,
+            (lay.content.1 as f64 / d).ceil() as i32,
         );
         r.intersect(&lay.view)
     }
@@ -304,8 +308,8 @@ impl ImageView {
         }
         if let Some(((px, py), (l, t))) = self.grab {
             let was = (self.left, self.top);
-            self.left = l - (x - px) * lay.s;
-            self.top = t - (y - py) * lay.s;
+            self.left = l - device(x - px, lay.d);
+            self.top = t - device(y - py, lay.d);
             self.hold(lay);
             return was != (self.left, self.top);
         }
@@ -331,12 +335,26 @@ impl ImageView {
 
 /// Lay `v` out in logical `r` at `s` device px per logical px, its bars `cm.scroll` thick.
 pub fn layout(v: &ImageView, r: Rect, s: i32, cm: &ControlMetrics) -> Layout {
-    layout_with(v, r, s.max(1), cm.scroll, cm.thumb_min)
+    let s = s.max(1);
+    layout_with(v, r, (s, s as f64), cm.scroll, cm.thumb_min)
 }
 
-fn layout_with(v: &ImageView, r: Rect, s: i32, bar: i32, thumb_min: i32) -> Layout {
+/// [`layout`] with the box at `d` device px per logical px, for a host that shows it at a
+/// fractional scale ([`draw_pixels`]) over a canvas at `s`.
+pub fn layout_at(v: &ImageView, r: Rect, s: i32, d: f64, cm: &ControlMetrics) -> Layout {
+    layout_with(v, r, (s.max(1), d), cm.scroll, cm.thumb_min)
+}
+
+/// Logical length `n` in device px at `d` device px per logical px.
+fn device(n: i32, d: f64) -> i32 {
+    (n as f64 * d).round() as i32
+}
+
+fn layout_with(v: &ImageView, r: Rect, (s, d): (i32, f64), bar: i32, thumb_min: i32) -> Layout {
     let shown = v.shown_size();
-    let (bw, bh) = (r.width * s, r.height * s);
+    let outer = r.scaled_by(d);
+    let (bw, bh) = (outer.width, outer.height);
+    let bar_d = device(bar, d);
     let scale = match v.zoom {
         Zoom::Fit => fit_scale(shown, (bw, bh)),
         Zoom::Scale(z) => z,
@@ -346,8 +364,8 @@ fn layout_with(v: &ImageView, r: Rect, s: i32, bar: i32, thumb_min: i32) -> Layo
     let (mut vbar, mut hbar) = (false, false);
     if v.zoom != Zoom::Fit {
         vbar = content.1 > bh;
-        hbar = content.0 > bw - if vbar { bar * s } else { 0 };
-        vbar = vbar || (hbar && content.1 > bh - bar * s);
+        hbar = content.0 > bw - if vbar { bar_d } else { 0 };
+        vbar = vbar || (hbar && content.1 > bh - bar_d);
     }
     let w = r.width - if vbar { bar } else { 0 };
     let h = r.height - if hbar { bar } else { 0 };
@@ -358,6 +376,7 @@ fn layout_with(v: &ImageView, r: Rect, s: i32, bar: i32, thumb_min: i32) -> Layo
         scale,
         content,
         s,
+        d,
         bar,
         thumb_min,
     }
@@ -412,8 +431,30 @@ pub struct Source<'a> {
 /// the layout's size is copied as it is; otherwise the nearest picture pixel shows.
 pub fn draw(c: &mut Canvas, p: &Paint, v: &ImageView, src: Source, lay: &Layout, ground: Color) {
     c.fill_rect(lay.view, ground);
+    compose(c, v, src, lay, (0, 0));
+    draw_bars(c, p, v, lay);
+}
+
+/// The box as [`draw`] shows it, without the bars, for a host that shows it at the output's
+/// own pixels at `lay.d`: `c` is at scale 1, its (0, 0) device px `at` of the layout.
+pub fn draw_pixels(
+    c: &mut Canvas,
+    v: &ImageView,
+    src: Source,
+    lay: &Layout,
+    ground: Color,
+    at: (i32, i32),
+) {
+    c.fill_rect(Rect::new(0, 0, c.width as i32, c.height as i32), ground);
+    compose(c, v, src, lay, at);
+}
+
+/// The picture over device px `c`, whose (0, 0) is device px `at` of the layout.
+fn compose(c: &mut Canvas, v: &ImageView, src: Source, lay: &Layout, at: (i32, i32)) {
     let (ox, oy) = v.origin(lay);
+    let (ox, oy) = (ox - at.0, oy - at.1);
     let b = lay.device_view();
+    let b = Rect::new(b.x - at.0, b.y - at.1, b.width, b.height);
     let pic = Rect::new(ox, oy, lay.content.0, lay.content.1).intersect(&b);
     let picture = src.picture;
     let size = (picture.width, picture.height);
@@ -441,7 +482,6 @@ pub fn draw(c: &mut Canvas, p: &Paint, v: &ImageView, src: Source, lay: &Layout,
             }
         }
     }
-    draw_bars(c, p, v, lay);
 }
 
 /// The view's scrollbars and the corner between them, for a host that draws its own content.
