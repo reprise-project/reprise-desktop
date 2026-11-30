@@ -126,7 +126,6 @@ const SCRIPT_OPEN_LABEL: &str = "dp_script_open_label";
 pub const SCRIPT_END: &str = "dp_script_end";
 const SCRIPT_END_LABEL: &str = "dp_script_end_label";
 pub const CONFIRM_SCRIPTS: &str = "dp_confirm_scripts";
-const DRIVE_LABEL_W: i32 = 140;
 pub const FILTER: &str = "dp_filter";
 pub const CHANGE: &str = "dp_change";
 pub const RESTORE: &str = "dp_restore";
@@ -137,7 +136,7 @@ pub fn none_row_text() -> String {
 
 const ROW0: i32 = 48;
 const ROW_STEP: i32 = 23;
-const LABEL_W: i32 = 96;
+const LABEL_W: i32 = 140;
 const DROP_ROWS: usize = 12;
 
 pub fn list(a: Area) -> Rect {
@@ -176,15 +175,15 @@ pub fn page(a: Area) -> Form {
         TERMINAL_ARGS_LABEL,
         X,
         y,
-        DRIVE_LABEL_W,
+        LABEL_W,
         &tr!("defaultspage-terminal-arguments"),
     ));
     items.push(Item::edit(
         TERMINAL_ARGS,
         Rect::new(
-            X + DRIVE_LABEL_W + 4,
+            X + LABEL_W + 4,
             y - 4,
-            a.combo(Area::MIN.w - DRIVE_LABEL_W - 4),
+            a.combo(Area::MIN.w - LABEL_W - 4),
             20,
         ),
         "",
@@ -195,14 +194,14 @@ pub fn page(a: Area) -> Form {
         DRIVE_INSERT_LABEL,
         X,
         y,
-        DRIVE_LABEL_W,
+        LABEL_W,
         &tr!("defaultspage-when-a-drive-is-plugged-in"),
     ));
     items.push(crate::pages::choice(
         DRIVE_INSERT,
-        X + DRIVE_LABEL_W + 4,
+        X + LABEL_W + 4,
         y - 4,
-        a.combo(Area::MIN.w - DRIVE_LABEL_W - 4),
+        a.combo(Area::MIN.w - LABEL_W - 4),
         crate::model::DRIVE_INSERTS,
     ));
     let y = y + ROW_STEP;
@@ -210,14 +209,14 @@ pub fn page(a: Area) -> Form {
         SCRIPT_OPEN_LABEL,
         X,
         y,
-        DRIVE_LABEL_W,
+        LABEL_W,
         &tr!("defaultspage-when-a-script-is-opened"),
     ));
     items.push(crate::pages::choice(
         SCRIPT_OPEN,
-        X + DRIVE_LABEL_W + 4,
+        X + LABEL_W + 4,
         y - 4,
-        a.combo(Area::MIN.w - DRIVE_LABEL_W - 4),
+        a.combo(Area::MIN.w - LABEL_W - 4),
         crate::model::SCRIPT_OPENS,
     ));
     let y = y + ROW_STEP;
@@ -225,14 +224,14 @@ pub fn page(a: Area) -> Form {
         SCRIPT_END_LABEL,
         X,
         y,
-        DRIVE_LABEL_W,
+        LABEL_W,
         &tr!("defaultspage-when-a-script-ends"),
     ));
     items.push(crate::pages::choice(
         SCRIPT_END,
-        X + DRIVE_LABEL_W + 4,
+        X + LABEL_W + 4,
         y - 4,
-        a.combo(Area::MIN.w - DRIVE_LABEL_W - 4),
+        a.combo(Area::MIN.w - LABEL_W - 4),
         crate::model::SCRIPT_ENDS,
     ));
     items.push(Item::check(
@@ -1112,10 +1111,10 @@ pub(crate) mod tests {
     fn the_page_geometry() {
         let f = page(Area::MIN);
         let at = |id| f.item(id).unwrap().rect;
-        assert_eq!(at("dp_browser_label"), Rect::new(20, 48, 96, 13));
-        assert_eq!(at("dp_browser"), Rect::new(120, 44, 258, 21));
-        assert_eq!(at(TERMINAL_LABEL), Rect::new(20, 209, 96, 13));
-        assert_eq!(at(TERMINAL), Rect::new(120, 205, 258, 21));
+        assert_eq!(at("dp_browser_label"), Rect::new(20, 48, 140, 13));
+        assert_eq!(at("dp_browser"), Rect::new(164, 44, 214, 21));
+        assert_eq!(at(TERMINAL_LABEL), Rect::new(20, 209, 140, 13));
+        assert_eq!(at(TERMINAL), Rect::new(164, 205, 214, 21));
         assert_eq!(at(TERMINAL_ARGS_LABEL), Rect::new(20, 232, 140, 13));
         assert_eq!(at(TERMINAL_ARGS), Rect::new(164, 228, 214, 20));
         assert_eq!(at(DRIVE_INSERT_LABEL), Rect::new(20, 255, 140, 13));
