@@ -1,4 +1,4 @@
-//! Whether a toplevel takes the keyboard when it first maps: when it presents a trusted activation token, belongs to or is owned by the focused window's program, Reprise just started or clicked its program, follows its program's window that just left with the keyboard, is one of Reprise's own prompts (a Bluetooth device's, and the key box of a network the user is joining, included), or nothing has focus. A sticky note is the exception: it takes the keyboard only with a token or from the focused program, so one restored at login never holds it unasked. Any other window maps behind the focused one, so a background program cannot pop up mid-typing and read the keys.
+//! Whether a toplevel takes the keyboard when it first maps: when it presents a trusted activation token, belongs to or is owned by the focused window's program, Reprise just started or clicked its program, follows its program's window that just left with the keyboard, is one of Reprise's own prompts (a Bluetooth device's, and the key box of a network the user is joining, included), is the prompter's first window while reprise-netagent's grant is armed (5 s at most, ended with its prompt), whichever program asked the prompter for it, and the network program or its agent holds the keyboard ([`keyring_granted`]), or nothing has focus. A sticky note is the exception: it takes the keyboard only with a token or from the focused program, so one restored at login never holds it unasked. Any other window maps behind the focused one, so a background program cannot pop up mid-typing and read the keys.
 
 use crate::mutex::lock;
 use std::sync::Mutex;
@@ -100,7 +100,7 @@ pub struct Arrival<'a> {
     /// in its own session.
     pub session: Option<i32>,
     pub launched: bool,
-    /// A prompt another program or device asked for ([`is_prompt_window`]).
+    /// A prompt another program or device asked for ([`is_prompt_window`], [`keyring_granted`]).
     pub prompt: bool,
     /// Its program's window left with the keyboard a moment ago ([`Handover::hands_to`]).
     pub handed: bool,
@@ -334,10 +334,52 @@ pub fn is_prompt_window(pid: i32, device_prompt: bool) -> bool {
     is_prompt(pid) || device_prompt && DEVICE_PROMPTS.iter().any(|p| runs_installed(pid, p))
 }
 
+/// The Secret Service's system prompter, which draws the keyring's unlock prompt, at its
+/// install path on Arch and on Debian.
+const KEYRING_PROMPTERS: &[&str] = &["/usr/lib/gcr-prompter", "/usr/libexec/gcr-prompter"];
+
+/// The installed programs any window of which may hand the keyboard to the keyring's prompt.
+const KEYRING_CALLERS: &[&str] = &["reprise-network", "reprise-netagent"];
+
+/// How long a grant reprise-netagent arms waits for the prompt's window, at most: the bus may have
+/// to start the prompter first.
+pub const KEYRING_GRANT: Duration = Duration::from_secs(5);
+
+/// Whether a prompter window of `pid` mapping at `now` takes the keyboard through the grant armed
+/// at `armed` from a [`KEYRING_CALLERS`] window `focused`; the first one uses the grant up.
+pub fn keyring_granted(
+    pid: i32,
+    armed: &mut Option<Instant>,
+    focused: Option<i32>,
+    now: Instant,
+) -> bool {
+    if !runs_prompter(pid) {
+        return false;
+    }
+    let live = (armed.take()).is_some_and(|at| now.saturating_duration_since(at) < KEYRING_GRANT);
+    live && focused.is_some_and(|f| KEYRING_CALLERS.iter().any(|p| runs_installed(f, p)))
+}
+
+fn runs_prompter(pid: i32) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    #[cfg(test)]
+    if pid == TEST_PROMPTER_PID {
+        return true;
+    }
+    std::fs::read_link(format!("/proc/{pid}/exe")).is_ok_and(|exe| {
+        let exe = exe.as_os_str().as_bytes();
+        let exe = exe.strip_suffix(b" (deleted)").unwrap_or(exe);
+        KEYRING_PROMPTERS.iter().any(|p| exe == p.as_bytes())
+    })
+}
+
 fn runs_installed(pid: i32, program: &str) -> bool {
     #[cfg(test)]
-    if pid == TEST_BLUETOOTH_PID {
-        return program == "reprise-bluetooth";
+    match pid {
+        TEST_BLUETOOTH_PID => return program == "reprise-bluetooth",
+        TEST_NETWORK_PID => return program == "reprise-network",
+        TEST_NETAGENT_PID => return program == "reprise-netagent",
+        _ => {}
     }
     crate::inputproto::runs_installed(pid, program)
 }
@@ -345,6 +387,15 @@ fn runs_installed(pid: i32, program: &str) -> bool {
 /// In tests, the pid [`is_prompt_window`] takes for the installed reprise-bluetooth.
 #[cfg(test)]
 pub const TEST_BLUETOOTH_PID: i32 = i32::MAX - 2;
+
+/// In tests, the pids [`keyring_granted`] takes for the installed reprise-network and
+/// reprise-netagent and the keyring's prompter.
+#[cfg(test)]
+pub const TEST_NETWORK_PID: i32 = i32::MAX - 4;
+#[cfg(test)]
+pub const TEST_NETAGENT_PID: i32 = i32::MAX - 6;
+#[cfg(test)]
+pub const TEST_PROMPTER_PID: i32 = i32::MAX - 5;
 
 /// The app id of Sticky Notes' windows.
 pub const NOTE_APP_ID: &str = "reprise.notes";
@@ -873,6 +924,78 @@ mod tests {
             h.state.focused,
             Some(editor.id),
             "another program's device-prompt maps behind"
+        );
+    }
+
+    #[test]
+    fn the_keyring_prompt_takes_focus_only_through_an_armed_grant_from_the_network_program() {
+        let mut h = crate::harness::Harness::new();
+        h.output("o", 800, 600);
+        let mut c = h.connect();
+        let editor = h.map_toplevel(&mut c, "editor", 400, 300);
+        let mut net = h.connect_as(TEST_NETWORK_PID);
+        h.state.focus_window(editor.id);
+        let chooser = h.map_toplevel(&mut net, "reprise.network", 600, 440);
+        h.state.focus_window(chooser.id);
+        let mut gcr = h.connect_as(TEST_PROMPTER_PID);
+        h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
+        assert_eq!(
+            h.state.focused,
+            Some(chooser.id),
+            "an unarmed prompt maps behind the chooser"
+        );
+
+        h.state.keyring_grant = Some(Instant::now());
+        let mut other = h.connect_as(i32::MAX - 3);
+        h.map_toplevel(&mut other, "gcr-prompter", 300, 200);
+        assert_eq!(
+            h.state.focused,
+            Some(chooser.id),
+            "another program's window maps behind the chooser"
+        );
+        let unlock = h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
+        assert_eq!(
+            h.state.focused,
+            Some(unlock.id),
+            "the armed prompt maps focused over the chooser"
+        );
+        assert_eq!(h.state.keyring_grant, None, "the prompt took the grant");
+        h.state.focus_window(chooser.id);
+        h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
+        assert_eq!(
+            h.state.focused,
+            Some(chooser.id),
+            "a second prompt maps behind"
+        );
+
+        let mut agent = h.connect_as(TEST_NETAGENT_PID);
+        let key_box = h.map_toplevel(&mut agent, "reprise.netagent", 360, 200);
+        h.state.focus_window(key_box.id);
+        h.state.keyring_grant = Some(Instant::now());
+        let unlock = h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
+        assert_eq!(
+            h.state.focused,
+            Some(unlock.id),
+            "the armed prompt maps focused over the key box"
+        );
+
+        h.state.focus_window(editor.id);
+        h.state.keyring_grant = Some(Instant::now());
+        h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
+        assert_eq!(
+            h.state.focused,
+            Some(editor.id),
+            "the armed prompt maps behind another program"
+        );
+        assert_eq!(h.state.keyring_grant, None, "and used up the grant");
+
+        h.state.focus_window(chooser.id);
+        h.state.keyring_grant = Instant::now().checked_sub(KEYRING_GRANT);
+        h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
+        assert_eq!(
+            h.state.focused,
+            Some(chooser.id),
+            "a lapsed grant gives nothing"
         );
     }
 

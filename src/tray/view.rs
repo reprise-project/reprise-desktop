@@ -1,11 +1,17 @@
 //! `reprise.View` on the compositor's bus connection under the session's own name
 //! (`reprisebus::view::name`): who sees the desktop and whether that view is locked
-//! ([`State::view`](crate::compositor::State::view)), for the network secret agent.
+//! ([`State::view`](crate::compositor::State::view)), for the network secret agent, and the agent's
+//! arm for the keyring's prompt.
 
+use super::TrayEvent;
 use crate::mutex::lock;
+use reprisebus::peer::HostOnly;
 use reprisebus::view::View;
+use std::os::fd::RawFd;
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use zbus::Connection;
+use zbus::message::Header;
 
 /// The view as last published; the object answers from it on every connection the thread makes.
 pub type Shared = Arc<Mutex<View>>;
@@ -18,25 +24,78 @@ pub fn unseen() -> Shared {
     }))
 }
 
-pub struct ViewObject(pub Shared);
+pub struct ViewObject {
+    pub view: Shared,
+    pub events: Sender<TrayEvent>,
+    pub eventfd: RawFd,
+    pub host_only: HostOnly,
+}
 
 #[zbus::interface(name = "reprise.View")]
 impl ViewObject {
     #[zbus(property)]
     fn viewed(&self) -> bool {
-        lock(&self.0).viewed
+        lock(&self.view).viewed
     }
 
     #[zbus(property)]
     fn locked(&self) -> bool {
-        lock(&self.0).locked
+        lock(&self.view).locked
+    }
+
+    /// Lets the keyring's next prompt window take the keyboard ([`crate::mapfocus::KEYRING_GRANT`]);
+    /// answered once armed. Only the installed reprise-netagent may ask.
+    async fn arm_keyring_prompt(
+        &self,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(header)] hdr: Header<'_>,
+    ) -> zbus::fdo::Result<()> {
+        self.keyring_grant(conn, &hdr, true).await
+    }
+
+    /// Ends the grant [`Self::arm_keyring_prompt`] armed, once reprise-netagent's prompt is over.
+    async fn disarm_keyring_prompt(
+        &self,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(header)] hdr: Header<'_>,
+    ) -> zbus::fdo::Result<()> {
+        self.keyring_grant(conn, &hdr, false).await
     }
 }
 
-/// Serves the view and asks for `name`, without queueing: a holder of it keeps it.
-pub async fn host(conn: &Connection, shared: &Shared, name: &str) -> Result<(), String> {
+impl ViewObject {
+    async fn keyring_grant(
+        &self,
+        conn: &Connection,
+        hdr: &Header<'_>,
+        armed: bool,
+    ) -> zbus::fdo::Result<()> {
+        self.host_only.check(conn, hdr).await?;
+        let refused = || zbus::fdo::Error::AccessDenied("not the network agent".into());
+        let sender = hdr.sender().ok_or_else(refused)?;
+        let asker = reprisebus::peer::pid(conn, sender).await;
+        let asker = asker
+            .and_then(|p| i32::try_from(p).ok())
+            .ok_or_else(refused)?;
+        if !crate::inputproto::runs_installed(asker, "reprise-netagent") {
+            return Err(refused());
+        }
+        let (reply, answer) = async_channel::bounded(1);
+        super::dbus::emit(
+            &self.events,
+            self.eventfd,
+            TrayEvent::KeyringGrant { armed, reply },
+        );
+        let _ = answer.recv().await;
+        Ok(())
+    }
+}
+
+/// Serves the view, its arm going out on `events`, and asks for `name`, without queueing: a
+/// holder of it keeps it.
+pub async fn host(conn: &Connection, object: ViewObject, name: &str) -> Result<(), String> {
     conn.object_server()
-        .at(reprisebus::view::PATH, ViewObject(shared.clone()))
+        .at(reprisebus::view::PATH, object)
         .await
         .map_err(|e| format!("object server (view): {e}"))?;
     let flags = zbus::fdo::RequestNameFlags::DO_NOT_QUEUE;

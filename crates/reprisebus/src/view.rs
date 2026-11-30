@@ -1,7 +1,8 @@
 //! The compositor's view of its session on the session bus, under one [`name`] per logind
 //! session: whether someone sees the desktop (the seat's own outputs, or a remote client), and
 //! whether that view's lock is up. logind can't tell: a remote desktop session in the background
-//! is inactive, and lock mode sets `LockedHint` while the remote side works unlocked.
+//! is inactive, and lock mode sets `LockedHint` while the remote side works unlocked. The same
+//! object takes reprise-netagent's [`arm_keyring_prompt`] and [`disarm_keyring_prompt`].
 
 use crate::bounded;
 
@@ -26,6 +27,25 @@ impl View {
 /// byte other than a letter or digit, which logind never gives.
 pub fn name(session: &str) -> Option<String> {
     crate::polkit::session_id(session).then(|| format!("reprise.view.session{session}"))
+}
+
+/// How long an arm or disarm waits for the compositor, which answers from its main loop.
+const ARM_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Asks the compositor holding view name `name` to let the keyring's next prompt window take the
+/// keyboard; returns once armed. Only reprise-netagent may ask.
+pub async fn arm_keyring_prompt(conn: &zbus::Connection, name: &str) -> zbus::Result<()> {
+    keyring_grant(conn, name, "ArmKeyringPrompt").await
+}
+
+/// Ends the grant [`arm_keyring_prompt`] armed at view name `name`, once that prompt is over.
+pub async fn disarm_keyring_prompt(conn: &zbus::Connection, name: &str) -> zbus::Result<()> {
+    keyring_grant(conn, name, "DisarmKeyringPrompt").await
+}
+
+async fn keyring_grant(conn: &zbus::Connection, name: &str, method: &str) -> zbus::Result<()> {
+    let call = conn.call_method(Some(name), PATH, Some(INTERFACE), method, &());
+    crate::within(ARM_WAIT, call).await.map(drop)
 }
 
 /// The [`View`] the connection `owner` serves, both properties read in one bounded `GetAll`.

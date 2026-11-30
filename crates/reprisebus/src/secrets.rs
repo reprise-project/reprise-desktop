@@ -83,6 +83,8 @@ pub struct Item {
 pub struct Secrets {
     conn: Connection,
     session: OwnedObjectPath,
+    /// The compositor's view name, asked to give each prompt the keyboard before it shows.
+    arm: Option<String>,
 }
 
 /// Whether a Secret Service is running or can be started on the session bus.
@@ -156,7 +158,20 @@ impl Secrets {
         let call = conn.call_method(Some(NAME), PATH, Some(SERVICE), "OpenSession", &body);
         let reply = crate::within(CALL, call).await?;
         let (_, session): (OwnedVariant, OwnedObjectPath) = reply.body().deserialize()?;
-        Ok(Secrets { conn, session })
+        Ok(Secrets {
+            conn,
+            session,
+            arm: None,
+        })
+    }
+
+    /// Asks the compositor at view name `view` to give each prompt's window the keyboard while
+    /// that prompt is up ([`crate::view::arm_keyring_prompt`]).
+    pub fn arming(self, view: String) -> Secrets {
+        Secrets {
+            arm: Some(view),
+            ..self
+        }
     }
 
     /// Ends the session.
@@ -427,7 +442,36 @@ impl Secrets {
             .member("Completed")
             .build()?;
         // A service may address Completed to the caller alone instead of broadcasting it.
-        let mut stream = crate::owner_signals(&self.conn, NAME, vec![rule.into()]).await;
+        let stream = crate::owner_signals(&self.conn, NAME, vec![rule.into()]).await;
+        let armed = self.arm().await;
+        let answer = self.answer(shown, stream, until).await;
+        if let Some(view) = armed
+            && let Err(e) = crate::view::disarm_keyring_prompt(&self.conn, view).await
+        {
+            log::info!("cannot end the prompt's grant ({view}: {e})");
+        }
+        answer
+    }
+
+    /// The view name of the compositor that gave the next prompt the keyboard, if one did.
+    async fn arm(&self) -> Option<&str> {
+        let view = self.arm.as_deref()?;
+        match crate::view::arm_keyring_prompt(&self.conn, view).await {
+            Ok(()) => Some(view),
+            Err(e) => {
+                log::info!("the prompt maps without the keyboard ({view}: {e})");
+                None
+            }
+        }
+    }
+
+    /// Shows the prompt at `shown` and waits on `stream` for its Completed ([`Self::prompt`]).
+    async fn answer(
+        &self,
+        shown: &OwnedObjectPath,
+        mut stream: futures_util::stream::BoxStream<'static, crate::Signal>,
+        until: &mut Until<'_>,
+    ) -> Result<OwnedVariant, Error> {
         if futures_lite::future::poll_once(until.as_mut())
             .await
             .is_some()
@@ -514,17 +558,28 @@ mod tests {
         bus: &crate::testbus::Bus,
         fails: bool,
     ) -> (Connection, Secrets, mpsc::Receiver<&'static str>) {
+        let (shown, seen) = mpsc::channel();
+        let (service, secrets) = serving_to(bus, fails, shown);
+        (service, secrets, seen)
+    }
+
+    /// [`serving`], its prompt telling `shown`.
+    fn serving_to(
+        bus: &crate::testbus::Bus,
+        fails: bool,
+        shown: mpsc::Sender<&'static str>,
+    ) -> (Connection, Secrets) {
         let connect = |a: &str| crate::wait(crate::testbus::connect(a));
         let service = connect(&bus.1);
-        let (shown, seen) = mpsc::channel();
         let prompt = Silent { seen: shown, fails };
         crate::wait(crate::testbus::serve(&service, PROMPT_PATH, prompt));
         crate::wait(service.request_name(NAME)).unwrap();
         let secrets = Secrets {
             conn: connect(&bus.1),
             session: OwnedObjectPath::try_from("/").unwrap(),
+            arm: None,
         };
-        (service, secrets, seen)
+        (service, secrets)
     }
 
     /// A service whose default alias is `alias`, its one collection there `locked`.
@@ -638,6 +693,51 @@ mod tests {
         let answer = crate::wait(secrets.prompt(&prompt_path(), Some(&mut ended)));
         assert!(matches!(answer, Err(Error::Dismissed)), "{answer:?}");
         assert!(seen.try_recv().is_err(), "no Prompt call");
+    }
+
+    /// A compositor's view that tells its channel when a prompt is armed and disarmed.
+    struct Arming(mpsc::Sender<&'static str>);
+
+    #[zbus::interface(name = "reprise.View")]
+    impl Arming {
+        fn arm_keyring_prompt(&self) {
+            let _ = self.0.send("armed");
+        }
+
+        fn disarm_keyring_prompt(&self) {
+            let _ = self.0.send("disarmed");
+        }
+    }
+
+    /// What a compositor's view and a prompt whose `Prompt` call `fails` saw of one armed prompt
+    /// withdrawn after 200 ms.
+    fn armed_prompt(bus: &crate::testbus::Bus, fails: bool) -> Vec<&'static str> {
+        let (shown, seen) = mpsc::channel();
+        let (_service, secrets) = serving_to(bus, fails, shown.clone());
+        let view = crate::wait(crate::testbus::connect(&bus.1));
+        crate::wait(crate::testbus::serve(
+            &view,
+            crate::view::PATH,
+            Arming(shown),
+        ));
+        crate::wait(view.request_name("reprise.view.session1")).unwrap();
+        let secrets = secrets.arming("reprise.view.session1".into());
+        let mut until: Until<'_> = pin!(async {
+            async_io::Timer::after(Duration::from_millis(200)).await;
+        });
+        let _ = crate::wait(secrets.prompt(&prompt_path(), Some(&mut until)));
+        seen.try_iter().collect()
+    }
+
+    #[test]
+    fn the_compositor_arms_the_prompt_until_it_is_over() {
+        let over = ["armed", "shown", "dismissed", "disarmed"];
+        for (fails, case) in [(false, "withdrawn"), (true, "its Prompt call failed")] {
+            let Some(bus) = bus() else {
+                return;
+            };
+            assert_eq!(armed_prompt(&bus, fails), over, "{case}");
+        }
     }
 
     #[test]
