@@ -1705,6 +1705,120 @@ pub(crate) fn trusted_good(dir: &Path) -> Option<PathBuf> {
 }
 
 #[test]
+fn allow_launching_applies_to_a_program_entry_until_it_launches() {
+    use sha2::Digest;
+    use std::os::unix::fs::PermissionsExt;
+    let t = tempfile::tempdir().unwrap();
+    let put = |name: &str, text: &str, mode: u32| {
+        let p = t.path().join(name);
+        std::fs::write(&p, text).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(mode)).unwrap();
+        p
+    };
+    let asks = |p: &Path| matches!(launchable(p), Launchable::Asks(_));
+    let app = put("app.desktop", GOOD, 0o755);
+    match launchable(&app) {
+        Launchable::Asks(u) => {
+            assert_eq!(u.entry.name, "Good");
+            assert_eq!(u.digest, <[u8; 32]>::from(sha2::Sha256::digest(GOOD)));
+        }
+        other => panic!("executable but not trusted: {other:?}"),
+    }
+    assert!(asks(&put("plain.desktop", GOOD, 0o644)));
+    let link = "[Desktop Entry]\nType=Link\nName=Site\nURL=https://example.org/\n";
+    assert_eq!(
+        launchable(&put("site.desktop", link, 0o755)),
+        Launchable::No,
+        "a web link"
+    );
+    assert_eq!(launchable(&put("notes.txt", GOOD, 0o755)), Launchable::No);
+    assert_eq!(
+        launchable(&t.path().join("missing.desktop")),
+        Launchable::No
+    );
+    let missing =
+        "[Desktop Entry]\nType=Application\nName=Gone\nExec=gone\nTryExec=/no/such/gone\n";
+    assert_eq!(
+        launchable(&put("gone.desktop", missing, 0o644)),
+        Launchable::Refused
+    );
+    if allow_launching(&app).is_err() {
+        eprintln!("SKIPPED: {} takes no user xattrs", t.path().display());
+        return;
+    }
+    assert_eq!(launchable(&app), Launchable::No, "a launcher once allowed");
+}
+
+#[test]
+fn allow_launching_refuses_a_symlink_and_leaves_its_target_alone() {
+    use sha2::Digest;
+    use std::os::unix::fs::PermissionsExt;
+    let t = tempfile::tempdir().unwrap();
+    let target = t.path().join("keys");
+    std::fs::write(&target, GOOD).unwrap();
+    std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let link = t.path().join("app.desktop");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    assert_eq!(launchable(&link), Launchable::Refused);
+    let digest = sha2::Sha256::digest(GOOD).into();
+    for allowed in [
+        allow_launching(&link).map(|_| None),
+        allow_shown(&link, &digest).map(Some),
+    ] {
+        let e = allowed.expect_err("a symlink is refused");
+        assert_eq!(e.raw_os_error(), Some(libc::ELOOP));
+    }
+    let mode = std::fs::metadata(&target).unwrap().permissions().mode() & 0o7777;
+    assert_eq!(mode, 0o600, "the target keeps its mode");
+    assert!(!is_trusted(&target), "and carries no marker");
+}
+
+#[test]
+fn allow_shown_marks_only_the_bytes_the_box_showed() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = tempfile::tempdir().unwrap();
+    let path = t.path().join("app.desktop");
+    std::fs::write(&path, GOOD).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o4646)).unwrap();
+    let Launchable::Asks(shown) = launchable(&path) else {
+        panic!("a launcher to allow");
+    };
+    // A write drops the set-id bit, so the mode is set after each.
+    let set_mode = || std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o4646));
+    std::fs::write(&path, RUIN).unwrap();
+    set_mode().unwrap();
+    match allow_shown(&path, &shown.digest) {
+        Ok(Allowed::Changed(now)) => assert_eq!(now.entry.exec_line, "ruin"),
+        other => panic!("{other:?}"),
+    }
+    let mode = || std::fs::metadata(&path).unwrap().permissions().mode() & 0o7777;
+    assert_eq!(mode(), 0o4646, "nothing changed");
+    assert!(!is_trusted(&path));
+
+    std::fs::write(&path, GOOD).unwrap();
+    set_mode().unwrap();
+    match allow_shown(&path, &shown.digest) {
+        Ok(Allowed::Launches(app)) => assert_eq!(app.exec_line, "true"),
+        Err(e) if e.raw_os_error() == Some(libc::EOPNOTSUPP) => {
+            eprintln!("SKIPPED: {} takes no user xattrs", t.path().display());
+            assert_eq!(mode(), 0o4646, "no marker, no execute bit");
+            return;
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(
+        mode(),
+        0o746,
+        "the owner's execute bit, the set-id bit dropped"
+    );
+    let meta = std::fs::metadata(&path).unwrap();
+    assert!(
+        matches!(shortcut_at(&path, &meta), Some(Shortcut::App(a)) if a.exec_line == "true"),
+        "a launcher of what the box showed"
+    );
+}
+
+#[test]
 fn a_trusted_launcher_written_over_in_place_shows_only_its_trusted_text() {
     let t = tempfile::tempdir().unwrap();
     let Some(path) = trusted_good(t.path()) else {

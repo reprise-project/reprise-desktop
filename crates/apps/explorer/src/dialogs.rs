@@ -74,6 +74,12 @@ pub struct Confirm {
     /// Raised in a compressed folder of this zip: Yes deletes `paths`, the entries' paths in it,
     /// for good when the bool is set.
     pub in_zip: Option<(PathBuf, bool)>,
+    /// A consent box ([`Form::set_consent`]) holds keys and presses back until this wait passes;
+    /// kept here, as the box's form is rebuilt per event.
+    pub consent: Option<form::Arm>,
+    /// The question before the launcher `paths[0]`, not allowed to launch yet, opens, as read:
+    /// Allow Launching marks and launches it while it holds these bytes ([`Explorer::ask_launcher`]).
+    pub launcher: Option<Box<reprisefs::apps::Unlaunched>>,
 }
 
 /// The buttons of the box a failed item raises, in [`Explorer::ask_failed`]'s order.
@@ -99,6 +105,12 @@ pub(crate) const TRASH_ICON: &[&str] = &["user-trash-full"];
 
 impl Confirm {
     pub(crate) fn buttons(&self) -> Vec<String> {
+        if let Some(found) = &self.launcher {
+            let allows = reprisefs::program::launcher_allows(&found.entry);
+            return (reprisefs::program::launcher_buttons(allows).iter())
+                .map(|b| b.label())
+                .collect();
+        }
         if let Some((_, asked)) = self.script {
             return asked.buttons();
         }
@@ -123,7 +135,7 @@ impl Confirm {
     pub(crate) fn default_button(&self) -> usize {
         let cancel_last = match self.script {
             Some((_, asked)) => asked != reprisefs::program::Asked::Script,
-            None => self.mount,
+            None => self.mount || self.launcher.is_some(),
         };
         if cancel_last {
             return self.buttons().len() - 1;
@@ -785,6 +797,8 @@ impl Explorer {
             mount: false,
             job: None,
             in_zip: None,
+            consent: None,
+            launcher: None,
         }
     }
 
@@ -824,6 +838,8 @@ impl Explorer {
             mount: false,
             job: Some(asked),
             in_zip: None,
+            consent: None,
+            launcher: None,
         }))
     }
 
@@ -849,6 +865,76 @@ impl Explorer {
             self.show_progress_dialogs();
         }
         Reply::redraw_all()
+    }
+
+    /// Ask, on a consent box, whether to allow the launcher at `path`, read as `found`, to launch:
+    /// its program and command line, Allow Launching (only when the whole line shows), Open as
+    /// Text and Cancel, the default.
+    pub(crate) fn ask_launcher(
+        &mut self,
+        path: &std::path::Path,
+        found: reprisefs::apps::Unlaunched,
+        ctx: &mut Ctx,
+    ) -> Reply {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        self.raise(Dialog::Confirm(Confirm {
+            title: reprisefs::program::ask_title(),
+            text: reprisefs::program::launcher_text(&name, &found.entry),
+            min_text_h: None,
+            template: Template::MessageBox,
+            icon: IconSlot::chrome(&mut ctx.icons, WARNING_ICON, 32),
+            paths: vec![path.to_path_buf()],
+            erase: false,
+            empty_bin: false,
+            bin: None,
+            focus: None,
+            too_big: None,
+            undo_erase: None,
+            script: None,
+            mount: false,
+            job: None,
+            in_zip: None,
+            consent: Some(form::Arm::default()),
+            launcher: Some(Box::new(found)),
+        }))
+    }
+
+    /// The answer to [`Explorer::ask_launcher`]: the button `out` pressed, by its place in
+    /// [`reprisefs::program::launcher_buttons`].
+    fn launcher_answered(&mut self, out: form::Event, ctx: &mut Ctx) -> Reply {
+        use reprisefs::program::LauncherButton;
+        let pick = match out {
+            form::Event::Pressed(id) => dlgtemplate::BUTTON_IDS.iter().position(|&b| b == id),
+            form::Event::Default => None,
+            form::Event::None => return Reply::none(),
+            _ => return Reply::redraw(),
+        };
+        let Some(Dialog::Confirm(Confirm {
+            launcher: Some(found),
+            mut paths,
+            ..
+        })) = self.take_up()
+        else {
+            return Reply::none();
+        };
+        let Some(path) = paths.pop() else {
+            return Reply::redraw_all();
+        };
+        let allows = reprisefs::program::launcher_allows(&found.entry);
+        let pick = pick.and_then(|i| reprisefs::program::launcher_buttons(allows).get(i));
+        let reply = match pick {
+            Some(LauncherButton::Allow) => self.allow_shown(&path, found.digest, ctx),
+            Some(LauncherButton::AsText) => Reply {
+                spawn: vec![reprisefs::program::notepad_argv(&path)],
+                spawn_app: Some(reprisefs::apps::AppId::from_static("reprise-notepad")),
+                ..Reply::default()
+            },
+            _ => Reply::none(),
+        };
+        Reply {
+            redraw_all: true,
+            ..reply
+        }
     }
 
     /// Ask whether to run the file at `path`, a script as `open` says, or (a script) open it in
@@ -878,6 +964,8 @@ impl Explorer {
             mount: false,
             job: None,
             in_zip: None,
+            consent: None,
+            launcher: None,
         }))
     }
 
@@ -994,7 +1082,12 @@ impl Explorer {
         let mut f = match d {
             Dialog::Confirm(c) => {
                 let lay = self.confirm_layout()?;
-                dlgtemplate::form(&lay, c.icon.icon(), &c.buttons(), c.default_button())
+                let mut f =
+                    dlgtemplate::form(&lay, c.icon.icon(), &c.buttons(), c.default_button());
+                if c.consent.is_some() {
+                    f.set_consent();
+                }
+                f
             }
             Dialog::Replace(r) => replacebox::fitted(&r.fields, text, px, u, client),
             _ => msgbox::form(&self.box_fields()?, text, px, u),
@@ -1283,6 +1376,14 @@ impl Explorer {
         if matches!(ev, Event::CloseRequest) {
             return self.dismiss_up(ctx);
         }
+        if let Some(Dialog::Confirm(Confirm {
+            consent: Some(arm), ..
+        })) = self.dialogs.up_mut()
+            && (!repriseapp::keys::armed(arm, &ev, std::time::Instant::now())
+                || matches!(ev, Event::Focus(true)))
+        {
+            return Reply::none();
+        }
         if matches!(
             self.dialogs.up(),
             Some(Dialog::Connect(_) | Dialog::Login(_))
@@ -1406,6 +1507,11 @@ impl Explorer {
         }
         if let Dialog::Organize(_) = d {
             return self.organize_answered(out, ctx);
+        }
+        if let Dialog::Confirm(c) = d
+            && c.launcher.is_some()
+        {
+            return self.launcher_answered(out, ctx);
         }
         if let Dialog::Confirm(c) = d
             && c.script.is_some()

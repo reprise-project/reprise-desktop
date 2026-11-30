@@ -198,6 +198,13 @@ pub(crate) enum Opened {
     NotCopied(String),
     /// A file of a compressed folder that would run as a program, which is not opened.
     Runs,
+    /// A `.desktop` file not allowed to launch yet, as read: a box asks first
+    /// ([`Explorer::ask_launcher`]).
+    Launcher(Box<reprisefs::apps::Unlaunched>),
+    /// A program `.desktop` file Allow Launching refuses ([`reprisefs::apps::Launchable::Refused`]).
+    Refused,
+    /// Allow Launching failed, for this reason.
+    NotAllowed(String),
 }
 
 /// How long a settings change waits to be written, gathering the changes made meanwhile.
@@ -2435,6 +2442,26 @@ impl Explorer {
         }
     }
 
+    /// The launcher box's Allow Launching on the `.desktop` file at `path`, which it showed
+    /// holding the bytes whose SHA-256 is `shown`: marked and launched from the entry those bytes
+    /// hold, or asked about again when the file holds others ([`reprisefs::apps::allow_shown`]).
+    /// Off the loop, like an open.
+    pub(crate) fn allow_shown(&mut self, path: &Path, shown: [u8; 32], ctx: &mut Ctx) -> Reply {
+        use reprisefs::apps::Allowed;
+        let terminal = repriseconf::current().terminal.clone();
+        let at = path.to_path_buf();
+        let path = at.clone();
+        let allow = move || match reprisefs::apps::allow_shown(&path, &shown) {
+            Ok(Allowed::Launches(app)) => Opened::Open(
+                reprisefs::apps::launch_argv(&app, &terminal)
+                    .map(|argv| reprisefs::props::Opening::of(&app, argv)),
+            ),
+            Ok(Allowed::Changed(found)) => Opened::Launcher(Box::new(found)),
+            Err(e) => Opened::NotAllowed(reprisefs::apps::allow_failed_why(&e)),
+        };
+        self.open_off_loop(at, allow, ctx)
+    }
+
     /// Runs the program file at `path`, or opens another file in its type's program, unless `how`
     /// asks first ([`Explorer::ask_run`]). Reads the file off the loop ([`Explorer::take_opened`]).
     pub(crate) fn open_file(
@@ -2469,6 +2496,11 @@ impl Explorer {
                 .flatten()
                 .and_then(|m| reprisefs::program::program(&path, &m));
             let Some(program) = program else {
+                match reprisefs::apps::launchable(&path) {
+                    reprisefs::apps::Launchable::Asks(found) => return Opened::Launcher(found),
+                    reprisefs::apps::Launchable::Refused => return Opened::Refused,
+                    reprisefs::apps::Launchable::No => {}
+                }
                 let mime = reprisefs::apps::mime_of_in(&globs, &path);
                 if reprisefs::program::opens_as_a_program(&path, mime.as_deref())
                     && reprisefs::program::asks_first(&path, how)
@@ -2586,6 +2618,17 @@ impl Explorer {
             }
             Opened::Ran(Ok(())) => Reply::redraw(),
             Opened::Ask(open, asked) => self.ask_run(path, open, asked, ctx),
+            Opened::Launcher(found) => self.ask_launcher(path, *found, ctx),
+            Opened::Refused => {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                let text = reprisefs::program::launcher_refused_text(&name);
+                self.message_box(&reprisefs::program::ask_title(), text, ctx)
+            }
+            Opened::NotAllowed(error) => {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                let text = tr!("launcher-allow-failed", name = &*name, error = error);
+                self.message_box(&tr!("launcher-allow-failed-title"), text, ctx)
+            }
             Opened::Ran(Err(e)) => {
                 log::warn!("run {}: {e}", path.display());
                 let name = path.file_name().unwrap_or_default().to_string_lossy();

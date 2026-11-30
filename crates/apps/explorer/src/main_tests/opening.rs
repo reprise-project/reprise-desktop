@@ -199,10 +199,140 @@ fn opening_an_executable_script_asks_before_it_runs() {
     assert!(asked(&ex), "Run is not remembered");
 }
 
+/// Opening a launcher not allowed to launch yet asks on a consent box naming its program, which
+/// holds back a key typed as it opens; Open as Text opens Notepad, Cancel is the default, and
+/// Allow Launching launches only the bytes the box showed: a file rewritten meanwhile is asked
+/// about again.
+#[test]
+fn opening_a_launcher_not_allowed_yet_asks_and_allow_launching_launches_what_it_showed() {
+    use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event};
+    use reprisekit::textedit::keysym;
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let path = dir.path().join("i22calc.desktop");
+    let entry =
+        |exec: &str| format!("[Desktop Entry]\nType=Application\nName=I22 Calc\nExec={exec}\n");
+    std::fs::write(&path, entry("true")).expect("write");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.sv.selection.set_only(Some(0));
+    let open = |ex: &mut Explorer, ctx: &mut Ctx| {
+        let reply = ex.open_selected(ctx);
+        assert!(reply.spawn.is_empty(), "nothing opens before the answer");
+        assert_eq!(
+            question(ex).expect("the launcher box is up"),
+            ["Allow &Launching", "Open as &Text", "Cancel"]
+        );
+        assert!(ex.box_form(ctx.size).unwrap().is_consent(), "a consent box");
+    };
+    let text = |ex: &Explorer| match ex.dialog() {
+        Some(crate::dialogs::Dialog::Confirm(c)) => c.text.clone(),
+        _ => String::new(),
+    };
+
+    open(&mut ex, &mut ctx);
+    assert!(
+        text(&ex).contains("/true with this command line"),
+        "{}",
+        text(&ex)
+    );
+    ex.dialog_event(repriseapp::Event::Focus(true), &mut ctx);
+    let enter = repriseapp::Event::Key(repriseapp::KeyInput {
+        sym: keysym::RETURN,
+        utf8: None,
+        mods: repriseapp::Mods::default(),
+        edit: None,
+    });
+    ex.dialog_event(enter, &mut ctx);
+    assert!(
+        question(&ex).is_some(),
+        "a key as the box opens is held back"
+    );
+    let reply = ex.dialog_outcome(Event::Pressed(BUTTON_IDS[1]), &mut ctx);
+    assert_eq!(
+        reply.spawn,
+        [vec![
+            std::ffi::OsString::from("reprise-notepad"),
+            path.clone().into_os_string()
+        ]],
+        "Open as Text"
+    );
+
+    open(&mut ex, &mut ctx);
+    let reply = ex.dialog_outcome(Event::Default, &mut ctx);
+    assert!(
+        ex.dialog().is_none() && reply.spawn.is_empty(),
+        "Cancel, the default"
+    );
+
+    open(&mut ex, &mut ctx);
+    std::fs::write(&path, entry("ruin")).expect("write");
+    let reply = ex.dialog_outcome(Event::Pressed(BUTTON_IDS[0]), &mut ctx);
+    assert!(reply.spawn.is_empty(), "nothing launches");
+    assert!(text(&ex).contains("ruin"), "asked again: {}", text(&ex));
+    assert!(
+        reprisefs::apps::read_trusted(&path).is_none(),
+        "nothing marked"
+    );
+    ex.dialog_outcome(Event::Default, &mut ctx);
+
+    std::fs::write(&path, entry("true")).expect("write");
+    open(&mut ex, &mut ctx);
+    let reply = ex.dialog_outcome(Event::Pressed(BUTTON_IDS[0]), &mut ctx);
+    assert!(ex.dialog().is_none(), "Allow Launching closes the box");
+    if reprisefs::apps::read_trusted(&path).is_none() {
+        eprintln!("SKIPPED: {} takes no user xattrs", dir.path().display());
+        return;
+    }
+    assert_eq!(reply.spawn.len(), 1, "Allow Launching launches it");
+    assert_eq!(
+        reply.spawn[0].last(),
+        Some(&std::ffi::OsString::from("true"))
+    );
+}
+
+/// A launcher whose command line is too long to show whole gets the box saying Reprise can't
+/// allow it, with Open as Text and Cancel only.
+#[test]
+fn a_launcher_too_long_to_show_whole_offers_open_as_text_and_no_allow_launching() {
+    use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event};
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let path = dir.path().join("long.desktop");
+    let exec = format!("true{}", " --flag".repeat(60));
+    let text = format!("[Desktop Entry]\nType=Application\nName=Long\nExec={exec}\n");
+    std::fs::write(&path, text).expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.sv.selection.set_only(Some(0));
+
+    ex.open_selected(&mut ctx);
+    assert_eq!(
+        question(&ex).expect("the launcher box is up"),
+        ["Open as &Text", "Cancel"]
+    );
+    match ex.dialog() {
+        Some(crate::dialogs::Dialog::Confirm(c)) => {
+            assert!(c.text.contains("too long to show"), "{}", c.text)
+        }
+        _ => unreachable!(),
+    }
+    let reply = ex.dialog_outcome(Event::Pressed(BUTTON_IDS[0]), &mut ctx);
+    assert_eq!(
+        reply.spawn,
+        [vec![
+            std::ffi::OsString::from("reprise-notepad"),
+            path.clone().into_os_string()
+        ]],
+        "Open as Text"
+    );
+    assert!(reprisefs::apps::read_trusted(&path).is_none(), "not marked");
+}
+
 /// The question up in `ex`, as its buttons.
 fn question(ex: &crate::Explorer) -> Option<Vec<String>> {
     match ex.dialog() {
-        Some(crate::dialogs::Dialog::Confirm(c)) if c.script.is_some() => {
+        Some(crate::dialogs::Dialog::Confirm(c)) if c.script.is_some() || c.launcher.is_some() => {
             assert_eq!(c.title, "Open File");
             Some(c.buttons())
         }

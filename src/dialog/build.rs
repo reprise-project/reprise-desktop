@@ -346,6 +346,48 @@ impl Dialog {
         Dialog::run_question(&path, asked, buttons)
     }
 
+    /// The box before the `.desktop` file at `path`, which is not allowed to launch yet and was
+    /// read as `found`, opens: the program and command line it runs, Allow Launching (only when
+    /// the whole line shows), Open as Text and Cancel, the default, on a consent form.
+    pub fn ask_launcher(
+        path: std::path::PathBuf,
+        found: &reprisefs::apps::Unlaunched,
+        text: &TextRenderer,
+        px: u32,
+        u: TextUnits,
+    ) -> Dialog {
+        use reprisekit::controls::msgbox;
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let allows = reprisefs::program::launcher_allows(&found.entry);
+        let buttons: Vec<String> = (reprisefs::program::launcher_buttons(allows).iter())
+            .map(|b| b.label())
+            .collect();
+        let fields = msgbox::Fields {
+            text: reprisefs::program::launcher_text(&name, &found.entry),
+            // The column the dialog's own icon is drawn in.
+            icon: Some(crate::raster::Canvas::new(32, 32)),
+            default: buttons.len() - 1,
+            buttons,
+            min_text_h: None,
+            min_w: 0,
+            max_w: 0,
+        };
+        Dialog {
+            icon: Some("dialog-warning".into()),
+            ..Dialog::new(
+                reprisefs::program::ask_title(),
+                Style::Form(Box::new(FormDialog::measured(
+                    Measured::Consent(fields),
+                    FormKind::Launcher(path, allows.then_some(found.digest)),
+                    text,
+                    px,
+                    u,
+                ))),
+                Placement::Center,
+            )
+        }
+    }
+
     /// The question when desktop Undo would bin an item and its Recycle Bin refuses (`text`,
     /// [`reprisefs::undo::NoBin::question`]): Yes undoes `entry` again and deletes the item for
     /// good, No leaves the entry for a later Undo.

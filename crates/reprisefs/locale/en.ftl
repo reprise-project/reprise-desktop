@@ -203,7 +203,7 @@ rename-invalid = Cannot rename { $old }: The file name you specified is not vali
 rename-taken = Cannot rename { $old }: A file with the name you specified already exists. Specify a different file name.
 rename-failed = Cannot rename { $old }: { $why }
 
-## The question before running a script or program
+## The question before running a script or program, or opening a launcher not allowed to launch yet
 ask-run = &Run
 ask-open-in-notepad = Open in &Notepad
 ask-script-text =
@@ -214,6 +214,21 @@ ask-program-text =
     "{ $name }" is a program. Running it can change or delete your files.
 
     Do you want to run it?
+ask-allow-launching = Allow &Launching
+ask-open-as-text = Open as &Text
+ask-launcher-text =
+    "{ $name }" is a launcher that isn't trusted yet. It runs { $program } with this command line:
+    { $command }
+
+    Launching it can change or delete your files. Allow it only if you know where it came from, or open it as text to read it first.
+launcher-refused =
+    { $why ->
+        [too-long] "{ $name }" is a launcher Reprise can't allow: its command line is too long to show. You can open it as text to read it.
+       *[other] "{ $name }" is a launcher Reprise can't allow: it is a link to another file, or the program it names is missing or isn't shown on this desktop.
+    }
+launcher-not-a-program = It no longer holds a program.
+launcher-no-marker = This drive can't keep the mark that allows a launcher, so the file was left as it was.
+launcher-is-a-link = It is a link to another file.
 
 ## A size under a kilobyte
 size-bytes =

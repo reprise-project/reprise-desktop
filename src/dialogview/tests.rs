@@ -440,6 +440,10 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
         ("ask_open", Dialog::ask_open(tool.clone(), None, false)),
         ("ask_mount", Dialog::ask_mount(tool.clone())),
         (
+            "ask_launcher",
+            Dialog::ask_launcher(tool.clone(), &calc_launcher(), text, px, u),
+        ),
+        (
             "ask_undo_erase",
             Dialog::ask_undo_erase("Delete it?".into(), entry),
         ),
@@ -469,6 +473,17 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
 }
 
 const MAPS: &str = "org.example.Maps";
+
+/// A launcher read for the box that asks before it launches.
+pub(crate) fn calc_launcher() -> reprisefs::apps::Unlaunched {
+    let id = reprisefs::apps::DesktopId::from_file_name("calc.desktop").unwrap();
+    let text = "[Desktop Entry]\nType=Application\nName=Calc\nExec=true\n";
+    let entry = reprisefs::apps::parse_desktop(text, &id).unwrap();
+    reprisefs::apps::Unlaunched {
+        entry,
+        digest: [0; 32],
+    }
+}
 
 #[test]
 fn every_dialog_holds_one_box_per_constructor() {

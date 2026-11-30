@@ -314,6 +314,8 @@ impl Explorer {
             mount: true,
             job: None,
             in_zip: None,
+            consent: None,
+            launcher: None,
         }))
     }
 

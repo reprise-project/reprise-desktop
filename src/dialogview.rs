@@ -14,7 +14,7 @@ mod power;
 mod stack;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use std::sync::atomic::AtomicU64;
 

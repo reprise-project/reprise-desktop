@@ -1,6 +1,7 @@
 //! The trust marker `user.reprise.trusted`: an HMAC of the file's filesystem id, inode and
 //! contents under a per-user key (docs/security.md).
 use hmac::{Hmac, KeyInit, Mac};
+use reprisekit::tr;
 use sha2::{Digest, Sha256};
 use std::io;
 use std::os::fd::AsRawFd;
@@ -144,7 +145,9 @@ fn load_or_create_key(path: &Path) -> io::Result<Key> {
     if n != KEY_LEN as isize {
         return Err(io::Error::last_os_error());
     }
-    let tmp = dir.join(format!(".trust.key.{}", std::process::id()));
+    // Threads of one process may make a key at once, so the name holds this one's own bytes too.
+    let tag = u32::from_ne_bytes([k[0], k[1], k[2], k[3]]);
+    let tmp = dir.join(format!(".trust.key.{}.{tag:08x}", std::process::id()));
     let _ = std::fs::remove_file(&tmp);
     let made = (|| {
         let mut f = std::fs::OpenOptions::new()
@@ -251,16 +254,87 @@ pub fn set_trusted(path: &Path) -> io::Result<()> {
     mark(&file)
 }
 
-/// Allow the `.desktop` file at `path` to launch: the execute bit and the trust marker.
+/// Allow the `.desktop` file at `path` to launch: the trust marker over what it holds, then the
+/// owner's execute bit. A symlink is refused, and both land on the one file opened; where the
+/// marker cannot be written the mode stays as it was.
 pub fn allow_launching(path: &Path) -> io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    let mode = std::fs::metadata(path)?.permissions().mode();
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode | 0o111))?;
-    set_trusted(path)
+    let file = open_own(path)?;
+    mark(&file)?;
+    allow_exec(&file)
 }
 
-/// Mark `file`, open to write, trusted as holding `bytes`, which this process wrote into it. The
-/// marker covers those bytes, not a read back, so a write by anyone else leaves it unverified.
+/// What Allow Launching from the box that asks ([`allow_shown`]) did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Allowed {
+    /// Marked and executable: launch this entry, parsed from the bytes the marker covers.
+    Launches(super::AppEntry),
+    /// The file holds other bytes than the box showed, and nothing changed: ask about these.
+    Changed(super::Unlaunched),
+}
+
+/// Allow Launching on the `.desktop` file at `path`, which the box showed as holding the bytes
+/// whose SHA-256 is `shown` ([`super::launchable`]). Reads it once from one open file (a
+/// symlink refused), marks those bytes and sets the owner's execute bit, unless they differ.
+pub fn allow_shown(path: &Path, shown: &[u8; 32]) -> io::Result<Allowed> {
+    use std::io::Read;
+    let not_a_program =
+        || io::Error::new(io::ErrorKind::InvalidData, tr!("launcher-not-a-program"));
+    let file = open_own(path)?;
+    let mut bytes = Vec::new();
+    (&file)
+        .take(super::DESKTOP_FILE_MAX + 1)
+        .read_to_end(&mut bytes)?;
+    let text = (bytes.len() as u64 <= super::DESKTOP_FILE_MAX)
+        .then(|| String::from_utf8(bytes).ok())
+        .flatten()
+        .ok_or_else(not_a_program)?;
+    let name = path.file_name().map(|n| n.to_string_lossy());
+    let id = (name.and_then(|n| super::DesktopId::from_file_name(&n))).ok_or_else(not_a_program)?;
+    let found = super::unlaunched(&text, &id).ok_or_else(not_a_program)?;
+    if found.digest != *shown {
+        return Ok(Allowed::Changed(found));
+    }
+    mark_written(&file, text.as_bytes())?;
+    allow_exec(&file)?;
+    Ok(Allowed::Launches(found.entry))
+}
+
+/// The text for why Allow Launching failed with `e`: a file system that holds no marker says so.
+pub fn allow_failed_why(e: &io::Error) -> String {
+    match e.raw_os_error() {
+        Some(libc::EOPNOTSUPP) => tr!("launcher-no-marker"),
+        Some(libc::ELOOP) => tr!("launcher-is-a-link"),
+        _ => e.to_string(),
+    }
+}
+
+/// The regular file at `path` itself, never a symlink's target, open to read without blocking.
+fn open_own(path: &Path) -> io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY)
+        .open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "not a regular file",
+        ));
+    }
+    Ok(file)
+}
+
+/// The owner's execute bit on the open `file`, its other permission bits kept and the set-id and
+/// sticky bits dropped.
+fn allow_exec(file: &std::fs::File) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = file.metadata()?.permissions().mode() & 0o777;
+    file.set_permissions(std::fs::Permissions::from_mode(mode | 0o100))
+}
+
+/// Mark `file` trusted as holding `bytes`, which this process wrote into it or read once from it.
+/// The marker covers those bytes, not another read, so a write by anyone else leaves it
+/// unverified.
 pub(crate) fn mark_written(file: &std::fs::File, bytes: &[u8]) -> io::Result<()> {
     let id = Ident {
         fsid: fsid(file)?,

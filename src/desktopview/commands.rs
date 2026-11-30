@@ -136,23 +136,56 @@ impl State {
                 .find_map(|p| apps::allow_launching(p).err().map(|e| (p.clone(), e)));
             Box::new(move |state: &mut State| {
                 if let Some((path, e)) = failed {
-                    let name = path
-                        .file_name()
-                        .unwrap_or(path.as_os_str())
-                        .to_string_lossy();
-                    let text = tr!(
-                        "desk-allow-launching-failed",
-                        name = name.as_ref(),
-                        error = e.to_string()
-                    );
-                    state.open_dialog(crate::dialog::Dialog::error(
-                        &tr!("desk-allow-launching"),
-                        text,
-                    ));
+                    state.allow_failed(&path, &e);
                 }
                 state.rescan_desktop();
             })
         });
+    }
+
+    /// The launcher box's Allow Launching on the `.desktop` file at `path`, which it showed holding
+    /// the bytes whose SHA-256 is `shown`: marked and launched from the entry those bytes hold, or
+    /// asked about again when the file holds others ([`apps::allow_shown`]).
+    pub(crate) fn allow_shown(&mut self, path: PathBuf, shown: [u8; 32]) {
+        let history = self.desktop_history();
+        let action = Action::changes("Allow Launching", State::rescan_desktop);
+        self.spawn_fs_action(action, move |gate| {
+            if !gate.change(&path) {
+                return Box::new(|_| {});
+            }
+            let allowed = apps::allow_shown(&path, &shown);
+            if matches!(allowed, Ok(apps::Allowed::Launches(_))) {
+                history.iter().for_each(SharedUndo::clear);
+            }
+            Box::new(move |state: &mut State| {
+                match allowed {
+                    Ok(apps::Allowed::Launches(app)) => state.launch_entry(&app),
+                    Ok(apps::Allowed::Changed(found)) => {
+                        let t = &state.config.theme;
+                        let (px, u) = (t.fonts.size_px, t.text);
+                        let d = Dialog::ask_launcher(path, &found, &state.text, px, u);
+                        state.open_dialog(d);
+                    }
+                    Err(e) => state.allow_failed(&path, &e),
+                }
+                state.rescan_desktop();
+            })
+        });
+    }
+
+    /// The error box for Allow Launching on `path` failing with `e`.
+    fn allow_failed(&mut self, path: &Path, e: &std::io::Error) {
+        let name = path
+            .file_name()
+            .unwrap_or(path.as_os_str())
+            .to_string_lossy();
+        let text = tr!(
+            "desk-allow-launching-failed",
+            name = name.as_ref(),
+            error = apps::allow_failed_why(e)
+        );
+        let d = crate::dialog::Dialog::error(&tr!("desk-allow-launching"), text);
+        self.open_dialog(d);
     }
 
     /// The folder icon `index` opens: a folder's or a place's, None for any other icon.
@@ -203,7 +236,8 @@ impl State {
     }
 
     /// Open `path` in `with`, else its type's default program, asking first as security.md
-    /// "Programs and scripts" says; the disk checks run off the loop.
+    /// "Launchers and scripts" says; a launcher not allowed to launch yet asks with
+    /// [`Dialog::ask_launcher`] unless `with` names a program. The disk checks run off the loop.
     pub(crate) fn open_document(
         &mut self,
         path: &Path,
@@ -227,6 +261,7 @@ impl State {
                 && !image
                 && reprisefs::program::opens_as_a_program(&path, mime.as_deref())
                 && reprisefs::program::asks_first(&path, how);
+            let launcher = (with.is_none() && program.is_none()).then(|| apps::launchable(&path));
             let with = with.or_else(|| {
                 let default =
                     reprisefs::props::default_app_entry(mime.as_deref()?, programs.as_ref()?);
@@ -235,6 +270,21 @@ impl State {
             Box::new(move |state: &mut State| {
                 if let Some(program) = program {
                     return state.run_program(&path, program, open, how);
+                }
+                match launcher {
+                    Some(apps::Launchable::Asks(found)) => {
+                        let t = &state.config.theme;
+                        let (px, u) = (t.fonts.size_px, t.text);
+                        let d = Dialog::ask_launcher(path, &found, &state.text, px, u);
+                        return state.open_dialog(d);
+                    }
+                    Some(apps::Launchable::Refused) => {
+                        let name = path.file_name().unwrap_or_default().to_string_lossy();
+                        let text = reprisefs::program::launcher_refused_text(&name);
+                        let d = Dialog::error(&reprisefs::program::ask_title(), text);
+                        return state.open_dialog(d);
+                    }
+                    Some(apps::Launchable::No) | None => {}
                 }
                 if image {
                     return state.open_dialog(Dialog::ask_mount(path));
