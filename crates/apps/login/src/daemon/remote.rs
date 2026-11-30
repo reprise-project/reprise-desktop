@@ -1104,6 +1104,7 @@ impl Daemon {
                         started: Some(now),
                         background: true,
                         interface: None,
+                        outputs: Vec::new(),
                     });
                     self.arm_disconnected(now, session_id, out);
                 }

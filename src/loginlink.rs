@@ -1,5 +1,6 @@
 //! The session's link to reprise-login over `REPRISE_LOGIN_SOCKET`: Hello with the interface,
-//! Switch User. While the daemon is away it calls every 2 s, until `MAX_REFUSALS` in a row.
+//! the outputs it runs, Switch User. While the daemon is away it calls every 2 s, until
+//! `MAX_REFUSALS` in a row.
 
 use std::io::{self, Read};
 use std::os::unix::net::UnixStream;
@@ -7,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use repriselogin::frame::{self, FrameReader, write_msg};
+use repriselogin::machine::{LoginMode, MAX_OUTPUTS, ShownOutput};
 use repriselogin::session::{SessionReply, SessionRequest};
 use smithay::reexports::calloop::generic::Generic;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
@@ -38,6 +40,8 @@ pub struct LoginLink {
     refusals: u32,
     /// The worker started the session in the background (`repriselogin::BACKGROUND_ENV`).
     background: bool,
+    /// The outputs last sent on the current stream.
+    shown: Option<Vec<ShownOutput>>,
 }
 
 impl LoginLink {
@@ -52,6 +56,7 @@ impl LoginLink {
             refused: false,
             refusals: 0,
             background: false,
+            shown: None,
         }
     }
 
@@ -219,6 +224,7 @@ fn on_linked(state: &mut State) {
         return;
     };
     link.refusal_warned = false;
+    link.shown = None;
     let Some(stream) = link.stream.as_ref() else {
         return;
     };
@@ -277,6 +283,7 @@ fn on_linked(state: &mut State) {
             crate::lockview::lock(state);
         }
         crate::lockview::redraw(state);
+        outputs_changed(state);
     }
 }
 
@@ -286,6 +293,48 @@ pub fn interface_changed(state: &mut State) {
         let interface = crate::greeter::wire_interface(state.config.interface);
         send(state, &SessionRequest::Hello { interface });
     }
+}
+
+/// The layout changed: tell the daemon what each connector runs now, for its login screen.
+pub fn outputs_changed(state: &mut State) {
+    if !connected(state) {
+        return;
+    }
+    let outputs = shown_outputs(state);
+    let link = state.login_link.as_ref();
+    if outputs.is_empty() || link.is_some_and(|l| l.shown.as_ref() == Some(&outputs)) {
+        return;
+    }
+    if send(
+        state,
+        &SessionRequest::Outputs {
+            outputs: outputs.clone(),
+        },
+    ) && let Some(link) = state.login_link.as_mut()
+    {
+        link.shown = Some(outputs);
+    }
+}
+
+/// The connectors driven now, each with its mode and its scale rounded to quarters.
+fn shown_outputs(state: &State) -> Vec<ShownOutput> {
+    let shown = |h: crate::backend::HeadState| {
+        let m = h.modes.get(h.current?)?;
+        let quarters = (h.output.current_scale().fractional_scale() * 4.0).round();
+        Some(ShownOutput {
+            name: h.output.name(),
+            mode: LoginMode {
+                width: m.width.try_into().ok()?,
+                height: m.height.try_into().ok()?,
+                refresh_mhz: u32::try_from(m.refresh_mhz).ok().filter(|&r| r > 0),
+            },
+            quarters: quarters.clamp(4.0, 16.0) as u8,
+        })
+    };
+    let heads = crate::backend::heads(state)
+        .into_iter()
+        .filter(|h| h.enabled);
+    heads.filter_map(shown).take(MAX_OUTPUTS).collect()
 }
 
 /// Notes a `Refused` among `bytes`; anything else the daemon sends is skipped.
@@ -521,6 +570,36 @@ mod tests {
         install(&mut h.state, LoginLink::from_stream(ours));
         assert!(!connected(&h.state), "the Hello found the stream closed");
         assert_eq!(h.state.login_link.as_ref().unwrap().refusals, 1);
+    }
+
+    #[test]
+    fn the_link_sends_the_driven_outputs_after_hello_and_on_each_change() {
+        use smithay::output::Scale;
+        let mut h = Harness::new();
+        let dp = h.head("DP-1", 1920, 1080);
+        let (ours, mut theirs) = UnixStream::pair().unwrap();
+        install(&mut h.state, LoginLink::from_stream(ours));
+        assert_eq!(heard(&mut theirs), hello(Interface::Classic));
+        let layout = |quarters| SessionRequest::Outputs {
+            outputs: vec![ShownOutput {
+                name: "DP-1".into(),
+                mode: LoginMode {
+                    width: 1920,
+                    height: 1080,
+                    refresh_mhz: Some(60_000),
+                },
+                quarters,
+            }],
+        };
+        assert_eq!(heard(&mut theirs), layout(4));
+        crate::outputmgmt::publish(&mut h.state);
+        dp.change_current_state(None, None, Some(Scale::Fractional(1.6)), None);
+        crate::outputmgmt::publish(&mut h.state);
+        assert_eq!(
+            heard(&mut theirs),
+            layout(6),
+            "an unchanged layout is not sent again, and 1.6 rounds to 1.5"
+        );
     }
 
     #[test]

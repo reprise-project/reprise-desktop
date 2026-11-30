@@ -32,6 +32,7 @@ fn a_tls_login_checks_the_group_then_pam_then_starts_a_background_session() {
             started: Some(run.now),
             background: true,
             interface: None,
+            outputs: Vec::new(),
         })
     );
     assert_eq!(

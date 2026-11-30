@@ -210,6 +210,18 @@ fn drawn(b: reprisekit::wallpapers::Builtin) -> PathBuf {
     PathBuf::from(reprisekit::interfaces::resolve_wallpaper(b, &glass).uri())
 }
 
+/// The scale the login screen runs `mode` at when asked for `scale`: 1 when the asked mode is
+/// `missing` or `scale` leaves the screen under `LOGIN_SCREEN_MIN`.
+pub fn login_scale(mode: &crate::output::ModeInfo, missing: bool, scale: f32) -> f32 {
+    let side = |v: i32| u32::try_from(v).unwrap_or(0);
+    let quarters = (scale * 4.0).round().clamp(4.0, 16.0) as u8;
+    if missing || !repriselogin::machine::roomy(side(mode.width), side(mode.height), quarters) {
+        1.0
+    } else {
+        scale
+    }
+}
+
 /// A greeting's output as the `[[outputs]]` table the session's own outputs take.
 fn output(o: &LoginOutput) -> crate::config::OutputConfig {
     crate::config::OutputConfig {
@@ -412,6 +424,50 @@ mod tests {
             "unlisted: scale 1"
         );
         assert_eq!(other.current_transform(), smithay::utils::Transform::Normal);
+    }
+
+    #[test]
+    fn the_login_screen_drops_to_scale_1_on_a_missing_mode_or_under_800x600() {
+        use repriselogin::machine::LoginMode;
+        let g = Greeting {
+            outputs: vec![
+                LoginOutput {
+                    mode: Some(LoginMode {
+                        width: 3840,
+                        height: 2160,
+                        refresh_mhz: None,
+                    }),
+                    quarters: 8,
+                    ..LoginOutput::named("DP-1")
+                },
+                LoginOutput {
+                    quarters: 16,
+                    ..LoginOutput::named("HDMI-A-1")
+                },
+                LoginOutput {
+                    quarters: 6,
+                    ..LoginOutput::named("eDP-1")
+                },
+            ],
+            ..greeting()
+        };
+        let mut h = Harness::with_host(config_from(&g), Host::Greeter);
+        let dp = h.head("DP-1", 1366, 768);
+        let hdmi = h.head("HDMI-A-1", 640, 480);
+        let edp = h.head("eDP-1", 2880, 1800);
+        for o in [&dp, &hdmi, &edp] {
+            h.state.set_in_layout(o, false);
+            h.state.set_in_layout(o, true);
+        }
+        h.dispatch();
+        let scale = |o: &smithay::output::Output| o.current_scale().fractional_scale();
+        assert_eq!(
+            scale(&dp),
+            1.0,
+            "3840x2160 is missing: the preferred mode at 1"
+        );
+        assert_eq!(scale(&hdmi), 1.0, "640x480 at 4 is 160x120");
+        assert_eq!(scale(&edp), 1.5, "1920x1200 is room enough");
     }
 
     #[test]

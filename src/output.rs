@@ -453,9 +453,8 @@ impl State {
         let Some(index) = pick_mode(&head.modes, want.as_ref()) else {
             return false;
         };
-        if let Some(want) = want
-            && !want_matches(&head.modes[index], &want)
-        {
+        let missing = want.is_some_and(|w| !want_matches(&head.modes[index], &w));
+        if let Some(want) = want.filter(|_| missing) {
             log::warn!(
                 "{name}: no {}x{} mode, using the preferred one",
                 want.width,
@@ -469,7 +468,10 @@ impl State {
                 self.config.transform_for_output_name(&name),
             ),
         };
-        let (scale, t) = (quarter_scale(scale), transform(t));
+        let (mut scale, t) = (quarter_scale(scale), transform(t));
+        if self.host == crate::compositor::Host::Greeter {
+            scale = crate::greeter::login_scale(&head.modes[index], missing, scale);
+        }
         output.change_current_state(
             None,
             Some(t),

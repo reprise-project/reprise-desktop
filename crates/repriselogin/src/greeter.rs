@@ -90,7 +90,8 @@ pub struct Greeting {
     pub last_user: Option<String>,
     pub keyboard: Keyboard,
     pub notice: Option<Notice>,
-    /// `MACHINE_CONFIG`'s `[[outputs]]`: what the login screen runs on each connector.
+    /// `MACHINE_CONFIG`'s `[[outputs]]`, else the console's last session's: what the login
+    /// screen runs on each connector.
     #[serde(default)]
     pub outputs: Vec<LoginOutput>,
     #[serde(default)]

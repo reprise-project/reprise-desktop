@@ -113,9 +113,9 @@ Settings > Login Manager edits this file via `pkexec reprise-login-settings` (re
 
 `autologin_user` logs in only when `reprise-login` starts with no running session. Logging out returns to the login screen. `greeter_socket = true` lets any process owned by `reprise-greeter` capture or control the login screen.
 
-You can add up to 16 `[[outputs]]` tables in `/etc/reprise/login.toml` using `name`, `mode`, `scale` (1 to 4 in steps of 0.25), `transform`, `position` (within 65536 of origin) and `primary`. Settings > Login Manager > Use My Display Settings copies your current layout.
+You can add up to 16 `[[outputs]]` tables in `/etc/reprise/login.toml` using `name`, `mode`, `scale` (1 to 4 in steps of 0.25), `transform`, `position` (within 65536 of origin) and `primary`. Settings > Login Manager > Use My Display Settings copies your current layout. Without `[[outputs]]`, the login screen starts at the mode and scale each connector ran in the last session on the console, so logging off switches no mode. Each session reports them to `reprise-login`, which keeps the console session's in `state.toml`. Any `[[outputs]]` table turns this off; connectors it does not name run their preferred mode at scale 1. A connector missing from the remembered session runs its preferred mode at scale 1, and a connector that lacks its `[[outputs]]` or remembered mode runs its preferred mode at scale 1. A scale that would leave the login screen under 800x600 on an output is remembered, and run, as scale 1; a session mode under 800x600 is not remembered.
 
-Login accounts are users with a UID between `UID_MIN` and `UID_MAX` in `/etc/login.defs` (default 1000 to 60000) and a valid shell in `/etc/shells` (not `nologin` or `false`), up to 100 listed. `reprise-login` stores the last user and interface in `/var/lib/reprise-login/state.toml`.
+Login accounts are users with a UID between `UID_MIN` and `UID_MAX` in `/etc/login.defs` (default 1000 to 60000) and a valid shell in `/etc/shells` (not `nologin` or `false`), up to 100 listed. `reprise-login` stores the last user, interface and outputs in `/var/lib/reprise-login/state.toml` (`0600`, root).
 
 ### Remote logins
 

@@ -9,6 +9,16 @@ pub const MAX_OUTPUTS: usize = 16;
 pub const MAX_POSITION: i32 = 65536;
 /// The widest and tallest mode taken, in pixels.
 pub const MAX_MODE_SIDE: u32 = 16384;
+/// The smallest screen the login screen lays out on, in logical pixels: long side, short side.
+pub const LOGIN_SCREEN_MIN: (u32, u32) = (800, 600);
+
+/// Whether a `width` x `height` mode at `quarters` / 4 leaves the login screen at least
+/// [`LOGIN_SCREEN_MIN`], either way round.
+pub fn roomy(width: u32, height: u32, quarters: u8) -> bool {
+    let logical = |side: u32| side * 4 / u32::from(quarters.max(1));
+    let (w, h) = (logical(width), logical(height));
+    w.max(h) >= LOGIN_SCREEN_MIN.0 && w.min(h) >= LOGIN_SCREEN_MIN.1
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LoginOutput {
@@ -38,6 +48,50 @@ impl LoginOutput {
 
     pub fn scale(&self) -> f32 {
         f32::from(self.quarters) / 4.0
+    }
+}
+
+/// What a session runs on one connector. The login screen starts at the console's last one when
+/// `[[outputs]]` names no output.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShownOutput {
+    pub name: String,
+    pub mode: LoginMode,
+    /// The scale in quarters, as [`LoginOutput`]'s.
+    pub quarters: u8,
+}
+
+impl ShownOutput {
+    /// Whether the login screen takes `outputs`: at most [`MAX_OUTPUTS`] connectors, each named
+    /// once, with a mode and scale an `[[outputs]]` table could hold, the mode [`roomy`] at
+    /// scale 1.
+    pub fn layout_ok(outputs: &[ShownOutput]) -> bool {
+        outputs.len() <= MAX_OUTPUTS
+            && outputs.iter().enumerate().all(|(i, o)| {
+                connector(&o.name)
+                    && o.mode.fits()
+                    && (4..=16).contains(&o.quarters)
+                    && roomy(o.mode.width, o.mode.height, 4)
+                    && !outputs[..i].iter().any(|p| p.name == o.name)
+            })
+    }
+
+    /// Lowers to scale 1 each output whose scale leaves the login screen short of [`roomy`].
+    pub fn floor(outputs: &mut [ShownOutput]) {
+        for o in outputs {
+            if !roomy(o.mode.width, o.mode.height, o.quarters) {
+                o.quarters = 4;
+            }
+        }
+    }
+
+    /// As an `[[outputs]]` table: placed automatically, untransformed, not primary.
+    pub fn login(&self) -> LoginOutput {
+        LoginOutput {
+            mode: Some(self.mode),
+            quarters: self.quarters,
+            ..LoginOutput::named(&self.name)
+        }
     }
 }
 
@@ -80,6 +134,16 @@ impl LoginMode {
             height,
             refresh_mhz,
         })
+    }
+
+    /// Sides of 1 to [`MAX_MODE_SIDE`] and a refresh of at most 1000 Hz, as `parse` takes.
+    fn fits(&self) -> bool {
+        let side = 1..=MAX_MODE_SIDE;
+        side.contains(&self.width)
+            && side.contains(&self.height)
+            && self
+                .refresh_mhz
+                .is_none_or(|r| (1..=1_000_000).contains(&r))
     }
 }
 
@@ -470,5 +534,88 @@ mod tests {
         }
         assert_eq!(Transform::from_wl(5), Transform::Flipped90);
         assert_eq!(Transform::from_wl(99), Transform::Normal);
+    }
+
+    fn shown(name: &str, (width, height): (u32, u32), quarters: u8) -> ShownOutput {
+        ShownOutput {
+            name: name.into(),
+            mode: LoginMode {
+                width,
+                height,
+                refresh_mhz: Some(60_000),
+            },
+            quarters,
+        }
+    }
+
+    const FHD: (u32, u32) = (1920, 1080);
+
+    #[test]
+    fn a_shown_layout_takes_what_an_outputs_table_could_hold() {
+        assert!(ShownOutput::layout_ok(&[
+            shown("DP-1", FHD, 4),
+            shown("eDP-1", (2880, 1800), 8)
+        ]));
+        assert!(ShownOutput::layout_ok(&[]));
+        for bad in [
+            vec![shown("DP 1", FHD, 4)],
+            vec![shown("", FHD, 4)],
+            vec![shown("DP-1", (0, 1080), 4)],
+            vec![shown("DP-1", (MAX_MODE_SIDE + 1, 1080), 4)],
+            vec![shown("DP-1", FHD, 3)],
+            vec![shown("DP-1", FHD, 17)],
+            vec![shown("DP-1", FHD, 4), shown("DP-1", (1280, 1024), 4)],
+            (0..=MAX_OUTPUTS)
+                .map(|i| shown(&format!("DP-{i}"), FHD, 4))
+                .collect(),
+        ] {
+            assert!(!ShownOutput::layout_ok(&bad), "{bad:?} is refused");
+        }
+        let mut fast = shown("DP-1", FHD, 4);
+        fast.mode.refresh_mhz = Some(1_000_001);
+        assert!(
+            !ShownOutput::layout_ok(&[fast]),
+            "a refresh past 1000 Hz is refused"
+        );
+    }
+
+    #[test]
+    fn a_shown_mode_under_800x600_is_refused_and_a_scale_under_it_drops_to_1() {
+        assert!(!ShownOutput::layout_ok(&[shown("HDMI-A-1", (640, 480), 4)]));
+        assert!(
+            !ShownOutput::layout_ok(&[shown("DP-1", FHD, 4), shown("DP-2", (640, 480), 4)]),
+            "one mode under the floor refuses the layout"
+        );
+        assert!(ShownOutput::layout_ok(&[shown("DP-1", (800, 600), 4)]));
+        let mut layout = vec![
+            shown("DP-1", FHD, 8),
+            shown("DP-2", (1366, 768), 6),
+            shown("DP-3", (1080, 1920), 5),
+            shown("DP-4", (3840, 2160), 12),
+        ];
+        assert!(ShownOutput::layout_ok(&layout));
+        ShownOutput::floor(&mut layout);
+        let quarters: Vec<u8> = layout.iter().map(|o| o.quarters).collect();
+        assert_eq!(
+            quarters,
+            [4, 4, 5, 12],
+            "960x540 and 910x512 drop to 1; portrait 864x1536 and 1280x720 stay"
+        );
+    }
+
+    #[test]
+    fn a_shown_output_is_an_automatic_untransformed_outputs_table() {
+        assert_eq!(
+            shown("eDP-1", (2880, 1800), 6).login(),
+            LoginOutput {
+                mode: Some(LoginMode {
+                    width: 2880,
+                    height: 1800,
+                    refresh_mhz: Some(60_000),
+                }),
+                quarters: 6,
+                ..LoginOutput::named("eDP-1")
+            }
+        );
     }
 }

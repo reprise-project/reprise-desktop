@@ -10,7 +10,9 @@ mod outputs;
 #[cfg(feature = "picture")]
 mod picture;
 
-pub use outputs::{LoginMode, LoginOutput, MAX_OUTPUTS, Transform};
+pub use outputs::{
+    LOGIN_SCREEN_MIN, LoginMode, LoginOutput, MAX_OUTPUTS, ShownOutput, Transform, roomy,
+};
 #[cfg(feature = "picture")]
 pub use picture::decode_picture;
 

@@ -3,6 +3,7 @@ pub mod accountwatch;
 pub mod atomic;
 pub mod backgrounds;
 pub mod config;
+pub mod connectors;
 pub mod daemon;
 pub mod frontipc;
 pub mod greeterruns;

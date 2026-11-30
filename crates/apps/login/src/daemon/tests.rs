@@ -173,6 +173,7 @@ fn resumed(vt: u16, user: &str) -> Vec<Effect> {
         Effect::Remember(Remembered {
             last_user: Some(user.into()),
             last_interface: None,
+            last_outputs: Vec::new(),
         }),
     ]
 }
@@ -446,6 +447,7 @@ fn hello_greets_with_the_configured_interface_else_the_last_one() {
     let remembered = Remembered {
         last_user: None,
         last_interface: Some(Interface::Blue),
+        last_outputs: Vec::new(),
     };
     let mut run = Run::up(LoginConfig::default(), remembered.clone());
     assert_eq!(run.greeting().interface, Interface::Blue);
@@ -466,6 +468,7 @@ fn the_greeting_marks_users_with_a_session_logged_on() {
     let remembered = Remembered {
         last_user: Some("bert".into()),
         last_interface: None,
+        last_outputs: Vec::new(),
     };
     let mut run = Run::anna_switched(remembered);
     assert_eq!(
@@ -588,6 +591,7 @@ fn a_login_for_a_new_user_starts_a_session_on_the_lowest_free_vt() {
             Effect::Remember(Remembered {
                 last_user: Some("anna".into()),
                 last_interface: None,
+                last_outputs: Vec::new(),
             }),
         ]
     );
@@ -689,6 +693,7 @@ fn the_table_keeps_the_name_pam_resolved() {
             Effect::Remember(Remembered {
                 last_user: Some("anna".into()),
                 last_interface: None,
+                last_outputs: Vec::new(),
             }),
         ]
     );
@@ -717,6 +722,7 @@ fn a_resume_remembers_its_user_as_the_last_one() {
     let bert = Remembered {
         last_user: Some("bert".into()),
         last_interface: None,
+        last_outputs: Vec::new(),
     };
     let mut run = Run::anna_switched(bert);
     run.greeter(create("anna"));
@@ -726,6 +732,7 @@ fn a_resume_remembers_its_user_as_the_last_one() {
     let anna = Remembered {
         last_user: Some("anna".into()),
         last_interface: None,
+        last_outputs: Vec::new(),
     };
     assert!(
         effects.contains(&Effect::Remember(anna)),
@@ -1228,6 +1235,7 @@ fn hello_from_a_session_remembers_its_interface() {
         vec![Effect::Remember(Remembered {
             last_user: None,
             last_interface: Some(Interface::Glass),
+            last_outputs: Vec::new(),
         })]
     );
     assert_eq!(run.session("c1", hello), vec![], "nothing changed");
@@ -1548,6 +1556,7 @@ fn a_start_finishing_after_its_greeter_died_tells_the_next_greeter_nothing() {
         vec![Effect::Remember(Remembered {
             last_user: Some("bert".into()),
             last_interface: None,
+            last_outputs: Vec::new(),
         })],
         "greeter 3 asked for no session"
     );
@@ -1940,6 +1949,7 @@ fn autologin_never_unlocks_a_session_its_user_already_has() {
         started: None,
         background: false,
         interface: None,
+        outputs: Vec::new(),
     });
     let effects = run.worker(1, started("c2", 1000));
     assert!(

@@ -34,6 +34,7 @@ use repriselogin::frame::{self, FrameError};
 use repriselogin::front::{FRONT_SOCKET, FRONT_USER};
 use repriselogin::greeter::{ErrorKind, GreeterReply, GreeterRequest, UserEntry};
 use repriselogin::machine::MACHINE_CONFIG;
+use repriselogin::session::SessionRequest;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::mpsc;
 use tokio::task::{AbortHandle, JoinHandle};
@@ -266,6 +267,7 @@ async fn run() -> Result<(), String> {
             let l = seat.clone();
             Box::pin(async move { l.seat_active().await })
         }),
+        modes: reprise_login::connectors::sysfs_modes,
         input,
     };
     ipc::serve(greeter_l, session_l, server).map_err(|e| format!("the sockets: {e}"))?;
@@ -549,10 +551,10 @@ impl WorldCache {
     }
 }
 
-/// Whether handling `input` reads the world fresh: a start, power request, hand-over or disconnect
-/// end reads `active_vt`, which a cached world could hold for another VT, and a `Started` checks
-/// logind's sessions, which a cached world lacks the new one of. A removal of a session the daemon
-/// does not act on reads nothing.
+/// Whether handling `input` reads the world fresh: a start, power request, hand-over, disconnect
+/// end or session's outputs reads `active_vt`, which a cached world could hold for another VT,
+/// and a `Started` checks logind's sessions, which a cached world lacks the new one of. A removal
+/// of a session the daemon does not act on reads nothing.
 fn reads_world(input: &Input, daemon: &Daemon) -> bool {
     if let Input::SessionRemoved { id, .. } = input {
         return daemon.acts_on_removal(id);
@@ -568,6 +570,10 @@ fn reads_world(input: &Input, daemon: &Daemon) -> bool {
         ) | Input::TerminateFailed { .. }
             | Input::Forwarded { .. }
             | Input::Timer(Timer::Disconnected { .. })
+            | Input::Session {
+                request: SessionRequest::Outputs { .. },
+                ..
+            }
     )
 }
 
@@ -1610,6 +1616,7 @@ mod tests {
                     saver.remember(Remembered {
                         last_user: None,
                         last_interface: Some(interface),
+                        last_outputs: Vec::new(),
                     });
                 }
                 assert!(!path.exists(), "nothing is written at once");
@@ -1901,6 +1908,11 @@ mod tests {
                 id: id.clone(),
                 seat_active: None,
             },
+            Input::Session {
+                id: id.clone(),
+                request: SessionRequest::Outputs { outputs: vec![] },
+                seat_active: None,
+            },
         ];
         for input in &fresh {
             assert!(reads_world(input, &daemon), "{input:?} reads the world");
@@ -1912,6 +1924,11 @@ mod tests {
                 count: 1,
             },
             Input::FrontLinked,
+            Input::Session {
+                id: id.clone(),
+                request: SessionRequest::SwitchUser,
+                seat_active: None,
+            },
         ];
         for input in &cached {
             assert!(

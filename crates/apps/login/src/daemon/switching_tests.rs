@@ -1,6 +1,6 @@
 use repriselogin::Interface;
 use repriselogin::front::FrontEvent;
-use repriselogin::machine::{MachineConfig, MachineRemote};
+use repriselogin::machine::{LoginMode, LoginOutput, MachineConfig, MachineRemote, ShownOutput};
 use repriselogin::session::SessionRequest;
 
 use super::remote_tests::{
@@ -32,6 +32,7 @@ fn remember(interface: Interface) -> Vec<Effect> {
     vec![Effect::Remember(Remembered {
         last_user: None,
         last_interface: Some(interface),
+        last_outputs: Vec::new(),
     })]
 }
 
@@ -110,6 +111,117 @@ fn the_session_brought_to_the_console_has_its_interface_remembered() {
         [],
         "Blue is remembered already"
     );
+}
+
+fn layout(width: u32, quarters: u8) -> Vec<ShownOutput> {
+    vec![ShownOutput {
+        name: "Virtual-1".into(),
+        mode: LoginMode {
+            width,
+            height: 1080,
+            refresh_mhz: Some(60_000),
+        },
+        quarters,
+    }]
+}
+
+fn shown(run: &mut Run, id: &str, outputs: Vec<ShownOutput>, seat_active: &str) -> Vec<Effect> {
+    run.on(Input::Session {
+        id: id.into(),
+        request: SessionRequest::Outputs { outputs },
+        seat_active: Some(seat_active.into()),
+    })
+}
+
+fn remember_outputs(outputs: Vec<ShownOutput>) -> Vec<Effect> {
+    vec![Effect::Remember(Remembered {
+        last_outputs: outputs,
+        ..Remembered::default()
+    })]
+}
+
+#[test]
+fn only_the_outputs_of_the_session_on_the_seat_are_remembered() {
+    let mut run = anna_and_bert();
+    run.world.active_vt = 7;
+    assert_eq!(
+        shown(&mut run, "c1", layout(1920, 4), "c1"),
+        remember_outputs(layout(1920, 4))
+    );
+    assert_eq!(
+        shown(&mut run, "c1", layout(1920, 4), "c1"),
+        [],
+        "unchanged"
+    );
+    assert_eq!(shown(&mut run, "c3", layout(1280, 4), "c1"), []);
+    assert_eq!(run.d.remembered.last_outputs, layout(1920, 4));
+    assert_eq!(
+        run.on(Input::ConsoleOnVt(8)),
+        remember_outputs(layout(1280, 4)),
+        "bert's outputs once the console shows his session"
+    );
+}
+
+#[test]
+fn a_scale_leaving_the_login_screen_under_800x600_is_remembered_as_scale_1() {
+    let mut run = anna_and_bert();
+    run.world.active_vt = 7;
+    assert_eq!(
+        shown(&mut run, "c1", layout(1920, 8), "c1"),
+        remember_outputs(layout(1920, 4)),
+        "1920x1080 at 200% is 960x540"
+    );
+}
+
+#[test]
+fn outputs_handled_after_the_console_left_the_session_are_not_remembered() {
+    let mut run = anna_and_bert();
+    run.world.active_vt = 8;
+    assert_eq!(
+        shown(&mut run, "c1", layout(1920, 4), "c1"),
+        [],
+        "tagged seat0's when queued, but the console shows VT 8 now"
+    );
+    assert_eq!(run.d.remembered.last_outputs, []);
+}
+
+#[test]
+fn outputs_the_login_screen_cannot_take_are_skipped() {
+    let mut run = anna_and_bert();
+    run.world.active_vt = 7;
+    assert_eq!(shown(&mut run, "c1", layout(1920, 2), "c1"), []);
+    assert_eq!(shown(&mut run, "c1", layout(500, 4), "c1"), [], "500x1080");
+    assert_eq!(run.d.remembered.last_outputs, []);
+    assert_eq!(
+        run.on(Input::ConsoleOnVt(7)),
+        [],
+        "nothing kept to remember"
+    );
+}
+
+#[test]
+fn the_login_screen_after_a_log_off_runs_the_sessions_outputs() {
+    let mut run = Run::booted();
+    run.log_in(2, "anna", 1000, "c2", 7);
+    run.exited(1);
+    run.world.active_vt = 7;
+    shown(&mut run, "c2", layout(1920, 4), "c2");
+    run.now += EARLY_END * 2;
+    assert_eq!(run.removed("c2", None), greeter_spawn(3));
+    let want: Vec<_> = layout(1920, 4).iter().map(ShownOutput::login).collect();
+    assert_eq!(run.greeting().outputs, want);
+}
+
+#[test]
+fn login_toml_outputs_win_over_the_remembered_ones() {
+    let mut run = Run::machine(MachineConfig {
+        outputs: vec![LoginOutput::named("DP-1")],
+        ..MachineConfig::default()
+    });
+    run.d.remembered.last_outputs = layout(1920, 4);
+    run.recover(vec![]);
+    run.start();
+    assert_eq!(run.greeting().outputs, [LoginOutput::named("DP-1")]);
 }
 
 #[test]
