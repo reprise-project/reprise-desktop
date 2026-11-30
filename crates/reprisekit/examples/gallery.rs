@@ -36,6 +36,8 @@ mod gallery_netconnect;
 mod gallery_notes;
 #[path = "gallery_p3/mod.rs"]
 mod gallery_p3;
+#[path = "gallery_pagecolumn/mod.rs"]
+mod gallery_pagecolumn;
 #[path = "gallery_paint/mod.rs"]
 mod gallery_paint;
 #[path = "gallery_parts/mod.rs"]
@@ -353,6 +355,10 @@ fn write_scale(n: i32) {
     write_preview(
         || gallery_miniview::render(n.max(1)),
         &format!("reprisekit-gallery-mini-view@{}.png", n.max(1)),
+    );
+    write_preview(
+        || gallery_pagecolumn::render(n.max(1)),
+        &format!("reprisekit-gallery-page-column@{}.png", n.max(1)),
     );
     write_preview(
         || gallery_widgets::render(n.max(1)),

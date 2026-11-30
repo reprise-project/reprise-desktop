@@ -444,7 +444,8 @@ pub fn draw(c: &mut Canvas, p: &Paint, v: &ImageView, src: Source, lay: &Layout,
     draw_bars(c, p, v, lay);
 }
 
-fn draw_bars(c: &mut Canvas, p: &Paint, v: &ImageView, lay: &Layout) {
+/// The view's scrollbars and the corner between them, for a host that draws its own content.
+pub fn draw_bars(c: &mut Canvas, p: &Paint, v: &ImageView, lay: &Layout) {
     let b = lay.device_view();
     if let Some(sb) = lay.vscroll {
         let lit = axis_lit(v.bars.lit(), Axis::Vertical);
