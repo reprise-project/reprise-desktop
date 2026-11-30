@@ -486,6 +486,7 @@ mod tests {
             },
             uuid: "u-1".into(),
             network: "Home".into(),
+            identity: String::new(),
             asked: crate::need::Asked::One(crate::need::Secret::Psk),
             again: false,
             wps: false,

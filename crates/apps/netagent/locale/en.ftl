@@ -5,18 +5,19 @@ netagent-title = Network Passwords
 
 ## Wi-Fi box
 netagent-wifi-title = Connect to { $network }
-netagent-wifi-intro = The network "{ $network }" needs a network key (also called a WPA key or passphrase).
-netagent-wep-intro = The network "{ $network }" needs a WEP key.
-netagent-eap-intro = "{ $network }" needs your password to log on.
-netagent-key-password-intro = "{ $network }" needs the password of your private key to log on.
-netagent-dsl-intro = The PPPoE connection "{ $network }" needs your password.
-netagent-mobile-intro = The mobile broadband connection "{ $network }" needs your password.
-netagent-pin-intro = The SIM card for "{ $network }" is locked. Type its PIN to unlock it.
+netagent-wifi-intro = The network '{ $network }' needs a network key (also called a WPA key or passphrase).
+netagent-wep-intro = The network '{ $network }' needs a WEP key.
+netagent-eap-intro = '{ $network }' needs your password to log on.
+netagent-eap-intro-as = '{ $network }' needs the password for '{ $identity }' to log on.
+netagent-key-password-intro = '{ $network }' needs the password of your private key to log on.
+netagent-dsl-intro = The PPPoE connection '{ $network }' needs your password.
+netagent-mobile-intro = The mobile broadband connection '{ $network }' needs your password.
+netagent-pin-intro = The SIM card for '{ $network }' is locked. Type its PIN to unlock it.
 # $secret is "password" for a password, "pin" for a SIM card's PIN, else "key".
 netagent-wifi-again = { $secret ->
-    [password] The password for "{ $network }" was not accepted. Type it again.
-    [pin] The PIN for "{ $network }" was not accepted. Type it again.
-   *[key] The key for "{ $network }" was not accepted. Type it again.
+    [password] The password for '{ $network }' was not accepted. Type it again.
+    [pin] The PIN for '{ $network }' was not accepted. Type it again.
+   *[key] The key for '{ $network }' was not accepted. Type it again.
 }
 netagent-wps = You can also press the WPS button on the router.
 netagent-key = Network &key:
@@ -55,14 +56,14 @@ netagent-connect = &Connect
 # $what is "private" when only the private key is asked, "preshared" when only one peer's
 # preshared key is, else "keys"; the same in netagent-wg-again.
 netagent-wg-intro = { $what ->
-    [private] The WireGuard connection "{ $network }" needs its private key.
-    [preshared] The WireGuard connection "{ $network }" needs the preshared key below.
-   *[keys] The WireGuard connection "{ $network }" needs the keys below.
+    [private] The WireGuard connection '{ $network }' needs its private key.
+    [preshared] The WireGuard connection '{ $network }' needs the preshared key below.
+   *[keys] The WireGuard connection '{ $network }' needs the keys below.
 }
 netagent-wg-again = { $what ->
-    [private] The private key for the WireGuard connection "{ $network }" was not accepted. Type it again.
-    [preshared] The preshared key for the WireGuard connection "{ $network }" was not accepted. Type it again.
-   *[keys] The keys for the WireGuard connection "{ $network }" were not accepted. Type them again.
+    [private] The private key for the WireGuard connection '{ $network }' was not accepted. Type it again.
+    [preshared] The preshared key for the WireGuard connection '{ $network }' was not accepted. Type it again.
+   *[keys] The keys for the WireGuard connection '{ $network }' were not accepted. Type them again.
 }
 netagent-wg-private = &Private key:
 # $peer is the start of the peer's public key.
@@ -71,8 +72,8 @@ netagent-wg-rule = A WireGuard key is 44 characters of base64 ending in "=".
 
 ## VPN box
 netagent-vpn-title = Connect to { $network }
-netagent-vpn-intro = Type the password for the VPN connection "{ $network }".
-netagent-vpn-again = The password for the VPN connection "{ $network }" was not accepted. Type it again.
+netagent-vpn-intro = Type the password for the VPN connection '{ $network }'.
+netagent-vpn-again = The password for the VPN connection '{ $network }' was not accepted. Type it again.
 
 ## Balloons
 # $secret is "pin" after a box asking a SIM card's PIN, else "password".

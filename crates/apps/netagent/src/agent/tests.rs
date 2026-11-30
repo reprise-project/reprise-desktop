@@ -57,6 +57,54 @@ fn a_refusal_backs_off_from_a_second_up_to_a_minute() {
     assert_eq!(pauses, [1, 2, 4, 8, 16, 32, 60, 60]);
 }
 
+fn profile_named(id: &str, ssid: Option<&[u8]>) -> dict::Settings {
+    let text = |v: &str| dict::Value::Str(v.to_owned());
+    let mut s = dict::Settings::default();
+    s.0.insert(
+        "connection".into(),
+        HashMap::from([("id".into(), text(id)), ("uuid".into(), text("u-1"))]),
+    );
+    if let Some(ssid) = ssid {
+        let ssid = dict::Value::Bytes(zeroize::Zeroizing::new(ssid.to_vec()));
+        s.0.insert(
+            "802-11-wireless".into(),
+            HashMap::from([("ssid".into(), ssid)]),
+        );
+    }
+    s
+}
+
+#[test]
+fn a_wifi_box_names_the_ssid_and_a_profile_name_that_differs() {
+    assert_eq!(network_name(&profile_named("Home", Some(b"Home"))), "Home");
+    assert_eq!(
+        network_name(&profile_named("i21-ask", Some(b"i21ap"))),
+        "i21ap (i21-ask)"
+    );
+    assert_eq!(
+        network_name(&profile_named("Office VPN", None)),
+        "Office VPN"
+    );
+    assert_eq!(network_name(&profile_named("", None)), "u-1");
+}
+
+#[test]
+fn a_network_name_is_one_short_line_of_plain_text() {
+    let ssid = b"Cafe\nType your account password:";
+    assert_eq!(
+        network_name(&profile_named("Cafe", Some(ssid))),
+        "Cafe Type your account password: (Cafe)"
+    );
+    assert_eq!(
+        network_name(&profile_named("Ho\u{200b}me", Some(b"Home"))),
+        "Home",
+        "a character text never draws is dropped"
+    );
+    let long = network_name(&profile_named(&"x".repeat(64 * 1024), None));
+    assert_eq!(long.chars().count(), NAME_MAX);
+    assert!(long.ends_with("..."), "a cut name ends in an ellipsis");
+}
+
 /// Each registration NetworkManager saw: the identifier, the capabilities and when.
 type Registration = (String, u32, Instant);
 
@@ -1359,6 +1407,7 @@ fn a_failed_read_of_active_connections_tags_nothing_and_is_tried_again() {
         },
         uuid: "u-1".into(),
         network: "Home".into(),
+        identity: String::new(),
         asked: Asked::One(Secret::Psk),
         again: false,
         wps: false,

@@ -36,27 +36,6 @@ const TITLE_MAX: usize = 100;
 const LABEL_MAX: usize = 60;
 const DESCRIPTION_MAX: usize = 1000;
 
-/// `s` as plain text of at most `max` characters, the last kept "..." when cut, its control
-/// characters spaces except a newline where `lines` keeps them.
-fn shown(s: &str, max: usize, lines: bool) -> String {
-    let plain: String = s
-        .chars()
-        .map(|c| match c {
-            '\n' if lines => '\n',
-            c if c.is_control() => ' ',
-            c => c,
-        })
-        .collect();
-    let plain = plain.trim();
-    match plain.char_indices().nth(max) {
-        None => plain.to_owned(),
-        Some(_) => {
-            let kept: String = plain.chars().take(max - 3).collect();
-            format!("{}...", kept.trim_end())
-        }
-    }
-}
-
 /// A secret the box asks for, as the dialog describes it.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Row {
@@ -137,9 +116,9 @@ pub fn read(out: &[u8]) -> Result<Answer, Bad> {
         v => return Err(Bad::Version(v)),
     }
     let title = text(&k, UI, "Title")?.unwrap_or_default();
-    answer.asked.title = shown(&title, TITLE_MAX, false);
+    answer.asked.title = crate::shown(&title, TITLE_MAX, false);
     let description = text(&k, UI, "Description")?.unwrap_or_default();
-    answer.asked.description = shown(&description, DESCRIPTION_MAX, true);
+    answer.asked.description = crate::shown(&description, DESCRIPTION_MAX, true);
     for group in k.groups().filter(|g| *g != UI) {
         if group.is_empty() || group.len() > KEY_MAX {
             return Err(Bad::Key(group.to_owned()));
@@ -151,7 +130,7 @@ pub fn read(out: &[u8]) -> Result<Answer, Bad> {
             }
             answer.asked.rows.push(Row {
                 key: group.to_owned(),
-                label: shown(
+                label: crate::shown(
                     &text(&k, group, "Label")?.unwrap_or_else(|| group.to_owned()),
                     LABEL_MAX,
                     false,
@@ -314,7 +293,7 @@ mod tests {
         assert!(a.description.ends_with("x..."));
         assert_eq!(a.rows[0].label.chars().count(), LABEL_MAX);
         assert_eq!(
-            shown(&"é".repeat(TITLE_MAX), TITLE_MAX, false),
+            crate::shown(&"é".repeat(TITLE_MAX), TITLE_MAX, false),
             "é".repeat(TITLE_MAX)
         );
     }

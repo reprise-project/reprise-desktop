@@ -30,11 +30,10 @@ impl Agent {
             return Err(Error::InvalidConnection("the profile has no uuid".into()));
         }
         let id = settings.text("connection", "id").to_owned();
-        let network = if id.is_empty() {
-            uuid.clone()
-        } else {
-            id.clone()
-        };
+        let (profile, network) = (
+            super::profile_id(&settings).to_owned(),
+            super::network_name(&settings),
+        );
         let service = settings.text(SETTING, "service-type").to_owned();
         let none = HashMap::new();
         let data = settings.map(SETTING, "data").unwrap_or(&none);
@@ -196,7 +195,7 @@ impl Agent {
             note();
             let ids = (
                 uuid.as_str(),
-                network.as_str(),
+                profile.as_str(),
                 service.as_str(),
                 key.path.as_str(),
             );
@@ -254,6 +253,7 @@ impl Agent {
             expected,
             uuid: uuid.clone(),
             network: network.clone(),
+            identity: String::new(),
             asked: asked.clone(),
             again: renew,
             wps: false,
@@ -279,7 +279,7 @@ impl Agent {
         let typed = VpnSecrets(keys.into_iter().zip(values).collect());
         let ids = (
             uuid.as_str(),
-            network.as_str(),
+            profile.as_str(),
             service.as_str(),
             path.as_str(),
         );
@@ -295,7 +295,7 @@ impl Agent {
         &self,
         hdr: &Header<'_>,
         watch: &Watch,
-        (uuid, network, service, path): (&str, &str, &str, &str),
+        (uuid, id, service, path): (&str, &str, &str, &str),
         kept: &[String],
         typed: &VpnSecrets,
         asked: need::Asked,
@@ -310,7 +310,7 @@ impl Agent {
         }
         let typed = Typed {
             uuid,
-            network,
+            id,
             service,
             path,
             slots: (typed.0.iter())

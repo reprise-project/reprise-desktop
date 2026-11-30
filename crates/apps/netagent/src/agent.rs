@@ -909,6 +909,43 @@ fn reply(
     }
 }
 
+/// The most characters of a profile's name or an account a box shows: a name may come from an
+/// access point or a shared profile, and is never the box's text.
+const NAME_MAX: usize = 64;
+/// The most characters of an SSID a box shows, as one is at most 32 bytes.
+const SSID_MAX: usize = 32;
+
+/// `connection.id` of profile `s`, which labels its keyring items, else its uuid.
+pub(crate) fn profile_id(s: &dict::Settings) -> &str {
+    match s.text("connection", "id") {
+        "" => s.text("connection", "uuid"),
+        id => id,
+    }
+}
+
+/// How a box or balloon names profile `s`: a Wi-Fi network as the network program does
+/// ([`rules::network_name`]), else by [`profile_id`]; each name one line of plain text.
+pub(crate) fn network_name(s: &dict::Settings) -> String {
+    let id = crate::shown(profile_id(s), NAME_MAX, false);
+    match s.bytes("802-11-wireless", "ssid") {
+        [] => id,
+        ssid => {
+            let ssid = crate::shown(&String::from_utf8_lossy(ssid), SSID_MAX, false);
+            rules::network_name(&ssid, &id)
+        }
+    }
+}
+
+/// The account `asked` logs on as in profile `s`: 802.1X's identity, LEAP's username, else empty.
+fn identity(s: &dict::Settings, asked: &need::Asked) -> String {
+    let name = match asked {
+        need::Asked::One(need::Secret::Password) => s.text("802-1x", "identity"),
+        need::Asked::One(need::Secret::Leap) => s.text(need::WIRELESS_SECURITY, "leap-username"),
+        _ => "",
+    };
+    crate::shown(name, NAME_MAX, false)
+}
+
 /// The reply at [`DEADLINE`], with the balloon saying the box for `network`'s `what` ("pin" or
 /// "password") closed.
 fn late(network: String, icon: &'static str, what: &'static str) -> Error {
@@ -944,11 +981,8 @@ impl Agent {
         let asked =
             need::asked(&settings, &key.setting, flags, hints).ok_or(Refusal::NothingAsked)?;
         let uuid = settings.text("connection", "uuid").to_owned();
-        let network = match settings.text("connection", "id") {
-            "" => &uuid,
-            id => id,
-        }
-        .to_owned();
+        let (profile, network) = (profile_id(&settings).to_owned(), network_name(&settings));
+        let identity = identity(&settings, &asked);
         let names = asked.keys();
         let slots: Vec<Slot> = (names.iter())
             .map(|n| Slot::of(&settings, &key.setting, n))
@@ -1114,6 +1148,7 @@ impl Agent {
             expected,
             uuid: uuid.clone(),
             network: network.clone(),
+            identity,
             asked: boxed.clone(),
             again: refused || repeated,
             wps: flags & rules::WPS_PBC_ACTIVE != 0,
@@ -1165,7 +1200,7 @@ impl Agent {
             let slots = missing.iter().map(|&i| slots[i].clone()).collect();
             let typed = Typed {
                 uuid: &uuid,
-                network: &network,
+                id: &profile,
                 service: "",
                 path: &path,
                 asked: boxed,
@@ -1239,7 +1274,7 @@ impl Agent {
         let (conn, system) = (self.session.clone(), self.system.clone());
         let (expected, turns) = (self.expected.clone(), self.turns.clone());
         let (flips, answered) = (self.flips.clone(), self.answered.clone());
-        let (uuid, network) = (uuid.to_owned(), typed.network.to_owned());
+        let (uuid, id) = (uuid.to_owned(), typed.id.to_owned());
         let service = typed.service.to_owned();
         let (path, asked, slots) = (typed.path.to_owned(), typed.asked, typed.slots);
         let task = async move {
@@ -1275,7 +1310,7 @@ impl Agent {
                         let end = futures_lite::future::or(deadline, lost);
                         futures_lite::future::or(watch.ended(), end).await;
                     });
-                    let ids = (uuid.as_str(), network.as_str(), service.as_str());
+                    let ids = (uuid.as_str(), id.as_str(), service.as_str());
                     let stop = prompts.then_some(stop);
                     match keyring::store(&conn, ids, slot, &value, stop).await {
                         Ok(()) => {
@@ -1399,11 +1434,11 @@ async fn drop_pin(
     }
 }
 
-/// The keys a box asked for: the profile's uuid, `connection.id`, VPN plugin (empty for other
+/// The keys a box asked for: the profile's uuid, [`profile_id`], VPN plugin (empty for other
 /// settings) and settings path, what was asked, and each key's slot in its order.
 struct Typed<'a> {
     uuid: &'a str,
-    network: &'a str,
+    id: &'a str,
     service: &'a str,
     path: &'a str,
     asked: need::Asked,
