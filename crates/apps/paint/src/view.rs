@@ -428,12 +428,12 @@ impl Paint {
             pad: statusbar::TEXT_PAD,
             icon: None,
         };
+        let hint = match self.encoding {
+            Some(_) => tr!("status-saving"),
+            None => tool_hint(self.tool),
+        };
         let bar = StatusBar {
-            panels: vec![
-                panel(tool_hint(self.tool), 0),
-                panel(pos, 96),
-                panel(size, 96),
-            ],
+            panels: vec![panel(hint, 0), panel(pos, 96), panel(size, 96)],
             grip: !ctx.maximized,
         };
         Some((bar, r))

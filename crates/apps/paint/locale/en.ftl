@@ -94,6 +94,7 @@ option-zoom = { $n }x
 ## The status bar
 status-position = { $x },{ $y }
 status-size = { $w }x{ $h }
+status-saving = Saving the picture...
 
 ## Attributes
 title-attributes = Attributes
