@@ -48,7 +48,7 @@ After snapping, snap assist offers live thumbnails of other windows for empty zo
 
 ## Desktop
 
-The desktop shows Documents, Computer, Home, Recycle Bin and `~/Desktop` (`desktop_extensions`), sharing a `Ctrl+Z` undo history with Explorer. The New menu lists templates from `XDG_TEMPLATES_DIR` (`~/Templates`), and the context menu includes Open in Terminal (`terminal`). Enable clock, calendar and system meter widgets from the desktop menu or Settings > Background (`desktop_widgets`).
+The desktop shows Documents, Computer, Home, Recycle Bin and `~/Desktop` (known extensions follow `[folders] hide_extensions`, shown by default), sharing a `Ctrl+Z` undo history with Explorer. The New menu lists templates from `XDG_TEMPLATES_DIR` (`~/Templates`), and the context menu includes Open in Terminal (`terminal`). Enable clock, calendar and system meter widgets from the desktop menu or Settings > Background (`desktop_widgets`).
 
 `.desktop` files on the desktop require Allow Launching before running. Opening one that isn't allowed yet, on the desktop or in Explorer, or picking Allow Launching on its menu, asks whether to Allow Launching (and launch it) or open it as text. Executable files prompt each time they are opened (`confirm_scripts`, `script_open`).
 

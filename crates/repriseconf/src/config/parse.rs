@@ -741,11 +741,6 @@ impl Config {
         if let Some(v) = file.desktop_icons {
             cfg.desktop_icons = v;
         }
-        if let Some(v) = file.desktop_extensions {
-            cfg.desktop_extensions = reprisefs::names::Extensions::parse(&v).ok_or_else(|| {
-                format!("desktop_extensions = {v:?} is not hide, hide_launchers or show")
-            })?;
-        }
         if let Some(v) = file.start_icon {
             cfg.start_icon = v;
         }

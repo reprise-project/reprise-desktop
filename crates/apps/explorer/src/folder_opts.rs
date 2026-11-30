@@ -306,7 +306,7 @@ mod tests {
     fn ok_writes_the_moved_keys_lists_hidden_items_and_closes() {
         let dir = hidden_folder();
         let config = dir.path().join("config.toml");
-        let mine = "# mine\nterminal = \"foot\"\ndesktop_extensions = \"hide_launchers\"\n";
+        let mine = "# mine\nterminal = \"foot\"\n";
         std::fs::write(&config, mine).expect("write");
         let mut ctx = test_ctx();
         let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
@@ -330,20 +330,15 @@ mod tests {
     }
 
     #[test]
-    fn the_extensions_box_writes_folders_hide_extensions_and_leaves_the_desktops_key() {
+    fn the_extensions_box_writes_folders_hide_extensions() {
         let off = Settings::default();
         let on = Settings {
             hide_extensions: true,
             ..off
         };
-        let desktop = "desktop_extensions = \"show\"\n";
-        let hidden = write(desktop, &on, &off).unwrap();
-        assert!(hidden.starts_with(desktop), "{hidden}");
-        assert!(
-            hidden.ends_with("[folders]\nhide_extensions = true\n"),
-            "{hidden}"
-        );
-        assert_eq!(write(&hidden, &off, &on).unwrap(), desktop);
+        let hidden = write("", &on, &off).unwrap();
+        assert_eq!(hidden, "[folders]\nhide_extensions = true\n");
+        assert_eq!(write(&hidden, &off, &on).unwrap(), "");
         assert!(folders_of(&on).hide_extensions && !folders_of(&off).hide_extensions);
     }
 

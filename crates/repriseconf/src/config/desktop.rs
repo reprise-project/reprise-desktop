@@ -192,7 +192,7 @@ pub struct FoldersConfig {
     /// Pointing at an item selects it and a click opens it.
     pub single_click: bool,
     pub show_hidden: bool,
-    /// Explorer hides a known file type's extension; the desktop follows `desktop_extensions`.
+    /// Explorer and the desktop hide a known file type's extension.
     pub hide_extensions: bool,
     /// Explorer shows an item's infotip when the pointer rests on it.
     pub tips: bool,

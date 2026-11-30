@@ -109,7 +109,12 @@ pub fn rename_place(
     true
 }
 
-pub fn rename_file(entry: &DesktopEntry, typed: &str) -> Result<Option<PathBuf>, String> {
+/// Renames `entry` to `typed` plus `hidden_ext`, the extension its rename box left off.
+pub fn rename_file(
+    entry: &DesktopEntry,
+    typed: &str,
+    hidden_ext: &str,
+) -> Result<Option<PathBuf>, String> {
     let typed = typed.trim();
     let (Some(dir), Some(old)) = (entry.path.parent(), entry.path.file_name()) else {
         return Ok(None);
@@ -118,7 +123,7 @@ pub fn rename_file(entry: &DesktopEntry, typed: &str) -> Result<Option<PathBuf>,
         return Ok(None);
     }
     let old = old.to_string_lossy();
-    let wanted = format!("{typed}{}", entry.hidden_ext());
+    let wanted = format!("{typed}{hidden_ext}");
     match names::verdict(&old, &wanted, &[]) {
         names::Verdict::Cancel => Ok(None),
         names::Verdict::Refuse(text) => Err(text),
@@ -799,10 +804,13 @@ mod tests {
         let _c = Cleanup(dir.clone());
         std::fs::write(dir.join("notes.txt"), "a").unwrap();
         let entry = file_entry(dir.join("notes.txt"), "notes");
-        assert_eq!(rename_file(&entry, "  notes "), Ok(None));
-        assert_eq!(rename_file(&entry, ""), Ok(None));
         assert_eq!(
-            rename_file(&entry, "report"),
+            rename_file(&entry, "  notes ", entry.hidden_ext()),
+            Ok(None)
+        );
+        assert_eq!(rename_file(&entry, "", entry.hidden_ext()), Ok(None));
+        assert_eq!(
+            rename_file(&entry, "report", entry.hidden_ext()),
             Ok(Some(dir.join("report.txt")))
         );
         assert_eq!(std::fs::read(dir.join("report.txt")).unwrap(), b"a");
@@ -815,13 +823,13 @@ mod tests {
         std::fs::create_dir(dir.join("sub")).unwrap();
         std::fs::write(dir.join("a"), "a").unwrap();
         let entry = file_entry(dir.join("a"), "a");
-        let Err(text) = rename_file(&entry, "sub/x") else {
+        let Err(text) = rename_file(&entry, "sub/x", entry.hidden_ext()) else {
             panic!("sub/x should be refused");
         };
         assert!(text.starts_with("A file name cannot contain"), "{text}");
         for bad in [".", ".."] {
             assert_eq!(
-                rename_file(&entry, bad),
+                rename_file(&entry, bad, entry.hidden_ext()),
                 Err(
                     "Cannot rename a: The file name you specified is not valid or too long.".into()
                 ),
@@ -842,8 +850,14 @@ mod tests {
         let entry = file_entry(dir.join("a.txt"), "a");
         let taken = "Cannot rename a.txt: A file with the name you specified already exists. \
                      Specify a different file name.";
-        assert_eq!(rename_file(&entry, "b"), Err(taken.into()));
-        assert_eq!(rename_file(&entry, "c"), Err(taken.into()));
+        assert_eq!(
+            rename_file(&entry, "b", entry.hidden_ext()),
+            Err(taken.into())
+        );
+        assert_eq!(
+            rename_file(&entry, "c", entry.hidden_ext()),
+            Err(taken.into())
+        );
         assert_eq!(std::fs::read(dir.join("b.txt")).unwrap(), b"b");
         assert!(dir.join("c.txt").is_symlink(), "the link is still there");
         assert!(dir.join("a.txt").is_file());
@@ -1399,7 +1413,7 @@ mod tests {
 
     #[test]
     fn each_extensions_mode_labels_and_renames_the_desktop_files() {
-        use names::Extensions::{Hide, HideLaunchers, Show};
+        use names::Extensions::{Hide, Show};
         let dir = fixture("extensions");
         let _cleanup = Cleanup(dir.clone());
         for f in [
@@ -1429,15 +1443,7 @@ mod tests {
                 [
                     ("report.pdf", "report", 0..6),
                     ("archive.tar.gz", "archive.tar", 0..11),
-                    ("notes.desktop", "notes", 0..5),
-                ],
-            ),
-            (
-                HideLaunchers,
-                [
-                    ("report.pdf", "report.pdf", 0..6),
-                    ("archive.tar.gz", "archive.tar.gz", 0..11),
-                    ("notes.desktop", "notes", 0..5),
+                    ("notes.desktop", "notes.desktop", 0..5),
                 ],
             ),
             (
@@ -1482,14 +1488,14 @@ mod tests {
         let shown = scan(&dir, &globs, Show, false);
         let report = shown.iter().find(|e| e.name == "report.pdf").unwrap();
         assert_eq!(
-            rename_file(report, "summary.txt"),
+            rename_file(report, "summary.txt", report.hidden_ext()),
             Ok(Some(dir.join("summary.txt"))),
             "a shown extension is the typed one"
         );
         let hidden = scan(&dir, &globs, Hide, false);
         let archive = hidden.iter().find(|e| e.name == "archive.tar.gz").unwrap();
         assert_eq!(
-            rename_file(archive, "backup"),
+            rename_file(archive, "backup", archive.hidden_ext()),
             Ok(Some(dir.join("backup.gz"))),
             "a hidden extension is kept"
         );

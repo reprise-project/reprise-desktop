@@ -285,8 +285,12 @@ impl State {
         }
         view.rename = Some((
             index,
-            desktop::rename_edit(entry, self.config.desktop_extensions),
+            desktop::rename_edit(
+                entry,
+                reprisefs::names::Extensions::hidden(self.config.folders.hide_extensions),
+            ),
         ));
+        view.rename_ext = entry.hidden_ext().to_string();
         view.rename_serial = RENAMES.fetch_add(1, Ordering::Relaxed);
         view.rename_clicks.reset();
         view.rename_drop = None;
@@ -467,6 +471,7 @@ impl State {
             return;
         };
         let typed = edit.text.trim().to_string();
+        let ext = std::mem::take(&mut view.rename_ext);
         let Some(entry) = view.entries.get(index).cloned() else {
             self.relayout_desktop();
             return;
@@ -508,7 +513,7 @@ impl State {
                         )
                     })
             } else {
-                desktop::rename_file(&entry, &typed)
+                desktop::rename_file(&entry, &typed, &ext)
             };
             if let (Ok(Some(to)), Some(h)) = (&done, &history) {
                 h.push(Undoable::Rename {

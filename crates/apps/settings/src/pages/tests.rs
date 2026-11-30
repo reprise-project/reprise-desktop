@@ -627,7 +627,7 @@ fn enabled(f: &Form, id: &str) -> bool {
 fn values_go_in_and_come_back_out() {
     let want = Settings {
         desktop_icons: false,
-        desktop_extensions: "show".into(),
+        hide_extensions: true,
         wallpaper_position: "tile".into(),
         background: "#336699".into(),
         system_icons: vec!["computer".into(), "recycle-bin".into()],
@@ -911,7 +911,7 @@ fn widgets_and_water_live_on_background() {
         keys_on(&s, Page::Background),
         [
             ".desktop_icons",
-            ".desktop_extensions",
+            "folders.hide_extensions",
             "wallpaper.image",
             "wallpaper.position",
             "wallpaper.water",

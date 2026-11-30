@@ -524,3 +524,18 @@ fn restore_defaults_follows_a_key_another_program_sets_at_its_default() {
     assert!(a.config_changed(), "the file sets one key fewer");
     assert!(!lit(&a), "greyed once the file drops it");
 }
+
+/// Folder Options writes `[folders] hide_extensions`; the open Background page's combo follows.
+#[test]
+fn the_extensions_combo_follows_folder_options() {
+    let path = tmp("extensions-external").join("config.toml");
+    std::fs::write(&path, "").unwrap();
+    let mut a = SettingsApp::open(path.clone(), "us".into());
+    let shown = |a: &SettingsApp| {
+        a.sheet.pages[Page::Background.index()].combo_selected(backgroundpage::EXTENSIONS)
+    };
+    assert_eq!(shown(&a), Some(0), "Show");
+    std::fs::write(&path, "[folders]\nhide_extensions = true\n").unwrap();
+    assert!(a.config_changed());
+    assert_eq!(shown(&a), Some(1), "Hide");
+}

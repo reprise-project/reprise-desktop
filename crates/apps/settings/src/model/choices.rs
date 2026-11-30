@@ -413,14 +413,11 @@ pub const WATER_STYLES: &Choices = &[
     ("neon", || tr!("choices-water-styles-neon")),
 ];
 
-/// The Background page's file name extensions combo. Mirrors `Extensions::parse` in
-/// `reprisefs::names`.
-pub const DESKTOP_EXTENSIONS: &Choices = &[
-    ("hide", || tr!("choices-desktop-extensions-hide")),
-    ("hide_launchers", || {
-        tr!("choices-desktop-extensions-hide-launchers")
-    }),
-    ("show", || tr!("choices-desktop-extensions-show")),
+/// The Background page's file name extensions combo. Its row order is the contract: the second
+/// row is `[folders] hide_extensions` on, and the values go unread.
+pub const EXTENSION_CHOICES: &Choices = &[
+    ("show", || tr!("choices-extensions-show")),
+    ("hide", || tr!("choices-extensions-hide")),
 ];
 
 /// Default Programs' plugged-in drive combo. Mirrors `OnInsert::parse` in reprise-drives.

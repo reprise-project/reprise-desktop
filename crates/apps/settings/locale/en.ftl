@@ -204,10 +204,9 @@ choices-water-styles-ink = Ink
 choices-water-styles-glow = Glow
 choices-water-styles-sparks = Sparks
 choices-water-styles-neon = Neon
-# desktop-extensions
-choices-desktop-extensions-hide = Hide
-choices-desktop-extensions-hide-launchers = Hide for launchers only
-choices-desktop-extensions-show = Show
+# extensions
+choices-extensions-show = Show
+choices-extensions-hide = Hide
 # drive-inserts
 choices-drive-inserts-ask = Ask what to do
 choices-drive-inserts-mount = Mount it

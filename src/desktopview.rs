@@ -88,6 +88,9 @@ pub struct DesktopView {
     pub rename: Option<(usize, TextEdit)>,
     /// Which rename `rename` is, unique for the run (`PasteTarget::Rename`).
     pub rename_serial: u64,
+    /// The extension the rename box left off when it opened: a rescan under a flipped
+    /// `[folders] hide_extensions` relabels the entry, not what the user is typing.
+    pub rename_ext: String,
     /// Whether the rename box was last drawn with the keyboard (`rename_has_keyboard`).
     pub(crate) rename_keyed: bool,
     /// Left presses in the rename box, paired into the double click that selects a word.
@@ -303,6 +306,7 @@ pub(crate) fn create(
         point_timer: None,
         rename: None,
         rename_serial: 0,
+        rename_ext: String::new(),
         rename_keyed: false,
         rename_clicks: DoubleClick::default(),
         rename_drop: None,

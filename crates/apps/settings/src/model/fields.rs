@@ -19,7 +19,7 @@ pub(super) fn fields() -> Vec<Field> {
         Field::Text(k("", "startmenu_power"), lens!(startmenu_power)),
         Field::Int(k("", "startmenu_programs"), lens!(startmenu_programs)),
         Field::Flag(k("", "desktop_icons"), lens!(desktop_icons)),
-        Field::Text(k("", "desktop_extensions"), lens!(desktop_extensions)),
+        Field::Flag(k("folders", "hide_extensions"), lens!(hide_extensions)),
         Field::Flag(k("", "start_icon"), lens!(start_icon)),
         Field::Flag(k("previews", "taskbar"), lens!(preview_taskbar)),
         Field::Flag(k("osd", "caps_lock"), lens!(osd_caps_lock)),

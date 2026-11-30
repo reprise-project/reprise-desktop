@@ -808,7 +808,10 @@ pub struct FileConfig {
     pub idle: Option<FileIdle>,
     pub power: Option<FilePower>,
     pub desktop_icons: Option<bool>,
-    pub desktop_extensions: Option<String>,
+    /// Retired: `[folders] hide_extensions` sets the desktop's labels too. Read only so a file
+    /// that still sets it loads.
+    #[allow(dead_code)]
+    pub desktop_extensions: Option<serde::de::IgnoredAny>,
     pub folders: Option<FileFolders>,
     pub start_icon: Option<bool>,
     pub system_icons: Option<Vec<String>>,

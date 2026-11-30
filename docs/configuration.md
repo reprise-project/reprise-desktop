@@ -48,7 +48,7 @@ If the file is broken when you log in, Reprise starts with the defaults.
 | `[sounds]` | Sound theme, bell, `events`, `allow_boost` (up to 150%) and `on_connect` |
 | `[privacy]` | Recent files, location and screen-sharing border |
 | `[time_zone]` | `automatic` location-based time zone (off by default) |
-| `[folders]` | Explorer window mode, click mode, hidden files, `hide_extensions` and infotips |
+| `[folders]` | Explorer window mode, click mode, hidden files and known file extensions (`hide_extensions`, for the desktop too), infotips |
 | `[recycle_bin]` | Delete behaviour, per-drive limits and `older_than_days` |
 | `[thumbnail_cache]` | Cache toggle, size cap and external thumbnailers |
 | `[storage]` | Low disk space warning |
@@ -63,7 +63,6 @@ If the file is broken when you log in, Reprise starts with the defaults.
 | `startmenu_places`, `startmenu_power`, `startmenu_programs` | Blue and Glass Start menus: the places on the right, the power button's action, the number of frequent programs |
 | `[[outputs]]` | Per-monitor mode, scale, rotation, position, VRR and ICC profile ([features.md](features.md#displays)) |
 | `[display]` | Startup `gpu`, `all_gpus` and built-in screen `auto_rotate` |
-| `desktop_extensions` | Desktop file extensions: `hide` (default), `hide_launchers` or `show` |
 | `desktop_widgets` | Desktop widgets: `clock`, `calendar`, `meter` (none by default) |
 | `terminal`, `script_open`, `script_terminal`, `confirm_scripts` | Default terminal and script execution prompts |
 | `task_manager` | Program launched by Ctrl+Shift+Escape and taskbar menu |

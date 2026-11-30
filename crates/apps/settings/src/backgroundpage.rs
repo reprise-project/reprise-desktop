@@ -21,7 +21,7 @@ use reprisekit::wallpaper::{Position, compose};
 use reprisekit::wallpapers::{self, Builtin, Design, Variant};
 
 use crate::model::{
-    DESKTOP_EXTENSIONS, POSITIONS, SLIDE_INTERVALS, Settings, WALLPAPER_MODES, WATER_STYLES,
+    EXTENSION_CHOICES, POSITIONS, SLIDE_INTERVALS, Settings, WALLPAPER_MODES, WATER_STYLES,
 };
 use crate::pages::{Area, GX, WATER, WATER_STYLE, X, button, choice, combo_of};
 use crate::wallpapers::expand;
@@ -46,8 +46,9 @@ pub fn everywhere() -> String {
     tr!("backgroundpage-everywhere")
 }
 pub const POSITION: &str = "wallpaper_position";
-/// The file name extensions combo and its label, greyed while the desktop shows no files.
-pub const EXTENSIONS: &str = "desktop_extensions";
+/// The file name extensions combo: `[folders] hide_extensions`, which Explorer reads too, so it
+/// stays live while the desktop shows no files.
+pub const EXTENSIONS: &str = "extensions";
 const EXTENSIONS_LABEL: &str = "extensions_label";
 /// The slideshow row's top at [`Area::MIN`], 10 px under the Desktop icons group.
 const SLIDE_Y: i32 = 392;
@@ -268,7 +269,7 @@ pub fn page(a: Area) -> Form {
             167,
             &tr!("backgroundpage-file-name-extensions"),
         ),
-        choice(EXTENSIONS, GX, 350, 167, DESKTOP_EXTENSIONS),
+        choice(EXTENSIONS, GX, 350, 167, EXTENSION_CHOICES),
         Item::label_at(
             "interval_label",
             X,
@@ -723,10 +724,10 @@ pub fn show(form: &mut Form, s: &Settings, want: &str, picture: Option<&Picture>
     }
 }
 
-/// Grey the file name extensions while the desktop shows no files, the water style while water is
-/// off and the stirring note unless the style is a fluid, and show on the Color button the desktop
-/// colour `s` gives while `[colors] background` is unset. The rows that follow what Use for picks
-/// follow too while it picks all or a desktop; [`follow_use_for`] fills it and follows a monitor.
+/// Grey the water style while water is off and the stirring note unless the style is a fluid,
+/// and show on the Color button the desktop colour `s` gives while `[colors] background` is
+/// unset. The rows that follow what Use for picks follow too while it picks all or a desktop;
+/// [`follow_use_for`] fills it and follows a monitor.
 pub fn follow(form: &mut Form, s: &Settings) {
     let picked = form.combo_selected(USE_FOR).unwrap_or(0);
     match picked.checked_sub(1) {
@@ -734,8 +735,6 @@ pub fn follow(form: &mut Form, s: &Settings) {
         Some(n) if n < desktop_rows(s) => follow_target(form, s, &Target::Desktop(n)),
         Some(_) => {}
     }
-    form.set_enabled(EXTENSIONS_LABEL, s.desktop_icons);
-    form.set_enabled(EXTENSIONS, s.desktop_icons);
     form.set_enabled(WATER_STYLE, s.wallpaper_water != "off");
     let fluid = reprisekit::water::Water::parse(&s.wallpaper_water).is_some_and(|w| w.is_fluid());
     form.set_enabled(WATER_NOTE, fluid);
@@ -797,8 +796,8 @@ fn follow_target(form: &mut Form, s: &Settings, t: &Target) {
 mod tests {
     use super::*;
 
-    /// The Desktop icons group's extensions row on Show, and greyed with the files off. The rows
-    /// above are left out: the Home check box reads the user's name.
+    /// The Desktop icons group's extensions row on Show and on Hide. The rows above are left out:
+    /// the Home check box reads the user's name.
     #[test]
     fn the_desktop_icons_group_pins_its_pixels_in_every_look() {
         reprisekit::pins::fonts();
@@ -814,16 +813,15 @@ mod tests {
             };
             let text = reprisekit::text::TextRenderer::load(&theme.fonts);
             let mut hashes = [0; 2];
-            for (k, files) in [true, false].into_iter().enumerate() {
+            for (k, hide) in [false, true].into_iter().enumerate() {
                 let mut f = page(Area::MIN);
                 let s = Settings {
-                    desktop_icons: files,
-                    desktop_extensions: "show".into(),
+                    hide_extensions: hide,
                     ..Settings::default()
                 };
                 follow(&mut f, &s);
                 follow_use_for(&mut f, &s, &[]);
-                f.set_combo(EXTENSIONS, 2);
+                crate::pages::write_form(&mut f, &s);
                 let mut c = Canvas::new(row.right() as u32, row.bottom() as u32);
                 c.fill_rect(c.bounds(), theme.colors.button_face);
                 form::draw(
@@ -838,9 +836,9 @@ mod tests {
             }
             assert_ne!(
                 hashes[0], hashes[1],
-                "{i:?}: the combo greys with the files off"
+                "{i:?}: the combo shows Show, then Hide"
             );
-            let states = ["shown", "greyed"];
+            let states = ["Show", "Hide"];
             got.extend(
                 states
                     .into_iter()

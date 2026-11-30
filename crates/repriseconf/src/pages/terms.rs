@@ -72,7 +72,7 @@ pub(super) fn ids(p: Page) -> &'static [(&'static str, &'static str)] {
             ("computer", "backgroundpage-computer"),
             ("home", "backgroundpage-home-owned"),
             ("desktop_icons", "backgroundpage-show-the-files-in-desktop"),
-            ("desktop_extensions", "backgroundpage-file-name-extensions"),
+            ("extensions", "backgroundpage-file-name-extensions"),
             ("slideshow_interval", "backgroundpage-change-picture-every"),
             ("slideshow_shuffle", "backgroundpage-shuffle"),
             ("widget_clock", "backgroundpage-clock"),

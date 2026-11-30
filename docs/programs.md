@@ -10,7 +10,7 @@ Explorer is the default file manager.
 
 Switch between five views (Thumbnails, Tiles, Icons, List, Details) and sort by name, size, type or date. Navigate with the folder tree, task pane, Back, Forward, Up (`Backspace` or `Alt+Up`; `Alt+Up` also works in the address bar and search field) and the address bar (`Alt+D` or `Ctrl+L`). In list and tile views, letters typed within a second select the first entry that starts with them; Task Manager's Performance list does the same.
 
-Press `Ctrl+H` to toggle dotfiles and `.hidden` entries across Explorer and the desktop. Open `Tools > Folder Options` to set click mode, window reuse, hidden items, known file extensions (shown by default in Explorer, while the desktop uses `desktop_extensions`), infotips, the thumbnail cache and Default Programs (`File Types` tab).
+Press `Ctrl+H` to toggle dotfiles and `.hidden` entries across Explorer and the desktop. Open `Tools > Folder Options` to set click mode, window reuse, hidden items, known file extensions (shown by default; the desktop and Settings > Background follow the same `[folders] hide_extensions`), infotips, the thumbnail cache and Default Programs (`File Types` tab).
 
 Use `Ctrl+T` for a new tab, `Ctrl+W` to close, `Ctrl+Tab` to switch, and middle-click to open folders in a background tab. Press `Ctrl+F` or `F3` to search by name using `plocate` or `fd` (`Escape` clears). When nothing in the folder matches, `Search Computer` and `Search Home` search the whole file system or your home folder for the same text.
 

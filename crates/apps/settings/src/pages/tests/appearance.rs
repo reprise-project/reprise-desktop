@@ -779,21 +779,19 @@ fn the_position_greys_without_a_wallpaper() {
 }
 
 #[test]
-fn the_extensions_combo_writes_its_key_and_greys_without_the_files() {
+fn the_extensions_combo_writes_hide_extensions_and_stays_live_without_the_files() {
     let p = Page::Background;
     let mut got = Settings::default();
     let mut s = with(&got);
-    assert!(enabled_on(&s, p, backgroundpage::EXTENSIONS));
     pick(&mut s, &mut got, p, backgroundpage::EXTENSIONS, 1);
-    assert_eq!(got.desktop_extensions, "hide_launchers");
-    pick(&mut s, &mut got, p, backgroundpage::EXTENSIONS, 2);
-    assert_eq!(got.desktop_extensions, "show");
+    assert!(got.hide_extensions);
+    pick(&mut s, &mut got, p, backgroundpage::EXTENSIONS, 0);
+    assert!(!got.hide_extensions);
     tick(&mut s, &mut got, p, "desktop_icons", false);
     assert!(
-        !enabled_on(&s, p, backgroundpage::EXTENSIONS) && !enabled_on(&s, p, "extensions_label")
+        enabled_on(&s, p, backgroundpage::EXTENSIONS),
+        "Explorer still reads the key"
     );
-    tick(&mut s, &mut got, p, "desktop_icons", true);
-    assert!(enabled_on(&s, p, backgroundpage::EXTENSIONS));
 }
 
 /// The Color button shows the desktop colour the interface and scheme give until one is picked, and follows a scheme picked meanwhile.

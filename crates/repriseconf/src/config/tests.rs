@@ -918,19 +918,9 @@ fn confirm_scripts_defaults_to_true() {
 }
 
 #[test]
-fn desktop_extensions_default_to_hide_and_read_each_mode() {
-    use reprisefs::names::Extensions;
-    assert_eq!(Config::default().desktop_extensions, Extensions::Hide);
-    for (text, want) in [
-        ("hide", Extensions::Hide),
-        ("hide_launchers", Extensions::HideLaunchers),
-        ("show", Extensions::Show),
-    ] {
-        let c = Config::parse(&format!("desktop_extensions = \"{text}\"\n")).unwrap();
-        assert_eq!(c.desktop_extensions, want, "{text}");
-    }
-    let err = Config::parse("desktop_extensions = \"all\"\n").unwrap_err();
-    assert!(err.contains("hide, hide_launchers or show"), "{err}");
+fn a_file_still_setting_desktop_extensions_loads_with_extensions_shown() {
+    let c = Config::parse("desktop_extensions = \"hide\"\n").unwrap();
+    assert!(!c.folders.hide_extensions);
 }
 
 #[test]
@@ -1623,11 +1613,6 @@ fn folders_open_in_place_by_double_click_with_hidden_files_left_out_and_extensio
     assert!(!c.folders.new_window);
     let hide = Config::parse("[folders]\nhide_extensions = true\n").unwrap();
     assert!(hide.folders.hide_extensions);
-    assert_eq!(
-        hide.desktop_extensions,
-        reprisefs::names::Extensions::Hide,
-        "the desktop keeps its own key"
-    );
 }
 
 #[test]
