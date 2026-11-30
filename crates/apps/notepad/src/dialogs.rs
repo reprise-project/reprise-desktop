@@ -26,6 +26,8 @@ pub(crate) enum Ask {
     Update,
     NotFound,
     Error,
+    /// A walk across the pages of a large file; its Cancel stops it.
+    Walk,
 }
 
 const GOTO_LINE: &str = "line";
@@ -172,7 +174,13 @@ impl Notepad {
         let Ok(n) = value.trim().parse::<usize>() else {
             return false;
         };
-        if n == 0 || n > self.edit.lines().len() {
+        if n == 0 {
+            return false;
+        }
+        if let Some(gone) = self.go_to_paged(n as u64) {
+            return gone;
+        }
+        if n > self.edit.lines().len() {
             return false;
         }
         self.edit.place(
@@ -266,6 +274,10 @@ impl Notepad {
             Ask::Overwrite(path) if button == Some(0) => self.saveas_write(path),
             Ask::ReadOnly => self.read_only_answered(button),
             Ask::Update => self.update_answered(button),
+            Ask::Walk => {
+                self.walk_cancelled();
+                Reply::redraw_all()
+            }
             Ask::Overwrite(_) | Ask::NotFound | Ask::Error => Reply::redraw_all(),
         }
     }

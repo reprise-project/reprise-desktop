@@ -89,24 +89,93 @@ pub fn create_temp_beside(
     create_temp_ending(path, mode, "tmp")
 }
 
+/// `.{name}.{random}.{suffix}` beside `path`.
+fn temp_name(path: &Path, suffix: &str) -> PathBuf {
+    use std::hash::{BuildHasher, Hasher};
+    let dir = match path.parent() {
+        Some(d) if !d.as_os_str().is_empty() => d,
+        _ => Path::new("."),
+    };
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    // RandomState keys are OS-random per thread and step on every call.
+    let tag = std::hash::RandomState::new().build_hasher().finish();
+    dir.join(format!(".{name}.{tag:016x}.{suffix}"))
+}
+
+/// The new file of a write-then-rename save of `path`: unnamed (`O_TMPFILE`) in its folder, so a
+/// process killed while it fills leaves nothing behind, and named by [`create_temp_beside`] where
+/// the file system has no unnamed files. Its name, if it has one.
+fn new_file_beside(
+    path: &Path,
+    mode: Option<std::fs::Permissions>,
+) -> io::Result<(std::fs::File, Option<PathBuf>)> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let dir = match path.parent() {
+        Some(d) if !d.as_os_str().is_empty() => d,
+        _ => Path::new("."),
+    };
+    let unnamed = std::fs::OpenOptions::new()
+        .write(true)
+        .mode(if mode.is_some() { 0o600 } else { 0o666 })
+        .custom_flags(libc::O_TMPFILE)
+        .open(dir);
+    match unnamed {
+        Ok(f) => {
+            if let Some(m) = mode {
+                f.set_permissions(m)?;
+            }
+            Ok((f, None))
+        }
+        Err(e)
+            if matches!(
+                e.raw_os_error(),
+                Some(libc::EOPNOTSUPP | libc::EISDIR | libc::EINVAL)
+            ) =>
+        {
+            create_temp_beside(path, mode).map(|(f, tmp)| (f, Some(tmp)))
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// Gives unnamed file `f` a temp name beside `path`, for the rename over it.
+fn link_beside(f: &std::fs::File, path: &Path) -> io::Result<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    let from = std::ffi::CString::new(format!("/proc/self/fd/{}", f.as_raw_fd()))?;
+    for _ in 0..16 {
+        let tmp = temp_name(path, "tmp");
+        let to = std::ffi::CString::new(tmp.as_os_str().as_bytes())?;
+        // SAFETY: both paths are NUL-terminated.
+        let rc = unsafe {
+            libc::linkat(
+                libc::AT_FDCWD,
+                from.as_ptr(),
+                libc::AT_FDCWD,
+                to.as_ptr(),
+                libc::AT_SYMLINK_FOLLOW,
+            )
+        };
+        if rc == 0 {
+            return Ok(tmp);
+        }
+        let e = io::Error::last_os_error();
+        if e.kind() != io::ErrorKind::AlreadyExists {
+            return Err(e);
+        }
+    }
+    Err(io::ErrorKind::AlreadyExists.into())
+}
+
 /// [`create_temp_beside`] named `.{name}.{random}.{suffix}`.
 pub(crate) fn create_temp_ending(
     path: &Path,
     mode: Option<std::fs::Permissions>,
     suffix: &str,
 ) -> io::Result<(std::fs::File, PathBuf)> {
-    use std::hash::{BuildHasher, Hasher};
     use std::os::unix::fs::OpenOptionsExt;
-    let dir = match path.parent() {
-        Some(d) if !d.as_os_str().is_empty() => d,
-        _ => Path::new("."),
-    };
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
     let mut tries = 0;
     loop {
-        // RandomState keys are OS-random per thread and step on every call.
-        let tag = std::hash::RandomState::new().build_hasher().finish();
-        let tmp = dir.join(format!(".{name}.{tag:016x}.{suffix}"));
+        let tmp = temp_name(path, suffix);
         let opened = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -268,11 +337,20 @@ pub fn is_read_only(path: &Path) -> bool {
 }
 
 /// Write `bytes` over a file a user edits so a crash or full disk never leaves it truncated:
-/// temp file, sync, rename, sync the directory. Keeps mode, xattrs and (where permitted) owner
+/// a new file, unnamed until it is synced so a kill leaves none, then a rename and a directory
+/// sync. Keeps mode, xattrs and (where permitted) owner
 /// and group. A symlink's target is replaced; hard-linked files and dangling symlinks are written
 /// in place ([`write_in_place`]), since a rename would cut the link.
 pub fn write_document(path: &Path, bytes: &[u8]) -> io::Result<()> {
     use std::io::Write;
+    write_document_with(path, |mut f| f.write_all(bytes))
+}
+
+/// [`write_document`] of what `fill` writes into the new file, which starts empty.
+pub fn write_document_with(
+    path: &Path,
+    fill: impl FnOnce(&std::fs::File) -> io::Result<()>,
+) -> io::Result<()> {
     use std::os::unix::fs::MetadataExt;
     let resolved;
     let mut path = path;
@@ -288,18 +366,18 @@ pub fn write_document(path: &Path, bytes: &[u8]) -> io::Result<()> {
         .as_ref()
         .is_some_and(|m| m.file_type().is_symlink() || m.nlink() > 1)
     {
-        return write_in_place(path, |mut f| f.write_all(bytes));
+        return write_in_place(path, fill);
     }
     if meta.as_ref().is_some_and(|m| m.is_file()) {
         std::fs::OpenOptions::new().write(true).open(path)?;
     }
-    let (f, tmp) = match create_temp_beside(path, meta.as_ref().map(|m| m.permissions())) {
+    let (f, mut tmp) = match new_file_beside(path, meta.as_ref().map(|m| m.permissions())) {
         // A file the user may write in a folder they may not: no temp file can sit beside it.
         Err(e)
             if e.kind() == io::ErrorKind::PermissionDenied
                 && meta.as_ref().is_some_and(|m| m.is_file()) =>
         {
-            return write_in_place(path, |mut f| f.write_all(bytes));
+            return write_in_place(path, fill);
         }
         made => made?,
     };
@@ -314,16 +392,22 @@ pub fn write_document(path: &Path, bytes: &[u8]) -> io::Result<()> {
         if meta.is_some() {
             copy_xattrs(path, &f);
         }
-        (&f).write_all(bytes)?;
+        fill(&f)?;
         f.sync_all()?;
-        std::fs::rename(&tmp, path)
+        let named = match &tmp {
+            Some(t) => t.clone(),
+            None => tmp.insert(link_beside(&f, path)?).clone(),
+        };
+        std::fs::rename(&named, path)
     })();
     if written.is_err() {
-        let _ = std::fs::remove_file(&tmp);
+        if let Some(t) = &tmp {
+            let _ = std::fs::remove_file(t);
+        }
         return written;
     }
     // The directory sync makes the rename durable; a file system that refuses it does not fail the save.
-    if let Some(dir) = tmp.parent()
+    if let Some(dir) = tmp.as_deref().and_then(Path::parent)
         && let Ok(d) = std::fs::File::open(dir)
     {
         let _ = d.sync_all();
@@ -331,9 +415,13 @@ pub fn write_document(path: &Path, bytes: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
+/// The most of a file [`write_in_place`] holds in memory as its backup; a larger one in a folder
+/// the user cannot write is refused (`FileTooLarge`).
+const HELD_BACKUP_MAX: u64 = 256 << 20;
+
 /// Rewrites `path` in its own inode. A synced copy of the old bytes waits beside it until the new
 /// ones are synced, and a failed write puts them back; in a folder the user cannot write the copy
-/// is held in memory.
+/// is held in memory, up to [`HELD_BACKUP_MAX`].
 pub(crate) fn write_in_place(
     path: &Path,
     fill: impl FnOnce(&std::fs::File) -> io::Result<()>,
@@ -341,7 +429,7 @@ pub(crate) fn write_in_place(
     let Some(backup) = (match std::fs::symlink_metadata(path) {
         Ok(m) if m.is_file() => Some(match backup_beside(path, m.permissions()) {
             Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
-                Backup::Held(std::fs::read(path)?)
+                Backup::Held(read_regular(path, HELD_BACKUP_MAX)?)
             }
             made => Backup::Beside(made?),
         }),

@@ -100,8 +100,10 @@ impl Notepad {
         // Col counts characters, not bytes and not tab stops.
         tr!(
             "status-position",
-            line = (self.edit.caret().line + 1).to_string(),
-            column = multiedit::char_col(line, self.edit.caret().col).to_string(),
+            line = (self.file_line() + 1).to_string(),
+            column = (self.file_col_before()
+                + multiedit::char_col(line, self.edit.caret().col) as u64)
+                .to_string(),
         )
     }
 
@@ -136,9 +138,25 @@ impl Notepad {
         self.scroll_to_caret(ctx);
     }
 
+    /// Scrolls the text `by` rows; past either end of a page of a file shown a page at a time
+    /// the next page in that direction shows from its near end.
     pub(crate) fn scroll(&mut self, by: i64, ctx: &Ctx) -> bool {
         let lay = self.edit_layout(ctx);
-        self.view.scroll_lines(by, &lay)
+        if self.view.scroll_lines(by, &lay) {
+            return true;
+        }
+        let Some((page, count)) = self.paged.as_ref().map(|p| (p.page, p.count())) else {
+            return false;
+        };
+        let turned = match by.signum() {
+            1 if page + 1 < count => self.turn_to(page + 1, paged::At::Top),
+            -1 if page > 0 => self.turn_to(page - 1, paged::At::Bottom),
+            _ => false,
+        };
+        if turned {
+            self.scroll_to_caret(ctx);
+        }
+        turned
     }
 
     pub(crate) fn draw_main(&self, c: &mut Canvas, ctx: &Ctx) {
@@ -181,7 +199,15 @@ impl Notepad {
         let bar = StatusBar {
             panels: vec![
                 Panel {
-                    text: String::new(),
+                    text: (self.paged.as_ref())
+                        .map(|p| {
+                            tr!(
+                                "status-page",
+                                page = (p.page + 1).to_string(),
+                                pages = p.count().to_string()
+                            )
+                        })
+                        .unwrap_or_default(),
                     width: 0,
                     pad: statusbar::TEXT_PAD,
                     icon: None,

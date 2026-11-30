@@ -178,7 +178,7 @@ impl Notepad {
             (title::EDIT, row::SELECT_ALL) => self.edit.select_all(),
             (title::EDIT, row::TIME_DATE) => self.insert_time_date(ctx),
             (title::EDIT, row::GOTO) => {
-                let at = (self.edit.caret().line + 1).to_string();
+                let at = (self.file_line() + 1).to_string();
                 self.goto = Some(goto_form(&at));
             }
             (title::FORMAT, row::WORD_WRAP) => {
@@ -262,7 +262,7 @@ impl Notepad {
             selection: self.edit.has_selection(),
             paste: repriseapp::clipboard_has_text(),
             secret: false,
-            read_only: false,
+            read_only: self.edit.is_read_only(),
         };
         self.context = Some(editmenu::Menu::open(
             live,
@@ -330,22 +330,33 @@ impl Notepad {
         self.context_step(step, ctx)
     }
 
-    /// Grey the rows that cannot act.
+    /// Grey the rows that cannot act. A file shown a page at a time takes no edits, no Save and
+    /// no printing.
     pub(crate) fn sync_menus(&mut self) {
-        let has_text = self.edit.lines().iter().any(|l| !l.is_empty());
+        let has_text = self.paged.is_some() || self.edit.lines().iter().any(|l| !l.is_empty());
         let selected = self.edit.has_selection();
+        let editable = self.paged.is_none();
         let live = [
-            (row::UNDO, self.edit.can_undo()),
-            (row::REDO, self.edit.can_redo()),
-            (row::CUT, selected),
-            (row::COPY, selected),
-            (row::PASTE, repriseapp::clipboard_has_text()),
-            (row::DELETE, selected),
-            (row::FIND, has_text),
-            (row::FIND_NEXT, has_text),
+            (title::FILE, row::SAVE, editable),
+            (title::FILE, row::PREVIEW, editable),
+            (title::FILE, row::PRINT, editable),
+            (title::EDIT, row::UNDO, self.edit.can_undo()),
+            (title::EDIT, row::REDO, self.edit.can_redo()),
+            (title::EDIT, row::CUT, selected && editable),
+            (title::EDIT, row::COPY, selected),
+            (
+                title::EDIT,
+                row::PASTE,
+                editable && repriseapp::clipboard_has_text(),
+            ),
+            (title::EDIT, row::DELETE, selected && editable),
+            (title::EDIT, row::FIND, has_text),
+            (title::EDIT, row::FIND_NEXT, has_text),
+            (title::EDIT, row::REPLACE, editable),
+            (title::EDIT, row::TIME_DATE, editable),
         ];
-        for (r, on) in live {
-            if let MenuItem::Entry { enabled, .. } = &mut self.bar.menus[title::EDIT][r] {
+        for (t, r, on) in live {
+            if let MenuItem::Entry { enabled, .. } = &mut self.bar.menus[t][r] {
                 *enabled = on;
             }
         }
@@ -379,8 +390,7 @@ impl Notepad {
             return Some(self.command(title::EDIT, row::FIND_NEXT, ctx));
         }
         if k.sym == keysym::F5 {
-            self.insert_time_date(ctx);
-            return Some(Reply::redraw());
+            return Some(self.command(title::EDIT, row::TIME_DATE, ctx));
         }
         None
     }

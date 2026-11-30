@@ -4,8 +4,12 @@ name = Notepad
 untitled = Untitled
 # The main window's title.
 window-title = { $name } - Notepad
+# The title of a file over the open limit, shown a page at a time and never edited.
+window-title-read-only = { $name } (Read-only) - Notepad
 # The status bar; line and column are plain digits.
 status-position = Ln { $line }, Col { $column }
+# The page of a file shown a page at a time; plain digits.
+status-page = Page { $page } of { $pages }
 
 ## The menu bar
 menu-file = &File
@@ -132,6 +136,7 @@ open-not-found =
     { $path }
     File not found.
     Please verify the correct file name was given.
+# A file whose size says it is within the limit but which reads past it, so it cannot be shown a page at a time.
 open-too-large =
     The file { $path } is too large for Notepad, which opens files up to { $limit }.
     Use another editor to edit the file.
@@ -148,4 +153,31 @@ draw-failed =
 # error is the system's own message.
 open-failed =
     Cannot open { $path }.
+    { $error }
+# A file shown a page at a time grew, or changed, shrank, or was replaced or removed, after it opened.
+paged-changed =
+    { $how ->
+        [grown] { $name } has grown on disk since Notepad opened it. Text added since is not shown.
+       *[other] { $name } has changed on disk since Notepad opened it, so pages may not match it any more.
+    }
+    Open it again to read it as it is now.
+# What the box of a long read of a file shown a page at a time says it does, above how far it got.
+paged-counting = Counting the lines of { $name }...
+paged-searching = Searching { $name } for "{ $query }"...
+paged-copying = Copying { $name } to { $path }...
+# $doing is one of the three above; percent is plain digits.
+paged-walk =
+    { $doing }
+    { $percent }% done.
+# A read of a file shown a page at a time, cancelled a while ago, has not returned.
+paged-stuck = Notepad cannot stop reading { $name }: the disk it is on does not respond. You can still close Notepad.
+# Save As of a file shown a page at a time, which shrank since it opened: nothing was written.
+paged-copy-shrank = { $name } has shrunk on disk since Notepad opened it, so it was not copied to { $path }.
+# Save As wrote the copy, but it cannot be opened, so the window goes on showing the original.
+paged-follow-failed =
+    { $name } was copied to { $path }, but Notepad cannot open the copy and goes on showing { $name }.
+    { $error }
+# error is the system's own message.
+paged-read-failed =
+    Notepad cannot read { $name }.
     { $error }

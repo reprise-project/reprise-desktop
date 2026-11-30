@@ -10,6 +10,7 @@ mod find;
 mod font;
 mod input;
 mod menu;
+mod paged;
 mod pending;
 mod print;
 mod settings;
@@ -164,13 +165,21 @@ struct Notepad {
     context: Option<editmenu::Menu>,
     /// File > Page Setup and Print, and the job last sent.
     printing: Printing,
+    /// The file over the open limit shown read-only a page at a time, the page shown in `edit`.
+    paged: Option<paged::Paged>,
+    /// The walk across the pages of `paged` under way: its windows take no input meanwhile.
+    walking: Option<paged::Walking>,
 }
 
 impl Notepad {
     /// Whether the text differs from the file's: closing asks to save it, and a kill leaves a
-    /// recovery file.
+    /// recovery file. A file shown a page at a time never differs, unless it is recovered text
+    /// not saved anywhere yet.
     pub(crate) fn dirty(&self) -> bool {
-        self.edit.modified()
+        match self.paged {
+            Some(_) => self.rescued.is_some(),
+            None => self.edit.modified(),
+        }
     }
 
     fn new(path: Option<PathBuf>) -> Notepad {
@@ -238,9 +247,11 @@ impl Notepad {
             hover: None,
             context: None,
             printing: Printing::new(&tr!("name")).with_headers(),
+            paged: None,
+            walking: None,
         };
         if let Some((p, e)) = failed {
-            np.open_failed(&p, &e);
+            np.read_failed(&p, &e, None);
         }
         np.sync_menus();
         np
@@ -253,7 +264,10 @@ impl Notepad {
             .and_then(|p| p.file_name())
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| tr!("untitled"));
-        tr!("window-title", name = name)
+        match self.paged {
+            Some(_) => tr!("window-title-read-only", name = name),
+            None => tr!("window-title", name = name),
+        }
     }
 
     fn follow(&mut self, ctx: &Ctx) {
@@ -413,6 +427,10 @@ impl App for Notepad {
         // The save into a zip writes the text as it was: no window edits or saves meanwhile.
         if self.zip_save.running() && !self.zip_save.owns(win) && repriseapp::jobbox::is_input(&ev)
         {
+            return Reply::none();
+        }
+        // A walk across the pages shows a page when it ends: no window changes one meanwhile.
+        if self.walk_holds(&ev) && !self.asks.owns(win) && repriseapp::jobbox::is_input(&ev) {
             return Reply::none();
         }
         // The keyboard is in a dialog, so a held Alt will be released there.

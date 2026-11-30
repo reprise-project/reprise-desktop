@@ -70,6 +70,10 @@ impl Notepad {
         let Some(p) = self.path.clone() else {
             return false;
         };
+        // A file shown a page at a time is written only by Save As's copy.
+        if self.paged.is_some() {
+            return false;
+        }
         self.origin_known();
         if let Some((zip, _)) = &self.origin_read {
             let b = self.still_reading_box(&p, zip);
@@ -357,6 +361,20 @@ impl Notepad {
         self.fail(&tr!("save-failed", path = path.display().to_string()));
     }
 
+    /// `path` was not read whole: one over the open limit opens a page at a time, read as
+    /// `read_as`; any other failure raises its box.
+    pub(crate) fn read_failed(
+        &mut self,
+        path: &Path,
+        e: &std::io::Error,
+        read_as: Option<Encoding>,
+    ) {
+        match e.kind() {
+            std::io::ErrorKind::FileTooLarge => self.open_paged(path, read_as),
+            _ => self.open_failed(path, e),
+        }
+    }
+
     pub(crate) fn open_failed(&mut self, path: &Path, e: &std::io::Error) {
         log::warn!("open {}: {e}", path.display());
         if let Some(bad) = e
@@ -404,7 +422,9 @@ impl Notepad {
 
     /// Leaves unsaved text in the recovery dir, in place of the recovery file it was opened from.
     pub(crate) fn rescue(&mut self) {
-        let Some(dir) = self.rescue_dir.as_deref().filter(|_| self.dirty()) else {
+        // A file shown a page at a time is all on disk already.
+        let held = self.dirty() && self.paged.is_none();
+        let Some(dir) = self.rescue_dir.as_deref().filter(|_| held) else {
             return;
         };
         let stem = self
@@ -632,6 +652,7 @@ impl Notepad {
             },
             PendingAction::New => {
                 self.edit = MultiEdit::new("");
+                self.paged = None;
                 self.format = Format::default();
                 self.view = View::default();
                 self.path = None;
@@ -645,7 +666,7 @@ impl Notepad {
             PendingAction::OpenFile(path) => {
                 match load(&path) {
                     Ok((text, format)) => self.show_document(&text, format, Some(path)),
-                    Err(e) => self.open_failed(&path, &e),
+                    Err(e) => self.read_failed(&path, &e, None),
                 }
                 Reply::redraw_all()
             }

@@ -883,6 +883,19 @@ fn replace_all_does_not_rerun_over_its_own_output() {
 }
 
 #[test]
+fn a_read_only_edit_replaces_nothing() {
+    let mut t = e("cat cat");
+    t.set_read_only(true);
+    let o = FindOpts {
+        match_case: true,
+        down: true,
+    };
+    assert_eq!(t.replace_all("cat", "c", &o), 0);
+    assert_eq!(t.text(), "cat cat");
+    assert!(!t.modified() && !t.can_undo());
+}
+
+#[test]
 fn replace_all_leaves_a_valid_caret_and_one_undo_step() {
     let mut t = e("cat cat cat");
     k(&mut t, MultiKey::Edit(EditKey::Insert("x".into())));

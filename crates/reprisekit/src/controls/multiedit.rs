@@ -262,8 +262,12 @@ impl MultiEdit {
         self.read_only
     }
 
-    /// Replace every match ([`replace_all`]) as one undo step, returning the count.
+    /// Replace every match ([`replace_all`]) as one undo step, returning the count; a read-only
+    /// edit replaces none.
     pub fn replace_all(&mut self, query: &str, with: &str, o: &FindOpts) -> usize {
+        if self.read_only {
+            return 0;
+        }
         let any = FindOpts { down: true, ..*o };
         if find(&self.lines, query, Pos::default(), &any).is_none() {
             return 0;

@@ -102,10 +102,13 @@ impl Notepad {
             filters: vec![tr!("filter-text"), tr!("filter-all")],
         });
         let names = ENCODINGS.map(|(name, _, _)| name);
-        dlg.set_extra(
-            encoding_row(&names, self.format.encoding_row()),
-            ENCODING_ROW_H,
-        );
+        let mut row = encoding_row(&names, self.format.encoding_row());
+        // A copy of a file shown a page at a time keeps its bytes.
+        if self.paged.is_some() {
+            row.set_enabled("encoding-label", false);
+            row.set_enabled(ENCODING, false);
+        }
+        dlg.set_extra(row, ENCODING_ROW_H);
         self.saveas = Some(dlg);
     }
 
@@ -136,7 +139,7 @@ impl Notepad {
     pub(crate) fn open_picked(&mut self, path: &Path, read_as: Option<Encoding>) -> Reply {
         match read_text_as(path, read_as) {
             Ok((text, format)) => self.show_document(&text, format, Some(path.to_path_buf())),
-            Err(e) => self.open_failed(path, &e),
+            Err(e) => self.read_failed(path, &e, read_as),
         }
         Reply::redraw_all()
     }
@@ -147,6 +150,7 @@ impl Notepad {
             self.recent.record(p);
         }
         self.edit = MultiEdit::new(&format.line_end.to_edit(text));
+        self.paged = None;
         self.format = format;
         self.view = View::default();
         self.stamp = path.as_deref().and_then(Stamp::of);
@@ -202,7 +206,7 @@ impl Notepad {
     }
 
     /// Save As goes, and the overwrite question it raised with it.
-    fn close_saveas(&mut self) {
+    pub(crate) fn close_saveas(&mut self) {
         self.saveas = None;
         self.asks.withdraw(|ask| matches!(ask, Ask::Overwrite(_)));
     }
@@ -219,6 +223,9 @@ impl Notepad {
 
     /// Save As's write in `format`; one that cannot hold the text asks over Save As first.
     pub(crate) fn saveas_write_in(&mut self, path: PathBuf, format: Format) -> Reply {
+        if self.paged.is_some() {
+            return self.saveas_copy(path);
+        }
         if !format.holds(self.edit.lines()) {
             let b = self.unheld_box(&path, format);
             self.asks.ask_over(SAVEAS, b, Ask::Unheld(Some(path)));
@@ -247,6 +254,14 @@ impl Notepad {
                 Reply::redraw_all()
             }
         }
+    }
+
+    /// Save As of a file shown a page at a time: a walk copying its bytes.
+    fn saveas_copy(&mut self, path: PathBuf) -> Reply {
+        if self.refused_over_saveas(&path) {
+            return Reply::redraw_all();
+        }
+        self.saveas_paged(path).unwrap_or_else(Reply::redraw_all)
     }
 
     /// The "already exists" prompt: warning triangle, full path, Yes / No with No the default.

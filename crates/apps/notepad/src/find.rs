@@ -38,6 +38,9 @@ impl Notepad {
         };
         // Search onward from the selection's far end, so a repeat does
         // not keep finding the match already selected.
+        if let Some(found) = self.find_paged(&query, &opts) {
+            return found;
+        }
         let (start, end) = self.edit.selection();
         let from = if opts.down { end } else { start };
         let lines = self.edit.lines();
