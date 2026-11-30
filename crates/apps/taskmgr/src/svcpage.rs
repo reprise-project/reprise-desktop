@@ -61,6 +61,7 @@ impl Svc {
         ]);
         list.view.frame = true;
         list.view.sort = Some((0, true));
+        list.view.sorts = true;
         Svc {
             list,
             rows: Vec::new(),

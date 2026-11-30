@@ -42,7 +42,7 @@ blue-variants-dark.png "Cobalt dark: task pane" x1
 blue-variants-dark.png "Cobalt dark: toolbar" x1
 blue-variants-dark.png "Cobalt dark: tooltip" x1
 blue-variants-dark.png "Combo" x30
-blue-variants-dark.png "Date Mo..." x30
+blue-variants-dark.png "Date Mo..." x40
 blue-variants-dark.png "Direction" x10
 blue-variants-dark.png "Edit" x10
 blue-variants-dark.png "Ember dark: common controls" x1
@@ -61,7 +61,7 @@ blue-variants-dark.png "Help" x20
 blue-variants-dark.png "Hot" x10
 blue-variants-dark.png "List" x10
 blue-variants-dark.png "Match case" x10
-blue-variants-dark.png "Name" x30
+blue-variants-dark.png "Name" x40
 blue-variants-dark.png "Obsidian dark: common controls" x1
 blue-variants-dark.png "Obsidian dark: explorer bar" x1
 blue-variants-dark.png "Obsidian dark: frames and taskbar" x1
@@ -104,7 +104,7 @@ blue-variants-dark.png "Silver dark: status bar" x1
 blue-variants-dark.png "Silver dark: task pane" x1
 blue-variants-dark.png "Silver dark: toolbar" x1
 blue-variants-dark.png "Silver dark: tooltip" x1
-blue-variants-dark.png "Size" x30
+blue-variants-dark.png "Size" x50
 blue-variants-dark.png "Slate dark: common controls" x1
 blue-variants-dark.png "Slate dark: explorer bar" x1
 blue-variants-dark.png "Slate dark: frames and taskbar" x1
@@ -125,7 +125,7 @@ blue-variants-dark.png "Steel dark: status bar" x1
 blue-variants-dark.png "Steel dark: task pane" x1
 blue-variants-dark.png "Steel dark: toolbar" x1
 blue-variants-dark.png "Steel dark: tooltip" x1
-blue-variants-dark.png "Type" x30
+blue-variants-dark.png "Type" x40
 blue-variants.png "Apply" x10
 blue-variants.png "Blue: common controls" x1
 blue-variants.png "Blue: explorer bar" x1
@@ -159,7 +159,7 @@ blue-variants.png "Cobalt: task pane" x1
 blue-variants.png "Cobalt: toolbar" x1
 blue-variants.png "Cobalt: tooltip" x1
 blue-variants.png "Combo" x30
-blue-variants.png "Date Mo..." x30
+blue-variants.png "Date Mo..." x40
 blue-variants.png "Direction" x10
 blue-variants.png "Edit" x10
 blue-variants.png "Ember: common controls" x1
@@ -178,7 +178,7 @@ blue-variants.png "Help" x20
 blue-variants.png "Hot" x10
 blue-variants.png "List" x10
 blue-variants.png "Match case" x10
-blue-variants.png "Name" x30
+blue-variants.png "Name" x40
 blue-variants.png "Obsidian: common controls" x1
 blue-variants.png "Obsidian: explorer bar" x1
 blue-variants.png "Obsidian: frames and taskbar" x1
@@ -221,7 +221,7 @@ blue-variants.png "Silver: status bar" x1
 blue-variants.png "Silver: task pane" x1
 blue-variants.png "Silver: toolbar" x1
 blue-variants.png "Silver: tooltip" x1
-blue-variants.png "Size" x30
+blue-variants.png "Size" x50
 blue-variants.png "Slate: common controls" x1
 blue-variants.png "Slate: explorer bar" x1
 blue-variants.png "Slate: frames and taskbar" x1
@@ -242,7 +242,7 @@ blue-variants.png "Steel: status bar" x1
 blue-variants.png "Steel: task pane" x1
 blue-variants.png "Steel: toolbar" x1
 blue-variants.png "Steel: tooltip" x1
-blue-variants.png "Type" x30
+blue-variants.png "Type" x40
 desk-widgets@1.png "Memory 42%" x1
 glass-dark.png "(None)" x6
 glass-dark.png "0..." x2

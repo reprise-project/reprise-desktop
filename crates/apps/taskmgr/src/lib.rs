@@ -435,6 +435,8 @@ impl TaskMgr {
         t.apps.view.frame = true;
         t.apps.view.sort = Some((0, true));
         t.procs.view.frame = true;
+        t.apps.view.sorts = true;
+        t.procs.view.sorts = true;
         t.set_menus();
         t
     }

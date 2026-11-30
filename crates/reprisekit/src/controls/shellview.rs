@@ -44,9 +44,10 @@ mod scroll;
 pub use access::access;
 use access::cells_area;
 pub use details::{
-    DetailsRows, Field, bin_columns, bin_fields, computer_columns, computer_fields,
-    details_columns, details_fields, fit_column, fit_name, resize_column, search_columns,
-    search_fields, sort, sort_by_column,
+    DetailsRows, Field, bin_columns, bin_fields, cancel_move, computer_columns, computer_fields,
+    details_columns, details_fields, drag_header, drop_header, fit_column, fit_name,
+    in_folder_column, move_column, press_header, resize_column, search_columns, search_fields,
+    sort, sort_by_column,
 };
 pub use drag::{DragRow, drag_image};
 pub use draw::draw;
@@ -214,6 +215,11 @@ pub struct ShellView {
     pub typed: crate::selection::TypeAhead,
     /// What the view says over its cells in place of items it cannot show.
     pub note: Option<Note>,
+    /// Whether a Details column title dragged sideways moves its column
+    /// ([`listview::ListView::reorder`]).
+    pub reorder: bool,
+    /// The Details column title held for a move ([`press_header`]).
+    pub moving: Option<listview::ColumnMove>,
 }
 
 impl Default for ShellView {
@@ -238,6 +244,8 @@ impl Default for ShellView {
             inactive: false,
             typed: Default::default(),
             note: None,
+            reorder: false,
+            moving: None,
         }
     }
 }
@@ -268,11 +276,13 @@ impl ShellView {
         }
     }
 
-    /// Switch to `mode`, scrolled to the top-left: `top` and `left` mean different units in each mode.
+    /// Switch to `mode`, scrolled to the top-left: `top` and `left` mean different units in each
+    /// mode. A Details title held for a move drops where it was.
     pub fn set_mode(&mut self, mode: Mode) {
         self.mode = mode;
         self.top = 0;
         self.left = 0;
+        cancel_move(self);
     }
 }
 

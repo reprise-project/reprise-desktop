@@ -20,7 +20,8 @@ pub(super) fn cells_area(sv: &ShellView, lay: &Layout) -> Rect {
     }
 }
 
-/// The shell view's `access` part, the same in every mode: a list named `name` (the folder it
+/// The shell view's `access` part, the same in every mode but for Details' column headers
+/// ([`listview::ListView::access_header`]) before it: a list named `name` (the folder it
 /// shows) with one option per entry, named by its name and described by its Details columns
 /// ("Size: 2 KB, Type: Text Document"), the selected ones marked. The list's
 /// bounds are the cells' area, so an entry scrolled out lies outside them,
@@ -37,6 +38,10 @@ pub fn access(
     key: impl std::hash::Hash,
     name: &str,
 ) -> NodeId {
+    if sv.mode == Mode::Details {
+        let (lv, lv_lay) = super::details::details_in(sv, lay);
+        lv.access_header(&lv_lay, tree, parent, (&key, "header"));
+    }
     let area = cells_area(sv, lay);
     let mut n = access::titled(Role::ListBox, area, name);
     n.set_multiselectable();

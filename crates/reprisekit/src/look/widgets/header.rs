@@ -22,6 +22,11 @@ const ARROW_W: i32 = 7;
 const ARROW_H: i32 = 4;
 const ARROW_Y: i32 = 6;
 
+/// The drop mark's width in design px.
+const MARK_W: i32 = 2;
+const CLASSIC_GHOST: f32 = 0.5;
+const STYLED_GHOST: f32 = 0.6;
+
 pub fn draw_strip(c: &mut Canvas, p: &Paint, r: Rect) {
     if let Some(st) = p.look.style()
         && styled::header::draw_strip(st, c, p, r)
@@ -112,4 +117,28 @@ pub fn draw_sort_arrow(c: &mut Canvas, p: &Paint, x: i32, header: Rect, asc: boo
             p.cs.button_shadow,
         );
     }
+}
+
+/// How strongly a moving title's ghost covers the header it passes over.
+pub fn ghost_level(p: &Paint) -> f32 {
+    match p.look.style() {
+        Some(_) => STYLED_GHOST,
+        None => CLASSIC_GHOST,
+    }
+}
+
+/// A moving title's drop mark, centred on the column edge at `x`: window text in Classic, the
+/// highlight in a styled look.
+pub fn draw_move_mark(c: &mut Canvas, p: &Paint, x: i32, header: Rect) {
+    let ink = match p.look.style() {
+        Some(_) => p.cs.hilight,
+        None => p.cs.window_text,
+    };
+    let w = MARK_W * p.s;
+    if header.width < w {
+        return;
+    }
+    // An edge scrolled just out of the strip still shows its mark at the strip's end.
+    let left = (x - w / 2).clamp(header.x, header.right() - w);
+    c.fill_rect(Rect::new(left, header.y, w, header.height), ink);
 }

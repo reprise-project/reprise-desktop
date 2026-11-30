@@ -364,6 +364,40 @@ pub struct ListView<R: Rows = Vec<Row>, C = Vec<Column>, S = Selection> {
     /// ([`shellview::no_match`](crate::controls::shellview::no_match) for a search that found
     /// nothing).
     pub note: Option<String>,
+    /// A column title dragged sideways moves its column; the host applies
+    /// [`ListView::drop_header`]'s move.
+    pub reorder: bool,
+    /// The host sorts on a title click, so the header offers a reader Click.
+    pub sorts: bool,
+    /// The column title held for a move.
+    pub moving: Option<ColumnMove>,
+}
+
+/// A column title held for a move: `live` once the pointer has gone past [`MOVE_PX`], `gap` the
+/// edge it drops at ([`ListView::move_gap`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ColumnMove {
+    pub from: usize,
+    pub press_x: i32,
+    pub x: i32,
+    pub live: bool,
+    pub gap: Option<usize>,
+}
+
+/// How far a held column title travels sideways before it moves rather than clicks.
+pub const MOVE_PX: i32 = 4;
+
+/// Where column `i` sits once column `from` has moved to `to`.
+pub fn moved_index(i: usize, from: usize, to: usize) -> usize {
+    if i == from {
+        to
+    } else if from < to && (from + 1..=to).contains(&i) {
+        i - 1
+    } else if to < from && (to..from).contains(&i) {
+        i + 1
+    } else {
+        i
+    }
 }
 
 impl<R: Rows + Default> Default for ListView<R> {
@@ -391,6 +425,9 @@ impl<R: Rows + Default> Default for ListView<R> {
             thumb: ThumbDrag::default(),
             typed: TypeAhead::default(),
             note: None,
+            reorder: false,
+            sorts: false,
+            moving: None,
         }
     }
 }
@@ -917,6 +954,77 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
     }
 }
 
+impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
+    /// Holds column `i` (never the first) for a move; the host still presses
+    /// [`ListView::header`] for the click.
+    pub fn press_header(&mut self, i: usize, x: i32) {
+        let movable = self.reorder && i > 0 && i < self.columns.as_ref().len();
+        self.moving = movable.then_some(ColumnMove {
+            from: i,
+            press_x: x,
+            x,
+            live: false,
+            gap: None,
+        });
+    }
+
+    /// Past [`MOVE_PX`] the held title follows the pointer and loses its click. True when what
+    /// draws changed.
+    pub fn drag_header(&mut self, lay: &Layout, x: i32) -> bool {
+        let Some(mut m) = self.moving else {
+            return false;
+        };
+        let before = m;
+        m.x = x;
+        if !m.live && (x - m.press_x).abs() > MOVE_PX {
+            m.live = true;
+            self.header.clear();
+        }
+        m.gap = self.gap_for(lay, m);
+        self.moving = Some(m);
+        m.live && m != before
+    }
+
+    /// The column edge, `1..=n`, a held title drops at; `None` before it goes live or where the
+    /// drop leaves it in place.
+    pub fn move_gap(&self, lay: &Layout) -> Option<usize> {
+        self.gap_for(lay, self.moving?)
+    }
+
+    fn gap_for(&self, lay: &Layout, m: ColumnMove) -> Option<usize> {
+        if !m.live || lay.header.width <= 0 {
+            return None;
+        }
+        let x = m.x.clamp(lay.header.x, lay.header.right() - 1);
+        let mut edge = lay.header.x - self.left_in(lay);
+        let mut best = (i32::MAX, 0);
+        for (k, col) in self.columns.as_ref().iter().enumerate() {
+            edge += lay.col_w(col);
+            if (x - edge).abs() < best.0 {
+                best = ((x - edge).abs(), k + 1);
+            }
+        }
+        let gap = best.1;
+        (gap != m.from && gap != m.from + 1).then_some(gap)
+    }
+
+    /// Ends a move: `(from, to)`, `to` the column's new index, for the host to apply.
+    pub fn drop_header(&mut self) -> Option<(usize, usize)> {
+        let m = self.moving.take()?;
+        let gap = m.gap.filter(|_| m.live)?;
+        Some((m.from, if gap > m.from { gap - 1 } else { gap }))
+    }
+
+    /// Drops a held title where it was, its click too. True when one was held.
+    pub fn cancel_move(&mut self) -> bool {
+        let held = self.moving.take().is_some();
+        if held {
+            self.header.clear();
+        }
+        held
+    }
+}
+
 impl<R: Rows> ListView<R> {
     pub fn select(&mut self, i: Option<usize>, lay: &Layout) {
         self.selection.set_only(i.filter(|&i| i < self.rows.len()));
@@ -941,6 +1049,17 @@ impl<R: Rows> ListView<R> {
         if let Some(col) = self.columns.get_mut(i) {
             col.width = width.max(MIN_COL_W);
         }
+    }
+
+    /// Move column `from` to index `to`, the sort following its column ([`moved_index`]).
+    pub fn move_column(&mut self, from: usize, to: usize) {
+        let n = self.columns.len();
+        if from >= n || to >= n {
+            return;
+        }
+        let col = self.columns.remove(from);
+        self.columns.insert(to, col);
+        self.sort = self.sort.map(|(i, asc)| (moved_index(i, from, to), asc));
     }
 
     /// Give column `i` what the other columns, grown by `u`, leave of `width` px: the longest
@@ -1024,7 +1143,8 @@ pub fn cells_width<R: Rows>(rows: &R, i: usize, text: &TextRenderer, px: u32, u:
     u.design(widest + inset)
 }
 
-/// The header strip, clipped to itself so a scrolled column does not spill over the frame.
+/// The header strip, clipped to itself so a scrolled column does not spill over the frame; a
+/// moving title draws pressed in place, with its ghost and drop mark.
 fn draw_header<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -1034,35 +1154,90 @@ fn draw_header<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
     header: Rect,
     px: u32,
 ) {
-    let Paint { cs, s, .. } = *p;
+    let s = p.s;
     let left = lv.left_in(lay);
     header_widgets::draw_strip(c, p, header);
-    let arrow_w = header_widgets::sort_arrow_width(p);
-    let arrow_over = p.look.controls_at_100().header_arrow_over;
+    let live = lv.moving.filter(|m| m.live);
+    let mut held = None;
+    let mut edges = Vec::with_capacity(lv.columns.as_ref().len() + 1);
     let mut cx = header.x - left * s;
     for (ci, col) in lv.columns.as_ref().iter().enumerate() {
+        edges.push(cx);
         let r = Rect::new(cx, header.y, lay.col_w(col) * s, header.height);
         cx += lay.col_w(col) * s;
+        let lifted = live.is_some_and(|m| m.from == ci);
+        if lifted {
+            held = Some((ci, col, r));
+        }
         if r.right() <= header.x || r.x >= header.right() {
             continue;
         }
-        let sorted = lv.sort.filter(|&(i, _)| i == ci);
-        let t = header_widgets::draw_item(c, p, r, lv.header.of(ci), sorted.is_some());
-        // An arrow over the column centres there and leaves the title where it is unsorted.
-        if let Some((_, asc)) = sorted.filter(|_| arrow_over) {
-            let ax = r.x + (r.width / s - arrow_w + 1) / 2 * s;
-            header_widgets::draw_sort_arrow(c, p, ax, r, asc);
-        }
-        let sorted = sorted.filter(|_| !arrow_over);
-        let (tr, right_arrow) = title_room(p, col, t, sorted.is_some());
-        let align = if col.right { Align::Right } else { Align::Left };
-        let shown = text.ellipsize(&col.title, tr.width, false, px);
-        text.draw(c, tr, &shown, false, cs.button_text, align, px);
-        if let Some((_, asc)) = sorted {
-            let ax = right_arrow
-                .unwrap_or_else(|| tr.x + text.measure(&shown, false, px) + ARROW_GAP * s);
-            header_widgets::draw_sort_arrow(c, p, ax, r, asc);
-        }
+        let ptr = if lifted {
+            Interaction::Pressed
+        } else {
+            lv.header.of(ci)
+        };
+        draw_title(c, text, p, lv, (ci, col), r, ptr, px);
+    }
+    edges.push(cx);
+    let Some(m) = live else {
+        return;
+    };
+    if let Some((ci, col, r)) = held {
+        let mut ghost = c.scratch(r.width as u32, r.height as u32);
+        let at = Rect::new(0, 0, r.width, r.height);
+        header_widgets::draw_strip(&mut ghost, p, at);
+        draw_title(
+            &mut ghost,
+            text,
+            p,
+            lv,
+            (ci, col),
+            at,
+            Interaction::Idle,
+            px,
+        );
+        let dx = (m.x - m.press_x) * s;
+        let strip = Rect::new(header.x - dx, header.y, header.width, header.height);
+        let level = header_widgets::ghost_level(p);
+        let at = (r.x * c.scale(), r.y * c.scale());
+        c.mix_shifted_at(&ghost, r.intersect(&strip), (dx, 0), level, at);
+    }
+    if let Some(&x) = m.gap.and_then(|g| edges.get(g)) {
+        header_widgets::draw_move_mark(c, p, x, header);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_title<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
+    c: &mut Canvas,
+    text: &TextRenderer,
+    p: &Paint,
+    lv: &ListView<R, C, S>,
+    (ci, col): (usize, &Column),
+    r: Rect,
+    ptr: Interaction,
+    px: u32,
+) {
+    let Paint { cs, s, .. } = *p;
+    let arrow_w = header_widgets::sort_arrow_width(p);
+    let arrow_over = p.look.controls_at_100().header_arrow_over;
+    let sorted = lv.sort.filter(|&(i, _)| i == ci);
+    let t = header_widgets::draw_item(c, p, r, ptr, sorted.is_some());
+    // An arrow over the column centres there and leaves the title where it is unsorted.
+    if let Some((_, asc)) = sorted.filter(|_| arrow_over) {
+        let ax = r.x + (r.width / s - arrow_w + 1) / 2 * s;
+        header_widgets::draw_sort_arrow(c, p, ax, r, asc);
+    }
+    let sorted = sorted.filter(|_| !arrow_over);
+    let (tr, right_arrow) = title_room(p, col, t, sorted.is_some());
+    let align = if col.right { Align::Right } else { Align::Left };
+    let shown = text.ellipsize(&col.title, tr.width, false, px);
+    text.draw(c, tr, &shown, false, cs.button_text, align, px);
+    if let Some((_, asc)) = sorted {
+        let ax =
+            right_arrow.unwrap_or_else(|| tr.x + text.measure(&shown, false, px) + ARROW_GAP * s);
+        header_widgets::draw_sort_arrow(c, p, ax, r, asc);
     }
 }
 
@@ -1537,6 +1712,44 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
         self.access_rows(lay, Some((text, px)), tree, parent, key)
     }
 
+    /// The header's `access` part: a group of column headers in column order, the sorted one
+    /// with its direction.
+    pub fn access_header(
+        &self,
+        lay: &Layout,
+        tree: &mut Tree,
+        parent: NodeId,
+        key: impl std::hash::Hash,
+    ) -> NodeId {
+        let id = tree.push(parent, key, access::node(Role::Group, lay.header));
+        let mut x = lay.header.x - self.left_in(lay);
+        let cols = self.columns.as_ref();
+        for (i, col) in cols.iter().enumerate() {
+            let r = Rect::new(x, lay.header.y, lay.col_w(col), lay.header.height);
+            x += lay.col_w(col);
+            let shown = r.intersect(&lay.header);
+            let mut n = Node::new(Role::ColumnHeader);
+            n.set_label(col.title.as_str());
+            if shown.width > 0 {
+                n.set_bounds(access::bounds(shown));
+                if self.sorts {
+                    n.add_action(accesskit::Action::Click);
+                }
+            }
+            if let Some((_, asc)) = self.sort.filter(|&(k, _)| k == i) {
+                n.set_sort_direction(if asc {
+                    accesskit::SortDirection::Ascending
+                } else {
+                    accesskit::SortDirection::Descending
+                });
+            }
+            // Keyed by title so a moved column keeps its node.
+            let twin = cols[..i].iter().filter(|c| c.title == col.title).count();
+            tree.push(id, (col.title.as_str(), twin), n);
+        }
+        id
+    }
+
     fn access_rows(
         &self,
         lay: &Layout,
@@ -1545,6 +1758,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
         parent: NodeId,
         key: impl std::hash::Hash,
     ) -> NodeId {
+        self.access_header(lay, tree, parent, (&key, "header"));
         let mut n = access::node(Role::ListBox, lay.body);
         n.set_multiselectable();
         access::focusable(&mut n, true);
