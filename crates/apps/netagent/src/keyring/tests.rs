@@ -848,3 +848,51 @@ fn a_shared_profile_repointed_to_another_network_reads_no_kept_key() {
         "another SSID gets no answer from the keyring"
     );
 }
+
+/// The PSKs the keyring holds for `ssid`.
+fn kept_for(fake: &fakesecrets::Fake, ssid: &[u8]) -> Vec<String> {
+    let hex = binding(&wifi_on(ssid, ""), false)[0].1.clone();
+    let state = fake.state.lock();
+    (state.items.values())
+        .filter(|i| i.attributes.get("ssid") == Some(&hex))
+        .map(|i| i.secret.clone())
+        .collect()
+}
+
+#[test]
+fn a_shared_profiles_save_never_rebinds_a_key_kept_for_another_network() {
+    let Some((_bus, fake, conn)) = keyring(State::default()) else {
+        return;
+    };
+    zbus::block_on(save(&conn, &wifi_on(b"Home", "hunter22"), false, None)).unwrap();
+    zbus::block_on(save(&conn, &wifi_on(b"Evil", "hunter22"), false, None)).unwrap();
+    assert_eq!(
+        kept_for(&fake, b"Evil"),
+        Vec::<String>::new(),
+        "Home's key isn't kept for Evil"
+    );
+    assert_eq!(kept_for(&fake, b"Home"), ["hunter22"], "Home's item stays");
+    zbus::block_on(save(&conn, &wifi_on(b"Evil", "other"), false, None)).unwrap();
+    assert_eq!(kept_for(&fake, b"Evil"), ["other"], "a new key is kept");
+}
+
+#[test]
+fn an_owned_profiles_save_keeps_the_key_whatever_another_binding_holds() {
+    let Some((_bus, fake, conn)) = keyring(State::default()) else {
+        return;
+    };
+    zbus::block_on(save(&conn, &wifi_on(b"Home", "hunter22"), false, None)).unwrap();
+    zbus::block_on(save(&conn, &wifi_on(b"Home", "hunter22"), true, None)).unwrap();
+    assert_eq!(
+        fake.state.lock().keys(),
+        [("psk".into(), "hunter22".into())],
+        "the owned profile's unbound item replaced the bound one"
+    );
+    let state = fake.state.lock();
+    let only = state.items.values().next().unwrap();
+    assert!(
+        !only.attributes.contains_key("ssid"),
+        "{:?}",
+        only.attributes
+    );
+}
