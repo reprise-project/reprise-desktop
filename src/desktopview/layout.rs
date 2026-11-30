@@ -122,7 +122,8 @@ impl State {
         } else if view.auto_arrange {
             desktop::layout_around(grid, area, view.entries.len(), &blocked)
         } else {
-            let names: Vec<&str> = view.entries.iter().map(|e| e.name.as_str()).collect();
+            let keys: Vec<_> = view.entries.iter().map(|e| e.cell_key()).collect();
+            let names: Vec<&str> = keys.iter().map(|k| k.as_ref()).collect();
             let cells = desktop::layout_free(grid, area, &names, &view.positions, &blocked);
             if desktop::pin_flowed(grid, area, &names, &cells, &mut view.positions) {
                 crate::state::save_desktop(view.auto_arrange, &view.positions);

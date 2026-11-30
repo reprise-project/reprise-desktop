@@ -127,6 +127,30 @@ pub(super) fn migrate_launcher_keys(
     moved
 }
 
+/// Move each system icon's saved cell, listed or not, from its name key ("Documents"), which a
+/// file of that name shared, to its own key ([`desktop::old_system_keys`]). Runs only on cells
+/// saved before system keys (none `/`-led yet), and leaves a name key a file holds (`held`). True
+/// when any moved.
+pub(super) fn migrate_system_keys(
+    held: impl Fn(&str) -> bool,
+    positions: &mut BTreeMap<String, (i32, i32)>,
+) -> bool {
+    if positions.keys().any(|k| k.starts_with('/')) {
+        return false;
+    }
+    let mut moved = false;
+    for (name, key) in desktop::old_system_keys() {
+        if held(&name) {
+            continue;
+        }
+        if let Some(cell) = positions.remove(&name) {
+            positions.insert(key, cell);
+            moved = true;
+        }
+    }
+    moved
+}
+
 /// Every name in `dir`, hidden ones too; None when the listing fails at any step.
 fn folder_names(dir: &Path) -> Option<HashSet<String>> {
     std::fs::read_dir(dir)
@@ -140,25 +164,17 @@ fn folder_names(dir: &Path) -> Option<HashSet<String>> {
 /// header's rule: a file gone parks its cell, and a parked name listed again takes its cell back
 /// while no saved cell holds it. True when `positions` changed.
 pub(super) fn keep_cells(
-    entries: &[DesktopEntry],
     present: &HashSet<String>,
     positions: &mut BTreeMap<String, (i32, i32)>,
     parked: &mut HashMap<String, (i32, i32)>,
 ) -> bool {
-    let system: HashSet<&str> = (entries.iter())
-        .filter(|e| e.kind != desktop::Kind::File)
-        .map(|e| e.name.as_str())
-        .collect();
-    let mut files = positions
-        .keys()
-        .filter(|k| !system.contains(k.as_str()))
-        .peekable();
+    let mut files = positions.keys().filter(|k| !k.starts_with('/')).peekable();
     if files.peek().is_some() && !files.any(|k| present.contains(k)) {
         return false;
     }
     let mut changed = false;
     positions.retain(|name, &mut cell| {
-        let keep = system.contains(name.as_str()) || present.contains(name);
+        let keep = name.starts_with('/') || present.contains(name);
         if !keep {
             parked.insert(name.clone(), cell);
             changed = true;
@@ -548,13 +564,14 @@ impl State {
             .and_then(|(i, edit)| Some((remap(&i)?, edit)));
         view.last_click.reset();
         let mut save = migrate_launcher_keys(&view.entries, &mut view.positions);
+        // Before the relayout, which saves system keys; with no listing, the files read hold.
+        let held = |name: &str| match &present {
+            Some(present) => present.contains(name),
+            None => (view.entries.iter()).any(|e| e.kind == desktop::Kind::File && e.name == name),
+        };
+        save |= migrate_system_keys(held, &mut view.positions);
         if let Some(present) = &present {
-            save |= keep_cells(
-                &view.entries,
-                present,
-                &mut view.positions,
-                &mut view.parked,
-            );
+            save |= keep_cells(present, &mut view.positions, &mut view.parked);
         }
         if save {
             crate::state::save_desktop(view.auto_arrange, &view.positions);

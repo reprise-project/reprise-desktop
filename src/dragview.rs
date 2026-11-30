@@ -1004,7 +1004,7 @@ impl State {
                         (DragSource::Icon { .. }, DropOp::Move) => {
                             let key = index_of(source)
                                 .and_then(|i| view.entries.get(i))
-                                .map(|e| e.name.clone());
+                                .map(|e| e.cell_key().into_owned());
                             if let Some(key) = key.filter(|_| !auto) {
                                 places.push((key, cell));
                             }
