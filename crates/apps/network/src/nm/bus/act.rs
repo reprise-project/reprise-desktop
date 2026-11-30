@@ -1,5 +1,7 @@
 //! Running the commands the windows send back.
 
+use std::collections::HashSet;
+
 use super::call::{Failure, activate, auth_failure, call_auth, call_auth_raw, clean, opath, proxy};
 use super::follow::{Joining, follow};
 use super::snapshot::{get_all, object, saved};
@@ -648,6 +650,55 @@ pub(super) fn added_uuid(stdout: &str) -> Option<String> {
         .map(str::to_string)
 }
 
+/// Every saved profile's object path. NetworkManager never reuses one, so a profile listed before
+/// an import can't be the one it added.
+async fn listed(conn: &Connection) -> Result<HashSet<String>, Failure> {
+    let p = proxy(conn, SETTINGS_PATH, SETTINGS_IFACE).await?;
+    let reply = p.call_method("ListConnections", &()).await.map_err(clean)?;
+    let paths: Vec<zbus::OwnedObjectPath> = reply.body().deserialize().map_err(clean)?;
+    Ok(paths.iter().map(|p| p.as_str().to_string()).collect())
+}
+
+/// Limits to `owner` the profile `uuid` a `kind` import added, which wasn't among the paths
+/// `before` it; deleted when it can't be limited.
+pub(super) async fn claim_import(
+    conn: &Connection,
+    before: &HashSet<String>,
+    uuid: Option<&str>,
+    kind: &str,
+    owner: &str,
+) -> Result<(), Failure> {
+    let Some(uuid) = uuid else {
+        log::warn!("nmcli names no imported profile; it stays system-wide");
+        return Err(tr!("nm-import-no-uuid").into());
+    };
+    let path = (by_uuid(conn, uuid).await.ok()).filter(|p| !before.contains(p));
+    let picked = match path {
+        Some(path) => match settings_of(conn, &path).await {
+            Ok(s) if import_of(&s, kind) => Some((path, s)),
+            _ => None,
+        },
+        None => None,
+    };
+    let Some((path, current)) = picked else {
+        log::warn!("{uuid} is no VPN the import added; it stays system-wide");
+        return Err(tr!("nm-import-unknown").into());
+    };
+    let name = (current.get("connection"))
+        .and_then(|c| c.get("id"))
+        .and_then(|v| String::try_from(v.clone()).ok())
+        .unwrap_or_default();
+    let Err(e) = own(conn, &path, current, owner).await else {
+        return Ok(());
+    };
+    log::warn!("the imported {path} isn't limited to {owner} ({e:?}); deleting it");
+    if let Err(e) = delete(conn, &path).await {
+        log::warn!("the imported {path} stays: {e:?}");
+        return Err(tr!("nm-import-shared", name = name).into());
+    }
+    Err(tr!("nm-import-not-own").into())
+}
+
 /// The path of the profile `uuid`.
 async fn by_uuid(conn: &Connection, uuid: &str) -> Result<String, Failure> {
     let p = proxy(conn, SETTINGS_PATH, SETTINGS_IFACE).await?;
@@ -893,6 +944,7 @@ pub(super) async fn act(conn: &Connection, cmd: &Cmd) -> Result<(), Failure> {
         }
         Cmd::Import { path, kinds } => {
             let owner = new_owner(conn).await?;
+            let before = listed(conn).await?;
             let mut imported = Err(tr!("nm-no-vpn-plugin").into());
             for kind in kinds {
                 imported = nmcli_import(path, kind).await.map(|uuid| (kind, uuid));
@@ -901,34 +953,7 @@ pub(super) async fn act(conn: &Connection, cmd: &Cmd) -> Result<(), Failure> {
                 }
             }
             let (kind, uuid) = imported?;
-            let path = match uuid {
-                Some(uuid) => by_uuid(conn, &uuid).await.ok(),
-                None => None,
-            };
-            let picked = match path {
-                Some(path) => match settings_of(conn, &path).await {
-                    Ok(s) if import_of(&s, kind) => Some((path, s)),
-                    _ => None,
-                },
-                None => None,
-            };
-            let Some((path, current)) = picked else {
-                log::warn!("the import's profile isn't told apart; it stays system-wide");
-                return Err(tr!("nm-import-unknown").into());
-            };
-            let name = (current.get("connection"))
-                .and_then(|c| c.get("id"))
-                .and_then(|v| String::try_from(v.clone()).ok())
-                .unwrap_or_default();
-            let Err(e) = own(conn, &path, current, &owner).await else {
-                return Ok(());
-            };
-            log::warn!("the imported {path} isn't limited to {owner} ({e:?}); deleting it");
-            if let Err(e) = delete(conn, &path).await {
-                log::warn!("the imported {path} stays: {e:?}");
-                return Err(tr!("nm-import-shared", name = name).into());
-            }
-            Err(tr!("nm-import-not-own").into())
+            claim_import(conn, &before, uuid.as_deref(), kind, &owner).await
         }
         Cmd::Hotspot {
             device,

@@ -1,6 +1,6 @@
 use super::act::{
-    Asked, Write, act, added_uuid, hotspot_on, hotspot_settings, import_error, import_of,
-    join_wifi, once_more, own_hotspot, save_wifi, told,
+    Asked, Write, act, added_uuid, claim_import, hotspot_on, hotspot_settings, import_error,
+    import_of, join_wifi, once_more, own_hotspot, save_wifi, told,
 };
 use super::call::{Failure, auth_failure, clean};
 use super::follow::{Joining, Seen, Settle, Why, not_joined};
@@ -1346,6 +1346,13 @@ impl FakeSettings {
     fn list_connections(&self) -> Vec<zbus::OwnedObjectPath> {
         vec![zbus::OwnedObjectPath::try_from(HOME).unwrap()]
     }
+
+    fn get_connection_by_uuid(&self, uuid: &str) -> zbus::fdo::Result<zbus::OwnedObjectPath> {
+        match uuid {
+            HOME_UUID => Ok(zbus::OwnedObjectPath::try_from(HOME).unwrap()),
+            _ => Err(zbus::fdo::Error::Failed("No such connection.".into())),
+        }
+    }
 }
 
 /// The saved profile "Home", its settings made by its second field.
@@ -1391,6 +1398,7 @@ impl FakeProfile {
 }
 
 const HOME: &str = "/org/freedesktop/NetworkManager/Settings/1";
+const HOME_UUID: &str = "0b6c4d2e-9a41-4f3b-8c55-1d2e3f405162";
 /// The profile an `AddAndActivateConnection` adds.
 const NEW: &str = "/org/freedesktop/NetworkManager/Settings/2";
 
@@ -1602,6 +1610,46 @@ fn a_login_with_no_password_never_overwrites_one_the_profile_keeps() {
         Err(Failure::Text(reprisekit::tr!("nm-settings-changed")))
     );
     assert!(calls.lock().unwrap().is_empty(), "no Update");
+}
+
+#[test]
+fn an_import_limits_only_a_new_vpn_profile_nmcli_names() {
+    let vpn = || {
+        HashMap::from([
+            (
+                "connection".to_string(),
+                props(vec![
+                    ("id", Variant::from("Work")),
+                    ("type", Variant::from("vpn")),
+                ]),
+            ),
+            (
+                "vpn".to_string(),
+                props(vec![(
+                    "service-type",
+                    Variant::from("org.freedesktop.NetworkManager.openvpn"),
+                )]),
+            ),
+        ])
+    };
+    let none = std::collections::HashSet::new();
+    let listed = std::collections::HashSet::from([HOME.to_string()]);
+    let unknown = || Err(Failure::Text(reprisekit::tr!("nm-import-unknown")));
+    let no_uuid = Err(Failure::Text(reprisekit::tr!("nm-import-no-uuid")));
+    let other = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+    for (before, uuid, want, updated) in [
+        (&none, Some(HOME_UUID), Ok(()), true),
+        (&listed, Some(HOME_UUID), unknown(), false),
+        (&none, Some(other), unknown(), false),
+        (&none, None, no_uuid, false),
+    ] {
+        let (got, calls) = on_bus(vpn, async |c| {
+            claim_import(c, before, uuid, "openvpn", "alice").await
+        });
+        assert_eq!(got, want, "{uuid:?}, listed before: {}", before.len());
+        let made = calls.lock().unwrap().contains(&("Update", true));
+        assert_eq!(made, updated, "{uuid:?}, listed before: {}", before.len());
+    }
 }
 
 #[test]
