@@ -52,7 +52,7 @@ impl Explorer {
             icon(&["go-up"]),
             icon(&["folder"]),
         );
-        // Few themes carry a view icon, so the drawn one stands in rather than the placeholder.
+        // Few themes carry a view icon, so the drawn one stands in rather than the program icon.
         let scale = icons.scale();
         let views = (waits.first(icons, &["view-list"], px))
             .or_else(|| Some(viewsicon::draw24_grown(px, scale)));
