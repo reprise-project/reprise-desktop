@@ -56,7 +56,7 @@ struct Sound {
     /// not exist until `repriseapp::run` has a `Ctx`.
     sheet: Option<sheet::Sheet>,
     /// The sheet was built before an event gave us a `&mut Ctx` to read
-    /// the icons from, so it is drawing placeholders and wants rebuilding.
+    /// the icons from, so it is drawing Reprise's own and wants rebuilding.
     iconless: bool,
     hidden: bool,
     /// `--tray` was given: the sheet starts hidden and the tray item is
@@ -307,8 +307,8 @@ impl Sound {
         let small = list_icon_px(ctx);
         let small_icons = |ctx: &mut Ctx| {
             [
-                ctx.icons.get("audio-speakers", small),
-                ctx.icons.get("audio-input-microphone", small),
+                ctx.icons.get(sheet::SPEAKER_ICON, small),
+                ctx.icons.get(sheet::MIC_ICON, small),
             ]
         };
         if self.sheet.is_some() && !self.iconless {
@@ -320,8 +320,8 @@ impl Sound {
         }
         let [speaker_small, mic_small] = small_icons(ctx);
         let icons = sheet::Icons {
-            speaker: ctx.icons.get("audio-speakers", 32),
-            mic: ctx.icons.get("audio-input-microphone", 32),
+            speaker: ctx.icons.get(sheet::SPEAKER_ICON, 32),
+            mic: ctx.icons.get(sheet::MIC_ICON, 32),
             speaker_small,
             mic_small,
             small_px: small,
