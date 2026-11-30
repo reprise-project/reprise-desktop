@@ -85,9 +85,6 @@ pub enum Security {
     /// Opportunistic Wireless Encryption (Enhanced Open): encrypted, but joined like an open
     /// network, with no key.
     Owe,
-    /// 802.1X in Suite-B 192 mode only, which joins through a saved `wpa-eap-suite-b-192`
-    /// profile; the 802.1X dialog builds plain `wpa-eap`.
-    SuiteB,
 }
 
 impl Security {
@@ -103,7 +100,7 @@ impl Security {
         } else if rsn & 0x400 != 0 {
             Security::Sae
         } else if both & 0x2000 != 0 {
-            Security::SuiteB
+            Security::Enterprise
         } else if rsn & (0x800 | 0x1000) != 0 {
             Security::Owe
         } else if flags & 1 != 0 {
@@ -1518,7 +1515,7 @@ mod tests {
     }
 
     #[test]
-    fn owe_reads_as_enhanced_open_and_suite_b_on_its_own() {
+    fn owe_reads_as_enhanced_open_and_suite_b_as_8021x() {
         assert_eq!(Security::from_flags(1, 0, 0x800), Security::Owe);
         assert_eq!(
             Security::from_flags(0, 0, 0x1000),
@@ -1530,12 +1527,8 @@ mod tests {
             Security::Psk,
             "PSK beside OWE is Psk"
         );
-        assert_eq!(Security::from_flags(1, 0, 0x2000), Security::SuiteB);
-        assert_eq!(
-            Security::from_flags(1, 0, 0x2200),
-            Security::Enterprise,
-            "plain 802.1X beside Suite-B is Enterprise"
-        );
+        assert_eq!(Security::from_flags(1, 0, 0x2000), Security::Enterprise);
+        assert_eq!(Security::from_flags(1, 0, 0x2200), Security::Enterprise);
     }
 
     #[test]
