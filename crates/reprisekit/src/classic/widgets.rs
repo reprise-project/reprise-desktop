@@ -784,13 +784,6 @@ pub fn draw_arrow_h(c: &mut Canvas, r: Rect, s: i32, right: bool, color: Color) 
     }
 }
 
-pub fn placeholder(w: i32, h: i32) -> Canvas {
-    let mut c = Canvas::new(w.max(1) as u32, h.max(1) as u32);
-    c.fill_rect(c.bounds(), Color::rgb(0, 0, 0));
-    c.fill_rect(Rect::new(1, 1, w - 2, h - 2), Color::rgb(0xFF, 0x00, 0xFF));
-    c
-}
-
 pub fn draw_size_grip(c: &mut Canvas, cs: &ColorScheme, r: Rect, s: i32) {
     c.fill_rect(r, cs.button_face);
     let n = r.width / s;

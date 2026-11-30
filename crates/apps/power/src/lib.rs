@@ -91,7 +91,7 @@ struct PowerApp {
     nav_icon: PlaceIcon,
     /// The icon of the box an unknown address gets.
     error_icon: PlaceIcon,
-    /// The sheet was built before an event gave us a `&mut Ctx` to read the icon from, so it draws a placeholder and wants rebuilding.
+    /// The sheet was built before an event gave us a `&mut Ctx` to read the icon from, so it draws the mains plug and wants rebuilding.
     iconless: bool,
     hidden: bool,
     tray_only: bool,
