@@ -263,6 +263,14 @@ pub fn allow_launching(path: &Path) -> io::Result<()> {
     allow_exec(&file)
 }
 
+/// Allow the launcher this process just wrote as `bytes` through `file` to launch: the marker over
+/// those bytes, then the owner's execute bit, both on that open file, so a file put in its place
+/// meanwhile is never marked.
+pub fn allow_written(file: &std::fs::File, bytes: &[u8]) -> io::Result<()> {
+    mark_written(file, bytes)?;
+    allow_exec(file)
+}
+
 /// What Allow Launching from the box that asks ([`allow_shown`]) did.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Allowed {
