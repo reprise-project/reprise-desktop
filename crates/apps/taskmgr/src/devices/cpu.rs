@@ -1,8 +1,8 @@
 //! The processor's figures: its layout and caches from sysfs topology, its speeds and policy
-//! from cpufreq, its package power from powercap, all readable without root.
+//! from cpufreq, its package power from powercap's RAPL counters, which only root can read.
 
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use super::disk::read_trim;
@@ -15,7 +15,6 @@ pub struct Layout {
     pub logical: usize,
     /// The hardware's virtualization extension: "VT-x" or "AMD-V".
     pub virtualization: Option<&'static str>,
-    /// Running under a hypervisor.
     pub guest: bool,
     /// Each level's size in bytes over the whole machine, L1 data and instruction together.
     pub caches: [Option<u64>; 3],
@@ -24,19 +23,18 @@ pub struct Layout {
     pub driver: Option<String>,
 }
 
-/// What changes from sample to sample.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Live {
     /// The mean of every logical processor's current speed, in kHz.
     pub khz: Option<u64>,
     pub governor: Option<String>,
     pub energy_preference: Option<String>,
-    /// The package's draw in watts.
+    /// The package's draw in watts: RAPL's where it is readable, else the CPU sensor chip's.
     pub watts: Option<f64>,
     pub uptime_secs: Option<u64>,
 }
 
-fn cpus(root: &Path) -> Vec<std::path::PathBuf> {
+pub fn cpus(root: &Path) -> Vec<PathBuf> {
     let dir = root.join("sys/devices/system/cpu");
     let Ok(entries) = std::fs::read_dir(&dir) else {
         return Vec::new();
@@ -56,6 +54,18 @@ fn cpus(root: &Path) -> Vec<std::path::PathBuf> {
     out
 }
 
+/// The core a logical processor with topology directory `t` in package `pkg` belongs to, as
+/// the list of its threads. `core_id` alone repeats across an arm cluster or an older kernel's
+/// dies, so it is the last resort.
+fn core(t: &Path, pkg: &str) -> String {
+    (["core_cpus_list", "thread_siblings_list"].iter())
+        .find_map(|f| read_trim(&t.join(f)))
+        .unwrap_or_else(|| {
+            let id = read_trim(&t.join("core_id")).unwrap_or_default();
+            format!("{pkg}/{id}")
+        })
+}
+
 /// `size` as sysfs writes a cache's: "48K", "2048K", "32M".
 fn cache_bytes(s: &str) -> Option<u64> {
     let (n, mul) = match s.as_bytes().last()? {
@@ -67,19 +77,18 @@ fn cache_bytes(s: &str) -> Option<u64> {
     Some(n.parse::<u64>().ok()? * mul)
 }
 
-/// The processor under `root` (`/` on a live system); `cpuinfo` is `/proc/cpuinfo`'s text.
-pub fn layout(root: &Path, cpuinfo: &str) -> Layout {
-    let cpus = cpus(root);
+/// The processor under `root` (`/` on a live system) with logical processors `cpus`; `cpuinfo`
+/// is `/proc/cpuinfo`'s text.
+pub fn layout(root: &Path, cpus: &[PathBuf], cpuinfo: &str) -> Layout {
     let mut packages = BTreeSet::new();
     let mut cores = BTreeSet::new();
     let mut caches: [BTreeSet<(String, String)>; 3] = Default::default();
     let mut sizes = [None::<u64>; 3];
-    for c in &cpus {
+    for c in cpus {
         let t = c.join("topology");
         let pkg = read_trim(&t.join("physical_package_id")).unwrap_or_default();
-        let core = read_trim(&t.join("core_id")).unwrap_or_default();
         packages.insert(pkg.clone());
-        cores.insert((pkg, core));
+        cores.insert(core(&t, &pkg));
         let Ok(idx) = std::fs::read_dir(c.join("cache")) else {
             continue;
         };
@@ -134,14 +143,16 @@ pub fn layout(root: &Path, cpuinfo: &str) -> Layout {
     }
 }
 
-/// The package energy counters readable without root, as powercap's RAPL zones give them.
+/// The packages' energy counters together, from powercap's RAPL zones; None where `energy_uj`
+/// is root's alone. The MMIO zones repeat the MSR ones and are left out.
 fn energy_uj(root: &Path) -> Option<u64> {
     let dir = std::fs::read_dir(root.join("sys/class/powercap")).ok()?;
     let mut total = None;
     for e in dir.flatten() {
         let name = e.file_name();
         let name = name.to_string_lossy();
-        let package = name.matches(':').count() == 1
+        let package = name.starts_with("intel-rapl:")
+            && name.matches(':').count() == 1
             && read_trim(&e.path().join("name")).is_some_and(|n| n.starts_with("package"));
         if package
             && let Some(v) =
@@ -174,8 +185,8 @@ pub struct Meter {
 }
 
 impl Meter {
-    pub fn sample(&mut self, root: &Path, now: Instant) -> Live {
-        let cpus = cpus(root);
+    /// `cpus` as [`cpus`] found them at the last rescan.
+    pub fn sample(&mut self, root: &Path, cpus: &[PathBuf], now: Instant) -> Live {
         let speeds: Vec<u64> = (cpus.iter())
             .filter_map(|c| read_trim(&c.join("cpufreq/scaling_cur_freq"))?.parse().ok())
             .collect();

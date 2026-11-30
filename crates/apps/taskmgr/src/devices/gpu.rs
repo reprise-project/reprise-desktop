@@ -109,7 +109,6 @@ pub fn amd_vram(dev: &Path) -> Option<(u64, u64)> {
     Some((n("mem_info_vram_used")?, n("mem_info_vram_total")?)).filter(|&(_, t)| t > 0)
 }
 
-/// What a card reports past its usage, each read where its driver gives it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Extra {
     /// Core and memory clocks in MHz.
@@ -142,20 +141,22 @@ pub fn pcie_gen(speed: &str) -> Option<u8> {
         .map(|i| i as u8 + 1)
 }
 
-/// The link, clocks and AMD's shared memory of card `c` under `root`; power and the video
-/// engine come from the hwmon chip and NVML.
+/// Card `c`'s PCIe link: its generation and lane count.
+pub fn link(c: &Card) -> Option<(u8, u32)> {
+    let pci = pci_of(&c.dev).unwrap_or(&c.dev);
+    let width = read_trim(&pci.join("current_link_width"))?
+        .parse::<u32>()
+        .ok()?;
+    let generation = pcie_gen(&read_trim(&pci.join("current_link_speed"))?)?;
+    (width > 0).then_some((generation, width))
+}
+
+/// The clocks and AMD's shared memory of card `c` under `root`; the link comes from [`link`],
+/// power and the video engine from the hwmon chip and NVML.
 pub fn extra(root: &Path, c: &Card) -> Extra {
     let n = |p: PathBuf| read_trim(&p)?.parse::<u64>().ok();
-    let pci = pci_of(&c.dev).unwrap_or(&c.dev);
-    let link = read_trim(&pci.join("current_link_speed"))
-        .and_then(|s| pcie_gen(&s))
-        .zip(n(pci.join("current_link_width")).map(|w| w as u32))
-        .filter(|(_, w)| *w > 0);
     let class = root.join("sys/class/drm").join(&c.card);
-    let mut e = Extra {
-        link,
-        ..Extra::default()
-    };
+    let mut e = Extra::default();
     match c.driver.as_str() {
         "amdgpu" => {
             let dpm = |f: &str| dpm_current(&std::fs::read_to_string(c.dev.join(f)).ok()?);
@@ -268,7 +269,11 @@ mod tests {
         let e = extra(r, &cards[0]);
         assert_eq!((e.core_mhz, e.mem_mhz), (Some(800), Some(2800)));
         assert_eq!(e.shared, Some((144_703_488, 13_529_202_688)));
-        assert_eq!(e.link, Some((4, 16)), "16 GT/s is the fourth generation");
+        assert_eq!(
+            link(&cards[0]),
+            Some((4, 16)),
+            "16 GT/s is the fourth generation"
+        );
         assert_eq!(pcie_gen("2.5 GT/s PCIe"), Some(1));
         assert_eq!(pcie_gen("Unknown"), None);
     }

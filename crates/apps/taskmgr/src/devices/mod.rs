@@ -38,7 +38,7 @@ pub struct DiskRates {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PartReading {
     pub part: parts::Partition,
-    /// Used and whole bytes of its file system, while it is mounted.
+    /// Used and whole bytes of its file systems together, while one is mounted.
     pub usage: Option<(u64, u64)>,
 }
 
@@ -138,12 +138,15 @@ pub struct Sampler {
     cpu: cpu::Layout,
     cpu_meter: cpu::Meter,
     modules: mem::Modules,
-    /// Each disk's partitions, by disk name.
-    parts: HashMap<String, Vec<parts::Partition>>,
+    parts: HashMap<String, Vec<(parts::Partition, Vec<parts::Mount>)>>,
     scanned: Option<Instant>,
-    disks: Vec<disk::Disk>,
-    nets: Vec<net::Adapter>,
-    cards: Vec<gpu::Card>,
+    cpus: Vec<PathBuf>,
+    /// Each disk with its device, resolved, to find its sensor chip.
+    disks: Vec<(disk::Disk, Option<PathBuf>)>,
+    /// Each adapter with its hardware address.
+    nets: Vec<(net::Adapter, Option<String>)>,
+    /// Each card with its PCIe link, unread while the card slept.
+    cards: Vec<(gpu::Card, Option<(u8, u32)>)>,
     chips: Vec<hwmon::ChipLayout>,
     names: gpu::Names,
     /// Opened at the first NVIDIA card; `Some(None)` once it failed.
@@ -172,6 +175,7 @@ impl Sampler {
             modules: mem::Modules::default(),
             parts: HashMap::new(),
             scanned: None,
+            cpus: Vec::new(),
             disks: Vec::new(),
             nets: Vec::new(),
             cards: Vec::new(),
@@ -194,18 +198,36 @@ impl Sampler {
             return false;
         }
         self.scanned = Some(now);
-        self.disks = disk::scan(&self.root);
-        let cpuinfo = std::fs::read_to_string(self.root.join("proc/cpuinfo")).unwrap_or_default();
-        self.cpu = cpu::layout(&self.root, &cpuinfo);
-        self.modules = mem::read(&self.root);
-        let mounts = parts::read_mounts(&self.root);
-        self.parts = (self.disks.iter())
-            .map(|d| (d.name.clone(), parts::scan(&self.root, &d.name, &mounts)))
+        let root = &self.root;
+        self.disks = (disk::scan(root).into_iter())
+            .map(|d| {
+                let dev =
+                    std::fs::canonicalize(root.join("sys/block").join(&d.name).join("device"));
+                (d, dev.ok())
+            })
             .collect();
-        self.nets = net::scan(&self.root);
-        self.cards = gpu::scan(&self.root, &mut self.names);
-        self.chips = hwmon::scan(&self.root);
-        if self.nvml.is_none() && self.cards.iter().any(|c| c.driver == "nvidia") {
+        let cpuinfo = std::fs::read_to_string(root.join("proc/cpuinfo")).unwrap_or_default();
+        self.cpus = cpu::cpus(root);
+        self.cpu = cpu::layout(root, &self.cpus, &cpuinfo);
+        self.modules = mem::read(root);
+        let mounts = parts::read_mounts(root);
+        self.parts = (self.disks.iter())
+            .map(|(d, _)| (d.name.clone(), parts::scan(root, &d.name, &mounts)))
+            .collect();
+        self.nets = (net::scan(root).into_iter())
+            .map(|a| {
+                let mac = net::hw_address(root, &a.name);
+                (a, mac)
+            })
+            .collect();
+        self.cards = (gpu::scan(root, &mut self.names).into_iter())
+            .map(|c| {
+                let link = (!hwmon::suspended(&c.dev)).then(|| gpu::link(&c)).flatten();
+                (c, link)
+            })
+            .collect();
+        self.chips = hwmon::scan(root);
+        if self.nvml.is_none() && self.cards.iter().any(|(c, _)| c.driver == "nvidia") {
             self.nvml = Some(nvml::Nvml::open());
         }
         true
@@ -216,21 +238,26 @@ impl Sampler {
     pub fn sample(&mut self, now: Instant, procs: &[(i32, u64)]) -> Readings {
         let rescanned = self.rescan(now);
         let sensors = hwmon::read(&self.chips);
-        let cpu_chip = sensors
-            .iter()
-            .find(|c| CPU_CHIPS.contains(&c.name.as_str()));
+        let cpu_chips = || (sensors.iter()).filter(|c| CPU_CHIPS.contains(&c.name.as_str()));
+        let cpu_chip = cpu_chips().next();
+        let mut cpu_live = self.cpu_meter.sample(&self.root, &self.cpus, now);
+        if cpu_live.watts.is_none() {
+            cpu_live.watts = cpu_chips().find_map(|c| c.first(hwmon::Unit::Watts));
+        }
         let mut r = Readings {
             cpu_name: self.cpu_name.clone(),
             cpu_temp: cpu_chip.and_then(|c| c.first(hwmon::Unit::Celsius)),
             cpu_fan: cpu_chip.and_then(|c| c.first(hwmon::Unit::Rpm)),
             cpu: self.cpu.clone(),
-            cpu_live: self.cpu_meter.sample(&self.root, now),
+            cpu_live,
             modules: self.modules.clone(),
             disks: self.disks(now, &sensors),
             nets: self.nets(now),
             ..Readings::default()
         };
-        let mut gpus: Vec<GpuReading> = self.cards.iter().map(|c| self.gpu(c, &sensors)).collect();
+        let mut gpus: Vec<GpuReading> = (self.cards.iter())
+            .map(|(c, link)| self.gpu(c, *link, &sensors))
+            .collect();
         let fdinfo = self.proc_gpu || gpus.iter().any(|g| g.source == Source::None && !g.asleep);
         if fdinfo {
             let usage = self.clients(now, procs, rescanned);
@@ -258,7 +285,7 @@ impl Sampler {
         let stats = disk::read_stats(&self.root);
         let prev = self.disk_prev.replace((now, stats.clone()));
         (self.disks.iter())
-            .filter_map(|d| {
+            .filter_map(|(d, dev)| {
                 let s = *stats.get(&d.name)?;
                 let rates = prev.as_ref().and_then(|(then, p)| {
                     let p = p.get(&d.name)?;
@@ -266,16 +293,13 @@ impl Sampler {
                     (secs > 0.0).then(|| disk_rates(*p, s, secs))
                 });
                 let parts: Vec<PartReading> = (self.parts.get(&d.name).into_iter().flatten())
-                    .map(|p| PartReading {
-                        usage: (p.mounts.first()).and_then(|m| parts::usage(&self.root, m)),
+                    .map(|(p, on)| PartReading {
+                        usage: parts::usage_of(on, |m| parts::usage(&self.root, m)),
                         part: p.clone(),
                     })
                     .collect();
-                let dev =
-                    std::fs::canonicalize(self.root.join("sys/block").join(&d.name).join("device"))
-                        .ok();
                 let temp = (sensors.iter())
-                    .find(|c| dev.is_some() && c.device == dev)
+                    .find(|c| dev.is_some() && c.device == *dev)
                     .and_then(|c| c.first(hwmon::Unit::Celsius));
                 Some(DiskReading {
                     disk: d.clone(),
@@ -292,7 +316,7 @@ impl Sampler {
 
     fn nets(&mut self, now: Instant) -> Vec<NetReading> {
         let counters: Vec<(String, Counters)> = (self.nets.iter())
-            .filter_map(|a| Some((a.name.clone(), netspeed::read_iface(&self.root, &a.name)?)))
+            .filter_map(|(a, _)| Some((a.name.clone(), netspeed::read_iface(&self.root, &a.name)?)))
             .collect();
         let found = net::pick(&net::addresses());
         let rates = self
@@ -300,7 +324,7 @@ impl Sampler {
             .sample_each(now, &counters)
             .unwrap_or_default();
         let mut out: Vec<NetReading> = (self.nets.iter())
-            .filter_map(|a| {
+            .filter_map(|(a, mac)| {
                 let total = counters.iter().find(|(n, _)| *n == a.name)?.1;
                 let up = net::up(&self.root, &a.name);
                 Some(NetReading {
@@ -311,7 +335,7 @@ impl Sampler {
                     total,
                     up,
                     speed: up.then(|| net::speed(&self.root, &a.name)).flatten(),
-                    hw_address: net::hw_address(&self.root, &a.name),
+                    hw_address: mac.clone(),
                     addresses: found.get(&a.name).cloned().unwrap_or_default(),
                 })
             })
@@ -320,7 +344,7 @@ impl Sampler {
         out
     }
 
-    fn gpu(&self, c: &gpu::Card, sensors: &[hwmon::Chip]) -> GpuReading {
+    fn gpu(&self, c: &gpu::Card, link: Option<(u8, u32)>, sensors: &[hwmon::Chip]) -> GpuReading {
         let mut g = GpuReading {
             card: c.clone(),
             busy: None,
@@ -334,7 +358,10 @@ impl Sampler {
         if g.asleep {
             return g;
         }
-        g.extra = gpu::extra(&self.root, c);
+        g.extra = gpu::Extra {
+            link,
+            ..gpu::extra(&self.root, c)
+        };
         if let Some(chip) = sensors
             .iter()
             .find(|s| s.device.as_deref() == Some(c.dev.as_path()))

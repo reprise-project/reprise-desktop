@@ -1267,6 +1267,9 @@ pub fn shown(t: &TaskMgr) -> Shown {
                 disk::Kind::Nvme => tr!("disk-nvme"),
                 disk::Kind::Ssd => tr!("disk-ssd"),
                 disk::Kind::Hdd => tr!("disk-hdd"),
+                disk::Kind::Removable => tr!("disk-removable"),
+                disk::Kind::Sd => tr!("disk-sd"),
+                disk::Kind::Emmc => tr!("disk-emmc"),
             };
             values.extend([
                 ("heading", heading),

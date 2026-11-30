@@ -124,7 +124,6 @@ pub struct Addresses {
     pub v6: Option<std::net::Ipv6Addr>,
 }
 
-/// `found`'s addresses per interface, picked as [`Addresses`] says.
 pub fn pick(found: &[(String, std::net::IpAddr)]) -> std::collections::HashMap<String, Addresses> {
     let mut out: std::collections::HashMap<String, Addresses> = Default::default();
     for (name, ip) in found {

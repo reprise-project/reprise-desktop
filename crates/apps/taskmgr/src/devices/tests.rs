@@ -256,7 +256,18 @@ fn the_processor_is_counted_by_topology_and_its_caches_once_per_shared_set() {
     write(r, "sys/class/powercap/intel-rapl:0/energy_uj", "1000000\n");
     write(r, "sys/class/powercap/intel-rapl:0:0/name", "core\n");
     write(r, "sys/class/powercap/intel-rapl:0:0/energy_uj", "900000\n");
-    let l = cpu::layout(r, "flags\t\t: fpu svm hypervisor\n");
+    write(
+        r,
+        "sys/class/powercap/intel-rapl-mmio:0/name",
+        "package-0\n",
+    );
+    write(
+        r,
+        "sys/class/powercap/intel-rapl-mmio:0/energy_uj",
+        "1000000\n",
+    );
+    let cpus = cpu::cpus(r);
+    let l = cpu::layout(r, &cpus, "flags\t\t: fpu svm hypervisor\n");
     assert_eq!((l.sockets, l.cores, l.logical), (1, 2, 4));
     assert_eq!(
         l.caches,
@@ -268,16 +279,21 @@ fn the_processor_is_counted_by_topology_and_its_caches_once_per_shared_set() {
     assert_eq!(l.driver.as_deref(), Some("amd-pstate-epp"));
     let mut m = cpu::Meter::default();
     let t = Instant::now();
-    let first = m.sample(r, t);
+    let first = m.sample(r, &cpus, t);
     assert_eq!(first.khz, Some(2_500_000), "the mean of the four");
     assert_eq!(first.uptime_secs, Some(3974));
     assert_eq!(first.watts, None, "nothing to measure against yet");
     write(r, "sys/class/powercap/intel-rapl:0/energy_uj", "7000000\n");
-    let next = m.sample(r, t + Duration::from_secs(1));
+    write(
+        r,
+        "sys/class/powercap/intel-rapl-mmio:0/energy_uj",
+        "7000000\n",
+    );
+    let next = m.sample(r, &cpus, t + Duration::from_secs(1));
     assert_eq!(
         next.watts,
         Some(6.0),
-        "the package zone, not its core subzone"
+        "the package zone once, not its core subzone or its MMIO twin"
     );
     assert_eq!(next.governor.as_deref(), Some("powersave"));
     assert_eq!(next.energy_preference, None);
@@ -288,7 +304,7 @@ fn the_processor_is_counted_by_topology_and_its_caches_once_per_shared_set() {
         "cpu MHz\t\t: 2400.000\ncpu MHz\t\t: 2600.500\n",
     );
     assert_eq!(
-        cpu::Meter::default().sample(bare.path(), t).khz,
+        cpu::Meter::default().sample(bare.path(), &[], t).khz,
         Some(2_500_250),
         "cpuinfo's speeds without cpufreq"
     );
@@ -332,6 +348,7 @@ fn partitions_gather_their_mounts_through_stacked_devices_and_udevs_file_system(
         ("nvme0n1p1", "1000", "259:1"),
         ("nvme0n1p2", "2000", "259:2"),
         ("nvme0n1p3", "500", "259:3"),
+        ("nvme0n1p4", "3000", "259:4"),
     ] {
         write(r, &format!("{disk}/{p}/partition"), "1\n");
         write(r, &format!("{disk}/{p}/size"), &format!("{size}\n"));
@@ -341,15 +358,20 @@ fn partitions_gather_their_mounts_through_stacked_devices_and_udevs_file_system(
     write(r, "sys/block/dm-0/holders/.keep", "");
     write(r, "run/udev/data/b259:2", "E:ID_FS_TYPE=crypto_LUKS\n");
     write(r, "run/udev/data/b259:3", "E:ID_FS_TYPE=swap\n");
+    write(r, &format!("{disk}/nvme0n1p4/holders/dm-1"), "");
+    write(r, &format!("{disk}/nvme0n1p4/holders/dm-2"), "");
     link(r, "dev/mapper/root", Path::new("../dm-0"));
+    link(r, "dev/mapper/vg-var", Path::new("../dm-1"));
+    link(r, "dev/mapper/vg-home", Path::new("../dm-2"));
     let mounts = parts::parse_mounts(
         r,
         "/dev/nvme0n1p1 /boot vfat rw 0 0\n/dev/mapper/root / btrfs rw,subvol=/@ 0 0\n\
-         /dev/mapper/root /srv\\040data btrfs rw,subvol=/@srv 0 0\nproc /proc proc rw 0 0\n",
+         /dev/mapper/root /srv\\040data btrfs rw,subvol=/@srv 0 0\nproc /proc proc rw 0 0\n\
+         /dev/mapper/vg-var /var ext4 rw 0 0\n/dev/mapper/vg-home /home xfs rw 0 0\n",
     );
     let got = parts::scan(r, "nvme0n1", &mounts);
     let summary: Vec<(&str, Option<&str>, Vec<&str>, u64)> = (got.iter())
-        .map(|p| {
+        .map(|(p, _)| {
             let m = p.mounts.iter().map(String::as_str).collect();
             (p.name.as_str(), p.fs.as_deref(), m, p.bytes)
         })
@@ -365,14 +387,209 @@ fn partitions_gather_their_mounts_through_stacked_devices_and_udevs_file_system(
                 2000 * 512
             ),
             ("nvme0n1p3", Some("swap"), vec![], 500 * 512),
+            ("nvme0n1p4", Some("ext4"), vec!["/var", "/home"], 3000 * 512),
         ],
-        "the LUKS partition holds the btrfs file system and its subvolumes"
+        "the LUKS partition holds the btrfs file system and its subvolumes, the LVM one two volumes"
     );
+    let size = |m: &parts::Mount| match m.target.as_str() {
+        "/" => Some((10, 100)),
+        "/var" => Some((5, 20)),
+        "/home" => Some((7, 30)),
+        t => panic!("{t} is a second mount of a file system already counted"),
+    };
+    assert_eq!(parts::usage_of(&got[1].1, size), Some((10, 100)));
+    assert_eq!(
+        parts::usage_of(&got[3].1, size),
+        Some((12, 50)),
+        "both volumes on the physical volume"
+    );
+    assert_eq!(parts::usage_of(&got[2].1, size), None, "not mounted");
     std::fs::create_dir_all(r.join("boot")).unwrap();
-    assert!(parts::usage(r, "/boot").is_some_and(|(u, t)| u <= t && t > 0));
-    assert_eq!(parts::usage(r, "/missing"), None);
+    assert!(parts::usage(r, &got[0].1[0]).is_some_and(|(u, t)| u <= t && t > 0));
     let disks = disk::scan(r);
     assert_eq!(disks[0].kind, disk::Kind::Nvme);
     assert_eq!(disks[0].serial.as_deref(), Some("SN0001"));
     assert_eq!(disks[0].wwn.as_deref(), Some("eui.ace42e0001"));
+}
+
+/// Logical processor `cpu`'s topology under `root`: its package, `core_id` and the threads of
+/// its core.
+fn topology(root: &Path, cpu: usize, package: usize, core_id: usize, threads: &str) {
+    let at = format!("sys/devices/system/cpu/cpu{cpu}/topology");
+    write(
+        root,
+        &format!("{at}/physical_package_id"),
+        &format!("{package}\n"),
+    );
+    write(root, &format!("{at}/core_id"), &format!("{core_id}\n"));
+    write(
+        root,
+        &format!("{at}/core_cpus_list"),
+        &format!("{threads}\n"),
+    );
+    write(
+        root,
+        &format!("{at}/thread_siblings_list"),
+        &format!("{threads}\n"),
+    );
+}
+
+#[test]
+fn cores_are_counted_by_their_threads_where_core_id_repeats_across_clusters_and_dies() {
+    let arm = tempfile::tempdir().unwrap();
+    for (cpu, id) in [0, 1, 2, 3, 0, 1, 0, 1].into_iter().enumerate() {
+        topology(arm.path(), cpu, 0, id, &cpu.to_string());
+    }
+    let l = cpu::layout(arm.path(), &cpu::cpus(arm.path()), "");
+    assert_eq!((l.sockets, l.cores, l.logical), (1, 8, 8));
+
+    let amd = tempfile::tempdir().unwrap();
+    for cpu in 0..16 {
+        let core = cpu % 8;
+        topology(
+            amd.path(),
+            cpu,
+            0,
+            core % 4,
+            &format!("{core},{}", core + 8),
+        );
+    }
+    let l = cpu::layout(amd.path(), &cpu::cpus(amd.path()), "");
+    assert_eq!((l.sockets, l.cores, l.logical), (1, 8, 16));
+}
+
+#[test]
+fn memory_slots_span_every_array() {
+    let mut db = String::from("E:MEMORY_ARRAY_NUM_DEVICES=4\nE:MEMORY_ARRAY_NUM_DEVICES=4\n");
+    for i in 0..8 {
+        let size = if i % 2 == 0 { "17179869184" } else { "0" };
+        db += &format!("E:MEMORY_DEVICE_{i}_SIZE={size}\n");
+    }
+    db += "E:MEMORY_DEVICE_7_TYPE=DDR4\n";
+    let m = mem::parse(&db);
+    assert_eq!(m.slots, Some((4, 8)));
+    assert_eq!(m.kind, None, "the module in slot 7 has no size");
+}
+
+#[test]
+fn usage_skips_fuse_and_a_mount_point_that_reports_another_device() {
+    let root = tempfile::tempdir().unwrap();
+    let r = root.path();
+    std::fs::create_dir_all(r.join("mnt")).unwrap();
+    let here = std::os::unix::fs::MetadataExt::dev(&std::fs::metadata(r).unwrap());
+    let (major, minor) = (libc::major(here), libc::minor(here));
+    write(r, "sys/class/block/sdb1/dev", &format!("{major}:{minor}\n"));
+    write(
+        r,
+        "sys/class/block/sdc1/dev",
+        &format!("{major}:{}\n", minor + 1),
+    );
+    let mounts = parts::parse_mounts(
+        r,
+        "/dev/sdb1 /mnt ext4 rw 0 0\n/dev/sdc1 /mnt vfat rw 0 0\n/dev/sdd1 /mnt fuseblk rw 0 0\n",
+    );
+    assert!(parts::usage(r, &mounts[0]).is_some());
+    assert_eq!(
+        parts::usage(r, &mounts[1]),
+        None,
+        "unmounted since: the mount point is the parent file system's"
+    );
+    let stat = |m: &parts::Mount| -> Option<(u64, u64)> {
+        assert_ne!(m.fs, "fuseblk", "statvfs on FUSE waits on its daemon");
+        Some((1, 2))
+    };
+    assert_eq!(parts::usage_of(&mounts[2..], stat), None);
+}
+
+#[test]
+fn a_root_mounted_without_an_initramfs_is_found_by_its_device_number() {
+    let root = tempfile::tempdir().unwrap();
+    let r = root.path();
+    let here = std::os::unix::fs::MetadataExt::dev(&std::fs::metadata(r).unwrap());
+    let dev = format!("{}:{}", libc::major(here), libc::minor(here));
+    let part = r.join("sys/devices/platform/mmc/block/mmcblk0/mmcblk0p2");
+    std::fs::create_dir_all(&part).unwrap();
+    link(r, &format!("sys/dev/block/{dev}"), &part);
+    write(r, "sys/class/block/mmcblk0p2/dev", &format!("{dev}\n"));
+    let m = parts::parse_mounts(r, "/dev/root / ext4 rw 0 0\n/dev/root / btrfs rw 0 0\n");
+    assert_eq!(m[0].block, "mmcblk0p2");
+    assert_eq!(m[0].dev.as_deref(), Some(dev.as_str()));
+    assert_eq!(
+        (m[1].block.as_str(), m[1].dev.as_deref()),
+        ("root", None),
+        "btrfs reports an anonymous device"
+    );
+}
+
+#[test]
+fn a_disk_in_a_partitioned_md_array_lists_the_arrays_mounts() {
+    let root = tempfile::tempdir().unwrap();
+    let r = root.path();
+    for d in ["sda", "sdb"] {
+        write(r, &format!("sys/block/{d}/size"), "1000\n");
+        write(r, &format!("sys/block/{d}/holders/md0"), "");
+    }
+    write(r, "sys/block/md0/md0p1/partition", "1\n");
+    let mounts = parts::parse_mounts(r, "/dev/md0p1 /data ext4 rw 0 0\n");
+    let got = parts::scan(r, "sda", &mounts);
+    assert_eq!(got.len(), 1);
+    assert_eq!(
+        (got[0].0.name.as_str(), got[0].0.mounts.as_slice()),
+        ("sda", &["/data".to_string()][..])
+    );
+}
+
+#[test]
+fn the_cpu_draw_comes_from_its_sensor_chip_where_rapl_is_unreadable() {
+    let root = tempfile::tempdir().unwrap();
+    let r = root.path();
+    machine(r);
+    write(r, "sys/class/hwmon/hwmon2/name", "zenpower\n");
+    write(r, "sys/class/hwmon/hwmon2/power1_input", "35500000\n");
+    let read = Sampler::new(r).sample(Instant::now(), &[]);
+    assert_eq!(read.cpu_live.watts, Some(35.5));
+    assert_eq!(
+        read.cpu_temp,
+        Some(61.5),
+        "k10temp still gives the temperature"
+    );
+}
+
+#[test]
+fn static_figures_are_read_again_only_at_the_rescan() {
+    let root = tempfile::tempdir().unwrap();
+    let r = root.path();
+    machine(r);
+    topology(r, 0, 0, 0, "0");
+    write(
+        r,
+        "sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq",
+        "1000000\n",
+    );
+    write(r, "sys/class/net/enp4s0/address", "84:47:09:80:49:1e\n");
+    let mut s = Sampler::new(r);
+    let t = Instant::now();
+    s.sample(t, &[]);
+    topology(r, 1, 0, 1, "1");
+    write(
+        r,
+        "sys/devices/system/cpu/cpu1/cpufreq/scaling_cur_freq",
+        "3000000\n",
+    );
+    write(r, "sys/class/net/enp4s0/address", "84:47:09:80:49:1f\n");
+    let next = s.sample(t + Duration::from_secs(1), &[]);
+    assert_eq!(next.cpu_live.khz, Some(1_000_000));
+    assert_eq!(
+        next.nets[0].hw_address.as_deref(),
+        Some("84:47:09:80:49:1E")
+    );
+    let later = s.sample(t + RESCAN, &[]);
+    assert_eq!(
+        (later.cpu.logical, later.cpu_live.khz),
+        (2, Some(2_000_000))
+    );
+    assert_eq!(
+        later.nets[0].hw_address.as_deref(),
+        Some("84:47:09:80:49:1F")
+    );
 }
