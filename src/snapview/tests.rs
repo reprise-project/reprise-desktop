@@ -1371,6 +1371,49 @@ fn a_maximized_window_carried_to_the_other_output_stays_maximized_there() {
 }
 
 #[test]
+fn a_fullscreen_window_carried_to_the_other_output_fills_it_and_leaves_fullscreen_there() {
+    let (mut h, mut c, w, small, big) = two_sizes();
+    h.state.move_to(w, 100, 120);
+    h.roundtrip(&mut c);
+    let normal = h.state.win(w).expect("window").frame_rect();
+    h.state.set_fullscreen(w, true);
+    h.roundtrip(&mut c);
+    super_shift_arrow(&mut h, &mut c, KEY_RIGHT);
+    let win = h.state.win(w).expect("window");
+    assert!(win.fullscreen, "still fullscreen");
+    assert_eq!(win.frame_rect(), h.state.layout_box(Some(&big)));
+    h.state.set_fullscreen(w, false);
+    h.roundtrip(&mut c);
+    let (sw, bw) = (
+        h.state.usable_area(Some(&small)),
+        h.state.usable_area(Some(&big)),
+    );
+    assert_eq!(
+        h.state.win(w).expect("window").frame_rect(),
+        crate::snap::carried(normal, sw, bw),
+        "it leaves fullscreen at its size in proportion on the big output"
+    );
+}
+
+#[test]
+fn a_maximized_fullscreen_window_carried_to_the_other_output_leaves_fullscreen_maximized_there() {
+    let (mut h, mut c, w, _, big) = two_sizes();
+    h.state.set_maximized(w, true);
+    h.state.set_fullscreen(w, true);
+    h.roundtrip(&mut c);
+    super_shift_arrow(&mut h, &mut c, KEY_RIGHT);
+    assert_eq!(
+        h.state.win(w).expect("window").frame_rect(),
+        h.state.layout_box(Some(&big))
+    );
+    h.state.set_fullscreen(w, false);
+    h.roundtrip(&mut c);
+    let win = h.state.win(w).expect("window");
+    assert!(win.maximized, "maximized again");
+    assert_eq!(win.frame_rect(), h.state.usable_area(Some(&big)));
+}
+
+#[test]
 fn a_snapped_window_carried_to_the_other_output_takes_the_same_zone_there() {
     let (mut h, mut c, w, _, big) = two_sizes();
     super_arrow(&mut h, &mut c, KEY_LEFT);
