@@ -1150,5 +1150,8 @@ fn a_start_menu_program_dropped_in_a_folder_lands_as_a_launcher() {
         .permissions()
         .mode();
     assert_ne!(mode & 0o111, 0, "expected executable, mode {mode:o}");
-    assert!(reprisefs::apps::is_trusted(&landed), "expected trusted");
+    assert!(
+        reprisefs::apps::read_trusted(&landed).is_some(),
+        "expected trusted"
+    );
 }

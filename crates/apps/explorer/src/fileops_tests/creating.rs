@@ -196,7 +196,7 @@ fn new_shortcut_writes_a_launcher_for_the_location_and_starts_a_rename() {
         text.contains(&format!("Exec=reprise-explorer {exec}\n")),
         "{text}"
     );
-    assert!(reprisefs::apps::is_trusted(&made));
+    assert!(reprisefs::apps::read_trusted(&made).is_some());
     assert!(ex.dialog().is_none(), "Finish closes the wizard");
     let i = ex.index_of(&made).expect("listed");
     assert_eq!(ex.sv.edit.as_ref().map(|(j, _)| *j), Some(i));

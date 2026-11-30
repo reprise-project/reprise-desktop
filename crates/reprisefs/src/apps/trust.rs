@@ -13,9 +13,9 @@ const KEY_LEN: usize = 32;
 const MARKER_LEN: usize = 32;
 type Key = [u8; KEY_LEN];
 
-/// The largest file the trust check hashes, in bytes. A bigger one is never trusted, so opening
-/// it always asks.
-pub const TRUST_HASH_MAX: u64 = 128 << 20;
+/// The largest file [`set_trusted`] and a copy's carried marker hash, in bytes. A launcher only
+/// runs up to the smaller size [`read_trusted`] reads.
+const TRUST_HASH_MAX: u64 = 128 << 20;
 
 /// What the marker covers: `f_fsid`, inode and the contents' SHA-256. Not st_dev, which btrfs
 /// subvolumes and NVMe or dm devices can change at each boot; f_fsid follows the UUID.
@@ -178,12 +178,13 @@ fn cpath(path: &Path) -> io::Result<std::ffi::CString> {
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "path holds a NUL"))
 }
 
-/// Whether the file at `path` (followed through a symlink) is one the user allowed to run, as it
-/// was then. A marked file is read whole, so a host calls this off its event loop.
-pub fn is_trusted(path: &Path) -> bool {
+/// Whether the file at `path` (followed through a symlink) carries a marker that verifies.
+#[cfg(test)]
+pub(crate) fn is_trusted(path: &Path) -> bool {
     key().is_ok_and(|k| is_trusted_with(&k, path))
 }
 
+#[cfg(test)]
 fn is_trusted_with(key: &Key, path: &Path) -> bool {
     let Ok(file) = open(path) else {
         return false;
@@ -194,8 +195,8 @@ fn is_trusted_with(key: &Key, path: &Path) -> bool {
     ident_fd(&file).is_ok_and(|id| verifies_with(key, &marker, &id))
 }
 
-/// The text of the `.desktop` file at `path` when it is [trusted](is_trusted), read once and the
-/// marker checked on the bytes returned. None for an untrusted file or one past 64 KiB.
+/// The text of the `.desktop` file at `path` when the user allowed it to launch, read once and
+/// the marker checked on the bytes returned. None for an untrusted file or one past 64 KiB.
 pub fn read_trusted(path: &Path) -> Option<String> {
     read_trusted_with(&key().ok()?, path)
 }
@@ -504,23 +505,6 @@ mod tests {
         put_raw(&path, &value(&key().unwrap(), &id));
         assert!(!is_trusted(&path));
         assert!(set_trusted(&path).is_err(), "nor can it be marked");
-    }
-
-    #[test]
-    fn an_unmarked_large_file_is_untrusted_without_being_read() {
-        let t = tempfile::tempdir().unwrap();
-        let path = t.path().join("big.AppImage");
-        std::fs::File::create(&path)
-            .unwrap()
-            .set_len(16 << 30)
-            .unwrap();
-        let at = std::time::Instant::now();
-        assert!(!is_trusted(&path));
-        assert!(
-            at.elapsed() < std::time::Duration::from_millis(500),
-            "answered in {:?}",
-            at.elapsed()
-        );
     }
 
     #[test]

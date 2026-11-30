@@ -84,14 +84,14 @@ impl State {
             Outcome::Script { path, run, program } => {
                 self.close_dialog();
                 match run {
-                    Some(open) => self.run_program(&path, program, open, Confirm::Allow),
+                    Some(open) => self.run_program(&path, program, open, Confirm::Skip),
                     None => self.spawn_argv_activated(&reprisefs::program::notepad_argv(&path)),
                 }
             }
             Outcome::OpenRunnable { path, with, recent } => {
                 self.close_dialog();
                 let with = with.and_then(|id| self.app_index.iter().find(|a| a.id == id).cloned());
-                self.open_document(&path, with, Confirm::Allow, recent);
+                self.open_document(&path, with, Confirm::Skip, recent);
             }
             Outcome::MountImage(path) => {
                 self.close_dialog();

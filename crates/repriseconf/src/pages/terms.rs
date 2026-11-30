@@ -550,7 +550,7 @@ pub(super) fn ids(p: Page) -> &'static [(&'static str, &'static str)] {
             ("dp_script_end", "defaultspage-when-a-script-ends"),
             (
                 "dp_confirm_scripts",
-                "defaultspage-ask-before-running-a-program-the",
+                "defaultspage-ask-before-running-a-program",
             ),
             ("dp_filter", "defaultspage-filter"),
             ("dp_change", "defaultspage-change"),

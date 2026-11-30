@@ -1315,7 +1315,7 @@ mod tests {
             "not executable: a file"
         );
         chmod_exec(&path);
-        assert!(!apps::is_trusted(&path));
+        assert!(apps::read_trusted(&path).is_none());
         let list = scan(&dir, &apps::mime_globs(), names::Extensions::Hide, false);
         assert!(plain(&list), "untrusted: a file");
         assert!(list[0].allow_launching);
