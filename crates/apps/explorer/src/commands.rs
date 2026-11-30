@@ -446,7 +446,7 @@ impl Explorer {
                 // The Recycle Bin's columns are its own; the folder sort
                 // the user saved stays as it was.
                 if self.folder_columns() {
-                    self.settings.sort = (col, asc);
+                    self.settings.keep_sort(&self.sv.fields, (col, asc));
                     self.settings_dirty = true;
                 }
                 self.resort();

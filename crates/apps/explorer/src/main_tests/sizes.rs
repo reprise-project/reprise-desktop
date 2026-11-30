@@ -19,7 +19,7 @@ fn a_column_drag_at_200_percent_saves_half_the_px() {
         &mut ctx,
     );
     assert_eq!(ex.sv.columns[2].width, 138);
-    assert_eq!(ex.settings.columns[2], 138);
+    assert_eq!(ex.settings.width(Field::Kind), Some(138));
 }
 
 /// The splitter dragged to 300 px at 200% saves the Folders bar 150 wide: kept at 100%.

@@ -1,9 +1,10 @@
 //! Per-window preferences in `$XDG_STATE_HOME/reprise/explorer.toml`; every field has a default.
 //! What every window shares comes from `config.toml` ([`Folders`]).
 
+use reprisekit::controls::shellview::{self, Field};
 use reprisekit::controls::{explorerbar, listview};
 use reprisekit::theme::TextUnits;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::BTreeMap;
 
 /// The width Glass's navigation pane opens at, its divider left out.
@@ -17,7 +18,9 @@ pub const MAX_PANE_W: i32 = 2000;
 #[serde(default)]
 pub struct Settings {
     pub mode: String,
-    pub sort: (usize, bool),
+    /// The folder sort by [`Field::key`], ascending when true.
+    #[serde(deserialize_with = "sort_by_key")]
+    pub sort: (String, bool),
     /// The Folders tree holds the left column; off gives it to the task
     /// pane.
     pub folders: bool,
@@ -38,9 +41,14 @@ pub struct Settings {
     pub nav_width: i32,
     /// The main window's client size in 100% px, grown by the text size at open.
     pub window: (i32, i32),
-    /// Details view column widths in 100% px, grown by the text size when
-    /// drawn; empty means the built-in defaults.
-    pub columns: Vec<i32>,
+    /// A folder's Details column widths by [`Field::key`] in 100% px, grown by the text size
+    /// when drawn. A field without one keeps its built-in width. Keyed by field, so windows
+    /// that save different columns merge, whatever order each has.
+    #[serde(deserialize_with = "widths_by_key")]
+    pub columns: BTreeMap<String, i32>,
+    /// A folder's Details columns by [`Field::key`], Name first; empty means the built-in
+    /// order.
+    pub order: Vec<String>,
     /// Which task pane sections the user has collapsed, by title. A
     /// title that is not here is open, so a new section needs no entry.
     pub pane_open: BTreeMap<String, bool>,
@@ -50,7 +58,7 @@ impl Default for Settings {
     fn default() -> Settings {
         Settings {
             mode: "tiles".to_string(),
-            sort: (0, true),
+            sort: (Field::Name.key().to_string(), true),
             folders: true,
             status_bar: true,
             toolbars: true,
@@ -66,7 +74,8 @@ impl Default for Settings {
             // area that leaves under its frame, caption and menu bar is
             // 792x573, and `initial_size` wants the client size.
             window: (792, 573),
-            columns: Vec::new(),
+            columns: BTreeMap::new(),
+            order: Vec::new(),
             pane_open: BTreeMap::new(),
         }
     }
@@ -96,10 +105,87 @@ impl Settings {
             self.window.0.max(repriseapp::MIN_SIZE.0),
             self.window.1.max(repriseapp::MIN_SIZE.1),
         );
-        for w in &mut self.columns {
+        self.columns.retain(|k, _| {
+            Field::from_key(k).is_some_and(|f| shellview::details_fields().contains(&f))
+        });
+        for w in self.columns.values_mut() {
             *w = (*w).max(listview::MIN_COL_W);
         }
+        if self.order_fields().is_none() {
+            self.order.clear();
+        }
         self
+    }
+
+    /// [`Settings::order`] as fields when it holds each folder field once, Name first.
+    fn order_fields(&self) -> Option<Vec<Field>> {
+        if self.order.is_empty() {
+            return None;
+        }
+        let fields: Vec<Field> = self
+            .order
+            .iter()
+            .map(|k| Field::from_key(k))
+            .collect::<Option<_>>()?;
+        let whole = same_fields(&fields, &shellview::details_fields());
+        (whole && fields.first() == Some(&Field::Name)).then_some(fields)
+    }
+
+    /// A folder's Details fields in the saved order.
+    pub fn folder_fields(&self) -> Vec<Field> {
+        self.order_fields()
+            .unwrap_or_else(shellview::details_fields)
+    }
+
+    /// A folder's Details columns in the saved order at the saved widths.
+    pub fn folder_columns(&self) -> Vec<listview::Column> {
+        let fields = self.folder_fields();
+        let mut cols = columns_for(&fields);
+        for (col, f) in cols.iter_mut().zip(&fields) {
+            col.width = self.width(*f).unwrap_or(col.width);
+        }
+        cols
+    }
+
+    /// `field`'s saved width, None for its built-in one.
+    pub fn width(&self, field: Field) -> Option<i32> {
+        self.columns.get(field.key()).copied()
+    }
+
+    /// Keeps the widths of `cols`, laid out as `fields`, that differ from their built-in ones.
+    pub fn keep_widths(&mut self, fields: &[Field], cols: &[listview::Column]) {
+        for (f, built_in) in shellview::details_fields()
+            .iter()
+            .zip(shellview::details_columns())
+        {
+            let Some(i) = fields.iter().position(|g| g == f) else {
+                continue;
+            };
+            match cols.get(i).map(|c| c.width) {
+                Some(w) if w != built_in.width => self.columns.insert(f.key().to_string(), w),
+                _ => self.columns.remove(f.key()),
+            };
+        }
+    }
+
+    /// The field the folder sort is by, None for a key this build doesn't know.
+    pub fn sort_field(&self) -> Option<Field> {
+        Field::from_key(&self.sort.0)
+    }
+
+    /// The folder sort as a column of [`Settings::folder_fields`], Name for an unknown field.
+    pub fn folder_sort(&self) -> (usize, bool) {
+        let at = self
+            .sort_field()
+            .and_then(|f| self.folder_fields().iter().position(|&g| g == f));
+        (at.unwrap_or(0), self.sort.1)
+    }
+
+    /// Keeps `sort`, a column of `fields`, as the folder sort.
+    pub fn keep_sort(&mut self, fields: &[Field], (col, asc): (usize, bool)) {
+        if let Some(f) = fields.get(col) {
+            self.sort = (f.key().to_string(), asc);
+        }
     }
 
     /// Writes the keys changed since `base` over the file's, so other folder windows keep theirs;
@@ -107,6 +193,56 @@ impl Settings {
     pub fn save(&self, base: &Settings) -> bool {
         repriseconf::statefile::save_changes(&repriseconf::statefile::path("explorer"), base, self)
     }
+}
+
+/// `sort` as a field key, or as a file's older column index in the built-in order.
+fn sort_by_key<'de, D: Deserializer<'de>>(d: D) -> Result<(String, bool), D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Sort {
+        Key(String, bool),
+        Index(usize, bool),
+    }
+    Ok(match Sort::deserialize(d)? {
+        Sort::Key(key, asc) => (key, asc),
+        Sort::Index(i, asc) => {
+            let f = shellview::details_fields()
+                .get(i)
+                .copied()
+                .unwrap_or(Field::Name);
+            (f.key().to_string(), asc)
+        }
+    })
+}
+
+/// `columns` by field key, or as a file's older list in the built-in order.
+fn widths_by_key<'de, D: Deserializer<'de>>(d: D) -> Result<BTreeMap<String, i32>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Widths {
+        Keyed(BTreeMap<String, i32>),
+        Listed(Vec<i32>),
+    }
+    Ok(match Widths::deserialize(d)? {
+        Widths::Keyed(w) => w,
+        Widths::Listed(w) => (shellview::details_fields().iter())
+            .map(|f| f.key().to_string())
+            .zip(w)
+            .collect(),
+    })
+}
+
+/// Whether `a` holds the fields `b` does, in any order.
+pub fn same_fields(a: &[Field], b: &[Field]) -> bool {
+    a.len() == b.len() && b.iter().all(|f| a.contains(f))
+}
+
+/// The folder Details column of each of `fields`, at its built-in width.
+pub fn columns_for(fields: &[Field]) -> Vec<listview::Column> {
+    let (cols, all) = (shellview::details_columns(), shellview::details_fields());
+    (fields.iter())
+        .filter_map(|f| all.iter().position(|g| g == f).map(|i| cols[i].clone()))
+        .collect()
 }
 
 /// What `[folders]` and `[thumbnail_cache] enabled` in `config.toml` ask of
@@ -151,8 +287,19 @@ mod tests {
         .clamped();
         assert_eq!(s.bar_width, explorerbar::MIN_W);
         assert_eq!(s.window, repriseapp::MIN_SIZE);
-        assert_eq!(s.columns, [listview::MIN_COL_W, listview::MIN_COL_W, 180]);
+        let min = listview::MIN_COL_W;
+        assert_eq!(s.width(Field::Name), Some(min));
+        assert_eq!(s.width(Field::Size), Some(min));
+        assert_eq!(s.width(Field::Kind), Some(180));
         assert_eq!(Settings::default().clamped(), Settings::default());
+        let s = toml::from_str::<Settings>("columns = { type = 90, deleted = 50, folder = 70 }\n")
+            .unwrap()
+            .clamped();
+        assert_eq!(
+            s.columns.keys().collect::<Vec<_>>(),
+            ["type"],
+            "a key naming no folder column drops"
+        );
     }
 
     #[test]
@@ -176,7 +323,7 @@ mod tests {
     fn default_is_tiles_with_every_bar_shown() {
         let s = Settings::default();
         assert_eq!(s.mode, "tiles");
-        assert_eq!(s.sort, (0, true));
+        assert_eq!(s.folder_sort(), (0, true));
         assert!(s.folders && s.status_bar && s.toolbars && s.address_bar);
         assert!(
             !s.menu_bar && s.nav_pane && s.details_pane,
@@ -189,12 +336,25 @@ mod tests {
     fn round_trips_through_toml_and_tolerates_a_partial_file() {
         let s = Settings {
             mode: "details".to_string(),
-            sort: (2, false),
-            columns: vec![200, 80, 100],
+            sort: ("type".to_string(), false),
+            columns: [("name", 200), ("type", 100)]
+                .map(|(k, w)| (k.to_string(), w))
+                .into(),
             ..Settings::default()
         };
         let text = toml::to_string(&s).unwrap();
         assert_eq!(toml::from_str::<Settings>(&text).unwrap(), s);
+        let older = toml::from_str::<Settings>("sort = [2, false]\ncolumns = [200, 80]\n").unwrap();
+        assert_eq!(
+            older.sort,
+            ("type".to_string(), false),
+            "an index in the built-in order"
+        );
+        assert_eq!(
+            (older.width(Field::Name), older.width(Field::Size)),
+            (Some(200), Some(80))
+        );
+        assert_eq!(older.width(Field::Kind), None);
         assert_eq!(
             toml::from_str::<Settings>("mode = \"list\"\n").unwrap(),
             Settings {
@@ -203,6 +363,98 @@ mod tests {
             }
         );
         assert_eq!(toml::from_str::<Settings>("").unwrap(), Settings::default());
+    }
+
+    #[test]
+    fn a_saved_order_lays_out_the_widths_in_it_and_a_broken_one_is_dropped() {
+        let s = toml::from_str::<Settings>(
+            "order = [\"name\", \"type\", \"size\", \"modified\"]\n\
+             columns = { name = 200, type = 90, size = 70, modified = 110 }\n\
+             sort = [\"size\", true]\n",
+        )
+        .unwrap()
+        .clamped();
+        assert_eq!(
+            s.folder_fields(),
+            [Field::Name, Field::Kind, Field::Size, Field::Modified]
+        );
+        let cols = s.folder_columns();
+        let got: Vec<(&str, i32, bool)> = (cols.iter())
+            .map(|c| (c.title.as_str(), c.width, c.right))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("Name", 200),
+                ("Type", 90),
+                ("Size", 70),
+                ("Date Modified", 110)
+            ]
+            .map(|(t, w)| (t, w, t == "Size"))
+        );
+        assert_eq!(s.folder_sort(), (2, true), "Size, wherever it sits");
+        for broken in [
+            "order = [\"type\", \"name\", \"size\", \"modified\"]",
+            "order = [\"name\", \"size\", \"size\", \"modified\"]",
+            "order = [\"name\", \"size\", \"type\"]",
+            "order = [\"name\", \"size\", \"type\", \"deleted\"]",
+            "order = [\"name\", \"size\", \"kind\", \"modified\"]",
+        ] {
+            let s = toml::from_str::<Settings>(&format!("{broken}\ncolumns = {{ type = 90 }}"))
+                .unwrap()
+                .clamped();
+            assert!(s.order.is_empty(), "{broken}");
+            assert_eq!(s.folder_fields(), shellview::details_fields(), "{broken}");
+            assert_eq!(
+                s.folder_columns()[2].width,
+                90,
+                "{broken}: Type keeps its width"
+            );
+        }
+    }
+
+    #[test]
+    fn two_windows_saving_a_move_and_a_resize_keep_each_width_on_its_field() {
+        use repriseconf::statefile;
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join("explorer.toml");
+        let base = Settings::default();
+        let built_in = shellview::details_fields();
+        let moved = [Field::Name, Field::Kind, Field::Size, Field::Modified];
+
+        let mut a = base.clone();
+        a.order = moved.iter().map(|f| f.key().to_string()).collect();
+        let mut cols = columns_for(&moved);
+        cols[1].width = 130;
+        a.keep_widths(&moved, &cols);
+        a.keep_sort(&moved, (1, false));
+        assert!(statefile::save_changes(&path, &base, &a));
+
+        let mut b = base.clone();
+        let mut cols = columns_for(&built_in);
+        cols[1].width = 150;
+        b.keep_widths(&built_in, &cols);
+        assert!(statefile::save_changes(&path, &base, &b));
+        let b_base = b.clone();
+        b.keep_sort(&built_in, (1, true));
+        assert!(statefile::save_changes(&path, &b_base, &b));
+
+        let back = statefile::load::<Settings>(&path).clamped();
+        let got: Vec<(String, i32)> = (back.folder_columns().into_iter())
+            .map(|c| (c.title, c.width))
+            .collect();
+        let want: Vec<(String, i32)> = (columns_for(&moved).into_iter().zip([0, 130, 150, 0]))
+            .map(|(c, w)| (c.title, if w == 0 { c.width } else { w }))
+            .collect();
+        assert_eq!(
+            got, want,
+            "A's order with Type at A's width and Size at B's"
+        );
+        assert_eq!(
+            back.folder_sort(),
+            (2, true),
+            "B's sort by Size, at Size's place in A's order"
+        );
     }
 
     #[test]
