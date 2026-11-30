@@ -650,6 +650,34 @@ mod tests {
     }
 
     #[test]
+    fn a_box_waits_again_each_time_it_gets_the_keyboard() {
+        let (mut ctx, mut app) = (ctx(), NetAgent::default());
+        seen(&mut app);
+        let waited = Instant::now() - TAG_WITHIN - Duration::from_secs(1);
+        get(&mut app, 1, "u-1", waited);
+        app.sync_box(&mut ctx);
+        assert!(!app.device_prompt(box_win(1)), "the box maps behind");
+        arm_passed(&mut app, &mut ctx);
+        deliver(&mut app, &mut ctx, Event::Focus(true));
+        typed(&mut app, &mut ctx, "x");
+        assert_eq!(
+            box_text(&app, "key"),
+            "",
+            "focused later, it waits from then"
+        );
+        arm_passed(&mut app, &mut ctx);
+        typed(&mut app, &mut ctx, "a");
+        deliver(&mut app, &mut ctx, Event::Focus(false));
+        deliver(&mut app, &mut ctx, Event::Focus(true));
+        typed(&mut app, &mut ctx, "b");
+        assert_eq!(
+            box_text(&app, "key"),
+            "a",
+            "and again after another window had it"
+        );
+    }
+
+    #[test]
     fn enter_after_keys_typed_before_the_box_was_ready_clears_the_key_and_says_so() {
         let (mut ctx, mut app) = focused_box();
         typed(&mut app, &mut ctx, "hun");

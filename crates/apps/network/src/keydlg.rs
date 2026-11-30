@@ -2,7 +2,7 @@ pub mod eap;
 
 use std::cell::Cell;
 
-use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W};
+use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{self, Control, Form, Item};
 use reprisekit::raster::Rect;
 use reprisekit::textedit::TextEdit;
@@ -27,6 +27,9 @@ const ROW_Y: [i32; 2] = [112, 140];
 const LABEL_DY: i32 = 4;
 /// The Remember row's gap under the confirmation field.
 const REMEMBER_DY: i32 = 7;
+/// The status line between Remember and the buttons, which says why the keys were cleared.
+const STATUS_Y: i32 = 186;
+const HIDDEN_STATUS_Y: i32 = 174;
 
 const BTN_Y: i32 = CLIENT.1 - MARGIN - BUTTON_H;
 const CANCEL_X: i32 = CLIENT.0 - MARGIN - BUTTON_W;
@@ -107,6 +110,7 @@ impl KeyDialog {
             ),
             field("confirm", ROW_Y[1]),
             remember(ROW_Y[1]),
+            status(STATUS_Y),
             connect_button(false),
             Item::button_at(
                 "cancel",
@@ -123,7 +127,7 @@ impl KeyDialog {
             ap: ap.into(),
             security,
             hidden: false,
-            form: Form::new(items),
+            form: armed(items),
         }
     }
 
@@ -167,6 +171,7 @@ impl KeyDialog {
             label("confirm_l", 3, &tr!("key-confirm")),
             confirm,
             remember(HIDDEN_ROW_Y[3]),
+            status(HIDDEN_STATUS_Y),
             connect,
             Item::button_at(
                 "cancel",
@@ -183,7 +188,7 @@ impl KeyDialog {
             ap: "/".into(),
             security: Security::Open,
             hidden: true,
-            form: Form::new(items),
+            form: armed(items),
         };
         d.sync_button();
         d
@@ -212,6 +217,15 @@ impl KeyDialog {
     }
 
     pub fn event(&mut self, ev: form::Event) -> Outcome {
+        if self.form.take_retype() {
+            self.wipe();
+            self.form.set_lines("status", &[tr!("key-retype")]);
+            self.sync_button();
+            return Outcome::Redraw;
+        }
+        if let form::Event::Changed(_) = ev {
+            self.form.set_lines("status", &[]);
+        }
         match ev {
             form::Event::Changed("remember") => {
                 if !self.remembered() {
@@ -321,6 +335,18 @@ pub fn intro_lines(ssid: &str) -> Vec<String> {
     out
 }
 
+/// A form of `items` armed ([`Form::set_armed`]): a key typed for another window as the dialog
+/// takes the keyboard would land in a field that hides it.
+fn armed(items: Vec<Item>) -> Form {
+    let mut form = Form::new(items);
+    form.set_armed();
+    form
+}
+
+fn status(y: i32) -> Item {
+    Item::lines("status", Rect::new(MARGIN, y, INTRO_W, LINE_H), &[]).live()
+}
+
 fn field(id: &'static str, y: i32) -> Item {
     Item::new(
         id,
@@ -359,7 +385,6 @@ fn connect_button(enabled: bool) -> Item {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use reprisekit::classic::widgets::LINE_H;
     use reprisekit::raster::Canvas;
 
     fn dialog() -> KeyDialog {

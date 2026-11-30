@@ -37,7 +37,7 @@ use std::sync::mpsc::Receiver;
 
 use repriseapp::asks::{Answer, Asks};
 use repriseapp::filedlg::{Driven, Host};
-use repriseapp::keys::{form_clipboard, form_input, sheet_input};
+use repriseapp::keys::{form_clipboard, form_holds_back, form_input, sheet_input};
 use repriseapp::oneshot::{self, MsgBox};
 use repriseapp::{App, Child, Ctx, DropForm, Event, FileDrop, PointerInput, Reply, WinId};
 use reprisebus::airplane::Mode;
@@ -1849,6 +1849,11 @@ impl repriseapp::Extended for NetApp {
         self.hidden
     }
 
+    fn holds_back(&mut self, win: WinId, ev: &Event) -> bool {
+        let k = self.key.as_mut().filter(|_| win == KEY);
+        k.is_some_and(|k| form_holds_back(&mut k.form, ev))
+    }
+
     /// A box covers the window it was raised from while that one is open: the key and login
     /// dialogs the chooser, a notice its [`Over`], a file dialog [`NetApp::browse_over`].
     fn parent(&self, win: WinId) -> Option<WinId> {
@@ -2067,6 +2072,7 @@ mod tests {
             ..NetApp::default()
         };
         app.key.as_mut().unwrap().form.focus_id("key");
+        key_ready(&mut app);
         let ctrl = |ch: u8| {
             Event::Key(KeyInput {
                 sym: u32::from(ch),
@@ -2658,7 +2664,127 @@ mod tests {
         }
     }
 
+    /// The key prompt's arm, as if it got the keyboard [`form::CONSENT_ARM`] ago.
+    fn key_ready(app: &mut NetApp) {
+        let armed = std::time::Instant::now() - reprisekit::controls::form::CONSENT_ARM;
+        app.key.as_mut().unwrap().form.consent_focused(armed);
+    }
+
+    /// Radio /dev/1's chooser asking for /ap/1's WPA key.
+    fn key_prompt(app: &mut NetApp) {
+        let view = folder::Outcome::ViewWireless("/dev/1".into());
+        app.folder_outcome(view, &test_ctx(folder::CLIENT));
+        app.chooser_outcome(needs_key("/ap/1", nm::Security::Psk));
+    }
+
+    /// `ev` to the key prompt as the host hands it on: past its arm first.
+    fn to_key(app: &mut NetApp, ctx: &mut Ctx, ev: Event) {
+        if !app.holds_back(KEY, &ev) {
+            app.event(KEY, ev, ctx);
+        }
+    }
+
+    fn typed(app: &mut NetApp, ctx: &mut Ctx, s: &str) {
+        for c in s.chars() {
+            let k = KeyInput {
+                sym: c as u32,
+                utf8: Some(c.into()),
+                mods: Default::default(),
+                edit: Some(reprisekit::textedit::EditKey::Insert(c.into())),
+            };
+            to_key(app, ctx, Event::Key(k));
+        }
+    }
+
+    #[test]
+    fn keys_typed_as_the_key_prompt_takes_the_keyboard_are_dropped_and_enter_clears_the_rest() {
+        let mut ctx = test_ctx(folder::CLIENT);
+        let (mut app, sent) = with_radios(&["/dev/1"]);
+        key_prompt(&mut app);
+        // The chooser's scan on open.
+        while sent.try_recv().is_ok() {}
+        to_key(&mut app, &mut ctx, Event::Focus(true));
+        typed(&mut app, &mut ctx, "hun");
+        let k = app.key.as_ref().unwrap();
+        assert_eq!(k.form.edit_text("key"), "", "no key lands during the wait");
+        key_ready(&mut app);
+        typed(&mut app, &mut ctx, "ter22");
+        app.key.as_mut().unwrap().form.focus_id("confirm");
+        typed(&mut app, &mut ctx, "ter22");
+        to_key(&mut app, &mut ctx, enter());
+        assert!(sent.try_recv().is_err(), "nothing dialled");
+        let k = app.key.as_ref().unwrap();
+        assert_eq!(
+            (k.form.edit_text("key"), k.form.edit_text("confirm")),
+            ("", "")
+        );
+        let status = match k.form.item("status").map(|i| &i.control) {
+            Some(reprisekit::controls::form::Control::Lines(l)) => l.clone(),
+            _ => panic!("the status is lines"),
+        };
+        assert_eq!(status, [tr!("key-retype")]);
+
+        type_key(&mut app, &mut ctx, "hunter22");
+        to_key(&mut app, &mut ctx, enter());
+        assert_eq!(sent.try_recv(), Ok(psk_dial("/dev/1", "/ap/1", "hunter22")));
+    }
+
+    /// The key prompt still waiting, and after an Enter that followed dropped keys, in Classic,
+    /// Blue and Glass at scale 1 and 2.
+    #[test]
+    fn the_armed_key_prompt_pins_its_pixels_in_every_look() {
+        use reprisekit::interface::Interface;
+        reprisekit::pins::fonts();
+        let mut got = Vec::new();
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for retyped in [false, true] {
+                let theme = reprisekit::interfaces::theme_for(i);
+                let mut ctx = test_ctx(keydlg::CLIENT);
+                ctx.text = reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig {
+                    family: vec!["Tahoma".into()],
+                    ..theme.fonts.clone()
+                })
+                .into();
+                ctx.theme = theme;
+                let (mut app, _sent) = with_radios(&["/dev/1"]);
+                key_prompt(&mut app);
+                if retyped {
+                    to_key(&mut app, &mut ctx, Event::Focus(true));
+                    typed(&mut app, &mut ctx, "x");
+                    key_ready(&mut app);
+                    to_key(&mut app, &mut ctx, Event::Tick);
+                    typed(&mut app, &mut ctx, "y");
+                    to_key(&mut app, &mut ctx, enter());
+                }
+                let state = if retyped { "retyped" } else { "waiting" };
+                for d in [1, 2] {
+                    let size = keydlg::CLIENT;
+                    let mut c = Canvas::with_scale(size.0 as u32, size.1 as u32, d);
+                    ctx.at_scale(d, |ctx| app.draw(KEY, &mut c, ctx));
+                    let key = format!("{} {state} @{d}", i.as_str());
+                    got.push((key, reprisekit::pins::fnv(&c)));
+                }
+            }
+        }
+        let pins = reprisekit::crate_dir!().join("tests/pins/keydlg.txt");
+        reprisekit::pins::check_file(&pins, &got);
+    }
+
+    #[test]
+    fn the_key_prompt_waits_again_each_time_it_gets_the_keyboard_back() {
+        let mut ctx = test_ctx(folder::CLIENT);
+        let (mut app, _sent) = with_radios(&["/dev/1"]);
+        key_prompt(&mut app);
+        key_ready(&mut app);
+        typed(&mut app, &mut ctx, "a");
+        to_key(&mut app, &mut ctx, Event::Focus(false));
+        to_key(&mut app, &mut ctx, Event::Focus(true));
+        typed(&mut app, &mut ctx, "b");
+        assert_eq!(app.key.as_ref().unwrap().form.edit_text("key"), "a");
+    }
+
     fn type_key(app: &mut NetApp, ctx: &mut Ctx, key: &str) {
+        key_ready(app);
         for field in ["key", "confirm"] {
             app.key.as_mut().unwrap().form.focus_id(field);
             app.event(KEY, ctrl_v(), ctx);

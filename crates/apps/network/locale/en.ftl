@@ -259,6 +259,7 @@ tray-balloon-now-connected = { $name } is now connected
 key-title = Wireless Network Key
 key-intro = The network '{ $ssid }' requires a network key (also called a WEP key or WPA key). A network key helps prevent unknown intruders from connecting to this network.
 key-type-key = Type the key, and then click Connect.
+key-retype = Keys came too early, so the key was cleared.
 key-hidden-intro =
     Type the name of a network that does not broadcast it, and choose
     the security it uses.
