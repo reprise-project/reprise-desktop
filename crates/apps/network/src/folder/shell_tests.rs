@@ -60,7 +60,7 @@ fn vpn(name: &str) -> nm::Vpn {
         conn_path: "/settings/7".into(),
         name: name.into(),
         kind: "openvpn".into(),
-        active: false,
+        state: nm::VpnState::Down,
     }
 }
 
@@ -748,4 +748,26 @@ fn a_typed_address_that_names_nothing_asks_for_the_cannot_find_box() {
     assert_eq!(go("zzz"), Outcome::NotFound("zzz".into()));
     assert!(matches!(go("Mouse"), Outcome::Spawn(_)), "a page opens");
     assert_eq!(go(""), Outcome::Redraw, "blank text is no address");
+}
+
+#[test]
+fn a_vpn_coming_up_reads_connecting_and_its_command_disconnects() {
+    let mut v = vpn("Work");
+    v.state = nm::VpnState::Connecting;
+    let s = nm::Snapshot {
+        vpns: vec![v],
+        nm_running: true,
+        ..Default::default()
+    };
+    let row = Row::Vpn("/settings/7".into());
+    assert_eq!(
+        commands(Some(&row), &s)[0],
+        (
+            "Dis&connect this VPN".to_string(),
+            true,
+            Some(Outcome::VpnDown("/settings/7".into()))
+        )
+    );
+    let status = facts(Some(&row), &s, 1, None).rows[0].1.clone();
+    assert_eq!(status, "Connecting");
 }
