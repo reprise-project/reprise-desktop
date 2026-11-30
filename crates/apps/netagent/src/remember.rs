@@ -187,6 +187,27 @@ pub fn updated(mut profile: Profile, setting: &str, asked: &Asked, flags: u32) -
     Some(profile)
 }
 
+/// `profile` with `flags` for each of `keys` of `setting`, as `<key>-flags`, and no value for it.
+pub fn flagged(mut profile: Profile, setting: &str, keys: &[String], flags: u32) -> Profile {
+    let group = profile.entry(setting.to_owned()).or_default();
+    for key in keys {
+        group.insert(format!("{key}-flags"), OwnedVariant::from(flags));
+        group.remove(key);
+    }
+    profile
+}
+
+/// The `<key>-flags` of each of `keys` of `setting` in `profile`, in order; 0 when unset.
+pub fn key_flags(profile: &Profile, setting: &str, keys: &[String]) -> Vec<u32> {
+    let group = profile.get(setting);
+    let flags = |key: &String| {
+        (group.and_then(|g| g.get(&format!("{key}-flags"))))
+            .and_then(|f| u32::try_from(f).ok())
+            .unwrap_or(0)
+    };
+    keys.iter().map(flags).collect()
+}
+
 /// The flags of a VPN's secret `key`, from its `vpn.data`; 0 when unset.
 pub fn vpn_flags(profile: &Profile, key: &str) -> u32 {
     (profile.get("vpn"))

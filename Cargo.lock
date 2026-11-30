@@ -5336,6 +5336,7 @@ dependencies = [
  "reprisebus",
  "reprisefs",
  "reprisekit",
+ "reprisexdg",
  "serde",
  "sha2 0.11.2",
  "zbus 6.5.0",

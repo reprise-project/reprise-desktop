@@ -898,14 +898,25 @@ fn world_with(keyring: Option<State>) -> Option<World> {
 
 /// [`world_with`], the VPN plugins found in `plugins`.
 fn world_in(keyring: Option<State>, plugins: vpn::plugin::Plugins) -> Option<World> {
-    world_judged(keyring, plugins, HostOnly::default())
+    world_judged(keyring, plugins, HostOnly::default(), None)
 }
 
-/// [`world_in`], the owners of the other sessions' agent names judged by `host_only`.
+/// [`world_with`], noting the PINs waiting to be made never saved at `notes`.
+fn world_noting(keyring: Option<State>, notes: std::path::PathBuf) -> Option<World> {
+    let plugins = vpn::plugin::Plugins {
+        dirs: Vec::new(),
+        ..Default::default()
+    };
+    world_judged(keyring, plugins, HostOnly::default(), Some(notes))
+}
+
+/// [`world_in`], the owners of the other sessions' agent names judged by `host_only`, and the
+/// unproven PINs noted at `notes`.
 fn world_judged(
     keyring: Option<State>,
     plugins: vpn::plugin::Plugins,
     host_only: HostOnly,
+    notes: Option<std::path::PathBuf>,
 ) -> Option<World> {
     let bus = bus_with_no_services()?;
     let keyring = keyring.map(|state| fakesecrets::start(&bus.1, state));
@@ -935,6 +946,7 @@ fn world_judged(
             answered: Answered::default(),
             plugins,
             balloons,
+            unproven: notes,
         };
         serve(&agent, PATH, iface).await;
         (agent, nm, expected)
@@ -1463,7 +1475,7 @@ fn names_of_another_form_dont_crowd_out_another_sessions_agent() {
         dirs: Vec::new(),
         ..Default::default()
     };
-    let Some(w) = world_judged(None, plugins, HostOnly::under(proc.path())) else {
+    let Some(w) = world_judged(None, plugins, HostOnly::under(proc.path()), None) else {
         return;
     };
     let mut sandboxed = std::process::Command::new(std::env::current_exe().unwrap())
@@ -2024,6 +2036,159 @@ fn a_card_pin_the_profile_keeps_leaves_it_when_its_activation_fails() {
     assert_eq!(eap_flags(&update), [rules::NOT_SAVED; 2]);
     assert!(!update.settings[EAP].contains_key("client-cert-password"));
     assert_eq!(items(&w), 0);
+}
+
+/// A notes file in a fresh scratch folder.
+fn notes(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("netagent-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    dir.join("netagent-pins")
+}
+
+#[test]
+fn a_card_pin_the_profile_keeps_stays_noted_until_it_is_made_never_saved() {
+    let at = notes("refused");
+    let Some(w) = world_noting(Some(State::default()), at.clone()) else {
+        return;
+    };
+    let refused = Fake {
+        refused: true,
+        ..Fake::default()
+    };
+    let nm = saved(&w, card_in_profile(), refused);
+    let rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], USER_ASKS);
+    type_card_pin(&w, &rx, "1111", true);
+    let noted = unproven::load(&at);
+    assert_eq!(noted.len(), 1, "noted as the reply went back");
+    assert_eq!(
+        (noted[0].uuid.as_str(), noted[0].setting.as_str()),
+        ("u-1", EAP)
+    );
+    assert_eq!(
+        noted[0].keys,
+        ["private-key-password", "client-cert-password"]
+    );
+    nm.set(DEACTIVATED);
+    assert_eq!(eap_flags(&nm.update()), [rules::NOT_SAVED; 2]);
+    nm.no_update();
+    assert_eq!(
+        unproven::load(&at),
+        noted,
+        "a refused change leaves the note for a later try"
+    );
+}
+
+#[test]
+fn a_card_pin_made_never_saved_or_taken_by_the_card_is_no_longer_noted() {
+    for (state, flags) in [
+        (DEACTIVATED, rules::NOT_SAVED),
+        (ACTIVATED, rules::AGENT_OWNED),
+    ] {
+        let at = notes(&format!("done-{state}"));
+        let Some(w) = world_noting(Some(State::default()), at.clone()) else {
+            return;
+        };
+        let nm = saved(&w, card_in_profile(), Fake::default());
+        let rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], USER_ASKS);
+        type_card_pin(&w, &rx, "1111", true);
+        assert_eq!(unproven::load(&at).len(), 1);
+        nm.set(state);
+        assert_eq!(eap_flags(&nm.update()), [flags; 2]);
+        reprisebus::testbus::until("the note is dropped", || unproven::load(&at).is_empty());
+    }
+}
+
+#[test]
+fn a_box_with_a_kept_password_notes_only_the_card_pin_until_it_is_never_saved() {
+    let at = notes("mixed");
+    let Some(w) = world_noting(Some(State::default()), at.clone()) else {
+        return;
+    };
+    let mut mixed = card_in_profile();
+    let kept = OwnedVariant::from(rules::AGENT_OWNED);
+    let eap = mixed.get_mut(EAP).unwrap();
+    eap.insert("private-key-password-flags".into(), kept);
+    let refused = Fake {
+        refused: true,
+        ..Fake::default()
+    };
+    let nm = saved(&w, mixed.clone(), refused);
+    let rx = get_setting(&w, &w.nm, mixed, EAP, &[], USER_ASKS);
+    type_card_pin(&w, &rx, "1111", true);
+    let keys = unproven::load(&at).remove(0).keys;
+    assert_eq!(keys, ["client-cert-password"]);
+    nm.set(DEACTIVATED);
+    nm.update();
+    let try_now = || {
+        let waits = [Duration::ZERO];
+        zbus::block_on(never_save(&w._agent, CONNECTION, EAP, &keys, waits, || {
+            true
+        }))
+    };
+    assert!(!try_now(), "the PIN is still saved in the profile");
+    assert_eq!(
+        eap_flags(&nm.update()),
+        [rules::AGENT_OWNED, rules::NOT_SAVED],
+        "only the PIN is made never saved"
+    );
+    let mut settings = nm.settings.lock().unwrap();
+    let never = OwnedVariant::from(rules::NOT_SAVED);
+    let eap = settings.get_mut(EAP).unwrap();
+    eap.insert("client-cert-password-flags".into(), never);
+    drop(settings);
+    assert!(try_now(), "the profile no longer keeps the PIN");
+}
+
+/// NetworkManager's settings, which find [`CONNECTION`] by its uuid `u-1`.
+struct ByUuid;
+
+#[zbus::interface(name = "org.freedesktop.NetworkManager.Settings")]
+impl ByUuid {
+    fn get_connection_by_uuid(&self, uuid: &str) -> zbus::fdo::Result<OwnedObjectPath> {
+        match uuid {
+            "u-1" => Ok(OwnedObjectPath::try_from(CONNECTION).unwrap()),
+            _ => Err(zbus::fdo::Error::InvalidArgs("no such profile".into())),
+        }
+    }
+}
+
+#[test]
+fn a_note_for_anything_but_this_users_card_pins_is_dropped_untouched() {
+    let Some(w) = world() else {
+        return;
+    };
+    let nm = saved(&w, card_in_profile(), Fake::default());
+    nm.set(DEACTIVATED);
+    zbus::block_on(serve(&w.nm, SETTINGS_PATH, ByUuid));
+    let at = notes("resume");
+    let resume = |user: &str| {
+        let user = Some(user.to_owned());
+        zbus::block_on(resume_unproven(w._agent.clone(), at.clone(), user))
+    };
+    let note = |setting: &str, key: &str| {
+        let p = unproven::Pending {
+            uuid: "u-1".into(),
+            setting: setting.into(),
+            keys: vec![key.into()],
+        };
+        unproven::note(&at, &p);
+    };
+    note(WIFI, "psk");
+    resume("ann");
+    assert_eq!(unproven::load(&at), [], "a Wi-Fi key is never noted");
+    nm.no_update();
+    note(EAP, "client-cert-password");
+    resume("bob");
+    assert_eq!(unproven::load(&at), [], "ann's profile is not bob's");
+    nm.no_update();
+    note(EAP, "client-cert-password");
+    resume("ann");
+    assert_eq!(
+        eap_flags(&nm.update()),
+        [0, rules::NOT_SAVED],
+        "the noted PIN is made never saved"
+    );
+    assert_eq!(unproven::load(&at), []);
 }
 
 #[test]

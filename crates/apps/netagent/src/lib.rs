@@ -28,6 +28,7 @@ mod keyring;
 mod model;
 mod need;
 mod remember;
+mod unproven;
 mod vpn;
 mod vpnbox;
 mod wgbox;
