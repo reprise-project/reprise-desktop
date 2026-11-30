@@ -27,8 +27,6 @@ menu-fit-width = Fit &Width
 menu-status-bar = &Status Bar
 
 ## The toolbar
-# A button's tip: its menu row's name and key.
-button-tip = { $name } ({ $key })
 button-sidebar = Sidebar
 # Right of the page number field: how many pages there are, plain digits.
 page-count = of { $count }
