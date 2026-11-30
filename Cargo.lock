@@ -4119,6 +4119,7 @@ checksum = "c1562dc717473dbaa4c1f85a36410e03c047b2e7df7f45ee938fbef64ae7fadf"
 dependencies = [
  "phf_macros 0.13.1",
  "phf_shared 0.13.1",
+ "serde",
 ]
 
 [[package]]
@@ -5747,6 +5748,7 @@ dependencies = [
  "hashbrown",
  "image",
  "md4",
+ "moxcms",
  "num-traits",
  "regex-automata",
  "regex-syntax",
@@ -5917,6 +5919,7 @@ dependencies = [
  "libm",
  "log",
  "memchr",
+ "phf 0.13.1",
  "phf_shared 0.14.0",
  "ppv-lite86",
  "proc-macro2",
