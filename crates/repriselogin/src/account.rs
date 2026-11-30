@@ -9,7 +9,13 @@ use zeroize::Zeroizing;
 
 pub const ACCOUNT_SOCKET: &str = "/run/reprise-login/account.sock";
 /// Characters a Remote Desktop password has at least.
-pub const MIN_REMOTE_PASSWORD: usize = 8;
+pub const MIN_REMOTE_PASSWORD: usize = 12;
+
+/// The 300 most common passwords of 12 or more characters, lowercased, from the
+/// xato-net-10-million-passwords-1000000 list in SecLists (github.com/danielmiessler/SecLists),
+/// crude words left out. Copyright (c) 2018 Daniel Miessler, MIT licence; its text is in
+/// packaging/third-party-notices.
+const COMMON: &str = include_str!("common-passwords.txt");
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -79,9 +85,27 @@ pub enum AccountRefusal {
     WrongPassword,
     TooShort,
     SameAsLogin,
+    TooCommon,
     NotRemoteUser,
     Busy,
     Failed,
+}
+
+/// Why `remote` can't be the Remote Desktop password of an account whose login password is
+/// `login`, if it can't.
+pub fn refusal(login: &str, remote: &str) -> Option<AccountRefusal> {
+    if remote.chars().count() < MIN_REMOTE_PASSWORD {
+        return Some(AccountRefusal::TooShort);
+    }
+    if same_hash(&nt_hash(login), &nt_hash(remote)) {
+        return Some(AccountRefusal::SameAsLogin);
+    }
+    let mut chars = remote.chars();
+    let first = chars.next();
+    let repeated = chars.all(|c| Some(c) == first);
+    // The list is ASCII, so an ASCII fold matches every entry without copying the password.
+    let common = COMMON.lines().any(|c| c.eq_ignore_ascii_case(remote));
+    (repeated || common).then_some(AccountRefusal::TooCommon)
 }
 
 /// The NT hash NTLM checks against: MD4 of the UTF-16LE password, in uppercase hex.
@@ -130,6 +154,67 @@ mod tests {
     fn nt_hash_encodes_past_the_basic_plane() {
         assert_eq!(nt_hash("é𝄞").len(), 32);
         assert_ne!(nt_hash("é𝄞"), nt_hash("e"));
+    }
+
+    #[test]
+    fn a_remote_password_is_refused_below_twelve_characters() {
+        assert_eq!(
+            refusal("login", "tr0ub4dor&3"),
+            Some(AccountRefusal::TooShort)
+        );
+        assert_eq!(refusal("login", "tr0ub4dor&3x"), None);
+        assert_eq!(
+            refusal("login", "ééééééééééé"),
+            Some(AccountRefusal::TooShort),
+            "11 characters in 22 bytes"
+        );
+    }
+
+    #[test]
+    fn a_remote_password_equal_to_the_login_password_is_refused() {
+        assert_eq!(
+            refusal("correct horse", "correct horse"),
+            Some(AccountRefusal::SameAsLogin)
+        );
+    }
+
+    #[test]
+    fn a_common_remote_password_is_refused_in_any_case() {
+        for common in [
+            "password1234",
+            "Password1234",
+            "1QAZ2WSX3EDC",
+            "qwertyuiop123",
+        ] {
+            assert_eq!(
+                refusal("login", common),
+                Some(AccountRefusal::TooCommon),
+                "{common}"
+            );
+        }
+        assert_eq!(refusal("login", "password1234!"), None);
+    }
+
+    #[test]
+    fn a_remote_password_of_one_character_repeated_is_refused_as_common() {
+        for repeated in ["zzzzzzzzzzzz", "éééééééééééé", "            "] {
+            assert_eq!(
+                refusal("login", repeated),
+                Some(AccountRefusal::TooCommon),
+                "{repeated:?}"
+            );
+        }
+        assert_eq!(refusal("login", "zzzzzzzzzzzy"), None);
+    }
+
+    #[test]
+    fn the_common_list_holds_only_lowercase_passwords_long_enough_to_pass_the_length_check() {
+        let all: Vec<_> = COMMON.lines().collect();
+        assert_eq!(all.len(), 300);
+        for p in all {
+            assert!(p.chars().count() >= MIN_REMOTE_PASSWORD, "{p}");
+            assert_eq!(p, p.to_lowercase(), "{p}");
+        }
     }
 
     fn body<T: serde::Serialize>(m: &T) -> String {

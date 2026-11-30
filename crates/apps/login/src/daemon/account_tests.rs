@@ -202,20 +202,34 @@ fn a_remote_password_equal_to_the_login_password_is_refused() {
 }
 
 #[test]
-fn a_short_remote_password_is_refused() {
+fn a_remote_password_under_twelve_characters_is_refused() {
     let mut run = run();
     assert_eq!(
-        run.account(1, "anna", ANNA, set(LOGIN_PW, "seven77")),
+        run.account(1, "anna", ANNA, set(LOGIN_PW, "eleven11111")),
         refused(1, AccountRefusal::TooShort)
     );
     assert_eq!(
-        run.account(2, "anna", ANNA, set(LOGIN_PW, "ééééééé")),
+        run.account(2, "anna", ANNA, set(LOGIN_PW, "ééééééééééé")),
         refused(2, AccountRefusal::TooShort),
-        "seven characters in fourteen bytes"
+        "eleven characters in 22 bytes"
     );
     assert_eq!(
-        run.account(3, "anna", ANNA, set(LOGIN_PW, "eight888")),
+        run.account(3, "anna", ANNA, set(LOGIN_PW, "twelve121212")),
         looked_up(3, "anna")
+    );
+}
+
+#[test]
+fn a_common_remote_password_is_refused_before_the_login_password_check() {
+    let mut run = run();
+    assert_eq!(
+        run.account(1, "anna", ANNA, set(LOGIN_PW, "Password1234")),
+        refused(1, AccountRefusal::TooCommon)
+    );
+    assert_eq!(
+        run.account(2, "anna", ANNA, set(LOGIN_PW, "new-remote-pw")),
+        looked_up(2, "anna"),
+        "a refused request holds nothing"
     );
 }
 
@@ -440,9 +454,16 @@ fn stores_go_one_at_a_time_and_each_builds_on_the_last() {
     let mut run = run();
     let bert_old = stored("bert", BERT, "bert-old-pw");
     assert_eq!(run.d.set_remote_passwords(vec![bert_old.clone()]).len(), 1);
-    checking(&mut run, 1, "anna", ANNA, set(LOGIN_PW, "anna-remote"), 2);
+    checking(
+        &mut run,
+        1,
+        "anna",
+        ANNA,
+        set(LOGIN_PW, "anna-remote-pw"),
+        2,
+    );
     checking(&mut run, 2, "bert", BERT, clear(LOGIN_PW), 3);
-    let anna = stored("anna", ANNA, "anna-remote");
+    let anna = stored("anna", ANNA, "anna-remote-pw");
     assert_eq!(
         run.quiet(Input::Worker(WorkerId(2), authed("anna", ANNA))),
         vec![Effect::StorePasswords(vec![bert_old.clone(), anna.clone()])]

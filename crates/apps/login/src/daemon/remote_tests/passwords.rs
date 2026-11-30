@@ -190,14 +190,14 @@ fn a_password_dropped_while_a_change_is_stored_stays_dropped() {
     run.d.set_remote_passwords(vec![anna.clone(), bert.clone()]);
     run.on(Input::FrontLinked);
     run.on(Input::Front(FrontRequest::Hello));
-    let new = stored("anna", ANNA, "Changed1!");
+    let new = stored("anna", ANNA, "Changed1!-remote");
     run.on(Input::Account {
         link: 7,
         uid: ANNA,
         user: "anna".into(),
         request: repriselogin::account::AccountRequest::SetRemotePassword {
             login_password: Zeroizing::new("login".into()),
-            remote_password: Zeroizing::new("Changed1!".into()),
+            remote_password: Zeroizing::new("Changed1!-remote".into()),
         },
     });
     run.on(Input::Member {
