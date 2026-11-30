@@ -1,6 +1,6 @@
 use super::act::{
     Asked, Write, act, added_uuid, hotspot_on, hotspot_settings, import_error, import_of,
-    join_wifi, once_more, save_wifi, told,
+    join_wifi, once_more, own_hotspot, save_wifi, told,
 };
 use super::call::{Failure, auth_failure, clean};
 use super::follow::{Joining, Seen, Settle, Why, not_joined};
@@ -1602,6 +1602,43 @@ fn a_login_with_no_password_never_overwrites_one_the_profile_keeps() {
         Err(Failure::Text(reprisekit::tr!("nm-settings-changed")))
     );
     assert!(calls.lock().unwrap().is_empty(), "no Update");
+}
+
+#[test]
+fn create_hotspot_rewrites_only_the_users_own_hotspot_profile() {
+    let profile = |mode: &str, permissions: &[&str]| {
+        let permissions: Vec<String> = permissions.iter().map(|p| p.to_string()).collect();
+        HashMap::from([
+            (
+                "connection".to_string(),
+                props(vec![("permissions", Variant::from(permissions))]),
+            ),
+            (
+                "802-11-wireless".to_string(),
+                props(vec![
+                    ("mode", Variant::from(mode.to_string())),
+                    ("ssid", Variant::from(b"Lab".to_vec())),
+                ]),
+            ),
+        ])
+    };
+    let saved = vec![
+        ("/s/1".to_string(), profile("ap", &[])),
+        (
+            "/s/2".to_string(),
+            profile("infrastructure", &["user:alice"]),
+        ),
+        ("/s/3".to_string(), profile("ap", &["user:alice"])),
+        ("/s/4".to_string(), profile("ap", &["user:bob"])),
+    ];
+    assert_eq!(own_hotspot(&saved, Some("alice")).as_deref(), Some("/s/3"));
+    assert_eq!(own_hotspot(&saved, Some("bob")).as_deref(), Some("/s/4"));
+    assert_eq!(
+        own_hotspot(&saved[..2], Some("alice")),
+        None,
+        "a shared one is left as it is"
+    );
+    assert_eq!(own_hotspot(&saved, None), None);
 }
 
 fn unsaved() -> Bus {

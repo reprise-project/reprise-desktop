@@ -670,6 +670,20 @@ pub(super) fn import_of(settings: &HashMap<String, Props>, kind: &str) -> bool {
         && shared
 }
 
+/// The hotspot profile Create Hotspot rewrites: the first of the ones `me`'s alone. A hotspot
+/// profile shared with other users keeps its settings and flags, and a new one is made instead.
+pub(super) fn own_hotspot(
+    saved: &[(String, HashMap<String, Props>)],
+    me: Option<&str>,
+) -> Option<String> {
+    let me = me?;
+    let hotspots = hotspot_profiles(saved);
+    (saved.iter())
+        .filter(|(path, s)| hotspots.contains_key(path) && owned(s, me))
+        .map(|(path, _)| path.clone())
+        .min()
+}
+
 /// Limits the profile at `path`, whose settings are `current`, to `owner`.
 async fn own(
     conn: &Connection,
@@ -923,15 +937,17 @@ pub(super) async fn act(conn: &Connection, cmd: &Cmd) -> Result<(), Failure> {
             wpa3,
             band,
         } => {
-            let existing = hotspot_profiles(&saved(conn).await).into_keys().min();
-            match existing {
+            let me = login_name(conn).await;
+            match own_hotspot(&saved(conn).await, me.as_deref()) {
                 Some(path) => {
                     let current = settings_of(conn, &path).await?;
-                    let mine = match login_name(conn).await {
-                        Some(me) => crate::nm::owned(&current, &me),
-                        None => false,
-                    };
-                    let flags = new_flags(false, mine && agent_keeps().await);
+                    let mine = me
+                        .as_deref()
+                        .is_some_and(|me| crate::nm::owned(&current, me));
+                    if !mine {
+                        return Err(tr!("nm-settings-changed").into());
+                    }
+                    let flags = new_flags(false, agent_keeps().await);
                     let uuid = uuid_of(&current);
                     let fresh = hotspot_settings(ssid, psk, *wpa3, *band, None, flags);
                     let since = now();
