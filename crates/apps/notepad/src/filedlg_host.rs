@@ -195,8 +195,16 @@ impl Notepad {
         self.saveas_write(path)
     }
 
-    /// Whether `path` takes no writes, in which case a box over Save As says so.
+    /// Whether `path` takes no writes, or holds the recovered text being saved, in which case a
+    /// box over Save As says so.
     fn refused_over_saveas(&mut self, path: &Path) -> bool {
+        if self.rescued_is(path) {
+            let text = tr!("saveas-recovery-file", path = path.display().to_string());
+            let b =
+                ok_box(text, self.warn_icon.clone()).sounding(repriseapp::sound::Event::Warning);
+            self.asks.ask_over(SAVEAS, b, Ask::Error);
+            return true;
+        }
         if !reprisefs::ops::is_read_only(path) {
             return false;
         }

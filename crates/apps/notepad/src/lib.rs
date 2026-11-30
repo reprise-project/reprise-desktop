@@ -146,8 +146,6 @@ struct Notepad {
     rescue_dir: Option<PathBuf>,
     /// The recovery file the open document came from, deleted once it is saved or discarded.
     rescued: Option<PathBuf>,
-    /// Where a recovery file too large to open moves.
-    documents: Option<PathBuf>,
     /// Takes each file opened or saved.
     recent: Recent,
     /// Kept here because `children(&self)` has no `Ctx`.
@@ -236,7 +234,6 @@ impl Notepad {
             asks: Asks::new(ASK),
             rescue_dir: recovery_dir(),
             rescued: None,
-            documents: reprisefs::places::user_dir("DOCUMENTS", "Documents"),
             recent: Recent::at(DESKTOP, None),
             dialog_text: repriseapp::start_text(),
             dialog_px: repriseapp::start_px(),

@@ -72,6 +72,10 @@ changed-on-disk =
 save-failed =
     Cannot create the { $path } file.
     Make sure that the path and file name are correct.
+# Save As named the file Notepad keeps the recovered text in: nothing was written or removed.
+saveas-recovery-file =
+    { $path } holds this unsaved text until it is saved to another file.
+    Choose another name.
 undecodable =
     { $path } is not a { $encoding } text file.
     Do you want to open a copy with the unreadable characters replaced?
@@ -96,16 +100,7 @@ recovered-undecodable =
 recovered-unread =
     Notepad cannot read the unsaved text of { $name }: { $error }
     Notepad offers it again at its next start.
-recovered-too-large =
-    The unsaved text of { $name } is larger than { $limit }, too large for Notepad to open.
-    It was moved to { $path }.
-recovered-too-large-kept =
-    The unsaved text of { $name } is larger than { $limit }, too large for Notepad to open, and Notepad cannot move it to Documents: { $error }
-    Notepad offers it again at its next start.
-recovered-too-large-nowhere =
-    The unsaved text of { $name } is larger than { $limit }, too large for Notepad to open, and there is no Documents folder to move it to.
-    Notepad offers it again at its next start.
-# A recovery file's name in the Recycle Bin after No, or in Documents when too large to open; $name is the document's name, an Untitled one's with the date.
+# A declined recovery file's name in the Recycle Bin; $name is the document's name, an Untitled one's with the date.
 recycled-name = { $name } (recovered)
 save-changes =
     The text in the { $name } file has changed.

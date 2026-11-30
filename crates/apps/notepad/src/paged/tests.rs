@@ -750,3 +750,47 @@ fn a_cancelled_walk_stuck_in_a_read_says_so_and_lets_the_window_close() {
     assert_eq!(held(&path), 0, "the walk's fd closes when its read returns");
 }
 
+#[test]
+fn save_as_of_recovered_text_lets_the_recovery_file_go() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let kept = file(tmp.path(), "recovery-1-huge.txt", numbered(60).as_bytes());
+    let mut np = Notepad::new(None);
+    np.open_paged_with(&kept, None, 64);
+    np.path = None;
+    np.rescued = Some(kept.clone());
+    assert!(np.dirty());
+    let copy = tmp.path().join("huge.txt");
+    np.saveas_dialog();
+    np.saveas_write(copy.clone());
+    np.finish_walk();
+    assert_eq!(std::fs::read(&copy).expect("read"), numbered(60).as_bytes());
+    assert!(!kept.exists() && np.rescued.is_none() && !np.dirty());
+    assert_eq!(np.title(), "huge.txt (Read-only) - Notepad");
+}
+
+#[test]
+fn save_as_onto_the_recovery_file_or_a_link_to_it_is_refused_and_keeps_it() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let kept = file(tmp.path(), "recovery-1-huge.txt", numbered(60).as_bytes());
+    let hard = tmp.path().join("hard.txt");
+    std::fs::hard_link(&kept, &hard).expect("link");
+    let soft = tmp.path().join("soft.txt");
+    std::os::unix::fs::symlink(&kept, &soft).expect("symlink");
+    let mut np = Notepad::new(None);
+    np.open_paged_with(&kept, None, 64);
+    np.path = None;
+    np.rescued = Some(kept.clone());
+    for onto in [&kept, &hard, &soft] {
+        np.saveas_dialog();
+        np.saveas_write(onto.clone());
+        assert!(!np.walking(), "nothing is copied onto {onto:?}");
+        let text = np.asks.up().map(|(b, _)| b.fields.text.clone());
+        assert!(
+            text.is_some_and(|t| t.contains("Choose another name")),
+            "a box refuses {onto:?}"
+        );
+        np.asks.withdraw(|_| true);
+        assert_eq!(std::fs::read(&kept).expect("read"), numbered(60).as_bytes());
+        assert!(np.rescued.is_some() && np.dirty());
+    }
+}

@@ -2672,11 +2672,10 @@ fn declining_a_recovered_document_sends_it_to_the_recycle_bin_and_offers_the_nex
     assert_eq!(dated.len(), "2026-11-26 14.05".len(), "{dated}");
 }
 
-/// A Notepad whose recovery dir and Documents are in `tmp`.
+/// A Notepad whose recovery dir is in `tmp`.
 fn recovering(tmp: &Path) -> Notepad {
     let mut np = Notepad::new(None);
     np.rescue_dir = Some(tmp.join("recovery"));
-    np.documents = Some(tmp.join("Documents"));
     np
 }
 
@@ -2700,69 +2699,57 @@ fn a_recovery_file_past_the_open_limit_opens() {
 }
 
 #[test]
-fn a_recovery_file_too_large_to_open_moves_to_documents_and_is_not_offered_again() {
+fn a_recovery_file_too_large_to_open_opens_a_page_at_a_time_and_closing_asks_first() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let mut np = recovering(tmp.path());
     let dir = np.rescue_dir.clone().expect("dir");
-    let kept = write_recovery(&dir, 1, "huge", &["a"], Format::default()).expect("write");
-    let docs = tmp.path().join("Documents");
-    std::fs::create_dir(&docs).expect("docs");
-    std::fs::write(docs.join("huge (recovered).txt"), "older").expect("older");
+    let kept =
+        write_recovery(&dir, 1, "huge", &["first", "second"], Format::default()).expect("write");
     let sparse = std::fs::OpenOptions::new()
         .write(true)
         .open(&kept)
         .expect("open");
     sparse.set_len(MAX_RECOVERED_BYTES + 1).expect("grow");
     np.open_recovered(kept.clone());
-    let moved = docs.join("huge (recovered) (2).txt");
+    assert_eq!(box_text(&np), None);
+    assert_eq!(np.title(), "Untitled (Read-only) - Notepad");
+    assert!(np.edit.is_read_only());
+    assert_eq!(np.edit.lines()[0], "first");
+    assert_eq!(np.rescued, Some(kept.clone()));
+    assert!(np.dirty(), "closing asks before the text is lost");
+    let mut ctx = test_ctx();
+    np.event(MAIN, Event::CloseRequest, &mut ctx);
+    assert!(matches!(np.asks.up(), Some((_, Ask::SaveChanges))));
+    np.answered(Ask::SaveChanges, Some(2));
+    np.rescue();
     assert_eq!(
-        box_text(&np),
-        Some(
-            format!(
-                "The unsaved text of huge is larger than 256 MB, too large for Notepad to open.\n\
-                 It was moved to {}.",
-                moved.display()
-            )
-            .as_str()
-        )
+        recovered_in(&dir),
+        std::slice::from_ref(&kept),
+        "an emergency writes no page over it"
     );
-    assert_eq!(
-        std::fs::metadata(&moved).expect("moved").len(),
-        MAX_RECOVERED_BYTES + 1
-    );
-    assert_eq!(
-        std::fs::read_to_string(docs.join("huge (recovered).txt")).ok(),
-        Some("older".into()),
-        "a file already there is kept"
-    );
+    np.event(MAIN, Event::CloseRequest, &mut ctx);
+    np.answered(Ask::SaveChanges, Some(1));
     assert_eq!(np.rescued, None);
-    let mut next = recovering(tmp.path());
-    next.offer_recovered();
-    assert!(next.asks.is_empty(), "nothing is offered again");
+    assert!(
+        recovered_in(&dir).is_empty(),
+        "No discards the recovered text"
+    );
+    assert!(!np.dirty());
 }
 
 #[test]
-fn a_recovery_file_too_large_to_open_stays_without_a_documents_folder() {
+fn a_recovery_file_is_paged_only_by_its_own_name_never_through_a_link() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let mut np = recovering(tmp.path());
-    np.documents = None;
     let dir = np.rescue_dir.clone().expect("dir");
     let kept = write_recovery(&dir, 1, "huge", &["a"], Format::default()).expect("write");
-    let sparse = std::fs::OpenOptions::new()
-        .write(true)
-        .open(&kept)
-        .expect("open");
-    sparse.set_len(MAX_RECOVERED_BYTES + 1).expect("grow");
-    np.open_recovered(kept.clone());
-    assert_eq!(
-        box_text(&np),
-        Some(
-            "The unsaved text of huge is larger than 256 MB, too large for Notepad to open, and \
-             there is no Documents folder to move it to.\n\
-             Notepad offers it again at its next start."
-        )
-    );
-    assert_eq!(recovered_in(&dir), [kept]);
+    let target = tmp.path().join("elsewhere.txt");
+    std::fs::rename(&kept, &target).expect("move");
+    std::os::unix::fs::symlink(&target, &kept).expect("link");
+    np.open_paged_recovered(kept.clone(), "huge");
+    assert!(np.paged.is_none());
+    assert_eq!(np.rescued, None);
+    assert!(box_text(&np).is_some_and(|t| t.contains("Notepad offers it again")));
 }
 
 #[test]

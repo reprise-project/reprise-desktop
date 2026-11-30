@@ -51,8 +51,30 @@ impl Notepad {
             _ => Ok(p),
         });
         match opened {
-            Ok(p) => self.show_paged(p, path),
+            Ok(p) => {
+                self.show_paged(p, Some(path));
+            }
             Err(e) => self.open_failed(path, &e),
+        }
+    }
+
+    /// Opens recovery file `file`, too large to read whole, read-only a page at a time as an
+    /// Untitled document it owns: its Save As copies the text out and then lets the file go.
+    /// Never through a link; a failure leaves the file for the next start.
+    pub(crate) fn open_paged_recovered(&mut self, file: PathBuf, name: &str) {
+        let opened = reprisefs::ops::open_regular_nofollow(&file)
+            .and_then(|f| Paged::from_file(f, &file, None, PAGE_BYTES));
+        match opened {
+            Ok(p) => {
+                if self.show_paged(p, None) {
+                    self.rescued = Some(file);
+                }
+            }
+            Err(e) => {
+                log::warn!("recover {}: {e}", file.display());
+                let text = tr!("recovered-unread", name = name, error = e.to_string());
+                self.fail(&text);
+            }
         }
     }
 
@@ -65,24 +87,34 @@ impl Notepad {
         page_bytes: u64,
     ) {
         match Paged::open(path, read_as, page_bytes) {
-            Ok(p) => self.show_paged(p, path),
+            Ok(p) => {
+                self.show_paged(p, Some(path));
+            }
             Err(e) => self.open_failed(path, &e),
         }
     }
 
-    fn show_paged(&mut self, mut paged: Paged, path: &Path) {
+    /// Shows the first page of `paged`, the file `path` (`None` for Untitled). Whether it did; a
+    /// failed read says why.
+    fn show_paged(&mut self, mut paged: Paged, path: Option<&Path>) -> bool {
         let page = match paged.read(0) {
             Ok(page) => page,
-            Err(e) => return self.open_failed(path, &e),
+            Err(e) => {
+                self.paged_failed(&e);
+                return false;
+            }
         };
-        self.recent.record(path);
+        if let Some(p) = path {
+            self.recent.record(p);
+        }
         self.format = paged.format();
-        self.stamp = Stamp::of(path);
+        self.stamp = path.and_then(Stamp::of);
         self.adopt_origin(None);
-        self.path = Some(path.to_path_buf());
+        self.path = path.map(Path::to_path_buf);
         self.open = None;
         self.paged = Some(paged);
         self.show_page(page, At::Top, None);
+        true
     }
 
     fn show_page(&mut self, page: Page, at: At, select: Option<(Pos, Pos)>) {
@@ -313,10 +345,13 @@ impl Notepad {
         Some(Reply::redraw_all())
     }
 
-    /// The copy at `path` landed: the view goes on from it, on the same page.
+    /// The copy at `path` landed: the view goes on from it, on the same page. A recovery file
+    /// goes only once its text is in another file.
     fn copied(&mut self, path: PathBuf) -> Reply {
         self.recent.record(&path);
-        self.forget_rescued();
+        if !self.rescued_is(&path) {
+            self.forget_rescued();
+        }
         self.adopt_copy(&path);
         self.close_saveas();
         match self.pending.saved(true) {
