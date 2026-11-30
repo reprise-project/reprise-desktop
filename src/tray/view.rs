@@ -3,7 +3,7 @@
 //! ([`State::view`](crate::compositor::State::view)), for the network secret agent, and the agent's
 //! arm for the keyring's prompt.
 
-use super::TrayEvent;
+use super::{KeyringCall, TrayEvent};
 use crate::mutex::lock;
 use reprisebus::peer::HostOnly;
 use reprisebus::view::View;
@@ -44,22 +44,37 @@ impl ViewObject {
     }
 
     /// Lets the keyring's next prompt window take the keyboard ([`crate::mapfocus::KEYRING_GRANT`]);
-    /// answered once armed. Only the installed reprise-netagent may ask.
+    /// answered with the grant's serial once armed. Only the installed reprise-netagent may ask.
     async fn arm_keyring_prompt(
         &self,
         #[zbus(connection)] conn: &Connection,
         #[zbus(header)] hdr: Header<'_>,
-    ) -> zbus::fdo::Result<()> {
-        self.keyring_grant(conn, &hdr, true).await
+    ) -> zbus::fdo::Result<u64> {
+        self.keyring_grant(conn, &hdr, KeyringCall::Arm).await
     }
 
-    /// Ends the grant [`Self::arm_keyring_prompt`] armed, once reprise-netagent's prompt is over.
+    /// Ends grant `serial`, once reprise-netagent's prompt is over.
     async fn disarm_keyring_prompt(
         &self,
         #[zbus(connection)] conn: &Connection,
         #[zbus(header)] hdr: Header<'_>,
+        serial: u64,
     ) -> zbus::fdo::Result<()> {
-        self.keyring_grant(conn, &hdr, false).await
+        self.keyring_grant(conn, &hdr, KeyringCall::Disarm(serial))
+            .await
+            .map(drop)
+    }
+
+    /// Closes the prompt window grant `serial` gave the keyboard.
+    async fn close_keyring_prompt(
+        &self,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(header)] hdr: Header<'_>,
+        serial: u64,
+    ) -> zbus::fdo::Result<()> {
+        self.keyring_grant(conn, &hdr, KeyringCall::Close(serial))
+            .await
+            .map(drop)
     }
 }
 
@@ -68,8 +83,8 @@ impl ViewObject {
         &self,
         conn: &Connection,
         hdr: &Header<'_>,
-        armed: bool,
-    ) -> zbus::fdo::Result<()> {
+        call: KeyringCall,
+    ) -> zbus::fdo::Result<u64> {
         self.host_only.check(conn, hdr).await?;
         let refused = || zbus::fdo::Error::AccessDenied("not the network agent".into());
         let sender = hdr.sender().ok_or_else(refused)?;
@@ -84,10 +99,12 @@ impl ViewObject {
         super::dbus::emit(
             &self.events,
             self.eventfd,
-            TrayEvent::KeyringGrant { armed, reply },
+            TrayEvent::KeyringGrant { call, reply },
         );
-        let _ = answer.recv().await;
-        Ok(())
+        answer
+            .recv()
+            .await
+            .map_err(|_| zbus::fdo::Error::Failed("the compositor stopped".into()))
     }
 }
 

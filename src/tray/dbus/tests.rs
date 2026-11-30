@@ -1439,8 +1439,12 @@ fn the_sessions_view_is_served_under_its_own_name_and_signalled_as_it_changes() 
             arm.is_err(),
             "only reprise-netagent arms the keyring's prompt"
         );
-        let disarm = reprisebus::view::disarm_keyring_prompt(&other, "reprise.view.session7").await;
+        let disarm =
+            reprisebus::view::disarm_keyring_prompt(&other, "reprise.view.session7", 1).await;
         assert!(disarm.is_err(), "nor disarms it");
+        let close =
+            reprisebus::view::close_keyring_prompt(&other, "reprise.view.session7", 1).await;
+        assert!(close.is_err(), "nor closes its window");
         assert!(events.try_recv().is_err(), "nothing armed");
     });
 }

@@ -644,6 +644,7 @@ impl State {
         if self.hot_frame == Some(w) {
             self.hot_frame = None;
         }
+        self.keyring_grant.forget(w);
         if let Some(win) = self.win_mut(w) {
             win.hot = None;
             win.glow = Default::default();
