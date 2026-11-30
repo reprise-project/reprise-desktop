@@ -460,8 +460,9 @@ pub struct Explorer {
     pub(crate) preview: Option<preview::Preview>,
     /// The main window's client size at its last draw: the preview's arrows lay the view out by it.
     main_size: (i32, i32),
-    /// The message boxes' icon, worn once it lands.
+    /// The message boxes' error and warning icons, each worn once it lands.
     error_icon: Option<icons::IconSlot>,
+    warning_icon: Option<icons::IconSlot>,
     /// `children(&self)` has no `Ctx` to borrow a renderer from.
     dialog_text: Rc<TextRenderer>,
     /// The dialog font's px at 100%; the folder picker and the Open With chooser stay at it.
@@ -843,6 +844,7 @@ impl Explorer {
             preview: None,
             main_size: ctx.size,
             error_icon: None,
+            warning_icon: None,
             dialog_text: ctx.text.clone(),
             dialog_px: ctx.base_px(),
             forms: Theme::default(),

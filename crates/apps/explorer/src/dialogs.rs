@@ -92,6 +92,8 @@ pub(crate) const DROP_RAISE: std::time::Duration = std::time::Duration::from_sec
 /// The icon of the error boxes, and of the questions before running or mounting a file.
 pub(crate) const ERROR_ICON: &[&str] = &["dialog-error", "dialog-warning"];
 
+const WARNING_ICON: &[&str] = &["dialog-warning", "dialog-error"];
+
 pub(crate) const QUESTION_ICON: &[&str] = &["dialog-warning", "dialog-question"];
 pub(crate) const TRASH_ICON: &[&str] = &["user-trash-full"];
 
@@ -237,6 +239,8 @@ pub enum Dialog {
         /// Up when another file's sheet was asked for, so read: it leaves with the sheet the new
         /// one replaces, where an error not read yet stays ([`Explorer::note_sheet_error_read`]).
         read: bool,
+        /// Wears the warning icon ([`Explorer::warning_over`]) in place of the error icon.
+        warning: bool,
     },
     Confirm(Confirm),
     /// Confirm File or Folder Replace; its form is rebuilt per event.
@@ -635,11 +639,37 @@ impl Explorer {
     ) -> Reply {
         self.wear_error_icon(ctx);
         repriseapp::sound::event(repriseapp::sound::Event::Error);
+        self.raise_message(sheet, title, text, false)
+    }
+
+    /// [`Explorer::message_over`] with the warning icon, for a request refused as asked.
+    pub(crate) fn warning_over(
+        &mut self,
+        sheet: Option<SheetId>,
+        title: &str,
+        text: String,
+        ctx: &mut Ctx,
+    ) -> Reply {
+        if self.warning_icon.is_none() {
+            self.warning_icon = Some(IconSlot::chrome(&mut ctx.icons, WARNING_ICON, 32));
+        }
+        repriseapp::sound::event(repriseapp::sound::Event::Warning);
+        self.raise_message(sheet, title, text, true)
+    }
+
+    fn raise_message(
+        &mut self,
+        sheet: Option<SheetId>,
+        title: &str,
+        text: String,
+        warning: bool,
+    ) -> Reply {
         self.raise(Dialog::Message {
             title: title.to_string(),
             text,
             sheet: sheet.filter(|&s| self.sheet_up(s)),
             read: false,
+            warning,
         })
     }
 
@@ -652,6 +682,10 @@ impl Explorer {
 
     pub(crate) fn error_icon(&self) -> Option<Canvas> {
         self.error_icon.as_ref().and_then(IconSlot::icon)
+    }
+
+    pub(crate) fn warning_icon(&self) -> Option<Canvas> {
+        self.warning_icon.as_ref().and_then(IconSlot::icon)
     }
 
     /// The box naming `typed`; the Address keeps the text selected, so typing again replaces it.
@@ -893,9 +927,17 @@ impl Explorer {
 
     fn box_fields(&self) -> Option<msgbox::Fields> {
         match self.dialogs.up()? {
-            Dialog::Message { title, text, .. } => Some(msgbox::Fields {
+            Dialog::Message {
+                title,
+                text,
+                warning,
+                ..
+            } => Some(msgbox::Fields {
                 text: text.clone(),
-                icon: self.error_icon(),
+                icon: match warning {
+                    true => self.warning_icon(),
+                    false => self.error_icon(),
+                },
                 buttons: vec![reprisekit::kit_tr!("ok")],
                 default: 0,
                 min_text_h: None,

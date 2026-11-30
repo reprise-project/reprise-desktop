@@ -234,7 +234,8 @@ impl Explorer {
             None => false,
         };
         let dialog = self.dialogs.up_mut().is_some_and(|d| d.land_icons(ctx));
-        let error = (self.error_icon.as_mut()).is_some_and(|s| s.land(&mut ctx.icons));
+        let error = (self.error_icon.as_mut()).is_some_and(|s| s.land(&mut ctx.icons))
+            | (self.warning_icon.as_mut()).is_some_and(|s| s.land(&mut ctx.icons));
         let others = dialog | error | self.land_sheet_icons(ctx) | self.land_preview_icon(ctx);
         (listed || tree || chrome || menu, others, broken)
     }

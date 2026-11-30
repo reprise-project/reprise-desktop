@@ -159,29 +159,12 @@ pub fn test_page(c: &Client, name: &str) -> Result<i32> {
     Ok(r.first(JOB).and_then(|g| g.int("job-id")).unwrap_or(0))
 }
 
-/// Why a file did not print, worded for the box.
-pub fn refusal_text(why: &print::Refused, path: &std::path::Path) -> String {
-    let path = path.display().to_string();
-    match why {
-        print::Refused::Folder => tr!("cups-print-folder", path = path),
-        print::Refused::NotFile => tr!("cups-print-not-file", path = path),
-        print::Refused::TooBig => tr!(
-            "cups-file-too-big",
-            path = path,
-            mb = print::MAX_DOCUMENT >> 20
-        ),
-        print::Refused::Unreadable(why) => {
-            tr!("cups-file-unreadable", path = path, why = why.as_str())
-        }
-    }
-}
-
 /// Print the file at `path` on `name` as the account ([`print::print_file`]), cupsd's refusals
 /// read as the other requests' are.
 pub fn print_file(c: &Client, name: &str, path: &std::path::Path) -> Result<i32> {
     use print::Error as P;
     print::print_file(&c.server, &c.user, name, path).map_err(|e| match e {
-        print::FileError::Refused(why) => Error::Refused(refusal_text(&why, path)),
+        print::FileError::Refused(why) => Error::Refused(print::refusal_text(&why, path)),
         print::FileError::Cups(e) => match e {
             P::NotRunning => Error::NotRunning,
             P::Denied

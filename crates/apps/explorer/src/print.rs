@@ -63,7 +63,7 @@ fn no_default(paths: &[PathBuf], why: Option<cups::Error>) -> Failed {
     }
 }
 
-/// The error box's title and text: one sentence per file that did not print.
+/// The box's title and text: one sentence per file that did not print.
 pub(crate) fn failed_box(failed: &Failed) -> (String, String) {
     let (files, text) = match failed {
         Failed::NoDefault { files, why: None } => (files.len(), tr!("print-no-default")),
@@ -80,31 +80,19 @@ pub(crate) fn failed_box(failed: &Failed) -> (String, String) {
         Failed::NoDefault { files, .. } => files.first(),
         Failed::Files(f) => f.first().map(|(p, _)| p),
     };
-    let file = first.map(|p| name(p)).unwrap_or_default();
-    (tr!("print-failed", count = files, file = file), text)
+    let title = first.map_or_else(String::new, |p| cups::failed_title(p, files));
+    (title, text)
 }
 
 fn sentence(path: &Path, why: &Why) -> String {
-    let file = name(path);
     match why {
-        Why::Refused(cups::Refused::Folder) => tr!("print-why-folder", file = file),
-        Why::Refused(cups::Refused::NotFile) => tr!("print-why-not-file", file = file),
-        Why::Refused(cups::Refused::TooBig) => tr!(
-            "print-why-too-big",
-            file = file,
-            mb = cups::MAX_DOCUMENT >> 20
+        Why::Refused(r) => cups::refusal_text(r, path),
+        Why::Cups(e) => tr!(
+            "print-why-cups",
+            file = cups::file_name(path),
+            why = e.text()
         ),
-        Why::Refused(cups::Refused::Unreadable(e)) => {
-            tr!("print-why-unreadable", file = file, why = e.as_str())
-        }
-        Why::Cups(e) => tr!("print-why-cups", file = file, why = e.text()),
     }
-}
-
-fn name(path: &Path) -> String {
-    path.file_name()
-        .map_or_else(|| path.to_string_lossy(), |n| n.to_string_lossy())
-        .into_owned()
 }
 
 #[cfg(test)]
@@ -152,6 +140,34 @@ mod tests {
                 "There is no default printer. Set one in Printers.".to_string()
             )
         );
+    }
+
+    #[test]
+    fn print_over_a_pipe_raises_the_warning_box_naming_it() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let pipe = dir.path().join("pipe");
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.is_ok_and(|s| s.success()), "mkfifo pipe");
+        let mut ctx = crate::tests::test_ctx();
+        let place = crate::Place::Folder(dir.path().to_path_buf());
+        let mut ex = crate::tests::test_explorer(place, &mut ctx);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.items.len() == 1);
+        ex.sv.selection.set_only(Some(0));
+        ex.print_selected(&mut ctx);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+        match ex.dialog() {
+            Some(crate::dialogs::Dialog::Message {
+                title,
+                text,
+                warning,
+                ..
+            }) => {
+                assert_eq!(title, "Could not print pipe");
+                assert_eq!(text, "pipe is not a regular file, and only files print.");
+                assert!(warning, "the box wears the warning icon");
+            }
+            _ => panic!("a message box is up"),
+        }
     }
 
     #[test]

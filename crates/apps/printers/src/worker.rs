@@ -206,13 +206,7 @@ fn title(cmd: &Cmd) -> String {
         Cmd::Rename { .. } => tr!("fail-rename"),
         Cmd::Modify { .. } => tr!("fail-modify"),
         Cmd::TestPage(_) => tr!("fail-test-page"),
-        Cmd::PrintFile { path, .. } => tr!(
-            "fail-print-file",
-            file = path
-                .file_name()
-                .map_or_else(|| path.to_string_lossy(), |n| n.to_string_lossy())
-                .into_owned()
-        ),
+        Cmd::PrintFile { path, .. } => repriseapp::print::cups::failed_title(path, 1),
         Cmd::Job {
             op: JobOp::Cancel | JobOp::Remove,
             ..
