@@ -1,12 +1,15 @@
 //! The Performance page's devices past the CPU and memory: disks, network adapters, GPUs and
 //! sensors. [`Sampler`] looks for them every [`RESCAN`] and reads them on every sample.
 
+pub mod cpu;
 pub mod disk;
 pub mod fdinfo;
 pub mod gpu;
 pub mod hwmon;
+pub mod mem;
 pub mod net;
 mod nvml;
+pub mod parts;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -28,6 +31,15 @@ pub struct DiskRates {
     /// Bytes per second.
     pub read: u64,
     pub write: u64,
+    /// The mean time a request took, None without requests.
+    pub response_ms: Option<f64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PartReading {
+    pub part: parts::Partition,
+    /// Used and whole bytes of its file system, while it is mounted.
+    pub usage: Option<(u64, u64)>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -38,6 +50,18 @@ pub struct DiskReading {
     /// Bytes since boot.
     pub read_total: u64,
     pub written_total: u64,
+    pub parts: Vec<PartReading>,
+    /// It holds the root file system.
+    pub system: bool,
+    pub temp: Option<f64>,
+}
+
+impl DiskReading {
+    /// The bytes of its mounted file systems together.
+    pub fn formatted(&self) -> Option<u64> {
+        let sizes = self.parts.iter().filter_map(|p| p.usage.map(|(_, t)| t));
+        sizes.reduce(|a, b| a + b)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -48,6 +72,10 @@ pub struct NetReading {
     /// Bytes since the interface came up.
     pub total: Counters,
     pub up: bool,
+    /// In Mb/s.
+    pub speed: Option<u64>,
+    pub hw_address: Option<String>,
+    pub addresses: net::Addresses,
 }
 
 /// Where a GPU's usage comes from.
@@ -73,11 +101,15 @@ pub struct GpuReading {
     pub fan: Option<String>,
     /// Runtime suspended: nothing is read, so it stays asleep.
     pub asleep: bool,
+    pub extra: gpu::Extra,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Readings {
     pub cpu_name: String,
+    pub cpu: cpu::Layout,
+    pub cpu_live: cpu::Live,
+    pub modules: mem::Modules,
     pub cpu_temp: Option<f64>,
     pub cpu_fan: Option<f64>,
     pub disks: Vec<DiskReading>,
@@ -103,6 +135,11 @@ pub fn cpu_name(s: &str) -> Option<String> {
 pub struct Sampler {
     root: PathBuf,
     cpu_name: String,
+    cpu: cpu::Layout,
+    cpu_meter: cpu::Meter,
+    modules: mem::Modules,
+    /// Each disk's partitions, by disk name.
+    parts: HashMap<String, Vec<parts::Partition>>,
     scanned: Option<Instant>,
     disks: Vec<disk::Disk>,
     nets: Vec<net::Adapter>,
@@ -130,6 +167,10 @@ impl Sampler {
         Sampler {
             root: root.to_path_buf(),
             cpu_name,
+            cpu: cpu::Layout::default(),
+            cpu_meter: cpu::Meter::default(),
+            modules: mem::Modules::default(),
+            parts: HashMap::new(),
             scanned: None,
             disks: Vec::new(),
             nets: Vec::new(),
@@ -154,6 +195,13 @@ impl Sampler {
         }
         self.scanned = Some(now);
         self.disks = disk::scan(&self.root);
+        let cpuinfo = std::fs::read_to_string(self.root.join("proc/cpuinfo")).unwrap_or_default();
+        self.cpu = cpu::layout(&self.root, &cpuinfo);
+        self.modules = mem::read(&self.root);
+        let mounts = parts::read_mounts(&self.root);
+        self.parts = (self.disks.iter())
+            .map(|d| (d.name.clone(), parts::scan(&self.root, &d.name, &mounts)))
+            .collect();
         self.nets = net::scan(&self.root);
         self.cards = gpu::scan(&self.root, &mut self.names);
         self.chips = hwmon::scan(&self.root);
@@ -175,7 +223,10 @@ impl Sampler {
             cpu_name: self.cpu_name.clone(),
             cpu_temp: cpu_chip.and_then(|c| c.first(hwmon::Unit::Celsius)),
             cpu_fan: cpu_chip.and_then(|c| c.first(hwmon::Unit::Rpm)),
-            disks: self.disks(now),
+            cpu: self.cpu.clone(),
+            cpu_live: self.cpu_meter.sample(&self.root, now),
+            modules: self.modules.clone(),
+            disks: self.disks(now, &sensors),
             nets: self.nets(now),
             ..Readings::default()
         };
@@ -203,7 +254,7 @@ impl Sampler {
         r
     }
 
-    fn disks(&mut self, now: Instant) -> Vec<DiskReading> {
+    fn disks(&mut self, now: Instant, sensors: &[hwmon::Chip]) -> Vec<DiskReading> {
         let stats = disk::read_stats(&self.root);
         let prev = self.disk_prev.replace((now, stats.clone()));
         (self.disks.iter())
@@ -214,11 +265,26 @@ impl Sampler {
                     let secs = now.saturating_duration_since(*then).as_secs_f64();
                     (secs > 0.0).then(|| disk_rates(*p, s, secs))
                 });
+                let parts: Vec<PartReading> = (self.parts.get(&d.name).into_iter().flatten())
+                    .map(|p| PartReading {
+                        usage: (p.mounts.first()).and_then(|m| parts::usage(&self.root, m)),
+                        part: p.clone(),
+                    })
+                    .collect();
+                let dev =
+                    std::fs::canonicalize(self.root.join("sys/block").join(&d.name).join("device"))
+                        .ok();
+                let temp = (sensors.iter())
+                    .find(|c| dev.is_some() && c.device == dev)
+                    .and_then(|c| c.first(hwmon::Unit::Celsius));
                 Some(DiskReading {
                     disk: d.clone(),
                     rates,
                     read_total: s.read_sectors * disk::SECTOR,
                     written_total: s.written_sectors * disk::SECTOR,
+                    system: parts.iter().any(|p| p.part.mounts.iter().any(|m| m == "/")),
+                    parts,
+                    temp,
                 })
             })
             .collect()
@@ -228,6 +294,7 @@ impl Sampler {
         let counters: Vec<(String, Counters)> = (self.nets.iter())
             .filter_map(|a| Some((a.name.clone(), netspeed::read_iface(&self.root, &a.name)?)))
             .collect();
+        let found = net::pick(&net::addresses());
         let rates = self
             .net_meter
             .sample_each(now, &counters)
@@ -243,6 +310,9 @@ impl Sampler {
                         .map(|(_, r)| *r),
                     total,
                     up,
+                    speed: up.then(|| net::speed(&self.root, &a.name)).flatten(),
+                    hw_address: net::hw_address(&self.root, &a.name),
+                    addresses: found.get(&a.name).cloned().unwrap_or_default(),
                 })
             })
             .collect();
@@ -259,15 +329,18 @@ impl Sampler {
             temp: None,
             fan: None,
             asleep: hwmon::suspended(&c.dev),
+            extra: gpu::Extra::default(),
         };
         if g.asleep {
             return g;
         }
+        g.extra = gpu::extra(&self.root, c);
         if let Some(chip) = sensors
             .iter()
             .find(|s| s.device.as_deref() == Some(c.dev.as_path()))
         {
             g.temp = chip.first(hwmon::Unit::Celsius);
+            g.extra.watts = chip.first(hwmon::Unit::Watts);
             g.fan = chip
                 .first(hwmon::Unit::Rpm)
                 .map(|v| hwmon::Unit::Rpm.text(v));
@@ -283,6 +356,10 @@ impl Sampler {
             g.vram = n.vram;
             g.temp = n.temp.or(g.temp);
             g.fan = n.fan.map(|f| format!("{f}%")).or(g.fan);
+            g.extra.core_mhz = n.core_mhz.or(g.extra.core_mhz);
+            g.extra.mem_mhz = n.mem_mhz.or(g.extra.mem_mhz);
+            g.extra.watts = n.watts.or(g.extra.watts);
+            g.extra.video = n.video;
         }
         if g.busy.is_some() {
             g.source = Source::Device;
@@ -321,10 +398,12 @@ impl Sampler {
 pub fn disk_rates(prev: disk::Stat, now: disk::Stat, secs: f64) -> DiskRates {
     let per =
         |a: u64, b: u64| (b.saturating_sub(a) as f64 * disk::SECTOR as f64 / secs).round() as u64;
+    let ios = now.ios.saturating_sub(prev.ios);
     DiskRates {
         active: (now.busy_ms.saturating_sub(prev.busy_ms) as f64 / (secs * 1000.0)).clamp(0.0, 1.0),
         read: per(prev.read_sectors, now.read_sectors),
         write: per(prev.written_sectors, now.written_sectors),
+        response_ms: (ios > 0).then(|| now.io_ms.saturating_sub(prev.io_ms) as f64 / ios as f64),
     }
 }
 

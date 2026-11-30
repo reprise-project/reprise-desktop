@@ -1,7 +1,9 @@
 use std::path::PathBuf;
 
 use super::*;
-use crate::devices::{self, DiskRates, DiskReading, GpuReading, NetReading, disk, gpu, net};
+use crate::devices::{
+    self, DiskRates, DiskReading, GpuReading, NetReading, PartReading, disk, gpu, net, parts,
+};
 use crate::tests::{centre, click, ctx, fnv, key, loaded, open, pins, snapshot, themed_ctx, typed};
 use crate::{Page, pages};
 use repriseapp::{App, Extended, MAIN};
@@ -40,6 +42,29 @@ fn readings(k: f64) -> devices::Readings {
     use hwmon::Unit::*;
     devices::Readings {
         cpu_name: "Test CPU 9000".into(),
+        cpu: devices::cpu::Layout {
+            sockets: 1,
+            cores: 8,
+            logical: 16,
+            virtualization: Some("AMD-V"),
+            guest: false,
+            caches: [Some(512 << 10), Some(8 << 20), Some(16 << 20)],
+            base_khz: Some(3_800_000),
+            driver: Some("amd-pstate-epp".into()),
+        },
+        cpu_live: devices::cpu::Live {
+            khz: Some(3_140_000),
+            governor: Some("powersave".into()),
+            energy_preference: Some("balance_performance".into()),
+            watts: Some(6.09),
+            uptime_secs: Some(90_000 + 3974),
+        },
+        modules: devices::mem::Modules {
+            speed: Some(5600),
+            slots: Some((2, 2)),
+            form_factor: Some("SODIMM".into()),
+            kind: Some("DDR5".into()),
+        },
         cpu_temp: Some(62.0),
         cpu_fan: None,
         disks: vec![DiskReading {
@@ -47,14 +72,40 @@ fn readings(k: f64) -> devices::Readings {
                 name: "nvme0n1".into(),
                 model: "Disk Model".into(),
                 bytes: 1 << 40,
+                kind: disk::Kind::Nvme,
+                serial: Some("SN0001".into()),
+                wwn: Some("eui.ace42e0001".into()),
             },
             rates: Some(DiskRates {
                 active: 0.5 * k,
                 read: (2_097_152.0 * k) as u64,
                 write: (300_000.0 * (1.0 - k)) as u64,
+                response_ms: Some(0.4),
             }),
             read_total: 3 << 30,
             written_total: 5 << 30,
+            parts: vec![
+                PartReading {
+                    part: parts::Partition {
+                        name: "nvme0n1p1".into(),
+                        bytes: 4 << 30,
+                        fs: Some("vfat".into()),
+                        mounts: vec!["/boot".into()],
+                    },
+                    usage: Some((447 << 20, 4 << 30)),
+                },
+                PartReading {
+                    part: parts::Partition {
+                        name: "nvme0n1p2".into(),
+                        bytes: (1 << 40) - (4 << 30),
+                        fs: Some("btrfs".into()),
+                        mounts: vec!["/".into(), "/home".into(), "/srv".into()],
+                    },
+                    usage: Some((498 << 30, (1 << 40) - (4 << 30))),
+                },
+            ],
+            system: true,
+            temp: Some(32.0),
         }],
         nets: vec![
             NetReading {
@@ -72,6 +123,12 @@ fn readings(k: f64) -> devices::Readings {
                     tx: 10_000,
                 },
                 up: true,
+                speed: Some(2500),
+                hw_address: Some("84:47:09:80:49:1E".into()),
+                addresses: net::Addresses {
+                    v4: Some("192.168.1.20".parse().unwrap()),
+                    v6: Some("fe80::65f7:5b87:7617:f336".parse().unwrap()),
+                },
             },
             NetReading {
                 adapter: net::Adapter {
@@ -82,6 +139,9 @@ fn readings(k: f64) -> devices::Readings {
                 rate: None,
                 total: Counters::default(),
                 up: false,
+                speed: None,
+                hw_address: Some("3C:22:FB:00:00:01".into()),
+                addresses: net::Addresses::default(),
             },
         ],
         gpus: vec![
@@ -93,6 +153,14 @@ fn readings(k: f64) -> devices::Readings {
                 temp: Some(52.0),
                 fan: None,
                 asleep: false,
+                extra: gpu::Extra {
+                    core_mhz: Some(800),
+                    mem_mhz: Some(2800),
+                    watts: Some(6.0),
+                    shared: Some((138 << 20, 12 << 30)),
+                    video: None,
+                    link: Some((4, 16)),
+                },
             },
             GpuReading {
                 card: card("card2", "virtio_gpu", "Red Hat Virtio 1.0 GPU"),
@@ -102,6 +170,7 @@ fn readings(k: f64) -> devices::Readings {
                 temp: None,
                 fan: None,
                 asleep: false,
+                extra: gpu::Extra::default(),
             },
         ],
         sensors: vec![
@@ -169,8 +238,8 @@ fn the_device_list_holds_each_device_with_its_figure() {
         got,
         [
             ("CPU", "Test CPU 9000", "25%  62 \u{b0}C", false),
-            ("Memory", "8.0 GB installed", "2.0 GB (25%)", false),
-            ("Disk 0 (nvme0n1)", "Disk Model", "50%", false),
+            ("Memory", "8.0 GB DDR5", "2.0 GB (25%)", false),
+            ("Disk 0 (nvme0n1)", "Disk Model", "50%  32 \u{b0}C", false),
             (
                 "Ethernet (enp4s0)",
                 "Send: 10 B/s",
@@ -279,11 +348,92 @@ fn the_gpu_pane_says_where_its_usage_comes_from() {
     pick(&mut t, &Key::Gpu("card1".into()));
     pages::follow_form(&mut t, &ctx);
     assert_eq!(text(&t, "note"), "");
-    assert_eq!(text(&t, "vram_total"), "4,096");
+    assert_eq!(text(&t, "vram_dedicated"), "1.0 GB of 4.0 GB");
+    assert_eq!(text(&t, "vram_shared"), "138 MB of 12.0 GB");
+    assert_eq!(text(&t, "gpu_core"), "800 MHz");
+    assert_eq!(text(&t, "gpu_mem_clock"), "2.80 GHz");
+    assert_eq!(text(&t, "gpu_link"), "PCIe Gen 4 x16");
+    assert_eq!(text(&t, "gpu_bus"), "0000:07:00.0");
+    assert_eq!(text(&t, "gpu_video"), "-", "no video engine reading");
 }
 
 #[test]
-fn each_pane_fits_its_graphs_and_figures_inside_the_page_at_either_size() {
+fn each_pane_shows_its_figures_and_a_dash_where_one_is_missing() {
+    let mut ctx = ctx();
+    let mut t = perf_mgr(&mut ctx);
+    ctx.size = (1000, 680);
+    let want: [(Key, &[(&str, &str)]); 5] = [
+        (
+            Key::Cpu,
+            &[
+                ("cpu_speed", "3.14 GHz"),
+                ("cpu_base", "3.80 GHz"),
+                ("sockets", "1"),
+                ("cores", "8"),
+                ("logical", "16"),
+                ("virt", "AMD-V"),
+                ("guest", "No"),
+                ("l1", "512 KB"),
+                ("l2", "8.0 MB"),
+                ("uptime", "1:02:06:14"),
+                ("cpu_watts", "6.1 W"),
+                ("cpu_governor", "powersave"),
+                ("cpu_fan", "-"),
+            ],
+        ),
+        (
+            Key::Memory,
+            &[
+                ("mem_used", "2.0 GB"),
+                ("mem_committed", "3.0 GB"),
+                ("mem_speed", "5600 MT/s"),
+                ("mem_slots", "2 of 2"),
+                ("mem_form", "SODIMM"),
+                ("swap_free", "2.0 GB"),
+            ],
+        ),
+        (
+            Key::Disk("nvme0n1".into()),
+            &[
+                ("disk_response", "0.4 ms"),
+                ("disk_formatted", "1.0 TB"),
+                ("disk_system", "Yes"),
+                ("disk_type", "NVMe"),
+                ("disk_temp", "32 \u{b0}C"),
+                ("disk_wwn", "eui.ace42e0001"),
+            ],
+        ),
+        (
+            Key::Net("enp4s0".into()),
+            &[
+                ("net_status", "Connected"),
+                ("net_speed", "2.5 Gb/s"),
+                ("net_mac", "84:47:09:80:49:1E"),
+                ("net_v4", "192.168.1.20"),
+                ("net_v6", "fe80::65f7:5b87:7617:f336"),
+            ],
+        ),
+        (
+            Key::Net("wlan0".into()),
+            &[
+                ("net_status", "Disconnected"),
+                ("net_down", "-"),
+                ("net_speed", "-"),
+                ("net_v4", "-"),
+            ],
+        ),
+    ];
+    for (k, figures) in want {
+        pick(&mut t, &k);
+        pages::follow_form(&mut t, &ctx);
+        for (id, v) in figures {
+            assert_eq!(text(&t, id), *v, "{k:?} {id}");
+        }
+    }
+}
+
+#[test]
+fn each_pane_fits_its_graphs_and_figures_inside_the_page_at_any_size() {
     let mut ctx = ctx();
     let t = perf_mgr(&mut ctx);
     let panes = [
@@ -294,17 +444,44 @@ fn each_pane_fits_its_graphs_and_figures_inside_the_page_at_either_size() {
         Pane::Gpu,
         Pane::Sensors,
     ];
-    for size in [pages::CLIENT, pages::MIN] {
+    let wide = (1000, 680);
+    for size in [pages::CLIENT, pages::MIN, wide] {
         ctx.size = size;
         let inner = pages::layout(&t, &ctx).inner;
         for pane in panes {
-            let lay = layout(inner, pane, TextUnits::ONE);
+            let parts = if pane == Pane::Disk { 2 } else { 0 };
+            let lay = layout(inner, pane, parts, TextUnits::ONE);
+            let groups = spec(pane).figures.len() + usize::from(parts > 0);
+            if size == wide {
+                assert_eq!(lay.figures.len(), groups, "{pane:?}: every group fits");
+                assert_eq!(
+                    lay.beside,
+                    groups > 0,
+                    "{pane:?}: figures beside the graphs"
+                );
+            } else {
+                assert!(!lay.beside, "{size:?} {pane:?}: figures under the graphs");
+            }
+            if groups > 0 {
+                assert!(!lay.figures.is_empty(), "{size:?} {pane:?}: a group fits");
+            }
+            for r in &lay.rows {
+                for g in r.graphs.iter().chain(&r.meter) {
+                    assert!(
+                        g.group.height >= GRAPH_MIN_H,
+                        "{size:?} {pane:?}: {g:?} tall enough"
+                    );
+                }
+            }
+            if size == wide {
+                assert_eq!(lay.parts.is_some(), parts > 0, "{pane:?}: the partitions");
+            }
             let mut rects = vec![lay.list, lay.heading];
             for r in &lay.rows {
                 rects.extend(r.meter.map(|m| m.group));
                 rects.extend(r.graphs.iter().map(|g| g.group));
             }
-            rects.extend(&lay.figures);
+            rects.extend(lay.figures.iter().map(|f| f.group));
             rects.extend(lay.note);
             rects.extend(lay.sensors);
             for g in &rects[2..] {
@@ -382,16 +559,20 @@ fn render_panes() {
             .collect::<Vec<_>>()
         {
             pick(&mut t, &k);
-            let (w, h) = ctx.size;
-            for d in [1, 2] {
-                let mut c = Canvas::with_scale(w as u32, h as u32, d);
-                ctx.at_scale(d, |ctx| t.draw(MAIN, &mut c, ctx));
-                let name = format!("{k:?}").replace(['(', ')', '"'], "");
-                reprisekit::raster::write_preview(
-                    &c,
-                    &format!("taskmgr-perf-{i:?}-{name}@{d}.png"),
-                );
+            for (size, wide) in [(pages::CLIENT, ""), ((1000, 680), "-wide")] {
+                ctx.size = size;
+                let (w, h) = size;
+                for d in [1, 2] {
+                    let mut c = Canvas::with_scale(w as u32, h as u32, d);
+                    ctx.at_scale(d, |ctx| t.draw(MAIN, &mut c, ctx));
+                    let name = format!("{k:?}").replace(['(', ')', '"'], "");
+                    reprisekit::raster::write_preview(
+                        &c,
+                        &format!("taskmgr-perf-{i:?}-{name}{wide}@{d}.png"),
+                    );
+                }
             }
+            ctx.size = pages::CLIENT;
         }
     }
 }

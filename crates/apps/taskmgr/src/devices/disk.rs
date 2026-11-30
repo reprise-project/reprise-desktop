@@ -7,12 +7,23 @@ use std::path::Path;
 /// Bytes per sector in `diskstats` and `size`, whatever the disk's own sector size.
 pub const SECTOR: u64 = 512;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Kind {
+    Nvme,
+    #[default]
+    Ssd,
+    Hdd,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Disk {
     /// The kernel's name: `nvme0n1`, `sda`, `vda`.
     pub name: String,
     pub model: String,
     pub bytes: u64,
+    pub kind: Kind,
+    pub serial: Option<String>,
+    pub wwn: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -21,6 +32,9 @@ pub struct Stat {
     pub written_sectors: u64,
     /// Milliseconds with I/O in flight.
     pub busy_ms: u64,
+    /// Reads and writes completed, and the milliseconds they took together.
+    pub ios: u64,
+    pub io_ms: u64,
 }
 
 /// Whether block device `name` is a whole disk: backed by a device (not a partition, mapper or
@@ -51,14 +65,26 @@ pub fn scan(root: &Path) -> Vec<Disk> {
             if !whole(&name, at.join("device").exists(), sectors) {
                 return None;
             }
-            let model = ["device/model", "device/name"]
-                .iter()
-                .find_map(|f| read_trim(&at.join(f)).filter(|s| !s.is_empty()))
-                .unwrap_or_default();
+            let first = |files: &[&str], udev: &str| {
+                (files.iter())
+                    .find_map(|f| read_trim(&at.join(f)).filter(|s| !s.is_empty()))
+                    .or_else(|| super::parts::udev_prop(root, &at, udev))
+            };
+            let model = first(&["device/model", "device/name"], "ID_MODEL").unwrap_or_default();
+            let kind = if name.starts_with("nvme") || at.join("device/transport").exists() {
+                Kind::Nvme
+            } else if read_trim(&at.join("queue/rotational")).as_deref() == Some("1") {
+                Kind::Hdd
+            } else {
+                Kind::Ssd
+            };
             Some(Disk {
+                serial: first(&["device/serial"], "ID_SERIAL_SHORT"),
+                wwn: first(&["wwid", "device/wwid"], "ID_WWN"),
                 name,
                 model,
                 bytes: sectors * SECTOR,
+                kind,
             })
         })
         .collect();
@@ -78,6 +104,8 @@ pub fn parse_diskstats(s: &str) -> HashMap<String, Stat> {
                     read_sectors: n(5)?,
                     written_sectors: n(9)?,
                     busy_ms: n(12)?,
+                    ios: n(3)? + n(7)?,
+                    io_ms: n(6)? + n(10)?,
                 },
             ))
         })
@@ -110,6 +138,8 @@ mod tests {
                 read_sectors: 365_914_559,
                 written_sectors: 1_151_529_675,
                 busy_ms: 3_251_644,
+                ios: 4_595_064 + 8_882_645,
+                io_ms: 5_687_675 + 38_947_798,
             }
         );
         assert_eq!(

@@ -116,8 +116,10 @@ pub fn layout(t: &TaskMgr, ctx: &Ctx) -> Layout {
         Page::Services | Page::Applications => Some(under_row),
         Page::Processes => Some(list_area),
     };
-    let perf = (t.page() == Page::Performance)
-        .then(|| perf::layout(inner, t.perf.selected().pane(), ctx.theme.text));
+    let perf = (t.page() == Page::Performance).then(|| {
+        let (pane, parts) = perf::shape(t);
+        perf::layout(inner, pane, parts, ctx.theme.text)
+    });
     Layout {
         bar,
         tabs,
@@ -226,7 +228,7 @@ pub fn follow_form(t: &mut TaskMgr, ctx: &Ctx) {
     if t.refit {
         t.fit_lists(ctx);
     }
-    let pane = (t.page() == Page::Performance).then(|| t.perf.selected().pane());
+    let pane = (t.page() == Page::Performance).then(|| perf::shape(t));
     let key = (t.page(), pane, ctx.size);
     if t.form_for != Some(key) {
         let lay = layout(t, ctx);

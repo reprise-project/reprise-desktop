@@ -316,8 +316,9 @@ pub struct TaskMgr {
     popup: Option<Popup<Act>>,
     bar: Bar,
     form: Form,
-    /// The page, Performance pane and size `form` was built for.
-    form_for: Option<(Page, Option<perf::Pane>, (i32, i32))>,
+    /// The page, Performance pane (and its disk's partition count) and size `form` was built
+    /// for.
+    form_for: Option<(Page, Option<perf::Shape>, (i32, i32))>,
     asks: Asks<Ask>,
     /// Select Columns, while open.
     pick: Option<Form>,
@@ -1783,7 +1784,8 @@ impl TaskMgr {
             Event::Resized => {
                 self.fit_lists(ctx);
                 let inner = pages::layout(self, ctx).inner;
-                if let Some(r) = perf::layout(inner, perf::Pane::Sensors, ctx.theme.text).sensors {
+                if let Some(r) = perf::layout(inner, perf::Pane::Sensors, 0, ctx.theme.text).sensors
+                {
                     self.perf.sensors.fit_last(r, ctx);
                 }
                 Reply::redraw()

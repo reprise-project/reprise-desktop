@@ -25,15 +25,20 @@ fn a_disk_is_active_for_the_share_of_the_time_it_had_io_in_flight() {
         read_sectors: 0,
         written_sectors: 100,
         busy_ms: 1000,
+        ios: 10,
+        io_ms: 40,
     };
     let b = disk::Stat {
         read_sectors: 2048,
         written_sectors: 100,
         busy_ms: 1250,
+        ios: 14,
+        io_ms: 50,
     };
     let r = disk_rates(a, b, 0.5);
     assert_eq!(r.active, 0.5);
     assert_eq!((r.read, r.write), (2_097_152, 0), "a MiB in half a second");
+    assert_eq!(r.response_ms, Some(2.5), "10 ms over 4 requests");
     assert_eq!(
         disk_rates(b, a, 1.0).active,
         0.0,
@@ -204,4 +209,170 @@ fn this_machine() {
         v
     };
     println!("{r:#?}\nGPU by process: {busiest:?}");
+}
+
+#[test]
+fn the_processor_is_counted_by_topology_and_its_caches_once_per_shared_set() {
+    let root = tempfile::tempdir().unwrap();
+    let r = root.path();
+    for cpu in 0..4 {
+        let at = format!("sys/devices/system/cpu/cpu{cpu}");
+        write(r, &format!("{at}/topology/physical_package_id"), "0\n");
+        write(
+            r,
+            &format!("{at}/topology/core_id"),
+            &format!("{}\n", cpu / 2),
+        );
+        for (i, level, ty, size, shared) in [
+            (0, 1, "Data", "32K", format!("{cpu}")),
+            (1, 1, "Instruction", "32K", format!("{cpu}")),
+            (
+                2,
+                2,
+                "Unified",
+                "1024K",
+                format!("{}-{}", cpu / 2 * 2, cpu / 2 * 2 + 1),
+            ),
+            (3, 3, "Unified", "16384K", "0-3".to_string()),
+        ] {
+            let c = format!("{at}/cache/index{i}");
+            write(r, &format!("{c}/level"), &format!("{level}\n"));
+            write(r, &format!("{c}/type"), &format!("{ty}\n"));
+            write(r, &format!("{c}/size"), &format!("{size}\n"));
+            write(r, &format!("{c}/shared_cpu_list"), &format!("{shared}\n"));
+        }
+        write(
+            r,
+            &format!("{at}/cpufreq/scaling_cur_freq"),
+            &format!("{}\n", 1_000_000 * (cpu + 1)),
+        );
+    }
+    let freq = "sys/devices/system/cpu/cpu0/cpufreq";
+    write(r, &format!("{freq}/amd_pstate_nominal_freq"), "3800000\n");
+    write(r, &format!("{freq}/scaling_driver"), "amd-pstate-epp\n");
+    write(r, &format!("{freq}/scaling_governor"), "powersave\n");
+    write(r, "proc/uptime", "3974.52 12000.00\n");
+    write(r, "sys/class/powercap/intel-rapl:0/name", "package-0\n");
+    write(r, "sys/class/powercap/intel-rapl:0/energy_uj", "1000000\n");
+    write(r, "sys/class/powercap/intel-rapl:0:0/name", "core\n");
+    write(r, "sys/class/powercap/intel-rapl:0:0/energy_uj", "900000\n");
+    let l = cpu::layout(r, "flags\t\t: fpu svm hypervisor\n");
+    assert_eq!((l.sockets, l.cores, l.logical), (1, 2, 4));
+    assert_eq!(
+        l.caches,
+        [Some(256 << 10), Some(2 << 20), Some(16 << 20)],
+        "L1 per thread, L2 per core, one L3"
+    );
+    assert_eq!((l.virtualization, l.guest), (Some("AMD-V"), true));
+    assert_eq!(l.base_khz, Some(3_800_000));
+    assert_eq!(l.driver.as_deref(), Some("amd-pstate-epp"));
+    let mut m = cpu::Meter::default();
+    let t = Instant::now();
+    let first = m.sample(r, t);
+    assert_eq!(first.khz, Some(2_500_000), "the mean of the four");
+    assert_eq!(first.uptime_secs, Some(3974));
+    assert_eq!(first.watts, None, "nothing to measure against yet");
+    write(r, "sys/class/powercap/intel-rapl:0/energy_uj", "7000000\n");
+    let next = m.sample(r, t + Duration::from_secs(1));
+    assert_eq!(
+        next.watts,
+        Some(6.0),
+        "the package zone, not its core subzone"
+    );
+    assert_eq!(next.governor.as_deref(), Some("powersave"));
+    assert_eq!(next.energy_preference, None);
+    let bare = tempfile::tempdir().unwrap();
+    write(
+        bare.path(),
+        "proc/cpuinfo",
+        "cpu MHz\t\t: 2400.000\ncpu MHz\t\t: 2600.500\n",
+    );
+    assert_eq!(
+        cpu::Meter::default().sample(bare.path(), t).khz,
+        Some(2_500_250),
+        "cpuinfo's speeds without cpufreq"
+    );
+}
+
+#[test]
+fn memory_modules_come_from_udevs_dmi_record() {
+    let db = "E:MEMORY_ARRAY_NUM_DEVICES=4\nE:MEMORY_DEVICE_0_SIZE=17179869184\n\
+              E:MEMORY_DEVICE_0_FORM_FACTOR=SODIMM\nE:MEMORY_DEVICE_0_TYPE=DDR5\n\
+              E:MEMORY_DEVICE_0_SPEED_MTS=5600\nE:MEMORY_DEVICE_0_CONFIGURED_SPEED_MTS=5200\n\
+              E:MEMORY_DEVICE_1_PRESENT=0\nE:MEMORY_DEVICE_2_SIZE=17179869184\n";
+    let m = mem::parse(db);
+    assert_eq!(
+        m.speed,
+        Some(5200),
+        "the configured speed before the rated one"
+    );
+    assert_eq!(
+        m.slots,
+        Some((2, 4)),
+        "an empty slot and one with no size are not used"
+    );
+    assert_eq!(m.form_factor.as_deref(), Some("SODIMM"));
+    assert_eq!(m.kind.as_deref(), Some("DDR5"));
+    let vm = mem::parse(
+        "E:MEMORY_ARRAY_NUM_DEVICES=1\nE:MEMORY_DEVICE_0_SIZE=1024\nE:MEMORY_DEVICE_0_TYPE=RAM\nE:MEMORY_DEVICE_0_FORM_FACTOR=Other\n",
+    );
+    assert_eq!((vm.kind.as_deref(), vm.form_factor), (Some("RAM"), None));
+    assert_eq!(mem::parse(""), mem::Modules::default());
+}
+
+#[test]
+fn partitions_gather_their_mounts_through_stacked_devices_and_udevs_file_system() {
+    let root = tempfile::tempdir().unwrap();
+    let r = root.path();
+    let disk = "sys/block/nvme0n1";
+    write(r, &format!("{disk}/size"), "4000\n");
+    write(r, &format!("{disk}/device/serial"), "  SN0001  \n");
+    write(r, &format!("{disk}/wwid"), "eui.ace42e0001\n");
+    for (p, size, dev) in [
+        ("nvme0n1p1", "1000", "259:1"),
+        ("nvme0n1p2", "2000", "259:2"),
+        ("nvme0n1p3", "500", "259:3"),
+    ] {
+        write(r, &format!("{disk}/{p}/partition"), "1\n");
+        write(r, &format!("{disk}/{p}/size"), &format!("{size}\n"));
+        write(r, &format!("{disk}/{p}/dev"), &format!("{dev}\n"));
+    }
+    write(r, &format!("{disk}/nvme0n1p2/holders/dm-0"), "");
+    write(r, "sys/block/dm-0/holders/.keep", "");
+    write(r, "run/udev/data/b259:2", "E:ID_FS_TYPE=crypto_LUKS\n");
+    write(r, "run/udev/data/b259:3", "E:ID_FS_TYPE=swap\n");
+    link(r, "dev/mapper/root", Path::new("../dm-0"));
+    let mounts = parts::parse_mounts(
+        r,
+        "/dev/nvme0n1p1 /boot vfat rw 0 0\n/dev/mapper/root / btrfs rw,subvol=/@ 0 0\n\
+         /dev/mapper/root /srv\\040data btrfs rw,subvol=/@srv 0 0\nproc /proc proc rw 0 0\n",
+    );
+    let got = parts::scan(r, "nvme0n1", &mounts);
+    let summary: Vec<(&str, Option<&str>, Vec<&str>, u64)> = (got.iter())
+        .map(|p| {
+            let m = p.mounts.iter().map(String::as_str).collect();
+            (p.name.as_str(), p.fs.as_deref(), m, p.bytes)
+        })
+        .collect();
+    assert_eq!(
+        summary,
+        [
+            ("nvme0n1p1", Some("vfat"), vec!["/boot"], 1000 * 512),
+            (
+                "nvme0n1p2",
+                Some("btrfs"),
+                vec!["/", "/srv data"],
+                2000 * 512
+            ),
+            ("nvme0n1p3", Some("swap"), vec![], 500 * 512),
+        ],
+        "the LUKS partition holds the btrfs file system and its subvolumes"
+    );
+    std::fs::create_dir_all(r.join("boot")).unwrap();
+    assert!(parts::usage(r, "/boot").is_some_and(|(u, t)| u <= t && t > 0));
+    assert_eq!(parts::usage(r, "/missing"), None);
+    let disks = disk::scan(r);
+    assert_eq!(disks[0].kind, disk::Kind::Nvme);
+    assert_eq!(disks[0].serial.as_deref(), Some("SN0001"));
+    assert_eq!(disks[0].wwn.as_deref(), Some("eui.ace42e0001"));
 }

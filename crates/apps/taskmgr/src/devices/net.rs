@@ -101,6 +101,89 @@ pub fn scan(root: &Path) -> Vec<Adapter> {
     out
 }
 
+/// Interface `name`'s link speed in Mb/s, while it reports one.
+pub fn speed(root: &Path, name: &str) -> Option<u64> {
+    let v: i64 = read_trim(&root.join("sys/class/net").join(name).join("speed"))?
+        .parse()
+        .ok()?;
+    u64::try_from(v).ok().filter(|v| *v > 0)
+}
+
+/// Interface `name`'s hardware address, None for one without (a tun).
+pub fn hw_address(root: &Path, name: &str) -> Option<String> {
+    let a = read_trim(&root.join("sys/class/net").join(name).join("address"))?;
+    (!a.is_empty() && a.bytes().any(|b| b.is_ascii_hexdigit() && b != b'0'))
+        .then(|| a.to_uppercase())
+}
+
+/// An interface's addresses: the first IPv4, and the first IPv6 that is not link-local, else
+/// the first link-local one.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Addresses {
+    pub v4: Option<std::net::Ipv4Addr>,
+    pub v6: Option<std::net::Ipv6Addr>,
+}
+
+/// `found`'s addresses per interface, picked as [`Addresses`] says.
+pub fn pick(found: &[(String, std::net::IpAddr)]) -> std::collections::HashMap<String, Addresses> {
+    let mut out: std::collections::HashMap<String, Addresses> = Default::default();
+    for (name, ip) in found {
+        let a = out.entry(name.clone()).or_default();
+        match ip {
+            std::net::IpAddr::V4(v4) => {
+                a.v4.get_or_insert(*v4);
+            }
+            std::net::IpAddr::V6(v6) => {
+                let link_local = |v: &std::net::Ipv6Addr| v.is_unicast_link_local();
+                if a.v6.is_none_or(|old| link_local(&old) && !link_local(v6)) {
+                    a.v6 = Some(*v6);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Every interface's IP addresses on this machine, from `getifaddrs`.
+pub fn addresses() -> Vec<(String, std::net::IpAddr)> {
+    let mut head: *mut libc::ifaddrs = std::ptr::null_mut();
+    // SAFETY: head is a valid out pointer; on success the list is freed below.
+    if unsafe { libc::getifaddrs(&mut head) } != 0 {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let mut at = head;
+    while !at.is_null() {
+        // SAFETY: at is a node of the list getifaddrs returned, not yet freed.
+        let ifa = unsafe { &*at };
+        at = ifa.ifa_next;
+        if ifa.ifa_addr.is_null() || ifa.ifa_name.is_null() {
+            continue;
+        }
+        // SAFETY: ifa_name is a NUL-terminated interface name.
+        let name = unsafe { std::ffi::CStr::from_ptr(ifa.ifa_name) }.to_string_lossy();
+        // SAFETY: ifa_addr is non-null and points at a sockaddr of the family it names, so
+        // each cast below reads a struct of the right type.
+        let ip = unsafe {
+            match i32::from((*ifa.ifa_addr).sa_family) {
+                libc::AF_INET => {
+                    let a = &*(ifa.ifa_addr as *const libc::sockaddr_in);
+                    std::net::IpAddr::from(a.sin_addr.s_addr.to_ne_bytes())
+                }
+                libc::AF_INET6 => {
+                    let a = &*(ifa.ifa_addr as *const libc::sockaddr_in6);
+                    std::net::IpAddr::from(a.sin6_addr.s6_addr)
+                }
+                _ => continue,
+            }
+        };
+        out.push((name.into_owned(), ip));
+    }
+    // SAFETY: head came from getifaddrs and nothing points into it any more.
+    unsafe { libc::freeifaddrs(head) };
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -171,5 +254,37 @@ mod tests {
             ["eno1", "wlan0", "br0", "wg0", "veth1"],
             "a bridge port and a down adapter are listed too"
         );
+    }
+
+    #[test]
+    fn an_adapter_reads_its_speed_and_hardware_address_and_picks_one_address_a_family() {
+        let root = tempfile::tempdir().unwrap();
+        let r = root.path();
+        iface(r, "eno1", "1", "up", &["device"]);
+        iface(r, "wg0", "65534", "unknown", &[]);
+        let d = r.join("sys/class/net");
+        std::fs::write(d.join("eno1/speed"), "2500\n").unwrap();
+        std::fs::write(d.join("eno1/address"), "84:47:09:80:49:1e\n").unwrap();
+        std::fs::write(d.join("wg0/speed"), "-1\n").unwrap();
+        std::fs::write(d.join("wg0/address"), "\n").unwrap();
+        assert_eq!(speed(r, "eno1"), Some(2500));
+        assert_eq!(speed(r, "wg0"), None, "-1 is no speed");
+        assert_eq!(hw_address(r, "eno1").as_deref(), Some("84:47:09:80:49:1E"));
+        assert_eq!(hw_address(r, "wg0"), None);
+        let ip = |s: &str| s.parse::<std::net::IpAddr>().unwrap();
+        let got = pick(&[
+            ("eno1".into(), ip("fe80::65f7:5b87:7617:f336")),
+            ("eno1".into(), ip("192.168.1.20")),
+            ("eno1".into(), ip("2001:db8::20")),
+            ("eno1".into(), ip("192.168.1.21")),
+            ("wg0".into(), ip("fe80::1")),
+        ]);
+        assert_eq!(got["eno1"].v4, Some("192.168.1.20".parse().unwrap()));
+        assert_eq!(
+            got["eno1"].v6,
+            Some("2001:db8::20".parse().unwrap()),
+            "a global address before a link-local one"
+        );
+        assert_eq!(got["wg0"].v6, Some("fe80::1".parse().unwrap()));
     }
 }

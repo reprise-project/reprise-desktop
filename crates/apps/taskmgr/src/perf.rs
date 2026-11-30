@@ -7,20 +7,21 @@ use std::collections::HashMap;
 use repriseapp::detailslist::List;
 use repriseapp::{BTN_LEFT, BTN_RIGHT, Ctx, KeyInput, Reply};
 use reprisefs::netspeed;
-use reprisekit::access::{ROOT, Tree};
+use reprisekit::access::{self, ROOT, Tree};
 use reprisekit::classic::widgets::LINE_H;
 use reprisekit::controls::form::Item;
 use reprisekit::controls::listview::{self, Column, Group};
 use reprisekit::controls::perfgraph::{self, History};
 use reprisekit::controls::tilelist::{self, Tile, TileList};
-use reprisekit::look::Paint;
+use reprisekit::look::{Paint, widgets};
 use reprisekit::pointer::Click;
 use reprisekit::raster::{Canvas, Rect};
+use reprisekit::text::Align;
 use reprisekit::textedit::keysym;
 use reprisekit::theme::TextUnits;
 use reprisekit::tr;
 
-use crate::devices::{Source, hwmon};
+use crate::devices::{NetReading, PartReading, Source, disk, hwmon};
 use crate::sample::Snapshot;
 use crate::{HISTORY, TaskMgr, grouped};
 
@@ -39,8 +40,17 @@ const HEADING_GAP: i32 = 12;
 const GROUP_TOP: i32 = 16;
 const GROUP_EDGE: i32 = 8;
 const METER_GROUP_W: i32 = 84;
-/// A figure group: three rows of label and value.
-const FIGURES_H: i32 = 3 * LINE_H + 2 * 2 + GROUP_TOP + GROUP_EDGE;
+/// A figure row's top to the next one's.
+const FIGURE_STEP: i32 = LINE_H + 2;
+/// A partition in its group: its name, mounts, bar and sizes, and the gap after it.
+const PART_H: i32 = 4 * FIGURE_STEP + PAD;
+/// The figures column right of the graphs, and the least the graphs keep beside it.
+const FIG_W: i32 = 250;
+const GRAPHS_MIN_W: i32 = 300;
+/// A figures column under the graphs at least.
+const FIG_COL_MIN_W: i32 = 160;
+/// The least a graph row keeps of the height.
+const GRAPH_MIN_H: i32 = 60;
 /// Per-core graphs in a row before they wrap.
 const CORES_PER_ROW: usize = 8;
 /// The temperature a sensors sparkline tops out at.
@@ -316,7 +326,14 @@ pub fn devices(s: &Snapshot) -> Vec<Device> {
         Default::default()
     } else {
         (
-            tr!("installed", size = bytes_text(m.total * 1024)),
+            match &d.modules.kind {
+                Some(kind) => tr!(
+                    "installed-kind",
+                    size = bytes_text(m.total * 1024),
+                    kind = kind.as_str()
+                ),
+                None => tr!("installed", size = bytes_text(m.total * 1024)),
+            },
             format!(
                 "{} ({})",
                 bytes_text(m.used() * 1024),
@@ -340,7 +357,11 @@ pub fn devices(s: &Snapshot) -> Vec<Device> {
                 name = r.disk.name.as_str()
             ),
             detail: r.disk.model.clone(),
-            figure: r.rates.map_or_else(String::new, |x| pct(x.active)),
+            figure: match (r.rates, r.temp) {
+                (Some(x), Some(t)) => format!("{}  {}", pct(x.active), celsius(t)),
+                (Some(x), None) => pct(x.active),
+                (None, _) => String::new(),
+            },
             greyed: false,
         });
     }
@@ -401,8 +422,11 @@ struct RowSpec {
 /// A title or label looked up when the page is built.
 type Text = fn() -> String;
 
-/// A figure group: its id and title, then each row's value id, label id and label.
-type Figures = (&'static str, Text, [(&'static str, &'static str, Text); 3]);
+/// A figure row: its value's id, its label's id and the label.
+type Figure = (&'static str, &'static str, Text);
+
+/// A figure group: its id and title, then its rows.
+type Figures = (&'static str, Text, &'static [Figure]);
 
 struct Spec {
     rows: &'static [RowSpec],
@@ -411,15 +435,6 @@ struct Spec {
 }
 
 fn spec(p: Pane) -> &'static Spec {
-    const TOTALS: Figures = (
-        "totals",
-        || tr!("group-totals"),
-        [
-            ("procs", "procs_label", || tr!("figure-procs")),
-            ("threads", "threads_label", || tr!("figure-threads")),
-            ("programs", "programs_label", || tr!("figure-programs")),
-        ],
-    );
     match p {
         Pane::Cpu => &Spec {
             rows: &[RowSpec {
@@ -427,14 +442,52 @@ fn spec(p: Pane) -> &'static Spec {
                 graphs: &[("cpu_history", || tr!("graph-cpu-history"))],
             }],
             figures: &[
-                TOTALS,
                 (
                     "processor",
                     || tr!("group-processor"),
-                    [
+                    &[
+                        ("cpu_speed", "cpu_speed_label", || tr!("figure-cpu-speed")),
+                        ("cpu_base", "cpu_base_label", || tr!("figure-cpu-base")),
+                        ("sockets", "sockets_label", || tr!("figure-sockets")),
                         ("cores", "cores_label", || tr!("figure-cores")),
+                        ("logical", "logical_label", || tr!("figure-logical")),
+                        ("virt", "virt_label", || tr!("figure-virt")),
+                        ("guest", "guest_label", || tr!("figure-guest")),
+                    ],
+                ),
+                (
+                    "totals",
+                    || tr!("group-totals"),
+                    &[
+                        ("procs", "procs_label", || tr!("figure-procs")),
+                        ("threads", "threads_label", || tr!("figure-threads")),
+                        ("programs", "programs_label", || tr!("figure-programs")),
+                        ("uptime", "uptime_label", || tr!("figure-uptime")),
+                    ],
+                ),
+                (
+                    "cpu_power",
+                    || tr!("group-cpu-power"),
+                    &[
                         ("cpu_temp", "cpu_temp_label", || tr!("figure-cpu-temp")),
                         ("cpu_fan", "cpu_fan_label", || tr!("figure-cpu-fan")),
+                        ("cpu_watts", "cpu_watts_label", || tr!("figure-cpu-watts")),
+                        ("cpu_driver", "cpu_driver_label", || {
+                            tr!("figure-cpu-driver")
+                        }),
+                        ("cpu_governor", "cpu_governor_label", || {
+                            tr!("figure-cpu-governor")
+                        }),
+                        ("cpu_epp", "cpu_epp_label", || tr!("figure-cpu-epp")),
+                    ],
+                ),
+                (
+                    "cache",
+                    || tr!("group-cache"),
+                    &[
+                        ("l1", "l1_label", || tr!("figure-l1")),
+                        ("l2", "l2_label", || tr!("figure-l2")),
+                        ("l3", "l3_label", || tr!("figure-l3")),
                     ],
                 ),
             ],
@@ -449,23 +502,37 @@ fn spec(p: Pane) -> &'static Spec {
                 (
                     "physical",
                     || tr!("group-physical"),
-                    [
-                        ("mem_total", "mem_total_label", || tr!("figure-mem-total")),
+                    &[
+                        ("mem_used", "mem_used_label", || tr!("figure-mem-used")),
                         ("mem_avail", "mem_avail_label", || tr!("figure-mem-avail")),
+                        ("mem_committed", "mem_committed_label", || {
+                            tr!("figure-mem-committed")
+                        }),
                         ("mem_cached", "mem_cached_label", || {
                             tr!("figure-mem-cached")
                         }),
+                        ("mem_total", "mem_total_label", || tr!("figure-mem-total")),
+                    ],
+                ),
+                (
+                    "modules",
+                    || tr!("group-modules"),
+                    &[
+                        ("mem_speed", "mem_speed_label", || tr!("figure-mem-speed")),
+                        ("mem_slots", "mem_slots_label", || tr!("figure-mem-slots")),
+                        ("mem_form", "mem_form_label", || tr!("figure-mem-form")),
+                        ("mem_type", "mem_type_label", || tr!("figure-mem-type")),
                     ],
                 ),
                 (
                     "swap",
                     || tr!("group-swap"),
-                    [
+                    &[
+                        ("swap_used", "swap_used_label", || tr!("figure-swap-used")),
+                        ("swap_free", "swap_free_label", || tr!("figure-swap-free")),
                         ("swap_total", "swap_total_label", || {
                             tr!("figure-swap-total")
                         }),
-                        ("swap_used", "swap_used_label", || tr!("figure-swap-used")),
-                        ("swap_free", "swap_free_label", || tr!("figure-swap-free")),
                     ],
                 ),
             ],
@@ -489,9 +556,12 @@ fn spec(p: Pane) -> &'static Spec {
                 (
                     "activity",
                     || tr!("group-activity"),
-                    [
+                    &[
                         ("disk_active", "disk_active_label", || {
                             tr!("figure-disk-active")
+                        }),
+                        ("disk_response", "disk_response_label", || {
+                            tr!("figure-disk-response")
                         }),
                         ("disk_read", "disk_read_label", || tr!("figure-disk-read")),
                         ("disk_write", "disk_write_label", || {
@@ -500,10 +570,28 @@ fn spec(p: Pane) -> &'static Spec {
                     ],
                 ),
                 (
+                    "disk_info",
+                    || tr!("group-disk-info"),
+                    &[
+                        ("disk_size", "disk_size_label", || tr!("figure-disk-size")),
+                        ("disk_formatted", "disk_formatted_label", || {
+                            tr!("figure-disk-formatted")
+                        }),
+                        ("disk_system", "disk_system_label", || {
+                            tr!("figure-disk-system")
+                        }),
+                        ("disk_type", "disk_type_label", || tr!("figure-disk-type")),
+                        ("disk_temp", "disk_temp_label", || tr!("figure-disk-temp")),
+                        ("disk_serial", "disk_serial_label", || {
+                            tr!("figure-disk-serial")
+                        }),
+                        ("disk_wwn", "disk_wwn_label", || tr!("figure-disk-wwn")),
+                    ],
+                ),
+                (
                     "disk_totals",
                     || tr!("group-disk-totals"),
-                    [
-                        ("disk_size", "disk_size_label", || tr!("figure-disk-size")),
+                    &[
                         ("disk_read_total", "disk_read_total_label", || {
                             tr!("figure-disk-read-total")
                         }),
@@ -530,19 +618,32 @@ fn spec(p: Pane) -> &'static Spec {
                 (
                     "throughput",
                     || tr!("group-throughput"),
-                    [
+                    &[
                         ("net_down", "net_down_label", || tr!("figure-net-down")),
                         ("net_up", "net_up_label", || tr!("figure-net-up")),
+                    ],
+                ),
+                (
+                    "net_adapter",
+                    || tr!("group-net-adapter"),
+                    &[
+                        ("net_name", "net_name_label", || tr!("figure-net-name")),
                         ("net_kind", "net_kind_label", || tr!("figure-net-kind")),
+                        ("net_status", "net_status_label", || {
+                            tr!("figure-net-status")
+                        }),
+                        ("net_speed", "net_speed_label", || tr!("figure-net-speed")),
+                        ("net_mac", "net_mac_label", || tr!("figure-net-mac")),
+                        ("net_v4", "net_v4_label", || tr!("figure-net-v4")),
+                        ("net_v6", "net_v6_label", || tr!("figure-net-v6")),
                     ],
                 ),
                 (
                     "net_totals",
                     || tr!("group-net-totals"),
-                    [
+                    &[
                         ("net_rx", "net_rx_label", || tr!("figure-net-rx")),
                         ("net_tx", "net_tx_label", || tr!("figure-net-tx")),
-                        ("net_name", "net_name_label", || tr!("figure-net-name")),
                     ],
                 ),
             ],
@@ -563,8 +664,14 @@ fn spec(p: Pane) -> &'static Spec {
                 (
                     "gpu",
                     || tr!("group-gpu"),
-                    [
+                    &[
                         ("gpu_busy", "gpu_busy_label", || tr!("figure-gpu-busy")),
+                        ("gpu_core", "gpu_core_label", || tr!("figure-gpu-core")),
+                        ("gpu_mem_clock", "gpu_mem_clock_label", || {
+                            tr!("figure-gpu-mem-clock")
+                        }),
+                        ("gpu_watts", "gpu_watts_label", || tr!("figure-gpu-watts")),
+                        ("gpu_video", "gpu_video_label", || tr!("figure-gpu-video")),
                         ("gpu_temp", "gpu_temp_label", || tr!("figure-gpu-temp")),
                         ("gpu_fan", "gpu_fan_label", || tr!("figure-gpu-fan")),
                     ],
@@ -572,12 +679,24 @@ fn spec(p: Pane) -> &'static Spec {
                 (
                     "vram",
                     || tr!("group-vram"),
-                    [
-                        ("vram_total", "vram_total_label", || {
-                            tr!("figure-vram-total")
+                    &[
+                        ("vram_dedicated", "vram_dedicated_label", || {
+                            tr!("figure-vram-dedicated")
                         }),
-                        ("vram_used", "vram_used_label", || tr!("figure-vram-used")),
-                        ("vram_free", "vram_free_label", || tr!("figure-vram-free")),
+                        ("vram_shared", "vram_shared_label", || {
+                            tr!("figure-vram-shared")
+                        }),
+                    ],
+                ),
+                (
+                    "gpu_device",
+                    || tr!("group-gpu-device"),
+                    &[
+                        ("gpu_driver", "gpu_driver_label", || {
+                            tr!("figure-gpu-driver")
+                        }),
+                        ("gpu_bus", "gpu_bus_label", || tr!("figure-gpu-bus")),
+                        ("gpu_link", "gpu_link_label", || tr!("figure-gpu-link")),
                     ],
                 ),
             ],
@@ -612,10 +731,24 @@ fn boxed(group: Rect, u: TextUnits) -> Boxed {
     }
 }
 
+/// A figure group's height at 100% text for `rows` rows.
+fn figures_h(rows: usize) -> i32 {
+    let n = rows as i32;
+    GROUP_TOP + n * FIGURE_STEP - 2 + GROUP_EDGE
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GraphRow {
     pub meter: Option<Boxed>,
     pub graphs: Vec<Boxed>,
+}
+
+/// A figure group placed: its index in the pane's figures (one past them is the partitions
+/// group) and its box.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Placed {
+    pub index: usize,
+    pub group: Rect,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -626,14 +759,24 @@ pub struct Layout {
     pub text: TextUnits,
     pub heading: Rect,
     pub rows: Vec<GraphRow>,
-    pub figures: Vec<Rect>,
+    /// The figure groups that fit, in a column right of the graphs or in columns under them.
+    pub figures: Vec<Placed>,
+    /// The figures stand in a column right of the graphs.
+    pub beside: bool,
+    /// Inside the partitions group, on the Disk pane with partitions.
+    pub parts: Option<Rect>,
     pub note: Option<Rect>,
     /// The sensors list, on the Sensors pane.
     pub sensors: Option<Rect>,
 }
 
-/// The page laid out in `inner` (the tab sheet's inside) for `pane`, its text rows grown by `u`.
-pub fn layout(inner: Rect, pane: Pane, u: TextUnits) -> Layout {
+/// The page laid out in `inner` (the tab sheet's inside) for `pane`, a disk's with `parts`
+/// partitions, its text rows grown by `u`.
+///
+/// The figures stand in a column right of the graphs once the pane is wide enough for both,
+/// else in up to three columns under them, each group in the shortest column. Graphs keep
+/// [`GRAPH_MIN_H`] a row; a group that would squeeze them past it is left out, in order.
+pub fn layout(inner: Rect, pane: Pane, parts: usize, u: TextUnits) -> Layout {
     let list_w = (inner.width * 2 / 5).clamp(u.len(LIST_MIN_W), u.len(LIST_W));
     let list = Rect::new(inner.x, inner.y, list_w.min(inner.width / 2), inner.height);
     let px = list.right() + PAD;
@@ -642,38 +785,84 @@ pub fn layout(inner: Rect, pane: Pane, u: TextUnits) -> Layout {
     let line_h = u.len(LINE_H);
     let heading = Rect::new(r.x, r.y, r.width, line_h);
     let top = heading.bottom() + u.len(HEADING_GAP);
-    let (figures, fig_y) = if sp.figures.is_empty() {
-        (Vec::new(), r.bottom())
+    let mut heights: Vec<(usize, i32)> = (sp.figures.iter().enumerate())
+        .map(|(i, f)| (i, u.len(figures_h(f.2.len()))))
+        .collect();
+    if pane == Pane::Disk && parts > 0 {
+        let h = GROUP_TOP + parts as i32 * PART_H - PAD + GROUP_EDGE;
+        heights.push((sp.figures.len(), u.len(h)));
+    }
+    let n = sp.rows.len() as i32;
+    let note_h = if sp.note { line_h + PAD } else { 0 };
+    let graphs_min = n * u.len(GRAPH_MIN_H) + (n - 1).max(0) * PAD + note_h;
+    let fig_w = u.len(FIG_W);
+    let beside = !heights.is_empty() && r.width >= u.len(GRAPHS_MIN_W) + PAD + fig_w;
+    let mut figures = Vec::new();
+    let graphs = if beside {
+        let col = Rect::new(r.right() - fig_w, top, fig_w, r.bottom() - top);
+        let mut y = col.y;
+        for (index, h) in heights {
+            if y + h <= col.bottom() {
+                figures.push(Placed {
+                    index,
+                    group: Rect::new(col.x, y, col.width, h),
+                });
+                y += h + PAD;
+            }
+        }
+        Rect::new(r.x, top, (col.x - PAD - r.x).max(1), r.bottom() - top)
     } else {
-        let n = sp.figures.len() as i32;
-        let y = r.bottom() - u.len(FIGURES_H);
-        let w = (r.width - (n - 1) * PAD) / n;
-        let rects = (0..n)
-            .map(|i| Rect::new(r.x + i * (w + PAD), y, w, u.len(FIGURES_H)))
-            .collect();
-        (rects, y)
+        let cols = (r.width / u.len(FIG_COL_MIN_W)).clamp(1, 3);
+        let col_w = (r.width - (cols - 1) * PAD) / cols;
+        let budget = r.bottom() - top - graphs_min - PAD;
+        let mut used = vec![0; cols as usize];
+        let mut placed: Vec<(usize, usize, i32, i32)> = Vec::new();
+        for (index, h) in heights {
+            let (c, &at) = (used.iter().enumerate())
+                .min_by_key(|(_, h)| **h)
+                .expect("a column");
+            let y = if at == 0 { 0 } else { at + PAD };
+            if y + h <= budget {
+                placed.push((index, c, y, h));
+                used[c] = y + h;
+            }
+        }
+        let figs_h = used.iter().copied().max().unwrap_or(0);
+        let fy = r.bottom() - figs_h;
+        for (index, c, y, h) in placed {
+            let x = r.x + c as i32 * (col_w + PAD);
+            figures.push(Placed {
+                index,
+                group: Rect::new(x, fy + y, col_w, h),
+            });
+        }
+        figures.sort_by_key(|f| f.index);
+        let bottom = if figs_h == 0 { r.bottom() } else { fy - PAD };
+        Rect::new(r.x, top, r.width, (bottom - top).max(1))
     };
     let note = sp
         .note
-        .then(|| Rect::new(r.x, fig_y - PAD - line_h, r.width, line_h));
-    let rows_bottom = note.map_or(fig_y, |n| n.y) - PAD;
-    let n = sp.rows.len() as i32;
+        .then(|| Rect::new(graphs.x, graphs.bottom() - line_h, graphs.width, line_h));
+    let rows_bottom = note.map_or(graphs.bottom(), |n| n.y - PAD);
     let rows = (sp.rows.iter().enumerate())
         .map(|(i, rs)| {
             let row_h = ((rows_bottom - top - (n - 1) * PAD) / n.max(1)).max(2);
             let y = top + i as i32 * (row_h + PAD);
             let meter = rs
                 .meter
-                .map(|_| boxed(Rect::new(r.x, y, u.len(METER_GROUP_W), row_h), u));
-            let gx = meter.map_or(r.x, |m| m.group.right() + PAD);
+                .map(|_| boxed(Rect::new(graphs.x, y, u.len(METER_GROUP_W), row_h), u));
+            let gx = meter.map_or(graphs.x, |m| m.group.right() + PAD);
             let k = rs.graphs.len() as i32;
-            let gw = ((r.right() - gx - (k - 1) * PAD) / k.max(1)).max(1);
+            let gw = ((graphs.right() - gx - (k - 1) * PAD) / k.max(1)).max(1);
             let graphs = (0..k)
                 .map(|j| boxed(Rect::new(gx + j * (gw + PAD), y, gw, row_h), u))
                 .collect();
             GraphRow { meter, graphs }
         })
         .collect();
+    let parts = (figures.iter())
+        .find(|f| f.index == sp.figures.len())
+        .map(|f| boxed(f.group, u).inside);
     let sensors =
         (pane == Pane::Sensors).then(|| Rect::new(r.x, top, r.width, (r.bottom() - top).max(1)));
     Layout {
@@ -683,6 +872,8 @@ pub fn layout(inner: Rect, pane: Pane, u: TextUnits) -> Layout {
         heading,
         rows,
         figures,
+        beside,
+        parts,
         note,
         sensors,
     }
@@ -702,13 +893,17 @@ pub fn form_items(lay: &Layout, u: TextUnits) -> Vec<Item> {
             items.push(Item::group(id, at_100(g.group), &title()));
         }
     }
-    for ((id, title, rows), r) in sp.figures.iter().zip(&lay.figures) {
-        let r = &at_100(*r);
+    for f in &lay.figures {
+        let r = &at_100(f.group);
+        let Some((id, title, rows)) = sp.figures.get(f.index) else {
+            items.push(Item::group("partitions", *r, &tr!("group-partitions")));
+            continue;
+        };
         items.push(Item::group(id, *r, &title()));
         let w = r.width - 2 * GROUP_EDGE;
-        let label_w = w * 3 / 5;
+        let label_w = w * 11 / 20;
         for (i, (value, label_id, label)) in rows.iter().enumerate() {
-            let y = r.y + GROUP_TOP + i as i32 * (LINE_H + 2);
+            let y = r.y + GROUP_TOP + i as i32 * FIGURE_STEP;
             let x = r.x + GROUP_EDGE;
             items.push(Item::label_at(label_id, x, y, label_w, &label()));
             items.push(Item::value_at(value, x + label_w, y, w - label_w, ""));
@@ -741,10 +936,6 @@ pub struct Shown {
     pub art: Vec<Art>,
 }
 
-fn mb(kb: u64) -> String {
-    grouped(kb / 1024)
-}
-
 fn or_dash(v: Option<String>) -> String {
     v.unwrap_or_else(|| "-".into())
 }
@@ -758,6 +949,43 @@ fn mem_text(kb: u64) -> String {
     }
 }
 
+/// A speed in kHz as "3.14 GHz", or under a gigahertz as "800 MHz".
+fn khz_text(khz: u64) -> String {
+    if khz >= 1_000_000 {
+        format!("{:.2} GHz", khz as f64 / 1e6)
+    } else {
+        format!("{} MHz", khz / 1000)
+    }
+}
+
+/// Seconds as days, hours, minutes and seconds: "3:04:05:06".
+fn uptime_text(secs: u64) -> String {
+    let (d, h, m, s) = (secs / 86400, secs / 3600 % 24, secs / 60 % 60, secs % 60);
+    format!("{d}:{h:02}:{m:02}:{s:02}")
+}
+
+/// A link speed in Mb/s: "100 Mb/s", "1 Gb/s", "2.5 Gb/s".
+fn link_text(mbps: u64) -> String {
+    if mbps >= 1000 {
+        let g = format!("{:.1}", mbps as f64 / 1000.0);
+        format!("{} Gb/s", g.trim_end_matches(".0"))
+    } else {
+        format!("{mbps} Mb/s")
+    }
+}
+
+fn yes_no(b: bool) -> String {
+    if b { tr!("value-yes") } else { tr!("value-no") }
+}
+
+fn of_total(used: String, total: String) -> String {
+    tr!("used-of-total", used = used, total = total)
+}
+
+fn watts(w: f64) -> String {
+    hwmon::Unit::Watts.text(w)
+}
+
 pub fn shown(t: &TaskMgr) -> Shown {
     let s = &t.snap;
     let d = &s.devices;
@@ -765,20 +993,41 @@ pub fn shown(t: &TaskMgr) -> Shown {
     let hist = t.perf.hist.get(&key);
     let mut values: Vec<(&'static str, String)> = Vec::new();
     let mut art = Vec::new();
+    let kb = |v: u64| bytes_text(v * 1024);
     match &key {
         Key::Cpu => {
             let cpu = t.cpu.latest().unwrap_or(0.0);
+            let (l, live) = (&d.cpu, &d.cpu_live);
+            let count = |n: usize| (n > 0).then(|| grouped(n as u64));
+            let cache = |i: usize| or_dash(l.caches[i].map(bytes_text));
             values.extend([
                 ("heading", d.cpu_name.clone()),
+                ("cpu_speed", or_dash(live.khz.map(khz_text))),
+                ("cpu_base", or_dash(l.base_khz.map(khz_text))),
+                ("sockets", or_dash(count(l.sockets))),
+                ("cores", or_dash(count(l.cores))),
+                (
+                    "logical",
+                    or_dash(count(l.logical).or_else(|| count(t.cores.len()))),
+                ),
+                ("virt", or_dash(l.virtualization.map(String::from))),
+                ("guest", yes_no(l.guest)),
                 ("procs", grouped(s.procs.len() as u64)),
                 ("threads", grouped(s.threads())),
                 ("programs", grouped(s.scopes.len() as u64)),
-                ("cores", grouped(t.cores.len() as u64)),
+                ("uptime", or_dash(live.uptime_secs.map(uptime_text))),
                 ("cpu_temp", or_dash(d.cpu_temp.map(celsius))),
                 (
                     "cpu_fan",
                     or_dash(d.cpu_fan.map(|v| hwmon::Unit::Rpm.text(v))),
                 ),
+                ("cpu_watts", or_dash(live.watts.map(watts))),
+                ("cpu_driver", or_dash(l.driver.clone())),
+                ("cpu_governor", or_dash(live.governor.clone())),
+                ("cpu_epp", or_dash(live.energy_preference.clone())),
+                ("l1", cache(0)),
+                ("l2", cache(1)),
+                ("l3", cache(2)),
             ]);
             art.push(Art {
                 meter: Some((cpu, format!("{} %", (cpu * 100.0).round()))),
@@ -792,17 +1041,27 @@ pub fn shown(t: &TaskMgr) -> Shown {
             } else {
                 m.used() as f64 / m.total as f64
             };
+            let mo = &d.modules;
             values.extend([
+                ("heading", tr!("installed", size = kb(m.total))),
+                ("mem_used", kb(m.used())),
+                ("mem_avail", kb(m.available)),
+                ("mem_committed", kb(m.committed)),
+                ("mem_cached", kb(m.cached)),
+                ("mem_total", kb(m.total)),
+                ("mem_speed", or_dash(mo.speed.map(|v| format!("{v} MT/s")))),
                 (
-                    "heading",
-                    tr!("installed", size = bytes_text(m.total * 1024)),
+                    "mem_slots",
+                    or_dash(
+                        mo.slots
+                            .map(|(u, n)| of_total(u.to_string(), n.to_string())),
+                    ),
                 ),
-                ("mem_total", mb(m.total)),
-                ("mem_avail", mb(m.available)),
-                ("mem_cached", mb(m.cached)),
-                ("swap_total", mb(m.swap_total)),
-                ("swap_used", mb(m.swap_used())),
-                ("swap_free", mb(m.swap_free)),
+                ("mem_form", or_dash(mo.form_factor.clone())),
+                ("mem_type", or_dash(mo.kind.clone())),
+                ("swap_used", kb(m.swap_used())),
+                ("swap_free", kb(m.swap_free)),
+                ("swap_total", kb(m.swap_total)),
             ]);
             art.push(Art {
                 meter: Some((used, mem_text(m.used()))),
@@ -816,9 +1075,18 @@ pub fn shown(t: &TaskMgr) -> Shown {
                 "" => r.disk.name.clone(),
                 m => format!("{m} ({})", r.disk.name),
             });
+            let kind = |k: disk::Kind| match k {
+                disk::Kind::Nvme => tr!("disk-nvme"),
+                disk::Kind::Ssd => tr!("disk-ssd"),
+                disk::Kind::Hdd => tr!("disk-hdd"),
+            };
             values.extend([
                 ("heading", heading),
                 ("disk_active", or_dash(rates.map(|x| pct(x.active)))),
+                (
+                    "disk_response",
+                    or_dash((rates.and_then(|x| x.response_ms)).map(|ms| format!("{ms:.1} ms"))),
+                ),
                 (
                     "disk_read",
                     or_dash(rates.map(|x| netspeed::format(x.read))),
@@ -828,6 +1096,18 @@ pub fn shown(t: &TaskMgr) -> Shown {
                     or_dash(rates.map(|x| netspeed::format(x.write))),
                 ),
                 ("disk_size", or_dash(r.map(|r| bytes_text(r.disk.bytes)))),
+                (
+                    "disk_formatted",
+                    or_dash(r.and_then(|r| r.formatted()).map(bytes_text)),
+                ),
+                ("disk_system", or_dash(r.map(|r| yes_no(r.system)))),
+                ("disk_type", or_dash(r.map(|r| kind(r.disk.kind)))),
+                ("disk_temp", or_dash(r.and_then(|r| r.temp).map(celsius))),
+                (
+                    "disk_serial",
+                    or_dash(r.and_then(|r| r.disk.serial.clone())),
+                ),
+                ("disk_wwn", or_dash(r.and_then(|r| r.disk.wwn.clone()))),
                 (
                     "disk_read_total",
                     or_dash(r.map(|r| bytes_text(r.read_total))),
@@ -868,6 +1148,10 @@ pub fn shown(t: &TaskMgr) -> Shown {
         Key::Net(name) => {
             let n = d.nets.iter().find(|n| &n.adapter.name == name);
             let rate = n.and_then(|n| n.rate);
+            let status = |n: &NetReading| match n.up {
+                true => tr!("net-connected"),
+                false => tr!("net-disconnected"),
+            };
             values.extend([
                 (
                     "heading",
@@ -881,10 +1165,21 @@ pub fn shown(t: &TaskMgr) -> Shown {
                 ),
                 ("net_down", or_dash(rate.map(|r| netspeed::format(r.down)))),
                 ("net_up", or_dash(rate.map(|r| netspeed::format(r.up)))),
+                ("net_name", or_dash(n.map(|n| n.adapter.name.clone()))),
                 ("net_kind", or_dash(n.map(|n| n.adapter.kind.label()))),
+                ("net_status", or_dash(n.map(status))),
+                ("net_speed", or_dash(n.and_then(|n| n.speed).map(link_text))),
+                ("net_mac", or_dash(n.and_then(|n| n.hw_address.clone()))),
+                (
+                    "net_v4",
+                    or_dash(n.and_then(|n| n.addresses.v4).map(|a| a.to_string())),
+                ),
+                (
+                    "net_v6",
+                    or_dash(n.and_then(|n| n.addresses.v6).map(|a| a.to_string())),
+                ),
                 ("net_rx", or_dash(n.map(|n| bytes_text(n.total.rx)))),
                 ("net_tx", or_dash(n.map(|n| bytes_text(n.total.tx)))),
-                ("net_name", or_dash(n.map(|n| n.adapter.name.clone()))),
             ]);
             if let Some(Hist::Net { down, up }) = hist {
                 let (ds, us) = (
@@ -921,7 +1216,9 @@ pub fn shown(t: &TaskMgr) -> Shown {
                 _ => String::new(),
             };
             let busy = g.and_then(|g| g.busy);
-            let mib = |b: u64| grouped(b >> 20);
+            let x = g.map(|g| &g.extra);
+            let mhz = |v: u64| khz_text(v * 1000);
+            let mem = |m: (u64, u64)| of_total(bytes_text(m.0), bytes_text(m.1));
             values.extend([
                 (
                     "heading",
@@ -930,13 +1227,21 @@ pub fn shown(t: &TaskMgr) -> Shown {
                     }),
                 ),
                 ("gpu_busy", or_dash(busy.map(pct))),
+                ("gpu_core", or_dash(x.and_then(|x| x.core_mhz).map(mhz))),
+                ("gpu_mem_clock", or_dash(x.and_then(|x| x.mem_mhz).map(mhz))),
+                ("gpu_watts", or_dash(x.and_then(|x| x.watts).map(watts))),
+                ("gpu_video", or_dash(x.and_then(|x| x.video).map(pct))),
                 ("gpu_temp", or_dash(g.and_then(|g| g.temp).map(celsius))),
                 ("gpu_fan", or_dash(g.and_then(|g| g.fan.clone()))),
-                ("vram_total", or_dash(vram.map(|(_, t)| mib(t)))),
-                ("vram_used", or_dash(vram.map(|(u, _)| mib(u)))),
+                ("vram_dedicated", or_dash(vram.map(mem))),
+                ("vram_shared", or_dash(x.and_then(|x| x.shared).map(mem))),
+                ("gpu_driver", or_dash(g.map(|g| g.card.driver.clone()))),
+                ("gpu_bus", or_dash(g.and_then(|g| g.card.pci.clone()))),
                 (
-                    "vram_free",
-                    or_dash(vram.map(|(u, t)| mib(t.saturating_sub(u)))),
+                    "gpu_link",
+                    or_dash((x.and_then(|x| x.link)).map(|(g, w)| {
+                        tr!("pcie-link", generation = u64::from(g), width = u64::from(w))
+                    })),
                 ),
                 ("note", note),
             ]);
@@ -969,6 +1274,21 @@ pub fn shown(t: &TaskMgr) -> Shown {
         }
     }
     Shown { values, art }
+}
+
+/// What the Performance page's form is built for: the picked device's pane, and on a disk's
+/// the number of its partitions.
+pub type Shape = (Pane, usize);
+
+pub fn shape(t: &TaskMgr) -> Shape {
+    let key = t.perf.selected();
+    let parts = match key {
+        Key::Disk(name) => (t.snap.devices.disks.iter())
+            .find(|d| &d.disk.name == name)
+            .map_or(0, |d| d.parts.len()),
+        _ => 0,
+    };
+    (key.pane(), parts)
 }
 
 /// Graph rects for `n` per-core graphs inside `r`, in rows of up to [`CORES_PER_ROW`].
@@ -1024,6 +1344,93 @@ fn spark(t: &TaskMgr, i: usize, p: &Paint, scale: i32) -> Canvas {
     c
 }
 
+/// A partition's lines: its name and file system, its mount points and share in use, and its
+/// used and whole sizes over the bar that `fill` fills.
+struct PartLines {
+    name: String,
+    fs: String,
+    mounts: String,
+    share: String,
+    used: String,
+    total: String,
+    fill: Option<f64>,
+}
+
+fn part_lines(r: &PartReading) -> PartLines {
+    let p = &r.part;
+    let mounts = match p.mounts.as_slice() {
+        [] => tr!("part-not-mounted"),
+        m => m.join(", "),
+    };
+    let fill = r.usage.map(|(u, t)| u as f64 / t as f64);
+    PartLines {
+        name: format!("/dev/{}", p.name),
+        fs: p.fs.clone().unwrap_or_default(),
+        mounts,
+        share: fill.map_or_else(String::new, pct),
+        used: r.usage.map_or_else(String::new, |(u, _)| bytes_text(u)),
+        total: bytes_text(r.usage.map_or(p.bytes, |(_, t)| t)),
+        fill,
+    }
+}
+
+/// The partitions of the disk the page shows, when its pane has room for them.
+fn shown_parts<'a>(t: &'a TaskMgr, lay: &Layout) -> Option<(Rect, &'a [PartReading])> {
+    let Key::Disk(name) = t.perf.selected() else {
+        return None;
+    };
+    let r = t.snap.devices.disks.iter().find(|r| &r.disk.name == name)?;
+    Some((lay.parts?, &r.parts))
+}
+
+/// Each partition's rect inside `inside`, one [`PART_H`] apart, and its line rects.
+fn part_rects(inside: Rect, n: usize, u: TextUnits) -> Vec<[Rect; 4]> {
+    let (step, line_h) = (u.len(FIGURE_STEP), u.len(LINE_H));
+    (0..n as i32)
+        .map(|i| {
+            let y = inside.y + i * u.len(PART_H);
+            [0, 1, 2, 3].map(|k| Rect::new(inside.x, y + k * step, inside.width, line_h))
+        })
+        .collect()
+}
+
+fn draw_parts(
+    c: &mut Canvas,
+    ctx: &Ctx,
+    p: &Paint,
+    inside: Rect,
+    parts: &[PartReading],
+    u: TextUnits,
+) {
+    let px = ctx.theme.fonts.size_px;
+    let ink = p.cs.button_text;
+    let text = &ctx.text;
+    let put = |c: &mut Canvas, r: Rect, s: &str, align: Align| {
+        let s = text.ellipsize(s, r.width, false, px);
+        text.draw(
+            c,
+            text.ink_box(r, &s, false, px, c.scale()),
+            &s,
+            false,
+            ink,
+            align,
+            px,
+        );
+    };
+    for (part, rs) in parts.iter().zip(part_rects(inside, parts.len(), u)) {
+        let l = part_lines(part);
+        let half = |r: Rect| Rect::new(r.x, r.y, r.width * 3 / 4, r.height);
+        put(c, half(rs[0]), &l.name, Align::Left);
+        put(c, rs[0], &l.fs, Align::Right);
+        put(c, half(rs[1]), &l.mounts, Align::Left);
+        put(c, rs[1], &l.share, Align::Right);
+        let bar = Rect::new(rs[2].x, rs[2].y + 1, rs[2].width, rs[2].height - 2);
+        widgets::draw_progress(c, p, bar, l.fill.unwrap_or(0.0), l.fill.is_some());
+        put(c, rs[3], &l.used, Align::Left);
+        put(c, rs[3], &l.total, Align::Right);
+    }
+}
+
 pub fn draw(t: &TaskMgr, c: &mut Canvas, ctx: &Ctx, lay: &Layout, p: &Paint) {
     let px = ctx.theme.fonts.size_px;
     let cm = ctx.theme.controls();
@@ -1066,6 +1473,9 @@ pub fn draw(t: &TaskMgr, c: &mut Canvas, ctx: &Ctx, lay: &Layout, p: &Paint) {
             let refs: Vec<&History> = lines.iter().collect();
             perfgraph::draw(c, p, g.inside, &refs);
         }
+    }
+    if let Some((inside, parts)) = shown_parts(t, lay) {
+        draw_parts(c, ctx, p, inside, parts, lay.text);
     }
 }
 
@@ -1112,6 +1522,27 @@ pub fn access(
                 .find(|(i, _)| i == id)
                 .map_or_else(title, |(_, v)| v.clone());
             perfgraph::access(tree, ROOT, g.inside, &title, &value);
+        }
+    }
+    if let Some((inside, parts)) = shown_parts(t, lay) {
+        for (part, rs) in parts.iter().zip(part_rects(inside, parts.len(), lay.text)) {
+            let l = part_lines(part);
+            let lines = [
+                (rs[0], tr!("part-access-name", name = l.name, fs = l.fs)),
+                (rs[1], l.mounts),
+                (
+                    rs[3],
+                    tr!(
+                        "part-access-usage",
+                        used = l.used,
+                        total = l.total,
+                        share = l.share
+                    ),
+                ),
+            ];
+            for (r, s) in lines {
+                tree.push(ROOT, ("partition", r.y), access::static_text(r, &s, true));
+            }
         }
     }
     if let Some(r) = lay.sensors

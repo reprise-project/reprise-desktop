@@ -80,6 +80,8 @@ pub struct MemInfo {
     pub total: u64,
     pub available: u64,
     pub cached: u64,
+    /// The memory every process has asked for, `Committed_AS`.
+    pub committed: u64,
     pub swap_total: u64,
     pub swap_free: u64,
 }
@@ -109,6 +111,7 @@ pub fn parse_meminfo(s: &str) -> MemInfo {
             "MemTotal" => m.total = v,
             "MemAvailable" => m.available = v,
             "Cached" => m.cached = v,
+            "Committed_AS" => m.committed = v,
             "SwapTotal" => m.swap_total = v,
             "SwapFree" => m.swap_free = v,
             _ => {}
@@ -259,11 +262,13 @@ mod tests {
     fn meminfo_reads_memory_and_swap() {
         let text = "MemTotal:       16000000 kB\nMemFree:  1000 kB\n\
                     MemAvailable:   12000000 kB\nCached:  3000000 kB\n\
-                    SwapTotal:       8000000 kB\nSwapFree:        6000000 kB\n";
+                    SwapTotal:       8000000 kB\nSwapFree:        6000000 kB\n\
+                    Committed_AS:   21000000 kB\n";
         let m = parse_meminfo(text);
         assert_eq!(m.used(), 4_000_000);
         assert_eq!(m.cached, 3_000_000);
         assert_eq!(m.swap_used(), 2_000_000);
+        assert_eq!(m.committed, 21_000_000);
     }
 
     #[test]
