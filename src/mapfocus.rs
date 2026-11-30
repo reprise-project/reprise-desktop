@@ -1141,6 +1141,32 @@ mod tests {
     }
 
     #[test]
+    fn the_keyring_prompt_the_grant_focuses_has_the_close_box_alone() {
+        use reprisekit::classic::frame::ButtonSet;
+        let mut h = crate::harness::Harness::new();
+        h.output("o", 800, 600);
+        let mut net = h.connect_as(TEST_NETWORK_PID);
+        let chooser = h.map_toplevel(&mut net, "reprise.network", 600, 440);
+        h.state.focus_window(chooser.id);
+        let mut gcr = h.connect_as(TEST_PROMPTER_PID);
+        let behind = h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
+        h.state.keyring_grant.arm(Instant::now());
+        let unlock = h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
+        assert_eq!(h.state.focused, Some(unlock.id));
+        let buttons = |w: crate::window::WindowId| h.state.win(w).map(|x| x.chrome().buttons);
+        assert_eq!(
+            buttons(unlock.id),
+            Some(ButtonSet::Close),
+            "the granted prompt has the close box alone"
+        );
+        assert_ne!(
+            buttons(behind.id),
+            Some(ButtonSet::Close),
+            "a prompt mapped behind keeps its own caption"
+        );
+    }
+
+    #[test]
     fn stat_fields_are_read_after_the_last_paren() {
         let stat = "1234 (a) b) (c) S 77 1234 88 34816 1234 4194560";
         assert_eq!(parse_stat(stat), Some((77, 88)));
