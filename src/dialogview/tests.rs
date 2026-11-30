@@ -394,6 +394,7 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
         goal: endsession::Goal::LogOff,
         rows: Vec::new(),
         icon: None,
+        critical: false,
     };
     let maps = locationprompt::Fields {
         program: "Maps".into(),

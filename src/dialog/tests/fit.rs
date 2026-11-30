@@ -48,6 +48,7 @@ fn measured_forms() -> Vec<Measured> {
                 reason: "Unsaved changes".into(),
             }],
             icon: None,
+            critical: false,
         }),
         Measured::Location(locationprompt::Fields {
             program: "Maps".into(),

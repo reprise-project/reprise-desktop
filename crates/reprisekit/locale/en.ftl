@@ -192,6 +192,8 @@ endsession-intro-log-off = These programs must close before Reprise can log off.
 endsession-intro-turn-off = These programs must close before the computer can turn off. Save your work and close them.
 endsession-intro-restart = These programs must close before the computer can restart. Save your work and close them.
 endsession-outro = To end the programs now, click End Now. Anything they have not saved will be lost. To go back to your programs, click Cancel.
+# The session-end box once a critical battery takes over: there is no Cancel.
+endsession-outro-critical = The battery is critically low, so Reprise ends these programs in a few seconds. Anything they have not saved will be lost.
 endsession-end-now = &End Now
 
 ## The Log Off and Turn off computer panels

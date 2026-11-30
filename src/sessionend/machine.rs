@@ -1,0 +1,572 @@
+//! Where a session end stands and what each event does there ([`step`]); `sessionend` carries
+//! out the [`Effect`]s.
+//!
+//! - Asking closes nothing. A report that something holds the end shows the box at once, listing
+//!   only the holders. The asking settles into Closing once two reports in a row hold nothing, a
+//!   poll apart, as a GTK program's hold can reach the portal just after its query-end answer. With
+//!   no box up, the deadline goes to Closing too, so an end whose reports never come still asks the
+//!   windows. End Now there ends only the listed holders and goes to Closing.
+//! - Closing asked every window open when it began to close; the box lists what is left at its
+//!   deadline, and End Now there ends every program. It goes on once nothing is left.
+//! - A critical battery goes to Closing and forces at the closing's deadline, never in the turn
+//!   it arrives, and cannot be cancelled: a box that was up stays, without its Cancel.
+//! - A Cancel in Asking or Closing returns to Idle.
+
+use std::time::{Duration, Instant};
+
+/// How long after the asking began it closes the windows anyway, and after the closing began its
+/// box shows or a critical end forces.
+pub(super) const PROMPT_AFTER: Duration = Duration::from_secs(5);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Stage {
+    Idle,
+    /// `prompted`: the box is up; `clear`: the last report held nothing.
+    Asking {
+        prompted: bool,
+        clear: bool,
+    },
+    Closing {
+        since: Instant,
+        mode: Mode,
+    },
+    /// Gone on: the end is no longer under way.
+    Ending,
+}
+
+/// What a closing end does at its deadline: show the box, which is up, or force; `shown`: the
+/// box a critical battery took over stays up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Mode {
+    Waiting,
+    Prompted,
+    Critical { shown: bool },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Event {
+    /// Log Off, Turn Off or Restart, or with `critical` a critical battery's Turn Off.
+    Start {
+        critical: bool,
+    },
+    /// What the poll heard: whether anything not overridden holds the end. A bus or portal error
+    /// reports nothing held.
+    Report {
+        held: bool,
+    },
+    /// The poll did not start, so no report will come.
+    NoReports,
+    /// The stage's deadline passed.
+    Deadline,
+    /// A window or program came or went; `done`: no window, holder or recording is left.
+    Tick {
+        done: bool,
+    },
+    EndNow,
+    Cancel,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Effect {
+    /// Arm the end's one deadline this far ahead, in place of the one armed.
+    Arm(Duration),
+    /// Show the box, or bring its rows up to date.
+    Prompt,
+    /// End the processes behind the rows the box lists, and override every hold it lists.
+    EndHolders,
+    /// Keep the session for the next login, close the compositor's own boxes and ask every window
+    /// open now to close.
+    Close,
+    /// Ask the windows still unasked whose program no longer holds the end.
+    AskWindows,
+    /// End every program with a window.
+    EndAll,
+    /// Go on with the end, over logind's inhibitors with `override_inhibitors`.
+    Finish { override_inhibitors: bool },
+    /// Stop the poll, which moves the portal's monitors back to running, and forget the kept session.
+    Stop,
+}
+
+impl Stage {
+    /// Whether the end waits on its box: the box is up, or comes back up once dismissed.
+    pub(super) fn prompted(self) -> bool {
+        matches!(
+            self,
+            Stage::Asking { prompted: true, .. }
+                | Stage::Closing {
+                    mode: Mode::Prompted | Mode::Critical { shown: true },
+                    ..
+                }
+        )
+    }
+
+    pub(super) fn critical(self) -> bool {
+        matches!(
+            self,
+            Stage::Closing {
+                mode: Mode::Critical { .. },
+                ..
+            }
+        )
+    }
+}
+
+/// The stage `event` leads to from `stage` at `now`, and what to do on the way.
+pub(super) fn step(stage: Stage, event: Event, now: Instant) -> (Stage, Vec<Effect>) {
+    use Effect::*;
+    let closing = |mode| {
+        let s = Stage::Closing { since: now, mode };
+        (s, vec![Close, Arm(PROMPT_AFTER)])
+    };
+    let stay = |fx: Vec<Effect>| (stage, fx);
+    match (stage, event) {
+        (Stage::Idle, Event::Start { critical: false }) => {
+            let s = Stage::Asking {
+                prompted: false,
+                clear: false,
+            };
+            (s, vec![Arm(PROMPT_AFTER)])
+        }
+        (Stage::Idle, Event::Start { critical: true }) => closing(Mode::Critical { shown: false }),
+        (Stage::Idle, _) => stay(vec![]),
+
+        (Stage::Asking { prompted, .. }, Event::Start { critical: true }) => {
+            let (s, fx) = closing(Mode::Critical { shown: prompted });
+            (
+                s,
+                [fx, prompted.then_some(Prompt).into_iter().collect()].concat(),
+            )
+        }
+        (
+            Stage::Asking {
+                prompted: true,
+                clear: false,
+            },
+            Event::Start { critical: false } | Event::Tick { .. },
+        ) => stay(vec![Prompt]),
+        (Stage::Asking { .. }, Event::Start { .. } | Event::Tick { .. }) => stay(vec![]),
+        (Stage::Asking { .. }, Event::Report { held: true }) => {
+            let s = Stage::Asking {
+                prompted: true,
+                clear: false,
+            };
+            (s, vec![Prompt])
+        }
+        (Stage::Asking { prompted, clear }, Event::Report { held: false }) => match clear {
+            true => closing(Mode::Waiting),
+            false => (
+                Stage::Asking {
+                    prompted,
+                    clear: true,
+                },
+                vec![],
+            ),
+        },
+        (Stage::Asking { .. }, Event::NoReports) => closing(Mode::Waiting),
+        (Stage::Asking { prompted, .. }, Event::Deadline) => match prompted {
+            true => stay(vec![]),
+            false => closing(Mode::Waiting),
+        },
+        (Stage::Asking { .. }, Event::EndNow) => {
+            let (s, fx) = closing(Mode::Waiting);
+            (s, [vec![EndHolders], fx].concat())
+        }
+        (Stage::Asking { .. }, Event::Cancel) => (Stage::Idle, vec![Stop]),
+
+        (
+            Stage::Closing {
+                mode: Mode::Critical { .. },
+                ..
+            },
+            Event::Start { .. } | Event::Cancel,
+        ) => stay(vec![]),
+        (Stage::Closing { since, mode }, Event::Start { critical: true }) => {
+            let left = PROMPT_AFTER.saturating_sub(now.saturating_duration_since(since));
+            let shown = mode == Mode::Prompted;
+            let s = Stage::Closing {
+                since,
+                mode: Mode::Critical { shown },
+            };
+            (
+                s,
+                [
+                    vec![Arm(left)],
+                    shown.then_some(Prompt).into_iter().collect(),
+                ]
+                .concat(),
+            )
+        }
+        (Stage::Closing { since, .. }, Event::Start { critical: false }) => {
+            let s = Stage::Closing {
+                since,
+                mode: Mode::Prompted,
+            };
+            (s, vec![Prompt])
+        }
+        (Stage::Closing { .. }, Event::Report { .. } | Event::NoReports) => stay(vec![AskWindows]),
+        (Stage::Closing { since, mode }, Event::Deadline) => match mode {
+            Mode::Waiting => {
+                let s = Stage::Closing {
+                    since,
+                    mode: Mode::Prompted,
+                };
+                (s, vec![Prompt])
+            }
+            Mode::Prompted => stay(vec![]),
+            Mode::Critical { .. } => (
+                Stage::Ending,
+                vec![
+                    EndAll,
+                    Finish {
+                        override_inhibitors: true,
+                    },
+                ],
+            ),
+        },
+        (Stage::Closing { .. }, Event::Tick { done: true }) => (
+            Stage::Ending,
+            vec![Finish {
+                override_inhibitors: false,
+            }],
+        ),
+        (Stage::Closing { mode, .. }, Event::Tick { done: false }) => match mode {
+            Mode::Prompted | Mode::Critical { shown: true } => stay(vec![Prompt]),
+            Mode::Waiting | Mode::Critical { shown: false } => stay(vec![]),
+        },
+        (Stage::Closing { .. }, Event::EndNow) => (
+            Stage::Ending,
+            vec![
+                EndAll,
+                Finish {
+                    override_inhibitors: true,
+                },
+            ],
+        ),
+        (Stage::Closing { .. }, Event::Cancel) => (Stage::Idle, vec![Stop]),
+
+        (Stage::Ending, _) => stay(vec![]),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const EVENTS: [Event; 10] = [
+        Event::Start { critical: false },
+        Event::Start { critical: true },
+        Event::Report { held: true },
+        Event::Report { held: false },
+        Event::NoReports,
+        Event::Deadline,
+        Event::Tick { done: true },
+        Event::Tick { done: false },
+        Event::EndNow,
+        Event::Cancel,
+    ];
+
+    fn short(s: Stage) -> &'static str {
+        match s {
+            Stage::Idle => "I",
+            Stage::Asking {
+                prompted: false,
+                clear: false,
+            } => "A",
+            Stage::Asking {
+                prompted: false,
+                clear: true,
+            } => "Ac",
+            Stage::Asking {
+                prompted: true,
+                clear: false,
+            } => "Ap",
+            Stage::Asking {
+                prompted: true,
+                clear: true,
+            } => "Apc",
+            Stage::Closing { mode, .. } => match mode {
+                Mode::Waiting => "Cw",
+                Mode::Prompted => "Cp",
+                Mode::Critical { shown: false } => "Cc",
+                Mode::Critical { shown: true } => "Ccp",
+            },
+            Stage::Ending => "E",
+        }
+    }
+
+    fn shown(s: Stage, fx: &[Effect]) -> String {
+        let mut out = vec![short(s).to_string()];
+        out.extend(fx.iter().map(|f| match f {
+            Effect::Arm(d) => format!("arm{}", d.as_secs()),
+            Effect::Prompt => "prompt".into(),
+            Effect::EndHolders => "endheld".into(),
+            Effect::Close => "close".into(),
+            Effect::AskWindows => "ask".into(),
+            Effect::EndAll => "endall".into(),
+            Effect::Finish {
+                override_inhibitors,
+            } => match override_inhibitors {
+                true => "finish!".into(),
+                false => "finish".into(),
+            },
+            Effect::Stop => "stop".into(),
+        }));
+        out.join(" ")
+    }
+
+    #[test]
+    fn every_stage_answers_every_event() {
+        let now = Instant::now();
+        let since = now - Duration::from_secs(2);
+        let asking = |prompted, clear| Stage::Asking { prompted, clear };
+        let closing = |mode| Stage::Closing { since, mode };
+        let to_closing = "Cw close arm5";
+        // Columns: Start, Start critical, Report held, Report clear, NoReports, Deadline,
+        // Tick done, Tick left, End Now, Cancel.
+        let table: [(Stage, [&str; 10]); 10] = [
+            (
+                Stage::Idle,
+                [
+                    "A arm5",
+                    "Cc close arm5",
+                    "I",
+                    "I",
+                    "I",
+                    "I",
+                    "I",
+                    "I",
+                    "I",
+                    "I",
+                ],
+            ),
+            (
+                asking(false, false),
+                [
+                    "A",
+                    "Cc close arm5",
+                    "Ap prompt",
+                    "Ac",
+                    to_closing,
+                    to_closing,
+                    "A",
+                    "A",
+                    "Cw endheld close arm5",
+                    "I stop",
+                ],
+            ),
+            (
+                asking(false, true),
+                [
+                    "Ac",
+                    "Cc close arm5",
+                    "Ap prompt",
+                    to_closing,
+                    to_closing,
+                    to_closing,
+                    "Ac",
+                    "Ac",
+                    "Cw endheld close arm5",
+                    "I stop",
+                ],
+            ),
+            (
+                asking(true, false),
+                [
+                    "Ap prompt",
+                    "Ccp close arm5 prompt",
+                    "Ap prompt",
+                    "Apc",
+                    to_closing,
+                    "Ap",
+                    "Ap prompt",
+                    "Ap prompt",
+                    "Cw endheld close arm5",
+                    "I stop",
+                ],
+            ),
+            (
+                asking(true, true),
+                [
+                    "Apc",
+                    "Ccp close arm5 prompt",
+                    "Ap prompt",
+                    to_closing,
+                    to_closing,
+                    "Apc",
+                    "Apc",
+                    "Apc",
+                    "Cw endheld close arm5",
+                    "I stop",
+                ],
+            ),
+            (
+                closing(Mode::Waiting),
+                [
+                    "Cp prompt",
+                    "Cc arm3",
+                    "Cw ask",
+                    "Cw ask",
+                    "Cw ask",
+                    "Cp prompt",
+                    "E finish",
+                    "Cw",
+                    "E endall finish!",
+                    "I stop",
+                ],
+            ),
+            (
+                closing(Mode::Prompted),
+                [
+                    "Cp prompt",
+                    "Ccp arm3 prompt",
+                    "Cp ask",
+                    "Cp ask",
+                    "Cp ask",
+                    "Cp",
+                    "E finish",
+                    "Cp prompt",
+                    "E endall finish!",
+                    "I stop",
+                ],
+            ),
+            (
+                closing(Mode::Critical { shown: false }),
+                [
+                    "Cc",
+                    "Cc",
+                    "Cc ask",
+                    "Cc ask",
+                    "Cc ask",
+                    "E endall finish!",
+                    "E finish",
+                    "Cc",
+                    "E endall finish!",
+                    "Cc",
+                ],
+            ),
+            (
+                closing(Mode::Critical { shown: true }),
+                [
+                    "Ccp",
+                    "Ccp",
+                    "Ccp ask",
+                    "Ccp ask",
+                    "Ccp ask",
+                    "E endall finish!",
+                    "E finish",
+                    "Ccp prompt",
+                    "E endall finish!",
+                    "Ccp",
+                ],
+            ),
+            (Stage::Ending, ["E"; 10]),
+        ];
+        for (stage, row) in table {
+            for (event, want) in EVENTS.into_iter().zip(row) {
+                let (s, fx) = step(stage, event, now);
+                assert_eq!(shown(s, &fx), want, "{stage:?} on {event:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_closing_keeps_its_start_and_a_critical_battery_forces_at_its_deadline() {
+        let since = Instant::now();
+        let waiting = Stage::Closing {
+            since,
+            mode: Mode::Waiting,
+        };
+        let (s, _) = step(waiting, Event::Deadline, since + PROMPT_AFTER);
+        assert_eq!(
+            s,
+            Stage::Closing {
+                since,
+                mode: Mode::Prompted
+            }
+        );
+        let late = since + PROMPT_AFTER * 3;
+        let (s, fx) = step(s, Event::Start { critical: true }, late);
+        assert_eq!(
+            (s, fx),
+            (
+                Stage::Closing {
+                    since,
+                    mode: Mode::Critical { shown: true }
+                },
+                vec![Effect::Arm(Duration::ZERO), Effect::Prompt]
+            ),
+            "past the deadline it forces on the next turn, not this one, its box kept up"
+        );
+    }
+
+    #[test]
+    fn a_held_asking_settles_only_on_two_clear_reports_in_a_row() {
+        let now = Instant::now();
+        let mut s = Stage::Idle;
+        for (event, want) in [
+            (Event::Start { critical: false }, "A"),
+            (Event::Report { held: false }, "Ac"),
+            (Event::Report { held: true }, "Ap"),
+            (Event::Report { held: false }, "Apc"),
+            (Event::Report { held: true }, "Ap"),
+            (Event::Report { held: false }, "Apc"),
+            (Event::Report { held: false }, "Cw"),
+        ] {
+            s = step(s, event, now).0;
+            assert_eq!(short(s), want, "after {event:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_box_that_is_up_waits() {
+        let now = Instant::now();
+        for (s, want) in [
+            (Stage::Idle, false),
+            (
+                Stage::Asking {
+                    prompted: false,
+                    clear: true,
+                },
+                false,
+            ),
+            (
+                Stage::Asking {
+                    prompted: true,
+                    clear: true,
+                },
+                true,
+            ),
+            (
+                Stage::Closing {
+                    since: now,
+                    mode: Mode::Waiting,
+                },
+                false,
+            ),
+            (
+                Stage::Closing {
+                    since: now,
+                    mode: Mode::Prompted,
+                },
+                true,
+            ),
+            (
+                Stage::Closing {
+                    since: now,
+                    mode: Mode::Critical { shown: false },
+                },
+                false,
+            ),
+            (
+                Stage::Closing {
+                    since: now,
+                    mode: Mode::Critical { shown: true },
+                },
+                true,
+            ),
+            (Stage::Ending, false),
+        ] {
+            assert_eq!(s.prompted(), want, "{s:?}");
+        }
+    }
+}
