@@ -1404,6 +1404,56 @@ fn a_configure_asking_the_size_the_window_left_keeps_its_new_size() {
     assert_eq!(dragged.size, (1912, 1000), "so does a resize drag's");
 }
 
+/// The Sound sheet cut short at 100% grows for 150% while the taller caption shrinks its
+/// bounds: the compositor's configure asks the width it left, held inside the new bounds, and
+/// the sheet keeps its grown width.
+#[test]
+fn a_configure_asking_the_size_the_window_left_inside_new_bounds_keeps_its_new_size() {
+    let grown = Fit {
+        size: (584, 478),
+        picked: (584, 723),
+        bounds: Some((954, 478)),
+        asked: (None, None),
+        own: true,
+        left: Some((378, 478)),
+        given: None,
+        held: (true, true),
+        stated: false,
+        text: 150,
+    };
+    let fit = grown.configured((Some(378), Some(464)), Some((954, 464)), false, false);
+    assert_eq!(fit.size, (584, 464));
+}
+
+#[test]
+fn a_maximize_same_bounds_or_a_later_configure_asking_the_size_the_window_left_takes_it() {
+    let grown = Fit {
+        size: (584, 478),
+        picked: (584, 723),
+        bounds: Some((954, 478)),
+        asked: (None, None),
+        own: true,
+        left: Some((378, 478)),
+        given: None,
+        held: (true, true),
+        stated: false,
+        text: 150,
+    };
+    let maxed = grown.configured((Some(378), Some(464)), Some((954, 464)), false, true);
+    assert_eq!(maxed.size, (378, 464), "a maximize");
+    let bounded = Fit {
+        size: (584, 464),
+        bounds: Some((954, 464)),
+        ..grown
+    };
+    let kept = bounded.configured((Some(378), Some(464)), Some((954, 464)), false, false);
+    assert_eq!(kept.size, (378, 464), "a configure under the same bounds");
+    let later = grown.configured((None, None), Some((954, 478)), false, false);
+    assert_eq!(later.size, (584, 478));
+    let later = later.configured((Some(378), Some(478)), Some((954, 478)), false, false);
+    assert_eq!(later.size, (378, 478), "a configure after the first");
+}
+
 // Settings' bounds at output scale 2 on a 1920x1080 screen. It picks 552x532 and the
 // compositor asks the 568 px width its remembered frame gives.
 const CLASSIC: (i32, i32) = (952, 486);
