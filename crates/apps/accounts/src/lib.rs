@@ -1007,7 +1007,7 @@ impl AccountsApp {
         let Some(d) = self.add.as_mut() else {
             return Reply::none();
         };
-        follow_add(d, ctx);
+        formscroll::follow(&mut d.fit, &mut d.form, ctx);
         if let Some(r) = formscroll::bar_input(&mut d.fit, &mut d.form, &ev) {
             return r;
         }
@@ -1143,15 +1143,6 @@ impl AccountsApp {
             RD_PASSWORD => self.rd_password.as_ref()?.form.focused_edit(),
             _ => None,
         }
-    }
-}
-
-/// Lays Add Account out for its client when that or the text size changed since the last fit.
-fn follow_add(d: &mut adduser::AddUser, ctx: &Ctx) {
-    let now = (ctx.size, ctx.text_size);
-    if d.fitted != Some(now) {
-        formscroll::refit(&mut d.fit, &mut d.form, ctx);
-        d.fitted = Some(now);
     }
 }
 
@@ -1293,7 +1284,7 @@ impl App for AccountsApp {
             ADD => {
                 c.fill_rect(c.bounds(), cs.button_face);
                 if let Some(d) = &mut self.add {
-                    follow_add(d, ctx);
+                    formscroll::follow(&mut d.fit, &mut d.form, ctx);
                     form::draw(c, &ctx.text, &paint, &d.form, true, px);
                     d.fit.draw(c, &paint, &d.form);
                 }

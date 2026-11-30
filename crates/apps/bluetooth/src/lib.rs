@@ -37,9 +37,10 @@ use std::rc::Rc;
 use std::sync::mpsc::Receiver;
 
 use repriseapp::asks::{Answer, Asks};
+use repriseapp::formscroll;
 use repriseapp::keys::{dialog_key, form_clipboard, form_input, sheet_input};
 use repriseapp::oneshot::{self, ErrorBox, MsgBox};
-use repriseapp::{App, BTN_LEFT, Child, Ctx, DropForm, Event, PointerInput, Reply, WinId};
+use repriseapp::{App, BTN_LEFT, Child, Ctx, DropForm, Event, PointerInput, Reader, Reply, WinId};
 use reprisebus::airplane::Mode;
 use reprisekit::access::Tree;
 use reprisekit::controls::msgbox::Fields;
@@ -752,7 +753,7 @@ impl BtApp {
         let lit = self.wizard.as_mut().is_some_and(|w| {
             let searching = w.step == addwiz::Step::Search;
             let changed = match &ev {
-                Event::Pointer(PointerInput::Motion { x, y }) if searching => {
+                Event::Pointer(PointerInput::Motion { x, y }) if searching && w.on_list(*x, *y) => {
                     let r = w.list_rect();
                     w.list.hover(r, *x, *y, &ctx.theme.controls())
                 }
@@ -769,7 +770,26 @@ impl BtApp {
         reply
     }
 
+    /// The wizard's page takes `ev`; in a client cut short its body scrolls
+    /// ([`formscroll`]).
     fn wizard_event_inner(&mut self, ev: Event, ctx: &Ctx) -> Reply {
+        let Some(page) = self.wizard.as_mut().map(|w| &mut w.page) else {
+            return Reply::none();
+        };
+        formscroll::follow(&mut page.fit, &mut page.form, ctx);
+        if let Some(r) = formscroll::bar_input(&mut page.fit, &mut page.form, &ev) {
+            return r;
+        }
+        let before = formscroll::focus(&page.form);
+        let reply = self.wizard_input(ev.clone(), ctx);
+        let Some(page) = self.wizard.as_mut().map(|w| &mut w.page) else {
+            return reply;
+        };
+        formscroll::follow(&mut page.fit, &mut page.form, ctx);
+        formscroll::after_input(&mut page.fit, &mut page.form, &ev, before, reply)
+    }
+
+    fn wizard_input(&mut self, ev: Event, ctx: &Ctx) -> Reply {
         let (text, forms) = self.text_forms();
         let Some(w) = self.wizard.as_mut() else {
             return Reply::none();
@@ -792,7 +812,7 @@ impl BtApp {
                 button: BTN_LEFT,
                 time,
                 ..
-            }) if searching && list.contains(x, y) => {
+            }) if searching && w.on_list(x, y) => {
                 let at = ctx.theme.metrics.click(x, y, time);
                 w.list_press(at, &text, &forms, &ctx.theme.controls())
             }
@@ -801,8 +821,10 @@ impl BtApp {
             {
                 return Reply::redraw();
             }
-            Event::Pointer(PointerInput::Scroll { rows, .. }) => {
-                return if searching && w.list.scroll(rows, list, ctx.theme.text) {
+            Event::Pointer(PointerInput::Scroll { x, y, rows })
+                if searching && (w.on_list(x, y) || !w.page.fit.scrolls(&w.page.form)) =>
+            {
+                return if w.list.scroll(rows, list, ctx.theme.text) {
                     Reply::redraw()
                 } else {
                     Reply::none()
@@ -816,7 +838,7 @@ impl BtApp {
                 }
                 match form_input(&mut w.page.form, &ev, ctx) {
                     Some(e) => w.event(e, &text, &forms),
-                    None => return Reply::none(),
+                    None => addwiz::Outcome::None,
                 }
             }
         };
@@ -1218,7 +1240,8 @@ impl App for BtApp {
         let px = forms.fonts.size_px;
         match win {
             WIZARD => {
-                if let Some(w) = &self.wizard {
+                if let Some(w) = &mut self.wizard {
+                    formscroll::follow(&mut w.page.fit, &mut w.page.form, ctx);
                     w.draw(c, ctx, &self.icons);
                 }
             }
@@ -1311,6 +1334,15 @@ impl repriseapp::Extended for BtApp {
                 }
             }
             _ => self.devices.access(tree, ctx),
+        }
+    }
+
+    fn reader(&mut self, win: WinId, act: Reader, ctx: &Ctx) -> bool {
+        match (win, self.wizard.as_mut()) {
+            (WIZARD, Some(w)) => {
+                formscroll::reader(Some(&mut w.page.fit), &mut w.page.form, act, ctx)
+            }
+            _ => repriseapp::reader_forms(self, win, act, ctx),
         }
     }
 
@@ -2028,6 +2060,7 @@ mod tests {
         use reprisekit::controls::tilelist;
         let mut a = app();
         let mut ctx = test_ctx();
+        ctx.size = wizard::CLIENT;
         ctx.theme = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Blue);
         a.snapshot_in(snap(true), 0);
         a.open_wizard();
@@ -2246,7 +2279,7 @@ mod tests {
         assert_eq!(a.devices.list.selected, Some(last.entry));
     }
 
-    fn test_ctx() -> Ctx {
+    pub(crate) fn test_ctx() -> Ctx {
         Ctx {
             theme: Theme::default(),
             text: TextRenderer::load(&FontConfig::default()).into(),

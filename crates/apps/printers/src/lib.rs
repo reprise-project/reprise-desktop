@@ -32,6 +32,7 @@ use std::sync::mpsc::Receiver;
 
 use repriseapp::asks::{Answer, Asks};
 use repriseapp::filedlg::{Driven, Host};
+use repriseapp::formscroll;
 use repriseapp::keys::{form_clipboard, form_input, sheet_input};
 use repriseapp::oneshot::{self, ErrorBox, MsgBox};
 use repriseapp::{
@@ -837,7 +838,28 @@ impl PrintersApp {
         }
     }
 
+    /// The wizard's page takes `ev`; in a client cut short its body scrolls
+    /// ([`formscroll`]).
     fn wizard_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
+        let Some(w) = self.wizard.as_mut() else {
+            return Reply::none();
+        };
+        follow_wizard(w, ctx);
+        let page = &mut w.page;
+        if let Some(r) = formscroll::bar_input(&mut page.fit, &mut page.form, &ev) {
+            return r;
+        }
+        let before = formscroll::focus(&page.form);
+        let reply = self.wizard_input(&ev, ctx);
+        let Some(w) = self.wizard.as_mut() else {
+            return reply;
+        };
+        follow_wizard(w, ctx);
+        let page = &mut w.page;
+        formscroll::after_input(&mut page.fit, &mut page.form, &ev, before, reply)
+    }
+
+    fn wizard_input(&mut self, ev: &Event, ctx: &mut Ctx) -> Reply {
         let s = &self.snapshot;
         let Some(w) = self.wizard.as_mut() else {
             return Reply::none();
@@ -849,12 +871,12 @@ impl PrintersApp {
                 return Reply::redraw();
             }
             Event::Pasted(t) => {
-                let e = w.page.form.paste(t);
+                let e = w.page.form.paste(t.clone());
                 w.event(e, s)
             }
-            ev => match form_input(&mut w.page.form, &ev, ctx) {
+            ev => match form_input(&mut w.page.form, ev, ctx) {
                 Some(e) => w.event(e, s),
-                None => return Reply::none(),
+                None => addwiz::Outcome::None,
             },
         };
         match out {
@@ -952,6 +974,14 @@ impl PrintersApp {
             WIZARD => self.wizard.as_ref()?.page.form.focused_edit(),
             _ => self.props.get(win)?.sheet.open().focused_edit(),
         }
+    }
+}
+
+/// Lays the wizard's page out for its window ([`formscroll::follow`]); a page fitted afresh
+/// shows its error.
+fn follow_wizard(w: &mut addwiz::AddWizard, ctx: &Ctx) {
+    if formscroll::follow(&mut w.page.fit, &mut w.page.form, ctx) {
+        w.show_error();
     }
 }
 
@@ -1079,7 +1109,8 @@ impl App for PrintersApp {
                 propsheet::draw(c, &ctx.text, &paint, &p.sheet, true, px);
             }
             WIZARD => {
-                if let Some(w) = &self.wizard {
+                if let Some(w) = &mut self.wizard {
+                    follow_wizard(w, ctx);
                     w.draw(c, &paint, &ctx.text, px);
                 }
             }
@@ -1200,6 +1231,9 @@ impl repriseapp::Extended for PrintersApp {
             (repriseapp::MAIN, repriseapp::Reader::Reveal { row, .. }) => {
                 self.folder.reveal(row, ctx)
             }
+            (WIZARD, act) if let Some(w) = self.wizard.as_mut() => {
+                formscroll::reader(Some(&mut w.page.fit), &mut w.page.form, act, ctx)
+            }
             _ => repriseapp::reader_forms(self, win, act, ctx),
         }
     }
@@ -1283,6 +1317,49 @@ mod tests {
         };
         assert_eq!(size(WIZARD), (768, 556));
         assert_eq!(size(props), (587, 680));
+    }
+
+    #[test]
+    fn a_wizard_cut_short_keeps_its_buttons_in_it_and_tabs_through_its_scrolled_body() {
+        let mut app = PrintersApp::default();
+        app.open_wizard();
+        let mut ctx = Ctx {
+            text_size: 150,
+            ..test_ctx((768, 464))
+        };
+        app.event(WIZARD, Event::Blink, &mut ctx);
+        let u = ctx.forms().text;
+        let page = &app.wizard.as_ref().unwrap().page;
+        assert!(page.fit.scrolls(&page.form));
+        for id in [wizard::BACK, wizard::NEXT, wizard::CANCEL] {
+            let r = u.rect(page.form.item(id).unwrap().rect);
+            assert!(r.bottom() <= 464, "{id} {r:?} inside the client");
+        }
+        let tab = Event::Key(repriseapp::KeyInput {
+            sym: reprisekit::textedit::keysym::TAB,
+            utf8: None,
+            mods: repriseapp::Mods::default(),
+            edit: None,
+        });
+        let mut scrolled = false;
+        for _ in 0..8 {
+            app.event(WIZARD, tab.clone(), &mut ctx);
+            let page = &app.wizard.as_ref().unwrap().page;
+            scrolled |= page.fit.offset().1 > 0;
+            let clip = page.fit.clip(&page.form);
+            let i = page.form.focus().unwrap();
+            let it = &page.form.items[i];
+            if ![wizard::BACK, wizard::NEXT, wizard::CANCEL].contains(&it.id) {
+                let r = page.form.focus_part_px().unwrap();
+                assert_eq!(clip.intersect(&r), r, "{} shows in the view", it.id);
+            }
+        }
+        assert!(scrolled, "a control below the fold scrolled the body");
+        let mut c = Canvas::new(768, 464);
+        app.draw(WIZARD, &mut c, &ctx);
+        let page = &mut app.wizard.as_mut().unwrap().page;
+        let again = formscroll::follow(&mut page.fit, &mut page.form, &ctx);
+        assert!(!again, "a draw leaves the fit as it was");
     }
 
     #[test]

@@ -111,9 +111,23 @@ impl AddWizard {
         w
     }
 
-    /// The found-devices list on the page as last drawn: it grows with the page.
+    /// The found-devices list on the page as last drawn: it grows with the page and moves with
+    /// the body's scroll.
     pub fn list_rect(&self) -> Rect {
-        self.page.form.units().rect(LIST)
+        let (dx, dy) = self.page.fit.offset();
+        let r = Rect::new(LIST.x - dx, LIST.y - dy, LIST.width, LIST.height);
+        self.page.form.units().rect(r)
+    }
+
+    /// Where the list shows: the body's view while the body scrolls.
+    fn list_clip(&self) -> Option<Rect> {
+        let (fit, form) = (&self.page.fit, &self.page.form);
+        fit.scrolls(form).then(|| fit.clip(form))
+    }
+
+    /// Whether (`x`, `y`) is on the part of the list that shows.
+    pub fn on_list(&self, x: i32, y: i32) -> bool {
+        self.list_rect().contains(x, y) && self.list_clip().is_none_or(|r| r.contains(x, y))
     }
 
     pub fn target_path(&self) -> Option<&str> {
@@ -524,6 +538,7 @@ impl AddWizard {
         {
             if self.list.jump(c, rect, cm) {
                 self.sync_search();
+                self.reveal_selected(cm);
             }
             return true;
         }
@@ -531,14 +546,26 @@ impl AddWizard {
             return false;
         }
         self.sync_search();
+        self.reveal_selected(cm);
         true
+    }
+
+    /// Scrolls the body as little as it takes for the list's selected row to show.
+    fn reveal_selected(&mut self, cm: &ControlMetrics) -> bool {
+        let Some(row) = self.list.selected_row() else {
+            return false;
+        };
+        let lay = tilelist::layout(&self.list, self.list_rect(), cm);
+        let slot = (lay.slots.iter()).find(|s| self.list.entries[s.entry] == Entry::Row(row));
+        slot.is_some_and(|s| self.page.fit.show(&mut self.page.form, s.rect))
     }
 
     pub fn access(&self, tree: &mut Tree, ctx: &Ctx) {
         let px = self.page.form.units().px(ctx.base_px());
-        let mut focus = self.page.access(tree, ROOT, &ctx.text, px);
+        let (mut focus, view) = self.page.access_view(tree, ROOT, &ctx.text, px);
         if self.step == Step::Search {
             let lay = tilelist::layout(&self.list, self.list_rect(), &ctx.theme.controls());
+            let from = tree.pushed();
             focus = Some(tilelist::access(
                 &self.list,
                 &lay,
@@ -549,9 +576,12 @@ impl AddWizard {
                     )
                 },
                 tree,
-                ROOT,
+                view.unwrap_or(ROOT),
                 "found",
             ));
+            if let Some(clip) = self.list_clip() {
+                tree.clip(from, clip);
+            }
         }
         if let Some(f) = focus {
             tree.set_focus(f);
@@ -582,27 +612,30 @@ impl AddWizard {
             back,
             ..ctx.theme.paint()
         };
-        tilelist::draw(
-            c,
-            &ctx.text,
-            &paint,
-            &self.list,
-            &lay,
-            px,
-            |c, r, i, sel| {
-                let d = &self.found[i];
-                let icon = icons.tile(d.kind, lay.text);
-                let tile = Tile {
-                    icon: Some(&icon),
-                    title: &d.alias,
-                    tag: "",
-                    detail: "",
-                    caption: &d.kind.name(),
-                    greyed: false,
-                };
-                tilelist::draw_tile(c, &ctx.text, &paint, r, &tile, sel, px, lay.text);
-            },
-        );
+        let clip = self.list_clip().unwrap_or(c.bounds());
+        c.with_clip(clip, |c| {
+            tilelist::draw(
+                c,
+                &ctx.text,
+                &paint,
+                &self.list,
+                &lay,
+                px,
+                |c, r, i, sel| {
+                    let d = &self.found[i];
+                    let icon = icons.tile(d.kind, lay.text);
+                    let tile = Tile {
+                        icon: Some(&icon),
+                        title: &d.alias,
+                        tag: "",
+                        detail: "",
+                        caption: &d.kind.name(),
+                        greyed: false,
+                    };
+                    tilelist::draw_tile(c, &ctx.text, &paint, r, &tile, sel, px, lay.text);
+                },
+            );
+        });
     }
 }
 
@@ -610,6 +643,7 @@ impl AddWizard {
 mod tests {
     use super::*;
     use crate::bz::{Adapter, Answer, Kind};
+    use reprisekit::access::accesskit::Role;
     use reprisekit::theme::{FontConfig, Metrics, Theme};
 
     struct T {
@@ -664,6 +698,118 @@ mod tests {
         );
         w.refresh(&snap(true, true), &t.text, &t.forms);
         w
+    }
+
+    /// The Search page listing `n` devices, fitted at 150% text to a client 464 px tall.
+    fn cut_short_search(t: &T, n: usize) -> (AddWizard, Theme) {
+        let mut w = at_search(t);
+        let mut s = snap(true, true);
+        s.devices = (0..n)
+            .map(|i| dev(&format!("/a/d{i}"), Some(&format!("Dev {i}")), false, true))
+            .collect();
+        w.refresh(&s, &t.text, &t.forms);
+        let forms = t.forms.with_form_text(150);
+        w.page.form.drawn_with(&Paint {
+            s: 1,
+            ..forms.paint()
+        });
+        let client = (forms.text.len(wizard::CLIENT.0), 464);
+        let px = forms.fonts.size_px;
+        w.page.fit.fit(&mut w.page.form, client, &t.text, px);
+        assert!(w.page.fit.scrolls(&w.page.form));
+        (w, forms)
+    }
+
+    #[test]
+    fn a_search_page_cut_short_moves_its_list_with_the_body_and_clips_it() {
+        let t = t();
+        let (mut w, forms) = cut_short_search(&t, 4);
+        let u = forms.text;
+        let top = w.list_rect();
+        assert!(w.page.fit.wheel(&mut w.page.form, 1000));
+        let dy = w.page.fit.offset().1;
+        let r = w.list_rect();
+        assert_eq!(
+            r.y,
+            u.rect(Rect {
+                y: LIST.y - dy,
+                ..LIST
+            })
+            .y
+        );
+        assert_eq!(r.height, top.height, "the list keeps its height");
+        let clip = w.page.fit.clip(&w.page.form);
+        assert!(r.y < clip.y, "{r:?} starts under the header {clip:?}");
+        assert!(
+            !w.on_list(r.x + 4, r.y + 1),
+            "the hidden top takes no press"
+        );
+        assert!(w.on_list(r.x + 4, clip.y + 1));
+    }
+
+    #[test]
+    fn home_on_a_list_scrolled_under_the_header_scrolls_the_body_to_its_first_row() {
+        let t = t();
+        let (mut w, forms) = cut_short_search(&t, 12);
+        let cm = forms.controls();
+        assert!(
+            w.list_key(&form::Key::Down, &cm),
+            "the first key selects a row"
+        );
+        assert!(w.list_key(&form::Key::End, &cm));
+        assert!(w.page.fit.wheel(&mut w.page.form, 1000));
+        let end = w.page.fit.offset().1;
+        assert!(w.list_key(&form::Key::Home, &cm));
+        assert_eq!(w.list.selected_row(), Some(0));
+        let lay = tilelist::layout(&w.list, w.list_rect(), &cm);
+        let slot = (lay.slots.iter())
+            .find(|s| w.list.entries[s.entry] == Entry::Row(0))
+            .expect("the list shows its first row");
+        let clip = w.page.fit.clip(&w.page.form);
+        assert!(w.page.fit.offset().1 < end, "the body scrolled back up");
+        let shown = clip.intersect(&slot.rect);
+        assert_eq!(shown, slot.rect, "{slot:?} shows in {clip:?}");
+    }
+
+    #[test]
+    fn the_list_cut_short_is_read_inside_the_bodys_view() {
+        let t = t();
+        let (w, forms) = cut_short_search(&t, 12);
+        let ctx = Ctx {
+            text_size: 150,
+            size: w.page.fit.client(),
+            ..crate::tests::test_ctx()
+        };
+        let mut tree = Tree::window("wizard", ctx.size);
+        w.access(&mut tree, &ctx);
+        let view = (tree.nodes())
+            .find(|(_, n)| n.role() == Role::ScrollView)
+            .map(|(id, n)| (id, n.bounds().unwrap()))
+            .expect("the body's scroll view");
+        let list = (tree.nodes())
+            .find(|(_, n)| n.role() == Role::ListBox)
+            .map(|(id, _)| id)
+            .expect("the device list");
+        let under = tree.get(view.0).unwrap().children().contains(&list);
+        assert!(under, "the list hangs under the view");
+        let next = forms
+            .text
+            .rect(w.page.form.item(wizard::NEXT).unwrap().rect);
+        let rows = tree
+            .nodes()
+            .filter(|(_, n)| n.role() == Role::ListBoxOption);
+        let mut cut = 0;
+        for (_, n) in rows {
+            let b = n.bounds().unwrap();
+            let inside = b.y0 >= view.1.y0 && b.y1 <= view.1.y1;
+            let outside = b.y1 <= view.1.y0 || b.y0 >= view.1.y1;
+            assert!(inside || outside, "{b:?} is cut to {:?}", view.1);
+            if inside {
+                assert!(b.y1 <= next.y as f64, "{b:?} stays above Next {next:?}");
+            }
+            cut += usize::from(inside);
+        }
+        assert!(cut > 0, "rows show in the view");
     }
 
     fn pick_first(w: &mut AddWizard, t: &T) {

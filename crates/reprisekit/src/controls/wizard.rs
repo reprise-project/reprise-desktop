@@ -10,11 +10,15 @@
 //! on the page's [`Form`], so Tab order and access keys work as in any dialog.
 //!
 //! Everything is laid out for 100% text and grows with [`Paint::text`]: the
-//! window is `CLIENT` grown ([`crate::theme::TextUnits::size`]).
+//! window is `CLIENT` grown ([`crate::theme::TextUnits::size`]). In a client
+//! cut shorter than that, the host fits [`Wizard::fit`]: the rule, band and
+//! buttons keep to the client's bottom, the header or the exterior title stays
+//! at the top, and the body scrolls between them.
 
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::{BUTTON_H, BUTTON_W};
 use crate::controls::form::{self, Control, Form, Item};
+use crate::controls::formscroll::FormScroll;
 use crate::look::Paint;
 use crate::look::widgets::{dialog_banded, draw_dialog_band};
 use crate::raster::{Canvas, Rect};
@@ -63,6 +67,7 @@ pub struct Wizard {
     pub style: Style,
     pub form: Form,
     pub last: bool,
+    pub fit: FormScroll,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,7 +111,18 @@ impl Wizard {
         if form.focus().is_none() || !first {
             form.focus_id(NEXT);
         }
-        Wizard { style, form, last }
+        let top = match style {
+            Style::Exterior { .. } => EXTERIOR_BODY.y,
+            Style::Interior { .. } => HEADER_H + 2,
+        };
+        let fit =
+            FormScroll::new(&[BACK, NEXT, CANCEL], |_, _| CLIENT).inset(top, BUTTON_Y - RULE_Y);
+        Wizard {
+            style,
+            form,
+            last,
+            fit,
+        }
     }
 
     fn enabled(&self, id: &str) -> bool {
@@ -124,6 +140,12 @@ impl Wizard {
     }
     pub fn set_cancel_enabled(&mut self, on: bool) {
         self.form.set_enabled(CANCEL, on);
+    }
+
+    /// The rule's row at 100%: over the buttons, wherever [`Wizard::fit`] put them.
+    fn rule_y(&self) -> i32 {
+        let back = self.form.item(BACK).map_or(BUTTON_Y, |it| it.rect.y);
+        back - (BUTTON_Y - RULE_Y)
     }
 
     /// The form's event as the wizard's: Enter stands for a live Next, Escape for
@@ -162,7 +184,7 @@ pub fn draw<'a>(
     let Paint { cs, s, text: u, .. } = *p;
     let len = |v: i32| u.len(v) * s;
     let cw = len(CLIENT.0);
-    let rule_y = len(RULE_Y);
+    let rule_y = len(w.rule_y());
     c.fill_rect(c.bounds(), cs.button_face);
     let banded = draw_dialog_band(c, p, Rect::new(0, 0, cw, len(CLIENT.1)), rule_y);
     match &w.style {
@@ -205,6 +227,7 @@ pub fn draw<'a>(
         c.etched_hline_t(0, cw, rule_y, cs, s);
     }
     form::draw(c, text, &banded, &w.form, cues, px);
+    w.fit.draw(c, &banded, &w.form);
     banded
 }
 
@@ -232,6 +255,18 @@ impl Wizard {
         text: &TextRenderer,
         px: u32,
     ) -> Option<NodeId> {
+        self.access_view(tree, parent, text, px).0
+    }
+
+    /// [`Wizard::access`], also returning the body's scroll view node while it scrolls
+    /// ([`FormScroll::access_view`]).
+    pub fn access_view(
+        &self,
+        tree: &mut Tree,
+        parent: NodeId,
+        text: &TextRenderer,
+        px: u32,
+    ) -> (Option<NodeId>, Option<NodeId>) {
         let (cw, _) = CLIENT;
         let u = self.form.units();
         match &self.style {
@@ -240,7 +275,7 @@ impl Wizard {
                     EXT_TITLE_AT.0,
                     EXT_TITLE_AT.1,
                     cw - EXT_TITLE_AT.0 - 8,
-                    RULE_Y,
+                    self.rule_y() - EXT_TITLE_AT.1,
                 ));
                 let mut n = access::label(r, title, true);
                 n.set_role(Role::Heading);
@@ -260,7 +295,7 @@ impl Wizard {
                 );
             }
         }
-        self.form.access(tree, parent, text, px)
+        self.fit.access_view(&self.form, tree, parent, text, px)
     }
 }
 
@@ -268,6 +303,7 @@ impl Wizard {
 mod tests {
     use super::*;
     use crate::look::classic_paint;
+    use crate::pins::fnv;
     use crate::text::TextRenderer;
     use crate::theme::{FontConfig, Theme};
 
@@ -386,6 +422,140 @@ mod tests {
             cs.window.argb(),
             "the body is window white"
         );
+    }
+
+    const CHECKS: [&str; 8] = ["c0", "c1", "c2", "c3", "c4", "c5", "c6", "c7"];
+
+    /// An interior page with check boxes down its body, fitted under `theme` at 150% text to
+    /// `client` px.
+    fn fitted(theme: &Theme, client: (i32, i32)) -> Wizard {
+        fitted_as(theme, client, false)
+    }
+
+    /// [`fitted`], or an `exterior` page.
+    fn fitted_as(theme: &Theme, client: (i32, i32), exterior: bool) -> Wizard {
+        let t = theme.with_form_text(150);
+        let body = if exterior {
+            EXTERIOR_BODY
+        } else {
+            INTERIOR_BODY
+        };
+        let items = (CHECKS.iter().zip(0..))
+            .map(|(id, i)| Item::check(id, body.x, body.y + 28 * i, id))
+            .collect();
+        let style = match exterior {
+            true => Style::Exterior {
+                title: "Welcome".into(),
+            },
+            false => Style::Interior {
+                title: "Title".into(),
+                subtitle: "Subtitle".into(),
+                icon: None,
+            },
+        };
+        let mut w = Wizard::new(style, items, false, false);
+        w.form.drawn_with(&Paint { s: 1, ..t.paint() });
+        let text = TextRenderer::load(&t.fonts);
+        w.fit.fit(&mut w.form, client, &text, t.fonts.size_px);
+        w
+    }
+
+    /// 464 px tall at 150% text, as on a 540 px screen.
+    fn short_client() -> (i32, i32) {
+        let t = Theme::default().with_form_text(150);
+        (t.text.len(CLIENT.0), 464)
+    }
+
+    #[test]
+    fn a_client_cut_short_keeps_the_buttons_in_it_and_scrolls_the_body() {
+        let unfitted = interior();
+        assert!(
+            !unfitted.fit.scrolls(&unfitted.form),
+            "a page never fitted keeps its design"
+        );
+        let theme = Theme::default();
+        let u = theme.with_form_text(150).text;
+        let full = fitted(&theme, u.size(CLIENT));
+        assert!(
+            !full.fit.scrolls(&full.form),
+            "the grown client holds the page"
+        );
+        assert_eq!(full.rule_y(), RULE_Y);
+        assert_eq!(full.form.item(NEXT).unwrap().rect.y, BUTTON_Y);
+
+        let (cw, ch) = short_client();
+        let mut w = fitted(&theme, (cw, ch));
+        assert!(w.fit.scrolls(&w.form));
+        let up = CLIENT.1 - u.within(ch);
+        for id in [BACK, NEXT, CANCEL] {
+            let r = w.form.item(id).unwrap().rect;
+            assert_eq!(r.y, BUTTON_Y - up, "{id} keeps to the client's bottom");
+            assert!(u.rect(r).bottom() <= ch, "{id} {r:?} inside {ch}");
+        }
+        assert_eq!(w.rule_y(), RULE_Y - up);
+        let bar = w.fit.bar(&w.form).expect("a bar down the body");
+        assert_eq!(
+            (bar.y, bar.bottom()),
+            (u.len(HEADER_H + 2), u.len(w.rule_y())),
+            "the bar runs from under the header to the rule"
+        );
+
+        assert!(w.fit.wheel(&mut w.form, 1000));
+        let last = w.form.item(CHECKS[7]).unwrap().rect;
+        assert_eq!(
+            last.bottom(),
+            w.rule_y(),
+            "the body scrolls to its last control"
+        );
+        assert_eq!(
+            w.form.item(NEXT).unwrap().rect.y,
+            BUTTON_Y - up,
+            "the buttons stay"
+        );
+        w.form.focus_id(CHECKS[0]);
+        assert!(w.fit.reveal_focus(&mut w.form));
+        assert_eq!(
+            w.form.item(CHECKS[0]).unwrap().rect.y,
+            HEADER_H + 2,
+            "a control the keyboard moves to shows under the header"
+        );
+    }
+
+    #[test]
+    fn a_page_cut_short_pins_at_scale_1_and_2() {
+        use crate::interface::Interface;
+        crate::pins::fonts();
+        let client = short_client();
+        let mut got = Vec::new();
+        let pages = [Interface::Classic, Interface::Blue, Interface::Glass]
+            .into_iter()
+            .flat_map(|i| [(i, false), (i, true)]);
+        for (i, exterior) in pages {
+            let theme = crate::interfaces::theme_for(i);
+            let mut w = fitted_as(&theme, client, exterior);
+            let page = if exterior { " exterior" } else { "" };
+            for state in ["top", "end"] {
+                if state == "end" {
+                    w.fit.wheel(&mut w.form, 1000);
+                }
+                for s in [1, 2] {
+                    let t = theme.with_form_text(150).scaled(s);
+                    let text = TextRenderer::load(&t.fonts);
+                    let mut c = Canvas::new((client.0 * s) as u32, (client.1 * s) as u32);
+                    draw(&mut c, &text, &t.paint(), &w, true, t.fonts.size_px);
+                    let next = t.text.rect(w.form.item(NEXT).unwrap().rect).scaled(s);
+                    let back = c.get(next.x - 2 * s, next.bottom() - s);
+                    let foot = (next.bottom() - next.height / 4..next.bottom())
+                        .flat_map(|y| (next.x..next.right()).map(move |x| (x, y)));
+                    assert!(
+                        foot.into_iter().any(|(x, y)| c.get(x, y) != back),
+                        "{i:?}{page} {state} x{s}: Next's foot draws inside the client"
+                    );
+                    got.push((format!("{}{page} {state} {s}", i.as_str()), fnv(&c)));
+                }
+            }
+        }
+        crate::pins::check("wizard_cut_short", &got);
     }
 
     #[test]
