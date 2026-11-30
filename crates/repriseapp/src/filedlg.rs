@@ -574,7 +574,10 @@ pub enum Step {
     Closed,
     Redraw,
     None,
+    /// A press on the dialog's size grip: the window resizes from its lower-right corner.
     Resize,
+    /// The dialog laid out anew at another least size: the window refits to it.
+    Refit,
     Out(reprisekit::controls::filedlg::Event),
 }
 
@@ -1341,7 +1344,7 @@ impl Host {
             step = Step::Redraw;
         }
         if relaid && matches!(step, Step::None | Step::Redraw) {
-            step = Step::Resize;
+            step = Step::Refit;
         }
         self.remember(dlg);
         self.ask_thumbs(dlg);
@@ -2054,6 +2057,7 @@ impl Host {
             Step::Closed => Driven::Cancelled,
             Step::Redraw => Driven::Reply(Box::new(crate::Reply::redraw())),
             Step::Resize => Driven::Reply(Box::new(crate::Reply::resize())),
+            Step::Refit => Driven::Reply(Box::new(crate::Reply::refit())),
             Step::None => Driven::Reply(Box::new(crate::Reply::none())),
             Step::Out(out) => self.handle_keeping(dlg, out, &mut ctx.icons, keep),
         }

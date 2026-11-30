@@ -144,6 +144,9 @@ pub struct Reply {
     /// (the host uses that press's serial); the compositor refuses it
     /// otherwise.
     pub resize: bool,
+    /// Fit the window this reply is for to what its program asks now (its limits, its child
+    /// size), after they changed in this event; one that keeps its size hears `Event::Resized`.
+    pub refit: bool,
     /// Make the main window this client size (logical px), for a window that
     /// grows with what it shows, held inside the compositor's bounds. A size that
     /// changes the window's sends it `Event::Resized`. It stands until the
@@ -185,6 +188,12 @@ impl Reply {
     pub fn resize() -> Reply {
         Reply {
             resize: true,
+            ..Default::default()
+        }
+    }
+    pub fn refit() -> Reply {
+        Reply {
+            refit: true,
             ..Default::default()
         }
     }
@@ -259,6 +268,7 @@ impl Reply {
             tick,
             mut tick_wins,
             resize,
+            refit,
             size,
             mut redraw_wins,
             raise,
@@ -323,6 +333,7 @@ impl Reply {
                 wins
             },
             resize: self.resize || resize,
+            refit: self.refit || refit,
             size: self.size.or(size),
             redraw_wins: {
                 let mut wins = self.redraw_wins;
