@@ -343,7 +343,7 @@ fn the_bins_columns_and_sort_are_not_saved_as_the_folders() {
     std::fs::create_dir(&dir).expect("mkdir");
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
-    let (columns, sort) = (ex.settings.columns.clone(), ex.settings.sort);
+    let (columns, sort) = (ex.settings.columns.clone(), ex.settings.sort.clone());
     let release = |ex: &mut Explorer, ctx: &mut Ctx| {
         ex.pointer(
             repriseapp::PointerInput::Release {
@@ -371,8 +371,17 @@ fn the_bins_columns_and_sort_are_not_saved_as_the_folders() {
     ex.sv.columns[1].width = 120;
     release(&mut ex, &mut ctx);
     ex.run(Command::Sort(2), &mut ctx);
-    assert_eq!(ex.settings.columns[1], 120, "a folder saves its widths");
-    assert_eq!(ex.settings.sort, (2, true), "a folder saves its sort");
+    assert_eq!(
+        ex.settings
+            .width(reprisekit::controls::shellview::Field::Size),
+        Some(120),
+        "a folder saves its widths"
+    );
+    assert_eq!(
+        ex.settings.folder_sort(),
+        (2, true),
+        "a folder saves its sort"
+    );
 }
 
 /// Emptying the Recycle Bin drops the undos that would have restored a trashed file and keeps every

@@ -25,6 +25,9 @@ pub struct MenuState {
     pub mode: Mode,
     /// The Details sort column and direction; Arrange Icons by bullets the column.
     pub sort: (usize, bool),
+    /// The column each of Arrange Icons by's rows sorts; a row past its end sorts the column at
+    /// its own index.
+    pub sort_cols: Vec<usize>,
     pub selection: usize,
     /// How many of the selected are the Desktop's rows for the shell places, which the file rows
     /// leave out.
@@ -111,6 +114,7 @@ impl Default for MenuState {
         MenuState {
             mode: Mode::Tiles,
             sort: (0, true),
+            sort_cols: Vec::new(),
             selection: 0,
             shell_rows: 0,
             sheetless: false,
@@ -393,7 +397,8 @@ fn arrange_menu(state: &MenuState) -> Menu {
         sort_columns()
     };
     for (i, label) in labels.iter().enumerate() {
-        m.row(bullet(label, state.sort.0 == i), Command::Sort(i));
+        let col = state.sort_cols.get(i).copied().unwrap_or(i);
+        m.row(bullet(label, state.sort.0 == col), Command::Sort(col));
     }
     m.sep();
     m.row(

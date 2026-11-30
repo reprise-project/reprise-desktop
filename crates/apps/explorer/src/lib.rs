@@ -714,16 +714,14 @@ impl Explorer {
     ) -> Explorer {
         let (jobs_tx, jobs_rx) = std::sync::mpsc::channel();
         let thumb_setting = repriseconf::current().thumbnail_cache;
-        let mut sv = ShellView {
+        let sv = ShellView {
             mode: commands::mode_from_name(&settings.mode),
-            sort: Some(settings.sort),
+            sort: Some(settings.folder_sort()),
+            columns: settings.folder_columns(),
+            fields: settings.folder_fields(),
+            reorder: true,
             ..Default::default()
         };
-        if !settings.columns.is_empty() {
-            for (col, w) in sv.columns.iter_mut().zip(&settings.columns) {
-                col.width = *w;
-            }
-        }
         Explorer {
             place: start.clone(),
             history: History::new(start.clone()),
@@ -1133,11 +1131,26 @@ impl Explorer {
         lay
     }
 
+    /// The column each of Arrange Icons by's rows sorts, wherever a drag has moved it; empty
+    /// for a listing without each row's column.
+    fn sort_cols(&self) -> Vec<usize> {
+        let rows = match self.place == Place::RecycleBin {
+            true => shellview::bin_fields(),
+            false => shellview::details_fields(),
+        };
+        let at = |f: &shellview::Field| self.sv.fields.iter().position(|g| g == f);
+        rows.iter()
+            .map(at)
+            .collect::<Option<_>>()
+            .unwrap_or_default()
+    }
+
     fn menu_state(&self) -> MenuState {
         let single = self.sv.selection.single();
         MenuState {
             mode: self.sv.mode,
-            sort: self.sv.sort.unwrap_or(self.settings.sort),
+            sort: (self.sv.sort).unwrap_or_else(|| self.settings.folder_sort()),
+            sort_cols: self.sort_cols(),
             selection: self.sv.selection.len(),
             shell_rows: (self.sv.selection.set.iter())
                 .filter(|&&i| self.shell_row(i).is_some())
@@ -2089,9 +2102,9 @@ impl Explorer {
     }
 
     /// Details' columns for the Recycle Bin (with Original Location and Date
-    /// Deleted) or for a folder (the user's widths), switched only when the kind
-    /// of listing changes, which returns `true`. The bin keeps the mode and sorts by name without
-    /// touching the saved sort.
+    /// Deleted) or for a folder (the user's order and widths), switched only when the kind
+    /// of listing changes, which returns `true` and drops a held title; a column moved by a drag
+    /// stays until then. The bin keeps the mode and sorts by name without touching the saved sort.
     fn set_columns(&mut self, place: &Place) -> bool {
         let bin = *place == Place::RecycleBin;
         let computer = *place == Place::Computer;
@@ -2101,13 +2114,16 @@ impl Explorer {
         } else if computer {
             shellview::computer_fields()
         } else if searched {
-            shellview::search_fields()
+            let mut fields = self.settings.folder_fields();
+            fields.insert(1, shellview::Field::Folder);
+            fields
         } else {
-            shellview::details_fields()
+            self.settings.folder_fields()
         };
-        if self.sv.fields == want {
+        if settings::same_fields(&self.sv.fields, &want) {
             return false;
         }
+        shellview::cancel_move(&mut self.sv);
         if bin {
             self.sv.columns = shellview::bin_columns();
             self.sv.sort = Some((0, true));
@@ -2115,25 +2131,35 @@ impl Explorer {
             self.sv.columns = shellview::computer_columns();
             self.sv.sort = Some((0, true));
         } else if searched {
-            self.sv.columns = shellview::search_columns();
-            let (col, asc) = self.settings.sort;
-            let field = shellview::details_fields().get(col).copied();
+            let mut cols = settings::columns_for(&self.settings.folder_fields());
+            cols.insert(1, shellview::in_folder_column());
+            self.sv.columns = cols;
+            let field = self.settings.sort_field();
             let col = want.iter().position(|f| Some(*f) == field).unwrap_or(0);
-            self.sv.sort = Some((col, asc));
+            self.sv.sort = Some((col, self.settings.sort.1));
         } else {
-            self.sv.columns = shellview::details_columns();
-            for (col, w) in self.sv.columns.iter_mut().zip(&self.settings.columns) {
-                col.width = *w;
-            }
-            self.sv.sort = Some(self.settings.sort);
+            self.sv.columns = self.settings.folder_columns();
+            self.sv.sort = Some(self.settings.folder_sort());
         }
         self.sv.fields = want;
         true
     }
 
-    /// Column widths and the sort are saved only for a folder's own columns, never the bin's.
+    /// Column widths, their order and the sort are saved only for a folder's own columns, never
+    /// the bin's.
     pub(crate) fn folder_columns(&self) -> bool {
-        self.sv.fields == shellview::details_fields()
+        settings::same_fields(&self.sv.fields, &shellview::details_fields())
+    }
+
+    /// A Details title dragged to move column `from` to `to`; a folder keeps the order.
+    pub(crate) fn move_column(&mut self, from: usize, to: usize) {
+        shellview::move_column(&mut self.sv, from, to);
+        if self.folder_columns() {
+            self.settings.order = (self.sv.fields.iter())
+                .map(|f| f.key().to_string())
+                .collect();
+            self.settings_dirty = true;
+        }
     }
 
     /// A newly opened listing's Name starts at its saved width and grows to its longest name
@@ -2141,7 +2167,7 @@ impl Explorer {
     fn fit_name(&mut self, ctx: &Ctx) {
         let default = shellview::details_columns()[0].width;
         let base = match self.folder_columns() {
-            true => self.settings.columns.first().copied().unwrap_or(default),
+            true => self.settings.width(Field::Name).unwrap_or(default),
             false => default,
         };
         let frame = self.layout(ctx).view;
@@ -2161,7 +2187,7 @@ impl Explorer {
             return false;
         }
         if self.folder_columns() {
-            self.settings.columns = self.sv.columns.iter().map(|c| c.width).collect();
+            (self.settings).keep_widths(&self.sv.fields, &self.sv.columns);
             self.settings_dirty = true;
         }
         true

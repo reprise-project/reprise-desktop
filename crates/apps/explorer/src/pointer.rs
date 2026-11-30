@@ -34,6 +34,9 @@ impl Explorer {
     /// and drop highlight, the selection under a marquee, or the column's width).
     /// `true` when there was one.
     pub(crate) fn cancel_drag(&mut self) -> bool {
+        if shellview::cancel_move(&mut self.sv) {
+            return true;
+        }
         if self.cancel_item_drag() {
             return true;
         }
@@ -57,6 +60,7 @@ impl Explorer {
         self.tree.bars.release_bar();
         self.sv.bars.release_bar();
         self.sv.header.release();
+        shellview::cancel_move(&mut self.sv);
         if self.dragging.take().is_some() {
             if !self.shell_on {
                 self.settings.bar_width = self.explorer_bar.width;
@@ -66,7 +70,7 @@ impl Explorer {
         // The Recycle Bin's columns are not the ones the settings
         // keep.
         if self.resizing.take().is_some() && self.folder_columns() {
-            self.settings.columns = self.sv.columns.iter().map(|c| c.width).collect();
+            (self.settings).keep_widths(&self.sv.fields, &self.sv.columns);
             self.settings_dirty = true;
         }
         self.thumb.release();
@@ -138,8 +142,12 @@ impl Explorer {
                 // A drag owns the release: it drops, or acts on what the press meant.
                 let opens = self.click_open.take();
                 let dropped = self.drag.is_some().then(|| self.drag_release(x, y, ctx));
-                // A press and a release on one column title is the click that sorts by it.
+                // A press and a release on one column title is the click that sorts by it; a title
+                // dragged away moves its column instead.
                 let sort = self.sv.header.release();
+                if let Some((from, to)) = shellview::drop_header(&mut self.sv) {
+                    self.move_column(from, to);
+                }
                 let asks = (self.sv.note.as_mut()).and_then(|n| n.button.release());
                 self.let_go();
                 let reply = dropped.unwrap_or_else(Reply::redraw);
@@ -167,6 +175,7 @@ impl Explorer {
                 // is the compositor's.
                 self.click_open = None;
                 self.cancel_item_drag();
+                shellview::cancel_move(&mut self.sv);
                 self.close_drop_menu();
                 self.tab_strip_leave();
                 self.toolbar.hot = None;
@@ -415,7 +424,10 @@ impl Explorer {
                     ));
                     self.clicks.reset();
                 }
-                shellview::Hit::Header(_) => return Reply::redraw(),
+                shellview::Hit::Header(i) => {
+                    shellview::press_header(&mut self.sv, i, x);
+                    return Reply::redraw();
+                }
                 shellview::Hit::Divider(i) => {
                     if self
                         .divider_clicks
@@ -637,6 +649,13 @@ impl Explorer {
 
     fn motion(&mut self, x: i32, y: i32, ctx: &mut Ctx) -> Reply {
         let pointer = self.shape_at(x, y, ctx);
+        // A title held for a move follows the pointer over the tab strip too.
+        if self.sv.moving.is_some_and(|m| m.live) {
+            return Reply {
+                pointer,
+                ..self.motion_off_strip(x, y, ctx)
+            };
+        }
         let lit = match self.tab_strip_motion(x, y, ctx) {
             Ok(reply) => return Reply { pointer, ..reply },
             Err(lit) => lit,
@@ -705,7 +724,8 @@ impl Explorer {
             || self.tree_thumb.holding()
             || self.marquee_from.is_some()
             || self.resizing.is_some()
-            || self.dragging.is_some();
+            || self.dragging.is_some()
+            || self.sv.moving.is_some_and(|m| m.live);
         let held = self.tree.bars.holding() || self.sv.bars.holding() || self.sv.header.holding();
         let (tree, view) = self.bars_at(x, y, ctx);
         let free = !grab && !held;
@@ -864,6 +884,18 @@ impl Explorer {
             } else {
                 Reply::none()
             };
+        }
+        if self.sv.moving.is_some() {
+            let frame = self.layout(ctx).view;
+            let sl = self.view_layout(frame, ctx);
+            let drawn = shellview::drag_header(&mut self.sv, &sl, x);
+            if self.sv.moving.is_some_and(|m| m.live) {
+                return if drawn {
+                    Reply::redraw()
+                } else {
+                    Reply::none()
+                };
+            }
         }
         if let Some(mut m) = self.marquee_from.take() {
             let frame = self.layout(ctx).view;

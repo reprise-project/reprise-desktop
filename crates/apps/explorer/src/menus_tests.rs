@@ -380,6 +380,16 @@ fn the_bars_submenu_rows_dispatch() {
     for i in 0..4 {
         assert_eq!(command_for(2, &[10, i], &s), Command::Sort(i));
     }
+    let moved = MenuState {
+        sort_cols: vec![0, 2, 1, 3],
+        ..MenuState::default()
+    };
+    let sorts: Vec<Command> = (0..4).map(|i| command_for(2, &[10, i], &moved)).collect();
+    assert_eq!(
+        sorts,
+        [0, 2, 1, 3].map(Command::Sort),
+        "Size and Type sort the columns a drag moved them to"
+    );
     assert_eq!(command_for(2, &[14, 0], &s), Command::Back);
     assert_eq!(command_for(2, &[14, 1], &s), Command::Forward);
     assert_eq!(command_for(2, &[14, 2], &s), Command::Up);

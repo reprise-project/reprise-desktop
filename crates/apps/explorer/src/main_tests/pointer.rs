@@ -445,7 +445,11 @@ fn a_double_click_on_a_divider_fits_the_column_and_keeps_the_width() {
     let px = ctx.theme.fonts.size_px;
     let widest = reprisekit::controls::listview::cells_width(&rows, 0, &ctx.text, px, u);
     assert_eq!(ex.sv.columns[0].width, widest, "the long name shows whole");
-    assert_eq!(ex.settings.columns[0], widest, "the fitted width is kept");
+    assert_eq!(
+        ex.settings.width(Field::Name),
+        Some(widest),
+        "the fitted width is kept"
+    );
 }
 
 #[test]
@@ -468,7 +472,7 @@ fn a_folder_opens_with_name_wide_enough_for_its_longest_name() {
     );
     let sl = ex.view_layout(ex.layout(&ctx).view, &ctx);
     assert_eq!(sl.hscroll, None, "the columns fit the window");
-    assert_eq!(ex.settings.columns.first(), None, "opening saves no width");
+    assert!(ex.settings.columns.is_empty(), "opening saves no width");
 }
 
 #[test]
@@ -557,7 +561,11 @@ fn a_covered_window_lets_go_of_its_marquee_and_column_divider() {
     let ex = app.inner.as_mut().expect("the window");
     ex.pointer(PointerInput::Motion { x: x + 60, y }, &mut ctx);
     assert_eq!(ex.sv.columns[0].width, width + 30, "Name stays 30 px wider");
-    assert_eq!(ex.settings.columns[0], width + 30, "the width is kept");
+    assert_eq!(
+        ex.settings.width(Field::Name),
+        Some(width + 30),
+        "the width is kept"
+    );
 }
 
 /// A press off an open context menu closes it and lands where it was aimed: the entry under it
@@ -620,4 +628,193 @@ fn a_focus_loss_leaves_the_menu_bar_s_keyboard_mode() {
     let reply = ex.event(crate::MAIN, Event::Focus(false), &mut ctx);
     assert!(!ex.bar.is_active(), "the bar's title unlights");
     assert!(reply.redraw);
+}
+
+/// A press on Details' `from` title, a motion to `to` (two steps, past the move distance) and
+/// the release there.
+fn drag_title(ex: &mut Explorer, ctx: &mut Ctx, from: shellview::Hit, to: (i32, i32)) {
+    let at = details_point(ex, ctx, from);
+    let mods = repriseapp::Mods::default();
+    ex.pointer(
+        repriseapp::PointerInput::Press {
+            x: at.0,
+            y: at.1,
+            button: crate::BTN_LEFT,
+            time: 0,
+            mods,
+        },
+        ctx,
+    );
+    let half = ((at.0 + to.0) / 2, to.1);
+    for (x, y) in [half, to] {
+        ex.pointer(repriseapp::PointerInput::Motion { x, y }, ctx);
+    }
+    ex.pointer(
+        repriseapp::PointerInput::Release {
+            x: to.0,
+            y: to.1,
+            button: crate::BTN_LEFT,
+            mods,
+        },
+        ctx,
+    );
+}
+
+fn titles(ex: &Explorer) -> Vec<String> {
+    ex.sv.columns.iter().map(|c| c.title.clone()).collect()
+}
+
+#[test]
+fn a_dragged_details_title_moves_its_column_and_the_folder_keeps_the_order() {
+    use shellview::Field;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::write(dir.path().join("a.txt"), "1").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.sv.set_mode(shellview::Mode::Details);
+    ex.run(Command::Sort(1), &mut ctx);
+    ex.sv.columns[2].width = 130;
+    (ex.settings).keep_widths(&ex.sv.fields, &ex.sv.columns);
+    let sorted = ex.sv.sort;
+    assert_eq!(sorted.map(|s| s.0), Some(1), "sorted by Size");
+    // Type's title dropped on the edge between Name and Size.
+    let edge = details_point(&ex, &ctx, shellview::Hit::Divider(0));
+    drag_title(&mut ex, &mut ctx, shellview::Hit::Header(2), edge);
+    assert_eq!(titles(&ex), ["Name", "Type", "Size", "Date Modified"]);
+    assert_eq!(
+        ex.sv.fields,
+        [Field::Name, Field::Kind, Field::Size, Field::Modified]
+    );
+    assert_eq!(
+        ex.sv.sort,
+        sorted.map(|(_, asc)| (2, asc)),
+        "Size stays sorted"
+    );
+    assert_eq!(ex.sv.moving, None);
+    assert_eq!(ex.settings.order, ["name", "type", "size", "modified"]);
+    assert_eq!(
+        ex.settings.width(Field::Kind),
+        Some(130),
+        "Type keeps its width"
+    );
+    assert_eq!(ex.settings.folder_sort(), ex.sv.sort.unwrap());
+    assert!(ex.settings_dirty);
+
+    let saved = ex.settings.clone();
+    let place = Place::Folder(dir.path().to_path_buf());
+    let again = Explorer::with_settings(place, saved, Vec::new().into(), None, &mut ctx);
+    assert_eq!(
+        titles(&again),
+        titles(&ex),
+        "a new window opens in the order"
+    );
+    assert_eq!(again.sv.fields, ex.sv.fields);
+    assert_eq!(again.sv.columns[1].width, 130);
+    assert_eq!(again.sv.sort, ex.sv.sort);
+}
+
+#[test]
+fn a_title_dragged_back_to_its_place_or_cancelled_moves_nothing_and_sorts_nothing() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::write(dir.path().join("a.txt"), "1").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.sv.set_mode(shellview::Mode::Details);
+    let (before, cols) = (ex.sv.sort, titles(&ex));
+    let size = details_point(&ex, &ctx, shellview::Hit::Header(1));
+    let home = (size.0 + 2 * reprisekit::controls::listview::MOVE_PX, size.1);
+    drag_title(&mut ex, &mut ctx, shellview::Hit::Header(1), home);
+    assert_eq!((ex.sv.sort, titles(&ex)), (before, cols.clone()));
+    assert!(!ex.settings_dirty, "nothing to save");
+
+    let edge = details_point(&ex, &ctx, shellview::Hit::Divider(3));
+    let at = details_point(&ex, &ctx, shellview::Hit::Header(1));
+    let mods = repriseapp::Mods::default();
+    ex.pointer(
+        repriseapp::PointerInput::Press {
+            x: at.0,
+            y: at.1,
+            button: crate::BTN_LEFT,
+            time: 0,
+            mods,
+        },
+        &mut ctx,
+    );
+    let to = repriseapp::PointerInput::Motion {
+        x: edge.0,
+        y: edge.1,
+    };
+    assert!(ex.pointer(to, &mut ctx).redraw, "the title follows");
+    assert!(ex.sv.moving.is_some_and(|m| m.live));
+    let escape = repriseapp::KeyInput {
+        sym: reprisekit::textedit::keysym::ESCAPE,
+        utf8: None,
+        mods,
+        edit: None,
+    };
+    ex.key(escape, &mut ctx);
+    assert_eq!(ex.sv.moving, None, "Esc drops it");
+    let release = repriseapp::PointerInput::Release {
+        x: edge.0,
+        y: edge.1,
+        button: crate::BTN_LEFT,
+        mods,
+    };
+    ex.pointer(release, &mut ctx);
+    assert_eq!(
+        (ex.sv.sort, titles(&ex)),
+        (before, cols),
+        "Esc moved nothing"
+    );
+}
+
+#[test]
+fn a_held_title_drops_where_it_was_when_the_listing_or_the_mode_changes() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::write(dir.path().join("a.txt"), "1").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let hold = |ex: &mut Explorer, ctx: &mut Ctx| {
+        ex.sv.set_mode(shellview::Mode::Details);
+        let edge = details_point(ex, ctx, shellview::Hit::Divider(0));
+        let at = details_point(ex, ctx, shellview::Hit::Header(2));
+        let press = repriseapp::PointerInput::Press {
+            x: at.0,
+            y: at.1,
+            button: crate::BTN_LEFT,
+            time: 0,
+            mods: repriseapp::Mods::default(),
+        };
+        ex.pointer(press, ctx);
+        let to = repriseapp::PointerInput::Motion {
+            x: edge.0,
+            y: edge.1,
+        };
+        ex.pointer(to, ctx);
+        assert!(ex.sv.moving.is_some_and(|m| m.live), "Type held");
+    };
+    hold(&mut ex, &mut ctx);
+    assert!(ex.set_columns(&Place::Computer));
+    assert_eq!(ex.sv.moving, None, "Computer's columns drop it");
+    assert!(ex.set_columns(&Place::Folder(dir.path().to_path_buf())));
+    hold(&mut ex, &mut ctx);
+    ex.run(Command::Mode(shellview::Mode::List), &mut ctx);
+    assert_eq!(ex.sv.moving, None, "List view drops it");
+}
+
+#[test]
+fn a_column_dragged_in_the_bins_columns_saves_nothing() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::write(dir.path().join("a.txt"), "1").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.sv.set_mode(shellview::Mode::Details);
+    ex.sv.columns = shellview::bin_columns();
+    ex.sv.fields = shellview::bin_fields();
+    let saved = ex.settings.clone();
+    let edge = details_point(&ex, &ctx, shellview::Hit::Divider(0));
+    drag_title(&mut ex, &mut ctx, shellview::Hit::Header(4), edge);
+    assert_eq!(ex.sv.fields[1], shellview::Field::Kind, "Type moved");
+    assert_eq!(ex.settings, saved);
+    assert!(!ex.settings_dirty);
 }
