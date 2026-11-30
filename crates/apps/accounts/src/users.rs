@@ -20,6 +20,7 @@ use reprisekit::pointer::Click;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::style::PageInks;
 use reprisekit::text::Align;
+use reprisekit::theme::TextUnits;
 use reprisekit::{kit_tr, tr};
 
 use crate::acct::User;
@@ -74,6 +75,9 @@ pub struct Users {
     pub nav: Nav,
     /// The nav row's height on the surface; 0 while it is off.
     top: i32,
+    /// How much shorter than its design the list is laid out at 100%, so the buttons under it
+    /// stay in a client cut short ([`Users::fit`]).
+    short: i32,
 }
 
 /// The list's entries: your account under one heading, the rest under another, each name holding
@@ -182,9 +186,33 @@ impl Users {
             pane: false,
             nav: Nav::default(),
             top: 0,
+            short: 0,
         };
         u.write();
         u
+    }
+
+    /// Lay the window out for a client `h` px tall at text size `u`: in one cut short the list
+    /// gives up height, down to a tile and a half, and the buttons under it move up with its
+    /// bottom.
+    pub fn fit(&mut self, h: i32, u: TextUnits) {
+        let full = self.design_list();
+        let room = u.within(h - self.top);
+        let short = (self.client().1 - room).clamp(0, (full.height - TILE_H * 3 / 2).max(0));
+        let dy = short - self.short;
+        if dy == 0 {
+            return;
+        }
+        let below = full.bottom() - self.short;
+        for it in self.form.items.iter_mut().filter(|it| it.rect.y >= below) {
+            it.rect.y -= dy;
+        }
+        self.short = short;
+        self.list.clamp(self.list_rect(), self.form.units());
+    }
+
+    fn design_list(&self) -> Rect {
+        if self.pane { PANE_LIST } else { LIST }
     }
 
     /// Lay the window out as a settings page with a side pane (`pane`), or plain.
@@ -194,6 +222,7 @@ impl Users {
         }
         self.pane = pane;
         self.form = if pane { pane_form() } else { window_form() };
+        self.short = 0;
         self.set_row(self.top);
         self.write();
     }
@@ -236,7 +265,8 @@ impl Users {
 
     /// The list's rect at the text size the form was last drawn at.
     pub fn list_rect(&self) -> Rect {
-        self.at(if self.pane { PANE_LIST } else { LIST })
+        let r = self.design_list();
+        self.at(Rect::new(r.x, r.y, r.width, r.height - self.short))
     }
 
     pub fn selected(&self) -> Option<&User> {
@@ -494,8 +524,8 @@ impl Users {
         inks: &PageInks,
         px: u32,
     ) -> Paint<'a> {
-        let client = self.at(Rect::new(0, 0, PANE_CLIENT.0, PANE_CLIENT.1));
-        let band_y = self.at(Rect::new(0, BAND_Y, 0, 0)).y;
+        let client = self.at(Rect::new(0, 0, PANE_CLIENT.0, PANE_CLIENT.1 - self.short));
+        let band_y = self.at(Rect::new(0, BAND_Y - self.short, 0, 0)).y;
         let content = draw_dialog_band(c, p, client, band_y);
         let pane_w = self.at(Rect::new(0, 0, PANE_W, 0)).width;
         let pane = Rect::new(0, client.y, pane_w, band_y - client.y);
@@ -552,6 +582,31 @@ pub(crate) mod tests {
             ]
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
+    }
+
+    #[test]
+    fn a_client_cut_short_shrinks_the_list_and_keeps_the_buttons_on_it() {
+        let u150 = reprisekit::theme::Theme::default().with_form_text(150).text;
+        for pane in [false, true] {
+            let mut u = Users::new();
+            u.restyle(pane);
+            u.fit(464, u150);
+            let full = u150.rect(u.design_list());
+            let shown = u150.rect(Rect::new(0, 0, 0, u.design_list().height - u.short));
+            assert!(shown.height < full.height, "pane {pane}: the list shrinks");
+            for it in &u.form.items {
+                assert!(
+                    u150.rect(it.rect).bottom() <= 464,
+                    "pane {pane}: {} {:?} inside the client",
+                    it.id,
+                    it.rect
+                );
+            }
+            u.fit(u150.size(u.client()).1, u150);
+            assert_eq!(u.short, 0, "pane {pane}: the whole client gives it back");
+            let close = u.form.item(CLOSE).unwrap().rect;
+            assert_eq!(close.y, CLOSE_Y, "pane {pane}: Close back at its place");
+        }
     }
 
     fn enabled(u: &Users, id: &str) -> bool {

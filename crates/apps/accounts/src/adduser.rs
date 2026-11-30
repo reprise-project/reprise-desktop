@@ -4,6 +4,7 @@ use std::cell::Cell;
 
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{self, Control, Form, Item};
+use reprisekit::controls::formscroll::FormScroll;
 use reprisekit::raster::Rect;
 use reprisekit::textedit::TextEdit;
 use reprisekit::{kit_tr, tr};
@@ -40,6 +41,10 @@ pub enum Outcome {
 
 pub struct AddUser {
     pub form: Form,
+    /// In a client cut short the fields scroll above Create and Cancel.
+    pub fit: FormScroll,
+    /// The client size and text size the form was last fitted to.
+    pub fitted: Option<((i32, i32), u32)>,
     taken: Vec<String>,
     login_edited: bool,
     /// A change is under way: Create greys until it lands.
@@ -166,7 +171,7 @@ impl AddUser {
                 },
             ),
             Item::check(AT_LOGIN, X + 12, py + 72, &tr!("add-account-at-login")),
-            Item::label(HINT, Rect::new(X, py + 100, CLIENT.0 - 2 * X, LINE_H), ""),
+            Item::label(HINT, Rect::new(X, py + 99, CLIENT.0 - 2 * X, LINE_H), ""),
             Item::button(
                 CREATE,
                 Rect::new(CLIENT.0 - X - 2 * BUTTON_W - 6, by, BUTTON_W, BUTTON_H),
@@ -185,6 +190,8 @@ impl AddUser {
         ];
         let mut d = AddUser {
             form: Form::new(items),
+            fit: FormScroll::new(&[CREATE, CANCEL], |_, _| CLIENT),
+            fitted: None,
             taken,
             login_edited: false,
             busy: false,
@@ -347,6 +354,34 @@ mod tests {
         c.fill_rect(c.bounds(), theme.colors.button_face);
         form::draw(&mut c, &text, &theme.paint(), &d.form, false, 11);
         reprisekit::raster::write_preview(&c, "accounts-add-preview.png");
+    }
+
+    #[test]
+    fn a_client_cut_short_scrolls_the_fields_above_create_and_cancel() {
+        use reprisekit::look::Paint;
+        use reprisekit::text::TextRenderer;
+        use reprisekit::theme::Theme;
+        let theme = Theme::default().with_form_text(150);
+        let text = TextRenderer::load(&theme.fonts);
+        let (u, px) = (theme.text, theme.fonts.size_px);
+        let mut d = AddUser::new(Vec::new());
+        d.form.drawn_with(&Paint {
+            s: 1,
+            ..theme.paint()
+        });
+        let (w, full) = u.size(CLIENT);
+        d.fit.fit(&mut d.form, (w, full), &text, px);
+        assert!(!d.fit.scrolls(&d.form), "the full client holds the form");
+        d.fit.fit(&mut d.form, (w, 464), &text, px);
+        assert!(d.fit.scrolls(&d.form), "a short one scrolls it");
+        let bar = d.fit.bar(&d.form).expect("a bar down the fields");
+        for id in [CREATE, CANCEL] {
+            let r = u.rect(d.form.item(id).unwrap().rect);
+            assert!(
+                r.bottom() <= 464 && r.y > bar.bottom(),
+                "{id} {r:?} under {bar:?}"
+            );
+        }
     }
 
     #[test]
