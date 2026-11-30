@@ -1819,6 +1819,45 @@ fn allow_shown_marks_only_the_bytes_the_box_showed() {
 }
 
 #[test]
+fn allow_written_marks_the_file_written_never_one_put_in_its_place() {
+    use std::io::Write;
+    use std::os::unix::fs::PermissionsExt;
+    let t = tempfile::tempdir().unwrap();
+    let path = t.path().join("site.desktop");
+    let mut file = std::fs::File::create_new(&path).unwrap();
+    file.write_all(GOOD.as_bytes()).unwrap();
+    let planted = t.path().join("planted");
+    std::fs::write(&planted, RUIN).unwrap();
+    std::fs::set_permissions(&planted, std::fs::Permissions::from_mode(0o644)).unwrap();
+    std::fs::rename(&planted, &path).unwrap();
+    match allow_written(&file, GOOD.as_bytes()) {
+        Ok(()) => {}
+        Err(e) if e.raw_os_error() == Some(libc::EOPNOTSUPP) => {
+            eprintln!("SKIPPED: {} takes no user xattrs", t.path().display());
+            return;
+        }
+        Err(e) => panic!("{e}"),
+    }
+    let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o7777;
+    assert_eq!(mode, 0o644, "the planted file keeps its mode");
+    assert!(!is_trusted(&path), "and carries no marker");
+
+    let path = t.path().join("kept.desktop");
+    let mut file = std::fs::File::create_new(&path).unwrap();
+    file.write_all(GOOD.as_bytes()).unwrap();
+    allow_written(&file, GOOD.as_bytes()).unwrap();
+    let meta = std::fs::metadata(&path).unwrap();
+    assert!(
+        meta.permissions().mode() & 0o100 != 0,
+        "the owner's execute bit"
+    );
+    assert!(
+        matches!(shortcut_at(&path, &meta), Some(Shortcut::App(a)) if a.exec_line == "true"),
+        "a launcher of what was written"
+    );
+}
+
+#[test]
 fn a_trusted_launcher_written_over_in_place_shows_only_its_trusted_text() {
     let t = tempfile::tempdir().unwrap();
     let Some(path) = trusted_good(t.path()) else {

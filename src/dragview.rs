@@ -309,8 +309,7 @@ fn write_link(dir: &Path, name: &str, text: &str) -> std::io::Result<PathBuf> {
         let _ = std::fs::remove_file(&dest);
         return Err(e);
     }
-    drop(file);
-    if let Err(e) = reprisefs::apps::allow_launching(&dest) {
+    if let Err(e) = reprisefs::apps::allow_written(&file, text.as_bytes()) {
         log::info!("{}: kept as a plain file: {e}", dest.display());
     }
     Ok(dest)

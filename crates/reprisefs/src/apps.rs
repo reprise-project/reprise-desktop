@@ -1709,7 +1709,8 @@ pub use desktopid::DesktopId;
 #[cfg(test)]
 pub(crate) use trust::is_trusted;
 pub use trust::{
-    Allowed, allow_failed_why, allow_launching, allow_shown, read_trusted, set_trusted,
+    Allowed, allow_failed_why, allow_launching, allow_shown, allow_written, read_trusted,
+    set_trusted,
 };
 pub(crate) use trust::{TRUST_XATTR, carry_trust, mark_written};
 
