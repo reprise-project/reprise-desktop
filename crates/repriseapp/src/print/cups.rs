@@ -557,6 +557,18 @@ pub fn failed_title(first: &std::path::Path, count: usize) -> String {
     tr!("print-files-failed", count = count, file = file_name(first))
 }
 
+/// The box line under the refusals for the `files` that went to `printer` all the same: the
+/// file when it is alone, else their count.
+pub fn sent_text(files: &[std::path::PathBuf], printer: &str) -> String {
+    let file = files.first().map_or_else(String::new, |p| file_name(p));
+    tr!(
+        "print-sent-anyway",
+        count = files.len(),
+        file = file,
+        printer = printer
+    )
+}
+
 /// `path` as the print boxes name it: its file name.
 pub fn file_name(path: &std::path::Path) -> String {
     path.file_name()
@@ -684,6 +696,17 @@ mod tests {
         );
         assert_eq!(failed_title(pipe, 1), "Could not print pipe");
         assert_eq!(failed_title(pipe, 3), "Could not print 3 files");
+    }
+
+    #[test]
+    fn the_files_sent_anyway_are_named_alone_and_counted_together() {
+        let one = ["/home/ann/hello.txt".into()];
+        assert_eq!(sent_text(&one, "PDF"), "hello.txt was sent to PDF.");
+        let three = ["/a/1.txt".into(), "/a/2.txt".into(), "/a/3.txt".into()];
+        assert_eq!(
+            sent_text(&three, "Laser"),
+            "The other 3 files were sent to Laser."
+        );
     }
 
     #[test]

@@ -102,6 +102,12 @@ print-refused-not-file = { $file } is not a regular file, and only files print.
 print-refused-too-big = { $file } is larger than { $mb } MB, more than Reprise sends to a printer.
 # why is the system's own message.
 print-refused-unreadable = { $file } could not be read: { $why }
+# The line under the refusals: what was printed all the same. file is the first one's name.
+print-sent-anyway =
+    { $count ->
+        [one] { $file } was sent to { $printer }.
+       *[other] The other { NUMBER($count, useGrouping: "false") } files were sent to { $printer }.
+    }
 
 ## Open With's Browse...: the file dialog for a program
 browse-programs-title = Browse

@@ -1,7 +1,6 @@
 //! Files dropped on a printer row print there, and on the list's empty space or the taskbar button
 //! on the default printer ([`crate::folder::Folder::drop_target`]). A folder, a FIFO or a device
-//! among them is refused with a box and nothing is sent; a drag that leaves or is cancelled sends
-//! nothing.
+//! among them is skipped and named in a box; a drag that leaves or is cancelled sends nothing.
 
 use std::path::PathBuf;
 
@@ -11,14 +10,12 @@ use repriseapp::{Accept, Actions, App, Ctx, DragAction, DropKind, Dropped, Event
 use crate::PrintersApp;
 use crate::worker::Cmd;
 
-/// The box for the first of `paths` that is a folder, a FIFO or a device. A path that cannot be
-/// read goes on, for the print to name.
-fn refused(paths: &[PathBuf]) -> Option<(String, String)> {
-    paths.iter().find_map(|p| {
-        let meta = std::fs::metadata(p).ok()?;
-        let why = print::not_printable(&meta)?;
-        Some((print::failed_title(p, 1), print::refusal_text(&why, p)))
-    })
+/// The folders, FIFOs and devices among `paths`, each with why it cannot print. A path that
+/// cannot be read goes on, for the print to name.
+fn refused(paths: &[PathBuf]) -> Vec<(&PathBuf, print::Refused)> {
+    (paths.iter())
+        .filter_map(|p| Some((p, print::not_printable(&std::fs::metadata(p).ok()?)?)))
+        .collect()
 }
 
 /// The drag answer over a printer row: a copy, `Ask` answered as one.
@@ -83,24 +80,36 @@ impl PrintersApp {
         }
     }
 
-    /// Sends one print job per file to `printer`, or none when a folder, a FIFO or a device is
-    /// among `paths`: then the box saying so takes the keyboard from the drag's source. A path
-    /// that cannot be read goes on, for the worker's box to name.
+    /// Sends one print job per file to `printer`, skipping the folders, FIFOs and devices among
+    /// `paths`: then a box names them and what was sent, and takes the keyboard from the drag's
+    /// source. A path that cannot be read goes on, for the worker's box to name.
     fn print_dropped(&mut self, printer: String, paths: &[PathBuf]) -> Reply {
-        if let Some((title, why)) = refused(paths) {
-            self.notify(None, &title, why);
-            return Reply {
-                raise: self.note.win(),
-                ..Reply::redraw_all()
-            };
-        }
-        for path in paths {
+        let refused = refused(paths);
+        let files: Vec<&PathBuf> = (paths.iter())
+            .filter(|p| !refused.iter().any(|(r, _)| r == p))
+            .collect();
+        for path in &files {
             self.send(Cmd::PrintFile {
                 printer: printer.clone(),
-                path: path.clone(),
+                path: path.to_path_buf(),
             });
         }
-        Reply::redraw()
+        let Some((first, _)) = refused.first() else {
+            return Reply::redraw();
+        };
+        let title = print::failed_title(first, refused.len());
+        let mut lines: Vec<String> = (refused.iter())
+            .map(|(p, why)| print::refusal_text(why, p))
+            .collect();
+        if !files.is_empty() {
+            let files: Vec<PathBuf> = files.into_iter().cloned().collect();
+            lines.push(print::sent_text(&files, &printer));
+        }
+        self.notify(None, &title, lines.join("\n"));
+        Reply {
+            raise: self.note.win(),
+            ..Reply::redraw_all()
+        }
     }
 }
 
@@ -236,26 +245,30 @@ mod tests {
     }
 
     #[test]
-    fn a_fifo_among_the_files_is_refused_with_a_box_and_nothing_prints() {
+    fn a_fifo_among_the_files_is_skipped_and_named_and_the_rest_print() {
         let (mut app, rx, ctx) = app();
         let at = row_point(&app, &ctx, "Laser");
         enter(&mut app, &ctx, at);
         let (dir, pipe) = crate::cups::tests::fifo("drop");
         drop(&mut app, &ctx, at, vec!["/tmp/a.pdf".into(), pipe]);
         std::fs::remove_dir_all(&dir).ok();
-        assert!(sent(&rx).is_empty(), "nothing is queued");
-        let boxes = app.children().into_iter().filter(|c| c.modal).count();
-        assert_eq!(boxes, 1, "one box says a pipe cannot print");
+        assert_eq!(sent(&rx), ["Laser /tmp/a.pdf"]);
+        let shown = app.note.shown().expect("the box is up");
+        assert_eq!(shown.title, "Could not print drop");
+        assert_eq!(
+            shown.fields.text,
+            "drop is not a regular file, and only files print.\na.pdf was sent to Laser."
+        );
     }
 
     #[test]
-    fn a_folder_among_the_files_is_refused_with_a_box_and_nothing_prints() {
+    fn a_folder_alone_is_refused_with_a_box_and_nothing_prints() {
         let (mut app, rx, ctx) = app();
         let at = row_point(&app, &ctx, "Laser");
         enter(&mut app, &ctx, at);
         let dir = std::env::temp_dir();
         app.warn_icon = Some(reprisekit::raster::Canvas::new(32, 32));
-        let r = drop(&mut app, &ctx, at, vec!["/tmp/a.pdf".into(), dir.clone()]);
+        let r = drop(&mut app, &ctx, at, vec![dir.clone()]);
         assert!(sent(&rx).is_empty(), "nothing is queued");
         let boxes = app.children().into_iter().filter(|c| c.modal).count();
         assert_eq!(boxes, 1, "one box says a folder cannot print");
