@@ -1046,7 +1046,6 @@ mod tests {
         );
     }
 
-    /// A detail line puts three lines in a taller row, centred down it, one band of ink apiece.
     #[test]
     fn a_detail_line_sits_between_the_title_and_the_caption() {
         crate::pins::fonts();

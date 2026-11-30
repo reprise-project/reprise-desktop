@@ -1,7 +1,7 @@
 //! A disk's partitions: their file systems, where they are mounted (through any LUKS or LVM
 //! device on top) and how full each is.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::disk::read_trim;
 
@@ -11,11 +11,13 @@ pub struct Mount {
     pub block: String,
     pub target: String,
     pub fs: String,
+    /// The block device's number, "259:2", which `target` reports while the mount stands. None
+    /// for btrfs, whose files report an anonymous one.
+    pub dev: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Partition {
-    /// `nvme0n1p2`.
     pub name: String,
     pub bytes: u64,
     /// The file system mounted from it, else the one udev found on it.
@@ -48,23 +50,54 @@ fn unescape(s: &str) -> String {
     out
 }
 
+/// `M:m`, as sysfs writes a device number.
+fn dev_text(dev: u64) -> String {
+    format!("{}:{}", libc::major(dev), libc::minor(dev))
+}
+
+fn dev_of(p: &Path) -> Option<u64> {
+    Some(std::os::unix::fs::MetadataExt::dev(
+        &std::fs::metadata(p).ok()?,
+    ))
+}
+
+/// The block device numbered `dev` under `root`, by name.
+fn block_of_dev(root: &Path, dev: &str) -> Option<String> {
+    let to = std::fs::read_link(root.join("sys/dev/block").join(dev)).ok()?;
+    Some(to.file_name()?.to_str()?.to_string())
+}
+
 /// The mounts in `/proc/self/mounts` text whose source is a block device under `root`'s `/dev`.
 /// A source that is a link (`/dev/mapper/root`, `/dev/disk/by-uuid/...`) is named by its target.
+/// One with no block device of its name (`/dev/root` without an initramfs) is named by the
+/// device number its mount point reports.
 pub fn parse_mounts(root: &Path, s: &str) -> Vec<Mount> {
     s.lines()
         .filter_map(|l| {
             let mut f = l.split_whitespace();
-            let (source, target, fs) = (f.next()?, f.next()?, f.next()?);
+            let (source, target, fs) = (f.next()?, unescape(f.next()?), f.next()?);
             let dev = source.strip_prefix("/dev/")?;
             let at = root.join("dev").join(dev);
-            let block = match std::fs::read_link(&at) {
+            let mut block = match std::fs::read_link(&at) {
                 Ok(to) => to.file_name()?.to_str()?.to_string(),
                 Err(_) => Path::new(dev).file_name()?.to_str()?.to_string(),
             };
+            let btrfs = fs == "btrfs";
+            let class = root.join("sys/class/block");
+            if !btrfs && !fs.starts_with("fuse") && !class.join(&block).exists() {
+                let at = root.join(target.trim_start_matches('/'));
+                if let Some(b) = dev_of(&at).and_then(|d| block_of_dev(root, &dev_text(d))) {
+                    block = b;
+                }
+            }
+            let dev = (!btrfs)
+                .then(|| read_trim(&class.join(&block).join("dev")))
+                .flatten();
             Some(Mount {
                 block,
-                target: unescape(target),
+                target,
                 fs: fs.to_string(),
+                dev,
             })
         })
         .collect()
@@ -87,12 +120,16 @@ pub fn udev_prop(root: &Path, at: &Path, key: &str) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
-/// `name` and every device stacked on it, through each one's `holders`.
+/// `name` and every device stacked on it, through each one's `holders` and a holder's own
+/// partitions (a partitioned md array on whole disks).
 fn stack(root: &Path, at: &Path, name: &str, out: &mut Vec<String>) {
     if out.iter().any(|n| n == name) || out.len() > 32 {
         return;
     }
     out.push(name.to_string());
+    for (n, p) in partitions(at) {
+        stack(root, &p, &n, out);
+    }
     let Ok(dir) = std::fs::read_dir(at.join("holders")) else {
         return;
     };
@@ -103,18 +140,8 @@ fn stack(root: &Path, at: &Path, name: &str, out: &mut Vec<String>) {
     }
 }
 
-/// The mount points of block device `name` at `at`, or of anything stacked on it.
-fn mounts_of<'a>(root: &Path, at: &Path, name: &str, mounts: &'a [Mount]) -> Vec<&'a Mount> {
-    let mut names = Vec::new();
-    stack(root, at, name, &mut names);
-    mounts.iter().filter(|m| names.contains(&m.block)).collect()
-}
-
-/// Disk `disk`'s partitions under `root`, by name, with `mounts` placed on them. A disk with a
-/// file system and no partition table is its own one partition.
-pub fn scan(root: &Path, disk: &str, mounts: &[Mount]) -> Vec<Partition> {
-    let at = root.join("sys/block").join(disk);
-    let mut found: Vec<(String, std::path::PathBuf)> = std::fs::read_dir(&at)
+fn partitions(at: &Path) -> Vec<(String, PathBuf)> {
+    let mut found: Vec<(String, PathBuf)> = std::fs::read_dir(at)
         .map(|d| {
             d.flatten()
                 .filter(|e| e.path().join("partition").exists())
@@ -123,6 +150,24 @@ pub fn scan(root: &Path, disk: &str, mounts: &[Mount]) -> Vec<Partition> {
         })
         .unwrap_or_default();
     found.sort();
+    found
+}
+
+/// The mounts of block device `name` at `at`, or of anything stacked on it.
+fn mounts_of(root: &Path, at: &Path, name: &str, mounts: &[Mount]) -> Vec<Mount> {
+    let mut names = Vec::new();
+    stack(root, at, name, &mut names);
+    (mounts.iter())
+        .filter(|m| names.contains(&m.block))
+        .cloned()
+        .collect()
+}
+
+/// Disk `disk`'s partitions under `root`, by name, each with the mounts of `mounts` on it. A
+/// disk with a file system and no partition table is its own one partition.
+pub fn scan(root: &Path, disk: &str, mounts: &[Mount]) -> Vec<(Partition, Vec<Mount>)> {
+    let at = root.join("sys/block").join(disk);
+    let mut found = partitions(&at);
     if found.is_empty() && !mounts_of(root, &at, disk, mounts).is_empty() {
         found.push((disk.to_string(), at.clone()));
     }
@@ -133,20 +178,45 @@ pub fn scan(root: &Path, disk: &str, mounts: &[Mount]) -> Vec<Partition> {
             let sectors: u64 = read_trim(&p.join("size"))
                 .and_then(|s| s.parse().ok())
                 .unwrap_or(0);
-            Partition {
+            let part = Partition {
                 fs: (on.first().map(|m| m.fs.clone()))
                     .or_else(|| udev_prop(root, &p, "ID_FS_TYPE")),
                 mounts: on.iter().map(|m| m.target.clone()).collect(),
                 bytes: sectors * super::disk::SECTOR,
                 name,
-            }
+            };
+            (part, on)
         })
         .collect()
 }
 
-/// The used and whole bytes of the file system mounted at `target`, under `root`.
-pub fn usage(root: &Path, target: &str) -> Option<(u64, u64)> {
-    let p = root.join(target.trim_start_matches('/'));
+/// The used and whole bytes of the file systems in `on` together, through `stat`: once per
+/// block device, at its first mount (btrfs subvolumes share one file system). FUSE is left
+/// out, as `statvfs` waits on its daemon.
+pub fn usage_of(on: &[Mount], stat: impl Fn(&Mount) -> Option<(u64, u64)>) -> Option<(u64, u64)> {
+    let mut seen = Vec::new();
+    (on.iter())
+        .filter(|m| !m.fs.starts_with("fuse"))
+        .filter(|m| {
+            let first = !seen.contains(&&m.block);
+            if first {
+                seen.push(&m.block);
+            }
+            first
+        })
+        .filter_map(stat)
+        .reduce(|(u, t), (u2, t2)| (u + u2, t + t2))
+}
+
+/// The used and whole bytes of the file system of `m` under `root`, None once its mount point
+/// reports another device (unmounted since the mount table was read).
+pub fn usage(root: &Path, m: &Mount) -> Option<(u64, u64)> {
+    let p = root.join(m.target.trim_start_matches('/'));
+    if let Some(dev) = &m.dev
+        && dev_of(&p).map(dev_text).as_ref() != Some(dev)
+    {
+        return None;
+    }
     let c = std::ffi::CString::new(p.into_os_string().into_encoded_bytes()).ok()?;
     let mut st = std::mem::MaybeUninit::<libc::statvfs>::uninit();
     // SAFETY: c is a NUL-terminated path and st is valid for statvfs to write.

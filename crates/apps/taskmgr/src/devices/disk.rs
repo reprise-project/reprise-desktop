@@ -13,6 +13,10 @@ pub enum Kind {
     #[default]
     Ssd,
     Hdd,
+    /// A USB stick or card reader, which may report itself rotational.
+    Removable,
+    Sd,
+    Emmc,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -71,9 +75,17 @@ pub fn scan(root: &Path) -> Vec<Disk> {
                     .or_else(|| super::parts::udev_prop(root, &at, udev))
             };
             let model = first(&["device/model", "device/name"], "ID_MODEL").unwrap_or_default();
+            let flag = |f: &str| read_trim(&at.join(f)).as_deref() == Some("1");
             let kind = if name.starts_with("nvme") || at.join("device/transport").exists() {
                 Kind::Nvme
-            } else if read_trim(&at.join("queue/rotational")).as_deref() == Some("1") {
+            } else if name.starts_with("mmcblk") {
+                match read_trim(&at.join("device/type")).as_deref() {
+                    Some("SD") => Kind::Sd,
+                    _ => Kind::Emmc,
+                }
+            } else if flag("removable") {
+                Kind::Removable
+            } else if flag("queue/rotational") {
                 Kind::Hdd
             } else {
                 Kind::Ssd
@@ -186,5 +198,33 @@ mod tests {
         assert_eq!(got[1].model, "SKHynix_HFS001TDE9X081N");
         assert_eq!(got[1].bytes, 2_000_409_264 * 512);
         assert_eq!(got[2].model, "", "no model file");
+    }
+
+    #[test]
+    fn a_removable_or_mmc_disk_is_told_before_a_rotational_one() {
+        let root = tempfile::tempdir().unwrap();
+        let block = root.path().join("sys/block");
+        let disk = |name: &str, files: &[(&str, &str)]| {
+            let d = block.join(name);
+            std::fs::create_dir_all(d.join("device")).unwrap();
+            std::fs::create_dir_all(d.join("queue")).unwrap();
+            std::fs::write(d.join("size"), "1000\n").unwrap();
+            for (f, v) in files {
+                std::fs::write(d.join(f), format!("{v}\n")).unwrap();
+            }
+        };
+        disk("mmcblk0", &[("device/type", "MMC"), ("removable", "0")]);
+        disk(
+            "mmcblk1",
+            &[("device/type", "SD"), ("queue/rotational", "1")],
+        );
+        disk("sda", &[("removable", "1"), ("queue/rotational", "1")]);
+        disk("sdb", &[("removable", "0"), ("queue/rotational", "1")]);
+        disk("sdc", &[("removable", "0"), ("queue/rotational", "0")]);
+        let kinds: Vec<Kind> = scan(root.path()).into_iter().map(|d| d.kind).collect();
+        assert_eq!(
+            kinds,
+            [Kind::Emmc, Kind::Sd, Kind::Removable, Kind::Hdd, Kind::Ssd]
+        );
     }
 }
