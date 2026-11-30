@@ -67,7 +67,7 @@ enum Prompt {
     Error,
     /// Save changes before `Then`; Yes saves first, No goes ahead, Cancel stays.
     SaveChanges(Then),
-    Overwrite(PathBuf, file::Kind),
+    Overwrite(PathBuf, reprisefs::stillfile::Still),
     /// The picture's file takes no writes; OK opens Save As on its name, then `Then` runs.
     ReadOnly(Option<Then>),
     /// The file came out of a zip; Yes writes the picture into it, No opens Save As on its name,
@@ -102,6 +102,8 @@ struct Paint {
     /// it lands.
     zip_save: JobBox,
     zip_then: Option<Then>,
+    /// A JPEG XL save's encode while its worker runs.
+    encoding: Option<files::Encoding>,
     waker: Option<Waker>,
     /// JPEG quality, from Save As.
     quality: u8,
@@ -183,6 +185,7 @@ impl Paint {
             zip_entry: path.as_deref().and_then(zip_entry),
             zip_save: JobBox::default(),
             zip_then: None,
+            encoding: None,
             waker: None,
             path,
             quality: file::DEFAULT_QUALITY,
@@ -371,9 +374,10 @@ impl App for Paint {
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         self.dialog_text = ctx.text.clone();
         self.prime(ctx);
-        // The save into a zip writes the picture as it was: no window edits or saves meanwhile.
-        if self.zip_save.running() && !self.zip_save.owns(win) && repriseapp::jobbox::is_input(&ev)
-        {
+        // A save into a zip or a JPEG XL save writes the picture as it was: no window edits or
+        // saves meanwhile.
+        let saving = self.zip_save.running() || self.encoding.is_some();
+        if saving && !self.zip_save.owns(win) && repriseapp::jobbox::is_input(&ev) {
             return Reply::none();
         }
         if win != MAIN {
@@ -383,6 +387,10 @@ impl App for Paint {
         let saved = match (win, &ev) {
             (MAIN, Event::Wake) => self.zip_save.wake(),
             _ => Woke::Nothing,
+        };
+        let encoded = match (win, &ev) {
+            (MAIN, Event::Wake) => self.encode_woke(),
+            _ => None,
         };
         let reply = match win {
             _ if self.zip_save.owns(win) => self.zip_save.event(&ev, ctx),
@@ -400,6 +408,10 @@ impl App for Paint {
             Woke::Nothing => reply,
             Woke::Shown => reply.and(Reply::redraw_all()),
             Woke::Ended(ended) => reply.and(self.zip_saved(ended)),
+        };
+        let reply = match encoded {
+            Some(landed) => reply.and(landed),
+            None => reply,
         };
         self.sync_menus();
         Reply {

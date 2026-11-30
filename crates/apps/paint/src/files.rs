@@ -2,19 +2,41 @@
 //! changes is let go, and the Open and Save As dialogs as this host runs them.
 
 use super::*;
-use crate::file::Kind;
 use repriseapp::filedlg::{Driven, taken};
+use reprisefs::stillfile::{PngLevel, Still};
 use reprisekit::controls::combo::{self, Combo};
 use reprisekit::controls::filedlg::{self, DlgMode, Fields};
 use reprisekit::controls::form::{Control, Item};
 use std::path::Path;
+use std::sync::mpsc::{Receiver, TryRecvError};
 
 const QUALITY: &str = "quality";
 const QUALITIES: [u8; 4] = [100, 90, 75, 50];
 const QUALITY_ROW_H: i32 = combo::COMBO_H + 8;
 
-/// Save As's types, in its Save as type list.
-const SAVE_KINDS: [Kind; 3] = [Kind::Png, Kind::Jpeg, Kind::Bmp];
+/// The type an unsaved picture is kept in for recovery: quick to write when Paint is ending.
+const RECOVERY: Still = Still::Png(PngLevel::Fast);
+
+/// A JPEG XL encode on its worker, and where its bytes go once it ends.
+pub(crate) struct Encoding {
+    bytes: Receiver<Result<Vec<u8>, String>>,
+    to: Dest,
+}
+
+/// Where an encoded picture goes.
+enum Dest {
+    /// Its file, then [`After`].
+    File(PathBuf, After),
+    /// The zip it came out of, then `Then` once that lands.
+    Zip(Option<Then>),
+}
+
+/// What follows once a save's file landed.
+enum After {
+    Then(Option<Then>),
+    /// Save As's file: the picture takes its name, Save As closes and what waited on it runs.
+    SaveAs,
+}
 
 fn quality_row(quality: u8) -> Form {
     let names = [
@@ -48,13 +70,13 @@ fn quality_row(quality: u8) -> Form {
 }
 
 /// `path` with the type's extension added when its own names no type Paint saves.
-pub fn with_ext(path: PathBuf, kind: Kind) -> PathBuf {
-    if Kind::of(&path).is_some() {
+pub fn with_ext(path: PathBuf, how: &Still) -> PathBuf {
+    if file::still_of(&path, file::DEFAULT_QUALITY).is_some() {
         return path;
     }
     let mut s = path.into_os_string();
     s.push(".");
-    s.push(kind.ext());
+    s.push(how.extension());
     PathBuf::from(s)
 }
 
@@ -103,14 +125,19 @@ impl Paint {
             accept_label: tr!("save-button"),
             mode: DlgMode::Save,
             multiple: false,
-            filters: vec![tr!("filter-png"), tr!("filter-jpeg"), tr!("filter-bmp")],
+            filters: vec![
+                tr!("filter-png"),
+                tr!("filter-jpeg"),
+                tr!("filter-jxl"),
+                tr!("filter-bmp"),
+            ],
         });
         dlg.set_extra(quality_row(self.quality), QUALITY_ROW_H);
         if let Some(stem) = (self.path.as_deref())
-            .filter(|p| Kind::of(p).is_none())
+            .filter(|p| file::still_of(p, self.quality).is_none())
             .and_then(Path::file_stem)
         {
-            dlg.set_file_name(&format!("{}.{}", stem.to_string_lossy(), Kind::Png.ext()));
+            dlg.set_file_name(&format!("{}.png", stem.to_string_lossy()));
             dlg.set_filter(0);
         }
         self.saveas = Some(dlg);
@@ -179,7 +206,7 @@ impl Paint {
         match (what, answer) {
             (Prompt::SaveChanges(then), Some(0)) => {
                 self.agree_to_zip();
-                let Some((path, kind)) = self.writable() else {
+                let Some((path, how)) = self.writable() else {
                     self.after_save = Some(then);
                     self.saveas_dialog();
                     return Reply::redraw_all();
@@ -187,10 +214,7 @@ impl Paint {
                 if self.refuses(&path, Some(then.clone())) {
                     return Reply::redraw_all();
                 }
-                if self.write(&path, kind) {
-                    return self.run(then);
-                }
-                Reply::redraw_all()
+                self.write(path, how, After::Then(Some(then)))
             }
             (Prompt::SaveChanges(then), Some(1)) => {
                 self.doc.finish();
@@ -198,7 +222,7 @@ impl Paint {
                 self.forget_rescued();
                 self.run(then)
             }
-            (Prompt::Overwrite(path, kind), Some(0)) => self.saveas_write(path, kind),
+            (Prompt::Overwrite(path, how), Some(0)) => self.write(path, how, After::SaveAs),
             (Prompt::ReadOnly(then), Some(0)) | (Prompt::Update(then), Some(1)) => {
                 self.after_save = then;
                 self.saveas_dialog();
@@ -222,11 +246,10 @@ impl Paint {
         self.commit_text();
         self.doc.finish();
         match self.writable() {
-            Some((path, kind)) => {
-                if !self.refuses(&path, None) {
-                    self.write(&path, kind);
-                }
+            Some((path, how)) if !self.refuses(&path, None) => {
+                return self.write(path, how, After::Then(None));
             }
+            Some(_) => {}
             None => self.saveas_dialog(),
         }
         Reply::redraw_all()
@@ -285,18 +308,24 @@ impl Paint {
         let (Some(dlg), Some(path)) = (self.saveas.as_mut(), self.path.as_deref()) else {
             return;
         };
-        let Some(kind) = SAVE_KINDS.iter().position(|&k| Kind::of(path) == Some(k)) else {
+        let Some(how) = file::still_of(path, self.quality) else {
+            return;
+        };
+        let Some(at) = file::save_types(self.quality)
+            .iter()
+            .position(|t| *t == how)
+        else {
             return;
         };
         dlg.set_file_name(&path.file_name().unwrap_or_default().to_string_lossy());
-        dlg.set_filter(kind);
+        dlg.set_filter(at);
     }
 
     /// The picture's file and its type, when it is one Paint saves; a GIF, WebP or TIFF it
     /// opened goes through Save As.
-    fn writable(&self) -> Option<(PathBuf, Kind)> {
+    fn writable(&self) -> Option<(PathBuf, Still)> {
         let path = self.path.clone()?;
-        Kind::of(&path).map(|kind| (path, kind))
+        file::still_of(&path, self.quality).map(|how| (path, how))
     }
 
     /// Notes a Yes to updating the zip the picture came out of, so its saves stop asking.
@@ -306,29 +335,32 @@ impl Paint {
         }
     }
 
-    /// [`Paint::update_zip`], with `then` running once it lands.
+    /// Encodes the picture for the zip it came out of, then [`Paint::update_zip`] writes it
+    /// there and `then` runs once it lands; refused while a save runs.
     fn update_then(&mut self, then: Option<Then>) {
-        let started = self.update_zip();
-        self.zip_then = then.filter(|_| started);
-    }
-
-    /// Starts the job writing the picture into the zip it came out of, and then over its copy.
-    /// Its windows take no input until it ends ([`Paint::zip_saved`]); refused while one runs. A
-    /// picture that does not encode raises a box.
-    fn update_zip(&mut self) -> bool {
-        let (Some((path, kind)), Some((zip, inner, _))) = (self.writable(), self.zip_entry.clone())
-        else {
-            return false;
+        let Some((_, how)) = self.writable() else {
+            return;
         };
-        if self.zip_save.running() {
-            return false;
+        if self.zip_save.running() || self.encoding.is_some() {
+            return;
         }
         self.doc.finish();
-        let bytes = match file::encode(&self.doc.img, kind, self.quality) {
+        self.encode_to(how, Dest::Zip(then));
+    }
+
+    /// Starts the job writing `bytes` into the zip the picture came out of, and then over its
+    /// copy. Its windows take no input until it ends ([`Paint::zip_saved`]). A picture that did
+    /// not encode raises a box.
+    fn update_zip(&mut self, bytes: Result<Vec<u8>, String>, then: Option<Then>) {
+        let (Some((path, _)), Some((zip, inner, _))) = (self.writable(), self.zip_entry.clone())
+        else {
+            return;
+        };
+        let bytes = match bytes {
             Ok(bytes) => bytes,
             Err(why) => {
                 self.error(reprisefs::zipwrite::failure(&zip, &why));
-                return false;
+                return;
             }
         };
         let name = |p: &Path| {
@@ -356,7 +388,9 @@ impl Paint {
             },
         );
         let kind = reprisekit::controls::copyprogress::Kind::Compress;
-        self.zip_save.start(job, kind, names, self.waker.as_ref())
+        if self.zip_save.start(job, kind, names, self.waker.as_ref()) {
+            self.zip_then = then;
+        }
     }
 
     /// The save into a zip ended: once it landed the picture is saved and what waited on the save
@@ -379,30 +413,83 @@ impl Paint {
         }
     }
 
-    /// Writes the picture as shown: a paste that landed under the box that asked is laid down
-    /// first.
-    fn write(&mut self, path: &Path, kind: Kind) -> bool {
+    /// Writes the picture as shown to `path`, then `after` runs: a paste that landed under the
+    /// box that asked is laid down first.
+    fn write(&mut self, path: PathBuf, how: Still, after: After) -> Reply {
         self.doc.finish();
-        if self.refused(path) {
-            return false;
+        if self.refused(&path) {
+            return Reply::redraw_all();
         }
-        match file::save(&self.doc.img, path, kind, self.quality) {
-            Ok(()) => {
-                self.recent.record(path);
-                self.doc.dirty = false;
-                self.forget_rescued();
-                true
-            }
-            Err(e) => {
-                log::warn!("save {}: {e}", path.display());
-                self.error(tr!(
-                    "save-failed",
-                    path = path.display().to_string(),
-                    error = e
-                ));
-                false
-            }
+        self.encode_to(how, Dest::File(path, after))
+    }
+
+    /// Encodes the picture `how` for `to`. A JPEG XL takes seconds, so it encodes on a worker
+    /// and Paint's windows take no input until it ends ([`Paint::encode_woke`]).
+    fn encode_to(&mut self, how: Still, to: Dest) -> Reply {
+        if !matches!(how, Still::Jxl(_)) {
+            let bytes = file::encode(&self.doc.img, &how);
+            return self.encoded(bytes, to);
         }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let img = self.doc.img.clone();
+        let wake = self.waker.clone();
+        let worker = std::thread::Builder::new()
+            .name("paint-encode".into())
+            .spawn(move || {
+                let _ = tx.send(file::encode(&img, &how));
+                if let Some(w) = wake {
+                    w.wake();
+                }
+            });
+        if let Err(e) = worker {
+            return self.encoded(Err(e.to_string()), to);
+        }
+        self.encoding = Some(Encoding { bytes: rx, to });
+        Reply::redraw_all()
+    }
+
+    /// On `Event::Wake`: a worker's encode that ended goes where it was headed.
+    pub(crate) fn encode_woke(&mut self) -> Option<Reply> {
+        let bytes = match self.encoding.as_ref()?.bytes.try_recv() {
+            Ok(bytes) => bytes,
+            Err(TryRecvError::Empty) => return None,
+            Err(TryRecvError::Disconnected) => Err(tr!("encode-stopped")),
+        };
+        let to = self.encoding.take()?.to;
+        Some(self.encoded(bytes, to))
+    }
+
+    fn encoded(&mut self, bytes: Result<Vec<u8>, String>, to: Dest) -> Reply {
+        let (path, after) = match to {
+            Dest::File(path, after) => (path, after),
+            Dest::Zip(then) => {
+                self.update_zip(bytes, then);
+                return Reply::redraw_all();
+            }
+        };
+        let written = bytes.and_then(|b| file::write(&path, &b));
+        if let Err(e) = written {
+            log::warn!("save {}: {e}", path.display());
+            self.error(tr!(
+                "save-failed",
+                path = path.display().to_string(),
+                error = e
+            ));
+            return Reply::redraw_all();
+        }
+        self.recent.record(&path);
+        self.doc.dirty = false;
+        self.forget_rescued();
+        let then = match after {
+            After::Then(then) => then,
+            After::SaveAs => {
+                self.path = Some(path);
+                self.zip_entry = None;
+                self.saveas = None;
+                self.after_save.take()
+            }
+        };
+        then.map_or_else(Reply::redraw_all, |then| self.run(then))
     }
 
     /// The picture's file as the desktop background, saved first when it has changes; a copy out
@@ -412,11 +499,11 @@ impl Paint {
         self.doc.finish();
         let path = match (self.path.clone(), self.writable()) {
             (Some(path), _) if !self.doc.dirty => path,
-            (_, Some((path, kind))) => {
-                if self.refuses(&path, Some(Then::Background)) || !self.write(&path, kind) {
+            (_, Some((path, how))) => {
+                if self.refuses(&path, Some(Then::Background)) {
                     return Reply::redraw_all();
                 }
-                path
+                return self.write(path, how, After::Then(Some(Then::Background)));
             }
             (_, None) => {
                 self.after_save = Some(Then::Background);
@@ -447,9 +534,9 @@ impl Paint {
             .and_then(Path::file_stem)
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| tr!("untitled"));
-        let kept = file::encode(&self.doc.img, Kind::Png, 100).and_then(|bytes| {
+        let kept = file::encode(&self.doc.img, &RECOVERY).and_then(|bytes| {
             let pid = std::process::id();
-            reprisefs::recovery::write(&dir, pid, &stem, Kind::Png.ext(), &bytes)
+            reprisefs::recovery::write(&dir, pid, &stem, RECOVERY.extension(), &bytes)
                 .map_err(|e| e.to_string())
         });
         match kept {
@@ -466,7 +553,7 @@ impl Paint {
     /// Offers the recovery files left in the recovery folder, one question at a time.
     pub(crate) fn offer_recovered(&mut self) {
         let files = (self.rescue_dir.as_deref())
-            .map(|dir| reprisefs::recovery::found(dir, Kind::Png.ext()))
+            .map(|dir| reprisefs::recovery::found(dir, RECOVERY.extension()))
             .unwrap_or_default();
         for file in files {
             self.ask(
@@ -585,14 +672,20 @@ impl Paint {
                 return Reply::redraw_all();
             }
         };
-        let kind = self
-            .saveas
-            .as_ref()
-            .and_then(|d| SAVE_KINDS.get(d.filter()).copied())
-            .unwrap_or(Kind::Png);
+        if let Some(q) = (self.saveas.as_ref())
+            .and_then(FileDlg::extra)
+            .and_then(|f| f.combo_selected(QUALITY))
+            .and_then(|i| QUALITIES.get(i))
+        {
+            self.quality = *q;
+        }
+        let types = file::save_types(self.quality);
+        let how = (self.saveas.as_ref())
+            .and_then(|d| types.get(d.filter()).copied())
+            .unwrap_or(types[0]);
         let quoted = self.saveas.as_ref().is_some_and(FileDlg::name_quoted);
-        let path = if quoted { path } else { with_ext(path, kind) };
-        let kind = Kind::of(&path).unwrap_or(kind);
+        let path = if quoted { path } else { with_ext(path, &how) };
+        let how = file::still_of(&path, self.quality).unwrap_or(how);
         if self.refused(&path) {
             return Reply::redraw_all();
         }
@@ -601,31 +694,11 @@ impl Paint {
                 tr!("overwrite", path = path.display().to_string()),
                 vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
                 1,
-                Prompt::Overwrite(path, kind),
+                Prompt::Overwrite(path, how),
             );
             return Reply::redraw_all();
         }
-        self.saveas_write(path, kind)
-    }
-
-    fn saveas_write(&mut self, path: PathBuf, kind: Kind) -> Reply {
-        if let Some(q) = (self.saveas.as_ref())
-            .and_then(FileDlg::extra)
-            .and_then(|f| f.combo_selected(QUALITY))
-            .and_then(|i| QUALITIES.get(i))
-        {
-            self.quality = *q;
-        }
-        if !self.write(&path, kind) {
-            return Reply::redraw_all();
-        }
-        self.path = Some(path);
-        self.zip_entry = None;
-        self.saveas = None;
-        match self.after_save.take() {
-            Some(then) => self.run(then),
-            None => Reply::redraw_all(),
-        }
+        self.write(path, how, After::SaveAs)
     }
 }
 

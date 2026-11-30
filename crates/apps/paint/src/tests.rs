@@ -3,11 +3,14 @@ use crate::bitmap::BLACK;
 use crate::view::Lay;
 use repriseapp::filedlg::Driven;
 use repriseapp::{BTN_LEFT, BTN_RIGHT, KeyInput, Mods, PointerInput};
+use reprisefs::stillfile::{PngLevel, Still};
 use reprisekit::controls::palette;
 use reprisekit::controls::sizehandles;
 use reprisekit::controls::toolbox::{self, Hit};
 use reprisekit::interface::Interface;
 use std::path::Path;
+
+const PNG: Still = Still::Png(PngLevel::Default);
 
 pub(crate) fn test_ctx() -> Ctx {
     Ctx {
@@ -723,14 +726,58 @@ fn no_on_the_recovered_question_removes_the_file_and_leaves_the_picture() {
 
 #[test]
 fn save_as_adds_the_types_extension_only_when_missing() {
-    use crate::file::Kind;
     let p = PathBuf::from("/home/u/Pictures/cat");
     assert_eq!(
-        files::with_ext(p, Kind::Jpeg),
+        files::with_ext(p.clone(), &Still::Jpg(90)),
         PathBuf::from("/home/u/Pictures/cat.jpg")
     );
+    let jxl = file::save_types(90)[2];
+    assert_eq!(
+        files::with_ext(p, &jxl),
+        PathBuf::from("/home/u/Pictures/cat.jxl")
+    );
     let png = PathBuf::from("/home/u/Pictures/cat.PNG");
-    assert_eq!(files::with_ext(png.clone(), Kind::Bmp), png);
+    assert_eq!(files::with_ext(png.clone(), &Still::Bmp), png);
+}
+
+#[test]
+fn save_as_offers_png_jpeg_jpeg_xl_and_bmp_in_that_order() {
+    let types = file::save_types(75);
+    let exts: Vec<&str> = types.iter().map(Still::extension).collect();
+    assert_eq!(exts, ["png", "jpg", "jxl", "bmp"]);
+    assert_eq!(types[1], Still::Jpg(75), "JPEG takes the quality row's");
+    let mut p = Paint::new(None);
+    p.saveas_dialog();
+    let dlg = p.saveas.as_mut().unwrap();
+    dlg.set_filter(2);
+    dlg.set_file_name("cat");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cat");
+    p.saveas_driven(Driven::Picked(path));
+    let encoding = p.encoding.is_some();
+    let landed = wait_for_encode(&mut p);
+    assert!(encoding, "a JPEG XL encodes on a worker");
+    if landed {
+        assert_eq!(
+            p.path.as_deref(),
+            Some(dir.path().join("cat.jxl").as_path())
+        );
+        assert!(p.saveas.is_none() && !p.doc.dirty);
+    } else {
+        assert!(p.saveas.is_some() && p.path.is_none(), "Save As stays up");
+    }
+}
+
+/// Lets a JPEG XL save's worker end and its result land, as the loop does on its wake; whether
+/// the file landed. Without reprise-encode and its codec here the save fails into its box.
+fn wait_for_encode(p: &mut Paint) -> bool {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while p.encode_woke().is_none() {
+        assert!(std::time::Instant::now() < until, "the encode ends");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(p.encoding.is_none());
+    p.prompt.is_empty()
 }
 
 #[test]
@@ -798,7 +845,7 @@ fn the_background_points_the_config_at_the_picture() {
 
 /// A 2x1 black picture as the clipboard gives it.
 fn black_png() -> Vec<u8> {
-    file::encode(&Bitmap::new(2, 1, BLACK), file::Kind::Png, 100).unwrap()
+    file::encode(&Bitmap::new(2, 1, BLACK), &PNG).unwrap()
 }
 
 /// A paste is answered whenever the clipboard's owner writes it, so it can land while a box over
@@ -807,7 +854,7 @@ fn black_png() -> Vec<u8> {
 fn a_picture_pasted_under_open_asks_to_save_before_the_pick_replaces_it() {
     let dir = tempfile::tempdir().unwrap();
     let picked = dir.path().join("picked.png");
-    file::save(&Bitmap::new(3, 3, WHITE), &picked, file::Kind::Png, 100).unwrap();
+    file::save(&Bitmap::new(3, 3, WHITE), &picked, &PNG).unwrap();
     let mut ctx = test_ctx();
     let mut p = Paint::new(None);
     p.command(menu::title::FILE, menu::row::OPEN, &ctx);
@@ -838,7 +885,7 @@ fn a_picture_pasted_under_open_asks_to_save_before_the_pick_replaces_it() {
 fn no_on_save_changes_lets_go_of_a_picture_pasted_under_it() {
     let dir = tempfile::tempdir().unwrap();
     let picked = dir.path().join("picked.png");
-    file::save(&Bitmap::new(3, 3, WHITE), &picked, file::Kind::Png, 100).unwrap();
+    file::save(&Bitmap::new(3, 3, WHITE), &picked, &PNG).unwrap();
     let mut ctx = test_ctx();
     let mut p = changed_picture(dir.path(), &mut ctx);
     p.command(menu::title::FILE, menu::row::OPEN, &ctx);
@@ -1158,7 +1205,7 @@ fn opened_and_saved_pictures_go_to_the_recent_files_as_paint_s() {
     let dir = tempfile::tempdir().unwrap();
     let xbel = dir.path().join("recently-used.xbel");
     let (opened, saved_as) = (dir.path().join("opened.png"), dir.path().join("saved.png"));
-    file::save(&Bitmap::new(3, 3, WHITE), &opened, file::Kind::Png, 100).unwrap();
+    file::save(&Bitmap::new(3, 3, WHITE), &opened, &PNG).unwrap();
     let mut ctx = test_ctx();
     let mut p = Paint::new(None);
     p.recent = Recent::at(DESKTOP, Some(xbel.clone()));
@@ -1202,7 +1249,7 @@ fn saving_a_read_only_picture_says_so_and_ok_opens_save_as_on_its_name() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let pic = dir.path().join("dunes.bmp");
-    file::save(&Bitmap::new(3, 3, WHITE), &pic, file::Kind::Bmp, 100).unwrap();
+    file::save(&Bitmap::new(3, 3, WHITE), &pic, &Still::Bmp).unwrap();
     std::fs::set_permissions(&pic, std::fs::Permissions::from_mode(0o400)).unwrap();
     // Root writes through any mode, so there is nothing to check.
     if std::fs::OpenOptions::new().write(true).open(&pic).is_ok() {
@@ -1219,7 +1266,7 @@ fn saving_a_read_only_picture_says_so_and_ok_opens_save_as_on_its_name() {
     p.prompt.close();
     p.answered(what, Some(0));
     let dlg = p.saveas.as_ref().expect("OK opens Save As");
-    assert_eq!((dlg.file_name(), dlg.filter()), ("dunes.bmp", 2));
+    assert_eq!((dlg.file_name(), dlg.filter()), ("dunes.bmp", 3));
     assert_eq!(p.after_save, Some(Then::Quit));
     assert_eq!(std::fs::read(&pic).unwrap(), bytes);
 }
@@ -1229,7 +1276,7 @@ fn save_as_onto_a_read_only_picture_says_so_before_asking_to_replace_it() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let pic = dir.path().join("dunes.png");
-    file::save(&Bitmap::new(3, 3, WHITE), &pic, file::Kind::Png, 100).unwrap();
+    file::save(&Bitmap::new(3, 3, WHITE), &pic, &PNG).unwrap();
     std::fs::set_permissions(&pic, std::fs::Permissions::from_mode(0o400)).unwrap();
     // Root writes through any mode, so there is nothing to check.
     if std::fs::OpenOptions::new().write(true).open(&pic).is_ok() {
@@ -1251,7 +1298,7 @@ fn read_only_picture() -> Option<(tempfile::TempDir, PathBuf)> {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let pic = dir.path().join("dunes.bmp");
-    file::save(&Bitmap::new(3, 3, WHITE), &pic, file::Kind::Bmp, 100).unwrap();
+    file::save(&Bitmap::new(3, 3, WHITE), &pic, &Still::Bmp).unwrap();
     std::fs::set_permissions(&pic, std::fs::Permissions::from_mode(0o400)).unwrap();
     let writable = std::fs::OpenOptions::new().write(true).open(&pic).is_ok();
     (!writable).then_some((dir, pic))
