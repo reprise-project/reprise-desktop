@@ -95,6 +95,7 @@ pick-memory = Memory Usage
 pick-threads = Thread Count
 pick-disk = Disk Read and Write
 pick-gpu = GPU Usage
+pick-gpu-memory = GPU Memory
 pick-cmdline = Command Line
 move-up = Move &Up
 move-down = Move &Down

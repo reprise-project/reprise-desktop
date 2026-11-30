@@ -890,7 +890,8 @@ impl TaskMgr {
         let apps = self.page() == Page::Applications;
         let has = |c| self.columns.contains(&c);
         self.send(worker::Cmd::Disk(apps || has(ProcColumn::Disk)));
-        self.send(worker::Cmd::Gpu(apps || has(ProcColumn::Gpu)));
+        let drm = self.columns.iter().any(|c| c.reads_drm());
+        self.send(worker::Cmd::Gpu(apps || drm));
         self.send(worker::Cmd::Programs(apps));
     }
 
@@ -2138,7 +2139,7 @@ impl App for TaskMgr {
             s.disk = apps || self.columns.contains(&ProcColumn::Disk);
             s.programs = apps;
             if let Some(d) = s.devices.as_mut() {
-                d.proc_gpu = apps || self.columns.contains(&ProcColumn::Gpu);
+                d.proc_gpu = apps || self.columns.iter().any(|c| c.reads_drm());
             }
             let (tx, rx) = std::sync::mpsc::channel();
             let wake = waker.clone();

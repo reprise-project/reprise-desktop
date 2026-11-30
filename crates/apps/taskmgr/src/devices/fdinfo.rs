@@ -29,10 +29,11 @@ pub struct Client {
     pub pdev: String,
     pub id: u64,
     pub engines: Vec<Engine>,
-    /// Bytes resident over the device's memory regions (`drm-resident-*`, else an older
-    /// driver's `drm-memory-*`); the `cpu` region is system memory a client pinned, which a
-    /// process's own memory counts already. None without either line.
-    pub resident: Option<u64>,
+    /// Bytes over the device's memory regions: resident (`drm-resident-*`), else an older
+    /// driver's `drm-memory-*`, else what the client allocated (`drm-total-*`) for a driver that
+    /// reports only that. The `cpu` region is system memory a client pinned, which a process's
+    /// own memory counts already. None without any of them.
+    pub memory: Option<u64>,
 }
 
 /// A client in fdinfo text, None unless it is a DRM client with a device and an id.
@@ -43,7 +44,8 @@ pub fn parse(s: &str) -> Option<Client> {
     let mut cycles: HashMap<String, u64> = HashMap::new();
     let mut totals: HashMap<String, u64> = HashMap::new();
     let mut capacity: HashMap<String, u32> = HashMap::new();
-    let (mut resident, mut legacy): (Option<u64>, Option<u64>) = (None, None);
+    let (mut resident, mut legacy, mut total): (Option<u64>, Option<u64>, Option<u64>) =
+        (None, None, None);
     let mut drm = false;
     for line in s.lines() {
         let Some((key, value)) = line.split_once(':') else {
@@ -75,6 +77,8 @@ pub fn parse(s: &str) -> Option<Client> {
             if let Some(n) = number() {
                 totals.insert(e.into(), n);
             }
+        } else if let Some(region) = key.strip_prefix("drm-total-") {
+            add_bytes(&mut total, region, value);
         } else if let Some(e) = key.strip_prefix("drm-cycles-")
             && let Some(n) = number()
         {
@@ -108,7 +112,7 @@ pub fn parse(s: &str) -> Option<Client> {
         pdev: pdev?,
         id: id?,
         engines,
-        resident: resident.or(legacy),
+        memory: resident.or(legacy).or(total),
     })
 }
 
@@ -136,7 +140,7 @@ pub fn memory(clients: &[(i32, Client)]) -> HashMap<i32, u64> {
     let mut seen = std::collections::HashSet::new();
     let mut out = HashMap::new();
     for (pid, c) in clients {
-        if let Some(bytes) = c.resident
+        if let Some(bytes) = c.memory
             && seen.insert((c.pdev.as_str(), c.id))
         {
             *out.entry(*pid).or_insert(0) += bytes;
@@ -318,7 +322,7 @@ mod tests {
                     capacity: 1,
                 })
                 .collect(),
-            resident: None,
+            memory: None,
         }
     }
 
@@ -382,9 +386,9 @@ mod tests {
                     drm-resident-gtt:\t1 MiB\ndrm-resident-cpu:\t512 KiB\n";
         let c = parse(text).unwrap();
         assert_eq!(
-            c.resident,
+            c.memory,
             Some(2048 * 1024 + 1024 * 1024),
-            "vram and gtt, not cpu"
+            "resident vram and gtt, not cpu"
         );
     }
 
@@ -392,19 +396,22 @@ mod tests {
     fn an_older_driver_reports_memory_without_resident_lines() {
         let text = "drm-driver:\tamdgpu\ndrm-pdev:\t0000:03:00.0\ndrm-client-id:\t3\n\
                     drm-memory-vram:\t100 KiB\ndrm-memory-gtt:\t28 KiB\n";
-        assert_eq!(parse(text).unwrap().resident, Some(128 * 1024));
+        assert_eq!(parse(text).unwrap().memory, Some(128 * 1024));
         assert_eq!(
-            parse(I915).unwrap().resident,
-            None,
-            "drm-total is not resident"
+            parse(I915).unwrap().memory,
+            Some(236_156 * 1024),
+            "a driver printing only drm-total gives that"
         );
+        let cycles = "drm-driver:\txe\ndrm-client-id:\t7\ndrm-pdev:\t0000:00:02.0\n\
+                      drm-total-cycles-rcs:\t7655183225\n";
+        assert_eq!(parse(cycles).unwrap().memory, None, "cycles are no memory");
     }
 
     #[test]
     fn a_client_shared_by_two_processes_holds_memory_for_the_first() {
         let held = |pid, id| {
             let mut c = client("0000:00:02.0", id, &[]);
-            c.resident = Some(8 * 1024);
+            c.memory = Some(8 * 1024);
             (pid, c)
         };
         let clients = [

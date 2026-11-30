@@ -868,6 +868,29 @@ fn the_gpu_column_turns_the_gpu_client_reading_on_and_off() {
 }
 
 #[test]
+fn the_gpu_memory_column_reads_the_gpu_clients_and_shows_each_process_s_memory() {
+    let mut ctx = ctx();
+    let mut t = loaded(&mut ctx);
+    let (tx, cmds) = std::sync::mpsc::channel();
+    let (_out, rx) = std::sync::mpsc::channel();
+    t.worker = Some(worker::Handle { tx, rx });
+    open(&mut t, &mut ctx, Page::Processes);
+    sent(&cmds);
+    pick_columns(&mut t, &mut ctx, &["gpu_memory"]);
+    assert_eq!(
+        sent(&cmds),
+        [Sent::Disk(false), Sent::Gpu(true), Sent::Programs(false)]
+    );
+    let mut s = snapshot();
+    s.procs[2].gpu_mem = Some(3 << 20);
+    t.take(s, &mut ctx);
+    assert_eq!(t.procs.view.columns[5].title, "GPU Mem");
+    assert!(t.procs.view.columns[5].right);
+    assert_eq!(t.procs.view.rows[0].cells[5], "3,072 K");
+    assert_eq!(t.procs.view.rows[1].cells[5], "", "blank without a client");
+}
+
+#[test]
 fn hiding_the_sorted_column_sorts_by_image_name() {
     let mut ctx = ctx();
     let mut t = loaded(&mut ctx);

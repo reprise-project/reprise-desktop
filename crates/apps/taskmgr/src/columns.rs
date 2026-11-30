@@ -19,7 +19,15 @@ pub enum Column {
     Threads,
     Disk,
     Gpu,
+    GpuMemory,
     CommandLine,
+}
+
+impl Column {
+    /// Its value needs the per-process GPU reading.
+    pub fn reads_drm(self) -> bool {
+        matches!(self, Column::Gpu | Column::GpuMemory)
+    }
 }
 
 pub struct Spec {
@@ -39,7 +47,7 @@ pub struct Spec {
 
 /// Every column in the order they show by default and Select Columns lists the hidden ones in.
 /// Image Name always shows, first.
-pub const SPECS: [Spec; 9] = [
+pub const SPECS: [Spec; 10] = [
     Spec {
         col: Column::Name,
         key: "name",
@@ -121,6 +129,16 @@ pub const SPECS: [Spec; 9] = [
         ascending: false,
     },
     Spec {
+        col: Column::GpuMemory,
+        key: "gpu_memory",
+        title: || tr!("col-gpu-memory"),
+        label: || tr!("pick-gpu-memory"),
+        width: 72,
+        right: true,
+        shown: false,
+        ascending: false,
+    },
+    Spec {
         col: Column::CommandLine,
         key: "command_line",
         title: || tr!("col-cmdline"),
@@ -185,6 +203,7 @@ pub fn text(col: Column, p: &ProcRow) -> String {
         Column::Gpu => (p.gpu)
             .map(|g| format!("{:02}", (g * 100.0).round() as u64))
             .unwrap_or_default(),
+        Column::GpuMemory => (p.gpu_mem).map(|b| kb_text(b / 1024)).unwrap_or_default(),
         Column::CommandLine => command_line(p),
     }
 }
@@ -199,6 +218,7 @@ fn order(col: Column, a: &ProcRow, b: &ProcRow) -> Ordering {
         Column::Threads => a.threads.cmp(&b.threads),
         Column::Disk => a.disk.cmp(&b.disk),
         Column::Gpu => (a.gpu.unwrap_or(-1.0)).total_cmp(&b.gpu.unwrap_or(-1.0)),
+        Column::GpuMemory => a.gpu_mem.cmp(&b.gpu_mem),
         Column::CommandLine => command_line(a).cmp(&command_line(b)),
     }
 }
@@ -264,6 +284,22 @@ mod tests {
         assert_eq!(text(Column::Gpu, &rows[0]), "05");
         assert_eq!(text(Column::Gpu, &rows[1]), "");
         sort(&mut rows, Column::Gpu, false);
+        let pids: Vec<i32> = rows.iter().map(|p| p.pid).collect();
+        assert_eq!(pids, [1, 3, 2]);
+    }
+
+    #[test]
+    fn gpu_memory_is_in_k_blank_and_last_where_unreadable() {
+        let mut rows = vec![
+            row(1, "a", 0.0, 0),
+            row(2, "b", 0.0, 0),
+            row(3, "c", 0.0, 0),
+        ];
+        rows[0].gpu_mem = Some(5 * 1024 * 1024);
+        rows[2].gpu_mem = Some(0);
+        assert_eq!(text(Column::GpuMemory, &rows[0]), "5,120 K");
+        assert_eq!(text(Column::GpuMemory, &rows[1]), "");
+        sort(&mut rows, Column::GpuMemory, false);
         let pids: Vec<i32> = rows.iter().map(|p| p.pid).collect();
         assert_eq!(pids, [1, 3, 2]);
     }
