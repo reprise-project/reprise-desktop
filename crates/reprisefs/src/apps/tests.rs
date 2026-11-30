@@ -769,6 +769,138 @@ fn entries_of_one_name_list_once_reprise_s_own_first_then_by_the_lower_id() {
     );
 }
 
+/// The stems of the Control Panel's rows of `apps`.
+fn control_panel_stems(apps: &[AppEntry]) -> Vec<&str> {
+    (control_panel(apps).into_iter())
+        .map(|i| apps[i].id.stem())
+        .collect()
+}
+
+#[test]
+fn control_panel_lists_reprise_s_program_for_a_job_and_leaves_out_another_s() {
+    let apps = control_panel_apps();
+    let stems = control_panel_stems(&apps);
+    for gone in [
+        "cups",
+        "org.example.Mixer",
+        "org.pulseaudio.pavucontrol",
+        "system-config-printer",
+    ] {
+        assert!(!stems.contains(&gone), "{gone} is left out: {stems:?}");
+    }
+    assert!(stems.contains(&"reprise-printers") && stems.contains(&"reprise-volume"));
+    let no_volume: Vec<AppEntry> = (apps.iter())
+        .filter(|a| a.id.stem() != "reprise-volume")
+        .cloned()
+        .collect();
+    let stems = control_panel_stems(&no_volume);
+    assert!(
+        stems.contains(&"org.example.Mixer") && stems.contains(&"org.pulseaudio.pavucontrol"),
+        "with no mixer of Reprise's, the mixers stay: {stems:?}"
+    );
+}
+
+#[test]
+fn control_panel_keeps_a_program_with_a_job_reprise_s_lacks() {
+    let apps = control_panel_apps();
+    let stems = control_panel_stems(&apps);
+    assert!(stems.contains(&"hp-toolbox"), "Printing and Scanning");
+    assert!(stems.contains(&"scope-panel"), "Mixer and HardwareSettings");
+}
+
+#[test]
+fn control_panel_keeps_a_program_with_only_a_broad_settings_category() {
+    let apps = control_panel_apps();
+    assert!(
+        control_panel_stems(&apps).contains(&"nvidia-settings"),
+        "HardwareSettings alone, next to Bluetooth Devices filed under it"
+    );
+}
+
+#[test]
+fn control_panel_names_compare_among_settings_entries_only() {
+    let apps = control_panel_apps();
+    let stems = control_panel_stems(&apps);
+    assert!(stems.contains(&"b-displays"), "{stems:?}");
+    assert!(!stems.contains(&"a-displays"), "not a Settings entry");
+}
+
+/// Control Panel candidates, sorted by name as the index is.
+fn control_panel_apps() -> Vec<AppEntry> {
+    let app = |name: &str, id: &str, categories: &str| AppEntry {
+        plain_name: None,
+        name: name.into(),
+        exec_line: name.to_lowercase(),
+        terminal: false,
+        id: id.parse().unwrap(),
+        icon: None,
+        startup_wm_class: None,
+        categories: split_list(Some(categories)),
+        mime_types: Vec::new(),
+        shown: true,
+        path: None,
+        actions: Vec::new(),
+    };
+    vec![
+        app(
+            "Bluetooth Devices",
+            "reprise-bluetooth.desktop",
+            "Settings;HardwareSettings;",
+        ),
+        app(
+            "Device Manager",
+            "hp-toolbox.desktop",
+            "Settings;HardwareSettings;Printing;Scanning;",
+        ),
+        app("Displays", "a-displays.desktop", "Utility;"),
+        app(
+            "Displays",
+            "b-displays.desktop",
+            "Settings;DesktopSettings;",
+        ),
+        app(
+            "GPU Settings",
+            "nvidia-settings.desktop",
+            "Settings;HardwareSettings;",
+        ),
+        app(
+            "Manage Printing",
+            "cups.desktop",
+            "System;Settings;Printing;HardwareSettings;X-Red-Hat-Base;",
+        ),
+        app(
+            "Mixer",
+            "org.example.Mixer.desktop",
+            "AudioVideo;Audio;Mixer;Qt;Settings;",
+        ),
+        app(
+            "Print Settings",
+            "system-config-printer.desktop",
+            "System;Settings;HardwareSettings;Printing;GTK;",
+        ),
+        app(
+            "Printers",
+            "reprise-printers.desktop",
+            "Settings;HardwareSettings;Printing;",
+        ),
+        app(
+            "Scope Panel",
+            "scope-panel.desktop",
+            "AudioVideo;Audio;Mixer;HardwareSettings;Settings;",
+        ),
+        app(
+            "Volume Control",
+            "org.pulseaudio.pavucontrol.desktop",
+            "AudioVideo;Audio;Mixer;GTK;Settings;X-XFCE-SettingsDialog;X-XFCE-HardwareSettings;",
+        ),
+        app(
+            "Volume Control",
+            "reprise-volume.desktop",
+            "AudioVideo;Audio;Mixer;Settings;",
+        ),
+    ]
+}
+
 #[test]
 fn mime_db_answers_per_table_in_order() {
     let db = MimeDb::parse([

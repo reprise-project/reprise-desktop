@@ -267,9 +267,7 @@ impl State {
             },
             MenuTarget::Settings => {
                 let apps: Rc<[AppEntry]> = Rc::from(self.app_index.as_slice());
-                let rows = (0..apps.len())
-                    .filter(|&i| apps[i].shown && apps[i].in_category("Settings"))
-                    .collect();
+                let rows = reprisefs::apps::control_panel(&apps);
                 let apps = AppRows { apps, rows };
                 (app_items(self, &apps), MenuKind::Programs(apps))
             }

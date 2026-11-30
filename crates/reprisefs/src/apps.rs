@@ -1645,15 +1645,21 @@ const GROUPS: &[(&str, &str)] = &[
 
 const OTHER: &str = "Other";
 
+fn is_own(a: &AppEntry) -> bool {
+    crate::multicall::PROGRAMS.contains(&a.id.stem())
+}
+
 /// Which of `apps` the menus and search list: the shown entries, one per name. Of entries that
 /// share a name, Reprise's own program is listed, else the one with the lowest id.
 pub fn one_per_name(apps: &[AppEntry]) -> Vec<bool> {
-    let rank = |a: &AppEntry| {
-        let own = crate::multicall::PROGRAMS.contains(&a.id.stem());
-        (!own, a.id.clone())
-    };
+    one_per_name_of(apps, |a| a.shown)
+}
+
+/// [`one_per_name`] among the entries `keep` takes.
+fn one_per_name_of(apps: &[AppEntry], keep: impl Fn(&AppEntry) -> bool) -> Vec<bool> {
+    let rank = |a: &AppEntry| (!is_own(a), a.id.clone());
     let mut first: HashMap<&str, usize> = HashMap::new();
-    for (i, a) in apps.iter().enumerate().filter(|(_, a)| a.shown) {
+    for (i, a) in apps.iter().enumerate().filter(|(_, a)| keep(a)) {
         let k = first.entry(a.name.as_str()).or_insert(i);
         if rank(a) < rank(&apps[*k]) {
             *k = i;
@@ -1661,6 +1667,56 @@ pub fn one_per_name(apps: &[AppEntry]) -> Vec<bool> {
     }
     (0..apps.len())
         .map(|i| first.get(apps[i].name.as_str()) == Some(&i))
+        .collect()
+}
+
+/// Additional categories that say what a program is built with, not what it does.
+const TOOLKITS: &[&str] = &[
+    "GTK",
+    "Qt",
+    "KDE",
+    "GNOME",
+    "XFCE",
+    "DDE",
+    "Motif",
+    "Java",
+    "GNUstep",
+    "ConsoleOnly",
+];
+
+/// The broad Settings subcategories: they file a program, but name no job of their own.
+const BROAD: &[&str] = &["HardwareSettings", "DesktopSettings"];
+
+/// The categories of `a` that say what it does: those past the main categories of [`GROUPS`],
+/// [`TOOLKITS`] and the `X-` extensions.
+fn jobs(a: &AppEntry) -> Vec<&str> {
+    (a.categories.iter())
+        .map(String::as_str)
+        .filter(|c| !c.starts_with("X-") && !TOOLKITS.contains(c))
+        .filter(|c| !GROUPS.iter().any(|(main, _)| main == c))
+        .collect()
+}
+
+/// The Control Panel's rows of `apps`: the shown `Settings` entries, one per name as in
+/// [`one_per_name`], less another program's entry that Reprise's program for its job stands in
+/// for. That entry has a job ([`jobs`]) other than a [`BROAD`] one, and every job it has is one
+/// of a Reprise program listed there: Volume Control (`Mixer`) stands in for another mixer,
+/// Printers (`HardwareSettings;Printing`) for a printer manager. A program that does more
+/// (`Printing;Scanning`, `Mixer;HardwareSettings`) or only a broad job stays.
+pub fn control_panel(apps: &[AppEntry]) -> Vec<usize> {
+    let listed = one_per_name_of(apps, |a| a.shown && a.in_category("Settings"));
+    let rows: Vec<usize> = (0..apps.len()).filter(|&i| listed[i]).collect();
+    let own_jobs: Vec<Vec<&str>> = (rows.iter().map(|&i| &apps[i]))
+        .filter(|a| is_own(a))
+        .map(jobs)
+        .collect();
+    let covered = |a: &AppEntry| {
+        let theirs = jobs(a);
+        theirs.iter().any(|c| !BROAD.contains(c))
+            && (own_jobs.iter()).any(|own| theirs.iter().all(|c| own.contains(c)))
+    };
+    rows.into_iter()
+        .filter(|&i| is_own(&apps[i]) || !covered(&apps[i]))
         .collect()
 }
 

@@ -147,7 +147,8 @@ fn only_programs_with_a_settings_window_are_filed_under_settings() {
             "reprise-printers",
             "reprise-settings",
             "reprise-sound",
-            "reprise-updates"
+            "reprise-updates",
+            "reprise-volume"
         ]
         .map(String::from)
         .into(),
