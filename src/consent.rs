@@ -109,7 +109,31 @@ impl State {
         }
     }
 
-    /// [`State::consent_refuses_press`] for button `button` going down or up at `pos`; a refused
+    /// Whether text typed as a whole (an emoji pick, a remote client's text or Unicode key) stays
+    /// away from the keyring prompt a grant focused, as a key does while its arm is shut.
+    pub fn keyring_refuses_text(&mut self) -> bool {
+        (self.keyring_arm()).is_some_and(|a| !a.key(0, Instant::now()))
+    }
+
+    /// [`State::consent_refuses_press`] for a button, finger or tablet tip going down at `pos`.
+    /// One on the keyring prompt a grant focused while another window has the keyboard gives the
+    /// prompt the keyboard, starting its arm, and reaches nothing.
+    pub fn consent_refuses_down(&mut self, pos: Point<f64, Logical>) -> bool {
+        if let Hit::Surface {
+            window: Some(w),
+            surface,
+            ..
+        } = self.scene_hit(pos)
+            && self.focused != Some(w)
+            && self.keyring_grant.arm_of(w).is_some()
+        {
+            self.focus_for_press(&surface, Some(w));
+            return true;
+        }
+        self.consent_refuses_press(pos)
+    }
+
+    /// [`State::consent_refuses_down`] for button `button` going down or up at `pos`; a refused
     /// press's release stays away too.
     pub fn consent_refuses_button(
         &mut self,
@@ -123,7 +147,7 @@ impl State {
             held.retain(|&b| b != button);
             return refused;
         }
-        let refused = self.consent_refuses_press(pos);
+        let refused = self.consent_refuses_down(pos);
         if refused {
             self.inputproto.consent_held.push(button);
         }
@@ -421,7 +445,18 @@ mod tests {
             Some(prompt.id),
             "the prompt has the keyboard"
         );
+        let arm = h.state.keyring_grant.arm_of(prompt.id).unwrap();
+        let now = Instant::now();
+        assert!(
+            !arm.is_open(now) && arm.is_open(now + CONSENT_ARM),
+            "its arm started as it got the keyboard"
+        );
         (gcr, prompt)
+    }
+
+    fn centre(h: &Harness, t: &Toplevel) -> (f64, f64) {
+        let r = h.state.win(t.id).unwrap().frame_rect();
+        (f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2))
     }
 
     /// Moves the keyring prompt's arm `by` into the past.
@@ -462,6 +497,78 @@ mod tests {
             2,
             "a click after the arm presses and releases"
         );
+    }
+
+    #[test]
+    fn a_click_that_gives_the_keyring_prompt_the_keyboard_presses_nothing() {
+        let mut h = Harness::new();
+        let (mut gcr, prompt) = granted_prompt(&mut h);
+        age_keyring_arm(&mut h, prompt.id, CONSENT_ARM);
+        let mut c = h.connect();
+        let editor = h.map_toplevel(&mut c, "editor", 60, 40);
+        h.state.focus_window(editor.id);
+        click(&mut h, InputSource::Physical, &prompt);
+        h.roundtrip(&mut gcr);
+        assert_eq!(
+            h.state.focused,
+            Some(prompt.id),
+            "the click gives it the keyboard"
+        );
+        assert_eq!(gcr.side.buttons, [], "and presses nothing");
+        age_keyring_arm(&mut h, prompt.id, CONSENT_ARM);
+        click(&mut h, InputSource::Physical, &prompt);
+        h.roundtrip(&mut gcr);
+        assert_eq!(
+            gcr.side.buttons.len(),
+            2,
+            "the next click after the arm presses"
+        );
+    }
+
+    #[test]
+    fn the_keyring_prompt_a_grant_focused_ignores_touches_right_after_it_opens() {
+        let mut h = Harness::new();
+        let (mut gcr, prompt) = granted_prompt(&mut h);
+        h.add_touchscreen();
+        gcr.bind_touch();
+        h.roundtrip(&mut gcr);
+        let (x, y) = centre(&h, &prompt);
+        h.tap(x, y);
+        h.roundtrip(&mut gcr);
+        assert_eq!(
+            gcr.side.touch_down_serial, 0,
+            "a touch right away reaches nothing"
+        );
+        age_keyring_arm(&mut h, prompt.id, CONSENT_ARM);
+        h.tap(x, y);
+        h.roundtrip(&mut gcr);
+        assert_ne!(gcr.side.touch_down_serial, 0, "a touch after the arm does");
+    }
+
+    #[test]
+    fn the_keyring_prompt_a_grant_focused_ignores_text_right_after_it_opens() {
+        let mut h = Harness::new();
+        let (mut gcr, prompt) = granted_prompt(&mut h);
+        h.state.type_text("é");
+        h.roundtrip(&mut gcr);
+        assert_eq!(gcr.side.keys, [], "text typed ahead reaches nothing");
+        age_keyring_arm(&mut h, prompt.id, CONSENT_ARM);
+        h.state.type_text("é");
+        h.roundtrip(&mut gcr);
+        assert!(!gcr.side.keys.is_empty(), "text after the arm types");
+    }
+
+    #[test]
+    fn the_keyring_prompt_a_grant_focused_ignores_a_clipboard_history_paste_right_after_it_opens() {
+        let mut h = Harness::new();
+        let (mut gcr, prompt) = granted_prompt(&mut h);
+        h.state.send_paste();
+        h.roundtrip(&mut gcr);
+        assert_eq!(gcr.side.keys, [], "a paste right away reaches nothing");
+        age_keyring_arm(&mut h, prompt.id, CONSENT_ARM);
+        h.state.send_paste();
+        h.roundtrip(&mut gcr);
+        assert!(!gcr.side.keys.is_empty(), "a paste after the arm types");
     }
 
     #[test]

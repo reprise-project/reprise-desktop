@@ -359,12 +359,12 @@ impl State {
     }
 
     /// Type `text` to the keyboard's client through a keymap made for it. Nothing is sent when no
-    /// client has the keyboard.
+    /// client has the keyboard, or to a keyring prompt whose arm is shut.
     pub(crate) fn type_text(&mut self, text: &str) {
         let Some(keyboard) = self.seat.get_keyboard() else {
             return;
         };
-        if keyboard.current_focus().is_none() {
+        if keyboard.current_focus().is_none() || self.keyring_refuses_text() {
             return;
         }
         let Some((mask, _)) = self.xkb_mask() else {
