@@ -697,6 +697,24 @@ impl LoginSecret {
 }
 
 impl Key {
+    /// The setting and key that hold the secret this key joins with, and its value.
+    pub fn secret_slot(&self) -> (&'static str, &'static str, &str) {
+        match self {
+            Key::Psk(psk) | Key::Sae(psk) => ("802-11-wireless-security", "psk", &**psk),
+            Key::Enterprise(e) => {
+                let secret = e.secret();
+                let key = secret.flags_key().trim_end_matches("-flags");
+                let value = match secret {
+                    LoginSecret::Password => &e.password,
+                    LoginSecret::KeyPassword | LoginSecret::Phase2KeyPassword => {
+                        &e.private_key_password
+                    }
+                };
+                ("802-1x", key, &**value)
+            }
+        }
+    }
+
     /// Whether joining leaves a secret to keep: all but a TLS login whose key has no password.
     pub fn has_secret(&self) -> bool {
         match self {

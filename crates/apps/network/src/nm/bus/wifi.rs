@@ -94,12 +94,28 @@ pub(super) fn new_flags(unsaved: bool, keyring: bool) -> u32 {
     }
 }
 
+/// The flags a key retyped in a saved network's Properties is written at, from the kept key's
+/// `kept` flags: one asked at each connect, or one the profile keeps of a profile this user's
+/// alone (`mine`), takes a new profile's flags ([`new_flags`]), so it moves into the keyring;
+/// any other keeps its flags.
+pub(super) fn retyped_flags(kept: u32, mine: bool) -> u32 {
+    match kept {
+        f if f & NOT_SAVED != 0 || (f == 0 && mine) => new_flags(false, mine),
+        f => f,
+    }
+}
+
 /// How [`secure`] writes a key's secrets.
 #[derive(Clone, Copy)]
 enum Keep {
     /// A saved profile's flags: a secret an agent holds goes in as its flags alone, any other
-    /// as the profile's own (flags 0). `unsaved` (Remember off) makes it NOT_SAVED with no value.
-    Saved { held: Held, unsaved: bool },
+    /// as the profile's own (flags 0), or AGENT_OWNED with its value `to_agent`. `unsaved`
+    /// (Remember off) makes it NOT_SAVED with no value.
+    Saved {
+        held: Held,
+        unsaved: bool,
+        to_agent: bool,
+    },
     /// A new profile's flags ([`new_flags`]): the value goes in beside them unless NOT_SAVED.
     New(u32),
 }
@@ -110,7 +126,12 @@ impl Keep {
     fn secret(self, held: impl Fn(Held) -> u32) -> (u32, bool) {
         match self {
             Keep::Saved { unsaved: true, .. } | Keep::New(NOT_SAVED) => (NOT_SAVED, false),
-            Keep::Saved { held: h, .. } => (held(h), held(h) == 0),
+            Keep::Saved {
+                held: h, to_agent, ..
+            } => match held(h) {
+                0 if to_agent => (AGENT_OWNED, true),
+                f => (f, f == 0),
+            },
             Keep::New(flags) => (flags, true),
         }
     }
@@ -299,15 +320,18 @@ async fn radio_of(conn: &Connection, device: &str) -> Radio {
     Radio::of(&props.unwrap_or_default(), &wireless.unwrap_or_default())
 }
 
-/// Write a new key into a saved connection ([`rekeyed`]); its uuid, and whether the agent asks
-/// for the key: one an agent holds, or any secret under `unsaved` (Remember off).
+/// Write a new key into a saved connection ([`rekeyed`]); its uuid, whether the agent asks for
+/// the key (one an agent holds, or any secret under `unsaved`: Remember off), and whether a key
+/// the profile of this user's alone kept moved to the agent, which `keyring` allows (the agent
+/// runs and the keyring is unlocked).
 pub(super) async fn rekey(
     conn: &Connection,
     conn_path: &str,
     key: &Key,
     offered: &'static str,
     unsaved: bool,
-) -> Result<(String, bool), Failure> {
+    keyring: bool,
+) -> Result<(String, bool, bool), Failure> {
     let p = proxy(conn, conn_path, CONNECTION_IFACE).await?;
     let reply = p.call_method("GetSettings", &()).await.map_err(clean)?;
     let current: HashMap<String, Props> = reply.body().deserialize().map_err(clean)?;
@@ -315,11 +339,18 @@ pub(super) async fn rekey(
     let held = agent_held(&current, key);
     let unsaved = unsaved && (held || key.has_secret());
     if held && !unsaved && !matches!(key, Key::Enterprise(_)) {
-        return Ok((uuid, true));
+        return Ok((uuid, true, false));
     }
-    call_auth::<_, ()>(&p, "Update", &(rekeyed(current, key, offered, unsaved),))
+    let mine = match login_name(conn).await {
+        Some(me) => crate::nm::owned(&current, &me),
+        None => false,
+    };
+    let moved = keyring && mine && !held && key.has_secret();
+    log::info!("a retyped key moves into the keyring: {moved}");
+    let settings = rekeyed(current, key, offered, unsaved, moved);
+    call_auth::<_, ()>(&p, "Update", &(settings,))
         .await
-        .map(|_| (uuid, held || unsaved))
+        .map(|_| (uuid, held || unsaved, moved))
 }
 
 /// `connection.uuid` of a profile's settings.
@@ -391,12 +422,14 @@ pub(super) fn with_props<'a>(
 /// `current` with `key` in place of its key. A passphrase keeps a PSK profile's own
 /// `key-mgmt`, else takes `offered`; an 802.1X login replaces the whole `802-1x` group. Secret
 /// flags that leave a secret to an agent stay, and that secret is left out; `unsaved` makes it
-/// NOT_SAVED.
+/// NOT_SAVED. `to_agent` makes a secret the profile keeps itself AGENT_OWNED, its value going to
+/// the agent.
 pub(super) fn rekeyed<'a>(
     current: HashMap<String, Props>,
     key: &'a Key,
     offered: &'static str,
     unsaved: bool,
+    to_agent: bool,
 ) -> HashMap<String, HashMap<String, Variant<'a>>> {
     let key_mgmt = current
         .get("802-11-wireless-security")
@@ -414,6 +447,11 @@ pub(super) fn rekeyed<'a>(
             (group, entries)
         })
         .collect();
-    secure(&mut settings, key, &key_mgmt, Keep::Saved { held, unsaved });
+    let keep = Keep::Saved {
+        held,
+        unsaved,
+        to_agent,
+    };
+    secure(&mut settings, key, &key_mgmt, keep);
     settings
 }

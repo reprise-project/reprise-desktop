@@ -5,8 +5,8 @@ use super::act::{
 use super::call::{Failure, auth_failure, clean};
 use super::follow::{Joining, Seen, Settle, Why, not_joined};
 use super::wifi::{
-    agent_held, key_mgmt_for, new_flags, new_uuid, psk_flags, rekey_mgmt, rekeyed, wifi_settings,
-    with_props,
+    agent_held, key_mgmt_for, new_flags, new_uuid, psk_flags, rekey_mgmt, rekeyed, retyped_flags,
+    wifi_settings, with_props,
 };
 use super::*;
 use crate::rules::{AGENT_OWNED, NOT_REQUIRED, NOT_SAVED};
@@ -727,22 +727,83 @@ fn an_empty_key_password_is_not_required_unless_an_agent_holds_one() {
             props(vec![("private-key-password-flags", Variant::from(held))]),
         )])
     };
-    let s = rekeyed(saved(0), &bare, "wpa-psk", true);
+    let s = rekeyed(saved(0), &bare, "wpa-psk", true, false);
     assert_eq!(
         flags(&s),
         NOT_REQUIRED,
         "a rekey of a profile that keeps none"
     );
-    let s = rekeyed(saved(1), &bare, "wpa-psk", false);
+    let s = rekeyed(saved(1), &bare, "wpa-psk", false, false);
     assert_eq!(
         flags(&s),
         AGENT_OWNED,
         "the agent keeps the held key password"
     );
     assert!(!s["802-1x"].contains_key("private-key-password"));
-    let s = rekeyed(saved(1), &bare, "wpa-psk", true);
+    let s = rekeyed(saved(1), &bare, "wpa-psk", true, false);
     assert_eq!(flags(&s), NOT_SAVED, "Remember off: asked at each connect");
     assert!(!s["802-1x"].contains_key("private-key-password"));
+}
+
+#[test]
+fn a_retyped_key_the_profile_kept_goes_to_the_agent_when_asked_to() {
+    let current = |group: &str, flags: &str, f: u32| {
+        HashMap::from([(
+            group.to_string(),
+            props(vec![
+                ("key-mgmt", Variant::from("wpa-psk")),
+                (flags, Variant::from(f)),
+            ]),
+        )])
+    };
+    let key = psk("hunter22");
+    let wifi = "802-11-wireless-security";
+    let s = rekeyed(current(wifi, "psk-flags", 0), &key, "wpa-psk", false, true);
+    assert_eq!(s[wifi]["psk-flags"], Variant::from(AGENT_OWNED));
+    assert_eq!(
+        s[wifi]["psk"],
+        Variant::from("hunter22"),
+        "for the agent's save"
+    );
+    let s = rekeyed(current(wifi, "psk-flags", 0), &key, "wpa-psk", false, false);
+    assert_eq!(
+        s[wifi]["psk-flags"],
+        Variant::from(0u32),
+        "kept in the profile"
+    );
+    let s = rekeyed(current(wifi, "psk-flags", 0), &key, "wpa-psk", true, true);
+    assert_eq!(
+        s[wifi]["psk-flags"],
+        Variant::from(NOT_SAVED),
+        "Remember off wins"
+    );
+    let peap = Key::Enterprise(Box::new(Enterprise {
+        identity: "alice".into(),
+        password: Psk::new("hunter22"),
+        ..Enterprise::default()
+    }));
+    let s = rekeyed(
+        current("802-1x", "password-flags", 0),
+        &peap,
+        "wpa-psk",
+        false,
+        true,
+    );
+    assert_eq!(s["802-1x"]["password-flags"], Variant::from(AGENT_OWNED));
+    assert_eq!(s["802-1x"]["password"], Variant::from("hunter22"));
+}
+
+#[test]
+fn a_key_retyped_in_properties_moves_to_the_keyring_only_on_the_users_own_profile() {
+    assert_eq!(
+        retyped_flags(0, true),
+        AGENT_OWNED,
+        "kept in the profile, mine"
+    );
+    assert_eq!(retyped_flags(0, false), 0, "kept in a shared profile");
+    assert_eq!(retyped_flags(NOT_SAVED, true), AGENT_OWNED);
+    assert_eq!(retyped_flags(NOT_SAVED, false), 0);
+    assert_eq!(retyped_flags(AGENT_OWNED, false), AGENT_OWNED);
 }
 
 #[test]
@@ -762,6 +823,7 @@ fn a_rekey_with_remember_off_saves_the_secret_nowhere() {
         &key,
         "wpa-psk",
         true,
+        false,
     );
     assert!(
         !s["802-11-wireless-security"].contains_key("psk"),
@@ -775,7 +837,13 @@ fn a_rekey_with_remember_off_saves_the_secret_nowhere() {
         identity: "alice".into(),
         ..Enterprise::default()
     }));
-    let s = rekeyed(saved("802-1x", "password-flags"), &peap, "wpa-psk", true);
+    let s = rekeyed(
+        saved("802-1x", "password-flags"),
+        &peap,
+        "wpa-psk",
+        true,
+        false,
+    );
     assert!(
         !s["802-1x"].contains_key("password"),
         "no empty password overwrites it"
@@ -832,7 +900,7 @@ fn an_enterprise_login_rewrites_a_saved_profile_as_wpa_eap() {
         password: Psk::new("hunter22"),
         ..Enterprise::default()
     }));
-    let s = rekeyed(current.clone(), &key, "wpa-psk", false);
+    let s = rekeyed(current.clone(), &key, "wpa-psk", false, false);
     assert_eq!(
         s["802-11-wireless-security"],
         HashMap::from([("key-mgmt".to_string(), Variant::from("wpa-eap"))])
@@ -847,7 +915,7 @@ fn an_enterprise_login_rewrites_a_saved_profile_as_wpa_eap() {
         ]),
     )]);
     let key = psk("hunter22");
-    let s = rekeyed(current, &key, "sae", false);
+    let s = rekeyed(current, &key, "sae", false, false);
     assert_eq!(
         s["802-11-wireless-security"],
         HashMap::from([
@@ -892,7 +960,7 @@ fn a_rekey_never_writes_a_key_the_profile_leaves_to_an_agent() {
         )]);
         let key = psk("hunter22");
         assert!(agent_held(&current, &key), "flags {flags}");
-        let s = rekeyed(current, &key, "wpa-psk", false);
+        let s = rekeyed(current, &key, "wpa-psk", false, false);
         assert_eq!(
             s["802-11-wireless-security"],
             HashMap::from([
@@ -925,7 +993,7 @@ fn an_enterprise_rekey_never_writes_a_password_an_agent_keeps() {
     }));
     let saved = current("password-flags", 2);
     assert!(agent_held(&saved, &peap));
-    let s = rekeyed(saved, &peap, "wpa-psk", false);
+    let s = rekeyed(saved, &peap, "wpa-psk", false, false);
     assert!(!s["802-1x"].contains_key("password"));
     assert_eq!(s["802-1x"]["password-flags"], Variant::from(2u32));
     assert_eq!(s["802-1x"]["identity"], Variant::from("alice"));
@@ -939,7 +1007,7 @@ fn an_enterprise_rekey_never_writes_a_password_an_agent_keeps() {
     }));
     let saved = current("private-key-password-flags", 1);
     assert!(agent_held(&saved, &tls));
-    let s = rekeyed(saved, &tls, "wpa-psk", false);
+    let s = rekeyed(saved, &tls, "wpa-psk", false, false);
     assert!(!s["802-1x"].contains_key("private-key-password"));
     assert_eq!(
         s["802-1x"]["private-key-password-flags"],
@@ -1025,7 +1093,14 @@ fn a_new_profile_carries_the_ssids_own_bytes() {
 
 #[test]
 fn a_hotspot_profile_is_an_access_point_sharing_its_address() {
-    let s = hotspot_settings("Desk", "hunter222", false, Band::A, Some("alice"));
+    let s = hotspot_settings(
+        "Desk",
+        "hunter222",
+        false,
+        Band::A,
+        Some("alice"),
+        AGENT_OWNED,
+    );
     assert_eq!(s["802-11-wireless"]["mode"], Variant::from("ap"));
     assert_eq!(s["802-11-wireless"]["band"], Variant::from("a"));
     assert_eq!(
@@ -1041,7 +1116,14 @@ fn a_hotspot_profile_is_an_access_point_sharing_its_address() {
         s["connection"]["permissions"],
         Variant::from(vec!["user:alice".to_string()])
     );
-    let wpa3 = hotspot_settings("Desk", "hunter222", true, Band::Auto, None);
+    let security = &s["802-11-wireless-security"];
+    assert_eq!(security["psk-flags"], Variant::from(AGENT_OWNED));
+    assert_eq!(
+        security["psk"],
+        Variant::from("hunter222"),
+        "for the agent to keep"
+    );
+    let wpa3 = hotspot_settings("Desk", "hunter222", true, Band::Auto, None, 0);
     assert_eq!(
         wpa3["802-11-wireless-security"]["key-mgmt"],
         Variant::from("sae")
@@ -1104,7 +1186,7 @@ fn a_rewritten_hotspot_keeps_its_uuid_and_drops_the_old_band() {
     ]);
     let m = merge_groups(
         current,
-        hotspot_settings("Desk", "hunter222", false, Band::Auto, None),
+        hotspot_settings("Desk", "hunter222", false, Band::Auto, None, 0),
     );
     assert_eq!(m["connection"]["uuid"], Variant::from("u-1"));
     assert!(!m["802-11-wireless"].contains_key("band"));
