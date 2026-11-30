@@ -634,17 +634,73 @@ mod tests {
 
     const PROMPT_PATH: &str = "/org/freedesktop/secrets/prompt/p1";
 
-    /// A prompt that tells its channel when it is up and when it is dismissed, and never
-    /// completes. With `fails`, its `Prompt` call returns an error once it is up.
+    /// Where a test's service and view report what they saw: `log` for the assertions, `tell`
+    /// for an `until` to end on ([`told`]).
+    #[derive(Clone)]
+    struct Seen {
+        log: mpsc::Sender<&'static str>,
+        tell: async_channel::Sender<&'static str>,
+    }
+
+    impl Seen {
+        fn new() -> (
+            Seen,
+            mpsc::Receiver<&'static str>,
+            async_channel::Receiver<&'static str>,
+        ) {
+            let (log, logged) = mpsc::channel();
+            let (tell, told) = async_channel::unbounded();
+            (Seen { log, tell }, logged, told)
+        }
+
+        fn saw(&self, what: &'static str) {
+            let _ = self.log.send(what);
+            self.tell(what);
+        }
+
+        /// Tells `what` without logging it.
+        fn tell(&self, what: &'static str) {
+            let _ = self.tell.try_send(what);
+        }
+    }
+
+    /// An `until` that ends once the test's service or view tells `what`; fails the test after
+    /// [`crate::testbus::CEILING`].
+    async fn told(tell: &async_channel::Receiver<&'static str>, what: &str) {
+        let heard = async {
+            while tell.recv().await.is_ok_and(|t| t != what) {}
+            true
+        };
+        let late = async {
+            async_io::Timer::after(crate::testbus::CEILING).await;
+            false
+        };
+        assert!(
+            futures_lite::future::or(heard, late).await,
+            "{what} within {:?}",
+            crate::testbus::CEILING
+        );
+    }
+
+    /// The next `n` things `seen` reports, each waited for up to [`WAIT`], then any already
+    /// there: a disarm or close the prompt stopped waiting for still reports.
+    fn next(seen: &mpsc::Receiver<&'static str>, n: usize) -> Vec<&'static str> {
+        let mut got: Vec<_> = (0..n).map_while(|_| seen.recv_timeout(WAIT).ok()).collect();
+        got.extend(seen.try_iter());
+        got
+    }
+
+    /// A prompt that reports when it is up and when it is dismissed, and never completes. With
+    /// `fails`, its `Prompt` call returns an error once it is up.
     struct Silent {
-        seen: mpsc::Sender<&'static str>,
+        seen: Seen,
         fails: bool,
     }
 
     #[zbus::interface(name = "org.freedesktop.Secret.Prompt")]
     impl Silent {
         fn prompt(&self, _window_id: &str) -> zbus::fdo::Result<()> {
-            let _ = self.seen.send("shown");
+            self.seen.saw("shown");
             match self.fails {
                 true => Err(zbus::fdo::Error::Failed("no window".into())),
                 false => Ok(()),
@@ -652,7 +708,7 @@ mod tests {
         }
 
         fn dismiss(&self) {
-            let _ = self.seen.send("dismissed");
+            self.seen.saw("dismissed");
         }
     }
 
@@ -666,17 +722,13 @@ mod tests {
         bus: &crate::testbus::Bus,
         fails: bool,
     ) -> (Connection, Secrets, mpsc::Receiver<&'static str>) {
-        let (shown, seen) = mpsc::channel();
+        let (shown, seen, _) = Seen::new();
         let (service, secrets) = serving_to(bus, fails, shown);
         (service, secrets, seen)
     }
 
-    /// [`serving`], its prompt telling `shown`.
-    fn serving_to(
-        bus: &crate::testbus::Bus,
-        fails: bool,
-        shown: mpsc::Sender<&'static str>,
-    ) -> (Connection, Secrets) {
+    /// [`serving`], its prompt reporting to `shown`.
+    fn serving_to(bus: &crate::testbus::Bus, fails: bool, shown: Seen) -> (Connection, Secrets) {
         let connect = |a: &str| crate::wait(crate::testbus::connect(a));
         let service = connect(&bus.1);
         let prompt = Silent { seen: shown, fails };
@@ -788,7 +840,11 @@ mod tests {
                 arm: None,
             };
             let attributes = HashMap::from([("connection-uuid", "u-1")]);
-            let wait = Duration::from_millis(600);
+            // A miss waits out its whole wait; a find returns at once, however slow the searches.
+            let wait = match want {
+                true => crate::testbus::CEILING,
+                false => Duration::from_millis(600),
+            };
             assert_eq!(
                 crate::wait(secrets.appears(&attributes, SINCE, wait)),
                 want,
@@ -890,22 +946,37 @@ mod tests {
         assert!(seen.try_recv().is_err(), "no Prompt call");
     }
 
-    /// A compositor's view that answers each arm with a new serial, after holding it for its
-    /// `Duration`, and tells its channel when a prompt is armed, disarmed and closed, and whether by
-    /// the serial armed last.
-    struct ArmingView(mpsc::Sender<&'static str>, AtomicU64, Duration);
+    /// How long an [`ArmingView`] holds each arm before it answers: for a while, or until the
+    /// test drops the gate's sender.
+    enum Hold {
+        For(Duration),
+        Until(async_channel::Receiver<()>),
+    }
+
+    /// A compositor's view that answers each arm with a new serial after its [`Hold`], tells when
+    /// an arm is asked, and reports when a prompt is armed, disarmed and closed, and whether by the
+    /// serial armed last.
+    struct ArmingView(Seen, AtomicU64, Hold);
 
     #[zbus::interface(name = "reprise.View")]
     impl ArmingView {
         async fn arm_keyring_prompt(&self) -> u64 {
-            async_io::Timer::after(self.2).await;
-            let _ = self.0.send("armed");
+            self.0.tell("asked");
+            match &self.2 {
+                Hold::For(hold) => {
+                    async_io::Timer::after(*hold).await;
+                }
+                Hold::Until(gate) => {
+                    let _ = gate.recv().await;
+                }
+            }
+            self.0.saw("armed");
             self.1.fetch_add(1, Ordering::SeqCst) + 1
         }
 
         fn disarm_keyring_prompt(&self, serial: u64) {
             let last = self.1.load(Ordering::SeqCst) == serial;
-            let _ = self.0.send(if last {
+            self.0.saw(if last {
                 "disarmed"
             } else {
                 "another grant disarmed"
@@ -914,7 +985,7 @@ mod tests {
 
         fn close_keyring_prompt(&self, serial: u64) {
             let last = self.1.load(Ordering::SeqCst) == serial;
-            let _ = self.0.send(if last {
+            self.0.saw(if last {
                 "closed"
             } else {
                 "another grant closed"
@@ -922,32 +993,23 @@ mod tests {
         }
     }
 
-    /// A session on `bus` whose prompts the compositor's [`ArmingView`] arms, and what the view
-    /// and a prompt whose `Prompt` call `fails` saw.
-    fn arming(
-        bus: &crate::testbus::Bus,
-        fails: bool,
-    ) -> (
+    type Armed = (
         Connection,
         Connection,
         Secrets,
         mpsc::Receiver<&'static str>,
-    ) {
-        arming_held(bus, fails, Duration::ZERO)
+        async_channel::Receiver<&'static str>,
+    );
+
+    /// A session on `bus` whose prompts the compositor's [`ArmingView`] arms, with what the view
+    /// and a prompt whose `Prompt` call `fails` logged and told.
+    fn arming(bus: &crate::testbus::Bus, fails: bool) -> Armed {
+        arming_held(bus, fails, Hold::For(Duration::ZERO))
     }
 
     /// [`arming`], the view holding each arm for `hold`.
-    fn arming_held(
-        bus: &crate::testbus::Bus,
-        fails: bool,
-        hold: Duration,
-    ) -> (
-        Connection,
-        Connection,
-        Secrets,
-        mpsc::Receiver<&'static str>,
-    ) {
-        let (shown, seen) = mpsc::channel();
+    fn arming_held(bus: &crate::testbus::Bus, fails: bool, hold: Hold) -> Armed {
+        let (shown, seen, tell) = Seen::new();
         let (service, secrets) = serving_to(bus, fails, shown.clone());
         let view = crate::wait(crate::testbus::connect(&bus.1));
         let arming = ArmingView(shown, AtomicU64::new(0), hold);
@@ -958,32 +1020,32 @@ mod tests {
             view,
             secrets.arming(super::Arming::new("reprise.view.session1".into())),
             seen,
+            tell,
         )
     }
 
+    const ONE: [&str; 5] = ["armed", "shown", "dismissed", "closed", "disarmed"];
+
     /// What a compositor's view and a prompt whose `Prompt` call `fails` saw of one armed prompt
-    /// withdrawn after 200 ms.
-    fn armed_prompt(bus: &crate::testbus::Bus, fails: bool) -> Vec<&'static str> {
-        let (_service, _view, secrets, seen) = arming(bus, fails);
-        let mut until: Until<'_> = pin!(async {
-            async_io::Timer::after(Duration::from_millis(200)).await;
-        });
+    /// withdrawn once it is shown, `n` of them awaited ([`next`]).
+    fn armed_prompt(bus: &crate::testbus::Bus, fails: bool, n: usize) -> Vec<&'static str> {
+        let (_service, _view, secrets, seen, tell) = arming(bus, fails);
+        let mut until: Until<'_> = pin!(told(&tell, "shown"));
         let _ = crate::wait(secrets.prompt(&prompt_path(), Some(&mut until)));
-        seen.try_iter().collect()
+        next(&seen, n)
     }
 
     #[test]
     fn the_compositor_arms_the_prompt_until_it_is_over() {
-        let withdrawn: &[&str] = &["armed", "shown", "dismissed", "closed", "disarmed"];
         let failed: &[&str] = &["armed", "shown", "dismissed", "disarmed"];
         for (fails, over, case) in [
-            (false, withdrawn, "withdrawn: its window closes"),
+            (false, &ONE[..], "withdrawn: its window closes"),
             (true, failed, "an error reply to Prompt: no window to close"),
         ] {
             let Some(bus) = bus() else {
                 return;
             };
-            assert_eq!(armed_prompt(&bus, fails), over, "{case}");
+            assert_eq!(armed_prompt(&bus, fails, over.len()), over, "{case}");
         }
     }
 
@@ -992,16 +1054,22 @@ mod tests {
         let Some(bus) = bus() else {
             return;
         };
-        let (_service, _view, secrets, seen) = arming(&bus, false);
+        let (_service, _view, secrets, seen, tell) = arming(&bus, false);
+        // Each prompt takes the turn only after a bus round trip, so the second starts once the
+        // first asked for its arm, holding the turn.
+        let first_armed = futures_util::lock::Mutex::new(());
+        let unarmed = first_armed.try_lock().unwrap();
         let mut first: Until<'_> = pin!(async {
-            async_io::Timer::after(Duration::from_millis(200)).await;
+            told(&tell, "asked").await;
+            drop(unarmed);
+            told(&tell, "shown").await;
         });
         // The second's `until` also bounds its wait for the turn, so it starts once the first ended.
         let first_ended = futures_util::lock::Mutex::new(());
         let held = first_ended.try_lock().unwrap();
         let mut second: Until<'_> = pin!(async {
             let _ = first_ended.lock().await;
-            async_io::Timer::after(Duration::from_millis(200)).await;
+            told(&tell, "shown").await;
         });
         let _ = crate::wait(futures_lite::future::zip(
             async {
@@ -1009,12 +1077,14 @@ mod tests {
                 drop(held);
                 answer
             },
-            secrets.prompt(&prompt_path(), Some(&mut second)),
+            async {
+                let _ = first_armed.lock().await;
+                secrets.prompt(&prompt_path(), Some(&mut second)).await
+            },
         ));
-        let one = ["armed", "shown", "dismissed", "closed", "disarmed"];
         assert_eq!(
-            seen.try_iter().collect::<Vec<_>>(),
-            [one, one].concat(),
+            next(&seen, 2 * ONE.len()),
+            [ONE, ONE].concat(),
             "the second arms after the first disarmed, each closing by its own serial"
         );
     }
@@ -1024,15 +1094,17 @@ mod tests {
         let Some(bus) = bus() else {
             return;
         };
-        let hold = Duration::from_millis(1500);
-        let (_service, _view, secrets, seen) = arming_held(&bus, false, hold);
-        let mut until: Until<'_> = pin!(async {
-            async_io::Timer::after(Duration::from_millis(200)).await;
-        });
-        let started = std::time::Instant::now();
+        let (release, gate) = async_channel::bounded(1);
+        let (_service, _view, secrets, seen, tell) = arming_held(&bus, false, Hold::Until(gate));
+        let mut until: Until<'_> = pin!(told(&tell, "asked"));
         let answer = crate::wait(secrets.prompt(&prompt_path(), Some(&mut until)));
         assert!(matches!(answer, Err(Error::Dismissed)), "{answer:?}");
-        assert!(started.elapsed() < hold, "the prompt ends with its until");
+        assert_eq!(
+            seen.try_recv(),
+            Err(mpsc::TryRecvError::Empty),
+            "the prompt ends with its until, its arm still held"
+        );
+        drop(release);
         assert_eq!(seen.recv_timeout(WAIT), Ok("armed"));
         assert_eq!(
             seen.recv_timeout(Duration::from_millis(300)),
@@ -1055,15 +1127,13 @@ mod tests {
             return;
         };
         // Past a hold the view may make while an earlier withdrawn prompt's window can still come.
-        let hold = Duration::from_millis(1500);
-        let (_service, _view, secrets, seen) = arming_held(&bus, false, hold);
-        let mut until: Until<'_> = pin!(async {
-            async_io::Timer::after(hold + Duration::from_millis(500)).await;
-        });
+        let hold = Hold::For(Duration::from_millis(1500));
+        let (_service, _view, secrets, seen, tell) = arming_held(&bus, false, hold);
+        let mut until: Until<'_> = pin!(told(&tell, "shown"));
         let _ = crate::wait(secrets.prompt(&prompt_path(), Some(&mut until)));
         assert_eq!(
-            seen.try_iter().collect::<Vec<_>>(),
-            ["armed", "shown", "dismissed", "closed", "disarmed"],
+            next(&seen, ONE.len()),
+            ONE,
             "the prompt shows once armed, and its close and disarm name the held arm's serial"
         );
     }

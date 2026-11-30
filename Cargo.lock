@@ -5783,6 +5783,7 @@ dependencies = [
 name = "reprisebus"
 version = "0.1.0"
 dependencies = [
+ "async-channel",
  "async-io",
  "env_logger",
  "futures-lite",
