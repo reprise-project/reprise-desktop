@@ -113,10 +113,10 @@ pub(crate) fn configured_size(
 
 /// What a window's configures leave it at: its size, the program's pick, the compositor's
 /// last bounds and asked size, whether the size is the program's (`own`), the size the
-/// program last sized the window away from (`left`), the size the user gave it that its
-/// minimum or the text size took it away from (`given`, see [`Fit::refitted`]), which sides are
-/// at the pick (`held`), whether the last configure set a state that sizes it (`stated`), and
-/// the text size it is laid out at (`text`).
+/// program last sized the window away from, until the next configure (`left`), the size the
+/// user gave it that its minimum or the text size took it away from (`given`, see
+/// [`Fit::refitted`]), which sides are at the pick (`held`), whether the last configure set a
+/// state that sizes it (`stated`), and the text size it is laid out at (`text`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Fit {
     pub size: (i32, i32),
@@ -140,9 +140,10 @@ pub(crate) struct Fit {
 impl Fit {
     /// The fit after a configure asking `asked` with `bounds`, in a sizing state if `stated`. A
     /// size new bounds alone give ([`rebounded`]) is the window's own, so configures that repeat
-    /// the old ask leave it. A
-    /// configure the compositor sent before it saw the program's own size asks for `left`,
-    /// which leaves the window's own size too. Only a size the compositor gives drops `given`.
+    /// the old ask leave it. The first configure after the program sized the window may have
+    /// been sent before the compositor saw that: unless `stated`, one asking `left`, or `left`
+    /// held inside new bounds, leaves the window's own size too. Only a size the compositor
+    /// gives drops `given`.
     pub(crate) fn configured(
         self,
         asked: (Option<i32>, Option<i32>),
@@ -150,10 +151,15 @@ impl Fit {
         resizing: bool,
         stated: bool,
     ) -> Fit {
-        let stale = self.left.map(|(w, h)| (Some(w), Some(h))) == Some(asked);
+        let moved_bounds = bounds.is_some() && bounds != self.bounds;
+        let stale = match (self.left, asked) {
+            (Some(left), (Some(w), Some(h))) if !stated => {
+                (w, h) == left || (moved_bounds && (w, h) == bounded(left, bounds))
+            }
+            _ => false,
+        };
         let last = if stale { asked } else { self.asked };
         let (size, mut own) = configured_size(self.size, asked, last, self.own, resizing);
-        let moved_bounds = bounds.is_some() && bounds != self.bounds;
         let size = match moved_bounds && size == self.size {
             true => {
                 let to = rebounded(size, self.picked, self.held, bounds);
@@ -169,7 +175,7 @@ impl Fit {
             bounds,
             asked,
             own,
-            left: self.left.filter(|_| own),
+            left: None,
             given: self.given.filter(|_| own || size == self.size),
             stated,
             ..self
