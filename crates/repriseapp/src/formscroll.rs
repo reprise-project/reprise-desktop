@@ -29,6 +29,20 @@ pub fn refit(fit: &mut FormScroll, form: &mut Form, ctx: &Ctx) {
     }
 }
 
+/// [`refit`] when the form was last fitted to another client, text size or look, or never was:
+/// a host calls it before each event and draw, so a new page fits on its first. True when it
+/// refit.
+pub fn follow(fit: &mut FormScroll, form: &mut Form, ctx: &Ctx) -> bool {
+    let forms = ctx.forms();
+    let p = forms.paint();
+    let controls = p.look.controls_at_100().grown(p.text);
+    let stale = fit.client() != ctx.size || form.units() != p.text || form.controls() != controls;
+    if stale {
+        refit(fit, form, ctx);
+    }
+    stale
+}
+
 /// What the scrolling form's bars take before the form: a press on one and the pointer while
 /// one holds it.
 pub fn bar_input(fit: &mut FormScroll, form: &mut Form, ev: &Event) -> Option<Reply> {

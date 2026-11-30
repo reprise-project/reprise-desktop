@@ -43,8 +43,6 @@ pub struct AddUser {
     pub form: Form,
     /// In a client cut short the fields scroll above Create and Cancel.
     pub fit: FormScroll,
-    /// The client size and text size the form was last fitted to.
-    pub fitted: Option<((i32, i32), u32)>,
     taken: Vec<String>,
     login_edited: bool,
     /// A change is under way: Create greys until it lands.
@@ -191,7 +189,6 @@ impl AddUser {
         let mut d = AddUser {
             form: Form::new(items),
             fit: FormScroll::new(&[CREATE, CANCEL], |_, _| CLIENT),
-            fitted: None,
             taken,
             login_edited: false,
             busy: false,

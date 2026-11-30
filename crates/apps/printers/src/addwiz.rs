@@ -597,6 +597,17 @@ impl AddWizard {
         self.go(Step::Name, s);
     }
 
+    /// Scrolls the body to the Name page's error from cupsd while it shows one.
+    pub fn show_error(&mut self) -> bool {
+        let form = &self.page.form;
+        let shown = self.step == Step::Name && !self.error.is_empty();
+        let Some(r) = form.item(ERROR).filter(|_| shown).map(|it| form.flowed(it)) else {
+            return false;
+        };
+        let r = form.units().rect(r);
+        self.page.fit.show(&mut self.page.form, r)
+    }
+
     /// The found list shows its highlight only while its radio is the active choice.
     fn set_typed(&mut self, typed: bool) {
         self.typed = typed;
@@ -758,6 +769,33 @@ impl AddWizard {
 mod tests {
     use super::*;
     use reprisekit::textedit::TextEdit;
+
+    #[test]
+    fn a_cupsd_error_on_a_name_page_cut_short_scrolls_into_view() {
+        use reprisekit::text::TextRenderer;
+        use reprisekit::theme::Theme;
+        let s = snap();
+        let mut w = AddWizard::new(&s, None);
+        w.add_failed("The printer refused the queue.", &s);
+        let forms = Theme::default().with_form_text(200);
+        let u = forms.text;
+        w.page.form.drawn_with(&Paint {
+            s: 1,
+            ..forms.paint()
+        });
+        let text = TextRenderer::load(&forms.fonts);
+        let client = (u.len(wizard::CLIENT.0), 464);
+        w.page
+            .fit
+            .fit(&mut w.page.form, client, &text, forms.fonts.size_px);
+        let shown = |w: &AddWizard| {
+            let r = u.rect(w.page.form.item(ERROR).unwrap().rect);
+            w.page.fit.clip(&w.page.form).intersect(&r) == r
+        };
+        assert!(!shown(&w), "the fit shows the name field first");
+        assert!(w.show_error());
+        assert!(shown(&w));
+    }
 
     fn type_into(w: &mut AddWizard, id: &'static str, s: &str, snap: &Snapshot) -> Outcome {
         if let Some(Control::Edit { edit, .. }) = w.page.form.item_mut(id).map(|i| &mut i.control) {
