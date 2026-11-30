@@ -256,7 +256,8 @@ impl Place {
     }
 }
 
-/// The next creation sequence number; windows and dialogs take one when made and the task row orders by it.
+/// The next sequence number; windows and dialogs take one when made and the task row orders by it.
+/// A window also takes one for each map (`Window::map_seq`).
 pub fn next_seq() -> u64 {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(0);

@@ -139,22 +139,45 @@ impl State {
             .collect()
     }
 
-    /// The window that takes the focus in `w`'s place: the newest mapped modal dialog of `w`'s
-    /// family (the windows under its [`State::home`]) that is neither `w` nor an owner of it, else
-    /// `w`. A dialog covers its family, siblings included, as programs gate their input. A prompt
-    /// that is not modal (a job's progress box) stands beside them: only a dialog it owns covers it.
+    /// The window that takes the focus in `w`'s place: the dialog covering `w`, then the one
+    /// covering that, until none does; `w` when none does.
     pub fn modal_target(&self, w: WindowId) -> WindowId {
+        let mut at = w;
+        for _ in 0..self.windows.len() {
+            match self.covering(at) {
+                Some(d) => at = d,
+                None => break,
+            }
+        }
+        at
+    }
+
+    /// The last-mapped modal dialog of `w`'s family (the windows under its [`State::home`]) that
+    /// covers it. A dialog covers its family, siblings included, as programs gate their input, but
+    /// never an owner of its own. A modal `w` is covered only by a dialog mapped after it or owned
+    /// by it, so of two modal siblings the later is on top; a consent prompt covers it whenever
+    /// mapped. A consent prompt and a prompt that is not modal (a job's progress box) stand beside
+    /// the rest: only a dialog they own covers them.
+    fn covering(&self, w: WindowId) -> Option<WindowId> {
+        let me = self.win(w)?;
         let home = self.home(w);
-        let beside =
-            (self.win(w)).is_some_and(|x| x.dialog_tag == DialogTag::Prompt && !x.is_modal());
-        (self.windows.iter().rev())
-            .filter(|x| x.mapped && x.id != w && x.is_modal())
-            .map(|x| x.id)
-            .find(|&d| match beside {
-                true => self.is_owner_of(w, d),
-                false => self.home(d) == home && !self.is_owner_of(d, w),
+        let beside = me.consent || (me.dialog_tag == DialogTag::Prompt && !me.is_modal());
+        let modal = me.is_modal();
+        (self.windows.iter())
+            .filter(|d| d.mapped && d.id != w && d.is_modal())
+            .filter(|d| match beside {
+                true => self.is_owner_of(w, d.id),
+                false => {
+                    self.home(d.id) == home
+                        && !self.is_owner_of(d.id, w)
+                        && (!modal
+                            || d.consent
+                            || d.map_seq > me.map_seq
+                            || self.is_owner_of(w, d.id))
+                }
             })
-            .unwrap_or(w)
+            .max_by_key(|d| d.map_seq)
+            .map(|d| d.id)
     }
 
     /// A mapped `w` given an owner stands as if it had mapped over that owner: its family is
