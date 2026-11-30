@@ -35,3 +35,4 @@ application/vnd.flatpak.ref=reprise-install.desktop
 application/vnd.flatpak=reprise-install.desktop
 application/x-alpm-package=reprise-install.desktop
 application/vnd.debian.binary-package=reprise-install.desktop
+application/pdf=reprise-docview.desktop

@@ -13,6 +13,7 @@ fn entry(program: &str) -> Option<fn(Vec<OsString>)> {
         "reprise-charmap" => reprise_charmap::main,
         "reprise-datetime" => reprise_datetime::main,
         "reprise-diskusage" => reprise_diskusage::main,
+        "reprise-docview" => reprise_docview::main,
         "reprise-drives" => reprise_drives::main,
         "reprise-explorer" => reprise_explorer::main,
         "reprise-fonts" => reprise_fonts::main,

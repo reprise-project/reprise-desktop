@@ -5055,6 +5055,7 @@ dependencies = [
  "reprise-charmap",
  "reprise-datetime",
  "reprise-diskusage",
+ "reprise-docview",
  "reprise-drives",
  "reprise-explorer",
  "reprise-fonts",

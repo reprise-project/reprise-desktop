@@ -1,3 +1,57 @@
 # Document Viewer. An & marks the next letter as the access key.
 
 name = Document Viewer
+# The main window's title.
+window-title = { $name } - Document Viewer
+
+## The menu bar
+menu-file = &File
+menu-open = &Open...
+menu-page-setup = Page Set&up...
+menu-print-preview = Print Pre&view...
+menu-print = &Print...
+menu-exit = E&xit
+menu-view = &View
+menu-thumbnails = &Thumbnails
+menu-bookmarks = &Bookmarks
+menu-previous = &Previous Page
+menu-next = &Next Page
+menu-first = &First Page
+menu-last = &Last Page
+menu-go-to = &Go to Page
+menu-zoom-in = Zoom &In
+menu-zoom-out = Zoom &Out
+menu-actual-size = &Actual Size
+menu-fit-page = Fit Pag&e
+menu-fit-width = Fit &Width
+menu-status-bar = &Status Bar
+
+## The toolbar
+# A button's tip: its menu row's name and key.
+button-tip = { $name } ({ $key })
+button-sidebar = Sidebar
+# Right of the page number field: how many pages there are, plain digits.
+page-count = of { $count }
+
+## The sidebar
+side-thumbnails = Thumbnails
+side-bookmarks = Bookmarks
+
+## The Open dialog
+title-open = Open
+open-button = &Open
+# A filter keeps its pattern in brackets: the file dialog matches names against it.
+filter-pdf = PDF Documents (*.pdf)
+filter-all = All Files (*.*)
+
+## The page area and the status bar
+no-document = No document is open.
+protected = This document is protected by a password. Document Viewer can't open protected documents yet.
+unreadable = Document Viewer can't open this file. It isn't a PDF, or it's damaged.
+lost = Document Viewer couldn't read this file.
+page-failed = This page couldn't be shown.
+# A page's name to a screen reader; plain digits.
+page-name = Page { $number }
+# The current page and the count, plain digits.
+status-page = Page { $page } of { $count }
+zoom = { $percent }%

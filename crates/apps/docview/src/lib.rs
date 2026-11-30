@@ -2,26 +2,502 @@
 //! steps, with page thumbnails and the outline beside them, printed through the shared print
 //! path. The file is read and drawn by a confined renderer ([`render`]), never by the viewer.
 
+#[cfg(test)]
+reprisebus::test_session!();
+
 reprisekit::strings!("docview");
 
 pub mod client;
+mod dialogs;
 mod fonts;
+mod input;
+mod menu;
 mod outline;
-pub mod print;
+mod pages;
+mod print;
 pub mod proto;
 pub mod render;
-pub mod view;
-pub mod worker;
+mod sidebar;
+mod toolbar;
+mod view;
+mod window;
+mod worker;
 
 #[cfg(test)]
 mod fixture;
 #[cfg(test)]
+mod host_tests;
+#[cfg(test)]
 mod tests;
 
+use std::collections::HashSet;
 use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::mpsc::Receiver;
+
+use client::{DEADLINES, OpenError, PageError, Program};
+use menu::menus;
+use proto::{Ask, Entry};
+use repriseapp::filedlg::Host;
+use repriseapp::keys::AltArm;
+use repriseapp::oneshot::ErrorBox;
+use repriseapp::print::Printing;
+use repriseapp::recent::Recent;
+use repriseapp::{
+    App, Child, Ctx, DropForm, Event, Extended, FileDrop, MAIN, Poster, Reply, WinId,
+};
+use reprisekit::access::Tree;
+use reprisekit::controls::explorerbar::ExplorerBar;
+use reprisekit::controls::filedlg::{CLIENT, FileDlg};
+use reprisekit::controls::hosted::Hosted;
+use reprisekit::controls::imageview::{ImageView, Zoom as Scroll};
+use reprisekit::controls::menu::MenuItem;
+use reprisekit::controls::menubar::Bar;
+use reprisekit::controls::scrollbar::ThumbDrag;
+use reprisekit::controls::treeview::{Style, TreeView};
+use reprisekit::controls::updown::UpDown;
+use reprisekit::look::Paint;
+use reprisekit::raster::{Canvas, Rect};
+use reprisekit::text::TextRenderer;
+use reprisekit::theme::Theme;
+use reprisekit::tr;
+use view::{Cache, Zoom};
+use worker::{Msg, Want, Worker};
 
 /// The name the viewer runs as, and the renderer too.
 pub const PROGRAM: &str = "reprise-docview";
+
+const DESKTOP: &str = "reprise-docview.desktop";
+
+const OPEN: WinId = WinId::named("open");
+
+/// What the page area shows while no document is open.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Blank {
+    Nothing,
+    Opening,
+    Failed(String),
+}
+
+/// The document open: its pages in points, its outline, and its bytes for printing.
+struct Doc {
+    pages: Vec<(f32, f32)>,
+    outline: Vec<Entry>,
+    bytes: Arc<Vec<u8>>,
+}
+
+/// What the sidebar shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Side {
+    Thumbnails,
+    Bookmarks,
+}
+
+/// The part of the main window with the keyboard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Focus {
+    Pages,
+    Field,
+    Side,
+}
+
+struct Viewer {
+    path: Option<PathBuf>,
+    doc: Option<Doc>,
+    blank: Blank,
+    /// Counts opens, so a reply about the last document is dropped.
+    generation: u64,
+    /// The document opening came from File > Open: a failure shows in the error box too.
+    from_dialog: bool,
+    zoom: Zoom,
+    /// The page area's scroller, sized to the page column at the zoom in device px.
+    pages: ImageView,
+    /// Where the column was last laid out, so a zoom keeps the page under its anchor.
+    laid: Option<pages::Laid>,
+    /// The device point a zoom keeps in place; the view's top middle when `None`.
+    anchor: Option<(i32, i32)>,
+    /// The page the toolbar and status bar name: the one gone to, or the one filling most of
+    /// the view after a scroll.
+    current: usize,
+    cache: Cache,
+    /// Pages the renderer could not draw, until the next open.
+    failed: HashSet<u32>,
+    worker: Option<Worker<Ask>>,
+    msgs: Option<Receiver<Msg<Ask>>>,
+    /// The pictures wanted at the last draw, and the last `seq` taken in.
+    wants: Vec<Want<Ask>>,
+    seen: u64,
+    bar: Bar,
+    tools: toolbar::Tools,
+    /// The toolbar's page number field.
+    field: UpDown,
+    focus: Focus,
+    side: Option<Side>,
+    /// What the sidebar shows when it opens again.
+    last_side: Side,
+    side_bar: ExplorerBar,
+    /// The splitter held: the press's x and the bar's width then.
+    side_drag: Option<(i32, i32)>,
+    thumbs: ImageView,
+    outline: TreeView,
+    outline_thumb: ThumbDrag,
+    printing: Printing,
+    status_bar: bool,
+    /// Device px per logical px of the main window's last draw.
+    scale: i32,
+    icons_at: (i32, i32),
+    /// Ctrl is held: the wheel zooms.
+    ctrl: bool,
+    /// Wheel rows not yet a whole notch, for the zoom.
+    wheel_rows: i32,
+    alt_arm: AltArm,
+    error: ErrorBox,
+    open: Option<FileDlg>,
+    host: Host,
+    dialog_text: Rc<TextRenderer>,
+    forms: Theme,
+    warn_icon: Option<Canvas>,
+    recent: Recent,
+}
+
+impl Viewer {
+    fn new(path: Option<PathBuf>) -> Viewer {
+        let mut v = Viewer {
+            path: path.map(|p| std::path::absolute(&p).unwrap_or(p)),
+            doc: None,
+            blank: Blank::Nothing,
+            generation: 0,
+            from_dialog: false,
+            zoom: Zoom::Width,
+            pages: scroller(),
+            laid: None,
+            anchor: None,
+            current: 0,
+            cache: Cache::new(view::CACHE_BYTES),
+            failed: HashSet::new(),
+            worker: None,
+            msgs: None,
+            wants: Vec::new(),
+            seen: 0,
+            bar: Bar::new(menus()),
+            tools: toolbar::Tools::new(),
+            field: UpDown::new(1, 1, 1),
+            focus: Focus::Pages,
+            side: None,
+            last_side: Side::Thumbnails,
+            side_bar: ExplorerBar::new(String::new()),
+            side_drag: None,
+            thumbs: scroller(),
+            outline: TreeView::new(Vec::new(), Style::Explorer),
+            outline_thumb: ThumbDrag::default(),
+            printing: Printing::new(&tr!("name")),
+            status_bar: true,
+            scale: 1,
+            icons_at: (0, 0),
+            ctrl: false,
+            wheel_rows: 0,
+            alt_arm: AltArm::default(),
+            error: ErrorBox::default(),
+            open: None,
+            host: Host::default(),
+            dialog_text: repriseapp::start_text(),
+            forms: Theme::default(),
+            warn_icon: None,
+            recent: Recent::at(DESKTOP, None),
+        };
+        v.sync_menus();
+        v
+    }
+
+    fn title(&self) -> String {
+        match self.path.as_deref().and_then(Path::file_name) {
+            Some(n) => tr!("window-title", name = n.to_string_lossy().into_owned()),
+            None => tr!("name"),
+        }
+    }
+
+    /// Starts opening `path` in place of the document shown.
+    fn show(&mut self, path: PathBuf) {
+        self.path = Some(path);
+        self.load();
+    }
+
+    /// Opens `self.path` again from the start: the worker reads it and answers with
+    /// [`Msg::Opened`].
+    fn load(&mut self) {
+        self.generation += 1;
+        self.doc = None;
+        self.cache.clear();
+        self.failed.clear();
+        self.wants.clear();
+        self.laid = None;
+        self.pages = scroller();
+        self.thumbs = scroller();
+        self.current = 0;
+        self.outline = TreeView::new(Vec::new(), Style::Explorer);
+        let Some(path) = self.path.clone() else {
+            self.blank = Blank::Nothing;
+            return;
+        };
+        self.blank = Blank::Opening;
+        if let Some(w) = &self.worker {
+            w.open(self.generation, path);
+        }
+    }
+
+    fn handle(&mut self, msg: Msg<Ask>) -> bool {
+        match msg {
+            Msg::Opened {
+                generation,
+                doc,
+                bytes,
+            } => {
+                if generation != self.generation {
+                    return false;
+                }
+                self.opened(doc.map(|d| Doc {
+                    pages: d.pages,
+                    outline: d.outline,
+                    bytes: bytes.unwrap_or_default(),
+                }));
+            }
+            Msg::Drawn {
+                generation,
+                seq,
+                key,
+                pixels,
+            } => {
+                self.seen = self.seen.max(seq);
+                if generation != self.generation {
+                    return false;
+                }
+                self.drawn(key, pixels);
+            }
+        }
+        true
+    }
+
+    /// The renderer's answer to the open: the first page shows, or why nothing does.
+    fn opened(&mut self, doc: Result<Doc, OpenError>) {
+        let dialog = std::mem::take(&mut self.from_dialog);
+        match doc {
+            Ok(doc) => {
+                if let Some(path) = &self.path {
+                    self.recent.record(path);
+                }
+                let count = i32::try_from(doc.pages.len()).unwrap_or(i32::MAX);
+                self.field = UpDown::new(1, 1, count.max(1));
+                self.outline = sidebar::outline_tree(&doc.outline);
+                self.doc = Some(doc);
+                self.blank = Blank::Nothing;
+            }
+            Err(e) => {
+                log::warn!("open {:?}: {e:?}", self.path);
+                let text = match e {
+                    OpenError::Encrypted => tr!("protected"),
+                    OpenError::Unreadable(_) => tr!("unreadable"),
+                    OpenError::Lost(_) => tr!("lost"),
+                };
+                if dialog {
+                    self.fail(&text);
+                }
+                self.blank = Blank::Failed(text);
+            }
+        }
+        self.sync_menus();
+    }
+
+    /// A picture the renderer drew, or why it could not: a page that fails shows a message in
+    /// its place until the next open.
+    fn drawn(&mut self, ask: Ask, pixels: Result<Vec<u32>, PageError>) {
+        match pixels {
+            Ok(px) => self
+                .cache
+                .insert(view::Piece::new(ask.page, ask.scale, ask.rect, px)),
+            Err(e) => {
+                log::warn!("page {}: {e:?}", ask.page + 1);
+                self.failed.insert(ask.page);
+            }
+        }
+    }
+
+    fn drain(&mut self) -> bool {
+        let Some(rx) = self.msgs.take() else {
+            return false;
+        };
+        let mut changed = false;
+        while let Ok(m) = rx.try_recv() {
+            changed |= self.handle(m);
+        }
+        self.msgs = Some(rx);
+        changed
+    }
+
+    fn prime(&mut self, ctx: &mut Ctx) {
+        self.forms = ctx.forms();
+        self.dialog_text = ctx.text.clone();
+        if self.warn_icon.is_none() {
+            self.warn_icon = ctx.icons.get("dialog-warning", 32);
+        }
+        self.host.icons.prime(&mut ctx.icons);
+    }
+
+    fn page_count(&self) -> usize {
+        self.doc.as_ref().map_or(0, |d| d.pages.len())
+    }
+}
+
+/// A scroller over content of the size the host sets, at one device px per px.
+fn scroller() -> ImageView {
+    let mut v = ImageView::new((1, 1));
+    v.zoom = Scroll::Scale(1.0);
+    v
+}
+
+impl App for Viewer {
+    fn title(&self) -> String {
+        Viewer::title(self)
+    }
+    fn app_id(&self) -> String {
+        "reprise.docview".into()
+    }
+    fn initial_size(&self) -> (i32, i32) {
+        (800, 600)
+    }
+
+    fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
+        let (post, rx) = Poster::channel(waker);
+        self.worker = Some(Worker::spawn(Program::this(), DEADLINES, post));
+        self.msgs = Some(rx);
+        self.load();
+        repriseapp::Start::Continue
+    }
+
+    fn children(&self) -> Vec<Child> {
+        let mut kids = Vec::new();
+        kids.extend(self.error.child(&self.dialog_text, &self.forms));
+        kids.extend(self.printing.children());
+        if let Some(d) = &self.open {
+            kids.push(Child {
+                id: OPEN,
+                title: tr!("title-open"),
+                size: d.client(),
+                fixed: false,
+                modal: true,
+            });
+        }
+        kids
+    }
+
+    fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
+        self.prime(ctx);
+        if win != MAIN {
+            self.alt_arm.interrupt();
+        }
+        let printed = win == MAIN && matches!(ev, Event::Wake) && self.printing.wake();
+        let reply = match win {
+            w if self.printing.owns(w) => self.print_event(w, ev, ctx),
+            w if self.error.owns(w) => self.error.event(w, &ev, &self.dialog_text, &self.forms),
+            OPEN => self.open_event(ev, ctx),
+            _ => self.main_event(ev, ctx),
+        };
+        self.sync_menus();
+        Reply {
+            redraw_all: reply.redraw_all || printed,
+            ..reply
+        }
+    }
+
+    fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
+        match win {
+            w if self.printing.owns(w) => self.printing.draw(w, c, ctx),
+            w if self.error.owns(w) => self.error.draw(c, &self.forms, &self.dialog_text),
+            OPEN => {
+                if let Some(d) = &self.open {
+                    let (w, h) = d.client();
+                    let paint = Paint {
+                        s: 1,
+                        ..self.forms.paint()
+                    };
+                    d.draw(
+                        c,
+                        &self.dialog_text,
+                        &paint,
+                        Rect::new(0, 0, w, h),
+                        self.forms.fonts.size_px,
+                    );
+                }
+            }
+            _ => self.draw_main(c, ctx),
+        }
+    }
+}
+
+impl Extended for Viewer {
+    fn follow_scale(&mut self, win: WinId, scale: i32, ctx: &mut Ctx) {
+        if win == MAIN {
+            self.scale = scale.max(1);
+            let at = (
+                self.scale,
+                reprisekit::controls::toolbar::big_icon(ctx.theme.text),
+            );
+            if self.icons_at != at {
+                self.icons_at = at;
+                self.build_toolbar(ctx);
+            }
+        }
+    }
+
+    fn parent(&self, win: WinId) -> Option<WinId> {
+        if self.printing.owns(win) {
+            return self.printing.parent(win);
+        }
+        Some(MAIN)
+    }
+
+    fn drop_form(&mut self, win: WinId) -> Option<DropForm<'_>> {
+        self.printing.drop_form(win)
+    }
+
+    fn min_size(&self, win: WinId) -> Option<(i32, i32)> {
+        (win == OPEN).then(|| self.open.as_ref().map_or(CLIENT, FileDlg::min_client))
+    }
+
+    fn popup(&mut self, win: WinId, ctx: &Ctx) -> Option<Box<dyn Hosted + '_>> {
+        if win != MAIN {
+            return repriseapp::reader_popup(self, win, ctx);
+        }
+        self.bar.open.as_ref()?;
+        Some(Box::new(&mut self.bar))
+    }
+
+    fn drop_file_dialog(&mut self, win: WinId) -> Option<FileDrop<'_>> {
+        if win != OPEN {
+            return None;
+        }
+        Some(FileDrop {
+            dlg: self.open.as_mut()?,
+            host: &mut self.host,
+        })
+    }
+
+    fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {
+        let (dt, forms) = (&self.dialog_text, &self.forms);
+        match win {
+            w if self.printing.owns(w) => self.printing.access(w, tree, ctx),
+            w if self.error.owns(w) => self.error.access(tree, dt, forms),
+            OPEN => {
+                if let Some(d) = &self.open {
+                    let (w, h) = d.client();
+                    d.access(tree, Rect::new(0, 0, w, h), dt, forms.fonts.size_px);
+                }
+            }
+            _ => self.access_main(tree, ctx),
+        }
+    }
+}
 
 /// Runs the program; `args` are the command line after its name: the file to show, or
 /// `--render` and the renderer's arguments.
@@ -29,4 +505,10 @@ pub fn main(args: Vec<OsString>) {
     if args.first().is_some_and(|a| a == "--render") {
         std::process::exit(render::main(&args[1..]));
     }
+    reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
+    let path = args.into_iter().next().map(PathBuf::from);
+    let mut viewer = Viewer::new(path);
+    viewer.forms = repriseapp::start_forms();
+    viewer.recent = Recent::new(DESKTOP);
+    repriseapp::run(Box::new(viewer)).unwrap_or_else(|e| e.exit());
 }
