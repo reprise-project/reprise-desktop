@@ -31,6 +31,8 @@ close-tab-text =
 close-window-text =
     Programs are still running in this window.
     Close the window anyway?
+# Why a terminal holds off a log off, beside its window's title in the list of programs that must close.
+logout-running = A program is still running
 paste-yes = &Paste
 paste-question =
     The text you are pasting holds line ends, so the program may run each line as it arrives:

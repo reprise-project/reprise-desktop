@@ -1410,6 +1410,8 @@ pub fn main(args: Vec<std::ffi::OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
     let settings = settings::load(&settings::path());
     let cmd = command(args.into_iter());
+    let running = tr!("logout-running");
+    reprisebus::inhibit::on_query_end(move || tab::any_busy().then(|| running.clone()));
     repriseapp::run(Box::new(Terminal::new(settings, cmd))).unwrap_or_else(|e| e.exit());
 }
 

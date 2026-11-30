@@ -66,6 +66,8 @@ use reprisekit::tr;
 use settings::Settings;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use window::{EditFont, edit_font};
 
 const GOTO: WinId = WinId::named("goto");
@@ -167,6 +169,8 @@ struct Notepad {
     paged: Option<paged::Paged>,
     /// The walk across the pages of `paged` under way: its windows take no input meanwhile.
     walking: Option<paged::Walking>,
+    /// [`Notepad::dirty`] after the last event, read by the log off question off the main thread.
+    unsaved: Arc<AtomicBool>,
 }
 
 impl Notepad {
@@ -246,6 +250,7 @@ impl Notepad {
             printing: Printing::new(&tr!("name")).with_headers(),
             paged: None,
             walking: None,
+            unsaved: Arc::default(),
         };
         if let Some((p, e)) = failed {
             np.read_failed(&p, &e, None);
@@ -489,6 +494,7 @@ impl App for Notepad {
             ..reply
         };
         self.sync_menus();
+        self.unsaved.store(self.dirty(), Ordering::Relaxed);
         reply
     }
 
@@ -701,6 +707,9 @@ pub fn main(args: Vec<std::ffi::OsString>) {
         Some(file) => notepad.open_recovered(file),
         None => notepad.offer_recovered(),
     }
+    notepad.unsaved.store(notepad.dirty(), Ordering::Relaxed);
+    let (unsaved, why) = (notepad.unsaved.clone(), tr!("logout-unsaved"));
+    reprisebus::inhibit::on_query_end(move || unsaved.load(Ordering::Relaxed).then(|| why.clone()));
     repriseapp::run(Box::new(notepad)).unwrap_or_else(|e| e.exit());
 }
 
