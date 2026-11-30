@@ -1831,6 +1831,70 @@ fn a_key_password_asked_for_again_was_refused_and_boxes_past_the_keyring() {
 }
 
 #[test]
+fn a_reconnect_after_the_activation_took_the_answer_is_no_repeat() {
+    let Some(w) = world_with(Some(State::with(&[stored_key_password("pw")], false))) else {
+        return;
+    };
+    let nm = saved(&w, tls_kept(), Fake::default());
+    let ask = || get_setting(&w, &w.nm, tls_kept(), EAP, &[], USER_ASKS);
+    assert_eq!(key_password_of(reply(&ask())), "pw");
+    nm.set(ACTIVATED);
+    // Past a few of the agent's settle checks.
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(
+        key_password_of(reply(&ask())),
+        "pw",
+        "answered from the keyring again"
+    );
+    assert!(w.msgs.try_recv().is_err(), "no box");
+}
+
+fn wep_kept() -> Dict {
+    let mut d = home("none");
+    let wifi = d.get_mut(WIFI).unwrap();
+    wifi.remove("psk-flags");
+    wifi.insert("wep-key-flags".into(), OwnedVariant::from(1u32));
+    wifi.insert("wep-key-type".into(), OwnedVariant::from(1u32));
+    d
+}
+
+#[test]
+fn a_wep_reconnect_after_its_activation_still_repeats() {
+    let mut attributes = HashMap::from([
+        ("xdg:schema".to_owned(), keyring::SCHEMA.to_owned()),
+        ("connection-uuid".to_owned(), "u-1".to_owned()),
+        ("setting-name".to_owned(), WIFI.to_owned()),
+        ("setting-key".to_owned(), "wep-key0".to_owned()),
+    ]);
+    attributes.extend(bound(&wep_kept()));
+    let kept = Stored {
+        label: "Network secret for Home/802-11-wireless-security/wep-key0".into(),
+        attributes,
+        secret: "abcde".to_owned(),
+    };
+    let Some(w) = world_with(Some(State::with(&[kept], false))) else {
+        return;
+    };
+    let nm = saved(&w, wep_kept(), Fake::default());
+    let ask = || get_setting(&w, &w.nm, wep_kept(), WIFI, &[], USER_ASKS);
+    let secrets = reply(&ask()).expect("the secrets");
+    assert_eq!(
+        String::try_from(secrets[WIFI]["wep-key0"].clone()).unwrap(),
+        "abcde"
+    );
+    nm.set(ACTIVATED);
+    std::thread::sleep(Duration::from_secs(1));
+    let _again = ask();
+    assert!(
+        matches!(
+            w.msgs.recv_timeout(Duration::from_secs(10)),
+            Ok(Msg::Get { .. })
+        ),
+        "the box asks again"
+    );
+}
+
+#[test]
 fn only_a_request_that_may_box_counts_a_repeat() {
     let Some(w) = world_with(Some(State::with(&[stored_key_password("pw")], false))) else {
         return;
