@@ -12,6 +12,9 @@ pub enum Action {
         app: reprisefs::apps::DesktopId,
         dir: Option<std::path::PathBuf>,
     },
+    /// A trusted launcher's entry (a Quick Launch copy of one), run as the plan built from it at
+    /// each launch, off the loop (`State::launch_launcher`).
+    LaunchFile(Box<reprisefs::apps::AppEntry>),
     Terminal,
     /// Open Explorer on the home folder.
     Explorer,
@@ -108,12 +111,12 @@ impl Action {
     }
 
     /// What a launcher file for this action holds: the command of a
-    /// `Spawn`, else the action's name. None for an `Exec`, which only a
-    /// launcher file already holds.
+    /// `Spawn`, else the action's name. None for an `Exec` or a
+    /// `LaunchFile`, which only a launcher file already holds.
     pub fn launch(&self) -> Option<reprisefs::apps::Launch<'_>> {
         Some(match self {
             Action::Spawn(cmd) => reprisefs::apps::Launch::Exec(cmd),
-            Action::Exec { .. } => return None,
+            Action::Exec { .. } | Action::LaunchFile(_) => return None,
             a => reprisefs::apps::Launch::Action(a.name().unwrap_or_default()),
         })
     }

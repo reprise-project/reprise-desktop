@@ -226,6 +226,7 @@ mod tests {
         );
         let refused = ExecRefused {
             name: "viewer".into(),
+            why: Box::new(reprisefs::apps::Refusal::Quoted),
         };
         assert_eq!(open_command(path, Err(refused)), shown, "a refused Exec=");
     }

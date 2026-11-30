@@ -8,8 +8,8 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-/// Run `argv` as a process of its own in working directory `dir` (the caller's when `None` or not
-/// a folder, [`reprisefs::apps::start_dir`]), no shell between, reaped in the background, with no
+/// Run `argv` as a process of its own in working directory `dir` (the caller's when `None`; a
+/// `dir` that is gone fails the start), no shell between, reaped in the background, with no
 /// activation token: for a start no input asked for, or for a process that shows no window. With
 /// a `scope` the child waits before its exec until it is in that app scope
 /// ([`reprisefs::scope::hold`]), so this blocks on the session bus.
@@ -61,7 +61,7 @@ pub(crate) fn spawn_then(
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     handoff.apply(&mut c);
-    if let Some(dir) = reprisefs::apps::start_dir(dir) {
+    if let Some(dir) = dir {
         c.current_dir(dir);
     }
     if let Some(app) = scope {

@@ -230,7 +230,12 @@ impl State {
                 if let Some(e) = &target.entry
                     && let Some(a) = crate::taskbar::jump_tasks(e).get(k)
                 {
-                    self.launch_action(e, a);
+                    match target.launch {
+                        Some(Action::LaunchFile(_)) => {
+                            self.launch_launcher_action(e.clone(), a.id.clone())
+                        }
+                        _ => self.launch_action(e, a),
+                    }
                 }
             }
             JumpRow::Window(k) => {

@@ -1386,3 +1386,35 @@ fn a_word_at_scale_2_spaces_its_glyphs_evenly_within_its_logical_width() {
         }
     }
 }
+
+#[test]
+fn shown_exact_escapes_what_draws_nothing_and_keeps_the_rest() {
+    assert_eq!(shown_exact("/usr/bin/gimp --new"), "/usr/bin/gimp --new");
+    assert_eq!(shown_exact("Café ünï 日本"), "Café ünï 日本");
+    assert_eq!(shown_exact("a\nb\tc\rd"), r"a\u{a}b\u{9}c\u{d}d");
+    assert_eq!(shown_exact("a  b"), r"a \u{20}b");
+    assert_eq!(
+        shown_exact("a\u{a0}b\u{2028}c\u{85}"),
+        r"a\u{a0}b\u{2028}c\u{85}"
+    );
+    assert_eq!(shown_exact("x\u{200b}\u{202e}y"), r"x\u{200b}\u{202e}y");
+    assert_eq!(
+        shown_exact("\u{34f}\u{fe0f}\u{e0100}\u{180b}\u{17b4}\u{3164}\u{2800}"),
+        r"\u{34f}\u{fe0f}\u{e0100}\u{180b}\u{17b4}\u{3164}\u{2800}"
+    );
+    assert_eq!(
+        shown_exact(r"\u{41}"),
+        r"\u{5c}u{41}",
+        "a backslash is escaped, so no text reads as an escape"
+    );
+    assert_eq!(
+        shown_exact("e\u{301}\u{302}\u{303}\u{304}x\u{301}"),
+        "e\u{301}\u{302}\\u{303}\\u{304}x\u{301}",
+        "a mark after two in a row is escaped"
+    );
+    assert_eq!(
+        shown_exact("/tmp/a "),
+        r"/tmp/a\u{20}",
+        "a space at the end"
+    );
+}

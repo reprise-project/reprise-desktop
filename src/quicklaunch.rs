@@ -59,8 +59,8 @@ pub fn scan(dir: &Path, terminal: &str) -> Vec<QuickItem> {
             let path = d.path();
             let file = path.file_name()?.to_str()?.to_string();
             let id = apps::DesktopId::from_file_name(&file)?;
-            let text = apps::read_desktop_file(&path).ok()?;
-            let entry = parse(&text, &id, terminal)?;
+            let (text, launcher) = read(&path)?;
+            let entry = parse(&text, &id, terminal, launcher)?;
             let app = apps::parse_desktop(&text, &id);
             Some(QuickItem { file, entry, app })
         })
@@ -83,9 +83,19 @@ pub fn reread(dir: &Path, terminal: &str, shown: &[QuickItem], moved: bool) -> V
     items
 }
 
+/// The text of the Quick Launch file at `path`, and whether it is a launcher: one carrying a valid
+/// trust marker ([`apps::read_trusted`]), which only a copy of a launcher the user allowed holds.
+/// The seeded buttons, copies of menu entries and document shortcuts carry none.
+fn read(path: &Path) -> Option<(String, bool)> {
+    match apps::read_trusted(path) {
+        Some(text) => Some((text, true)),
+        None => apps::read_desktop_file(path).ok().map(|text| (text, false)),
+    }
+}
+
 /// Put a shortcut for `src` in `dir`: a [runnable](as_is_text) `.desktop` file that [`parse`]
-/// accepts is copied as is, anything else gets a launcher built on `apps::open_command_for`, which
-/// asks before it runs a launcher. Returns the new file's name.
+/// accepts is copied as is, a launcher with its marker, anything else gets a launcher built on
+/// `apps::open_command_for`, which asks before it runs a launcher. Returns the new file's name.
 pub fn add(dir: &Path, src: &Path) -> Option<String> {
     add_from(dir, src, &apps::default_dirs())
 }
@@ -99,13 +109,13 @@ fn add_from(dir: &Path, src: &Path, app_dirs: &[PathBuf]) -> Option<String> {
     }
     let as_is = apps::DesktopId::from_file_name(&name)
         .and_then(|id| Some((id, as_is_text(src, dir, app_dirs)?)));
-    let (file, text) = if let Some((id, text)) = as_is {
-        let text = text.ok()?;
-        if parse(&text, &id, "").is_none() {
+    let (file, text, launcher) = if let Some((id, read)) = as_is {
+        let (text, launcher) = read.ok()?;
+        if parse(&text, &id, "", launcher).is_none() {
             log::warn!("quicklaunch: {name} is not an application or action");
             return None;
         }
-        (unique_name(dir, &name), text)
+        (unique_name(dir, &name), text, launcher)
     } else {
         let icon = if src.is_dir() {
             "folder"
@@ -120,9 +130,17 @@ fn add_from(dir: &Path, src: &Path, app_dirs: &[PathBuf]) -> Option<String> {
             log::warn!("quicklaunch: {name:?} has a control character in its name");
             return None;
         };
-        (unique_name(dir, &format!("{}.desktop", slug(&name))), text)
+        (
+            unique_name(dir, &format!("{}.desktop", slug(&name))),
+            text,
+            false,
+        )
     };
-    match std::fs::write(dir.join(&file), text) {
+    let written = match launcher {
+        true => apps::write_launcher(&dir.join(&file), &text),
+        false => std::fs::write(dir.join(&file), text),
+    };
+    match written {
         Ok(()) => Some(file),
         Err(e) => {
             log::warn!("quicklaunch: could not write {file}: {e}");
@@ -131,16 +149,22 @@ fn add_from(dir: &Path, src: &Path, app_dirs: &[PathBuf]) -> Option<String> {
     }
 }
 
-/// The read of the `.desktop` file `src` when it may become a button that runs its `Exec`: it
-/// sits in one of `app_dirs` (or a folder below one) or in `dir` (Quick Launch's own), or the user
-/// allowed it to run ([`apps::read_trusted`]). None when it opens through a shortcut instead.
-fn as_is_text(src: &Path, dir: &Path, app_dirs: &[PathBuf]) -> Option<std::io::Result<String>> {
+/// The read of the `.desktop` file `src` when it may become a button that runs its `Exec`, and
+/// whether it is a launcher ([`read`]): the user allowed it to run ([`apps::read_trusted`]), or
+/// it sits in one of `app_dirs` (or a folder below one) or in `dir` (Quick Launch's own). None
+/// when it opens through a shortcut instead.
+fn as_is_text(
+    src: &Path,
+    dir: &Path,
+    app_dirs: &[PathBuf],
+) -> Option<std::io::Result<(String, bool)>> {
+    if let Some(text) = apps::read_trusted(src) {
+        return Some(Ok((text, true)));
+    }
     let real = |d: &Path| std::fs::canonicalize(d).ok();
     let parent = src.parent().and_then(real)?;
-    if real(dir).is_some_and(|d| d == parent) || apps::under_apps_dirs(app_dirs, &parent) {
-        return Some(apps::read_desktop_file(src));
-    }
-    apps::read_trusted(src).map(Ok)
+    (real(dir).is_some_and(|d| d == parent) || apps::under_apps_dirs(app_dirs, &parent))
+        .then(|| apps::read_desktop_file(src).map(|text| (text, false)))
 }
 
 pub fn remove(dir: &Path, file: &str) {
@@ -149,11 +173,27 @@ pub fn remove(dir: &Path, file: &str) {
     }
 }
 
-/// One `.desktop` file's button. A compositor action travels as `X-Reprise-Action=`; an application
-/// entry becomes its argument vector, as the Programs menu builds it.
-pub fn parse(text: &str, id: &apps::DesktopId, terminal: &str) -> Option<QuickLaunchEntry> {
+/// One `.desktop` file's button. A compositor action travels as `X-Reprise-Action=`. An
+/// application entry runs the argument vector the Programs menu builds, or, read from a
+/// `launcher` ([`read`]), the plan built from it at each launch ([`Action::LaunchFile`]). A launcher
+/// holding `X-Reprise-Action` is no button, as only Reprise writes that key.
+pub fn parse(
+    text: &str,
+    id: &apps::DesktopId,
+    terminal: &str,
+    launcher: bool,
+) -> Option<QuickLaunchEntry> {
+    use reprisefs::quicklaunch::ACTION_KEY;
+    if launcher && apps::desktop_entry_kv(text).contains_key(ACTION_KEY) {
+        return None;
+    }
     let is_action = |a: &str| Action::from_parts(a, None).is_ok();
     Some(match reprisefs::quicklaunch::button(text, id, is_action)? {
+        Button::App(app) if launcher => QuickLaunchEntry {
+            label: app.name.clone(),
+            icon: app.icon.clone(),
+            action: Action::LaunchFile(Box::new(app)),
+        },
         Button::App(app) => QuickLaunchEntry {
             action: Action::Exec {
                 argv: apps::launch_argv(&app, terminal),
@@ -246,23 +286,24 @@ mod tests {
         )
         .unwrap();
         assert!(t.contains("X-Reprise-Action=showdesktop\n"));
-        let p = parse(&t, &"a.desktop".parse().unwrap(), "foot").unwrap();
+        let p = parse(&t, &"a.desktop".parse().unwrap(), "foot", false).unwrap();
         assert_eq!(
             p,
             entry("Show Desktop", Action::ShowDesktop).with_icon("user-desktop")
         );
         let t = apps::launcher_text("Files", None, apps::Launch::Exec("nautilus 100%")).unwrap();
-        let p = parse(&t, &"b.desktop".parse().unwrap(), "foot").unwrap();
+        let p = parse(&t, &"b.desktop".parse().unwrap(), "foot", false).unwrap();
         assert_eq!(p.action, exec(&["nautilus", "100%"], "b.desktop"));
         assert_eq!(p.icon, None);
         let text = "[Desktop Entry]\nType=Application\nName=Top\nExec=htop\nTerminal=true\n";
-        let p = parse(text, &"htop.desktop".parse().unwrap(), "foot").unwrap();
+        let p = parse(text, &"htop.desktop".parse().unwrap(), "foot", false).unwrap();
         assert_eq!(p.action, exec(&["foot", "-e", "htop"], "htop.desktop"));
         assert!(
             parse(
                 "[Desktop Entry]\nName=Nothing\n",
                 &"n.desktop".parse().unwrap(),
-                "foot"
+                "foot",
+                false
             )
             .is_none()
         );
@@ -375,12 +416,68 @@ mod tests {
             "opening it asks before it runs"
         );
         assert_eq!(items[0].entry.label, "Invoice.desktop");
-        apps::allow_launching(&invoice).unwrap();
+        crate::harness::trust_launcher(&invoice);
         let file = add_from(&dir, &invoice, &[apps_dir]).unwrap();
         assert_eq!(file, "Invoice.desktop", "an allowed launcher is copied");
+        assert!(
+            apps::read_trusted(&dir.join(&file)).is_some(),
+            "with its marker"
+        );
         let copied = scan(&dir, "foot");
         let copied = copied.iter().find(|i| i.file == file).unwrap();
-        assert_eq!(copied.entry.action, exec(&["sh", "-c", "true"], &file));
+        let entry = copied.app.clone().expect("an application entry");
+        assert_eq!(entry.exec_line, "sh -c true");
+        assert_eq!(
+            copied.entry.action,
+            Action::LaunchFile(Box::new(entry)),
+            "it runs its plan, built at launch"
+        );
+    }
+
+    /// A copy of a menu entry runs as the Programs menu runs it, with none of a launcher's rules:
+    /// in a terminal Reprise has no command form for, and through a link in a folder the user
+    /// owns (a pipx tool in `~/.local/bin`).
+    #[test]
+    fn a_menu_entry_copy_runs_as_the_menu_runs_it() {
+        let apps_dir = fixture("menu-apps");
+        let _c = Cleanup(apps_dir.clone());
+        let bin = apps_dir.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("real-tool"), "#!/bin/sh\n").unwrap();
+        std::os::unix::fs::symlink(bin.join("real-tool"), bin.join("tool")).unwrap();
+        let tool = bin.join("tool").to_string_lossy().into_owned();
+        let top = apps_dir.join("htop.desktop");
+        let text = "[Desktop Entry]\nType=Application\nName=Top\nExec=htop\nTerminal=true\n";
+        std::fs::write(&top, text).unwrap();
+        let linked = apps_dir.join("tool.desktop");
+        let text = format!("[Desktop Entry]\nType=Application\nName=Tool\nExec={tool} --go\n");
+        std::fs::write(&linked, text).unwrap();
+        let dir = fixture("menu-dst");
+        let _c2 = Cleanup(dir.clone());
+        for src in [&top, &linked] {
+            add_from(&dir, src, std::slice::from_ref(&apps_dir)).unwrap();
+            let file = src.file_name().unwrap().to_string_lossy();
+            assert!(apps::read_trusted(&dir.join(&*file)).is_none(), "no marker");
+        }
+        let items = scan(&dir, "kitty");
+        let action = |file: &str| &items.iter().find(|i| i.file == file).unwrap().entry.action;
+        assert_eq!(
+            *action("htop.desktop"),
+            exec(&["kitty", "-e", "htop"], "htop.desktop")
+        );
+        assert_eq!(
+            *action("tool.desktop"),
+            exec(&[&tool, "--go"], "tool.desktop")
+        );
+    }
+
+    #[test]
+    fn a_launcher_holding_a_built_in_action_is_no_button() {
+        let text =
+            "[Desktop Entry]\nType=Application\nName=Go\nExec=true\nX-Reprise-Action=showdesktop\n";
+        let id = "go.desktop".parse().unwrap();
+        assert!(parse(text, &id, "foot", false).is_some());
+        assert_eq!(parse(text, &id, "foot", true), None);
     }
 
     #[test]

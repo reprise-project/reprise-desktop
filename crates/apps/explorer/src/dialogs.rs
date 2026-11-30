@@ -79,7 +79,7 @@ pub struct Confirm {
     pub consent: Option<form::Arm>,
     /// The question before the launcher `paths[0]`, not allowed to launch yet, opens, as read:
     /// Allow Launching marks and launches it while it holds these bytes ([`Explorer::ask_launcher`]).
-    pub launcher: Option<Box<reprisefs::apps::Unlaunched>>,
+    pub launcher: Option<Box<reprisefs::program::LauncherAsk>>,
 }
 
 /// The buttons of the box a failed item raises, in [`Explorer::ask_failed`]'s order.
@@ -105,11 +105,8 @@ pub(crate) const TRASH_ICON: &[&str] = &["user-trash-full"];
 
 impl Confirm {
     pub(crate) fn buttons(&self) -> Vec<String> {
-        if let Some(found) = &self.launcher {
-            let allows = reprisefs::program::launcher_allows(&found.entry);
-            return (reprisefs::program::launcher_buttons(allows).iter())
-                .map(|b| b.label())
-                .collect();
+        if let Some(ask) = &self.launcher {
+            return ask.buttons().iter().map(|b| b.label()).collect();
         }
         if let Some((_, asked)) = self.script {
             return asked.buttons();
@@ -867,19 +864,18 @@ impl Explorer {
         Reply::redraw_all()
     }
 
-    /// Ask, on a consent box, whether to allow the launcher at `path`, read as `found`, to launch:
-    /// its program and command line, Allow Launching (only when the whole line shows), Open as
-    /// Text and Cancel, the default.
+    /// Ask, on the consent box `ask`, whether to allow the launcher at `path` to launch: its
+    /// program and command line, Allow Launching (only when the whole line shows), Open as Text
+    /// and Cancel, the default.
     pub(crate) fn ask_launcher(
         &mut self,
         path: &std::path::Path,
-        found: reprisefs::apps::Unlaunched,
+        ask: reprisefs::program::LauncherAsk,
         ctx: &mut Ctx,
     ) -> Reply {
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
         self.raise(Dialog::Confirm(Confirm {
             title: reprisefs::program::ask_title(),
-            text: reprisefs::program::launcher_text(&name, &found.entry),
+            text: ask.text.clone(),
             min_text_h: None,
             template: Template::MessageBox,
             icon: IconSlot::chrome(&mut ctx.icons, WARNING_ICON, 32),
@@ -895,7 +891,7 @@ impl Explorer {
             job: None,
             in_zip: None,
             consent: Some(form::Arm::default()),
-            launcher: Some(Box::new(found)),
+            launcher: Some(Box::new(ask)),
         }))
     }
 
@@ -910,7 +906,7 @@ impl Explorer {
             _ => return Reply::redraw(),
         };
         let Some(Dialog::Confirm(Confirm {
-            launcher: Some(found),
+            launcher: Some(ask),
             mut paths,
             ..
         })) = self.take_up()
@@ -920,10 +916,9 @@ impl Explorer {
         let Some(path) = paths.pop() else {
             return Reply::redraw_all();
         };
-        let allows = reprisefs::program::launcher_allows(&found.entry);
-        let pick = pick.and_then(|i| reprisefs::program::launcher_buttons(allows).get(i));
+        let pick = pick.and_then(|i| ask.buttons().get(i));
         let reply = match pick {
-            Some(LauncherButton::Allow) => self.allow_shown(&path, found.digest, ctx),
+            Some(LauncherButton::Allow) => self.allow_shown(&path, *ask, ctx),
             Some(LauncherButton::AsText) => Reply {
                 spawn: vec![reprisefs::program::notepad_argv(&path)],
                 spawn_app: Some(reprisefs::apps::AppId::from_static("reprise-notepad")),

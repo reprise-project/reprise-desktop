@@ -438,7 +438,8 @@ impl State {
     }
 
     /// `spawn_argv_activated` for a command built from the desktop entry `app`, in its `Path=`
-    /// folder `dir`.
+    /// folder `dir`. A `dir` that is no folder fails the start with the error box a launcher
+    /// refused for its folder gets.
     pub fn spawn_app_activated<S: AsRef<std::ffi::OsStr> + std::fmt::Debug>(
         &mut self,
         argv: &[S],
@@ -446,7 +447,15 @@ impl State {
         dir: Option<&std::path::Path>,
     ) {
         let launch = self.new_launch();
-        crate::spawn::spawn_argv_in(argv, Some(app), dir, &self.env, Some(&launch))
+        let started = crate::spawn::spawn_argv_in(argv, Some(app), dir, &self.env, Some(&launch));
+        if let Some(dir) = dir.filter(|d| !started && !d.is_dir()) {
+            let name = reprisefs::apps::entry_for_app_id(&self.app_index, app, |_| true)
+                .map_or_else(|| app.as_str().to_string(), |e| e.name.clone());
+            self.exec_refused(&reprisefs::apps::ExecRefused {
+                name,
+                why: Box::new(reprisefs::apps::Refusal::Folder(dir.to_path_buf())),
+            });
+        }
     }
 
     /// Start the desktop entry `app` with no file, in its app scope.
@@ -455,6 +464,40 @@ impl State {
             Ok(argv) => self.spawn_app_activated(&argv, &app.id.app_id(), app.path.as_deref()),
             Err(refused) => self.exec_refused(&refused),
         }
+    }
+
+    /// Launch `app`, read from a launcher file, as its plan says ([`reprisefs::apps::LaunchPlan`]),
+    /// or say why it can't. The plan stats the program's path, so it is built off the loop.
+    pub fn launch_launcher(&mut self, app: reprisefs::apps::AppEntry) {
+        let terminal = self.config.terminal.clone();
+        self.spawn_job(move || {
+            let plan = reprisefs::apps::launch_plan(&app, &terminal);
+            Box::new(move |state: &mut State| match plan {
+                Ok(plan) => state.launch_plan(&plan),
+                Err(refused) => state.exec_refused(&refused),
+            })
+        });
+    }
+
+    /// Run action `id` of `app`, read from a launcher file, as its plan says.
+    pub fn launch_launcher_action(&mut self, app: reprisefs::apps::AppEntry, id: String) {
+        let terminal = self.config.terminal.clone();
+        self.spawn_job(move || {
+            let plan = reprisefs::apps::launch_plan(&app, &terminal);
+            Box::new(move |state: &mut State| match plan {
+                Ok(plan) => {
+                    if let Some(argv) = plan.action_argv(&id) {
+                        state.spawn_app_activated(&argv, &plan.app_id(), plan.dir.as_deref());
+                    }
+                }
+                Err(refused) => state.exec_refused(&refused),
+            })
+        });
+    }
+
+    /// Start the launcher `plan` in its app scope and folder.
+    pub fn launch_plan(&mut self, plan: &reprisefs::apps::LaunchPlan) {
+        self.spawn_app_activated(&plan.argv(), &plan.app_id(), plan.dir.as_deref());
     }
 
     /// Run `app`'s desktop action `action` in the app's scope, as [`State::launch_entry`] starts

@@ -303,12 +303,23 @@ fn put_in(
 /// executable and trusted. Where that cannot be set (no `user.` xattrs) the file stays as a plain
 /// `.desktop` file, which runs nothing. Returns its path.
 fn write_link(dir: &Path, name: &str, text: &str) -> std::io::Result<PathBuf> {
+    write_link_then(dir, name, text, |_| {})
+}
+
+/// [`write_link`], `written` run on its path between the write and the marking.
+fn write_link_then(
+    dir: &Path,
+    name: &str,
+    text: &str,
+    written: impl FnOnce(&Path),
+) -> std::io::Result<PathBuf> {
     use std::io::Write;
     let (mut file, dest) = reprisefs::ops::create_new_numbered(dir, &format!("{name}.desktop"))?;
     if let Err(e) = file.write_all(text.as_bytes()) {
         let _ = std::fs::remove_file(&dest);
         return Err(e);
     }
+    written(&dest);
     if let Err(e) = reprisefs::apps::allow_written(&file, text.as_bytes()) {
         log::info!("{}: kept as a plain file: {e}", dest.display());
     }
@@ -1235,6 +1246,36 @@ fn quick_drop(layout: &TaskbarLayout, hit: TaskbarHit, x: i32, y: i32) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dropped_link_marks_the_file_it_wrote_never_one_put_in_its_place() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = crate::harness::scratch().join("dropped-link");
+        std::fs::create_dir_all(&dir).unwrap();
+        let text = reprisefs::apps::link_text("Site", "https://example.org").unwrap();
+        let planted = dir.join("planted");
+        let ruin = "[Desktop Entry]\nType=Application\nName=Site\nExec=ruin\n";
+        std::fs::write(&planted, ruin).unwrap();
+        std::fs::set_permissions(&planted, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let dest = write_link_then(&dir, "Site", &text, |dest| {
+            std::fs::rename(&planted, dest).unwrap();
+        })
+        .unwrap();
+        let mode = std::fs::metadata(&dest).unwrap().permissions().mode() & 0o7777;
+        assert_eq!(mode, 0o644, "the planted file keeps its mode");
+        assert!(
+            reprisefs::apps::read_trusted(&dest).is_none(),
+            "and carries no marker"
+        );
+
+        let kept = write_link(&dir, "Kept", &text).unwrap();
+        if reprisefs::apps::read_trusted(&kept).is_none() {
+            eprintln!("SKIPPED: {} takes no user xattrs", dir.display());
+            return;
+        }
+        let mode = std::fs::metadata(&kept).unwrap().permissions().mode();
+        assert!(mode & 0o100 != 0, "the link written is a launcher");
+    }
 
     #[test]
     fn a_drop_on_the_quick_launch_more_cell_adds_past_the_shown_buttons() {

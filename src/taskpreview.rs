@@ -1208,7 +1208,7 @@ mod tests {
         let text = format!("[Desktop Entry]\nType=Application\nName={id}\nExec=x\n");
         let file = format!("{id}.desktop");
         crate::quicklaunch::QuickItem {
-            entry: crate::quicklaunch::parse(&text, &file.parse().unwrap(), "foot").unwrap(),
+            entry: crate::quicklaunch::parse(&text, &file.parse().unwrap(), "foot", false).unwrap(),
             app: reprisefs::apps::parse_desktop(&text, &file.parse().unwrap()),
             file,
         }

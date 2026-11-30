@@ -95,6 +95,14 @@ pub use lockscreen::{Heard, LockScreen};
 /// `BTN_LEFT`.
 pub const LEFT: u32 = 0x110;
 
+/// The `.desktop` file at `path` written again as a launcher of what it holds, as Allow Launching
+/// leaves one.
+pub fn trust_launcher(path: &std::path::Path) {
+    let text = std::fs::read_to_string(path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    reprisefs::apps::write_launcher(path, &text).unwrap();
+}
+
 /// The test process's own folder for the files a [`State`] saves; removed as the process exits.
 pub fn scratch() -> std::path::PathBuf {
     static ONCE: std::sync::Once = std::sync::Once::new();

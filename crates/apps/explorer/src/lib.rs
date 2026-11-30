@@ -200,7 +200,7 @@ pub(crate) enum Opened {
     Runs,
     /// A `.desktop` file not allowed to launch yet, as read: a box asks first
     /// ([`Explorer::ask_launcher`]).
-    Launcher(Box<reprisefs::apps::Unlaunched>),
+    Launcher(Box<reprisefs::program::LauncherAsk>),
     /// A program `.desktop` file Allow Launching refuses ([`reprisefs::apps::Launchable::Refused`]).
     Refused,
     /// Allow Launching failed, for this reason.
@@ -2351,7 +2351,9 @@ impl Explorer {
             return self.open_folder(&it, to, ctx);
         }
         if let Some(shortcut) = it.shortcut.as_deref() {
-            return self.opened(&it.path, Opened::Open(self.open_for(shortcut)), ctx);
+            let (shortcut, terminal) = (shortcut.clone(), repriseconf::current().terminal.clone());
+            let open = move || Opened::Open(Self::open_for(&shortcut, &terminal));
+            return self.open_off_loop(it.path, open, ctx);
         }
         if let Some((file, path)) = self.place.archive_entry(&it.path) {
             let entry = reprisefs::archive::Entry {
@@ -2442,21 +2444,28 @@ impl Explorer {
         }
     }
 
-    /// The launcher box's Allow Launching on the `.desktop` file at `path`, which it showed
-    /// holding the bytes whose SHA-256 is `shown`: marked and launched from the entry those bytes
-    /// hold, or asked about again when the file holds others ([`reprisefs::apps::allow_shown`]).
-    /// Off the loop, like an open.
-    pub(crate) fn allow_shown(&mut self, path: &Path, shown: [u8; 32], ctx: &mut Ctx) -> Reply {
+    /// The launcher box `ask`'s Allow Launching on the `.desktop` file at `path`: marked while it
+    /// holds the bytes the box showed and the plan the box showed launched, or asked about again
+    /// on a fresh box when the file holds others ([`reprisefs::apps::allow_shown`]). Off the loop,
+    /// like an open.
+    pub(crate) fn allow_shown(
+        &mut self,
+        path: &Path,
+        ask: reprisefs::program::LauncherAsk,
+        ctx: &mut Ctx,
+    ) -> Reply {
         use reprisefs::apps::Allowed;
+        let Some(plan) = ask.plan else {
+            return Reply::none();
+        };
         let terminal = repriseconf::current().terminal.clone();
         let at = path.to_path_buf();
         let path = at.clone();
-        let allow = move || match reprisefs::apps::allow_shown(&path, &shown) {
-            Ok(Allowed::Launches(app)) => Opened::Open(
-                reprisefs::apps::launch_argv(&app, &terminal)
-                    .map(|argv| reprisefs::props::Opening::of(&app, argv)),
-            ),
-            Ok(Allowed::Changed(found)) => Opened::Launcher(Box::new(found)),
+        let allow = move || match reprisefs::apps::allow_shown(&path, &ask.digest) {
+            Ok(Allowed::Launches(_)) => Opened::Open(Ok(plan.opening())),
+            Ok(Allowed::Changed(found)) => Opened::Launcher(Box::new(
+                reprisefs::program::LauncherAsk::new(&path, &found, &terminal),
+            )),
             Err(e) => Opened::NotAllowed(reprisefs::apps::allow_failed_why(&e)),
         };
         self.open_off_loop(at, allow, ctx)
@@ -2497,7 +2506,10 @@ impl Explorer {
                 .and_then(|m| reprisefs::program::program(&path, &m));
             let Some(program) = program else {
                 match reprisefs::apps::launchable(&path) {
-                    reprisefs::apps::Launchable::Asks(found) => return Opened::Launcher(found),
+                    reprisefs::apps::Launchable::Asks(found) => {
+                        let ask = reprisefs::program::LauncherAsk::new(&path, &found, &terminal);
+                        return Opened::Launcher(Box::new(ask));
+                    }
                     reprisefs::apps::Launchable::Refused => return Opened::Refused,
                     reprisefs::apps::Launchable::No => {}
                 }
@@ -2618,7 +2630,7 @@ impl Explorer {
             }
             Opened::Ran(Ok(())) => Reply::redraw(),
             Opened::Ask(open, asked) => self.ask_run(path, open, asked, ctx),
-            Opened::Launcher(found) => self.ask_launcher(path, *found, ctx),
+            Opened::Launcher(ask) => self.ask_launcher(path, *ask, ctx),
             Opened::Refused => {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
                 let text = reprisefs::program::launcher_refused_text(&name);

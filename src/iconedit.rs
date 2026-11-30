@@ -189,14 +189,20 @@ impl State {
             return;
         }
         self.clip_files(move |state, clip| {
-            for path in &clip.paths {
-                match reprisefs::apps::open_argv(&app, &state.config.terminal, path) {
-                    Ok(argv) => {
-                        state.spawn_app_activated(&argv, &app.id.app_id(), app.path.as_deref())
+            let terminal = state.config.terminal.clone();
+            let paths = clip.paths.clone();
+            state.spawn_job(move || {
+                let plan = reprisefs::apps::launch_plan(&app, &terminal);
+                Box::new(move |state: &mut State| match plan {
+                    Ok(plan) => {
+                        for path in &paths {
+                            let argv = plan.open_argv(path);
+                            state.spawn_app_activated(&argv, &plan.app_id(), plan.dir.as_deref());
+                        }
                     }
-                    Err(refused) => return state.exec_refused(&refused),
-                }
-            }
+                    Err(refused) => state.exec_refused(&refused),
+                })
+            });
         });
     }
 
@@ -823,7 +829,7 @@ mod tests {
         let launcher = desk.join("app.desktop");
         let text = "[Desktop Entry]\nType=Application\nName=App\nExec=true\n";
         std::fs::write(&launcher, text).unwrap();
-        reprisefs::apps::allow_launching(&launcher).unwrap();
+        crate::harness::trust_launcher(&launcher);
         crate::desktopview::create(&mut h.state, desk.clone(), Default::default(), None);
         h.state.rescan_desktop();
         let listed = |s: &State| {

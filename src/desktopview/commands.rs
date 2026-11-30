@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use reprisefs::apps::AppEntry;
-use reprisefs::program::{Confirm, Program, ScriptOpen};
+use reprisefs::program::{Confirm, LauncherAsk, Program, ScriptOpen};
 use reprisefs::undo::{SharedUndo, Undoable, file_id};
 use reprisefs::{apps, ops, udisks};
 use reprisekit::tr;
@@ -15,7 +15,7 @@ use crate::{
     fsjobs::Action,
 };
 
-use super::{DesktopCommand, aimed_in};
+use super::DesktopCommand;
 
 impl State {
     fn send_to(&mut self, index: usize, row: usize) {
@@ -119,58 +119,73 @@ impl State {
         self.open_dialog(crate::dialog::Dialog::error(&tr!("desk-send-to"), text));
     }
 
-    /// Allow Launching on `paths`, the first failure in an error box.
-    /// Marks `paths` executable and trusted in a file job; the first that fails says why once it
-    /// answers.
-    pub(crate) fn allow_launching(&mut self, paths: &[PathBuf]) {
+    /// Allow Launching from the menu of the `.desktop` file at `path`: the launcher box opening
+    /// it raises, read off the loop, whose Allow Launching marks only the bytes it showed.
+    pub(crate) fn ask_allow_launching(&mut self, path: PathBuf) {
+        let terminal = self.config.terminal.clone();
+        self.spawn_job(move || {
+            let found = launcher_found(&path, &terminal);
+            Box::new(move |state: &mut State| {
+                if let Some(found) = found {
+                    state.raise_launcher(path, found);
+                }
+            })
+        });
+    }
+
+    /// The box for what [`launcher_found`] read of the `.desktop` file at `path`.
+    fn raise_launcher(&mut self, path: PathBuf, found: LauncherFound) {
+        match found {
+            LauncherFound::Ask(ask) => self.ask_launcher(path, &ask),
+            LauncherFound::Refused => {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                let text = reprisefs::program::launcher_refused_text(&name);
+                let d = Dialog::error(&reprisefs::program::ask_title(), text);
+                self.open_dialog(d);
+            }
+        }
+    }
+
+    /// The launcher box `ask`'s Allow Launching on the `.desktop` file at `path`: marked while it
+    /// holds the bytes the box showed and the plan the box showed launched, or asked about again
+    /// on a fresh box when the file holds others ([`apps::allow_shown`]).
+    pub(crate) fn allow_shown(&mut self, path: PathBuf, ask: LauncherAsk) {
+        let Some(plan) = ask.plan else {
+            return;
+        };
         let history = self.desktop_history();
-        let paths = paths.to_vec();
+        let terminal = self.config.terminal.clone();
         let action = Action::changes("Allow Launching", State::rescan_desktop);
         self.spawn_fs_action(action, move |gate| {
-            if !paths.first().is_some_and(|p| gate.change(p)) {
+            if !gate.change(&path) {
                 return Box::new(|_| {});
             }
-            history.iter().for_each(SharedUndo::clear);
-            let failed = paths
-                .iter()
-                .find_map(|p| apps::allow_launching(p).err().map(|e| (p.clone(), e)));
+            let allowed = apps::allow_shown(&path, &ask.digest).map(|allowed| match allowed {
+                apps::Allowed::Launches(_) => Ok(plan),
+                apps::Allowed::Changed(found) => {
+                    Err(Box::new(LauncherAsk::new(&path, &found, &terminal)))
+                }
+            });
+            if matches!(allowed, Ok(Ok(_))) {
+                history.iter().for_each(SharedUndo::clear);
+            }
             Box::new(move |state: &mut State| {
-                if let Some((path, e)) = failed {
-                    state.allow_failed(&path, &e);
+                match allowed {
+                    Ok(Ok(plan)) => state.launch_plan(&plan),
+                    Ok(Err(ask)) => state.ask_launcher(path.clone(), &ask),
+                    Err(e) => state.allow_failed(&path, &e),
                 }
                 state.rescan_desktop();
             })
         });
     }
 
-    /// The launcher box's Allow Launching on the `.desktop` file at `path`, which it showed holding
-    /// the bytes whose SHA-256 is `shown`: marked and launched from the entry those bytes hold, or
-    /// asked about again when the file holds others ([`apps::allow_shown`]).
-    pub(crate) fn allow_shown(&mut self, path: PathBuf, shown: [u8; 32]) {
-        let history = self.desktop_history();
-        let action = Action::changes("Allow Launching", State::rescan_desktop);
-        self.spawn_fs_action(action, move |gate| {
-            if !gate.change(&path) {
-                return Box::new(|_| {});
-            }
-            let allowed = apps::allow_shown(&path, &shown);
-            if matches!(allowed, Ok(apps::Allowed::Launches(_))) {
-                history.iter().for_each(SharedUndo::clear);
-            }
-            Box::new(move |state: &mut State| {
-                match allowed {
-                    Ok(apps::Allowed::Launches(app)) => state.launch_entry(&app),
-                    Ok(apps::Allowed::Changed(found)) => {
-                        let t = &state.config.theme;
-                        let (px, u) = (t.fonts.size_px, t.text);
-                        let d = Dialog::ask_launcher(path, &found, &state.text, px, u);
-                        state.open_dialog(d);
-                    }
-                    Err(e) => state.allow_failed(&path, &e),
-                }
-                state.rescan_desktop();
-            })
-        });
+    /// Raise the launcher box `ask` for the `.desktop` file at `path`.
+    fn ask_launcher(&mut self, path: PathBuf, ask: &LauncherAsk) {
+        let t = &self.config.theme;
+        let (px, u) = (t.fonts.size_px, t.text);
+        let d = Dialog::ask_launcher(path, ask, &self.text, px, u);
+        self.open_dialog(d);
     }
 
     /// The error box for Allow Launching on `path` failing with `e`.
@@ -215,7 +230,7 @@ impl State {
         let argv: Vec<std::ffi::OsString> = match &entry.target {
             Target::Launch(app) => {
                 let app = app.clone();
-                return self.launch_entry(&app);
+                return self.launch_launcher(*app);
             }
             Target::Uri(_) => match desktop::place_argv(entry) {
                 Some(argv) => argv.into_iter().map(Into::into).collect(),
@@ -248,6 +263,7 @@ impl State {
         let path = path.to_path_buf();
         let programs = with.is_none().then(|| self.app_index.clone());
         let open = self.config.script_open;
+        let terminal = self.config.terminal.clone();
         self.spawn_job(move || {
             let program = (std::fs::metadata(&path).ok())
                 .and_then(|m| reprisefs::program::program(&path, &m));
@@ -261,7 +277,9 @@ impl State {
                 && !image
                 && reprisefs::program::opens_as_a_program(&path, mime.as_deref())
                 && reprisefs::program::asks_first(&path, how);
-            let launcher = (with.is_none() && program.is_none()).then(|| apps::launchable(&path));
+            let launcher = (with.is_none() && program.is_none())
+                .then(|| launcher_found(&path, &terminal))
+                .flatten();
             let with = with.or_else(|| {
                 let default =
                     reprisefs::props::default_app_entry(mime.as_deref()?, programs.as_ref()?);
@@ -271,20 +289,8 @@ impl State {
                 if let Some(program) = program {
                     return state.run_program(&path, program, open, how);
                 }
-                match launcher {
-                    Some(apps::Launchable::Asks(found)) => {
-                        let t = &state.config.theme;
-                        let (px, u) = (t.fonts.size_px, t.text);
-                        let d = Dialog::ask_launcher(path, &found, &state.text, px, u);
-                        return state.open_dialog(d);
-                    }
-                    Some(apps::Launchable::Refused) => {
-                        let name = path.file_name().unwrap_or_default().to_string_lossy();
-                        let text = reprisefs::program::launcher_refused_text(&name);
-                        let d = Dialog::error(&reprisefs::program::ask_title(), text);
-                        return state.open_dialog(d);
-                    }
-                    Some(apps::Launchable::No) | None => {}
+                if let Some(found) = launcher {
+                    return state.raise_launcher(path, found);
                 }
                 if image {
                     return state.open_dialog(Dialog::ask_mount(path));
@@ -760,22 +766,13 @@ impl State {
                 }
             }
             Dc::AllowLaunching => {
-                let Some(i) = target else {
-                    return;
-                };
-                // The row shows for a launcher that is not trusted yet;
-                // the rest of the set gets the same where it is one.
-                let set = self.selection_around(i);
-                let paths: Vec<PathBuf> = match self.desktop.as_ref() {
-                    Some(view) => aimed_in(&view.entries, &set, i, true)
-                        .into_iter()
-                        .map(|i| &view.entries[i])
-                        .filter(|e| e.allow_launching)
-                        .map(|e| e.path.clone())
-                        .collect(),
-                    None => Vec::new(),
-                };
-                self.allow_launching(&paths);
+                let path = target
+                    .and_then(|i| self.desktop.as_ref()?.entries.get(i))
+                    .filter(|e| e.allow_launching)
+                    .map(|e| e.path.clone());
+                if let Some(path) = path {
+                    self.ask_allow_launching(path);
+                }
             }
             Dc::Settings => {
                 self.spawn_argv_activated(&["reprise-settings", "--page", "background"])
@@ -859,5 +856,24 @@ impl State {
 fn record_new(history: &Option<SharedUndo>, path: &Path) {
     if let Some(h) = history {
         h.push(Undoable::New(path.to_path_buf(), file_id(path)));
+    }
+}
+
+/// A `.desktop` file not allowed to launch yet, as read for its box ([`launcher_found`]).
+enum LauncherFound {
+    Ask(Box<LauncherAsk>),
+    Refused,
+}
+
+/// What the `.desktop` file at `path` is to Allow Launching, its box worked out with a
+/// `Terminal=true` entry under `terminal`; None when it is no such file. Reads the file, so off
+/// the loop.
+fn launcher_found(path: &Path, terminal: &str) -> Option<LauncherFound> {
+    match apps::launchable(path) {
+        apps::Launchable::Asks(found) => Some(LauncherFound::Ask(Box::new(LauncherAsk::new(
+            path, &found, terminal,
+        )))),
+        apps::Launchable::Refused => Some(LauncherFound::Refused),
+        apps::Launchable::No => None,
     }
 }

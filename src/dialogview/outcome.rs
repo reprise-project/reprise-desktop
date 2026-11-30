@@ -96,7 +96,7 @@ impl State {
             Outcome::Launcher { path, allow } => {
                 self.close_dialog();
                 match allow {
-                    Some(shown) => self.allow_shown(path, shown),
+                    Some(ask) => self.allow_shown(path, *ask),
                     None => self.spawn_argv_activated(&reprisefs::program::notepad_argv(&path)),
                 }
             }
