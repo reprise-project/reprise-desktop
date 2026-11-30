@@ -26,7 +26,9 @@
 //! Watches are taken and ended, each post is made, and each request is noted as routing under the
 //! lock of [`Owner`], which a new owner of NetworkManager's name takes to end every watch and post
 //! [`Msg::CancelAll`], so no request of an old owner comes after it. Saves, deletes and the store
-//! after a box take their uuid's turn ([`keyring::Turns`]) before their first await too.
+//! after a box take their uuid's turn ([`keyring::Turns`]) before their first await too, and a
+//! lookup waits for the turns taken before it. A save may show the keyring's prompt only for a
+//! connection this session expects.
 //!
 //! Routing: a request for a connection this session's network program `Expect`ed boxes here.
 //! Otherwise every other session's agent is asked `Expects` on the session bus, within
@@ -1063,7 +1065,10 @@ impl Agent {
                 (e.may_prompt(&uuid, start), e.expects(&uuid, start))
             };
             let unlock = interactive && may && (expects || !self.expected_elsewhere(&uuid).await);
-            let due = start + LOOKUP_MAX;
+            if !self.after_writes(&uuid, &watch, end).await {
+                return Err(withdrawn());
+            }
+            let due = (Instant::now() + LOOKUP_MAX).min(end);
             // The prompt ends one call before the lookup is due, so its Dismiss fits.
             let prompt_end = due - secrets::CALL;
             let stop: Until<'_> = pin!(async {
@@ -1701,6 +1706,27 @@ async fn reflag_once(
 }
 
 impl Agent {
+    /// Waits until the writes of `uuid` queued before this call are done (a save that runs as a
+    /// first join starts holds the key the request asks for), at most a third of the time left
+    /// until `end`, so a box after it keeps the rest; false once `watch` ends.
+    async fn after_writes(&self, uuid: &str, watch: &Watch, end: Instant) -> bool {
+        let mut turn = self.turns.take(uuid);
+        let now = Instant::now();
+        let until = now + end.saturating_duration_since(now) / 3;
+        let done = async {
+            futures_lite::future::or(turn.wait(), async {
+                async_io::Timer::at(until).await;
+            })
+            .await;
+            true
+        };
+        let ended = async {
+            watch.ended().await;
+            false
+        };
+        futures_lite::future::or(done, ended).await
+    }
+
     /// Whether profile `s` is this user's alone ([`remember::owned_by`]).
     fn owns(&self, s: &dict::Settings) -> bool {
         (self.user.as_deref())
@@ -1861,9 +1887,29 @@ impl Agent {
             return Err(Error::Failed(format!("this agent keeps no {kind} secrets")));
         }
         let mut turn = self.turns.take(&uuid);
+        // A save for a connection this session's network program is starting may unlock the
+        // keyring, so a first join on a locked keyring keeps its key.
+        let prompts = {
+            let e = lock(&self.expected);
+            let now = Instant::now();
+            e.expects(&uuid, now) && e.may_prompt(&uuid, now)
+        };
+        let watch = self.owner.watch(&hdr, None);
         turn.wait().await;
         let owned = self.owns(&settings);
-        let out = keyring::save(&self.session, &settings, owned).await;
+        let stop: Until<'_> = pin!(async {
+            let deadline = async {
+                async_io::Timer::after(DEADLINE).await;
+            };
+            let lost = lost(&self.expected, |e, _| e.may_box());
+            let end = futures_lite::future::or(deadline, lost);
+            match &watch {
+                Some(w) => futures_lite::future::or(w.ended(), end).await,
+                None => end.await,
+            }
+        });
+        let prompt = (prompts && watch.is_some()).then_some(stop);
+        let out = keyring::save(&self.session, &settings, owned, prompt).await;
         match &out {
             Ok(()) => log::info!("{uuid} save: kept"),
             Err(e) => log::warn!("{uuid} save: {e}"),

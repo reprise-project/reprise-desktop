@@ -1753,8 +1753,8 @@ fn tls_kept() -> Dict {
 
 /// What a kept item of shared profile `d` is bound to ([`keyring::binding`]).
 fn bound(d: &Dict) -> Vec<(String, String)> {
-    let ctxt = zbus::zvariant::serialized::Context::new(zbus::zvariant::LE, 0);
-    let bytes = zbus::zvariant::to_bytes(ctxt, d).unwrap();
+    let ctxt = zbus::wire::serialized::Context::new(zbus::wire::LE, 0);
+    let bytes = zbus::wire::to_bytes(ctxt, d).unwrap();
     let (decoded, _): (Decoded, _) = bytes.deserialize().unwrap();
     let settings = decoded.0.unwrap();
     (keyring::binding(&settings, false).into_iter())
@@ -2031,6 +2031,54 @@ fn without_a_secret_service_boxes_work_and_saves_go_on() {
         (home("wpa-psk"), conn_path()),
     );
     assert_eq!(reply(&delete), Ok(Dict::new()));
+}
+
+#[test]
+fn a_first_joins_save_unlocks_the_keyring_and_the_lookup_after_it_reads_the_key() {
+    let (open, gate) = async_channel::bounded(1);
+    let Some(w) = world_with(Some(State::with(&[], true).gated(gate))) else {
+        return;
+    };
+    lock(&w.expected).expect("u-1", Instant::now());
+    let save = call(
+        &w.nm,
+        &w.to,
+        "SaveSecrets",
+        (owned(Some("hunter22")), conn_path()),
+    );
+    reprisebus::testbus::until("the save's prompt is up", || called(&w, "Prompt"));
+    let searches = || w.keyring.as_ref().unwrap().state.lock().searches.len();
+    let before = searches();
+    let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS);
+    assert!(
+        rx.recv_timeout(Duration::from_millis(300)).is_err(),
+        "the lookup waits for the save"
+    );
+    assert_eq!(
+        searches(),
+        before,
+        "the lookup has not read the keyring yet"
+    );
+    open.try_send(()).unwrap();
+    assert_eq!(reply(&save), Ok(Dict::new()));
+    assert_eq!(keys(&w), [("psk".into(), "hunter22".into())]);
+    assert_eq!(psk_of(reply(&rx)), "hunter22");
+    assert!(w.msgs.try_recv().is_err(), "no box");
+}
+
+#[test]
+fn a_save_for_a_connection_nobody_here_starts_leaves_a_locked_keyring_locked() {
+    let Some(w) = world_with(Some(State::with(&[], true))) else {
+        return;
+    };
+    let save = call(
+        &w.nm,
+        &w.to,
+        "SaveSecrets",
+        (owned(Some("hunter22")), conn_path()),
+    );
+    assert_eq!(reply(&save), error("Failed"));
+    assert!(!called(&w, "Prompt"), "{:?}", calls(&w));
 }
 
 #[test]

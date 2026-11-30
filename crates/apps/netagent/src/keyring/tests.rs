@@ -325,7 +325,7 @@ fn a_written_item_carries_the_schema_and_the_three_attributes() {
         return;
     };
     let s = wifi(AGENT_OWNED, Some("hunter22"));
-    zbus::block_on(save(&conn, &s, true)).unwrap();
+    zbus::block_on(save(&conn, &s, true, None)).unwrap();
     let state = fake.state.lock();
     let only: Vec<&Stored> = state.items.values().collect();
     assert_eq!(only.len(), 1);
@@ -426,7 +426,7 @@ fn a_save_follows_the_flags_against_the_service() {
     let Some((_bus, fake, conn)) = keyring(State::with(&[item("psk", "old"), other], false)) else {
         return;
     };
-    zbus::block_on(save(&conn, &wifi(AGENT_OWNED, None), true)).unwrap();
+    zbus::block_on(save(&conn, &wifi(AGENT_OWNED, None), true, None)).unwrap();
     assert_eq!(
         fake.state.lock().keys(),
         [
@@ -434,7 +434,7 @@ fn a_save_follows_the_flags_against_the_service() {
             ("psk".into(), "theirs".into())
         ]
     );
-    zbus::block_on(save(&conn, &wifi(AGENT_OWNED, Some("new")), true)).unwrap();
+    zbus::block_on(save(&conn, &wifi(AGENT_OWNED, Some("new")), true, None)).unwrap();
     assert_eq!(
         fake.state.lock().keys(),
         [
@@ -442,7 +442,7 @@ fn a_save_follows_the_flags_against_the_service() {
             ("psk".into(), "theirs".into())
         ]
     );
-    zbus::block_on(save(&conn, &wifi(NOT_SAVED, None), true)).unwrap();
+    zbus::block_on(save(&conn, &wifi(NOT_SAVED, None), true, None)).unwrap();
     assert_eq!(
         fake.state.lock().keys(),
         [("psk".into(), "theirs".into())],
@@ -455,7 +455,12 @@ fn a_save_into_a_locked_keyring_fails_without_a_prompt() {
     let Some((_bus, fake, conn)) = keyring(State::with(&[], true)) else {
         return;
     };
-    let out = zbus::block_on(save(&conn, &wifi(AGENT_OWNED, Some("hunter22")), true));
+    let out = zbus::block_on(save(
+        &conn,
+        &wifi(AGENT_OWNED, Some("hunter22")),
+        true,
+        None,
+    ));
     assert!(out.is_err());
     let state = fake.state.lock();
     assert!(state.items.is_empty());
@@ -472,8 +477,16 @@ fn a_save_without_a_service_fails_only_when_it_has_a_secret_to_keep() {
         return;
     };
     let conn = zbus::block_on(reprisebus::testbus::connect(&bus.1));
-    assert!(zbus::block_on(save(&conn, &wifi(NOT_SAVED, None), true)).is_ok());
-    assert!(zbus::block_on(save(&conn, &wifi(AGENT_OWNED, Some("hunter22")), true)).is_err());
+    assert!(zbus::block_on(save(&conn, &wifi(NOT_SAVED, None), true, None)).is_ok());
+    assert!(
+        zbus::block_on(save(
+            &conn,
+            &wifi(AGENT_OWNED, Some("hunter22")),
+            true,
+            None
+        ))
+        .is_err()
+    );
     assert!(zbus::block_on(forget(&conn, UUID_1)).is_ok());
 }
 
@@ -571,7 +584,12 @@ fn a_save_into_a_keyring_without_a_default_collection_asks_for_none() {
     let Some((_bus, fake, conn)) = keyring(State::with(&[], false).without_default()) else {
         return;
     };
-    let out = zbus::block_on(save(&conn, &wifi(AGENT_OWNED, Some("hunter22")), true));
+    let out = zbus::block_on(save(
+        &conn,
+        &wifi(AGENT_OWNED, Some("hunter22")),
+        true,
+        None,
+    ));
     assert!(out.is_err());
     let state = fake.state.lock();
     assert!(
@@ -728,7 +746,7 @@ fn a_shared_profile_repointed_to_another_network_reads_no_kept_key() {
     let Some((_bus, fake, conn)) = keyring(State::default()) else {
         return;
     };
-    zbus::block_on(save(&conn, &wifi_on(b"Home", "hunter22"), false)).unwrap();
+    zbus::block_on(save(&conn, &wifi_on(b"Home", "hunter22"), false, None)).unwrap();
     let attrs = fake
         .state
         .lock()

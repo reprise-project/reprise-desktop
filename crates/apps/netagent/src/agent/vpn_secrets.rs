@@ -78,7 +78,10 @@ impl Agent {
                 (e.may_prompt(&uuid, start), e.expects(&uuid, start))
             };
             let unlock = interactive && may && (expects || !self.expected_elsewhere(&uuid).await);
-            let due = start + LOOKUP_MAX;
+            if !self.after_writes(&uuid, &watch, end).await {
+                return Err(withdrawn());
+            }
+            let due = (Instant::now() + LOOKUP_MAX).min(end);
             let prompt_end = due - secrets::CALL;
             let stop: Until<'_> = pin!(async {
                 let deadline = async {
