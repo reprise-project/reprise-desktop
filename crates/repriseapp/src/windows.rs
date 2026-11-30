@@ -206,6 +206,7 @@ impl Host {
             own: false,
             left: None,
             given: None,
+            text: self.ctx.text_size,
             bounds: None,
             wanted: size,
             sheet: None,
@@ -353,13 +354,14 @@ impl Host {
         };
         self.declare_limits(id);
         let natural = self.natural(id);
+        let text = self.ctx.text_size;
         let Some(s) = self.slot_mut(id) else {
             return false;
         };
         if s.maximized {
             return false;
         }
-        let fit = s.fit().refitted(min, max, natural);
+        let fit = s.fit().refitted(min, max, natural, text);
         let resized = fit.size != s.size;
         s.set_fit(fit);
         if !resized {

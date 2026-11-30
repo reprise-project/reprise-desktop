@@ -114,8 +114,9 @@ pub(crate) fn configured_size(
 /// What a window's configures leave it at: its size, the program's pick, the compositor's
 /// last bounds and asked size, whether the size is the program's (`own`), the size the
 /// program last sized the window away from (`left`), the size the user gave it that its
-/// minimum holds it above (`given`, see [`regrown`]), which sides are at the pick (`held`), and
-/// whether the last configure set a state that sizes it (`stated`).
+/// minimum or the text size took it away from (`given`, see [`Fit::refitted`]), which sides are
+/// at the pick (`held`), whether the last configure set a state that sizes it (`stated`), and
+/// the text size it is laid out at (`text`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Fit {
     pub size: (i32, i32),
@@ -124,13 +125,16 @@ pub(crate) struct Fit {
     pub asked: (Option<i32>, Option<i32>),
     pub own: bool,
     pub left: Option<(i32, i32)>,
-    pub given: Option<(i32, i32)>,
+    /// The size given and the text size (percent) it was given at.
+    pub given: Option<((i32, i32), u32)>,
     /// Whether each side is its program's pick held inside the bounds. A side given another
     /// length stays off the pick while it keeps it, even once the bounds meet or cut it.
     pub held: (bool, bool),
     /// Maximized, fullscreen or tiled: a size such a configure gives, or the one that leaves the
     /// state gives back, is the state's, so it leaves [`Fit::held`] as it was.
     pub stated: bool,
+    /// `[accessibility] text_size`, percent.
+    pub text: u32,
 }
 
 impl Fit {
@@ -198,20 +202,36 @@ impl Fit {
         }
     }
 
-    /// The fit after the program's limits `min` and `max` or its pick `natural` changed: a
-    /// fixed window takes its size; a resizable one still at its program's pick takes the size
-    /// the program picks now, one the user sized the size they gave it ([`regrown`]); both at
-    /// least `min`. A new size is the program's own, sized away from the old one (`left`). A
-    /// fixed window's pick is `natural` as asked, so bounds that grow give back what they cut.
+    /// The fit after the program's limits `min` and `max`, its pick `natural` or the text size
+    /// `text` changed: a fixed window takes its size; a resizable one still at its program's
+    /// pick takes the size the program picks now, one the user sized the size they gave it
+    /// ([`regrown`]); both at least `min`. At another text size than the one it was given at, a
+    /// given size scales toward the program's pick ([`rescaled`]), as a frame the compositor
+    /// keeps does for a window opening at another text size, and comes back with that text size.
+    /// A new size is the program's own, sized away from the old one (`left`). A fixed window's
+    /// pick is `natural` as asked, so bounds that grow give back what they cut.
     pub(crate) fn refitted(
         self,
         min: (i32, i32),
         max: Option<(i32, i32)>,
         natural: Option<(i32, i32)>,
+        text: u32,
     ) -> Fit {
         let pick = natural;
         let natural = natural.filter(|_| self.at_pick());
-        let (size, given) = regrown(self.size, self.given, min, max, natural);
+        let (base, base_text) = self.given.unwrap_or((self.size, self.text));
+        let (size, given) = match (max, natural, pick) {
+            (None, None, Some(pick)) if base_text != text => {
+                let to = rescaled(base, base_text, text, pick);
+                let size = (to.0.max(min.0), to.1.max(min.1));
+                (size, (size != base).then_some((base, base_text)))
+            }
+            _ => {
+                let given_text = self.given.map_or(self.text, |g| g.1);
+                let (size, given) = regrown(self.size, self.given.map(|g| g.0), min, max, natural);
+                (size, given.map(|g| (g, given_text)))
+            }
+        };
         let size = bounded(size, self.bounds);
         let picked = match max {
             Some(_) => pick.unwrap_or(size),
@@ -220,6 +240,7 @@ impl Fit {
         let fit = Fit {
             picked,
             given,
+            text,
             ..self
         };
         self.holding(match size == self.size {
@@ -232,6 +253,16 @@ impl Fit {
             },
         })
     }
+}
+
+/// The size `base`, given at text size `from`, takes at text size `to`: the program's `pick`
+/// held between `base` and `base` scaled by the ratio of the two, side by side.
+pub(crate) fn rescaled(base: (i32, i32), from: u32, to: u32, pick: (i32, i32)) -> (i32, i32) {
+    let side = |b: i32, p: i32| {
+        let scaled = (i64::from(b) * i64::from(to) / i64::from(from.max(1))) as i32;
+        p.clamp(b.min(scaled), b.max(scaled))
+    };
+    (side(base.0, pick.0), side(base.1, pick.1))
 }
 
 /// The size a configure leaves a window at, held inside `bounds` on each side the window

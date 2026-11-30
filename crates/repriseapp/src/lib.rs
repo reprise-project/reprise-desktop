@@ -170,9 +170,11 @@ struct Slot {
     own: bool,
     /// The size the program last sized the window away from ([`sizing::Fit::left`]).
     left: Option<(i32, i32)>,
-    /// The size the user or the compositor gave the window while its minimum holds it larger
-    /// ([`sizing::regrown`]).
-    given: Option<(i32, i32)>,
+    /// The size the user or the compositor gave the window, and the text size it was given at,
+    /// while its minimum or another text size holds it at another ([`sizing::Fit::refitted`]).
+    given: Option<((i32, i32), u32)>,
+    /// The text size it is laid out at ([`sizing::Fit::text`]).
+    text: u32,
     /// The largest client size the compositor suggests (xdg-toplevel `configure_bounds`): its
     /// work area less the frame. The window, its own sizes and its minimum stay inside it.
     bounds: Option<(i32, i32)>,
@@ -247,6 +249,7 @@ impl Slot {
             given: self.given,
             held: self.held,
             stated: self.stated,
+            text: self.text,
         }
     }
 
@@ -258,6 +261,7 @@ impl Slot {
         self.own = fit.own;
         self.left = fit.left;
         self.given = fit.given;
+        self.text = fit.text;
         self.held = fit.held;
         self.stated = fit.stated;
     }
