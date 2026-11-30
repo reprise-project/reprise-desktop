@@ -852,8 +852,20 @@ impl TaskMgr {
         }
         self.svc.list.fit_last(lay.svc_list, ctx);
         // The process list nearly always scrolls: fill beside its bar, or a horizontal one appears.
+        // The last column never fills less than its own width and title: past that the list
+        // scrolls sideways.
         let last = self.procs.view.columns.len() - 1;
         (self.procs.view).fill_beside_bar(last, r, &ctx.theme.controls());
+        if let (Some(&c), Some(col)) = (self.columns.last(), self.procs.view.columns.last_mut()) {
+            let (p, px) = (ctx.theme.paint(), ctx.theme.fonts.size_px);
+            let title = listview::title_width(&col.title, &ctx.text, &p, px, ctx.theme.text);
+            let own = self
+                .widths
+                .get(&c)
+                .copied()
+                .unwrap_or(columns::spec(c).width);
+            col.width = col.width.max(own).max(title);
+        }
         self.apps.follow(lay.apps_list, ctx);
         self.procs.follow(r, ctx);
         self.svc.list.follow(lay.svc_list, ctx);

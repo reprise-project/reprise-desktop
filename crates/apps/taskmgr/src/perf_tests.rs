@@ -664,6 +664,36 @@ fn each_pane_fits_its_graphs_and_figure_column_inside_the_page_at_any_size() {
 }
 
 #[test]
+fn the_figures_column_never_scrolls_across_at_any_size_and_text_size() {
+    let sizes: Vec<(i32, i32)> = (0..40)
+        .map(|i| (pages::CLIENT.0 - 40 + 3 * i, pages::CLIENT.1 - 60 + 5 * i))
+        .collect();
+    for (i, text) in [Interface::Classic, Interface::Blue, Interface::Glass]
+        .into_iter()
+        .flat_map(|i| [100, 125, 150].map(|t| (i, t)))
+    {
+        let ctx = themed_ctx(reprisekit::interfaces::theme_for(i).with_text_size(text));
+        each_layout_in(ctx, &sizes, |size, k, lay, _, _| {
+            let Some(col) = lay.column else {
+                return;
+            };
+            assert_eq!(
+                col.view.hbar, None,
+                "{i:?} {size:?} {text}% {k:?}: no bar across"
+            );
+            for f in &lay.figures {
+                assert!(
+                    f.group.right() <= col.view.clip.right(),
+                    "{i:?} {size:?} {text}% {k:?}: {:?} beside the bar at {}",
+                    f.group,
+                    col.view.clip.right()
+                );
+            }
+        });
+    }
+}
+
+#[test]
 fn no_figure_label_or_value_is_cut_at_any_size_from_the_smallest_and_at_150_percent_text() {
     for text in [100, 150] {
         no_figure_cut_in(themed_ctx(Theme::default().with_text_size(text)));
@@ -927,6 +957,21 @@ fn the_panes_are_pinned_in_every_interface_at_1_and_2() {
         let mut c = Canvas::with_scale(w as u32, h as u32, 1);
         t.draw(MAIN, &mut c, &ctx);
         got.push((format!("{i:?} per core @1"), fnv(&c)));
+    }
+    let mut ctx = themed_ctx(Theme::default().with_text_size(125));
+    let mut t = perf_mgr(&mut ctx);
+    for size in [pages::CLIENT, (720, 500)] {
+        ctx.size = size;
+        for k in [Key::Cpu, Key::Memory] {
+            pick(&mut t, &k);
+            pages::follow_form(&mut t, &ctx);
+            for d in [1, 2] {
+                t.follow_scale(MAIN, d, &mut ctx);
+                let mut c = Canvas::with_scale(size.0 as u32, size.1 as u32, d);
+                ctx.at_scale(d, |ctx| t.draw(MAIN, &mut c, ctx));
+                got.push((format!("Classic {k:?} {size:?} 125% text @{d}"), fnv(&c)));
+            }
+        }
     }
     pins("perf", &got);
 }
