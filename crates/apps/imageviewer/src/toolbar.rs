@@ -4,13 +4,12 @@
 
 use super::*;
 use menu::{row, title};
-use repriseapp::tip::Rest;
+use repriseapp::menutools::{self, rebar_of};
 use reprisekit::controls::menubar;
-use reprisekit::controls::rebar::{self, Band, Rebar};
-use reprisekit::controls::toolbar::{self, Item, ToolBar};
-use reprisekit::controls::tooltip;
+use reprisekit::controls::rebar;
+use reprisekit::controls::toolbar::{self, Item};
 
-const TIP_DELAY: Duration = Duration::from_millis(tooltip::SHOW_MS as u64);
+pub(crate) use repriseapp::menutools::Tools;
 
 /// A button: its id, the menu row it runs, and the icon names it tries in turn.
 type Button = (&'static str, (usize, usize), &'static [&'static str]);
@@ -49,31 +48,6 @@ const BUTTONS: [Option<Button>; 14] = [
     )),
 ];
 
-/// The toolbar with the button a left press holds and the pointer's rest for a tip.
-pub(crate) struct Tools {
-    pub(crate) bar: ToolBar,
-    pub(crate) held: Option<usize>,
-    pub(crate) rest: Option<Rest<usize>>,
-    pub(crate) tip_up: bool,
-}
-
-impl Tools {
-    pub(crate) fn new() -> Tools {
-        Tools {
-            bar: ToolBar {
-                items: Vec::new(),
-                hot: None,
-                pressed: None,
-                latched: None,
-                big: true,
-            },
-            held: None,
-            rest: None,
-            tip_up: false,
-        }
-    }
-}
-
 pub(crate) struct Chrome {
     /// The rebar behind the toolbar, under the menu bar, and its band.
     pub(crate) rebar: Rect,
@@ -83,14 +57,6 @@ pub(crate) struct Chrome {
     pub(crate) etch_y: i32,
     /// The first row under the chrome.
     pub(crate) bottom: i32,
-}
-
-fn rebar_of(cm: &reprisekit::metrics::ControlMetrics) -> Rebar {
-    Rebar {
-        bands: vec![Band {
-            height: toolbar::height(true, cm),
-        }],
-    }
 }
 
 impl Viewer {
@@ -171,10 +137,7 @@ impl Viewer {
     /// The tip of button `i`: its row's name and key.
     pub(crate) fn tip_text(&self, i: usize) -> Option<String> {
         let (name, key) = self.row_of(i)?;
-        Some(match key {
-            Some(key) => tr!("button-tip", name = name.to_string(), key = key.to_string()),
-            None => name.to_string(),
-        })
+        Some(menutools::tip_text(name, key))
     }
 
     /// The button whose id is `id`.
@@ -190,16 +153,7 @@ impl Viewer {
     }
 
     pub(crate) fn draw_tip(&self, c: &mut Canvas, ctx: &Ctx) {
-        let Some(rest) = self.tools.rest.filter(|_| self.tools.tip_up) else {
-            return;
-        };
-        let Some(text) = self.tip_text(rest.on) else {
-            return;
-        };
-        let tc = tooltip::draw_tip_at(&ctx.theme, &ctx.text, &text, c.scale());
-        let size = (tc.width as i32, tc.height as i32);
-        let (x, y) = tooltip::place(rest.at, size, self.client(ctx), true);
-        c.blit_over(x, y, &tc);
+        (self.tools).draw_tip(c, ctx, self.client(ctx), |i| self.tip_text(i));
     }
 
     pub(crate) fn access_toolbar(&self, tree: &mut Tree, ctx: &Ctx) {
@@ -228,18 +182,7 @@ impl Viewer {
     /// toolbar changed and whether a tip waits on ticks.
     pub(crate) fn toolbar_motion(&mut self, x: i32, y: i32, ctx: &Ctx) -> (bool, bool) {
         let on = self.tool_at(x, y, ctx);
-        let t = &mut self.tools;
-        let lit = std::mem::replace(&mut t.bar.hot, on) != on;
-        let (was, up) = (t.rest, t.tip_up);
-        t.rest = Rest::moved(
-            was,
-            on.filter(|_| t.held.is_none()),
-            (x, y),
-            up,
-            Instant::now(),
-        );
-        t.tip_up = up && t.rest == was;
-        (lit || (up && !t.tip_up), t.rest.is_some() && !t.tip_up)
+        self.tools.motion(on, (x, y))
     }
 
     /// A left press on the toolbar: a button held until its release. `None` when the press is not
@@ -250,12 +193,7 @@ impl Viewer {
         }
         let up = self.hide_tip();
         let hit = self.tool_at(x, y, ctx);
-        if hit.is_none() {
-            return Some(if up { Reply::redraw() } else { Reply::none() });
-        }
-        self.tools.held = hit;
-        self.tools.bar.pressed = hit;
-        Some(Reply::redraw())
+        Some(self.tools.press(hit, up))
     }
 
     /// Where the buttons lie: the rebar under the menu bar, or the strip.
@@ -282,8 +220,7 @@ impl Viewer {
 
     /// The left button let go: a held button runs its row when the pointer is still on it.
     pub(crate) fn toolbar_release(&mut self, x: i32, y: i32, ctx: &Ctx) -> Option<Reply> {
-        let held = self.tools.held.take()?;
-        self.tools.bar.pressed = None;
+        let held = self.tools.release()?;
         let on = self.tool_at(x, y, ctx);
         match (on == Some(held), Viewer::button_row(held)) {
             (true, Some((t, r))) => Some(Reply {
@@ -297,29 +234,16 @@ impl Viewer {
     /// The pointer left the window or the window lost focus: no hot button and no tip. Whether the
     /// toolbar changed.
     pub(crate) fn toolbar_leave(&mut self) -> bool {
-        let hot = self.tools.bar.hot.take().is_some();
-        self.hide_tip() || hot
+        self.tools.leave()
     }
 
     /// Drops the tip and its rest; `true` when it was up.
     pub(crate) fn hide_tip(&mut self) -> bool {
-        self.tools.rest = None;
-        std::mem::take(&mut self.tools.tip_up)
+        self.tools.hide_tip()
     }
 
     /// A tick while the pointer rests on a button: the tip comes up once the rest is long enough.
     pub(crate) fn toolbar_tick(&mut self) -> Reply {
-        let t = &mut self.tools;
-        let Some(rest) = t.rest.filter(|_| !t.tip_up) else {
-            return Reply::none();
-        };
-        if rest.due(Instant::now(), TIP_DELAY) {
-            t.tip_up = true;
-            return Reply::redraw();
-        }
-        Reply {
-            tick: true,
-            ..Reply::none()
-        }
+        self.tools.tick()
     }
 }

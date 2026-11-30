@@ -115,6 +115,10 @@ browse-programs-open = Open
 browse-programs-programs = Programs
 browse-programs-all-files = All Files
 
+## A toolbar under a menu bar
+# A button's tip: its menu row's name and key.
+button-tip = { $name } ({ $key })
+
 ## Unlock Drive: the passphrase box of a locked drive
 unlock-title = Unlock Drive
 # name is the drive's name.
