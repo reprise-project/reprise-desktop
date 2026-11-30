@@ -79,6 +79,7 @@ pub struct EapDialog {
     pub form: Form,
     /// The secrets the saved profile leaves to the agent.
     agent: AgentLogin,
+    shared: bool,
 }
 
 impl EapDialog {
@@ -155,9 +156,21 @@ impl EapDialog {
             hidden: false,
             form: Form::new(items),
             agent: AgentLogin::default(),
+            shared: false,
         };
         d.sync_method();
         d
+    }
+
+    /// The login for a network whose saved profile isn't this user's alone (`shared`): its flags
+    /// are every user's, so Remember stays checked and greyed.
+    pub fn shared(mut self, shared: bool) -> EapDialog {
+        self.shared = shared;
+        if shared {
+            self.form.set_check("remember", true);
+        }
+        self.sync();
+        self
     }
 
     /// The login for a saved profile that leaves `agent`'s secrets to the agent.
@@ -288,6 +301,7 @@ impl EapDialog {
         for id in ["anon_l", "anon", "inner_l", "inner"] {
             self.form.set_enabled(id, !tls);
         }
+        self.form.set_enabled("remember", !self.shared);
         let asked = self.agent_asks();
         for id in ["password_l", "password"] {
             self.form.set_enabled(id, !tls && remembered && !asked);

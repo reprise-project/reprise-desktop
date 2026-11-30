@@ -5,8 +5,8 @@ use super::act::{
 use super::call::{Failure, auth_failure, clean};
 use super::follow::{Joining, Seen, Settle, Why, not_joined};
 use super::wifi::{
-    agent_held, key_mgmt_for, new_flags, new_uuid, psk_flags, rekey_mgmt, rekeyed, retyped_flags,
-    wifi_settings, with_props,
+    agent_held, forgets, key_mgmt_for, new_flags, new_uuid, psk_flags, rekey_mgmt, rekeyed,
+    retyped_flags, wifi_settings, with_props,
 };
 use super::*;
 use crate::rules::{AGENT_OWNED, NOT_REQUIRED, NOT_SAVED};
@@ -1399,12 +1399,13 @@ fn joins(
     profile: fn() -> HashMap<String, Props>,
     each: Vec<(&'static str, Option<Key>)>,
 ) -> (Vec<Joined>, Calls) {
-    joins_as(true, profile, each)
+    joins_as(true, false, profile, each)
 }
 
-/// [`joins`], with logind naming the user only when `named`.
+/// [`joins`], with logind naming the user only when `named`, and Remember off when `unsaved`.
 fn joins_as(
     named: bool,
+    unsaved: bool,
     profile: fn() -> HashMap<String, Props>,
     each: Vec<(&'static str, Option<Key>)>,
 ) -> (Vec<Joined>, Calls) {
@@ -1435,7 +1436,7 @@ fn joins_as(
                 ssid: ssid.into(),
                 key,
                 hidden: false,
-                unsaved: false,
+                unsaved,
             };
             results.push(join_wifi(&client, &cmd).await);
         }
@@ -1447,7 +1448,7 @@ fn joins_as(
 #[test]
 fn a_new_network_is_not_saved_for_a_user_logind_does_not_name() {
     let key = Some(Key::Psk(Psk::new("new key")));
-    let (results, calls) = joins_as(false, home, vec![("Cafe", key)]);
+    let (results, calls) = joins_as(false, false, home, vec![("Cafe", key)]);
     assert_eq!(
         results[0],
         Err(Failure::Text(
@@ -1459,6 +1460,51 @@ fn a_new_network_is_not_saved_for_a_user_logind_does_not_name() {
     assert!(
         calls.lock().unwrap().is_empty(),
         "no AddAndActivateConnection"
+    );
+}
+
+/// "Home" limited to alice.
+fn home_of_alice() -> HashMap<String, Props> {
+    let mut s = home();
+    s.insert(
+        "connection".into(),
+        props(vec![(
+            "permissions",
+            Variant::from(vec!["user:alice".to_string()]),
+        )]),
+    );
+    s
+}
+
+#[test]
+fn remember_off_on_a_retyped_key_changes_only_the_users_own_profile() {
+    let retyped = || vec![("Home", Some(psk("hunter22")))];
+    let (results, calls) = joins_as(true, true, home, retyped());
+    assert_eq!(
+        results[0],
+        Err(Failure::Text(reprisekit::tr!("nm-remember-shared")))
+    );
+    assert!(
+        calls.lock().unwrap().is_empty(),
+        "a shared profile is neither updated nor joined"
+    );
+    let (results, calls) = joins_as(true, true, home_of_alice, retyped());
+    assert!(matches!(results[0], Ok((_, true))), "{results:?}");
+    assert_eq!(
+        *calls.lock().unwrap(),
+        vec![("Update", true), ("ActivateConnection", true)]
+    );
+}
+
+#[test]
+fn remember_off_forgets_a_secret_only_on_the_users_own_profile() {
+    assert_eq!(forgets(true, true, true), Ok(true));
+    assert!(forgets(true, true, false).is_err(), "shared: refused");
+    assert_eq!(forgets(false, true, false), Ok(false), "Remember on");
+    assert_eq!(
+        forgets(true, false, false),
+        Ok(false),
+        "no secret to forget"
     );
 }
 

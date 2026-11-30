@@ -85,6 +85,7 @@ pub struct KeyDialog {
     security: Security,
     pub hidden: bool,
     pub form: Form,
+    shared: bool,
 }
 
 impl KeyDialog {
@@ -128,7 +129,19 @@ impl KeyDialog {
             security,
             hidden: false,
             form: armed(items),
+            shared: false,
         }
+    }
+
+    /// The prompt for a network whose saved profile isn't this user's alone (`shared`): its flags
+    /// are every user's, so Remember stays checked and greyed.
+    pub fn shared(mut self, shared: bool) -> KeyDialog {
+        self.shared = shared;
+        if shared {
+            self.form.set_check("remember", true);
+            self.sync_button();
+        }
+        self
     }
 
     /// The dialog for a network that is in no scan, joined through no access point ("/").
@@ -189,6 +202,7 @@ impl KeyDialog {
             security: Security::Open,
             hidden: true,
             form: armed(items),
+            shared: false,
         };
         d.sync_button();
         d
@@ -285,7 +299,7 @@ impl KeyDialog {
         for id in ["key_l", "key", "confirm_l", "confirm"] {
             self.form.set_enabled(id, keyed && remembered);
         }
-        self.form.set_enabled("remember", keyed);
+        self.form.set_enabled("remember", keyed && !self.shared);
         let word = if security == Security::Enterprise {
             tr!("key-next")
         } else {

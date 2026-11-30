@@ -323,7 +323,8 @@ async fn radio_of(conn: &Connection, device: &str) -> Radio {
 /// Write a new key into a saved connection ([`rekeyed`]); its uuid, whether the agent asks for
 /// the key (one an agent holds, or any secret under `unsaved`: Remember off), and whether a key
 /// the profile of this user's alone kept moved to the agent, which `keyring` allows (the agent
-/// runs and the keyring is unlocked).
+/// runs and the keyring is unlocked). Remember off on a profile not this user's alone is refused
+/// ([`forgets`]).
 pub(super) async fn rekey(
     conn: &Connection,
     conn_path: &str,
@@ -337,20 +338,30 @@ pub(super) async fn rekey(
     let current: HashMap<String, Props> = reply.body().deserialize().map_err(clean)?;
     let uuid = uuid_of(&current);
     let held = agent_held(&current, key);
-    let unsaved = unsaved && (held || key.has_secret());
-    if held && !unsaved && !matches!(key, Key::Enterprise(_)) {
-        return Ok((uuid, true, false));
-    }
     let mine = match login_name(conn).await {
         Some(me) => crate::nm::owned(&current, &me),
         None => false,
     };
+    let unsaved = forgets(unsaved, held || key.has_secret(), mine)?;
+    if held && !unsaved && !matches!(key, Key::Enterprise(_)) {
+        return Ok((uuid, true, false));
+    }
     let moved = keyring && mine && !held && key.has_secret();
     log::info!("a retyped key moves into the keyring: {moved}");
     let settings = rekeyed(current, key, offered, unsaved, moved);
     call_auth::<_, ()>(&p, "Update", &(settings,))
         .await
         .map(|_| (uuid, held || unsaved, moved))
+}
+
+/// Whether a retyped key's Remember off (`unsaved`) makes its `secret` NOT_SAVED. A profile not
+/// this user's alone (`mine`) keeps its flags, as they are every user's, so Remember off on its
+/// secret is refused rather than writing the secret it was asked not to keep.
+pub(super) fn forgets(unsaved: bool, secret: bool, mine: bool) -> Result<bool, Failure> {
+    match (unsaved && secret, mine) {
+        (true, false) => Err(reprisekit::tr!("nm-remember-shared").into()),
+        (forget, _) => Ok(forget),
+    }
 }
 
 /// `connection.uuid` of a profile's settings.

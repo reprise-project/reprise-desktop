@@ -289,20 +289,30 @@ impl NetApp {
         })
     }
 
-    /// The login secrets the saved profile of `ssid` on radio `device` leaves to the agent, when
-    /// the agent ran as the login opened ([`NetApp::eap_agent`]); none otherwise.
-    fn asked_by_agent(&self, device: &str, ssid: &nm::Ssid) -> nm::AgentLogin {
+    /// The saved profile a join of `ssid` on radio `device` activates, as the last snapshot saw it.
+    fn known_profile(&self, device: &str, ssid: &nm::Ssid) -> Option<&nm::SavedProfile> {
         let radio = self.snapshot.devices.iter().find(|d| d.path == device);
         let aps = radio
             .and_then(|d| d.wifi.as_ref())
             .map(|w| w.aps.as_slice());
-        let profile = (aps.unwrap_or_default().iter())
+        (aps.unwrap_or_default().iter())
             .find(|ap| &ap.ssid == ssid && !ap.profiles.is_empty())
-            .and_then(|ap| ap.profiles.first());
-        match profile {
+            .and_then(|ap| ap.profiles.first())
+    }
+
+    /// The login secrets the saved profile of `ssid` on radio `device` leaves to the agent, when
+    /// the agent ran as the login opened ([`NetApp::eap_agent`]); none otherwise.
+    fn asked_by_agent(&self, device: &str, ssid: &nm::Ssid) -> nm::AgentLogin {
+        match self.known_profile(device, ssid) {
             Some(p) if self.eap_agent => p.agent_login,
             _ => nm::AgentLogin::default(),
         }
+    }
+
+    /// Whether `ssid` on radio `device` has a saved profile that isn't this user's alone, whose
+    /// flags Remember may not change.
+    fn shared_profile(&self, device: &str, ssid: &nm::Ssid) -> bool {
+        self.known_profile(device, ssid).is_some_and(|p| !p.mine)
     }
 
     fn sync_refused(&mut self) {
@@ -1428,7 +1438,8 @@ impl NetApp {
             } => {
                 self.eap_agent = self.netagent_runs();
                 let agent = self.asked_by_agent(&device, &ssid);
-                let d = keydlg::eap::EapDialog::new(&device, &ssid, &ap);
+                let shared = self.shared_profile(&device, &ssid);
+                let d = keydlg::eap::EapDialog::new(&device, &ssid, &ap).shared(shared);
                 self.eap = Some(d.asked_by_agent(agent));
                 Reply::redraw_all()
             }
@@ -1438,7 +1449,9 @@ impl NetApp {
                 security,
                 needs_key: true,
             } => {
-                self.key = Some(keydlg::KeyDialog::new(&device, &ssid, &ap, security));
+                let shared = self.shared_profile(&device, &ssid);
+                let d = keydlg::KeyDialog::new(&device, &ssid, &ap, security);
+                self.key = Some(d.shared(shared));
                 Reply::redraw_all()
             }
             chooser::Outcome::Connect { ap, ssid, .. } => {
@@ -1500,7 +1513,9 @@ impl NetApp {
             }
             keydlg::Outcome::Enterprise => {
                 if let Some(k) = self.key.take() {
-                    let mut d = keydlg::eap::EapDialog::new(&k.device, &k.ssid(), &k.ap);
+                    let shared = self.shared_profile(&k.device, &k.ssid());
+                    let mut d =
+                        keydlg::eap::EapDialog::new(&k.device, &k.ssid(), &k.ap).shared(shared);
                     d.hidden = k.hidden;
                     self.eap = Some(d);
                 }
@@ -2466,6 +2481,52 @@ mod tests {
         let (text, win) = shown(&app).unwrap();
         assert_eq!(text, "The gateway is missing.");
         assert_eq!(app.parent(win), Some(repriseapp::MAIN));
+    }
+
+    #[test]
+    fn a_known_network_not_the_users_alone_keeps_remember_checked_and_greyed() {
+        let ctx = test_ctx(folder::CLIENT);
+        let remember =
+            |form: &reprisekit::controls::form::Form| match &form.item("remember").unwrap().control
+            {
+                reprisekit::controls::form::Control::Check {
+                    checked, enabled, ..
+                } => (*checked, *enabled),
+                other => panic!("remember is {other:?}"),
+            };
+        for (mine, live) in [(false, false), (true, true)] {
+            let mut snapshot = radios(&["/dev/1"]);
+            snapshot.devices[0].wifi = Some(nm::Wifi {
+                aps: vec![nm::AccessPoint {
+                    path: "/ap/1".into(),
+                    ssid: "Lab".into(),
+                    known: true,
+                    profiles: vec![nm::SavedProfile {
+                        path: "/settings/4".into(),
+                        id: "Lab".into(),
+                        mine,
+                        ..nm::SavedProfile::default()
+                    }],
+                    ..nm::AccessPoint::default()
+                }],
+                ..nm::Wifi::default()
+            });
+            let mut app = NetApp {
+                snapshot,
+                netagent: Some(true),
+                ..NetApp::default()
+            };
+            app.folder_outcome(folder::Outcome::ViewWireless("/dev/1".into()), &ctx);
+            app.chooser_outcome(needs_key("/ap/1", nm::Security::Psk));
+            let k = app.key.as_mut().unwrap();
+            k.event(form::Event::Changed("key"));
+            assert_eq!(remember(&k.form), (true, live), "key prompt, mine: {mine}");
+            app.event(KEY, Event::CloseRequest, &mut test_ctx(folder::CLIENT));
+            app.chooser_outcome(needs_key("/ap/1", nm::Security::Enterprise));
+            let d = app.eap.as_mut().unwrap();
+            d.event(form::Event::Changed("user"));
+            assert_eq!(remember(&d.form), (true, live), "login, mine: {mine}");
+        }
     }
 
     #[test]
