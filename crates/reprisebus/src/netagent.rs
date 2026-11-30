@@ -76,6 +76,31 @@ pub async fn running(session: &str) -> bool {
         .is_ok_and(|owner| owner.is_some())
 }
 
+/// Asks the agent of logind session `session` to unlock the keyring through its prompt, which
+/// takes the keyboard as the agent's own prompts do, when the network items in it are all locked;
+/// whether none stays locked, None when the session has no agent. Waits as long as the prompt may
+/// ([`crate::secrets::PROMPT_WAIT`]).
+pub async fn unlock_keyring(session: &str) -> Result<Option<bool>, String> {
+    let agent = name(session).ok_or("no logind session")?;
+    let conn = crate::session().map_err(|e| e.to_string())?;
+    let call = async {
+        let owner = match host_owner(&conn, &agent).await {
+            Ok(Some(owner)) => owner,
+            Ok(None) => return Ok(None),
+            Err(e) if crate::error::name(&e).is_some_and(|n| n.ends_with(".NameHasNoOwner")) => {
+                return Ok(None);
+            }
+            Err(e) => return Err(e),
+        };
+        let p = zbus::Proxy::new(&conn, owner, PATH, INTERFACE).await?;
+        let flags = zbus::proxy::MethodFlags::empty();
+        let reply = p.call_with_flags::<_, _, bool>("UnlockKeyring", flags, &());
+        Ok(Some(reply.await?.unwrap_or(false)))
+    };
+    let limit = crate::secrets::PROMPT_WAIT + Duration::from_secs(5);
+    crate::within(limit, call).await.map_err(|e| e.to_string())
+}
+
 /// The first unique name in agent name `name`'s queue, its owner first, that runs outside a
 /// sandbox, as [`crate::polkit::host_owner`] finds it.
 pub async fn host_owner(conn: &zbus::Connection, name: &str) -> zbus::Result<Option<String>> {

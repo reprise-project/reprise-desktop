@@ -128,7 +128,8 @@ fn commands(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(String, bool, Option<Ou
 }
 
 /// Organize's rows: Rename, live for a device with a profile; Delete and Properties, live for a
-/// saved VPN. Properties on a managed device opens its Status sheet, which holds its addresses.
+/// saved VPN, then Saved Network Keys. Properties on a managed device opens its Status sheet,
+/// which holds its addresses.
 fn organize(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(MenuItem, Option<Outcome>)> {
     let (rename, delete, properties) = match row {
         Some(Row::Vpn(c)) => (
@@ -153,6 +154,8 @@ fn organize(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(MenuItem, Option<Outcom
         row(tr!("folder-rename"), rename),
         row(tr!("folder-delete"), delete),
         row(tr!("folder-properties"), properties),
+        (MenuItem::Separator, None),
+        row(tr!("folder-saved-keys"), Some(Outcome::SavedKeys)),
     ]
 }
 

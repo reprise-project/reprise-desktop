@@ -226,9 +226,18 @@ fn a_command_runs_its_row_and_organize_lists_delete_and_properties() {
 fn organize_properties_on_a_managed_device_opens_its_status() {
     let mut s = snapshot();
     let outs = |row: &Row, s: &nm::Snapshot| -> Vec<Option<Outcome>> {
-        organize(Some(row), s).into_iter().map(|(_, o)| o).collect()
+        organize(Some(row), s)
+            .into_iter()
+            .take(3)
+            .map(|(_, o)| o)
+            .collect()
     };
     let lan = Row::Device("/dev/1".into());
+    assert_eq!(
+        organize(Some(&lan), &s).pop().map(|(_, o)| o),
+        Some(Some(Outcome::SavedKeys)),
+        "Saved Network Keys is the last row"
+    );
     assert_eq!(
         outs(&lan, &s),
         [None, None, Some(Outcome::OpenStatus("/dev/1".into()))]
@@ -256,7 +265,16 @@ fn organize_renames_a_device_that_has_a_profile() {
             _ => "-".into(),
         })
         .collect();
-    assert_eq!(labels, ["Rename true", "Delete false", "Properties true"]);
+    assert_eq!(
+        labels,
+        [
+            "Rename true",
+            "Delete false",
+            "Properties true",
+            "-",
+            "Saved Network Keys... true"
+        ]
+    );
     let ctx = glass(Mode::Light);
     let mut f = folder(&ctx);
     f.refresh(&s, None);

@@ -120,6 +120,8 @@ pub enum Outcome {
     Import,
     CreateHotspot(String),
     StopHotspot(String),
+    /// Saved Network Keys.
+    SavedKeys,
     /// Another program to start, from Other Places or the crumbs.
     Spawn(Vec<OsString>),
     /// Text typed into the address that names nothing ([`panel::unknown`](repriseapp::navrow::panel::unknown)).
@@ -303,6 +305,7 @@ fn tasks(row: Option<&Row>, s: &nm::Snapshot) -> Vec<(String, Option<Outcome>)> 
             tr!("folder-task-hotspot"),
             hotspot_radio(s).map(|d| Outcome::CreateHotspot(d.path.clone())),
         ),
+        (tr!("folder-task-keys"), Some(Outcome::SavedKeys)),
     ];
     match row {
         Some(Row::Device(path)) => {
@@ -905,6 +908,9 @@ mod tests {
     const TASK_WIREGUARD: usize = 0;
     const TASK_IMPORT: usize = 1;
     const TASK_HOTSPOT: usize = 2;
+    const TASK_KEYS: usize = 3;
+    /// The folder's own tasks, before the selected row's.
+    const OWN: usize = 4;
 
     /// A press that never completes a double click.
     fn one(x: i32, y: i32) -> Click {
@@ -1512,6 +1518,7 @@ mod tests {
             Outcome::CreateHotspot("/dev/2".into()),
             "the radio"
         );
+        assert_eq!(click(lay.rows[TASKS][TASK_KEYS]), Outcome::SavedKeys);
         assert_eq!(
             click(lay.rows[OTHER][0]),
             Outcome::Spawn(vec!["reprise-settings".into()]),
@@ -1563,7 +1570,7 @@ mod tests {
         let row = Row::Vpn("/settings/7".into());
         assert_eq!(details_lines(Some(&row), &s)[2].0, "Connecting");
         assert_eq!(
-            tasks(Some(&row), &s)[3],
+            tasks(Some(&row), &s)[OWN],
             (
                 "Disconnect this VPN".to_string(),
                 Some(Outcome::VpnDown("/settings/7".into()))
@@ -1582,11 +1589,11 @@ mod tests {
         f.refresh(&s, None);
         assert_eq!(
             task_texts(&f).len(),
-            3,
+            OWN,
             "nothing selected: the folder's own"
         );
         select(&mut f, &s, 0);
-        let names: Vec<String> = task_texts(&f)[3..].iter().map(|t| t.0.clone()).collect();
+        let names: Vec<String> = task_texts(&f)[OWN..].iter().map(|t| t.0.clone()).collect();
         assert_eq!(
             names,
             [
@@ -1611,22 +1618,26 @@ mod tests {
             f.press(one(r.x + 2, r.y + 2), BTN_LEFT, &s, &ctx)
         };
         let dev = || "/dev/1".to_string();
-        assert_eq!(click(&mut f, 3), Outcome::Toggle(dev()));
-        assert_eq!(click(&mut f, 4), Outcome::Repair(dev()));
-        assert_eq!(click(&mut f, 6), Outcome::OpenStatus(dev()));
-        assert_eq!(click(&mut f, 7), Outcome::OpenStatus(dev()), "Properties");
-        assert_eq!(click(&mut f, 5), Outcome::Redraw);
+        assert_eq!(click(&mut f, OWN), Outcome::Toggle(dev()));
+        assert_eq!(click(&mut f, OWN + 1), Outcome::Repair(dev()));
+        assert_eq!(click(&mut f, OWN + 3), Outcome::OpenStatus(dev()));
+        assert_eq!(
+            click(&mut f, OWN + 4),
+            Outcome::OpenStatus(dev()),
+            "Properties"
+        );
+        assert_eq!(click(&mut f, OWN + 2), Outcome::Redraw);
         assert!(f.list.view.edit.is_some(), "Rename opens the name's edit");
         f.list.view.edit = None;
 
         select(&mut f, &s, 1);
-        let names: Vec<String> = task_texts(&f)[3..].iter().map(|t| t.0.clone()).collect();
+        let names: Vec<String> = task_texts(&f)[OWN..].iter().map(|t| t.0.clone()).collect();
         assert_eq!(names[2], "View available wireless networks", "a radio");
-        assert!(!task_texts(&f)[6].1, "Rename greys without a profile");
+        assert!(!task_texts(&f)[OWN + 3].1, "Rename greys without a profile");
 
         select(&mut f, &s, 2);
         assert_eq!(
-            task_texts(&f)[3..],
+            task_texts(&f)[OWN..],
             [
                 ("Connect this VPN".to_string(), true),
                 ("Delete this connection".to_string(), true),
@@ -1640,7 +1651,7 @@ mod tests {
             pane_r,
             &controls,
         );
-        let r = lay.rows[TASKS][5];
+        let r = lay.rows[TASKS][OWN + 2];
         assert_eq!(
             f.press(one(r.x + 2, r.y + 2), BTN_LEFT, &s, &ctx),
             Outcome::VpnProperties("/settings/7".into())
@@ -1649,8 +1660,8 @@ mod tests {
         s.devices[0].managed = false;
         f.refresh(&s, None);
         select(&mut f, &s, 0);
-        let got: Vec<bool> = task_texts(&f)[3..].iter().map(|t| t.1).collect();
-        assert_eq!(task_texts(&f)[3].0, "Enable this network device");
+        let got: Vec<bool> = task_texts(&f)[OWN..].iter().map(|t| t.1).collect();
+        assert_eq!(task_texts(&f)[OWN].0, "Enable this network device");
         assert_eq!(got, [true, false, true, false, false], "a disabled device");
     }
 

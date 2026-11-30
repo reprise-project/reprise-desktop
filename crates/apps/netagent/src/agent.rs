@@ -391,10 +391,16 @@ struct Expectations {
     /// Wakes [`follow_expected`] to read the new connection's state.
     kick: async_channel::Sender<()>,
     host_only: HostOnly,
+    /// One `UnlockKeyring` at a time, and when the last one left the keyring locked.
+    unlocking: futures_util::lock::Mutex<Option<Instant>>,
 }
 
-/// Both methods refuse a sandboxed caller ([`HostOnly`]): an `Expect` makes the next box take the
-/// focus.
+/// How long `UnlockKeyring` is refused after a prompt that left the keyring locked, so a caller
+/// can't bring the prompt back the moment it is cancelled.
+const UNLOCK_REST: Duration = Duration::from_secs(5);
+
+/// Every method refuses a sandboxed caller ([`HostOnly`]): an `Expect` makes the next box take
+/// the focus, and `UnlockKeyring` shows the keyring's prompt with the keyboard.
 #[zbus::interface(name = "reprise.netagent.Expectations")]
 impl Expectations {
     /// Whether a box for `uuid` can open in this session; only then is it expected.
@@ -421,6 +427,28 @@ impl Expectations {
     ) -> zbus::fdo::Result<bool> {
         self.host_only.check(conn, &hdr).await?;
         Ok(uuid.len() <= model::UUID_MAX && lock(&self.expected).expects(&uuid, Instant::now()))
+    }
+
+    /// Network Connections' Saved Network Keys: unlocks the keyring through its prompt, since the
+    /// compositor gives the keyboard only to the prompts this agent shows ([`keyring::unlock`]).
+    /// Calls wait their turn, so a second finds the keyring the first unlocked. False while no
+    /// box could open here, and for [`UNLOCK_REST`] after a prompt left the keyring locked; the
+    /// prompt ends once no box could open.
+    async fn unlock_keyring(
+        &self,
+        #[zbus(header)] hdr: Header<'_>,
+        #[zbus(connection)] conn: &zbus::Connection,
+    ) -> zbus::fdo::Result<bool> {
+        self.host_only.check(conn, &hdr).await?;
+        let mut last = self.unlocking.lock().await;
+        let now = Instant::now();
+        let resting = last.is_some_and(|at| now.saturating_duration_since(at) < UNLOCK_REST);
+        if resting || !lock(&self.expected).may_box() {
+            return Ok(false);
+        }
+        let unlocked = keyring::unlock(conn, lost(&self.expected, |e, _| e.may_box())).await;
+        *last = (!unlocked).then(Instant::now);
+        Ok(unlocked)
     }
 }
 
@@ -2257,6 +2285,7 @@ pub fn start(waker: repriseapp::Waker) -> Option<(Receiver<Msg>, Shared)> {
         expected: expected.clone(),
         kick: kick.clone(),
         host_only: HostOnly::default(),
+        unlocking: Default::default(),
     };
     // Served before the name is taken, so a caller that finds the name finds the object.
     let path = reprisebus::netagent::PATH;

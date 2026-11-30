@@ -874,6 +874,7 @@ async fn expectations_judged(
         expected: expected.clone(),
         kick,
         host_only,
+        unlocking: Default::default(),
     };
     serve(&conn, reprisebus::netagent::PATH, iface).await;
     let name = reprisebus::netagent::name(session).unwrap();
@@ -3994,3 +3995,28 @@ fn a_dialog_that_fails_without_a_word_fails_the_request_for_the_next_agent() {
 }
 
 mod dial;
+
+#[test]
+fn unlock_keyring_prompts_only_where_a_box_could_open() {
+    let Some(w) = world_with(Some(State::with(&[stored_psk("k")], true))) else {
+        return;
+    };
+    let caller = zbus::block_on(connect(&w._bus.1));
+    let unlock = || {
+        let name = reprisebus::netagent::name("7").unwrap();
+        let (path, iface) = (reprisebus::netagent::PATH, reprisebus::netagent::INTERFACE);
+        let call = caller.call_method(Some(name.as_str()), path, Some(iface), "UnlockKeyring", &());
+        zbus::block_on(call)
+            .unwrap()
+            .body()
+            .deserialize::<bool>()
+            .unwrap()
+    };
+    let state = &w.keyring.as_ref().unwrap().state;
+    lock(&w.expected).facts = None;
+    assert!(!unlock(), "no box could open, so no prompt");
+    assert!(state.lock().locked);
+    lock(&w.expected).facts = Some(SEEN);
+    assert!(unlock(), "the prompt unlocked it");
+    assert!(!state.lock().locked);
+}

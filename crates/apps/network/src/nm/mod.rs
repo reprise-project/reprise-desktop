@@ -781,7 +781,85 @@ pub enum Cmd {
     Airplane(bool),
     /// Read every device and saved connection afresh.
     Refresh,
+    /// List the networks whose keys the keyring keeps, unlocking it first ([`NmMsg::Keys`]).
+    LoadKeys,
+    /// Set the keys the keyring keeps for profile `uuid` to be asked at each connect, delete their
+    /// items, then list again.
+    RemoveKeys(String),
     Quit,
+}
+
+/// A network whose keys reprise-netagent keeps in this user's keyring.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeptKey {
+    pub uuid: String,
+    /// The profile's name, a Wi-Fi one's as [`crate::rules::network_name`] gives it; None once
+    /// the profile is gone.
+    pub name: Option<String>,
+    pub kind: NetType,
+    /// The profile isn't this user's alone, so Remove leaves its flags.
+    pub shared: bool,
+    pub what: KeptWhat,
+}
+
+/// What a network's kept secrets are, as Remove's question names them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeptWhat {
+    Key,
+    Password,
+    Pin,
+    /// A WireGuard private key, which may exist nowhere else; among others, it alone is named.
+    PrivateKey,
+    /// Secrets of more than one kind.
+    Mixed,
+}
+
+/// [`Cmd::LoadKeys`]'s list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeptList {
+    pub keys: Vec<KeptKey>,
+    /// Some items stayed locked, in a keyring other than the one unlocked, so they are left out.
+    pub partly_locked: bool,
+}
+
+/// What kind of network a profile is, by its `connection.type`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NetType {
+    Wireless,
+    Wired,
+    Vpn,
+    WireGuard,
+    Mobile,
+    Dsl,
+    Bluetooth,
+    Other,
+}
+
+impl NetType {
+    /// The type of a profile of `connection.type` `kind`, or of an item of setting `kind` when
+    /// its profile is gone.
+    pub fn of(kind: &str) -> NetType {
+        match kind {
+            "802-11-wireless" | "802-11-wireless-security" => NetType::Wireless,
+            "802-3-ethernet" => NetType::Wired,
+            "vpn" => NetType::Vpn,
+            "wireguard" => NetType::WireGuard,
+            "gsm" | "cdma" => NetType::Mobile,
+            "pppoe" => NetType::Dsl,
+            "bluetooth" => NetType::Bluetooth,
+            _ => NetType::Other,
+        }
+    }
+}
+
+/// Why [`Cmd::LoadKeys`] listed nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum KeysWhy {
+    /// No Secret Service runs or can be started.
+    NoKeyring,
+    /// The keyring stayed locked: its prompt was cancelled or not answered.
+    Locked,
+    Failed(String),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -829,6 +907,12 @@ pub enum NmMsg {
         why: Option<String>,
         /// Saved, with where the key went when that was not where it was asked to go.
         note: Option<String>,
+    },
+    /// [`Cmd::LoadKeys`]'s list, or the list after a [`Cmd::RemoveKeys`] with why it failed, if
+    /// it did (empty for a dismissed password prompt).
+    Keys {
+        list: Result<KeptList, KeysWhy>,
+        why: Option<String>,
     },
 }
 

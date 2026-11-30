@@ -116,6 +116,10 @@ pub(super) async fn command(
                 note,
             }))
         }
+        Cmd::LoadKeys | Cmd::RemoveKeys(_) => {
+            super::keys::run(conn, cmd, wakes.clone());
+            Ok(None)
+        }
         cmd => act(conn, cmd).await.map(|()| None),
     }
 }
@@ -346,13 +350,7 @@ async fn save_wifi_once(conn: &Connection, cmd: &Cmd) -> Result<Option<String>, 
     else {
         unreachable!("save_wifi takes Cmd::SaveWifi");
     };
-    let version = get_all(conn, conn_path, CONNECTION_IFACE)
-        .await
-        .and_then(|p| {
-            p.get("VersionId")
-                .and_then(|v| u64::try_from(v.clone()).ok())
-        });
-    let current = settings_of(conn, conn_path).await?;
+    let (version, current) = read_versioned(conn, conn_path).await?;
     let mine = match login_name(conn).await {
         Some(me) => owned(&current, &me),
         None => false,
@@ -383,7 +381,6 @@ async fn save_wifi_once(conn: &Connection, cmd: &Cmd) -> Result<Option<String>, 
         Some(Key::Sae(_)) => "sae",
         _ => "wpa-psk",
     };
-    let p = proxy(conn, conn_path, CONNECTION_IFACE).await?;
     let settings = with_props(
         current,
         *autoconnect,
@@ -392,6 +389,34 @@ async fn save_wifi_once(conn: &Connection, cmd: &Cmd) -> Result<Option<String>, 
         offered,
         flags,
     );
+    update_at(conn, conn_path, settings, version).await?;
+    Ok(note)
+}
+
+/// Profile `conn_path`'s `VersionId` (None when NetworkManager gives none) and its settings, read
+/// in that order for [`update_at`].
+pub(super) async fn read_versioned(
+    conn: &Connection,
+    conn_path: &str,
+) -> Result<(Option<u64>, HashMap<String, Props>), Failure> {
+    let version = get_all(conn, conn_path, CONNECTION_IFACE)
+        .await
+        .and_then(|p| {
+            p.get("VersionId")
+                .and_then(|v| u64::try_from(v.clone()).ok())
+        });
+    Ok((version, settings_of(conn, conn_path).await?))
+}
+
+/// `settings` written to profile `conn_path` through `Update2` at `version`, so a change since
+/// [`read_versioned`] is refused as [`Write::Changed`].
+pub(super) async fn update_at(
+    conn: &Connection,
+    conn_path: &str,
+    settings: HashMap<String, HashMap<String, Variant<'_>>>,
+    version: Option<u64>,
+) -> Result<(), Write> {
+    let p = proxy(conn, conn_path, CONNECTION_IFACE).await?;
     let args: HashMap<&str, Variant<'_>> = version
         .map(|v| ("version-id", Variant::from(v)))
         .into_iter()
@@ -404,7 +429,7 @@ async fn save_wifi_once(conn: &Connection, cmd: &Cmd) -> Result<Option<String>, 
             Err(Write::Changed)
         }
         Err(e) => Err(auth_failure(e, reprisebus::polkit::dismissed).into()),
-        Ok(_) => Ok(note),
+        Ok(_) => Ok(()),
     }
 }
 
@@ -550,7 +575,7 @@ async fn add_connection(conn: &Connection, settings: crate::wg::Settings) -> Res
         .map(|_| ())
 }
 
-async fn update(
+pub(super) async fn update(
     conn: &Connection,
     conn_path: &str,
     settings: crate::wg::Settings,
@@ -704,7 +729,12 @@ pub(super) async fn act(conn: &Connection, cmd: &Cmd) -> Result<(), Failure> {
                 .map(|_| ())
                 .map_err(clean)
         }
-        Cmd::LoadVpn(_) | Cmd::Connect { .. } | Cmd::VpnUp(_) | Cmd::SaveWifi { .. } => {
+        Cmd::LoadVpn(_)
+        | Cmd::Connect { .. }
+        | Cmd::VpnUp(_)
+        | Cmd::SaveWifi { .. }
+        | Cmd::LoadKeys
+        | Cmd::RemoveKeys(_) => {
             unreachable!("`command` answers {cmd:?} itself")
         }
         Cmd::Airplane(on) => reprisebus::airplane::set(conn, *on)
