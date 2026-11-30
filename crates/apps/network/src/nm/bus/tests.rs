@@ -5,8 +5,8 @@ use super::act::{
 use super::call::{Failure, auth_failure, clean};
 use super::follow::{Joining, Seen, Settle, Why, not_joined};
 use super::wifi::{
-    agent_held, forgets, key_mgmt_for, new_flags, new_uuid, psk_flags, rekey_mgmt, rekeyed,
-    retyped_flags, wifi_settings, with_props,
+    agent_held, forgets, key_mgmt_for, keyless_mgmt, new_flags, new_uuid, psk_flags, rekey_mgmt,
+    rekeyed, retyped_flags, wifi_settings, with_props,
 };
 use super::*;
 use crate::rules::{AGENT_OWNED, NOT_REQUIRED, NOT_SAVED};
@@ -426,6 +426,24 @@ fn a_wpa3_only_network_gets_an_sae_profile() {
         Some(&Variant::from("sae")),
         "key-mgmt is sae"
     );
+}
+
+#[test]
+fn an_enhanced_open_network_joined_with_no_key_gets_an_owe_profile() {
+    assert_eq!(keyless_mgmt(0, 0x800), Some("owe"));
+    assert_eq!(
+        keyless_mgmt(0, 0x1000),
+        Some("owe"),
+        "the open half of a pair"
+    );
+    assert_eq!(keyless_mgmt(0, 0), None, "an open network");
+    let owe = wifi_settings("u-1", &"Station".into(), None, "owe", false, None, 0);
+    assert_eq!(
+        owe["802-11-wireless-security"].get("key-mgmt"),
+        Some(&Variant::from("owe"))
+    );
+    let open = wifi_settings("u-1", &"Cafe".into(), None, "", false, None, 0);
+    assert!(!open.contains_key("802-11-wireless-security"));
 }
 
 fn psk(s: &str) -> Key {

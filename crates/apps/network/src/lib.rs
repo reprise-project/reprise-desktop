@@ -515,8 +515,8 @@ impl NetApp {
             "no"
         };
         let secret = match row.security {
-            nm::Security::Enterprise => "password",
-            nm::Security::Open => "none",
+            nm::Security::Enterprise | nm::Security::SuiteB => "password",
+            nm::Security::Open | nm::Security::Owe => "none",
             nm::Security::Psk | nm::Security::Sae | nm::Security::Wep => "key",
         };
         let text = tr!(

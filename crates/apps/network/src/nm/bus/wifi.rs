@@ -5,7 +5,8 @@ use crate::rules::{AGENT_OWNED, NOT_REQUIRED, NOT_SAVED};
 use zbus::Variant;
 
 /// A fresh Wi-Fi profile `uuid` for `ssid`, secured by `key` when one was typed: `key_mgmt` for
-/// a passphrase, `wpa-eap` for an 802.1X login, its secrets at `flags` ([`new_flags`]). A
+/// a passphrase, `wpa-eap` for an 802.1X login, its secrets at `flags` ([`new_flags`]). With no
+/// key, a `key_mgmt` of "owe" ([`keyless_mgmt`]) is the only security setting. A
 /// `hidden` network is probed for by name, as it beacons none. With an `owner` it is that
 /// login's own profile (`settings.modify.own`), else system-wide.
 pub(super) fn wifi_settings<'a>(
@@ -38,8 +39,13 @@ pub(super) fn wifi_settings<'a>(
         wireless.insert("hidden".to_string(), Variant::from(true));
     }
     out.insert("802-11-wireless".into(), wireless);
-    if let Some(key) = key {
-        secure(&mut out, key, key_mgmt, Keep::New(flags));
+    match key {
+        Some(key) => secure(&mut out, key, key_mgmt, Keep::New(flags)),
+        None if key_mgmt == "owe" => {
+            let security = HashMap::from([("key-mgmt".to_string(), Variant::from(key_mgmt))]);
+            out.insert("802-11-wireless-security".into(), security);
+        }
+        None => {}
     }
     out
 }
@@ -267,13 +273,35 @@ pub(super) fn key_mgmt_for(wpa: u32, rsn: u32) -> &'static str {
     }
 }
 
-pub(super) async fn ap_key_mgmt(conn: &Connection, ap: &str) -> &'static str {
+/// The `key-mgmt` for a new profile joined with no key: "owe" on an Enhanced Open network, so
+/// NetworkManager never completes it as open; None leaves the profile without security.
+pub(super) fn keyless_mgmt(wpa: u32, rsn: u32) -> Option<&'static str> {
+    (Security::from_flags(0, wpa, rsn) == Security::Owe).then_some("owe")
+}
+
+/// `ap`'s `WpaFlags` and `RsnFlags`; zero for no access point ("/") or one gone.
+async fn ap_flags(conn: &Connection, ap: &str) -> (u32, u32) {
     if ap == "/" {
-        return "wpa-psk";
+        return (0, 0);
     }
-    get_all(conn, ap, AP_IFACE).await.map_or("wpa-psk", |p| {
-        key_mgmt_for(uint(&p, "WpaFlags"), uint(&p, "RsnFlags"))
-    })
+    get_all(conn, ap, AP_IFACE)
+        .await
+        .map_or((0, 0), |p| (uint(&p, "WpaFlags"), uint(&p, "RsnFlags")))
+}
+
+pub(super) async fn ap_key_mgmt(conn: &Connection, ap: &str) -> &'static str {
+    let (wpa, rsn) = ap_flags(conn, ap).await;
+    key_mgmt_for(wpa, rsn)
+}
+
+/// The `key-mgmt` a new profile for `ap` takes: [`key_mgmt_for`] with a key, else
+/// [`keyless_mgmt`], "" for none.
+pub(super) async fn new_key_mgmt(conn: &Connection, ap: &str, keyed: bool) -> &'static str {
+    let (wpa, rsn) = ap_flags(conn, ap).await;
+    match keyed {
+        true => key_mgmt_for(wpa, rsn),
+        false => keyless_mgmt(wpa, rsn).unwrap_or_default(),
+    }
 }
 
 pub(super) fn rekey_mgmt<'a>(current: &'a str, offered: &'a str) -> &'a str {
