@@ -50,7 +50,8 @@ pub struct Ask {
     pub uuid: String,
     /// How the box names the profile (`agent::network_name`).
     pub network: String,
-    /// The account the box logs on as, when it asks an 802.1X or LEAP password; else empty.
+    /// The account the box logs on as, when it asks an 802.1X or LEAP password, or the key name
+    /// (CKN) of a MACsec key; else empty.
     pub identity: String,
     pub asked: Asked,
     /// The last key was refused: REQUEST_NEW, or asked for again soon after its answer.

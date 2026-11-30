@@ -270,7 +270,10 @@ impl NetAgent {
                 }
                 let names = wifi::icon_names(ask.wired, *secret);
                 let icon = names.iter().find_map(|n| ctx.icons.get(n, icon_px));
-                let note = note(wifi::what(*secret));
+                let mut note = note(wifi::what(*secret));
+                if *secret == need::Secret::MacsecCak {
+                    note.extend(wrap(&wifi::macsec_note()));
+                }
                 let b = WifiBox::new(title, &lines, icon, *secret, ask.remember, &note);
                 Prompt::Wifi(b)
             }
@@ -722,6 +725,7 @@ mod tests {
         let asked = |kind| match kind {
             "wifi" => Asked::One(need::Secret::Psk),
             "wireguard" => Asked::WireGuard(vec![wireguard::Field::Private]),
+            "macsec" => Asked::One(need::Secret::MacsecCak),
             "card" => Asked::Tls(vec![
                 (need::Secret::KeyPassword, None),
                 (
@@ -749,7 +753,7 @@ mod tests {
             }
         };
         let mut got = Vec::new();
-        for kind in ["wifi", "card", "wireguard", "vpn"] {
+        for kind in ["wifi", "card", "macsec", "wireguard", "vpn"] {
             for (look, i) in [
                 ("Classic", Interface::Classic),
                 ("Blue", Interface::Blue),

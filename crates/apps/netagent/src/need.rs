@@ -23,6 +23,9 @@
 //! its SIM PIN only when NetworkManager hints it: while the modem is locked and the profile holds
 //! no PIN, with REQUEST_NEW when the modem still asks after one. A PIN the modem refuses outright
 //! fails the activation instead (agent.rs follows it).
+//!
+//! MACsec wants its pre-shared key (CAK) in PSK mode, NetworkManager's default; in EAP mode the
+//! key comes from 802.1X.
 
 use std::collections::HashMap;
 
@@ -38,6 +41,11 @@ pub const DOT1X: &str = "802-1x";
 pub const PPPOE: &str = "pppoe";
 pub const GSM: &str = "gsm";
 pub const CDMA: &str = "cdma";
+pub const MACSEC: &str = "macsec";
+/// `macsec.mode` for a pre-shared CAK.
+const MACSEC_PSK: u32 = 0;
+/// Hex digits in a MACsec CAK (`NM_SETTING_MACSEC_MKA_CAK_LENGTH`).
+pub const CAK_LEN: usize = 32;
 
 /// How a WEP key is typed (`wep-key-type`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,6 +115,8 @@ pub enum Secret {
     MobilePassword,
     /// A GSM SIM card's PIN.
     SimPin,
+    /// A MACsec pre-shared connectivity association key.
+    MacsecCak,
 }
 
 impl Secret {
@@ -119,6 +129,7 @@ impl Secret {
             Secret::SimPin => {
                 (4..=8).contains(&key.len()) && key.bytes().all(|b| b.is_ascii_digit())
             }
+            Secret::MacsecCak => key.len() == CAK_LEN && key.bytes().all(|b| b.is_ascii_hexdigit()),
             Secret::Leap
             | Secret::Password
             | Secret::KeyPassword
@@ -149,6 +160,7 @@ impl Secret {
                 (CardObject::CaCert, true) => "phase2-ca-cert-password",
             },
             Secret::SimPin => "pin",
+            Secret::MacsecCak => "mka-cak",
         }
     }
 
@@ -170,6 +182,7 @@ impl Secret {
                 (CardObject::CaCert, true) => "phase2-ca-cert-password-flags",
             },
             Secret::SimPin => "pin-flags",
+            Secret::MacsecCak => "mka-cak-flags",
         }
     }
 
@@ -278,6 +291,7 @@ fn hinted(s: &Settings, setting: &str, hint: &str) -> Option<Secret> {
         PPPOE => vec![Secret::DslPassword],
         GSM => vec![Secret::MobilePassword, Secret::SimPin],
         CDMA => vec![Secret::MobilePassword],
+        MACSEC => vec![Secret::MacsecCak],
         _ => Vec::new(),
     };
     named.into_iter().find(|secret| secret.key() == hint)
@@ -298,7 +312,7 @@ fn dial_password(s: &Settings, setting: &str) -> Option<Secret> {
 fn wants(s: &Settings, setting: &str, flags: u32, hints: &[String]) -> Vec<Secret> {
     let by_hint = setting != WIRELESS_SECURITY && !hints.is_empty();
     let not_required = |m: &Secret| s.uint(setting, m.flags_key()) & rules::NOT_REQUIRED != 0;
-    if by_hint && matches!(setting, DOT1X | PPPOE | GSM | CDMA) {
+    if by_hint && matches!(setting, DOT1X | PPPOE | GSM | CDMA | MACSEC) {
         let named = hints.iter().filter_map(|h| hinted(s, setting, h));
         return named.filter(|m| !not_required(m)).collect();
     }
@@ -315,6 +329,7 @@ fn wants(s: &Settings, setting: &str, flags: u32, hints: &[String]) -> Vec<Secre
             .into_iter()
             .map(|m| vec![m])
             .collect(),
+        MACSEC if s.uint(MACSEC, "mode") == MACSEC_PSK => vec![vec![Secret::MacsecCak]],
         _ => return Vec::new(),
     };
     let computed = |m: &&Secret| m.computed(s, setting, flags);
@@ -367,6 +382,7 @@ pub fn secret_keys(setting: &str) -> &'static [&'static str] {
         "wireguard" => &["private-key"],
         PPPOE | CDMA => &["password"],
         GSM => &["password", "pin", "initial-eps-bearer-password"],
+        MACSEC => &["mka-cak"],
         _ => &[],
     }
 }
@@ -1133,6 +1149,48 @@ mod tests {
         assert_eq!(asked, Some(Asked::Tls(vec![card(CardObject::Key, false)])));
         assert!(asked.unwrap().spends_tries());
         assert!(!Asked::One(Secret::KeyPassword).spends_tries());
+    }
+
+    /// A MACsec profile in `mode` with `cak` and its `flags`.
+    fn macsec(mode: u32, cak: Option<&str>, flags: u32) -> Settings {
+        let mut g = HashMap::from([
+            ("mode".to_owned(), Value::U32(mode)),
+            ("mka-ckn".to_owned(), Value::Str("ab".repeat(32))),
+            ("mka-cak-flags".to_owned(), Value::U32(flags)),
+        ]);
+        if let Some(cak) = cak {
+            g.insert("mka-cak".into(), Value::Secret(Zeroizing::new(cak.into())));
+        }
+        Settings(HashMap::from([(MACSEC.to_owned(), g)]))
+    }
+
+    #[test]
+    fn a_macsec_key_is_wanted_in_psk_mode_when_missing_refused_or_never_saved() {
+        let cak = "0123456789abcdef0123456789ABCDEF";
+        let w = |mode, cak, own, flags| wanted(&macsec(mode, cak, own), MACSEC, flags, &[]);
+        let want = Some(Secret::MacsecCak);
+        assert_eq!(w(0, None, 0, 0), want);
+        assert_eq!(w(0, Some(cak), 0, 0), None);
+        assert_eq!(w(0, Some(cak), 0, rules::REQUEST_NEW), want, "refused");
+        assert_eq!(w(0, Some(cak), rules::NOT_SAVED, 0), want);
+        assert_eq!(w(0, None, rules::NOT_REQUIRED, ASK), None);
+        assert_eq!(w(1, None, 0, ASK), None, "EAP mode asks through 802.1X");
+        assert_eq!(Secret::MacsecCak.key(), "mka-cak");
+        assert_eq!(Secret::MacsecCak.flags_key(), "mka-cak-flags");
+        let carried = carried_keys(&macsec(0, Some(cak), 0), MACSEC, &[], ASK);
+        assert_eq!(carried, ["mka-cak"], "no key name, which isn't secret");
+    }
+
+    #[test]
+    fn a_macsec_key_is_32_hexadecimal_digits() {
+        let valid = |k: &str| Secret::MacsecCak.valid(k);
+        assert!(valid("0123456789abcdef0123456789ABCDEF"));
+        assert!(!valid("0123456789abcdef0123456789abcde"), "31 digits");
+        assert!(
+            !valid(&"0".repeat(64)),
+            "a 64-digit key is the key name's length"
+        );
+        assert!(!valid("0123456789abcdef0123456789abcdeg"));
     }
 
     fn carried_keys(s: &Settings, setting: &str, asked: &[&str], flags: u32) -> Vec<String> {

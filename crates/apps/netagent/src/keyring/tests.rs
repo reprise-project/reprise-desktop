@@ -232,6 +232,46 @@ fn dial_up_passwords_and_a_sim_pin_are_kept_by_their_flags() {
 }
 
 #[test]
+fn a_macsec_key_is_kept_by_its_flags() {
+    let s = profile(vec![(
+        MACSEC,
+        vec![
+            ("mka-cak", secret("00112233445566778899aabbccddeeff")),
+            ("mka-cak-flags", Value::U32(AGENT_OWNED)),
+            ("mka-ckn", Value::Str("ab".into())),
+        ],
+    )]);
+    assert_eq!(
+        diff(&s, &stored(&[])),
+        [Change::Write(
+            Slot::new(MACSEC, "mka-cak"),
+            "00112233445566778899aabbccddeeff"
+        )]
+    );
+    assert!(kept_type("macsec"));
+}
+
+#[test]
+fn a_macsec_item_is_bound_to_every_setting_but_its_key() {
+    let macsec = |more: Vec<(&str, Value)>| {
+        let mut keys = vec![
+            ("parent", Value::Str("eth0".into())),
+            ("mka-ckn", Value::Str("ab".into())),
+            ("mka-cak-flags", Value::U32(1)),
+        ];
+        keys.extend(more);
+        binding(&profile(vec![(MACSEC, keys)]), false)
+    };
+    let base = macsec(vec![]);
+    assert_eq!(base.len(), 1);
+    assert_eq!(base[0].0, "macsec");
+    assert_ne!(macsec(vec![("parent", Value::Str("eth1".into()))]), base);
+    assert_ne!(macsec(vec![("mka-ckn", Value::Str("cd".into()))]), base);
+    assert_eq!(macsec(vec![("mka-cak", secret("00"))]), base);
+    assert_eq!(macsec(vec![("mka-cak-flags", Value::U32(0))]), base);
+}
+
+#[test]
 fn labels_name_the_profile_setting_and_key() {
     assert_eq!(
         label("Home", "", &psk()),

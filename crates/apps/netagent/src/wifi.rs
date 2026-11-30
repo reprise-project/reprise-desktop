@@ -1,9 +1,10 @@
 //! The box that asks for a Wi-Fi network's key or password, an 802.1X password, private key
-//! password or smart card PIN, a PPPoE or mobile broadband password, or a SIM card's PIN: the icon
-//! and the intro (with the WPS line while push-button pairing runs), a field per secret (a TLS
-//! method's key file password beside its card's PIN), Show characters, Remember (with a note when
-//! greyed, [`crate::remember`]), a status line for Caps Lock and the key's rule or the note that
-//! keys came too early, Connect, greyed until NetworkManager would take every field, and Cancel.
+//! password or smart card PIN, a PPPoE or mobile broadband password, a SIM card's PIN, or a MACsec
+//! key: the icon and the intro (with the WPS line while push-button pairing runs), a field per
+//! secret (a TLS method's key file password beside its card's PIN), Show characters, Remember (with
+//! a note when greyed, [`crate::remember`]), a status line for Caps Lock and the key's rule or the
+//! note that keys came too early, Connect, greyed until NetworkManager would take every field, and
+//! Cancel.
 
 use std::cell::Cell;
 
@@ -84,6 +85,8 @@ fn key_max(secret: Secret) -> usize {
     match secret {
         Secret::Psk | Secret::Wep { .. } => 64,
         Secret::SimPin => 8,
+        // Room past the key's length, so a longer paste shows the rule instead of being cut.
+        Secret::MacsecCak => 2 * crate::need::CAK_LEN + 1,
         Secret::Sae
         | Secret::Leap
         | Secret::Password
@@ -109,15 +112,25 @@ pub fn title(network: &str) -> String {
 /// The `$what` of the intro's and the Remember row's messages for `secret`.
 pub fn what(secret: Secret) -> &'static str {
     match secret {
-        Secret::Psk | Secret::Sae | Secret::Wep { .. } => "key",
+        Secret::Psk | Secret::Sae | Secret::Wep { .. } | Secret::MacsecCak => "key",
         Secret::SimPin | Secret::CardPin { .. } => "pin",
         _ => remember::PASSWORD,
     }
 }
 
-/// The intro for `network`'s `secret`, naming the account it logs on as when `identity` isn't
-/// empty; `again` when the last one was refused.
+/// The intro for `network`'s `secret`, naming the account it logs on as (or a MACsec key's name)
+/// when `identity` isn't empty; `again` when the last one was refused.
 pub fn intro(network: &str, identity: &str, secret: Secret, again: bool) -> String {
+    let intro = paragraph(network, identity, secret, again);
+    match secret {
+        Secret::MacsecCak if !identity.is_empty() => {
+            format!("{intro}\n{}", tr!("netagent-macsec-ckn", ckn = identity))
+        }
+        _ => intro,
+    }
+}
+
+fn paragraph(network: &str, identity: &str, secret: Secret, again: bool) -> String {
     match (again, secret) {
         (true, _) => tr!(
             "netagent-wifi-again",
@@ -143,7 +156,13 @@ pub fn intro(network: &str, identity: &str, secret: Secret, again: bool) -> Stri
         (false, Secret::DslPassword) => tr!("netagent-dsl-intro", network = network),
         (false, Secret::MobilePassword) => tr!("netagent-mobile-intro", network = network),
         (false, Secret::SimPin) => tr!("netagent-pin-intro", network = network),
+        (false, Secret::MacsecCak) => tr!("netagent-macsec-intro", network = network),
     }
+}
+
+/// The note under a MACsec box's Remember row: a wrong key still connects.
+pub fn macsec_note() -> String {
+    tr!("netagent-macsec-note")
 }
 
 /// The intro's last paragraph while WPS push-button pairing runs.
@@ -161,6 +180,7 @@ fn label(secret: Secret) -> String {
         Secret::KeyPassword | Secret::Phase2KeyPassword => tr!("netagent-key-password"),
         Secret::CardPin { .. } => tr!("netagent-card-pin"),
         Secret::SimPin => tr!("netagent-pin"),
+        Secret::MacsecCak => tr!("netagent-cak"),
     }
 }
 
@@ -432,6 +452,11 @@ impl WifiBox {
         self.wipe();
     }
 
+    #[cfg(test)]
+    fn key(&self) -> &str {
+        self.form.edit_text("key")
+    }
+
     fn valid(&self) -> bool {
         (self.fields.iter().zip(self.ids())).all(|(f, id)| f.secret.valid(self.form.edit_text(id)))
     }
@@ -452,9 +477,11 @@ impl WifiBox {
         let rule = match wrong.map(|(f, _)| f.secret) {
             Some(Secret::Psk) => Some(tr!("netagent-psk-rule")),
             Some(Secret::SimPin) => Some(tr!("netagent-pin-rule")),
+            Some(Secret::MacsecCak) => Some(tr!("netagent-cak-rule")),
             _ => None,
         };
-        let typed = self.fields.iter().any(|f| f.secret != Secret::SimPin);
+        let typed =
+            (self.fields.iter()).any(|f| !matches!(f.secret, Secret::SimPin | Secret::MacsecCak));
         let caps = self.caps_lock && typed;
         let what = match &self.fields[..] {
             [field] => what(field.secret),
@@ -1173,6 +1200,36 @@ mod tests {
         ]
     }
 
+    /// The MACsec box naming its key, short of digits under Caps Lock, after a refused key, and
+    /// for a profile with no key name.
+    fn macsec_states() -> Vec<State> {
+        let macsec = State {
+            name: "macsec",
+            secret: Secret::MacsecCak,
+            identity: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            ..EMPTY
+        };
+        vec![
+            State {
+                name: "macsec short",
+                typed: "0123abcd",
+                caps: true,
+                ..macsec
+            },
+            State {
+                name: "macsec refused",
+                again: true,
+                ..macsec
+            },
+            State {
+                name: "macsec unnamed",
+                identity: "",
+                ..macsec
+            },
+            macsec,
+        ]
+    }
+
     /// Each of `states` in Classic, Blue and Glass at scale 1 and 2.
     fn drawn(states: Vec<State>) -> Vec<(String, Canvas)> {
         let mut out = Vec::new();
@@ -1199,11 +1256,14 @@ mod tests {
                 if st.wps {
                     lines.extend(wrap(&wps()));
                 }
-                let note = st
+                let mut note = st
                     .remember
                     .greyed
                     .map(|g| wrap(&note(g, what(st.secret))))
                     .unwrap_or_default();
+                if st.secret == Secret::MacsecCak {
+                    note.extend(wrap(&macsec_note()));
+                }
                 let fields = match tls.is_empty() {
                     true => vec![field(st.secret)],
                     false => tls_fields(&tls),
@@ -1252,5 +1312,24 @@ mod tests {
     #[test]
     fn the_dial_up_box_pins_its_pixels_in_every_look() {
         pin(ppp_states(), "ppp.txt");
+    }
+
+    #[test]
+    fn the_macsec_box_pins_its_pixels_in_every_look() {
+        pin(macsec_states(), "macsec.txt");
+    }
+
+    #[test]
+    fn the_macsec_box_takes_32_hex_digits_and_names_its_key() {
+        let text = intro("Wired", "ab12", Secret::MacsecCak, false);
+        assert!(text.ends_with("\nKey name (CKN): ab12"), "{text}");
+        let mut b = wifi_box("Wired", false, Secret::MacsecCak);
+        type_into(&mut b, &"0".repeat(31));
+        assert!(!connect_enabled(&b));
+        type_into(&mut b, "f");
+        assert!(connect_enabled(&b));
+        type_into(&mut b, &"0".repeat(32));
+        assert!(!connect_enabled(&b), "a 64-digit paste isn't cut to a key");
+        assert_eq!(b.key().len(), 64);
     }
 }

@@ -100,6 +100,9 @@ fn kind(group: &str, key: &str) -> Option<Kind> {
             | "client-cert" | "phase2-client-cert",
         ) => Kind::Bytes,
         ("gsm" | "cdma", "username") | ("gsm", "sim-id") => Kind::Str,
+        ("macsec", "parent" | "mka-ckn") => Kind::Str,
+        ("macsec", "mode" | "port" | "validation" | "offload") => Kind::I32,
+        ("macsec", "encrypt" | "send-sci") => Kind::Bool,
         (g, k) if need::secret_keys(g).contains(&k) => Kind::Secret,
         ("wireguard", "peers") => Kind::Peers,
         (PEER, "public-key") => Kind::Str,
@@ -113,7 +116,7 @@ fn kind(group: &str, key: &str) -> Option<Kind> {
 fn is_method(group: &str) -> bool {
     matches!(
         group,
-        "802-11-wireless-security" | "802-1x" | "wireguard" | "pppoe" | "gsm" | "cdma"
+        "802-11-wireless-security" | "802-1x" | "wireguard" | "pppoe" | "gsm" | "cdma" | "macsec"
     )
 }
 
@@ -614,6 +617,32 @@ mod tests {
             s.get("802-1x", "phase2-client-cert-password"),
             Some(Value::Secret(v)) if v.as_str() == "1234"
         ));
+    }
+
+    #[test]
+    fn a_macsec_setting_is_read_with_its_key_as_a_secret() {
+        let d = dict(&[(
+            "macsec",
+            vec![
+                ("parent", V::from("eth0")),
+                ("mode", V::from(0i32)),
+                ("encrypt", V::from(true)),
+                ("mka-cak", V::from("00112233445566778899aabbccddeeff")),
+                ("mka-cak-flags", V::from(1u32)),
+                ("mka-ckn", V::from("ab")),
+                ("port", V::from(1i32)),
+                ("validation", V::from(2i32)),
+                ("send-sci", V::from(true)),
+                ("offload", V::from(-1i32)),
+            ],
+        )]);
+        let s = read(&d).unwrap();
+        assert!(matches!(s.get("macsec", "mka-cak"), Some(Value::Secret(_))));
+        assert_eq!(s.text("macsec", "mka-ckn"), "ab");
+        assert_eq!(s.text("macsec", "parent"), "eth0");
+        assert_eq!(s.uint("macsec", "mka-cak-flags"), 1);
+        assert_eq!(s.uint("macsec", "encrypt"), 1);
+        assert_eq!(s.uint("macsec", "validation"), 2);
     }
 
     #[test]

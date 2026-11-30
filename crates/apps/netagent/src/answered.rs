@@ -17,6 +17,7 @@ use crate::keyring::Slot;
 use crate::need::{Asked, Secret};
 
 /// The shortest window: NetworkManager's default authentication timeout is 25 s.
+/// `netagent-macsec-note` and docs/programs.md call it half a minute.
 pub const REPEAT_WITHIN: Duration = Duration::from_secs(30);
 /// How long after the authentication timeout NetworkManager's request comes.
 const MARGIN: Duration = Duration::from_secs(10);
