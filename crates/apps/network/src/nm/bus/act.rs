@@ -182,7 +182,7 @@ pub(super) async fn join_wifi(conn: &Connection, cmd: &Cmd) -> Result<(String, b
                 return Err(tr!("nm-no-login").into());
             };
             let secret = key.is_some_and(Key::has_secret);
-            let keyring = secret && !*unsaved && keyring_unlocked().await;
+            let keyring = secret && !*unsaved && agent_keeps().await;
             let flags = new_flags(*unsaved, keyring);
             log::info!("a new profile's secret takes flags {flags}");
             let key_mgmt = ap_key_mgmt(conn, ap).await;
@@ -191,7 +191,8 @@ pub(super) async fn join_wifi(conn: &Connection, cmd: &Cmd) -> Result<(String, b
             let asked = Asked::of_new(key, flags);
             expect(&uuid, asked).await?;
             let asked_at = std::time::Instant::now();
-            let added = call_auth::<_, (zbus::OwnedObjectPath, zbus::OwnedObjectPath)>(
+            let since = now();
+            let (path, active) = call_auth::<_, (zbus::OwnedObjectPath, zbus::OwnedObjectPath)>(
                 &manager,
                 "AddAndActivateConnection",
                 &(
@@ -200,14 +201,15 @@ pub(super) async fn join_wifi(conn: &Connection, cmd: &Cmd) -> Result<(String, b
                     opath(ap)?,
                 ),
             )
-            .await?;
+            .await?
+            .ok_or_else(|| Failure::from(tr!("nm-no-active-connection")))?;
             if asked_at.elapsed() > EXPECT_AGAIN {
                 expect(&uuid, asked).await?;
             }
-            let agents = secret && flags != 0;
-            added
-                .map(|(_, active)| (active.as_str().to_string(), agents))
-                .ok_or_else(|| tr!("nm-no-active-connection").into())
+            if let Some(key) = key.filter(|_| flags == crate::rules::AGENT_OWNED) {
+                keyring_or_keyfile(conn, path.as_str(), &uuid, key.secret_slot(), since).await?;
+            }
+            Ok((active.as_str().to_string(), secret && flags != 0))
         }
     }
 }
@@ -260,8 +262,19 @@ async fn keyring_unlocked() -> bool {
 /// Whether a secret written AGENT_OWNED lands in the keyring: this session's agent runs and the
 /// keyring is unlocked. NetworkManager doesn't tell `Update` whether the agent stored it.
 async fn agent_keeps() -> bool {
+    #[cfg(test)]
+    if let Some((keeps, _)) = KEYRING.get() {
+        return keeps;
+    }
     let session = reprisebus::netagent::session(repriseapp::compositor_pid().ok());
     reprisebus::netagent::running(&session).await && keyring_unlocked().await
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A test's answers for [`agent_keeps`] and [`kept_by_agent`], as it has no agent or keyring.
+    pub(super) static KEYRING: std::cell::Cell<Option<(bool, bool)>> =
+        const { std::cell::Cell::new(None) };
 }
 
 /// Tells this session's reprise-netagent the user is about to activate the connection `uuid`, so
@@ -669,6 +682,10 @@ const KEPT_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 /// `since`, once NetworkManager handed it to the agent: it doesn't tell whether the agent stored
 /// it, and an older item may hold a key the profile no longer has.
 async fn kept_by_agent(uuid: &str, setting: &str, key: &str, since: u64) -> bool {
+    #[cfg(test)]
+    if let Some((_, kept)) = KEYRING.get() {
+        return kept;
+    }
     let Ok(session) = reprisebus::session() else {
         return false;
     };

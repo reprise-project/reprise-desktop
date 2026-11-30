@@ -1322,7 +1322,7 @@ impl FakeNm {
             .unwrap()
             .push(("AddAndActivateConnection", interactive(&hdr)));
         let path = |p: &str| zbus::OwnedObjectPath::try_from(p).unwrap();
-        (path("/c/2"), path("/a/2"))
+        (path(NEW), path("/a/2"))
     }
 }
 
@@ -1389,6 +1389,8 @@ impl FakeProfile {
 }
 
 const HOME: &str = "/org/freedesktop/NetworkManager/Settings/1";
+/// The profile an `AddAndActivateConnection` adds.
+const NEW: &str = "/org/freedesktop/NetworkManager/Settings/2";
 
 /// A [`join_wifi`]'s result.
 type Joined = Result<(String, bool), Failure>;
@@ -1418,6 +1420,7 @@ fn joins_as(
             .p2p()
             .serve_at(MANAGER_PATH, FakeNm(recorded.clone()))
             .serve_at(SETTINGS_PATH, FakeSettings)
+            .serve_at(NEW, FakeProfile(recorded.clone(), home))
             .serve_at(HOME, FakeProfile(recorded, profile));
         if named {
             server = server.serve_at("/org/freedesktop/login1/user/self", FakeUser);
@@ -1461,6 +1464,23 @@ fn a_new_network_is_not_saved_for_a_user_logind_does_not_name() {
         calls.lock().unwrap().is_empty(),
         "no AddAndActivateConnection"
     );
+}
+
+#[test]
+fn a_first_join_puts_the_key_into_the_profile_when_the_keyring_did_not_keep_it() {
+    for (kept, calls) in [
+        (true, vec![("AddAndActivateConnection", true)]),
+        (
+            false,
+            vec![("AddAndActivateConnection", true), ("Update", true)],
+        ),
+    ] {
+        super::act::KEYRING.set(Some((true, kept)));
+        let (results, made) = joins(home, vec![("Cafe", Some(psk("hunter22")))]);
+        super::act::KEYRING.set(None);
+        assert!(matches!(results[0], Ok((_, true))), "{results:?}");
+        assert_eq!(*made.lock().unwrap(), calls, "kept in the keyring: {kept}");
+    }
 }
 
 /// "Home" limited to alice.
