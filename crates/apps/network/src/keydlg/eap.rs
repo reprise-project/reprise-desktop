@@ -1,19 +1,22 @@
 //! The login an 802.1X ("WPA Enterprise") network asks for: the EAP method, its certificates and
 //! the user's credentials, laid out on one page with the rows a method does not use greyed.
+//! Remember off greys and empties the password row: the secret agent asks for the password at
+//! each connect, so the first connect asks it there too. TLS keeps its key password row, empty
+//! for a key that has none; one typed with Remember off is asked at each connect the same way.
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::combo::ListItem;
-use reprisekit::controls::form::{self, Control, Form, Item};
+use reprisekit::controls::form::{self, CHECK, Control, Form, Item};
 use reprisekit::raster::Rect;
 use reprisekit::textedit::TextEdit;
 use reprisekit::{kit_tr, tr};
 
 use crate::nm::{CaSource, Eap, Enterprise, Inner, Psk, Ssid};
 
-pub const CLIENT: (i32, i32) = (420, 460);
+pub const CLIENT: (i32, i32) = (420, 500);
 
 const MARGIN: i32 = 12;
 const TEXT_W: i32 = CLIENT.0 - 2 * MARGIN;
@@ -40,6 +43,8 @@ const PASSWORD_Y: i32 = USER_Y + PITCH;
 const CERT_Y: i32 = PASSWORD_Y + PITCH;
 const PKEY_Y: i32 = CERT_Y + PITCH;
 const PKEY_PW_Y: i32 = PKEY_Y + PITCH;
+const SHOW_Y: i32 = PKEY_PW_Y + FIELD_H + 7;
+const REMEMBER_Y: i32 = SHOW_Y + CHECK + 6;
 
 const BTN_Y: i32 = CLIENT.1 - MARGIN - BUTTON_H;
 const CANCEL_X: i32 = CLIENT.0 - MARGIN - BUTTON_W;
@@ -114,6 +119,8 @@ impl EapDialog {
             browse("pkey_browse", PKEY_Y),
             label("pkey_pw_l", PKEY_PW_Y, &tr!("eap-pkey-password")),
             secret("pkey_pw", PKEY_PW_Y),
+            Item::check("show", FIELD_X, SHOW_Y, &tr!("eap-show")),
+            Item::check("remember", FIELD_X, REMEMBER_Y, &tr!("eap-remember")).checked(true),
             Item::button(
                 "connect",
                 Rect::new(CONNECT_X, BTN_Y, BUTTON_W, BUTTON_H),
@@ -149,6 +156,23 @@ impl EapDialog {
         match ev {
             form::Event::Changed("method") => {
                 self.sync_method();
+                Outcome::Redraw
+            }
+            form::Event::Changed("show") => {
+                let shown = self.form.checked("show") == Some(true);
+                for id in SECRETS {
+                    self.form.set_shown(id, shown);
+                }
+                Outcome::Redraw
+            }
+            form::Event::Changed("remember") => {
+                if !self.remembered()
+                    && let Some(Control::Edit { edit, .. }) =
+                        self.form.item_mut("password").map(|i| &mut i.control)
+                {
+                    edit.wipe();
+                }
+                self.sync();
                 Outcome::Redraw
             }
             form::Event::Changed(_) => {
@@ -218,15 +242,12 @@ impl EapDialog {
         let tls = self.method() == Eap::Tls;
         let no_ca = self.form.checked("no_ca") == Some(true);
         let system_ca = self.form.checked("system_ca") == Some(true);
-        for id in [
-            "anon_l",
-            "anon",
-            "inner_l",
-            "inner",
-            "password_l",
-            "password",
-        ] {
+        let remembered = self.remembered();
+        for id in ["anon_l", "anon", "inner_l", "inner"] {
             self.form.set_enabled(id, !tls);
+        }
+        for id in ["password_l", "password"] {
+            self.form.set_enabled(id, !tls && remembered);
         }
         for id in [
             "cert_l",
@@ -267,9 +288,15 @@ impl EapDialog {
         }
     }
 
+    /// Whether Remember this password is checked; off, the join saves the secret NOT_SAVED.
+    pub fn remembered(&self) -> bool {
+        self.form.checked("remember") == Some(true)
+    }
+
     /// What the form says, once it says enough to log in: a username, a CA (file or system)
-    /// with the server's domain or no CA on purpose, and a password (PEAP, TTLS) or a
-    /// certificate and key (TLS). Paths must be absolute, as NetworkManager keeps them.
+    /// with the server's domain or no CA on purpose, and a password (PEAP, TTLS, unless
+    /// Remember is off) or a certificate and key (TLS). Paths must be absolute, as
+    /// NetworkManager keeps them.
     pub fn login(&self) -> Option<Enterprise> {
         let eap = self.method();
         let identity = self.form.edit_text("user");
@@ -290,6 +317,7 @@ impl EapDialog {
             }
             (ca, domain.into())
         };
+        let remembered = self.remembered();
         let mut e = Enterprise {
             eap,
             ca,
@@ -300,7 +328,7 @@ impl EapDialog {
         match eap {
             Eap::Peap | Eap::Ttls => {
                 let password = self.form.edit_text("password");
-                if password.is_empty() {
+                if remembered && password.is_empty() {
                     return None;
                 }
                 e.anonymous_identity = self.form.edit_text("anon").into();
@@ -632,6 +660,54 @@ mod tests {
     }
 
     #[test]
+    fn show_characters_unmasks_both_secrets() {
+        let mut d = dialog();
+        type_into(&mut d, "password", "hunter22");
+        let shown = |d: &EapDialog, id: &str| match &d.form.item(id).unwrap().control {
+            Control::Edit { edit, .. } => edit.is_shown(),
+            other => panic!("{id} is {other:?}"),
+        };
+        assert!(!shown(&d, "password") && !shown(&d, "pkey_pw"));
+        tick(&mut d, "show");
+        assert!(shown(&d, "password") && shown(&d, "pkey_pw"));
+    }
+
+    #[test]
+    fn remember_off_greys_and_empties_the_password_but_not_the_key_password() {
+        let mut d = dialog();
+        assert_eq!(
+            d.form.checked("remember"),
+            Some(true),
+            "Remember starts checked"
+        );
+        tick_no_ca(&mut d);
+        type_into(&mut d, "user", "alice");
+        type_into(&mut d, "password", "hunter22");
+        let Outcome::Connect(kept) = d.event(form::Event::Default) else {
+            panic!("no login");
+        };
+        assert!(d.remembered() && &*kept.password == "hunter22");
+        d.form.set_check("remember", false);
+        d.event(form::Event::Changed("remember"));
+        assert!(!live(&d, "password") && !live(&d, "password_l"));
+        assert_eq!(
+            d.form.edit_text("password"),
+            "",
+            "the typed password is wiped"
+        );
+        assert!(live(&d, "connect"), "no password is needed now");
+        let Outcome::Connect(e) = d.event(form::Event::Default) else {
+            panic!("no login");
+        };
+        assert!(!d.remembered() && e.password.is_empty());
+        pick(&mut d, "method", 2);
+        assert!(
+            live(&d, "pkey_pw"),
+            "the key password stays: empty, the key has none"
+        );
+    }
+
+    #[test]
     fn browse_asks_for_its_own_field() {
         let mut d = dialog();
         assert_eq!(
@@ -682,6 +758,8 @@ mod tests {
             "cert",
             "pkey",
             "pkey_pw",
+            "show",
+            "remember",
             "connect",
         ];
         assert!(r("method").y > r("intro").y + intro_lines(&"x".repeat(32)).len() as i32 * LINE_H);

@@ -665,6 +665,16 @@ impl LoginSecret {
     }
 }
 
+impl Key {
+    /// Whether joining leaves a secret to keep: all but a TLS login whose key has no password.
+    pub fn has_secret(&self) -> bool {
+        match self {
+            Key::Enterprise(e) => e.eap != Eap::Tls || !e.private_key_password.is_empty(),
+            Key::Psk(_) | Key::Sae(_) => true,
+        }
+    }
+}
+
 impl std::fmt::Debug for Enterprise {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Enterprise")
@@ -687,13 +697,16 @@ pub enum Key {
 pub enum Cmd {
     /// Join `ssid` on `device` through access point `ap` ("/" for a
     /// `hidden` network, which is in no scan); `key` is what the user
-    /// typed, None for an open or already saved network.
+    /// typed, None for an open or already saved network. `unsaved`: the
+    /// prompt's Remember was off, so the key's secret is never saved and
+    /// the secret agent asks for it at each connect, the first included.
     Connect {
         device: String,
         ap: String,
         ssid: Ssid,
         key: Option<Key>,
         hidden: bool,
+        unsaved: bool,
     },
     Disconnect(String),
     /// A saved network's Properties: profile `conn_path`, listed on radio `device`, joins on its
@@ -1244,6 +1257,7 @@ mod tests {
             ssid: "home".into(),
             key: Some(Key::Psk(Psk::new("hunter2"))),
             hidden: false,
+            unsaved: false,
         };
         let logged = format!("{cmd:?}");
         assert!(!logged.contains("hunter2"), "{logged}");
@@ -1265,6 +1279,7 @@ mod tests {
                 ..Enterprise::default()
             }))),
             hidden: false,
+            unsaved: false,
         };
         let logged = format!("{cmd:?}");
         for said in ["hunter2", "swordfish", "alice", "anon@"] {

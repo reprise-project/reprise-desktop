@@ -2,10 +2,11 @@ use super::act::{Asked, act, hotspot_on, hotspot_settings, import_error, join_wi
 use super::call::{Failure, auth_failure, clean};
 use super::follow::{Joining, Seen, Settle, Why, not_joined};
 use super::wifi::{
-    agent_held, key_mgmt_for, new_uuid, profile_owner, rekey_mgmt, rekeyed, wifi_settings,
-    with_props,
+    agent_held, key_mgmt_for, new_flags, new_uuid, profile_owner, rekey_mgmt, rekeyed,
+    wifi_settings, with_props,
 };
 use super::*;
+use crate::rules::{AGENT_OWNED, NOT_REQUIRED, NOT_SAVED};
 use zbus::Variant;
 
 fn props(entries: Vec<(&str, Variant<'static>)>) -> Props {
@@ -24,6 +25,7 @@ fn join() -> Cmd {
         ssid: "Net".into(),
         key: None,
         hidden: false,
+        unsaved: false,
     }
 }
 
@@ -366,13 +368,22 @@ fn an_owned_wifi_profile_carries_a_user_permission() {
         "wpa-psk",
         false,
         Some("alice"),
+        AGENT_OWNED,
     );
     assert_eq!(
         owned["connection"].get("permissions"),
         Some(&Variant::from(vec!["user:alice".to_string()])),
         "permissions is [\"user:alice\"]"
     );
-    let shared = wifi_settings("u-1", &"Home".into(), None, "wpa-psk", false, None);
+    let shared = wifi_settings(
+        "u-1",
+        &"Home".into(),
+        None,
+        "wpa-psk",
+        false,
+        None,
+        AGENT_OWNED,
+    );
     assert!(
         !shared["connection"].contains_key("permissions"),
         "a system-wide profile has no permissions key"
@@ -386,7 +397,15 @@ fn a_wpa3_only_network_gets_an_sae_profile() {
     assert_eq!(key_mgmt_for(0x100, 0x400), "wpa-psk", "WPA1 PSK beside SAE");
     assert_eq!(key_mgmt_for(0, 0x100), "wpa-psk");
     let key = psk("hunter22");
-    let sae = wifi_settings("u-1", &"Home".into(), Some(&key), "sae", false, None);
+    let sae = wifi_settings(
+        "u-1",
+        &"Home".into(),
+        Some(&key),
+        "sae",
+        false,
+        None,
+        AGENT_OWNED,
+    );
     assert_eq!(
         sae["802-11-wireless-security"].get("key-mgmt"),
         Some(&Variant::from("sae")),
@@ -400,16 +419,24 @@ fn psk(s: &str) -> Key {
 
 fn campus(e: Enterprise) -> HashMap<String, HashMap<String, Variant<'static>>> {
     let key = Key::Enterprise(Box::new(e));
-    wifi_settings("u-1", &"campus".into(), Some(&key), "wpa-psk", false, None)
-        .into_iter()
-        .map(|(g, entries)| {
-            let entries = entries
-                .into_iter()
-                .map(|(k, v)| (k, v.try_to_owned().unwrap().into()))
-                .collect();
-            (g, entries)
-        })
-        .collect()
+    wifi_settings(
+        "u-1",
+        &"campus".into(),
+        Some(&key),
+        "wpa-psk",
+        false,
+        None,
+        AGENT_OWNED,
+    )
+    .into_iter()
+    .map(|(g, entries)| {
+        let entries = entries
+            .into_iter()
+            .map(|(k, v)| (k, v.try_to_owned().unwrap().into()))
+            .collect();
+        (g, entries)
+    })
+    .collect()
 }
 
 fn file(path: &str) -> Variant<'static> {
@@ -444,7 +471,7 @@ fn a_peap_profile_logs_in_with_mschapv2_inside_the_tunnel() {
             ("ca-cert".to_string(), file("/etc/ssl/certs/uni.pem")),
             ("phase2-auth".to_string(), Variant::from("mschapv2")),
             ("password".to_string(), Variant::from("hunter22")),
-            ("password-flags".to_string(), Variant::from(0u32)),
+            ("password-flags".to_string(), Variant::from(AGENT_OWNED)),
         ])
     );
 }
@@ -465,7 +492,7 @@ fn a_ttls_profile_with_no_ca_logs_in_with_pap() {
             ("identity".to_string(), Variant::from("bob")),
             ("phase2-auth".to_string(), Variant::from("pap")),
             ("password".to_string(), Variant::from("hunter22")),
-            ("password-flags".to_string(), Variant::from(0u32)),
+            ("password-flags".to_string(), Variant::from(AGENT_OWNED)),
         ]),
         "no ca-cert and no empty anonymous-identity"
     );
@@ -537,7 +564,7 @@ fn a_tls_profile_carries_its_certificate_and_key() {
             ),
             (
                 "private-key-password-flags".to_string(),
-                Variant::from(0u32)
+                Variant::from(AGENT_OWNED)
             ),
         ]),
         "no password or phase 2 for TLS"
@@ -552,6 +579,222 @@ fn a_tls_profile_carries_its_certificate_and_key() {
         "an unencrypted key needs no password"
     );
     assert!(!bare["802-1x"].contains_key("private-key-password"));
+}
+
+#[test]
+fn a_new_profiles_key_is_agent_owned_and_goes_in_for_the_agent_to_store() {
+    let key = psk("hunter22");
+    let s = wifi_settings(
+        "u-1",
+        &"Home".into(),
+        Some(&key),
+        "wpa-psk",
+        false,
+        None,
+        AGENT_OWNED,
+    );
+    let security = &s["802-11-wireless-security"];
+    assert_eq!(security["psk"], Variant::from("hunter22"));
+    assert_eq!(
+        security["psk-flags"],
+        Variant::from(AGENT_OWNED),
+        "psk-flags is 1"
+    );
+}
+
+#[test]
+fn a_new_profiles_flags_follow_remember_and_the_keyring() {
+    assert_eq!(new_flags(false, true), AGENT_OWNED, "kept by the agent");
+    assert_eq!(
+        new_flags(false, false),
+        0,
+        "no keyring: the profile keeps it"
+    );
+    assert_eq!(new_flags(true, true), NOT_SAVED, "Remember off");
+    assert_eq!(new_flags(true, false), NOT_SAVED);
+    let key = psk("hunter22");
+    let kept = wifi_settings("u-1", &"Home".into(), Some(&key), "wpa-psk", false, None, 0);
+    assert_eq!(
+        kept["802-11-wireless-security"]["psk"],
+        Variant::from("hunter22")
+    );
+    assert_eq!(
+        kept["802-11-wireless-security"]["psk-flags"],
+        Variant::from(0u32)
+    );
+    let asked = wifi_settings(
+        "u-1",
+        &"Home".into(),
+        Some(&key),
+        "wpa-psk",
+        false,
+        None,
+        NOT_SAVED,
+    );
+    assert!(
+        !asked["802-11-wireless-security"].contains_key("psk"),
+        "no psk goes in"
+    );
+    assert_eq!(
+        asked["802-11-wireless-security"]["psk-flags"],
+        Variant::from(NOT_SAVED)
+    );
+}
+
+#[test]
+fn a_login_whose_remember_is_off_saves_no_password_and_leaves_it_to_the_agent() {
+    let key = Key::Enterprise(Box::new(Enterprise {
+        identity: "alice".into(),
+        ..Enterprise::default()
+    }));
+    let peap = wifi_settings(
+        "u-1",
+        &"campus".into(),
+        Some(&key),
+        "wpa-psk",
+        false,
+        None,
+        NOT_SAVED,
+    );
+    assert_eq!(peap["802-1x"]["password-flags"], Variant::from(NOT_SAVED));
+    assert!(
+        !peap["802-1x"].contains_key("password"),
+        "no password goes in"
+    );
+}
+
+#[test]
+fn an_empty_key_password_is_not_required_unless_an_agent_holds_one() {
+    let tls = |key_password: &str| {
+        Key::Enterprise(Box::new(Enterprise {
+            eap: Eap::Tls,
+            identity: "alice".into(),
+            client_cert: Some("/home/alice/alice.crt".into()),
+            private_key: Some("/home/alice/alice.key".into()),
+            private_key_password: Psk::new(key_password),
+            ..Enterprise::default()
+        }))
+    };
+    let flags = |s: &HashMap<String, HashMap<String, Variant<'_>>>| match &s["802-1x"]["private-key-password-flags"]
+    {
+        Variant::U32(n) => *n,
+        v => panic!("{v:?}"),
+    };
+    let bare = tls("");
+    for kept in [AGENT_OWNED, 0, NOT_SAVED] {
+        let s = wifi_settings(
+            "u-1",
+            &"campus".into(),
+            Some(&bare),
+            "wpa-psk",
+            false,
+            None,
+            kept,
+        );
+        assert_eq!(flags(&s), NOT_REQUIRED, "flags {kept}");
+        assert!(!s["802-1x"].contains_key("private-key-password"));
+    }
+    let typed = tls("swordfish");
+    let s = wifi_settings(
+        "u-1",
+        &"campus".into(),
+        Some(&typed),
+        "wpa-psk",
+        false,
+        None,
+        NOT_SAVED,
+    );
+    assert_eq!(flags(&s), NOT_SAVED, "typed with Remember off: asked");
+    assert!(!s["802-1x"].contains_key("private-key-password"));
+    let saved = |held: u32| {
+        HashMap::from([(
+            "802-1x".to_string(),
+            props(vec![("private-key-password-flags", Variant::from(held))]),
+        )])
+    };
+    let s = rekeyed(saved(0), &bare, "wpa-psk", true);
+    assert_eq!(
+        flags(&s),
+        NOT_REQUIRED,
+        "a rekey of a profile that keeps none"
+    );
+    let s = rekeyed(saved(1), &bare, "wpa-psk", false);
+    assert_eq!(
+        flags(&s),
+        AGENT_OWNED,
+        "the agent keeps the held key password"
+    );
+    assert!(!s["802-1x"].contains_key("private-key-password"));
+    let s = rekeyed(saved(1), &bare, "wpa-psk", true);
+    assert_eq!(flags(&s), NOT_SAVED, "Remember off: asked at each connect");
+    assert!(!s["802-1x"].contains_key("private-key-password"));
+}
+
+#[test]
+fn a_rekey_with_remember_off_saves_the_secret_nowhere() {
+    let saved = |group: &str, key: &str| {
+        HashMap::from([
+            (
+                "802-11-wireless-security".to_string(),
+                props(vec![("key-mgmt", Variant::from("wpa-psk"))]),
+            ),
+            (group.to_string(), props(vec![(key, Variant::from(0u32))])),
+        ])
+    };
+    let key = psk("hunter22");
+    let s = rekeyed(
+        saved("802-11-wireless-security", "psk-flags"),
+        &key,
+        "wpa-psk",
+        true,
+    );
+    assert!(
+        !s["802-11-wireless-security"].contains_key("psk"),
+        "the saved psk goes"
+    );
+    assert_eq!(
+        s["802-11-wireless-security"]["psk-flags"],
+        Variant::from(NOT_SAVED)
+    );
+    let peap = Key::Enterprise(Box::new(Enterprise {
+        identity: "alice".into(),
+        ..Enterprise::default()
+    }));
+    let s = rekeyed(saved("802-1x", "password-flags"), &peap, "wpa-psk", true);
+    assert!(
+        !s["802-1x"].contains_key("password"),
+        "no empty password overwrites it"
+    );
+    assert_eq!(s["802-1x"]["password-flags"], Variant::from(NOT_SAVED));
+}
+
+#[test]
+fn a_new_profile_leaves_the_agent_only_a_secret_it_never_saves() {
+    let login = Key::Enterprise(Box::default());
+    for key in [psk("hunter22"), login.clone()] {
+        assert_eq!(
+            Asked::of_new(Some(&key), AGENT_OWNED),
+            Asked::Nothing,
+            "the keyring answers"
+        );
+        assert_eq!(
+            Asked::of_new(Some(&key), 0),
+            Asked::Nothing,
+            "the profile has it"
+        );
+    }
+    assert_eq!(Asked::of_new(None, NOT_SAVED), Asked::Nothing);
+    assert_eq!(Asked::of_new(Some(&psk("hunter22")), NOT_SAVED), Asked::Key);
+    assert_eq!(Asked::of_new(Some(&login), NOT_SAVED), Asked::Password);
+    let bare_tls = Key::Enterprise(Box::new(Enterprise {
+        eap: Eap::Tls,
+        ..Enterprise::default()
+    }));
+    assert_eq!(
+        Asked::of_new(Some(&bare_tls), NOT_SAVED),
+        Asked::Nothing,
+        "a key without a password asks nothing"
+    );
 }
 
 #[test]
@@ -574,7 +817,7 @@ fn an_enterprise_login_rewrites_a_saved_profile_as_wpa_eap() {
         password: Psk::new("hunter22"),
         ..Enterprise::default()
     }));
-    let s = rekeyed(current.clone(), &key, "wpa-psk");
+    let s = rekeyed(current.clone(), &key, "wpa-psk", false);
     assert_eq!(
         s["802-11-wireless-security"],
         HashMap::from([("key-mgmt".to_string(), Variant::from("wpa-eap"))])
@@ -589,7 +832,7 @@ fn an_enterprise_login_rewrites_a_saved_profile_as_wpa_eap() {
         ]),
     )]);
     let key = psk("hunter22");
-    let s = rekeyed(current, &key, "sae");
+    let s = rekeyed(current, &key, "sae", false);
     assert_eq!(
         s["802-11-wireless-security"],
         HashMap::from([
@@ -610,7 +853,15 @@ fn a_new_profile_carries_a_fresh_random_uuid() {
     assert_eq!((a.len(), dashes), (36, vec![8, 13, 18, 23]));
     assert_eq!(&a[14..15], "4", "version 4");
     assert!("89ab".contains(&a[19..20]), "the RFC 4122 variant");
-    let s = wifi_settings(&a, &"Home".into(), None, "wpa-psk", false, None);
+    let s = wifi_settings(
+        &a,
+        &"Home".into(),
+        None,
+        "wpa-psk",
+        false,
+        None,
+        AGENT_OWNED,
+    );
     assert_eq!(s["connection"]["uuid"], Variant::from(a.as_str()));
 }
 
@@ -626,7 +877,7 @@ fn a_rekey_never_writes_a_key_the_profile_leaves_to_an_agent() {
         )]);
         let key = psk("hunter22");
         assert!(agent_held(&current, &key), "flags {flags}");
-        let s = rekeyed(current, &key, "wpa-psk");
+        let s = rekeyed(current, &key, "wpa-psk", false);
         assert_eq!(
             s["802-11-wireless-security"],
             HashMap::from([
@@ -659,7 +910,7 @@ fn an_enterprise_rekey_never_writes_a_password_an_agent_keeps() {
     }));
     let saved = current("password-flags", 2);
     assert!(agent_held(&saved, &peap));
-    let s = rekeyed(saved, &peap, "wpa-psk");
+    let s = rekeyed(saved, &peap, "wpa-psk", false);
     assert!(!s["802-1x"].contains_key("password"));
     assert_eq!(s["802-1x"]["password-flags"], Variant::from(2u32));
     assert_eq!(s["802-1x"]["identity"], Variant::from("alice"));
@@ -673,7 +924,7 @@ fn an_enterprise_rekey_never_writes_a_password_an_agent_keeps() {
     }));
     let saved = current("private-key-password-flags", 1);
     assert!(agent_held(&saved, &tls));
-    let s = rekeyed(saved, &tls, "wpa-psk");
+    let s = rekeyed(saved, &tls, "wpa-psk", false);
     assert!(!s["802-1x"].contains_key("private-key-password"));
     assert_eq!(
         s["802-1x"]["private-key-password-flags"],
@@ -688,26 +939,58 @@ fn an_enterprise_rekey_never_writes_a_password_an_agent_keeps() {
 #[test]
 fn a_hidden_network_is_probed_for_by_name() {
     let key = psk("hunter22");
-    let s = wifi_settings("u-1", &"Attic".into(), Some(&key), "wpa-psk", true, None);
+    let s = wifi_settings(
+        "u-1",
+        &"Attic".into(),
+        Some(&key),
+        "wpa-psk",
+        true,
+        None,
+        AGENT_OWNED,
+    );
     assert_eq!(s["802-11-wireless"]["hidden"], Variant::from(true));
     assert_eq!(
         s["802-11-wireless"]["ssid"],
         Variant::from(b"Attic".to_vec())
     );
     let sae = Key::Sae(Psk::new("hunter22"));
-    let s = wifi_settings("u-1", &"Attic".into(), Some(&sae), "wpa-psk", true, None);
+    let s = wifi_settings(
+        "u-1",
+        &"Attic".into(),
+        Some(&sae),
+        "wpa-psk",
+        true,
+        None,
+        AGENT_OWNED,
+    );
     assert_eq!(
         s["802-11-wireless-security"]["key-mgmt"],
         Variant::from("sae"),
         "a WPA3 key joins as sae though the hidden network has no access point to ask"
     );
-    let open = wifi_settings("u-1", &"Attic".into(), None, "wpa-psk", true, None);
+    let open = wifi_settings(
+        "u-1",
+        &"Attic".into(),
+        None,
+        "wpa-psk",
+        true,
+        None,
+        AGENT_OWNED,
+    );
     assert_eq!(open["802-11-wireless"]["hidden"], Variant::from(true));
     assert!(
         !open.contains_key("802-11-wireless-security"),
         "no key, no security"
     );
-    let seen = wifi_settings("u-1", &"Attic".into(), None, "wpa-psk", false, None);
+    let seen = wifi_settings(
+        "u-1",
+        &"Attic".into(),
+        None,
+        "wpa-psk",
+        false,
+        None,
+        AGENT_OWNED,
+    );
     assert!(
         !seen["802-11-wireless"].contains_key("hidden"),
         "a network in the scan list is not marked hidden"
@@ -717,7 +1000,7 @@ fn a_hidden_network_is_probed_for_by_name() {
 #[test]
 fn a_new_profile_carries_the_ssids_own_bytes() {
     let latin1 = Ssid(b"Caf\xe9".to_vec());
-    let s = wifi_settings("u-1", &latin1, None, "wpa-psk", false, None);
+    let s = wifi_settings("u-1", &latin1, None, "wpa-psk", false, None, AGENT_OWNED);
     assert_eq!(
         s["802-11-wireless"].get("ssid"),
         Some(&Variant::from(b"Caf\xe9".to_vec())),
@@ -884,6 +1167,17 @@ impl FakeNm {
     }
 }
 
+/// logind's `user/self`, named alice.
+struct FakeUser;
+
+#[zbus::interface(name = "org.freedesktop.login1.User")]
+impl FakeUser {
+    #[zbus(property)]
+    fn name(&self) -> String {
+        "alice".into()
+    }
+}
+
 struct FakeSettings;
 
 #[zbus::interface(name = "org.freedesktop.NetworkManager.Settings")]
@@ -941,8 +1235,17 @@ const HOME: &str = "/org/freedesktop/NetworkManager/Settings/1";
 type Joined = Result<(String, bool), Failure>;
 
 /// Joins each `(ssid, key)` against NetworkManager with the saved profile "Home" made by
-/// `profile`: each join's result and the calls made.
+/// `profile`, logind naming the user alice: each join's result and the calls made.
 fn joins(
+    profile: fn() -> HashMap<String, Props>,
+    each: Vec<(&'static str, Option<Key>)>,
+) -> (Vec<Joined>, Calls) {
+    joins_as(true, profile, each)
+}
+
+/// [`joins`], with logind naming the user only when `named`.
+fn joins_as(
+    named: bool,
     profile: fn() -> HashMap<String, Props>,
     each: Vec<(&'static str, Option<Key>)>,
 ) -> (Vec<Joined>, Calls) {
@@ -950,14 +1253,17 @@ fn joins(
     let (a, b) = std::os::unix::net::UnixStream::pair().unwrap();
     let recorded = calls.clone();
     let results = zbus::block_on(async move {
+        let mut server = zbus::connection::Builder::unix_stream(a)
+            .server(zbus::Guid::generate())
+            .p2p()
+            .serve_at(MANAGER_PATH, FakeNm(recorded.clone()))
+            .serve_at(SETTINGS_PATH, FakeSettings)
+            .serve_at(HOME, FakeProfile(recorded, profile));
+        if named {
+            server = server.serve_at("/org/freedesktop/login1/user/self", FakeUser);
+        }
         let (server, client) = futures_util::future::join(
-            zbus::connection::Builder::unix_stream(a)
-                .server(zbus::Guid::generate())
-                .p2p()
-                .serve_at(MANAGER_PATH, FakeNm(recorded.clone()))
-                .serve_at(SETTINGS_PATH, FakeSettings)
-                .serve_at(HOME, FakeProfile(recorded, profile))
-                .build(),
+            server.build(),
             zbus::connection::Builder::unix_stream(b).p2p().build(),
         )
         .await;
@@ -970,12 +1276,31 @@ fn joins(
                 ssid: ssid.into(),
                 key,
                 hidden: false,
+                unsaved: false,
             };
             results.push(join_wifi(&client, &cmd).await);
         }
         results
     });
     (results, calls)
+}
+
+#[test]
+fn a_new_network_is_not_saved_for_a_user_logind_does_not_name() {
+    let key = Some(Key::Psk(Psk::new("new key")));
+    let (results, calls) = joins_as(false, home, vec![("Cafe", key)]);
+    assert_eq!(
+        results[0],
+        Err(Failure::Text(
+            "The network was not saved: the login service names no user for this session, and \
+             a network joined here belongs to the user who joins it."
+                .into()
+        ))
+    );
+    assert!(
+        calls.lock().unwrap().is_empty(),
+        "no AddAndActivateConnection"
+    );
 }
 
 /// polkit refuses a call that needs a password unless it may ask for one.

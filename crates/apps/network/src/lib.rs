@@ -1307,7 +1307,7 @@ impl NetApp {
                 Reply::redraw_all()
             }
             chooser::Outcome::Connect { ap, ssid, .. } => {
-                self.dial(device, ap, ssid, None, false);
+                self.dial(device, ap, ssid, None, false, false);
                 Reply::redraw()
             }
             chooser::Outcome::Hidden => {
@@ -1352,7 +1352,15 @@ impl NetApp {
                 let Some(k) = self.key.take() else {
                     return Reply::redraw_all();
                 };
-                self.dial(k.device.clone(), k.ap.clone(), k.ssid(), key, k.hidden);
+                let unsaved = key.is_some() && !k.remembered();
+                self.dial(
+                    k.device.clone(),
+                    k.ap.clone(),
+                    k.ssid(),
+                    key,
+                    k.hidden,
+                    unsaved,
+                );
                 Reply::redraw_all()
             }
             keydlg::Outcome::Enterprise => {
@@ -1405,6 +1413,7 @@ impl NetApp {
                     d.ssid.clone(),
                     Some(key),
                     d.hidden,
+                    !d.remembered(),
                 );
                 Reply::redraw_all()
             }
@@ -1458,6 +1467,7 @@ impl NetApp {
         ssid: nm::Ssid,
         key: Option<nm::Key>,
         hidden: bool,
+        unsaved: bool,
     ) {
         if let Some(c) = &mut self.chooser {
             c.connecting = Some(ssid.clone());
@@ -1471,6 +1481,7 @@ impl NetApp {
             ssid,
             key,
             hidden,
+            unsaved,
         });
     }
 
@@ -2616,6 +2627,7 @@ mod tests {
             ssid: "Lab".into(),
             key: Some(nm::Key::Psk(nm::Psk::new(key))),
             hidden: false,
+            unsaved: false,
         }
     }
 

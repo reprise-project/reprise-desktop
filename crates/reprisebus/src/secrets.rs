@@ -107,6 +107,33 @@ pub fn available() -> bool {
     })
 }
 
+/// Whether the service on `conn` has a default collection that is unlocked, so a store into it
+/// needs no prompt. False without a service, without a default collection, while it is locked,
+/// or when a call fails or takes longer than [`CALL`].
+pub async fn default_unlocked(conn: &Connection) -> bool {
+    let alias = async {
+        let call = conn.call_method(Some(NAME), PATH, Some(SERVICE), "ReadAlias", &("default",));
+        let path: OwnedObjectPath = crate::within(CALL, call).await?.body().deserialize()?;
+        if path.as_str() == "/" {
+            return Ok(false);
+        }
+        let get = (COLLECTION, "Locked");
+        let call = conn.call_method(
+            Some(NAME),
+            path.as_str(),
+            Some("org.freedesktop.DBus.Properties"),
+            "Get",
+            &get,
+        );
+        let locked: OwnedVariant = crate::within(CALL, call).await?.body().deserialize()?;
+        Ok::<_, zbus::Error>(bool::try_from(locked).is_ok_and(|l| !l))
+    };
+    alias
+        .await
+        .inspect_err(|e| log::info!("no unlocked keyring ({e})"))
+        .unwrap_or(false)
+}
+
 /// The service refused a call on a locked collection instead of offering its prompt.
 fn is_locked(e: &zbus::Error) -> bool {
     matches!(e, zbus::Error::MethodError(name, ..)
@@ -498,6 +525,56 @@ mod tests {
             session: OwnedObjectPath::try_from("/").unwrap(),
         };
         (service, secrets, seen)
+    }
+
+    /// A service whose default alias is `alias`, its one collection there `locked`.
+    struct Aliases(&'static str);
+
+    #[zbus::interface(name = "org.freedesktop.Secret.Service")]
+    impl Aliases {
+        fn read_alias(&self, _name: &str) -> OwnedObjectPath {
+            OwnedObjectPath::try_from(self.0).unwrap()
+        }
+    }
+
+    struct Collection(bool);
+
+    #[zbus::interface(name = "org.freedesktop.Secret.Collection")]
+    impl Collection {
+        #[zbus(property)]
+        fn locked(&self) -> bool {
+            self.0
+        }
+    }
+
+    #[test]
+    fn only_an_unlocked_default_collection_takes_a_store_without_a_prompt() {
+        const LOGIN: &str = "/org/freedesktop/secrets/collection/login";
+        for (alias, locked, want) in [
+            (LOGIN, false, true),
+            (LOGIN, true, false),
+            ("/", false, false),
+        ] {
+            let Some(bus) = crate::testbus::bus_with_no_services() else {
+                return;
+            };
+            let connect = |a: &str| crate::wait(crate::testbus::connect(a));
+            let service = connect(&bus.1);
+            crate::wait(crate::testbus::serve(&service, PATH, Aliases(alias)));
+            crate::wait(crate::testbus::serve(&service, LOGIN, Collection(locked)));
+            crate::wait(service.request_name(NAME)).unwrap();
+            let me = connect(&bus.1);
+            assert_eq!(
+                crate::wait(default_unlocked(&me)),
+                want,
+                "{alias} locked {locked}"
+            );
+        }
+        let Some(bus) = crate::testbus::bus_with_no_services() else {
+            return;
+        };
+        let me = crate::wait(crate::testbus::connect(&bus.1));
+        assert!(!crate::wait(default_unlocked(&me)), "no service");
     }
 
     fn prompt_path() -> OwnedObjectPath {
