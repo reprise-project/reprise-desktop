@@ -28,9 +28,6 @@ pub struct DialogLayout {
     /// The combo box's drop button inside the field's right end, when the
     /// field has a history.
     pub drop: Option<Rect>,
-    /// The drop list under the field (drawn only while open): `LIST_ROWS`
-    /// rows of the look's `combo_row` inside a 1 px border.
-    pub list: Option<Rect>,
     pub buttons: Vec<Rect>,
     /// A control dialog's client area.
     pub page: Option<Rect>,
@@ -191,7 +188,6 @@ impl DialogLayout {
             &mut self.field_label,
             &mut self.field,
             &mut self.drop,
-            &mut self.list,
             &mut self.page,
         ];
         rects.into_iter().flatten().for_each(mv);
@@ -256,7 +252,6 @@ impl DialogLayout {
         if let (Some(fl), Some(box_r)) = (&d.field, body.field) {
             let cl = combo::layout(&fl.combo, box_r, &theme.look.controls_at_100().grown(u));
             body.drop = Some(cl.drop);
-            body.list = Some(cl.list);
         }
         body
     }
@@ -346,8 +341,14 @@ impl DialogLayout {
         Some((f, lay))
     }
 
+    /// Run's drop list, where it shows while open: under the field, or where
+    /// `Combo::drop_within` placed it.
+    pub fn list(&self, d: &Dialog) -> Option<Rect> {
+        let f = d.field.as_ref()?;
+        Some(combo::layout(&f.combo, self.field?, &self.controls).list)
+    }
+
     pub fn scrollbar(&self, d: &Dialog) -> Option<Rect> {
-        self.list?;
         let f = d.field.as_ref()?;
         combo::layout(&f.combo, self.field?, &self.controls).scrollbar
     }
@@ -363,6 +364,19 @@ impl DialogLayout {
         text: &TextRenderer,
         px: u32,
     ) -> Option<DialogHit> {
+        // The open list lies over the rest, the caption too when it opens upwards.
+        if let (Some(f), Some(fr)) = (d.field.as_ref(), self.field)
+            && f.combo.open.is_some()
+        {
+            let lay = combo::layout(&f.combo, fr, &self.controls);
+            if lay.list.contains(x, y) {
+                return combo::hit(&f.combo, &lay, x, y).map(|h| match h {
+                    combo::Hit::Row(i) => DialogHit::Row(i),
+                    combo::Hit::Field | combo::Hit::Drop => DialogHit::Drop,
+                    h => h.bar().map_or(DialogHit::Drop, DialogHit::ListBar),
+                });
+            }
+        }
         if self.close.is_some_and(|r| r.contains(x, y)) {
             return Some(DialogHit::Close);
         }
@@ -385,18 +399,6 @@ impl DialogLayout {
             && lay.list.contains(x, y)
         {
             return pathcomplete::hit(&f.complete, &lay, x, y).map(DialogHit::Completion);
-        }
-        if let (Some(f), Some(fr)) = (d.field.as_ref(), self.field)
-            && f.combo.open.is_some()
-        {
-            let lay = combo::layout(&f.combo, fr, &self.controls);
-            if lay.list.contains(x, y) {
-                return combo::hit(&f.combo, &lay, x, y).map(|h| match h {
-                    combo::Hit::Row(i) => DialogHit::Row(i),
-                    combo::Hit::Field | combo::Hit::Drop => DialogHit::Drop,
-                    h => h.bar().map_or(DialogHit::Drop, DialogHit::ListBar),
-                });
-            }
         }
         if self.drop.is_some_and(|r| r.contains(x, y)) {
             return Some(DialogHit::Drop);

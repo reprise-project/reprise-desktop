@@ -96,6 +96,14 @@ fn history() -> Vec<String> {
         .collect()
 }
 
+/// Run over `history()` with its list cut to three rows, as `Combo::drop_within` leaves it
+/// with little room, so its five commands scroll.
+fn run_squeezed() -> Dialog {
+    let mut d = Dialog::run(&history());
+    d.field.as_mut().unwrap().combo.rows = 3;
+    d
+}
+
 fn blue() -> Theme {
     reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Blue)
 }

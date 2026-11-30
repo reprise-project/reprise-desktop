@@ -1120,3 +1120,50 @@ fn an_editable_combo_leaves_its_editing_keys_to_the_field() {
         "Enter closes the list on the text the highlight filled in"
     );
 }
+
+#[test]
+fn a_list_dropped_within_room_goes_under_its_field_else_over_it_else_where_more_rows_fit() {
+    let cm = ControlMetrics::CLASSIC;
+    let names: Vec<String> = (0..20).map(|i| format!("item {i}")).collect();
+    let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut c = Combo::new(&refs, 12, 8);
+    let row = c.row_h(&cm);
+    let full = 8 * row + 2;
+    let at = |c: &Combo, field: Rect| {
+        let l = layout(c, field, &cm).list;
+        (l.y, l.height)
+    };
+    let room = Rect::new(0, 0, 400, 600);
+    let field = Rect::new(10, 100, 200, COMBO_H);
+    assert!(c.toggle());
+    c.drop_within(field, &cm, room, 8);
+    assert_eq!(
+        at(&c, field),
+        (field.bottom(), full),
+        "eight rows under the field"
+    );
+    assert_eq!(c.top, 12 - 7, "the picked row shows at the bottom");
+    let low = Rect::new(10, 560, 200, COMBO_H);
+    c.drop_within(low, &cm, room, 8);
+    assert_eq!(
+        at(&c, low),
+        (low.y - full, full),
+        "eight rows over a field near the bottom"
+    );
+    let mid = Rect::new(10, 4 * row + 2, 200, COMBO_H);
+    let tight = Rect::new(0, 0, 400, mid.bottom() + 5 * row + 2);
+    c.drop_within(mid, &cm, tight, 8);
+    assert_eq!(
+        at(&c, mid),
+        (mid.bottom(), 5 * row + 2),
+        "the five rows that fit under it, more than the four over it"
+    );
+    let mut few = Combo::new(&["a", "b"], 0, 8);
+    assert!(few.toggle());
+    few.drop_within(field, &cm, room, 8);
+    assert_eq!(
+        at(&few, field),
+        (field.bottom(), 2 * row + 2),
+        "as many rows as it has"
+    );
+}

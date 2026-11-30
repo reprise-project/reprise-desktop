@@ -85,8 +85,30 @@ impl State {
         }
     }
 
-    /// Draw dialog `index` again: raster, caret on the blink's shown half while typing reaches it, glass.
+    /// Places dialog `index`'s just opened drop list in its output's work area
+    /// ([`reprisekit::controls::combo::Combo::drop_within`]).
+    fn place_dialog_list(&mut self, index: usize) {
+        let Some(out) = self.dialogs.views.get(index).map(|v| v.output.clone()) else {
+            return;
+        };
+        let area = self.usable_area(Some(&out));
+        let v = &mut self.dialogs.views[index];
+        let Some(fr) = v.layout.field else {
+            return;
+        };
+        let Some(f) = (v.dialog.field.as_mut())
+            .filter(|f| f.combo.open.is_some() && f.combo.list_at.is_none())
+        else {
+            return;
+        };
+        let room = Rect::new(area.x - v.x, area.y - v.y, area.width, area.height);
+        (f.combo).drop_within(fr, &v.layout.controls, room, dialog::LIST_ROWS);
+    }
+
+    /// Draw dialog `index` again: raster, caret on the blink's shown half while typing reaches it,
+    /// glass, and its drop list as it opens.
     pub fn redraw_dialog(&mut self, index: usize) {
+        self.place_dialog_list(index);
         let top = index + 1 == self.dialogs.views.len();
         let active = top && self.dialog_has_keyboard();
         let keyed = top && self.dialog_takes_typing();
@@ -188,6 +210,13 @@ impl State {
             }
         }
         upload_scaled(scene, v.buffer, &canvas, scale);
+        match dialog::draw_drop(&theme, text.for_output(scale), &v.layout, &v.dialog) {
+            Some((c, at)) => {
+                upload_scaled(scene, v.list, &c, scale);
+                scene.set_position(v.list, at.x, at.y);
+            }
+            None => scene.buffer_clear(v.list),
+        }
         let pane = glass_pane(&base, wanted, &v.layout);
         v.backdrop.set_surface(match active {
             true => reprisekit::glass::tint::Surface::Active,

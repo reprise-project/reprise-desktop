@@ -71,6 +71,8 @@ pub struct DialogView {
     glass_tree: TreeId,
     backdrop: Backdrop,
     buffer: BufferId,
+    /// Run's open drop list, over `buffer` and free to reach past the dialog's edges.
+    list: BufferId,
     pub x: i32,
     pub y: i32,
     pub output: Output,

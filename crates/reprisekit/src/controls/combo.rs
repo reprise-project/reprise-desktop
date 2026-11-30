@@ -277,6 +277,24 @@ impl Combo {
         true
     }
 
+    /// Places the just opened list for a host that shows it past its owner's edges, as a popup
+    /// list goes: under `field`, or over it when its rows don't fit below inside `room`; with
+    /// room for neither, on the roomier side with the rows that fit there, `most` rows at most.
+    pub fn drop_within(&mut self, field: Rect, cm: &ControlMetrics, room: Rect, most: usize) {
+        let Some(at) = self.open else {
+            return;
+        };
+        let row_h = self.row_h(cm).max(1);
+        let want = most.min(self.items.len()).max(1);
+        let fit = |space: i32| (usize::try_from((space - 2) / row_h).unwrap_or(0)).min(want);
+        let (below, above) = (fit(room.bottom() - field.bottom()), fit(field.y - room.y));
+        let up = below < want && above > below;
+        self.rows = if up { above } else { below }.max(1);
+        let h = self.visible() as i32 * row_h + 2;
+        self.list_at = Some((field.x, if up { field.y - h } else { field.bottom() }));
+        self.top = at.saturating_sub(self.visible() - 1).min(at);
+    }
+
     pub fn pick(&mut self, i: usize) -> bool {
         if self.items.get(i).is_some_and(|it| it.greyed) {
             return false;

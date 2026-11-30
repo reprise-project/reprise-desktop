@@ -420,8 +420,9 @@ fn run_grows_with_the_text_size() {
             "{pct}%: the field holds a line"
         );
         assert!(l.lines.last().unwrap().0.bottom() <= field.y);
-        let list = l.list.unwrap();
-        assert_eq!(list.height, LIST_ROWS as i32 * u.len(13) + 2, "{pct}%");
+        let list = l.list(&d).unwrap();
+        let rows = history().len() as i32;
+        assert_eq!(list.height, rows * u.len(13) + 2, "{pct}%");
         for b in &l.buttons {
             assert!(b.y >= field.bottom(), "{pct}%");
             assert!(

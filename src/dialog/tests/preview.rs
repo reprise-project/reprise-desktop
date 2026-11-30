@@ -78,7 +78,7 @@ fn dialogs_preview(theme: &Theme, file: &str) {
                 .icon
                 .as_deref()
                 .and_then(|n| icons.get(n, theme.icon_size()));
-            draw(
+            let c = draw(
                 &theme,
                 &text,
                 &l,
@@ -91,7 +91,11 @@ fn dialogs_preview(theme: &Theme, file: &str) {
                 true,
                 true,
                 None,
-            )
+            );
+            match draw_drop(&theme, &text, &l, d) {
+                Some((list, at)) => with_drop(&c, &list, at),
+                None => c,
+            }
         })
         .collect();
     let gap = 8;
@@ -105,4 +109,13 @@ fn dialogs_preview(theme: &Theme, file: &str) {
         y += c.height as i32 + gap;
     }
     reprisekit::raster::write_preview(&out, file);
+}
+
+/// `dialog` with its drop list `list` over it at `at`, on a canvas grown to hold both.
+fn with_drop(dialog: &Canvas, list: &Canvas, at: Rect) -> Canvas {
+    let all = Rect::new(0, 0, dialog.width as i32, dialog.height as i32).union(&at);
+    let mut c = Canvas::new(all.width as u32, all.height as u32);
+    c.blit_canvas(-all.x, -all.y, dialog);
+    c.blit_over(at.x - all.x, at.y - all.y, list);
+    c
 }

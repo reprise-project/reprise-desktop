@@ -26,7 +26,7 @@ mod layout;
 mod tests;
 mod welcome;
 
-pub use self::draw::{access, draw, draw_field};
+pub use self::draw::{access, draw, draw_drop, draw_field};
 pub use self::form::{FormDialog, Kind, Measured};
 pub(crate) use self::input::tray_part;
 pub(crate) use self::layout::FORM_CLIENT;
@@ -127,7 +127,8 @@ pub struct Field {
 
 pub const HISTORY_MAX: usize = 26;
 
-pub const LIST_ROWS: usize = 3;
+/// The most rows Run's drop list shows.
+pub const LIST_ROWS: usize = 8;
 
 impl Field {
     pub fn edit(&self) -> Option<&TextEdit> {

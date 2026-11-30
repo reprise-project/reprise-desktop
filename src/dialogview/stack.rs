@@ -143,6 +143,8 @@ impl State {
         let backdrop = Backdrop::new(&self.glass);
         let buffer = self.scene.buffer_create(tree);
         crate::glass::leave_out(&mut self.scene, buffer);
+        let list = self.scene.buffer_create(tree);
+        crate::glass::leave_out(&mut self.scene, list);
         self.scene.set_position(tree, x, y);
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         let view = DialogView {
@@ -158,6 +160,7 @@ impl State {
             glass_tree,
             backdrop,
             buffer,
+            list,
             x,
             y,
             output: out,

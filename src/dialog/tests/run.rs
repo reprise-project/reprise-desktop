@@ -221,7 +221,7 @@ fn run_dialog_edits_and_runs_the_field() {
 
 #[test]
 fn the_wheel_scrolls_run_s_open_list_wherever_the_pointer_is() {
-    let mut d = Dialog::run(&history());
+    let mut d = run_squeezed();
     assert_eq!(d.wheel(None, 3), Outcome::Nothing, "the list is closed");
     d.click(Some(DialogHit::Drop));
     let top = |d: &Dialog| d.field.as_ref().unwrap().combo.top;
@@ -597,10 +597,10 @@ fn the_run_lists_bottom_frame_row_hits_no_row() {
     let theme = Theme::default();
     let text = TextRenderer::load(&FontConfig::default());
     let px = theme.fonts.size_px;
-    let mut d = Dialog::run(&history());
+    let mut d = run_squeezed();
     d.key(Key::Drop);
     let l = DialogLayout::compute(&theme, &text, &d);
-    let list = l.list.unwrap();
+    let list = l.list(&d).unwrap();
     assert_eq!(
         l.hit(&d, list.x + 5, list.bottom() - 2, &text, px),
         Some(DialogHit::Row(2))
@@ -635,7 +635,7 @@ fn run_opens_on_the_last_command_selected_and_typing_replaces_it() {
 
 #[test]
 fn up_and_down_walk_the_history_and_f4_opens_the_list() {
-    let mut d = Dialog::run(&history());
+    let mut d = run_squeezed();
     let value = |d: &Dialog| d.field.as_ref().unwrap().combo.text().to_string();
     assert_eq!(d.key(Key::Up), Outcome::Nothing, "newest already");
     d.key(Key::Down);
@@ -685,7 +685,7 @@ fn a_press_on_the_drop_lists_thumb_keeps_the_list_open() {
     let theme = Theme::default();
     let text = TextRenderer::load(&FontConfig::default());
     let px = theme.fonts.size_px;
-    let mut d = Dialog::run(&history());
+    let mut d = run_squeezed();
     let l = DialogLayout::compute(&theme, &text, &d);
     d.click(Some(DialogHit::Drop));
     let sb = l.scrollbar(&d).unwrap();
@@ -742,15 +742,14 @@ fn text_dropped_on_runs_field_lands_at_the_drop_caret_and_takes_the_keyboard() {
 fn combo_layout_and_clicks() {
     let theme = Theme::default();
     let text = TextRenderer::load(&FontConfig::default());
-    let mut d = Dialog::run(&history());
+    let mut d = run_squeezed();
     let l = DialogLayout::compute(&theme, &text, &d);
     let field = l.field.unwrap();
     assert_eq!(field.height, 21);
     let drop = l.drop.unwrap();
     assert_eq!(drop, Rect::new(field.right() - 18, field.y + 2, 16, 17));
-    let list = l.list.unwrap();
+    let list = l.list(&d).unwrap();
     assert_eq!(list, Rect::new(field.x, field.bottom(), field.width, 41));
-    assert!(list.bottom() <= l.size.1, "the list fits on the dialog");
     assert_eq!(
         l.hit(&d, drop.x + 8, drop.y + 8, &text, theme.fonts.size_px),
         Some(DialogHit::Drop)
@@ -849,7 +848,7 @@ fn combo_draws_help_button_selection_and_list() {
     let theme = Theme::default();
     let text = tahoma();
     let cs = &theme.colors;
-    let mut d = Dialog::run(&history());
+    let mut d = run_squeezed();
     let l = DialogLayout::compute(&theme, &text, &d);
     let c = draw(
         &theme,
@@ -877,8 +876,12 @@ fn combo_draws_help_button_selection_and_list() {
     let dr = l.drop.unwrap();
     assert_eq!(c.get(dr.x + 8, dr.y + 7), cs.button_text.argb());
     assert_eq!(c.get(dr.x + 4, dr.y + 7), cs.button_face.argb());
-    let list = l.list.unwrap();
+    let list = l.list(&d).unwrap();
     assert_eq!(c.get(list.x, list.y + 5), cs.button_face.argb());
+    assert!(
+        draw_drop(&theme, &text, &l, &d).is_none(),
+        "no list while closed"
+    );
     d.click(Some(DialogHit::Drop));
     let c = draw(
         &theme,
@@ -894,15 +897,23 @@ fn combo_draws_help_button_selection_and_list() {
         true,
         None,
     );
-    assert_eq!(c.get(list.x, list.y + 5), cs.button_text.argb());
-    assert_eq!(c.get(list.x + 30, list.y + 6), cs.hilight.argb());
-    assert_eq!(c.get(list.x + 2, list.y + 1 + 13 + 6), cs.window.argb());
+    assert_eq!(
+        c.get(list.x, list.y + 5),
+        cs.button_face.argb(),
+        "the open list is on a canvas of its own"
+    );
+    let (c, at) = draw_drop(&theme, &text, &l, &d).unwrap();
+    assert_eq!(at, list, "the list and no shadow");
+    let get = |x: i32, y: i32| c.get(x - at.x, y - at.y);
+    assert_eq!(get(list.x, list.y + 5), cs.button_text.argb());
+    assert_eq!(get(list.x + 30, list.y + 6), cs.hilight.argb());
+    assert_eq!(get(list.x + 2, list.y + 1 + 13 + 6), cs.window.argb());
     let sb = l.scrollbar(&d).unwrap();
-    assert_eq!(c.get(sb.x, sb.y), cs.button_face.argb());
-    assert_eq!(c.get(sb.x + 1, sb.y + 1), cs.button_hilight.argb());
-    assert_eq!(c.get(sb.x + 1, sb.y + 17), cs.button_hilight.argb());
-    assert_eq!(c.get(sb.x + 8, sb.y + 20), cs.button_face.argb());
-    assert_eq!(c.get(sb.x + 8, sb.y + 16 + 7 + 7), cs.button_text.argb());
+    assert_eq!(get(sb.x, sb.y), cs.button_face.argb());
+    assert_eq!(get(sb.x + 1, sb.y + 1), cs.button_hilight.argb());
+    assert_eq!(get(sb.x + 1, sb.y + 17), cs.button_hilight.argb());
+    assert_eq!(get(sb.x + 8, sb.y + 20), cs.button_face.argb());
+    assert_eq!(get(sb.x + 8, sb.y + 16 + 7 + 7), cs.button_text.argb());
 }
 
 #[test]
