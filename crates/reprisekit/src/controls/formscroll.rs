@@ -1,6 +1,7 @@
 //! A fixed form in a client smaller than it: its layout gives up what it can for the client, and
 //! past that its `keep` items (the buttons) keep to the client's bottom-right corner while the
-//! rest scrolls in a [`ScrollView`] over the client above the buttons' row. Its notes rewrap to
+//! rest scrolls in a [`ScrollView`] over the client above the buttons' row, or under a header
+//! the host draws ([`FormScroll::inset`]). Its notes rewrap to
 //! the width they get and grow, the view scrolling through what they push down. Its `head` items
 //! (a prompt saying who asks) show whenever it is fitted, and the focused control's part shows
 //! under them as far as the view holds both. The form is drawn at its origin (0, 0).
@@ -26,6 +27,10 @@ pub struct FormScroll {
     keep: &'static [&'static str],
     head: &'static [&'static str],
     lay: Lay,
+    /// Where the view starts down the client, and how far above the kept items' row it ends,
+    /// at 100%.
+    top: i32,
+    gap: i32,
     /// How far the kept items moved from where `lay` put them, at 100%.
     pinned: (i32, i32),
     /// The client in px at the form's text size.
@@ -39,6 +44,8 @@ impl FormScroll {
             keep,
             head: &[],
             lay,
+            top: 0,
+            gap: BAND_GAP,
             pinned: (0, 0),
             client: (0, 0),
             scroll: ScrollView::default(),
@@ -49,6 +56,14 @@ impl FormScroll {
     /// their top above the view's.
     pub fn head(mut self, head: &'static [&'static str]) -> FormScroll {
         self.head = head;
+        self
+    }
+
+    /// The view starts `top` down the client, under a header the host draws, and ends `gap`
+    /// above the kept items' row, at 100%, rather than at the client's top and a band's gap
+    /// above the row.
+    pub fn inset(mut self, top: i32, gap: i32) -> FormScroll {
+        (self.top, self.gap) = (top, gap);
         self
     }
 
@@ -143,9 +158,14 @@ impl FormScroll {
         form.lay_out_notes(text, 1, px);
     }
 
-    /// Whether the form scrolls in the client it was last fitted to.
+    /// Whether the form scrolls in the client it was last fitted to; never before the first fit.
     pub fn scrolls(&self, form: &Form) -> bool {
-        self.frame(form).bars() != (false, false)
+        self.client != (0, 0) && self.frame(form).bars() != (false, false)
+    }
+
+    /// The client in px the form was last fitted to, (0, 0) before the first fit.
+    pub fn client(&self) -> (i32, i32) {
+        self.client
     }
 
     /// How far the form is scrolled across and up, at 100%.
@@ -153,13 +173,14 @@ impl FormScroll {
         self.scroll.offset()
     }
 
-    /// The view's frame at 100%: the client above the buttons' row, over the form's controls
-    /// but the kept ones as far as they reach, notes grown.
+    /// The view's frame at 100%: the client between its inset and the buttons' row, over the
+    /// form's controls but the kept ones as far as they reach, notes grown.
     fn frame(&self, form: &Form) -> Frame {
         let u = form.units();
         let room = (u.within(self.client.0), u.within(self.client.1));
         let kept = (form.items.iter()).filter(|it| self.keep.contains(&it.id));
-        let bottom = (kept.map(|it| it.rect.y).min()).map_or(room.1, |y| (y - BAND_GAP).max(0));
+        let bottom = (kept.map(|it| it.rect.y).min()).map_or(room.1, |y| y - self.gap);
+        let bottom = bottom.max(self.top);
         let (left, top) = self.scroll.offset();
         let reach = (form.items.iter())
             .filter(|it| !self.keep.contains(&it.id))
@@ -168,7 +189,7 @@ impl FormScroll {
                 (right.max(r.right() + left), low.max(r.bottom() + top))
             });
         Frame {
-            inside: Rect::new(0, 0, room.0, bottom),
+            inside: Rect::new(0, self.top, room.0, bottom - self.top),
             reach,
             bar: u.design(form.controls().scroll),
             edge: 0,
@@ -179,7 +200,8 @@ impl FormScroll {
     fn layout(&self, form: &Form) -> scrollview::Layout {
         let f = self.frame(form);
         let u = form.units();
-        let inside = Rect::new(0, 0, self.client.0, u.len(f.inside.height));
+        let (top, bottom) = (u.len(f.inside.y), u.len(f.inside.bottom()));
+        let inside = Rect::new(0, top, self.client.0, bottom - top);
         scrollview::layout(&f, inside, form.controls().scroll)
     }
 
@@ -199,7 +221,9 @@ impl FormScroll {
     }
 
     pub fn draw(&self, c: &mut Canvas, p: &Paint, form: &Form) {
-        (self.scroll).draw(c, p, &self.frame(form), &self.layout(form));
+        if self.scrolls(form) {
+            (self.scroll).draw(c, p, &self.frame(form), &self.layout(form));
+        }
     }
 
     /// The form's `access` part under `parent`, its scrolled controls in the view's scroll view
@@ -212,11 +236,24 @@ impl FormScroll {
         text: &TextRenderer,
         px: u32,
     ) -> Option<NodeId> {
+        self.access_view(form, tree, parent, text, px).0
+    }
+
+    /// [`FormScroll::access`], also returning the scroll view node while the form scrolls: a
+    /// host hangs content it draws in the view under it.
+    pub fn access_view(
+        &self,
+        form: &Form,
+        tree: &mut Tree,
+        parent: NodeId,
+        text: &TextRenderer,
+        px: u32,
+    ) -> (Option<NodeId>, Option<NodeId>) {
         let view = self.scrolls(form).then(|| {
             let (f, lay) = (self.frame(form), self.layout(form));
             self.scroll.access(&f, &lay, tree, parent, "form")
         });
-        form.access_in(tree, parent, view, text, px)
+        (form.access_in(tree, parent, view, text, px), view)
     }
 
     /// A left press at (`x`, `y`) px: on a bar an arrow scrolls a line, the track a view and
