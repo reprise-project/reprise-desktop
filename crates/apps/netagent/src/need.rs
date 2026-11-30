@@ -8,7 +8,10 @@
 //!
 //! 802.1X stops at the first EAP method in `eap` whose secret is wanted, and asks nothing when
 //! that secret is NOT_REQUIRED: a password (or `password-raw`) for the password methods and FAST,
-//! the private key's password for TLS, and PEAP and TTLS through their phase 2 method.
+//! the private key's password for TLS, and PEAP and TTLS through their phase 2 method. A TLS
+//! method whose key or certificate is a PKCS#11 URI asks a smart card's PIN for each such object
+//! that has no password, in one box with the method's other secrets ([`Asked::Tls`]): one PIN row
+//! per card, which answers each of its objects.
 //! NetworkManager's need-secrets leaves a TLS key password out under REQUEST_NEW alone (the agent
 //! still takes REQUEST_NEW as its refusal, see agent.rs), and NOT_REQUIRED passes on to the next
 //! method. With nothing wanted, an interactive request asks a listed key password before the
@@ -71,6 +74,14 @@ impl WepKind {
     }
 }
 
+/// A TLS method's object a PKCS#11 URI may name, whose password is the card's PIN.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CardObject {
+    Key,
+    ClientCert,
+    CaCert,
+}
+
 /// A secret the box asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Secret {
@@ -88,6 +99,8 @@ pub enum Secret {
     KeyPassword,
     /// The password of a phase 2 TLS private key.
     Phase2KeyPassword,
+    /// A smart card's PIN for a PKCS#11 object of a TLS method; `phase2` for phase 2 TLS.
+    CardPin { object: CardObject, phase2: bool },
     /// A PPPoE password.
     DslPassword,
     /// A GSM or CDMA password.
@@ -110,6 +123,7 @@ impl Secret {
             | Secret::Password
             | Secret::KeyPassword
             | Secret::Phase2KeyPassword
+            | Secret::CardPin { .. }
             | Secret::DslPassword
             | Secret::MobilePassword => !key.is_empty(),
         }
@@ -126,6 +140,14 @@ impl Secret {
             Secret::Password | Secret::DslPassword | Secret::MobilePassword => "password",
             Secret::KeyPassword => "private-key-password",
             Secret::Phase2KeyPassword => "phase2-private-key-password",
+            Secret::CardPin { object, phase2 } => match (object, phase2) {
+                (CardObject::Key, false) => "private-key-password",
+                (CardObject::Key, true) => "phase2-private-key-password",
+                (CardObject::ClientCert, false) => "client-cert-password",
+                (CardObject::ClientCert, true) => "phase2-client-cert-password",
+                (CardObject::CaCert, false) => "ca-cert-password",
+                (CardObject::CaCert, true) => "phase2-ca-cert-password",
+            },
             Secret::SimPin => "pin",
         }
     }
@@ -139,14 +161,30 @@ impl Secret {
             Secret::Password | Secret::DslPassword | Secret::MobilePassword => "password-flags",
             Secret::KeyPassword => "private-key-password-flags",
             Secret::Phase2KeyPassword => "phase2-private-key-password-flags",
+            Secret::CardPin { object, phase2 } => match (object, phase2) {
+                (CardObject::Key, false) => "private-key-password-flags",
+                (CardObject::Key, true) => "phase2-private-key-password-flags",
+                (CardObject::ClientCert, false) => "client-cert-password-flags",
+                (CardObject::ClientCert, true) => "phase2-client-cert-password-flags",
+                (CardObject::CaCert, false) => "ca-cert-password-flags",
+                (CardObject::CaCert, true) => "phase2-ca-cert-password-flags",
+            },
             Secret::SimPin => "pin-flags",
         }
     }
 
-    /// Whether the secret is a private key's password, which NetworkManager's need-secrets
-    /// doesn't want under REQUEST_NEW alone and passes by when NOT_REQUIRED.
+    /// Whether the secret is a private key's password or a smart card's PIN, which
+    /// NetworkManager's need-secrets doesn't want under REQUEST_NEW alone and passes by when
+    /// NOT_REQUIRED.
     pub fn opens_key(self) -> bool {
-        matches!(self, Secret::KeyPassword | Secret::Phase2KeyPassword)
+        matches!(
+            self,
+            Secret::KeyPassword | Secret::Phase2KeyPassword | Secret::CardPin { .. }
+        )
+    }
+
+    pub fn is_card(self) -> bool {
+        matches!(self, Secret::CardPin { .. })
     }
 
     /// Whether `setting` of `s` holds a value NetworkManager takes for the secret.
@@ -188,39 +226,61 @@ fn method(s: &Settings) -> Option<Secret> {
     })
 }
 
-/// The 802.1X secret EAP `method` uses; `inner` for a phase 2 method.
-fn eap_method(s: &Settings, method: &str, inner: bool) -> Option<Secret> {
-    Some(match method {
+/// Whether 802.1X `key` of `s` names a PKCS#11 object (NetworkManager's `pkcs11:` scheme).
+fn on_card(s: &Settings, key: &str) -> bool {
+    s.bytes(DOT1X, key).starts_with(b"pkcs11:")
+}
+
+/// The secrets of a TLS method, `phase2` for phase 2 TLS: its private key's password, a smart
+/// card's PIN when the key is a PKCS#11 object, and the PIN of each certificate that is one.
+fn tls(s: &Settings, phase2: bool) -> Vec<Secret> {
+    let prefix = if phase2 { "phase2-" } else { "" };
+    let key = match (on_card(s, &format!("{prefix}private-key")), phase2) {
+        (false, false) => Secret::KeyPassword,
+        (false, true) => Secret::Phase2KeyPassword,
+        (true, _) => Secret::CardPin {
+            object: CardObject::Key,
+            phase2,
+        },
+    };
+    let certs = [
+        ("client-cert", CardObject::ClientCert),
+        ("ca-cert", CardObject::CaCert),
+    ];
+    let certs = (certs.into_iter())
+        .filter(|(cert, _)| on_card(s, &format!("{prefix}{cert}")))
+        .map(|(_, object)| Secret::CardPin { object, phase2 });
+    std::iter::once(key).chain(certs).collect()
+}
+
+/// The 802.1X secrets EAP `method` uses; `inner` for a phase 2 method.
+fn eap_method(s: &Settings, method: &str, inner: bool) -> Vec<Secret> {
+    match method {
         "leap" | "pwd" | "md5" | "pap" | "chap" | "mschap" | "mschapv2" | "gtc" | "fast" => {
-            Secret::Password
+            vec![Secret::Password]
         }
-        "tls" if inner => Secret::Phase2KeyPassword,
-        "tls" => Secret::KeyPassword,
+        "tls" => tls(s, inner),
         "peap" | "ttls" if !inner => {
             let phase2 = match s.text(DOT1X, "phase2-auth") {
                 "" => s.text(DOT1X, "phase2-autheap"),
                 auth => auth,
             };
-            return eap_method(s, phase2, true);
+            eap_method(s, phase2, true)
         }
-        _ => return None,
-    })
+        _ => Vec::new(),
+    }
 }
 
-/// The secret of `setting` a hint names.
-fn hinted(setting: &str, hint: &str) -> Option<Secret> {
-    let named: &[Secret] = match setting {
-        DOT1X => &[
-            Secret::Password,
-            Secret::KeyPassword,
-            Secret::Phase2KeyPassword,
-        ],
-        PPPOE => &[Secret::DslPassword],
-        GSM => &[Secret::MobilePassword, Secret::SimPin],
-        CDMA => &[Secret::MobilePassword],
-        _ => &[],
+/// The secret of `setting` of `s` a hint names.
+fn hinted(s: &Settings, setting: &str, hint: &str) -> Option<Secret> {
+    let named: Vec<Secret> = match setting {
+        DOT1X => [vec![Secret::Password], tls(s, false), tls(s, true)].concat(),
+        PPPOE => vec![Secret::DslPassword],
+        GSM => vec![Secret::MobilePassword, Secret::SimPin],
+        CDMA => vec![Secret::MobilePassword],
+        _ => Vec::new(),
     };
-    named.iter().copied().find(|secret| secret.key() == hint)
+    named.into_iter().find(|secret| secret.key() == hint)
 }
 
 /// The password a PPPoE, GSM or CDMA `setting` of `s` dials with: GSM and CDMA have one only
@@ -233,38 +293,53 @@ fn dial_password(s: &Settings, setting: &str) -> Option<Secret> {
     }
 }
 
-/// The secret a `GetSecrets` for `setting` of `s` with `flags` and `hints` wants; None when it
-/// wants none or is for a method this agent doesn't ask for.
-pub fn wanted(s: &Settings, setting: &str, flags: u32, hints: &[String]) -> Option<Secret> {
+/// The secrets a `GetSecrets` for `setting` of `s` with `flags` and `hints` wants, those of one
+/// method; empty when it wants none or is for a method this agent doesn't ask for.
+fn wants(s: &Settings, setting: &str, flags: u32, hints: &[String]) -> Vec<Secret> {
     let by_hint = setting != WIRELESS_SECURITY && !hints.is_empty();
-    let methods: Vec<Secret> = match setting {
-        WIRELESS_SECURITY => method(s).into_iter().collect(),
-        DOT1X | PPPOE | GSM | CDMA if by_hint => {
-            hints.iter().filter_map(|h| hinted(setting, h)).collect()
-        }
+    let not_required = |m: &Secret| s.uint(setting, m.flags_key()) & rules::NOT_REQUIRED != 0;
+    if by_hint && matches!(setting, DOT1X | PPPOE | GSM | CDMA) {
+        let named = hints.iter().filter_map(|h| hinted(s, setting, h));
+        return named.filter(|m| !not_required(m)).collect();
+    }
+    let methods: Vec<Vec<Secret>> = match setting {
+        WIRELESS_SECURITY => method(s).into_iter().map(|m| vec![m]).collect(),
         DOT1X => match s.get(DOT1X, "eap") {
-            Some(Value::List(eap)) => eap.iter().filter_map(|m| eap_method(s, m, false)).collect(),
+            Some(Value::List(eap)) => (eap.iter())
+                .map(|m| eap_method(s, m, false))
+                .filter(|m| !m.is_empty())
+                .collect(),
             _ => Vec::new(),
         },
-        PPPOE | GSM | CDMA => dial_password(s, setting).into_iter().collect(),
-        _ => return None,
+        PPPOE | GSM | CDMA => dial_password(s, setting)
+            .into_iter()
+            .map(|m| vec![m])
+            .collect(),
+        _ => return Vec::new(),
     };
-    let not_required = |m: &Secret| s.uint(setting, m.flags_key()) & rules::NOT_REQUIRED != 0;
-    if by_hint {
-        return methods.into_iter().find(|m| !not_required(m));
-    }
-    if let Some(m) = methods.iter().find(|m| m.computed(s, setting, flags)) {
-        return Some(*m).filter(|m| !not_required(m));
+    let computed = |m: &&Secret| m.computed(s, setting, flags);
+    if let Some(method) = methods.iter().find(|m| m.iter().any(|x| computed(&x))) {
+        return (method.iter().filter(computed))
+            .filter(|m| !not_required(m))
+            .copied()
+            .collect();
     }
     if flags & rules::ALLOW_INTERACTION == 0 {
-        return None;
+        return Vec::new();
     }
-    let asked: Vec<Secret> = methods.into_iter().filter(|m| !not_required(m)).collect();
-    asked
-        .iter()
-        .find(|m| m.opens_key())
-        .or(asked.first())
-        .copied()
+    let asked: Vec<Vec<Secret>> = (methods.into_iter())
+        .map(|m| {
+            m.into_iter()
+                .filter(|m| !not_required(m))
+                .collect::<Vec<_>>()
+        })
+        .filter(|m| !m.is_empty())
+        .collect();
+    // Which of a TLS method's secrets was refused isn't known: its box asks them all again.
+    match asked.iter().find(|m| m.iter().any(|x| x.opens_key())) {
+        Some(method) => method.iter().copied().filter(|m| m.opens_key()).collect(),
+        None => asked.first().map(|m| vec![m[0]]).unwrap_or_default(),
+    }
 }
 
 /// The secret keys of `setting`, each with its own flags but WEP's four keys.
@@ -331,11 +406,17 @@ pub fn carried(
     top.chain(peers).collect()
 }
 
-/// What a request asks for: one secret, WireGuard's keys, or the rows of a VPN plugin's auth
-/// dialog.
+/// A secret of a TLS method that uses a smart card, with the name of the card a PIN is for
+/// (its PKCS#11 `token`); None for a private key file's password.
+pub type TlsSecret = (Secret, Option<String>);
+
+/// What a request asks for: one secret, a TLS method's secrets when it uses a smart card,
+/// WireGuard's keys, or the rows of a VPN plugin's auth dialog.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Asked {
     One(Secret),
+    /// The secrets in box order: a key file's password first, then the PINs card by card.
+    Tls(Vec<TlsSecret>),
     WireGuard(Vec<Field>),
     Vpn(vpn::Asked),
 }
@@ -345,6 +426,7 @@ impl Asked {
     pub fn keys(&self) -> Vec<String> {
         match self {
             Asked::One(secret) => vec![secret.key().to_owned()],
+            Asked::Tls(secrets) => secrets.iter().map(|(s, _)| s.key().to_owned()).collect(),
             Asked::WireGuard(fields) => fields.iter().map(Field::key).collect(),
             Asked::Vpn(a) => a.rows.iter().map(|r| r.key.clone()).collect(),
         }
@@ -354,6 +436,7 @@ impl Asked {
     pub fn valid(&self, value: &str) -> bool {
         match self {
             Asked::One(secret) => secret.valid(value),
+            Asked::Tls(_) => !value.is_empty(),
             Asked::WireGuard(_) => wireguard::valid(value),
             Asked::Vpn(_) => !value.is_empty(),
         }
@@ -363,6 +446,9 @@ impl Asked {
     pub fn flags(&self, s: &Settings, setting: &str) -> Vec<u32> {
         match self {
             Asked::One(secret) => vec![s.uint(setting, secret.flags_key())],
+            Asked::Tls(secrets) => (secrets.iter())
+                .map(|(m, _)| s.uint(setting, m.flags_key()))
+                .collect(),
             Asked::WireGuard(fields) => {
                 let all = wireguard::fields(s);
                 let of = |field: &Field| all.iter().find(|(f, _)| f == field).map(|(_, n)| *n);
@@ -380,6 +466,9 @@ impl Asked {
     pub fn only(&self, indices: &[usize]) -> Asked {
         match self {
             Asked::One(secret) => Asked::One(*secret),
+            Asked::Tls(secrets) => {
+                Asked::Tls(indices.iter().map(|i| secrets[*i].clone()).collect())
+            }
             Asked::WireGuard(fields) => {
                 Asked::WireGuard(indices.iter().map(|i| fields[*i].clone()).collect())
             }
@@ -389,23 +478,100 @@ impl Asked {
             }),
         }
     }
+
+    /// Whether a wrong answer spends one of a card's tries: a SIM's PIN or a smart card's.
+    pub fn spends_tries(&self) -> bool {
+        self.pins().contains(&true)
+    }
+
+    /// Whether each asked secret, in order, is a SIM's or a smart card's PIN.
+    pub fn pins(&self) -> Vec<bool> {
+        match self {
+            Asked::One(secret) => vec![*secret == Secret::SimPin],
+            Asked::Tls(secrets) => secrets.iter().map(|(s, _)| s.is_card()).collect(),
+            Asked::WireGuard(fields) => vec![false; fields.len()],
+            Asked::Vpn(a) => vec![false; a.rows.len()],
+        }
+    }
 }
 
-/// What a `GetSecrets` for `setting` of `s` with `flags` and `hints` asks for ([`wanted`],
-/// [`wireguard::wanted`]); None when it wants nothing this agent asks for.
-pub fn asked(s: &Settings, setting: &str, flags: u32, hints: &[String]) -> Option<Asked> {
-    match setting {
-        wireguard::SETTING => wireguard::wanted(s, flags).map(Asked::WireGuard),
-        _ => wanted(s, setting, flags, hints).map(Asked::One),
+/// The PKCS#11 `token` a card PIN's object names in `s`, percent-decoded; empty when the URI
+/// names none.
+fn card_name(s: &Settings, secret: Secret) -> String {
+    let Secret::CardPin { object, phase2 } = secret else {
+        return String::new();
+    };
+    let prefix = if phase2 { "phase2-" } else { "" };
+    let key = match object {
+        CardObject::Key => "private-key",
+        CardObject::ClientCert => "client-cert",
+        CardObject::CaCert => "ca-cert",
+    };
+    let uri = s.bytes(DOT1X, &format!("{prefix}{key}"));
+    let uri = String::from_utf8_lossy(uri.strip_prefix(b"pkcs11:").unwrap_or_default());
+    let path = (uri.trim_end_matches('\0').split(['?', '#']).next()).unwrap_or_default();
+    (path.split(';'))
+        .find_map(|attr| attr.strip_prefix("token="))
+        .map(percent_decoded)
+        .unwrap_or_default()
+}
+
+fn percent_decoded(s: &str) -> String {
+    let mut out = Vec::new();
+    let mut bytes = s.bytes();
+    while let Some(b) = bytes.next() {
+        let hex = |c: Option<u8>| (c? as char).to_digit(16);
+        match b {
+            b'%' => {
+                let (hi, lo) = (bytes.next(), bytes.next());
+                match (hex(hi), hex(lo)) {
+                    (Some(h), Some(l)) => out.push((h * 16 + l) as u8),
+                    _ => out.extend([Some(b), hi, lo].into_iter().flatten()),
+                }
+            }
+            b => out.push(b),
+        }
     }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// What a `GetSecrets` for `setting` of `s` with `flags` and `hints` asks for ([`wants`],
+/// [`wireguard::wanted`]); None when it wants nothing this agent asks for. A TLS method that uses
+/// a smart card asks all its wanted secrets in one box: NetworkManager clears the agent's secrets
+/// before it asks again, so a reply short of one would bring the same request back.
+pub fn asked(s: &Settings, setting: &str, flags: u32, hints: &[String]) -> Option<Asked> {
+    if setting == wireguard::SETTING {
+        return wireguard::wanted(s, flags).map(Asked::WireGuard);
+    }
+    let wants = wants(s, setting, flags, hints);
+    if !wants.iter().any(|m| m.is_card()) {
+        return wants.first().map(|m| Asked::One(*m));
+    }
+    let mut secrets: Vec<TlsSecret> = (wants.into_iter())
+        .map(|m| (m, m.is_card().then(|| card_name(s, m))))
+        .collect();
+    let mut cards: Vec<Option<String>> = Vec::new();
+    for (_, card) in &secrets {
+        if !cards.contains(card) {
+            cards.push(card.clone());
+        }
+    }
+    secrets.sort_by_key(|(_, card)| (card.is_some(), cards.iter().position(|c| c == card)));
+    Some(Asked::Tls(secrets))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use crate::dict::Value;
     use std::collections::HashMap;
     use zeroize::Zeroizing;
+
+    /// The first secret a `GetSecrets` for `setting` of `s` with `flags` and `hints` wants.
+    fn wanted(s: &Settings, setting: &str, flags: u32, hints: &[String]) -> Option<Secret> {
+        wants(s, setting, flags, hints).into_iter().next()
+    }
 
     fn wifi(key_mgmt: &str, psk: Option<&str>, psk_flags: u32) -> Settings {
         let mut g = HashMap::from([
@@ -771,6 +937,202 @@ mod tests {
             None,
             "a SIM PIN is not asked"
         );
+    }
+
+    /// A TLS profile (`phase2` for TLS inside PEAP) whose `on_card` objects are PKCS#11 URIs on
+    /// card "Card A" (the CA on `ca_card` when given) and the rest files, with `keys` and
+    /// `secret_flags` as [`dot1x`].
+    fn tls_card(
+        phase2: bool,
+        on_card: &[&str],
+        keys: &[(&str, &str)],
+        secret_flags: &[(&str, u32)],
+    ) -> Settings {
+        tls_cards(phase2, on_card, None, keys, secret_flags)
+    }
+
+    fn tls_cards(
+        phase2: bool,
+        on_card: &[&str],
+        ca_card: Option<&str>,
+        keys: &[(&str, &str)],
+        secret_flags: &[(&str, u32)],
+    ) -> Settings {
+        let (eap, prefix) = if phase2 {
+            ("peap", "phase2-")
+        } else {
+            ("tls", "")
+        };
+        let mut keys = keys.to_vec();
+        if phase2 {
+            keys.push(("phase2-autheap", "tls"));
+        }
+        let mut s = dot1x(&[eap], &keys, secret_flags);
+        let g = s.0.get_mut(DOT1X).unwrap();
+        for object in ["private-key", "client-cert", "ca-cert"] {
+            let card = match object {
+                "ca-cert" => ca_card.unwrap_or("Card%20A"),
+                _ => "Card%20A",
+            };
+            let uri = match on_card.contains(&object) {
+                true => format!("pkcs11:token={card};object=ann\0"),
+                false => "file:///etc/ann.pem\0".to_owned(),
+            };
+            let uri = Value::Bytes(Zeroizing::new(uri.into_bytes()));
+            g.insert(format!("{prefix}{object}"), uri);
+        }
+        s
+    }
+
+    fn card(object: CardObject, phase2: bool) -> TlsSecret {
+        (
+            Secret::CardPin { object, phase2 },
+            Some("Card A".to_owned()),
+        )
+    }
+
+    #[test]
+    fn a_smart_cards_pin_is_asked_for_each_pkcs11_object_without_a_password() {
+        use CardObject::{CaCert, ClientCert, Key};
+        for phase2 in [false, true] {
+            let all = ["private-key", "client-cert", "ca-cert"];
+            let s = tls_card(phase2, &all, &[], &[]);
+            let want = [
+                card(Key, phase2),
+                card(ClientCert, phase2),
+                card(CaCert, phase2),
+            ];
+            assert_eq!(
+                asked(&s, DOT1X, 0, &[]),
+                Some(Asked::Tls(want.to_vec())),
+                "phase2 {phase2}: every object of the card"
+            );
+            let s = tls_card(phase2, &["private-key", "client-cert"], &[], &[]);
+            assert_eq!(
+                asked(&s, DOT1X, 0, &[]),
+                Some(Asked::Tls(vec![
+                    card(Key, phase2),
+                    card(ClientCert, phase2)
+                ])),
+                "phase2 {phase2}: a CA in a file needs no PIN"
+            );
+        }
+        let s = tls_card(
+            false,
+            &["client-cert"],
+            &[("client-cert-password", "1234")],
+            &[],
+        );
+        assert_eq!(
+            asked(&s, DOT1X, 0, &[]),
+            Some(Asked::One(Secret::KeyPassword)),
+            "the file key's password alone"
+        );
+        let asked = Asked::Tls(vec![card(ClientCert, true), card(CaCert, false)]);
+        assert_eq!(
+            asked.keys(),
+            ["phase2-client-cert-password", "ca-cert-password"]
+        );
+        assert_eq!(asked.pins(), [true, true]);
+        assert_eq!(
+            Secret::CardPin {
+                object: Key,
+                phase2: true
+            }
+            .flags_key(),
+            "phase2-private-key-password-flags"
+        );
+    }
+
+    #[test]
+    fn a_file_key_beside_a_card_certificate_asks_both_in_one_box() {
+        let key = (Secret::KeyPassword, None);
+        let pin = card(CardObject::ClientCert, false);
+        let s = tls_card(false, &["client-cert"], &[], &[]);
+        assert_eq!(
+            asked(&s, DOT1X, 0, &[]),
+            Some(Asked::Tls(vec![key.clone(), pin.clone()]))
+        );
+        let both = [
+            ("private-key-password", "pw"),
+            ("client-cert-password", "1234"),
+        ];
+        let s = tls_card(false, &["client-cert"], &both, &[]);
+        assert_eq!(
+            asked(&s, DOT1X, ASK | rules::REQUEST_NEW, &[]),
+            Some(Asked::Tls(vec![key.clone(), pin])),
+            "which was wrong isn't known"
+        );
+        assert_eq!(Asked::Tls(vec![key]).pins(), [false]);
+    }
+
+    #[test]
+    fn each_card_is_named_and_its_pins_follow_the_key_files_password() {
+        let s = tls_cards(
+            false,
+            &["client-cert", "ca-cert"],
+            Some("System%20Trust"),
+            &[],
+            &[],
+        );
+        let Some(Asked::Tls(secrets)) = asked(&s, DOT1X, 0, &[]) else {
+            panic!("a TLS box");
+        };
+        let cards: Vec<Option<&str>> = secrets.iter().map(|(_, c)| c.as_deref()).collect();
+        assert_eq!(cards, [None, Some("Card A"), Some("System Trust")]);
+        assert_eq!(percent_decoded("a%2"), "a%2", "a cut escape stays");
+    }
+
+    #[test]
+    fn a_card_pin_is_never_refused_alone_and_an_interactive_request_asks_every_one() {
+        use CardObject::{ClientCert, Key};
+        let pins = [
+            ("private-key-password", "1234"),
+            ("client-cert-password", "1234"),
+        ];
+        let s = tls_card(false, &["private-key", "client-cert"], &pins, &[]);
+        assert_eq!(
+            asked(&s, DOT1X, 0, &[]),
+            None,
+            "a set PIN is taken as right"
+        );
+        assert_eq!(asked(&s, DOT1X, rules::REQUEST_NEW, &[]), None);
+        assert_eq!(
+            asked(&s, DOT1X, ASK | rules::REQUEST_NEW, &[]),
+            Some(Asked::Tls(vec![card(Key, false), card(ClientCert, false)])),
+            "a wrong PIN was every object's"
+        );
+        let saved_once = [("client-cert-password-flags", rules::NOT_SAVED)];
+        let s = tls_card(false, &["private-key", "client-cert"], &pins, &saved_once);
+        assert_eq!(
+            asked(&s, DOT1X, 0, &[]),
+            Some(Asked::Tls(vec![card(ClientCert, false)]))
+        );
+    }
+
+    #[test]
+    fn a_card_pin_not_required_is_never_asked() {
+        let flags = [("client-cert-password-flags", rules::NOT_REQUIRED)];
+        let s = tls_card(false, &["private-key", "client-cert"], &[], &flags);
+        assert_eq!(
+            asked(&s, DOT1X, ASK, &[]),
+            Some(Asked::Tls(vec![card(CardObject::Key, false)]))
+        );
+        let flags = [
+            ("private-key-password-flags", rules::NOT_REQUIRED),
+            ("client-cert-password-flags", rules::NOT_REQUIRED),
+        ];
+        let s = tls_card(false, &["private-key", "client-cert"], &[], &flags);
+        assert_eq!(asked(&s, DOT1X, ASK, &[]), None);
+    }
+
+    #[test]
+    fn a_hint_names_a_card_pin() {
+        let s = tls_card(false, &["private-key"], &[], &[]);
+        let asked = asked(&s, DOT1X, ASK, &hints(&["private-key-password"]));
+        assert_eq!(asked, Some(Asked::Tls(vec![card(CardObject::Key, false)])));
+        assert!(asked.unwrap().spends_tries());
+        assert!(!Asked::One(Secret::KeyPassword).spends_tries());
     }
 
     fn carried_keys(s: &Settings, setting: &str, asked: &[&str], flags: u32) -> Vec<String> {

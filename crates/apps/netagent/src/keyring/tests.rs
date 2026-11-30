@@ -678,6 +678,39 @@ fn an_8021x_item_is_bound_to_every_setting_but_its_secrets() {
 }
 
 #[test]
+fn a_smart_card_pin_is_bound_to_the_pkcs11_objects() {
+    let tls = |key: &[u8], cert: &[u8]| {
+        let keys = vec![
+            ("eap", Value::List(vec!["tls".into()])),
+            ("private-key", bytes(key)),
+            ("client-cert", bytes(cert)),
+            ("private-key-password-flags", Value::U32(1)),
+        ];
+        binding(&profile(vec![("802-1x", keys)]), false)
+    };
+    let base = tls(
+        b"pkcs11:token=A;object=ann\0",
+        b"pkcs11:token=A;object=ann\0",
+    );
+    assert_ne!(
+        tls(
+            b"pkcs11:token=B;object=ann\0",
+            b"pkcs11:token=A;object=ann\0"
+        ),
+        base,
+        "another card's key"
+    );
+    assert_ne!(
+        tls(
+            b"pkcs11:token=A;object=ann\0",
+            b"pkcs11:token=A;object=bob\0"
+        ),
+        base,
+        "another certificate"
+    );
+}
+
+#[test]
 fn a_vpn_item_is_bound_to_the_plugin_its_user_and_data_but_flags() {
     let vpn = |service: &str, user: &str, remote: &str, flags: &str| {
         let data = HashMap::from([

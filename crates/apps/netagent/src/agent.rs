@@ -1040,6 +1040,8 @@ impl Agent {
             .map(|n| Slot::of(&settings, &key.setting, n))
             .collect();
         let pin = asked == need::Asked::One(need::Secret::SimPin);
+        let tries = asked.spends_tries();
+        let pins = asked.pins();
         let own_flags = asked.flags(&settings, &key.setting);
         let kept: Vec<bool> = (own_flags.iter().zip(&slots))
             .map(|(f, slot)| !uuid.is_empty() && *f == rules::AGENT_OWNED && slot.keepable())
@@ -1059,6 +1061,7 @@ impl Agent {
         .unwrap_or_else(|| crate::wifi::icon_name(wired));
         let what = match &asked {
             need::Asked::One(secret) => crate::wifi::what(*secret),
+            _ if tries => "pin",
             _ => remember::PASSWORD,
         };
         let window = answered::window_for(&settings, &asked);
@@ -1075,24 +1078,32 @@ impl Agent {
         let refused = flags & rules::REQUEST_NEW != 0;
         // Only a kept secret a box may ask for again counts its repeats: an autoconnect or a
         // flags-0 read still gets the keyring's answer, and a never-saved one no "not accepted".
-        // A kept SIM PIN counts every answer, as each wrong one spends one of the SIM's tries.
+        // A kept PIN counts every answer, as each wrong one spends one of the card's tries.
         let interactive = model::interactive(flags).is_ok();
-        let counts: Vec<bool> = kept.iter().map(|k| *k && (interactive || pin)).collect();
+        let counts: Vec<bool> = kept.iter().map(|k| *k && (interactive || tries)).collect();
         // An activation that took the answer ends its repeat window, but a WireGuard connection
         // and an open-system WEP one activate whatever the key, and a PIN follows its own
-        // activation (`follow_pin`).
+        // activation (`follow_pins`).
         let any_key = matches!(
             asked,
             need::Asked::WireGuard(_) | need::Asked::One(need::Secret::Wep { .. })
         );
-        let clears = !pin && !any_key && counts.contains(&true);
+        let clears = !tries && !any_key && counts.contains(&true);
         let repeated = (slots.iter().zip(&counts))
             .any(|(slot, c)| *c && self.answered.repeated(&uuid, slot, start));
         if repeated {
             log::info!("{uuid} {}: asked again, so refused", key.setting);
         }
-        if pin && kept[0] && (refused || repeated) {
-            self.forget_pin(uuid.clone(), slots[0].clone(), "refused");
+        let kept_slots: Vec<Slot> = (slots.iter().zip(&kept))
+            .filter(|(_, k)| **k)
+            .map(|(s, _)| s.clone())
+            .collect();
+        let kept_pins: Vec<Slot> = (slots.iter().zip(kept.iter().zip(&pins)))
+            .filter(|(_, (k, p))| **k && **p)
+            .map(|(s, _)| s.clone())
+            .collect();
+        if !kept_pins.is_empty() && (refused || repeated) {
+            self.forget_pins(uuid.clone(), kept_pins.clone(), "refused");
         }
         let note = |i: usize| {
             if counts[i] {
@@ -1123,10 +1134,6 @@ impl Agent {
                 futures_lite::future::or(watch.ended(), futures_lite::future::or(deadline, lost))
                     .await;
             });
-            let kept_slots: Vec<Slot> = (slots.iter().zip(&kept))
-                .filter(|(_, k)| **k)
-                .map(|(s, _)| s.clone())
-                .collect();
             let prompt = unlock.then_some(stop);
             let ids = (uuid.as_str(), bound.as_slice());
             let lookup = keyring::lookup(&self.session, ids, &kept_slots, prompt, due).await;
@@ -1148,8 +1155,8 @@ impl Agent {
             if all || (nobody && found.iter().any(Option::is_some)) {
                 log::info!("{uuid} {}: from the keyring", key.setting);
                 (0..slots.len()).for_each(note);
-                if pin {
-                    self.follow_pin(uuid.clone(), key.path.clone(), slots[0].clone());
+                if tries {
+                    self.follow_pins(uuid.clone(), key.path.clone(), kept_slots, kept_pins);
                 } else if clears {
                     self.clear_on_activated(&uuid, &key.path, slots.clone());
                 }
@@ -1193,7 +1200,16 @@ impl Agent {
             // row starts as never saved.
             .map(|f| if pin && f == 0 { rules::NOT_SAVED } else { f })
             .collect();
-        let row_flags = remember::shown(&shown_flags);
+        // NetworkManager saves a smart card PIN the profile keeps (flags 0) as it gets it, before
+        // the card took it. On a profile this user owns the row moves it to the keyring or to
+        // never saved whatever Remember says, and a failed activation leaves it never saved. The
+        // profile's flags stay 0 while an earlier box's flip waits, so a box asked again is too.
+        let unproven = owned && !pin && missing.iter().any(|&i| pins[i] && own_flags[i] == 0);
+        let row_flags = match unproven {
+            true if pending.contains(&Some(rules::NOT_SAVED)) => rules::NOT_SAVED,
+            true => rules::AGENT_OWNED,
+            false => remember::shown(&shown_flags),
+        };
         let no_sim = pin && !slots[0].keepable();
         let probe = async || {
             if no_sim {
@@ -1261,7 +1277,10 @@ impl Agent {
             self.clear_on_activated(&uuid, &profile_path, slots.clone());
         }
         let plans: Vec<remember::Plan> = (shown_flags.iter())
-            .map(|f| remember::plan(*f, row, remember))
+            .map(|f| match unproven {
+                true => remember::unproven(row, remember),
+                false => remember::plan(*f, row, remember),
+            })
             .collect();
         // One row flips every key of the box alike. A row left as a waiting flip seeded it
         // carries that flip on, since this answer supersedes the earlier box's.
@@ -1285,6 +1304,7 @@ impl Agent {
             asked: boxed,
             slots: missing.iter().map(|&i| slots[i].clone()).collect(),
             flags: missing.iter().map(|&i| own_flags[i]).collect(),
+            unproven,
         };
         self.remember_later(hdr, &watch, keys, stores, flip).await;
         Ok(reply(
@@ -1356,14 +1376,14 @@ impl Agent {
         let prompts = lock(&self.expected).may_prompt(uuid, Instant::now());
         // Read before the reply goes back, so the answered activation is still activating.
         let pinned = activating(&self.system, typed.path).await;
-        let pin = typed.asked == need::Asked::One(need::Secret::SimPin);
+        let tries = typed.asked.spends_tries();
         let (conn, system) = (self.session.clone(), self.system.clone());
         let (expected, turns) = (self.expected.clone(), self.turns.clone());
         let (flips, answered) = (self.flips.clone(), self.answered.clone());
         let (uuid, id, bound) = (uuid.to_owned(), typed.id.to_owned(), typed.bound.to_vec());
         let service = typed.service.to_owned();
         let (path, asked, slots) = (typed.path.to_owned(), typed.asked, typed.slots);
-        let seen = typed.flags;
+        let (seen, unproven) = (typed.flags, typed.unproven);
         let keeps = flip == Some(rules::AGENT_OWNED);
         let task = async move {
             let work = async {
@@ -1380,8 +1400,8 @@ impl Agent {
                     log::info!("{uuid} {setting}: superseded by a later box");
                     return;
                 }
-                if pin && settled == Settled::Activated {
-                    answered.clear(&uuid, &slots[0]);
+                if tries && settled == Settled::Activated {
+                    (slots.iter()).for_each(|slot| answered.clear(&uuid, slot));
                 }
                 let mut stored = Vec::new();
                 if settled == Settled::Activated && !stores.is_empty() {
@@ -1431,10 +1451,17 @@ impl Agent {
                 let Some(flags) = flip else {
                     return;
                 };
+                // A PIN NetworkManager saved before the card took it leaves the profile, unless
+                // the card took it: then a failed store leaves the proven PIN where it is.
+                let flags = match unproven && settled != Settled::Activated {
+                    true => rules::NOT_SAVED,
+                    false => flags,
+                };
+                let keeps = flags == rules::AGENT_OWNED;
                 let ready = match settled {
                     Settled::Activated => !keeps || stored.len() == slots.len(),
                     Settled::Failed => !keeps,
-                    Settled::Unknown => false,
+                    Settled::Unknown => unproven,
                 };
                 if !ready {
                     log::info!("{uuid} {setting}: flags kept, the activation {settled:?}");
@@ -1472,11 +1499,11 @@ impl Agent {
         blocking::unblock(move || zbus::block_on(task)).detach();
     }
 
-    /// Deletes the kept SIM PIN at `slot` of `uuid`, which `why` says was refused, in the uuid's
-    /// turn: the next connect boxes instead of spending another of the SIM's tries on it.
-    fn forget_pin(&self, uuid: String, slot: Slot, why: &'static str) {
+    /// Deletes the kept PINs at `slots` of `uuid`, which `why` says were refused, in the uuid's
+    /// turn: the next connect boxes instead of spending another of the card's tries on them.
+    fn forget_pins(&self, uuid: String, slots: Vec<Slot>, why: &'static str) {
         let turn = self.turns.take(&uuid);
-        let task = drop_pin(self.session.clone(), turn, uuid, slot, why);
+        let task = drop_pins(self.session.clone(), turn, uuid, slots, why);
         blocking::unblock(move || zbus::block_on(task)).detach();
     }
 
@@ -1493,9 +1520,10 @@ impl Agent {
         blocking::unblock(move || zbus::block_on(task)).detach();
     }
 
-    /// Follows the activation of profile `path` that the kept SIM PIN at `slot` answered: a
-    /// failed one, whatever failed, deletes the PIN; one that activates drops its repeat mark.
-    fn follow_pin(&self, uuid: String, path: String, slot: Slot) {
+    /// Follows the activation of profile `path` that the kept keys at `slots` answered: one that
+    /// activates drops their repeat marks; a failed one, whatever failed, deletes the PINs among
+    /// them (`pins`).
+    fn follow_pins(&self, uuid: String, path: String, slots: Vec<Slot>, pins: Vec<Slot>) {
         let system = self.system.clone();
         let (conn, turns, answered) = (
             self.session.clone(),
@@ -1504,10 +1532,10 @@ impl Agent {
         );
         let task = async move {
             match settled(&system, &path).await {
-                Settled::Activated => answered.clear(&uuid, &slot),
+                Settled::Activated => (slots.iter()).for_each(|slot| answered.clear(&uuid, slot)),
                 Settled::Failed => {
                     let turn = turns.take(&uuid);
-                    drop_pin(conn, turn, uuid, slot, "its activation failed").await;
+                    drop_pins(conn, turn, uuid, pins, "its activation failed").await;
                 }
                 Settled::Unknown => {}
             }
@@ -1516,18 +1544,21 @@ impl Agent {
     }
 }
 
-/// Deletes the kept SIM PIN at `slot` of `uuid` once `turn` comes.
-async fn drop_pin(
+/// Deletes the kept PINs at `slots` of `uuid` once `turn` comes.
+async fn drop_pins(
     conn: zbus::Connection,
     mut turn: keyring::Turn,
     uuid: String,
-    slot: Slot,
+    slots: Vec<Slot>,
     why: &str,
 ) {
     turn.wait().await;
-    match keyring::delete(&conn, &uuid, &slot).await {
-        Ok(()) => log::info!("{uuid} gsm: the kept PIN deleted, {why}"),
-        Err(e) => log::warn!("{uuid} gsm: the kept PIN stays ({e})"),
+    for slot in slots {
+        let (setting, key) = (&slot.setting, &slot.key);
+        match keyring::delete(&conn, &uuid, &slot).await {
+            Ok(()) => log::info!("{uuid} {setting} {key}: the kept PIN deleted, {why}"),
+            Err(e) => log::warn!("{uuid} {setting} {key}: the kept PIN stays ({e})"),
+        }
     }
 }
 
@@ -1544,6 +1575,9 @@ struct Typed<'a> {
     slots: Vec<Slot>,
     /// Each slot's flags in the request.
     flags: Vec<u32>,
+    /// NetworkManager saved the typed PIN in the profile ([`remember::unproven`]): any outcome
+    /// but ACTIVATED writes NOT_SAVED, so it doesn't stay there.
+    unproven: bool,
 }
 
 /// The box answers waiting on their activation, per profile uuid and slot: the flags the latest
