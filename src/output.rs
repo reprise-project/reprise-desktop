@@ -158,11 +158,12 @@ fn tiles(outputs: &[Output]) -> Vec<arrange::Tile> {
 }
 
 /// Where each of `outputs` sits with its panels at their chosen transforms, by name: a turned
-/// panel takes its upright size, and a whole layout that parts or overlaps settles around it.
+/// panel takes its upright size, and a whole layout that parts or overlaps closes up around the
+/// first turned one ([`arrange::resize`]).
 pub fn chosen_places(outputs: &[Output]) -> Vec<(String, (i32, i32))> {
     let sideways = |t: Transform| t.transform_size(Size::<i32, Logical>::from((0, 1))).w == 1;
     let mut t = tiles(outputs);
-    let was_whole = arrange::whole(&t);
+    let before = t.clone();
     let mut first = None;
     for (i, (o, tile)) in outputs.iter().zip(&mut t).enumerate() {
         let (now, base) = (o.current_transform(), chosen_transform(o));
@@ -174,10 +175,10 @@ pub fn chosen_places(outputs: &[Output]) -> Vec<(String, (i32, i32))> {
         }
     }
     if let Some(first) = first
-        && was_whole
+        && arrange::whole(&before)
         && !arrange::whole(&t)
     {
-        arrange::settle(&mut t, first);
+        arrange::resize(&before, &mut t, first);
     }
     t.into_iter().map(|t| (t.name, t.pos)).collect()
 }
@@ -570,7 +571,8 @@ impl State {
     }
 
     /// Turn the built-in panels in the layout to `t` and lay out. When outputs placed by hand
-    /// touched before and the turn parts or overlaps them, they settle around the first panel.
+    /// touched before and the turn parts or overlaps them, they close up around the first panel
+    /// ([`arrange::resize`]).
     pub fn turn_panels(&mut self, t: Transform) {
         let shown: Vec<Output> = (self.scene.outputs().iter())
             .filter(|o| !crate::backend::is_virtual(o) && reprisescene::output_rect(o).is_some())
@@ -583,7 +585,7 @@ impl State {
         let Some(&first) = turning.first() else {
             return;
         };
-        let was_whole = arrange::whole(&tiles(&shown));
+        let before = tiles(&shown);
         for &i in &turning {
             log::info!("output {}: turned to {t:?}", shown[i].name());
             let base = chosen_transform(&shown[i]);
@@ -593,8 +595,8 @@ impl State {
         }
         let mut after = tiles(&shown);
         let placed = shown.iter().any(|o| placement(o).0.get().is_some());
-        if placed && was_whole && !arrange::whole(&after) {
-            arrange::settle(&mut after, first);
+        if placed && arrange::whole(&before) && !arrange::whole(&after) {
+            arrange::resize(&before, &mut after, first);
             for (o, tile) in shown.iter().zip(&after) {
                 set_placement(o, Some(Point::from(tile.pos)));
             }

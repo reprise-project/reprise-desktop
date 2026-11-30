@@ -347,11 +347,13 @@ impl Display {
         self.pick_monitor(a.selected);
     }
 
-    /// Outputs that already overlap as they run (mirrored by hand) are left as they are.
-    fn resettle(&mut self) {
+    /// A pick parted or overlapped the arrangement `before` it: the others close up around the
+    /// shown output on their old sides ([`arrange::resize`]). Outputs that already overlapped
+    /// (mirrored by hand) are left as they are.
+    fn resettle(&mut self, before: &[Tile]) {
         let mut tiles = self.tiles();
-        if arrange::whole(&self.layout_of_heads()) && !arrange::whole(&tiles) {
-            arrange::settle(&mut tiles, self.monitor);
+        if arrange::whole(before) && !arrange::whole(&tiles) {
+            arrange::resize(before, &mut tiles, self.monitor);
             self.places = tiles.iter().map(|t| t.pos).collect();
         }
     }
@@ -660,6 +662,7 @@ impl Display {
         let Some(&size) = self.resolutions().get(r) else {
             return;
         };
+        let before = self.tiles();
         let want = self
             .pick()
             .and_then(|p| p.mode)
@@ -672,7 +675,7 @@ impl Display {
         if let (Some(p), Some(m)) = (self.pick_mut(), best) {
             p.mode = Some(m);
         }
-        self.resettle();
+        self.resettle(&before);
     }
 
     /// The modes at the picked size, the Refresh combo's rows, and the picked one's row.
@@ -690,13 +693,14 @@ impl Display {
     }
 
     pub fn pick_refresh(&mut self, row: usize) {
+        let before = self.tiles();
         if !self.mode_locked()
             && let Some(m) = self.refresh_rows().0.get(row).copied()
             && let Some(p) = self.pick_mut()
         {
             p.mode = Some(m);
         }
-        self.resettle();
+        self.resettle(&before);
     }
 
     /// The Orientation combo's rows and the picked one's.
@@ -712,19 +716,21 @@ impl Display {
     }
 
     pub fn pick_orientation(&mut self, row: usize) {
+        let before = self.tiles();
         if let Some((_, t)) = self.orientation_rows().0.get(row).cloned()
             && let Some(p) = self.pick_mut()
         {
             p.transform = t;
         }
-        self.resettle();
+        self.resettle(&before);
     }
 
     pub fn pick_scale(&mut self, row: usize) {
+        let before = self.tiles();
         if let Some(p) = self.pick_mut() {
             p.scale = row_scale(row);
         }
-        self.resettle();
+        self.resettle(&before);
     }
 
     /// Pick a VRR policy; an output without VRR keeps it off.
@@ -1548,6 +1554,24 @@ mod tests {
         d.reset();
         assert_eq!(d.tiles()[1].pos, (1920, 0), "Cancel puts both back");
         assert!(!d.dirty());
+    }
+
+    #[test]
+    fn a_pick_that_grows_an_output_back_keeps_it_in_place_and_moves_its_neighbour_right() {
+        let mut a = test_head("DP-1");
+        a.scale = 2.0;
+        let mut b = test_head("HDMI-A-1");
+        b.position = (960, 0);
+        let mut d = Display::with_heads(vec![a, b]);
+        d.pick_scale(scale_row(1.0));
+        let t = d.tiles();
+        assert_eq!(
+            (t[0].pos, t[0].size, t[1].pos),
+            ((0, 0), (1920, 1080), (1920, 0))
+        );
+        let ch = d.changes().unwrap();
+        assert_eq!(ch.set[0].1.position, Some((0, 0)));
+        assert_eq!(ch.set[1].1.position, Some((1920, 0)));
     }
 
     #[test]

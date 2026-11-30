@@ -181,6 +181,285 @@ pub fn snap(others: &[Rect], size: (i32, i32), want: (i32, i32), snap: i32) -> O
     best.map(|(at, _)| at)
 }
 
+/// Start of a tile of `len` along an edge shared with a neighbour spanning `was`, now `now`:
+/// lined up at the start as before, else the end, else the old offset while it still touches.
+fn line_up(child: (i32, i32), was: (i32, i32), now: (i32, i32), len: i32) -> i32 {
+    if child.0 == was.0 {
+        return now.0;
+    }
+    if child.1 == was.1 {
+        return now.1 - len;
+    }
+    let v = now.0 + child.0 - was.0;
+    if v >= now.1 || v + len <= now.0 {
+        now.0
+    } else {
+        v
+    }
+}
+
+/// `r` with its axes swapped, so one solver serves both.
+fn turned(r: Rect) -> Rect {
+    Rect::new(r.y, r.x, r.height, r.width)
+}
+
+/// Whether the spans `a` and `b` share a stretch.
+fn spans_meet(a: (i32, i32), b: (i32, i32)) -> bool {
+    a.0 < b.1 && b.0 < a.1
+}
+
+/// The pairs (i, j) of `old` that lie side by side, `i` left of `j`.
+fn left_of(old: &[Rect]) -> Vec<(usize, usize)> {
+    let n = old.len();
+    let mut pairs = Vec::new();
+    for i in 0..n {
+        for j in 0..n {
+            let (a, b) = (old[i], old[j]);
+            if i != j && spans_meet((a.y, a.bottom()), (b.y, b.bottom())) && a.right() <= b.x {
+                pairs.push((i, j));
+            }
+        }
+    }
+    pairs
+}
+
+/// Each tile's x at its new width, taken left to right by the pairs of [`left_of`] and `extra`
+/// (None when they loop): against the farthest tile on its left if it touched one there, else
+/// lined up with a placed tile above or below, preferring one it meets in `across`, else as was.
+fn solve_axis(
+    old: &[Rect],
+    widths: &[i32],
+    anchor: usize,
+    extra: &[(usize, usize)],
+    across: Option<(&[i32], &[i32])>,
+) -> Option<Vec<i32>> {
+    let n = old.len();
+    let pairs: Vec<(usize, usize)> = left_of(old)
+        .into_iter()
+        .chain(extra.iter().copied())
+        .collect();
+    let meet = |c: usize, p: usize| {
+        across.is_some_and(|(at, len)| at[c] == at[p] + len[p] || at[c] + len[c] == at[p])
+    };
+    let stacked = |a: Rect, b: Rect| touches(a, b) && a.right() != b.x && b.right() != a.x;
+    let mut done = vec![false; n];
+    let mut x = vec![0; n];
+    for _ in 0..n {
+        let ready = (0..n).filter(|&j| !done[j] && pairs.iter().all(|&(i, b)| b != j || done[i]));
+        let fed = |j: usize| {
+            pairs
+                .iter()
+                .any(|&(i, b)| b == j && touches(old[i], old[j]))
+        };
+        let held = |j: usize| (0..n).any(|p| done[p] && stacked(old[j], old[p]));
+        let j = ready.min_by_key(|&j| (j != anchor, !fed(j), !held(j)))?;
+        let reach = (pairs.iter().filter(|p| p.1 == j))
+            .map(|&(i, _)| x[i] + widths[i])
+            .max();
+        let base = match reach {
+            Some(r) if fed(j) => r,
+            _ if j == anchor => old[j].x,
+            _ => (0..n)
+                .filter(|&p| done[p] && stacked(old[j], old[p]))
+                .min_by_key(|&p| !meet(j, p))
+                .map_or(old[j].x, |p| {
+                    line_up(
+                        (old[j].x, old[j].right()),
+                        (old[p].x, old[p].right()),
+                        (x[p], x[p] + widths[p]),
+                        widths[j],
+                    )
+                }),
+        };
+        x[j] = reach.map_or(base, |r| base.max(r));
+        done[j] = true;
+    }
+    Some(x)
+}
+
+/// Which of `rects` join `from` through touching edges.
+fn joined(rects: &[Rect], from: usize) -> Vec<bool> {
+    let mut seen = vec![false; rects.len()];
+    let mut stack = vec![from];
+    while let Some(i) = stack.pop() {
+        if std::mem::replace(&mut seen[i], true) {
+            continue;
+        }
+        stack.extend((0..rects.len()).filter(|&j| !seen[j] && touches(rects[i], rects[j])));
+    }
+    seen
+}
+
+/// Whether `now` keeps the order every pair of `old` had side by side or one above the other.
+fn kept(old: &[Rect], now: &[Rect]) -> bool {
+    let (rows, cols) = (
+        left_of(old),
+        left_of(&old.iter().map(|r| turned(*r)).collect::<Vec<_>>()),
+    );
+    rows.iter().all(|&(i, j)| now[i].right() <= now[j].x)
+        && cols.iter().all(|&(i, j)| now[i].bottom() <= now[j].y)
+}
+
+/// The shortest move of the tiles `part` marks that sets one flush against a tile it lay beside,
+/// lined up as before, and joins more tiles to `anchor`, keeping every order and overlapping none.
+fn rejoin(old: &[Rect], now: &[Rect], part: &[bool], anchor: usize) -> Option<(i32, i32)> {
+    let n = old.len();
+    let held = |rects: &[Rect]| joined(rects, anchor).iter().filter(|j| **j).count();
+    let was = held(now);
+    let mut best: Option<(i32, (i32, i32))> = None;
+    for j in (0..n).filter(|&j| part[j]) {
+        for i in (0..n).filter(|&i| !part[i]) {
+            let (o, p, a, b) = (old[j], old[i], now[j], now[i]);
+            let along = |o0: i32, p0: i32, a0: i32, a1: i32, b0: i32, b1: i32| {
+                [b0 - a0, b1 - a1, b0 + o0 - p0 - a0]
+            };
+            let mut moves = Vec::new();
+            if spans_meet((o.y, o.bottom()), (p.y, p.bottom())) {
+                let dx = if o.x < p.x {
+                    b.x - a.right()
+                } else {
+                    b.right() - a.x
+                };
+                let dys = along(o.y, p.y, a.y, a.bottom(), b.y, b.bottom());
+                moves.extend(dys.map(|dy| (dx, dy)));
+            }
+            if spans_meet((o.x, o.right()), (p.x, p.right())) {
+                let dy = if o.y < p.y {
+                    b.y - a.bottom()
+                } else {
+                    b.bottom() - a.y
+                };
+                let dxs = along(o.x, p.x, a.x, a.right(), b.x, b.right());
+                moves.extend(dxs.map(|dx| (dx, dy)));
+            }
+            for (dx, dy) in moves {
+                let moved: Vec<Rect> = (0..n)
+                    .map(|t| {
+                        let r = now[t];
+                        if part[t] {
+                            Rect::new(r.x + dx, r.y + dy, r.width, r.height)
+                        } else {
+                            r
+                        }
+                    })
+                    .collect();
+                let clear = (0..n)
+                    .all(|t| !part[t] || (0..n).all(|u| part[u] || !overlaps(moved[t], moved[u])));
+                let met = held(&moved) > was;
+                let cost = dx.abs() + dy.abs();
+                if clear && met && kept(old, &moved) && best.is_none_or(|(c, _)| cost < c) {
+                    best = Some((cost, (dx, dy)));
+                }
+            }
+        }
+    }
+    best.map(|(_, m)| m)
+}
+
+/// Lays `tiles` (new sizes) out again from `before` (a whole layout) keeping every side-by-side and
+/// above-below order; `anchor` stays put unless an output ended left of or above it.
+pub fn resize(before: &[Tile], tiles: &mut [Tile], anchor: usize) {
+    let n = tiles.len();
+    debug_assert!(
+        anchor < n && before.len() == n,
+        "resize takes the same tiles twice"
+    );
+    if anchor >= n || before.len() != n {
+        if n > 0 {
+            settle(tiles, anchor.min(n - 1));
+        }
+        return;
+    }
+    let old: Vec<Rect> = before.iter().map(Tile::rect).collect();
+    let across: Vec<Rect> = old.iter().map(|r| turned(*r)).collect();
+    let (widths, heights): (Vec<i32>, Vec<i32>) = tiles.iter().map(|t| t.size).unzip();
+    let (mut extra_x, mut extra_y) = (Vec::new(), Vec::new());
+    let mut placed = None;
+    for _ in 0..n * n + 1 {
+        let Some((xs, ys)) = (|| {
+            let mut xs = solve_axis(&old, &widths, anchor, &extra_x, None)?;
+            let mut ys = solve_axis(&across, &heights, anchor, &extra_y, Some((&xs, &widths)))?;
+            for _ in 0..2 {
+                xs = solve_axis(&old, &widths, anchor, &extra_x, Some((&ys, &heights)))?;
+                ys = solve_axis(&across, &heights, anchor, &extra_y, Some((&xs, &widths)))?;
+            }
+            Some((xs, ys))
+        })() else {
+            break;
+        };
+        let now: Vec<Rect> = (0..n)
+            .map(|i| Rect::new(xs[i], ys[i], widths[i], heights[i]))
+            .collect();
+        let clash = (0..n)
+            .flat_map(|i| (i + 1..n).map(move |j| (i, j)))
+            .find(|&(i, j)| overlaps(now[i], now[j]));
+        let Some((i, j)) = clash else {
+            placed = Some(now);
+            break;
+        };
+        let apart = |a: usize, b: usize| (old[a].right() <= old[b].x, old[a].bottom() <= old[b].y);
+        let ((ix, iy), (jx, jy)) = (apart(i, j), apart(j, i));
+        if !(ix || jx) || !(iy || jy) {
+            break;
+        }
+        let (a, b) = if ix { (i, j) } else { (j, i) };
+        let (c, d) = if iy { (i, j) } else { (j, i) };
+        if now[a].right() - now[b].x <= now[c].bottom() - now[d].y {
+            extra_x.push((a, b));
+        } else {
+            extra_y.push((c, d));
+        }
+    }
+    for _ in 0..n {
+        let Some(now) = placed.as_mut() else {
+            break;
+        };
+        let main = joined(now, anchor);
+        let Some(cut) = (0..n).find(|&t| !main[t]) else {
+            break;
+        };
+        let part = joined(now, cut);
+        let order = (0..n)
+            .filter(|&t| part[t])
+            .chain((0..n).filter(|&t| !part[t]));
+        let alone = order.map(|t| (0..n).map(|u| u == t).collect());
+        let moved = std::iter::once(part.clone())
+            .chain(alone)
+            .find_map(|p: Vec<bool>| rejoin(&old, now, &p, anchor).map(|m| (p, m)));
+        let Some((part, (dx, dy))) = moved else {
+            placed = None;
+            break;
+        };
+        for (r, _) in now.iter_mut().zip(&part).filter(|(_, p)| **p) {
+            *r = Rect::new(r.x + dx, r.y + dy, r.width, r.height);
+        }
+    }
+    let placed = placed.filter(|now| joined(now, anchor).iter().all(|j| *j));
+    if let Some(now) = placed {
+        for (t, r) in tiles.iter_mut().zip(&now) {
+            t.pos = (r.x, r.y);
+        }
+        if let (Some(was), Some(now)) = (bounds(before), bounds(tiles)) {
+            for t in tiles.iter_mut() {
+                t.pos = (t.pos.0 + was.x - now.x, t.pos.1 + was.y - now.y);
+            }
+        }
+        return;
+    }
+    let sizes: Vec<_> = tiles.iter().map(|t| t.size).collect();
+    log::warn!(
+        "resize could not keep the order of {n} outputs, settling instead: {before:?} anchor {anchor} sizes {sizes:?}"
+    );
+    debug_assert!(
+        false,
+        "resize could not keep the order of {before:?} anchor {anchor} sizes {sizes:?}"
+    );
+    for (t, b) in tiles.iter_mut().zip(before) {
+        t.pos = b.pos;
+    }
+    settle(tiles, anchor);
+}
+
 pub fn settle(tiles: &mut [Tile], fixed: usize) {
     if fixed >= tiles.len() {
         return;
@@ -610,6 +889,407 @@ mod tests {
         let corner = [tile(1, (0, 0), (10, 10)), tile(2, (10, 10), (10, 10))];
         assert!(!whole(&corner), "corners alone do not join");
         assert!(whole(&[]) && whole(&apart[..1]));
+    }
+
+    /// `before` resized to `sizes` around `anchor`: the places, checked whole.
+    fn resized(before: &[Tile], sizes: &[(i32, i32)], anchor: usize) -> Vec<(i32, i32)> {
+        let mut t = before.to_vec();
+        for (t, s) in t.iter_mut().zip(sizes) {
+            t.size = *s;
+        }
+        resize(before, &mut t, anchor);
+        assert!(whole(&t), "{t:?}");
+        t.iter().map(|t| t.pos).collect()
+    }
+
+    #[test]
+    fn a_left_output_that_grows_keeps_its_place_and_pushes_its_right_neighbour() {
+        let before = [tile(1, (0, 0), (960, 540)), tile(2, (960, 0), (1440, 900))];
+        assert_eq!(
+            resized(&before, &[(1920, 1080), (1440, 900)], 0),
+            [(0, 0), (1920, 0)]
+        );
+    }
+
+    #[test]
+    fn a_left_output_that_shrinks_pulls_its_right_neighbour_in() {
+        let before = [
+            tile(1, (0, 0), (1920, 1080)),
+            tile(2, (1920, 0), (1440, 900)),
+        ];
+        assert_eq!(
+            resized(&before, &[(960, 540), (1440, 900)], 0),
+            [(0, 0), (960, 0)]
+        );
+    }
+
+    #[test]
+    fn a_right_output_that_changes_leaves_its_left_neighbour_and_keeps_its_place() {
+        let before = [
+            tile(1, (0, 0), (1920, 1080)),
+            tile(2, (1920, 0), (1440, 900)),
+        ];
+        assert_eq!(
+            resized(&before, &[(1920, 1080), (720, 450)], 1),
+            [(0, 0), (1920, 0)]
+        );
+        assert_eq!(
+            resized(&before, &[(1920, 1080), (2880, 1800)], 1),
+            [(0, 0), (1920, 0)]
+        );
+    }
+
+    #[test]
+    fn an_output_left_of_the_changed_one_moves_with_its_left_edge() {
+        let before = [
+            tile(1, (0, 0), (1920, 1080)),
+            tile(2, (1920, 0), (1440, 900)),
+        ];
+        assert_eq!(
+            resized(&before, &[(960, 540), (1440, 900)], 1),
+            [(0, 0), (960, 0)],
+            "it ends against the anchor's left edge, and the layout's corner stays at the origin"
+        );
+    }
+
+    #[test]
+    fn a_bottom_lined_up_neighbour_stays_lined_up_and_the_corner_stays_put() {
+        let before = [
+            tile(1, (0, 0), (1920, 1080)),
+            tile(2, (1920, 180), (1440, 900)),
+        ];
+        assert_eq!(
+            resized(&before, &[(960, 540), (1440, 900)], 0),
+            [(0, 360), (960, 0)]
+        );
+        let offset = [
+            tile(1, (0, 0), (1920, 1080)),
+            tile(2, (1920, 100), (1280, 720)),
+        ];
+        assert_eq!(
+            resized(&offset, &[(2560, 1440), (1280, 720)], 0),
+            [(0, 0), (2560, 100)],
+            "an offset along the edge is kept"
+        );
+        assert_eq!(
+            resized(&offset, &[(960, 90), (1280, 720)], 0),
+            [(0, 0), (960, 0)],
+            "an offset past the shrunk edge lines the tops up"
+        );
+    }
+
+    #[test]
+    fn a_vertical_stack_follows_the_top_outputs_height() {
+        let before = [
+            tile(1, (0, 0), (1920, 1080)),
+            tile(2, (0, 1080), (1440, 900)),
+        ];
+        assert_eq!(
+            resized(&before, &[(960, 540), (1440, 900)], 0),
+            [(0, 0), (0, 540)]
+        );
+        assert_eq!(
+            resized(&before, &[(2560, 1440), (1440, 900)], 0),
+            [(0, 0), (0, 1440)]
+        );
+        assert_eq!(
+            resized(&before, &[(1920, 1080), (2880, 1800)], 1),
+            [(0, 0), (0, 1080)],
+            "the lower one grows down"
+        );
+        let right_lined = [
+            tile(1, (0, 0), (1920, 1080)),
+            tile(2, (480, 1080), (1440, 900)),
+        ];
+        assert_eq!(
+            resized(&right_lined, &[(1920, 1080), (720, 450)], 1),
+            [(0, 0), (1200, 1080)],
+            "right edges stay lined up"
+        );
+        assert_eq!(
+            resized(&right_lined, &[(960, 540), (1440, 900)], 0),
+            [(480, 0), (0, 540)]
+        );
+    }
+
+    #[test]
+    fn a_row_of_three_keeps_its_order_as_the_middle_one_changes() {
+        let before = [
+            tile(1, (0, 0), (1920, 1080)),
+            tile(2, (1920, 0), (1920, 1080)),
+            tile(3, (3840, 0), (1280, 1024)),
+        ];
+        let sizes = [(1920, 1080), (960, 540), (1280, 1024)];
+        assert_eq!(resized(&before, &sizes, 1), [(0, 0), (1920, 0), (2880, 0)]);
+        let sizes = [(1920, 1080), (3840, 2160), (1280, 1024)];
+        assert_eq!(resized(&before, &sizes, 1), [(0, 0), (1920, 0), (5760, 0)]);
+        let sizes = [(960, 540), (1920, 1080), (1280, 1024)];
+        assert_eq!(
+            resized(&before, &sizes, 0),
+            [(0, 0), (960, 0), (2880, 0)],
+            "the first one shrinking pulls both in"
+        );
+    }
+
+    #[test]
+    fn a_neighbour_that_would_overlap_is_pushed_on_past_it() {
+        let before = [
+            tile(1, (0, 0), (1920, 1080)),
+            tile(2, (1920, 0), (1920, 1080)),
+            tile(3, (0, 1080), (1920, 1080)),
+        ];
+        assert_eq!(
+            resized(&before, &[(960, 540), (1920, 1080), (1920, 1080)], 0),
+            [(0, 0), (960, 0), (0, 1080)],
+            "below the first it would run under the second, so it goes below that"
+        );
+    }
+
+    /// Every pair that lay side by side or one above the other in `before` keeps that order in
+    /// `after`.
+    fn sides_kept(before: &[Tile], after: &[(i32, i32)], sizes: &[(i32, i32)]) {
+        let now: Vec<Rect> = (after.iter().zip(sizes))
+            .map(|(p, s)| Rect::new(p.0, p.1, s.0, s.1))
+            .collect();
+        for i in 0..before.len() {
+            for j in 0..before.len() {
+                let (a, b) = (before[i].rect(), before[j].rect());
+                if spans_meet((a.y, a.bottom()), (b.y, b.bottom())) && a.right() <= b.x {
+                    assert!(now[i].right() <= now[j].x, "{i} stays left of {j}: {now:?}");
+                }
+                if spans_meet((a.x, a.right()), (b.x, b.right())) && a.bottom() <= b.y {
+                    assert!(now[i].bottom() <= now[j].y, "{i} stays above {j}: {now:?}");
+                }
+            }
+        }
+    }
+
+    /// `before` with each output in turn at half, four thirds and turned, every result whole
+    /// with the order kept, and unchanged around each anchor, every place kept.
+    fn resizes_keep_order(before: &[Tile]) {
+        let places: Vec<_> = before.iter().map(|t| t.pos).collect();
+        for anchor in 0..before.len() {
+            let (w, h) = before[anchor].size;
+            for size in [(w / 2, h / 2), (w * 4 / 3, h * 4 / 3), (h, w)] {
+                let mut sizes: Vec<_> = before.iter().map(|t| t.size).collect();
+                sizes[anchor] = size;
+                let after = resized(before, &sizes, anchor);
+                sides_kept(before, &after, &sizes);
+            }
+            let sizes: Vec<_> = before.iter().map(|t| t.size).collect();
+            assert_eq!(resized(before, &sizes, anchor), places, "{before:?}");
+        }
+    }
+
+    /// `before` with every pair of outputs changed at once, as turning every panel does.
+    fn pair_resizes_keep_order(before: &[Tile]) {
+        let changes = |(w, h): (i32, i32)| [(w / 2, h / 2), (w * 4 / 3, h * 4 / 3), (h, w)];
+        for a in 0..before.len() {
+            for b in a + 1..before.len() {
+                for sa in changes(before[a].size) {
+                    for sb in changes(before[b].size) {
+                        let mut sizes: Vec<_> = before.iter().map(|t| t.size).collect();
+                        (sizes[a], sizes[b]) = (sa, sb);
+                        for anchor in [a, b] {
+                            let after = resized(before, &sizes, anchor);
+                            sides_kept(before, &after, &sizes);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Every order of `0..n`.
+    fn orders(n: usize) -> Vec<Vec<usize>> {
+        if n == 0 {
+            return vec![Vec::new()];
+        }
+        let mut all = Vec::new();
+        for rest in orders(n - 1) {
+            for at in 0..n {
+                let mut o = rest.clone();
+                o.insert(at, n - 1);
+                all.push(o);
+            }
+        }
+        all
+    }
+
+    #[test]
+    fn three_over_one_and_one_over_three_keep_their_rows_in_any_output_order() {
+        let wide = |y| tile(0, (0, y), (3840, 1080));
+        let row = |y| [0, 1280, 2560].map(|x| tile(0, (x, y), (1280, 1024)));
+        let over: Vec<Tile> = [&[wide(1024)][..], &row(0)[..]].concat();
+        let under: Vec<Tile> = [&[wide(0)][..], &row(1080)[..]].concat();
+        for shape in [over, under] {
+            for order in orders(4) {
+                let mut t = vec![tile(0, (0, 0), (0, 0)); 4];
+                for (from, &to) in order.iter().enumerate() {
+                    t[to] = tile(to as u32 + 1, shape[from].pos, shape[from].size);
+                }
+                resizes_keep_order(&t);
+            }
+        }
+        let t = [
+            tile(1, (0, 1024), (3840, 1080)),
+            tile(2, (0, 0), (1280, 1024)),
+            tile(3, (2560, 0), (1280, 1024)),
+            tile(4, (1280, 0), (1280, 1024)),
+        ];
+        let sizes = [(1920, 540), (1280, 1024), (1280, 1024), (1280, 1024)];
+        assert_eq!(
+            resized(&t, &sizes, 0),
+            [(0, 1024), (0, 0), (2560, 0), (1280, 0)],
+            "the row stays in order above the shrunk screen"
+        );
+    }
+
+    /// Every layout of up to four outputs built by putting each new one against a side of one
+    /// already there, start, end or 300 px along, at one of three sizes.
+    fn built(n: usize) -> Vec<Vec<Tile>> {
+        let sizes = [(1920, 1080), (1280, 1024), (2560, 1440)];
+        let mut layouts = vec![vec![tile(1, (0, 0), sizes[0])]];
+        let mut seen = std::collections::HashSet::new();
+        for k in 1..n {
+            let mut next = Vec::new();
+            for l in &layouts {
+                for e in l.iter().map(Tile::rect) {
+                    for (w, h) in sizes {
+                        let xs = [e.x, e.right() - w, e.x + 300];
+                        let ys = [e.y, e.bottom() - h, e.y + 300];
+                        let mut at = Vec::new();
+                        for y in ys {
+                            at.push((e.right(), y));
+                            at.push((e.x - w, y));
+                        }
+                        for x in xs {
+                            at.push((x, e.bottom()));
+                            at.push((x, e.y - h));
+                        }
+                        for pos in at {
+                            let r = Rect::new(pos.0, pos.1, w, h);
+                            if !touches(r, e) || l.iter().any(|t| overlaps(r, t.rect())) {
+                                continue;
+                            }
+                            let mut grown = l.clone();
+                            grown.push(tile(k as u32 + 1, pos, (w, h)));
+                            let mut key: Vec<_> = grown.iter().map(|t| (t.pos, t.size)).collect();
+                            key.sort();
+                            if seen.insert(key) {
+                                next.push(grown);
+                            }
+                        }
+                    }
+                }
+            }
+            layouts = next;
+        }
+        layouts
+    }
+
+    #[test]
+    fn every_built_layout_keeps_its_order_whichever_output_changes() {
+        let mut count = 0;
+        for n in 2..=4 {
+            for l in built(n) {
+                assert!(whole(&l));
+                resizes_keep_order(&l);
+                count += 1;
+            }
+        }
+        assert!(count > 30_000, "{count} layouts");
+    }
+
+    #[test]
+    fn every_built_layout_keeps_its_order_when_two_outputs_change_at_once() {
+        for n in 2..=3 {
+            for l in built(n) {
+                pair_resizes_keep_order(&l);
+            }
+        }
+    }
+
+    #[test]
+    fn a_grid_stays_a_grid_whichever_output_changes() {
+        let before = [
+            tile(1, (0, 0), (1920, 1080)),
+            tile(2, (1920, 0), (1920, 1080)),
+            tile(3, (0, 1080), (1920, 1080)),
+            tile(4, (1920, 1080), (1920, 1080)),
+        ];
+        for anchor in 0..4 {
+            for size in [(960, 540), (2560, 1440)] {
+                let mut sizes = [(1920, 1080); 4];
+                sizes[anchor] = size;
+                let after = resized(&before, &sizes, anchor);
+                sides_kept(&before, &after, &sizes);
+            }
+        }
+        let shrunk = [(960, 540), (1920, 1080), (1920, 1080), (1920, 1080)];
+        assert_eq!(
+            resized(&before, &shrunk, 0),
+            [(0, 0), (960, 0), (0, 1080), (1920, 1080)],
+            "the lower right one takes x from its left neighbour and y from the one above"
+        );
+        let grown = [(2560, 1440), (1920, 1080), (1920, 1080), (1920, 1080)];
+        assert_eq!(
+            resized(&before, &grown, 0),
+            [(0, 0), (2560, 0), (0, 1440), (1920, 1440)]
+        );
+    }
+
+    #[test]
+    fn an_output_beside_a_tall_one_and_below_another_keeps_both_sides() {
+        let before = [
+            tile(1, (0, 0), (1920, 1080)),
+            tile(2, (1920, 0), (1920, 2160)),
+            tile(3, (0, 1080), (1920, 1080)),
+        ];
+        let sizes = [(960, 540), (1920, 2160), (1920, 1080)];
+        let after = resized(&before, &sizes, 0);
+        sides_kept(&before, &after, &sizes);
+        assert_eq!(
+            after,
+            [(0, 540), (1920, 0), (0, 1080)],
+            "the third stays below the first and left of the tall one, bottoms lined up"
+        );
+    }
+
+    #[test]
+    fn an_output_beside_two_stays_against_the_one_that_kept_its_size() {
+        let before = [
+            tile(1, (0, 1080), (1920, 1080)),
+            tile(2, (1920, 0), (1920, 2160)),
+            tile(3, (0, 0), (1440, 1080)),
+        ];
+        assert_eq!(
+            resized(&before, &[(960, 540), (1920, 2160), (1440, 1080)], 0),
+            [(0, 1080), (1440, 0), (0, 0)],
+            "the tall one stays right of the upper one"
+        );
+        let turned: Vec<Tile> = (before.iter())
+            .map(|t| tile(t.number, (t.pos.1, t.pos.0), (t.size.1, t.size.0)))
+            .collect();
+        assert_eq!(
+            resized(&turned, &[(540, 960), (2160, 1920), (1080, 1440)], 0),
+            [(1080, 0), (0, 1440), (0, 0)],
+            "the wide one stays below the left one"
+        );
+    }
+
+    #[test]
+    fn unchanged_sizes_leave_every_place() {
+        let before = [
+            tile(1, (100, 50), (1920, 1080)),
+            tile(2, (2020, 300), (1440, 900)),
+            tile(3, (580, 1130), (1280, 1024)),
+        ];
+        let sizes: Vec<_> = before.iter().map(|t| t.size).collect();
+        let places: Vec<_> = before.iter().map(|t| t.pos).collect();
+        for anchor in 0..3 {
+            assert_eq!(resized(&before, &sizes, anchor), places);
+        }
     }
 
     fn well() -> (Arrange, Layout) {
