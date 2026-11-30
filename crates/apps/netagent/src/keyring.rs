@@ -102,9 +102,9 @@ const BINDING_KEYS: [&str; 7] = [
 /// The attributes an item of profile `s` carries beside its slot's when the profile isn't limited
 /// to this user: the SSID in hex and the Wi-Fi key management; a digest of every 802.1X setting
 /// but the secrets and their flags, and one of every MACsec setting but its key; a digest of the
-/// PPPoE or ADSL settings but the password, the interface and PPP's authentication choices; a
-/// digest of the VPN plugin, the VPN user name and the plugin's data but its flags. Empty for a
-/// profile only this user may change.
+/// PPPoE or ADSL settings but the password, the interface, the card and match rules and PPP's
+/// authentication choices; a digest of the VPN plugin, the VPN user name and the plugin's data
+/// but its flags. Empty for a profile only this user may change.
 pub fn binding(s: &Settings, owned: bool) -> Vec<Attribute> {
     if owned {
         return Vec::new();
@@ -154,21 +154,35 @@ pub fn binding(s: &Settings, owned: bool) -> Vec<Attribute> {
 }
 
 /// A digest of dial-up group `g` of `s`, named `setting`, but its secrets and their flags, with
-/// the interface it dials on and the `ppp` settings, which say how the password may go out.
+/// the interface it dials on, the card (`802-3-ethernet.mac-address`) and `match` rules that pick
+/// the devices it may use, and the `ppp` settings, which say how the password may go out.
 fn dial_digest(s: &Settings, g: &Group, setting: &str) -> String {
     let secret = |k: &str| {
         let key = k.strip_suffix("-flags").unwrap_or(k);
         need::secret_keys(setting).contains(&key)
     };
     let group = group_digest(g, secret);
-    let ppp = (s.0.get("ppp")).map(|g| group_digest(g, |_| false));
-    let parts = [
+    let of = |name: &str| (s.0.get(name)).map(|g| group_digest(g, |_| false));
+    // Only when set, so a profile that pins neither keeps the items it has.
+    let set = |name: &str| (s.0.get(name)).filter(|g| !g.is_empty()).and(of(name));
+    let (ppp, card, rules) = (of("ppp"), set("802-3-ethernet"), set("match"));
+    let mut parts: Vec<&[u8]> = vec![
         group.as_bytes(),
         b"\0",
         s.text("connection", "interface-name").as_bytes(),
         b"\0",
         ppp.as_deref().unwrap_or_default().as_bytes(),
     ];
+    if card.is_some() || rules.is_some() {
+        parts.extend([
+            b"\0e".as_slice(),
+            card.as_deref().unwrap_or_default().as_bytes(),
+        ]);
+        parts.extend([
+            b"\0m".as_slice(),
+            rules.as_deref().unwrap_or_default().as_bytes(),
+        ]);
+    }
     digest(parts)
 }
 
