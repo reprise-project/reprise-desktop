@@ -467,14 +467,9 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
     };
     let owned = *s;
     // Dark Glass remaps only the control art; the glass keeps its colour,
-    // and so do the progress bar's green fill, the help mark's white ? on its blue disc and the
-    // round Slide Show button.
+    // and so do the progress bar's green fill and the help mark's white ? on its blue disc.
     let ink = move |(part, img): (Part, PartImage)| {
-        let remap = is_dark
-            && !matches!(
-                part,
-                Part::ProgressChunk | Part::CommandHelp | Part::SlideShow
-            );
+        let remap = is_dark && !matches!(part, Part::ProgressChunk | Part::CommandHelp);
         (part, if remap { dark::remap_part(img) } else { img })
     };
     let style = crate::style::Style::new(
@@ -643,10 +638,14 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
         .fold(style, |st, (part, paint)| {
             st.with_painted(part, move || ink((part, paint(scale))).1)
         });
+    let tint = navrow::Tint::new(s);
     let style = navrow::glass_painters()
         .into_iter()
         .fold(style, |st, (part, paint)| {
-            st.with_painted(part, move || paint(scale))
+            st.with_painted(part, move || paint(tint, scale))
+        })
+        .with_painted(Part::SlideShow, move || {
+            picturebar::slide_show(|st| navrow::orb_inks(tint, st), scale)
         });
     let style = if is_dark {
         style
@@ -782,7 +781,6 @@ const GROUPS: [Group; 14] = [
             Part::PictureStrip,
             Part::PicturePill,
             Part::PictureStep,
-            Part::SlideShow,
             Part::PictureGlyph,
             Part::PictureGround,
         ],

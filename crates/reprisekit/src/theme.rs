@@ -16,6 +16,11 @@ impl Color {
         Color { r, g, b }
     }
 
+    /// `#rrggbb`, which [`Color::parse`] reads back.
+    pub fn hex(self) -> String {
+        format!("#{:02x}{:02x}{:02x}", self.r, self.g, self.b)
+    }
+
     pub fn parse(s: &str) -> Option<Color> {
         let s = s.trim();
         if let Some(hex) = s.strip_prefix('#') {

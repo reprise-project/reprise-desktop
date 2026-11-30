@@ -1,8 +1,10 @@
 //! Glass's nav row parts, drawn from shapes at the style's scale: the pill and the round Back and
 //! Forward buttons with the recent places drop after them, which keep their colours over the
-//! frame's glass in either mode, and the search field with its magnifier and clear button,
-//! which dark Glass remaps as it does every field.
+//! frame's glass in either mode and follow the glass colour ([`Tint`]), and the search field with
+//! its magnifier and clear button, which dark Glass remaps as it does every field.
 
+use super::Settings;
+use super::tint::balance;
 use crate::raster::{Canvas, Insets};
 use crate::shape::{CLEAR, Glyph, Px, Stops, centre, draw, ellipse, glyph, over, polygon, premul};
 use crate::shape::{rounded, shares, stroke};
@@ -28,6 +30,8 @@ pub(super) const CLEAR_STATES: [State; 3] = [State::Normal, State::Hot, State::P
 
 /// A part's painter at a scale.
 pub(super) type Painter = fn(i32) -> PartImage;
+/// A part's painter in a glass colour at a scale.
+pub(super) type TintedPainter = fn(Tint, i32) -> PartImage;
 
 pub(super) const fn rgb(v: u32) -> Color {
     Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
@@ -42,6 +46,7 @@ fn solid(v: u32) -> Px {
 
 /// One orb state: its ring top and bottom, the gloss over its upper half and the deep blue
 /// under the split, and the cyan its lower rim glows in.
+#[derive(Clone, Copy)]
 pub(super) struct Orb {
     pub ring: [u32; 2],
     pub upper: [(f64, u32); 3],
@@ -121,6 +126,80 @@ const RECENT_FILL: u32 = 0x398CC9;
 const RECENT_LINE: u32 = 0x052959;
 const RECENT_GREYED: [u32; 2] = [0x8A9AB0, 0x44546A];
 
+/// The luma weights of red, green and blue; the inks turn and fade around their luma, so the
+/// arrow keeps its contrast in any glass colour.
+const LUMA: [f64; 3] = [0.299, 0.587, 0.114];
+/// The most a saturated glass colour or a high intensity deepens the inks' colour.
+const MAX_GAIN: f64 = 1.5;
+
+/// The orbs', pill's and drop's inks for a glass colour and intensity. The inks are drawn for the
+/// default glass colour and intensity; another turns their hue by the colour's against the
+/// default's and scales their colour by its saturation and by how much colour the intensity
+/// shows ([`balance`]), so grey or black at intensity 0 draws them grey.
+#[derive(Clone, Copy)]
+pub(super) struct Tint {
+    /// Radians in the colour-difference plane.
+    turn: f64,
+    gain: f64,
+}
+
+impl Tint {
+    pub(super) fn new(s: &Settings) -> Tint {
+        let base = Settings::default();
+        let sat = |c: Color| super::orb::hue_of(c).1;
+        let shown = |intensity: u8| 1.0 - balance(intensity)[2];
+        let gain = sat(s.color) / sat(base.color) * shown(s.intensity) / shown(base.intensity);
+        let angle = |c: Color| {
+            let [_, cb, cr] = ycc([c.r, c.g, c.b].map(f64::from));
+            cr.atan2(cb)
+        };
+        Tint {
+            turn: angle(s.color) - angle(base.color),
+            gain: gain.min(MAX_GAIN),
+        }
+    }
+
+    pub(super) fn ink(self, v: u32) -> u32 {
+        let [y, cb, cr] = ycc([16, 8, 0].map(|s| f64::from((v >> s) & 0xFF)));
+        let (sin, cos) = self.turn.sin_cos();
+        let (cb, cr) = (
+            (cb * cos - cr * sin) * self.gain,
+            (cb * sin + cr * cos) * self.gain,
+        );
+        let ch = |k: f64| k.round().clamp(0.0, 255.0) as u32;
+        let [r, g, b] = from_ycc([y, cb, cr]).map(ch);
+        r << 16 | g << 8 | b
+    }
+}
+
+/// Red, green and blue as luma and the two colour differences.
+fn ycc([r, g, b]: [f64; 3]) -> [f64; 3] {
+    let y = LUMA[0] * r + LUMA[1] * g + LUMA[2] * b;
+    [
+        y,
+        (b - y) / (2.0 * (1.0 - LUMA[2])),
+        (r - y) / (2.0 * (1.0 - LUMA[0])),
+    ]
+}
+
+fn from_ycc([y, cb, cr]: [f64; 3]) -> [f64; 3] {
+    let r = y + cr * 2.0 * (1.0 - LUMA[0]);
+    let b = y + cb * 2.0 * (1.0 - LUMA[2]);
+    [r, (y - LUMA[0] * r - LUMA[2] * b) / LUMA[1], b]
+}
+
+impl Orb {
+    fn tinted(&self, t: Tint) -> Orb {
+        Orb {
+            ring: self.ring.map(|v| t.ink(v)),
+            upper: self.upper.map(|(at, v)| (at, t.ink(v))),
+            lower: self.lower.map(|(at, v)| (at, t.ink(v))),
+            rim: self.rim.map(|v| t.ink(v)),
+            arrow: (t.ink(self.arrow.0), self.arrow.1),
+        }
+    }
+}
+
 /// The search field's edge, darker at the top; the alpha of its edge, inner line and face per
 /// [`FIELD_STATES`]; then the magnifier's ink and its lens's white.
 pub(super) struct FieldInks {
@@ -161,12 +240,12 @@ const CLEAR_BOX: [[u32; 3]; 2] = [
     [0x6E9DC0, 0xC2E4F6, 0xA9D9F2],
 ];
 
-/// The parts over the frame's glass, which keep their light art in dark Glass.
-pub fn glass_painters() -> [(Part, Painter); 4] {
+/// The parts over the frame's glass, which keep their light art in dark Glass, in a glass colour.
+pub(super) fn glass_painters() -> [(Part, TintedPainter); 4] {
     [
         (Part::NavPill, pill_part),
-        (Part::NavBack, |d| orb_part(false, d)),
-        (Part::NavForward, |d| orb_part(true, d)),
+        (Part::NavBack, |t, d| orbs(|s| orb_inks(t, s), false, d)),
+        (Part::NavForward, |t, d| orbs(|s| orb_inks(t, s), true, d)),
         (Part::NavRecent, recent_part),
     ]
 }
@@ -193,24 +272,21 @@ pub(super) fn stack(frames: impl IntoIterator<Item = Canvas>) -> Canvas {
     a
 }
 
-pub(super) fn orb_inks(state: State) -> &'static Orb {
+pub(super) fn orb_inks(tint: Tint, state: State) -> Orb {
     match state {
-        State::Hot => &ORB_HOT,
-        State::Pressed => &ORB_PRESSED,
-        State::Disabled => &ORB_GREYED,
-        _ => &ORB_REST,
+        State::Hot => ORB_HOT,
+        State::Pressed => ORB_PRESSED,
+        State::Disabled => ORB_GREYED,
+        _ => ORB_REST,
     }
-}
-
-fn orb_part(forward: bool, d: i32) -> PartImage {
-    orbs(orb_inks, forward, d)
+    .tinted(tint)
 }
 
 /// Back's (or, `forward`, Forward's) ball in each of [`BUTTON_STATES`], inked by `inks`.
-pub(super) fn orbs(inks: fn(State) -> &'static Orb, forward: bool, d: i32) -> PartImage {
+pub(super) fn orbs(inks: impl Fn(State) -> Orb, forward: bool, d: i32) -> PartImage {
     let d = d.max(1);
     PartImage::new(
-        stack(BUTTON_STATES.map(|s| orb(inks(s), forward, d))),
+        stack(BUTTON_STATES.map(|s| orb(&inks(s), forward, d))),
         &BUTTON_STATES,
         Layout::Vertical,
     )
@@ -265,12 +341,12 @@ fn orb(o: &Orb, forward: bool, d: i32) -> Canvas {
     })
 }
 
-fn pill_part(d: i32) -> PartImage {
+fn pill_part(tint: Tint, d: i32) -> PartImage {
     let d = d.max(1);
     let k = f64::from(d);
     let (w, h) = (f64::from(PILL_W), f64::from(PILL_H));
-    let face = PILL_FACE.map(|(v, a)| premul(rgb(v), a));
-    let line = premul(rgb(PILL_RING.0), PILL_RING.1);
+    let face = PILL_FACE.map(|(v, a)| premul(rgb(tint.ink(v)), a));
+    let line = premul(rgb(tint.ink(PILL_RING.0)), PILL_RING.1);
     let atlas = draw(PILL_W, PILL_H, d, |x, y| {
         let outer = rounded(x, y, w * k, h * k, h / 2.0 * k);
         let inner = rounded(
@@ -289,8 +365,13 @@ fn pill_part(d: i32) -> PartImage {
         .at_scale(d)
 }
 
-fn recent_part(d: i32) -> PartImage {
-    recent(&RECENT, d)
+fn recent_part(tint: Tint, d: i32) -> PartImage {
+    let inks = RecentInks {
+        fill: tint.ink(RECENT.fill),
+        line: tint.ink(RECENT.line),
+        greyed: RECENT.greyed.map(|v| tint.ink(v)),
+    };
+    recent(&inks, d)
 }
 
 /// The recent places drop's triangle and its outline, and greyed, the two of them.
@@ -430,11 +511,15 @@ mod tests {
     use crate::raster::Rect;
 
     fn frame(mode: Mode, part: Part, state: State, d: i32) -> Canvas {
-        let st = style(&Settings {
+        let s = Settings {
             mode,
             ..Settings::default()
-        })
-        .at_scale(d);
+        };
+        frame_in(&s, part, state, d)
+    }
+
+    fn frame_in(s: &Settings, part: Part, state: State, d: i32) -> Canvas {
+        let st = style(s).at_scale(d);
         let img = st.part(part).expect("the part is built");
         let r = img.frame(state);
         let mut c = Canvas::new(r.width as u32, r.height as u32);
@@ -470,6 +555,110 @@ mod tests {
             }
         }
         crate::pins::check("glass/navrow", &got);
+    }
+
+    const TINTED: [Part; 5] = [
+        Part::NavPill,
+        Part::NavBack,
+        Part::NavForward,
+        Part::NavRecent,
+        Part::SlideShow,
+    ];
+
+    fn glass(rgb: [u8; 3], intensity: u8) -> Settings {
+        Settings {
+            color: Color::rgb(rgb[0], rgb[1], rgb[2]),
+            intensity,
+            ..Settings::default()
+        }
+    }
+
+    fn states(part: Part) -> &'static [State] {
+        match part {
+            Part::NavPill => &[State::Normal],
+            _ => &BUTTON_STATES,
+        }
+    }
+
+    #[test]
+    fn the_orbs_pin_per_state_and_scale_in_black_and_red_glass() {
+        let mut got = Vec::new();
+        for (name, s) in [
+            ("Black 0", glass([0, 0, 0], 0)),
+            ("Red 75", glass([201, 24, 15], 75)),
+        ] {
+            for part in TINTED {
+                for &state in states(part) {
+                    for d in [1, 2] {
+                        let key = format!("{name} {part:?} {state:?} @{d}");
+                        got.push((key, fnv(&frame_in(&s, part, state, d))));
+                    }
+                }
+            }
+        }
+        crate::pins::check("glass/navrow-tinted", &got);
+    }
+
+    #[test]
+    fn the_default_glass_colour_keeps_every_ink() {
+        let t = Tint::new(&Settings::default());
+        let orbs = [ORB_REST, ORB_HOT, ORB_PRESSED, ORB_GREYED];
+        let inks = orbs.iter().flat_map(|o| {
+            o.ring
+                .into_iter()
+                .chain(o.upper.map(|(_, v)| v))
+                .chain(o.lower.map(|(_, v)| v))
+                .chain(o.rim)
+                .chain([o.arrow.0])
+        });
+        let other = [
+            PILL_RING.0,
+            PILL_FACE[0].0,
+            PILL_FACE[1].0,
+            RECENT_FILL,
+            RECENT_LINE,
+        ];
+        for v in inks.chain(other).chain(RECENT_GREYED) {
+            assert_eq!(t.ink(v), v, "{v:06X} in the default glass colour");
+        }
+    }
+
+    #[test]
+    fn grey_or_black_glass_at_intensity_0_draws_grey_orbs() {
+        for rgb in [[0, 0, 0], [83, 83, 83]] {
+            let s = glass(rgb, 0);
+            for part in TINTED {
+                for &state in states(part) {
+                    let c = frame_in(&s, part, state, 2);
+                    for (i, &p) in c.pixels.iter().enumerate() {
+                        let ch = [16, 8, 0].map(|k| (p >> k) & 0xFF);
+                        let spread = ch.iter().max().unwrap() - ch.iter().min().unwrap();
+                        assert!(spread <= 2, "{rgb:?} {part:?} {state:?} px {i}: {p:08X}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn red_glass_draws_red_orbs_with_a_clear_arrow() {
+        let s = glass([201, 24, 15], 75);
+        for part in [Part::NavBack, Part::SlideShow] {
+            let c = frame_in(&s, part, State::Normal, 1);
+            let body = c.get(3, 13);
+            let (hue, sat) = super::super::orb::hue_of(rgb(body));
+            let off_red = hue.min(360.0 - hue);
+            assert!(
+                off_red < 15.0 && sat > 0.3,
+                "{part:?} body {body:08X} is red: hue {hue:.0}, saturation {sat:.2}"
+            );
+        }
+        let back = frame_in(&s, Part::NavBack, State::Normal, 1);
+        assert_eq!(
+            back.get(15, 12) & 0xFF_FFFF,
+            0xFF_FFFF,
+            "the arrow stays white"
+        );
     }
 
     #[test]

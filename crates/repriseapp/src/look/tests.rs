@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn theme_from_env_with_no_interface_is_the_default_theme() {
     assert_eq!(
-        theme_from_env(None, None, None, (None, None, None), None),
+        theme_from_env(None, None, None, GlassKeys::default(), None),
         Theme::default(),
         "no REPRISE_INTERFACE and no REPRISE_COLORS must give Theme::default()"
     );
@@ -11,7 +11,7 @@ fn theme_from_env_with_no_interface_is_the_default_theme() {
 
 #[test]
 fn theme_from_env_with_blue_takes_the_blue_style() {
-    let t = theme_from_env(Some("blue"), None, None, (None, None, None), None);
+    let t = theme_from_env(Some("blue"), None, None, GlassKeys::default(), None);
     let blue = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Blue);
     assert_eq!(
         t.colors, blue.colors,
@@ -32,7 +32,7 @@ fn theme_from_env_picks_the_blue_variant() {
             Some("blue"),
             Some(v.as_str()),
             None,
-            (None, None, None),
+            GlassKeys::default(),
             None,
         );
         assert_eq!(t.look, blue_theme(v).look, "{v:?}");
@@ -40,7 +40,7 @@ fn theme_from_env_picks_the_blue_variant() {
     }
     for unknown in [None, Some("green"), Some("Silver")] {
         assert_eq!(
-            theme_from_env(Some("blue"), unknown, None, (None, None, None), None).look,
+            theme_from_env(Some("blue"), unknown, None, GlassKeys::default(), None).look,
             blue_theme(Variant::Blue).look,
             "{unknown:?} is navy"
         );
@@ -50,7 +50,7 @@ fn theme_from_env_picks_the_blue_variant() {
             Some("classic"),
             Some("olive"),
             None,
-            (None, None, None),
+            GlassKeys::default(),
             None
         ),
         Theme::default(),
@@ -60,13 +60,19 @@ fn theme_from_env_picks_the_blue_variant() {
 
 #[test]
 fn the_mode_picks_dark_glass_and_anything_else_is_light() {
-    let dark = theme_from_env(Some("glass"), None, Some("dark"), (None, None, None), None);
-    let light = theme_from_env(Some("glass"), None, None, (None, None, None), None);
+    let dark = theme_from_env(
+        Some("glass"),
+        None,
+        Some("dark"),
+        GlassKeys::default(),
+        None,
+    );
+    let light = theme_from_env(Some("glass"), None, None, GlassKeys::default(), None);
     assert_ne!(dark.look, light.look, "dark Glass is another look");
     assert_eq!(dark.look.style().unwrap().name, "glass-dark");
     for odd in [Some("Dark"), Some(""), Some("dim")] {
         assert_eq!(
-            theme_from_env(Some("glass"), None, odd, (None, None, None), None).look,
+            theme_from_env(Some("glass"), None, odd, GlassKeys::default(), None).look,
             light.look,
             "{odd:?} is light"
         );
@@ -76,11 +82,11 @@ fn the_mode_picks_dark_glass_and_anything_else_is_light() {
             Some("classic"),
             None,
             Some("dark"),
-            (None, None, None),
+            GlassKeys::default(),
             None
         )
         .look,
-        theme_from_env(Some("classic"), None, None, (None, None, None), None).look,
+        theme_from_env(Some("classic"), None, None, GlassKeys::default(), None).look,
         "Classic wears its dark in the colours the compositor hands it"
     );
 }
@@ -92,7 +98,10 @@ fn smoked_glass_inks_labels_on_its_glass_white_in_either_mode() {
             Some("glass"),
             None,
             Some(mode),
-            (Some("smoked"), None, None),
+            GlassKeys {
+                material: Some("smoked"),
+                ..GlassKeys::default()
+            },
             None,
         );
         assert_eq!(
@@ -101,7 +110,13 @@ fn smoked_glass_inks_labels_on_its_glass_white_in_either_mode() {
             "{mode}"
         );
     }
-    let frosted = theme_from_env(Some("glass"), None, Some("light"), (None, None, None), None);
+    let frosted = theme_from_env(
+        Some("glass"),
+        None,
+        Some("light"),
+        GlassKeys::default(),
+        None,
+    );
     assert_eq!(
         reprisekit::look::ink_on_glass(&frosted),
         Some(reprisekit::theme::Color::rgb(0, 0, 0)),
@@ -124,7 +139,19 @@ fn a_glass_material_change_through_the_portal_relooks() {
 #[test]
 fn the_glass_style_picks_onyx_and_an_unknown_one_is_glass() {
     use reprisekit::glass::{Settings, Style};
-    let look = |style| theme_from_env(Some("glass"), None, None, (None, style, None), None).look;
+    let look = |style| {
+        theme_from_env(
+            Some("glass"),
+            None,
+            None,
+            GlassKeys {
+                style,
+                ..GlassKeys::default()
+            },
+            None,
+        )
+        .look
+    };
     let onyx = reprisekit::interfaces::theme_with(
         reprisekit::interface::Interface::Glass,
         Default::default(),
@@ -282,7 +309,7 @@ fn theme_from_env_applies_colors_over_the_blue_style() {
         Some("blue"),
         None,
         None,
-        (None, None, None),
+        GlassKeys::default(),
         Some("window_text=#010203"),
     );
     let blue = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Blue);
@@ -305,7 +332,11 @@ fn a_maximized_onyx_program_inks_its_glass_labels_light_and_others_keep_their_in
             Some("glass"),
             None,
             Some("light"),
-            (None, Some(style), Some(opaque)),
+            GlassKeys {
+                style: Some(style),
+                opaque_max: Some(opaque),
+                ..GlassKeys::default()
+            },
             None,
         )
     };
@@ -326,6 +357,24 @@ fn a_maximized_onyx_program_inks_its_glass_labels_light_and_others_keep_their_in
     ] {
         assert_eq!(ink(&other, true), ink(&other, false), "no opaque navy band");
     }
+}
+
+#[test]
+fn a_glass_colour_or_intensity_change_through_the_portal_relooks() {
+    use reprisebus::appearance::{GLASS_COLOR, GLASS_INTENSITY};
+    let mut look = Look {
+        interface: Some("glass".into()),
+        ..Look::default()
+    };
+    let before = look.theme().look;
+    assert!(look.set(GLASS_COLOR, "#000000".into()));
+    let black = look.theme().look;
+    assert_ne!(black, before, "black glass");
+    assert!(look.set(GLASS_INTENSITY, "0".into()));
+    assert_ne!(look.theme().look, black, "at intensity 0");
+    assert!(look.set(GLASS_COLOR, "#70affc".into()));
+    assert!(look.set(GLASS_INTENSITY, "42".into()));
+    assert_eq!(look.theme().look, before, "the default again");
 }
 
 #[test]

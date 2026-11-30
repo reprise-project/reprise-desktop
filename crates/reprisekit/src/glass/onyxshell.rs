@@ -231,12 +231,12 @@ pub(super) fn restyle(st: crate::style::Style, s: &Settings, d: i32) -> crate::s
         .with_panes(panes(mode))
 }
 
-fn orb_inks(state: State) -> &'static Orb {
+fn orb_inks(state: State) -> Orb {
     match state {
-        State::Hot => &ORB_HOT,
-        State::Pressed => &ORB_PRESSED,
-        State::Disabled => &ORB_GREYED,
-        _ => &ORB_REST,
+        State::Hot => ORB_HOT,
+        State::Pressed => ORB_PRESSED,
+        State::Disabled => ORB_GREYED,
+        _ => ORB_REST,
     }
 }
 

@@ -91,16 +91,17 @@ fn mode_dark(mode: &str) -> bool {
 /// interface named by [`reprisekit::interface::ENV`], light or dark per
 /// [`reprisekit::interface::MODE_ENV`] (Blue variant from [`reprisekit::blue::ENV`], Glass
 /// material, style and opaque maximized frames from [`reprisekit::glass::MATERIAL_ENV`],
-/// [`reprisekit::glass::STYLE_ENV`] and [`reprisekit::glass::OPAQUE_MAX_ENV`]), else
-/// [`Theme::default`]; then a
+/// [`reprisekit::glass::STYLE_ENV`] and [`reprisekit::glass::OPAQUE_MAX_ENV`], colour and
+/// intensity from `glass`), else [`Theme::default`]; then a
 /// [`reprisekit::theme::COLORS_ENV`] scheme is laid over it.
 pub(crate) fn theme_from_env(
     interface: Option<&str>,
     variant: Option<&str>,
     mode: Option<&str>,
-    (glass_material, glass_style, opaque_max): (Option<&str>, Option<&str>, Option<&str>),
+    glass: GlassKeys,
     colors: Option<&str>,
 ) -> Theme {
+    let plain = reprisekit::glass::Settings::default();
     let mode = mode
         .and_then(reprisekit::glass::Mode::parse)
         .unwrap_or_default();
@@ -110,14 +111,24 @@ pub(crate) fn theme_from_env(
         mode == reprisekit::glass::Mode::Dark,
         &reprisekit::glass::Settings {
             mode,
-            material: glass_material
+            material: glass
+                .material
                 .and_then(reprisekit::glass::Material::parse)
                 .unwrap_or_default(),
-            style: glass_style
+            style: glass
+                .style
                 .and_then(reprisekit::glass::Style::parse)
                 .unwrap_or_default(),
-            opaque_when_maximized: opaque_max == Some("true"),
-            ..reprisekit::glass::Settings::default()
+            opaque_when_maximized: glass.opaque_max == Some("true"),
+            color: glass
+                .color
+                .and_then(reprisekit::theme::Color::parse)
+                .unwrap_or(plain.color),
+            intensity: glass
+                .intensity
+                .and_then(|v| v.parse::<u8>().ok())
+                .map_or(plain.intensity, |i| i.min(100)),
+            ..plain
         },
     );
     if let Some(s) = colors
@@ -128,6 +139,17 @@ pub(crate) fn theme_from_env(
     theme
 }
 
+/// `[glass]`'s keys as a program receives them, unparsed; `None` or an unreadable value is the
+/// default's.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct GlassKeys<'a> {
+    pub material: Option<&'a str>,
+    pub style: Option<&'a str>,
+    pub opaque_max: Option<&'a str>,
+    pub color: Option<&'a str>,
+    pub intensity: Option<&'a str>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Look {
     interface: Option<String>,
@@ -136,6 +158,10 @@ pub(crate) struct Look {
     glass_material: Option<String>,
     glass_style: Option<String>,
     glass_opaque_max: Option<String>,
+    /// `[glass] color` and `intensity`, read from `config.toml` at the start and followed
+    /// through the portal after.
+    glass_color: Option<String>,
+    glass_intensity: Option<String>,
     colors: Option<String>,
     icon_theme: String,
     /// `[fonts] shell_dlg`, read from `config.toml` at the start and
@@ -165,6 +191,8 @@ impl Look {
             glass_material: std::env::var(reprisekit::glass::MATERIAL_ENV).ok(),
             glass_style: std::env::var(reprisekit::glass::STYLE_ENV).ok(),
             glass_opaque_max: std::env::var(reprisekit::glass::OPAQUE_MAX_ENV).ok(),
+            glass_color: Some(cfg.glass.color.hex()),
+            glass_intensity: Some(cfg.glass.intensity.to_string()),
             colors: std::env::var(reprisekit::theme::COLORS_ENV).ok(),
             icon_theme: std::env::var(reprisekit::icontheme::ENV)
                 .unwrap_or_else(|_| "hicolor".into()),
@@ -181,11 +209,13 @@ impl Look {
             self.interface.as_deref(),
             self.blue_variant.as_deref(),
             self.mode.as_deref(),
-            (
-                self.glass_material.as_deref(),
-                self.glass_style.as_deref(),
-                self.glass_opaque_max.as_deref(),
-            ),
+            GlassKeys {
+                material: self.glass_material.as_deref(),
+                style: self.glass_style.as_deref(),
+                opaque_max: self.glass_opaque_max.as_deref(),
+                color: self.glass_color.as_deref(),
+                intensity: self.glass_intensity.as_deref(),
+            },
             self.colors.as_deref(),
         );
         theme.fonts.shell_dlg = self.shell_dlg.clone();
@@ -253,6 +283,8 @@ impl Look {
             a::GLASS_MATERIAL => self.glass_material.get_or_insert_default(),
             a::GLASS_STYLE => self.glass_style.get_or_insert_default(),
             a::GLASS_OPAQUE_MAXIMIZED => self.glass_opaque_max.get_or_insert_default(),
+            a::GLASS_COLOR => self.glass_color.get_or_insert_default(),
+            a::GLASS_INTENSITY => self.glass_intensity.get_or_insert_default(),
             a::COLORS => self.colors.get_or_insert_default(),
             a::ICON_THEME => &mut self.icon_theme,
             _ => return false,

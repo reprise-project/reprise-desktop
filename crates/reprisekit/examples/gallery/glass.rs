@@ -839,7 +839,7 @@ fn render_glass_toolbar_on_glass(theme: &Theme) -> Canvas {
 
 /// The nav row's Back and Forward pill, recent places drop and search field over the stripes in
 /// each state, light Glass above dark, drawn at scale `n`: 520x(2 x 5 x 36), rows taller with
-/// the text.
+/// the text. Glass adds light rows in black glass at intensity 0 and red glass at 75.
 pub fn render_glass_navrow(n: i32) -> Canvas {
     render_navrow(reprisekit::glass::Style::Glass, n)
 }
@@ -900,23 +900,29 @@ pub fn render_navrow(style: reprisekit::glass::Style, n: i32) -> Canvas {
             true,
         ),
     ];
-    let modes = [
-        reprisekit::glass::Mode::Light,
-        reprisekit::glass::Mode::Dark,
-    ];
+    use reprisekit::glass::{Mode, Settings};
+    let plain = |mode| Settings {
+        mode,
+        style,
+        ..Settings::default()
+    };
+    let coloured = |rgb: [u8; 3], intensity| Settings {
+        color: Color::rgb(rgb[0], rgb[1], rgb[2]),
+        intensity,
+        ..plain(Mode::Light)
+    };
+    let mut looks = vec![plain(Mode::Light), plain(Mode::Dark)];
+    if style == reprisekit::glass::Style::Glass {
+        looks.extend([coloured([0, 0, 0], 0), coloured([201, 24, 15], 75)]);
+    }
     let u = interfaces::theme_for(Interface::Glass).controls().text;
     let row_h = ROW.max(u.len(22) + 14);
-    let h = row_h * (rows.len() * modes.len()) as i32;
+    let h = row_h * (rows.len() * looks.len()) as i32;
     let mut c = blurred_stripes(520 * n, h * n);
     let text = TextRenderer::load(&FontConfig::default());
-    for (m, mode) in modes.into_iter().enumerate() {
-        let g = reprisekit::glass::Settings {
-            mode,
-            style,
-            ..reprisekit::glass::Settings::default()
-        };
+    for (m, g) in looks.iter().enumerate() {
         let theme =
-            interfaces::theme_with(Interface::Glass, Default::default(), false, &g).scaled(n);
+            interfaces::theme_with(Interface::Glass, Default::default(), false, g).scaled(n);
         let p = theme.paint();
         let px = theme.fonts.size_px;
         for (i, (nb, sf, focused)) in rows.iter().enumerate() {
