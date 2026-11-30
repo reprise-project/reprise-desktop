@@ -9,8 +9,8 @@ pub(crate) enum Ask {
     SaveChanges,
     /// The file changed on disk since it was opened or saved; Yes writes over it.
     Changed,
-    /// The file did not decode; Yes shows this lossy copy.
-    Lossy(String),
+    /// The file did not decode; Yes shows this lossy copy, of the recovery file when one is named.
+    Lossy(String, Option<PathBuf>),
     /// A recovery file; Yes opens its text.
     Recovered(PathBuf),
     /// The encoding picked cannot hold the text; Yes saves in UTF-8 to Save As's pick, or with
@@ -257,8 +257,10 @@ impl Notepad {
         match ask {
             Ask::SaveChanges => self.savechanges_answered(button),
             Ask::Changed => self.changed_answered(button),
-            Ask::Lossy(text) if button == Some(0) => self.confirm_then(PendingAction::Lossy(text)),
-            Ask::Lossy(_) => Reply::redraw_all(),
+            Ask::Lossy(text, recovered) if button == Some(0) => {
+                self.confirm_then(PendingAction::Lossy(text, recovered))
+            }
+            Ask::Lossy(..) => Reply::redraw_all(),
             Ask::Recovered(file) => self.recovered_answered(file, button),
             Ask::Unheld(save_as) => self.unheld_answered(save_as, button),
             Ask::Overwrite(path) if button == Some(0) => self.saveas_write(path),

@@ -19,8 +19,9 @@ reprisekit::strings!("notepad");
 
 use dialogs::{Ask, FormStep, form_event, goto_form, ok_box};
 use document::{
-    ENCODINGS, Encoding, Format, READ_AS, Stamp, Undecodable, encode, encoding_name, load,
-    open_failed_text, read_text, read_text_as, recovered_in, recovery_dir, unheld, write_recovery,
+    ENCODINGS, Encoding, Format, MAX_RECOVERED_BYTES, READ_AS, Stamp, Undecodable, encode,
+    encoding_name, load, open_failed_text, read_recovered, read_text_as, recovered_in,
+    recovery_dir, unheld, write_recovery,
 };
 use drop::Hover;
 use menu::menus;
@@ -144,6 +145,8 @@ struct Notepad {
     rescue_dir: Option<PathBuf>,
     /// The recovery file the open document came from, deleted once it is saved or discarded.
     rescued: Option<PathBuf>,
+    /// Where a recovery file too large to open moves.
+    documents: Option<PathBuf>,
     /// Takes each file opened or saved.
     recent: Recent,
     /// Kept here because `children(&self)` has no `Ctx`.
@@ -224,6 +227,7 @@ impl Notepad {
             asks: Asks::new(ASK),
             rescue_dir: recovery_dir(),
             rescued: None,
+            documents: reprisefs::places::user_dir("DOCUMENTS", "Documents"),
             recent: Recent::at(DESKTOP, None),
             dialog_text: repriseapp::start_text(),
             dialog_px: repriseapp::start_px(),

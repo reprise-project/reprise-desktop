@@ -288,6 +288,9 @@ pub(crate) fn unheld(format: Format) -> std::io::Error {
 /// Largest file Notepad opens: the whole text lives in one edit buffer.
 pub(crate) const MAX_OPEN_BYTES: u64 = 32 << 20;
 
+/// Largest recovery file Notepad reads back: editing can grow a document past [`MAX_OPEN_BYTES`].
+pub(crate) const MAX_RECOVERED_BYTES: u64 = 256 << 20;
+
 /// [`read_text_as`] detecting the encoding.
 pub(crate) fn read_text(path: &Path) -> std::io::Result<(String, Format)> {
     read_text_as(path, None)
@@ -301,6 +304,13 @@ pub(crate) fn read_text_as(
 ) -> std::io::Result<(String, Format)> {
     let bytes = reprisefs::ops::read_regular(path, MAX_OPEN_BYTES)?;
     decode(&bytes, read_as).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+}
+
+/// A recovery file's text, read up to `max` bytes without following a link, in the encoding it
+/// was kept in.
+pub(crate) fn read_recovered(path: &Path, max: u64) -> std::io::Result<(String, Format)> {
+    let bytes = reprisefs::ops::read_regular_nofollow(path, max)?;
+    decode(&bytes, None).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
 }
 
 /// Command-line open: a missing file is a new one at that path; other failures must not adopt the path, or a save would overwrite the original.

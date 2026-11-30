@@ -41,6 +41,21 @@ fn read_and_open_regular_refuse_a_fifo_a_folder_and_a_file_over_the_cap() {
 }
 
 #[test]
+fn read_regular_nofollow_refuses_a_link_and_reads_a_file() {
+    let t = tempfile::tempdir().unwrap();
+    let file = t.path().join("f");
+    fs::write(&file, "text").unwrap();
+    let link = t.path().join("link");
+    std::os::unix::fs::symlink(&file, &link).unwrap();
+    assert!(read_regular_nofollow(&link, 10).is_err());
+    assert_eq!(read_regular_nofollow(&file, 10).unwrap(), b"text");
+    assert_eq!(
+        read_regular_nofollow(&file, 3).unwrap_err().kind(),
+        io::ErrorKind::FileTooLarge
+    );
+}
+
+#[test]
 fn create_new_numbered_skips_a_planted_symlink_and_a_taken_name() {
     let t = tempfile::tempdir().unwrap();
     let victim = t.path().join("victim");

@@ -82,7 +82,26 @@ recovered =
     }
     Do you want to open it?
 recovered-untitled = Untitled ("{ $line }")
-# A declined recovery file's name in the Recycle Bin; $name is the document's name, an Untitled one's with the date.
+# Another Notepad opened or removed the recovery file first; $name, here and below, names the text as the recovery prompt does.
+recovered-gone = The unsaved text of { $name } is no longer kept: another Notepad window recovered or removed it.
+# A path given to open as recovered text that is not one of Notepad's recovery files.
+recovered-refused = Notepad recovers only the text it kept itself, and { $path } is not such a file.
+recovered-undecodable =
+    The unsaved text of { $name } is not { $encoding } text.
+    Do you want to open a copy with the unreadable characters replaced?
+recovered-unread =
+    Notepad cannot read the unsaved text of { $name }: { $error }
+    Notepad offers it again at its next start.
+recovered-too-large =
+    The unsaved text of { $name } is larger than { $limit }, too large for Notepad to open.
+    It was moved to { $path }.
+recovered-too-large-kept =
+    The unsaved text of { $name } is larger than { $limit }, too large for Notepad to open, and Notepad cannot move it to Documents: { $error }
+    Notepad offers it again at its next start.
+recovered-too-large-nowhere =
+    The unsaved text of { $name } is larger than { $limit }, too large for Notepad to open, and there is no Documents folder to move it to.
+    Notepad offers it again at its next start.
+# A recovery file's name in the Recycle Bin after No, or in Documents when too large to open; $name is the document's name, an Untitled one's with the date.
 recycled-name = { $name } (recovered)
 save-changes =
     The text in the { $name } file has changed.
