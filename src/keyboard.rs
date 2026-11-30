@@ -657,6 +657,8 @@ impl State {
             notify_reply_focused: crate::notifyview::reply_focused(self),
             region_open: self.panels.takes_pointer(),
             dragging: self.drag_running(),
+            dragging_from_menu: self.drag_running()
+                && (self.drags.armed.as_ref()).is_some_and(|d| d.seat && d.out_of_menu()),
             taskbar_keys: self.bar_shared.keys.is_some(),
             renaming: self.is_renaming(),
             shortcuts_inhibited: self.key_input.inhibit.active(),

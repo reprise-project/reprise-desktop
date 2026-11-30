@@ -280,6 +280,22 @@ pub enum StartRow {
     RecentFile(RecentFileRow, std::path::PathBuf),
 }
 
+impl StartRow {
+    /// Whether the row only changes a pin or a list, opening no program, window or menu.
+    pub fn opens_nothing(&self) -> bool {
+        matches!(
+            self,
+            StartRow::PinTaskbar(_)
+                | StartRow::UnpinTaskbar(_)
+                | StartRow::PinStart(_)
+                | StartRow::UnpinStart(_)
+                | StartRow::Forget(_)
+                | StartRow::AddToDesktop(_)
+                | StartRow::RecentFile(RecentFileRow::Remove, _)
+        )
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecentFileRow {
     Open,
