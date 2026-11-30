@@ -1,5 +1,5 @@
 //! `libreprise_encode_jxl.so`: JPEG XL encoding through libjxl, behind one C entry
-//! ([`reprise_encode_jxl_v1`]) that reprise-encode looks up after loading it.
+//! ([`reprise_encode_jxl_v2`]) that reprise-encode looks up after loading it.
 
 mod allocbudget;
 
@@ -26,22 +26,23 @@ pub enum Failed {
     Codec(String),
 }
 
-/// The return values of [`reprise_encode_jxl_v1`], which are reprise-encode's reply bytes.
+/// The return values of [`reprise_encode_jxl_v2`], which are reprise-encode's reply bytes.
 pub const FILE: u8 = 0;
 pub const MEMORY: u8 = 1;
 pub const CODEC: u8 = 2;
 
-/// Encodes `w` by `h` 8-bit RGB pixels at `rgb` with at most `budget` bytes of libjxl memory on
-/// `threads` workers. Returns [`FILE`] after passing the file to `sink`, [`MEMORY`] past the
-/// budget, or [`CODEC`] after passing libjxl's error text to `sink`. `sink` is called at most
-/// once, with `ctx`.
+/// Encodes `w` by `h` pixels at `px`, 8-bit RGB (`channels` 3) or RGB and straight alpha
+/// (`channels` 4), with at most `budget` bytes of libjxl memory on `threads` workers. Returns
+/// [`FILE`] after passing the file to `sink`, [`MEMORY`] past the budget, or [`CODEC`] after
+/// passing libjxl's error text to `sink`. `sink` is called at most once, with `ctx`.
 ///
 /// # Safety
-/// `rgb` points to `w * h * 3` readable bytes; `sink` is safe to call with `ctx` and a live
+/// `px` points to `w * h * channels` readable bytes; `sink` is safe to call with `ctx` and a live
 /// slice.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn reprise_encode_jxl_v1(
-    rgb: *const u8,
+pub unsafe extern "C" fn reprise_encode_jxl_v2(
+    px: *const u8,
+    channels: u32,
     w: u32,
     h: u32,
     lossless: bool,
@@ -52,19 +53,24 @@ pub unsafe extern "C" fn reprise_encode_jxl_v1(
     sink: unsafe extern "C" fn(ctx: *mut c_void, bytes: *const u8, len: usize),
     ctx: *mut c_void,
 ) -> u8 {
-    let Some(len) = (w as usize * h as usize).checked_mul(3) else {
-        return MEMORY;
+    let encoded = if channels == 3 || channels == 4 {
+        let Some(len) = (w as usize * h as usize).checked_mul(channels as usize) else {
+            return MEMORY;
+        };
+        // SAFETY: the caller's.
+        let px = unsafe { std::slice::from_raw_parts(px, len) };
+        let s = Settings {
+            lossless,
+            quality,
+            effort,
+        };
+        let budget = usize::try_from(budget).unwrap_or(usize::MAX);
+        let pic = Picture { px, channels, w, h };
+        std::panic::catch_unwind(|| encode(pic, s, budget, threads as usize))
+            .unwrap_or_else(|_| Err(Failed::Codec("the JPEG XL encoder panicked".into())))
+    } else {
+        Err(Failed::Codec(format!("no pixels of {channels} channels")))
     };
-    // SAFETY: the caller's.
-    let rgb = unsafe { std::slice::from_raw_parts(rgb, len) };
-    let s = Settings {
-        lossless,
-        quality,
-        effort,
-    };
-    let budget = usize::try_from(budget).unwrap_or(usize::MAX);
-    let encoded = std::panic::catch_unwind(|| encode(rgb, w, h, s, budget, threads as usize))
-        .unwrap_or_else(|_| Err(Failed::Codec("the JPEG XL encoder panicked".into())));
     let (code, bytes) = match &encoded {
         Ok(file) => (FILE, file.as_slice()),
         Err(Failed::Memory) => return MEMORY,
@@ -102,30 +108,29 @@ impl MemoryManager for Capped {
     }
 }
 
-/// `rgb`, `w` by `h`, as a JPEG XL, with libjxl holding at most `budget` bytes.
-pub fn encode(
-    rgb: &[u8],
-    w: u32,
-    h: u32,
-    s: Settings,
-    budget: usize,
-    threads: usize,
-) -> Result<Vec<u8>, Failed> {
+/// `w` by `h` 8-bit pixels of 3 (RGB) or 4 (RGB and straight alpha) channels, row by row.
+#[derive(Clone, Copy, Debug)]
+pub struct Picture<'a> {
+    pub px: &'a [u8],
+    pub channels: u32,
+    pub w: u32,
+    pub h: u32,
+}
+
+/// `pic` as a JPEG XL, with libjxl holding at most `budget` bytes.
+pub fn encode(pic: Picture, s: Settings, budget: usize, threads: usize) -> Result<Vec<u8>, Failed> {
     let capped = Capped(Budget::new(budget));
-    encode_through(rgb, w, h, s, threads, &capped, || capped.0.refused()).map_err(|e| match capped
-        .0
-        .refused()
-    {
-        true => Failed::Memory,
-        false => Failed::Codec(e.to_string()),
+    encode_through(pic, s, threads, &capped, || capped.0.refused()).map_err(|e| {
+        match capped.0.refused() {
+            true => Failed::Memory,
+            false => Failed::Codec(e.to_string()),
+        }
     })
 }
 
 /// The encode with libjxl allocating through `memory`, which says whether it `refused` a request.
 fn encode_through(
-    rgb: &[u8],
-    w: u32,
-    h: u32,
+    pic: Picture,
     s: Settings,
     threads: usize,
     memory: &dyn MemoryManager,
@@ -137,6 +142,7 @@ fn encode_through(
     let builder = jpegxl_rs::encoder_builder()
         .memory_manager(memory)
         .parallel_runner(&runner)
+        .has_alpha(pic.channels == 4)
         .speed(speed);
     // libjxl refuses a lossless frame unless the original colour profile is kept.
     let mut enc = if s.lossless {
@@ -151,7 +157,8 @@ fn encode_through(
     if refused() {
         return Err(jpegxl_rs::EncodeError::CannotCreateEncoder);
     }
-    let coded: jpegxl_rs::encode::EncoderResult<u8> = enc.encode(rgb, w, h)?;
+    let frame = jpegxl_rs::encode::EncoderFrame::new(pic.px).num_channels(pic.channels);
+    let coded: jpegxl_rs::encode::EncoderResult<u8> = enc.encode_frame(&frame, pic.w, pic.h)?;
     Ok(coded.data)
 }
 
@@ -168,6 +175,15 @@ mod tests {
                 [(x * 4) as u8, (y * 5) as u8, (((x ^ y) * 3) & 0xff) as u8]
             })
             .collect()
+    }
+
+    fn three(px: &[u8], w: u32, h: u32) -> Picture<'_> {
+        Picture {
+            px,
+            channels: 3,
+            w,
+            h,
+        }
     }
 
     const LOSSLESS: Settings = Settings {
@@ -187,7 +203,7 @@ mod tests {
     #[test]
     fn a_lossless_jxl_keeps_every_pixel() {
         let rgb = test_rgb(64, 48);
-        let bytes = encode(&rgb, 64, 48, LOSSLESS, 256 << 20, 2).unwrap();
+        let bytes = encode(three(&rgb, 64, 48), LOSSLESS, 256 << 20, 2).unwrap();
         let dec = jpegxl_rs::decoder_builder()
             .pixel_format(jpegxl_rs::decode::PixelFormat {
                 num_channels: 3,
@@ -201,9 +217,33 @@ mod tests {
     }
 
     #[test]
+    fn a_lossless_jxl_of_rgba_keeps_every_pixel_and_its_alpha() {
+        let rgba: Vec<u8> = (test_rgb(64, 48).chunks(3).enumerate())
+            .flat_map(|(i, p)| [p[0], p[1], p[2], (i * 7) as u8])
+            .collect();
+        let pic = Picture {
+            px: &rgba,
+            channels: 4,
+            w: 64,
+            h: 48,
+        };
+        let bytes = encode(pic, LOSSLESS, 256 << 20, 2).unwrap();
+        let dec = jpegxl_rs::decoder_builder()
+            .pixel_format(jpegxl_rs::decode::PixelFormat {
+                num_channels: 4,
+                ..Default::default()
+            })
+            .build()
+            .unwrap();
+        let (meta, px) = dec.decode_with::<u8>(&bytes).unwrap();
+        assert!(meta.has_alpha_channel);
+        assert_eq!(px, rgba);
+    }
+
+    #[test]
     fn a_lossy_jxl_at_quality_100_saves_at_99() {
         let rgb = test_rgb(64, 48);
-        let at = |q| encode(&rgb, 64, 48, lossy(q), 256 << 20, 2).unwrap();
+        let at = |q| encode(three(&rgb, 64, 48), lossy(q), 256 << 20, 2).unwrap();
         assert_eq!(at(100), at(99));
         assert_ne!(at(99), at(90));
     }
@@ -211,9 +251,9 @@ mod tests {
     #[test]
     fn a_jxl_encode_past_its_memory_budget_fails_as_memory() {
         let rgb = test_rgb(256, 256);
-        assert!(encode(&rgb, 256, 256, lossy(90), 256 << 20, 2).is_ok());
+        assert!(encode(three(&rgb, 256, 256), lossy(90), 256 << 20, 2).is_ok());
         assert_eq!(
-            encode(&rgb, 256, 256, lossy(90), 1 << 20, 2),
+            encode(three(&rgb, 256, 256), lossy(90), 1 << 20, 2),
             Err(Failed::Memory)
         );
     }
@@ -227,12 +267,14 @@ mod tests {
             };
         }
         let rgb = test_rgb(64, 48);
-        let call = |budget| {
+        let call = |channels, budget| {
             let mut out: Vec<u8> = Vec::new();
-            // SAFETY: rgb holds 64 * 48 * 3 bytes and `out` outlives the call.
+            // SAFETY: rgb holds 64 * 48 * 3 bytes, all a call of 3 channels reads, a call of
+            // another count reads none, and `out` outlives the call.
             let code = unsafe {
-                reprise_encode_jxl_v1(
+                reprise_encode_jxl_v2(
                     rgb.as_ptr(),
+                    channels,
                     64,
                     48,
                     false,
@@ -246,10 +288,14 @@ mod tests {
             };
             (code, out)
         };
-        let (code, file) = call(256 << 20);
+        let (code, file) = call(3, 256 << 20);
         assert_eq!(code, FILE);
         assert!(file.starts_with(&[0xff, 0x0a]));
-        assert_eq!(call(4096), (MEMORY, Vec::new()));
+        assert_eq!(call(3, 4096), (MEMORY, Vec::new()));
+        assert_eq!(
+            call(5, 256 << 20),
+            (CODEC, b"no pixels of 5 channels".to_vec())
+        );
     }
 
     /// Refuses allocation number `nth` (from 0) and hands every other to malloc.
@@ -328,13 +374,13 @@ mod tests {
         let rgb = test_rgb(w, h);
         for s in sweep_shots(efforts) {
             let all = FailAt::new(usize::MAX);
-            encode_through(&rgb, w, h, s, SWEEP_THREADS, &all, || all.refused()).unwrap();
+            encode_through(three(&rgb, w, h), s, SWEEP_THREADS, &all, || all.refused()).unwrap();
             let count = all.seen.load(Ordering::Relaxed);
             for nth in 0..count {
                 let one = FailAt::new(nth);
                 // libjxl goes on without some allocations; what it then gives must still decode.
                 if let Ok(file) =
-                    encode_through(&rgb, w, h, s, SWEEP_THREADS, &one, || one.refused())
+                    encode_through(three(&rgb, w, h), s, SWEEP_THREADS, &one, || one.refused())
                 {
                     let dec = jpegxl_rs::decoder_builder().build().unwrap();
                     let (meta, _) = dec.decode_with::<u8>(&file).unwrap_or_else(|e| {
@@ -354,7 +400,7 @@ mod tests {
             let mut refused = 0;
             // The sweep stops at the first budget that suffices: larger ones repeat whole encodes.
             for budget in (0..64 << 20).step_by(16 << 10) {
-                match encode(&rgb, w, h, s, budget, SWEEP_THREADS) {
+                match encode(three(&rgb, w, h), s, budget, SWEEP_THREADS) {
                     Ok(_) => break,
                     Err(Failed::Memory) => refused += 1,
                     Err(e) => panic!("{e:?} at a budget of {budget}: {s:?}"),
@@ -363,7 +409,7 @@ mod tests {
             assert!(refused > 20, "{refused} budgets short: {s:?}");
             for budget in [64 << 20, 1 << 30] {
                 assert!(
-                    encode(&rgb, w, h, s, budget, SWEEP_THREADS).is_ok(),
+                    encode(three(&rgb, w, h), s, budget, SWEEP_THREADS).is_ok(),
                     "{budget}: {s:?}"
                 );
             }

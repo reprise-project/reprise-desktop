@@ -9,7 +9,7 @@ use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use reprise_encode::confine::{self, Plan};
-use reprise_encode::{Format, Jxl, Limits, Reply, Request};
+use reprise_encode::{Channels, Format, Jxl, Limits, Reply, Request};
 
 const LIMITS: Limits = Limits {
     budget: 512 << 20,
@@ -36,15 +36,20 @@ fn picture(w: u32, h: u32) -> Vec<u8> {
 }
 
 fn encode(w: u32, h: u32, jxl: Jxl) -> Vec<u8> {
+    encode_px(w, h, Channels::Rgb, &picture(w, h), jxl)
+}
+
+fn encode_px(w: u32, h: u32, channels: Channels, px: &[u8], jxl: Jxl) -> Vec<u8> {
     let mut child = helper().spawn().unwrap();
     let mut stdin = child.stdin.take().unwrap();
     let request = Request {
         w,
         h,
+        channels,
         format: Format::Jxl(jxl),
     };
     stdin.write_all(&request.to_bytes()).unwrap();
-    stdin.write_all(&picture(w, h)).unwrap();
+    stdin.write_all(px).unwrap();
     drop(stdin);
     let mut reply = Vec::new();
     child
@@ -62,9 +67,13 @@ fn encode(w: u32, h: u32, jxl: Jxl) -> Vec<u8> {
 }
 
 fn decode(file: &[u8]) -> (u32, u32, Vec<u8>) {
+    decode_px(file, 3)
+}
+
+fn decode_px(file: &[u8], num_channels: u32) -> (u32, u32, Vec<u8>) {
     let dec = jpegxl_rs::decoder_builder()
         .pixel_format(jpegxl_rs::decode::PixelFormat {
-            num_channels: 3,
+            num_channels,
             ..Default::default()
         })
         .build()
@@ -88,6 +97,21 @@ fn spawned_a_lossless_encode_through_the_confined_helper_keeps_every_pixel() {
         );
         assert_eq!(decode(&file), (w, h, picture(w, h)), "effort {effort}");
     }
+}
+
+#[test]
+fn spawned_a_lossless_rgba_encode_through_the_confined_helper_keeps_its_alpha() {
+    let (w, h) = (120, 80);
+    let px: Vec<u8> = (picture(w, h).chunks(3).enumerate())
+        .flat_map(|(i, p)| [p[0], p[1], p[2], (i * 3) as u8])
+        .collect();
+    let jxl = Jxl {
+        lossless: true,
+        quality: 90,
+        effort: 3,
+    };
+    let file = encode_px(w, h, Channels::Rgba, &px, jxl);
+    assert_eq!(decode_px(&file, 4), (w, h, px));
 }
 
 #[test]

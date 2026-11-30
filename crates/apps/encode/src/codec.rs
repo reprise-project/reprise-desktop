@@ -6,21 +6,22 @@ use std::ffi::{CStr, CString, c_void};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
-use crate::{Jxl, Reply};
+use crate::{Format, Reply, Request};
 
 pub const LIBRARY: &str = "libreprise_encode_jxl.so";
 /// Where the package installs [`LIBRARY`]; a build tree keeps it beside `reprise-encode`.
 pub const INSTALLED: &str = "/usr/lib/reprise";
-const SYMBOL: &CStr = c"reprise_encode_jxl_v1";
+const SYMBOL: &CStr = c"reprise_encode_jxl_v2";
 
 /// Takes the file, or the error text, once.
 pub type Sink = unsafe extern "C" fn(ctx: *mut c_void, bytes: *const u8, len: usize);
 
-/// `reprise_encode_jxl_v1` of [`LIBRARY`]: returns [`crate::REPLY_FILE`] after passing the file
+/// `reprise_encode_jxl_v2` of [`LIBRARY`]: returns [`crate::REPLY_FILE`] after passing the file
 /// to `sink`, [`crate::REPLY_MEMORY`] past `budget`, or [`crate::REPLY_CODEC`] after passing the
 /// error text to `sink`.
 pub type EncodeFn = unsafe extern "C" fn(
-    rgb: *const u8,
+    px: *const u8,
+    channels: u32,
     w: u32,
     h: u32,
     lossless: bool,
@@ -54,8 +55,8 @@ impl JxlCodec {
         JxlCodec(f)
     }
 
-    /// `rgb`, `w` by `h`, as a JPEG XL.
-    pub fn encode(&self, rgb: &[u8], w: u32, h: u32, s: Jxl, budget: u64, threads: u32) -> Reply {
+    /// `px`, the pixels of JPEG XL request `r`, as a JPEG XL.
+    pub fn encode(&self, r: Request, px: &[u8], budget: u64, threads: u32) -> Reply {
         unsafe extern "C" fn collect(ctx: *mut c_void, bytes: *const u8, len: usize) {
             // SAFETY: ctx is the Vec passed below, and the codec passes `len` live bytes.
             unsafe {
@@ -64,14 +65,17 @@ impl JxlCodec {
             }
         }
         let mut out: Vec<u8> = Vec::new();
-        assert_eq!(Some(rgb.len()), (w as usize * h as usize).checked_mul(3));
-        // SAFETY: the pointer has EncodeFn's contract; rgb holds w * h * 3 bytes and `out`
+        let Format::Jxl(s) = r.format;
+        let n = r.channels.count();
+        assert_eq!(Some(px.len()), r.pixels_len());
+        // SAFETY: the pointer has EncodeFn's contract; px holds w * h * n bytes and `out`
         // outlives the call.
         let code = unsafe {
             (self.0)(
-                rgb.as_ptr(),
-                w,
-                h,
+                px.as_ptr(),
+                n.into(),
+                r.w,
+                r.h,
                 s.lossless,
                 s.quality,
                 s.effort,
@@ -144,7 +148,7 @@ mod tests {
 
     #[test]
     fn the_entry_type_is_the_codecs_signature() {
-        let _: EncodeFn = reprise_encode_jxl::reprise_encode_jxl_v1;
+        let _: EncodeFn = reprise_encode_jxl::reprise_encode_jxl_v2;
     }
 
     #[test]

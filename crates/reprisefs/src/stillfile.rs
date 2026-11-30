@@ -1,14 +1,16 @@
-//! A still picture's file: PNG and JPEG encode in process, JPEG XL in reprise-encode, so a
-//! crash, the OOM killer or a broken libjxl takes that process and the caller goes on. Screenshots
-//! and pasted pictures save through it.
+//! A still picture's file: PNG, JPEG and BMP encode in process, JPEG XL in reprise-encode, so a
+//! crash, the OOM killer or a broken libjxl takes that process and the caller goes on. PNG and
+//! JPEG XL keep alpha; JPEG and BMP draw the picture on white. Screenshots, pasted pictures and
+//! Paint save through it.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use image::ImageEncoder;
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 pub use reprise_encode::Jxl;
-use reprise_encode::{BadReply, Format, Limits, Reply, Request};
+use reprise_encode::{BadReply, Channels, Format, Limits, Reply, Request};
 use repriseconfine::helper::{self, signal_name};
 
 /// How hard a PNG is squeezed; every level is lossless.
@@ -26,6 +28,7 @@ pub enum Still {
     /// The quality, 1..=100.
     Jpg(u8),
     Jxl(Jxl),
+    Bmp,
 }
 
 impl Still {
@@ -34,8 +37,52 @@ impl Still {
             Still::Png(_) => "png",
             Still::Jpg(_) => "jpg",
             Still::Jxl(_) => "jxl",
+            Still::Bmp => "bmp",
         }
     }
+}
+
+/// 8-bit pixels, row by row.
+#[derive(Clone, Copy, Debug)]
+pub enum Pixels<'a> {
+    /// Opaque red, green and blue.
+    Rgb(&'a [u8]),
+    /// Red, green, blue and straight (not premultiplied) alpha.
+    Rgba(&'a [u8]),
+}
+
+impl<'a> Pixels<'a> {
+    fn bytes(self) -> &'a [u8] {
+        match self {
+            Pixels::Rgb(b) | Pixels::Rgba(b) => b,
+        }
+    }
+
+    fn channels(self) -> Channels {
+        match self {
+            Pixels::Rgb(_) => Channels::Rgb,
+            Pixels::Rgba(_) => Channels::Rgba,
+        }
+    }
+
+    /// Opaque RGB: RGBA drawn on white.
+    fn opaque(self) -> Cow<'a, [u8]> {
+        match self {
+            Pixels::Rgb(b) => Cow::Borrowed(b),
+            Pixels::Rgba(b) => Cow::Owned(on_white(b)),
+        }
+    }
+}
+
+/// Straight-alpha RGBA drawn on white, as opaque RGB.
+fn on_white(rgba: &[u8]) -> Vec<u8> {
+    (rgba.as_chunks::<4>().0.iter())
+        .flat_map(|&[r, g, b, a]| {
+            let a = u32::from(a);
+            let on = |c: u8| ((u32::from(c) * a + 255 * (255 - a) + 127) / 255) as u8;
+            [on(r), on(g), on(b)]
+        })
+        .collect()
 }
 
 /// What libjxl may hold for one encode: half the available memory (512 MiB when /proc/meminfo
@@ -138,11 +185,10 @@ impl std::fmt::Display for Failed {
     }
 }
 
-/// Opaque `rgb` (`w` x `h`, 3 bytes a pixel) encoded `how`. Blocking: a JPEG XL at high effort
-/// takes seconds.
-pub fn encode(rgb: &[u8], w: u32, h: u32, how: &Still) -> Result<Vec<u8>, Failed> {
+/// `px`, `w` x `h`, encoded `how`. Blocking: a JPEG XL at high effort takes seconds.
+pub fn encode(px: Pixels, w: u32, h: u32, how: &Still) -> Result<Vec<u8>, Failed> {
+    use image::ExtendedColorType::{Rgb8, Rgba8};
     let mut out = Vec::new();
-    let ty = image::ExtendedColorType::Rgb8;
     match *how {
         Still::Png(level) => {
             let level = match level {
@@ -150,14 +196,25 @@ pub fn encode(rgb: &[u8], w: u32, h: u32, how: &Still) -> Result<Vec<u8>, Failed
                 PngLevel::Default => CompressionType::Default,
                 PngLevel::Best => CompressionType::Best,
             };
-            PngEncoder::new_with_quality(&mut out, level, FilterType::Adaptive)
-                .write_image(rgb, w, h, ty)
+            let ty = match px {
+                Pixels::Rgb(_) => Rgb8,
+                Pixels::Rgba(_) => Rgba8,
+            };
+            PngEncoder::new_with_quality(&mut out, level, FilterType::Adaptive).write_image(
+                px.bytes(),
+                w,
+                h,
+                ty,
+            )
         }
         Still::Jpg(quality) => {
             image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality.clamp(1, 100))
-                .write_image(rgb, w, h, ty)
+                .write_image(&px.opaque(), w, h, Rgb8)
         }
-        Still::Jxl(jxl) => return jxl_encode(rgb, w, h, jxl, jxl_budget()),
+        Still::Bmp => {
+            image::codecs::bmp::BmpEncoder::new(&mut out).write_image(&px.opaque(), w, h, Rgb8)
+        }
+        Still::Jxl(jxl) => return jxl_encode(px, w, h, jxl, jxl_budget()),
     }
     .map_err(|e| Failed::Codec(e.to_string()))?;
     Ok(out)
@@ -165,10 +222,11 @@ pub fn encode(rgb: &[u8], w: u32, h: u32, how: &Still) -> Result<Vec<u8>, Failed
 
 /// A JPEG XL encodes in reprise-encode, so a crash, the OOM killer or a broken libjxl takes that
 /// process and the session goes on.
-fn jxl_encode(rgb: &[u8], w: u32, h: u32, jxl: Jxl, budget: usize) -> Result<Vec<u8>, Failed> {
+fn jxl_encode(px: Pixels, w: u32, h: u32, jxl: Jxl, budget: usize) -> Result<Vec<u8>, Failed> {
     let request = Request {
         w,
         h,
+        channels: px.channels(),
         format: Format::Jxl(jxl),
     };
     let limits = Limits {
@@ -180,7 +238,7 @@ fn jxl_encode(rgb: &[u8], w: u32, h: u32, jxl: Jxl, budget: usize) -> Result<Vec
         .and_then(|path| {
             let mut c = helper::command(&path);
             c.args(limits.to_args());
-            in_child(c, request, rgb, limits)
+            in_child(c, request, px.bytes(), limits)
         });
     if let Err(e) = &encoded {
         log::warn!("still: no JPEG XL: {e}");
@@ -194,25 +252,25 @@ const JXL_DEADLINE: Duration = Duration::from_secs(600);
 
 /// The most of reprise-encode's stdout read: a file twice the size of the pixels is no
 /// picture.
-fn reply_cap(rgb_len: usize) -> usize {
-    rgb_len.saturating_mul(2).saturating_add(64 << 10)
+fn reply_cap(pixels_len: usize) -> usize {
+    pixels_len.saturating_mul(2).saturating_add(64 << 10)
 }
 
-/// Run `c` as reprise-encode: `request` and `rgb` to its stdin, the reply from its stdout. One
-/// still running past the deadline, or replying past [`reply_cap`], is killed. A failure logs
-/// the end of its stderr.
+/// Run `c` as reprise-encode: `request` and its pixels `px` to its stdin, the reply from its
+/// stdout. One still running past the deadline, or replying past [`reply_cap`], is killed. A
+/// failure logs the end of its stderr.
 fn in_child(
     c: std::process::Command,
     request: Request,
-    rgb: &[u8],
+    px: &[u8],
     limits: Limits,
 ) -> Result<Vec<u8>, Failed> {
     use std::io::Read;
     use std::os::unix::process::ExitStatusExt;
     let program = c.get_program().to_string_lossy().into_owned();
-    let cap = reply_cap(rgb.len());
+    let cap = reply_cap(px.len());
     let head = request.to_bytes();
-    let input = head.as_slice().chain(rgb);
+    let input = head.as_slice().chain(px);
     let ran = helper::run(c, input, helper::ReplyCap::growing(cap), limits.deadline)
         .map_err(|e| Failed::Codec(format!("cannot start {program}: {e}")))?;
     let ok = ran.status.as_ref().is_ok_and(|s| s.success());
@@ -260,15 +318,7 @@ pub fn decode_rgb(bytes: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
         .ok()?;
     let pic = reader.decode().ok()?.into_rgba8();
     let (w, h) = pic.dimensions();
-    let rgb = (pic.pixels())
-        .flat_map(|p| {
-            let [r, g, b, a] = p.0;
-            let on_white =
-                |c: u8| ((c as u32 * a as u32 + 255 * (255 - a as u32) + 127) / 255) as u8;
-            [on_white(r), on_white(g), on_white(b)]
-        })
-        .collect();
-    Some((rgb, w, h))
+    Some((on_white(pic.as_raw()), w, h))
 }
 
 /// A pasted picture's file name at local time `tm`.
@@ -289,7 +339,7 @@ pub fn pasted_name(tm: &libc::tm, ext: &str) -> String {
 pub fn pasted_file(bytes: &[u8], how: &Still) -> std::io::Result<(Vec<u8>, &'static str)> {
     let (rgb, w, h) = decode_rgb(bytes)
         .ok_or_else(|| std::io::Error::other("the picture on the clipboard cannot be read"))?;
-    encode_or_png(how, |how| encode(&rgb, w, h, how))
+    encode_or_png(how, |how| encode(Pixels::Rgb(&rgb), w, h, how))
         .map_err(|e| std::io::Error::other(e.to_string()))
 }
 
@@ -400,17 +450,76 @@ mod tests {
     }
 
     #[test]
-    fn png_and_jpg_write_their_own_files() {
+    fn png_jpg_and_bmp_write_their_own_files() {
         let rgb: Vec<u8> = (0..64 * 48 * 3).map(|i| (i % 251) as u8).collect();
         for (how, magic) in [
             (Still::Png(PngLevel::Default), &b"\x89PNG"[..]),
             (Still::Jpg(90), &[0xff, 0xd8][..]),
+            (Still::Bmp, &b"BM"[..]),
         ] {
             assert!(
-                encode(&rgb, 64, 48, &how).unwrap().starts_with(magic),
+                (encode(Pixels::Rgb(&rgb), 64, 48, &how).unwrap()).starts_with(magic),
                 "{how:?}"
             );
         }
+    }
+
+    /// 16x16 RGBA: opaque red on the left, clear blue on the right, half-clear green below.
+    fn rgba() -> Vec<u8> {
+        (0..16 * 16)
+            .flat_map(|i| match (i % 16 < 8, i / 16 < 8) {
+                (true, true) => [255, 0, 0, 255],
+                (false, true) => [0, 0, 255, 0],
+                (_, false) => [0, 255, 0, 128],
+            })
+            .collect()
+    }
+
+    fn decoded(file: &[u8]) -> image::DynamicImage {
+        image::load_from_memory(file).unwrap()
+    }
+
+    #[test]
+    fn a_png_of_rgba_keeps_its_alpha_and_one_of_rgb_has_none() {
+        let px = rgba();
+        let png = encode(Pixels::Rgba(&px), 16, 16, &Still::Png(PngLevel::Default)).unwrap();
+        assert_eq!(decoded(&png).into_rgba8().into_raw(), px);
+        let rgb = on_white(&px);
+        let png = encode(Pixels::Rgb(&rgb), 16, 16, &Still::Png(PngLevel::Fast)).unwrap();
+        let back = decoded(&png);
+        assert_eq!(back.color(), image::ColorType::Rgb8);
+        assert_eq!(back.into_rgb8().into_raw(), rgb);
+    }
+
+    #[test]
+    fn jpg_and_bmp_draw_alpha_on_white() {
+        assert_eq!(
+            on_white(&[255, 0, 0, 255, 0, 0, 255, 0, 0, 255, 0, 128]),
+            [255, 0, 0, 255, 255, 255, 127, 255, 127]
+        );
+        let px = rgba();
+        let bmp = encode(Pixels::Rgba(&px), 16, 16, &Still::Bmp).unwrap();
+        assert_eq!(decoded(&bmp).into_rgb8().into_raw(), on_white(&px));
+        let jpg =
+            decoded(&encode(Pixels::Rgba(&px), 16, 16, &Still::Jpg(100)).unwrap()).into_rgb8();
+        for (x, y, want) in [
+            (3, 3, [255, 0, 0]),
+            (12, 3, [255; 3]),
+            (8, 12, [127, 255, 127]),
+        ] {
+            let got = jpg.get_pixel(x, y).0;
+            assert!(
+                (got.iter().zip(want)).all(|(g, w)| g.abs_diff(w) <= 8),
+                "({x}, {y}) is about {want:?}, not {got:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_bmp_reads_back_exactly() {
+        let rgb: Vec<u8> = (0..7 * 5 * 3).map(|i| (i * 37 % 256) as u8).collect();
+        let bmp = encode(Pixels::Rgb(&rgb), 7, 5, &Still::Bmp).unwrap();
+        assert_eq!(decoded(&bmp).into_rgb8().into_raw(), rgb);
     }
 
     #[test]
@@ -423,6 +532,7 @@ mod tests {
     const REQUEST: Request = Request {
         w: 2,
         h: 1,
+        channels: Channels::Rgb,
         format: Format::Jxl(Jxl {
             lossless: true,
             quality: 90,

@@ -126,7 +126,7 @@ fn a_refresh_keeps_an_open_rename_box() {
 /// default), selected with its rename begun and undone as a New.
 #[test]
 fn a_pasted_picture_saves_as_a_new_file_and_starts_a_rename() {
-    use reprisefs::stillfile::{PngLevel, Still};
+    use reprisefs::stillfile::{Pixels, PngLevel, Still};
     let dir = tempfile::tempdir().expect("a temp dir");
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
@@ -138,8 +138,9 @@ fn a_pasted_picture_saves_as_a_new_file_and_starts_a_rename() {
         reply.paste_image && !reply.paste_files,
         "the picture is read"
     );
-    let png = reprisefs::stillfile::encode(&[255, 0, 0], 1, 1, &Still::Png(PngLevel::Fast))
-        .expect("a PNG");
+    let png =
+        reprisefs::stillfile::encode(Pixels::Rgb(&[255, 0, 0]), 1, 1, &Still::Png(PngLevel::Fast))
+            .expect("a PNG");
     ex.pasted_image(png, &mut ctx);
     let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while !ex.reads.is_empty() && std::time::Instant::now() < until {

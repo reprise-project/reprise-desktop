@@ -3,6 +3,7 @@
 
 use repriseconf::config::{PngCompression, ScreenshotConfig, ShotFormat};
 pub use reprisefs::stillfile::Failed;
+use reprisefs::stillfile::Pixels;
 
 use crate::raster::Canvas;
 
@@ -72,7 +73,7 @@ fn encode_at(still: &Canvas, s: &ScreenshotConfig) -> Result<Vec<u8>, Failed> {
     let rgb: Vec<u8> = (still.pixels.iter())
         .flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8])
         .collect();
-    reprisefs::stillfile::encode(&rgb, w, h, &s.still())
+    reprisefs::stillfile::encode(Pixels::Rgb(&rgb), w, h, &s.still())
 }
 
 #[cfg(test)]
@@ -120,6 +121,7 @@ mod tests {
                 ..Default::default()
             };
             let back = image::load_from_memory(&encode(&still, &s).unwrap()).unwrap();
+            assert_eq!(back.color(), image::ColorType::Rgb8, "no alpha channel");
             assert_eq!(back.to_rgb8().into_raw(), want, "{png_compression:?}");
         }
     }

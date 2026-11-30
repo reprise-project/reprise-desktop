@@ -3006,7 +3006,7 @@ fn a_picture_alone_lights_paste_but_not_paste_shortcut() {
 
 #[test]
 fn a_pasted_picture_lands_as_a_new_file_in_its_rename() {
-    use reprisefs::stillfile::{PngLevel, Still};
+    use reprisefs::stillfile::{Pixels, PngLevel, Still};
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     let desk = crate::harness::scratch().join("desktop-paste-picture");
@@ -3014,7 +3014,12 @@ fn a_pasted_picture_lands_as_a_new_file_in_its_rename() {
     std::fs::create_dir_all(&desk).unwrap();
     create(&mut h.state, desk.clone(), Default::default(), None);
     h.state.config.screenshot.format = repriseconf::config::ShotFormat::Jpg;
-    let png = reprisefs::stillfile::encode(&[0, 128, 255], 1, 1, &Still::Png(PngLevel::Fast));
+    let png = reprisefs::stillfile::encode(
+        Pixels::Rgb(&[0, 128, 255]),
+        1,
+        1,
+        &Still::Png(PngLevel::Fast),
+    );
     let png: std::sync::Arc<[u8]> = png.unwrap().into();
     h.state
         .clip_offer_each(vec![("image/png".to_string(), png)]);
