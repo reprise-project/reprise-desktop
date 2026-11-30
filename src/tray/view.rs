@@ -65,7 +65,7 @@ impl ViewObject {
             .map(drop)
     }
 
-    /// Closes the prompt window grant `serial` gave the keyboard.
+    /// Closes grant `serial`'s prompt window, now or as it maps.
     async fn close_keyring_prompt(
         &self,
         #[zbus(connection)] conn: &Connection,

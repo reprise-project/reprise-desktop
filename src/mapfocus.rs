@@ -1,4 +1,4 @@
-//! Whether a toplevel takes the keyboard when it first maps: when it presents a trusted activation token, belongs to or is owned by the focused window's program, Reprise just started or clicked its program, follows its program's window that just left with the keyboard, is one of Reprise's own prompts (a Bluetooth device's, and the key box of a network the user is joining, included), is the prompter's first window while reprise-netagent's grant is armed (5 s at most, ended with its prompt), whichever program asked the prompter for it, and the network program or its agent holds the keyboard ([`keyring_granted`]), or nothing has focus. A sticky note is the exception: it takes the keyboard only with a token or from the focused program, so one restored at login never holds it unasked. Any other window maps behind the focused one, so a background program cannot pop up mid-typing and read the keys.
+//! Whether a toplevel takes the keyboard when it first maps: when it presents a trusted activation token, belongs to or is owned by the focused window's program, Reprise just started or clicked its program, follows its program's window that just left with the keyboard, is one of Reprise's own prompts (a Bluetooth device's, and the key box of a network the user is joining, included), is the prompter's first window while reprise-netagent's grant is armed (5 s at most, ended with its prompt), whichever program asked the prompter for it, and the network program or its agent holds the keyboard ([`KeyringGrant::map`]), or nothing has focus. A sticky note is the exception: it takes the keyboard only with a token or from the focused program, so one restored at login never holds it unasked. Any other window maps behind the focused one, so a background program cannot pop up mid-typing and read the keys.
 
 use crate::mutex::lock;
 use crate::window::WindowId;
@@ -101,7 +101,7 @@ pub struct Arrival<'a> {
     /// in its own session.
     pub session: Option<i32>,
     pub launched: bool,
-    /// A prompt another program or device asked for ([`is_prompt_window`], [`keyring_granted`]).
+    /// A prompt another program or device asked for ([`is_prompt_window`], [`KeyringGrant::map`]).
     pub prompt: bool,
     /// Its program's window left with the keyboard a moment ago ([`Handover::hands_to`]).
     pub handed: bool,
@@ -342,39 +342,56 @@ const KEYRING_PROMPTERS: &[&str] = &["/usr/lib/gcr-prompter", "/usr/libexec/gcr-
 /// The installed programs any window of which may hand the keyboard to the keyring's prompt.
 const KEYRING_CALLERS: &[&str] = &["reprise-network", "reprise-netagent"];
 
-/// How long a grant reprise-netagent arms waits for the prompt's window, at most: the bus may have
-/// to start the prompter first.
-pub const KEYRING_GRANT: Duration = Duration::from_secs(5);
+pub use reprisebus::view::KEYRING_GRANT;
 
-/// The serial of the grant `armed` (serial, when) through which a prompter window of `pid`
-/// mapping at `now` takes the keyboard from a [`KEYRING_CALLERS`] window `focused`; the first one
-/// uses the grant up.
-pub fn keyring_granted(
-    pid: i32,
-    armed: &mut Option<(u64, Instant)>,
-    focused: Option<i32>,
-    now: Instant,
-) -> Option<u64> {
-    if !runs_prompter(pid) {
-        return None;
-    }
-    let (serial, at) = armed.take()?;
-    let live = now.saturating_duration_since(at) < KEYRING_GRANT;
-    (live && focused.is_some_and(|f| KEYRING_CALLERS.iter().any(|p| runs_installed(f, p))))
-        .then_some(serial)
+/// Where reprise-netagent's keyring prompt is ([`KeyringGrant`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stage {
+    /// Waiting for the prompter's next window.
+    Armed,
+    /// Shown in `window`, which took the keyboard when `focus`.
+    Mapped { window: WindowId, focus: bool },
+    /// Withdrawn before its window mapped: that window is closed as it maps.
+    Withdrawn,
 }
 
-/// reprise-netagent's grants for the keyring's prompt, which it arms one at a time. Each arm gets
-/// a serial, and a disarm or close acts only on the grant its serial names, so a late call from a
-/// finished prompt leaves the next one alone.
+/// reprise-netagent's prompt `serial`, armed `at`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Slot {
+    pub serial: u64,
+    pub at: Instant,
+    pub stage: Stage,
+}
+
+/// What a window mapping is to the keyring prompt's slot ([`KeyringGrant::map`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyringMap {
+    /// Not the prompter's, or the slot waits for no window.
+    None,
+    /// Prompt `serial`'s window, which takes the keyboard when `focus`.
+    Prompt { serial: u64, focus: bool },
+    /// A withdrawn prompt's window, to be closed at once.
+    Withdrawn,
+}
+
+/// The one keyring prompt reprise-netagent has in flight, from its arm until it is over. The
+/// compositor cannot tell which prompt a prompter window shows, so the prompter's first window
+/// after the arm, within [`KEYRING_GRANT`], counts as the slot's. An arm while a withdrawn prompt
+/// still waits for its window is held until that window came or can no longer come, so netagent's
+/// next prompt never fills an old slot. A slot still waiting for its window at [`KEYRING_GRANT`]
+/// after its arm has lapsed and holds nothing.
 #[derive(Debug)]
 pub struct KeyringGrant {
-    /// Starts at random, so a serial from before a compositor restart names no grant after it.
+    /// Starts at random, so a serial from before a compositor restart names no slot after it.
     last: u64,
-    /// The grant armed last and when, until the prompter's next window takes it.
-    pub armed: Option<(u64, Instant)>,
-    /// The prompter window a grant gave the keyboard, until it unmaps or that grant ends.
-    pub window: Option<(u64, WindowId)>,
+    pub slot: Option<Slot>,
+    /// An arm held behind a withdrawn prompt, answered with its serial once that slot ends, and
+    /// when it came.
+    pub held: Option<(async_channel::Sender<u64>, Instant)>,
+    /// The timer that ends a withdrawn slot as it lapses.
+    pub lapse: Option<smithay::reexports::calloop::RegistrationToken>,
+    /// A prompt window closed on its withdrawal: leaving with the keyboard, it hands it to nobody.
+    pub closed: Option<WindowId>,
 }
 
 impl Default for KeyringGrant {
@@ -382,44 +399,123 @@ impl Default for KeyringGrant {
         use std::hash::BuildHasher;
         KeyringGrant {
             last: std::collections::hash_map::RandomState::new().hash_one(0u8),
-            armed: None,
-            window: None,
+            slot: None,
+            held: None,
+            lapse: None,
+            closed: None,
         }
     }
 }
 
 impl KeyringGrant {
-    /// Arms a new grant at `now`, replacing a waiting one; its serial.
+    /// The slot at `now`, emptied first when it waited for its window past [`KEYRING_GRANT`].
+    fn live(&mut self, now: Instant) -> Option<&mut Slot> {
+        let lapsed = self.slot.is_some_and(|s| {
+            !matches!(s.stage, Stage::Mapped { .. })
+                && now.saturating_duration_since(s.at) >= KEYRING_GRANT
+        });
+        if lapsed {
+            self.slot = None;
+        }
+        self.slot.as_mut()
+    }
+
+    /// Until when an arm at `now` is held: a withdrawn prompt's window may come until then.
+    pub fn busy_until(&mut self, now: Instant) -> Option<Instant> {
+        let s = self.live(now)?;
+        (s.stage == Stage::Withdrawn).then_some(s.at + KEYRING_GRANT)
+    }
+
+    /// Arms a new prompt at `now` in place of the slot's; its serial.
     pub fn arm(&mut self, now: Instant) -> u64 {
         self.last = self.last.wrapping_add(1);
-        self.armed = Some((self.last, now));
+        self.slot = Some(Slot {
+            serial: self.last,
+            at: now,
+            stage: Stage::Armed,
+        });
         self.last
     }
 
-    /// Ends grant `serial`; true when it was still waiting for its window.
-    pub fn disarm(&mut self, serial: u64) -> bool {
-        if self.window.is_some_and(|(s, _)| s == serial) {
-            self.window = None;
-        }
-        let waiting = self.armed.is_some_and(|(s, _)| s == serial);
-        if waiting {
-            self.armed = None;
-        }
+    /// Ends prompt `serial`, answered or failed; true when it was still waiting for its window. A
+    /// withdrawn prompt keeps waiting.
+    pub fn disarm(&mut self, serial: u64, now: Instant) -> bool {
+        let Some(s) = self.live(now).filter(|s| s.serial == serial) else {
+            return false;
+        };
+        let waiting = match s.stage {
+            Stage::Withdrawn => return false,
+            stage => stage == Stage::Armed,
+        };
+        self.slot = None;
         waiting
     }
 
-    /// The window grant `serial` gave the keyboard, forgotten.
-    pub fn take_window(&mut self, serial: u64) -> Option<WindowId> {
-        let (s, w) = self.window?;
-        (s == serial).then(|| {
-            self.window = None;
-            w
+    /// Withdraws prompt `serial`: its window, for the caller to close, or with none mapped yet, the
+    /// slot turns [`Stage::Withdrawn`].
+    pub fn close(&mut self, serial: u64, now: Instant) -> Option<WindowId> {
+        let s = self.live(now).filter(|s| s.serial == serial)?;
+        match s.stage {
+            Stage::Armed => {
+                s.stage = Stage::Withdrawn;
+                None
+            }
+            Stage::Mapped { window, .. } => {
+                self.slot = None;
+                self.closed = Some(window);
+                Some(window)
+            }
+            Stage::Withdrawn => None,
+        }
+    }
+
+    /// What window `w` of `pid`, mapping at `now` while `focused` holds the keyboard, is to the
+    /// slot. It takes the keyboard only from a [`KEYRING_CALLERS`] window.
+    pub fn map(&mut self, pid: i32, w: WindowId, focused: Option<i32>, now: Instant) -> KeyringMap {
+        if !runs_prompter(pid) {
+            return KeyringMap::None;
+        }
+        let Some(s) = self.live(now) else {
+            return KeyringMap::None;
+        };
+        match s.stage {
+            Stage::Armed => {
+                let focus =
+                    focused.is_some_and(|f| KEYRING_CALLERS.iter().any(|p| runs_installed(f, p)));
+                s.stage = Stage::Mapped { window: w, focus };
+                KeyringMap::Prompt {
+                    serial: s.serial,
+                    focus,
+                }
+            }
+            Stage::Withdrawn => {
+                self.slot = None;
+                KeyringMap::Withdrawn
+            }
+            Stage::Mapped { .. } => KeyringMap::None,
+        }
+    }
+
+    /// Whether `w` is the slot's window and took the keyboard through it.
+    pub fn focuses(&self, w: WindowId) -> bool {
+        self.slot.is_some_and(|s| {
+            s.stage
+                == Stage::Mapped {
+                    window: w,
+                    focus: true,
+                }
         })
     }
 
     pub fn forget(&mut self, w: WindowId) {
-        if self.window.is_some_and(|(_, x)| x == w) {
-            self.window = None;
+        if self
+            .slot
+            .is_some_and(|s| matches!(s.stage, Stage::Mapped { window, .. } if window == w))
+        {
+            self.slot = None;
+        }
+        if self.closed == Some(w) {
+            self.closed = None;
         }
     }
 }
@@ -452,7 +548,7 @@ fn runs_installed(pid: i32, program: &str) -> bool {
 #[cfg(test)]
 pub const TEST_BLUETOOTH_PID: i32 = i32::MAX - 2;
 
-/// In tests, the pids [`keyring_granted`] takes for the installed reprise-network and
+/// In tests, the pids [`KeyringGrant::map`] takes for the installed reprise-network and
 /// reprise-netagent and the keyring's prompter.
 #[cfg(test)]
 pub const TEST_NETWORK_PID: i32 = i32::MAX - 4;
@@ -1023,9 +1119,12 @@ mod tests {
             Some(unlock.id),
             "the armed prompt maps focused over the chooser"
         );
-        assert_eq!(
-            h.state.keyring_grant.armed, None,
-            "the prompt took the grant"
+        assert!(
+            matches!(
+                h.state.keyring_grant.slot.map(|s| s.stage),
+                Some(Stage::Mapped { focus: true, .. })
+            ),
+            "the prompt filled the slot"
         );
         h.state.focus_window(chooser.id);
         h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
@@ -1054,10 +1153,20 @@ mod tests {
             Some(editor.id),
             "the armed prompt maps behind another program"
         );
-        assert_eq!(h.state.keyring_grant.armed, None, "and used up the grant");
+        assert!(
+            matches!(
+                h.state.keyring_grant.slot.map(|s| s.stage),
+                Some(Stage::Mapped { focus: false, .. })
+            ),
+            "and filled the slot without the keyboard"
+        );
 
         h.state.focus_window(chooser.id);
-        h.state.keyring_grant.armed = Instant::now().checked_sub(KEYRING_GRANT).map(|t| (1, t));
+        h.state.keyring_grant.slot = Some(Slot {
+            serial: 1,
+            at: Instant::now() - KEYRING_GRANT,
+            stage: Stage::Armed,
+        });
         h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
         assert_eq!(
             h.state.focused,
@@ -1066,77 +1175,277 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_withdrawn_keyring_prompt_closes_only_the_window_its_own_grant_focused() {
-        use crate::tray::KeyringCall::{Arm, Close, Disarm};
+    /// reprise-netagent's `call` on the keyring prompt's slot; the reply, empty while an arm is held.
+    fn keyring(
+        h: &mut crate::harness::Harness,
+        call: crate::tray::KeyringCall,
+    ) -> async_channel::Receiver<u64> {
+        let (reply, answer) = async_channel::bounded(1);
+        h.state.keyring_call(call, reply);
+        answer
+    }
+
+    fn arm(h: &mut crate::harness::Harness) -> u64 {
+        let answer = keyring(h, crate::tray::KeyringCall::Arm);
+        answer.try_recv().expect("an arm answered at once")
+    }
+
+    /// Withdraws prompt `serial` as reprise-netagent does: close, then disarm.
+    fn withdraw(h: &mut crate::harness::Harness, serial: u64) {
+        keyring(h, crate::tray::KeyringCall::Close(serial));
+        keyring(h, crate::tray::KeyringCall::Disarm(serial));
+    }
+
+    /// A chooser focused, its client, and the keyring's prompter connected.
+    fn chooser_and_prompter() -> (
+        crate::harness::Harness,
+        crate::harness::Toplevel,
+        crate::harness::TestClient,
+        crate::harness::TestClient,
+    ) {
         let mut h = crate::harness::Harness::new();
         h.output("o", 800, 600);
-        let mut agent = h.connect_as(TEST_NETAGENT_PID);
-        let key_box = h.map_toplevel(&mut agent, "reprise.netagent", 360, 200);
-        h.state.focus_window(key_box.id);
-        let mut gcr = h.connect_as(TEST_PROMPTER_PID);
+        let mut net = h.connect_as(TEST_NETWORK_PID);
+        let chooser = h.map_toplevel(&mut net, "reprise.network", 600, 440);
+        h.state.focus_window(chooser.id);
+        let gcr = h.connect_as(TEST_PROMPTER_PID);
+        (h, chooser, net, gcr)
+    }
+
+    #[test]
+    fn a_withdrawn_keyring_prompt_closes_only_its_own_slots_window() {
+        use crate::tray::KeyringCall::{Close, Disarm};
+        let (mut h, chooser, _net, mut gcr) = chooser_and_prompter();
         h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
-        h.state.keyring_call(Close(0));
+        keyring(&mut h, Close(0));
         h.roundtrip(&mut gcr);
-        assert!(gcr.side.closes.is_empty(), "an ungranted prompt stays");
+        assert!(gcr.side.closes.is_empty(), "an unarmed prompt stays");
 
-        let first = h.state.keyring_call(Arm);
+        h.state.focus_window(chooser.id);
+        let serial = arm(&mut h);
         let unlock = h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
-        assert_eq!(
-            h.state.focused,
-            Some(unlock.id),
-            "the armed prompt takes the keyboard"
-        );
-        let second = h.state.keyring_call(Arm);
-        assert_ne!(first, second, "each arm has its own serial");
-        h.state.keyring_call(Close(second));
-        h.state.keyring_call(Disarm(second));
+        assert_eq!(h.state.focused, Some(unlock.id));
+        keyring(&mut h, Close(serial.wrapping_add(1)));
+        keyring(&mut h, Disarm(serial.wrapping_sub(1)));
         h.roundtrip(&mut gcr);
-        assert!(
-            gcr.side.closes.is_empty(),
-            "another grant's end leaves the prompt up"
-        );
-        assert_eq!(
-            h.state.keyring_grant.armed, None,
-            "the second grant is disarmed"
-        );
-        h.state.keyring_call(Close(first));
-        h.state.keyring_call(Disarm(first));
+        assert!(gcr.side.closes.is_empty(), "another serial leaves it up");
+        withdraw(&mut h, serial);
         h.roundtrip(&mut gcr);
-        assert_eq!(
-            gcr.side.closes,
-            [unlock.shell],
-            "its own grant's close closes it"
-        );
+        assert_eq!(gcr.side.closes, [unlock.shell], "its own close closes it");
 
-        h.state.focus_window(key_box.id);
-        let serial = h.state.keyring_call(Arm);
-        let next = h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
-        assert_eq!(
-            h.state.focused,
-            Some(next.id),
-            "the next armed prompt takes the keyboard"
-        );
-        h.state.keyring_call(Disarm(serial));
-        h.state.keyring_call(Close(serial));
+        h.state.focus_window(chooser.id);
+        let serial = arm(&mut h);
+        h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
+        keyring(&mut h, Disarm(serial));
+        keyring(&mut h, Close(serial));
         h.roundtrip(&mut gcr);
-        assert_eq!(gcr.side.closes.len(), 1, "a disarmed grant closes nothing");
+        assert_eq!(gcr.side.closes.len(), 1, "an answered prompt stays");
 
-        h.state.focus_window(key_box.id);
-        let serial = h.state.keyring_call(Arm);
+        h.state.focus_window(chooser.id);
+        let serial = arm(&mut h);
         let gone = h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
-        assert_eq!(h.state.focused, Some(gone.id));
         h.state.unmap_window(gone.id);
         assert_eq!(
-            h.state.keyring_grant.window, None,
-            "the unmap forgot the prompt"
+            h.state.keyring_grant.slot, None,
+            "the unmap emptied the slot"
         );
-        h.state.keyring_call(Close(serial));
+        keyring(&mut h, Close(serial));
         h.roundtrip(&mut gcr);
         assert_eq!(
             gcr.side.closes.len(),
             1,
             "an unmapped prompt closes nothing"
+        );
+    }
+
+    #[test]
+    fn a_withdrawn_keyring_prompt_that_mapped_without_the_keyboard_closes() {
+        let mut h = crate::harness::Harness::new();
+        h.output("o", 800, 600);
+        let mut c = h.connect();
+        let editor = h.map_toplevel(&mut c, "editor", 400, 300);
+        h.state.focus_window(editor.id);
+        let mut gcr = h.connect_as(TEST_PROMPTER_PID);
+        let serial = arm(&mut h);
+        let unlock = h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
+        assert_eq!(
+            h.state.focused,
+            Some(editor.id),
+            "the prompt maps behind another program"
+        );
+        withdraw(&mut h, serial);
+        h.roundtrip(&mut gcr);
+        assert_eq!(gcr.side.closes, [unlock.shell], "its withdrawal closes it");
+        h.state.unmap_window(unlock.id);
+        assert_eq!(
+            h.state.focused,
+            Some(editor.id),
+            "the editor keeps the keyboard"
+        );
+    }
+
+    #[test]
+    fn a_keyring_prompt_withdrawn_before_it_maps_closes_as_it_maps_and_holds_the_next_arm() {
+        let (mut h, chooser, _net, mut gcr) = chooser_and_prompter();
+        let withdrawn = arm(&mut h);
+        withdraw(&mut h, withdrawn);
+        let next = keyring(&mut h, crate::tray::KeyringCall::Arm);
+        assert!(next.try_recv().is_err(), "the next arm waits");
+        assert!(
+            h.state.keyring_grant.lapse.is_some(),
+            "until the slot lapses at most"
+        );
+
+        let stale = h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
+        h.roundtrip(&mut gcr);
+        assert_eq!(
+            gcr.side.closes,
+            [stale.shell],
+            "the withdrawn prompt closes as it maps"
+        );
+        assert_eq!(
+            h.state.focused,
+            Some(chooser.id),
+            "and never takes the keyboard"
+        );
+        assert!(
+            h.state.windows.iter().all(|w| w.attention.is_none()),
+            "nor flashes its task button"
+        );
+        let serial = next
+            .try_recv()
+            .expect("the held arm is answered once its window closed");
+        assert!(h.state.keyring_grant.lapse.is_none());
+
+        let unlock = h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
+        assert_eq!(
+            h.state.focused,
+            Some(unlock.id),
+            "the next prompt takes its own slot"
+        );
+        keyring(&mut h, crate::tray::KeyringCall::Disarm(serial));
+        h.roundtrip(&mut gcr);
+        assert_eq!(gcr.side.closes.len(), 1, "an answered prompt stays");
+    }
+
+    #[test]
+    fn a_withdrawn_prompt_whose_window_never_comes_lapses_and_closes_nothing() {
+        let (mut h, chooser, _net, mut gcr) = chooser_and_prompter();
+        let withdrawn = arm(&mut h);
+        withdraw(&mut h, withdrawn);
+        let next = keyring(&mut h, crate::tray::KeyringCall::Arm);
+        assert!(next.try_recv().is_err(), "the retry's arm waits");
+        let slot = h.state.keyring_grant.slot.as_mut().unwrap();
+        slot.at -= KEYRING_GRANT;
+        // What the lapse timer does.
+        h.state.keyring_slot_ended(Instant::now());
+        let serial = next.try_recv().expect("the lapse answers the held arm");
+        assert_ne!(serial, withdrawn);
+        keyring(&mut h, crate::tray::KeyringCall::Close(withdrawn));
+
+        let retry = h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
+        h.roundtrip(&mut gcr);
+        assert!(
+            gcr.side.closes.is_empty(),
+            "the retry's window is not closed"
+        );
+        assert_eq!(
+            h.state.focused,
+            Some(retry.id),
+            "it takes the keyboard from the chooser"
+        );
+        assert_ne!(h.state.focused, Some(chooser.id));
+
+        h.state.focus_window(chooser.id);
+        keyring(&mut h, crate::tray::KeyringCall::Disarm(serial));
+        let lapsed = arm(&mut h);
+        withdraw(&mut h, lapsed);
+        h.state.keyring_grant.slot.as_mut().unwrap().at -= KEYRING_GRANT;
+        h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
+        h.roundtrip(&mut gcr);
+        assert!(gcr.side.closes.is_empty(), "a lapsed slot closes nothing");
+    }
+
+    #[test]
+    fn the_lapse_timer_answers_an_arm_held_behind_a_withdrawn_prompt() {
+        let (mut h, _chooser, _net, _gcr) = chooser_and_prompter();
+        let withdrawn = arm(&mut h);
+        withdraw(&mut h, withdrawn);
+        let lapse = KEYRING_GRANT - Duration::from_millis(50);
+        h.state.keyring_grant.slot.as_mut().unwrap().at -= lapse;
+        let held = keyring(&mut h, crate::tray::KeyringCall::Arm);
+        assert!(held.try_recv().is_err(), "held until the lapse");
+        h.run_for(300);
+        assert!(held.try_recv().is_ok(), "the timer answered it");
+        assert!(h.state.keyring_grant.lapse.is_none());
+    }
+
+    #[test]
+    fn an_arm_held_past_what_netagent_waits_is_dropped() {
+        let (mut h, _chooser, _net, _gcr) = chooser_and_prompter();
+        let withdrawn = arm(&mut h);
+        withdraw(&mut h, withdrawn);
+        let late = keyring(&mut h, crate::tray::KeyringCall::Arm);
+        h.state
+            .keyring_slot_ended(Instant::now() + KEYRING_GRANT * 2);
+        assert!(
+            late.try_recv().is_err() && late.is_closed(),
+            "no serial for a caller gone on"
+        );
+        assert_eq!(h.state.keyring_grant.slot, None, "and nothing armed for it");
+    }
+
+    #[test]
+    fn a_withdrawn_prompt_mapping_while_locked_still_closes() {
+        let (mut h, _chooser, _net, mut gcr) = chooser_and_prompter();
+        let withdrawn = arm(&mut h);
+        withdraw(&mut h, withdrawn);
+        crate::lockview::lock(&mut h.state);
+        let stale = h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
+        h.roundtrip(&mut gcr);
+        assert_eq!(gcr.side.closes, [stale.shell]);
+    }
+
+    #[test]
+    fn keys_after_a_focused_keyring_prompt_closes_go_nowhere() {
+        let mut h = crate::harness::Harness::new();
+        h.output("o", 800, 600);
+        let mut c = h.connect();
+        let terminal = h.map_toplevel(&mut c, "terminal", 400, 300);
+        let other = h.map_toplevel(&mut c, "editor", 400, 300);
+        h.state.focus_window(terminal.id);
+        h.state.focus_window(other.id);
+        h.state.unmap_window(other.id);
+        assert_eq!(
+            h.state.focused,
+            Some(terminal.id),
+            "a window leaving hands the keyboard on"
+        );
+
+        let mut gcr = h.connect_as(TEST_PROMPTER_PID);
+        let serial = arm(&mut h);
+        let unlock = h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
+        h.state.focus_window(unlock.id);
+        withdraw(&mut h, serial);
+        h.state.unmap_window(unlock.id);
+        assert_eq!(
+            h.state.focused, None,
+            "the closed prompt hands the keyboard to nobody"
+        );
+        assert_eq!(h.state.keyring_grant.closed, None);
+
+        h.state.focus_window(terminal.id);
+        let serial = arm(&mut h);
+        // A new prompter, as the closed one's client would take a handover from its last window.
+        let mut gcr = h.connect_as(TEST_PROMPTER_PID);
+        let behind = h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
+        assert_eq!(h.state.focused, Some(terminal.id));
+        withdraw(&mut h, serial);
+        h.state.destroy_window(behind.id);
+        assert_eq!(
+            h.state.focused,
+            Some(terminal.id),
+            "one closed behind leaves the keyboard where it was"
         );
     }
 

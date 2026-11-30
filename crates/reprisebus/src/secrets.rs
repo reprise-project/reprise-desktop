@@ -524,7 +524,15 @@ impl Secrets {
             }
             None => None,
         };
-        let armed = self.arm().await;
+        // An arm the compositor holds may outlast `until`; then the prompt is never shown.
+        let armed = async { Some(self.arm().await) };
+        let ended = async {
+            until.as_mut().await;
+            None
+        };
+        let Some(armed) = futures_lite::future::or(armed, ended).await else {
+            return Err(Error::Dismissed);
+        };
         let answer = self.answer(shown, stream, until, armed).await;
         if let Some((view, serial)) = armed
             && let Err(e) = crate::view::disarm_keyring_prompt(&self.conn, view, serial).await
@@ -563,7 +571,7 @@ impl Secrets {
             return Err(Error::Dismissed);
         }
         if let Err(e) = self.call(shown.as_str(), PROMPT, "Prompt", &("",)).await {
-            self.dismiss(shown, armed).await;
+            self.dismiss(shown, armed.filter(|_| may_show(&e))).await;
             return Err(e.into());
         }
         let completed = async { Some(stream.next().await) };
@@ -591,8 +599,8 @@ impl Secrets {
         }
     }
 
-    /// Withdraws the prompt at `shown`, and has the compositor close the window grant `armed`
-    /// focused ([`crate::view::close_keyring_prompt`]).
+    /// Withdraws the prompt at `shown`, and has the compositor close grant `armed`'s prompt window
+    /// ([`crate::view::close_keyring_prompt`]).
     async fn dismiss(&self, shown: &OwnedObjectPath, armed: Option<(&str, u64)>) {
         if let Err(e) = self.call(shown.as_str(), PROMPT, "Dismiss", &()).await {
             log::info!("cannot dismiss the keyring's prompt: {e}");
@@ -603,6 +611,13 @@ impl Secrets {
             log::info!("cannot close the prompt's window ({view}: {e})");
         }
     }
+}
+
+/// Whether a prompt whose `Prompt` call failed with `e` may still show its window: an error reply
+/// (zbus reads the standard names as `FDO`) means the service never showed it; a timeout or a
+/// broken connection leaves that open.
+fn may_show(e: &zbus::Error) -> bool {
+    !matches!(e, zbus::Error::MethodError(..) | zbus::Error::FDO(_))
 }
 
 /// Ends after [`PROMPT_WAIT`]: an [`Until`] for a prompt nothing else ends.
@@ -875,13 +890,15 @@ mod tests {
         assert!(seen.try_recv().is_err(), "no Prompt call");
     }
 
-    /// A compositor's view that answers each arm with a new serial and tells its channel when a
-    /// prompt is armed, disarmed and closed, and whether by the serial armed last.
-    struct ArmingView(mpsc::Sender<&'static str>, AtomicU64);
+    /// A compositor's view that answers each arm with a new serial, after holding it for its
+    /// `Duration`, and tells its channel when a prompt is armed, disarmed and closed, and whether by
+    /// the serial armed last.
+    struct ArmingView(mpsc::Sender<&'static str>, AtomicU64, Duration);
 
     #[zbus::interface(name = "reprise.View")]
     impl ArmingView {
-        fn arm_keyring_prompt(&self) -> u64 {
+        async fn arm_keyring_prompt(&self) -> u64 {
+            async_io::Timer::after(self.2).await;
             let _ = self.0.send("armed");
             self.1.fetch_add(1, Ordering::SeqCst) + 1
         }
@@ -916,10 +933,24 @@ mod tests {
         Secrets,
         mpsc::Receiver<&'static str>,
     ) {
+        arming_held(bus, fails, Duration::ZERO)
+    }
+
+    /// [`arming`], the view holding each arm for `hold`.
+    fn arming_held(
+        bus: &crate::testbus::Bus,
+        fails: bool,
+        hold: Duration,
+    ) -> (
+        Connection,
+        Connection,
+        Secrets,
+        mpsc::Receiver<&'static str>,
+    ) {
         let (shown, seen) = mpsc::channel();
         let (service, secrets) = serving_to(bus, fails, shown.clone());
         let view = crate::wait(crate::testbus::connect(&bus.1));
-        let arming = ArmingView(shown, AtomicU64::new(0));
+        let arming = ArmingView(shown, AtomicU64::new(0), hold);
         crate::wait(crate::testbus::serve(&view, crate::view::PATH, arming));
         crate::wait(view.request_name("reprise.view.session1")).unwrap();
         (
@@ -943,8 +974,12 @@ mod tests {
 
     #[test]
     fn the_compositor_arms_the_prompt_until_it_is_over() {
-        let over = ["armed", "shown", "dismissed", "closed", "disarmed"];
-        for (fails, case) in [(false, "withdrawn"), (true, "its Prompt call failed")] {
+        let withdrawn: &[&str] = &["armed", "shown", "dismissed", "closed", "disarmed"];
+        let failed: &[&str] = &["armed", "shown", "dismissed", "disarmed"];
+        for (fails, over, case) in [
+            (false, withdrawn, "withdrawn: its window closes"),
+            (true, failed, "an error reply to Prompt: no window to close"),
+        ] {
             let Some(bus) = bus() else {
                 return;
             };
@@ -981,6 +1016,55 @@ mod tests {
             seen.try_iter().collect::<Vec<_>>(),
             [one, one].concat(),
             "the second arms after the first disarmed, each closing by its own serial"
+        );
+    }
+
+    #[test]
+    fn a_prompt_whose_until_ends_during_a_held_arm_is_never_shown() {
+        let Some(bus) = bus() else {
+            return;
+        };
+        let hold = Duration::from_millis(1500);
+        let (_service, _view, secrets, seen) = arming_held(&bus, false, hold);
+        let mut until: Until<'_> = pin!(async {
+            async_io::Timer::after(Duration::from_millis(200)).await;
+        });
+        let started = std::time::Instant::now();
+        let answer = crate::wait(secrets.prompt(&prompt_path(), Some(&mut until)));
+        assert!(matches!(answer, Err(Error::Dismissed)), "{answer:?}");
+        assert!(started.elapsed() < hold, "the prompt ends with its until");
+        assert_eq!(seen.recv_timeout(WAIT), Ok("armed"));
+        assert_eq!(
+            seen.recv_timeout(Duration::from_millis(300)),
+            Err(mpsc::RecvTimeoutError::Timeout),
+            "nothing shown, closed or disarmed"
+        );
+    }
+
+    #[test]
+    fn a_prompt_call_that_timed_out_may_still_show_its_window() {
+        let late = std::io::Error::from(std::io::ErrorKind::TimedOut);
+        assert!(may_show(&zbus::Error::InputOutput(std::sync::Arc::new(
+            late
+        ))));
+    }
+
+    #[test]
+    fn a_prompt_waits_while_the_compositor_holds_its_arm() {
+        let Some(bus) = bus() else {
+            return;
+        };
+        // Past a hold the view may make while an earlier withdrawn prompt's window can still come.
+        let hold = Duration::from_millis(1500);
+        let (_service, _view, secrets, seen) = arming_held(&bus, false, hold);
+        let mut until: Until<'_> = pin!(async {
+            async_io::Timer::after(hold + Duration::from_millis(500)).await;
+        });
+        let _ = crate::wait(secrets.prompt(&prompt_path(), Some(&mut until)));
+        assert_eq!(
+            seen.try_iter().collect::<Vec<_>>(),
+            ["armed", "shown", "dismissed", "closed", "disarmed"],
+            "the prompt shows once armed, and its close and disarm name the held arm's serial"
         );
     }
 
