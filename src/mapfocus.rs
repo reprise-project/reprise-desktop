@@ -392,6 +392,10 @@ pub struct KeyringGrant {
     pub lapse: Option<smithay::reexports::calloop::RegistrationToken>,
     /// A prompt window closed on its withdrawal: leaving with the keyboard, it hands it to nobody.
     pub closed: Option<WindowId>,
+    /// The window a grant gave the keyboard, until it unmaps, and its arm: keys and presses reach
+    /// it only [`reprisekit::controls::form::CONSENT_ARM`] after each time it gets the keyboard,
+    /// so typing meant for the network program's box doesn't land in it.
+    pub arm: Option<(WindowId, reprisekit::controls::form::Arm)>,
 }
 
 impl Default for KeyringGrant {
@@ -403,6 +407,7 @@ impl Default for KeyringGrant {
             held: None,
             lapse: None,
             closed: None,
+            arm: None,
         }
     }
 }
@@ -483,10 +488,11 @@ impl KeyringGrant {
                 let focus =
                     focused.is_some_and(|f| KEYRING_CALLERS.iter().any(|p| runs_installed(f, p)));
                 s.stage = Stage::Mapped { window: w, focus };
-                KeyringMap::Prompt {
-                    serial: s.serial,
-                    focus,
+                let serial = s.serial;
+                if focus {
+                    self.arm = Some((w, Default::default()));
                 }
+                KeyringMap::Prompt { serial, focus }
             }
             Stage::Withdrawn => {
                 self.slot = None;
@@ -517,6 +523,16 @@ impl KeyringGrant {
         if self.closed == Some(w) {
             self.closed = None;
         }
+        if self.arm.as_ref().is_some_and(|(a, _)| *a == w) {
+            self.arm = None;
+        }
+    }
+
+    /// The arm of window `w`, when a grant gave it the keyboard.
+    pub fn arm_of(&mut self, w: WindowId) -> Option<&mut reprisekit::controls::form::Arm> {
+        (self.arm.as_mut())
+            .filter(|(a, _)| *a == w)
+            .map(|(_, arm)| arm)
     }
 }
 
