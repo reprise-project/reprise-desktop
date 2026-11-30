@@ -1,13 +1,17 @@
-//! The tip an ellipsized label shows of its whole text.
+//! The tip an ellipsized label, or a list box row cut short, shows of its whole text.
 
 use super::item::Item;
 use super::layout::{check_box, check_label_rect, glyph_dy, radio_box, radio_label_rect};
 use super::{Control, Form};
+use crate::controls::listbox;
+
+/// What a tip shows: an item's label, or a row of a list box item.
+pub(super) type TipOn = (usize, Option<usize>);
 
 /// The label the pointer rests on and how many blinks ([`Form::tip_tick`]) it has rested there.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct LabelTip {
-    item: Option<usize>,
+    item: Option<TipOn>,
     ticks: u8,
 }
 
@@ -15,37 +19,54 @@ pub(super) struct LabelTip {
 pub(super) const TIP_TICKS: u8 = 10;
 
 impl Form {
-    /// The label, else the check box or radio, under (`x`, `y`), if any: an ellipsized label
-    /// shows its whole text in a tip ([`Form::tip_tick`]).
-    pub(super) fn label_at(&self, x: i32, y: i32) -> Option<usize> {
+    /// The label, else the check box or radio, else the list box row under (`x`, `y`), if any:
+    /// an ellipsized one shows its whole text in a tip ([`Form::tip_tick`]).
+    pub(super) fn label_at(&self, x: i32, y: i32) -> Option<TipOn> {
         let cm = self.rendered.controls.get();
         let w = self.units().len(200);
         let shown = |it: &Item| self.clip_of(it).is_none_or(|c| c.contains(x, y));
         let label = self.items.iter().position(|it| {
             matches!(it.control, Control::Label { .. }) && self.at(it).contains(x, y) && shown(it)
         });
-        label.or_else(|| {
-            self.items.iter().position(|it| {
-                let r = self.at(it);
-                let over = match it.control {
-                    Control::Check { .. } => {
-                        check_box(r, &cm, glyph_dy(it, r)).contains(x, y)
-                            || check_label_rect(r, it.indent, &cm, w).contains(x, y)
-                    }
-                    Control::Radio { .. } => {
-                        radio_box(r, &cm, glyph_dy(it, r)).contains(x, y)
-                            || radio_label_rect(r, &cm, w).contains(x, y)
-                    }
-                    _ => false,
-                };
-                over && shown(it)
+        label
+            .or_else(|| {
+                self.items.iter().position(|it| {
+                    let r = self.at(it);
+                    let over = match it.control {
+                        Control::Check { .. } => {
+                            check_box(r, &cm, glyph_dy(it, r)).contains(x, y)
+                                || check_label_rect(r, it.indent, &cm, w).contains(x, y)
+                        }
+                        Control::Radio { .. } => {
+                            radio_box(r, &cm, glyph_dy(it, r)).contains(x, y)
+                                || radio_label_rect(r, &cm, w).contains(x, y)
+                        }
+                        _ => false,
+                    };
+                    over && shown(it)
+                })
             })
-        })
+            .map(|i| (i, None))
+            .or_else(|| {
+                self.items.iter().enumerate().find_map(|(i, it)| {
+                    let Control::ListBox { list, .. } = &it.control else {
+                        return None;
+                    };
+                    let r = self.at(it);
+                    if !r.contains(x, y) || !shown(it) {
+                        return None;
+                    }
+                    match listbox::hit(list, &listbox::layout(list, r, &cm), x, y)? {
+                        listbox::Hit::Row(row) => Some((i, Some(row))),
+                        _ => None,
+                    }
+                })
+            })
     }
 
     /// The pointer now rests on label `on` (or none): a new rest starts its count again. While a
     /// list or colour popup is open it rests on none. Whether a shown tip went away.
-    pub(super) fn rest_tip(&mut self, on: Option<usize>) -> bool {
+    pub(super) fn rest_tip(&mut self, on: Option<TipOn>) -> bool {
         let on = on.filter(|_| !self.popup_open());
         if self.tip.item == on {
             return false;
@@ -58,7 +79,7 @@ impl Form {
     fn tip_shown(&self) -> bool {
         self.tip
             .item
-            .is_some_and(|i| self.rendered.ellipsized.borrow().contains(&i))
+            .is_some_and(|on| self.rendered.ellipsized.borrow().contains(&on))
             && (1..=TIP_TICKS).contains(&self.tip.ticks)
     }
 
@@ -96,9 +117,12 @@ impl Form {
     /// The label is matched by id.
     pub fn carry_tip(&mut self, old: &Form) {
         self.point = old.point;
-        let id = old.tip.item.and_then(|i| old.items.get(i)).map(|it| it.id);
+        let id = old
+            .tip
+            .item
+            .and_then(|(i, row)| Some((old.items.get(i)?.id, row)));
         self.tip = LabelTip {
-            item: id.and_then(|id| self.index_of(id)),
+            item: id.and_then(|(id, row)| Some((self.index_of(id)?, row))),
             ticks: old.tip.ticks,
         };
     }
@@ -108,10 +132,15 @@ impl Form {
         if !self.tip_shown() {
             return None;
         }
-        match &self.items.get(self.tip.item?)?.control {
-            Control::Label { text, .. }
-            | Control::Check { label: text, .. }
-            | Control::Radio { label: text, .. } => Some(crate::text::split_mnemonic(text).0),
+        let (i, row) = self.tip.item?;
+        match (&self.items.get(i)?.control, row) {
+            (
+                Control::Label { text, .. }
+                | Control::Check { label: text, .. }
+                | Control::Radio { label: text, .. },
+                None,
+            ) => Some(crate::text::split_mnemonic(text).0),
+            (Control::ListBox { list, .. }, Some(row)) => list.items.get(row).cloned(),
             _ => None,
         }
     }

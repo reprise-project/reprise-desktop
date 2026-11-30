@@ -1132,13 +1132,18 @@ mod tests {
             target: target.map(|d| d.name.clone()),
             target_serial: target.and_then(|d| d.serial),
             named_target: false,
+            media: None,
+            volume: 1.0,
+            mute: false,
         }
     }
 
     fn app(key: &str, streams: Vec<Stream>) -> App {
         App {
             key: key.into(),
+            program: key.into(),
             label: key.into(),
+            media: None,
             icon_hints: Vec::new(),
             binary: None,
             pids: Vec::new(),

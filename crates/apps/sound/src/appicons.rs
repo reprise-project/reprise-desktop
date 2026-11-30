@@ -23,7 +23,7 @@ const WINDOW_RETRY: Duration = Duration::from_secs(5);
 /// Asks the compositor for the icon of the window playing (pids, title), off the UI thread.
 type Ask = Arc<dyn Fn(&[u32], &str) -> Option<WindowIcon> + Send + Sync>;
 
-/// A window lookup's answer for an `App::key`.
+/// A window lookup's answer for an `App::program`.
 type Landed = (String, Option<WindowIcon>);
 
 /// What the compositor said about a program's window.
@@ -45,7 +45,7 @@ pub struct AppIcon {
 /// the whole session, so a program without one is looked up again against a fresh scan of the
 /// desktop entries and the icon theme.
 pub struct Resolver {
-    /// Icon names its hints found, by `App::key`. A program without one has no entry here.
+    /// Icon names its hints found, by `App::program`. A program without one has no entry here.
     names: HashMap<String, String>,
     windows: HashMap<String, Looked>,
     ask: Ask,
@@ -119,7 +119,7 @@ impl Resolver {
 
     /// Starts asking for `app`'s window unless an answer is pending or a miss is recent.
     fn ask_window(&mut self, app: &App) {
-        let due = match self.windows.get(&app.key) {
+        let due = match self.windows.get(&app.program) {
             None => true,
             Some(Looked::Missed(at)) => at.elapsed() >= WINDOW_RETRY,
             Some(_) => false,
@@ -127,9 +127,9 @@ impl Resolver {
         if !due || (app.pids.is_empty() && app.label.is_empty()) {
             return;
         }
-        self.windows.insert(app.key.clone(), Looked::Asking);
+        self.windows.insert(app.program.clone(), Looked::Asking);
         let (ask, tx, waker) = (self.ask.clone(), self.landed.0.clone(), self.waker.clone());
-        let (key, pids, title) = (app.key.clone(), app.pids.clone(), app.label.clone());
+        let (key, pids, title) = (app.program.clone(), app.pids.clone(), app.label.clone());
         std::thread::spawn(move || {
             let icon = ask(&pids, &title);
             if tx.send((key, icon)).is_ok()
@@ -156,7 +156,7 @@ impl Resolver {
         }
     }
 
-    /// Icons for `list` in the theme and at the scale of `like`, the small ones `small` px.
+    /// Icons for `list` by `App::key`, in the theme and at the scale of `like`, the small ones `small` px.
     pub fn icons(
         &mut self,
         list: &[App],
@@ -180,8 +180,8 @@ impl Resolver {
                 .retain(|_, l| matches!(l, Looked::Asking | Looked::Missed(_)));
         }
         let unknown = list.iter().any(|a| {
-            !self.names.contains_key(&a.key)
-                && !matches!(self.windows.get(&a.key), Some(Looked::Found(_)))
+            !self.names.contains_key(&a.program)
+                && !matches!(self.windows.get(&a.program), Some(Looked::Found(_)))
         });
         let old = self
             .scan
@@ -219,7 +219,7 @@ impl Resolver {
             small: s.icons.get(n, small),
             large: s.icons.get(n, 32),
         };
-        let hinted = match self.names.get(&app.key) {
+        let hinted = match self.names.get(&app.program) {
             Some(n) => Some(n.clone()),
             None => hint_icon(app, &scan.entries, |n| scan.icons.has(n)),
         };
@@ -227,13 +227,13 @@ impl Resolver {
         if let Some(n) = hinted {
             let icon = named(scan, &n);
             if icon.small.is_some() || icon.large.is_some() {
-                self.names.insert(app.key.clone(), n);
+                self.names.insert(app.program.clone(), n);
                 return icon;
             }
         }
-        self.names.remove(&app.key);
+        self.names.remove(&app.program);
         self.ask_window(app);
-        if let Some(icon) = self.window_icon(&app.key, &mut scan.icons, small) {
+        if let Some(icon) = self.window_icon(&app.program, &mut scan.icons, small) {
             return icon;
         }
         match guessed_icon(app, &scan.entries).map(str::to_string) {
@@ -351,7 +351,9 @@ mod tests {
     fn app(hints: &[&str], binary: Option<&str>) -> App {
         App {
             key: "k".into(),
+            program: "k".into(),
             label: hints.last().copied().unwrap_or("K").into(),
+            media: None,
             icon_hints: hints.iter().map(|h| h.to_string()).collect(),
             pids: Vec::new(),
             binary: binary.map(str::to_string),
@@ -632,6 +634,7 @@ mod tests {
 
         let mut guessed = app(&["Late"], None);
         guessed.key = "g".into();
+        guessed.program = "g".into();
         guessed.pids = vec![4312];
         let list = [guessed];
         assert_eq!(
@@ -677,6 +680,7 @@ mod tests {
         let like = IconCache::new(IconTheme::load("hicolor", &[]));
         let mut late = app(&["late-app"], Some("late-app"));
         late.key = "late-app".into();
+        late.program = "late-app".into();
         let list = [late];
         assert!(r.icons(&list, &like, 16)["late-app"].small.is_none());
         install(&d, "late-app");
@@ -709,6 +713,7 @@ mod tests {
         let mut r = resolver(&d, counting(&calls, Some(blue)));
         let mut window = app(&["Late"], None);
         window.key = "w".into();
+        window.program = "w".into();
         window.pids = vec![4312];
         let list = [app(&["late-app"], None), window];
         let small = |r: &mut Resolver, px, key| {

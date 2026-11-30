@@ -955,6 +955,35 @@ fn render_volume_popup(theme: &Theme, n: i32) -> Canvas {
     c
 }
 
+/// The volume popup in `theme` at scale `n`, 520x460: programs named with what they play, the
+/// pointer resting on the cut one's name with its tip up, as the sound program shows it.
+fn render_volume_popup_stream_tip(theme: &Theme, n: i32) -> Canvas {
+    let text = TextRenderer::load(&FontConfig::default());
+    let theme = &Theme {
+        look: theme.look.at_scale(n),
+        ..theme.clone()
+    };
+    let mut c = Canvas::with_scale(520, 460, n);
+    c.fill_rect(c.bounds(), theme.colors.background);
+    let mut m = sample_mix(2);
+    m.apps[0].label = "Media Player: Evening Mix by The Band (Live)".into();
+    m.apps[1].label = "Web Browser: Morning News".into();
+    let vp = volumepopup::VolumePopup::new(&m);
+    let edge = reprisekit::taskbar::Edge::Bottom;
+    let lay = volumepopup::layout(&vp, theme, &text, (260, 456), edge, c.bounds());
+    volumepopup::draw(&mut c, theme, &text, &vp, &lay);
+    let name = lay.columns[1]
+        .as_ref()
+        .expect("the first program is shown")
+        .label;
+    let at = (name.x + name.width / 2, name.y + name.height / 2);
+    if let Some((_, full)) = volumepopup::cut_name(&vp, theme, &text, &lay, at.0, at.1) {
+        c.report_tip(reprisekit::raster::ReportedTip { text: full, at });
+        reprisekit::controls::form::draw_tip(&mut c, &text, theme);
+    }
+    c
+}
+
 /// The volume popup's pages at scale `n`: Classic, and Blue and Glass `with_blue`.
 pub fn write_volume_popups(with_blue: bool, n: i32) {
     let at = if n == 1 {
@@ -970,6 +999,10 @@ pub fn write_volume_popups(with_blue: bool, n: i32) {
         write_preview(
             || render_volume_popup(&cued(interfaces::theme_for(look)), n),
             &format!("reprisekit-gallery-volume-popup{name}{at}.png"),
+        );
+        write_preview(
+            || render_volume_popup_stream_tip(&cued(interfaces::theme_for(look)), n),
+            &format!("reprisekit-gallery-volume-popup-stream-tip{name}{at}.png"),
         );
     }
 }

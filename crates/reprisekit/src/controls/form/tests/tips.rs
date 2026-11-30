@@ -23,7 +23,7 @@ fn a_label_wider_than_its_rect_tips_its_whole_text_after_a_blink() {
     );
     assert_eq!(
         *form.rendered.ellipsized.borrow(),
-        vec![1],
+        vec![(1, None)],
         "only the long label is cut"
     );
 
@@ -92,7 +92,7 @@ fn a_label_running_past_its_window_ends_in_an_ellipsis_at_the_edge() {
     draw(&mut Canvas::new(120, 40), &text, &p, &form, false, PX);
     assert_eq!(
         *form.rendered.ellipsized.borrow(),
-        vec![0],
+        vec![(0, None)],
         "cut at the window's edge"
     );
 }
@@ -112,7 +112,7 @@ fn a_check_or_radio_label_cut_by_the_next_control_tips_its_whole_text() {
     draw(&mut Canvas::new(300, 100), &text, &p, &form, false, PX);
     assert_eq!(
         *form.rendered.ellipsized.borrow(),
-        vec![1, 2],
+        vec![(1, None), (2, None)],
         "the labels running into a button are cut"
     );
     form.motion(40, 15, None);
@@ -138,7 +138,7 @@ fn the_audit_reports_a_check_box_label_cut_at_its_own_edge() {
     draw(&mut Canvas::new(500, 100), &text, &p, &form, false, 11);
     assert_eq!(
         *form.rendered.ellipsized.borrow(),
-        vec![0],
+        vec![(0, None)],
         "the label draws cut"
     );
     assert!(
@@ -168,7 +168,7 @@ fn a_grown_box_sized_check_or_radio_keeps_its_whole_label() {
     draw(&mut Canvas::new(800, 200), &text, &p, &form, false, 22);
     assert_eq!(
         *form.rendered.ellipsized.borrow(),
-        vec![2],
+        vec![(2, None)],
         "only the check box built 60 px wide is cut"
     );
 }
@@ -316,4 +316,64 @@ fn a_glass_tip_returns_the_rect_its_shadow_reaches() {
         (right as i32, bottom as i32),
         "the rect ends where the shadow ends"
     );
+}
+
+/// A list box with a short row over one too long for it, rows 17 px from y 12.
+fn list_form() -> Form {
+    let rows = vec!["Firefox".to_string(), format!("Firefox: {LONG}")];
+    Form::new(vec![Item::new(
+        "apps",
+        Rect::new(10, 10, 140, 60),
+        Control::ListBox {
+            list: ListBox::new(rows, Some(0)),
+            icons: Vec::new(),
+        },
+    )])
+}
+
+#[test]
+fn a_list_row_cut_short_tips_its_whole_text_after_a_blink() {
+    let text = tr();
+    let theme = Theme::default();
+    let mut form = list_form();
+    let tip = |form: &Form| {
+        let mut c = Canvas::new(200, 100);
+        draw(&mut c, &text, &theme.paint(), form, false, PX);
+        c.take_tip().map(|t| t.text)
+    };
+    tip(&form);
+    form.motion(40, 18, None);
+    form.tip_tick();
+    assert_eq!(tip(&form), None, "a row drawn whole has no tip");
+    form.motion(40, 36, None);
+    assert_eq!(tip(&form), None, "nothing before a blink");
+    form.tip_tick();
+    assert_eq!(tip(&form), Some(format!("Firefox: {LONG}")));
+}
+
+/// The list's cut row with its tip up, in each look at scale 1 and 2.
+#[test]
+fn a_list_rows_tip_is_pinned_in_each_look_at_scale_1_and_2() {
+    use crate::interface::Interface;
+    crate::pins::fonts();
+    let mut got = Vec::new();
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        for s in [1, 2] {
+            let theme = crate::interfaces::theme_for(i).scaled(s);
+            let text = TextRenderer::load(&theme.fonts);
+            let mut form = list_form();
+            let mut c = Canvas::new(260 * s as u32, 110 * s as u32);
+            let px = theme.fonts.size_px;
+            let paint = theme.paint();
+            c.fill_rect(c.bounds(), theme.colors.button_face);
+            draw(&mut c, &text, &paint, &form, false, px);
+            form.motion(40, 36, None);
+            form.tip_tick();
+            c.fill_rect(c.bounds(), theme.colors.button_face);
+            draw(&mut c, &text, &paint, &form, false, px);
+            draw_tip(&mut c, &text, &theme).unwrap_or_else(|| panic!("{i:?}@{s}: no tip"));
+            got.push((format!("{i:?}@{s}"), fnv(&c)));
+        }
+    }
+    crate::pins::check("form/list_row_tip", &got);
 }

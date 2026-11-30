@@ -29,6 +29,8 @@ connect-keep = Keep my defaults
 apps-empty = No programs are playing sound
 apps-default = Default
 apps-apart = Several outputs
+# A program playing a named thing: "Firefox: Song title". Both names come from the program.
+apps-stream = { $program }: { $media }
 program-volume = Program volume
 output-label = &Output:
 volume-label = &Volume:

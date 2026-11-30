@@ -29,6 +29,9 @@ const METADATA: &str = "PipeWire:Interface:Metadata";
 const DEVICE: &str = "PipeWire:Interface:Device";
 const CLIENT: &str = "PipeWire:Interface:Client";
 
+/// The characters kept of a program's or a stream's name, which any client of the server sets.
+pub const NAME_MAX: usize = 128;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Device {
     pub id: u32,
@@ -70,6 +73,12 @@ pub struct Stream {
     /// Whether its properties name a sink (`target.object`, `node.target`), which it plays to
     /// while no `target.object` moves it.
     pub named_target: bool,
+    /// `media.name` (a tab's title, a track) cleaned as [`App::label`] is; `None` when it has
+    /// none or it only repeats the program's name.
+    pub media: Option<String>,
+    /// Its channels' volume, or its overall one before it has negotiated them.
+    pub volume: f64,
+    pub mute: bool,
 }
 
 /// A sound card as Disable and Enable see it: whether its profile is `off`, which directions its profiles carry, and which profile Enable picks.
@@ -87,12 +96,19 @@ pub struct Card {
     pub best: Option<u32>,
 }
 
-/// A program playing sound: its playback streams together, one volume per program.
+/// A program playing sound: its playback streams together, one volume per program. Split
+/// [`Snapshot::by_media`], it is the streams of one program carrying one media name.
 #[derive(Clone, Debug, PartialEq)]
 pub struct App {
-    /// What ties its streams together, lowercased: the sandbox app id, else `binary/name`, else `node.name`.
+    /// [`App::program`]; split by media, the media name lowercased follows a U+001F.
     pub key: String,
+    /// What ties a program's streams together, lowercased: the sandbox app id, else `binary/name`,
+    /// else `node.name`.
+    pub program: String,
+    /// The program's name, without control or format characters and at most [`NAME_MAX`] long.
     pub label: String,
+    /// Split by media, its streams' [`Stream::media`]; else `None`.
+    pub media: Option<String>,
     /// Names to look its icon up by, best first.
     pub icon_hints: Vec<String>,
     /// `application.process.binary`, which a `.desktop` file's `Exec` may name when nothing else matches.
@@ -119,6 +135,34 @@ impl App {
     pub fn settled(&self) -> bool {
         let first = self.output();
         self.streams.iter().all(|s| s.target.as_deref() == first)
+    }
+
+    /// The program's streams in one [`App`] per media name they carry (told apart without case),
+    /// each with the volume of its loudest stream and muted when all of them are.
+    pub fn by_media(&self) -> Vec<App> {
+        let mut out: Vec<App> = Vec::new();
+        for s in &self.streams {
+            let key = match &s.media {
+                Some(m) => format!("{}\u{1f}{}", self.program, m.to_lowercase()),
+                None => self.program.clone(),
+            };
+            match out.iter_mut().find(|a| a.key == key) {
+                Some(a) => {
+                    a.volume = a.volume.max(s.volume);
+                    a.mute &= s.mute;
+                    a.streams.push(s.clone());
+                }
+                None => out.push(App {
+                    key,
+                    media: s.media.clone(),
+                    volume: s.volume,
+                    mute: s.mute,
+                    streams: vec![s.clone()],
+                    ..self.clone()
+                }),
+            }
+        }
+        out
     }
 }
 
@@ -281,9 +325,7 @@ impl Store {
                 .and_then(|serial| snap.sinks.iter().find(|d| d.serial == Some(serial)))
                 .map(|d| d.name.clone());
         }
-        snap.apps.sort_by(|a, b| {
-            (a.label.to_lowercase(), &a.key).cmp(&(b.label.to_lowercase(), &b.key))
-        });
+        sort_apps(&mut snap.apps);
         snap
     }
 
@@ -340,13 +382,21 @@ impl Snapshot {
             .map(|s| (&s.channels, None))
     }
 
+    /// Each program as one app per media name its streams carry ([`App::by_media`]), so two things
+    /// one program plays get a volume each.
+    pub fn by_media(mut self) -> Snapshot {
+        self.apps = self.apps.iter().flat_map(App::by_media).collect();
+        sort_apps(&mut self.apps);
+        self
+    }
+
     /// The sink `app` plays to, an index into `sinks`; `None` follows the default.
     pub fn output_of(&self, app: &App) -> Option<usize> {
         let name = app.output()?;
         self.sinks.iter().position(|d| d.name == name)
     }
 
-    /// Move each stream of the program keyed `app` to `sinks[sink]`, or back to the default with
+    /// Move each stream of the app keyed `app` to `sinks[sink]`, or back to the default with
     /// `None`. A sink without a serial cannot be named, so nothing moves.
     pub fn set_output(&self, app: &str, sink: Option<usize>) {
         let serial = match sink.map(|i| self.sinks.get(i).and_then(|d| d.serial)) {
@@ -489,14 +539,19 @@ fn add_stream(
         return;
     }
     let binary = text("application.process.binary");
-    let name = text("application.name");
+    let shown = |key: &str| {
+        text(key)
+            .map(|s| reprisefs::names::shown_line(&s, NAME_MAX))
+            .filter(|s| !s.is_empty())
+    };
+    let name = shown("application.name");
     let ids = [
         text("pipewire.access.portal.app_id"),
         text("application.id"),
     ];
     // Without an app id the executable alone would fold together programs sharing an interpreter
     // (python, electron, wine), so its name goes with it.
-    let key = match (ids.iter().flatten().next(), &binary, &name) {
+    let program = match (ids.iter().flatten().next(), &binary, &name) {
         (Some(id), ..) => id.clone(),
         (None, None, None) => match text("node.name") {
             Some(n) => n,
@@ -509,22 +564,31 @@ fn add_stream(
         ),
     }
     .to_lowercase();
+    let mut v = device(id, object);
+    let label = reprisefs::names::shown_line(
+        name.as_deref().or(binary.as_deref()).unwrap_or(&v.label),
+        NAME_MAX,
+    );
+    let media = shown("media.name").filter(|m| !m.eq_ignore_ascii_case(&label));
     let pids = stream_pids(props, client.map(|c| &c["info"]["props"]));
     let named_target = ["target.object", "node.target"]
         .iter()
         .any(|k| text(k).is_some_and(|t| t != "-1"));
-    let mut v = device(id, object);
     v.channels.shares = shares;
-    match apps.iter_mut().find(|a| a.key == key) {
+    let stream = Stream {
+        id,
+        serial: v.serial,
+        channels: v.channels,
+        target: None,
+        target_serial: None,
+        named_target,
+        media,
+        volume: v.volume,
+        mute: v.mute,
+    };
+    match apps.iter_mut().find(|a| a.key == program) {
         Some(a) => {
-            a.streams.push(Stream {
-                id,
-                serial: v.serial,
-                channels: v.channels,
-                target: None,
-                target_serial: None,
-                named_target,
-            });
+            a.streams.push(stream);
             for p in pids {
                 if !a.pids.contains(&p) {
                     a.pids.push(p);
@@ -547,24 +611,24 @@ fn add_stream(
                 }
             }
             apps.push(App {
-                label: name.or_else(|| binary.clone()).unwrap_or(v.label),
-                key,
+                key: program.clone(),
+                program,
+                label,
+                media: None,
                 icon_hints,
                 binary,
                 pids,
-                volume: v.volume,
-                streams: vec![Stream {
-                    id,
-                    serial: v.serial,
-                    channels: v.channels,
-                    target: None,
-                    target_serial: None,
-                    named_target,
-                }],
-                mute: v.mute,
+                volume: stream.volume,
+                mute: stream.mute,
+                streams: vec![stream],
             });
         }
     }
+}
+
+/// Programs by name, then by key.
+fn sort_apps(apps: &mut [App]) {
+    apps.sort_by(|a, b| (a.label.to_lowercase(), &a.key).cmp(&(b.label.to_lowercase(), &b.key)));
 }
 
 /// `pipewire.sec.pid` is the socket's peer: the program for a native client, `pipewire-pulse`
@@ -1795,6 +1859,97 @@ mod tests {
         assert!(mpv.mute);
     }
 
+    #[test]
+    fn a_programs_streams_split_by_their_media_names() {
+        let mut store = loaded();
+        let play = |media: &str| {
+            format!(
+                r#""application.name": "pw-play", "application.process.binary": "pw-play",
+                   "media.name": "{media}""#
+            )
+        };
+        store.apply(&json(&format!(
+            "[{}, {}, {}, {}]",
+            stream(90, &play("I23tone"), "[1.0]", false),
+            stream(91, &play("Alarm"), "[1.0]", false),
+            stream(92, &play("i23TONE"), "[1.0]", false),
+            stream(93, &play("PW-PLAY"), "[1.0]", false),
+        )));
+        let snap = store.snapshot();
+        assert_eq!(snap.apps.len(), 1, "one program");
+        assert_eq!(snap.apps[0].ids(), [90, 91, 92, 93]);
+        let apps = snap.by_media().apps;
+        let rows: Vec<(&str, Option<&str>, &str, Vec<u32>)> = (apps.iter())
+            .map(|a| {
+                (
+                    a.key.as_str(),
+                    a.media.as_deref(),
+                    a.program.as_str(),
+                    a.ids(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("pw-play/pw-play", None, "pw-play/pw-play", vec![93]),
+                (
+                    "pw-play/pw-play\u{1f}alarm",
+                    Some("Alarm"),
+                    "pw-play/pw-play",
+                    vec![91]
+                ),
+                (
+                    "pw-play/pw-play\u{1f}i23tone",
+                    Some("I23tone"),
+                    "pw-play/pw-play",
+                    vec![90, 92]
+                ),
+            ],
+            "one name in any case is one app; the program's own name adds nothing"
+        );
+    }
+
+    #[test]
+    fn an_app_split_by_media_is_as_loud_as_its_loudest_stream() {
+        let mut store = loaded();
+        let tab =
+            |media: &str| format!(r#""application.name": "Firefox", "media.name": "{media}""#);
+        store.apply(&json(&format!(
+            "[{}, {}, {}]",
+            stream(90, &tab("Song"), "[0.125]", true),
+            stream(91, &tab("Song"), "[0.729]", false),
+            stream(92, &tab("News"), "[1.0]", true),
+        )));
+        let apps = store.snapshot().by_media().apps;
+        let levels: Vec<(Option<&str>, i64, bool)> = (apps.iter())
+            .map(|a| (a.media.as_deref(), (a.volume * 10.0).round() as i64, a.mute))
+            .collect();
+        assert_eq!(levels, [(Some("News"), 10, true), (Some("Song"), 9, false)]);
+    }
+
+    #[test]
+    fn names_lose_control_and_format_characters_and_stop_at_name_max() {
+        let mut store = Store::new();
+        let long = "x".repeat(NAME_MAX + 40);
+        store.apply(&json(&format!(
+            "[{}]",
+            stream(
+                90,
+                &format!(
+                    r#""application.name": "Fire\u202efox\u0007", "media.name": "\u2066Song\ntitle\u200b{long}""#
+                ),
+                "[1.0]",
+                false
+            )
+        )));
+        let app = &store.snapshot().apps[0];
+        assert_eq!(app.label, "Firefox");
+        let media = app.streams[0].media.as_deref().unwrap();
+        assert!(media.starts_with("Songtitlexx"), "{media:?}");
+        assert_eq!(media.chars().count(), NAME_MAX);
+    }
+
     fn client(id: u32, props: &str) -> String {
         format!(
             r#"{{ "id": {id}, "type": "PipeWire:Interface:Client", "info": {{ "props": {{ {props} }} }} }}"#
@@ -2012,10 +2167,15 @@ mod tests {
             target: target.map(String::from),
             target_serial: None,
             named_target: false,
+            media: None,
+            volume: 1.0,
+            mute: false,
         };
         let app = |streams| App {
             key: "game".into(),
+            program: "game".into(),
             label: "Game".into(),
+            media: None,
             icon_hints: Vec::new(),
             binary: None,
             pids: Vec::new(),

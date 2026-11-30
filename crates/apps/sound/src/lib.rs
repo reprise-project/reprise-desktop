@@ -24,15 +24,17 @@ use std::time::{Duration, Instant};
 
 use repriseapp::keys::{dialog_key, sheet_input};
 use repriseapp::oneshot::{self, ErrorBox};
+use repriseapp::tip::Rest;
 use repriseapp::{App, BTN_LEFT, Child, Ctx, Event, PointerInput, Reply, WinId};
 use repriseaudio as pipewire;
 use repriseconf::config::OnConnect;
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::controls::form;
 use reprisekit::controls::propsheet;
+use reprisekit::controls::tooltip;
 use reprisekit::controls::volumepopup::{self, VolumePopup};
 use reprisekit::look::Paint;
-use reprisekit::raster::{Canvas, Rect};
+use reprisekit::raster::{Canvas, Rect, ReportedTip};
 use reprisekit::taskbar::Edge;
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
@@ -98,6 +100,51 @@ struct Open {
     at: (i32, i32),
     edge: Edge,
     popup: VolumePopup,
+    /// The column whose cut name the pointer rests on, and whether its tip is up.
+    tip: Option<(Rest<usize>, bool)>,
+}
+
+const TIP_DELAY: Duration = Duration::from_millis(tooltip::SHOW_MS as u64);
+
+impl Open {
+    /// The pointer moved to `at` (`None`: it left or pressed): a cut name under it starts a rest
+    /// for its tip. Whether a shown tip went away, and whether one waits on ticks.
+    fn rest(
+        &mut self,
+        lay: &volumepopup::Layout,
+        ctx: &Ctx,
+        at: Option<(i32, i32)>,
+    ) -> (bool, bool) {
+        let (was, up) = match self.tip {
+            Some((r, up)) => (Some(r), up),
+            None => (None, false),
+        };
+        let rest = at.and_then(|(x, y)| {
+            let on = volumepopup::cut_name(&self.popup, &ctx.forms(), &ctx.text, lay, x, y);
+            Rest::moved(was, on.map(|(i, _)| i), (x, y), up, Instant::now())
+        });
+        let kept = up && rest == was;
+        self.tip = rest.map(|r| (r, kept));
+        (up && !kept, rest.is_some() && !kept)
+    }
+
+    /// A tick while a tip waits: it comes up once the rest lasted [`TIP_DELAY`].
+    fn tick(&mut self) -> Reply {
+        match &mut self.tip {
+            Some((r, up)) if !*up => {
+                if r.due(Instant::now(), TIP_DELAY) {
+                    *up = true;
+                    Reply::redraw()
+                } else {
+                    Reply {
+                        tick: true,
+                        ..Reply::none()
+                    }
+                }
+            }
+            _ => Reply::none(),
+        }
+    }
 }
 
 fn interval(ctx: &Ctx) -> Duration {
@@ -121,6 +168,18 @@ fn over_full(snap: &pipewire::Snapshot) -> Vec<u32> {
         .filter(|&(_, v)| v > 1.0 + 0.5 / 100.0)
         .map(|(id, _)| id)
         .collect()
+}
+
+/// How the popup's columns and the sheet's list name `app`: its program, then what it plays.
+fn app_name(app: &pipewire::App) -> String {
+    match &app.media {
+        Some(media) => tr!(
+            "apps-stream",
+            program = app.label.as_str(),
+            media = media.as_str()
+        ),
+        None => app.label.clone(),
+    }
 }
 
 fn pick(list: &[pipewire::Device], name: Option<&str>) -> Option<usize> {
@@ -157,7 +216,7 @@ fn mix(
             .iter()
             .map(|a| volumepopup::AppLevel {
                 key: a.key.clone(),
-                label: a.label.clone(),
+                label: app_name(a),
                 icon: icons.get(&a.key).and_then(|i| i.large.clone()),
                 pos: track_pos(a.volume),
                 mute: a.mute,
@@ -420,6 +479,14 @@ impl Sound {
             return Reply::none();
         };
         let lay = flyout_layout(f, ctx);
+        if ev == Event::Tick {
+            return f.tick();
+        }
+        let (gone, waits) = match ev {
+            Event::Pointer(PointerInput::Motion { x, y }) => f.rest(&lay, ctx, Some((x, y))),
+            Event::Pointer(_) | Event::Key(_) => f.rest(&lay, ctx, None),
+            _ => (false, false),
+        };
         let out = match ev {
             Event::Pointer(PointerInput::Press {
                 x,
@@ -449,7 +516,10 @@ impl Sound {
             Event::CloseRequest => E::Close,
             _ => E::None,
         };
-        self.flyout_outcome(out)
+        let mut reply = self.flyout_outcome(out);
+        reply.redraw |= gone;
+        reply.tick |= waits;
+        reply
     }
 
     /// Every write goes out at once: the popup has no Apply. Master is
@@ -549,7 +619,7 @@ impl Sound {
             self.push_app_icons(ctx);
         }
         if let Some(snapshot) = fresh {
-            self.snapshot = snapshot;
+            self.snapshot = snapshot.by_media();
             self.connected(Instant::now());
             if let Some(s) = &mut self.sheet {
                 s.refresh(&self.snapshot);
@@ -656,6 +726,7 @@ impl Sound {
                 at,
                 edge: repriseconf::current().taskbar.position,
                 popup: VolumePopup::new(&mix),
+                tip: None,
             });
         }
         if show {
@@ -763,7 +834,17 @@ impl App for Sound {
             // The canvas arrives transparent; only the panel is drawn.
             if let Some(f) = &self.flyout {
                 let lay = flyout_layout(f, ctx);
-                volumepopup::draw(c, &ctx.forms(), &ctx.text, &f.popup, &lay);
+                let forms = ctx.forms();
+                volumepopup::draw(c, &forms, &ctx.text, &f.popup, &lay);
+                // The name under the pointer now: a snapshot may have moved the columns.
+                if let Some((rest, true)) = f.tip {
+                    let (x, y) = rest.at;
+                    if let Some((_, text)) =
+                        volumepopup::cut_name(&f.popup, &forms, &ctx.text, &lay, x, y)
+                    {
+                        c.report_tip(ReportedTip { text, at: rest.at });
+                    }
+                }
             }
             return;
         }
@@ -917,7 +998,9 @@ mod tests {
     fn app(key: &str, streams: &[u32], volume: f64) -> pipewire::App {
         pipewire::App {
             key: key.into(),
+            program: key.into(),
             label: key.into(),
+            media: None,
             icon_hints: vec![],
             pids: Vec::new(),
             binary: None,
@@ -930,6 +1013,9 @@ mod tests {
                     target: None,
                     target_serial: None,
                     named_target: false,
+                    media: None,
+                    volume,
+                    mute: false,
                 })
                 .collect(),
             volume,
@@ -967,6 +1053,16 @@ mod tests {
         );
         let keys: Vec<_> = m.apps.iter().map(|a| (a.key.as_str(), a.pos)).collect();
         assert_eq!(keys, [("firefox", 16), ("mpv", 10)]);
+    }
+
+    #[test]
+    fn a_column_names_its_program_and_what_it_plays() {
+        let mut s = snap();
+        s.apps[1].label = "pw-play".into();
+        s.apps[1].media = Some("I23tone".into());
+        let m = mix(&s, &BTreeMap::new(), false);
+        let labels: Vec<_> = m.apps.iter().map(|a| a.label.as_str()).collect();
+        assert_eq!(labels, ["firefox", "pw-play: I23tone"]);
     }
 
     #[test]
@@ -1212,6 +1308,50 @@ mod tests {
         tx.send(reprisetray::Msg::Activate(0, 0)).unwrap();
         assert_eq!(app.wake(&mut ctx).activate, None);
         assert_eq!(app.tray.as_ref().unwrap().take_handoff(), None);
+    }
+
+    #[test]
+    fn a_cut_column_name_shows_whole_in_a_tip_after_a_rest() {
+        let mut ctx = test_ctx();
+        ctx.size = (800, 600);
+        let mut snap = snap();
+        snap.apps[0].media = Some("A song title far too long for any column".into());
+        let popup = VolumePopup::new(&mix(&snap, &BTreeMap::new(), false));
+        let mut app = Sound {
+            flyout: Some(Open {
+                at: (400, 600),
+                edge: Edge::Bottom,
+                popup,
+                tip: None,
+            }),
+            ..Sound::default()
+        };
+        let lay = flyout_layout(app.flyout.as_ref().unwrap(), &ctx);
+        let name = lay.columns[1].as_ref().unwrap().label;
+        let (x, y) = (name.x + name.width / 2, name.y + name.height / 2);
+        let r = app.flyout_event(Event::Pointer(PointerInput::Motion { x, y }), &ctx);
+        assert!(r.tick, "the rest waits on ticks");
+        let drawn_tip = |app: &mut Sound, ctx: &Ctx| {
+            let mut c = Canvas::new(800, 600);
+            app.draw(FLYOUT_WIN, &mut c, ctx);
+            c.take_tip().map(|t| t.text)
+        };
+        assert_eq!(
+            drawn_tip(&mut app, &ctx),
+            None,
+            "no tip before the rest is due"
+        );
+        let f = app.flyout.as_mut().unwrap();
+        let (rest, _) = f.tip.as_mut().unwrap();
+        rest.since -= TIP_DELAY;
+        assert!(app.flyout_event(Event::Tick, &ctx).redraw);
+        assert_eq!(
+            drawn_tip(&mut app, &ctx).as_deref(),
+            Some("firefox: A song title far too long for any column")
+        );
+        let r = app.flyout_event(Event::Pointer(PointerInput::Leave), &ctx);
+        assert!(r.redraw, "leaving takes the tip down");
+        assert_eq!(drawn_tip(&mut app, &ctx), None);
     }
 
     #[test]

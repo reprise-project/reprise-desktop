@@ -278,7 +278,9 @@ mod tests {
             default_sink: Some("speakers".into()),
             apps: vec![App {
                 key: "firefox".into(),
+                program: "firefox".into(),
                 label: "Firefox".into(),
+                media: None,
                 icon_hints: Vec::new(),
                 pids: Vec::new(),
                 binary: None,

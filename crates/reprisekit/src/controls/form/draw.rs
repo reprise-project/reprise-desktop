@@ -342,6 +342,9 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
             Control::ListBox { list, icons } => {
                 let lay = listbox::layout(list, placed, &cm);
                 listbox::draw(c, text, p, list, &lay, icons, form.bar_lit(i), px);
+                let cut = listbox::cut_rows(text, list, &lay, icons, s, px);
+                (form.rendered.ellipsized.borrow_mut())
+                    .extend(cut.into_iter().map(|row| (i, Some(row))));
             }
             Control::Tree(tv) => {
                 let lay = treeview::layout_without_text(tv, placed, &cm);
@@ -580,8 +583,8 @@ pub(super) fn ellipsized<'a>(
         return label.into();
     }
     let mut noted = form.rendered.ellipsized.borrow_mut();
-    if !noted.contains(&i) {
-        noted.push(i);
+    if !noted.contains(&(i, None)) {
+        noted.push((i, None));
     }
     let cut = text.ellipsize(&plain, width, false, px);
     let kept = cut.chars().count().saturating_sub(3);
