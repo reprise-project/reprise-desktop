@@ -197,12 +197,17 @@ impl Viewer {
         }
     }
 
-    /// The status bar's texts: name, "n of m", dimensions, file size, zoom.
+    /// The status bar's texts: name (or a write running, or a note), "n of m", dimensions, file
+    /// size, zoom.
     pub(crate) fn status_texts(&self, ctx: &Ctx) -> [String; 5] {
-        let name = (self.folder.current())
-            .and_then(Path::file_name)
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let name = match (&self.saving, &self.note) {
+            (Some(_), _) => tr!("saving"),
+            (None, Some(note)) => note.clone(),
+            (None, None) => (self.folder.current())
+                .and_then(Path::file_name)
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+        };
         let Some(p) = &self.picture else {
             return [
                 name,

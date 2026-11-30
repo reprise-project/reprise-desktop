@@ -1,6 +1,7 @@
 //! Work off the UI thread: decodes, scaled copies, folder listings and deletes on one worker,
 //! and the timer slideshows and moving pictures step on.
 
+use crate::save::{Rewrite, Why, fingerprint};
 use repriseapp::Poster;
 use repriseapp::decode::{Budget, Decoders, Unread, dpi, frames, read_capped_from};
 use reprisefs::bincap::Fate;
@@ -17,6 +18,10 @@ pub struct Picture {
     pub frames: Vec<(Arc<Canvas>, u32)>,
     pub bytes: u64,
     pub dpi: Option<u32>,
+    /// What a turn does to the file.
+    pub rewrite: crate::save::Rewrite,
+    /// The file's bytes when they were read ([`crate::save::fingerprint`]).
+    pub fingerprint: u64,
 }
 
 impl Picture {
@@ -122,13 +127,17 @@ fn open(path: &std::path::Path) -> Result<Picture, String> {
         std::io::ErrorKind::FileTooLarge => too_large(),
         _ => e.to_string(),
     })?;
-    picture(&bytes, budget)
+    let mut p = picture(&bytes, budget)?;
+    if p.rewrite == Rewrite::Exif && reprisefs::ops::is_read_only(path) {
+        p.rewrite = Rewrite::ScreenOnly(Why::ReadOnly);
+    }
+    Ok(p)
 }
 
 fn picture(bytes: &[u8], budget: Budget) -> Result<Picture, String> {
     let len = bytes.len() as u64;
     if let Some(f) = frames(bytes, budget) {
-        let frames = f
+        let frames: Vec<_> = f
             .into_iter()
             .map(|f| (Arc::new(f.canvas), f.delay_ms))
             .collect();
@@ -136,6 +145,8 @@ fn picture(bytes: &[u8], budget: Budget) -> Result<Picture, String> {
             frames,
             bytes: len,
             dpi: dpi(bytes),
+            rewrite: Rewrite::of(bytes),
+            fingerprint: fingerprint(bytes),
         });
     }
     let d = Decoders::default_set()
@@ -145,6 +156,8 @@ fn picture(bytes: &[u8], budget: Budget) -> Result<Picture, String> {
             Unread::Unreadable => cannot_open(),
         })?;
     Ok(Picture {
+        rewrite: Rewrite::of(bytes),
+        fingerprint: fingerprint(bytes),
         frames: vec![(Arc::new(d.canvas), 0)],
         bytes: len,
         dpi: dpi(bytes),

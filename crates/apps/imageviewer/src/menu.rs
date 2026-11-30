@@ -1,6 +1,7 @@
 //! The menu bar's rows and what each does.
 
 use super::*;
+use crate::orient::Orient;
 use std::ffi::OsString;
 
 fn paint_argv(path: &Path) -> Vec<OsString> {
@@ -22,13 +23,14 @@ pub(crate) mod title {
 
 pub(crate) mod row {
     pub const OPEN: usize = 0;
-    pub const EDIT_PICTURE: usize = 2;
-    pub const SHOW_IN_FOLDER: usize = 3;
-    pub const BACKGROUND: usize = 4;
-    pub const PAGE_SETUP: usize = 6;
-    pub const PREVIEW: usize = 7;
-    pub const PRINT: usize = 8;
-    pub const EXIT: usize = 10;
+    pub const SAVE_AS: usize = 1;
+    pub const EDIT_PICTURE: usize = 3;
+    pub const SHOW_IN_FOLDER: usize = 4;
+    pub const BACKGROUND: usize = 5;
+    pub const PAGE_SETUP: usize = 7;
+    pub const PREVIEW: usize = 8;
+    pub const PRINT: usize = 9;
+    pub const EXIT: usize = 11;
     pub const COPY: usize = 0;
     pub const DELETE: usize = 1;
     pub const PREVIOUS: usize = 0;
@@ -44,6 +46,8 @@ pub(crate) mod row {
     pub const STATUS_BAR: usize = 13;
     pub const ROTATE_CW: usize = 0;
     pub const ROTATE_CCW: usize = 1;
+    pub const FLIP_H: usize = 3;
+    pub const FLIP_V: usize = 4;
     pub const MENU_BAR: usize = 0;
 }
 
@@ -53,6 +57,7 @@ pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
             tr!("menu-file"),
             vec![
                 mi(&tr!("menu-open"), Some("Ctrl+O")),
+                mi(&tr!("menu-save-as"), Some("Ctrl+S")),
                 MenuItem::Separator,
                 mi(&tr!("menu-edit-picture"), None),
                 mi(&tr!("menu-show-in-folder"), None),
@@ -96,6 +101,9 @@ pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
             vec![
                 mi(&tr!("menu-rotate-cw"), Some("Ctrl+R")),
                 mi(&tr!("menu-rotate-ccw"), Some("Ctrl+L")),
+                MenuItem::Separator,
+                mi(&tr!("menu-flip-horizontal"), None),
+                mi(&tr!("menu-flip-vertical"), None),
             ],
         ),
     ]
@@ -117,6 +125,7 @@ impl Viewer {
         let at = None;
         match (title, row) {
             (title::FILE, row::OPEN) => self.open_dialog(),
+            (title::FILE, row::SAVE_AS) => self.saveas_dialog(),
             (title::FILE, row::EDIT_PICTURE) => return self.spawn_on_current(paint_argv),
             (title::FILE, row::SHOW_IN_FOLDER) => {
                 return self.spawn_on_current(reprisefs::apps::open_location_argv);
@@ -150,8 +159,10 @@ impl Viewer {
                 self.status_bar = !self.status_bar;
                 self.bar.menus[title::VIEW][row::STATUS_BAR].set_checked(self.status_bar);
             }
-            (title::IMAGE, row::ROTATE_CW) => self.view.turn(true),
-            (title::IMAGE, row::ROTATE_CCW) => self.view.turn(false),
+            (title::IMAGE, row::ROTATE_CW) => return self.turn(Orient::CW),
+            (title::IMAGE, row::ROTATE_CCW) => return self.turn(Orient::CCW),
+            (title::IMAGE, row::FLIP_H) => return self.turn(Orient::FLIP_H),
+            (title::IMAGE, row::FLIP_V) => return self.turn(Orient::FLIP_V),
             _ => {}
         }
         Reply::redraw()
@@ -201,11 +212,14 @@ impl Viewer {
         let many = self.folder.pictures.len() > 1;
         // A picture out of a compressed folder is a copy; deleting it would leave the zip as is.
         let deletes = file && self.delete.is_empty() && self.walk.is_none();
+        // The view only turns, so a flip greys where the file stays as it is.
+        let flips = self.rewrite() == Some(save::Rewrite::Exif);
         let background = self
             .folder
             .current()
             .is_some_and(reprisefs::pictures::is_picture);
         let live = [
+            (title::FILE, row::SAVE_AS, file && shown),
             (title::FILE, row::EDIT_PICTURE, file && shown),
             (title::FILE, row::SHOW_IN_FOLDER, file),
             (title::FILE, row::BACKGROUND, shown && background),
@@ -224,6 +238,8 @@ impl Viewer {
             (title::VIEW, row::SLIDESHOW, file),
             (title::IMAGE, row::ROTATE_CW, shown),
             (title::IMAGE, row::ROTATE_CCW, shown),
+            (title::IMAGE, row::FLIP_H, flips),
+            (title::IMAGE, row::FLIP_V, flips),
         ];
         for (t, r, on) in live {
             if let MenuItem::Entry { enabled, .. } = &mut self.bar.menus[t][r] {

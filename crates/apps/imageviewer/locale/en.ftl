@@ -7,6 +7,7 @@ window-title = { $name } - Image Viewer
 ## The menu bar
 menu-file = &File
 menu-open = &Open...
+menu-save-as = Save &As...
 menu-edit-picture = &Edit
 menu-show-in-folder = Show in &Folder
 menu-set-background = Set as Desktop &Background
@@ -32,6 +33,8 @@ menu-status-bar = Status &Bar
 menu-image = &Image
 menu-rotate-cw = Rotate &Clockwise
 menu-rotate-ccw = Rotate C&ounterclockwise
+menu-flip-horizontal = Flip &Horizontal
+menu-flip-vertical = Flip &Vertical
 
 ## The command bar
 command-file = File
@@ -47,6 +50,21 @@ open-button = &Open
 filter-pictures = All Pictures ({ $globs })
 filter-all = All Files (*.*)
 
+## Save As
+title-save-as = Save As
+save-button = &Save
+replace = { $path } already exists.
+    Do you want to replace it?
+# Save As onto the picture it was opened on, saying what is lost.
+replace-shown =
+    { $why ->
+        [animated] { $name } is the picture shown. Saving over it keeps only the frame shown.
+        [jpeg] { $name } is the picture shown. Saving it again as a JPEG lowers its quality.
+        [white] { $name } is the picture shown. Saving over it as a BMP draws its transparency on white.
+       *[other] { $name } is the picture shown. Saving over it keeps 8 bits a channel and drops its color profile and details such as Exif.
+    }
+    Do you want to replace it?
+
 ## The picture area and the status bar
 no-picture = No picture is open.
 cannot-open = This picture cannot be shown.
@@ -56,9 +74,24 @@ position = { $at } of { $count }
 # Width and height in pixels, plain digits.
 dimensions = { $width } x { $height }
 zoom = { $percent }%
+# In the status bar while a picture is written.
+saving = Saving the picture...
+# In the status bar after a rotate that turned the view and left the file as it is.
+turned-on-screen =
+    { $why ->
+        [exif] This JPEG's Exif cannot be read. Save As keeps the turned picture.
+        [read-only] The file is read-only. Save As keeps the turned picture.
+        [copy] This copy turns on screen only. Save As keeps the turned picture.
+       *[type] Only a JPEG turns in its file. Save As keeps the turned picture.
+    }
 
 ## Message boxes
 delete-failed = Cannot delete { $name }: { $error }
+save-failed = Cannot save { $name }: { $error }
+# Another program changed the file after it opened, so a rotate or flip wrote nothing.
+file-changed = { $name } changed after it was opened, so it was not turned. It now shows as it is.
+# Save As's error when the picture's file changed after it opened and no longer decodes.
+changed-unreadable = { $name } changed after it was opened and can no longer be read.
 no-recycle-bin = Cannot find the Recycle Bin.
 background-failed =
     The picture could not be set as the desktop background.

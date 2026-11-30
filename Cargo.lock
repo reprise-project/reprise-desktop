@@ -5253,7 +5253,9 @@ dependencies = [
 name = "reprise-imageviewer"
 version = "0.1.0"
 dependencies = [
+ "image",
  "log",
+ "png",
  "repriseapp",
  "reprisebus",
  "repriseconf",
