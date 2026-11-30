@@ -363,28 +363,32 @@ impl Notepad {
             .get_ref()
             .and_then(|inner| inner.downcast_ref::<Undecodable>())
         {
-            let text = bad.lossy.clone();
-            let prompt = MsgBox::new(
-                tr!("name"),
-                msgbox::Fields {
-                    text: tr!(
-                        "undecodable",
-                        path = path.display().to_string(),
-                        encoding = encoding_name(bad.encoding)
-                    ),
-                    icon: self.warn_icon.clone(),
-                    buttons: vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
-                    default: 0,
-                    min_text_h: None,
-                    min_w: 0,
-                    max_w: repriseapp::dialog_max_w(),
-                },
-            )
-            .sounding(repriseapp::sound::Event::Warning);
-            self.ask(prompt, Ask::Lossy(text));
+            let text = tr!(
+                "undecodable",
+                path = path.display().to_string(),
+                encoding = encoding_name(bad.encoding)
+            );
+            self.ask(self.lossy_box(text), Ask::Lossy(bad.lossy.clone(), None));
             return;
         }
         self.fail(&open_failed_text(path, e));
+    }
+
+    /// Asks whether to open a lossy copy, `text` saying of what.
+    fn lossy_box(&self, text: String) -> MsgBox {
+        MsgBox::new(
+            tr!("name"),
+            msgbox::Fields {
+                text,
+                icon: self.warn_icon.clone(),
+                buttons: vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
+                default: 0,
+                min_text_h: None,
+                min_w: 0,
+                max_w: repriseapp::dialog_max_w(),
+            },
+        )
+        .sounding(repriseapp::sound::Event::Warning)
     }
 
     /// The lossy copy's Yes: shown as Untitled, so a save cannot write the replaced characters
@@ -479,16 +483,90 @@ impl Notepad {
         Reply::redraw_all()
     }
 
-    /// Opens the text of recovery file `file` as an unsaved Untitled document.
+    /// Opens the text of recovery file `file` as an unsaved Untitled document. Only a file directly
+    /// in the recovery dir under a recovery name is read, never through a link.
     pub(crate) fn open_recovered(&mut self, file: PathBuf) {
-        match read_text(&file) {
+        let ours = (self.rescue_dir.as_deref()).is_some_and(|dir| is_recovery_file(dir, &file));
+        if !ours {
+            log::warn!("recover {}: not a recovery file", file.display());
+            let path = file.display().to_string();
+            self.fail(&tr!("recovered-refused", path = path));
+            return;
+        }
+        match read_recovered(&file, MAX_RECOVERED_BYTES) {
             Ok((text, format)) => {
                 self.show_document(&text, format, None);
                 self.edit.mark_unsaved();
                 self.rescued = Some(file);
             }
-            Err(e) => self.open_failed(&file, &e),
+            Err(e) => self.recovery_failed(file, &e),
         }
+    }
+
+    /// A damaged file offers its lossy copy and one too large moves out; any other failure leaves
+    /// the file for the next start.
+    fn recovery_failed(&mut self, file: PathBuf, e: &std::io::Error) {
+        use std::io::ErrorKind;
+        log::warn!("recover {}: {e}", file.display());
+        let name = recovered_name(&file);
+        if let Some(bad) = e.get_ref().and_then(|e| e.downcast_ref::<Undecodable>()) {
+            let text = tr!(
+                "recovered-undecodable",
+                name = name,
+                encoding = encoding_name(bad.encoding)
+            );
+            self.ask(
+                self.lossy_box(text),
+                Ask::Lossy(bad.lossy.clone(), Some(file)),
+            );
+            return;
+        }
+        match e.kind() {
+            ErrorKind::NotFound => self.fail(&tr!("recovered-gone", name = name)),
+            ErrorKind::FileTooLarge => self.recovery_too_large(&file, &name),
+            _ => self.fail(&tr!("recovered-unread", name = name, error = e.to_string())),
+        }
+    }
+
+    /// A recovery file over [`MAX_RECOVERED_BYTES`] moves to Documents as "<name> (recovered).txt",
+    /// so it is not offered again and another program can open it.
+    fn recovery_too_large(&mut self, file: &Path, name: &str) {
+        let limit = reprisefs::props::short_size(MAX_RECOVERED_BYTES);
+        let Some(docs) = self.documents.as_deref() else {
+            self.fail(&tr!(
+                "recovered-too-large-nowhere",
+                name = name,
+                limit = limit
+            ));
+            return;
+        };
+        let moved = std::fs::create_dir_all(docs)
+            .and_then(|()| move_out(file, &docs.join(format!("{}.txt", recycled_name(file)))));
+        let text = match moved {
+            Ok(to) => {
+                let path = to.display().to_string();
+                tr!(
+                    "recovered-too-large",
+                    name = name,
+                    limit = limit,
+                    path = path
+                )
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                tr!("recovered-gone", name = name)
+            }
+            Err(e) => {
+                log::warn!("{} is kept: {e}", file.display());
+                let error = e.to_string();
+                tr!(
+                    "recovered-too-large-kept",
+                    name = name,
+                    limit = limit,
+                    error = error
+                )
+            }
+        };
+        self.fail(&text);
     }
 
     /// The recovered document was saved or discarded: its recovery file goes.
@@ -572,8 +650,12 @@ impl Notepad {
                 Reply::redraw_all()
             }
             PendingAction::Pick(path, read_as) => self.open_picked(&path, read_as),
-            PendingAction::Lossy(text) => {
+            PendingAction::Lossy(text, recovered) => {
                 self.show_lossy(&text);
+                if let Some(file) = recovered {
+                    self.edit.mark_unsaved();
+                    self.rescued = Some(file);
+                }
                 Reply::redraw_all()
             }
         }
@@ -631,7 +713,7 @@ fn recovered_name(file: &Path) -> String {
     if stem != untitled {
         return stem.to_string();
     }
-    let Ok((text, _)) = read_text(file) else {
+    let Ok((text, _)) = read_recovered(file, document::MAX_OPEN_BYTES) else {
         return untitled;
     };
     let Some(line) = text.lines().map(str::trim).find(|l| !l.is_empty()) else {
@@ -676,14 +758,47 @@ fn trash_named(bins: &reprisefs::trash::Bins, file: &Path) -> std::io::Result<()
     })
 }
 
-/// The name a declined recovery file shows in the Recycle Bin: its document's, and for an
+/// Whether `file` is a recovery file directly in `dir`, and not a link; a file gone meanwhile
+/// passes, so its read says it is gone.
+fn is_recovery_file(dir: &Path, file: &Path) -> bool {
+    file.parent() == Some(dir)
+        && reprisefs::recovery::stem(file).is_some()
+        && match file.symlink_metadata() {
+            Ok(meta) => meta.is_file(),
+            Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+        }
+}
+
+/// `from` moved to the first free numbering of `to`; across drives [`move_to_free`] copies it
+/// whole and removes it only once the copy is on the disk.
+///
+/// [`move_to_free`]: reprisefs::trash::move_to_free
+fn move_out(from: &Path, to: &Path) -> std::io::Result<PathBuf> {
+    use reprisefs::names::{numbered, paren};
+    use std::io::ErrorKind::AlreadyExists;
+    let dir = to.parent().unwrap_or(Path::new("."));
+    let name = to.file_name().unwrap_or_default();
+    for candidate in numbered(name, paren).take(1000) {
+        let to = dir.join(candidate);
+        match reprisefs::trash::move_to_free(from, &to) {
+            Err(e) if e.kind() == AlreadyExists => continue,
+            moved => return moved.map(|()| to),
+        }
+    }
+    Err(std::io::Error::new(
+        AlreadyExists,
+        "every numbered name is taken",
+    ))
+}
+
+/// The name a recovery file takes in the Recycle Bin or Documents: its document's, and for an
 /// Untitled one the time its text was kept.
 fn recycled_name(file: &Path) -> String {
     use reprisefs::locale;
     let untitled = tr!("untitled");
     let stem = reprisefs::recovery::stem(file).unwrap_or(&untitled);
     let name = if stem == untitled {
-        let kept = (file.metadata().and_then(|m| m.modified()).ok())
+        let kept = (file.symlink_metadata().and_then(|m| m.modified()).ok())
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .map_or(0, |d| d.as_secs() as i64);
         let when = locale::strftime(&locale::localtime(kept), c"%Y-%m-%d %H.%M");

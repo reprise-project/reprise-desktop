@@ -1600,7 +1600,7 @@ fn a_file_that_does_not_decode_opens_as_an_untitled_copy() {
     assert_eq!(np.path, None);
     assert_eq!(np.edit.text(), "");
     let win = box_win(&np);
-    assert!(matches!(np.asks.up(), Some((_, Ask::Lossy(_)))));
+    assert!(matches!(np.asks.up(), Some((_, Ask::Lossy(..)))));
     let enter = KeyInput {
         sym: keysym::RETURN,
         utf8: None,
@@ -1652,7 +1652,7 @@ fn a_paste_landing_under_the_untitled_copy_question_asks_to_save_before_yes_repl
     np.host.folder = Some(np.host.folders.id(dir));
     np.open_accept("bad.txt", &mut test_icons());
     let win = box_win(&np);
-    assert!(matches!(np.asks.up(), Some((_, Ask::Lossy(_)))));
+    assert!(matches!(np.asks.up(), Some((_, Ask::Lossy(..)))));
     let mut ctx = test_ctx();
     np.event(MAIN, Event::Pasted("pasted".into()), &mut ctx);
 
@@ -2507,7 +2507,7 @@ fn write_recovery_round_trips_into_a_private_dir() {
     let kept = write_recovery(&dir, 42, "notes", &["one", "two"], crlf).expect("write");
     assert_eq!(kept, dir.join("recovery-42-notes.txt"));
     assert_eq!(recovered_in(&dir), std::slice::from_ref(&kept));
-    assert_eq!(read_text(&kept).expect("read").0, "one\r\ntwo");
+    assert_eq!(document::read_text(&kept).expect("read").0, "one\r\ntwo");
     let mode = std::fs::metadata(&dir).expect("dir").permissions().mode();
     assert_eq!(mode & 0o777, 0o700);
 }
@@ -2580,6 +2580,7 @@ fn a_recovered_document_opens_in_a_new_window_over_an_open_file() {
     assert_eq!(np.edit.text(), "typed");
 
     let mut np = Notepad::new(None);
+    np.rescue_dir = Some(dir);
     np.open_recovered(kept.clone());
     assert_eq!(np.edit.text(), "lost");
     assert_eq!(np.path, None);
@@ -2587,14 +2588,37 @@ fn a_recovered_document_opens_in_a_new_window_over_an_open_file() {
     assert_eq!(np.rescued, Some(kept));
 }
 
+/// The process-wide Recycle Bin pointed at `<dir>/Trash` until dropped, one test at a time, so a
+/// test that declines a recovery file never fills another's bin or the real one.
+struct TempBin {
+    _held: std::sync::MutexGuard<'static, ()>,
+}
+
+impl TempBin {
+    fn at(dir: &Path) -> TempBin {
+        static BIN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let held = BIN.lock().unwrap_or_else(|e| e.into_inner());
+        reprisefs::trash::set_home_trash(Some(dir.join("Trash")));
+        reprisefs::trash::set_mount_table(Some("/dev/null".into()));
+        reprisefs::configfile::set_path(Some(dir.join("config.toml")));
+        TempBin { _held: held }
+    }
+}
+
+impl Drop for TempBin {
+    fn drop(&mut self) {
+        reprisefs::trash::set_home_trash(None);
+        reprisefs::trash::set_mount_table(None);
+        reprisefs::configfile::set_path(None);
+    }
+}
+
 #[test]
 fn declining_a_recovered_document_sends_it_to_the_recycle_bin_and_offers_the_next() {
     let tmp = tempfile::tempdir().expect("tempdir");
+    let bin = TempBin::at(tmp.path());
     let dir = tmp.path().join("recovery");
     let trash = tmp.path().join("Trash");
-    reprisefs::trash::set_home_trash(Some(trash.clone()));
-    reprisefs::trash::set_mount_table(Some("/dev/null".into()));
-    reprisefs::configfile::set_path(Some(tmp.path().join("config.toml")));
     let first = write_recovery(&dir, 1, "a", &["a"], Format::default()).expect("write");
     let second = write_recovery(&dir, 2, "b", &["b"], Format::default()).expect("write");
     let untitled =
@@ -2618,9 +2642,7 @@ fn declining_a_recovered_document_sends_it_to_the_recycle_bin_and_offers_the_nex
             &mut ctx,
         );
     }
-    reprisefs::trash::set_home_trash(None);
-    reprisefs::trash::set_mount_table(None);
-    reprisefs::configfile::set_path(None);
+    drop(bin);
     assert!(
         !first.exists(),
         "No takes the file out of the recovery folder"
@@ -2648,6 +2670,191 @@ fn declining_a_recovered_document_sends_it_to_the_recycle_bin_and_offers_the_nex
         .and_then(|n| n.strip_suffix(" (recovered).txt"))
         .unwrap_or_else(|| panic!("Untitled with its date: {:?}", names[0]));
     assert_eq!(dated.len(), "2026-11-26 14.05".len(), "{dated}");
+}
+
+/// A Notepad whose recovery dir and Documents are in `tmp`.
+fn recovering(tmp: &Path) -> Notepad {
+    let mut np = Notepad::new(None);
+    np.rescue_dir = Some(tmp.join("recovery"));
+    np.documents = Some(tmp.join("Documents"));
+    np
+}
+
+fn box_text(np: &Notepad) -> Option<&str> {
+    np.asks.up().map(|(b, _)| b.fields.text.as_str())
+}
+
+#[test]
+fn a_recovery_file_past_the_open_limit_opens() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let mut np = recovering(tmp.path());
+    let line = "x".repeat(1023);
+    let lines = vec![line.as_str(); (document::MAX_OPEN_BYTES / 1024 + 1) as usize];
+    let dir = np.rescue_dir.clone().expect("dir");
+    let kept = write_recovery(&dir, 1, "big", &lines, Format::default()).expect("write");
+    assert!(std::fs::metadata(&kept).expect("kept").len() > document::MAX_OPEN_BYTES);
+    np.open_recovered(kept.clone());
+    assert_eq!(box_text(&np), None);
+    assert_eq!(np.edit.lines().len(), lines.len());
+    assert_eq!(np.rescued, Some(kept));
+}
+
+#[test]
+fn a_recovery_file_too_large_to_open_moves_to_documents_and_is_not_offered_again() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let mut np = recovering(tmp.path());
+    let dir = np.rescue_dir.clone().expect("dir");
+    let kept = write_recovery(&dir, 1, "huge", &["a"], Format::default()).expect("write");
+    let docs = tmp.path().join("Documents");
+    std::fs::create_dir(&docs).expect("docs");
+    std::fs::write(docs.join("huge (recovered).txt"), "older").expect("older");
+    let sparse = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&kept)
+        .expect("open");
+    sparse.set_len(MAX_RECOVERED_BYTES + 1).expect("grow");
+    np.open_recovered(kept.clone());
+    let moved = docs.join("huge (recovered) (2).txt");
+    assert_eq!(
+        box_text(&np),
+        Some(
+            format!(
+                "The unsaved text of huge is larger than 256 MB, too large for Notepad to open.\n\
+                 It was moved to {}.",
+                moved.display()
+            )
+            .as_str()
+        )
+    );
+    assert_eq!(
+        std::fs::metadata(&moved).expect("moved").len(),
+        MAX_RECOVERED_BYTES + 1
+    );
+    assert_eq!(
+        std::fs::read_to_string(docs.join("huge (recovered).txt")).ok(),
+        Some("older".into()),
+        "a file already there is kept"
+    );
+    assert_eq!(np.rescued, None);
+    let mut next = recovering(tmp.path());
+    next.offer_recovered();
+    assert!(next.asks.is_empty(), "nothing is offered again");
+}
+
+#[test]
+fn a_recovery_file_too_large_to_open_stays_without_a_documents_folder() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let mut np = recovering(tmp.path());
+    np.documents = None;
+    let dir = np.rescue_dir.clone().expect("dir");
+    let kept = write_recovery(&dir, 1, "huge", &["a"], Format::default()).expect("write");
+    let sparse = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&kept)
+        .expect("open");
+    sparse.set_len(MAX_RECOVERED_BYTES + 1).expect("grow");
+    np.open_recovered(kept.clone());
+    assert_eq!(
+        box_text(&np),
+        Some(
+            "The unsaved text of huge is larger than 256 MB, too large for Notepad to open, and \
+             there is no Documents folder to move it to.\n\
+             Notepad offers it again at its next start."
+        )
+    );
+    assert_eq!(recovered_in(&dir), [kept]);
+}
+
+#[test]
+fn a_damaged_recovery_file_opens_as_a_lossy_copy_it_owns() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let mut np = recovering(tmp.path());
+    let dir = np.rescue_dir.clone().expect("dir");
+    let kept = write_recovery(&dir, 1, "notes", &["a"], Format::default()).expect("write");
+    std::fs::write(&kept, b"\xFF\xFEa\0\x00\xD8").expect("damage");
+    np.open_recovered(kept.clone());
+    assert_eq!(
+        box_text(&np),
+        Some(
+            "The unsaved text of notes is not UTF-16 text.\n\
+             Do you want to open a copy with the unreadable characters replaced?"
+        )
+    );
+    np.answer_box(Some(0));
+    assert_eq!(np.edit.text(), "a\u{FFFD}");
+    assert!(np.dirty());
+    assert_eq!(np.rescued.as_ref(), Some(&kept));
+    assert!(kept.exists(), "kept until the text is saved or discarded");
+}
+
+#[test]
+fn a_recovery_file_unread_for_another_reason_stays_where_it_is() {
+    use std::os::unix::fs::PermissionsExt;
+    // SAFETY: geteuid takes no arguments and cannot fail.
+    if unsafe { libc::geteuid() } == 0 {
+        return;
+    }
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let mut np = recovering(tmp.path());
+    let dir = np.rescue_dir.clone().expect("dir");
+    let kept = write_recovery(&dir, 1, "notes", &["a"], Format::default()).expect("write");
+    let mode = |m| std::fs::set_permissions(&kept, std::fs::Permissions::from_mode(m));
+    mode(0o000).expect("shut");
+    np.open_recovered(kept.clone());
+    mode(0o600).expect("open");
+    assert_eq!(
+        box_text(&np),
+        Some(
+            "Notepad cannot read the unsaved text of notes: Permission denied (os error 13)\n\
+             Notepad offers it again at its next start."
+        )
+    );
+    assert_eq!(recovered_in(&dir), [kept]);
+    assert!(!tmp.path().join("Documents").exists(), "nothing moved");
+}
+
+#[test]
+fn only_a_recovery_file_in_the_recovery_dir_is_recovered_and_never_through_a_link() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let elsewhere = tmp.path().join("recovery-1-log.txt");
+    std::fs::write(&elsewhere, "mine").expect("write");
+    let dir = tmp.path().join("recovery");
+    let plain = write_recovery(&dir, 1, "a", &["a"], Format::default()).expect("write");
+    let named = dir.join("notes.txt");
+    std::fs::rename(&plain, &named).expect("rename");
+    let link = dir.join("recovery-2-b.txt");
+    std::os::unix::fs::symlink(&elsewhere, &link).expect("link");
+    for file in [elsewhere.clone(), named.clone(), link.clone()] {
+        let mut np = recovering(tmp.path());
+        np.open_recovered(file.clone());
+        let expected = format!(
+            "Notepad recovers only the text it kept itself, and {} is not such a file.",
+            file.display()
+        );
+        assert_eq!(box_text(&np), Some(expected.as_str()));
+        assert_eq!(np.edit.text(), "");
+        assert_eq!(np.rescued, None);
+    }
+    assert_eq!(
+        std::fs::read_to_string(&elsewhere).ok(),
+        Some("mine".into())
+    );
+    assert!(named.exists() && link.symlink_metadata().is_ok());
+}
+
+#[test]
+fn a_recovery_file_another_window_took_first_is_named_as_gone() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let mut np = recovering(tmp.path());
+    let gone = tmp.path().join("recovery/recovery-1-notes.txt");
+    np.open_recovered(gone);
+    assert_eq!(
+        box_text(&np),
+        Some(
+            "The unsaved text of notes is no longer kept: another Notepad window recovered or \
+             removed it."
+        )
+    );
 }
 
 #[test]
@@ -2909,7 +3116,8 @@ fn save_changes_with_an_error_raised_behind_it_keeps_the_pending_action_and_yes_
 #[test]
 fn two_recovered_files_ask_in_turn() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let dir = tmp.path().to_path_buf();
+    let _bin = TempBin::at(tmp.path());
+    let dir = tmp.path().join("recovery");
     write_recovery(&dir, 1, "a", &["a"], Format::default()).expect("write");
     write_recovery(&dir, 2, "b", &["b"], Format::default()).expect("write");
     let mut ctx = test_ctx();
