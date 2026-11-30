@@ -552,12 +552,19 @@ impl WorldCache {
 }
 
 /// Whether handling `input` reads the world fresh: a start, power request, hand-over, disconnect
-/// end or session's outputs reads `active_vt`, which a cached world could hold for another VT,
-/// and a `Started` checks logind's sessions, which a cached world lacks the new one of. A removal
-/// of a session the daemon does not act on reads nothing.
+/// end or the console session's outputs reads `active_vt`, which a cached world could hold for
+/// another VT, and a `Started` checks logind's sessions, which a cached world lacks the new one
+/// of. A removal of a session the daemon does not act on, and another session's outputs, which
+/// only go on its entry, read nothing.
 fn reads_world(input: &Input, daemon: &Daemon) -> bool {
-    if let Input::SessionRemoved { id, .. } = input {
-        return daemon.acts_on_removal(id);
+    match input {
+        Input::SessionRemoved { id, .. } => return daemon.acts_on_removal(id),
+        Input::Session {
+            id,
+            request: SessionRequest::Outputs { .. },
+            seat_active,
+        } => return seat_active.as_deref() == Some(id.as_str()),
+        _ => {}
     }
     matches!(
         input,
@@ -570,10 +577,6 @@ fn reads_world(input: &Input, daemon: &Daemon) -> bool {
         ) | Input::TerminateFailed { .. }
             | Input::Forwarded { .. }
             | Input::Timer(Timer::Disconnected { .. })
-            | Input::Session {
-                request: SessionRequest::Outputs { .. },
-                ..
-            }
     )
 }
 
@@ -1911,7 +1914,7 @@ mod tests {
             Input::Session {
                 id: id.clone(),
                 request: SessionRequest::Outputs { outputs: vec![] },
-                seat_active: None,
+                seat_active: Some(id.clone()),
             },
         ];
         for input in &fresh {
@@ -1928,6 +1931,16 @@ mod tests {
                 id: id.clone(),
                 request: SessionRequest::SwitchUser,
                 seat_active: None,
+            },
+            Input::Session {
+                id: id.clone(),
+                request: SessionRequest::Outputs { outputs: vec![] },
+                seat_active: None,
+            },
+            Input::Session {
+                id: id.clone(),
+                request: SessionRequest::Outputs { outputs: vec![] },
+                seat_active: Some("c9".into()),
             },
         ];
         for input in &cached {
