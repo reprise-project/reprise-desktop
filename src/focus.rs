@@ -298,18 +298,6 @@ impl State {
         if let Some(win) = self.win_mut(w) {
             win.launch = launch;
         }
-        let new = mapfocus::Arrival {
-            activated,
-            client: client(self, w),
-            lineage: &lineage,
-            session,
-            launched: launch.is_some(),
-            prompt: self.prompt_pid(w).is_some_and(|pid| {
-                mapfocus::is_prompt_window(pid, self.win(w).is_some_and(|x| x.device_prompt))
-            }),
-            handed,
-            note: self.win(w).is_some_and(crate::window::Window::is_note),
-        };
         let window = self
             .focused
             .filter(|&f| self.win(f).is_some_and(|f| f.mapped && !f.hidden()))
@@ -319,6 +307,31 @@ impl State {
                 owns: self.is_owner_of(f, w),
             });
         let holder = mapfocus::holder(reprise, window);
+        // By its Wayland peer, as an X11 window may claim any pid.
+        let caller = (window.is_some() && !reprise)
+            .then(|| self.focused.and_then(|f| self.prompt_pid(f)))
+            .flatten();
+        let new_prompt = self.prompt_pid(w);
+        let keyring = new_prompt.is_some_and(|pid| {
+            let now = std::time::Instant::now();
+            mapfocus::keyring_granted(pid, &mut self.keyring_grant, caller, now)
+        });
+        if keyring {
+            log::info!("window {w:?} is the keyring's armed prompt and takes the keyboard");
+        }
+        let new = mapfocus::Arrival {
+            activated,
+            client: client(self, w),
+            lineage: &lineage,
+            session,
+            launched: launch.is_some(),
+            prompt: keyring
+                || new_prompt.is_some_and(|pid| {
+                    mapfocus::is_prompt_window(pid, self.win(w).is_some_and(|x| x.device_prompt))
+                }),
+            handed,
+            note: self.win(w).is_some_and(crate::window::Window::is_note),
+        };
         let takes = mapfocus::takes_focus(&new, holder)
             || holder
                 .and_then(|h| h.pid)

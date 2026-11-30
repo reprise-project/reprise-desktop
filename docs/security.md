@@ -177,6 +177,7 @@ A new window receives focus on map only if:
 - Reprise launched its program within the last 30 s.
 - It shares a Wayland connection, process, session or owner with the focused window, or launched from a multiplexer pane inside the focused terminal.
 - It is a prompt from `reprise-portal`, `reprise-polkit` or `reprise-drives`, or a `reprise-bluetooth` window tagged `device-prompt` (its pairing request and file offer). The tag from any other program is ignored.
+- It is the keyring's unlock or store prompt (`gcr-prompter`) while a `reprise-network` or `reprise-netagent` window has focus, and `reprise-netagent` has just asked to show a keyring prompt. For 5 s after that request, or until its prompt is answered, withdrawn or fails, the prompter's first window takes the keyboard, whichever program asked the prompter for it. Unsandboxed code running as your user could race for that window; a sandboxed app's windows never count as the prompter's. Any other prompter window opens behind.
 - No window currently has focus.
 
 Other windows open behind the focused window and flash their task button. No window takes focus while locked.

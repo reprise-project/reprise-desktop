@@ -2173,6 +2173,9 @@ pub fn start(waker: repriseapp::Waker) -> Option<(Receiver<Msg>, Shared)> {
         return None;
     }
     let _ = SESSION.set(bus.clone());
+    if let Some(view) = reprisebus::view::name(&session) {
+        keyring::arm_prompts_at(view);
+    }
     let system =
         match reprisebus::connect(zbus::connection::Builder::system().method_timeout(timeout)) {
             Ok(c) => c,

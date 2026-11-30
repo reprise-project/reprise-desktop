@@ -1367,7 +1367,7 @@ fn the_sessions_view_is_served_under_its_own_name_and_signalled_as_it_changes() 
         return;
     };
     zbus::block_on(async {
-        let (tx, _events) = std::sync::mpsc::channel();
+        let (tx, events) = std::sync::mpsc::channel();
         // SAFETY: eventfd takes no pointers; the result is checked below.
         let fd = unsafe { libc::eventfd(0, libc::EFD_NONBLOCK | libc::EFD_CLOEXEC) };
         assert!(fd >= 0, "eventfd failed");
@@ -1377,8 +1377,14 @@ fn the_sessions_view_is_served_under_its_own_name_and_signalled_as_it_changes() 
             .build()
             .await
             .unwrap();
-        let mut lp = test_loop(ours.clone(), tx, fd.as_raw_fd());
-        view::host(&ours, &lp.view, "reprise.view.session7")
+        let mut lp = test_loop(ours.clone(), tx.clone(), fd.as_raw_fd());
+        let object = view::ViewObject {
+            view: lp.view.clone(),
+            events: tx,
+            eventfd: fd.as_raw_fd(),
+            host_only: HostOnly::default(),
+        };
+        view::host(&ours, object, "reprise.view.session7")
             .await
             .unwrap();
         let other = zbus::connection::Builder::address(bus.1.as_str())
@@ -1428,6 +1434,14 @@ fn the_sessions_view_is_served_under_its_own_name_and_signalled_as_it_changes() 
         changed.sort();
         assert_eq!(changed, ["Locked", "Viewed"], "one signal per property");
         assert_eq!(reprisebus::view::read(&other, &owner).await, Ok(seen));
+        let arm = reprisebus::view::arm_keyring_prompt(&other, "reprise.view.session7").await;
+        assert!(
+            arm.is_err(),
+            "only reprise-netagent arms the keyring's prompt"
+        );
+        let disarm = reprisebus::view::disarm_keyring_prompt(&other, "reprise.view.session7").await;
+        assert!(disarm.is_err(), "nor disarms it");
+        assert!(events.try_recv().is_err(), "nothing armed");
     });
 }
 

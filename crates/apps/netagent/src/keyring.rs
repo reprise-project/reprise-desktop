@@ -18,7 +18,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
 use reprise_network::rules::AGENT_OWNED;
@@ -451,12 +451,25 @@ pub async fn available(conn: &zbus::Connection) -> bool {
     }
 }
 
+/// The session's compositor view name, asked to give each keyring prompt the keyboard.
+static VIEW: OnceLock<String> = OnceLock::new();
+
+/// Lets the keyring's prompts take the keyboard through the compositor at view name `view`
+/// ([`Secrets::arming`]).
+pub fn arm_prompts_at(view: String) {
+    let _ = VIEW.set(view);
+}
+
 /// A session with the Secret Service on `conn`; None, logged, when there is none.
 async fn open(conn: &zbus::Connection) -> Option<Secrets> {
-    Secrets::connect(conn.clone())
+    let s = Secrets::connect(conn.clone())
         .await
         .inspect_err(|e| log::info!("no Secret Service ({e})"))
-        .ok()
+        .ok()?;
+    Some(match VIEW.get() {
+        Some(view) => s.arming(view.clone()),
+        None => s,
+    })
 }
 
 /// What a [`lookup`] found.

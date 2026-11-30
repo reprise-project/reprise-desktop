@@ -1332,7 +1332,13 @@ async fn setup(kept: &Kept, address: Option<&str>) -> Result<Loop, String> {
     let screensaver = kept.screensaver.clone();
     host_screensaver(&conn, &screensaver, kept.defers).await?;
     if let Some(name) = &kept.view_name {
-        view::host(&conn, &kept.view, name).await?;
+        let object = view::ViewObject {
+            view: kept.view.clone(),
+            events: events.clone(),
+            eventfd,
+            host_only: HostOnly::default(),
+        };
+        view::host(&conn, object, name).await?;
     }
     let current = kept.appearance.clone();
     conn.object_server()
