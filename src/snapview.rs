@@ -468,9 +468,16 @@ impl State {
         )
     }
 
-    /// The release of a move: the snap bar's lit tile, else the drop. A restore afterwards goes
-    /// to `restore`.
-    pub fn end_move(&mut self, w: WindowId, target: Option<Target>, restore: Rect) {
+    /// The release of a move: the snap bar's lit tile, else the drop, else, for a title-bar drag
+    /// (`caption_drag`), the title bar kept in the usable area. A restore afterwards goes to
+    /// `restore`.
+    pub fn end_move(
+        &mut self,
+        w: WindowId,
+        target: Option<Target>,
+        restore: Rect,
+        caption_drag: bool,
+    ) {
         self.wm.snap.end_move();
         self.hide_snap_outline();
         if let Some((out, cell, zone)) = crate::snapbarview::take_pick(self) {
@@ -478,6 +485,9 @@ impl State {
         } else if let Some(d) = target {
             self.release_on(w, d);
         } else {
+            if caption_drag {
+                self.keep_caption_in_work_area(w);
+            }
             return;
         }
         let Some(win) = self.win_mut(w) else {
@@ -487,6 +497,32 @@ impl State {
             win.saved = Some(restore);
         } else if win.snapped.is_some() {
             win.snapped = Some(restore);
+        }
+    }
+
+    /// A window let go with its top above the usable area of the output under the pointer comes
+    /// down to the area's top, unless the window's top row lies in an output above's usable area
+    /// for two caption heights or its whole width, enough to grab it there.
+    fn keep_caption_in_work_area(&mut self, w: WindowId) {
+        let p = self.pointer_location();
+        let Some(out) = self.output_exactly_at(p.x, p.y) else {
+            return;
+        };
+        let Some(win) = self.win(w).filter(|x| !x.maximized && !x.fullscreen) else {
+            return;
+        };
+        let r = win.frame_rect();
+        let work = self.usable_area(Some(&out));
+        let top = Rect::new(r.x, r.y, r.width, 1);
+        let grab = (2 * self.config.theme.metrics.caption_height).min(r.width);
+        let held = |o: &Output| {
+            let i = self.usable_area(Some(o)).intersect(&top);
+            i.height > 0 && i.width >= grab
+        };
+        let on_another = r.y < self.layout_box(Some(&out)).y
+            && (self.scene.outputs().iter()).any(|o| o != &out && held(o));
+        if r.y < work.y && !on_another {
+            self.move_to(w, r.x, work.y);
         }
     }
 

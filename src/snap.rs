@@ -1269,18 +1269,28 @@ mod tests {
     }
 
     #[test]
-    fn the_bar_hides_every_drop_under_it() {
+    fn the_bar_hides_every_drop_under_it_and_the_top_edge_above_it_maximizes() {
         let halves = zl("1|1").zones(WORK);
-        let bar = Some(Rect::new(513, -79, 894, 90));
+        let bar = Some(Rect::new(513, 24, 894, 90));
         assert_eq!(
-            target_at(WORK, &halves, BAND, true, true, bar, EVERY_SIDE, 900, 5),
+            target_at(WORK, &halves, BAND, true, true, bar, EVERY_SIDE, 900, 80),
             None,
-            "the strip, not the top edge"
+            "no zone under the bar"
         );
         assert_eq!(
-            target_at(WORK, &halves, BAND, true, true, bar, EVERY_SIDE, 300, 5),
+            target_at(WORK, &halves, BAND, true, true, None, EVERY_SIDE, 900, 80),
+            Some(Target::Zone { zone: 0 }),
+            "the zone with no bar"
+        );
+        assert_eq!(
+            target_at(WORK, &halves, BAND, true, true, bar, EVERY_SIDE, 900, 26),
+            None,
+            "the panel's top rows, in the top band"
+        );
+        assert_eq!(
+            target_at(WORK, &halves, BAND, true, true, bar, EVERY_SIDE, 900, 5),
             Some(Target::Maximize),
-            "beside the bar"
+            "the top edge above the panel"
         );
     }
 

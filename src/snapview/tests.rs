@@ -1578,3 +1578,152 @@ fn super_down_leaves_a_maximized_window_that_turned_fixed_size_maximized() {
         "no step from maximized without a resize"
     );
 }
+
+/// Drags `t` by its title bar through `path` with every motion settled, then lets go.
+fn caption_drag(
+    h: &mut crate::harness::Harness,
+    c: &mut crate::harness::TestClient,
+    t: WindowId,
+    path: &[(f64, f64)],
+) {
+    let r = h.state.win(t).expect("window").frame_rect();
+    h.pointer_to(f64::from(r.x + r.width / 2), f64::from(r.y + 10));
+    h.button(crate::harness::LEFT, true);
+    for &(x, y) in path {
+        h.pointer_to(x, y);
+        h.roundtrip(c);
+        h.state.settle_moves();
+    }
+    h.button(crate::harness::LEFT, false);
+    h.roundtrip(c);
+}
+
+#[test]
+fn a_drop_on_the_top_edge_beside_the_bars_tiles_maximizes() {
+    let text = "[effects]\nreduce_motion = true\n";
+    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+    let out = h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    h.state.move_to(t.id, 300, 300);
+    let r = h.state.win(t.id).expect("window").frame_rect();
+    h.pointer_to(f64::from(r.x + r.width / 2), f64::from(r.y + 10));
+    h.button(crate::harness::LEFT, true);
+    for (x, y) in [(512.0, 100.0), (512.0, 40.0), (512.0, 0.0)] {
+        h.pointer_to(x, y);
+        h.roundtrip(&mut c);
+        h.state.settle_moves();
+    }
+    let bar = crate::snapbarview::bar_rect(&h.state, &out).expect("the bar is out");
+    assert!(
+        (bar.x..bar.right()).contains(&512) && bar.y > 0,
+        "the pointer is above the bar's panel: {bar:?}"
+    );
+    h.button(crate::harness::LEFT, false);
+    h.roundtrip(&mut c);
+    assert!(h.state.win(t.id).expect("window").maximized, "maximized");
+}
+
+#[test]
+fn a_plain_drop_above_the_work_area_keeps_the_title_bar_on_screen() {
+    let text = "[window_snapping]\nenabled = false\n";
+    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+    let out = h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    h.state.move_to(t.id, 300, 300);
+    caption_drag(&mut h, &mut c, t.id, &[(512.0, 100.0), (512.0, 0.0)]);
+    let w = h.state.win(t.id).expect("window");
+    assert!(!w.maximized, "no snap with snapping off");
+    assert_eq!(
+        w.frame_rect().y,
+        h.state.usable_area(Some(&out)).y,
+        "the title bar's top is the work area's top"
+    );
+}
+
+/// A 600 px tall window with its top 5 px above TEST-1, drag snapping off.
+fn above_the_top() -> (
+    crate::harness::Harness,
+    crate::harness::TestClient,
+    WindowId,
+) {
+    let text = "[window_snapping]\nenabled = false\n";
+    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 300, 600);
+    h.state.move_to(t.id, 300, -5);
+    (h, c, t.id)
+}
+
+fn top_of(h: &crate::harness::Harness, w: WindowId) -> i32 {
+    h.state.win(w).expect("window").frame_rect().y
+}
+
+#[test]
+fn a_caption_click_that_moves_nothing_leaves_a_window_above_the_work_area() {
+    let (mut h, mut c, w) = above_the_top();
+    let r = h.state.win(w).expect("window").frame_rect();
+    h.pointer_to(f64::from(r.x + r.width / 2), f64::from(r.y + 12));
+    h.button(crate::harness::LEFT, true);
+    h.button(crate::harness::LEFT, false);
+    h.roundtrip(&mut c);
+    assert_eq!(top_of(&h, w), -5);
+}
+
+#[test]
+fn a_super_drag_leaves_a_window_above_the_work_area() {
+    let (mut h, mut c, w) = above_the_top();
+    h.key(KEY_LEFTMETA, true);
+    h.pointer_to(450.0, 300.0);
+    h.button(crate::harness::LEFT, true);
+    h.pointer_to(450.0, 260.0);
+    h.roundtrip(&mut c);
+    h.state.settle_moves();
+    h.button(crate::harness::LEFT, false);
+    h.key(KEY_LEFTMETA, false);
+    h.roundtrip(&mut c);
+    assert_eq!(top_of(&h, w), -45);
+}
+
+#[test]
+fn a_keyboard_move_leaves_a_window_above_the_work_area() {
+    let (mut h, mut c, w) = above_the_top();
+    h.state.begin_key_move(w);
+    for _ in 0..5 {
+        h.state.interaction_key(crate::keys::KEY_Up);
+    }
+    h.state.settle_moves();
+    let moved = top_of(&h, w);
+    assert!(moved < -5, "the arrows move it up: {moved}");
+    h.state.interaction_key(crate::keys::KEY_Return);
+    h.roundtrip(&mut c);
+    assert_eq!(top_of(&h, w), moved);
+}
+
+/// A window on TEST-2 under TEST-1, dropped with its top 2 px above the seam, with drag
+/// snapping off and the taskbars at `position`. Returns the window's top after the drop.
+fn seam_drop(position: &str) -> i32 {
+    let text =
+        format!("[window_snapping]\nenabled = false\n[taskbar]\nposition = \"{position}\"\n");
+    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
+    h.add_output("TEST-1", 1024, 768, Some((0, 0)));
+    h.add_output("TEST-2", 1024, 768, Some((0, 768)));
+    h.dispatch();
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    h.state.move_to(t.id, 300, 1000);
+    caption_drag(&mut h, &mut c, t.id, &[(512.0, 900.0), (512.0, 776.0)]);
+    h.state.win(t.id).expect("window").frame_rect().y
+}
+
+#[test]
+fn a_drop_with_its_title_bar_on_the_output_above_stays_there() {
+    assert_eq!(seam_drop("left"), 766);
+}
+
+#[test]
+fn a_drop_with_its_title_bar_under_the_output_aboves_taskbar_comes_down() {
+    assert_eq!(seam_drop("bottom"), 768);
+}

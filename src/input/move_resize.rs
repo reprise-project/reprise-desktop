@@ -197,9 +197,15 @@ impl State {
                 snap,
                 start,
                 was_snapped,
+                press,
+                bar,
                 ..
             } => {
-                self.end_move(window, snap, start.restore_rect(was_snapped));
+                let pos = self.pointer_location();
+                let slop = f64::from(crate::desktop::DRAG_PX);
+                let moved = (pos.x - press.0).abs() >= slop || (pos.y - press.1).abs() >= slop;
+                let restore = start.restore_rect(was_snapped);
+                self.end_move(window, snap, restore, bar && moved);
                 self.remember_file_dialog(window, true);
             }
             Interaction::Resize { window, .. } => {
