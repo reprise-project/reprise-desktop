@@ -5,7 +5,8 @@
 //! (DESIGN §4). The window outlasts the profile's `802-1x.auth-timeout`, the wait for an
 //! association that fails on the secret: that timeout plus [`MARGIN`], at least [`REPEAT_WITHIN`];
 //! a SIM PIN's is [`PIN_WITHIN`], and a VPN's outlasts its connect timeout ([`vpn_window`]). A box
-//! cancelled or timed out leaves the mark, so the retry still skips the keyring.
+//! cancelled or timed out leaves the mark, so the retry still skips the keyring; an activation
+//! that took the answer drops it.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};

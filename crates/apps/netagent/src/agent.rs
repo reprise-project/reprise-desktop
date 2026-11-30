@@ -1043,6 +1043,14 @@ impl Agent {
         // A kept SIM PIN counts every answer, as each wrong one spends one of the SIM's tries.
         let interactive = model::interactive(flags).is_ok();
         let counts: Vec<bool> = kept.iter().map(|k| *k && (interactive || pin)).collect();
+        // An activation that took the answer ends its repeat window, but a WireGuard connection
+        // and an open-system WEP one activate whatever the key, and a PIN follows its own
+        // activation (`follow_pin`).
+        let any_key = matches!(
+            asked,
+            need::Asked::WireGuard(_) | need::Asked::One(need::Secret::Wep { .. })
+        );
+        let clears = !pin && !any_key && counts.contains(&true);
         let repeated = (slots.iter().zip(&counts))
             .any(|(slot, c)| *c && self.answered.repeated(&uuid, slot, start));
         if repeated {
@@ -1106,6 +1114,8 @@ impl Agent {
                 (0..slots.len()).for_each(note);
                 if pin {
                     self.follow_pin(uuid.clone(), key.path.clone(), slots[0].clone());
+                } else if clears {
+                    self.clear_on_activated(&uuid, &key.path, slots.clone());
                 }
                 return Ok(reply(key.setting, &names, found, Vec::new(), carried));
             }
@@ -1118,6 +1128,7 @@ impl Agent {
                 ));
             }
         }
+        let profile_path = key.path.clone();
         let expected = !uuid.is_empty() && lock(&self.expected).request(&uuid, Instant::now());
         if let Err(r) = model::interactive(flags) {
             let icon = match asked {
@@ -1208,6 +1219,9 @@ impl Agent {
             return Err(Error::Failed("the box answered another set of keys".into()));
         }
         (0..slots.len()).for_each(note);
+        if clears {
+            self.clear_on_activated(&uuid, &profile_path, slots.clone());
+        }
         let plans: Vec<remember::Plan> = (shown_flags.iter())
             .map(|f| remember::plan(*f, row, remember))
             .collect();
@@ -1416,6 +1430,19 @@ impl Agent {
     fn forget_pin(&self, uuid: String, slot: Slot, why: &'static str) {
         let turn = self.turns.take(&uuid);
         let task = drop_pin(self.session.clone(), turn, uuid, slot, why);
+        blocking::unblock(move || zbus::block_on(task)).detach();
+    }
+
+    /// Drops the repeat marks of `slots` of `uuid` once the activation of profile `path` they
+    /// answered activates, so a reconnect soon after isn't taken for a refusal.
+    fn clear_on_activated(&self, uuid: &str, path: &str, slots: Vec<Slot>) {
+        let (system, answered) = (self.system.clone(), self.answered.clone());
+        let (uuid, path) = (uuid.to_owned(), path.to_owned());
+        let task = async move {
+            if settled(&system, &path).await == Settled::Activated {
+                (slots.iter()).for_each(|slot| answered.clear(&uuid, slot));
+            }
+        };
         blocking::unblock(move || zbus::block_on(task)).detach();
     }
 

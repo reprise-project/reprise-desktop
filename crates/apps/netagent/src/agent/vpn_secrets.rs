@@ -65,9 +65,11 @@ impl Agent {
         if renew {
             log::info!("{uuid} {SETTING}: asked again, so refused");
         }
+        let profile_path = key.path.clone();
         let note = || {
             let now = Instant::now();
             (slots.iter()).for_each(|slot| self.answered.note(&uuid, slot, now, window));
+            self.clear_on_activated(&uuid, &profile_path, slots.clone());
         };
         let mut stored = VpnSecrets::default();
         // The refused values the keyring holds, which a window that reads it may give back.
