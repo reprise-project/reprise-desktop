@@ -80,13 +80,13 @@ pub(super) async fn command(
     match cmd {
         Cmd::LoadVpn(conn_path) => load_vpn(conn, conn_path).await.map(|e| Some(NmMsg::Vpn(e))),
         Cmd::Connect { device, ssid, .. } => {
-            let (active, asked) = join_wifi(conn, cmd).await?;
+            let (active, asked, unsaved_key) = join_wifi(conn, cmd).await?;
             let joining = Joining::Wifi {
                 ssid: ssid.clone(),
                 asked,
             };
             follow(conn, active, Some(device.clone()), joining, wakes.clone());
-            Ok(None)
+            unsaved_key.map_or(Ok(None), Err)
         }
         Cmd::VpnUp(connection) => {
             let mut agent_asks = false;
@@ -124,9 +124,13 @@ pub(super) async fn command(
     }
 }
 
-/// A [`Cmd::Connect`]: the active connection's path once NetworkManager took it, and whether
-/// the key is the secret agent's to ask.
-pub(super) async fn join_wifi(conn: &Connection, cmd: &Cmd) -> Result<(String, bool), Failure> {
+/// A [`Cmd::Connect`]: the active connection's path once NetworkManager took it, whether the key
+/// is the secret agent's to ask, and why a new network's key is kept nowhere but
+/// NetworkManager's memory, which the connect doesn't wait on.
+pub(super) async fn join_wifi(
+    conn: &Connection,
+    cmd: &Cmd,
+) -> Result<(String, bool, Option<Failure>), Failure> {
     let Cmd::Connect {
         device,
         ap,
@@ -151,7 +155,7 @@ pub(super) async fn join_wifi(conn: &Connection, cmd: &Cmd) -> Result<(String, b
                 expect(&uuid_of(&s), asked).await?;
             }
             let active = activate(conn, &connection, device, ap).await?;
-            Ok((active, asked != Asked::Nothing))
+            Ok((active, asked != Asked::Nothing, None))
         }
         ConnectPlan::Rekey { conn_path, key } => {
             let offered = ap_key_mgmt(conn, ap).await;
@@ -164,16 +168,20 @@ pub(super) async fn join_wifi(conn: &Connection, cmd: &Cmd) -> Result<(String, b
             let since = now();
             let (uuid, held, moved) =
                 rekey(conn, &conn_path, key, offered, *unsaved, keyring).await?;
-            if moved {
-                keyring_or_keyfile(conn, &conn_path, &uuid, key.secret_slot(), since).await?;
-            }
+            let landed = match moved {
+                true => {
+                    keyring_or_keyfile(conn, &conn_path, &uuid, key.secret_slot(), since).await?
+                }
+                false => false,
+            };
             let asked = match key {
                 _ if !held => Asked::Nothing,
                 Key::Enterprise(_) => Asked::Password,
                 _ => Asked::Key,
             };
             expect(&uuid, asked).await?;
-            Ok((activate(conn, &conn_path, device, ap).await?, held || moved))
+            let active = activate(conn, &conn_path, device, ap).await?;
+            Ok((active, held || landed, None))
         }
         ConnectPlan::Add { key } => {
             let Some(owner) = login_name(conn).await else {
@@ -205,10 +213,16 @@ pub(super) async fn join_wifi(conn: &Connection, cmd: &Cmd) -> Result<(String, b
             if asked_at.elapsed() > EXPECT_AGAIN {
                 expect(&uuid, asked).await?;
             }
+            let (mut landed, mut unsaved_key) = (true, None);
             if let Some(key) = key.filter(|_| flags == crate::rules::AGENT_OWNED) {
-                keyring_or_keyfile(conn, path.as_str(), &uuid, key.secret_slot(), since).await?;
+                match keyring_or_keyfile(conn, path.as_str(), &uuid, key.secret_slot(), since).await
+                {
+                    Ok(kept) => landed = kept,
+                    Err(_) => unsaved_key = Some(tr!("nm-key-in-memory").into()),
+                }
             }
-            Ok((active.as_str().to_string(), secret && flags != 0))
+            let active = active.as_str().to_string();
+            Ok((active, secret && flags != 0 && landed, unsaved_key))
         }
     }
 }
