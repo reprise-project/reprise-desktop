@@ -161,7 +161,7 @@ impl State {
                 return Box::new(|_| {});
             }
             let allowed = apps::allow_shown(&path, &ask.digest).map(|allowed| match allowed {
-                apps::Allowed::Launches(_) => Ok(plan),
+                apps::Allowed::Launches(_) => Ok((plan.opens_file(), plan)),
                 apps::Allowed::Changed(found) => {
                     Err(Box::new(LauncherAsk::new(&path, &found, &terminal)))
                 }
@@ -171,7 +171,7 @@ impl State {
             }
             Box::new(move |state: &mut State| {
                 match allowed {
-                    Ok(Ok(plan)) => state.launch_plan(&plan),
+                    Ok(Ok((file, plan))) => state.launch_plan(plan, file),
                     Ok(Err(ask)) => state.ask_launcher(path.clone(), &ask),
                     Err(e) => state.allow_failed(&path, &e),
                 }
@@ -260,11 +260,28 @@ impl State {
         how: Confirm,
         recent: bool,
     ) {
+        self.open_document_or(path, with, how, recent, None)
+    }
+
+    /// [`State::open_document`], or `otherwise` (a document shortcut's own command line) when the
+    /// job finds `path` no [document](reprisefs::program::is_document), so a file made a program
+    /// since an earlier check never runs.
+    pub(crate) fn open_document_or(
+        &mut self,
+        path: &Path,
+        with: Option<AppEntry>,
+        how: Confirm,
+        recent: bool,
+        otherwise: Option<crate::fsjobs::OnLoop>,
+    ) {
         let path = path.to_path_buf();
         let programs = with.is_none().then(|| self.app_index.clone());
         let open = self.config.script_open;
         let terminal = self.config.terminal.clone();
         self.spawn_job(move || {
+            if let Some(otherwise) = otherwise.filter(|_| !reprisefs::program::is_document(&path)) {
+                return otherwise;
+            }
             let program = (std::fs::metadata(&path).ok())
                 .and_then(|m| reprisefs::program::program(&path, &m));
             let mime = (path.file_name())

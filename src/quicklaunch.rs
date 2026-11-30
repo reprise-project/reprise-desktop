@@ -59,8 +59,15 @@ pub fn scan(dir: &Path, terminal: &str) -> Vec<QuickItem> {
             let path = d.path();
             let file = path.file_name()?.to_str()?.to_string();
             let id = apps::DesktopId::from_file_name(&file)?;
-            let (text, launcher) = read(&path)?;
-            let entry = parse(&text, &id, terminal, launcher)?;
+            let (text, trust) = read(&path)?;
+            if trust == Trust::Lost {
+                return lost(&text, &id).map(|entry| QuickItem {
+                    file,
+                    entry,
+                    app: None,
+                });
+            }
+            let entry = parse(&text, &id, terminal, trust == Trust::Launcher)?;
             let app = apps::parse_desktop(&text, &id);
             Some(QuickItem { file, entry, app })
         })
@@ -83,14 +90,47 @@ pub fn reread(dir: &Path, terminal: &str, shown: &[QuickItem], moved: bool) -> V
     items
 }
 
-/// The text of the Quick Launch file at `path`, and whether it is a launcher: one carrying a valid
-/// trust marker ([`apps::read_trusted`]), which only a copy of a launcher the user allowed holds.
-/// The seeded buttons, copies of menu entries and document shortcuts carry none.
-fn read(path: &Path) -> Option<(String, bool)> {
-    match apps::read_trusted(path) {
-        Some(text) => Some((text, true)),
-        None => apps::read_desktop_file(path).ok().map(|text| (text, false)),
+/// How far a Quick Launch file is trusted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Trust {
+    /// It carries a valid trust marker ([`apps::read_trusted`]), as only a copy of a launcher
+    /// the user allowed does.
+    Launcher,
+    /// Neither marker nor execute bit: a seeded button, a copy of a menu entry or a document
+    /// shortcut.
+    Plain,
+    /// A launcher copy whose marker no longer holds ([`apps::looks_allowed`]).
+    Lost,
+}
+
+/// The text of the Quick Launch file at `path`, and how far it is trusted.
+fn read(path: &Path) -> Option<(String, Trust)> {
+    if let Some(text) = apps::read_trusted(path) {
+        return Some((text, Trust::Launcher));
     }
+    let text = apps::read_desktop_file(path).ok()?;
+    match apps::looks_allowed(path) {
+        true => Some((text, Trust::Lost)),
+        false => Some((text, Trust::Plain)),
+    }
+}
+
+/// The button of a launcher copy that lost its marker: it shows, and a click raises the error box
+/// saying so. Nothing of it runs, its actions included.
+fn lost(text: &str, id: &apps::DesktopId) -> Option<QuickLaunchEntry> {
+    let entry = parse(text, id, "", false)?;
+    let refused = apps::ExecRefused {
+        name: entry.label.clone(),
+        why: Box::new(apps::Refusal::Unmarked),
+    };
+    Some(QuickLaunchEntry {
+        action: Action::Exec {
+            argv: Err(refused),
+            app: id.clone(),
+            dir: None,
+        },
+        ..entry
+    })
 }
 
 /// Put a shortcut for `src` in `dir`: a [runnable](as_is_text) `.desktop` file that [`parse`]

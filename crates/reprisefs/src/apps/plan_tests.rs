@@ -244,3 +244,109 @@ fn a_terminal_launcher_needs_a_terminal_reprise_knows_and_finds() {
         "a known terminal that isn't installed"
     );
 }
+
+#[test]
+fn a_lone_program_holding_an_equals_sign_is_refused_where_env_would_read_it_as_a_setting() {
+    let t = tempfile::tempdir().unwrap();
+    program(&t.path().join("xterm"));
+    program(&t.path().join("foot"));
+    let odd = program(&t.path().join("a=b"));
+    let lone = entry(&format!("Name=S\nTerminal=true\nExec={}", odd.display()));
+    let path = t.path().as_os_str();
+    assert_eq!(
+        LaunchPlan::with_path(&lone, "xterm", path),
+        Err(Refusal::Equals)
+    );
+    assert!(
+        LaunchPlan::with_path(&lone, "foot", path).is_ok(),
+        "foot takes a lone argument as the program"
+    );
+    let with_arg = entry(&format!("Name=S\nTerminal=true\nExec={} -v", odd.display()));
+    assert!(LaunchPlan::with_path(&with_arg, "xterm", path).is_ok());
+    let action = entry(&format!(
+        "Name=S\nTerminal=true\nExec=/bin/sh -c x\nActions=a;\n\n[Desktop Action a]\nName=A\nExec={}",
+        odd.display()
+    ));
+    assert_eq!(
+        LaunchPlan::with_path(&action, "xterm", path),
+        Err(Refusal::Equals),
+        "an action's lone program too"
+    );
+}
+
+#[test]
+fn a_document_shortcut_names_the_file_it_opens() {
+    let t = tempfile::tempdir().unwrap();
+    let bin = t.path().join("bin");
+    program(&bin.join("xdg-open"));
+    program(&bin.join("xterm"));
+    let notes = t.path().join("My notes.txt");
+    std::fs::write(&notes, "n").unwrap();
+    let doc = plan(
+        &format!("Name=D\nExec=xdg-open \"{}\"", notes.display()),
+        &bin,
+    )
+    .unwrap();
+    assert_eq!(doc.opens_file(), Some(notes.clone()));
+    for exec in [
+        "xdg-open https://example.org/".to_string(),
+        "xdg-open notes.txt".to_string(),
+        format!("xdg-open \"{0}\" \"{0}\"", notes.display()),
+        "xdg-open".to_string(),
+    ] {
+        let p = plan(&format!("Name=D\nExec={exec}"), &bin).unwrap();
+        assert_eq!(p.opens_file(), None, "{exec}");
+    }
+    let elsewhere = program(&t.path().join("other/xdg-open"));
+    let exec = format!("{} \"{}\"", elsewhere.display(), notes.display());
+    let p = plan(&format!("Name=D\nExec={exec}"), &bin).unwrap();
+    assert_eq!(
+        p.opens_file(),
+        None,
+        "a program of that name elsewhere runs as itself"
+    );
+    let exec = format!("xdg-open \"{}\"", notes.display());
+    let p = plan(&format!("Name=D\nTerminal=true\nExec={exec}"), &bin);
+    assert_eq!(
+        p.map(|p| p.opens_file()),
+        Ok(None),
+        "in a terminal it runs as written"
+    );
+}
+
+/// Only a regular file that can't run as a program opens by type; any other target keeps
+/// `xdg-open`, as a shortcut to `/usr/bin/reboot` must.
+#[test]
+fn a_document_shortcut_opens_only_a_file_with_no_execute_bit() {
+    let t = tempfile::tempdir().unwrap();
+    let bin = t.path().join("bin");
+    program(&bin.join("xdg-open"));
+    let opens = |file: &Path| {
+        let exec = format!("Name=D\nExec=xdg-open {}", file.display());
+        plan(&exec, &bin).unwrap().opens_file()
+    };
+    let notes = t.path().join("notes.txt");
+    std::fs::write(&notes, "n").unwrap();
+    assert_eq!(opens(&notes), Some(notes.clone()));
+    let elf = t.path().join("reboot");
+    std::fs::write(&elf, b"\x7fELF\x02\x01\x01").unwrap();
+    std::fs::set_permissions(&elf, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let script = program(&t.path().join("run.sh"));
+    let group = t.path().join("group.txt");
+    std::fs::write(&group, "n").unwrap();
+    std::fs::set_permissions(&group, std::fs::Permissions::from_mode(0o654)).unwrap();
+    let folder = t.path().join("Backup.zip");
+    std::fs::create_dir(&folder).unwrap();
+    let link = t.path().join("link.txt");
+    std::os::unix::fs::symlink(&notes, &link).unwrap();
+    for (file, what) in [
+        (&elf, "a binary"),
+        (&script, "a script"),
+        (&group, "a file only its group may run"),
+        (&folder, "a folder named like an archive"),
+        (&link, "a symlink to a document"),
+        (&t.path().join("gone.txt"), "a file that is gone"),
+    ] {
+        assert_eq!(opens(file), None, "{what}");
+    }
+}

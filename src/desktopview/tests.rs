@@ -3557,3 +3557,206 @@ fn a_rename_typed_across_an_extensions_flip_keeps_the_files_extension() {
         );
     }
 }
+
+/// The Quick Launch button of the trusted launcher `name.desktop` holding `exec` (and `more`
+/// keys), written into `quick` as a launcher copy is; None where `quick` takes no user xattrs.
+fn quick_launcher(
+    quick: &Path,
+    name: &str,
+    exec: &str,
+    more: &str,
+) -> Option<crate::config::QuickLaunchEntry> {
+    std::fs::create_dir_all(quick).unwrap();
+    let path = quick.join(format!("{name}.desktop"));
+    let text = format!("[Desktop Entry]\nType=Application\nName={name}\nExec={exec}\n{more}");
+    std::fs::write(&path, text).unwrap();
+    crate::harness::trust_launcher(&path);
+    if reprisefs::apps::read_trusted(&path).is_none() {
+        eprintln!("SKIPPED: {} takes no user xattrs", quick.display());
+        return None;
+    }
+    let items = crate::quicklaunch::scan(quick, "foot");
+    let file = format!("{name}.desktop");
+    Some(items.into_iter().find(|i| i.file == file).unwrap().entry)
+}
+
+fn last_box(h: &crate::harness::Harness) -> String {
+    let v = h.state.dialogs.views.last().expect("a box");
+    v.dialog.text.clone()
+}
+
+/// A target that could run as a program (as `/usr/bin/reboot` could) goes to `xdg-open` even with
+/// `confirm_scripts` off, so a shortcut never runs it unasked.
+#[test]
+fn a_document_shortcut_opens_a_document_as_its_icon_does_and_anything_else_with_xdg_open() {
+    use std::os::unix::fs::PermissionsExt;
+    crate::harness::stand_in_xdg_open();
+    crate::spawn::record();
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    h.state.config.confirm_scripts = false;
+    let dir = crate::harness::scratch().join("doc-shortcut");
+    std::fs::create_dir_all(&dir).unwrap();
+    let notes = dir.join("Notes.desktop");
+    std::fs::write(
+        &notes,
+        "[Desktop Entry]\nType=Application\nName=Notes\nExec=true\n",
+    )
+    .unwrap();
+    let quick = dir.join("quick");
+    let Some(open_notes) =
+        quick_launcher(&quick, "Open", &format!("xdg-open {}", notes.display()), "")
+    else {
+        return;
+    };
+    let crate::config::Action::LaunchFile(app) = &open_notes.action else {
+        panic!(
+            "a launcher copy plans at each launch: {:?}",
+            open_notes.action
+        );
+    };
+    h.state.run_action(&open_notes.action, 0);
+    assert_eq!(h.state.dialogs.views.len(), 1, "the launcher box asks");
+    h.state.close_dialog_at(0);
+    h.state.launch_launcher((**app).clone());
+    assert_eq!(
+        h.state.dialogs.views.len(),
+        1,
+        "so does the desktop's double click"
+    );
+    h.state.close_dialog_at(0);
+    assert!(crate::spawn::recorded().is_empty(), "nothing ran");
+    let plan = reprisefs::apps::launch_plan(app, "foot").unwrap();
+    let file = plan.opens_file();
+    assert_eq!(file.as_deref(), Some(notes.as_path()));
+    std::fs::set_permissions(&notes, std::fs::Permissions::from_mode(0o755)).unwrap();
+    h.state.launch_plan(plan, file);
+    let recorded = crate::spawn::recorded();
+    assert!(
+        h.state.dialogs.views.is_empty()
+            && recorded.len() == 1
+            && recorded[0].ends_with("/xdg-open"),
+        "a target made a program since the plan's check goes to xdg-open: {recorded:?}"
+    );
+
+    let reboot = dir.join("reboot");
+    std::fs::write(&reboot, b"\x7fELF\x02\x01\x01").unwrap();
+    let script = dir.join("run.sh");
+    std::fs::write(&script, "#!/bin/sh\n").unwrap();
+    for program in [&reboot, &script] {
+        std::fs::set_permissions(program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let folder = dir.join("Backup.zip");
+    std::fs::create_dir_all(&folder).unwrap();
+    let text = dir.join("notes.txt");
+    std::fs::write(&text, "n").unwrap();
+    let link = dir.join("link.txt");
+    let _ = std::fs::remove_file(&link);
+    std::os::unix::fs::symlink(&text, &link).unwrap();
+    for (n, (target, what)) in [
+        (&reboot, "a binary"),
+        (&script, "a script"),
+        (&folder, "a folder named like an archive"),
+        (&link, "a symlink to a document"),
+        (&dir.join("gone.txt"), "a file that is gone"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let exec = format!("xdg-open {}", target.display());
+        let shortcut = quick_launcher(&quick, &format!("Doc{n}"), &exec, "").unwrap();
+        crate::spawn::record();
+        h.state.run_action(&shortcut.action, 0);
+        let recorded = crate::spawn::recorded();
+        assert!(
+            h.state.dialogs.views.is_empty()
+                && recorded.len() == 1
+                && recorded[0].ends_with("/xdg-open"),
+            "{what} goes to xdg-open: {recorded:?}"
+        );
+    }
+}
+
+/// A trusted launcher whose plan breaks a rule raises the error box naming it and the reason.
+#[test]
+fn a_trusted_launcher_breaking_a_rule_says_why_in_the_error_box() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let quick = crate::harness::scratch().join("rule-quick");
+    let Some(tool) = quick_launcher(&quick, "Tool", "./tool --go", "") else {
+        return;
+    };
+    h.state.run_action(&tool.action, 0);
+    let text = last_box(&h);
+    assert!(
+        text.contains("'Tool'")
+            && text.contains("its program is a relative path and it names no folder to start in."),
+        "{text}"
+    );
+}
+
+/// A Quick Launch launcher copy that lost its marker, changed in place or restored without its
+/// xattr, is refused with a box saying why, and its actions are gone with it.
+#[test]
+fn a_quick_launch_copy_that_lost_its_marker_is_refused_and_says_why() {
+    use std::io::Write;
+    use std::os::unix::fs::PermissionsExt;
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let quick = crate::harness::scratch().join("lost-quick");
+    let more = "Actions=new;\n\n[Desktop Action new]\nName=New\nExec=true --new\n";
+    if quick_launcher(&quick, "Edited", "true", more).is_none() {
+        return;
+    }
+    let edited = quick.join("Edited.desktop");
+    let mut f = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&edited)
+        .unwrap();
+    f.write_all(b"# changed\n").unwrap();
+    drop(f);
+    let restored = quick.join("Restored.desktop");
+    std::fs::write(
+        &restored,
+        "[Desktop Entry]\nType=Application\nName=Restored\nExec=true\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&restored, std::fs::Permissions::from_mode(0o744)).unwrap();
+    let action = quick.join("Action.desktop");
+    std::fs::write(
+        &action,
+        "[Desktop Entry]\nType=Application\nName=Action\nExec=true\nX-Reprise-Action=showdesktop\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&action, std::fs::Permissions::from_mode(0o744)).unwrap();
+    let plain = quick.join("Plain.desktop");
+    std::fs::write(
+        &plain,
+        "[Desktop Entry]\nType=Application\nName=Plain\nExec=true\n",
+    )
+    .unwrap();
+
+    let items = crate::quicklaunch::scan(&quick, "foot");
+    let item = |file: &str| items.iter().find(|i| i.file == file).unwrap();
+    for (file, name) in [
+        ("Edited.desktop", "Edited"),
+        ("Restored.desktop", "Restored"),
+        ("Action.desktop", "Action"),
+    ] {
+        let it = item(file);
+        assert!(it.app.is_none(), "{file}: no jump list tasks or files");
+        h.state.run_action(&it.entry.action, 0);
+        let text = last_box(&h);
+        assert!(
+            text.contains(&format!("'{name}'")) && text.contains("no longer allowed to launch"),
+            "{file}: {text}"
+        );
+    }
+    assert!(
+        matches!(
+            item("Plain.desktop").entry.action,
+            crate::config::Action::Exec { argv: Ok(_), .. }
+        ),
+        "a plain copy runs as the menu runs it"
+    );
+}

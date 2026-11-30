@@ -158,6 +158,14 @@ pub(crate) enum Launch {
         Vec<std::ffi::OsString>,
         Option<reprisefs::apps::AppId>,
     ),
+    /// A program's command line in its app scope and in the folder its entry, named `name`, starts
+    /// it in ([`Explorer::start_app`]).
+    App {
+        argv: Vec<std::ffi::OsString>,
+        dir: PathBuf,
+        scope: Option<reprisefs::apps::AppId>,
+        name: String,
+    },
 }
 
 /// Where [`Explorer::open_folder`] opens a folder.
@@ -184,6 +192,8 @@ pub(crate) enum Opened {
     /// ([`Launch::Run`]).
     Run(Vec<std::ffi::OsString>, Option<reprisefs::apps::AppId>),
     Ran(std::io::Result<()>),
+    /// The program of the entry named this, which did not start.
+    NotStarted(String, std::io::Error),
     /// A file `confirm_scripts` asks about first, as [`Asked`] says; a script runs as the
     /// [`ScriptOpen`] says once Run is picked.
     Ask(ScriptOpen, reprisefs::program::Asked),
@@ -194,6 +204,8 @@ pub(crate) enum Opened {
     Browse,
     /// A file of a compressed folder copied out to `.0`, and what opening the copy came to.
     Copied(PathBuf, Box<Opened>),
+    /// The regular file a document shortcut opens, and what opening it came to.
+    Target(PathBuf, Box<Opened>),
     /// A file of a compressed folder that could not be copied out, and why.
     NotCopied(String),
     /// A file of a compressed folder that would run as a program, which is not opened.
@@ -2381,7 +2393,11 @@ impl Explorer {
         }
         if let Some(shortcut) = it.shortcut.as_deref() {
             let (shortcut, terminal) = (shortcut.clone(), repriseconf::current().terminal.clone());
-            let open = move || Opened::Open(Self::open_for(&shortcut, &terminal));
+            let by_type = self.opening(true, open, how);
+            let open = move || match Self::shortcut_file(&shortcut, &terminal) {
+                Some(file) => Opened::Target(file.clone(), Box::new(by_type(file))),
+                None => Opened::Open(Self::open_for(&shortcut, &terminal)),
+            };
             return self.open_off_loop(it.path, open, ctx);
         }
         if let Some((file, path)) = self.place.archive_entry(&it.path) {
@@ -2470,11 +2486,66 @@ impl Explorer {
                 };
                 self.open_off_loop(path, run, ctx)
             }
+            Some(Launch::App {
+                argv,
+                dir,
+                scope,
+                name,
+            }) => {
+                let at = argv.first().map(PathBuf::from).unwrap_or_default();
+                let run = move || match repriseapp::spawn_handed(
+                    &argv,
+                    Some(&dir),
+                    scope.as_ref(),
+                    &handoff,
+                ) {
+                    Ok(()) => Opened::Ran(Ok(())),
+                    Err(_) if !dir.is_dir() => Opened::Open(Err(reprisefs::apps::ExecRefused {
+                        name,
+                        why: Box::new(reprisefs::apps::Refusal::Folder(dir)),
+                    })),
+                    Err(e) => Opened::NotStarted(name, e),
+                };
+                self.open_off_loop(at, run, ctx)
+            }
+        }
+    }
+
+    /// Starts each of `argvs` in `app`'s scope and in `dir`, the folder its entry, named `name`,
+    /// starts in. With a folder Explorer starts them itself once their tokens are in
+    /// ([`Explorer::launch`]), so a start that fails raises a box.
+    pub(crate) fn start_app(
+        &mut self,
+        argvs: Vec<Vec<std::ffi::OsString>>,
+        app: Option<reprisefs::apps::AppId>,
+        dir: Option<PathBuf>,
+        name: &str,
+    ) -> Reply {
+        let Some(dir) = dir else {
+            return Reply {
+                spawn: argvs,
+                spawn_app: app,
+                ..Reply::none()
+            };
+        };
+        let handoffs = argvs.len();
+        for argv in argvs {
+            self.launches.push_back(Launch::App {
+                argv,
+                dir: dir.clone(),
+                scope: app.clone(),
+                name: name.to_string(),
+            });
+        }
+        Reply {
+            handoffs,
+            ..Reply::none()
         }
     }
 
     /// The launcher box `ask`'s Allow Launching on the `.desktop` file at `path`: marked while it
-    /// holds the bytes the box showed and the plan the box showed launched, or asked about again
+    /// holds the bytes the box showed and the plan the box showed launched (a document shortcut's
+    /// file opened as [`Explorer::open_item`] opens it), or asked about again
     /// on a fresh box when the file holds others ([`reprisefs::apps::allow_shown`]). Off the loop,
     /// like an open.
     pub(crate) fn allow_shown(
@@ -2488,10 +2559,15 @@ impl Explorer {
             return Reply::none();
         };
         let terminal = repriseconf::current().terminal.clone();
+        let how = Confirm::on_open(repriseconf::current().confirm_scripts);
+        let by_type = self.opening(true, repriseconf::current().script_open, how);
         let at = path.to_path_buf();
         let path = at.clone();
         let allow = move || match reprisefs::apps::allow_shown(&path, &ask.digest) {
-            Ok(Allowed::Launches(_)) => Opened::Open(Ok(plan.opening())),
+            Ok(Allowed::Launches(_)) => match plan.opens_file() {
+                Some(file) => Opened::Target(file.clone(), Box::new(by_type(file))),
+                None => Opened::Open(Ok(plan.opening())),
+            },
             Ok(Allowed::Changed(found)) => Opened::Launcher(Box::new(
                 reprisefs::program::LauncherAsk::new(&path, &found, &terminal),
             )),
@@ -2628,17 +2704,31 @@ impl Explorer {
 
     fn opened(&mut self, path: &Path, opened: Opened, ctx: &mut Ctx) -> Reply {
         match opened {
-            Opened::Open(Ok(open)) => Reply {
-                redraw: true,
-                spawn: vec![open.argv],
-                spawn_app: open.app.map(|a| a.app_id()),
-                spawn_dir: open.dir,
-                ..Default::default()
-            },
+            Opened::Open(Ok(open)) => {
+                let name = (open.app.as_ref())
+                    .filter(|_| open.dir.is_some())
+                    .and_then(|id| self.app_index.iter().find(|e| e.id == *id))
+                    .map_or_else(
+                        || {
+                            path.file_name()
+                                .unwrap_or_default()
+                                .to_string_lossy()
+                                .into_owned()
+                        },
+                        |e| e.name.clone(),
+                    );
+                let app = open.app.map(|a| a.app_id());
+                Reply {
+                    redraw: true,
+                    ..self.start_app(vec![open.argv], app, open.dir, &name)
+                }
+            }
             Opened::Open(Err(refused)) => self.exec_refused(&refused, ctx),
             Opened::Browse => self.go(Place::Archive(path.to_path_buf(), PathBuf::new()), ctx),
             Opened::Choose => self.choose_program_for(path, None, ctx),
-            Opened::Copied(copy, opened) => self.opened(&copy, *opened, ctx),
+            Opened::Copied(file, opened) | Opened::Target(file, opened) => {
+                self.opened(&file, *opened, ctx)
+            }
             Opened::Runs => {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
                 let text = tr!("archive-runs", name = &*name);
@@ -2673,6 +2763,11 @@ impl Explorer {
             Opened::Ran(Err(e)) => {
                 log::warn!("run {}: {e}", path.display());
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
+                let text = reprisefs::program::run_failed_text(&name, &e);
+                self.message_box(&name, text, ctx)
+            }
+            Opened::NotStarted(name, e) => {
+                log::warn!("start {name}: {e}");
                 let text = reprisefs::program::run_failed_text(&name, &e);
                 self.message_box(&name, text, ctx)
             }

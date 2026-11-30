@@ -39,6 +39,14 @@ pub fn program(path: &Path, meta: &std::fs::Metadata) -> Option<Program> {
     }
 }
 
+/// Whether `path` is a regular file with no execute bit, not a symlink, so opening it by type
+/// never runs it as a [`program`]. Stats the file, so a host asks it off its event loop.
+pub fn is_document(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::symlink_metadata(path)
+        .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 == 0)
+}
+
 /// Up to the first `n` bytes of the regular file at `path`; the open does not block on a FIFO.
 fn head(path: &Path, n: u64) -> io::Result<Vec<u8>> {
     use std::io::Read;

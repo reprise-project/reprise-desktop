@@ -259,6 +259,8 @@ launch-refused-why =
         [missing] its program { $value } isn't there or isn't a program.
         [terminal] it runs in a terminal, and Reprise doesn't know how to hand { $value } a command line.
         [builtin] it names a built-in Reprise action.
+        [equals] its program's path holds "=", and the terminal it runs in can't be handed that alone.
+        [unmarked] this copy is no longer allowed to launch. It was moved, restored or changed since it was allowed: allow the original again and add it anew.
         [too-long] what it would show is too long to show whole.
        *[other] it is a link to another file, or the program it names is missing or isn't shown on this desktop.
     }

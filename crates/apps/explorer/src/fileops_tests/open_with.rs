@@ -171,3 +171,93 @@ fn the_program_picker_has_the_plain_caption_of_a_file_dialog() {
         repriseapp::Caption::Window
     );
 }
+
+/// Open With a program whose `Path=` folder is gone raises the box saying so once the start fails.
+#[test]
+fn open_with_a_program_whose_folder_is_gone_says_so() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::write(dir.path().join("a.txt"), "1").expect("write");
+    let gone = dir.path().join("gone");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.app_index = vec![AppEntry {
+        path: Some(gone.clone()),
+        ..app("Editor", "editor", &["text/plain"])
+    }]
+    .into();
+    for it in &mut ex.items {
+        it.mime = Some("text/plain".into());
+    }
+    ex.sv.selection.set = [0].into_iter().collect();
+    ex.build_open_with(0, &mut Default::default(), &mut ctx);
+    let reply = ex.run(Command::OpenWith(0), &mut ctx);
+    assert!(reply.spawn.is_empty(), "Explorer starts it itself");
+    assert_eq!(reply.handoffs, 1, "once its token is in");
+    crate::tests::hand(&mut ex, None, &mut ctx);
+    match ex.dialog() {
+        Some(Dialog::Message { text, .. }) => assert!(
+            text.contains("'Editor'") && text.contains(&format!("{}, isn't", gone.display())),
+            "{text}"
+        ),
+        other => panic!("no box: {:?}", other.is_some()),
+    }
+}
+
+/// A target that could run as a program (as `/usr/bin/reboot` could) goes to `xdg-open`, so a
+/// shortcut never runs it unasked.
+#[test]
+fn a_document_shortcut_opens_a_document_as_its_icon_does_and_a_program_with_xdg_open() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let real = std::fs::canonicalize(dir.path()).expect("canonical");
+    let setup = real.join("setup.exe");
+    std::fs::write(&setup, "MZ").expect("write");
+    let reboot = real.join("reboot");
+    std::fs::write(&reboot, b"\x7fELF\x02\x01\x01").expect("write");
+    std::fs::set_permissions(&reboot, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let script = crate::tests::program_in(&real, "run.sh");
+    for (name, target) in [("setup", &setup), ("reboot", &reboot), ("script", &script)] {
+        let text = format!(
+            "[Desktop Entry]\nType=Application\nName={name}\nExec=xdg-open {}\n",
+            target.display()
+        );
+        let doc = real.join(format!("{name}.desktop"));
+        reprisefs::apps::write_launcher(&doc, &text).expect("write");
+        if reprisefs::apps::read_trusted(&doc).is_none() {
+            eprintln!("SKIPPED: {} takes no user xattrs", real.display());
+            return;
+        }
+    }
+    let mut ctx = test_ctx();
+    let mut open = |name: &str| {
+        let mut ex = crate::tests::test_explorer(Place::Folder(real.clone()), &mut ctx);
+        let file = format!("{name}.desktop");
+        let i = (ex.items.iter().position(|it| it.name == file)).expect("listed");
+        ex.sv.selection.set_only(Some(i));
+        let reply = ex.run(Command::Open, &mut ctx);
+        (reply, ex)
+    };
+
+    let (reply, ex) = open("setup");
+    assert!(
+        reply.spawn.is_empty() && reply.handoffs == 0,
+        "nothing runs yet"
+    );
+    match ex.dialog() {
+        Some(Dialog::Confirm(c)) => assert!(c.text.contains("setup.exe"), "{}", c.text),
+        other => panic!("no box asks: {:?}", other.is_some()),
+    }
+    for (name, target) in [("reboot", &reboot), ("script", &script)] {
+        let (reply, ex) = open(name);
+        assert!(ex.dialog().is_none(), "{name}: nothing asks");
+        match &reply.spawn[..] {
+            [argv] => assert!(
+                argv.len() == 2
+                    && Path::new(&argv[0]).ends_with("xdg-open")
+                    && argv[1] == target.as_os_str(),
+                "{name}: {argv:?}"
+            ),
+            other => panic!("{name}: {other:?}"),
+        }
+    }
+}
