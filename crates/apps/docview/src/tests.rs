@@ -213,7 +213,10 @@ fn the_worker_starts_a_lost_renderer_again_for_the_next_picture() {
     let dir = tempfile::tempdir().unwrap();
     let mut reply = opened_reply();
     reply.extend(picture());
-    let (w, rx) = worker_on(scripted(&[&reply], "exit 0", &dir), &dir);
+    // It exits once the first ask comes, past the 9-byte hello and the 4-byte file: a renderer
+    // replies only to an ask it has read, and exiting sooner breaks the pipe the ask goes to.
+    let exits_on_ask = "head -c 14 >/dev/null; exit 0";
+    let (w, rx) = worker_on(scripted(&[&reply], exits_on_ask, &dir), &dir);
     w.want(vec![want(1), want(2), want(3)], 0);
     assert_eq!(next_drawn(&rx).2, Ok(vec![7, 7]));
     let (_, key, lost) = next_drawn(&rx);
