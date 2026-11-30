@@ -32,6 +32,32 @@ pub enum Kind {
     Place(Place),
 }
 
+impl Kind {
+    /// A system icon's saved-cell key, `/`-led so no file name can take it; None for a file.
+    pub fn system_key(self) -> Option<String> {
+        match self {
+            Kind::File => None,
+            Kind::RecycleBin => Some("/recycle-bin".into()),
+            Kind::Place(p) => Some(format!("/{}", p.config_name())),
+        }
+    }
+}
+
+/// Every system icon's name, which keyed its saved cell before [`Kind::system_key`], with that
+/// key: listed in `system_icons` or not.
+pub fn old_system_keys() -> [(String, String); 4] {
+    let place = |p: Place| (p.key(), Kind::Place(p).system_key().unwrap_or_default());
+    [
+        place(Place::Documents),
+        place(Place::Computer),
+        place(Place::Home),
+        (
+            "Recycle Bin".into(),
+            Kind::RecycleBin.system_key().unwrap_or_default(),
+        ),
+    ]
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Place {
     Documents,
@@ -153,7 +179,7 @@ pub fn rename_edit(
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DesktopEntry {
     /// The file name on disk, lossy when it is not UTF-8 (a system icon's
-    /// default label): the key of its grid position. Never `Name=`.
+    /// default label). Never `Name=`.
     pub name: String,
     pub label: String,
     pub icon: String,
@@ -225,6 +251,11 @@ impl DesktopEntry {
             Target::Uri(_) => self.kind == Kind::File,
             Target::Open(_) | Target::Run(..) => false,
         }
+    }
+
+    /// The key of its saved grid cell: its file name, or a system icon's [`Kind::system_key`].
+    pub fn cell_key(&self) -> std::borrow::Cow<'_, str> {
+        (self.kind.system_key()).map_or(self.name.as_str().into(), Into::into)
     }
 
     pub fn id(&self) -> IconId {

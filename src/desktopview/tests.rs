@@ -5,7 +5,7 @@ use super::drives::{drive_tops, drive_trash_wants, read_drive_bin};
 use super::layout::landing_cell;
 use super::scan::{
     TRASH_MASK, home_trash_wants, icon_files, keep_cells, listed, migrate_launcher_keys,
-    picture_wants, read_icons, remap, rereads_bins, watch_wants,
+    migrate_system_keys, picture_wants, read_icons, remap, rereads_bins, watch_wants,
 };
 use super::select::{band_crop, band_strip, source_of};
 use super::*;
@@ -2208,6 +2208,78 @@ fn a_file_arriving_from_outside_takes_the_next_free_cell_and_moves_no_icon() {
     );
 }
 
+#[test]
+fn a_place_and_a_file_of_its_name_each_keep_a_saved_cell_of_their_own() {
+    let documents = desktop::place("documents").unwrap();
+    let folder = file("Documents");
+    let bin = desktop::recycle_bin(PathBuf::from("/t/files"), true);
+    assert_eq!(
+        documents.name, folder.name,
+        "the place's name is the folder's"
+    );
+    let entries = [documents.clone(), bin, folder.clone(), file("Recycle Bin")];
+    let old = || {
+        BTreeMap::from([
+            ("Documents".to_string(), (2, 2)),
+            ("Recycle Bin".to_string(), (3, 3)),
+        ])
+    };
+    let none = |_: &str| false;
+    let mut positions = old();
+    assert!(migrate_system_keys(none, &mut positions));
+    assert_eq!(
+        positions,
+        BTreeMap::from([
+            ("/documents".to_string(), (2, 2)),
+            ("/recycle-bin".to_string(), (3, 3)),
+        ]),
+        "the places keep the cells they held"
+    );
+    positions.insert("Documents".into(), (1, 1));
+    let mut overflowed = positions.clone();
+    overflowed.remove("/documents");
+    assert!(
+        !migrate_system_keys(none, &mut overflowed),
+        "once: a place without a saved cell takes no file's"
+    );
+    assert_eq!(overflowed.get("Documents"), Some(&(1, 1)));
+    let mut held = old();
+    assert!(migrate_system_keys(|n| n == "Documents", &mut held));
+    assert_eq!(
+        held,
+        BTreeMap::from([
+            ("Documents".to_string(), (2, 2)),
+            ("/recycle-bin".to_string(), (3, 3)),
+        ]),
+        "a file in the folder keeps the cell of its name"
+    );
+    let mut unlisted = BTreeMap::from([
+        ("Computer".to_string(), (1, 1)),
+        (reprisefs::places::home_label(), (2, 2)),
+    ]);
+    assert!(migrate_system_keys(none, &mut unlisted));
+    assert_eq!(
+        unlisted,
+        BTreeMap::from([
+            ("/computer".to_string(), (1, 1)),
+            ("/home".to_string(), (2, 2))
+        ]),
+        "system icons turned off move too"
+    );
+
+    let area = Rect::new(0, 0, 800, 600);
+    let grid = desktop::Cell::square(desktop::CELL);
+    let keys: Vec<_> = entries.iter().map(|e| e.cell_key()).collect();
+    let names: Vec<&str> = keys.iter().map(|k| k.as_ref()).collect();
+    let cells = desktop::layout_free(grid, area, &names, &positions, &HashSet::new());
+    let at = |c: (i32, i32)| desktop::cell_rect(grid, area, c.0, c.1);
+    assert_eq!(cells[0], at((2, 2)));
+    assert_eq!(cells[1], at((3, 3)));
+    assert_eq!(cells[2], at((1, 1)));
+    let held: HashSet<_> = cells.iter().map(|r| (r.x, r.y)).collect();
+    assert_eq!(held.len(), 4, "four icons, four cells");
+}
+
 fn listed_on(s: &State, name: &str) -> bool {
     (s.desktop.as_ref().unwrap().entries.iter()).any(|e| e.name == name)
 }
@@ -2268,7 +2340,7 @@ fn a_file_missing_at_the_first_scan_parks_its_cell_and_the_next_session_drops_it
     let positions = BTreeMap::from([
         ("a.txt".to_string(), (2, 2)),
         ("gone.txt".to_string(), (3, 3)),
-        ("Computer".to_string(), (4, 4)),
+        ("/computer".to_string(), (4, 4)),
     ]);
     let (mut h, desk) = desktop_saved("desktop-gone-session", &["a.txt"], positions);
     let view = h.state.desktop.as_ref().unwrap();
@@ -2278,7 +2350,7 @@ fn a_file_missing_at_the_first_scan_parks_its_cell_and_the_next_session_drops_it
     );
     assert_eq!(view.positions.get("a.txt"), Some(&(2, 2)));
     assert_eq!(
-        view.positions.get("Computer"),
+        view.positions.get("/computer"),
         Some(&(4, 4)),
         "system keys stay"
     );
@@ -2358,25 +2430,24 @@ fn a_listing_that_fails_drops_no_saved_cell() {
 }
 
 #[test]
+fn a_first_scan_without_the_folder_moves_an_old_system_key() {
+    let positions = BTreeMap::from([("Recycle Bin".to_string(), (3, 3))]);
+    let (h, _) = desktop_unread("desktop-unlisted-bin", positions);
+    let view = h.state.desktop.as_ref().unwrap();
+    assert_eq!(view.positions.get("/recycle-bin"), Some(&(3, 3)));
+    let at = desktop::cell_rect(h.state.desktop_grid(), h.state.desktop_area(), 3, 3);
+    assert_eq!(cell_of(&h, "Recycle Bin"), at);
+}
+
+#[test]
 fn a_parked_cell_another_icon_took_is_not_given_back() {
-    let entries = [file("a"), file("b"), file("c")];
     let names = |n: &[&str]| n.iter().map(|n| n.to_string()).collect::<HashSet<_>>();
     let mut positions = BTreeMap::from([("a".to_string(), (1, 1)), ("b".to_string(), (2, 2))]);
     let mut parked = HashMap::new();
-    assert!(keep_cells(
-        &entries,
-        &names(&["a"]),
-        &mut positions,
-        &mut parked
-    ));
+    assert!(keep_cells(&names(&["a"]), &mut positions, &mut parked));
     assert_eq!(parked, HashMap::from([("b".to_string(), (2, 2))]));
     positions.insert("c".into(), (2, 2));
-    keep_cells(
-        &entries,
-        &names(&["a", "b", "c"]),
-        &mut positions,
-        &mut parked,
-    );
+    keep_cells(&names(&["a", "b", "c"]), &mut positions, &mut parked);
     assert_eq!(positions.get("b"), None, "b flows to the next free cell");
     assert!(parked.is_empty());
 }
