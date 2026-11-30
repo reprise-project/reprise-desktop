@@ -362,6 +362,18 @@ glass.png "notepad" x4
 glass.png "notes.txt" x3
 glass.png "report.odt" x3
 glass.png "setup.exe" x3
+list-tree-200.png "1,860 K" x2
+list-tree-200.png "2,944 K" x2
+list-tree-200.png "38,212 K" x2
+list-tree-200.png "4,096 K" x2
+list-tree-200.png "5,120 K" x2
+list-tree-200.png "61,404 K" x2
+list-tree.png "1,860 K" x2
+list-tree.png "2,944 K" x2
+list-tree.png "38,212 K" x2
+list-tree.png "4,096 K" x2
+list-tree.png "5,120 K" x2
+list-tree.png "61,404 K" x2
 reprisekit-gallery.png "#0A246A" x1
 reprisekit-gallery.png "00" x1
 reprisekit-gallery.png "1 KB" x1

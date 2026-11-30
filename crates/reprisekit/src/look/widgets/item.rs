@@ -63,3 +63,10 @@ pub fn draw_expander(c: &mut Canvas, p: &Paint, at: (i32, i32), expanded: bool, 
         .style()
         .is_some_and(|st| styled::item::draw_expander(st, c, at, expanded, hot, p.s))
 }
+
+/// [`draw_expander`], or Classic's 9 px box at `g` device px per box px under a look without one.
+pub fn draw_expander_or_box(c: &mut Canvas, p: &Paint, at: (i32, i32), expanded: bool, g: i32) {
+    if !draw_expander(c, p, at, expanded, false) {
+        crate::classic::widgets::draw_tree_box(c, p.cs, at, g, expanded);
+    }
+}

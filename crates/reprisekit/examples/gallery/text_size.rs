@@ -4,6 +4,7 @@ use reprisekit::art::viewsicon;
 use reprisekit::classic::frame::{Chrome, FrameGeometry, FrameState, Glow};
 use reprisekit::controls::form::{self, Control, Item};
 use reprisekit::controls::menu::MenuItem;
+use reprisekit::controls::metrics::ControlMetrics;
 use reprisekit::controls::propsheet::{self, PropSheet};
 use reprisekit::controls::treeview::{self, Node, TreeView};
 use reprisekit::controls::{listbox, listview, menubar, msgbox, shellview, toolbar};
@@ -499,6 +500,49 @@ pub fn render_list_icons(pct: u32) -> Canvas {
                 let x = (2 * k + j) as i32 * cell_w + 10;
                 c.blit_canvas(x, row as i32 * cell_h + 10, &list);
             }
+        }
+    }
+    c
+}
+
+/// The list view's tree sample with an icon per row in each look, a look a row, at `pct` text
+/// and at scale 1 and 2.
+pub fn render_list_tree(pct: u32) -> Canvas {
+    let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
+    let frame = |cm: &ControlMetrics| {
+        let h = cm.list_header + 6 * cm.text.len(listview::ROW_H) + 4;
+        Rect::new(0, 0, cm.text.len(300), h)
+    };
+    let most = (looks.iter())
+        .map(|&i| frame(&interfaces::theme_for(i).with_text_size(pct).controls()))
+        .fold(Rect::new(0, 0, 0, 0), |a, f| a.union(&f));
+    let (cell_w, cell_h) = (most.width + 20, 2 * most.height + 20);
+    let mut c = Canvas::new((3 * cell_w) as u32, (looks.len() as i32 * cell_h) as u32);
+    c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
+    for (row, &look) in looks.iter().enumerate() {
+        let base = interfaces::theme_for(look).with_text_size(pct);
+        let cm = base.controls();
+        let frame = frame(&cm);
+        let text = TextRenderer::load(&base.fonts);
+        for (x, s) in [(10, 1), (10 + cell_w, 2)] {
+            let n = listview::ICON_PX * s;
+            let mut icon = Canvas::new(n as u32, n as u32);
+            icon.fill_rect(
+                Rect::new(s, s, n - 2 * s, n - 2 * s),
+                Color::rgb(40, 120, 220),
+            );
+            let icon = std::rc::Rc::new(icon);
+            let mut lv = listview::tree_sample();
+            for (r, _) in lv.rows.iter_mut() {
+                r.icon = Some(icon.clone());
+            }
+            let lay = listview::layout(&lv, frame, &cm);
+            let theme = base.scaled(s);
+            let mut list = Canvas::new((frame.width * s) as u32, (frame.height * s) as u32);
+            let text = text.for_output(s);
+            let px = theme.fonts.size_px;
+            listview::draw(&mut list, text, &theme.paint(), &lv, &lay, None, px);
+            c.blit_canvas(x, row as i32 * cell_h + 10, &list);
         }
     }
     c

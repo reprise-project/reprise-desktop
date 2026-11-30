@@ -975,7 +975,7 @@ pub fn draw(
     bc.fill_rect(all, cs.window);
     let row_h = lay.row_h * s;
     let left = tv.left_in(lay) * s;
-    // The dotted lines and box rings are 128 grey, `button_shadow` in every stock scheme; a dark scheme's follows.
+    // The dotted lines are 128 grey, `button_shadow` in every stock scheme; a dark scheme's follows.
     let line = cs.button_shadow;
     // Which depths still have siblings below the shown rows, for vertical lines running past a row, seeded from the top row's ancestors so a scrolled tree keeps them.
     let mut open_levels: Vec<bool> = Vec::new();
@@ -1009,7 +1009,6 @@ pub fn draw(
             Style::Nav => ix - NAV_EXPANDER_BACK * g,
             _ => ix - (indent(lay.icon) - box_x(lay.icon, lay.expander)) * s + (BOX / 2) * g,
         };
-        let bx = cx - (BOX / 2) * g;
         let selected = tv.selected.as_ref() == Some(&row.path);
         let drop = tv.drop_hilight == Some(i);
         // A boxing look boxes the row across the body, 1 px in from either side, draws no lines, shows expanders only while the pointer is in the tree or it has focus, and leaves the label as is.
@@ -1053,14 +1052,7 @@ pub fn draw(
             dotted(&mut bc, Rect::new(cx, mid, ix - cx, s), s, line);
         }
         if node.has_children && tv.has_box(row.depth) && !boxed {
-            let b = Rect::new(bx, mid - (BOX / 2) * g, BOX * g, BOX * g);
-            bc.fill_rect(b, cs.window);
-            bc.ring_t(b, line, line, g);
-            let ink = cs.button_text;
-            bc.fill_rect(Rect::new(b.x + 2 * g, mid, 5 * g, g), ink);
-            if !node.expanded {
-                bc.fill_rect(Rect::new(cx, b.y + 2 * g, g, 5 * g), ink);
-            }
+            widgets::draw_tree_box(&mut bc, cs, (cx, mid), g, node.expanded);
         }
         if let Some(ic) = node.shown_icon() {
             let ic = &*crate::icon::on_ground(ic, cs.window, cs.window_text, s);
