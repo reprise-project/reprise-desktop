@@ -260,7 +260,7 @@ use std::path::PathBuf;
 
 /// Reprise: a Wayland desktop with a classic retro look
 #[derive(Parser)]
-#[command(name = "reprise")]
+#[command(name = "reprise", version)]
 struct Cli {
     /// Config file (default: $XDG_CONFIG_HOME/reprise/config.toml)
     #[arg(long)]
@@ -300,6 +300,8 @@ struct Cli {
 }
 
 fn main() {
+    // Before the journal takes stdout, so --version and --help print where they were asked.
+    let cli = Cli::parse();
     let locale = spawn::take_user_locale();
     malloc::pin_mmap_threshold();
     spawn::block_signals();
@@ -311,7 +313,6 @@ fn main() {
     if !locale.is_empty() {
         log::info!("locale from locale.conf: {locale:?}");
     }
-    let cli = Cli::parse();
     // Before the crash restart: a greeter that dies is reprise-login's to count.
     if cli.greeter {
         std::process::exit(greeter::main(cli.greeter_socket));
@@ -532,4 +533,25 @@ fn shutdown(state: State, event_loop: EventLoop<'static, State>) {
     spawn::end_session_env(&env, end_processes);
     state::flush();
     log::info!("shut down");
+}
+
+#[cfg(test)]
+mod cli_tests {
+    use clap::Parser as _;
+
+    #[test]
+    fn version_flags_print_the_package_version() {
+        for flag in ["--version", "-V"] {
+            let shown = super::Cli::try_parse_from(["reprise", flag]).err().unwrap();
+            assert_eq!(
+                shown.kind(),
+                clap::error::ErrorKind::DisplayVersion,
+                "{flag}"
+            );
+            assert_eq!(
+                shown.to_string(),
+                concat!("reprise ", env!("CARGO_PKG_VERSION"), "\n")
+            );
+        }
+    }
 }
