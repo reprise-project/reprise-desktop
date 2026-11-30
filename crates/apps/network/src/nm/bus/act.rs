@@ -9,7 +9,6 @@ use super::wifi::{
 };
 use super::*;
 use reprisekit::tr;
-use std::collections::HashSet;
 use zbus::Variant;
 
 /// `Device.Disconnect`; Disable and Repair only log its error, since a device already down refuses
@@ -595,8 +594,9 @@ pub(super) fn import_error(stderr: &str) -> String {
 }
 
 /// `nmcli connection import type KIND file PATH`: importers live in libnm and each VPN plugin's
-/// editor library, not on the bus. Run on its own thread so the bus executor never waits.
-async fn nmcli_import(path: &std::path::Path, kind: &str) -> Result<(), Failure> {
+/// editor library, not on the bus. Run on its own thread so the bus executor never waits. The
+/// uuid of the profile it added ([`added_uuid`]).
+async fn nmcli_import(path: &std::path::Path, kind: &str) -> Result<Option<String>, Failure> {
     let (tx, rx) = async_channel::bounded(1);
     let (path, kind) = (path.to_path_buf(), kind.to_string());
     std::thread::Builder::new()
@@ -607,7 +607,7 @@ async fn nmcli_import(path: &std::path::Path, kind: &str) -> Result<(), Failure>
                 .arg(&path)
                 .output();
             let _ = tx.send_blocking(match out {
-                Ok(o) if o.status.success() => Ok(()),
+                Ok(o) if o.status.success() => Ok(added_uuid(&String::from_utf8_lossy(&o.stdout))),
                 Ok(o) => Err(import_error(&String::from_utf8_lossy(&o.stderr))),
                 Err(e) => Err(tr!("nm-nmcli-failed", why = e.to_string())),
             });
@@ -616,27 +616,27 @@ async fn nmcli_import(path: &std::path::Path, kind: &str) -> Result<(), Failure>
     Ok(rx.recv().await.map_err(|e| e.to_string())??)
 }
 
-/// Every saved profile's object path. NetworkManager never reuses one, so a profile read before
-/// an import can't look new after it.
-async fn listed(conn: &Connection) -> Result<HashSet<String>, Failure> {
-    let p = proxy(conn, SETTINGS_PATH, SETTINGS_IFACE).await?;
-    let reply = p.call_method("ListConnections", &()).await.map_err(clean)?;
-    let paths: Vec<zbus::OwnedObjectPath> = reply.body().deserialize().map_err(clean)?;
-    Ok(paths.iter().map(|p| p.as_str().to_string()).collect())
+/// The uuid nmcli's `Connection 'NAME' (UUID) successfully added.` names: the last uuid in its
+/// output, as NAME comes first and the line is translated.
+pub(super) fn added_uuid(stdout: &str) -> Option<String> {
+    let uuid = |w: &&str| {
+        w.len() == 36
+            && w.char_indices().all(|(i, c)| match i {
+                8 | 13 | 18 | 23 => c == '-',
+                _ => c.is_ascii_hexdigit(),
+            })
+    };
+    (stdout.rsplit(|c: char| !c.is_ascii_hexdigit() && c != '-'))
+        .find(uuid)
+        .map(str::to_string)
 }
 
-/// The profile an import added: the one path in `after` that `before` lacks. None when `after`
-/// couldn't be listed, or the import added none or several, as another program added one
-/// meanwhile.
-pub(super) fn added<'a>(
-    before: &HashSet<String>,
-    after: Option<&'a HashSet<String>>,
-) -> Option<&'a str> {
-    let mut new = after?.iter().filter(|p| !before.contains(*p));
-    match (new.next(), new.next()) {
-        (Some(one), None) => Some(one.as_str()),
-        _ => None,
-    }
+/// The path of the profile `uuid`.
+async fn by_uuid(conn: &Connection, uuid: &str) -> Result<String, Failure> {
+    let p = proxy(conn, SETTINGS_PATH, SETTINGS_IFACE).await?;
+    let reply = (p.call_method("GetConnectionByUuid", &(uuid,)).await).map_err(clean)?;
+    let path: zbus::OwnedObjectPath = reply.body().deserialize().map_err(clean)?;
+    Ok(path.as_str().to_string())
 }
 
 /// Whether `settings` are what an nmcli import of a `kind` VPN makes: a VPN profile of that
@@ -862,18 +862,20 @@ pub(super) async fn act(conn: &Connection, cmd: &Cmd) -> Result<(), Failure> {
         }
         Cmd::Import { path, kinds } => {
             let owner = new_owner(conn).await?;
-            let before = listed(conn).await?;
             let mut imported = Err(tr!("nm-no-vpn-plugin").into());
             for kind in kinds {
-                imported = nmcli_import(path, kind).await.map(|()| kind);
+                imported = nmcli_import(path, kind).await.map(|uuid| (kind, uuid));
                 if imported.is_ok() {
                     break;
                 }
             }
-            let kind = imported?;
-            let after = listed(conn).await;
-            let picked = match added(&before, after.as_ref().ok()) {
-                Some(path) => match settings_of(conn, path).await {
+            let (kind, uuid) = imported?;
+            let path = match uuid {
+                Some(uuid) => by_uuid(conn, &uuid).await.ok(),
+                None => None,
+            };
+            let picked = match path {
+                Some(path) => match settings_of(conn, &path).await {
                     Ok(s) if import_of(&s, kind) => Some((path, s)),
                     _ => None,
                 },
@@ -887,11 +889,11 @@ pub(super) async fn act(conn: &Connection, cmd: &Cmd) -> Result<(), Failure> {
                 .and_then(|c| c.get("id"))
                 .and_then(|v| String::try_from(v.clone()).ok())
                 .unwrap_or_default();
-            let Err(e) = own(conn, path, current, &owner).await else {
+            let Err(e) = own(conn, &path, current, &owner).await else {
                 return Ok(());
             };
             log::warn!("the imported {path} isn't limited to {owner} ({e:?}); deleting it");
-            if let Err(e) = delete(conn, path).await {
+            if let Err(e) = delete(conn, &path).await {
                 log::warn!("the imported {path} stays: {e:?}");
                 return Err(tr!("nm-import-shared", name = name).into());
             }

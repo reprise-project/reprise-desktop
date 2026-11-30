@@ -1,6 +1,6 @@
 use super::act::{
-    Asked, Write, act, added, hotspot_on, hotspot_settings, import_error, import_of, join_wifi,
-    once_more, told,
+    Asked, Write, act, added_uuid, hotspot_on, hotspot_settings, import_error, import_of,
+    join_wifi, once_more, told,
 };
 use super::call::{Failure, auth_failure, clean};
 use super::follow::{Joining, Seen, Settle, Why, not_joined};
@@ -1193,28 +1193,30 @@ fn a_rewritten_hotspot_keeps_its_uuid_and_drops_the_old_band() {
 }
 
 #[test]
-fn an_import_owns_only_the_one_path_it_added() {
-    let set = |paths: &[&str]| {
-        paths
-            .iter()
-            .map(|p| p.to_string())
-            .collect::<std::collections::HashSet<_>>()
-    };
-    let before = set(&["/s/1"]);
-    let after = set(&["/s/1", "/s/2"]);
-    assert_eq!(added(&before, Some(&after)), Some("/s/2"));
-    assert_eq!(added(&before, Some(&before)), None, "nothing added");
-    let two = set(&["/s/1", "/s/2", "/s/3"]);
+fn an_import_owns_the_profile_nmcli_names() {
+    let uuid = "0b6c4d2e-9a41-4f3b-8c55-1d2e3f405162";
     assert_eq!(
-        added(&before, Some(&two)),
-        None,
-        "another program added one meanwhile"
+        added_uuid(&format!("Connection 'work' ({uuid}) successfully added.\n")).as_deref(),
+        Some(uuid)
     );
     assert_eq!(
-        added(&before, None),
-        None,
-        "the list after the import failed"
+        added_uuid(&format!(
+            "Connection 'x (aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee)' ({uuid}) successfully added.\n"
+        ))
+        .as_deref(),
+        Some(uuid),
+        "a name holding a uuid comes first"
     );
+    assert_eq!(
+        added_uuid(&format!(
+            "Verbindung »work« ({uuid}) erfolgreich hinzugefügt.\n"
+        ))
+        .as_deref(),
+        Some(uuid),
+        "a translated line"
+    );
+    assert_eq!(added_uuid("Connection 'work' successfully added.\n"), None);
+    assert_eq!(added_uuid(""), None);
 }
 
 #[test]
