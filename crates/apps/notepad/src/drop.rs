@@ -49,12 +49,15 @@ impl Notepad {
                 ..
             } => {
                 let modal = self.children().iter().any(|c| c.modal);
-                self.hover = kind_for(offered).filter(|_| !modal).map(|kind| Hover {
-                    kind,
-                    text: offered.text,
-                    xy: (x, y),
-                    source,
-                });
+                let read_only = self.edit.is_read_only();
+                self.hover = (kind_for(offered))
+                    .filter(|&kind| !modal && !(read_only && kind == DropKind::Text))
+                    .map(|kind| Hover {
+                        kind,
+                        text: offered.text,
+                        xy: (x, y),
+                        source,
+                    });
                 Reply {
                     tick: self.scroll_step(ctx).is_some(),
                     ..self.answer()
@@ -87,7 +90,7 @@ impl Notepad {
             // Web addresses only: their text, or nothing.
             Event::DragFiles { paths } if paths.is_empty() => {
                 if let Some(h) = &mut self.hover {
-                    if !h.text {
+                    if !h.text || self.edit.is_read_only() {
                         self.hover = None;
                     } else {
                         h.kind = DropKind::Text;

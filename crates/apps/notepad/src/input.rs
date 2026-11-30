@@ -72,7 +72,15 @@ impl Notepad {
             MultiKey::Edit(EditKey::Paste) => reply.paste = true,
             _ => {}
         }
-        self.edit_key(key, ctx);
+        if self.paged_jump(&key) {
+            self.scroll_to_caret(ctx);
+            return reply;
+        }
+        let before = self.edit.caret();
+        self.edit_key(key.clone(), ctx);
+        if self.edit.caret() == before && self.paged_edge(&key) {
+            self.scroll_to_caret(ctx);
+        }
         reply
     }
 
@@ -372,6 +380,10 @@ impl Notepad {
             | Event::DragDrop { .. } => self.drop_event(ev, ctx),
             Event::Tick if self.dragging.is_some() => self.select_drag(true, ctx),
             Event::Tick => self.drop_event(ev, ctx),
+            Event::Wake if self.walk_woke() => {
+                self.scroll_to_caret(ctx);
+                Reply::redraw_all()
+            }
             Event::PastedFiles(_)
             | Event::PastedImage(_)
             | Event::PastedPrimary(_)

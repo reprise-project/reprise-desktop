@@ -1,0 +1,541 @@
+//! The window over a [`Paged`] file: opening it, turning pages, Find, Go To and Save As, and the
+//! box a long walk shows with its Cancel.
+
+use super::walk::{Found, Outcome, Task, Walk};
+use super::{Change, PAGE_BYTES, Page, Paged};
+use crate::document::{Encoding, MAX_OPEN_BYTES};
+use crate::{Ask, Notepad, Stamp, ok_box};
+use repriseapp::Reply;
+use reprisekit::controls::multiedit::{self, FindOpts, MultiEdit, MultiKey, Pos, View};
+use reprisekit::tr;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+/// How long a cancelled walk may take to stop before the window says its read is stuck.
+const STUCK_AFTER: Duration = Duration::from_secs(2);
+
+/// Where [`Notepad::turn_to`] puts the caret on the page it shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum At {
+    Top,
+    /// The start of the last line.
+    Bottom,
+    End,
+    Line(usize),
+}
+
+/// A walk under way and what its end does.
+pub(crate) struct Walking {
+    walk: Walk,
+    then: Then,
+    /// The box's text without the percent: what the walk does.
+    doing: String,
+    cancelled_at: Option<Instant>,
+}
+
+enum Then {
+    /// Show page `k` with the caret `at`, and select a found match.
+    Turn(usize, At, Option<(Pos, Pos)>),
+    GoTo,
+    Find(String, FindOpts),
+    Copy(PathBuf),
+}
+
+impl Notepad {
+    /// Opens `path`, a file over the open limit, read-only a page at a time. A file whose size
+    /// says it is within the limit, though it read past it, has no pages to show.
+    pub(crate) fn open_paged(&mut self, path: &Path, read_as: Option<Encoding>) {
+        let opened = Paged::open(path, read_as, PAGE_BYTES).and_then(|p| match p.len() {
+            0..=MAX_OPEN_BYTES => Err(io::ErrorKind::FileTooLarge.into()),
+            _ => Ok(p),
+        });
+        match opened {
+            Ok(p) => self.show_paged(p, path),
+            Err(e) => self.open_failed(path, &e),
+        }
+    }
+
+    /// [`Notepad::open_paged`] with pages of `page_bytes`, a multiple of 4, and no size check.
+    #[cfg(test)]
+    pub(crate) fn open_paged_with(
+        &mut self,
+        path: &Path,
+        read_as: Option<Encoding>,
+        page_bytes: u64,
+    ) {
+        match Paged::open(path, read_as, page_bytes) {
+            Ok(p) => self.show_paged(p, path),
+            Err(e) => self.open_failed(path, &e),
+        }
+    }
+
+    fn show_paged(&mut self, mut paged: Paged, path: &Path) {
+        let page = match paged.read(0) {
+            Ok(page) => page,
+            Err(e) => return self.open_failed(path, &e),
+        };
+        self.recent.record(path);
+        self.format = paged.format();
+        self.stamp = Stamp::of(path);
+        self.adopt_origin(None);
+        self.path = Some(path.to_path_buf());
+        self.open = None;
+        self.paged = Some(paged);
+        self.show_page(page, At::Top, None);
+    }
+
+    fn show_page(&mut self, page: Page, at: At, select: Option<(Pos, Pos)>) {
+        self.edit = MultiEdit::new(&page.text);
+        self.edit.set_read_only(true);
+        let lines = self.edit.lines();
+        let last = lines.len() - 1;
+        let pos = match at {
+            At::Top => Pos::default(),
+            At::Bottom => Pos { line: last, col: 0 },
+            At::End => Pos {
+                line: last,
+                col: lines[last].len(),
+            },
+            At::Line(line) => Pos {
+                line: line.min(last),
+                col: 0,
+            },
+        };
+        let select = select.map(|(s, e)| {
+            let end = lines.get(e.line).map_or(e.col, String::len);
+            let e = Pos {
+                col: e.col.min(end),
+                ..e
+            };
+            (s, e)
+        });
+        self.edit.place(pos, false);
+        if let Some((s, e)) = select {
+            self.edit.place(s, false);
+            self.edit.place(e, true);
+        }
+        self.view = View::default();
+        self.sync_menus();
+    }
+
+    /// Shows page `k` with the caret `at` once the pages before it are counted, counting them
+    /// first on a walk when they are not. Whether it shows the page or counts toward it; a
+    /// failed read keeps the page shown and says why.
+    pub(crate) fn turn_to(&mut self, k: usize, at: At) -> bool {
+        self.turn_selecting(k, at, None)
+    }
+
+    fn turn_selecting(&mut self, k: usize, at: At, select: Option<(Pos, Pos)>) -> bool {
+        let Some(p) = self.paged.as_mut() else {
+            return false;
+        };
+        let k = k.min(p.count() - 1);
+        if p.first_line(k).is_none() {
+            let doing = tr!("paged-counting", name = self.paged_name());
+            return self.walk(Task::Count(k), Then::Turn(k, at, select), doing);
+        }
+        let read = p.read(k);
+        let shown = match read {
+            Ok(page) => {
+                p.page = k;
+                self.show_page(page, at, select);
+                true
+            }
+            Err(e) => {
+                self.paged_failed(&e);
+                false
+            }
+        };
+        self.note_change();
+        shown
+    }
+
+    /// Ctrl+Home and Ctrl+End over a file shown a page at a time show its first and last page.
+    /// Whether the key was taken.
+    pub(crate) fn paged_jump(&mut self, key: &MultiKey) -> bool {
+        let Some((page, count)) = self.paged.as_ref().map(|p| (p.page, p.count())) else {
+            return false;
+        };
+        let (to, at) = match key {
+            MultiKey::DocHome { select: false } => (0, At::Top),
+            MultiKey::DocEnd { select: false } => (count - 1, At::End),
+            _ => return false,
+        };
+        to != page && self.turn_to(to, at)
+    }
+
+    /// A move that left the caret where it was, at an edge of a page of a file shown a page at
+    /// a time, shows the next page that way. Whether it did.
+    pub(crate) fn paged_edge(&mut self, key: &MultiKey) -> bool {
+        let Some((page, count)) = self.paged.as_ref().map(|p| (p.page, p.count())) else {
+            return false;
+        };
+        match key {
+            MultiKey::Down { select: false } | MultiKey::PageDown { select: false, .. }
+                if page + 1 < count =>
+            {
+                self.turn_to(page + 1, At::Top)
+            }
+            MultiKey::Up { select: false } | MultiKey::PageUp { select: false, .. } if page > 0 => {
+                self.turn_to(page - 1, At::Bottom)
+            }
+            _ => false,
+        }
+    }
+
+    fn paged_name(&self) -> String {
+        (self.path.as_deref())
+            .and_then(Path::file_name)
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| tr!("untitled"))
+    }
+
+    fn paged_failed(&mut self, e: &io::Error) {
+        log::warn!("read a page: {e}");
+        let text = tr!(
+            "paged-read-failed",
+            name = self.paged_name(),
+            error = e.to_string()
+        );
+        self.fail(&text);
+    }
+
+    /// Raises the note the first time the file is seen changed.
+    fn note_change(&mut self) {
+        let Some(change) = self.paged.as_mut().and_then(Paged::changed) else {
+            return;
+        };
+        let how = match change {
+            Change::Grown => "grown",
+            Change::Other => "other",
+        };
+        let text = tr!("paged-changed", name = self.paged_name(), how = how);
+        self.fail(&text);
+    }
+
+    /// Find Next over a file shown a page at a time: the page shown from the selection on, then
+    /// on a walk each other page in the search's direction, then the page shown from its other
+    /// end. Whether a match is selected now; a walk selects one when it ends.
+    pub(crate) fn find_paged(&mut self, query: &str, opts: &FindOpts) -> Option<bool> {
+        let shown = self.paged.as_ref()?.page;
+        let (start, end) = self.edit.selection();
+        let from = if opts.down { end } else { start };
+        if let Some((s, e)) = multiedit::find(self.edit.lines(), query, from, opts) {
+            self.edit.place(s, false);
+            self.edit.place(e, true);
+            return Some(true);
+        }
+        let doing = tr!("paged-searching", name = self.paged_name(), query = query);
+        let task = Task::Find {
+            query: query.to_string(),
+            opts: opts.clone(),
+            shown,
+        };
+        self.walk(task, Then::Find(query.to_string(), opts.clone()), doing);
+        Some(false)
+    }
+
+    /// The end of a Find walk that found nothing elsewhere: the page shown from its other end.
+    fn find_around(&mut self, query: &str, opts: &FindOpts) -> bool {
+        let lines = self.edit.lines();
+        let around = match opts.down {
+            true => Pos::default(),
+            false => Pos {
+                line: lines.len() - 1,
+                col: lines.last().map_or(0, String::len),
+            },
+        };
+        if let Some((s, e)) = multiedit::find(lines, query, around, opts) {
+            self.edit.place(s, false);
+            self.edit.place(e, true);
+            return true;
+        }
+        let b = self.notfound_box(query);
+        self.ask(b, Ask::NotFound);
+        false
+    }
+
+    /// Go To over a file shown a page at a time: `line` (1-based) counts from the file's start.
+    /// Whether the line is shown now; one on a page not counted yet is shown when the walk
+    /// counting toward it ends, and closes Go To then.
+    pub(crate) fn go_to_paged(&mut self, line: u64) -> Option<bool> {
+        let p = self.paged.as_mut()?;
+        match p.locate(line - 1) {
+            Ok(Some(Some((k, at)))) => Some(self.turn_to(k, At::Line(at))),
+            Ok(Some(None)) => Some(false),
+            Ok(None) => {
+                let doing = tr!("paged-counting", name = self.paged_name());
+                self.walk(Task::GoTo(line - 1), Then::GoTo, doing);
+                Some(false)
+            }
+            Err(e) => {
+                self.paged_failed(&e);
+                Some(false)
+            }
+        }
+    }
+
+    /// The caret's 0-based line in the whole file.
+    pub(crate) fn file_line(&self) -> u64 {
+        let first = (self.paged.as_ref())
+            .and_then(|p| p.first_line(p.page))
+            .map_or(0, |(line, _)| line);
+        first + self.edit.caret().line as u64
+    }
+
+    /// The characters before the caret's line on the pages before the one shown: a line longer
+    /// than a page starts on an earlier one.
+    pub(crate) fn file_col_before(&self) -> u64 {
+        match self.edit.caret().line {
+            0 => (self.paged.as_ref())
+                .and_then(|p| p.first_line(p.page))
+                .map_or(0, |(_, col)| col),
+            _ => 0,
+        }
+    }
+
+    /// Save As of a file shown a page at a time: a walk copying its bytes as they are on disk,
+    /// up to its size when opened; nothing when `path` is that very file. A file that changed
+    /// since it opened raises the note first.
+    pub(crate) fn saveas_paged(&mut self, path: PathBuf) -> Option<Reply> {
+        let p = self.paged.as_ref()?;
+        if p.is(&path) {
+            return Some(self.copied(path));
+        }
+        self.note_change();
+        let doing = tr!(
+            "paged-copying",
+            name = self.paged_name(),
+            path = path.display().to_string()
+        );
+        self.walk(Task::Copy(path.clone()), Then::Copy(path), doing);
+        Some(Reply::redraw_all())
+    }
+
+    /// The copy at `path` landed: the view goes on from it, on the same page.
+    fn copied(&mut self, path: PathBuf) -> Reply {
+        self.recent.record(&path);
+        self.forget_rescued();
+        self.adopt_copy(&path);
+        self.close_saveas();
+        match self.pending.saved(true) {
+            Some(action) => self.run_pending(action),
+            None => Reply::redraw_all(),
+        }
+    }
+
+    pub(super) fn adopt_copy(&mut self, path: &Path) {
+        let Some(old) = self.paged.take() else {
+            return;
+        };
+        let (k, caret) = (old.page, self.edit.caret());
+        match Paged::open(path, Some(old.encoding()), old.page_bytes()) {
+            Ok(mut p) => {
+                p.take_counts(&old);
+                self.paged = Some(p);
+                self.path = Some(path.to_path_buf());
+                self.stamp = Stamp::of(path);
+                if self.turn_to(k, At::Top) {
+                    self.edit.place(caret, false);
+                }
+            }
+            Err(e) => {
+                log::warn!("reopen {}: {e}", path.display());
+                let text = tr!(
+                    "paged-follow-failed",
+                    name = self.paged_name(),
+                    path = path.display().to_string(),
+                    error = e.to_string()
+                );
+                self.paged = Some(old);
+                self.fail(&text);
+            }
+        }
+    }
+
+    /// Starts `task` on a walk whose end does `then`; its box, saying `doing`, comes up once it
+    /// runs past [`SHOW_AFTER`]. Whether it started.
+    fn walk(&mut self, task: Task, then: Then, doing: String) -> bool {
+        let Some(p) = self.paged.as_ref() else {
+            return false;
+        };
+        let waker = self.waker.clone();
+        let wake = move || {
+            if let Some(w) = &waker {
+                w.wake();
+            }
+        };
+        match Walk::start(p, task, wake) {
+            Ok(walk) => {
+                self.walking = Some(Walking {
+                    walk,
+                    then,
+                    doing,
+                    cancelled_at: None,
+                });
+                true
+            }
+            Err(e) => {
+                self.paged_failed(&e);
+                false
+            }
+        }
+    }
+
+    /// Whether a walk is under way.
+    #[cfg(test)]
+    pub(crate) fn walking(&self) -> bool {
+        self.walking.is_some()
+    }
+
+    /// Whether a walk under way holds `ev` back from the windows but the boxes': all input, but
+    /// the close box once the walk was cancelled, so a read stuck on a hung disk cannot keep
+    /// the window open.
+    pub(crate) fn walk_holds(&self, ev: &repriseapp::Event) -> bool {
+        self.walking.as_ref().is_some_and(|w| {
+            w.cancelled_at.is_none() || !matches!(ev, repriseapp::Event::CloseRequest)
+        })
+    }
+
+    /// On a wake: ends a walk that ended, else brings its box up on time and shows how far it
+    /// got, or says a cancelled one is stuck.
+    pub(crate) fn walk_woke(&mut self) -> bool {
+        self.walk_woke_at(Instant::now())
+    }
+
+    pub(crate) fn walk_woke_at(&mut self, now: Instant) -> bool {
+        let name = self.paged_name();
+        let Some(w) = self.walking.as_mut() else {
+            return false;
+        };
+        if let Some((counted, outcome)) = w.walk.poll() {
+            self.walk_ended(counted, outcome);
+            return true;
+        }
+        if let Some(at) = w.cancelled_at {
+            if w.walk.abandoned() || now.saturating_duration_since(at) < STUCK_AFTER {
+                return false;
+            }
+            w.walk.abandon();
+            let b = ok_box(tr!("paged-stuck", name = name), self.warn_icon.clone())
+                .sounding(repriseapp::sound::Event::Warning);
+            self.ask(b, Ask::Walk);
+            return true;
+        }
+        let text = tr!(
+            "paged-walk",
+            doing = w.doing.clone(),
+            percent = w.walk.percent().to_string()
+        );
+        let due = now.saturating_duration_since(w.walk.started()) >= SHOW_AFTER;
+        let up = (self.asks.iter_mut()).find(|(_, ask)| matches!(ask, Ask::Walk));
+        match up {
+            Some((b, _)) => b.fields.text = text,
+            None if due => {
+                let mut b = ok_box(text, self.info_icon.clone());
+                b.fields.buttons = vec![reprisekit::kit_tr!("cancel")];
+                self.ask(b, Ask::Walk);
+            }
+            None => return false,
+        }
+        true
+    }
+
+    /// The walk's box closed: Cancel, Escape or its close box.
+    pub(crate) fn walk_cancelled(&mut self) {
+        if let Some(w) = &mut self.walking {
+            w.walk.cancel();
+            w.cancelled_at.get_or_insert_with(Instant::now);
+        }
+    }
+
+    fn walk_ended(&mut self, counted: Option<Paged>, outcome: Outcome) {
+        let Some(w) = self.walking.take() else {
+            return;
+        };
+        self.asks.withdraw(|ask| matches!(ask, Ask::Walk));
+        let shown = match (self.paged.as_mut(), counted) {
+            (Some(p), Some(counted)) => p.absorb(counted),
+            (None, Some(_)) => false,
+            (_, None) => true,
+        };
+        if !shown {
+            log::warn!("a walk ended over a document it was not started on");
+            return;
+        }
+        match (w.then, outcome) {
+            (_, Outcome::Cancelled) => {}
+            (Then::Turn(k, at, select), Outcome::Counted) => {
+                self.turn_selecting(k, at, select);
+            }
+            (Then::GoTo, Outcome::Located(Some((k, line)))) => {
+                if self.turn_to(k, At::Line(line)) {
+                    self.goto = None;
+                }
+            }
+            (Then::Find(query, opts), Outcome::Found(found)) => match found {
+                Found::Hit(k, hit) => {
+                    self.turn_selecting(k, At::Line(hit.0.line), Some(hit));
+                }
+                Found::Across(k, s) => {
+                    self.turn_selecting(
+                        k,
+                        At::Line(s.line),
+                        Some((
+                            s,
+                            Pos {
+                                col: usize::MAX,
+                                ..s
+                            },
+                        )),
+                    );
+                }
+                Found::Miss => {
+                    self.find_around(&query, &opts);
+                }
+            },
+            (Then::Copy(path), Outcome::Copied) => {
+                self.copied(path);
+            }
+            (Then::Copy(path), Outcome::Failed(e)) => {
+                log::warn!("copy to {}: {e}", path.display());
+                let text = match e.kind() {
+                    io::ErrorKind::UnexpectedEof => tr!(
+                        "paged-copy-shrank",
+                        name = self.paged_name(),
+                        path = path.display().to_string()
+                    ),
+                    _ => tr!("save-failed", path = path.display().to_string()),
+                };
+                self.fail(&text);
+            }
+            (_, Outcome::Failed(e)) => self.paged_failed(&e),
+            (_, Outcome::Located(None)) => {}
+            (_, _) => log::warn!("a walk ended with what another asks for"),
+        }
+        self.note_change();
+    }
+
+    /// Runs `walk` as the walk under way, one that counts toward nothing.
+    #[cfg(test)]
+    pub(crate) fn walk_on(&mut self, walk: Walk) {
+        self.walking = Some(Walking {
+            walk,
+            then: Then::GoTo,
+            doing: String::new(),
+            cancelled_at: None,
+        });
+    }
+
+    /// Waits for the walk under way and takes its end.
+    #[cfg(test)]
+    pub(crate) fn finish_walk(&mut self) {
+        if let Some(w) = self.walking.as_mut() {
+            let (counted, outcome) = w.walk.wait();
+            self.walk_ended(counted, outcome);
+        }
+    }
+}
+
+use reprisekit::controls::copyprogress::SHOW_AFTER;

@@ -2193,6 +2193,28 @@ fn is_read_only_is_true_for_a_file_without_write_permission() {
 }
 
 #[test]
+fn write_document_fills_a_file_with_no_name_so_a_kill_leaves_none() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let doc = tmp.path().join("doc.txt");
+    std::fs::write(&doc, "old").expect("write");
+    let names = || {
+        let mut n: Vec<_> = (std::fs::read_dir(tmp.path()).expect("list"))
+            .map(|e| e.expect("entry").file_name())
+            .collect();
+        n.sort();
+        n
+    };
+    write_document_with(&doc, |mut f| {
+        use std::io::Write;
+        assert_eq!(names(), ["doc.txt"], "no temp file while it fills");
+        f.write_all(b"new")
+    })
+    .expect("save");
+    assert_eq!(std::fs::read_to_string(&doc).expect("read"), "new");
+    assert_eq!(names(), ["doc.txt"]);
+}
+
+#[test]
 fn write_document_writes_in_place_in_a_folder_it_cannot_write() {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
     let tmp = tempfile::tempdir().expect("tempdir");

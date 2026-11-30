@@ -165,7 +165,7 @@ pub(crate) fn encoding_name(e: Encoding) -> &'static str {
     }
 }
 
-fn bom_of(e: Encoding) -> &'static [u8] {
+pub(crate) fn bom_of(e: Encoding) -> &'static [u8] {
     match e {
         Encoding::Utf8 => BOM_UTF8,
         Encoding::Utf16Le => BOM_UTF16LE,
@@ -218,6 +218,28 @@ pub(crate) fn decode(
         line_end: LineEnd::of(&text),
     };
     Ok((text, format))
+}
+
+/// `bytes` in `encoding` with each bad sequence replaced by U+FFFD: the text of a page of a file
+/// too large to open, which is never written back.
+pub(crate) fn decode_lossy(bytes: &[u8], encoding: Encoding) -> String {
+    match encoding {
+        Encoding::Utf8 => String::from_utf8_lossy(bytes).into_owned(),
+        Encoding::Utf16Le | Encoding::Utf16Be => {
+            let unit = match encoding {
+                Encoding::Utf16Le => u16::from_le_bytes,
+                _ => u16::from_be_bytes,
+            };
+            let (units, odd) = bytes.as_chunks::<2>();
+            let units: Vec<u16> = units.iter().map(|&c| unit(c)).collect();
+            let text = String::from_utf16_lossy(&units);
+            match odd.is_empty() {
+                true => text,
+                false => text + "\u{fffd}",
+            }
+        }
+        Encoding::Cp1252 => bytes.iter().map(|&b| cp1252::char(b)).collect(),
+    }
 }
 
 /// `lines` joined by `format`'s line end, in its encoding, after its BOM; `None` when the
@@ -285,7 +307,8 @@ pub(crate) fn unheld(format: Format) -> std::io::Error {
     )
 }
 
-/// Largest file Notepad opens: the whole text lives in one edit buffer.
+/// Largest file Notepad opens to edit, as the whole text lives in one edit buffer; a larger one
+/// opens read-only a page at a time ([`crate::paged`]).
 pub(crate) const MAX_OPEN_BYTES: u64 = 32 << 20;
 
 /// Largest recovery file Notepad reads back: editing can grow a document past [`MAX_OPEN_BYTES`].
