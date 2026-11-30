@@ -39,9 +39,19 @@ fn entry(program: &str) -> Option<fn(Vec<OsString>)> {
     })
 }
 
+/// What `program` prints when its whole command line is `--version` or `-V`.
+fn version(program: &str, rest: &[OsString]) -> Option<String> {
+    matches!(rest, [f] if f == "--version" || f == "-V")
+        .then(|| format!("{program} {}", env!("CARGO_PKG_VERSION")))
+}
+
 fn main() {
     repriseapp::about::set_build(option_env!("REPRISE_BUILD"));
     let args: Vec<OsString> = std::env::args_os().collect();
+    if let Some(line) = multicall::split(&args).and_then(|(p, rest)| version(p, rest)) {
+        println!("{line}");
+        return;
+    }
     let Some((main, rest)) =
         multicall::split(&args).and_then(|(p, rest)| Some((entry(p)?, rest.to_vec())))
     else {
@@ -67,5 +77,22 @@ mod tests {
             assert!(entry(p).is_some(), "{p} has an entry");
         }
         assert!(entry(multicall::BINARY).is_none());
+    }
+
+    #[test]
+    fn a_lone_version_flag_prints_the_program_and_version() {
+        let args = |a: &[&str]| a.iter().map(OsString::from).collect::<Vec<_>>();
+        let line = concat!("reprise-notepad ", env!("CARGO_PKG_VERSION"));
+        for flag in ["--version", "-V"] {
+            assert_eq!(
+                version("reprise-notepad", &args(&[flag])).as_deref(),
+                Some(line)
+            );
+        }
+        assert_eq!(
+            version("reprise-notepad", &args(&["--version", "a.txt"])),
+            None
+        );
+        assert_eq!(version("reprise-notepad", &args(&["a.txt"])), None);
     }
 }
