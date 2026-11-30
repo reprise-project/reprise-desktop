@@ -325,8 +325,8 @@ menu menuitem check:disabled, .menu menuitem check:disabled, .context-menu menui
 menu menuitem radio, .menu menuitem radio, .context-menu menuitem radio,
 menu menuitem radio:hover, .menu menuitem radio:hover, .context-menu menuitem radio:hover,
 menu menuitem radio:disabled, .menu menuitem radio:disabled, .context-menu menuitem radio:disabled {
-  min-width: %check_px%;
-  min-height: %check_px%;
+  min-width: %mark_px%;
+  min-height: %mark_px%;
   border: none;
   background: none;
   box-shadow: none;

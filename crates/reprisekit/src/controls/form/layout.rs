@@ -462,7 +462,7 @@ pub(super) fn glyph_dy(it: &Item, placed: Rect) -> i32 {
 
 /// Half of what a glyph `side` px at `cm`'s text grew by past its 100% size.
 fn grown_dy(side: i32, cm: &ControlMetrics) -> i32 {
-    (side - side / cm.text.small()) / 2
+    cm.glyph_growth(side) / 2
 }
 
 pub(super) fn check_box(r: Rect, cm: &ControlMetrics, dy: i32) -> Rect {

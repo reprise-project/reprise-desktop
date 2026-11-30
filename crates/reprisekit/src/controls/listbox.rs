@@ -128,9 +128,9 @@ pub struct Layout {
     /// bar out with as `draw` does.
     pub thumb_min: i32,
     pub check: i32,
-    /// The multiple of its 100% size the check column takes
-    /// ([`TextUnits::small`](crate::theme::TextUnits::small)).
-    pub check_k: i32,
+    /// How the check column grows with the text: the box and its offsets by
+    /// [`TextUnits::len`](crate::theme::TextUnits::len).
+    pub text: crate::theme::TextUnits,
     pub row_h: i32,
     /// The rows' icon edge: [`icon_px`].
     pub icon: i32,
@@ -159,7 +159,7 @@ pub fn layout(lb: &ListBox, frame: Rect, cm: &ControlMetrics) -> Layout {
         scrollbar,
         thumb_min: cm.thumb_min,
         check: cm.check,
-        check_k: cm.text.small(),
+        text: cm.text,
         row_h: cm.list_row,
         icon: icon_px(cm),
     }
@@ -187,7 +187,7 @@ pub fn check_box(lb: &ListBox, lay: &Layout, i: usize) -> Option<Rect> {
     }
     let y = lay.inner.y + (i - lb.top) as i32 * lay.row_h + check_dy(lay);
     Some(Rect::new(
-        lay.inner.x + lay.check_k * CHECK_X,
+        lay.inner.x + lay.text.len(CHECK_X),
         y,
         lay.check,
         lay.check,
@@ -196,7 +196,7 @@ pub fn check_box(lb: &ListBox, lay: &Layout, i: usize) -> Option<Rect> {
 
 /// A check box's top from its row's: centred as at 100% however much the row and the box grew.
 fn check_dy(lay: &Layout) -> i32 {
-    CHECK_Y + (lay.row_h - ROW_H) / 2 - (lay.check - lay.check / lay.check_k) / 2
+    CHECK_Y + (lay.row_h - ROW_H) / 2 - (lay.check - lay.text.within(lay.check)) / 2
 }
 
 pub fn scroll_parts(lb: &ListBox, lay: &Layout) -> Option<ScrollParts> {
@@ -243,7 +243,7 @@ fn icon_x(lb: &ListBox, lay: &Layout) -> i32 {
     if lb.checks.is_empty() {
         ICON_X
     } else {
-        lay.check_k * CHECK_TEXT_X
+        lay.text.len(CHECK_TEXT_X)
     }
 }
 
@@ -254,8 +254,8 @@ pub fn text_x(lb: &ListBox, lay: &Layout, icons: &[Option<Canvas>]) -> i32 {
     match (lb.checks.is_empty(), icons.is_empty()) {
         (true, true) => ICON_X,
         (true, false) => TEXT_X + grown,
-        (false, true) => lay.check_k * CHECK_TEXT_X,
-        (false, false) => lay.check_k * CHECK_TEXT_X + TEXT_X - ICON_X + grown,
+        (false, true) => lay.text.len(CHECK_TEXT_X),
+        (false, false) => lay.text.len(CHECK_TEXT_X) + TEXT_X - ICON_X + grown,
     }
 }
 
@@ -327,7 +327,7 @@ pub fn draw(
         });
         if let Some(&checked) = lb.checks.get(i) {
             let b = Rect::new(
-                inner.x + lay.check_k * CHECK_X * s,
+                inner.x + lay.text.len(CHECK_X) * s,
                 y + check_dy(lay) * s,
                 lay.check * s,
                 lay.check * s,

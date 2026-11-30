@@ -2,16 +2,16 @@
 //! placeholders filled in for a colour scheme, and the pictures they read (GTK3 reads no `data:` URLs, so
 //! they are files in `gtk-3.0/`). An edge is a stack of 1 px inset box shadows; each ring's bottom-right
 //! colour lies over its top-left one. GTK grows only its text with the text size, so the check boxes
-//! and radio buttons are drawn, and their nodes sized, `k` times their 100% size
-//! ([`crate::theme::TextUnits::small`]).
+//! and radio buttons are drawn, and their nodes sized, with the text ([`TextUnits::len`]); the menu
+//! marks grow by its whole multiple ([`TextUnits::small`]), as Reprise's own menus do.
 
 use crate::classic::widgets::{
-    Arrow, CheckState, draw_arrow_h, draw_arrow_v, draw_bullet, draw_check, draw_checkbox_disabled,
-    draw_checkbox_held, draw_list_check, draw_radio, draw_radio_disabled,
+    Arrow, CheckState, RADIO, draw_arrow_h, draw_arrow_v, draw_bullet, draw_check,
+    draw_checkbox_disabled, draw_checkbox_held, draw_list_check, draw_radio, draw_radio_disabled,
 };
 use crate::paint::{Backdrop, Look, Paint};
 use crate::raster::{Canvas, EdgeStyle, Rect};
-use crate::theme::{Color, ColorScheme};
+use crate::theme::{Color, ColorScheme, TextUnits};
 
 const RULES: &str = include_str!("gtk3.css");
 const GTK4_RULES: &str = include_str!("gtk4.css");
@@ -19,12 +19,12 @@ const GTK4_RULES: &str = include_str!("gtk4.css");
 /// GTK4 reads the pictures from the GTK3 half of the theme, beside its own `gtk-4.0/`.
 const GTK4_ASSETS: &str = "../gtk-3.0/assets";
 
-pub fn bevels(cs: &ColorScheme, k: i32) -> String {
-    filled(RULES, &fills(cs, ASSETS, k))
+pub fn bevels(cs: &ColorScheme, u: TextUnits) -> String {
+    filled(RULES, &fills(cs, ASSETS, u))
 }
 
-pub fn gtk4_bevels(cs: &ColorScheme, k: i32) -> String {
-    filled(GTK4_RULES, &fills(cs, GTK4_ASSETS, k))
+pub fn gtk4_bevels(cs: &ColorScheme, u: TextUnits) -> String {
+    filled(GTK4_RULES, &fills(cs, GTK4_ASSETS, u))
 }
 
 fn filled(rules: &str, fills: &[(&str, String)]) -> String {
@@ -47,14 +47,14 @@ fn filled(rules: &str, fills: &[(&str, String)]) -> String {
 }
 
 const CHECK: i32 = 13;
-const RADIO: i32 = 12;
 /// The radio menu item's dot inset in its check-sized node, so it sits where the check does.
 const BULLET_AT: i32 = 4;
 
-fn fills(cs: &ColorScheme, dir: &str, k: i32) -> Vec<(&'static str, String)> {
+fn fills(cs: &ColorScheme, dir: &str, u: TextUnits) -> Vec<(&'static str, String)> {
     let mut v = vec![
-        ("check_px", format!("{}px", k * CHECK)),
-        ("radio_px", format!("{}px", k * RADIO)),
+        ("check_px", format!("{}px", u.len(CHECK))),
+        ("radio_px", format!("{}px", u.len(RADIO))),
+        ("mark_px", format!("{}px", u.small() * CHECK)),
         ("raised", stack(&edge_rings(cs, EdgeStyle::ButtonRaised))),
         (
             "window_raised",
@@ -119,12 +119,12 @@ const ART: [&str; 28] = [
     "dither",
 ];
 
-pub fn assets(cs: &ColorScheme, k: i32) -> Vec<(String, Vec<u8>)> {
+pub fn assets(cs: &ColorScheme, u: TextUnits) -> Vec<(String, Vec<u8>)> {
     [(1, ""), (2, "@2")]
         .into_iter()
         .flat_map(|(s, tag)| {
             ART.iter()
-                .zip(art(cs, s, k))
+                .zip(art(cs, s, u))
                 .map(move |(name, c)| (format!("{name}{tag}.png"), rgba_png(&c)))
         })
         .collect()
@@ -172,8 +172,9 @@ fn hex(c: Color) -> String {
     format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b)
 }
 
-/// [`ART`] at scale `s`, the check boxes and radio buttons `k` times their 100% size.
-fn art(cs: &ColorScheme, s: i32, k: i32) -> Vec<Canvas> {
+/// [`ART`] at scale `s` for text grown by `u`.
+fn art(cs: &ColorScheme, s: i32, u: TextUnits) -> Vec<Canvas> {
+    let k = u.small();
     let p = Paint {
         cs,
         look: &Look::Classic,
@@ -190,7 +191,7 @@ fn art(cs: &ColorScheme, s: i32, k: i32) -> Vec<Canvas> {
         f(&mut c, r);
         c
     };
-    let (check_px, radio_px) = (k * CHECK, k * RADIO);
+    let (check_px, radio_px, mark_px) = (u.len(CHECK), u.len(RADIO), k * CHECK);
     let check = |state, held| {
         draw(check_px, check_px, &|c, r| {
             draw_checkbox_held(c, &p, r, state, held)
@@ -225,8 +226,8 @@ fn art(cs: &ColorScheme, s: i32, k: i32) -> Vec<Canvas> {
         })
     };
     let list_check = |on| draw(check_px, check_px, &|c, r| draw_list_check(c, &p, r, on));
-    let menu_check = |ink| draw(check_px, check_px, &|c, r| draw_check(c, r, s * k, ink));
-    let greyed_menu_check = draw(check_px, check_px, &|c, r| {
+    let menu_check = |ink| draw(mark_px, mark_px, &|c, r| draw_check(c, r, s * k, ink));
+    let greyed_menu_check = draw(mark_px, mark_px, &|c, r| {
         let down_right = Rect::new(r.x + s, r.y + s, r.width, r.height);
         draw_check(c, down_right, s * k, cs.button_hilight);
         draw_check(c, r, s * k, cs.button_shadow);
@@ -235,8 +236,8 @@ fn art(cs: &ColorScheme, s: i32, k: i32) -> Vec<Canvas> {
         let at = BULLET_AT * s * k;
         draw_bullet(c, r.x + at, r.y + at, s * k, ink);
     };
-    let menu_radio = |ink| draw(check_px, check_px, &|c, r| bullet(c, r, ink));
-    let greyed_menu_radio = draw(check_px, check_px, &|c, r| {
+    let menu_radio = |ink| draw(mark_px, mark_px, &|c, r| bullet(c, r, ink));
+    let greyed_menu_radio = draw(mark_px, mark_px, &|c, r| {
         let down_right = Rect::new(r.x + s, r.y + s, r.width, r.height);
         bullet(c, down_right, cs.button_hilight);
         bullet(c, r, cs.button_shadow);
@@ -303,7 +304,7 @@ mod tests {
     use super::*;
 
     fn sheet(cs: &ColorScheme) -> String {
-        let css = bevels(cs, 1);
+        let css = bevels(cs, TextUnits::ONE);
         assert!(!css.contains('%'), "a placeholder is left");
         css
     }
@@ -382,7 +383,10 @@ mod tests {
                 assert!(defined.contains(&name), "@{name} is not defined");
             }
         }
-        assert!(css.ends_with(&bevels(&cs, 1)), "the edges come last");
+        assert!(
+            css.ends_with(&bevels(&cs, TextUnits::ONE)),
+            "the edges come last"
+        );
         let gtk4 = crate::toolkit::gtk4_theme_css(&cs, crate::interface::Interface::Classic, 100);
         for word in GTK4_RULES.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '@')) {
             if let Some(name) = word.strip_prefix('@') {
@@ -390,7 +394,7 @@ mod tests {
             }
         }
         assert!(
-            gtk4.ends_with(&gtk4_bevels(&cs, 1)),
+            gtk4.ends_with(&gtk4_bevels(&cs, TextUnits::ONE)),
             "GTK4: the edges come last"
         );
     }
@@ -398,7 +402,7 @@ mod tests {
     #[test]
     fn gtk4_draws_the_same_edges_as_gtk3() {
         let cs = ColorScheme::default();
-        let (gtk3, gtk4) = (sheet(&cs), gtk4_bevels(&cs, 1));
+        let (gtk3, gtk4) = (sheet(&cs), gtk4_bevels(&cs, TextUnits::ONE));
         assert!(!gtk4.contains('%'), "a placeholder is left");
         let shadow = |css: &str, sel: &str| {
             let r = rule(css, sel);
@@ -455,7 +459,7 @@ mod tests {
         let cs = ColorScheme::default();
         let flat = |r: &str| r.split_whitespace().collect::<Vec<_>>().join(" ");
         let (hi, sh, dk) = ("@reprise_hilight", "@reprise_shadow", "@reprise_dk_shadow");
-        for css in [sheet(&cs), gtk4_bevels(&cs, 1)] {
+        for css in [sheet(&cs), gtk4_bevels(&cs, TextUnits::ONE)] {
             for (sel, edge) in [
                 (
                     "notebook > header.bottom > tabs > tab:checked",
@@ -510,7 +514,7 @@ mod tests {
         for want in ["border: none;", "border-radius: 0;", raised] {
             assert!(gtk3.contains(want), "GTK3: {want}");
         }
-        let gtk4 = gtk4_bevels(&cs, 1);
+        let gtk4 = gtk4_bevels(&cs, TextUnits::ONE);
         let node = rule(&gtk4, "popover.background, popover.background:backdrop {");
         for want in [
             "border: none;",
@@ -532,8 +536,11 @@ mod tests {
     #[test]
     fn gtk4_reads_the_pictures_beside_gtk3s() {
         let cs = ColorScheme::default();
-        let gtk4 = gtk4_bevels(&cs, 1);
-        let names: Vec<String> = assets(&cs, 1).into_iter().map(|(n, _)| n).collect();
+        let gtk4 = gtk4_bevels(&cs, TextUnits::ONE);
+        let names: Vec<String> = assets(&cs, TextUnits::ONE)
+            .into_iter()
+            .map(|(n, _)| n)
+            .collect();
         let mut used = 0;
         for url in gtk4.split("url(\"").skip(1) {
             let path = &url[..url.find('"').unwrap()];
@@ -563,7 +570,7 @@ mod tests {
     #[test]
     fn the_art_is_classics_own_drawing() {
         let cs = ColorScheme::default();
-        let files = assets(&cs, 1);
+        let files = assets(&cs, TextUnits::ONE);
         let css = sheet(&cs);
         assert_eq!(files.len(), 2 * ART.len());
         for (name, _) in &files {
@@ -628,7 +635,7 @@ mod tests {
         let greyed = "menu menuitem check:checked:disabled, .menu menuitem check:checked:disabled,";
         assert!(rule(&css, greyed).contains("menu_check_greyed.png"));
         assert!(rule(&css, "menu menuitem:hover check:checked,").contains("menu_check_lit.png"));
-        let files = assets(&cs, 1);
+        let files = assets(&cs, TextUnits::ONE);
         let px = |name: &str, x: u32, y: u32| {
             let bytes = &files.iter().find(|(n, _)| n == name).unwrap().1;
             let mut r = png::Decoder::new(std::io::Cursor::new(bytes))
@@ -670,7 +677,7 @@ mod tests {
         let unchecked = rule(&css, "menu menuitem check, .menu menuitem check,");
         assert!(unchecked.contains("menu menuitem radio:disabled,"));
         assert!(unchecked.contains("-gtk-icon-source: none;"));
-        let files = assets(&cs, 1);
+        let files = assets(&cs, TextUnits::ONE);
         let px = |name: &str, x: u32, y: u32| {
             let bytes = &files.iter().find(|(n, _)| n == name).unwrap().1;
             let mut r = png::Decoder::new(std::io::Cursor::new(bytes))
@@ -729,7 +736,8 @@ mod tests {
     #[test]
     fn at_200_percent_the_check_boxes_and_radios_double() {
         let cs = ColorScheme::default();
-        let (one, two) = (assets(&cs, 1), assets(&cs, 2));
+        let double = TextUnits::new(200, 100);
+        let (one, two) = (assets(&cs, TextUnits::ONE), assets(&cs, double));
         let decode = |files: &[(String, Vec<u8>)], name: &str| {
             let bytes = &files.iter().find(|(n, _)| n == name).unwrap().1;
             let mut r = png::Decoder::new(std::io::Cursor::new(bytes))
@@ -774,7 +782,7 @@ mod tests {
                 }
             }
         }
-        let (gtk3, gtk4) = (bevels(&cs, 2), gtk4_bevels(&cs, 2));
+        let (gtk3, gtk4) = (bevels(&cs, double), gtk4_bevels(&cs, double));
         let nodes = [
             (
                 &gtk3,
@@ -801,5 +809,56 @@ mod tests {
                 "{selector}: {px} px"
             );
         }
+    }
+
+    #[test]
+    fn at_150_percent_the_check_boxes_and_radios_grow_with_the_text_and_menu_marks_stay() {
+        let cs = ColorScheme::default();
+        let u = TextUnits::new(150, 100);
+        let (gtk3, gtk4) = (bevels(&cs, u), gtk4_bevels(&cs, u));
+        let nodes = [
+            (
+                &gtk3,
+                "checkbutton check, checkbutton check:hover, checkbutton check:backdrop,",
+                20,
+            ),
+            (
+                &gtk3,
+                "radiobutton radio, radiobutton radio:hover, radiobutton radio:backdrop, radiobutton radio:active {",
+                18,
+            ),
+            (&gtk3, "menu menuitem check, .menu menuitem check,", 13),
+            (&gtk4, "check, radio, check:hover", 20),
+            (
+                &gtk4,
+                "radio, radio:hover, radio:active, radio:checked,",
+                18,
+            ),
+        ];
+        for (css, selector, px) in nodes {
+            assert!(!css.contains('%'), "a placeholder is left");
+            assert!(
+                rule(css, selector).contains(&format!("min-width: {px}px;\n  min-height: {px}px;")),
+                "{selector}: {px} px"
+            );
+        }
+        let mut got = Vec::new();
+        for s in [1, 2] {
+            for (name, c) in ART.iter().zip(art(&cs, s, u)) {
+                let side = match *name {
+                    n if n.starts_with("menu_") => 13,
+                    n if n.starts_with("radio_") => 18,
+                    n if n.contains("check_") => 20,
+                    _ => continue,
+                };
+                assert_eq!(
+                    c.device_size(),
+                    (side * s as u32, side * s as u32),
+                    "{name} at scale {s}"
+                );
+                got.push((format!("{name} s{s}"), crate::pins::hash(&c)));
+            }
+        }
+        crate::pins::check("classic/gtk_choices_150", &got);
     }
 }

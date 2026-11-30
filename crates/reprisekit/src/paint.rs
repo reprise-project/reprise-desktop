@@ -167,6 +167,21 @@ impl<'a> Paint<'a> {
         self.look_grown(c, self.small_k())
     }
 
+    /// [`Paint::small_look`] for a check box or radio button filling `b`, which grows with the text
+    /// ([`TextUnits::len`](crate::theme::TextUnits::len)): a styled look's boxes painted afresh at
+    /// `b`'s side when that isn't their own.
+    pub fn choice_look(&self, c: &Canvas, b: Rect) -> Look {
+        let look = self.small_look(c);
+        if self.text.is_one() {
+            return look;
+        }
+        let side = b.width.min(b.height) / (self.s * self.small_k()).max(1);
+        match look.style().and_then(|st| st.at_choice_side(side)) {
+            Some(st) => Look::Styled(st),
+            None => look,
+        }
+    }
+
     /// [`Paint::small_look`] for a control laid out `k` times its 100% size.
     pub fn look_grown(&self, c: &Canvas, k: i32) -> Look {
         match k {

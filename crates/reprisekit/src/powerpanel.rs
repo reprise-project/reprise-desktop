@@ -471,11 +471,11 @@ impl Layout {
     }
 
     /// The check box row `row`'s box, centred down it, and its label's line right of the box,
-    /// the box and the gap grown by [`TextUnits::small`] of `u`.
+    /// the box and the gap grown with the text `u`.
     pub fn check_parts(row: Rect, u: TextUnits) -> (Rect, Rect) {
-        let side = u.small() * CHECK;
+        let side = u.len(CHECK);
         let b = Rect::new(row.x, row.y + (row.height - side) / 2, side, side);
-        let x = b.right() + u.small() * CHECK_GAP;
+        let x = b.right() + u.len(CHECK_GAP);
         (b, Rect::new(x, row.y, row.right() - x, row.height))
     }
 }

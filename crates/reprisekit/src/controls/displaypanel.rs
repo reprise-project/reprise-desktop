@@ -368,7 +368,7 @@ pub fn layout(cm: &ControlMetrics, panel: &DisplayPanel, text: &TextRenderer, px
     y += ABOVE;
     let separator = Rect::new(left, y, right - left, SEPARATOR_H);
     y += SEPARATOR_H + ABOVE;
-    let side = u.small() * BOX;
+    let side = u.len(BOX);
     let night_box = Rect::new(left, y + (line - side) / 2, side, side);
     let nx = night_box.right() + u.len(BOX_GAP);
     let night_label = Rect::new(nx, y, text.measure(&night_light(), false, px), line);

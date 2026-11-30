@@ -6,7 +6,8 @@
 //! Hot rings the well with an orange band round a pale core; Pressed darkens the
 //! well. Greyed is a thinner grey rim round a clear well. The checked dot is 5 px
 //! across, lit at its upper left and shaded toward its lower right; greyed, it is
-//! flat. Colours come from the scheme's radio faces.
+//! flat. Colours come from the scheme's radio faces. A button grown with the
+//! text ([`sided`]) keeps its rim and Hot band widths; the dot grows with it.
 
 use super::checkbox::{Well, solid};
 use crate::blue::Tone;
@@ -27,9 +28,6 @@ const GREYED_WELL_R: f64 = 5.5;
 /// The pale core inside the Hot band.
 const HOT_CORE_R: f64 = 3.5;
 
-/// The well's first and last design pixel along its diagonal.
-const WELL: (i32, i32) = (2, SIZE - 3);
-
 /// The dot's radius, and how far up and left of the middle its light sits.
 const DOT_R: f64 = 2.6;
 const DOT_LIGHT_AT: f64 = 1.0;
@@ -46,14 +44,19 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
 }
 
 fn radio(v: Tone, d: i32) -> PartImage {
+    sided(v, SIZE, d)
+}
+
+/// [`radio`] `side` design px across.
+pub(super) fn sided(v: Tone, side: i32, d: i32) -> PartImage {
     let faces = &v.scheme().radio;
     let frames: Vec<Frame> = CHECKS
         .iter()
-        .flat_map(|&check| CHECK_STATES.map(|state| Frame::new(faces, check, state)))
+        .flat_map(|&check| CHECK_STATES.map(|state| Frame::new(faces, check, state, side)))
         .collect();
-    let a = draw(SIZE, SIZE * frames.len() as i32, d, |x, y| {
-        let i = y as i32 / (SIZE * d);
-        frames[i as usize].paint(x, y - f64::from(i * SIZE * d), d)
+    let a = draw(side, side * frames.len() as i32, d, |x, y| {
+        let i = y as i32 / (side * d);
+        frames[i as usize].paint(x, y - f64::from(i * side * d), d)
     });
     let mut img = PartImage::new_check(a, &CHECKS, Layout::Vertical).at_scale(d);
     img.true_size = true;
@@ -61,6 +64,7 @@ fn radio(v: Tone, d: i32) -> PartImage {
 }
 
 struct Frame {
+    side: i32,
     rim: Px,
     well: Option<Well>,
     well_r: f64,
@@ -69,12 +73,13 @@ struct Frame {
 }
 
 impl Frame {
-    fn new(f: &RadioFaces, check: Check, state: State) -> Frame {
+    fn new(f: &RadioFaces, check: Check, state: State, side: i32) -> Frame {
         let face = face(f, check, state);
         let greyed = state == State::Disabled;
         Frame {
+            side,
             rim: solid(face.rim),
-            well: Well::of(face.down, WELL.0, WELL.1),
+            well: Well::of(face.down, 2),
             well_r: if greyed { GREYED_WELL_R } else { WELL_R },
             hot: state == State::Hot,
             dot: match check {
@@ -86,15 +91,21 @@ impl Frame {
 
     fn paint(&self, x: f64, y: f64, d: i32) -> Px {
         let k = f64::from(d);
-        let disc = |r: f64| ellipse(x, y, R * k, R * k, r * k, r * k);
-        let (outer, inner) = (disc(R), disc(self.well_r));
+        // Rings keep their width as the disc grows past 13 px; the dot grows with it.
+        let (grow, g) = (
+            f64::from(self.side - SIZE) / 2.0,
+            f64::from(self.side) / f64::from(SIZE),
+        );
+        let r = R + grow;
+        let disc = |rad: f64| ellipse(x, y, r * k, r * k, rad * k, rad * k);
+        let (outer, inner) = (disc(r), disc(self.well_r + grow));
         let (cx, cy) = (centre(x as i32, d), centre(y as i32, d));
         let base = match self.well {
             None => shares(&[(self.rim, outer - inner)]),
             Some(well) => {
-                let shade = well.diagonal(cx, cy, WELL.0, WELL.1);
+                let shade = well.diagonal(cx, cy, self.side);
                 if self.hot {
-                    let core = disc(HOT_CORE_R);
+                    let core = disc(HOT_CORE_R + grow);
                     shares(&[
                         (self.rim, outer - inner),
                         (shade, inner - core),
@@ -108,17 +119,22 @@ impl Frame {
         let Some((ink, shaded)) = self.dot else {
             return base;
         };
-        let ink = if shaded { dot_shade(ink, cx, cy) } else { ink };
-        over(scale(ink, disc(DOT_R)), base)
+        let ink = if shaded {
+            dot_shade(ink, cx, cy, self.side, g)
+        } else {
+            ink
+        };
+        over(scale(ink, disc(DOT_R * g)), base)
     }
 }
 
-/// The dot's colour at (`cx`, `cy`) in design px: `ink` lit toward white up
-/// and left of the middle, shaded toward black at its far edge.
-fn dot_shade(ink: Px, cx: f64, cy: f64) -> Px {
-    let mid = f64::from(SIZE - 1) / 2.0;
-    let light = mid - DOT_LIGHT_AT;
-    let t = (cx - light).hypot(cy - light) / (DOT_R + DOT_LIGHT_AT * std::f64::consts::SQRT_2);
+/// The dot's colour at (`cx`, `cy`) in design px on a disc `side` px across, its dot grown `g`
+/// times: `ink` lit toward white up and left of the middle, shaded toward black at its far edge.
+fn dot_shade(ink: Px, cx: f64, cy: f64, side: i32, g: f64) -> Px {
+    let mid = f64::from(side - 1) / 2.0;
+    let (r, at) = (DOT_R * g, DOT_LIGHT_AT * g);
+    let light = mid - at;
+    let t = (cx - light).hypot(cy - light) / (r + at * std::f64::consts::SQRT_2);
     let white = solid(Color::rgb(0xFF, 0xFF, 0xFF));
     let black = solid(Color::rgb(0, 0, 0));
     Stops(&[

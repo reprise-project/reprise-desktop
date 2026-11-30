@@ -193,7 +193,7 @@ pub fn draw_disabled_label(
 
 /// A two-state check box, held when `Pressed`.
 pub fn draw_checkbox(c: &mut Canvas, p: &Paint, b: Rect, checked: bool, ptr: Interaction) {
-    let look = p.small_look(c);
+    let look = p.choice_look(c, b);
     let p = &p.small(&look);
     if let Some(st) = p.look.style()
         && styled::checkbox::draw_checkbox(st, c, p, b, checked, ptr)
@@ -210,7 +210,7 @@ pub fn draw_checkbox(c: &mut Canvas, p: &Paint, b: Rect, checked: bool, ptr: Int
 
 /// A list row's check box; Classic's is a flat box.
 pub fn draw_list_check(c: &mut Canvas, p: &Paint, b: Rect, checked: bool) {
-    let look = p.small_look(c);
+    let look = p.choice_look(c, b);
     let p = &p.small(&look);
     if let Some(st) = p.look.style()
         && styled::checkbox::draw_checkbox(st, c, p, b, checked, Interaction::Idle)
@@ -221,7 +221,7 @@ pub fn draw_list_check(c: &mut Canvas, p: &Paint, b: Rect, checked: bool) {
 }
 
 pub fn draw_checkbox_disabled(c: &mut Canvas, p: &Paint, b: Rect, checked: bool) {
-    let look = p.small_look(c);
+    let look = p.choice_look(c, b);
     let p = &p.small(&look);
     if let Some(st) = p.look.style()
         && styled::checkbox::draw_checkbox_disabled(st, c, p, b, checked)
@@ -239,7 +239,7 @@ pub fn draw_checkbox_state(
     state: CheckState,
     ptr: Interaction,
 ) {
-    let look = p.small_look(c);
+    let look = p.choice_look(c, b);
     let p = &p.small(&look);
     if let Some(st) = p.look.style()
         && styled::checkbox::draw_checkbox_state(st, c, p, b, state, ptr)
@@ -252,7 +252,7 @@ pub fn draw_checkbox_state(
 /// A greyed check box in any of its three states. Classic's greyed box has
 /// no third state and shows `Mixed` empty.
 pub fn draw_checkbox_state_disabled(c: &mut Canvas, p: &Paint, b: Rect, state: CheckState) {
-    let look = p.small_look(c);
+    let look = p.choice_look(c, b);
     let p = &p.small(&look);
     if let Some(st) = p.look.style()
         && styled::checkbox::draw_checkbox_state_disabled(st, c, p, b, state)
@@ -263,7 +263,7 @@ pub fn draw_checkbox_state_disabled(c: &mut Canvas, p: &Paint, b: Rect, state: C
 }
 
 pub fn draw_radio(c: &mut Canvas, p: &Paint, b: Rect, checked: bool, ptr: Interaction) {
-    let look = p.small_look(c);
+    let look = p.choice_look(c, b);
     let p = &p.small(&look);
     if let Some(st) = p.look.style()
         && styled::radio::draw_radio(st, c, p, b, checked, ptr)
@@ -274,7 +274,7 @@ pub fn draw_radio(c: &mut Canvas, p: &Paint, b: Rect, checked: bool, ptr: Intera
 }
 
 pub fn draw_radio_disabled(c: &mut Canvas, p: &Paint, b: Rect, checked: bool) {
-    let look = p.small_look(c);
+    let look = p.choice_look(c, b);
     let p = &p.small(&look);
     if let Some(st) = p.look.style()
         && styled::radio::draw_radio_disabled(st, c, p, b, checked)
@@ -2011,5 +2011,148 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn grown_text_check_boxes_and_radios_grow_with_their_label_gaps() {
+        use crate::classic::widgets::CheckState;
+        use crate::interfaces::theme_with;
+        use crate::paint::Look;
+        use crate::style::Check;
+        let glass = crate::glass::Settings::default();
+        let looks = [
+            ("Classic", theme_for(Interface::Classic)),
+            ("Blue", theme_for(Interface::Blue)),
+            (
+                "Blue dark",
+                theme_with(Interface::Blue, crate::blue::Variant::Blue, true, &glass),
+            ),
+            ("Glass", theme_for(Interface::Glass)),
+            (
+                "Glass dark",
+                theme_with(Interface::Glass, Default::default(), true, &glass),
+            ),
+        ];
+        let mut got = Vec::new();
+        let mut odd = false;
+        for (i, look) in &looks {
+            let at_100 = look.controls();
+            for pct in [125, 150, 175] {
+                let base = look.with_text_size(pct);
+                let cm = base.controls();
+                assert_eq!(cm.check, base.text.len(at_100.check), "{i} {pct}%");
+                assert_eq!(cm.radio, base.text.len(at_100.radio), "{i} {pct}%");
+                if pct == 150 {
+                    assert_eq!(cm.check, 20, "{i}: a 13 px check box is 20 px at 150%");
+                }
+                odd |= cm.check % 2 == 1;
+                assert!(
+                    cm.check_label - cm.check >= at_100.check_label - at_100.check,
+                    "{i} {pct}%: the check box's label gap keeps up"
+                );
+                assert!(
+                    cm.radio_label - cm.radio >= at_100.radio_label - at_100.radio,
+                    "{i} {pct}%: the radio's label gap keeps up"
+                );
+                for s in [1, 2] {
+                    let theme = base.scaled(s);
+                    let p = theme.paint();
+                    let styled = p.look.style().is_some();
+                    let mut frames: Vec<u64> = Vec::new();
+                    let mut draw = |name: &str, side: i32, f: &dyn Fn(&mut Canvas, Rect)| {
+                        let (b, room) = (Rect::new(2 * s, 2 * s, side * s, side * s), side + 4);
+                        let mut c = Canvas::new((room * s) as u32, (room * s) as u32);
+                        c.fill_rect(c.bounds(), theme.colors.button_face);
+                        f(&mut c, b);
+                        let face = theme.colors.button_face.argb();
+                        let mid = b.y + b.height / 2;
+                        let at = format!("{i} {pct}% {name} {s}");
+                        for x in [b.x, b.right() - 1] {
+                            assert_ne!(c.get(x, mid), face, "{at}: fills its {side} px box");
+                        }
+                        for x in [b.x - 1, b.right()] {
+                            assert_eq!(c.get(x, mid), face, "{at}: stays in its box");
+                        }
+                        let h = crate::pins::fnv(&c);
+                        assert!(!frames.contains(&h), "{at}: its own picture");
+                        frames.push(h);
+                        got.push((at, h));
+                    };
+                    let ptrs: &[Interaction] = if styled {
+                        &[Interaction::Idle, Interaction::Hot, Interaction::Pressed]
+                    } else {
+                        &[Interaction::Idle, Interaction::Pressed]
+                    };
+                    for state in [CheckState::Off, CheckState::On, CheckState::Mixed] {
+                        for &ptr in ptrs {
+                            // Classic's held mixed box is its greyed one, drawn below.
+                            if !styled && state == CheckState::Mixed && ptr == Interaction::Pressed
+                            {
+                                continue;
+                            }
+                            draw(&format!("check {state:?} {ptr:?}"), cm.check, &|c, b| {
+                                draw_checkbox_state(c, &p, b, state, ptr)
+                            });
+                        }
+                    }
+                    draw("check greyed", cm.check, &|c, b| {
+                        draw_checkbox_state_disabled(c, &p, b, CheckState::On)
+                    });
+                    let radio_ptrs = if styled { ptrs } else { &ptrs[..1] };
+                    for on in [false, true] {
+                        for &ptr in radio_ptrs {
+                            draw(&format!("radio {on} {ptr:?}"), cm.radio, &|c, b| {
+                                draw_radio(c, &p, b, on, ptr)
+                            });
+                        }
+                    }
+                    draw("radio greyed", cm.radio, &|c, b| {
+                        draw_radio_disabled(c, &p, b, true)
+                    });
+                    if s == 1 || !styled {
+                        continue;
+                    }
+                    // At scale 2 the grown art is a fresh drawing: the radio's corners are clear
+                    // and its curved edge is anti-aliased; the box keeps its 100% corners.
+                    let c = Canvas::new(1, 1);
+                    let side = Rect::new(0, 0, cm.check * s, cm.check * s);
+                    let grown = p.choice_look(&c, side);
+                    let own = p.small_look(&c);
+                    let part = |l: &Look, part| l.style().and_then(|st| st.part(part).cloned());
+                    let radio = part(&grown, Part::Radio).expect("a styled radio");
+                    let f = radio.check_frame(Check::Unchecked, State::Normal);
+                    assert_eq!(
+                        f.width,
+                        cm.check * s,
+                        "{i} {pct}%: the radio is painted grown"
+                    );
+                    let alpha = |img: &crate::style::PartImage, x, y| img.atlas.get(x, y) >> 24;
+                    for (x, y) in [(f.x, f.y), (f.right() - 1, f.bottom() - 1)] {
+                        assert_eq!(alpha(&radio, x, y), 0, "{i} {pct}%: a clear radio corner");
+                    }
+                    let soft = (f.y..f.bottom())
+                        .any(|y| (f.x..f.right()).any(|x| (1..255).contains(&alpha(&radio, x, y))));
+                    assert!(
+                        soft,
+                        "{i} {pct}%: the radio's edge is anti-aliased at scale 2"
+                    );
+                    let (big, small) = (
+                        part(&grown, Part::CheckBox).unwrap(),
+                        part(&own, Part::CheckBox).unwrap(),
+                    );
+                    let (bf, sf) = (
+                        big.check_frame(Check::Unchecked, State::Normal),
+                        small.check_frame(Check::Unchecked, State::Normal),
+                    );
+                    assert_eq!(
+                        alpha(&big, bf.right() - 1, bf.y),
+                        alpha(&small, sf.right() - 1, sf.y),
+                        "{i} {pct}%: the grown box keeps its corner"
+                    );
+                }
+            }
+        }
+        assert!(odd, "an odd grown side is drawn");
+        crate::pins::check("look/choices_grown", &got);
     }
 }

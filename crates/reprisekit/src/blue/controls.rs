@@ -35,6 +35,14 @@ use crate::theme::Color;
 /// A control module's parts and the painter that draws them together at a scale.
 pub(super) type Group = (&'static [Part], fn(Tone, i32) -> Vec<(Part, PartImage)>);
 
+/// The check box and radio button `side` design px square at `d`, for boxes grown with the text.
+pub(super) fn choices(v: Tone, side: i32, d: i32) -> Vec<(Part, PartImage)> {
+    vec![
+        (Part::CheckBox, checkbox::sided(v, side, d)),
+        (Part::Radio, radio::sided(v, side, d)),
+    ]
+}
+
 /// Each control module whose parts are painted at their first use, in file order.
 pub(super) const GROUPS: [Group; 19] = [
     (&[Part::PushButton], button::parts),

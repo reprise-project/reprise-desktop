@@ -556,6 +556,12 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
         let s = *s;
         move |side| buttons::sided(&s, scale, side)
     })
+    .with_choice_side(move |side| {
+        controls::sided(side, side, scale)
+            .into_iter()
+            .map(ink)
+            .collect()
+    })
     .with_painted(Part::Taskbar, lazy(|s, d| bar::taskbar(s, BAR_HEIGHT, d)))
     .with_painted(Part::StartButton, lazy(paint::start_button))
     .with_painted(Part::StartAbove, lazy(paint::start_above))
