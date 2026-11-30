@@ -226,6 +226,8 @@ impl Host {
             access: access::SlotAccess::new(id, self.a11y_bus.then_some(&self.a11y)),
             glass: None,
             glass_top: (0, 0),
+            layer: None,
+            layer_failed: false,
             cues: Cues::opened(self.key_last),
             parent: None,
             spot: None,

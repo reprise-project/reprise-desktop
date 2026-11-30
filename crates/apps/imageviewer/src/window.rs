@@ -79,21 +79,28 @@ impl Viewer {
             return None;
         }
         let (w, h) = self.view.shown_size();
-        let s = self.scale.max(1) as u32;
+        let d = self.device_scale();
         let b = self.box_rect(ctx);
         let want = (
-            w.div_ceil(s) as i32 + ctx.size.0 - b.width,
-            h.div_ceil(s) as i32 + ctx.size.1 - b.height,
+            (w as f64 / d).ceil() as i32 + ctx.size.0 - b.width,
+            (h as f64 / d).ceil() as i32 + ctx.size.1 - b.height,
         );
         let size = (want.0.max(ctx.size.0), want.1.max(ctx.size.1));
         (size != ctx.size).then_some(size)
     }
 
+    /// Device px per logical px the picture lays out at: the output's own where the host shows
+    /// it in a layer, so 100% is one picture px per device px at a fractional scale too.
+    fn device_scale(&self) -> f64 {
+        self.fraction.unwrap_or(self.scale.max(1) as f64)
+    }
+
     pub(crate) fn view_layout(&self, ctx: &Ctx) -> Layout {
-        imageview::layout(
+        imageview::layout_at(
             &self.view,
             self.box_rect(ctx),
             self.scale,
+            self.device_scale(),
             &ctx.theme.controls(),
         )
     }
@@ -131,6 +138,38 @@ impl Viewer {
         (picturebar::ground(&ctx.theme.paint())).unwrap_or(ctx.theme.colors.window)
     }
 
+    /// The picture's source for the layout `lay`: its frame, and the worker's scaled copy when it
+    /// is for this picture, turn and size.
+    fn source(&self, lay: &Layout) -> Option<Source<'_>> {
+        let p = self.picture.as_ref()?;
+        let key = RenderKey {
+            generation: self.generation,
+            turns: self.view.turns,
+            size: lay.content,
+        };
+        let rendered = (self.rendered.as_ref())
+            .filter(|(k, _)| *k == key)
+            .map(|(_, r)| r);
+        Some(Source {
+            picture: &p.frames[self.frame.min(p.frames.len() - 1)].0,
+            rendered,
+        })
+    }
+
+    /// The window's layer: the box at the output's own pixels ([`Viewer::layer_at`]).
+    pub(crate) fn draw_box_pixels(&self, c: &mut Canvas, ctx: &Ctx) {
+        let (Some(at), Some(d)) = (self.layer_at, self.fraction) else {
+            return;
+        };
+        let lay = self.view_layout(ctx);
+        let Some(src) = self.source(&lay) else {
+            return;
+        };
+        let origin = at.scaled_by(d);
+        let ground = self.ground(ctx);
+        imageview::draw_pixels(c, &self.view, src, &lay, ground, (origin.x, origin.y));
+    }
+
     pub(crate) fn draw_main(&mut self, c: &mut Canvas, ctx: &Ctx) {
         self.scale = c.scale().max(1);
         let paint = Paint {
@@ -141,22 +180,12 @@ impl Viewer {
         self.want_render(&lay);
         let ground = self.ground(ctx);
         let px = ctx.theme.fonts.size_px;
-        match &self.picture {
-            Some(p) => {
-                let key = RenderKey {
-                    generation: self.generation,
-                    turns: self.view.turns,
-                    size: lay.content,
-                };
-                let rendered = (self.rendered.as_ref())
-                    .filter(|(k, _)| *k == key)
-                    .map(|(_, r)| r);
-                let src = Source {
-                    picture: &p.frames[self.frame.min(p.frames.len() - 1)].0,
-                    rendered,
-                };
-                imageview::draw(c, &paint, &self.view, src, &lay, ground);
-            }
+        let client = self.client(ctx);
+        self.layer_at = (self.fraction.is_some() && self.picture.is_some())
+            .then(|| lay.view.inset(-1).intersect(&client));
+        match self.source(&lay) {
+            Some(_) if self.layer_at.is_some() => imageview::draw_bars(c, &paint, &self.view, &lay),
+            Some(src) => imageview::draw(c, &paint, &self.view, src, &lay, ground),
             None => {
                 let ink = if self.full {
                     Color::rgb(0xFF, 0xFF, 0xFF)

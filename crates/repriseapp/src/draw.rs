@@ -1,9 +1,10 @@
 //! Drawing a window into its shm buffers at the output scale, and the surface and output events.
 
+use crate::layer::Layer;
 use crate::look::CAPTION_FIT;
 use crate::runloop::NoEvents;
 use crate::sizing::draw_scale;
-use crate::{Event, Host, MAIN, Scaling, Shell, Slot, WinId, filedlg};
+use crate::{Event, Host, MAIN, Scaling, Shell, WinId, filedlg};
 use reprisekit::controls::form;
 use reprisekit::controls::menu::MenuCtx;
 use reprisekit::raster::{Canvas, Rect};
@@ -13,7 +14,10 @@ use smithay_client_toolkit::{
     compositor::{CompositorHandler, FrameCallbackData},
     dispatch2::Dispatch2,
     output::{OutputHandler, OutputState},
-    shm::{Shm, ShmHandler, slot::SlotPool},
+    shm::{
+        Shm, ShmHandler,
+        slot::{Buffer, SlotPool},
+    },
 };
 use std::time::Duration;
 use wayland_client::{
@@ -27,6 +31,7 @@ impl Host {
             fraction_120: None,
             buffer_scale: self.output_scale,
             drawn: 0,
+            layers: self.subcompositor.is_some(),
             viewport: self
                 .viewporter
                 .as_ref()
@@ -50,13 +55,15 @@ impl Host {
         let Some(s) = self.slot_mut(id) else {
             return;
         };
+        let layer_was = s.scaling.layer_scale();
         if let Some(n) = fraction_120 {
             s.scaling.fraction_120 = Some(n);
         }
         if let Some(n) = buffer_scale {
             s.scaling.buffer_scale = n.max(1);
         }
-        if draw_scale(s.scaling.fraction_120, s.scaling.buffer_scale, s.size) != s.scaling.drawn {
+        let drawn = draw_scale(s.scaling.fraction_120, s.scaling.buffer_scale, s.size);
+        if drawn != s.scaling.drawn || s.scaling.layer_scale() != layer_was {
             s.dirty = true;
         }
     }
@@ -123,7 +130,14 @@ impl Host {
             self.slots[i].pool = None;
         }
         let (bw, bh) = (w * scale, h * scale);
-        let k = match ready_buffer(&mut self.slots[i], &self.shm, (bw, bh)) {
+        let slot = &mut self.slots[i];
+        let k = match ready_buffer(
+            &mut slot.pool,
+            &mut slot.buffers,
+            slot.attached,
+            &self.shm,
+            (bw, bh),
+        ) {
             Ok(k) => k,
             Err(e) => return self.no_buffer(i, &e),
         };
@@ -160,6 +174,11 @@ impl Host {
         canvas.set_preedit(preedit);
         canvas.set_blink_only(blink_only);
         filedlg::follow_scale(&mut *self.app, id, scale, &mut self.ctx);
+        let fraction = match std::mem::take(&mut self.slots[i].layer_failed) {
+            true => None,
+            false => self.slots[i].scaling.layer_scale(),
+        };
+        self.app.follow_fraction(id, fraction);
         self.app.follow_scale(id, scale, &mut self.ctx);
         let paste = self.edit_menu.is_pending(id) && self.clipboard_text();
         let within = self.menu_within((w, h));
@@ -216,6 +235,7 @@ impl Host {
         let mapped = self.slots[i].mapped;
         self.slots[i].access.state.after_draw(mapped);
         self.publish(id);
+        self.draw_layer(i, fraction, qh);
         let slot = &mut self.slots[i];
         let pool = slot.pool.as_mut().expect("ready_buffer made the pool");
         let buffer = slot.buffers[k]
@@ -250,6 +270,36 @@ impl Host {
 }
 
 impl Host {
+    /// Slot `i`'s [`Extended::layer`](crate::Extended::layer) at `fraction`, for the window's
+    /// commit that follows; hidden while it has none.
+    fn draw_layer(&mut self, i: usize, fraction: Option<f64>, qh: &QueueHandle<Host>) {
+        let id = self.slots[i].id;
+        let shown = (fraction.zip(self.app.layer(id)))
+            .map(|(f, at)| (at, at.scaled_by(f)))
+            .filter(|(at, device)| !at.is_empty() && !device.is_empty());
+        let Some((at, device)) = shown else {
+            if let Some(layer) = &mut self.slots[i].layer {
+                layer.hide();
+            }
+            return;
+        };
+        let mut c = Canvas::new(device.width as u32, device.height as u32);
+        self.app.draw_layer(id, &mut c, &self.ctx);
+        let (Some(sub), Some(viewporter)) = (&self.subcompositor, &self.viewporter) else {
+            return;
+        };
+        let s = &mut self.slots[i];
+        let layer = s.layer.get_or_insert_with(|| {
+            Layer::new(s.window.wl_surface(), sub, &self.compositor, viewporter, qh)
+        });
+        if let Err(e) = layer.show(&self.shm, at, &c) {
+            log::warn!("layer: {e}");
+            layer.hide();
+            s.layer_failed = true;
+            s.dirty = true;
+        }
+    }
+
     /// No shm buffer for slot `i`'s frame: it stays dirty and a timer tries again shortly. The
     /// first failure of a run is logged; a run that goes on is told to the program
     /// ([`Extended::draw_failed`](crate::Extended::draw_failed)).
@@ -302,28 +352,32 @@ impl ShmTrouble {
     }
 }
 
-/// The buffer `slot`'s next frame of `size` buffer px goes into, its pool and the buffer made
-/// when missing.
-fn ready_buffer(slot: &mut Slot, shm: &Shm, (bw, bh): (i32, i32)) -> Result<usize, String> {
+/// Which of `buffers` the next `bw` x `bh` frame goes into, made in `pool` (made too) when needed.
+pub(crate) fn ready_buffer(
+    pool: &mut Option<SlotPool>,
+    buffers: &mut [Option<Buffer>; 2],
+    attached: usize,
+    shm: &Shm,
+    (bw, bh): (i32, i32),
+) -> Result<usize, String> {
     let stride = bw * 4;
-    if slot.pool.is_none() {
+    if pool.is_none() {
         // SCTK rounds a slot up to 64 bytes; a pool a byte short of
         // that doubles itself on the first allocation.
         let len = ((bh * stride) as usize + 63) & !63;
-        let pool = SlotPool::new(len.max(64), shm).map_err(|e| format!("shm pool: {e}"))?;
-        slot.pool = Some(pool);
+        let made = SlotPool::new(len.max(64), shm).map_err(|e| format!("shm pool: {e}"))?;
+        *pool = Some(made);
     }
-    let pool = slot.pool.as_mut().expect("made above");
-    let free = slot
-        .buffers
+    let pool = pool.as_mut().expect("made above");
+    let free = buffers
         .each_ref()
         .map(|b| b.as_ref().map(|b| b.canvas(pool).is_some()));
-    let (k, make) = next_buffer(free, slot.attached);
+    let (k, make) = next_buffer(free, attached);
     if make {
         let (buffer, _) = pool
             .create_buffer(bw, bh, stride, wl_shm::Format::Argb8888)
             .map_err(|e| format!("shm buffer: {e}"))?;
-        slot.buffers[k] = Some(buffer);
+        buffers[k] = Some(buffer);
     }
     Ok(k)
 }

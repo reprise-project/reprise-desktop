@@ -105,6 +105,11 @@ struct Viewer {
     full: bool,
     /// Device px per logical px of the main window's last draw.
     scale: i32,
+    /// The output's fractional scale the picture lays out at and shows in the window's layer.
+    fraction: Option<f64>,
+    /// The window's layer the last draw laid out: the box and a logical px around it, so the
+    /// window's resampled edge pixels blend with the box's ground.
+    layer_at: Option<Rect>,
     /// Ctrl is held: the wheel zooms.
     ctrl: bool,
     /// Wheel rows not yet a whole notch.
@@ -185,6 +190,8 @@ impl Viewer {
             menu_kept: false,
             full: false,
             scale: 1,
+            fraction: None,
+            layer_at: None,
             ctrl: false,
             wheel_rows: 0,
             alt_arm: AltArm::default(),
@@ -625,6 +632,22 @@ impl App for Viewer {
 }
 
 impl Extended for Viewer {
+    fn follow_fraction(&mut self, win: WinId, scale: Option<f64>) {
+        if win == MAIN {
+            self.fraction = scale;
+        }
+    }
+
+    fn layer(&self, win: WinId) -> Option<Rect> {
+        (win == MAIN).then_some(self.layer_at).flatten()
+    }
+
+    fn draw_layer(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
+        if win == MAIN {
+            self.draw_box_pixels(c, ctx);
+        }
+    }
+
     fn follow_scale(&mut self, win: WinId, scale: i32, ctx: &mut Ctx) {
         if win == MAIN {
             self.scale = scale.max(1);

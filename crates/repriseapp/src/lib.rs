@@ -37,6 +37,7 @@ mod input;
 pub mod jobbox;
 mod keyboard;
 pub mod keys;
+mod layer;
 pub mod listicons;
 pub mod listjob;
 mod look;
@@ -152,7 +153,7 @@ pub use windows::tab_groups;
 
 ///
 /// Field order is drop order: the surface (`window`) goes before the
-/// `wl_buffer`s it still has attached, and `pool` after both. The
+/// `wl_buffer`s it still has attached, and `pool` after both. The layer,
 /// viewport and fractional-scale objects are destroyed before any field.
 struct Slot {
     id: WinId,
@@ -216,6 +217,11 @@ struct Slot {
     /// The window's blur region object and the glass rows across its width it last set.
     glass: Option<ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1>,
     glass_top: (i32, i32),
+    /// The window's [`Extended::layer`], made the first time it shows one.
+    layer: Option<layer::Layer>,
+    /// The layer's last show failed: the next draw goes without one, so the program draws the
+    /// rect into its canvas instead of leaving a hole.
+    layer_failed: bool,
     /// The window's keyboard cues; `keys` is drawn as `Theme::access_keys`.
     cues: Cues,
     /// The window the host set as the toplevel's xdg parent: none for the main window, or while
@@ -273,6 +279,7 @@ impl Slot {
 
 impl Drop for Slot {
     fn drop(&mut self) {
+        self.layer = None;
         if let Some(v) = self.scaling.viewport.take() {
             v.destroy();
         }
@@ -298,6 +305,17 @@ struct Scaling {
     /// the logical size; without one `wl_surface.set_buffer_scale` says it.
     viewport: Option<wp_viewport::WpViewport>,
     fraction: Option<wp_fractional_scale_v1::WpFractionalScaleV1>,
+    /// The host has `wl_subcompositor`, so it can show a [`layer::Layer`].
+    layers: bool,
+}
+
+impl Scaling {
+    /// The scale a [`layer::Layer`] draws at: the compositor's preferred scale while it is not
+    /// whole and the host can show one.
+    fn layer_scale(&self) -> Option<f64> {
+        let n = self.fraction_120.filter(|n| n % 120 != 0)?;
+        (self.layers && self.viewport.is_some()).then_some(f64::from(n) / 120.0)
+    }
 }
 
 enum Shell {
@@ -383,6 +401,7 @@ struct Host {
     layer_shell: Option<LayerShell>,
     activation: Option<ActivationState>,
     viewporter: Option<wp_viewporter::WpViewporter>,
+    subcompositor: Option<smithay_client_toolkit::subcompositor::SubcompositorState>,
     fractional: Option<wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1>,
     text_input_manager: Option<zwp_text_input_manager_v3::ZwpTextInputManagerV3>,
     text_input: Option<textinput::TextInput>,

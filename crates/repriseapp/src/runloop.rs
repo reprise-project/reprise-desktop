@@ -49,6 +49,7 @@ use smithay_client_toolkit::{
     seat::{SeatState, keyboard::Modifiers, pointer::cursor_shape::CursorShapeManager},
     shell::{wlr_layer::LayerShell, xdg::XdgShell},
     shm::Shm,
+    subcompositor::SubcompositorState,
 };
 use std::sync::Arc;
 use std::time::Duration;
@@ -156,6 +157,8 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
     let viewporter = globals
         .bind::<wp_viewporter::WpViewporter, _, _>(&qh, 1..=1, NoEvents)
         .ok();
+    let subcompositor =
+        SubcompositorState::bind(compositor.wl_compositor().clone(), &globals, &qh).ok();
     let fractional = globals
         .bind::<wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1, _, _>(
             &qh,
@@ -263,6 +266,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
         layer_shell,
         activation,
         viewporter,
+        subcompositor,
         fractional,
         text_input_manager,
         text_input: None,
