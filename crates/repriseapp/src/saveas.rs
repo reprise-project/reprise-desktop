@@ -1,0 +1,211 @@
+//! Save As for a picture: the types it writes in Files of type's order, the quality row under
+//! the dialog's rows, and the encode on a thread of its own.
+
+use crate::{Poster, Waker};
+use repriseconf::config::{ScreenshotConfig, ShotFormat};
+use reprisefs::stillfile::{PngLevel, Still};
+use reprisekit::controls::combo::{self, Combo};
+use reprisekit::controls::filedlg::{self, FileDlg};
+use reprisekit::controls::form::{Control, Form, Item};
+use reprisekit::raster::Rect;
+use reprisekit::tr;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, TryRecvError};
+
+/// The JPEG quality Save As starts on.
+pub const DEFAULT_QUALITY: u8 = 90;
+
+/// The quality row's JPEG qualities, top row first.
+const QUALITIES: [u8; 4] = [100, 90, 75, 50];
+const QUALITY: &str = "quality";
+
+/// The height the quality row adds to the dialog.
+pub const QUALITY_ROW_H: i32 = combo::COMBO_H + 8;
+
+/// Save As's types in Files of type's order, JPEG at `quality`. PNG saves at the default level
+/// and JPEG XL at `[screenshot]`'s default JPEG XL settings.
+pub fn types(quality: u8) -> [Still; 4] {
+    let jxl = ScreenshotConfig {
+        format: ShotFormat::Jxl,
+        ..Default::default()
+    };
+    [
+        Still::Png(PngLevel::Default),
+        Still::Jpg(quality),
+        jxl.still(),
+        Still::Bmp,
+    ]
+}
+
+/// The type a file named `path` saves as, JPEG at `quality`; None for a type Save As does not
+/// write.
+pub fn still_of(path: &Path, quality: u8) -> Option<Still> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    let at = match ext.as_str() {
+        "png" => 0,
+        "jpg" | "jpeg" | "jpe" => 1,
+        "jxl" => 2,
+        "bmp" | "dib" => 3,
+        _ => return None,
+    };
+    Some(types(quality)[at])
+}
+
+/// `path` with the type's extension added when its own names no type Save As writes.
+pub fn with_ext(path: PathBuf, how: &Still) -> PathBuf {
+    if still_of(&path, DEFAULT_QUALITY).is_some() {
+        return path;
+    }
+    let mut s = path.into_os_string();
+    s.push(".");
+    s.push(how.extension());
+    PathBuf::from(s)
+}
+
+pub fn filter(how: &Still) -> String {
+    match how {
+        Still::Png(_) => tr!("filter-png"),
+        Still::Jpg(_) => tr!("filter-jpeg"),
+        Still::Jxl(_) => tr!("filter-jxl"),
+        Still::Bmp => tr!("filter-bmp"),
+    }
+}
+
+/// Save As's Files of type rows, in [`types`]' order.
+pub fn filters() -> Vec<String> {
+    types(DEFAULT_QUALITY).iter().map(filter).collect()
+}
+
+/// Adds the quality row, on `quality`, under `dlg`'s rows.
+pub fn add_quality_row(dlg: &mut FileDlg, quality: u8) {
+    let names = [
+        tr!("quality-best"),
+        tr!("quality-high"),
+        tr!("quality-good"),
+        tr!("quality-small"),
+    ];
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let at = QUALITIES.iter().position(|&q| q == quality).unwrap_or(1);
+    let field = Rect::new(
+        filedlg::FIELD_X,
+        filedlg::EXTRA_Y,
+        filedlg::field_w(filedlg::CLIENT.0),
+        combo::COMBO_H,
+    );
+    let row = Form::new(vec![
+        Item::label_at(
+            "quality-label",
+            filedlg::ROW_LABEL_X,
+            filedlg::EXTRA_Y + 3,
+            filedlg::FIELD_X - filedlg::ROW_LABEL_X,
+            &tr!("quality-label"),
+        ),
+        Item::new(
+            QUALITY,
+            field,
+            Control::Combo(Combo::new(&names, at, names.len())),
+        ),
+    ]);
+    dlg.set_extra(row, QUALITY_ROW_H);
+}
+
+/// The JPEG quality `dlg`'s quality row shows.
+pub fn quality(dlg: &FileDlg) -> Option<u8> {
+    dlg.extra()
+        .and_then(|f| f.combo_selected(QUALITY))
+        .and_then(|i| QUALITIES.get(i).copied())
+}
+
+/// The file `dlg` picked as `path` and the type it is written as: the name's own type, else
+/// Files of type's (PNG without a dialog) with its extension added; a quoted name is taken as
+/// typed. JPEG takes the quality row's quality, or `quality` without one.
+pub fn picked(dlg: Option<&FileDlg>, path: PathBuf, quality: u8) -> (PathBuf, Still) {
+    let quality = dlg.and_then(self::quality).unwrap_or(quality);
+    let types = types(quality);
+    let how = (dlg.and_then(|d| types.get(d.filter())).copied()).unwrap_or(types[0]);
+    let path = match dlg.is_some_and(FileDlg::name_quoted) {
+        true => path,
+        false => with_ext(path, &how),
+    };
+    let how = still_of(&path, quality).unwrap_or(how);
+    (path, how)
+}
+
+/// An encode, and whatever goes with it, on a thread of its own: a JPEG XL takes seconds. Its
+/// end wakes the loop, which then takes it with [`Worker::ended`].
+pub struct Worker<T>(Receiver<Option<Result<T, String>>>);
+
+impl<T: Send + 'static> Worker<T> {
+    /// Runs `work` on a thread named `name`; a panic in it ends it as a failure.
+    pub fn spawn(
+        name: &str,
+        waker: Waker,
+        work: impl FnOnce() -> Result<T, String> + Send + 'static,
+    ) -> std::io::Result<Worker<T>> {
+        let (poster, answer) = Poster::channel(waker);
+        std::thread::Builder::new()
+            .name(name.into())
+            .spawn(move || {
+                let run = std::panic::AssertUnwindSafe(work);
+                poster.post(std::panic::catch_unwind(run).ok());
+            })?;
+        Ok(Worker(answer))
+    }
+
+    /// The work's result once it ended; one that panicked fails with a line saying so.
+    pub fn ended(&self) -> Option<Result<T, String>> {
+        match self.0.try_recv() {
+            Ok(Some(done)) => Some(done),
+            Ok(None) | Err(TryRecvError::Disconnected) => Some(Err(tr!("encode-stopped"))),
+            Err(TryRecvError::Empty) => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extensions_pick_the_type() {
+        let of = |p: &str| still_of(Path::new(p), 75);
+        assert_eq!(of("/home/u/a.JPEG"), Some(Still::Jpg(75)));
+        assert_eq!(of("/home/u/a.dib"), Some(Still::Bmp));
+        assert!(matches!(of("/home/u/a.jxl"), Some(Still::Jxl(_))));
+        assert_eq!(of("/home/u/a.gif"), None);
+        assert_eq!(of("/home/u/a"), None);
+    }
+
+    #[test]
+    fn save_as_adds_the_types_extension_only_when_missing() {
+        let p = PathBuf::from("/home/u/Pictures/cat");
+        assert_eq!(
+            with_ext(p.clone(), &Still::Jpg(90)),
+            PathBuf::from("/home/u/Pictures/cat.jpg")
+        );
+        assert_eq!(
+            with_ext(p, &types(90)[2]),
+            PathBuf::from("/home/u/Pictures/cat.jxl")
+        );
+        let png = PathBuf::from("/home/u/Pictures/cat.PNG");
+        assert_eq!(with_ext(png.clone(), &Still::Bmp), png);
+    }
+
+    #[test]
+    fn a_panicking_worker_ends_as_a_failure() {
+        let w = Worker::<()>::spawn("test-encode", Waker::noop(), || panic!("the codec broke"))
+            .unwrap();
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        let ended = loop {
+            if let Some(e) = w.ended() {
+                break e;
+            }
+            assert!(std::time::Instant::now() < until, "the worker ends");
+            std::thread::yield_now();
+        };
+        assert_eq!(
+            ended,
+            Err("The picture stopped encoding before it was done.".into())
+        );
+    }
+}

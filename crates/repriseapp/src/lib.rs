@@ -57,6 +57,7 @@ pub mod recent;
 mod reopen;
 mod reply;
 mod runloop;
+pub mod saveas;
 mod sizing;
 pub mod sound;
 mod tabgroup;
