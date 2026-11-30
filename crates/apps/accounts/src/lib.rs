@@ -21,10 +21,11 @@ use std::time::Duration;
 
 use repriseapp::asks::{self, Asks};
 use repriseapp::filedlg::{Driven, Host};
+use repriseapp::formscroll;
 use repriseapp::keys::{dialog_key, form_clipboard, form_input, sheet_input};
 use repriseapp::oneshot::{self, ErrorBox, MsgBox};
 use repriseapp::{
-    App, BTN_LEFT, Child, Ctx, DropForm, Event, FileDrop, MAIN, PointerInput, Reply, WinId,
+    App, BTN_LEFT, Child, Ctx, DropForm, Event, FileDrop, MAIN, PointerInput, Reader, Reply, WinId,
 };
 use reprisekit::access::Tree;
 use reprisekit::controls::addfinger::{self, AddFinger};
@@ -826,6 +827,7 @@ impl AccountsApp {
     }
 
     fn main_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
+        self.users.fit(ctx.size.1, ctx.forms().text);
         let (row, nav_lit) = self.nav_event(&ev, ctx);
         if let Some(r) = row {
             return r;
@@ -1005,21 +1007,35 @@ impl AccountsApp {
         let Some(d) = self.add.as_mut() else {
             return Reply::none();
         };
-        let out = match ev {
+        follow_add(d, ctx);
+        if let Some(r) = formscroll::bar_input(&mut d.fit, &mut d.form, &ev) {
+            return r;
+        }
+        let before = formscroll::focus(&d.form);
+        let out = match &ev {
             Event::CloseRequest => adduser::Outcome::Cancel,
             Event::Blink => {
                 d.form.blink(ctx.caret_on);
                 return Reply::redraw();
             }
             Event::Pasted(t) => {
-                let e = d.form.paste(t);
+                let e = d.form.paste(t.clone());
                 d.event(e)
             }
-            ev => match form_input(&mut d.form, &ev, ctx) {
+            ev => match form_input(&mut d.form, ev, ctx) {
                 Some(e) => d.event(e),
-                None => return Reply::none(),
+                None => adduser::Outcome::None,
             },
         };
+        let reply = match out {
+            adduser::Outcome::None => Reply::none(),
+            adduser::Outcome::Redraw => Reply::redraw(),
+            out => return self.add_outcome(out),
+        };
+        formscroll::after_input(&mut d.fit, &mut d.form, &ev, before, reply)
+    }
+
+    fn add_outcome(&mut self, out: adduser::Outcome) -> Reply {
         match out {
             adduser::Outcome::None => Reply::none(),
             adduser::Outcome::Redraw => Reply::redraw(),
@@ -1127,6 +1143,15 @@ impl AccountsApp {
             RD_PASSWORD => self.rd_password.as_ref()?.form.focused_edit(),
             _ => None,
         }
+    }
+}
+
+/// Lays Add Account out for its client when that or the text size changed since the last fit.
+fn follow_add(d: &mut adduser::AddUser, ctx: &Ctx) {
+    let now = (ctx.size, ctx.text_size);
+    if d.fitted != Some(now) {
+        formscroll::refit(&mut d.fit, &mut d.form, ctx);
+        d.fitted = Some(now);
     }
 }
 
@@ -1267,8 +1292,10 @@ impl App for AccountsApp {
             }
             ADD => {
                 c.fill_rect(c.bounds(), cs.button_face);
-                if let Some(d) = &self.add {
+                if let Some(d) = &mut self.add {
+                    follow_add(d, ctx);
                     form::draw(c, &ctx.text, &paint, &d.form, true, px);
+                    d.fit.draw(c, &paint, &d.form);
                 }
             }
             RD_PASSWORD => {
@@ -1296,7 +1323,10 @@ impl App for AccountsApp {
             }
             w if self.asking.owns(w) => self.asking.draw(c, &forms, &ctx.text),
             w if self.error.owns(w) => self.error.draw(c, &forms, &ctx.text),
-            _ => self.users.draw(c, ctx, self.face.as_ref()),
+            _ => {
+                self.users.fit(ctx.size.1, ctx.forms().text);
+                self.users.draw(c, ctx, self.face.as_ref());
+            }
         }
     }
 }
@@ -1363,7 +1393,10 @@ impl repriseapp::Extended for AccountsApp {
             }
             ADD => {
                 if let Some(d) = &self.add {
-                    oneshot::access_form(&d.form, tree, &ctx.text, px);
+                    let root = reprisekit::access::ROOT;
+                    if let Some(f) = d.fit.access(&d.form, tree, root, &ctx.text, px) {
+                        tree.set_focus(f);
+                    }
                 }
             }
             RD_PASSWORD => {
@@ -1391,6 +1424,13 @@ impl repriseapp::Extended for AccountsApp {
                     tree.set_focus(menu);
                 }
             }
+        }
+    }
+
+    fn reader(&mut self, win: WinId, act: Reader, ctx: &Ctx) -> bool {
+        match (win, self.add.as_mut()) {
+            (ADD, Some(d)) => formscroll::reader(Some(&mut d.fit), &mut d.form, act, ctx),
+            _ => repriseapp::reader_forms(self, win, act, ctx),
         }
     }
 

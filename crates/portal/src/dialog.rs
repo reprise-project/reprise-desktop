@@ -9,8 +9,9 @@
 //! icon at (12, 12), two text lines from x 54 on lines 12 and 38, and accept
 //! and cancel buttons at the bottom right.
 
+use repriseapp::formscroll;
 use repriseapp::keys::form_input;
-use repriseapp::{App, BTN_LEFT, Ctx, Event, PointerInput, Reader, Reply, Waker, WinId};
+use repriseapp::{App, Ctx, Event, Reader, Reply, Waker, WinId};
 use reprisekit::access::Tree;
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{self, Control, Form, Item};
@@ -351,56 +352,6 @@ impl Prompt {
         }
     }
 
-    /// What the scrolling form's bars take before the form: a press on one and the pointer
-    /// while one holds it.
-    fn scroll_input(&mut self, ev: &Event) -> Option<Reply> {
-        let form = &mut self.form;
-        let fit = self.fit.as_mut().filter(|f| f.scrolls(form))?;
-        let moved = match *ev {
-            Event::Pointer(PointerInput::Press {
-                x,
-                y,
-                button: BTN_LEFT,
-                ..
-            }) if fit.press(form, x, y) => true,
-            Event::Pointer(PointerInput::Motion { x, y }) if fit.holding() => {
-                fit.motion(form, x, y)
-            }
-            Event::Pointer(PointerInput::Release {
-                button: BTN_LEFT, ..
-            }) if fit.holding() => fit.release(),
-            _ => return None,
-        };
-        Some(Reply {
-            redraw: moved,
-            tick: fit.ticking(),
-            ..Default::default()
-        })
-    }
-
-    /// The scrolling form after the form took `ev`, its focus `before` at (`focus`,
-    /// [`Form::focus_part`]): a bar lights under the pointer, the wheel the form's controls left
-    /// scrolls it, a held arrow steps on the tick, and a key that moved the focus scrolls it into
-    /// view.
-    fn after_form(&mut self, ev: &Event, before: Focus, mut reply: Reply) -> Reply {
-        let form = &mut self.form;
-        let Some(fit) = self.fit.as_mut().filter(|f| f.scrolls(form)) else {
-            return reply;
-        };
-        reply.redraw |= match *ev {
-            Event::Pointer(PointerInput::Motion { x, y }) => fit.motion(form, x, y),
-            Event::Pointer(PointerInput::Leave) => fit.leave(),
-            Event::Pointer(PointerInput::Scroll { rows, .. }) if !reply.redraw => {
-                fit.wheel(form, rows)
-            }
-            Event::Tick if fit.ticking() => fit.tick(form, std::time::Instant::now()),
-            Event::Key(_) if focus(form) != before => fit.reveal_focus(form),
-            _ => false,
-        };
-        reply.tick |= fit.ticking();
-        reply
-    }
-
     fn cancelled(&mut self, how: Refusal) -> Reply {
         if std::mem::replace(&mut self.answered, true) {
             return Reply::none();
@@ -464,14 +415,7 @@ impl App for Prompt {
             Event::Resized => {
                 let forms = ctx.forms();
                 if let Some(fit) = &mut self.fit {
-                    self.form.drawn_with(&Paint {
-                        s: 1,
-                        ..forms.paint()
-                    });
-                    fit.fit(&mut self.form, ctx.size, &ctx.text, forms.fonts.size_px);
-                    if !fit.scrolls(&self.form) {
-                        self.form.follow_trees();
-                    }
+                    formscroll::refit(fit, &mut self.form, ctx);
                 }
                 Reply {
                     size: Some(forms.text.size(self.size)),
@@ -479,17 +423,22 @@ impl App for Prompt {
                     ..Default::default()
                 }
             }
-            ev => match self.scroll_input(&ev) {
-                Some(r) => r,
-                None => {
-                    let before = focus(&self.form);
-                    let reply = match form_input(&mut self.form, &ev, ctx) {
-                        Some(e) => self.decide(e),
-                        None => Reply::none(),
-                    };
-                    self.after_form(&ev, before, reply)
+            ev => {
+                let bars =
+                    (self.fit.as_mut()).and_then(|f| formscroll::bar_input(f, &mut self.form, &ev));
+                if let Some(r) = bars {
+                    return r;
                 }
-            },
+                let before = formscroll::focus(&self.form);
+                let reply = match form_input(&mut self.form, &ev, ctx) {
+                    Some(e) => self.decide(e),
+                    None => Reply::none(),
+                };
+                match &mut self.fit {
+                    Some(f) => formscroll::after_input(f, &mut self.form, &ev, before, reply),
+                    None => reply,
+                }
+            }
         }
     }
 
@@ -560,35 +509,9 @@ impl repriseapp::Extended for Prompt {
         }
     }
 
-    /// A reader's Focus moves the keyboard as Tab would and scrolls it into view; its
-    /// ScrollIntoView scrolls a list's row in, or the form to the control the view hides.
     fn reader(&mut self, _win: WinId, act: Reader, ctx: &Ctx) -> bool {
-        let px = self.form.units().px(ctx.base_px());
-        let (form, text) = (&mut self.form, &ctx.text);
-        match act {
-            Reader::Reveal {
-                at: (x, y),
-                row,
-                node,
-                view,
-            } => {
-                (!view && form.reveal(x, y, row, text, px) != form::Event::None)
-                    || self.fit.as_mut().is_some_and(|f| f.show(form, node))
-            }
-            Reader::Focus((x, y)) => {
-                let moved = form.focus_at(x, y, text, px) != form::Event::None;
-                let shown = self.fit.as_mut().is_some_and(|f| f.reveal_focus(form));
-                moved || shown
-            }
-        }
+        formscroll::reader(self.fit.as_mut(), &mut self.form, act, ctx)
     }
-}
-
-/// Where a form's keyboard is: the focused control and the part of it the keyboard rests on.
-type Focus = (Option<usize>, Option<Rect>);
-
-fn focus(form: &Form) -> Focus {
-    (form.focus(), form.focus_part())
 }
 
 /// What of the form `build` makes for each interface's theme at each text size, in each face
