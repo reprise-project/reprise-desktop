@@ -2,23 +2,32 @@ use super::*;
 use crate::pages::system::NOTIFICATION_SOUND;
 use reprisebus::airplane;
 
+/// The Audio Devices button keeps to the column's left under its note, so a page scrolled
+/// sideways still shows it; the groups follow it down.
 #[test]
 fn the_sound_page_geometry() {
     let s = built();
     let p = Page::Sound;
-    assert_eq!(rect(&s, p, AUDIO_DEVICES), Rect::new(268, 44, 110, 23));
-    assert_eq!(rect(&s, p, "sound_theme_group"), Rect::new(20, 80, 358, 52));
-    assert_eq!(rect(&s, p, "sound_theme_label"), Rect::new(GX, 106, 80, 13));
-    assert_eq!(rect(&s, p, "sound_theme"), Rect::new(116, 102, 200, 21));
+    assert_eq!(
+        rect(&s, p, "audio_devices_note"),
+        Rect::new(20, 44, 358, 26)
+    );
+    assert_eq!(rect(&s, p, AUDIO_DEVICES), Rect::new(20, 76, 110, 23));
+    assert_eq!(
+        rect(&s, p, "sound_theme_group"),
+        Rect::new(20, 109, 358, 52)
+    );
+    assert_eq!(rect(&s, p, "sound_theme_label"), Rect::new(GX, 135, 80, 13));
+    assert_eq!(rect(&s, p, "sound_theme"), Rect::new(116, 131, 200, 21));
     assert_eq!(
         rect(&s, p, "sound_events_group"),
-        Rect::new(20, 142, 358, 72)
+        Rect::new(20, 171, 358, 72)
     );
-    assert_eq!(rect(&s, p, "bell"), Rect::new(GX, 164, 13, 13));
-    assert_eq!(rect(&s, p, "sound_events"), Rect::new(GX, 188, 13, 13));
-    assert_eq!(rect(&s, p, "volume_group"), Rect::new(20, 224, 358, 74));
-    assert_eq!(rect(&s, p, "allow_boost"), Rect::new(GX, 246, 13, 13));
-    assert_eq!(rect(&s, p, "allow_boost_note").y, 266);
+    assert_eq!(rect(&s, p, "bell"), Rect::new(GX, 193, 13, 13));
+    assert_eq!(rect(&s, p, "sound_events"), Rect::new(GX, 217, 13, 13));
+    assert_eq!(rect(&s, p, "volume_group"), Rect::new(20, 253, 358, 74));
+    assert_eq!(rect(&s, p, "allow_boost"), Rect::new(GX, 275, 13, 13));
+    assert_eq!(rect(&s, p, "allow_boost_note").y, 295);
     inside_page(&s, p);
 }
 
@@ -41,22 +50,14 @@ fn sound_opens_sounds_and_audio_devices() {
     assert_eq!(program_for(EDIT_FILE), None);
 }
 
+/// The note runs the column's width and holds two lines; its button follows under it.
 #[test]
-fn the_sound_header_takes_one_line_once_the_page_is_wide_enough() {
+fn the_sound_header_is_the_note_and_its_button() {
     reprisekit::pins::fonts();
-    let text = TextRenderer::load(&FontConfig::default());
-    let px = Theme::default().fonts.size_px;
     let wide = Area { w: 700, dh: 0 };
     let page = |a: Area| sound(a, &sound_themes());
-    let note = |a: Area| page(a).item("audio_devices_note").unwrap().rect;
-    let line = "To pick speakers and microphones or set each program's volume, open";
-    let need = text.measure(line, false, px);
-    assert!(
-        need > note(Area::MIN).width,
-        "two lines on the smallest page"
-    );
-    assert!(need <= note(wide).width, "one line on a 700 px page");
-    let header = |a: Area| Rect::new(X, 44, a.w, note(a).height);
+    let button = |a: Area| page(a).item(AUDIO_DEVICES).unwrap().rect;
+    let header = |a: Area| Rect::new(X, 44, a.w, button(a).bottom() - 44);
     check_rows(
         "sound_header",
         &["smallest", "wide"],
