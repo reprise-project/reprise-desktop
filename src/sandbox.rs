@@ -205,6 +205,45 @@ fn peer_pidfd(stream: &UnixStream, pid: i32) -> Option<OwnedFd> {
     }
 }
 
+/// Where an X client's pid, as X-Resource recorded it at connect, places it for the marks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum X11Client {
+    /// A live process outside any sandbox.
+    Host,
+    /// A Flatpak or snap process.
+    Sandboxed,
+    /// No pid (a client over TCP), or one [`placement`] cannot place: exited or a zombie (a
+    /// sandbox can fork away from its connection), or in a pid namespace of its own.
+    Unplaced,
+    /// The compositor's own connections, whose windows any client may name as an owner.
+    Ours,
+}
+
+/// Where X client `pid` runs, read under `proc`; `own` is the compositor's pid.
+pub fn x11_client(pid: Option<u32>, own: u32, proc: &std::path::Path) -> X11Client {
+    let Some(pid) = pid else {
+        return X11Client::Unplaced;
+    };
+    if pid == own {
+        return X11Client::Ours;
+    }
+    let (Ok(signed), Ok(pidfd)) = (i32::try_from(pid), pidfd::open(pid)) else {
+        return X11Client::Unplaced;
+    };
+    match placement(pidfd.as_fd(), signed, proc) {
+        Placement::Host { .. } => X11Client::Host,
+        Placement::Flatpak { .. } | Placement::Snap { .. } => X11Client::Sandboxed,
+        Placement::Unknown => X11Client::Unplaced,
+    }
+}
+
+/// Whether a census lets an X11 file copy or drag go unmarked: every X client is a host process
+/// or the compositor's, and the claimed `owner` is a host process.
+pub fn x11_census_clears(clients: &[X11Client], owner: X11Client) -> bool {
+    owner == X11Client::Host
+        && (clients.iter()).all(|&c| matches!(c, X11Client::Host | X11Client::Ours))
+}
+
 /// The Flatpak app whose scope process `pid` runs in, by [`reprisebus::peer::scoped_flatpak_app`]
 /// under `proc`. `pid` is the one the X server recorded at connect and the pidfd is taken now,
 /// so a pid reused since names the process holding it now.
@@ -625,5 +664,67 @@ mod tests {
             "no process answers to a pid above the kernel's limit"
         );
         assert_eq!(x11_owner_app(0, &pass), None);
+    }
+
+    #[test]
+    fn an_x11_client_is_placed_by_its_pid() {
+        let me = std::process::id();
+        let (other, proc) = (1, std::path::Path::new("/proc"));
+        let host = test_proc("app-reprise-foot-1.scope", None);
+        assert_eq!(x11_client(Some(me), other, &host), X11Client::Host);
+        let info = "[Application]\nname=org.example.Pass\n";
+        let pass = test_proc("app-flatpak-org.example.Pass-7.scope", Some(info));
+        assert_eq!(x11_client(Some(me), other, &pass), X11Client::Sandboxed);
+        let claimed = test_proc("app-foot.scope", Some(info));
+        assert_eq!(
+            x11_client(Some(me), other, &claimed),
+            X11Client::Sandboxed,
+            "a .flatpak-info alone"
+        );
+        assert_eq!(x11_client(Some(me), me, proc), X11Client::Ours);
+        assert_eq!(x11_client(None, me, proc), X11Client::Unplaced, "over TCP");
+        assert_eq!(
+            x11_client(Some(u32::MAX), me, proc),
+            X11Client::Unplaced,
+            "gone since it connected"
+        );
+    }
+
+    #[test]
+    fn an_unreaped_x11_client_is_unplaced() {
+        let mut child = std::process::Command::new("true").spawn().unwrap();
+        let pid = child.id();
+        let stat = format!("/proc/{pid}/stat");
+        while !std::fs::read_to_string(&stat)
+            .expect("the child is reaped only below")
+            .contains(") Z ")
+        {
+            std::thread::yield_now();
+        }
+        let placed = x11_client(Some(pid), std::process::id(), std::path::Path::new("/proc"));
+        child.wait().unwrap();
+        assert_eq!(placed, X11Client::Unplaced);
+    }
+
+    #[test]
+    fn only_a_census_of_host_clients_and_a_host_owner_clears_the_mark() {
+        use X11Client::*;
+        assert!(x11_census_clears(&[Ours, Host, Ours], Host));
+        assert!(
+            !x11_census_clears(&[Ours, Host, Sandboxed], Host),
+            "a Flatpak runs"
+        );
+        assert!(
+            !x11_census_clears(&[Ours, Host, Unplaced], Host),
+            "a Flatpak's zombie connector hides it"
+        );
+        assert!(
+            !x11_census_clears(&[Ours, Host], Ours),
+            "the window manager's window"
+        );
+        assert!(
+            !x11_census_clears(&[Ours, Host], Unplaced),
+            "an owner gone or none"
+        );
     }
 }

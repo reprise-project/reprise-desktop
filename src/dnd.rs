@@ -46,6 +46,11 @@ use smithay::{
 
 use reprisefs::dropdata;
 use reprisefs::ops::DropOp;
+
+use crate::xwayland::{
+    Asked,
+    census::{Census, Owner::Xdnd},
+};
 use reprisekit::taskbar::TaskbarHit;
 use reprisescene::{Input, SurfaceId, TreeId};
 
@@ -247,6 +252,21 @@ struct Learnt {
     /// XDND source tells only Copy and the action the source asks for,
     /// which is a copy unless the user holds Shift.
     listed: Vec<DndAction>,
+    x11_mark: X11Mark,
+}
+
+/// An X11 drag's sandbox mark (docs/security.md, "X11").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum X11Mark {
+    /// Marked until a census proves every X client a host process.
+    #[default]
+    Marked,
+    /// Unmarked: its files are read only after a census proves it again.
+    Cleared,
+    /// Marked for good, by the focus rule.
+    Held,
+    /// Marked for good, and its files never read: a census taken as they were read refused them.
+    Refused,
 }
 
 #[derive(Clone)]
@@ -255,11 +275,11 @@ pub enum Origin {
     /// A drag without a source, inside the client of this surface.
     Local(WlSurface),
     Own(Arc<dyn Source>),
-    /// An X11 program's drag, from the X11 window manager (`xdnd`); `sandboxed` as
-    /// [`x11_drag_sandboxed`] judged its program.
+    /// An X11 program's drag, from the X11 window manager (`xdnd`), marked as `Learnt::x11_mark`
+    /// says; `census` rules on a read of its files.
     X11 {
         source: Arc<dyn Source>,
-        sandboxed: bool,
+        census: Option<Census<Asked>>,
     },
 }
 
@@ -289,6 +309,36 @@ impl DragSource {
         DragSource {
             origin,
             learnt: Arc::default(),
+        }
+    }
+
+    /// An X11 program's drag of `source`, marked `mark` as it starts.
+    pub fn x11(
+        source: Arc<dyn Source>,
+        mark: X11Mark,
+        census: Option<Census<Asked>>,
+    ) -> DragSource {
+        let drag = DragSource::new(Origin::X11 { source, census });
+        drag.learnt().x11_mark = mark;
+        drag
+    }
+
+    /// A census proved an X11 drag's program and every X client host processes.
+    pub(crate) fn x11_clear(&self) {
+        let mut l = self.learnt();
+        if l.x11_mark == X11Mark::Marked {
+            l.x11_mark = X11Mark::Cleared;
+        }
+    }
+
+    pub(crate) fn x11_refuse(&self) {
+        self.learnt().x11_mark = X11Mark::Refused;
+    }
+
+    /// Send an X11 drag's `mime_type` once a census let it go.
+    pub(crate) fn x11_send(&self, mime_type: &str, fd: OwnedFd) {
+        if let Origin::X11 { source, .. } = &self.origin {
+            source.send(mime_type, fd);
         }
     }
 
@@ -374,7 +424,7 @@ impl DragSource {
     pub(crate) fn sandboxed(&self) -> bool {
         match &self.origin {
             Origin::Client(s) => crate::sandbox::resource_sandboxed(s),
-            Origin::X11 { sandboxed, .. } => *sandboxed,
+            Origin::X11 { .. } => self.learnt().x11_mark != X11Mark::Cleared,
             Origin::Local(_) | Origin::Own(_) => false,
         }
     }
@@ -414,13 +464,13 @@ impl Source for DragSource {
             }),
             Origin::Local(s) => s.metadata(),
             Origin::Own(s) => s.metadata(),
-            Origin::X11 { source, sandboxed } => source.metadata().map(|mut m| {
+            Origin::X11 { source, .. } => source.metadata().map(|mut m| {
                 for a in &self.learnt().listed {
                     if !m.dnd_actions.contains(a) {
                         m.dnd_actions.push(*a);
                     }
                 }
-                m.mime_types = marked(m.mime_types, *sandboxed);
+                m.mime_types = marked(m.mime_types, self.sandboxed());
                 m
             }),
         }
@@ -446,10 +496,25 @@ impl Source for DragSource {
         }
     }
 
+    /// An unmarked X11 drag's files wait for a census, which may refuse them (`xwayland`); a
+    /// refused drag's are never read.
     fn send(&self, mime_type: &str, fd: OwnedFd) {
         match &self.origin {
             Origin::Client(s) => Source::send(s, mime_type, fd),
             Origin::Local(_) => {}
+            Origin::X11 { source, census } if dropdata::is_file_type(mime_type) => {
+                let mark = self.learnt().x11_mark;
+                match (mark, census) {
+                    (X11Mark::Marked | X11Mark::Held, _) => source.send(mime_type, fd),
+                    (X11Mark::Cleared, Some(census)) => {
+                        let (drag, mime) = (self.clone(), mime_type.to_string());
+                        census.ask(Xdnd, Asked::DragRead { drag, mime, fd });
+                    }
+                    (X11Mark::Cleared, None) | (X11Mark::Refused, _) => {
+                        log::info!("X11 drag: a read of {mime_type} is refused");
+                    }
+                }
+            }
             Origin::Own(s) | Origin::X11 { source: s, .. } => s.send(mime_type, fd),
         }
     }
@@ -1635,10 +1700,7 @@ mod tests {
 
     #[test]
     fn an_x11_drag_allows_the_actions_its_source_lists() {
-        let source = DragSource::new(Origin::X11 {
-            source: Arc::new(Heard::default()),
-            sandboxed: false,
-        });
+        let source = DragSource::x11(Arc::new(Heard::default()), X11Mark::Cleared, None);
         let actions = || source.metadata().unwrap().dnd_actions.to_vec();
         assert_eq!(actions(), [COPY], "only what the source asks for");
         source.learnt().listed = vec![COPY, MOVE];
@@ -1646,14 +1708,33 @@ mod tests {
     }
 
     #[test]
+    fn an_x11_file_drag_is_marked_until_a_census_clears_it_and_refused_for_good_once_a_read_is() {
+        let heard = Arc::new(Heard::default());
+        let source = DragSource::x11(heard.clone(), X11Mark::Marked, None);
+        let marked = || dropdata::sandboxed(&source.metadata().unwrap().mime_types);
+        assert!(source.sandboxed() && marked());
+        source.x11_clear();
+        assert!(!source.sandboxed() && !marked());
+        source.x11_refuse();
+        source.x11_clear();
+        assert!(
+            source.sandboxed() && marked(),
+            "a refused read keeps it marked"
+        );
+        let (_read, write) = std::io::pipe().unwrap();
+        source.send(dropdata::URI_LIST, write.into());
+        assert!(
+            heard.0.lock().unwrap().is_empty(),
+            "no later read reaches the source, through any offer"
+        );
+    }
+
+    #[test]
     fn an_x11_drag_on_reprises_target_is_a_drop_its_source_hears_through() {
         use crate::xdnd::Offer;
         use smithay::input::dnd::OfferData;
         let heard = Arc::new(Heard::default());
-        let source = DragSource::new(Origin::X11 {
-            source: heard.clone(),
-            sandboxed: false,
-        });
+        let source = DragSource::x11(heard.clone(), X11Mark::Cleared, None);
         assert!(source.is_x11());
         let offer = Offer::Reprise(source.clone());
         assert!(!offer.validated(), "nothing of Reprise's takes it yet");

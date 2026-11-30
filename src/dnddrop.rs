@@ -1292,10 +1292,17 @@ mod tests {
                 uris: format!("file://{}\r\n", key.display()),
                 heard: Default::default(),
             });
-            let source = SeatSource::new(crate::dnd::Origin::X11 {
-                source: list.clone(),
-                sandboxed,
+            let mark = match sandboxed {
+                true => crate::dnd::X11Mark::Held,
+                false => crate::dnd::X11Mark::Cleared,
+            };
+            let census = crate::xwayland::census::Census::clearing(|clears, asked| {
+                if let (true, crate::xwayland::Asked::DragRead { drag, mime, fd }) = (clears, asked)
+                {
+                    drag.x11_send(&mime, fd);
+                }
             });
+            let source = SeatSource::x11(list.clone(), mark, Some(census));
             let marked = source.metadata().unwrap().mime_types;
             assert_eq!(
                 marked.iter().any(|m| m == dropdata::SANDBOXED),
