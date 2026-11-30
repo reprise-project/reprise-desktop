@@ -133,15 +133,10 @@ impl SnapBar {
         Rect::new(r.x, self.y.value(now).round() as i32, r.width, r.height)
     }
 
-    /// Where a release drops nothing at `now`: the bar as drawn, cut to the usable area; expanded,
-    /// also the strip between the area's top and the panel, across the panel's width, so the top
-    /// edge does not maximize from there.
+    /// Where a release drops nothing at `now`: the bar as drawn, cut to the usable area. Expanded,
+    /// the strip above the panel is left to the top edge, which maximizes.
     pub fn no_drop(&self, now: Instant) -> Rect {
-        let mut r = self.rect(now);
-        if self.stage == Stage::Expanded && r.y > self.work.y {
-            r = Rect::new(r.x, self.work.y, r.width, r.bottom() - self.work.y);
-        }
-        r.intersect(&self.work)
+        self.rect(now).intersect(&self.work)
     }
 
     pub fn settled(&self, now: Instant) -> bool {
@@ -221,7 +216,7 @@ mod tests {
     }
 
     #[test]
-    fn expanded_the_strip_above_the_panel_drops_nothing() {
+    fn only_the_bar_as_drawn_drops_nothing() {
         let t0 = Instant::now();
         let mut b = SnapBar::new(WORK, SIZE, t0);
         b.motion(900, 300, t0);
@@ -231,8 +226,8 @@ mod tests {
         let t2 = t1 + Duration::from_millis(500);
         assert_eq!(
             b.no_drop(t2),
-            Rect::new(513, 0, 894, 114),
-            "from the area's top to the panel's bottom"
+            Rect::new(513, 24, 894, 90),
+            "the panel, not the strip above it"
         );
         b.end(t2);
         let t3 = t2 + Duration::from_millis(500);
