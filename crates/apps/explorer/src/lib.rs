@@ -2881,9 +2881,7 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
 impl App for Lazy {
     fn title(&self) -> String {
         match &self.inner {
-            Some(ex) => {
-                (ex.search.caption(&ex.shares.shares)).unwrap_or_else(|| ex.title_of(&ex.place))
-            }
+            Some(ex) => ex.view_name(),
             None => self.start.place.title(),
         }
     }

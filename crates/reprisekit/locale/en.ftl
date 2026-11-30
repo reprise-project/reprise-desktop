@@ -928,7 +928,8 @@ toolbar-folders = Folders
 toolbar-views = Views
 toolbar-create-new-folder = Create New Folder
 
-## A command bar: the » button holding the commands that do not fit, a split command's arrow, the help mark
+## A command bar: its name, the » button holding the commands that do not fit, a split command's arrow, the help mark
+commandbar-bar = Commands
 commandbar-more = More commands
 # command is the name of the command or button the arrow belongs to.
 commandbar-more-options = { $command } options

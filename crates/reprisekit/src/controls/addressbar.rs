@@ -495,7 +495,7 @@ pub fn draw_list(
 }
 
 /// The address bar's `access` part: the "Address" label, the editable
-/// combo it labels and the Go button, under a toolbar. Returns the node
+/// combo it labels and the Go button, under a toolbar of that name. Returns the node
 /// that has the focus when the bar does, as [`combo::access`] does.
 pub fn access(
     ab: &AddressBar,
@@ -506,7 +506,11 @@ pub fn access(
     parent: NodeId,
 ) -> NodeId {
     let all = lay.label.union(&lay.field).union(&lay.go);
-    let bar = tree.push(parent, "address", access::node(Role::Toolbar, all));
+    let bar = tree.push(
+        parent,
+        "address",
+        access::named(Role::Toolbar, all, &address()),
+    );
     let label = tree.push(bar, "label", access::label(lay.label, &address(), true));
     let focus = combo::access(&ab.combo, &lay.combo, text, px, tree, bar, "combo");
     let combo = Tree::id_of(bar, "combo");

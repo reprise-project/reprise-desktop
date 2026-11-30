@@ -713,9 +713,9 @@ pub fn draw_list(
     addressbar::draw_list(c, text, p, &b.edit, &lay.edit, px);
 }
 
-/// A toolbar of a button per shown segment and its chevron, the overflow, history and
-/// Refresh buttons; while editing, the edit as [`addressbar::access`] gives it. Returns the
-/// node that has the focus when the field does.
+/// A toolbar named Address of a button per shown segment and its chevron, the overflow,
+/// history and Refresh buttons; while editing, the edit as [`addressbar::access`] gives it.
+/// Returns the node that has the focus when the field does.
 pub fn access(
     b: &Breadcrumb,
     lay: &Layout,
@@ -725,7 +725,11 @@ pub fn access(
     parent: NodeId,
 ) -> NodeId {
     let all = lay.frame.union(&lay.refresh);
-    let bar = tree.push(parent, "address", access::node(Role::Toolbar, all));
+    let bar = tree.push(
+        parent,
+        "address",
+        access::named(Role::Toolbar, all, &addressbar::address()),
+    );
     // A crumb's label is a place name drawn as it is, so an `&` in it is no access key.
     let button = |tree: &mut Tree, key: (&str, usize), r: Rect, name: &str| {
         let mut n = access::titled(Role::Button, r, name);

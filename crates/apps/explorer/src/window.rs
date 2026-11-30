@@ -653,7 +653,12 @@ pub fn access(ex: &Explorer, tree: &mut Tree, ctx: &Ctx) {
     let menus = ex.bar.access(&ex.bar_layout(ctx), tree, ROOT);
     if let Some(r) = lay.toolbar {
         let rects = toolbar::layout(&ex.toolbar, &ctx.text, px, r, &ctx.theme.controls());
-        toolbar::access(&ex.toolbar, r, &rects, &[], tree, ROOT, "toolbar");
+        let bar = toolbar::access(&ex.toolbar, r, &rects, &[], tree, ROOT, "toolbar");
+        // Named as the Toolbars menu row that shows it.
+        let name = tr!("menu-toolbars-standard-buttons");
+        if let Some(n) = tree.get_mut(bar) {
+            n.set_label(reprisekit::text::split_mnemonic(&name).0);
+        }
     }
     let search = search_field(ex, ctx)
         .map(|r| searchfield::access(&ex.navrow.search, r, &ctx.text, px, tree, ROOT, "search"));
@@ -685,7 +690,8 @@ pub fn access(ex: &Explorer, tree: &mut Tree, ctx: &Ctx) {
         tasks = taskpane::access(&ex.taskpane, &tl, tree, ROOT);
     }
     let sl = ex.view_layout(lay.view, ctx);
-    let view = shellview::access(&ex.sv, &sl, &ctx.text, px, tree, ROOT, "view");
+    let name = ex.view_name();
+    let view = shellview::access(&ex.sv, &sl, &ctx.text, px, tree, ROOT, "view", &name);
     if let Some(r) = lay.status {
         statusbar::access(&ex.status, r, ctx.theme.text, tree, ROOT);
     }
@@ -739,7 +745,8 @@ fn access_shell(ex: &Explorer, tree: &mut Tree, ctx: &Ctx, sl: &ShellLayout) {
         ex.access_pane(tree, r);
     }
     let vl = ex.view_layout(sl.view, ctx);
-    let view = shellview::access(&ex.sv, &vl, &ctx.text, px, tree, ROOT, "view");
+    let name = ex.view_name();
+    let view = shellview::access(&ex.sv, &vl, &ctx.text, px, tree, ROOT, "view", &name);
     if let Some((title, body, at, _)) = rename_balloon(ex, &vl, ctx) {
         tooltip::access_balloon_tip("rename", at, &title, body, tree, ROOT);
     }

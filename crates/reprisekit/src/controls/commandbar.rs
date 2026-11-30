@@ -560,8 +560,8 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, bar: &Commandbar, l:
     }
 }
 
-/// The bar's `access` part: a toolbar of buttons, those that open a menu saying so. » stands in
-/// for the folded commands; the help mark is a greyed button.
+/// The bar's `access` part: a toolbar named Commands of buttons, those that open a menu saying
+/// so. » stands in for the folded commands; the help mark is a greyed button.
 pub fn access(
     bar: &Commandbar,
     l: &Layout,
@@ -569,7 +569,8 @@ pub fn access(
     parent: NodeId,
     key: impl std::hash::Hash,
 ) -> NodeId {
-    let id = tree.push(parent, key, access::node(Role::Toolbar, l.bar));
+    let node = access::named(Role::Toolbar, l.bar, &tr!("commandbar-bar"));
+    let id = tree.push(parent, key, node);
     let push =
         |tree: &mut Tree, k: (u8, usize), r: Rect, label: &str, enabled: bool, menu: bool| {
             let mut n = access::button(r, label, enabled, false);

@@ -51,7 +51,9 @@ impl FileDlg {
                 );
             }
         }
-        let shell = shellview::access(&self.shell, &lay.shell, text, px, tree, root, "shell");
+        let folder = (self.crumbs.iter()).rfind(|c| Some(c.id) == self.folder);
+        let name = folder.map_or("", |c| c.label.as_str());
+        let shell = shellview::access(&self.shell, &lay.shell, text, px, tree, root, "shell", name);
         let l = label(tree, "filename label", lay.filename_label, &labels.filename);
         let first = edit_first_visible(
             text,

@@ -1334,7 +1334,7 @@ fn a_reader_scrolls_an_entry_in_without_picking_it_in_every_mode() {
         let last = sv.entries.len() - 1;
         let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
         let mut tree = Tree::window("", (300, 120));
-        access(&sv, &lay, &text, px, &mut tree, ROOT, "view");
+        access(&sv, &lay, &text, px, &mut tree, ROOT, "view", "Folder");
         let first = tree.find(Role::ListBoxOption, &sv.entries[0].name).unwrap();
         let end = tree
             .find(Role::ListBoxOption, &sv.entries[last].name)
@@ -1346,7 +1346,7 @@ fn a_reader_scrolls_an_entry_in_without_picking_it_in_every_mode() {
         assert!(reveal(&mut sv, last, &lay), "{mode:?}");
         let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
         let mut tree = Tree::window("", (300, 120));
-        access(&sv, &lay, &text, px, &mut tree, ROOT, "view");
+        access(&sv, &lay, &text, px, &mut tree, ROOT, "view", "Folder");
         let end = tree
             .find(Role::ListBoxOption, &sv.entries[last].name)
             .unwrap();
@@ -2050,7 +2050,7 @@ fn a_note_centres_its_text_and_button_at_the_top_of_the_cells() {
             "{mode:?}"
         );
         let mut tree = Tree::window("", (400, 200));
-        access(&sv, &lay, &text, px, &mut tree, ROOT, "view");
+        access(&sv, &lay, &text, px, &mut tree, ROOT, "view", "Folder");
         assert!(
             tree.find(Role::Button, "Enter Password...").is_some(),
             "{mode:?}"
@@ -2089,7 +2089,7 @@ fn a_note_with_two_buttons_centres_them_in_a_row() {
         (Some(0), Some(1), None)
     );
     let mut tree = Tree::window("", (400, 200));
-    access(&sv, &lay, &text, px, &mut tree, ROOT, "view");
+    access(&sv, &lay, &text, px, &mut tree, ROOT, "view", "Folder");
     for name in ["Search Computer", "Search Home"] {
         assert!(tree.find(Role::Button, name).is_some(), "{name}");
     }
@@ -2248,7 +2248,7 @@ fn a_note_without_a_button_shows_its_text_alone() {
             got.push((format!("{mode:?} @{s}"), crate::pins::fnv(&said)));
         }
         let mut tree = Tree::window("", (300, 120));
-        access(&sv, &lay, &text, px, &mut tree, ROOT, "view");
+        access(&sv, &lay, &text, px, &mut tree, ROOT, "view", "Folder");
         assert!(
             tree.find(Role::Button, "").is_none(),
             "{mode:?}: no button node"

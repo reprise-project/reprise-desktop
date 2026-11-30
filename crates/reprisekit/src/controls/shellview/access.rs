@@ -20,12 +20,13 @@ pub(super) fn cells_area(sv: &ShellView, lay: &Layout) -> Rect {
     }
 }
 
-/// The shell view's `access` part, the same in every mode: a list with one
-/// option per entry, named by its name and described by its Details columns
+/// The shell view's `access` part, the same in every mode: a list named `name` (the folder it
+/// shows) with one option per entry, named by its name and described by its Details columns
 /// ("Size: 2 KB, Type: Text Document"), the selected ones marked. The list's
 /// bounds are the cells' area, so an entry scrolled out lies outside them,
 /// where a reader can ask to scroll it in ([`reveal`]). A rename in progress is a text
 /// input, and a [`super::Note`] its text and button. Returns the node that has the focus: the rename field, else the focused entry, else the list.
+#[allow(clippy::too_many_arguments)]
 pub fn access(
     sv: &ShellView,
     lay: &Layout,
@@ -34,9 +35,10 @@ pub fn access(
     tree: &mut Tree,
     parent: NodeId,
     key: impl std::hash::Hash,
+    name: &str,
 ) -> NodeId {
     let area = cells_area(sv, lay);
-    let mut n = access::node(Role::ListBox, area);
+    let mut n = access::titled(Role::ListBox, area, name);
     n.set_multiselectable();
     access::focusable(&mut n, true);
     let id = tree.push(parent, key, n);
