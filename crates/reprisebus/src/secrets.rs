@@ -961,11 +961,19 @@ mod tests {
         let mut first: Until<'_> = pin!(async {
             async_io::Timer::after(Duration::from_millis(200)).await;
         });
+        // The second's `until` also bounds its wait for the turn, so it starts once the first ended.
+        let first_ended = futures_util::lock::Mutex::new(());
+        let held = first_ended.try_lock().unwrap();
         let mut second: Until<'_> = pin!(async {
-            async_io::Timer::after(Duration::from_secs(1)).await;
+            let _ = first_ended.lock().await;
+            async_io::Timer::after(Duration::from_millis(200)).await;
         });
         let _ = crate::wait(futures_lite::future::zip(
-            secrets.prompt(&prompt_path(), Some(&mut first)),
+            async {
+                let answer = secrets.prompt(&prompt_path(), Some(&mut first)).await;
+                drop(held);
+                answer
+            },
             secrets.prompt(&prompt_path(), Some(&mut second)),
         ));
         let one = ["armed", "shown", "dismissed", "closed", "disarmed"];
