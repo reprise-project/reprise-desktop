@@ -233,6 +233,7 @@ impl SchedTasks {
             .collect();
         let mut list = List::new(columns);
         list.view.frame = true;
+        list.view.sorts = true;
         let mut form = Form::new(buttons(false));
         form.set_focus(None);
         SchedTasks {

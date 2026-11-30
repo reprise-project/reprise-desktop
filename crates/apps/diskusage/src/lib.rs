@@ -242,6 +242,7 @@ impl DiskUsage {
             .collect();
         let mut list: List<Lines> = List::new(columns);
         list.view.frame = true;
+        list.view.sorts = true;
         list.view.rows.globs = reprisefs::apps::mime_globs();
         list.view.sort = Some(model::arrow(Sort::Size, false));
         let mut form = Form::new(buttons(false));

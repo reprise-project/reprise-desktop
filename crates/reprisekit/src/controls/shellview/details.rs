@@ -89,6 +89,38 @@ pub enum Field {
     Free,
 }
 
+impl Field {
+    const ALL: [Field; 8] = [
+        Field::Name,
+        Field::Folder,
+        Field::Size,
+        Field::Kind,
+        Field::Modified,
+        Field::Deleted,
+        Field::Total,
+        Field::Free,
+    ];
+
+    /// The name a host saves the field under, as in a saved column order.
+    pub fn key(self) -> &'static str {
+        match self {
+            Field::Name => "name",
+            Field::Folder => "folder",
+            Field::Size => "size",
+            Field::Kind => "type",
+            Field::Modified => "modified",
+            Field::Deleted => "deleted",
+            Field::Total => "total",
+            Field::Free => "free",
+        }
+    }
+
+    /// The field [`Field::key`] names.
+    pub fn from_key(key: &str) -> Option<Field> {
+        Field::ALL.into_iter().find(|f| f.key() == key)
+    }
+}
+
 pub fn details_fields() -> Vec<Field> {
     vec![Field::Name, Field::Size, Field::Kind, Field::Modified]
 }
@@ -145,8 +177,13 @@ pub fn bin_fields() -> Vec<Field> {
 /// Date Modified 120.
 pub fn search_columns() -> Vec<listview::Column> {
     let mut cols = details_columns();
-    cols.insert(1, listview::Column::new(&tr!("details-in-folder"), 180));
+    cols.insert(1, in_folder_column());
     cols
+}
+
+/// Search results' In Folder column, 180 wide.
+pub fn in_folder_column() -> listview::Column {
+    listview::Column::new(&tr!("details-in-folder"), 180)
 }
 
 pub fn search_fields() -> Vec<Field> {
@@ -290,6 +327,9 @@ pub(super) fn details_listview(sv: &ShellView) -> DetailsView<'_> {
         thumb: Default::default(),
         typed: Default::default(),
         note: None,
+        reorder: sv.reorder,
+        sorts: true,
+        moving: sv.moving,
     }
 }
 
@@ -323,6 +363,8 @@ pub(super) fn with_details<T>(
         fields,
         bars,
         header,
+        reorder,
+        moving,
         ..
     } = sv;
     let mut lv = listview::ListView {
@@ -348,6 +390,9 @@ pub(super) fn with_details<T>(
         thumb: Default::default(),
         typed: Default::default(),
         note: None,
+        reorder: *reorder,
+        sorts: true,
+        moving: *moving,
     };
     let lv_lay = listview::layout(&lv, lay.frame, &lay.controls);
     let out = f(&mut lv, &lv_lay);
@@ -358,4 +403,57 @@ pub(super) fn with_details<T>(
     *focus_ring = lv.focus_ring;
     *edit = lv.edit;
     out
+}
+
+/// A left press at `x` on Details' column `i` title ([`listview::ListView::press_header`]).
+pub fn press_header(sv: &mut ShellView, i: usize, x: i32) {
+    let mut lv = details_listview(sv);
+    lv.press_header(i, x);
+    let moving = lv.moving;
+    sv.moving = moving;
+}
+
+/// The pointer at `x` with a Details title held for a move
+/// ([`listview::ListView::drag_header`]). True when what draws changed.
+pub fn drag_header(sv: &mut ShellView, lay: &Layout, x: i32) -> bool {
+    let (mut lv, lv_lay) = details_in(sv, lay);
+    let changed = lv.drag_header(&lv_lay, x);
+    let (moving, header) = (lv.moving, lv.header);
+    (sv.moving, sv.header) = (moving, header);
+    changed
+}
+
+/// The release ends a Details title's move: the column's old and new index when it moves
+/// ([`listview::ListView::drop_header`]). The host applies it with [`move_column`].
+pub fn drop_header(sv: &mut ShellView) -> Option<(usize, usize)> {
+    let mut lv = details_listview(sv);
+    let moved = lv.drop_header();
+    let moving = lv.moving;
+    sv.moving = moving;
+    moved
+}
+
+/// Drop a held Details title where it was ([`listview::ListView::cancel_move`]). True when one
+/// was held.
+pub fn cancel_move(sv: &mut ShellView) -> bool {
+    let mut lv = details_listview(sv);
+    let held = lv.cancel_move();
+    let (moving, header) = (lv.moving, lv.header);
+    (sv.moving, sv.header) = (moving, header);
+    held
+}
+
+/// Move Details' column `from` to index `to`, its field with it and the sort following it.
+pub fn move_column(sv: &mut ShellView, from: usize, to: usize) {
+    let n = sv.columns.len().min(sv.fields.len());
+    if from >= n || to >= n {
+        return;
+    }
+    let col = sv.columns.remove(from);
+    sv.columns.insert(to, col);
+    let field = sv.fields.remove(from);
+    sv.fields.insert(to, field);
+    sv.sort = sv
+        .sort
+        .map(|(i, asc)| (listview::moved_index(i, from, to), asc));
 }

@@ -209,7 +209,12 @@ fn a_long_list_publishes_the_rows_in_view_and_the_focused_row() {
     assert!((28..=30).contains(&n));
     let mut tree = Tree::window("", (200, r.height));
     lv.access(&lay, &mut tree, ROOT, "list");
-    let list = tree.get(ROOT).unwrap().children()[0];
+    let list = tree.get(ROOT).unwrap().children()[1];
+    assert_eq!(
+        tree.get(list).unwrap().role(),
+        Role::ListBox,
+        "after the header"
+    );
     let node = tree.get(list).unwrap();
     let rows = node.children();
     assert_eq!(
@@ -2182,4 +2187,395 @@ fn a_list_with_check_boxes_draws_no_tree() {
             == drawn(&|c| draw(c, &text, &p, &flat, &lay, None, 11)),
         "the same pixels as the flat list"
     );
+}
+
+/// Name 60, Size 40, Type 50 and Date 50 wide, column moves on: their edges sit at x 62, 102,
+/// 152 and 202 inside the 2 px frame.
+fn movable() -> ListView {
+    ListView {
+        columns: vec![
+            Column::new("Name", 60),
+            Column::new("Size", 40),
+            Column::new("Type", 50),
+            Column::new("Date", 50),
+        ],
+        rows: (0..3)
+            .map(|i| Row {
+                icon: None,
+                cells: vec![
+                    format!("file{i}"),
+                    "1 KB".into(),
+                    "Text".into(),
+                    "Today".into(),
+                ],
+            })
+            .collect(),
+        reorder: true,
+        ..Default::default()
+    }
+}
+
+const MOVE_R: Rect = Rect::new(0, 0, 220, 80);
+
+/// Press `from`'s title at `x`, drag it to `to` and let go: the move the release reports.
+fn drag_title(
+    lv: &mut ListView,
+    lay: &Layout,
+    from: usize,
+    x: i32,
+    to: i32,
+) -> Option<(usize, usize)> {
+    lv.header.press(Some(from), false);
+    lv.press_header(from, x);
+    lv.drag_header(lay, to);
+    lv.drop_header()
+}
+
+#[test]
+fn a_title_wiggled_less_than_the_move_distance_is_still_a_click() {
+    let mut lv = movable();
+    let lay = layout(&lv, MOVE_R, &ControlMetrics::CLASSIC);
+    lv.header.press(Some(1), false);
+    lv.press_header(1, 80);
+    assert!(
+        !lv.drag_header(&lay, 80 + MOVE_PX - 1),
+        "a wiggle draws nothing new"
+    );
+    assert_eq!(lv.header.release(), Some(1), "the release on it clicks");
+    assert_eq!(lv.drop_header(), None);
+    assert_eq!(lv.moving, None);
+}
+
+#[test]
+fn a_title_dragged_past_the_move_distance_follows_and_its_release_sorts_nothing() {
+    let mut lv = movable();
+    let lay = layout(&lv, MOVE_R, &ControlMetrics::CLASSIC);
+    lv.header.press(Some(1), false);
+    lv.press_header(1, 80);
+    assert!(
+        lv.drag_header(&lay, 80 + MOVE_PX + 1),
+        "the title goes live"
+    );
+    assert!(lv.moving.is_some_and(|m| m.live));
+    assert!(lv.drag_header(&lay, 90), "the ghost follows");
+    assert!(!lv.drag_header(&lay, 90), "the same spot draws nothing new");
+    assert_eq!(lv.header.release(), None, "the release sorts nothing");
+}
+
+#[test]
+fn a_title_drops_at_the_column_edge_nearest_the_pointer() {
+    let lay = layout(&movable(), MOVE_R, &ControlMetrics::CLASSIC);
+    for (from, to_x, want) in [
+        (1, 150, Some((1, 2))),
+        (1, 200, Some((1, 3))),
+        (1, 500, Some((1, 3))),
+        (2, 64, Some((2, 1))),
+        (3, 70, Some((3, 1))),
+        (2, 5, Some((2, 1))),
+        (1, 60, None),
+        (1, 104, None),
+        (3, 210, None),
+    ] {
+        let mut lv = movable();
+        assert_eq!(
+            drag_title(&mut lv, &lay, from, 1000, to_x),
+            want,
+            "column {from} dropped at x {to_x}"
+        );
+        assert_eq!(lv.moving, None, "the release lets go");
+    }
+}
+
+#[test]
+fn the_first_column_never_moves_and_a_list_without_reorder_moves_none() {
+    let mut lv = movable();
+    let lay = layout(&lv, MOVE_R, &ControlMetrics::CLASSIC);
+    lv.press_header(0, 20);
+    assert_eq!(lv.moving, None, "Name stays first");
+    assert!(!lv.drag_header(&lay, 140));
+    let mut fixed = movable();
+    fixed.reorder = false;
+    assert_eq!(drag_title(&mut fixed, &lay, 2, 120, 64), None);
+    assert_eq!(fixed.moving, None);
+}
+
+#[test]
+fn esc_and_a_lost_pointer_drop_a_held_title_where_it_was() {
+    let mut lv = movable();
+    let lay = layout(&lv, MOVE_R, &ControlMetrics::CLASSIC);
+    lv.header.press(Some(2), false);
+    lv.press_header(2, 120);
+    lv.drag_header(&lay, 64);
+    assert!(lv.cancel_move());
+    assert_eq!(lv.drop_header(), None);
+    assert!(!lv.cancel_move(), "nothing left to drop");
+    lv.press_header(2, 120);
+    lv.header.press(Some(2), false);
+    assert!(lv.cancel_move(), "a held title's click goes too");
+    assert_eq!(lv.header.release(), None);
+    lv.press_header(2, 120);
+    lv.drag_header(&lay, 64);
+    lv.cancel_pointer();
+    assert_eq!(lv.moving, None);
+}
+
+#[test]
+fn a_scrolled_list_at_twice_the_text_drops_at_its_drawn_edges() {
+    let cm = ControlMetrics {
+        text: TextUnits::new(22, 11),
+        ..ControlMetrics::CLASSIC
+    };
+    let mut lv = movable();
+    lv.left = 50;
+    let lay = layout(&lv, MOVE_R, &cm);
+    assert!(lv.left_in(&lay) == 50, "the columns overflow and scroll");
+    // At 200% the edges sit at 122, 202, 302 and 402, 50 px further left.
+    let edge = |k: i32| lay.header.x + [120, 200, 300, 400][k as usize] - 50;
+    assert_eq!(drag_title(&mut lv, &lay, 1, 100, edge(2) + 3), Some((1, 2)));
+    assert_eq!(drag_title(&mut lv, &lay, 2, 200, edge(0) - 3), Some((2, 1)));
+    assert_eq!(
+        drag_title(&mut lv, &lay, 1, 100, edge(3)),
+        Some((1, 2)),
+        "past the strip's right end the pointer holds to it"
+    );
+}
+
+#[test]
+fn a_drop_edge_scrolled_just_out_of_the_header_marks_the_header_end() {
+    crate::pins::fonts();
+    let text = TextRenderer::load(&FontConfig::default());
+    let theme = Theme::default();
+    let cm = ControlMetrics {
+        text: TextUnits::new(22, 11),
+        ..ControlMetrics::CLASSIC
+    };
+    let mut lv = movable();
+    lv.left = 125;
+    let lay = layout(&lv, MOVE_R, &cm);
+    assert_eq!(lv.left_in(&lay), 125);
+    // Name's right edge sits 5 px left of the header; Type's title starts at 75.
+    lv.press_header(2, lay.header.x + 100);
+    lv.drag_header(&lay, lay.header.x + 10);
+    assert_eq!(lv.move_gap(&lay), Some(1), "after Name");
+    let mut c = Canvas::new(MOVE_R.width as u32, MOVE_R.height as u32);
+    draw(
+        &mut c,
+        &text,
+        &theme.paint(),
+        &lv,
+        &lay,
+        None,
+        theme.fonts.size_px,
+    );
+    let ink = theme.colors.window_text.argb();
+    let head = lay.header;
+    let marked: Vec<i32> = (head.x..head.right())
+        .filter(|&x| (head.y..head.bottom()).all(|y| c.get(x, y) == ink))
+        .collect();
+    assert_eq!(
+        marked,
+        [head.x, head.x + 1],
+        "the mark at the header's left end"
+    );
+}
+
+#[test]
+fn a_held_title_in_a_header_squeezed_narrower_than_the_mark_drops_nowhere_and_draws() {
+    crate::pins::fonts();
+    let text = TextRenderer::load(&FontConfig::default());
+    let theme = Theme::default();
+    let mut lv = movable();
+    let mut lay = layout(&lv, MOVE_R, &ControlMetrics::CLASSIC);
+    lv.press_header(1, lay.header.x + 80);
+    lv.drag_header(&lay, lay.header.x + 145);
+    assert_eq!(lv.move_gap(&lay), Some(3));
+    let mut c = Canvas::new(MOVE_R.width as u32, MOVE_R.height as u32);
+    for w in [1, 0] {
+        lay.header.width = w;
+        draw(
+            &mut c,
+            &text,
+            &theme.paint(),
+            &lv,
+            &lay,
+            None,
+            theme.fonts.size_px,
+        );
+        lv.drag_header(&lay, lay.header.x + 100);
+        assert_eq!(lv.move_gap(&lay), None, "{w} px wide");
+    }
+}
+
+#[test]
+fn moved_index_shifts_the_columns_between_from_and_to() {
+    for (i, from, to, want) in [
+        (1, 1, 3, 3),
+        (2, 1, 3, 1),
+        (3, 1, 3, 2),
+        (0, 1, 3, 0),
+        (4, 1, 3, 4),
+        (3, 3, 1, 1),
+        (1, 3, 1, 2),
+        (2, 3, 1, 3),
+        (0, 3, 1, 0),
+        (2, 2, 2, 2),
+    ] {
+        assert_eq!(moved_index(i, from, to), want, "column {i}, {from} to {to}");
+    }
+}
+
+#[test]
+fn move_column_moves_the_column_and_the_sort_follows_it() {
+    let mut lv = movable();
+    lv.sort = Some((2, false));
+    lv.move_column(2, 1);
+    let titles: Vec<&str> = lv.columns.iter().map(|c| c.title.as_str()).collect();
+    assert_eq!(titles, ["Name", "Type", "Size", "Date"]);
+    assert_eq!(lv.sort, Some((1, false)), "Type stays sorted");
+    lv.move_column(1, 3);
+    assert_eq!(lv.sort, Some((3, false)));
+    lv.move_column(0, 9);
+    assert_eq!(lv.columns.len(), 4, "a column out of range moves nothing");
+}
+
+#[test]
+fn the_header_is_a_group_of_column_headers_in_their_order() {
+    use crate::access::accesskit::{Action, SortDirection};
+    let mut lv = movable();
+    lv.sort = Some((2, true));
+    lv.sorts = true;
+    let lay = layout(&lv, MOVE_R, &ControlMetrics::CLASSIC);
+    let headers = |lv: &ListView| {
+        let mut t = Tree::window("list", (220, 80));
+        lv.access(&lay, &mut t, crate::access::ROOT, "list");
+        let group = t
+            .nodes()
+            .find(|(_, n)| n.role() == Role::Group)
+            .map(|(id, _)| id)
+            .expect("the header group");
+        let kids: Vec<NodeId> = t.get(group).unwrap().children().to_vec();
+        kids.iter()
+            .map(|&k| {
+                let n = t.get(k).unwrap();
+                assert_eq!(n.role(), Role::ColumnHeader);
+                assert_eq!(n.supports_action(Action::Click), lv.sorts);
+                (
+                    n.label().unwrap_or_default().to_string(),
+                    n.sort_direction(),
+                    k,
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let got = headers(&lv);
+    let names: Vec<&str> = got.iter().map(|(l, ..)| l.as_str()).collect();
+    assert_eq!(names, ["Name", "Size", "Type", "Date"]);
+    assert_eq!(got[2].1, Some(SortDirection::Ascending));
+    assert_eq!(got[1].1, None);
+    let type_id = got[2].2;
+    lv.move_column(2, 1);
+    lv.sort = lv.sort.map(|(i, _)| (i, false));
+    let got = headers(&lv);
+    let names: Vec<&str> = got.iter().map(|(l, ..)| l.as_str()).collect();
+    assert_eq!(names, ["Name", "Type", "Size", "Date"], "the moved order");
+    assert_eq!(got[1].1, Some(SortDirection::Descending));
+    assert_eq!(got[1].2, type_id, "Type keeps its node through the move");
+    lv.sorts = false;
+    headers(&lv);
+}
+
+/// Pinned per look at scale 1 and 2: Size dragged over Type, and dragged where it would stay,
+/// which draws no mark.
+#[test]
+fn a_title_held_for_a_move_draws_its_ghost_and_drop_mark_in_every_look() {
+    use crate::interface::Interface;
+    crate::pins::fonts();
+    let text = TextRenderer::load(&FontConfig::default());
+    let glass = crate::glass::Settings::default();
+    let looks = [
+        (Interface::Classic, false),
+        (Interface::Blue, false),
+        (Interface::Blue, true),
+        (Interface::Glass, false),
+    ];
+    let mut pins = Vec::new();
+    for (i, dark) in looks {
+        let base = crate::interfaces::theme_with(i, crate::blue::Variant::Blue, dark, &glass);
+        for s in [1, 2] {
+            let theme = base.scaled(s);
+            let p = Paint { s, ..theme.paint() };
+            let at = format!("{i:?}{} @{s}", if dark { " dark" } else { "" });
+            let lay = layout(&movable(), MOVE_R, &base.look.controls_at_100());
+            let render = |lv: &ListView| {
+                let mut c = Canvas::new((MOVE_R.width * s) as u32, (MOVE_R.height * s) as u32);
+                draw(&mut c, &text, &p, lv, &lay, None, theme.fonts.size_px);
+                c
+            };
+            let head = lay.header.scaled(s);
+            let row = |c: &Canvas, y: i32| -> Vec<u32> {
+                (head.x..head.right()).map(|x| c.get(x, y)).collect()
+            };
+            let plain = render(&movable());
+            let mut lv = movable();
+            lv.press_header(1, lay.header.x + 80);
+            lv.drag_header(&lay, lay.header.x + 145);
+            assert_eq!(lv.move_gap(&lay), Some(3), "{at}");
+            let moving = render(&lv);
+            let mid = head.y + head.height / 2;
+            assert_ne!(row(&moving, mid), row(&plain, mid), "{at}: the ghost shows");
+            let ink = if i == Interface::Classic {
+                theme.colors.window_text
+            } else {
+                theme.colors.hilight
+            }
+            .argb();
+            let edge = (lay.header.x + 150) * s;
+            let marked: Vec<i32> = (head.x..head.right())
+                .filter(|&x| (head.y..head.bottom()).all(|y| moving.get(x, y) == ink))
+                .collect();
+            assert_eq!(
+                marked,
+                (edge - s..edge + s).collect::<Vec<_>>(),
+                "{at}: the mark straddles Type's far edge"
+            );
+            let mut home = movable();
+            home.press_header(1, lay.header.x + 80);
+            home.drag_header(&lay, lay.header.x + 100);
+            assert_eq!(home.move_gap(&lay), None, "{at}");
+            let stays = render(&home);
+            assert!(
+                !(head.x..head.right())
+                    .any(|x| (head.y..head.bottom()).all(|y| stays.get(x, y) == ink)),
+                "{at}: no mark where the title would stay"
+            );
+            pins.push((at.clone(), fnv(&moving)));
+            pins.push((format!("{at} in place"), fnv(&stays)));
+        }
+    }
+    crate::pins::check("controls/listview_header_move", &pins);
+}
+
+/// A window draws on a canvas that carries its scale, the paint at scale 1: the ghost and the
+/// mark land in device pixels there too.
+#[test]
+fn a_title_held_for_a_move_draws_on_a_canvas_at_scale_2() {
+    crate::pins::fonts();
+    let text = TextRenderer::load(&FontConfig::default());
+    let theme = Theme::default();
+    let lay = layout(&movable(), MOVE_R, &ControlMetrics::CLASSIC);
+    let mut lv = movable();
+    lv.press_header(1, lay.header.x + 80);
+    lv.drag_header(&lay, lay.header.x + 145);
+    let mut c = Canvas::with_scale(MOVE_R.width as u32, MOVE_R.height as u32, 2);
+    let p = classic_paint(&theme.colors, 1);
+    draw(&mut c, &text, &p, &lv, &lay, None, theme.fonts.size_px);
+    let ink = theme.colors.window_text.argb();
+    let (dw, _) = c.device_size();
+    let head = lay.header.scaled(2);
+    let at = |x: i32, y: i32| c.pixels[(y * dw as i32 + x) as usize];
+    let marked: Vec<i32> = (head.x..head.right())
+        .filter(|&x| (head.y..head.bottom()).all(|y| at(x, y) == ink))
+        .collect();
+    let edge = (lay.header.x + 150) * 2;
+    assert_eq!(marked, (edge - 2..edge + 2).collect::<Vec<_>>());
 }

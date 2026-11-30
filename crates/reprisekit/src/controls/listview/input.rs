@@ -95,9 +95,10 @@ impl<R: Rows> ListView<R> {
     }
 
     /// Let go of the pointer outright, for a host whose window will not see the release: the held
-    /// box, the grabbed thumb, the held header column and bar part.
+    /// box, the grabbed thumb, the held header column, a column move and the bar part.
     pub fn cancel_pointer(&mut self) {
         self.held_check.clear();
+        self.moving = None;
         self.thumb = ThumbDrag::default();
         self.header.clear();
         self.bars.clear();
