@@ -11,10 +11,10 @@
 //! A save follows the new profile's flags key by key, since NetworkManager sends with it only the
 //! agent-owned secrets its update held ([`diff`]): a key no longer exactly AGENT_OWNED, or gone
 //! from the profile, loses its item; an AGENT_OWNED key with a value is written; one without
-//! keeps its item; an item for a key the agent doesn't know stays. A save never shows the
-//! keyring's prompt, so a locked keyring fails it. A write deletes the key's older unlocked items,
-//! so a lookup reads the new one. Writes and deletes of one uuid run one at a time, in the order
-//! their [`Turns`] were taken.
+//! keeps its item; an item for a key the agent doesn't know stays. A save shows the keyring's
+//! prompt only for a connection the session is starting, so otherwise a locked keyring fails it.
+//! A write deletes the key's older unlocked items, so a lookup reads the new one. Writes and
+//! deletes of one uuid run one at a time, in the order their [`Turns`] were taken.
 
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;
@@ -600,8 +600,14 @@ async fn put(
     Ok(())
 }
 
-/// Makes the keyring follow a save of `s` ([`diff`]), only this user's when `owned`.
-pub async fn save(conn: &zbus::Connection, s: &Settings, owned: bool) -> Result<(), String> {
+/// Makes the keyring follow a save of `s` ([`diff`]), only this user's when `owned`. A locked
+/// keyring shows its prompt only with `prompt`, which ends it early.
+pub async fn save(
+    conn: &zbus::Connection,
+    s: &Settings,
+    owned: bool,
+    prompt: Option<Until<'_>>,
+) -> Result<(), String> {
     let uuid = s.text("connection", "uuid");
     let Some(sec) = open(conn).await else {
         return match diff(s, &BTreeSet::new()).is_empty() {
@@ -609,12 +615,18 @@ pub async fn save(conn: &zbus::Connection, s: &Settings, owned: bool) -> Result<
             false => Err("no Secret Service to keep the secrets".into()),
         };
     };
-    let out = apply(&sec, s, uuid, &binding(s, owned)).await;
+    let out = apply(&sec, s, uuid, &binding(s, owned), prompt).await;
     sec.close().await;
     out
 }
 
-async fn apply(sec: &Secrets, s: &Settings, uuid: &str, bound: &[Attribute]) -> Result<(), String> {
+async fn apply(
+    sec: &Secrets,
+    s: &Settings,
+    uuid: &str,
+    bound: &[Attribute],
+    mut prompt: Option<Until<'_>>,
+) -> Result<(), String> {
     let items = sec
         .search(&HashMap::from([(UUID, uuid)]), None)
         .await
@@ -634,7 +646,8 @@ async fn apply(sec: &Secrets, s: &Settings, uuid: &str, bound: &[Attribute]) -> 
             }
             Change::Write(slot, value) => {
                 let label = label(id, service, &slot);
-                let out = put(sec, (uuid, bound), &label, &slot, value, None).await;
+                // The first write's prompt unlocks the keyring for the rest.
+                let out = put(sec, (uuid, bound), &label, &slot, value, prompt.take()).await;
                 (slot, out.map(|()| "written"))
             }
         };

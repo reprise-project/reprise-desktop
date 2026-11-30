@@ -42,6 +42,8 @@ pub struct State {
     /// No collection holds the default alias.
     pub no_default: bool,
     pub shown: Shown,
+    /// A completing prompt waits for a message or the close of this channel first.
+    pub gate: Option<async_channel::Receiver<()>>,
     /// Each call, in order: the method's name, and the item's number for an item's.
     pub calls: Vec<String>,
     /// Each `SearchItems`' attributes.
@@ -66,6 +68,14 @@ impl State {
     pub fn without_default(self) -> State {
         State {
             no_default: true,
+            ..self
+        }
+    }
+
+    /// A completing prompt that waits for `gate` first.
+    pub fn gated(self, gate: async_channel::Receiver<()>) -> State {
+        State {
+            gate: Some(gate),
             ..self
         }
     }
@@ -299,14 +309,18 @@ impl Prompt {
         _window_id: String,
         #[zbus(signal_emitter)] e: SignalEmitter<'_>,
     ) -> zbus::fdo::Result<()> {
-        let result = {
-            let mut s = self.0.call("Prompt");
+        let gate = {
+            let s = self.0.call("Prompt");
             if s.shown == Shown::Hangs {
                 return Ok(());
             }
-            s.locked = false;
-            Variant::from(Vec::<OwnedObjectPath>::new())
+            s.gate.clone()
         };
+        if let Some(gate) = gate {
+            let _ = gate.recv().await;
+        }
+        self.0.lock().locked = false;
+        let result = Variant::from(Vec::<OwnedObjectPath>::new());
         Prompt::completed(&e, false, result).await?;
         Ok(())
     }
