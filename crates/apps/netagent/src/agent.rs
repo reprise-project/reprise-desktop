@@ -1077,7 +1077,8 @@ impl Agent {
                 return Err(withdrawn());
             }
             let due = (Instant::now() + LOOKUP_MAX).min(end);
-            // The prompt ends one call before the lookup is due, so its Dismiss fits.
+            // The prompt ends one call before the lookup is due, so its Dismiss and the close of
+            // its window fit.
             let prompt_end = due - secrets::CALL;
             let stop: Until<'_> = pin!(async {
                 let deadline = async {

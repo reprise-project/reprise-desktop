@@ -2,7 +2,8 @@
 //! session: whether someone sees the desktop (the seat's own outputs, or a remote client), and
 //! whether that view's lock is up. logind can't tell: a remote desktop session in the background
 //! is inactive, and lock mode sets `LockedHint` while the remote side works unlocked. The same
-//! object takes reprise-netagent's [`arm_keyring_prompt`] and [`disarm_keyring_prompt`].
+//! object takes reprise-netagent's [`arm_keyring_prompt`], [`disarm_keyring_prompt`] and
+//! [`close_keyring_prompt`].
 
 use crate::bounded;
 
@@ -33,18 +34,39 @@ pub fn name(session: &str) -> Option<String> {
 const ARM_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// Asks the compositor holding view name `name` to let the keyring's next prompt window take the
-/// keyboard; returns once armed. Only reprise-netagent may ask.
-pub async fn arm_keyring_prompt(conn: &zbus::Connection, name: &str) -> zbus::Result<()> {
-    keyring_grant(conn, name, "ArmKeyringPrompt").await
+/// keyboard; returns the grant's serial once armed. Only reprise-netagent may ask.
+pub async fn arm_keyring_prompt(conn: &zbus::Connection, name: &str) -> zbus::Result<u64> {
+    let call = conn.call_method(Some(name), PATH, Some(INTERFACE), "ArmKeyringPrompt", &());
+    crate::within(ARM_WAIT, call).await?.body().deserialize()
 }
 
-/// Ends the grant [`arm_keyring_prompt`] armed at view name `name`, once that prompt is over.
-pub async fn disarm_keyring_prompt(conn: &zbus::Connection, name: &str) -> zbus::Result<()> {
-    keyring_grant(conn, name, "DisarmKeyringPrompt").await
+/// Ends grant `serial` at view name `name`, once that prompt is over.
+pub async fn disarm_keyring_prompt(
+    conn: &zbus::Connection,
+    name: &str,
+    serial: u64,
+) -> zbus::Result<()> {
+    keyring_grant(conn, name, "DisarmKeyringPrompt", serial).await
 }
 
-async fn keyring_grant(conn: &zbus::Connection, name: &str, method: &str) -> zbus::Result<()> {
-    let call = conn.call_method(Some(name), PATH, Some(INTERFACE), method, &());
+/// Asks the compositor holding view name `name` to close the prompt window grant `serial` gave the
+/// keyboard, after the prompt was dismissed: the prompter leaves a dismissed prompt's window up.
+pub async fn close_keyring_prompt(
+    conn: &zbus::Connection,
+    name: &str,
+    serial: u64,
+) -> zbus::Result<()> {
+    keyring_grant(conn, name, "CloseKeyringPrompt", serial).await
+}
+
+async fn keyring_grant(
+    conn: &zbus::Connection,
+    name: &str,
+    method: &str,
+    serial: u64,
+) -> zbus::Result<()> {
+    let body = (serial,);
+    let call = conn.call_method(Some(name), PATH, Some(INTERFACE), method, &body);
     crate::within(ARM_WAIT, call).await.map(drop)
 }
 

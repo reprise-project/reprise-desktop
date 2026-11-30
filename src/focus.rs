@@ -312,13 +312,17 @@ impl State {
             .then(|| self.focused.and_then(|f| self.prompt_pid(f)))
             .flatten();
         let new_prompt = self.prompt_pid(w);
-        let keyring = new_prompt.is_some_and(|pid| {
+        let keyring = new_prompt.and_then(|pid| {
             let now = std::time::Instant::now();
-            mapfocus::keyring_granted(pid, &mut self.keyring_grant, caller, now)
+            mapfocus::keyring_granted(pid, &mut self.keyring_grant.armed, caller, now)
         });
-        if keyring {
-            log::info!("window {w:?} is the keyring's armed prompt and takes the keyboard");
+        if let Some(serial) = keyring {
+            log::info!(
+                "window {w:?} is the keyring's armed prompt {serial} and takes the keyboard"
+            );
+            self.keyring_grant.window = Some((serial, w));
         }
+        let keyring = keyring.is_some();
         let new = mapfocus::Arrival {
             activated,
             client: client(self, w),
@@ -343,6 +347,33 @@ impl State {
             );
         }
         takes
+    }
+
+    /// Carries out reprise-netagent's `call` on the keyring prompt's grants
+    /// ([`mapfocus::KeyringGrant`]); the serial an `Arm` answered, else 0.
+    pub fn keyring_call(&mut self, call: crate::tray::KeyringCall) -> u64 {
+        use crate::tray::KeyringCall;
+        match call {
+            KeyringCall::Arm => {
+                let serial = self.keyring_grant.arm(std::time::Instant::now());
+                log::info!("the keyring's next prompt window may take the keyboard ({serial})");
+                return serial;
+            }
+            KeyringCall::Disarm(serial) => {
+                if self.keyring_grant.disarm(serial) {
+                    log::info!(
+                        "the keyring's prompt {serial} is over before a window took the keyboard"
+                    );
+                }
+            }
+            KeyringCall::Close(serial) => {
+                if let Some(w) = self.keyring_grant.take_window(serial) {
+                    log::info!("closing the keyring's withdrawn prompt {serial} {w:?}");
+                    self.close(w);
+                }
+            }
+        }
+        0
     }
 
     /// A trusted token for a window opened for the process `lineage` and `session` describe while

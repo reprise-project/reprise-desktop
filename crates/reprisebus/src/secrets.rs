@@ -29,6 +29,10 @@ pub const CALL: Duration = Duration::from_secs(5);
 /// prompt: time to type a keyring password, after which a prompt nobody answers frees the thread.
 pub const PROMPT_WAIT: Duration = Duration::from_secs(120);
 
+/// One prompt at a time for the whole process, as gnome-keyring shows them, so the window the
+/// compositor's grant focuses is that prompt's ([`Secrets::prompt`]).
+static PROMPT_TURN: futures_util::lock::Mutex<()> = futures_util::lock::Mutex::new(());
+
 /// Ends a wait on the service's prompt early; the prompt is then dismissed.
 pub type Until<'a> = Pin<&'a mut (dyn Future<Output = ()> + Send)>;
 
@@ -85,6 +89,8 @@ pub struct Secrets {
     session: OwnedObjectPath,
     /// The compositor's view name, asked to give each prompt the keyboard before it shows.
     arm: Option<String>,
+    /// Held from a prompt's arm to its disarm ([`PROMPT_TURN`]).
+    turn: &'static futures_util::lock::Mutex<()>,
 }
 
 /// Whether a Secret Service is running or can be started on the session bus.
@@ -162,6 +168,7 @@ impl Secrets {
             conn,
             session,
             arm: None,
+            turn: &PROMPT_TURN,
         })
     }
 
@@ -307,7 +314,7 @@ impl Secrets {
         if shown.as_str() == "/" {
             return Ok(());
         }
-        self.dismiss(&shown).await;
+        self.dismiss(&shown, None).await;
         Err(Error::Locked)
     }
 
@@ -422,8 +429,9 @@ impl Secrets {
     }
 
     /// Runs the service's prompt at `shown` ("/" is none) and waits for the person's answer, its
-    /// result. [`Error::Locked`] without `until`; [`Error::Dismissed`] when the person dismissed
-    /// it, `until` ended first, or the service left the bus meanwhile.
+    /// result, once no other prompt holds the turn. [`Error::Locked`] without `until`;
+    /// [`Error::Dismissed`] when the person dismissed it, `until` ended first, or the service left
+    /// the bus meanwhile.
     async fn prompt(
         &self,
         shown: &OwnedObjectPath,
@@ -443,21 +451,30 @@ impl Secrets {
             .build()?;
         // A service may address Completed to the caller alone instead of broadcasting it.
         let stream = crate::owner_signals(&self.conn, NAME, vec![rule.into()]).await;
+        let turn = async { Some(self.turn.lock().await) };
+        let ended = async {
+            until.as_mut().await;
+            None
+        };
+        let Some(_turn) = futures_lite::future::or(turn, ended).await else {
+            return Err(Error::Dismissed);
+        };
         let armed = self.arm().await;
-        let answer = self.answer(shown, stream, until).await;
-        if let Some(view) = armed
-            && let Err(e) = crate::view::disarm_keyring_prompt(&self.conn, view).await
+        let answer = self.answer(shown, stream, until, armed).await;
+        if let Some((view, serial)) = armed
+            && let Err(e) = crate::view::disarm_keyring_prompt(&self.conn, view, serial).await
         {
             log::info!("cannot end the prompt's grant ({view}: {e})");
         }
         answer
     }
 
-    /// The view name of the compositor that gave the next prompt the keyboard, if one did.
-    async fn arm(&self) -> Option<&str> {
+    /// The view name of the compositor that gave the next prompt the keyboard and the grant's
+    /// serial, if one did.
+    async fn arm(&self) -> Option<(&str, u64)> {
         let view = self.arm.as_deref()?;
         match crate::view::arm_keyring_prompt(&self.conn, view).await {
-            Ok(()) => Some(view),
+            Ok(serial) => Some((view, serial)),
             Err(e) => {
                 log::info!("the prompt maps without the keyboard ({view}: {e})");
                 None
@@ -465,12 +482,14 @@ impl Secrets {
         }
     }
 
-    /// Shows the prompt at `shown` and waits on `stream` for its Completed ([`Self::prompt`]).
+    /// Shows the prompt at `shown` and waits on `stream` for its Completed ([`Self::prompt`]),
+    /// with the grant `armed` ([`Self::arm`]).
     async fn answer(
         &self,
         shown: &OwnedObjectPath,
         mut stream: futures_util::stream::BoxStream<'static, crate::Signal>,
         until: &mut Until<'_>,
+        armed: Option<(&str, u64)>,
     ) -> Result<OwnedVariant, Error> {
         if futures_lite::future::poll_once(until.as_mut())
             .await
@@ -479,7 +498,7 @@ impl Secrets {
             return Err(Error::Dismissed);
         }
         if let Err(e) = self.call(shown.as_str(), PROMPT, "Prompt", &("",)).await {
-            self.dismiss(shown).await;
+            self.dismiss(shown, armed).await;
             return Err(e.into());
         }
         let completed = async { Some(stream.next().await) };
@@ -501,15 +520,22 @@ impl Secrets {
                 Err(Error::Dismissed)
             }
             None => {
-                self.dismiss(shown).await;
+                self.dismiss(shown, armed).await;
                 Err(Error::Dismissed)
             }
         }
     }
 
-    async fn dismiss(&self, shown: &OwnedObjectPath) {
+    /// Withdraws the prompt at `shown`, and has the compositor close the window grant `armed`
+    /// focused ([`crate::view::close_keyring_prompt`]).
+    async fn dismiss(&self, shown: &OwnedObjectPath, armed: Option<(&str, u64)>) {
         if let Err(e) = self.call(shown.as_str(), PROMPT, "Dismiss", &()).await {
             log::info!("cannot dismiss the keyring's prompt: {e}");
+        }
+        if let Some((view, serial)) = armed
+            && let Err(e) = crate::view::close_keyring_prompt(&self.conn, view, serial).await
+        {
+            log::info!("cannot close the prompt's window ({view}: {e})");
         }
     }
 }
@@ -522,6 +548,7 @@ async fn prompt_wait() {
 mod tests {
     use super::*;
     use crate::testbus::bus;
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::mpsc;
 
     const PROMPT_PATH: &str = "/org/freedesktop/secrets/prompt/p1";
@@ -578,6 +605,7 @@ mod tests {
             conn: connect(&bus.1),
             session: OwnedObjectPath::try_from("/").unwrap(),
             arm: None,
+            turn: Box::leak(Box::default()),
         };
         (service, secrets)
     }
@@ -695,33 +723,65 @@ mod tests {
         assert!(seen.try_recv().is_err(), "no Prompt call");
     }
 
-    /// A compositor's view that tells its channel when a prompt is armed and disarmed.
-    struct Arming(mpsc::Sender<&'static str>);
+    /// A compositor's view that answers each arm with a new serial and tells its channel when a
+    /// prompt is armed, disarmed and closed, and whether by the serial armed last.
+    struct Arming(mpsc::Sender<&'static str>, AtomicU64);
 
     #[zbus::interface(name = "reprise.View")]
     impl Arming {
-        fn arm_keyring_prompt(&self) {
+        fn arm_keyring_prompt(&self) -> u64 {
             let _ = self.0.send("armed");
+            self.1.fetch_add(1, Ordering::SeqCst) + 1
         }
 
-        fn disarm_keyring_prompt(&self) {
-            let _ = self.0.send("disarmed");
+        fn disarm_keyring_prompt(&self, serial: u64) {
+            let last = self.1.load(Ordering::SeqCst) == serial;
+            let _ = self.0.send(if last {
+                "disarmed"
+            } else {
+                "another grant disarmed"
+            });
         }
+
+        fn close_keyring_prompt(&self, serial: u64) {
+            let last = self.1.load(Ordering::SeqCst) == serial;
+            let _ = self.0.send(if last {
+                "closed"
+            } else {
+                "another grant closed"
+            });
+        }
+    }
+
+    /// A session on `bus` whose prompts the compositor's [`Arming`] view arms, and what the view
+    /// and a prompt whose `Prompt` call `fails` saw.
+    fn arming(
+        bus: &crate::testbus::Bus,
+        fails: bool,
+    ) -> (
+        Connection,
+        Connection,
+        Secrets,
+        mpsc::Receiver<&'static str>,
+    ) {
+        let (shown, seen) = mpsc::channel();
+        let (service, secrets) = serving_to(bus, fails, shown.clone());
+        let view = crate::wait(crate::testbus::connect(&bus.1));
+        let arming = Arming(shown, AtomicU64::new(0));
+        crate::wait(crate::testbus::serve(&view, crate::view::PATH, arming));
+        crate::wait(view.request_name("reprise.view.session1")).unwrap();
+        (
+            service,
+            view,
+            secrets.arming("reprise.view.session1".into()),
+            seen,
+        )
     }
 
     /// What a compositor's view and a prompt whose `Prompt` call `fails` saw of one armed prompt
     /// withdrawn after 200 ms.
     fn armed_prompt(bus: &crate::testbus::Bus, fails: bool) -> Vec<&'static str> {
-        let (shown, seen) = mpsc::channel();
-        let (_service, secrets) = serving_to(bus, fails, shown.clone());
-        let view = crate::wait(crate::testbus::connect(&bus.1));
-        crate::wait(crate::testbus::serve(
-            &view,
-            crate::view::PATH,
-            Arming(shown),
-        ));
-        crate::wait(view.request_name("reprise.view.session1")).unwrap();
-        let secrets = secrets.arming("reprise.view.session1".into());
+        let (_service, _view, secrets, seen) = arming(bus, fails);
         let mut until: Until<'_> = pin!(async {
             async_io::Timer::after(Duration::from_millis(200)).await;
         });
@@ -731,13 +791,37 @@ mod tests {
 
     #[test]
     fn the_compositor_arms_the_prompt_until_it_is_over() {
-        let over = ["armed", "shown", "dismissed", "disarmed"];
+        let over = ["armed", "shown", "dismissed", "closed", "disarmed"];
         for (fails, case) in [(false, "withdrawn"), (true, "its Prompt call failed")] {
             let Some(bus) = bus() else {
                 return;
             };
             assert_eq!(armed_prompt(&bus, fails), over, "{case}");
         }
+    }
+
+    #[test]
+    fn two_prompts_at_once_take_their_grants_one_after_the_other() {
+        let Some(bus) = bus() else {
+            return;
+        };
+        let (_service, _view, secrets, seen) = arming(&bus, false);
+        let mut first: Until<'_> = pin!(async {
+            async_io::Timer::after(Duration::from_millis(200)).await;
+        });
+        let mut second: Until<'_> = pin!(async {
+            async_io::Timer::after(Duration::from_secs(1)).await;
+        });
+        let _ = crate::wait(futures_lite::future::zip(
+            secrets.prompt(&prompt_path(), Some(&mut first)),
+            secrets.prompt(&prompt_path(), Some(&mut second)),
+        ));
+        let one = ["armed", "shown", "dismissed", "closed", "disarmed"];
+        assert_eq!(
+            seen.try_iter().collect::<Vec<_>>(),
+            [one, one].concat(),
+            "the second arms after the first disarmed, each closing by its own serial"
+        );
     }
 
     #[test]

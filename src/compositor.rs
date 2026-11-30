@@ -257,9 +257,7 @@ pub struct State {
     pub focus_order: Vec<WindowId>,
     /// The last window that left with the keyboard, for its program's next window.
     pub focus_handover: Option<crate::mapfocus::Handover>,
-    /// When reprise-netagent last armed the keyring prompt's grant
-    /// ([`crate::mapfocus::KEYRING_GRANT`]); taken by the prompter's next window.
-    pub keyring_grant: Option<std::time::Instant>,
+    pub keyring_grant: crate::mapfocus::KeyringGrant,
     /// The window whose caption button is lit (`State::frame_hover`).
     pub hot_frame: Option<WindowId>,
     /// Windows whose caption buttons are still fading (`hoverfade`).
@@ -744,7 +742,7 @@ impl State {
             frame_batch: Default::default(),
             focus_order: Vec::new(),
             focus_handover: None,
-            keyring_grant: None,
+            keyring_grant: Default::default(),
             hot_frame: None,
             fading_frames: Vec::new(),
             shadows: Default::default(),

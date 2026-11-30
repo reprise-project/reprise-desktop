@@ -107,6 +107,15 @@ impl TrayItem {
     }
 }
 
+/// reprise-netagent's `reprise.View` calls on the keyring prompt's grants, Disarm and Close
+/// naming the serial their Arm answered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyringCall {
+    Arm,
+    Disarm(u64),
+    Close(u64),
+}
+
 #[derive(Debug)]
 pub enum TrayEvent {
     Added(TrayItem),
@@ -173,11 +182,11 @@ pub enum TrayEvent {
         session: Option<i32>,
         reply: async_channel::Sender<String>,
     },
-    /// `reprise.View.ArmKeyringPrompt` (`armed`) or `DisarmKeyringPrompt` from reprise-netagent,
-    /// answered on `reply` once done ([`crate::mapfocus::KEYRING_GRANT`]).
+    /// reprise-netagent's `call` on `reprise.View`, answered on `reply` once done
+    /// ([`crate::State::keyring_call`]).
     KeyringGrant {
-        armed: bool,
-        reply: async_channel::Sender<()>,
+        call: KeyringCall,
+        reply: async_channel::Sender<u64>,
     },
     /// `org.reprise.Tray.WindowIcon`, answered on `reply`.
     WindowIcon {
@@ -925,14 +934,8 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
             let _ = reply.try_send(token.unwrap_or_default());
             false
         }
-        TrayEvent::KeyringGrant { armed, reply } => {
-            if armed {
-                log::info!("the keyring's next prompt window may take the keyboard");
-                state.keyring_grant = Some(std::time::Instant::now());
-            } else if state.keyring_grant.take().is_some() {
-                log::info!("the keyring's prompt is over before a window took the keyboard");
-            }
-            let _ = reply.try_send(());
+        TrayEvent::KeyringGrant { call, reply } => {
+            let _ = reply.try_send(state.keyring_call(call));
             false
         }
         TrayEvent::WindowIcon {
