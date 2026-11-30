@@ -128,14 +128,20 @@ pub fn rows_for(w: &nm::Wifi, state: nm::State, connecting: &Option<nm::Ssid>) -
     for row in &mut rows {
         row.tag = tag(row, state, connecting);
     }
+    sort_rows(&mut rows);
+    rows
+}
+
+/// The live network, then the saved ones, then by the bars drawn, so a strength that wavers
+/// inside one bar moves no row.
+fn sort_rows(rows: &mut [NetRow]) {
     rows.sort_by(|a, b| {
         b.active
             .cmp(&a.active)
             .then(b.known.cmp(&a.known))
-            .then(b.strength.cmp(&a.strength))
+            .then(signalbars::five(b.strength).cmp(&signalbars::five(a.strength)))
             .then(a.ssid.cmp(&b.ssid))
     });
-    rows
 }
 
 /// The network being dialled wins over the one NetworkManager still calls
@@ -186,6 +192,14 @@ pub struct Chooser {
     pub units: TextUnits,
     /// The open row menu; it shows on popups of its own ([`repriseapp::Extended::popup`]).
     pub popup: Option<Popup<RowAct>>,
+    /// The pointer is over the list: a refresh keeps the rows in place, so a click lands on the
+    /// network it was aimed at. They sort again once it leaves.
+    held: bool,
+    /// The network the last press in the list landed on (None: the hidden-network row): a
+    /// double-click joins only when its second press lands on the same one.
+    pressed: Option<Option<nm::Ssid>>,
+    /// The pointer's last point on the window or its row menu, None once it left the window.
+    pointer: Option<(i32, i32)>,
 }
 
 impl Chooser {
@@ -220,6 +234,9 @@ impl Chooser {
             )]),
             units,
             popup: None,
+            held: false,
+            pressed: None,
+            pointer: None,
         };
         c.refresh(d);
         c
@@ -230,12 +247,22 @@ impl Chooser {
         if matches!(d.state, nm::State::Connected | nm::State::Failed) {
             self.connecting = None;
         }
-        let ssid = self.selected().map(|r| r.ssid.clone());
-        let hidden = self.hidden_picked();
-        self.rows = match &d.wifi {
+        let mut rows = match &d.wifi {
             Some(w) => rows_for(w, d.state, &self.connecting),
             None => Vec::new(),
         };
+        if self.held {
+            let was = |r: &NetRow| self.rows.iter().position(|o| o.ssid == r.ssid);
+            rows.sort_by_key(|r| was(r).unwrap_or(usize::MAX));
+        }
+        self.set_rows(rows);
+    }
+
+    /// Shows `rows`, keeping the picked network picked wherever it moved.
+    fn set_rows(&mut self, rows: Vec<NetRow>) {
+        let ssid = self.selected().map(|r| r.ssid.clone());
+        let hidden = self.hidden_picked();
+        self.rows = rows;
         // One entry past the networks: the hidden-network row.
         self.list.entries = (0..=self.rows.len()).map(tilelist::Entry::Row).collect();
         let pick = match ssid {
@@ -273,6 +300,7 @@ impl Chooser {
     /// network's row and opens its menu.
     pub fn press(&mut self, at: Click, button: u32, ctx: &Ctx) -> Outcome {
         let (x, y) = (at.x, at.y);
+        self.pointer = Some((x, y));
         if let Some(p) = self.popup.as_mut() {
             let step = p.press(x, y, ctx);
             return self.popup_step(step);
@@ -317,10 +345,14 @@ impl Chooser {
             Press::None => Outcome::None,
             Press::Redraw => Outcome::Redraw,
             Press::Row {
-                changed, activate, ..
+                row,
+                changed,
+                activate,
             } => {
                 self.sync_button();
-                if activate {
+                let on = Some(self.rows.get(row).map(|r| r.ssid.clone()));
+                let same = std::mem::replace(&mut self.pressed, on.clone()) == on;
+                if activate && same {
                     self.activate()
                 } else if changed {
                     Outcome::Redraw
@@ -373,7 +405,14 @@ impl Chooser {
 
     /// A chosen row acts on the picked network as it is now, which a refresh may have changed
     /// since the menu opened.
+    /// A closed menu holds the rows only while the pointer is over the list.
     fn popup_step(&mut self, step: Step<RowAct>) -> Outcome {
+        if matches!(step, Step::Chosen(_) | Step::Closed) {
+            let over = self
+                .pointer
+                .is_some_and(|(x, y)| self.list_r().contains(x, y));
+            self.hold(over);
+        }
         match step {
             Step::Chosen(act) => {
                 self.popup = None;
@@ -428,6 +467,7 @@ impl Chooser {
     }
 
     pub fn motion(&mut self, x: i32, y: i32, ctx: &Ctx) -> Outcome {
+        self.pointer = Some((x, y));
         if let Some(p) = self.popup.as_mut() {
             return if p.motion(x, y, ctx) {
                 Outcome::Redraw
@@ -436,8 +476,9 @@ impl Chooser {
             };
         }
         let (cm, list_r) = (ctx.theme.controls(), self.list_r());
+        let sorted = self.hold(list_r.contains(x, y));
         let lit = self.list.hover(list_r, x, y, &cm) && ctx.styled();
-        if self.list.drag(list_r, y, &cm) || lit {
+        if self.list.drag(list_r, y, &cm) || lit || sorted {
             Outcome::Redraw
         } else {
             Outcome::None
@@ -452,8 +493,29 @@ impl Chooser {
         }
     }
 
+    /// Holds the rows' order while the pointer is over the list; true when letting go moved them.
+    fn hold(&mut self, over: bool) -> bool {
+        let was = std::mem::replace(&mut self.held, over);
+        if over || !was {
+            return false;
+        }
+        let mut rows = self.rows.clone();
+        sort_rows(&mut rows);
+        let moved = rows != self.rows;
+        self.set_rows(rows);
+        moved
+    }
+
+    /// A sheet or box opened over the window, which the pointer is on now: the rows sort again.
+    pub fn let_go(&mut self) -> bool {
+        self.hold(false)
+    }
+
+    /// The pointer left the window. A row menu, opened over the list, keeps the rows held.
     pub fn leave(&mut self, ctx: &Ctx) -> Outcome {
-        if self.list.leave() && ctx.styled() {
+        self.pointer = None;
+        let sorted = self.popup.is_none() && self.hold(false);
+        if sorted | (self.list.leave() && ctx.styled()) {
             Outcome::Redraw
         } else {
             Outcome::None
@@ -1503,12 +1565,146 @@ mod tests {
     }
 
     #[test]
+    fn rows_sort_by_their_bars_and_stay_put_under_the_pointer() {
+        let ctx = ctx();
+        let mut w = wifi();
+        w.aps[0].strength = 81;
+        w.aps[4].strength = 99;
+        let rows = rows_for(&w, nm::State::Connected, &None);
+        let names: Vec<String> = rows.iter().map(|r| r.ssid.to_string()).collect();
+        assert_eq!(names[2..], ["Cafe", "Neighbour"], "five bars each: by name");
+
+        let mut c = chooser();
+        let (x, y) = slot_point(&ctx, &c, 0);
+        c.motion(x, y, &ctx);
+        c.press(one(x, y), BTN_RIGHT, &ctx);
+        assert!(c.popup.is_some());
+        c.leave(&ctx);
+        c.menu_key(&key(keysym::ESCAPE), &ctx);
+        c.motion(x, y, &ctx);
+        c.press(one(x, y), BTN_LEFT, &ctx);
+        assert_eq!(c.selected().unwrap().ssid, "Home".into());
+        let mut left = wifi();
+        for ap in &mut left.aps {
+            ap.active = false;
+        }
+        left.aps[2].strength = 5;
+        left.aps[3].security = nm::Security::Psk;
+        left.aps[3].strength = 60;
+        let left = nm::Device {
+            state: nm::State::Disconnected,
+            wifi: Some(left),
+            ..device()
+        };
+        c.refresh(&left);
+        assert_eq!(ssids(&c), ["Home", "Work", "Cafe", "Neighbour"]);
+        assert!(
+            matches!(c.press(two(x, y), BTN_LEFT, &ctx), Outcome::Connect { ssid, .. } if ssid == "Home".into()),
+            "the double-click joins the network it was aimed at"
+        );
+        assert_eq!(c.leave(&ctx), Outcome::Redraw);
+        assert_eq!(ssids(&c), ["Work", "Home", "Cafe", "Neighbour"]);
+        assert_eq!(c.selected().unwrap().ssid, "Home".into());
+    }
+
+    #[test]
+    fn a_double_click_across_a_refresh_that_drops_a_row_joins_nothing() {
+        let ctx = ctx();
+        let mut c = chooser();
+        assert_eq!(ssids(&c), ["Home", "Work", "Cafe", "Neighbour"]);
+        let (x, y) = slot_point(&ctx, &c, 2);
+        c.motion(x, y, &ctx);
+        c.press(one(x, y), BTN_LEFT, &ctx);
+        assert_eq!(c.selected().unwrap().ssid, "Cafe".into());
+        let mut gone = wifi();
+        gone.aps.remove(0);
+        c.refresh(&nm::Device {
+            wifi: Some(gone),
+            ..device()
+        });
+        assert_eq!(ssids(&c), ["Home", "Work", "Neighbour"]);
+        assert!(
+            !matches!(c.press(two(x, y), BTN_LEFT, &ctx), Outcome::Connect { .. }),
+            "Neighbour moved under the pointer: the second press only picks it"
+        );
+    }
+
+    #[test]
+    fn a_sheet_over_the_chooser_or_a_menu_closed_off_the_list_lets_the_rows_sort() {
+        let ctx = ctx();
+        let left = || {
+            let mut w = wifi();
+            for ap in &mut w.aps {
+                ap.active = false;
+            }
+            w.aps[2].strength = 5;
+            w.aps[3].strength = 60;
+            nm::Device {
+                state: nm::State::Disconnected,
+                wifi: Some(w),
+                ..device()
+            }
+        };
+        let mut c = chooser();
+        let (x, y) = slot_point(&ctx, &c, 0);
+        c.motion(x, y, &ctx);
+        c.refresh(&left());
+        assert_eq!(ssids(&c)[..2], ["Home", "Work"], "held");
+        assert!(c.let_go(), "a sheet opened over the chooser");
+        assert_eq!(ssids(&c)[..2], ["Work", "Home"]);
+
+        let mut c = chooser();
+        c.motion(x, y, &ctx);
+        c.press(one(x, y), BTN_RIGHT, &ctx);
+        c.leave(&ctx);
+        c.refresh(&left());
+        assert_eq!(ssids(&c)[..2], ["Home", "Work"], "held under the row menu");
+        let (_, list_r) = c.layout(&ctx);
+        c.press(one(list_r.x - 20, list_r.y), BTN_LEFT, &ctx);
+        assert!(c.popup.is_none());
+        assert_eq!(
+            ssids(&c)[..2],
+            ["Work", "Home"],
+            "the menu closed off the list"
+        );
+
+        for keys in [&[keysym::ESCAPE][..], &[keysym::DOWN, keysym::RETURN]] {
+            let mut c = chooser();
+            c.motion(x, y, &ctx);
+            c.press(one(x, y), BTN_RIGHT, &ctx);
+            c.leave(&ctx);
+            c.refresh(&left());
+            for &k in keys {
+                c.menu_key(&key(k), &ctx);
+            }
+            assert!(c.popup.is_none());
+            assert_eq!(
+                ssids(&c)[..2],
+                ["Work", "Home"],
+                "the menu closed by {keys:?} with the pointer off the window"
+            );
+        }
+
+        let mut c = chooser();
+        c.motion(x, y, &ctx);
+        c.press(one(x, y), BTN_RIGHT, &ctx);
+        c.refresh(&left());
+        c.menu_key(&key(keysym::ESCAPE), &ctx);
+        assert_eq!(
+            ssids(&c)[..2],
+            ["Home", "Work"],
+            "the menu closed by Escape with the pointer still on the list"
+        );
+    }
+
+    #[test]
     fn refresh_keeps_the_selection_by_ssid() {
         let mut c = chooser();
         c.list.select_row(Some(3));
         c.sync_button();
         assert_eq!(c.selected().unwrap().ssid, "Neighbour".into());
         let mut w = wifi();
+        w.aps[0].strength = 70;
         w.aps[4].strength = 99;
         c.refresh(&nm::Device {
             wifi: Some(w),
