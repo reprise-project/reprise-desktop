@@ -2808,6 +2808,182 @@ fn a_task_button_or_alt_tab_brings_a_family_up_with_its_modal_box_on_top() {
 }
 
 #[test]
+fn a_modal_box_mapped_beside_a_modal_dialog_comes_up_over_it_with_the_keyboard() {
+    let mut h = forgetful();
+    let mut c = h.connect();
+    let paint = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let save_as = h.map_modal(&mut c, "test.app", paint, (300, 200));
+    let replace = h.map_modal(&mut c, "test.app", paint, (120, 60));
+    assert_eq!(
+        h.state.focused,
+        Some(replace.id),
+        "the box takes the keyboard"
+    );
+    assert!(
+        above(&h, replace.id, save_as.id),
+        "the box is over the dialog"
+    );
+    for w in [save_as.id, paint.id] {
+        click_in(&mut h, w);
+        assert_eq!(h.state.focused, Some(replace.id), "a click under the box");
+        assert!(above(&h, replace.id, save_as.id), "the box stays on top");
+    }
+    c.destroy(replace);
+    h.roundtrip(&mut c);
+    assert_eq!(h.state.focused, Some(save_as.id), "the dialog has it back");
+}
+
+#[test]
+fn a_modal_dialog_shown_again_comes_up_over_a_sibling_mapped_while_it_was_hidden() {
+    let mut h = forgetful();
+    let mut c = h.connect();
+    let paint = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let save_as = h.map_modal(&mut c, "test.app", paint, (300, 200));
+    unmap_self(&mut h, &mut c, save_as);
+    let attributes = h.map_modal(&mut c, "test.app", paint, (200, 150));
+    set_parent(&mut h, &mut c, save_as, paint);
+    h.resize_self(&mut c, save_as, 300, 200);
+    assert_eq!(
+        h.state.focused,
+        Some(save_as.id),
+        "shown last, it has the keyboard"
+    );
+    assert!(above(&h, save_as.id, attributes.id));
+    click_in(&mut h, paint.id);
+    assert_eq!(
+        h.state.focused,
+        Some(save_as.id),
+        "a click on the window under both"
+    );
+}
+
+#[test]
+fn a_modal_box_whose_role_was_made_before_its_sibling_comes_up_over_it_when_mapped_after() {
+    let mut h = forgetful();
+    let mut c = h.connect();
+    let paint = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let mut save_as = None;
+    let replace = h.map_toplevel_after(&mut c, "test.app", 120, 60, |hs, c, t| {
+        use wayland_protocols::xdg::dialog::v1::client::xdg_wm_dialog_v1::XdgWmDialogV1;
+        let owner = c.side.shells[paint.shell].toplevel.clone();
+        let toplevel = c.side.shells[t.shell].toplevel.clone();
+        toplevel.set_parent(Some(&owner));
+        let wm: XdgWmDialogV1 = c.bind("xdg_wm_dialog_v1", 1);
+        wm.get_xdg_dialog(&toplevel, &c.qh(), ()).set_modal();
+        hs.roundtrip(c);
+        save_as = Some(hs.map_modal(c, "test.app", paint, (300, 200)));
+    });
+    let save_as = save_as.expect("Save As");
+    assert_eq!(
+        h.state.focused,
+        Some(replace.id),
+        "mapped last, it has the keyboard"
+    );
+    assert!(above(&h, replace.id, save_as.id));
+    click_in(&mut h, save_as.id);
+    assert_eq!(h.state.focused, Some(replace.id), "a click on Save As");
+}
+
+#[test]
+fn a_modal_dialog_remapped_over_its_own_modal_box_leaves_the_box_on_top() {
+    let mut h = forgetful();
+    let mut c = h.connect();
+    let main = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let options = h.map_modal(&mut c, "test.app", main, (300, 200));
+    let confirm = h.map_modal(&mut c, "test.app", options, (120, 60));
+    unmap_self(&mut h, &mut c, options);
+    set_parent(&mut h, &mut c, options, main);
+    h.resize_self(&mut c, options, 300, 200);
+    assert!(
+        h.state.is_owner_of(options.id, confirm.id),
+        "the box keeps its owner"
+    );
+    for w in [main.id, options.id] {
+        click_in(&mut h, w);
+        assert_eq!(h.state.focused, Some(confirm.id), "a click under the box");
+        assert!(above(&h, confirm.id, options.id), "the box stays on top");
+    }
+}
+
+/// A consent prompt from the prompter's client `p`, modal and parented to `parent` of another
+/// client, as an xdg-foreign import parents it.
+fn map_consent_over(
+    h: &mut crate::harness::Harness,
+    p: &mut crate::harness::TestClient,
+    parent: crate::harness::Toplevel,
+) -> crate::harness::Toplevel {
+    use smithay::wayland::shell::xdg::XdgToplevelSurfaceData;
+    use wayland_protocols::xdg::dialog::v1::client::xdg_wm_dialog_v1::XdgWmDialogV1;
+    h.map_toplevel_after(p, crate::mapfocus::CONSENT_APP_ID, 300, 150, |hs, p, t| {
+        let toplevel = p.side.shells[t.shell].toplevel.clone();
+        let wm: XdgWmDialogV1 = p.bind("xdg_wm_dialog_v1", 1);
+        wm.get_xdg_dialog(&toplevel, &p.qh(), ()).set_modal();
+        hs.roundtrip(p);
+        let owner = hs
+            .state
+            .win(parent.id)
+            .expect("parent")
+            .wl_surface()
+            .clone();
+        let child = hs.state.win(t.id).expect("prompt").wl_surface().clone();
+        smithay::wayland::compositor::with_states(&child, |states| {
+            let data = states.data_map.get::<XdgToplevelSurfaceData>();
+            crate::mutex::lock(data.expect("toplevel role")).parent = Some(owner);
+        });
+        hs.state.on_parent_changed(t.id);
+    })
+}
+
+/// The prompt has the keyboard, and a click on it reaches its client.
+fn answerable(
+    h: &mut crate::harness::Harness,
+    p: &mut crate::harness::TestClient,
+    prompt: crate::harness::Toplevel,
+) {
+    assert_eq!(
+        h.state.focused,
+        Some(prompt.id),
+        "the prompt has the keyboard"
+    );
+    click_in(h, prompt.id);
+    h.roundtrip(p);
+    assert_eq!(h.state.focused, Some(prompt.id), "a click on the prompt");
+    assert!(
+        p.side.buttons.contains(&(0x110, true)),
+        "the press reaches the prompt"
+    );
+}
+
+#[test]
+fn a_consent_prompt_keeps_the_keyboard_over_a_modal_box_its_app_maps_after_it() {
+    let mut h = forgetful();
+    let mut c = h.connect();
+    let app = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let mut p = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
+    let prompt = map_consent_over(&mut h, &mut p, app);
+    assert!(h.state.win(prompt.id).is_some_and(|w| w.consent));
+    assert_eq!(
+        h.state.home(prompt.id),
+        app.id,
+        "the prompt joins the app's family"
+    );
+    h.map_modal(&mut c, "test.app", app, (120, 60));
+    answerable(&mut h, &mut p, prompt);
+}
+
+#[test]
+fn a_consent_prompt_takes_the_keyboard_from_its_apps_modal_box() {
+    let mut h = forgetful();
+    let mut c = h.connect();
+    let app = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let properties = h.map_modal(&mut c, "test.app", app, (120, 60));
+    assert_eq!(h.state.focused, Some(properties.id));
+    let mut p = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
+    let prompt = map_consent_over(&mut h, &mut p, app);
+    answerable(&mut h, &mut p, prompt);
+}
+
+#[test]
 fn a_focused_modal_box_stacks_over_an_on_top_window_until_the_focus_leaves() {
     let mut h = forgetful();
     let mut c = h.connect();

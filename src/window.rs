@@ -199,6 +199,8 @@ pub struct Window {
     pub client_h: i32,
     pub geom: FrameGeometry,
     pub mapped: bool,
+    /// Rises with each map, so of two windows the one mapped later has the higher.
+    pub map_seq: u64,
     pub maximized: bool,
     pub minimized: bool,
     /// Rolled up to its caption: the frame keeps its width, the client keeps its size and is
