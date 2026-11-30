@@ -1,5 +1,6 @@
 //! Print on a file's menu: each selected file goes to the default printer as its own job, through
-//! repriseapp's CUPS client. A folder, a FIFO or a device among them prints nothing.
+//! repriseapp's CUPS client. A folder, a FIFO or a device among them is skipped, and the box that
+//! names it says what went to the printer.
 
 use std::path::{Path, PathBuf};
 
@@ -14,8 +15,11 @@ pub(crate) enum Failed {
         files: Vec<PathBuf>,
         why: Option<cups::Error>,
     },
-    /// The files refused before anything was sent, or that cupsd did not take.
-    Files(Vec<(PathBuf, Why)>),
+    /// `failed` were skipped or not taken by cupsd; `sent` went to a printer all the same.
+    Files {
+        failed: Vec<(PathBuf, Why)>,
+        sent: Option<Sent>,
+    },
 }
 
 #[derive(Debug, PartialEq)]
@@ -24,35 +28,63 @@ pub(crate) enum Why {
     Cups(cups::Error),
 }
 
+/// The files cupsd took, and the printer they went to.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Sent {
+    pub printer: String,
+    pub files: Vec<PathBuf>,
+}
+
 /// Prints `paths` on the default printer. Blocks on cupsd.
 pub(crate) fn print(paths: &[PathBuf]) -> Result<(), Failed> {
-    let refused: Vec<_> = (paths.iter())
-        .filter_map(|p| {
-            let why = cups::not_printable(&std::fs::metadata(p).ok()?)?;
-            Some((p.clone(), Why::Refused(why)))
-        })
-        .collect();
-    if !refused.is_empty() {
-        return Err(Failed::Files(refused));
-    }
     let (server, user) = (Server::find(), login_name());
-    let queue = match cups::default_queue(&server, &user) {
-        Ok(Some(q)) => q,
-        Ok(None) => return Err(no_default(paths, None)),
-        Err(e) => return Err(no_default(paths, Some(e))),
-    };
-    let failed: Vec<_> = (paths.iter())
-        .filter_map(|p| {
-            let why = match cups::print_file(&server, &user, &queue, p).err()? {
-                cups::FileError::Refused(r) => Why::Refused(r),
-                cups::FileError::Cups(e) => Why::Cups(e),
-            };
-            Some((p.clone(), why))
-        })
-        .collect();
+    print_with(
+        paths,
+        || cups::default_queue(&server, &user),
+        |queue, p| cups::print_file(&server, &user, queue, p).map(drop),
+    )
+}
+
+/// [`print`] with `queue` naming the printer and `send` sending one file to it. cupsd is asked
+/// for the printer only when a file is left to send.
+fn print_with(
+    paths: &[PathBuf],
+    queue: impl FnOnce() -> Result<Option<String>, cups::Error>,
+    mut send: impl FnMut(&str, &Path) -> Result<(), cups::FileError>,
+) -> Result<(), Failed> {
+    let (mut failed, mut files) = (Vec::new(), Vec::new());
+    for p in paths {
+        match std::fs::metadata(p)
+            .ok()
+            .and_then(|m| cups::not_printable(&m))
+        {
+            Some(why) => failed.push((p.clone(), Why::Refused(why))),
+            None => files.push(p),
+        }
+    }
+    let mut sent = None;
+    if !files.is_empty() {
+        let printer = match queue() {
+            Ok(Some(q)) => q,
+            Ok(None) => return Err(no_default(paths, None)),
+            Err(e) => return Err(no_default(paths, Some(e))),
+        };
+        let mut took = Vec::new();
+        for p in files {
+            match send(&printer, p) {
+                Ok(()) => took.push(p.clone()),
+                Err(cups::FileError::Refused(r)) => failed.push((p.clone(), Why::Refused(r))),
+                Err(cups::FileError::Cups(e)) => failed.push((p.clone(), Why::Cups(e))),
+            }
+        }
+        sent = (!took.is_empty()).then_some(Sent {
+            printer,
+            files: took,
+        });
+    }
     match failed.is_empty() {
         true => Ok(()),
-        false => Err(Failed::Files(failed)),
+        false => Err(Failed::Files { failed, sent }),
     }
 }
 
@@ -63,7 +95,7 @@ fn no_default(paths: &[PathBuf], why: Option<cups::Error>) -> Failed {
     }
 }
 
-/// The box's title and text: one sentence per file that did not print.
+/// The box's title and text: one sentence per file that did not print, then what was sent.
 pub(crate) fn failed_box(failed: &Failed) -> (String, String) {
     let (files, text) = match failed {
         Failed::NoDefault { files, why: None } => (files.len(), tr!("print-no-default")),
@@ -71,14 +103,15 @@ pub(crate) fn failed_box(failed: &Failed) -> (String, String) {
             files,
             why: Some(e),
         } => (files.len(), e.text()),
-        Failed::Files(f) => {
-            let lines: Vec<String> = f.iter().map(|(p, why)| sentence(p, why)).collect();
-            (f.len(), lines.join("\n"))
+        Failed::Files { failed, sent } => {
+            let mut lines: Vec<String> = failed.iter().map(|(p, why)| sentence(p, why)).collect();
+            lines.extend(sent.as_ref().map(|s| cups::sent_text(&s.files, &s.printer)));
+            (failed.len(), lines.join("\n"))
         }
     };
     let first = match failed {
         Failed::NoDefault { files, .. } => files.first(),
-        Failed::Files(f) => f.first().map(|(p, _)| p),
+        Failed::Files { failed, .. } => failed.first().map(|(p, _)| p),
     };
     let title = first.map_or_else(String::new, |p| cups::failed_title(p, files));
     (title, text)
@@ -101,10 +134,10 @@ mod tests {
 
     #[test]
     fn one_failure_is_named_in_the_title_and_several_are_counted_one_line_each() {
-        let one = Failed::Files(vec![(
-            "/home/ann/sub".into(),
-            Why::Refused(cups::Refused::Folder),
-        )]);
+        let one = Failed::Files {
+            failed: vec![("/home/ann/sub".into(), Why::Refused(cups::Refused::Folder))],
+            sent: None,
+        };
         assert_eq!(
             failed_box(&one),
             (
@@ -112,10 +145,13 @@ mod tests {
                 "sub is a folder, and only files print.".to_string()
             )
         );
-        let two = Failed::Files(vec![
-            ("/a/pipe".into(), Why::Refused(cups::Refused::NotFile)),
-            ("/a/b.txt".into(), Why::Cups(cups::Error::NotRunning)),
-        ]);
+        let two = Failed::Files {
+            failed: vec![
+                ("/a/pipe".into(), Why::Refused(cups::Refused::NotFile)),
+                ("/a/b.txt".into(), Why::Cups(cups::Error::NotRunning)),
+            ],
+            sent: None,
+        };
         let (title, text) = failed_box(&two);
         assert_eq!(title, "Could not print 2 files");
         assert_eq!(
@@ -171,20 +207,50 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_among_the_files_prints_nothing() {
-        let dir =
-            std::env::temp_dir().join(format!("reprise-explorer-print-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("a.txt");
-        std::fs::write(&file, b"a").unwrap();
-        let r = print(&[file, dir.clone()]);
-        std::fs::remove_dir_all(&dir).ok();
+    fn a_pipe_among_the_files_is_skipped_and_the_rest_print() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let (hello, pipe) = (dir.path().join("hello.txt"), dir.path().join("pipe"));
+        std::fs::write(&hello, b"hello").expect("write");
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.is_ok_and(|s| s.success()), "mkfifo pipe");
+        let mut jobs = Vec::new();
+        let r = print_with(
+            &[hello.clone(), pipe.clone()],
+            || Ok(Some("PDF".into())),
+            |q, p| {
+                jobs.push(format!("{q} {}", cups::file_name(p)));
+                Ok(())
+            },
+        );
+        assert_eq!(jobs, ["PDF hello.txt"]);
+        let failed = r.expect_err("the pipe did not print");
+        assert_eq!(
+            failed_box(&failed),
+            (
+                "Could not print pipe".to_string(),
+                "pipe is not a regular file, and only files print.\nhello.txt was sent to PDF."
+                    .to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn a_folder_alone_never_asks_cupsd_for_a_printer() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let r = print_with(
+            &[dir.path().to_path_buf()],
+            || panic!("no printer is needed"),
+            |_, _| panic!("nothing is sent"),
+        );
         assert_eq!(
             r,
-            Err(Failed::Files(vec![(
-                dir,
-                Why::Refused(cups::Refused::Folder)
-            )]))
+            Err(Failed::Files {
+                failed: vec![(
+                    dir.path().to_path_buf(),
+                    Why::Refused(cups::Refused::Folder)
+                )],
+                sent: None,
+            })
         );
     }
 }
