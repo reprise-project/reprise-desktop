@@ -139,6 +139,8 @@ pub struct Sampler {
     cpu_meter: cpu::Meter,
     modules: mem::Modules,
     parts: HashMap<String, Vec<(parts::Partition, Vec<parts::Mount>)>>,
+    /// Each automount's usage by mount point, read once when it is first seen mounted.
+    auto_usage: HashMap<String, Option<(u64, u64)>>,
     scanned: Option<Instant>,
     cpus: Vec<PathBuf>,
     /// Each disk with its device, resolved, to find its sensor chip.
@@ -174,6 +176,7 @@ impl Sampler {
             cpu_meter: cpu::Meter::default(),
             modules: mem::Modules::default(),
             parts: HashMap::new(),
+            auto_usage: HashMap::new(),
             scanned: None,
             cpus: Vec::new(),
             disks: Vec::new(),
@@ -211,6 +214,14 @@ impl Sampler {
         self.cpu = cpu::layout(root, &self.cpus, &cpuinfo);
         self.modules = mem::read(root);
         let mounts = parts::read_mounts(root);
+        let was = std::mem::take(&mut self.auto_usage);
+        for m in mounts.iter().filter(|m| m.automount) {
+            let usage = match was.get(&m.target) {
+                Some(u) => *u,
+                None => parts::usage(root, m),
+            };
+            self.auto_usage.insert(m.target.clone(), usage);
+        }
         self.parts = (self.disks.iter())
             .map(|(d, _)| (d.name.clone(), parts::scan(root, &d.name, &mounts)))
             .collect();
@@ -294,7 +305,10 @@ impl Sampler {
                 });
                 let parts: Vec<PartReading> = (self.parts.get(&d.name).into_iter().flatten())
                     .map(|(p, on)| PartReading {
-                        usage: parts::usage_of(on, |m| parts::usage(&self.root, m)),
+                        usage: parts::usage_of(on, |m| match m.automount {
+                            true => self.auto_usage.get(&m.target).copied().flatten(),
+                            false => parts::usage(&self.root, m),
+                        }),
                         part: p.clone(),
                     })
                     .collect();

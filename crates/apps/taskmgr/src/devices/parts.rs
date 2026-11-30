@@ -14,6 +14,10 @@ pub struct Mount {
     /// The block device's number, "259:2", which `target` reports while the mount stands. None
     /// for btrfs, whose files report an anonymous one.
     pub dev: Option<String>,
+    /// Mounted on demand through an autofs mount at the same place or above it (an ESP or `/boot`
+    /// behind a systemd automount, a stick under an indirect map), which every path walk through
+    /// it keeps from idling out. Its usage is read once each time it shows up mounted.
+    pub automount: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -72,11 +76,24 @@ fn block_of_dev(root: &Path, dev: &str) -> Option<String> {
 /// One with no block device of its name (`/dev/root` without an initramfs) is named by the
 /// device number its mount point reports.
 pub fn parse_mounts(root: &Path, s: &str) -> Vec<Mount> {
+    let fields = |l: &str| {
+        let mut f = l.split_whitespace();
+        Some((
+            f.next()?.to_string(),
+            unescape(f.next()?),
+            f.next()?.to_string(),
+        ))
+    };
+    let autofs: Vec<String> = (s.lines().filter_map(fields))
+        .filter(|(_, _, fs)| fs == "autofs")
+        .map(|(_, target, _)| target)
+        .collect();
     s.lines()
         .filter_map(|l| {
-            let mut f = l.split_whitespace();
-            let (source, target, fs) = (f.next()?, unescape(f.next()?), f.next()?);
+            let (source, target, fs) = fields(l)?;
+            let fs = fs.as_str();
             let dev = source.strip_prefix("/dev/")?;
+            let automount = autofs.iter().any(|a| Path::new(&target).starts_with(a));
             let at = root.join("dev").join(dev);
             let mut block = match std::fs::read_link(&at) {
                 Ok(to) => to.file_name()?.to_str()?.to_string(),
@@ -84,7 +101,7 @@ pub fn parse_mounts(root: &Path, s: &str) -> Vec<Mount> {
             };
             let btrfs = fs == "btrfs";
             let class = root.join("sys/class/block");
-            if !btrfs && !fs.starts_with("fuse") && !class.join(&block).exists() {
+            if !btrfs && !automount && !fs.starts_with("fuse") && !class.join(&block).exists() {
                 let at = root.join(target.trim_start_matches('/'));
                 if let Some(b) = dev_of(&at).and_then(|d| block_of_dev(root, &dev_text(d))) {
                     block = b;
@@ -98,6 +115,7 @@ pub fn parse_mounts(root: &Path, s: &str) -> Vec<Mount> {
                 target,
                 fs: fs.to_string(),
                 dev,
+                automount,
             })
         })
         .collect()
@@ -191,31 +209,35 @@ pub fn scan(root: &Path, disk: &str, mounts: &[Mount]) -> Vec<(Partition, Vec<Mo
 }
 
 /// The used and whole bytes of the file systems in `on` together, through `stat`: once per
-/// block device, at its first mount (btrfs subvolumes share one file system). FUSE is left
-/// out, as `statvfs` waits on its daemon.
+/// block device, at its first mount that answers (btrfs subvolumes share one file system). FUSE
+/// is left out, as `statvfs` waits on its daemon.
 pub fn usage_of(on: &[Mount], stat: impl Fn(&Mount) -> Option<(u64, u64)>) -> Option<(u64, u64)> {
-    let mut seen = Vec::new();
-    (on.iter())
-        .filter(|m| !m.fs.starts_with("fuse"))
-        .filter(|m| {
-            let first = !seen.contains(&&m.block);
-            if first {
-                seen.push(&m.block);
-            }
-            first
-        })
-        .filter_map(stat)
-        .reduce(|(u, t), (u2, t2)| (u + u2, t + t2))
+    let mut seen: Vec<&str> = Vec::new();
+    let mut sum = None;
+    for m in on.iter().filter(|m| !m.fs.starts_with("fuse")) {
+        if seen.contains(&m.block.as_str()) {
+            continue;
+        }
+        if let Some((u, t)) = stat(m) {
+            seen.push(&m.block);
+            let (u0, t0) = sum.unwrap_or((0, 0));
+            sum = Some((u0 + u, t0 + t));
+        }
+    }
+    sum
 }
 
 /// The used and whole bytes of the file system of `m` under `root`, None once its mount point
-/// reports another device (unmounted since the mount table was read).
+/// reports another device, or for btrfs the device of the directory it is in (unmounted since
+/// the mount table was read).
 pub fn usage(root: &Path, m: &Mount) -> Option<(u64, u64)> {
     let p = root.join(m.target.trim_start_matches('/'));
-    if let Some(dev) = &m.dev
-        && dev_of(&p).map(dev_text).as_ref() != Some(dev)
-    {
-        return None;
+    match &m.dev {
+        Some(dev) if dev_of(&p).map(dev_text).as_ref() != Some(dev) => return None,
+        None if m.fs == "btrfs" && m.target != "/" && dev_of(&p) == p.parent().and_then(dev_of) => {
+            return None;
+        }
+        _ => {}
     }
     let c = std::ffi::CString::new(p.into_os_string().into_encoded_bytes()).ok()?;
     let mut st = std::mem::MaybeUninit::<libc::statvfs>::uninit();

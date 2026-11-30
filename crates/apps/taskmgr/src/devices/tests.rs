@@ -486,7 +486,8 @@ fn usage_skips_fuse_and_a_mount_point_that_reports_another_device() {
     );
     let mounts = parts::parse_mounts(
         r,
-        "/dev/sdb1 /mnt ext4 rw 0 0\n/dev/sdc1 /mnt vfat rw 0 0\n/dev/sdd1 /mnt fuseblk rw 0 0\n",
+        "/dev/sdb1 /mnt ext4 rw 0 0\n/dev/sdc1 /mnt vfat rw 0 0\n/dev/sdd1 /mnt fuseblk rw 0 0\n\
+         /dev/sde1 /mnt btrfs rw 0 0\n",
     );
     assert!(parts::usage(r, &mounts[0]).is_some());
     assert_eq!(
@@ -494,11 +495,86 @@ fn usage_skips_fuse_and_a_mount_point_that_reports_another_device() {
         None,
         "unmounted since: the mount point is the parent file system's"
     );
+    assert_eq!(
+        parts::usage(r, &mounts[3]),
+        None,
+        "an unmounted btrfs's mount point is on the directory it is in"
+    );
     let stat = |m: &parts::Mount| -> Option<(u64, u64)> {
         assert_ne!(m.fs, "fuseblk", "statvfs on FUSE waits on its daemon");
         Some((1, 2))
     };
-    assert_eq!(parts::usage_of(&mounts[2..], stat), None);
+    assert_eq!(parts::usage_of(&mounts[2..3], stat), None);
+}
+
+#[test]
+fn a_block_whose_first_mount_does_not_answer_is_read_at_the_next() {
+    let m = |target: &str| parts::Mount {
+        block: "sda2".into(),
+        target: target.into(),
+        fs: "btrfs".into(),
+        dev: None,
+        automount: false,
+    };
+    let on = [m("/a"), m("/b"), m("/c")];
+    let stat = |m: &parts::Mount| (m.target != "/a").then_some((10, 100));
+    assert_eq!(parts::usage_of(&on, stat), Some((10, 100)));
+}
+
+#[test]
+fn a_mount_under_an_autofs_directory_is_an_automount() {
+    let root = tempfile::tempdir().unwrap();
+    let mounts = parts::parse_mounts(
+        root.path(),
+        "auto /media/auto autofs rw 0 0\n/dev/sdb1 /media/auto/usb vfat rw 0 0\n\
+         /dev/sdc1 /media/autox ext4 rw 0 0\n",
+    );
+    assert_eq!(
+        mounts.iter().map(|m| m.automount).collect::<Vec<_>>(),
+        [true, false]
+    );
+}
+
+#[test]
+fn an_automounted_file_system_is_statted_once_and_not_on_every_sample() {
+    let root = tempfile::tempdir().unwrap();
+    let r = root.path();
+    machine(r);
+    write(r, "sys/block/nvme0n1/nvme0n1p1/partition", "1\n");
+    write(r, "sys/block/nvme0n1/nvme0n1p1/size", "100\n");
+    write(r, "sys/block/nvme0n1/nvme0n1p2/partition", "1\n");
+    write(r, "sys/block/nvme0n1/nvme0n1p2/size", "100\n");
+    std::fs::create_dir_all(r.join("efi")).unwrap();
+    std::fs::create_dir_all(r.join("data")).unwrap();
+    write(
+        r,
+        "proc/self/mounts",
+        "systemd-1 /efi autofs rw 0 0\n/dev/nvme0n1p1 /efi vfat rw 0 0\n\
+         /dev/nvme0n1p2 /data ext4 rw 0 0\n",
+    );
+    let mounts = parts::read_mounts(r);
+    assert_eq!(
+        mounts.iter().map(|m| m.automount).collect::<Vec<_>>(),
+        [true, false],
+        "the vfat mount stands under an autofs one; autofs itself is no block device"
+    );
+    let mut s = Sampler::new(r);
+    let t = Instant::now();
+    let usage = |read: Readings| -> Vec<bool> {
+        read.disks[0]
+            .parts
+            .iter()
+            .map(|p| p.usage.is_some())
+            .collect()
+    };
+    assert_eq!(usage(s.sample(t, &[])), [true, true]);
+    std::fs::remove_dir(r.join("efi")).unwrap();
+    std::fs::remove_dir(r.join("data")).unwrap();
+    assert_eq!(
+        usage(s.sample(t + Duration::from_secs(1), &[])),
+        [true, false],
+        "the automount keeps its first reading; the other is statted again"
+    );
 }
 
 #[test]

@@ -15,6 +15,7 @@ use reprisefs::netspeed::{Counters, Rate};
 use reprisekit::access::accesskit::{Action, Role};
 use reprisekit::controls::form;
 use reprisekit::interface::Interface;
+use reprisekit::theme::Theme;
 
 fn chip(name: &str, readings: &[(&str, hwmon::Unit, f64)]) -> hwmon::Chip {
     hwmon::Chip {
@@ -567,8 +568,15 @@ fn each_pane_shows_its_figures_and_a_dash_where_one_is_missing() {
 }
 
 /// Calls `f` with each device picked at each size, its form followed.
-fn each_layout(sizes: &[(i32, i32)], mut f: impl FnMut((i32, i32), &Key, &Layout, &TaskMgr, &Ctx)) {
-    let mut ctx = ctx();
+fn each_layout(sizes: &[(i32, i32)], f: impl FnMut((i32, i32), &Key, &Layout, &TaskMgr, &Ctx)) {
+    each_layout_in(ctx(), sizes, f);
+}
+
+fn each_layout_in(
+    mut ctx: Ctx,
+    sizes: &[(i32, i32)],
+    mut f: impl FnMut((i32, i32), &Key, &Layout, &TaskMgr, &Ctx),
+) {
     let mut t = perf_mgr(&mut ctx);
     let keys: Vec<Key> = t.perf.devices.iter().map(|d| d.key.clone()).collect();
     for &size in sizes {
@@ -652,17 +660,25 @@ fn each_pane_fits_its_graphs_and_figure_column_inside_the_page_at_any_size() {
 }
 
 #[test]
-fn no_figure_label_or_value_is_cut_at_590x460_760x560_or_1000x680() {
-    each_layout(
-        &[pages::CLIENT, (760, 560), (1000, 680)],
+fn no_figure_label_or_value_is_cut_at_any_size_from_the_smallest_and_at_150_percent_text() {
+    for text in [100, 150] {
+        no_figure_cut_in(themed_ctx(Theme::default().with_text_size(text)));
+    }
+}
+
+fn no_figure_cut_in(ctx: Ctx) {
+    each_layout_in(
+        ctx,
+        &[pages::MIN, pages::CLIENT, (760, 560), (1000, 680)],
         |size, k, lay, t, ctx| {
+            let size = (size, ctx.theme.text);
             let px = ctx.theme.fonts.size_px;
             let w = |s: &str| ctx.text.measure(s, false, px);
             let fits = |s: &str, r: Rect| {
                 let n = reprisekit::text::wrap(&ctx.text, s, r.width, px)
                     .len()
                     .max(1) as i32;
-                n * LINE_H <= r.height
+                ctx.theme.text.len(n * LINE_H) <= r.height
             };
             let sp = spec(k.pane());
             for f in &lay.figures {
@@ -685,19 +701,20 @@ fn no_figure_label_or_value_is_cut_at_590x460_760x560_or_1000x680() {
                 let parts = parts_shown(t);
                 assert_eq!(lay.parts.len(), 4, "{size:?}: every partition");
                 for (l, at) in parts.iter().zip(&lay.parts) {
-                    assert!(
-                        w(&l.name) + w(&l.fs) < at.name.width,
-                        "{size:?}: {}",
-                        l.name
-                    );
-                    assert!(
-                        w(&l.used) + w(&l.total) < at.sizes.width,
-                        "{size:?}: {}",
-                        l.used
-                    );
+                    for ((a, ra), (b, rb)) in [
+                        ((&l.name, at.name), (&l.fs, at.fs)),
+                        ((&l.used, at.sizes), (&l.total, at.total)),
+                    ] {
+                        let room = match ra.y == rb.y {
+                            true => w(a) + w(b) < ra.width,
+                            false => w(a) <= ra.width && w(b) <= rb.width && rb.y > ra.y,
+                        };
+                        assert!(room, "{size:?}: {a} and {b} whole");
+                    }
                     assert!(w(&l.share) <= at.share.width, "{size:?}: {}", l.share);
-                    let shown: Vec<&str> = at.mounts.iter().map(|(_, m)| m.as_str()).collect();
-                    assert_eq!(shown.join(" "), l.mounts, "{size:?}: every mount point");
+                    let bare = |s: &str| s.split_whitespace().collect::<String>();
+                    let shown: String = at.mounts.iter().map(|(_, m)| bare(m)).collect();
+                    assert_eq!(shown, bare(&l.mounts), "{size:?}: every mount point");
                     for (r, m) in &at.mounts {
                         assert!(w(m) <= r.width, "{size:?}: {m} whole");
                         assert!(r.right() <= at.share.x, "{size:?}: {m} clear of the share");
@@ -706,6 +723,59 @@ fn no_figure_label_or_value_is_cut_at_590x460_760x560_or_1000x680() {
             }
         },
     );
+}
+
+#[test]
+fn a_figure_that_wrapped_stays_wrapped_until_the_device_or_the_size_changes() {
+    let mut ctx = ctx();
+    let mut t = perf_mgr(&mut ctx);
+    let governor = |g: &str| {
+        let mut s = with_devices(0.5);
+        s.devices.cpu_live.governor = Some(g.into());
+        s
+    };
+    let wrapped = |t: &TaskMgr, ctx: &Ctx| {
+        let lay = pages::layout(t, ctx).perf.unwrap();
+        let sp = spec(Pane::Cpu);
+        (lay.figures.iter())
+            .filter_map(|f| Some(sp.figures.get(f.index)?.2.iter().zip(&f.rows)))
+            .flatten()
+            .find(|((id, _, _), _)| *id == "cpu_governor")
+            .map(|(_, at)| at.wrapped)
+            .expect("the governor figure")
+    };
+    let long = "a governor named far too long for its line, longer than any column is wide";
+    t.take(governor("powersave"), &mut ctx);
+    assert!(!wrapped(&t, &ctx));
+    t.take(governor(long), &mut ctx);
+    assert!(wrapped(&t, &ctx));
+    t.take(governor("powersave"), &mut ctx);
+    assert!(wrapped(&t, &ctx), "the next, short sample keeps the wrap");
+    ctx.size = (760, 560);
+    assert!(!wrapped(&t, &ctx), "another size measures afresh");
+    t.take(governor(long), &mut ctx);
+    t.take(governor("powersave"), &mut ctx);
+    pick(&mut t, &Key::Memory);
+    pages::layout(&t, &ctx);
+    pick(&mut t, &Key::Cpu);
+    assert!(!wrapped(&t, &ctx), "so does another device");
+}
+
+#[test]
+fn another_interface_at_the_same_text_size_lays_the_page_out_anew_without_a_sample() {
+    let mut ctx = ctx();
+    let mut t = perf_mgr(&mut ctx);
+    pick(&mut t, &Key::Disk("nvme0n1".into()));
+    let classic = pages::layout(&t, &ctx).perf.unwrap();
+    let blue = reprisekit::interfaces::theme_for(Interface::Blue);
+    assert_eq!(blue.fonts.size_px, ctx.theme.fonts.size_px);
+    ctx.text = TextRenderer::load(&blue.fonts).into();
+    ctx.theme = blue;
+    let cached = pages::layout(&t, &ctx).perf.unwrap();
+    t.perf.measured.take();
+    let fresh = pages::layout(&t, &ctx).perf.unwrap();
+    assert_ne!(classic, fresh, "Blue lays the Disk pane out otherwise");
+    assert_eq!(cached, fresh, "the switch measures afresh");
 }
 
 #[test]
@@ -752,6 +822,53 @@ fn the_figures_column_scrolls_under_the_wheel_and_starts_at_the_top_for_another_
         (0, 0),
         "another device starts at the top"
     );
+}
+
+#[test]
+fn dragging_the_figures_thumb_scrolls_the_column_and_the_release_lets_go() {
+    let mut ctx = ctx();
+    let mut t = perf_mgr(&mut ctx);
+    pick(&mut t, &Key::Disk("nvme0n1".into()));
+    pages::follow_form(&mut t, &ctx);
+    let col = pages::layout(&t, &ctx).perf.unwrap().column.unwrap();
+    let bar = col.view.bar.expect("the Disk pane's figures scroll");
+    let thumb_min = ctx.theme.controls().thumb_min;
+    let thumb = t
+        .perf
+        .figs
+        .bar_parts(&col.frame, bar, thumb_min)
+        .thumb
+        .unwrap();
+    let (x, y) = centre(thumb);
+    let mods = repriseapp::Mods::default();
+    let press = PointerInput::Press {
+        x,
+        y,
+        button: BTN_LEFT,
+        time: 0,
+        mods,
+    };
+    t.event(MAIN, Event::Pointer(press), &mut ctx);
+    t.event(
+        MAIN,
+        Event::Pointer(PointerInput::Motion { x, y: y + 20 }),
+        &mut ctx,
+    );
+    let down = t.perf.figs.offset().1;
+    assert!(down > 0, "the thumb drags the column down");
+    let release = PointerInput::Release {
+        x,
+        y: y + 20,
+        button: BTN_LEFT,
+        mods,
+    };
+    t.event(MAIN, Event::Pointer(release), &mut ctx);
+    t.event(
+        MAIN,
+        Event::Pointer(PointerInput::Motion { x, y: y + 60 }),
+        &mut ctx,
+    );
+    assert_eq!(t.perf.figs.offset().1, down, "the released thumb stays");
 }
 
 #[test]

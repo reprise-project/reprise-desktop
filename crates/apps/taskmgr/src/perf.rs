@@ -2,6 +2,7 @@
 //! and the sensors), each with a sparkline and its current figure, beside the picked device's
 //! graphs and figures.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 
 use repriseapp::detailslist::List;
@@ -20,7 +21,7 @@ use reprisekit::pointer::Click;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::{Align, TextRenderer};
 use reprisekit::textedit::keysym;
-use reprisekit::theme::TextUnits;
+use reprisekit::theme::{FontConfig, TextUnits};
 use reprisekit::tr;
 
 use crate::devices::{NetReading, PartReading, Source, disk, hwmon};
@@ -138,6 +139,40 @@ pub struct Perf {
     /// The figures column's scroll, and the device it scrolls for.
     pub figs: ScrollView,
     pub figs_for: Key,
+    /// Counts the snapshots taken, so a layout is measured again only for a new one.
+    pub taken: u64,
+    pub measured: RefCell<Measured>,
+}
+
+/// What the page was last laid out for: the snapshot, device, page inside, text, font, scroll bar
+/// width and scroll.
+#[derive(Clone, Debug, PartialEq)]
+struct MeasuredFor {
+    taken: u64,
+    key: Key,
+    inner: Rect,
+    u: TextUnits,
+    fonts: FontConfig,
+    bar: i32,
+    scroll: i32,
+}
+
+impl MeasuredFor {
+    /// Whether `other` shows the same device at the same size, text and look.
+    fn same_view(&self, other: &MeasuredFor) -> bool {
+        (self.key == other.key && self.inner == other.inner)
+            && (self.u == other.u && self.fonts == other.fonts && self.bar == other.bar)
+    }
+}
+
+/// The page's last layout, and the widest each figure's value has been since the device, size,
+/// text or look changed. A figure wraps on its widest value, so one at the fit width does not flip
+/// between one and two lines from sample to sample.
+#[derive(Default)]
+pub struct Measured {
+    at: Option<MeasuredFor>,
+    lay: Option<Layout>,
+    widest: HashMap<&'static str, i32>,
 }
 
 impl Perf {
@@ -157,6 +192,8 @@ impl Perf {
             sensors,
             figs: ScrollView::default(),
             figs_for: Key::Cpu,
+            taken: 0,
+            measured: RefCell::default(),
         };
         p.set_devices(devices(&Snapshot::default()));
         p
@@ -180,6 +217,7 @@ impl Perf {
 
     /// Takes in a snapshot: each device's histories, the rows, and the sensors list.
     pub fn take(&mut self, s: &Snapshot) {
+        self.taken += 1;
         let d = &s.devices;
         let mut seen = Vec::new();
         for r in &d.disks {
@@ -756,15 +794,19 @@ pub struct FigureAt {
     pub wrapped: bool,
 }
 
-/// A partition's rects: its name and file system's line, its mount points' lines with its share
-/// in use right of the first, its bar, and its used and whole sizes' line.
+/// A partition's rects: its name's line with its file system right of it, its mount points'
+/// lines with its share in use right of the first, its bar, and its used size's line with the
+/// whole size right of it. The file system and the whole size drop to a line of their own when
+/// they don't fit beside.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PartAt {
     pub name: Rect,
+    pub fs: Rect,
     pub mounts: Vec<(Rect, String)>,
     pub share: Rect,
     pub bar: Rect,
     pub sizes: Rect,
+    pub total: Rect,
 }
 
 /// A figure group placed: its index in the pane's figures (one past them is the partitions
@@ -811,6 +853,8 @@ pub struct Content<'a> {
     pub text: &'a TextRenderer,
     pub px: u32,
     pub bar: i32,
+    /// Per figure, the widest its value has been ([`Measured`]); it decides the wrap.
+    pub widest: HashMap<&'static str, i32>,
 }
 
 impl Content<'_> {
@@ -822,6 +866,7 @@ impl Content<'_> {
             text: &ctx.text,
             px: ctx.theme.fonts.size_px,
             bar: ctx.theme.controls().scroll,
+            widest: HashMap::new(),
         }
     }
 
@@ -833,6 +878,12 @@ impl Content<'_> {
 
     fn width(&self, s: &str) -> i32 {
         self.text.measure(s, false, self.px)
+    }
+
+    /// The width figure `id`'s value wraps on: its own, or the widest it has been.
+    fn value_width(&self, id: &str, value: &str) -> i32 {
+        let widest = self.widest.get(id).copied().unwrap_or(0);
+        self.width(value).max(widest)
     }
 
     /// `s`'s lines wrapped to `w`, at least one.
@@ -853,6 +904,41 @@ pub fn content<'a>(t: &TaskMgr, ctx: &'a Ctx) -> Content<'a> {
         parts: parts_shown(t),
         ..Content::none(ctx)
     }
+}
+
+/// The page laid out for `t`'s picked device in `inner`: [`layout`] on [`content`], measured
+/// again only once the snapshot, device, size, text, look or scroll changed.
+pub fn measured(t: &TaskMgr, ctx: &Ctx, inner: Rect) -> Layout {
+    let key = t.perf.selected().clone();
+    let at = MeasuredFor {
+        taken: t.perf.taken,
+        key,
+        inner,
+        u: ctx.theme.text,
+        fonts: ctx.theme.fonts.clone(),
+        bar: ctx.theme.controls().scroll,
+        scroll: t.perf.figs.offset().1,
+    };
+    let mut m = t.perf.measured.borrow_mut();
+    if m.at.as_ref() == Some(&at)
+        && let Some(lay) = &m.lay
+    {
+        return lay.clone();
+    }
+    if !m.at.as_ref().is_some_and(|was| was.same_view(&at)) {
+        m.widest.clear();
+    }
+    let mut c = content(t, ctx);
+    for (id, v) in &c.values {
+        let w = c.width(v);
+        let widest = m.widest.entry(id).or_insert(w);
+        *widest = (*widest).max(w);
+    }
+    c.widest = m.widest.clone();
+    let lay = layout(inner, at.key.pane(), &c, at.scroll, at.u);
+    m.at = Some(at);
+    m.lay = Some(lay.clone());
+    lay
 }
 
 /// The pane's figure groups stacked down a column, and how tall they are.
@@ -890,7 +976,7 @@ fn stack(pane: Pane, c: &Content, (x, y): (i32, i32), w: i32, u: TextUnits) -> S
         for (id, _, label) in figures.iter() {
             let (label, value) = (label(), c.value(id));
             let lw = c.width(&label);
-            let at = if lw + gap + c.width(value) <= iw {
+            let at = if lw + gap + c.value_width(id, value) <= iw {
                 FigureAt {
                     label: Rect::new(ix, ry, lw, line_h),
                     value: Rect::new(ix + lw + gap, ry, iw - lw - gap, line_h),
@@ -914,23 +1000,33 @@ fn stack(pane: Pane, c: &Content, (x, y): (i32, i32), w: i32, u: TextUnits) -> S
     if pane == Pane::Disk && !c.parts.is_empty() {
         let mut py = gy + u.len(GROUP_TOP);
         let mut bottom = py;
+        let beside = |first: &str, second: &str, y: i32| {
+            let line = Rect::new(ix, y, iw, line_h);
+            match c.width(first) + gap + c.width(second) <= iw {
+                true => (line, line),
+                false => (line, Rect::new(ix, y + step, iw, line_h)),
+            }
+        };
         for l in &c.parts {
-            let name = Rect::new(ix, py, iw, line_h);
+            let (name, fs) = beside(&l.name, &l.fs, py);
             let share_w = c.width(&l.share);
             let mw = if share_w > 0 { iw - share_w - gap } else { iw };
-            let my = name.bottom() + lead;
+            let my = fs.bottom() + lead;
             let mounts: Vec<(Rect, String)> = (c.lines(&l.mounts, mw).into_iter().enumerate())
                 .map(|(k, m)| (Rect::new(ix, my + k as i32 * step, mw.max(1), line_h), m))
                 .collect();
             let under = my + mounts.len() as i32 * step;
+            let (sizes, total) = beside(&l.used, &l.total, under + step);
             let at = PartAt {
                 name,
+                fs,
                 share: Rect::new(ix + iw - share_w, my, share_w, line_h),
                 mounts,
                 bar: Rect::new(ix, under + 1, iw, line_h - 2),
-                sizes: Rect::new(ix, under + step, iw, line_h),
+                sizes,
+                total,
             };
-            bottom = at.sizes.bottom();
+            bottom = at.total.bottom();
             py = bottom + lead + PAD;
             s.parts.push(at);
         }
@@ -1579,14 +1675,14 @@ fn draw_parts(c: &mut Canvas, ctx: &Ctx, p: &Paint, lay: &Layout, parts: &[PartL
     };
     for (l, at) in parts.iter().zip(&lay.parts) {
         put(c, at.name, &l.name, Align::Left);
-        put(c, at.name, &l.fs, Align::Right);
+        put(c, at.fs, &l.fs, Align::Right);
         for (r, m) in &at.mounts {
             put(c, *r, m, Align::Left);
         }
         put(c, at.share, &l.share, Align::Right);
         widgets::draw_progress(c, p, at.bar, l.fill.unwrap_or(0.0), l.fill.is_some());
         put(c, at.sizes, &l.used, Align::Left);
-        put(c, at.sizes, &l.total, Align::Right);
+        put(c, at.total, &l.total, Align::Right);
     }
 }
 
@@ -1719,9 +1815,12 @@ pub fn access(
         };
         let mounts = (at.mounts.iter()).fold(at.share, |r, (m, _)| r.union(m));
         let lines = [
-            (at.name, tr!("part-access-name", name = l.name, fs = l.fs)),
+            (
+                at.name.union(&at.fs),
+                tr!("part-access-name", name = l.name, fs = l.fs),
+            ),
             (mounts, l.mounts),
-            (at.sizes, usage),
+            (at.sizes.union(&at.total), usage),
         ];
         for (r, s) in lines {
             tree.push(parent, ("partition", r.y), access::static_text(r, &s, true));

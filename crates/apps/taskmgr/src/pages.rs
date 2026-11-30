@@ -117,17 +117,7 @@ pub fn layout(t: &TaskMgr, ctx: &Ctx) -> Layout {
         Page::Services | Page::Applications => Some(under_row),
         Page::Processes => Some(list_area),
     };
-    let perf = (t.page() == Page::Performance).then(|| {
-        let pane = t.perf.selected().pane();
-        let content = perf::content(t, ctx);
-        perf::layout(
-            inner,
-            pane,
-            &content,
-            t.perf.figs.offset().1,
-            ctx.theme.text,
-        )
-    });
+    let perf = (t.page() == Page::Performance).then(|| perf::measured(t, ctx, inner));
     Layout {
         bar,
         tabs,
