@@ -51,6 +51,7 @@ use reprisekit::tr;
 pub(super) enum Bind {
     Text(&'static str, Lens<Settings, String>),
     Num(&'static str, Lens<Settings, i64>),
+    /// A check box, or a two-row combo whose second row stands for true.
     Flag(&'static str, Lens<Settings, bool>),
     Choice(&'static str, Lens<Settings, String>),
     Named(&'static str, Lens<Settings, String>, &'static Choices),
@@ -111,11 +112,7 @@ pub(super) fn binds() -> Vec<Bind> {
         Bind::Text("task_manager", lens!(task_manager)),
         Bind::Text("startmenu_banner", lens!(startmenu_banner)),
         Bind::Flag("desktop_icons", lens!(desktop_icons)),
-        Bind::Named(
-            crate::backgroundpage::EXTENSIONS,
-            lens!(desktop_extensions),
-            crate::model::DESKTOP_EXTENSIONS,
-        ),
+        Bind::Flag(crate::backgroundpage::EXTENSIONS, lens!(hide_extensions)),
         Bind::Flag("start_icon", lens!(start_icon)),
         Bind::Flag("switcher_preview", lens!(switcher_preview)),
         Bind::Flag("switcher_desktop", lens!(switcher_desktop)),
@@ -724,6 +721,7 @@ pub fn write_form(form: &mut Form, s: &Settings) {
                 u.set(*at.get(s) as i32);
             }
             (Bind::Flag(_, at), Control::Check { checked, .. }) => *checked = *at.get(s),
+            (Bind::Flag(_, at), Control::Combo(c)) => c.selected = usize::from(*at.get(s)),
             (Bind::Choice(_, at), Control::Combo(c)) => {
                 // A value the list does not offer (a theme that went away) joins it rather than being dropped.
                 c.select_text(at.get(s));
@@ -1122,6 +1120,7 @@ pub fn read_one(sheet: &PropSheet, id: &str, s: &mut Settings) {
                 }
                 (Bind::Num(_, at), Control::UpDown(u)) => *at.get_mut(s) = u.value() as i64,
                 (Bind::Flag(_, at), Control::Check { checked, .. }) => *at.get_mut(s) = *checked,
+                (Bind::Flag(_, at), Control::Combo(c)) => *at.get_mut(s) = c.selected == 1,
                 (Bind::Choice(_, at), Control::Combo(c)) => {
                     if let Some(v) = c.items.get(c.selected) {
                         *at.get_mut(s) = v.text.clone();

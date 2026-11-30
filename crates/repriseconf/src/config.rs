@@ -60,7 +60,6 @@ pub struct Config {
     pub power: PowerConfig,
     pub lock: LockConfig,
     pub desktop_icons: bool,
-    pub desktop_extensions: reprisefs::names::Extensions,
     pub folders: FoldersConfig,
     pub start_icon: bool,
     /// The desktop's system icons, in order: `documents`, `computer`, `home`,
@@ -186,7 +185,6 @@ impl Default for Config {
             idle_battery: IdleOverrides::default(),
             power: PowerConfig::default(),
             desktop_icons: true,
-            desktop_extensions: reprisefs::names::Extensions::Hide,
             folders: FoldersConfig::default(),
             start_icon: false,
             system_icons: ["documents", "computer", "home", "recycle-bin"]

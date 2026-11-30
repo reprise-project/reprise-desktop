@@ -61,43 +61,39 @@ pub fn shortcut_name(name: &str, existing: &[String]) -> String {
     unique_name(&format!("Shortcut to {}", label(name)), &taken)
 }
 
-/// Which extensions desktop labels hide: `desktop_extensions` in config.toml.
+/// Whether labels hide a known file type's extension: `[folders] hide_extensions` in config.toml,
+/// read by Explorer and the desktop alike.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Extensions {
     /// Every registered file type's ([`label_for`]).
-    #[default]
     Hide,
-    /// Only `.desktop`.
-    HideLaunchers,
+    #[default]
     Show,
 }
 
 impl Extensions {
-    pub fn parse(s: &str) -> Option<Extensions> {
-        Some(match s {
-            "hide" => Extensions::Hide,
-            "hide_launchers" => Extensions::HideLaunchers,
-            "show" => Extensions::Show,
-            _ => return None,
-        })
+    pub fn hidden(hide: bool) -> Extensions {
+        if hide {
+            Extensions::Hide
+        } else {
+            Extensions::Show
+        }
     }
 }
 
-/// A file's desktop label under `shown`. [`Extensions::Hide`] hides the extension of a registered
+/// A file's label under `shown`. [`Extensions::Hide`] hides the extension of a registered
 /// file type ("New Text Document" for `New Text Document.txt`) and keeps an unknown one
 /// (`notes.foo`); a type is known when the shared-mime-info `globs` (`apps::mime_globs`) match.
 /// Only the last extension goes (`a.tar.gz` -> `a.tar`), and a name that is all extension
 /// (`.txt`) keeps it. A name whose rest itself ends in a known extension keeps the last one too,
-/// so `report.pdf.sh` never reads as `report.pdf`.
+/// so `report.pdf.sh` never reads as `report.pdf`. `.desktop` always shows: a launcher trusted to
+/// run is labelled by its `Name=` instead, and an untrusted one must not pass for another type.
 pub fn label_for(file_name: &str, globs: &MimeDb, shown: Extensions) -> String {
     let path = Path::new(file_name);
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
     let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-    let hides = match shown {
-        Extensions::Hide => apps::mime_of_in(globs, path).is_some(),
-        Extensions::HideLaunchers => ext == "desktop",
-        Extensions::Show => false,
-    };
+    let hides =
+        shown == Extensions::Hide && ext != "desktop" && apps::mime_of_in(globs, path).is_some();
     let rest = Path::new(stem);
     let poses = rest.extension().is_some() && apps::mime_of_in(globs, rest).is_some();
     if ext.is_empty() || stem.is_empty() || !hides || poses {
@@ -224,11 +220,6 @@ mod tests {
         ]);
         for (name, shown, want) in [
             ("report.pdf.sh", Extensions::Hide, "report.pdf.sh"),
-            (
-                "report.pdf.desktop",
-                Extensions::HideLaunchers,
-                "report.pdf.desktop",
-            ),
             ("report.pdf.desktop", Extensions::Hide, "report.pdf.desktop"),
             ("report.pdf", Extensions::Hide, "report"),
             ("v1.2 notes.txt", Extensions::Hide, "v1.2 notes"),
@@ -243,42 +234,30 @@ mod tests {
     }
 
     #[test]
-    fn hide_launchers_hides_only_desktop_and_show_hides_nothing() {
-        let globs = MimeDb::parse([
-            "50:text/plain:*.txt\n50:application/gzip:*.gz\n50:application/x-desktop:*.desktop\n",
-        ]);
-        for (name, launchers, show) in [
-            ("report.txt", "report.txt", "report.txt"),
-            ("archive.tar.gz", "archive.tar.gz", "archive.tar.gz"),
-            ("app.desktop", "app", "app.desktop"),
-            ("app.tar.desktop", "app.tar", "app.tar.desktop"),
-            (".desktop", ".desktop", ".desktop"),
-            (".bashrc", ".bashrc", ".bashrc"),
-            ("README", "README", "README"),
+    fn hide_never_hides_desktop() {
+        let globs = MimeDb::parse(["50:application/x-desktop:*.desktop\n"]);
+        for name in [
+            "app.desktop",
+            "invoice.pdf .desktop",
+            "invoice.pdf\u{a0}.desktop",
         ] {
-            assert_eq!(
-                label_for(name, &globs, Extensions::HideLaunchers),
-                launchers,
-                "hide_launchers: {name}"
-            );
-            assert_eq!(
-                label_for(name, &globs, Extensions::Show),
-                show,
-                "show: {name}"
-            );
+            assert_eq!(label_for(name, &globs, Extensions::Hide), name);
         }
     }
 
     #[test]
-    fn extensions_parse_the_config_spellings() {
-        assert_eq!(Extensions::parse("hide"), Some(Extensions::Hide));
-        assert_eq!(
-            Extensions::parse("hide_launchers"),
-            Some(Extensions::HideLaunchers)
-        );
-        assert_eq!(Extensions::parse("show"), Some(Extensions::Show));
-        assert_eq!(Extensions::parse("Show"), None);
-        assert_eq!(Extensions::default(), Extensions::Hide);
+    fn show_hides_nothing() {
+        let globs = MimeDb::parse(["50:text/plain:*.txt\n50:application/x-desktop:*.desktop\n"]);
+        for name in ["report.txt", "app.desktop", ".desktop", "README"] {
+            assert_eq!(label_for(name, &globs, Extensions::Show), name);
+        }
+    }
+
+    #[test]
+    fn extensions_show_by_default_and_follow_the_folders_flag() {
+        assert_eq!(Extensions::default(), Extensions::Show);
+        assert_eq!(Extensions::hidden(false), Extensions::Show);
+        assert_eq!(Extensions::hidden(true), Extensions::Hide);
     }
 
     #[test]

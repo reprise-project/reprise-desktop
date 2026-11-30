@@ -72,7 +72,7 @@ pub fn diff(old: &Config, new: &Config) -> Changes {
         icons: old.icons.theme != new.icons.theme,
         desktop: old.system_icons != new.system_icons
             || old.desktop_icons != new.desktop_icons
-            || old.desktop_extensions != new.desktop_extensions
+            || old.folders.hide_extensions != new.folders.hide_extensions
             || old.folders.show_hidden != new.folders.show_hidden,
         keyboard: crate::config::KeyboardConfig {
             layout_per_window: new.keyboard.layout_per_window,
@@ -1067,7 +1067,7 @@ mod tests {
         assert!(!d.workspaces);
         assert!(diff(&new, &old).desktop);
         let mut new = old.clone();
-        new.desktop_extensions = reprisefs::names::Extensions::Show;
+        new.folders.hide_extensions = true;
         assert!(diff(&old, &new).desktop);
         let mut new = old.clone();
         new.folders.show_hidden = true;

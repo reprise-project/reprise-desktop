@@ -825,7 +825,7 @@ fn save_round_trips_every_field() {
         startmenu_power: "restart".into(),
         startmenu_programs: 4,
         desktop_icons: false,
-        desktop_extensions: "hide_launchers".into(),
+        hide_extensions: true,
         start_icon: false,
         switcher_preview: false,
         switcher_desktop: true,
@@ -1406,23 +1406,15 @@ fn workspaces_and_previews_round_trip_and_drop_the_defaults() {
 }
 
 #[test]
-fn the_desktop_extensions_round_trip_and_the_default_leaves_the_file() {
-    assert_eq!(load("").desktop_extensions, "hide");
+fn hide_extensions_round_trips_under_folders_and_the_default_leaves_the_file() {
+    assert!(!load("").hide_extensions, "extensions show by default");
     let base = load("");
-    let mut show = base.clone();
-    show.desktop_extensions = "show".into();
-    let text = saved("", &show);
-    assert_eq!(text, "desktop_extensions = \"show\"\n");
-    assert_eq!(load(&text).desktop_extensions, "show");
-    let mut launchers = load(&text);
-    launchers.desktop_extensions = "hide_launchers".into();
-    assert_eq!(
-        saved(&text, &launchers),
-        "desktop_extensions = \"hide_launchers\"\n"
-    );
-    let mut hide = load(&text);
-    hide.desktop_extensions = "hide".into();
-    assert_eq!(saved(&text, &hide), "", "the default removes the key");
+    let mut hide = base.clone();
+    hide.hide_extensions = true;
+    let text = saved("", &hide);
+    assert_eq!(text, "[folders]\nhide_extensions = true\n");
+    assert!(load(&text).hide_extensions);
+    assert_eq!(saved(&text, &base), "", "the default removes the key");
 }
 
 #[test]

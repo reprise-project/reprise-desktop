@@ -295,7 +295,7 @@ impl State {
         let (system_icons, show_files, shown, show_hidden, drive_bins_full) = (
             config.system_icons.clone(),
             config.desktop_icons,
-            config.desktop_extensions,
+            reprisefs::names::Extensions::hidden(config.folders.hide_extensions),
             config.folders.show_hidden,
             view.bins.full,
         );

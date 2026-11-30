@@ -11,7 +11,6 @@ startmenu_banner = "Reprise Desktop"   # text of the vertical band on the Start 
 # startmenu_power = "shut_down"   # the Glass Start menu's power button: "shut_down", "log_off", "lock" or "restart"; its arrow lists the others (Onyx's arrow always ends with Shut down); Settings > Start Menu sets it
 # startmenu_programs = 10   # 0 to 10: how many frequently used programs the Blue and Glass Start menus list under the pinned ones; Settings > Start Menu sets it
 desktop_icons = true          # icons for the files in ~/Desktop (XDG_DESKTOP_DIR); false hides them and the desktop takes no files, the system icons stay
-# desktop_extensions = "hide"  # file name extensions in desktop labels: "hide" (every registered type's), "hide_launchers" (only .desktop) or "show"; report.pdf.sh always shows in full; Explorer reads [folders] hide_extensions
 start_icon = false            # the Start button's logo: the icon theme's start-here (true) or the Reprise mark (false)
 adaptive_sync = false         # variable refresh rate on every output that supports it: true, false, or "fullscreen" for only while the focused window is fullscreen on the output (games and videos, without flicker on the desktop); an [[outputs]] entry overrides it, and the Display page of Reprise Settings sets that one
 system_icons = ["documents", "computer", "home", "recycle-bin"]   # the desktop's system icons, in order; home is your home folder
@@ -575,8 +574,9 @@ suspend_after = 0            # run [power] standby
 # show_hidden = false        # hidden files and folders (a leading dot, or a line of the
 #                            # folder's .hidden) list in Explorer and on the desktop; Explorer's
 #                            # View > Hidden Items (Ctrl+H) flips it
-# hide_extensions = false    # true: Explorer leaves off a known file type's extension
-#                            # (report.pdf lists as report); the desktop reads desktop_extensions
+# hide_extensions = false    # true: Explorer and the desktop leave off a known file type's
+#                            # extension (report.pdf lists as report; report.pdf.sh always shows
+#                            # in full); Folder Options and Settings > Background both set it
 # tips = true                # Explorer shows an item's description when the pointer rests on it
 
 # [thumbnail_cache]          # thumbnails in Explorer and every file dialog, kept in

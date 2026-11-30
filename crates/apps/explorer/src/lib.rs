@@ -2253,10 +2253,7 @@ impl Explorer {
         if it.is_dir || it.shortcut.is_some() {
             return it.label().to_string();
         }
-        let shown = match self.folders.hide_extensions {
-            true => reprisefs::names::Extensions::Hide,
-            false => reprisefs::names::Extensions::Show,
-        };
+        let shown = reprisefs::names::Extensions::hidden(self.folders.hide_extensions);
         reprisefs::names::label_for(it.label(), &self.globs, shown)
     }
 

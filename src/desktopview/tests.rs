@@ -2177,7 +2177,7 @@ fn ctrl_z_leaves_a_different_file_that_took_the_renamed_ones_name() {
     let (mut h, desk) = desktop_in("desktop-undo-rename-identity", &["a.txt"]);
     h.state.begin_rename(icon(&h, "a.txt"));
     let view = h.state.desktop.as_mut().unwrap();
-    view.rename.as_mut().unwrap().1.text = "b".into();
+    view.rename.as_mut().unwrap().1.text = "b.txt".into();
     h.state.commit_rename();
     let b = desk.join("b.txt");
     assert!(b.exists(), "renamed");
@@ -3194,4 +3194,31 @@ fn new_shortcut_runs_the_wizard_in_explorer_and_its_launcher_lands_in_its_rename
         BTreeSet::from([*i]),
         "it alone selected"
     );
+}
+
+#[test]
+fn a_rename_typed_across_an_extensions_flip_keeps_the_files_extension() {
+    for hide in [true, false] {
+        let name = format!("desktop-rename-flip-{hide}");
+        let (mut h, desk) = desktop_in(&name, &["report.txt"]);
+        h.state.config.folders.hide_extensions = hide;
+        h.state.rescan_desktop();
+        h.state.begin_rename(icon(&h, "report.txt"));
+        let typed = if hide { "summary" } else { "summary.txt" };
+        let view = h.state.desktop.as_mut().unwrap();
+        view.rename.as_mut().unwrap().1.text = typed.into();
+        h.state.config.folders.hide_extensions = !hide;
+        h.state.rescan_desktop();
+        h.state.commit_rename();
+        let mut left: Vec<String> = std::fs::read_dir(&desk)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(
+            left,
+            ["summary.txt"],
+            "typed {typed:?} with hide_extensions {hide}"
+        );
+    }
 }

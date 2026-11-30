@@ -59,8 +59,8 @@ pub struct Settings {
     pub startmenu_power: String,
     pub startmenu_programs: i64,
     pub desktop_icons: bool,
-    /// `desktop_extensions`: one of [`DESKTOP_EXTENSIONS`]' values.
-    pub desktop_extensions: String,
+    /// `[folders] hide_extensions`: Explorer and the desktop hide a known file type's extension.
+    pub hide_extensions: bool,
     pub start_icon: bool,
     /// `[switcher] preview`: a live picture of the selected window in the
     /// icon style.
@@ -574,11 +574,7 @@ impl Settings {
             ),
             startmenu_programs: c.startmenu_programs.into(),
             desktop_icons: c.desktop_icons,
-            desktop_extensions: named(
-                DESKTOP_EXTENSIONS,
-                reprisefs::names::Extensions::parse,
-                &c.desktop_extensions,
-            ),
+            hide_extensions: c.folders.hide_extensions,
             start_icon: c.start_icon,
             switcher_preview: c.switcher.preview,
             switcher_desktop: c.switcher.desktop,
