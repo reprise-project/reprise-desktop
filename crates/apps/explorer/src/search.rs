@@ -216,6 +216,11 @@ impl Search {
     }
 }
 
+/// The title of a window opened to search the place titled `place`, before a search runs.
+pub(crate) fn opened_caption(place: String) -> String {
+    tr!("search-opened-caption", place = place)
+}
+
 /// The places the no-match note's buttons search again, in [`again_labels`]' order: the whole
 /// file system, then home.
 fn again_places() -> [Place; 2] {

@@ -443,6 +443,8 @@ status-infotip-size = Size: { $size }
 status-folder-tip-size = Size: { $size }
 status-folder-tip-names = { $label }: { $names }
 search-caption = Search results in { $place }
+# The title of a window opened to search a folder, before a search has run.
+search-opened-caption = Search in { $place }
 # The buttons under the folder view's no-match note, which search the whole file system or the home folder for the text.
 search-again-computer = Search &Computer
 search-again-home = Search H&ome

@@ -195,6 +195,7 @@ impl Explorer {
     fn put_tab(&mut self, t: TabState, ctx: &mut Ctx) -> Reply {
         self.popup = None;
         self.sv.edit = None;
+        self.opened_to_search = false;
         // What waits on the listing belongs to the tab left, so it goes, even when this tab
         // shows the same folder.
         if let Some(r) = &mut self.reading {
