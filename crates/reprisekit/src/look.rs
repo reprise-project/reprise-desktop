@@ -1730,6 +1730,65 @@ mod tests {
     }
 
     #[test]
+    fn at_150_percent_text_task_buttons_widen_with_their_titles() {
+        use crate::taskbar::{TaskEntry, TaskbarCounts};
+        crate::pins::fonts();
+        let mut got = Vec::new();
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            let widest = theme_for(i).metrics.task_button_max_width;
+            let base = theme_for(i).with_text_size(150);
+            assert_eq!(
+                base.metrics.task_button_max_width,
+                base.text.len(widest),
+                "{i:?}: the widest task button grows with the text"
+            );
+            let text = TextRenderer::load(&base.fonts);
+            let style = base.look.style();
+            let start_text = style.map_or_else(
+                || TextRenderer::load(&base.fonts),
+                |st| TextRenderer::load(&st.start_text.font()),
+            );
+            let shape = base.taskbar_shape();
+            let counts = TaskbarCounts {
+                tasks: 4,
+                ..TaskbarCounts::default()
+            };
+            let l = TaskbarLayout::compute(&base.metrics, &shape, 1400, true, counts, 60);
+            if !l.icons_only {
+                for r in &l.tasks {
+                    assert_eq!(
+                        r.width, base.metrics.task_button_max_width,
+                        "{i:?}: a roomy bar gives each button its widest"
+                    );
+                }
+            }
+            let mut st = empty_taskbar_state();
+            st.tasks = [
+                "Reprise Settings",
+                "Sounds and Audio",
+                "Date and Time",
+                "Notepad",
+            ]
+            .iter()
+            .map(|t| TaskEntry {
+                title: (*t).to_string(),
+                active: *t == "Notepad",
+                attention: crate::taskbar::Attention::None,
+                icon: None,
+                glow: None,
+            })
+            .collect();
+            for s in [1, 2] {
+                let (theme, l) = (base.scaled(s), l.scaled(s));
+                let mut c = Canvas::new(l.width as u32, l.height as u32);
+                draw_taskbar(&mut c, &theme, &text, &start_text, &l, &st);
+                got.push((format!("{i:?} {s}"), fnv(&c)));
+            }
+        }
+        crate::pins::check("look/task_buttons_150", &got);
+    }
+
+    #[test]
     fn an_opaque_glass_bar_inks_its_labels_black_in_light_mode_and_white_in_dark() {
         use crate::glass::{Mode, Settings};
         use crate::taskbar::{TaskEntry, TaskbarCounts};

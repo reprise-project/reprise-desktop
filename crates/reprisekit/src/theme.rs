@@ -688,7 +688,8 @@ impl Theme {
     /// text, and the heights that hold one line of it (caption, menu rows,
     /// Start menu rows, taskbar) grow, each by [`line_growth`].
     /// Caption buttons grow as much as the caption; a joined [`CaptionGroup`]
-    /// keeps its shape ([`CaptionGroup::grown`]). Classic's Start button widens
+    /// keeps its shape ([`CaptionGroup::grown`]). A task button's widest grows with the text
+    /// ([`TextUnits::len`]), so its title has the room it has at 100%. Classic's Start button widens
     /// with its label, a styled look's Start pill grows with the bar and its
     /// label ([`crate::style::Style::with_text_size`]); an orb, frames, icons
     /// and the output scale keep their size.
@@ -700,6 +701,7 @@ impl Theme {
         let grow = t.line_growth();
         let m = &mut t.metrics;
         m.icon_grow = t.text.icon_within(ICON_SIZE, grow) - ICON_SIZE;
+        m.task_button_max_width = t.text.len(m.task_button_max_width);
         for h in [
             &mut m.caption_height,
             &mut m.menu_item_height,

@@ -16,7 +16,7 @@ use reprisekit::theme::{Color, Theme};
 
 /// A message box over a property sheet over a window's controls (a menu bar with its File menu
 /// open, a list view, a tree and a calendar), then a window's and a dialog's frame, in each look,
-/// laid out for 100% text and drawn at `pct`.
+/// laid out for 100% text and drawn at `pct`; under them each look's taskbar with four windows.
 pub fn render_text_size(pct: u32) -> Canvas {
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
     let themes: Vec<Theme> = looks
@@ -75,9 +75,15 @@ pub fn render_text_size(pct: u32) -> Canvas {
         })
         .max()
         .unwrap_or(0);
+    let bars_top = mh + sh + ch + ph + vh + 2 * fh + 80;
+    let bar_h = themes
+        .iter()
+        .map(|t| t.metrics.taskbar_height)
+        .max()
+        .unwrap_or(0);
     let mut c = Canvas::new(
         (themes.len() as i32 * col + 10) as u32,
-        (mh + sh + ch + ph + vh + 2 * fh + 80) as u32,
+        (bars_top + themes.len() as i32 * (bar_h + 10)) as u32,
     );
     c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
     for (i, theme) in themes.iter().enumerate() {
@@ -121,7 +127,75 @@ pub fn render_text_size(pct: u32) -> Canvas {
             look::draw_frame(&mut c, theme, &text, &caption_text, &g, &st);
             c.fill_rect(g.client, theme.colors.window);
         }
+        let bar = text_size_taskbar(theme, &text, c.width as i32 - 20);
+        c.blit_canvas(10, bars_top + i as i32 * (bar_h + 10), &bar);
     }
+    c
+}
+
+/// `theme`'s taskbar `width` px wide with four windows, their buttons as wide as its text size
+/// lets them grow.
+fn text_size_taskbar(theme: &Theme, text: &TextRenderer, width: i32) -> Canvas {
+    use reprisekit::taskbar::{Attention, TaskEntry, TaskbarCounts, TaskbarLayout, TaskbarState};
+    let start_text = theme.look.style().map_or_else(
+        || TextRenderer::load(&theme.fonts),
+        |st| TextRenderer::load(&st.start_text.font()),
+    );
+    let counts = TaskbarCounts {
+        tasks: 4,
+        tray: 1,
+        ..TaskbarCounts::default()
+    };
+    let clock_w = text.measure("3:45 PM", false, theme.fonts.size_px);
+    let shape = theme.taskbar_shape();
+    let layout = TaskbarLayout::compute(&theme.metrics, &shape, width, true, counts, clock_w);
+    let titles = [
+        "Reprise Settings",
+        "Sounds and Audio",
+        "Date and Time",
+        "Notepad",
+    ];
+    let state = TaskbarState {
+        start_pressed: false,
+        start_focus: false,
+        focus: None,
+        start_hot: false,
+        start_icon: None,
+        orb_glow: 100,
+        quick_icons: vec![],
+        quick_hot: None,
+        quick_pressed: None,
+        quick_drop: None,
+        quick_more: Default::default(),
+        pager: vec![],
+        pager_hot: None,
+        pager_mark: Default::default(),
+        task_hot: None,
+        task_pressed: None,
+        task_hot_x: None,
+        task_shift: Vec::new(),
+        task_float: None,
+        task_progress: Vec::new(),
+        task_badge: Vec::new(),
+        show_desktop_hot: false,
+        more: Default::default(),
+        chevron: Default::default(),
+        tasks: titles
+            .iter()
+            .map(|t| TaskEntry {
+                title: (*t).into(),
+                active: *t == "Notepad",
+                attention: Attention::None,
+                icon: None,
+                glow: None,
+            })
+            .collect(),
+        tray_icons: vec![None],
+        meter: None,
+        clock: "3:45 PM".into(),
+    };
+    let mut c = Canvas::new(layout.width as u32, layout.height as u32);
+    look::draw_taskbar(&mut c, theme, text, &start_text, &layout, &state);
     c
 }
 
