@@ -38,7 +38,7 @@ impl State {
         self.enter_menu_keys();
         if sym == crate::keys::KEY_Menu
             && let Some((row, at)) = self.lit_row_centre(depth)
-            && self.open_recent_file_menu(depth, row, at)
+            && self.open_row_menu(depth, row, at)
             && let Some(m) = self.menus.get(depth + 1)
         {
             let first = step_selection(&m.items, None, 1, KeyStops::of(&self.config.theme));

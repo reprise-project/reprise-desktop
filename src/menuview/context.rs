@@ -94,29 +94,30 @@ impl State {
         self.redraw_menu(depth);
     }
 
-    /// The menu of the recent file on row `row` of the Documents menu at `depth`, at `at` over
-    /// that menu, which stays open under it so a removed file leaves the rest listed. False when
-    /// the row is no recent file or no menu opened.
-    pub(crate) fn open_recent_file_menu(
-        &mut self,
-        depth: usize,
-        row: usize,
-        at: (i32, i32),
-    ) -> bool {
+    /// The menu of row `row` of the menu at `depth`, at `at` over that menu, which stays open
+    /// under it: a recent file's on Documents, so a removed file leaves the rest listed, or a
+    /// program's on a program list. False when the row has neither or no menu opened.
+    pub(crate) fn open_row_menu(&mut self, depth: usize, row: usize, at: (i32, i32)) -> bool {
         let Some(m) = self.menus.get(depth) else {
             return false;
         };
-        let (MenuKind::Documents { .. }, MenuPick::Document(path)) = (&m.kind, m.kind.pick(row))
-        else {
+        let menu = match (&m.kind, m.kind.pick(row)) {
+            (MenuKind::Documents { .. }, MenuPick::Document(path))
+                if !self.recent.is_document_dir(&path) =>
+            {
+                Some(crate::startmenu::recent_file_menu(&path))
+            }
+            (MenuKind::Programs(_), MenuPick::App(a)) => (self.app_index.iter())
+                .position(|e| e.id == a.id)
+                .and_then(|app| self.program_menu_of(app, false)),
+            _ => None,
+        };
+        let Some((items, rows)) = menu else {
             return false;
         };
-        if self.recent.is_document_dir(&path) {
-            return false;
-        }
         let from = m.from;
         self.close_menus_above(depth);
         self.set_menu_hover(depth, Some(row));
-        let (items, rows) = crate::startmenu::recent_file_menu(&path);
         let kind = MenuKind::StartPanel { rows };
         self.push_context_menu_at(depth + 1, at, items, kind, from, place_popup, Skin::Theme);
         let Some(m) = self.menus.get_mut(depth + 1) else {
@@ -312,18 +313,6 @@ impl State {
             target: None,
         };
         self.push_context_menu(at, items, kind, MenuFrom::Elsewhere);
-    }
-
-    /// A right press on program `app` in a Start menu program list: the list's menus give way to
-    /// the program's menu at the pointer.
-    pub fn open_list_program_menu(&mut self, app: usize) {
-        let Some((items, rows)) = self.program_menu_of(app, false) else {
-            return;
-        };
-        self.close_menu();
-        let p = self.pointer_location();
-        let kind = MenuKind::StartPanel { rows };
-        self.push_context_menu((p.x as i32, p.y as i32), items, kind, MenuFrom::Elsewhere);
     }
 
     pub fn open_quick_menu(&mut self, index: usize, at: (i32, i32)) {
