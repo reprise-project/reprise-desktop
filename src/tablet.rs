@@ -31,6 +31,8 @@ use crate::{
     input::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Hit},
 };
 
+/// A tool tip's evdev code, which the consent gate holds a refused tip under.
+const BTN_TOUCH: u32 = 0x14a;
 const BTN_STYLUS: u32 = 0x14b;
 const BTN_STYLUS2: u32 = 0x14c;
 #[cfg(test)]
@@ -455,6 +457,10 @@ impl State {
             }
             return;
         }
+        // A refused tip's up stays away with it.
+        if self.consent_refuses_button(BTN_TOUCH, down, pos) {
+            return;
+        }
         let serial = SERIAL_COUNTER.next_serial();
         if !down {
             handle.up(self, &UpEvent { serial, time });
@@ -489,6 +495,10 @@ impl State {
         {
             self.emulate(&desc, b, false, time);
         } else if tool.focused.is_some() {
+            let pos = self.pointer_location();
+            if self.consent_refuses_button(ev.button(), pressed, pos) {
+                return;
+            }
             if pressed {
                 self.tool_pressed(&desc);
             }

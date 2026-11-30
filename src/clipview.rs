@@ -283,12 +283,13 @@ impl State {
 
     /// Send the focused client Ctrl+V (Ctrl+Shift+V for a terminal), past any
     /// input method, then give it back the keyboard's real modifiers. Nothing
-    /// is sent when no client has the keyboard.
-    fn send_paste(&mut self) {
+    /// is sent when no client has the keyboard, or the keyring prompt's arm
+    /// holds off text.
+    pub(crate) fn send_paste(&mut self) {
         let Some(keyboard) = self.seat.get_keyboard() else {
             return;
         };
-        if keyboard.current_focus().is_none() {
+        if keyboard.current_focus().is_none() || self.keyring_refuses_text() {
             return;
         }
         let Some((real, index)) = self.xkb_mask() else {

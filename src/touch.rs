@@ -474,7 +474,7 @@ impl State {
             } if self.clients_may_have_touch() && self.accepts_touch(&surface) => {
                 // Every finger focuses as a click does, so a window under a
                 // modal dialog brings the dialog up and gets nothing.
-                if !self.focus_for_press(&surface, window) {
+                if self.consent_refuses_down(pos) || !self.focus_for_press(&surface, window) {
                     Route::Ignored
                 } else if let Some(touch) = self.seat.get_touch() {
                     touch.down(
