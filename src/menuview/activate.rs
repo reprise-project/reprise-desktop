@@ -2,7 +2,7 @@
 
 use crate::{
     compositor::State,
-    startmenu::{MenuItem, RecentFileRow, StartRow},
+    startmenu::MenuItem,
     taskbar::{QuickCommand, TaskbarCommand},
     window::WindowId,
 };
@@ -44,9 +44,14 @@ impl State {
             self.edit_menu_pick(editor, command);
             return;
         }
-        // Remove from this list leaves the recent files under it open, the file gone from them.
-        if let MenuPick::StartPanel(row @ StartRow::RecentFile(RecentFileRow::Remove, _)) = pick {
-            self.close_menus_above(depth.saturating_sub(1));
+        // A row that opens nothing leaves the menus under its menu open: the recent files without
+        // the removed one, the program list a program was pinned from.
+        if depth > 0
+            && let MenuPick::StartPanel(row) = &pick
+            && row.opens_nothing()
+        {
+            let row = row.clone();
+            self.close_menus_above(depth - 1);
             self.start_row(row);
             return;
         }

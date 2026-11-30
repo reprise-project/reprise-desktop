@@ -158,6 +158,13 @@ pub enum ProgramPress {
     StartPanel(reprisekit::startpanel::Spot),
 }
 
+impl DragState {
+    /// Whether the drag is of a program row of a menu.
+    pub fn out_of_menu(&self) -> bool {
+        matches!(self.row, Some(ProgramPress::Menu { .. }))
+    }
+}
+
 impl ProgramPress {
     /// Whether the row is still on screen with `menus` menus open and the
     /// Glass Start menu open or not (`start_panel`).
@@ -362,19 +369,9 @@ impl State {
             && let Some(row) = row
         {
             let p = self.pointer_location();
-            if self.open_recent_file_menu(depth, row, (p.x as i32, p.y as i32)) {
+            if self.open_row_menu(depth, row, (p.x as i32, p.y as i32)) {
                 return;
             }
-        }
-        if button == BTN_RIGHT
-            && let Some(row) = row
-            && let Some(MenuKind::Programs(apps)) = self.menus.get(depth).map(|m| &m.kind)
-            && let Some(app) = apps
-                .get(row)
-                .and_then(|a| self.app_index.iter().position(|e| e.id == a.id))
-        {
-            self.open_list_program_menu(app);
-            return;
         }
         let Some(row) = row.filter(|_| button == BTN_LEFT) else {
             return;
@@ -453,11 +450,10 @@ impl State {
                 y0,
                 started: true,
             };
-            // A program leaves its menu behind: the menu closes and only the drag image follows.
-            match self.drags.armed.as_ref().and_then(|d| d.row) {
-                Some(ProgramPress::Menu { .. }) => self.close_menu(),
-                Some(ProgramPress::StartPanel(_)) => self.close_start_panel(),
-                None => {}
+            // A program leaves the Glass Start menu behind; a menu stays up until the drop.
+            if let Some(ProgramPress::StartPanel(_)) = self.drags.armed.as_ref().and_then(|d| d.row)
+            {
+                self.close_start_panel();
             }
             self.start_drag_image(pos);
             // Past the threshold the drag becomes the seat's, so it can leave the desktop.
@@ -740,7 +736,11 @@ impl State {
             }
             return;
         }
-        let Some(target) = self.drop_target_at(&d.sources, pos) else {
+        let target = self.drop_target_at(&d.sources, pos);
+        if d.out_of_menu() {
+            self.menus_after_program_drop(pos);
+        }
+        let Some(target) = target else {
             return;
         };
         // A zip takes copies only, so a right drop onto one asks nothing.
@@ -752,6 +752,20 @@ impl State {
         }
         let op = left_drop_op(&grabbed, &target);
         self.perform_all(&d.sources, &target, op);
+    }
+
+    /// A program dragged out of a menu was let go at `pos`: the menus stay for a drop back on
+    /// them, lit at the row under the pointer, and close after one anywhere else.
+    pub(crate) fn menus_after_program_drop(&mut self, pos: Point<f64, Logical>) {
+        match self.scene_hit(pos) {
+            Hit::Menu { depth, row } => {
+                for above in depth + 1..self.menus.len() {
+                    self.set_menu_hover(above, None);
+                }
+                self.menu_hover(depth, row);
+            }
+            _ => self.close_menu(),
+        }
     }
 
     /// Draw the folder icon, zip icon or Recycle Bin a drag is over as selected; None or another target clears it.
@@ -1403,6 +1417,75 @@ mod tests {
         h.state.clear_drag_image(&mut d);
         assert_eq!(take_asked_outputs(), ["TEST-1"], "it goes from TEST-1");
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_program_dragged_from_a_menu_leaves_it_open_until_let_go_off_it() {
+        let mut h = crate::menuview::tests::accessories_cascade();
+        let m = &h.state.menus[2];
+        let (x, y) = (f64::from(m.x + 20), f64::from(m.y + 8));
+        let arm = |h: &mut crate::harness::Harness| {
+            let entry = h.state.app_index[0].clone();
+            let file = PathBuf::from("/usr/share/applications/reprise-notepad.desktop");
+            h.pointer_to(x, y);
+            let row = Some(ProgramPress::Menu { depth: 2, row: 0 });
+            h.state
+                .arm_drag(vec![DragSource::App { entry, file }], BTN_LEFT, row);
+        };
+        arm(&mut h);
+        h.pointer_to(x + 30.0, y);
+        assert!(
+            matches!(h.state.interaction, Interaction::Drag { started: true, .. }),
+            "the drag started"
+        );
+        assert_eq!(h.state.menus.len(), 3, "the menus stay up under the drag");
+        h.state.drag_finish();
+        assert_eq!(h.state.menus.len(), 3, "let go on a menu, they stay");
+
+        arm(&mut h);
+        h.pointer_to(900.0, 300.0);
+        h.state.drag_finish();
+        assert!(h.state.menus.is_empty(), "let go off them, they close");
+    }
+
+    #[test]
+    fn a_seat_drag_from_a_menu_leaves_it_open_on_escape_and_on_a_drop_back_on_it() {
+        const KEY_ESC: u32 = 1;
+        let mut h = crate::menuview::tests::accessories_cascade();
+        let m = &h.state.menus[2];
+        let (x, y) = (f64::from(m.x + 20), f64::from(m.y + 8));
+        let m = &h.state.menus[1];
+        let accessories = (f64::from(m.x + 20), f64::from(m.y + 8));
+        let drag = |h: &mut crate::harness::Harness| {
+            h.pointer_to(x, y);
+            h.button(BTN_LEFT, true);
+            h.pointer_to(x + 30.0, y);
+            assert!(h.state.drag_running(), "the seat carries the drag");
+            assert_eq!(h.state.menus.len(), 3, "the menus stay up under the drag");
+        };
+        drag(&mut h);
+        h.key(KEY_ESC, true);
+        h.key(KEY_ESC, false);
+        assert!(!h.state.drag_running(), "one Escape cancels the drag");
+        h.button(BTN_LEFT, false);
+        assert_eq!(h.state.menus.len(), 3, "a cancelled drag leaves the menus");
+
+        drag(&mut h);
+        h.pointer_to(accessories.0, accessories.1);
+        h.button(BTN_LEFT, false);
+        assert!(!h.state.drag_running());
+        assert_eq!(h.state.menus.len(), 3, "let go on a menu, they stay");
+        assert_eq!(
+            h.state.menus[1].hovered,
+            Some(0),
+            "the row under the pointer lights"
+        );
+        assert_eq!(h.state.menus[2].hovered, None, "the dragged row goes dark");
+
+        drag(&mut h);
+        h.pointer_to(900.0, 300.0);
+        h.button(BTN_LEFT, false);
+        assert!(h.state.menus.is_empty(), "let go off them, they close");
     }
 
     #[test]

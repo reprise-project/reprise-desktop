@@ -113,6 +113,8 @@ pub struct Modes {
     pub displays_open: bool,
     /// The seat carries a drag between programs (`dnd`).
     pub dragging: bool,
+    /// That drag is of a program row out of the open menus.
+    pub dragging_from_menu: bool,
     /// The tray's hidden icons flyout is open.
     pub tray_flyout_open: bool,
     /// The taskbar has the keyboard (Super+T, `taskbarview::BarKeys`).
@@ -379,16 +381,23 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
     }
     // During a drag between programs no client hears a key (the drag's
     // keyboard grab keeps them), but Reprise's own keys work and the drag
-    // runs on: the switcher and the menus take theirs, Escape cancels the
-    // drag, the binds `runs_during_drag` allows run and the Super tap opens
-    // Start. Every other press is swallowed; the releases go through below.
+    // runs on: the switcher takes its keys, Escape cancels the drag and
+    // leaves the menus be, the menus take theirs (only their arrows when
+    // the drag came out of them), the binds `runs_during_drag` allows run
+    // and the Super tap opens Start. Every other press is swallowed; the
+    // releases go through below.
     if modes.dragging && k.pressed {
         let route = if modes.switcher_open {
             switcher_key(k, binds)
-        } else if modes.menus_open {
-            menu_press(modes, k, binds)
         } else if k.has(KEY_Escape) {
             KeyRoute::DragCancel
+        } else if modes.menus_open {
+            match menu_press(modes, k, binds) {
+                KeyRoute::Menu(s) if modes.dragging_from_menu && !is_menu_arrow(s) => {
+                    KeyRoute::Swallow
+                }
+                r => r,
+            }
         } else {
             let actions: Vec<Action> = bound(k, binds)
                 .into_iter()
@@ -782,6 +791,24 @@ fn menu_press(modes: &Modes, k: &KeyPress, binds: &[Keybind]) -> KeyRoute {
         }
         r => r,
     }
+}
+
+/// Whether `sym` only moves about the menus: the keys they take during a drag out of them.
+#[expect(non_upper_case_globals)] // xkb keysym names in patterns
+fn is_menu_arrow(sym: u32) -> bool {
+    matches!(
+        sym,
+        KEY_Up
+            | KEY_Down
+            | KEY_Left
+            | KEY_Right
+            | KEY_KP_Up
+            | KEY_KP_Down
+            | KEY_KP_Left
+            | KEY_KP_Right
+            | KEY_Home
+            | KEY_End
+    )
 }
 
 /// A press in the open menu stack: its first keysym that is not Super, Shift+F10 as the Menu key.

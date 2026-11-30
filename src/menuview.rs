@@ -17,7 +17,7 @@ mod submenu;
 mod window_list;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use reprisekit::tr;
 use std::{path::PathBuf, rc::Rc, time::Instant};

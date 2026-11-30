@@ -254,17 +254,27 @@ impl State {
         }
     }
 
-    /// The seat's drag ended (under the pointer's lock: no pointer calls).
-    pub fn own_drag_ended(&mut self, dropped: bool) {
+    /// The seat's drag ended (under the pointer's lock: no pointer calls): let go (`released`)
+    /// or cancelled, and `dropped` on Reprise's own drawing. A program dragged out of a menu
+    /// leaves the menus as they were when the drag is cancelled.
+    pub fn own_drag_ended(&mut self, released: bool, dropped: bool) {
         let Some(mut d) = self.drags.armed.take_if(|d| d.seat) else {
             return;
         };
         let over = self.drags.over.take();
         self.drop_hilite(None);
         self.clear_drag_image(&mut d);
-        if let (true, Some((target, answer))) = (dropped, over) {
-            self.handle
-                .insert_idle(move |state| state.own_drop(d.sources, target, answer));
+        let from_menu = released && d.out_of_menu();
+        let drop = over.filter(|_| dropped);
+        if from_menu || drop.is_some() {
+            self.handle.insert_idle(move |state| {
+                if from_menu {
+                    state.menus_after_program_drop(state.pointer_location());
+                }
+                if let Some((target, answer)) = drop {
+                    state.own_drop(d.sources, target, answer);
+                }
+            });
         }
     }
 

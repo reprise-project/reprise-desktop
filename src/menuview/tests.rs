@@ -1058,3 +1058,102 @@ fn a_documents_submenu_narrows_to_the_room_beside_its_parent() {
         assert!(kept_edge(narrower), "{at}: no gap by Start: {narrower:?}");
     }
 }
+
+/// Classic Start > Programs > Accessories open, Accessories (depth 2) listing Notepad alone.
+pub(crate) fn accessories_cascade() -> crate::harness::Harness {
+    let config = crate::config::Config::parse("[appearance]\ninterface = \"classic\"\n").unwrap();
+    let mut h = crate::harness::Harness::with_config(config);
+    h.output("TEST-1", 1024, 768);
+    h.state.app_index = vec![AppEntry {
+        plain_name: None,
+        name: "Notepad".into(),
+        exec_line: "reprise-notepad".into(),
+        terminal: false,
+        id: "reprise-notepad.desktop".parse().unwrap(),
+        icon: None,
+        startup_wm_class: None,
+        categories: vec!["Utility".into()],
+        mime_types: Vec::new(),
+        shown: true,
+        path: None,
+        actions: Vec::new(),
+    }];
+    let bar = h.state.bars[0].tree;
+    h.state.toggle_start(bar);
+    let MenuKind::Entries(entries) = &h.state.menus[0].kind else {
+        panic!("a Classic Start menu");
+    };
+    let programs = (entries.iter())
+        .position(|e| {
+            matches!(
+                e,
+                MenuEntry::Item {
+                    target: MenuTarget::Programs,
+                    ..
+                }
+            )
+        })
+        .expect("a Programs row");
+    h.state.open_submenu(0, programs);
+    h.state.open_submenu(1, 0);
+    assert!(
+        matches!(&h.state.menus[2].kind, MenuKind::Programs(apps) if apps.iter().count() == 1),
+        "Accessories lists Notepad"
+    );
+    h
+}
+
+#[test]
+fn a_program_rows_menu_opens_over_the_cascade_and_leaves_it_open() {
+    crate::spawn::record();
+    let mut h = accessories_cascade();
+    let m = &h.state.menus[2];
+    h.pointer_to(f64::from(m.x + 20), f64::from(m.y + 8));
+    h.state.menu_row_press(2, Some(0), crate::input::BTN_RIGHT);
+    assert_eq!(
+        h.state.menus.len(),
+        4,
+        "Start, Programs, Accessories and the program's menu"
+    );
+    assert_eq!(h.state.menus[3].parent_row, Some(0));
+    assert!(matches!(h.state.menus[3].kind, MenuKind::StartPanel { .. }));
+
+    h.state.menu_key(keys::KEY_Escape);
+    assert_eq!(h.state.menus.len(), 3, "Esc closes the program's menu only");
+    assert_eq!(
+        h.state.menus[2].hovered,
+        Some(0),
+        "the keys stay on its row"
+    );
+
+    h.state.menu_key(keys::KEY_Menu);
+    assert_eq!(
+        h.state.menus.len(),
+        4,
+        "the Menu key opens it over the cascade"
+    );
+    assert_eq!(h.state.menus[3].parent_row, Some(0));
+    h.state.menu_key(keys::KEY_Escape);
+
+    h.state.menu_row_press(2, Some(0), crate::input::BTN_RIGHT);
+    let MenuKind::StartPanel { rows } = &h.state.menus[3].kind else {
+        panic!("the program's menu");
+    };
+    let pin = (rows.iter())
+        .position(|r| matches!(r, Some(crate::startmenu::StartRow::PinStart(_))))
+        .expect("Pin to Start Menu");
+    h.state.menu_activate(3, pin);
+    assert_eq!(h.state.menus.len(), 3, "a pin leaves the cascade open");
+    let notepad = "reprise-notepad.desktop".parse().unwrap();
+    assert!(h.state.launches.is_pinned(&notepad));
+
+    h.state.menu_row_press(2, Some(0), crate::input::BTN_RIGHT);
+    let MenuKind::StartPanel { rows } = &h.state.menus[3].kind else {
+        panic!("the program's menu");
+    };
+    let open = (rows.iter())
+        .position(|r| matches!(r, Some(crate::startmenu::StartRow::Open(_))))
+        .expect("Open");
+    h.state.menu_activate(3, open);
+    assert!(h.state.menus.is_empty(), "Open closes every menu");
+}

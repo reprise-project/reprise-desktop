@@ -1543,8 +1543,33 @@ fn the_switcher_and_the_menus_keep_their_keys_during_a_drag() {
         menus_open: true,
         ..Modes::default()
     };
-    assert_eq!(r(&menu, &press(KEY_Escape, 0)), KeyRoute::Menu(KEY_Escape));
     assert_eq!(r(&menu, &press(KEY_Down, 0)), KeyRoute::Menu(KEY_Down));
+    assert_eq!(r(&menu, &press(KEY_Right, 0)), KeyRoute::Menu(KEY_Right));
+}
+
+#[test]
+fn mid_drag_escape_cancels_the_drag_and_no_key_picks_a_row_of_the_menus_it_left() {
+    let start = Modes {
+        dragging: true,
+        menus_open: true,
+        ..Modes::default()
+    };
+    assert_eq!(r(&start, &press(KEY_Escape, 0)), KeyRoute::DragCancel);
+    assert_eq!(r(&start, &press(KEY_Return, 0)), KeyRoute::Menu(KEY_Return));
+    let menu = Modes {
+        dragging_from_menu: true,
+        ..start
+    };
+    assert_eq!(r(&menu, &press(KEY_Escape, 0)), KeyRoute::DragCancel);
+    assert_eq!(r(&menu, &press(KEY_Down, 0)), KeyRoute::Menu(KEY_Down));
+    assert_eq!(r(&menu, &press(KEY_Return, 0)), KeyRoute::Swallow);
+    assert_eq!(r(&menu, &press(KEY_Menu, 0)), KeyRoute::Swallow);
+    assert_eq!(r(&menu, &press(KEY_F10, MOD_SHIFT)), KeyRoute::Swallow);
+    assert_eq!(
+        r(&menu, &press(KEY_n, 0)),
+        KeyRoute::Swallow,
+        "an access key"
+    );
 }
 
 /// Mid-drag with Start open, Shift pressed over a held Ctrl and the

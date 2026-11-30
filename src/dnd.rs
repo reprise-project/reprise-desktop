@@ -1339,7 +1339,7 @@ impl State {
             let client = d.focus.as_ref().and_then(|f| f.client());
             self.dnd.dropped_on = client.map(|c| (c.id(), std::time::Instant::now()));
         }
-        self.own_drag_ended(own_drop);
+        self.own_drag_ended(dropped, own_drop);
         self.drop_drag_ended(&d.source, own_drop);
         if let Some(source) = d.source.data_source() {
             self.carry_end(source);
