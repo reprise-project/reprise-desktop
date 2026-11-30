@@ -264,8 +264,6 @@ impl KeyDialog {
                         }
                         // A WEP key typed here would be saved as a passphrase.
                         Security::Wep => Outcome::None,
-                        // The 802.1X dialog builds plain wpa-eap, which a Suite-B network refuses.
-                        Security::SuiteB => Outcome::None,
                     }
                 }
             }

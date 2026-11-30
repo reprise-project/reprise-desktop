@@ -6,7 +6,7 @@ use super::call::{Failure, activate, auth_failure, call_auth, call_auth_raw, cle
 use super::follow::{Joining, follow};
 use super::snapshot::{get_all, object, saved};
 use super::wifi::{
-    ap_key_mgmt, connection_for, connections_for, forgets, login_name, new_flags, new_key_mgmt,
+    ap_flags, connection_for, connections_for, forgets, login_name, new_flags, new_key_mgmt,
     new_owner, new_uuid, psk_flags, rekey, retyped_flags, uuid_of, wifi_settings, with_props,
 };
 use super::*;
@@ -160,7 +160,7 @@ pub(super) async fn join_wifi(
             Ok((active, asked != Asked::Nothing, None))
         }
         ConnectPlan::Rekey { conn_path, key } => {
-            let offered = ap_key_mgmt(conn, ap).await;
+            let ap_offers = ap_flags(conn, ap).await;
             let keyring = !*unsaved && agent_keeps().await;
             // The agent's store after the update may show the keyring's prompt for an expected
             // connection only.
@@ -169,7 +169,7 @@ pub(super) async fn join_wifi(
             }
             let since = now();
             let (uuid, held, moved) =
-                rekey(conn, &conn_path, key, offered, *unsaved, keyring).await?;
+                rekey(conn, &conn_path, key, ap_offers, *unsaved, keyring).await?;
             let landed = match moved {
                 true => {
                     keyring_or_keyfile(conn, &conn_path, &uuid, key.secret_slot(), since).await?
@@ -194,7 +194,7 @@ pub(super) async fn join_wifi(
             let keyring = secret && !*unsaved && agent_keeps().await;
             let flags = new_flags(*unsaved, keyring);
             log::info!("a new profile's secret takes flags {flags}");
-            let key_mgmt = new_key_mgmt(conn, ap, key.is_some()).await;
+            let key_mgmt = new_key_mgmt(conn, ap, key).await;
             let manager = proxy(conn, MANAGER_PATH, NAME).await?;
             let uuid = new_uuid()?;
             let asked = Asked::of_new(key, flags);

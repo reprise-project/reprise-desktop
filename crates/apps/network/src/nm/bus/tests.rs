@@ -5,8 +5,8 @@ use super::act::{
 use super::call::{Failure, auth_failure, clean};
 use super::follow::{Joining, Seen, Settle, Why, not_joined};
 use super::wifi::{
-    agent_held, forgets, key_mgmt_for, keyless_mgmt, new_flags, new_uuid, psk_flags, rekey_mgmt,
-    rekeyed, retyped_flags, wifi_settings, with_props,
+    agent_held, forgets, key_mgmt_for, keyless_mgmt, mgmt_for, new_flags, new_uuid, psk_flags,
+    rekey_mgmt, rekey_offered, rekeyed, retyped_flags, wifi_settings, with_props,
 };
 use super::*;
 use crate::rules::{AGENT_OWNED, NOT_REQUIRED, NOT_SAVED};
@@ -444,6 +444,87 @@ fn an_enhanced_open_network_joined_with_no_key_gets_an_owe_profile() {
     );
     let open = wifi_settings("u-1", &"Cafe".into(), None, "", false, None, 0);
     assert!(!open.contains_key("802-11-wireless-security"));
+}
+
+#[test]
+fn an_8021x_login_on_a_suite_b_only_network_gets_a_suite_b_profile() {
+    let login = Key::Enterprise(Box::new(Enterprise {
+        eap: Eap::Tls,
+        identity: "alice".into(),
+        private_key: Some("/home/alice/alice.key".into()),
+        ..Enterprise::default()
+    }));
+    let suite_b = "wpa-eap-suite-b-192";
+    assert_eq!(mgmt_for(Some(&login), 0, 0x2000), suite_b);
+    assert_eq!(
+        mgmt_for(Some(&login), 0, 0x2200),
+        "wpa-eap",
+        "a mixed network"
+    );
+    assert_eq!(mgmt_for(Some(&login), 0, 0x200), "wpa-eap");
+    assert_eq!(
+        mgmt_for(Some(&login), 0x200, 0x2000),
+        suite_b,
+        "WPA1 802.1X beside RSN Suite-B"
+    );
+    assert_eq!(mgmt_for(Some(&login), 0, 0), "wpa-eap", "a hidden network");
+    assert_eq!(mgmt_for(Some(&psk("hunter22")), 0, 0x2000), "wpa-psk");
+    assert_eq!(mgmt_for(None, 0, 0x800), "owe");
+    fn mgmt(s: &HashMap<String, HashMap<String, Variant<'_>>>) -> String {
+        match &s["802-11-wireless-security"]["key-mgmt"] {
+            Variant::Str(t) => t.as_str().to_string(),
+            v => panic!("{v:?}"),
+        }
+    }
+    let new = wifi_settings(
+        "u-1",
+        &"Vault".into(),
+        Some(&login),
+        suite_b,
+        false,
+        None,
+        0,
+    );
+    assert_eq!(mgmt(&new), suite_b);
+    assert_eq!(new["802-1x"]["identity"], Variant::from("alice"));
+    let saved = |key_mgmt: &'static str| {
+        HashMap::from([(
+            "802-11-wireless-security".to_string(),
+            props(vec![("key-mgmt", Variant::from(key_mgmt))]),
+        )])
+    };
+    let s = rekeyed(saved("wpa-eap"), &login, suite_b, false, false);
+    assert_eq!(mgmt(&s), suite_b, "rejoined on a Suite-B network");
+    let mixed = Some((0, 0x2200));
+    for (current, ap, offered, why) in [
+        (
+            suite_b,
+            mixed,
+            suite_b,
+            "a Suite-B profile on a mixed network",
+        ),
+        (
+            suite_b,
+            None,
+            suite_b,
+            "a Suite-B profile on an unknown network",
+        ),
+        (
+            suite_b,
+            Some((0, 0x200)),
+            "wpa-eap",
+            "a network with no Suite-B",
+        ),
+        ("wpa-eap", Some((0, 0x2000)), suite_b, "a Suite-B network"),
+        ("wpa-eap", mixed, "wpa-eap", "a mixed network"),
+        ("wpa-eap", None, "wpa-eap", "an unknown network"),
+    ] {
+        assert_eq!(rekey_offered(&login, current, ap), offered, "{why}");
+    }
+    assert_eq!(rekey_offered(&psk("hunter22"), suite_b, None), "wpa-psk");
+    let offered = rekey_offered(&login, suite_b, mixed);
+    let s = rekeyed(saved(suite_b), &login, offered, false, false);
+    assert_eq!(mgmt(&s), suite_b, "kept on a mixed network");
 }
 
 fn psk(s: &str) -> Key {

@@ -5,11 +5,11 @@ use super::*;
 use crate::rules::{AGENT_OWNED, NOT_REQUIRED, NOT_SAVED};
 use zbus::Variant;
 
-/// A fresh Wi-Fi profile `uuid` for `ssid`, secured by `key` when one was typed: `key_mgmt` for
-/// a passphrase, `wpa-eap` for an 802.1X login, its secrets at `flags` ([`new_flags`]). With no
-/// key, a `key_mgmt` of "owe" ([`keyless_mgmt`]) is the only security setting. A
-/// `hidden` network is probed for by name, as it beacons none. With an `owner` it is that
-/// login's own profile (`settings.modify.own`), else system-wide.
+/// A fresh Wi-Fi profile `uuid` for `ssid`, secured by `key` when one was typed under `key_mgmt`
+/// ([`new_key_mgmt`]), its secrets at `flags` ([`new_flags`]). With no key, a `key_mgmt` of "owe"
+/// ([`keyless_mgmt`]) is the only security setting. A `hidden` network is probed for by name, as
+/// it beacons none. With an `owner` it is that login's own profile (`settings.modify.own`), else
+/// system-wide.
 pub(super) fn wifi_settings<'a>(
     uuid: &str,
     ssid: &Ssid,
@@ -173,7 +173,8 @@ impl Keep {
 }
 
 /// Put `key` into `settings`' security groups: a passphrase under `key_mgmt`, or an 802.1X
-/// login as `wpa-eap` with its own `802-1x` group, its secrets as `keep` says.
+/// login as `wpa-eap` (`wpa-eap-suite-b-192` when `key_mgmt` is) with its own `802-1x` group,
+/// its secrets as `keep` says.
 fn secure<'a>(
     settings: &mut HashMap<String, HashMap<String, Variant<'a>>>,
     key: &'a Key,
@@ -200,7 +201,11 @@ fn secure<'a>(
             security.insert("psk-flags".into(), Variant::from(flags));
         }
         Key::Enterprise(e) => {
-            security.insert("key-mgmt".into(), Variant::from("wpa-eap"));
+            let key_mgmt = match key_mgmt {
+                SUITE_B => SUITE_B,
+                _ => "wpa-eap",
+            };
+            security.insert("key-mgmt".into(), Variant::from(key_mgmt));
             security.remove("psk");
             security.remove("psk-flags");
             settings.insert("802-1x".into(), dot1x(e, keep));
@@ -297,34 +302,58 @@ pub(super) fn key_mgmt_for(wpa: u32, rsn: u32) -> &'static str {
     }
 }
 
+/// The `key-mgmt` of 802.1X in Suite-B 192 mode.
+const SUITE_B: &str = "wpa-eap-suite-b-192";
+
+/// The `key-mgmt` for an 802.1X login: [`SUITE_B`] when the AP's RSN offers 802.1X only in that
+/// mode, as NetworkManager won't join it with plain "wpa-eap", else "wpa-eap".
+pub(super) fn eap_mgmt_for(rsn: u32) -> &'static str {
+    match rsn & (0x200 | 0x2000) {
+        0x2000 => SUITE_B,
+        _ => "wpa-eap",
+    }
+}
+
 /// The `key-mgmt` for a new profile joined with no key: "owe" on an Enhanced Open network, so
 /// NetworkManager never completes it as open; None leaves the profile without security.
 pub(super) fn keyless_mgmt(wpa: u32, rsn: u32) -> Option<&'static str> {
     (Security::from_flags(0, wpa, rsn) == Security::Owe).then_some("owe")
 }
 
-/// `ap`'s `WpaFlags` and `RsnFlags`; zero for no access point ("/") or one gone.
-async fn ap_flags(conn: &Connection, ap: &str) -> (u32, u32) {
+/// `ap`'s `WpaFlags` and `RsnFlags`; None for no access point ("/") or one gone.
+pub(super) async fn ap_flags(conn: &Connection, ap: &str) -> Option<(u32, u32)> {
     if ap == "/" {
-        return (0, 0);
+        return None;
     }
-    get_all(conn, ap, AP_IFACE)
-        .await
-        .map_or((0, 0), |p| (uint(&p, "WpaFlags"), uint(&p, "RsnFlags")))
+    let p = get_all(conn, ap, AP_IFACE).await?;
+    Some((uint(&p, "WpaFlags"), uint(&p, "RsnFlags")))
 }
 
-pub(super) async fn ap_key_mgmt(conn: &Connection, ap: &str) -> &'static str {
-    let (wpa, rsn) = ap_flags(conn, ap).await;
-    key_mgmt_for(wpa, rsn)
+/// The `key-mgmt` a new profile for `ap` takes with `key` ([`mgmt_for`]).
+pub(super) async fn new_key_mgmt(conn: &Connection, ap: &str, key: Option<&Key>) -> &'static str {
+    let (wpa, rsn) = ap_flags(conn, ap).await.unwrap_or_default();
+    mgmt_for(key, wpa, rsn)
 }
 
-/// The `key-mgmt` a new profile for `ap` takes: [`key_mgmt_for`] with a key, else
-/// [`keyless_mgmt`], "" for none.
-pub(super) async fn new_key_mgmt(conn: &Connection, ap: &str, keyed: bool) -> &'static str {
-    let (wpa, rsn) = ap_flags(conn, ap).await;
-    match keyed {
-        true => key_mgmt_for(wpa, rsn),
-        false => keyless_mgmt(wpa, rsn).unwrap_or_default(),
+/// The `key-mgmt` a rekey with `key` offers a profile under `current`, on an AP offering `ap`
+/// ([`ap_flags`]): [`mgmt_for`], but a Suite-B 192 profile keeps that mode for a login unless the
+/// AP is known to offer none.
+pub(super) fn rekey_offered(key: &Key, current: &str, ap: Option<(u32, u32)>) -> &'static str {
+    let (wpa, rsn) = ap.unwrap_or_default();
+    let suite_b = ap.is_none_or(|(_, rsn)| rsn & 0x2000 != 0);
+    match key {
+        Key::Enterprise(_) if current == SUITE_B && suite_b => SUITE_B,
+        _ => mgmt_for(Some(key), wpa, rsn),
+    }
+}
+
+/// The `key-mgmt` for `key` on an AP offering `wpa` and `rsn`: [`eap_mgmt_for`] for an 802.1X
+/// login, [`key_mgmt_for`] for a passphrase, else [`keyless_mgmt`], "" for none.
+pub(super) fn mgmt_for(key: Option<&Key>, wpa: u32, rsn: u32) -> &'static str {
+    match key {
+        Some(Key::Enterprise(_)) => eap_mgmt_for(rsn),
+        Some(_) => key_mgmt_for(wpa, rsn),
+        None => keyless_mgmt(wpa, rsn).unwrap_or_default(),
     }
 }
 
@@ -382,27 +411,30 @@ async fn radio_of(conn: &Connection, device: &str) -> Radio {
 /// the profile of this user's alone kept moved to the agent, which `keyring` allows (the agent
 /// runs and the keyring is unlocked). Remember off on a profile not this user's alone is refused
 /// ([`forgets`]), and so is an empty secret the profile would keep itself, as the agent no longer
-/// asks for it. The write is at the profile's `VersionId`, read again once when it changed.
+/// asks for it. The write is at the profile's `VersionId`, read again once when it changed; its
+/// `key-mgmt` follows the AP's flags `ap` ([`rekey_offered`]).
 pub(super) async fn rekey(
     conn: &Connection,
     conn_path: &str,
     key: &Key,
-    offered: &'static str,
+    ap: Option<(u32, u32)>,
     unsaved: bool,
     keyring: bool,
 ) -> Result<(String, bool, bool), Failure> {
-    once_more(|| rekey_once(conn, conn_path, key, offered, unsaved, keyring)).await
+    once_more(|| rekey_once(conn, conn_path, key, ap, unsaved, keyring)).await
 }
 
 async fn rekey_once(
     conn: &Connection,
     conn_path: &str,
     key: &Key,
-    offered: &'static str,
+    ap: Option<(u32, u32)>,
     unsaved: bool,
     keyring: bool,
 ) -> Result<(String, bool, bool), Write> {
     let (version, current) = read_versioned(conn, conn_path).await?;
+    let key_mgmt = (current.get("802-11-wireless-security")).map(|s| text(s, "key-mgmt"));
+    let offered = rekey_offered(key, &key_mgmt.unwrap_or_default(), ap);
     let uuid = uuid_of(&current);
     let held = agent_held(&current, key);
     let mine = match login_name(conn).await {
