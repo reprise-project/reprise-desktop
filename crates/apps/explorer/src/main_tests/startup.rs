@@ -141,14 +141,37 @@ fn search_opens_its_folder_with_the_keyboard_in_the_search_field() {
         std::ffi::OsString::from("--search"),
         dir.path().as_os_str().to_os_string(),
     ]);
+    let place = Place::Folder(dir.path().to_path_buf());
+    let searching = format!("Search in {}", place.title());
+    let unopened = Lazy {
+        start: start.clone(),
+        inner: None,
+        units: TextUnits::ONE,
+    };
+    assert_eq!(unopened.title(), searching, "the window maps titled so");
     let mut ctx = test_ctx();
-    let ex = Explorer::open(start, |d| d.is_dir(), test_explorer, &mut ctx);
-    assert_eq!(ex.place, Place::Folder(dir.path().to_path_buf()));
+    let mut ex = Explorer::open(start, |d| d.is_dir(), test_explorer, &mut ctx);
+    assert_eq!(ex.place, place);
     assert_eq!(ex.focus, Focus::Search);
+    assert_eq!(ex.view_name(), searching);
+    ex.run(Command::Refresh, &mut ctx);
+    assert_eq!(ex.view_name(), searching, "a refresh keeps the title");
+    ex.run(Command::GoTo(Place::Computer), &mut ctx);
+    ex.run(Command::GoTo(place.clone()), &mut ctx);
+    assert_eq!(ex.view_name(), place.title(), "another place ends it");
+
+    let start = parse_args([
+        std::ffi::OsString::from("--search"),
+        dir.path().as_os_str().to_os_string(),
+    ]);
+    let mut ex = Explorer::open(start, |d| d.is_dir(), test_explorer, &mut ctx);
+    ex.run(Command::NewTab, &mut ctx);
+    assert_eq!(ex.view_name(), place.title(), "a new tab is a plain folder");
 
     let plain = parse_args([dir.path().as_os_str().to_os_string()]);
     let ex = Explorer::open(plain, |d| d.is_dir(), test_explorer, &mut ctx);
     assert_ne!(ex.focus, Focus::Search, "without --search the view has it");
+    assert_eq!(ex.view_name(), place.title());
 }
 
 #[test]

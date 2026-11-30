@@ -190,9 +190,16 @@ impl Explorer {
     }
 
     /// What the window shows, its caption and its item list's name: the search results, else
-    /// the place.
+    /// the place, as one to search in a window opened to search it.
     pub(crate) fn view_name(&self) -> String {
-        (self.search.caption(&self.shares.shares)).unwrap_or_else(|| self.title_of(&self.place))
+        if let Some(caption) = self.search.caption(&self.shares.shares) {
+            return caption;
+        }
+        let place = self.title_of(&self.place);
+        match self.opened_to_search {
+            true => crate::search::opened_caption(place),
+            false => place,
+        }
     }
 
     /// Takes gvfs's mounts, its phones and cameras named after their devices.

@@ -356,6 +356,9 @@ pub struct Explorer {
     /// A breadcrumb chevron menu's subfolder read still out ([`Explorer::open_crumb_menu`]).
     pub(crate) crumb_menu: Option<chrome::CrumbMenu>,
     pub(crate) search: search::Search,
+    /// The window opened to search the place shown (`--search`), which its title says until
+    /// it shows another place.
+    pub(crate) opened_to_search: bool,
     pub(crate) narrow: search::Narrow,
     /// The whole listing of the place shown while the Search field narrows it in memory
     /// ([`Explorer::renarrow`]); None otherwise, when `items` is the whole listing.
@@ -781,6 +784,7 @@ impl Explorer {
             address_places: Vec::new(),
             crumb_menu: None,
             search: search::Search::default(),
+            opened_to_search: false,
             narrow: search::Narrow::default(),
             whole: None,
             unread: None,
@@ -1415,6 +1419,7 @@ impl Explorer {
             let _ = ex.connect_to(&uri, ctx);
         }
         if let Some(text) = search {
+            ex.opened_to_search = true;
             let _ = ex.search_focus();
             if !text.is_empty() {
                 let _ = ex
@@ -1539,6 +1544,7 @@ impl Explorer {
             self.navrow.search.clear();
             self.narrow = search::Narrow::default();
         }
+        self.opened_to_search &= place == self.place;
         self.search_job = None;
         self.sync_drives(ctx);
         let archive = |p: &Place| match p {
@@ -2934,6 +2940,7 @@ impl App for Lazy {
     fn title(&self) -> String {
         match &self.inner {
             Some(ex) => ex.view_name(),
+            None if self.start.search.is_some() => search::opened_caption(self.start.place.title()),
             None => self.start.place.title(),
         }
     }
@@ -3331,7 +3338,7 @@ fn add_to_zip_args(mut args: impl Iterator<Item = std::ffi::OsString>) -> Option
 /// `--open-with PATH`, `--new-shortcut DIR`, `--bin-properties` or one of [`Alone`]'s file jobs. PLACE is a
 /// folder's path, a place name or URI ([`Place::read_address`]), or a server address, which opens
 /// Computer and connects to it; a missing or unknown one is Home. `--search` puts the keyboard in
-/// the Search field; `--for TEXT` searches PLACE for TEXT. `--select` opens the folder the first absolute PATH sits in with it and the
+/// the Search field and titles the window Search in PLACE; `--for TEXT` searches PLACE for TEXT. `--select` opens the folder the first absolute PATH sits in with it and the
 /// others there selected, the first scrolled into view (Find Target's window). `--properties`
 /// shows the Properties sheet of the absolute PATHs alone, combined for two or more;
 /// `--open-with` shows the Open With chooser for PATH alone, `--new-shortcut` New > Shortcut's
