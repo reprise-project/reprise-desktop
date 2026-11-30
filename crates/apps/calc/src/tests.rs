@@ -90,3 +90,42 @@ fn a_pad_button_presses_its_input() {
     app.press("ms");
     assert_eq!(app.calc.memory, Some(42.0));
 }
+
+/// Held shorter than it asked at text 200, the window draws its pad at the largest text that
+/// fits under the menu bar, centred across it, and keeps asking for its whole size.
+#[test]
+fn a_window_held_short_draws_every_key_inside_it() {
+    use reprisekit::access::accesskit::Role;
+    let (mut app, mut ctx) = (Calculator::new(), test_ctx());
+    ctx.text_size = 200;
+    ctx.theme = reprisekit::theme::Theme::default().with_text_size(200);
+    let whole = app.size(&ctx);
+    let lowest_key = |app: &mut Calculator, ctx: &Ctx| {
+        let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
+        app.draw(MAIN, &mut c, ctx);
+        let mut tree = Tree::window("", ctx.size);
+        app.access(MAIN, &mut tree, ctx);
+        (tree.nodes())
+            .filter(|(_, n)| n.role() == Role::Button)
+            .filter_map(|(_, n)| n.bounds())
+            .map(|b| b.y1 as i32)
+            .max()
+            .expect("keys")
+    };
+    ctx.size = whole;
+    assert!(lowest_key(&mut app, &ctx) <= whole.1);
+    assert_eq!(app.form.units(), ctx.forms().text, "room for the whole pad");
+    assert_eq!(app.form.origin.0, 0);
+
+    ctx.size = (whole.0, whole.1 * 4 / 5);
+    assert!(lowest_key(&mut app, &ctx) <= ctx.size.1);
+    let (units, base) = (app.form.units(), ctx.base_px());
+    assert!(
+        units.px(base) < 2 * base && units.px(base) > base,
+        "{units:?}"
+    );
+    let w = units.size(calculator::client(Mode::Standard, false)).0;
+    assert_eq!(app.form.origin.0, (whole.0 - w) / 2);
+    app.event(MAIN, Event::Resized, &mut ctx);
+    assert_eq!(app.asked, whole, "the window still asks for its whole size");
+}

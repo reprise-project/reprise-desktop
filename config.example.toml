@@ -703,7 +703,9 @@ suspend_after = 0            # run [power] standby
 #                            # program's size held between its own and its own scaled by the
 #                            # ratio of the two text sizes, at least its new minimum, and the
 #                            # user's size again back at the text size it was given at or when
-#                            # the minimum drops. A sheet larger than the screen scrolls its page.
+#                            # the minimum drops. A sheet larger than the screen scrolls its page;
+#                            # Calculator, held shorter than its size, draws its keys at the
+#                            # largest text size that fits.
 # color_filter = "none"      # the whole screen through a filter: "grayscale", "invert", or a
 #                            # correction for "deuteranopia", "protanopia" or "tritanopia";
 #                            # screenshots and screen sharing stay unfiltered
