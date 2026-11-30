@@ -1,0 +1,34 @@
+[package]
+name = "reprise-docview"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+description = "Document Viewer: a PDF's pages scrolled, zoomed and printed, read and drawn in a confined process"
+
+[lints]
+workspace = true
+
+# Document Viewer on its own, so tests/spawned.rs starts the renderer as the viewer does; the
+# packages run it through reprise-apps.
+[[bin]]
+name = "reprise-docview-render"
+path = "src/bin/render.rs"
+test = false
+doc = false
+
+[dependencies]
+repriseapp = { path = "../../repriseapp" }
+reprisekit = { path = "../../reprisekit" }
+reprisefs = { path = "../../reprisefs" }
+reprisebus = { path = "../../reprisebus" }
+repriseconfine = { path = "../../repriseconfine" }
+# hayro changes its API with each minor release; the renderer is written against this one.
+hayro = "=0.9.0"
+libc.workspace = true
+log.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
