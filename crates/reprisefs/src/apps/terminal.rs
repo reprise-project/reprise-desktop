@@ -3,7 +3,8 @@
 //! string it splits with GLib's shell rules (`g_shell_parse_argv`); [`in_terminal`] writes it so
 //! the program receives exactly the arguments given. xterm runs a lone argument it can't exec as
 //! `$SHELL -c <argument>`, and konsole splits a lone argument it finds no program for with shell
-//! rules, so those get a lone command after `/usr/bin/env --`.
+//! rules, so those get a lone command after `/usr/bin/env --`. ghostty execs whatever follows `-e`
+//! as the argument vector, a lone one included, with no shell.
 
 use std::ffi::OsString;
 use std::path::Path;

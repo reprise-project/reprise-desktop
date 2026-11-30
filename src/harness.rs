@@ -120,6 +120,27 @@ pub fn scratch() -> std::path::PathBuf {
     dir()
 }
 
+/// Puts an `xdg-open` that does nothing first on the process's `PATH`, once, so a document
+/// shortcut plans on a machine without xdg-utils.
+pub fn stand_in_xdg_open() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        use std::os::unix::fs::PermissionsExt;
+        let bin = scratch().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let open = bin.join("xdg-open");
+        std::fs::write(&open, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let dirs = std::iter::once(bin).chain(std::env::split_paths(&path));
+        let path = std::env::join_paths(dirs).unwrap();
+        // SAFETY: std serialises its own env access. A thread reading the environment through libc
+        // meanwhile (fontconfig, xkbcommon) races this write; glibc keeps a replaced `environ`
+        // array alive, so such a read sees the old or the new PATH.
+        unsafe { std::env::set_var("PATH", path) };
+    });
+}
+
 /// For a child forked without an exec: closes every fd above stderr but `keep`, so the sockets
 /// and pipes other tests hold do not stay open in it. Async-signal-safe.
 pub fn close_inherited_fds(keep: &[i32]) {

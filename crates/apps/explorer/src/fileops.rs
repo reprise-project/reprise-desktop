@@ -379,12 +379,10 @@ impl Explorer {
             Some(PasteTo::App(app)) => {
                 let terminal = repriseconf::current().terminal.clone();
                 return match reprisefs::apps::launch_plan(&app, &terminal) {
-                    Ok(plan) => Reply {
-                        spawn: clip.paths.iter().map(|p| plan.open_argv(p)).collect(),
-                        spawn_dir: plan.dir.clone(),
-                        spawn_app: Some(plan.app_id()),
-                        ..Default::default()
-                    },
+                    Ok(plan) => {
+                        let argvs = clip.paths.iter().map(|p| plan.open_argv(p)).collect();
+                        self.start_app(argvs, Some(plan.app_id()), plan.dir.clone(), &app.name)
+                    }
                     Err(refused) => self.exec_refused(&refused, ctx),
                 };
             }
@@ -1680,6 +1678,16 @@ impl Explorer {
         }
     }
 
+    /// The file a launcher shortcut that is a document shortcut opens
+    /// ([`apps::LaunchPlan::opens_file`]); None for any other shortcut or a launcher refused. Stats
+    /// the program's path and the file, so off the loop.
+    pub fn shortcut_file(shortcut: &apps::Shortcut, terminal: &str) -> Option<PathBuf> {
+        let apps::Shortcut::App(app) = shortcut else {
+            return None;
+        };
+        apps::launch_plan(app, terminal).ok()?.opens_file()
+    }
+
     /// How a launcher or web link shortcut opens, a launcher in a `Terminal=true` entry's
     /// `terminal` as its plan says ([`apps::LaunchPlan`]). Stats the program's path, so off the
     /// loop.
@@ -1764,13 +1772,14 @@ impl Explorer {
             return Reply::none();
         };
         match reprisefs::apps::open_argv(app, &repriseconf::current().terminal, &path) {
-            Ok(argv) => Reply {
-                redraw: true,
-                spawn: vec![argv],
-                spawn_app: Some(app.id.app_id()),
-                spawn_dir: app.path.clone(),
-                ..Default::default()
-            },
+            Ok(argv) => {
+                let (scope, dir, name) =
+                    (Some(app.id.app_id()), app.path.clone(), app.name.clone());
+                Reply {
+                    redraw: true,
+                    ..self.start_app(vec![argv], scope, dir, &name)
+                }
+            }
             Err(refused) => self.exec_refused(&refused, ctx),
         }
     }
@@ -1912,10 +1921,7 @@ impl Explorer {
         match reprisefs::apps::open_argv(&app, &repriseconf::current().terminal, &c.path) {
             Ok(argv) => Reply {
                 redraw_all: true,
-                spawn: vec![argv],
-                spawn_dir: app.path,
-                spawn_app: Some(app.id.app_id()),
-                ..Default::default()
+                ..self.start_app(vec![argv], Some(app.id.app_id()), app.path, &app.name)
             },
             Err(refused) => self.exec_refused(&refused, ctx),
         }

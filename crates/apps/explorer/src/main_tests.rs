@@ -54,7 +54,8 @@ pub(crate) fn scratch_bin() {
 }
 
 /// Saves land in a scratch state dir, thumbnails in a scratch cache dir and the Recycle Bin in
-/// [`scratch_bin`], never the developer's own; set once per process, before a test changes them.
+/// [`scratch_bin`], never the developer's own, and `xdg-open` is a stand-in
+/// ([`stand_in_xdg_open`]); set once per process, before a test changes them.
 pub(crate) fn test_env() {
     static SCRATCH: std::sync::Once = std::sync::Once::new();
     SCRATCH.call_once(|| {
@@ -82,10 +83,28 @@ pub(crate) fn test_env() {
         );
         replace_file(&term, &script);
         std::fs::set_permissions(&term, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        stand_in_xdg_open(&state.join("bin"));
         let config = state.join("config.toml");
         write_config(&config, "");
         reprisefs::configfile::set_path(Some(config));
     });
+}
+
+/// Puts an `xdg-open` that does nothing in `bin`, first on the process's `PATH`, so a document
+/// shortcut plans on a machine without xdg-utils and a test never opens a real file.
+fn stand_in_xdg_open(bin: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(bin).expect("mkdir");
+    // Written whole under a name of its own, as other test processes share the folder.
+    let new = bin.join(format!("xdg-open.{}", std::process::id()));
+    std::fs::write(&new, "#!/bin/sh\n").expect("write");
+    std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    std::fs::rename(&new, bin.join("xdg-open")).expect("rename");
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let dirs = std::iter::once(bin.to_path_buf()).chain(std::env::split_paths(&path));
+    let path = std::env::join_paths(dirs).expect("a PATH");
+    // SAFETY: as in `test_env`, whose `Once` the other callers wait on.
+    unsafe { std::env::set_var("PATH", path) };
 }
 
 /// Writes a config for the process to read at `path`: [`test_env`]'s terminal, then `rest`. Every

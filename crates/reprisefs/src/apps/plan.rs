@@ -11,6 +11,8 @@
 //! - No argument holds a control character or whitespace other than a space.
 //! - The first argument holds no field code but `%c`, which is the untranslated `Name=`.
 //! - `Terminal=true` needs a terminal whose command form Reprise knows ([`super::command_form`]).
+//!   A lone program for a terminal that reads a lone argument as shell text holds no `=`: it runs
+//!   after `env`, which would read it as a setting.
 //!
 //! The plan spawns its program by that absolute path, so nothing looks it up again.
 
@@ -43,6 +45,11 @@ pub enum Refusal {
     Terminal(String),
     /// It holds `X-Reprise-Action`, which only Reprise writes.
     BuiltIn,
+    /// A lone program holding `=` in a terminal that runs it after `env`.
+    Equals,
+    /// A copy that looks allowed to launch (a marker or the execute bit) but whose marker doesn't
+    /// hold: moved, restored or changed since it was allowed.
+    Unmarked,
 }
 
 impl Refusal {
@@ -59,6 +66,8 @@ impl Refusal {
             Refusal::Missing(p) => ("missing", shown_value(p)),
             Refusal::Terminal(t) => ("terminal", shown_value(t)),
             Refusal::BuiltIn => ("builtin", String::new()),
+            Refusal::Equals => ("equals", String::new()),
+            Refusal::Unmarked => ("unmarked", String::new()),
         };
         tr!("launch-refused-why", why = why, value = &*value)
     }
@@ -178,7 +187,31 @@ impl LaunchPlan {
                 })
             })
             .collect::<Result<_, Refusal>>()?;
+        let commands = std::iter::once(&plan.main).chain(plan.actions.iter().map(|a| &a.command));
+        if matches!(plan.form, Some(super::CommandForm::ArgvNotLone(_)))
+            && commands
+                .map(|c| plan.fill(c, |_| None))
+                .any(|argv| matches!(&argv[..], [lone] if lone.as_encoded_bytes().contains(&b'=')))
+        {
+            return Err(Refusal::Equals);
+        }
         Ok(plan)
+    }
+
+    /// The file a document shortcut opens: a command line of the bare `xdg-open` and one absolute
+    /// path, outside a terminal, to a [document](crate::program::is_document). A host opens it as
+    /// the file's own icon does; a target that could run as a program keeps the command line.
+    /// Stats the file, so a host asks it off its event loop.
+    pub fn opens_file(&self) -> Option<PathBuf> {
+        if self.terminal.is_some() || super::first_word(&self.main.exec_line) != "xdg-open" {
+            return None;
+        }
+        match &self.command_argv()[..] {
+            [_, file] if Path::new(file).is_absolute() => {
+                Some(PathBuf::from(file)).filter(|f| crate::program::is_document(f))
+            }
+            _ => None,
+        }
     }
 
     /// The checked [`PlannedCommand`] of the `Exec=` value `exec_line`.

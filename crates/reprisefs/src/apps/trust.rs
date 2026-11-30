@@ -231,6 +231,30 @@ fn read_trusted_with(key: &Key, path: &Path) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
+/// Whether the file at `path`, whose marker [`read_trusted`] found wanting, still looks allowed
+/// to launch: it carries a marker, or its owner's execute bit, as Allow Launching and a launcher's
+/// copy leave it. Such a file was moved, restored or changed since, or marked under another key.
+pub fn looks_allowed(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    let Ok(file) = open(path) else {
+        return false;
+    };
+    // SAFETY: the fd is open and the attribute name is NUL-terminated; a zero size asks only
+    // for the value's length and writes nothing.
+    let marked = unsafe {
+        libc::fgetxattr(
+            file.as_raw_fd(),
+            TRUST_XATTR.as_ptr(),
+            std::ptr::null_mut(),
+            0,
+        )
+    } >= 0;
+    marked
+        || file
+            .metadata()
+            .is_ok_and(|m| m.permissions().mode() & 0o100 != 0)
+}
+
 /// The open `file`'s marker, None when it has none of the HMAC's length.
 fn marker_of(file: &std::fs::File) -> Option<Vec<u8>> {
     let mut buf = [0u8; 64];
