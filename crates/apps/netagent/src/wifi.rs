@@ -104,9 +104,10 @@ pub fn title(network: &str) -> String {
     tr!("netagent-wifi-title", network = network)
 }
 
-/// The `$what` of the Remember row's messages for `secret`.
+/// The `$what` of the intro's and the Remember row's messages for `secret`.
 pub fn what(secret: Secret) -> &'static str {
     match secret {
+        Secret::Psk | Secret::Sae | Secret::Wep { .. } => "key",
         Secret::SimPin => "pin",
         _ => remember::PASSWORD,
     }
@@ -115,13 +116,12 @@ pub fn what(secret: Secret) -> &'static str {
 /// The intro for `network`'s `secret`, naming the account it logs on as when `identity` isn't
 /// empty; `again` when the last one was refused.
 pub fn intro(network: &str, identity: &str, secret: Secret, again: bool) -> String {
-    let what = match secret {
-        Secret::Psk | Secret::Sae | Secret::Wep { .. } => "key",
-        Secret::SimPin => "pin",
-        _ => "password",
-    };
     match (again, secret) {
-        (true, _) => tr!("netagent-wifi-again", network = network, secret = what),
+        (true, _) => tr!(
+            "netagent-wifi-again",
+            network = network,
+            secret = what(secret)
+        ),
         (false, Secret::Psk | Secret::Sae) => tr!("netagent-wifi-intro", network = network),
         (false, Secret::Wep { .. }) => tr!("netagent-wep-intro", network = network),
         (false, Secret::Leap | Secret::Password) if identity.is_empty() => {
@@ -690,6 +690,33 @@ mod tests {
             b.event(form::Event::Default),
             Outcome::Connect(_, true)
         ));
+    }
+
+    #[test]
+    fn a_network_keys_remember_row_and_its_note_say_key() {
+        let no_keyring = Row {
+            checked: false,
+            greyed: Some(Greyed::NoKeyring),
+        };
+        let texts = |b: &WifiBox| {
+            let Control::Check { label, .. } = &b.form.item("remember").unwrap().control else {
+                panic!("a check box");
+            };
+            let Control::Lines(note) = &b.form.item("note").unwrap().control else {
+                panic!("a note");
+            };
+            (label.clone(), note.join(" "))
+        };
+        for secret in [Secret::Psk, Secret::Sae, WEP] {
+            let (label, note) = texts(&remembering("Home", false, secret, no_keyring));
+            assert_eq!(label, "&Remember this key", "{secret:?}");
+            assert_eq!(
+                note, "No keyring is running, so this key can't be remembered.",
+                "{secret:?}"
+            );
+        }
+        let (label, _) = texts(&remembering("Home", false, Secret::Password, no_keyring));
+        assert_eq!(label, "&Remember this password");
     }
 
     #[test]
