@@ -49,6 +49,7 @@ mod outputmgmt;
 mod outputtrial;
 mod pastewait;
 pub mod pathjob;
+pub mod picture;
 mod pool;
 mod primary;
 pub mod print;
