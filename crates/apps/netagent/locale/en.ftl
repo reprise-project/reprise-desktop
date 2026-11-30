@@ -10,10 +10,13 @@ netagent-wep-intro = The network '{ $network }' needs a WEP key.
 netagent-eap-intro = '{ $network }' needs your password to log on.
 netagent-eap-intro-as = '{ $network }' needs the password for '{ $identity }' to log on.
 netagent-key-password-intro = '{ $network }' needs the password of your private key to log on.
+netagent-card-intro = '{ $network }' needs your smart card's PIN to log on. Insert the card and type the PIN.
+netagent-tls-intro = '{ $network }' needs the password of your private key and your smart card's PIN to log on.
+netagent-tls-again = The private key password or the PIN for '{ $network }' was not accepted. Type them again.
 netagent-dsl-intro = The PPPoE connection '{ $network }' needs your password.
 netagent-mobile-intro = The mobile broadband connection '{ $network }' needs your password.
 netagent-pin-intro = The SIM card for '{ $network }' is locked. Type its PIN to unlock it.
-# $secret is "password" for a password, "pin" for a SIM card's PIN, else "key".
+# $secret is "password" for a password, "pin" for a SIM card's or smart card's PIN, else "key".
 netagent-wifi-again = { $secret ->
     [password] The password for '{ $network }' was not accepted. Type it again.
     [pin] The PIN for '{ $network }' was not accepted. Type it again.
@@ -25,9 +28,12 @@ netagent-wep-key = &WEP key:
 netagent-password = &Password:
 netagent-pin = &PIN:
 netagent-key-password = Private key pass&word:
+netagent-card-pin = Smart card &PIN:
+# $card is the smart card's name, when a box asks the PINs of several cards.
+netagent-card-pin-named = PIN for { $card }:
 netagent-show = &Show characters
-# $what is "key" for a Wi-Fi network key, "pin" for a SIM card's PIN, "password" for any other
-# password, "keys" in a WireGuard box asking several; the same in netagent-shared and
+# $what is "key" for a Wi-Fi network key, "pin" for a SIM card's or smart card's PIN, "password"
+# for any other password, "keys" in a WireGuard box asking several; the same in netagent-shared and
 # netagent-no-keyring.
 netagent-remember = { $what ->
     [key] &Remember this key
@@ -49,13 +55,14 @@ netagent-no-keyring = { $what ->
 }
 netagent-no-sim = This connection isn't tied to one SIM card, so its PIN can't be remembered.
 netagent-caps = Caps Lock is on.
-# Enter came after keys typed before the box was ready; $what as in netagent-remember, or
-# "passwords" in a VPN box asking several.
+# Enter came after keys typed before the box was ready; $what as in netagent-remember,
+# "passwords" in a VPN box asking several, or "typed" in an 802.1X box asking several.
 netagent-retype = { $what ->
     [key] Keys came too early, so the key was cleared.
     [keys] Keys came too early, so the keys were cleared.
     [pin] Keys came too early, so the PIN was cleared.
     [passwords] Keys came too early, so the passwords were cleared.
+    [typed] Keys came too early, so what you typed was cleared.
    *[password] Keys came too early, so the password was cleared.
 }
 netagent-psk-rule = A WPA key is 8 to 63 characters, or 64 hexadecimal digits.
@@ -86,14 +93,15 @@ netagent-vpn-intro = Type the password for the VPN connection '{ $network }'.
 netagent-vpn-again = The password for the VPN connection '{ $network }' was not accepted. Type it again.
 
 ## Balloons
-# $secret is "pin" after a box asking a SIM card's PIN, "key" for a Wi-Fi network key, else
-# "password".
+# $secret is "pin" after a box asking a SIM card's or smart card's PIN, "key" for a Wi-Fi network
+# key, else "password".
 netagent-timed-out = { $secret ->
     [pin] The request for the PIN of { $network } timed out.
     [key] The request for the network key of { $network } timed out.
    *[password] The request for the password of { $network } timed out.
 }
-# $secret is "pin" for a SIM card's PIN, "key" for a Wi-Fi network key, else "password".
+# $secret is "pin" for a SIM card's or smart card's PIN, "key" for a Wi-Fi network key, else
+# "password".
 netagent-balloon = { $secret ->
     [pin] { $network } needs a PIN to connect.
     [key] { $network } needs a network key to connect.

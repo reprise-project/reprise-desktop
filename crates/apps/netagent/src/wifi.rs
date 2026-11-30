@@ -1,9 +1,9 @@
-//! The box that asks for a Wi-Fi network's key or password, a Wi-Fi or wired network's 802.1X
-//! password or private key password, a PPPoE or mobile broadband password, or a SIM card's PIN: the
-//! icon and the intro (with the WPS line while push-button pairing runs), the secret's field, Show
-//! characters, Remember (with a note when greyed, [`crate::remember`]), a status line for Caps Lock
-//! and the WPA key or PIN rule or the note that keys came too early, Connect, greyed until
-//! NetworkManager would take the secret, and Cancel.
+//! The box that asks for a Wi-Fi network's key or password, an 802.1X password, private key
+//! password or smart card PIN, a PPPoE or mobile broadband password, or a SIM card's PIN: the icon
+//! and the intro (with the WPS line while push-button pairing runs), a field per secret (a TLS
+//! method's key file password beside its card's PIN), Show characters, Remember (with a note when
+//! greyed, [`crate::remember`]), a status line for Caps Lock and the key's rule or the note that
+//! keys came too early, Connect, greyed until NetworkManager would take every field, and Cancel.
 
 use std::cell::Cell;
 
@@ -14,7 +14,7 @@ use reprisekit::textedit::{Limit, TextEdit};
 use reprisekit::{kit_tr, tr};
 use zeroize::Zeroizing;
 
-use crate::need::Secret;
+use crate::need::{Secret, TlsSecret};
 use crate::remember::{self, Row};
 
 /// The box's and balloon's icon for a wired or a wireless connection.
@@ -89,6 +89,7 @@ fn key_max(secret: Secret) -> usize {
         | Secret::Password
         | Secret::KeyPassword
         | Secret::Phase2KeyPassword
+        | Secret::CardPin { .. }
         | Secret::DslPassword
         | Secret::MobilePassword => 1024,
     }
@@ -96,7 +97,7 @@ fn key_max(secret: Secret) -> usize {
 
 fn label_w(secret: Secret) -> i32 {
     match secret {
-        Secret::KeyPassword | Secret::Phase2KeyPassword => KEY_LABEL_W,
+        Secret::KeyPassword | Secret::Phase2KeyPassword | Secret::CardPin { .. } => KEY_LABEL_W,
         _ => LABEL_W,
     }
 }
@@ -109,7 +110,7 @@ pub fn title(network: &str) -> String {
 pub fn what(secret: Secret) -> &'static str {
     match secret {
         Secret::Psk | Secret::Sae | Secret::Wep { .. } => "key",
-        Secret::SimPin => "pin",
+        Secret::SimPin | Secret::CardPin { .. } => "pin",
         _ => remember::PASSWORD,
     }
 }
@@ -138,6 +139,7 @@ pub fn intro(network: &str, identity: &str, secret: Secret, again: bool) -> Stri
         (false, Secret::KeyPassword | Secret::Phase2KeyPassword) => {
             tr!("netagent-key-password-intro", network = network)
         }
+        (false, Secret::CardPin { .. }) => tr!("netagent-card-intro", network = network),
         (false, Secret::DslPassword) => tr!("netagent-dsl-intro", network = network),
         (false, Secret::MobilePassword) => tr!("netagent-mobile-intro", network = network),
         (false, Secret::SimPin) => tr!("netagent-pin-intro", network = network),
@@ -157,6 +159,7 @@ fn label(secret: Secret) -> String {
             tr!("netagent-password")
         }
         Secret::KeyPassword | Secret::Phase2KeyPassword => tr!("netagent-key-password"),
+        Secret::CardPin { .. } => tr!("netagent-card-pin"),
         Secret::SimPin => tr!("netagent-pin"),
     }
 }
@@ -164,8 +167,8 @@ fn label(secret: Secret) -> String {
 pub enum Outcome {
     None,
     Redraw,
-    /// The typed key, and whether Remember is checked.
-    Connect(Zeroizing<String>, bool),
+    /// The typed value for each asked key, in order, and whether Remember is checked.
+    Connect(Vec<Zeroizing<String>>, bool),
     Cancel,
 }
 
@@ -181,19 +184,90 @@ impl std::fmt::Debug for Outcome {
     }
 }
 
+/// A field of the box: the secret whose rule it takes, its label, and how many of the asked keys,
+/// in order, its value answers.
+pub struct Field {
+    pub secret: Secret,
+    pub label: String,
+    pub keys: usize,
+}
+
+/// The field for one `secret`.
+pub fn field(secret: Secret) -> Field {
+    Field {
+        secret,
+        label: label(secret),
+        keys: 1,
+    }
+}
+
+/// The most characters of a card's name a PIN row's label shows.
+const CARD_MAX: usize = 16;
+
+/// The fields of a TLS method's box ([`crate::need::Asked::Tls`]): a key file's password, then one
+/// PIN per card, which answers each of its objects. With several cards each PIN names its card.
+pub fn tls_fields(secrets: &[TlsSecret]) -> Vec<Field> {
+    let mut fields: Vec<(Secret, Option<&str>, usize)> = Vec::new();
+    for (secret, card) in secrets {
+        match fields.last_mut() {
+            Some((_, last, n)) if card.is_some() && *last == card.as_deref() => *n += 1,
+            _ => fields.push((*secret, card.as_deref(), 1)),
+        }
+    }
+    let cards = fields.iter().filter(|(_, c, _)| c.is_some()).count();
+    (fields.into_iter())
+        .map(|(secret, card, keys)| {
+            let label = match card {
+                Some(name) if cards > 1 && !name.is_empty() => {
+                    tr!(
+                        "netagent-card-pin-named",
+                        card = crate::shown(name, CARD_MAX, false)
+                    )
+                }
+                _ => label(secret),
+            };
+            Field {
+                secret,
+                label,
+                keys,
+            }
+        })
+        .collect()
+}
+
+/// The intro of a TLS method's box asking `secrets`; `again` when the last were refused.
+pub fn tls_intro(network: &str, secrets: &[TlsSecret], again: bool) -> String {
+    let key_file = secrets.iter().any(|(_, card)| card.is_none());
+    match (again, key_file) {
+        (false, false) => tr!("netagent-card-intro", network = network),
+        (false, true) => tr!("netagent-tls-intro", network = network),
+        (true, false) => tr!("netagent-wifi-again", network = network, secret = "pin"),
+        (true, true) => tr!("netagent-tls-again", network = network),
+    }
+}
+
+/// The ids of each field and its label, in order.
+const FIELD_IDS: [(&str, &str); 4] = [
+    ("key", "key_l"),
+    ("key1", "key1_l"),
+    ("key2", "key2_l"),
+    ("key3", "key3_l"),
+];
+/// The gap between one field and the next.
+const FIELDS_GAP: i32 = 6;
+
 pub struct WifiBox {
     pub form: Form,
     pub size: (i32, i32),
     pub title: String,
-    secret: Secret,
+    fields: Vec<Field>,
     caps_lock: bool,
     /// The status says the key was cleared ([`WifiBox::retyped`]) until a field changes.
     retyped: bool,
 }
 
 impl WifiBox {
-    /// `intro` is [`intro`], and [`wps`] after it, and `note` the greyed row's
-    /// [`crate::remember::note`], each already wrapped to [`INTRO_W`].
+    /// The box asking one `secret`, as [`WifiBox::with_fields`].
     pub fn new(
         title: String,
         intro: &[String],
@@ -202,11 +276,27 @@ impl WifiBox {
         remember: Row,
         note: &[String],
     ) -> WifiBox {
+        WifiBox::with_fields(title, intro, icon, vec![field(secret)], remember, note)
+    }
+
+    /// `intro` is [`intro`], and [`wps`] after it, and `note` the greyed row's
+    /// [`crate::remember::note`], each already wrapped to [`INTRO_W`]; `fields` holds 1 to 4.
+    pub fn with_fields(
+        title: String,
+        intro: &[String],
+        icon: Option<Canvas>,
+        mut fields: Vec<Field>,
+        remember: Row,
+        note: &[String],
+    ) -> WifiBox {
+        fields.truncate(FIELD_IDS.len());
         let refs: Vec<&str> = intro.iter().map(|s| s.as_str()).collect();
         let note: Vec<&str> = note.iter().map(|s| s.as_str()).collect();
         let intro_h = LINE_H * refs.len() as i32;
         let row_y = ROW_Y.max(INTRO_Y + intro_h + ROW_GAP);
-        let check_y = row_y + FIELD_H + CHECK_GAP;
+        let rows = fields.len().max(1) as i32;
+        let last_y = row_y + (rows - 1) * (FIELD_H + FIELDS_GAP);
+        let check_y = last_y + FIELD_H + CHECK_GAP;
         let remember_y = check_y + CHECK + CHECKS_GAP;
         let note_y = remember_y + CHECK + NOTE_GAP;
         let note_h = LINE_H * note.len() as i32;
@@ -215,32 +305,41 @@ impl WifiBox {
             h => note_y + h,
         } + STATUS_GAP;
         let btn_y = status_y + STATUS_LINES * LINE_H + BUTTONS_GAP;
-        let field_x = TEXT_X + label_w(secret) + FIELD_GAP;
-        let mut edit = TextEdit::secret();
-        edit.set_limit(Limit::Bytes(key_max(secret)));
-        let items = vec![
+        let label_w = (fields.iter().map(|f| label_w(f.secret)).max()).unwrap_or(LABEL_W);
+        let field_x = TEXT_X + label_w + FIELD_GAP;
+        let mut items = vec![
             Item::picture("icon", ICON, icon),
             Item::lines("intro", Rect::new(TEXT_X, INTRO_Y, INTRO_W, intro_h), &refs),
-            Item::label(
-                "key_l",
-                Rect::new(TEXT_X, row_y + LABEL_DY, label_w(secret), LINE_H),
-                &label(secret),
-            ),
-            Item::new(
-                "key",
-                Rect::new(field_x, row_y, CLIENT_W - MARGIN - field_x, FIELD_H),
+        ];
+        for (i, (f, (id, label_id))) in fields.iter().zip(FIELD_IDS).enumerate() {
+            let y = row_y + i as i32 * (FIELD_H + FIELDS_GAP);
+            let mut edit = TextEdit::secret();
+            edit.set_limit(Limit::Bytes(key_max(f.secret)));
+            items.push(Item::label(
+                label_id,
+                Rect::new(TEXT_X, y + LABEL_DY, label_w, LINE_H),
+                &f.label,
+            ));
+            items.push(Item::new(
+                id,
+                Rect::new(field_x, y, CLIENT_W - MARGIN - field_x, FIELD_H),
                 Control::Edit {
                     edit,
                     first: Cell::new(0),
                     enabled: true,
                 },
-            ),
+            ));
+        }
+        let what = fields
+            .first()
+            .map_or(remember::PASSWORD, |f| what(f.secret));
+        items.extend([
             Item::check("show", field_x, check_y, &tr!("netagent-show")),
             Item::check(
                 "remember",
                 field_x,
                 remember_y,
-                &tr!("netagent-remember", what = what(secret)),
+                &tr!("netagent-remember", what = what),
             )
             .checked(remember.checked)
             .enabled(remember.greyed.is_none()),
@@ -265,7 +364,7 @@ impl WifiBox {
                 true,
                 false,
             ),
-        ];
+        ]);
         let mut form = Form::new(items);
         form.focus_id("key");
         form.band = Some(band(btn_y));
@@ -273,10 +372,17 @@ impl WifiBox {
             form,
             size: (CLIENT_W, btn_y + BUTTON_H + MARGIN),
             title,
-            secret,
+            fields,
             caps_lock: false,
             retyped: false,
         }
+    }
+
+    fn ids(&self) -> impl Iterator<Item = &'static str> + use<> {
+        FIELD_IDS
+            .into_iter()
+            .take(self.fields.len())
+            .map(|(id, _)| id)
     }
 
     /// A key or a click the host has already given the form, as an `Outcome`.
@@ -284,7 +390,9 @@ impl WifiBox {
         match ev {
             form::Event::Changed("show") => {
                 let shown = self.form.checked("show") == Some(true);
-                self.form.set_shown("key", shown);
+                for id in self.ids() {
+                    self.form.set_shown(id, shown);
+                }
                 Outcome::Redraw
             }
             form::Event::Changed(_) => {
@@ -296,9 +404,13 @@ impl WifiBox {
                 if !self.valid() {
                     return Outcome::None;
                 }
-                let key = Zeroizing::new(self.key().to_owned());
+                let mut values = Vec::new();
+                for (f, id) in self.fields.iter().zip(self.ids()) {
+                    let value = Zeroizing::new(self.form.edit_text(id).to_owned());
+                    values.extend(std::iter::repeat_n(value, f.keys));
+                }
                 self.wipe();
-                Outcome::Connect(key, self.form.checked("remember") == Some(true))
+                Outcome::Connect(values, self.form.checked("remember") == Some(true))
             }
             form::Event::Pressed("cancel") | form::Event::Cancel => Outcome::Cancel,
             form::Event::Redraw => Outcome::Redraw,
@@ -320,22 +432,11 @@ impl WifiBox {
         self.wipe();
     }
 
-    fn edit(&mut self) -> Option<&mut TextEdit> {
-        match self.form.item_mut("key").map(|i| &mut i.control) {
-            Some(Control::Edit { edit, .. }) => Some(edit),
-            _ => None,
-        }
-    }
-
-    fn key(&self) -> &str {
-        self.form.edit_text("key")
-    }
-
     fn valid(&self) -> bool {
-        self.secret.valid(self.key())
+        (self.fields.iter().zip(self.ids())).all(|(f, id)| f.secret.valid(self.form.edit_text(id)))
     }
 
-    /// Connect and the status line, after the key or Caps Lock changed.
+    /// Connect and the status line, after a field or Caps Lock changed.
     fn sync(&mut self) {
         let valid = self.valid();
         let focused = self.form.focus() == self.form.index_of("connect");
@@ -344,14 +445,22 @@ impl WifiBox {
         if focused && !valid {
             self.form.focus_id("key");
         }
-        let rule = match self.secret {
-            _ if valid || self.key().is_empty() => None,
-            Secret::Psk => Some(tr!("netagent-psk-rule")),
-            Secret::SimPin => Some(tr!("netagent-pin-rule")),
+        let wrong = (self.fields.iter().zip(self.ids())).find(|(f, id)| {
+            let text = self.form.edit_text(id);
+            !text.is_empty() && !f.secret.valid(text)
+        });
+        let rule = match wrong.map(|(f, _)| f.secret) {
+            Some(Secret::Psk) => Some(tr!("netagent-psk-rule")),
+            Some(Secret::SimPin) => Some(tr!("netagent-pin-rule")),
             _ => None,
         };
-        let caps = self.caps_lock && self.secret != Secret::SimPin;
-        let retyped = (self.retyped).then(|| tr!("netagent-retype", what = what(self.secret)));
+        let typed = self.fields.iter().any(|f| f.secret != Secret::SimPin);
+        let caps = self.caps_lock && typed;
+        let what = match &self.fields[..] {
+            [field] => what(field.secret),
+            _ => "typed",
+        };
+        let retyped = (self.retyped).then(|| tr!("netagent-retype", what = what));
         let lines: Vec<String> = [caps.then(|| tr!("netagent-caps")), retyped, rule]
             .into_iter()
             .flatten()
@@ -359,10 +468,13 @@ impl WifiBox {
         self.form.set_lines("status", &lines);
     }
 
-    /// Wipes the key field in place.
+    /// Wipes every field in place.
     pub fn wipe(&mut self) {
-        if let Some(edit) = self.edit() {
-            edit.wipe();
+        for id in self.ids() {
+            if let Some(Control::Edit { edit, .. }) = self.form.item_mut(id).map(|i| &mut i.control)
+            {
+                edit.wipe();
+            }
         }
         self.sync();
     }
@@ -473,10 +585,10 @@ mod tests {
         assert!(!connect_enabled(&b));
         type_into(&mut b, "e");
         assert!(connect_enabled(&b), "five characters are a WEP key");
-        let Outcome::Connect(key, true) = b.event(form::Event::Default) else {
+        let Outcome::Connect(keys, true) = b.event(form::Event::Default) else {
             panic!("Enter connects, remembering");
         };
-        assert_eq!(key.as_str(), "abcde");
+        assert_eq!(keys[0].as_str(), "abcde");
         for (secret, label) in [
             (Secret::Leap, "&Password:"),
             (Secret::Password, "&Password:"),
@@ -575,10 +687,10 @@ mod tests {
         let mut b = wifi_box("Dial", false, Secret::SimPin);
         type_into(&mut b, "1234567890");
         assert_eq!(b.form.edit_text("key"), "12345678", "the field stops at 8");
-        let Outcome::Connect(pin, _) = b.event(form::Event::Default) else {
+        let Outcome::Connect(pins, _) = b.event(form::Event::Default) else {
             panic!("Enter connects");
         };
-        assert_eq!(pin.as_str(), "12345678");
+        assert_eq!(pins[0].as_str(), "12345678");
     }
 
     #[test]
@@ -740,10 +852,10 @@ mod tests {
         assert!(matches!(b.event(form::Event::Default), Outcome::None));
         type_into(&mut b, "er!!");
         assert!(connect_enabled(&b), "eight bytes");
-        let Outcome::Connect(key, _) = b.event(form::Event::Default) else {
+        let Outcome::Connect(keys, _) = b.event(form::Event::Default) else {
             panic!("Enter connects");
         };
-        assert_eq!(key.as_str(), "shorter!!");
+        assert_eq!(keys[0].as_str(), "shorter!!");
         assert_eq!(b.form.edit_text("key"), "", "the field is wiped");
     }
 
@@ -821,6 +933,9 @@ mod tests {
     struct State {
         name: &'static str,
         secret: Secret,
+        identity: &'static str,
+        /// A TLS box's secrets and cards; empty for a box of `secret` alone.
+        tls: &'static [(Secret, Option<&'static str>)],
         again: bool,
         wps: bool,
         typed: &'static str,
@@ -832,6 +947,8 @@ mod tests {
     const EMPTY: State = State {
         name: "empty",
         secret: Secret::Psk,
+        identity: "",
+        tls: &[],
         again: false,
         wps: false,
         typed: "",
@@ -910,13 +1027,31 @@ mod tests {
         ]
     }
 
+    const CARD_CERT: Secret = Secret::CardPin {
+        object: crate::need::CardObject::ClientCert,
+        phase2: false,
+    };
+    const CARD_CA: Secret = Secret::CardPin {
+        object: crate::need::CardObject::CaCert,
+        phase2: false,
+    };
+
     /// The 802.1X box asking a password, typed into, after a refused one, and asking a private
-    /// key's password, a phase 2 key's, and a key password with Remember greyed on a shared
-    /// profile.
+    /// key's password, a phase 2 key's, a key password with Remember greyed on a shared
+    /// profile, a smart card's PIN empty, typed under Caps Lock and after a refused one, a key
+    /// file's password beside a card's PIN, and the PINs of two cards after a refusal.
     fn eap_states() -> Vec<State> {
         let password = State {
             name: "password",
             secret: Secret::Password,
+            ..EMPTY
+        };
+        let card = State {
+            name: "card",
+            secret: Secret::CardPin {
+                object: crate::need::CardObject::Key,
+                phase2: false,
+            },
             ..EMPTY
         };
         vec![
@@ -950,6 +1085,32 @@ mod tests {
                 },
                 ..EMPTY
             },
+            State {
+                name: "card typed",
+                typed: "1234",
+                caps: true,
+                ..card
+            },
+            State {
+                name: "card refused",
+                again: true,
+                ..card
+            },
+            State {
+                name: "key and card",
+                secret: Secret::KeyPassword,
+                tls: &[(Secret::KeyPassword, None), (CARD_CERT, Some("Card A"))],
+                typed: "pw",
+                ..EMPTY
+            },
+            State {
+                name: "two cards refused",
+                secret: CARD_CERT,
+                tls: &[(CARD_CERT, Some("Card A")), (CARD_CA, Some("System Trust"))],
+                again: true,
+                ..EMPTY
+            },
+            card,
             password,
         ]
     }
@@ -1028,7 +1189,13 @@ mod tests {
                 let text = TextRenderer::load(&theme.fonts);
                 let px = theme.fonts.size_px;
                 let wrap = |s: &str| reprisekit::text::wrap(&text, s, INTRO_W, px);
-                let mut lines = wrap(&intro("Home", "", st.secret, st.again));
+                let tls: Vec<TlsSecret> = (st.tls.iter())
+                    .map(|(s, card)| (*s, card.map(str::to_owned)))
+                    .collect();
+                let mut lines = match tls.is_empty() {
+                    true => wrap(&intro("Home", st.identity, st.secret, st.again)),
+                    false => wrap(&tls_intro("Home", &tls, st.again)),
+                };
                 if st.wps {
                     lines.extend(wrap(&wps()));
                 }
@@ -1037,8 +1204,12 @@ mod tests {
                     .greyed
                     .map(|g| wrap(&note(g, what(st.secret))))
                     .unwrap_or_default();
+                let fields = match tls.is_empty() {
+                    true => vec![field(st.secret)],
+                    false => tls_fields(&tls),
+                };
                 let mut b =
-                    WifiBox::new(title("Home"), &lines, None, st.secret, st.remember, &note);
+                    WifiBox::with_fields(title("Home"), &lines, None, fields, st.remember, &note);
                 type_into(&mut b, st.typed);
                 if st.show {
                     b.form.focus_id("show");

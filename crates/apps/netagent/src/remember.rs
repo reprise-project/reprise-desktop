@@ -90,6 +90,22 @@ pub fn plan(flags: u32, row: Row, remember: bool) -> Plan {
     }
 }
 
+/// The plan for a smart card PIN that a profile this user owns keeps itself (flags 0), answered
+/// with Remember at `remember` in `row`: NetworkManager saves such a PIN as it gets it, before the
+/// card took it, so the flags always change: AGENT_OWNED with the PIN stored once its activation
+/// is up when Remember is checked and a keyring runs, else NOT_SAVED.
+pub fn unproven(row: Row, remember: bool) -> Plan {
+    let keep = remember && row.greyed.is_none();
+    Plan {
+        store: keep,
+        flags: Some(if keep {
+            rules::AGENT_OWNED
+        } else {
+            rules::NOT_SAVED
+        }),
+    }
+}
+
 /// The `$what` of the row's messages in a box asking `fields` keys ([`crate::wifi::what`] in
 /// the Wi-Fi box).
 pub fn keys(fields: usize) -> &'static str {
@@ -130,6 +146,13 @@ pub fn updated(mut profile: Profile, setting: &str, asked: &Asked, flags: u32) -
         Asked::One(secret) => {
             group.insert(secret.flags_key().to_owned(), OwnedVariant::from(flags));
             group.remove(secret.key());
+            return Some(profile);
+        }
+        Asked::Tls(secrets) => {
+            for (secret, _) in secrets {
+                group.insert(secret.flags_key().to_owned(), OwnedVariant::from(flags));
+                group.remove(secret.key());
+            }
             return Some(profile);
         }
         Asked::WireGuard(fields) => fields,
@@ -185,6 +208,9 @@ pub fn flags(profile: &Profile, setting: &str, asked: &Asked) -> Vec<u32> {
     };
     match asked {
         Asked::One(secret) => vec![uint(group, secret.flags_key())],
+        Asked::Tls(secrets) => (secrets.iter())
+            .map(|(m, _)| uint(group, m.flags_key()))
+            .collect(),
         Asked::Vpn(a) => a.rows.iter().map(|r| vpn_flags(profile, &r.key)).collect(),
         Asked::WireGuard(fields) => {
             let list = peers(group).unwrap_or_default();
@@ -283,6 +309,54 @@ mod tests {
             ("psk-flags".to_owned(), OwnedVariant::from(NOT_SAVED)),
         ]);
         HashMap::from([(WIFI.to_owned(), group)])
+    }
+
+    #[test]
+    fn a_card_update_writes_every_objects_flags() {
+        use crate::need::CardObject;
+        const EAP: &str = "802-1x";
+        let pin = |object| {
+            let pin = Secret::CardPin {
+                object,
+                phase2: false,
+            };
+            (pin, Some("Card A".to_owned()))
+        };
+        let asked = Asked::Tls(vec![pin(CardObject::Key), pin(CardObject::CaCert)]);
+        let mut had = Profile::new();
+        let pw = OwnedVariant::try_from(Variant::from("1234")).unwrap();
+        had.entry(EAP.into())
+            .or_default()
+            .insert("ca-cert-password".into(), pw);
+        let on = updated(had, EAP, &asked, NOT_SAVED).unwrap();
+        for key in ["private-key-password-flags", "ca-cert-password-flags"] {
+            assert_eq!(u32::try_from(&on[EAP][key]).unwrap(), NOT_SAVED, "{key}");
+        }
+        assert!(!on[EAP].contains_key("ca-cert-password"), "no secret");
+        assert_eq!(flags(&on, EAP, &asked), [NOT_SAVED, NOT_SAVED]);
+    }
+
+    #[test]
+    fn a_pin_networkmanager_saved_always_changes_its_flags() {
+        let row = Row {
+            checked: true,
+            greyed: None,
+        };
+        let kept = Plan {
+            store: true,
+            flags: Some(AGENT_OWNED),
+        };
+        let never = Plan {
+            store: false,
+            flags: Some(NOT_SAVED),
+        };
+        assert_eq!(unproven(row, true), kept);
+        assert_eq!(unproven(row, false), never);
+        let no_keyring = Row {
+            checked: false,
+            greyed: Some(Greyed::NoKeyring),
+        };
+        assert_eq!(unproven(no_keyring, false), never);
     }
 
     #[test]

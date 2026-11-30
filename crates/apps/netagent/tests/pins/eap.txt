@@ -28,6 +28,36 @@ key shared Blue 1 bfbf672216c2a6f7
 key shared Blue 2 f73dcbd0705e776b
 key shared Glass 1 eb61db2fe1a8b9b6
 key shared Glass 2 c17e58d037c94940
+card typed Classic 1 e3a4af71d23009d6
+card typed Classic 2 1cdc3d8b3deb3c22
+card typed Blue 1 bd1c67cf98320598
+card typed Blue 2 340109fb50de5e1c
+card typed Glass 1 4f6701d034ef29d1
+card typed Glass 2 868cfc3a939a671e
+card refused Classic 1 998d653299d19eda
+card refused Classic 2 9f9f1aa67005187a
+card refused Blue 1 c88cc920b8ca5671
+card refused Blue 2 b3468700341dc269
+card refused Glass 1 4df2d3158960c08f
+card refused Glass 2 29d63707ab44959b
+key and card Classic 1 f5f1f3cf92a256a5
+key and card Classic 2 eb8d2c048417c3b2
+key and card Blue 1 050680a2b81429cd
+key and card Blue 2 2ffddbbc3d85fdff
+key and card Glass 1 b23b51668c549c98
+key and card Glass 2 ffb577e0277e0c78
+two cards refused Classic 1 dc92547f515fad71
+two cards refused Classic 2 92652dc5299508da
+two cards refused Blue 1 88f4e627330d37e3
+two cards refused Blue 2 19601adf35ee70bf
+two cards refused Glass 1 9a3d210afb6f2584
+two cards refused Glass 2 51368c8d69d0ccba
+card Classic 1 2a7f08ff2114d21a
+card Classic 2 1adaa2b303673c02
+card Blue 1 7bdae7168eccc6b1
+card Blue 2 52ab8fc6240edda9
+card Glass 1 65b1073799d48f52
+card Glass 2 066d999a7c37fc3f
 password Classic 1 b86d549b068b5186
 password Classic 2 353cd2ff55a8d0ce
 password Blue 1 beb56294664be5af

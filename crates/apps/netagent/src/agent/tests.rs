@@ -1785,6 +1785,263 @@ fn key_password_of(reply: Result<Dict, String>) -> String {
     String::try_from(secrets[EAP]["private-key-password"].clone()).unwrap()
 }
 
+/// [`tls_kept`] with its key and certificate on a smart card, both PINs kept by the agent.
+fn card_kept() -> Dict {
+    let mut d = tls_kept();
+    let eap = d.get_mut(EAP).unwrap();
+    let uri =
+        |s: &str| OwnedVariant::try_from(Variant::from(format!("{s}\0").into_bytes())).unwrap();
+    eap.insert("private-key".into(), uri("pkcs11:token=Card;object=ann"));
+    eap.insert("client-cert".into(), uri("pkcs11:token=Card;object=ann"));
+    eap.insert(
+        "client-cert-password-flags".into(),
+        OwnedVariant::from(1u32),
+    );
+    d
+}
+
+fn stored_card_pin(key: &str, value: &str) -> Stored {
+    let mut attributes = HashMap::from([
+        ("xdg:schema".to_owned(), keyring::SCHEMA.to_owned()),
+        ("connection-uuid".to_owned(), "u-1".to_owned()),
+        ("setting-name".to_owned(), EAP.to_owned()),
+        ("setting-key".to_owned(), key.to_owned()),
+    ]);
+    attributes.extend(bound(&card_kept()));
+    Stored {
+        label: format!("Network secret for Home/802-1x/{key}"),
+        attributes,
+        secret: value.to_owned(),
+    }
+}
+
+fn kept_card_pins(value: &str) -> Option<World> {
+    let kept = ["private-key-password", "client-cert-password"].map(|k| stored_card_pin(k, value));
+    world_with(Some(State::with(&kept, false)))
+}
+
+/// The text of each 802.1X key in `reply`.
+fn eap_texts(reply: Result<Dict, String>) -> HashMap<String, String> {
+    let secrets = reply.expect("the secrets");
+    (secrets[EAP].iter())
+        .filter_map(|(k, v)| Some((k.clone(), String::try_from(v.clone()).ok()?)))
+        .collect()
+}
+
+#[test]
+fn a_refused_card_pin_is_deleted_and_the_typed_one_kept_once_its_activation_is_up() {
+    let Some(w) = kept_card_pins("1111") else {
+        return;
+    };
+    let nm = saved(&w, card_kept(), Fake::default());
+    let rx = get_setting(
+        &w,
+        &w.nm,
+        card_kept(),
+        EAP,
+        &[],
+        USER_ASKS | rules::REQUEST_NEW,
+    );
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+        panic!("the request reaches the box");
+    };
+    let pin = |object| {
+        let pin = Secret::CardPin {
+            object,
+            phase2: false,
+        };
+        (pin, Some("Card".to_owned()))
+    };
+    use need::CardObject::{ClientCert, Key};
+    assert_eq!(ask.asked, Asked::Tls(vec![pin(Key), pin(ClientCert)]));
+    assert!(ask.again);
+    let values = vec![Zeroizing::new("2222".to_owned()); 2];
+    let remember = ask.remember.checked;
+    done.try_send(Answer::Secrets { values, remember }).unwrap();
+    let got = eap_texts(reply(&rx));
+    assert_eq!(got["private-key-password"], "2222");
+    assert_eq!(got["client-cert-password"], "2222");
+    reprisebus::testbus::until("the refused PINs are deleted", || items(&w) == 0);
+    nm.no_update();
+    assert_eq!(items(&w), 0, "nothing kept while the card may refuse it");
+    nm.set(ACTIVATED);
+    reprisebus::testbus::until("the PINs are kept once up", || items(&w) == 2);
+}
+
+#[test]
+fn a_kept_card_pin_whose_activation_fails_is_deleted() {
+    let Some(w) = kept_card_pins("1111") else {
+        return;
+    };
+    let nm = saved(&w, card_kept(), Fake::default());
+    let rx = get_setting(&w, &w.nm, card_kept(), EAP, &[], rules::ALLOW_INTERACTION);
+    assert_eq!(
+        eap_texts(reply(&rx))["client-cert-password"],
+        "1111",
+        "an autoconnect"
+    );
+    assert!(w.msgs.try_recv().is_err(), "no box");
+    nm.set(DEACTIVATED);
+    reprisebus::testbus::until("the PINs are deleted", || items(&w) == 0);
+}
+
+/// [`card_kept`] as a profile only ann may use that keeps its PINs itself (flags 0).
+fn card_in_profile() -> Dict {
+    let mut d = anns(card_kept());
+    let eap = d.get_mut(EAP).unwrap();
+    for key in ["private-key-password-flags", "client-cert-password-flags"] {
+        eap.insert(key.into(), OwnedVariant::from(0u32));
+    }
+    d
+}
+
+/// Answers the card box of `rx` with `pin` and Remember at `remember`.
+fn type_card_pin(w: &World, rx: &Receiver<Result<Dict, String>>, pin: &str, remember: bool) -> Ask {
+    let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+        panic!("the request reaches the box");
+    };
+    let values = vec![Zeroizing::new(pin.to_owned()); 2];
+    done.try_send(Answer::Secrets { values, remember }).unwrap();
+    assert_eq!(eap_texts(reply(rx))["client-cert-password"], pin);
+    ask
+}
+
+fn kept_secrets(w: &World) -> Vec<String> {
+    let state = w.keyring.as_ref().unwrap().state.lock();
+    state.items.values().map(|i| i.secret.clone()).collect()
+}
+
+fn eap_flags(update: &Update) -> [u32; 2] {
+    let eap = &update.settings[EAP];
+    ["private-key-password-flags", "client-cert-password-flags"]
+        .map(|k| u32::try_from(&eap[k]).unwrap())
+}
+
+#[test]
+fn a_card_pin_the_profile_keeps_leaves_it_when_its_activation_fails() {
+    let Some(w) = world_with(Some(State::default())) else {
+        return;
+    };
+    let nm = saved(&w, card_in_profile(), Fake::default());
+    let rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], USER_ASKS);
+    let ask = type_card_pin(&w, &rx, "1111", true);
+    assert!(ask.remember.checked);
+    nm.no_update();
+    nm.set(DEACTIVATED);
+    let update = nm.update();
+    assert_eq!(eap_flags(&update), [rules::NOT_SAVED; 2]);
+    assert!(!update.settings[EAP].contains_key("client-cert-password"));
+    assert_eq!(items(&w), 0);
+}
+
+#[test]
+fn a_card_pin_the_profile_keeps_moves_to_the_keyring_once_its_activation_is_up() {
+    let Some(w) = world_with(Some(State::default())) else {
+        return;
+    };
+    let nm = saved(&w, card_in_profile(), Fake::default());
+    let rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], USER_ASKS);
+    type_card_pin(&w, &rx, "1111", true);
+    nm.no_update();
+    assert_eq!(items(&w), 0, "nothing kept while the card may refuse it");
+    nm.set(ACTIVATED);
+    assert_eq!(eap_flags(&nm.update()), [rules::AGENT_OWNED; 2]);
+    assert_eq!(items(&w), 2);
+}
+
+#[test]
+fn a_wrong_card_pin_then_the_right_one_in_one_activation_keeps_the_right_one() {
+    let Some(w) = kept_card_pins("1111") else {
+        return;
+    };
+    let nm = saved(&w, card_kept(), Fake::default());
+    let again = USER_ASKS | rules::REQUEST_NEW;
+    for pin in ["0000", "2222"] {
+        let rx = get_setting(&w, &w.nm, card_kept(), EAP, &[], again);
+        type_card_pin(&w, &rx, pin, true);
+    }
+    reprisebus::testbus::until("the refused PINs are deleted", || items(&w) == 0);
+    nm.set(ACTIVATED);
+    reprisebus::testbus::until("the last PIN is kept", || items(&w) == 2);
+    std::thread::sleep(SETTLE_CHECK * 4);
+    assert_eq!(kept_secrets(&w), ["2222", "2222"]);
+    let creates = calls(&w).iter().filter(|c| *c == "CreateItem").count();
+    assert_eq!(
+        creates,
+        2,
+        "the earlier box stores nothing: {:?}",
+        calls(&w)
+    );
+}
+
+#[test]
+fn a_card_pin_retyped_with_remember_cleared_leaves_neither_pin_kept() {
+    let Some(w) = world_with(Some(State::default())) else {
+        return;
+    };
+    let nm = saved(&w, card_in_profile(), Fake::default());
+    let rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], USER_ASKS);
+    type_card_pin(&w, &rx, "0000", true);
+    let again = USER_ASKS | rules::REQUEST_NEW;
+    let rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], again);
+    let ask = type_card_pin(&w, &rx, "2222", false);
+    assert!(ask.remember.checked, "the row starts from the waiting flip");
+    nm.no_update();
+    nm.set(ACTIVATED);
+    assert_eq!(eap_flags(&nm.update()), [rules::NOT_SAVED; 2]);
+    nm.no_update();
+    assert_eq!(items(&w), 0);
+}
+
+#[test]
+fn a_card_pin_retyped_in_an_activation_that_fails_leaves_the_profile() {
+    let Some(w) = world_with(Some(State::default())) else {
+        return;
+    };
+    let nm = saved(&w, card_in_profile(), Fake::default());
+    let rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], USER_ASKS);
+    type_card_pin(&w, &rx, "0000", true);
+    let again = USER_ASKS | rules::REQUEST_NEW;
+    let rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], again);
+    type_card_pin(&w, &rx, "2222", true);
+    nm.set(DEACTIVATED);
+    assert_eq!(eap_flags(&nm.update()), [rules::NOT_SAVED; 2]);
+    assert_eq!(items(&w), 0);
+}
+
+#[test]
+fn a_card_pin_the_card_took_stays_in_the_profile_when_the_keyring_cannot_keep_it() {
+    let Some(w) = world_with(Some(State::with(&[], true).hanging())) else {
+        return;
+    };
+    let nm = saved(&w, card_in_profile(), Fake::default());
+    let rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], USER_ASKS);
+    let ask = type_card_pin(&w, &rx, "1111", true);
+    assert!(ask.remember.checked);
+    nm.set(ACTIVATED);
+    reprisebus::testbus::until("the store's unlock prompt is up", || called(&w, "Prompt"));
+    lock(&w.expected).facts = Some(Facts {
+        locked: true,
+        ..SEEN
+    });
+    reprisebus::testbus::until("the prompt is dismissed", || called(&w, "Dismiss"));
+    nm.no_update();
+    assert_eq!(items(&w), 0);
+}
+
+#[test]
+fn a_card_pin_the_profile_keeps_unchecked_is_never_saved_even_once_up() {
+    let Some(w) = world_with(Some(State::default())) else {
+        return;
+    };
+    let nm = saved(&w, card_in_profile(), Fake::default());
+    let rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], USER_ASKS);
+    type_card_pin(&w, &rx, "1111", false);
+    nm.set(ACTIVATED);
+    assert_eq!(eap_flags(&nm.update()), [rules::NOT_SAVED; 2]);
+    assert_eq!(items(&w), 0);
+}
+
 #[test]
 fn request_new_refuses_a_kept_key_password_and_boxes_past_the_keyring() {
     let Some(w) = world_with(Some(State::with(&[stored_key_password("wrong")], false))) else {

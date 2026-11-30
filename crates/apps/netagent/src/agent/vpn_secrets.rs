@@ -328,6 +328,7 @@ impl Agent {
                     false => 0,
                 })
                 .collect(),
+            unproven: false,
         };
         self.remember_later(hdr, watch, typed, stores, None).await;
     }

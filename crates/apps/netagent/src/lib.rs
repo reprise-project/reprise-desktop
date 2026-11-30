@@ -162,10 +162,9 @@ impl Prompt {
             Prompt::Wifi(b) => match b.event(ev) {
                 wifi::Outcome::None => Step::None,
                 wifi::Outcome::Redraw => Step::Redraw,
-                wifi::Outcome::Connect(value, remember) => Step::Answer(Answer::Secrets {
-                    values: vec![value],
-                    remember,
-                }),
+                wifi::Outcome::Connect(values, remember) => {
+                    Step::Answer(Answer::Secrets { values, remember })
+                }
                 wifi::Outcome::Cancel => Step::Answer(Answer::UserCanceled),
             },
             Prompt::WireGuard(b) => match b.event(ev) {
@@ -273,6 +272,14 @@ impl NetAgent {
                 let icon = names.iter().find_map(|n| ctx.icons.get(n, icon_px));
                 let note = note(wifi::what(*secret));
                 let b = WifiBox::new(title, &lines, icon, *secret, ask.remember, &note);
+                Prompt::Wifi(b)
+            }
+            Asked::Tls(secrets) => {
+                let lines = wrap(&wifi::tls_intro(&ask.network, secrets, ask.again));
+                let icon = ctx.icons.get(wifi::icon_name(ask.wired), icon_px);
+                let fields = wifi::tls_fields(secrets);
+                let note = note(fields.first().map_or("pin", |f| wifi::what(f.secret)));
+                let b = WifiBox::with_fields(title, &lines, icon, fields, ask.remember, &note);
                 Prompt::Wifi(b)
             }
             Asked::WireGuard(fields) => {
@@ -715,6 +722,16 @@ mod tests {
         let asked = |kind| match kind {
             "wifi" => Asked::One(need::Secret::Psk),
             "wireguard" => Asked::WireGuard(vec![wireguard::Field::Private]),
+            "card" => Asked::Tls(vec![
+                (need::Secret::KeyPassword, None),
+                (
+                    need::Secret::CardPin {
+                        object: need::CardObject::Key,
+                        phase2: false,
+                    },
+                    Some("Card".to_owned()),
+                ),
+            ]),
             _ => {
                 let row = |key: &str, label: &str, value: &str, secret| vpn::Row {
                     key: key.into(),
@@ -732,7 +749,7 @@ mod tests {
             }
         };
         let mut got = Vec::new();
-        for kind in ["wifi", "wireguard", "vpn"] {
+        for kind in ["wifi", "card", "wireguard", "vpn"] {
             for (look, i) in [
                 ("Classic", Interface::Classic),
                 ("Blue", Interface::Blue),
@@ -851,5 +868,50 @@ mod tests {
         };
         assert_eq!(width, 64, "a 32 px icon at 100% text is 64 px at 200%");
         assert_eq!(app.caption(box_win(1)), repriseapp::Caption::Fixed);
+    }
+
+    #[test]
+    fn a_tls_box_has_a_key_password_row_and_a_pin_row_per_card() {
+        use need::{CardObject, Secret};
+        let (mut ctx, mut app) = (ctx(), NetAgent::default());
+        let facts = Facts {
+            locked: false,
+            active: true,
+            in_front: true,
+            view: None,
+        };
+        app.handle(Msg::Facts(Some(facts)));
+        let pin = |object, card: &str| {
+            let pin = Secret::CardPin {
+                object,
+                phase2: false,
+            };
+            (pin, Some(card.to_owned()))
+        };
+        let asked = Asked::Tls(vec![
+            (Secret::KeyPassword, None),
+            pin(CardObject::ClientCert, "A"),
+            pin(CardObject::CaCert, "A"),
+            pin(CardObject::Key, "B"),
+        ]);
+        get_asked(&mut app, 1, "u-1", Instant::now(), asked);
+        app.sync_box(&mut ctx);
+        let (_, b) = app.shown.as_mut().expect("the box opened");
+        let edits = (b.form().items.iter())
+            .filter(|i| matches!(i.control, form::Control::Edit { .. }))
+            .count();
+        assert_eq!(edits, 3);
+        for (id, text) in [("key", "pw"), ("key1", "1111"), ("key2", "2222")] {
+            b.form_mut().focus_id(id);
+            for c in text.chars() {
+                let ev = b.form_mut().key(form::Key::Char(c));
+                b.event(ev);
+            }
+        }
+        let Step::Answer(Answer::Secrets { values, .. }) = b.event(form::Event::Default) else {
+            panic!("Connect answers");
+        };
+        let values: Vec<&str> = values.iter().map(|v| v.as_str()).collect();
+        assert_eq!(values, ["pw", "1111", "1111", "2222"]);
     }
 }
