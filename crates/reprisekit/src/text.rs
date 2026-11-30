@@ -7,6 +7,7 @@ use crate::fontfallback::{
     FaceFile, FallbackCache, FallbackDraw, fallback_draw, fallback_strike, fontconfig_face_for,
     no_fallback,
 };
+pub use crate::fontfallback::{FaceQuery, system_face};
 use crate::raster::{Canvas, Rect};
 use crate::theme::{Color, FontConfig};
 use freetype::face::LoadFlag;
