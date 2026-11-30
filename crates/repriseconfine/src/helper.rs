@@ -6,7 +6,7 @@
 use std::io::{self, Read};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -143,20 +143,9 @@ pub fn run(c: Command, input: impl Read, cap: ReplyCap, deadline: Duration) -> i
     run_until(c, input, cap, deadline, &|| false)
 }
 
-/// How often [`run_until`] asks whether its helper is still wanted.
-const STOP_POLL: Duration = Duration::from_millis(50);
-
-/// [`run`], also killing the helper once `stop` returns true.
-pub fn run_until(
-    mut c: Command,
-    mut input: impl Read,
-    cap: ReplyCap,
-    deadline: Duration,
-    stop: &(dyn Fn() -> bool + Sync),
-) -> io::Result<Ran> {
-    c.stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+/// Starts `c` as a helper with the stdio its caller set: it dies with the calling thread, and
+/// starts with every fd above 2 closed and no signal blocked.
+pub fn spawn(mut c: Command) -> io::Result<Child> {
     // SAFETY: the closure runs between fork and exec; sigemptyset, pthread_sigmask, signal,
     // prctl and close_range are async-signal-safe and nothing allocates.
     unsafe {
@@ -175,7 +164,24 @@ pub fn run_until(
             Ok(())
         });
     }
-    let mut child = c.spawn()?;
+    c.spawn()
+}
+
+/// How often [`run_until`] asks whether its helper is still wanted.
+const STOP_POLL: Duration = Duration::from_millis(50);
+
+/// [`run`], also killing the helper once `stop` returns true.
+pub fn run_until(
+    mut c: Command,
+    mut input: impl Read,
+    cap: ReplyCap,
+    deadline: Duration,
+    stop: &(dyn Fn() -> bool + Sync),
+) -> io::Result<Ran> {
+    c.stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = spawn(c)?;
     let pid = child.id() as libc::pid_t;
     let (stdin, mut stdout, stderr) =
         (child.stdin.take(), child.stdout.take(), child.stderr.take());
@@ -277,7 +283,7 @@ fn exited(pid: libc::pid_t) {
 }
 
 /// The last `keep` bytes `r` gives before it ends, [`printable`] from the end.
-fn tail_of(mut r: impl Read, keep: usize) -> String {
+pub fn tail_of(mut r: impl Read, keep: usize) -> String {
     let mut tail = Vec::new();
     let mut chunk = [0; 4096];
     loop {
