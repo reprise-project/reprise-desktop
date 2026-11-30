@@ -43,17 +43,7 @@ pub struct Plan {
     pub flags: Option<u32>,
 }
 
-/// Whether `permissions` hold one entry, and it names `user`. NetworkManager reads `user:<name>`
-/// back as `user:<name>:`.
-pub fn owned_by(permissions: &[String], user: &str) -> bool {
-    let [only] = permissions else {
-        return false;
-    };
-    let name = only
-        .strip_prefix("user:")
-        .and_then(|rest| rest.split(':').next());
-    !user.is_empty() && name == Some(user)
-}
+pub use rules::owned_by;
 
 /// Whether the row for a secret with `flags` depends on the keyring: it keeps the secret there,
 /// or checking would.
@@ -218,18 +208,6 @@ mod tests {
     use zbus::Variant;
 
     const WIFI: &str = "802-11-wireless-security";
-
-    #[test]
-    fn the_profile_is_owned_only_by_its_one_user_entry() {
-        let perms = |p: &[&str]| p.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert!(owned_by(&perms(&["user:ann"]), "ann"), "as written");
-        assert!(owned_by(&perms(&["user:ann:"]), "ann"), "as read back");
-        assert!(!owned_by(&perms(&["user:anna:"]), "ann"));
-        assert!(!owned_by(&perms(&["user:ann:", "user:bob:"]), "ann"));
-        assert!(!owned_by(&perms(&[]), "ann"), "system-wide");
-        assert!(!owned_by(&perms(&["ann"]), "ann"));
-        assert!(!owned_by(&perms(&["user::"]), ""));
-    }
 
     #[test]
     fn the_row_follows_the_flags_ownership_and_keyring() {

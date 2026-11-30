@@ -143,6 +143,8 @@ enum Over {
     Vpn(u64),
     /// A saved network's Properties sheet while it is open.
     Props,
+    /// The wireless chooser while it is open.
+    Chooser,
 }
 
 /// What a notice box answers for.
@@ -378,6 +380,7 @@ impl NetApp {
             Over::Main => Some(repriseapp::MAIN),
             Over::Vpn(n) => (self.vpn.is_some() && *n == self.vpn_opened).then_some(VPN),
             Over::Props => self.props.as_ref().map(|_| PROPS),
+            Over::Chooser => self.chooser.as_ref().map(|_| CHOOSER),
         }
     }
 
@@ -697,7 +700,11 @@ impl NetApp {
                         t.notify(&title, &body);
                     }
                 }
-                nm::NmMsg::WifiSaved { conn_path, why } => self.wifi_saved(&conn_path, why),
+                nm::NmMsg::WifiSaved {
+                    conn_path,
+                    why,
+                    note,
+                } => self.wifi_saved(&conn_path, why, note),
                 nm::NmMsg::RenameRefused { device, why } => {
                     let title = (self.snapshot.devices.iter())
                         .find(|d| d.path == device)
@@ -1083,7 +1090,11 @@ impl NetApp {
                 self.props = None;
                 Reply::redraw_all()
             }
-            wifiprops::Outcome::Save { autoconnect, key } => {
+            wifiprops::Outcome::Save {
+                autoconnect,
+                remember,
+                key,
+            } => {
                 let Some(p) = self.props.as_mut() else {
                     return Reply::none();
                 };
@@ -1092,6 +1103,7 @@ impl NetApp {
                     device: p.device.clone(),
                     conn_path: p.conn_path.clone(),
                     autoconnect,
+                    remember,
                     key,
                 };
                 self.send(cmd);
@@ -1100,10 +1112,11 @@ impl NetApp {
         }
     }
 
-    /// NetworkManager's answer to the Properties sheet's OK: saved closes the sheet; refused keeps
-    /// it with what was typed, under a box saying why (none for a dismissed password prompt). An
-    /// answer for a sheet closed before it came leaves a reopened one alone.
-    fn wifi_saved(&mut self, conn_path: &str, why: Option<String>) {
+    /// NetworkManager's answer to the Properties sheet's OK: saved closes the sheet, with a box
+    /// over the chooser for a `note`; refused keeps it with what was typed, under a box saying why
+    /// (none for a dismissed password prompt). An answer for a sheet closed before it came leaves
+    /// a reopened one alone.
+    fn wifi_saved(&mut self, conn_path: &str, why: Option<String>, note: Option<String>) {
         let Some(p) = self.props.as_mut() else {
             return;
         };
@@ -1111,7 +1124,13 @@ impl NetApp {
             return;
         }
         match why {
-            None => self.props = None,
+            None => {
+                let title = p.title();
+                self.props = None;
+                if let Some(note) = note {
+                    self.tell_over(Over::Chooser, &title, &note);
+                }
+            }
             Some(why) => {
                 p.set_saving(false);
                 let title = p.title();
@@ -2300,7 +2319,7 @@ mod tests {
                     path: "/settings/3".into(),
                     id: "k6ap".into(),
                     key_mgmt: "wpa-psk".into(),
-                    has_key: true,
+                    remembered: true,
                     ..nm::SavedProfile::default()
                 }],
                 ..nm::AccessPoint::default()
@@ -2341,6 +2360,7 @@ mod tests {
                 device: "/dev/1".into(),
                 conn_path: "/settings/3".into(),
                 autoconnect: false,
+                remember: true,
                 key: Some(nm::Key::Psk(nm::Psk::new("hunter22"))),
             })
         );
@@ -2348,6 +2368,7 @@ mod tests {
         tx.send(nm::NmMsg::WifiSaved {
             conn_path: "/settings/3".into(),
             why: Some("Not authorized.".into()),
+            note: None,
         })
         .unwrap();
         app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
@@ -2361,10 +2382,14 @@ mod tests {
         tx.send(nm::NmMsg::WifiSaved {
             conn_path: "/settings/3".into(),
             why: None,
+            note: Some("In the keyfile.".into()),
         })
         .unwrap();
         app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
         assert!(app.props.is_none(), "saved closes the sheet");
+        let (text, win) = shown(&app).expect("where the key went is told");
+        assert_eq!(text, "In the keyfile.");
+        assert_eq!(app.parent(win), Some(CHOOSER));
     }
 
     #[test]
@@ -2381,7 +2406,7 @@ mod tests {
                 path: path.into(),
                 id: ssid.into(),
                 key_mgmt: "wpa-psk".into(),
-                has_key: true,
+                remembered: true,
                 autoconnect: true,
                 ..nm::SavedProfile::default()
             }],
@@ -2411,6 +2436,7 @@ mod tests {
         let reply = |conn_path: &str, why: Option<&str>| nm::NmMsg::WifiSaved {
             conn_path: conn_path.into(),
             why: why.map(str::to_string),
+            note: None,
         };
         for path in ["/settings/1", "/settings/2"] {
             let ssid = if path.ends_with('1') { "home" } else { "cafe" };
@@ -2445,7 +2471,8 @@ mod tests {
                 id: "Home".into(),
                 autoconnect: true,
                 key_mgmt: "wpa-psk".into(),
-                has_key: true,
+                remembered: true,
+                mine: true,
                 ..nm::SavedProfile::default()
             }],
             active: false,

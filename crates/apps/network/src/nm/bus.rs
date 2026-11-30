@@ -217,6 +217,7 @@ async fn run(
     let _pump = pump(&conn, wake_tx.clone()).await;
     follow_switches(wake_tx.clone());
     let _commands = commands(&conn, cmds, wake_tx);
+    let me = wifi::login_name(&conn).await;
     let mut rebuild = true;
     loop {
         if rebuild {
@@ -224,7 +225,7 @@ async fn run(
                 Some(s) => s,
                 None => saved_cache.insert(saved(&conn).await),
             };
-            snapshot = build(&conn, &snapshot, saved).await;
+            snapshot = build(&conn, &snapshot, saved, me.as_deref()).await;
         }
         send(NmMsg::Snapshot(snapshot.clone()));
         let Ok(first) = wake_rx.recv().await else {
@@ -321,12 +322,13 @@ fn commands(
 
 fn ran(cmd: &Cmd, result: Result<Option<NmMsg>, Failure>) -> Wake {
     if let Cmd::SaveWifi { conn_path, .. } = cmd {
-        let why = match result {
-            Ok(_) => None,
-            Err(Failure::Dismissed) => Some(String::new()),
+        let (why, note) = match result {
+            Ok(Some(NmMsg::WifiSaved { note, .. })) => (None, note),
+            Ok(_) => (None, None),
+            Err(Failure::Dismissed) => (Some(String::new()), None),
             Err(Failure::Text(why)) => {
                 log::warn!("{cmd:?} failed: {why}");
-                Some(why)
+                (Some(why), None)
             }
         };
         return Wake::Ran {
@@ -335,6 +337,7 @@ fn ran(cmd: &Cmd, result: Result<Option<NmMsg>, Failure>) -> Wake {
             reply: Some(Box::new(NmMsg::WifiSaved {
                 conn_path: conn_path.clone(),
                 why,
+                note,
             })),
         };
     }

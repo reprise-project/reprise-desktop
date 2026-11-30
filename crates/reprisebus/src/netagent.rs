@@ -62,6 +62,20 @@ pub async fn expect(session: &str, uuid: &str) -> Result<bool, String> {
         .map_err(|e| e.to_string())
 }
 
+/// Whether the agent of logind session `session` ([`session`]) runs, outside a sandbox, within a
+/// second.
+pub async fn running(session: &str) -> bool {
+    let Some(agent) = name(session) else {
+        return false;
+    };
+    let Ok(conn) = crate::session() else {
+        return false;
+    };
+    crate::within(EXPECT_LIMIT, host_owner(&conn, &agent))
+        .await
+        .is_ok_and(|owner| owner.is_some())
+}
+
 /// The first unique name in agent name `name`'s queue, its owner first, that runs outside a
 /// sandbox, as [`crate::polkit::host_owner`] finds it.
 pub async fn host_owner(conn: &zbus::Connection, name: &str) -> zbus::Result<Option<String>> {

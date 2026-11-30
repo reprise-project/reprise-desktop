@@ -1,11 +1,11 @@
 //! Running the commands the windows send back.
 
-use super::call::{Failure, activate, call_auth, clean, opath, proxy};
+use super::call::{Failure, activate, auth_failure, call_auth, call_auth_raw, clean, opath, proxy};
 use super::follow::{Joining, follow};
 use super::snapshot::{get_all, object, saved};
 use super::wifi::{
-    agent_held, ap_key_mgmt, connection_for, connections_for, login_name, new_flags,
-    new_profile_owner, new_uuid, rekey, uuid_of, wifi_settings, with_props,
+    ap_key_mgmt, connection_for, connections_for, login_name, new_flags, new_profile_owner,
+    new_uuid, psk_flags, rekey, uuid_of, wifi_settings, with_props,
 };
 use super::*;
 use reprisekit::tr;
@@ -107,6 +107,14 @@ pub(super) async fn command(
             let joining = Joining::Vpn { asked: agent_asks };
             follow(conn, active, None, joining, wakes.clone());
             Ok(None)
+        }
+        Cmd::SaveWifi { conn_path, .. } => {
+            let note = save_wifi(conn, cmd).await?;
+            Ok(Some(NmMsg::WifiSaved {
+                conn_path: conn_path.clone(),
+                why: None,
+                note,
+            }))
         }
         cmd => act(conn, cmd).await.map(|()| None),
     }
@@ -280,6 +288,124 @@ async fn settings_of(
     let p = proxy(conn, conn_path, CONNECTION_IFACE).await?;
     let reply = p.call_method("GetSettings", &()).await.map_err(clean)?;
     reply.body().deserialize().map_err(clean)
+}
+
+/// `Update2`'s flag: write the profile to disk, as `Update` does.
+const UPDATE_TO_DISK: u32 = 0x1;
+/// The error of an `Update2` whose `version-id` is no longer the profile's.
+const VERSION_ID_MISMATCH: &str = "org.freedesktop.NetworkManager.Settings.VersionIdMismatch";
+
+/// A saved network's Properties ([`Cmd::SaveWifi`]) written at the profile's `VersionId`, so a
+/// change since its read is refused; a note when the key went to the keyfile instead of the
+/// keyring. A key the agent keeps needs it running and the keyring unlocked, as NetworkManager
+/// does not tell `Update` whether the agent stored it: without them, a profile that is the user's
+/// alone keeps the key in the keyfile, and another is refused. Remember off on such a key needs
+/// the agent to delete the keyring's item. A change since the read is read again once.
+async fn save_wifi(conn: &Connection, cmd: &Cmd) -> Result<Option<String>, Failure> {
+    once_more(|| save_wifi_once(conn, cmd)).await
+}
+
+/// Why a versioned write failed: the profile changed since it was read, or anything else.
+#[derive(Debug, PartialEq)]
+pub(super) enum Write {
+    Changed,
+    Failed(Failure),
+}
+
+impl From<Failure> for Write {
+    fn from(f: Failure) -> Write {
+        Write::Failed(f)
+    }
+}
+
+/// `write` again when the profile changed since its read; changed twice, says so.
+pub(super) async fn once_more<T, F: std::future::Future<Output = Result<T, Write>>>(
+    mut write: impl FnMut() -> F,
+) -> Result<T, Failure> {
+    let out = match write().await {
+        Err(Write::Changed) => {
+            log::info!("the profile changed during the update; read again");
+            write().await
+        }
+        out => out,
+    };
+    out.map_err(|e| match e {
+        Write::Changed => tr!("nm-settings-changed").into(),
+        Write::Failed(f) => f,
+    })
+}
+
+async fn save_wifi_once(conn: &Connection, cmd: &Cmd) -> Result<Option<String>, Write> {
+    let Cmd::SaveWifi {
+        conn_path,
+        autoconnect,
+        remember,
+        key,
+        ..
+    } = cmd
+    else {
+        unreachable!("save_wifi takes Cmd::SaveWifi");
+    };
+    let version = get_all(conn, conn_path, CONNECTION_IFACE)
+        .await
+        .and_then(|p| {
+            p.get("VersionId")
+                .and_then(|v| u64::try_from(v.clone()).ok())
+        });
+    let current = settings_of(conn, conn_path).await?;
+    let mine = match login_name(conn).await {
+        Some(me) => owned(&current, &me),
+        None => false,
+    };
+    let kept = psk_flags(&current);
+    let typed = *remember && key.is_some();
+    let mut flags = match kept {
+        f if typed && f & crate::rules::NOT_SAVED != 0 => new_flags(false, mine),
+        f => f,
+    };
+    let agent = || async {
+        let session = reprisebus::netagent::session(repriseapp::compositor_pid().ok());
+        reprisebus::netagent::running(&session).await
+    };
+    let mut note = None;
+    if typed && flags == crate::rules::AGENT_OWNED && !(agent().await && keyring_unlocked().await) {
+        if !mine {
+            return Err(Write::Failed(tr!("nm-key-not-kept").into()));
+        }
+        flags = 0;
+        note = Some(tr!("nm-key-in-keyfile"));
+    }
+    if !*remember && kept == crate::rules::AGENT_OWNED && !agent().await {
+        return Err(Write::Failed(tr!("nm-key-not-forgotten").into()));
+    }
+    log::info!("Properties write the key at flags {flags}");
+    let offered = match key {
+        Some(Key::Sae(_)) => "sae",
+        _ => "wpa-psk",
+    };
+    let p = proxy(conn, conn_path, CONNECTION_IFACE).await?;
+    let settings = with_props(
+        current,
+        *autoconnect,
+        *remember,
+        key.as_ref(),
+        offered,
+        flags,
+    );
+    let args: HashMap<&str, Variant<'_>> = version
+        .map(|v| ("version-id", Variant::from(v)))
+        .into_iter()
+        .collect();
+    let body = (settings, UPDATE_TO_DISK, args);
+    match call_auth_raw::<_, HashMap<String, zbus::OwnedVariant>>(&p, "Update2", &body).await {
+        Err(e)
+            if reprisebus::error::name(&e).is_some_and(|n| n.as_str() == VERSION_ID_MISMATCH) =>
+        {
+            Err(Write::Changed)
+        }
+        Err(e) => Err(auth_failure(e, reprisebus::polkit::dismissed).into()),
+        Ok(_) => Ok(note),
+    }
 }
 
 /// A saved VPN for its Properties sheet; WireGuard keys come from `GetSecrets`, which may prompt;
@@ -525,28 +651,6 @@ pub(super) async fn act(conn: &Connection, cmd: &Cmd) -> Result<(), Failure> {
             update(conn, conn_path, renamed(current, name)).await
         }
         Cmd::DeleteVpn(conn_path) => delete(conn, conn_path).await,
-        Cmd::SaveWifi {
-            conn_path,
-            autoconnect,
-            key,
-            ..
-        } => {
-            let current = settings_of(conn, conn_path).await?;
-            // A key the profile turned over to a secret agent since the sheet opened would be
-            // left out of the update and lost without a word.
-            if key.as_ref().is_some_and(|k| agent_held(&current, k)) {
-                return Err(tr!("nm-key-now-agent").into());
-            }
-            let offered = match key {
-                Some(Key::Sae(_)) => "sae",
-                _ => "wpa-psk",
-            };
-            let p = proxy(conn, conn_path, CONNECTION_IFACE).await?;
-            let settings = with_props(current, *autoconnect, key.as_ref(), offered);
-            call_auth::<_, ()>(&p, "Update", &(settings,))
-                .await
-                .map(|_| ())
-        }
         Cmd::Forget { device, ssid } => {
             for conn_path in connections_for(conn, device, ssid).await {
                 delete(conn, &conn_path).await?;
@@ -600,7 +704,7 @@ pub(super) async fn act(conn: &Connection, cmd: &Cmd) -> Result<(), Failure> {
                 .map(|_| ())
                 .map_err(clean)
         }
-        Cmd::LoadVpn(_) | Cmd::Connect { .. } | Cmd::VpnUp(_) => {
+        Cmd::LoadVpn(_) | Cmd::Connect { .. } | Cmd::VpnUp(_) | Cmd::SaveWifi { .. } => {
             unreachable!("`command` answers {cmd:?} itself")
         }
         Cmd::Airplane(on) => reprisebus::airplane::set(conn, *on)
