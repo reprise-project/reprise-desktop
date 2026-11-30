@@ -32,7 +32,7 @@ pub const BTN_MIDDLE: u32 = 0x112;
 /// What is under the cursor.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Hit {
-    /// A window's tree whose window is gone.
+    /// A window's tree whose window is gone, or a sheet a peek drew: the point goes nowhere.
     Nothing,
     /// The desktop: an icon's index, or None for empty desktop (the
     /// wallpaper or no node at all).

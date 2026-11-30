@@ -49,7 +49,6 @@ impl State {
         let backdrop = scene.tree_create(chrome);
         let frame = std::array::from_fn(|_| scene.buffer_create(chrome));
         let sheet = scene.buffer_create(chrome);
-        scene.set_input(sheet, Input::Passthrough);
         scene.set_enabled(sheet, false);
         let content = scene.tree_create(tree);
         let surface = scene.surface_create(content, wl.clone());
