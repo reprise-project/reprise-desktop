@@ -6,8 +6,9 @@ use reprisefs::autostart::Entry;
 use std::time::Duration;
 
 /// Autostart entries for what Reprise does itself: geoclue's demo agent
-/// would take the agent's place from the compositor (`location`).
-const REPLACED: [&str; 1] = ["geoclue-demo-agent"];
+/// would take the agent's place from the compositor (`location`), and
+/// nm-applet's secret agent would take reprise-netagent's.
+const REPLACED: [&str; 2] = ["geoclue-demo-agent", "nm-applet"];
 
 /// How long after a crash a program whose scope still runs gets to finish exiting before its scope
 /// is listed again.
@@ -247,14 +248,21 @@ mod tests {
     }
 
     #[test]
-    fn runnable_drops_the_geoclue_demo_agent() {
+    fn runnable_drops_the_agents_reprise_replaces() {
         let demo = reprisefs::autostart::parse(
             "geoclue-demo-agent",
             "[Desktop Entry]\nExec=/usr/lib/geoclue-2.0/demos/agent\nNotShowIn=GNOME;\n",
             false,
         )
         .unwrap();
-        assert!(runnable(vec![demo], &["reprise".to_string()], |_| true, |_| false).is_empty());
+        let applet = reprisefs::autostart::parse(
+            "nm-applet",
+            "[Desktop Entry]\nExec=nm-applet\nNotShowIn=KDE;GNOME;\n",
+            false,
+        )
+        .unwrap();
+        let entries = vec![demo, applet];
+        assert!(runnable(entries, &["reprise".to_string()], |_| true, |_| false).is_empty());
     }
 
     #[test]
