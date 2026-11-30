@@ -558,7 +558,8 @@ impl Secrets {
     }
 }
 
-async fn prompt_wait() {
+/// Ends after [`PROMPT_WAIT`]: an [`Until`] for a prompt nothing else ends.
+pub async fn prompt_wait() {
     async_io::Timer::after(PROMPT_WAIT).await;
 }
 

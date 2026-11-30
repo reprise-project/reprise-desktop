@@ -10,6 +10,7 @@ mod act;
 mod addrage;
 mod call;
 mod follow;
+mod keys;
 mod snapshot;
 mod wifi;
 use act::command;

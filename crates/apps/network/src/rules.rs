@@ -1,5 +1,5 @@
-//! NetworkManager's rules on keys and secret flags, and how a Wi-Fi network is named, shared
-//! with reprise-netagent.
+//! NetworkManager's rules on keys and secret flags, the attributes of the keyring items holding
+//! them, and how a Wi-Fi network is named, shared with reprise-netagent.
 
 /// A secret's `*-flags` bit: a secret agent keeps it.
 pub const AGENT_OWNED: u32 = 0x1;
@@ -9,6 +9,14 @@ pub const NOT_SAVED: u32 = 0x2;
 pub const NOT_REQUIRED: u32 = 0x4;
 /// Either bit leaves the secret to a secret agent.
 pub const AGENT_FLAGS: u32 = AGENT_OWNED | NOT_SAVED;
+
+/// The keyring items that hold a profile's agent-owned secrets: their `xdg:schema`, and the
+/// attributes naming the profile's uuid and each secret's setting and key.
+pub const KEYRING_SCHEMA: &str = "org.freedesktop.NetworkManager.Connection";
+pub const KEYRING_XDG_SCHEMA: &str = "xdg:schema";
+pub const KEYRING_UUID: &str = "connection-uuid";
+pub const KEYRING_SETTING: &str = "setting-name";
+pub const KEYRING_KEY: &str = "setting-key";
 
 /// The most keys reprise-netagent's box asks at once; a request wanting more is handed on.
 pub const BOX_KEYS_MAX: usize = 6;

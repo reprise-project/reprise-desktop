@@ -125,9 +125,11 @@ folder-connect = &Connect
 folder-delete = &Delete
 folder-rename = Rena&me
 folder-properties = &Properties
+folder-saved-keys = Saved Network &Keys...
 folder-task-wireguard = Create a WireGuard connection
 folder-task-import = Import a VPN connection
 folder-task-hotspot = Create a hotspot
+folder-task-keys = Manage saved network keys
 folder-task-disable = Disable this network device
 folder-task-enable = Enable this network device
 folder-task-repair = Repair this connection
@@ -395,6 +397,69 @@ wg-check-peer-public-key = Peer { $number }'s public key must be a 44-character 
 wg-check-peer-preshared = Peer { $number }'s preshared key must be a 44-character WireGuard key, or empty.
 wg-check-peer-endpoint = Peer { $number }'s endpoint must be host:port, such as vpn.example.org:51820.
 wg-check-allowed = { $network } is not a network such as 0.0.0.0/0.
+
+## Saved Network Keys
+savedkeys-title = Saved Network Keys
+savedkeys-intro = Your keyring keeps the key of each network below, so it connects without asking. Remove a network's key to have it asked for at the next connect.
+savedkeys-list = Networks
+savedkeys-remove = &Remove
+savedkeys-reading = Reading your keyring...
+savedkeys-removing = Removing the network's keys...
+savedkeys-none = Your keyring keeps no network keys.
+savedkeys-locked = Your keyring is locked, so the keys it keeps can't be shown. Open Saved Network Keys again in a moment to unlock it.
+savedkeys-partly-locked = Some keys are in a keyring that stayed locked, so they aren't listed.
+savedkeys-no-keyring = No keyring is running, so no network keys are kept in one.
+savedkeys-failed = Your keyring could not be read: { $why }
+savedkeys-not-removed = Some of this network's keys are still in your keyring.
+# The name of a row whose connection was deleted while its key stayed in the keyring.
+savedkeys-gone = Removed connection
+# $shared is "yes" for a connection other users share, whose settings Remove leaves alone.
+savedkeys-type = { $shared ->
+    [yes] { $kind ->
+        [wireless] Wireless, shared
+        [wired] Wired, shared
+        [vpn] VPN, shared
+        [wireguard] WireGuard, shared
+        [mobile] Mobile broadband, shared
+        [dsl] DSL, shared
+        [bluetooth] Bluetooth, shared
+       *[other] Other, shared
+    }
+   *[no] { $kind ->
+        [wireless] Wireless
+        [wired] Wired
+        [vpn] VPN
+        [wireguard] WireGuard
+        [mobile] Mobile broadband
+        [dsl] DSL
+        [bluetooth] Bluetooth
+       *[other] Other
+    }
+}
+savedkeys-remove-title = Remove Saved Key
+# $what is "key", "password", "pin", "private-key" (a WireGuard private key, perhaps kept nowhere else) or "mixed" (several kinds).
+savedkeys-remove-ask = { $what ->
+    [password] Remove the saved password of { $name }? It is asked for at every connect from now on.
+    [pin] Remove the saved PIN of { $name }? It is asked for at every connect from now on.
+    [private-key] Remove the saved WireGuard private key of { $name }? Unless you have a copy of it, the connection can't be made until it gets a new key.
+    [mixed] Remove the saved keys and passwords of { $name }? They are asked for at every connect from now on.
+   *[key] Remove the saved key of { $name }? It is asked for at every connect from now on.
+}
+savedkeys-remove-ask-shared = { $what ->
+    [password] Remove your saved copy of the password of { $name }? The connection is shared with other users, so its settings stay, and the next connect asks you for it.
+    [pin] Remove your saved copy of the PIN of { $name }? The connection is shared with other users, so its settings stay, and the next connect asks you for it.
+    [private-key] Remove your saved copy of the WireGuard private key of { $name }? Unless you have another copy of it, the connection can't be made until it gets a new key.
+    [mixed] Remove your saved copies of the keys and passwords of { $name }? The connection is shared with other users, so its settings stay, and the next connect asks you for them.
+   *[key] Remove your saved copy of the key of { $name }? The connection is shared with other users, so its settings stay, and the next connect asks you for it.
+}
+# The question for a row whose connection was deleted while its key stayed in the keyring.
+savedkeys-remove-ask-gone = { $what ->
+    [password] Remove the saved password of a connection that no longer exists?
+    [pin] Remove the saved PIN of a connection that no longer exists?
+    [private-key] Remove the saved WireGuard private key of a connection that no longer exists? Unless you have a copy of it, it is gone for good.
+    [mixed] Remove the saved keys and passwords of a connection that no longer exists?
+   *[key] Remove the saved key of a connection that no longer exists?
+}
 
 ## Devices and secret agents
 device-wired = Local Area Connection

@@ -21,7 +21,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
-use reprise_network::rules::AGENT_OWNED;
+use reprise_network::rules::{self, AGENT_OWNED};
 use reprisebus::secrets::{self, Secrets, Until};
 use reprisekit::tr;
 use zeroize::Zeroizing;
@@ -29,11 +29,11 @@ use zeroize::Zeroizing;
 use crate::dict::{Group, Settings, Value};
 use crate::need::{self, CDMA, GSM, PPPOE, WIRELESS_SECURITY};
 
-pub const SCHEMA: &str = "org.freedesktop.NetworkManager.Connection";
-const XDG_SCHEMA: &str = "xdg:schema";
-const UUID: &str = "connection-uuid";
-const SETTING: &str = "setting-name";
-const KEY: &str = "setting-key";
+pub const SCHEMA: &str = rules::KEYRING_SCHEMA;
+const XDG_SCHEMA: &str = rules::KEYRING_XDG_SCHEMA;
+const UUID: &str = rules::KEYRING_UUID;
+const SETTING: &str = rules::KEYRING_SETTING;
+const KEY: &str = rules::KEYRING_KEY;
 /// The SIM a kept SIM PIN is for: the profile's `gsm.sim-id`.
 const SIM: &str = "sim-id";
 
@@ -449,6 +449,19 @@ pub async fn available(conn: &zbus::Connection) -> bool {
         }
         None => false,
     }
+}
+
+/// Unlocks the keyring through its prompt when the network items in it are all locked; whether
+/// none stays locked. The prompt ends with `stop`, or unanswered after [`secrets::PROMPT_WAIT`].
+pub async fn unlock(conn: &zbus::Connection, stop: impl Future<Output = ()> + Send) -> bool {
+    let Some(s) = open(conn).await else {
+        return false;
+    };
+    let until: Until<'_> = std::pin::pin!(futures_lite::future::or(stop, secrets::prompt_wait()));
+    let query = HashMap::from([(XDG_SCHEMA, SCHEMA)]);
+    let found = s.search(&query, Some(until)).await;
+    s.close().await;
+    found.is_ok_and(|items| items.iter().all(|i| !i.locked))
 }
 
 /// The session's compositor view, asked to give each keyring prompt the keyboard.

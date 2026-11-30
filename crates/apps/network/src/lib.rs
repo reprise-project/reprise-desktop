@@ -22,6 +22,7 @@ mod keydlg;
 mod nm;
 mod ovpn;
 pub mod rules;
+mod savedkeys;
 mod speed;
 mod stations;
 mod status;
@@ -67,6 +68,7 @@ const STATUS: WinId = WinId::named("status");
 const VPN: WinId = WinId::named("vpn");
 const IMPORT: WinId = WinId::named("import");
 const HOTSPOT: WinId = WinId::named("hotspot");
+const KEYS: WinId = WinId::named("savedkeys");
 
 /// Where the sign-in balloon sends the browser when NetworkManager has no
 /// check address of its own.
@@ -155,6 +157,8 @@ enum Notice {
     Delete(String),
     /// Forget, over the chooser: Yes deletes every profile radio `device` joins `ssid` with.
     Forget { device: String, ssid: nm::Ssid },
+    /// Remove, over Saved Network Keys: Yes removes the keys kept for profile uuid.
+    RemoveKeys(String),
 }
 
 #[derive(Default)]
@@ -190,6 +194,7 @@ struct NetApp {
     /// The file dialog is a Browse... for this field, not Import.
     browse_for: Option<Browse>,
     hotspot: Option<hotspot::HotspotDialog>,
+    keys: Option<savedkeys::SavedKeys>,
     notices: Asks<Notice>,
     /// The message box's font, loaded in `start`: `children` sizes its window without a `Ctx`.
     dialog_text: Option<Rc<TextRenderer>>,
@@ -403,6 +408,7 @@ impl NetApp {
         notices.withdraw(|n| match n {
             Notice::Tell(over) => self.window_of(over).is_none(),
             Notice::Forget { .. } => self.chooser.is_none(),
+            Notice::RemoveKeys(_) => self.keys.is_none(),
             Notice::Delete(_) => false,
         });
         self.notices = notices;
@@ -527,6 +533,17 @@ impl NetApp {
             joined.as_deref(),
         ));
         was_open.then_some(HOTSPOT)
+    }
+
+    /// Saved Network Keys, reading the keyring afresh; one already open comes back as the window
+    /// to raise.
+    fn open_keys(&mut self) -> Option<WinId> {
+        if self.keys.is_some() {
+            return Some(KEYS);
+        }
+        self.keys = Some(savedkeys::SavedKeys::new());
+        self.send(nm::Cmd::LoadKeys);
+        None
     }
 
     fn open_import(&mut self, u: TextUnits) {
@@ -707,6 +724,11 @@ impl NetApp {
                     why,
                     note,
                 } => self.wifi_saved(&conn_path, why, note),
+                nm::NmMsg::Keys { list, why } => {
+                    if let Some(d) = &mut self.keys {
+                        d.show(list, why);
+                    }
+                }
                 nm::NmMsg::RenameRefused { device, why } => {
                     let title = (self.snapshot.devices.iter())
                         .find(|d| d.path == device)
@@ -967,6 +989,10 @@ impl NetApp {
                 self.send(nm::Cmd::StopHotspot(p));
                 Reply::redraw()
             }
+            folder::Outcome::SavedKeys => Reply {
+                raise: self.open_keys(),
+                ..Reply::redraw_all()
+            },
             folder::Outcome::Spawn(argv) => Reply {
                 spawn: vec![argv],
                 ..Reply::none()
@@ -1187,6 +1213,44 @@ impl NetApp {
         }
     }
 
+    fn keys_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
+        let Some(d) = self.keys.as_mut() else {
+            return Reply::none();
+        };
+        let out = match ev {
+            Event::CloseRequest => savedkeys::Outcome::Close,
+            ev => match form_input(&mut d.form, &ev, ctx) {
+                Some(ev) => d.event(ev),
+                None => return Reply::none(),
+            },
+        };
+        match out {
+            savedkeys::Outcome::None => Reply::none(),
+            savedkeys::Outcome::Redraw => Reply::redraw(),
+            savedkeys::Outcome::Remove(k) => {
+                let b = MsgBox::new(
+                    tr!("savedkeys-remove-title"),
+                    msgbox::Fields {
+                        text: savedkeys::ask(&k),
+                        icon: self.warn_icon.clone(),
+                        buttons: vec![kit_tr!("yes"), kit_tr!("no")],
+                        default: 1,
+                        min_text_h: None,
+                        min_w: 0,
+                        max_w: repriseapp::dialog_max_w(),
+                    },
+                )
+                .consent();
+                self.notices.ask_over(KEYS, b, Notice::RemoveKeys(k.uuid));
+                Reply::redraw_all()
+            }
+            savedkeys::Outcome::Close => {
+                self.keys = None;
+                Reply::redraw_all()
+            }
+        }
+    }
+
     fn import_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
         let Some(d) = &mut self.import else {
             return Reply::none();
@@ -1237,6 +1301,13 @@ impl NetApp {
             }
             Answer::Closed(Notice::Forget { device, ssid }, Some(0)) => {
                 self.send(nm::Cmd::Forget { device, ssid });
+                Reply::redraw_all()
+            }
+            Answer::Closed(Notice::RemoveKeys(uuid), Some(0)) => {
+                if let Some(d) = &mut self.keys {
+                    d.removing();
+                    self.send(nm::Cmd::RemoveKeys(uuid));
+                }
                 Reply::redraw_all()
             }
             Answer::Closed(..) => Reply::redraw_all(),
@@ -1622,6 +1693,15 @@ impl App for NetApp {
                 modal: false,
             });
         }
+        if let Some(d) = &self.keys {
+            out.push(Child {
+                id: KEYS,
+                title: savedkeys::SavedKeys::window_title(),
+                size: u.size(d.client),
+                fixed: true,
+                modal: false,
+            });
+        }
         if let Some(text) = &self.dialog_text {
             out.extend(self.notices.child(text, &self.forms));
         }
@@ -1690,6 +1770,7 @@ impl App for NetApp {
                 let clip = form_clipboard(field, &ev);
                 self.hotspot_event(ev, ctx).with_clipboard(clip)
             }
+            KEYS => self.keys_event(ev, ctx),
             IMPORT => self.import_event(ev, ctx),
             w if self.notices.owns(w) => self.notice_event(w, ev),
             _ => self.folder_event(ev, ctx),
@@ -1792,6 +1873,22 @@ impl App for NetApp {
             HOTSPOT => {
                 c.fill_rect(c.bounds(), cs.button_face);
                 if let Some(d) = &self.hotspot {
+                    form::draw(
+                        c,
+                        &ctx.text,
+                        &Paint {
+                            s: 1,
+                            ..forms.paint()
+                        },
+                        &d.form,
+                        true,
+                        form_px,
+                    );
+                }
+            }
+            KEYS => {
+                c.fill_rect(c.bounds(), cs.button_face);
+                if let Some(d) = &self.keys {
                     form::draw(
                         c,
                         &ctx.text,
@@ -1916,6 +2013,11 @@ impl repriseapp::Extended for NetApp {
             }
             HOTSPOT => {
                 if let Some(d) = &self.hotspot {
+                    oneshot::access_form(&d.form, tree, &ctx.text, form_px);
+                }
+            }
+            KEYS => {
+                if let Some(d) = &self.keys {
                     oneshot::access_form(&d.form, tree, &ctx.text, form_px);
                 }
             }
@@ -2525,6 +2627,141 @@ mod tests {
             }
         }
         let pins = reprisekit::crate_dir!().join("tests/pins/wifiprops.txt");
+        reprisekit::pins::check_file(&pins, &got);
+    }
+
+    fn kept_keys() -> Vec<nm::KeptKey> {
+        let key = |uuid: &str, name: Option<&str>, kind| nm::KeptKey {
+            uuid: uuid.into(),
+            name: name.map(Into::into),
+            kind,
+            shared: false,
+            what: nm::KeptWhat::Key,
+        };
+        vec![
+            key("u-home", Some("Home"), nm::NetType::Wireless),
+            key("u-office", Some("Office"), nm::NetType::Vpn),
+            key("u-gone", None, nm::NetType::Wireless),
+        ]
+    }
+
+    #[test]
+    fn saved_network_keys_reads_the_keyring_and_remove_sends_the_picked_network() {
+        let mut ctx = test_ctx(folder::CLIENT);
+        let (nm, sent) = nm::NmHandle::channel();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut app = NetApp {
+            nm: Some(nm),
+            nm_rx: Some(rx),
+            ..NetApp::default()
+        };
+        let r = app.folder_outcome(folder::Outcome::SavedKeys, &ctx);
+        assert_eq!(r.raise, None, "a new window maps itself");
+        assert_eq!(sent.try_recv(), Ok(nm::Cmd::LoadKeys));
+        let child = app.children().into_iter().find(|c| c.id == KEYS);
+        assert_eq!(
+            child.map(|c| c.title).as_deref(),
+            Some("Saved Network Keys")
+        );
+        let r = app.folder_outcome(folder::Outcome::SavedKeys, &ctx);
+        assert_eq!(r.raise, Some(KEYS), "an open one comes forward");
+        assert!(sent.try_recv().is_err(), "without reading again");
+
+        tx.send(nm::NmMsg::Keys {
+            list: Ok(nm::KeptList {
+                keys: kept_keys(),
+                partly_locked: false,
+            }),
+            why: None,
+        })
+        .unwrap();
+        app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
+        let d = app.keys.as_mut().unwrap();
+        let Some(form::Control::ListBox { list, .. }) =
+            d.form.item_mut("keys").map(|i| &mut i.control)
+        else {
+            panic!("the list");
+        };
+        assert_eq!(list.items, ["Home", "Office", "Removed connection"]);
+        list.selected = Some(1);
+        d.form.focus_id("keys");
+        let ev = d.form.key(form::Key::Down);
+        d.event(ev);
+        d.form.focus_id("remove");
+        app.event(KEYS, enter(), &mut ctx);
+        assert!(sent.try_recv().is_err(), "Remove asks first");
+        let (text, win) = shown(&app).unwrap();
+        assert_eq!(
+            text,
+            "Remove the saved key of a connection that no longer exists?"
+        );
+        assert_eq!(app.parent(win), Some(KEYS));
+        let b = app.notices.up_mut().unwrap();
+        b.consent_focused(std::time::Instant::now() - form::CONSENT_ARM);
+        let key = |alt| {
+            Event::Key(KeyInput {
+                sym: 'y' as u32,
+                utf8: Some("y".into()),
+                mods: repriseapp::Mods {
+                    alt,
+                    ..Default::default()
+                },
+                edit: Some(reprisekit::textedit::EditKey::Insert("y".into())),
+            })
+        };
+        app.event(win, key(false), &mut ctx);
+        assert!(sent.try_recv().is_err(), "a consent box's letter needs Alt");
+        app.event(win, key(true), &mut ctx);
+        assert_eq!(sent.try_recv(), Ok(nm::Cmd::RemoveKeys("u-gone".into())));
+        app.event(KEYS, Event::CloseRequest, &mut ctx);
+        assert!(app.keys.is_none());
+    }
+
+    #[test]
+    fn saved_network_keys_pins() {
+        use reprisekit::interface::Interface;
+        let mut app = NetApp {
+            keys: Some(savedkeys::SavedKeys::new()),
+            ..NetApp::default()
+        };
+        let mut got = Vec::new();
+        for (state, list) in [
+            (
+                "listed",
+                Ok(nm::KeptList {
+                    keys: kept_keys(),
+                    partly_locked: false,
+                }),
+            ),
+            ("locked", Err(nm::KeysWhy::Locked)),
+        ] {
+            let d = app.keys.as_mut().unwrap();
+            d.show(list, None);
+            if let Some(form::Control::ListBox { list, .. }) =
+                d.form.item_mut("keys").map(|i| &mut i.control)
+            {
+                list.selected = (!list.items.is_empty()).then_some(0);
+            }
+            d.event(form::Event::Changed("keys"));
+            let size = d.client;
+            for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+                let theme = reprisekit::interfaces::theme_for(i);
+                let mut ctx = test_ctx(size);
+                ctx.text = reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig {
+                    family: vec!["Tahoma".into()],
+                    ..theme.fonts.clone()
+                })
+                .into();
+                ctx.theme = theme;
+                for s in [1, 2] {
+                    let mut c = Canvas::with_scale(size.0 as u32, size.1 as u32, s);
+                    ctx.at_scale(s, |ctx| app.draw(KEYS, &mut c, ctx));
+                    let name = format!("{state} {} @{s}", i.as_str());
+                    got.push((name, reprisekit::pins::fnv(&c)));
+                }
+            }
+        }
+        let pins = reprisekit::crate_dir!().join("tests/pins/savedkeys.txt");
         reprisekit::pins::check_file(&pins, &got);
     }
 
