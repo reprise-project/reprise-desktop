@@ -6,7 +6,7 @@ use std::cmp::Ordering;
 
 use reprisekit::tr;
 
-use crate::sample::ProcRow;
+use crate::sample::{Io, ProcRow};
 use crate::{grouped, kb_text};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -18,6 +18,10 @@ pub enum Column {
     Memory,
     Threads,
     Disk,
+    DiskRead,
+    DiskWrite,
+    DiskReadTotal,
+    DiskWriteTotal,
     Gpu,
     GpuMemory,
     CommandLine,
@@ -27,6 +31,18 @@ impl Column {
     /// Its value needs the per-process GPU reading.
     pub fn reads_drm(self) -> bool {
         matches!(self, Column::Gpu | Column::GpuMemory)
+    }
+
+    /// Its value comes from `/proc/<pid>/io`.
+    pub fn reads_disk(self) -> bool {
+        matches!(
+            self,
+            Column::Disk
+                | Column::DiskRead
+                | Column::DiskWrite
+                | Column::DiskReadTotal
+                | Column::DiskWriteTotal
+        )
     }
 }
 
@@ -47,7 +63,7 @@ pub struct Spec {
 
 /// Every column in the order they show by default and Select Columns lists the hidden ones in.
 /// Image Name always shows, first.
-pub const SPECS: [Spec; 10] = [
+pub const SPECS: [Spec; 14] = [
     Spec {
         col: Column::Name,
         key: "name",
@@ -114,6 +130,46 @@ pub const SPECS: [Spec; 10] = [
         title: || tr!("col-disk"),
         label: || tr!("pick-disk"),
         width: 72,
+        right: true,
+        shown: false,
+        ascending: false,
+    },
+    Spec {
+        col: Column::DiskRead,
+        key: "disk_read",
+        title: || tr!("col-disk-read"),
+        label: || tr!("pick-disk-read"),
+        width: 80,
+        right: true,
+        shown: false,
+        ascending: false,
+    },
+    Spec {
+        col: Column::DiskWrite,
+        key: "disk_write",
+        title: || tr!("col-disk-write"),
+        label: || tr!("pick-disk-write"),
+        width: 80,
+        right: true,
+        shown: false,
+        ascending: false,
+    },
+    Spec {
+        col: Column::DiskReadTotal,
+        key: "disk_read_total",
+        title: || tr!("col-disk-read-total"),
+        label: || tr!("pick-disk-read-total"),
+        width: 96,
+        right: true,
+        shown: false,
+        ascending: false,
+    },
+    Spec {
+        col: Column::DiskWriteTotal,
+        key: "disk_write_total",
+        title: || tr!("col-disk-write-total"),
+        label: || tr!("pick-disk-write-total"),
+        width: 96,
         right: true,
         shown: false,
         ascending: false,
@@ -191,7 +247,28 @@ pub fn rate_text(bytes: u64) -> String {
     format!("{} KB/s", grouped(bytes / 1024))
 }
 
+/// `col`'s figure out of a process's reads and writes, for the four split disk columns.
+fn io_figure(col: Column, io: Io) -> u64 {
+    match col {
+        Column::DiskRead => io.read_rate,
+        Column::DiskWrite => io.write_rate,
+        Column::DiskReadTotal => io.read,
+        Column::DiskWriteTotal => io.write,
+        Column::Name
+        | Column::Pid
+        | Column::User
+        | Column::Cpu
+        | Column::Memory
+        | Column::Threads
+        | Column::Disk
+        | Column::Gpu
+        | Column::GpuMemory
+        | Column::CommandLine => unreachable!("{col:?} is not a split disk column"),
+    }
+}
+
 pub fn text(col: Column, p: &ProcRow) -> String {
+    let io = |text: fn(u64) -> String| p.io.map(|io| text(io_figure(col, io)));
     match col {
         Column::Name => p.name.clone(),
         Column::Pid => p.pid.to_string(),
@@ -200,6 +277,10 @@ pub fn text(col: Column, p: &ProcRow) -> String {
         Column::Memory => kb_text(p.mem_kb),
         Column::Threads => p.threads.to_string(),
         Column::Disk => p.disk.map(rate_text).unwrap_or_default(),
+        Column::DiskRead | Column::DiskWrite => io(rate_text).unwrap_or_default(),
+        Column::DiskReadTotal | Column::DiskWriteTotal => {
+            io(|b| kb_text(b / 1024)).unwrap_or_default()
+        }
         Column::Gpu => (p.gpu)
             .map(|g| format!("{:02}", (g * 100.0).round() as u64))
             .unwrap_or_default(),
@@ -217,6 +298,10 @@ fn order(col: Column, a: &ProcRow, b: &ProcRow) -> Ordering {
         Column::Memory => a.mem_kb.cmp(&b.mem_kb),
         Column::Threads => a.threads.cmp(&b.threads),
         Column::Disk => a.disk.cmp(&b.disk),
+        Column::DiskRead | Column::DiskWrite | Column::DiskReadTotal | Column::DiskWriteTotal => {
+            let figure = |p: &ProcRow| p.io.map(|io| io_figure(col, io));
+            figure(a).cmp(&figure(b))
+        }
         Column::Gpu => (a.gpu.unwrap_or(-1.0)).total_cmp(&b.gpu.unwrap_or(-1.0)),
         Column::GpuMemory => a.gpu_mem.cmp(&b.gpu_mem),
         Column::CommandLine => command_line(a).cmp(&command_line(b)),
@@ -302,6 +387,36 @@ mod tests {
         sort(&mut rows, Column::GpuMemory, false);
         let pids: Vec<i32> = rows.iter().map(|p| p.pid).collect();
         assert_eq!(pids, [1, 3, 2]);
+    }
+
+    #[test]
+    fn the_split_disk_columns_show_rates_and_totals_blank_and_last_where_unreadable() {
+        let mut rows = vec![
+            row(1, "a", 0.0, 0),
+            row(2, "b", 0.0, 0),
+            row(3, "c", 0.0, 0),
+        ];
+        rows[0].io = Some(Io {
+            read_rate: 4096,
+            write_rate: 2 << 20,
+            read: 3 << 20,
+            write: 10 << 20,
+        });
+        rows[2].io = Some(Io::default());
+        let texts: Vec<String> = [
+            Column::DiskRead,
+            Column::DiskWrite,
+            Column::DiskReadTotal,
+            Column::DiskWriteTotal,
+        ]
+        .map(|c| text(c, &rows[0]))
+        .into();
+        assert_eq!(texts, ["4 KB/s", "2,048 KB/s", "3,072 K", "10,240 K"]);
+        assert_eq!(text(Column::DiskWriteTotal, &rows[1]), "");
+        sort(&mut rows, Column::DiskReadTotal, false);
+        let pids: Vec<i32> = rows.iter().map(|p| p.pid).collect();
+        assert_eq!(pids, [1, 3, 2]);
+        assert!(Column::DiskWriteTotal.reads_disk() && !Column::Gpu.reads_disk());
     }
 
     #[test]
