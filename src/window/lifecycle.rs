@@ -491,20 +491,24 @@ impl State {
         let mut activated = self.win(w).is_some_and(|x| x.activate_on_map);
         let locked = self.desktop_locked();
         let bar_keys = self.bar_shared.keys.is_some();
-        let on_map =
+        let closing = self.keyring_on_map(w);
+        let on_map = (!closing).then(|| {
             crate::mapfocus::on_map(locked, here, bar_keys, &mut activated, |a| match flicker {
                 Some(l) => l.focused || a,
                 None => self.takes_focus_on_map(w, a),
-            });
+            })
+        });
         if let Some(win) = self.win_mut(w) {
             win.activate_on_map = activated;
         }
         match on_map {
-            OnMap::Locked => {
+            // Closing: behind, without a flash for a window about to go.
+            None => self.place_behind_focus(w),
+            Some(OnMap::Locked) => {
                 self.place_behind_focus(w);
                 self.raise_children(w);
             }
-            OnMap::Elsewhere => {
+            Some(OnMap::Elsewhere) => {
                 // Its desktop's pager button asks for attention instead, unless a rule sent it
                 // there.
                 let ruled = want.as_ref().is_some_and(|x| x.desktop.is_some());
@@ -513,14 +517,14 @@ impl State {
                 }
                 self.place_behind_focus(w);
             }
-            OnMap::Focus => self.focus_window(w),
-            OnMap::Behind => {
+            Some(OnMap::Focus) => self.focus_window(w),
+            Some(OnMap::Behind) => {
                 if flicker.is_none() && !self.win(w).is_some_and(Window::is_note) {
                     self.ask_attention(w);
                 }
                 self.place_behind_focus(w);
             }
-            OnMap::Attention => self.map_under_bar_keys(w),
+            Some(OnMap::Attention) => self.map_under_bar_keys(w),
         }
         // Pre-map state: the client's request (xdg pending / X11 `_NET_WM_STATE`) or the first
         // configure's plan; a rule's state wins. An xdg request is taken out of pending.
@@ -694,7 +698,8 @@ impl State {
         self.remember_window(w, true);
         self.remember_file_dialog(w, false);
         let over = self.win(w).and_then(|x| x.over_dialog);
-        if was_focused || was_back {
+        let parks = was_focused && self.keyring_grant.closed == Some(w);
+        if (was_focused || was_back) && !parks {
             self.owner_next(w);
         }
         self.forget_window(w);
@@ -709,7 +714,9 @@ impl State {
         self.scene.set_enabled(tree, false);
         crate::idle::inhibition_changed(self);
         self.refresh_owned();
-        if was_focused {
+        if parks {
+            self.park_keyboard(w);
+        } else if was_focused {
             self.focus_after(over);
         } else if was_back {
             self.bar_back_left(over);
@@ -724,6 +731,14 @@ impl State {
             self.focus_order.retain(|&p| p != o);
             self.focus_order.push(o);
         }
+    }
+
+    /// After `w`, a keyring prompt closed on its withdrawal, left with the keyboard: no window gets
+    /// it, so the rest of a half-typed password goes nowhere until a click or a new window.
+    fn park_keyboard(&mut self, w: WindowId) {
+        log::info!("the keyboard goes nowhere after the keyring's closed prompt {w:?}");
+        self.enter_keyboard(None);
+        self.restack();
     }
 
     /// The focus after a window that stood `over` a dialog (`Window::over_dialog`) left it: that
@@ -751,7 +766,8 @@ impl State {
         }
         self.finish_window_anim(w);
         let over = (self.win(w).filter(|_| focused || back)).and_then(|x| x.over_dialog);
-        if focused || back {
+        let parks = focused && self.keyring_grant.closed == Some(w);
+        if (focused || back) && !parks {
             self.owner_next(w);
         }
         self.forget_window(w);
@@ -761,7 +777,9 @@ impl State {
         }
         self.refresh_owned();
         self.close_ended_programs();
-        if focused {
+        if parks {
+            self.park_keyboard(w);
+        } else if focused {
             self.focus_after(over);
         } else if back {
             self.bar_back_left(over);

@@ -182,7 +182,7 @@ pub enum TrayEvent {
         session: Option<i32>,
         reply: async_channel::Sender<String>,
     },
-    /// reprise-netagent's `call` on `reprise.View`, answered on `reply` once done
+    /// reprise-netagent's `call` on `reprise.View`, answered on `reply`
     /// ([`crate::State::keyring_call`]).
     KeyringGrant {
         call: KeyringCall,
@@ -935,7 +935,7 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
             false
         }
         TrayEvent::KeyringGrant { call, reply } => {
-            let _ = reply.try_send(state.keyring_call(call));
+            state.keyring_call(call, reply);
             false
         }
         TrayEvent::WindowIcon {
