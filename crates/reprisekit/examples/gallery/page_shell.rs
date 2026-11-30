@@ -647,6 +647,7 @@ pub fn page_desk(
             Entry::Row(2),
         ];
         list.select_row(Some(1));
+        list.focus_ring = true;
         let r = Rect::new(10, 4940, 360, 3 * TILE_H + 2 * 31 + 4);
         let lay = tilelist::layout(&list, r, &theme.look.controls_at_100());
         let p = Paint {

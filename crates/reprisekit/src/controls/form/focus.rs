@@ -20,6 +20,11 @@ impl Form {
         self.focus
     }
 
+    /// Whether the focused control can still hold the keyboard: false once it greyed.
+    pub fn focus_live(&self) -> bool {
+        (self.focus.and_then(|i| self.items.get(i))).is_some_and(|i| i.focusable())
+    }
+
     /// Move the focus to item `to`, or off the form with `None`, as the keyboard does: a spinner
     /// being left shows its clamped value, one arriving selects its number. `click` goes through here.
     pub fn set_focus(&mut self, to: Option<usize>) {

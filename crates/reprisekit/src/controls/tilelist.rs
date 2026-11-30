@@ -14,7 +14,7 @@ use crate::controls::listview::{GROUP_H, GroupRule, draw_group_header, list_rule
 use crate::controls::metrics::ControlMetrics;
 use crate::look::Paint;
 use crate::look::widgets::item::{self, Mark};
-use crate::look::widgets::{draw_field_frame, draw_scrollbar};
+use crate::look::widgets::{draw_field_frame, draw_focus_ring, draw_scrollbar};
 use crate::pointer::{Click, DoubleClick, Lit, Pointer};
 use crate::raster::{Canvas, Rect};
 use crate::selection::{TypeAhead, types_ahead};
@@ -54,6 +54,9 @@ pub struct TileList {
     pub labels: Vec<String>,
     /// The letters typed on the list in a row, for type-ahead.
     pub typed: TypeAhead,
+    /// Whether the selected row wears the dotted focus rectangle; the host sets it while the
+    /// list holds the keyboard.
+    pub focus_ring: bool,
     thumb_drag: Option<i32>,
     bars: Pointer<ScrollHit>,
     clicks: DoubleClick<usize>,
@@ -104,6 +107,7 @@ impl TileList {
             row_h,
             labels: Vec::new(),
             typed: TypeAhead::default(),
+            focus_ring: false,
             thumb_drag: None,
             bars: Pointer::new(),
             clicks: DoubleClick::default(),
@@ -453,7 +457,23 @@ pub fn draw(
                 px,
                 1,
             ),
-            Entry::Row(i) => row(c, slot.rect, *i, list.selected == Some(slot.entry)),
+            Entry::Row(i) => {
+                let selected = list.selected == Some(slot.entry);
+                row(c, slot.rect, *i, selected);
+                if selected && list.focus_ring {
+                    let ink = match item::boxed(p) {
+                        true => cs.window_text,
+                        false => cs.hilight_text,
+                    };
+                    let ring = Rect::new(
+                        slot.rect.x + 2,
+                        slot.rect.y + 1,
+                        slot.rect.width - 4,
+                        slot.rect.height - 2,
+                    );
+                    draw_focus_ring(c, p, ring, ink);
+                }
+            }
         }
     }
     if let Some(sb) = lay.scrollbar {
@@ -1281,6 +1301,81 @@ mod tests {
             }
         }
         crate::pins::check("controls/tilelist_glass", &got);
+    }
+
+    /// The selected row wears the dotted ring only while the host says the list holds the
+    /// keyboard: in the highlight's text ink in Classic, in the window's ink in the item box.
+    #[test]
+    fn the_focus_ring_rings_the_selected_row_only_while_set() {
+        use crate::interface::Interface;
+        use crate::interfaces::theme_for;
+        let mut got = Vec::new();
+        for (name, theme, boxed) in [
+            ("classic", Theme::default(), false),
+            ("blue", theme_for(Interface::Blue), false),
+            ("glass", theme_for(Interface::Glass), true),
+        ] {
+            for s in [1, 2] {
+                let theme = theme.scaled(s);
+                let text = TextRenderer::load(&theme.fonts);
+                let p = Paint {
+                    s: 1,
+                    ..theme.paint()
+                };
+                let cs = &theme.colors;
+                let ink = if boxed {
+                    cs.window_text
+                } else {
+                    cs.hilight_text
+                };
+                let mut list = TileList {
+                    selected: Some(1),
+                    ..grouped()
+                };
+                let lay = layout(&list, BOX, &theme.controls());
+                let row = lay.slots[1].rect;
+                let mut shots = Vec::new();
+                for ring in [false, true] {
+                    list.focus_ring = ring;
+                    let mut c = Canvas::with_scale(BOX.width as u32, BOX.height as u32, s);
+                    draw(
+                        &mut c,
+                        &text,
+                        &p,
+                        &list,
+                        &lay,
+                        theme.fonts.size_px,
+                        |c, r, _, sel| {
+                            draw_ground(c, &p, r, sel, false);
+                        },
+                    );
+                    let dot = |x: i32, y: i32| c.get(x, y) == ink.argb();
+                    let (x0, y0) = (row.x + 2, row.y + 1);
+                    assert_eq!(
+                        dot(x0, y0),
+                        ring,
+                        "{name} {s} ring {ring}: the top-left dot"
+                    );
+                    assert!(
+                        !dot(x0 + 1, y0),
+                        "{name} {s} ring {ring}: a gap between dots"
+                    );
+                    got.push((format!("{name} {s} ring {ring}"), crate::pins::hash(&c)));
+                    shots.push(c.pixels);
+                }
+                assert_ne!(shots[0], shots[1], "{name} {s}: the ring shows");
+                let dw = (BOX.width * s) as usize;
+                let inside = row.scaled(s);
+                for (i, (a, b)) in shots[0].iter().zip(&shots[1]).enumerate() {
+                    let (x, y) = ((i % dw) as i32, (i / dw) as i32);
+                    assert!(
+                        a == b || inside.contains(x, y),
+                        "{name} {s}: ({x}, {y}) outside the selected row changed"
+                    );
+                }
+            }
+        }
+        crate::pins::check("controls/tilelist_focus", &got);
     }
 
     #[test]
