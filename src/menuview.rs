@@ -7,6 +7,7 @@
 //! Menus carry no glass, so the glass below never blurs a menu.
 
 mod activate;
+pub use activate::ShownDesktop;
 mod context;
 mod input;
 mod jump;
@@ -24,7 +25,7 @@ use std::{path::PathBuf, rc::Rc, time::Instant};
 use reprisefs::apps::AppEntry;
 use reprisekit::anim::UnrollFrom;
 use reprisekit::taskbar::{Edge, StartMenuDock};
-use reprisescene::{BufferId, NodeId, TreeId};
+use reprisescene::{BufferId, TreeId};
 use smithay::output::Output;
 
 use crate::{
@@ -703,13 +704,6 @@ fn land_icon(
         waits.retain(|(row, k, p)| !(took.contains(row) && k == crate::icon::STAND_IN && *p == px));
     }
     !took.is_empty()
-}
-
-/// `items` bottom first by their trees' place in `stack` (the windows layer's children), trees in
-/// another layer first: restoring each in turn raises it, leaving them stacked as they were.
-fn restore_order<T>(stack: &[NodeId], mut items: Vec<(TreeId, T)>) -> Vec<(TreeId, T)> {
-    items.sort_by_key(|(tree, _)| stack.iter().position(|&n| n == NodeId::from(*tree)));
-    items
 }
 
 /// Whether picking `pick` closes the Glass Start menu as well. A menu open

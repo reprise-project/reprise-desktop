@@ -181,20 +181,137 @@ fn an_icon_file_lands_on_its_waiting_rows_only() {
     assert_eq!(waits, [(2, other.to_string(), 16)]);
 }
 
+/// Two side-by-side outputs, the pointer on the first.
+fn two_outputs() -> (crate::harness::Harness, crate::harness::TestClient) {
+    let mut h = crate::harness::Harness::new();
+    h.add_output("TEST-1", 1024, 768, Some((0, 0)));
+    h.add_output("TEST-2", 1024, 768, Some((1024, 0)));
+    h.dispatch();
+    let c = h.connect();
+    h.pointer_to(300.0, 300.0);
+    (h, c)
+}
+
+/// The window holding the seat's keyboard.
+fn keyboard(h: &crate::harness::Harness) -> Option<WindowId> {
+    let held = h.state.seat.get_keyboard().and_then(|k| k.current_focus());
+    (h.state.windows.iter())
+        .find(|w| held.as_ref() == Some(w.wl_surface()))
+        .map(|w| w.id)
+}
+
+/// The windows bottom to top: the normal layer, then the on-top one.
+fn stacking(h: &crate::harness::Harness) -> Vec<WindowId> {
+    let layers = [h.state.layers.windows, h.state.layers.on_top];
+    let trees = layers.map(|l| h.state.scene.children(l)).concat();
+    let window = |t| h.state.windows.iter().find(|w| w.tree.node() == t);
+    trees
+        .iter()
+        .filter_map(|&t| window(t).map(|w| w.id))
+        .collect()
+}
+
+fn minimized(h: &crate::harness::Harness, w: WindowId) -> bool {
+    h.state.win(w).is_some_and(|x| x.minimized)
+}
+
 #[test]
-fn show_desktop_restores_bottom_first_as_they_were_stacked() {
-    let mut scene = crate::compositor::DeskScene::new();
-    let layer = scene.tree_create(scene.root());
-    let other = scene.tree_create(scene.root());
-    let [a, dialog, b] = [0; 3].map(|_| scene.tree_create(layer));
-    let on_top = scene.tree_create(other);
-    scene.raise_to_top(a);
-    let items = vec![(a, 'a'), (b, 'b'), (on_top, 't'), (dialog, 'd')];
-    let order: Vec<char> = super::restore_order(scene.children(layer), items)
-        .into_iter()
-        .map(|(_, c)| c)
-        .collect();
-    assert_eq!(order, ['t', 'd', 'b', 'a']);
+fn show_desktop_and_back_gives_the_keyboard_back_to_the_window_that_had_it() {
+    let (mut h, mut c) = two_outputs();
+    let [notepad, explorer, settings, terminal, clock] =
+        ["notepad", "explorer", "settings", "terminal", "clock"]
+            .map(|id| h.map_toplevel(&mut c, id, 300, 200));
+    h.state.move_to(notepad.id, 100, 100);
+    h.state.move_to(explorer.id, 200, 150);
+    h.state.move_to(settings.id, 1124, 100);
+    h.state.move_to(terminal.id, 1224, 150);
+    h.state.move_to(clock.id, 1324, 400);
+    h.state.set_on_top(clock.id, true);
+    let save = h.map_modal(&mut c, "notepad", notepad, (200, 100));
+    h.state.focus_window(notepad.id);
+    assert_eq!(h.state.focused, Some(save.id), "the box has the keyboard");
+    let before = stacking(&h);
+    let all = [notepad, explorer, settings, terminal, clock].map(|t| t.id);
+    h.state.toggle_show_desktop();
+    assert!(
+        all.iter().all(|&w| minimized(&h, w)),
+        "the first press minimizes every window"
+    );
+    h.state.toggle_show_desktop();
+    assert!(
+        all.iter().all(|&w| !minimized(&h, w)),
+        "the second press restores every window"
+    );
+    assert_eq!(
+        h.state.focused,
+        Some(save.id),
+        "Notepad's box has the focus again"
+    );
+    assert_eq!(keyboard(&h), Some(save.id), "and the seat's keyboard");
+    assert_eq!(stacking(&h), before, "stacked as before");
+    let clock_tree = h.state.win(clock.id).expect("window").tree.node();
+    assert!(
+        h.state
+            .scene
+            .children(h.state.layers.on_top)
+            .contains(&clock_tree),
+        "the clock is still on top"
+    );
+}
+
+#[test]
+fn show_desktop_and_back_leaves_a_window_minimized_before_it_minimized() {
+    let (mut h, mut c) = two_outputs();
+    let [notepad, explorer] =
+        ["notepad", "explorer"].map(|id| h.map_toplevel(&mut c, id, 300, 200).id);
+    h.state.set_minimized(explorer, true);
+    h.state.focus_window(notepad);
+    h.state.toggle_show_desktop();
+    assert!(minimized(&h, notepad), "the first press minimizes Notepad");
+    h.state.toggle_show_desktop();
+    assert!(!minimized(&h, notepad), "the second press restores it");
+    assert!(minimized(&h, explorer), "Explorer stays minimized");
+    assert_eq!(h.state.focused, Some(notepad));
+}
+
+#[test]
+fn a_window_restored_on_its_own_between_the_presses_makes_the_second_restore_every_window() {
+    let (mut h, mut c) = two_outputs();
+    let [notepad, explorer] =
+        ["notepad", "explorer"].map(|id| h.map_toplevel(&mut c, id, 300, 200).id);
+    h.state.set_minimized(explorer, true);
+    h.state.focus_window(notepad);
+    h.state.toggle_show_desktop();
+    h.state.set_minimized(notepad, false);
+    h.state.set_minimized(notepad, true);
+    h.state.toggle_show_desktop();
+    assert!(
+        !minimized(&h, notepad) && !minimized(&h, explorer),
+        "both come back"
+    );
+}
+
+#[test]
+fn show_desktop_and_back_without_the_focused_window_focuses_the_last_one_on_the_pointers_output() {
+    let (mut h, mut c) = two_outputs();
+    let [explorer, notepad, terminal] =
+        ["explorer", "notepad", "terminal"].map(|id| h.map_toplevel(&mut c, id, 300, 200));
+    h.state.move_to(explorer.id, 100, 100);
+    h.state.move_to(notepad.id, 200, 150);
+    h.state.move_to(terminal.id, 1124, 100);
+    h.state.focus_window(explorer.id);
+    h.state.focus_window(terminal.id);
+    h.state.focus_window(notepad.id);
+    h.state.toggle_show_desktop();
+    c.destroy(notepad);
+    h.roundtrip(&mut c);
+    h.pointer_to(300.0, 300.0);
+    h.state.toggle_show_desktop();
+    assert_eq!(
+        h.state.focused,
+        Some(explorer.id),
+        "Explorer, on the pointer's output"
+    );
 }
 
 #[test]

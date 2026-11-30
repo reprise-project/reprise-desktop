@@ -35,7 +35,7 @@ impl State {
 
     /// Whether the keyboard may fall back to `w`: shown here, and not a sticky note the user never
     /// gave it to.
-    fn falls_to(&self, w: WindowId) -> bool {
+    pub(crate) fn falls_to(&self, w: WindowId) -> bool {
         self.shown_here(w) && self.win(w).is_some_and(|x| x.had_keyboard || !x.is_note())
     }
 
