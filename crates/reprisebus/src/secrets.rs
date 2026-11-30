@@ -37,13 +37,16 @@ pub const APPEAR_POLL: Duration = Duration::from_millis(100);
 #[derive(Clone)]
 pub struct Arming {
     view: String,
+    /// The compositor's pid: each arm goes to the view name's owner only when it is this process.
+    compositor: u32,
     turn: std::sync::Arc<futures_util::lock::Mutex<()>>,
 }
 
 impl Arming {
-    pub fn new(view: String) -> Arming {
+    pub fn new(view: String, compositor: u32) -> Arming {
         Arming {
             view,
+            compositor,
             turn: Default::default(),
         }
     }
@@ -533,23 +536,35 @@ impl Secrets {
         let Some(armed) = futures_lite::future::or(armed, ended).await else {
             return Err(Error::Dismissed);
         };
+        let armed = armed
+            .as_ref()
+            .map(|(owner, serial)| (owner.as_str(), *serial));
         let answer = self.answer(shown, stream, until, armed).await;
-        if let Some((view, serial)) = armed
-            && let Err(e) = crate::view::disarm_keyring_prompt(&self.conn, view, serial).await
+        if let Some((owner, serial)) = armed
+            && let Err(e) = crate::view::disarm_keyring_prompt(&self.conn, owner, serial).await
         {
-            log::info!("cannot end the prompt's grant ({view}: {e})");
+            log::info!("cannot end the prompt's grant ({owner}: {e})");
         }
         answer
     }
 
-    /// The view name of the compositor that gave the next prompt the keyboard and the grant's
-    /// serial, if one did.
-    async fn arm(&self) -> Option<(&str, u64)> {
-        let view = self.arm.as_ref()?.view.as_str();
-        match crate::view::arm_keyring_prompt(&self.conn, view).await {
-            Ok(serial) => Some((view, serial)),
+    /// The unique name of the compositor that gave the next prompt the keyboard and the grant's
+    /// serial, if one did. Its disarm and close go to that name, never to whoever holds the view
+    /// name by then.
+    async fn arm(&self) -> Option<(String, u64)> {
+        let arming = self.arm.as_ref()?;
+        let view = arming.view.as_str();
+        let owner = match crate::view::owner(&self.conn, view, arming.compositor).await {
+            Ok(owner) => owner,
             Err(e) => {
-                log::info!("the prompt maps without the keyboard ({view}: {e})");
+                log::info!("the prompt maps without the keyboard ({e})");
+                return None;
+            }
+        };
+        match crate::view::arm_keyring_prompt(&self.conn, &owner).await {
+            Ok(serial) => Some((owner, serial)),
+            Err(e) => {
+                log::info!("the prompt maps without the keyboard ({view} at {owner}: {e})");
                 None
             }
         }
@@ -605,10 +620,10 @@ impl Secrets {
         if let Err(e) = self.call(shown.as_str(), PROMPT, "Dismiss", &()).await {
             log::info!("cannot dismiss the keyring's prompt: {e}");
         }
-        if let Some((view, serial)) = armed
-            && let Err(e) = crate::view::close_keyring_prompt(&self.conn, view, serial).await
+        if let Some((owner, serial)) = armed
+            && let Err(e) = crate::view::close_keyring_prompt(&self.conn, owner, serial).await
         {
-            log::info!("cannot close the prompt's window ({view}: {e})");
+            log::info!("cannot close the prompt's window ({owner}: {e})");
         }
     }
 }
@@ -955,12 +970,12 @@ mod tests {
 
     /// A compositor's view that answers each arm with a new serial after its [`Hold`], tells when
     /// an arm is asked, and reports when a prompt is armed, disarmed and closed, and whether by the
-    /// serial armed last.
-    struct ArmingView(Seen, AtomicU64, Hold);
+    /// serial armed last. With `.3`, it lets go of the view name as it arms.
+    struct ArmingView(Seen, AtomicU64, Hold, bool);
 
     #[zbus::interface(name = "reprise.View")]
     impl ArmingView {
-        async fn arm_keyring_prompt(&self) -> u64 {
+        async fn arm_keyring_prompt(&self, #[zbus(connection)] conn: &Connection) -> u64 {
             self.0.tell("asked");
             match &self.2 {
                 Hold::For(hold) => {
@@ -969,6 +984,9 @@ mod tests {
                 Hold::Until(gate) => {
                     let _ = gate.recv().await;
                 }
+            }
+            if self.3 {
+                conn.release_name(VIEW).await.unwrap();
             }
             self.0.saw("armed");
             self.1.fetch_add(1, Ordering::SeqCst) + 1
@@ -1007,21 +1025,80 @@ mod tests {
         arming_held(bus, fails, Hold::For(Duration::ZERO))
     }
 
+    const VIEW: &str = "reprise.view.session1";
+
     /// [`arming`], the view holding each arm for `hold`.
     fn arming_held(bus: &crate::testbus::Bus, fails: bool, hold: Hold) -> Armed {
+        arming_by(bus, fails, hold, false, std::process::id())
+    }
+
+    /// [`arming_held`], the view letting go of its name as it arms when `leaves`, and the session
+    /// taking process `compositor` for the compositor.
+    fn arming_by(
+        bus: &crate::testbus::Bus,
+        fails: bool,
+        hold: Hold,
+        leaves: bool,
+        compositor: u32,
+    ) -> Armed {
         let (shown, seen, tell) = Seen::new();
         let (service, secrets) = serving_to(bus, fails, shown.clone());
         let view = crate::wait(crate::testbus::connect(&bus.1));
-        let arming = ArmingView(shown, AtomicU64::new(0), hold);
+        let arming = ArmingView(shown, AtomicU64::new(0), hold, leaves);
         crate::wait(crate::testbus::serve(&view, crate::view::PATH, arming));
-        crate::wait(view.request_name("reprise.view.session1")).unwrap();
+        crate::wait(view.request_name(VIEW)).unwrap();
         (
             service,
             view,
-            secrets.arming(super::Arming::new("reprise.view.session1".into())),
+            secrets.arming(super::Arming::new(VIEW.into(), compositor)),
             seen,
             tell,
         )
+    }
+
+    #[test]
+    fn a_view_name_held_by_another_process_gets_no_arm() {
+        let Some(bus) = bus() else {
+            return;
+        };
+        let hold = Hold::For(Duration::ZERO);
+        let (_service, _view, secrets, seen, tell) = arming_by(&bus, false, hold, false, 1);
+        let mut until: Until<'_> = pin!(told(&tell, "shown"));
+        let _ = crate::wait(secrets.prompt(&prompt_path(), Some(&mut until)));
+        assert_eq!(
+            next(&seen, 2),
+            ["shown", "dismissed"],
+            "the prompt shows unarmed, and its holder hears no arm, disarm or close"
+        );
+    }
+
+    #[test]
+    fn a_grant_ends_at_the_compositor_that_armed_it_though_its_name_moved_on() {
+        let Some(bus) = bus() else {
+            return;
+        };
+        let hold = Hold::For(Duration::ZERO);
+        let id = std::process::id();
+        let (_service, _view, secrets, seen, tell) = arming_by(&bus, false, hold, true, id);
+        let (squatted, squatter_seen, _) = Seen::new();
+        let squatter = crate::wait(crate::testbus::connect(&bus.1));
+        let view = ArmingView(
+            squatted,
+            AtomicU64::new(0),
+            Hold::For(Duration::ZERO),
+            false,
+        );
+        crate::wait(crate::testbus::serve(&squatter, crate::view::PATH, view));
+        let queued = zbus::fdo::RequestNameFlags::empty();
+        crate::wait(squatter.request_name_with_flags(VIEW, queued)).unwrap();
+        let mut until: Until<'_> = pin!(told(&tell, "shown"));
+        let _ = crate::wait(secrets.prompt(&prompt_path(), Some(&mut until)));
+        assert_eq!(next(&seen, ONE.len()), ONE);
+        assert_eq!(
+            squatter_seen.try_recv(),
+            Err(mpsc::TryRecvError::Empty),
+            "the name's next holder hears neither the close nor the disarm"
+        );
     }
 
     const ONE: [&str; 5] = ["armed", "shown", "dismissed", "closed", "disarmed"];

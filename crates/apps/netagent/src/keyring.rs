@@ -474,10 +474,10 @@ pub async fn unlock(conn: &zbus::Connection, stop: impl Future<Output = ()> + Se
 /// The session's compositor view, asked to give each keyring prompt the keyboard.
 static VIEW: OnceLock<secrets::Arming> = OnceLock::new();
 
-/// Lets the keyring's prompts take the keyboard through the compositor at view name `view`
-/// ([`Secrets::arming`]).
-pub fn arm_prompts_at(view: String) {
-    let _ = VIEW.set(secrets::Arming::new(view));
+/// Lets the keyring's prompts take the keyboard through the compositor, process `compositor`, at
+/// view name `view` ([`Secrets::arming`]).
+pub fn arm_prompts_at(view: String, compositor: u32) {
+    let _ = VIEW.set(secrets::Arming::new(view, compositor));
 }
 
 /// A session with the Secret Service on `conn`; None, logged, when there is none.
