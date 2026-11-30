@@ -14,6 +14,7 @@ netagent-card-intro = '{ $network }' needs your smart card's PIN to log on. Inse
 netagent-tls-intro = '{ $network }' needs the password of your private key and your smart card's PIN to log on.
 netagent-tls-again = The private key password or the PIN for '{ $network }' was not accepted. Type them again.
 netagent-dsl-intro = The PPPoE connection '{ $network }' needs your password.
+netagent-adsl-intro = The DSL connection '{ $network }' needs your password.
 netagent-mobile-intro = The mobile broadband connection '{ $network }' needs your password.
 netagent-pin-intro = The SIM card for '{ $network }' is locked. Type its PIN to unlock it.
 netagent-macsec-intro = The MACsec connection '{ $network }' needs its pre-shared key (CAK).

@@ -98,11 +98,11 @@ fn an_agent_owned_cert_password_keeps_its_item_and_is_written() {
 
 #[test]
 fn an_item_for_a_key_the_agent_doesnt_know_stays() {
-    let adsl = Slot::new("adsl", "password");
+    let wimax = Slot::new("wimax", "password");
     let unknown = Slot::new(EAP, "phase3-password");
     let s = eap(vec![("password-flags", Value::U32(AGENT_OWNED))]);
-    assert_eq!(diff(&s, &stored(&[adsl.clone(), unknown.clone()])), []);
-    assert_eq!(diff(&profile(vec![]), &stored(&[adsl, unknown])), []);
+    assert_eq!(diff(&s, &stored(&[wimax.clone(), unknown.clone()])), []);
+    assert_eq!(diff(&profile(vec![]), &stored(&[wimax, unknown])), []);
 }
 
 #[test]
@@ -226,9 +226,45 @@ fn dial_up_passwords_and_a_sim_pin_are_kept_by_their_flags() {
         "a PIN of a profile naming no SIM is never written"
     );
     assert!(diff(&no_sim, &stored(&[pin(None)])).contains(&Change::Delete(pin(None))));
-    for kind in ["pppoe", "gsm", "cdma", "bluetooth"] {
+    for kind in ["pppoe", "adsl", "gsm", "cdma", "bluetooth"] {
         assert!(kept_type(kind), "{kind}");
     }
+}
+
+#[test]
+fn an_adsl_password_is_kept_by_its_flags_and_bound_to_its_circuit() {
+    let adsl = |vpi: u32| {
+        profile(vec![(
+            ADSL,
+            vec![
+                ("username", Value::Str("ann".into())),
+                ("protocol", Value::Str("pppoa".into())),
+                ("vpi", Value::U32(vpi)),
+                ("vci", Value::U32(38)),
+                ("password", secret("dsl")),
+                ("password-flags", Value::U32(AGENT_OWNED)),
+            ],
+        )])
+    };
+    let slot = Slot::new(ADSL, "password");
+    assert_eq!(
+        diff(&adsl(0), &stored(&[])),
+        [Change::Write(slot.clone(), "dsl")]
+    );
+    let mut dropped = adsl(0);
+    dropped
+        .0
+        .get_mut(ADSL)
+        .unwrap()
+        .insert("password-flags".into(), Value::U32(NOT_SAVED));
+    assert_eq!(
+        diff(&dropped, &stored(std::slice::from_ref(&slot))),
+        [Change::Delete(slot)]
+    );
+    let bound = binding(&adsl(0), false);
+    assert_eq!(bound.len(), 1);
+    assert_eq!(bound[0].0, "adsl");
+    assert_ne!(binding(&adsl(8), false), bound, "another circuit");
 }
 
 #[test]

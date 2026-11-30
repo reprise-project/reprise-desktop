@@ -28,7 +28,7 @@ use reprisekit::tr;
 use zeroize::Zeroizing;
 
 use crate::dict::{Group, Settings, Value};
-use crate::need::{self, CDMA, GSM, MACSEC, PPPOE, WIRELESS_SECURITY};
+use crate::need::{self, ADSL, CDMA, GSM, MACSEC, PPPOE, WIRELESS_SECURITY};
 
 pub const SCHEMA: &str = rules::KEYRING_SCHEMA;
 const XDG_SCHEMA: &str = rules::KEYRING_XDG_SCHEMA;
@@ -40,13 +40,14 @@ const SIM: &str = "sim-id";
 
 /// The connection types whose secrets a save keeps; a save of another type fails, so the next
 /// agent can keep it. A Bluetooth dial-up profile dials with its `gsm` or `cdma` setting.
-const KEPT_TYPES: [&str; 9] = [
+const KEPT_TYPES: [&str; 10] = [
     "802-11-wireless",
     "802-3-ethernet",
     "macsec",
     "wireguard",
     "vpn",
     "pppoe",
+    "adsl",
     "gsm",
     "cdma",
     "bluetooth",
@@ -86,22 +87,24 @@ const EAP_SETTINGS: &str = "802-1x";
 const VPN_SETTINGS: &str = "vpn";
 const MACSEC_SETTINGS: &str = "macsec";
 const PPPOE_SETTINGS: &str = "pppoe";
+const ADSL_SETTINGS: &str = "adsl";
 /// Every attribute [`binding`] may give an item.
-const BINDING_KEYS: [&str; 6] = [
+const BINDING_KEYS: [&str; 7] = [
     SSID,
     KEY_MGMT,
     EAP_SETTINGS,
     VPN_SETTINGS,
     MACSEC_SETTINGS,
     PPPOE_SETTINGS,
+    ADSL_SETTINGS,
 ];
 
 /// The attributes an item of profile `s` carries beside its slot's when the profile isn't limited
 /// to this user: the SSID in hex and the Wi-Fi key management; a digest of every 802.1X setting
 /// but the secrets and their flags, and one of every MACsec setting but its key; a digest of the
-/// PPPoE settings but the password, the interface and PPP's authentication choices; a digest of
-/// the VPN plugin, the VPN user name and the plugin's data but its flags. Empty for a profile only
-/// this user may change.
+/// PPPoE or ADSL settings but the password, the interface and PPP's authentication choices; a
+/// digest of the VPN plugin, the VPN user name and the plugin's data but its flags. Empty for a
+/// profile only this user may change.
 pub fn binding(s: &Settings, owned: bool) -> Vec<Attribute> {
     if owned {
         return Vec::new();
@@ -127,6 +130,9 @@ pub fn binding(s: &Settings, owned: bool) -> Vec<Attribute> {
     }
     if let Some(g) = s.0.get(PPPOE) {
         out.push((PPPOE_SETTINGS, dial_digest(s, g, PPPOE)));
+    }
+    if let Some(g) = s.0.get(ADSL) {
+        out.push((ADSL_SETTINGS, dial_digest(s, g, ADSL)));
     }
     if s.0.contains_key(VPN) {
         let mut parts: Vec<&[u8]> = Vec::new();
@@ -327,7 +333,7 @@ fn held(s: &Settings) -> Vec<Held<'_>> {
                     });
                 }
             }
-            EAP | PPPOE | GSM | CDMA | MACSEC => {
+            EAP | PPPOE | ADSL | GSM | CDMA | MACSEC => {
                 let keys = match name.as_str() {
                     EAP => &EAP_KEYS[..],
                     dial => need::secret_keys(dial),
@@ -407,7 +413,7 @@ fn modeled(slot: &Slot) -> bool {
                     .is_some_and(|k| k.ends_with(".preshared-key"))
         }
         VPN => true,
-        PPPOE | GSM | CDMA | MACSEC => need::secret_keys(&slot.setting).contains(&key),
+        PPPOE | ADSL | GSM | CDMA | MACSEC => need::secret_keys(&slot.setting).contains(&key),
         _ => false,
     }
 }

@@ -70,6 +70,8 @@ fn kind(group: &str, key: &str) -> Option<Kind> {
         ("connection", "permissions") => Kind::List,
         ("connection", "interface-name") => Kind::Str,
         ("pppoe", "parent" | "service" | "username") => Kind::Str,
+        ("adsl", "username" | "protocol" | "encapsulation") => Kind::Str,
+        ("adsl", "vpi" | "vci") => Kind::U32,
         (
             "ppp",
             "noauth" | "refuse-eap" | "refuse-pap" | "refuse-chap" | "refuse-mschap"
@@ -124,7 +126,14 @@ fn kind(group: &str, key: &str) -> Option<Kind> {
 fn is_method(group: &str) -> bool {
     matches!(
         group,
-        "802-11-wireless-security" | "802-1x" | "wireguard" | "pppoe" | "gsm" | "cdma" | "macsec"
+        "802-11-wireless-security"
+            | "802-1x"
+            | "wireguard"
+            | "pppoe"
+            | "adsl"
+            | "gsm"
+            | "cdma"
+            | "macsec"
     )
 }
 
