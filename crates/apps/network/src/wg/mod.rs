@@ -487,6 +487,22 @@ pub fn settings(cfg: &Config, owner: Option<&str>) -> Settings {
     ])
 }
 
+/// The secrets typed into `cfg` that [`settings`] sends, as the secret agent names them: the
+/// setting, the key and the value.
+pub fn typed_keys(cfg: &Config) -> Vec<(&'static str, String, &str)> {
+    let mut out = Vec::new();
+    if let Secret::New(v, _) = cfg.private_secret() {
+        out.push(("wireguard", "private-key".to_owned(), v));
+    }
+    for p in &cfg.peers {
+        if let Secret::New(v, _) = p.psk_secret() {
+            let key = format!("peers.{}.preshared-key", p.public_key.trim());
+            out.push(("wireguard", key, v));
+        }
+    }
+    out
+}
+
 /// The `ipv4` and `ipv6` groups: each family's addresses as `manual`, or
 /// `disabled` with none; its name servers; the search domains on ipv4.
 fn ip_groups(

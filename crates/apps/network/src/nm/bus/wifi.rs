@@ -457,7 +457,13 @@ async fn rekey_once(
     let moved = keyring && mine && !held && key.has_secret();
     log::info!("a retyped key moves into the keyring: {moved}");
     let settings = rekeyed(current, key, offered, unsaved, moved);
-    update_at(conn, conn_path, settings, version).await?;
+    let told: Vec<_> = key
+        .has_secret()
+        .then(|| key.secret_slot())
+        .into_iter()
+        .collect();
+    let update = update_at(conn, conn_path, settings, version);
+    super::act::typed_update(&uuid, &told, update).await?;
     Ok((uuid, held || unsaved, moved))
 }
 

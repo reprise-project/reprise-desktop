@@ -306,6 +306,32 @@ async fn expect(uuid: &str, asked: Asked) -> Result<(), Failure> {
     told(answer, asked)
 }
 
+/// Runs `update` of profile `uuid` with the secret agents told the values typed into it (`typed`:
+/// setting, key and value), so a profile others may change keeps them, and takes them back when
+/// the update fails, the admin password box cancelled included.
+pub(super) async fn typed_update<T, E>(
+    uuid: &str,
+    typed: &[(&str, &str, &str)],
+    update: impl Future<Output = Result<T, E>>,
+) -> Result<T, E> {
+    if cfg!(test) || uuid.is_empty() || typed.is_empty() {
+        return update.await;
+    }
+    let digests: Vec<String> = (typed.iter())
+        .map(|(setting, key, value)| reprisebus::netagent::typed_digest(uuid, setting, key, value))
+        .collect();
+    if let Err(e) = reprisebus::netagent::typed(uuid, &digests).await {
+        log::info!("no secret agent told of the values typed for {uuid}: {e}");
+    }
+    let out = update.await;
+    if out.is_err()
+        && let Err(e) = reprisebus::netagent::untyped(uuid, &digests).await
+    {
+        log::info!("the values typed for {uuid} not taken back: {e}");
+    }
+    out
+}
+
 /// A connect after the agent's `answer` to its `Expect`: refused when a secret is the agent's to
 /// ask (`asked`) and the agent can open no box in this session, as NetworkManager would fail it
 /// with no word, or when it asks more never-saved keys than the box holds, which the agent hands
@@ -440,8 +466,14 @@ async fn save_wifi_once(conn: &Connection, cmd: &Cmd) -> Result<Option<String>, 
         offered,
         flags,
     );
+    let told: Vec<_> = key
+        .as_ref()
+        .filter(|_| typed)
+        .map(Key::secret_slot)
+        .into_iter()
+        .collect();
     let since = now();
-    update_at(conn, conn_path, settings, version).await?;
+    typed_update(&uuid, &told, update_at(conn, conn_path, settings, version)).await?;
     let moved = typed && flags == crate::rules::AGENT_OWNED && kept != crate::rules::AGENT_OWNED;
     if let Some(key) = key.as_ref().filter(|_| moved)
         && !keyring_or_keyfile(conn, conn_path, &uuid, key.secret_slot(), since).await?
@@ -910,7 +942,17 @@ pub(super) async fn act(conn: &Connection, cmd: &Cmd) -> Result<(), Failure> {
             Some(path) => {
                 let current = settings_of(conn, path).await?;
                 let fresh = crate::wg::settings(cfg, None);
-                update(conn, path, crate::wg::merge(current, fresh)).await
+                let uuid = uuid_of(&current);
+                let typed = crate::wg::typed_keys(cfg);
+                let told: Vec<_> = (typed.iter())
+                    .map(|(s, k, v)| (*s, k.as_str(), *v))
+                    .collect();
+                typed_update(
+                    &uuid,
+                    &told,
+                    update(conn, path, crate::wg::merge(current, fresh)),
+                )
+                .await
             }
             None => {
                 let owner = new_owner(conn).await?;
@@ -924,6 +966,10 @@ pub(super) async fn act(conn: &Connection, cmd: &Cmd) -> Result<(), Failure> {
             secrets,
         } => {
             let current = settings_of(conn, conn_path).await?;
+            let uuid = uuid_of(&current);
+            let told: Vec<_> = (secrets.iter())
+                .map(|(k, v)| ("vpn", k.as_str(), &**v))
+                .collect();
             let secrets = if secrets.is_empty() {
                 HashMap::new()
             } else {
@@ -931,7 +977,8 @@ pub(super) async fn act(conn: &Connection, cmd: &Cmd) -> Result<(), Failure> {
                 all.extend(secrets.iter().map(|(k, v)| (k.clone(), v.to_string())));
                 all
             };
-            update(conn, conn_path, plugin_update(current, name, data, secrets)).await
+            let update = update(conn, conn_path, plugin_update(current, name, data, secrets));
+            typed_update(&uuid, &told, update).await
         }
         Cmd::RenameProfile {
             conn_path, name, ..

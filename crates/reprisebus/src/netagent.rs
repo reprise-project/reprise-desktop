@@ -1,6 +1,7 @@
 //! reprise-netagent, NetworkManager's secret agent for one logind session, and its object on the
 //! session bus: a program `Expect`s a connection on its own session's agent before it activates
-//! it, so the box for that connection opens in that session and takes the focus.
+//! it, so the box for that connection opens in that session and takes the focus, and tells every
+//! session's agent which values it typed into an update ([`typed`]).
 
 use std::time::Duration;
 
@@ -60,6 +61,64 @@ pub async fn expect(session: &str, uuid: &str) -> Result<bool, String> {
     crate::within(EXPECT_LIMIT, call)
         .await
         .map_err(|e| e.to_string())
+}
+
+/// The most agents [`typed`] tells: one per session of the user.
+const AGENTS_MAX: usize = 16;
+
+/// The digest [`typed`] names a key by: the SHA-256, in hex, of the connection `uuid`, the
+/// `setting`, the `key` and the `value` typed for it, each after its length.
+pub fn typed_digest(uuid: &str, setting: &str, key: &str, value: &str) -> String {
+    use sha2::Digest;
+    let mut h = sha2::Sha256::new();
+    for part in [uuid, setting, key, value] {
+        h.update((part.len() as u64).to_le_bytes());
+        h.update(part.as_bytes());
+    }
+    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Whether `s` reads as a [`typed_digest`].
+pub fn is_typed_digest(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// Tells the agent of each of the user's sessions that the update about to be sent for the
+/// connection `uuid` carries the values of `digests` ([`typed_digest`]) the user typed, so a
+/// profile others may change keeps them in the keyring; NetworkManager may hand the save to any
+/// of them. Waits at most a second; an agent that can't be told is skipped.
+pub async fn typed(uuid: &str, digests: &[String]) -> Result<(), String> {
+    tell_agents("Typed", uuid, digests).await
+}
+
+/// Takes back what [`typed`] told of `digests` for `uuid`, once the update failed.
+pub async fn untyped(uuid: &str, digests: &[String]) -> Result<(), String> {
+    tell_agents("Untyped", uuid, digests).await
+}
+
+async fn tell_agents(method: &str, uuid: &str, digests: &[String]) -> Result<(), String> {
+    let conn = crate::session().map_err(|e| e.to_string())?;
+    let call = async {
+        let names = zbus::fdo::DBusProxy::new(&conn).await?.list_names().await?;
+        let agents = (names.iter().map(|n| n.as_str()))
+            .filter(|n| n.strip_prefix(PREFIX).and_then(name).as_deref() == Some(*n))
+            .take(AGENTS_MAX);
+        for agent in agents {
+            let Some(owner) = host_owner(&conn, agent).await? else {
+                continue;
+            };
+            let body = (uuid, digests);
+            let to = Some(owner.as_str());
+            let told = conn.call_method(to, PATH, Some(INTERFACE), method, &body);
+            if let Err(e) = told.await {
+                log::info!("{agent} not told {method} for {uuid}: {e}");
+            }
+        }
+        Ok(())
+    };
+    crate::within(EXPECT_LIMIT, call)
+        .await
+        .map_err(|e: zbus::Error| e.to_string())
 }
 
 /// Whether the agent of logind session `session` ([`session`]) runs, outside a sandbox, within a
@@ -125,6 +184,28 @@ pub async fn host_owner_judged(
 
 #[cfg(test)]
 mod tests {
+    use super::{is_typed_digest, typed_digest};
+
+    #[test]
+    fn a_typed_digest_binds_the_value_and_keeps_its_parts_apart() {
+        let d = typed_digest("u-1", "802-11-wireless-security", "psk", "hunter22");
+        assert!(is_typed_digest(&d));
+        assert_ne!(
+            d,
+            typed_digest("u-1", "802-11-wireless-security", "psk", "hunter23")
+        );
+        assert_ne!(
+            d,
+            typed_digest("u-2", "802-11-wireless-security", "psk", "hunter22")
+        );
+        assert_ne!(
+            typed_digest("ab", "c", "k", "v"),
+            typed_digest("a", "bc", "k", "v")
+        );
+        assert!(!is_typed_digest(&d.to_uppercase()));
+        assert!(!is_typed_digest(&d[1..]));
+    }
+
     #[test]
     fn the_agent_is_the_compositors_sessions() {
         let scope = "0::/user.slice/user-1000.slice/session-4.scope\n";
