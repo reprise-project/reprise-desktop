@@ -1,7 +1,7 @@
 //! reprise-encode turns a screenshot's pixels into a file in a process of its own, confined before
 //! it reads them, so a codec bug or a broken codec library costs one screenshot and never the
 //! session. The compositor starts it as `reprise-encode --budget BYTES --deadline SECONDS`,
-//! writes a [`Request`] and the RGB pixels to its stdin and reads a [`Reply`] from its stdout.
+//! writes a [`Request`] and the pixels to its stdin and reads a [`Reply`] from its stdout.
 //! Its stderr is for the compositor's log only.
 
 pub mod codec;
@@ -15,21 +15,48 @@ use repriseconfine::helper::{TEXT_MAX, printable};
 
 /// A request's first byte: the protocol's version, which the compositor and its reprise-encode
 /// agree on when both come from one build.
-pub const PROTOCOL: u8 = 1;
+pub const PROTOCOL: u8 = 2;
 
 /// A request's format byte: JPEG XL with [`Jxl`] settings.
 pub const FORMAT_JXL: u8 = 1;
 
-/// The bytes ahead of the RGB pixels: [`PROTOCOL`], the format, the width and height
-/// (little-endian) and four bytes of the format's settings.
-pub const REQUEST_LEN: usize = 14;
+/// The bytes ahead of the pixels: [`PROTOCOL`], the format, the width and height
+/// (little-endian), the channel count and four bytes of the format's settings.
+pub const REQUEST_LEN: usize = 15;
 
-/// What to encode; 8-bit RGB pixels, row by row, follow it on stdin.
+/// What to encode; 8-bit pixels of `channels`, row by row, follow it on stdin.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Request {
     pub w: u32,
     pub h: u32,
+    pub channels: Channels,
     pub format: Format,
+}
+
+/// A pixel's 8-bit channels, in order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Channels {
+    /// Opaque red, green and blue.
+    Rgb,
+    /// Red, green, blue and straight (not premultiplied) alpha.
+    Rgba,
+}
+
+impl Channels {
+    pub fn count(self) -> u8 {
+        match self {
+            Channels::Rgb => 3,
+            Channels::Rgba => 4,
+        }
+    }
+
+    fn of_count(n: u8) -> Option<Channels> {
+        match n {
+            3 => Some(Channels::Rgb),
+            4 => Some(Channels::Rgba),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,12 +78,13 @@ impl Request {
         b[0] = PROTOCOL;
         b[2..6].copy_from_slice(&self.w.to_le_bytes());
         b[6..10].copy_from_slice(&self.h.to_le_bytes());
+        b[10] = self.channels.count();
         match self.format {
             Format::Jxl(j) => {
                 b[1] = FORMAT_JXL;
-                b[10] = j.lossless.into();
-                b[11] = j.quality;
-                b[12] = j.effort;
+                b[11] = j.lossless.into();
+                b[12] = j.quality;
+                b[13] = j.effort;
             }
         }
         b
@@ -69,24 +97,25 @@ impl Request {
         let word = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
         let format = match b[1] {
             FORMAT_JXL => Format::Jxl(Jxl {
-                lossless: b[10] != 0,
-                quality: b[11],
-                effort: b[12],
+                lossless: b[11] != 0,
+                quality: b[12],
+                effort: b[13],
             }),
             other => return Err(Unknown::Format(other)),
         };
         Ok(Request {
             w: word(2),
             h: word(6),
+            channels: Channels::of_count(b[10]).ok_or(Unknown::Channels(b[10]))?,
             format,
         })
     }
 
-    /// The length of the RGB pixels that follow.
-    pub fn rgb_len(&self) -> Option<usize> {
+    /// The length of the pixels that follow.
+    pub fn pixels_len(&self) -> Option<usize> {
         (self.w as usize)
             .checked_mul(self.h as usize)?
-            .checked_mul(3)
+            .checked_mul(self.channels.count().into())
     }
 }
 
@@ -96,6 +125,8 @@ pub enum Unknown {
     /// The protocol version of another build.
     Protocol(u8),
     Format(u8),
+    /// A channel count no [`Channels`] has.
+    Channels(u8),
 }
 
 /// The first byte of a reply: the file follows.
@@ -208,14 +239,13 @@ pub fn serve(
         Err(Unknown::Format(format)) => {
             Reply::Codec(format!("no format {format} in this reprise-encode"))
         }
-        Ok(r) => match r.rgb_len() {
+        Err(Unknown::Channels(n)) => Reply::Codec(format!("no pixels of {n} channels")),
+        Ok(r) => match r.pixels_len() {
             Some(len) if len as u64 <= budget => {
-                let mut rgb = vec![0; len];
-                input.read_exact(&mut rgb)?;
+                let mut px = vec![0; len];
+                input.read_exact(&mut px)?;
                 match (r.format, jxl) {
-                    (Format::Jxl(s), Ok(codec)) => {
-                        codec.encode(&rgb, r.w, r.h, s, budget, threads as u32)
-                    }
+                    (Format::Jxl(_), Ok(codec)) => codec.encode(r, &px, budget, threads as u32),
                     (Format::Jxl(_), Err(why)) => Reply::Unavailable(why.clone()),
                 }
             }
@@ -234,6 +264,7 @@ mod tests {
         let r = Request {
             w: 1920,
             h: 1080,
+            channels: Channels::Rgb,
             format: Format::Jxl(Jxl {
                 lossless: false,
                 quality: 90,
@@ -247,7 +278,16 @@ mod tests {
             "the version, then the format"
         );
         assert_eq!(Request::from_bytes(&b), Ok(r));
-        assert_eq!(r.rgb_len(), Some(1920 * 1080 * 3));
+        assert_eq!(r.pixels_len(), Some(1920 * 1080 * 3));
+        let rgba = Request {
+            channels: Channels::Rgba,
+            ..r
+        };
+        assert_eq!(Request::from_bytes(&rgba.to_bytes()), Ok(rgba));
+        assert_eq!(rgba.pixels_len(), Some(1920 * 1080 * 4));
+        let mut two = b;
+        two[10] = 2;
+        assert_eq!(Request::from_bytes(&two), Err(Unknown::Channels(2)));
         let mut avif = b;
         avif[1] = 2;
         assert_eq!(Request::from_bytes(&avif), Err(Unknown::Format(2)));
@@ -326,12 +366,13 @@ mod serve_tests {
 
     fn jxl() -> Result<JxlCodec, String> {
         // SAFETY: the codec crate's own entry.
-        Ok(unsafe { JxlCodec::from_fn(reprise_encode_jxl::reprise_encode_jxl_v1) })
+        Ok(unsafe { JxlCodec::from_fn(reprise_encode_jxl::reprise_encode_jxl_v2) })
     }
 
     const LOSSLESS: Request = Request {
         w: 64,
         h: 48,
+        channels: Channels::Rgb,
         format: Format::Jxl(Jxl {
             lossless: true,
             quality: 90,
@@ -351,6 +392,36 @@ mod serve_tests {
             ask(LOSSLESS, &px, &jxl(), 1000),
             Reply::Memory,
             "pixels past the budget are not read"
+        );
+    }
+
+    #[test]
+    fn an_rgba_request_keeps_its_alpha() {
+        let px: Vec<u8> = rgb(64, 48)
+            .chunks(3)
+            .enumerate()
+            .flat_map(|(i, p)| [p[0], p[1], p[2], (i * 7) as u8])
+            .collect();
+        let rgba = Request {
+            channels: Channels::Rgba,
+            ..LOSSLESS
+        };
+        let Reply::File(file) = ask(rgba, &px, &jxl(), 256 << 20) else {
+            panic!("a file")
+        };
+        let dec = jpegxl_rs::decoder_builder()
+            .pixel_format(jpegxl_rs::decode::PixelFormat {
+                num_channels: 4,
+                ..Default::default()
+            })
+            .build()
+            .unwrap();
+        let (_, back) = dec.decode_with::<u8>(&file).unwrap();
+        assert_eq!(back, px);
+        assert_eq!(
+            ask(rgba, &px, &jxl(), (64 * 48 * 4) - 1),
+            Reply::Memory,
+            "four bytes a pixel count against the budget"
         );
     }
 
