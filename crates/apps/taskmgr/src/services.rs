@@ -150,8 +150,16 @@ pub fn shows(s: &Service, text: &str, failed_only: bool) -> bool {
         || s.description.to_lowercase().contains(&text)
 }
 
+/// Whether `name` is a unit systemd's XDG autostart generator writes (`app-<id>@autostart.service`).
+/// Reprise starts autostart entries itself, in app scopes, and never starts the target that
+/// pulls these in, so they would always read stopped.
+fn from_autostart(name: &str) -> bool {
+    name.starts_with("app-") && name.ends_with("@autostart.service")
+}
+
 /// Manager `m`'s rows by name: its loaded services and, as stopped, each file not loaded, which
-/// `describe` reads. Templates, aliases and units whose file is missing are left out.
+/// `describe` reads. Templates, aliases, units whose file is missing and the autostart
+/// generator's units are left out.
 pub fn rows(
     m: Manager,
     loaded: &[Loaded],
@@ -165,6 +173,7 @@ pub fn rows(
     let mut seen = HashSet::new();
     let mut out: Vec<Service> = (loaded.iter())
         .filter(|u| matches!(u.load.as_str(), "loaded" | "masked") && is_service_name(&u.name))
+        .filter(|u| !from_autostart(&u.name))
         .filter(|u| seen.insert(u.name.clone()))
         .map(|u| Service {
             name: u.name.clone(),
@@ -176,7 +185,11 @@ pub fn rows(
         .collect();
     for f in files.iter().filter(|f| f.state != "alias") {
         let Some(name) = file_name(f) else { continue };
-        if name.ends_with("@.service") || !is_service_name(&name) || !seen.insert(name.clone()) {
+        if name.ends_with("@.service")
+            || !is_service_name(&name)
+            || from_autostart(&name)
+            || !seen.insert(name.clone())
+        {
             continue;
         }
         out.push(Service {
