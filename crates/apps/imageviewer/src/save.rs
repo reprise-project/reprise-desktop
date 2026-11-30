@@ -1,0 +1,465 @@
+//! File > Save As, and Rotate and Flip written to a JPEG's orientation (docs/programs.md has
+//! what each type gets). Each write runs on a worker while the windows take no input, and acts
+//! on the picture as it was when it was asked for. A file that changed since it opened is read
+//! again: Save As writes it as it is now, and a turn writes nothing and shows it as it is now.
+
+use super::*;
+use crate::orient::{self, Orient};
+use repriseapp::Waker;
+use repriseapp::asks::Answer;
+use repriseapp::decode::{Budget, Decoders};
+use repriseapp::filedlg::{Driven, taken};
+use repriseapp::saveas::{self, Worker};
+use reprisefs::stillfile::{self, Pixels, Still};
+use reprisekit::controls::dlgtemplate::{self, Template};
+use reprisekit::controls::filedlg::{DlgMode, Fields};
+use reprisekit::controls::msgbox;
+use std::sync::Arc;
+
+pub(crate) const SAVE_AS: WinId = WinId::named("saveas");
+pub(crate) const QUESTION: WinId = WinId::named("question");
+
+/// What encodes a picture: [`stillfile::encode`], or a stand-in under test.
+pub(crate) type Encoder = fn(Pixels<'_>, u32, u32, &Still) -> Result<Vec<u8>, String>;
+
+pub(crate) fn encode(px: Pixels<'_>, w: u32, h: u32, how: &Still) -> Result<Vec<u8>, String> {
+    stillfile::encode(px, w, h, how).map_err(|e| e.to_string())
+}
+
+/// Tells the bytes a picture was decoded from apart from the file's bytes later.
+pub(crate) fn fingerprint(bytes: &[u8]) -> u64 {
+    use std::hash::Hasher as _;
+    let mut h = std::hash::DefaultHasher::new();
+    h.write(bytes);
+    h.finish()
+}
+
+/// What turning or flipping the picture does to its file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rewrite {
+    /// A JPEG's Exif orientation changes.
+    Exif,
+    /// The file stays as it is and only the view turns.
+    ScreenOnly(Why),
+}
+
+/// Why a turn shows on screen only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Why {
+    /// Not a JPEG: no other type turns without coding its picture again.
+    Type,
+    /// A JPEG whose first Exif segment does not parse.
+    Exif,
+    ReadOnly,
+    /// A copy out of a compressed folder.
+    Copy,
+}
+
+impl Rewrite {
+    pub fn of(bytes: &[u8]) -> Rewrite {
+        match orient::is_jpeg(bytes) {
+            true if orient::jpeg_turns_losslessly(bytes) => Rewrite::Exif,
+            true => Rewrite::ScreenOnly(Why::Exif),
+            false => Rewrite::ScreenOnly(Why::Type),
+        }
+    }
+}
+
+/// The picture a write acts on, taken when it was asked for.
+#[derive(Clone)]
+pub(crate) struct Shown {
+    path: PathBuf,
+    frame: Arc<Canvas>,
+    fingerprint: u64,
+    animated: bool,
+    /// The view's turns.
+    by: Orient,
+}
+
+/// Save As's dialog and the picture it was opened on.
+pub(crate) struct SaveAs {
+    pub(crate) dlg: FileDlg,
+    from: Shown,
+}
+
+pub(crate) struct Saving {
+    job: Worker<Saved>,
+    path: PathBuf,
+    /// The main window's close box was pressed meanwhile: the viewer quits once the write ends.
+    pub(crate) close: bool,
+}
+
+pub(crate) enum Saved {
+    As,
+    /// The picture's file turned: the picture as it now shows, and the file's size and
+    /// fingerprint.
+    Turned {
+        canvas: Canvas,
+        bytes: u64,
+        fingerprint: u64,
+    },
+    /// The file changed after it opened, so the turn wrote nothing.
+    Changed,
+}
+
+fn faced(c: &Canvas, by: Orient) -> Canvas {
+    let (w, h) = by.size((c.width, c.height));
+    Canvas::from_pixels(w, h, by.apply(&c.pixels, (c.width, c.height)))
+}
+
+/// `c` encoded `how`: as straight RGBA, or RGB when every pixel is opaque.
+fn encode_canvas(c: &Canvas, how: &Still, encode: Encoder) -> Result<Vec<u8>, String> {
+    let argb = c.to_argb_be();
+    let opaque = c.pixels.iter().all(|p| p >> 24 == 0xff);
+    let px: Vec<u8> = (argb.as_chunks::<4>().0.iter())
+        .flat_map(|&[a, r, g, b]| [r, g, b, a].into_iter().take(if opaque { 3 } else { 4 }))
+        .collect();
+    let px = match opaque {
+        true => Pixels::Rgb(&px),
+        false => Pixels::Rgba(&px),
+    };
+    encode(px, c.width, c.height, how)
+}
+
+fn read(path: &Path) -> Result<Vec<u8>, String> {
+    reprisefs::ops::read_regular(path, Budget::viewer().file).map_err(|e| e.to_string())
+}
+
+/// Writes `from`'s picture, turned as shown, to `to` encoded `how`. When the file changed after
+/// it opened, its picture as it is now is written.
+fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Saved, String> {
+    let fresh = match read(&from.path) {
+        Ok(bytes) if fingerprint(&bytes) != from.fingerprint => Some(
+            Decoders::default_set()
+                .decode(&bytes, (u32::MAX, u32::MAX), Budget::viewer())
+                .map_err(|_| {
+                    tr!(
+                        "changed-unreadable",
+                        name = reprisefs::bincap::label(&from.path)
+                    )
+                })?
+                .canvas,
+        ),
+        _ => None,
+    };
+    let picture = fresh.as_ref().unwrap_or(&from.frame);
+    let bytes = encode_canvas(&faced(picture, from.by), how, encode)?;
+    reprisefs::ops::write_document(to, &bytes).map_err(|e| e.to_string())?;
+    Ok(Saved::As)
+}
+
+/// Writes `from`'s JPEG facing `by` more, unless the file changed after it opened.
+fn turn_file(from: &Shown, by: Orient) -> Result<Saved, String> {
+    let file = read(&from.path)?;
+    let turned = (fingerprint(&file) == from.fingerprint)
+        .then(|| orient::turned_jpeg(&file, by))
+        .flatten();
+    let Some(bytes) = turned else {
+        return Ok(Saved::Changed);
+    };
+    reprisefs::ops::write_document(&from.path, &bytes).map_err(|e| e.to_string())?;
+    Ok(Saved::Turned {
+        canvas: faced(&from.frame, by),
+        bytes: bytes.len() as u64,
+        fingerprint: fingerprint(&bytes),
+    })
+}
+
+impl Viewer {
+    /// The picture shown and the frame on screen, as a write would act on it.
+    fn shown(&self) -> Option<Shown> {
+        let p = self.picture.as_ref()?;
+        Some(Shown {
+            path: self.folder.current()?.to_path_buf(),
+            frame: p.frames[self.frame.min(p.frames.len() - 1)].0.clone(),
+            fingerprint: p.fingerprint,
+            animated: p.animated(),
+            by: Orient::turns(self.view.turns),
+        })
+    }
+
+    /// File > Save As, in the shown picture's folder on its name: its own type when Save As
+    /// writes it, else a PNG.
+    pub(crate) fn saveas_dialog(&mut self) {
+        let Some(from) = self.shown() else {
+            return;
+        };
+        let path = &from.path;
+        let fields = Fields {
+            title: tr!("title-save-as"),
+            accept_label: tr!("save-button"),
+            mode: DlgMode::Save,
+            multiple: false,
+            filters: saveas::filters(),
+        };
+        let units = self.forms.text;
+        let mut dlg = match reprisefs::archivecopy::dialog_folder(path) {
+            Some(dir) => self.host.open(&dir, fields, units),
+            None => {
+                let home =
+                    std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from);
+                self.host.open_last(&home, fields, units)
+            }
+        };
+        saveas::add_quality_row(&mut dlg, self.quality);
+        let types = saveas::types(self.quality);
+        let own = saveas::still_of(path, self.quality)
+            .and_then(|how| types.iter().position(|t| *t == how));
+        let name = match own {
+            Some(_) => path.file_name().map(|n| n.to_string_lossy().into_owned()),
+            None => path
+                .file_stem()
+                .map(|s| format!("{}.{}", s.to_string_lossy(), types[0].extension())),
+        };
+        dlg.set_file_name(&name.unwrap_or_default());
+        dlg.set_filter(own.unwrap_or(0));
+        self.saveas = Some(SaveAs { dlg, from });
+    }
+
+    pub(crate) fn saveas_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
+        let Some(s) = self.saveas.as_mut() else {
+            return Reply::none();
+        };
+        match (self.host).drive(&mut s.dlg, &ev, &self.dialog_text, &self.forms, ctx) {
+            Driven::Reply(r) => *r,
+            Driven::Picked(path) => self.saveas_picked(path),
+            Driven::Cancelled => {
+                self.saveas = None;
+                Reply::redraw_all()
+            }
+        }
+    }
+
+    /// The name Save As took: a file there is replaced only once the user agrees, saying what
+    /// is lost when it is the picture Save As was opened on.
+    pub(crate) fn saveas_picked(&mut self, path: PathBuf) -> Reply {
+        let Some(s) = self.saveas.as_ref() else {
+            return Reply::none();
+        };
+        let (path, how) = saveas::picked(Some(&s.dlg), path, self.quality);
+        if !taken(&path) {
+            return self.save_as(path, how);
+        }
+        let text = match path == s.from.path {
+            true => {
+                let alpha = s.from.frame.pixels.iter().any(|p| p >> 24 != 0xff);
+                let why = match how {
+                    _ if s.from.animated => "animated",
+                    Still::Jpg(_) => "jpeg",
+                    Still::Bmp if alpha => "white",
+                    _ => "other",
+                };
+                tr!(
+                    "replace-shown",
+                    name = reprisefs::bincap::label(&path),
+                    why = why
+                )
+            }
+            false => tr!("replace", path = path.display().to_string()),
+        };
+        self.ask_replace(text, path, how);
+        Reply::redraw_all()
+    }
+
+    fn save_as(&mut self, path: PathBuf, how: Still) -> Reply {
+        let Some(s) = &self.saveas else {
+            return Reply::redraw_all();
+        };
+        if let Some(q) = saveas::quality(&s.dlg) {
+            self.quality = q;
+        }
+        let (from, to, encode) = (s.from.clone(), path.clone(), self.encoder);
+        self.start_save(path, move || save_copy(&from, &to, &how, encode));
+        Reply::redraw_all()
+    }
+
+    /// Image > Rotate and Flip: a JPEG's file is written facing `by` more; any other picture
+    /// turns on screen and says so, and does not flip.
+    pub(crate) fn turn(&mut self, by: Orient) -> Reply {
+        match self.rewrite() {
+            Some(Rewrite::Exif) => self.write_turn(by),
+            Some(Rewrite::ScreenOnly(why)) => {
+                let cw = match by {
+                    Orient::CW => true,
+                    Orient::CCW => false,
+                    _ => return Reply::none(),
+                };
+                self.view.turn(cw);
+                let why = match why {
+                    Why::Type => "type",
+                    Why::Exif => "exif",
+                    Why::ReadOnly => "read-only",
+                    Why::Copy => "copy",
+                };
+                self.note = Some(tr!("turned-on-screen", why = why));
+                Reply::redraw()
+            }
+            None => Reply::none(),
+        }
+    }
+
+    /// What a turn does to the shown picture's file; None with no picture shown.
+    pub(crate) fn rewrite(&self) -> Option<Rewrite> {
+        let p = self.picture.as_ref()?;
+        Some(match self.walk {
+            Some(_) => Rewrite::ScreenOnly(Why::Copy),
+            None => p.rewrite,
+        })
+    }
+
+    fn write_turn(&mut self, by: Orient) -> Reply {
+        let Some(from) = self.shown() else {
+            return Reply::none();
+        };
+        self.start_save(from.path.clone(), move || turn_file(&from, by));
+        Reply::redraw_all()
+    }
+
+    fn start_save(
+        &mut self,
+        path: PathBuf,
+        work: impl FnOnce() -> Result<Saved, String> + Send + 'static,
+    ) {
+        let waker = self.waker.clone().unwrap_or_else(Waker::noop);
+        match Worker::spawn("imageviewer-save", waker, work) {
+            Ok(job) => {
+                self.saving = Some(Saving {
+                    job,
+                    path,
+                    close: false,
+                })
+            }
+            Err(e) => self.save_failed(&path, e.to_string()),
+        }
+    }
+
+    fn save_failed(&mut self, path: &Path, error: String) {
+        log::warn!("save {}: {error}", path.display());
+        self.fail(&tr!(
+            "save-failed",
+            name = reprisefs::bincap::label(path),
+            error = error
+        ));
+    }
+
+    /// On `Event::Wake`: a write that ended lands. Save As's file shows with its folder's
+    /// pictures; a turned file's picture shows turned, and a changed one as it is now. A close
+    /// box pressed meanwhile quits.
+    pub(crate) fn save_woke(&mut self) -> Option<Reply> {
+        let done = self.saving.as_ref()?.job.ended()?;
+        let Saving { path, close, .. } = self.saving.take()?;
+        match done {
+            Ok(Saved::As) => {
+                self.saveas = None;
+                self.slide_due = None;
+                self.show(path);
+            }
+            Ok(Saved::Turned {
+                canvas,
+                bytes,
+                fingerprint,
+            }) => self.turned(&path, canvas, bytes, fingerprint),
+            Ok(Saved::Changed) => {
+                self.fail(&tr!("file-changed", name = reprisefs::bincap::label(&path)));
+                if self.folder.current() == Some(path.as_path()) {
+                    self.load_current();
+                }
+            }
+            Err(e) => self.save_failed(&path, e),
+        }
+        Some(Reply {
+            quit: close,
+            ..Reply::redraw_all()
+        })
+    }
+
+    /// `path` was written turned: its picture shows as it now is, at the zoom it had.
+    fn turned(&mut self, path: &Path, canvas: Canvas, bytes: u64, fingerprint: u64) {
+        let Some(p) = self.picture.as_mut() else {
+            return;
+        };
+        if self.folder.current() != Some(path) {
+            return;
+        }
+        let size = (canvas.width, canvas.height);
+        p.frames = vec![(Arc::new(canvas), 0)];
+        p.bytes = bytes;
+        p.fingerprint = fingerprint;
+        self.generation += 1;
+        self.rendered = None;
+        self.asked = None;
+        let zoom = self.view.zoom;
+        self.view.reset(size);
+        self.view.zoom = zoom;
+        self.note = None;
+    }
+
+    /// Whether a dialog or question is up, which holds a slideshow on its picture.
+    pub(crate) fn asking(&self) -> bool {
+        self.open.is_some()
+            || self.saveas.is_some()
+            || self.saving.is_some()
+            || !self.questions.is_empty()
+            || !self.delete.is_empty()
+            || self.error.is_shown()
+    }
+
+    /// Asks over Save As whether `path` is replaced.
+    fn ask_replace(&mut self, text: String, path: PathBuf, how: Still) {
+        let fields = msgbox::Fields {
+            text,
+            icon: self.warn_icon.clone(),
+            buttons: vec![dlgtemplate::yes(), dlgtemplate::no()],
+            default: 1,
+            min_text_h: None,
+            min_w: 0,
+            max_w: 0,
+        };
+        let b = MsgBox::on_template(tr!("name"), Template::MessageBox, fields);
+        self.questions.ask_over(SAVE_AS, b, (path, how));
+    }
+
+    pub(crate) fn question_event(&mut self, win: WinId, ev: Event) -> Reply {
+        match self
+            .questions
+            .event(win, &ev, &self.dialog_text, &self.forms)
+        {
+            Answer::Closed((path, how), Some(0)) => self.save_as(path, how),
+            Answer::Closed(..) => Reply::redraw_all(),
+            Answer::Redraw => Reply::redraw(),
+            Answer::None => Reply::none(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::ImageEncoder as _;
+
+    #[test]
+    fn only_a_jpeg_turns_in_its_file() {
+        let jpeg = |exif: Option<&[u8]>| {
+            let mut b = Vec::new();
+            let mut enc = image::codecs::jpeg::JpegEncoder::new(&mut b);
+            if let Some(exif) = exif {
+                enc.set_exif_metadata(exif.to_vec()).unwrap();
+            }
+            enc.write_image(&[0; 12], 2, 2, image::ExtendedColorType::Rgb8)
+                .unwrap();
+            b
+        };
+        let tagged = b"MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x01\0\0\0\0\0\0";
+        assert_eq!(Rewrite::of(&jpeg(Some(tagged))), Rewrite::Exif);
+        assert_eq!(Rewrite::of(&jpeg(None)), Rewrite::Exif, "a new segment");
+        assert_eq!(
+            Rewrite::of(&jpeg(Some(b"MM\0*\0\0\x10\0"))),
+            Rewrite::ScreenOnly(Why::Exif),
+            "IFD0 past the segment"
+        );
+        let png = encode(Pixels::Rgb(&[0; 12]), 2, 2, &saveas::types(90)[0]).unwrap();
+        assert_eq!(Rewrite::of(&png), Rewrite::ScreenOnly(Why::Type));
+        let bmp = encode(Pixels::Rgb(&[0; 12]), 2, 2, &Still::Bmp).unwrap();
+        assert_eq!(Rewrite::of(&bmp), Rewrite::ScreenOnly(Why::Type));
+    }
+}

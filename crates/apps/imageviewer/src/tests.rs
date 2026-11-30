@@ -280,6 +280,8 @@ fn a_moving_picture_steps_its_frames_as_they_come_due() {
             frames: vec![frame(100), frame(250)],
             bytes: 10,
             dpi: None,
+            rewrite: save::Rewrite::ScreenOnly(save::Why::Type),
+            fingerprint: 0,
         }),
     });
     let first = v.frame_due.expect("the first frame ends");
@@ -295,6 +297,8 @@ fn a_moving_picture_steps_its_frames_as_they_come_due() {
             frames: vec![frame(0)],
             bytes: 1,
             dpi: None,
+            rewrite: save::Rewrite::ScreenOnly(save::Why::Type),
+            fingerprint: 0,
         }),
     });
     assert_eq!(
@@ -374,6 +378,8 @@ fn a_format_the_desktop_cannot_show_greys_set_as_background() {
         frames: vec![(Arc::new(Canvas::new(1, 1)), 0)],
         bytes: 0,
         dpi: None,
+        rewrite: save::Rewrite::ScreenOnly(save::Why::Type),
+        fingerprint: 0,
     });
     v.sync_menus();
     let row = &v.bar.menus[menu::title::FILE][menu::row::BACKGROUND];
@@ -1258,6 +1264,525 @@ mod glass {
             }
         }
         let file = reprisekit::crate_dir!().join("tests/pins/glass_bars.txt");
+        reprisekit::pins::check_file(&file, &got);
+    }
+}
+
+/// Lands the write running on its worker through wakes, as the program's loop does; the reply
+/// of the wake it landed on.
+fn land(v: &mut Viewer, ctx: &mut Ctx) -> Reply {
+    let until = Instant::now() + Duration::from_secs(60);
+    loop {
+        let reply = v.event(MAIN, Event::Wake, ctx);
+        if v.saving.is_none() {
+            return reply;
+        }
+        assert!(Instant::now() < until, "the write ends");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+mod saving {
+    use super::*;
+    use crate::orient::Orient;
+    use image::ImageEncoder as _;
+    use reprisefs::stillfile::Pixels;
+    use save::Encoder;
+    use std::os::unix::fs::PermissionsExt;
+
+    /// A 4x2 PNG, every pixel its own colour, its left column half see-through.
+    fn see_through_png() -> Vec<u8> {
+        let img = image::RgbaImage::from_fn(4, 2, |x, y| {
+            image::Rgba([
+                x as u8 * 60,
+                y as u8 * 100,
+                30,
+                if x == 0 { 128 } else { 255 },
+            ])
+        });
+        let mut bytes = Vec::new();
+        image::codecs::png::PngEncoder::new(&mut bytes)
+            .write_image(img.as_raw(), 4, 2, image::ExtendedColorType::Rgba8)
+            .unwrap();
+        bytes
+    }
+
+    /// A 6x4 JPEG at quality 100, every pixel its own colour, with `exif` (a TIFF from its
+    /// byte-order mark) when given.
+    fn jpeg(exif: Option<Vec<u8>>) -> Vec<u8> {
+        let img =
+            image::RgbImage::from_fn(6, 4, |x, y| image::Rgb([x as u8 * 40, y as u8 * 60, 200]));
+        let mut bytes = Vec::new();
+        let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 100);
+        if let Some(exif) = exif {
+            enc.set_exif_metadata(exif).unwrap();
+        }
+        enc.write_image(img.as_raw(), 6, 4, image::ExtendedColorType::Rgb8)
+            .unwrap();
+        bytes
+    }
+
+    fn rgba(path: &Path) -> image::RgbaImage {
+        image::load_from_memory(&std::fs::read(path).unwrap())
+            .unwrap()
+            .to_rgba8()
+    }
+
+    fn near(a: [u8; 4], b: [u8; 4], by: u8) -> bool {
+        a.iter().zip(b).all(|(x, y)| x.abs_diff(y) <= by)
+    }
+
+    /// Save As in `v` onto `path`, Files of type on row `filter`.
+    fn save_as(v: &mut Viewer, ctx: &mut Ctx, path: PathBuf, filter: usize) {
+        v.saveas_dialog();
+        v.saveas
+            .as_mut()
+            .expect("Save As is up")
+            .dlg
+            .set_filter(filter);
+        v.saveas_picked(path);
+        land(v, ctx);
+    }
+
+    /// Answers the question up: Yes, or the default No.
+    fn answer(v: &mut Viewer, ctx: &mut Ctx, yes: bool) {
+        let win = v.questions.win().expect("a question is up");
+        if yes {
+            v.event(win, key(keysym::TAB, Mods::default()), ctx);
+        }
+        v.event(win, key(keysym::RETURN, Mods::default()), ctx);
+        assert!(v.questions.is_empty(), "the question is answered");
+    }
+
+    fn question(v: &Viewer) -> Option<String> {
+        v.questions.up().map(|(b, _)| b.fields.text.clone())
+    }
+
+    fn error(v: &Viewer) -> Option<String> {
+        v.error.shown().map(|b| b.fields.text.clone())
+    }
+
+    /// A 6x2 animated PNG, red then blue.
+    fn apng() -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut enc = png::Encoder::new(&mut out, 6, 2);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_animated(2, 0).unwrap();
+        let mut w = enc.write_header().unwrap();
+        for c in [[255, 0, 0, 255], [0, 0, 255, 255]] {
+            w.write_image_data(&c.repeat(12)).unwrap();
+        }
+        w.finish().unwrap();
+        out
+    }
+
+    #[test]
+    fn save_as_writes_png_with_its_alpha_and_jpeg_and_bmp_on_white() {
+        let dir = tempfile::tempdir().unwrap();
+        let png = dir.path().join("pic.png");
+        std::fs::write(&png, see_through_png()).unwrap();
+        let mut ctx = test_ctx();
+        let want = rgba(&png);
+        for (filter, ext) in [(0, "png"), (1, "jpg"), (3, "bmp")] {
+            let mut v = opened(png.clone());
+            save_as(
+                &mut v,
+                &mut ctx,
+                dir.path().join(format!("{ext}copy")),
+                filter,
+            );
+            let out = dir.path().join(format!("{ext}copy.{ext}"));
+            let got = rgba(&out);
+            assert_eq!(got.dimensions(), (4, 2), "{ext}");
+            assert_eq!(v.folder.current(), Some(out.as_path()), "the copy shows");
+            let left = got.get_pixel(0, 1).0;
+            match ext {
+                "png" => {
+                    for (g, w) in got.pixels().zip(want.pixels()) {
+                        assert!(near(g.0, w.0, 1), "{g:?} for {w:?}");
+                        assert_eq!(g.0[3], w.0[3], "the alpha as it was");
+                    }
+                }
+                _ => {
+                    // A JPEG's halved chroma blurs the column into its neighbour.
+                    let by = if ext == "jpg" { 20 } else { 2 };
+                    assert!(
+                        near(left, [127, 177, 142, 255], by),
+                        "{ext}: half see-through drawn on white, {left:?}"
+                    );
+                    assert!(near(got.get_pixel(3, 0).0, [180, 0, 30, 255], by), "{ext}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn save_as_a_jpeg_xl_hands_the_encoder_the_alpha() {
+        let dir = tempfile::tempdir().unwrap();
+        let png = dir.path().join("pic.png");
+        std::fs::write(&png, see_through_png()).unwrap();
+        let mut ctx = test_ctx();
+        let mut v = opened(png);
+        v.encoder = |px, w, h, how| {
+            let said = match px {
+                Pixels::Rgba(b) => format!("rgba {} alpha {}", b.len(), b[3]),
+                Pixels::Rgb(b) => format!("rgb {}", b.len()),
+            };
+            Ok(format!("{said} {w}x{h} {}", how.extension()).into_bytes())
+        };
+        save_as(&mut v, &mut ctx, dir.path().join("pic"), 2);
+        let out = std::fs::read_to_string(dir.path().join("pic.jxl")).unwrap();
+        assert_eq!(out, "rgba 32 alpha 128 4x2 jxl");
+    }
+
+    #[test]
+    fn save_as_onto_the_jpeg_shown_asks_before_it_loses_quality_and_onto_another_file_asks_to_replace()
+     {
+        let dir = tempfile::tempdir().unwrap();
+        let jpg = dir.path().join("a.jpg");
+        let other = dir.path().join("b.png");
+        std::fs::write(&jpg, jpeg(None)).unwrap();
+        std::fs::write(&other, b"old").unwrap();
+        let mut ctx = test_ctx();
+        let mut v = opened(jpg.clone());
+        v.saveas_dialog();
+        v.saveas_picked(jpg.clone());
+        assert!(v.saving.is_none(), "nothing is written before the answer");
+        assert_eq!(
+            question(&v).as_deref(),
+            Some(
+                "a.jpg is the picture shown. Saving it again as a JPEG lowers its quality.\n\
+                 Do you want to replace it?"
+            )
+        );
+        answer(&mut v, &mut ctx, false);
+        assert_eq!(std::fs::read(&jpg).unwrap(), jpeg(None), "No leaves it");
+        assert!(v.saveas.is_some(), "Save As stays up");
+
+        v.saveas.as_mut().unwrap().dlg.set_filter(0);
+        v.saveas_picked(other.clone());
+        assert_eq!(
+            question(&v),
+            Some(format!(
+                "{} already exists.\nDo you want to replace it?",
+                other.display()
+            ))
+        );
+        answer(&mut v, &mut ctx, true);
+        land(&mut v, &mut ctx);
+        assert_eq!(rgba(&other).dimensions(), (6, 4));
+        assert!(v.saveas.is_none());
+    }
+
+    #[test]
+    fn a_saved_copy_goes_to_the_recent_files_and_the_folder_walk() {
+        let dir = folder(&[("a.bmp", 4, 4), ("c.bmp", 4, 4)]);
+        let xbel = dir.path().join("recently-used.xbel");
+        let mut ctx = test_ctx();
+        let mut v = opened(dir.path().join("a.bmp"));
+        v.recent = Recent::at(DESKTOP, Some(xbel.clone()));
+        save_as(&mut v, &mut ctx, dir.path().join("b"), 0);
+        let b = dir.path().join("b.png");
+        assert_eq!(v.folder.current(), Some(b.as_path()));
+        assert_eq!(v.folder.position(), "2 of 3");
+        v.recent.settle();
+        let marks = reprisefs::recent::RecentFiles::at(Some(xbel))
+            .bookmarks()
+            .to_vec();
+        assert!(marks.iter().any(|m| m.path == b), "{marks:?}");
+    }
+
+    #[test]
+    fn rotating_a_jpeg_rewrites_its_orientation_and_leaves_the_coded_picture_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("photo.jpg");
+        let before = jpeg(None);
+        std::fs::write(&path, &before).unwrap();
+        let mut ctx = test_ctx();
+        let mut v = opened(path.clone());
+        let shown = v.picture.as_ref().unwrap().frames[0].0.clone();
+        ctrl(&mut v, u32::from(b'r'), &mut ctx);
+        assert_eq!(v.status_texts(&ctx)[0], "Saving the picture...");
+        land(&mut v, &mut ctx);
+        let after = std::fs::read(&path).unwrap();
+        assert!(
+            after.len() > before.len() && after.ends_with(&before[20..]),
+            "a segment in front"
+        );
+        assert_eq!(v.status_texts(&ctx)[2], "4 x 6");
+        assert_eq!(v.view.turns, 0, "the picture turned, not the view");
+        let now = &v.picture.as_ref().unwrap().frames[0].0;
+        assert!(now.pixels == Orient::CW.apply(&shown.pixels, (6, 4)));
+        let reopened = opened(path.clone());
+        assert!(reopened.picture.as_ref().unwrap().frames[0].0.pixels == now.pixels);
+
+        v.command(menu::title::IMAGE, menu::row::FLIP_H, &ctx);
+        land(&mut v, &mut ctx);
+        assert_eq!(
+            std::fs::read(&path).unwrap().len(),
+            after.len(),
+            "the tag rewritten"
+        );
+        let flipped = opened(path).picture.unwrap().frames[0].0.clone();
+        assert!(flipped.pixels == Orient::CW.then(Orient::FLIP_H).apply(&shown.pixels, (6, 4)));
+    }
+
+    #[test]
+    fn a_jpeg_turn_keeps_the_files_mode_and_writes_through_a_symlink() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("shared")).unwrap();
+        let real = dir.path().join("shared/photo.jpg");
+        let link = dir.path().join("photo.jpg");
+        std::fs::write(&real, jpeg(None)).unwrap();
+        std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o640)).unwrap();
+        std::os::unix::fs::symlink("shared/photo.jpg", &link).unwrap();
+        let mut ctx = test_ctx();
+        let mut v = opened(link.clone());
+        ctrl(&mut v, u32::from(b'r'), &mut ctx);
+        land(&mut v, &mut ctx);
+        assert!(
+            std::fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(opened(real.clone()).status_texts(&ctx)[2], "4 x 6");
+        let mode = std::fs::metadata(&real).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o640);
+        let names: Vec<_> = std::fs::read_dir(dir.path().join("shared"))
+            .unwrap()
+            .collect();
+        assert_eq!(names.len(), 1, "no temporary file left");
+    }
+
+    #[test]
+    fn a_png_or_an_animated_png_turns_on_screen_only_and_leaves_its_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ctx = test_ctx();
+        for (name, bytes, animated, turned) in [
+            ("still.png", see_through_png(), false, "2 x 4"),
+            ("spin.png", apng(), true, "2 x 6"),
+        ] {
+            let path = dir.path().join(name);
+            std::fs::write(&path, &bytes).unwrap();
+            let mut v = opened(path.clone());
+            assert_eq!(v.picture.as_ref().unwrap().animated(), animated, "{name}");
+            ctrl(&mut v, u32::from(b'r'), &mut ctx);
+            assert!(v.saving.is_none() && v.questions.is_empty(), "{name}");
+            assert_eq!(v.view.turns, 1, "{name}");
+            assert_eq!(v.status_texts(&ctx)[2], turned, "{name}");
+            assert_eq!(
+                v.status_texts(&ctx)[0],
+                "Only a JPEG turns in its file. Save As keeps the turned picture."
+            );
+            let flip = &v.bar.menus[menu::title::IMAGE][menu::row::FLIP_H];
+            assert!(matches!(flip, MenuItem::Entry { enabled: false, .. }));
+            v.command(menu::title::IMAGE, menu::row::FLIP_H, &ctx);
+            assert_eq!(v.view.turns, 1, "{name}: a flip does nothing");
+            assert_eq!(
+                std::fs::read(&path).unwrap(),
+                bytes,
+                "{name} is left as it was"
+            );
+        }
+    }
+
+    #[test]
+    fn the_note_goes_with_the_next_open() {
+        let dir = folder(&[("a.bmp", 4, 2), ("b.bmp", 4, 4)]);
+        let mut ctx = test_ctx();
+        let mut v = opened(dir.path().join("a.bmp"));
+        ctrl(&mut v, u32::from(b'r'), &mut ctx);
+        assert_ne!(v.status_texts(&ctx)[0], "a.bmp");
+        v.go(Step::Next);
+        assert_eq!(v.status_texts(&ctx)[0], "b.bmp");
+    }
+
+    #[test]
+    fn save_as_writes_the_picture_turned_as_the_view_shows_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let png = dir.path().join("pic.png");
+        std::fs::write(&png, see_through_png()).unwrap();
+        let want = rgba(&png);
+        let mut ctx = test_ctx();
+        let mut v = opened(png);
+        ctrl(&mut v, u32::from(b'r'), &mut ctx);
+        save_as(&mut v, &mut ctx, dir.path().join("turned"), 0);
+        let got = rgba(&dir.path().join("turned.png"));
+        assert_eq!(got.dimensions(), (2, 4));
+        let px: Vec<[u8; 4]> = want.pixels().map(|p| p.0).collect();
+        let turned = Orient::CW.apply(&px, (4, 2));
+        for (g, w) in got.pixels().zip(turned) {
+            assert!(near(g.0, w, 1), "{g:?} for {w:?}");
+        }
+    }
+
+    #[test]
+    fn a_read_only_jpeg_turns_on_screen_with_a_note() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("photo.jpg");
+        std::fs::write(&path, jpeg(None)).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).unwrap();
+        // Root writes through any mode, so there is nothing to check.
+        if std::fs::OpenOptions::new().write(true).open(&path).is_ok() {
+            return;
+        }
+        let mut ctx = test_ctx();
+        let mut v = opened(path.clone());
+        ctrl(&mut v, u32::from(b'r'), &mut ctx);
+        assert!(v.saving.is_none() && error(&v).is_none());
+        assert_eq!(v.view.turns, 1);
+        assert_eq!(
+            v.status_texts(&ctx)[0],
+            "The file is read-only. Save As keeps the turned picture."
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), jpeg(None));
+    }
+
+    #[test]
+    fn a_jpeg_changed_after_it_opened_is_not_turned_and_shows_as_it_is_now() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("photo.jpg");
+        std::fs::write(&path, jpeg(None)).unwrap();
+        let mut ctx = test_ctx();
+        let mut v = opened(path.clone());
+        assert_eq!(v.status_texts(&ctx)[2], "6 x 4");
+        let edited = jpeg(Some(
+            b"MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0".to_vec(),
+        ));
+        std::fs::write(&path, &edited).unwrap();
+        ctrl(&mut v, u32::from(b'r'), &mut ctx);
+        land(&mut v, &mut ctx);
+        assert_eq!(std::fs::read(&path).unwrap(), edited, "nothing written");
+        assert_eq!(
+            error(&v).as_deref(),
+            Some(
+                "photo.jpg changed after it was opened, so it was not turned. It now shows as it is."
+            )
+        );
+        assert_eq!(v.status_texts(&ctx)[2], "4 x 6", "read again");
+    }
+
+    #[test]
+    fn save_as_writes_the_file_as_it_is_now_when_it_changed_after_it_opened() {
+        let dir = folder(&[("a.bmp", 4, 4)]);
+        let mut ctx = test_ctx();
+        let mut v = opened(dir.path().join("a.bmp"));
+        std::fs::write(dir.path().join("a.bmp"), bmp(3, 5)).unwrap();
+        save_as(&mut v, &mut ctx, dir.path().join("b"), 0);
+        assert_eq!(rgba(&dir.path().join("b.png")).dimensions(), (3, 5));
+    }
+
+    #[test]
+    fn a_failing_or_panicking_encoder_leaves_the_file_it_would_replace() {
+        let dir = folder(&[("a.bmp", 4, 4)]);
+        let target = dir.path().join("b.png");
+        std::fs::write(&target, b"old").unwrap();
+        let mut ctx = test_ctx();
+        let encoders: [(Encoder, &str); 2] = [
+            (|_, _, _, _| Err("no room".into()), "no room"),
+            (
+                |_, _, _, _| panic!("an encoder that stops"),
+                "The picture stopped encoding before it was done.",
+            ),
+        ];
+        for (encoder, said) in encoders {
+            let mut v = opened(dir.path().join("a.bmp"));
+            v.encoder = encoder;
+            v.saveas_dialog();
+            v.saveas.as_mut().unwrap().dlg.set_filter(0);
+            v.saveas_picked(target.clone());
+            answer(&mut v, &mut ctx, true);
+            land(&mut v, &mut ctx);
+            assert_eq!(std::fs::read(&target).unwrap(), b"old", "{said}");
+            assert_eq!(
+                error(&v),
+                Some(format!("Cannot save b.png: {said}")),
+                "{said}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_slideshow_holds_under_save_as_which_writes_the_picture_it_opened_on() {
+        let dir = folder(&[("a.bmp", 4, 4), ("b.bmp", 6, 2)]);
+        let mut ctx = test_ctx();
+        let mut v = opened(dir.path().join("a.bmp"));
+        v.slideshow(true);
+        v.saveas_dialog();
+        v.due(Instant::now() + SLIDE * 2);
+        assert_eq!(name(&v), "a.bmp", "held while Save As is up");
+        v.go(Step::Next);
+        assert_eq!(name(&v), "b.bmp");
+        v.saveas.as_mut().unwrap().dlg.set_filter(0);
+        v.saveas_picked(dir.path().join("c"));
+        land(&mut v, &mut ctx);
+        assert_eq!(rgba(&dir.path().join("c.png")).dimensions(), (4, 4));
+        assert_eq!(v.slide_due, None, "the copy shows and the slideshow ends");
+    }
+
+    #[test]
+    fn a_write_refuses_input_until_it_lands_then_acts_on_a_close_box_pressed_meanwhile() {
+        let dir = folder(&[("a.bmp", 6, 2), ("b.bmp", 4, 4)]);
+        let mut ctx = test_ctx();
+        let mut v = opened(dir.path().join("a.bmp"));
+        v.encoder = |_, _, _, _| {
+            std::thread::sleep(Duration::from_millis(200));
+            Ok(b"slow".to_vec())
+        };
+        v.saveas_dialog();
+        v.saveas_picked(dir.path().join("c"));
+        assert!(v.saving.is_some());
+        press(&mut v, keysym::RIGHT, &mut ctx);
+        assert_eq!(name(&v), "a.bmp", "no stepping while it writes");
+        assert!(!v.event(MAIN, Event::CloseRequest, &mut ctx).quit);
+        assert!(
+            land(&mut v, &mut ctx).quit,
+            "the close box quits once it landed"
+        );
+        assert_eq!(std::fs::read(dir.path().join("c.bmp")).unwrap(), b"slow");
+    }
+
+    #[test]
+    fn the_replace_question_and_the_quality_row_are_pinned_per_interface() {
+        reprisekit::pins::fonts();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("photo.jpg");
+        std::fs::write(&path, jpeg(None)).unwrap();
+        let mut got = Vec::new();
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            let mut ctx = test_ctx();
+            ctx.theme = reprisekit::interfaces::theme_for(i);
+            let mut v = opened(path.clone());
+            v.prime(&mut ctx);
+            v.saveas_dialog();
+            v.saveas_picked(path.clone());
+            let win = v.questions.win().expect("the question");
+            let child = (v.children().into_iter())
+                .find(|c| c.id == win)
+                .expect("its window");
+            let mut c = Canvas::new(child.size.0 as u32, child.size.1 as u32);
+            v.draw(win, &mut c, &ctx);
+            got.push((format!("{i:?} replace-shown"), fnv(&c)));
+            answer(&mut v, &mut ctx, false);
+            v.saveas = None;
+
+            v.saveas_dialog();
+            let (w, h) = v.saveas.as_ref().unwrap().dlg.client();
+            let mut c = Canvas::new(w as u32, h as u32);
+            v.draw(save::SAVE_AS, &mut c, &ctx);
+            let band = Rect::new(
+                0,
+                h - repriseapp::saveas::QUALITY_ROW_H - 12,
+                w,
+                repriseapp::saveas::QUALITY_ROW_H + 12,
+            );
+            got.push((
+                format!("{i:?} quality row"),
+                reprisekit::pins::fnv_in(&c, band),
+            ));
+        }
+        let file = reprisekit::crate_dir!().join("tests/pins/saving.txt");
         reprisekit::pins::check_file(&file, &got);
     }
 }

@@ -35,6 +35,7 @@ const COMMANDS: [Command; 3] = [
         None,
         &[
             Some((title::FILE, row::OPEN)),
+            Some((title::FILE, row::SAVE_AS)),
             Some((title::FILE, row::SHOW_IN_FOLDER)),
             Some((title::FILE, row::BACKGROUND)),
             None,

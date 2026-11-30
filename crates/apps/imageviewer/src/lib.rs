@@ -12,7 +12,9 @@ mod folder;
 mod input;
 mod load;
 mod menu;
+mod orient;
 mod print;
+mod save;
 mod strip;
 mod toolbar;
 mod walk;
@@ -113,6 +115,18 @@ struct Viewer {
     delete: Asks<(PathBuf, bool)>,
     error: ErrorBox,
     open: Option<FileDlg>,
+    saveas: Option<save::SaveAs>,
+    /// Save As's last JPEG quality.
+    quality: u8,
+    /// Save As's question whether to replace a file, and the type to write it as.
+    questions: Asks<(PathBuf, reprisefs::stillfile::Still)>,
+    /// The write running on its worker; the windows take no input meanwhile.
+    saving: Option<save::Saving>,
+    encoder: save::Encoder,
+    /// What the status bar says in place of the picture's name until the next picture opens.
+    note: Option<String>,
+    /// Wakes the loop from a worker; None under test.
+    waker: Option<repriseapp::Waker>,
     host: Host,
     dialog_text: Rc<TextRenderer>,
     forms: Theme,
@@ -178,6 +192,13 @@ impl Viewer {
             delete: Asks::new(DELETE),
             error: ErrorBox::default(),
             open: None,
+            saveas: None,
+            quality: repriseapp::saveas::DEFAULT_QUALITY,
+            questions: Asks::new(save::QUESTION),
+            saving: None,
+            encoder: save::encode,
+            note: None,
+            waker: None,
             host: Host::default(),
             dialog_text: repriseapp::start_text(),
             forms: Theme::default(),
@@ -216,6 +237,7 @@ impl Viewer {
     fn load_current(&mut self) {
         self.generation += 1;
         self.picture = None;
+        self.note = None;
         self.rendered = None;
         self.asked = None;
         self.frame_due = None;
@@ -341,7 +363,7 @@ impl Viewer {
     fn due(&mut self, now: Instant) {
         if self.slide_due.is_some_and(|at| at <= now) {
             self.slide_due = Some(now + SLIDE);
-            if self.folder.step(Step::Next) {
+            if !self.asking() && self.folder.step(Step::Next) {
                 self.load_current();
             }
         }
@@ -442,6 +464,14 @@ impl Viewer {
         self.host.icons.prime(&mut ctx.icons);
     }
 
+    fn file_dlg(&self, win: WinId) -> Option<&FileDlg> {
+        match win {
+            OPEN => self.open.as_ref(),
+            save::SAVE_AS => self.saveas.as_ref().map(|s| &s.dlg),
+            _ => None,
+        }
+    }
+
     fn drain(&mut self) -> bool {
         let Some(rx) = self.msgs.take() else {
             return false;
@@ -490,6 +520,7 @@ impl App for Viewer {
     }
 
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
+        self.waker = Some(waker.clone());
         let (post, rx) = Poster::channel(waker);
         self.jobs = Some(load::spawn(post.clone()));
         self.timer = Some(Timer::spawn(post));
@@ -504,29 +535,49 @@ impl App for Viewer {
         kids.extend(self.delete.child(&self.dialog_text, &self.forms));
         kids.extend(self.error.child(&self.dialog_text, &self.forms));
         kids.extend(self.printing.children());
-        if let Some(d) = &self.open {
-            kids.push(Child {
-                id: OPEN,
-                title: tr!("title-open"),
-                size: d.client(),
-                fixed: false,
-                modal: true,
-            });
+        for (id, dlg, title) in [
+            (OPEN, self.open.as_ref(), tr!("title-open")),
+            (
+                save::SAVE_AS,
+                self.file_dlg(save::SAVE_AS),
+                tr!("title-save-as"),
+            ),
+        ] {
+            if let Some(d) = dlg {
+                kids.push(Child {
+                    id,
+                    title,
+                    size: d.client(),
+                    fixed: false,
+                    modal: true,
+                });
+            }
         }
+        kids.extend(self.questions.child(&self.dialog_text, &self.forms));
         kids
     }
 
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         self.prime(ctx);
+        if self.saving.is_some() && repriseapp::jobbox::is_input(&ev) {
+            if let (MAIN, Event::CloseRequest, Some(s)) = (win, &ev, &mut self.saving) {
+                s.close = true;
+            }
+            return Reply::none();
+        }
         if win != MAIN {
             self.alt_arm.interrupt();
         }
-        let printed = win == MAIN && matches!(ev, Event::Wake) && self.printing.wake();
+        let woke = win == MAIN && matches!(ev, Event::Wake);
+        let printed = woke && self.printing.wake();
+        let saved = woke.then(|| self.save_woke()).flatten();
         let reply = match win {
             w if self.printing.owns(w) => self.print_event(w, ev, ctx),
             w if self.delete.owns(w) => self.delete_event(w, ev),
             w if self.error.owns(w) => self.error.event(w, &ev, &self.dialog_text, &self.forms),
+            w if self.questions.owns(w) => self.question_event(w, ev),
             OPEN => self.open_event(ev, ctx),
+            save::SAVE_AS => self.saveas_event(ev, ctx),
             _ => {
                 let reply = self.main_event(ev, ctx);
                 Reply {
@@ -536,6 +587,10 @@ impl App for Viewer {
             }
         };
         self.sync_menus();
+        let reply = match saved {
+            Some(saved) => saved.and(reply),
+            None => reply,
+        };
         Reply {
             redraw_all: reply.redraw_all || printed,
             ..reply
@@ -547,8 +602,9 @@ impl App for Viewer {
             w if self.printing.owns(w) => self.printing.draw(w, c, ctx),
             w if self.delete.owns(w) => self.delete.draw(c, &self.forms, &self.dialog_text),
             w if self.error.owns(w) => self.error.draw(c, &self.forms, &self.dialog_text),
-            OPEN => {
-                if let Some(d) = &self.open {
+            w if self.questions.owns(w) => self.questions.draw(c, &self.forms, &self.dialog_text),
+            OPEN | save::SAVE_AS => {
+                if let Some(d) = self.file_dlg(win) {
                     let (w, h) = d.client();
                     let paint = Paint {
                         s: 1,
@@ -587,7 +643,7 @@ impl Extended for Viewer {
         if self.printing.owns(win) {
             return self.printing.parent(win);
         }
-        Some(MAIN)
+        self.questions.parent(win).or(Some(MAIN))
     }
 
     fn drop_form(&mut self, win: WinId) -> Option<DropForm<'_>> {
@@ -595,7 +651,8 @@ impl Extended for Viewer {
     }
 
     fn min_size(&self, win: WinId) -> Option<(i32, i32)> {
-        (win == OPEN).then(|| self.open.as_ref().map_or(CLIENT, FileDlg::min_client))
+        matches!(win, OPEN | save::SAVE_AS)
+            .then(|| self.file_dlg(win).map_or(CLIENT, FileDlg::min_client))
     }
 
     fn popup(&mut self, win: WinId, ctx: &Ctx) -> Option<Box<dyn Hosted + '_>> {
@@ -610,11 +667,13 @@ impl Extended for Viewer {
     }
 
     fn drop_file_dialog(&mut self, win: WinId) -> Option<FileDrop<'_>> {
-        if win != OPEN {
-            return None;
-        }
+        let dlg = match win {
+            OPEN => self.open.as_mut()?,
+            save::SAVE_AS => &mut self.saveas.as_mut()?.dlg,
+            _ => return None,
+        };
         Some(FileDrop {
-            dlg: self.open.as_mut()?,
+            dlg,
             host: &mut self.host,
         })
     }
@@ -625,8 +684,9 @@ impl Extended for Viewer {
             w if self.printing.owns(w) => self.printing.access(w, tree, ctx),
             w if self.delete.owns(w) => self.delete.access(tree, dt, forms),
             w if self.error.owns(w) => self.error.access(tree, dt, forms),
-            OPEN => {
-                if let Some(d) = &self.open {
+            w if self.questions.owns(w) => self.questions.access(tree, dt, forms),
+            OPEN | save::SAVE_AS => {
+                if let Some(d) = self.file_dlg(win) {
                     let (w, h) = d.client();
                     d.access(tree, Rect::new(0, 0, w, h), dt, forms.fonts.size_px);
                 }
