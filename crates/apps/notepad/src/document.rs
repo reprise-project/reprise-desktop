@@ -326,7 +326,11 @@ pub(crate) fn open_failed_text(path: &Path, e: &std::io::Error) -> String {
     let path = path.display().to_string();
     match e.kind() {
         ErrorKind::NotFound => tr!("open-not-found", path = path),
-        ErrorKind::FileTooLarge => tr!("open-too-large", path = path),
+        ErrorKind::FileTooLarge => tr!(
+            "open-too-large",
+            path = path,
+            limit = reprisefs::props::short_size(MAX_OPEN_BYTES)
+        ),
         ErrorKind::InvalidInput | ErrorKind::IsADirectory => tr!("open-not-a-file", path = path),
         ErrorKind::PermissionDenied => tr!("open-denied", path = path),
         _ => tr!("open-failed", path = path, error = e.to_string()),

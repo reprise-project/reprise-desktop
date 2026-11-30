@@ -2858,6 +2858,16 @@ fn a_recovery_file_another_window_took_first_is_named_as_gone() {
 }
 
 #[test]
+fn the_too_large_box_states_the_open_limit() {
+    let e = std::io::Error::from(std::io::ErrorKind::FileTooLarge);
+    assert_eq!(
+        open_failed_text(Path::new("/logs/big.log"), &e),
+        "The file /logs/big.log is too large for Notepad, which opens files up to 32.0 MB.\n\
+         Use another editor to edit the file."
+    );
+}
+
+#[test]
 fn each_recovery_prompt_names_its_document_and_counts_them() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let dir = tmp.path().to_path_buf();

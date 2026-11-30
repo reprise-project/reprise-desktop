@@ -133,7 +133,7 @@ open-not-found =
     File not found.
     Please verify the correct file name was given.
 open-too-large =
-    The file { $path } is too large for Notepad.
+    The file { $path } is too large for Notepad, which opens files up to { $limit }.
     Use another editor to edit the file.
 open-not-a-file =
     Cannot open { $path }.
