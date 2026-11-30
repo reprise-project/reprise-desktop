@@ -58,6 +58,8 @@ use reprisekit::{controls::menu, controls::tooltip, controls::treeview};
 /// The task pane's width and its gap to the view at 100% text; both grow with the text.
 const TASK_W: i32 = 200;
 const TASK_VIEW_GAP: i32 = 10;
+/// The task pane folds away when the list beside it would be narrower than this.
+const MIN_VIEW_W: i32 = 160;
 /// Fixed widths of the status bar's size and zone panels.
 const SIZE_PANEL_W: i32 = 76;
 const ZONE_PANEL_W: i32 = 153;
@@ -295,13 +297,11 @@ pub fn layout(
     let height = (bottom - top).max(0);
 
     let (bar, tree, tasks, view_x) = if !settings.folders {
-        let w = cm.text.len(TASK_W).min(client.width);
-        (
-            None,
-            None,
-            Some(Rect::new(client.x, top, w, height)),
-            (client.x + w + cm.text.len(TASK_VIEW_GAP)).min(client.right()),
-        )
+        let w = cm.text.len(TASK_W);
+        let view_x = client.x + w + cm.text.len(TASK_VIEW_GAP);
+        let fits = client.right() - view_x >= cm.text.len(MIN_VIEW_W);
+        let tasks = fits.then(|| Rect::new(client.x, top, w, height));
+        (None, None, tasks, if fits { view_x } else { client.x })
     } else {
         let bar_width = cm.text.len(bar_width);
         let frame = Rect::new(
@@ -1307,6 +1307,33 @@ mod tests {
             assert_eq!(lay.tasks.expect("task pane").width, w, "{px} px text");
             assert_eq!(lay.view.inset(FIELD_PAD).x, view_x, "{px} px text");
         }
+    }
+
+    #[test]
+    fn the_task_pane_folds_away_in_a_window_too_narrow_for_it() {
+        let s = Settings {
+            folders: false,
+            status_bar: false,
+            ..Settings::default()
+        };
+        let cm = ControlMetrics::CLASSIC.grown(reprisekit::theme::TextUnits::new(22, 11));
+        let lay = |w| layout((w, 573), &s, 200, statusbar::HEIGHT, 0, &cm);
+        let narrow = lay(480);
+        assert_eq!(
+            narrow.tasks, None,
+            "a 480 px window at 22 px text has no task pane"
+        );
+        assert_eq!(
+            narrow.view.inset(FIELD_PAD).x,
+            0,
+            "the list takes the whole width"
+        );
+        assert_eq!(
+            lay(740).tasks.map(|r| r.width),
+            Some(400),
+            "a 740 px window keeps it"
+        );
+        assert_eq!(lay(739).tasks, None);
     }
 
     /// Blue's rebar is 86 px with no closing line; the task pane starts under it.
