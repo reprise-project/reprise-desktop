@@ -103,9 +103,11 @@ enum Wake {
         path: String,
         strength: Option<u8>,
     },
-    Bitrate {
+    /// A radio's new bitrate (kbit/s) or the end of its scan (`LastScan`).
+    Link {
         path: String,
-        kbit: u32,
+        kbit: Option<u32>,
+        scan: Option<i64>,
     },
     Ran {
         device: Option<String>,
@@ -115,20 +117,22 @@ enum Wake {
     Quit,
 }
 
-/// The wake a `PropertiesChanged` on `path` is worth: a radio's bitrate and an access point's
-/// strength are patched in place; a bare `LastScan` stamp is none; anything else rebuilds.
+/// The wake a `PropertiesChanged` on `path` is worth: a radio's bitrate and scan stamp and an
+/// access point's strength are patched in place; anything else rebuilds.
 fn wake_for_change(path: &str, iface: &str, changed: &Props) -> Option<Wake> {
     if iface == WIRELESS_IFACE
         && !changed.is_empty()
         && changed.keys().all(|k| k == "LastScan" || k == "Bitrate")
     {
-        let rate = changed.get("Bitrate")?;
-        return Some(match u32::try_from(rate.clone()) {
-            Ok(kbit) => Wake::Bitrate {
+        let kbit = changed.get("Bitrate").map(|v| u32::try_from(v.clone()));
+        let scan = changed.get("LastScan").map(|v| i64::try_from(v.clone()));
+        return Some(match (kbit.transpose(), scan.transpose()) {
+            (Ok(kbit), Ok(scan)) => Wake::Link {
                 path: path.to_string(),
                 kbit,
+                scan,
             },
-            Err(_) => Wake::Bus,
+            _ => Wake::Bus,
         });
     }
     if iface == AP_IFACE
@@ -169,14 +173,19 @@ fn patch_strength(snapshot: &mut Snapshot, path: &str, strength: Option<u8>) -> 
     true
 }
 
-/// Patch a radio's new bitrate (kbit/s) into the snapshot; false when no Wi-Fi device has that
-/// path.
-fn patch_bitrate(snapshot: &mut Snapshot, path: &str, kbit: u32) -> bool {
+/// Patch a radio's new bitrate (kbit/s) and scan stamp into the snapshot; false when no Wi-Fi
+/// device has that path.
+fn patch_link(snapshot: &mut Snapshot, path: &str, kbit: Option<u32>, scan: Option<i64>) -> bool {
     let Some(d) = (snapshot.devices.iter_mut()).find(|d| d.path == path && d.kind == Kind::Wifi)
     else {
         return false;
     };
-    d.speed_mbit = kbit / 1000;
+    if let Some(kbit) = kbit {
+        d.speed_mbit = kbit / 1000;
+    }
+    if let (Some(scan), Some(w)) = (scan, d.wifi.as_mut()) {
+        w.last_scan = scan;
+    }
     true
 }
 
@@ -252,8 +261,8 @@ async fn run(
                         rebuild = true;
                     }
                 }
-                Wake::Bitrate { path, kbit } => {
-                    if !patch_bitrate(&mut snapshot, &path, kbit) {
+                Wake::Link { path, kbit, scan } => {
+                    if !patch_link(&mut snapshot, &path, kbit, scan) {
                         rebuild = true;
                     }
                 }
@@ -350,6 +359,7 @@ fn ran(cmd: &Cmd, result: Result<Option<NmMsg>, Failure>) -> Wake {
         Err(Failure::Text(why)) => {
             log::warn!("{cmd:?} failed: {why}");
             match cmd {
+                Cmd::Scan(_) => (None, None),
                 Cmd::RenameProfile { device, .. } => {
                     let device = device.clone();
                     (Some(Box::new(NmMsg::RenameRefused { device, why })), None)

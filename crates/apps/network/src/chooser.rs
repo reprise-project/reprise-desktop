@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
 
 use repriseapp::ctxmenu::{self, Popup, Step};
 use repriseapp::{BTN_LEFT, BTN_RIGHT, Ctx, KeyInput};
@@ -75,6 +76,9 @@ pub enum Outcome {
     Rescan,
     Close,
 }
+
+/// The longest a dropped network's row is kept with no scan ending.
+const KEEP_MAX: Duration = Duration::from_secs(60);
 
 /// One per SSID; `ap` is the strongest access point carrying it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -207,6 +211,11 @@ pub struct Chooser {
     pressed: Option<Option<nm::Ssid>>,
     /// The pointer's last point on the window or its row menu, None once it left the window.
     pointer: Option<(i32, i32)>,
+    /// The radio's `LastScan` at the last refresh. NetworkManager drops a network it has not
+    /// heard from in a while, even with no scan since: its row stays until a scan ends.
+    scan: Option<i64>,
+    /// When each row NetworkManager dropped began to be kept ([`Chooser::kept`]).
+    kept_since: HashMap<nm::Ssid, Instant>,
 }
 
 impl Chooser {
@@ -244,12 +253,18 @@ impl Chooser {
             held: false,
             pressed: None,
             pointer: None,
+            scan: None,
+            kept_since: HashMap::new(),
         };
         c.refresh(d);
         c
     }
 
     pub fn refresh(&mut self, d: &nm::Device) {
+        self.refresh_at(d, Instant::now());
+    }
+
+    fn refresh_at(&mut self, d: &nm::Device, now: Instant) {
         self.name.clone_from(&d.shell_name);
         if matches!(d.state, nm::State::Connected | nm::State::Failed) {
             self.connecting = None;
@@ -258,11 +273,63 @@ impl Chooser {
             Some(w) => rows_for(w, d.state, &self.connecting),
             None => Vec::new(),
         };
+        let scan = (d.wifi.as_ref()).map(|w| w.last_scan).filter(|&s| s >= 0);
+        let on = !matches!(d.state, nm::State::Unmanaged | nm::State::Unavailable);
+        let kept = match &d.wifi {
+            Some(w) if on && d.hotspot.is_none() && scan.is_some() && scan == self.scan => {
+                self.kept(w, &rows, d.state, now)
+            }
+            _ => Vec::new(),
+        };
+        self.kept_since
+            .retain(|ssid, _| kept.iter().any(|r| r.ssid == *ssid));
+        if !kept.is_empty() {
+            rows.extend(kept);
+            sort_rows(&mut rows);
+        }
+        self.scan = scan;
         if self.held {
             let was = |r: &NetRow| self.rows.iter().position(|o| o.ssid == r.ssid);
             rows.sort_by_key(|r| was(r).unwrap_or(usize::MAX));
         }
         self.set_rows(rows);
+    }
+
+    /// The earlier rows `rows` lacks, with no access point named and `w`'s saved state; one
+    /// forgotten since or kept past [`KEEP_MAX`] goes.
+    fn kept(
+        &mut self,
+        w: &nm::Wifi,
+        rows: &[NetRow],
+        state: nm::State,
+        now: Instant,
+    ) -> Vec<NetRow> {
+        let mut out = Vec::new();
+        for row in self
+            .rows
+            .iter()
+            .filter(|o| !rows.iter().any(|r| r.ssid == o.ssid))
+        {
+            let since = *self.kept_since.entry(row.ssid.clone()).or_insert(now);
+            let saved = w.saved.get(&row.ssid);
+            if now.duration_since(since) > KEEP_MAX || (row.known && saved.is_none()) {
+                continue;
+            }
+            let mut row = NetRow {
+                ap: "/".into(),
+                active: false,
+                ..row.clone()
+            };
+            if let Some(s) = saved {
+                row.known = true;
+                row.keyless = !s.has_key;
+                row.manual = s.manual;
+                row.profiles.clone_from(&s.profiles);
+            }
+            row.tag = tag(&row, state, &self.connecting);
+            out.push(row);
+        }
+        out
     }
 
     /// Shows `rows`, keeping the picked network picked wherever it moved.
@@ -893,6 +960,10 @@ mod tests {
                 },
                 ap("/ap/5", "Neighbour", 50, nm::Security::Psk),
             ],
+            last_scan: 1000,
+            saved: ["Home", "Work"]
+                .map(|s| (s.into(), nm::Saved::default()))
+                .into(),
         }
     }
 
@@ -1024,6 +1095,85 @@ mod tests {
     }
 
     #[test]
+    fn a_network_dropped_with_no_scan_since_keeps_its_row_until_a_scan_ends() {
+        let mut c = chooser();
+        let mut d = left();
+        c.refresh(&d);
+        assert_eq!(ssids(&c), ["Home", "Work", "Cafe", "Neighbour"]);
+        let home = &c.rows[0];
+        assert!(!home.active);
+        assert_eq!(
+            home.ap, "/",
+            "a join lets NetworkManager pick the access point"
+        );
+        assert_eq!(home.tag, "Automatic");
+        d.wifi.as_mut().unwrap().last_scan = 2000;
+        c.refresh(&d);
+        assert_eq!(
+            ssids(&c),
+            ["Work", "Neighbour"],
+            "a scan ended without them"
+        );
+    }
+
+    /// The device after Disconnect with Home and Cafe dropped and no scan since.
+    fn left() -> nm::Device {
+        let mut d = device();
+        d.state = nm::State::Disconnected;
+        let w = d.wifi.as_mut().unwrap();
+        w.active_ssid = None;
+        w.aps
+            .retain(|a| a.ssid != "Home".into() && a.ssid != "Cafe".into());
+        d
+    }
+
+    #[test]
+    fn a_kept_row_goes_after_a_minute_without_a_scan() {
+        let mut c = chooser();
+        let t = Instant::now();
+        c.refresh_at(&left(), t);
+        assert_eq!(ssids(&c), ["Home", "Work", "Cafe", "Neighbour"]);
+        c.refresh_at(&left(), t + KEEP_MAX);
+        assert_eq!(ssids(&c).len(), 4);
+        c.refresh_at(&left(), t + KEEP_MAX + Duration::from_secs(1));
+        assert_eq!(ssids(&c), ["Work", "Neighbour"]);
+    }
+
+    #[test]
+    fn a_kept_row_of_a_network_forgotten_since_goes() {
+        let mut c = chooser();
+        let mut d = left();
+        d.wifi.as_mut().unwrap().saved.remove(&"Home".into());
+        c.refresh(&d);
+        assert_eq!(ssids(&c), ["Work", "Cafe", "Neighbour"]);
+    }
+
+    #[test]
+    fn no_row_is_kept_for_a_hotspot_or_a_radio_with_no_scan_stamp() {
+        let hotspot: fn(&mut nm::Device) = |d| d.hotspot = Some("/settings/9".into());
+        let unstamped: fn(&mut nm::Device) = |d| d.wifi.as_mut().unwrap().last_scan = -1;
+        for change in [hotspot, unstamped] {
+            let mut d = device();
+            change(&mut d);
+            let mut c = Chooser::new(&d, TextUnits::ONE);
+            let mut l = left();
+            change(&mut l);
+            c.refresh(&l);
+            assert_eq!(ssids(&c), ["Work", "Neighbour"]);
+        }
+    }
+
+    #[test]
+    fn a_radio_gone_off_keeps_no_rows() {
+        let mut c = chooser();
+        let mut d = device();
+        d.state = nm::State::Unavailable;
+        d.wifi.as_mut().unwrap().aps.clear();
+        c.refresh(&d);
+        assert!(c.rows.is_empty());
+    }
+
+    #[test]
     fn caption_per_security() {
         assert_eq!(caption(nm::Security::Open), "Unsecured wireless network");
         assert_eq!(
@@ -1140,6 +1290,8 @@ mod tests {
         d.wifi = Some(nm::Wifi {
             active_ssid: None,
             strength: 0,
+            last_scan: 0,
+            saved: Default::default(),
             aps: vec![nm::AccessPoint {
                 known: true,
                 keyless: true,
@@ -1303,6 +1455,8 @@ mod tests {
         d.wifi = Some(nm::Wifi {
             active_ssid: None,
             strength: 0,
+            last_scan: 0,
+            saved: Default::default(),
             aps: vec![
                 ap("/ap/8", "eduroam", 60, nm::Security::Enterprise),
                 nm::AccessPoint {
@@ -1344,6 +1498,8 @@ mod tests {
         d.wifi = Some(nm::Wifi {
             active_ssid: None,
             strength: 0,
+            last_scan: 0,
+            saved: Default::default(),
             aps: vec![ap("/ap/7", "Lab", 60, nm::Security::Sae)],
         });
         let mut c = Chooser::new(&d, TextUnits::ONE);
@@ -1663,6 +1819,7 @@ mod tests {
         assert_eq!(c.selected().unwrap().ssid, "Cafe".into());
         let mut gone = wifi();
         gone.aps.remove(0);
+        gone.last_scan += 1;
         c.refresh(&nm::Device {
             wifi: Some(gone),
             ..device()
@@ -1759,6 +1916,7 @@ mod tests {
         assert_eq!(c.list.selected_row(), Some(2));
         let mut w = wifi();
         w.aps.remove(4);
+        w.last_scan += 1;
         c.refresh(&nm::Device {
             wifi: Some(w),
             ..device()

@@ -695,7 +695,7 @@ pub(super) async fn act(conn: &Connection, cmd: &Cmd) -> Result<(), Failure> {
                 }
             }
         }
-        Cmd::Rescan(device) => {
+        Cmd::Rescan(device) | Cmd::Scan(device) => {
             let empty: HashMap<&str, Variant<'_>> = HashMap::new();
             proxy(conn, device, WIRELESS_IFACE)
                 .await?

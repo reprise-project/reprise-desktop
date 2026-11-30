@@ -252,7 +252,8 @@ impl NetApp {
 
     /// The chooser for radio `path`, in place of the one open, whose key prompt or login dialog
     /// closes unanswered. A chooser already showing `path` stays with its pick and prompts. A
-    /// chooser that was open comes back as the window to raise, since it is already mapped.
+    /// chooser that was open comes back as the window to raise, since it is already mapped. A new
+    /// one asks for a scan, as a connected radio may not have scanned for minutes.
     fn open_chooser(&mut self, path: &str) -> Option<WinId> {
         if self.chooser.as_ref().is_some_and(|c| c.device_path == path) {
             return Some(CHOOSER);
@@ -264,6 +265,7 @@ impl NetApp {
         self.close_chooser();
         self.chooser = Some(c);
         self.sync_refused();
+        self.send(nm::Cmd::Scan(path.to_string()));
         was_open.then_some(CHOOSER)
     }
 
@@ -2003,6 +2005,18 @@ mod tests {
     use super::*;
     use repriseapp::{Extended, KeyInput};
 
+    /// The next command sent, past the scans a chooser asks for as it opens.
+    fn next_cmd(
+        sent: &async_channel::Receiver<nm::Cmd>,
+    ) -> Result<nm::Cmd, async_channel::TryRecvError> {
+        loop {
+            match sent.try_recv() {
+                Ok(nm::Cmd::Scan(_)) => {}
+                r => return r,
+            }
+        }
+    }
+
     fn ctrl_v() -> Event {
         let sym = u32::from(b'v');
         Event::Key(KeyInput {
@@ -2169,7 +2183,7 @@ mod tests {
         let (_, win) = shown(&app).unwrap();
         app.event(win, Event::CloseRequest, &mut ctx);
         assert!(
-            sent.try_recv().is_err(),
+            next_cmd(&sent).is_err(),
             "closing the question deletes nothing"
         );
         assert_eq!(shown(&app).map(|(t, _)| t).as_deref(), Some("unreadable"));
@@ -2184,10 +2198,10 @@ mod tests {
         app.tell("Import", "unreadable");
         let (_, win) = shown(&app).unwrap();
         app.event(win, enter(), &mut ctx);
-        assert_eq!(sent.try_recv(), Ok(nm::Cmd::DeleteVpn("/conn/a".into())));
+        assert_eq!(next_cmd(&sent), Ok(nm::Cmd::DeleteVpn("/conn/a".into())));
         let (_, win) = shown(&app).expect("the notice is up after the answer");
         app.event(win, enter(), &mut ctx);
-        assert!(sent.try_recv().is_err(), "OK on the notice deletes nothing");
+        assert!(next_cmd(&sent).is_err(), "OK on the notice deletes nothing");
     }
 
     fn ovpn_sheet(conn: &str) -> VpnWin {
@@ -2335,6 +2349,11 @@ mod tests {
         };
         app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
         app.folder_outcome(folder::Outcome::ViewWireless("/dev/1".into()), &ctx);
+        assert_eq!(
+            sent.try_recv(),
+            Ok(nm::Cmd::Scan("/dev/1".into())),
+            "the chooser asks for a scan as it opens"
+        );
         app.chooser_outcome(chooser::Outcome::Properties("k6ap".into()));
         let child = app.children().into_iter().find(|c| c.id == PROPS);
         assert_eq!(child.map(|c| c.title).as_deref(), Some("k6ap Properties"));
@@ -2355,7 +2374,7 @@ mod tests {
         }
         app.event(PROPS, enter(), &mut ctx);
         assert_eq!(
-            sent.try_recv(),
+            next_cmd(&sent),
             Ok(nm::Cmd::SaveWifi {
                 device: "/dev/1".into(),
                 conn_path: "/settings/3".into(),
@@ -2378,7 +2397,7 @@ mod tests {
         assert!(app.props.is_some(), "a refused save keeps the sheet");
         app.event(win, enter(), &mut ctx);
         app.event(PROPS, enter(), &mut ctx);
-        assert!(sent.try_recv().is_ok(), "OK again sends the save again");
+        assert!(next_cmd(&sent).is_ok(), "OK again sends the save again");
         tx.send(nm::NmMsg::WifiSaved {
             conn_path: "/settings/3".into(),
             why: None,
@@ -2431,7 +2450,7 @@ mod tests {
         let ev = p.form.key(reprisekit::controls::form::Key::Space);
         p.event(ev);
         app.event(PROPS, enter(), &mut ctx);
-        assert!(sent.try_recv().is_ok(), "the unchecked box is saved");
+        assert!(next_cmd(&sent).is_ok(), "the unchecked box is saved");
         app.event(PROPS, Event::CloseRequest, &mut ctx);
         let reply = |conn_path: &str, why: Option<&str>| nm::NmMsg::WifiSaved {
             conn_path: conn_path.into(),
@@ -2542,7 +2561,7 @@ mod tests {
         assert!(icon.is_some(), "the Forget box wears the warning icon");
         assert_eq!(app.parent(win), Some(CHOOSER));
         app.event(win, enter(), &mut ctx);
-        assert!(sent.try_recv().is_err(), "Enter answers No");
+        assert!(next_cmd(&sent).is_err(), "Enter answers No");
         let row = &mut app.chooser.as_mut().unwrap().rows[0];
         row.security = nm::Security::Enterprise;
         app.chooser_outcome(forget());
@@ -2572,7 +2591,7 @@ mod tests {
         });
         app.event(win, yes, &mut ctx);
         assert_eq!(
-            sent.try_recv(),
+            next_cmd(&sent),
             Ok(nm::Cmd::Forget {
                 device: "/dev/1".into(),
                 ssid: "k6ap".into()
@@ -2672,7 +2691,7 @@ mod tests {
         type_key(&mut app, &mut ctx, "hunter22");
         view(&mut app, "/dev/2");
         assert!(app.key.is_none(), "the key prompt left with radio 1");
-        assert!(sent.try_recv().is_err(), "nothing dialled");
+        assert!(next_cmd(&sent).is_err(), "nothing dialled");
 
         view(&mut app, "/dev/1");
         app.chooser_outcome(needs_key("/ap/1", nm::Security::Enterprise));
@@ -2680,13 +2699,13 @@ mod tests {
         view(&mut app, "/dev/2");
         assert!(app.eap.is_none(), "the login dialog left with radio 1");
         assert!(app.import.is_none(), "Browse left with the login dialog");
-        assert!(sent.try_recv().is_err(), "nothing dialled");
+        assert!(next_cmd(&sent).is_err(), "nothing dialled");
 
         app.chooser_outcome(needs_key("/ap/2", nm::Security::Psk));
         type_key(&mut app, &mut ctx, "radio2key");
         app.event(KEY, enter(), &mut ctx);
         assert_eq!(
-            sent.try_recv(),
+            next_cmd(&sent),
             Ok(psk_dial("/dev/2", "/ap/2", "radio2key"))
         );
     }
@@ -2741,7 +2760,7 @@ mod tests {
         );
         app.chooser.as_mut().unwrap().list.select_row(Some(0));
         app.event(KEY, enter(), &mut ctx);
-        assert_eq!(sent.try_recv(), Ok(psk_dial("/dev/1", "/ap/1", "hunter22")));
+        assert_eq!(next_cmd(&sent), Ok(psk_dial("/dev/1", "/ap/1", "hunter22")));
     }
 
     /// A snapshot of radio `/dev/1` scanning access points `aps`, each `(path, ssid)`.
@@ -2779,7 +2798,7 @@ mod tests {
         type_key(&mut app, &mut ctx, "hunter22");
         scanned(&mut app, scanning(&[("/ap/2", "Cafe")]));
         assert!(app.key.is_none(), "the key prompt left with Lab");
-        assert!(sent.try_recv().is_err(), "nothing dialled");
+        assert!(next_cmd(&sent).is_err(), "nothing dialled");
 
         scanned(&mut app, scanning(&[("/ap/1", "Lab"), ("/ap/2", "Cafe")]));
         app.chooser_outcome(needs_key("/ap/1", nm::Security::Enterprise));
@@ -2791,7 +2810,7 @@ mod tests {
         app.chooser_outcome(chooser::Outcome::Hidden);
         scanned(&mut app, scanning(&[]));
         assert!(app.key.is_some(), "a hidden network is in no scan");
-        assert!(sent.try_recv().is_err(), "nothing dialled");
+        assert!(next_cmd(&sent).is_err(), "nothing dialled");
     }
 
     #[test]
@@ -2804,7 +2823,7 @@ mod tests {
         type_key(&mut app, &mut ctx, "hunter22");
         scanned(&mut app, scanning(&[("/ap/3", "Lab")]));
         app.event(KEY, enter(), &mut ctx);
-        assert_eq!(sent.try_recv(), Ok(psk_dial("/dev/1", "/ap/3", "hunter22")));
+        assert_eq!(next_cmd(&sent), Ok(psk_dial("/dev/1", "/ap/3", "hunter22")));
     }
 
     #[test]
