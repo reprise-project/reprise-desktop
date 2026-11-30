@@ -1395,7 +1395,7 @@ const HOME: &str = "/org/freedesktop/NetworkManager/Settings/1";
 const NEW: &str = "/org/freedesktop/NetworkManager/Settings/2";
 
 /// A [`join_wifi`]'s result.
-type Joined = Result<(String, bool), Failure>;
+type Joined = Result<(String, bool, Option<Failure>), Failure>;
 
 /// Joins each `(ssid, key)` against NetworkManager with the saved profile "Home" made by
 /// `profile`, logind naming the user alice: each join's result and the calls made.
@@ -1412,6 +1412,8 @@ struct Bus {
     named: bool,
     /// Remember is off.
     unsaved: bool,
+    /// The profile an `AddAndActivateConnection` adds can be read and written.
+    new_served: bool,
 }
 
 impl Default for Bus {
@@ -1419,6 +1421,7 @@ impl Default for Bus {
         Bus {
             named: true,
             unsaved: false,
+            new_served: true,
         }
     }
 }
@@ -1438,8 +1441,10 @@ fn joins_as(
             .p2p()
             .serve_at(MANAGER_PATH, FakeNm(recorded.clone()))
             .serve_at(SETTINGS_PATH, FakeSettings)
-            .serve_at(NEW, FakeProfile(recorded.clone(), home))
-            .serve_at(HOME, FakeProfile(recorded, profile));
+            .serve_at(HOME, FakeProfile(recorded.clone(), profile));
+        if bus.new_served {
+            server = server.serve_at(NEW, FakeProfile(recorded, home));
+        }
         if bus.named {
             server = server.serve_at("/org/freedesktop/login1/user/self", FakeUser);
         }
@@ -1493,17 +1498,18 @@ fn a_new_network_is_not_saved_for_a_user_logind_does_not_name() {
 
 #[test]
 fn a_first_join_puts_the_key_into_the_profile_when_the_keyring_did_not_keep_it() {
-    for (kept, calls) in [
-        (true, vec![("AddAndActivateConnection", true)]),
-        (
-            false,
-            vec![("AddAndActivateConnection", true), ("Update", true)],
-        ),
+    let add = ("AddAndActivateConnection", true);
+    for (kept, asked, calls) in [
+        (true, true, vec![add]),
+        (false, false, vec![add, ("Update", true)]),
     ] {
         super::act::KEYRING.set(Some((true, kept)));
         let (results, made) = joins(home, vec![("Cafe", Some(psk("hunter22")))]);
         super::act::KEYRING.set(None);
-        assert!(matches!(results[0], Ok((_, true))), "{results:?}");
+        assert!(
+            matches!(&results[0], Ok((_, a, None)) if *a == asked),
+            "kept in the keyring: {kept}: {results:?}"
+        );
         assert_eq!(*made.lock().unwrap(), calls, "kept in the keyring: {kept}");
     }
 }
@@ -1569,7 +1575,7 @@ fn properties_keep_remember_on_a_profile_shared_with_other_users() {
 fn remember_off_on_a_shared_key_asked_each_time_changes_nothing() {
     let each_time = || home_psk(NOT_SAVED);
     let (results, calls) = joins_as(unsaved(), each_time, vec![("Home", Some(psk("")))]);
-    assert!(matches!(results[0], Ok((_, true))), "{results:?}");
+    assert!(matches!(results[0], Ok((_, true, None))), "{results:?}");
     assert_eq!(*calls.lock().unwrap(), vec![("ActivateConnection", true)]);
 }
 
@@ -1619,6 +1625,26 @@ fn home_of_alice() -> HashMap<String, Props> {
 }
 
 #[test]
+fn a_first_join_whose_key_is_kept_nowhere_says_so_and_goes_on_connecting() {
+    super::act::KEYRING.set(Some((true, false)));
+    let bus = Bus {
+        new_served: false,
+        ..Bus::default()
+    };
+    let (results, made) = joins_as(bus, home, vec![("Cafe", Some(psk("hunter22")))]);
+    super::act::KEYRING.set(None);
+    let why = Failure::Text(reprisekit::tr!("nm-key-in-memory"));
+    assert!(
+        matches!(&results[0], Ok((active, true, Some(w))) if active == "/a/2" && *w == why),
+        "{results:?}"
+    );
+    assert_eq!(
+        *made.lock().unwrap(),
+        vec![("AddAndActivateConnection", true)]
+    );
+}
+
+#[test]
 fn remember_off_on_a_retyped_key_changes_only_the_users_own_profile() {
     let retyped = || vec![("Home", Some(psk("hunter22")))];
     let (results, calls) = joins_as(unsaved(), home, retyped());
@@ -1631,7 +1657,7 @@ fn remember_off_on_a_retyped_key_changes_only_the_users_own_profile() {
         "a shared profile is neither updated nor joined"
     );
     let (results, calls) = joins_as(unsaved(), home_of_alice, retyped());
-    assert!(matches!(results[0], Ok((_, true))), "{results:?}");
+    assert!(matches!(results[0], Ok((_, true, None))), "{results:?}");
     assert_eq!(
         *calls.lock().unwrap(),
         vec![("Update", true), ("ActivateConnection", true)]
@@ -1679,7 +1705,7 @@ fn an_8021x_join_whose_password_an_agent_keeps_leaves_it_to_the_agent() {
         vec![("Home", None), ("Home", Some(login))],
     );
     assert!(
-        results.iter().all(|r| matches!(r, Ok((_, true)))),
+        results.iter().all(|r| matches!(r, Ok((_, true, None)))),
         "activate, then a typed login, each asked by the agent: {results:?}"
     );
     assert_eq!(
