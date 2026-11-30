@@ -1269,6 +1269,69 @@ fn a_long_program_name_is_cut_to_its_column() {
 }
 
 #[test]
+fn only_a_programs_cut_name_reads_out_for_its_tip() {
+    let theme = Theme::default();
+    let text = TextRenderer::load(&theme.fonts);
+    let mut long = app("ff", 8);
+    long.label = "Firefox: A song title far too long for its column".into();
+    let mut vp = VolumePopup::new(&mix(&[long, app("mpv", 8)]));
+    let l = lay(&vp);
+    let name = |vp: &VolumePopup, (x, y)| cut_name(vp, &theme, &text, &l, x, y);
+    assert_eq!(
+        name(&vp, mid(col(&l, 1).label)),
+        Some((
+            1,
+            "Firefox: A song title far too long for its column".into()
+        ))
+    );
+    assert_eq!(name(&vp, mid(col(&l, 2).label)), None, "mpv is drawn whole");
+    assert_eq!(name(&vp, mid(col(&l, 0).label)), None, "master has no tip");
+    assert_eq!(
+        name(&vp, mid(col(&l, 1).level)),
+        None,
+        "nor has the level row"
+    );
+    vp.output.open = Some(0);
+    assert_eq!(
+        name(&vp, mid(col(&l, 1).label)),
+        None,
+        "an open list covers the names"
+    );
+}
+
+/// A program named with what it plays, cut in its column, with the tip of its whole name.
+#[test]
+fn a_cut_stream_name_and_its_tip_are_pinned_in_each_look_at_scale_1_and_2() {
+    crate::pins::fonts();
+    let mut tone = app("pw-play", 8);
+    tone.label = "pw-play: I23tone".into();
+    let mut song = app("firefox", 16);
+    song.label = "Firefox: Evening Mix by The Band (Live)".into();
+    let vp = VolumePopup::new(&mix(&[tone, song]));
+    let mut got = Vec::new();
+    for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let base = theme_for(look);
+        let text = TextRenderer::load(&base.fonts);
+        for s in [1, 2] {
+            let theme = Theme {
+                look: base.look.at_scale(s),
+                ..base.clone()
+            };
+            let bounds = Rect::new(0, 0, 480, 380);
+            let l = layout(&vp, &theme, &text, (240, 376), Edge::Bottom, bounds);
+            let mut c = Canvas::with_scale(480, 380, s);
+            draw(&mut c, &theme, &text, &vp, &l);
+            let at = mid(col(&l, 2).label);
+            let (_, full) = cut_name(&vp, &theme, &text, &l, at.0, at.1).expect("the name is cut");
+            c.report_tip(crate::raster::ReportedTip { text: full, at });
+            form::draw_tip(&mut c, &text, &theme).expect("the tip is drawn");
+            got.push((format!("{look:?} @{s}"), fnv(&c)));
+        }
+    }
+    crate::pins::check("controls/volume_popup_stream_tip", &got);
+}
+
+#[test]
 fn seven_programs_scrolled_by_one_draw_the_scrollbar_under_them() {
     let theme = Theme::default();
     let cs = &theme.colors;

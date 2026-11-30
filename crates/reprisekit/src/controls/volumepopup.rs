@@ -18,7 +18,7 @@ mod access_tree;
 mod draw;
 mod input;
 mod layout;
-pub use draw::draw;
+pub use draw::{cut_name, draw};
 pub use layout::{ColumnLayout, Hit, Layout, StripLayout, hit, layout};
 
 /// Trackbar positions: 0 to 20, one per 5 % of volume.

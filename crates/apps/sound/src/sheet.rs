@@ -217,7 +217,8 @@ pub struct Sheet {
     small: [Option<Canvas>; 2],
     small_px: i32,
     app_icons: BTreeMap<String, AppIcon>,
-    shown_apps: Vec<String>,
+    /// The list's rows: each one's `App::key` and `App::program`.
+    shown_apps: Vec<(String, String)>,
     /// `[sounds] on_connect` as the config file has it, and as picked.
     connect: OnConnect,
     connect_pick: OnConnect,
@@ -654,12 +655,16 @@ impl Sheet {
     }
 
     fn selected_app(&self) -> Option<&App> {
-        let i = match &self.sheet.pages[APPS].item(APP_LIST)?.control {
-            Control::ListBox { list, .. } => list.selected?,
-            _ => return None,
-        };
-        let key = self.shown_apps.get(i)?;
+        let (key, _) = self.selected_shown()?;
         self.applied.apps.iter().find(|a| a.key == *key)
+    }
+
+    /// The selected row's key and program as last written, which may be gone from `applied`.
+    fn selected_shown(&self) -> Option<&(String, String)> {
+        match &self.sheet.pages[APPS].item(APP_LIST)?.control {
+            Control::ListBox { list, .. } => self.shown_apps.get(list.selected?),
+            _ => None,
+        }
     }
 
     fn selected_name(&self, sink: bool) -> Option<String> {
@@ -925,10 +930,14 @@ impl Sheet {
     /// selection on the same program), the chosen one's icon, its output,
     /// and its trackbar, percentage and Mute.
     fn write_apps(&mut self) {
-        let old = self.selected_app().map(|a| a.key.clone());
+        let old = self.selected_shown().cloned();
         let apps = &self.applied.apps;
+        // A program whose stream changed its media name (the next track) keeps the selection.
         let sel = old
-            .and_then(|k| apps.iter().position(|a| a.key == k))
+            .and_then(|(k, p)| {
+                (apps.iter().position(|a| a.key == k))
+                    .or_else(|| apps.iter().position(|a| a.program == p))
+            })
             .or_else(|| (!apps.is_empty()).then_some(0));
         let rows: Vec<(String, String, Option<Canvas>)> = apps
             .iter()
@@ -940,7 +949,7 @@ impl Sheet {
                     format!("{}%", pos_of(volume) * 5)
                 };
                 let icon = self.app_icons.get(&a.key).and_then(|i| i.small.clone());
-                (a.label.clone(), detail, icon)
+                (crate::app_name(a), detail, icon)
             })
             .collect();
         let chosen = sel.map(|i| &apps[i]);
@@ -949,7 +958,9 @@ impl Sheet {
             .and_then(|a| self.app_icons.get(&a.key))
             .and_then(|i| i.large.clone());
         let on = chosen.is_some();
-        let keys = apps.iter().map(|a| a.key.clone()).collect();
+        let keys = (apps.iter())
+            .map(|a| (a.key.clone(), a.program.clone()))
+            .collect();
         let mut outputs: Vec<String> = std::iter::once(app_default())
             .chain(self.applied.sinks.iter().map(|d| d.label.clone()))
             .collect();
@@ -1828,7 +1839,9 @@ mod tests {
     fn app(key: &str, label: &str, streams: &[u32], volume: f64, mute: bool) -> App {
         App {
             key: key.into(),
+            program: key.into(),
             label: label.into(),
+            media: None,
             icon_hints: vec![key.into()],
             pids: Vec::new(),
             binary: Some(key.into()),
@@ -1841,6 +1854,9 @@ mod tests {
                     target: None,
                     target_serial: None,
                     named_target: false,
+                    media: None,
+                    volume,
+                    mute,
                 })
                 .collect(),
             volume,
@@ -1950,6 +1966,73 @@ mod tests {
         assert_eq!(track(&s, APP_TRACK).pos, 16);
         assert_eq!(check(&s, APP_MUTE), (false, true));
         assert!(!s.dirty());
+    }
+
+    /// `program` playing `media` as its own row.
+    fn playing_as(program: &str, label: &str, media: &str, streams: &[u32]) -> App {
+        App {
+            key: format!("{program}\u{1f}{}", media.to_lowercase()),
+            media: Some(media.into()),
+            ..app(program, label, streams, 0.5, false)
+        }
+    }
+
+    #[test]
+    fn a_program_playing_two_things_is_listed_by_each_name() {
+        let mut snap = playing();
+        snap.apps = vec![
+            playing_as("firefox", "Firefox", "Evening Mix", &[90]),
+            playing_as("firefox", "Firefox", "Morning News", &[91]),
+        ];
+        let mut s = sheet(&snap);
+        s.open(APPS);
+        assert_eq!(
+            list(&s, APP_LIST).items,
+            ["Firefox: Evening Mix", "Firefox: Morning News"]
+        );
+    }
+
+    #[test]
+    fn a_name_cut_in_the_list_shows_whole_in_a_tip() {
+        let long = "Evening Mix by The Band, live at the hall on the longest night of summer";
+        let mut snap = playing();
+        snap.apps
+            .push(playing_as("firefox", "Firefox", long, &[93]));
+        let mut s = sheet(&snap);
+        s.open(APPS);
+        let theme = reprisekit::theme::Theme::default();
+        let text = TextRenderer::load(&theme.fonts);
+        let tip = |s: &Sheet| {
+            let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
+            propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, true, 11);
+            c.take_tip().map(|t| t.text)
+        };
+        tip(&s);
+        let page = s.sheet.open();
+        let r = page.item(APP_LIST).expect("the list").rect;
+        let (ox, oy) = page.origin;
+        let row = |i: i32| (ox + r.x + 30, oy + r.y + 2 + i * 17 + 8);
+        let (x, y) = row(0);
+        s.sheet.open_mut().motion(x, y, None);
+        s.sheet.open_mut().tip_tick();
+        assert_eq!(tip(&s), None, "Firefox fits its row");
+        let (x, y) = row(2);
+        s.sheet.open_mut().motion(x, y, None);
+        s.sheet.open_mut().tip_tick();
+        assert_eq!(tip(&s), Some(format!("Firefox: {long}")));
+    }
+
+    #[test]
+    fn the_next_track_keeps_its_programs_row_selected() {
+        let mut snap = playing();
+        snap.apps.push(playing_as("vlc", "VLC", "Track 1", &[93]));
+        let mut s = sheet(&snap);
+        select_app(&mut s, 2);
+        snap.apps[2] = playing_as("vlc", "VLC", "Track 2", &[93]);
+        s.refresh(&snap);
+        let l = list(&s, APP_LIST);
+        assert_eq!(l.items[2], "VLC: Track 2");
+        assert_eq!(l.selected, Some(2), "not back on the first row");
     }
 
     #[test]

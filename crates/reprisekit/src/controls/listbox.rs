@@ -259,6 +259,30 @@ pub fn text_x(lb: &ListBox, lay: &Layout, icons: &[Option<Canvas>]) -> i32 {
     }
 }
 
+/// The width a row's label is cut to at scale `s`, in device px: from its label x to 2 px
+/// short of the rows' right edge.
+fn label_room(lb: &ListBox, lay: &Layout, icons: &[Option<Canvas>], s: i32) -> i32 {
+    (lay.inner.width - text_x(lb, lay, icons) - 2) * s
+}
+
+/// The rows [`draw`] shows (a partly shown last one included) whose labels it cuts to end in
+/// "...": a host shows such a label whole in a tip. `px` and `s` are as [`draw`] takes them.
+pub fn cut_rows(
+    text: &TextRenderer,
+    lb: &ListBox,
+    lay: &Layout,
+    icons: &[Option<Canvas>],
+    s: i32,
+    px: u32,
+) -> Vec<usize> {
+    let room = label_room(lb, lay, icons, s);
+    let shown = (lay.inner.height + lay.row_h - 1) / lay.row_h.max(1);
+    (lb.top..lb.items.len())
+        .take(shown.max(0) as usize)
+        .filter(|&i| text.cuts(&lb.items[i], room, false, px))
+        .collect()
+}
+
 /// Draw the box; `icons` is parallel to the items ([`icon_px`] at the scale, or None for
 /// no icon), drawn after the check boxes in a checked list. A label too long for its row ends in
 /// "...", and a partly visible last row is clipped.
@@ -321,9 +345,8 @@ pub fn draw(
             let clip = Rect::new(icon_x, iy, ic.width as i32, ic.height as i32).intersect(&inner);
             c.blit_over_clipped(icon_x, iy, ic, clip);
         }
-        let text_x = text_x(lb, lay, icons);
-        let tx = inner.x + text_x * s;
-        let label = text.ellipsize(&lb.items[i], inner.right() - tx - 2 * s, false, px);
+        let tx = inner.x + text_x(lb, lay, icons) * s;
+        let label = text.ellipsize(&lb.items[i], label_room(lb, lay, icons, s), false, px);
         let tw = text.measure(&label, false, px);
         let (fg, bg) = if lb.selected == Some(i) && !boxed {
             (cs.hilight_text, Some(cs.hilight))

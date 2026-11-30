@@ -7,7 +7,7 @@ use crate::look::widgets::{
     draw_link, draw_media_button, draw_vertical_trackbar,
 };
 use crate::pointer::Interaction;
-use crate::raster::Canvas;
+use crate::raster::{Canvas, Rect};
 use crate::shape::Glyph;
 use crate::text::{Align, DialogFont, TextRenderer};
 use crate::textedit::Caret;
@@ -130,6 +130,37 @@ fn draw_combo(
     );
 }
 
+/// The width a program's name is cut to, inside its name row's text box.
+fn name_room(label: Rect) -> i32 {
+    label.width - 2 * NAME_PAD
+}
+
+/// The whole name of the program column whose name row holds (`x`, `y`), when the column cuts
+/// it to fit: the host shows it in a tip once the pointer rests there. `None` on master, on a
+/// name drawn whole and while a list is open.
+pub fn cut_name(
+    vp: &VolumePopup,
+    theme: &Theme,
+    text: &TextRenderer,
+    lay: &Layout,
+    x: i32,
+    y: i32,
+) -> Option<(usize, String)> {
+    if vp.open_list().is_some() {
+        return None;
+    }
+    let text = text.dialog(DialogFont::ShellDlg);
+    let px = theme.fonts.size_px;
+    let (i, col, cl) =
+        (vp.columns.iter().zip(&lay.columns).enumerate()).find_map(|(i, (col, cl))| {
+            let cl = cl.as_ref()?;
+            cl.label.contains(x, y).then_some((i, col, cl))
+        })?;
+    let room = name_room(text.line_box(cl.label, false, px));
+    (col.key.is_some() && col.volume.enabled && text.cuts(&col.label, room, false, px))
+        .then(|| (i, col.label.clone()))
+}
+
 /// A column's level in percent.
 pub(super) fn level_text(col: &Column) -> String {
     format!("{}%", col.volume.pos * 100 / (STEPS - 1))
@@ -171,7 +202,7 @@ pub(super) fn draw_column(
         );
     } else {
         // A program's name is plain text: an `&` in it is no access key.
-        let name = text.ellipsize(&col.label, label.width - 2 * NAME_PAD, false, px);
+        let name = text.ellipsize(&col.label, name_room(label), false, px);
         text.draw(c, label, &name, false, cs.button_text, Align::Center, px);
     }
     let level = level_text(col);

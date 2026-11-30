@@ -1078,7 +1078,9 @@ mod tests {
             sinks: vec![device(40, "speakers")],
             apps: vec![repriseaudio::App {
                 key: "mpv".into(),
+                program: "mpv".into(),
                 label: "mpv".into(),
+                media: None,
                 icon_hints: Vec::new(),
                 pids: Vec::new(),
                 binary: None,
@@ -1110,7 +1112,9 @@ mod tests {
         keys.iter()
             .map(|k| repriseaudio::App {
                 key: (*k).into(),
+                program: (*k).into(),
                 label: (*k).into(),
+                media: None,
                 icon_hints: Vec::new(),
                 pids: Vec::new(),
                 binary: None,

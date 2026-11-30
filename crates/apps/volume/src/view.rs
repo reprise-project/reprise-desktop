@@ -234,6 +234,9 @@ mod tests {
             target: None,
             target_serial: None,
             named_target: false,
+            media: None,
+            volume: 1.0,
+            mute: false,
         };
         Snapshot {
             sinks: vec![
@@ -248,7 +251,9 @@ mod tests {
             cards: Vec::new(),
             apps: vec![App {
                 key: "firefox".into(),
+                program: "firefox".into(),
                 label: "Firefox".into(),
+                media: None,
                 icon_hints: Vec::new(),
                 pids: Vec::new(),
                 binary: None,

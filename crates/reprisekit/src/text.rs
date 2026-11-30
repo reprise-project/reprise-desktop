@@ -1373,6 +1373,12 @@ impl TextRenderer {
         (x, w, total)
     }
 
+    /// Whether [`TextRenderer::ellipsize`] cuts `text` to `width`: a control showing a cut label
+    /// in a tip asks this.
+    pub fn cuts(&self, text: &str, width: i32, bold: bool, size_px: u32) -> bool {
+        self.measure(text, bold, size_px) > width
+    }
+
     /// `text` cut to end in "..." within `width`; only the dots that fit when even "..." doesn't.
     pub fn ellipsize<'t>(
         &self,
@@ -1381,7 +1387,7 @@ impl TextRenderer {
         bold: bool,
         size_px: u32,
     ) -> std::borrow::Cow<'t, str> {
-        if self.measure(text, bold, size_px) <= width {
+        if !self.cuts(text, width, bold, size_px) {
             return std::borrow::Cow::Borrowed(text);
         }
         crate::pins::shortened(text, width, size_px);
