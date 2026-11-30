@@ -143,9 +143,9 @@ use taskbar::{
     render_tray_arrow, render_tray_arrow_schemes,
 };
 use text_size::{
-    render_list_icons, render_menu_columns, render_menu_icons, render_menu_scroll,
-    render_taskpane_icons, render_text_size, render_trackbars, render_tree_icons,
-    render_views_chevrons,
+    render_list_icons, render_list_tree, render_menu_columns, render_menu_icons,
+    render_menu_scroll, render_taskpane_icons, render_text_size, render_trackbars,
+    render_tree_icons, render_views_chevrons,
 };
 use views::{
     render_backgrounds, render_drives, render_file_preview, render_grid_drag, render_image_view,
@@ -569,6 +569,10 @@ fn write_text_size(pct: u32) {
             &format!("reprisekit-gallery-list-icons-{pct}.png"),
         );
         write_preview(
+            || render_list_tree(pct),
+            &format!("reprisekit-gallery-list-tree-{pct}.png"),
+        );
+        write_preview(
             || render_taskpane_icons(pct),
             &format!("reprisekit-gallery-taskpane-icons-{pct}.png"),
         );
@@ -609,6 +613,7 @@ fn write_pages(with_blue: bool, names: &[Option<&str>]) {
     write_preview(|| render_image_view(1), "reprisekit-gallery-imageview.png");
     write_preview(|| render_grid_drag(1), "reprisekit-gallery-grid-drag.png");
     write_preview(|| render_drives(1), "reprisekit-gallery-drives.png");
+    write_preview(|| render_list_tree(100), "reprisekit-gallery-list-tree.png");
     write_preview(|| render_view_note(1), "reprisekit-gallery-view-note.png");
     write_preview(
         || glass_panes::render_glass_panes(1),

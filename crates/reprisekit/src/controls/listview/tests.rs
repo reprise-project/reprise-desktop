@@ -1973,3 +1973,214 @@ fn a_list_without_rows_draws_its_note_atop_the_body_and_rows_hide_it() {
         .any(|(_, n)| n.role() == Role::Label && n.value() == Some(msg));
     assert!(said, "a reader hears the note");
 }
+
+#[test]
+fn tree_step_opens_closes_and_walks_the_tree() {
+    let mut lv = tree_sample();
+    let step = |lv: &ListView<TreeRows>, row, open| lv.tree_step(row, open);
+    assert_eq!(step(&lv, 5, true), Some(TreeStep::Toggle(5)), "Right opens");
+    assert_eq!(
+        step(&lv, 0, true),
+        Some(TreeStep::Select(1)),
+        "Right enters"
+    );
+    assert_eq!(step(&lv, 2, true), None, "Right on a leaf");
+    assert_eq!(
+        step(&lv, 1, false),
+        Some(TreeStep::Toggle(1)),
+        "Left closes"
+    );
+    assert_eq!(
+        step(&lv, 3, false),
+        Some(TreeStep::Select(1)),
+        "Left to the parent"
+    );
+    assert_eq!(
+        step(&lv, 4, false),
+        Some(TreeStep::Select(0)),
+        "past the siblings' children"
+    );
+    assert_eq!(step(&lv, 5, false), None, "a closed root has no parent");
+    lv.rows[3].1.open = Some(true);
+    assert_eq!(
+        step(&lv, 3, true),
+        None,
+        "an open branch with no children shown"
+    );
+    assert_eq!(view(3).tree_step(0, true), None, "a flat list");
+}
+
+#[test]
+fn expander_at_hits_a_branchs_cell_and_misses_its_name() {
+    let lv = tree_sample();
+    let lay = layout(&lv, Rect::new(0, 0, 300, 200), &ControlMetrics::CLASSIC);
+    let mid = |row: i32| lay.body.y + row * ROW_H + ROW_H / 2;
+    let x = lay.body.x;
+    assert_eq!(lv.expander_at(&lay, x + 9, mid(0)), Some(0));
+    assert_eq!(
+        lv.expander_at(&lay, x + 2 + 16 + 7, mid(1)),
+        Some(1),
+        "one level in"
+    );
+    assert_eq!(
+        lv.expander_at(&lay, x + 9, mid(1)),
+        None,
+        "the parent's cell"
+    );
+    assert_eq!(lv.expander_at(&lay, x + 2 + 32 + 7, mid(2)), None, "a leaf");
+    let name = lv.name_rect(&lay, 1, &TextRenderer::load(&FontConfig::default()), 11);
+    assert_eq!(
+        name.x + 2,
+        x + name_x(ICON_PX) + 32,
+        "the name past indent and cell"
+    );
+    assert_eq!(lv.expander_at(&lay, name.x + 4, mid(1)), None, "the name");
+    assert_eq!(
+        lv.hit(&lay, x + 9, mid(0)),
+        Hit::Row(0),
+        "the cell is still the row"
+    );
+}
+
+#[test]
+fn a_tree_rows_node_carries_its_level_and_whether_it_is_open() {
+    use crate::access::{ROOT, Tree};
+    let lv = tree_sample();
+    let lay = layout(&lv, Rect::new(0, 0, 300, 200), &ControlMetrics::CLASSIC);
+    let mut tree = Tree::window("", (300, 200));
+    lv.access(&lay, &mut tree, ROOT, "list");
+    let node = |name: &str| {
+        let (_, n) = (tree.nodes())
+            .find(|(_, n)| n.role() == Role::ListBoxOption && n.label() == Some(name))
+            .unwrap();
+        (n.level(), n.is_expanded())
+    };
+    assert_eq!(node("Terminal"), (Some(1), Some(true)));
+    assert_eq!(node("bash"), (Some(2), Some(true)));
+    assert_eq!(node("top"), (Some(3), None));
+    assert_eq!(node("Files"), (Some(1), Some(false)));
+}
+
+/// The tree sample with an icon per row in each look at scale 1 and 2: a branch's cell holds its
+/// expander (Classic's 9 px box with its plus only while closed), a leaf's cell stays clear and a
+/// leaf's icon lines up with its branch siblings'.
+#[test]
+fn a_tree_draws_expanders_and_indents_down_the_first_column() {
+    use crate::interface::Interface;
+    crate::pins::fonts();
+    const INK: u32 = 0xFF12_3456;
+    let mut hashes = Vec::new();
+    for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let base = crate::interfaces::theme_for(interface);
+        let cm = base.controls();
+        for s in [1, 2] {
+            let at = format!("{interface:?} x{s}");
+            let theme = base.scaled(s);
+            let text = TextRenderer::load(&base.fonts);
+            let text = text.for_output(s);
+            let mut lv = tree_sample();
+            let mut ic = Canvas::new((ICON_PX * s) as u32, (ICON_PX * s) as u32);
+            ic.pixels.fill(INK);
+            let ic = std::rc::Rc::new(ic);
+            for (row, _) in lv.rows.iter_mut() {
+                row.icon = Some(ic.clone());
+            }
+            let frame = Rect::new(0, 0, 300, cm.list_header + 6 * ROW_H + 4);
+            let lay = layout(&lv, frame, &cm);
+            assert_eq!(lay.rows, 6, "{at}: every row shows");
+            let mut c = Canvas::new((frame.width * s) as u32, (frame.height * s) as u32);
+            draw(
+                &mut c,
+                text,
+                &theme.paint(),
+                &lv,
+                &lay,
+                None,
+                theme.fonts.size_px,
+            );
+            let window = theme.colors.window.argb();
+            let cell = |row: i32, depth: i32| {
+                let x = (lay.body.x + ICON_X + 16 * depth) * s;
+                let y = (lay.body.y + row * ROW_H) * s;
+                Rect::new(x, y, 16 * s, ROW_H * s)
+            };
+            let inked = |r: Rect| {
+                (r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| c.get(x, y) != window))
+            };
+            for (row, depth) in [(0, 0), (1, 1), (5, 0)] {
+                assert!(inked(cell(row, depth)), "{at}: row {row}'s expander");
+            }
+            assert!(!inked(cell(4, 1)), "{at}: a leaf's cell is clear");
+            let icon_x = |row: i32| {
+                let y = (lay.body.y + row * ROW_H + ROW_H / 2) * s;
+                (0..c.width as i32).find(|&x| c.get(x, y) == INK)
+            };
+            assert_eq!(
+                icon_x(4),
+                icon_x(1),
+                "{at}: a leaf's icon under its sibling's"
+            );
+            assert_eq!(
+                icon_x(1),
+                Some((lay.body.x + ICON_X + 32) * s),
+                "{at}: one level and the cell in"
+            );
+            if interface == Interface::Classic {
+                let shadow = theme.colors.button_shadow.argb();
+                let ink = theme.colors.button_text.argb();
+                for (row, depth, open) in [(0, 0, true), (5, 0, false)] {
+                    let (cx, mid) = (
+                        cell(row, depth).x + 7 * s,
+                        cell(row, depth).y + ROW_H * s / 2,
+                    );
+                    assert_eq!(c.get(cx - 4 * s, mid), shadow, "{at}: row {row}'s ring");
+                    assert_eq!(c.get(cx + 4 * s, mid), shadow, "{at}: row {row}'s ring");
+                    assert_eq!(c.get(cx - 2 * s, mid), ink, "{at}: row {row}'s minus");
+                    let plus = c.get(cx, mid - 2 * s);
+                    assert_eq!(
+                        plus == ink,
+                        !open,
+                        "{at}: row {row}'s plus only while closed"
+                    );
+                }
+            }
+            hashes.push((at, crate::pins::fnv(&c)));
+        }
+    }
+    crate::pins::check("controls/listview_tree", &hashes);
+}
+
+#[test]
+fn a_list_with_check_boxes_draws_no_tree() {
+    let mut lv = tree_sample();
+    lv.checks = Some(vec![false; lv.rows.len()]);
+    let flat = ListView {
+        rows: lv.rows.iter().map(|(r, _)| r.clone()).collect::<Vec<Row>>(),
+        columns: lv.columns.clone(),
+        selection: lv.selection.clone(),
+        checks: lv.checks.clone(),
+        ..Default::default()
+    };
+    let lay = layout(&lv, Rect::new(0, 0, 300, 200), &ControlMetrics::CLASSIC);
+    let x = lay.body.x;
+    assert_eq!(lv.expander_at(&lay, x + 9, lay.body.y + ROW_H / 2), None);
+    assert_eq!(lv.tree_step(0, true), None);
+    assert_eq!(lv.tree_step(2, false), None);
+    let text = TextRenderer::load(&FontConfig::default());
+    assert_eq!(
+        lv.name_rect(&lay, 2, &text, 11),
+        flat.name_rect(&lay, 2, &text, 11)
+    );
+    let theme = Theme::default();
+    let drawn = |draw_one: &dyn Fn(&mut Canvas)| {
+        let mut c = Canvas::new(300, 200);
+        draw_one(&mut c);
+        c.pixels
+    };
+    let p = theme.paint();
+    assert!(
+        drawn(&|c| draw(c, &text, &p, &lv, &lay, None, 11))
+            == drawn(&|c| draw(c, &text, &p, &flat, &lay, None, 11)),
+        "the same pixels as the flat list"
+    );
+}

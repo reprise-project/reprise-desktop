@@ -58,6 +58,11 @@ const NAME_X: i32 = ICON_X + ICON_PX + NAME_GAP;
 fn name_x(slot: i32) -> i32 {
     NAME_X - ICON_PX + slot
 }
+/// A tree row's indent per level; grows with the text.
+const TREE_INDENT: i32 = 16;
+/// The expander cell a tree row keeps before its icon, [`ICON_X`] past the indent; grows with the
+/// text.
+const EXPANDER_W: i32 = 16;
 const CELL_X: i32 = 6;
 /// A bar cell ([`Rows::bar`]) leaves this much of the row above and below it.
 const BAR_INSET: i32 = 3;
@@ -152,6 +157,46 @@ pub trait Rows {
         let _ = row;
         false
     }
+    /// Row `row`'s place in a tree; None for every row of a flat list (the default).
+    fn branch(&self, row: usize) -> Option<Branch> {
+        let _ = row;
+        None
+    }
+}
+
+/// A row's place in a tree drawn down the first column.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Branch {
+    pub depth: usize,
+    /// Some(open) for a row with children, None for a leaf.
+    pub open: Option<bool>,
+}
+
+impl Branch {
+    /// The expander cell's left edge from the column's and its width, at text size `u`.
+    fn expander(self, u: TextUnits) -> (i32, i32) {
+        (
+            ICON_X + self.depth as i32 * u.len(TREE_INDENT),
+            u.len(EXPANDER_W),
+        )
+    }
+
+    /// Px the row's icon and name sit right of a flat row's.
+    fn shift(self, u: TextUnits) -> i32 {
+        let (x, w) = self.expander(u);
+        x + w - ICON_X
+    }
+}
+
+fn tree_shift(b: Option<Branch>, u: TextUnits) -> i32 {
+    b.map_or(0, |b| b.shift(u))
+}
+
+/// What Left or Right does on a tree row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TreeStep {
+    Toggle(usize),
+    Select(usize),
 }
 
 impl Rows for Vec<Row> {
@@ -215,6 +260,48 @@ impl Rows for IconRows {
             true => icon_px(u),
             false => 0,
         }
+    }
+}
+
+/// Rows that form a tree: each row with its branch.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TreeRows(pub Vec<(Row, Branch)>);
+
+impl std::ops::Deref for TreeRows {
+    type Target = Vec<(Row, Branch)>;
+    fn deref(&self) -> &Vec<(Row, Branch)> {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for TreeRows {
+    fn deref_mut(&mut self) -> &mut Vec<(Row, Branch)> {
+        &mut self.0
+    }
+}
+
+impl FromIterator<(Row, Branch)> for TreeRows {
+    fn from_iter<I: IntoIterator<Item = (Row, Branch)>>(rows: I) -> TreeRows {
+        TreeRows(rows.into_iter().collect())
+    }
+}
+
+impl Rows for TreeRows {
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+    fn icon(&self, row: usize) -> Option<&Canvas> {
+        self.0.get(row).and_then(|(r, _)| r.icon.as_deref())
+    }
+    fn cell(&self, row: usize, col: usize) -> Cow<'_, str> {
+        Cow::Borrowed(
+            (self.0.get(row))
+                .and_then(|(r, _)| r.cells.get(col))
+                .map_or("", String::as_str),
+        )
+    }
+    fn branch(&self, row: usize) -> Option<Branch> {
+        self.0.get(row).map(|&(_, b)| b)
     }
 }
 
@@ -636,6 +723,45 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
         Hit::Nothing
     }
 
+    /// Row `row`'s branch as drawn: a list with check boxes draws no tree.
+    fn tree(&self, row: usize) -> Option<Branch> {
+        self.rows.branch(row).filter(|_| self.checks.is_none())
+    }
+
+    /// The row whose expander (x, y) lands on, if any.
+    pub fn expander_at(&self, lay: &Layout, x: i32, y: i32) -> Option<usize> {
+        let Hit::Row(i) = self.hit(lay, x, y) else {
+            return None;
+        };
+        let (ex, ew) = self
+            .tree(i)
+            .filter(|b| b.open.is_some())?
+            .expander(lay.text);
+        let cx = lay.body.x - self.left_in(lay);
+        let cw = self.columns.as_ref().first().map_or(0, |c| lay.col_w(c));
+        let dx = x - cx;
+        (dx >= ex && dx < (ex + ew).min(cw)).then_some(i)
+    }
+
+    /// Right (`open` true) or Left on `row`: Right opens a closed branch, else goes to its first
+    /// child; Left closes an open branch, else goes to the parent (the nearest row above with a
+    /// smaller depth). None when nothing applies.
+    pub fn tree_step(&self, row: usize, open: bool) -> Option<TreeStep> {
+        let b = self.tree(row)?;
+        match (open, b.open) {
+            (true, Some(false)) | (false, Some(true)) => Some(TreeStep::Toggle(row)),
+            (true, Some(true)) => self
+                .tree(row + 1)
+                .filter(|c| c.depth > b.depth)
+                .map(|_| TreeStep::Select(row + 1)),
+            (true, None) => None,
+            (false, _) => (0..row)
+                .rev()
+                .find(|&r| self.tree(r).is_some_and(|p| p.depth < b.depth))
+                .map(TreeStep::Select),
+        }
+    }
+
     /// Row `row`'s name as `draw` shows it, at 1x: the ink cut by the Name column, 2 px of highlight
     /// either side, never past the column's right edge.
     pub fn name_rect(&self, lay: &Layout, row: usize, text: &TextRenderer, px: u32) -> Rect {
@@ -644,7 +770,9 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
         let cw = self.columns.as_ref().first().map_or(0, |c| lay.col_w(c));
         let tx = match &self.checks {
             Some(_) => check_box(lay, 0).right() + lay.text.small() * CHECK_TEXT_GAP,
-            None => cx + name_x(self.rows.icon_slot(lay.text)),
+            None => {
+                cx + name_x(self.rows.icon_slot(lay.text)) + tree_shift(self.tree(row), lay.text)
+            }
         };
         let name = self.rows.cell(row, 0);
         let shown = text.ellipsize(&name, (cx + cw - tx - 2).max(0), false, px);
@@ -659,7 +787,9 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
             _ => &self.rows.cell(row, 0),
         };
         let y = lay.body.y + self.slot_y(row, lay);
-        let tx = lay.body.x - self.left_in(lay) + name_x(self.rows.icon_slot(lay.text));
+        let tx = lay.body.x - self.left_in(lay)
+            + name_x(self.rows.icon_slot(lay.text))
+            + tree_shift(self.tree(row), lay.text);
         let w = text.measure(shown, false, px);
         Rect::new(tx - EDIT_BACK, y, w + EDIT_PAD_L + EDIT_PAD_R, lay.row_h())
     }
@@ -882,7 +1012,14 @@ pub fn cells_width<R: Rows>(rows: &R, i: usize, text: &TextRenderer, px: u32, u:
         2 * CELL_X
     };
     let widest = (0..rows.len())
-        .map(|row| text.measure(&rows.cell(row, i), false, px))
+        .map(|row| {
+            let shift = if i == 0 {
+                tree_shift(rows.branch(row), u)
+            } else {
+                0
+            };
+            text.measure(&rows.cell(row, i), false, px) + shift
+        })
         .max()
         .unwrap_or(0);
     u.design(widest + inset)
@@ -1068,15 +1205,21 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
                     let tx = cr.right() + lay.text.small() * CHECK_TEXT_GAP * s;
                     (tx, cx + cw - tx - 2 * s)
                 } else {
+                    let branch = lv.tree(i);
+                    if let Some((b, open)) = branch.and_then(|b| Some((b, b.open?))) {
+                        draw_expander(c, p, b, open, (cx, y + row_h / 2), lay.text);
+                    }
+                    let shift = tree_shift(branch, lay.text);
                     if let Some(ic) = lv.rows.icon_in(i, icon_w, s) {
                         let ic = &*crate::icon::on_ground(ic, cs.window, cs.window_text, s);
                         let dx = match icon_w > ICON_PX {
                             true => (icon_w * s - ic.width as i32).max(0) / 2,
                             false => 0,
                         };
-                        c.blit_over(cx + ICON_X * s + dx, y + (row_h - ic.height as i32) / 2, ic);
+                        let ix = cx + (ICON_X + shift) * s + dx;
+                        c.blit_over(ix, y + (row_h - ic.height as i32) / 2, ic);
                     }
-                    let name_x = name_x(icon_w);
+                    let name_x = name_x(icon_w) + shift;
                     (cx + name_x * s, cw - name_x * s - 2 * s)
                 }
             } else {
@@ -1128,6 +1271,23 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
         let b = lv.edit_rect(lay, *i, text, px).scaled(s);
         draw_rename_box(c, text, p, ed, b, px);
     }
+}
+
+/// Branch `b`'s expander in its cell, the cell's column starting at device x `col` and its row's
+/// middle at device y `mid`: the look's own when it has one, else the Classic box.
+fn draw_expander(
+    c: &mut Canvas,
+    p: &Paint,
+    b: Branch,
+    open: bool,
+    (col, mid): (i32, i32),
+    u: TextUnits,
+) {
+    let (s, k) = (p.s, u.small());
+    let (ex, ew) = b.expander(u);
+    // A look's expander and Classic's box both centre a px left of a 16 px cell's middle.
+    let at = (col + (ex + ew / 2 - k) * s, mid);
+    item::draw_expander_or_box(c, p, at, open, s * k);
 }
 
 /// A group header's rule `y` px down the header: `from` at the left edge fading linearly to `to`
@@ -1308,6 +1468,42 @@ pub fn sample() -> ListView {
     lv
 }
 
+/// A tree down the Name column: an open branch holding an open branch with two leaves and a
+/// leaf, then a closed branch; a leaf selected, CPU and Memory right-aligned. Drawn by
+/// `examples/gallery.rs` and the tree pins.
+pub fn tree_sample() -> ListView<TreeRows> {
+    let rows = [
+        ("Terminal", 0, Some(true), "4", "38,212 K"),
+        ("bash", 1, Some(true), "0", "5,120 K"),
+        ("top", 2, None, "3", "4,096 K"),
+        ("less", 2, None, "0", "2,944 K"),
+        ("ssh-agent", 1, None, "0", "1,860 K"),
+        ("Files", 0, Some(false), "1", "61,404 K"),
+    ];
+    let mut lv = ListView {
+        columns: vec![
+            Column::new("Name", 160),
+            Column {
+                right: true,
+                ..Column::new("CPU", 40)
+            },
+            Column {
+                right: true,
+                ..Column::new("Memory", 90)
+            },
+        ],
+        rows: (rows.iter())
+            .map(|&(name, depth, open, cpu, mem)| {
+                let cells = [name, cpu, mem].map(String::from).to_vec();
+                (Row { icon: None, cells }, Branch { depth, open })
+            })
+            .collect(),
+        ..Default::default()
+    };
+    lv.selection.set_only(Some(2));
+    lv
+}
+
 impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
     fn shown_note(&self) -> Option<&str> {
         self.note.as_deref().filter(|_| self.rows.is_empty())
@@ -1393,6 +1589,12 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
             }
             if self.rows.greyed(i) {
                 o.set_disabled();
+            }
+            if let Some(b) = self.tree(i) {
+                o.set_level(b.depth + 1);
+                if let Some(open) = b.open {
+                    o.set_expanded(open);
+                }
             }
             let y = lay.body.y + self.slot_y(i, lay);
             let row = Rect::new(lay.body.x, y, lay.body.width, lay.row_h());
