@@ -12,15 +12,12 @@ const DEACTIVATED: u32 = 4;
 const DEVICE_FAILED: u32 = 120;
 
 /// What an activation was for. A Wi-Fi join is named by [`crate::rules::network_name`], a
-/// VPN by its active connection's `Id`.
+/// VPN by its active connection's `Id`. `asked`: the key is the secret agent's to ask, so a
+/// missing one says nothing of the key.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Joining {
-    /// `asked`: the key is the secret agent's to ask, so a missing one says nothing of the key.
-    Wifi {
-        ssid: Ssid,
-        asked: bool,
-    },
-    Vpn,
+    Wifi { ssid: Ssid, asked: bool },
+    Vpn { asked: bool },
 }
 
 /// Why an activation ended without connecting.
@@ -94,10 +91,9 @@ fn active_why(reason: u32) -> Option<Why> {
 pub(super) fn not_joined(joining: &Joining, name: &str, why: Why) -> String {
     match (why, joining) {
         (Why::Secrets, Joining::Wifi { asked: true, .. }) => tr!("nm-key-not-given", name = name),
+        (Why::Secrets, Joining::Vpn { asked: true }) => tr!("nm-secret-not-given", name = name),
         (Why::Secrets, Joining::Wifi { .. }) => tr!("nm-key-rejected", name = name),
-        (Why::Secrets, Joining::Vpn) => {
-            tr!("nm-no-saved-secret", name = name)
-        }
+        (Why::Secrets, Joining::Vpn { .. }) => tr!("nm-no-saved-secret", name = name),
         (Why::Login, _) => tr!("nm-login-rejected", name = name),
         (Why::NotFound, _) => tr!("nm-not-found", name = name),
         (Why::NoAddress, _) => tr!("nm-no-address", name = name),
@@ -105,9 +101,10 @@ pub(super) fn not_joined(joining: &Joining, name: &str, why: Why) -> String {
     }
 }
 
-/// Follow the active connection at `active` (and `device`'s state, for a join) on a task of its
-/// own; a failure comes back as a [`Wake::Ran`] carrying the balloon text, and a refused saved
-/// Wi-Fi key also as [`NmMsg::KeyRefused`].
+/// Follow the active connection at `active` and its device on a task of its own: `device` for a
+/// join, the active connection's own for a WireGuard VPN, whose failures show only there. A
+/// failure comes back as a [`Wake::Ran`] carrying the balloon text, and a refused saved Wi-Fi
+/// key also as [`NmMsg::KeyRefused`].
 pub(super) fn follow(
     conn: &Connection,
     active: String,
@@ -122,7 +119,7 @@ pub(super) fn follow(
         };
         let name = match &joining {
             Joining::Wifi { ssid, .. } => crate::rules::network_name(&ssid.to_string(), &id),
-            Joining::Vpn => id,
+            Joining::Vpn { .. } => id,
         };
         log::info!("{name} did not connect: {why:?}");
         let reply = match (&joining, why) {
@@ -145,28 +142,42 @@ pub(super) fn follow(
 /// How the activation at `active` failed and its `Id`; None once it joined, was ended without
 /// failing, or was gone before it could be read.
 async fn settle(conn: &Connection, active: &str, device: Option<&str>) -> Option<(Why, String)> {
-    let watch = |path: &str, iface: &'static str| {
-        zbus::MatchRule::builder()
+    let watch = |path: Option<&str>, iface: &'static str| {
+        let rule = zbus::MatchRule::builder()
             .msg_type(zbus::message::Type::Signal)
             .sender(NAME)
-            .path(path)
             .interface(iface)
-            .member("StateChanged")
-            .build()
-            .map(zbus::OwnedMatchRule::from)
+            .member("StateChanged");
+        let rule = match path {
+            Some(p) => rule.path(p),
+            None => rule,
+        };
+        rule.build().map(zbus::OwnedMatchRule::from)
     };
+    // A VPN's device is known only from the first read: every device's signals come, and those
+    // of the others are dropped.
     let mut rules = Vec::new();
     for (path, iface) in [(Some(active), ACTIVE_IFACE), (device, DEVICE_IFACE)] {
-        match path.map(|p| watch(p, iface)) {
-            Some(Ok(rule)) => rules.push(rule),
-            Some(Err(e)) => log::warn!("cannot follow {path:?}: {e}"),
-            None => {}
+        match watch(path, iface) {
+            Ok(rule) => rules.push(rule),
+            Err(e) => log::warn!("cannot follow {path:?}: {e}"),
         }
     }
     // Subscribed before the first read, so a change in between is seen.
     let mut signals = reprisebus::signals(conn, NAME, rules).await;
     let props = get_all(conn, active, ACTIVE_IFACE).await?;
     let id = text(&props, "Id");
+    let own_device = || {
+        let devices = props.get("Devices")?;
+        let devices = Vec::<zbus::OwnedObjectPath>::try_from(devices.clone()).ok()?;
+        devices.first().map(|p| p.as_str().to_string())
+    };
+    // A plugin VPN's device is the one it runs over, whose state is not the VPN's.
+    let device = match device {
+        Some(d) => Some(d.to_string()),
+        None if flag(&props, "Vpn") => None,
+        None => own_device(),
+    };
     let mut settle = Settle::default();
     if let Some(done) = settle.feed(Seen::Active(uint(&props, "State"), 0)) {
         return done.map(|why| (why, id));
@@ -175,7 +186,11 @@ async fn settle(conn: &Connection, active: &str, device: Option<&str>) -> Option
         let reprisebus::Signal::Message(m) = signal else {
             return None;
         };
-        let from_active = m.header().path().is_some_and(|p| p.as_str() == active);
+        let from = m.header().path().map(|p| p.as_str().to_string());
+        let from_active = from.as_deref() == Some(active);
+        if !from_active && from != device {
+            continue;
+        }
         let seen = if from_active {
             m.body()
                 .deserialize::<(u32, u32)>()
