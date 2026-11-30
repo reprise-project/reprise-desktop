@@ -1,15 +1,23 @@
 //! A program holding off log off through the Inhibit portal (`org.freedesktop.portal.Inhibit`'s
-//! Logout flag) while it says why, as a file manager does while a copy runs.
+//! Logout flag) while it says why, as a file manager does while a copy runs, or only when a session
+//! end asks through a monitor's query-end ([`on_query_end`]).
 
 use crate::mutex::lock;
 use crate::portal::{self, PORTAL, REQUEST};
+use futures_util::StreamExt;
+use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Duration;
-use zbus::{Connection, OwnedObjectPath, Variant};
+use zbus::zvariant::OwnedVariant;
+use zbus::{Connection, MatchRule, MessageStream, OwnedObjectPath, Variant};
 
 const INHIBIT: &str = "org.freedesktop.portal.Inhibit";
 const FLAG_LOGOUT: u32 = 1;
+/// A monitor's `session-state` while the session is about to end.
+const SESSION_QUERY_END: u32 = 2;
+/// How often a query-end hold asks its reason again while the session end waits on it.
+const RECHECK: Duration = Duration::from_secs(1);
 /// How long an Inhibit's Response is waited for.
 const ANSWER: Duration = Duration::from_secs(25);
 
@@ -95,6 +103,150 @@ fn close(conn: &Connection, handle: &OwnedObjectPath) -> zbus::Result<()> {
     Ok(())
 }
 
+/// Answer a session end's query-end through an Inhibit monitor, on a thread of its own: when the
+/// session starts to end, hold off log off for `reason()` if it gives one, then answer; let go
+/// once `reason()` gives none ([`RECHECK`]) or the session runs on. `reason` runs on that thread,
+/// so it reads what it needs itself.
+pub fn on_query_end(reason: impl Fn() -> Option<String> + Send + 'static) {
+    let spawned = std::thread::Builder::new()
+        .name("query-end".into())
+        .spawn(move || {
+            let followed = crate::session()
+                .map_err(portal::Error::from)
+                .and_then(|c| monitor(&c, reason));
+            if let Err(e) = followed {
+                log::info!("query-end monitor: {e}");
+            }
+        });
+    if let Err(e) = spawned {
+        log::warn!("query-end monitor: no thread: {e}");
+    }
+}
+
+/// Follow the session's state through a monitor session until the bus closes ([`on_query_end`]).
+fn monitor(conn: &Connection, reason: impl Fn() -> Option<String>) -> Result<(), portal::Error> {
+    let token = portal::token();
+    let unique = conn.unique_name().map(|n| n.as_str()).unwrap_or_default();
+    let session = OwnedObjectPath::try_from(portal::session_path(unique, &token))?;
+    let states = crate::wait(async {
+        let owner = portal::owner(conn).await?;
+        let rule = MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .sender(owner.as_str())
+            .interface(INHIBIT)
+            .member("StateChanged")
+            .path(portal::PORTAL_PATH)
+            .build()?;
+        let states = MessageStream::for_match_rule(rule, conn, None).await?;
+        let _: portal::Ignored = portal::request(
+            conn,
+            INHIBIT,
+            "CreateMonitor",
+            Some(ANSWER),
+            |mut options| {
+                options.insert("session_handle_token", Variant::from(token.clone()));
+                ("", options)
+            },
+        )
+        .await?;
+        Ok::<_, portal::Error>(states)
+    })?;
+    let mut states = states;
+    let mut hold = Hold { conn, handle: None };
+    let mut ending = false;
+    // Kept across signals, so a stream of them does not put the recheck off.
+    let mut recheck = std::time::Instant::now();
+    loop {
+        let next = crate::wait(futures_lite::future::or(
+            async { Some(states.next().await) },
+            async {
+                match hold.handle {
+                    Some(_) => async_io::Timer::at(recheck).await,
+                    None => std::future::pending().await,
+                };
+                None
+            },
+        ));
+        let msg = match next {
+            Some(Some(msg)) => msg?,
+            Some(None) => return Ok(()),
+            None => {
+                recheck = std::time::Instant::now() + RECHECK;
+                if reason().is_none() {
+                    hold.release();
+                }
+                continue;
+            }
+        };
+        type Body = (OwnedObjectPath, HashMap<String, OwnedVariant>);
+        let (path, state) = match msg.body().deserialize::<Body>() {
+            Ok(b) => b,
+            Err(e) => {
+                log::info!("query-end monitor: {e}");
+                continue;
+            }
+        };
+        if path != session {
+            continue;
+        }
+        let now = (state.get("session-state"))
+            .and_then(|v| u32::try_from(v.try_clone().ok()?).ok())
+            == Some(SESSION_QUERY_END);
+        if now
+            && !ending
+            && let Some(why) = reason()
+        {
+            hold.take(&why);
+            recheck = std::time::Instant::now() + RECHECK;
+        }
+        if !now {
+            hold.release();
+        }
+        ending = now;
+        if now {
+            let body = (&session,);
+            let answered = conn.call_method(
+                Some(PORTAL),
+                portal::PORTAL_PATH,
+                Some(INHIBIT),
+                "QueryEndResponse",
+                &body,
+            );
+            if let Err(e) = crate::wait(answered) {
+                log::info!("query-end monitor: answer: {e}");
+            }
+        }
+    }
+}
+
+/// A query-end hold, let go when dropped, so no way out of [`monitor`] leaves it held.
+struct Hold<'a> {
+    conn: &'a Connection,
+    handle: Option<OwnedObjectPath>,
+}
+
+impl Hold<'_> {
+    fn take(&mut self, why: &str) {
+        self.release();
+        match inhibit(self.conn, why) {
+            Ok(h) => self.handle = Some(h),
+            Err(e) => log::info!("query-end monitor: hold {why:?}: {e}"),
+        }
+    }
+
+    fn release(&mut self) {
+        if let Some(h) = self.handle.take() {
+            close(self.conn, &h).unwrap_or_else(|e| log::info!("query-end monitor: let go: {e}"));
+        }
+    }
+}
+
+impl Drop for Hold<'_> {
+    fn drop(&mut self) {
+        self.release();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -114,6 +266,8 @@ mod tests {
     enum Answer {
         BeforeReply,
         Later,
+        /// As `BeforeReply`, and every `QueryEndResponse` fails.
+        RefuseQueryEnd,
     }
 
     /// The frontend's Inhibit. Its Request objects stand in for the backend's: a Close that
@@ -139,10 +293,51 @@ mod tests {
                 heard.push(format!("inhibit {window:?} {flags} {reason}"));
                 heard.iter().filter(|h| h.starts_with("inhibit")).count() - 1
             };
-            if let Answer::BeforeReply = self.1 {
+            if let Answer::BeforeReply | Answer::RefuseQueryEnd = self.1 {
                 hold(conn, &handle, &self.0, n).await;
             }
             OwnedObjectPath::try_from(handle).unwrap()
+        }
+
+        /// Hands out the monitor session's handle with the request handles, then answers.
+        async fn create_monitor(
+            &self,
+            _window: String,
+            options: HashMap<String, OwnedVariant>,
+            #[zbus(header)] hdr: zbus::message::Header<'_>,
+            #[zbus(connection)] conn: &Connection,
+        ) -> OwnedObjectPath {
+            let opt = |k: &str| String::try_from(options[k].try_clone().unwrap()).unwrap();
+            let sender = hdr.sender().unwrap();
+            let handle = portal::request_path(sender, &opt("handle_token"));
+            let session = portal::session_path(sender, &opt("session_handle_token"));
+            lock(&self.2).push(session);
+            lock(&self.0).push("monitor".into());
+            let results: HashMap<&str, Variant<'_>> = HashMap::new();
+            (conn.emit_signal(
+                None::<&str>,
+                handle.as_str(),
+                REQUEST,
+                "Response",
+                &(0u32, results),
+            ))
+            .await
+            .unwrap();
+            OwnedObjectPath::try_from(handle).unwrap()
+        }
+
+        fn query_end_response(&self, session: OwnedObjectPath) -> zbus::fdo::Result<()> {
+            assert_eq!(
+                session.as_str(),
+                lock(&self.2)[0],
+                "the monitor's own session"
+            );
+            if let Answer::RefuseQueryEnd = self.1 {
+                lock(&self.0).push("refused".into());
+                return Err(zbus::fdo::Error::Failed("Invalid session".into()));
+            }
+            lock(&self.0).push("answered".into());
+            Ok(())
         }
     }
 
@@ -242,5 +437,95 @@ mod tests {
             worker.join().unwrap();
             says(&heard, &["inhibit \"\" 1 Copying files", "close 0"]);
         }
+    }
+
+    #[test]
+    fn a_query_end_hold_comes_before_the_answer_and_goes_once_idle_or_running_again() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        if bus().is_none() {
+            return;
+        }
+        let (heard, handles) = (Heard::default(), Handles::default());
+        let (_bus, portal, client) = frontend(Answer::BeforeReply, &heard, &handles);
+        let busy = Arc::new(AtomicBool::new(true));
+        let reason = busy.clone();
+        std::thread::spawn(move || {
+            monitor(&client, || {
+                reason.load(Ordering::SeqCst).then(|| "Running".into())
+            })
+        });
+        says(&heard, &["monitor"]);
+        let session = lock(&handles)[0].clone();
+        let state = |s: u32| {
+            let body = (
+                OwnedObjectPath::try_from(session.as_str()).unwrap(),
+                HashMap::from([("session-state", Variant::from(s))]),
+            );
+            zbus::block_on(portal.emit_signal(
+                None::<&str>,
+                PORTAL_PATH,
+                INHIBIT,
+                "StateChanged",
+                &body,
+            ))
+            .unwrap();
+        };
+        let held = ["monitor", "inhibit \"\" 1 Running", "answered"];
+        state(1);
+        state(SESSION_QUERY_END);
+        says(&heard, &held);
+        busy.store(false, Ordering::SeqCst);
+        says(&heard, &[&held[..], &["close 0"]].concat());
+        state(1);
+        busy.store(true, Ordering::SeqCst);
+        state(SESSION_QUERY_END);
+        let again = ["inhibit \"\" 1 Running", "answered"];
+        says(&heard, &[&held[..], &["close 0"], &again].concat());
+        state(1);
+        says(
+            &heard,
+            &[&held[..], &["close 0"], &again, &["close 1"]].concat(),
+        );
+    }
+
+    #[test]
+    fn a_refused_query_end_answer_keeps_the_monitor_and_its_hold_still_goes_once_idle() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        if bus().is_none() {
+            return;
+        }
+        let (heard, handles) = (Heard::default(), Handles::default());
+        let (_bus, portal, client) = frontend(Answer::RefuseQueryEnd, &heard, &handles);
+        let busy = Arc::new(AtomicBool::new(true));
+        let reason = busy.clone();
+        let worker = std::thread::spawn(move || {
+            monitor(&client, || {
+                reason.load(Ordering::SeqCst).then(|| "Running".into())
+            })
+        });
+        says(&heard, &["monitor"]);
+        let session = OwnedObjectPath::try_from(lock(&handles)[0].as_str()).unwrap();
+        let query_end = (
+            &session,
+            HashMap::from([("session-state", Variant::from(2u32))]),
+        );
+        let emit = |body: &(&OwnedObjectPath, HashMap<&str, Variant<'_>>)| {
+            zbus::block_on(portal.emit_signal(
+                None::<&str>,
+                PORTAL_PATH,
+                INHIBIT,
+                "StateChanged",
+                body,
+            ))
+            .unwrap();
+        };
+        emit(&query_end);
+        says(&heard, &["monitor", "inhibit \"\" 1 Running", "refused"]);
+        assert!(!worker.is_finished(), "the monitor follows on");
+        busy.store(false, Ordering::SeqCst);
+        says(
+            &heard,
+            &["monitor", "inhibit \"\" 1 Running", "refused", "close 0"],
+        );
     }
 }

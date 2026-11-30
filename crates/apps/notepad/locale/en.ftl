@@ -65,6 +65,8 @@ filter-text = Text Documents (*.txt)
 filter-all = All Files (*.*)
 
 ## Message boxes
+# Why Notepad holds off a log off, beside its window's title in the list of programs that must close.
+logout-unsaved = The text has unsaved changes
 not-found = Cannot find "{ $query }"
 changed-on-disk =
     { $name } has changed on disk since you opened it.

@@ -79,6 +79,12 @@ pub fn request_path(unique: &str, token: &str) -> String {
     format!("{PORTAL_PATH}/request/{sender}/{token}")
 }
 
+/// The session object a `session_handle_token` names, derived as [`request_path`] is.
+pub fn session_path(unique: &str, token: &str) -> String {
+    let sender = unique.trim_start_matches(':').replace('.', "_");
+    format!("{PORTAL_PATH}/session/{sender}/{token}")
+}
+
 /// The Response signals `owner` sends on request `path`.
 fn response_rule(path: &str, owner: &str) -> zbus::Result<MatchRule<'static>> {
     let rule = MatchRule::builder()
@@ -92,7 +98,7 @@ fn response_rule(path: &str, owner: &str) -> zbus::Result<MatchRule<'static>> {
 }
 
 /// The portal's unique name, started if need be.
-async fn owner(conn: &Connection) -> Result<String, Error> {
+pub(crate) async fn owner(conn: &Connection) -> Result<String, Error> {
     let bus = zbus::fdo::DBusProxy::new(conn).await?;
     // A bus with no activation file for the portal may answer ServiceUnknown even while the
     // name has an owner; GetNameOwner decides.

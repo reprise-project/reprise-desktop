@@ -131,6 +131,25 @@ fn shown_title(t: &str) -> String {
         .collect()
 }
 
+/// The shells of this process's tabs still running, read off the main thread by [`any_busy`].
+static SHELLS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+
+/// Whether a program other than its shell holds the foreground in any tab of this process, as
+/// [`Tab::busy`] reads it.
+pub fn any_busy() -> bool {
+    let shells = SHELLS.lock().unwrap_or_else(|e| e.into_inner());
+    shells
+        .iter()
+        .any(|&pid| cwd::needs_confirm(cwd::fg_pgrp(pid), pid))
+}
+
+fn forget_shell(pid: u32) {
+    SHELLS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .retain(|&p| p != pid);
+}
+
 pub struct Tab {
     term: Arc<FairMutex<Term<Proxy>>>,
     notifier: Notifier,
@@ -203,6 +222,7 @@ impl Tab {
         let event_loop = EventLoop::new(term.clone(), proxy, pty, true, false)?;
         let notifier = Notifier(event_loop.channel());
         event_loop.spawn();
+        SHELLS.lock().unwrap_or_else(|e| e.into_inner()).push(pid);
         Ok(Tab {
             term,
             notifier,
@@ -381,6 +401,7 @@ impl Tab {
         }
         if exited {
             self.exit = Some(status.unwrap_or(0));
+            forget_shell(self.pid);
         }
         if self.links.load(Ordering::Relaxed) >= links::SWEEP_AT {
             links::sweep(&mut self.term.lock(), &self.links);
@@ -424,6 +445,7 @@ impl Tab {
 impl Drop for Tab {
     /// The event loop ends and drops the PTY, which hangs up on the program.
     fn drop(&mut self) {
+        forget_shell(self.pid);
         let _ = self.notifier.0.send(Msg::Shutdown);
     }
 }
