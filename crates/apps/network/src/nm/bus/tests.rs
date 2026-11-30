@@ -1465,7 +1465,30 @@ fn quit_returns_at_once_with_no_thread() {
     assert!(start.elapsed() < QUIT_WAIT, "quit waited for the timeout");
 }
 
-type Calls = std::sync::Arc<std::sync::Mutex<Vec<(&'static str, bool)>>>;
+/// The calls a fake NetworkManager took, each with whether it may prompt, and every write.
+#[derive(Clone, Default)]
+struct Calls(
+    std::sync::Arc<std::sync::Mutex<Vec<(&'static str, bool)>>>,
+    std::sync::Arc<std::sync::Mutex<Vec<Written>>>,
+);
+
+impl Calls {
+    fn lock(&self) -> std::sync::LockResult<std::sync::MutexGuard<'_, Vec<(&'static str, bool)>>> {
+        self.0.lock()
+    }
+
+    fn written(&self) -> Vec<Written> {
+        self.1.lock().unwrap().clone()
+    }
+}
+
+/// A write to a fake profile: its path, the `version-id` an `Update2` gave, and its settings.
+#[derive(Clone, Debug)]
+struct Written {
+    path: &'static str,
+    version: Option<u64>,
+    settings: HashMap<String, Props>,
+}
 
 fn interactive(hdr: &zbus::message::Header<'_>) -> bool {
     hdr.primary()
@@ -1535,8 +1558,53 @@ impl FakeSettings {
     }
 }
 
-/// The saved profile "Home", its settings made by its second field.
-struct FakeProfile(Calls, fn() -> HashMap<String, Props>);
+/// A saved profile at `path`, its settings made by `settings`, at `VersionId` 7 plus each write.
+/// Records every write in `calls`; the first `stale` writes are refused as changed meanwhile,
+/// and the profile then reads back renamed ([`EDITED`]).
+struct FakeProfile {
+    calls: Calls,
+    path: &'static str,
+    settings: fn() -> HashMap<String, Props>,
+    version: u64,
+    stale: u32,
+    edited: bool,
+}
+
+/// The name a [`FakeProfile`] changed under a write takes.
+const EDITED: &str = "Home (edited)";
+
+impl FakeProfile {
+    fn new(
+        calls: Calls,
+        path: &'static str,
+        settings: fn() -> HashMap<String, Props>,
+    ) -> FakeProfile {
+        FakeProfile {
+            calls,
+            path,
+            settings,
+            version: 7,
+            stale: 0,
+            edited: false,
+        }
+    }
+
+    fn record(&self, version: Option<u64>, settings: HashMap<String, Props>) {
+        let path = self.path;
+        let w = Written {
+            path,
+            version,
+            settings,
+        };
+        self.calls.1.lock().unwrap().push(w);
+    }
+}
+
+#[derive(zbus::DBusError, Debug)]
+#[zbus(prefix = "org.freedesktop.NetworkManager.Settings")]
+enum Refused {
+    VersionIdMismatch(String),
+}
 
 fn home() -> HashMap<String, Props> {
     HashMap::from([(
@@ -1565,15 +1633,55 @@ fn home_eap_agent_held() -> HashMap<String, Props> {
 #[zbus::interface(name = "org.freedesktop.NetworkManager.Settings.Connection")]
 impl FakeProfile {
     fn get_settings(&self) -> HashMap<String, Props> {
-        (self.1)()
+        let mut s = (self.settings)();
+        if self.edited {
+            let id = Variant::from(EDITED).try_to_owned().unwrap();
+            s.entry("connection".into())
+                .or_default()
+                .insert("id".into(), id);
+        }
+        s
+    }
+
+    #[zbus(property)]
+    fn version_id(&self) -> u64 {
+        self.version
     }
 
     fn update(
-        &self,
+        &mut self,
         #[zbus(header)] hdr: zbus::message::Header<'_>,
-        _settings: HashMap<String, Props>,
+        settings: HashMap<String, Props>,
     ) {
-        self.0.lock().unwrap().push(("Update", interactive(&hdr)));
+        self.calls
+            .lock()
+            .unwrap()
+            .push(("Update", interactive(&hdr)));
+        self.record(None, settings);
+        self.version += 1;
+    }
+
+    fn update2(
+        &mut self,
+        #[zbus(header)] hdr: zbus::message::Header<'_>,
+        settings: HashMap<String, Props>,
+        _flags: u32,
+        args: HashMap<String, zbus::OwnedVariant>,
+    ) -> Result<HashMap<String, zbus::OwnedVariant>, Refused> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(("Update2", interactive(&hdr)));
+        let at = (args.get("version-id")).and_then(|v| u64::try_from(v.try_clone().ok()?).ok());
+        self.record(at, settings);
+        if self.stale > 0 || at.is_some_and(|v| v != self.version) {
+            self.stale = self.stale.saturating_sub(1);
+            self.version += 1;
+            self.edited = true;
+            return Err(Refused::VersionIdMismatch("changed".into()));
+        }
+        self.version += 1;
+        Ok(HashMap::new())
     }
 }
 
@@ -1602,6 +1710,8 @@ struct Bus {
     unsaved: bool,
     /// The profile an `AddAndActivateConnection` adds can be read and written.
     new_served: bool,
+    /// How many writes to "Home" find it changed meanwhile.
+    stale: u32,
 }
 
 impl Default for Bus {
@@ -1610,6 +1720,7 @@ impl Default for Bus {
             named: true,
             unsaved: false,
             new_served: true,
+            stale: 0,
         }
     }
 }
@@ -1629,9 +1740,15 @@ fn joins_as(
             .p2p()
             .serve_at(MANAGER_PATH, FakeNm(recorded.clone()))
             .serve_at(SETTINGS_PATH, FakeSettings)
-            .serve_at(HOME, FakeProfile(recorded.clone(), profile));
+            .serve_at(
+                HOME,
+                FakeProfile {
+                    stale: bus.stale,
+                    ..FakeProfile::new(recorded.clone(), HOME, profile)
+                },
+            );
         if bus.new_served {
-            server = server.serve_at(NEW, FakeProfile(recorded, home));
+            server = server.serve_at(NEW, FakeProfile::new(recorded, NEW, home));
         }
         if bus.named {
             server = server.serve_at("/org/freedesktop/login1/user/self", FakeUser);
@@ -1689,7 +1806,7 @@ fn a_first_join_puts_the_key_into_the_profile_when_the_keyring_did_not_keep_it()
     let add = ("AddAndActivateConnection", true);
     for (kept, asked, calls) in [
         (true, true, vec![add]),
-        (false, false, vec![add, ("Update", true)]),
+        (false, false, vec![add, ("Update2", true)]),
     ] {
         super::act::KEYRING.set(Some((true, kept)));
         let (results, made) = joins(home, vec![("Cafe", Some(psk("hunter22")))]);
@@ -1699,7 +1816,108 @@ fn a_first_join_puts_the_key_into_the_profile_when_the_keyring_did_not_keep_it()
             "kept in the keyring: {kept}: {results:?}"
         );
         assert_eq!(*made.lock().unwrap(), calls, "kept in the keyring: {kept}");
+        let written = made.written();
+        if kept {
+            assert!(written.is_empty(), "{written:?}");
+            continue;
+        }
+        let [w] = &written[..] else {
+            panic!("one write: {written:?}");
+        };
+        let security = &w.settings["802-11-wireless-security"];
+        assert_eq!((w.path, w.version), (NEW, Some(7)));
+        assert_eq!(text(security, "psk"), "hunter22");
+        assert_eq!(
+            uint(security, "psk-flags"),
+            0,
+            "kept in the root-only keyfile"
+        );
+        assert_eq!(
+            w.settings["802-11-wireless"]["ssid"],
+            home()["802-11-wireless"]["ssid"],
+            "the rest of the profile as read"
+        );
     }
+}
+
+/// "Home" after a passphrase profile whose key the agent kept was rejoined with a TLS key that
+/// has no password, which keeps the passphrase's flags.
+fn home_after_unencrypted_tls() -> HashMap<String, Props> {
+    let tls = Key::Enterprise(Box::new(Enterprise {
+        eap: Eap::Tls,
+        identity: "alice".into(),
+        private_key: Some("/home/alice/alice.key".into()),
+        ..Enterprise::default()
+    }));
+    read_back(rekeyed(
+        home_psk(AGENT_OWNED),
+        &tls,
+        "wpa-psk",
+        false,
+        false,
+    ))
+}
+
+#[test]
+fn a_passphrase_typed_after_a_secret_less_8021x_rekey_rewrites_the_profile_as_wpa_psk() {
+    let (results, calls) = joins(
+        home_after_unencrypted_tls,
+        vec![("Home", Some(psk("hunter22")))],
+    );
+    assert!(results[0].is_ok(), "{results:?}");
+    let written = calls.written();
+    let [w] = &written[..] else {
+        panic!("one write: {written:?}");
+    };
+    let security = &w.settings["802-11-wireless-security"];
+    assert_eq!(text(security, "key-mgmt"), "wpa-psk");
+    assert_eq!(text(security, "psk"), "hunter22");
+    assert_eq!(
+        *calls.lock().unwrap(),
+        vec![("Update2", true), ("ActivateConnection", true)]
+    );
+}
+
+#[test]
+fn a_rekey_writes_at_the_profiles_version_and_reads_a_changed_one_once_more() {
+    let retyped = || vec![("Home", Some(psk("hunter22")))];
+    let rekey = |stale: u32| {
+        joins_as(
+            Bus {
+                stale,
+                ..Bus::default()
+            },
+            home,
+            retyped(),
+        )
+    };
+    for (stale, versions) in [(0, vec![Some(7)]), (1, vec![Some(7), Some(8)])] {
+        let (results, calls) = rekey(stale);
+        assert!(results[0].is_ok(), "{results:?}");
+        let written = calls.written();
+        let at: Vec<_> = written.iter().map(|w| w.version).collect();
+        assert_eq!(at, versions, "changed {stale} times");
+        let last = &written.last().unwrap().settings;
+        assert_eq!(text(&last["802-11-wireless-security"], "psk"), "hunter22");
+        let id = last.get("connection").map(|c| text(c, "id"));
+        let edited = (stale > 0).then(|| EDITED.to_string());
+        assert_eq!(id, edited, "built from the profile as read last");
+    }
+    let (results, calls) = rekey(2);
+    assert_eq!(
+        results[0],
+        Err(Failure::Text(
+            "The network's settings changed meanwhile. Try again.".into()
+        ))
+    );
+    assert_eq!(calls.written().len(), 2, "not tried a third time");
+    assert!(
+        !calls
+            .lock()
+            .unwrap()
+            .contains(&("ActivateConnection", true)),
+        "not joined"
+    );
 }
 
 /// Runs `f` against NetworkManager with the saved profile "Home" made by `profile`, logind naming
@@ -1716,7 +1934,7 @@ fn on_bus<T>(
             .server(zbus::Guid::generate())
             .p2p()
             .serve_at(SETTINGS_PATH, FakeSettings)
-            .serve_at(HOME, FakeProfile(recorded, profile))
+            .serve_at(HOME, FakeProfile::new(recorded, HOME, profile))
             .serve_at("/org/freedesktop/login1/user/self", FakeUser);
         let (server, client) = futures_util::future::join(
             server.build(),
@@ -1925,7 +2143,7 @@ fn remember_off_on_a_retyped_key_changes_only_the_users_own_profile() {
     assert!(matches!(results[0], Ok((_, true, None))), "{results:?}");
     assert_eq!(
         *calls.lock().unwrap(),
-        vec![("Update", true), ("ActivateConnection", true)]
+        vec![("Update2", true), ("ActivateConnection", true)]
     );
 }
 
@@ -1950,7 +2168,7 @@ fn every_call_of_a_wifi_join_may_raise_the_password_prompt() {
     assert_eq!(
         *calls.lock().unwrap(),
         vec![
-            ("Update", true),
+            ("Update2", true),
             ("ActivateConnection", true),
             ("AddAndActivateConnection", true),
         ],
@@ -1977,7 +2195,7 @@ fn an_8021x_join_whose_password_an_agent_keeps_leaves_it_to_the_agent() {
         *calls.lock().unwrap(),
         vec![
             ("ActivateConnection", true),
-            ("Update", true),
+            ("Update2", true),
             ("ActivateConnection", true),
         ],
         "the typed login's identity is saved, its password left to the agent"
@@ -2047,7 +2265,7 @@ fn a_rename_rewrites_the_profile_with_the_password_prompt_allowed() {
             zbus::connection::Builder::unix_stream(a)
                 .server(zbus::Guid::generate())
                 .p2p()
-                .serve_at(HOME, FakeProfile(recorded, home))
+                .serve_at(HOME, FakeProfile::new(recorded, HOME, home))
                 .build(),
             zbus::connection::Builder::unix_stream(b).p2p().build(),
         )
