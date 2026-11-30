@@ -402,8 +402,13 @@ impl State {
             return;
         }
         log::info!("window {w:?} restores itself behind the focused one");
-        self.redraw_changed(|s| s.hold_taskbars(|s| s.minimize(w, false, false)));
+        self.restore_unfocused(w);
         self.ask_attention(w);
+    }
+
+    /// Restores `w` behind the focused window, or where it stood with none focused.
+    pub fn restore_unfocused(&mut self, w: WindowId) {
+        self.redraw_changed(|s| s.hold_taskbars(|s| s.minimize(w, false, false)));
     }
 
     /// `focus`: a restored `w` takes the focus, else it goes behind the focused window.
@@ -422,6 +427,9 @@ impl State {
         }
         win.enter(Change::Minimize(on));
         let (tree, mapped) = (win.tree, win.mapped);
+        if !on && (self.shown_desktop.as_ref()).is_some_and(|s| s.minimized(w)) {
+            self.shown_desktop = None;
+        }
         let here = self.on_current_desktop(w);
         self.scene.set_enabled(tree, !on && mapped && here);
         let ring = if on { shown } else { self.ripple_frame(w) };

@@ -255,6 +255,9 @@ pub struct State {
     pub focused: Option<WindowId>,
     pub frame_batch: crate::window::FrameBatch,
     pub focus_order: Vec<WindowId>,
+    /// What Show Desktop's first press did, until its second press or a restore of one of the
+    /// windows it minimized.
+    pub shown_desktop: Option<crate::menuview::ShownDesktop>,
     /// The last window that left with the keyboard, for its program's next window.
     pub focus_handover: Option<crate::mapfocus::Handover>,
     pub keyring_grant: crate::mapfocus::KeyringGrant,
@@ -741,6 +744,7 @@ impl State {
             focused: None,
             frame_batch: Default::default(),
             focus_order: Vec::new(),
+            shown_desktop: None,
             focus_handover: None,
             keyring_grant: Default::default(),
             hot_frame: None,

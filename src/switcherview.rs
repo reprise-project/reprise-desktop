@@ -552,14 +552,6 @@ impl State {
         }
     }
 
-    fn show_desktop_now(&mut self) {
-        for w in self.task_windows() {
-            if self.win(w).is_some_and(|x| !x.hidden()) {
-                self.set_minimized(w, true);
-            }
-        }
-    }
-
     /// Drop `entry` from the open switcher's list (called as a window
     /// unmaps or leaves the desktop, and as a dialog closes), cancelling the panel
     /// outright once fewer than two entries remain. A changed list drops

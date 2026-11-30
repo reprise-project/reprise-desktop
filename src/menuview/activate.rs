@@ -1,7 +1,5 @@
 //! What a picked menu row does.
 
-use reprisescene::TreeId;
-
 use crate::{
     compositor::State,
     startmenu::{MenuItem, RecentFileRow, StartRow},
@@ -212,23 +210,65 @@ impl State {
         }
     }
 
-    /// Show Desktop: with any task window shown, minimise them all; with none, restore them all
-    /// in the stacking order they had.
+    /// Show Desktop: with any task window shown, minimise them all; with none, restore the ones
+    /// the first press minimized (every minimized one once that record is gone), where they
+    /// stood. The keyboard goes back to the window that had it, else to the last focused one on
+    /// the pointer's output.
     pub fn toggle_show_desktop(&mut self) {
         crate::peek::leave(self);
-        let mut items: Vec<(TreeId, WindowId)> = (self.task_windows().into_iter())
-            .filter_map(|w| Some((self.win(w)?.tree, w)))
+        let items = self.task_windows();
+        if (items.iter()).any(|&w| self.win(w).is_some_and(|x| !x.hidden())) {
+            self.show_desktop_now();
+            return;
+        }
+        let minimized: Vec<WindowId> = (items.into_iter())
+            .filter(|&w| self.win(w).is_some_and(|x| x.minimized))
             .collect();
-        let any_visible = (items.iter()).any(|&(_, w)| self.win(w).is_some_and(|x| !x.hidden()));
-        if !any_visible {
-            items = restore_order(self.scene.children(self.layers.windows), items);
+        let shown = self.shown_desktop.take().unwrap_or_default();
+        let ours: Vec<WindowId> = (minimized.iter().copied())
+            .filter(|w| shown.minimized.contains(w))
+            .collect();
+        let restore = if ours.is_empty() { minimized } else { ours };
+        if restore.is_empty() {
+            return;
         }
-        for (_, w) in items {
-            let minimized = self.win(w).is_some_and(|x| x.minimized);
-            if minimized != any_visible {
-                self.set_minimized(w, any_visible);
-            }
+        // With nobody focused, a restore takes neither the keyboard nor a new place in the stack.
+        self.unfocus();
+        for w in restore {
+            self.restore_unfocused(w);
         }
+        let p = self.pointer_location();
+        let here = self.output_at(p.x, p.y);
+        let next = (shown.focus.filter(|&w| self.shown_here(w))).or_else(|| {
+            (self.focus_order.iter().rev().copied())
+                .find(|&w| self.falls_to(w) && self.window_output(w) == here.as_ref())
+        });
+        match next {
+            Some(w) => self.focus_window(w),
+            None => self.focus_top(),
+        }
+    }
+
+    /// Minimizes every shown task window, recording them and the focused one for the restore.
+    /// With the keyboard let go first, no window takes it on the way down, so stacking and focus
+    /// order stay.
+    pub(crate) fn show_desktop_now(&mut self) {
+        let shown: Vec<WindowId> = (self.task_windows().into_iter())
+            .filter(|&w| self.win(w).is_some_and(|x| !x.hidden()))
+            .collect();
+        if shown.is_empty() {
+            return;
+        }
+        let focus = self.focused;
+        self.unfocus();
+        for &w in &shown {
+            self.set_minimized(w, true);
+        }
+        self.focus_top();
+        let minimized = (shown.into_iter())
+            .filter(|&w| self.win(w).is_some_and(|x| x.minimized))
+            .collect();
+        self.shown_desktop = Some(ShownDesktop { focus, minimized });
     }
 
     fn quick_reload(&mut self) {
@@ -296,5 +336,19 @@ impl State {
         }
         crate::quicklaunch::remove(&dir, file);
         self.quick_reload();
+    }
+}
+
+/// What Show Desktop's first press minimized, and the window that had the keyboard then.
+#[derive(Default)]
+pub struct ShownDesktop {
+    focus: Option<WindowId>,
+    minimized: Vec<WindowId>,
+}
+
+impl ShownDesktop {
+    /// Whether the first press minimized `w`.
+    pub fn minimized(&self, w: WindowId) -> bool {
+        self.minimized.contains(&w)
     }
 }
