@@ -18,7 +18,7 @@ mod select;
 #[cfg(test)]
 mod tests;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::os::fd::BorrowedFd;
 use std::path::{Path, PathBuf};
 
@@ -109,6 +109,9 @@ pub struct DesktopView {
     /// either clears `drawn`.
     drawn_theme: Option<(Theme, Theme)>,
     pub positions: BTreeMap<String, (i32, i32)>,
+    /// Saved cells of files gone from the folder this session, by name, never written
+    /// ([`scan::keep_cells`]).
+    pub(crate) parked: HashMap<String, (i32, i32)>,
     pub auto_arrange: bool,
     pub(crate) system_names: BTreeMap<String, String>,
     pub(crate) mime: std::sync::Arc<apps::MimeDb>,
@@ -315,6 +318,7 @@ pub(crate) fn create(
         drawn: Vec::new(),
         drawn_theme: None,
         positions: persisted.desktop_positions,
+        parked: HashMap::new(),
         auto_arrange: persisted.auto_arrange,
         system_names: persisted.system_icon_names,
         mime: std::sync::Arc::new(apps::mime_globs()),

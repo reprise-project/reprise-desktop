@@ -123,7 +123,11 @@ impl State {
             desktop::layout_around(grid, area, view.entries.len(), &blocked)
         } else {
             let names: Vec<&str> = view.entries.iter().map(|e| e.name.as_str()).collect();
-            desktop::layout_free(grid, area, &names, &view.positions, &blocked)
+            let cells = desktop::layout_free(grid, area, &names, &view.positions, &blocked);
+            if desktop::pin_flowed(grid, area, &names, &cells, &mut view.positions) {
+                crate::state::save_desktop(view.auto_arrange, &view.positions);
+            }
+            cells
         };
         let count = view.cells.len();
         let mut changed = view.nodes.len() != count;
@@ -337,6 +341,7 @@ impl State {
     pub(super) fn arrange_by_name(&mut self) {
         if let Some(view) = self.desktop.as_mut() {
             view.positions.clear();
+            view.parked.clear();
             crate::state::save_desktop(view.auto_arrange, &view.positions);
         }
         self.relayout_desktop();
@@ -348,6 +353,7 @@ impl State {
             view.auto_arrange = !view.auto_arrange;
             if view.auto_arrange {
                 view.positions.clear();
+                view.parked.clear();
             }
             crate::state::save_desktop(view.auto_arrange, &view.positions);
         }
