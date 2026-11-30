@@ -299,7 +299,8 @@ pub fn follow_form(t: &mut TaskMgr, ctx: &Ctx) {
     }
 }
 
-/// The panels under every page; the process count is the Processes list's rows.
+/// The panels under every page; the process count is the Processes page's rows, which the
+/// label says are the user's own or every user's.
 pub(crate) fn status_bar(t: &TaskMgr) -> StatusBar {
     let s = &t.snap;
     let pct = |used: u64, total: u64| (used * 100).checked_div(total).unwrap_or(0);
@@ -313,7 +314,11 @@ pub(crate) fn status_bar(t: &TaskMgr) -> StatusBar {
     StatusBar {
         panels: vec![
             panel(
-                tr!("status-processes", count = t.proc_rows.len().to_string()),
+                tr!(
+                    "status-processes",
+                    shown = if t.all_users { "all" } else { "own" },
+                    count = t.proc_rows.len().to_string()
+                ),
                 110,
             ),
             panel(tr!("status-cpu", percent = cpu.to_string()), 110),

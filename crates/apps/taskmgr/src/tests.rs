@@ -279,14 +279,25 @@ fn only_your_own_processes_show_until_all_users_is_ticked() {
     assert_eq!(t.proc_rows.len(), 3);
     assert_eq!(
         count(&t),
-        "Processes: 3",
+        "Your processes: 3",
         "the status counts the rows shown"
     );
     let check = t.form.rect(pages::ALL_USERS).unwrap();
     click(&mut t, &mut ctx, (check.x + 5, check.y + 5));
     assert!(t.all_users);
     assert_eq!(t.proc_rows.len(), 4);
-    assert_eq!(count(&t), "Processes: 4");
+    assert_eq!(count(&t), "All processes: 4");
+    let px = ctx.theme.fonts.size_px;
+    let panel = &pages::status_bar(&t).panels[0];
+    for shown in ["own", "all"] {
+        let text = tr!("status-processes", shown = shown, count = "9999");
+        let w = ctx.text.measure(&text, false, px);
+        assert!(
+            w <= panel.width - 2 * panel.pad,
+            "{text:?} is {w} px, inside the {} px panel",
+            panel.width
+        );
+    }
     let sys = t.proc_rows.iter().position(|p| p.uid == 0).unwrap();
     click_row(&mut t, &mut ctx, sys);
     pages::follow_form(&mut t, &ctx);
