@@ -169,6 +169,34 @@ fn a_sleeping_gpu_is_left_asleep() {
 }
 
 #[test]
+fn nvml_lists_processes_only_on_awake_nvidia_cards_and_only_when_wanted() {
+    let root = tempfile::tempdir().unwrap();
+    let r = root.path();
+    machine(r);
+    write(
+        r,
+        "sys/devices/pci0000:00/0000:07:00.0/power/runtime_status",
+        "suspended\n",
+    );
+    let mut gpus = Sampler::new(r).sample(Instant::now(), &[]).gpus;
+    for g in &mut gpus {
+        g.card.driver = "nvidia".into();
+    }
+    assert!(gpus[0].asleep);
+    assert_eq!(nvml_cards(&gpus, true), ["0000:00:02.0", "0000:00:01.0"]);
+    assert!(nvml_cards(&gpus, false).is_empty());
+    gpus[1].card.driver = "i915".into();
+    assert_eq!(nvml_cards(&gpus, true), ["0000:00:01.0"]);
+}
+
+#[test]
+fn a_pid_namespace_is_nested_when_nspid_lists_more_than_one_pid() {
+    assert!(!nested_pids("Name:\tx\nNSpid:\t4242\n"));
+    assert!(nested_pids("Name:\tx\nNSpid:\t4242\t17\n"));
+    assert!(!nested_pids("Name:\tx\n"));
+}
+
+#[test]
 fn devices_are_looked_for_again_only_after_the_rescan_interval() {
     let root = tempfile::tempdir().unwrap();
     let r = root.path();

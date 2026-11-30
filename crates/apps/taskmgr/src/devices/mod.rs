@@ -160,6 +160,8 @@ pub struct Sampler {
     drm_fds: HashMap<(i32, u64), Vec<u32>>,
     /// Whether every process's GPU share is wanted (the Processes page's GPU column).
     pub proc_gpu: bool,
+    /// Running in a nested pid namespace, where NVML's pids would name other processes.
+    nested_pids: bool,
 }
 
 impl Sampler {
@@ -190,6 +192,8 @@ impl Sampler {
             gpu_meter: fdinfo::Meter::default(),
             drm_fds: HashMap::new(),
             proc_gpu: false,
+            nested_pids: std::fs::read_to_string(root.join("proc/self/status"))
+                .is_ok_and(|s| nested_pids(&s)),
         }
     }
 
@@ -271,7 +275,8 @@ impl Sampler {
             .collect();
         let fdinfo = self.proc_gpu || gpus.iter().any(|g| g.source == Source::None && !g.asleep);
         if fdinfo {
-            let usage = self.clients(now, procs, rescanned);
+            let nv = nvml_cards(&gpus, self.proc_gpu && !self.nested_pids);
+            let usage = self.clients(now, procs, rescanned, &nv);
             for g in &mut gpus {
                 if g.source != Source::None || g.asleep {
                     continue;
@@ -408,9 +413,16 @@ impl Sampler {
         g
     }
 
-    /// Every visible DRM client's usage since the last call. A process's DRM fds are looked for
-    /// when it is first seen and again at each rescan.
-    fn clients(&mut self, now: Instant, procs: &[(i32, u64)], rescanned: bool) -> fdinfo::Usage {
+    /// Every visible DRM client's usage since the last call, with NVML's process memory on the
+    /// cards at `nvml_cards`. A process's DRM fds are looked for when it is first seen and again
+    /// at each rescan.
+    fn clients(
+        &mut self,
+        now: Instant,
+        procs: &[(i32, u64)],
+        rescanned: bool,
+        nvml_cards: &[String],
+    ) -> fdinfo::Usage {
         let proc = self.root.join("proc");
         if rescanned {
             self.drm_fds.clear();
@@ -430,9 +442,35 @@ impl Sampler {
             }
         }
         let mut usage = self.gpu_meter.sample(now, &clients).unwrap_or_default();
-        usage.memory = fdinfo::memory(&clients);
+        let nvml: HashMap<String, HashMap<i32, u64>> = match &self.nvml {
+            Some(Some(nv)) => (nvml_cards.iter())
+                .filter_map(|pci| Some((pci.clone(), nv.process_memory(pci)?)))
+                .collect(),
+            _ => HashMap::new(),
+        };
+        usage.memory = fdinfo::memory_with(&clients, &nvml);
         usage
     }
+}
+
+/// The PCI addresses of the NVIDIA cards whose process lists NVML is asked for: none unless
+/// per-process figures are `wanted`, and never a sleeping card, which the query would wake.
+fn nvml_cards(gpus: &[GpuReading], wanted: bool) -> Vec<String> {
+    if !wanted {
+        return Vec::new();
+    }
+    (gpus.iter())
+        .filter(|g| g.card.driver == "nvidia" && !g.asleep)
+        .filter_map(|g| g.card.pci.clone())
+        .collect()
+}
+
+/// Whether a `/proc/<pid>/status` puts its process in a nested pid namespace: `NSpid` lists a
+/// pid per namespace level.
+fn nested_pids(status: &str) -> bool {
+    (status.lines())
+        .find_map(|l| l.strip_prefix("NSpid:"))
+        .is_some_and(|v| v.split_whitespace().count() > 1)
 }
 
 /// A disk's rates between two readings `secs` apart.

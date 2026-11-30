@@ -37,7 +37,7 @@ pub struct ProcRow {
     pub gpu: Option<f64>,
     /// Swapped out, in KiB; None while the Applications page is not read or for a kernel thread.
     pub swap_kb: Option<u64>,
-    /// Bytes its DRM clients hold; None while
+    /// Bytes its DRM clients hold, or NVML's count on an NVIDIA card; None while
     /// neither the Applications page nor a GPU column is read, or where it holds none we can
     /// read.
     pub gpu_mem: Option<u64>,
