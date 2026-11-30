@@ -318,7 +318,9 @@ pub struct TaskMgr {
     form: Form,
     /// The page, Performance pane (and its disk's partition count) and size `form` was built
     /// for.
-    form_for: Option<(Page, Option<perf::Shape>, (i32, i32))>,
+    form_for: Option<(Page, (i32, i32))>,
+    /// The Performance layout the form was built on.
+    form_perf: Option<perf::Layout>,
     asks: Asks<Ask>,
     /// Select Columns, while open.
     pick: Option<Form>,
@@ -410,6 +412,7 @@ impl TaskMgr {
             bar: Bar::new(Vec::<(&str, _)>::new()),
             form: Form::new(Vec::new()),
             form_for: None,
+            form_perf: None,
             asks: Asks::new(ASK),
             pick: None,
             ending: Vec::new(),
@@ -1784,8 +1787,9 @@ impl TaskMgr {
             Event::Resized => {
                 self.fit_lists(ctx);
                 let inner = pages::layout(self, ctx).inner;
-                if let Some(r) = perf::layout(inner, perf::Pane::Sensors, 0, ctx.theme.text).sensors
-                {
+                let none = perf::Content::none(ctx);
+                let lay = perf::layout(inner, perf::Pane::Sensors, &none, 0, ctx.theme.text);
+                if let Some(r) = lay.sensors {
                     self.perf.sensors.fit_last(r, ctx);
                 }
                 Reply::redraw()
@@ -1824,8 +1828,10 @@ impl TaskMgr {
                 if let Some(c) = held[2].column {
                     self.sort_services(c);
                 }
-                let list =
-                    self.let_go_lists(ctx.styled()) | apps.redraw | held.iter().any(|h| h.redraw);
+                let list = self.let_go_lists(ctx.styled())
+                    | apps.redraw
+                    | held.iter().any(|h| h.redraw)
+                    | self.perf.figs.release();
                 let ev = self.form.release();
                 let r = self.form_event(ev, ctx);
                 Reply {

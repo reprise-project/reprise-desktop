@@ -6,7 +6,7 @@ use crate::devices::{
 };
 use crate::tests::{centre, click, ctx, fnv, key, loaded, open, pins, snapshot, themed_ctx, typed};
 use crate::{Page, pages};
-use repriseapp::{App, Extended, MAIN};
+use repriseapp::{App, Event, Extended, MAIN, PointerInput};
 use reprisefs::netspeed::{Counters, Rate};
 use reprisekit::controls::form;
 use reprisekit::interface::Interface;
@@ -103,6 +103,28 @@ fn readings(k: f64) -> devices::Readings {
                     },
                     usage: Some((498 << 30, (1 << 40) - (4 << 30))),
                 },
+                PartReading {
+                    part: parts::Partition {
+                        name: "nvme0n1p3".into(),
+                        bytes: 64 << 30,
+                        fs: Some("LVM2_member".into()),
+                        mounts: vec![
+                            "/var/lib/containers/storage".into(),
+                            "/var/log".into(),
+                            "/opt/build cache".into(),
+                        ],
+                    },
+                    usage: Some((40 << 30, 60 << 30)),
+                },
+                PartReading {
+                    part: parts::Partition {
+                        name: "nvme0n1p4".into(),
+                        bytes: 8 << 30,
+                        fs: None,
+                        mounts: Vec::new(),
+                    },
+                    usage: None,
+                },
             ],
             system: true,
             temp: Some(32.0),
@@ -127,7 +149,7 @@ fn readings(k: f64) -> devices::Readings {
                 hw_address: Some("84:47:09:80:49:1E".into()),
                 addresses: net::Addresses {
                     v4: Some("192.168.1.20".parse().unwrap()),
-                    v6: Some("fe80::65f7:5b87:7617:f336".parse().unwrap()),
+                    v6: Some("2001:db8:85a3:4021:65f7:5b87:7617:f336".parse().unwrap()),
                 },
             },
             NetReading {
@@ -212,6 +234,7 @@ fn perf_mgr(ctx: &mut Ctx) -> TaskMgr {
 fn text(t: &TaskMgr, id: &str) -> String {
     match t.form.item(id).map(|i| &i.control) {
         Some(form::Control::Label { text, .. }) => text.clone(),
+        Some(form::Control::Lines(lines)) => lines.join(" "),
         other => panic!("{id}: {other:?}"),
     }
 }
@@ -396,7 +419,7 @@ fn each_pane_shows_its_figures_and_a_dash_where_one_is_missing() {
             Key::Disk("nvme0n1".into()),
             &[
                 ("disk_response", "0.4 ms"),
-                ("disk_formatted", "1.0 TB"),
+                ("disk_formatted", "1.1 TB"),
                 ("disk_system", "Yes"),
                 ("disk_type", "NVMe"),
                 ("disk_temp", "32 \u{b0}C"),
@@ -410,7 +433,7 @@ fn each_pane_shows_its_figures_and_a_dash_where_one_is_missing() {
                 ("net_speed", "2.5 Gb/s"),
                 ("net_mac", "84:47:09:80:49:1E"),
                 ("net_v4", "192.168.1.20"),
-                ("net_v6", "fe80::65f7:5b87:7617:f336"),
+                ("net_v6", "2001:db8:85a3:4021:65f7:5b87:7617:f336"),
             ],
         ),
         (
@@ -432,62 +455,53 @@ fn each_pane_shows_its_figures_and_a_dash_where_one_is_missing() {
     }
 }
 
-#[test]
-fn each_pane_fits_its_graphs_and_figures_inside_the_page_at_any_size() {
+/// Calls `f` with each device picked at each size, its form followed.
+fn each_layout(sizes: &[(i32, i32)], mut f: impl FnMut((i32, i32), &Key, &Layout, &TaskMgr, &Ctx)) {
     let mut ctx = ctx();
-    let t = perf_mgr(&mut ctx);
-    let panes = [
-        Pane::Cpu,
-        Pane::Memory,
-        Pane::Disk,
-        Pane::Net,
-        Pane::Gpu,
-        Pane::Sensors,
-    ];
-    let wide = (1000, 680);
-    for size in [pages::CLIENT, pages::MIN, wide] {
+    let mut t = perf_mgr(&mut ctx);
+    let keys: Vec<Key> = t.perf.devices.iter().map(|d| d.key.clone()).collect();
+    for &size in sizes {
         ctx.size = size;
-        let inner = pages::layout(&t, &ctx).inner;
-        for pane in panes {
-            let parts = if pane == Pane::Disk { 2 } else { 0 };
-            let lay = layout(inner, pane, parts, TextUnits::ONE);
-            let groups = spec(pane).figures.len() + usize::from(parts > 0);
-            if size == wide {
-                assert_eq!(lay.figures.len(), groups, "{pane:?}: every group fits");
-                assert_eq!(
-                    lay.beside,
-                    groups > 0,
-                    "{pane:?}: figures beside the graphs"
-                );
-            } else {
-                assert!(!lay.beside, "{size:?} {pane:?}: figures under the graphs");
-            }
-            if groups > 0 {
-                assert!(!lay.figures.is_empty(), "{size:?} {pane:?}: a group fits");
-            }
+        for k in &keys {
+            pick(&mut t, k);
+            pages::follow_form(&mut t, &ctx);
+            let lay = pages::layout(&t, &ctx).perf.unwrap();
+            f(size, k, &lay, &t, &ctx);
+        }
+    }
+}
+
+#[test]
+fn each_pane_fits_its_graphs_and_figure_column_inside_the_page_at_any_size() {
+    let wide = (1000, 680);
+    each_layout(
+        &[pages::CLIENT, pages::MIN, (760, 560), wide],
+        |size, k, lay, t, ctx| {
+            let pane = k.pane();
+            let inner = pages::layout(t, ctx).inner;
+            let groups = spec(pane).figures.len() + usize::from(pane == Pane::Disk);
+            assert_eq!(lay.figures.len(), groups, "{size:?} {k:?}: every group");
+            assert_eq!(lay.beside, size == wide && groups > 0, "{size:?} {k:?}");
             for r in &lay.rows {
                 for g in r.graphs.iter().chain(&r.meter) {
                     assert!(
                         g.group.height >= GRAPH_MIN_H,
-                        "{size:?} {pane:?}: {g:?} tall enough"
+                        "{size:?} {k:?}: {g:?} tall enough"
                     );
                 }
-            }
-            if size == wide {
-                assert_eq!(lay.parts.is_some(), parts > 0, "{pane:?}: the partitions");
             }
             let mut rects = vec![lay.list, lay.heading];
             for r in &lay.rows {
                 rects.extend(r.meter.map(|m| m.group));
                 rects.extend(r.graphs.iter().map(|g| g.group));
             }
-            rects.extend(lay.figures.iter().map(|f| f.group));
+            rects.extend(lay.column.map(|c| c.frame.inside));
             rects.extend(lay.note);
             rects.extend(lay.sensors);
             for g in &rects[2..] {
                 assert!(
                     g.y - 5 > lay.heading.bottom(),
-                    "{size:?} {pane:?}: a box's caption at {} clears the heading ending at {}",
+                    "{size:?} {k:?}: a box's caption at {} clears the heading ending at {}",
                     g.y - 5,
                     lay.heading.bottom()
                 );
@@ -496,13 +510,150 @@ fn each_pane_fits_its_graphs_and_figures_inside_the_page_at_any_size() {
                 let inside = inner.contains(a.x, a.y)
                     && a.right() <= inner.right()
                     && a.bottom() <= inner.bottom();
-                assert!(inside, "{size:?} {pane:?}: {a:?} inside {inner:?}");
+                assert!(inside, "{size:?} {k:?}: {a:?} inside {inner:?}");
                 for b in &rects[i + 1..] {
                     assert!(
                         a.intersect(b).is_empty(),
-                        "{size:?} {pane:?}: {a:?} clear of {b:?}"
+                        "{size:?} {k:?}: {a:?} clear of {b:?}"
                     );
                 }
+            }
+            let Some(col) = lay.column else {
+                assert_eq!(groups, 0, "{k:?}: a column for its figures");
+                return;
+            };
+            let clip = col.view.clip;
+            let last = lay.figures.last().unwrap().group;
+            assert_eq!(
+                col.frame.reach.1 - col.frame.inside.y,
+                last.bottom() - lay.figures[0].group.y + CAPTION_ROOM,
+                "{size:?} {k:?}: the column scrolls to its last group"
+            );
+            for f in &lay.figures {
+                assert!(
+                    f.group.x >= clip.x && f.group.right() <= clip.right(),
+                    "{size:?} {k:?}: {:?} across the column {clip:?}",
+                    f.group
+                );
+            }
+        },
+    );
+}
+
+#[test]
+fn no_figure_label_or_value_is_cut_at_590x460_760x560_or_1000x680() {
+    each_layout(
+        &[pages::CLIENT, (760, 560), (1000, 680)],
+        |size, k, lay, t, ctx| {
+            let px = ctx.theme.fonts.size_px;
+            let w = |s: &str| ctx.text.measure(s, false, px);
+            let fits = |s: &str, r: Rect| {
+                let n = reprisekit::text::wrap(&ctx.text, s, r.width, px)
+                    .len()
+                    .max(1) as i32;
+                n * LINE_H <= r.height
+            };
+            let sp = spec(k.pane());
+            for f in &lay.figures {
+                let Some((_, _, rows)) = sp.figures.get(f.index) else {
+                    continue;
+                };
+                assert_eq!(f.rows.len(), rows.len(), "{size:?} {k:?}: every figure");
+                for ((id, _, label), at) in rows.iter().zip(&f.rows) {
+                    let (label, value) = (label(), text(t, id));
+                    if at.wrapped {
+                        assert!(fits(&label, at.label), "{size:?} {k:?}: {label} whole");
+                        assert!(fits(&value, at.value), "{size:?} {k:?}: {value} whole");
+                    } else {
+                        assert!(w(&label) <= at.label.width, "{size:?} {k:?}: {label} whole");
+                        assert!(w(&value) <= at.value.width, "{size:?} {k:?}: {value} whole");
+                    }
+                }
+            }
+            if let Key::Disk(_) = k {
+                let parts = parts_shown(t);
+                assert_eq!(lay.parts.len(), 4, "{size:?}: every partition");
+                for (l, at) in parts.iter().zip(&lay.parts) {
+                    assert!(
+                        w(&l.name) + w(&l.fs) < at.name.width,
+                        "{size:?}: {}",
+                        l.name
+                    );
+                    assert!(
+                        w(&l.used) + w(&l.total) < at.sizes.width,
+                        "{size:?}: {}",
+                        l.used
+                    );
+                    assert!(w(&l.share) <= at.share.width, "{size:?}: {}", l.share);
+                    let shown: Vec<&str> = at.mounts.iter().map(|(_, m)| m.as_str()).collect();
+                    assert_eq!(shown.join(" "), l.mounts, "{size:?}: every mount point");
+                    for (r, m) in &at.mounts {
+                        assert!(w(m) <= r.width, "{size:?}: {m} whole");
+                        assert!(r.right() <= at.share.x, "{size:?}: {m} clear of the share");
+                    }
+                }
+            }
+        },
+    );
+}
+
+#[test]
+fn the_figures_column_scrolls_under_the_wheel_and_starts_at_the_top_for_another_device() {
+    let mut ctx = ctx();
+    let mut t = perf_mgr(&mut ctx);
+    let disk = Key::Disk("nvme0n1".into());
+    pick(&mut t, &disk);
+    pages::follow_form(&mut t, &ctx);
+    let lay = pages::layout(&t, &ctx).perf.unwrap();
+    let col = lay.column.unwrap();
+    assert!(col.view.bar.is_some(), "the Disk pane scrolls at 590x460");
+    let group = |t: &TaskMgr| t.form.item("activity").unwrap().rect;
+    let before = group(&t);
+    let (x, y) = centre(col.view.clip);
+    t.event(
+        MAIN,
+        Event::Pointer(PointerInput::Scroll { rows: 3, x, y }),
+        &mut ctx,
+    );
+    pages::follow_form(&mut t, &ctx);
+    let down = t.perf.figs.offset().1;
+    assert!(down > 0, "the wheel scrolls the column");
+    assert_eq!(group(&t).y, before.y - down, "its groups move up with it");
+    let moved = pages::layout(&t, &ctx).perf.unwrap();
+    assert_eq!(moved.parts[0].name.y, lay.parts[0].name.y - down);
+    t.event(
+        MAIN,
+        Event::Pointer(PointerInput::Scroll { rows: 99, x, y }),
+        &mut ctx,
+    );
+    pages::follow_form(&mut t, &ctx);
+    let end = pages::layout(&t, &ctx).perf.unwrap();
+    let last = end.figures.last().unwrap().group;
+    assert_eq!(
+        last.bottom(),
+        end.column.unwrap().view.clip.bottom(),
+        "down to its end"
+    );
+    pick(&mut t, &Key::Cpu);
+    pages::follow_form(&mut t, &ctx);
+    assert_eq!(
+        t.perf.figs.offset(),
+        (0, 0),
+        "another device starts at the top"
+    );
+}
+
+#[test]
+fn every_meter_and_graph_stays_put_while_the_figures_scroll() {
+    for p in [Pane::Cpu, Pane::Memory, Pane::Disk, Pane::Net, Pane::Gpu] {
+        for rs in spec(p).rows {
+            let ids = rs
+                .meter
+                .iter()
+                .map(|m| m.0)
+                .chain(rs.graphs.iter().map(|g| g.0));
+            for id in ids {
+                assert!(FIXED.contains(&id), "{p:?}: {id}");
             }
         }
     }

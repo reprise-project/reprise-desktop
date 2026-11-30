@@ -246,6 +246,8 @@ part-not-mounted = Not mounted
 # A partition's first line as a screen reader reads it: its device and file system.
 part-access-name = { $name } { $fs }
 part-access-usage = { $used } of { $total } in use ({ $share })
+# An unmounted partition's size as a screen reader reads it.
+part-access-size = { $total }
 
 ## Pane meters and graphs
 meter-cpu-meter = CPU Usage
