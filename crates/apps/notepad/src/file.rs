@@ -523,8 +523,8 @@ impl Notepad {
         }
     }
 
-    /// A damaged file offers its lossy copy and one too large moves out; any other failure leaves
-    /// the file for the next start.
+    /// A damaged file offers its lossy copy and one too large opens a page at a time; any other
+    /// failure leaves the file for the next start.
     fn recovery_failed(&mut self, file: PathBuf, e: &std::io::Error) {
         use std::io::ErrorKind;
         log::warn!("recover {}: {e}", file.display());
@@ -543,50 +543,18 @@ impl Notepad {
         }
         match e.kind() {
             ErrorKind::NotFound => self.fail(&tr!("recovered-gone", name = name)),
-            ErrorKind::FileTooLarge => self.recovery_too_large(&file, &name),
+            ErrorKind::FileTooLarge => self.open_paged_recovered(file, &name),
             _ => self.fail(&tr!("recovered-unread", name = name, error = e.to_string())),
         }
     }
 
-    /// A recovery file over [`MAX_RECOVERED_BYTES`] moves to Documents as "<name> (recovered).txt",
-    /// so it is not offered again and another program can open it.
-    fn recovery_too_large(&mut self, file: &Path, name: &str) {
-        let limit = reprisefs::props::short_size(MAX_RECOVERED_BYTES);
-        let Some(docs) = self.documents.as_deref() else {
-            self.fail(&tr!(
-                "recovered-too-large-nowhere",
-                name = name,
-                limit = limit
-            ));
-            return;
-        };
-        let moved = std::fs::create_dir_all(docs)
-            .and_then(|()| move_out(file, &docs.join(format!("{}.txt", recycled_name(file)))));
-        let text = match moved {
-            Ok(to) => {
-                let path = to.display().to_string();
-                tr!(
-                    "recovered-too-large",
-                    name = name,
-                    limit = limit,
-                    path = path
-                )
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                tr!("recovered-gone", name = name)
-            }
-            Err(e) => {
-                log::warn!("{} is kept: {e}", file.display());
-                let error = e.to_string();
-                tr!(
-                    "recovered-too-large-kept",
-                    name = name,
-                    limit = limit,
-                    error = error
-                )
-            }
-        };
-        self.fail(&text);
+    /// Whether `path` names the recovery file of the document shown, through a link or not.
+    pub(crate) fn rescued_is(&self, path: &Path) -> bool {
+        use std::os::unix::fs::MetadataExt;
+        let id = |p: &Path| std::fs::metadata(p).ok().map(|m| (m.dev(), m.ino()));
+        self.rescued
+            .as_deref()
+            .is_some_and(|r| id(r).is_some() && id(r) == id(path))
     }
 
     /// The recovered document was saved or discarded: its recovery file goes.
@@ -790,29 +758,7 @@ fn is_recovery_file(dir: &Path, file: &Path) -> bool {
         }
 }
 
-/// `from` moved to the first free numbering of `to`; across drives [`move_to_free`] copies it
-/// whole and removes it only once the copy is on the disk.
-///
-/// [`move_to_free`]: reprisefs::trash::move_to_free
-fn move_out(from: &Path, to: &Path) -> std::io::Result<PathBuf> {
-    use reprisefs::names::{numbered, paren};
-    use std::io::ErrorKind::AlreadyExists;
-    let dir = to.parent().unwrap_or(Path::new("."));
-    let name = to.file_name().unwrap_or_default();
-    for candidate in numbered(name, paren).take(1000) {
-        let to = dir.join(candidate);
-        match reprisefs::trash::move_to_free(from, &to) {
-            Err(e) if e.kind() == AlreadyExists => continue,
-            moved => return moved.map(|()| to),
-        }
-    }
-    Err(std::io::Error::new(
-        AlreadyExists,
-        "every numbered name is taken",
-    ))
-}
-
-/// The name a recovery file takes in the Recycle Bin or Documents: its document's, and for an
+/// The name a declined recovery file takes in the Recycle Bin: its document's, and for an
 /// Untitled one the time its text was kept.
 fn recycled_name(file: &Path) -> String {
     use reprisefs::locale;

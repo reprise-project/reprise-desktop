@@ -12,12 +12,17 @@ pub fn read_regular(path: &Path, max: u64) -> io::Result<Vec<u8>> {
 
 /// [`read_regular`] for a file that must not be a link: one at `path` is refused, never followed.
 pub fn read_regular_nofollow(path: &Path, max: u64) -> io::Result<Vec<u8>> {
+    read_opened(&open_regular_nofollow(path)?, max)
+}
+
+/// [`open_regular`] of `path` itself, never through a link.
+pub fn open_regular_nofollow(path: &Path) -> io::Result<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
     let held = std::fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_PATH | libc::O_NOFOLLOW)
         .open(path)?;
-    read_held(held.into(), max)
+    reopen_held(held.into())
 }
 
 /// The regular file at `path` (links followed) opened to read; a FIFO or device is never opened

@@ -15,9 +15,9 @@ pub(crate) use erase::{
     Failures, entries_at, erase_all_at, erase_at, erase_counted, erase_stepped, unlink_at,
 };
 pub use fileio::{
-    copy_xattrs, create_temp_beside, is_read_only, locked_edit, open_regular, read_regular,
-    read_regular_nofollow, real_path, write_atomic, write_document, write_document_with,
-    write_private,
+    copy_xattrs, create_temp_beside, is_read_only, locked_edit, open_regular,
+    open_regular_nofollow, read_regular, read_regular_nofollow, real_path, write_atomic,
+    write_document, write_document_with, write_private,
 };
 pub(crate) use fileio::{create_temp_ending, on_a_drive, read_held, read_opened};
 pub use mounts::{is_mount_point, mount_root, refuse_holding_mount, refuse_mount_point};

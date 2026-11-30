@@ -337,7 +337,7 @@ impl Notepad {
         let selected = self.edit.has_selection();
         let editable = self.paged.is_none();
         let live = [
-            (title::FILE, row::SAVE, editable),
+            (title::FILE, row::SAVE, editable || self.dirty()),
             (title::FILE, row::PREVIEW, editable),
             (title::FILE, row::PRINT, editable),
             (title::EDIT, row::UNDO, self.edit.can_undo()),
