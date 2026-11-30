@@ -189,6 +189,12 @@ impl Explorer {
         p.title_in(&self.shares.shares)
     }
 
+    /// What the window shows, its caption and its item list's name: the search results, else
+    /// the place.
+    pub(crate) fn view_name(&self) -> String {
+        (self.search.caption(&self.shares.shares)).unwrap_or_else(|| self.title_of(&self.place))
+    }
+
     /// Takes gvfs's mounts, its phones and cameras named after their devices.
     pub(crate) fn shares_changed(&mut self, mut snap: Snapshot, ctx: &mut Ctx) -> Reply {
         reprisefs::portable::dress(&mut snap.shares, &self.portable);

@@ -220,6 +220,33 @@ fn press_at(ex: &mut Explorer, x: i32, y: i32, ctx: &mut Ctx) {
     );
 }
 
+/// A reader hears the item list by its folder and each tool bar by its name, in every look.
+#[test]
+fn the_item_list_and_the_tool_bars_carry_names() {
+    use reprisekit::access::accesskit::Role;
+    let looks = [
+        (Interface::Classic, ["Standard Buttons", "Address"]),
+        (Interface::Blue, ["Standard Buttons", "Address"]),
+        (Interface::Glass, ["Commands", "Address"]),
+    ];
+    for (i, bars) in looks {
+        let mut ctx = test_ctx();
+        ctx.theme = reprisekit::interfaces::theme_for(i);
+        ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
+        let (dir, ex) = in_folder(&mut ctx);
+        let folder = dir.path().file_name().unwrap().to_str().unwrap();
+        let mut tree = reprisekit::access::Tree::window("", ctx.size);
+        window::access(&ex, &mut tree, &ctx);
+        assert!(
+            tree.find(Role::ListBox, folder).is_some(),
+            "{i:?}: {folder}"
+        );
+        for bar in bars {
+            assert!(tree.find(Role::Toolbar, bar).is_some(), "{i:?}: {bar}");
+        }
+    }
+}
+
 #[test]
 fn tab_walks_the_address_search_command_bar_and_navigation_pane_and_enter_opens_organize() {
     let mut ctx = glass(false);
