@@ -794,7 +794,6 @@ defaultspage-filter = Fi&lter:
 defaultspage-change = &Change...
 defaultspage-restore-default = &Restore Default
 defaultspage-no-home-directory = no home directory
-defaultspage-terminalemulator = TerminalEmulator
 defaultspage-none = (None)
 
 ## displaypage.rs
