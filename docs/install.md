@@ -182,11 +182,11 @@ Missing packages disable only their feature.
 
 **Network**
 
-- NetworkManager, for the network icon and Network Connections.
+- NetworkManager, for the network icon, Network Connections and the box asking for network keys and passwords (`reprise-netagent`). Reprise doesn't start nm-applet.
 - gvfs (with `gio` from GLib and `gvfsd-fuse`), for Connect to Server, Network Locations, and the Network place, plus `gvfs-smb` for SMB shares.
 - dnsmasq, for NetworkManager hotspot sharing.
 - curl, for naming a new Internet shortcut after its page's title (it reads the page's first 8 KB, waiting at most 3 seconds) and for firmware downloads with fwupd.
-- NetworkManager VPN plugins (such as `networkmanager-openvpn`), for importing and running VPNs. WireGuard needs no plugin.
+- NetworkManager VPN plugins (such as `networkmanager-openvpn`), for importing and running VPNs; each plugin's auth dialog supplies the rows of a VPN's password box. WireGuard needs no plugin.
 
 **Printing, updates and accounts**
 
@@ -201,7 +201,7 @@ Missing packages disable only their feature.
 **Security**
 
 - **polkit:** Admin prompts, Settings > Login Manager (`pkexec`), Region & Language (`localed`), password expiry (`pkexec chage`), and background-session rules. `50-reprise-timezone.rules` lets local admins (`wheel`, `sudo`, or `admin`) set the time zone without a password.
-- **gnome-keyring:** Saved passwords, Secret portal, and share passwords. Password logins and the lock screen unlock it. Under autologin, create the keyring once with `gnome-keyring-daemon --unlock` (type password, press Ctrl+D) or one password login. A Wi-Fi network whose key is in the keyring connects once the keyring unlocks; one joined while the keyring is locked keeps its key in its root-only profile.
+- **gnome-keyring** (or another Secret Service): Saved passwords, Secret portal, share passwords, and remembered network keys and passwords. Password logins and the lock screen unlock it. Under autologin, create the keyring once with `gnome-keyring-daemon --unlock` (type password, press Ctrl+D) or one password login. A Wi-Fi network whose key is in the keyring connects once the keyring unlocks; one joined while the keyring is locked keeps its key in its root-only profile.
 - **kwallet-pam:** KWallet unlock at login via `pam_kwallet5` and `pam_kwallet_init`. Name the wallet `kdewallet`, use the login password, and use Blowfish encryption.
 - **fprintd:** Lock screen fingerprints via `reprise-fingerprint` (User Accounts > Fingerprints). Add `pam_fprintd` to `/etc/pam.d/polkit-1` for admin prompts.
 - **geoclue:** Location access and automatic time zone. `/etc/geoclue/conf.d/90-reprise.conf` registers Reprise as its agent.
