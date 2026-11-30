@@ -749,9 +749,10 @@ suspend_after = 0            # run [power] standby
 # restore = true             # the apps open at Log Off, Turn Off or Restart (or a crash) start
 #                            # again at the next login, each on its old desktop, and their tab
 #                            # groups come back in their own frames with the same tab shown; only
-#                            # apps with a Start menu entry; Notepad, Explorer and Settings come
-#                            # back with the file, folder and page they showed; false: nothing
-#                            # starts again
+#                            # apps with a desktop entry, and none hidden from the Start menu
+#                            # that a service runs (the keyring's unlock prompt, which the bus
+#                            # starts); Notepad, Explorer and Settings come back with the file,
+#                            # folder and page they showed; false: nothing starts again
 # exclude = ["foot"]         # app ids never started again. Globs: * and ?. X11: the class.
 #                            # Settings > Startup
 # end_processes = true       # Log Off ends every program Reprise started and, after a display

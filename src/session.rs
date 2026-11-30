@@ -94,6 +94,67 @@ fn excluded(exclude: &[String], app_id: &str) -> bool {
     exclude.iter().any(|g| crate::windowrules::glob(g, app_id))
 }
 
+/// Whether a window is saved: its app has an entry the Start menu shows (`shown`), or its client
+/// (cgroup text `cgroup()`) runs in a scope, an `app-*` service, `own`, or no readable unit.
+fn saves(shown: bool, cgroup: impl FnOnce() -> String, own: &str) -> bool {
+    fn path_of(cgroup: &str) -> Option<&str> {
+        cgroup.lines().find_map(|l| l.strip_prefix("0::"))
+    }
+    if shown {
+        return true;
+    }
+    let cgroup = cgroup();
+    let Some(path) = path_of(&cgroup) else {
+        return true;
+    };
+    let unit = path
+        .rsplit('/')
+        .find(|p| p.ends_with(".service") || p.ends_with(".scope"));
+    let Some(unit) = unit else {
+        return true;
+    };
+    unit.ends_with(".scope") || unit.starts_with("app-") || path_of(own) == Some(path)
+}
+
+/// The `/proc/<pid>/cgroup` text of process `pid`, empty when it can't be read.
+fn cgroup_of(pid: i32) -> String {
+    #[cfg(test)]
+    if let Some((_, unit)) = TEST_UNITS.iter().find(|(p, _)| *p == pid) {
+        return format!("0::{TEST_APP_SLICE}/{unit}\n");
+    }
+    std::fs::read_to_string(format!("/proc/{pid}/cgroup")).unwrap_or_default()
+}
+
+#[cfg(test)]
+const TEST_APP_SLICE: &str = "/user.slice/user-1000.slice/user@1000.service/app.slice";
+
+/// Where dbus-broker runs the keyring's prompter it activated, under the user manager's app.slice.
+#[cfg(test)]
+const TEST_BUS_HELPER_UNIT: &str = r"app-dbus\x2d:1.5\x2dorg.gnome.keyring.SystemPrompter.slice/dbus-:1.5-org.gnome.keyring.SystemPrompter@0.service";
+
+/// Where dbus-broker runs an app it activated to open a file.
+#[cfg(test)]
+const TEST_BUS_APP_UNIT: &str =
+    r"app-dbus\x2d:1.6\x2dorg.gnome.Papers.slice/dbus-:1.6-org.gnome.Papers@0.service";
+
+#[cfg(test)]
+const TEST_BUS_HELPER_PID: i32 = i32::MAX - 20;
+#[cfg(test)]
+const TEST_SCOPED_PID: i32 = i32::MAX - 21;
+#[cfg(test)]
+const TEST_BUS_APP_PID: i32 = i32::MAX - 22;
+#[cfg(test)]
+const TEST_FILE_MANAGER_PID: i32 = i32::MAX - 23;
+
+/// In tests, the unit under the user manager's app.slice [`cgroup_of`] gives each test pid.
+#[cfg(test)]
+const TEST_UNITS: [(i32, &str); 4] = [
+    (TEST_BUS_HELPER_PID, TEST_BUS_HELPER_UNIT),
+    (TEST_SCOPED_PID, "app-reprise-gimp-s2x1ax2x0.scope"),
+    (TEST_BUS_APP_PID, TEST_BUS_APP_UNIT),
+    (TEST_FILE_MANAGER_PID, "reprise-file-manager.service"),
+];
+
 /// The apps to save from the `open` windows, as (app_id, desktop) oldest
 /// first: one per app, in the order its first window came, with its newest
 /// window's desktop. Apps without an entry in `apps`, and excluded ones, are left out.
@@ -767,7 +828,8 @@ impl Session {
 
 /// Take the open windows' apps and tab groups as the session to restore at
 /// the next login (empty when `[session] restore` is off) and queue the
-/// state file's write. Lock mode keeps the last one: its places are on Remote outputs.
+/// state file's write. Lock mode keeps the last one: its places are on Remote outputs. A helper's
+/// windows are left out ([`saves`]).
 pub fn save(state: &mut State) {
     state.session.owed = false;
     #[cfg(test)]
@@ -778,7 +840,21 @@ pub fn save(state: &mut State) {
         return;
     }
     let (saved, tabs, snaps) = if state.config.session.restore {
-        let saving = |w: &crate::window::Window| w.mapped && w.placeable();
+        let own = reprisebus::logind::own_cgroup();
+        let shown = |app: &str| {
+            reprisefs::apps::AppId::new(app)
+                .and_then(|a| reprisefs::apps::entry_for_app_id(&state.app_index, &a, |e| e.shown))
+                .is_some()
+        };
+        let kept: std::collections::HashSet<crate::window::WindowId> = (state.windows.iter())
+            .filter(|w| w.mapped && w.placeable())
+            .filter(|w| match state.client_pid(w.id) {
+                Some(pid) => saves(shown(&w.app()), || cgroup_of(pid), &own),
+                None => true,
+            })
+            .map(|w| w.id)
+            .collect();
+        let saving = |w: &crate::window::Window| kept.contains(&w.id);
         let open: Vec<(String, usize, Option<String>)> = (state.windows.iter())
             .filter(|w| saving(w))
             .map(|w| (w.app(), w.desktop, w.reopen.clone()))
@@ -1083,6 +1159,50 @@ mod tests {
                 saved("Code", "code-oss.desktop", 3),
             ]
         );
+    }
+
+    #[test]
+    fn only_a_window_without_a_shown_entry_whose_client_runs_in_a_service_is_left_out() {
+        let user = "0::/user.slice/user-1000.slice/user@1000.service";
+        let in_app = |unit: &str| format!("{user}/app.slice/{unit}\n");
+        let own = in_app("reprise.service");
+        let legacy = "1:name=systemd:/user.slice/user-1000.slice/user@1000.service/dbus.service\n";
+        for (cgroup, shown, saved) in [
+            (in_app(TEST_BUS_HELPER_UNIT), false, false),
+            (in_app(TEST_BUS_APP_UNIT), true, true),
+            (in_app("gnome-terminal-server.service"), true, true),
+            (in_app("reprise-file-manager.service"), true, true),
+            (in_app("dbus.service"), false, false),
+            (in_app("dbus-broker.service"), false, false),
+            (in_app("helper.service/payload"), false, false),
+            (
+                format!("{user}/session.slice/xdg-desktop-portal-gtk.service\n"),
+                false,
+                false,
+            ),
+            (
+                in_app("app-reprise-reprise\\x2dfonts-s2x1ax2x0.scope"),
+                false,
+                true,
+            ),
+            (
+                "0::/user.slice/user-1000.slice/session-2.scope\n".to_string(),
+                false,
+                true,
+            ),
+            (
+                in_app("app-gnome-org.gnome.Evince@12345.service"),
+                false,
+                true,
+            ),
+            (own.clone(), false, true),
+            (legacy.to_string(), false, true),
+            ("0::/\n".to_string(), false, true),
+            (String::new(), false, true),
+        ] {
+            let got = saves(shown, || cgroup.clone(), &own);
+            assert_eq!(got, saved, "{cgroup:?}, shown entry {shown}");
+        }
     }
 
     #[test]

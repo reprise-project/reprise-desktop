@@ -245,6 +245,58 @@ fn windows_that_name_their_argument_each_start_their_program_with_it() {
     assert_eq!(crate::spawn::recorded().len(), 3);
 }
 
+/// Adds a desktop entry `id` to `h`'s app index, hidden from the Start menu when not `shown`.
+fn install(h: &mut Harness, id: &str, shown: bool) {
+    let hidden = if shown { "" } else { "NoDisplay=true\n" };
+    let entry = format!("[Desktop Entry]\nType=Application\nName={id}\nExec={id}\n{hidden}");
+    let parsed =
+        reprisefs::apps::parse_desktop_any(&entry, &format!("{id}.desktop").parse().unwrap());
+    h.state.app_index.push(parsed.unwrap());
+}
+
+/// The app ids `h` saves after mapping a window of each (app id, client pid) in `windows`.
+fn saved_ids(h: &mut Harness, windows: &[(&str, i32)]) -> Vec<String> {
+    let mut clients = Vec::new();
+    for &(app, pid) in windows {
+        let mut c = h.connect_as(pid);
+        h.map_toplevel(&mut c, app, 400, 300);
+        clients.push(c);
+    }
+    let (apps, ..) = saved(h);
+    apps.into_iter().map(|a| a.app_id).collect()
+}
+
+#[test]
+fn a_hidden_helper_the_bus_started_is_not_saved_while_a_hidden_app_in_a_scope_is() {
+    let (mut h, mut c) = desk();
+    install(&mut h, "gimp", false);
+    install(&mut h, "gcr-prompter", false);
+    foot(&mut h, &mut c, "a");
+    let ids = saved_ids(
+        &mut h,
+        &[
+            ("gimp", super::TEST_SCOPED_PID),
+            ("gcr-prompter", super::TEST_BUS_HELPER_PID),
+        ],
+    );
+    assert_eq!(ids, ["foot", "gimp"]);
+}
+
+#[test]
+fn a_program_a_service_runs_is_saved_when_its_entry_is_shown() {
+    let (mut h, _c) = desk();
+    install(&mut h, "org.gnome.Papers", true);
+    install(&mut h, "reprise-explorer", true);
+    let ids = saved_ids(
+        &mut h,
+        &[
+            ("org.gnome.Papers", super::TEST_BUS_APP_PID),
+            ("reprise-explorer", super::TEST_FILE_MANAGER_PID),
+        ],
+    );
+    assert_eq!(ids, ["org.gnome.Papers", "reprise-explorer"]);
+}
+
 #[test]
 fn a_program_whose_windows_name_nothing_starts_once() {
     let (mut h, mut c) = desk();

@@ -91,7 +91,7 @@ Power features include lid and button actions, clamshell mode, battery alarms, a
 
 Where `systemd-boot` exposes boot entries through logind, Restart Into... performs a one-shot reboot into another OS or Firmware Setup. If PackageKit has a prepared offline update (such as via `pkcon update --only-download`), the Turn Off dialog and Glass Shut down menu offer to install updates on shutdown or restart.
 
-Log Off, Turn Off and Restart prompt for apps that block closing (including Inhibit portal holders) with End Now and Cancel. `[session] restore` reopens running apps on their desktops, snap groups and tab groups, restoring open Notepad files, Explorer tabs and the last Settings page. Manage XDG autostart on Settings > Startup and locale on Settings > Region & Language ([programs.md](programs.md#reprise-settings)). If Reprise panics, it restarts in place, stays locked if locked, and restores your session.
+Log Off, Turn Off and Restart prompt for apps that block closing (including Inhibit portal holders) with End Now and Cancel. `[session] restore` reopens running apps on their desktops, snap groups and tab groups, restoring open Notepad files, Explorer tabs and the last Settings page. Helpers a service runs and hides from the Start menu, such as the keyring's unlock prompt, are left out. Manage XDG autostart on Settings > Startup and locale on Settings > Region & Language ([programs.md](programs.md#reprise-settings)). If Reprise panics, it restarts in place, stays locked if locked, and restores your session.
 
 ## Login screen
 
