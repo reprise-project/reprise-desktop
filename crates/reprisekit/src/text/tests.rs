@@ -1185,6 +1185,43 @@ fn a_run_fitted_to_its_advances_or_its_ink_keeps_its_ink_at_scale_2_as_at_scale_
 }
 
 #[test]
+fn a_run_as_wide_as_its_ink_reach_keeps_its_ink_at_scale_1_and_2() {
+    crate::pins::fonts();
+    let tahoma = TextRenderer::load(&FontConfig {
+        family: vec!["Tahoma".into()],
+        ..FontConfig::default()
+    });
+    assert!(
+        tahoma.ink_after("only if", false, 17) > 0,
+        "Tahoma's f overhangs"
+    );
+    assert_eq!(tahoma.ink_after("only io", false, 17), 0);
+    let mut cut = Vec::new();
+    each_end_glyph(|r, run, bold, px, what| {
+        let h = 3 * px as i32;
+        let rect = Rect::new(4, 0, r.ink_reach(&run, bold, px), h);
+        for s in [1, 2] {
+            let mut c = Canvas::with_scale(40 + h as u32, h as u32, s);
+            let ((), cuts) = crate::pins::clipped_ink(|| {
+                r.draw(
+                    &mut c,
+                    rect,
+                    &run,
+                    bold,
+                    Color::rgb(0, 0, 0),
+                    Align::Left,
+                    px,
+                );
+            });
+            if let Some(c) = cuts.first() {
+                cut.push(format!("{what} @{s}: {run:?} {} cols", c.cols));
+            }
+        }
+    });
+    assert!(cut.is_empty(), "{}", cut.join("\n"));
+}
+
+#[test]
 fn a_glyph_with_room_in_its_line_draws_at_scale_2_where_its_pen_puts_it() {
     crate::pins::fonts();
     let mut moved = Vec::new();

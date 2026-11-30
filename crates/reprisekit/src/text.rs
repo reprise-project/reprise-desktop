@@ -1287,6 +1287,27 @@ impl TextRenderer {
         pen + ink.min(advance)
     }
 
+    /// How many px right of its advance `text`'s last glyph inks at scale 1 (Tahoma's f); 0 when
+    /// its ink ends within it.
+    pub fn ink_after(&self, text: &str, bold: bool, size_px: u32) -> i32 {
+        let Some((_, _, last)) = self.pieces(text).last() else {
+            return 0;
+        };
+        let right = self
+            .with_piece(last, bold, size_px, 1, |g| g.ink_span())
+            .flatten()
+            .map_or(0, |(_, r)| r);
+        (right - self.piece_advance(last, bold, size_px)).max(0)
+    }
+
+    /// The width a left-aligned `text` needs so neither its advances nor its ink are cut:
+    /// [`TextRenderer::measure`] grown by [`TextRenderer::ink_before`] and
+    /// [`TextRenderer::ink_after`].
+    pub fn ink_reach(&self, text: &str, bold: bool, size_px: u32) -> i32 {
+        let ink = self.ink_before(text, bold, size_px) + self.ink_after(text, bold, size_px);
+        self.measure(text, bold, size_px) + ink
+    }
+
     pub fn advance(&self, ch: char, bold: bool, size_px: u32) -> i32 {
         self.with_glyph(ch, bold, size_px, 1, |g| g.advance)
             .unwrap_or(0)

@@ -81,14 +81,14 @@ fn wrap_w(max_w: i32, u: TextUnits) -> i32 {
     }
 }
 
-/// The rows the text takes: each `\n` line, wrapped at its spaces where [`wrap_w`] leaves it
-/// too little room.
+/// The rows the text takes: each `\n` line, wrapped at its spaces where [`wrap_w`] leaves its
+/// ink too little room.
 fn lines(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Vec<String> {
     let (tx, step) = text_x(f);
     let room = wrap_w(f.max_w, u) - u.len(tx) - step - u.len(MARGIN_X);
     let mut out = Vec::new();
     for line in f.text.split('\n') {
-        if text.measure(line, false, px) > room {
+        if text.ink_reach(line, false, px) > room {
             out.extend(crate::text::wrap(text, line, room.max(1), px));
         } else {
             out.push(line.to_string());
@@ -147,14 +147,14 @@ fn button_row_w(ws: &[i32]) -> i32 {
 }
 
 /// The client size this box needs at 100%, for text set at `px` that grows by `u`: wide enough
-/// for its widest line, its button row and `min_w`, and tall enough for every line of text (one
+/// for its widest line's ink ([`TextRenderer::ink_reach`]), its button row and `min_w`, and tall enough for every line of text (one
 /// line keeps `CLIENT_H`; each embedded `\n` or wrap adds one `LINE_H`, and a `min_text_h` box
 /// keeps its reserved rows whatever the text is). The window is `u.size` of it.
 pub fn client(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> (i32, i32) {
     let lines = lines(f, text, px, u);
     let widest = lines
         .iter()
-        .map(|l| text.measure(l, false, px))
+        .map(|l| text.ink_reach(l, false, px))
         .max()
         .unwrap_or(0);
     let (tx, step) = text_x(f);
@@ -306,6 +306,8 @@ mod tests {
              desktop on the Background page of Reprise Settings.",
             "Are you sure you want to delete the Documents icon from the desktop?\nTo restore \
              it later, use the Background page of Reprise Settings.",
+            "Launching it can change or delete your files. Allow it only if\nyou know where it \
+             came from.",
         ];
         let mut cut = Vec::new();
         for family in ["Tahoma", "DejaVu Sans"] {
