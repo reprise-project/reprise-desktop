@@ -166,8 +166,15 @@ pub struct Saved {
 /// (no `connection.permissions`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SavedProfile {
+    pub path: String,
     pub id: String,
     pub shared: bool,
+    /// `connection.autoconnect`, which NetworkManager defaults to true.
+    pub autoconnect: bool,
+    /// `802-11-wireless-security.key-mgmt`, empty for an open network.
+    pub key_mgmt: String,
+    /// NetworkManager keeps the key in the profile ([`psk_in_profile`]).
+    pub has_key: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -689,6 +696,14 @@ pub enum Cmd {
         hidden: bool,
     },
     Disconnect(String),
+    /// A saved network's Properties: profile `conn_path`, listed on radio `device`, joins on its
+    /// own when `autoconnect`, and takes `key` when one was typed.
+    SaveWifi {
+        device: String,
+        conn_path: String,
+        autoconnect: bool,
+        key: Option<Key>,
+    },
     Disable(String),
     Enable(String),
     Repair(String),
@@ -778,6 +793,12 @@ pub enum NmMsg {
         device: String,
         why: String,
     },
+    /// [`Cmd::SaveWifi`]'s answer for profile `conn_path`: None once saved, else why not, empty
+    /// for a dismissed password prompt. The sheet waits open for it.
+    WifiSaved {
+        conn_path: String,
+        why: Option<String>,
+    },
 }
 
 /// A radio as a profile's binding sees it: its interface name and the address NetworkManager
@@ -852,7 +873,7 @@ fn client_ssid(s: &HashMap<String, Props>, radio: &Radio) -> Option<Ssid> {
 /// leaves out an `autoconnect` that is on.
 pub fn known_on(saved: &[(String, HashMap<String, Props>)], radio: &Radio) -> HashMap<Ssid, Saved> {
     let mut known: HashMap<Ssid, Saved> = HashMap::new();
-    for (_, s) in saved {
+    for (path, s) in saved {
         let wifi = (s.get("connection")).is_some_and(|c| text(c, "type") == "802-11-wireless");
         let Some(ssid) = client_ssid(s, radio).filter(|_| wifi) else {
             continue;
@@ -862,7 +883,12 @@ pub fn known_on(saved: &[(String, HashMap<String, Props>)], radio: &Radio) -> Ha
         let manual = (connection.and_then(|c| c.get("autoconnect")))
             .and_then(|v| bool::try_from(v.clone()).ok())
             == Some(false);
+        let security = s.get("802-11-wireless-security");
         let profile = SavedProfile {
+            path: path.clone(),
+            autoconnect: !manual,
+            key_mgmt: security.map(|s| text(s, "key-mgmt")).unwrap_or_default(),
+            has_key,
             id: connection.map(|c| text(c, "id")).unwrap_or_default(),
             shared: (connection.and_then(|c| c.get("permissions")))
                 .and_then(|v| Vec::<String>::try_from(v.clone()).ok())
@@ -1632,8 +1658,12 @@ mod tests {
                         has_key: true,
                         manual: false,
                         profiles: vec![SavedProfile {
+                            path: "/Settings/1".into(),
                             id: "Intrepid 5".into(),
-                            shared: true
+                            shared: true,
+                            autoconnect: true,
+                            key_mgmt: "wpa-psk".into(),
+                            has_key: true,
                         }]
                     }
                 ),
@@ -1643,8 +1673,12 @@ mod tests {
                         has_key: false,
                         manual: true,
                         profiles: vec![SavedProfile {
+                            path: "/Settings/6".into(),
                             id: "Office".into(),
-                            shared: true
+                            shared: true,
+                            autoconnect: false,
+                            key_mgmt: "wpa-psk".into(),
+                            has_key: false,
                         }]
                     }
                 ),

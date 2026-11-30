@@ -340,6 +340,25 @@ pub(super) fn new_uuid() -> Result<String, Failure> {
     ))
 }
 
+/// A saved network's Properties written into its settings `current` for `Update`:
+/// `connection.autoconnect`, and `key` when one was typed ([`rekeyed`]).
+pub(super) fn with_props<'a>(
+    current: HashMap<String, Props>,
+    autoconnect: bool,
+    key: Option<&'a Key>,
+    offered: &'static str,
+) -> HashMap<String, HashMap<String, Variant<'a>>> {
+    let mut settings = match key {
+        Some(key) => rekeyed(current, key, offered),
+        None => crate::nm::owned_to_values(current),
+    };
+    settings
+        .entry("connection".into())
+        .or_default()
+        .insert("autoconnect".into(), Variant::from(autoconnect));
+    settings
+}
+
 /// `current` with `key` in place of its key. A passphrase keeps a PSK profile's own
 /// `key-mgmt`, else takes `offered`; an 802.1X login replaces the whole `802-1x` group. Secret
 /// flags that leave a secret to an agent stay, and that secret is left out.

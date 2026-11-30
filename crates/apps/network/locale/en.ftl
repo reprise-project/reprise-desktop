@@ -56,6 +56,7 @@ chooser-security-wep = This network requires configuration
 chooser-connect = &Connect
 chooser-disconnect = &Disconnect
 chooser-forget = &Forget this network
+chooser-properties = &Properties
 chooser-forget-title = Forget Network
 # $name is the network, $profiles how many saved profiles it has, $shared "yes" when every user of the computer shares one, $secret what it signs in with: "key", "password" (802.1X) or "none" (an open network).
 chooser-forget-ask =
@@ -416,6 +417,7 @@ nm-no-active-connection = NetworkManager answered with no active connection.
 nm-import-failed = The file could not be imported.
 nm-nmcli-failed = nmcli could not be started: { $why }
 nm-not-active = That connection is not active.
+nm-key-now-agent = A secret agent now keeps this network's key, so nothing was changed. Clear the key boxes to save the other settings; the agent asks for the key when the network connects.
 nm-hotspot-not-running = The hotspot is not running.
 nm-no-vpn-plugin = No VPN plugin for NetworkManager is installed.
 nm-network-profile = { $ssid } ({ $profile })
@@ -429,3 +431,10 @@ nm-no-address = { $name } did not give this computer an address.
 nm-could-not-connect = Reprise could not connect to { $name }.
 nm-no-secret = This connection needs a password, and none was given.
 nm-not-ready = The network adapter is not ready. Make sure it is turned on and enabled, then try again.
+
+wifiprops-title = { $name } Properties
+wifiprops-name = Network name:
+wifiprops-security = Security:
+wifiprops-security-wep = WEP
+wifiprops-keep-key-cue = Leave empty to keep the saved key
+wifiprops-auto = Connect &automatically when this network is in range

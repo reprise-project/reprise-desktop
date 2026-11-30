@@ -70,6 +70,8 @@ pub enum Outcome {
     Disconnect,
     /// Delete the saved profile of `ssid`: "Forget this network" in a row's menu.
     Forget(nm::Ssid),
+    /// The Properties of the saved network `ssid`.
+    Properties(nm::Ssid),
     Rescan,
     Close,
 }
@@ -422,6 +424,10 @@ impl Chooser {
                         Some(row) if row.known => Outcome::Forget(row.ssid.clone()),
                         _ => Outcome::Redraw,
                     },
+                    Some(RowAct::Properties) => match self.selected() {
+                        Some(row) if row.known => Outcome::Properties(row.ssid.clone()),
+                        _ => Outcome::Redraw,
+                    },
                     None => Outcome::Redraw,
                 }
             }
@@ -685,10 +691,11 @@ pub enum RowAct {
     /// What the button does: Connect, or Disconnect on the joined network.
     Button,
     Forget,
+    Properties,
 }
 
 /// A network row's menu: Connect, or Disconnect for the joined one, live when the button is
-/// (`live`), and "Forget this network" for a saved one.
+/// (`live`), then "Forget this network" and Properties for a saved one.
 fn row_menu(row: &NetRow, live: bool) -> Vec<(MenuItem, Option<RowAct>)> {
     let word = if row.active {
         tr!("chooser-disconnect")
@@ -701,6 +708,10 @@ fn row_menu(row: &NetRow, live: bool) -> Vec<(MenuItem, Option<RowAct>)> {
         (
             ctxmenu::item(&tr!("chooser-forget"), row.known),
             row.known.then_some(RowAct::Forget),
+        ),
+        (
+            ctxmenu::item(&tr!("chooser-properties"), row.known),
+            row.known.then_some(RowAct::Properties),
         ),
     ]
 }
@@ -970,12 +981,20 @@ mod tests {
         assert!(c.popup.is_none(), "Escape closes the menu");
         assert_eq!(c.menu_key(&key(keysym::MENU), &ctx), Some(Outcome::Redraw));
         assert!(c.popup.is_some(), "the Menu key opens it");
+        assert_eq!(
+            c.menu_key(&key(keysym::RETURN), &ctx),
+            Some(Outcome::Forget("Work".into())),
+            "the first live row is lit"
+        );
+        assert!(c.popup.is_none(), "choosing closes the menu");
+        c.menu_key(&key(keysym::MENU), &ctx);
         c.menu_key(&key(keysym::DOWN), &ctx);
         assert_eq!(
             c.menu_key(&key(keysym::RETURN), &ctx),
-            Some(Outcome::Forget("Work".into()))
+            Some(Outcome::Properties("Work".into()))
         );
-        assert!(c.popup.is_none(), "choosing closes the menu");
+        let props = row_menu(&c.rows[2], true).swap_remove(3);
+        assert_eq!(props.1, None, "a network never saved has no Properties");
         let forget = |row: &NetRow| row_menu(row, true).swap_remove(2);
         let cafe = forget(&c.rows[2]);
         assert!(matches!(cafe.0, MenuItem::Entry { enabled: false, .. }));
