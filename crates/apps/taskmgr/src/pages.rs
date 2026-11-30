@@ -14,6 +14,7 @@ use reprisekit::raster::{Canvas, Rect};
 use reprisekit::theme::TextUnits;
 use reprisekit::tr;
 
+use crate::focus::Stop;
 use crate::{Page, TaskMgr, perf};
 
 pub const CLIENT: (i32, i32) = (590, 460);
@@ -254,7 +255,7 @@ pub fn follow_form(t: &mut TaskMgr, ctx: &Ctx) {
         f.carry(&t.form);
         t.form = f;
         t.form_for = Some(key);
-        t.form_perf = lay.perf;
+        t.form_perf = lay.perf.clone();
     }
     let app = t.selected_app();
     let (end_task, switch) = (
@@ -297,6 +298,7 @@ pub fn follow_form(t: &mut TaskMgr, ctx: &Ctx) {
             f.set_enabled(RESTART, restart);
         }
     }
+    t.follow_stop(&lay);
 }
 
 /// The panels under every page; the process count is the Processes page's rows, which the
@@ -346,7 +348,7 @@ pub fn draw(t: &mut TaskMgr, c: &mut Canvas, ctx: &Ctx) {
     };
     c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
     draw_page(c, &p, lay.page);
-    tabstrip::draw(c, &ctx.text, &p, &t.tabs, &lay.tabs, lay.page, false, px);
+    tabstrip::draw(c, &ctx.text, &p, &t.tabs, &lay.tabs, lay.page, true, px);
     if let Some(r) = lay.list {
         c.fill_rect(r, ctx.theme.colors.window);
         match t.page() {
@@ -355,7 +357,8 @@ pub fn draw(t: &mut TaskMgr, c: &mut Canvas, ctx: &Ctx) {
             _ => t.procs.draw(c, r, ctx),
         }
     }
-    form::draw(c, &ctx.text, &p, &t.form, ctx.theme.access_keys, px);
+    let cues = ctx.theme.access_keys || t.holder(&lay) == Stop::Form;
+    form::draw(c, &ctx.text, &p, &t.form, cues, px);
     if let Some(perf) = &lay.perf {
         perf::draw(t, c, ctx, perf, &p);
     }
@@ -411,11 +414,17 @@ pub fn access(t: &mut TaskMgr, tree: &mut Tree, ctx: &Ctx) {
     }
     let view = (lay.perf.as_ref()).and_then(|perf| perf::column_access(t, tree, perf));
     let form_focus = t.form.access_in(tree, ROOT, view, &ctx.text, px);
-    if t.filter_focused() {
-        focus = form_focus;
-    }
+    let mut sensors = None;
     if let Some(perf) = &lay.perf {
-        focus = Some(perf::access(t, tree, ctx, perf, view));
+        let (sidebar, list) = perf::access(t, tree, ctx, perf, view);
+        focus = Some(sidebar);
+        sensors = list;
+    }
+    match t.holder(&lay) {
+        Stop::Strip => focus = tabs.get(t.tabs.open).copied(),
+        Stop::Form => focus = form_focus,
+        Stop::Pane => focus = sensors.or(view),
+        Stop::List => {}
     }
     statusbar::access(&status_bar(t), lay.status, ctx.theme.text, tree, ROOT);
     let popup = t.popup.as_ref().map(|m| m.access(tree, ROOT));

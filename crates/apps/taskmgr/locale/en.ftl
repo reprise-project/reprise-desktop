@@ -160,6 +160,8 @@ sensor = Sensor
 sensor-value = Value
 sensors-asleep = Not read while the device sleeps
 sensors-heading-none = This computer reports no sensors.
+# The scrolling column of a pane's figures, as a screen reader names it.
+figures-column = Figures
 sensors-heading =
     { $count ->
         [one] { $count } sensor chip

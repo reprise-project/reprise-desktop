@@ -4,10 +4,15 @@ use super::*;
 use crate::devices::{
     self, DiskRates, DiskReading, GpuReading, NetReading, PartReading, disk, gpu, net, parts,
 };
-use crate::tests::{centre, click, ctx, fnv, key, loaded, open, pins, snapshot, themed_ctx, typed};
+use crate::focus::Stop;
+use crate::tests::{
+    centre, click, ctx, fnv, focused, key, loaded, open, pins, shift_tab, snapshot, themed_ctx,
+    typed,
+};
 use crate::{Page, pages};
 use repriseapp::{App, Event, Extended, MAIN, PointerInput};
 use reprisefs::netspeed::{Counters, Rate};
+use reprisekit::access::accesskit::{Action, Role};
 use reprisekit::controls::form;
 use reprisekit::interface::Interface;
 
@@ -321,6 +326,112 @@ fn a_click_on_a_row_picks_its_device_and_the_arrows_move_down_the_list() {
     assert_eq!(t.perf.selected(), &Key::Net("enp4s0".into()));
     pages::follow_form(&mut t, &ctx);
     assert_eq!(text(&t, "net_kind"), "Ethernet");
+}
+
+#[test]
+fn tab_leaves_the_sidebar_for_the_pane_and_the_tab_strip_and_shift_tab_comes_back() {
+    let mut ctx = ctx();
+    let mut t = perf_mgr(&mut ctx);
+    pick(&mut t, &Key::Sensors);
+    t.event(MAIN, key(keysym::DOWN), &mut ctx);
+    assert_eq!(t.perf.selected(), &Key::Sensors, "Sensors is the last row");
+    assert!(t.perf.list.focus_ring, "the arrows ring the row");
+    t.event(MAIN, key(keysym::TAB), &mut ctx);
+    assert_eq!(t.keys, Stop::Pane, "Tab goes to the sensors list");
+    assert!(!t.perf.list.focus_ring);
+    assert!(t.perf.sensors.view.focus_ring);
+    let row = t.perf.sensors.view.selection.focus;
+    t.event(MAIN, key(keysym::DOWN), &mut ctx);
+    assert_ne!(
+        t.perf.sensors.view.selection.focus, row,
+        "Down moves in the sensors"
+    );
+    assert_eq!(t.perf.selected(), &Key::Sensors, "and not in the sidebar");
+    t.event(MAIN, key(keysym::TAB), &mut ctx);
+    assert!(t.tabs.focused, "then the tab strip");
+    assert!(!t.perf.sensors.view.focus_ring);
+    assert_eq!(
+        focused(&mut t, &ctx),
+        (Role::Tab, Some("Performance".into()))
+    );
+    t.event(MAIN, key(keysym::RIGHT), &mut ctx);
+    assert_eq!(t.page(), Page::Services, "Right turns the page");
+    t.event(MAIN, key(keysym::LEFT), &mut ctx);
+    assert_eq!(t.page(), Page::Performance);
+    assert!(t.tabs.focused, "the strip keeps the keyboard");
+    t.event(MAIN, key(keysym::TAB), &mut ctx);
+    assert!(!t.tabs.focused);
+    assert_eq!(t.keys, Stop::List, "round to the sidebar");
+    assert!(t.perf.list.focus_ring);
+    let (role, _) = focused(&mut t, &ctx);
+    assert!(
+        matches!(role, Role::ListBox | Role::ListBoxOption),
+        "the reader is on the sidebar: {role:?}"
+    );
+    t.event(MAIN, shift_tab(), &mut ctx);
+    assert!(t.tabs.focused, "Shift+Tab steps back to the strip");
+    t.event(MAIN, shift_tab(), &mut ctx);
+    assert_eq!(t.keys, Stop::Pane, "and on back to the pane");
+    t.event(MAIN, shift_tab(), &mut ctx);
+    assert_eq!(t.keys, Stop::List);
+}
+
+#[test]
+fn the_figures_take_the_keyboard_while_they_scroll_and_the_keys_scroll_them() {
+    let mut ctx = ctx();
+    let mut t = perf_mgr(&mut ctx);
+    let disk = Key::Disk("nvme0n1".into());
+    pick(&mut t, &disk);
+    pages::follow_form(&mut t, &ctx);
+    let col = pages::layout(&t, &ctx).perf.unwrap().column.unwrap();
+    assert!(col.view.bar.is_some(), "the Disk pane's figures scroll");
+    t.event(MAIN, key(keysym::TAB), &mut ctx);
+    assert_eq!(t.keys, Stop::Pane);
+    let mut tree = Tree::window("Task Manager", ctx.size);
+    Extended::access(&mut t, MAIN, &mut tree, &ctx);
+    let n = tree.get(tree.focus()).unwrap();
+    assert_eq!(
+        (n.role(), n.label()),
+        (Role::ScrollView, Some("Figures")),
+        "a reader names the figures on Tab"
+    );
+    assert!(n.supports_action(Action::Focus), "they take the focus");
+    t.event(MAIN, key(keysym::DOWN), &mut ctx);
+    assert_eq!(t.perf.figs.offset().1, LINE_H, "Down scrolls a line");
+    assert_eq!(t.perf.selected(), &disk, "the sidebar stays");
+    t.event(MAIN, key(keysym::END), &mut ctx);
+    assert_eq!(
+        t.perf.figs.offset().1,
+        col.frame.range().1,
+        "End scrolls to the end"
+    );
+    t.event(MAIN, key(keysym::HOME), &mut ctx);
+    assert_eq!(t.perf.figs.offset().1, 0);
+}
+
+#[test]
+fn figures_that_stop_scrolling_hand_the_keyboard_to_the_sidebar_for_good() {
+    let mut ctx = ctx();
+    let mut t = perf_mgr(&mut ctx);
+    pick(&mut t, &Key::Disk("nvme0n1".into()));
+    t.event(MAIN, key(keysym::TAB), &mut ctx);
+    assert_eq!(t.keys, Stop::Pane);
+    let small = ctx.size;
+    ctx.size = (1600, 1200);
+    t.event(MAIN, Event::Resized, &mut ctx);
+    pages::follow_form(&mut t, &ctx);
+    let col = pages::layout(&t, &ctx).perf.unwrap().column.unwrap();
+    assert!(col.view.bar.is_none(), "the figures fit");
+    assert_eq!(t.keys, Stop::List);
+    assert!(t.perf.list.focus_ring, "the sidebar rings its row");
+    ctx.size = small;
+    t.event(MAIN, Event::Resized, &mut ctx);
+    pages::follow_form(&mut t, &ctx);
+    assert_eq!(
+        t.keys,
+        Stop::List,
+        "scrolling figures take no keyboard back"
+    );
 }
 
 #[test]

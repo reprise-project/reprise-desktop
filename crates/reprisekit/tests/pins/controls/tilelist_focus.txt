@@ -1,0 +1,12 @@
+classic 1 ring false 9b015a90b8a25b41
+classic 1 ring true 7f507da34a196830
+classic 2 ring false a8a898a221f0085d
+classic 2 ring true bc43bddc0e9540dd
+blue 1 ring false 3a991a2266411644
+blue 1 ring true 77373c539bb78033
+blue 2 ring false 9a6394938f24fa7d
+blue 2 ring true 6632ae224abc2365
+glass 1 ring false b5cf4c11bff75eb9
+glass 1 ring true cc86409a1153ff63
+glass 2 ring false 704fdfa9e38d1b7c
+glass 2 ring true 70d65fd209d13b65

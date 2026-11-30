@@ -474,6 +474,144 @@ fn the_buttons_follow_the_selection() {
     assert_eq!(live(&t), [true, false, false], "a process of Ark's");
 }
 
+#[test]
+fn tab_steps_from_the_list_through_the_page_controls_to_the_tab_strip() {
+    let mut ctx = ctx();
+    let mut t = loaded(&mut ctx);
+    open(&mut t, &mut ctx, Page::Processes);
+    click_row(&mut t, &mut ctx, 0);
+    t.event(MAIN, key(keysym::TAB), &mut ctx);
+    assert_eq!(
+        focused(&mut t, &ctx).1.as_deref(),
+        Some("Show processes from all users")
+    );
+    t.event(MAIN, typed(' '), &mut ctx);
+    assert!(t.all_users, "Space ticks the focused box");
+    t.event(MAIN, key(keysym::TAB), &mut ctx);
+    assert_eq!(t.form.focus(), t.form.index_of(pages::END_PROCESS));
+    t.event(MAIN, key(keysym::TAB), &mut ctx);
+    assert!(t.tabs.focused, "the tab strip after the last button");
+    assert_eq!(t.form.focus(), None);
+    t.event(MAIN, key(keysym::TAB), &mut ctx);
+    assert!(!t.tabs.focused);
+    assert!(t.procs.view.focus_ring, "the list's row rings");
+    let at = t.procs.selected();
+    t.event(MAIN, key(keysym::DOWN), &mut ctx);
+    assert_ne!(t.procs.selected(), at, "the list has the keyboard back");
+    t.event(MAIN, shift_tab(), &mut ctx);
+    assert!(t.tabs.focused);
+    assert!(!t.procs.view.focus_ring);
+    t.event(MAIN, shift_tab(), &mut ctx);
+    assert_eq!(t.form.focus(), t.form.index_of(pages::END_PROCESS));
+    let (x, y) = row_point(&t, &ctx, 0);
+    click(&mut t, &mut ctx, (x, y));
+    assert_eq!(
+        t.form.focus(),
+        None,
+        "a click on the list takes the keyboard"
+    );
+    assert_eq!(t.keys, crate::focus::Stop::List);
+}
+
+#[test]
+fn a_clicked_check_box_takes_the_keyboard_from_the_list() {
+    let mut ctx = ctx();
+    let mut t = loaded(&mut ctx);
+    open(&mut t, &mut ctx, Page::Processes);
+    click_row(&mut t, &mut ctx, 2);
+    let at = centre(t.form.item(pages::ALL_USERS).unwrap().rect);
+    click(&mut t, &mut ctx, at);
+    assert!(t.all_users, "the click ticks the box");
+    assert_eq!(t.keys, crate::focus::Stop::Form);
+    assert!(!t.procs.view.focus_ring);
+    t.event(MAIN, typed(' '), &mut ctx);
+    assert!(!t.all_users, "Space unticks it");
+    t.event(MAIN, key(keysym::TAB), &mut ctx);
+    assert_eq!(t.form.focus(), t.form.index_of(pages::END_PROCESS));
+}
+
+#[test]
+fn tab_after_a_clicked_button_goes_on_from_that_button() {
+    let mut ctx = ctx();
+    let mut t = loaded(&mut ctx);
+    t.open_process = |_, _| reprisebus::pidfd::open(std::process::id());
+    open(&mut t, &mut ctx, Page::Processes);
+    click_row(&mut t, &mut ctx, 2);
+    let at = centre(t.form.item(pages::END_PROCESS).unwrap().rect);
+    click(&mut t, &mut ctx, at);
+    assert!(t.asks.up().is_some(), "End Process asks");
+    t.asks.close();
+    t.event(MAIN, key(keysym::TAB), &mut ctx);
+    assert!(t.tabs.focused, "the tab strip follows the last button");
+}
+
+#[test]
+fn enter_on_a_clicked_or_access_keyed_check_box_opens_no_log() {
+    let mut ctx = ctx();
+    let mut t = services_mgr(&mut ctx);
+    click_row(&mut t, &mut ctx, 0);
+    let at = centre(t.form.item(pages::SYSTEM).unwrap().rect);
+    click(&mut t, &mut ctx, at);
+    t.event(MAIN, key(keysym::RETURN), &mut ctx);
+    assert!(LOGS.take().is_empty(), "Enter after a click");
+    click_row(&mut t, &mut ctx, 1);
+    assert_eq!(t.keys, crate::focus::Stop::List);
+    assert!(LOGS.take().is_empty());
+    let system = t.svc.system;
+    t.event(MAIN, alt('y'), &mut ctx);
+    assert_ne!(t.svc.system, system, "Alt+Y flips the box");
+    assert_eq!(t.form.focus(), t.form.index_of(pages::SYSTEM));
+    t.event(MAIN, key(keysym::RETURN), &mut ctx);
+    assert!(LOGS.take().is_empty(), "Enter after the access key");
+}
+
+#[test]
+fn delete_and_the_menu_key_leave_the_page_alone_while_the_tab_strip_has_the_keyboard() {
+    let mut ctx = ctx();
+    let mut t = loaded(&mut ctx);
+    t.open_process = |_, _| reprisebus::pidfd::open(std::process::id());
+    open(&mut t, &mut ctx, Page::Processes);
+    click_row(&mut t, &mut ctx, 2);
+    t.event(MAIN, shift_tab(), &mut ctx);
+    assert!(t.tabs.focused);
+    t.event(MAIN, key(keysym::DELETE), &mut ctx);
+    assert!(t.asks.up().is_none(), "Delete asks nothing");
+    t.event(MAIN, key(keysym::MENU), &mut ctx);
+    assert!(t.popup.is_none(), "the Menu key opens no menu");
+    t.event(MAIN, key(keysym::END), &mut ctx);
+    assert_eq!(t.page(), Page::Services, "End turns to the last page");
+    t.event(MAIN, key(keysym::UP), &mut ctx);
+    assert_eq!(t.page(), Page::Performance, "Up turns back a page");
+    t.event(MAIN, key(keysym::MENU), &mut ctx);
+    assert!(t.popup.is_none(), "nor the graph's");
+    t.event(MAIN, key(keysym::HOME), &mut ctx);
+    assert_eq!(t.page(), Page::Applications, "Home turns to the first");
+}
+
+#[test]
+fn a_focused_button_that_greys_hands_the_keyboard_on() {
+    let mut ctx = ctx();
+    let mut t = services_mgr(&mut ctx);
+    click_row(&mut t, &mut ctx, 2);
+    for _ in 0..8 {
+        if t.form.focus() == t.form.index_of(pages::START) {
+            break;
+        }
+        t.event(MAIN, key(keysym::TAB), &mut ctx);
+    }
+    assert_eq!(t.form.focus(), t.form.index_of(pages::START));
+    t.event(MAIN, key(keysym::RETURN), &mut ctx);
+    assert_eq!(
+        JOBS.take(),
+        [job(Manager::User, "sync.service", Verb::Start)]
+    );
+    pages::follow_form(&mut t, &ctx);
+    assert!(!enabled(&t, pages::START));
+    assert_ne!(t.form.focus(), t.form.index_of(pages::START));
+    assert!(t.form.focus_live(), "the focus moves to a live control");
+    assert_eq!(t.keys, crate::focus::Stop::Form);
+}
+
 #[derive(Debug, PartialEq)]
 enum Sent {
     Every(Option<Duration>),
@@ -1383,7 +1521,7 @@ fn the_pages_are_pinned_in_every_interface_at_1_and_2() {
         for _ in 0..2 {
             t.event(MAIN, backspace(), &mut ctx);
         }
-        t.event(MAIN, key(keysym::TAB), &mut ctx);
+        t.event(MAIN, key(keysym::ESCAPE), &mut ctx);
         list_services(&mut t, &mut ctx, service_rows(), true);
         open(&mut t, &mut ctx, Page::Applications);
         t.set_hung(vec![("org.kde.ark".into(), 41)], &mut ctx);
@@ -2348,6 +2486,29 @@ fn backspace() -> Event {
     })
 }
 
+pub(crate) fn shift_tab() -> Event {
+    Event::Key(KeyInput {
+        sym: keysym::ISO_LEFT_TAB,
+        utf8: None,
+        mods: Mods {
+            shift: true,
+            ..Default::default()
+        },
+        edit: None,
+    })
+}
+
+/// The access node holding the focus: its role and name.
+pub(crate) fn focused(
+    t: &mut TaskMgr,
+    ctx: &Ctx,
+) -> (reprisekit::access::accesskit::Role, Option<String>) {
+    let mut tree = Tree::window("Task Manager", ctx.size);
+    Extended::access(t, MAIN, &mut tree, ctx);
+    let n = tree.get(tree.focus()).expect("a focus");
+    (n.role(), n.label().map(str::to_string))
+}
+
 pub(crate) fn typed(ch: char) -> Event {
     Event::Key(KeyInput {
         sym: ch as u32,
@@ -2397,8 +2558,8 @@ fn the_filter_field_narrows_the_services_and_keys_go_back_to_the_list() {
         "sync.service",
         "the selection stays"
     );
-    t.event(MAIN, key(keysym::TAB), &mut ctx);
-    assert!(!t.filter_focused(), "Tab goes back to the list");
+    t.event(MAIN, key(keysym::ESCAPE), &mut ctx);
+    assert!(!t.filter_focused(), "Esc goes back to the list");
     t.form_event(form::Event::Pressed(pages::START), &mut ctx);
     assert_eq!(
         JOBS.take(),

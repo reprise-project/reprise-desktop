@@ -83,6 +83,8 @@ macro_rules! on_list {
     };
 }
 
+mod focus;
+
 const ASK: WinId = WinId::named("ask");
 const PICK: WinId = WinId::named("pick");
 const LOG: WinId = WinId::named("log");
@@ -282,6 +284,8 @@ pub struct TaskMgr {
     suspended: bool,
     snap: Snapshot,
     tabs: TabStrip,
+    /// The stop the keyboard rests on ([`focus`]).
+    keys: focus::Stop,
     apps: List<TreeRows>,
     forest: apptree::Forest,
     /// The Applications rows as shown.
@@ -371,6 +375,7 @@ impl TaskMgr {
                 ],
                 0,
             ),
+            keys: focus::Stop::List,
             apps: List::new(
                 (TreeCol::ALL.iter())
                     .map(|&c| Column {
@@ -845,6 +850,9 @@ impl TaskMgr {
 
     /// The page just opened: its form, menus and what the sampler reads.
     fn page_shown(&mut self) {
+        if self.keys != focus::Stop::Strip {
+            self.focus(focus::Stop::List);
+        }
         self.form_for = None;
         self.set_menus();
         self.want_readings();
@@ -1513,9 +1521,7 @@ impl TaskMgr {
             && r.contains(x, y)
         {
             let page = self.page();
-            if self.filter_focused() {
-                self.form.set_focus(None);
-            }
+            self.focus(focus::Stop::List);
             if page == Page::Applications && button == BTN_LEFT {
                 let l = self.apps.layout(r, ctx);
                 if let Some(row) = self.apps.view.expander_at(&l, x, y) {
@@ -1544,6 +1550,7 @@ impl TaskMgr {
         if button == BTN_LEFT {
             let hit = self.form.hit(x, y, &ctx.text, px);
             let ev = self.form.click(hit);
+            self.form_took_focus();
             return self.form_event(ev, ctx);
         }
         Reply::none()
@@ -1628,16 +1635,40 @@ impl TaskMgr {
             && let Some(key) = repriseapp::keys::dialog_key(k)
         {
             let ev = self.form.key(key);
+            self.form_took_focus();
             return self.form_event(ev, ctx);
+        }
+        if !k.mods.ctrl && matches!(k.sym, keysym::TAB | keysym::ISO_LEFT_TAB) {
+            return self.tab(k.mods.shift || k.sym == keysym::ISO_LEFT_TAB, ctx);
         }
         if self.filter_focused() {
             return self.filter_key(k, ctx);
         }
-        if self.page() == Page::Services && matches!(k.sym, keysym::TAB | keysym::ISO_LEFT_TAB) {
-            self.form.focus_id(pages::FILTER);
-            return Reply::redraw();
-        }
         let lay = pages::layout(self, ctx);
+        let holder = self.holder(&lay);
+        if holder == focus::Stop::Strip
+            && let Some(r) = self.strip_key(k)
+        {
+            return r;
+        }
+        if holder == focus::Stop::Form
+            && let Some(ev) =
+                repriseapp::keys::form_input(&mut self.form, &Event::Key(k.clone()), ctx)
+            && ev != form::Event::None
+        {
+            return self.form_event(ev, ctx);
+        }
+        if let Some(pl) = &lay.perf
+            && let Some(r) = self.perf_key(k, pl, holder, ctx)
+        {
+            return r;
+        }
+        if holder != focus::Stop::List {
+            return match k.sym {
+                keysym::F5 => self.act(Act::Refresh),
+                _ => Reply::none(),
+            };
+        }
         if let Some(r) = lay.list
             && self.page() == Page::Applications
             && matches!(
@@ -1651,11 +1682,6 @@ impl TaskMgr {
             && let Some(Some(moved)) = on_list!(self, |l| l.key(k, r, ctx))
         {
             return redraw(moved);
-        }
-        if let Some(pl) = &lay.perf
-            && let Some(r) = self.perf_key(k, pl, ctx)
-        {
-            return r;
         }
         let menu_key = k.sym == keysym::MENU || (k.sym == keysym::F10 && k.mods.shift);
         if menu_key && self.page() != Page::Performance {
@@ -1676,6 +1702,11 @@ impl TaskMgr {
                 _ => self.open_proc_menu(l.body.x + 20, y, ctx, true),
             };
         }
+        self.page_key(k, ctx)
+    }
+
+    /// A key no part of the page took: F5, and Delete and Enter on the selected row.
+    fn page_key(&mut self, k: &KeyInput, ctx: &mut Ctx) -> Reply {
         match (k.sym, self.page()) {
             (keysym::F5, _) => self.act(Act::Refresh),
             (keysym::DELETE | keysym::KP_DELETE, Page::Applications) => match self.selected_app() {
@@ -1700,18 +1731,13 @@ impl TaskMgr {
             && self.form.focus() == self.form.index_of(pages::FILTER)
     }
 
-    /// A key in the filter field: Tab, Down, Enter and Esc go back to the list.
+    /// A key in the filter field: Down, Enter and Esc go back to the list.
     fn filter_key(&mut self, k: &KeyInput, ctx: &mut Ctx) -> Reply {
         if matches!(
             k.sym,
-            keysym::TAB
-                | keysym::ISO_LEFT_TAB
-                | keysym::DOWN
-                | keysym::RETURN
-                | keysym::KP_ENTER
-                | keysym::ESCAPE
+            keysym::DOWN | keysym::RETURN | keysym::KP_ENTER | keysym::ESCAPE
         ) {
-            self.form.set_focus(None);
+            self.focus(focus::Stop::List);
             return Reply::redraw();
         }
         match repriseapp::keys::form_input(&mut self.form, &Event::Key(k.clone()), ctx) {

@@ -10,7 +10,7 @@ use reprisefs::netspeed;
 use reprisekit::access::accesskit::NodeId;
 use reprisekit::access::{self, ROOT, Tree};
 use reprisekit::classic::widgets::LINE_H;
-use reprisekit::controls::form::{Form, Item, View};
+use reprisekit::controls::form::{self, Form, Item, View};
 use reprisekit::controls::listview::{self, Column, Group};
 use reprisekit::controls::perfgraph::{self, History};
 use reprisekit::controls::scrollview::{self, Frame, ScrollView};
@@ -24,6 +24,7 @@ use reprisekit::theme::TextUnits;
 use reprisekit::tr;
 
 use crate::devices::{NetReading, PartReading, Source, disk, hwmon};
+use crate::focus::{PanePart, Stop};
 use crate::sample::Snapshot;
 use crate::{HISTORY, TaskMgr, grouped};
 
@@ -1636,27 +1637,35 @@ pub fn draw(t: &TaskMgr, c: &mut Canvas, ctx: &Ctx, lay: &Layout, p: &Paint) {
         let parts = parts_shown(t);
         c.with_clip(col.view.clip, |c| draw_parts(c, ctx, p, lay, &parts));
         t.perf.figs.draw(c, p, &col.frame, &col.view);
+        if t.keys == Stop::Pane && t.pane_part(lay) == Some(PanePart::Figures(*col)) {
+            widgets::draw_focus_ring(c, p, col.view.clip, ctx.theme.colors.window_text);
+        }
     }
 }
 
 /// The figures column's scroll view node, while it scrolls: the form's figures and the
-/// partitions go under it.
+/// partitions go under it. It is named, and focusable while it is the pane's keyboard stop.
 pub fn column_access(t: &TaskMgr, tree: &mut Tree, lay: &Layout) -> Option<NodeId> {
     let col = lay.column.filter(|c| c.view.bar.is_some())?;
-    Some(
-        t.perf
-            .figs
-            .access(&col.frame, &col.view, tree, ROOT, "figures"),
-    )
+    let id = (t.perf.figs).access(&col.frame, &col.view, tree, ROOT, "figures");
+    if let Some(n) = tree.get_mut(id) {
+        n.set_label(tr!("figures-column"));
+        if t.pane_part(lay) == Some(PanePart::Figures(col)) {
+            access::focusable(n, true);
+        }
+    }
+    Some(id)
 }
 
+/// The page's access nodes; returns the sidebar's focused node and the sensors list's, when it
+/// shows.
 pub fn access(
     t: &TaskMgr,
     tree: &mut Tree,
     ctx: &Ctx,
     lay: &Layout,
     view: Option<NodeId>,
-) -> NodeId {
+) -> (NodeId, Option<NodeId>) {
     let parent = view.unwrap_or(ROOT);
     let cm = ctx.theme.controls();
     let tl = tilelist::layout(&t.perf.list, lay.list, &cm);
@@ -1721,13 +1730,14 @@ pub fn access(
     if let Some(col) = &lay.column {
         tree.clip(from, col.view.clip);
     }
+    let mut sensors = None;
     if let Some(r) = lay.sensors
         && !t.perf.sensors.view.rows.is_empty()
     {
         let l = t.perf.sensors.layout(r, ctx);
-        t.perf.sensors.view.access(&l, tree, ROOT, "sensors");
+        sensors = Some(t.perf.sensors.view.access(&l, tree, ROOT, "sensors"));
     }
-    focus
+    (focus, sensors)
 }
 
 impl TaskMgr {
@@ -1745,6 +1755,7 @@ impl TaskMgr {
             if button != BTN_LEFT {
                 return Some(Reply::none());
             }
+            self.focus(Stop::List);
             return Some(match self.perf.list.press(lay.list, at, &cm) {
                 tilelist::Press::None => Reply::none(),
                 _ => Reply::redraw(),
@@ -1754,6 +1765,7 @@ impl TaskMgr {
             && r.contains(x, y)
             && !self.perf.sensors.view.rows.is_empty()
         {
+            self.focus(Stop::Pane);
             self.perf.sensors.press(at, button, r, ctx);
             return Some(Reply::redraw());
         }
@@ -1793,20 +1805,62 @@ impl TaskMgr {
         drag || bar || sensors || figs
     }
 
-    /// A key on the Performance page: the arrows and type-ahead by title pick a device; the Menu
-    /// key or Shift+F10 opens the CPU history graph's menu while its pane shows.
-    pub(crate) fn perf_key(&mut self, k: &KeyInput, lay: &Layout, ctx: &Ctx) -> Option<Reply> {
+    /// A key on the Performance page: on the sidebar the arrows and type-ahead by title pick a
+    /// device, on the pane they move the sensors list or scroll the figures; the Menu key or
+    /// Shift+F10 opens the CPU history graph's menu while its pane shows and the sidebar or the pane
+    /// holds the keyboard.
+    pub(crate) fn perf_key(
+        &mut self,
+        k: &KeyInput,
+        lay: &Layout,
+        holder: Stop,
+        ctx: &Ctx,
+    ) -> Option<Reply> {
         let menu = k.sym == keysym::MENU || (k.sym == keysym::F10 && k.mods.shift);
-        if menu {
+        if menu && matches!(holder, Stop::List | Stop::Pane) {
             let g = cpu_graph(lay)?;
             return Some(self.open_history_menu(g.x + 20, g.y + 20, ctx, true));
         }
         if k.mods.alt || k.mods.ctrl {
             return None;
         }
-        let key = repriseapp::keys::dialog_key(k)?;
-        let moved = self.perf.list.key(&key, lay.list, &ctx.theme.controls());
-        moved.then(Reply::redraw)
+        match holder {
+            Stop::List => {
+                let key = repriseapp::keys::dialog_key(k)?;
+                let nav = matches!(
+                    key,
+                    form::Key::Up
+                        | form::Key::Down
+                        | form::Key::Home
+                        | form::Key::End
+                        | form::Key::PageUp
+                        | form::Key::PageDown
+                );
+                let ring = nav && !self.perf.list.focus_ring;
+                self.perf.list.focus_ring |= nav;
+                let moved = self.perf.list.key(&key, lay.list, &ctx.theme.controls());
+                (moved || ring).then(Reply::redraw)
+            }
+            Stop::Pane => match self.pane_part(lay)? {
+                PanePart::Sensors(r) => self.perf.sensors.key(k, r, ctx).map(crate::redraw),
+                PanePart::Figures(col) => {
+                    let page = col.view.clip.height;
+                    let top = self.perf.figs.offset().1;
+                    let to = match k.sym {
+                        keysym::UP | keysym::KP_UP => top - LINE_H,
+                        keysym::DOWN | keysym::KP_DOWN => top + LINE_H,
+                        keysym::PAGE_UP | keysym::KP_PAGE_UP => top - page,
+                        keysym::PAGE_DOWN | keysym::KP_PAGE_DOWN => top + page,
+                        keysym::HOME | keysym::KP_HOME => 0,
+                        keysym::END | keysym::KP_END => i32::MAX,
+                        _ => return None,
+                    };
+                    let moved = self.perf.figs.scroll_to(&col.frame, to) != 0;
+                    Some(crate::redraw(moved))
+                }
+            },
+            Stop::Strip | Stop::Form => None,
+        }
     }
 
     pub(crate) fn perf_wheel(
