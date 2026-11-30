@@ -2,8 +2,8 @@
 //! password or private key password, a PPPoE or mobile broadband password, or a SIM card's PIN: the
 //! icon and the intro (with the WPS line while push-button pairing runs), the secret's field, Show
 //! characters, Remember (with a note when greyed, [`crate::remember`]), a status line for Caps Lock
-//! and the WPA key or PIN rule, Connect, greyed until NetworkManager would take the secret, and
-//! Cancel.
+//! and the WPA key or PIN rule or the note that keys came too early, Connect, greyed until
+//! NetworkManager would take the secret, and Cancel.
 
 use std::cell::Cell;
 
@@ -65,7 +65,8 @@ pub const CHECK_GAP: i32 = 7;
 pub const CHECKS_GAP: i32 = 6;
 pub const NOTE_GAP: i32 = 4;
 pub const STATUS_GAP: i32 = 8;
-/// The status line holds Caps Lock's notice and the key rule.
+/// The status line holds Caps Lock's notice and the key rule, or the note that the key was
+/// cleared, which goes once the key is typed again.
 pub const STATUS_LINES: i32 = 2;
 pub const BUTTONS_GAP: i32 = 8;
 pub const CANCEL_X: i32 = CLIENT_W - MARGIN - BUTTON_W;
@@ -186,6 +187,8 @@ pub struct WifiBox {
     pub title: String,
     secret: Secret,
     caps_lock: bool,
+    /// The status says the key was cleared ([`WifiBox::retyped`]) until a field changes.
+    retyped: bool,
 }
 
 impl WifiBox {
@@ -272,6 +275,7 @@ impl WifiBox {
             title,
             secret,
             caps_lock: false,
+            retyped: false,
         }
     }
 
@@ -284,6 +288,7 @@ impl WifiBox {
                 Outcome::Redraw
             }
             form::Event::Changed(_) => {
+                self.retyped = false;
                 self.sync();
                 Outcome::Redraw
             }
@@ -307,6 +312,12 @@ impl WifiBox {
             self.caps_lock = on;
             self.sync();
         }
+    }
+
+    /// Enter came after keys the box dropped ([`Form::take_retype`]): the key is cleared.
+    pub fn retyped(&mut self) {
+        self.retyped = true;
+        self.wipe();
     }
 
     fn edit(&mut self) -> Option<&mut TextEdit> {
@@ -340,7 +351,8 @@ impl WifiBox {
             _ => None,
         };
         let caps = self.caps_lock && self.secret != Secret::SimPin;
-        let lines: Vec<String> = [caps.then(|| tr!("netagent-caps")), rule]
+        let retyped = (self.retyped).then(|| tr!("netagent-retype", what = what(self.secret)));
+        let lines: Vec<String> = [caps.then(|| tr!("netagent-caps")), retyped, rule]
             .into_iter()
             .flatten()
             .collect();

@@ -8,8 +8,10 @@
 //! modal one, one at a time; the rest queue. Each box is a new window, so the next one never takes
 //! over the focus a closed one had. A box takes the focus as it maps (`device-prompt`) only while
 //! this session's network program still expects its connection and the request has just come
-//! ([`model::TAG_WITHIN`]); any other maps behind the focused window. An autoconnect that needs a
-//! box gets a balloon instead, whose click starts the connection as the user's ([`balloon`]).
+//! ([`model::TAG_WITHIN`]); any other maps behind the focused window. A slow activation can map
+//! a box while the user types elsewhere, so every box is armed ([`form::Form::set_armed`]). An
+//! autoconnect that needs a box gets a balloon instead, whose click starts the connection as the
+//! user's ([`balloon`]).
 
 #[cfg(test)]
 reprisebus::test_session!();
@@ -36,7 +38,7 @@ use std::collections::HashMap;
 use std::sync::mpsc::Receiver;
 use std::time::Instant;
 
-use repriseapp::keys::{form_clipboard, form_input};
+use repriseapp::keys::{form_clipboard, form_holds_back, form_input};
 use repriseapp::oneshot;
 use repriseapp::{App, Child, Ctx, Event, Reply, WinId};
 use reprisekit::access::Tree;
@@ -141,7 +143,21 @@ impl Prompt {
         }
     }
 
+    /// Clears the box's secrets and says why: the Enter or Connect click came after keys the
+    /// arm dropped ([`form::Form::take_retype`]).
+    fn retyped(&mut self) {
+        match self {
+            Prompt::Wifi(b) => b.retyped(),
+            Prompt::WireGuard(b) => b.retyped(),
+            Prompt::Vpn(b) => b.retyped(),
+        }
+    }
+
     fn event(&mut self, ev: form::Event) -> Step {
+        if self.form_mut().take_retype() {
+            self.retyped();
+            return Step::Redraw;
+        }
         match self {
             Prompt::Wifi(b) => match b.event(ev) {
                 wifi::Outcome::None => Step::None,
@@ -246,7 +262,7 @@ impl NetAgent {
                 .unwrap_or_default()
         };
         let title = wifi::title(&ask.network);
-        let b = match &ask.asked {
+        let mut b = match &ask.asked {
             Asked::One(secret) => {
                 let intro = wifi::intro(&ask.network, &ask.identity, *secret, ask.again);
                 let mut lines = wrap(&intro);
@@ -273,6 +289,8 @@ impl NetAgent {
                 Prompt::Vpn(VpnBox::new(title, &lines, icon, asked))
             }
         };
+        b.form_mut().set_armed();
+        b.form_mut().consent_focused(Instant::now());
         self.tagged = agent::lock(&self.expected).tags(ask, Instant::now());
         self.shown = Some((ask.id, b));
         self.units = forms.text;
@@ -412,6 +430,11 @@ impl repriseapp::Extended for NetAgent {
         repriseapp::Caption::Fixed
     }
 
+    fn holds_back(&mut self, win: WinId, ev: &Event) -> bool {
+        let b = self.shown.as_mut().filter(|(id, _)| win == box_win(*id));
+        b.is_some_and(|(_, b)| form_holds_back(b.form_mut(), ev))
+    }
+
     fn device_prompt(&self, win: WinId) -> bool {
         self.tagged
             && self
@@ -499,8 +522,12 @@ mod tests {
         }
     }
 
-    /// An expected request `id` for connection `uuid`, come at `at`.
+    /// An expected request `id` for connection `uuid`'s Wi-Fi key, come at `at`.
     fn get(app: &mut NetAgent, id: Id, uuid: &str, at: Instant) {
+        get_asked(app, id, uuid, at, Asked::One(need::Secret::Psk));
+    }
+
+    fn get_asked(app: &mut NetAgent, id: Id, uuid: &str, at: Instant, asked: Asked) {
         let ask = Ask {
             id,
             key: Key {
@@ -510,7 +537,7 @@ mod tests {
             uuid: uuid.into(),
             network: uuid.into(),
             identity: String::new(),
-            asked: Asked::One(need::Secret::Psk),
+            asked,
             again: false,
             wps: false,
             wired: false,
@@ -520,6 +547,207 @@ mod tests {
         };
         let (done, _) = async_channel::bounded(1);
         app.handle(Msg::Get { ask, done });
+    }
+
+    /// `ev` to the open box as the host hands it on: past its arm first.
+    fn deliver(app: &mut NetAgent, ctx: &mut Ctx, ev: Event) {
+        let win = box_win(app.shown.as_ref().expect("a box is open").0);
+        if !app.holds_back(win, &ev) {
+            app.event(win, ev, ctx);
+        }
+    }
+
+    fn press(app: &mut NetAgent, ctx: &mut Ctx, sym: u32, ch: Option<char>) {
+        let k = repriseapp::KeyInput {
+            sym,
+            utf8: ch.map(String::from),
+            mods: Default::default(),
+            edit: ch.map(|c| reprisekit::textedit::EditKey::Insert(c.into())),
+        };
+        deliver(app, ctx, Event::Key(k));
+    }
+
+    fn typed(app: &mut NetAgent, ctx: &mut Ctx, s: &str) {
+        for c in s.chars() {
+            press(app, ctx, c as u32, Some(c));
+        }
+    }
+
+    fn enter(app: &mut NetAgent, ctx: &mut Ctx) {
+        press(app, ctx, reprisekit::textedit::keysym::RETURN, None);
+    }
+
+    /// The open box's arm, as if it got the keyboard [`form::CONSENT_ARM`] ago.
+    fn arm_passed(app: &mut NetAgent, ctx: &mut Ctx) {
+        let (_, b) = app.shown.as_mut().unwrap();
+        b.form_mut()
+            .consent_focused(Instant::now() - form::CONSENT_ARM);
+        deliver(app, ctx, Event::Tick);
+    }
+
+    fn box_text(app: &NetAgent, id: &str) -> String {
+        app.shown
+            .as_ref()
+            .unwrap()
+            .1
+            .form()
+            .edit_text(id)
+            .to_owned()
+    }
+
+    fn status(app: &NetAgent) -> Vec<String> {
+        match app
+            .shown
+            .as_ref()
+            .unwrap()
+            .1
+            .form()
+            .item("status")
+            .map(|i| &i.control)
+        {
+            Some(form::Control::Lines(l)) => l.clone(),
+            _ => panic!("the status is lines"),
+        }
+    }
+
+    /// A session someone sees, in front of its seat.
+    fn seen(app: &mut NetAgent) {
+        let facts = Facts {
+            locked: false,
+            active: true,
+            in_front: true,
+            view: None,
+        };
+        app.handle(Msg::Facts(Some(facts)));
+    }
+
+    /// A Wi-Fi box open for a connect just started, focused as it maps.
+    fn focused_box() -> (Ctx, NetAgent) {
+        let (mut ctx, mut app) = (ctx(), NetAgent::default());
+        seen(&mut app);
+        get(&mut app, 1, "u-1", Instant::now());
+        app.sync_box(&mut ctx);
+        deliver(&mut app, &mut ctx, Event::Focus(true));
+        (ctx, app)
+    }
+
+    #[test]
+    fn keys_typed_as_the_box_takes_the_keyboard_never_land_in_it() {
+        let (mut ctx, mut app) = focused_box();
+        typed(&mut app, &mut ctx, "hunter22");
+        enter(&mut app, &mut ctx);
+        assert_eq!(box_text(&app, "key"), "", "no key lands");
+        assert_eq!(
+            app.shown.as_ref().map(|(id, _)| *id),
+            Some(1),
+            "nor answers"
+        );
+        let pasted = Event::Pasted("hunter22".into());
+        assert!(app.holds_back(box_win(1), &pasted), "nor takes a paste");
+        arm_passed(&mut app, &mut ctx);
+        typed(&mut app, &mut ctx, "y");
+        assert_eq!(box_text(&app, "key"), "y");
+    }
+
+    #[test]
+    fn enter_after_keys_typed_before_the_box_was_ready_clears_the_key_and_says_so() {
+        let (mut ctx, mut app) = focused_box();
+        typed(&mut app, &mut ctx, "hun");
+        arm_passed(&mut app, &mut ctx);
+        typed(&mut app, &mut ctx, "ter22");
+        enter(&mut app, &mut ctx);
+        assert_eq!(
+            app.shown.as_ref().map(|(id, _)| *id),
+            Some(1),
+            "nothing goes out"
+        );
+        assert_eq!(box_text(&app, "key"), "");
+        assert_eq!(
+            status(&app),
+            [tr!("netagent-retype", what = wifi::what(need::Secret::Psk))]
+        );
+        typed(&mut app, &mut ctx, "h");
+        assert_eq!(
+            status(&app),
+            [tr!("netagent-psk-rule")],
+            "the note goes as the key is typed again"
+        );
+        typed(&mut app, &mut ctx, "unter22");
+        enter(&mut app, &mut ctx);
+        assert!(app.shown.is_none(), "the next Enter answers");
+    }
+
+    /// Each box kind open and still waiting, and after an Enter that followed dropped keys (the
+    /// Wi-Fi box under Caps Lock, the VPN box keeping its user name), in Classic, Blue and Glass at
+    /// scale 1 and 2.
+    #[test]
+    fn the_armed_boxes_pin_their_pixels_in_every_look() {
+        use reprisekit::interface::Interface;
+        reprisekit::pins::fonts();
+        let asked = |kind| match kind {
+            "wifi" => Asked::One(need::Secret::Psk),
+            "wireguard" => Asked::WireGuard(vec![wireguard::Field::Private]),
+            _ => {
+                let row = |key: &str, label: &str, value: &str, secret| vpn::Row {
+                    key: key.into(),
+                    label: label.into(),
+                    value: Zeroizing::new(value.into()),
+                    secret,
+                };
+                Asked::Vpn(vpn::Asked {
+                    rows: vec![
+                        row("user", "User name", "alice", false),
+                        row("password", "Password", "", true),
+                    ],
+                    ..Default::default()
+                })
+            }
+        };
+        let mut got = Vec::new();
+        for kind in ["wifi", "wireguard", "vpn"] {
+            for (look, i) in [
+                ("Classic", Interface::Classic),
+                ("Blue", Interface::Blue),
+                ("Glass", Interface::Glass),
+            ] {
+                for retyped in [false, true] {
+                    let mut ctx = ctx();
+                    ctx.theme = reprisekit::theme::Theme {
+                        access_keys: true,
+                        ..reprisekit::interfaces::theme_for(i)
+                    };
+                    ctx.text = reprisekit::text::TextRenderer::load(&ctx.theme.fonts).into();
+                    let mut app = NetAgent::default();
+                    seen(&mut app);
+                    get_asked(&mut app, 1, "Office", Instant::now(), asked(kind));
+                    app.sync_box(&mut ctx);
+                    if retyped {
+                        deliver(&mut app, &mut ctx, Event::Focus(true));
+                        typed(&mut app, &mut ctx, "x");
+                        arm_passed(&mut app, &mut ctx);
+                        typed(&mut app, &mut ctx, "y");
+                        enter(&mut app, &mut ctx);
+                    }
+                    let (_, b) = app.shown.as_mut().unwrap();
+                    b.set_caps_lock(retyped);
+                    let state = if retyped { "retyped" } else { "waiting" };
+                    for s in [1, 2] {
+                        let (w, h) = app.units.size(b.size());
+                        let mut c = Canvas::with_scale(w as u32, h as u32, s);
+                        let forms = ctx.forms();
+                        c.fill_rect(c.bounds(), forms.colors.button_face);
+                        let px = forms.fonts.size_px;
+                        form::draw(&mut c, &ctx.text, &forms.paint(), b.form(), true, px);
+                        got.push((
+                            format!("{kind} {state} {look} {s}"),
+                            reprisekit::pins::fnv(&c),
+                        ));
+                    }
+                }
+            }
+        }
+        let file = reprisekit::crate_dir!().join("tests/pins/armed.txt");
+        reprisekit::pins::check_file(&file, &got);
     }
 
     #[test]

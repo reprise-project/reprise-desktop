@@ -49,6 +49,15 @@ netagent-no-keyring = { $what ->
 }
 netagent-no-sim = This connection isn't tied to one SIM card, so its PIN can't be remembered.
 netagent-caps = Caps Lock is on.
+# Enter came after keys typed before the box was ready; $what as in netagent-remember, or
+# "passwords" in a VPN box asking several.
+netagent-retype = { $what ->
+    [key] Keys came too early, so the key was cleared.
+    [keys] Keys came too early, so the keys were cleared.
+    [pin] Keys came too early, so the PIN was cleared.
+    [passwords] Keys came too early, so the passwords were cleared.
+   *[password] Keys came too early, so the password was cleared.
+}
 netagent-psk-rule = A WPA key is 8 to 63 characters, or 64 hexadecimal digits.
 netagent-pin-rule = A PIN is 4 to 8 digits.
 netagent-connect = &Connect
