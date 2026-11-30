@@ -249,3 +249,36 @@ fn print_preview_draws_the_pages_print_sends() {
         "every page drawn alike and in the same place"
     );
 }
+
+#[test]
+fn a_document_prints_each_page_on_its_own_sheet_drawn_at_300_dpi_of_its_place() {
+    let s = a4(10 * MM);
+    assert_eq!(s.scaling, Scaling::Actual);
+    let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = asked.clone();
+    let draw: PageDrawer = Arc::new(move |i, size| {
+        seen.lock().unwrap().push((i, size));
+        (i != 1).then(|| Canvas::new(size.0, size.1))
+    });
+    let sizes = vec![(144.0, 72.0), (595.0, 842.0), (72.0, 72.0)];
+    let laid = Laid::new(Doc::Pages { sizes, draw }, s, "a.pdf");
+    assert_eq!(laid.pages(), 3);
+    let mut got = Vec::new();
+    LIVE.with(|l| l.set((0, 0)));
+    laid.render(Range::Pages(1, 3), |p| got.push(p));
+    assert_eq!(LIVE.with(Cell::get), (0, 1), "one raw page at most");
+    let asked = asked.lock().unwrap().clone();
+    assert_eq!(asked[0], (0, (600, 300)), "2 by 1 inches at 300 dpi");
+    assert_eq!(asked[1].0, 1);
+    assert!(
+        asked[1].1.1 <= 277 * 300 * 10 / 254 + 1,
+        "a full page fitted inside the margins"
+    );
+    let (w, h) = (got[1].image.width, got[1].image.height);
+    assert_eq!((w, h), (1, 1), "a page not drawn prints blank");
+    let [_, _, pw, ph] = got[0].at;
+    assert!(
+        (pw - 144.0).abs() < 0.5 && (ph - 72.0).abs() < 0.5,
+        "at its own size"
+    );
+}
