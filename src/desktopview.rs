@@ -441,4 +441,45 @@ impl State {
             .or_else(|| outputs.iter().find(shown))
             .cloned()
     }
+
+    /// Whether the desktop shows icons on an output, so a reader has a list to walk.
+    pub(crate) fn desktop_access_shown(&self) -> bool {
+        let shows = |v: &DesktopView| !v.entries.is_empty() && !v.cells.is_empty();
+        self.desktop.as_ref().is_some_and(shows) && self.first_output().is_some()
+    }
+
+    /// The desktop's icons as a reader hears them (`desktop::access`), while they show
+    /// ([`State::desktop_access_shown`]), placed at the usable area. A reader's Click on an icon
+    /// opens it ([`crate::access`]).
+    pub(crate) fn desktop_access(&self) -> Option<reprisekit::access::Tree> {
+        if !self.desktop_access_shown() {
+            return None;
+        }
+        let view = self.desktop.as_ref()?;
+        let area = self.desktop_area();
+        let mut tree = crate::access::root(reprisekit::access::accesskit::Role::Pane, "", area);
+        let icons: Vec<desktop::AccessIcon<desktop::IconId>> = (view.entries.iter())
+            .zip(&view.cells)
+            .map(|(e, c)| desktop::AccessIcon {
+                key: e.id(),
+                label: &e.label,
+                cell: Rect::new(c.x - area.x, c.y - area.y, c.width, c.height),
+            })
+            .collect();
+        let rename = view.rename.as_ref().map(|(i, edit)| (*i, edit));
+        let focus = desktop::access(
+            &mut tree,
+            reprisekit::access::ROOT,
+            Rect::new(0, 0, area.width, area.height),
+            &reprisekit::tr!("desk-icons"),
+            &icons,
+            &view.selection,
+            rename,
+            self.text.for_output(1),
+            self.config.theme.fonts.size_px,
+            self.desktop_grid(),
+        );
+        tree.set_focus(focus);
+        Some(tree)
+    }
 }

@@ -575,6 +575,8 @@ impl State {
             keyboard.set_focus(self, surface, SERIAL_COUNTER.next_serial());
         }
         self.follow_field_keyboard();
+        // Which tree has the focus follows the keyboard (`access::focus_of`).
+        crate::access::touch(self);
     }
 }
 

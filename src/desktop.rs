@@ -20,7 +20,7 @@ pub enum Target {
     Uri(String),
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Kind {
     #[default]
     File,
@@ -32,7 +32,7 @@ pub enum Kind {
     Place(Place),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Place {
     Documents,
     Computer,
@@ -237,7 +237,7 @@ impl DesktopEntry {
 
 /// Which icon a menu or drag is aimed at. A rescan reorders `entries`, so
 /// this is resolved to an index (`find`) only when the command runs.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum IconId {
     File(PathBuf),
     System(Kind),

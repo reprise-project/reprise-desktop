@@ -1,9 +1,12 @@
 //! The icon view: the desktop grid of 75 px cells (grown with the text size, [`Cell::grown`]),
 //! each an icon over a wrapped label, with selection, shortcut arrow, in-place rename box and
-//! arrow-key rules. Pure drawing and geometry; the host decides what the icons stand for.
+//! arrow-key rules, and the list a reader hears. Pure drawing and geometry; the host decides
+//! what the icons stand for.
 
 use std::ops::Range;
 
+use crate::access::accesskit::{Action, NodeId, Role};
+use crate::access::{self, Tree};
 use crate::icon;
 use crate::look::widgets::item;
 use crate::raster::{Canvas, Rect};
@@ -887,6 +890,57 @@ pub fn drag_image(
     }
     c.fade(1, 2);
     Some((c, (pointer.0 - r.x, pointer.1 - r.y)))
+}
+
+/// An icon as a reader hears it: `key` tells it apart across updates, `label` is what its
+/// `cell` shows.
+pub struct AccessIcon<'a, K> {
+    pub key: K,
+    pub label: &'a str,
+    pub cell: Rect,
+}
+
+/// The icon view's `access` part: a multi-select list named `name` over `area`, an option per
+/// icon named by its label and marked when `selection` holds it. An option offers Focus and
+/// Click, which the host carries out as a click and a double click, and ShowContextMenu. A rename
+/// in progress (`rename`, the icon's index and edit, laid out with `px` text in `cell`) is a
+/// text input under its option. Returns the node with the focus: the rename field, else the
+/// focused icon, else the list.
+#[allow(clippy::too_many_arguments)]
+pub fn access(
+    tree: &mut Tree,
+    parent: NodeId,
+    area: Rect,
+    name: &str,
+    icons: &[AccessIcon<impl std::hash::Hash>],
+    selection: &crate::selection::Selection,
+    rename: Option<(usize, &TextEdit)>,
+    text: &TextRenderer,
+    px: u32,
+    cell: Cell,
+) -> NodeId {
+    let mut n = access::titled(Role::ListBox, area, name);
+    n.set_multiselectable();
+    access::focusable(&mut n, true);
+    let list = tree.push(parent, "icons", n);
+    let (mut focus, mut field) = (list, None);
+    for (i, icon) in icons.iter().enumerate() {
+        let mut o = access::titled(Role::ListBoxOption, icon.cell, icon.label);
+        o.set_selected(selection.is(i));
+        o.add_action(Action::ShowContextMenu);
+        let id = tree.push(list, &icon.key, o);
+        if selection.focus == Some(i) {
+            focus = id;
+        }
+        if let Some((_, edit)) = rename.filter(|(k, _)| *k == i) {
+            let r = edit_layout_at(1, px, text, edit, cell).rect;
+            let r = Rect::new(icon.cell.x + r.x, icon.cell.y + r.y, r.width, r.height);
+            field = Some(crate::classic::widgets::access_edit(
+                edit, 0, false, r, true, text, px, tree, id, "rename",
+            ));
+        }
+    }
+    field.unwrap_or(focus)
 }
 
 #[cfg(test)]
@@ -2538,6 +2592,75 @@ mod tests {
         assert!(
             away.pixels == draw(&collapsed, Caret::Unfocused).pixels,
             "unfocused, it is hidden"
+        );
+    }
+
+    #[test]
+    fn access_lists_each_icon_with_its_selection_and_focus() {
+        use crate::access::ROOT;
+        let mut tree = Tree::new(access::node(Role::Pane, Rect::new(0, 0, 800, 600)));
+        let names = ["Recycle Bin", "diary", "todo"];
+        let icons: Vec<AccessIcon<&&str>> = (names.iter().enumerate())
+            .map(|(i, n)| AccessIcon {
+                key: n,
+                label: n,
+                cell: Rect::new(0, i as i32 * CELL, CELL, CELL),
+            })
+            .collect();
+        let selection = crate::selection::Selection {
+            set: [1, 2].into(),
+            focus: Some(2),
+            anchor: Some(1),
+        };
+        let t = text();
+        let cell = Cell::grown(TextUnits::default());
+        let area = Rect::new(0, 0, 800, 570);
+        let focus = access(
+            &mut tree, ROOT, area, "Desktop", &icons, &selection, None, &t, 11, cell,
+        );
+        let list = tree.find(Role::ListBox, "Desktop").expect("the list");
+        assert!(tree.get(list).is_some_and(|n| n.is_multiselectable()));
+        let options: Vec<_> = (tree.get(list).expect("list").children().iter())
+            .map(|&id| tree.get(id).expect("an option"))
+            .collect();
+        let read: Vec<_> = (options.iter())
+            .map(|n| (n.label().unwrap_or(""), n.is_selected()))
+            .collect();
+        assert_eq!(
+            read,
+            [
+                ("Recycle Bin", Some(false)),
+                ("diary", Some(true)),
+                ("todo", Some(true)),
+            ]
+        );
+        for n in &options {
+            for a in [Action::Focus, Action::Click, Action::ShowContextMenu] {
+                assert!(n.supports_action(a), "{:?} offers {a:?}", n.label());
+            }
+        }
+        assert_eq!(Some(focus), tree.find(Role::ListBoxOption, "todo"));
+
+        let mut tree = Tree::new(access::node(Role::Pane, Rect::new(0, 0, 800, 600)));
+        let edit = TextEdit::new("diary.txt", false);
+        let focus = access(
+            &mut tree,
+            ROOT,
+            area,
+            "Desktop",
+            &icons,
+            &selection,
+            Some((1, &edit)),
+            &t,
+            11,
+            cell,
+        );
+        let field = tree.get(focus).expect("the rename field");
+        assert_eq!(field.role(), Role::TextInput);
+        let b = field.bounds().expect("bounds");
+        assert!(
+            b.y0 >= f64::from(CELL + cell.label_top() - 1) && b.y1 <= f64::from(2 * CELL),
+            "the field lies in diary's cell under its icon: {b:?}"
         );
     }
 }

@@ -1,7 +1,7 @@
-//! Screen reader side of the compositor's own surfaces: one AccessKit adapter per taskbar, menu stack, switcher, dialog, launcher, clipboard history, emoji picker, calendar, displays panel, tray flyout, task preview panel, notification history, the balloons, the shortcut sheet, the colour picker's loupe, each framed window's caption, the lock screen and reprise-login's login screen, speaking AT-SPI on the session's accessibility bus (the greeter user's at the login screen).
+//! Screen reader side of the compositor's own surfaces: one AccessKit adapter per taskbar, menu stack, switcher, dialog, launcher, clipboard history, emoji picker, calendar, displays panel, tray flyout, task preview panel, notification history, the balloons, the shortcut sheet, the colour picker's loupe, the desktop's icons, each framed window's caption, the lock screen and reprise-login's login screen, speaking AT-SPI on the session's accessibility bus (the greeter user's at the login screen).
 //! `accesskit_unix` runs its D-Bus side on its own thread and calls the handlers (`reprisekit::access::Handler`) there; they post a `Msg` to a calloop channel, so the loop never waits on the bus. Trees are built on the loop, in an idle pass [`touch`] queues, only for adapters a reader holds.
 //! Bounds are layout coordinates: a tree's root carries its surface's place as a transform and its controls lay out surface-local. A tree claims the focus only while its surface has the keyboard (see [`focus_of`]). Under the desktop's lock only the lock screen and its power menu publish a tree; there and at the login screen no key is echoed ([`key_note`]).
-//! A reader's action on a node runs as the click a user would give it ([`click`], `reprisekit::access::gesture`) through the pointer's press and release paths, a client's flyout over the node closed first; focusing a taskbar item gives the bar the keyboard (`barkeys`), a switcher, overview or launcher row takes the selection, a dialog's button or a Start panel spot takes it unpressed; ScrollIntoView on a row out of view scrolls its list ([`reveal`]); any other action there scrolls it in, then acts on it.
+//! A reader's action on a node runs as the click a user would give it ([`click`], `reprisekit::access::gesture`) through the pointer's press and release paths, a client's flyout over the node closed first; focusing a taskbar item gives the bar the keyboard (`barkeys`), a switcher, overview or launcher row takes the selection, a dialog's button or a Start panel spot takes it unpressed, and a click on a desktop icon opens it as a double click would; ScrollIntoView on a row out of view scrolls its list ([`reveal`]); any other action there scrolls it in, then acts on it.
 //! The same idle pass moves the seat's keyboard for the menus, Glass Start menu, launcher and overview, reader or not: they take it from the window while open and give it back on close ([`move_keyboard`]).
 
 use reprisebus::a11y::{KeyEcho, KeyNote};
@@ -53,6 +53,8 @@ pub enum Surface {
     Region,
     /// The desktop widgets, while any stands.
     Widgets,
+    /// The desktop's icons (`State::desktop_access`).
+    Desktop,
     /// A framed window's caption: its buttons, window menu and tabs. It never claims the
     /// focus; the client's own tree has it.
     Frame(WindowId),
@@ -108,6 +110,8 @@ pub struct Access {
     /// it runs: `State::pointer_location` reads this instead of the
     /// pointer.
     pub click_at: Option<Point<f64, Logical>>,
+    #[cfg(test)]
+    syncs: usize,
 }
 
 impl Access {
@@ -204,6 +208,8 @@ pub struct Keyboard {
     pub client: bool,
     /// The login screen takes the keys no dialog or menu takes.
     pub greeter: bool,
+    /// No window or layer surface has the keyboard, so the desktop's icons take the keys.
+    pub desktop: bool,
 }
 
 impl Keyboard {
@@ -279,6 +285,8 @@ pub fn focus_of(k: &Keyboard) -> Option<Surface> {
         Some(Surface::Greeter)
     } else if k.calendar && !k.client {
         Some(Surface::Calendar)
+    } else if k.desktop {
+        Some(Surface::Desktop)
     } else {
         None
     }
@@ -300,6 +308,7 @@ fn keyboard(state: &State) -> Keyboard {
         dialog: state.active_dialog_id(),
         client: state.focused.is_some() || state.layers_shell.focused.is_some(),
         greeter: state.greeter.login.is_some(),
+        desktop: state.desktop.is_some() && state.desktop_has_keyboard(),
         ..Keyboard::default()
     };
     for p in Popup::open(state) {
@@ -313,6 +322,12 @@ fn keyboard(state: &State) -> Keyboard {
 /// (`magnifier`). Builds that one tree, reader or not.
 pub fn focus_rect(state: &State) -> Option<Rect> {
     let surface = focus_of(&keyboard(state))?;
+    // With no icon picked the desktop's focus is its list, the whole desktop: nothing to pan to.
+    let unpicked =
+        |v: &crate::desktopview::DesktopView| v.selection.focus.is_none() && v.rename.is_none();
+    if surface == Surface::Desktop && state.desktop.as_ref().is_some_and(unpicked) {
+        return None;
+    }
     let b = tree(state, surface)?.focus_bounds()?;
     let (x0, y0) = (b.x0.floor() as i32, b.y0.floor() as i32);
     Some(Rect::new(
@@ -386,6 +401,7 @@ fn surfaces(state: &State) -> Vec<Surface> {
         (state.panels.region.is_some(), Surface::Region),
         (true, Surface::Balloons),
         (state.widgets_shown(), Surface::Widgets),
+        (state.desktop_access_shown(), Surface::Desktop),
         (state.greeter.login.is_some(), Surface::Greeter),
     ];
     v.extend(open.into_iter().filter_map(|(on, x)| on.then_some(x)));
@@ -421,7 +437,8 @@ fn frame_tree(state: &State, w: WindowId) -> Option<Tree> {
     Some(t)
 }
 
-/// Republish after a frame changed size or place, while a reader holds any tree.
+/// Republish after a frame changed size or place, or the desktop's widgets or icons redrew, while
+/// a reader holds any tree.
 pub fn frame_changed(state: &mut State) {
     if state.access.slots.iter().any(|x| x.active) {
         touch(state);
@@ -452,6 +469,7 @@ fn tree(state: &State, surface: Surface) -> Option<Tree> {
         Surface::Region => crate::regionview::access(state),
         Surface::Balloons => Some(crate::notifyview::access(state)),
         Surface::Widgets => state.widgets_access(),
+        Surface::Desktop => state.desktop_access(),
         Surface::Frame(w) => frame_tree(state, w),
         Surface::Lock => crate::lockview::access(state),
         Surface::Greeter => crate::greeterview::access(state),
@@ -573,6 +591,10 @@ fn move_keyboard(state: &mut State, focus: Option<Surface>) {
 
 /// Match the adapters to the open surfaces, send each held tree what changed, then move the keyboard focus: away from the surface losing it before onto the one gaining it, so a reader hears them in order. The seat's keyboard moves around that ([`move_keyboard`]), so the window's adapter hears it lose and regain the focus around a popup.
 fn sync(state: &mut State) {
+    #[cfg(test)]
+    {
+        state.access.syncs += 1;
+    }
     let focus = focus_of(&keyboard(state));
     let popup = takes_keys(focus, crate::notifyview::reply_focused(state));
     if popup {
@@ -648,7 +670,8 @@ fn lands_on(state: &State, surface: Surface, hit: &Hit) -> bool {
         | (Surface::TaskPreview, Hit::TaskPreview { .. })
         | (Surface::Balloons, Hit::Notification)
         | (Surface::NotifyCenter, Hit::NotifyCenter)
-        | (Surface::Widgets, Hit::DeskWidget { .. }) => true,
+        | (Surface::Widgets, Hit::DeskWidget { .. })
+        | (Surface::Desktop, Hit::Desktop { .. }) => true,
         _ => false,
     }
 }
@@ -703,6 +726,9 @@ fn act(state: &mut State, surface: Surface, req: Request) {
         && *hit != reprisekit::taskbar::TaskbarHit::Nothing
     {
         state.focus_bar_item(*bar, *hit);
+        return;
+    }
+    if open_icon(state, req.act, &hit) {
         return;
     }
     if (req.act, &hit) == (Act::Focus, &Hit::NotifyCenter) {
@@ -769,10 +795,15 @@ fn uncover(state: &mut State, surface: Surface, act: Act, at: (f64, f64)) -> Opt
     Some(hit)
 }
 
-/// A reader's focus on a switcher, overview or launcher row, whose click switches or launches:
-/// the row takes the selection and nothing else happens. False for any other `hit`.
+/// A reader's focus on a switcher, overview or launcher row, whose click switches or launches, or
+/// on a desktop icon, whose click may open it: the row or icon takes the selection (the desktop
+/// the keyboard) and nothing else happens. False for any other `hit`.
 fn select(state: &mut State, hit: &Hit) -> bool {
     match *hit {
+        Hit::Desktop { index: Some(i) } => {
+            state.focus_desktop();
+            state.select_icon(Some(i));
+        }
         Hit::Switcher { cell: Some(i) } => state.switcher_select(i),
         Hit::Overview { cell: Some(i) } => state.overview_select(i),
         Hit::Launcher {
@@ -780,6 +811,17 @@ fn select(state: &mut State, hit: &Hit) -> bool {
         } => state.launcher_highlight(p),
         _ => return false,
     }
+    true
+}
+
+/// A reader's click on a desktop icon: it is selected and opens, as a double click would. False
+/// for any other `act` or `hit`.
+fn open_icon(state: &mut State, act: Act, hit: &Hit) -> bool {
+    let (Act::Click, &Hit::Desktop { index: Some(i) }) = (act, hit) else {
+        return false;
+    };
+    state.select_icon(Some(i));
+    state.open_icon(i);
     true
 }
 
@@ -934,6 +976,142 @@ fn key_note(state: &mut State, code: Keycode, k: &KeyPress, time: u32) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_trees_sync_when_the_last_window_closes_and_when_a_layer_takes_the_keys() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let desk = crate::harness::scratch().join("access-desktop-focus");
+        let _ = std::fs::remove_dir_all(&desk);
+        std::fs::create_dir_all(&desk).unwrap();
+        crate::desktopview::create(&mut h.state, desk, Default::default(), None);
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "one", 300, 200);
+        h.run_for(20);
+        let synced = h.state.access.syncs;
+        c.destroy(t);
+        h.roundtrip(&mut c);
+        h.run_for(20);
+        assert_eq!(focus_of(&keyboard(&h.state)), Some(Surface::Desktop));
+        assert!(
+            h.state.access.syncs > synced,
+            "the close moves the focus to the desktop"
+        );
+
+        let synced = h.state.access.syncs;
+        h.map_flyout(&mut c);
+        h.run_for(20);
+        assert!(
+            h.state.layers_shell.focused.is_some(),
+            "the layer has the keys"
+        );
+        assert_ne!(focus_of(&keyboard(&h.state)), Some(Surface::Desktop));
+        assert!(
+            h.state.access.syncs > synced,
+            "the layer takes the focus from the desktop"
+        );
+
+        h.state.access.queued = false;
+        h.state.enter_keyboard(None);
+        assert!(h.state.access.queued, "a keyboard move alone queues a sync");
+    }
+
+    #[test]
+    fn the_desktop_lists_its_icons_has_the_focus_without_a_window_and_a_click_opens_one() {
+        crate::spawn::record();
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let desk = crate::harness::scratch().join("access-desktop");
+        let _ = std::fs::remove_dir_all(&desk);
+        std::fs::create_dir_all(desk.join("Stuff")).unwrap();
+        std::fs::write(desk.join("diary.txt"), "").unwrap();
+        crate::desktopview::create(&mut h.state, desk, Default::default(), None);
+        h.state.rescan_desktop();
+        let at = |s: &State, name: &str| {
+            let v = s.desktop.as_ref().unwrap();
+            v.entries.iter().position(|e| e.name == name).unwrap()
+        };
+        let diary = at(&h.state, "diary.txt");
+        h.state.select_icon(Some(diary));
+
+        assert_eq!(focus_of(&keyboard(&h.state)), Some(Surface::Desktop));
+        let tree = tree(&h.state, Surface::Desktop).expect("the desktop's tree");
+        let list = tree.find(Role::ListBox, "Desktop").expect("the icon list");
+        let names: Vec<_> = (tree.get(list).unwrap().children().iter())
+            .map(|&id| tree.get(id).unwrap().label().unwrap_or("").to_string())
+            .collect();
+        let entries = &h.state.desktop.as_ref().unwrap().entries;
+        let labels: Vec<_> = entries.iter().map(|e| e.label.clone()).collect();
+        assert_eq!(names, labels, "an option per icon, by its label");
+        let focused = tree.get(tree.focus()).unwrap();
+        assert_eq!(focused.label(), Some(entries[diary].label.as_str()));
+        assert_eq!(focused.is_selected(), Some(true));
+        let cell = h.state.desktop.as_ref().unwrap().cells[diary];
+        let b = tree.focus_bounds().unwrap();
+        assert_eq!(
+            (b.x0, b.y0),
+            (f64::from(cell.x), f64::from(cell.y)),
+            "where it is drawn"
+        );
+        let root = tree
+            .get(reprisekit::access::ROOT)
+            .unwrap()
+            .bounds()
+            .unwrap();
+        assert!(
+            root.width() == 1024.0 && root.height() > 0.0,
+            "the usable area: {root:?}"
+        );
+
+        let mut c = h.connect();
+        h.map_toplevel(&mut c, "one", 300, 200);
+        assert_ne!(
+            focus_of(&keyboard(&h.state)),
+            Some(Surface::Desktop),
+            "a window has the keys"
+        );
+
+        let stuff = at(&h.state, "Stuff");
+        let hit = Hit::Desktop { index: Some(stuff) };
+        assert!(!open_icon(&mut h.state, Act::Focus, &hit));
+        assert!(open_icon(&mut h.state, Act::Click, &hit));
+        assert!(h.state.desktop.as_ref().unwrap().selection.is(stuff));
+        assert!(!crate::spawn::recorded().is_empty(), "the click opens it");
+    }
+
+    #[test]
+    fn a_readers_focus_on_an_icon_selects_it_and_opens_nothing_even_twice_or_with_single_click() {
+        for single in [false, true] {
+            crate::spawn::record();
+            let text = format!("[folders]\nsingle_click = {single}\n");
+            let config = crate::config::Config::parse(&text).unwrap();
+            let mut h = crate::harness::Harness::with_config(config);
+            h.output("TEST-1", 1024, 768);
+            let desk = crate::harness::scratch().join(format!("access-desktop-focus-{single}"));
+            let _ = std::fs::remove_dir_all(&desk);
+            std::fs::create_dir_all(desk.join("Stuff")).unwrap();
+            crate::desktopview::create(&mut h.state, desk, Default::default(), None);
+            h.state.rescan_desktop();
+            let mut c = h.connect();
+            h.map_toplevel(&mut c, "one", 300, 200);
+            let v = h.state.desktop.as_ref().unwrap();
+            let stuff = v.entries.iter().position(|e| e.name == "Stuff").unwrap();
+            for _ in 0..2 {
+                assert!(select(&mut h.state, &Hit::Desktop { index: Some(stuff) }));
+            }
+            h.run_for(20);
+            assert!(h.state.desktop.as_ref().unwrap().selection.is(stuff));
+            assert_eq!(
+                h.state.focused, None,
+                "single_click {single}: the desktop has the keys"
+            );
+            let spawned = crate::spawn::recorded();
+            assert!(
+                spawned.is_empty(),
+                "single_click {single}: nothing opens: {spawned:?}"
+            );
+        }
+    }
 
     #[test]
     fn a_readers_focus_on_a_switcher_or_overview_row_selects_it_and_switches_nothing() {
