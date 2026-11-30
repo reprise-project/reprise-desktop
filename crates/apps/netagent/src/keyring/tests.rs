@@ -896,3 +896,49 @@ fn an_owned_profiles_save_keeps_the_key_whatever_another_binding_holds() {
         only.attributes
     );
 }
+
+/// A PPPoE profile on `parent` for `service`, its password kept by the agent.
+fn pppoe(parent: &str, service: &str) -> Settings {
+    profile(vec![(
+        PPPOE,
+        vec![
+            ("parent", Value::Str(parent.into())),
+            ("service", Value::Str(service.into())),
+            ("username", Value::Str("ann".into())),
+            ("password", secret("pw")),
+            ("password-flags", Value::U32(AGENT_OWNED)),
+        ],
+    )])
+}
+
+#[test]
+fn a_pppoe_item_is_bound_to_its_interface_service_and_ppp_authentication() {
+    let bound = |s: &Settings| binding(s, false);
+    let home = bound(&pppoe("eth0", "isp"));
+    assert_eq!(home.len(), 1);
+    assert_eq!(home[0].0, "pppoe");
+    let mut retyped = pppoe("eth0", "isp");
+    let g = retyped.0.get_mut(PPPOE).unwrap();
+    g.insert("password".into(), secret("other"));
+    g.insert("password-flags".into(), Value::U32(NOT_SAVED));
+    assert_eq!(
+        bound(&retyped),
+        home,
+        "the password and its flags aren't bound"
+    );
+    assert_ne!(bound(&pppoe("eth1", "isp")), home, "another parent");
+    assert_ne!(bound(&pppoe("eth0", "evil")), home, "another service");
+    let mut named = pppoe("eth0", "isp");
+    named.0.insert(
+        "connection".into(),
+        Group::from([("interface-name".into(), Value::Str("eth1".into()))]),
+    );
+    assert_ne!(bound(&named), home, "another interface");
+    let mut pap = pppoe("eth0", "isp");
+    pap.0.insert(
+        "ppp".into(),
+        Group::from([("refuse-pap".into(), Value::U32(0))]),
+    );
+    assert_ne!(bound(&pap), home, "another PPP authentication choice");
+    assert!(binding(&pppoe("eth0", "isp"), true).is_empty());
+}
