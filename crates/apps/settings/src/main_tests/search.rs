@@ -64,6 +64,27 @@ fn escape_on_the_found_control_clears_the_query_and_keeps_the_sheet_open() {
 }
 
 #[test]
+fn enter_on_a_found_page_row_goes_into_the_page_and_presses_no_ok() {
+    let (mut a, mut ctx) = (app("search-enter-row"), test_ctx());
+    find(&mut a, &mut ctx, "sticky keys");
+    plain_key(&mut a, &ctx, keysym::DOWN);
+    assert_eq!(registry::open(&a.sheet), Page::TextKeys);
+    assert!(a.sheet.tabs.focused);
+    plain_key(&mut a, &ctx, keysym::RETURN);
+    assert!(a.display.pending.is_none(), "neither OK nor Cancel");
+    assert_eq!(registry::open(&a.sheet), Page::TextKeys);
+    assert_eq!(holders(&a), PAGE);
+
+    let (mut a, mut ctx) = (app("search-enter-side"), test_ctx());
+    find(&mut a, &mut ctx, "startup programs");
+    plain_key(&mut a, &ctx, keysym::DOWN);
+    assert_eq!(registry::open(&a.sheet), Page::Startup);
+    plain_key(&mut a, &ctx, keysym::RETURN);
+    assert!(a.display.pending.is_none());
+    assert_eq!(holders(&a), SIDE_LIST, "the page's first stop is its list");
+}
+
+#[test]
 fn enter_on_a_found_page_already_open_focuses_the_control_it_found() {
     let (mut a, mut ctx) = (app("search-enter-open"), test_ctx());
     a.open_page(Page::Keyboard, None);

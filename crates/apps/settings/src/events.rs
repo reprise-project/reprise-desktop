@@ -366,6 +366,17 @@ impl SettingsApp {
         let Some(key) = dialog_key(&k) else {
             return Reply::none();
         };
+        if key == form::Key::Enter && self.sheet.enter_goes_in() {
+            let r = if self.side_list().is_some() {
+                self.side_tab(false)
+            } else {
+                let ev = self.sheet.key(key, None);
+                self.sheet_took_keyboard();
+                self.sheet_event(ev)
+            };
+            self.search_opened();
+            return r;
+        }
         if ctrl_tab.is_some() {
             self.blur_side_lists();
             let ev = self.sheet.key(key, ctrl_tab);

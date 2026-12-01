@@ -1252,6 +1252,27 @@ mod tests {
         assert_eq!(shown(&mut s), None);
     }
 
+    /// Enter on a found page's row goes into the page and never presses OK.
+    #[test]
+    fn enter_on_a_found_page_goes_into_it() {
+        let mut s = row_sheet();
+        let alarms = s.sheet.tabs.labels[TAB_ALARMS].to_lowercase();
+        s.sheet.focus_search();
+        s.sheet.set_search(&alarms);
+        s.event(propsheet::Event::Search);
+        s.sheet.key(form::Key::Down, None);
+        assert_eq!(
+            (s.sheet.tabs.open, s.sheet.tabs.focused),
+            (TAB_ALARMS, true)
+        );
+        assert_ne!(s.sheet.key(form::Key::Enter, None), propsheet::Event::Ok);
+        assert!(!s.sheet.tabs.focused);
+        assert!(
+            s.sheet.open().focus().is_some(),
+            "the page holds the keyboard"
+        );
+    }
+
     /// The tray showing the window again empties the search and lists every page.
     #[test]
     fn a_window_shown_again_starts_with_no_search() {

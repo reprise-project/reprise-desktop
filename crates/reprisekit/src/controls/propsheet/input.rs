@@ -314,6 +314,12 @@ impl PropSheet {
                 EditKey::Home { select }
             });
         }
+        let key = match key {
+            form::Key::Enter if ctrl_tab.is_none() && self.enter_goes_in() => {
+                form::Key::Tab { back: false }
+            }
+            key => key,
+        };
         if key == form::Key::Enter
             && ctrl_tab.is_none()
             && self.tabs.focused
@@ -340,6 +346,20 @@ impl PropSheet {
                 ev
             }
         }
+    }
+
+    /// Whether Enter takes the keyboard from the page list into the open page, as Tab does: while
+    /// the list shows a search's results and rests on the open page's row. Elsewhere Enter on the
+    /// list is OK.
+    pub fn enter_goes_in(&self) -> bool {
+        let Nav::List(list) = &self.nav else {
+            return false;
+        };
+        self.tabs.focused
+            && list.cursor.is_none()
+            && !self.row.search.text().trim().is_empty()
+            && list.filter().is_some()
+            && list.shows(Pick::Page(self.tabs.open))
     }
 
     /// The list-mode keys that reach the search field (see the module doc); `None` passes the
