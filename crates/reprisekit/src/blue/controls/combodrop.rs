@@ -18,6 +18,9 @@ struct Cut {
     radius: f64,
     seam: i32,
     chevron: f64,
+    /// The face rows above and below the chevron a button grown with the text repeats, each
+    /// taking half the growth, so the chevron stays centred.
+    bands: (i32, i32),
 }
 
 const PLAIN: Cut = Cut {
@@ -28,6 +31,7 @@ const PLAIN: Cut = Cut {
     radius: 1.5,
     seam: 4,
     chevron: 6.0,
+    bands: (4, 13),
 };
 
 const FRAMED: Cut = Cut {
@@ -38,6 +42,7 @@ const FRAMED: Cut = Cut {
     radius: 2.0,
     seam: 14,
     chevron: 8.0,
+    bands: (7, 15),
 };
 
 const CHEVRON_HALF: f64 = 4.5;
@@ -55,13 +60,14 @@ fn cut(v: Tone) -> Cut {
 
 /// The button's four frames in `v`'s colours at `scale`, stacked one
 /// above the other. Sideways only the column just past the left rings
-/// stretches; up and down only the cut's seam row.
+/// stretches; up and down the cut's seam row, or its two bands when grown with the text.
 pub(super) fn parts(v: Tone, scale: i32) -> Vec<(Part, PartImage)> {
     let c = cut(v);
     let atlas = atlas(&v.scheme().combo_drop, c, scale);
     let o = c.out;
     let img = PartImage::new(atlas, &STATES, Layout::Vertical)
         .sizing(Insets::new(2 + o, c.seam, 12 + o, c.h - c.seam - 1))
+        .two_bands(c.bands.0, c.bands.1)
         .outset(Insets::new(o, o, o, o))
         .at_scale(scale);
     vec![(Part::ComboDrop, img)]
@@ -325,6 +331,42 @@ mod tests {
             );
             let held = at(State::Pressed, 7, 2).min(at(State::Pressed, 7, 1));
             assert!(held < at(State::Normal, 7, 2), "{v:?}: held top");
+        }
+    }
+
+    /// The rows above and below `v`'s chevron ink in a drop button `h` px tall at scale `d`, in
+    /// a combo grown for 150% text.
+    fn chevron_rows(v: Tone, h: i32, d: i32) -> (i32, i32) {
+        let theme = crate::interfaces::blue_theme_in(v.variant, v.dark);
+        let p = crate::look::Paint {
+            s: d,
+            text: crate::theme::TextUnits::new(3, 2),
+            ..theme.paint()
+        };
+        let mut c = Canvas::new((21 * d) as u32, ((h + 6) * d) as u32);
+        let r = Rect::new(3, 3, 15, h);
+        draw_combo_drop(&mut c, &p, r.scaled(d), true, Interaction::Idle, true);
+        let ink = ink(v, State::Normal);
+        let rows: Vec<i32> = (0..(h + 6) * d)
+            .filter(|&y| (0..21 * d).any(|x| c.get(x, y) == ink))
+            .collect();
+        (rows[0] - 3 * d, (3 + h) * d - 1 - rows[rows.len() - 1])
+    }
+
+    #[test]
+    fn a_taller_button_keeps_its_chevron_centred() {
+        for v in Tone::ALL {
+            for d in [1, 2] {
+                let (above, below) = chevron_rows(v, 17, d);
+                for h in [18, 21, 28, 34] {
+                    let (a, b) = chevron_rows(v, h, d);
+                    let off = (a - b) - (above - below);
+                    assert!(
+                        off.abs() <= d,
+                        "{v:?} d={d} h={h}: {a} above and {b} below, {above}/{below} at 17"
+                    );
+                }
+            }
         }
     }
 

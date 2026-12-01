@@ -394,13 +394,19 @@ impl PartImage {
     }
 
     pub(crate) fn blit(&self, c: &mut Canvas, frame: Rect, r: Rect, s: i32) {
+        self.blit_bands(c, frame, r, s, true);
+    }
+
+    /// [`PartImage::blit`]; with `bands` false a [`PartImage::two_bands`] part stretches its
+    /// [`PartImage::sizing`] band alone.
+    pub(crate) fn blit_bands(&self, c: &mut Canvas, frame: Rect, r: Rect, s: i32, bands: bool) {
         let k = c.scale();
         if self.scale > 1 && k > 1 {
-            return c.in_device_px(|c| self.blit(c, frame, r.scaled(k), s.max(1) * k));
+            return c.in_device_px(|c| self.blit_bands(c, frame, r.scaled(k), s.max(1) * k, bands));
         }
         let s = scale_for(c, s);
         let per = self.per_atlas(s);
-        for (from, to, m) in self.nines(frame, r, s).into_iter().flatten() {
+        for (from, to, m) in self.nines(frame, r, s, bands).into_iter().flatten() {
             c.blit_nine(&self.atlas, from, to, m, self.fill, self.border_only, per);
         }
     }
@@ -451,14 +457,20 @@ impl PartImage {
         )
     }
 
-    pub(super) fn nines(&self, from: Rect, r: Rect, s: i32) -> [Option<(Rect, Rect, Insets)>; 2] {
+    pub(super) fn nines(
+        &self,
+        from: Rect,
+        r: Rect,
+        s: i32,
+        bands: bool,
+    ) -> [Option<(Rect, Rect, Insets)>; 2] {
         let to = self.target_at(r, s);
         let m = match self.sizing_at_height {
             Some((h, m)) if to.height == h * s => m,
             _ => self.sizing,
         };
         let from = from.scaled(self.per_atlas(s));
-        match self.two_bands {
+        match self.two_bands.filter(|_| bands) {
             Some(bands) if to.height > from.height => {
                 Self::banded(from, to, m.scaled(s), bands, s).map(Some)
             }

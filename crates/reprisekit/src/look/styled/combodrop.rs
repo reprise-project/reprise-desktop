@@ -13,24 +13,24 @@
 //! hold the forwarder to the atlas, at scale 1 and 2.
 
 use crate::look::Paint;
-use crate::pointer::Interaction;
 use crate::raster::{Canvas, Rect};
-use crate::style::{DropShadow, Part, Style};
+use crate::style::{DropShadow, Part, State, Style};
 use crate::theme::Color;
 
 /// [`crate::look::widgets::draw_combo_drop`] through `st`, inside `r`;
 /// `false` when `st` has no combo drop part. The white well around the
 /// button is the combo frame's ([`super::field::draw_combo_frame`]). A
 /// drop-down list (`editable` false) whose style has a
-/// [`Part::ComboList`] draws nothing here: that part carries its chevron.
+/// [`Part::ComboList`] draws nothing here: that part carries its chevron. `grown`: the combo
+/// grew with the text ([`Style::draw_grown`]).
 pub fn draw_combo_drop(
     st: &Style,
     c: &mut Canvas,
     p: &Paint,
     r: Rect,
-    enabled: bool,
-    ptr: Interaction,
+    state: State,
     editable: bool,
+    grown: bool,
 ) -> bool {
     if !editable && st.part(Part::ComboList).is_some() {
         return true;
@@ -38,7 +38,7 @@ pub fn draw_combo_drop(
     if st.part(Part::ComboDrop).is_none() {
         return false;
     }
-    st.draw(c, r, Part::ComboDrop, super::state(enabled, ptr), p.s);
+    st.draw_grown(c, r, Part::ComboDrop, state, p.s, grown);
     true
 }
 
@@ -106,7 +106,7 @@ mod tests {
     use crate::interface::Interface;
     use crate::interfaces::theme_for;
     use crate::look::widgets::draw_combo_drop as look_draw_combo_drop;
-    use crate::style::State;
+    use crate::pointer::Interaction;
 
     #[test]
     fn a_classic_look_paints_the_classic_down_arrow_button() {
@@ -226,6 +226,28 @@ mod tests {
     const COLS_16: [i32; 16] = [0, 1, 2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
 
     const STATES: [State; 4] = [State::Normal, State::Hot, State::Pressed, State::Disabled];
+
+    #[test]
+    fn a_taller_drop_at_100_percent_text_pins() {
+        let mut got = Vec::new();
+        for (name, theme, h) in [
+            (
+                "Silver",
+                crate::interfaces::blue_theme(crate::blue::Variant::Silver),
+                18,
+            ),
+            ("Glass", theme_for(Interface::Glass), 22),
+        ] {
+            for s in [1, 2] {
+                let p = Paint { s, ..theme.paint() };
+                let mut c = Canvas::new((21 * s) as u32, ((h + 8) * s) as u32);
+                let r = Rect::new(3, 4, 15, h).scaled(s);
+                look_draw_combo_drop(&mut c, &p, r, true, Interaction::Idle, true);
+                got.push((format!("{name} {s}"), crate::pins::fnv(&c)));
+            }
+        }
+        crate::pins::check("combo/drop_taller_100", &got);
+    }
 
     #[test]
     fn a_15_by_17_button_draws_its_art_one_to_one() {

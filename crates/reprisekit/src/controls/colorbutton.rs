@@ -139,24 +139,27 @@ pub fn hit_popup(button: Rect, b: &ColorButton, x: i32, y: i32) -> Option<PopupH
     Some(PopupHit::Face)
 }
 
-/// Where a face's content sits, from the button's top-left: the colour box, the etched line's x and rows, the drop arrow.
+/// Where a face's content sits in a 75x21 button at 100% text: the colour box's left and top
+/// inset with the room right of it, the etched line's x from the right edge and its rows' inset
+/// at either end, the drop arrow's right edge from the button's. A grown button grows each by
+/// the text; the arrow keeps the small controls' size and sits centred down the button.
 struct Face {
-    swatch: (i32, i32, i32, i32),
-    line: (i32, i32, i32),
-    arrow: (i32, i32),
+    swatch: (i32, i32, i32),
+    line: (i32, i32),
+    arrow_right: i32,
 }
 
 const CLASSIC_FACE: Face = Face {
-    swatch: (5, 4, 55, 13),
-    line: (63, 4, 17),
-    arrow: (67, 9),
+    swatch: (5, 4, 15),
+    line: (12, 4),
+    arrow_right: 3,
 };
 
 /// A styled look's face, its push button over the whole button: the box and line sit a pixel further in and the box is 11 px tall.
 const PUSH_FACE: Face = Face {
-    swatch: (6, 5, 53, 11),
-    line: (62, 5, 16),
-    arrow: (65, 9),
+    swatch: (6, 5, 16),
+    line: (13, 5),
+    arrow_right: 5,
 };
 
 /// The colour in a black box, an etched line, the drop arrow: on a raised window edge in Classic, on the push button face in a styled look.
@@ -172,19 +175,35 @@ pub fn draw(c: &mut Canvas, p: &Paint, button: Rect, b: &ColorButton) {
         c.edge_t(r, EdgeStyle::WindowRaised, cs, s);
         &CLASSIC_FACE
     };
-    let (x, y, w, h) = face.swatch;
-    let swatch = Rect::new(r.x + x * s, r.y + y * s, w * s, h * s);
+    let u = p.text;
+    let (x, y, room) = face.swatch;
+    let (x, y) = (u.len(x), u.len(y));
+    let swatch = Rect::new(x, y, button.width - u.len(room) - x, button.height - 2 * y);
+    let swatch = Rect::new(
+        r.x + swatch.x * s,
+        r.y + swatch.y * s,
+        swatch.width * s,
+        swatch.height * s,
+    );
     c.ring_t(swatch, cs.button_text, cs.button_text, s);
     c.fill_rect(swatch.inset(s), color);
-    let (lx, y0, y1) = face.line;
-    c.etched_vline_t(r.x + lx * s, r.y + y0 * s, r.y + y1 * s, cs, s);
+    let (lx, ly) = (button.width - u.len(face.line.0), u.len(face.line.1));
+    c.etched_vline_t(
+        r.x + lx * s,
+        r.y + ly * s,
+        r.y + (button.height - ly) * s,
+        cs,
+        s,
+    );
     let ink = if enabled {
         cs.button_text
     } else {
         cs.button_shadow
     };
-    let (ax, ay) = face.arrow;
-    widgets::draw_small_arrow(c, r.x + ax * s, r.y + ay * s, s, ink);
+    let g = s * p.small_k();
+    let ax = r.right() - u.len(face.arrow_right) * s - 5 * g;
+    let ay = r.y + (r.height - 3 * g) / 2;
+    widgets::draw_small_arrow(c, ax, ay, g, ink);
 }
 
 /// The open popup. Under a look with its own popup menus ([`crate::style::MenuLook`]) it is framed and shadowed as a menu with flat swatches; otherwise a raised panel of sunken swatches.
@@ -311,6 +330,44 @@ mod tests {
         assert!(!b.pick(1), "the same colour again is no change");
         b.enabled = false;
         assert!(!b.toggle() && !b.open);
+    }
+
+    /// A button grown for 150% text in each interface at scale 1 and 2: the colour box fills it
+    /// with even margins above and below, and the arrow sits centred down it.
+    #[test]
+    fn a_grown_colour_button_centres_its_box_and_arrow() {
+        use crate::interface::Interface;
+        let fill = Color::rgb(0x12, 0x9E, 0x34);
+        let b = ColorButton::new(fill, vec![fill]);
+        let mut got = Vec::new();
+        for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            let theme = crate::interfaces::theme_for(look).with_text_size(150);
+            let button = theme.text.rect(Rect::new(0, 0, 75, 21));
+            for s in [1, 2] {
+                let p = Paint { s, ..theme.paint() };
+                let mut c = Canvas::new((button.width * s) as u32, (button.height * s) as u32);
+                draw(&mut c, &p, button, &b);
+                let h = button.height * s;
+                let rows_with = |x: i32, ink: Color| -> Vec<i32> {
+                    (0..h).filter(|&y| c.get(x, y) == ink.argb()).collect()
+                };
+                let filled = rows_with(button.width * s / 3, fill);
+                let (top, bottom) = (filled[0], h - 1 - filled[filled.len() - 1]);
+                assert_eq!(top, bottom, "{look:?} x{s}: the box's margins");
+                assert!(filled.len() as i32 > h / 3, "{look:?} x{s}: the box grows");
+                let ink = theme.colors.button_text;
+                let tip: Vec<i32> = ((button.width - 11) * s..(button.width - 2) * s)
+                    .flat_map(|x| rows_with(x, ink))
+                    .collect();
+                let (a, z) = (*tip.iter().min().unwrap(), *tip.iter().max().unwrap());
+                assert!(
+                    (a - (h - 1 - z)).abs() <= s,
+                    "{look:?} x{s}: arrow rows {a}..={z} of {h}"
+                );
+                got.push((format!("{look:?} {s}"), crate::pins::fnv(&c)));
+            }
+        }
+        crate::pins::check("colorbutton/grown", &got);
     }
 
     #[test]

@@ -79,6 +79,9 @@ pub const INDENT_STEP: i32 = 10;
 /// A shell row's icon sits this far inside the list's frame, past the
 /// 1 px frame line.
 const LIST_ICON_X: i32 = 3;
+/// A plain open list's text this far past its 1 px frame line, grown with the text so it starts
+/// under the closed field's.
+const LIST_TEXT_X: i32 = 2;
 
 /// The gap between a 16 px icon and the label after it, in the list and
 /// in the field alike.
@@ -984,7 +987,7 @@ pub fn index_at(
     first + crate::textedit::index_at(text, &edit.text[first..], x * s - tr.x, px)
 }
 
-/// The open list: the look's frame and shadow ([`crate::look::widgets::draw_drop_list`]), white rows from `top`, and `scrollbar` when given. A plain list highlights the whole row inside the frame, text 3 px in on a 13 px line; a shell list (any item with an icon) draws 16 px rows with the icon at its indent, the label 4 px after it, and the highlight behind the label only.
+/// The open list: the look's frame and shadow ([`crate::look::widgets::draw_drop_list`]), white rows from `top`, and `scrollbar` when given. A plain list highlights the whole row inside the frame, text 3 px in (grown with the text) on a 13 px line; a shell list (any item with an icon) draws 16 px rows with the icon at its indent, the label 4 px after it, and the highlight behind the label only.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_list(
     c: &mut Canvas,
@@ -1059,7 +1062,8 @@ pub fn draw_list_rows(
             // in the row: the whole of a 13 px row, a row down a 15 px one.
             let line = p.text.len(LINE_H) * s;
             let ty = r.y + (r.height - line) / 2;
-            let tr = Rect::new(r.x + 2 * s, ty, r.width - 2 * s, line);
+            let inset = p.text.len(LIST_TEXT_X) * s;
+            let tr = Rect::new(r.x + inset, ty, r.width - inset, line);
             let label = fitted(text, &items[i].text, items[i].keep, tr.width, px);
             let tr = text.ink_box(tr, &label, false, px, c.scale());
             text.draw(c, tr, &label, false, fg, Align::Left, px);

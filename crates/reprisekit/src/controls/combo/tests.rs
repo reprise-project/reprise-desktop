@@ -1211,3 +1211,62 @@ fn a_list_dropped_within_room_goes_under_its_field_else_over_it_else_where_more_
         "as many rows as it has"
     );
 }
+
+/// At 150% text an open plain list's text starts where the closed field's does, in each
+/// interface at scale 1 and 2.
+#[test]
+fn a_grown_open_lists_text_starts_under_the_fields() {
+    use crate::interface::Interface;
+    let mut got = Vec::new();
+    for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let theme = crate::interfaces::theme_for(look).with_text_size(150);
+        let text = TextRenderer::load(&theme.fonts);
+        let cm = theme.controls();
+        let mut combo = Combo::new(&["Blue", "Olive Green"], 0, 4);
+        let field = Rect::new(0, 0, 160, theme.text.len(COMBO_H));
+        let lay = layout(&combo, field, &cm);
+        for s in [1, 2] {
+            let p = Paint { s, ..theme.paint() };
+            let px = theme.fonts.size_px * s as u32;
+            let h = lay.list.bottom() + 2;
+            let mut c = Canvas::new((field.width * s) as u32, (h * s) as u32);
+            draw(
+                &mut c,
+                &text,
+                &p,
+                &combo,
+                &lay,
+                false,
+                false,
+                Caret::default(),
+                ComboLit::default(),
+                px,
+            );
+            combo.open = Some(0);
+            draw_list(
+                &mut c,
+                &text,
+                &p,
+                &combo.items,
+                None,
+                0,
+                2,
+                lay.list,
+                None,
+                None,
+                px,
+            );
+            combo.open = None;
+            let ink = theme.colors.button_text.argb();
+            let left = |r: Rect| {
+                let r = r.scaled(s);
+                (r.x..r.right()).find(|&x| (r.y..r.bottom()).any(|y| c.get(x, y) == ink))
+            };
+            let row = Rect::new(lay.list.x + 2, lay.list.y + 1, 60, lay.row_h);
+            let shown = Rect::new(field.x + 3, field.y + 3, 60, field.height - 6);
+            assert_eq!(left(row), left(shown), "{look:?} x{s}");
+            got.push((format!("{look:?} {s}"), crate::pins::fnv(&c)));
+        }
+    }
+    crate::pins::check("combo/grown_list_text", &got);
+}

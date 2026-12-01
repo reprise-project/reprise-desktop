@@ -865,6 +865,21 @@ impl Style {
         p.blit(c, p.frame_nth(state, n), r, s);
     }
 
+    /// [`Style::draw`] for a control that grew with the text (`grown`) or not: only a grown one
+    /// repeats a [`PartImage::two_bands`] part's two bands, else its one sizing band stretches.
+    pub fn draw_grown(
+        &self,
+        c: &mut Canvas,
+        r: Rect,
+        part: Part,
+        state: State,
+        s: i32,
+        grown: bool,
+    ) {
+        let Some(p) = self.part(part) else { return };
+        p.blit_bands(c, p.frame(state), r, s, grown);
+    }
+
     pub fn draw_mixed(
         &self,
         c: &mut Canvas,
@@ -922,7 +937,7 @@ impl Style {
         };
         let s = s.max(1);
         let k = p.per_atlas(s);
-        p.nines(p.frame(state), r, s)
+        p.nines(p.frame(state), r, s, true)
             .into_iter()
             .flatten()
             .find_map(|(from, to, m)| nine_source(from, to, m, p.fill, p.border_only, k, x, y))
