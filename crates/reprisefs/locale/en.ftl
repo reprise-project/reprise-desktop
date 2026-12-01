@@ -333,6 +333,8 @@ rate =
     }
 
 ## Other errors
+# Why an item could not go to the Recycle Bin, ending a sentence, when the session has none.
+no-trash = your Recycle Bin cannot be found
 exec-refused = Reprise cannot run '{ $name }' safely: { $why }
 # Why Reprise won't run a launcher, ending a sentence; $value is the path, program or terminal named.
 launch-refused-why =

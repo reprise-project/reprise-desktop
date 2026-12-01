@@ -2,6 +2,7 @@
 //! `.Trash-$uid` ([`Bins`]). Per-drive rules and caps are [`crate::bincap`]'s.
 
 use reprisebus::mutex::lock;
+use reprisekit::tr;
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Write};
 use std::os::unix::ffi::OsStrExt;
@@ -139,9 +140,28 @@ pub fn recyclable(path: &Path) -> bool {
 /// [`Bins::trash_measured`] into the session's trashes.
 pub fn trash(path: &Path, known: Option<bincap::Measured>) -> io::Result<(Trashed, Vec<PathBuf>)> {
     Bins::system()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no trash directory"))?
+        .ok_or_else(NoTrash::error)?
         .trash_measured(path, known)
 }
+
+/// Why nothing could go to the Recycle Bin: the session has none ([`Bins::system`] found no home
+/// trash). Its text ends a sentence.
+#[derive(Debug)]
+pub struct NoTrash;
+
+impl NoTrash {
+    pub fn error() -> io::Error {
+        io::Error::new(io::ErrorKind::NotFound, NoTrash)
+    }
+}
+
+impl std::fmt::Display for NoTrash {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&tr!("no-trash"))
+    }
+}
+
+impl std::error::Error for NoTrash {}
 
 /// Every trash a session uses: the home trash, and the one each other
 /// mounted drive keeps at its top. A path goes to the home trash when it
@@ -1204,6 +1224,14 @@ mod tests {
     use super::*;
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn no_recycle_bin_is_said_in_words_and_reads_as_not_found() {
+        let e = NoTrash::error();
+        assert_eq!(e.kind(), io::ErrorKind::NotFound);
+        assert_eq!(e.to_string(), "your Recycle Bin cannot be found");
+        assert!(e.get_ref().is_some_and(|i| i.is::<NoTrash>()));
+    }
 
     #[test]
     fn move_to_free_refuses_a_dangling_symlink_in_the_way() {

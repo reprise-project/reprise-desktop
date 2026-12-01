@@ -24,6 +24,11 @@ pub fn write(
         .mode(0o700)
         .create(dir)?;
     let path = dir.join(format!("{PREFIX}{pid}-{stem}.{ext}"));
+    // A name left beside a Recycle Bin copy shares its inode, which a write in place would change.
+    if std::fs::symlink_metadata(&path).is_ok_and(|m| std::os::unix::fs::MetadataExt::nlink(&m) > 1)
+    {
+        std::fs::remove_file(&path)?;
+    }
     crate::ops::write_document(&path, bytes)?;
     Ok(path)
 }
@@ -79,10 +84,11 @@ pub fn binned_name(file: &Path, untitled: &str) -> String {
 
 /// Sends a declined recovery file to the Recycle Bin as `name` with its extension, or deletes it
 /// on a drive set to remove files immediately. One that can go neither way stays under its
-/// recovery name, for the next start to offer again, and the error says why.
+/// recovery name, for the next start to offer again, and the error says why. One the bin took
+/// but whose recovery name could not be removed stays too, sharing the binned file's inode, and
+/// counts as recycled.
 pub fn recycle(file: &Path, name: &str) -> std::io::Result<()> {
-    let bins = crate::trash::Bins::system()
-        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "no trash directory"))?;
+    let bins = crate::trash::Bins::system().ok_or_else(crate::trash::NoTrash::error)?;
     match bins.fate(file) {
         crate::bincap::Fate::RemoveImmediately => std::fs::remove_file(file),
         _ => trash_named(&bins, file, name),
@@ -92,21 +98,40 @@ pub fn recycle(file: &Path, name: &str) -> std::io::Result<()> {
 
 /// Trashed through a hard link named `name` beside it, so the Recycle Bin shows that name; the
 /// recovery name goes only once the bin holds the file, so a refused trash or a crash between
-/// the two leaves it to be offered again.
+/// the two leaves it to be offered again. A link a crash left from an earlier try is replaced.
 fn trash_named(bins: &crate::trash::Bins, file: &Path, name: &str) -> std::io::Result<()> {
     let named = match file.extension() {
         Some(ext) => file.with_file_name(format!("{name}.{}", ext.to_string_lossy())),
         None => file.with_file_name(name),
     };
+    if named != file && same_file(file, &named) {
+        std::fs::remove_file(&named)?;
+    }
     if std::fs::hard_link(file, &named).is_err() {
         return bins.trash(file).map(drop);
     }
     match bins.trash(&named) {
-        Ok(_) => std::fs::remove_file(file),
+        Ok(_) => {
+            if let Err(e) = std::fs::remove_file(file) {
+                log::warn!(
+                    "{} is in the Recycle Bin but stays here: {e}",
+                    file.display()
+                );
+            }
+            Ok(())
+        }
         Err(e) => {
             let _ = std::fs::remove_file(&named);
             Err(e)
         }
+    }
+}
+
+fn same_file(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (a.symlink_metadata(), b.symlink_metadata()) {
+        (Ok(a), Ok(b)) => (a.dev(), a.ino()) == (b.dev(), b.ino()),
+        _ => false,
     }
 }
 
@@ -126,6 +151,43 @@ mod tests {
         assert_eq!(found(&dir, "png"), [kept]);
         let mode = std::fs::metadata(&dir).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o700);
+    }
+
+    #[test]
+    fn a_link_left_by_a_crash_mid_decline_is_replaced_and_the_file_binned_under_its_name() {
+        let tmp = tempfile::tempdir().unwrap();
+        let _bin = crate::trash::TempBin::at(tmp.path());
+        let file = write(&tmp.path().join("paint"), 42, "cat", "png", b"picture").unwrap();
+        let stray = file.with_file_name("cat (recovered).png");
+        std::fs::hard_link(&file, &stray).unwrap();
+        recycle(&file, "cat (recovered)").unwrap();
+        assert!(!file.exists());
+        assert!(!stray.exists(), "the stray link went to the bin");
+        let binned = tmp.path().join("Trash/files/cat (recovered).png");
+        assert_eq!(std::fs::read(binned).unwrap(), b"picture");
+    }
+
+    #[test]
+    fn a_rewrite_of_a_name_left_beside_a_binned_copy_leaves_the_copy_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("paint");
+        let file = write(&dir, 42, "cat", "png", b"picture").unwrap();
+        let binned = tmp.path().join("binned.png");
+        std::fs::hard_link(&file, &binned).unwrap();
+        write(&dir, 42, "cat", "png", b"newer").unwrap();
+        assert_eq!(std::fs::read(&binned).unwrap(), b"picture");
+        assert_eq!(std::fs::read(&file).unwrap(), b"newer");
+    }
+
+    #[test]
+    fn a_file_of_the_same_name_beside_it_is_not_taken_for_a_stray_link() {
+        let tmp = tempfile::tempdir().unwrap();
+        let _bin = crate::trash::TempBin::at(tmp.path());
+        let file = write(&tmp.path().join("paint"), 42, "cat", "png", b"picture").unwrap();
+        let other = file.with_file_name("cat (recovered).png");
+        std::fs::write(&other, b"other").unwrap();
+        recycle(&file, "cat (recovered)").unwrap();
+        assert_eq!(std::fs::read(&other).unwrap(), b"other");
     }
 
     #[test]

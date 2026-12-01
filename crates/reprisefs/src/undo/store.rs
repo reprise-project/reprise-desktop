@@ -19,10 +19,11 @@
 //! - a push, `forget_gone` or `retain_non_trash` is dropped: every step checks its item before it
 //!   acts, so Undo reaching past a lost entry still never reverses the wrong item. A Delete's
 //!   push, which owns its copy, is first retried for up to [`RETRY_FOR`] on its job's thread;
-//! - a put-back or a clear is retried on a thread of its own for up to [`RETRY_FOR`], holding
-//!   `.run` so that no Undo reaches past it meanwhile: a put-back keeps its undo's hold, a clear
-//!   shares `.clearing` at once ([`Hold::Clear`]), which turns every take away while any clear
-//!   waits, and takes `.run` once a running undo or an earlier clear ends, however long it runs.
+//! - a put-back, a clear or a `forget_erased` is retried on a thread of its own for up to
+//!   [`RETRY_FOR`], holding `.run` so that no Undo reaches past it meanwhile: a put-back keeps its
+//!   undo's hold, a clear or `forget_erased` shares `.clearing` at once ([`Hold::Clear`]), which
+//!   turns every take away while any clear waits, and takes `.run` once a running undo or an
+//!   earlier clear ends, however long it runs.
 //!   A process about to quit waits for it ([`SharedUndo::settle`]).
 //!
 //! The copies Deletes in zips keep for Undo live in the history's own folder
@@ -359,12 +360,18 @@ impl SharedUndo {
         self.edit_or_drop("kept trash entries", UndoStack::retain_non_trash)
     }
 
-    /// [`UndoStack::forget_erased`].
+    /// [`UndoStack::forget_erased`], retried as a clear is.
     pub fn forget_erased(&self, erased: &[PathBuf]) {
-        if !erased.is_empty() {
-            self.edit_or_drop("dropped entries an erase reached", |s| {
-                s.forget_erased(erased)
-            })
+        if erased.is_empty() {
+            return;
+        }
+        let erased = erased.to_vec();
+        let forget = move |store: &SharedUndo| store.edit(|s| s.forget_erased(&erased));
+        if let Err(e) = forget(self) {
+            self.warn("retrying dropping entries an erase reached", &e);
+            if let Some(file) = &self.file {
+                self.retry((forget, || {}), hold_for_clear(file));
+            }
         }
     }
 
@@ -531,8 +538,8 @@ impl SharedUndo {
         }
     }
 
-    /// Whether a put-back or a clear the lock kept out is still being retried: a process quitting
-    /// meanwhile loses it.
+    /// Whether a put-back, a clear or a `forget_erased` the lock kept out is still being retried:
+    /// a process quitting meanwhile loses it.
     pub fn retrying(&self) -> bool {
         (self
             .retries
@@ -542,7 +549,7 @@ impl SharedUndo {
         .any(|h| !h.is_finished())
     }
 
-    /// Waits for every retried put-back and clear to land or give up.
+    /// Waits for every retried put-back, clear and `forget_erased` to land or give up.
     pub fn settle(&self) {
         let retries =
             std::mem::take(&mut *self.retries.lock().unwrap_or_else(PoisonError::into_inner));
@@ -1644,6 +1651,17 @@ mod tests {
     }
 
     #[test]
+    fn an_erase_the_lock_keeps_out_drops_its_entries_once_it_is_free() {
+        let (t, a, b) = two_windows();
+        a.push(Undoable::Copied("/x".into(), None));
+        let lock = locked(&t);
+        b.forget_erased(&["/x".into()]);
+        drop(lock);
+        assert!(a.take().is_none(), "the retry holds every Undo off");
+        until("the forget lands", || a.label().is_none());
+    }
+
+    #[test]
     fn a_put_back_the_lock_keeps_out_lands_before_the_next_undo_starts() {
         let (t, a, b) = two_windows();
         a.push(Undoable::Copied("/x".into(), None));
@@ -1954,6 +1972,27 @@ mod tests {
         let named = b.read(|s| s.entries.len());
         assert_eq!(named, 1);
         assert!(copy.exists());
+    }
+
+    #[test]
+    fn an_erase_keeps_a_delete_and_its_copy_until_it_reaches_the_entry() {
+        let (t, a, b) = two_windows();
+        let (u, copy) = deleted_in(&a, &t.path().join("Proj/docs.zip"), 1);
+        a.push(u);
+        a.push(Undoable::Rename {
+            from: t.path().join("Proj"),
+            to: t.path().join("Proj2"),
+            id: None,
+        });
+        b.forget_erased(&[t.path().join("Proj2/build.log")]);
+        assert_eq!(a.label(), Some("Undo Rename"));
+        assert!(
+            copy.exists(),
+            "an erase that reaches no entry keeps the copy"
+        );
+        b.forget_erased(&[t.path().join("Proj2/docs.zip")]);
+        assert!(!copy.exists(), "the dropped Delete's copy goes with it");
+        assert_eq!(a.label(), Some("Undo Rename"), "the newer rename stays");
     }
 
     #[test]
