@@ -755,11 +755,35 @@ fn a_narrowing_that_matches_nothing_says_so() {
     assert!(ex.items.is_empty());
     assert_eq!(
         ex.sv.note.as_ref().map(|n| n.text.as_str()),
-        Some("No items match your search.")
+        Some("Nothing in this folder matches; press Enter to search its subfolders too.")
     );
 
     narrow_to(&mut ex, "", &mut ctx);
     assert_eq!(shown(&ex), ["report.txt"]);
+    assert_eq!(ex.sv.note, None);
+}
+
+/// Typing that leaves none of the folder's items reads nothing below it; Enter then finds the
+/// file in a subfolder.
+#[test]
+fn enter_after_a_narrowing_miss_finds_the_file_in_a_subfolder() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::create_dir(dir.path().join("sub")).expect("mkdir");
+    std::fs::write(dir.path().join("report.txt"), "x").expect("write");
+    std::fs::write(dir.path().join("sub/inner.txt"), "x").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.search_run = |q, cancel| {
+        let mut find = std::process::Command::new("find");
+        find.arg(&q.root);
+        Some(reprisefs::search::collect(find, q, cancel))
+    };
+    narrow_to(&mut ex, "inner", &mut ctx);
+    assert!(ex.items.is_empty() && ex.search.asked().is_none());
+
+    press(&mut ex, keysym::RETURN, &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.search.shown().is_some());
+    assert_eq!(shown(&ex), ["inner.txt"]);
     assert_eq!(ex.sv.note, None);
 }
 

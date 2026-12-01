@@ -1,12 +1,13 @@
 //! The toolbar's Search field. As it is typed in, the folder shown narrows to the names holding
 //! its text once the text has held still [`NARROW_AFTER`]; an emptied field shows the whole
 //! folder at once. The narrowing filters the folder's last listing in memory, so typing reads
-//! nothing; an item New makes stays shown until its name's edit ends. Enter runs [`reprisefs::search`] rooted at the folder shown on a listing
-//! thread, and its results take the folder's place in the view until the field is emptied,
-//! Escape, Back or a navigation, each of which empties the field. A refresh searches again for the
-//! same text. New over results ends the search: the item is made in the folder's listing, where
-//! its rename field opens, as the results would neither name it past the folder's names nor list
-//! it.
+//! nothing; an item New makes stays shown until its name's edit ends. A narrowing that leaves
+//! nothing says so and points at Enter. Enter runs [`reprisefs::search`] rooted at the folder
+//! shown, subfolders included, on a listing thread, and its results take the folder's place in
+//! the view until the field is emptied, Escape, Back or a navigation, each of which empties the
+//! field. A refresh searches again for the same text. New over results ends the search: the item
+//! is made in the folder's listing, where its rename field opens, as the results would neither
+//! name it past the folder's names nor list it.
 
 use crate::commands::Command;
 use crate::place::{Listed, Place};
@@ -115,11 +116,21 @@ pub(crate) enum Stale {
 }
 
 impl Search {
+    /// Whether Enter searches `place`'s folder and its subfolders: not in Computer, the Recycle
+    /// Bin or a compressed folder.
+    pub fn searches(place: &Place) -> bool {
+        Self::root(place).is_some()
+    }
+
+    fn root(place: &Place) -> Option<PathBuf> {
+        place.path().filter(|_| *place != Place::RecycleBin)
+    }
+
     /// Starts a search for `text` under `place`'s folder, stopping one under way. `None` for blank
     /// text or a place with no folder (Computer, the Recycle Bin).
     pub fn start(&mut self, place: &Place, text: &str, hidden: bool) -> Option<Started> {
         let text = text.trim();
-        let root = place.path().filter(|_| *place != Place::RecycleBin)?;
+        let root = Self::root(place)?;
         if text.is_empty() {
             return None;
         }
