@@ -88,7 +88,7 @@ pub struct Modes {
     pub launcher_open: bool,
     /// The window overview is open, and whether it is snap assist, which
     /// lets the snap binds and every Super bind through (`keyboard` closes
-    /// it ahead of any but a snap).
+    /// it ahead of any but a snap or switcher bind).
     pub overview_open: bool,
     pub snap_assist_open: bool,
     /// The snap layout picker is open, and whether the bind opened it,

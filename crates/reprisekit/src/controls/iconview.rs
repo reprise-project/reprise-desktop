@@ -204,9 +204,10 @@ pub fn convert_saved(
 
 /// Save in `positions` the cell each of `names` without one took in `cells` (laid out by
 /// [`layout_free`]), so icons already shown stay put when another arrives. An icon flowed past
-/// the grid's end keeps flowing. While an icon saved past the grid's end flows (the grid shrank
-/// with the scale or text size), none is saved: a cell taken then would strand the icon once the
-/// others go back to theirs. True when any was saved.
+/// the grid's end keeps flowing. While an icon saved in a cell the 100% grid has but this one
+/// lacks flows (the text size grew the cells), none is saved: a cell taken then would strand the
+/// icon once the others go back to theirs. One saved past even the 100% grid (a smaller screen,
+/// the taskbar on a side) holds nothing back. True when any was saved.
 pub fn pin_flowed(
     cell: Cell,
     area: Rect,
@@ -214,13 +215,13 @@ pub fn pin_flowed(
     cells: &[Rect],
     positions: &mut std::collections::BTreeMap<String, (i32, i32)>,
 ) -> bool {
-    let (cols, rows) = (
-        columns(cell, area) as i32,
-        rows_per_column(cell, area) as i32,
-    );
+    let has = |g: Cell, (c, r): (i32, i32)| {
+        (0..columns(g, area) as i32).contains(&c)
+            && (0..rows_per_column(g, area) as i32).contains(&r)
+    };
     let flowing = (names.iter())
         .filter_map(|n| positions.get(*n))
-        .any(|&(c, r)| c >= cols || r >= rows);
+        .any(|&at| has(Cell::square(CELL), at) && !has(cell, at));
     if flowing {
         return false;
     }
@@ -1187,6 +1188,21 @@ mod tests {
         let back = layout_free(small, area, &names, &pos, &none);
         assert!(pin_flowed(small, area, &names, &back, &mut pos));
         assert_eq!(pos.get("new"), Some(&(1, 3)), "next to the others at 100%");
+    }
+
+    #[test]
+    fn an_icon_saved_past_a_smaller_screen_still_lets_a_new_file_keep_its_cell() {
+        use std::collections::BTreeMap;
+        let grid = Cell::square(CELL);
+        let area = Rect::new(0, 0, 4 * CELL, 3 * CELL);
+        let none = HashSet::new();
+        let mut pos =
+            BTreeMap::from([("far".to_string(), (13, 0)), ("below".to_string(), (0, -1))]);
+        let names = ["below", "far", "new.pdf"];
+        let cells = layout_free(grid, area, &names, &pos, &none);
+        assert!(pin_flowed(grid, area, &names, &cells, &mut pos));
+        assert!(pos.contains_key("new.pdf"));
+        assert_eq!(pos.get("far"), Some(&(13, 0)), "kept for the bigger screen");
     }
 
     #[test]
