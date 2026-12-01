@@ -191,15 +191,17 @@ pub fn draw_controls(theme: &Theme, l: &Layout) -> Canvas {
     c
 }
 
-/// Its screen reader nodes under `parent`: a window named "Mini View" and its window's `title`,
-/// with its close button while it shows.
-pub fn access(l: &Layout, title: &str, hot: bool, tree: &mut Tree, parent: NodeId) {
-    let all = Rect::new(0, 0, l.size.0, l.size.1);
-    let name = format!("Mini View: {title}");
-    let id = tree.push(parent, "mini", access::named(Role::Window, all, &name));
+/// What a reader calls the mini view of the window titled `title`.
+pub fn title(title: &str) -> String {
+    tr!("miniview-title", title = title)
+}
+
+/// Its screen reader nodes under `parent`, a window named by [`title`]: its close button while it
+/// shows.
+pub fn access(l: &Layout, hot: bool, tree: &mut Tree, parent: NodeId) {
     if hot {
         tree.push(
-            id,
+            parent,
             "close",
             access::named(Role::Button, l.close, &tr!("close")),
         );
@@ -335,12 +337,13 @@ mod tests {
     #[test]
     fn access_names_the_window_and_its_close_button_while_it_shows() {
         let l = layout(classic(), (320, 242));
-        let mut tree = Tree::window("Mini views", (320, 242));
-        access(&l, "top", true, &mut tree, crate::access::ROOT);
-        assert!(tree.find(Role::Window, "Mini View: top").is_some());
+        assert_eq!(title("top"), "Mini View: top");
+        let mut tree = Tree::window(&title("top"), (320, 242));
+        access(&l, true, &mut tree, crate::access::ROOT);
         assert!(tree.find(Role::Button, "Close").is_some());
-        let mut tree = Tree::window("Mini views", (320, 242));
-        access(&l, "top", false, &mut tree, crate::access::ROOT);
+        assert_eq!(tree.unnamed(), Vec::<String>::new());
+        let mut tree = Tree::window(&title("top"), (320, 242));
+        access(&l, false, &mut tree, crate::access::ROOT);
         assert!(tree.find(Role::Button, "Close").is_none());
     }
 

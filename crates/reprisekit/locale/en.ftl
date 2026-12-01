@@ -353,6 +353,10 @@ keysheet-title = Keyboard Shortcuts
 ## A shortcut box holding no chord
 hotkey-none = None
 
+## A mini view: a small live picture of a window, kept above the others
+# title is the window's title.
+miniview-title = Mini View: { $title }
+
 ## The Welcome wizard
 welcome-interface-classic = Reprise &Classic
 welcome-interface-blue = Reprise Bl&ue
