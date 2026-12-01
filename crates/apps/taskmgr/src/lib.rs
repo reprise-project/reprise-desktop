@@ -11,6 +11,7 @@ mod apptree;
 mod columns;
 mod devices;
 mod pages;
+mod percents;
 mod perf;
 mod procfs;
 mod sample;
@@ -58,6 +59,7 @@ use reprisekit::tr;
 
 use apptree::{Col as TreeCol, NodeKey, Program};
 use columns::Column as ProcColumn;
+use percents::Percents;
 use sample::{ProcRow, Snapshot};
 use scopes::Scope;
 use state::State;
@@ -305,7 +307,7 @@ pub struct TaskMgr {
     tabs: TabStrip,
     /// The stop the keyboard rests on ([`focus`]).
     keys: focus::Stop,
-    apps: List<TreeRows>,
+    apps: List<Percents<TreeRows>>,
     forest: apptree::Forest,
     /// The Applications rows as shown.
     lines: Vec<apptree::Line>,
@@ -315,7 +317,7 @@ pub struct TaskMgr {
     /// The windows not answering pings, as the compositor reports them.
     hung: Vec<Hung>,
     hung_rx: Option<Receiver<Vec<Hung>>>,
-    procs: List,
+    procs: List<Percents<Vec<listview::Row>>>,
     proc_rows: Vec<ProcRow>,
     /// Process start times by pid, from the last snapshot.
     starts: HashMap<i32, u64>,
@@ -397,14 +399,21 @@ impl TaskMgr {
                 0,
             ),
             keys: focus::Stop::List,
-            apps: List::new(
-                (TreeCol::ALL.iter())
-                    .map(|&c| Column {
-                        right: c != TreeCol::Name,
-                        ..Column::new(&tree_title(c), tree_width(c))
-                    })
-                    .collect(),
-            ),
+            apps: {
+                let mut l: List<Percents<TreeRows>> = List::new(
+                    (TreeCol::ALL.iter())
+                        .map(|&c| Column {
+                            right: c != TreeCol::Name,
+                            ..Column::new(&tree_title(c), tree_width(c))
+                        })
+                        .collect(),
+                );
+                l.view.rows.cols = (TreeCol::ALL.iter().enumerate())
+                    .filter(|&(_, &c)| matches!(c, TreeCol::Cpu | TreeCol::Gpu))
+                    .map(|(i, _)| i)
+                    .collect();
+                l
+            },
             forest: apptree::Forest::default(),
             lines: Vec::new(),
             open: Default::default(),
@@ -792,6 +801,10 @@ impl TaskMgr {
                 }
             })
             .collect();
+        self.procs.view.rows.cols = (self.columns.iter().enumerate())
+            .filter(|&(_, &c)| matches!(c, ProcColumn::Cpu | ProcColumn::Gpu))
+            .map(|(i, _)| i)
+            .collect();
         let at = self.columns.iter().position(|&c| c == self.sort.0);
         self.procs.view.sort = at.map(|i| (i, self.sort.1));
         self.fitted.clear();
@@ -1057,7 +1070,7 @@ impl TaskMgr {
             })
             .collect();
         let v = &mut self.apps.view;
-        v.rows = TreeRows(rows);
+        v.rows.rows = TreeRows(rows);
         v.groups = [
             (others > 0).then(|| Group {
                 title: tr!("section-applications"),
@@ -1188,7 +1201,7 @@ impl TaskMgr {
             .cloned()
             .collect();
         columns::sort(&mut rows, self.sort.0, self.sort.1);
-        self.procs.view.rows = (rows.iter())
+        self.procs.view.rows.rows = (rows.iter())
             .map(|p| listview::Row {
                 icon: None,
                 cells: self.columns.iter().map(|&c| columns::text(c, p)).collect(),
@@ -1959,8 +1972,11 @@ impl TaskMgr {
             Event::Pointer(PointerInput::Motion { x, y }) => self.motion(x, y, ctx),
             Event::Pointer(PointerInput::Release { .. }) => {
                 let apps = self.apps.release(ctx);
-                let held = [&mut self.procs, &mut self.perf.sensors, &mut self.svc.list]
-                    .map(|l| l.release(ctx));
+                let held = [
+                    self.procs.release(ctx),
+                    self.perf.sensors.release(ctx),
+                    self.svc.list.release(ctx),
+                ];
                 if let Some(c) = apps.column {
                     self.sort_apps(c, ctx);
                 }
