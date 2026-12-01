@@ -4,7 +4,7 @@
 use reprisekit::controls::shellview::{self, Field};
 use reprisekit::controls::{explorerbar, listview};
 use reprisekit::theme::TextUnits;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::BTreeMap;
 
 /// The width Glass's navigation pane opens at, its divider left out.
@@ -50,8 +50,9 @@ pub struct Settings {
     /// order.
     #[serde(deserialize_with = "keys_or_none")]
     pub order: Vec<String>,
-    /// The folder Details columns hidden, by [`Field::key`]; Name never hides.
-    #[serde(deserialize_with = "keys_or_none")]
+    /// The folder Details columns hidden, by [`Field::key`], sorted; Name never hides. Saved as
+    /// a table of keys, so two windows that hide different columns merge.
+    #[serde(serialize_with = "keys_as_table", deserialize_with = "hidden_keys")]
     pub hidden: Vec<String>,
     /// Which task pane sections the user has collapsed, by title. A
     /// title that is not here is open, so a new section needs no entry.
@@ -120,6 +121,7 @@ impl Settings {
             self.order.clear();
         }
         let mut seen = Vec::new();
+        self.hidden.sort();
         self.hidden.retain(|k| {
             let keep = Field::from_key(k)
                 .is_some_and(|f| f != Field::Name && shellview::details_fields().contains(&f))
@@ -168,7 +170,10 @@ impl Settings {
             return;
         }
         match hide {
-            true => self.hidden.push(field.key().to_string()),
+            true => {
+                self.hidden.push(field.key().to_string());
+                self.hidden.sort();
+            }
             false => self.hidden.retain(|k| k != field.key()),
         }
         if hide && self.sort_field() == Some(field) {
@@ -300,6 +305,31 @@ fn keys_or_none<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error
     }
     Ok(match Keys::deserialize(d)? {
         Keys::Keys(keys) => keys,
+        Keys::Other(_) => Vec::new(),
+    })
+}
+
+/// `keys` as a table of each key to true.
+fn keys_as_table<S: Serializer>(keys: &[String], s: S) -> Result<S::Ok, S::Error> {
+    s.collect_map(keys.iter().map(|k| (k, true)))
+}
+
+/// [`keys_as_table`]'s table, its keys set to true, or a list of keys as an older file holds it;
+/// none for any other value.
+fn hidden_keys<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Keys {
+        Table(BTreeMap<String, bool>),
+        Listed(Vec<String>),
+        Other(serde::de::IgnoredAny),
+    }
+    Ok(match Keys::deserialize(d)? {
+        Keys::Table(keys) => keys
+            .into_iter()
+            .filter_map(|(k, on)| on.then_some(k))
+            .collect(),
+        Keys::Listed(keys) => keys,
         Keys::Other(_) => Vec::new(),
     })
 }
@@ -494,7 +524,7 @@ mod tests {
         .clamped();
         assert_eq!(
             s.hidden,
-            ["size", "modified"],
+            ["modified", "size"],
             "Name, other kinds' and repeats go"
         );
         assert_eq!(s.folder_fields(), [Field::Name, Field::Kind]);
@@ -505,7 +535,12 @@ mod tests {
 
     #[test]
     fn a_hidden_or_order_value_that_is_no_list_of_keys_drops_only_that_key() {
-        for broken in ["hidden = \"size\"", "hidden = [1]", "order = 3"] {
+        for broken in [
+            "hidden = \"size\"",
+            "hidden = [1]",
+            "hidden = { size = 1 }",
+            "order = 3",
+        ] {
             let s = toml::from_str::<Settings>(&format!("{broken}\nwindow = [800, 500]\n"))
                 .unwrap()
                 .clamped();
@@ -575,6 +610,44 @@ mod tests {
             (2, true),
             "B's sort by Size, at Size's place in A's order"
         );
+    }
+
+    #[test]
+    fn two_windows_hiding_different_columns_keep_both_and_a_shown_one_comes_back() {
+        use repriseconf::statefile;
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join("explorer.toml");
+        let base = Settings::default();
+        let mut a = base.clone();
+        a.set_hidden(Field::Size, true);
+        assert!(statefile::save_changes(&path, &base, &a));
+        let mut b = base.clone();
+        b.set_hidden(Field::Kind, true);
+        assert!(statefile::save_changes(&path, &base, &b));
+        let back = statefile::load::<Settings>(&path).clamped();
+        assert_eq!(
+            back.hidden,
+            ["size", "type"],
+            "each window's hidden column stays hidden"
+        );
+
+        let a_base = a.clone();
+        a.set_hidden(Field::Size, false);
+        assert!(statefile::save_changes(&path, &a_base, &a));
+        let back = statefile::load::<Settings>(&path).clamped();
+        assert_eq!(
+            back.hidden,
+            ["type"],
+            "Size shows again; B's Type stays hidden"
+        );
+    }
+
+    #[test]
+    fn a_hidden_list_an_older_file_holds_reads_as_its_keys() {
+        let s = toml::from_str::<Settings>("hidden = [\"type\", \"size\"]\n")
+            .unwrap()
+            .clamped();
+        assert_eq!(s.hidden, ["size", "type"]);
     }
 
     #[test]
