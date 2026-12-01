@@ -25,9 +25,13 @@ pub fn decode_with(decoders: &Decoders, bytes: &[u8]) -> Result<Bitmap, String> 
 
 /// The picture in the regular file `path`; a FIFO or device is refused, never opened to read.
 pub fn load(path: &Path) -> Result<Bitmap, String> {
+    use std::io::ErrorKind;
     let cap = Budget::viewer().file;
     let bytes = reprisefs::ops::read_regular(path, cap).map_err(|e| match e.kind() {
-        std::io::ErrorKind::FileTooLarge => tr!("picture-too-large"),
+        ErrorKind::FileTooLarge => tr!("picture-too-large"),
+        ErrorKind::NotFound => tr!("read-not-found"),
+        ErrorKind::PermissionDenied => tr!("read-denied"),
+        ErrorKind::InvalidInput | ErrorKind::IsADirectory => tr!("read-not-a-file"),
         _ => e.to_string(),
     })?;
     decode(&bytes)
@@ -66,6 +70,13 @@ mod tests {
     }
 
     const PNG: Still = Still::Png(PngLevel::Default);
+
+    #[test]
+    fn a_missing_file_or_a_folder_is_worded_not_given_as_the_os_error() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(load(&dir.path().join("g")), Err(tr!("read-not-found")));
+        assert_eq!(load(dir.path()), Err(tr!("read-not-a-file")));
+    }
 
     #[test]
     fn png_and_bmp_round_trip_exactly() {
