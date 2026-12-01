@@ -304,6 +304,14 @@ pub fn move_free_selection(current: Option<usize>, cells: &[Rect], dir: IconMove
     }
 }
 
+/// The icons at free `cells` read down the columns, left to right: the order Home and End
+/// ([`move_free_selection`]) and type-ahead go by.
+pub fn free_order(cells: &[Rect]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..cells.len()).collect();
+    order.sort_by_key(|&i| (cells[i].x, cells[i].y));
+    order
+}
+
 pub fn shortcut_overlay(scale: i32) -> Canvas {
     let s = scale.max(1);
     let mut c = Canvas::new(11 * s as u32, 11 * s as u32);

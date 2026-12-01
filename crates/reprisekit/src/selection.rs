@@ -121,6 +121,34 @@ impl Selection {
         }
     }
 
+    /// [`Selection::click`] on a view that shows index `order[k]` k-th: a Shift range runs in
+    /// that order, not by index. An empty `order` is index order.
+    pub fn click_in(&mut self, order: &[usize], i: usize, mods: Mods) {
+        self.in_order(order, i, |s, at| s.click(at, mods));
+    }
+
+    /// [`Selection::move_focus`] on a view shown in `order`, as [`Selection::click_in`].
+    pub fn move_focus_in(&mut self, order: &[usize], to: usize, mods: Mods) {
+        self.in_order(order, to, |s, at| s.move_focus(at, mods));
+    }
+
+    /// Runs `f` with the selection and `i` taken to their places in `order`, then back; in index
+    /// order when `order` is no permutation holding `i`.
+    fn in_order(&mut self, order: &[usize], i: usize, f: impl FnOnce(&mut Selection, usize)) {
+        let mut place = vec![usize::MAX; order.len()];
+        for (k, &j) in order.iter().enumerate() {
+            if let Some(p) = place.get_mut(j) {
+                *p = k;
+            }
+        }
+        if i >= place.len() || place.contains(&usize::MAX) {
+            return f(self, i);
+        }
+        self.reorder(order);
+        f(self, place[i]);
+        self.reorder(&place);
+    }
+
     pub fn marquee(&mut self, cells: &[Rect], band: Rect, base: &BTreeSet<usize>, ctrl: bool) {
         let intersecting: BTreeSet<usize> = cells
             .iter()
@@ -576,6 +604,25 @@ mod tests {
             },
         );
         assert_eq!(s.single(), None);
+    }
+
+    #[test]
+    fn a_shift_range_in_a_shown_order_runs_in_that_order() {
+        let shift = Mods {
+            ctrl: false,
+            shift: true,
+        };
+        let order = [0, 3, 1, 2];
+        let mut s = Selection::default();
+        s.click_in(&order, 0, Mods::default());
+        s.move_focus_in(&order, 3, shift);
+        s.move_focus_in(&order, 1, shift);
+        assert_eq!(s.set, BTreeSet::from([0, 1, 3]), "2 is shown after 1");
+        assert_eq!((s.focus, s.anchor), (Some(1), Some(0)));
+        s.click_in(&order, 2, shift);
+        assert_eq!(s.set, BTreeSet::from([0, 1, 2, 3]));
+        s.click_in(&[], 1, shift);
+        assert_eq!(s.set, BTreeSet::from([0, 1]), "no order is index order");
     }
 
     #[test]
