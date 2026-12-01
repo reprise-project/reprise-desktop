@@ -795,9 +795,13 @@ fn picked_columns_show_in_table_order_with_command_line_last() {
     assert_eq!(t.procs.view.rows[1].cells[6], "[notepad]");
     let r = pages::layout(&t, &ctx).list.unwrap();
     let l = t.procs.layout(r, &ctx);
+    assert_eq!(
+        t.procs.view.columns[6].width, 200,
+        "Command Line keeps its own width"
+    );
     assert!(
-        l.hscroll.is_none() && t.procs.view.columns[6].width > 200,
-        "Command Line fills what the others leave"
+        t.procs.view.columns[0].width >= columns::spec(ProcColumn::Name).width,
+        "Image Name fills what the others leave"
     );
     let edges = edges(&t, &l);
     click(&mut t, &mut ctx, (edges[5] + 20, l.header.y + 4));
@@ -924,6 +928,53 @@ fn a_split_disk_column_turns_the_io_reading_on_and_shows_each_direction() {
 }
 
 #[test]
+fn image_name_takes_the_spare_width_and_a_narrowed_column_gives_it_more() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ctx = ctx();
+    let mut t = loaded(&mut ctx);
+    t.restore(dir.path().join("taskmgr.toml"));
+    open(&mut t, &mut ctx, Page::Processes);
+    let r = pages::layout(&t, &ctx).list.unwrap();
+    let l = t.procs.layout(r, &ctx);
+    assert!(l.hscroll.is_none());
+    let widths = |t: &TaskMgr| {
+        t.procs
+            .view
+            .columns
+            .iter()
+            .map(|c| c.width)
+            .collect::<Vec<_>>()
+    };
+    let own: Vec<i32> = t.columns.iter().map(|&c| columns::spec(c).width).collect();
+    let before = widths(&t);
+    assert_eq!(
+        before[1..],
+        own[1..],
+        "every column but Image Name keeps its own width"
+    );
+    assert!(before[0] > own[0], "Image Name takes the rest: {before:?}");
+    let last = t.columns.len() - 1;
+    let edge = edges(&t, &l)[last];
+    let y = l.header.y + 4;
+    press_at(&mut t, &mut ctx, (edge, y));
+    t.event(
+        MAIN,
+        Event::Pointer(PointerInput::Motion { x: edge - 10, y }),
+        &mut ctx,
+    );
+    click_release(&mut t, &mut ctx, (edge - 10, y));
+    pages::follow_form(&mut t, &ctx);
+    let after = widths(&t);
+    assert_eq!(after[last], own[last] - 10, "the drag holds");
+    assert_eq!(after[0], before[0] + 10, "Image Name takes what it gave up");
+    assert_eq!(
+        t.widths.get(&t.columns[last]),
+        Some(&(own[last] - 10)),
+        "and it is kept"
+    );
+}
+
+#[test]
 fn hiding_the_sorted_column_sorts_by_image_name() {
     let mut ctx = ctx();
     let mut t = loaded(&mut ctx);
@@ -1044,9 +1095,22 @@ fn columns_widths_and_view_picks_persist_in_the_state_file() {
     );
 }
 
-/// Drags Processes title `from` to the right edge of column `edge`, holding it at the end when
-/// `drop` is false.
+#[test]
+fn a_kept_image_name_width_is_dropped_so_image_name_fills() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("taskmgr.toml");
+    std::fs::write(&path, "[widths]\nname = 900\npid = 78\n").unwrap();
+    let mut ctx = ctx();
+    let mut t = loaded(&mut ctx);
+    t.restore(path);
+    assert_eq!(t.widths.get(&ProcColumn::Name), None);
+    assert_eq!(t.widths.get(&ProcColumn::Pid), Some(&78));
+}
+
+/// Drags Processes title `from`, on the list as a draw lays it out, to the right edge of column
+/// `edge`, holding it at the end when `drop` is false.
 fn drag_title(t: &mut TaskMgr, ctx: &mut Ctx, from: usize, edge: usize, drop: bool) {
+    pages::follow_form(t, ctx);
     let r = pages::layout(t, ctx).list.unwrap();
     let l = t.procs.layout(r, ctx);
     let edges = edges(t, &l);

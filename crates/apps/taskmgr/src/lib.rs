@@ -322,7 +322,9 @@ pub struct TaskMgr {
     /// The Processes columns shown, in order, and the widths a divider drag gave them.
     columns: Vec<ProcColumn>,
     widths: HashMap<ProcColumn, i32>,
-    /// The last column is to fill what the others leave.
+    /// The Processes widths the last fit left, so a width that differs came from a divider drag.
+    fitted: Vec<i32>,
+    /// Image Name is to fill what the others leave.
     refit: bool,
     sort: (ProcColumn, bool),
     all_users: bool,
@@ -421,6 +423,7 @@ impl TaskMgr {
             starts: HashMap::new(),
             columns: columns::defaults(),
             widths: HashMap::new(),
+            fitted: Vec::new(),
             refit: false,
             sort: (ProcColumn::Cpu, false),
             all_users: false,
@@ -741,6 +744,7 @@ impl TaskMgr {
         }
         self.widths = (s.widths.iter())
             .filter_map(|(k, &w)| Some((columns::by_key(k)?, w)))
+            .filter(|&(c, _)| c != ProcColumn::Name)
             .collect();
         self.show_columns();
         self.set_menus();
@@ -790,13 +794,14 @@ impl TaskMgr {
             .collect();
         let at = self.columns.iter().position(|&c| c == self.sort.0);
         self.procs.view.sort = at.map(|i| (i, self.sort.1));
+        self.fitted.clear();
         self.want_readings();
         self.refresh_procs();
         self.refit = true;
     }
 
-    /// A Processes title dragged from column `from` to `to`: the widths are kept first, as the last
-    /// column's fill moves with the order.
+    /// A Processes title dragged from column `from` to `to`: the widths a drag gave are kept first,
+    /// as the columns are rebuilt in the new order.
     fn move_column(&mut self, from: usize, to: usize) {
         let n = self.columns.len();
         if from == 0 || to == 0 || from >= n || to >= n {
@@ -815,18 +820,27 @@ impl TaskMgr {
         self.persist();
     }
 
-    /// Keeps the widths a divider drag left on the Processes columns, all but the last, which
-    /// fills the rest.
+    /// Keeps the widths a divider drag left on the Processes columns, all but Image Name, which
+    /// fills the rest, and refits so Image Name takes up what a drag gave or took.
     fn note_widths(&mut self) {
-        let n = self.columns.len().saturating_sub(1);
-        for (c, col) in self.columns.iter().zip(&self.procs.view.columns).take(n) {
+        let cols = self.columns.iter().zip(&self.procs.view.columns);
+        let mut dragged = false;
+        for (i, (c, col)) in cols.enumerate().skip(1) {
+            let own = (self.widths.get(c).copied()).unwrap_or(columns::spec(*c).width);
+            if self.fitted.get(i).copied().unwrap_or(own) == col.width {
+                continue;
+            }
+            dragged = true;
             if col.width == columns::spec(*c).width {
                 self.widths.remove(c);
             } else {
                 self.widths.insert(*c, col.width);
             }
         }
-        self.persist();
+        if dragged {
+            self.refit = true;
+            self.persist();
+        }
     }
 
     /// Every list lets go, as a page switched from mid-press leaves its list holding the thumb, and
@@ -841,7 +855,8 @@ impl TaskMgr {
         (lit && styled) || tiles
     }
 
-    /// Fits each list's last column to what the others leave of `ctx`'s list area.
+    /// Fits each list's filling column (Name, Image Name, the Services list's last) to what the
+    /// others leave of `ctx`'s list area.
     fn fit_lists(&mut self, ctx: &Ctx) {
         let lay = pages::layout(self, ctx);
         let r = lay.list_area;
@@ -851,25 +866,29 @@ impl TaskMgr {
             name.width = name.width.max(NAME_MIN);
         }
         self.svc.list.fit_last(lay.svc_list, ctx);
-        // The process list nearly always scrolls: fill beside its bar, or a horizontal one appears.
-        // The last column never fills less than its own width and title (with the arrow while
-        // sorted): past that the list scrolls sideways.
-        let last = self.procs.view.columns.len() - 1;
-        (self.procs.view).fill_beside_bar(last, r, &ctx.theme.controls());
-        if let (Some(&c), Some(col)) = (self.columns.last(), self.procs.view.columns.last_mut()) {
-            let (p, px) = (ctx.theme.paint(), ctx.theme.fonts.size_px);
-            let title = if self.procs.view.sort.is_some_and(|(i, _)| i == last) {
+        // A Processes column keeps the width a drag gave it, else its own width but at least its
+        // title (with the arrow while sorted). Image Name then fills beside the bar, the list
+        // nearly always scrolls; past the floors the list scrolls sideways.
+        let (p, px) = (ctx.theme.paint(), ctx.theme.fonts.size_px);
+        let sorted = self.procs.view.sort.map(|(i, _)| i);
+        let cols = self.columns.iter().zip(&mut self.procs.view.columns);
+        for (i, (c, col)) in cols.enumerate() {
+            let title = if sorted == Some(i) {
                 listview::sorted_title_width(col, &ctx.text, &p, px, ctx.theme.text)
             } else {
                 listview::title_width(&col.title, &ctx.text, &p, px, ctx.theme.text)
             };
-            let own = self
-                .widths
-                .get(&c)
-                .copied()
-                .unwrap_or(columns::spec(c).width);
-            col.width = col.width.max(own).max(title);
+            col.width = match self.widths.get(c) {
+                Some(&dragged) if i > 0 => dragged,
+                _ => columns::spec(*c).width.max(title),
+            };
         }
+        let floor = self.procs.view.columns.first().map_or(0, |c| c.width);
+        (self.procs.view).fill_beside_bar(0, r, &cm);
+        if let Some(name) = self.procs.view.columns.first_mut() {
+            name.width = name.width.max(floor);
+        }
+        self.fitted = self.procs.view.columns.iter().map(|c| c.width).collect();
         self.apps.follow(lay.apps_list, ctx);
         self.procs.follow(r, ctx);
         self.svc.list.follow(lay.svc_list, ctx);
@@ -1540,10 +1559,9 @@ impl TaskMgr {
             _ => columns::spec(c).ascending,
         };
         self.sort = (c, ascending);
-        let last = Some(self.columns.len() - 1);
         let was = self.procs.view.sort.map(|(i, _)| i);
-        // The last column's floor is its sorted title's width while it has the arrow.
-        self.refit |= was != Some(col) && (was == last || Some(col) == last);
+        // A column's floor is its sorted title's width while it has the arrow.
+        self.refit |= was != Some(col);
         self.procs.view.sort = Some((col, ascending));
         self.refresh_procs();
     }
