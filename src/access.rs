@@ -1047,6 +1047,8 @@ mod tests {
 
         assert_eq!(focus_of(&keyboard(&h.state)), Some(Surface::Desktop));
         let tree = tree(&h.state, Surface::Desktop).expect("the desktop's tree");
+        let pane = tree.get(reprisekit::access::ROOT).unwrap();
+        assert_eq!((pane.role(), pane.label()), (Role::Pane, Some("Desktop")));
         let list = tree.find(Role::ListBox, "Desktop").expect("the icon list");
         let names: Vec<_> = (tree.get(list).unwrap().children().iter())
             .map(|&id| tree.get(id).unwrap().label().unwrap_or("").to_string())
