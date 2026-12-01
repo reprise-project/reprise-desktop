@@ -302,6 +302,19 @@ size-bytes =
        *[other] { NUMBER($bytes, useGrouping: "false") } bytes
     }
 
+## A network rate in bytes per second: "999 B/s", "2.4 KB/s", "120 KB/s". $places is "tenths"
+## or "whole"; $unit is b, kb, mb or gb.
+rate =
+    { $places ->
+        [tenths] { NUMBER($n, minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: "false") }
+       *[whole] { NUMBER($n, maximumFractionDigits: 0, useGrouping: "false") }
+    } { $unit ->
+        [kb] KB/s
+        [mb] MB/s
+        [gb] GB/s
+       *[b] B/s
+    }
+
 ## Other errors
 exec-refused = Reprise cannot run '{ $name }' safely: { $why }
 # Why Reprise won't run a launcher, ending a sentence; $value is the path, program or terminal named.

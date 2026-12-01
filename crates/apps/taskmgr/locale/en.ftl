@@ -257,6 +257,30 @@ unit-gbps = { NUMBER($gbps, maximumFractionDigits: 1, useGrouping: "false") } Gb
 unit-mbps = { NUMBER($mbps, useGrouping: "false") } Mb/s
 unit-mts = { NUMBER($mts, useGrouping: "false") } MT/s
 unit-ms = { NUMBER($ms, minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: "false") } ms
+# A size in binary units: "512 MB", "1.5 GB". $places is "tenths" below 100 of a unit above
+# bytes, else "whole"; $unit is b, kb, mb, gb or tb.
+bytes =
+    { $places ->
+        [tenths] { NUMBER($n, minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: "false") }
+       *[whole] { NUMBER($n, maximumFractionDigits: 0, useGrouping: "false") }
+    } { $unit ->
+        [kb] KB
+        [mb] MB
+        [gb] GB
+        [tb] TB
+       *[b] B
+    }
+percent = { NUMBER($n, maximumFractionDigits: 0, useGrouping: "false") }%
+# A CPU or GPU meter's reading.
+meter-percent = { NUMBER($n, maximumFractionDigits: 0, useGrouping: "false") } %
+celsius = { NUMBER($n, maximumFractionDigits: 0, useGrouping: "false") } °C
+# The Memory row of the device list: "826 MB (21%)".
+memory-figure = { $used } ({ $percent })
+sensor-celsius = { NUMBER($n, minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: "false") } °C
+sensor-rpm = { NUMBER($n, maximumFractionDigits: 0) } RPM
+sensor-volts = { NUMBER($n, minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: "false") } V
+sensor-watts = { NUMBER($n, minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: "false") } W
+sensor-amps = { NUMBER($n, minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: "false") } A
 # Days, then hours, minutes and seconds as two digits each: "3:04:05:06".
 uptime = { NUMBER($days, useGrouping: "false") }:{ $hours }:{ $minutes }:{ $seconds }
 

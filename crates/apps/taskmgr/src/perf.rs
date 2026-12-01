@@ -320,27 +320,32 @@ fn hottest_of(chips: &[hwmon::Chip]) -> Option<f64> {
 }
 
 fn pct(f: f64) -> String {
-    format!("{}%", (f * 100.0).round() as u64)
+    tr!("percent", n = (f * 100.0).round() as u64)
+}
+
+fn meter_pct(f: f64) -> String {
+    tr!("meter-percent", n = (f * 100.0).round())
 }
 
 fn celsius(v: f64) -> String {
-    format!("{} \u{b0}C", v.round() as i64)
+    tr!("celsius", n = v.round() as i64)
 }
 
 /// `b` bytes in binary units to one place: "512 MB", "1.5 GB", "1.8 TB".
 pub fn bytes_text(b: u64) -> String {
-    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    const UNITS: [&str; 5] = ["b", "kb", "mb", "gb", "tb"];
     let mut v = b as f64;
     let mut u = 0;
     while v >= 1024.0 && u + 1 < UNITS.len() {
         v /= 1024.0;
         u += 1;
     }
-    if u == 0 || v >= 100.0 {
-        format!("{v:.0} {}", UNITS[u])
+    let places = if u == 0 || v >= 100.0 {
+        "whole"
     } else {
-        format!("{v:.1} {}", UNITS[u])
-    }
+        "tenths"
+    };
+    tr!("bytes", n = v, places = places, unit = UNITS[u])
 }
 
 /// The least of 1, 2 or 5 times a power of ten at or above `v` and `floor`: a graph's scale.
@@ -382,10 +387,10 @@ pub fn devices(s: &Snapshot) -> Vec<Device> {
                 ),
                 None => tr!("installed", size = bytes_text(m.total * 1024)),
             },
-            format!(
-                "{} ({})",
-                bytes_text(m.used() * 1024),
-                pct(m.used() as f64 / m.total as f64)
+            tr!(
+                "memory-figure",
+                used = bytes_text(m.used() * 1024),
+                percent = pct(m.used() as f64 / m.total as f64)
             ),
         )
     };
@@ -1336,7 +1341,7 @@ pub fn shown(t: &TaskMgr) -> Shown {
                 ("l3", cache(2)),
             ]);
             art.push(Art {
-                meter: Some((cpu, format!("{} %", (cpu * 100.0).round()))),
+                meter: Some((cpu, meter_pct(cpu))),
                 graphs: vec![vec![t.cpu.clone()]],
             });
         }
@@ -1558,10 +1563,7 @@ pub fn shown(t: &TaskMgr) -> Shown {
                 let b = busy.unwrap_or(0.0);
                 let v = vram.map_or(0.0, |(u, t)| u as f64 / t as f64);
                 art.push(Art {
-                    meter: Some((
-                        b,
-                        busy.map_or_else(|| "-".into(), |b| format!("{} %", (b * 100.0).round())),
-                    )),
+                    meter: Some((b, busy.map_or_else(|| "-".into(), meter_pct))),
                     graphs: vec![vec![bh.clone()]],
                 });
                 art.push(Art {
