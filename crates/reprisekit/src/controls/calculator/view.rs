@@ -3,7 +3,7 @@
 //! draws over its blank item.
 
 use super::{Angle, Calc, Error, Func, Input, Mode};
-use crate::access::accesskit::{NodeId, Role};
+use crate::access::accesskit::{Live, NodeId, Role};
 use crate::access::{self, Tree};
 use crate::controls::form::{Control, Form, Item};
 use crate::controls::listbox::ListBox;
@@ -295,7 +295,10 @@ pub fn access(
     if let Some(r) = f.rect(DISPLAY) {
         let (number, expr) = shown(calc);
         let mut n = access::node(Role::Status, r);
+        // AT-SPI reads a status by its name; its string value never reaches a reader.
+        n.set_label(number.as_str());
         n.set_value(number);
+        n.set_live(Live::Polite);
         if !expr.is_empty() {
             n.set_description(expr);
         }
