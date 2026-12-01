@@ -84,7 +84,7 @@ impl State {
         let next = match self.desktop.as_mut() {
             Some(v) => {
                 v.focus_ring = true;
-                desktop::move_selection(v.selection.focus, &v.cells, dir)
+                desktop::move_free_selection(v.selection.focus, &v.cells, dir)
             }
             None => return,
         };
