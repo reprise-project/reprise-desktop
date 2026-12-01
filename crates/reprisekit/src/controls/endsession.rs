@@ -288,6 +288,27 @@ mod tests {
     }
 
     #[test]
+    fn a_reader_hears_each_programs_reason_after_its_name() {
+        use crate::access::{ROOT, Tree, accesskit::Role};
+        let (text, px) = rend();
+        let f = form(&fields(), &text, px, TextUnits::ONE);
+        let mut tree = Tree::window("Log Off", (400, 300));
+        f.access(&mut tree, ROOT, &text, px);
+        let read = |name: &str| {
+            let row = tree
+                .find(Role::ListBoxOption, name)
+                .expect("a row per program");
+            tree.get(row).unwrap().description().map(str::to_string)
+        };
+        assert_eq!(read("Untitled - Notepad"), None);
+        assert_eq!(
+            read("Text Editor").as_deref(),
+            Some("There are unsaved documents")
+        );
+        assert_eq!(tree.unnamed(), Vec::<String>::new());
+    }
+
+    #[test]
     fn the_buttons_map_to_answers_and_cancel_is_the_default() {
         let (text, px) = rend();
         let f = form(&fields(), &text, px, TextUnits::ONE);
