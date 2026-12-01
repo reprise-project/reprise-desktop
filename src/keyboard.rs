@@ -509,6 +509,14 @@ impl State {
                         popup.close(self);
                     }
                 }
+                // Snap assist stays for a snap; a switcher closes it itself (`Action::Cycle`).
+                if modes.snap_assist_open
+                    && !shot
+                    && !actions.iter().all(|a| matches!(a, Action::Snap(_)))
+                    && !actions.iter().any(crate::keyroute::opens_switcher)
+                {
+                    Popup::Overview.close(self);
+                }
                 for a in &actions {
                     self.run_action(a, k.mods);
                 }

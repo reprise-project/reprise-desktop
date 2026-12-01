@@ -87,7 +87,8 @@ pub struct Modes {
     pub dialog_modal: bool,
     pub launcher_open: bool,
     /// The window overview is open, and whether it is snap assist, which
-    /// lets the snap binds through.
+    /// lets the snap binds and every Super bind through (`keyboard` closes
+    /// it ahead of any but a snap).
     pub overview_open: bool,
     pub snap_assist_open: bool,
     /// The snap layout picker is open, and whether the bind opened it,
@@ -493,7 +494,7 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
             r
         } else if modes.snap_assist_open
             && !snaps.is_empty()
-            && snaps.iter().all(|a| matches!(a, Action::Snap(_)))
+            && (k.mods & MOD_LOGO != 0 || snaps.iter().all(|a| matches!(a, Action::Snap(_))))
         {
             KeyRoute::Binds(snaps)
         } else {
@@ -763,7 +764,7 @@ fn switcher_key(k: &KeyPress, binds: &[Keybind]) -> KeyRoute {
 
 /// Whether a bind's action opens a switcher: `cycle` the panel, `cycle-app`
 /// the panel with the focused app's windows, `flip` the 3D one.
-fn opens_switcher(a: &Action) -> bool {
+pub fn opens_switcher(a: &Action) -> bool {
     matches!(a, Action::Cycle | Action::CycleApp | Action::Flip)
 }
 
