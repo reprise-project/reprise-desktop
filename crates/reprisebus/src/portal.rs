@@ -14,6 +14,8 @@ use zbus::zvariant::{DeserializeDict, DynamicType, OwnedVariant, Type, Variant};
 use zbus::{Connection, MatchRule, MessageStream};
 
 pub const PORTAL: &str = "org.freedesktop.portal.Desktop";
+/// Reprise's backend behind [`PORTAL`].
+pub const BACKEND: &str = "org.freedesktop.impl.portal.desktop.reprise";
 pub const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
 pub const REQUEST: &str = "org.freedesktop.portal.Request";
 

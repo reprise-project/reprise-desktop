@@ -49,6 +49,7 @@ fn measured_forms() -> Vec<Measured> {
             }],
             icon: None,
             critical: false,
+            unchecked: false,
         }),
         Measured::Location(locationprompt::Fields {
             program: "Maps".into(),

@@ -52,6 +52,7 @@ pow-updates-stay = Updates will install the next time the computer starts.
 pow-command-not-started = "{ $cmd }" did not start: { $error }
 pow-command-failed = "{ $cmd }" failed ({ $status }).
 pow-app-unnamed = A program
+pow-unchecked = May have unsaved work
 pow-screen-recording = Screen recording
 pow-screen-recording-reason = Finishing the screen recording
 

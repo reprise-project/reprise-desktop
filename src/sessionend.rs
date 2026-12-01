@@ -53,6 +53,7 @@ const TELL_CLIENTS: Duration = Duration::from_secs(1);
 const SAVE_SHOTS: Duration = Duration::from_secs(15);
 
 const PORTAL: &str = "org.freedesktop.impl.portal.desktop.reprise";
+const FRONTEND: &str = "org.freedesktop.portal.Desktop";
 const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
 const SESSION_END: &str = "org.reprise.SessionEnd";
 const LOGIND: &str = "org.freedesktop.login1";
@@ -375,12 +376,12 @@ fn start(
         go_on(state, goal, cmd, aim, updates, false, password, critical);
         return;
     }
-    let (tx, rx) = channel::channel::<Vec<Holder>>();
+    let (tx, rx) = channel::channel::<Report>();
     let reports = state
         .handle
         .insert_source(rx, |event, _, state| {
-            if let channel::Event::Msg(h) = event {
-                hear(state, h);
+            if let channel::Event::Msg(r) = event {
+                hear_report(state, r);
             }
         })
         .map_err(|e| log::warn!("session end: no report channel: {}", e.error))
@@ -442,14 +443,22 @@ fn feed(state: &mut State, event: Event) {
     }
 }
 
-/// The holders the poll reported.
-fn hear(state: &mut State, holders: Vec<Holder>) {
+/// What one poll heard: the holders, and with `unchecked` that the portal could not be asked, so
+/// any program with a window may have unsaved work.
+struct Report {
+    holders: Vec<Holder>,
+    unchecked: bool,
+}
+
+/// What the poll reported. An unchecked portal matters only while a program has a window.
+fn hear_report(state: &mut State, r: Report) {
+    let unchecked = r.unchecked && !programs(state).is_empty();
     let Some(e) = state.ending.as_mut() else {
         return;
     };
-    e.holders = Some(holders);
+    e.holders = Some(r.holders);
     let held = !holding_now(e).is_empty();
-    feed(state, Event::Report { held });
+    feed(state, Event::Report { held, unchecked });
 }
 
 /// The holds that keep `e` waiting: those its goal heeds, less those End Now overrode.
@@ -2055,9 +2064,16 @@ fn sync_prompt(state: &mut State) {
     }
     let goal = e.goal;
     let holders = holding_now(e);
+    let unchecked = matches!(
+        e.stage,
+        Stage::Asking {
+            unchecked: true,
+            ..
+        }
+    );
     let mut programs = programs(state);
-    // While asking, only what holds the end is listed: the rest is not closing.
-    if matches!(e.stage, Stage::Asking { .. }) {
+    // While asking, only what holds the end is listed, or with the portal unchecked every program.
+    if matches!(e.stage, Stage::Asking { .. }) && !unchecked {
         programs.retain(|p| holders.iter().any(|h| holds(h, p)));
     }
     let apps = &state.app_index;
@@ -2070,11 +2086,19 @@ fn sync_prompt(state: &mut State) {
             .map(|e| e.name.clone())
             .unwrap_or_else(|| app_id.to_string())
     };
+    let mut rows = rows(&programs, &holders, name_of);
+    if unchecked {
+        let guess = tr!("pow-unchecked");
+        for r in rows.iter_mut().filter(|r| r.reason.is_empty()) {
+            r.reason = guess.clone();
+        }
+    }
     let mut fields = endsession::Fields {
         goal,
-        rows: rows(&programs, &holders, name_of),
+        rows,
         icon: None,
         critical: e.stage.critical(),
+        unchecked,
     };
     if crate::screenrecord::finishing(state) {
         fields.rows.push(Row {
@@ -2085,8 +2109,11 @@ fn sync_prompt(state: &mut State) {
     match prompt_index(state) {
         Some(i)
             if state.dialogs.views[i].dialog.title == fields.title()
-                && (state.dialogs.views[i].dialog.form())
-                    .is_some_and(|f| endsession::critical(f.open_page()) == fields.critical) =>
+                && (state.dialogs.views[i].dialog.form()).is_some_and(|f| {
+                    let page = f.open_page();
+                    endsession::critical(page) == fields.critical
+                        && endsession::unchecked(page) == fields.unchecked
+                }) =>
         {
             let changed = state.dialogs.views[i]
                 .dialog
@@ -2149,10 +2176,7 @@ fn asks_portal(
 
 /// Polls the inhibitors, and the portal's with `ask_portal`, until the end drops the stop sender or
 /// the reports.
-fn spawn_poll(
-    tx: channel::Sender<Vec<Holder>>,
-    ask_portal: bool,
-) -> Option<async_channel::Sender<()>> {
+fn spawn_poll(tx: channel::Sender<Report>, ask_portal: bool) -> Option<async_channel::Sender<()>> {
     let (stop_tx, stop_rx) = async_channel::bounded::<()>(1);
     let thread = std::thread::Builder::new()
         .name("session-end".into())
@@ -2179,26 +2203,26 @@ async fn connect(system: bool) -> Option<zbus::Connection> {
         .ok()
 }
 
-async fn poll(
-    tx: channel::Sender<Vec<Holder>>,
-    stop: async_channel::Receiver<()>,
-    ask_portal: bool,
-) {
+async fn poll(tx: channel::Sender<Report>, stop: async_channel::Receiver<()>, ask_portal: bool) {
     let session = if ask_portal {
         connect(false).await
     } else {
         None
     };
     let system = connect(true).await;
+    let mut asker = session.clone().map(PortalAsker::new);
     loop {
-        let mut held = match &session {
-            Some(c) => portal_holders(c, true).await,
-            None => Vec::new(),
+        // With no session bus no program holds through the portal.
+        let portal = match &mut asker {
+            Some(a) => a.holders().await,
+            None => Some(Vec::new()),
         };
+        let unchecked = portal.is_none();
+        let mut holders = portal.unwrap_or_default();
         if let Some(c) = &system {
-            held.extend(logind_holders(c, Verb::PowerOff.inhibited_by()).await);
+            holders.extend(logind_holders(c, Verb::PowerOff.inhibited_by()).await);
         }
-        if tx.send(held).is_err() {
+        if tx.send(Report { holders, unchecked }).is_err() {
             break;
         }
         let stopped = futures_lite::future::or(async { stop.recv().await.is_err() }, async {
@@ -2212,24 +2236,58 @@ async fn poll(
     }
     // However the end stopped (Cancel, gone on, dropped), even with a query in flight when it did.
     if let Some(c) = &session {
-        portal_holders(c, false).await;
+        portal_holders(c, false, false).await;
     }
 }
 
-async fn portal_holders(conn: &zbus::Connection, ending: bool) -> Vec<Holder> {
-    let has_owner = zbus::fdo::DBusProxy::new(conn)
-        .await
-        .ok()
-        .map(|p| async move {
-            let name = zbus::names::BusName::try_from(PORTAL).ok()?;
-            p.name_has_owner(name).await.ok()
-        });
-    let running = match has_owner {
-        Some(f) => f.await.unwrap_or(false),
-        None => false,
-    };
-    if !running {
-        return Vec::new();
+/// Asks the portal on each poll of one session end, starting a gone frontend on the first only:
+/// a broken one is not started again every poll.
+struct PortalAsker {
+    conn: zbus::Connection,
+    may_start: bool,
+}
+
+impl PortalAsker {
+    fn new(conn: zbus::Connection) -> PortalAsker {
+        PortalAsker {
+            conn,
+            may_start: true,
+        }
+    }
+
+    async fn holders(&mut self) -> Option<Vec<Holder>> {
+        let start = std::mem::take(&mut self.may_start);
+        portal_holders(&self.conn, true, start).await
+    }
+}
+
+/// The logout inhibitors the portal holds, or None when it can't be asked. `ending` moves its
+/// monitors to query-end, starting the portal if it is gone, and with `start` the frontend too: a
+/// frontend that left took the monitors and holds made through it, and its programs make them
+/// again once it is back. Without `ending` a portal that is gone is left so.
+async fn portal_holders(conn: &zbus::Connection, ending: bool, start: bool) -> Option<Vec<Holder>> {
+    let dbus = zbus::fdo::DBusProxy::new(conn).await.ok()?;
+    if ending {
+        let name = zbus::names::WellKnownName::try_from(FRONTEND).ok()?;
+        let running = dbus.name_has_owner(name.clone().into()).await.ok()?;
+        let started = running
+            || (start
+                && (dbus.start_service_by_name(name, 0).await)
+                    .inspect_err(|e| log::warn!("session end: {FRONTEND}: {e}"))
+                    .is_ok());
+        // dbus-broker answers a failed start as ServiceUnknown too, so only a frontend that is
+        // not installed, which no program holds through, lets the query go on.
+        if !started
+            && (dbus.list_activatable_names().await)
+                .map_or(true, |names| names.iter().any(|n| n.as_str() == FRONTEND))
+        {
+            return None;
+        }
+    } else {
+        let name = zbus::names::BusName::try_from(PORTAL).ok()?;
+        if !dbus.name_has_owner(name).await.unwrap_or(false) {
+            return Some(Vec::new());
+        }
     }
     let reply = conn
         .call_method(
@@ -2242,18 +2300,19 @@ async fn portal_holders(conn: &zbus::Connection, ending: bool) -> Vec<Holder> {
         .await
         .and_then(|m| m.body().deserialize::<Vec<(String, String, u32)>>());
     match reply {
-        Ok(v) => v
-            .into_iter()
-            .map(|(who, why, pid)| Holder {
-                who,
-                why,
-                shutdown_only: false,
-                pid: i32::try_from(pid).ok().filter(|&p| p > 0),
-            })
-            .collect(),
+        Ok(v) => Some(
+            v.into_iter()
+                .map(|(who, why, pid)| Holder {
+                    who,
+                    why,
+                    shutdown_only: false,
+                    pid: i32::try_from(pid).ok().filter(|&p| p > 0),
+                })
+                .collect(),
+        ),
         Err(e) => {
             log::warn!("session end: portal: {e}");
-            Vec::new()
+            None
         }
     }
 }
@@ -4123,6 +4182,126 @@ mod tests {
             "a cancel leaves every window open"
         );
         assert!(!h.state.session.kept, "and the saved session alone");
+    }
+
+    /// The holders a poll that asked the portal reported.
+    fn hear(state: &mut State, holders: Vec<Holder>) {
+        let unchecked = false;
+        hear_report(state, Report { holders, unchecked });
+    }
+
+    fn unchecked(h: &mut crate::harness::Harness) {
+        let report = Report {
+            holders: Vec::new(),
+            unchecked: true,
+        };
+        hear_report(&mut h.state, report);
+    }
+
+    #[test]
+    fn an_unchecked_portal_lists_every_program_at_the_deadline_and_end_now_ends_none() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        h.map_titled(&mut c, "reprise.notepad", "notes.txt - Notepad", (400, 300));
+        asking(&mut h, Goal::LogOff);
+        for _ in 0..3 {
+            unchecked(&mut h);
+        }
+        h.roundtrip(&mut c);
+        assert!(c.side.closes.is_empty(), "nothing closes unchecked");
+        assert!(
+            prompt_index(&h.state).is_none(),
+            "no box before the deadline"
+        );
+        feed(&mut h.state, Event::Deadline);
+        let row = Row {
+            name: "notes.txt - Notepad".into(),
+            reason: "May have unsaved work".into(),
+        };
+        assert!(listed(&mut h, &[row]), "Notepad is listed unchecked");
+        let i = prompt_index(&h.state).unwrap();
+        let form = h.state.dialogs.views[i].dialog.form().unwrap();
+        assert!(endsession::unchecked(form.open_page()));
+        let e = h.state.ending.as_ref().unwrap();
+        let ended = holder_pids(&programs(&h.state), &holding_now(e));
+        assert!(ended.is_empty(), "End Now ends no process: {ended:?}");
+        answer(&mut h.state, Choice::EndNow);
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.closes.len(), 1, "Notepad is asked to close");
+        assert!(matches!(
+            stage(&h),
+            Some(Stage::Closing {
+                mode: machine::Mode::Waiting,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn a_report_that_asked_the_portal_replaces_the_unchecked_rows() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        h.map_titled(&mut c, "reprise.notepad", "notes.txt - Notepad", (400, 300));
+        asking(&mut h, Goal::LogOff);
+        unchecked(&mut h);
+        feed(&mut h.state, Event::Deadline);
+        let pid = programs(&h.state)[0].pid;
+        let unsaved = Holder {
+            who: "reprise.notepad".into(),
+            why: "The text has unsaved changes".into(),
+            shutdown_only: false,
+            pid,
+        };
+        hear(&mut h.state, vec![unsaved]);
+        let row = Row {
+            name: "notes.txt - Notepad".into(),
+            reason: "The text has unsaved changes".into(),
+        };
+        assert!(listed(&mut h, &[row]), "Notepad's own reason");
+        let i = prompt_index(&h.state).unwrap();
+        let form = h.state.dialogs.views[i].dialog.form().unwrap();
+        assert!(!endsession::unchecked(form.open_page()));
+    }
+
+    #[test]
+    fn an_ending_query_cannot_ask_a_portal_that_is_gone_or_a_frontend_that_fails_to_start() {
+        let Some(empty) = reprisebus::testbus::bus_with_no_services() else {
+            return;
+        };
+        let services = crate::harness::scratch().join("frontend-fails");
+        std::fs::create_dir_all(&services).unwrap();
+        let starts = services.join("starts");
+        let service = format!(
+            "[D-BUS Service]\nName={FRONTEND}\nExec=/bin/sh -c 'echo >>{}; exit 1'\n",
+            starts.display()
+        );
+        std::fs::write(services.join("portal.service"), service).unwrap();
+        let Some(failing) = reprisebus::testbus::bus_with_services_in(&services) else {
+            return;
+        };
+        zbus::block_on(async {
+            let c = reprisebus::testbus::connect(&empty.1).await;
+            let gone = PortalAsker::new(c.clone()).holders().await;
+            assert_eq!(gone, None, "no portal");
+            let released = portal_holders(&c, false, false).await;
+            assert_eq!(released, Some(Vec::new()), "a release starts nothing");
+            let mut asker = PortalAsker::new(reprisebus::testbus::connect(&failing.1).await);
+            for _ in 0..3 {
+                assert_eq!(
+                    asker.holders().await,
+                    None,
+                    "a frontend that fails to start"
+                );
+            }
+        });
+        let tries = std::fs::read_to_string(&starts).unwrap_or_default();
+        assert_eq!(
+            tries.lines().count(),
+            1,
+            "the frontend is started once per end"
+        );
     }
 
     #[test]
