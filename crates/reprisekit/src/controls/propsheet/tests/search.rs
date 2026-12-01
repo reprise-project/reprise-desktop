@@ -293,7 +293,7 @@ fn ctrl_f_closes_a_dropped_combo_list() {
     assert!(s.open().popup_open());
     assert_eq!(s.focus_search(), Event::Redraw);
     assert!(!s.open().popup_open());
-    assert_eq!(s.key(form::Key::Escape, None), Event::None);
+    assert_eq!(s.key(form::Key::Escape, None), Event::Cancel);
 }
 
 #[test]
@@ -338,8 +338,9 @@ fn a_press_that_closes_a_dropped_list_starts_no_double_click() {
 }
 
 #[test]
-fn escape_clears_the_query_and_never_cancels_the_sheet() {
+fn escape_clears_the_query_and_leaves_a_sheet_with_pending_edits_open() {
     let mut s = list_sheet();
+    s.set_apply_enabled(true);
     s.focus_search();
     s.key(form::Key::Edit(EditKey::Insert("mo".into())), None);
     assert_eq!(s.key(form::Key::Escape, None), Event::Search);
@@ -348,7 +349,7 @@ fn escape_clears_the_query_and_never_cancels_the_sheet() {
     assert_eq!(
         s.key(form::Key::Escape, None),
         Event::None,
-        "with the field empty Escape does nothing"
+        "with the field empty and Apply lit Escape does nothing"
     );
     s.row.search.key(EditKey::Insert("mo".into()));
     s.click(Some(Hit::Tab(0)));
@@ -359,6 +360,19 @@ fn escape_clears_the_query_and_never_cancels_the_sheet() {
     );
     assert_eq!(s.row.search.text(), "");
     assert!(s.tabs.focused);
+    s.set_apply_enabled(false);
+    s.unapplied = true;
+    assert_eq!(
+        s.key(form::Key::Escape, None),
+        Event::None,
+        "with Apply greyed for a write still out, pending edits keep it open"
+    );
+    s.unapplied = false;
+    assert_eq!(
+        s.key(form::Key::Escape, None),
+        Event::Cancel,
+        "with nothing to apply Escape cancels"
+    );
 }
 
 #[test]
@@ -369,6 +383,7 @@ fn escape_on_a_page_control_clears_the_query_and_leaves_the_sheet_open() {
         .push(Item::combo("combo", 20, 80, 100, &["A", "B"], 4));
     let pages = vec![first, check_page("Effects"), check_page("Mouse")];
     let mut s = PropSheet::with_list(LIST_GROUPS, pages, (398, 424));
+    s.set_apply_enabled(true);
     let focused = |s: &PropSheet| s.open().focus().map(|f| s.open().items[f].id);
     s.row.search.key(EditKey::Insert("mo".into()));
     s.focus_control("check");
@@ -399,6 +414,12 @@ fn escape_on_a_page_control_clears_the_query_and_leaves_the_sheet_open() {
         Event::None,
         "nor from the list"
     );
+    s.focus_control("combo");
+    s.set_apply_enabled(false);
+    s.key(form::Key::Drop, None);
+    assert_eq!(s.key(form::Key::Escape, None), Event::Redraw);
+    assert!(!s.open().popup_open(), "an open list takes Escape first");
+    assert_eq!(s.key(form::Key::Escape, None), Event::Cancel);
 }
 
 fn filtered_link_sheet(pages: [bool; 3], links: [bool; 2]) -> PropSheet {
