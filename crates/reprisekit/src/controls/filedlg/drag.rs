@@ -76,8 +76,8 @@ impl FileDlg {
 
     /// The clipboard's text into the field its paste key was pressed in ([`FileDlg::ask_paste`]):
     /// that rename box while it is still open (no `/`), File name, or the address or search
-    /// while it keeps the focus, its first line as [`TextEdit::paste`] takes it. `true` when the
-    /// field changed.
+    /// while it keeps the focus, its first line as [`TextEdit::paste`] takes it; Save's Files of
+    /// type follows a pasted File name. `true` when the field changed.
     pub fn paste(&mut self, text: &str) -> bool {
         match self.paste_to {
             Some(NamePaste::Rename(n)) if n == self.renames => {
@@ -85,6 +85,7 @@ impl FileDlg {
             }
             Some(NamePaste::FileName) if self.filename.paste(text, &[]) => {
                 self.typed = self.filename.text.clone();
+                self.name_edited();
                 true
             }
             Some(NamePaste::Address) if self.focus == Focus::Address => {
@@ -103,7 +104,8 @@ impl FileDlg {
     }
 
     /// A drag dropped `line` on File name: it goes in at the drop caret as
-    /// [`TextEdit::drop_text`] puts it, and the field takes the focus. `false` when the field
+    /// [`TextEdit::drop_text`] puts it, Save's Files of type follows, and the field takes the
+    /// focus. `false` when the field
     /// was not taking the drag or nothing went in.
     pub fn drop_text(
         &mut self,
@@ -123,6 +125,7 @@ impl FileDlg {
             return false;
         }
         self.typed = self.filename.text.clone();
+        self.name_edited();
         self.focus = Focus::FileName;
         true
     }

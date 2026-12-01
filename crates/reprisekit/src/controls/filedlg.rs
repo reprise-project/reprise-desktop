@@ -1414,6 +1414,12 @@ impl FileDlg {
         self.name_seen = self.filename.text.clone();
     }
 
+    /// A host changed File name's text in place (its completion landed): in a Save dialog, Files
+    /// of type follows the new name as it does a typed one.
+    pub fn name_edited(&mut self) {
+        self.match_name_and_type(self.filetype.selected);
+    }
+
     /// The first Files of type row naming `name`'s extension: one of its `*.ext` globs keeps
     /// it. `*.*` names none.
     fn row_naming(&self, name: &str) -> Option<usize> {
@@ -1427,12 +1433,12 @@ impl FileDlg {
     }
 
     /// Save: a File name with an extension that a Files of type row names moves the pick there,
-    /// unless the picked row keeps the name already.
+    /// unless the picked row keeps the name already. A pattern (`*.png`) moves nothing.
     pub(super) fn type_follows_name(&mut self) {
-        if self.name_quoted() {
+        let name = self.filename.text.trim().to_string();
+        if self.name_quoted() || self.is_pattern(&name) {
             return;
         }
-        let name = self.filename.text.trim().to_string();
         let kept = (self.picked_pattern()).is_some_and(|p| pattern_keeps(&p, &name));
         if let Some(row) = self.row_naming(&name).filter(|_| !kept) {
             self.filetype.selected = row;

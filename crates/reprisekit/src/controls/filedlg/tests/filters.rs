@@ -428,3 +428,42 @@ fn a_relist_for_a_type_the_name_moved_to_keeps_the_name_being_typed() {
     key(&mut d, EditKey::Insert("g".into()));
     assert_eq!(d.file_name(), "bc.jpeg", "the relist leaves the typed name");
 }
+
+#[test]
+fn a_pasted_dropped_or_completed_name_in_save_picks_its_type() {
+    let mut d = pictures_save();
+    d.focus = Focus::FileName;
+    d.ask_paste();
+    assert!(d.paste("photo.jpg"));
+    assert_eq!(d.filter(), 1, "a pasted name picks JPEG");
+
+    let (t, px) = (text(), Theme::default().fonts.size_px);
+    let f = d.layout(&t, px, R, &d.drawn.0.get()).filename;
+    let end = f.x + widgets::FIELD_PAD + t.measure("photo.jpg", false, px) + 4;
+    d.set_file_name("photo");
+    assert!(d.drag_over(&t, px, R, end, f.y + 5));
+    let dropped = crate::textedit::DropLine::Text(".bmp".into());
+    assert!(d.drop_text(&t, px, R, &dropped));
+    assert_eq!(d.file_name(), "photo.bmp");
+    assert_eq!(d.filter(), 2, "dropped text picks Bitmap");
+
+    d.completion().1.set_selected("photo.png");
+    d.name_edited();
+    assert_eq!(d.filter(), 0, "a completed name picks PNG");
+}
+
+#[test]
+fn a_typed_pattern_in_save_leaves_files_of_type() {
+    let mut d = pictures_save();
+    d.set_filter(1);
+    d.set_file_name("*.png");
+    assert_eq!(d.filter(), 1);
+}
+
+#[test]
+fn a_listed_name_with_a_question_mark_in_save_picks_its_type() {
+    let mut d = pictures_save();
+    d.set_listing(folder(1, None, vec![file("what?.jpg")]));
+    d.set_file_name("what?.jpg");
+    assert_eq!(d.filter(), 1, "JPEG");
+}

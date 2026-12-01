@@ -176,18 +176,16 @@ impl FileDlg {
     /// A File name whose last part holds `*` or `?` is a pattern, not a name
     /// to accept, unless a listed entry has that name. Folder mode takes no
     /// pattern.
+    pub(super) fn is_pattern(&self, name: &str) -> bool {
+        let pattern = name.rsplit('/').next().unwrap_or(name);
+        self.fields.mode != DlgMode::Folder
+            && pattern.contains(['*', '?'])
+            && !self.shell.entries.iter().any(|e| e.name == name)
+    }
+
     fn take_wildcard(&self, name: &str) -> Option<Event> {
-        let (dir, pattern) = match name.rfind('/') {
-            Some(i) => name.split_at(i + 1),
-            None => ("", name),
-        };
-        if self.fields.mode == DlgMode::Folder
-            || !pattern.contains(['*', '?'])
-            || self.shell.entries.iter().any(|e| e.name == name)
-        {
-            return None;
-        }
-        Some(Event::Wildcard {
+        let dir = name.rfind('/').map_or("", |i| &name[..=i]);
+        self.is_pattern(name).then(|| Event::Wildcard {
             dir: dir.to_string(),
             name: name.to_string(),
         })
