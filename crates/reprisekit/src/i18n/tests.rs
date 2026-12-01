@@ -126,6 +126,25 @@ fn the_locale_comes_from_language_then_the_message_locale() {
 }
 
 #[test]
+fn a_script_modifier_becomes_the_script() {
+    let got = requested(env_of(&[
+        ("LANGUAGE", "sr@latin:uz_UZ@cyrillic"),
+        ("LANG", "sr_RS.UTF-8@latin"),
+    ]));
+    assert_eq!(
+        got,
+        [lang("sr-Latn"), lang("uz-Cyrl-UZ"), lang("sr-Latn-RS")]
+    );
+    let installed = [lang("sr-Latn")];
+    let picked = negotiate(&got[2..], |l| installed.contains(l));
+    assert_eq!(
+        picked,
+        [lang("sr-Latn")],
+        "sr_RS@latin reaches an installed sr-Latn"
+    );
+}
+
+#[test]
 fn the_message_locales_keep_their_country_and_modifier() {
     let got = requested_locales(env_of(&[
         ("LANGUAGE", "sr@latin::de"),
@@ -156,6 +175,33 @@ fn installed_files_load_for_the_negotiated_language_user_dir_first() {
     let c = Catalog::load("demo", EN, &[lang("fr")], &dirs);
     assert_eq!(c.tr_args("file-menu", &[]), "&File", "fr has no demo.ftl");
     std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn a_region_matches_its_own_tag_or_the_bare_language_and_english_stops_the_list() {
+    let installed = [
+        lang("en-XA"),
+        lang("en-GB"),
+        lang("de"),
+        lang("pt-BR"),
+        lang("sr-Latn"),
+    ];
+    let pick = |req: &[&str]| -> Vec<String> {
+        let req: Vec<LanguageIdentifier> = req.iter().map(|r| lang(r)).collect();
+        (negotiate(&req, |l| installed.contains(l)).iter())
+            .map(ToString::to_string)
+            .collect()
+    };
+    assert_eq!(pick(&["en-US"]), [""; 0], "en-XA is not en-US");
+    assert_eq!(pick(&["en-XA"]), ["en-XA"]);
+    assert_eq!(
+        pick(&["en-GB", "de"]),
+        ["en-GB"],
+        "English answers before German"
+    );
+    assert_eq!(pick(&["de-AT", "pt-PT"]), ["de"], "pt-BR is not pt-PT");
+    assert_eq!(pick(&["sr-Latn-RS"]), ["sr-Latn"]);
+    assert_eq!(pick(&["fr", "pt-BR"]), ["pt-BR"]);
 }
 
 #[test]
