@@ -369,7 +369,7 @@ fn the_side_lists_move_with_their_pages() {
         "Remove is flush with the list"
     );
     let shortcuts = s.on_page(shortcuts(Area::MIN));
-    let delete = s.pages[Page::Keyboard.index()]
+    let delete = s.pages[Page::Shortcuts.index()]
         .item(SC_REMOVE)
         .unwrap()
         .rect;
@@ -811,7 +811,7 @@ fn render_the_pages() {
                 1,
             );
         }
-        if p == Page::Keyboard {
+        if p == Page::Shortcuts {
             draw_list(
                 &mut c,
                 &text,

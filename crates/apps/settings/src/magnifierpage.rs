@@ -206,7 +206,7 @@ fn reader_note(binds: &[Shortcut]) -> String {
 }
 
 /// The zoom note's lines: the keys bound to zoom-in, zoom-out and zoom-reset, then where to change
-/// them. A note too long for the group drops the pointer to the Keyboard page first.
+/// them. A note too long for the group drops the pointer to the Shortcuts page first.
 fn zoom_note(binds: &[Shortcut]) -> Vec<String> {
     type Note = fn(String) -> String;
     let keyed: [(&str, Note); 3] = [
@@ -221,7 +221,7 @@ fn zoom_note(binds: &[Shortcut]) -> Vec<String> {
         .filter_map(|(action, does)| keys_for(binds, action).map(does))
         .collect();
     let sentence = match parts.as_slice() {
-        [] => return vec![tr!("magnifierpage-no-keys-zoom-the-keyboard-page")],
+        [] => return vec![tr!("magnifierpage-no-keys-zoom")],
         [one] => one.clone(),
         [init @ .., last] => tr!(
             "magnifierpage-keys-and",
@@ -317,7 +317,7 @@ mod tests {
             zoom_note(&binds),
             [
                 "Super+= zooms in, up to 8x, Super+- zooms out and Super+0",
-                "goes back to 1x. The Keyboard page changes these keys.",
+                "goes back to 1x. The Shortcuts page changes these keys.",
             ]
         );
     }
@@ -333,7 +333,7 @@ mod tests {
         );
         assert_eq!(
             reader_note(&[]),
-            "No key turns it on. The Keyboard page binds one."
+            "No key turns it on. The Shortcuts page binds one."
         );
     }
 
@@ -348,18 +348,18 @@ mod tests {
             zoom_note(&binds),
             [
                 "Ctrl+Alt++ or Super+KP Add zooms in, up to 8x and",
-                "Ctrl+Alt+Home goes back to 1x. The Keyboard page changes",
+                "Ctrl+Alt+Home goes back to 1x. The Shortcuts page changes",
                 "these keys.",
             ]
         );
         assert_eq!(
             zoom_note(&[Shortcut::new("Super+Return", "terminal", "")]),
-            ["No keys zoom. The Keyboard page binds them."]
+            ["No keys zoom. The Shortcuts page binds them."]
         );
     }
 
     #[test]
-    fn a_zoom_note_too_long_drops_the_keyboard_page_and_keeps_three_lines() {
+    fn a_zoom_note_too_long_drops_the_shortcuts_page_and_keeps_three_lines() {
         let long = "Super+Ctrl+Alt+Shift+XF86AudioRaiseVolume";
         let binds = [
             Shortcut::new(long, "zoom-in", ""),
@@ -368,6 +368,6 @@ mod tests {
         ];
         let lines = zoom_note(&binds);
         assert_eq!(lines.len(), 3);
-        assert!(lines.iter().all(|l| !l.contains("Keyboard")), "{lines:?}");
+        assert!(lines.iter().all(|l| !l.contains("Shortcuts")), "{lines:?}");
     }
 }

@@ -194,7 +194,7 @@ fn a_bind_on_a_none_rows_keys_takes_that_row() {
 fn a_double_click_on_a_shortcut_edits_it_like_enter() {
     let mut a = app("shortcuts-double-click");
     let mut ctx = test_ctx();
-    a.open_page(Page::Keyboard, None);
+    a.open_page(Page::Shortcuts, None);
     press_side_row(&mut a, &mut ctx, 0, 1000);
     assert!(a.shortcut.is_none(), "one click only picks the row");
     press_side_row(&mut a, &mut ctx, 0, 1300);

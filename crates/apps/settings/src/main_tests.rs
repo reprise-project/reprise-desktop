@@ -312,7 +312,7 @@ fn the_shortcut_list_hangs_in_its_group_box_under_its_title() {
     use reprisekit::access::accesskit::Role;
     let (mut a, mut ctx) = (app("shortcut-group"), test_ctx());
     ctx.size = a.sheet.size;
-    a.open_page(Page::Keyboard, None);
+    a.open_page(Page::Shortcuts, None);
     let mut tree = reprisekit::access::Tree::window("Settings", ctx.size);
     a.describe(MAIN, &mut tree, &ctx);
     let shortcuts = tr!("pages-input-shortcuts");

@@ -63,7 +63,7 @@ impl SettingsApp {
         let permissions = self.on_page(pages::permissions(a));
         match registry::open(&self.sheet) {
             Page::Startup => Some((&mut self.list, list, &mut self.list_focus)),
-            Page::Keyboard => Some((&mut self.shortcuts, shortcuts, &mut self.shortcuts_focus)),
+            Page::Shortcuts => Some((&mut self.shortcuts, shortcuts, &mut self.shortcuts_focus)),
             Page::DefaultPrograms => Some((&mut self.types, types, &mut self.types_focus)),
             Page::Privacy => Some((
                 &mut self.permissions,
@@ -79,7 +79,7 @@ impl SettingsApp {
         match registry::open(&self.sheet) {
             Page::Startup => Some(tr!("pages-startup-list")),
             Page::DefaultPrograms => Some(tr!("defaultspage-types-list")),
-            Page::Keyboard => Some(tr!("pages-input-shortcuts")),
+            Page::Shortcuts => Some(tr!("pages-input-shortcuts")),
             Page::Privacy => Some(tr!("pages-system-app-permissions")),
             _ => None,
         }
@@ -88,7 +88,7 @@ impl SettingsApp {
     fn focus_side_list(&mut self, on: bool) {
         match registry::open(&self.sheet) {
             Page::Startup => self.focus_list(on),
-            Page::Keyboard => self.focus_shortcuts(on),
+            Page::Shortcuts => self.focus_shortcuts(on),
             Page::DefaultPrograms => self.focus_types(on),
             Page::Privacy => self.focus_permissions(on),
             _ => {}
@@ -180,7 +180,7 @@ impl SettingsApp {
     fn side_list_after(&self) -> Option<usize> {
         match registry::open(&self.sheet) {
             Page::Privacy => self.sheet.open().index_of(pages::PRIVACY_LOCATION),
-            Page::Keyboard => self.sheet.open().index_of(pages::SC_OVERLAY_MS),
+            Page::Shortcuts => self.sheet.open().index_of(pages::SC_OVERLAY_MS),
             _ => None,
         }
     }
@@ -236,7 +236,7 @@ impl SettingsApp {
     /// type the program chooser. `None` on a list with no such action.
     pub(crate) fn list_activate(&mut self) -> Option<Reply> {
         match registry::open(&self.sheet) {
-            Page::Keyboard => Some(self.edit_shortcut()),
+            Page::Shortcuts => Some(self.edit_shortcut()),
             Page::DefaultPrograms => Some(self.open_chooser()),
             _ => None,
         }

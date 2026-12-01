@@ -181,7 +181,7 @@ impl SettingsApp {
                 let r = self.on_page(pages::list(self.area()));
                 pages::draw_list(c, &ctx.text, &forms, &self.list, r, form_px, 1);
             }
-            if open == Page::Keyboard.index() {
+            if open == Page::Shortcuts.index() {
                 let r = self.on_page(pages::shortcuts(self.area()));
                 pages::draw_list(c, &ctx.text, &forms, &self.shortcuts, r, form_px, 1);
             }

@@ -420,43 +420,49 @@ fn the_keyboard_page_geometry() {
         Rect::new(328, 222, 20, 13)
     );
     assert_eq!(
-        rect(&s, Page::Keyboard, "shortcuts_group"),
-        Rect::new(20, 262, 358, 172)
-    );
-    assert_eq!(
-        rect(&s, Page::Keyboard, "shortcut_overlay"),
-        Rect::new(32, 280, 13, 13)
-    );
-    assert_eq!(
-        rect(&s, Page::Keyboard, "shortcut_overlay_ms"),
-        Rect::new(250, 276, 50, 20)
-    );
-    assert_eq!(shortcuts(Area::MIN), Rect::new(32, 298, 334, 108));
-    assert_eq!(
-        rect(&s, Page::Keyboard, SC_ADD),
-        Rect::new(129, 410, 75, 23)
-    );
-    assert_eq!(
-        rect(&s, Page::Keyboard, SC_EDIT),
-        Rect::new(210, 410, 75, 23)
-    );
-    assert_eq!(
-        rect(&s, Page::Keyboard, SC_REMOVE),
-        Rect::new(291, 410, 75, 23)
-    );
-    assert_eq!(
         rect(&s, Page::Keyboard, "osd_group"),
-        Rect::new(20, 442, 358, 40)
+        Rect::new(20, 262, 358, 40)
     );
     assert_eq!(
         rect(&s, Page::Keyboard, "osd_caps_lock"),
-        Rect::new(32, 460, 13, 13)
+        Rect::new(32, 280, 13, 13)
     );
     assert_eq!(
         rect(&s, Page::Keyboard, "osd_num_lock"),
-        Rect::new(199, 460, 13, 13)
+        Rect::new(199, 280, 13, 13)
     );
     inside_page(&s, Page::Keyboard);
+}
+
+#[test]
+fn the_shortcuts_page_geometry() {
+    let s = built();
+    assert_eq!(
+        rect(&s, Page::Shortcuts, "shortcuts_group"),
+        Rect::new(20, 44, 358, 438)
+    );
+    assert_eq!(
+        rect(&s, Page::Shortcuts, "shortcut_overlay"),
+        Rect::new(32, 62, 13, 13)
+    );
+    assert_eq!(
+        rect(&s, Page::Shortcuts, "shortcut_overlay_ms"),
+        Rect::new(250, 58, 50, 20)
+    );
+    assert_eq!(shortcuts(Area::MIN), Rect::new(32, 80, 334, 374));
+    assert_eq!(
+        rect(&s, Page::Shortcuts, SC_ADD),
+        Rect::new(129, 458, 75, 23)
+    );
+    assert_eq!(
+        rect(&s, Page::Shortcuts, SC_EDIT),
+        Rect::new(210, 458, 75, 23)
+    );
+    assert_eq!(
+        rect(&s, Page::Shortcuts, SC_REMOVE),
+        Rect::new(291, 458, 75, 23)
+    );
+    inside_page(&s, Page::Shortcuts);
 
     let lv = new_shortcut_list();
     let lay = listview::layout(
@@ -464,8 +470,8 @@ fn the_keyboard_page_geometry() {
         shortcuts(Area::MIN),
         &reprisekit::controls::metrics::ControlMetrics::CLASSIC,
     );
-    assert_eq!(lay.rows, 5, "five rows of 17 px under the header");
-    // The default list is longer than five rows, so the vertical bar is up; at 16 or 17 px the columns leave it room and no horizontal one appears.
+    assert_eq!(lay.rows, 20, "twenty rows of 17 px under the header");
+    // The default list is longer than twenty rows, so the vertical bar is up; at 16 or 17 px the columns leave it room and no horizontal one appears.
     for (scroll, action) in [(16, 194), (17, 193)] {
         let cm = reprisekit::controls::metrics::ControlMetrics {
             scroll,
@@ -478,7 +484,7 @@ fn the_keyboard_page_geometry() {
         let lay = listview::layout(&full, shortcuts(Area::MIN), &cm);
         assert!(lay.scrollbar.is_some());
         assert!(lay.hscroll.is_none(), "no horizontal bar at {scroll}");
-        assert_eq!(lay.rows, 5);
+        assert_eq!(lay.rows, 20);
     }
 }
 
@@ -954,7 +960,7 @@ fn shortcut_sheet_values_go_in_and_come_back_out() {
         ..Settings::default()
     };
     let s = with(&want);
-    let page = &s.pages[Page::Keyboard.index()];
+    let page = &s.pages[Page::Shortcuts.index()];
     assert_eq!(page.checked("shortcut_overlay"), Some(false));
     let mut got = Settings::default();
     read_all(&s, &mut got);
