@@ -544,7 +544,8 @@ fn scan_with(
         .map(|(p, _)| entry_with(Followed::of(&p), p, false, globs, shown));
     links.sort();
     let links: Vec<PathBuf> = links.into_iter().map(|(p, _)| p).collect();
-    let mut followed = reprisefs::listing::follow_links(links.clone(), follow, wait).into_iter();
+    let mut followed =
+        reprisefs::listing::follow_links(links.clone(), follow, wait, None).into_iter();
     let links = links
         .into_iter()
         .map(|p| entry_with(followed.next().unwrap_or_default(), p, true, globs, shown));

@@ -4,7 +4,8 @@
 //! nothing (`updatedb` also skips what it takes for a bind mount, which a
 //! btrfs `/home` subvolume is). Both match the text as a literal substring
 //! of the file name, ignoring case unless the [`Filter`] asks. With neither
-//! installed a search finds nothing.
+//! installed a search finds nothing. fd leaves out the network mounts below the
+//! folder, which may not answer; a search from inside one walks it.
 //!
 //! The database is as old as the last `updatedb`, so a plocate hit counts
 //! only while its path still exists, and when plocate answers, `fd` adds the
@@ -214,7 +215,7 @@ pub fn detect(root: &Path) -> Vec<Engine> {
 pub fn argv(engine: &Engine, q: &Query) -> Vec<OsString> {
     match engine {
         Engine::Plocate(bin, _) => plocate_argv(bin, q),
-        Engine::Fd(bin) => fd_argv(bin, q, None),
+        Engine::Fd(bin) => fd_argv(bin, q, None, &mounts()),
     }
 }
 
@@ -235,9 +236,15 @@ fn plocate_argv(bin: &Path, q: &Query) -> Vec<OsString> {
     v
 }
 
-/// fd's arguments; `within` keeps entries modified in the last that many seconds. Ignore files
-/// are not read, so a search inside a git checkout still finds its ignored files.
-fn fd_argv(bin: &Path, q: &Query, within: Option<u64>) -> Vec<OsString> {
+/// The mount table, which answers without waiting on any mount.
+fn mounts() -> Vec<u8> {
+    std::fs::read("/proc/self/mounts").unwrap_or_default()
+}
+
+/// fd's arguments; `within` keeps entries modified in the last that many seconds, `mounts` is
+/// [`mounts`]'s table. Ignore files are not read, so a search inside a git checkout still finds
+/// its ignored files.
+fn fd_argv(bin: &Path, q: &Query, within: Option<u64>, mounts: &[u8]) -> Vec<OsString> {
     let case = if q.filter.case_sensitive {
         "--case-sensitive"
     } else {
@@ -264,11 +271,9 @@ fn fd_argv(bin: &Path, q: &Query, within: Option<u64>) -> Vec<OsString> {
         v.push(format!("{secs}s").into());
     }
     // fd anchors a leading `/` at the root it walks.
-    for dir in fd_skips(&q.root) {
-        if let Ok(rel) = dir.strip_prefix(&q.root) {
-            v.push("--exclude".into());
-            v.push(format!("/{}", rel.display()).into());
-        }
+    for rel in fd_skips(&q.root, mounts) {
+        v.push("--exclude".into());
+        v.push(format!("/{}", glob_escape(&rel.to_string_lossy())).into());
     }
     v.push("--".into());
     v.push(q.text.as_str().into());
@@ -339,21 +344,53 @@ fn pseudo_below(root: &Path) -> impl Iterator<Item = &'static Path> {
         .filter(move |d| d.starts_with(root) && *d != root)
 }
 
-/// The trees fd keeps out of a walk from `root`: [`pseudo_below`], /run by its children but
-/// [`RUN_MEDIA`]. /run is a tmpfs, so listing it never blocks.
-fn fd_skips(root: &Path) -> Vec<PathBuf> {
-    let mut skips = Vec::new();
+/// `name` as a glob matching only itself.
+fn glob_escape(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    for c in name.chars() {
+        if matches!(c, '*' | '?' | '[' | ']' | '{' | '}' | '\\') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// The network mounts of `mounts` strictly below `root`, which may not answer, relative to it. A
+/// root reached through a link also holds the mounts below the folder it resolves to.
+fn network_below(root: &Path, mounts: &[u8]) -> Vec<PathBuf> {
+    let real = std::fs::canonicalize(root).ok();
+    let roots = [Some(root), real.as_deref()];
+    (crate::places::network_mounts(mounts).into_iter())
+        .filter_map(|m| {
+            (roots.iter().flatten())
+                .find_map(|r| m.strip_prefix(r).ok())
+                .filter(|rel| !rel.as_os_str().is_empty())
+                .map(Path::to_path_buf)
+        })
+        .collect()
+}
+
+/// The trees fd keeps out of a walk from `root`, relative to it: [`pseudo_below`], /run by its
+/// children but [`RUN_MEDIA`], and [`network_below`]. /run is a tmpfs, so listing it never blocks.
+fn fd_skips(root: &Path, mounts: &[u8]) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
     for dir in pseudo_below(root) {
         match dir == Path::new("/run") {
-            false => skips.push(dir.to_path_buf()),
-            true => skips.extend(
+            false => dirs.push(dir.to_path_buf()),
+            true => dirs.extend(
                 (std::fs::read_dir(dir).into_iter().flatten().flatten())
                     .map(|e| e.path())
                     .filter(|p| p != Path::new(RUN_MEDIA)),
             ),
         }
     }
+    let mut skips: Vec<PathBuf> = (dirs.iter())
+        .filter_map(|d| d.strip_prefix(root).ok().map(Path::to_path_buf))
+        .chain(network_below(root, mounts))
+        .collect();
     skips.sort();
+    skips.dedup();
     skips
 }
 
@@ -481,7 +518,13 @@ pub fn try_run(q: &Query, cancel: &AtomicBool) -> Option<Vec<PathBuf>> {
     if engines.is_empty() {
         return None;
     }
-    Some(run_engines(&engines, q, cancel, Arc::new(|_: &Path| true)))
+    Some(run_engines(
+        &engines,
+        q,
+        cancel,
+        Arc::new(|_: &Path| true),
+        &mounts(),
+    ))
 }
 
 /// What the launcher and Explorer's Search say when [`try_run`] finds no tool.
@@ -491,8 +534,15 @@ pub fn no_tool() -> String {
 
 /// [`try_run`] over `engines` in order. Each runs on what is left of the budget and the limit;
 /// once one finds something the search ends, except that plocate's hits send fd only after
-/// entries modified since plocate's database was written.
-fn run_engines(engines: &[Engine], q: &Query, cancel: &AtomicBool, admit: Admit) -> Vec<PathBuf> {
+/// entries modified since plocate's database was written. Neither answers from the network mounts
+/// of `mounts` below the root.
+fn run_engines(
+    engines: &[Engine],
+    q: &Query,
+    cancel: &AtomicBool,
+    admit: Admit,
+    mounts: &[u8],
+) -> Vec<PathBuf> {
     let started = Instant::now();
     let mut found = Vec::new();
     let mut seen = std::collections::HashSet::new();
@@ -503,8 +553,12 @@ fn run_engines(engines: &[Engine], q: &Query, cancel: &AtomicBool, admit: Admit)
             break;
         }
         let (argv, stale) = match engine {
-            Engine::Plocate(..) => (argv(engine, q), true),
-            Engine::Fd(bin) => (fd_argv(bin, q, within), false),
+            Engine::Plocate(..) => {
+                let away = network_below(&q.root, mounts);
+                let away = away.into_iter().map(|rel| q.root.join(rel)).collect();
+                (argv(engine, q), Some(away))
+            }
+            Engine::Fd(bin) => (fd_argv(bin, q, within, mounts), None),
         };
         let mut cmd = Command::new(&argv[0]);
         cmd.args(&argv[1..]);
@@ -531,24 +585,26 @@ fn run_engines(engines: &[Engine], q: &Query, cancel: &AtomicBool, admit: Admit)
 
 /// [`run`]'s reading half, for any command printing one path per line.
 pub fn collect(cmd: Command, q: &Query, cancel: &AtomicBool) -> Vec<PathBuf> {
-    collect_where(cmd, q, cancel, Arc::new(|_| true), false)
+    collect_where(cmd, q, cancel, Arc::new(|_| true), None)
 }
 
 type Admit = Arc<dyn Fn(&Path) -> bool + Send + Sync>;
 
-/// `stale` drops paths that no longer exist, for a tool answering from a database.
+/// `stale`, for a tool answering from a database, drops paths under its folders (the network
+/// mounts, unasked, as their files may not answer) and paths that no longer exist.
 fn collect_where(
     cmd: Command,
     q: &Query,
     cancel: &AtomicBool,
     admit: Admit,
-    stale: bool,
+    stale: Option<Vec<PathBuf>>,
 ) -> Vec<PathBuf> {
     let (filter, root) = (q.filter.clone(), q.root.clone());
     let mut lists = std::collections::HashMap::new();
     collect_with(cmd, q, cancel, move |path, stop| {
-        (!stale || std::fs::symlink_metadata(path).is_ok())
-            && (filter.hidden || !listed_below(&root, path, &mut lists))
+        (stale.as_ref()).is_none_or(|away| {
+            !away.iter().any(|m| path.starts_with(m)) && std::fs::symlink_metadata(path).is_ok()
+        }) && (filter.hidden || !listed_below(&root, path, &mut lists))
             && keep_meta(&filter, path)
             && admit(path)
             && keep_content(&filter, path, stop)
@@ -779,7 +835,7 @@ mod tests {
 
     #[test]
     fn fd_after_plocate_keeps_entries_changed_since_the_database() {
-        let v = fd_argv(Path::new("fd"), &q("/home/u", None), Some(4201));
+        let v = fd_argv(Path::new("fd"), &q("/home/u", None), Some(4201), b"");
         let at = v
             .iter()
             .position(|a| a == "--changed-within")
@@ -794,7 +850,7 @@ mod tests {
     #[test]
     fn a_search_from_the_root_never_enters_the_kernel_and_runtime_trees() {
         let excluded = |root: &str| -> Vec<String> {
-            let v = fd_argv(Path::new("fd"), &q(root, None), None);
+            let v = fd_argv(Path::new("fd"), &q(root, None), None, b"");
             (v.windows(2).filter(|w| w[0] == "--exclude"))
                 .map(|w| w[1].to_string_lossy().into_owned())
                 .collect()
@@ -832,6 +888,79 @@ mod tests {
     }
 
     #[test]
+    fn network_mounts_below_the_root_are_left_out_of_the_walk() {
+        let mounts = b"\
+/dev/sda2 / btrfs rw 0 0
+/dev/sda2 /home btrfs rw 0 0
+u@h:/ /home/u/nas fuse.sshfs rw 0 0
+//box/s /home/u/a\\040[b] cifs rw 0 0
+server:/x /mnt/nfs nfs4 rw 0 0
+/dev/sdb1 /home/u/usb fuseblk rw 0 0
+gocryptfs /home/u/vault fuse.gocryptfs rw 0 0
+u@h:/ /home/u nfs rw 0 0
+";
+        let excluded = |root: &str| -> Vec<String> {
+            let v = fd_argv(Path::new("fd"), &q(root, None), None, mounts);
+            (v.windows(2).filter(|w| w[0] == "--exclude"))
+                .map(|w| w[1].to_string_lossy().into_owned())
+                .collect()
+        };
+        assert_eq!(excluded("/home/u"), ["/a \\[b\\]", "/nas"]);
+        assert_eq!(
+            excluded("/home/u/nas"),
+            Vec::<String>::new(),
+            "a search inside one walks it"
+        );
+        assert!(excluded("/").contains(&"/mnt/nfs".to_string()));
+        assert!(excluded("/").contains(&"/home/u".to_string()));
+    }
+
+    #[test]
+    fn a_folder_opened_through_a_link_leaves_the_network_mounts_below_its_target_out() {
+        let t = tempfile::tempdir().unwrap();
+        let real = std::fs::canonicalize(t.path()).unwrap().join("real");
+        std::fs::create_dir_all(real.join("nas")).unwrap();
+        let link = t.path().join("home");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let mounts = format!("u@h:/ {}/nas fuse.sshfs rw 0 0\n", real.display());
+        let v = fd_argv(
+            Path::new("fd"),
+            &q(&link.to_string_lossy(), None),
+            None,
+            mounts.as_bytes(),
+        );
+        let excluded: Vec<_> = (v.windows(2).filter(|w| w[0] == "--exclude"))
+            .map(|w| w[1].to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(excluded, ["/nas"]);
+    }
+
+    #[test]
+    fn plocate_hits_inside_a_network_mount_below_the_root_are_dropped() {
+        let t = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(t.path()).unwrap();
+        std::fs::create_dir(root.join("nas")).unwrap();
+        let (remote, local) = (root.join("nas/note-remote"), root.join("note-local"));
+        std::fs::write(&remote, "x").unwrap();
+        std::fs::write(&local, "x").unwrap();
+        let body = format!(
+            "printf '%s\\n%s\\n' {} {}",
+            remote.display(),
+            local.display()
+        );
+        let plocate = Engine::Plocate(tool(&root, "plocate", &body), SystemTime::now());
+        let mounts = format!("u@h:/ {}/nas fuse.sshfs rw 0 0\n", root.display());
+        let found = run_engines(
+            &[plocate],
+            &q(&root.to_string_lossy(), None),
+            &AtomicBool::new(false),
+            Arc::new(|_| true),
+            mounts.as_bytes(),
+        );
+        assert_eq!(found, [local]);
+    }
+
+    #[test]
     fn a_plocate_hit_whose_file_is_gone_is_dropped() {
         let t = tempfile::tempdir().unwrap();
         let root = t.path();
@@ -848,6 +977,7 @@ mod tests {
             &query,
             &AtomicBool::new(false),
             Arc::new(|_| true),
+            b"",
         );
         assert_eq!(found, [root.join("note-kept")]);
     }
@@ -877,6 +1007,7 @@ mod tests {
             &query,
             &AtomicBool::new(false),
             Arc::new(|_| true),
+            b"",
         );
         assert_eq!(found, [old, new], "fd adds only the new file, once");
     }
