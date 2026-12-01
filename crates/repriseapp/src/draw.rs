@@ -174,7 +174,7 @@ impl Host {
         canvas.set_preedit(preedit);
         canvas.set_blink_only(blink_only);
         filedlg::follow_scale(&mut *self.app, id, scale, &mut self.ctx);
-        let fraction = match std::mem::take(&mut self.slots[i].layer_failed) {
+        let fraction = match self.slots[i].layer_failed {
             true => None,
             false => self.slots[i].scaling.layer_scale(),
         };

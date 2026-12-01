@@ -133,7 +133,7 @@ pub use clipboard::{
 pub use ctx::{Ctx, Poster, Waker};
 pub use deliver::TICK_MS;
 pub use dnd::{Accept, Actions, DragAction, DragOut, DropKind, Dropped, Offered, Staged, Uri};
-pub use event::{BTN_LEFT, BTN_RIGHT, Event, KeyInput, Mods, PointerInput};
+pub use event::{BTN_LEFT, BTN_RIGHT, Event, FinePoint, KeyInput, Mods, PointerInput};
 pub use fielddrop::{DropForm, FileDrop};
 pub use hangup::compositor_pid;
 pub use input::caps_lock;
@@ -219,8 +219,8 @@ struct Slot {
     glass_top: (i32, i32),
     /// The window's [`Extended::layer`], made the first time it shows one.
     layer: Option<layer::Layer>,
-    /// The layer's last show failed: the next draw goes without one, so the program draws the
-    /// rect into its canvas instead of leaving a hole.
+    /// The layer's show failed: the window draws without one from then on, so the program draws
+    /// the rect into its canvas instead of leaving a hole, and its layout settles.
     layer_failed: bool,
     /// The window's keyboard cues; `keys` is drawn as `Theme::access_keys`.
     cues: Cues,
@@ -445,6 +445,9 @@ struct Host {
     shape: grip::PointerShape,
     mods: Modifiers,
     pointer_pos: (i32, i32),
+    /// The live wl_pointer event's own-surface position, for the [`Extended::pointer_at`] that
+    /// precedes its delivery; a menu's, a screen reader's or a replayed event finds it gone.
+    fine_pointer: Option<(f64, f64)>,
     /// The scroll carry for columns and rows, dropped when the pointer leaves a surface.
     wheel: [reprisekit::pointer::WheelCarry; 2],
     pointer_in: Option<WinId>,
