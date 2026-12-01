@@ -23,12 +23,16 @@ pub enum Undoable {
     /// A move into another folder. `listed` when `from`'s folder's
     /// `.hidden` named the item and let go of it with the move
     /// ([`crate::jobs::PutEvent::Landed`]'s `unlisted`): undoing it lists
-    /// the item there again. `id` is the moved item's [`file_id`] at `to`.
+    /// the item there again. `id` is the moved item's [`file_id`] at `to`. `left` is the
+    /// [`file_id`] of the folder a move to another drive left at `from`, holding what it did not
+    /// move ([`crate::ops::Stayed::Part`]): undoing it puts the entries at `to` back into that
+    /// folder.
     Move {
         from: PathBuf,
         to: PathBuf,
         listed: bool,
         id: Option<FileId>,
+        left: Option<FileId>,
     },
     /// A rename, with the [`file_id`] of the item at `to` after it: undoing it refuses a different
     /// item that took the name since.
@@ -194,10 +198,40 @@ impl Undoable {
                 to,
                 listed,
                 id,
+                left,
             } => {
                 same_item(to, *id)?;
+                let never = std::sync::atomic::AtomicBool::new(false);
+                let meter = crate::progress::current();
+                let stop = meter.as_deref().map_or(&never, |m| &m.cancel);
+                if let Some(left) = left
+                    && std::fs::symlink_metadata(from).is_ok()
+                {
+                    same_item(from, Some(*left))?;
+                    let stayed = crate::ops::merge_back(to, from, stop)?;
+                    // The folder at `from` now holds more than the move took, so there is
+                    // nothing to redo.
+                    out.lost = true;
+                    if !stayed.is_empty() {
+                        out.unmerged.push(unmerged_text(from, to, &stayed));
+                    }
+                    return Ok(());
+                }
                 let unlisted = crate::hidden::is_listed(to) && to.parent() != from.parent();
-                crate::hidden::rename(to, from)?;
+                let stayed = crate::trash::move_to_free_until(to, from, stop)?;
+                if !stayed.is_empty() {
+                    // The move back crossed drives and left part at `to`: nothing to redo.
+                    out.lost = true;
+                    let name = to.file_name().unwrap_or_default().to_string_lossy();
+                    out.unmerged.push(stayed.text(&name, true));
+                    return Ok(());
+                }
+                if let Err(e) = crate::hidden::carry(to, from) {
+                    log::warn!(
+                        "reprisefs: moved {} back, but not its .hidden line: {e}",
+                        to.display()
+                    );
+                }
                 if *listed && let Err(e) = crate::hidden::list(from) {
                     log::warn!(
                         "reprisefs: moved {} back, but could not hide it: {e}",
@@ -209,6 +243,7 @@ impl Undoable {
                     to: from.clone(),
                     listed: unlisted,
                     id: file_id(from),
+                    left: None,
                 });
                 Ok(())
             }
@@ -227,7 +262,10 @@ impl Undoable {
                 if (&now.original, now.deleted) != (&t.original, t.deleted) {
                     return Err(replaced(&t.files));
                 }
-                trash::restore(&now)?;
+                let stayed = trash::restore(&now)?;
+                if !stayed.is_empty() {
+                    out.unmerged.push(stayed.text(&now.name, true));
+                }
                 (out.inverses).push(Undoable::Copied(t.original.clone(), landed(&t.original)));
                 Ok(())
             }
@@ -626,13 +664,15 @@ pub struct Rewrote {
 
 /// What reversing undo steps did besides: the `files/` path of each item a bin's cap erased to
 /// make room ([`UndoStack::forget_gone`]), each zip it rewrote ([`UndoStack::explain`]), and each
-/// reversed step's own reversal in the order they ran, `lost` when a step left none.
+/// reversed step's own reversal in the order they ran, `lost` when a step left none. `unmerged`
+/// tells, per Undo of a move that put back only part of what it moved, what stayed where.
 #[derive(Debug, Default)]
 pub struct Reversed {
     pub purged: Vec<PathBuf>,
     pub rewrote: Vec<(PathBuf, Rewrote)>,
     pub inverses: Vec<Undoable>,
     pub lost: bool,
+    pub unmerged: Vec<String>,
 }
 
 impl Reversed {
@@ -642,6 +682,54 @@ impl Reversed {
         self.rewrote.extend(later.rewrote);
         self.inverses.extend(later.inverses);
         self.lost |= later.lost;
+        self.unmerged.extend(later.unmerged);
+    }
+
+    /// The warning box, title and text, naming what the steps left where they found it, if any.
+    pub fn unmerged_box(&self) -> Option<(String, String)> {
+        (!self.unmerged.is_empty())
+            .then(|| (tr!("undo-move-part-title"), self.unmerged.join("\n\n")))
+    }
+}
+
+/// The text naming what the Undo of a move from `into` to `from` left in `from` ([`Unmerged`]).
+fn unmerged_text(into: &Path, from: &Path, stayed: &crate::ops::Unmerged) -> String {
+    let name = Path::new(from.file_name().unwrap_or_default());
+    let mut lines: Vec<String> = (stayed.named.iter())
+        .map(|(p, why)| {
+            let path = match p.as_os_str().is_empty() {
+                true => name.to_path_buf(),
+                false => name.join(p),
+            };
+            let path = path.to_string_lossy();
+            match why {
+                Some(why) => why.line(&path),
+                None => tr!("undo-kept-taken", path = path.as_ref()),
+            }
+        })
+        .collect();
+    if stayed.more > 0 {
+        lines.push(tr!("left-out-more", count = stayed.more));
+    }
+    let (folder, kept) = (
+        into.to_string_lossy(),
+        from.parent().unwrap_or(Path::new("/")),
+    );
+    let (kept, items) = (kept.to_string_lossy(), lines.join("\n"));
+    match &stayed.stopped {
+        None => tr!(
+            "undo-move-part",
+            folder = folder.as_ref(),
+            kept = kept.as_ref(),
+            items = items.as_str()
+        ),
+        Some(why) => tr!(
+            "undo-move-stopped",
+            folder = folder.as_ref(),
+            why = why.as_str(),
+            kept = kept.as_ref(),
+            items = items.as_str()
+        ),
     }
 }
 
@@ -1200,12 +1288,14 @@ mod tests {
                 to: "/b/x".into(),
                 listed: false,
                 id: None,
+                left: None,
             },
             Undoable::Move {
                 from: "/a/y".into(),
                 to: "/b/y".into(),
                 listed: false,
                 id: None,
+                left: None,
             },
         ]);
         let dirs = |u: &mut UndoStack| u.take().unwrap().dirs();
@@ -1388,11 +1478,129 @@ mod tests {
             to: to.clone(),
             listed: false,
             id: None,
+            left: None,
         });
 
         u.undo().unwrap().unwrap();
 
         assert!(from.exists() && !to.exists());
+    }
+
+    /// `proj` moved to `moved` with `kept.txt` left at the source, and the Undo that records it.
+    fn part_moved(t: &Path) -> (PathBuf, PathBuf, Undoable) {
+        let (from, to) = (t.join("proj"), t.join("moved"));
+        fs::create_dir_all(from.join("sub")).unwrap();
+        fs::create_dir_all(to.join("sub")).unwrap();
+        fs::write(from.join("kept.txt"), "kept").unwrap();
+        fs::write(from.join("sub/stays.txt"), "stays").unwrap();
+        fs::write(to.join("a.txt"), "a").unwrap();
+        fs::write(to.join("sub/b.txt"), "b").unwrap();
+        let undo = Undoable::Move {
+            from: from.clone(),
+            to: to.clone(),
+            listed: false,
+            id: file_id(&to),
+            left: file_id(&from),
+        };
+        (from, to, undo)
+    }
+
+    fn tree(dir: &Path) -> Vec<String> {
+        let mut out: Vec<String> = walk_names(dir, Path::new(""));
+        out.sort();
+        out
+    }
+
+    fn walk_names(dir: &Path, under: &Path) -> Vec<String> {
+        let mut out = Vec::new();
+        for e in fs::read_dir(dir).unwrap() {
+            let e = e.unwrap();
+            let rel = under.join(e.file_name());
+            if e.file_type().unwrap().is_dir() {
+                out.extend(walk_names(&e.path(), &rel));
+            }
+            out.push(rel.to_string_lossy().into_owned());
+        }
+        out
+    }
+
+    #[test]
+    fn undo_of_a_move_that_left_part_of_its_folder_merges_the_rest_back_into_it() {
+        let t = tempfile::tempdir().unwrap();
+        let (from, to, undo) = part_moved(t.path());
+        let mut out = Reversed::default();
+        undo.reverse(None, false, false, &mut out).unwrap();
+        assert_eq!(
+            tree(&from),
+            ["a.txt", "kept.txt", "sub", "sub/b.txt", "sub/stays.txt"]
+        );
+        assert!(!to.exists(), "the moved folder is emptied and goes");
+        assert!(out.lost && out.inverses.is_empty(), "nothing to redo");
+    }
+
+    #[test]
+    fn undo_of_a_part_move_keeps_both_files_where_a_name_is_taken_and_says_so() {
+        let t = tempfile::tempdir().unwrap();
+        let (from, to, undo) = part_moved(t.path());
+        fs::write(from.join("a.txt"), "newer").unwrap();
+        let mut out = Reversed::default();
+        undo.reverse(None, false, false, &mut out).unwrap();
+        assert_eq!(fs::read_to_string(from.join("a.txt")).unwrap(), "newer");
+        assert_eq!(fs::read_to_string(to.join("a.txt")).unwrap(), "a");
+        assert_eq!(tree(&to), ["a.txt"], "the rest went back");
+        assert!(from.join("sub/b.txt").exists());
+        assert!(out.lost, "nothing to redo");
+        let (title, text) = out.unmerged_box().expect("a box names what stayed");
+        assert_eq!(title, "Some Items Were Not Put Back");
+        let kept = t.path().display();
+        assert!(
+            text.starts_with(&format!(
+                "Undo put the moved items back in {}, except these, which stay in {kept}:",
+                from.display()
+            )),
+            "{text}"
+        );
+        assert!(
+            text.ends_with("\n\nmoved/a.txt (an item of that name is there already)"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_part_undo_of_a_move_takes_its_entry_and_leaves_nothing_to_redo() {
+        let t = tempfile::tempdir().unwrap();
+        let (from, _, undo) = part_moved(t.path());
+        fs::write(from.join("a.txt"), "newer").unwrap();
+        let mut u = UndoStack::default();
+        u.push(undo);
+        u.undo().unwrap().unwrap();
+        assert!(u.undo().is_none(), "the entry is done");
+        assert!(u.redo_head().is_none(), "nothing to redo");
+    }
+
+    #[test]
+    fn undo_of_a_part_move_refuses_another_folder_at_the_source_and_moves_nothing() {
+        let t = tempfile::tempdir().unwrap();
+        let (from, to, undo) = part_moved(t.path());
+        fs::rename(&from, t.path().join("away")).unwrap();
+        fs::create_dir(&from).unwrap();
+        let e = undo
+            .reverse(None, false, false, &mut Reversed::default())
+            .unwrap_err();
+        assert!(e.to_string().contains("a different item"), "{e}");
+        assert_eq!(tree(&to), ["a.txt", "sub", "sub/b.txt"]);
+        assert!(tree(&from).is_empty());
+    }
+
+    #[test]
+    fn undo_of_a_part_move_whose_remainder_is_gone_moves_the_folder_back() {
+        let t = tempfile::tempdir().unwrap();
+        let (from, to, undo) = part_moved(t.path());
+        fs::remove_dir_all(&from).unwrap();
+        undo.reverse(None, false, false, &mut Reversed::default())
+            .unwrap();
+        assert_eq!(tree(&from), ["a.txt", "sub", "sub/b.txt"]);
+        assert!(!to.exists());
     }
 
     #[test]
@@ -1406,6 +1614,7 @@ mod tests {
             to: to.clone(),
             listed: false,
             id: file_id(&to),
+            left: None,
         };
         fs::rename(&to, t.path().join("c.txt")).unwrap();
         u.push(moved.clone());
@@ -1931,6 +2140,7 @@ mod tests {
                 to: moved_to.clone(),
                 listed: false,
                 id: None,
+                left: None,
             },
             Undoable::Rename {
                 from: from.clone(),
@@ -2061,6 +2271,7 @@ mod tests {
             to: to.clone(),
             listed: false,
             id,
+            left: None,
         });
 
         u.undo().unwrap().unwrap();

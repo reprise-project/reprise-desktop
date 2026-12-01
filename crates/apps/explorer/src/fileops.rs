@@ -828,13 +828,17 @@ impl Explorer {
                     if replaced {
                         continue;
                     }
-                    let copied_only = left.stayed == reprisefs::ops::Stayed::Whole;
-                    put.batch.push(match op {
-                        DropOp::Move if !copied_only => Undoable::Move {
+                    use reprisefs::ops::Stayed;
+                    put.batch.push(match (op, left.stayed) {
+                        (DropOp::Move, Stayed::Nothing | Stayed::Part(_)) => Undoable::Move {
                             from: src.clone(),
                             to: dest,
                             listed: unlisted,
                             id,
+                            left: match left.stayed {
+                                Stayed::Part(id) => Some(id),
+                                _ => None,
+                            },
                         },
                         _ => Undoable::Copied(dest, copied),
                     });

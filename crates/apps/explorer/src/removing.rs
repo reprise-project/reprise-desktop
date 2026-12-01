@@ -360,6 +360,7 @@ impl Explorer {
             repriseapp::sound::event(repriseapp::sound::Event::TrashEmpty);
         }
         let undo = r.undo.take();
+        let unmerged = undo.as_ref().and_then(|u| u.reversed.unmerged_box());
         let mut restored = Vec::new();
         if let Some(u) = &undo {
             for d in &u.dirs {
@@ -397,10 +398,10 @@ impl Explorer {
                     });
                 }
                 ex.sync_undo();
-                match error {
-                    Some((e, left)) => ex.undo_failed(&e, left, redoing, ctx),
-                    None => Reply::redraw(),
-                }
+                // What a step put back only in part is told first; a failure after it queues.
+                let warned = unmerged.map(|(title, text)| ex.warning_over(None, &title, text, ctx));
+                let failed = error.map(|(e, left)| ex.undo_failed(&e, left, redoing, ctx));
+                warned.or(failed).unwrap_or_else(Reply::redraw)
             })
         });
         let mut reply = self.refresh(ctx);

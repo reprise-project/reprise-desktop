@@ -493,6 +493,7 @@ mod tests {
             to: to.join(n),
             listed: false,
             id: None,
+            left: None,
         };
         for n in ["a.txt", "b.txt", "c.txt"] {
             std::fs::write(to.join(n), n).unwrap();
