@@ -463,3 +463,49 @@ fn a_click_on_a_thumbnail_goes_to_its_page() {
     v.event(MAIN, Event::Pointer(press), &mut ctx);
     assert_eq!((v.current, v.focus), (1, Focus::Side));
 }
+
+#[test]
+fn at_scale_1_5_the_pages_draw_in_the_layer_at_device_px_and_keep_their_100_percent_size() {
+    let mut v = opened(fixture::pages(&[(200, 100); 2]));
+    let mut ctx = test_ctx();
+    key(&mut v, u32::from(b'0'), true, &mut ctx);
+    v.follow_fraction(MAIN, Some(1.5));
+    let c = settle(&mut v, &mut ctx, 2);
+    assert_eq!(status(&mut v, &ctx)[1], "100%");
+    let f = v.frame(&ctx).unwrap();
+    assert!(
+        (f.scale - 2.0).abs() < 1e-9,
+        "100% at 1.5 is 2 device px a point, the logical size of 100% at scale 1"
+    );
+    let at = v.layer(MAIN).expect("the pages show in the layer");
+    assert_eq!(at, f.lay.view);
+    let r = f.page(0);
+    let mid = (at.x + at.width / 2, at.y + at.height / 2);
+    assert_eq!(
+        c.get(mid.0, mid.1) >> 24,
+        0,
+        "the canvas leaves the pages clear"
+    );
+    let device = at.scaled_by(1.5);
+    let mut layer = Canvas::new(device.width as u32, device.height as u32);
+    v.draw_layer(MAIN, &mut layer, &ctx);
+    let px = |x: i32, y: i32| layer.get(x - device.x, y - device.y) & 0xFF_FFFF;
+    // The fixture's blue box spans points 20 to 120 across and 30 to 80 down.
+    let (left, row) = (r.x + 40, r.y + 110);
+    assert_eq!(
+        px(left, row),
+        0x00_00FF,
+        "the box's first device column is blue"
+    );
+    assert_eq!(
+        px(left - 1, row),
+        0xFF_FFFF,
+        "the column before it is paper"
+    );
+    assert_eq!(
+        px(r.x + 239, row),
+        0x00_00FF,
+        "the box's last device column"
+    );
+    assert_eq!(px(r.x + 240, row), 0xFF_FFFF, "and paper after it");
+}

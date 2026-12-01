@@ -149,6 +149,10 @@ struct Viewer {
     status_bar: bool,
     /// Device px per logical px of the main window's last draw.
     scale: i32,
+    /// The output's fractional scale the page column lays out at and shows in the window's layer.
+    fraction: Option<f64>,
+    /// The page view shown in the layer, logical px, while the last draw left it clear.
+    layer_at: Option<Rect>,
     icons_at: (i32, i32),
     /// Ctrl is held: the wheel zooms.
     ctrl: bool,
@@ -198,6 +202,8 @@ impl Viewer {
             printing: Printing::new(&tr!("name")),
             status_bar: true,
             scale: 1,
+            fraction: None,
+            layer_at: None,
             icons_at: (0, 0),
             ctrl: false,
             wheel_rows: 0,
@@ -468,6 +474,22 @@ impl App for Viewer {
 }
 
 impl Extended for Viewer {
+    fn follow_fraction(&mut self, win: WinId, scale: Option<f64>) {
+        if win == MAIN {
+            self.fraction = scale;
+        }
+    }
+
+    fn layer(&self, win: WinId) -> Option<Rect> {
+        (win == MAIN).then_some(self.layer_at).flatten()
+    }
+
+    fn draw_layer(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
+        if win == MAIN {
+            self.draw_layer_pages(c, ctx);
+        }
+    }
+
     fn follow_scale(&mut self, win: WinId, scale: i32, ctx: &mut Ctx) {
         if win == MAIN {
             self.scale = scale.max(1);

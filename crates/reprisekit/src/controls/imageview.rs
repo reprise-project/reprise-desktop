@@ -346,7 +346,7 @@ pub fn layout_at(v: &ImageView, r: Rect, s: i32, d: f64, cm: &ControlMetrics) ->
 }
 
 /// Logical length `n` in device px at `d` device px per logical px.
-fn device(n: i32, d: f64) -> i32 {
+pub fn device(n: i32, d: f64) -> i32 {
     (n as f64 * d).round() as i32
 }
 
