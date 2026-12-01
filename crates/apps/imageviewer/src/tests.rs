@@ -1761,16 +1761,57 @@ mod saving {
         assert!(dir.path().join("turned.png").exists());
         let mut v = opened(dir.path().join("a.bmp"));
         ctrl(&mut v, u32::from(b'r'), &mut ctx);
-        v.go(Step::Next);
-        press_button(&mut v, &mut ctx, 0);
-        v.saveas_picked(dir.path().join("stepped.png"));
-        assert!(!land(&mut v, &mut ctx).quit, "Yes on a step stays");
-        v.event(MAIN, Event::CloseRequest, &mut ctx);
-        assert!(v.questions.is_empty(), "the saved copy shows, unturned");
-        let mut v = opened(dir.path().join("a.bmp"));
-        ctrl(&mut v, u32::from(b'r'), &mut ctx);
         v.event(MAIN, Event::CloseRequest, &mut ctx);
         assert!(press_button(&mut v, &mut ctx, 1).quit, "No closes");
+    }
+
+    #[test]
+    fn yes_on_a_step_saves_the_copy_elsewhere_then_steps_in_the_folder() {
+        let dir = folder(&[("a.bmp", 4, 2), ("b.bmp", 4, 4), ("c.bmp", 2, 2)]);
+        let other = tempfile::tempdir().unwrap();
+        let mut ctx = test_ctx();
+        let mut v = opened(dir.path().join("a.bmp"));
+        ctrl(&mut v, u32::from(b'r'), &mut ctx);
+        v.go(Step::Next);
+        press_button(&mut v, &mut ctx, 0);
+        v.saveas_picked(other.path().join("turned.png"));
+        assert!(!land(&mut v, &mut ctx).quit, "Yes on a step stays open");
+        assert!(other.path().join("turned.png").exists());
+        assert_eq!(v.folder.current(), Some(dir.path().join("b.bmp").as_path()));
+        assert_eq!(v.status_texts(&ctx)[0], "b.bmp");
+        v.event(MAIN, Event::CloseRequest, &mut ctx);
+        assert!(v.questions.is_empty(), "the next picture shows unturned");
+    }
+
+    #[test]
+    fn yes_on_a_step_that_goes_nowhere_shows_the_saved_copy() {
+        let dir = folder(&[("a.bmp", 4, 2)]);
+        let other = tempfile::tempdir().unwrap();
+        let mut ctx = test_ctx();
+        let mut v = opened(dir.path().join("a.bmp"));
+        ctrl(&mut v, u32::from(b'r'), &mut ctx);
+        v.go(Step::Next);
+        press_button(&mut v, &mut ctx, 0);
+        v.saveas_picked(other.path().join("turned.png"));
+        assert!(!land(&mut v, &mut ctx).quit);
+        let copy = other.path().join("turned.png");
+        assert_eq!(v.folder.current(), Some(copy.as_path()));
+        v.event(MAIN, Event::CloseRequest, &mut ctx);
+        assert!(v.questions.is_empty(), "the saved copy shows, unturned");
+    }
+
+    #[test]
+    fn a_copy_saved_into_the_folder_joins_its_pictures_before_the_step() {
+        let dir = folder(&[("a.bmp", 4, 2), ("b.bmp", 4, 4)]);
+        let mut ctx = test_ctx();
+        let mut v = opened(dir.path().join("a.bmp"));
+        ctrl(&mut v, u32::from(b'r'), &mut ctx);
+        v.go(Step::Next);
+        press_button(&mut v, &mut ctx, 0);
+        v.saveas_picked(dir.path().join("z.png"));
+        land(&mut v, &mut ctx);
+        assert_eq!(v.folder.current(), Some(dir.path().join("b.bmp").as_path()));
+        assert_eq!(v.folder.position(), "2 of 3");
     }
 
     #[test]
