@@ -27,6 +27,7 @@ pub fn write(
     // A name left beside a Recycle Bin copy shares its inode, which a write in place would change.
     if std::fs::symlink_metadata(&path).is_ok_and(|m| std::os::unix::fs::MetadataExt::nlink(&m) > 1)
     {
+        drop_strays(dir, &path);
         std::fs::remove_file(&path)?;
     }
     crate::ops::write_document(&path, bytes)?;
@@ -43,7 +44,8 @@ pub fn stem(path: &Path) -> Option<&str> {
     Some(rest.rsplit_once('.').map_or(rest, |(stem, _)| stem))
 }
 
-/// The recovery files in `dir` ending in `.<ext>`, by name.
+/// The recovery files in `dir` ending in `.<ext>`, by name. A link a crash left beside one
+/// mid-decline ([`trash_named`]) is removed.
 pub fn found(dir: &Path, ext: &str) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
@@ -60,7 +62,41 @@ pub fn found(dir: &Path, ext: &str) -> Vec<PathBuf> {
         })
         .collect();
     found.sort();
+    for file in &found {
+        drop_strays(dir, file);
+    }
     found
+}
+
+/// Removes the names in `dir` other than recovery files that are hard links to `file`: only
+/// [`trash_named`] makes those in a program's private folder. Links are never followed. A
+/// second instance starting mid-decline can remove the link first; that decline then fails and
+/// the file is offered again.
+fn drop_strays(dir: &Path, file: &Path) {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(meta) = file.symlink_metadata() else {
+        return;
+    };
+    if meta.nlink() < 2 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in entries.flatten() {
+        let recovery = e
+            .file_name()
+            .to_str()
+            .is_some_and(|n| n.starts_with(PREFIX));
+        let linked = (e.metadata().ok())
+            .is_some_and(|m| m.is_file() && (m.dev(), m.ino()) == (meta.dev(), meta.ino()));
+        if !recovery && linked {
+            let path = e.path();
+            if let Err(err) = std::fs::remove_file(&path) {
+                log::warn!("{} stays: {err}", path.display());
+            }
+        }
+    }
 }
 
 /// When the work in `file` was kept, `2026-11-26 14.05` in local time: what tells one Untitled
@@ -176,6 +212,30 @@ mod tests {
         std::fs::hard_link(&file, &binned).unwrap();
         write(&dir, 42, "cat", "png", b"newer").unwrap();
         assert_eq!(std::fs::read(&binned).unwrap(), b"picture");
+        assert_eq!(std::fs::read(&file).unwrap(), b"newer");
+    }
+
+    #[test]
+    fn a_link_left_by_a_crash_mid_decline_goes_when_the_files_are_found_or_rewritten() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("paint");
+        let file = write(&dir, 42, "cat", "png", b"picture").unwrap();
+        let stray = dir.join("cat (recovered).png");
+        let other = dir.join("dog (recovered).png");
+        std::fs::hard_link(&file, &stray).unwrap();
+        std::fs::write(&other, b"other").unwrap();
+        assert_eq!(found(&dir, "png"), std::slice::from_ref(&file));
+        assert!(!stray.exists(), "found removes the stray link");
+        assert_eq!(std::fs::read(&file).unwrap(), b"picture");
+        assert_eq!(
+            std::fs::read(&other).unwrap(),
+            b"other",
+            "an unlinked file stays"
+        );
+
+        std::fs::hard_link(&file, &stray).unwrap();
+        write(&dir, 42, "cat", "png", b"newer").unwrap();
+        assert!(!stray.exists(), "a rewrite removes the stray link");
         assert_eq!(std::fs::read(&file).unwrap(), b"newer");
     }
 

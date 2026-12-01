@@ -160,15 +160,22 @@ fn read(path: &Path) -> Result<Vec<u8>, String> {
     reprisefs::ops::read_regular(path, Budget::viewer().file).map_err(|e| e.to_string())
 }
 
-/// Writes `bytes` to `to`, the error worded for the file a link leads to.
 fn write(to: &Path, bytes: &[u8]) -> Result<(), String> {
-    reprisefs::ops::write_document(to, bytes).map_err(|e| {
-        let target = std::fs::canonicalize(to).unwrap_or_else(|_| to.to_path_buf());
-        let folder = target.parent().unwrap_or(Path::new("/"));
-        let name = reprisefs::bincap::label(to);
-        let read_only = reprisefs::ops::is_read_only(&target).then_some(name.as_str());
-        reprisekit::ioerr::write_why(&e, &folder.display().to_string(), read_only)
-    })
+    reprisefs::ops::write_document(to, bytes).map_err(|e| write_failed(to, &e))
+}
+
+/// Why writing `to` failed, worded for the file `to` links to when it is a link, else for `to`
+/// in the folder as picked.
+pub(crate) fn write_failed(to: &Path, e: &std::io::Error) -> String {
+    let target = std::fs::symlink_metadata(to)
+        .is_ok_and(|m| m.file_type().is_symlink())
+        .then(|| std::fs::canonicalize(to).ok())
+        .flatten()
+        .unwrap_or_else(|| to.to_path_buf());
+    let folder = target.parent().unwrap_or(Path::new("/"));
+    let name = reprisefs::bincap::label(to);
+    let read_only = reprisefs::ops::is_read_only(&target).then_some(name.as_str());
+    reprisekit::ioerr::write_why(e, &folder.display().to_string(), read_only)
 }
 
 /// Writes `from`'s picture, turned as shown, to `to` encoded `how`. When the file changed after
