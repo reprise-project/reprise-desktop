@@ -3,7 +3,7 @@
 use super::*;
 use menu::{row, title};
 use repriseapp::{BTN_LEFT, KeyInput, PointerInput};
-use reprisekit::controls::imageview::LINE;
+use reprisekit::controls::imageview::{self, LINE};
 use reprisekit::controls::menubar::{Action, Key};
 use reprisekit::controls::statusbar;
 use reprisekit::pointer::{Nav, WHEEL_ROWS, nav_button};
@@ -75,11 +75,11 @@ impl Viewer {
     /// The arrows, Page Up and Down and Space scroll the pages.
     fn scroll_key(&mut self, sym: u32, shift: bool, ctx: &Ctx) -> Option<Reply> {
         let f = self.frame(ctx)?;
-        let s = self.scale;
-        let page = (f.lay.device_view().height - LINE * s).max(LINE * s);
+        let line = imageview::device(LINE, self.d());
+        let page = (f.lay.device_view().height - line).max(line);
         let by = match sym {
-            keysym::UP | keysym::KP_UP => -LINE * s,
-            keysym::DOWN | keysym::KP_DOWN => LINE * s,
+            keysym::UP | keysym::KP_UP => -line,
+            keysym::DOWN | keysym::KP_DOWN => line,
             keysym::PAGE_UP | keysym::KP_PAGE_UP => -page,
             keysym::PAGE_DOWN | keysym::KP_PAGE_DOWN => page,
             keysym::SPACE if shift => -page,

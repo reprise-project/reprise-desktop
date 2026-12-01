@@ -32,10 +32,10 @@ pub enum Zoom {
     Ratio(f64),
 }
 
-/// The largest ratio to 100% at output scale `s`: no page past [`MAX_SIDE`] px a side, the
-/// column under a billion px, and the image viewer's top step.
-pub fn max_ratio(sizes: &[(f32, f32)], column_h: f64, s: i32) -> f64 {
-    let px = POINT * f64::from(s.max(1));
+/// The largest ratio to 100% at `d` device px per logical px: no page past [`MAX_SIDE`] px a
+/// side, the column under a billion px, and the image viewer's top step.
+pub fn max_ratio(sizes: &[(f32, f32)], column_h: f64, d: f64) -> f64 {
+    let px = POINT * d.max(1.0);
     let side = sizes
         .iter()
         .map(|(w, h)| f64::from(w.max(*h)))
@@ -231,18 +231,18 @@ mod tests {
     #[test]
     fn the_zoom_stops_where_a_page_would_pass_the_pixmap_limit() {
         assert_eq!(
-            max_ratio(&[LETTER], 800.0, 1),
+            max_ratio(&[LETTER], 800.0, 1.0),
             32.0,
             "a letter page reaches the top step"
         );
         let poster = (14_400.0, 14_400.0);
-        let max = max_ratio(&[LETTER, poster], 15_000.0, 2);
+        let max = max_ratio(&[LETTER, poster], 15_000.0, 2.0);
         assert!(14_400.0 * max * POINT * 2.0 <= f64::from(MAX_SIDE));
         assert!(14_400.0 * (max + 0.01) * POINT * 2.0 > f64::from(MAX_SIDE));
         assert_eq!(step(max, true, max), max, "no step past it");
         assert_eq!(held(100.0, max), max);
         assert_eq!(held(0.0, max), imageview::ZOOMS[0]);
-        let long = max_ratio(&[LETTER], 792.0 * 100_000.0, 1);
+        let long = max_ratio(&[LETTER], 792.0 * 100_000.0, 1.0);
         assert!(792.0 * 100_000.0 * long * POINT <= COLUMN_MAX + 1.0);
     }
 

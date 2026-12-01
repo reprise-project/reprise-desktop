@@ -1,6 +1,9 @@
 //! The page area: the column of pages scrolled in an [`ImageView`], its zoom, the pictures it
 //! asks the renderer for, and its drawing. The scroller's content is the column at the zoom in
 //! device px, so the scroller itself always stands at one px per px.
+//!
+//! At a fractional output scale the column lays out at the output's own device px and draws in
+//! the window's layer ([`Viewer::draw_layer_pages`]); the canvas draws only the scrollbars.
 
 use std::cmp::Reverse;
 use std::ops::Range;
@@ -63,6 +66,21 @@ impl Frame {
     }
 }
 
+fn need(f: &Frame, i: usize, size: (f32, f32)) -> Option<[u32; 4]> {
+    let r = f.page(i);
+    let (pw, ph) = proto::page_px(size, f.scale as f32);
+    let seen =
+        (r.intersect(&f.lay.device_view())).intersect(&Rect::new(r.x, r.y, pw as i32, ph as i32));
+    (!seen.is_empty()).then(|| {
+        [
+            (seen.x - r.x) as u32,
+            (seen.y - r.y) as u32,
+            seen.width as u32,
+            seen.height as u32,
+        ]
+    })
+}
+
 pub(crate) fn moved(r: Rect, (dx, dy): (i32, i32)) -> Rect {
     Rect::new(r.x + dx, r.y + dy, r.width, r.height)
 }
@@ -73,20 +91,21 @@ fn column(sizes: &[(f32, f32)], scale: f64, gap: i32, margin: i32) -> Column {
     pagecolumn::pages(sizes, scale, pt(gap), pt(margin))
 }
 
-/// Device px per point for `zoom` in `area` (logical) at output scale `s`; a fitted column
-/// that outgrows the view's height leaves room for the scrollbar, `bar` logical px.
+/// Device px per point for `zoom` in `area` (logical) at `d` device px per logical px; a fitted
+/// column that outgrows the view's height leaves room for the scrollbar, `bar` logical px.
 fn scale_for(
     zoom: Zoom,
     sizes: &[(f32, f32)],
     area: Rect,
-    s: i32,
+    d: f64,
     (gap, margin): (i32, i32),
     bar: i32,
 ) -> f64 {
-    let px = POINT * f64::from(s);
+    let px = POINT * d;
     let tall: f64 = sizes.iter().map(|p| f64::from(p.1)).sum();
-    let max = max_ratio(sizes, tall, s);
-    let (w, h) = (area.width * s, area.height * s);
+    let max = max_ratio(sizes, tall, d);
+    let device = area.scaled_by(d);
+    let (w, h) = (device.width, device.height);
     let fit = |w: i32| match zoom {
         Zoom::Page => pagecolumn::fit_page(sizes, (w - 2 * margin, h - 2 * margin), 0.0),
         _ => pagecolumn::fit_width(sizes, w - 2 * margin, 0.0),
@@ -96,7 +115,7 @@ fn scale_for(
         Zoom::Width | Zoom::Page => {
             let mut scale = fit(w);
             if column(sizes, scale, gap, margin).size.1 > h {
-                scale = fit(w - bar * s);
+                scale = fit(w - imageview::device(bar, d));
             }
             scale / px
         }
@@ -137,24 +156,34 @@ fn moved_point(before: &Column, after: &Column, (x, y): (i32, i32)) -> (i32, i32
 }
 
 impl Viewer {
+    pub(crate) fn d(&self) -> f64 {
+        self.fraction.unwrap_or(f64::from(self.scale))
+    }
+
+    fn chrome_s(&self) -> i32 {
+        self.fraction
+            .map_or(self.scale, |d| (d.round() as i32).max(1))
+    }
+
     /// The page area laid out at the zoom, the scroller sized to the column. When the scale
     /// changed since the last layout, the page under the anchor stays where it was.
     pub(crate) fn frame(&mut self, ctx: &Ctx) -> Option<Frame> {
         let sizes = &self.doc.as_ref()?.pages;
         let area = self.page_area(ctx);
-        let s = self.scale;
+        let d = self.d();
         let cm = ctx.theme.controls();
         let paint = Paint {
-            s,
+            s: self.chrome_s(),
             ..ctx.theme.paint()
         };
         let reach = pagecolumn::reach(&paint);
-        let gap = SPACE * s + reach.top + reach.bottom;
-        let margin = SPACE * s + reach.left.max(reach.right).max(reach.top).max(reach.bottom);
-        let scale = scale_for(self.zoom, sizes, area, s, (gap, margin), cm.scroll);
+        let space = imageview::device(SPACE, d);
+        let gap = space + reach.top + reach.bottom;
+        let margin = space + reach.left.max(reach.right).max(reach.top).max(reach.bottom);
+        let scale = scale_for(self.zoom, sizes, area, d, (gap, margin), cm.scroll);
         let col = column(sizes, scale, gap, margin);
         self.pages.size = (col.size.0.max(1) as u32, col.size.1.max(1) as u32);
-        let lay = imageview::layout(&self.pages, area, s, &cm);
+        let lay = imageview::layout_at(&self.pages, area, self.scale, d, &cm);
         if let Some(old) = self.laid.filter(|o| o.scale != scale) {
             let before = column(sizes, old.scale, old.gap, old.margin);
             let b = old.view;
@@ -187,14 +216,15 @@ impl Viewer {
     /// The zoom as a ratio to 100%, for the status bar.
     pub(crate) fn ratio(&mut self, ctx: &Ctx) -> Option<f64> {
         let f = self.frame(ctx)?;
-        Some(f.scale / (POINT * f64::from(self.scale)))
+        Some(f.scale / (POINT * self.d()))
     }
 
     /// Zoom to `zoom`, keeping the page under logical point `at` (the view's top middle when
     /// `None`) in place.
     pub(crate) fn set_zoom(&mut self, zoom: Zoom, at: Option<(i32, i32)>) {
         self.zoom = zoom;
-        self.anchor = at.map(|(x, y)| (x * self.scale, y * self.scale));
+        let d = self.d();
+        self.anchor = at.map(|(x, y)| (imageview::device(x, d), imageview::device(y, d)));
     }
 
     /// One zoom step in (`up`) or out round logical point `at`.
@@ -204,7 +234,7 @@ impl Viewer {
         };
         let sizes = &self.doc.as_ref().expect("a document").pages;
         let tall: f64 = sizes.iter().map(|p| f64::from(p.1)).sum();
-        let max = max_ratio(sizes, tall, self.scale);
+        let max = max_ratio(sizes, tall, self.d());
         self.set_zoom(Zoom::Ratio(step(ratio, up, max)), at);
     }
 
@@ -243,87 +273,79 @@ impl Viewer {
         let Some(f) = self.frame(ctx) else {
             return false;
         };
-        let moved = self.pages.pan(0, rows * WHEEL_STEP * self.scale, &f.lay);
+        let moved = (self.pages).pan(0, imageview::device(rows * WHEEL_STEP, self.d()), &f.lay);
         if moved {
             self.scrolled(ctx);
         }
         moved
     }
 
-    /// The page area, and the asks for what it lacks: the visible pages' parts in view, then the
-    /// top of the next page. A page not yet drawn at the zoom shows its picture at another
-    /// zoom stretched ([`view::Cache::stand_in`]). Ground and pages are drawn in device px.
+    /// The page area, and the asks for what it lacks ([`Viewer::ask_pages`]). Ground and pages
+    /// are drawn in device px; with a layer the canvas leaves the view clear for
+    /// [`Viewer::draw_layer_pages`] and draws only the scrollbars.
     pub(crate) fn draw_pages(&mut self, c: &mut Canvas, ctx: &Ctx, wants: &mut Vec<Ask>) {
-        let area = self.page_area(ctx);
-        let paint = Paint {
-            s: self.scale,
-            ..ctx.theme.paint()
-        };
-        let px = ctx.theme.fonts.size_px;
+        self.layer_at = None;
         let Some(f) = self.frame(ctx) else {
+            let area = self.page_area(ctx);
             let cs = &ctx.theme.colors;
             let msg = self.blank_text();
+            let px = ctx.theme.fonts.size_px;
             imageview::draw_message(c, &ctx.text, area, &msg, (cs.window, cs.window_text), px);
             return;
         };
-        let b = f.lay.device_view();
-        c.in_device_px(|c| draw_workspace(c, &paint, b));
-        let sizes = &self.doc.as_ref().expect("a document").pages;
-        let message = tr!("page-failed");
-        let device_px = px * self.scale as u32;
-        let sc = f.scale as f32;
-        let shown = f.shown();
-        c.with_clip(f.lay.view, |c| {
-            for i in shown.clone() {
-                let r = f.page(i);
-                if self.failed.contains(&(i as u32)) {
-                    let msg = Some((&*ctx.text, message.as_str(), device_px));
-                    pagecolumn::draw_page(c, &paint, r, None, msg);
-                    continue;
-                }
-                let (pw, ph) = proto::page_px(sizes[i], sc);
-                let seen = r
-                    .intersect(&b)
-                    .intersect(&Rect::new(r.x, r.y, pw as i32, ph as i32));
-                if seen.is_empty() {
-                    pagecolumn::draw_page(c, &paint, r, None, None);
-                    continue;
-                }
-                let need = [
-                    (seen.x - r.x) as u32,
-                    (seen.y - r.y) as u32,
-                    seen.width as u32,
-                    seen.height as u32,
-                ];
-                match self.cache.find(i as u32, sc, need) {
-                    Some(p) => {
-                        let [x, y, w, h] = p.rect.map(|v| v as i32);
-                        let at = Rect::new(r.x + x, r.y + y, w, h);
-                        pagecolumn::draw_page(c, &paint, r, Some((&p.canvas, at)), None);
-                    }
-                    None => {
-                        let stand_in = self.cache.stand_in(i as u32, sc, need).map(|p| {
-                            let [x0, y0, x1, y1] = p.edges_at(sc).map(|v| v as i32);
-                            let at = Rect::new(r.x + x0, r.y + y0, x1 - x0, y1 - y0);
-                            (&p.canvas, at)
-                        });
-                        pagecolumn::draw_page(c, &paint, r, stand_in, None);
-                        let view = (b.width as u32, b.height as u32);
-                        wants.push(Ask {
-                            page: i as u32,
-                            scale: sc,
-                            rect: piece(sizes[i], f.scale, need, view),
-                        });
-                    }
-                }
+        self.ask_pages(&f, wants);
+        match self.fraction {
+            Some(_) => {
+                self.layer_at = Some(f.lay.view);
+                c.clear_rect(f.lay.view);
             }
-        });
+            None => c.with_clip(f.lay.view, |c| self.draw_column(c, ctx, &f, (0, 0))),
+        }
+        let paint = Paint {
+            s: 1,
+            ..ctx.theme.paint()
+        };
+        imageview::draw_bars(c, &paint, &self.pages, &f.lay);
+    }
+
+    /// The window's layer: the ground and the pages at the output's own device px.
+    pub(crate) fn draw_layer_pages(&mut self, c: &mut Canvas, ctx: &Ctx) {
+        if self.layer_at.is_none() {
+            return;
+        }
+        if let Some(f) = self.frame(ctx) {
+            let b = f.lay.device_view();
+            self.draw_column(c, ctx, &f, (b.x, b.y));
+        }
+    }
+
+    /// The asks for what the pages in view lack at the zoom, then for the top of the next page.
+    fn ask_pages(&mut self, f: &Frame, wants: &mut Vec<Ask>) {
+        let sizes = &self.doc.as_ref().expect("a document").pages;
+        let sc = f.scale as f32;
+        let b = f.lay.device_view();
+        let view = (b.width as u32, b.height as u32);
+        let shown = f.shown();
+        for i in shown.clone() {
+            if self.failed.contains(&(i as u32)) {
+                continue;
+            }
+            let Some(need) = need(f, i, sizes[i]) else {
+                continue;
+            };
+            if self.cache.find(i as u32, sc, need).is_none() {
+                wants.push(Ask {
+                    page: i as u32,
+                    scale: sc,
+                    rect: piece(sizes[i], f.scale, need, view),
+                });
+            }
+        }
         let next = shown.end;
         if next < sizes.len() && !self.failed.contains(&(next as u32)) {
             let (pw, ph) = proto::page_px(sizes[next], sc);
             let need = [0, 0, pw, ph.min(b.height.max(1) as u32)];
             if self.cache.find(next as u32, sc, need).is_none() {
-                let view = (b.width as u32, b.height as u32);
                 wants.push(Ask {
                     page: next as u32,
                     scale: sc,
@@ -331,7 +353,49 @@ impl Viewer {
                 });
             }
         }
-        imageview::draw_bars(c, &Paint { s: 1, ..paint }, &self.pages, &f.lay);
+    }
+
+    /// The ground and the pages of `f`, its device px moved back by `shift`: (0, 0) on the
+    /// canvas, the view's top-left in the layer. A page not yet drawn at the zoom shows its
+    /// picture at another zoom stretched ([`view::Cache::stand_in`]).
+    fn draw_column(&mut self, c: &mut Canvas, ctx: &Ctx, f: &Frame, (sx, sy): (i32, i32)) {
+        let paint = Paint {
+            s: self.chrome_s(),
+            ..ctx.theme.paint()
+        };
+        let back = |r: Rect| Rect::new(r.x - sx, r.y - sy, r.width, r.height);
+        c.in_device_px(|c| draw_workspace(c, &paint, back(f.lay.device_view())));
+        let device_px = imageview::device(ctx.theme.fonts.size_px as i32, self.d()) as u32;
+        let sizes = &self.doc.as_ref().expect("a document").pages;
+        let message = tr!("page-failed");
+        let sc = f.scale as f32;
+        for i in f.shown() {
+            let r = f.page(i);
+            if self.failed.contains(&(i as u32)) {
+                let msg = Some((&*ctx.text, message.as_str(), device_px));
+                pagecolumn::draw_page(c, &paint, back(r), None, msg);
+                continue;
+            }
+            let Some(need) = need(f, i, sizes[i]) else {
+                pagecolumn::draw_page(c, &paint, back(r), None, None);
+                continue;
+            };
+            match self.cache.find(i as u32, sc, need) {
+                Some(p) => {
+                    let [x, y, w, h] = p.rect.map(|v| v as i32);
+                    let at = Rect::new(r.x + x, r.y + y, w, h);
+                    pagecolumn::draw_page(c, &paint, back(r), Some((&p.canvas, back(at))), None);
+                }
+                None => {
+                    let stand_in = self.cache.stand_in(i as u32, sc, need).map(|p| {
+                        let [x0, y0, x1, y1] = p.edges_at(sc).map(|v| v as i32);
+                        let at = Rect::new(r.x + x0, r.y + y0, x1 - x0, y1 - y0);
+                        (&p.canvas, back(at))
+                    });
+                    pagecolumn::draw_page(c, &paint, back(r), stand_in, None);
+                }
+            }
+        }
     }
 
     pub(crate) fn blank_text(&self) -> String {
@@ -356,15 +420,14 @@ impl Viewer {
             let area = self.page_area(ctx);
             return pagecolumn::access(tree, ROOT, area, &name, &[], |_| String::new());
         };
-        let s = self.scale;
+        let d = self.d();
         let logical = |r: Rect| {
-            let (x, y) = (r.x.div_euclid(s), r.y.div_euclid(s));
-            Rect::new(
-                x,
-                y,
-                (r.right() + s - 1) / s - x,
-                (r.bottom() + s - 1) / s - y,
-            )
+            let (down, up) = (
+                |v: i32| (f64::from(v) / d).floor() as i32,
+                |v: i32| (f64::from(v) / d).ceil() as i32,
+            );
+            let (x, y) = (down(r.x), down(r.y));
+            Rect::new(x, y, up(r.right()) - x, up(r.bottom()) - y)
         };
         let shown: Vec<(usize, Rect)> = (f.shown())
             .map(|i| (i, logical(f.page(i)).intersect(&f.lay.view)))
@@ -394,13 +457,13 @@ mod tests {
     fn a_fitted_width_leaves_room_for_the_scrollbar_once_the_column_overflows() {
         let one = [(100.0, 50.0)];
         let area = Rect::new(0, 0, 220, 400);
-        let wide = scale_for(Zoom::Width, &one, area, 1, (10, 10), 16);
+        let wide = scale_for(Zoom::Width, &one, area, 1.0, (10, 10), 16);
         assert!(
             (wide - 2.0).abs() < 1e-9,
             "200 px of page across 220 less the margins"
         );
         let many = [(100.0, 50.0); 20];
-        let narrow = scale_for(Zoom::Width, &many, area, 1, (10, 10), 16);
+        let narrow = scale_for(Zoom::Width, &many, area, 1.0, (10, 10), 16);
         assert!(
             (narrow - 1.84).abs() < 1e-9,
             "the scrollbar's 16 px taken off"
