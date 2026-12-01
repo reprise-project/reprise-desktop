@@ -268,6 +268,21 @@ fn move_output(output: &Output, (x, y): (i32, i32)) {
     }
 }
 
+/// `pos` on an output that went from box `was` to `now`: at the same share of its width and
+/// height, so a scale change leaves the pointer over what it was over rather than in a corner.
+pub fn kept_on(pos: (f64, f64), was: Rect, now: Rect) -> (f64, f64) {
+    if was == now || was.width <= 0 || was.height <= 0 || now.width <= 0 || now.height <= 0 {
+        return pos;
+    }
+    let along = |p: f64, a: i32, al: i32, b: i32, bl: i32| {
+        f64::from(b) + (p - f64::from(a)) * f64::from(bl) / f64::from(al)
+    };
+    (
+        along(pos.0, was.x, was.width, now.x, now.width),
+        along(pos.1, was.y, was.height, now.y, now.height),
+    )
+}
+
 /// The point of `rects` nearest to `pos`: `pos` itself inside one, else
 /// the closest point on an edge (right and bottom excluded). None without a rect.
 pub fn closest_point(rects: &[Rect], pos: (f64, f64)) -> Option<(f64, f64)> {
@@ -757,6 +772,14 @@ impl State {
     /// The layout changed: place the outputs, then refit windows, taskbars, menus, wallpaper,
     /// icons, the login screen, output management clients and the pointer to them.
     pub fn update_layout(&mut self) {
+        let pos = self.pointer_location();
+        let pointed = (self.scene.outputs().iter()).find_map(|o| {
+            let r = laid_out(o).0.get()?;
+            let (x, y) = (pos.x.floor() as i32, pos.y.floor() as i32);
+            r.contains(x, y).then(|| (o.clone(), r))
+        });
+        // A locked or confined pointer stays where it is over its window, which keeps its place.
+        let pointed = pointed.filter(|_| self.pointers.constrained.is_none());
         self.place_outputs();
         self.drop_unused_scales();
         self.warm_popup_parts();
@@ -795,15 +818,23 @@ impl State {
         self.refit_wallpaper();
         crate::greeterview::refit(self);
         crate::outputmgmt::publish(self);
-        let pos = self.pointer_location();
+        let kept = pointed.and_then(|(o, was)| {
+            let now = self.layout_box(Some(&o));
+            self.scene
+                .outputs()
+                .contains(&o)
+                .then(|| kept_on((pos.x, pos.y), was, now))
+        });
+        let want = kept.unwrap_or((pos.x, pos.y));
         let rects: Vec<Rect> = self
             .scene
             .outputs()
             .iter()
             .map(|o| self.layout_box(Some(o)))
             .collect();
-        if let Some(p) = closest_point(&rects, (pos.x, pos.y))
-            && p != (pos.x, pos.y)
+        let now = self.pointer_location();
+        if let Some(p) = closest_point(&rects, want)
+            && p != (now.x, now.y)
         {
             self.repoint(p.into(), InputTime::now());
         }
@@ -1488,5 +1519,23 @@ mod tests {
         assert_eq!(closest_point(&rects, (-5.0, 2000.0)), Some((0.0, 999.0)));
         assert_eq!(closest_point(&rects, (5000.0, 10.0)), Some((1799.0, 10.0)));
         assert_eq!(closest_point(&[], (1.0, 1.0)), None);
+    }
+
+    #[test]
+    fn a_larger_scale_keeps_the_pointer_at_its_share_of_the_output() {
+        let mut h = crate::harness::Harness::new();
+        h.add_output("TEST-1", 1920, 1080, Some((0, 0)));
+        let two = h.add_output("TEST-2", 1440, 900, Some((1920, 0)));
+        h.dispatch();
+        h.pointer_to(1920.0 + 1200.0, 750.0);
+        let scale = smithay::output::Scale::Fractional(1.5);
+        two.change_current_state(None, None, Some(scale), None);
+        h.state.update_layout();
+        let p = h.state.pointer_location();
+        assert_eq!(
+            (p.x, p.y),
+            (1920.0 + 800.0, 500.0),
+            "two thirds of the way, as before"
+        );
     }
 }
