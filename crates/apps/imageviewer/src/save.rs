@@ -14,6 +14,7 @@ use reprisefs::stillfile::{self, Pixels, Still};
 use reprisekit::controls::dlgtemplate::{self, Template};
 use reprisekit::controls::filedlg::{DlgMode, Fields};
 use reprisekit::controls::msgbox;
+use reprisekit::kit_tr;
 use std::sync::Arc;
 
 pub(crate) const SAVE_AS: WinId = WinId::named("saveas");
@@ -76,10 +77,27 @@ pub(crate) struct Shown {
     by: Orient,
 }
 
+/// Where the viewer goes from a picture turned on screen only, once asked whether to save it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Leave {
+    Step(Step),
+    Show(PathBuf),
+    Quit,
+}
+
+/// A question's payload: Save As replacing a file written as a type, or leaving an unsaved
+/// turn.
+pub(crate) enum Question {
+    Replace(PathBuf, Still),
+    Leave(Leave),
+}
+
 /// Save As's dialog and the picture it was opened on.
 pub(crate) struct SaveAs {
     pub(crate) dlg: FileDlg,
     from: Shown,
+    /// Opened by Yes on a close: the viewer quits once the picture is saved.
+    quit: bool,
 }
 
 pub(crate) struct Saving {
@@ -213,7 +231,11 @@ impl Viewer {
         };
         dlg.set_file_name(&name.unwrap_or_default());
         dlg.set_filter(own.unwrap_or(0));
-        self.saveas = Some(SaveAs { dlg, from });
+        self.saveas = Some(SaveAs {
+            dlg,
+            from,
+            quit: false,
+        });
     }
 
     pub(crate) fn saveas_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
@@ -347,10 +369,12 @@ impl Viewer {
     /// box pressed meanwhile quits.
     pub(crate) fn save_woke(&mut self) -> Option<Reply> {
         let done = self.saving.as_ref()?.job.ended()?;
-        let Saving { path, close, .. } = self.saving.take()?;
+        let Saving {
+            path, mut close, ..
+        } = self.saving.take()?;
         match done {
             Ok(Saved::As) => {
-                self.saveas = None;
+                close |= self.saveas.take().is_some_and(|s| s.quit);
                 self.slide_due = None;
                 self.show(path);
             }
@@ -416,7 +440,55 @@ impl Viewer {
             max_w: 0,
         };
         let b = MsgBox::on_template(tr!("name"), Template::MessageBox, fields);
-        self.questions.ask_over(SAVE_AS, b, (path, how));
+        self.questions
+            .ask_over(SAVE_AS, b, Question::Replace(path, how));
+    }
+
+    /// Whether the picture shown is turned on screen only, a turn no file holds.
+    pub(crate) fn turn_unsaved(&self) -> bool {
+        self.view.turns != 0 && matches!(self.rewrite(), Some(Rewrite::ScreenOnly(_)))
+    }
+
+    /// Goes `to`, asking first while the picture is turned on screen only: Yes opens Save As
+    /// (a close then goes on once the picture is saved, a step stays), No goes and drops the
+    /// turn, Cancel stays.
+    pub(crate) fn leave(&mut self, to: Leave) -> Reply {
+        if !self.turn_unsaved() {
+            return self.go_to(to);
+        }
+        if (self.questions.iter()).any(|(_, q)| matches!(q, Question::Leave(_))) {
+            return Reply::none();
+        }
+        let name = (self.folder.current())
+            .map(reprisefs::bincap::label)
+            .unwrap_or_default();
+        let fields = msgbox::Fields {
+            text: tr!("save-turn", name = name),
+            icon: self.warn_icon.clone(),
+            buttons: vec![dlgtemplate::yes(), dlgtemplate::no(), kit_tr!("cancel")],
+            default: 0,
+            min_text_h: None,
+            min_w: 0,
+            max_w: 0,
+        };
+        let b = MsgBox::on_template(tr!("name"), Template::MessageBox, fields);
+        self.questions.ask(b, Question::Leave(to));
+        Reply::redraw_all()
+    }
+
+    fn go_to(&mut self, to: Leave) -> Reply {
+        match to {
+            Leave::Step(step) => self.step(step),
+            Leave::Show(path) => {
+                self.slide_due = None;
+                self.show(path);
+                Reply::redraw_all()
+            }
+            Leave::Quit => Reply {
+                quit: true,
+                ..Reply::none()
+            },
+        }
     }
 
     pub(crate) fn question_event(&mut self, win: WinId, ev: Event) -> Reply {
@@ -424,7 +496,15 @@ impl Viewer {
             .questions
             .event(win, &ev, &self.dialog_text, &self.forms)
         {
-            Answer::Closed((path, how), Some(0)) => self.save_as(path, how),
+            Answer::Closed(Question::Replace(path, how), Some(0)) => self.save_as(path, how),
+            Answer::Closed(Question::Leave(to), Some(0)) => {
+                self.saveas_dialog();
+                if let Some(s) = &mut self.saveas {
+                    s.quit = to == Leave::Quit;
+                }
+                Reply::redraw_all()
+            }
+            Answer::Closed(Question::Leave(to), Some(1)) => self.go_to(to),
             Answer::Closed(..) => Reply::redraw_all(),
             Answer::Redraw => Reply::redraw(),
             Answer::None => Reply::none(),

@@ -47,6 +47,8 @@ use reprisekit::theme::Theme;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
 
@@ -124,7 +126,7 @@ struct Viewer {
     /// Save As's last JPEG quality.
     quality: u8,
     /// Save As's question whether to replace a file, and the type to write it as.
-    questions: Asks<(PathBuf, reprisefs::stillfile::Still)>,
+    questions: Asks<save::Question>,
     /// The write running on its worker; the windows take no input meanwhile.
     saving: Option<save::Saving>,
     encoder: save::Encoder,
@@ -143,6 +145,8 @@ struct Viewer {
     recent: Recent,
     /// The picture opened, until its decode lands.
     opening: Option<PathBuf>,
+    /// The picture is turned on screen only, which holds off a log off; read on the bus's thread.
+    turned: Arc<AtomicBool>,
     /// Where growing the window to the picture it launched on stands.
     grow: Grow,
 }
@@ -214,6 +218,7 @@ impl Viewer {
             warn_icon: None,
             recent: Recent::at(DESKTOP, None),
             opening: None,
+            turned: Arc::default(),
             grow,
         };
         v.sync_menus();
@@ -366,11 +371,12 @@ impl Viewer {
         true
     }
 
-    /// The timer's deadline passed: the slideshow steps and a moving picture shows its next frame.
+    /// The timer's deadline passed: the slideshow steps (holding on a picture turned on screen
+    /// only) and a moving picture shows its next frame.
     fn due(&mut self, now: Instant) {
         if self.slide_due.is_some_and(|at| at <= now) {
             self.slide_due = Some(now + SLIDE);
-            if !self.asking() && self.folder.step(Step::Next) {
+            if !self.asking() && !self.turn_unsaved() && self.folder.step(Step::Next) {
                 self.load_current();
             }
         }
@@ -394,8 +400,12 @@ impl Viewer {
         }
     }
 
-    /// Step along the folder and open what lands there.
+    /// Step along the folder and open what lands there, asking first about an unsaved turn.
     fn go(&mut self, step: Step) -> Reply {
+        self.leave(save::Leave::Step(step))
+    }
+
+    fn step(&mut self, step: Step) -> Reply {
         if !self.folder.step(step) {
             return Reply::none();
         }
@@ -594,6 +604,7 @@ impl App for Viewer {
             }
         };
         self.sync_menus();
+        self.turned.store(self.turn_unsaved(), Ordering::Relaxed);
         let reply = match saved {
             Some(saved) => saved.and(reply),
             None => reply,
@@ -729,6 +740,8 @@ pub fn main(args: Vec<std::ffi::OsString>) {
     viewer.forms = repriseapp::start_forms();
     viewer.recent = Recent::new(DESKTOP);
     viewer.opening = viewer.folder.current().map(PathBuf::from);
+    let (turned, why) = (viewer.turned.clone(), tr!("logout-turned"));
+    reprisebus::inhibit::on_query_end(move || turned.load(Ordering::Relaxed).then(|| why.clone()));
     repriseapp::run(Box::new(viewer)).unwrap_or_else(|e| e.exit());
 }
 
