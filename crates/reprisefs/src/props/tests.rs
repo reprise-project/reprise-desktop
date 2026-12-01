@@ -21,6 +21,16 @@ fn short_sizes_drop_the_byte_count() {
 }
 
 #[test]
+fn thousands_groups_by_threes_from_the_right() {
+    assert_eq!(thousands(0), "0");
+    assert_eq!(thousands(999), "999");
+    assert_eq!(thousands(1_000), "1,000");
+    assert_eq!(thousands(361_672), "361,672");
+    assert_eq!(thousands(2_097_152), "2,097,152");
+    assert_eq!(thousands(1_234_567_890), "1,234,567,890");
+}
+
+#[test]
 fn sizes_and_counts_read_as_byte_counts() {
     assert_eq!(format_size(0), "0 bytes");
     assert_eq!(format_size(1), "1 byte");
@@ -116,16 +126,6 @@ fn a_properties_rename_runs_the_rename_rules_on_a_retyped_name() {
             .is_err_and(|t| t.contains("cannot contain")),
         "a slash is refused with the rename text: {refused:?}"
     );
-}
-
-#[test]
-fn thousands_groups_by_threes_from_the_right() {
-    assert_eq!(thousands(0), "0");
-    assert_eq!(thousands(999), "999");
-    assert_eq!(thousands(1_000), "1,000");
-    assert_eq!(thousands(361_672), "361,672");
-    assert_eq!(thousands(2_097_152), "2,097,152");
-    assert_eq!(thousands(1_234_567_890), "1,234,567,890");
 }
 
 #[test]

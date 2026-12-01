@@ -295,15 +295,32 @@ launcher-not-a-program = It no longer holds a program.
 launcher-no-marker = This drive can't keep the mark that allows a launcher, so the file was left as it was.
 launcher-is-a-link = It is a link to another file.
 
-## A size under a kilobyte
+## Sizes and rates
+# A size under a kilobyte.
 size-bytes =
     { $bytes ->
         [one] { NUMBER($bytes, useGrouping: "false") } byte
        *[other] { NUMBER($bytes, useGrouping: "false") } bytes
     }
-
-## A network rate in bytes per second: "999 B/s", "2.4 KB/s", "120 KB/s". $places is "tenths"
-## or "whole"; $unit is b, kb, mb or gb.
+# A size of a kilobyte or more: three significant digits, cut rather than rounded. $places is
+# "hundredths", "tenths" or "whole"; $unit is kb, mb, gb or tb.
+size-short =
+    { $places ->
+        [hundredths] { NUMBER($n, minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: "false") }
+        [tenths] { NUMBER($n, minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: "false") }
+       *[whole] { NUMBER($n, maximumFractionDigits: 0, useGrouping: "false") }
+    } { $unit ->
+        [kb] KB
+        [mb] MB
+        [gb] GB
+       *[tb] TB
+    }
+# A count with its digits grouped: "13,207,024,435".
+count = { NUMBER($n) }
+# A size-short with the exact count of bytes: "1.23 KB (1,260 bytes)".
+size-with-bytes = { $size } ({ NUMBER($bytes) } bytes)
+# A rate in bytes per second: "999 B/s", "2.4 KB/s", "120 KB/s". $places is "tenths" or
+# "whole"; $unit is b, kb, mb or gb.
 rate =
     { $places ->
         [tenths] { NUMBER($n, minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: "false") }
@@ -408,12 +425,12 @@ props-generic-file = File
 compressed-folder = Compressed (zipped) Folder
 # The Opens with line of a file whose type no program opens.
 props-no-program = No program chosen
-# $files and $folders are the grouped counts, $filesn and $foldersn the numbers that pick the plural.
+# $files and $folders are the counts; NUMBER groups them and they pick the plural.
 props-contains =
-    { $files } { $filesn ->
+    { NUMBER($files) } { $files ->
         [one] File
        *[other] Files
-    }, { $folders } { $foldersn ->
+    }, { NUMBER($folders) } { $folders ->
         [one] Folder
        *[other] Folders
     }

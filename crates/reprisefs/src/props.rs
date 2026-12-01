@@ -1339,19 +1339,10 @@ fn ids_in_list(text: &str, group: &str, mime: &str) -> Vec<String> {
 
 /// [`format_size`] without the bracketed byte count: "19.8 GB".
 pub fn short_size(bytes: u64) -> String {
-    let full = format_size(bytes);
-    match full.split_once(" (") {
-        Some((short, _)) => short.to_string(),
-        None => full,
-    }
-}
-
-/// The size text: "0 bytes" under a kilobyte, else three significant digits of KB / MB / GB, cut not rounded, then the byte count: "1.23 KB (1,260 bytes)".
-pub fn format_size(bytes: u64) -> String {
     if bytes < 1024 {
-        return tr!("size-bytes", bytes = bytes as i64);
+        return tr!("size-bytes", bytes = bytes);
     }
-    let units = ["KB", "MB", "GB", "TB"];
+    let units = ["kb", "mb", "gb", "tb"];
     let b = u128::from(bytes);
     let mut div: u128 = 1024;
     let mut unit = 0;
@@ -1360,36 +1351,31 @@ pub fn format_size(bytes: u64) -> String {
         unit += 1;
     }
     let h = b * 100 / div;
-    let short = if h < 1_000 {
-        format!("{}.{:02}", h / 100, h % 100)
+    let (n, places) = if h < 1_000 {
+        (h as f64 / 100.0, "hundredths")
     } else if h < 10_000 {
-        format!("{}.{}", h / 100, h % 100 / 10)
+        ((h / 10) as f64 / 10.0, "tenths")
     } else {
-        format!("{}", h / 100)
+        ((h / 100) as f64, "whole")
     };
-    format!("{short} {} ({} bytes)", units[unit], thousands(bytes))
+    tr!("size-short", n = n, places = places, unit = units[unit])
 }
 
-pub fn thousands(n: u64) -> String {
-    let digits = n.to_string();
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
+/// The size text: "0 bytes" under a kilobyte, else three significant digits of KB / MB / GB, cut not rounded, then the byte count: "1.23 KB (1,260 bytes)".
+pub fn format_size(bytes: u64) -> String {
+    if bytes < 1024 {
+        return short_size(bytes);
     }
-    out
+    tr!("size-with-bytes", size = short_size(bytes), bytes = bytes)
+}
+
+/// `n` with its digits grouped as the locale groups them: "13,207,024,435".
+pub fn thousands(n: u64) -> String {
+    tr!("count", n = n)
 }
 
 pub fn format_contains(files: u64, folders: u64) -> String {
-    tr!(
-        "props-contains",
-        files = thousands(files),
-        filesn = files,
-        folders = thousands(folders),
-        foldersn = folders,
-    )
+    tr!("props-contains", files = files, folders = folders)
 }
 
 /// The Properties sheet's date: "Today, September 10, 2026, 9:32:37 PM" (24-hour when `is_12h` is false).
