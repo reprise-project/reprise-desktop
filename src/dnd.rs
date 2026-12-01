@@ -865,7 +865,7 @@ impl State {
         }
     }
 
-    fn drag_finger(&self) -> Option<TouchSlot> {
+    pub(crate) fn drag_finger(&self) -> Option<TouchSlot> {
         self.dnd.drag.as_ref().and_then(|d| d.touch).map(|(s, _)| s)
     }
 
@@ -979,13 +979,14 @@ impl State {
         self.update_drag_cursor();
     }
 
-    /// The surface a drag at `pos` over `hit` goes to, and its origin.
+    /// The surface a drag at `pos` over `hit` goes to, and its origin; none while it is a keyring
+    /// prompt that refuses a drop ([`State::keyring_refuses_drop`]).
     fn drag_focus(
         &self,
         hit: Hit,
         pos: Point<f64, Logical>,
     ) -> Option<(WlSurface, Point<f64, Logical>)> {
-        match hit {
+        let focus = match hit {
             Hit::Surface {
                 surface, origin, ..
             } => Some((surface, origin)),
@@ -994,6 +995,23 @@ impl State {
                 hit: TaskbarHit::Task(i),
             } => self.button_drop(bar, i, pos),
             _ => None,
+        };
+        focus.filter(|(s, _)| !self.keyring_refuses_drop(s))
+    }
+
+    /// Just before a release drops the drag: a keyring prompt that took the keyboard under the
+    /// resting drag, and so refuses its drop now, loses the drag's focus first, and the drop lands
+    /// nowhere.
+    pub fn drag_refocus_before_drop(&mut self, time: InputTime) {
+        let focus = self.dnd.drag.as_ref().and_then(|d| d.focus.clone());
+        if !focus.is_some_and(|s| self.keyring_refuses_drop(&s)) {
+            return;
+        }
+        match self.dnd.drag.as_ref().and_then(|d| d.touch) {
+            Some((slot, at)) => {
+                self.drag_touch_motion(slot, at, time);
+            }
+            None => self.drag_motion(self.pointer_location(), time),
         }
     }
 

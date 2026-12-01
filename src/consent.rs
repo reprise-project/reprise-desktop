@@ -115,6 +115,14 @@ impl State {
         (self.keyring_arm()).is_some_and(|a| !a.key(0, Instant::now()))
     }
 
+    /// Whether a drag's drop on `surface` stays away from it: the keyring prompt a grant gave the
+    /// keyboard, while its arm is shut.
+    pub fn keyring_refuses_drop(&self, surface: &WlSurface) -> bool {
+        let w = self.window_for_surface(&crate::constraint::root_of(surface));
+        (self.keyring_grant.arm.as_ref())
+            .is_some_and(|(a, arm)| Some(*a) == w && !arm.is_open(Instant::now()))
+    }
+
     /// [`State::consent_refuses_press`] for a button, finger or tablet tip going down at `pos`.
     /// One on the keyring prompt a grant focused while another window has the keyboard gives the
     /// prompt the keyboard, starting its arm, and reaches nothing.
@@ -204,6 +212,7 @@ mod tests {
 
     const KEY_ESC: u32 = 1;
     const KEY_A: u32 = 30;
+    const KEY_ENTER: u32 = 28;
     const LEFT: u32 = 0x110;
 
     /// A consent prompt mapped with the keyboard, and a plain window of another client.
@@ -433,6 +442,13 @@ mod tests {
     /// The keyring's prompt mapped through an armed grant over the network program's window,
     /// with the keyboard.
     fn granted_prompt(h: &mut Harness) -> (TestClient, Toplevel) {
+        granted_prompt_over_network(h).1
+    }
+
+    /// [`granted_prompt`], and the network program's client and window under it.
+    fn granted_prompt_over_network(
+        h: &mut Harness,
+    ) -> ((TestClient, Toplevel), (TestClient, Toplevel)) {
         h.output("o", 800, 600);
         let mut net = h.connect_as(crate::mapfocus::TEST_NETWORK_PID);
         let chooser = h.map_toplevel(&mut net, "reprise.network", 600, 440);
@@ -451,7 +467,7 @@ mod tests {
             !arm.is_open(now) && arm.is_open(now + CONSENT_ARM),
             "its arm started as it got the keyboard"
         );
-        (gcr, prompt)
+        ((net, chooser), (gcr, prompt))
     }
 
     fn centre(h: &Harness, t: &Toplevel) -> (f64, f64) {
@@ -569,6 +585,144 @@ mod tests {
         h.state.send_paste();
         h.roundtrip(&mut gcr);
         assert!(!gcr.side.keys.is_empty(), "a paste after the arm types");
+    }
+
+    #[test]
+    fn the_keyring_prompt_a_grant_focused_ignores_an_input_methods_text_right_after_it_opens() {
+        let mut h = Harness::new();
+        let (mut gcr, prompt) = granted_prompt(&mut h);
+        let mut ime = h.connect();
+        ime.input_method();
+        h.roundtrip(&mut ime);
+        let ti = gcr.text_input();
+        h.roundtrip(&mut gcr);
+        gcr.side.text_inputs[ti].enable();
+        gcr.side.text_inputs[ti].commit();
+        h.roundtrip(&mut gcr);
+        h.roundtrip(&mut ime);
+        assert!(
+            ime.side.ims[0].active(),
+            "the prompt's entry has the input method"
+        );
+        ime.im_commit_string(0, "x");
+        h.roundtrip(&mut ime);
+        h.roundtrip(&mut gcr);
+        assert!(
+            gcr.side.text_commits.is_empty(),
+            "text typed ahead reaches nothing"
+        );
+        age_keyring_arm(&mut h, prompt.id, CONSENT_ARM);
+        ime.im_commit_string(0, "y");
+        h.roundtrip(&mut ime);
+        h.roundtrip(&mut gcr);
+        assert_eq!(gcr.side.text_commits, ["y"], "text after the arm types");
+    }
+
+    /// A key pressed as the prompt took the keyboard reaches the input method's grab, which echoes
+    /// it through its virtual keyboard.
+    #[test]
+    fn the_keyring_prompt_a_grant_focused_ignores_an_input_methods_echo_right_after_it_opens() {
+        let mut h = Harness::new();
+        let (mut gcr, prompt) = granted_prompt(&mut h);
+        let mut ime = h.connect();
+        ime.input_method();
+        h.roundtrip(&mut ime);
+        ime.grab_keyboard(0);
+        let vk = ime.virtual_keyboard();
+        h.roundtrip(&mut ime);
+        let echo = |h: &mut Harness, ime: &mut TestClient, gcr: &mut TestClient| {
+            for down in [true, false] {
+                h.key(KEY_ENTER, down);
+                ime.vk_key(vk, KEY_ENTER, down);
+                h.roundtrip(ime);
+            }
+            h.roundtrip(gcr);
+        };
+        echo(&mut h, &mut ime, &mut gcr);
+        assert_eq!(
+            gcr.side.keys,
+            [],
+            "the echo of a key typed ahead reaches nothing"
+        );
+        age_keyring_arm(&mut h, prompt.id, CONSENT_ARM);
+        echo(&mut h, &mut ime, &mut gcr);
+        assert_eq!(
+            gcr.side.keys,
+            [(KEY_ENTER, true), (KEY_ENTER, false)],
+            "an echo after the arm types"
+        );
+    }
+
+    /// A drag of text from the network program's window, at a point the prompt leaves bare, held
+    /// over the middle of `prompt`, which the press put behind that window and which takes the
+    /// keyboard back: its arm `open` or shut.
+    fn drag_onto(
+        h: &mut Harness,
+        (net, chooser): (&mut TestClient, &Toplevel),
+        prompt: &Toplevel,
+        open: bool,
+    ) {
+        let p = h.state.win(prompt.id).unwrap().frame_rect();
+        let w = h.state.win(chooser.id).unwrap();
+        let (x, y) = (w.x + w.geom.client.x + 5, w.y + w.geom.client.y + 5);
+        assert!(
+            !(p.x..p.x + p.width).contains(&x) || !(p.y..p.y + p.height).contains(&y),
+            "the drag starts beside the prompt"
+        );
+        h.pointer_to(f64::from(x), f64::from(y));
+        h.button(crate::input::BTN_LEFT, true);
+        h.roundtrip(net);
+        net.start_text_drag(chooser.shell);
+        h.roundtrip(net);
+        assert!(h.state.drag_running(), "the drag started");
+        h.state.focus_window(prompt.id);
+        if open {
+            age_keyring_arm(h, prompt.id, CONSENT_ARM);
+        }
+        let (cx, cy) = centre(h, prompt);
+        h.pointer_to(cx, cy);
+        assert!(
+            matches!(
+                h.state.scene_hit(Point::from((cx, cy))),
+                crate::input::Hit::Surface { window: Some(w), .. } if w == prompt.id
+            ),
+            "the drag is over the prompt"
+        );
+    }
+
+    #[test]
+    fn the_keyring_prompt_a_grant_focused_takes_no_drop_right_after_it_opens() {
+        let mut h = Harness::new();
+        let ((mut net, chooser), (mut gcr, prompt)) = granted_prompt_over_network(&mut h);
+        gcr.side.takes_drags = true;
+        gcr.data_device();
+        h.roundtrip(&mut gcr);
+        drag_onto(&mut h, (&mut net, &chooser), &prompt, false);
+        h.roundtrip(&mut gcr);
+        h.button(crate::input::BTN_LEFT, false);
+        h.roundtrip(&mut gcr);
+        assert_eq!(gcr.side.drops, 0, "a drop right away reaches nothing");
+        drag_onto(&mut h, (&mut net, &chooser), &prompt, true);
+        h.roundtrip(&mut gcr);
+        h.button(crate::input::BTN_LEFT, false);
+        h.roundtrip(&mut gcr);
+        assert_eq!(gcr.side.drops, 1, "a drop after the arm lands");
+    }
+
+    #[test]
+    fn the_keyring_prompt_takes_no_drop_of_a_drag_resting_on_it_as_it_gets_the_keyboard() {
+        let mut h = Harness::new();
+        let ((mut net, chooser), (mut gcr, prompt)) = granted_prompt_over_network(&mut h);
+        gcr.side.takes_drags = true;
+        gcr.data_device();
+        h.roundtrip(&mut gcr);
+        drag_onto(&mut h, (&mut net, &chooser), &prompt, true);
+        h.roundtrip(&mut gcr);
+        h.state.focus_window(chooser.id);
+        h.state.focus_window(prompt.id);
+        h.button(crate::input::BTN_LEFT, false);
+        h.roundtrip(&mut gcr);
+        assert_eq!(gcr.side.drops, 0, "its arm started again under the drag");
     }
 
     #[test]

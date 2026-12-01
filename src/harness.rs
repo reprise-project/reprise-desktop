@@ -1418,6 +1418,16 @@ impl TestClient {
         source
     }
 
+    /// Starts a drag of text, offered for a copy, from shell `shell`'s surface under the last
+    /// button press.
+    pub fn start_text_drag(&mut self, shell: usize) {
+        let source = self.data_source(&["text/plain"], b"x");
+        source.set_actions(wl_data_device_manager::DndAction::Copy);
+        let origin = self.side.shells[shell].surface.clone();
+        let serial = self.side.button_serial;
+        (self.data_device()).start_drag(Some(&source), &origin, None, serial);
+    }
+
     /// The client's data device, made on first use. The selection it hears lands in
     /// [`ClientSide::selection`].
     pub fn data_device(&mut self) -> wl_data_device::WlDataDevice {
@@ -1482,6 +1492,19 @@ impl TestClient {
             grab_mods: Vec::new(),
         });
         i
+    }
+
+    /// Input method `i` commits `text` to the focused text input, at the serial of the `done`s
+    /// it heard.
+    pub fn im_commit_string(&mut self, i: usize, text: &str) {
+        let im = &self.side.ims[i];
+        let done = im
+            .events
+            .iter()
+            .filter(|e| matches!(e, ImHeard::Done))
+            .count();
+        im.obj.commit_string(text.into());
+        im.obj.commit(done as u32);
     }
 
     pub fn destroy_input_method(&mut self, i: usize) {
@@ -1738,6 +1761,8 @@ pub struct ClientSide {
     pub text_inputs: Vec<ZwpTextInputV3>,
     /// Whether each of `text_inputs` heard an `enter` it has not heard a `leave` after.
     pub text_input_entered: Vec<bool>,
+    /// The text each `commit_string` to a text input carried.
+    pub text_commits: Vec<String>,
     pub vks: Vec<ZwpVirtualKeyboardV1>,
     pub shells: Vec<Shell>,
     /// Each key event the keyboard heard: its evdev code and whether it went down.
@@ -1781,6 +1806,10 @@ pub struct ClientSide {
     offers: Vec<(wl_data_offer::WlDataOffer, Vec<String>)>,
     /// The clipboard selection's offer, while there is one.
     pub selection: Option<wl_data_offer::WlDataOffer>,
+    /// Whether the data device takes each drag that enters, as `text/plain` copied.
+    pub takes_drags: bool,
+    /// The drops the data device heard.
+    pub drops: u32,
 }
 
 impl ClientSide {
@@ -2086,6 +2115,16 @@ impl wc::Dispatch<wl_data_device::WlDataDevice, ()> for ClientSide {
         match ev {
             wl_data_device::Event::DataOffer { id } => st.offers.push((id, Vec::new())),
             wl_data_device::Event::Selection { id } => st.selection = id,
+            wl_data_device::Event::Enter {
+                serial,
+                id: Some(offer),
+                ..
+            } if st.takes_drags => {
+                offer.accept(serial, Some("text/plain".into()));
+                let copy = wl_data_device_manager::DndAction::Copy;
+                offer.set_actions(copy, copy);
+            }
+            wl_data_device::Event::Drop => st.drops += 1,
             _ => {}
         }
     }
@@ -2447,6 +2486,9 @@ impl wc::Dispatch<ZwpTextInputV3, usize> for ClientSide {
         match ev {
             zwp_text_input_v3::Event::Enter { .. } => st.text_input_entered[i] = true,
             zwp_text_input_v3::Event::Leave { .. } => st.text_input_entered[i] = false,
+            zwp_text_input_v3::Event::CommitString { text } => {
+                st.text_commits.push(text.unwrap_or_default())
+            }
             _ => {}
         }
     }
