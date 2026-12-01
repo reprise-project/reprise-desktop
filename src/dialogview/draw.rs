@@ -53,8 +53,9 @@ impl State {
         self.redraw_nodes(Vec::new(), &[tree.into()]);
     }
 
-    /// Fit dialog `index` to the theme and its output's usable area and scale and lay it out again;
-    /// one whose new size runs past the area's edge moves back inside.
+    /// Fit dialog `index` to the theme and its output's usable area and scale and lay it out again,
+    /// the session end's picture too; one whose new size runs past the area's edge moves back
+    /// inside.
     pub fn refit_dialog(&mut self, index: usize) {
         let Some(output) = self.dialogs.views.get(index).map(|v| v.output.clone()) else {
             return;
@@ -77,6 +78,7 @@ impl State {
         {
             self.move_dialog(index, x, y);
         }
+        crate::sessionend::fit_icon(self, index);
     }
 
     pub fn invalidate_dialogs(&mut self) {

@@ -84,6 +84,12 @@ impl State {
         }
     }
 
+    /// The output a dialog with no parent opens on: the pointer's, else the first.
+    pub(crate) fn new_dialog_output(&self) -> Option<Output> {
+        let pos = self.pointer_location();
+        (self.output_at(pos.x, pos.y)).or_else(|| self.scene.outputs().first().cloned())
+    }
+
     /// Show `d` on top, as `parent`'s child when given; returns its view, None with no output to
     /// show it on.
     pub(crate) fn open_view(&mut self, mut d: Dialog, parent: Option<u64>) -> Option<u64> {
@@ -94,12 +100,9 @@ impl State {
                 let (w, h) = v.layout.size;
                 (Rect::new(v.x, v.y, w, h), v.output.clone())
             });
-        let pos = self.pointer_location();
         let out = match &owner {
             Some((_, out)) => out.clone(),
-            None => {
-                (self.output_at(pos.x, pos.y)).or_else(|| self.scene.outputs().first().cloned())?
-            }
+            None => self.new_dialog_output()?,
         };
         let area = self.usable_area(Some(&out));
         if area.width <= 0 {
@@ -558,8 +561,7 @@ impl State {
     /// a question or a job's progress stays up. A Welcome panel, frozen over the output it left,
     /// closes, as does every dialog once no output is left.
     pub fn move_dialogs_off_scene(&mut self) {
-        let pos = self.pointer_location();
-        let onto = (self.output_at(pos.x, pos.y)).or_else(|| self.scene.outputs().first().cloned());
+        let onto = self.new_dialog_output();
         let (mut i, mut removed, mut on_taskbar) = (0, false, false);
         while i < self.dialogs.views.len() {
             let v = &self.dialogs.views[i];

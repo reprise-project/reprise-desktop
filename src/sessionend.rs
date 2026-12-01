@@ -2155,7 +2155,8 @@ fn sync_prompt(state: &mut State) {
             }
             log::info!("session end: prompting for {} rows", fields.rows.len());
             let waits = state.icons.waits();
-            fields.icon = warning_icon(state);
+            let scale = state.draw_scale_at(state.new_dialog_output().as_ref());
+            fields.icon = warning_icon(state, scale);
             let waited = state.icons.waits() != waits;
             let t = &state.config.theme;
             let d =
@@ -2168,25 +2169,41 @@ fn sync_prompt(state: &mut State) {
     }
 }
 
-/// The prompt's picture ([`crate::icon::unread_first`]): the warning sign, else the question mark.
-fn warning_icon(state: &mut State) -> Option<crate::raster::Canvas> {
+/// The prompt's picture at draw scale `scale` ([`crate::icon::unread_first`]): the warning sign,
+/// else the question mark.
+fn warning_icon(state: &mut State, scale: i32) -> Option<crate::raster::Canvas> {
     let names = ["dialog-warning", "dialog-question"];
-    crate::icon::unread_first(&mut state.icons, names, 32).map(Arc::unwrap_or_clone)
+    let px = crate::dialog::ICON_PX * scale.max(1);
+    crate::icon::unread_first(&mut state.icons, names, px).map(Arc::unwrap_or_clone)
 }
 
 /// Icons landed while the prompt showed a stand-in for its picture: it looks it up again.
 pub(crate) fn icons_landed(state: &mut State) {
-    let Some(i) = prompt_index(state) else {
-        return;
-    };
-    let waits = state.icons.waits();
-    let icon = warning_icon(state);
-    state.note_icon_waits(waits, crate::icon::IconWaiter::SessionEnd);
-    let form = state.dialogs.views[i].dialog.form_mut();
-    if let (Some(f), Some(icon)) = (form, icon)
-        && f.set_icon(icon)
+    if let Some(i) = prompt_index(state)
+        && fit_icon(state, i)
     {
         state.redraw_dialog(i);
+    }
+}
+
+/// Puts the picture at the draw scale of its output in dialog `index`, when that is the prompt;
+/// true when the picture changed.
+pub(crate) fn fit_icon(state: &mut State, index: usize) -> bool {
+    let Some(v) = state
+        .dialogs
+        .views
+        .get(index)
+        .filter(|v| is_prompt(&v.dialog))
+    else {
+        return false;
+    };
+    let scale = state.draw_scale_at(Some(&v.output.clone()));
+    let waits = state.icons.waits();
+    let icon = warning_icon(state, scale);
+    state.note_icon_waits(waits, crate::icon::IconWaiter::SessionEnd);
+    match (state.dialogs.views[index].dialog.form_mut(), icon) {
+        (Some(f), Some(icon)) => f.set_icon(icon),
+        _ => false,
     }
 }
 
@@ -3550,6 +3567,48 @@ mod tests {
             Err(Refused::Unsupported)
         );
         assert!(f.set.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_warning_icon_is_drawn_at_the_scale_of_the_prompts_output() {
+        use smithay::output::Scale;
+        let root = crate::icon::svg_theme(&["dialog-warning"], &[]);
+        let mut h = crate::icon::two_outputs("classic", &root);
+        let one = (h.state.scene.outputs().iter())
+            .find(|o| o.name() == "TEST-1")
+            .cloned()
+            .unwrap();
+        let rescale = |h: &mut crate::harness::Harness, s| {
+            one.change_current_state(None, None, Some(s), None);
+            h.state.update_layout();
+            crate::icon::land(h);
+        };
+        let width = |h: &crate::harness::Harness| picture(h).map(|c| c.width);
+        h.pointer_to(100.0, 100.0);
+        rescale(&mut h, Scale::Fractional(1.5));
+        h.state.ending = Some(Ending {
+            goal: Goal::LogOff,
+            cmd: None,
+            aim: Aim::Clear,
+            updates: Updates::Leave,
+            holders: None,
+            overridden: Vec::new(),
+            reasons: Vec::new(),
+            stop: None,
+            timer: None,
+            reports: None,
+            stage: closing(machine::Mode::Prompted),
+            password: Password::No,
+            unasked: Vec::new(),
+        });
+        sync_prompt(&mut h.state);
+        crate::icon::land(&mut h);
+        assert_eq!(width(&h), Some(64), "drawn at 2 for 150%");
+        rescale(&mut h, Scale::Integer(1));
+        assert_eq!(width(&h), Some(32), "at 100%");
+        rescale(&mut h, Scale::Fractional(1.25));
+        assert_eq!(width(&h), Some(64), "at 125%");
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
