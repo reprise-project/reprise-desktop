@@ -17,14 +17,15 @@ use reprisekit::trackbar::{self, TrackBar};
 use crate::model::{
     DESKTOPS_MAX, DIM_INACTIVE_MAX, HIDDEN_FRAME_RATE_MAX, HOT_CORNERS, PAGER_MARKS,
     PREVIEW_FPS_MAX, SNAP_DISTANCE_MAX, SWITCH_ANIMATIONS, SWITCH_MS_MAX, SWITCHER_SIZES,
-    SWITCHER_STYLES, Shortcut, TASKBAR_BUTTONS, TASKBAR_POSITIONS, TITLE_DOUBLE_CLICKS, keys_for,
-    snap_layouts_problem,
+    SWITCHER_STYLES, Settings, Shortcut, TASKBAR_BUTTONS, TASKBAR_POSITIONS, TITLE_DOUBLE_CLICKS,
+    keys_for, snap_layouts_problem,
 };
 use reprisekit::tr;
 
 const CUSTOMIZE_W: i32 = 84;
-/// The Taskbar page's first part check box, under the note on what follows the interface.
-const CHECKS_Y: i32 = 118;
+/// The Taskbar page's first part check box, under the notes on what follows the interface and
+/// on the bar's height at the text size.
+const CHECKS_Y: i32 = 129;
 
 /// The Alt+Tab chord as the switcher's labels name it.
 fn alt_tab() -> String {
@@ -271,6 +272,18 @@ pub(super) const DURATION_CONTROLS: [&str; 3] =
 /// note while reduce motion greys those rows.
 pub(super) const DESKTOP_MOTION_NOTE: &str = "desktop_animation_note";
 pub(super) const SLIDE_MOTION_NOTE: &str = "taskbar_slide_note";
+/// Under the Taskbar page's note: blank at 100% text, else the height the text size grows the
+/// bar to ([`taskbar_height_note`]).
+pub(super) const TASKBAR_HEIGHT_NOTE: &str = "taskbar_height_note";
+pub(super) fn taskbar_height_note(s: &Settings) -> String {
+    match s.text_size > 100 {
+        true => tr!(
+            "pages-desktop-taskbar-height-at-text-size",
+            height = crate::appearancepage::bar_height(s).to_string()
+        ),
+        false => String::new(),
+    }
+}
 pub(super) fn motion_note() -> String {
     tr!("pages-desktop-off-while-reduce-motion-is-on")
 }
@@ -375,11 +388,12 @@ pub fn virtual_desktops(a: Area) -> Form {
     Form::new(items)
 }
 
-/// The edge the bar sits on, its height and how windows become task buttons, the note that the
-/// page follows the interface, then one check box per optional part of the taskbar (Customize...
-/// beside the idle icons' row, which stays put on a wide page) with the calendar events' note
-/// ([`show_events`]), auto-hide with its three triggers indented under it, the live window
-/// pictures and their rate, and the Start button's logo and glow.
+/// The edge the bar sits on, its height and how windows become task buttons, the notes that the
+/// page follows the interface and on the bar's height at the text size, then one check box per
+/// optional part of the taskbar (Customize... beside the idle icons' row, which stays put on a
+/// wide page) with the calendar events' note ([`show_events`]), auto-hide with its three
+/// triggers indented under it, the live window pictures and their rate, and the Start button's
+/// logo and glow.
 pub fn taskbar(a: Area) -> Form {
     let mut items = vec![
         Item::label_at(
@@ -452,6 +466,7 @@ pub fn taskbar(a: Area) -> Form {
             "pages-desktop-left-unchanged-the-settings-on-this"
         )]),
     ));
+    items.push(Item::label_at(TASKBAR_HEIGHT_NOTE, X, 113, a.w, ""));
     let row_y = |i: usize| CHECKS_Y + 18 * i as i32;
     let tray = checks.iter().position(|c| c.0 == "taskbar_tray_overflow");
     let tray_y = row_y(tray.expect("the idle icons have a row"));
@@ -494,7 +509,7 @@ pub fn taskbar(a: Area) -> Form {
     items.push(Item::check(
         "taskbar_auto_hide",
         X,
-        280,
+        291,
         &tr!("pages-desktop-auto-hide-the-taskbar"),
     ));
     let reveals = [
@@ -503,19 +518,19 @@ pub fn taskbar(a: Area) -> Form {
         &tr!("pages-desktop-show-when-a-window-needs-attention"),
     ];
     for (i, (id, text)) in REVEAL_CONTROLS.into_iter().zip(reveals).enumerate() {
-        items.push(Item::check(id, X, 298 + 18 * i as i32, text).under_check());
+        items.push(Item::check(id, X, 309 + 18 * i as i32, text).under_check());
     }
     items.push(Item::check(
         "preview_taskbar",
         X,
-        352,
+        363,
         &tr!("pages-desktop-show-live-window-pictures-over-taskbar"),
     ));
     let [fps_label, fps] = spin(
         "fps_label",
         "previews_fps",
         X,
-        372,
+        383,
         110,
         &tr!("pages-desktop-refresh-rate"),
         (1, PREVIEW_FPS_MAX as i32),
@@ -524,7 +539,7 @@ pub fn taskbar(a: Area) -> Form {
     let fps_units = Item::label_at(
         "fps_units",
         X + 170,
-        372,
+        383,
         a.w - 188,
         &tr!("pages-desktop-times-a-second-alt-tab-too", keys = alt_tab()),
     );
@@ -534,25 +549,25 @@ pub fn taskbar(a: Area) -> Form {
         Item::check(
             "start_icon",
             X,
-            394,
+            405,
             &tr!("pages-desktop-show-the-icon-themes-logo-on"),
         ),
         Item::label_at(
             "orb_glow_label",
             X,
-            418,
+            429,
             110,
             &tr!("pages-desktop-start-button-glow"),
         ),
         Item::new(
             "glass_orb_glow",
-            Rect::new(X + 114, 412, glow_w, trackbar::HEIGHT),
+            Rect::new(X + 114, 423, glow_w, trackbar::HEIGHT),
             Control::TrackBar(TrackBar::new(100, 101).paged(10, 5)),
         ),
         Item::label_at(
             "orb_glow_note",
             X + GLOW_NOTE_X + glow_w,
-            418,
+            429,
             a.w - GLOW_NOTE_X - glow_w,
             &tr!("pages-desktop-glass-only"),
         ),

@@ -4,7 +4,8 @@ use super::appearance::{ANIM_CONTROLS, HOVER_CONTROLS, MOTION_CONTROLS, NL_CONTR
 use super::desktop::{
     DESKTOP_CONTROLS, DESKTOP_MOTION_NOTE, DRAG_SNAP_CONTROLS, DURATION_CONTROLS, FLIP_NOTE,
     FPS_CONTROLS, GLOW_CONTROLS, OVERVIEW_NOTE, REVEAL_CONTROLS, SEARCH_NOTE, SLIDE_MOTION_NOTE,
-    flip_note, follow_contents, motion_note, overview_note, search_note, slide_motion_text,
+    TASKBAR_HEIGHT_NOTE, flip_note, follow_contents, motion_note, overview_note, search_note,
+    slide_motion_text, taskbar_height_note,
 };
 use super::input::{
     BOUNCE_CONTROLS, MOUSE_KEYS_CONTROLS, SLOW_CONTROLS, STICKY_CONTROLS, TOUCHPAD_CONTROLS,
@@ -851,6 +852,7 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     for id in DRAG_SNAP_CONTROLS {
         wp.set_enabled(id, s.snap_enabled);
     }
+    sheet.pages[Page::Taskbar.index()].set_text(TASKBAR_HEIGHT_NOTE, &taskbar_height_note(s));
     let dp = &mut sheet.pages[Page::VirtualDesktops.index()];
     for id in DESKTOP_CONTROLS {
         dp.set_enabled(id, many);
