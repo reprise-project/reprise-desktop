@@ -139,6 +139,7 @@ impl State {
             on_top: self.stays_on_top(w),
             open_here: self.open_here_state(w),
             mini: self.mini_views.of(w).is_some(),
+            mini_view: crate::miniview::offered(self, w),
             desktops: self.desktops.count,
             sticky: self.win(self.home(w)).is_some_and(|h| h.sticky),
             screens: self.carry_outputs().len(),

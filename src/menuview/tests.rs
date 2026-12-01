@@ -898,6 +898,7 @@ fn every_window_menu_and_window_list_row_with_an_arrow_opens_a_submenu() {
         on_top: false,
         open_here: OpenHereState::Off,
         mini: false,
+        mini_view: true,
         desktops: 2,
         screens: 1,
         sticky: false,

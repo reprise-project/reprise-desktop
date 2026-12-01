@@ -84,6 +84,9 @@ pub struct WindowMenuState {
     pub open_here: OpenHereState,
     /// Mini View is checked: the window has one open.
     pub mini: bool,
+    /// The window can have a mini view (`miniview::offered`); else Mini View is greyed but to
+    /// close an open one.
+    pub mini_view: bool,
     pub desktops: usize,
     /// Show on All Desktops is checked and Move to Desktop greyed.
     pub sticky: bool,
@@ -157,7 +160,13 @@ pub fn window_menu(
         let enabled = state.open_here != OpenHereState::Greyed;
         group.push((OpenHere, tr!("start-win-open-here"), enabled, None, None));
     }
-    group.push((MiniView, tr!("start-win-mini-view"), true, None, None));
+    group.push((
+        MiniView,
+        tr!("start-win-mini-view"),
+        state.mini_view || state.mini,
+        None,
+        None,
+    ));
     if state.desktops > 1 {
         group.push((
             AllDesktops,
@@ -375,6 +384,7 @@ mod tests {
             on_top: false,
             open_here: OpenHereState::Absent,
             mini: false,
+            mini_view: true,
             desktops: 1,
             screens: 1,
             sticky: false,
@@ -439,6 +449,7 @@ mod tests {
             on_top: false,
             open_here: OpenHereState::Absent,
             mini: false,
+            mini_view: true,
             desktops: 1,
             screens: 1,
             sticky: false,
@@ -466,6 +477,7 @@ mod tests {
             on_top: false,
             open_here: OpenHereState::Absent,
             mini: false,
+            mini_view: true,
             desktops: 1,
             screens: 1,
             sticky: false,
@@ -490,6 +502,7 @@ mod tests {
             on_top: false,
             open_here: OpenHereState::Absent,
             mini: false,
+            mini_view: true,
             desktops: 1,
             screens: 1,
             sticky: false,
@@ -503,7 +516,34 @@ mod tests {
         assert_eq!(row(&items, 3), ("Minimize", false, false));
         assert_eq!(row(&items, 4), ("Maximize", false, false));
         assert_eq!(row(&items, 6), ("Always on Top", false, false));
+        assert_eq!(
+            row(&items, 7),
+            ("Mini View", true, false),
+            "a dialog may have one"
+        );
         assert_eq!(row(&items, 9), ("Close", true, true));
+        let modal = WindowMenuState {
+            mini_view: false,
+            ..st
+        };
+        let (items, _) = window_menu(modal, None);
+        assert_eq!(
+            row(&items, 7),
+            ("Mini View", false, false),
+            "a modal prompt may not"
+        );
+        let (items, _) = window_menu(
+            WindowMenuState {
+                mini: true,
+                ..modal
+            },
+            None,
+        );
+        assert_eq!(
+            row(&items, 7),
+            ("Mini View", true, false),
+            "one open still closes"
+        );
     }
 
     #[test]
@@ -518,6 +558,7 @@ mod tests {
             on_top: true,
             open_here: OpenHereState::Absent,
             mini: false,
+            mini_view: true,
             desktops: 1,
             screens: 1,
             sticky: false,
@@ -547,6 +588,7 @@ mod tests {
             on_top: false,
             open_here: OpenHereState::Off,
             mini: false,
+            mini_view: true,
             desktops: 1,
             screens: 1,
             sticky: false,
@@ -603,6 +645,7 @@ mod tests {
             on_top: false,
             open_here: OpenHereState::Absent,
             mini: false,
+            mini_view: true,
             desktops: 4,
             screens: 1,
             sticky: false,
@@ -653,6 +696,7 @@ mod tests {
             on_top: false,
             open_here: OpenHereState::Absent,
             mini: false,
+            mini_view: true,
             desktops: 4,
             sticky: false,
             screens: 2,
@@ -718,6 +762,7 @@ mod tests {
             on_top: false,
             open_here: OpenHereState::Absent,
             mini: false,
+            mini_view: true,
             desktops: 1,
             screens: 1,
             sticky: false,
@@ -831,6 +876,7 @@ mod tests {
             on_top: false,
             open_here: OpenHereState::Absent,
             mini: false,
+            mini_view: true,
             desktops: 1,
             screens: 1,
             sticky: false,
@@ -863,6 +909,7 @@ mod tests {
             on_top: false,
             open_here: OpenHereState::Off,
             mini: false,
+            mini_view: true,
             desktops: 1,
             screens: 1,
             sticky: false,
@@ -894,6 +941,7 @@ mod tests {
             on_top: false,
             open_here: OpenHereState::Absent,
             mini: false,
+            mini_view: true,
             desktops: 1,
             screens: 1,
             sticky: false,

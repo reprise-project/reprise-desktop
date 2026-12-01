@@ -85,12 +85,27 @@ pub fn toggle(state: &mut State, w: WindowId) {
     }
 }
 
+/// Whether window `w` can have a mini view: not a modal, which holds its owner until answered,
+/// nor a prompt another program or the keyring asked for.
+pub fn offered(state: &State, w: WindowId) -> bool {
+    let Some(win) = state.win(w) else {
+        return false;
+    };
+    let prompt = (state.prompt_pid(w))
+        .is_some_and(|pid| crate::mapfocus::is_prompt_window(pid, win.device_prompt));
+    !win.is_modal() && !prompt && !state.keyring_grant.focuses(w)
+}
+
 fn open(state: &mut State, w: WindowId) {
     let Some(win) = state.win(w) else {
         return;
     };
     if !state.has_picture(w) {
         log::info!("mini view: {:?} has nothing to show yet", win.app());
+        return;
+    }
+    if !offered(state, w) {
+        log::info!("mini view: {:?} is a modal or a prompt", win.app());
         return;
     }
     let aspect = (win.client_w, win.client_h);
@@ -452,8 +467,8 @@ pub fn access(state: &State, id: u64) -> Option<reprisekit::access::Tree> {
     use reprisekit::access::{ROOT, accesskit::Role};
     let m = state.mini_views.get(id)?;
     let title = state.win(m.window).map(|x| x.title()).unwrap_or_default();
-    let mut tree = crate::access::root(Role::Window, "", m.rect);
-    miniview::access(&m.layout(), &title, m.hot, &mut tree, ROOT);
+    let mut tree = crate::access::root(Role::Window, &miniview::title(&title), m.rect);
+    miniview::access(&m.layout(), m.hot, &mut tree, ROOT);
     Some(tree)
 }
 
@@ -501,6 +516,33 @@ mod tests {
             None,
             "Mini View again closes it"
         );
+    }
+
+    #[test]
+    fn a_mini_view_is_named_after_its_window_and_a_modal_prompt_gets_none() {
+        use reprisekit::access::ROOT;
+        let (mut h, mut c, t) = desk();
+        let id = open(&mut h, t);
+        let tree = super::access(&h.state, id).unwrap();
+        assert_eq!(tree.get(ROOT).unwrap().label(), Some("Mini View: top"));
+        assert_eq!(tree.unnamed(), Vec::<String>::new());
+
+        let progress = h.map_dialog(&mut c, "foot", Some(t), "prompt", (300, 100));
+        h.run_for(20);
+        assert!(!h.state.win(progress.id).unwrap().can_minimize());
+        super::toggle(&mut h.state, progress.id);
+        h.dispatch();
+        assert!(
+            h.state.mini_views.of(progress.id).is_some(),
+            "a progress box without Minimize can have one"
+        );
+
+        let prompt = h.map_modal(&mut c, "foot", t, (300, 100));
+        h.run_for(20);
+        assert!(h.state.has_picture(prompt.id), "it has a picture to show");
+        super::toggle(&mut h.state, prompt.id);
+        h.dispatch();
+        assert_eq!(h.state.mini_views.of(prompt.id), None);
     }
 
     #[test]
