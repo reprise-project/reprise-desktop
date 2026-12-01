@@ -1944,6 +1944,29 @@ mod saving {
     }
 
     #[test]
+    fn a_failed_save_names_the_folder_as_picked_through_a_linked_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        std::fs::write(real.join("b.png"), b"old").unwrap();
+        std::fs::write(real.join("shared.png"), b"old").unwrap();
+        let linked = dir.path().join("pics");
+        std::os::unix::fs::symlink(&real, &linked).unwrap();
+        std::os::unix::fs::symlink("shared.png", real.join("link.png")).unwrap();
+        let rofs = std::io::Error::from(std::io::ErrorKind::ReadOnlyFilesystem);
+        assert_eq!(
+            crate::save::write_failed(&linked.join("b.png"), &rofs),
+            format!("{} is on a read-only drive.", linked.display()),
+            "a linked folder is named as picked"
+        );
+        assert_eq!(
+            crate::save::write_failed(&linked.join("link.png"), &rofs),
+            format!("{} is on a read-only drive.", real.display()),
+            "a linked file is named where it leads"
+        );
+    }
+
+    #[test]
     fn a_save_into_a_missing_folder_says_so_and_names_it() {
         let dir = folder(&[("a.bmp", 4, 4)]);
         let gone = dir.path().join("gone");
