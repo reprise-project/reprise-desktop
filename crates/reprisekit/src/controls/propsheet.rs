@@ -444,8 +444,11 @@ impl PropSheet {
 
     /// Give page `i` Restore Defaults at the button row's left end, under the page's left edge,
     /// or take it away. It comes before OK in the tab order and stays put while the page scrolls.
+    /// It holds its access key only while the letter is free on the page ([`restore_label`]),
+    /// checked again on every call.
     pub fn set_restore(&mut self, i: usize, shown: bool) {
         let at = self.restore_rect();
+        let row = self.has_row();
         let Some(page) = self.pages.get_mut(i) else {
             return;
         };
@@ -455,13 +458,20 @@ impl PropSheet {
         match (have, shown) {
             (None, true) => {
                 let ok = page.items.iter().position(|it| it.id == OK);
-                let button = Item::button(RESTORE, at, &tr!("restore-defaults"), true, false);
+                let button = Item::button(RESTORE, at, &restore_label(page, row), true, false);
                 page.items.insert(ok.unwrap_or(page.items.len()), button);
+            }
+            (Some(k), true) => {
+                let label = restore_label(page, row);
+                if let Control::Button { label: l, .. } = &mut page.items[k].control {
+                    *l = label;
+                }
+                return;
             }
             (Some(k), false) => {
                 page.items.remove(k);
             }
-            _ => return,
+            (None, false) => return,
         }
         match focused {
             Some(RESTORE) if !shown => page.focus_id(OK),
@@ -507,6 +517,20 @@ impl PropSheet {
                 page.focus_id(OK);
             }
         }
+    }
+}
+
+/// Restore Defaults' label on `page`, keyed while no other control there holds its letter, nor
+/// the nav row (`row`) its Alt+D. Where the letter is taken it has no key, so no other key moves.
+fn restore_label(page: &Form, row: bool) -> String {
+    let keyed = tr!("restore-defaults");
+    let taken = |k| {
+        (row && k == row::ADDRESS_KEY)
+            || (page.items.iter()).any(|it| it.id != RESTORE && it.access_letter() == Some(k))
+    };
+    match crate::text::access_key(&keyed) {
+        Some(k) if taken(k) => crate::text::escape_mnemonic(&crate::text::split_mnemonic(&keyed).0),
+        _ => keyed,
     }
 }
 

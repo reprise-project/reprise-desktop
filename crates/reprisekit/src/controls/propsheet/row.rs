@@ -12,6 +12,9 @@ use crate::textedit::keysym;
 
 use super::{Event, PropSheet};
 
+/// Alt with this letter edits the address, unless the page holds it.
+pub(super) const ADDRESS_KEY: char = 'd';
+
 /// A menu the row asks the host to open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowMenu {
@@ -337,7 +340,7 @@ impl PropSheet {
                 self.edit_address();
                 Event::Redraw
             }
-            _ if alt && !ctrl && letter == Some('d') && !self.page_takes('d') => {
+            _ if alt && !ctrl && letter == Some(ADDRESS_KEY) && !self.page_takes(ADDRESS_KEY) => {
                 self.edit_address();
                 Event::Redraw
             }

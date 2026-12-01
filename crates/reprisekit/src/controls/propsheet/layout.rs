@@ -52,6 +52,11 @@ impl PropSheet {
             return false;
         }
         self.row_h = h;
+        for i in 0..self.pages.len() {
+            if self.pages[i].item(RESTORE).is_some() {
+                self.set_restore(i, true);
+            }
+        }
         if h > 0 {
             // A page opened while the row was off joins the history as the row comes back.
             self.history.visit(self.tabs.open);
@@ -138,7 +143,7 @@ impl PropSheet {
     }
 
     fn fit_restore(&mut self, text: &TextRenderer, px: u32) {
-        let label = tr!("restore-defaults");
+        let label = crate::text::split_mnemonic(&tr!("restore-defaults")).0;
         let need = text.dialog(self.font).measure(&label, false, px) + 2 * RESTORE_PAD;
         let w = self.units().design(need).max(RESTORE_W);
         if w == self.restore_w {

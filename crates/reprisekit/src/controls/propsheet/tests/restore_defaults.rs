@@ -35,6 +35,42 @@ fn restore_defaults_sits_under_the_pages_left_edge_on_the_button_row() {
 }
 
 #[test]
+fn restore_defaults_holds_d_only_where_the_page_leaves_it_free() {
+    let held = |s: &PropSheet, i: usize| s.pages[i].item(RESTORE).unwrap().access_letter();
+    let label = |s: &PropSheet, i: usize| match &s.pages[i].item(RESTORE).unwrap().control {
+        Control::Button { label, .. } => label.clone(),
+        _ => unreachable!(),
+    };
+    let mut s = list_sheet();
+    s.set_page(1, check_page("&Delay"));
+    s.set_restore(0, true);
+    s.set_restore(1, true);
+    assert_eq!(held(&s, 0), Some('d'));
+    assert_eq!(
+        s.key(form::Key::Access('d'), None),
+        Event::Page(0, form::Event::Pressed(RESTORE))
+    );
+    assert_eq!(held(&s, 1), None, "the page's own D stays put");
+    assert_eq!(label(&s, 1), "Restore Defaults");
+    assert_eq!(s.pages[1].item("check").unwrap().access_letter(), Some('d'));
+
+    s.pages[1].set_enabled("check", false);
+    s.set_restore(1, true);
+    assert_eq!(held(&s, 1), None, "a greyed D is still the page's");
+    s.set_page(1, check_page("Effects"));
+    assert_eq!(held(&s, 1), Some('d'), "a rebuilt page without D frees it");
+
+    s.set_row(true, &Theme::default().controls());
+    assert_eq!(
+        (held(&s, 0), held(&s, 1)),
+        (None, None),
+        "the nav row's Alt+D edits the address"
+    );
+    s.set_row(false, &Theme::default().controls());
+    assert_eq!(held(&s, 0), Some('d'));
+}
+
+#[test]
 fn pressing_restore_defaults_is_the_pages_press() {
     let text = TextRenderer::load(&FontConfig::default());
     let px = Theme::default().fonts.size_px;
