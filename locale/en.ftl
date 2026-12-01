@@ -114,6 +114,10 @@ desk-create-failed = Cannot create { $what }: { $error }
 desk-icons = Desktop
 # What a screen reader calls the desktop itself, around its icons.
 desk-pane = Desktop
+# What a screen reader says a desktop icon is, after its name.
+desk-kind-system-folder = System Folder
+desk-kind-folder = File Folder
+desk-kind-shortcut = Shortcut
 desk-place-documents = Documents
 desk-place-computer = Computer
 desk-recycle-bin = Recycle Bin
