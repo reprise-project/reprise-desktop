@@ -313,9 +313,9 @@ impl Viewer {
         self.field.enter();
     }
 
-    /// A key while the page field has the keyboard: digits edit it, Enter goes to the page,
-    /// Escape puts the current page back, Up and Down step. `None` for a key it leaves to the
-    /// window.
+    /// A key while the page field has the keyboard: digits edit it, Home and End (with Ctrl or
+    /// not) move its caret, Enter goes to the page, Escape puts the current page back, Up and
+    /// Down step. `None` for a key it leaves to the window.
     pub(crate) fn field_key(&mut self, k: &repriseapp::KeyInput, ctx: &Ctx) -> Option<Reply> {
         use reprisekit::textedit::keysym;
         match k.sym {
@@ -337,7 +337,11 @@ impl Viewer {
             keysym::DOWN | keysym::KP_DOWN => return Some(self.field_step(-1, ctx)),
             _ => {}
         }
-        if k.mods.ctrl || k.mods.alt {
+        let caret = matches!(
+            k.sym,
+            keysym::HOME | keysym::KP_HOME | keysym::END | keysym::KP_END
+        );
+        if (k.mods.ctrl && !caret) || k.mods.alt {
             return None;
         }
         let edit = k.edit.as_ref()?;

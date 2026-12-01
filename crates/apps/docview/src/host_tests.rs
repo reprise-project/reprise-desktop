@@ -120,7 +120,7 @@ fn key(v: &mut Viewer, sym: u32, ctrl: bool, ctx: &mut Ctx) -> Reply {
         sym,
         utf8: None,
         mods,
-        edit: None,
+        edit: reprisekit::textedit::key_for(sym, ctrl, false, None),
     });
     v.event(MAIN, ev, ctx)
 }
@@ -222,6 +222,20 @@ fn the_keys_and_the_page_field_go_from_page_to_page() {
     assert_eq!(v.focus, Focus::Field);
     typed(&mut v, "3", &mut ctx);
     assert_eq!(v.current, 0, "typing alone goes nowhere");
+    key(&mut v, keysym::HOME, true, &mut ctx);
+    assert_eq!(v.current, 0, "Ctrl+Home in the field stays on the page");
+    assert_eq!(
+        v.field.edit().map(|e| e.caret()),
+        Some(0),
+        "and moves the caret"
+    );
+    key(&mut v, keysym::END, true, &mut ctx);
+    assert_eq!(v.current, 0, "Ctrl+End in the field stays on the page");
+    assert_eq!(
+        v.field.edit().map(|e| e.caret()),
+        Some(1),
+        "and moves the caret"
+    );
     key(&mut v, keysym::RETURN, false, &mut ctx);
     assert_eq!((v.current, v.focus), (2, Focus::Pages));
     assert_eq!(status(&mut v, &ctx)[0], "Page 3 of 5");
