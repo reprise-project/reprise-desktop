@@ -853,10 +853,14 @@ impl State {
                         return (writes && files && !holds_zip).then(|| DropTarget::Zip(p.clone()));
                     }
                 }
-                if !takes_cell(self.config.desktop_icons, sources) {
+                // The icons live on the first output's desktop only.
+                let (x, y) = (pos.x as i32, pos.y as i32);
+                if !takes_cell(self.config.desktop_icons, sources)
+                    || !self.desktop_area().contains(x, y)
+                {
                     return None;
                 }
-                Some(self.desktop_drop_at(pos.x as i32, pos.y as i32))
+                Some(self.desktop_drop_at(x, y))
             }
             _ => None,
         }
@@ -1259,6 +1263,25 @@ fn quick_drop(layout: &TaskbarLayout, hit: TaskbarHit, x: i32, y: i32) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_desktop_drop_is_refused_off_the_output_holding_the_icons() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let two = h.output("TEST-2", 1024, 768);
+        let file = [DragSource::file("/x/notes.txt".into())];
+        let desk = crate::harness::scratch().join("desktop-drop-off-output");
+        std::fs::create_dir_all(&desk).unwrap();
+        crate::desktopview::create(&mut h.state, desk, Default::default(), None);
+        let on_one = Point::from((500.0, 300.0));
+        assert!(matches!(
+            h.state.drop_target_at(&file, on_one),
+            Some(DropTarget::Desktop(_))
+        ));
+        let x = f64::from(h.state.layout_box(Some(&two)).x + 500);
+        let on_two = Point::from((x, 300.0));
+        assert_eq!(h.state.drop_target_at(&file, on_two), None);
+    }
 
     #[test]
     fn a_dropped_link_marks_the_file_it_wrote_never_one_put_in_its_place() {
