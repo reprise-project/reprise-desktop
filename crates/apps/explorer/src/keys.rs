@@ -2,7 +2,7 @@
 //! window's accelerators answer first (they are [`Command`]s, and the
 //! table in [`crate::commands`] is the only place that says what a key
 //! means), then the menu bar's F10, Escape and Alt+letter access keys,
-//! then the Address field, Tab's focus ring and whatever pane has the
+//! then the Address field, Tab's and F6's focus ring and whatever pane has the
 //! focus. Nothing here changes the model directly: every branch ends in
 //! a [`Command`] and [`Explorer::run`].
 
@@ -176,11 +176,12 @@ impl Explorer {
 
         // Never while a rename is in progress: `rename_key` commits on
         // Tab and returns above, and the focus must not move out from
-        // under an open box in any case.
-        if matches!(k.sym, keysym::TAB | ISO_LEFT_TAB) && self.sv.edit.is_none() {
+        // under an open box in any case. F6 takes Tab's ring from pane to pane.
+        let f6 = k.sym == keysym::F6 && !k.mods.ctrl && !k.mods.alt;
+        if (f6 || matches!(k.sym, keysym::TAB | ISO_LEFT_TAB)) && self.sv.edit.is_none() {
             let back = k.mods.shift || k.sym == ISO_LEFT_TAB;
-            // The task pane walks its stops first and lets go past the ends.
-            if self.focus == Focus::Tasks && self.taskpane.step(back) {
+            // Tab walks the task pane's stops first and lets go past the ends.
+            if !f6 && self.focus == Focus::Tasks && self.taskpane.step(back) {
                 self.reveal_task(ctx);
                 return Reply::redraw();
             }
@@ -220,7 +221,7 @@ impl Explorer {
         }
     }
 
-    /// Tab's order: the address bar, the search field when the toolbar or the nav row shows it,
+    /// Tab's and F6's order: the address bar, the search field when the toolbar or the nav row shows it,
     /// the left column's pane (the Folders tree, or the task pane when it has a stop), then the
     /// view.
     fn next_focus(&self, back: bool, ctx: &Ctx) -> Focus {
@@ -633,6 +634,52 @@ mod tests {
             dir.path().join("New Folder").is_dir(),
             "Enter on Make a new folder made one"
         );
+    }
+
+    #[test]
+    fn f6_cycles_address_tree_and_view_and_shift_f6_walks_back() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let mut ctx = test_ctx();
+        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        ex.settings.folders = true;
+        ex.refresh_chrome(&mut ctx);
+        let f6 = |ex: &mut Explorer, ctx: &mut Ctx, back: bool| {
+            let k = key(keysym::F6, None, false, back, false);
+            ex.event(crate::MAIN, repriseapp::Event::Key(k), ctx);
+            ex.focus
+        };
+        ex.focus = Focus::View;
+        let ring: Vec<Focus> = (0..5).map(|_| f6(&mut ex, &mut ctx, false)).collect();
+        let search = crate::window::search_field(&ex, &ctx).is_some();
+        let want = match search {
+            true => vec![Focus::Address, Focus::Search, Focus::Tree, Focus::View],
+            false => vec![Focus::Address, Focus::Tree, Focus::View],
+        };
+        assert_eq!(ring[..want.len()], want[..]);
+        ex.focus = Focus::View;
+        let back: Vec<Focus> = (0..want.len())
+            .map(|_| f6(&mut ex, &mut ctx, true))
+            .collect();
+        let mut rev = want.clone();
+        rev.reverse();
+        rev.rotate_left(1);
+        assert_eq!(back, rev);
+    }
+
+    #[test]
+    fn f6_leaves_the_task_pane_without_walking_its_stops() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let mut ctx = test_ctx();
+        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        ex.settings.folders = false;
+        ex.refresh_chrome(&mut ctx);
+        ex.focus = Focus::Tasks;
+        ex.taskpane.focus = ex.taskpane.stops().first().copied();
+        assert!(ex.taskpane.stops().len() > 1);
+        let k = key(keysym::F6, None, false, false, false);
+        ex.event(crate::MAIN, repriseapp::Event::Key(k), &mut ctx);
+        assert_eq!(ex.focus, Focus::View);
+        assert_eq!(ex.taskpane.focus, None);
     }
 
     #[test]
