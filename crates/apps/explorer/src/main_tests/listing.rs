@@ -787,6 +787,47 @@ fn enter_after_a_narrowing_miss_finds_the_file_in_a_subfolder() {
     assert_eq!(ex.sv.note, None);
 }
 
+/// A key typed into the focused field, as the seat delivers it.
+fn typed(c: char, ctrl: bool) -> repriseapp::KeyInput {
+    let sym = c as u32;
+    let utf8 = (!ctrl).then(|| c.to_string());
+    repriseapp::KeyInput {
+        sym,
+        utf8: utf8.clone(),
+        mods: repriseapp::Mods {
+            ctrl,
+            ..Default::default()
+        },
+        edit: reprisekit::textedit::key_for(sym, ctrl, false, utf8.as_deref()),
+    }
+}
+
+/// Enter leaves the caret in the Search field over the results: Ctrl+A takes the query and
+/// typing replaces it.
+#[test]
+fn enter_keeps_the_caret_in_the_search_field_to_refine_the_query() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::write(dir.path().join("shopping.txt"), "x").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.search_run = |q, _| Some(vec![q.root.join("shopping.txt")]);
+    ex.search_focus();
+    for c in "shop".chars() {
+        ex.key(typed(c, false), &mut ctx);
+    }
+    press(&mut ex, keysym::RETURN, &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.search.shown().is_some());
+    assert_eq!(shown(&ex), ["shopping.txt"]);
+    assert_eq!(ex.focus, Focus::Search);
+
+    ex.key(typed('a', true), &mut ctx);
+    for c in "milk".chars() {
+        ex.key(typed(c, false), &mut ctx);
+    }
+    assert_eq!(ex.navrow.search.text(), "milk");
+    assert!(ex.sv.selection.set.is_empty(), "no result is selected");
+}
+
 /// A folder narrowed to a miss whose note's search-again buttons are stubbed to answer
 /// `<text>.txt` under the folder searched.
 fn missed(ctx: &mut Ctx) -> (tempfile::TempDir, Place, Explorer) {
