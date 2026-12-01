@@ -102,13 +102,35 @@ def placeable(inner):
             return lit.group(1) + done + lit.group(3), n
         return inner, 0
     head, rest = inner[:k + 2], inner[k + 2:]
-    parts = re.split(r"(\n\s*\*?\[[^\]]*\])", rest)
+    parts = variants(rest)
     out, most = [head, parts[0]], 0
     for key, pat in zip(parts[1::2], parts[2::2]):
         done, n = pattern(pat)
         out += [key, done]
         most = max(most, n)
     return "".join(out), most
+
+
+VARIANT_KEY = re.compile(r"\n\s*\*?\[[^\]]*\]")
+
+
+def variants(rest):
+    """A select's variants split as re.split with a captured key would, keys of nested selects
+    left inside their variant's pattern."""
+    parts, start, j = [], 0, 0
+    while j < len(rest):
+        c = rest[j]
+        if c == "{":
+            end = closing(rest, j)
+            j = end + 1
+            continue
+        m = VARIANT_KEY.match(rest, j) if c == "\n" else None
+        if m:
+            parts += [rest[start:j], m.group()]
+            start = j = m.end()
+            continue
+        j += 1
+    return parts + [rest[start:]]
 
 
 def pattern(s):
