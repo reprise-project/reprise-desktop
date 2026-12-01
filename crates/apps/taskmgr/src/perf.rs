@@ -1234,35 +1234,50 @@ fn or_dash(v: Option<String>) -> String {
 /// Memory in use as a meter writes it: MB under a gigabyte, else GB to one place.
 fn mem_text(kb: u64) -> String {
     if kb < 1024 * 1024 {
-        format!("{} MB", kb / 1024)
+        tr!("unit-mb", mb = kb / 1024)
     } else {
-        format!("{:.1} GB", kb as f64 / (1024.0 * 1024.0))
+        tr!("unit-gb", gb = kb as f64 / (1024.0 * 1024.0))
     }
 }
 
 /// A speed in kHz as "3.14 GHz", or under a gigahertz as "800 MHz".
 fn khz_text(khz: u64) -> String {
     if khz >= 1_000_000 {
-        format!("{:.2} GHz", khz as f64 / 1e6)
+        tr!("unit-ghz", ghz = khz as f64 / 1e6)
     } else {
-        format!("{} MHz", khz / 1000)
+        tr!("unit-mhz", mhz = khz / 1000)
     }
 }
 
 /// Seconds as days, hours, minutes and seconds: "3:04:05:06".
 fn uptime_text(secs: u64) -> String {
     let (d, h, m, s) = (secs / 86400, secs / 3600 % 24, secs / 60 % 60, secs % 60);
-    format!("{d}:{h:02}:{m:02}:{s:02}")
+    tr!(
+        "uptime",
+        days = d,
+        hours = format!("{h:02}"),
+        minutes = format!("{m:02}"),
+        seconds = format!("{s:02}")
+    )
 }
 
 /// A link speed in Mb/s: "100 Mb/s", "1 Gb/s", "2.5 Gb/s".
 fn link_text(mbps: u64) -> String {
     if mbps >= 1000 {
-        let g = format!("{:.1}", mbps as f64 / 1000.0);
-        format!("{} Gb/s", g.trim_end_matches(".0"))
+        tr!("unit-gbps", gbps = mbps as f64 / 1000.0)
     } else {
-        format!("{mbps} Mb/s")
+        tr!("unit-mbps", mbps = mbps)
     }
+}
+
+/// A memory module's speed: "5600 MT/s".
+fn transfers_text(mts: u64) -> String {
+    tr!("unit-mts", mts = mts)
+}
+
+/// A disk's response time: "0.4 ms".
+fn ms_text(ms: f64) -> String {
+    tr!("unit-ms", ms = ms)
 }
 
 fn yes_no(b: bool) -> String {
@@ -1340,7 +1355,7 @@ pub fn shown(t: &TaskMgr) -> Shown {
                 ("mem_committed", kb(m.committed)),
                 ("mem_cached", kb(m.cached)),
                 ("mem_total", kb(m.total)),
-                ("mem_speed", or_dash(mo.speed.map(|v| format!("{v} MT/s")))),
+                ("mem_speed", or_dash(mo.speed.map(transfers_text))),
                 (
                     "mem_slots",
                     or_dash(
@@ -1379,7 +1394,7 @@ pub fn shown(t: &TaskMgr) -> Shown {
                 ("disk_active", or_dash(rates.map(|x| pct(x.active)))),
                 (
                     "disk_response",
-                    or_dash((rates.and_then(|x| x.response_ms)).map(|ms| format!("{ms:.1} ms"))),
+                    or_dash((rates.and_then(|x| x.response_ms)).map(ms_text)),
                 ),
                 (
                     "disk_read",

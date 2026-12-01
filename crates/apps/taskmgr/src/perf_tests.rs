@@ -1007,3 +1007,24 @@ fn render_panes() {
         }
     }
 }
+
+#[test]
+fn unit_text_keeps_its_digits_and_never_groups_thousands() {
+    assert_eq!(khz_text(800_000), "800 MHz");
+    assert_eq!(khz_text(3_141_593), "3.14 GHz");
+    assert_eq!(khz_text(4_000_000), "4.00 GHz");
+    assert_eq!(link_text(100), "100 Mb/s");
+    assert_eq!(link_text(1000), "1 Gb/s");
+    assert_eq!(link_text(2500), "2.5 Gb/s");
+    assert_eq!(link_text(10_000), "10 Gb/s");
+    assert_eq!(transfers_text(5600), "5600 MT/s");
+    assert_eq!(ms_text(0.44), "0.4 ms");
+    assert_eq!(ms_text(12.0), "12.0 ms");
+    assert_eq!(uptime_text(0), "0:00:00:00");
+    assert_eq!(
+        uptime_text(1234 * 86400 + 3 * 3600 + 4 * 60 + 5),
+        "1234:03:04:05"
+    );
+    assert_eq!(mem_text(900 * 1024), "900 MB");
+    assert_eq!(mem_text(1500 * 1024 * 1024), "1500.0 GB");
+}
