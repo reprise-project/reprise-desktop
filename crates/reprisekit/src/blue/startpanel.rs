@@ -9,7 +9,9 @@ use crate::shape::{self, CLEAR, Px, Stops};
 use crate::startpanel::bluelayout::BUTTON_PEN;
 use crate::startpanel::layout::Layout;
 use crate::startpanel::search::Grow;
-use crate::startpanel::{PROGRAM_ICON, Spot, StartPanel, all_programs, log_off, turn_off};
+use crate::startpanel::{
+    PROGRAM_ICON, Spot, StartPanel, all_programs, log_off, log_off_keyed, turn_off, turn_off_keyed,
+};
 use crate::style::State;
 use crate::text::TextRenderer;
 use crate::theme::Color;
@@ -157,7 +159,7 @@ pub fn draw(
             let base = r.y + g.len(base);
             text.draw_run_over(canvas, x, base, clip, &shown, bold, ink, size);
             if keyed && p.keys && shown.chars().next() == label.chars().next() {
-                key_mark(canvas, text, x, base, clip, &shown, bold, ink, size, d);
+                key_mark(canvas, text, x, base, clip, (&shown, 0), bold, ink, size, d);
             }
         };
         match spot {
@@ -231,7 +233,7 @@ pub fn draw(
                         x,
                         y,
                         clip,
-                        &all_programs(),
+                        (&all_programs(), 0),
                         true,
                         ink,
                         size,
@@ -277,11 +279,12 @@ pub fn draw(
                 }
             }
             Spot::LogOff | Spot::Shutdown => {
-                let (choice, label) = if spot == Spot::LogOff {
-                    (Choice::LogOff, &log_off())
+                let (choice, (label, key)) = if spot == Spot::LogOff {
+                    (Choice::LogOff, log_off_keyed())
                 } else {
-                    (Choice::TurnOff, &turn_off())
+                    (Choice::TurnOff, turn_off_keyed())
                 };
+                let (label, key) = (&label, key.unwrap_or(0));
                 let state = if pressed == Some(spot) {
                     State::Pressed
                 } else if is_lit {
@@ -317,14 +320,23 @@ pub fn draw(
                         sx,
                         sb,
                         clip,
-                        label,
+                        (label, key),
                         false,
                         m.band_shadow,
                         size,
                         d,
                     );
                     key_mark(
-                        canvas, text, pen, base, clip, label, false, m.band_ink, size, d,
+                        canvas,
+                        text,
+                        pen,
+                        base,
+                        clip,
+                        (label, key),
+                        false,
+                        m.band_ink,
+                        size,
+                        d,
                     );
                 }
             }
@@ -333,7 +345,7 @@ pub fn draw(
     }
 }
 
-/// The access-key underline under `shown`'s first letter, set at pen `x` on baseline `base`: `d`
+/// The access-key underline under char `key` of `shown`, set at pen `x` on baseline `base`: `d`
 /// px under the baseline and `d` thick, inside `clip`.
 #[expect(clippy::too_many_arguments)]
 fn key_mark(
@@ -342,13 +354,13 @@ fn key_mark(
     x: i32,
     base: i32,
     clip: Rect,
-    shown: &str,
+    (shown, key): (&str, usize),
     bold: bool,
     ink: Color,
     size: u32,
     d: i32,
 ) {
-    let (dx, w) = text.span(shown, 0, bold, size);
+    let (dx, w) = text.span(shown, key, bold, size);
     canvas.fill_rect(Rect::new(x + dx, base + d, w, d).intersect(&clip), ink);
 }
 

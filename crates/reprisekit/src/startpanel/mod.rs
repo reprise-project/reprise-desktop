@@ -8,6 +8,7 @@ pub mod layout;
 pub mod search;
 
 use crate::raster::Canvas;
+use crate::text::split_mnemonic;
 use crate::textedit::{EditKey, TextEdit};
 use crate::theme::TextUnits;
 
@@ -69,10 +70,18 @@ pub fn shut_down_options() -> String {
     tr!("startpanel-shut-down-options")
 }
 pub fn log_off() -> String {
-    tr!("startpanel-log-off")
+    log_off_keyed().0
 }
 pub fn turn_off() -> String {
-    tr!("startpanel-turn-off")
+    turn_off_keyed().0
+}
+/// The Blue footer's Log Off label and the char index of its access key.
+pub fn log_off_keyed() -> (String, Option<usize>) {
+    split_mnemonic(&tr!("startpanel-log-off"))
+}
+/// The Blue footer's Turn Off Computer label and the char index of its access key.
+pub fn turn_off_keyed() -> (String, Option<usize>) {
+    split_mnemonic(&tr!("startpanel-turn-off"))
 }
 pub fn search_cue() -> String {
     tr!("startpanel-search-cue")
@@ -1023,30 +1032,32 @@ impl StartPanel {
         v
     }
 
-    fn label(&self, s: Spot) -> Option<String> {
+    /// The letter that jumps to row `s`: the footer buttons' access keys, every other row's first
+    /// letter.
+    fn jump_letter(&self, s: Spot) -> Option<char> {
+        let first = |l: &str| l.chars().next();
+        let keyed = |(l, at): (String, Option<usize>)| l.chars().nth(at.unwrap_or(0));
         match s {
-            Spot::Program(i) => self.program(i).map(|r| r.name.clone()),
-            Spot::AllPrograms => Some(all_programs()),
-            Spot::Place(i) => self.places.get(i).map(|p| p.label.clone()),
-            Spot::LogOff => Some(log_off()),
-            Spot::Shutdown => Some(turn_off()),
+            Spot::Program(i) => self.program(i).and_then(|r| first(&r.name)),
+            Spot::AllPrograms => first(&all_programs()),
+            Spot::Place(i) => self.places.get(i).and_then(|p| first(&p.label)),
+            Spot::LogOff => keyed(log_off_keyed()),
+            Spot::Shutdown => keyed(turn_off_keyed()),
             _ => None,
         }
     }
 
-    /// The rows whose label starts with `c`: the one row runs; with more, the next one after the
+    /// The rows whose jump letter is `c`: the one row runs; with more, the next one after the
     /// lit row lights, wrapping round.
     fn letter(&mut self, c: char) -> Event {
         let low: Vec<char> = c.to_lowercase().collect();
-        let starts = |l: String| {
-            l.chars()
-                .next()
-                .is_some_and(|f| f.to_lowercase().eq(low.iter().copied()))
-        };
         let hits: Vec<Spot> = self
             .rows_in_order()
             .into_iter()
-            .filter(|&s| self.label(s).is_some_and(starts))
+            .filter(|&s| {
+                self.jump_letter(s)
+                    .is_some_and(|f| f.to_lowercase().eq(low.iter().copied()))
+            })
             .collect();
         match hits.as_slice() {
             [] => Event::None,
@@ -1848,10 +1859,17 @@ pub(crate) mod tests {
         p.key(typed("n"));
         assert_eq!(p.lit(), Some(Spot::Program(1)), "round to the first");
         assert_eq!(p.key(typed("f")), Event::Activate(Spot::Program(0)));
-        assert_eq!(p.key(typed("t")), Event::Activate(Spot::Shutdown));
         assert_eq!(p.key(typed("q")), Event::None);
         assert_eq!(p.mode(), Mode::Home, "typing never searches");
         assert_eq!(p.query(), "");
+    }
+
+    #[test]
+    fn blue_footer_buttons_jump_on_their_access_keys() {
+        let mut p = blue();
+        assert_eq!(p.key(typed("u")), Event::Activate(Spot::Shutdown));
+        assert_eq!(p.key(typed("l")), Event::Activate(Spot::LogOff));
+        assert_eq!(p.key(typed("t")), Event::None, "T is not Turn Off's key");
     }
 
     #[test]
