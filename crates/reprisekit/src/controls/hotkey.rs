@@ -102,6 +102,11 @@ pub fn chord_spelling(mods: Mods, sym: u32) -> String {
     held_spelling(mods) + &keycap::key_text(sym)
 }
 
+/// A mouse chord as [`chord_text`] spells a key's ("Super+Ctrl+Wheel Down").
+pub fn mouse_chord_text(mods: Mods, m: keycap::Mouse) -> String {
+    keycap::shown_chord(&(held_spelling(mods) + &m.text()))
+}
+
 fn held_spelling(mods: Mods) -> String {
     mods.names().map(|n| format!("{n}+")).collect()
 }
@@ -143,15 +148,41 @@ impl Chord {
         s.join("+")
     }
 
-    /// The chord as [`chord_text`] spells it; a key xkb does not know as written.
+    /// The chord as [`chord_text`] spells it, a mouse trigger in words; a key xkb does not know
+    /// as written.
     pub fn shown(&self) -> String {
-        let cap = keycap::keysym(&self.key).map_or_else(|| self.key.clone(), keycap::key_text);
+        let cap = match keycap::Mouse::named(&self.key) {
+            Some(m) => m.text(),
+            None => keycap::keysym(&self.key).map_or_else(|| self.key.clone(), keycap::key_text),
+        };
         keycap::shown_chord(&(held_spelling(self.mods) + &cap))
     }
 
     pub fn same(&self, other: &Chord) -> bool {
-        self.mods == other.mods && self.key.eq_ignore_ascii_case(&other.key)
+        let mouse = |c: &Chord| keycap::Mouse::named(&c.key);
+        self.mods == other.mods
+            && match (mouse(self), mouse(other)) {
+                (Some(a), Some(b)) => a == b,
+                _ => self.key.eq_ignore_ascii_case(&other.key),
+            }
     }
+}
+
+/// A pointer event a focused hot-key field reads: the wheel turned by 120ths of a notch
+/// (horizontal, vertical; positive is right and down), or a button pressed, by evdev code.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MouseInput {
+    Wheel(i32, i32),
+    Press(u32),
+}
+
+/// Why the field left a mouse trigger unrecorded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// A wheel notch or button with no modifier held.
+    NoModifier,
+    /// The left or right button, which never binds.
+    LeftRight,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -165,6 +196,8 @@ pub enum Took {
 pub struct HotKey {
     pub value: Option<Chord>,
     pub enabled: bool,
+    /// The last mouse trigger the field refused, until it records or clears a chord.
+    pub refused: Option<Refused>,
     down: Vec<(Modifier, &'static str)>,
     keyed: bool,
 }
@@ -184,6 +217,7 @@ impl HotKey {
 
     pub fn clear(&mut self) -> bool {
         self.down.clear();
+        self.refused = None;
         self.value.take().is_some()
     }
 
@@ -240,6 +274,7 @@ impl HotKey {
             _ => {}
         }
         self.keyed = true;
+        self.refused = None;
         // A character key with no modifier but Shift would bind a typed key, so it
         // gets Super.
         let mods = Mods {
@@ -254,6 +289,54 @@ impl HotKey {
             return Took::Redraw;
         }
         self.value = Some(chord);
+        Took::Changed
+    }
+
+    /// A wheel notch or a button press while the field has the focus: with a modifier held it
+    /// records the chord, without one, or on the left or right button, it notes why not
+    /// ([`HotKey::refused`]) and reports a change, so the host can say why. Any turn records its
+    /// direction, as a program's turns come scaled by `[mouse] scroll_speed` and a notch's size
+    /// is unknown. A plain left or right press passes, as a click on the field.
+    pub fn mouse(&mut self, input: MouseInput, held: Mods) -> Took {
+        if !self.enabled {
+            return Took::Pass;
+        }
+        let trigger = match input {
+            MouseInput::Press(code) => match keycap::Mouse::button(code) {
+                Some(m) => m,
+                None => return Took::Pass,
+            },
+            MouseInput::Wheel(h, v) => match (h.signum(), v.signum()) {
+                (_, 1) => keycap::Mouse::WheelDown,
+                (_, -1) => keycap::Mouse::WheelUp,
+                (1, _) => keycap::Mouse::WheelRight,
+                (-1, _) => keycap::Mouse::WheelLeft,
+                _ => return Took::Pass,
+            },
+        };
+        let mods = self.down.iter().fold(held, |m, (k, _)| m.union(k.mods()));
+        let refused = if !trigger.bindable() {
+            if !mods.any() {
+                return Took::Pass;
+            }
+            Refused::LeftRight
+        } else if !mods.any() {
+            Refused::NoModifier
+        } else {
+            self.keyed = true;
+            self.refused = None;
+            let chord = Chord {
+                mods,
+                key: trigger.name(),
+            };
+            if self.value.as_ref() == Some(&chord) {
+                return Took::Redraw;
+            }
+            self.value = Some(chord);
+            return Took::Changed;
+        };
+        self.keyed = true;
+        self.refused = Some(refused);
         Took::Changed
     }
 
@@ -605,10 +688,120 @@ mod tests {
     }
 
     #[test]
+    fn a_wheel_notch_or_side_button_with_modifiers_records_a_mouse_chord() {
+        let mut hk = HotKey::new(None);
+        press(&mut hk, SUPER_L, "Super_L", NONE);
+        press(&mut hk, CTRL_L, "Control_L", NONE);
+        assert_eq!(hk.mouse(MouseInput::Wheel(0, 120), NONE), Took::Changed);
+        assert_eq!(hk.keys(), "Super+Ctrl+WheelDown");
+        assert_eq!(hk.shown(true), "Super+Ctrl+Wheel Down");
+        assert_eq!(release(&mut hk, CTRL_L), Took::Redraw);
+        assert_eq!(release(&mut hk, SUPER_L), Took::Redraw);
+        assert_eq!(hk.keys(), "Super+Ctrl+WheelDown", "letting go keeps it");
+        let alt = Mods { alt: true, ..NONE };
+        assert_eq!(hk.mouse(MouseInput::Press(0x113), alt), Took::Changed);
+        assert_eq!(hk.keys(), "Alt+Back");
+        assert_eq!(hk.shown(false), "Alt+Back Button");
+        hk.mouse(MouseInput::Wheel(-120, 0), alt);
+        assert_eq!(hk.keys(), "Alt+WheelLeft");
+        hk.mouse(MouseInput::Press(0x112), alt);
+        assert_eq!(hk.keys(), "Alt+Middle");
+    }
+
+    #[test]
+    fn any_part_of_a_notch_records_its_direction() {
+        let mut hk = HotKey::new(None);
+        let ctrl = Mods { ctrl: true, ..NONE };
+        assert_eq!(hk.mouse(MouseInput::Wheel(0, -15), ctrl), Took::Changed);
+        assert_eq!(hk.keys(), "Ctrl+WheelUp");
+        assert_eq!(hk.mouse(MouseInput::Wheel(0, -15), ctrl), Took::Redraw);
+        assert_eq!(hk.mouse(MouseInput::Wheel(0, 60), ctrl), Took::Changed);
+        assert_eq!(hk.keys(), "Ctrl+WheelDown");
+    }
+
+    #[test]
+    fn a_plain_mouse_trigger_or_a_left_or_right_click_is_refused() {
+        let mut hk = HotKey::from_keys("Super+t");
+        assert_eq!(hk.mouse(MouseInput::Wheel(0, 120), NONE), Took::Changed);
+        assert_eq!(hk.refused, Some(Refused::NoModifier));
+        assert_eq!(hk.mouse(MouseInput::Press(0x113), NONE), Took::Changed);
+        assert_eq!(hk.refused, Some(Refused::NoModifier));
+        assert_eq!(
+            hk.mouse(MouseInput::Press(0x110), NONE),
+            Took::Pass,
+            "a plain left click is a click"
+        );
+        let shift = Mods {
+            shift: true,
+            ..NONE
+        };
+        for b in [0x110, 0x111] {
+            hk.refused = None;
+            assert_eq!(hk.mouse(MouseInput::Press(b), shift), Took::Changed);
+            assert_eq!(hk.refused, Some(Refused::LeftRight), "{b:#x}");
+        }
+        assert_eq!(hk.keys(), "Super+t", "a refusal keeps the chord");
+        assert_eq!(hk.mouse(MouseInput::Press(0x114), shift), Took::Changed);
+        assert_eq!(hk.refused, None);
+        assert_eq!(hk.keys(), "Shift+Forward");
+    }
+
+    #[test]
+    fn mouse_chords_compare_by_trigger() {
+        let back = Chord::parse("Super+Back").unwrap();
+        assert!(back.same(&Chord::parse("super+button8").unwrap()));
+        assert!(!back.same(&Chord::parse("Super+Forward").unwrap()));
+        assert_eq!(
+            Chord::parse("Super+Ctrl+WheelUp").unwrap().shown(),
+            "Super+Ctrl+Wheel Up"
+        );
+        assert_eq!(
+            Chord::parse("Super+Button12").unwrap().shown(),
+            "Super+Button 12"
+        );
+    }
+
+    #[test]
+    fn a_form_routes_mouse_input_to_its_focused_field() {
+        use crate::controls::form::{Control, Event, Form, Item};
+        let mut f = Form::new(vec![
+            Item::new(
+                "keys",
+                Rect::new(0, 0, 100, 20),
+                Control::HotKey(HotKey::new(None)),
+            ),
+            Item::button("ok", Rect::new(0, 30, 75, 23), "OK", true, true),
+        ]);
+        let ctrl = Mods { ctrl: true, ..NONE };
+        let (on, off) = ((10, 10), (10, 40));
+        assert_eq!(
+            f.hotkey_mouse(MouseInput::Press(0x113), ctrl, on),
+            Some(Event::Changed("keys"))
+        );
+        assert_eq!(f.hotkey_mouse(MouseInput::Press(0x110), NONE, on), None);
+        for b in [0x110, 0x112, 0x113] {
+            assert_eq!(
+                f.hotkey_mouse(MouseInput::Press(b), ctrl, off),
+                None,
+                "a press off the field is the dialog's: {b:#x}"
+            );
+        }
+        assert_eq!(
+            f.hotkey_mouse(MouseInput::Wheel(0, 120), ctrl, off),
+            Some(Event::Changed("keys")),
+            "the wheel anywhere"
+        );
+        f.set_focus(Some(1));
+        assert_eq!(f.hotkey_mouse(MouseInput::Wheel(0, -120), ctrl, on), None);
+    }
+
+    #[test]
     fn a_greyed_field_takes_nothing() {
         let mut hk = HotKey::from_keys("Super+t");
         hk.enabled = false;
         assert_eq!(press(&mut hk, 0x71, "q", NONE), Took::Pass);
+        let ctrl = Mods { ctrl: true, ..NONE };
+        assert_eq!(hk.mouse(MouseInput::Press(0x113), ctrl), Took::Pass);
         assert_eq!(hk.keys(), "Super+t");
     }
 

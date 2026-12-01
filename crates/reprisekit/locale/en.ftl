@@ -340,6 +340,16 @@ key-kbd-brightness-up = Kbd Brightness Up
 key-kbd-brightness-down = Kbd Brightness Down
 key-power-off = Power Off
 key-sleep = Sleep
+## Mouse triggers a shortcut may end in
+key-wheel-up = Wheel Up
+key-wheel-down = Wheel Down
+key-wheel-left = Wheel Left
+key-wheel-right = Wheel Right
+key-middle-button = Middle Button
+key-back-button = Back Button
+key-forward-button = Forward Button
+# A mouse button past the named ones, by its number.
+key-button = Button { NUMBER($n, useGrouping: "false") }
 ## The last page of the welcome wizard
 welcome-ready-start-hold = Press { $super_key } for the Start menu, or hold it a second to see every shortcut.
 welcome-ready-start = Press { $super_key } for the Start menu.

@@ -133,6 +133,18 @@ impl Form {
         self.changed(i, moved)
     }
 
+    /// Whether a hot-key field has the focus, and no drop-down is open over it.
+    pub fn hotkey_focused(&self) -> bool {
+        let at = self.focus.filter(|_| self.open_combo().is_none());
+        matches!(
+            at.and_then(|i| self.items.get(i)),
+            Some(Item {
+                control: Control::HotKey(_),
+                ..
+            })
+        )
+    }
+
     /// The window lost the keyboard: a focused hot-key field forgets the
     /// modifiers it saw go down, whose releases go elsewhere
     /// ([`HotKey::blur`](crate::controls::hotkey::HotKey::blur)). `true` when one was focused, to be redrawn.
@@ -164,6 +176,30 @@ impl Form {
             return None;
         };
         match h.key(sym, name, held, down) {
+            hotkey::Took::Pass => None,
+            hotkey::Took::Redraw => Some(Event::Redraw),
+            hotkey::Took::Changed => Some(Event::Changed(self.items[i].id)),
+        }
+    }
+
+    /// [`Form::hotkey_key`] for a wheel turn anywhere or a button press on the field at `(x,
+    /// y)` ([`hotkey::HotKey::mouse`]).
+    pub fn hotkey_mouse(
+        &mut self,
+        input: hotkey::MouseInput,
+        held: hotkey::Mods,
+        (x, y): (i32, i32),
+    ) -> Option<Event> {
+        let i = self.focus.filter(|_| self.open_combo().is_none())?;
+        let it = &self.items[i];
+        let on = self.at(it).contains(x, y) && self.clip_of(it).is_none_or(|v| v.contains(x, y));
+        if matches!(input, hotkey::MouseInput::Press(_)) && !on {
+            return None;
+        }
+        let Control::HotKey(h) = &mut self.items[i].control else {
+            return None;
+        };
+        match h.mouse(input, held) {
             hotkey::Took::Pass => None,
             hotkey::Took::Redraw => Some(Event::Redraw),
             hotkey::Took::Changed => Some(Event::Changed(self.items[i].id)),

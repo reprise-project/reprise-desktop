@@ -238,7 +238,7 @@ impl Viewer {
             }
             PointerInput::Motion { x, y } => self.motion(x, y, ctx),
             PointerInput::Scroll { x, y, rows } => self.wheel(x, y, rows, ctx),
-            PointerInput::ScrollAcross { .. } => Reply::none(),
+            PointerInput::ScrollAcross { .. } | PointerInput::Wheel { .. } => Reply::none(),
         }
     }
 

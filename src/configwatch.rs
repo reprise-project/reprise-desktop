@@ -980,7 +980,7 @@ mod tests {
         let on = |keys: &str| {
             let (mods, keysym) = crate::config::parse_keybind(keys).unwrap();
             (cfg.keybinds.iter())
-                .find(|b| b.mods == mods && b.keysym == keysym)
+                .find(|b| b.on_key(mods, keysym))
                 .map(|b| b.action.clone())
         };
         assert_eq!(on("Super+Tab"), Some(crate::config::Action::Flip));

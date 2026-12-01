@@ -1,5 +1,5 @@
-//! Keysyms by their xkb names, a key as its cap reads, and a chord's English spelling in the
-//! user's language.
+//! Keysyms by their xkb names, a key as its cap reads, the mouse triggers a chord may end in, and
+//! a chord's English spelling in the user's language.
 
 use std::ffi::{CString, c_char, c_int};
 use std::sync::OnceLock;
@@ -103,9 +103,11 @@ const MODIFIERS: [&str; 4] = ["Ctrl", "Shift", "Alt", "Super"];
 
 /// The shown names of a chord's words, the modifiers and the named keys, and the separator
 /// between them. A word outside the table (a letter, a sign, F5) shows as written.
-pub struct KeyNames {
+pub struct KeyNames<'a> {
     separator: String,
     words: Vec<(&'static str, String)>,
+    /// A numbered mouse button ("Button 12") by its number.
+    button: Box<dyn Fn(u32) -> String + Send + Sync + 'a>,
 }
 
 /// A [`KeyNames`] read through `$tr!("id")`: each id stays a literal scripts/i18n-check finds,
@@ -171,12 +173,20 @@ macro_rules! key_names {
                 ("Kbd Brightness Down", $tr!("key-kbd-brightness-down")),
                 ("Power Off", $tr!("key-power-off")),
                 ("Sleep", $tr!("key-sleep")),
+                ("Wheel Up", $tr!("key-wheel-up")),
+                ("Wheel Down", $tr!("key-wheel-down")),
+                ("Wheel Left", $tr!("key-wheel-left")),
+                ("Wheel Right", $tr!("key-wheel-right")),
+                ("Middle Button", $tr!("key-middle-button")),
+                ("Back Button", $tr!("key-back-button")),
+                ("Forward Button", $tr!("key-forward-button")),
             ],
+            button: Box::new(|n| $tr!("key-button", n = i64::from(n))),
         }
     };
 }
 
-impl KeyNames {
+impl KeyNames<'_> {
     /// `english`, a chord as Reprise spells it ("Ctrl+Shift+N", "Ctrl++", "Del", or the held
     /// "Ctrl+" with no key yet), with each word and separator in these names.
     pub fn shown(&self, english: &str) -> String {
@@ -186,26 +196,144 @@ impl KeyNames {
             .iter()
             .find_map(|m| Some((*m, rest.strip_prefix(m)?.strip_prefix('+')?)))
         {
-            out += self.word(m);
+            out += &self.word(m);
             out += &self.separator;
             rest = after;
         }
-        out + self.word(rest)
+        out + &self.word(rest)
     }
 
-    fn word<'a>(&'a self, english: &'a str) -> &'a str {
+    fn word(&self, english: &str) -> String {
+        if let Some(n) = english.strip_prefix("Button ")
+            && let Ok(n) = n.parse()
+        {
+            return (self.button)(n);
+        }
         self.words
             .iter()
             .find(|(e, _)| *e == english)
             .map_or(english, |(_, shown)| shown)
+            .to_string()
     }
 }
 
 /// [`KeyNames::shown`] in the user's language. Menus' accelerators, the shortcut box and the key
 /// sheet show chords through it; config and files keep the English spelling.
 pub fn shown_chord(english: &str) -> String {
-    static NAMES: OnceLock<KeyNames> = OnceLock::new();
+    static NAMES: OnceLock<KeyNames<'static>> = OnceLock::new();
     NAMES.get_or_init(|| key_names!(tr)).shown(english)
+}
+
+pub const BTN_LEFT: u32 = 0x110;
+pub const BTN_RIGHT: u32 = 0x111;
+pub const BTN_MIDDLE: u32 = 0x112;
+/// The first side button, Back; Forward is the next code and further buttons follow it.
+pub const BTN_SIDE: u32 = 0x113;
+/// The thumb buttons some mice report instead of the side and extra buttons.
+const BTN_FORWARD: u32 = 0x115;
+const BTN_BACK: u32 = 0x116;
+/// The last button code a mouse reports (`BTN_MOUSE` + 15).
+const BTN_LAST: u32 = 0x11f;
+
+/// What a chord may end in besides a key: one notch of the wheel, or a mouse button by its evdev
+/// code. Config names are `WheelUp`, `WheelDown`, `WheelLeft`, `WheelRight`, `Middle`, `Back`,
+/// `Forward` and `Button12` to `Button20`; `Button2`, `Button8` and `Button9` name the middle,
+/// back and forward buttons, `Button11` and `Button10` back and forward too, and `Button1` and
+/// `Button3` the left and right ones, which never bind. A mouse's two codes for back (BTN_SIDE,
+/// BTN_BACK) are one trigger, as are its two for forward.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Mouse {
+    WheelUp,
+    WheelDown,
+    WheelLeft,
+    WheelRight,
+    Button(u32),
+}
+
+impl Mouse {
+    /// The trigger config name `name` gives, in any case; None for a key.
+    pub fn named(name: &str) -> Option<Mouse> {
+        let n = name.to_ascii_lowercase();
+        Some(match n.as_str() {
+            "wheelup" => Mouse::WheelUp,
+            "wheeldown" => Mouse::WheelDown,
+            "wheelleft" => Mouse::WheelLeft,
+            "wheelright" => Mouse::WheelRight,
+            "middle" => Mouse::Button(BTN_MIDDLE),
+            "back" => Mouse::Button(BTN_SIDE),
+            "forward" => Mouse::Button(BTN_SIDE + 1),
+            _ => {
+                let x: u32 = n.strip_prefix("button")?.parse().ok()?;
+                Mouse::Button(match x {
+                    1 => BTN_LEFT,
+                    2 => BTN_MIDDLE,
+                    3 => BTN_RIGHT,
+                    8.. if BTN_SIDE + (x - 8) <= BTN_LAST => one_code(BTN_SIDE + (x - 8)),
+                    _ => return None,
+                })
+            }
+        })
+    }
+
+    /// The button `code` is, when a mouse reports it.
+    pub fn button(code: u32) -> Option<Mouse> {
+        (BTN_LEFT..=BTN_LAST)
+            .contains(&code)
+            .then_some(Mouse::Button(one_code(code)))
+    }
+
+    /// The name config writes ([`Mouse::named`] reads it back).
+    pub fn name(self) -> String {
+        match self {
+            Mouse::WheelUp => "WheelUp".into(),
+            Mouse::WheelDown => "WheelDown".into(),
+            Mouse::WheelLeft => "WheelLeft".into(),
+            Mouse::WheelRight => "WheelRight".into(),
+            Mouse::Button(BTN_MIDDLE) => "Middle".into(),
+            Mouse::Button(BTN_SIDE) => "Back".into(),
+            Mouse::Button(c) if c == BTN_SIDE + 1 => "Forward".into(),
+            Mouse::Button(_) => format!("Button{}", self.number()),
+        }
+    }
+
+    /// The trigger in English words, as a chord spells it ("Wheel Down", "Back Button").
+    pub fn text(self) -> String {
+        match self {
+            Mouse::WheelUp => "Wheel Up".into(),
+            Mouse::WheelDown => "Wheel Down".into(),
+            Mouse::WheelLeft => "Wheel Left".into(),
+            Mouse::WheelRight => "Wheel Right".into(),
+            Mouse::Button(BTN_MIDDLE) => "Middle Button".into(),
+            Mouse::Button(BTN_SIDE) => "Back Button".into(),
+            Mouse::Button(c) if c == BTN_SIDE + 1 => "Forward Button".into(),
+            Mouse::Button(_) => format!("Button {}", self.number()),
+        }
+    }
+
+    /// Whether a chord may end in it: every trigger but the left and right buttons.
+    pub fn bindable(self) -> bool {
+        !matches!(self, Mouse::Button(BTN_LEFT | BTN_RIGHT))
+    }
+
+    /// The X11 button number: 1 left, 2 middle, 3 right, 8 back, 9 forward, then on.
+    fn number(self) -> u32 {
+        match self {
+            Mouse::Button(BTN_LEFT) => 1,
+            Mouse::Button(BTN_MIDDLE) => 2,
+            Mouse::Button(BTN_RIGHT) => 3,
+            Mouse::Button(c) => c.saturating_sub(BTN_SIDE) + 8,
+            _ => 0,
+        }
+    }
+}
+
+/// `code`, with BTN_BACK and BTN_FORWARD read as the side and extra buttons.
+fn one_code(code: u32) -> u32 {
+    match code {
+        BTN_BACK => BTN_SIDE,
+        BTN_FORWARD => BTN_SIDE + 1,
+        c => c,
+    }
 }
 
 /// Whether keysym `sym` types a character.
@@ -269,6 +397,62 @@ mod tests {
     }
 
     #[test]
+    fn mouse_triggers_round_trip_by_name() {
+        for name in [
+            "WheelUp",
+            "WheelDown",
+            "WheelLeft",
+            "WheelRight",
+            "Middle",
+            "Back",
+            "Forward",
+            "Button12",
+            "Button20",
+        ] {
+            let m = Mouse::named(name).unwrap_or_else(|| panic!("{name} names a trigger"));
+            assert_eq!(m.name(), name);
+            assert!(m.bindable(), "{name}");
+        }
+        assert_eq!(Mouse::named("wheeldown"), Some(Mouse::WheelDown));
+        assert_eq!(Mouse::named("Button2"), Some(Mouse::Button(BTN_MIDDLE)));
+        assert_eq!(Mouse::named("Button8"), Some(Mouse::Button(BTN_SIDE)));
+        assert_eq!(Mouse::named("button9"), Mouse::named("Forward"));
+        assert_eq!(Mouse::named("Button10"), Mouse::named("Forward"));
+        assert_eq!(Mouse::named("Button11"), Mouse::named("Back"));
+        assert_eq!(Mouse::named("Button12"), Some(Mouse::Button(0x117)));
+        assert_eq!(Mouse::button(0x116), Mouse::named("Back"), "BTN_BACK");
+        assert_eq!(Mouse::button(0x115), Mouse::named("Forward"), "BTN_FORWARD");
+        for name in [
+            "Button0", "Button4", "Button7", "Button21", "Button", "b", "Left",
+        ] {
+            assert_eq!(Mouse::named(name), None, "{name}");
+        }
+        for name in ["Button1", "Button3"] {
+            assert!(!Mouse::named(name).unwrap().bindable(), "{name}");
+        }
+        assert_eq!(Mouse::button(BTN_LEFT), Some(Mouse::Button(BTN_LEFT)));
+        assert_eq!(
+            Mouse::button(0x120),
+            None,
+            "a pen's touch is no mouse button"
+        );
+    }
+
+    #[test]
+    fn mouse_triggers_read_as_words() {
+        assert_eq!(Mouse::WheelDown.text(), "Wheel Down");
+        assert_eq!(Mouse::Button(BTN_SIDE).text(), "Back Button");
+        assert_eq!(Mouse::Button(BTN_SIDE + 1).text(), "Forward Button");
+        assert_eq!(Mouse::Button(BTN_MIDDLE).text(), "Middle Button");
+        assert_eq!(Mouse::Button(0x117).text(), "Button 12");
+        assert_eq!(
+            shown_chord("Super+Ctrl+Wheel Down"),
+            "Super+Ctrl+Wheel Down"
+        );
+        assert_eq!(shown_chord("Super+Button 12"), "Super+Button 12");
+    }
+
+    #[test]
     fn a_translation_names_modifiers_keys_and_the_separator() {
         use crate::i18n::Catalog;
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/i18n-keys");
@@ -280,8 +464,8 @@ mod tests {
             &[dir],
         );
         macro_rules! fixture {
-            ($id:literal) => {
-                cat.tr_args($id, &[])
+            ($id:literal $(, $name:ident = $value:expr)*) => {
+                cat.tr_args($id, &[$((stringify!($name), crate::i18n::Value::from($value))),*])
             };
         }
         let names = key_names!(fixture);
@@ -299,6 +483,7 @@ mod tests {
         assert_eq!(names.shown("Left Alt"), "Alt links");
         assert_eq!(names.shown("Print"), "Druck");
         assert_eq!(names.shown("F5"), "F5");
+        assert_eq!(names.shown("Super+Button 12"), "Super + Maustaste 12");
         assert_eq!(
             names.shown("Esc"),
             "Esc",

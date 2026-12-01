@@ -714,7 +714,9 @@ impl State {
                         frame = frame.value(axis, d as f64 / 120.0 * 15.0).v120(axis, d);
                     }
                 }
-                self.eis_axis(frame);
+                if frame.axis != (0.0, 0.0) {
+                    self.handle_wheel(frame);
+                }
             }
             EisRequest::ScrollStop(_) | EisRequest::ScrollCancel(_) => {
                 // A sender's scroll carries no finger source, so a stop
@@ -1674,12 +1676,12 @@ mod tests {
         let mut config = crate::config::Config::default();
         config.keybinds.push(crate::config::Keybind {
             mods: 0,
-            keysym: KEY_XF86Bluetooth,
+            trigger: crate::config::Trigger::Key(KEY_XF86Bluetooth),
             action: crate::config::Action::Wifi,
         });
         config.keybinds.push(crate::config::Keybind {
             mods: 0,
-            keysym: crate::keyroute::KEY_XF86RFKILL,
+            trigger: crate::config::Trigger::Key(crate::keyroute::KEY_XF86RFKILL),
             action: crate::config::Action::Wifi,
         });
         let mut h = crate::harness::Harness::with_config(config);

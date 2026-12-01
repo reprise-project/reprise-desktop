@@ -127,9 +127,11 @@ fn granted(had: &[Entry], wanted: &[Wanted], answer: Answer) -> Vec<Wanted> {
     }
 }
 
+/// `keys` when the compositor gives them to the program: never a modifier-only or a mouse chord.
 fn trigger(keys: &str) -> &str {
-    let live =
-        repriseconf::keybind::check(keys).is_ok() && !repriseconf::keybind::modifier_only(keys);
+    let live = repriseconf::keybind::check(keys).is_ok()
+        && !repriseconf::keybind::modifier_only(keys)
+        && repriseconf::keybind::mouse(keys).is_none();
     if live { keys } else { "" }
 }
 
@@ -701,12 +703,19 @@ mod tests {
             description: String::new(),
             keys: keys.into(),
         };
-        let out = described(&[e("Ctrl+Shift_L"), e("Super+Nope"), e(""), e("Pause")]);
+        let out = described(&[
+            e("Ctrl+Shift_L"),
+            e("Super+Nope"),
+            e(""),
+            e("Pause"),
+            e("Super+Back"),
+        ]);
         let trigger = |i: usize| String::try_from(out[i].1["trigger_description"].clone()).unwrap();
         assert_eq!(trigger(0), "", "a modifier-only chord never fires");
         assert_eq!(trigger(1), "", "a key the layout does not name");
         assert_eq!(trigger(2), "");
         assert_eq!(trigger(3), "Pause");
+        assert_eq!(trigger(4), "", "a program's shortcut takes no mouse chord");
     }
 
     fn w(id: &str, trigger: &str) -> Wanted {

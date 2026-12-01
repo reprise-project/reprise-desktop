@@ -713,11 +713,17 @@ impl State {
     /// StickyKeys latch, and the next dialog opens without focus
     /// rectangles.
     pub fn keys_saw_button(&mut self) {
+        self.keys_saw_pointer();
+        self.aids_button();
+    }
+
+    /// [`State::keys_saw_button`] but the StickyKeys latch stays: a wheel
+    /// turn short of a notch.
+    pub fn keys_saw_pointer(&mut self) {
         self.key_input.super_tap_armed = false;
         self.super_hold_cancelled();
         self.key_input.last_key_input = false;
         self.key_input.chord.spoil();
-        self.aids_button();
     }
 
     /// The session starts: take `[accessibility]` and the layouts the

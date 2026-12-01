@@ -15,3 +15,4 @@ key-plus = Plus
 key-left-alt = Alt links
 key-print = Druck
 hotkey-none = Keine
+key-button = Maustaste { NUMBER($n, useGrouping: "false") }
