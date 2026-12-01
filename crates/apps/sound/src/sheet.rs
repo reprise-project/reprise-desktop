@@ -875,6 +875,7 @@ impl Sheet {
             }
             None => (tr!("disable"), false),
         };
+        let has_device = !self.list(ids.sink).is_empty();
         let icon = self.small[k].clone();
         let page = &mut self.sheet.pages[AUDIO];
         if let Some(item) = page.item_mut(ids.list) {
@@ -906,6 +907,7 @@ impl Sheet {
         if let Some(item) = page.item_mut(ids.toggle) {
             item.control = button(&toggle_label, can_toggle);
         }
+        page.set_enabled(ids.mixer, has_device);
         // Through set_track, so a thumb the device moves to or from under
         // the pointer turns hot or cold.
         page.set_enabled(ids.track, on);
@@ -1724,9 +1726,38 @@ mod tests {
         assert_eq!(list(&s, SOURCE.list).items, vec!["No Recording Devices"]);
         assert!(!button_state(&s, SINK.set_default).1);
         assert!(!button_state(&s, SINK.toggle).1);
+        assert!(
+            !button_state(&s, SINK.mixer).1,
+            "no playback device to set a volume on"
+        );
+        assert!(
+            !button_state(&s, SOURCE.mixer).1,
+            "no recording device to set a volume on"
+        );
         assert!(!track(&s, SINK.track).enabled);
         assert_eq!(check(&s, SINK.mute), (false, false));
         assert!(!s.dirty(), "nothing to apply with no devices");
+    }
+
+    #[test]
+    fn each_rows_volume_button_greys_with_its_own_list_and_comes_back_with_it() {
+        let playback_only = Snapshot {
+            sources: Vec::new(),
+            default_source: None,
+            ..fixture()
+        };
+        let mut s = sheet(&playback_only);
+        assert!(button_state(&s, SINK.mixer).1);
+        assert!(!button_state(&s, SOURCE.mixer).1);
+
+        s.refresh(&Snapshot::default());
+        assert!(!button_state(&s, SINK.mixer).1);
+        s.refresh(&fixture());
+        assert!(
+            button_state(&s, SINK.mixer).1,
+            "devices back, Volume... back"
+        );
+        assert!(button_state(&s, SOURCE.mixer).1);
     }
 
     #[test]

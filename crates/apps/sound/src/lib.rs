@@ -33,6 +33,7 @@ use reprisekit::controls::form;
 use reprisekit::controls::propsheet;
 use reprisekit::controls::tooltip;
 use reprisekit::controls::volumepopup::{self, VolumePopup};
+use reprisekit::icontheme::IconCache;
 use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect, ReportedTip};
 use reprisekit::taskbar::Edge;
@@ -53,7 +54,12 @@ struct Sound {
     msgs: Option<std::sync::mpsc::Receiver<reprisetray::Msg>>,
     snapshots: Option<pipewire::Watch>,
     snapshot: pipewire::Snapshot,
-    tray_state: Option<(&'static str, String, bool)>,
+    /// What the tray item last showed: icon name, tip, mute, and the icon theme the no-device
+    /// picture was drawn from.
+    tray_state: Option<(Option<&'static str>, String, bool, Option<String>)>,
+    /// A snapshot has arrived; until then the tray keeps its start state.
+    snapped: bool,
+    no_device: tray::NoDeviceHold,
     /// Built on first use: `Sheet::new` needs the icon cache, which does
     /// not exist until `repriseapp::run` has a `Ctx`.
     sheet: Option<sheet::Sheet>,
@@ -255,15 +261,30 @@ impl Sound {
         by_name.or_else(|| self.snapshot.sinks.first())
     }
 
-    fn push_state(&mut self) {
-        let (volume, mute) = self
-            .default_sink()
-            .map(|d| (d.volume, d.mute))
-            .unwrap_or((0.0, true));
+    fn push_state(&mut self, icons: &mut IconCache, now: Instant) {
+        let level = self.default_sink().map(|d| (d.volume, d.mute));
+        let level = match self.no_device.settle(level, now) {
+            tray::Settled::Show(level) => level,
+            tray::Settled::Keep { wake_in } => {
+                if let (Some(after), Some(w)) = (wake_in, self.waker.clone()) {
+                    std::thread::spawn(move || {
+                        std::thread::sleep(after);
+                        w.wake();
+                    });
+                }
+                return;
+            }
+        };
+        let mute = level.is_some_and(|(_, mute)| mute);
+        // The no-device picture is drawn here from the icon theme; a theme change shows at the next wake.
+        let theme = level
+            .is_none()
+            .then(|| icons.theme().chain.first().cloned().unwrap_or_default());
         let next = (
-            pipewire::icon_for(volume, mute),
-            tray::tooltip_text(volume, mute),
+            tray::icon_name(level),
+            tray::tooltip_text(level),
             mute,
+            theme,
         );
         // `pw-dump -m` reports every property change, most of which move
         // neither the icon nor the tooltip; re-sending would emit a
@@ -272,7 +293,11 @@ impl Sound {
             return;
         }
         if let Some(tray) = &self.tray {
-            tray.set_state(tray::shown(next.0, next.1.clone(), next.2));
+            let icon = match next.0 {
+                Some(name) => reprisetray::Icon::Name(name.to_string()),
+                None => tray::no_device_icon(icons.get(tray::NO_DEVICE_BASE, tray::ICON_PX)),
+            };
+            tray.set_state(tray::shown(icon, next.1.clone(), mute, level.is_some()));
         }
         self.tray_state = Some(next);
     }
@@ -625,7 +650,11 @@ impl Sound {
                 s.refresh(&self.snapshot);
             }
             self.push_app_icons(ctx);
-            self.push_state();
+            self.snapped = true;
+        }
+        // Every wake, not only a fresh snapshot's: the one ending a no-device hold has none.
+        if self.snapped {
+            self.push_state(&mut ctx.icons, Instant::now());
         }
         if resync {
             let mix = self.popup_mix();
@@ -1264,6 +1293,34 @@ mod tests {
             at_pick: false,
             text_size: 100,
         }
+    }
+
+    #[test]
+    fn a_moment_without_a_device_keeps_the_trays_state() {
+        let mut ctx = test_ctx();
+        let mut s = Sound {
+            snapshot: snap(),
+            ..Default::default()
+        };
+        let tip = |s: &Sound| {
+            s.tray_state
+                .as_ref()
+                .map(|t| t.1.clone())
+                .unwrap_or_default()
+        };
+        let t0 = Instant::now();
+        s.push_state(&mut ctx.icons, t0);
+        assert_eq!(tip(&s), "Volume: 50%");
+        s.snapshot = pipewire::Snapshot::default();
+        let emptied = t0 + Duration::from_millis(500);
+        s.push_state(&mut ctx.icons, emptied);
+        s.push_state(&mut ctx.icons, emptied + tray::NO_DEVICE_HOLD / 2);
+        assert_eq!(tip(&s), "Volume: 50%", "held while the list is empty");
+        s.push_state(&mut ctx.icons, emptied + tray::NO_DEVICE_HOLD);
+        assert_eq!(tip(&s), "Volume: No audio device");
+        s.snapshot = snap();
+        s.push_state(&mut ctx.icons, emptied + tray::NO_DEVICE_HOLD * 2);
+        assert_eq!(tip(&s), "Volume: 50%", "a device back shows at once");
     }
 
     /// A wake that shows no window leaves a second instance's handoff for the wake whose raise does.
