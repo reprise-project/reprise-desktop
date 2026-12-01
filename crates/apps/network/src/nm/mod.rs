@@ -1246,24 +1246,52 @@ pub fn merge_groups(
 /// `current` (a plugin VPN's `GetSettings`) renamed to `name` with its
 /// `vpn.data` replaced by `data`; every other setting stays. With no
 /// `secrets` none goes back, so NetworkManager keeps the stored ones; else
-/// `secrets` is the whole `vpn.secrets`.
+/// `secrets` is the whole `vpn.secrets`. Only the secrets the user `typed` may
+/// move out of an agent's hands ([`keep_vpn_flags`]).
 pub fn plugin_update(
     current: HashMap<String, Props>,
     name: &str,
     data: &[(String, String)],
+    typed: &[&str],
     secrets: HashMap<String, String>,
 ) -> crate::wg::Settings {
+    let mut dict: HashMap<String, String> = data.iter().cloned().collect();
+    let was = (current.get("vpn").and_then(|v| v.get("data")))
+        .and_then(|v| HashMap::<String, String>::try_from(v.clone()).ok())
+        .unwrap_or_default();
+    keep_vpn_flags(&was, &mut dict, typed);
     let mut out = owned_to_values(current);
     out.entry("connection".into())
         .or_default()
         .insert("id".into(), name.trim().to_string().into());
-    let dict: HashMap<String, String> = data.iter().cloned().collect();
     let vpn = out.entry("vpn".into()).or_default();
     vpn.insert("data".into(), dict.into());
     if !secrets.is_empty() {
         vpn.insert("secrets".into(), secrets.into());
     }
     out
+}
+
+/// Puts back each old `*-flags` entry (`was`) leaving a secret the user didn't type (`typed`) to
+/// an agent, where `data` drops it or gives one that doesn't. NetworkManager keyfiles the secret
+/// it folds into a write with none, or the agent's value of it that the write carries.
+fn keep_vpn_flags(
+    was: &HashMap<String, String>,
+    data: &mut HashMap<String, String>,
+    typed: &[&str],
+) {
+    let agents = |v: &str| {
+        let n = v.trim().parse::<u32>();
+        n.is_ok_and(|n| n <= 0x7 && n & AGENT_FLAGS != 0)
+    };
+    for (key, value) in was {
+        let untyped = key
+            .strip_suffix("-flags")
+            .is_some_and(|s| !typed.contains(&s));
+        if untyped && agents(value) && !data.get(key).is_some_and(|v| agents(v)) {
+            data.insert(key.clone(), value.clone());
+        }
+    }
 }
 
 /// Secret flags agent-owned (0x1) and not saved (0x2): NetworkManager asks a secret agent for
@@ -2341,6 +2369,7 @@ mod tests {
             current,
             "Office",
             &[("remote".into(), "b.example".into())],
+            &[],
             HashMap::new(),
         );
         assert!(!s["vpn"].contains_key("secrets"), "no secret goes back");
@@ -2356,6 +2385,65 @@ mod tests {
         assert_eq!(
             s["vpn"]["service-type"],
             Variant::from("org.freedesktop.NetworkManager.openvpn")
+        );
+    }
+
+    #[test]
+    fn a_plugin_vpn_edit_keeps_each_secret_not_typed_out_of_the_keyfile() {
+        let entries = |e: &[(&str, &str)]| -> HashMap<String, String> {
+            e.iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect()
+        };
+        let was = entries(&[
+            ("remote", "vpn.example.org"),
+            ("password-flags", "1"),
+            ("cert-pass-flags", "2"),
+            ("proxy-password-flags", "1"),
+            ("http-proxy-password-flags", "1"),
+            ("tls-key-flags", "4"),
+        ]);
+        let current = || {
+            HashMap::from([(
+                "vpn".to_string(),
+                props(vec![("data", Variant::from(was.clone()))]),
+            )])
+        };
+        let edited = [
+            ("remote", "vpn.example.org"),
+            ("cert-pass-flags", "0"),
+            ("proxy-password-flags", "x"),
+            ("http-proxy-password-flags", "3"),
+        ];
+        let edited_data: Vec<(String, String)> = (edited.iter())
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        let s = plugin_update(current(), "Work", &edited_data, &[], HashMap::new());
+        assert_eq!(
+            s["vpn"]["data"],
+            Variant::from(entries(&[
+                ("remote", "vpn.example.org"),
+                ("password-flags", "1"),
+                ("cert-pass-flags", "2"),
+                ("proxy-password-flags", "1"),
+                ("http-proxy-password-flags", "3"),
+            ])),
+            "a secret left to the agent stays the agent's; one in the keyfile may go"
+        );
+        let secrets = HashMap::from([
+            ("password".to_string(), "hunter2".to_string()),
+            ("cert-pass".to_string(), "from the keyring".to_string()),
+        ]);
+        let s = plugin_update(current(), "Work", &edited_data, &["password"], secrets);
+        assert_eq!(
+            s["vpn"]["data"],
+            Variant::from(entries(&[
+                ("remote", "vpn.example.org"),
+                ("cert-pass-flags", "2"),
+                ("proxy-password-flags", "1"),
+                ("http-proxy-password-flags", "3"),
+            ])),
+            "only the typed password may leave the agent"
         );
     }
 

@@ -970,6 +970,7 @@ pub(super) async fn act(conn: &Connection, cmd: &Cmd) -> Result<(), Failure> {
             let told: Vec<_> = (secrets.iter())
                 .map(|(k, v)| ("vpn", k.as_str(), &**v))
                 .collect();
+            let typed: Vec<&str> = secrets.iter().map(|(k, _)| k.as_str()).collect();
             let secrets = if secrets.is_empty() {
                 HashMap::new()
             } else {
@@ -977,7 +978,8 @@ pub(super) async fn act(conn: &Connection, cmd: &Cmd) -> Result<(), Failure> {
                 all.extend(secrets.iter().map(|(k, v)| (k.clone(), v.to_string())));
                 all
             };
-            let update = update(conn, conn_path, plugin_update(current, name, data, secrets));
+            let changed = plugin_update(current, name, data, &typed, secrets);
+            let update = update(conn, conn_path, changed);
             typed_update(&uuid, &told, update).await
         }
         Cmd::RenameProfile {
