@@ -148,12 +148,17 @@ pub fn trash(path: &Path, known: Option<bincap::Measured>) -> io::Result<(Trashe
 /// is on the home trash's drive, else to its own drive's
 /// `$topdir/.Trash/$uid` (when `.Trash` is a real folder with the sticky
 /// bit) or `$topdir/.Trash-$uid`. A drive where neither can be made (read
-/// only, a FAT drive mounted for another user) has no Recycle Bin.
+/// only, a FAT drive mounted for another user), one [`Bins::roots`] never
+/// lists (a network share, gvfs's FUSE mount) and one that reports no size
+/// have no Recycle Bin.
 #[derive(Clone, Debug)]
 pub struct Bins {
     pub home: PathBuf,
     pub mounts: Vec<PathBuf>,
     pub unlisted: HashSet<PathBuf>,
+    /// Automount points whose drive is not mounted yet: unlisted, but a Delete there still looks
+    /// for the drive's own trash, which mounts it.
+    pub automounts: HashSet<PathBuf>,
     pub devices: HashMap<PathBuf, String>,
     pub policy: Policy,
     pub uid: u32,
@@ -194,11 +199,17 @@ impl Bins {
         let devices = places::mount_devices(table).into_iter().collect();
         let table = places::mount_table(table);
         let mut bins = Bins::new(home, table.iter().map(|(m, _)| m.clone()).collect());
-        bins.unlisted = table
-            .into_iter()
-            .filter(|(_, fs)| places::unlisted_fs(fs))
-            .map(|(m, _)| m)
-            .collect();
+        // A later line is mounted over an earlier one at the same point (an automount's autofs
+        // line, then the drive it brought up), so the last line decides.
+        let on_top: HashMap<PathBuf, String> = table.into_iter().collect();
+        for (m, fs) in on_top {
+            if fs == "autofs" {
+                bins.automounts.insert(m.clone());
+            }
+            if places::unlisted_fs(&fs) {
+                bins.unlisted.insert(m);
+            }
+        }
         bins.devices = devices;
         bins
     }
@@ -208,6 +219,7 @@ impl Bins {
             home,
             mounts,
             unlisted: HashSet::new(),
+            automounts: HashSet::new(),
             devices: HashMap::new(),
             policy: Policy::default(),
             // SAFETY: getuid has no failure mode.
@@ -236,7 +248,14 @@ impl Bins {
         if top == self.home_top() {
             return Some(self.home.clone());
         }
-        self.drive_bin(top?, make)
+        let top = top?;
+        if self.unlisted.contains(top) && !self.automounts.contains(top) {
+            return None;
+        }
+        if places::statvfs_totals(top).is_some_and(|(total, _)| total == 0) {
+            return None;
+        }
+        self.drive_bin(top, make)
     }
 
     pub fn home_top(&self) -> Option<&Path> {
@@ -1269,6 +1288,84 @@ mod tests {
         assert_eq!(e.unwrap_err().kind(), io::ErrorKind::CrossesDevices);
         assert!(src.exists());
         assert_eq!(fs::read_dir(&drive).unwrap().count(), 1, "nothing made");
+    }
+
+    #[test]
+    fn a_network_share_has_no_recycle_bin_and_trashing_on_it_makes_nothing() {
+        let (_t, mut bins, drive) = drives();
+        let src = drive.join("x.txt");
+        fs::write(&src, "x").unwrap();
+        bins.unlisted.insert(drive.clone());
+
+        assert_eq!(bins.fate(&src), Fate::NoBin);
+        assert_eq!(bins.measure(&src), None);
+        let e = bins.trash(&src).map(drop);
+        assert_eq!(e.unwrap_err().kind(), io::ErrorKind::CrossesDevices);
+        assert!(src.exists());
+        assert_eq!(fs::read_dir(&drive).unwrap().count(), 1, "nothing made");
+    }
+
+    #[test]
+    fn an_automounted_drive_is_judged_by_the_mount_on_top_of_its_autofs_line() {
+        let t = tempfile::tempdir().unwrap();
+        let drive = t.path().join("data");
+        fs::create_dir(&drive).unwrap();
+        let src = drive.join("x.txt");
+        fs::write(&src, "x").unwrap();
+        let (root, data) = (t.path().display(), drive.display());
+        let table = format!(
+            "/dev/a {root} ext4 rw 0 0\nsystemd-1 {data} autofs rw 0 0\n/dev/b {data} ext4 rw 0 0\n"
+        );
+        let bins = Bins::from_table(t.path().join("home/Trash"), table.as_bytes());
+        assert_eq!(bins.fate(&src), Fate::Recycle);
+        bins.trash(&src).unwrap();
+        let own = drive.join(format!(".Trash-{}", uid()));
+        assert!(bins.roots().contains(&own), "its bin is listed");
+
+        let idle = format!("/dev/a {root} ext4 rw 0 0\nsystemd-1 {data} autofs rw 0 0\n");
+        let bins = Bins::from_table(t.path().join("home/Trash"), idle.as_bytes());
+        fs::write(&src, "x").unwrap();
+        assert_eq!(
+            bins.fate(&src),
+            Fate::Recycle,
+            "a Delete brings the drive up"
+        );
+        assert!(
+            !bins.roots().contains(&own),
+            "listing leaves an idle automount alone"
+        );
+    }
+
+    #[test]
+    fn a_home_on_a_network_share_keeps_its_recycle_bin() {
+        let (t, mut bins, drive) = drives();
+        let src = t.path().join("home/x.txt");
+        fs::create_dir_all(src.parent().unwrap()).unwrap();
+        fs::write(&src, "x").unwrap();
+        bins.unlisted.insert(t.path().to_path_buf());
+        bins.unlisted.insert(drive);
+
+        assert_eq!(bins.fate(&src), Fate::Recycle);
+        let (put, _) = bins.trash(&src).unwrap();
+        assert!(put.files.starts_with(&bins.home));
+    }
+
+    #[test]
+    fn mixed_items_on_a_local_drive_and_a_share_are_told_apart() {
+        let (t, mut bins, drive) = drives();
+        let local = t.path().join("home/x.txt");
+        fs::create_dir_all(local.parent().unwrap()).unwrap();
+        fs::write(&local, "x").unwrap();
+        let remote = drive.join("y.txt");
+        fs::write(&remote, "y").unwrap();
+        bins.unlisted.insert(drive);
+
+        let fates = [bins.fate(&local), bins.fate(&remote)];
+        assert_eq!(fates, [Fate::Recycle, Fate::NoBin]);
+        let mode = bincap::delete_mode(true, &fates, false);
+        assert_eq!(mode.erase, [false, true], "only the share's item is erased");
+        assert!(mode.ask);
+        assert_eq!(mode.no_bin, bincap::BinLack::Some(1));
     }
 
     #[test]

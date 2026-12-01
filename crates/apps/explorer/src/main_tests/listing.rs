@@ -255,7 +255,7 @@ fn deleting_the_shown_folder_goes_to_the_folder_above() {
     let here = Place::Folder(shown.clone());
     let mut ex = test_explorer(here.clone(), &mut ctx);
 
-    ex.delete_now(std::slice::from_ref(&shown), true, &mut ctx);
+    ex.delete_now(std::slice::from_ref(&shown), &[true], &mut ctx);
     ex.finish_puts(&mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.place != here);
 

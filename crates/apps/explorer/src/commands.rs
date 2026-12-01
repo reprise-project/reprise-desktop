@@ -534,7 +534,7 @@ impl Explorer {
                     let confirm = bins.as_ref().is_none_or(|b| b.policy.confirm);
                     let mode = reprisefs::bincap::delete_mode(confirm, &[fate], false);
                     if !mode.ask {
-                        return self.delete_now(&[path], mode.erase, ctx);
+                        return self.delete_now(&[path], &mode.erase, ctx);
                     }
                     let icon = crate::icons::IconSlot::chrome(
                         &mut ctx.icons,
@@ -545,7 +545,7 @@ impl Explorer {
                         ConfirmKind::Folder,
                         &name,
                         vec![path],
-                        mode.erase,
+                        mode.erases(),
                         mode.no_bin,
                         icon,
                         None,

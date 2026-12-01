@@ -151,7 +151,7 @@ fn delete_trashes_the_selection_and_undo_restores_it() {
     assert!(ex.dialog().is_some());
     assert!(dir.join("a.txt").exists());
 
-    ex.delete_now(&[dir.join("a.txt")], false, &mut ctx);
+    ex.delete_now(&[dir.join("a.txt")], &[], &mut ctx);
     ex.finish_puts(&mut ctx);
 
     assert!(!dir.join("a.txt").exists());
@@ -194,7 +194,7 @@ fn a_delete_that_purges_the_bin_drops_the_purged_items_undo() {
         std::fs::File::create(&path)
             .and_then(|f| f.set_len(cap * 2 / 5))
             .expect("a sparse file");
-        ex.delete_now(&[path], false, &mut ctx);
+        ex.delete_now(&[path], &[], &mut ctx);
         ex.finish_puts(&mut ctx);
     }
     let trashed: Vec<_> = std::fs::read_dir(home.path().join("Trash/files"))
@@ -235,7 +235,7 @@ fn an_item_too_big_for_the_bin_asks_to_be_deleted_for_good() {
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
 
-    ex.delete_now(&[big.clone(), small.clone()], false, &mut ctx);
+    ex.delete_now(&[big.clone(), small.clone()], &[], &mut ctx);
     ex.finish_puts(&mut ctx);
     let Some(Dialog::Confirm(c)) = ex.dialog() else {
         panic!("the question is up")
@@ -257,7 +257,7 @@ fn an_item_too_big_for_the_bin_asks_to_be_deleted_for_good() {
     assert!(big.exists(), "No leaves it");
     assert!(!small.exists(), "the rest of the batch is trashed");
 
-    ex.delete_now(std::slice::from_ref(&big), false, &mut ctx);
+    ex.delete_now(std::slice::from_ref(&big), &[], &mut ctx);
     ex.finish_puts(&mut ctx);
     let Some(Dialog::Confirm(c)) = ex.dialog() else {
         panic!("the question is up")
@@ -488,7 +488,136 @@ fn delete_on_a_drive_with_no_recycle_bin_says_so() {
     assert!(c.erase);
     assert_eq!(
         c.text,
-        "This drive has no Recycle Bin. Are you sure you want to delete 'd.txt'?"
+        "This drive has no Recycle Bin. Are you sure you want to permanently delete 'd.txt'?"
+    );
+}
+
+/// Delete on a network share asks once to delete for good, and Yes removes every item with no
+/// question about its size.
+#[test]
+fn delete_on_a_network_share_asks_once_to_delete_for_good() {
+    use reprisekit::controls::form;
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let share = home.path().join("gvfs");
+    let dir = share.join("sftp:host=localhost/home/u");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    for name in ["a.txt", "b.txt", "c.png"] {
+        std::fs::write(dir.join(name), "1").expect("write");
+    }
+    let table = home.path().join("mounts");
+    let rows = format!(
+        "/dev/a {} ext4 rw 0 0\ngvfsd-fuse {} fuse.gvfsd-fuse rw 0 0\n",
+        home.path().display(),
+        share.display()
+    );
+    std::fs::write(&table, rows).expect("write");
+    reprisefs::trash::set_mount_table(Some(table));
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    ex.run(Command::SelectAll, &mut ctx);
+
+    ex.run(Command::Delete { erase: false }, &mut ctx);
+    let Some(Dialog::Confirm(c)) = ex.dialog() else {
+        panic!("a confirm box");
+    };
+    assert!(c.erase);
+    assert_eq!(
+        c.text,
+        "None of these items can go to the Recycle Bin. Are you sure you want to permanently delete \
+         these 3 items?"
+    );
+
+    ex.dialog_outcome(form::Event::Default, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(ex.dialog().is_none(), "no second question");
+    assert_eq!(std::fs::read_dir(&dir).expect("the share").count(), 0);
+    let at_top: Vec<_> = (std::fs::read_dir(&share).expect("the share's top"))
+        .flatten()
+        .map(|e| e.file_name())
+        .collect();
+    assert_eq!(
+        at_top,
+        ["sftp:host=localhost"],
+        "no trash made on the share"
+    );
+}
+
+/// A Delete of local items and a share's (as the desktop asks for it) sends the local ones to the
+/// Recycle Bin, where Undo takes them back, and deletes only the share's for good.
+#[test]
+fn a_mixed_delete_trashes_the_local_items_and_erases_only_the_shares() {
+    use reprisekit::controls::form;
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let local = home.path().join("folder");
+    let share = home.path().join("gvfs");
+    let remote = share.join("sftp:host=localhost");
+    std::fs::create_dir(&local).expect("mkdir");
+    std::fs::create_dir_all(&remote).expect("mkdir");
+    std::fs::write(local.join("a.txt"), "a").expect("write");
+    std::fs::write(local.join("b.txt"), "b").expect("write");
+    std::fs::write(remote.join("r.txt"), "r").expect("write");
+    let table = home.path().join("mounts");
+    let rows = format!(
+        "/dev/a {} ext4 rw 0 0\ngvfsd-fuse {} fuse.gvfsd-fuse rw 0 0\n",
+        home.path().display(),
+        share.display()
+    );
+    std::fs::write(&table, rows).expect("write");
+    reprisefs::trash::set_mount_table(Some(table));
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(local.clone()), &mut ctx);
+    let paths = vec![
+        local.join("a.txt"),
+        remote.join("r.txt"),
+        local.join("b.txt"),
+    ];
+
+    ex.confirm_delete_paths(paths, false, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    let Some(Dialog::Confirm(c)) = ex.dialog() else {
+        panic!("a confirm box");
+    };
+    assert_eq!(
+        c.text,
+        "1 of these items cannot go to the Recycle Bin and will be deleted permanently. The other \
+         2 go to the Recycle Bin. Are you sure you want to delete these 3 items?"
+    );
+
+    ex.dialog_outcome(form::Event::Default, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(ex.dialog().is_none(), "no second question");
+    assert!(!remote.join("r.txt").exists(), "the share's item is gone");
+    assert_eq!(
+        std::fs::read_dir(&share).expect("the share's top").count(),
+        1,
+        "no trash made on the share"
+    );
+    let mut trashed: Vec<_> = (std::fs::read_dir(home.path().join("Trash/files")))
+        .expect("the trash")
+        .flatten()
+        .map(|e| e.file_name())
+        .collect();
+    trashed.sort();
+    assert_eq!(trashed, ["a.txt", "b.txt"]);
+    assert_eq!(ex.undo, Some("Delete"));
+
+    ex.run(Command::Undo, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert_eq!(
+        std::fs::read_to_string(local.join("a.txt")).expect("a.txt"),
+        "a"
+    );
+    assert_eq!(
+        std::fs::read_to_string(local.join("b.txt")).expect("b.txt"),
+        "b"
+    );
+    assert!(
+        !remote.join("r.txt").exists(),
+        "Undo has nothing to bring back from the share"
     );
 }
 
@@ -505,7 +634,7 @@ fn erasing_a_symlink_to_a_folder_removes_only_the_link() {
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
 
-    ex.delete_now(std::slice::from_ref(&link), true, &mut ctx);
+    ex.delete_now(std::slice::from_ref(&link), &[true], &mut ctx);
     ex.finish_puts(&mut ctx);
 
     assert!(!link.exists() && std::fs::symlink_metadata(&link).is_err());
@@ -535,7 +664,7 @@ fn a_failed_folder_delete_names_the_entry_by_its_path_under_the_folder() {
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(home.path().to_path_buf()), &mut ctx);
     let mut delete = |ex: &mut Explorer| {
-        ex.delete_now(std::slice::from_ref(&src), true, &mut ctx);
+        ex.delete_now(std::slice::from_ref(&src), &[true], &mut ctx);
         ex.finish_puts(&mut ctx);
         ex.answer_failed(Decision::Abort, &mut ctx)
             .map(|(_, text)| text)

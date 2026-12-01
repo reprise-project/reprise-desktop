@@ -678,10 +678,10 @@ impl std::ops::DerefMut for Boxes {
 /// What the box's answer does.
 enum Then {
     Nothing,
-    /// Yes deletes these, to the Recycle Bin or (`erase`) for good.
+    /// Yes deletes these, each to its Recycle Bin or (`erase`) for good.
     Delete {
         paths: Vec<PathBuf>,
-        erase: bool,
+        erase: Vec<bool>,
     },
     /// The answer about the item too big for its bin goes to the asker; the folders are the
     /// batch's.
@@ -1641,8 +1641,9 @@ impl Host {
                     return self.delete_now(paths, mode.erase);
                 }
                 let kind = ConfirmKind::of(paths.len(), is_dir);
+                let erases = mode.erases();
                 let (title, text) =
-                    bincap::delete_prompt(kind, &name, paths.len(), mode.erase, mode.no_bin);
+                    bincap::delete_prompt(kind, &name, paths.len(), erases, mode.no_bin);
                 let template = match kind {
                     ConfirmKind::Multiple => Template::MultiDelete,
                     ConfirmKind::File | ConfirmKind::Folder => Template::MessageBox,
@@ -1650,10 +1651,10 @@ impl Host {
                 let buttons = [dlgtemplate::yes(), dlgtemplate::no()];
                 let fields = msgbox::Fields {
                     min_text_h: (kind == ConfirmKind::Folder).then_some(FOLDER_TEXT_H),
-                    default: dlgtemplate::delete_default_index(&buttons, mode.erase),
+                    default: dlgtemplate::delete_default_index(&buttons, erases),
                     ..box_fields(text, &buttons)
                 };
-                let icon = match mode.erase {
+                let icon = match erases {
                     true => ERASE_ICON,
                     false => "user-trash-full",
                 };
@@ -1676,10 +1677,10 @@ impl Host {
         }
     }
 
-    /// Deletes `paths` for good with `erase`, else to their Recycle Bins once each is measured
-    /// against its bin's cap.
-    fn delete_now(&mut self, paths: Vec<PathBuf>, erase: bool) {
-        if erase {
+    /// Deletes each of `paths` for good where `erase` marks it, else to its Recycle Bin once it
+    /// is measured against its bin's cap.
+    fn delete_now(&mut self, paths: Vec<PathBuf>, erase: Vec<bool>) {
+        if erase.iter().all(|e| *e) {
             let plan = paths.into_iter().map(|p| (p, Plan::Erase)).collect();
             return self.spawn_delete(move || Deleting::Done(dialogops::delete(plan)));
         }
@@ -1688,7 +1689,7 @@ impl Host {
                 .filter(|p| p.is_dir() && !p.is_symlink())
                 .cloned()
                 .collect();
-            Deleting::Measured(dialogops::measure(paths), dirs)
+            Deleting::Measured(dialogops::measure(paths, &erase), dirs)
         });
     }
 

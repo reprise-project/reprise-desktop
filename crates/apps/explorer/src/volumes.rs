@@ -305,6 +305,7 @@ impl Explorer {
             icon: crate::icons::IconSlot::chrome(&mut ctx.icons, crate::dialogs::QUESTION_ICON, 32),
             paths: vec![path.clone()],
             erase: false,
+            erase_each: Vec::new(),
             empty_bin: false,
             bin: None,
             focus: None,

@@ -47,6 +47,8 @@ pub struct Confirm {
     pub icon: IconSlot,
     pub paths: Vec<PathBuf>,
     pub erase: bool,
+    /// Per path of a Delete: Yes erases it rather than sending it to its Recycle Bin.
+    pub erase_each: Vec<bool>,
     /// The Recycle Bin's Empty task raised it: Yes empties the trash
     /// rather than deleting `paths`.
     pub empty_bin: bool,
@@ -783,6 +785,7 @@ impl Explorer {
                 ConfirmKind::File | ConfirmKind::Folder => Template::MessageBox,
             },
             icon,
+            erase_each: vec![erase; paths.len()],
             paths,
             erase,
             empty_bin: empty_bin.is_some(),
@@ -826,6 +829,7 @@ impl Explorer {
             icon: IconSlot::chrome(&mut ctx.icons, ERROR_ICON, 32),
             paths: Vec::new(),
             erase: false,
+            erase_each: Vec::new(),
             empty_bin: false,
             bin: None,
             focus: None,
@@ -881,6 +885,7 @@ impl Explorer {
             icon: IconSlot::chrome(&mut ctx.icons, WARNING_ICON, 32),
             paths: vec![path.to_path_buf()],
             erase: false,
+            erase_each: Vec::new(),
             empty_bin: false,
             bin: None,
             focus: None,
@@ -950,6 +955,7 @@ impl Explorer {
             icon: IconSlot::chrome(&mut ctx.icons, QUESTION_ICON, 32),
             paths: vec![path.to_path_buf()],
             erase: false,
+            erase_each: Vec::new(),
             empty_bin: false,
             bin: None,
             focus: None,
@@ -1642,7 +1648,7 @@ impl Explorer {
                     paths,
                     ..
                 })) => self.delete_in_zip(zip, paths, for_good, ctx),
-                Some(Dialog::Confirm(c)) => self.delete_now(&c.paths, c.erase, ctx),
+                Some(Dialog::Confirm(c)) => self.delete_now(&c.paths, &c.erase_each, ctx),
                 Some(Dialog::AttrConfirm(a)) => self.attrs_confirmed(a, ctx),
                 Some(Dialog::Advanced { form, .. }) => self.advanced_chosen(&form),
                 Some(Dialog::ChangeIcon { form, .. }) => {
