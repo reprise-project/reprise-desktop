@@ -461,7 +461,7 @@ impl Calc {
             None => self.applied.take().unwrap_or_else(|| self.display()),
         };
         self.set_value(r);
-        self.applied = written(f, &operand);
+        self.applied = written(f, &operand, self.angle);
     }
 
     fn fail(&mut self, e: Error) {
@@ -753,12 +753,25 @@ fn factorial(n: f64) -> Result<f64, Error> {
     }
 }
 
-/// `f` around `operand` as the expression line writes it; a percent is written as its value.
-fn written(f: Func, operand: &str) -> Option<String> {
+/// `f` around `operand` as the expression line writes it, a trig function's operand marked with
+/// `angle`; a percent is written as its value.
+fn written(f: Func, operand: &str, angle: Angle) -> Option<String> {
     let plain = operand.chars().all(|c| c.is_ascii_digit() || c == '.');
     let postfix = |sym: char| match plain {
         true => format!("{operand}{sym}"),
         false => format!("({operand}){sym}"),
+    };
+    let trig = |func: &str| {
+        let unit = match angle {
+            Angle::Degrees => "degrees",
+            Angle::Radians => "radians",
+            Angle::Grads => "grads",
+        };
+        let operand = match plain || is_call(operand) {
+            true => operand.to_string(),
+            false => format!("({operand})"),
+        };
+        tr!("calc-trig", func = func, operand = operand, unit = unit)
     };
     Some(match f {
         Func::Percent => return None,
@@ -767,12 +780,29 @@ fn written(f: Func, operand: &str) -> Option<String> {
         Func::Sqrt => format!("√({operand})"),
         Func::Reciprocal => format!("1/({operand})"),
         Func::Negate => format!("{}({operand})", op_symbol('-')),
-        Func::Sin => format!("sin({operand})"),
-        Func::Cos => format!("cos({operand})"),
-        Func::Tan => format!("tan({operand})"),
+        Func::Sin => trig("sin"),
+        Func::Cos => trig("cos"),
+        Func::Tan => trig("tan"),
         Func::Ln => format!("ln({operand})"),
         Func::Log => format!("log({operand})"),
     })
+}
+
+/// Whether `s` is one function written around its operand, as `sin(30°)` or `√(9)`.
+fn is_call(s: &str) -> bool {
+    let Some(open) = s.find('(') else {
+        return false;
+    };
+    let mut depth = 0;
+    let closes = s[open..].char_indices().find_map(|(i, c)| {
+        depth += match c {
+            '(' => 1,
+            ')' => -1,
+            _ => 0,
+        };
+        (depth == 0).then_some(open + i)
+    });
+    s[..open].chars().all(|c| c.is_alphabetic() || c == '√') && closes == Some(s.len() - 1)
 }
 
 /// The terms as the shared evaluator reads them; a value prints in full, never in exponent
