@@ -216,6 +216,7 @@ impl Search {
         (self.running.as_ref().map(|r| &r.asked)).or(self.shown.as_ref())
     }
 
+    #[cfg(test)]
     pub fn running(&self) -> bool {
         self.running.is_some()
     }
@@ -311,15 +312,12 @@ impl Explorer {
         Reply::redraw()
     }
 
-    /// Enter in the Search field: searches the folder shown for the field's text; an answer
-    /// later than the listing wait lands on a wake ([`Explorer::take_search`]).
+    /// Enter in the Search field: searches the folder shown for the field's text, the caret left in
+    /// the field to refine it; an answer later than the listing wait lands on a wake
+    /// ([`Explorer::take_search`]).
     pub(crate) fn run_search(&mut self, ctx: &mut Ctx) -> Reply {
         let text = self.navrow.search.text().to_string();
-        let reply = self.search_for(&text, ctx);
-        if self.search.running() || self.search.shown().is_some() {
-            self.focus = Focus::View;
-        }
-        reply
+        self.search_for(&text, ctx)
     }
 
     fn search_for(&mut self, text: &str, ctx: &mut Ctx) -> Reply {

@@ -137,18 +137,22 @@ impl Explorer {
             }
         }
 
-        // Search field: Enter searches; Escape empties the field, which ends a search, then leaves.
+        // Search field: Enter searches; Escape ends a search (emptying the field), else empties
+        // the field, then leaves.
         if self.focus == Focus::Search && !k.mods.alt {
             if matches!(k.sym, keysym::RETURN | keysym::KP_ENTER) {
                 return self.run_search(ctx);
             }
             if k.sym == keysym::ESCAPE {
+                if let Some(reply) = self.cancel_search(ctx) {
+                    return reply;
+                }
                 if !self.navrow.search.text().is_empty() {
                     self.navrow.search.clear();
                     return Reply::redraw();
                 }
                 self.focus = Focus::View;
-                return self.cancel_search(ctx).unwrap_or_else(Reply::redraw);
+                return Reply::redraw();
             }
             if let Some(ek) = k.edit.clone() {
                 self.navrow.search.key(ek);

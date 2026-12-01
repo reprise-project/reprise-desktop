@@ -51,7 +51,7 @@ fn search_for_text_opens_its_folder_searched_for_it() {
     assert_eq!(ex.navrow.search.text(), "report");
     let names: Vec<&str> = ex.items.iter().map(|it| it.name.as_str()).collect();
     assert_eq!(names, ["report.txt"]);
-    assert_eq!(ex.focus, Focus::View, "the results take the keyboard");
+    assert_eq!(ex.focus, Focus::Search, "the caret stays in the field");
 }
 
 #[test]
@@ -80,7 +80,7 @@ fn a_search_lists_matches_below_the_folder_until_escape_or_a_navigation() {
         .key(reprisekit::textedit::EditKey::Insert("report".into()));
     press(&mut ex, keysym::RETURN, &mut ctx);
     assert_eq!(names(&ex), ["Report-old.md", "report.txt"]);
-    assert_eq!(ex.focus, Focus::View, "the results take the keyboard");
+    assert_eq!(ex.focus, Focus::Search, "the caret stays in the field");
     assert_eq!(ex.place, place, "the window stays in the folder");
     let title = format!("Search results in {}", place.title());
     assert_eq!(ex.search.caption(&[]), Some(title));
