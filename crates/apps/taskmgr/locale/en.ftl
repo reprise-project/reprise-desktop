@@ -86,7 +86,7 @@ col-program-name = Name
 col-program-memory = Memory
 col-swap = Swap
 col-gpu-memory = GPU Mem
-column-total = { $title } { $percent }%
+column-total = { $percent }%
 value-unreadable = -
 
 ## Select Columns dialog

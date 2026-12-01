@@ -19,6 +19,7 @@ pub fn details_columns() -> Vec<listview::Column> {
             title: tr!("details-size"),
             width: 94,
             right: true,
+            figure: None,
         },
         listview::Column::new(&tr!("details-type"), 118),
         listview::Column::new(&tr!("details-date-modified"), 120),
@@ -132,6 +133,7 @@ pub fn computer_columns() -> Vec<listview::Column> {
         title: title.into(),
         width: 94,
         right: true,
+        figure: None,
     };
     vec![
         listview::Column::new(&tr!("details-name"), 178),
@@ -156,6 +158,7 @@ pub fn bin_columns() -> Vec<listview::Column> {
             title: tr!("details-size"),
             width: 96,
             right: true,
+            figure: None,
         },
         listview::Column::new(&tr!("details-type"), 120),
         listview::Column::new(&tr!("details-date-modified"), 120),

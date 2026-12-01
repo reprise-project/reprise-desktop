@@ -1054,8 +1054,8 @@ impl TaskMgr {
         self.title_apps(ctx);
     }
 
-    /// The Applications column titles, each with the machine's total for it where one is known,
-    /// and each column widened to its title.
+    /// The Applications column titles, each with the machine's total for it as its figure where
+    /// one is known, and each column widened to its header.
     fn title_apps(&mut self, ctx: &Ctx) {
         let s = &self.snap;
         let pct = |used: u64, total: u64| (total > 0).then(|| used as f64 / total as f64);
@@ -1083,15 +1083,13 @@ impl TaskMgr {
             .zip(TreeCol::ALL)
             .zip(totals)
         {
-            let title = tree_title(c);
-            col.title = match total {
-                Some(f) => tr!(
+            col.title = tree_title(c);
+            col.figure = total.map(|f| {
+                tr!(
                     "column-total",
-                    title = title.as_str(),
                     percent = ((f * 100.0).round() as u64).to_string()
-                ),
-                None => title,
-            };
+                )
+            });
         }
         let before: Vec<i32> = self.apps.view.columns.iter().map(|c| c.width).collect();
         let (p, px) = (ctx.theme.paint(), ctx.theme.fonts.size_px);
