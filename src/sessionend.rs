@@ -84,6 +84,9 @@ pub struct Ending {
     holders: Option<Vec<Holder>>,
     /// The holds End Now overrode in the asking: they no longer hold the end.
     overridden: Vec<Holder>,
+    /// The portal's holds in the last report that asked it: while it can't be asked, they give
+    /// their programs' rows a reason and hold nothing.
+    reasons: Vec<Holder>,
     stop: Option<async_channel::Sender<()>>,
     timer: Option<RegistrationToken>,
     reports: Option<RegistrationToken>,
@@ -399,6 +402,7 @@ fn start(
         updates,
         holders: None,
         overridden: Vec::new(),
+        reasons: Vec::new(),
         stop,
         timer: None,
         reports,
@@ -407,12 +411,24 @@ fn start(
         unasked: Vec::new(),
     });
     feed(state, Event::Start { critical });
+    if ask_portal && !critical && !no_reports {
+        unchecked_until_asked(state);
+    }
     if no_reports {
         // Without the thread nothing is known to hold the session.
         if let Some(e) = state.ending.as_mut() {
             e.holders = Some(Vec::new());
         }
         feed(state, Event::NoReports);
+    }
+}
+
+/// Until a poll has asked the portal, the programs with a window count as unchecked, so a poll
+/// that hangs shows the box at the deadline instead of closing them.
+fn unchecked_until_asked(state: &mut State) {
+    if !programs(state).is_empty() {
+        let (held, unchecked) = (false, true);
+        feed(state, Event::Report { held, unchecked });
     }
 }
 
@@ -456,6 +472,12 @@ fn hear_report(state: &mut State, r: Report) {
     let Some(e) = state.ending.as_mut() else {
         return;
     };
+    if !r.unchecked {
+        e.reasons = (r.holders.iter())
+            .filter(|h| !h.shutdown_only)
+            .cloned()
+            .collect();
+    }
     e.holders = Some(r.holders);
     let held = !holding_now(e).is_empty();
     feed(state, Event::Report { held, unchecked });
@@ -2089,8 +2111,12 @@ fn sync_prompt(state: &mut State) {
     let mut rows = rows(&programs, &holders, name_of);
     if unchecked {
         let guess = tr!("pow-unchecked");
-        for r in rows.iter_mut().filter(|r| r.reason.is_empty()) {
-            r.reason = guess.clone();
+        // The first rows are `programs`, in order.
+        for (i, r) in rows.iter_mut().enumerate() {
+            let own = (programs.get(i)).and_then(|p| e.reasons.iter().find(|h| holds(h, p)));
+            if r.reason.is_empty() {
+                r.reason = own.map_or_else(|| guess.clone(), |h| h.why.clone());
+            }
         }
     }
     let mut fields = endsession::Fields {
@@ -2204,15 +2230,10 @@ async fn connect(system: bool) -> Option<zbus::Connection> {
 }
 
 async fn poll(tx: channel::Sender<Report>, stop: async_channel::Receiver<()>, ask_portal: bool) {
-    let session = if ask_portal {
-        connect(false).await
-    } else {
-        None
-    };
     let system = connect(true).await;
-    let mut asker = session.clone().map(PortalAsker::new);
+    let mut asker = ask_portal.then(|| PortalAsker::new(|| connect(false)));
     loop {
-        // With no session bus no program holds through the portal.
+        // An end that does not ask the portal heeds no hold made through it.
         let portal = match &mut asker {
             Some(a) => a.holders().await,
             None => Some(Vec::new()),
@@ -2235,29 +2256,37 @@ async fn poll(tx: channel::Sender<Report>, stop: async_channel::Receiver<()>, as
         }
     }
     // However the end stopped (Cancel, gone on, dropped), even with a query in flight when it did.
-    if let Some(c) = &session {
+    if let Some(c) = asker.as_ref().and_then(|a| a.conn.as_ref()) {
         portal_holders(c, false, false).await;
     }
 }
 
-/// Asks the portal on each poll of one session end, starting a gone frontend on the first only:
-/// a broken one is not started again every poll.
-struct PortalAsker {
-    conn: zbus::Connection,
+/// Asks the portal on each poll of one session end over the session bus `connect` gives, trying
+/// it again on each poll until it does, and starts a gone frontend on the first ask only: a
+/// broken one is not started again every poll.
+struct PortalAsker<C> {
+    connect: C,
+    conn: Option<zbus::Connection>,
     may_start: bool,
 }
 
-impl PortalAsker {
-    fn new(conn: zbus::Connection) -> PortalAsker {
+impl<C: AsyncFnMut() -> Option<zbus::Connection>> PortalAsker<C> {
+    fn new(connect: C) -> PortalAsker<C> {
         PortalAsker {
-            conn,
+            connect,
+            conn: None,
             may_start: true,
         }
     }
 
+    /// None while the portal can't be asked, the session bus included.
     async fn holders(&mut self) -> Option<Vec<Holder>> {
+        if self.conn.is_none() {
+            self.conn = (self.connect)().await;
+        }
+        let conn = self.conn.as_ref()?;
         let start = std::mem::take(&mut self.may_start);
-        portal_holders(&self.conn, true, start).await
+        portal_holders(conn, true, start).await
     }
 }
 
@@ -2372,6 +2401,7 @@ mod tests {
             // Unknown holders keep the end from finishing while the loop turns.
             holders: None,
             overridden: Vec::new(),
+            reasons: Vec::new(),
             stop: None,
             timer: None,
             reports: None,
@@ -2558,6 +2588,7 @@ mod tests {
             updates: Updates::Leave,
             holders: None,
             overridden: Vec::new(),
+            reasons: Vec::new(),
             stop: None,
             timer: None,
             reports: None,
@@ -2604,6 +2635,7 @@ mod tests {
             updates: Updates::Install,
             holders: None,
             overridden: Vec::new(),
+            reasons: Vec::new(),
             stop: None,
             timer: None,
             reports: None,
@@ -2736,6 +2768,7 @@ mod tests {
             updates: Updates::Leave,
             holders: None,
             overridden: Vec::new(),
+            reasons: Vec::new(),
             stop: None,
             timer: None,
             reports: None,
@@ -2789,6 +2822,7 @@ mod tests {
             updates: Updates::Leave,
             holders: None,
             overridden: Vec::new(),
+            reasons: Vec::new(),
             stop: None,
             timer: None,
             reports: None,
@@ -3548,6 +3582,7 @@ mod tests {
             updates: Updates::Leave,
             holders: None,
             overridden: Vec::new(),
+            reasons: Vec::new(),
             stop: None,
             timer: None,
             reports: None,
@@ -3578,6 +3613,7 @@ mod tests {
             updates: Updates::Leave,
             holders: None,
             overridden: Vec::new(),
+            reasons: Vec::new(),
             stop: None,
             timer: None,
             reports: None,
@@ -3612,6 +3648,7 @@ mod tests {
             updates: Updates::Leave,
             holders: None,
             overridden: Vec::new(),
+            reasons: Vec::new(),
             stop: None,
             timer: None,
             reports: None,
@@ -3737,6 +3774,7 @@ mod tests {
             updates: Updates::Leave,
             holders: Some(Vec::new()),
             overridden: Vec::new(),
+            reasons: Vec::new(),
             stop: None,
             timer: None,
             reports: None,
@@ -3778,6 +3816,7 @@ mod tests {
             updates: Updates::Leave,
             holders: Some(vec![copying]),
             overridden: Vec::new(),
+            reasons: Vec::new(),
             stop: None,
             timer: None,
             reports: None,
@@ -3821,6 +3860,7 @@ mod tests {
             updates: Updates::Leave,
             holders: Some(Vec::new()),
             overridden: Vec::new(),
+            reasons: Vec::new(),
             stop: None,
             timer: None,
             reports: None,
@@ -4122,6 +4162,7 @@ mod tests {
             updates: Updates::Leave,
             holders: None,
             overridden: Vec::new(),
+            reasons: Vec::new(),
             stop: None,
             timer: None,
             reports: None,
@@ -4266,6 +4307,131 @@ mod tests {
     }
 
     #[test]
+    fn an_unchecked_end_now_overrides_no_logind_hold_and_the_closing_box_lists_it() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        h.map_titled(&mut c, "reprise.terminal", "Terminal", (400, 300));
+        asking(&mut h, Goal::TurnOff);
+        let holders = vec![holder("backup", "Backing up", true)];
+        hear_report(
+            &mut h.state,
+            Report {
+                holders,
+                unchecked: true,
+            },
+        );
+        let i = prompt_index(&h.state).expect("the hold shows the box at once");
+        let form = h.state.dialogs.views[i].dialog.form().unwrap();
+        assert!(endsession::unchecked(form.open_page()));
+        answer(&mut h.state, Choice::EndNow);
+        h.roundtrip(&mut c);
+        let e = h.state.ending.as_ref().unwrap();
+        assert!(e.overridden.is_empty(), "End Now overrides no hold");
+        assert_eq!(c.side.closes.len(), 1, "the terminal is asked to close");
+        tick(&mut h.state);
+        assert!(
+            matches!(
+                stage(&h),
+                Some(Stage::Closing {
+                    mode: machine::Mode::Waiting,
+                    ..
+                })
+            ),
+            "the hold keeps the end waiting"
+        );
+        feed(&mut h.state, Event::Deadline);
+        let rows = [
+            Row {
+                name: "Terminal".into(),
+                reason: String::new(),
+            },
+            Row {
+                name: "backup".into(),
+                reason: "Backing up".into(),
+            },
+        ];
+        assert!(listed(&mut h, &rows), "the holder is listed as holding");
+    }
+
+    #[test]
+    fn a_portal_that_drops_while_the_box_is_up_keeps_the_reasons_it_gave() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        h.map_titled(&mut c, "reprise.notepad", "notes.txt - Notepad", (400, 300));
+        asking(&mut h, Goal::LogOff);
+        let pid = programs(&h.state)[0].pid;
+        let unsaved = Holder {
+            who: "reprise.notepad".into(),
+            why: "The text has unsaved changes".into(),
+            shutdown_only: false,
+            pid,
+        };
+        hear(&mut h.state, vec![unsaved]);
+        unchecked(&mut h);
+        let i = prompt_index(&h.state).unwrap();
+        let form = h.state.dialogs.views[i].dialog.form().unwrap();
+        assert!(endsession::unchecked(form.open_page()));
+        let row = Row {
+            name: "notes.txt - Notepad".into(),
+            reason: "The text has unsaved changes".into(),
+        };
+        assert!(listed(&mut h, &[row]), "Notepad keeps its own reason");
+        let e = h.state.ending.as_ref().unwrap();
+        let ended = holder_pids(&programs(&h.state), &holding_now(e));
+        assert!(ended.is_empty(), "End Now ends no process: {ended:?}");
+    }
+
+    #[test]
+    fn an_end_counts_its_windows_unchecked_until_a_poll_asks_the_portal() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        asking(&mut h, Goal::TurnOff);
+        unchecked_until_asked(&mut h.state);
+        let fresh = Stage::Asking {
+            prompted: false,
+            clear: false,
+            unchecked: false,
+        };
+        assert_eq!(stage(&h), Some(fresh), "no window, nothing to check");
+        cancel(&mut h.state);
+        let mut c = h.connect();
+        h.map_titled(&mut c, "reprise.notepad", "notes.txt - Notepad", (400, 300));
+        asking(&mut h, Goal::TurnOff);
+        unchecked_until_asked(&mut h.state);
+        feed(&mut h.state, Event::Deadline);
+        h.roundtrip(&mut c);
+        assert!(
+            c.side.closes.is_empty(),
+            "a poll that never reports closes nothing"
+        );
+        let i = prompt_index(&h.state).expect("the box at the deadline");
+        let form = h.state.dialogs.views[i].dialog.form().unwrap();
+        assert!(endsession::unchecked(form.open_page()));
+    }
+
+    #[test]
+    fn a_session_bus_that_does_not_connect_is_tried_again_on_the_next_ask() {
+        let Some(empty) = reprisebus::testbus::bus_with_no_services() else {
+            return;
+        };
+        let tries = std::cell::Cell::new(0);
+        zbus::block_on(async {
+            let c = reprisebus::testbus::connect(&empty.1).await;
+            let mut asker = PortalAsker::new(async || {
+                tries.set(tries.get() + 1);
+                (tries.get() > 1).then(|| c.clone())
+            });
+            assert_eq!(asker.holders().await, None, "no bus yet");
+            asker.holders().await;
+            asker.holders().await;
+            assert!(asker.conn.is_some(), "connected on the second ask");
+        });
+        assert_eq!(tries.get(), 2, "and not again once connected");
+    }
+
+    #[test]
     fn an_ending_query_cannot_ask_a_portal_that_is_gone_or_a_frontend_that_fails_to_start() {
         let Some(empty) = reprisebus::testbus::bus_with_no_services() else {
             return;
@@ -4283,11 +4449,12 @@ mod tests {
         };
         zbus::block_on(async {
             let c = reprisebus::testbus::connect(&empty.1).await;
-            let gone = PortalAsker::new(c.clone()).holders().await;
+            let gone = PortalAsker::new(async || Some(c.clone())).holders().await;
             assert_eq!(gone, None, "no portal");
             let released = portal_holders(&c, false, false).await;
             assert_eq!(released, Some(Vec::new()), "a release starts nothing");
-            let mut asker = PortalAsker::new(reprisebus::testbus::connect(&failing.1).await);
+            let f = reprisebus::testbus::connect(&failing.1).await;
+            let mut asker = PortalAsker::new(async || Some(f.clone()));
             for _ in 0..3 {
                 assert_eq!(
                     asker.holders().await,

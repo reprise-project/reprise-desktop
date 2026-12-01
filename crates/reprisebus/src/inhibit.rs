@@ -4,6 +4,7 @@
 
 use crate::mutex::lock;
 use crate::portal::{self, PORTAL, REQUEST};
+use futures_util::FutureExt;
 use futures_util::future::ready;
 use futures_util::stream::{BoxStream, SelectAll, StreamExt};
 use std::collections::HashMap;
@@ -217,6 +218,13 @@ fn follow_query_end(conn: &Connection, reason: impl Fn() -> Option<String>) {
     };
     let mut retry = RETRY_FIRST;
     loop {
+        // A start gives both names a new owner; the monitor follows the owner it finds, so
+        // the restarts heard before it would only make it again.
+        while let Some(restart) = restarts.next().now_or_never() {
+            if restart.is_none() {
+                return;
+            }
+        }
         match monitor(conn, &reason, &mut restarts) {
             Ok(Stopped::Closed) => return,
             Ok(Stopped::Restarted) => {
