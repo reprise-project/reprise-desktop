@@ -269,9 +269,11 @@ fileops-item-made-cannot-create-name-e = Cannot create { $name }: { $e }
 fileops-choose-program-for-properties = Properties
 fileops-choose-program-for-open-with = Open With
 fileops-undo-last-error = Error
-fileops-undo-failed-error = Error
-fileops-undo-failed-cannot-undo-e = Cannot undo: { $e }
-fileops-redo-failed-cannot-redo-e = Cannot redo: { $e }
+undo-failed-title = Error Undoing File Operation
+redo-failed-title = Error Redoing File Operation
+# $e is the reason, a sentence without its full stop.
+undo-failed = Cannot undo: { $e }.
+redo-failed = Cannot redo: { $e }.
 
 ## copy
 copy-ended-explorer = Explorer
@@ -307,9 +309,6 @@ removing-poll-removal-cannot-restore-name-error = Cannot restore { $name }: { $e
 removing-poll-removal-error-deleting-file-or-folder = Error Deleting File or Folder
 removing-poll-removal-cannot-empty-the-recycle-bin-error = Cannot empty the Recycle Bin: { $error }
 removing-poll-removal-cannot-delete-name-error = Cannot delete { $name }: { $error }
-removing-poll-removal-error = Error
-removing-poll-removal-cannot-undo-e = Cannot undo: { $e }
-removing-poll-removal-cannot-redo-e = Cannot redo: { $e }
 
 ## new-shortcut
 new-shortcut-answered-browse = Browse

@@ -672,8 +672,9 @@ fn undo_after_the_source_folder_vanished_keeps_the_batch_for_a_retry() {
     ex.finish_puts(&mut ctx);
     match ex.dialog().expect("the failure is reported") {
         Dialog::Message { title, text, .. } => {
-            assert_eq!(title, "Error");
+            assert_eq!(title, "Error Undoing File Operation");
             assert!(text.starts_with("Cannot undo: "), "{text}");
+            assert!(text.ends_with('.'), "{text}");
         }
         _ => panic!("a message box"),
     }
