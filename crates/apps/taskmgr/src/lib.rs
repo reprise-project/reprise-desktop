@@ -369,9 +369,9 @@ pub struct TaskMgr {
     /// Select Columns, while open.
     pick: Option<selectcols::Pick>,
     ending: Vec<Ending>,
-    /// End Task on a program that answers ([`worker::end_task`]): its scope, the pids whose
-    /// windows to close, and whether to spare the scope.
-    end_task: fn(String, Vec<i32>, bool),
+    /// End Task on a program that answers ([`worker::end_task`]): its scope and the pids whose
+    /// windows to close.
+    end_task: fn(String, Vec<i32>),
     /// Switch To, Minimize, Maximize, and End Task on one window ([`worker::on_window`]).
     on_window: fn(AppWindow, WindowAct),
     /// New Task...: the Run box ([`worker::new_task`]).
@@ -1307,8 +1307,10 @@ impl TaskMgr {
         self.ending.retain(|e| !cancelled.contains(&e.target));
     }
 
-    /// End Task on the selected program: one in an app scope ends as [`worker::end_task`] does,
-    /// windows in none are asked to close; one not answering offers End Now at once.
+    /// End Task on the selected program: one in an app scope ends as [`worker::end_task`] does;
+    /// windows in none, or a program listed for a window outside its scope (a sandbox's), are
+    /// asked to close one by one ([`TaskMgr::end_lone`]), which never signals the scope. One not
+    /// answering offers End Now at once.
     fn end_task(&mut self) -> Reply {
         let Some(prog) = self.selected_app().cloned() else {
             return Reply::none();
@@ -1317,27 +1319,25 @@ impl TaskMgr {
         let Some(unit) = prog.unit else {
             return self.end_lone(prog.windows, task, prog.hung);
         };
+        let sc = self.snap.scopes.iter().find(|s| s.unit == unit);
+        // A window of no known client stays with the scope: End Now has no process of its own.
+        let inside = |w: &AppWindow| {
+            w.pid == 0
+                || sc.is_some_and(|sc| i32::try_from(w.pid).is_ok_and(|p| sc.pids.contains(&p)))
+        };
+        if sc.is_some() && !prog.windows.iter().all(inside) {
+            return self.end_lone(prog.windows, task, prog.hung);
+        }
         if prog.hung {
             let target = Target::Scope(unit);
             self.offer_end_now(target, &task);
             return Reply::redraw_all();
         }
-        let Some(sc) = self.snap.scopes.iter().find(|s| s.unit == unit) else {
+        let Some(pids) = sc.map(|sc| sc.pids.clone()) else {
             return Reply::none();
         };
-        let outside: Vec<u32> = (prog.windows.iter())
-            .map(|w| w.pid)
-            .filter(|&pid| !i32::try_from(pid).is_ok_and(|p| sc.pids.contains(&p)))
-            .collect();
-        let mut pids = sc.pids.clone();
-        pids.extend(
-            outside
-                .iter()
-                .filter_map(|&p| i32::try_from(p).ok())
-                .filter(|&p| p != 0),
-        );
-        (self.end_task)(unit.clone(), pids, !outside.is_empty());
-        self.wait_for(Target::Scope(unit), task);
+        self.wait_for(Target::Scope(unit.clone()), task);
+        (self.end_task)(unit, pids);
         Reply::redraw()
     }
 
