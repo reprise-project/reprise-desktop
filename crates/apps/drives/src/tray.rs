@@ -1,7 +1,8 @@
 //! The Safely Remove Hardware icon: what reprise-drives shows on its
 //! `reprisetray` item and what a click means. A left click opens the menu as a
-//! flyout; a right click gets the same rows through the dbusmenu. Up only while a
-//! removable drive, phone or camera is mounted.
+//! flyout; a right click gets the same rows through the dbusmenu. Active only while a
+//! removable drive, phone or camera is mounted; otherwise Passive, behind the ^ cell, its menu
+//! one greyed row saying there is nothing to remove.
 
 use reprisetray::{Config, Icon, Msg, Node, Raise, Rows, Shown};
 
@@ -24,10 +25,15 @@ pub enum TrayMsg {
     Balloon(u32),
     /// Button `i` of a balloon with buttons, by its tag.
     Button(u32, usize),
+    /// The greyed row while there is nothing to remove, which no click reaches.
+    Nothing,
 }
 
 pub fn rows(entries: &[Entry]) -> Rows<TrayMsg> {
     let mut rows = Rows::default();
+    if entries.is_empty() {
+        rows.add(TrayMsg::Nothing, |id| Node::inert(id, nothing_to_remove()));
+    }
     for (i, e) in entries.iter().enumerate() {
         rows.add(TrayMsg::Remove(i), |id| Node::row(id, e.label.clone()));
     }
@@ -38,11 +44,20 @@ pub fn rows(entries: &[Entry]) -> Rows<TrayMsg> {
 pub fn translate(msg: Msg, entries: &[Entry]) -> Option<TrayMsg> {
     Some(match msg {
         Msg::Activate(x, y) => TrayMsg::Open(x, y),
-        Msg::Clicked(_) => return rows(entries).translate(msg),
+        Msg::Clicked(_) => {
+            return rows(entries)
+                .translate(msg)
+                .filter(|m| *m != TrayMsg::Nothing);
+        }
         Msg::BalloonClicked(tag) => TrayMsg::Balloon(tag),
         Msg::BalloonButton(tag, i) => TrayMsg::Button(tag, i),
         Msg::SecondaryActivate | Msg::Scroll(_) => return None,
     })
+}
+
+/// The greyed row the menu shows while there is nothing to remove.
+pub fn nothing_to_remove() -> String {
+    reprisekit::tr!("nothing-to-remove")
 }
 
 pub fn shown(entries: &[Entry]) -> Shown {
@@ -103,7 +118,11 @@ mod tests {
 
     #[test]
     fn the_icon_shows_only_with_a_drive_to_remove() {
-        assert!(!shown(&[]).active);
+        let none = shown(&[]);
+        assert!(!none.active);
+        assert_eq!(none.nodes.len(), 1);
+        assert!(!none.nodes[0].enabled, "the menu's one row is greyed");
+        assert_eq!(translate(Msg::Clicked(none.nodes[0].id), &[]), None);
         let one = [Entry {
             target: Target::Disk("a".into()),
             label: "x".into(),

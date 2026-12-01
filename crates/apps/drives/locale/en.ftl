@@ -9,6 +9,7 @@ removable-disk = Removable Disk
 safely-remove = Safely remove { $device }
 # $volumes are the drive's mounted volumes, comma separated.
 safely-remove-drive = Safely remove { $drive } - { $volumes }
+nothing-to-remove = No drive or device to remove
 
 ## A new drive
 # A volume without a label: its size, such as "7.45 GB", and its drive's name.
