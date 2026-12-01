@@ -165,6 +165,8 @@ open-button = &Open
 save-button = &Save
 filter-pictures = All Picture Files (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.jxl;*.avif)
 filter-all = All Files (*.*)
+# Why Paint holds off a log off, beside its window's title in the list of programs that must close.
+logout-unsaved = The picture has unsaved changes
 save-changes = Save changes to { $name }?
 # Save changes for a picture out of a compressed folder: Yes writes the changes into it.
 save-changes-archive = Save changes to { $name } in the compressed folder { $archive }?
