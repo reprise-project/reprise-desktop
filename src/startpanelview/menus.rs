@@ -390,7 +390,7 @@ impl State {
                             v.new_pins.retain(|p| *p != e.id);
                         }
                     }
-                    _ => self.launches.forget(&e.id),
+                    _ => self.launches.forget(&self.app_index, &e.id),
                 }
                 crate::state::save_start(&self.launches);
                 self.list_start_programs();
