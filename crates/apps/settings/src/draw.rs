@@ -155,7 +155,7 @@ impl SettingsApp {
             return;
         }
         if self.sheet.tabs.open == Page::Cursor.index() {
-            self.refresh_preview(cs.window);
+            self.refresh_preview((cs.window, cs.window_text), c.scale());
         }
         if self.sheet.tabs.open == Page::WindowBehavior.index() {
             let page = &mut self.sheet.pages[Page::WindowBehavior.index()];

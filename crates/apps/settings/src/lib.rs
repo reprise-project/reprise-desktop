@@ -99,7 +99,7 @@ use reprisekit::icontheme::IconTheme;
 use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
 use reprisekit::text::TextRenderer;
-use reprisekit::theme::{TextUnits, Theme};
+use reprisekit::theme::{Color, TextUnits, Theme};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -591,7 +591,7 @@ struct SettingsApp {
     dialog_px: u32,
     err_icon: Option<Canvas>,
     open_error: Option<String>,
-    preview_for: Option<(String, i64, reprisekit::theme::Color)>,
+    preview_for: Option<(String, i64, (Color, Color), i32)>,
     /// A Light or Dark preview radio was picked since the mode last moved: the Appearance sample
     /// keeps that face while a schedule turns.
     face_picked: bool,
@@ -1030,16 +1030,18 @@ impl SettingsApp {
         app
     }
 
-    fn refresh_preview(&mut self, window: reprisekit::theme::Color) {
+    fn refresh_preview(&mut self, ground: (Color, Color), scale: i32) {
         let key = (
             self.want.cursor_theme.clone(),
             self.want.cursor_size,
-            window,
+            ground,
+            scale,
         );
         if self.preview_for.as_ref() == Some(&key) {
             return;
         }
-        let pic = cursors::preview(&key.0, key.1, pages::preview_size(self.area()), window);
+        let size = pages::preview_size(self.area());
+        let pic = cursors::preview(&key.0, key.1, size, ground, scale);
         self.sheet.pages[Page::Cursor.index()].set_picture(pages::CURSOR_PREVIEW, pic);
         self.preview_for = Some(key);
     }
