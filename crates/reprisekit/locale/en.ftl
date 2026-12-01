@@ -498,6 +498,8 @@ launcher-windows-heading = Windows
 launcher-programs-heading = Programs
 launcher-settings-heading = Settings
 launcher-search = Search
+# What a screen reader calls the list of matches under the search field.
+launcher-results = Results
 
 ## replacebox
 replacebox-merge-text = If files in the existing folder have the same names as files in the folder you are moving or copying, they will be replaced. Do you still want to move or copy the folder?

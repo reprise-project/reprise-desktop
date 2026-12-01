@@ -1095,9 +1095,9 @@ fn body(
     }
 }
 
-/// The panel's `access` part: field and rows (see `listbox::access_filtered`), headings and the
-/// no-match line greyed; under glass each row takes its own rect. Returns the focused node: the
-/// highlighted row, else the field.
+/// The panel's `access` part: field and rows (see `listbox::access_filtered`), each heading a
+/// group named by it around its rows, the no-match line greyed; under glass each row takes its
+/// own rect. Returns the focused node: the highlighted row, else the field.
 pub fn access(
     l: &Launcher,
     text: &TextRenderer,
@@ -1130,16 +1130,69 @@ pub fn access(
             n.set_bounds(crate::access::bounds(r));
         }
     }
+    if let Some(n) = tree.get_mut(list) {
+        n.set_label(tr!("launcher-results"));
+    }
+    let mut top = Vec::with_capacity(rows.len());
+    let mut group: Option<(accesskit::NodeId, Vec<accesskit::NodeId>)> = None;
     for (i, &id) in rows.iter().enumerate() {
-        if l.pick(i).is_none()
-            && let Some(n) = tree.get_mut(id)
-        {
-            n.set_disabled();
-            n.remove_action(accesskit::Action::Focus);
-            n.remove_action(accesskit::Action::Click);
+        let Some(n) = tree.get_mut(id) else {
+            continue;
+        };
+        // A row's index in the list, which a reader's ScrollIntoView scrolls to, counts the
+        // headings above it.
+        n.set_row_index(i);
+        if l.pick(i).is_some() {
+            match &mut group {
+                Some((_, under)) => under.push(id),
+                None => top.push(id),
+            }
+            continue;
+        }
+        n.remove_action(accesskit::Action::Focus);
+        n.remove_action(accesskit::Action::Click);
+        n.clear_selected();
+        if let Some((g, under)) = group.take() {
+            close_group(tree, g, under);
+        }
+        top.push(id);
+        match l.heading(i) {
+            Some(_) => group = Some((id, Vec::new())),
+            None => {
+                if let Some(n) = tree.get_mut(id) {
+                    n.set_disabled();
+                }
+            }
         }
     }
+    if let Some((g, under)) = group {
+        close_group(tree, g, under);
+    }
+    if let Some(n) = tree.get_mut(list) {
+        n.set_children(top);
+    }
     focus
+}
+
+/// Turns heading `g` into a group named by it around the rows `under` it, spanning them.
+fn close_group(
+    tree: &mut crate::access::Tree,
+    g: accesskit::NodeId,
+    under: Vec<accesskit::NodeId>,
+) {
+    let span = (under.iter())
+        .filter_map(|&id| tree.get(id)?.bounds())
+        .fold(tree.get(g).and_then(|n| n.bounds()), |u, b| {
+            Some(u.map_or(b, |u| u.union(b)))
+        });
+    if let Some(n) = tree.get_mut(g) {
+        n.set_role(accesskit::Role::Group);
+        n.clear_row_index();
+        if let Some(b) = span {
+            n.set_bounds(b);
+        }
+        n.set_children(under);
+    }
 }
 
 #[cfg(test)]
@@ -1386,7 +1439,7 @@ mod tests {
     }
 
     #[test]
-    fn the_highlighted_row_has_the_focus_and_the_heading_is_greyed() {
+    fn the_highlighted_row_has_the_focus_and_a_heading_groups_its_rows() {
         let text = TextRenderer::load(&crate::theme::FontConfig::default());
         let mut l = Launcher::new();
         let mut t = crate::access::Tree::window("", (W, 100));
@@ -1424,17 +1477,57 @@ mod tests {
             &Theme::default(),
         );
         assert_eq!(t.get(focus).unwrap().label(), Some("Notepad"));
-        let heading = t.find(accesskit::Role::ListBoxOption, FILES).unwrap();
-        assert!(
-            t.get(heading).unwrap().is_disabled(),
-            "the heading is greyed"
-        );
+        assert!(t.find(accesskit::Role::ListBoxOption, FILES).is_none());
+        let heading = t.find(accesskit::Role::Group, FILES).unwrap();
         let h = t.get(heading).unwrap();
+        assert!(!h.is_disabled(), "the heading is no greyed row");
         assert!(
             !h.supports_action(accesskit::Action::Click)
                 && !h.supports_action(accesskit::Action::Focus),
-            "the greyed heading offers no click or focus"
+            "the heading offers no click or focus"
         );
+        let under: Vec<_> = (h.children().iter())
+            .map(|&id| t.get(id).unwrap().label())
+            .collect();
+        assert_eq!(under, [Some("notes.txt")]);
+        let file = t.get(h.children()[0]).unwrap();
+        assert_eq!(
+            file.row_index(),
+            Some(3),
+            "its row in the list, the heading counted"
+        );
+        assert_eq!(t.unnamed(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_window_and_a_program_of_one_name_sit_in_their_own_groups() {
+        let text = TextRenderer::load(&crate::theme::FontConfig::default());
+        let mut l = Launcher::new();
+        typed(&mut l, "calc");
+        l.set_windows(rows(&["Calculator"]), true);
+        l.set_rows(rows(&["Calculator"]));
+        let mut t = crate::access::Tree::window("", (W, 300));
+        access(
+            &l,
+            &text,
+            11,
+            &mut t,
+            crate::access::ROOT,
+            &Theme::default(),
+        );
+        let list = crate::access::Tree::id_of(crate::access::ROOT, "rows");
+        let shape: Vec<_> = (t.get(list).unwrap().children().iter())
+            .map(|&id| {
+                let n = t.get(id).unwrap();
+                let under: Vec<_> = (n.children().iter())
+                    .map(|&c| t.get(c).unwrap().label().unwrap().to_string())
+                    .collect();
+                (n.role(), n.label().unwrap().to_string(), under)
+            })
+            .collect();
+        let group = |h: String| (accesskit::Role::Group, h, vec!["Calculator".to_string()]);
+        assert_eq!(shape, [group(windows_heading()), group(programs_heading())]);
+        assert_eq!(t.unnamed(), Vec::<String>::new());
     }
     use crate::raster::Rect;
     use crate::text::TextRenderer;
@@ -2684,8 +2777,8 @@ mod tests {
         let focus = access(&l, &text, 11, &mut t, crate::access::ROOT, &theme);
         assert_eq!(t.get(focus).unwrap().label(), Some("= 14"));
         for h in [&settings_heading(), FILES] {
-            let n = t.find(accesskit::Role::ListBoxOption, h).unwrap();
-            assert!(t.get(n).unwrap().is_disabled(), "{h} is greyed");
+            let n = t.find(accesskit::Role::Group, h).unwrap();
+            assert_eq!(t.get(n).unwrap().children().len(), 1, "{h} holds its row");
         }
     }
 }
