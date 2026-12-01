@@ -232,6 +232,62 @@ fn gio_error(stderr: &str) -> String {
     text.trim().to_string()
 }
 
+/// Why a server could not be reached, read off gio's error text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Problem {
+    NoGio,
+    UnknownHost,
+    Refused,
+    /// The server turned down the user name or password.
+    Denied,
+    /// The server turned down a guest.
+    GuestDenied,
+    NoAnswer,
+    /// Connected, but gvfs gives the share no FUSE folder (gvfsd-fuse is not running).
+    NoFolder,
+    /// Anything else, in gio's words.
+    Other(String),
+}
+
+impl Problem {
+    /// The problem gio's standard error `stderr` names. Only the gio client's own lines are
+    /// untranslated: the rest come from the gvfs daemons in the session's language, which outside
+    /// English reads as [`Problem::Other`].
+    pub(crate) fn of_gio(stderr: &str) -> Problem {
+        let text = gio_error(stderr);
+        let t = text.to_lowercase();
+        let has = |words: &[&str]| words.iter().any(|w| t.contains(w));
+        if t == "anonymous access denied" {
+            Problem::GuestDenied
+        } else if has(&[
+            "resolv",
+            "hostname not known",
+            "name or service not known",
+            "host not found",
+            "unknown host",
+        ])
+            // libsmbclient fails an unknown host with EINVAL.
+            || (t.contains("windows share") && t.ends_with("invalid argument"))
+        {
+            Problem::UnknownHost
+        } else if has(&["refused"]) {
+            Problem::Refused
+        } else if has(&["timed out", "timeout", "no route to host", "unreachable"]) {
+            Problem::NoAnswer
+        } else if has(&[
+            "permission denied",
+            "access denied",
+            "login failed",
+            "logon failure",
+            "authentication failed",
+        ]) {
+            Problem::Denied
+        } else {
+            Problem::Other(text)
+        }
+    }
+}
+
 /// Runs `gio args`, killed after `wait`: its standard output, or its error.
 pub(crate) fn run_gio(args: &[&str], wait: Duration) -> Result<String, String> {
     let Some(mut cmd) = gio_command() else {
@@ -523,6 +579,40 @@ mod tests {
             "Device busy"
         );
         assert_eq!(gio_error("Something broke\n"), "Something broke");
+    }
+
+    #[test]
+    fn gio_errors_read_as_the_common_problems() {
+        let of = |line: &str| Problem::of_gio(&format!("gio: smb://h/s/: {line}\n"));
+        assert_eq!(
+            of("Failed to mount Windows share: Invalid argument"),
+            Problem::UnknownHost
+        );
+        assert_eq!(
+            Problem::of_gio("gio: sftp://nosuchhost/: Hostname not known\n"),
+            Problem::UnknownHost
+        );
+        assert_eq!(
+            of("Error resolving \u{201c}h\u{201d}: Name or service not known"),
+            Problem::UnknownHost
+        );
+        assert_eq!(
+            of("Failed to mount Windows share: Connection refused"),
+            Problem::Refused
+        );
+        assert_eq!(
+            of("Failed to mount Windows share: Connection timed out"),
+            Problem::NoAnswer
+        );
+        assert_eq!(
+            of("Failed to mount Windows share: Permission denied"),
+            Problem::Denied
+        );
+        assert_eq!(of("Anonymous access denied"), Problem::GuestDenied);
+        assert_eq!(
+            of("Failed to mount Windows share: No such file or directory"),
+            Problem::Other("Failed to mount Windows share: No such file or directory".into())
+        );
     }
 
     #[test]

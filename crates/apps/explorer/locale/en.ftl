@@ -395,6 +395,15 @@ shares-connecting-to-host = Connecting to { $host }...
 shares-problem-disconnecting = Problem Disconnecting { $name }
 shares-disconnect-title = Disconnect { $name }
 shares-disconnect-busy = '{ $name }' is in use, or its server is not answering. Disconnect it anyway? Anything still being copied to or from it stops.
+## Connect to Server's status line when connecting fails; one short line each
+shares-problem-no-gio = Connecting to a server needs gio, which is not installed.
+shares-problem-unknown-host = Can't find the server '{ $host }'. Check the name and the network.
+shares-problem-refused = '{ $host }' refused the connection.
+shares-problem-denied = '{ $host }' turned down the user name or password.
+shares-problem-no-answer = '{ $host }' did not answer. Check the network.
+shares-problem-no-folder = Connected, but the share has no folder. Is gvfsd-fuse running?
+# $detail is the file system's own error text
+shares-problem-other = Can't connect to '{ $host }' ({ $detail }).
 bin-props-local-disk = Local Disk ({ $top })
 status-panels-objects =
     { $objects ->

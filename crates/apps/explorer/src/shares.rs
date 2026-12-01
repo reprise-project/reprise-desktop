@@ -9,7 +9,7 @@ use std::sync::mpsc::Receiver;
 use repriseapp::iconjobs::IconWaits;
 use repriseapp::{Ctx, Event, Reply};
 use reprisefs::netshare::mount::{self, Answer, Connecting, Credentials, Failed, Step};
-use reprisefs::netshare::{self, Address, Snapshot};
+use reprisefs::netshare::{self, Address, Problem, Snapshot};
 use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::netconnect::{self as nc, Login};
 
@@ -163,6 +163,19 @@ impl Asking {
 /// The box title for a password asked by `host`.
 pub fn login_title(host: &str) -> String {
     tr!("shares-login-title-connect-to-host", host = host)
+}
+
+/// Connect to Server's status line for `problem` connecting to `host`.
+fn problem_text(problem: &Problem, host: &str) -> String {
+    match problem {
+        Problem::NoGio => tr!("shares-problem-no-gio"),
+        Problem::UnknownHost => tr!("shares-problem-unknown-host", host = host),
+        Problem::Refused => tr!("shares-problem-refused", host = host),
+        Problem::Denied | Problem::GuestDenied => tr!("shares-problem-denied", host = host),
+        Problem::NoAnswer => tr!("shares-problem-no-answer", host = host),
+        Problem::NoFolder => tr!("shares-problem-no-folder"),
+        Problem::Other(detail) => tr!("shares-problem-other", host = host, detail = detail),
+    }
 }
 
 impl Explorer {
@@ -524,7 +537,7 @@ impl Explorer {
                     Err(Failed::Error(e)) => {
                         let mut b = (shown.or(c.connect))
                             .unwrap_or_else(|| ConnectBox::open(&c.addr.uri(), ctx));
-                        nc::set_busy(&mut b.form, false, &e);
+                        nc::set_busy(&mut b.form, false, &problem_text(&e, &c.addr.host));
                         let b = Dialog::Connect(Box::new(b));
                         // Up, it stays in its window; in place of the password box or a question it
                         // maps afresh.
@@ -719,10 +732,8 @@ pub(crate) mod tests {
     fn a_failed_connection_says_why_in_connect_to_server_and_takes_another_address() {
         let mut ctx = test_ctx();
         let (mut ex, tx) = connecting("smb://nas/public", &mut ctx);
-        tx.send(Step::Done(Err(Failed::Error(
-            "Failed to mount share: Connection refused".into(),
-        ))))
-        .unwrap();
+        tx.send(Step::Done(Err(Failed::Error(Problem::Refused))))
+            .unwrap();
         let win = ex.dialog_win();
         ex.poll_connection(&mut ctx);
         assert!(ex.connection.is_none());
@@ -730,9 +741,21 @@ pub(crate) mod tests {
         let Some(Dialog::Connect(b)) = ex.dialog() else {
             panic!("Connect to Server stays up");
         };
-        assert_eq!(status(&b.form), "Failed to mount share: Connection refused");
+        assert_eq!(status(&b.form), "'nas' refused the connection.");
         assert!(nc::enabled(&b.form, nc::ADDRESS) && nc::enabled(&b.form, nc::OK));
         assert_eq!(b.form.edit_text(nc::ADDRESS), "smb://nas/public");
+    }
+
+    #[test]
+    fn a_connection_problem_names_the_server_and_keeps_gios_words_last() {
+        assert_eq!(
+            problem_text(&Problem::UnknownHost, "nosuchhost"),
+            "Can't find the server 'nosuchhost'. Check the name and the network."
+        );
+        assert_eq!(
+            problem_text(&Problem::Other("Device busy".into()), "nas"),
+            "Can't connect to 'nas' (Device busy)."
+        );
     }
 
     #[test]
