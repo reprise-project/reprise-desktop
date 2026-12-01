@@ -112,8 +112,9 @@ pub(crate) enum Question {
 pub(crate) struct SaveAs {
     pub(crate) dlg: FileDlg,
     from: Shown,
-    /// Opened by Yes on a close: the viewer quits once the picture is saved.
-    quit: bool,
+    /// Where the viewer goes once the picture is saved: set by Yes on leaving a turn, or by a
+    /// close pressed meanwhile.
+    then: Option<Leave>,
 }
 
 pub(crate) struct Saving {
@@ -249,7 +250,7 @@ impl Viewer {
         self.saveas = Some(SaveAs {
             dlg,
             from,
-            quit: false,
+            then: None,
         });
     }
 
@@ -374,7 +375,8 @@ impl Viewer {
     }
 
     /// On `Event::Wake`: a write that ended lands. Save As's file shows with its folder's
-    /// pictures; a turned file's picture shows turned, and a changed one as it is now. A close
+    /// pictures, unless Save As was opened on leaving a turn, which then goes where it was
+    /// headed; a turned file's picture shows turned, and a changed one as it is now. A close
     /// box pressed meanwhile quits, unless the write failed with a turn on screen only.
     pub(crate) fn save_woke(&mut self) -> Option<Reply> {
         let done = self.saving.as_ref()?.job.ended()?;
@@ -382,11 +384,24 @@ impl Viewer {
             path, mut close, ..
         } = self.saving.take()?;
         match done {
-            Ok(Saved::As) => {
-                close |= self.saveas.take().is_some_and(|s| s.quit);
-                self.slide_due = None;
-                self.show(path);
-            }
+            Ok(Saved::As) => match self.saveas.take().and_then(|s| s.then) {
+                Some(Leave::Quit) => close = true,
+                Some(to) => {
+                    let before = self.folder.current().map(Path::to_path_buf);
+                    if self.walk.is_none() {
+                        self.folder.add(&path);
+                    }
+                    self.go_to(to);
+                    if self.folder.current() == before.as_deref() {
+                        self.slide_due = None;
+                        self.show(path);
+                    }
+                }
+                None => {
+                    self.slide_due = None;
+                    self.show(path);
+                }
+            },
             Ok(Saved::Turned {
                 canvas,
                 bytes,
@@ -462,15 +477,17 @@ impl Viewer {
     }
 
     /// Goes `to`, asking first while the picture is turned on screen only: Yes opens Save As
-    /// (a close then goes on once the picture is saved, a step stays), No goes and drops the
-    /// turn, Cancel stays. With Save As already up, a close waits for its save and a step does
-    /// nothing.
+    /// and goes on once the picture is saved (to the saved copy when the step goes nowhere), No
+    /// goes and drops the turn, Cancel stays. With Save As already up, a close waits for its
+    /// save and a step does nothing.
     pub(crate) fn leave(&mut self, to: Leave) -> Reply {
         if !self.turn_unsaved() {
             return self.go_to(to);
         }
         if let Some(s) = &mut self.saveas {
-            s.quit |= to == Leave::Quit;
+            if to == Leave::Quit {
+                s.then = Some(to);
+            }
             return Reply::none();
         }
         if (self.questions.iter()).any(|(_, q)| matches!(q, Question::Leave(_))) {
@@ -517,7 +534,7 @@ impl Viewer {
             Answer::Closed(Question::Leave(to), Some(0)) => {
                 self.saveas_dialog();
                 if let Some(s) = &mut self.saveas {
-                    s.quit = to == Leave::Quit;
+                    s.then = Some(to);
                 }
                 Reply::redraw_all()
             }

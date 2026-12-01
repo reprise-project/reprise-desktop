@@ -51,6 +51,22 @@ impl Folder {
         self.at = at;
     }
 
+    /// `path`, a picture just written, joins the list in name order when it sits in the folder
+    /// being browsed; the current picture stays current.
+    pub fn add(&mut self, path: &Path) {
+        let Some(current) = self.current().map(Path::to_path_buf) else {
+            return;
+        };
+        if path.parent() != current.parent() || self.pictures.iter().any(|p| p == path) {
+            return;
+        }
+        let i = (self.pictures).partition_point(|p| by_name(p, path).is_lt());
+        self.pictures.insert(i, path.to_path_buf());
+        if i <= self.at {
+            self.at += 1;
+        }
+    }
+
     /// Move along the folder; wraps from the last to the first and back, as a slideshow does.
     /// True when another picture is current.
     pub fn step(&mut self, step: Step) -> bool {
