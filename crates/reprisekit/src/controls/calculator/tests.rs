@@ -199,7 +199,9 @@ fn errors_show_until_cleared_or_typed_over() {
     assert_eq!(shows(Mode::Scientific, "171!"), "Overflow");
     assert_eq!(shows(Mode::Scientific, "2.5!"), "Invalid");
     assert_eq!(shows(Mode::Scientific, "0n"), "Invalid");
-    assert_eq!(shows(Mode::Scientific, "10^999="), "Invalid");
+    assert_eq!(shows(Mode::Scientific, "10^999="), "Overflow");
+    assert_eq!(shows(Mode::Scientific, "10^200*10^200="), "Overflow");
+    assert_eq!(shows(Mode::Scientific, "0^(0-1)="), "DivideByZero");
     let mut calc = after(Mode::Standard, "5/0=");
     assert!(!calc.input(Input::Op('+')), "an operator waits for a clear");
     assert_eq!(calc.copy_text(), None);

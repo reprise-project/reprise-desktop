@@ -792,14 +792,21 @@ fn source(expr: &[Term]) -> String {
 }
 
 fn evaluate(expr: &[Term]) -> Result<f64, Error> {
-    if let Some(v) = calc::value(&source(expr)) {
+    let v = calc::raw_value(&source(expr));
+    if let Some(v) = v.filter(|v| v.is_finite()) {
         return Ok(v);
     }
-    let by_zero = expr
-        .windows(2)
-        .any(|w| matches!(w, [Term::Op('/'), Term::Num(z) | Term::Applied(z, _)] if *z == 0.0));
+    let zero = |t: &Term| matches!(t, Term::Num(z) | Term::Applied(z, _) if *z == 0.0);
+    let by_zero = expr.windows(2).any(|w| match w {
+        [Term::Op('/'), d] => zero(d),
+        // 0 to a negative power is the only infinite power of 0.
+        [b, Term::Op('^')] => zero(b) && v.is_some_and(f64::is_infinite),
+        _ => false,
+    });
     Err(if by_zero {
         Error::DivideByZero
+    } else if v.is_some_and(f64::is_infinite) {
+        Error::Overflow
     } else {
         Error::Invalid
     })

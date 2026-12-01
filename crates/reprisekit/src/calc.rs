@@ -16,8 +16,17 @@ pub fn value(text: &str) -> Option<f64> {
     parse(text).map(|(v, _)| v)
 }
 
-/// The value of `text` and how many operators and calls it took.
+/// The f64 `text` works out to, infinite or NaN included; None when it does not parse.
+pub fn raw_value(text: &str) -> Option<f64> {
+    parse_any(text).map(|(v, _)| v)
+}
+
+/// The finite value of `text` and how many operators and calls it took.
 fn parse(text: &str) -> Option<(f64, usize)> {
+    parse_any(text).filter(|(v, _)| v.is_finite())
+}
+
+fn parse_any(text: &str) -> Option<(f64, usize)> {
     let tokens = tokenize(text)?;
     let mut p = Parser {
         tokens,
@@ -25,7 +34,7 @@ fn parse(text: &str) -> Option<(f64, usize)> {
         ops: 0,
     };
     let v = p.expr()?;
-    (p.at == p.tokens.len() && v.is_finite()).then_some((v, p.ops))
+    (p.at == p.tokens.len()).then_some((v, p.ops))
 }
 
 /// `a op b` for `op` one of `+ - * / % ^` (`%` is the remainder); NaN for any other `op`.
