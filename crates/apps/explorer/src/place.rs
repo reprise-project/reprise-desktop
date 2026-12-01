@@ -478,9 +478,10 @@ pub fn tree_subfolders(listed: &Listed, mounts: &[PathBuf]) -> Vec<(String, Plac
 /// Computer's children in the Folders tree, with the kind whose icon each wears: the mounted
 /// drives, then the mounted phones and cameras and the network shares. An unmounted volume or
 /// device has no folder yet, and Home hangs off the Desktop ([`Place::chain_in`]), so neither is
-/// a node here.
+/// a node here. A drive on a network file system is a drive's row, not a share's.
 pub fn computer_tree_children(listed: &Listed) -> Vec<(String, Place, DriveKind)> {
-    let shares = (listed.items.iter()).filter_map(|it| match it.drive {
+    let drive = |it: &&Item| listed.drives.iter().any(|d| d.mount == it.path);
+    let shares = (listed.items.iter().filter(|it| !drive(it))).filter_map(|it| match it.drive {
         Some(k @ DriveKind::Network) => Some((it.name.clone(), Place::Folder(it.path.clone()), k)),
         Some(k @ DriveKind::Portable(_)) if it.path.is_absolute() => {
             Some((it.name.clone(), Place::Folder(it.path.clone()), k))
@@ -1054,7 +1055,7 @@ fn build_computer(
     }
 
     let (hard, removable): (Vec<&Drive>, Vec<&Drive>) =
-        drives.iter().partition(|d| d.kind() == DriveKind::Local);
+        drives.iter().partition(|d| d.kind().fixed());
     if !hard.is_empty() {
         groups.push((tr!("place-build-computer-hard-disk-drives"), items.len()));
         items.extend(hard.into_iter().map(drive_item));
@@ -1373,7 +1374,13 @@ mod tests {
         );
         let mounts = "/dev/sda2 / ext4 rw 0 0\n/dev/sr0 /run/media/u/DVD iso9660 ro 0 0\n";
         let labels = |_: &str| None;
-        let drives = reprisefs::places::drives_from(mounts, &|_| false, &labels, &|_| (1000, 500));
+        let drives = reprisefs::places::drives_from(mounts, &|_| false, &labels, &|_| {
+            reprisefs::places::Space {
+                total: 1000,
+                free: 500,
+                used: 500,
+            }
+        });
         let listed = build_computer(
             drives,
             &Snapshot::default(),
@@ -1561,12 +1568,47 @@ mod tests {
     }
 
     #[test]
+    fn an_nfs_root_sits_with_the_hard_disks_and_shows_once_in_the_tree() {
+        let mounts = "srv:/root / nfs4 rw 0 0\n/dev/sdb1 /run/media/u/STICK vfat rw 0 0\n";
+        let drives = reprisefs::places::drives_from(mounts, &|_| true, &|_| None, &|_| {
+            reprisefs::places::Space::default()
+        });
+        let listed = build_computer(drives, &Snapshot::default(), &[share()], &[], None);
+        assert_eq!(
+            listed.groups,
+            vec![
+                ("Hard Disk Drives".to_string(), 0),
+                ("Devices with Removable Storage".to_string(), 1),
+                ("Network Locations".to_string(), 2),
+            ]
+        );
+        assert_eq!(listed.items[0].name, "Network Drive (/)");
+        let kids: Vec<Place> = (computer_tree_children(&listed).into_iter())
+            .map(|(_, p, _)| p)
+            .collect();
+        assert_eq!(
+            kids,
+            [
+                Place::Folder(PathBuf::from("/")),
+                Place::Folder(PathBuf::from("/run/media/u/STICK")),
+                Place::Folder(share().path),
+            ]
+        );
+    }
+
+    #[test]
     fn build_computer_orders_documents_then_hard_disks_then_removable() {
         let mounts = "/dev/sda2 / ext4 rw 0 0\n\
              /dev/sr0 /run/media/u/DVD iso9660 ro 0 0\n\
              tmpfs /tmp tmpfs rw 0 0\n";
         let labels = |d: &str| (d == "/dev/sr0").then(|| "MYDVD".to_string());
-        let drives = reprisefs::places::drives_from(mounts, &|_| false, &labels, &|_| (1000, 500));
+        let drives = reprisefs::places::drives_from(mounts, &|_| false, &labels, &|_| {
+            reprisefs::places::Space {
+                total: 1000,
+                free: 500,
+                used: 500,
+            }
+        });
         let listed = build_computer(
             drives,
             &Snapshot::default(),
@@ -1653,8 +1695,13 @@ mod tests {
     fn build_computer_lists_unmounted_removable_volumes_with_the_removable_drives() {
         let mounts = "/dev/sda2 / ext4 rw 0 0\n/dev/sdc1 /run/media/u/CARD vfat rw 0 0\n";
         let removable = |d: &str| d == "sdc1";
-        let drives =
-            reprisefs::places::drives_from(mounts, &removable, &|_| None, &|_| (1000, 500));
+        let drives = reprisefs::places::drives_from(mounts, &removable, &|_| None, &|_| {
+            reprisefs::places::Space {
+                total: 1000,
+                free: 500,
+                used: 500,
+            }
+        });
         let listed = build_computer(drives, &udisks_snapshot(), &[], &[], None);
 
         assert_eq!(

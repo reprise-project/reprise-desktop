@@ -17,6 +17,7 @@ fn computer_lists_the_cached_drives() {
         optical: false,
         total: 1000,
         free: 500,
+        used: 0,
         twin: false,
     }];
 
@@ -105,6 +106,7 @@ fn computer_sorts_within_its_groups() {
         optical: false,
         total: 1000,
         free: 500,
+        used: 0,
         twin: false,
     };
     ex.drives = vec![
@@ -190,6 +192,7 @@ fn a_udisks_snapshot_that_lands_after_the_drive_scan_marks_its_mounted_stick_rem
         optical: false,
         total: 1000,
         free: 500,
+        used: 0,
         twin: false,
     }];
     let snap = Snapshot {
@@ -381,6 +384,7 @@ fn computer_in_the_folders_tree_holds_only_drives_across_a_stick_mount_and_remov
         optical: false,
         total: 1 << 30,
         free: 1 << 29,
+        used: 0,
         twin: false,
     });
     let places = |ds: &[reprisefs::places::Drive]| -> Vec<Place> {
@@ -661,6 +665,7 @@ fn a_drive_opened_before_the_scan_lists_it_folds_the_walk_through_its_parent_dri
         optical: false,
         total: 1 << 30,
         free: 1 << 29,
+        used: 0,
         twin: false,
     });
     ex.drives_read("plugged".into(), plugged, &mut ctx);
@@ -762,6 +767,7 @@ fn space_drive(mount: &str, device: &str, removable: bool) -> reprisefs::places:
         optical: false,
         total: 0,
         free: 0,
+        used: 0,
         twin: false,
     }
 }

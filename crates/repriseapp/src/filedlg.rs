@@ -968,8 +968,8 @@ impl Host {
     fn wear_drives(&mut self, dlg: &mut FileDlg) {
         let computer = computer_place(&self.tiles());
         let drives = self.drives.listed().to_vec();
-        let local = |d: &&reprisefs::places::Drive| d.kind() == DriveKind::Local;
-        let ordered = (drives.iter().filter(local)).chain(drives.iter().filter(|d| !local(d)));
+        let fixed = |d: &&reprisefs::places::Drive| d.kind().fixed();
+        let ordered = (drives.iter().filter(fixed)).chain(drives.iter().filter(|d| !fixed(d)));
         let nav = ordered
             .map(|d| NavDrive {
                 label: d.name(),

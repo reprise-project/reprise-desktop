@@ -251,11 +251,11 @@ pub fn dialog_chain(dir: &Path, home: Option<&Path>, drives: &[Drive]) -> Vec<Ch
     if !drives.iter().any(|d| d.mount == root) {
         rows.extend(below(root, 1));
     }
-    let local = |d: &&Drive| d.kind() == DriveKind::Local;
+    let fixed = |d: &&Drive| d.kind().fixed();
     let ordered = drives
         .iter()
-        .filter(local)
-        .chain(drives.iter().filter(|d| !local(d)));
+        .filter(fixed)
+        .chain(drives.iter().filter(|d| !fixed(d)));
     for d in ordered {
         rows.push(link(&d.mount, d.name(), 1, LinkKind::Drive(d.kind())));
         rows.extend(below(&d.mount, 2));
@@ -426,7 +426,7 @@ impl ComputerDrives {
     pub fn listed(&mut self) -> &[Drive] {
         let mounts = std::fs::read("/proc/self/mounts").unwrap_or_default();
         if self.mounts.as_ref() != Some(&mounts) {
-            self.drives = drives_from(&mounts, &sys_removable, &disk_label, &|_| (0, 0));
+            self.drives = drives_from(&mounts, &sys_removable, &disk_label, &|_| Space::default());
             self.mounts = Some(mounts);
         }
         &self.drives
@@ -442,7 +442,7 @@ impl Default for MountedDrives {
 /// The mount points in `mounts` (a `/proc/mounts` table) on a network file system.
 pub fn network_mounts(mounts: impl AsRef<[u8]>) -> HashSet<PathBuf> {
     mount_lines(mounts.as_ref())
-        .filter(|(_, _, fs)| is_network_fs(fs))
+        .filter(|(device, _, fs)| is_network(device, fs))
         .map(|(_, mount, _)| mount_path(mount))
         .collect()
 }
@@ -561,6 +561,13 @@ fn mount_device(field: &[u8]) -> String {
     String::from_utf8_lossy(&unescape_mount(field)).into_owned()
 }
 
+/// Whether a mount of `device` as `fs` can wait on a server. davfs2 mounts as plain `fuse` with
+/// its URL as the device.
+fn is_network(device: &[u8], fs: &str) -> bool {
+    is_network_fs(fs)
+        || fs == "fuse" && (device.starts_with(b"http://") || device.starts_with(b"https://"))
+}
+
 fn is_network_fs(fs: &str) -> bool {
     matches!(
         fs,
@@ -600,7 +607,10 @@ pub struct Drive {
     pub removable: bool,
     pub optical: bool,
     pub total: u64,
+    /// What an unprivileged caller may still use.
     pub free: u64,
+    /// What files take, a file system's reserve for the root user not counted.
+    pub used: u64,
     /// Another plugged-in drive in its list has the same label or kind ([`mark_twins`]).
     pub twin: bool,
 }
@@ -684,11 +694,19 @@ impl DriveKind {
             DriveKind::Portable(Gadget::Player) => "multimedia-player",
         }
     }
+
+    /// A drive that stays put, a hard disk or a network drive: Computer groups it and the file
+    /// dialog lists it before the removable ones.
+    pub fn fixed(self) -> bool {
+        matches!(self, DriveKind::Local | DriveKind::Network)
+    }
 }
 
 impl Drive {
     pub fn kind(&self) -> DriveKind {
-        if self.optical {
+        if is_network(self.device.as_bytes(), &self.fs) {
+            DriveKind::Network
+        } else if self.optical {
             DriveKind::Optical
         } else if self.removable {
             DriveKind::Removable
@@ -742,8 +760,11 @@ pub fn mark_twins(drives: &mut [Drive]) {
 pub fn drive_at(mount: &Path) -> Option<Drive> {
     let mounts = std::fs::read("/proc/mounts").unwrap_or_default();
     // Only this drive is asked for its space: another may be asleep or not answering.
-    let mut d = drive_at_in(&mounts, mount, &sys_removable, &disk_label, &|_| (0, 0))?;
-    (d.total, d.free) = statvfs_totals(mount).unwrap_or((0, 0));
+    let mut d = drive_at_in(&mounts, mount, &sys_removable, &disk_label, &|_| {
+        Space::default()
+    })?;
+    let space = statvfs_space(mount).unwrap_or_default();
+    (d.total, d.free, d.used) = (space.total, space.free, space.used);
     Some(d)
 }
 
@@ -752,7 +773,7 @@ fn drive_at_in(
     mount: &Path,
     sys_removable: &dyn Fn(&str) -> bool,
     labels: &dyn Fn(&str) -> Option<String>,
-    stat: &dyn Fn(&Path) -> (u64, u64),
+    stat: &dyn Fn(&Path) -> Space,
 ) -> Option<Drive> {
     let listed = drives_from(mounts, sys_removable, labels, stat);
     if let Some(d) = listed.into_iter().find(|d| d.mount == mount) {
@@ -764,7 +785,7 @@ fn drive_at_in(
         .map(|(device, _, fs)| (mount_device(device), fs))
         .last()
         .filter(|_| opened)?;
-    let (total, free) = stat(mount);
+    let Space { total, free, used } = stat(mount);
     Some(Drive {
         mount: mount.to_path_buf(),
         label: labels(&device),
@@ -774,6 +795,7 @@ fn drive_at_in(
         removable: true,
         total,
         free,
+        used,
         twin: false,
     })
 }
@@ -781,7 +803,7 @@ fn drive_at_in(
 pub fn drives() -> Vec<Drive> {
     let mounts = std::fs::read("/proc/mounts").unwrap_or_default();
     drives_from(&mounts, &sys_removable, &disk_label, &|m| {
-        statvfs_totals(m).unwrap_or((0, 0))
+        statvfs_space(m).unwrap_or_default()
     })
 }
 
@@ -853,8 +875,22 @@ fn udev_unescape(name: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// `(total, free)` bytes; free is what an unprivileged caller may use.
+/// A file system's space in bytes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Space {
+    pub total: u64,
+    /// What an unprivileged caller may still use.
+    pub free: u64,
+    /// What files take: the reserve for the root user, which `free` leaves out, is not counted.
+    pub used: u64,
+}
+
+/// `(total, free)` bytes of [`statvfs_space`].
 pub fn statvfs_totals(path: &Path) -> Option<(u64, u64)> {
+    statvfs_space(path).map(|s| (s.total, s.free))
+}
+
+pub fn statvfs_space(path: &Path) -> Option<Space> {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
     let c = CString::new(path.as_os_str().as_bytes()).ok()?;
@@ -865,10 +901,14 @@ pub fn statvfs_totals(path: &Path) -> Option<(u64, u64)> {
         if libc::statvfs(c.as_ptr(), &mut buf) != 0 {
             return None;
         }
-        Some((
-            buf.f_blocks as u64 * buf.f_frsize as u64,
-            buf.f_bavail as u64 * buf.f_frsize as u64,
-        ))
+        let (blocks, bfree, bavail) =
+            (buf.f_blocks as u64, buf.f_bfree as u64, buf.f_bavail as u64);
+        let bytes = |n: u64| n.saturating_mul(buf.f_frsize as u64);
+        Some(Space {
+            total: bytes(blocks),
+            free: bytes(bavail),
+            used: bytes(blocks.saturating_sub(bfree)),
+        })
     }
 }
 
@@ -935,7 +975,7 @@ pub fn drives_from(
     mounts: impl AsRef<[u8]>,
     sys_removable: &dyn Fn(&str) -> bool,
     labels: &dyn Fn(&str) -> Option<String>,
-    stat: &dyn Fn(&Path) -> (u64, u64),
+    stat: &dyn Fn(&Path) -> Space,
 ) -> Vec<Drive> {
     let mounts = mounts.as_ref();
     let mut seen = HashSet::new();
@@ -962,7 +1002,7 @@ pub fn drives_from(
             sys_removable(basename)
         };
         let mount = mount_path(mount_raw);
-        let (total, free) = stat(&mount);
+        let Space { total, free, used } = stat(&mount);
         let label = labels(&device);
         out.push(Drive {
             mount,
@@ -973,6 +1013,7 @@ pub fn drives_from(
             optical,
             total,
             free,
+            used,
             twin: false,
         });
     }
@@ -980,7 +1021,7 @@ pub fn drives_from(
     if !out.iter().any(|d| d.mount == Path::new("/"))
         && let Some((device, fs)) = root_of(mounts)
     {
-        let (total, free) = stat(Path::new("/"));
+        let Space { total, free, used } = stat(Path::new("/"));
         out.insert(
             0,
             Drive {
@@ -993,6 +1034,7 @@ pub fn drives_from(
                 optical: false,
                 total,
                 free,
+                used,
                 twin: false,
             },
         );
@@ -1103,6 +1145,7 @@ mod tests {
             optical: false,
             total: 0,
             free: 0,
+            used: 0,
             twin: false,
         };
         assert_eq!(d.name(), "Local Disk (/)");
@@ -1134,7 +1177,7 @@ mod tests {
             "/dev/sdf1" | "/dev/sdg1" => Some("BACKUP".to_string()),
             _ => None,
         };
-        let ds = drives_from(mounts, &|d| d != "sda1", &labels, &|_| (0, 0));
+        let ds = drives_from(mounts, &|d| d != "sda1", &labels, &|_| Space::default());
         let names: Vec<String> = ds.iter().map(Drive::name).collect();
         assert_eq!(
             names,
@@ -1182,9 +1225,15 @@ server:/export /media/nas nfs4 rw 0 0
 //box/share /run/media/u/My\\040Share cifs rw 0 0
 sshfs#u@h:/ /media/ssh fuse.sshfs rw 0 0
 /dev/sdb1 /media/usb vfat rw 0 0
+https://dav.example.org/files /media/dav fuse rw 0 0
+/dev/fuse /media/local fuse rw 0 0
 ";
         let remote = network_mounts(mounts);
-        assert_eq!(remote.len(), 3);
+        assert_eq!(remote.len(), 4);
+        assert!(
+            remote.contains(Path::new("/media/dav")),
+            "davfs2 by its URL"
+        );
         assert!(remote.contains(Path::new("/media/nas")));
         assert!(remote.contains(Path::new("/run/media/u/My Share")));
         assert!(remote.contains(Path::new("/media/ssh")));
@@ -1268,7 +1317,11 @@ sshfs#u@h:/ /media/ssh fuse.sshfs rw 0 0
              /dev/mapper/luks-x /home btrfs rw 0 0\n\
              /dev/sr0 /run/media/u/DVD iso9660 ro 0 0\n\
              tmpfs /tmp tmpfs rw 0 0\n";
-        let ds = drives_from(mounts, &|_| false, &|_| None, &|_| (100, 40));
+        let ds = drives_from(mounts, &|_| false, &|_| None, &|_| Space {
+            total: 100,
+            free: 40,
+            used: 50,
+        });
         assert_eq!(ds.len(), 2);
         assert_eq!(ds[0].mount, PathBuf::from("/"));
         assert!(!ds[0].removable && !ds[0].optical);
@@ -1287,7 +1340,7 @@ sshfs#u@h:/ /media/ssh fuse.sshfs rw 0 0
             asked.borrow_mut().push(d.to_string());
             false
         };
-        drives_from(mounts, &sys_removable, &|_| None, &|_| (0, 0));
+        drives_from(mounts, &sys_removable, &|_| None, &|_| Space::default());
         assert_eq!(asked.into_inner(), vec!["sda2", "nvme0n1p2"]);
     }
 
@@ -1299,7 +1352,7 @@ sshfs#u@h:/ /media/ssh fuse.sshfs rw 0 0
             asked.borrow_mut().push(d.to_string());
             false
         };
-        let ds = drives_from(mounts, &sys_removable, &|_| None, &|_| (0, 0));
+        let ds = drives_from(mounts, &sys_removable, &|_| None, &|_| Space::default());
         assert!(ds[0].removable);
         assert!(asked.into_inner().is_empty());
     }
@@ -1308,7 +1361,7 @@ sshfs#u@h:/ /media/ssh fuse.sshfs rw 0 0
     fn drives_from_excludes_loop_and_pseudo_file_systems() {
         let mounts = "/dev/loop0 /snap/core/1 squashfs ro 0 0\n\
              /dev/sda1 / ext4 rw 0 0\n";
-        let ds = drives_from(mounts, &|_| false, &|_| None, &|_| (0, 0));
+        let ds = drives_from(mounts, &|_| false, &|_| None, &|_| Space::default());
         assert_eq!(ds.len(), 1);
         assert_eq!(ds[0].mount, PathBuf::from("/"));
     }
@@ -1317,7 +1370,13 @@ sshfs#u@h:/ /media/ssh fuse.sshfs rw 0 0
     fn an_opened_disk_image_is_the_drive_at_its_mount_and_a_system_one_is_not() {
         let mounts = b"/dev/sda1 / ext4 rw 0 0\n/dev/loop0 /run/media/u/IMG vfat rw 0 0\n\
              /dev/loop1 /snap/core/1 squashfs ro 0 0\n";
-        let at = |m: &str| drive_at_in(mounts, Path::new(m), &|_| false, &|_| None, &|_| (64, 16));
+        let at = |m: &str| {
+            drive_at_in(mounts, Path::new(m), &|_| false, &|_| None, &|_| Space {
+                total: 64,
+                free: 16,
+                used: 48,
+            })
+        };
         let img = at("/run/media/u/IMG").expect("the image");
         assert_eq!(
             (img.device.as_str(), img.fs.as_str()),
@@ -1335,7 +1394,7 @@ sshfs#u@h:/ /media/ssh fuse.sshfs rw 0 0
              /dev/sdb1 /run/media/u/WIN fuseblk rw 0 0\n\
              /dev/sdc1 /mnt/share fuse.sshfs rw 0 0\n\
              /dev/sdd1 /mnt/raw fuse rw 0 0\n";
-        let ds = drives_from(mounts, &|d| d == "sdb1", &|_| None, &|_| (0, 0));
+        let ds = drives_from(mounts, &|d| d == "sdb1", &|_| None, &|_| Space::default());
         let listed: Vec<_> = ds
             .iter()
             .map(|d| (d.mount.as_path(), d.removable))
@@ -1356,13 +1415,23 @@ sshfs#u@h:/ /media/ssh fuse.sshfs rw 0 0
         let mounts = "overlay / overlay rw 0 0\n\
              tmpfs /tmp tmpfs rw 0 0\n\
              zroot/home /home zfs rw 0 0\n";
-        let ds = drives_from(mounts, &|_| false, &|_| None, &|_| (100, 40));
+        let ds = drives_from(mounts, &|_| false, &|_| None, &|_| Space {
+            total: 100,
+            free: 40,
+            used: 50,
+        });
         assert_eq!(ds.len(), 1);
         assert_eq!(ds[0].mount, PathBuf::from("/"));
         assert_eq!(ds[0].device, "overlay");
         assert_eq!(ds[0].fs, "overlay");
         assert!(!ds[0].removable && !ds[0].optical);
-        assert_eq!((ds[0].total, ds[0].free), (100, 40));
+        assert_eq!((ds[0].total, ds[0].free, ds[0].used), (100, 40, 50));
+
+        let ds = drives_from("srv:/root / nfs4 rw 0 0\n", &|_| false, &|_| None, &|_| {
+            Space::default()
+        });
+        assert_eq!(ds[0].kind(), DriveKind::Network, "an NFS root");
+        assert_eq!(ds[0].name(), "Network Drive (/)");
     }
 
     /// `/proc/mounts` can name `/` twice (the initramfs `rootfs` line, then the
@@ -1373,7 +1442,7 @@ sshfs#u@h:/ /media/ssh fuse.sshfs rw 0 0
             "rootfs / rootfs rw 0 0\n/dev/sda1 / ext4 rw 0 0\n",
             &|_| false,
             &|_| None,
-            &|_| (0, 0),
+            &|_| Space::default(),
         );
         assert_eq!(ds.len(), 1);
         assert_eq!(ds[0].device, "/dev/sda1");
@@ -1383,7 +1452,7 @@ sshfs#u@h:/ /media/ssh fuse.sshfs rw 0 0
             "rootfs / rootfs rw 0 0\nzroot/ROOT/default / zfs rw 0 0\n",
             &|_| false,
             &|_| None,
-            &|_| (0, 0),
+            &|_| Space::default(),
         );
         assert_eq!(ds.len(), 1);
         assert_eq!(ds[0].device, "zroot/ROOT/default");
@@ -1392,7 +1461,7 @@ sshfs#u@h:/ /media/ssh fuse.sshfs rw 0 0
     #[test]
     fn drives_from_unescapes_octal_sequences_in_mount() {
         let mounts = "/dev/sdb1 /run/media/u/My\\040Disk vfat rw 0 0\n";
-        let ds = drives_from(mounts, &|_| true, &|_| None, &|_| (0, 0));
+        let ds = drives_from(mounts, &|_| true, &|_| None, &|_| Space::default());
         assert_eq!(ds[0].mount, PathBuf::from("/run/media/u/My Disk"));
     }
 
@@ -1413,7 +1482,7 @@ sshfs#u@h:/ /media/ssh fuse.sshfs rw 0 0
             b"/dev/sdb1 /run/media/u/Caf\xe9 vfat rw 0 0\n",
             &|_| true,
             &|_| None,
-            &|_| (0, 0),
+            &|_| Space::default(),
         );
         let mount = PathBuf::from(OsString::from_vec(b"/run/media/u/Caf\xe9".to_vec()));
         assert_eq!(ds[0].mount, mount);
@@ -1481,7 +1550,7 @@ sshfs#u@h:/ /media/ssh fuse.sshfs rw 0 0
              /dev/sda1 /boot vfat rw 0 0\n";
         let removable = |b: &str| b.starts_with("sdb");
         let label = |d: &str| (d == "/dev/sdb1").then(|| "STICK".to_string());
-        let drives = drives_from(mounts, &removable, &label, &|_| (0, 0));
+        let drives = drives_from(mounts, &removable, &label, &|_| Space::default());
         let rows = |dir: &str| -> Vec<(String, usize, LinkKind)> {
             (dialog_chain(Path::new(dir), home, &drives).into_iter())
                 .map(|l| (l.dir.display().to_string(), l.depth, l.kind))

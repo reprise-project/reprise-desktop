@@ -2526,14 +2526,19 @@ fn a_drives_facts_are_its_kind_file_system_and_space() {
         removable: true,
         optical: false,
         total: 64 << 20,
-        free: 48 << 20,
+        free: 44 << 20,
+        used: 16 << 20,
         twin: false,
     };
     let f = crate::props_dialog::drive_facts(&d);
     assert_eq!(f.type_name, "Removable Disk");
     assert_eq!(f.file_system, "FAT");
-    assert_eq!(f.used, format_size(16 << 20));
-    assert_eq!(f.free, format_size(48 << 20));
+    assert_eq!(
+        f.used,
+        format_size(16 << 20),
+        "the root's reserve is not used"
+    );
+    assert_eq!(f.free, format_size(44 << 20));
     assert_eq!(f.capacity, format_size(64 << 20));
 
     let unread = reprisefs::places::Drive {

@@ -828,6 +828,7 @@ mod tests {
             optical: false,
             total: 1,
             free: 1,
+            used: 0,
             twin: false,
         };
         let drives = [
@@ -867,6 +868,7 @@ mod tests {
             optical: false,
             total: 1,
             free: 1,
+            used: 0,
             twin: false,
         };
         let volumes = Snapshot::default();
@@ -1027,6 +1029,7 @@ mod tests {
             optical: false,
             total: 1,
             free: 1,
+            used: 0,
             twin: false,
         };
         let volumes = Snapshot::default();
@@ -1077,6 +1080,7 @@ mod tests {
             optical: false,
             total: 1,
             free: 1,
+            used: 0,
             twin: false,
         };
         let volumes = Snapshot::default();
