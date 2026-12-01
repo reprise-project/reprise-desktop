@@ -892,19 +892,17 @@ impl State {
     }
 
     /// Task Manager's End Task: the mapped windows whose client is one of `pids`, each asked to
-    /// close as its X button does when `close`, the box it answers with taking the keyboard
+    /// close as its X button does, the box it answers with taking the keyboard
     /// ([`State::note_close_asked`]). Returns how many there are.
-    pub fn end_task_windows(&mut self, pids: &[i32], close: bool) -> usize {
+    pub fn end_task_windows(&mut self, pids: &[i32]) -> usize {
         let shown: Vec<WindowId> = (self.windows.iter())
             .filter(|w| w.mapped && !w.override_redirect)
             .filter(|w| self.client_pid(w.id).is_some_and(|p| pids.contains(&p)))
             .map(|w| w.id)
             .collect();
-        if close {
-            for &w in &shown {
-                self.note_close_asked(w);
-                self.close(w);
-            }
+        for &w in &shown {
+            self.note_close_asked(w);
+            self.close(w);
         }
         shown.len()
     }
@@ -1481,7 +1479,6 @@ mod tests {
         h.map_toplevel(&mut c, "app", 200, 100);
         h.map_toplevel(&mut c, "app", 100, 80);
         h.map_toplevel(&mut other, "app", 200, 100);
-        assert_eq!(h.state.end_task_windows(&[PID, 1], false), 2);
         let pids: Vec<i32> = (h.state.windows_by_app().iter())
             .map(|w| i32::try_from(w.pid).unwrap())
             .collect();
@@ -1490,9 +1487,7 @@ mod tests {
             [PID, PID, OTHER],
             "each window is listed with its pid"
         );
-        h.roundtrip(&mut c);
-        assert!(c.side.closes.is_empty(), "a count closes nothing");
-        assert_eq!(h.state.end_task_windows(&[PID, 1], true), 2);
+        assert_eq!(h.state.end_task_windows(&[PID, 1]), 2);
         h.roundtrip(&mut c);
         h.roundtrip(&mut other);
         assert_eq!(c.side.closes, [0, 1], "each window is asked to close");
@@ -1545,7 +1540,7 @@ mod tests {
             |h: &mut crate::harness::Harness, c: &mut crate::harness::TestClient, by_pid: bool| {
                 h.state.focus_window(tm.id);
                 match by_pid {
-                    true => assert_eq!(h.state.end_task_windows(&[EDITOR], true), 1),
+                    true => assert_eq!(h.state.end_task_windows(&[EDITOR]), 1),
                     false => assert!(h.state.task_window(main.id.raw(), WindowAct::Close)),
                 }
                 h.roundtrip(c);

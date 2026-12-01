@@ -3081,7 +3081,7 @@ fn a_box_answering_end_task_stacks_over_an_on_top_task_manager_while_it_has_the_
     let tm = h.map_toplevel(&mut taskmgr, "taskmgr", 500, 400);
     h.state.set_on_top(tm.id, true);
     h.state.focus_window(tm.id);
-    assert_eq!(h.state.end_task_windows(&[EDITOR], true), 1);
+    assert_eq!(h.state.end_task_windows(&[EDITOR]), 1);
     h.roundtrip(&mut editor);
     let save = h.map_dialog(
         &mut editor,

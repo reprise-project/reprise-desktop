@@ -1746,11 +1746,11 @@ fn a_window_is_its_program_by_pid_and_a_sandboxed_one_by_app_id() {
 }
 
 thread_local! {
-    static ENDED: std::cell::RefCell<Vec<(String, Vec<i32>, bool)>> = const { std::cell::RefCell::new(Vec::new()) };
+    static ENDED: std::cell::RefCell<Vec<(String, Vec<i32>)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-fn record_end(unit: String, pids: Vec<i32>, spare: bool) {
-    ENDED.with_borrow_mut(|e| e.push((unit, pids, spare)));
+fn record_end(unit: String, pids: Vec<i32>) {
+    ENDED.with_borrow_mut(|e| e.push((unit, pids)));
 }
 
 #[test]
@@ -1767,11 +1767,20 @@ fn end_task_on_a_program_that_answers_closes_its_windows_and_waits_for_it() {
         .clone();
     assert_eq!(
         ENDED.take(),
-        [(unit.clone(), pids, false)],
+        [(unit.clone(), pids)],
         "the program's processes are asked to close their windows"
     );
     assert!(t.asks.is_empty(), "End Now waits");
     assert!(matches!(&t.ending[..], [e] if e.target == Target::Scope(unit.clone())));
+}
+
+/// Ark's scope beside a window of its program's whose client runs sandboxed outside it.
+fn sandboxed_ark() -> Snapshot {
+    let mut s = snapshot();
+    s.procs.push(proc(9999, "ark", UID, 0.0, 1_024));
+    s.windows = Some(vec![window("org.kde.ark", 9999)]);
+    s.sandboxed = HashSet::from([9999]);
+    s
 }
 
 #[test]
@@ -1779,26 +1788,74 @@ fn end_task_on_a_program_listed_for_a_sandboxed_window_closes_it_and_spares_the_
     let mut ctx = ctx();
     let mut t = mgr();
     t.end_task = record_end;
-    t.take(
-        Snapshot {
-            windows: Some(vec![window("org.kde.ark", 9999)]),
-            sandboxed: HashSet::from([9999]),
-            ..snapshot()
-        },
-        &mut ctx,
-    );
+    t.on_window = record_act;
+    t.take(sandboxed_ark(), &mut ctx);
     t.event(MAIN, Event::Resized, &mut ctx);
     assert_eq!(program(&t, "Ark").windows.len(), 1);
     click_row(&mut t, &mut ctx, 0);
     t.event(MAIN, key(keysym::DELETE), &mut ctx);
+    assert!(ENDED.take().is_empty(), "the scope is never signalled");
     assert_eq!(
-        ENDED.take(),
-        [(
-            program(&t, "Ark").unit.clone().unwrap(),
-            vec![41, 42, 9999],
-            true
-        )],
-        "the sandboxed window is asked to close, and the scope is never signalled"
+        ACTED.take(),
+        [(9999, WindowAct::Close)],
+        "the sandboxed window is asked to close"
+    );
+    let client = Target::Client {
+        window: 9999,
+        pid: 9999,
+        start: 100 + 9999,
+    };
+    assert!(matches!(&t.ending[..], [e] if e.target == client));
+    t.ending[0].since -= END_WAIT;
+    t.take(sandboxed_ark(), &mut ctx);
+    assert!(
+        matches!(t.asks.up(), Some((_, Ask::EndNow(t))) if *t == client),
+        "End Now ends the sandboxed client, not the scope"
+    );
+}
+
+#[test]
+fn end_task_on_a_sandboxed_program_not_responding_offers_end_now_for_its_client() {
+    let mut ctx = ctx();
+    let mut t = mgr();
+    t.end_task = record_end;
+    t.take(sandboxed_ark(), &mut ctx);
+    t.event(MAIN, Event::Resized, &mut ctx);
+    t.set_hung(vec![("org.kde.ark".into(), 9999)], &mut ctx);
+    click_row(&mut t, &mut ctx, 0);
+    t.event(MAIN, key(keysym::DELETE), &mut ctx);
+    assert!(
+        matches!(
+            t.asks.up(),
+            Some((_, Ask::EndNow(Target::Client { pid: 9999, .. })))
+        ),
+        "End Now names the hung client"
+    );
+    assert_eq!(t.asks.len(), 1, "and nothing ends the scope");
+}
+
+#[test]
+fn end_task_on_a_scoped_program_with_a_window_of_no_known_client_offers_end_now_for_the_scope() {
+    let mut ctx = ctx();
+    let mut t = mgr();
+    let nameless = AppWindow {
+        id: 2,
+        ..window("org.kde.ark", 0)
+    };
+    let s = Snapshot {
+        windows: Some(vec![titled(1, "org.kde.ark", 41, "Ark"), nameless]),
+        ..snapshot()
+    };
+    t.take(s, &mut ctx);
+    t.event(MAIN, Event::Resized, &mut ctx);
+    t.set_hung(vec![("org.kde.ark".into(), 41)], &mut ctx);
+    assert_eq!(program(&t, "Ark").windows.len(), 2);
+    click_row(&mut t, &mut ctx, 0);
+    t.event(MAIN, key(keysym::DELETE), &mut ctx);
+    let unit = program(&t, "Ark").unit.clone().unwrap();
+    assert!(
+        matches!(t.asks.up(), Some((_, Ask::EndNow(Target::Scope(u)))) if *u == unit),
+        "End Now ends the scope"
     );
 }
 

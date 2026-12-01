@@ -113,9 +113,8 @@ fn in_order(act: impl FnOnce() + Send + 'static) {
 }
 
 /// End Task off the event loop, in order with the other window acts: [`end_gently`] with the
-/// windows of `pids`. `spare` keeps scope `unit` from any signal: the program was listed for a
-/// window outside it.
-pub fn end_task(unit: String, pids: Vec<i32>, spare: bool) {
+/// windows of `pids`, the processes of scope `unit`.
+pub fn end_task(unit: String, pids: Vec<i32>) {
     in_order(move || {
         let close = || {
             reprisebus::tray::close_windows(&pids).unwrap_or_else(|e| {
@@ -124,9 +123,7 @@ pub fn end_task(unit: String, pids: Vec<i32>, spare: bool) {
             })
         };
         let term = || {
-            if spare {
-                log::info!("End Task {unit}: its window is outside the scope; not signalled");
-            } else if let Err(e) = signal_scope(&unit, libc::SIGTERM) {
+            if let Err(e) = signal_scope(&unit, libc::SIGTERM) {
                 log::debug!("End Task {unit}: {e}");
             }
         };

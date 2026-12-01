@@ -104,17 +104,16 @@ impl Responding {
 }
 
 impl Shell {
-    /// `CloseWindows` (`close`) and `CountWindows`: the windows of the processes `pids`.
+    /// `CloseWindows`: the windows of the processes `pids`, each asked to close.
     async fn windows_of(
         &self,
         conn: &Connection,
         hdr: &Header<'_>,
         pids: Vec<i32>,
-        close: bool,
     ) -> zbus::fdo::Result<u32> {
         self.host_only.check(conn, hdr).await?;
         let (reply, answer) = async_channel::bounded(1);
-        let ev = TrayEvent::WindowsOf { pids, close, reply };
+        let ev = TrayEvent::WindowsOf { pids, reply };
         emit(&self.events, self.eventfd, ev);
         Ok(answer.recv().await.unwrap_or(0))
     }
@@ -317,7 +316,7 @@ impl Shell {
         #[zbus(header)] hdr: Header<'_>,
         pids: Vec<i32>,
     ) -> zbus::fdo::Result<u32> {
-        self.windows_of(conn, &hdr, pids, true).await
+        self.windows_of(conn, &hdr, pids).await
     }
 
     /// The window `TaskWindows` lists as `id` asked to close; false when none is mapped.
@@ -358,15 +357,6 @@ impl Shell {
         id: u64,
     ) -> zbus::fdo::Result<bool> {
         self.on_window(conn, &hdr, id, WindowAct::Maximize).await
-    }
-
-    async fn count_windows(
-        &self,
-        #[zbus(connection)] conn: &Connection,
-        #[zbus(header)] hdr: Header<'_>,
-        pids: Vec<i32>,
-    ) -> zbus::fdo::Result<u32> {
-        self.windows_of(conn, &hdr, pids, false).await
     }
 
     /// Every mapped window, by app id and client pid (0 when unknown).
