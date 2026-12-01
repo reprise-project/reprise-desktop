@@ -1745,7 +1745,7 @@ impl Explorer {
             | Dialog::ChooseDetails(_)
             | Dialog::Organize(_)
             | Dialog::Question {
-                about: crate::shares::Asking::Disconnect(_),
+                about: crate::shares::Asking::Disconnect(_) | crate::shares::Asking::Eject(_),
                 ..
             } => Reply::none(),
         };

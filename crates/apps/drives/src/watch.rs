@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 
-use reprisefs::netshare::{self, Share, Unmount};
+use reprisefs::netshare::{self, Problem, Share};
 use reprisefs::udisks::{self, Error, Snapshot, Udisks};
 use zeroize::Zeroizing;
 
@@ -36,7 +36,7 @@ pub enum Msg {
     Devices(Vec<reprisefs::portable::Device>),
     Unmounted {
         at: PathBuf,
-        result: Result<(), Unmount>,
+        result: Result<(), Problem>,
     },
 }
 
@@ -95,13 +95,13 @@ impl Calls {
         });
     }
 
-    /// Unmounts the phone or camera gvfs mounted at `at`.
-    pub fn unmount(&self, at: PathBuf) {
+    /// Unmounts the phone or camera gvfs mounted at `at`; `force` drops what is still open on it.
+    pub fn unmount(&self, at: PathBuf, force: bool) {
         let p = self.poster.clone();
         if let Err(e) = std::thread::Builder::new()
             .name("reprise-drives-unmount".into())
             .spawn(move || {
-                let result = netshare::unmount(&at, false);
+                let result = netshare::unmount(&at, force);
                 p.post(Msg::Unmounted { at, result });
             })
         {

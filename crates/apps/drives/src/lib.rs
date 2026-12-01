@@ -92,6 +92,8 @@ struct Removing {
     /// What a refusal no volume answers for names: a drive's one mounted volume, or else the
     /// drive or share.
     named: String,
+    /// A share's unmount that drops what is still open on it.
+    forced: bool,
 }
 
 #[derive(Default)]
@@ -122,6 +124,8 @@ struct DrivesApp {
     balloons: HashMap<u32, PathBuf>,
     /// Ask balloons by tag, kept after the balloon goes: the history still runs its buttons.
     asks: HashMap<u32, Arrival>,
+    /// Balloons offering to remove a phone or camera anyway, by tag, with its FUSE folder.
+    force_asks: HashMap<u32, PathBuf>,
     /// Volumes that get a window once mounted; a container's moves to its
     /// cleartext volume when it unlocks.
     open_after: HashSet<String>,
@@ -488,18 +492,60 @@ impl DrivesApp {
         }
     }
 
-    fn unmounted(&mut self, at: PathBuf, result: Result<(), reprisefs::netshare::Unmount>) {
-        use reprisefs::netshare::Unmount;
-        let Some(r) = self.removing.remove(&Target::Mount(at)) else {
+    fn unmounted(&mut self, at: PathBuf, result: Result<(), reprisefs::netshare::Problem>) {
+        let Some(r) = self.removing.remove(&Target::Mount(at.clone())) else {
             return;
         };
         match result {
             Ok(()) => self.notify(model::safe_balloon(&r.disk)),
-            Err(Unmount::Busy) => self.notify(model::busy_balloon(&r.disk, &r.named)),
-            Err(Unmount::Error(e)) => {
-                log::warn!("unmounting {}: {e}", r.disk);
-                self.notify((tr!("eject-failed", disk = r.disk.as_str()), e));
+            Err(e) if !r.forced && e.may_be_in_use() => {
+                log::info!("unmounting {}: {e:?}", r.disk);
+                let (summary, body) = model::busy_balloon(&r.disk, &r.named);
+                let tag = self.tag();
+                self.force_asks.insert(tag, at);
+                if let Some(t) = &self.tray {
+                    t.notify_buttons(&summary, &body, tag, &[&tr!("remove-anyway")]);
+                }
             }
+            Err(e) => {
+                log::warn!("unmounting {}: {e:?}", r.disk);
+                self.notify(model::eject_problem_balloon(&r.disk, &e));
+            }
+        }
+    }
+
+    /// Takes gvfs's mounts. A Remove Anyway balloon whose mount went drops its button: a later
+    /// mount at the same folder needs a fresh failure before it is forced.
+    fn shares_changed(&mut self, shares: Vec<reprisefs::netshare::Share>) {
+        self.shares = shares;
+        reprisefs::portable::dress(&mut self.shares, &self.devices);
+        let mounted = &self.shares;
+        self.force_asks
+            .retain(|_, at| mounted.iter().any(|s| s.path == *at));
+        self.entries_changed();
+    }
+
+    /// Remove Anyway on balloon `tag`: unmounts its phone or camera, dropping what is open on it.
+    /// A button pressed from the history acts only while the device is still mounted.
+    fn remove_anyway(&mut self, tag: u32) {
+        let Some(at) = self.force_asks.remove(&tag) else {
+            return;
+        };
+        let target = Target::Mount(at.clone());
+        let Some(s) = self.shares.iter().find(|s| s.path == at) else {
+            return;
+        };
+        if self.removing.contains_key(&target) {
+            return;
+        }
+        let r = Removing {
+            disk: s.name.clone(),
+            named: s.name.clone(),
+            forced: true,
+        };
+        self.removing.insert(target, r);
+        if let Some(c) = &self.calls {
+            c.unmount(at, true);
         }
     }
 
@@ -516,10 +562,11 @@ impl DrivesApp {
                 let r = Removing {
                     disk: s.name.clone(),
                     named: s.name.clone(),
+                    forced: false,
                 };
                 self.removing.insert(entry.target.clone(), r);
                 if let Some(c) = &self.calls {
-                    c.unmount(at.clone());
+                    c.unmount(at.clone(), false);
                 }
                 return;
             }
@@ -540,6 +587,7 @@ impl DrivesApp {
                 [one] => one.clone(),
                 _ => d.name(),
             },
+            forced: false,
         };
         self.removing.insert(entry.target.clone(), r);
         if let Some(c) = &self.calls {
@@ -599,11 +647,7 @@ impl DrivesApp {
                     }
                 }
                 watch::Msg::Removed { disk, result } => self.removed(&disk, result),
-                watch::Msg::Shares(shares) => {
-                    self.shares = shares;
-                    reprisefs::portable::dress(&mut self.shares, &self.devices);
-                    self.entries_changed();
-                }
+                watch::Msg::Shares(shares) => self.shares_changed(shares),
                 watch::Msg::Devices(devices) => {
                     self.devices = devices;
                     reprisefs::portable::dress(&mut self.shares, &self.devices);
@@ -647,6 +691,9 @@ impl DrivesApp {
                 }
                 Some(tray::TrayMsg::Button(tag, i)) if self.bolt_asks.contains_key(&tag) => {
                     self.bolt_answered(tag, i);
+                }
+                Some(tray::TrayMsg::Button(tag, _)) if self.force_asks.contains_key(&tag) => {
+                    self.remove_anyway(tag)
                 }
                 Some(tray::TrayMsg::Button(tag, i)) => self.ask_answered(tag, i),
                 _ => {}
@@ -925,6 +972,53 @@ mod tests {
             at_pick: false,
             text_size,
         }
+    }
+
+    #[test]
+    fn a_device_that_will_not_unmount_offers_remove_anyway_whatever_the_language() {
+        use reprisefs::netshare::Problem;
+        let mut app = DrivesApp::default();
+        let at = PathBuf::from("/run/user/1000/gvfs/mtp:host=Pixel");
+        let mut fail = |forced: bool, problem: Problem| {
+            let r = Removing {
+                disk: "Pixel 9".into(),
+                named: "Pixel 9".into(),
+                forced,
+            };
+            app.removing.insert(Target::Mount(at.clone()), r);
+            app.unmounted(at.clone(), Err(problem));
+            app.force_asks.len()
+        };
+        let german = || Problem::Other("Gerät oder Ressource belegt".into());
+        assert_eq!(fail(false, german()), 1);
+        assert_eq!(fail(false, Problem::NoGio), 1, "no gio offers nothing");
+        assert_eq!(fail(false, Problem::NoAnswer), 1, "nor a silent server");
+        assert_eq!(fail(true, german()), 1, "nor a forced unmount");
+    }
+
+    #[test]
+    fn an_unmounted_device_drops_its_remove_anyway_button() {
+        let at = PathBuf::from("/run/user/1000/gvfs/mtp:host=Pixel");
+        let share = reprisefs::netshare::Share {
+            name: "Pixel 9".into(),
+            icon: "phone".into(),
+            path: at.clone(),
+            backend: "mtp".into(),
+            host: "Pixel".into(),
+        };
+        let mut app = DrivesApp::default();
+        app.shares_changed(vec![share.clone()]);
+        app.force_asks.insert(3, at.clone());
+        app.shares_changed(vec![share.clone()]);
+        assert_eq!(app.force_asks.len(), 1, "still mounted");
+        app.shares_changed(Vec::new());
+        app.shares_changed(vec![share]);
+        assert!(
+            app.force_asks.is_empty(),
+            "the mount came back; the old button forces nothing"
+        );
+        app.remove_anyway(3);
+        assert!(app.removing.is_empty());
     }
 
     #[test]

@@ -685,7 +685,7 @@ pub fn list(
             let (entries, error) = match browse::list(uri) {
                 Ok(entries) => (entries, None),
                 Err(e) => {
-                    log::info!("explorer: listing {uri}: {e}");
+                    log::info!("explorer: listing {uri}: {e:?}");
                     (Vec::new(), Some(Unread::Failed))
                 }
             };
