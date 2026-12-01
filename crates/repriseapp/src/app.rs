@@ -120,6 +120,12 @@ pub trait Extended {
     fn device_prompt(&self, _win: WinId) -> bool {
         false
     }
+    /// Whether window `win` is a floating tool window, such as a toolbar for a canvas. Its
+    /// xdg-toplevel-tag is then `tool-window`: the compositor opens it beside its owner rather
+    /// than over the middle of what the owner shows.
+    fn tool_window(&self, _win: WinId) -> bool {
+        false
+    }
     /// The icon theme name window `win` shows in its caption and on its task button in place of
     /// the program's, sent through xdg-toplevel-icon when the window is made. The main window's
     /// is read again after every event and sent when it changes.

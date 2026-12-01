@@ -577,6 +577,75 @@ fn a_dialog_centres_on_its_owner() {
 }
 
 #[test]
+fn a_tool_window_opens_beside_its_owner_where_it_fits() {
+    let area = Rect::new(0, 0, 1536, 830);
+    let size = (300, 80);
+    let middle = Rect::new(448, 200, 640, 480);
+    let none = Rect::new(0, 0, 0, 0);
+    assert_eq!(
+        beside(middle, none, size, area),
+        (1088, 200),
+        "on the right"
+    );
+    let right = Rect::new(1000, 200, 536, 480);
+    assert_eq!(beside(right, none, size, area), (700, 200), "on the left");
+    let wide = Rect::new(0, 300, 1536, 400);
+    assert_eq!(beside(wide, none, size, area), (0, 220), "above");
+    let full = Rect::new(0, 0, 1536, 830);
+    let inner = Rect::new(4, 50, 1528, 776);
+    assert_eq!(
+        beside(full, inner, size, area),
+        (1232, 50),
+        "in the top right corner of the client area of a window filling the area"
+    );
+}
+
+/// A tool window `size` owned by `owner`, and the top right corner of the owner's client area
+/// below its menu bar.
+fn map_tool_window(
+    h: &mut crate::harness::Harness,
+    c: &mut crate::harness::TestClient,
+    owner: crate::harness::Toplevel,
+    size: (i32, i32),
+) -> (Rect, (i32, i32)) {
+    let cm = h.state.config.theme.controls();
+    let bar = cm.menubar.plain.bar_h.max(cm.menubar.banded.bar_h);
+    let o = h.state.win(owner.id).unwrap();
+    let corner = (o.x + o.geom.client.right(), o.y + o.geom.client.y + bar);
+    let t = h.map_dialog(c, "test.app", Some(owner), super::TOOL_WINDOW_TAG, size);
+    (frame(h, t.id), corner)
+}
+
+#[test]
+fn a_tool_window_of_a_maximized_owner_opens_in_its_client_area_below_the_caption() {
+    let mut h = forgetful();
+    let mut c = h.connect();
+    let paint = h.map_toplevel(&mut c, "test.app", 400, 300);
+    h.state.set_maximized(paint.id, true);
+    h.roundtrip(&mut c);
+    let (tool, (right, top)) = map_tool_window(&mut h, &mut c, paint, (300, 80));
+    assert_eq!((tool.right(), tool.y), (right, top));
+    let caption = h.state.win(paint.id).unwrap().geom.caption;
+    assert!(
+        tool.y >= frame(&h, paint.id).y + caption.bottom(),
+        "clear of the caption"
+    );
+}
+
+#[test]
+fn a_tool_window_of_a_minimized_owner_opens_beside_its_last_frame() {
+    let mut h = forgetful();
+    let mut c = h.connect();
+    let paint = h.map_toplevel(&mut c, "test.app", 400, 300);
+    h.state.move_to(paint.id, 100, 100);
+    let last = frame(&h, paint.id);
+    h.state.set_minimized(paint.id, true);
+    h.roundtrip(&mut c);
+    let (tool, _) = map_tool_window(&mut h, &mut c, paint, (300, 80));
+    assert_eq!((tool.x, tool.y), (last.right(), last.y));
+}
+
+#[test]
 fn an_ownerless_dialog_centres_on_the_usable_area() {
     let area = Rect::new(0, 50, 1920, 1000);
     assert_eq!(centre_on(area, (378, 201), area), (771, 449));
