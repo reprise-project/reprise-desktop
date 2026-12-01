@@ -428,7 +428,10 @@ impl State {
     /// it becomes the release's.
     pub fn track_snap(&mut self, w: WindowId) {
         let pos = self.pointer_location();
-        let Interaction::Move { mut armed, .. } = self.interaction else {
+        let Interaction::Move {
+            mut armed, start, ..
+        } = self.interaction
+        else {
             return;
         };
         // Over a bar tile the tile's zone is outlined, and nothing drops.
@@ -437,7 +440,7 @@ impl State {
         let bar = (out.as_ref()).and_then(|o| crate::snapbarview::bar_rect(self, o));
         let target = match hot {
             Some(_) => None,
-            None => self.move_target(w, pos.x, pos.y, bar, &mut armed),
+            None => self.move_target(w, pos.x, pos.y, bar, (&mut armed, start.free)),
         };
         if let Interaction::Move { snap, armed: a, .. } = &mut self.interaction {
             *snap = target.map(|(d, _)| d);
@@ -454,7 +457,7 @@ impl State {
         cx: f64,
         cy: f64,
         bar: Option<Rect>,
-        armed: &mut bool,
+        armed: (&mut bool, bool),
     ) -> Option<(Target, Rect)> {
         if !self.config.window_snapping.enabled || !self.win(w).is_some_and(|x| x.snappable()) {
             return None;

@@ -92,7 +92,7 @@ fn a_layout_with_no_member_on_screen_is_not_active() {
             true,
             None,
             crate::snap::EVERY_SIDE,
-            &mut true,
+            (&mut true, false),
             500,
             300,
             &away
@@ -108,7 +108,7 @@ fn a_layout_with_no_member_on_screen_is_not_active() {
             true,
             None,
             crate::snap::EVERY_SIDE,
-            &mut true,
+            (&mut true, false),
             500,
             300,
             &all
@@ -288,7 +288,7 @@ fn a_corner_drop_outlines_where_it_lands_with_two_groups() {
             true,
             None,
             crate::snap::EVERY_SIDE,
-            &mut true,
+            (&mut true, false),
             1919,
             0,
             &all,
@@ -1850,4 +1850,89 @@ fn a_snap_into_a_zone_narrower_than_the_windows_minimum_stays_on_its_output() {
         work.right(),
         "its right side on the output's: {r:?}"
     );
+}
+
+#[test]
+fn on_a_narrow_output_the_snap_bar_fits_and_a_drop_on_the_top_edge_maximizes() {
+    let text = "[effects]\nreduce_motion = true\n";
+    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+    let out = h.output("TEST-1", 720, 450);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 584, 300);
+    h.state.move_to(t.id, 68, 60);
+    let r = h.state.win(t.id).expect("window").frame_rect();
+    h.pointer_to(f64::from(r.x + r.width / 2), f64::from(r.y + 10));
+    h.button(crate::harness::LEFT, true);
+    for (x, y) in [(360.0, 120.0), (360.0, 60.0), (300.0, 0.0)] {
+        h.pointer_to(x, y);
+        h.roundtrip(&mut c);
+        h.state.settle_moves();
+    }
+    let work = h.state.usable_area(Some(&out));
+    let bar = crate::snapbarview::bar_rect(&h.state, &out).expect("the bar is out");
+    assert!(
+        bar.x > work.x && bar.right() < work.right(),
+        "the bar inside the screen: {bar:?}"
+    );
+    h.button(crate::harness::LEFT, false);
+    h.roundtrip(&mut c);
+    assert!(h.state.win(t.id).expect("window").maximized, "maximized");
+}
+
+#[test]
+fn a_drag_along_the_top_band_from_a_title_bar_inside_it_maximizes() {
+    let text = "[effects]\nreduce_motion = true\n";
+    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+    h.output("TEST-1", 720, 450);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 400, 300);
+    h.state.move_to(t.id, 100, 0);
+    caption_drag(&mut h, &mut c, t.id, &[(260.0, 5.0), (220.0, 0.0)]);
+    assert!(h.state.win(t.id).expect("window").maximized, "maximized");
+}
+
+#[test]
+fn a_caption_nudge_inside_the_top_band_does_not_maximize() {
+    let text = "[effects]\nreduce_motion = true\n";
+    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+    h.output("TEST-1", 720, 450);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 400, 300);
+    h.state.move_to(t.id, 100, 0);
+    let r = h.state.win(t.id).expect("window").frame_rect();
+    let (x, y) = (f64::from(r.x + r.width / 2), f64::from(r.y + 10));
+    caption_drag(&mut h, &mut c, t.id, &[(x + 8.0, y - 4.0)]);
+    assert!(!h.state.win(t.id).expect("window").maximized);
+}
+
+#[test]
+fn a_snapped_window_dragged_sideways_along_the_top_band_comes_out_free() {
+    let text = "[effects]\nreduce_motion = true\n";
+    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    h.state.focus_window(t.id);
+    super_arrow(&mut h, &mut c, KEY_LEFT);
+    assert!(h.state.win(t.id).expect("window").snapped.is_some());
+    caption_drag(&mut h, &mut c, t.id, &[(500.0, 10.0), (800.0, 10.0)]);
+    let win = h.state.win(t.id).expect("window");
+    assert!(
+        !win.maximized && win.snapped.is_none(),
+        "free: {:?}",
+        win.frame_rect()
+    );
+}
+
+#[test]
+fn a_maximized_window_dragged_sideways_along_the_top_band_comes_out_restored() {
+    let text = "[effects]\nreduce_motion = true\n";
+    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    h.state.set_maximized(t.id, true);
+    h.roundtrip(&mut c);
+    caption_drag(&mut h, &mut c, t.id, &[(700.0, 10.0), (900.0, 10.0)]);
+    assert!(!h.state.win(t.id).expect("window").maximized);
 }

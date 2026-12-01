@@ -204,14 +204,14 @@ impl Snapping {
         shift: bool,
         bar: Option<Rect>,
         outer: Edges,
-        armed: &mut bool,
+        (armed, free): (&mut bool, bool),
         x: i32,
         y: i32,
         live: &dyn Fn(WindowId) -> bool,
     ) -> Option<(Target, Rect)> {
         let (_, explicit, zones) = self.active_target(output, work, live);
         let target = crate::snap::armed_target(
-            armed, work, &zones, band, explicit, shift, bar, outer, x, y,
+            armed, free, work, &zones, band, explicit, shift, bar, outer, x, y,
         )?;
         // As `target_layout` picks the layout, worked out once per motion.
         let rect = match target {

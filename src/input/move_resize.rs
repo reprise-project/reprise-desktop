@@ -27,6 +27,7 @@ impl State {
             rect: win.frame_rect(),
             maximized: win.maximized,
             restore: win.saved,
+            free: !win.maximized && !win.fullscreen && snapped.is_none(),
         };
         let free = !win.maximized && !win.fullscreen;
         if let Some(win) = self.win_mut(w) {
