@@ -305,7 +305,7 @@ fn the_expression_line_shows_the_operation_in_progress() {
 #[test]
 fn the_expression_line_writes_a_function_around_its_operand() {
     let line = |mode, keys| after(mode, keys).expression();
-    assert_eq!(line(Mode::Scientific, "30s"), "sin(30)");
+    assert_eq!(line(Mode::Scientific, "30s"), "sin(30°)");
     assert_eq!(line(Mode::Scientific, "5!"), "5!");
     assert_eq!(line(Mode::Scientific, "1000l"), "log(1000)");
     assert_eq!(line(Mode::Scientific, "16@@"), "√(√(16))");
@@ -334,6 +334,26 @@ fn the_expression_line_writes_a_function_around_its_operand() {
     assert_eq!(sci.history[0].text(), "2 + √(9) = 5");
     let std = after(Mode::Standard, "2+9@=");
     assert_eq!(std.history[0].text(), "2 + √(9) = 5");
+}
+
+#[test]
+fn a_trig_function_is_written_with_its_angle_unit() {
+    let line = |angle, keys| {
+        let mut calc = Calc::new(Mode::Scientific);
+        calc.angle = angle;
+        typed(&mut calc, keys);
+        calc.expression()
+    };
+    assert_eq!(line(Angle::Degrees, "(1+2)o"), "cos((1 + 2)°)");
+    assert_eq!(line(Angle::Radians, "1t"), "tan(1 rad)");
+    assert_eq!(line(Angle::Grads, "50s"), "sin(50 grad)");
+    assert_eq!(line(Angle::Degrees, "30ss"), "sin(sin(30°)°)");
+    assert_eq!(line(Angle::Degrees, "4r@s"), "sin(√(1/(4))°)");
+    assert_eq!(line(Angle::Degrees, "4rs"), "sin((1/(4))°)");
+    let mut calc = Calc::new(Mode::Scientific);
+    calc.angle = Angle::Radians;
+    typed(&mut calc, "0s+1=");
+    assert_eq!(calc.history[0].text(), "sin(0 rad) + 1 = 1");
 }
 
 #[test]

@@ -265,6 +265,12 @@ calc-clear-history = Clear &History
 calc-divide-by-zero = Cannot divide by zero
 calc-invalid = Invalid input
 calc-overflow = Result is too large
+# A trig function on the expression line and in the history; { $operand } is in the angle unit.
+calc-trig = { $unit ->
+    [radians] { $func }({ $operand } rad)
+    [grads] { $func }({ $operand } grad)
+   *[degrees] { $func }({ $operand }°)
+}
 
 ## Character Map
 charmap-font = &Font:
