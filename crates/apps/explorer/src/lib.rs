@@ -391,6 +391,8 @@ pub struct Explorer {
     /// What the task sections were built for, so a selection change that keeps
     /// them only rewrites Details instead of refetching every row's icon.
     pane_key: Option<pane::PaneKey>,
+    /// The menu bar's state from when it opened ([`Explorer::fill_bar`]), until it closes.
+    bar_state: Option<MenuState>,
     /// The icons the toolbar, address bar, status bar and task pane wear stand-ins for
     /// ([`Explorer::rewear_chrome`]).
     chrome_waits: repriseapp::iconjobs::IconWaits,
@@ -814,6 +816,7 @@ impl Explorer {
             pane_cmds: Vec::new(),
             pane_tips: Vec::new(),
             pane_key: None,
+            bar_state: None,
             chrome_waits: Default::default(),
             favorite_icons: [None, None],
             special_icons: Vec::new(),
@@ -1217,6 +1220,7 @@ impl Explorer {
             favorites: favorites::menu_rows(&self.favorites(), &self.specials),
             favorite_icons: self.favorite_icons.clone(),
             special_icons: self.special_icons.clone(),
+            item: None,
         }
     }
 
@@ -1276,10 +1280,43 @@ impl Explorer {
         if self.bar.open.is_some() {
             return;
         }
+        self.bar_state = None;
         self.sync_undo();
         let fresh = menus::menu_bar(&self.menu_state());
         self.bar.titles = fresh.titles;
         self.bar.menus = fresh.menus;
+    }
+
+    /// The menu bar about to open: File takes the selection's own rows, with Open With and Send
+    /// To read now, as the item menu reads them when it opens. Kept until the bar closes, for
+    /// [`Explorer::bar_command`].
+    pub(crate) fn fill_bar(&mut self, ctx: &mut Ctx) {
+        if self.bar.open.is_some() || self.bar_state.is_some() {
+            return;
+        }
+        let sel = &self.sv.selection;
+        let at =
+            (sel.focus.filter(|f| sel.set.contains(f))).or_else(|| sel.set.iter().min().copied());
+        let listed = |i: &usize| *i < self.items.len() && self.shell_row(*i).is_none();
+        let Some(i) = at.filter(listed) else {
+            return;
+        };
+        if matches!(self.place, Place::RecycleBin | Place::Archive(..)) {
+            return;
+        }
+        // The bar's open menu is laid out as it opens: an icon still decoding shows next time.
+        let state = self.item_menu_state(i, &mut Default::default(), ctx);
+        let fresh = menus::menu_bar(&state);
+        self.bar.menus = fresh.menus;
+        self.bar_state = Some(state);
+    }
+
+    /// The command of the menu bar's row `path` under title `title`, from the menus it opened with.
+    pub(crate) fn bar_command(&self, title: usize, path: &[usize]) -> commands::Command {
+        match &self.bar_state {
+            Some(state) => menus::command_for(title, path, state),
+            None => menus::command_for(title, path, &self.menu_state()),
+        }
     }
 
     /// Go somewhere new, recorded in the history. Going where we already are

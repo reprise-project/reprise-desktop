@@ -640,6 +640,66 @@ fn a_compressed_folder_offers_extract_all_in_file_and_the_background_menu() {
 }
 
 #[test]
+fn file_starts_with_the_selected_files_own_rows_then_its_own() {
+    let s = MenuState {
+        selection: 1,
+        print: true,
+        edit: true,
+        local_paths: true,
+        compress: Some("notes.zip".into()),
+        item: Some(ItemRows {
+            kind: ItemKind::File,
+            open_with: vec![("Notepad".into(), None)],
+            send_to: vec![("Desktop".into(), true, None)],
+        }),
+        ..MenuState::default()
+    };
+    let file = &bar_menus(&s)[0].1;
+    let rows: Vec<&str> = (0..file.items().len())
+        .map(|i| label(file.items(), i))
+        .collect();
+    let want = [
+        "Open",
+        "Print",
+        "Edit",
+        "Open With",
+        "",
+        "Compress to 'notes.zip'",
+        "Send To",
+        "",
+        "Copy as Path",
+        "",
+        "New",
+        "",
+        "Create Shortcut",
+        "Delete",
+        "Rename",
+        "Properties",
+    ];
+    assert_eq!(rows[..want.len()], want);
+    assert_eq!(file.command(&[0]), Command::Open);
+    assert_eq!(file.command(&[3, 0]), Command::OpenWith(0));
+    assert_eq!(file.command(&[6, 0]), Command::SendTo(0));
+    assert_eq!(file.command(&[8]), Command::CopyAsPath);
+
+    let ejects = MenuState {
+        eject: true,
+        ..s.clone()
+    };
+    let file = &bar_menus(&ejects)[0].1;
+    let ejects = (0..file.items().len()).filter(|&i| label(file.items(), i) == "Eject");
+    assert_eq!(ejects.count(), 1, "Eject shows once");
+
+    let none = MenuState {
+        item: None,
+        ..s.clone()
+    };
+    assert_eq!(label(bar_menus(&none)[0].1.items(), 0), "New");
+    let bin = MenuState { bin: Some(1), ..s };
+    assert_eq!(label(bar_menus(&bin)[0].1.items(), 0), "Restore");
+}
+
+#[test]
 fn a_zip_that_takes_files_deletes_and_renames_its_entries() {
     let s = MenuState {
         selection: 1,
