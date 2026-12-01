@@ -2267,7 +2267,7 @@ impl Host {
             _ => probe_folders(&path),
         };
         let Some(found) = job.wait(RESOLVE_WAIT) else {
-            let err = format!("{} is not responding.", path.display());
+            let err = reprisefs::dialogops::not_responding_text(&path);
             self.probing = Some((path, job));
             return Err(err);
         };

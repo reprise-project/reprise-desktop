@@ -151,6 +151,14 @@ pub fn not_found_text(path: &Path) -> String {
     tr!("file-not-found", path = path.display().to_string().as_str())
 }
 
+/// The error box's text for a typed name whose folder `path` did not answer in time.
+pub fn not_responding_text(path: &Path) -> String {
+    tr!(
+        "path-not-responding",
+        path = path.display().to_string().as_str()
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

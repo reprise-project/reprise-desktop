@@ -196,6 +196,7 @@ folder-gone = The folder is no longer available.
 not-in-recent = { $name } is not in { $place }. Type the full path to save or open it elsewhere.
 folder-missing = The folder { $path } does not exist.
 file-not-found = { $path } was not found. Check the file name and try again.
+path-not-responding = { $path } is not responding.
 shortcut-no-program = Cannot find '{ $program }'. Check the spelling, then try again.
 shortcut-no-location = Type the location of an item or a command.
 device-no-folder = The device is mounted, but gvfs gives it no folder.
