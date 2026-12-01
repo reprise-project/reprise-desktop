@@ -387,19 +387,20 @@ mod tests {
     use reprisekit::controls::copyprogress::{CopyProgress, Status};
     use reprisekit::textedit::{EditKey, keysym};
 
-    /// The bytes in the folder [`held_on_its_failure_box`] fails on.
+    /// The bytes in the file [`held_on_its_failure_box`] fails on.
     const SKIPPED: u64 = 4096;
 
-    /// A paste of Reports, a folder of [`SKIPPED`] bytes, into its own subfolder inbox, then of
-    /// b.txt, held on Reports' failure box with its progress window up.
+    /// A paste of Reports, a folder holding one unreadable file of [`SKIPPED`] bytes, into inbox,
+    /// then of b.txt, held on that file's failure box with its progress window up.
     fn held_on_its_failure_box() -> (tempfile::TempDir, repriseapp::Ctx, crate::Explorer) {
         let home = tempfile::tempdir().expect("a temp dir");
-        let (reports, dir) = (
-            home.path().join("Reports"),
-            home.path().join("Reports/inbox"),
-        );
+        use std::os::unix::fs::PermissionsExt;
+        let (reports, dir) = (home.path().join("Reports"), home.path().join("inbox"));
+        std::fs::create_dir_all(&reports).expect("mkdir");
         std::fs::create_dir_all(&dir).expect("mkdir");
-        std::fs::write(reports.join("x.bin"), vec![0; SKIPPED as usize]).expect("write");
+        let locked = reports.join("x.bin");
+        std::fs::write(&locked, vec![0; SKIPPED as usize]).expect("write");
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).expect("chmod");
         std::fs::write(home.path().join("b.txt"), "b").expect("write");
         let mut ctx = crate::tests::test_ctx();
         let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
@@ -482,7 +483,7 @@ mod tests {
         assert_eq!(
             shown(&ex).bytes,
             SKIPPED,
-            "the window counts the skipped folder's bytes"
+            "the window counts the skipped file's bytes"
         );
         let p = &ex.put.as_ref().expect("the paste").progress;
         assert_eq!(
@@ -501,7 +502,7 @@ mod tests {
         assert!(resumed.tick, "Resume sets the window ticking");
         ex.finish_puts(&mut ctx);
         assert!(
-            home.path().join("Reports/inbox/b.txt").exists(),
+            home.path().join("inbox/b.txt").exists(),
             "the paste went on"
         );
     }
@@ -517,7 +518,7 @@ mod tests {
         ex.finish_puts(&mut ctx);
         assert!(ex.put.is_none(), "the paste ended");
         assert!(
-            !home.path().join("Reports/inbox/b.txt").exists(),
+            !home.path().join("inbox/b.txt").exists(),
             "nothing more was pasted"
         );
     }

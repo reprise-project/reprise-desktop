@@ -155,10 +155,12 @@ impl PendingPut {
 }
 
 /// A batch's items as (source, op, is a folder, is a program) and their clashes in the target
-/// folder, read on a listing thread before the replace prompt.
+/// folder, read on a listing thread before the replace prompt. `into_itself` is the first item
+/// that would land inside its own tree, which refuses the whole batch.
 pub struct Checked {
     puts: Vec<(PathBuf, DropOp, bool, bool)>,
     clashes: Vec<Option<replace::Found>>,
+    into_itself: Option<usize>,
 }
 
 /// What a paste does with one path, or `None` to ignore it (a cut file pasted back into its own
@@ -431,7 +433,8 @@ impl Explorer {
     /// Copy, move or link `paths` into `dir` on a `PutJob`; `plan` picks each op (`None` skips).
     /// One undo, re-list and error box per batch; a batch started while one runs waits in
     /// `put_queue`. Which items are folders and which names clash is read on a listing thread
-    /// ([`Checked`]); a later answer (a dead mount) lands through [`Explorer::take_clashes`].
+    /// ([`Checked`]); a later answer (a dead mount) lands through [`Explorer::take_clashes`]. A
+    /// batch putting a folder inside its own tree is refused whole with a message box.
     pub(crate) fn put_all(
         &mut self,
         paths: &[PathBuf],
@@ -478,7 +481,11 @@ impl Explorer {
                     (program.unwrap_or(src), op, is_dir, is_app)
                 })
                 .collect();
+            let into_itself = (puts.iter()).position(|(src, op, _, is_app)| {
+                reprisefs::ops::into_own_tree(src, &into, *op, *is_app)
+            });
             Checked {
+                into_itself,
                 clashes: replace::clashes(
                     puts.iter()
                         .map(|(src, op, _, is_app)| (src.as_path(), *op, *is_app)),
@@ -539,6 +546,10 @@ impl Explorer {
         c: Checked,
         ctx: &mut Ctx,
     ) -> Reply {
+        if let Some((src, op, ..)) = c.into_itself.and_then(|i| c.puts.get(i)) {
+            let (title, text) = op.failure(&file_label(src), &reprisefs::ops::PutError::Subfolder);
+            return self.message_box(&title, text, ctx);
+        }
         let folders = c
             .puts
             .iter()

@@ -143,9 +143,8 @@ fn a_paste_that_arrives_after_navigating_away_is_dropped() {
     assert!(!ex.run(Command::Paste, &mut ctx).paste_files);
 }
 
-/// A folder copied into itself would recurse for ever; reprisefs refuses and Explorer says so in an error box.
 #[test]
-fn pasting_a_folder_into_itself_is_refused_with_an_error_box() {
+fn pasting_a_folder_into_itself_is_refused_before_any_job_with_an_ok_box() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let reports = dir.path().join("Reports");
     std::fs::create_dir(&reports).expect("mkdir");
@@ -163,9 +162,10 @@ fn pasting_a_folder_into_itself_is_refused_with_an_error_box() {
     );
     ex.finish_puts(&mut ctx);
 
-    let (title, text) = ex
-        .answer_failed(reprisefs::progress::Decision::Abort, &mut ctx)
-        .expect("the refusal raises the failure box");
+    assert!(ex.put.is_none(), "no job started");
+    let Some(Dialog::Message { title, text, .. }) = ex.dialog() else {
+        panic!("a message box with OK alone");
+    };
     assert_eq!(title, "Error Copying File or Folder");
     assert_eq!(
         text,
