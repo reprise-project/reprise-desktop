@@ -2194,7 +2194,7 @@ fn sync_prompt(state: &mut State) {
             let changed = state.dialogs.views[i]
                 .dialog
                 .end_session_form()
-                .is_some_and(|f| endsession::set_rows(f, &fields.rows));
+                .is_some_and(|f| endsession::set_rows(f, &fields.rows, std::time::Instant::now()));
             if changed {
                 state.redraw_dialog(i);
             }
@@ -3785,11 +3785,60 @@ mod tests {
             unasked: Vec::new(),
         });
         sync_prompt(&mut h.state);
+        crate::consent::tests::arm(&mut h);
         let i = prompt_index(&h.state).expect("the prompt");
         h.click_dialog_close(i);
         assert!(h.state.ending.is_none(), "the session end is cancelled");
         tick(&mut h.state);
         assert_eq!(prompt_index(&h.state), None, "and the prompt stays closed");
+    }
+
+    #[test]
+    fn the_prompt_takes_no_bare_letter_as_end_now_and_alt_n_presses_it() {
+        use crate::consent::tests::{arm, tap};
+        use crate::inputproto::InputSource::Physical;
+        const KEY_E: u32 = 18;
+        const KEY_N: u32 = 49;
+        const KEY_LEFTALT: u32 = 56;
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        h.map_titled(&mut c, "reprise.terminal", "Terminal", (400, 300));
+        asking(&mut h, Goal::LogOff);
+        hear(&mut h.state, vec![job()]);
+        h.dispatch();
+        arm(&mut h);
+        let up = stage(&h);
+        assert!(matches!(up, Some(Stage::Asking { prompted: true, .. })));
+        for key in [KEY_N, KEY_E] {
+            tap(&mut h, Physical, key);
+            assert_eq!(stage(&h), up, "a bare letter answers nothing");
+        }
+        let alt = |h: &mut crate::harness::Harness, down| {
+            let key = (KEY_LEFTALT + 8).into();
+            h.from(Physical, |s| {
+                s.handle_key(key, down, smithay::backend::input::InputTime::now())
+            });
+        };
+        let terminal = Holder {
+            who: "reprise.terminal".into(),
+            why: "A program is still running".into(),
+            shutdown_only: false,
+            pid: None,
+        };
+        hear(&mut h.state, vec![job(), terminal]);
+        alt(&mut h, true);
+        tap(&mut h, Physical, KEY_N);
+        alt(&mut h, false);
+        assert_eq!(stage(&h), up, "a row added in that turn holds Alt+N back");
+        arm(&mut h);
+        alt(&mut h, true);
+        tap(&mut h, Physical, KEY_N);
+        alt(&mut h, false);
+        assert!(
+            matches!(stage(&h), Some(Stage::Closing { .. })),
+            "Alt+N answers End Now"
+        );
     }
 
     #[test]
@@ -3821,6 +3870,62 @@ mod tests {
         );
         let top = h.state.dialogs.views.last().map(|v| v.id);
         assert_eq!(top, Some(id), "and raises the prompt");
+    }
+
+    /// A point on the prompt's End Now.
+    fn end_now_at(h: &crate::harness::Harness) -> (f64, f64) {
+        use crate::dialog::DialogHit;
+        let i = prompt_index(&h.state).expect("the prompt");
+        let v = &h.state.dialogs.views[i];
+        let form = v.dialog.form().unwrap().open_page();
+        let item = (form.items.iter()).position(|it| it.id == endsession::END_NOW);
+        let (w, hh) = v.layout.size;
+        (0..hh)
+            .flat_map(|y| (0..w).map(move |x| (x, y)))
+            .map(|(x, y)| (f64::from(v.x + x), f64::from(v.y + y)))
+            .find(|&at| {
+                matches!(
+                    h.state.scene_hit(at.into()),
+                    crate::input::Hit::Dialog {
+                        button: Some(DialogHit::Control(hit)),
+                        ..
+                    } if Some(hit.item) == item
+                )
+            })
+            .expect("End Now on screen")
+    }
+
+    #[test]
+    fn a_readers_press_on_end_now_waits_for_the_arm_as_a_click_does() {
+        const LEFT: u32 = 0x110;
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let w = h.map_titled(&mut c, "reprise.notepad", "notes.txt - Notepad", (200, 150));
+        asking(&mut h, Goal::Restart);
+        hear(&mut h.state, vec![job()]);
+        let up = stage(&h);
+        h.state.focus_window(w.id);
+        let at = end_now_at(&h);
+        crate::access::click(&mut h.state, at, LEFT);
+        assert!(
+            h.state.active_dialog_id().is_some(),
+            "it gives the box the keyboard"
+        );
+        assert_eq!(stage(&h), up, "and answers nothing");
+        crate::access::click(&mut h.state, at, LEFT);
+        h.click(at.0, at.1);
+        assert_eq!(
+            stage(&h),
+            up,
+            "a second press inside the arm answers nothing"
+        );
+        crate::consent::tests::arm(&mut h);
+        crate::access::click(&mut h.state, at, LEFT);
+        assert!(
+            matches!(stage(&h), Some(Stage::Closing { .. })),
+            "once armed it presses End Now"
+        );
     }
 
     #[test]
@@ -3950,7 +4055,10 @@ mod tests {
             name: "Screen recording".into(),
             reason: "Finishing the screen recording".into(),
         };
-        assert!(!endsession::set_rows(form, &[row]), "its one row");
+        assert!(
+            !endsession::set_rows(form, &[row], std::time::Instant::now()),
+            "its one row"
+        );
         h.state.recording = None;
         tick(&mut h.state);
         assert!(h.state.ending.is_none(), "it ends once the file is closed");
@@ -3996,7 +4104,7 @@ mod tests {
             reason: "Copying files".into(),
         };
         assert!(
-            !endsession::set_rows(form, &[row]),
+            !endsession::set_rows(form, &[row], std::time::Instant::now()),
             "one row for the window and its reason"
         );
         h.state.ending.as_mut().unwrap().holders = Some(Vec::new());
@@ -4356,7 +4464,7 @@ mod tests {
     fn listed(h: &mut crate::harness::Harness, rows: &[Row]) -> bool {
         let i = prompt_index(&h.state).expect("the prompt");
         let form = h.state.dialogs.views[i].dialog.end_session_form().unwrap();
-        !endsession::set_rows(form, rows)
+        !endsession::set_rows(form, rows, std::time::Instant::now())
     }
 
     #[test]

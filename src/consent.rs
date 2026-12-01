@@ -1,5 +1,6 @@
-//! Input and the consent prompts: the portal's prompt windows (`Window::consent`) and the location
-//! prompt, a consent form ([`Form::set_consent`]). An app's RemoteDesktop session reaches neither.
+//! Input and the consent prompts: the portal's prompt windows (`Window::consent`), and the location
+//! prompt and the session-end box, consent forms ([`Form::set_consent`]). An app's RemoteDesktop
+//! session reaches none of them.
 //! The keyring prompt a grant gave the keyboard is armed too ([`crate::mapfocus::KeyringGrant`]).
 
 use std::time::Instant;
@@ -124,9 +125,18 @@ impl State {
     }
 
     /// [`State::consent_refuses_press`] for a button, finger or tablet tip going down at `pos`.
-    /// One on the keyring prompt a grant focused while another window has the keyboard gives the
-    /// prompt the keyboard, starting its arm, and reaches nothing.
+    /// One on the keyring prompt a grant focused, or on a consent form, while another window or
+    /// dialog has the keyboard gives the prompt the keyboard, starting its arm, and reaches nothing.
     pub fn consent_refuses_down(&mut self, pos: Point<f64, Logical>) -> bool {
+        if let Hit::Dialog { index, .. } = self.scene_hit(pos)
+            && !self.app_input()
+            && let Some(v) = self.dialogs.views.get(index)
+            && v.dialog.form().is_some_and(|f| f.open_page().is_consent())
+            && Some(v.id) != self.active_dialog_id()
+        {
+            self.raise_dialog(index);
+            return true;
+        }
         if let Hit::Surface {
             window: Some(w),
             surface,
@@ -230,7 +240,7 @@ pub(crate) mod tests {
         ((p, prompt), (c, app))
     }
 
-    fn tap(h: &mut Harness, source: InputSource, code: u32) {
+    pub(crate) fn tap(h: &mut Harness, source: InputSource, code: u32) {
         for down in [true, false] {
             h.from(source, |s| {
                 s.handle_key((code + 8).into(), down, InputTime::now())
@@ -456,6 +466,17 @@ pub(crate) mod tests {
         assert!(
             h.state.consent_refuses_press(at),
             "the press that brings the keyboard back"
+        );
+        let id = h.state.dialogs.views[0].id;
+        h.click(at.x, at.y);
+        assert_eq!(h.state.active_dialog_id(), Some(id), "and it does");
+        assert!(
+            h.state.consent_refuses_press(at),
+            "a second click inside the arm is refused"
+        );
+        assert!(
+            h.state.dialogs.views.iter().any(|v| v.id == id),
+            "and nothing answered the prompt"
         );
     }
 

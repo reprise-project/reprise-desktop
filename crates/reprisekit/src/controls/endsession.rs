@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use crate::controls::form::{self, Control, Event, Form, Item};
 use crate::controls::listbox::{self, ListBox};
@@ -162,6 +164,9 @@ fn list(rows: &[Row]) -> ListBox {
     lb
 }
 
+/// The box's form, a consent form ([`Form::set_consent`]): it takes the keyboard on its own, so
+/// no bare letter presses End Now. Alt+N, a click, a reader's press and, on a critical box, Enter
+/// do.
 pub fn form(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
     let p = plan(f, text, px, u);
     let mut items = Vec::new();
@@ -220,6 +225,7 @@ pub fn form(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
     ));
     let mut form = Form::new(items);
     form.focus_id(if f.critical { END_NOW } else { CANCEL });
+    form.set_consent();
     form
 }
 
@@ -253,7 +259,10 @@ pub fn clamp_top(form: &mut Form) {
     }
 }
 
-pub fn set_rows(form: &mut Form, rows: &[Row]) -> bool {
+/// Show `rows` in `form`'s list; true when that changed it. A row it adds starts the form's arm
+/// again at `now` ([`Form::consent_focused`]), so End Now takes no press or key that came before
+/// the row could be seen.
+pub fn set_rows(form: &mut Form, rows: &[Row], now: Instant) -> bool {
     let Some(item) = form.item_mut(LIST) else {
         return false;
     };
@@ -265,12 +274,17 @@ pub fn set_rows(form: &mut Form, rows: &[Row]) -> bool {
     if new.items == lb.items && new.detail == lb.detail {
         return false;
     }
+    let count = |items: &[String], n: &String| items.iter().filter(|m| *m == n).count();
+    let added = (new.items.iter()).any(|n| count(&new.items, n) > count(&lb.items, n));
     new.selected = lb
         .selected
         .and_then(|i| lb.items.get(i))
         .and_then(|name| new.items.iter().position(|n| n == name));
     new.top = lb.top.min(new.items.len().saturating_sub(shown));
     *lb = new;
+    if added {
+        form.consent_focused(now);
+    }
     true
 }
 
@@ -362,6 +376,55 @@ mod tests {
         let mut f = form(&fields(), &text, px, TextUnits::ONE);
         assert_eq!(f.key(Key::Access('e')), Event::None, "Alt+E");
         assert_eq!(f.key(Key::Access('n')), Event::Pressed(END_NOW), "Alt+N");
+    }
+
+    #[test]
+    fn a_row_added_in_place_starts_the_arm_again_and_a_reworded_one_does_not() {
+        use crate::controls::form::CONSENT_ARM;
+        let (text, px) = rend();
+        let mut f = form(&fields(), &text, px, TextUnits::ONE);
+        let now = Instant::now();
+        f.consent_focused(now - CONSENT_ARM);
+        assert!(f.consent_press(now), "armed");
+        let mut rows = fields().rows;
+        rows[0].reason = "Reworded".into();
+        assert!(set_rows(&mut f, &rows, now));
+        assert!(f.consent_press(now), "a reworded row keeps the arm");
+        rows.push(row("Untitled - Notepad", ""));
+        assert!(set_rows(&mut f, &rows, now));
+        assert!(!f.consent_press(now), "a second Notepad starts it again");
+    }
+
+    #[test]
+    fn no_bare_letter_presses_end_now_and_enter_and_escape_keep_their_answers() {
+        use crate::controls::form::Key;
+        let (text, px) = rend();
+        for critical in [false, true] {
+            let f = Fields {
+                critical,
+                ..fields()
+            };
+            let mut f = form(&f, &text, px, TextUnits::ONE);
+            assert!(f.is_consent());
+            for ch in ['n', 'N', 'e'] {
+                assert_eq!(
+                    f.key(Key::Char(ch)),
+                    Event::None,
+                    "{ch:?}, critical {critical}"
+                );
+            }
+            let enter = if critical { END_NOW } else { CANCEL };
+            assert_eq!(
+                f.key(Key::Enter),
+                Event::Pressed(enter),
+                "Enter, critical {critical}"
+            );
+            assert_eq!(
+                f.key(Key::Escape),
+                Event::Cancel,
+                "Escape, critical {critical}"
+            );
+        }
     }
 
     #[test]
@@ -491,11 +554,11 @@ mod tests {
             list.selected = Some(1);
         }
         assert!(
-            !set_rows(&mut f, &fields().rows),
+            !set_rows(&mut f, &fields().rows, Instant::now()),
             "the same rows change nothing"
         );
         let fewer = [row("Text Editor", "There are unsaved documents")];
-        assert!(set_rows(&mut f, &fewer));
+        assert!(set_rows(&mut f, &fewer, Instant::now()));
         assert_eq!(
             rows_of(&f),
             (
@@ -504,7 +567,7 @@ mod tests {
                 Some(0)
             )
         );
-        assert!(set_rows(&mut f, &[]));
+        assert!(set_rows(&mut f, &[], Instant::now()));
         assert_eq!(rows_of(&f).2, None, "a program gone takes the pick with it");
     }
 
