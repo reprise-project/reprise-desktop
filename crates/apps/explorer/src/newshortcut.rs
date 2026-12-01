@@ -207,13 +207,14 @@ impl Explorer {
     /// Undo as a New. The wizard's last page named it, so no rename begins.
     fn write_shortcut(&mut self, w: ShortcutWizard, ctx: &mut Ctx) -> Reply {
         let name = w.wizard.name().to_string();
-        let browser = match &w.target {
+        let icon = match &w.target {
             Some(Target::Web(url)) if newshortcut::is_http(url) => {
                 newshortcut::browser_icon(&self.app_index)
             }
+            Some(Target::Command(cmd)) => newshortcut::command_icon(cmd, &self.app_index),
             _ => None,
         };
-        let launcher = |t: &Target| t.launcher(&name, browser.as_deref());
+        let launcher = |t: &Target| t.launcher(&name, icon.as_deref());
         let Some(text) = w.target.as_ref().and_then(launcher) else {
             return self.message_box(
                 &newshortcut_title(),
