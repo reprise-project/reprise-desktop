@@ -203,8 +203,8 @@ impl Explorer {
         });
     }
 
-    /// The launcher Finish asked for, written on a listing thread, then selected with its rename
-    /// begun and recorded for Undo as a New.
+    /// The launcher Finish asked for, written on a listing thread, then selected and recorded for
+    /// Undo as a New. The wizard's last page named it, so no rename begins.
     fn write_shortcut(&mut self, w: ShortcutWizard, ctx: &mut Ctx) -> Reply {
         let name = w.wizard.name().to_string();
         let browser = match &w.target {
@@ -234,7 +234,12 @@ impl Explorer {
             Action::changes(tr!("new-shortcut-write-shortcut-new-shortcut")),
             work,
             move |ex, made, ctx| {
-                ex.item_made(&tr!("new-shortcut-write-shortcut-the-shortcut"), made, ctx)
+                ex.item_made(
+                    &tr!("new-shortcut-write-shortcut-the-shortcut"),
+                    made,
+                    false,
+                    ctx,
+                )
             },
         )
     }

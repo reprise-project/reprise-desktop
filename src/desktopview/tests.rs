@@ -3712,7 +3712,7 @@ fn a_pasted_picture_lands_as_a_new_file_in_its_rename() {
 }
 
 #[test]
-fn new_shortcut_runs_the_wizard_in_explorer_and_its_launcher_lands_in_its_rename() {
+fn new_shortcut_runs_the_wizard_in_explorer_and_its_launcher_lands_selected_out_of_rename() {
     crate::spawn::record();
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
@@ -3733,13 +3733,14 @@ fn new_shortcut_runs_the_wizard_in_explorer_and_its_launcher_lands_in_its_rename
     .unwrap();
     h.state.rescan_desktop();
     let view = h.state.desktop.as_ref().unwrap();
-    let (i, _) = view.rename.as_ref().expect("the launcher's rename begins");
-    assert_eq!(view.entries[*i].name, "htop.desktop");
-    assert_eq!(
-        view.selection.set,
-        BTreeSet::from([*i]),
-        "it alone selected"
+    assert!(
+        view.rename.is_none(),
+        "the wizard named it, so no rename begins"
     );
+    let i = (view.entries.iter())
+        .position(|e| e.name == "htop.desktop")
+        .expect("the launcher is shown");
+    assert_eq!(view.selection.set, BTreeSet::from([i]), "it alone selected");
 }
 
 #[test]

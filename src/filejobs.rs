@@ -9,7 +9,7 @@
 //! land; when the desktop's scan first finds one, it takes its cell (a put onto a cell) and is
 //! selected: a scan's first landing in place of what was, the rest beside it. The wizard's
 //! launcher, whose name only the wizard learns, is the first new `.desktop` icon a scan finds; it
-//! lands in its rename, as New's item does. A landing leaves the
+//! lands selected, out of rename, as the wizard already named it. A landing leaves the
 //! selection alone once the user changed it since the put started. A move's cut files leave the
 //! clipboard once its process has ended, those it moved only.
 
@@ -324,9 +324,8 @@ impl State {
 
     /// A desktop scan found `fresh`, names it did not list before: the jobs' icons among them
     /// take their cells and are selected while the selection is the one their put started with,
-    /// or the one their last landing left. Jobs whose process ended a while ago are let go. The
-    /// index of a wizard's launcher that landed comes back for its rename.
-    pub(crate) fn land_job_icons(&mut self, fresh: &[String]) -> Option<usize> {
+    /// or the one their last landing left. Jobs whose process ended a while ago are let go.
+    pub(crate) fn land_job_icons(&mut self, fresh: &[String]) {
         self.file_jobs_ended();
         let shown = self
             .desktop
@@ -335,7 +334,6 @@ impl State {
             .unwrap_or_default();
         let ours = self.filejobs.landed.as_ref() == Some(&shown);
         let mut landed = Vec::new();
-        let mut renamed = None;
         let now = Instant::now();
         for j in &mut self.filejobs.jobs {
             let first = !j.selected;
@@ -353,7 +351,6 @@ impl State {
                     (fresh.iter()).find(|n| reprisefs::apps::DesktopId::from_file_name(n).is_some())
             {
                 landed.push((name.clone(), cell, select.then_some(first)));
-                renamed = Some(name.clone());
                 j.selected = true;
                 j.launcher = None;
             }
@@ -385,8 +382,6 @@ impl State {
             }
             self.filejobs.landed = Some(selected_names(view));
         }
-        let view = self.desktop.as_ref()?;
-        renamed.and_then(|n| view.entries.iter().position(|e| e.name == n))
     }
 }
 
