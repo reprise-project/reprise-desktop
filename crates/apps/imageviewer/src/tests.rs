@@ -1466,6 +1466,40 @@ mod saving {
     }
 
     #[test]
+    fn picking_jpeg_in_save_as_renames_the_png_and_writes_a_jpeg_beside_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let png = dir.path().join("b-dark.png");
+        std::fs::write(&png, see_through_png()).unwrap();
+        let mut ctx = test_ctx();
+        let mut v = opened(png.clone());
+        v.saveas_dialog();
+        let quality_on = |v: &Viewer| {
+            let form = v.saveas.as_ref().unwrap().dlg.extra().unwrap();
+            form.items.iter().all(|i| match &i.control {
+                reprisekit::controls::form::Control::Combo(c) => c.enabled,
+                reprisekit::controls::form::Control::Label { enabled, .. } => *enabled,
+                _ => true,
+            })
+        };
+        assert!(!quality_on(&v), "Quality greys under PNG");
+        v.event(save::SAVE_AS, key(keysym::TAB, Mods::default()), &mut ctx);
+        v.event(save::SAVE_AS, key(keysym::DOWN, Mods::default()), &mut ctx);
+        let dlg = &v.saveas.as_ref().unwrap().dlg;
+        assert_eq!((dlg.filter(), dlg.file_name()), (1, "b-dark.jpg"));
+        assert!(quality_on(&v), "Quality takes input under JPEG");
+        let name = v.saveas.as_ref().unwrap().dlg.file_name().to_string();
+        v.saveas_picked(dir.path().join(name));
+        land(&mut v, &mut ctx);
+        let jpg = std::fs::read(dir.path().join("b-dark.jpg")).unwrap();
+        assert_eq!(&jpg[..3], &[0xFF, 0xD8, 0xFF], "a JPEG is written");
+        assert_eq!(
+            std::fs::read(&png).unwrap(),
+            see_through_png(),
+            "the PNG is left alone"
+        );
+    }
+
+    #[test]
     fn save_as_a_jpeg_xl_hands_the_encoder_the_alpha() {
         let dir = tempfile::tempdir().unwrap();
         let png = dir.path().join("pic.png");
