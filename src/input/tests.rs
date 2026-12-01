@@ -100,6 +100,7 @@ fn a_drop_restores_to_the_rect_from_before_the_drag() {
         rect: found,
         maximized: false,
         restore: None,
+        free: true,
     };
     assert_eq!(free.restore_rect(None), found, "the rect the drag found");
     let pre_snap = Rect::new(100, 120, 640, 480);
@@ -112,6 +113,7 @@ fn a_drop_restores_to_the_rect_from_before_the_drag() {
         rect: Rect::new(0, 0, 1920, 1032),
         maximized: true,
         restore: Some(pre_snap),
+        free: false,
     };
     assert_eq!(
         maximized.restore_rect(None),

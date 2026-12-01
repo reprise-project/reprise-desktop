@@ -73,9 +73,11 @@ impl PickerLayout {
         ((cw, ch), gap, pad): ((i32, i32), i32, i32),
     ) -> PickerLayout {
         let n = specs.len().max(1);
+        // A row wider than the work area wraps onto as many rows as it takes.
+        let fit = usize::try_from((work.0 - 2 * pad + gap) / (cw + gap)).unwrap_or(0);
         let cols = match shape {
             Shape::Grid => n.min(COLS),
-            Shape::Row => n,
+            Shape::Row => n.min(fit.max(1)),
         };
         let rows = n.div_ceil(cols) as i32;
         let cols = cols as i32;
@@ -428,6 +430,18 @@ mod tests {
         let r = PickerLayout::compute(Shape::Row, WORK, &eight);
         assert_eq!((r.width, r.height), (894, 90));
         assert_eq!(r.cells[7], Rect::new(783, 13, 98, 64));
+    }
+
+    #[test]
+    fn a_row_wider_than_the_work_area_wraps() {
+        let eight: Vec<CellSpec> = fixed().into_iter().cycle().take(8).collect();
+        let r = PickerLayout::compute(Shape::Row, (720, 410), &eight);
+        assert_eq!((r.width, r.height), (674, 166), "six across, two rows");
+        assert_eq!(
+            r.cells[6],
+            Rect::new(13, 89, 98, 64),
+            "the seventh starts the second row"
+        );
     }
 
     #[test]

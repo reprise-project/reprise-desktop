@@ -329,11 +329,13 @@ pub fn target_at(
     })
 }
 
-/// Nothing until the pointer has left every edge band, so a window grabbed
-/// inside one (a maximized one by its caption) does not drop back.
+/// Nothing until `armed`: set here once the pointer is outside every edge band, so a window
+/// grabbed inside one (a maximized or snapped one by its caption) does not drop back. A move of a
+/// `free` window also arms on the top edge's outer row, as its title bar may start in the band.
 #[allow(clippy::too_many_arguments)]
 pub fn armed_target(
     armed: &mut bool,
+    free: bool,
     work: Rect,
     zones: &[Rect],
     band: i32,
@@ -344,7 +346,8 @@ pub fn armed_target(
     x: i32,
     y: i32,
 ) -> Option<Target> {
-    *armed |= edge_target(work, zones, band, outer, x, y).is_none();
+    let top_row = free && outer.contains(Edges::TOP) && y <= work.y;
+    *armed |= top_row || edge_target(work, zones, band, outer, x, y).is_none();
     if !*armed {
         return None;
     }
@@ -1266,14 +1269,14 @@ mod tests {
         let mut armed = false;
         assert_eq!(
             armed_target(
-                &mut armed, WORK, &halves, BAND, false, false, None, EVERY_SIDE, 900, 5
+                &mut armed, false, WORK, &halves, BAND, false, false, None, EVERY_SIDE, 900, 5
             ),
             None,
             "grabbed in the top band"
         );
         assert_eq!(
             armed_target(
-                &mut armed, WORK, &halves, BAND, false, false, None, EVERY_SIDE, 300, 5
+                &mut armed, false, WORK, &halves, BAND, false, false, None, EVERY_SIDE, 300, 5
             ),
             None,
             "slid along the top band"
@@ -1281,18 +1284,35 @@ mod tests {
         assert!(!armed, "not armed inside a band");
         assert_eq!(
             armed_target(
-                &mut armed, WORK, &halves, BAND, false, false, None, EVERY_SIDE, 900, 500
+                &mut armed, false, WORK, &halves, BAND, false, false, None, EVERY_SIDE, 900, 500
             ),
             None
         );
         assert!(armed, "armed outside the bands");
         assert_eq!(
             armed_target(
-                &mut armed, WORK, &halves, BAND, false, false, None, EVERY_SIDE, 900, 5
+                &mut armed, false, WORK, &halves, BAND, false, false, None, EVERY_SIDE, 900, 5
             ),
             Some(Target::Maximize),
             "back in the top band"
         );
+    }
+
+    #[test]
+    fn a_free_windows_drag_arms_on_the_top_row_and_a_fitted_ones_does_not() {
+        let halves = zl("1|1").zones(WORK);
+        let at = |free: bool, armed: &mut bool, y: i32| {
+            armed_target(
+                armed, free, WORK, &halves, BAND, false, false, None, EVERY_SIDE, 900, y,
+            )
+        };
+        let mut armed = false;
+        assert_eq!(at(true, &mut armed, WORK.y + 10), None, "inside the band");
+        assert!(!armed, "not armed below the top row");
+        assert_eq!(at(true, &mut armed, WORK.y), Some(Target::Maximize));
+        let mut armed = false;
+        assert_eq!(at(false, &mut armed, WORK.y), None, "snapped or maximized");
+        assert!(!armed);
     }
 
     #[test]

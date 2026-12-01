@@ -129,6 +129,9 @@ pub struct MoveStart {
     pub maximized: bool,
     /// Where a restore from maximized goes (`Window.saved`).
     pub restore: Option<Rect>,
+    /// Neither maximized, fullscreen nor snapped: the top edge's outer row arms its drop
+    /// (`snap::armed_target`).
+    pub free: bool,
 }
 
 impl MoveStart {
@@ -170,8 +173,9 @@ pub enum Interaction {
         press: (f64, f64),
         /// The drop the pointer is over (`snap::target_at`), made on release.
         snap: Option<crate::snap::Target>,
-        /// The pointer has been outside every edge band since the move
-        /// began (`snap::armed_target`); no drop until it has.
+        /// The pointer has been outside every edge band, or a free window's
+        /// drag reached the top edge's outer row (`snap::armed_target`); no
+        /// drop until then.
         armed: bool,
         /// A title-bar press on a window that was neither maximized nor
         /// fullscreen started it: the snap bar may show.
