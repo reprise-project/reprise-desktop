@@ -64,10 +64,10 @@ impl State {
     /// Notes `w` asked to close from the focused window ([`mapfocus::CLOSE_ANSWER`]), so the box
     /// its program answers with maps in front of the asker.
     pub(crate) fn note_close_asked(&mut self, w: WindowId) {
-        let Some(c) = self.win(w).and_then(|x| x.wl_client()) else {
+        let Some(client) = self.answer_key(w) else {
             return;
         };
-        let (client, now) = (client_key(&c), std::time::Instant::now());
+        let now = std::time::Instant::now();
         (self.close_answers).retain(|h| h.client != client && !h.lapsed(now));
         self.close_answers.push(mapfocus::Handover {
             client,
@@ -75,6 +75,16 @@ impl State {
             at: now,
             within: mapfocus::CLOSE_ANSWER,
         });
+    }
+
+    /// The program a close answer is matched by: `w`'s Wayland client, or for an X11 window,
+    /// whose client is Xwayland's and shared, its process (X-Resource), as in `serves_focus`.
+    fn answer_key(&self, w: WindowId) -> Option<usize> {
+        let win = self.win(w)?;
+        match win.wl_client() {
+            Some(c) => Some(client_key(&c)),
+            None => win.x11_pid.map(x11_key),
+        }
     }
 
     /// A press on the desktop gives it the keyboard: dialogs and the focused window
@@ -319,11 +329,15 @@ impl State {
         let (key, now) = (client(self, w), std::time::Instant::now());
         let hands = |h: &mapfocus::Handover| !reprise && h.hands_to(key, self.focused, now);
         let left = self.focus_handover.as_ref().is_some_and(hands);
-        let answer = self.close_answers.iter().any(hands);
+        let answer_key = self.answer_key(w);
+        let answers =
+            |h: &mapfocus::Handover| !reprise && h.hands_to(answer_key, self.focused, now);
+        let answer = self.close_answers.iter().any(answers);
         if left {
             self.focus_handover = None;
         }
-        (self.close_answers).retain(|h| !h.lapsed(now) && !(answer && Some(h.client) == key));
+        (self.close_answers)
+            .retain(|h| !h.lapsed(now) && !(answer && Some(h.client) == answer_key));
         if answer {
             self.close_answered = Some(w);
         }
@@ -651,6 +665,14 @@ fn client_key(c: &smithay::reexports::wayland_server::Client) -> usize {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     c.id().hash(&mut h);
+    h.finish() as usize
+}
+
+/// An X11 program's process as a number `mapfocus` compares, apart from any [`client_key`].
+fn x11_key(pid: i32) -> usize {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    ("x11", pid).hash(&mut h);
     h.finish() as usize
 }
 
