@@ -1095,6 +1095,17 @@ fn entry_constructor_defaults() {
 }
 
 #[test]
+fn a_detail_set_after_a_note_shows() {
+    let e = MenuItem::entry("x")
+        .note(Some("a".into()))
+        .detail(Some("b".into()));
+    assert!(matches!(
+        e,
+        MenuItem::Entry { ref detail, detail_unseen: false, .. } if detail.as_deref() == Some("b")
+    ));
+}
+
+#[test]
 fn a_check_row_publishes_its_state_checked_or_not() {
     use access::accesskit::{Role, Toggled};
     let r = Rect::new(0, 0, 80, 18);

@@ -141,7 +141,13 @@ impl MenuItem {
         self
     }
     pub fn detail(mut self, text: Option<String>) -> MenuItem {
-        if let MenuItem::Entry { detail, .. } = &mut self {
+        if let MenuItem::Entry {
+            detail,
+            detail_unseen,
+            ..
+        } = &mut self
+        {
+            *detail_unseen = false;
             *detail = text;
         }
         self

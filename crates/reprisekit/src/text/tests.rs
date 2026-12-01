@@ -50,6 +50,26 @@ fn ellipsize_keeps_fitting_text_and_trims_the_rest() {
 }
 
 #[test]
+fn ellipsize_never_cuts_inside_a_grapheme_cluster() {
+    use unicode_segmentation::UnicodeSegmentation;
+    let r = TextRenderer::load(&FontConfig::default());
+    for text in ["कि कि कि", "a👩\u{200d}💻 build"] {
+        let mut ends: Vec<usize> = text.grapheme_indices(true).map(|(i, _)| i).collect();
+        ends.push(text.len());
+        for width in 0..r.measure(text, false, 11) {
+            let cut = r.ellipsize(text, width, false, 11);
+            let kept = cut.trim_end_matches('.').len();
+            assert!(ends.contains(&kept), "{text:?} at {width}: {cut:?}");
+            let tail = r.ellipsize_keeping(text, 4, width, false, 11);
+            if let Some(end) = tail.strip_prefix("...") {
+                let from = text.len() - end.len();
+                assert!(ends.contains(&from), "{text:?} at {width}: {tail:?}");
+            }
+        }
+    }
+}
+
+#[test]
 fn ellipsize_showing_gives_up_below_its_least_characters() {
     let r = TextRenderer::load(&FontConfig::default());
     let w = |s: &str| r.measure(s, false, 11);

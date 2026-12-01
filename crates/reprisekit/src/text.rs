@@ -339,6 +339,16 @@ pub enum DialogFont {
     ShellDlg,
 }
 
+/// The last grapheme cluster boundary of `text` at or before byte `end`, so a cut keeps a
+/// cluster whole even when its chars are drawn as separate glyphs.
+fn cluster_floor(text: &str, end: usize) -> usize {
+    (text.grapheme_indices(true))
+        .map(|(i, g)| i + g.len())
+        .take_while(|&e| e <= end)
+        .last()
+        .unwrap_or(0)
+}
+
 /// What one glyph draws: a char, or an emoji sequence the emoji face draws whole, as that glyph.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Piece {
@@ -1486,7 +1496,7 @@ impl TextRenderer {
             used += adv;
             end = at + s.len();
         }
-        let trimmed = text[..end].trim_end();
+        let trimmed = text[..cluster_floor(text, end)].trim_end();
         format!("{trimmed}...").into()
     }
 
@@ -1542,7 +1552,7 @@ impl TextRenderer {
             }
             end = at + s.len();
         }
-        let start = head[..end].trim_end_matches(['.', ' ']);
+        let start = head[..cluster_floor(head, end)].trim_end_matches(['.', ' ']);
         if !start.is_empty() {
             return format!("{start}...{tail}").into();
         }
@@ -1555,6 +1565,10 @@ impl TextRenderer {
             }
             from = at;
         }
+        let from = (text.grapheme_indices(true))
+            .map(|(i, _)| i)
+            .find(|&i| i >= from)
+            .unwrap_or(text.len());
         format!("...{}", text[from..].trim_start()).into()
     }
 
