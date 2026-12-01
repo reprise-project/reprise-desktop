@@ -20,8 +20,8 @@ use crate::raster::Rect;
 use crate::windowrules::{Position, Want, WindowState};
 
 use super::{
-    DialogTag, Kind, LastFrame, Window, WindowId, anchor_done, anchored_position, cascade_from,
-    cascade_position, centre_on, fit_size, keep_inside, top_right_cascade,
+    DialogTag, Kind, LastFrame, Window, WindowId, anchor_done, anchored_position, beside,
+    cascade_from, cascade_position, centre_on, fit_size, keep_inside, top_right_cascade,
 };
 
 impl State {
@@ -119,6 +119,7 @@ impl State {
             dialog_tag: DialogTag::None,
             file_dialog: false,
             device_prompt: false,
+            tool: false,
             place_tag: None,
             modal: false,
             owned: false,
@@ -366,7 +367,19 @@ impl State {
             (_, _, Some(at)) => at,
             (Some(p), _, None) => {
                 let frame = self.win(p).map_or(area, Window::frame_rect);
-                centre_on(frame, total, area)
+                match self.win(w).is_some_and(|x| x.tool) {
+                    true => {
+                        // The owner's menu bar is its own drawing; skip the taller of the two bars.
+                        let cm = self.config.theme.controls();
+                        let bar = cm.menubar.plain.bar_h.max(cm.menubar.banded.bar_h);
+                        let inner = self.win(p).map_or(area, |o| {
+                            let c = o.geom.client;
+                            Rect::new(o.x + c.x, o.y + c.y + bar, c.width, c.height - bar)
+                        });
+                        beside(frame, inner, total, area)
+                    }
+                    false => centre_on(frame, total, area),
+                }
             }
             (None, Some(pos), None) => {
                 let s = match (want.as_ref().and_then(|x| x.size), rescaled) {

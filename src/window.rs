@@ -43,7 +43,7 @@ use geometry::client_extent;
 pub(crate) use geometry::{client_limits, x11_geometry};
 pub use place::{
     Carried, Rescued, ResizeAnchor, anchor_done, anchored_position, area_client, below_top_bar,
-    cascade_from, cascade_position, centre_on, first_configure_size, fit_size, keep_inside,
+    beside, cascade_from, cascade_position, centre_on, first_configure_size, fit_size, keep_inside,
     landing, rect_below_top_bar, top_right_cascade,
 };
 
@@ -52,6 +52,9 @@ pub const HELP_DIALOG_TAG: &str = "help-dialog";
 pub const FIXED_DIALOG_TAG: &str = "fixed-dialog";
 pub const FILE_DIALOG_TAG: &str = "file-dialog";
 pub const DEVICE_PROMPT_TAG: &str = "device-prompt";
+/// A floating tool window, such as a toolbar for a canvas: it opens beside its owner
+/// ([`beside`]).
+pub const TOOL_WINDOW_TAG: &str = "tool-window";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DialogTag {
@@ -252,6 +255,8 @@ pub struct Window {
     pub file_dialog: bool,
     /// Tagged `device-prompt`: a prompt a device asked for (`mapfocus::is_prompt_window`).
     pub device_prompt: bool,
+    /// Tagged `tool-window`.
+    pub tool: bool,
     /// A tag no caption reads (a sticky note's own name): the window keeps a frame of its own
     /// under it rather than its app's ([`Window::kept_key`]).
     pub place_tag: Option<String>,
@@ -689,8 +694,10 @@ impl State {
     pub fn set_tag(&mut self, w: WindowId, tag: &str) {
         let file_dialog = tag == FILE_DIALOG_TAG;
         let device_prompt = tag == DEVICE_PROMPT_TAG;
+        let tool = tag == TOOL_WINDOW_TAG;
         let place = (!file_dialog
             && !device_prompt
+            && !tool
             && !tag.is_empty()
             && DialogTag::from_tag(tag) == DialogTag::None)
             .then(|| capped(tag.to_string()));
@@ -703,6 +710,7 @@ impl State {
             return;
         };
         win.device_prompt = device_prompt;
+        win.tool = tool;
         let replan = std::mem::replace(&mut win.file_dialog, file_dialog) != file_dialog;
         if std::mem::replace(&mut win.place_tag, place.clone()) != place || replan {
             self.replan_unmapped(w);

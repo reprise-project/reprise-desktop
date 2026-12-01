@@ -482,6 +482,10 @@ impl App for Paint {
 }
 
 impl Extended for Paint {
+    fn tool_window(&self, win: WinId) -> bool {
+        win == FONTS
+    }
+
     fn emergency(&mut self) {
         self.rescue();
     }

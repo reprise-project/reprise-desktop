@@ -329,6 +329,23 @@ pub fn retheme_back_inside(
     (to != (now.x, now.y)).then_some(to)
 }
 
+/// A tool window's frame origin: beside its owner `parent` where it fits wholly in `area`, tried
+/// right, left, above and below in turn, each lined up with the owner's top or left edge; else
+/// in the top right corner of `inner`, the owner's client area below its menu bar, so it never
+/// covers the caption buttons. Pushed inside `area`.
+pub fn beside(parent: Rect, inner: Rect, size: (i32, i32), area: Rect) -> (i32, i32) {
+    let (w, h) = size;
+    [
+        (parent.right(), parent.y),
+        (parent.x - w, parent.y),
+        (parent.x, parent.y - h),
+        (parent.x, parent.bottom()),
+    ]
+    .into_iter()
+    .find(|&(x, y)| x >= area.x && y >= area.y && x + w <= area.right() && y + h <= area.bottom())
+    .unwrap_or_else(|| keep_inside((inner.right() - w, inner.y), size, area))
+}
+
 /// A dialog's frame origin: centred on its owner (or on `area` if ownerless), pushed inside `area`.
 pub fn centre_on(parent: Rect, size: (i32, i32), area: Rect) -> (i32, i32) {
     let x = parent.x + (parent.width - size.0) / 2;

@@ -138,6 +138,9 @@ impl Host {
         if self.app.device_prompt(id) {
             return "device-prompt";
         }
+        if self.app.tool_window(id) {
+            return "tool-window";
+        }
         match caption {
             Caption::Window if self.app.drop_file_dialog(id).is_some() => "file-dialog",
             Caption::Window | Caption::None => "",
