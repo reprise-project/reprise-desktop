@@ -1,7 +1,7 @@
 //! The clipboard history popup on the scene: one
 //! `reprisekit::controls::cliphistory` panel on the menu layer, at the
-//! text caret when the focused client reports one, else at the pointer.
-//! While open it takes the keyboard from `keyroute`. A pick puts the entry
+//! text caret when the focused client reports one, else at the pointer
+//! ([`State::open_at_caret`]). While open it takes the keyboard from `keyroute`. A pick puts the entry
 //! back on the clipboard and sends the focused window its paste key:
 //! Ctrl+V, or Ctrl+Shift+V for an app id in `[clipboard] terminal_apps`.
 
@@ -17,7 +17,8 @@ use crate::glass::{self, Backdrop};
 use crate::input::Interaction;
 use crate::keys;
 use crate::output::upload_scaled;
-use crate::raster::Canvas;
+use crate::panels::Picker;
+use crate::raster::{Canvas, Rect};
 
 pub struct ClipView {
     pub model: ClipHistory,
@@ -84,14 +85,19 @@ impl State {
     /// The bind: open, or close if open. Does nothing with the history off
     /// or under the lock.
     pub fn toggle_clipview(&mut self) {
-        if self.panels.clipview.is_some() {
+        if self.panels.clipview.is_some() || self.panels.waits_for(Picker::Clip) {
             self.close_clipview();
             return;
         }
+        if !self.desktop_locked() && self.config.clipboard.history {
+            self.open_at_caret(Picker::Clip);
+        }
+    }
+
+    pub(crate) fn open_clipview(&mut self, anchor: Rect) {
         if self.desktop_locked() || !self.config.clipboard.history {
             return;
         }
-        let anchor = self.panel_anchor();
         let out = self.output_at(
             f64::from(anchor.x + anchor.width / 2),
             f64::from(anchor.y + anchor.height / 2),
@@ -139,6 +145,9 @@ impl State {
     }
 
     pub fn close_clipview(&mut self) {
+        if self.end_caret_wait(Picker::Clip) {
+            return;
+        }
         let Some(v) = self.panels.clipview.take() else {
             return;
         };

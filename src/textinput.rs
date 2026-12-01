@@ -701,7 +701,7 @@ impl ObjectData<State> for TiPeek {
         let inner = self.inner.clone();
         let ret = forward(self, inner, handle, data, client_id, msg);
         if commit {
-            data.emoji_caret_heard();
+            data.picker_caret_heard();
         }
         ret
     }
