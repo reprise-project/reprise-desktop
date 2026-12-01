@@ -1289,20 +1289,22 @@ fn a_typed_path_into_a_missing_folder_shows_a_box_and_keeps_the_dialog() {
     for save in [false, true] {
         let mut np = Notepad::new(None);
         np.host.folder = Some(np.host.folders.id(&dir));
-        if save {
-            np.saveas = Some(sample_filedlg());
+        let title = if save {
+            np.saveas = Some(sample_savedlg());
             np.saveas_accept("reprise-no-such-dir/x.txt", &mut test_icons());
             assert!(np.saveas.is_some(), "Save As stays open");
+            sample_savedlg().title().to_owned()
         } else {
             np.open = Some(sample_filedlg());
             np.open_accept("reprise-no-such-dir/x.txt", &mut test_icons());
             assert!(np.open.is_some(), "Open stays open");
-        }
+            sample_filedlg().title().to_owned()
+        };
         let msg = np
             .host
             .asking()
             .expect("a box over the dialog says the folder is missing");
-        assert_eq!(msg.title, sample_filedlg().title());
+        assert_eq!(msg.title, title);
         assert!(np.asks.is_empty(), "not one over the main window");
     }
 }
@@ -1338,15 +1340,23 @@ impl Notepad {
     }
 }
 
-/// A `FileDlg` in the state `open_outcome`/`saveas_outcome` expect to find one in mid-flow:
-/// unlisted (no test here needs a listing) but otherwise exactly what
-/// `open_dialog`/`saveas_dialog` build.
+/// A `FileDlg` in the state `open_outcome` expects to find one in mid-flow: unlisted (no test
+/// here needs a listing) but otherwise exactly what `open_dialog` builds.
 fn sample_filedlg() -> FileDlg {
+    sample_dlg("Open", "Open", DlgMode::Open)
+}
+
+/// [`sample_filedlg`] for `saveas_outcome`, in Save mode as `saveas_dialog` builds it.
+fn sample_savedlg() -> FileDlg {
+    sample_dlg("Save As", "Save", DlgMode::Save)
+}
+
+fn sample_dlg(title: &str, accept_label: &str, mode: DlgMode) -> FileDlg {
     FileDlg::new(
         Fields {
-            title: "Open".into(),
-            accept_label: "Open".into(),
-            mode: DlgMode::Open,
+            title: title.into(),
+            accept_label: accept_label.into(),
+            mode,
             multiple: false,
             filters: vec!["Text Documents (*.txt)".into(), "All Files (*.*)".into()],
         },
@@ -1708,8 +1718,9 @@ fn accept_typed(np: &mut Notepad, win: WinId, name: &str, ctx: &mut Ctx) {
     np.event(win, key(keysym::RETURN), ctx);
 }
 
-/// A name the Open dialog cannot read raises the box over the dialog, which stays up with the
-/// document untouched and has the keyboard back once the box closes.
+/// A name the Open dialog finds missing gets the dialog's own box; one Notepad then fails to
+/// read raises Notepad's box over the dialog, which stays up with the document untouched and
+/// has the keyboard back once the box closes.
 #[test]
 fn a_failed_open_from_the_dialog_raises_the_box_over_it() {
     let tmp = tempfile::tempdir().expect("tempdir");
@@ -1719,14 +1730,20 @@ fn a_failed_open_from_the_dialog_raises_the_box_over_it() {
     np.open_dialog();
     accept_typed(&mut np, OPEN, &missing.display().to_string(), &mut ctx);
     assert!(np.open.is_some(), "the dialog stays up");
-    assert_eq!(np.path, None);
     assert_eq!(
-        np.asks.up().expect("the box").0.fields.text,
-        format!(
-            "{}\nFile not found.\nPlease verify the correct file name was given.",
-            missing.display()
-        )
+        np.host.asking().expect("the dialog's box").fields.text,
+        reprisefs::dialogops::not_found_text(&missing)
     );
+    assert!(np.asks.is_empty(), "Notepad never tried to read it");
+
+    let mut np = Notepad::new(None);
+    np.open_dialog();
+    // Past NAME_MAX, so the dialog cannot tell whether it is there and Notepad says why.
+    let long = tmp.path().join(format!("{}.txt", "n".repeat(300)));
+    accept_typed(&mut np, OPEN, &long.display().to_string(), &mut ctx);
+    assert!(np.open.is_some(), "the dialog stays up");
+    assert_eq!(np.path, None);
+    assert!(matches!(np.asks.up(), Some((_, Ask::Error))));
     let win = box_win(&np);
     assert_eq!(np.parent(win), Some(OPEN), "the box covers Open");
     np.event(win, key(keysym::RETURN), &mut ctx);
@@ -1829,7 +1846,7 @@ fn save_as_writes_adopts_the_path_and_runs_the_pending_action() {
     np.edit = MultiEdit::new("hello");
     np.edit.mark_unsaved();
     np.pending = Pending::waiting(PendingAction::Quit);
-    np.saveas = Some(sample_filedlg());
+    np.saveas = Some(sample_savedlg());
     let id = np.host.folders.id(dir);
     np.host.folder = Some(id);
     let reply = np.saveas_outcome(
@@ -1894,7 +1911,7 @@ fn save_as_onto_an_existing_file_asks_before_replacing() {
     let mut np = Notepad::new(None);
     np.edit = MultiEdit::new("new");
     np.edit.mark_unsaved();
-    np.saveas = Some(sample_filedlg());
+    np.saveas = Some(sample_savedlg());
     let id = np.host.folders.id(&dir);
     np.host.folder = Some(id);
     np.saveas_outcome(
@@ -1938,7 +1955,7 @@ fn an_arrow_moves_the_replace_prompt_s_focus_and_enter_presses_it() {
     let name = taken.file_name().unwrap().to_string_lossy().into_owned();
     let mut np = Notepad::new(None);
     np.edit = MultiEdit::new("new");
-    np.saveas = Some(sample_filedlg());
+    np.saveas = Some(sample_savedlg());
     let id = np.host.folders.id(&dir);
     np.host.folder = Some(id);
     np.saveas_outcome(
@@ -2001,7 +2018,7 @@ fn y_and_n_answer_the_replace_prompt_bare_or_with_alt() {
         std::fs::write(&taken, "old").expect("write");
         let mut np = Notepad::new(None);
         np.edit = MultiEdit::new("new");
-        np.saveas = Some(sample_filedlg());
+        np.saveas = Some(sample_savedlg());
         np.host.folder = Some(np.host.folders.id(tmp.path()));
         np.saveas_accept("taken.txt", &mut test_icons());
         assert_eq!(overwriting(&np), Some(taken.as_path()));
@@ -2025,7 +2042,7 @@ fn save_as_onto_a_dangling_symlink_asks_before_replacing() {
     std::os::unix::fs::symlink(dir.join("reprise-no-such-target"), &link).expect("symlink");
     let name = link.file_name().unwrap().to_string_lossy().into_owned();
     let mut np = Notepad::new(None);
-    np.saveas = Some(sample_filedlg());
+    np.saveas = Some(sample_savedlg());
     np.host.folder = Some(np.host.folders.id(&dir));
     np.saveas_outcome(
         reprisekit::controls::filedlg::Event::Accept(vec![name]),
@@ -3148,7 +3165,7 @@ fn the_overwrite_question_is_withdrawn_when_save_as_closes() {
     std::fs::write(&taken, "old").expect("write");
     let mut np = Notepad::new(None);
     np.edit = MultiEdit::new("new");
-    np.saveas = Some(sample_filedlg());
+    np.saveas = Some(sample_savedlg());
     np.host.folder = Some(np.host.folders.id(tmp.path()));
     np.saveas_accept("taken.txt", &mut test_icons());
     let win = box_win(&np);
@@ -3274,7 +3291,7 @@ fn opened_and_saved_files_go_to_the_recent_files_as_notepad_s() {
     np.edit = MultiEdit::new("edited");
     np.edit.mark_unsaved();
     assert!(np.save());
-    np.saveas = Some(sample_filedlg());
+    np.saveas = Some(sample_savedlg());
     np.host.folder = Some(id);
     np.saveas_outcome(
         FileEvent::Accept(vec!["saved.txt".into()]),

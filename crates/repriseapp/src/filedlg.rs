@@ -732,7 +732,7 @@ pub struct Host {
     gvfs: Option<reprisefs::gvfsmeta::Changes>,
     /// A typed path whose folders did not answer within [`RESOLVE_WAIT`]; the next resolve of the
     /// same path takes its answer instead of starting another probe.
-    probing: Option<(PathBuf, Job<(bool, bool)>)>,
+    probing: Option<(PathBuf, Job<Probed>)>,
     /// A last folder and the search for the nearest folder at or above it that did not answer
     /// within [`LIST_WAIT`]; the next open on it takes the answer.
     last_probe: Option<(PathBuf, Job<Option<PathBuf>>)>,
@@ -2215,8 +2215,9 @@ impl Host {
     }
 
     /// Accept on `name`: a file is picked, a folder opens in `dlg` with the name field emptied,
-    /// and a name that leads nowhere says why in a box over the dialog, titled like it. In folder
-    /// mode a folder is picked and a typed file's name closes the dialog as Cancel does.
+    /// and a name that leads nowhere (in Open, a file that is not there) says why in a box over
+    /// the dialog, titled like it. In folder mode a folder is picked and a typed file's name
+    /// closes the dialog as Cancel does.
     fn accept<K>(
         &mut self,
         dlg: &mut FileDlg,
@@ -2227,15 +2228,21 @@ impl Host {
     where
         K: Fn(&Item) -> bool + Clone + Send + 'static,
     {
-        match self.resolve(name) {
-            Ok(Resolved::Folder(_, path)) if dlg.mode() == DlgMode::Folder => Driven::Picked(path),
-            Ok(Resolved::Folder(id, _)) => {
+        match self.resolve_probed(name) {
+            Ok((Resolved::Folder(_, path), _)) if dlg.mode() == DlgMode::Folder => {
+                Driven::Picked(path)
+            }
+            Ok((Resolved::Folder(id, _), _)) => {
                 self.list(dlg, id, icons, keep);
                 dlg.clear_file_name();
                 Driven::Reply(Box::new(crate::Reply::redraw()))
             }
-            Ok(Resolved::File(_)) if dlg.mode() == DlgMode::Folder => Driven::Cancelled,
-            Ok(Resolved::File(path)) => Driven::Picked(path),
+            Ok((Resolved::File(_), _)) if dlg.mode() == DlgMode::Folder => Driven::Cancelled,
+            Ok((Resolved::File(path), Some(false))) if dlg.mode() == DlgMode::Open => {
+                self.tell(dlg.title(), reprisefs::dialogops::not_found_text(&path));
+                Driven::Reply(Box::new(crate::Reply::redraw()))
+            }
+            Ok((Resolved::File(path), _)) => Driven::Picked(path),
             Err(msg) => {
                 log::warn!("file dialog: {msg}");
                 self.tell(dlg.title(), msg);
@@ -2245,6 +2252,12 @@ impl Host {
     }
 
     pub fn resolve(&mut self, name: &str) -> Result<Resolved, String> {
+        self.resolve_probed(name).map(|(r, _)| r)
+    }
+
+    /// [`Host::resolve`], with whether a file is at the path: `None` for a folder or when the
+    /// stat failed (no access, a loop), so only a definite answer refuses an open.
+    fn resolve_probed(&mut self, name: &str) -> Result<(Resolved, Option<bool>), String> {
         let base = self.folder.and_then(|id| self.folders.path(id));
         let home = std::env::var_os("HOME").map(PathBuf::from);
         let path = reprisefs::dialogops::typed_path(base, name, home.as_deref(), &self.aliases)?;
@@ -2258,14 +2271,18 @@ impl Host {
             return Err(err);
         };
         match found {
-            (true, _) => Ok(Resolved::Folder(self.folders.id(&path), path)),
-            (false, true) => {
+            Probed { folder: true, .. } => {
+                Ok((Resolved::Folder(self.folders.id(&path), path), None))
+            }
+            Probed {
+                parent: true, file, ..
+            } => {
                 if let Some(dir) = path.parent() {
                     self.keep_folder(dir);
                 }
-                Ok(Resolved::File(path))
+                Ok((Resolved::File(path), file))
             }
-            (false, false) => Err(reprisefs::dialogops::no_folder_text(
+            Probed { .. } => Err(reprisefs::dialogops::no_folder_text(
                 path.parent().unwrap_or(&path),
             )),
         }
@@ -2322,12 +2339,23 @@ fn subfolders(path: &Path, hidden: bool) -> Subfolders {
     out
 }
 
-/// Whether `path` is a folder and whether its parent is, read on a listing thread so a mount
-/// that stopped answering hangs the thread and not the loop.
-fn probe_folders(path: &Path) -> Job<(bool, bool)> {
+/// What [`probe_folders`] saw at a typed path.
+#[derive(Clone, Copy, Debug)]
+struct Probed {
+    folder: bool,
+    parent: bool,
+    /// Whether anything is at the path; `None` when the stat failed.
+    file: Option<bool>,
+}
+
+/// Whether `path` is a folder, whether its parent is and whether anything is there, read on a
+/// listing thread so a mount that stopped answering hangs the thread and not the loop.
+fn probe_folders(path: &Path) -> Job<Probed> {
     let path = path.to_path_buf();
-    Job::spawn(None, move || {
-        (path.is_dir(), path.parent().is_some_and(Path::is_dir))
+    Job::spawn(None, move || Probed {
+        folder: path.is_dir(),
+        parent: path.parent().is_some_and(Path::is_dir),
+        file: path.try_exists().ok(),
     })
 }
 

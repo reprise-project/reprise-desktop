@@ -498,7 +498,11 @@ fn a_typed_path_that_does_not_answer_is_checked_once() {
         t.join("gone"),
         Job::spawn(None, move || {
             gate.recv().ok();
-            (true, true)
+            Probed {
+                folder: true,
+                parent: true,
+                file: Some(true),
+            }
         }),
     ));
     let start = std::time::Instant::now();
@@ -2488,8 +2492,8 @@ fn accept_on_a_typed_folder_lists_it_and_empties_the_name() {
     assert_eq!(names, ["inner.txt"]);
     assert_eq!(dlg.file_name(), "", "the name field is emptied");
     assert_eq!(
-        h.accept(&mut dlg, "new.txt", &mut icons, &keep),
-        Driven::Picked(t.join("sub/new.txt"))
+        h.accept(&mut dlg, "inner.txt", &mut icons, &keep),
+        Driven::Picked(t.join("sub/inner.txt"))
     );
     assert!(h.asking().is_none());
     assert_eq!(
@@ -2498,6 +2502,96 @@ fn accept_on_a_typed_folder_lists_it_and_empties_the_name() {
     );
     let msg = h.asking().expect("a box over the dialog");
     assert_eq!(msg.title, open_fields().title, "titled like the dialog");
+    std::fs::remove_dir_all(&t).ok();
+}
+
+#[test]
+fn open_on_a_name_that_is_not_there_says_so_and_stays_up_while_save_picks_it() {
+    let t = tmp("accept-missing");
+    let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
+    let mut h = host_in(&t);
+    let mut dlg = h.icons.dialog(open_fields());
+    let keep = type_keep(&dlg);
+    h.ensure_listed(&mut dlg, &mut icons, &keep);
+    assert_eq!(
+        h.accept(&mut dlg, "g", &mut icons, &keep),
+        Driven::Reply(Box::new(crate::Reply::redraw()))
+    );
+    let msg = h.asking().expect("a box over the dialog");
+    assert_eq!(
+        msg.fields.text,
+        reprisefs::dialogops::not_found_text(&t.join("g"))
+    );
+    let mut h = host_in(&t);
+    let mut save = h.icons.dialog(Fields {
+        mode: DlgMode::Save,
+        ..open_fields()
+    });
+    h.ensure_listed(&mut save, &mut icons, &keep);
+    assert_eq!(
+        h.accept(&mut save, "g", &mut icons, &keep),
+        Driven::Picked(t.join("g"))
+    );
+    assert!(h.asking().is_none());
+    std::fs::remove_dir_all(&t).ok();
+}
+
+#[test]
+fn open_hands_a_file_it_may_not_look_at_to_the_program() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = tmp("accept-locked");
+    std::fs::create_dir_all(t.join("locked")).unwrap();
+    std::fs::set_permissions(t.join("locked"), std::fs::Permissions::from_mode(0o600)).unwrap();
+    // Root looks into any folder, so there is nothing to check.
+    if t.join("locked/a.png").try_exists().is_ok() {
+        std::fs::remove_dir_all(&t).ok();
+        return;
+    }
+    let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
+    let mut h = host_in(&t);
+    let mut dlg = h.icons.dialog(open_fields());
+    let keep = type_keep(&dlg);
+    assert_eq!(
+        h.accept(&mut dlg, "locked/a.png", &mut icons, &keep),
+        Driven::Picked(t.join("locked/a.png")),
+        "the program says why it cannot read it"
+    );
+    assert!(h.asking().is_none());
+    std::fs::set_permissions(t.join("locked"), std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::remove_dir_all(&t).ok();
+}
+
+#[test]
+fn open_on_a_path_that_does_not_answer_says_so_without_waiting() {
+    let t = tmp("accept-dead");
+    let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
+    let mut h = host_in(&t);
+    let mut dlg = h.icons.dialog(open_fields());
+    let keep = type_keep(&dlg);
+    let (answer, gate) = std::sync::mpsc::channel::<()>();
+    h.probing = Some((
+        t.join("slow.png"),
+        Job::spawn(None, move || {
+            gate.recv().ok();
+            Probed {
+                folder: false,
+                parent: true,
+                file: Some(false),
+            }
+        }),
+    ));
+    let start = std::time::Instant::now();
+    assert_eq!(
+        h.accept(&mut dlg, "slow.png", &mut icons, &keep),
+        Driven::Reply(Box::new(crate::Reply::redraw()))
+    );
+    assert!(start.elapsed() < std::time::Duration::from_secs(30));
+    let msg = h.asking().expect("a box over the dialog");
+    assert_eq!(
+        msg.fields.text,
+        format!("{} is not responding.", t.join("slow.png").display())
+    );
+    answer.send(()).unwrap();
     std::fs::remove_dir_all(&t).ok();
 }
 
