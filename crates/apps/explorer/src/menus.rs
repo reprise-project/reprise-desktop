@@ -15,7 +15,7 @@ use reprisefs::program::ScriptOpen;
 use reprisekit::art::cmdglyph::CmdGlyph;
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::menubar::Bar;
-use reprisekit::controls::shellview::Mode;
+use reprisekit::controls::shellview::{Field, Mode};
 use reprisekit::raster::Canvas;
 use reprisekit::text::escape_mnemonic;
 use reprisekit::tr;
@@ -25,9 +25,9 @@ pub struct MenuState {
     pub mode: Mode,
     /// The Details sort column and direction; Arrange Icons by bullets the column.
     pub sort: (usize, bool),
-    /// The column each of Arrange Icons by's rows sorts; a row past its end sorts the column at
-    /// its own index.
-    pub sort_cols: Vec<usize>,
+    /// The column each of Arrange Icons by's rows sorts, None for a hidden one, which greys; a
+    /// row past its end sorts the column at its own index.
+    pub sort_cols: Vec<Option<usize>>,
     pub selection: usize,
     /// How many of the selected are the Desktop's rows for the shell places, which the file rows
     /// leave out.
@@ -88,6 +88,8 @@ pub struct MenuState {
     /// The selection is one zip that takes writes, and whether it has a password: its menu has
     /// Add a Password..., or Remove Password... and Change Password...
     pub zip_password: Option<bool>,
+    /// The listing is a folder's, whose Details columns View > Choose Details... picks.
+    pub choose_details: bool,
     /// The compressed folder shown is a zip that takes files: Paste and New put them into it,
     /// and Delete and Rename change its entries.
     pub into_zip: bool,
@@ -149,6 +151,7 @@ impl Default for MenuState {
             allow_launching: false,
             paste_into_zip: false,
             zip_password: None,
+            choose_details: false,
             into_zip: false,
             relabel: false,
             pinned: None,
@@ -405,8 +408,10 @@ fn arrange_menu(state: &MenuState) -> Menu {
         sort_columns()
     };
     for (i, label) in labels.iter().enumerate() {
-        let col = state.sort_cols.get(i).copied().unwrap_or(i);
-        m.row(bullet(label, state.sort.0 == col), Command::Sort(col));
+        match state.sort_cols.get(i).copied().unwrap_or(Some(i)) {
+            Some(col) => m.row(bullet(label, state.sort.0 == col), Command::Sort(col)),
+            None => m.row(bullet(label, false).enabled(false), Command::Nothing),
+        }
     }
     m.sep();
     m.row(
@@ -650,7 +655,10 @@ pub(crate) fn bar_menus(state: &MenuState) -> Vec<(String, Menu)> {
         Command::ToggleHidden,
     );
     view.sep();
-    view.row(row(tr!("menu-bar-choose-details"), false), Command::Nothing);
+    view.row(
+        row(tr!("menu-bar-choose-details"), state.choose_details),
+        Command::ChooseDetails,
+    );
     view.sub(row(tr!("menu-bar-go-to"), true), go_to_menu(state));
     view.row(row(tr!("menu-bar-refresh"), true), Command::Refresh);
 
@@ -1019,14 +1027,24 @@ fn bin_item_menu() -> Menu {
     m
 }
 
-/// A Details column title's menu: the view's `columns`, ticked as all are shown, then sizing
-/// column `col` or every column to fit. The column set is fixed, so its rows and More... grey.
-pub fn header_menu(columns: &[String], col: usize) -> Menu {
+/// A row of the Details header menu: a column, ticked when shown. A column it can show or hide
+/// has its field; Name and a fixed set's columns have none and grey.
+pub struct HeaderRow {
+    pub title: String,
+    pub shown: bool,
+    pub toggles: Option<Field>,
+}
+
+/// A Details column title's menu: `rows`, then sizing column `col` or every column to fit, then
+/// More..., live with `choose` (a folder's columns).
+pub fn header_menu(rows: &[HeaderRow], col: usize, choose: bool) -> Menu {
     let mut m = Menu::default();
-    for title in columns {
+    for r in rows {
         m.row(
-            MenuItem::entry(title.clone()).checked(true).enabled(false),
-            Command::Nothing,
+            MenuItem::entry(r.title.clone())
+                .checked(r.shown)
+                .enabled(r.toggles.is_some()),
+            r.toggles.map_or(Command::Nothing, Command::ToggleColumn),
         );
     }
     m.sep();
@@ -1039,7 +1057,7 @@ pub fn header_menu(columns: &[String], col: usize) -> Menu {
         Command::FitAllColumns,
     );
     m.sep();
-    m.row(row(tr!("menu-header-more"), false), Command::Nothing);
+    m.row(row(tr!("menu-header-more"), choose), Command::ChooseDetails);
     m
 }
 

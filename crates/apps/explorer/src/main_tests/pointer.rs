@@ -980,18 +980,103 @@ fn a_right_click_on_a_column_title_lists_the_columns_and_fits_them() {
         rows,
         [
             row("Name", true, false),
-            row("Size", true, false),
-            row("Type", true, false),
-            row("Date Modified", true, false),
+            row("Size", true, true),
+            row("Type", true, true),
+            row("Date Modified", true, true),
             row("Size Column to Fit", false, true),
             row("Size All Columns to Fit", false, true),
-            row("More...", false, false),
+            row("More...", false, true),
         ]
     );
+    assert_eq!(
+        popup.menu().command(&[1]),
+        Command::ToggleColumn(Field::Size)
+    );
+    assert_eq!(popup.menu().command(&[8]), Command::ChooseDetails);
     let (fit, fit_all) = (popup.menu().command(&[5]), popup.menu().command(&[6]));
     assert_eq!(fit, Command::FitColumn(2), "the column clicked");
     assert_eq!(fit_all, Command::FitAllColumns);
     ex.popup = None;
     ex.run(fit_all, &mut ctx);
     assert!(ex.sv.columns[0].width > 60, "Name fits the long name");
+}
+
+#[test]
+fn a_header_menu_tick_hides_a_folder_column_and_a_new_window_keeps_it_hidden() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.sv.set_mode(shellview::Mode::Details);
+    ex.run(Command::Sort(1), &mut ctx);
+    assert_eq!(ex.settings.sort_field(), Some(Field::Size));
+    ex.sv.columns[2].width = 123;
+    ex.run(Command::ToggleColumn(Field::Size), &mut ctx);
+    assert_eq!(ex.sv.fields, [Field::Name, Field::Kind, Field::Modified]);
+    assert_eq!(ex.sv.columns.len(), 3);
+    assert_eq!(ex.sv.columns[1].width, 123, "Type keeps its width");
+    assert_eq!(
+        ex.sv.sort,
+        Some((0, true)),
+        "the hidden sort column sorts by Name"
+    );
+    assert_eq!(ex.settings.sort_field(), Some(Field::Name));
+    assert!(ex.settings_dirty);
+    let rows = ex.header_rows();
+    assert_eq!(rows.len(), 4, "a hidden column stays on the menu");
+    assert!(!rows[1].shown && rows[1].toggles == Some(Field::Size));
+    assert!(rows[0].toggles.is_none(), "Name never hides");
+    assert!(!ex.toggle_column(Field::Name));
+    assert_eq!(
+        ex.menu_state().sort_cols,
+        [Some(0), None, Some(1), Some(2)],
+        "Arrange Icons by greys the hidden Size"
+    );
+
+    let again = Explorer::with_settings(
+        Place::Folder(dir.path().to_path_buf()),
+        ex.settings.clone(),
+        Vec::new().into(),
+        None,
+        &mut ctx,
+    );
+    assert_eq!(again.sv.fields, [Field::Name, Field::Kind, Field::Modified]);
+
+    ex.run(Command::ToggleColumn(Field::Size), &mut ctx);
+    assert_eq!(
+        ex.sv.fields,
+        shellview::details_fields(),
+        "Size shows where it stood"
+    );
+}
+
+#[test]
+fn a_title_dragged_past_a_hidden_column_keeps_its_place_in_the_order() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.sv.set_mode(shellview::Mode::Details);
+    ex.run(Command::ToggleColumn(Field::Size), &mut ctx);
+    ex.move_column(2, 1);
+    assert_eq!(ex.sv.fields, [Field::Name, Field::Modified, Field::Kind]);
+    assert_eq!(
+        ex.settings.folder_order(),
+        [Field::Name, Field::Size, Field::Modified, Field::Kind]
+    );
+}
+
+#[test]
+fn the_bins_header_menu_keeps_its_columns_fixed() {
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::RecycleBin, &mut ctx);
+    ex.sv.columns = shellview::bin_columns();
+    ex.sv.fields = shellview::bin_fields();
+    assert!(
+        ex.header_rows()
+            .iter()
+            .all(|r| r.shown && r.toggles.is_none())
+    );
+    assert!(!ex.toggle_column(Field::Size));
+    assert_eq!(ex.sv.fields, shellview::bin_fields());
+    ex.run(Command::ChooseDetails, &mut ctx);
+    assert!(ex.dialogs.up().is_none(), "Choose Details is a folder's");
 }

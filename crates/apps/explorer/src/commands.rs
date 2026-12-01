@@ -6,7 +6,7 @@ use crate::place::Place;
 use crate::{Explorer, Focus};
 use repriseapp::{Ctx, Reply};
 use reprisekit::controls::menu::{MenuItem, MenuTree};
-use reprisekit::controls::shellview::Mode;
+use reprisekit::controls::shellview::{Field, Mode};
 use reprisekit::raster::Canvas;
 use reprisekit::textedit::keysym::{self, F2, F5, MENU};
 
@@ -95,6 +95,10 @@ pub enum Command {
     /// A Details column, or every one, as wide as its title and cells need.
     FitColumn(usize),
     FitAllColumns,
+    /// Shows or hides a folder's Details column.
+    ToggleColumn(Field),
+    /// View > Choose Details... and the header menu's More...
+    ChooseDetails,
     ToggleFolders,
     ToggleStatusBar,
     /// Organize > Layout under Glass: the menu bar kept shown, the details pane, the navigation
@@ -333,6 +337,11 @@ impl Explorer {
                 true => Reply::redraw(),
                 false => Reply::none(),
             },
+            Command::ToggleColumn(field) => match self.toggle_column(field) {
+                true => Reply::redraw(),
+                false => Reply::none(),
+            },
+            Command::ChooseDetails => self.choose_details(ctx),
             Command::FitAllColumns => {
                 let fitted =
                     (0..self.sv.columns.len()).fold(false, |f, c| self.fit_column(c, ctx) | f);

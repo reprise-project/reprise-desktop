@@ -710,7 +710,7 @@ impl TaskMgr {
             Act::PerCore(on) => self.per_core = on,
             Act::OnTop(on) => self.on_top = on,
             Act::SelectColumns => {
-                self.pick = Some(selectcols::Pick::new(&self.columns));
+                self.pick = Some(selectcols::pick(&self.columns));
                 return Reply::redraw_all();
             }
             Act::OpenLocation => return self.proc_file(reprisefs::apps::open_location_argv),
@@ -2330,7 +2330,8 @@ impl repriseapp::Extended for TaskMgr {
         }
         if win == PICK {
             if let Some(p) = &self.pick {
-                p.access(tree, &ctx.text, ctx.theme.fonts.size_px);
+                oneshot::access_form(&p.form, tree, &ctx.text, ctx.theme.fonts.size_px);
+                p.access(tree);
             }
             return;
         }

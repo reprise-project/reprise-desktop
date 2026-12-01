@@ -3,8 +3,8 @@ use crate::interfaces;
 use reprisekit::classic::frame::{CaptionButton, Chrome, FrameGeometry, FrameState, Glow};
 use reprisekit::controls::form::{self};
 use reprisekit::controls::{
-    aboutbox, endsession, favorites, filedlg, fontdlg, importsheet, installsheet, locationprompt,
-    namebox, pagesetup, printdlg, printpreview, shellview,
+    aboutbox, columnpick, endsession, favorites, filedlg, fontdlg, importsheet, installsheet,
+    locationprompt, namebox, pagesetup, printdlg, printpreview, shellview,
 };
 use reprisekit::interface::Interface;
 use reprisekit::look;
@@ -1205,6 +1205,51 @@ pub fn render_print_preview(with_blue: bool, scale: i32) -> Canvas {
         win.fill_rect(win.bounds(), p.cs.button_face);
         printpreview::draw(&mut win, &text, &p, &pv, &lay, theme.fonts.size_px);
         c.blit_canvas(10 + i as i32 * col, 10, &win);
+    }
+    c
+}
+
+/// Choose Details with widths and the last row picked, and the plain column picker; Classic
+/// then Blue and Glass.
+pub fn render_column_pick(with_blue: bool) -> Canvas {
+    let rows = |widths: bool| {
+        ["Name", "Size", "Type", "Date Modified"]
+            .iter()
+            .enumerate()
+            .map(|(i, label)| columnpick::Row {
+                id: i,
+                label: label.to_string(),
+                shown: i != 2,
+                width: widths.then_some(100 + i as i32 * 10),
+            })
+            .collect()
+    };
+    let mut sized = columnpick::ColumnPick::new("Pick the details this folder shows.", rows(true));
+    sized.select(3);
+    let plain = columnpick::ColumnPick::new("Pick the columns.", rows(false));
+    let mut themes = vec![cued(interfaces::classic())];
+    if with_blue {
+        themes.push(cued(interfaces::theme_for(Interface::Blue)));
+        themes.push(cued(interfaces::theme_for(Interface::Glass)));
+    }
+    let (w, h) = columnpick::client(true);
+    let plain_h = columnpick::client(false).1;
+    let mut c = Canvas::new(
+        (themes.len() as i32 * (w + 10) + 10) as u32,
+        (h + plain_h + 30) as u32,
+    );
+    c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
+    for (i, theme) in themes.iter().enumerate() {
+        let text = TextRenderer::load(&theme.fonts);
+        let p = theme.paint();
+        let x = 10 + i as i32 * (w + 10);
+        for (f, widths, y) in [(&sized.form, true, 10), (&plain.form, false, h + 20)] {
+            let (bw, bh) = columnpick::client(widths);
+            let mut box_c = Canvas::new(bw as u32, bh as u32);
+            box_c.fill_rect(box_c.bounds(), p.cs.button_face);
+            form::draw(&mut box_c, &text, &p, f, true, theme.fonts.size_px);
+            c.blit_canvas(x, y, &box_c);
+        }
     }
     c
 }

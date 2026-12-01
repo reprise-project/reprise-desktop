@@ -105,8 +105,6 @@ pick-disk-write-total = Disk Write Total
 pick-gpu = GPU Usage
 pick-gpu-memory = GPU Memory
 pick-cmdline = Command Line
-move-up = Move &Up
-move-down = Move &Down
 
 ## End Process and End Program boxes
 end-process-text =

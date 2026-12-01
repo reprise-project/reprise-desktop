@@ -382,7 +382,7 @@ fn the_bars_submenu_rows_dispatch() {
         assert_eq!(command_for(2, &[10, i], &s), Command::Sort(i));
     }
     let moved = MenuState {
-        sort_cols: vec![0, 2, 1, 3],
+        sort_cols: vec![Some(0), Some(2), Some(1), Some(3)],
         ..MenuState::default()
     };
     let sorts: Vec<Command> = (0..4).map(|i| command_for(2, &[10, i], &moved)).collect();
@@ -390,6 +390,21 @@ fn the_bars_submenu_rows_dispatch() {
         sorts,
         [0, 2, 1, 3].map(Command::Sort),
         "Size and Type sort the columns a drag moved them to"
+    );
+    let hidden = MenuState {
+        sort_cols: vec![Some(0), None, Some(1), Some(2)],
+        ..MenuState::default()
+    };
+    let sorts: Vec<Command> = (0..4).map(|i| command_for(2, &[10, i], &hidden)).collect();
+    assert_eq!(
+        sorts,
+        [
+            Command::Sort(0),
+            Command::Nothing,
+            Command::Sort(1),
+            Command::Sort(2)
+        ],
+        "a hidden Size has no column to sort"
     );
     assert_eq!(command_for(2, &[14, 0], &s), Command::Back);
     assert_eq!(command_for(2, &[14, 1], &s), Command::Forward);
