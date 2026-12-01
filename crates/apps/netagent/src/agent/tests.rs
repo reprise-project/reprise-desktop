@@ -1990,6 +1990,33 @@ fn a_kept_card_pin_whose_activation_fails_is_deleted() {
     reprisebus::testbus::until("the PINs are deleted", || items(&w) == 0);
 }
 
+/// Lists `n` more active connections of no profile, after those listed.
+fn crowd(nm: &Saved, n: usize) {
+    let mut list = nm.actives.lock().unwrap();
+    for i in 0..n {
+        let path = format!(
+            "/org/freedesktop/NetworkManager/ActiveConnection/{}",
+            100 + i
+        );
+        list.push(OwnedObjectPath::try_from(path).unwrap());
+    }
+}
+
+/// Past 64 active connections the one a kept PIN answered can't be followed, so the PIN is
+/// deleted as after a failed one, even with the profile up.
+#[test]
+fn a_kept_card_pin_answered_past_64_active_connections_is_deleted() {
+    let Some(w) = kept_card_pins("1111") else {
+        return;
+    };
+    let nm = saved(&w, card_kept(), Fake::default());
+    crowd(&nm, 64);
+    nm.set(ACTIVATED);
+    let rx = get_setting(&w, &w.nm, card_kept(), EAP, &[], rules::ALLOW_INTERACTION);
+    assert_eq!(eap_texts(reply(&rx))["client-cert-password"], "1111");
+    reprisebus::testbus::until("the PINs are deleted", || items(&w) == 0);
+}
+
 /// [`card_kept`] as a profile only ann may use that keeps its PINs itself (flags 0).
 fn card_in_profile() -> Dict {
     let mut d = anns(card_kept());
@@ -2095,6 +2122,64 @@ fn a_card_pin_typed_while_two_activations_wait_is_never_proven() {
     };
     let nm = saved(&w, card_in_profile(), refused);
     let other = nm.activate(ACTIVE_2, ACTIVATING);
+    let rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], USER_ASKS);
+    type_card_pin(&w, &rx, "1111", true);
+    let noted = unproven::load(&at);
+    assert_eq!(noted.len(), 1);
+    assert_eq!(noted[0].proof, None);
+    nm.set(ACTIVATED);
+    other.store(ACTIVATED, Ordering::Relaxed);
+    assert_eq!(eap_flags(&nm.update()), [rules::NOT_SAVED; 2]);
+    assert_eq!(items(&w), 0);
+}
+
+/// The connections, by their bus's guid, whose reads of `/proc/PID/stat` fail.
+static PROC_HIDDEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+pub(super) fn proc_hidden(system: &zbus::Connection) -> bool {
+    let guid = system.server_guid().to_string();
+    PROC_HIDDEN.lock().unwrap().contains(&guid)
+}
+
+/// Hides NetworkManager's process from `w`'s agent, as `/proc` mounted with `hidepid` does.
+fn hide_proc(w: &World) {
+    PROC_HIDDEN
+        .lock()
+        .unwrap()
+        .push(w._agent.server_guid().to_string());
+}
+
+/// Without a run a proof can name, a PIN is never proven, even by its one activation coming up.
+#[test]
+fn a_card_pin_typed_while_proc_hides_networkmanager_is_never_proven() {
+    let at = notes("hidepid");
+    let Some(w) = world_noting(Some(State::default()), at.clone()) else {
+        return;
+    };
+    hide_proc(&w);
+    let nm = saved(&w, card_in_profile(), Fake::default());
+    let rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], USER_ASKS);
+    type_card_pin(&w, &rx, "1111", true);
+    let noted = unproven::load(&at);
+    assert_eq!(noted.len(), 1);
+    assert_eq!(noted[0].proof, None);
+    nm.set(ACTIVATED);
+    assert_eq!(eap_flags(&nm.update()), [rules::NOT_SAVED; 2]);
+    assert_eq!(items(&w), 0);
+}
+
+/// Two activations wait as the PIN is typed, the second past the 64th active connection: the
+/// list is unread, so the PIN is never proven.
+#[test]
+fn a_card_pin_typed_past_64_active_connections_is_never_proven() {
+    let at = notes("crowded");
+    let Some(w) = world_noting(Some(State::default()), at.clone()) else {
+        return;
+    };
+    let nm = saved(&w, card_in_profile(), Fake::default());
+    crowd(&nm, 63);
+    let other = nm.activate(ACTIVE_2, ACTIVATING);
+    assert_eq!(nm.actives.lock().unwrap().len(), 65);
     let rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], USER_ASKS);
     type_card_pin(&w, &rx, "1111", true);
     let noted = unproven::load(&at);
@@ -2376,7 +2461,7 @@ fn a_pin_the_card_took_between_tries_stays_saved() {
 fn pinned_now(w: &World, active: &str) -> Pinned {
     Pinned {
         actives: vec![OwnedObjectPath::try_from(active).unwrap()],
-        run: zbus::block_on(nm_run(&w._agent)).expect("the run is read"),
+        run: Run::Proc(zbus::block_on(nm_run(&w._agent)).expect("the run is read")),
     }
 }
 
@@ -2478,7 +2563,7 @@ fn a_pin_is_not_proven_by_its_activations_path_after_networkmanager_restarts() {
 }
 
 /// A try reads the profile, then the PIN is made agent-owned elsewhere before the versioned
-/// write reads it again: the write leaves it agent-owned.
+/// write reads it again: nothing is written, and it stays agent-owned.
 #[test]
 fn a_pin_made_agent_owned_between_a_tries_reads_stays_agent_owned() {
     let Some(w) = world() else {
@@ -2502,7 +2587,7 @@ fn a_pin_made_agent_owned_between_a_tries_reads_stays_agent_owned() {
         || Ok(()),
     ));
     assert!(done);
-    assert_eq!(eap_flags(&nm.update()), [0, rules::AGENT_OWNED]);
+    nm.no_update();
 }
 
 #[test]
@@ -3557,6 +3642,12 @@ impl Activation {
     }
 }
 
+/// An object at an activation's path that lacks its interface, so a read of it fails.
+struct Unreadable;
+
+#[zbus::interface(name = "org.freedesktop.NetworkManager.Test.Unreadable")]
+impl Unreadable {}
+
 /// `d` as a profile only ann may use, as NetworkManager reads it back.
 fn anns(mut d: Dict) -> Dict {
     let perms = OwnedVariant::try_from(Variant::from(vec!["user:ann:"])).unwrap();
@@ -3625,6 +3716,21 @@ impl Saved {
         let path = OwnedObjectPath::try_from(path).unwrap();
         self.actives.lock().unwrap().push(path);
         state
+    }
+
+    /// Leaves the activation at `path` listed with reads that fail, as a busy NetworkManager's
+    /// can, until [`Saved::readable`].
+    fn unreadable(&self, path: &str) {
+        let server = self.nm.object_server();
+        zbus::block_on(server.remove::<Activation, _>(path)).unwrap();
+        zbus::block_on(serve(&self.nm, path, Unreadable));
+    }
+
+    /// Serves the activation at `path` of the profile again, in `state`.
+    fn readable(&self, path: &str, state: Arc<AtomicU32>) {
+        let server = self.nm.object_server();
+        zbus::block_on(server.remove::<Unreadable, _>(path)).unwrap();
+        zbus::block_on(serve(&self.nm, path, Activation(state, CONNECTION)));
     }
 
     /// Takes the activation at `path` off the bus and the list.
@@ -3950,6 +4056,57 @@ fn a_key_typed_while_another_device_has_the_profile_up_waits_for_its_own_activat
     nm.set(DEACTIVATED);
     std::thread::sleep(SETTLE_CHECK * 4);
     assert_eq!(kept_psk(&w), "hunter22", "its own activation failed");
+    assert!(!called(&w, "CreateItem"), "{:?}", calls(&w));
+}
+
+/// With `/proc` hiding NetworkManager's process, a key still waits for the activation it
+/// answered: another device's has the profile up, and the key is stored only once its own is.
+#[test]
+fn a_key_typed_while_proc_hides_networkmanager_waits_for_its_own_activation() {
+    for (state, want) in [(DEACTIVATED, "hunter22"), (ACTIVATED, "badkey12")] {
+        let Some(w) = world_with(Some(State::with(&[stored_psk("hunter22")], false))) else {
+            return;
+        };
+        hide_proc(&w);
+        let nm = saved(&w, owned(None), Fake::default());
+        nm.activate(ACTIVE_2, ACTIVATED);
+        let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS | rules::REQUEST_NEW);
+        answer_with(&w, &rx, SHARED_KEPT, "badkey12", true);
+        std::thread::sleep(SETTLE_CHECK * 4);
+        assert_eq!(
+            kept_psk(&w),
+            "hunter22",
+            "nothing stored while it activates"
+        );
+        nm.set(state);
+        reprisebus::testbus::until("the activation is followed", || kept_psk(&w) == want);
+        std::thread::sleep(SETTLE_CHECK * 4);
+        assert_eq!(kept_psk(&w), want, "its own activation went to {state}");
+    }
+}
+
+/// Another device has the profile up, and a read of its activation fails as the key is typed:
+/// the activation the key answered is unknown, so the key isn't stored whatever comes up.
+#[test]
+fn a_key_whose_activation_could_not_be_read_is_not_stored() {
+    let Some(w) = world_with(Some(State::with(&[stored_psk("hunter22")], false))) else {
+        return;
+    };
+    let nm = saved(&w, owned(None), Fake::default());
+    let other = nm.activate(ACTIVE_2, ACTIVATED);
+    let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS | rules::REQUEST_NEW);
+    let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
+        panic!("the request reaches the box");
+    };
+    nm.unreadable(ACTIVE_2);
+    let values = vec![Zeroizing::new("badkey12".to_owned())];
+    let remember = true;
+    done.try_send(Answer::Secrets { values, remember }).unwrap();
+    assert_eq!(psk_of(reply(&rx)), "badkey12");
+    nm.readable(ACTIVE_2, other);
+    nm.set(DEACTIVATED);
+    std::thread::sleep(SETTLE_CHECK * 4);
+    assert_eq!(kept_psk(&w), "hunter22");
     assert!(!called(&w, "CreateItem"), "{:?}", calls(&w));
 }
 
