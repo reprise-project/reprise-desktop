@@ -129,8 +129,8 @@ pub enum DropTarget {
     /// A zip icon on the desktop that takes copies of files dropped onto it (Explorer's
     /// `--add-to-zip`).
     Zip(PathBuf),
-    /// A desktop cell, as a 100% cell (`desktop::to_saved`): a drop's file work answers later,
-    /// maybe after the text size has grown the grid (`State::desktop_drop_at`).
+    /// A desktop cell, its column and row: a drop's file work answers later, maybe after a text
+    /// size change has resized the grid (`State::desktop_drop_at`).
     Desktop((i32, i32)),
     Trash,
 }
@@ -242,8 +242,8 @@ fn desktop_entry_named(entries: &[desktop::DesktopEntry], name: &str) -> Option<
         .position(|e| e.kind == desktop::Kind::File && e.name == name)
 }
 
-/// One source of a batch: its desktop cell as a 100% cell (`desktop::to_saved`; None in a folder
-/// or with auto-arrange) and the place a shortcut to a system icon opens.
+/// One source of a batch: its desktop cell (None in a folder or with auto-arrange) and the place
+/// a shortcut to a system icon opens.
 pub(crate) type Put = (DragSource, Option<(i32, i32)>, Option<PlaceLink>);
 
 pub(crate) type Failure = (String, String);
@@ -941,7 +941,7 @@ impl State {
                     .collect();
                 self.add_to_zip(zip, files);
             }
-            DropTarget::Desktop(saved) => {
+            DropTarget::Desktop(cell) => {
                 let area = self.desktop_area();
                 let Some(view) = self.desktop.as_ref() else {
                     return;
@@ -950,7 +950,7 @@ impl State {
                 let existing: Vec<String> = view.entries.iter().map(|e| e.name.clone()).collect();
                 let auto = view.auto_arrange;
                 let grid = self.desktop_grid();
-                let cell = desktop::from_saved(grid, *saved);
+                let cell = *cell;
                 let grid_of = |r: &Rect| desktop::cell_at(grid, area, r.x, r.y);
                 let index_of = |s: &DragSource| match s {
                     DragSource::Icon { id, .. } => desktop::find(&view.entries, id),
@@ -1023,8 +1023,7 @@ impl State {
                                     icon: e.icon.clone(),
                                     command: desktop::place_command(e),
                                 });
-                            let saved = desktop::to_saved(grid, cell);
-                            puts.push((source.clone(), (!auto).then_some(saved), link));
+                            puts.push((source.clone(), (!auto).then_some(cell), link));
                         }
                     }
                 }
@@ -1133,9 +1132,9 @@ impl State {
         }
         let (dir, cells) = match target {
             DropTarget::Folder(dir) => (dir.clone(), vec![None; links.len()]),
-            DropTarget::Desktop(saved) => {
+            DropTarget::Desktop(cell) => {
                 let (area, grid) = (self.desktop_area(), self.desktop_grid());
-                let cell = desktop::from_saved(grid, *saved);
+                let cell = *cell;
                 let Some(view) = self.desktop.as_ref() else {
                     return;
                 };
@@ -1150,7 +1149,7 @@ impl State {
                     .map(|_| {
                         let c = desktop::free_cell_near(grid, area, &taken, cell);
                         taken.insert(c);
-                        (!view.auto_arrange).then_some(desktop::to_saved(grid, c))
+                        (!view.auto_arrange).then_some(c)
                     })
                     .collect();
                 (view.dir.clone(), cells)

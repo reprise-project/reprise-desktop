@@ -65,8 +65,7 @@ pub struct Job {
     pub what: What,
     /// The command line after the program's name.
     pub args: Vec<OsString>,
-    /// The desktop icons the job lands by name, each with its 100% cell (`desktop::to_saved`)
-    /// when it was put onto one.
+    /// The desktop icons the job lands by name, each with its cell when it was put onto one.
     landings: Vec<(String, Option<(i32, i32)>)>,
     /// New > Shortcut's launcher, not landed yet, with its cell.
     launcher: Option<Option<(i32, i32)>>,
@@ -235,10 +234,9 @@ impl State {
         };
         let auto = self.desktop.as_ref().is_some_and(|v| v.auto_arrange);
         let area = self.desktop_area();
-        let cell = at.filter(|_| !auto && area.width > 0).map(|(x, y)| {
-            let grid = self.desktop_grid();
-            crate::desktop::to_saved(grid, crate::desktop::cell_at(grid, area, x, y))
-        });
+        let cell = at
+            .filter(|_| !auto && area.width > 0)
+            .map(|(x, y)| crate::desktop::cell_at(self.desktop_grid(), area, x, y));
         let args = vec!["--new-shortcut".into(), dir.into()];
         self.file_job_at(What::NewShortcut, args, Vec::new(), Vec::new(), cell);
     }

@@ -574,7 +574,7 @@ impl State {
             save |= keep_cells(present, &mut view.positions, &mut view.parked);
         }
         if save {
-            crate::state::save_desktop(view.auto_arrange, &view.positions);
+            view.save();
         }
         // A scan that began before New made its item leaves it to the next one.
         let made = (view.made.as_ref()).map(|n| view.entries.iter().position(|e| e.name == *n));

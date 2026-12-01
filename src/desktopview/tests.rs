@@ -568,37 +568,109 @@ fn a_late_answer_never_takes_a_cell_an_icon_landed_in_meanwhile() {
 }
 
 #[test]
-fn an_answer_lands_in_the_grown_grid_cell_holding_the_cell_it_was_asked_for() {
+fn an_answer_lands_in_the_column_and_row_it_was_asked_for_after_the_grid_grew() {
     let area = Rect::new(0, 0, 800, 600);
     let big = desktop::Cell::grown(reprisekit::theme::TextUnits::new(22, 11));
+    let land = |landed: &[(i32, i32)], name, wanted| {
+        landing_cell(big, area, &[], &[], landed, &HashSet::new(), name, wanted)
+    };
+    assert_eq!(land(&[], "report.pdf", (4, 2)), (4, 2));
     assert_eq!(
-        landing_cell(
-            big,
-            area,
-            &[],
-            &[],
-            &[],
-            &HashSet::new(),
-            "report.pdf",
-            (4, 2)
-        ),
-        (2, 1),
-        "100% cell (4, 2) sits in cell (2, 1) of the 200% grid"
+        land(&[(4, 2)], "notes.txt", (4, 2)),
+        (4, 3),
+        "an answer landed before the grid grew still claims its cell"
     );
     assert_eq!(
-        landing_cell(
-            big,
-            area,
-            &[],
-            &[],
-            &[(4, 2)],
-            &HashSet::new(),
-            "notes.txt",
-            (5, 2)
-        ),
-        (2, 2),
-        "an answer landed at 100% still claims its cell after the grid grew"
+        land(&[], "late.txt", (20, 3)),
+        (4, 3),
+        "a cell past the five columns lands in the last column, same row"
     );
+}
+
+/// A state file an older build wrote at 150% text, its six icons saved as 100% cells down column
+/// 0: they convert to the 116x95 cells they showed in, the column packed, and the new key is
+/// written next to the old one.
+#[test]
+fn old_saved_cells_at_150_percent_text_convert_to_the_cells_they_showed_in() {
+    let dir = crate::harness::scratch().join("desktop-old-cells");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("Desktop")).unwrap();
+    let state = dir.join("state.toml");
+    crate::state::OWN_PATH.set(Some(state.clone()));
+    let names = ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt", "f.txt"];
+    let mut old = String::from("[desktop_positions]\n");
+    for (r, n) in names.iter().enumerate() {
+        std::fs::write(dir.join("Desktop").join(n), "").unwrap();
+        old += &format!("\"{n}\" = [0, {r}]\n");
+    }
+    std::fs::write(&state, &old).unwrap();
+    let config = crate::config::Config::parse("[accessibility]\ntext_size = 150\n").unwrap();
+    let mut h = crate::harness::Harness::with_config(config);
+    h.output("TEST-1", 1024, 768);
+    let grid = h.state.desktop_grid();
+    assert_eq!((grid.w, grid.h), (116, 95));
+    create(
+        &mut h.state,
+        dir.join("Desktop"),
+        crate::state::load(),
+        None,
+    );
+    h.state.rescan_desktop();
+    let column: Vec<(i32, i32)> = (0..6).map(|r| (0, r)).collect();
+    let view = h.state.desktop.as_ref().unwrap();
+    let area = h.state.desktop_area();
+    let laid: Vec<(i32, i32)> = (names.iter())
+        .map(|n| view.cells[icon(&h, n)])
+        .map(|r| desktop::cell_at(grid, area, r.x, r.y))
+        .collect();
+    assert_eq!(
+        laid, column,
+        "the icons stay where the older build drew them"
+    );
+    crate::state::flush();
+    let back = crate::state::load_from(&state);
+    let saved: Vec<(i32, i32)> = names
+        .iter()
+        .map(|n| back.desktop_cells.as_ref().unwrap()[*n])
+        .collect();
+    assert_eq!(saved, column, "saved as the cells they stand in");
+    assert_eq!(
+        back.desktop_positions["f.txt"],
+        (0, 5),
+        "the old key is left for an older build"
+    );
+    assert_eq!(
+        back.desktop_cells_from,
+        Some(crate::state::positions_stamp(&back.desktop_positions))
+    );
+    crate::state::OWN_PATH.set(None);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A file job answering before the first read lands its icon among the older build's cells; the
+/// conversion then puts it in the cell it asked for.
+#[test]
+fn an_answer_before_the_first_read_keeps_its_cell_through_the_conversion() {
+    let desk = crate::harness::scratch().join("desktop-early-answer");
+    let _ = std::fs::remove_dir_all(&desk);
+    std::fs::create_dir_all(&desk).unwrap();
+    std::fs::write(desk.join("x.txt"), "").unwrap();
+    let config = crate::config::Config::parse("[accessibility]\ntext_size = 200\n").unwrap();
+    let mut h = crate::harness::Harness::with_config(config);
+    h.output("TEST-1", 1024, 768);
+    let grid = h.state.desktop_grid();
+    create(&mut h.state, desk.clone(), Default::default(), None);
+    assert!(h.state.desktop.as_ref().unwrap().unconverted);
+    h.state.land_icon("x.txt", (3, 2));
+    h.state.rescan_desktop();
+    let view = h.state.desktop.as_ref().unwrap();
+    assert_eq!(view.positions["x.txt"], (3, 2));
+    let r = view.cells[icon(&h, "x.txt")];
+    assert_eq!(
+        desktop::cell_at(grid, h.state.desktop_area(), r.x, r.y),
+        (3, 2)
+    );
+    std::fs::remove_dir_all(&desk).unwrap();
 }
 
 #[test]
@@ -2153,7 +2225,8 @@ fn desktop_saved(
     positions: BTreeMap<String, (i32, i32)>,
 ) -> (crate::harness::Harness, std::path::PathBuf) {
     let persisted = crate::state::Persisted {
-        desktop_positions: positions,
+        desktop_cells: Some(positions),
+        desktop_cells_from: Some(crate::state::positions_stamp(&BTreeMap::new())),
         ..Default::default()
     };
     let mut h = crate::harness::Harness::new();
@@ -2403,7 +2476,8 @@ fn desktop_unread(
     let desk = crate::harness::scratch().join(name);
     let _ = std::fs::remove_dir_all(&desk);
     let persisted = crate::state::Persisted {
-        desktop_positions: positions,
+        desktop_cells: Some(positions),
+        desktop_cells_from: Some(crate::state::positions_stamp(&BTreeMap::new())),
         ..Default::default()
     };
     create(&mut h.state, desk.clone(), persisted, None);

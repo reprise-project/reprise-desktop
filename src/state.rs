@@ -43,8 +43,16 @@ pub struct Persisted {
     pub quicklaunch_shown: Option<bool>,
     /// The desktop menu's Auto Arrange; off by default.
     pub auto_arrange: bool,
-    /// Desktop icon file name (a system icon's default label) to its grid cell (column, row), for
-    /// icons that were dragged somewhere; the rest fill in column-major.
+    /// Desktop icon file name (a system icon's default label) to its grid cell (column, row) at any
+    /// text size, for icons that were dragged somewhere; the rest fill in column-major. Absent
+    /// until the first desktop layout converts `desktop_positions`.
+    pub desktop_cells: Option<BTreeMap<String, (i32, i32)>>,
+    /// The [`positions_stamp`] of the `desktop_positions` that `desktop_cells` was converted from.
+    /// Another stamp means an older build moved icons since: they convert again.
+    pub desktop_cells_from: Option<String>,
+    /// The icons' cells as older builds saved them: cells of the 100% grid, mapped to the grown
+    /// cell holding their centre. Converted into `desktop_cells` and never written, so an older
+    /// build still finds them, as they stood at the update.
     pub desktop_positions: BTreeMap<String, (i32, i32)>,
     /// Commands typed into Run, newest first.
     pub run_history: Vec<String>,
@@ -116,12 +124,12 @@ impl Persisted {
             ("My Computer", Some("Computer")),
             ("My Network Places", None),
         ] {
-            if let Some(cell) = self.desktop_positions.remove(old)
-                && let Some(new) = new
-            {
-                self.desktop_positions
-                    .entry(new.to_string())
-                    .or_insert(cell);
+            for cells in (self.desktop_cells.iter_mut()).chain([&mut self.desktop_positions]) {
+                if let Some(cell) = cells.remove(old)
+                    && let Some(new) = new
+                {
+                    cells.entry(new.to_string()).or_insert(cell);
+                }
             }
         }
     }
@@ -178,11 +186,11 @@ fn parse_lenient(text: &str) -> Result<(Persisted, Vec<(String, String)>), Strin
     Ok((parse(table)?, dropped))
 }
 
-/// Queue a write of the desktop's keys (`auto_arrange`, `desktop_positions`) into the file, leaving
-/// every other key as it is.
-pub fn save_desktop(auto_arrange: bool, positions: &BTreeMap<String, (i32, i32)>) {
+/// Queue a write of the desktop's keys (`auto_arrange`, `desktop_cells` and the stamp `from` of
+/// the `desktop_positions` they came from) into the file, leaving every other key as it is.
+pub fn save_desktop(auto_arrange: bool, positions: &BTreeMap<String, (i32, i32)>, from: &str) {
     let path = path();
-    let keys = desktop_keys(auto_arrange, positions);
+    let keys = desktop_keys(auto_arrange, positions, from);
     run_in_order(move || patch(&path, keys));
 }
 
@@ -366,7 +374,41 @@ fn system_names_keys(names: &BTreeMap<String, String>) -> toml::Table {
     toml::Table::from_iter([("system_icon_names".to_string(), names.into())])
 }
 
-fn desktop_keys(auto_arrange: bool, positions: &BTreeMap<String, (i32, i32)>) -> toml::Table {
+/// A stamp of an older build's `desktop_positions`, the same in every build: FNV-1a over its
+/// entries in key order, in hex.
+pub fn positions_stamp(positions: &BTreeMap<String, (i32, i32)>) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for (name, (c, r)) in positions {
+        for b in name
+            .bytes()
+            .chain([0])
+            .chain(c.to_le_bytes())
+            .chain(r.to_le_bytes())
+        {
+            h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    format!("{h:016x}")
+}
+
+impl Persisted {
+    /// The desktop icons' cells to start from, and whether they are still `desktop_positions`'
+    /// 100% cells to convert: so when `desktop_cells` is absent or came from other
+    /// `desktop_positions` than the file holds now.
+    pub fn desktop_cells_or_old(&mut self) -> (BTreeMap<String, (i32, i32)>, bool) {
+        let stamp = positions_stamp(&self.desktop_positions);
+        match self.desktop_cells.take() {
+            Some(cells) if self.desktop_cells_from.as_deref() == Some(&stamp) => (cells, false),
+            _ => (self.desktop_positions.clone(), true),
+        }
+    }
+}
+
+fn desktop_keys(
+    auto_arrange: bool,
+    positions: &BTreeMap<String, (i32, i32)>,
+    from: &str,
+) -> toml::Table {
     let cells: toml::Table = positions
         .iter()
         .map(|(name, &(col, row))| {
@@ -376,7 +418,8 @@ fn desktop_keys(auto_arrange: bool, positions: &BTreeMap<String, (i32, i32)>) ->
         .collect();
     toml::Table::from_iter([
         ("auto_arrange".to_string(), auto_arrange.into()),
-        ("desktop_positions".to_string(), cells.into()),
+        ("desktop_cells".to_string(), cells.into()),
+        ("desktop_cells_from".to_string(), from.into()),
     ])
 }
 
@@ -696,14 +739,19 @@ mod tests {
         let cells = BTreeMap::from([("Reports".to_string(), (2, 1))]);
         let p = path.clone();
         let c = cells.clone();
-        run_in_order(move || patch(&p, desktop_keys(true, &c)));
+        run_in_order(move || patch(&p, desktop_keys(true, &c, "0")));
         let names = BTreeMap::from([("documents".to_string(), "Papers".to_string())]);
         let (p, n) = (path.clone(), names.clone());
         run_in_order(move || patch(&p, system_names_keys(&n)));
         flush();
         let back = load_from(&path);
         assert!(back.auto_arrange);
-        assert_eq!(back.desktop_positions, cells);
+        assert_eq!(back.desktop_cells, Some(cells));
+        assert_eq!(
+            back.desktop_positions,
+            BTreeMap::from([("Old".to_string(), (9, 9))]),
+            "the older builds' cells stay for a downgrade"
+        );
         assert_eq!(back.system_icon_names, names, "a renamed place is kept");
         let table: toml::Table = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(table["taskbar_locked"], toml::Value::Boolean(false));
@@ -712,6 +760,31 @@ mod tests {
             toml::Value::Array(vec!["calc".into()])
         );
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// After an update and a downgrade that moved an icon, the cells saved before the downgrade
+    /// are stale: the older build's cells convert again.
+    #[test]
+    fn desktop_cells_hold_only_while_the_old_key_is_as_they_were_converted_from() {
+        let old = BTreeMap::from([("a.txt".to_string(), (6, 0))]);
+        let cells = BTreeMap::from([("a.txt".to_string(), (4, 0))]);
+        let mut p = Persisted {
+            desktop_positions: old.clone(),
+            desktop_cells: Some(cells.clone()),
+            desktop_cells_from: Some(positions_stamp(&old)),
+            ..Persisted::default()
+        };
+        assert_eq!(p.clone().desktop_cells_or_old(), (cells.clone(), false));
+        p.desktop_positions.insert("a.txt".into(), (9, 2));
+        assert_eq!(
+            p.clone().desktop_cells_or_old(),
+            (p.desktop_positions.clone(), true),
+            "an older build moved a.txt since"
+        );
+        p.desktop_cells_from = None;
+        p.desktop_positions = old.clone();
+        assert_eq!(p.desktop_cells_or_old(), (old, true), "no stamp, convert");
+        assert_eq!(positions_stamp(&BTreeMap::new()), "cbf29ce484222325");
     }
 
     #[test]

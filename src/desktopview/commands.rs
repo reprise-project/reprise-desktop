@@ -432,11 +432,7 @@ impl State {
         let area = self.desktop_area();
         let auto = self.desktop.as_ref().is_none_or(|v| v.auto_arrange);
         if let Some((x, y)) = at.filter(|_| !auto && area.width > 0) {
-            let grid = self.desktop_grid();
-            self.land_icon(
-                name,
-                desktop::to_saved(grid, desktop::cell_at(grid, area, x, y)),
-            );
+            self.land_icon(name, desktop::cell_at(self.desktop_grid(), area, x, y));
         }
         self.rescan_desktop();
     }

@@ -108,7 +108,13 @@ pub struct DesktopView {
     /// The config theme the cells were drawn from and its scaled copy; a change to
     /// either clears `drawn`.
     drawn_theme: Option<(Theme, Theme)>,
+    /// The icons' saved cells (column, row), by name.
     pub positions: BTreeMap<String, (i32, i32)>,
+    /// `positions` and `parked` still hold an older build's 100% cells: the first layout with an
+    /// output after the first read converts them, and nothing is saved before it.
+    pub(crate) unconverted: bool,
+    /// The stamp of the older build's cells `positions` came from ([`crate::state::positions_stamp`]).
+    cells_from: String,
     /// Saved cells of files gone from the folder this session, by name, never written
     /// ([`scan::keep_cells`]).
     pub(crate) parked: HashMap<String, (i32, i32)>,
@@ -125,8 +131,7 @@ pub struct DesktopView {
     /// The icon size the last read decoded the icon files at, and the icon cache's
     /// `file_drops` after it put them in: a change in either means a read again.
     icons_read: (i32, u64),
-    /// Cells answers pinned since the last read finished, which `cells` does not show yet; 100%
-    /// cells ([`desktop::to_saved`]), so a text size change keeps them.
+    /// Cells answers pinned since the last read finished, which `cells` does not show yet.
     landed: Vec<(i32, i32)>,
     pub(crate) send_to: Vec<reprisefs::sendto::SendToRow>,
     pub(crate) send_dirs: sendto::Dirs,
@@ -145,6 +150,36 @@ pub struct DesktopView {
     pub(crate) templates: Vec<reprisefs::templates::Template>,
     /// The folders' pictures the icons wear.
     pictures: pictures::Pictures,
+}
+
+impl DesktopView {
+    /// Queue a write of the icons' cells and Auto Arrange; none before the old cells are converted
+    /// ([`DesktopView::convert_old_cells`]).
+    pub(crate) fn save(&self) {
+        if !self.unconverted {
+            crate::state::save_desktop(self.auto_arrange, &self.positions, &self.cells_from);
+        }
+    }
+
+    /// Turn an older build's saved 100% cells into the cells the icons `names` showed in at grid
+    /// `grid` over `area` round `blocked`, at the text size this session has
+    /// ([`desktop::convert_saved`]), and save them under the new key. Once per view.
+    pub(crate) fn convert_old_cells(
+        &mut self,
+        grid: desktop::Cell,
+        area: Rect,
+        names: &[&str],
+        blocked: &std::collections::HashSet<(i32, i32)>,
+    ) {
+        if !std::mem::take(&mut self.unconverted) {
+            return;
+        }
+        desktop::convert_saved(grid, area, names, &mut self.positions, blocked);
+        for c in self.parked.values_mut() {
+            *c = desktop::from_saved(grid, *c);
+        }
+        self.save();
+    }
 }
 
 /// A rubber-band selection in progress: the press point, the selection as it
@@ -279,9 +314,10 @@ pub fn setup(state: &mut State) {
 pub(crate) fn create(
     state: &mut State,
     dir: PathBuf,
-    persisted: crate::state::Persisted,
+    mut persisted: crate::state::Persisted,
     watch: Option<DirWatch>,
 ) {
+    let (positions, unconverted) = persisted.desktop_cells_or_old();
     let tree = state.scene.tree_create(state.layers.background);
     state.scene.set_data(tree, Some(SceneOwner::Desktop));
     let band_nodes = std::array::from_fn(|_| {
@@ -317,7 +353,9 @@ pub(crate) fn create(
         settle: None,
         drawn: Vec::new(),
         drawn_theme: None,
-        positions: persisted.desktop_positions,
+        unconverted,
+        positions,
+        cells_from: crate::state::positions_stamp(&persisted.desktop_positions),
         parked: HashMap::new(),
         auto_arrange: persisted.auto_arrange,
         system_names: persisted.system_icon_names,
