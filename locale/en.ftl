@@ -112,6 +112,8 @@ desk-create-failed = Cannot create { $what }: { $error }
 ## Desktop system icons
 # What a screen reader calls the desktop's icons.
 desk-icons = Desktop
+# What a screen reader calls the desktop itself, around its icons.
+desk-pane = Desktop
 desk-place-documents = Documents
 desk-place-computer = Computer
 desk-recycle-bin = Recycle Bin
@@ -214,6 +216,8 @@ start-win-screen = { $number }. { $name }
 start-menu-start = Start Menu
 start-menu-window = Window Menu
 start-menu-context = Context Menu
+start-menu-all-programs = All Programs
+start-menu-shut-down-options = Shut down options
 start-empty = (Empty)
 start-clear-recent = &Clear Recent Items
 

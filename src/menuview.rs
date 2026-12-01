@@ -715,10 +715,16 @@ fn pick_closes_start_panel(pick: &MenuPick) -> bool {
     !matches!(pick, MenuPick::StartPanel(_))
 }
 
-fn stack_name(kind: &MenuKind) -> String {
-    match kind {
+/// What a reader calls a menu stack opened with menu `m`.
+fn stack_name(m: &Menu) -> String {
+    if m.skin == Skin::Options {
+        return tr!("start-menu-shut-down-options");
+    }
+    match &m.kind {
         MenuKind::Entries(_) => tr!("start-menu-start"),
+        MenuKind::Documents { dirs: false, .. } => tr!("start-recent-items"),
         MenuKind::Window { .. } => tr!("start-menu-window"),
+        MenuKind::Groups { .. } | MenuKind::Programs(_) => tr!("start-menu-all-programs"),
         _ => tr!("start-menu-context"),
     }
 }

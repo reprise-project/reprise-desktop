@@ -1218,6 +1218,46 @@ fn the_blue_menu_hangs_all_programs_off_its_row_and_drops_it_on_another_row() {
 }
 
 #[test]
+fn a_reader_hears_the_all_programs_cascade_and_the_classic_start_menu_by_name() {
+    use reprisekit::access::{ROOT, accesskit::Role};
+    let config = crate::config::Config::parse("[appearance]\ninterface = \"blue\"\n").unwrap();
+    let mut h = crate::harness::Harness::with_config(config);
+    h.output("TEST-1", 1024, 768);
+    h.state.app_index = vec![app("Notepad", "Utility"), app("Paint", "Graphics")];
+    let bar = h.state.bars[0].tree;
+    h.state.toggle_start(bar);
+    h.state.start_panel_click(Spot::AllPrograms);
+    let tree = h.state.menus_access().expect("All Programs is open");
+    assert_eq!(tree.get(ROOT).unwrap().label(), Some("All Programs"));
+    assert!(tree.find(Role::Menu, "All Programs").is_some());
+    assert_eq!(tree.unnamed(), Vec::<String>::new());
+
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let bar = h.state.bars[0].tree;
+    h.state.toggle_start(bar);
+    assert!(h.state.start_panel.is_none(), "Classic opens a menu stack");
+    let tree = h.state.menus_access().expect("the Start menu is open");
+    assert_eq!(tree.get(ROOT).unwrap().label(), Some("Start Menu"));
+
+    let xbel = crate::harness::scratch().join("reader-names-none.xbel");
+    let h = recent_items_open(&xbel);
+    let tree = h.state.menus_access().expect("Recent Items is open");
+    assert_eq!(tree.get(ROOT).unwrap().label(), Some("Recent Items"));
+
+    let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
+    let mut h = crate::harness::Harness::with_config(config);
+    h.output("TEST-1", 1920, 1080);
+    h.state.toggle_start(h.state.bars[0].tree);
+    h.state.open_shutdown_options();
+    let tree = h
+        .state
+        .menus_access()
+        .expect("the Shut down options are open");
+    assert_eq!(tree.get(ROOT).unwrap().label(), Some("Shut down options"));
+}
+
+#[test]
 fn blue_start_shows_the_stock_picture_its_lock_gives_a_user_without_one() {
     use reprisekit::art::userpic::{ALL, draw};
     let config = crate::config::Config::parse("[appearance]\ninterface = \"blue\"\n").unwrap();

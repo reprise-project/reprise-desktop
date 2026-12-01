@@ -497,7 +497,8 @@ impl State {
             .iter()
             .skip(1)
             .fold(rect_of(first), |u, m| u.union(&rect_of(m)));
-        let mut tree = Tree::new(access::node(Role::Window, all));
+        let name = stack_name(first);
+        let mut tree = Tree::new(access::titled(Role::Window, all, &name));
         let (mut up, mut rows, mut focus) = (ROOT, Vec::new(), ROOT);
         for (k, m) in menus.iter().enumerate() {
             if k > 0 {
@@ -518,7 +519,7 @@ impl State {
             if k == 0
                 && let Some(n) = tree.get_mut(menu)
             {
-                n.set_label(stack_name(&m.kind));
+                n.set_label(name.as_str());
             }
             focus = hot.unwrap_or(menu);
             rows = ids;
