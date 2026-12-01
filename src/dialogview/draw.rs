@@ -54,8 +54,8 @@ impl State {
     }
 
     /// Fit dialog `index` to the theme and its output's usable area and scale and lay it out again,
-    /// the session end's picture too; one whose new size runs past the area's edge moves back
-    /// inside.
+    /// a prompt's picture too ([`State::fit_prompt_icon`]); one whose new size runs past the
+    /// area's edge moves back inside.
     pub fn refit_dialog(&mut self, index: usize) {
         let Some(output) = self.dialogs.views.get(index).map(|v| v.output.clone()) else {
             return;
@@ -78,7 +78,38 @@ impl State {
         {
             self.move_dialog(index, x, y);
         }
-        crate::sessionend::fit_icon(self, index);
+        self.fit_prompt_icon(index);
+    }
+
+    /// Look the picture of dialog `index` up again at its output's draw scale, when it is the
+    /// session end's or a location prompt; true when the picture changed.
+    pub(crate) fn fit_prompt_icon(&mut self, index: usize) -> bool {
+        let Some(v) = self.dialogs.views.get(index) else {
+            return false;
+        };
+        let output = v.output.clone();
+        let location = match v.dialog.form().map(|f| &f.kind) {
+            Some(dialog::Kind::EndSession) => None,
+            Some(dialog::Kind::Location(desktop_id)) => Some(desktop_id.clone()),
+            _ => return false,
+        };
+        let scale = self.draw_scale_at(Some(&output));
+        let waits = self.icons.waits();
+        let (icon, waiter) = match location {
+            None => (
+                crate::sessionend::warning_icon(self, scale),
+                crate::icon::IconWaiter::SessionEnd,
+            ),
+            Some(desktop_id) => (
+                crate::location::prompt_icon(self, &desktop_id, scale),
+                crate::icon::IconWaiter::Location,
+            ),
+        };
+        self.note_icon_waits(waits, waiter);
+        match (self.dialogs.views[index].dialog.form_mut(), icon) {
+            (Some(f), Some(icon)) => f.set_icon(icon),
+            _ => false,
+        }
     }
 
     pub fn invalidate_dialogs(&mut self) {

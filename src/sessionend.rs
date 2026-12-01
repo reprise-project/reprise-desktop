@@ -2172,7 +2172,7 @@ fn sync_prompt(state: &mut State) {
 
 /// The prompt's picture at draw scale `scale` ([`crate::icon::unread_first`]): the warning sign,
 /// else the question mark.
-fn warning_icon(state: &mut State, scale: i32) -> Option<crate::raster::Canvas> {
+pub(crate) fn warning_icon(state: &mut State, scale: i32) -> Option<crate::raster::Canvas> {
     let names = ["dialog-warning", "dialog-question"];
     let px = crate::dialog::ICON_PX * scale.max(1);
     crate::icon::unread_first(&mut state.icons, names, px).map(Arc::unwrap_or_clone)
@@ -2181,30 +2181,9 @@ fn warning_icon(state: &mut State, scale: i32) -> Option<crate::raster::Canvas> 
 /// Icons landed while the prompt showed a stand-in for its picture: it looks it up again.
 pub(crate) fn icons_landed(state: &mut State) {
     if let Some(i) = prompt_index(state)
-        && fit_icon(state, i)
+        && state.fit_prompt_icon(i)
     {
         state.redraw_dialog(i);
-    }
-}
-
-/// Puts the picture at the draw scale of its output in dialog `index`, when that is the prompt;
-/// true when the picture changed.
-pub(crate) fn fit_icon(state: &mut State, index: usize) -> bool {
-    let Some(v) = state
-        .dialogs
-        .views
-        .get(index)
-        .filter(|v| is_prompt(&v.dialog))
-    else {
-        return false;
-    };
-    let scale = state.draw_scale_at(Some(&v.output.clone()));
-    let waits = state.icons.waits();
-    let icon = warning_icon(state, scale);
-    state.note_icon_waits(waits, crate::icon::IconWaiter::SessionEnd);
-    match (state.dialogs.views[index].dialog.form_mut(), icon) {
-        (Some(f), Some(icon)) => f.set_icon(icon),
-        _ => false,
     }
 }
 
