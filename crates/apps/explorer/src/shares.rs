@@ -147,16 +147,15 @@ pub enum Asking {
     Connection,
     /// Whether to drop what is still open on a share and unmount it.
     Disconnect(netshare::Share),
+    /// Whether to drop what is still open on a phone or camera and eject it.
+    Eject(reprisefs::portable::Device),
 }
 
 impl Asking {
-    /// The button Enter presses among `n`: for a server's question the last, which gvfs makes
-    /// its Cancel, so Enter never accepts an unknown host key.
+    /// The button Enter presses among `n`: the last, Cancel, so Enter never accepts an unknown
+    /// host key (gvfs makes its Cancel last) or forces an unmount.
     pub fn default_choice(&self, n: usize) -> usize {
-        match self {
-            Asking::Connection => n.saturating_sub(1),
-            Asking::Disconnect(_) => 0,
-        }
+        n.saturating_sub(1)
     }
 }
 
@@ -175,6 +174,19 @@ fn problem_text(problem: &Problem, host: &str) -> String {
         Problem::NoAnswer => tr!("shares-problem-no-answer", host = host),
         Problem::NoFolder => tr!("shares-problem-no-folder"),
         Problem::Other(detail) => tr!("shares-problem-other", host = host, detail = detail),
+    }
+}
+
+/// The box text for `problem` disconnecting a share, or opening or ejecting a device, `name`.
+pub(crate) fn gio_problem_text(problem: &Problem, name: &str) -> String {
+    match problem {
+        Problem::NoGio => tr!("gio-problem-no-gio"),
+        Problem::UnknownHost => tr!("gio-problem-unknown-host", name = name),
+        Problem::Refused => tr!("gio-problem-refused", name = name),
+        Problem::Denied | Problem::GuestDenied => tr!("gio-problem-denied", name = name),
+        Problem::NoAnswer => tr!("gio-problem-no-answer", name = name),
+        Problem::NoFolder => tr!("gio-problem-no-folder", name = name),
+        Problem::Other(detail) => tr!("gio-problem-other", name = name, detail = detail),
     }
 }
 
@@ -215,6 +227,23 @@ impl Explorer {
         }
     }
 
+    /// Drops a Disconnect or Eject anyway question, up or waiting, whose folder is among `gone`: a
+    /// later mount at the same folder is another mount, which an old answer must not force.
+    fn drop_force_questions(&mut self, gone: &[PathBuf]) {
+        let stale = |d: &Dialog| match d {
+            Dialog::Question {
+                about: Asking::Disconnect(s),
+                ..
+            } => gone.contains(&s.path),
+            Dialog::Question {
+                about: Asking::Eject(d),
+                ..
+            } => d.mount.as_ref().is_some_and(|m| gone.contains(m)),
+            _ => false,
+        };
+        self.dialogs.withdraw(stale);
+    }
+
     /// Takes gvfs's mounts, its phones and cameras named after their devices.
     pub(crate) fn shares_changed(&mut self, mut snap: Snapshot, ctx: &mut Ctx) -> Reply {
         reprisefs::portable::dress(&mut snap.shares, &self.portable);
@@ -235,6 +264,8 @@ impl Explorer {
         let parents: BTreeSet<PathBuf> = (gone.iter().chain(&new))
             .filter_map(|s| s.path.parent().map(Path::to_path_buf))
             .collect();
+        let gone: Vec<PathBuf> = gone.iter().map(|s| s.path.clone()).collect();
+        self.drop_force_questions(&gone);
         self.shares = snap;
         self.drive_mounts = place::drive_mounts(&self.drives, &self.shares.shares);
         self.refollow |= arrived;
@@ -408,19 +439,16 @@ impl Explorer {
         if matches!(
             self.dialogs.up(),
             Some(Dialog::Question {
-                about: Asking::Disconnect(_),
+                about: Asking::Disconnect(_) | Asking::Eject(_),
                 ..
             })
         ) {
-            let Some(Dialog::Question {
-                about: Asking::Disconnect(share),
-                ..
-            }) = self.take_up()
-            else {
+            let Some(Dialog::Question { about, .. }) = self.take_up() else {
                 return Reply::none();
             };
-            let reply = match choice {
-                Some(0) => self.unmount_share(share, true, ctx),
+            let reply = match (choice, about) {
+                (Some(0), Asking::Disconnect(share)) => self.unmount_share(share, true, ctx),
+                (Some(0), Asking::Eject(d)) => self.eject_device(d, true, ctx),
                 _ => Reply::none(),
             };
             return Reply {
@@ -575,7 +603,8 @@ impl Explorer {
         self.unmount_share(share, false, ctx)
     }
 
-    /// Unmounts `share` on a job; one in use asks before `force` drops what is open on it.
+    /// Unmounts `share` on a job; an unforced unmount that fails as if in use asks before `force`
+    /// drops what is open on it.
     fn unmount_share(&mut self, share: netshare::Share, force: bool, ctx: &mut Ctx) -> Reply {
         self.spawn_job(ctx, move || {
             let done = netshare::unmount(&share.path, force);
@@ -583,7 +612,7 @@ impl Explorer {
                 let title = tr!("shares-problem-disconnecting", name = share.name.as_str());
                 match done {
                     Ok(()) => Reply::none(),
-                    Err(netshare::Unmount::Busy) => {
+                    Err(e) if !force && e.may_be_in_use() => {
                         let title = tr!("shares-disconnect-title", name = share.name.as_str());
                         let text = tr!("shares-disconnect-busy", name = share.name.as_str());
                         ex.raise(Dialog::Question {
@@ -597,7 +626,10 @@ impl Explorer {
                             focus: None,
                         })
                     }
-                    Err(netshare::Unmount::Error(e)) => ex.message_box(&title, e, ctx),
+                    Err(e) => {
+                        let text = gio_problem_text(&e, &share.name);
+                        ex.message_box(&title, text, ctx)
+                    }
                 }
             })
         });
@@ -759,6 +791,22 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_disconnect_or_device_problem_names_the_share_and_keeps_gios_words_last() {
+        assert_eq!(
+            gio_problem_text(&Problem::NoGio, "nas"),
+            "gio is not installed."
+        );
+        assert_eq!(
+            gio_problem_text(&Problem::NoAnswer, "Pixel 9"),
+            "'Pixel 9' did not answer."
+        );
+        assert_eq!(
+            gio_problem_text(&Problem::Other("Input/output error".into()), "Pixel 9"),
+            "Something went wrong with 'Pixel 9' (Input/output error)."
+        );
+    }
+
+    #[test]
     fn a_question_raises_a_box_with_one_button_per_choice() {
         let mut ctx = test_ctx();
         let (mut ex, tx) = connecting("sftp://box/", &mut ctx);
@@ -856,5 +904,42 @@ pub(crate) mod tests {
         crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
             !ex.items.iter().any(|it| it.path == share.path)
         });
+    }
+
+    #[test]
+    fn a_force_question_defaults_to_cancel_and_goes_with_its_share() {
+        let mut ctx = test_ctx();
+        let mut ex = test_explorer(Place::Computer, &mut ctx);
+        let share = netshare::Share {
+            name: "public on nas".into(),
+            icon: "folder-remote".into(),
+            path: "/run/user/1000/gvfs/smb-share:server=nas,share=public".into(),
+            backend: "smb-share".into(),
+            host: "nas".into(),
+        };
+        let about = Asking::Disconnect(share.clone());
+        assert_eq!(about.default_choice(2), 1, "Enter presses Cancel");
+        let snap = Snapshot {
+            gio: true,
+            shares: vec![share.clone()],
+        };
+        ex.shares_changed(snap.clone(), &mut ctx);
+        ex.raise(Dialog::Question {
+            title: "Disconnect public on nas".into(),
+            text: String::new(),
+            choices: vec!["Disconnect".into(), "Cancel".into()],
+            about,
+            focus: None,
+        });
+        ex.shares_changed(snap, &mut ctx);
+        assert!(
+            ex.dialogs.up().is_some(),
+            "still mounted: the question stays"
+        );
+        ex.shares_changed(Snapshot::default(), &mut ctx);
+        assert!(
+            !matches!(ex.dialogs.up(), Some(Dialog::Question { .. })),
+            "the share went: its question goes too"
+        );
     }
 }

@@ -1,7 +1,6 @@
 //! Phones and cameras through gvfs's MTP and PTP volume monitors: the devices plugged in, and
 //! mounting one with `gio mount` onto a FUSE folder, which [`netshare::follow`] then lists.
 
-use reprisekit::tr;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -10,7 +9,7 @@ use serde::Deserialize;
 use zbus::OwnedVariant;
 use zbus::zvariant::Type;
 
-use crate::netshare::{self, Share};
+use crate::netshare::{self, Problem, Share};
 use crate::places::Gadget;
 
 /// The monitors gvfs-mtp and gvfs-gphoto2 install. A missing one answers with an error and
@@ -108,9 +107,9 @@ pub fn with_mounts(devices: &[Device], shares: &[Share]) -> Vec<Device> {
 }
 
 /// Mounts the device at `uri` and gives its FUSE folder. Runs `gio` and waits on it.
-pub fn mount(uri: &str) -> Result<PathBuf, String> {
+pub fn mount(uri: &str) -> Result<PathBuf, Problem> {
     netshare::run_gio(&["mount", "--", uri], MOUNT_WAIT)?;
-    netshare::local_path(uri).ok_or_else(|| tr!("device-no-folder"))
+    netshare::local_path(uri).ok_or(Problem::NoFolder)
 }
 
 /// `(id, name, gicon, symbolic_gicon, uuid, activation_uri, can_mount, should_automount,
