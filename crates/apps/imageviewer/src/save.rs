@@ -388,7 +388,8 @@ impl Viewer {
     /// On `Event::Wake`: a write that ended lands. Save As's file shows with its folder's
     /// pictures, unless Save As was opened on leaving a turn, which then goes where it was
     /// headed; a turned file's picture shows turned, and a changed one as it is now. A close
-    /// box pressed meanwhile quits, unless the write failed with a turn on screen only.
+    /// box pressed meanwhile quits, unless the write failed with a turn on screen only: then Save
+    /// As stays and quits once a later save lands.
     pub(crate) fn save_woke(&mut self) -> Option<Reply> {
         let done = self.saving.as_ref()?.job.ended()?;
         let Saving {
@@ -426,7 +427,12 @@ impl Viewer {
                 }
             }
             Err(e) => {
-                close &= !self.turn_unsaved();
+                if close && self.turn_unsaved() {
+                    close = false;
+                    if let Some(s) = &mut self.saveas {
+                        s.then = Some(Leave::Quit);
+                    }
+                }
                 self.save_failed(&path, e);
             }
         }

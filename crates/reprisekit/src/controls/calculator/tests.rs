@@ -583,6 +583,13 @@ fn the_display_is_named_by_the_number_it_shows() {
         Some(Live::Polite),
         "the running total is"
     );
+    for mode in [Mode::Standard, Mode::Scientific] {
+        assert_eq!(
+            display(&after(mode, "1.50+")),
+            (Some("1.5".into()), Some("1.5".into()), None),
+            "{mode:?}: an operand taken by an operator is not announced again"
+        );
+    }
     assert_eq!(
         display(&after(Mode::Standard, "1/0=")).2,
         Some(Live::Polite)

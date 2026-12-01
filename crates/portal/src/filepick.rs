@@ -621,12 +621,21 @@ mod tests {
     #[test]
     fn open_hands_a_file_it_may_not_look_at_to_the_program() {
         use std::os::unix::fs::PermissionsExt;
+        /// Opens the folder up again and removes the tree, also when an assert fails.
+        struct Unlock(std::path::PathBuf);
+        impl Drop for Unlock {
+            fn drop(&mut self) {
+                let open = std::fs::Permissions::from_mode(0o700);
+                std::fs::set_permissions(self.0.join("locked"), open).ok();
+                std::fs::remove_dir_all(&self.0).ok();
+            }
+        }
         let t = tmp("open-locked");
+        let _unlock = Unlock(t.clone());
         std::fs::create_dir_all(t.join("locked")).unwrap();
         std::fs::set_permissions(t.join("locked"), std::fs::Permissions::from_mode(0o600)).unwrap();
         // Root looks into any folder, so there is nothing to check.
         if t.join("locked/a.txt").try_exists().is_ok() {
-            std::fs::remove_dir_all(&t).ok();
             return;
         }
         let mut h = host(&t);
@@ -634,8 +643,6 @@ mod tests {
             decide(Kind::Open, false, &mut h, &["locked/a.txt".into()], &[]),
             Decision::Done(vec![t.join("locked/a.txt")])
         );
-        std::fs::set_permissions(t.join("locked"), std::fs::Permissions::from_mode(0o700)).unwrap();
-        std::fs::remove_dir_all(&t).ok();
     }
 
     #[test]

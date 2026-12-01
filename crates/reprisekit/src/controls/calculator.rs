@@ -200,6 +200,8 @@ impl Line {
 enum Entry {
     Typing(String),
     Value(f64),
+    /// Typed digits an operator or a memory key took as a value: shown as one, not announced.
+    Operand(f64),
 }
 
 /// Scientific's expression so far.
@@ -258,7 +260,7 @@ impl Calc {
     pub fn value(&self) -> f64 {
         match &self.entry {
             None => 0.0,
-            Some(Entry::Value(v)) => *v,
+            Some(Entry::Value(v) | Entry::Operand(v)) => *v,
             Some(Entry::Typing(s)) => match s.as_str() {
                 "" | "-" => 0.0,
                 s => s.parse().unwrap_or(0.0),
@@ -509,7 +511,14 @@ impl Calc {
     fn store(&mut self, f: impl Fn(f64, f64) -> f64) {
         let v = self.value();
         self.memory = Some(f(self.memory.unwrap_or(0.0), v));
-        self.entry = Some(Entry::Value(v));
+        self.settle();
+    }
+
+    /// Typed digits become the value they stand for, which the next digit replaces.
+    fn settle(&mut self) {
+        if let Some(Entry::Typing(_)) = self.entry {
+            self.entry = Some(Entry::Operand(self.value()));
+        }
     }
 
     fn func(&self, f: Func, v: f64) -> Result<f64, Error> {
@@ -569,16 +578,21 @@ impl Calc {
         let v = self.value();
         match (self.acc, self.pending) {
             (Some(a), Some(p)) if self.entered => match binary(p, a, v) {
-                Ok(r) => self.acc = Some(r),
+                Ok(r) => {
+                    self.acc = Some(r);
+                    self.entry = Some(Entry::Value(r));
+                }
                 Err(e) => return self.fail(e),
             },
             (Some(_), Some(_)) => {}
-            _ => self.acc = Some(v),
+            _ => {
+                self.acc = Some(v);
+                self.settle();
+            }
         }
         self.applied = None;
         self.pending = Some(op);
         self.repeat = None;
-        self.entry = self.acc.map(Entry::Value);
         self.entered = false;
     }
 
@@ -631,10 +645,7 @@ impl Calc {
         }
         self.expr.push(Term::Op(op));
         self.entered = false;
-        if let Some(Entry::Typing(_)) = self.entry {
-            let v = self.value();
-            self.entry = Some(Entry::Value(v));
-        }
+        self.settle();
     }
 
     fn depth(&self) -> usize {

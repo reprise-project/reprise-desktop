@@ -2060,6 +2060,26 @@ mod saving {
     }
 
     #[test]
+    fn a_close_box_pressed_while_a_save_as_from_the_menu_fails_quits_once_a_later_save_lands() {
+        let dir = folder(&[("a.bmp", 6, 2)]);
+        let mut ctx = test_ctx();
+        let mut v = opened(dir.path().join("a.bmp"));
+        v.encoder = |_, _, _, _| {
+            std::thread::sleep(Duration::from_millis(200));
+            Err("no room".into())
+        };
+        ctrl(&mut v, u32::from(b'r'), &mut ctx);
+        v.saveas_dialog();
+        v.saveas_picked(dir.path().join("turned.png"));
+        v.event(MAIN, Event::CloseRequest, &mut ctx);
+        assert!(!land(&mut v, &mut ctx).quit, "a failed write stays");
+        assert!(v.saveas.is_some(), "Save As stays up");
+        v.encoder = |_, _, _, _| Ok(b"saved".to_vec());
+        v.saveas_picked(dir.path().join("turned.png"));
+        assert!(land(&mut v, &mut ctx).quit, "saved, the close goes on");
+    }
+
+    #[test]
     fn the_replace_question_and_the_quality_row_are_pinned_per_interface() {
         reprisekit::pins::fonts();
         let dir = tempfile::tempdir().unwrap();
