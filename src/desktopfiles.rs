@@ -179,6 +179,7 @@ mod tests {
             allow_launching: false,
             picture: None,
             zip: None,
+            facts: Default::default(),
         }
     }
 

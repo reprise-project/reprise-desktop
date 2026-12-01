@@ -43,6 +43,8 @@ pub struct Persisted {
     pub quicklaunch_shown: Option<bool>,
     /// The desktop menu's Auto Arrange; off by default.
     pub auto_arrange: bool,
+    /// The desktop's last Arrange Icons By: the order the icons flow in.
+    pub desktop_sort: crate::desktop::ArrangeBy,
     /// Desktop icon file name (a system icon's default label) to its grid cell (column, row) at any
     /// text size, for icons that were dragged somewhere; the rest fill in column-major. Absent
     /// until the first desktop layout converts `desktop_positions`.
@@ -186,11 +188,16 @@ fn parse_lenient(text: &str) -> Result<(Persisted, Vec<(String, String)>), Strin
     Ok((parse(table)?, dropped))
 }
 
-/// Queue a write of the desktop's keys (`auto_arrange`, `desktop_cells` and the stamp `from` of
-/// the `desktop_positions` they came from) into the file, leaving every other key as it is.
-pub fn save_desktop(auto_arrange: bool, positions: &BTreeMap<String, (i32, i32)>, from: &str) {
+/// Queue a write of the desktop's keys (`auto_arrange`, `desktop_sort`, `desktop_cells` and the
+/// stamp `from` of the `desktop_positions` they came from) into the file, leaving every other key
+/// as it is.
+pub fn save_desktop(
+    arrange: (bool, crate::desktop::ArrangeBy),
+    positions: &BTreeMap<String, (i32, i32)>,
+    from: &str,
+) {
     let path = path();
-    let keys = desktop_keys(auto_arrange, positions, from);
+    let keys = desktop_keys(arrange, positions, from);
     run_in_order(move || patch(&path, keys));
 }
 
@@ -405,7 +412,7 @@ impl Persisted {
 }
 
 fn desktop_keys(
-    auto_arrange: bool,
+    (auto_arrange, sort): (bool, crate::desktop::ArrangeBy),
     positions: &BTreeMap<String, (i32, i32)>,
     from: &str,
 ) -> toml::Table {
@@ -418,9 +425,17 @@ fn desktop_keys(
         .collect();
     toml::Table::from_iter([
         ("auto_arrange".to_string(), auto_arrange.into()),
+        ("desktop_sort".to_string(), sort_key(sort)),
         ("desktop_cells".to_string(), cells.into()),
         ("desktop_cells_from".to_string(), from.into()),
     ])
+}
+
+fn sort_key(sort: crate::desktop::ArrangeBy) -> toml::Value {
+    toml::Value::try_from(sort).unwrap_or_else(|e| {
+        log::warn!("state: could not serialize the desktop sort: {e}");
+        "name".into()
+    })
 }
 
 /// Queue a write of the taskbar's keys (`taskbar_locked`, `bands`, `quicklaunch_shown`) into the
@@ -739,13 +754,15 @@ mod tests {
         let cells = BTreeMap::from([("Reports".to_string(), (2, 1))]);
         let p = path.clone();
         let c = cells.clone();
-        run_in_order(move || patch(&p, desktop_keys(true, &c, "0")));
+        let sort = crate::desktop::ArrangeBy::Modified;
+        run_in_order(move || patch(&p, desktop_keys((true, sort), &c, "0")));
         let names = BTreeMap::from([("documents".to_string(), "Papers".to_string())]);
         let (p, n) = (path.clone(), names.clone());
         run_in_order(move || patch(&p, system_names_keys(&n)));
         flush();
         let back = load_from(&path);
         assert!(back.auto_arrange);
+        assert_eq!(back.desktop_sort, crate::desktop::ArrangeBy::Modified);
         assert_eq!(back.desktop_cells, Some(cells));
         assert_eq!(
             back.desktop_positions,

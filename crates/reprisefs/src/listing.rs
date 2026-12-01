@@ -580,12 +580,13 @@ fn item_with(
         && mime.as_deref() == Some("application/zip")
         && crate::archive::zip_flags_encryption(p);
     let shortcut = shortcut.map(Box::new);
-    let kind = match shortcut.as_deref() {
-        Some(crate::apps::Shortcut::Link(_)) => WEB_SHORTCUT.to_string(),
-        Some(crate::apps::Shortcut::App(_)) => SHORTCUT.to_string(),
-        None if is_link => SHORTCUT.to_string(),
-        None => kind_text_in(globs, p, is_dir, mime.as_deref()),
-    };
+    let kind = type_text(
+        globs,
+        p,
+        (is_dir, is_link),
+        shortcut.as_deref(),
+        mime.as_deref(),
+    );
     Item {
         name,
         path: p.to_path_buf(),
@@ -747,6 +748,22 @@ fn rows(
 /// or a symlink, whatever it points at.
 pub const SHORTCUT: &str = "Shortcut";
 pub const WEB_SHORTCUT: &str = "Internet Shortcut";
+
+/// The Type column's text for `p`: a shortcut's own (a symlink is one), else [`kind_text_in`].
+pub fn type_text(
+    globs: &MimeDb,
+    p: &Path,
+    (is_dir, is_link): (bool, bool),
+    shortcut: Option<&crate::apps::Shortcut>,
+    mime: Option<&str>,
+) -> String {
+    match shortcut {
+        Some(crate::apps::Shortcut::Link(_)) => WEB_SHORTCUT.to_string(),
+        Some(crate::apps::Shortcut::App(_)) => SHORTCUT.to_string(),
+        None if is_link => SHORTCUT.to_string(),
+        None => kind_text_in(globs, p, is_dir, mime),
+    }
+}
 
 /// "File Folder", the MIME comment (`props::comment_of`) when
 /// shared-mime-info has one, else "TXT File" / "File".

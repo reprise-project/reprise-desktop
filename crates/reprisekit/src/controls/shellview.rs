@@ -44,10 +44,10 @@ mod scroll;
 pub use access::access;
 use access::cells_area;
 pub use details::{
-    DetailsRows, Field, bin_columns, bin_fields, cancel_move, computer_columns, computer_fields,
-    details_columns, details_fields, drag_header, drop_header, fit_column, fit_name,
-    in_folder_column, move_column, press_header, resize_column, search_columns, search_fields,
-    sort, sort_by_column,
+    DetailsRows, Field, SortBy, bin_columns, bin_fields, cancel_move, computer_columns,
+    computer_fields, details_columns, details_fields, drag_header, drop_header, fit_column,
+    fit_name, in_folder_column, move_column, press_header, resize_column, search_columns,
+    search_fields, sort, sort_by_column,
 };
 pub use drag::{DragRow, drag_image};
 pub use draw::draw;

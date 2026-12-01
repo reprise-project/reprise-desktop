@@ -858,7 +858,7 @@ impl State {
                 };
                 self.print_or_edit(self.aimed_files(i), cmd == Dc::Print);
             }
-            Dc::ArrangeByName => self.arrange_by_name(),
+            Dc::ArrangeBy(by) => self.arrange_by(by),
             Dc::AutoArrange => self.toggle_auto_arrange(),
             Dc::DropCopy | Dc::DropMove | Dc::DropShortcut => {
                 use crate::dragview::DropOp;

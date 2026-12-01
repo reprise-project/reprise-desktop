@@ -121,6 +121,8 @@ pub struct DesktopView {
     /// ([`scan::keep_cells`]).
     pub(crate) parked: HashMap<String, (i32, i32)>,
     pub auto_arrange: bool,
+    /// The order the icons flow in, as Arrange Icons By last set it.
+    pub(crate) sort: desktop::ArrangeBy,
     pub(crate) system_names: BTreeMap<String, String>,
     pub(crate) mime: std::sync::Arc<apps::MimeDb>,
     /// A rescan is reading the folder off the loop; `rescan_again` asks for one more after it.
@@ -159,7 +161,8 @@ impl DesktopView {
     /// ([`DesktopView::convert_old_cells`]).
     pub(crate) fn save(&self) {
         if !self.unconverted {
-            crate::state::save_desktop(self.auto_arrange, &self.positions, &self.cells_from);
+            let arrange = (self.auto_arrange, self.sort);
+            crate::state::save_desktop(arrange, &self.positions, &self.cells_from);
         }
     }
 
@@ -272,7 +275,7 @@ pub enum DesktopCommand {
     PasteOpen,
     ArrangeIcons,
     New,
-    ArrangeByName,
+    ArrangeBy(desktop::ArrangeBy),
     AutoArrange,
     DropCopy,
     DropMove,
@@ -377,6 +380,7 @@ pub(crate) fn create(
         cells_from: crate::state::positions_stamp(&persisted.desktop_positions),
         parked: HashMap::new(),
         auto_arrange: persisted.auto_arrange,
+        sort: persisted.desktop_sort,
         system_names: persisted.system_icon_names,
         mime: std::sync::Arc::new(apps::mime_globs()),
         scanning: false,

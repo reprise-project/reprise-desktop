@@ -151,16 +151,41 @@ pub fn new_menu(
 /// The icons of [`new_menu`]'s rows above its templates.
 pub const NEW_MENU_ICONS: [Option<&str>; 4] = [Some("folder"), None, None, Some("text-x-generic")];
 
-pub fn arrange_menu(auto_arrange: bool) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
+/// Arrange Icons By: the four sorts as one radio group, `sort` marked, then Auto Arrange and
+/// Align to Grid, which is always on (the icons sit in grid cells) and greyed.
+pub fn arrange_menu(
+    auto_arrange: bool,
+    sort: desktop::ArrangeBy,
+) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
     use DesktopCommand::*;
-    split(vec![
-        (entry(&tr!("desk-menu-name")), Some(ArrangeByName)),
+    use desktop::ArrangeBy;
+    let mut rows: Rows = ArrangeBy::ALL
+        .into_iter()
+        .map(|by| {
+            let label = match by {
+                ArrangeBy::Name => tr!("desk-menu-name"),
+                ArrangeBy::Size => tr!("desk-menu-size"),
+                ArrangeBy::Type => tr!("desk-menu-type"),
+                ArrangeBy::Modified => tr!("desk-menu-modified"),
+            };
+            (
+                entry(&label).radio(true).checked(by == sort),
+                Some(ArrangeBy(by)),
+            )
+        })
+        .collect();
+    rows.extend([
         SEP,
         (
             entry(&tr!("desk-menu-auto-arrange")).checked(auto_arrange),
             Some(AutoArrange),
         ),
-    ])
+        (
+            disabled_row(&tr!("desk-menu-align-to-grid")).checked(true),
+            None,
+        ),
+    ]);
+    split(rows)
 }
 
 /// The menu a right-button drop opens, `default`'s row in bold (what a

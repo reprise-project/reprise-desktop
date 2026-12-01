@@ -1657,6 +1657,7 @@ mod tests {
             allow_launching: false,
             picture: None,
             zip: None,
+            facts: Default::default(),
         };
         let entries = [
             entry("notes.txt", desktop::Kind::RecycleBin),
@@ -1796,6 +1797,7 @@ mod tests {
             allow_launching: allow,
             picture: None,
             zip: None,
+            facts: Default::default(),
         }
     }
 
