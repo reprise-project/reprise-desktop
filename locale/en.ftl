@@ -421,8 +421,8 @@ dlg-clip-title = Clipboard History
 # The size of an image in the clipboard history, in plain digits.
 dlg-clip-image = Image, { $width }x{ $height }
 dlg-emoji-title = Emoji
-dlg-colour-title = Colour picker
-dlg-colour-copied-title = Colour copied
+dlg-colour-title = Color picker
+dlg-colour-copied-title = Color copied
 dlg-colour-copied-text = { $hex } is on the clipboard.
 
 ## Screenshots
@@ -667,7 +667,7 @@ misc-config-dropped-mixed = kept the previous values of { $kept }; { $reset } us
 # $keys are old key names such as glass.mode
 misc-config-moved = { $keys } in config.toml belong in [appearance] now. Reprise reads them for Glass where [appearance] leaves them out.
 # $interface is classic or blue, $scheme the name config.toml gives, $used the scheme worn instead
-misc-config-scheme-missing = config.toml picks the colour scheme { $scheme }, which Reprise { $interface ->
+misc-config-scheme-missing = config.toml picks the color scheme { $scheme }, which Reprise { $interface ->
         [blue] Blue
        *[classic] Classic
     } does not have. Reprise uses { $used } instead.
