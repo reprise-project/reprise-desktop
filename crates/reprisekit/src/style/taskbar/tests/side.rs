@@ -584,6 +584,7 @@ fn the_more_cell_lights_under_the_pointer_and_is_checked_while_its_menu_is_open(
                 hot: true,
                 open: false,
                 held: false,
+                ..PopupCell::default()
             },
             State::Hot,
         ),
@@ -592,6 +593,7 @@ fn the_more_cell_lights_under_the_pointer_and_is_checked_while_its_menu_is_open(
                 hot: false,
                 open: true,
                 held: false,
+                ..PopupCell::default()
             },
             State::Checked,
         ),
@@ -600,6 +602,7 @@ fn the_more_cell_lights_under_the_pointer_and_is_checked_while_its_menu_is_open(
                 hot: true,
                 open: true,
                 held: false,
+                ..PopupCell::default()
             },
             State::Checked,
         ),
@@ -634,6 +637,7 @@ fn the_chevron_cell_lights_under_the_pointer_and_is_checked_while_its_flyout_is_
                 hot: true,
                 open: false,
                 held: false,
+                ..PopupCell::default()
             },
             State::Hot,
         ),
@@ -642,6 +646,7 @@ fn the_chevron_cell_lights_under_the_pointer_and_is_checked_while_its_flyout_is_
                 hot: false,
                 open: true,
                 held: false,
+                ..PopupCell::default()
             },
             State::Checked,
         ),
@@ -650,6 +655,7 @@ fn the_chevron_cell_lights_under_the_pointer_and_is_checked_while_its_flyout_is_
                 hot: true,
                 open: true,
                 held: false,
+                ..PopupCell::default()
             },
             State::Checked,
         ),

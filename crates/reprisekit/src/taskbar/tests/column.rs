@@ -939,7 +939,7 @@ fn beside_a_right_bar_a_start_menu_on_its_edge_casts_no_shadow() {
 }
 
 #[test]
-fn a_side_bars_toolbars_are_vertical_and_its_more_cell_opens_a_menu() {
+fn a_side_bars_toolbars_are_vertical_and_its_more_cell_opens_a_menu_and_reads_attention() {
     let glass = crate::interfaces::theme_for(crate::interface::Interface::Glass);
     let shape = glass.taskbar_shape();
     let span = BarSpan {
@@ -966,6 +966,7 @@ fn a_side_bars_toolbars_are_vertical_and_its_more_cell_opens_a_menu() {
         quick: vec!["A".into(), "B".into()],
         tasks: (0..9).map(|i| (format!("T{i}"), false)).collect(),
         more_open: true,
+        more_attention: true,
         ..TaskbarNames::default()
     };
     let mut t = Tree::window("Taskbar", (l.width, l.height));
@@ -986,6 +987,11 @@ fn a_side_bars_toolbars_are_vertical_and_its_more_cell_opens_a_menu() {
         t.get(more).unwrap().is_expanded(),
         Some(true),
         "its menu is open"
+    );
+    assert_eq!(
+        t.get(more).unwrap().description(),
+        Some("Wants attention"),
+        "a window behind it wants attention"
     );
     let row = classic_full(Edge::Bottom);
     let mut b = Tree::window("Taskbar", (row.width, row.height));

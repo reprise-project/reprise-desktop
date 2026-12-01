@@ -124,7 +124,7 @@ reprisekit-gallery ellipsized "HDMI-A-1 (1920x1080)" x1  # a name in a list or d
 reprisekit-gallery ellipsized "Headphones" x1  # a name in a list or drop-down of its own width
 reprisekit-gallery ellipsized "OpenDocument Text" x1  # a name in a list or drop-down of its own width
 stats-panel ellipsized "16.7 ms avg, 33.3 max" x2  # the debug overlay's figures
-taskbar-cells ellipsized "Untitled - Notepad" x30  # a task button's title
+taskbar-cells ellipsized "Untitled - Notepad" x37
 taskbar-edges ellipsized "Command Prompt" x4
 taskbar-edges ellipsized "Untitled - Notepad" x4
 taskbar-keys ellipsized "Untitled - Notepad" x12  # a task button's title

@@ -1187,6 +1187,7 @@ fn a_classic_tray_arrow_draws_each_state() {
             hot,
             open: expanded,
             held,
+            ..PopupCell::default()
         };
         let (c, _, l) = classic_popup_cells(Edge::Bottom, 1, true, |st| {
             st.chevron = cell;
@@ -1214,6 +1215,7 @@ fn a_left_classic_bar_turns_its_tray_arrow() {
             hot,
             open: expanded,
             held: false,
+            ..PopupCell::default()
         };
         let (c, _, l) = classic_popup_cells(Edge::Left, 1, true, |st| st.chevron = cell);
         let r = l.chevron.unwrap();
@@ -1570,16 +1572,19 @@ fn a_classic_more_cell_stays_raised_under_the_pointer_and_pushes_in_while_its_me
                 hot: true,
                 open: false,
                 held: false,
+                ..PopupCell::default()
             },
             PopupCell {
                 hot: false,
                 open: true,
                 held: false,
+                ..PopupCell::default()
             },
             PopupCell {
                 hot: true,
                 open: true,
                 held: false,
+                ..PopupCell::default()
             },
         ] {
             let (c, mut want, l) = classic_popup_cells(edge, 30, true, |st| st.more = cell);
@@ -1609,16 +1614,19 @@ fn a_classic_chevron_cell_without_an_arrow_rises_under_the_pointer_and_sinks_whi
                 hot: true,
                 open: false,
                 held: false,
+                ..PopupCell::default()
             },
             PopupCell {
                 hot: false,
                 open: true,
                 held: false,
+                ..PopupCell::default()
             },
             PopupCell {
                 hot: true,
                 open: true,
                 held: false,
+                ..PopupCell::default()
             },
         ] {
             let (c, mut want, l) = classic_popup_cells(edge, 1, false, |st| st.chevron = cell);

@@ -601,7 +601,7 @@ pub fn render_taskbar_edges() -> Canvas {
     c
 }
 
-/// The » and ^ cells at rest, lit and with their popup open, on unlocked bars in each look: 520 px bars along the bottom, then columns up the left of a 360 px output.
+/// The » and ^ cells at rest, lit and with their popup open, on unlocked bars in each look: 520 px bars along the bottom, then columns up the left of a 360 px output, whose » also shows a window behind it asking for attention.
 pub fn render_taskbar_cells() -> Canvas {
     use reprisekit::taskbar::{
         Bands, BarSpan, ClockText, Edge, PopupCell, TaskEntry, TaskbarCounts, TaskbarLayout,
@@ -622,11 +622,13 @@ pub fn render_taskbar_cells() -> Canvas {
             hot: true,
             open: false,
             held: false,
+            ..PopupCell::default()
         },
         PopupCell {
             hot: false,
             open: true,
             held: false,
+            ..PopupCell::default()
         },
     ];
     let state = |tasks: usize, icon_px: i32, cell: PopupCell| TaskbarState {
@@ -704,7 +706,7 @@ pub fn render_taskbar_cells() -> Canvas {
             Bands::default(),
         )
     };
-    let mut c = blurred_stripes(960, 1056);
+    let mut c = blurred_stripes(1280, 1056);
     let mut y = 24;
     for theme in &themes {
         let icon_px = theme.taskbar_shape().task_icon;
@@ -727,7 +729,11 @@ pub fn render_taskbar_cells() -> Canvas {
         let t = theme
             .taskbar_shape()
             .side_width(&theme.metrics, 0, 1920, clock);
-        for cell in cells {
+        let asks = PopupCell {
+            attention: reprisekit::taskbar::Attention::Steady,
+            ..PopupCell::default()
+        };
+        for cell in cells.into_iter().chain([asks]) {
             let span = BarSpan {
                 edge: Edge::Left,
                 length: 360,
@@ -913,7 +919,12 @@ pub fn render_tray_arrow() -> Canvas {
         meter: None,
         clock: "3:45 PM".into(),
     };
-    let cell = |hot, open, held| PopupCell { hot, open, held };
+    let cell = |hot, open, held| PopupCell {
+        hot,
+        open,
+        held,
+        ..PopupCell::default()
+    };
     let themes = [Interface::Classic, Interface::Blue].map(|i| cued(interfaces::theme_for(i)));
     let side = themes[0].text.len(60);
     let step = 370 + 2 * (side + 10) + 30;
@@ -1018,6 +1029,7 @@ pub fn render_tray_arrow_schemes(n: i32) -> Canvas {
             open: true,
             hot: true,
             held: true,
+            ..PopupCell::default()
         },
     ];
     let (w, gap) = (200, 10);

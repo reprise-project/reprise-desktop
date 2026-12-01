@@ -206,6 +206,7 @@ fn a_held_blue_arrow_draws_its_pressed_disc() {
             hot: true,
             open,
             held: true,
+            ..PopupCell::default()
         };
         let mut st = state_with_tasks(&[]);
         st.chevron = cell;

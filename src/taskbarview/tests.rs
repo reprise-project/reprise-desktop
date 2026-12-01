@@ -888,3 +888,50 @@ fn the_pager_dots_the_desktops_holding_windows_and_its_tip_names_them() {
         "a window on every desktop marks none"
     );
 }
+
+#[test]
+fn a_window_behind_the_more_cell_that_wants_attention_lights_the_cell_and_marks_its_menu_row() {
+    use reprisekit::taskbar::Attention;
+    let config = crate::config::Config::parse("[taskbar]\nbuttons = \"never\"\n").unwrap();
+    let mut h = crate::harness::Harness::with_config(config);
+    h.output("TEST-1", 640, 480);
+    let mut c = h.connect();
+    for i in 0..12 {
+        h.map_titled(&mut c, &format!("app{i}"), &format!("w{i}"), (300, 200));
+    }
+    h.dispatch();
+    h.state.redraw_taskbars();
+    let more = |h: &crate::harness::Harness| {
+        let bar = &h.state.bars[0];
+        bar.drawn.as_ref().expect("drawn").state.more.attention
+    };
+    let bar = &h.state.bars[0];
+    let shown = bar.layout.tasks.len();
+    assert!(bar.layout.more.is_some(), "twelve buttons overrun 640 px");
+    let hidden = bar.slots[shown + 1].windows[0];
+    assert_eq!(more(&h), Attention::None);
+
+    h.state.ask_attention(hidden);
+    h.state.redraw_taskbars();
+    assert_eq!(more(&h), Attention::FlashOn);
+    let tree = h.state.bars[0].tree;
+    h.state.open_task_overflow(tree);
+    let marks: Vec<bool> = (h.state.menus[0].items.iter())
+        .map(|item| {
+            matches!(
+                item,
+                crate::startmenu::MenuItem::Entry {
+                    detail: Some(_),
+                    ..
+                }
+            )
+        })
+        .collect();
+    assert_eq!(marks.iter().filter(|&&m| m).count(), 1);
+    assert!(marks[1], "the second hidden window's row");
+    h.state.close_menu();
+
+    h.state.focus_window(hidden);
+    h.state.redraw_taskbars();
+    assert_eq!(more(&h), Attention::None, "the window is answered");
+}

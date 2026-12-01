@@ -378,6 +378,7 @@ impl State {
                 hot: bar.more_hot == Some(TaskbarHit::QuickMore),
                 open: self.quick_more_open(bar.tree),
                 held: false,
+                ..PopupCell::default()
             },
             pager: pager.clone(),
             pager_hot: bar.pager_hot,
@@ -395,11 +396,17 @@ impl State {
                 hot: bar.more_hot == Some(TaskbarHit::More),
                 open: self.more_open(bar.tree),
                 held: false,
+                attention: crate::attention::phase(
+                    self.latest_ask(bar.hidden_slots()),
+                    now,
+                    flash_for,
+                ),
             },
             chevron: PopupCell {
                 hot: bar.chevron_hot,
                 open: self.chevron_open(bar),
                 held: bar.chevron_held,
+                ..PopupCell::default()
             },
             tasks: entries,
             tray_icons,
