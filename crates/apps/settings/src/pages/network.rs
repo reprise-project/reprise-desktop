@@ -118,6 +118,12 @@ fn proxy(a: Area) -> Vec<Item> {
             &tr!("pages-network-manual-configuration"),
         ),
     ];
+    let ports = [
+        tr!("pages-network-http-port"),
+        tr!("pages-network-https-port"),
+        tr!("pages-network-ftp-port"),
+        tr!("pages-network-socks-port"),
+    ];
     for i in 0..4 {
         let y = PROXY_Y + 72 + 26 * i as i32;
         items.extend([
@@ -130,7 +136,7 @@ fn proxy(a: Area) -> Vec<Item> {
                 PORT_LABEL_W,
                 &tr!("pages-network-port"),
             ),
-            updown(PROXY_PORTS[i], port_x, y - 4, 0, u16::MAX as i32),
+            updown(PROXY_PORTS[i], port_x, y - 4, 0, u16::MAX as i32).named(ports[i].clone()),
         ]);
     }
     let ignore_y = PROXY_Y + 176;

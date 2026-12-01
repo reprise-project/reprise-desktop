@@ -290,8 +290,12 @@ pub fn access(
             "field",
         ));
         let combo_id = reprisekit::access::Tree::id_of(ROOT, "field");
-        if let (Some(l), Some(n)) = (label, tree.get_mut(combo_id)) {
-            n.push_labelled_by(l);
+        // An editable combo's text input is what holds the keyboard, so it carries the name too.
+        let edit_id = reprisekit::access::Tree::id_of(combo_id, "edit");
+        for id in [combo_id, edit_id] {
+            if let (Some(l), Some(n)) = (label, tree.get_mut(id)) {
+                n.push_labelled_by(l);
+            }
         }
         if let Some((f, l)) = layout.completion(d) {
             pathcomplete::access(&f.complete, &l, tree, combo_id);

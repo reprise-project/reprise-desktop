@@ -11,6 +11,10 @@ tab-apps = Applications
 ## Audio tab
 group-playback = Sound playback
 group-recording = Sound recording
+# What a screen reader calls the device lists and the program list.
+playback-devices = Playback devices
+recording-devices = Recording devices
+programs-list = Programs
 mixer-playback = V&olume...
 mixer-recording = Vol&ume...
 no-playback-devices = No Playback Devices

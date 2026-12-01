@@ -6,6 +6,8 @@ untitled = Untitled
 window-title = { $name } - Notepad
 # The title of a file over the open limit, shown a page at a time and never edited.
 window-title-read-only = { $name } (Read-only) - Notepad
+# What a screen reader calls the text area.
+edit-name = Text editor
 # The status bar; line and column are plain digits.
 status-position = Ln { $line }, Col { $column }
 # The page of a file shown a page at a time; plain digits.

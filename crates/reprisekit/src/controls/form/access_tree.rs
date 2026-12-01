@@ -24,12 +24,15 @@ use super::field::visible_from;
 use super::layout::{
     check_box, check_label_rect, glyph_dy, icon_list_layout, radio_box, radio_label_rect,
 };
-use super::{Control, Form, Memo};
+use super::{Control, Form, Indent, Memo};
 
 impl Form {
     /// The form's `access` part: one node per control under `parent`, each inside the group box
-    /// whose rect holds it. A field without a label is labelled by the static text before it.
-    /// Decoration is left out. Returns the node that has the focus.
+    /// whose rect holds it. A field without a name is labelled by the static text before it (a
+    /// note under a check box only when the field sits under it too or beside it), else by the
+    /// check box or radio just before it, left of it on its row in the same group (a "Lock after
+    /// [5] minutes" line). An editable combo's field carries its combo's name. Decoration is left
+    /// out. Returns the node that has the focus.
     pub fn access(
         &self,
         tree: &mut Tree,
@@ -54,6 +57,10 @@ impl Form {
         let mut groups: Vec<(Rect, NodeId)> = Vec::new();
         let mut clip: Option<(usize, Rect)> = None;
         let mut label: Option<NodeId> = None;
+        // The label's rect when it is indented under a check box: it names only a field indented
+        // with it or beside it on its row.
+        let mut noted: Option<Rect> = None;
+        let mut beside: Option<(NodeId, accesskit::Rect, NodeId)> = None;
         let mut focus = None;
         let cm = self.rendered.controls.get();
         let text = text.dialog(self.font);
@@ -79,23 +86,28 @@ impl Form {
                 Control::Label {
                     text: t, enabled, ..
                 } => {
-                    label = Some(tree.push(up, key, said(it, access::label(r, t, *enabled))));
+                    let id = tree.push(up, key, said(it, access::label(r, t, *enabled)));
+                    label = (!t.is_empty()).then_some(id);
+                    noted = (it.indent == Indent::UnderCheck).then_some(r);
                     continue;
                 }
                 Control::Lines(lines) | Control::GreyedLines(lines) => {
                     let enabled = matches!(it.control, Control::Lines(_));
                     let n = access::label(r, &lines.join(" "), enabled);
                     label = Some(tree.push(up, key, said(it, n)));
+                    noted = None;
                     continue;
                 }
                 Control::GroupTitle(t) => {
                     label = Some(tree.push(up, key, access::label(r, t, true)));
+                    noted = None;
                     continue;
                 }
                 Control::Group(title) => {
                     let id = tree.push(up, key, access::named(Role::Group, r, title));
                     groups.push((r, id));
                     label = None;
+                    beside = None;
                     continue;
                 }
                 Control::Separator
@@ -277,14 +289,33 @@ impl Form {
                     (id, Some(id))
                 }
             };
-            if let Some(n) = bare.and_then(|b| tree.get_mut(b)) {
-                match (it.name.as_deref(), label) {
+            let row = beside
+                .filter(|(_, b, g)| {
+                    let f = access::bounds(r);
+                    *g == up && b.y0 < f.y1 && f.y0 < b.y1 && f.x0 >= b.x1
+                })
+                .map(|(id, _, _)| id);
+            let above = label.filter(|_| {
+                noted.is_none_or(|l| {
+                    it.indent == Indent::UnderCheck
+                        || (l.y < r.bottom() && r.y < l.bottom() && r.x >= l.right())
+                })
+            });
+            let edit = matches!(&it.control, Control::Combo(c) if c.edit.is_some())
+                .then(|| bare.map(|b| Tree::id_of(b, "edit")))
+                .flatten();
+            for n in [bare, edit].into_iter().flatten() {
+                let Some(n) = tree.get_mut(n) else { continue };
+                match (it.name.as_deref(), above.or(row)) {
                     (Some(name), _) => n.set_label(name),
                     (None, Some(l)) => n.push_labelled_by(l),
                     (None, None) => {}
                 }
             }
             label = None;
+            beside = (matches!(it.control, Control::Check { .. } | Control::Radio { .. }))
+                .then(|| Some((target, tree.get(target)?.bounds()?, up)))
+                .flatten();
             if self.focus == Some(i) {
                 focus = Some(target);
             }

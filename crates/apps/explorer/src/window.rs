@@ -683,6 +683,9 @@ pub fn access(ex: &Explorer, tree: &mut Tree, ctx: &Ctx) {
             folders = Some(treeview::access(
                 &ex.tree, &tl, &ctx.text, px, tree, pane, "folders",
             ));
+            if let Some(n) = tree.get_mut(Tree::id_of(pane, "folders")) {
+                n.set_label(ex.explorer_bar.title.as_str());
+            }
         }
     }
     if let Some(r) = lay.tasks {
@@ -736,6 +739,9 @@ fn access_shell(ex: &Explorer, tree: &mut Tree, ctx: &Ctx, sl: &ShellLayout) {
         folders = Some(treeview::access(
             &ex.tree, &tl, &ctx.text, px, tree, pane, name,
         ));
+        if let Some(n) = tree.get_mut(Tree::id_of(pane, name)) {
+            n.set_label(tr!("navigation-tree"));
+        }
     }
     if let Some(r) = sl.details {
         let dl = detailspane::layout(&ex.details, &ctx.text, px, r, &cm);

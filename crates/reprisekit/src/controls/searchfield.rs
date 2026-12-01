@@ -290,7 +290,9 @@ pub fn access(
 ) -> NodeId {
     let id = access_edit(&sf.edit, 0, false, field, true, text, px, tree, parent, key);
     if let Some(n) = tree.get_mut(id) {
+        // The cue is the field's name; a reader would say it twice as the placeholder too.
         n.set_label(sf.cue_label());
+        n.clear_placeholder();
     }
     id
 }

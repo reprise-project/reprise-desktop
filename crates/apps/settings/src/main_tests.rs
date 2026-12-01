@@ -250,3 +250,43 @@ fn find(a: &mut SettingsApp, ctx: &mut Ctx, query: &str) {
     assert!(a.sheet.search_focused);
     typed(a, ctx, query);
 }
+
+#[test]
+fn every_control_on_every_page_has_a_name() {
+    let (mut a, mut ctx) = (app("named"), test_ctx());
+    sample_startup(&mut a);
+    ctx.size = a.sheet.size;
+    let mut unnamed = Vec::new();
+    for page in Page::all() {
+        a.open_page(page, None);
+        let mut tree = reprisekit::access::Tree::window("Settings", ctx.size);
+        a.describe(MAIN, &mut tree, &ctx);
+        let found = tree.unnamed();
+        unnamed.extend(found.into_iter().map(|n| format!("{}: {n}", page.label())));
+    }
+    assert_eq!(unnamed, Vec::<String>::new());
+}
+
+#[test]
+fn the_shortcut_list_hangs_in_its_group_box_under_its_title() {
+    use reprisekit::access::accesskit::Role;
+    let (mut a, mut ctx) = (app("shortcut-group"), test_ctx());
+    ctx.size = a.sheet.size;
+    a.open_page(Page::Keyboard, None);
+    let mut tree = reprisekit::access::Tree::window("Settings", ctx.size);
+    a.describe(MAIN, &mut tree, &ctx);
+    let shortcuts = tr!("pages-input-shortcuts");
+    let group = tree
+        .find(Role::Group, &shortcuts)
+        .expect("the Shortcuts group");
+    let g = tree.get(group).unwrap();
+    let list = (g.children().iter())
+        .find(|&&c| tree.get(c).is_some_and(|n| n.role() == Role::ListBox))
+        .expect("the list in the group");
+    assert_eq!(tree.get(*list).unwrap().label(), Some(shortcuts.as_str()));
+    let (gb, lb) = (
+        g.bounds().unwrap(),
+        tree.get(*list).unwrap().bounds().unwrap(),
+    );
+    assert!(gb.y0 <= lb.y0 && lb.y1 <= gb.y1, "{gb:?} holds {lb:?}");
+}

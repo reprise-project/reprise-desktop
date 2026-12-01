@@ -71,4 +71,20 @@ impl PropSheet {
         let field = field.filter(|_| self.search_focused);
         (panel, address.or(field).or(nav).or(focus))
     }
+
+    /// [`Tree::unnamed`] on each page in turn, each entry led by its page's label: a test's check
+    /// that every control a sheet shows has a name. It turns pages without their switch hooks.
+    pub fn unnamed(&mut self, text: &TextRenderer, px: u32) -> Vec<String> {
+        let open = self.tabs.open;
+        let mut found = Vec::new();
+        for i in 0..self.tabs.labels.len() {
+            self.tabs.open = i;
+            let mut tree = Tree::window("", self.size);
+            self.access(&mut tree, access::ROOT, text, px);
+            let page = &self.tabs.labels[i];
+            found.extend(tree.unnamed().into_iter().map(|n| format!("{page}: {n}")));
+        }
+        self.tabs.open = open;
+        found
+    }
 }

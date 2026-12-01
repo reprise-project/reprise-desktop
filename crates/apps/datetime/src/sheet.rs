@@ -448,12 +448,13 @@ fn date_page(
             Rect::new(16, 39, 183, 197),
             &tr!("group-date"),
         ),
-        Item::combo("month", 27, 58, 75, &month_refs, 12),
+        Item::combo("month", 27, 58, 75, &month_refs, 12).named(tr!("month")),
         Item::new(
             "year",
             Rect::new(112, 58, 79, 21),
             Control::UpDown(UpDown::new(now.year, YEARS.0, YEARS.1).with_buddy()),
-        ),
+        )
+        .named(tr!("year")),
         Item::new(
             "cal",
             Rect::new(27, 90, calendar::W, calendar::H),
@@ -461,7 +462,8 @@ fn date_page(
                 names,
                 ..Calendar::new(now.year, now.month, Some(now.day), first_weekday)
             }),
-        ),
+        )
+        .named(tr!("group-date")),
         Item::group(
             "time_group",
             Rect::new(208, 39, 170, 197),
@@ -476,7 +478,8 @@ fn date_page(
             "time",
             Rect::new(249, 201, 103, 20),
             Control::Time(TimeField::new(now.h, now.m, now.s, twelve)),
-        ),
+        )
+        .named(tr!("group-time")),
         Item::check("ntp", 16, 244, &tr!("ntp")).checked(system.ntp),
         Item::label_at("regional", 16, 261, 362, regional),
     ];
@@ -514,7 +517,8 @@ fn zone_page(zones: &[String], system: &System) -> Form {
             "zone",
             Rect::new(18, 73, 362, reprisekit::controls::combo::COMBO_H),
             Control::Combo(Combo::new(&rows, selected, ZONE_DROP)),
-        ),
+        )
+        .named(tr!("tab-zone")),
         panel_well(),
         Item::aligned(
             "city",
@@ -581,6 +585,33 @@ mod tests {
             true,
             REGIONAL,
         )
+    }
+
+    #[test]
+    fn every_control_on_every_page_has_a_name() {
+        let mut s = sheet();
+        let theme = reprisekit::theme::Theme::default();
+        let text = reprisekit::text::TextRenderer::load(&theme.fonts);
+        assert_eq!(
+            s.sheet.unnamed(&text, theme.fonts.size_px),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn the_month_and_the_year_are_named_apart() {
+        use reprisekit::access::{ROOT, Tree, accesskit::Role};
+        let s = sheet();
+        let theme = reprisekit::theme::Theme::default();
+        let text = reprisekit::text::TextRenderer::load(&theme.fonts);
+        let mut tree = Tree::window("", (400, 300));
+        s.sheet.pages[TAB_DATE].access(&mut tree, ROOT, &text, theme.fonts.size_px);
+        let name = |role| {
+            let (_, n) = tree.nodes().find(|(_, n)| n.role() == role).expect("node");
+            tree.name_of(n)
+        };
+        assert_eq!(name(Role::ComboBox), Some(tr!("month")));
+        assert_eq!(name(Role::SpinButton), Some(tr!("year")));
     }
 
     #[test]

@@ -129,7 +129,7 @@ fn spot_node(p: &StartPanel, s: Spot, r: Rect) -> Option<Node> {
         Spot::Search => {
             let mut n = access::node(Role::SearchInput, r);
             n.set_value(p.query());
-            n.set_placeholder(search_cue());
+            n.set_label(search_cue());
             access::focusable(&mut n, true);
             n
         }
@@ -171,7 +171,8 @@ mod tests {
         let (t, focus) = build(&p);
         let n = t.get(focus).unwrap();
         assert_eq!(n.role(), Role::SearchInput);
-        assert_eq!(n.placeholder(), Some(search_cue().as_str()));
+        assert_eq!(n.label(), Some(search_cue().as_str()));
+        assert_eq!(n.placeholder(), None, "the cue is read once, as the name");
         let notepad = t.find(Role::MenuItem, "Notepad").expect("the program row");
         assert_eq!(t.get(notepad).unwrap().has_popup(), Some(HasPopup::Menu));
         assert!(t.find(Role::MenuItem, &all_programs()).is_some());
@@ -185,6 +186,15 @@ mod tests {
         p.key(Key::Down);
         let (_, focus) = build(&p);
         assert_eq!(focus, notepad, "the lit row has the focus");
+    }
+
+    #[test]
+    fn every_control_has_a_name() {
+        let mut p = StartPanel::new();
+        p.frequent = vec![prow("Notepad", true)];
+        p.places = vec![place("Documents")];
+        let (t, _) = build(&p);
+        assert_eq!(t.unnamed(), Vec::<String>::new());
     }
 
     #[test]

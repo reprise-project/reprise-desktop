@@ -511,6 +511,8 @@ organize-menu-bar = &Menu bar
 organize-details-pane = &Details pane
 organize-preview-pane = Pre&view pane
 organize-navigation-pane = &Navigation pane
+# What a screen reader calls the folder tree in the navigation pane.
+navigation-tree = Folders
 organize-folder-and-search-options = F&older and search options
 organize-close = Clos&e
 
