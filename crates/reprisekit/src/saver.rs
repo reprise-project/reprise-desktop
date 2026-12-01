@@ -165,6 +165,9 @@ pub struct Mark {
 /// [`Saver::marks`]: a star or line is one unit wide per this many units of height, at least 1.
 const MARK_UNIT_PER: f32 = 540.0;
 
+/// The no-pictures line's grey.
+const NOTE_INK: Color = Color::rgb(0xC0, 0xC0, 0xC0);
+
 const LOGO_COLORS: [Color; 6] = [
     Color::rgb(0xFF, 0xFF, 0xFF),
     Color::rgb(0x40, 0xC0, 0xFF),
@@ -181,6 +184,8 @@ struct Photos {
     fade_ms: u64,
     held_ms: u64,
     asked: bool,
+    /// The line saying the folder has no pictures, in device px ([`Saver::no_photos`]).
+    note: Option<Canvas>,
 }
 
 impl Photos {
@@ -209,7 +214,7 @@ enum Scene {
         vel: (f32, f32),
         color: usize,
     },
-    Photos(Photos),
+    Photos(Box<Photos>),
 }
 
 #[derive(Clone, Debug)]
@@ -291,7 +296,7 @@ impl Saver {
                     color: 0,
                 }
             }
-            Kind::Photos => Scene::Photos(Photos::default()),
+            Kind::Photos => Scene::Photos(Box::default()),
         };
         Saver {
             kind,
@@ -427,7 +432,39 @@ impl Saver {
             p.incoming = Some(picture);
             p.fade_ms = 0;
             p.asked = false;
+            p.note = None;
         }
+    }
+
+    /// Photos found no pictures in `folder` (None when there is no Pictures folder either): the
+    /// saver says so in one grey line in the middle instead of staying black.
+    pub fn no_photos(&mut self, text: &TextRenderer, folder: Option<&str>) {
+        let line = match folder {
+            Some(f) => tr!("saver-no-pictures-in", folder = f),
+            None => tr!("saver-no-pictures"),
+        };
+        let size = note_size(self.h);
+        let note = line_canvas(text, &line, size, self.w as i32, self.scale);
+        if let Scene::Photos(p) = &mut self.scene {
+            p.note = Some(note);
+        }
+    }
+
+    /// The line [`Saver::no_photos`] set, in device px at [`Saver::scale`]; the compositor shows
+    /// it as one buffer at [`Saver::note_at`].
+    pub fn note(&self) -> Option<&Canvas> {
+        match &self.scene {
+            Scene::Photos(p) => p.note.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// Where [`Saver::note`] sits, in units: centred.
+    pub fn note_at(&self) -> Option<(i32, i32)> {
+        let n = self.note()?;
+        let s = self.scale;
+        let (w, h) = (n.width as i32 / s, n.height as i32 / s);
+        Some(((self.w as i32 - w) / 2, (self.h as i32 - h) / 2))
     }
 
     /// Photos: how far the picture fading in is, 0 to 1; None while none
@@ -547,6 +584,9 @@ impl Saver {
                 }
             }
             Scene::Photos(p) => {
+                if let (Some(n), Some((x, y))) = (&p.note, self.note_at()) {
+                    canvas.blit_canvas(x, y, n);
+                }
                 if let Some(c) = &p.shown {
                     canvas.blit_canvas(0, 0, c);
                 }
@@ -630,6 +670,34 @@ fn line(canvas: &mut Canvas, a: (f32, f32), b: (f32, f32), unit: i32, color: Col
 
 fn logo_size(h: u32) -> u32 {
     (h / 9).max(8)
+}
+
+/// The no-pictures line's size on an output `h` units tall.
+fn note_size(h: u32) -> u32 {
+    (h / 40).max(9)
+}
+
+/// `line` in grey at `size_px` in units, cut to `max_w` units with an ellipsis, drawn at `scale`
+/// and returned as a canvas of its device pixels.
+fn line_canvas(text: &TextRenderer, line: &str, size_px: u32, max_w: i32, scale: i32) -> Canvas {
+    let pad = (size_px / 2) as i32;
+    let room = (max_w - 2 * pad).max(1);
+    let shown = text.ellipsize(line, room, false, size_px);
+    let w = text.measure(&shown, false, size_px).min(room) + 2 * pad;
+    let h = (size_px as i32 * 3 / 2) + 2 * pad;
+    let mut c = Canvas::with_scale(w.max(1) as u32, h.max(1) as u32, scale);
+    c.fill_rect(c.bounds(), Color::rgb(0, 0, 0));
+    text.draw(
+        &mut c,
+        Rect::new(pad, pad, w - 2 * pad, h - 2 * pad),
+        &shown,
+        false,
+        NOTE_INK,
+        Align::Center,
+        size_px,
+    );
+    let (dw, dh) = c.device_size();
+    Canvas::from_pixels(dw, dh, c.pixels)
 }
 
 /// The wordmark at `size_px` in units, drawn at `scale` and returned as a canvas of its device pixels.
@@ -1010,6 +1078,46 @@ mod tests {
         white.pixels = vec![0xFFFF_FFFF, 0xFF80_8080];
         let t = tint(&white, Color::rgb(0x40, 0xC0, 0xFF));
         assert_eq!(t.pixels, vec![0xFF40_C0FF, 0xFF20_6080]);
+    }
+
+    #[test]
+    fn photos_without_pictures_say_so_in_a_grey_line_in_the_middle() {
+        crate::pins::fonts();
+        let text = text();
+        let mut s = Saver::new(Kind::Photos, &Options::default(), 480, 270, 1, &text);
+        assert!(s.note().is_none());
+        s.no_photos(&text, Some("/srv/empty"));
+        let note = s.note().expect("the line");
+        let (x, y) = s.note_at().unwrap();
+        assert_eq!(x, (480 - note.width as i32) / 2);
+        assert_eq!(y, (270 - note.height as i32) / 2);
+        let mut c = Canvas::new(480, 270);
+        s.draw(&mut c);
+        let lit = |r: Rect| {
+            (r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| c.get(x, y) & 0xFF_FFFF != 0))
+        };
+        assert!(
+            lit(Rect::new(x, y, note.width as i32, note.height as i32)),
+            "ink in the middle"
+        );
+        assert!(!lit(Rect::new(0, 0, 480, y)), "black above it");
+        assert!(note.width < 480, "it fits the screen");
+        let mut sharp =
+            Saver::new(Kind::Photos, &Options::default(), 480, 270, 1, &text).at_scale(&text, 2);
+        sharp.no_photos(&text, None);
+        let n = sharp.note().unwrap();
+        assert_eq!(
+            sharp.note_at().unwrap().0,
+            (480 - n.width as i32 / 2) / 2,
+            "units at scale 2"
+        );
+        let notes = [
+            ("@1 folder".into(), fnv(note)),
+            ("@2 no folder".into(), fnv(n)),
+        ];
+        crate::pins::check("saver/no_photos", &notes);
+        s.push_photo(Canvas::new(480, 270));
+        assert!(s.note().is_none(), "a picture takes the line away");
     }
 
     #[test]

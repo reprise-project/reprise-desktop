@@ -304,6 +304,14 @@ impl Preview {
         !self.files.is_empty() && self.saver.take_photo_request()
     }
 
+    /// The folder holds no pictures: the monitor says so, naming it as full screen does.
+    pub fn no_photos(&mut self, text: &TextRenderer) {
+        let dir = crate::wallpapers::expand(&self.folder)
+            .or_else(|| reprisefs::places::user_dir("PICTURES", "Pictures"));
+        let folder = dir.map(|d| d.display().to_string());
+        self.saver.no_photos(text, folder.as_deref());
+    }
+
     pub fn show_photo(&mut self, path: PathBuf, picture: &Canvas) {
         let (w, h) = screen_size();
         self.current = Some(path);

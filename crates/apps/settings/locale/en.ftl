@@ -1254,6 +1254,9 @@ saverdlg-shapes = S&hapes:
 saverdlg-change-colours = &Change colors
 saverdlg-change-colour-at-each-bounce = &Change color at each bounce
 saverdlg-folder-empty-for-pictures = &Folder (empty for Pictures):
+saverdlg-browse = B&rowse...
+# OK in the Photos settings with a folder typed that is not there.
+saverdlg-folder-not-found = The folder { $folder } was not found. Pick a folder, or leave the box empty for Pictures.
 saverdlg-show-each-for = &Show each for:
 saverdlg-ok = OK
 saverdlg-cancel = Cancel

@@ -6,6 +6,8 @@ use repriseapp::{Ctx, Event, Reply};
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 
+use reprisekit::tr;
+
 /// The Photos folder's pictures: being listed, or as listed.
 pub(crate) enum Photos {
     Listing(Receiver<Vec<PathBuf>>),
@@ -30,6 +32,11 @@ impl SettingsApp {
                 },
             }
         };
+        self.saver_outcome(out)
+    }
+
+    /// What the screen saver settings box asked for.
+    pub(crate) fn saver_outcome(&mut self, out: saverdlg::Outcome) -> Reply {
         match out {
             saverdlg::Outcome::None => Reply::none(),
             saverdlg::Outcome::Redraw => Reply::redraw(),
@@ -37,7 +44,16 @@ impl SettingsApp {
                 self.saver_dlg = None;
                 Reply::redraw_all()
             }
+            saverdlg::Outcome::Browse => {
+                self.open_add(crate::Pick::SaverFolder);
+                Reply::redraw_all()
+            }
             saverdlg::Outcome::Accept => {
+                let missing = self.saver_dlg.as_ref().and_then(|d| d.missing_folder());
+                if let Some(folder) = missing {
+                    self.fail(&tr!("saverdlg-folder-not-found", folder = folder));
+                    return Reply::redraw_all();
+                }
                 if let Some(d) = self.saver_dlg.take() {
                     d.apply(&mut self.want);
                 }
@@ -87,6 +103,9 @@ impl SettingsApp {
                 && p.files.is_empty()
             {
                 p.files.clone_from(pics);
+                if pics.is_empty() && p.saver.note().is_none() {
+                    p.no_photos(&ctx.text);
+                }
             }
         }
         if let Some(rx) = &self.saver_photo

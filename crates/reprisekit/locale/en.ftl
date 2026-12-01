@@ -971,6 +971,9 @@ saver-starfield = Starfield
 saver-mystify = Mystify
 saver-logo = Bouncing logo
 saver-photos = Photos
+# On the Photos screen saver when its folder holds no pictures.
+saver-no-pictures-in = No pictures to show in { $folder }
+saver-no-pictures = No pictures to show
 taskbar-unread = { $title }, { NUMBER($count, useGrouping: "false") } unread
 taskbar-desktop-n = Desktop { NUMBER($n, useGrouping: "false") }
 toolbar-back = Back

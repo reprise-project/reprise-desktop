@@ -19,6 +19,7 @@ const SPEED: &str = "speed";
 const COUNT: &str = "count";
 const CYCLE: &str = "cycle";
 const FOLDER: &str = "folder";
+const BROWSE: &str = "browse";
 const SECONDS: &str = "seconds";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,6 +28,8 @@ pub enum Outcome {
     Redraw,
     Accept,
     Cancel,
+    /// Browse...: pick the Photos folder.
+    Browse,
 }
 
 pub struct SaverDialog {
@@ -111,14 +114,22 @@ impl SaverDialog {
                     W - 2 * MARGIN,
                     &tr!("saverdlg-folder-empty-for-pictures"),
                 ));
+                let browse_x = W - MARGIN - BUTTON_W;
                 items.push(Item::new(
                     FOLDER,
-                    Rect::new(MARGIN, y + 16, W - 2 * MARGIN, 20),
+                    Rect::new(MARGIN, y + 16, browse_x - BUTTON_GAP - MARGIN, 20),
                     Control::Edit {
                         edit: TextEdit::new(s.saver_folder.clone(), false),
                         first: Default::default(),
                         enabled: true,
                     },
+                ));
+                items.push(Item::button(
+                    BROWSE,
+                    Rect::new(browse_x, y + 15, BUTTON_W, BUTTON_H),
+                    &tr!("saverdlg-browse"),
+                    true,
+                    false,
                 ));
                 y += 50;
                 items.push(label("seconds_label", y, &tr!("saverdlg-show-each-for")));
@@ -169,9 +180,33 @@ impl SaverDialog {
         match ev {
             form::Event::Pressed(OK) | form::Event::Default => Outcome::Accept,
             form::Event::Pressed(CANCEL) | form::Event::Cancel => Outcome::Cancel,
+            form::Event::Pressed(BROWSE) => Outcome::Browse,
             form::Event::Redraw | form::Event::Changed(_) => Outcome::Redraw,
             _ => Outcome::None,
         }
+    }
+
+    /// The Photos folder as typed, trimmed; empty for Pictures.
+    pub fn folder(&self) -> Option<String> {
+        match self.form.item(FOLDER).map(|i| &i.control) {
+            Some(Control::Edit { edit, .. }) => Some(edit.text.trim().to_string()),
+            _ => None,
+        }
+    }
+
+    /// Browse... picked `path`: the folder box takes it.
+    pub fn set_folder(&mut self, path: &str) {
+        if let Some(Control::Edit { edit, .. }) = self.form.item_mut(FOLDER).map(|i| &mut i.control)
+        {
+            *edit = TextEdit::new(path.to_string(), false);
+        }
+    }
+
+    /// A typed Photos folder that is not a folder, which OK refuses.
+    pub fn missing_folder(&self) -> Option<String> {
+        let typed = self.folder().filter(|f| !f.is_empty())?;
+        let dir = crate::wallpapers::expand(&typed)?;
+        (!dir.is_dir()).then_some(typed)
     }
 
     /// Put the dialog's values into `s`: only the keys this saver has.
@@ -194,8 +229,8 @@ impl SaverDialog {
         if let Some(on) = f.checked(CYCLE) {
             s.saver_cycle = on;
         }
-        if let Some(Control::Edit { edit, .. }) = f.item(FOLDER).map(|i| &i.control) {
-            s.saver_folder = edit.text.trim().to_string();
+        if let Some(folder) = self.folder() {
+            s.saver_folder = folder;
         }
         if let Some(n) = num(SECONDS) {
             s.saver_photo_seconds = n;

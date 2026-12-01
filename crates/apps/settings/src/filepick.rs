@@ -1,5 +1,6 @@
 //! The file dialog behind Startup Add..., the Background and Login Manager Browse... buttons,
-//! Browse for a program and the Backup page's Export... and Import....
+//! the Photos screen saver's Browse..., Browse for a program and the Backup page's Export... and
+//! Import....
 
 use crate::{SettingsApp, autostart, wallpapers};
 use repriseapp::filedlg::{Driven, type_keep};
@@ -16,6 +17,8 @@ pub(crate) enum Pick {
     /// The Login Manager page's Browse...: the login screen's picture.
     LoginBackground,
     SlideFolder,
+    /// The Photos screen saver settings' Browse...: its folder.
+    SaverFolder,
     /// The Open With chooser's Browse...: a program file.
     Program,
     /// The Backup page's Export... and Import...: a settings bundle.
@@ -44,8 +47,8 @@ fn pick_keep(
 
 impl SettingsApp {
     /// Open the file dialog for `pick`: Add... and Browse... where Settings' last dialog was
-    /// confirmed (else at home and Pictures), Browse for Folder at the slide show's folder and,
-    /// for a program, its folder.
+    /// confirmed (else at home and Pictures), Browse for Folder at the slide show's folder or the
+    /// Photos folder typed (else Pictures) and, for a program, its folder.
     pub(crate) fn open_add(&mut self, pick: Pick) {
         self.add_for = pick;
         let slides = wallpapers::expand(&self.want.slideshow).filter(|p| p.is_dir());
@@ -79,6 +82,21 @@ impl SettingsApp {
             Pick::SlideFolder => (
                 slides.clone().unwrap_or_else(wallpapers::start_dir),
                 slides.is_none(),
+                Fields {
+                    title: tr!("filepick-browse-for-folder"),
+                    accept_label: tr!("filepick-ok"),
+                    mode: DlgMode::Folder,
+                    multiple: false,
+                    filters: Vec::new(),
+                },
+            ),
+            Pick::SaverFolder => (
+                (self.saver_dlg.as_ref())
+                    .and_then(|d| wallpapers::expand(&d.folder()?))
+                    .filter(|p| p.is_dir())
+                    .or_else(|| reprisefs::places::user_dir("PICTURES", "Pictures"))
+                    .unwrap_or_else(home),
+                false,
                 Fields {
                     title: tr!("filepick-browse-for-folder"),
                     accept_label: tr!("filepick-ok"),
@@ -170,6 +188,11 @@ impl SettingsApp {
                 None => self.login_picture(path),
             },
             Pick::SlideFolder => self.slide_folder(path),
+            Pick::SaverFolder => {
+                if let Some(d) = &mut self.saver_dlg {
+                    d.set_folder(&path.to_string_lossy());
+                }
+            }
             Pick::Program if !path.is_file() => {
                 log::warn!("{} is not a file", path.display());
                 return Reply::none();
