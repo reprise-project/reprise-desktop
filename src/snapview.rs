@@ -221,14 +221,33 @@ impl State {
         let Some(win) = self.win(w) else {
             return;
         };
-        let (cw, ch) = client_for(&self.config.theme.metrics, win, target);
+        let m = &self.config.theme.metrics;
+        let (cw, ch) = client_for(m, win, target);
+        let (zw, zh) = FrameGeometry::client_size_for_total(
+            m,
+            target.width,
+            target.height,
+            false,
+            win.chrome(),
+        );
+        // A minimum size past the zone's sticks out of it, but stays inside the work area.
+        let size = (
+            target.width + (cw - zw).max(0),
+            target.height + (ch - zh).max(0),
+        );
+        let (mx, my) = (target.x + target.width / 2, target.y + target.height / 2);
+        let work = self.usable_area(self.output_at(f64::from(mx), f64::from(my)).as_ref());
+        let (x, y) = match work.width > 0 && work.height > 0 {
+            true => crate::window::keep_inside((target.x, target.y), size, work),
+            false => (target.x, target.y),
+        };
         let frame = win.frame_rect();
         if let Some(win) = self.win_mut(w)
             && win.snapped.is_none()
         {
             win.snapped = Some(frame);
         }
-        self.move_to(w, target.x, target.y);
+        self.move_to(w, x, y);
         // An anchor left from a drag-resize would move the window off the zone on commit.
         if let Some(win) = self.win_mut(w) {
             win.resize_anchor = None;
