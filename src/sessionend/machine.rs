@@ -8,8 +8,9 @@
 //!   windows. End Now there ends only the listed holders and goes to Closing.
 //! - A report that could not ask the portal leaves every program unchecked: nothing closes, and
 //!   the box shows at the deadline, unless a report that could ask comes first. A held report
-//!   shows it at once as before. End Now on an unchecked box ends no program: Closing asks each
-//!   to close.
+//!   shows it at once as before. End Now on an unchecked box ends no program and overrides no
+//!   hold: Closing asks each to close, and its box lists what still holds. A report that asks
+//!   and holds nothing leaves the unchecked box up until Closing replaces it.
 //! - Closing asked every window open when it began to close; the box lists what is left at its
 //!   deadline, and End Now there ends every program. It goes on once nothing is left.
 //! - A critical battery goes to Closing and forces at the closing's deadline, never in the turn
@@ -184,9 +185,7 @@ pub(super) fn step(stage: Stage, event: Event, now: Instant) -> (Stage, Vec<Effe
         }
         (
             Stage::Asking {
-                prompted,
-                clear,
-                unchecked,
+                prompted, clear, ..
             },
             Event::Report {
                 held: false,
@@ -200,11 +199,7 @@ pub(super) fn step(stage: Stage, event: Event, now: Instant) -> (Stage, Vec<Effe
                     clear: true,
                     unchecked: false,
                 },
-                // The rows drop the programs listed unchecked.
-                (prompted && unchecked)
-                    .then_some(Prompt)
-                    .into_iter()
-                    .collect(),
+                vec![],
             ),
         },
         (Stage::Asking { .. }, Event::NoReports) => closing(Mode::Waiting),
@@ -227,6 +222,12 @@ pub(super) fn step(stage: Stage, event: Event, now: Instant) -> (Stage, Vec<Effe
             }
             (false, false) => closing(Mode::Waiting),
         },
+        (
+            Stage::Asking {
+                unchecked: true, ..
+            },
+            Event::EndNow,
+        ) => closing(Mode::Waiting),
         (Stage::Asking { .. }, Event::EndNow) => {
             let (s, fx) = closing(Mode::Waiting);
             (s, [vec![EndHolders], fx].concat())
@@ -485,7 +486,7 @@ mod tests {
                     "Apu prompt",
                     "Au",
                     "Au",
-                    end_now,
+                    to_closing,
                     "I stop",
                 ],
             ),
@@ -495,13 +496,13 @@ mod tests {
                     "Apu prompt",
                     "Ccp close arm5 prompt",
                     "Ap prompt",
-                    "Apc prompt",
+                    "Apc",
                     "Apu prompt",
                     to_closing,
                     "Apu",
                     "Apu prompt",
                     "Apu prompt",
-                    end_now,
+                    to_closing,
                     "I stop",
                 ],
             ),
