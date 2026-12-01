@@ -23,7 +23,8 @@ pub fn power_panel_variant(look: &Look) -> Tone {
 /// `v`'s colours; `text` is the host's renderer for `s` and `px` its device size. Cancel and Restart
 /// Into... are push buttons of `cancel`'s look, Blue's in `v` when it is `None`. Each wears the
 /// default ring while it has the focus, and the dotted rectangle too while `cues` shows it. The
-/// Install updates check box is in the same look.
+/// Install updates check box is in the same look. The focused big button's label wears the
+/// dotted rectangle while `cues` shows it.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_power_panel(
     c: &mut Canvas,
@@ -50,6 +51,15 @@ pub fn draw_power_panel(
         access_keys: cues.keys,
         maximized: false,
     };
+    if cues.focus
+        && let Part::Big(i) = p.focus
+        && let Some((choice, true)) = p.shown(i)
+    {
+        let (_, label) = lay.cell_parts(lay.cells[i]);
+        let words = crate::text::split_mnemonic(&choice.label()).0;
+        let ring = ring_round(label.scaled(s), text.measure(&words, true, px), px, s);
+        look::widgets::draw_focus_ring(c, &blue, ring, ON_BAND);
+    }
     let paint = cancel.map_or(blue, |p| Paint {
         s,
         back: Backdrop::Face,
@@ -118,9 +128,34 @@ pub fn draw_updates_box(
     }
 }
 
+/// Design px the focused label's dotted rectangle reaches past its text on each side.
+const RING_PAD_X: i32 = 2;
+/// Design px the focused label's dotted rectangle is taller than its line of text.
+const RING_EXTRA_H: i32 = 3;
+
+/// The dotted rectangle round a `w` px wide line of `px` px text centred in `label`, no wider
+/// than `label`, all in device px at scale `s`.
+fn ring_round(label: Rect, w: i32, px: u32, s: i32) -> Rect {
+    let h = px as i32 + RING_EXTRA_H * s;
+    let w = (w + 2 * RING_PAD_X * s).min(label.width);
+    Rect::new(
+        label.x + (label.width - w) / 2,
+        label.y + (label.height - h) / 2,
+        w,
+        h,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_focused_labels_ring_stays_inside_its_cell_for_a_label_too_wide() {
+        let label = Rect::new(10, 20, 60, 16);
+        assert_eq!(ring_round(label, 40, 11, 1), Rect::new(18, 21, 44, 14));
+        assert_eq!(ring_round(label, 90, 11, 1), Rect::new(10, 21, 60, 14));
+    }
     use crate::blue::Variant;
     use crate::blue::powerpanel::{TileState, icon};
     use crate::interface::Interface;
@@ -209,6 +244,14 @@ mod tests {
                     "turn off pressed",
                     drawn(v, &t, Some((Part::Big(1), Interaction::Pressed)), all, s),
                 );
+                let dots = Cues {
+                    focus: true,
+                    keys: false,
+                };
+                add("turn off focused", drawn(v, &t, None, dots, s));
+                t.focus = Part::Big(2);
+                add("restart focused", drawn(v, &t, None, dots, s));
+                t.focus = Part::Big(1);
                 t.set_shift(true);
                 add("hibernate", drawn(v, &t, None, all, s));
                 t.focus = Part::Cancel;
@@ -219,6 +262,7 @@ mod tests {
                 );
                 let l = untitled(Panel::log_off(Leave::SwitchUser { live: false }));
                 add("log off", drawn(v, &l, None, Cues::NONE, s));
+                add("log off focused", drawn(v, &l, None, dots, s));
                 add(
                     "log off hot",
                     drawn(v, &l, Some((Part::Big(1), Interaction::Hot)), all, s),
@@ -277,6 +321,7 @@ mod tests {
                 got.push((format!("Classic {s} {name}"), fnv(&c)));
             };
             add("turn off", &t, None, Cues::NONE);
+            add("turn off focused", &t, None, Cues::ALL);
             add(
                 "cancel hot",
                 &t,
@@ -354,6 +399,53 @@ mod tests {
             }
         }
         crate::pins::check("interfaces/power_panel_updates", &got);
+    }
+
+    #[test]
+    fn the_focused_choice_wears_a_white_dotted_rectangle_while_cues_show_it() {
+        let dots = Cues {
+            focus: true,
+            keys: false,
+        };
+        let mut p = Panel::turn_off(First::StandBy {
+            live: true,
+            hibernate: false,
+        });
+        let lay = layout(&p, TextUnits::ONE);
+        let label = |i: usize| lay.cell_parts(lay.cells[i]).1;
+        let white_in = |c: &Canvas, r: Rect| {
+            (r.y..r.bottom())
+                .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
+                .filter(|&(x, y)| c.get(x, y) & 0xFF_FFFF == 0xFF_FFFF)
+                .count()
+        };
+        for focus in [0, 1, 2] {
+            p.focus = Part::Big(focus);
+            let hidden = drawn(Variant::Blue, &p, None, Cues::NONE, 1);
+            let shown = drawn(Variant::Blue, &p, None, dots, 1);
+            for i in 0..3 {
+                let r = label(i);
+                let (before, after) = (white_in(&hidden, r), white_in(&shown, r));
+                if i == focus {
+                    assert!(after > before + 30, "{i}: dots round the label");
+                } else {
+                    assert_eq!(after, before, "{i}: no dots");
+                }
+            }
+        }
+        p.focus = Part::Cancel;
+        let (hidden, shown) = (
+            drawn(Variant::Blue, &p, None, Cues::NONE, 1),
+            drawn(Variant::Blue, &p, None, dots, 1),
+        );
+        for i in 0..3 {
+            let r = label(i);
+            assert_eq!(
+                white_in(&shown, r),
+                white_in(&hidden, r),
+                "{i}: Cancel has the focus"
+            );
+        }
     }
 
     #[test]
