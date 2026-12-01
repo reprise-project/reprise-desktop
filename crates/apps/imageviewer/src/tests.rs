@@ -1915,6 +1915,54 @@ mod saving {
     }
 
     #[test]
+    fn a_save_over_a_read_only_file_blames_the_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = folder(&[("a.bmp", 4, 4)]);
+        let target = dir.path().join("b.png");
+        std::fs::write(&target, b"old").unwrap();
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o444)).unwrap();
+        // Root writes through any mode, so there is nothing to check.
+        if std::fs::OpenOptions::new()
+            .write(true)
+            .open(&target)
+            .is_ok()
+        {
+            return;
+        }
+        let mut ctx = test_ctx();
+        let mut v = opened(dir.path().join("a.bmp"));
+        v.saveas_dialog();
+        v.saveas.as_mut().unwrap().dlg.set_filter(0);
+        v.saveas_picked(target.clone());
+        answer(&mut v, &mut ctx, true);
+        land(&mut v, &mut ctx);
+        assert_eq!(
+            error(&v).as_deref(),
+            Some("Cannot save b.png: b.png is read-only.")
+        );
+        assert_eq!(std::fs::read(&target).unwrap(), b"old");
+    }
+
+    #[test]
+    fn a_save_into_a_missing_folder_says_so_and_names_it() {
+        let dir = folder(&[("a.bmp", 4, 4)]);
+        let gone = dir.path().join("gone");
+        let mut ctx = test_ctx();
+        let mut v = opened(dir.path().join("a.bmp"));
+        v.saveas_dialog();
+        v.saveas.as_mut().unwrap().dlg.set_filter(0);
+        v.saveas_picked(gone.join("b.png"));
+        land(&mut v, &mut ctx);
+        assert_eq!(
+            error(&v),
+            Some(format!(
+                "Cannot save b.png: {} no longer exists.",
+                gone.display()
+            ))
+        );
+    }
+
+    #[test]
     fn a_failing_or_panicking_encoder_leaves_the_file_it_would_replace() {
         let dir = folder(&[("a.bmp", 4, 4)]);
         let target = dir.path().join("b.png");

@@ -1324,3 +1324,15 @@ detailspane-fact = { $name } { $value }
 ## A list's column header
 # figure is a live reading the column shows after its name, such as the machine's total "34%".
 listview-header-figure = { $title } { $figure }
+
+# Why a file could not be saved, ending a sentence that names it ("Cannot save photo.png: ...").
+# $folder is the folder it was saved in, $name the file's name.
+write-why =
+    { $kind ->
+        [file-read-only] { $name } is read-only.
+        [denied] you do not have permission to save in { $folder }.
+        [read-only] { $folder } is on a read-only drive.
+        [full] the drive is full.
+        [quota] you have used all the space you are allowed on this drive.
+       *[missing] { $folder } no longer exists.
+    }

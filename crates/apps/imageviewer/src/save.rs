@@ -160,6 +160,17 @@ fn read(path: &Path) -> Result<Vec<u8>, String> {
     reprisefs::ops::read_regular(path, Budget::viewer().file).map_err(|e| e.to_string())
 }
 
+/// Writes `bytes` to `to`, the error worded for the file a link leads to.
+fn write(to: &Path, bytes: &[u8]) -> Result<(), String> {
+    reprisefs::ops::write_document(to, bytes).map_err(|e| {
+        let target = std::fs::canonicalize(to).unwrap_or_else(|_| to.to_path_buf());
+        let folder = target.parent().unwrap_or(Path::new("/"));
+        let name = reprisefs::bincap::label(to);
+        let read_only = reprisefs::ops::is_read_only(&target).then_some(name.as_str());
+        reprisekit::ioerr::write_why(&e, &folder.display().to_string(), read_only)
+    })
+}
+
 /// Writes `from`'s picture, turned as shown, to `to` encoded `how`. When the file changed after
 /// it opened, its picture as it is now is written.
 fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Saved, String> {
@@ -179,7 +190,7 @@ fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Sa
     };
     let picture = fresh.as_ref().unwrap_or(&from.frame);
     let bytes = encode_canvas(&faced(picture, from.by), how, encode)?;
-    reprisefs::ops::write_document(to, &bytes).map_err(|e| e.to_string())?;
+    write(to, &bytes)?;
     Ok(Saved::As)
 }
 
@@ -191,7 +202,7 @@ fn turn_file(from: &Shown, by: Orient) -> Result<Saved, String> {
     }
     let bytes = orient::turned_jpeg(&file, by)
         .map_err(|stuck| tr!("turned-on-screen", why = Why::Exif(stuck).key()))?;
-    reprisefs::ops::write_document(&from.path, &bytes).map_err(|e| e.to_string())?;
+    write(&from.path, &bytes)?;
     Ok(Saved::Turned {
         canvas: faced(&from.frame, by),
         bytes: bytes.len() as u64,
