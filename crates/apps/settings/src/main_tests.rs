@@ -251,6 +251,46 @@ fn find(a: &mut SettingsApp, ctx: &mut Ctx, query: &str) {
     typed(a, ctx, query);
 }
 
+/// Themes list by `Name`, else their folder; a cursor theme's index and a folder without one stay
+/// out, a theme in an earlier root hides the later copy, and two of one name show their folders.
+#[test]
+fn icon_themes_list_by_name_only_those_holding_icons() {
+    let user = tmp("icon-themes-user");
+    let system = tmp("icon-themes-system");
+    let index = |root: &Path, id: &str, text: &str| {
+        std::fs::create_dir_all(root.join(id)).expect("mkdir");
+        std::fs::write(root.join(id).join("index.theme"), text).expect("write");
+    };
+    let theme = |name: &str| {
+        format!("[Icon Theme]\nName={name}\nDirectories=16x16/apps\n\n[16x16/apps]\nSize=16\n")
+    };
+    index(&user, "glacier", &theme("Glacier"));
+    index(&system, "glacier", &theme("Older Copy"));
+    index(&system, "hicolor", &theme("Hicolor"));
+    index(&system, "Adwaita", &theme("Adwaita"));
+    index(&system, "default", "[Icon Theme]\nInherits=Adwaita\n");
+    index(
+        &system,
+        "nameless",
+        "[Icon Theme]\nDirectories=16x16/apps\n",
+    );
+    index(&system, "glacier-mine", &theme("Glacier"));
+    std::fs::create_dir_all(system.join("no-index")).expect("mkdir");
+    let rows: Vec<(String, String)> = icon_themes_in(&[user, system])
+        .into_iter()
+        .map(|t| (t.id, t.name))
+        .collect();
+    let want = [
+        ("Adwaita", "Adwaita"),
+        ("glacier", "Glacier (glacier)"),
+        ("glacier-mine", "Glacier (glacier-mine)"),
+        ("hicolor", "Hicolor"),
+        ("nameless", "nameless"),
+    ]
+    .map(|(id, name)| (id.to_string(), name.to_string()));
+    assert_eq!(rows, want);
+}
+
 #[test]
 fn every_control_on_every_page_has_a_name() {
     let (mut a, mut ctx) = (app("named"), test_ctx());

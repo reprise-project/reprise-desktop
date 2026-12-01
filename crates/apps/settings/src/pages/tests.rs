@@ -34,7 +34,7 @@ fn with(s: &Settings) -> PropSheet {
     registry::sheet(
         s,
         &registry::Sources {
-            icon_themes: &themes(),
+            icon_themes: &icon_themes(),
             gtk_themes: &gtk_themes(),
             qt_tools: true,
             cursor_themes: &cursor_themes(),
@@ -395,8 +395,12 @@ fn a_window_shorter_than_the_sheet_takes_the_foot_first() {
     assert_eq!(Area::of(&s).foot, FOOT);
 }
 
-fn themes() -> Vec<String> {
-    vec!["hicolor".into(), "Adwaita".into()]
+fn icon_themes() -> Vec<registry::ThemeRow> {
+    let row = |id: &str, name: &str| registry::ThemeRow {
+        id: id.into(),
+        name: name.into(),
+    };
+    vec![row("Adwaita", "Adwaita"), row("hicolor", "Hicolor")]
 }
 
 fn reg() -> Vec<Layout> {

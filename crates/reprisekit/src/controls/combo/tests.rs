@@ -54,6 +54,25 @@ fn a_value_the_list_lacks_shows_as_one_added_row() {
 }
 
 #[test]
+fn a_row_standing_for_a_value_is_picked_by_it_and_shows_its_text() {
+    let mut c = combo();
+    c.items[1].value = Some("slate-id".into());
+    c.select_value("slate-id");
+    assert_eq!(c.selected, 1);
+    assert_eq!(c.items[1].stands_for(), "slate-id");
+    assert_eq!(
+        c.items[2].stands_for(),
+        "Harbor",
+        "a row without one stands for its text"
+    );
+    c.select_value("Harbor");
+    assert_eq!(c.selected, 2);
+    c.select_value("gone-id");
+    assert_eq!(c.items.len(), 4, "a value no row stands for is added");
+    assert_eq!((c.selected, c.items[3].text.as_str()), (3, "gone-id"));
+}
+
+#[test]
 fn a_popped_list_draws_alone_as_draw_list_does_and_moves_where_it_was_put() {
     let theme = Theme::default();
     let text = TextRenderer::load(&FontConfig::default());

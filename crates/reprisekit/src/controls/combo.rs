@@ -44,17 +44,13 @@ pub struct ListItem {
     /// The last `keep` bytes of `text` stay whole when the row is cut to an ellipsis
     /// ([`TextRenderer::ellipsize_keeping`]).
     pub keep: usize,
+    /// What the row stands for when that is not its text ([`ListItem::stands_for`]).
+    pub value: Option<String>,
 }
 
 impl ListItem {
     pub fn new(text: impl Into<String>) -> ListItem {
-        ListItem {
-            text: text.into(),
-            icon: None,
-            indent: 0,
-            greyed: false,
-            keep: 0,
-        }
+        ListItem::shell(text, None, 0)
     }
 
     pub fn shell(text: impl Into<String>, icon: Option<Canvas>, indent: i32) -> ListItem {
@@ -64,7 +60,13 @@ impl ListItem {
             indent,
             greyed: false,
             keep: 0,
+            value: None,
         }
+    }
+
+    /// The row's value: [`ListItem::value`], else its text.
+    pub fn stands_for(&self) -> &str {
+        self.value.as_deref().unwrap_or(&self.text)
     }
 }
 
@@ -198,14 +200,24 @@ impl Combo {
     /// Selects the row showing `want`, adding it after the listed rows when they lack it. A row
     /// added for an earlier value goes first.
     pub fn select_text(&mut self, want: &str) {
+        self.select_by(want, |i| i.text == want);
+    }
+
+    /// Selects the row standing for `want` ([`ListItem::stands_for`]), adding a row showing it
+    /// as [`Combo::select_text`] does when none does.
+    pub fn select_value(&mut self, want: &str) {
+        self.select_by(want, |i| i.stands_for() == want);
+    }
+
+    fn select_by(&mut self, want: &str, is: impl Fn(&ListItem) -> bool) {
         if let Some(n) = self.added_at.take() {
             self.items.truncate(n);
         }
-        if !self.items.iter().any(|i| i.text == want) {
+        if !self.items.iter().any(&is) {
             self.added_at = Some(self.items.len());
             self.items.push(ListItem::new(want));
         }
-        self.selected = self.items.iter().position(|i| i.text == want).unwrap_or(0);
+        self.selected = self.items.iter().position(is).unwrap_or(0);
     }
 
     fn matching(&self) -> Option<usize> {
