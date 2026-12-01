@@ -646,17 +646,19 @@ pub fn reorder_row<W>(slots: &[Slot<W>], from: usize, slot: usize) -> Option<Row
 /// The gap among the stored row's [`row_units`] that gap `gap` among the units of `slots`, a row
 /// shown through `shown`, stands for: before the stored unit holding the stored slot at the shown
 /// unit's first place. By place, so the gap before the swapped-in active button stays in view.
+/// When the swap split a unit there (a pinned app's buttons, the first shown before the active
+/// one), the gap is after that unit instead, next to its shown part.
 fn stored_gap<W: Clone>(slots: &[Slot<W>], shown: Shown, gap: usize) -> usize {
     let stored = row_units(&shown.order(slots));
-    match row_units(slots).get(gap) {
-        Some(u) => {
-            let s = u.start;
-            stored
-                .iter()
-                .position(|u| u.contains(&s))
-                .unwrap_or(stored.len())
-        }
-        None => stored.len(),
+    let Some(s) = row_units(slots).get(gap).map(|u| u.start) else {
+        return stored.len();
+    };
+    let Some(i) = stored.iter().position(|u| u.contains(&s)) else {
+        return stored.len();
+    };
+    match shown.slot(s) > s && stored[i].start < s {
+        true => i + 1,
+        false => i,
     }
 }
 

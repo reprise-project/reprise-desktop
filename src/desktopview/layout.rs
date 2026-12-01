@@ -342,14 +342,20 @@ impl State {
             return;
         };
         // Before the first read converts the older build's cells (a file job answering first),
-        // the cell joins them as one: the conversion maps it back.
-        let cell = match view.unconverted {
+        // the cell joins them as one: the conversion maps it back, and each of them compares as
+        // the cell it converts into.
+        let unconverted = view.unconverted;
+        let held = |c: (i32, i32)| match unconverted {
+            true => desktop::from_saved(grid, c),
+            false => c,
+        };
+        // One icon per cell: whoever held it before falls back into the flow.
+        view.positions.retain(|_, c| held(*c) != cell);
+        let saved = match unconverted {
             true => desktop::to_saved(grid, cell),
             false => cell,
         };
-        // One icon per cell: whoever held it before falls back into the flow.
-        view.positions.retain(|_, c| *c != cell);
-        view.positions.insert(name.to_string(), cell);
+        view.positions.insert(name.to_string(), saved);
         view.save();
     }
 
