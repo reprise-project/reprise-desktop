@@ -345,11 +345,18 @@ impl Explorer {
                 query,
                 cancel,
             } = started;
+            let at = Instant::now() + query.budget;
             let paths = run(&query, &cancel);
             let no_tool = paths.is_none();
-            let items: Vec<_> = (paths.iter().flatten())
-                .map(|p| reprisefs::listing::item_at(p, &globs))
-                .collect();
+            let halt = reprisefs::listing::Halt {
+                at,
+                cancel: &cancel,
+            };
+            let items = reprisefs::listing::items_at(
+                paths.as_deref().unwrap_or_default(),
+                &globs,
+                Some(halt),
+            );
             let icons = ReadIcons::read(&items, sizes, scale);
             Found {
                 serial,
