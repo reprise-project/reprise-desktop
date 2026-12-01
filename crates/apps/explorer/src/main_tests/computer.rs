@@ -706,6 +706,15 @@ fn an_image_opened_before_udisks_lists_its_mount_moves_the_tree_under_computer_a
     };
     let reply = ex.volumes_changed(mounted, &mut ctx);
     assert!(reply.redraw, "the tree moved");
+    assert_eq!(
+        ex.crumb_places,
+        [Place::Computer, Place::Folder(stick.clone())],
+        "the crumbs run through Computer to the drive"
+    );
+    assert!(
+        ex.navrow.crumbs.crumbs[1].label.starts_with("N14BSTICK"),
+        "the drive's crumb is its label"
+    );
     wake_until(&mut ex, &mut ctx, |ex| {
         ex.tree.selected.is_some() && ex.tree.selected == ex.tree_path_of(&ex.place)
     });
