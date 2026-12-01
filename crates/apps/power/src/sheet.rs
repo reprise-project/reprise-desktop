@@ -633,7 +633,7 @@ impl Sheet {
         if let Some(item) = page.item_mut("battery_icon") {
             let src = crate::icon_for(&power, &self.pending);
             item.control = Control::Picture {
-                canvas: Some(upscale(&powericon::draw(src), 2)),
+                canvas: Some(powericon::draw_at(src, ICON_PX as u32)),
                 frame: 0,
             };
         }
@@ -681,16 +681,6 @@ fn action_name(page: &Form, id: &str, list: &[&str]) -> Option<String> {
         Some(name) => Some(name.to_string()),
         None => c.items.get(c.selected).map(|i| i.text.clone()),
     }
-}
-
-fn upscale(c: &Canvas, n: u32) -> Canvas {
-    let mut out = Canvas::new(c.width * n, c.height * n);
-    for y in 0..out.height as i32 {
-        for x in 0..out.width as i32 {
-            out.put_raw(x, y, c.get(x / n as i32, y / n as i32));
-        }
-    }
-    out
 }
 
 fn set_track(page: &mut Form, id: &str, level: i64, enabled: bool) {
@@ -746,7 +736,7 @@ fn picture(id: &'static str, x: i32, y: i32, px: i32, canvas: Option<Canvas>) ->
     Item::picture(
         id,
         Rect::new(x, y, px, px),
-        Some(canvas.unwrap_or_else(|| upscale(&powericon::draw(powericon::Source::Ac), 2))),
+        Some(canvas.unwrap_or_else(|| powericon::draw_at(powericon::Source::Ac, ICON_PX as u32))),
     )
 }
 
@@ -975,8 +965,8 @@ mod tests {
         else {
             panic!("the intro icon is a picture with a canvas");
         };
-        let plug = upscale(&powericon::draw(powericon::Source::Ac), 2);
-        assert!(c.pixels == plug.pixels, "the 16 px plug, doubled");
+        let plug = powericon::draw_at(powericon::Source::Ac, 32);
+        assert!(c.pixels == plug.pixels, "the 32 px plug");
     }
 
     /// Every page's text fits under every interface and text size, in Tahoma and in DejaVu

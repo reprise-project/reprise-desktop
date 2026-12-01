@@ -1,6 +1,7 @@
 //! The battery in the notification area: what reprise-power shows on its `reprisetray` item (icon,
 //! tooltip, menu rows) and what a click on it means. The D-Bus side is `reprisetray`'s.
 
+use reprisekit::art::powericon;
 use reprisekit::tr;
 use reprisetray::{Config, Icon, Msg, Node, Raise, Rows, Shown};
 
@@ -91,20 +92,25 @@ pub fn tooltip(p: &Power) -> String {
     }
 }
 
-/// Everything the item shows for a drawn icon (16x16 ARGB big-endian), tooltip, status and power
-/// profiles. While Keep Awake holds (`awake`) the item shows and its tooltip says so.
+/// `src`'s icon at 16 and 32 px (ARGB big-endian), as [`Icon::Pixmaps`] carries them.
+pub fn pixmaps(src: powericon::Source) -> reprisetray::Pixmaps {
+    [powericon::SIZE, 2 * powericon::SIZE]
+        .into_iter()
+        .map(|px| (px as i32, powericon::draw_at(src, px).to_argb_be()))
+        .collect()
+}
+
+/// Everything the item shows for a drawn icon ([`pixmaps`]), tooltip, status and power profiles.
+/// While Keep Awake holds (`awake`) the item shows and its tooltip says so.
 pub fn shown(
-    pixmap: Vec<u8>,
+    pixmaps: reprisetray::Pixmaps,
     tip: String,
     active: bool,
     profiles: &Profiles,
     awake: bool,
 ) -> Shown {
     Shown {
-        icon: Icon::Pixmap {
-            size: reprisekit::art::powericon::SIZE as i32,
-            argb: pixmap,
-        },
+        icon: Icon::Pixmaps(pixmaps),
         tip: match awake {
             true => format!("{tip}\n{}", tr!("tip-awake")),
             false => tip,
@@ -126,7 +132,7 @@ pub fn start(waker: repriseapp::Waker) -> reprisetray::Started {
         raise: Raise::MenuRow(Rows::id(&TrayMsg::OpenProperties)),
     };
     let initial = shown(
-        reprisekit::art::powericon::draw(reprisekit::art::powericon::Source::Ac).to_argb_be(),
+        pixmaps(powericon::Source::Ac),
         tr!("tip-ac"),
         false,
         &Profiles::default(),

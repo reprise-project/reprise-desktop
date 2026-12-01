@@ -168,6 +168,20 @@ icons! {
     NET_LOCK = "net-lock.png";
     /// The limited-connectivity triangle, 7x7.
     NET_LIMITED = "net-limited.png";
+    /// [`BATTERY`] drawn at 32x32.
+    BATTERY_32 = "power-battery-32.png";
+    /// [`BOLT`] drawn at 32x32.
+    BOLT_32 = "power-bolt-32.png";
+    /// [`AC`] drawn at 32x32.
+    AC_32 = "power-ac-32.png";
+    /// [`NET_MONITOR`] drawn at 32x32.
+    NET_MONITOR_32 = "net-monitor-32.png";
+    /// [`NET_PLUG`] drawn at 32x32.
+    NET_PLUG_32 = "net-plug-32.png";
+    /// [`NET_LOCK`] drawn at 12x14.
+    NET_LOCK_32 = "net-lock-32.png";
+    /// [`NET_LIMITED`] drawn at 14x14.
+    NET_LIMITED_32 = "net-limited-32.png";
     /// The Views window with four tiles, 24x24.
     VIEWS_24 = "views-24.png";
     /// The Views window with four tiles, 16x16.

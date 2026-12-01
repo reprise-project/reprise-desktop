@@ -409,12 +409,25 @@ impl Edges {
     }
 }
 
-pub fn shown(pixmap: Vec<u8>, tip: String, active: bool, menu: &MenuShape) -> Shown {
+/// `icon` (with the padlock when `vpn`, the limited badge when `limited`) at 16 and 32 px, as
+/// [`Icon::Pixmaps`] carries them.
+pub fn pixmaps(icon: NetIcon, vpn: bool, limited: bool) -> reprisetray::Pixmaps {
+    let small = reprisekit::art::neticon::SIZE;
+    [small, 2 * small]
+        .into_iter()
+        .map(|px| {
+            let mut drawn = reprisekit::art::neticon::draw_at(icon, vpn, px);
+            if limited {
+                reprisekit::art::neticon::badge_limited(&mut drawn);
+            }
+            (px as i32, drawn.to_argb_be())
+        })
+        .collect()
+}
+
+pub fn shown(pixmaps: reprisetray::Pixmaps, tip: String, active: bool, menu: &MenuShape) -> Shown {
     Shown {
-        icon: Icon::Pixmap {
-            size: reprisekit::art::neticon::SIZE as i32,
-            argb: pixmap,
-        },
+        icon: Icon::Pixmaps(pixmaps),
         tip,
         active,
         nodes: menu_nodes(menu),
@@ -434,7 +447,7 @@ pub fn start(waker: repriseapp::Waker) -> reprisetray::Started {
         raise: Raise::MenuRow(Rows::id(&TrayMsg::Folder)),
     };
     let initial = shown(
-        reprisekit::art::neticon::draw(NetIcon::WiredUnplugged, false).to_argb_be(),
+        pixmaps(NetIcon::WiredUnplugged, false, false),
         tr!("tray-no-adapters"),
         false,
         &MenuShape::default(),
@@ -445,6 +458,23 @@ pub fn start(waker: repriseapp::Waker) -> reprisetray::Started {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_icon_goes_out_at_16_and_32_px_each_drawn_for_its_size() {
+        let all = pixmaps(NetIcon::Wireless(3), true, true);
+        let sizes: Vec<i32> = all.iter().map(|(px, _)| *px).collect();
+        assert_eq!(sizes, [16, 32]);
+        for (px, argb) in &all {
+            assert_eq!(argb.len(), (px * px * 4) as usize, "{px} px");
+        }
+        let mut big = reprisekit::art::neticon::draw32(NetIcon::Wireless(3), true);
+        reprisekit::art::neticon::badge_limited(&mut big);
+        assert_eq!(
+            all[1].1,
+            big.to_argb_be(),
+            "the 32 px art, not the 16 px doubled"
+        );
+    }
 
     fn wired(state: nm::State, carrier: bool, speed: u32) -> nm::Device {
         nm::Device {

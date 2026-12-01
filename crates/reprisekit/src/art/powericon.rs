@@ -1,6 +1,6 @@
-//! The notification area's power icons, 16x16, from the PNGs in [`icons`]:
-//! a plug on AC without a battery, and a battery whose fill follows the
-//! charge (blue, yellow when low, red when critical) with a bolt while charging.
+//! The notification area's power icons, 16x16 and 32x32, from the PNGs in [`icons`]: a plug on
+//! AC without a battery, and a battery whose fill follows the charge (blue, yellow when low, red
+//! when critical) with a bolt while charging.
 
 use crate::art::icons;
 use crate::raster::{Canvas, Rect};
@@ -24,7 +24,7 @@ const FILL_LOW: Color = Color::rgb(236, 196, 0);
 const FILL_CRITICAL: Color = Color::rgb(200, 24, 24);
 
 /// Battery outline (1, 4) to (12, 11) with its nub at column 13; the fill
-/// covers columns 2..=11 of rows 5..=10.
+/// covers columns 2..=11 of rows 5..=10. The 32 px battery doubles them.
 const FILL_X: (i32, i32) = (2, 11);
 const FILL_Y: (i32, i32) = (5, 10);
 
@@ -39,16 +39,26 @@ pub fn fill_columns(percent: u8) -> i32 {
 }
 
 pub fn draw(src: Source) -> Canvas {
-    let mut c = Canvas::new(SIZE, SIZE);
+    draw_at(src, SIZE)
+}
+
+/// `src`'s icon `px` square: 16, or 32 from the 32 px art.
+pub fn draw_at(src: Source, px: u32) -> Canvas {
+    let k = if px >= 2 * SIZE { 2 } else { 1 };
+    let (ac, battery, bolt) = match k {
+        2 => (&icons::AC_32, &icons::BATTERY_32, &icons::BOLT_32),
+        _ => (&icons::AC, &icons::BATTERY, &icons::BOLT),
+    };
+    let mut c = Canvas::new(SIZE * k as u32, SIZE * k as u32);
     match src {
-        Source::Ac => icons::AC.paint(&mut c, 0, 0, 1),
+        Source::Ac => ac.paint(&mut c, 0, 0, 1),
         Source::Battery {
             percent,
             charging,
             low,
             critical,
         } => {
-            icons::BATTERY.paint(&mut c, 0, 0, 1);
+            battery.paint(&mut c, 0, 0, 1);
             let fill = if critical {
                 FILL_CRITICAL
             } else if low {
@@ -58,11 +68,16 @@ pub fn draw(src: Source) -> Canvas {
             };
             let cols = fill_columns(percent);
             c.fill_rect(
-                Rect::new(FILL_X.0, FILL_Y.0, cols, FILL_Y.1 - FILL_Y.0 + 1),
+                Rect::new(
+                    FILL_X.0 * k,
+                    FILL_Y.0 * k,
+                    cols * k,
+                    (FILL_Y.1 - FILL_Y.0 + 1) * k,
+                ),
                 fill,
             );
             if charging {
-                icons::BOLT.paint(&mut c, 0, 0, 1);
+                bolt.paint(&mut c, 0, 0, 1);
             }
         }
     }
@@ -160,5 +175,53 @@ mod tests {
         assert_eq!(px(&c, 3, 4), Some(OUTLINE));
         assert_eq!(px(&c, 12, 15), Some(OUTLINE), "the cord");
         assert_eq!(px(&c, 0, 0), None);
+    }
+
+    #[test]
+    fn the_32_px_icons_are_their_own_drawings() {
+        let ac = draw_at(Source::Ac, 32);
+        assert_eq!((ac.width, ac.height), (32, 32));
+        assert_eq!(px(&ac, 10, 3), Some(PRONG));
+        assert_eq!(px(&ac, 12, 12), Some(PLUG));
+        assert_eq!(px(&ac, 6, 8), Some(OUTLINE));
+        assert_ne!(ac.pixels, draw(Source::Ac).resample_box(32, 32).pixels);
+        let half = draw_at(
+            Source::Battery {
+                percent: 50,
+                charging: true,
+                low: false,
+                critical: false,
+            },
+            32,
+        );
+        assert_eq!(px(&half, 2, 8), Some(OUTLINE));
+        assert_eq!(px(&half, 27, 15), Some(OUTLINE), "the terminal nub");
+        assert_eq!(px(&half, 5, 12), Some(FILL_OK));
+        assert_eq!(px(&half, 20, 20), Some(BODY), "past half");
+        assert_eq!(px(&half, 15, 12), Some(BOLT));
+        let mut got = Vec::new();
+        for src in [
+            Source::Ac,
+            Source::Battery {
+                percent: 72,
+                charging: true,
+                low: false,
+                critical: false,
+            },
+            Source::Battery {
+                percent: 8,
+                charging: false,
+                low: true,
+                critical: false,
+            },
+        ] {
+            for size in [SIZE, 2 * SIZE] {
+                got.push((
+                    format!("{src:?} {size}"),
+                    crate::pins::fnv(&draw_at(src, size)),
+                ));
+            }
+        }
+        crate::pins::check("art/powericon", &got);
     }
 }

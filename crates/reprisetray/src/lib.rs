@@ -53,8 +53,17 @@ pub enum Raise {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Icon {
     Name(String),
-    Pixmap { size: i32, argb: Vec<u8> },
+    Pixmap {
+        size: i32,
+        argb: Vec<u8>,
+    },
+    /// One picture drawn at several square sizes: the host takes the one that fits its icon at
+    /// the output's scale.
+    Pixmaps(Pixmaps),
 }
+
+/// Square ARGB32 pixmaps (big-endian per pixel), each with its side.
+pub type Pixmaps = Vec<(i32, Vec<u8>)>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Node {
@@ -570,7 +579,7 @@ impl Item {
     fn icon_name(&self) -> String {
         self.0.with(|s| match &s.shown.icon {
             Icon::Name(n) => n.clone(),
-            Icon::Pixmap { .. } => String::new(),
+            Icon::Pixmap { .. } | Icon::Pixmaps(_) => String::new(),
         })
     }
 
@@ -579,6 +588,9 @@ impl Item {
         self.0.with(|s| match &s.shown.icon {
             Icon::Name(_) => Vec::new(),
             Icon::Pixmap { size, argb } => vec![(*size, *size, argb.clone())],
+            Icon::Pixmaps(all) => (all.iter())
+                .map(|(size, argb)| (*size, *size, argb.clone()))
+                .collect(),
         })
     }
 
