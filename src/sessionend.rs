@@ -19,10 +19,11 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use reprisebus::polkit::Verdict;
-use reprisekit::controls::endsession::{self, Choice, Goal, Row};
+use reprisekit::controls::endsession::{self, Choice, Goal, Refill, Row};
+use reprisekit::controls::form::CONSENT_ARM;
 use reprisekit::powerpanel::Updates;
 use reprisekit::tr;
 use smithay::reexports::calloop::{
@@ -86,6 +87,9 @@ pub struct Ending {
     overridden: Vec<Holder>,
     /// The processes behind the program rows the box last drew: End Now ends no other.
     listed: Vec<i32>,
+    /// When the open box last listed a name more than it had, or a process it had not: End Now
+    /// waits [`CONSENT_ARM`] after it, Cancel does not. A reworded or reordered row starts nothing.
+    rows_added: Option<Instant>,
     /// The portal's holds in the last report that asked it: while it can't be asked, they give
     /// their programs' rows a reason and hold nothing.
     reasons: Vec<Holder>,
@@ -405,6 +409,7 @@ fn start(
         holders: None,
         overridden: Vec::new(),
         listed: Vec::new(),
+        rows_added: None,
         reasons: Vec::new(),
         stop,
         timer: None,
@@ -674,6 +679,11 @@ pub fn answer(state: &mut State, choice: Choice) {
     // A critical end's box has no Cancel; Escape or its close box leave it up.
     let critical = (state.ending.as_ref()).is_some_and(|e| e.stage.critical());
     if critical && choice == Choice::Cancel {
+        return;
+    }
+    let fresh = |e: &Ending| (e.rows_added).is_some_and(|t| t.elapsed() < CONSENT_ARM);
+    if choice == Choice::EndNow && state.ending.as_ref().is_some_and(fresh) {
+        log::info!("session end: End Now right after a new row, ignored");
         return;
     }
     if let Some(i) = prompt_index(state) {
@@ -2178,8 +2188,10 @@ fn sync_prompt(state: &mut State) {
             reason: tr!("pow-screen-recording-reason"),
         });
     }
-    let listed = programs.iter().filter_map(|p| p.pid).collect();
+    let listed: Vec<i32> = programs.iter().filter_map(|p| p.pid).collect();
+    let mut gained = false;
     if let Some(e) = state.ending.as_mut() {
+        gained = listed.iter().any(|p| !e.listed.contains(p));
         e.listed = listed;
     }
     match prompt_index(state) {
@@ -2191,12 +2203,16 @@ fn sync_prompt(state: &mut State) {
                         && endsession::unchecked(page) == fields.unchecked
                 }) =>
         {
-            let changed = state.dialogs.views[i]
-                .dialog
-                .end_session_form()
-                .is_some_and(|f| endsession::set_rows(f, &fields.rows, std::time::Instant::now()));
-            if changed {
+            let refill = (state.dialogs.views[i].dialog.end_session_form())
+                .map_or(Refill::Same, |f| endsession::set_rows(f, &fields.rows));
+            if refill != Refill::Same {
                 state.redraw_dialog(i);
+            }
+            // A new pid under an unchanged name (another Notepad) counts as a new row.
+            if (refill == Refill::Added || gained)
+                && let Some(e) = state.ending.as_mut()
+            {
+                e.rows_added = Some(Instant::now());
             }
         }
         found => {
@@ -2479,6 +2495,7 @@ mod tests {
             holders: None,
             overridden: Vec::new(),
             listed: Vec::new(),
+            rows_added: None,
             reasons: Vec::new(),
             stop: None,
             timer: None,
@@ -2667,6 +2684,7 @@ mod tests {
             holders: None,
             overridden: Vec::new(),
             listed: Vec::new(),
+            rows_added: None,
             reasons: Vec::new(),
             stop: None,
             timer: None,
@@ -2715,6 +2733,7 @@ mod tests {
             holders: None,
             overridden: Vec::new(),
             listed: Vec::new(),
+            rows_added: None,
             reasons: Vec::new(),
             stop: None,
             timer: None,
@@ -2849,6 +2868,7 @@ mod tests {
             holders: None,
             overridden: Vec::new(),
             listed: Vec::new(),
+            rows_added: None,
             reasons: Vec::new(),
             stop: None,
             timer: None,
@@ -2904,6 +2924,7 @@ mod tests {
             holders: None,
             overridden: Vec::new(),
             listed: Vec::new(),
+            rows_added: None,
             reasons: Vec::new(),
             stop: None,
             timer: None,
@@ -3659,6 +3680,7 @@ mod tests {
             holders: None,
             overridden: Vec::new(),
             listed: Vec::new(),
+            rows_added: None,
             reasons: Vec::new(),
             stop: None,
             timer: None,
@@ -3708,6 +3730,7 @@ mod tests {
             holders: None,
             overridden: Vec::new(),
             listed: Vec::new(),
+            rows_added: None,
             reasons: Vec::new(),
             stop: None,
             timer: None,
@@ -3740,6 +3763,7 @@ mod tests {
             holders: None,
             overridden: Vec::new(),
             listed: Vec::new(),
+            rows_added: None,
             reasons: Vec::new(),
             stop: None,
             timer: None,
@@ -3776,6 +3800,7 @@ mod tests {
             holders: None,
             overridden: Vec::new(),
             listed: Vec::new(),
+            rows_added: None,
             reasons: Vec::new(),
             stop: None,
             timer: None,
@@ -3831,7 +3856,7 @@ mod tests {
         tap(&mut h, Physical, KEY_N);
         alt(&mut h, false);
         assert_eq!(stage(&h), up, "a row added in that turn holds Alt+N back");
-        arm(&mut h);
+        age_end_now(&mut h);
         alt(&mut h, true);
         tap(&mut h, Physical, KEY_N);
         alt(&mut h, false);
@@ -4039,6 +4064,7 @@ mod tests {
             holders: Some(Vec::new()),
             overridden: Vec::new(),
             listed: Vec::new(),
+            rows_added: None,
             reasons: Vec::new(),
             stop: None,
             timer: None,
@@ -4056,7 +4082,7 @@ mod tests {
             reason: "Finishing the screen recording".into(),
         };
         assert!(
-            !endsession::set_rows(form, &[row], std::time::Instant::now()),
+            endsession::set_rows(form, &[row]) == Refill::Same,
             "its one row"
         );
         h.state.recording = None;
@@ -4085,6 +4111,7 @@ mod tests {
             holders: Some(vec![copying]),
             overridden: Vec::new(),
             listed: Vec::new(),
+            rows_added: None,
             reasons: Vec::new(),
             stop: None,
             timer: None,
@@ -4104,7 +4131,7 @@ mod tests {
             reason: "Copying files".into(),
         };
         assert!(
-            !endsession::set_rows(form, &[row], std::time::Instant::now()),
+            endsession::set_rows(form, &[row]) == Refill::Same,
             "one row for the window and its reason"
         );
         h.state.ending.as_mut().unwrap().holders = Some(Vec::new());
@@ -4130,6 +4157,7 @@ mod tests {
             holders: Some(Vec::new()),
             overridden: Vec::new(),
             listed: Vec::new(),
+            rows_added: None,
             reasons: Vec::new(),
             stop: None,
             timer: None,
@@ -4437,6 +4465,7 @@ mod tests {
             holders: None,
             overridden: Vec::new(),
             listed: Vec::new(),
+            rows_added: None,
             reasons: Vec::new(),
             stop: None,
             timer: None,
@@ -4464,7 +4493,7 @@ mod tests {
     fn listed(h: &mut crate::harness::Harness, rows: &[Row]) -> bool {
         let i = prompt_index(&h.state).expect("the prompt");
         let form = h.state.dialogs.views[i].dialog.end_session_form().unwrap();
-        !endsession::set_rows(form, rows, std::time::Instant::now())
+        endsession::set_rows(form, rows) == Refill::Same
     }
 
     #[test]
@@ -4743,6 +4772,84 @@ mod tests {
         start_closing(&mut h.state);
         let e = h.state.ending.as_ref().unwrap();
         assert!(e.listed.is_empty(), "a closed box lists nothing");
+    }
+
+    fn unsaved(pid: i32) -> Holder {
+        Holder {
+            who: "reprise.notepad".into(),
+            why: "The text has unsaved changes".into(),
+            shutdown_only: false,
+            pid: Some(pid),
+        }
+    }
+
+    /// Ages End Now's own wait, as if [`CONSENT_ARM`] went by.
+    fn age_end_now(h: &mut crate::harness::Harness) {
+        let e = h.state.ending.as_mut().unwrap();
+        e.rows_added = e.rows_added.map(|t| t - CONSENT_ARM);
+    }
+
+    #[test]
+    fn end_now_waits_again_when_another_process_takes_a_listed_name() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut a = h.connect_as(NO_PID);
+        h.map_titled(&mut a, "reprise.notepad", "Untitled - Notepad", (400, 300));
+        let mut b = h.connect_as(NO_PID + 1);
+        h.map_titled(&mut b, "reprise.notepad", "Untitled - Notepad", (400, 300));
+        asking(&mut h, Goal::Restart);
+        hear(&mut h.state, vec![unsaved(NO_PID)]);
+        let row = Row {
+            name: "Untitled - Notepad".into(),
+            reason: "The text has unsaved changes".into(),
+        };
+        assert!(listed(&mut h, std::slice::from_ref(&row)));
+        hear(&mut h.state, vec![unsaved(NO_PID + 1)]);
+        assert!(listed(&mut h, &[row]), "the row looks the same");
+        let e = h.state.ending.as_ref().unwrap();
+        assert_eq!(e.listed, [NO_PID + 1], "but stands for the other Notepad");
+        answer(&mut h.state, Choice::EndNow);
+        assert!(
+            prompt_index(&h.state).is_some(),
+            "End Now at once does nothing"
+        );
+        assert!(h.state.ending.as_ref().unwrap().overridden.is_empty());
+        age_end_now(&mut h);
+        answer(&mut h.state, Choice::EndNow);
+        let e = h.state.ending.as_ref().unwrap();
+        assert_eq!(e.overridden, [unsaved(NO_PID + 1)], "End Now later ends it");
+    }
+
+    #[test]
+    fn a_row_added_in_place_holds_back_end_now_and_leaves_cancel_in_reach() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect_as(NO_PID);
+        h.map_titled(&mut c, "reprise.notepad", "notes.txt - Notepad", (400, 300));
+        asking(&mut h, Goal::LogOff);
+        hear(&mut h.state, vec![unsaved(NO_PID)]);
+        let i = prompt_index(&h.state).expect("the box");
+        let form = h.state.dialogs.views[i].dialog.end_session_form().unwrap();
+        form.consent_focused(Instant::now() - CONSENT_ARM);
+        let backup = Holder {
+            who: "org.example.Backup".into(),
+            why: "Backing up".into(),
+            shutdown_only: false,
+            pid: None,
+        };
+        hear(&mut h.state, vec![unsaved(NO_PID), backup]);
+        let form = h.state.dialogs.views[i].dialog.end_session_form().unwrap();
+        assert!(
+            form.consent_press(Instant::now()),
+            "the box still takes a click on Cancel"
+        );
+        answer(&mut h.state, Choice::EndNow);
+        assert!(
+            prompt_index(&h.state).is_some(),
+            "End Now at once does nothing"
+        );
+        answer(&mut h.state, Choice::Cancel);
+        assert!(h.state.ending.is_none(), "Cancel ends nothing and answers");
     }
 
     #[test]

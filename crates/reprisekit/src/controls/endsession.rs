@@ -1,5 +1,3 @@
-use std::time::Instant;
-
 use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use crate::controls::form::{self, Control, Event, Form, Item};
 use crate::controls::listbox::{self, ListBox};
@@ -259,20 +257,28 @@ pub fn clamp_top(form: &mut Form) {
     }
 }
 
-/// Show `rows` in `form`'s list; true when that changed it. A row it adds starts the form's arm
-/// again at `now` ([`Form::consent_focused`]), so End Now takes no press or key that came before
-/// the row could be seen.
-pub fn set_rows(form: &mut Form, rows: &[Row], now: Instant) -> bool {
+/// What [`set_rows`] did to the list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refill {
+    Same,
+    /// Rows went, were reworded or moved.
+    Changed,
+    /// A name came, or came once more: the host holds End Now back until it could be seen.
+    Added,
+}
+
+/// Show `rows` in `form`'s list.
+pub fn set_rows(form: &mut Form, rows: &[Row]) -> Refill {
     let Some(item) = form.item_mut(LIST) else {
-        return false;
+        return Refill::Same;
     };
     let shown = shown(item.rect);
     let Control::ListBox { list: lb, .. } = &mut item.control else {
-        return false;
+        return Refill::Same;
     };
     let mut new = list(rows);
     if new.items == lb.items && new.detail == lb.detail {
-        return false;
+        return Refill::Same;
     }
     let count = |items: &[String], n: &String| items.iter().filter(|m| *m == n).count();
     let added = (new.items.iter()).any(|n| count(&new.items, n) > count(&lb.items, n));
@@ -283,9 +289,10 @@ pub fn set_rows(form: &mut Form, rows: &[Row], now: Instant) -> bool {
     new.top = lb.top.min(new.items.len().saturating_sub(shown));
     *lb = new;
     if added {
-        form.consent_focused(now);
+        Refill::Added
+    } else {
+        Refill::Changed
     }
-    true
 }
 
 pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, px: u32) {
@@ -295,6 +302,8 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, px: u32
 
 #[cfg(test)]
 mod tests {
+    use std::time::Instant;
+
     use super::*;
     use crate::interface::Interface;
     use crate::interfaces::theme_for;
@@ -379,20 +388,26 @@ mod tests {
     }
 
     #[test]
-    fn a_row_added_in_place_starts_the_arm_again_and_a_reworded_one_does_not() {
+    fn only_a_row_added_in_place_counts_as_added_and_it_keeps_the_forms_arm() {
         use crate::controls::form::CONSENT_ARM;
         let (text, px) = rend();
         let mut f = form(&fields(), &text, px, TextUnits::ONE);
         let now = Instant::now();
         f.consent_focused(now - CONSENT_ARM);
-        assert!(f.consent_press(now), "armed");
         let mut rows = fields().rows;
         rows[0].reason = "Reworded".into();
-        assert!(set_rows(&mut f, &rows, now));
-        assert!(f.consent_press(now), "a reworded row keeps the arm");
+        assert_eq!(set_rows(&mut f, &rows), Refill::Changed, "a new reason");
+        rows.reverse();
+        assert_eq!(
+            set_rows(&mut f, &rows),
+            Refill::Changed,
+            "the rows in another order"
+        );
         rows.push(row("Untitled - Notepad", ""));
-        assert!(set_rows(&mut f, &rows, now));
-        assert!(!f.consent_press(now), "a second Notepad starts it again");
+        assert_eq!(set_rows(&mut f, &rows), Refill::Added, "a second Notepad");
+        rows.pop();
+        assert_eq!(set_rows(&mut f, &rows), Refill::Changed, "a row gone");
+        assert!(f.consent_press(now), "Cancel stays in reach");
     }
 
     #[test]
@@ -570,11 +585,11 @@ mod tests {
             list.selected = Some(1);
         }
         assert!(
-            !set_rows(&mut f, &fields().rows, Instant::now()),
+            set_rows(&mut f, &fields().rows) == Refill::Same,
             "the same rows change nothing"
         );
         let fewer = [row("Text Editor", "There are unsaved documents")];
-        assert!(set_rows(&mut f, &fewer, Instant::now()));
+        assert_eq!(set_rows(&mut f, &fewer), Refill::Changed);
         assert_eq!(
             rows_of(&f),
             (
@@ -583,7 +598,7 @@ mod tests {
                 Some(0)
             )
         );
-        assert!(set_rows(&mut f, &[], Instant::now()));
+        assert_eq!(set_rows(&mut f, &[]), Refill::Changed);
         assert_eq!(rows_of(&f).2, None, "a program gone takes the pick with it");
     }
 
