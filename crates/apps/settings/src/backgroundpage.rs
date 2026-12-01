@@ -574,15 +574,14 @@ pub fn live_slide<'a>(
 /// the one picked before, else the pending `wallpaper`'s folder; `None`
 /// when neither is a folder on disk.
 pub fn slideshow_start(last: &str, wallpaper: &str) -> Option<String> {
-    if expand(last).is_some_and(|p| p.is_dir()) {
+    if expand(last).is_some_and(|p| crate::wallpapers::is_folder(p) == Some(true)) {
         return Some(last.to_string());
     }
     if builtin(wallpaper).is_some() {
         return None;
     }
     let parent = expand(wallpaper)?.parent()?.to_path_buf();
-    parent
-        .is_dir()
+    (crate::wallpapers::is_folder(parent.clone()) == Some(true))
         .then(|| parent.to_string_lossy().into_owned())
 }
 

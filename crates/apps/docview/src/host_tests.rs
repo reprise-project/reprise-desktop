@@ -479,6 +479,29 @@ fn a_click_on_a_thumbnail_goes_to_its_page() {
 }
 
 #[test]
+fn a_scale_change_keeps_the_point_at_the_views_top() {
+    let mut v = opened(fixture::pages(&[(200, 100); 8]));
+    let mut ctx = test_ctx();
+    key(&mut v, u32::from(b'0'), true, &mut ctx);
+    v.follow_fraction(MAIN, Some(1.25));
+    v.frame(&ctx).unwrap();
+    v.pages.top = 300;
+    // The page at the view's top, and how far down it the top is.
+    let at_top = |f: &pages::Frame| {
+        let y = f.lay.device_view().y;
+        let i = (0..8).find(|&i| f.page(i).bottom() > y).unwrap();
+        let r = f.page(i);
+        (i, f64::from(y - r.y) / f64::from(r.height))
+    };
+    let (i, before) = at_top(&v.frame(&ctx).unwrap());
+    assert!(before > 0.1, "the top is inside page {i}: {before}");
+    v.follow_fraction(MAIN, Some(1.75));
+    let (j, after) = at_top(&v.frame(&ctx).unwrap());
+    assert_eq!(j, i);
+    assert!((after - before).abs() < 0.01, "{before} then {after}");
+}
+
+#[test]
 fn at_scale_1_5_the_pages_draw_in_the_layer_at_device_px_and_keep_their_100_percent_size() {
     let mut v = opened(fixture::pages(&[(200, 100); 2]));
     let mut ctx = test_ctx();

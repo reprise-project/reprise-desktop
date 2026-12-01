@@ -844,11 +844,7 @@ impl TaskMgr {
                 continue;
             }
             dragged = true;
-            if col.width == columns::spec(*c).width {
-                self.widths.remove(c);
-            } else {
-                self.widths.insert(*c, col.width);
-            }
+            self.widths.insert(*c, col.width);
         }
         if dragged {
             self.refit = true;

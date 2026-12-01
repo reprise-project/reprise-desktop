@@ -60,7 +60,8 @@ impl Paint {
                 self.commit_text();
                 self.pick_tool(Tool::Select);
                 let l = self.lay(ctx);
-                let (x, y) = self.to_picture(&l, l.view.x, l.view.y);
+                let corner = l.view.scaled_by(self.d());
+                let (x, y) = l.map.picture_of((corner.x, corner.y));
                 self.doc.paste(pic, (x.max(0), y.max(0)));
                 self.hold_scroll(ctx);
             }
@@ -328,7 +329,8 @@ impl Paint {
         if !l.view.contains(x, y) || self.bar_at(&l, x, y, ctx).is_some() {
             return Shape::Default;
         }
-        sizehandles::hit(&self.handles(&l), x, y).map_or(Shape::Default, |h| h.shape())
+        self.handle_at(&l, x, y)
+            .map_or(Shape::Default, |h| h.shape())
     }
 
     /// A sizing drag's motion to (`x`, `y`): the size and the pointer's place follow, and past the
@@ -472,7 +474,7 @@ impl Paint {
                     return Reply::none();
                 }
                 if button == BTN_LEFT
-                    && let Some(h) = sizehandles::hit(&self.handles(&l), x, y)
+                    && let Some(h) = self.handle_at(&l, x, y)
                 {
                     self.commit_text();
                     self.doc.finish();

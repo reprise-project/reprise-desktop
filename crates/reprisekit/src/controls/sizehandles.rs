@@ -163,9 +163,14 @@ pub fn device_layout(sheet: Rect, k: i32) -> Layout {
 
 /// The handle under `(x, y)`.
 pub fn hit(lay: &Layout, x: i32, y: i32) -> Option<Handle> {
+    device_hit(lay, 1, x, y)
+}
+
+/// [`hit`] on a [`device_layout`] of `k` device px a handle px, at device px `(x, y)`.
+pub fn device_hit(lay: &Layout, k: i32, x: i32, y: i32) -> Option<Handle> {
     Handle::ALL
         .into_iter()
-        .find(|&h| lay.rect(h).inset(-SLOP).contains(x, y))
+        .find(|&h| lay.rect(h).inset(-SLOP * k).contains(x, y))
 }
 
 /// The handles in the look's highlight colour.

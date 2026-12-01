@@ -226,8 +226,12 @@ impl Paint {
     }
 
     /// After the device scale moved from `before`: a picture px's logical size changed with it,
-    /// so the scroll offsets follow to keep the picture px at the view's top-left.
+    /// so the scroll offsets follow to keep the picture px at the view's top-left. A sizing drag,
+    /// counted in the old device px, is dropped.
     pub(crate) fn rescaled(&mut self, before: f64) {
+        if self.d() != before {
+            self.sizing = None;
+        }
         let unit = |d: f64| Map::new(d, self.zoom, (0, 0)).unit();
         let ratio = unit(self.d()) / unit(before);
         let keep = |top: i32| match top {
@@ -291,6 +295,18 @@ impl Paint {
     /// The sizing handles around the picture.
     pub(crate) fn handles(&self, l: &Lay) -> sizehandles::Layout {
         sizehandles::layout(self.on_window(l, self.doc.img.bounds()))
+    }
+
+    /// The sizing handle under window point `(x, y)`: at a fractional scale, the one the layer
+    /// draws on the picture's device edges.
+    pub(crate) fn handle_at(&self, l: &Lay, x: i32, y: i32) -> Option<sizehandles::Handle> {
+        let Some(d) = self.fraction else {
+            return sizehandles::hit(&self.handles(l), x, y);
+        };
+        let k = mapping::base(d);
+        let lay = sizehandles::device_layout(l.map.device_rect(self.doc.img.bounds()), k);
+        let (dx, dy) = self.to_device(l, x, y);
+        sizehandles::device_hit(&lay, k, dx, dy)
     }
 
     /// Holds both scroll offsets to their range after a zoom, resize or picture change.
@@ -562,7 +578,7 @@ impl Paint {
         draw_workspace(c, &ground, c.bounds());
         let view = Rect::new(0, 0, dv.width, dv.height);
         self.draw_picture(c, &m, view, ctx);
-        // The handles sit on the picture's device edges; their hit stays on the logical layout.
+        // The handles sit on the picture's device edges, where `handle_at` hits them.
         let k = ground.s;
         let one = Look { s: 1, ..ground };
         let sheet = m.device_rect(self.doc.img.bounds());

@@ -975,6 +975,38 @@ fn image_name_takes_the_spare_width_and_a_narrowed_column_gives_it_more() {
 }
 
 #[test]
+fn a_column_dragged_to_its_own_width_under_a_wider_title_stays_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ctx = ctx();
+    let mut t = loaded(&mut ctx);
+    t.restore(dir.path().join("taskmgr.toml"));
+    open(&mut t, &mut ctx, Page::Processes);
+    let last = t.columns.len() - 1;
+    let own = columns::spec(t.columns[last]).width;
+    t.procs.view.columns[last].title = "A title far wider than the column".into();
+    t.refit = true;
+    pages::follow_form(&mut t, &ctx);
+    let wide = t.procs.view.columns[last].width;
+    assert!(wide > own, "the title widens it: {wide}");
+    let r = pages::layout(&t, &ctx).list.unwrap();
+    let l = t.procs.layout(r, &ctx);
+    let (edge, y) = (edges(&t, &l)[last], l.header.y + 4);
+    let to = edge - (wide - own);
+    press_at(&mut t, &mut ctx, (edge, y));
+    t.event(
+        MAIN,
+        Event::Pointer(PointerInput::Motion { x: to, y }),
+        &mut ctx,
+    );
+    click_release(&mut t, &mut ctx, (to, y));
+    pages::follow_form(&mut t, &ctx);
+    assert_eq!(
+        t.procs.view.columns[last].width, own,
+        "no bounce to the title"
+    );
+}
+
+#[test]
 fn a_cpu_figure_reads_with_its_unit_and_draws_as_two_digits() {
     let mut ctx = ctx();
     let mut t = loaded(&mut ctx);
