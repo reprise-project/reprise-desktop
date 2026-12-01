@@ -52,12 +52,15 @@ impl Folder {
     }
 
     /// `path`, a picture just written, joins the list in name order when it sits in the folder
-    /// being browsed; the current picture stays current.
+    /// being browsed and [`list`] would list it; the current picture stays current.
     pub fn add(&mut self, path: &Path) {
         let Some(current) = self.current().map(Path::to_path_buf) else {
             return;
         };
-        if path.parent() != current.parent() || self.pictures.iter().any(|p| p == path) {
+        if path.parent() != current.parent()
+            || hidden(path)
+            || self.pictures.iter().any(|p| p == path)
+        {
             return;
         }
         let i = (self.pictures).partition_point(|p| by_name(p, path).is_lt());
@@ -107,6 +110,11 @@ fn name(p: &Path) -> String {
         .unwrap_or_default()
 }
 
+fn hidden(p: &Path) -> bool {
+    p.file_name()
+        .is_some_and(|n| n.as_encoded_bytes().starts_with(b"."))
+}
+
 fn by_name(a: &Path, b: &Path) -> std::cmp::Ordering {
     reprisekit::names::natural_cmp(&name(a), &name(b)).then_with(|| a.cmp(b))
 }
@@ -119,8 +127,8 @@ pub fn list(dir: &Path) -> Vec<PathBuf> {
     };
     let mut out: Vec<PathBuf> = entries
         .flatten()
-        .filter(|e| !e.file_name().as_encoded_bytes().starts_with(b"."))
         .map(|e| e.path())
+        .filter(|p| !hidden(p))
         .filter(|p| repriseapp::decode::is_image(p) && p.is_file())
         .collect();
     out.sort_by_cached_key(|p| (reprisekit::names::natural_key(&name(p)), p.clone()));
@@ -165,6 +173,19 @@ mod tests {
         f.listed(paths(&["a.png", "c.png"]));
         assert_eq!(f.pictures, paths(&["a.png", "b.svg", "c.png"]));
         assert_eq!(f.at, 1);
+    }
+
+    #[test]
+    fn a_saved_picture_joins_in_name_order_and_a_hidden_one_does_not() {
+        let mut f = Folder {
+            pictures: paths(&["b.png", "c.png"]),
+            at: 1,
+        };
+        f.add(&paths(&["a.png"])[0]);
+        assert_eq!(f.pictures, paths(&["a.png", "b.png", "c.png"]));
+        assert_eq!(f.current(), Some(paths(&["c.png"])[0].as_path()));
+        f.add(&paths(&[".x.png"])[0]);
+        assert_eq!(f.pictures.len(), 3);
     }
 
     #[test]

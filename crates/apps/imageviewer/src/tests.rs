@@ -1801,6 +1801,21 @@ mod saving {
     }
 
     #[test]
+    fn yes_on_opening_the_turned_file_again_shows_that_file() {
+        let dir = folder(&[("a.bmp", 4, 2)]);
+        let other = tempfile::tempdir().unwrap();
+        let mut ctx = test_ctx();
+        let a = dir.path().join("a.bmp");
+        let mut v = opened(a.clone());
+        ctrl(&mut v, u32::from(b'r'), &mut ctx);
+        v.leave(save::Leave::Show(a.clone()));
+        press_button(&mut v, &mut ctx, 0);
+        v.saveas_picked(other.path().join("turned.png"));
+        land(&mut v, &mut ctx);
+        assert_eq!(v.folder.current(), Some(a.as_path()));
+    }
+
+    #[test]
     fn a_copy_saved_into_the_folder_joins_its_pictures_before_the_step() {
         let dir = folder(&[("a.bmp", 4, 2), ("b.bmp", 4, 4)]);
         let mut ctx = test_ctx();
