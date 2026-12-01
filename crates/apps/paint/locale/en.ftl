@@ -170,7 +170,19 @@ logout-unsaved = The picture has unsaved changes
 save-changes = Save changes to { $name }?
 # Save changes for a picture out of a compressed folder: Yes writes the changes into it.
 save-changes-archive = Save changes to { $name } in the compressed folder { $archive }?
-recovered = A picture was recovered. Open it?
+# $name is the picture's name, or recovered-untitled. The counter's no-break spaces keep it on one line.
+recovered =
+    { $count ->
+        [one] The unsaved picture { $name } was recovered.
+       *[other] The unsaved picture { $name } was recovered ({ $index }{"\u00A0"}of{"\u00A0"}{ $count }).
+    }
+    Do you want to open it?
+# An Untitled picture, with the date and time it was kept.
+recovered-untitled = Untitled ({ $when })
+# A declined recovery file's name in the Recycle Bin; $name is the picture's name, an Untitled one's with the date.
+recycled-name = { $name } (recovered)
+# No on the recovery question, and the Recycle Bin refused the file; $name as in recovered.
+recycle-failed = The unsaved picture { $name } could not go to the Recycle Bin: { $error }. Paint keeps it and offers it again at the next start.
 overwrite = { $path } already exists.
     Do you want to replace it?
 open-failed = Paint cannot read this file.

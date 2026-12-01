@@ -183,6 +183,32 @@ pub fn set_home_trash(root: Option<PathBuf>) {
     *lock(&HOME_TRASH) = root;
 }
 
+/// For tests in other crates: the process-wide Recycle Bin at `<dir>/Trash`, the real drives'
+/// trashes and config file out of reach, one test at a time until dropped.
+#[doc(hidden)]
+pub struct TempBin {
+    _held: std::sync::MutexGuard<'static, ()>,
+}
+
+impl TempBin {
+    pub fn at(dir: &Path) -> TempBin {
+        static BIN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let held = lock(&BIN);
+        set_home_trash(Some(dir.join("Trash")));
+        set_mount_table(Some("/dev/null".into()));
+        crate::configfile::set_path(Some(dir.join("config.toml")));
+        TempBin { _held: held }
+    }
+}
+
+impl Drop for TempBin {
+    fn drop(&mut self) {
+        set_home_trash(None);
+        set_mount_table(None);
+        crate::configfile::set_path(None);
+    }
+}
+
 impl Bins {
     pub fn system() -> Option<Bins> {
         let file = lock(&MOUNT_TABLE)

@@ -9,7 +9,7 @@ use reprisekit::controls::filedlg::{DlgMode, Fields};
 use std::path::Path;
 
 /// The type an unsaved picture is kept in for recovery: quick to write when Paint is ending.
-const RECOVERY: Still = Still::Png(PngLevel::Fast);
+pub(crate) const RECOVERY: Still = Still::Png(PngLevel::Fast);
 
 /// A JPEG XL encode on its worker, and where its bytes go once it ends.
 pub(crate) struct Encoding {
@@ -507,14 +507,17 @@ impl Paint {
         }
     }
 
-    /// Offers the recovery files left in the recovery folder, one question at a time.
+    /// Offers the recovery files left in the recovery folder, one question at a time, each naming
+    /// its picture and its place in the run.
     pub(crate) fn offer_recovered(&mut self) {
         let files = (self.rescue_dir.as_deref())
             .map(|dir| reprisefs::recovery::found(dir, RECOVERY.extension()))
             .unwrap_or_default();
-        for file in files {
+        let count = files.len();
+        for (i, file) in files.into_iter().enumerate() {
+            let (name, index) = (recovered_name(&file), i + 1);
             self.ask(
-                tr!("recovered"),
+                tr!("recovered", name = name, index = index, count = count),
                 vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
                 0,
                 Prompt::Recovered(file),
@@ -523,8 +526,8 @@ impl Paint {
     }
 
     /// Yes opens the picture in `file` as an unsaved Untitled one and offers no more files; No
-    /// deletes the file and the next is offered. Closing the question keeps the files for the
-    /// next start.
+    /// sends the file to the Recycle Bin, or says it stays when the bin refuses it, and the next is
+    /// offered. Closing the question keeps the files for the next start.
     pub(crate) fn recovered_answered(&mut self, file: PathBuf, answer: Option<usize>) -> Reply {
         match answer {
             Some(0) => {
@@ -547,8 +550,11 @@ impl Paint {
                 }
             }
             Some(_) => {
-                if let Err(e) = std::fs::remove_file(&file) {
-                    log::warn!("remove {}: {e}", file.display());
+                let name = reprisefs::recovery::binned_name(&file, &tr!("untitled"));
+                let binned = tr!("recycled-name", name = name);
+                if let Err(e) = reprisefs::recovery::recycle(&file, &binned) {
+                    let name = recovered_name(&file);
+                    self.error(tr!("recycle-failed", name = name, error = e.to_string()));
                 }
             }
             None => {
@@ -661,4 +667,17 @@ pub fn set_wallpaper(config: &Path, path: &Path) -> Result<(), String> {
     })
     .map_err(|e| e.to_string())?
     .map(drop)
+}
+
+/// How the recovery question names the picture kept in `file`: its name, and for an Untitled one
+/// when it was kept.
+fn recovered_name(file: &Path) -> String {
+    let untitled = tr!("untitled");
+    match reprisefs::recovery::stem(file) {
+        Some(stem) if stem != untitled => stem.to_string(),
+        _ => tr!(
+            "recovered-untitled",
+            when = reprisefs::recovery::kept_at(file)
+        ),
+    }
 }

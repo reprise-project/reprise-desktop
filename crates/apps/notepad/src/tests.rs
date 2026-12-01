@@ -2605,35 +2605,10 @@ fn a_recovered_document_opens_in_a_new_window_over_an_open_file() {
     assert_eq!(np.rescued, Some(kept));
 }
 
-/// The process-wide Recycle Bin pointed at `<dir>/Trash` until dropped, one test at a time, so a
-/// test that declines a recovery file never fills another's bin or the real one.
-struct TempBin {
-    _held: std::sync::MutexGuard<'static, ()>,
-}
-
-impl TempBin {
-    fn at(dir: &Path) -> TempBin {
-        static BIN: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        let held = BIN.lock().unwrap_or_else(|e| e.into_inner());
-        reprisefs::trash::set_home_trash(Some(dir.join("Trash")));
-        reprisefs::trash::set_mount_table(Some("/dev/null".into()));
-        reprisefs::configfile::set_path(Some(dir.join("config.toml")));
-        TempBin { _held: held }
-    }
-}
-
-impl Drop for TempBin {
-    fn drop(&mut self) {
-        reprisefs::trash::set_home_trash(None);
-        reprisefs::trash::set_mount_table(None);
-        reprisefs::configfile::set_path(None);
-    }
-}
-
 #[test]
 fn declining_a_recovered_document_sends_it_to_the_recycle_bin_and_offers_the_next() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let bin = TempBin::at(tmp.path());
+    let bin = reprisefs::trash::TempBin::at(tmp.path());
     let dir = tmp.path().join("recovery");
     let trash = tmp.path().join("Trash");
     let first = write_recovery(&dir, 1, "a", &["a"], Format::default()).expect("write");
@@ -3130,7 +3105,7 @@ fn save_changes_with_an_error_raised_behind_it_keeps_the_pending_action_and_yes_
 #[test]
 fn two_recovered_files_ask_in_turn() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let _bin = TempBin::at(tmp.path());
+    let _bin = reprisefs::trash::TempBin::at(tmp.path());
     let dir = tmp.path().join("recovery");
     write_recovery(&dir, 1, "a", &["a"], Format::default()).expect("write");
     write_recovery(&dir, 2, "b", &["b"], Format::default()).expect("write");

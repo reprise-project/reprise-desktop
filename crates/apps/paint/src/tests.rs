@@ -700,6 +700,14 @@ fn edited_picture(dir: &Path, ctx: &mut Ctx) -> Paint {
     p
 }
 
+impl Paint {
+    /// Writes this picture to `dir` as the recovery file process `pid` left for `stem`.
+    fn keep_for_recovery(&self, dir: &Path, pid: u32, stem: &str) {
+        let bytes = file::encode(&self.doc.img, &crate::files::RECOVERY).expect("encoded");
+        reprisefs::recovery::write(dir, pid, stem, "png", &bytes).expect("written");
+    }
+}
+
 #[test]
 fn emergency_with_an_edited_picture_writes_a_recovery_file_with_its_pixels() {
     let dir = tempfile::tempdir().unwrap();
@@ -751,22 +759,108 @@ fn yes_on_the_recovered_question_opens_the_picture_unsaved_and_a_save_removes_th
 }
 
 #[test]
-fn no_on_the_recovered_question_removes_the_file_and_leaves_the_picture() {
-    let dir = tempfile::tempdir().unwrap();
+fn no_on_the_recovered_question_sends_the_picture_to_the_recycle_bin_and_offers_the_next() {
+    let tmp = tempfile::tempdir().unwrap();
+    let _bin = reprisefs::trash::TempBin::at(tmp.path());
+    let dir = tmp.path().join("recovery");
     let mut ctx = test_ctx();
-    edited_picture(dir.path(), &mut ctx).emergency();
-    let kept = reprisefs::recovery::found(dir.path(), "png");
+    let picture = edited_picture(&dir, &mut ctx);
+    picture.keep_for_recovery(&dir, 1, "cat");
+    picture.keep_for_recovery(&dir, 2, "Untitled");
+    let kept = reprisefs::recovery::found(&dir, "png");
+    assert_eq!(kept.len(), 2);
 
     let mut next = Paint::new(None);
-    next.rescue_dir = Some(dir.path().to_path_buf());
+    next.rescue_dir = Some(dir.clone());
     next.offer_recovered();
     next.prompt.up_mut().expect("the question").fields.default = 1;
     let win = next.prompt.win().unwrap();
     next.event(win, key(0xff0d, false), &mut ctx);
+    assert_eq!(
+        prompt_up(&next).map(|(what, _)| what),
+        Some(Prompt::Recovered(kept[1].clone())),
+        "the next picture is offered"
+    );
+    next.prompt.up_mut().expect("the question").fields.default = 1;
+    let win = next.prompt.win().unwrap();
+    next.event(win, key(0xff0d, false), &mut ctx);
     assert!(next.prompt.is_empty());
-    assert!(!kept[0].exists());
     assert!(!next.doc.dirty);
     assert_eq!(next.doc.img.get(3, 3), Some(WHITE));
+
+    assert!(reprisefs::recovery::found(&dir, "png").is_empty());
+    let files = tmp.path().join("Trash/files");
+    let mut binned: Vec<String> = std::fs::read_dir(&files)
+        .expect("the bin")
+        .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
+        .collect();
+    binned.sort();
+    assert_eq!(binned[1], "cat (recovered).png");
+    let dated = (binned[0].strip_prefix("Untitled "))
+        .and_then(|n| n.strip_suffix(" (recovered).png"))
+        .unwrap_or_else(|| panic!("Untitled with its date: {:?}", binned[0]));
+    assert_eq!(dated.len(), "2026-11-26 14.05".len(), "{dated}");
+    for name in &binned {
+        let kept = file::load(&files.join(name)).expect("the picture is whole in the bin");
+        assert_eq!(kept, picture.doc.img);
+    }
+}
+
+#[test]
+fn no_when_the_bin_refuses_the_picture_keeps_it_and_says_so() {
+    let tmp = tempfile::tempdir().unwrap();
+    let _bin = reprisefs::trash::TempBin::at(tmp.path());
+    std::fs::write(tmp.path().join("Trash"), "a file where the bin would be").unwrap();
+    let dir = tmp.path().join("recovery");
+    let mut ctx = test_ctx();
+    edited_picture(&dir, &mut ctx).keep_for_recovery(&dir, 1, "cat");
+    let kept = reprisefs::recovery::found(&dir, "png");
+
+    let mut next = Paint::new(None);
+    next.rescue_dir = Some(dir.clone());
+    next.offer_recovered();
+    next.prompt.up_mut().expect("the question").fields.default = 1;
+    let win = next.prompt.win().unwrap();
+    next.event(win, key(0xff0d, false), &mut ctx);
+    assert_eq!(
+        reprisefs::recovery::found(&dir, "png"),
+        kept,
+        "kept for the next start"
+    );
+    let text = &next.prompt.up_mut().expect("a box says so").fields.text;
+    assert!(
+        text.starts_with("The unsaved picture cat could not go to the Recycle Bin: ")
+            && text.ends_with("Paint keeps it and offers it again at the next start."),
+        "{text}"
+    );
+}
+
+#[test]
+fn each_recovered_question_names_its_picture_and_counts_them() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
+    let mut ctx = test_ctx();
+    let picture = edited_picture(&dir, &mut ctx);
+    picture.keep_for_recovery(&dir, 1, "cat");
+    picture.keep_for_recovery(&dir, 2, "Untitled");
+    let mut next = Paint::new(None);
+    next.rescue_dir = Some(dir.clone());
+    next.offer_recovered();
+    let texts: Vec<String> = (next.prompt.iter())
+        .map(|(b, _)| b.fields.text.clone())
+        .collect();
+    let when = reprisefs::recovery::kept_at(&dir.join("recovery-2-Untitled.png"));
+    assert_eq!(
+        texts,
+        [
+            "The unsaved picture cat was recovered (1\u{a0}of\u{a0}2).\nDo you want to open it?"
+                .to_string(),
+            format!(
+                "The unsaved picture Untitled ({when}) was recovered (2\u{a0}of\u{a0}2).\n\
+                 Do you want to open it?"
+            ),
+        ]
+    );
 }
 
 #[test]

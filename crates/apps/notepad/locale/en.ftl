@@ -106,6 +106,8 @@ recovered-unread =
     Notepad offers it again at its next start.
 # A declined recovery file's name in the Recycle Bin; $name is the document's name, an Untitled one's with the date.
 recycled-name = { $name } (recovered)
+# No on the recovery prompt, and the Recycle Bin refused the file; $name as in recovered.
+recycle-failed = The unsaved text of { $name } could not go to the Recycle Bin: { $error }. Notepad keeps it and offers it again at the next start.
 save-changes =
     The text in the { $name } file has changed.
     Do you want to save the changes?

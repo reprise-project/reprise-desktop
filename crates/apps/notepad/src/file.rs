@@ -481,7 +481,8 @@ impl Notepad {
 
     /// Yes opens the text of `file` as an unsaved Untitled document and offers no more files: here
     /// over an untouched Untitled, else in a Notepad of its own, so the document open stays. No
-    /// sends the file to the Recycle Bin and the next is offered. Closing the prompt keeps the
+    /// sends the file to the Recycle Bin, or says it stays when the bin refuses it, and the next
+    /// is offered. Closing the prompt keeps the
     /// files for the next start.
     pub(crate) fn recovered_answered(&mut self, file: PathBuf, answer: Option<usize>) -> Reply {
         match answer {
@@ -495,7 +496,12 @@ impl Notepad {
                 }
                 self.open_recovered(file);
             }
-            Some(_) => recycle(&file),
+            Some(_) => {
+                if let Err(e) = reprisefs::recovery::recycle(&file, &recycled_name(&file)) {
+                    let name = recovered_name(&file);
+                    self.fail(&tr!("recycle-failed", name = name, error = e.to_string()));
+                }
+            }
             None => {
                 self.asks.withdraw(|ask| matches!(ask, Ask::Recovered(_)));
             }
@@ -715,38 +721,6 @@ fn recovered_name(file: &Path) -> String {
     tr!("recovered-untitled", line = line)
 }
 
-/// Sends a declined recovery file to the Recycle Bin under [`recycled_name`], or deletes it on
-/// a drive set to remove files immediately; one that can go neither way stays and is offered at
-/// the next start.
-fn recycle(file: &Path) {
-    let Some(bins) = reprisefs::trash::Bins::system() else {
-        log::warn!("no Recycle Bin; {} is kept", file.display());
-        return;
-    };
-    let gone = match bins.fate(file) {
-        reprisefs::bincap::Fate::RemoveImmediately => std::fs::remove_file(file),
-        _ => trash_named(&bins, file),
-    };
-    if let Err(e) = gone {
-        log::warn!("{} is kept: {e}", file.display());
-    }
-}
-
-/// Renamed beside itself first; a refused trash renames it back, so it keeps the recovery name
-/// the next start looks for.
-fn trash_named(bins: &reprisefs::trash::Bins, file: &Path) -> std::io::Result<()> {
-    use reprisefs::trash::move_to_free;
-    let named = file.with_file_name(format!("{}.txt", recycled_name(file)));
-    if move_to_free(file, &named).is_err() {
-        return bins.trash(file).map(drop);
-    }
-    bins.trash(&named).map(drop).inspect_err(|_| {
-        if let Err(e) = move_to_free(&named, file) {
-            log::warn!("cannot name {} back: {e}", named.display());
-        }
-    })
-}
-
 /// Whether `file` is a recovery file directly in `dir`, and not a link; a file gone meanwhile
 /// passes, so its read says it is gone.
 fn is_recovery_file(dir: &Path, file: &Path) -> bool {
@@ -761,17 +735,6 @@ fn is_recovery_file(dir: &Path, file: &Path) -> bool {
 /// The name a declined recovery file takes in the Recycle Bin: its document's, and for an
 /// Untitled one the time its text was kept.
 fn recycled_name(file: &Path) -> String {
-    use reprisefs::locale;
-    let untitled = tr!("untitled");
-    let stem = reprisefs::recovery::stem(file).unwrap_or(&untitled);
-    let name = if stem == untitled {
-        let kept = (file.symlink_metadata().and_then(|m| m.modified()).ok())
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map_or(0, |d| d.as_secs() as i64);
-        let when = locale::strftime(&locale::localtime(kept), c"%Y-%m-%d %H.%M");
-        format!("{untitled} {when}")
-    } else {
-        stem.to_string()
-    };
+    let name = reprisefs::recovery::binned_name(file, &tr!("untitled"));
     tr!("recycled-name", name = name)
 }
