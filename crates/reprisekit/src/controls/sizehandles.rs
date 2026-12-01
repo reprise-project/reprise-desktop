@@ -146,11 +146,18 @@ impl Layout {
 
 /// The handles around `sheet`, the sheet's rect on the window.
 pub fn layout(sheet: Rect) -> Layout {
-    let mid = |at: i32, len: i32| at + (len - HANDLE) / 2;
+    device_layout(sheet, 1)
+}
+
+/// [`layout`] in device px: the handles around device rect `sheet`, `k` device px a side for each
+/// px of a handle. For a sheet drawn at a scale whose logical px fall between device px.
+pub fn device_layout(sheet: Rect, k: i32) -> Layout {
+    let h = HANDLE * k;
+    let mid = |at: i32, len: i32| at + (len - h) / 2;
     Layout {
-        right: Rect::new(sheet.right(), mid(sheet.y, sheet.height), HANDLE, HANDLE),
-        bottom: Rect::new(mid(sheet.x, sheet.width), sheet.bottom(), HANDLE, HANDLE),
-        corner: Rect::new(sheet.right(), sheet.bottom(), HANDLE, HANDLE),
+        right: Rect::new(sheet.right(), mid(sheet.y, sheet.height), h, h),
+        bottom: Rect::new(mid(sheet.x, sheet.width), sheet.bottom(), h, h),
+        corner: Rect::new(sheet.right(), sheet.bottom(), h, h),
     }
 }
 
@@ -170,7 +177,12 @@ pub fn draw(c: &mut Canvas, p: &Paint, lay: &Layout) {
 
 /// The dotted outline just outside `sheet`, the rect a running drag would give the sheet.
 pub fn draw_outline(c: &mut Canvas, p: &Paint, sheet: Rect) {
-    draw_focus_ring(c, p, sheet.inset(-1).scaled(p.s), p.cs.window_text);
+    draw_device_outline(c, p, sheet.scaled(p.s));
+}
+
+/// [`draw_outline`] around device rect `sheet`.
+pub fn draw_device_outline(c: &mut Canvas, p: &Paint, sheet: Rect) {
+    draw_focus_ring(c, p, sheet.inset(-p.s), p.cs.window_text);
 }
 
 /// A splitter per handle, named for the sides it moves.

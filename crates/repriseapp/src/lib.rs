@@ -219,8 +219,8 @@ struct Slot {
     glass_top: (i32, i32),
     /// The window's [`Extended::layer`], made the first time it shows one.
     layer: Option<layer::Layer>,
-    /// The layer's show failed: the window draws without one from then on, so the program draws
-    /// the rect into its canvas instead of leaving a hole, and its layout settles.
+    /// The layer's show failed: the window draws without one until its scale changes, so the
+    /// program draws the rect into its canvas instead of leaving a hole, and its layout settles.
     layer_failed: bool,
     /// The window's keyboard cues; `keys` is drawn as `Theme::access_keys`.
     cues: Cues,
