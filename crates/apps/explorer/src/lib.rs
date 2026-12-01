@@ -1389,6 +1389,7 @@ impl Explorer {
                 &mut self.chrome_waits,
                 &mut ctx.icons,
                 &self.place,
+                &self.drives,
                 ctx.theme.text,
             );
             let text = self.place.address_in(&self.shares.shares);
@@ -1827,6 +1828,7 @@ impl Explorer {
             &mut self.chrome_waits,
             &mut ctx.icons,
             &place,
+            &self.drives,
             ctx.theme.text,
         );
         self.reset_address(&place.address_in(&self.shares.shares), icon);
