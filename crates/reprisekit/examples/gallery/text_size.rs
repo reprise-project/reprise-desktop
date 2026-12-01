@@ -14,9 +14,10 @@ use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::{Color, Theme};
 
-/// A message box over a property sheet over a window's controls (a menu bar with its File menu
-/// open, a list view, a tree and a calendar), then a window's and a dialog's frame, in each look,
-/// laid out for 100% text and drawn at `pct`; under them each look's taskbar with four windows.
+/// A message box over a property sheet (a combo beside a colour button among its controls) over a
+/// window's controls (a menu bar with its File menu open, a list view, a tree and a calendar),
+/// then a window's and a dialog's frame, in each look, laid out for 100% text and drawn at `pct`;
+/// under them each look's taskbar with four windows.
 pub fn render_text_size(pct: u32) -> Canvas {
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
     let themes: Vec<Theme> = looks
@@ -42,7 +43,15 @@ pub fn render_text_size(pct: u32) -> Canvas {
             Item::radio("r1", 24, 104, "&Small icons", "size").checked(true),
             Item::radio("r2", 138, 104, "&Large icons", "size"),
             Item::label_at("sl", 14, 146, 60, "&Size:"),
-            Item::combo("size", 84, 142, 120, &["Small", "Medium", "Large"], 3),
+            Item::combo("size", 84, 142, 110, &["Small", "Medium", "Large"], 3),
+            Item::new(
+                "color",
+                Rect::new(200, 142, 75, 21),
+                Control::Color(reprisekit::controls::colorbutton::ColorButton::new(
+                    Color::rgb(58, 110, 165),
+                    Vec::new(),
+                )),
+            ),
             Item::new(
                 "list",
                 Rect::new(14, 172, 262, 3 * listbox::ROW_H + 4),

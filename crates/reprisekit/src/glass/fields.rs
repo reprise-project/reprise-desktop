@@ -309,7 +309,8 @@ fn list_part(d: i32) -> PartImage {
 /// The button reaches from a column right of the drop rect's left edge
 /// to the field's own right edge, and over the field's top and bottom
 /// lines: a 16 px drop rect 2 px inside the field gives the 17 px
-/// button. Its top 14 rows hold the chevron.
+/// button. Its top 14 rows hold the chevron; a button grown with the text repeats a row above
+/// and one below it, so it stays centred.
 fn drop_part(d: i32) -> PartImage {
     let d = d.max(1);
     PartImage::new(
@@ -329,6 +330,7 @@ fn drop_part(d: i32) -> PartImage {
         Layout::Vertical,
     )
     .sizing(Insets::new(2, 14, 2, 2))
+    .two_bands(DROP_CHEVRON_ROW - 2, DROP_CHEVRON_ROW + 4)
     .outset(Insets::new(-1, 2, 2, 2))
     .at_scale(d)
 }
@@ -1502,6 +1504,41 @@ mod tests {
             })
             .collect();
         crate::pins::check("glass/field_parts", &got);
+    }
+
+    #[test]
+    fn a_grown_drop_repeats_a_plain_row_above_and_one_below_its_chevron() {
+        let (a, b) = (super::DROP_CHEVRON_ROW - 2, super::DROP_CHEVRON_ROW + 4);
+        let img = super::drop_part(1);
+        let draw = |h: i32| {
+            let mut c = Canvas::new(24, 32);
+            let r = Rect::new(4, 4, 16, h);
+            img.blit_bands(&mut c, img.frame(State::Normal), r, 1, true);
+            c
+        };
+        let rows = super::DROP_SIZE.1;
+        // The part's top outset puts its frame row 0 at y = 2.
+        let (short, tall) = (draw(rows - 4), draw(rows - 2));
+        let from = |i: i32| match i {
+            i if i <= a => i,
+            i if i <= b + 1 => i - 1,
+            i if i == b + 2 => b,
+            i => i - 2,
+        };
+        for i in 0..rows + 2 {
+            for x in 0..24 {
+                let want = short.get(x, 2 + from(i));
+                assert_eq!(tall.get(x, 2 + i), want, "row {i}, x {x}");
+            }
+        }
+        let dark = |px: u32| px >> 24 > 0x80 && ((px >> 16) & 0xFF) < 0x80;
+        let inked = |y: i32| (8..16).any(|x| dark(short.get(x, 2 + y)));
+        let chevron: Vec<i32> = (0..rows).filter(|&y| inked(y)).collect();
+        assert!(!chevron.is_empty());
+        assert!(
+            chevron.iter().all(|&y| a < y && y < b),
+            "the chevron {chevron:?} sits between the bands {a} and {b}"
+        );
     }
 
     #[test]

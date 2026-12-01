@@ -789,10 +789,12 @@ pub fn draw_combo_drop(
     ptr: Interaction,
     editable: bool,
 ) {
+    let grown = !p.text.is_one();
     let look = p.small_look(c);
     let p = &p.small(&look);
+    let state = styled::state(enabled, ptr);
     if let Some(st) = p.look.style()
-        && styled::combodrop::draw_combo_drop(st, c, p, r, enabled, ptr, editable)
+        && styled::combodrop::draw_combo_drop(st, c, p, r, state, editable, grown)
     {
         return;
     }
