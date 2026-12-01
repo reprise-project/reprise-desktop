@@ -841,3 +841,148 @@ fn a_button_held_on_a_client_keeps_its_cursor_off_the_window_until_released() {
         "the arrow once the button is up"
     );
 }
+
+/// Over each device pixel across a window's client area and a subsurface at an odd offset, at a
+/// fractional scale with the window at a layout x that lands between device pixels: the surface
+/// the pointer is sent to is the one drawn there, and the point it is sent floors to the buffer
+/// pixel drawn there.
+#[test]
+fn at_a_fractional_scale_a_client_is_sent_the_pixel_drawn_under_the_pointer() {
+    use smithay::backend::renderer::element::{Element, Id};
+    let mut renderer = match reprisefx::headless::renderer() {
+        Ok(r) => r,
+        Err(e) => return reprisekit::pins::skipped(&e),
+    };
+    for scale in [1.5, 1.25, 1.75] {
+        let mut h = crate::harness::Harness::new();
+        let o = h.output("TEST-1", 1024, 768);
+        let fractional = smithay::output::Scale::Fractional(scale);
+        o.change_current_state(None, None, Some(fractional), None);
+        h.state.update_layout();
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "test.grid", 61, 41);
+        let sub = h.map_subsurface(&mut c, t, (7, 5), (11, 9), 0xff00_ff00);
+        let main = h.state.win(t.id).expect("the window").wl_surface().clone();
+        h.state.move_to(t.id, 101, 51);
+        if h.state.win(t.id).expect("the window").surface_origin().0 % 2 == 0 {
+            h.state.move_to(t.id, 102, 51);
+        }
+        h.dispatch();
+        let (sx, sy) = h.state.win(t.id).expect("the window").surface_origin();
+        assert_ne!(
+            (f64::from(sx) * scale).fract(),
+            0.0,
+            "x {sx} between device pixels"
+        );
+        let view = reprisescene::View::of(&o).expect("a mode");
+        let elements = h.state.scene.render_elements_for(&mut renderer, &o);
+        let geometry = |s: &WlSurface| {
+            let e = elements.iter().find(|e| e.id() == &Id::from(s));
+            e.expect("the surface is drawn").geometry(view.scale)
+        };
+        let (m, d) = (geometry(&main), geometry(&sub));
+        let at = d.loc + Point::from((5, 4));
+        let row = |r: smithay::utils::Rectangle<i32, _>| {
+            (r.loc.x - 2..r.loc.x + r.size.w + 2).map(move |k| (k, at.y))
+        };
+        let column = |r: smithay::utils::Rectangle<i32, _>| {
+            (r.loc.y - 2..r.loc.y + r.size.h + 2).map(move |j| (at.x, j))
+        };
+        let pixels = (row(m).chain(column(m))).chain(row(d).chain(column(d)));
+        for (k, j) in pixels {
+            let drawn = (elements.iter())
+                .find(|e| e.geometry(view.scale).contains((k, j)))
+                .and_then(|e| {
+                    let loc = e.geometry(view.scale).loc;
+                    let s = [&main, &sub]
+                        .into_iter()
+                        .find(|s| e.id() == &Id::from(*s))?;
+                    Some((s.clone(), (k - loc.x, j - loc.y)))
+                })
+                .or_else(|| {
+                    // A pixel of the layout box the client draws short of still goes to it.
+                    let boxed = view.pixels(Rectangle::new((sx, sy).into(), (61, 41).into()));
+                    let past = (k - m.loc.x, j - m.loc.y);
+                    boxed.contains((k, j)).then(|| (main.clone(), past))
+                });
+            for (fx, fy) in [(0.1, 0.5), (0.5, 0.5), (0.9, 0.5), (0.5, 0.1), (0.5, 0.9)] {
+                let device = Point::<f64, smithay::utils::Physical>::from((
+                    f64::from(k) + fx,
+                    f64::from(j) + fy,
+                ));
+                let p = view.area.loc.to_f64() + device.to_logical(view.scale);
+                h.pointer_to(p.x, p.y);
+                let pos = h.state.pointer_location();
+                let sent = h.state.pointers.focus.clone().map(|(s, origin)| {
+                    let local = (pos - origin).to_physical(view.scale);
+                    (s, (local.x.floor() as i32, local.y.floor() as i32))
+                });
+                assert_eq!(
+                    sent, drawn,
+                    "at scale {scale}, device pixel ({k}, {j}) + ({fx}, {fy}): the surface and buffer pixel drawn there"
+                );
+            }
+        }
+    }
+}
+
+/// A 101x103 window at 1.25 and 1.75 draws its client a device pixel short of its layout box on
+/// one axis at some places: the last pixel of the box still goes to the client, and a pointer
+/// confined to the client stays on it when pushed past either far edge.
+#[test]
+fn at_a_fractional_scale_a_client_keeps_its_layout_box_and_its_confined_pointer() {
+    for scale in [1.25, 1.75] {
+        for x in 100..104 {
+            let mut h = crate::harness::Harness::new();
+            let o = h.output("TEST-1", 1024, 768);
+            let fractional = smithay::output::Scale::Fractional(scale);
+            o.change_current_state(None, None, Some(fractional), None);
+            h.state.update_layout();
+            let mut c = h.connect();
+            let t = h.map_toplevel(&mut c, "test.confine", 101, 103);
+            let main = h.state.win(t.id).expect("the window").wl_surface().clone();
+            let win = h.state.win(t.id).expect("the window");
+            let (dx, dy) = (
+                win.surface_origin().0 - win.x,
+                win.surface_origin().1 - win.y,
+            );
+            h.state.move_to(t.id, x - dx, x - dy);
+            h.dispatch();
+            let (sx, sy) = h.state.win(t.id).expect("the window").surface_origin();
+            assert_eq!((sx, sy), (x, x));
+            let view = reprisescene::View::of(&o).expect("a mode");
+            let boxed = view.pixels(Rectangle::new((sx, sy).into(), (101, 103).into()));
+            let centre = |k: i32| (f64::from(k) + 0.5) / scale;
+            let (right, bottom) = (
+                boxed.loc.x + boxed.size.w - 1,
+                boxed.loc.y + boxed.size.h - 1,
+            );
+            for (k, j) in [(right, boxed.loc.y + 50), (boxed.loc.x + 50, bottom)] {
+                let hit = h.state.scene_hit(Point::from((centre(k), centre(j))));
+                assert!(
+                    matches!(&hit, Hit::Surface { surface, .. } if *surface == main),
+                    "at {scale}, x {x}: device pixel ({k}, {j}) of the layout box hits the client, not {hit:?}"
+                );
+            }
+            h.pointer_to(f64::from(sx + 50), f64::from(sy + 50));
+            h.confine_pointer(&mut c, t);
+            h.state.refresh_constraint();
+            assert_eq!(
+                h.state.pointers.constrained.as_ref(),
+                Some(&main),
+                "confined"
+            );
+            for push in [(400.0, 0.0), (0.0, 400.0)] {
+                let push = Point::from(push);
+                let now = smithay::backend::input::InputTime::now();
+                h.state.pointer_moved(push, (push, push), now);
+                h.dispatch();
+                assert_eq!(
+                    h.state.pointers.constrained.as_ref(),
+                    Some(&main),
+                    "at {scale}, x {x}: still confined after a push by {push:?}"
+                );
+            }
+        }
+    }
+}

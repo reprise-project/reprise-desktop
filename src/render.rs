@@ -13,7 +13,7 @@ use smithay::{
             Kind,
             memory::MemoryRenderBufferRenderElement,
             render_elements,
-            surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
+            surface::WaylandSurfaceRenderElement,
             texture::TextureRenderElement,
             utils::{Relocate, RelocateRenderElement},
         },
@@ -158,16 +158,20 @@ fn cursor_elements(
                     .map(|a| lock(a).hotspot)
                     .unwrap_or_default()
             });
-            let hotspot = hotspot.to_f64().to_physical(scale);
-            out.extend(render_elements_from_surface_tree(
-                renderer,
-                surface,
-                (pointer - hotspot).to_i32_round(),
-                scale,
-                1.0,
-                Kind::Cursor,
-            ));
-            hotspot.to_i32_round()
+            let hotspot = hotspot.to_f64().to_physical(scale).to_i32_round();
+            out.extend(
+                reprisescene::surface_elements(
+                    renderer,
+                    surface,
+                    cursor_origin(pointer, hotspot),
+                    scale,
+                    1.0,
+                    Kind::Cursor,
+                )
+                .into_iter()
+                .map(OutputElement::Surface),
+            );
+            hotspot
         }
         CursorImageStatus::Named(icon) => {
             // The theme image is drawn at the output's scale rounded up and
@@ -175,10 +179,10 @@ fn cursor_elements(
             let int_scale = scale.x.ceil() as i32;
             let name = scene.cursors.drag.unwrap_or(icon.name());
             let image = scene.cursors.get(name, int_scale).clone();
-            let hotspot = image.hotspot.to_f64().to_physical(scale);
+            let hotspot = image.hotspot.to_f64().to_physical(scale).to_i32_round();
             match MemoryRenderBufferRenderElement::from_buffer(
                 renderer,
-                pointer - hotspot,
+                cursor_origin(pointer, hotspot).to_f64(),
                 &image.buffer,
                 None,
                 None,
@@ -188,7 +192,31 @@ fn cursor_elements(
                 Ok(e) => out.push(OutputElement::Memory(e)),
                 Err(e) => log::warn!("cursor upload: {e}"),
             }
-            hotspot.to_i32_round()
+            hotspot
         }
+    }
+}
+
+/// Where a cursor image starts so its hotspot lands on the device pixel under `pointer`, the one
+/// the client under it is sent.
+fn cursor_origin(
+    pointer: Point<f64, Physical>,
+    hotspot: Point<i32, Physical>,
+) -> Point<i32, Physical> {
+    pointer.to_i32_floor() - hotspot
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cursor_s_hotspot_lands_on_the_device_pixel_under_the_pointer() {
+        let pointer = Point::<f64, Logical>::from((61.0, 40.0)).to_physical(Scale::from(1.5));
+        let hotspot = Point::from((6, 6));
+        assert_eq!(
+            cursor_origin(pointer, hotspot) + hotspot,
+            Point::from((91, 60))
+        );
     }
 }

@@ -38,9 +38,7 @@ use smithay::{
         renderer::{
             Bind, Color32F, Frame as _, Renderer,
             damage::OutputDamageTracker,
-            element::{
-                Element, Id, Kind, RenderElement, surface::render_elements_from_surface_tree,
-            },
+            element::{Element, Id, Kind, RenderElement},
             gles::{GlesRenderer, GlesTarget},
             sync::SyncPoint,
         },
@@ -977,7 +975,7 @@ fn render_window(state: &mut State, w: WindowId, target: Target<'_>) -> Result<D
     let elements: Vec<OutputElement> = if locked {
         Vec::new()
     } else {
-        render_elements_from_surface_tree(
+        reprisescene::surface_elements(
             renderer,
             &surface,
             at,

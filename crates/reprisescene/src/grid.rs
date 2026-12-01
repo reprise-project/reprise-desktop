@@ -1,0 +1,173 @@
+//! Client surfaces on an output's pixel grid. Every surface starts on a whole device pixel: a
+//! surface tree's root at its layout position in the view, rounded, and a subsurface at its
+//! parent's device origin plus its offset times the scale, rounded. Rendering, the hit test and
+//! the surface-local point a client is sent all take these origins, so at any scale
+//! `floor(local * scale)` is the device pixel the surface drew under the pointer.
+
+use std::cell::Cell;
+
+use smithay::{
+    backend::renderer::{
+        ImportAll, Renderer,
+        element::{Kind, surface::WaylandSurfaceRenderElement},
+        utils::{RendererSurfaceStateUserData, SurfaceView},
+    },
+    reexports::wayland_server::protocol::wl_surface::WlSurface,
+    utils::{Logical, Physical, Point, Rectangle, Scale},
+    wayland::compositor::{
+        SurfaceAttributes, SurfaceData, TraversalAction, with_surface_tree_downward,
+    },
+};
+
+use crate::View;
+
+/// Visit the mapped surfaces of `surface`'s tree front to back, each with its view and device
+/// origin, the root's being `origin`; the walk ends when `visit` returns false.
+pub(crate) fn walk_tree(
+    surface: &WlSurface,
+    origin: Point<i32, Physical>,
+    scale: Scale<f64>,
+    mut visit: impl FnMut(&WlSurface, &SurfaceData, SurfaceView, Point<i32, Physical>) -> bool,
+) {
+    let view_of = |states: &SurfaceData| {
+        let data = states.data_map.get::<RendererSurfaceStateUserData>()?;
+        data.lock().unwrap().view()
+    };
+    let place = |view: SurfaceView, parent: Point<i32, Physical>| {
+        parent + view.offset.to_f64().to_physical(scale).to_i32_round()
+    };
+    let done = Cell::new(false);
+    with_surface_tree_downward(
+        surface,
+        origin,
+        |_, states, parent| {
+            if done.get() {
+                return TraversalAction::Break;
+            }
+            match view_of(states) {
+                Some(view) => TraversalAction::DoChildren(place(view, *parent)),
+                None => TraversalAction::SkipChildren,
+            }
+        },
+        |surface, states, parent| {
+            if !done.get()
+                && let Some(view) = view_of(states)
+                && !visit(surface, states, view, place(view, *parent))
+            {
+                done.set(true);
+            }
+        },
+        |_, _, _| !done.get(),
+    );
+}
+
+/// The elements of `surface`'s tree, front to back, its root's top-left on device pixel `origin`.
+pub fn surface_elements<R>(
+    renderer: &mut R,
+    surface: &WlSurface,
+    origin: Point<i32, Physical>,
+    scale: Scale<f64>,
+    alpha: f32,
+    kind: Kind,
+) -> Vec<WaylandSurfaceRenderElement<R>>
+where
+    R: Renderer + ImportAll,
+    R::TextureId: Clone + 'static,
+{
+    let mut out = Vec::new();
+    walk_tree(surface, origin, scale, |surface, states, _, at| {
+        match WaylandSurfaceRenderElement::from_surface(
+            renderer,
+            surface,
+            states,
+            at.to_f64(),
+            alpha,
+            kind,
+        ) {
+            Ok(Some(e)) => out.push(e),
+            Ok(None) => {}
+            Err(e) => log::warn!("scene: surface import failed: {e}"),
+        }
+        true
+    });
+    out
+}
+
+/// The device pixels `s`, at device `origin`, takes in a tree rooted at layout position `root`:
+/// those its element draws, and for the root also those of its layout box, where a frame around
+/// it starts.
+fn taken(
+    root: Option<Point<i32, Logical>>,
+    v: SurfaceView,
+    origin: Point<i32, Physical>,
+    view: &View,
+) -> Rectangle<i32, Physical> {
+    let drawn = Rectangle::new(
+        origin,
+        v.dst.to_f64().to_physical(view.scale).to_i32_round(),
+    );
+    match root {
+        Some(root) if !v.dst.is_empty() => drawn.merge(view.pixels(Rectangle::new(root, v.dst))),
+        _ => drawn,
+    }
+}
+
+/// The surface of `surface`'s tree, rooted at layout position `root`, that takes the device
+/// pixel under layout point `point` in `view` and whose input region takes it, with the point
+/// from that surface's device origin (logical), kept inside the surface.
+pub(crate) fn surface_under(
+    surface: &WlSurface,
+    root: Point<i32, Logical>,
+    point: Point<f64, Logical>,
+    view: &View,
+) -> Option<(WlSurface, Point<f64, Logical>)> {
+    let at = (point - view.area.loc.to_f64()).to_physical(view.scale);
+    let pixel = view.pixel(point);
+    let mut found = None;
+    walk_tree(
+        surface,
+        view.snap(root),
+        view.scale,
+        |s, states, v, origin| {
+            let own = (s == surface).then_some(root);
+            if !taken(own, v, origin, view).contains(pixel) {
+                return true;
+            }
+            let local = (at - origin.to_f64()).to_logical(view.scale);
+            // The pixels taken can reach past the surface's logical size.
+            let inside = |p: f64, len: i32| p.clamp(0.0, f64::from(len) - 1.0 / 256.0);
+            let local = Point::from((inside(local.x, v.dst.w), inside(local.y, v.dst.h)));
+            let mut attrs = states.cached_state.get::<SurfaceAttributes>();
+            let region = attrs.current().input_region.as_ref();
+            let takes = region.is_none_or(|r| r.contains(local.to_i32_floor()));
+            if takes {
+                found = Some((s.clone(), local));
+            }
+            !takes
+        },
+    );
+    found
+}
+
+/// The device pixels `surface`, a surface of the tree whose root `root_surface` stands at layout
+/// position `root`, takes in `view`; its origin is the first.
+pub(crate) fn surface_pixels(
+    root_surface: &WlSurface,
+    root: Point<i32, Logical>,
+    surface: &WlSurface,
+    view: &View,
+) -> Option<Rectangle<i32, Physical>> {
+    let mut found = None;
+    walk_tree(
+        root_surface,
+        view.snap(root),
+        view.scale,
+        |s, _, v, origin| {
+            if s == surface {
+                found = Some(taken((s == root_surface).then_some(root), v, origin, view));
+            }
+            found.is_none()
+        },
+    );
+    found
+}

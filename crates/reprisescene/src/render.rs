@@ -8,10 +8,8 @@ use smithay::{
         ImportAll, ImportMem, Renderer, Texture,
         element::{
             Element, Id, Kind, RenderElement, UnderlyingStorage,
-            memory::MemoryRenderBufferRenderElement,
-            solid::SolidColorRenderElement,
-            surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
-            texture::TextureRenderElement,
+            memory::MemoryRenderBufferRenderElement, solid::SolidColorRenderElement,
+            surface::WaylandSurfaceRenderElement, texture::TextureRenderElement,
             utils::CropRenderElement,
         },
         utils::{CommitCounter, DamageSet, OpaqueRegions},
@@ -25,6 +23,7 @@ use smithay::{
 
 use crate::{
     Scene,
+    grid::surface_elements,
     node::{BufferNode, Content, CustomElement, NodeId, Pixels},
     query::output_rect,
     scene::meet,
@@ -57,6 +56,23 @@ impl View {
     /// `pos`, layout, as physical pixels from the view's top-left.
     pub fn to_physical(&self, pos: Point<i32, Logical>) -> Point<f64, Physical> {
         (pos - self.area.loc).to_f64().to_physical(self.scale)
+    }
+
+    /// The whole device pixel a leaf at `pos`, layout, starts on.
+    pub fn snap(&self, pos: Point<i32, Logical>) -> Point<i32, Physical> {
+        self.to_physical(pos).to_i32_round()
+    }
+
+    /// The device pixels a box at `r`, layout, covers: a buffer's or a clip's.
+    pub fn pixels(&self, r: Rectangle<i32, Logical>) -> Rectangle<i32, Physical> {
+        Rectangle::from_extremities(self.snap(r.loc), self.snap(r.loc + r.size.to_point()))
+    }
+
+    /// The device pixel under `point`, layout.
+    pub fn pixel(&self, point: Point<f64, Logical>) -> Point<i32, Physical> {
+        (point - self.area.loc.to_f64())
+            .to_physical(self.scale)
+            .to_i32_floor()
     }
 }
 
@@ -648,12 +664,7 @@ where
         else {
             return elements;
         };
-        let (a, b) = (
-            view.to_physical(c.loc),
-            view.to_physical(c.loc + c.size.to_point()),
-        );
-        let (a, b) = (a.to_i32_round::<i32>(), b.to_i32_round::<i32>());
-        let crop = Rectangle::new(a, (b.x - a.x, b.y - a.y).into());
+        let crop = view.pixels(c);
         elements
             .into_iter()
             .filter_map(|e| CropRenderElement::from_element(e, view.scale, crop))
@@ -681,19 +692,17 @@ where
             Content::Buffer(b) => buffer_element(renderer, b, location, view.scale, alpha)
                 .into_iter()
                 .collect(),
-            Content::Surface(s) => {
-                render_elements_from_surface_tree::<R, WaylandSurfaceRenderElement<R>>(
-                    renderer,
-                    &s.surface,
-                    location.to_i32_round(),
-                    view.scale,
-                    alpha,
-                    Kind::Unspecified,
-                )
-                .into_iter()
-                .map(SceneElement::Surface)
-                .collect()
-            }
+            Content::Surface(s) => surface_elements(
+                renderer,
+                &s.surface,
+                view.snap(pos),
+                view.scale,
+                alpha,
+                Kind::Unspecified,
+            )
+            .into_iter()
+            .map(SceneElement::Surface)
+            .collect(),
             Content::Custom(c) => c
                 .elements(renderer, location, view.scale, alpha)
                 .into_iter()

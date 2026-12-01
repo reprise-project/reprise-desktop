@@ -4,18 +4,17 @@ use std::cell::Cell;
 
 use smithay::{
     backend::renderer::Renderer,
-    desktop::{
-        WindowSurfaceType,
-        utils::{bbox_from_surface_tree, under_from_surface_tree},
-    },
+    desktop::utils::bbox_from_surface_tree,
     output::Output,
     reexports::wayland_server::protocol::wl_surface::WlSurface,
-    utils::{Logical, Point, Rectangle},
+    utils::{Logical, Physical, Point, Rectangle},
+    wayland::compositor::get_parent,
 };
 
 use crate::{
-    Scene,
+    Scene, View,
     cover::Covered,
+    grid::{surface_pixels, surface_under},
     node::{Content, Input, Node, NodeId},
     scene::meet,
 };
@@ -23,10 +22,14 @@ use crate::{
 #[derive(Clone, Debug, PartialEq)]
 pub struct Hit {
     pub node: NodeId,
-    /// The point from the leaf's top-left, logical; for a surface tree, from the (sub)surface hit.
+    /// The point from the leaf's top-left, logical; for a surface tree, from the device origin of
+    /// the (sub)surface hit on the output under the point (see `grid`).
     pub local: Point<f64, Logical>,
     /// For a surface tree, the (sub)surface whose input region took the point.
     pub surface: Option<WlSurface>,
+    /// The point, layout; for a leaf other than a surface tree, moved into the leaf's box where
+    /// the device pixel under it reaches past that box.
+    pub at: Point<f64, Logical>,
 }
 
 /// An output's box in layout coordinates: position and mode, transformed and divided by scale, or
@@ -43,6 +46,15 @@ pub fn output_rect(output: &Output) -> Option<Rectangle<i32, Logical>> {
         .to_logical(output.current_scale().fractional_scale())
         .to_i32_round();
     Some(Rectangle::new(output.current_location(), size))
+}
+
+/// `p` moved into `r`, by less than a pixel when it lies in a device pixel `r` draws.
+fn clamp_into(p: Point<f64, Logical>, r: Rectangle<i32, Logical>) -> Point<f64, Logical> {
+    let end = |a: i32, len: i32| f64::from(a + len) - 1e-3;
+    Point::from((
+        p.x.clamp(f64::from(r.loc.x), end(r.loc.x, r.size.w)),
+        p.y.clamp(f64::from(r.loc.y), end(r.loc.y, r.size.h)),
+    ))
 }
 
 struct Copied(Cell<Option<Rectangle<i32, Logical>>>);
@@ -76,6 +88,22 @@ impl<R: Renderer, D> Scene<R, D> {
             Content::Buffer(b) => Rectangle::new(pos, b.size()),
             Content::Surface(s) => bbox_from_surface_tree(&s.surface, pos),
             Content::Custom(c) => Rectangle::new(pos, c.size()),
+        };
+        (!r.is_empty()).then_some(r)
+    }
+
+    /// The device pixels a leaf other than a surface tree draws at layout position `pos` in
+    /// `view`, as its element covers them.
+    fn leaf_pixels(
+        n: &Node<R, D>,
+        pos: Point<i32, Logical>,
+        view: &View,
+    ) -> Option<Rectangle<i32, Physical>> {
+        let r = match &n.content {
+            Content::Rect(r) => {
+                Rectangle::new(view.snap(pos), r.size.to_physical_precise_round(view.scale))
+            }
+            _ => view.pixels(Self::leaf_rect(n, pos)?),
         };
         (!r.is_empty()).then_some(r)
     }
@@ -153,17 +181,16 @@ impl<R: Renderer, D> Scene<R, D> {
     /// The topmost leaf at or under `from` that takes the pointer at `point`
     /// (layout coordinates). Disabled nodes, nodes hidden at `point` ([`Scene::set_hidden_in`])
     /// and [`Input::Passthrough`](crate::Input::Passthrough) nodes are skipped; a surface tree
-    /// takes the point only inside an input region.
+    /// takes the point where one of its surfaces draws the device pixel under it, on the output
+    /// there, and its input region takes that pixel.
     /// `from`'s ancestors are not checked for enabled; their clips apply.
     pub fn node_at(&self, from: impl Into<NodeId>, point: Point<f64, Logical>) -> Option<Hit> {
         let from = from.into();
-        if self
-            .clip_above(from)
-            .is_some_and(|c| !c.contains(point.to_i32_floor()))
-        {
+        let grid = self.grid_at(point);
+        if (self.clip_above(from)).is_some_and(|c| !grid.pixels(c).contains(grid.pixel(point))) {
             return None;
         }
-        self.at(from, self.origin_of(from), point)
+        self.at(from, self.origin_of(from), point, &grid)
     }
 
     fn at(
@@ -171,42 +198,90 @@ impl<R: Renderer, D> Scene<R, D> {
         id: NodeId,
         origin: Point<i32, Logical>,
         point: Point<f64, Logical>,
+        grid: &View,
     ) -> Option<Hit> {
-        let at = Rectangle::new(point.to_i32_floor(), (1, 1).into());
-        let n = self.node(id).filter(|n| n.enabled && !n.hidden_over(at))?;
+        let cell = Rectangle::new(point.to_i32_floor(), (1, 1).into());
+        let n = self
+            .node(id)
+            .filter(|n| n.enabled && !n.hidden_over(cell))?;
         let pos = origin + n.position;
         let local = point - pos.to_f64();
         match &n.content {
             Content::Tree(_) if matches!(n.input, Input::Passthrough) => None,
-            Content::Tree(_) if n.clip.is_some_and(|c| !c.contains(local.to_i32_floor())) => None,
+            Content::Tree(_)
+                if n.clip.is_some_and(|c| {
+                    let c = Rectangle::new(pos + c.loc, c.size);
+                    !grid.pixels(c).contains(grid.pixel(point))
+                }) =>
+            {
+                None
+            }
             Content::Tree(_)
                 if n.kept_rect()
                     .is_some_and(|k| !k.contains(point.to_i32_floor())) =>
             {
                 None
             }
-            Content::Tree(children) => children.iter().rev().find_map(|c| self.at(*c, pos, point)),
+            Content::Tree(children) => {
+                (children.iter().rev()).find_map(|c| self.at(*c, pos, point, grid))
+            }
             Content::Surface(s) => {
                 if !n.input.accepts(local) {
                     return None;
                 }
-                let (surface, at) =
-                    under_from_surface_tree(&s.surface, point, pos, WindowSurfaceType::ALL)?;
+                let (surface, local) = surface_under(&s.surface, pos, point, grid)?;
                 Some(Hit {
                     node: id,
-                    local: point - at.to_f64(),
+                    local,
                     surface: Some(surface),
+                    at: point,
                 })
             }
             _ => {
-                let r = Self::leaf_rect(n, pos)?;
-                (r.contains(point.to_i32_floor()) && n.input.accepts(local)).then_some(Hit {
+                if !Self::leaf_pixels(n, pos, grid)?.contains(grid.pixel(point)) {
+                    return None;
+                }
+                let at = clamp_into(point, Self::leaf_rect(n, pos)?);
+                let local = at - pos.to_f64();
+                n.input.accepts(local).then_some(Hit {
                     node: id,
                     local,
                     surface: None,
+                    at,
                 })
             }
         }
+    }
+
+    /// The box, layout, of the device pixels `surface`, a surface of a tree a node shows, takes
+    /// on the output under `near`. Its top-left is the surface's device origin, the point
+    /// [`Scene::node_at`] counts its local points from.
+    pub fn surface_box(
+        &self,
+        surface: &WlSurface,
+        near: Point<f64, Logical>,
+    ) -> Option<Rectangle<f64, Logical>> {
+        let mut root = surface.clone();
+        while let Some(parent) = get_parent(&root) {
+            root = parent;
+        }
+        let (pos, _) = self.coords(self.surface_node(&root)?)?;
+        let grid = self.grid_at(near);
+        let r = surface_pixels(&root, pos, surface, &grid)?.to_f64();
+        Some(Rectangle::new(
+            grid.area.loc.to_f64() + r.loc.to_logical(grid.scale),
+            r.size.to_logical(grid.scale),
+        ))
+    }
+
+    /// The pixel grid client surfaces stand on at `point`: the view of the first output whose
+    /// box holds it, else the layout at scale 1.
+    pub(crate) fn grid_at(&self, point: Point<f64, Logical>) -> View {
+        let cell = point.to_i32_floor();
+        (self.outputs.iter())
+            .filter_map(View::of)
+            .find(|v| v.area.contains(cell))
+            .unwrap_or(View::new(Rectangle::default(), 1.0))
     }
 
     /// Show the scene on `output`, after earlier outputs (the order breaks ties for
