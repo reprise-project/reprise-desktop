@@ -37,8 +37,8 @@ pub fn resize_column(sv: &mut ShellView, col: usize, from: i32, dx: i32, u: Text
     std::mem::replace(&mut c.width, width) != width
 }
 
-/// Details' column `col` at the width that shows its title and every cell whole in `text` at
-/// `px` in `p`'s look, narrower or wider than it was: a double-click on its divider. `true`
+/// Details' column `col` at the width that shows its title (with the sort arrow while sorted) and
+/// every cell whole in `text` at `px` in `p`'s look, narrower or wider than it was: a double-click on its divider. `true`
 /// when it changed.
 pub fn fit_column(
     sv: &mut ShellView,
@@ -49,11 +49,16 @@ pub fn fit_column(
     u: TextUnits,
 ) -> bool {
     let cells = listview::cells_width(&DetailsRows(&sv.entries, &sv.fields), col, text, px, u);
+    let sorted = sv.sort.is_some_and(|(i, _)| i == col);
     let Some(c) = sv.columns.get_mut(col) else {
         return false;
     };
-    let width =
-        (cells.max(listview::title_width(&c.title, text, p, px, u))).max(listview::MIN_COL_W);
+    let title = if sorted {
+        listview::sorted_title_width(c, text, p, px, u)
+    } else {
+        listview::title_width(&c.title, text, p, px, u)
+    };
+    let width = cells.max(title).max(listview::MIN_COL_W);
     std::mem::replace(&mut c.width, width) != width
 }
 

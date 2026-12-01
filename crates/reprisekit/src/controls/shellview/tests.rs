@@ -1956,6 +1956,39 @@ fn a_fitted_column_takes_its_widest_cell_and_never_less_than_its_title() {
 }
 
 #[test]
+fn a_fitted_sorted_column_keeps_room_for_its_arrow_in_each_interface() {
+    use crate::interface::Interface;
+    for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        for pct in [100, 150] {
+            let theme = crate::interfaces::theme_for(look).with_text_size(pct);
+            let text = TextRenderer::load(&theme.fonts);
+            let (px, u, p) = (theme.fonts.size_px, theme.text, theme.paint());
+            let mut sv = ShellView {
+                entries: vec![entry("a")],
+                mode: Mode::Details,
+                sort: Some((3, false)),
+                ..Default::default()
+            };
+            for col in 0..sv.columns.len() {
+                fit_column(&mut sv, col, &text, &p, px, u);
+            }
+            let fitted = sv.columns[3].width;
+            assert!(
+                fitted >= listview::title_width(&sv.columns[3].title, &text, &p, px, u),
+                "{look:?}: the sorted column is at least its title wide"
+            );
+            let view = details_listview(&sv);
+            let lay = listview::layout(&view, Rect::new(0, 0, 900, 300), &theme.controls());
+            let over = listview::header_overflows(&view, &lay, &text, &p, px);
+            assert!(
+                over.is_empty(),
+                "{look:?} {pct}%: no title is cut, got {over:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn an_opened_listing_widens_name_only_as_far_as_the_window_has_room() {
     let (text, px) = rend();
     let cm = ControlMetrics::CLASSIC;
