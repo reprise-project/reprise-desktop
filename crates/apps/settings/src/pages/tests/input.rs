@@ -6,62 +6,97 @@ fn the_text_and_keys_page_geometry() {
     let s = built();
     let p = Page::TextKeys;
     assert_eq!(rect(&s, p, "text_size"), Rect::new(94, 44, 80, 21));
-    assert_eq!(rect(&s, p, "sticky_group"), Rect::new(20, 70, 358, 103));
-    assert_eq!(rect(&s, p, "sticky_keys"), Rect::new(32, 109, 13, 13));
-    assert_eq!(rect(&s, p, "sticky_lock"), Rect::new(32, 131, 13, 13));
+    assert_eq!(rect(&s, p, "sticky_group"), Rect::new(20, 68, 358, 103));
+    assert_eq!(rect(&s, p, "sticky_keys"), Rect::new(32, 107, 13, 13));
+    assert_eq!(rect(&s, p, "sticky_lock"), Rect::new(32, 129, 13, 13));
     assert_eq!(
         rect(&s, p, "sticky_two_keys_off"),
-        Rect::new(32, 153, 13, 13)
+        Rect::new(32, 151, 13, 13)
     );
-    assert_eq!(rect(&s, p, "slow_group"), Rect::new(20, 179, 358, 115));
-    assert_eq!(rect(&s, p, "slow_keys"), Rect::new(32, 218, 13, 13));
-    assert_eq!(rect(&s, p, "slow_delay_value"), Rect::new(286, 240, 80, 13));
+    assert_eq!(rect(&s, p, "slow_group"), Rect::new(20, 175, 358, 110));
+    assert_eq!(rect(&s, p, "slow_keys"), Rect::new(32, 214, 13, 13));
+    assert_eq!(rect(&s, p, "slow_delay_value"), Rect::new(286, 236, 80, 13));
     assert_eq!(
         rect(&s, p, "slow_keys_delay"),
-        Rect::new(78, 261, 238, trackbar::HEIGHT)
+        Rect::new(78, 252, 238, trackbar::HEIGHT)
     );
-    assert_eq!(rect(&s, p, "bounce_group"), Rect::new(20, 300, 358, 94));
-    assert_eq!(rect(&s, p, "bounce_keys"), Rect::new(32, 318, 13, 13));
+    assert_eq!(rect(&s, p, "bounce_group"), Rect::new(20, 289, 358, 89));
+    assert_eq!(rect(&s, p, "bounce_keys"), Rect::new(32, 307, 13, 13));
     assert_eq!(
         rect(&s, p, "bounce_delay_value"),
-        Rect::new(286, 340, 80, 13)
+        Rect::new(286, 329, 80, 13)
     );
     assert_eq!(
         rect(&s, p, "bounce_keys_delay"),
-        Rect::new(78, 361, 238, trackbar::HEIGHT)
+        Rect::new(78, 345, 238, trackbar::HEIGHT)
     );
-    assert_eq!(rect(&s, p, "key_shortcuts"), Rect::new(20, 400, 13, 13));
-    assert_eq!(rect(&s, p, "shortcuts_note"), Rect::new(38, 418, 340, 26));
+    assert_eq!(rect(&s, p, "shortcuts_group"), Rect::new(20, 382, 358, 66));
+    assert_eq!(rect(&s, p, "key_shortcuts"), Rect::new(32, 400, 13, 13));
+    assert_eq!(rect(&s, p, "shortcuts_note"), Rect::new(50, 417, 316, 26));
     inside_page(&s, p);
+}
+
+/// The Shortcuts group, its note wrapping to the group's width.
+#[test]
+fn the_shortcuts_group_pins_its_pixels_in_every_look() {
+    let row = Rect::new(20, 382, 358, 66);
+    let pins = [
+        Settings::default(),
+        Settings {
+            key_shortcuts: false,
+            ..Settings::default()
+        },
+    ]
+    .map(|s| row_pins(&with(&s).pages[Page::TextKeys.index()], row));
+    check_rows("shortcuts_group", &["on", "off"], &pins);
 }
 
 #[test]
 fn the_pointer_and_alerts_page_geometry() {
     let s = built();
     let p = Page::PointerAlerts;
-    assert_eq!(rect(&s, p, "mouse_keys_group"), Rect::new(20, 44, 358, 98));
+    assert_eq!(rect(&s, p, "mouse_keys_group"), Rect::new(20, 44, 358, 120));
     assert_eq!(rect(&s, p, "mouse_keys"), Rect::new(32, 62, 13, 13));
     assert_eq!(
         rect(&s, p, "mouse_keys_num_lock"),
-        Rect::new(199, 62, 13, 13)
+        Rect::new(32, 84, 13, 13)
     );
     assert_eq!(
         rect(&s, p, "mouse_keys_speed"),
-        Rect::new(148, 82, 184, trackbar::HEIGHT)
+        Rect::new(148, 104, 184, trackbar::HEIGHT)
     );
     assert_eq!(
         rect(&s, p, "mouse_keys_acceleration"),
-        Rect::new(148, 110, 184, trackbar::HEIGHT)
+        Rect::new(148, 132, 184, trackbar::HEIGHT)
     );
-    assert_eq!(rect(&s, p, "locate_group"), Rect::new(20, 148, 358, 62));
-    assert_eq!(rect(&s, p, "locate_pointer"), Rect::new(32, 166, 13, 13));
-    assert_eq!(rect(&s, p, "visual_group"), Rect::new(20, 216, 358, 134));
-    assert_eq!(rect(&s, p, "visual_bell"), Rect::new(146, 252, 150, 21));
+    assert_eq!(rect(&s, p, "locate_group"), Rect::new(20, 170, 358, 62));
+    assert_eq!(rect(&s, p, "locate_pointer"), Rect::new(32, 188, 13, 13));
+    assert_eq!(rect(&s, p, "visual_group"), Rect::new(20, 238, 358, 134));
+    assert_eq!(rect(&s, p, "visual_bell"), Rect::new(146, 274, 150, 21));
     assert_eq!(
         rect(&s, p, "taskbar_attention_flash"),
-        Rect::new(242, 302, 50, 20)
+        Rect::new(242, 324, 50, 20)
     );
     inside_page(&s, p);
+}
+
+/// The MouseKeys group, Num Lock's check box under the switch, on and off.
+#[test]
+fn the_mouse_keys_group_pins_its_pixels_in_every_look() {
+    let row = Rect::new(20, 44, 358, 120);
+    let pins = [
+        Settings {
+            mouse_keys: true,
+            mouse_keys_num_lock: true,
+            ..Settings::default()
+        },
+        Settings {
+            mouse_keys: false,
+            ..Settings::default()
+        },
+    ]
+    .map(|s| row_pins(&with(&s).pages[Page::PointerAlerts.index()], row));
+    check_rows("mouse_keys_group", &["on", "off"], &pins);
 }
 
 #[test]

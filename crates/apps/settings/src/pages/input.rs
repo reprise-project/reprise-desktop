@@ -554,8 +554,8 @@ pub(super) const BOUNCE_CONTROLS: [&str; 5] = [
     "bounce_long",
 ];
 
-/// The Text & Keys page: the text size on top, then StickyKeys, SlowKeys and BounceKeys, each in
-/// its group, and the shortcuts that turn the aids on and off.
+/// The Text & Keys page: the text size on top, then StickyKeys, SlowKeys, BounceKeys and the
+/// shortcuts that turn the aids on and off, each in its group.
 pub fn text_and_keys(a: Area) -> Form {
     let gw = a.gw();
     let note = |id, y, text: &str| Item::label_at(id, GX, y, gw, text);
@@ -566,13 +566,13 @@ pub fn text_and_keys(a: Area) -> Form {
     items.push(group(
         a,
         "sticky_group",
-        70,
+        68,
         103,
         &tr!("pages-input-stickykeys"),
     ));
     items.push(note(
         "sticky_note",
-        88,
+        86,
         &tr!(
             "pages-input-shift-ctrl-alt-and-the-super",
             shift = shown_chord("Shift"),
@@ -584,24 +584,24 @@ pub fn text_and_keys(a: Area) -> Form {
     items.push(Item::check(
         "sticky_keys",
         GX,
-        109,
+        107,
         &tr!("pages-input-use-stickykeys"),
     ));
     items.push(Item::check(
         "sticky_lock",
         GX,
-        131,
+        129,
         &tr!("pages-input-lock-a-modifier-key-when-it"),
     ));
     items.push(Item::check(
         "sticky_two_keys_off",
         GX,
-        153,
+        151,
         &tr!("pages-input-turn-stickykeys-off-when-two-keys"),
     ));
     items.extend(delay_group(
         a,
-        179,
+        175,
         ["slow_group", "slow_keys", "slow_delay_label"],
         [
             &tr!("pages-input-slowkeys"),
@@ -620,7 +620,7 @@ pub fn text_and_keys(a: Area) -> Form {
     ));
     items.extend(delay_group(
         a,
-        300,
+        289,
         ["bounce_group", "bounce_keys", "bounce_delay_label"],
         [
             &tr!("pages-input-bouncekeys"),
@@ -637,27 +637,29 @@ pub fn text_and_keys(a: Area) -> Form {
         &tr!("pages-input-bouncekeys-delay"),
         TrackBar::new(0, BOUNCE_DELAY.count),
     ));
+    items.push(group(
+        a,
+        "shortcuts_group",
+        382,
+        66,
+        &tr!("pages-input-shortcuts"),
+    ));
     items.push(Item::check(
         "key_shortcuts",
-        X,
+        GX,
         400,
         &tr!("pages-input-use-the-keyboard-shortcuts"),
     ));
     items.push(
         Item::new(
             "shortcuts_note",
-            Rect::new(X, 418, a.w - 18, 2 * LINE_H),
-            Control::Lines(
-                tr!(
-                    "pages-input-key-aid-shortcuts",
-                    alt = shown_chord("Alt"),
-                    shift = shown_chord("Shift"),
-                    num_lock = shown_chord("Num Lock")
-                )
-                .lines()
-                .map(str::to_string)
-                .collect(),
-            ),
+            Rect::new(GX, 417, gw - 18, 2 * LINE_H),
+            Control::Lines(vec![tr!(
+                "pages-input-key-aid-shortcuts",
+                alt = shown_chord("Alt"),
+                shift = shown_chord("Shift"),
+                num_lock = shown_chord("Num Lock")
+            )]),
         )
         .under_check(),
     );
@@ -665,7 +667,7 @@ pub fn text_and_keys(a: Area) -> Form {
 }
 
 /// A group at `y` for a key aid with a delay: its note (id and text) if any, its check box, the
-/// delay's label and a Shorter-Longer trackbar `name` to a reader; 94 px tall, 115 with a note.
+/// delay's label and a Shorter-Longer trackbar `name` to a reader; 89 px tall, 110 with a note.
 /// `ids` and `texts` are the group, check box and label; `track` are the trackbar row's ids as
 /// [`ends_track`] takes them.
 #[allow(clippy::too_many_arguments)]
@@ -682,7 +684,7 @@ fn delay_group(
     let [group_id, check_id, label_id] = ids;
     let [title, check, label] = texts;
     let dy = if note.is_some() { 21 } else { 0 };
-    let mut items = vec![group(a, group_id, y, 94 + dy, title)];
+    let mut items = vec![group(a, group_id, y, 89 + dy, title)];
     if let Some((id, text)) = note {
         items.push(Item::label_at(id, GX, y + 18, a.gw(), text));
     }
@@ -692,8 +694,8 @@ fn delay_group(
         a,
         track,
         name,
-        y + 67 + dy,
-        27,
+        y + 62 + dy,
+        22,
         (&tr!("pages-input-shorter"), &tr!("pages-input-longer")),
         GX,
         bar,
@@ -705,22 +707,27 @@ fn delay_group(
 /// flashes when a program rings the bell, and how long a button asking for attention flashes.
 pub fn pointer_and_alerts(a: Area) -> Form {
     let gw = a.gw();
-    // The keypad moves the pointer: the switch and Num Lock's share a row, and the
-    // speed and acceleration each take a row, Slow and Fast around the trackbar.
-    let half = gw / 2;
+    // The keypad moves the pointer: the switch, Num Lock's under it, then the speed and
+    // acceleration a row each, Slow and Fast around the trackbar.
     let mut items = vec![
-        group(a, "mouse_keys_group", 44, 98, &tr!("pages-input-mousekeys")),
+        group(
+            a,
+            "mouse_keys_group",
+            44,
+            120,
+            &tr!("pages-input-mousekeys"),
+        ),
         Item::check("mouse_keys", GX, 62, &tr!("pages-input-use-mousekeys")),
         Item::check(
             "mouse_keys_num_lock",
-            GX + half,
-            62,
+            GX,
+            84,
             &tr!("pages-input-only-while-num-lock-is-on"),
         ),
     ];
     items.extend(mouse_keys_track(
         a,
-        88,
+        110,
         [
             "mk_speed_label",
             "mk_speed_slow",
@@ -733,7 +740,7 @@ pub fn pointer_and_alerts(a: Area) -> Form {
     ));
     items.extend(mouse_keys_track(
         a,
-        116,
+        138,
         [
             "mk_accel_label",
             "mk_accel_slow",
@@ -748,49 +755,49 @@ pub fn pointer_and_alerts(a: Area) -> Form {
         group(
             a,
             "locate_group",
-            148,
+            170,
             62,
             &tr!("pages-input-pointer-location"),
         ),
         Item::check(
             "locate_pointer",
             GX,
-            166,
+            188,
             &tr!("pages-input-show-where-the-pointer-is-when"),
         ),
         Item::label_at(
             "locate_note",
             GX,
-            186,
+            208,
             gw,
             &tr!("pages-input-rings-grow-round-the-pointer-wherever"),
         ),
         group(
             a,
             "visual_group",
-            216,
+            238,
             134,
             &tr!("pages-input-visual-alerts"),
         ),
         Item::label_at(
             "visual_note",
             GX,
-            234,
+            256,
             gw,
             &tr!("pages-input-for-when-the-bell-cant-be"),
         ),
         Item::label_at(
             "visual_bell_label",
             GX,
-            256,
+            278,
             110,
             &tr!("pages-input-flash-on-the-bell"),
         ),
-        choice("visual_bell", GX + 114, 252, 150, VISUAL_BELLS),
+        choice("visual_bell", GX + 114, 274, 150, VISUAL_BELLS),
         Item::label_at(
             "visual_sound_note",
             GX,
-            278,
+            300,
             gw,
             &tr!("pages-input-the-sound-page-sets-whether-the"),
         ),
@@ -799,7 +806,7 @@ pub fn pointer_and_alerts(a: Area) -> Form {
         "attention_flash_label",
         "taskbar_attention_flash",
         GX,
-        306,
+        328,
         206,
         &tr!("pages-input-flash-a-taskbar-button-for-attention"),
         (0, ATTENTION_FLASH_MAX as i32),
@@ -808,14 +815,14 @@ pub fn pointer_and_alerts(a: Area) -> Form {
         Item::label_at(
             "attention_flash_units",
             GX + 264,
-            306,
+            328,
             gw - 264,
             &tr!("units-seconds"),
         ),
         Item::label_at(
             "attention_flash_note",
             GX,
-            328,
+            350,
             gw,
             &tr!("pages-input-then-it-stays-lit-until-you"),
         ),

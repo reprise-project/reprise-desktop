@@ -2064,7 +2064,7 @@ fn the_session_exclude_terminal_apps_and_attention_flash_rows_pin_their_pixels()
         rows.extend(both(&f, row));
     }
     let mut f = pointer_and_alerts(Area::MIN);
-    let row = Rect::new(20, 298, 358, 46);
+    let row = Rect::new(20, 320, 358, 46);
     write_form(&mut f, &s);
     rows.extend(both(&f, row));
     if let Some(Control::UpDown(u)) = f
