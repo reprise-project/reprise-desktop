@@ -134,7 +134,13 @@ effect-contrast = &Contrast:
 effect-radius = &Radius:
 effect-amount = &Amount:
 effect-hue = &Hue:
-effect-pixels = Pixels
+# Beside an effect's field: the values it takes, in its unit.
+effect-range =
+    { $unit ->
+        [pixels] { NUMBER($lo, useGrouping: "false") } to { NUMBER($hi, useGrouping: "false") } pixels
+        [degrees] { NUMBER($lo, useGrouping: "false") } to { NUMBER($hi, useGrouping: "false") } degrees
+       *[percent] { NUMBER($lo, useGrouping: "false") } to { NUMBER($hi, useGrouping: "false") }%
+    }
 effect-preview-off = Preview off for a picture this large.
 effect-too-large = The picture is too large for this effect.
 effect-failed = The effect stopped before it was done.

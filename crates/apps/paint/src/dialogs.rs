@@ -73,7 +73,7 @@ impl Kind {
             Kind::Attributes => (230, 80),
             Kind::Stretch => (270, 238),
             Kind::Flip => (270, 170),
-            Kind::Effect(_) => (280, 96),
+            Kind::Effect(_) => (356, 96),
         }
     }
 }
@@ -196,26 +196,37 @@ pub fn flip_form() -> Form {
     Form::new(items)
 }
 
-/// An effect's fields, one row each, with OK and Cancel down the right edge.
+/// The values an effect's fields take, and the unit [`effect_form`] names them in.
+const PERCENT: (i32, i32) = (-100, 100);
+const RADIUS_RANGE: (i32, i32) = (1, 100);
+const AMOUNT_RANGE: (i32, i32) = (0, 500);
+const DEGREES: (i32, i32) = (-360, 360);
+
+/// An effect field: its id, label, first value, unit and range.
+type Field = (&'static str, String, i32, &'static str, (i32, i32));
+
+/// An effect's fields, one row each with its range and unit, with OK and Cancel down the right
+/// edge.
 pub fn effect_form(fx: Fx) -> Form {
-    let fields: Vec<(&'static str, String, i32, String)> = match fx {
+    let fields: Vec<Field> = match fx {
         Fx::Brightness => vec![
-            (BRIGHTNESS, tr!("effect-brightness"), 0, String::new()),
-            (CONTRAST, tr!("effect-contrast"), 0, String::new()),
+            (BRIGHTNESS, tr!("effect-brightness"), 0, "percent", PERCENT),
+            (CONTRAST, tr!("effect-contrast"), 0, "percent", PERCENT),
         ],
-        Fx::Blur => vec![(RADIUS, tr!("effect-radius"), 2, tr!("effect-pixels"))],
+        Fx::Blur => vec![(RADIUS, tr!("effect-radius"), 2, "pixels", RADIUS_RANGE)],
         Fx::Sharpen => vec![
-            (RADIUS, tr!("effect-radius"), 2, tr!("effect-pixels")),
-            (AMOUNT, tr!("effect-amount"), 100, tr!("stretch-percent")),
+            (RADIUS, tr!("effect-radius"), 2, "pixels", RADIUS_RANGE),
+            (AMOUNT, tr!("effect-amount"), 100, "percent", AMOUNT_RANGE),
         ],
-        Fx::Hue => vec![(HUE, tr!("effect-hue"), 0, tr!("stretch-degrees"))],
+        Fx::Hue => vec![(HUE, tr!("effect-hue"), 0, "degrees", DEGREES)],
     };
     let mut items = Vec::new();
-    for (i, (id, label, value, unit)) in fields.into_iter().enumerate() {
+    for (i, (id, label, value, unit, (lo, hi))) in fields.into_iter().enumerate() {
         let y = 12 + 30 * i as i32;
+        let range = tr!("effect-range", unit = unit, lo = lo, hi = hi);
         items.push(Item::label_at("", 10, y + 3, 70, &label));
         items.push(edit(id, 84, y, 50, &value.to_string()));
-        items.push(Item::label_at("", 140, y + 3, 52, &unit));
+        items.push(Item::label_at("", 140, y + 3, 128, &range));
     }
     items.push(Item::label_at(PREVIEW_OFF, 10, 74, 260, ""));
     items.extend(buttons(Kind::Effect(fx).client(), true));
@@ -229,7 +240,7 @@ enum Change {
 }
 
 /// A whole number in `lo..=hi`, else the message asking for one.
-fn ranged(f: &Form, id: &str, lo: i32, hi: i32) -> Result<i32, String> {
+fn ranged(f: &Form, id: &str, (lo, hi): (i32, i32)) -> Result<i32, String> {
     number(f, id, lo, hi).ok_or_else(|| tr!("bad-number", lo = lo, hi = hi))
 }
 
@@ -237,18 +248,18 @@ fn ranged(f: &Form, id: &str, lo: i32, hi: i32) -> Result<i32, String> {
 fn effect(fx: Fx, f: &Form) -> Result<Effect, String> {
     Ok(match fx {
         Fx::Brightness => Effect::BrightnessContrast {
-            brightness: ranged(f, BRIGHTNESS, -100, 100)?,
-            contrast: ranged(f, CONTRAST, -100, 100)?,
+            brightness: ranged(f, BRIGHTNESS, PERCENT)?,
+            contrast: ranged(f, CONTRAST, PERCENT)?,
         },
         Fx::Blur => Effect::Blur {
-            radius: ranged(f, RADIUS, 1, 100)? as u32,
+            radius: ranged(f, RADIUS, RADIUS_RANGE)? as u32,
         },
         Fx::Sharpen => Effect::Sharpen {
-            radius: ranged(f, RADIUS, 1, 100)? as u32,
-            amount: ranged(f, AMOUNT, 0, 500)? as u32,
+            radius: ranged(f, RADIUS, RADIUS_RANGE)? as u32,
+            amount: ranged(f, AMOUNT, AMOUNT_RANGE)? as u32,
         },
         Fx::Hue => Effect::HueShift {
-            degrees: ranged(f, HUE, -360, 360)?,
+            degrees: ranged(f, HUE, DEGREES)?,
         },
     })
 }

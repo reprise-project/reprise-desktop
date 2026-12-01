@@ -1744,6 +1744,23 @@ fn an_effect_dialogs_ok_is_one_step_and_a_bad_value_is_refused() {
 }
 
 #[test]
+fn each_effect_field_shows_the_range_ok_takes_in_its_unit() {
+    use dialogs::Fx;
+    let labels = |fx| -> Vec<String> {
+        (dialogs::effect_form(fx).items.into_iter())
+            .filter_map(|i| match i.control {
+                form::Control::Label { text, .. } if text.contains(" to ") => Some(text),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(labels(Fx::Brightness), ["-100 to 100%", "-100 to 100%"]);
+    assert_eq!(labels(Fx::Blur), ["1 to 100 pixels"]);
+    assert_eq!(labels(Fx::Sharpen), ["1 to 100 pixels", "0 to 500%"]);
+    assert_eq!(labels(Fx::Hue), ["-360 to 360 degrees"]);
+}
+
+#[test]
 fn a_costly_blur_previews_off_and_still_applies_on_ok() {
     let mut ctx = test_ctx();
     let mut p = Paint::new(None);
