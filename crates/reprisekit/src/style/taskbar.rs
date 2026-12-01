@@ -355,7 +355,12 @@ pub(crate) fn draw_taskbar_on(
     }
 
     if let Some(r) = layout.more {
-        let lit = popup_state(state.more);
+        let asks = state.more.attention.lit() && !state.more.open;
+        let lit = if asks {
+            Some(attention_state(style))
+        } else {
+            popup_state(state.more)
+        };
         let st = lit.unwrap_or(State::Normal);
         style.draw(canvas, r, Part::TaskButton, st, s);
         crate::taskbar::draw_more(canvas, r, popup_ink(lit), s);

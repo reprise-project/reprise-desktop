@@ -20,6 +20,8 @@ pub struct TaskbarNames {
     /// The flyout or a tray arrow's run is open: the ^ cell reads expanded (a tray arrow is then named Hide).
     pub hidden_open: bool,
     pub more_open: bool,
+    /// A window behind the task row's » wants attention.
+    pub more_attention: bool,
     pub quick_more_open: bool,
     /// The network meter's readings on one line.
     pub meter: String,
@@ -151,6 +153,7 @@ pub fn access(layout: &TaskbarLayout, names: &TaskbarNames, tree: &mut Tree, par
         let mut n = button(r, &tr!("taskbar-access-show-more-windows"));
         n.set_has_popup(HasPopup::Menu);
         n.set_expanded(names.more_open);
+        wants(&mut n, Some(&names.more_attention));
         mark(TaskbarHit::More, tree.push(parent, "more", n));
     }
     if let Some(r) = layout.chevron {

@@ -388,6 +388,8 @@ pub struct PopupCell {
     pub open: bool,
     /// Tray arrow held down; never set on the » cell or the flyout's ^.
     pub held: bool,
+    /// The task row's » only: the latest ask among the windows behind it.
+    pub attention: Attention,
 }
 
 /// Where a point on the bar lies along the run of task buttons (`TaskbarLayout::along_tasks`).

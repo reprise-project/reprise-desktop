@@ -255,15 +255,24 @@ pub fn draw_taskbar(
     }
 
     if let Some(r) = layout.more {
-        let (frame, o) = if state.more.open {
+        let asks = state.more.attention.lit() && !state.more.open;
+        let (frame, o) = if state.more.open || asks {
             (EdgeStyle::ButtonPushed, s)
         } else {
             (EdgeStyle::ButtonRaised, 0)
         };
         canvas.fill_rect(r, cs.button_face);
+        if asks {
+            canvas.fill_rect(r.inset(2 * s), cs.hilight);
+        }
         canvas.edge_t(r, frame, cs, s);
         let at = Rect::new(r.x + o, r.y + o, r.width, r.height);
-        crate::taskbar::draw_more(canvas, at, cs.button_text, s);
+        let ink = if asks {
+            cs.hilight_text
+        } else {
+            cs.button_text
+        };
+        crate::taskbar::draw_more(canvas, at, ink, s);
     }
 
     canvas.edge_t(layout.notification, EdgeStyle::ThinSunken, cs, s);

@@ -83,8 +83,10 @@ impl State {
             .filter_map(|i| {
                 let key = crate::taskbar::task_key(&b.slots, i)?;
                 let title = self.task_button_name(b, i).map(|(t, _)| t);
-                let window = b.slots.get(i)?.windows.first().copied();
-                Some((key, (title.unwrap_or_default(), window)))
+                let slot = b.slots.get(i)?;
+                let asks = self.latest_ask(std::slice::from_ref(slot)).is_some();
+                let window = slot.windows.first().copied();
+                Some((key, (title.unwrap_or_default(), window, asks)))
             })
             .unzip();
         if keys.is_empty() {
@@ -94,9 +96,10 @@ impl State {
         let px = self.context_icon_px(&output);
         let mut waits = RowIcons::default();
         let items: Vec<MenuItem> = (rows.into_iter().enumerate())
-            .map(|(n, (title, window))| {
+            .map(|(n, (title, window, asks))| {
                 let icon = window.and_then(|w| self.menu_window_icon(n, w, px, &mut waits));
-                MenuItem::entry(title).icon(icon)
+                let mark = asks.then(reprisekit::taskbar::attention);
+                MenuItem::entry(title).icon(icon).detail(mark)
             })
             .collect();
         let kind = MenuKind::TaskOverflow { bar: tree, keys };

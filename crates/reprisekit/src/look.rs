@@ -1759,7 +1759,9 @@ mod tests {
 
     #[test]
     fn the_task_rows_more_cell_pins_in_every_look_and_state_at_scale_1_and_2() {
-        use crate::taskbar::{Bands, BarSpan, ClockText, Edge, TaskRow, TaskbarCounts};
+        use crate::taskbar::{
+            Attention, Bands, BarSpan, ClockText, Edge, PopupCell, TaskRow, TaskbarCounts,
+        };
         let text = TextRenderer::load(&FontConfig::default());
         let mut got = Vec::new();
         let olive = crate::interfaces::blue_theme(crate::blue::Variant::Olive);
@@ -1797,14 +1799,33 @@ mod tests {
             for s in [1, 2] {
                 let (l, theme) = (l1.scaled(s), base.scaled(s));
                 let r = l.more.expect("thirty icons overrun a 600 px row");
-                let mut drawn = Vec::new();
-                for (name, cell) in quick_more_cells() {
+                let draw = |cell| {
                     let mut st = empty_taskbar_state();
                     st.more = cell;
                     let mut c = Canvas::new(l.width as u32, l.height as u32);
                     draw_taskbar(&mut c, &theme, &text, &text, &l, &st);
-                    let cut = fnv(&c.copy_rect(r));
+                    fnv(&c.copy_rect(r))
+                };
+                let asks = |attention, open| PopupCell {
+                    attention,
+                    open,
+                    ..PopupCell::default()
+                };
+                let cells = quick_more_cells().into_iter().chain([
+                    ("attention", asks(Attention::Steady, false)),
+                    ("attention dark", asks(Attention::FlashOff, false)),
+                ]);
+                let mut drawn = Vec::new();
+                for (name, cell) in cells {
+                    let cut = draw(cell);
                     let classic_hot = label.starts_with("Classic") && name == "hot";
+                    if name == "attention dark" {
+                        assert_eq!(
+                            cut, drawn[0],
+                            "{label} {s}: a flash's dark half draws at rest"
+                        );
+                        continue;
+                    }
                     assert!(
                         classic_hot || !drawn.contains(&cut),
                         "{label} {name} {s}: each state draws its own cell"
@@ -1812,6 +1833,11 @@ mod tests {
                     drawn.push(cut);
                     got.push((format!("{label} {name} {s}"), cut));
                 }
+                assert_eq!(
+                    draw(asks(Attention::Steady, true)),
+                    drawn[2],
+                    "{label} {s}: an open menu wins over attention"
+                );
             }
         }
         crate::pins::check("look/task_more", &got);

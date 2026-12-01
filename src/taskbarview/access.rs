@@ -1,7 +1,18 @@
+use std::time::Instant;
+
 use reprisescene::TreeId;
 
 use super::Bar;
 use crate::{compositor::State, menuview::MenuRoot};
+
+impl Bar {
+    /// The slots waiting behind the task row's ».
+    pub(crate) fn hidden_slots(&self) -> &[crate::taskbar::Slot<crate::window::WindowId>] {
+        self.slots
+            .get(self.layout.tasks.len()..)
+            .unwrap_or_default()
+    }
+}
 
 impl State {
     pub fn task_button_name(&self, bar: &Bar, i: usize) -> Option<(String, bool)> {
@@ -71,6 +82,16 @@ impl State {
         item.map(crate::tray::TrayItem::name).unwrap_or_default()
     }
 
+    /// When the latest window on `slots` began asking for attention; None when none asks.
+    pub(crate) fn latest_ask(
+        &self,
+        slots: &[crate::taskbar::Slot<crate::window::WindowId>],
+    ) -> Option<Instant> {
+        (slots.iter().flat_map(|s| &s.windows))
+            .filter_map(|&w| self.win(w)?.attention)
+            .max()
+    }
+
     pub(super) fn more_open(&self, tree: TreeId) -> bool {
         self.menu_root() == Some(MenuRoot::TaskOverflow(tree))
     }
@@ -111,6 +132,7 @@ impl State {
                 .collect(),
             hidden_open: self.chevron_open(bar),
             more_open: self.more_open(bar.tree),
+            more_attention: self.latest_ask(bar.hidden_slots()).is_some(),
             quick_more_open: self.quick_more_open(bar.tree),
             meter: crate::netspeed::line(self).unwrap_or_default(),
             clock: crate::taskbar::clock_text(),
