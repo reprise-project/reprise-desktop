@@ -1751,6 +1751,8 @@ pub struct ClientSide {
     pub enter_keys: Vec<u8>,
     /// How many `wl_keyboard.enter`s the keyboard heard.
     pub enters: usize,
+    /// How many `wl_keyboard.leave`s the keyboard heard.
+    pub leaves: usize,
     /// The seat's keymap as the keyboard got it: the file and its size.
     keymap: Option<(std::os::fd::OwnedFd, u32)>,
     im_manager: Option<ZwpInputMethodManagerV2>,
@@ -1776,6 +1778,8 @@ pub struct ClientSide {
     pub key_log: Vec<KeyHeard>,
     /// Each button event the pointer heard: its evdev code and whether it went down.
     pub buttons: Vec<(u32, bool)>,
+    /// How many `wl_pointer.motion`s the pointer heard.
+    pub motions: usize,
     /// The serial of the last button event the pointer heard, for a drag it starts.
     pub button_serial: u32,
     /// Each `wl_pointer.axis` the pointer heard: vertical or not, and the value.
@@ -2009,6 +2013,7 @@ impl wc::Dispatch<wl_keyboard::WlKeyboard, ()> for ClientSide {
                 st.keyboard_focus = Some(surface);
             }
             wl_keyboard::Event::Leave { surface, .. } => {
+                st.leaves += 1;
                 st.keyboard_focus.take_if(|f| *f == surface);
             }
             wl_keyboard::Event::Keymap { fd, size, .. } => st.keymap = Some((fd, size)),
@@ -2049,6 +2054,9 @@ impl wc::Dispatch<wl_pointer::WlPointer, ()> for ClientSide {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
+        if let wl_pointer::Event::Motion { .. } = ev {
+            st.motions += 1;
+        }
         if let wl_pointer::Event::Button {
             button,
             state,

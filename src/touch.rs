@@ -450,9 +450,11 @@ impl State {
         crate::access::touch(self);
     }
 
+    /// A finger went down. One that woke the screen gets no route, so its motion and up reach
+    /// nothing either (`wake`).
     pub fn touch_down<B: InputBackend>(&mut self, ev: &B::TouchDownEvent) {
         let slot = ev.slot();
-        if self.route(slot).is_some() {
+        if self.route(slot).is_some() || crate::wake::swallows_step(self) {
             return;
         }
         self.flush_stirs();

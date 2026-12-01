@@ -431,6 +431,10 @@ pub fn event(state: &mut State, e: TabletPadEvent) {
     match e {
         TabletPadEvent::Button(b) => {
             let pressed = b.button_state() == ButtonState::Pressed;
+            let press = crate::wake::Press::Pad(b.button_number());
+            if crate::wake::swallows(state, press, pressed) {
+                return;
+            }
             state.pad_press(
                 i,
                 mode,
@@ -441,6 +445,10 @@ pub fn event(state: &mut State, e: TabletPadEvent) {
         }
         TabletPadEvent::Key(k) => {
             let pressed = k.key_state() == KeyState::Pressed;
+            let press = crate::wake::Press::PadKey(k.key());
+            if crate::wake::swallows(state, press, pressed) {
+                return;
+            }
             state.pad_press(i, mode, libinput_modes, Control::Key(k.key()), pressed);
         }
         TabletPadEvent::Dial(d) => {
@@ -449,6 +457,9 @@ pub fn event(state: &mut State, e: TabletPadEvent) {
                 pad.dials.resize(n + 1, 0.0);
             }
             let steps = dial_steps(&mut pad.dials[n], d.dial_v120());
+            if steps != 0 && crate::wake::swallows_step(state) {
+                return;
+            }
             state.pad_steps(i, mode, steps, Control::DialUp, Control::DialDown);
         }
         TabletPadEvent::Ring(r) => {
@@ -456,6 +467,9 @@ pub fn event(state: &mut State, e: TabletPadEvent) {
                 return;
             };
             let steps = dial.ring(r.position(), ring_step);
+            if steps != 0 && crate::wake::swallows_step(state) {
+                return;
+            }
             state.pad_steps(i, mode, steps, Control::RingUp, Control::RingDown);
         }
         TabletPadEvent::Strip(s) => {
@@ -463,6 +477,9 @@ pub fn event(state: &mut State, e: TabletPadEvent) {
                 return;
             };
             let steps = dial.strip(s.position(), strip_step);
+            if steps != 0 && crate::wake::swallows_step(state) {
+                return;
+            }
             state.pad_steps(i, mode, steps, Control::StripUp, Control::StripDown);
         }
         _ => {}

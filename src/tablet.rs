@@ -421,13 +421,12 @@ impl State {
     pub fn tool_tip<B: InputBackend>(&mut self, ev: &B::TabletToolTipEvent) {
         let desc = ev.tool();
         let time = Event::time(ev);
+        let down = ev.tip_state() == TabletToolTipState::Down;
+        if crate::wake::swallows(self, crate::wake::Press::Tool(BTN_TOUCH), down) {
+            return;
+        }
         let handle = self.tool_handle(&desc);
-        self.tip(
-            &desc,
-            &handle,
-            ev.tip_state() == TabletToolTipState::Down,
-            time,
-        );
+        self.tip(&desc, &handle, down, time);
         handle.frame(self, time);
     }
 
@@ -485,6 +484,9 @@ impl State {
     /// button.
     pub fn tool_button<B: InputBackend>(&mut self, ev: &B::TabletToolButtonEvent) {
         let pressed = ev.button_state() == ButtonState::Pressed;
+        if crate::wake::swallows(self, crate::wake::Press::Tool(ev.button()), pressed) {
+            return;
+        }
         self.stylus_button(&ev.tool(), ev.button(), pressed, Event::time(ev));
     }
 

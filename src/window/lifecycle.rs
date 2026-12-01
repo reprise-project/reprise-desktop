@@ -127,6 +127,7 @@ impl State {
             reopen: None,
             bare_caption: false,
             consent: false,
+            prompt: false,
             over_dialog: None,
             frame_scale: 1,
             wm_caps: None,
@@ -495,9 +496,16 @@ impl State {
         let consent = self.prompt_pid(w).is_some_and(|pid| {
             crate::mapfocus::is_consent(pid, &self.win(w).map(Window::app_id).unwrap_or_default())
         });
+        let prompt = self.prompt_pid(w).is_some_and(|pid| {
+            let win = self.win(w);
+            let tagged = win.is_some_and(|x| x.device_prompt);
+            let dialog = win.is_some_and(|x| x.parent_handle().is_some());
+            crate::mapfocus::arms_on_enter(pid, tagged, dialog)
+        });
         let over_dialog = self.browse_over(self.client_pid(w));
         if let Some(win) = self.win_mut(w) {
             win.consent = consent;
+            win.prompt = prompt;
             win.over_dialog = over_dialog;
         }
         self.restack();

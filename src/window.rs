@@ -272,6 +272,9 @@ pub struct Window {
     /// A consent prompt ([`crate::mapfocus::is_consent`]), set at map: stacked in
     /// `layers.prompts`, and input from an app's RemoteDesktop session never reaches it.
     pub consent: bool,
+    /// May hold a prompt that arms as the keyboard enters it ([`crate::mapfocus::arms_on_enter`]),
+    /// set at map: after a wake it waits for the picture and hears the keyboard again (`wake`).
+    pub prompt: bool,
     /// The dialog this window stands over: a Browse... file dialog child's
     /// (`dialogview::browse`), stacked over the dialogs and owned by that dialog.
     pub over_dialog: Option<u64>,

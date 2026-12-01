@@ -13,6 +13,7 @@ use crate::compositor::State;
 use crate::input::Hit;
 use crate::inputproto::InputSource;
 use crate::keyroute::KeyRoute;
+use crate::window::WindowId;
 
 impl State {
     fn app_input(&self) -> bool {
@@ -21,6 +22,25 @@ impl State {
 
     fn focused_consent(&self) -> bool {
         (self.focused.and_then(|w| self.win(w))).is_some_and(|w| w.consent)
+    }
+
+    /// Whether window `w` may hold a prompt that arms when the keyboard enters it: a portal
+    /// prompt, the keyring prompt a grant focused, or one [`crate::mapfocus::arms_on_enter`] named
+    /// at map.
+    pub fn prompt_window(&self, w: WindowId) -> bool {
+        self.win(w).is_some_and(|x| x.consent || x.prompt)
+            || (self.keyring_grant.arm.as_ref()).is_some_and(|(a, _)| *a == w)
+    }
+
+    /// Whether the press or key routed to `route` (the client with the keyboard when
+    /// `Client`) is for a prompt that waits for the picture after a wake.
+    fn prompt_awaits_picture(&mut self, route: &KeyRoute) -> bool {
+        crate::wake::awaits_picture(self)
+            && match route {
+                KeyRoute::Client => self.focused.is_some_and(|w| self.prompt_window(w)),
+                KeyRoute::Dialog => self.consent_dialog_mut().is_some(),
+                _ => false,
+            }
     }
 
     /// The arm of the keyring prompt a grant focused, while it holds the keyboard.
@@ -59,8 +79,9 @@ impl State {
     }
 
     /// Whether key `code`, pressed or released and routed to `route`, stays away from a consent
-    /// prompt: an app's RemoteDesktop session's key, or a press the location prompt's or the
-    /// keyring prompt's arm delay refuses. A release always reaches the prompt's gate.
+    /// prompt: an app's RemoteDesktop session's key, a press for a prompt waiting for the picture
+    /// after a wake, or one the location prompt's or the keyring prompt's arm delay refuses. A
+    /// release always reaches the prompt's gate.
     pub fn consent_refuses_key(&mut self, route: &KeyRoute, code: u32, pressed: bool) -> bool {
         if !pressed {
             if let Some(f) = self.consent_dialog_mut() {
@@ -71,7 +92,7 @@ impl State {
             }
             return false;
         }
-        if self.consent_refuses_text(route) {
+        if self.consent_refuses_text(route) || self.prompt_awaits_picture(route) {
             return true;
         }
         if *route == KeyRoute::Client
@@ -84,8 +105,10 @@ impl State {
     }
 
     /// Whether a press at `pos` stays away from a consent prompt: an app's RemoteDesktop session's
-    /// press on one, or one the location prompt's or the keyring prompt's arm delay refuses.
+    /// press on one, one on a prompt waiting for the picture after a wake, or one the location
+    /// prompt's or the keyring prompt's arm delay refuses.
     pub fn consent_refuses_press(&self, pos: Point<f64, Logical>) -> bool {
+        let waits = crate::wake::awaits_picture(self);
         let consent = |w| self.win(w).is_some_and(|x| x.consent);
         let keyring_shut = |w| {
             self.focused == Some(w)
@@ -95,7 +118,9 @@ impl State {
         match self.scene_hit(pos) {
             Hit::Surface {
                 window: Some(w), ..
-            } => self.app_input() && consent(w) || keyring_shut(w),
+            } => {
+                self.app_input() && consent(w) || keyring_shut(w) || waits && self.prompt_window(w)
+            }
             Hit::Frame { window: w, .. } => self.app_input() && consent(w),
             Hit::Dialog { index, .. } => {
                 let view = self.dialogs.views.get(index);
@@ -104,7 +129,9 @@ impl State {
                     .filter(|f| f.is_consent());
                 // A press that gives the prompt the keyboard is a focus gain, refused as one.
                 let gains = view.map(|v| v.id) != self.active_dialog_id();
-                form.is_some_and(|f| self.app_input() || gains || !f.consent_press(Instant::now()))
+                form.is_some_and(|f| {
+                    self.app_input() || gains || waits || !f.consent_press(Instant::now())
+                })
             }
             _ => false,
         }
@@ -172,9 +199,10 @@ impl State {
         refused
     }
 
-    /// The screen just woke (saver, blank or outputs off) or unlocked: a consent prompt with the
-    /// keyboard starts its arm delay again, so the input that woke or unlocked it and any typed
-    /// blind after answer nothing. A portal prompt hears it as a fresh `wl_keyboard.enter`.
+    /// The picture came back after a wake or a return to the seat (`wake`), or the desktop
+    /// unlocked: a prompt with the keyboard starts its arm delay again, so input sent blind
+    /// answers nothing. A prompt window ([`State::prompt_window`]) hears it as a fresh
+    /// `wl_keyboard.enter`; no other window hears anything.
     pub fn rearm_consent(&mut self) {
         if let Some(f) = self.consent_dialog_mut() {
             f.consent_focused(Instant::now());
@@ -186,9 +214,7 @@ impl State {
             return;
         };
         let window = self.window_for_surface(&focus);
-        let consent = window.and_then(|w| self.win(w)).is_some_and(|w| w.consent)
-            || window.is_some_and(|w| self.keyring_grant.arm_of(w).is_some());
-        if consent {
+        if window.is_some_and(|w| self.prompt_window(w)) {
             self.flush_motion();
             keyboard.set_focus(self, None, SERIAL_COUNTER.next_serial());
             keyboard.set_focus(self, Some(focus), SERIAL_COUNTER.next_serial());
@@ -354,13 +380,16 @@ pub(crate) mod tests {
         h.roundtrip(&mut p);
         let enters = p.side.enters;
         crate::saverview::start(&mut h.state, reprisekit::saver::Kind::Blank, false);
-        h.from(InputSource::Physical, crate::idle::notify_activity);
-        tap(&mut h, InputSource::Physical, KEY_A);
+        for down in [true, false] {
+            h.from(InputSource::Physical, |s| {
+                crate::idle::notify_activity(s);
+                s.handle_key((KEY_A + 8).into(), down, InputTime::now());
+            });
+        }
         h.roundtrip(&mut p);
         assert!(!crate::saverview::running(&h.state));
         assert_eq!(p.side.enters, enters + 1, "the keyboard enters it again");
-        let heard = p.side.keys.iter().position(|k| *k == (KEY_A, true));
-        assert!(heard.is_some(), "the waking key comes after the enter");
+        assert_eq!(p.side.keys, [], "the waking key reaches nothing");
     }
 
     #[test]

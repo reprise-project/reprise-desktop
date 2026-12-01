@@ -453,6 +453,10 @@ impl State {
             InputEvent::PointerAxis { .. } if crate::console::physical(self) => {}
             InputEvent::PointerAxis { event } => {
                 let source = event.source();
+                // Before `capture_axis`, as a waking button is before `capture_button`.
+                if crate::wake::swallows_wheel(self, Some(source)) {
+                    return;
+                }
                 let speed = crate::pointers::scroll_speed(&self.config, source);
                 let mut frame = AxisFrame::new(Event::time(&event)).source(source);
                 for (i, axis) in [Axis::Horizontal, Axis::Vertical].into_iter().enumerate() {
@@ -508,8 +512,11 @@ impl State {
     }
 
     /// A frame whose `v120` is unscaled (a remote or emulated wheel): a mouse bind's
-    /// (`wheel_binds`), else as [`State::handle_axis`].
+    /// (`wheel_binds`), else as [`State::handle_axis`]; nothing's when it woke the screen.
     pub fn handle_wheel(&mut self, frame: AxisFrame) {
+        if crate::wake::swallows_wheel(self, frame.source) {
+            return;
+        }
         let (h, v) = frame.v120.unwrap_or_default();
         if let Some(frame) = self.wheel_binds(None, frame, [f64::from(h), f64::from(v)]) {
             self.handle_axis(frame);

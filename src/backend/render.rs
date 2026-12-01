@@ -84,6 +84,7 @@ pub(super) fn flipped(state: &mut State, head: Head, (time, seq, kind): Flip) {
     flush_gamma(state, head);
     crate::power::presented(state, &output);
     crate::sessionlock::presented(state, &output);
+    crate::wake::presented(state, &output);
     crate::sessionfade::presented(state, &output);
     if redraw {
         render(state, head);
@@ -724,6 +725,7 @@ fn finish(
         state.arm_reblur(output, wait);
     }
     crate::sessionlock::rendered(state, output, drawn, empty);
+    crate::wake::rendered(state, output, drawn, empty);
     crate::sessionfade::rendered(state, output, empty);
     crate::power::rendered(state, output, drawn, empty);
     callbacks_after_a_frame(state, head, drawn);

@@ -243,6 +243,7 @@ mod tray;
 mod trayflyout;
 mod trayreveal;
 mod tzcity;
+mod wake;
 mod wallpaper;
 mod wallpaperview;
 mod waterview;

@@ -29,11 +29,16 @@ pub(super) fn press_closes_start_panel(hit: &Hit) -> bool {
 impl State {
     /// A button went down or up: a press focuses what it lands on and may
     /// start a move, size or caption button press; the last release ends it.
-    /// In lock mode the computer's own goes to the console's lock (`console::pointer`).
+    /// In lock mode the computer's own goes to the console's lock (`console::pointer`). A press
+    /// that woke the screen reaches nothing, nor does its release (`wake`).
     pub(crate) fn handle_button(&mut self, button: u32, state: ButtonState, time: InputTime) {
-        (self.key_input.ctrl_tap).button(button, state == ButtonState::Pressed);
+        let pressed = state == ButtonState::Pressed;
+        if crate::wake::swallows(self, crate::wake::Press::Button(button), pressed) {
+            return;
+        }
+        (self.key_input.ctrl_tap).button(button, pressed);
         if crate::console::physical(self) {
-            crate::console::pointer::button(self, button, state == ButtonState::Pressed);
+            crate::console::pointer::button(self, button, pressed);
             return;
         }
         self.redraw_changed(|s| s.apply_button(button, state, time));

@@ -113,6 +113,13 @@ impl<K: PartialEq> CoverWait<K> {
         }
     }
 
+    /// Wait for `output` too, unless already waiting for it.
+    pub(crate) fn add(&mut self, output: K) {
+        if !self.waiting.iter().any(|(o, _)| *o == output) {
+            self.waiting.push((output, false));
+        }
+    }
+
     pub(crate) fn queued(&mut self, output: &K) {
         for (o, q) in &mut self.waiting {
             if o == output {

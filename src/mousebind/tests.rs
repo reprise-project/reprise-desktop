@@ -166,6 +166,26 @@ fn super_ctrl_and_a_wheel_notch_switch_desktops_and_the_window_hears_no_scroll()
 }
 
 #[test]
+fn a_wheel_notch_that_wakes_the_screen_runs_no_bind() {
+    let (mut h, mut c) = desktop_harness("");
+    hold_super_ctrl(&mut h, true);
+    crate::idle::screen_off(&mut h.state);
+    let notch = AxisFrame::new(InputTime::now())
+        .source(AxisSource::Wheel)
+        .value(Axis::Vertical, 15.0)
+        .v120(Axis::Vertical, 120);
+    h.from(crate::inputproto::InputSource::Physical, |s| {
+        crate::idle::notify_activity(s);
+        s.handle_wheel(notch);
+    });
+    h.roundtrip(&mut c);
+    assert_eq!(h.state.desktops.current, 0, "the waking notch only wakes");
+    assert_eq!(c.side.axes, [], "and scrolls nothing");
+    turn(&mut h, AxisSource::Wheel, 120);
+    assert_eq!(h.state.desktops.current, 1, "the next notch switches");
+}
+
+#[test]
 fn a_high_resolution_wheel_switches_once_per_whole_notch() {
     let (mut h, mut c) = desktop_harness("");
     hold_super_ctrl(&mut h, true);

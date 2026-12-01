@@ -206,12 +206,14 @@ Email opens unsent messages with only passed files, Account prompts every time, 
 Permission prompts, share pickers, Access prompts and location prompts prevent accidental approval while typing:
 
 - Access keys require `Alt` (bare letters do nothing).
-- Input is ignored for 500 ms after gaining focus or display wake.
+- Input is ignored for 500 ms after gaining focus, and after the picture comes back from a display wake.
 - `Enter` triggers Deny/Cancel regardless of focus, and `Space` cannot trigger Allow.
 - Prompts stack above always-on-top windows, mini views and X11 override-redirect windows, and accept only Wayland windows from the installed portal.
 - App RemoteDesktop sessions cannot send input to consent prompts (Reprise's own RDP viewer can).
 
 The file chooser, the Open With chooser, the polkit password box and the passphrase box of a drive just plugged in also take focus when they open, and so does the box asking for a network's key, password or PIN when it opens for a connect you just started. They ignore input for 500 ms after gaining focus, so typing meant for another window cannot name or save a file, pick a program or land in a password field. Pastes, drops and the edit menu wait too, and so do the file chooser's Replace box, and the key prompt and the Enterprise login the wireless network list opens for a network. The password, passphrase and network boxes draw their fields and their OK or Connect greyed during the wait; when keys were typed during it, the first Enter, OK or Connect after it submits nothing, clears the masked fields and says why. Their keys otherwise work as in any dialog.
+
+A key, click, wheel step, touch, pen tap, or stylus or pad button that wakes the screen from the screen saver, the dim before the lock or screen-off only wakes it: neither it nor any press made while it is held, nor their releases, reaches a program, the shell or a shortcut. Pointer motion wakes the screen and is delivered. The lock and login screens hear the key that wakes them. After a wake, a monitor switched back on or a return to the session, the consent prompts and the boxes above (and Bluetooth pairing, the network agent's key box, the network list's key prompt and Explorer's Confirm) take no input until every monitor that is on has shown a frame, 5 s at most, then wait their 500 ms again; a monitor can stay black for seconds after it powers on. Those boxes hear the keyboard leave and enter again; other windows see no focus change.
 
 Revoke stored grants with `flatpak permissions`, `flatpak permission-remove <table> <id>`, Settings > Shortcuts, or Settings > Privacy > App Permissions. Stop an active share before forgetting it so it does not re-save on close.
 

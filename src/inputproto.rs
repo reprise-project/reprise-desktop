@@ -139,7 +139,9 @@ impl State {
     /// Run `f` with `source` as the input being handled, then put the last one back.
     pub fn with_source<R>(&mut self, source: InputSource, f: impl FnOnce(&mut State) -> R) -> R {
         let was = std::mem::replace(&mut self.inputproto.source, source);
+        let outer = crate::wake::input_starts(self);
         let r = f(self);
+        crate::wake::input_ends(self, outer);
         self.inputproto.source = was;
         r
     }
