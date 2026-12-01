@@ -189,3 +189,23 @@ page-region-language-keywords = locale, translation, formats, date format, time 
 page-login-manager-keywords = login screen, greeter, autologin, automatic login, display manager
 page-advanced-keywords = task manager, thumbnails, cache, free space, low disk space, turn off computer, shutdown, storage
 page-backup-keywords = export, import, back up, transfer, move settings, gnome, plasma, kde
+
+# The programs Settings links to: each name as search and menus show it, a shorter row text where
+# the heading above says the rest, and the words a search finds it by, as for the pages above.
+program-network = Network Connections
+program-network-short = Connections
+program-network-keywords = wifi, wi-fi, wireless, wlan, ethernet, wired, vpn, internet
+program-sound = Sounds and Audio Devices
+program-sound-keywords = volume, speakers, microphone, headphones
+program-bluetooth = Bluetooth
+program-bluetooth-keywords = pairing
+program-power = Power Options
+program-power-keywords = battery, power button, shutdown, shut down, power profile, performance, power saver, sleep, suspend, standby, lid, screen off, hibernate, charge limit, charging
+program-datetime = Date and Time
+program-datetime-keywords = clock, time zone, timezone
+program-accounts = User Accounts
+program-accounts-keywords = users, password, picture
+program-printers = Printers
+program-printers-keywords = printing, print queue, cups
+program-updates = Software Updates
+program-updates-keywords = upgrade, packages, flatpak, firmware

@@ -138,7 +138,9 @@ pub fn chevron(me: &str, i: usize) -> Vec<(MenuItem, Option<String>)> {
                 .map(|e| {
                     let label = match e {
                         Entry::Page(p) => p.label(),
-                        Entry::Program(id) => pages::program(id).map_or("", |p| p.label).into(),
+                        Entry::Program(id) => {
+                            pages::program(id).map_or(String::new(), |p| p.label())
+                        }
                     };
                     row(&label, entry_target(e))
                 })
@@ -201,7 +203,7 @@ pub fn typed(text: &str) -> Option<Target> {
         return Some(Target::Page(p));
     }
     (pages::PROGRAMS.iter())
-        .find(|p| is(p.label) || p.short_label.is_some_and(is))
+        .find(|p| is(&p.label()) || is(&p.row_label()))
         .map(|p| Target::Program(p.id))
 }
 

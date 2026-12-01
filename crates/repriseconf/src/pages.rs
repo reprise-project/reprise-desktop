@@ -450,30 +450,51 @@ impl Page {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug)]
 pub struct Program {
     pub id: &'static str,
-    /// The program's name, as search and menus show it.
-    pub label: &'static str,
+    label: fn() -> String,
     /// The link row's text where the heading above says the rest; [`Program::row_label`].
-    pub short_label: Option<&'static str>,
-    pub keywords: &'static [&'static str],
+    short_label: Option<fn() -> String>,
+    /// A `program-*-keywords` message, split as [`Page::keywords`] splits a page's.
+    keywords: fn() -> String,
 }
 
 impl Program {
+    /// The program's name, as search and menus show it.
+    pub fn label(&self) -> String {
+        (self.label)()
+    }
+
     /// The link row's text; the list adds the "...".
-    pub fn row_label(&self) -> &'static str {
-        self.short_label.unwrap_or(self.label)
+    pub fn row_label(&self) -> String {
+        self.short_label.unwrap_or(self.label)()
+    }
+
+    /// The words a search finds the program by besides its name, lower case. Formatted once per
+    /// process, as its catalog loads once.
+    pub fn keywords(&self) -> &'static [String] {
+        static KEYWORDS: OnceLock<Vec<Vec<String>>> = OnceLock::new();
+        let all = KEYWORDS.get_or_init(|| {
+            (PROGRAMS.iter())
+                .map(|p| split_keywords(&(p.keywords)()))
+                .collect()
+        });
+        let at =
+            (PROGRAMS.iter().position(|p| p.id == self.id)).expect("every program is in PROGRAMS");
+        &all[at]
     }
 
     /// `name` is the program's desktop-entry name; a program has no control hits.
     pub fn find(&self, query: &str, name: &str) -> Option<Hit> {
-        find_by_name(query, name, self.keywords)
+        let keywords: Vec<&str> = self.keywords().iter().map(String::as_str).collect();
+        find_by_name(query, name, &keywords)
     }
 
     /// [`Page::keyword_for`], `name` its desktop-entry name.
     pub fn keyword_for(&self, query: &str, name: &str) -> Option<&'static str> {
-        keyword_for(query, name, self.keywords)
+        let keywords: Vec<&'static str> = self.keywords().iter().map(String::as_str).collect();
+        keyword_for(query, name, &keywords)
     }
 }
 
@@ -526,12 +547,12 @@ pub fn links() -> impl Iterator<Item = &'static Program> {
 /// `entry` is a [`PROGRAMS`] id or a page's `--page` name.
 pub fn trail(entry: &str) -> Option<(&'static str, String)> {
     let (label, found) = match program(entry) {
-        Some(p) => (p.label.to_string(), Entry::Program(p.id)),
+        Some(p) => (p.label(), Entry::Program(p.id)),
         None => {
             let page = named(entry)?;
             let label = match page {
                 Entry::Page(p) => p.label(),
-                Entry::Program(id) => program(id)?.label.to_string(),
+                Entry::Program(id) => program(id)?.label(),
             };
             (label, page)
         }
@@ -552,69 +573,51 @@ pub fn first_page(heading: &str) -> Option<Page> {
 pub const PROGRAMS: &[Program] = &[
     Program {
         id: "reprise-network.desktop",
-        label: "Network Connections",
-        short_label: Some("Connections"),
-        keywords: &[
-            "wifi", "wi-fi", "wireless", "wlan", "ethernet", "wired", "vpn", "internet",
-        ],
+        label: || tr!("program-network"),
+        short_label: Some(|| tr!("program-network-short")),
+        keywords: || tr!("program-network-keywords"),
     },
     Program {
         id: "reprise-sound.desktop",
-        label: "Sounds and Audio Devices",
+        label: || tr!("program-sound"),
         short_label: None,
-        keywords: &["volume", "speakers", "microphone", "headphones"],
+        keywords: || tr!("program-sound-keywords"),
     },
     Program {
         id: "reprise-bluetooth.desktop",
-        label: "Bluetooth",
+        label: || tr!("program-bluetooth"),
         short_label: None,
-        keywords: &["pairing"],
+        keywords: || tr!("program-bluetooth-keywords"),
     },
     Program {
         id: "reprise-power.desktop",
-        label: "Power Options",
+        label: || tr!("program-power"),
         short_label: None,
-        keywords: &[
-            "battery",
-            "power button",
-            "shutdown",
-            "shut down",
-            "power profile",
-            "performance",
-            "power saver",
-            "sleep",
-            "suspend",
-            "standby",
-            "lid",
-            "screen off",
-            "hibernate",
-            "charge limit",
-            "charging",
-        ],
+        keywords: || tr!("program-power-keywords"),
     },
     Program {
         id: "reprise-datetime.desktop",
-        label: "Date and Time",
+        label: || tr!("program-datetime"),
         short_label: None,
-        keywords: &["clock", "time zone", "timezone"],
+        keywords: || tr!("program-datetime-keywords"),
     },
     Program {
         id: "reprise-accounts.desktop",
-        label: "User Accounts",
+        label: || tr!("program-accounts"),
         short_label: None,
-        keywords: &["users", "password", "picture"],
+        keywords: || tr!("program-accounts-keywords"),
     },
     Program {
         id: "reprise-printers.desktop",
-        label: "Printers",
+        label: || tr!("program-printers"),
         short_label: None,
-        keywords: &["printing", "print queue", "cups"],
+        keywords: || tr!("program-printers-keywords"),
     },
     Program {
         id: "reprise-updates.desktop",
-        label: "Software Updates",
+        label: || tr!("program-updates"),
         short_label: None,
-        keywords: &["upgrade", "packages", "flatpak", "firmware"],
+        keywords: || tr!("program-updates-keywords"),
     },
 ];
 
@@ -629,7 +632,7 @@ mod tests {
             .chain(
                 PROGRAMS
                     .iter()
-                    .flat_map(|p| p.keywords.iter().map(|k| (p.label.to_string(), *k))),
+                    .flat_map(|p| p.keywords().iter().map(|k| (p.label(), k.as_str()))),
             );
         let dead: Vec<(String, &str)> = words
             .inspect(|(owner, k)| assert_eq!(*k, k.to_lowercase(), "{owner}: {k}"))
@@ -822,7 +825,7 @@ mod tests {
             named("power"),
             Some(Entry::Program("reprise-power.desktop"))
         );
-        let labels: Vec<&str> = links().map(|p| p.label).collect();
+        let labels: Vec<String> = links().map(|p| p.label()).collect();
         assert_eq!(
             labels,
             [
@@ -894,7 +897,7 @@ mod tests {
             for e in *entries {
                 let label = match e {
                     Entry::Page(p) => p.label(),
-                    Entry::Program(id) => program(id).unwrap().label.to_string(),
+                    Entry::Program(id) => program(id).unwrap().label(),
                 };
                 assert_ne!(&label, heading, "an entry under {heading} has its own name");
             }
@@ -940,7 +943,7 @@ mod tests {
 
     #[test]
     fn link_rows_name_programs_in_tree_order() {
-        let rows: Vec<&str> = links().map(Program::row_label).collect();
+        let rows: Vec<String> = links().map(Program::row_label).collect();
         assert_eq!(rows[2], "Connections", "the Network heading says the rest");
         for (_, entries) in GROUPS {
             for e in *entries {

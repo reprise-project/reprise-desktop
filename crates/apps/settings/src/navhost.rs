@@ -167,8 +167,9 @@ impl SettingsApp {
                             !self.absent.contains(p),
                         ),
                         Entry::Program(id) => {
-                            let label = repriseconf::pages::program(id).map_or("", |p| p.label);
-                            go(label, Target::Program(id), false, true)
+                            let label = repriseconf::pages::program(id)
+                                .map_or(String::new(), |p| p.label());
+                            go(&label, Target::Program(id), false, true)
                         }
                     })
                     .collect()

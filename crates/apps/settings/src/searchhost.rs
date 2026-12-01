@@ -17,7 +17,9 @@ pub(crate) fn find(query: &str) -> Option<(Filter, Vec<Option<Hit>>)> {
     let hits: Vec<Option<Hit>> = Page::all().map(|p| p.find(query)).collect();
     let filter = Filter {
         pages: hits.iter().map(Option::is_some).collect(),
-        links: links().map(|p| p.find(query, p.label).is_some()).collect(),
+        links: links()
+            .map(|p| p.find(query, &p.label()).is_some())
+            .collect(),
     };
     Some((filter, hits))
 }
