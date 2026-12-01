@@ -388,11 +388,12 @@ impl Viewer {
                 Some(Leave::Quit) => close = true,
                 Some(to) => {
                     let before = self.folder.current().map(Path::to_path_buf);
+                    let stepping = matches!(to, Leave::Step(_));
                     if self.walk.is_none() {
                         self.folder.add(&path);
                     }
                     self.go_to(to);
-                    if self.folder.current() == before.as_deref() {
+                    if stepping && self.folder.current() == before.as_deref() {
                         self.slide_due = None;
                         self.show(path);
                     }
