@@ -117,6 +117,15 @@ keybind-focus-taskbar = Go to the taskbar
 keybind-focus-tray = Go to the notification area
 keybind-next-layout = Next keyboard layout
 
+# The Settings list's headings, each over its pages. A & is a literal ampersand.
+heading-personalize = Personalize
+heading-taskbar-windows = Taskbar & Windows
+heading-display-sound = Display & Sound
+heading-devices = Devices
+heading-accessibility = Accessibility
+heading-network = Network
+heading-system = System
+
 # Settings page names. A & is a literal ampersand; Page::label is also what the search matches.
 page-appearance = Appearance
 page-background = Background

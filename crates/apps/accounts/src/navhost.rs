@@ -178,7 +178,7 @@ mod tests {
     #[test]
     fn a_typed_program_target_starts_nothing_and_a_typed_name_starts_it() {
         assert!(row_go("program:reprise-network.desktop").spawn.is_empty());
-        assert!(!row_go("heading:System").spawn.is_empty());
+        assert!(!row_go("heading:system").spawn.is_empty());
         assert_eq!(
             row_go("Printers").spawn,
             [vec![OsString::from("reprise-printers")]]
