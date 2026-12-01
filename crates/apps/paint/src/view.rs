@@ -20,8 +20,12 @@ use reprisekit::look::widgets::{
 use reprisekit::theme::Color;
 use std::cell::RefCell;
 
+/// The first window's size at 100% text; it grows with the text size.
 pub const INITIAL_SIZE: (i32, i32) = (640, 480);
 pub const MIN_SIZE: (i32, i32) = (240, 320);
+
+/// The status bar's position and size fields at 100% text.
+const FIELD_W: i32 = 96;
 
 /// The gap between the view's corner and the picture's.
 pub const MARGIN: i32 = 4;
@@ -458,7 +462,11 @@ impl Paint {
             (None, false) => tool_hint(self.tool),
         };
         let bar = StatusBar {
-            panels: vec![panel(hint, 0), panel(pos, 96), panel(size, 96)],
+            panels: vec![
+                panel(hint, 0),
+                panel(pos, ctx.theme.text.len(FIELD_W)),
+                panel(size, ctx.theme.text.len(FIELD_W)),
+            ],
             grip: !ctx.maximized,
         };
         Some((bar, r))
