@@ -184,6 +184,7 @@ impl SettingsApp {
         }
         let dirty = self.dirty();
         (self.sheet).set_apply_enabled(dirty && self.display.primary_job.is_none());
+        self.sheet.unapplied = dirty;
         self.sync_restore();
     }
 

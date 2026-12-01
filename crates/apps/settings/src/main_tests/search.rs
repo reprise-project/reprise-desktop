@@ -45,22 +45,26 @@ fn enter_on_a_found_control_takes_the_keyboard_from_the_permission_list() {
 }
 
 #[test]
-fn escape_on_the_found_control_clears_the_query_and_keeps_the_sheet_open() {
+fn escape_clears_the_query_then_closes_settings_only_with_nothing_unapplied() {
     let (mut a, mut ctx) = (app("search-escape"), test_ctx());
     find(&mut a, &mut ctx, "debug overlay");
     plain_key(&mut a, &ctx, keysym::RETURN);
     let escape = keysym::ESCAPE;
+    let space = || key_input(keysym::SPACE, Mods::default(), Some(" "));
     let cancelled = |a: &SettingsApp| matches!(a.display.pending, Some(displayhost::Press::Cancel));
     plain_key(&mut a, &ctx, escape);
     assert!(!cancelled(&a));
     assert!(a.search_hits.is_empty());
     assert_eq!(a.sheet.list_mut().unwrap().filter(), None);
     assert_eq!(focused_id(&a), Some(pages::DEBUG_OVERLAY));
+    a.key(space(), &ctx.forms().controls());
+    assert!(a.dirty());
     plain_key(&mut a, &ctx, escape);
-    assert!(
-        !cancelled(&a),
-        "with the field empty Escape leaves Settings open"
-    );
+    assert!(!cancelled(&a), "with an edit pending Escape does nothing");
+    a.key(space(), &ctx.forms().controls());
+    assert!(!a.dirty());
+    plain_key(&mut a, &ctx, escape);
+    assert!(cancelled(&a), "with nothing unapplied Escape is Cancel");
 }
 
 #[test]

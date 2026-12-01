@@ -283,6 +283,11 @@ fn ok_waits_for_the_primary_call_and_a_failed_one_keeps_the_sheet_with_a_box() {
     assert!(app.dirty());
     app.sync_apply();
     assert!(!apply_lit(&app), "Apply greyed while it runs");
+    assert_ne!(
+        app.sheet.key(form::Key::Escape, None),
+        reprisekit::controls::propsheet::Event::Cancel,
+        "Escape keeps the edit made while it runs"
+    );
 
     let answer = app.display.primary_answer.take().unwrap();
     answer.send(Err("refused".into())).unwrap();

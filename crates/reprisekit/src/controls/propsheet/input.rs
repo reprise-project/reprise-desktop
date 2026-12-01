@@ -299,12 +299,15 @@ impl PropSheet {
 
     /// A key for the sheet: the strip's keys ([`PropSheet::strip_key`]) first, the open page's
     /// after. `ctrl_tab` is `Some(back)` for Ctrl+Tab and Ctrl+Shift+Tab, which turn
-    /// the tabs; `key` is then ignored. Escape is Cancel on a tabbed sheet only: a list-mode
-    /// sheet is a main window, where Escape empties the search and closes lists but never the sheet.
+    /// the tabs; `key` is then ignored. Escape is Cancel, except on a list-mode sheet whose Apply
+    /// is lit or that is [`unapplied`](PropSheet::unapplied): there it empties the search and
+    /// closes lists, so unapplied edits are never lost.
     pub fn key(&mut self, key: form::Key, ctrl_tab: Option<bool>) -> Event {
         let escape = ctrl_tab.is_none() && key == form::Key::Escape;
         match self.routed_key(key, ctrl_tab) {
-            Event::Cancel if escape && self.is_list() => Event::None,
+            Event::Cancel if escape && self.is_list() && (self.apply_lit() || self.unapplied) => {
+                Event::None
+            }
             ev => ev,
         }
     }

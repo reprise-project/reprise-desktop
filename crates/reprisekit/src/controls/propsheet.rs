@@ -17,7 +17,7 @@
 //! opens nothing; Enter on it, or a press on it, comes back as [`Event::Link`].
 //! A search field over the list is the tab stop before it: Ctrl+F ([`find_key`]) and typing on the
 //! list reach it, Escape empties it wherever the keyboard is, Enter opens the first row it leaves.
-//! Escape never cancels a list-mode sheet; Cancel and the close box do.
+//! Escape cancels a list-mode sheet only while Apply is greyed; with edits pending it does nothing.
 //! Under a look with page inks a list-mode sheet is a settings page ([`crate::look::widgets::page`]):
 //! the search field and the list stand in a side pane, the open page's name is its heading, the
 //! page has no frame and its group boxes draw as sections.
@@ -157,6 +157,9 @@ pub struct PropSheet {
     pub search_focused: bool,
     /// Where the last paste key was pressed ([`PropSheet::paste`]).
     paste_to: Option<PasteTo>,
+    /// Edits wait for Apply even while it is greyed (a write still out): Escape then leaves a
+    /// list-mode sheet open as a lit Apply does.
+    pub unapplied: bool,
 }
 
 /// The search field, or the page whose edit a paste was asked in.
@@ -276,6 +279,7 @@ impl PropSheet {
             found: None,
             search_focused: false,
             paste_to: None,
+            unapplied: false,
         };
         sheet.pages = pages.into_iter().map(|p| sheet.dress(p, false)).collect();
         sheet
@@ -321,6 +325,7 @@ impl PropSheet {
             found: None,
             search_focused: false,
             paste_to: None,
+            unapplied: false,
         };
         sheet.pages = pages.into_iter().map(|p| sheet.dress(p, false)).collect();
         sheet
@@ -477,6 +482,14 @@ impl PropSheet {
         (MARGIN + self.list_advance())
             .min(ok_x - gap - self.restore_w)
             .max(MARGIN)
+    }
+
+    /// Whether Apply is lit on the open page.
+    fn apply_lit(&self) -> bool {
+        matches!(
+            self.open().item(APPLY).map(|it| &it.control),
+            Some(Control::Button { enabled: true, .. })
+        )
     }
 
     /// Grey or ungrey Apply on every page (the sheet shares one button row). A page whose focus
