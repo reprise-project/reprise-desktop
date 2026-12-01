@@ -106,6 +106,26 @@ pub fn theme(s: &Settings) -> Theme {
 
 /// `s`'s look in its dark face or its light one, whatever its mode says.
 pub fn face_theme(s: &Settings, dark: bool) -> Theme {
+    face_at_100(s, dark).with_text_size_own_bar(text_pct(s))
+}
+
+/// The taskbar's height under `s` at its text size. A height left at the look's default grows
+/// as the look's own bar does; one set grows by the text's line.
+pub fn bar_height(s: &Settings) -> i32 {
+    let mut t = face_at_100(s, false);
+    if s.taskbar_height == crate::model::defaults(&s.interface, &s.glass_style).taskbar_height {
+        return t.with_text_size_own_bar(text_pct(s)).metrics.taskbar_height;
+    }
+    t.metrics.taskbar_height = s.taskbar_height as i32;
+    t.with_text_size(text_pct(s)).metrics.taskbar_height
+}
+
+fn text_pct(s: &Settings) -> u32 {
+    s.text_size.clamp(100, 200) as u32
+}
+
+/// [`face_theme`] before the text size grows it.
+fn face_at_100(s: &Settings, dark: bool) -> Theme {
     let i = interface(s);
     let g = glass::Settings {
         mode: match dark {
@@ -148,7 +168,7 @@ pub fn face_theme(s: &Settings, dark: bool) -> Theme {
         FontConfig::SIZE_PX_MAX as i64,
     ) as u32;
     t.fonts.antialias = s.font_antialias;
-    t.with_text_size_own_bar(s.text_size.clamp(100, 200) as u32)
+    t
 }
 
 /// The Classic scheme an absent `color_scheme` stands for.

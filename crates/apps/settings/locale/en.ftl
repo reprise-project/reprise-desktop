@@ -356,6 +356,7 @@ pages-desktop-slide-taskbar-buttons-as-they-are = Slide taskbar buttons as they 
 pages-desktop-show-calendar-events = Show calendar e&vents
 pages-desktop-customize = C&ustomize...
 pages-desktop-left-unchanged-the-settings-on-this = Left unchanged, the settings on this page follow the interface.
+pages-desktop-taskbar-height-at-text-size = At this text size the taskbar is { $height } px tall.
 pages-desktop-auto-hide-the-taskbar = Auto-&hide the taskbar
 pages-desktop-show-when-the-pointer-touches-the = Show when the pointer &touches the edge
 pages-desktop-show-for-the-start-menu-and = Show for the Start &menu and window switching

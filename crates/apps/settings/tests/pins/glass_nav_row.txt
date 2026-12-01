@@ -1,7 +1,7 @@
 Light Personalize @1 7deeb92d1c327901
 Light Personalize @2 eb62bde732be785c
-Light Taskbar & Windows @1 0a39b6c57c2223f2
-Light Taskbar & Windows @2 757bff02b872f367
+Light Taskbar & Windows @1 3e45acd9a15770ea
+Light Taskbar & Windows @2 588d5db5ec7edc37
 Light Display & Sound @1 dcadf2686dd8aff4
 Light Display & Sound @2 92a9e6370f23f8a2
 Light Devices @1 4bd59505f799ab30
@@ -14,8 +14,8 @@ Light System @1 24e24480711a18bd
 Light System @2 79d115b33548bd74
 Dark Personalize @1 6202d7ed6a1cc1b1
 Dark Personalize @2 4557e3f7e3773ce7
-Dark Taskbar & Windows @1 590be43100bf1b32
-Dark Taskbar & Windows @2 d3fa2a68552e5620
+Dark Taskbar & Windows @1 f6314b3751544116
+Dark Taskbar & Windows @2 5b0a4c3a09885a2c
 Dark Display & Sound @1 7fa892d92bfdfc75
 Dark Display & Sound @2 ec54ab565117f47f
 Dark Devices @1 c4821ee4277ff2ae

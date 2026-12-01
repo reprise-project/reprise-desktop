@@ -631,36 +631,40 @@ fn the_taskbar_page_geometry() {
     {
         assert_eq!(
             rect(&s, p, id),
-            Rect::new(20, 118 + 18 * i as i32, 13, 13),
+            Rect::new(20, 129 + 18 * i as i32, 13, 13),
             "{id} is row {i}"
         );
     }
     assert_eq!(rect(&s, p, "taskbar_note"), Rect::new(20, 100, 358, 13));
-    assert_eq!(rect(&s, p, TRAY_CUSTOMIZE), Rect::new(294, 203, 84, 23));
+    assert_eq!(
+        rect(&s, p, "taskbar_height_note"),
+        Rect::new(20, 113, 358, 13)
+    );
+    assert_eq!(rect(&s, p, TRAY_CUSTOMIZE), Rect::new(294, 214, 84, 23));
     assert_eq!(
         rect(&s, p, "taskbar_slide_note"),
-        Rect::new(282, 244, 96, 13)
+        Rect::new(282, 255, 96, 13)
     );
     assert_eq!(
         rect(&s, p, "taskbar_events_note"),
-        Rect::new(180, 262, 198, 13)
+        Rect::new(180, 273, 198, 13)
     );
-    assert_eq!(rect(&s, p, "taskbar_auto_hide").y, 280);
+    assert_eq!(rect(&s, p, "taskbar_auto_hide").y, 291);
     for (i, id) in REVEAL_CONTROLS.into_iter().enumerate() {
         assert_eq!(
             rect(&s, p, id),
-            Rect::new(38, 298 + 18 * i as i32, 13, 13),
+            Rect::new(38, 309 + 18 * i as i32, 13, 13),
             "{id} sits under the auto-hide label"
         );
     }
-    assert_eq!(rect(&s, p, "preview_taskbar"), Rect::new(20, 352, 13, 13));
-    assert_eq!(rect(&s, p, "fps_label"), Rect::new(38, 372, 110, 13));
-    assert_eq!(rect(&s, p, "previews_fps"), Rect::new(152, 368, 50, 20));
-    assert_eq!(rect(&s, p, "fps_units"), Rect::new(208, 372, 170, 13));
-    assert_eq!(rect(&s, p, "start_icon"), Rect::new(20, 394, 13, 13));
-    assert_eq!(rect(&s, p, "orb_glow_label"), Rect::new(20, 418, 110, 13));
-    assert_eq!(rect(&s, p, "glass_orb_glow"), Rect::new(134, 412, 150, 26));
-    assert_eq!(rect(&s, p, "orb_glow_note"), Rect::new(292, 418, 86, 13));
+    assert_eq!(rect(&s, p, "preview_taskbar"), Rect::new(20, 363, 13, 13));
+    assert_eq!(rect(&s, p, "fps_label"), Rect::new(38, 383, 110, 13));
+    assert_eq!(rect(&s, p, "previews_fps"), Rect::new(152, 379, 50, 20));
+    assert_eq!(rect(&s, p, "fps_units"), Rect::new(208, 383, 170, 13));
+    assert_eq!(rect(&s, p, "start_icon"), Rect::new(20, 405, 13, 13));
+    assert_eq!(rect(&s, p, "orb_glow_label"), Rect::new(20, 429, 110, 13));
+    assert_eq!(rect(&s, p, "glass_orb_glow"), Rect::new(134, 423, 150, 26));
+    assert_eq!(rect(&s, p, "orb_glow_note"), Rect::new(292, 429, 86, 13));
     inside_page(&s, p);
 }
 
@@ -683,6 +687,26 @@ fn taskbar_holds_its_height_slide_pictures_and_glow() {
         }
     }
     assert!(Page::Taskbar.keywords().contains(&"previews".to_string()));
+}
+
+#[test]
+fn the_taskbar_note_gives_the_height_the_text_size_grows_the_bar_to() {
+    let note = |interface: &str, text_size: i64, taskbar_height: Option<i64>| {
+        let mut s = Settings::for_interface(interface);
+        s.interface = interface.into();
+        s.text_size = text_size;
+        s.taskbar_height = taskbar_height.unwrap_or(s.taskbar_height);
+        lines(&with(&s), Page::Taskbar, "taskbar_height_note")
+    };
+    assert_eq!(note("blue", 100, None), [""]);
+    assert_eq!(
+        note("blue", 150, None),
+        ["At this text size the taskbar is 37 px tall."]
+    );
+    assert_eq!(
+        note("classic", 150, Some(40)),
+        ["At this text size the taskbar is 47 px tall."]
+    );
 }
 
 #[test]
@@ -719,13 +743,17 @@ fn the_taskbar_customize_stays_beside_its_row_on_a_wide_page_and_the_note_takes_
         ..Area::MIN
     });
     let at = |id: &str| wide.item(id).unwrap().rect;
-    assert_eq!(at(TRAY_CUSTOMIZE), Rect::new(294, 203, 84, 23));
+    assert_eq!(at(TRAY_CUSTOMIZE), Rect::new(294, 214, 84, 23));
     assert_eq!(
         at("taskbar_tray_overflow").y + 18,
         at("taskbar_network_meter").y
     );
-    let line = "Left unchanged, the settings on this page follow the interface.";
-    assert!(text.measure(line, false, px) <= Area::MIN.w);
+    for line in [
+        "Left unchanged, the settings on this page follow the interface.",
+        "At this text size the taskbar is 256 px tall.",
+    ] {
+        assert!(text.measure(line, false, px) <= Area::MIN.w, "{line}");
+    }
 }
 
 #[test]
