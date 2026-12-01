@@ -126,6 +126,7 @@ fn general_page(user: &User, face: Option<Canvas>, last_admin: bool) -> Form {
             Control::Picture {
                 canvas: face,
                 frame: 2,
+                sharp: None,
             },
         )
         .grows(),
@@ -198,6 +199,7 @@ fn picture_page(face: Option<Canvas>, u: TextUnits) -> Form {
             Control::Picture {
                 canvas: face,
                 frame: 2,
+                sharp: None,
             },
         )
         .grows(),

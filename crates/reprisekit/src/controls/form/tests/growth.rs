@@ -11,6 +11,7 @@ fn a_growing_picture_doubles_inside_its_kept_frame() {
             Control::Picture {
                 canvas: None,
                 frame: 2,
+                sharp: None,
             },
         )
     };

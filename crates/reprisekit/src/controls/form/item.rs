@@ -243,7 +243,22 @@ impl Item {
 
     /// A bitmap with no frame; `None` draws the magenta placeholder.
     pub fn picture(id: &'static str, rect: Rect, canvas: Option<Canvas>) -> Item {
-        Item::new(id, rect, Control::Picture { canvas, frame: 0 })
+        let control = Control::Picture {
+            canvas,
+            frame: 0,
+            sharp: None,
+        };
+        Item::new(id, rect, control)
+    }
+
+    /// [`Item::picture`] with its drawing at twice the size for scale 2 ([`Control::Picture`]).
+    pub fn sharp_picture(id: &'static str, rect: Rect, canvas: Canvas, sharp: Canvas) -> Item {
+        let control = Control::Picture {
+            canvas: Some(canvas),
+            frame: 0,
+            sharp: Some(sharp),
+        };
+        Item::new(id, rect, control)
     }
 
     pub fn button(id: &'static str, rect: Rect, text: &str, enabled: bool, default: bool) -> Item {

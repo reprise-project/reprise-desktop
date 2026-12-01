@@ -427,7 +427,11 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
                     draw_focus_ring(c, ring, s, ring_ink);
                 }
             }
-            Control::Picture { canvas, frame } => {
+            Control::Picture {
+                canvas,
+                frame,
+                sharp,
+            } => {
                 let at = (r.x + frame * s, r.y + frame * s);
                 match frame {
                     2 => draw_well(c, p, r, EdgeStyle::ButtonSunken),
@@ -437,7 +441,12 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
                 if it.on_window {
                     c.fill_rect(r.inset(frame * s), cs.window);
                 }
-                if let Some(pic) = canvas {
+                let sharp = sharp
+                    .as_ref()
+                    .zip(canvas.as_ref())
+                    .filter(|_| s * c.scale() >= 2)
+                    .map(|(p, base)| sized_like(p, base.width * s as u32, base.height * s as u32));
+                if let Some(pic) = sharp.as_ref().or(canvas.as_ref()) {
                     let (ground, ink) = match it.on_window {
                         true => (cs.window, cs.window_text),
                         false => (cs.button_face, cs.button_text),
@@ -599,6 +608,17 @@ pub(super) fn ellipsized<'a>(
         out.push(ch);
     }
     out.into()
+}
+
+/// `sharp`'s device pixels read as a `w` x `h` logical picture, which the blit then stretches to
+/// the canvas's scale; resampled when its size is no whole multiple of that.
+fn sized_like(sharp: &Canvas, w: u32, h: u32) -> Canvas {
+    let (dw, dh) = sharp.device_size();
+    let k = dw.checked_div(w).unwrap_or(0).max(1);
+    match (w * k, h * k) == (dw, dh) {
+        true => sharp.clone().at_scale(k as i32),
+        false => sharp.resample_box(w, h),
+    }
 }
 
 /// The tip a form drawn into `c` reported ([`Canvas::report_tip`]), kept inside `c` with its

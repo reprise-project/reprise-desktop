@@ -1,4 +1,4 @@
-//! The notification area's network icons, 16x16 and 32x32, from the PNGs in [`icons`]: wired,
+//! The notification area's network icons, 16x16, 32x32 and 64x64, from the PNGs in [`icons`]: wired,
 //! unplugged, wireless with signal bars, and a VPN padlock over any of them.
 
 use crate::art::icons::{self, Icon};
@@ -25,7 +25,7 @@ const POWER_OFF: Color = Color::rgb(110, 110, 110);
 const CROSS: Color = Color::rgb(0xff, 0, 0);
 const BAR_ON: Color = Color::rgb(0, 128, 0);
 
-/// Where the badges sit on the 16 px icon; the 32 px one doubles them.
+/// Where the badges sit on the 16 px icon; the 32 and 64 px ones scale them.
 const LOCK_AT: i32 = 9;
 const LOCK_X: i32 = 10;
 const LIMITED_AT: i32 = 9;
@@ -38,7 +38,7 @@ pub fn bars(strength: u8) -> u8 {
     signalbars::five(strength).saturating_sub(1)
 }
 
-/// The art for the 16 px icon, or the 32 px one when `k` is 2.
+/// The art for the 16 px icon, the 32 px one when `k` is 2, or the 64 px one when it is 4.
 struct Art {
     k: i32,
     monitor: &'static Icon,
@@ -49,15 +49,22 @@ struct Art {
 
 impl Art {
     fn at(px: u32) -> Art {
-        match px >= 2 * SIZE {
-            true => Art {
+        match px {
+            64.. => Art {
+                k: 4,
+                monitor: &icons::NET_MONITOR_64,
+                plug: &icons::NET_PLUG_64,
+                lock: &icons::NET_LOCK_64,
+                limited: &icons::NET_LIMITED_64,
+            },
+            32.. => Art {
                 k: 2,
                 monitor: &icons::NET_MONITOR_32,
                 plug: &icons::NET_PLUG_32,
                 lock: &icons::NET_LOCK_32,
                 limited: &icons::NET_LIMITED_32,
             },
-            false => Art {
+            _ => Art {
                 k: 1,
                 monitor: &icons::NET_MONITOR,
                 plug: &icons::NET_PLUG,
@@ -79,7 +86,7 @@ fn draw_monitor(c: &mut Canvas, art: &Art, lit: bool) {
     });
 }
 
-/// The red X over the monitor's screen, one pixel thick on the 16 px icon, two on the 32 px one.
+/// The red X over the monitor's screen, `k` px thick: one on the 16 px icon.
 fn draw_cross(c: &mut Canvas, k: i32) {
     for i in 0..7 * k {
         for t in 0..k {
@@ -103,7 +110,8 @@ fn draw_bars(c: &mut Canvas, k: i32, filled: u8) {
     }
 }
 
-/// `icon` (with the VPN padlock when `vpn`) `px` square: 16, or 32 from the 32 px art.
+/// `icon` (with the VPN padlock when `vpn`) `px` square: 16, 32 from the 32 px art, or 64 from the
+/// 64 px art.
 pub fn draw_at(icon: NetIcon, vpn: bool, px: u32) -> Canvas {
     let art = Art::at(px);
     let k = art.k;
@@ -314,7 +322,7 @@ mod tests {
             NetIcon::WirelessOff,
         ] {
             for vpn in [false, true] {
-                for size in [SIZE, 2 * SIZE] {
+                for size in [SIZE, 2 * SIZE, 4 * SIZE] {
                     let mut c = draw_at(icon, vpn, size);
                     got.push((format!("{icon:?} vpn={vpn} {size}"), crate::pins::fnv(&c)));
                     badge_limited(&mut c);
@@ -326,5 +334,35 @@ mod tests {
             }
         }
         crate::pins::check("art/neticon", &got);
+    }
+
+    #[test]
+    fn the_64_px_icons_are_their_own_drawings_with_every_part_in_place() {
+        let wired = draw_at(NetIcon::Wired, false, 64);
+        assert_eq!((wired.width, wired.height), (64, 64));
+        assert_eq!(px(&wired, 10, 24), Some(SCREEN), "the screen");
+        assert_eq!(px(&wired, 9, 17), Some(GLINT), "the glint");
+        assert_eq!(px(&wired, 27, 41), Some(POWER), "the power light");
+        assert_eq!(px(&wired, 0, 8), None, "a bevelled corner");
+        assert_eq!(
+            px(&wired, 40, 32),
+            Some(Color::rgb(48, 96, 176)),
+            "the cable"
+        );
+        let off = draw_at(NetIcon::WiredUnplugged, false, 64);
+        assert_eq!(px(&off, 16, 24), Some(SCREEN_OFF));
+        assert_eq!(px(&off, 4, 20), Some(CROSS));
+        let two = draw_at(NetIcon::Wireless(2), false, 64);
+        assert_eq!(px(&two, 45, 40), Some(BAR_ON), "second bar lit");
+        assert_eq!(px(&two, 53, 40), Some(SCREEN_OFF), "third bar dark");
+        let mut vpn = draw_at(NetIcon::Wired, true, 64);
+        assert_eq!(px(&vpn, 52, 52), Some(LOCK));
+        badge_limited(&mut vpn);
+        assert_eq!(px(&vpn, 50, 50), Some(WARN_MARK), "the mark");
+        assert_ne!(
+            vpn.pixels,
+            draw32(NetIcon::Wired, true).resample_box(64, 64).pixels,
+            "not the 32 px art doubled"
+        );
     }
 }

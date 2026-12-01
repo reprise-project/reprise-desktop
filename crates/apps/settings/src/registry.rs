@@ -410,6 +410,7 @@ mod tests {
                 reprisekit::controls::form::Control::Picture {
                     canvas: None,
                     frame: 2,
+                    sharp: None,
                 },
             )
         };

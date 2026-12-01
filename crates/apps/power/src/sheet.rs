@@ -635,6 +635,7 @@ impl Sheet {
             item.control = Control::Picture {
                 canvas: Some(powericon::draw_at(src, ICON_PX as u32)),
                 frame: 0,
+                sharp: Some(powericon::draw_at(src, 2 * ICON_PX as u32)),
             };
         }
     }
@@ -732,12 +733,14 @@ fn minutes_combo(id: &'static str, x: i32, y: i32) -> Item {
     combo(id, x, y, COL_W, &refs).named(name)
 }
 
+/// `canvas`, or the mains plug without one.
 fn picture(id: &'static str, x: i32, y: i32, px: i32, canvas: Option<Canvas>) -> Item {
-    Item::picture(
-        id,
-        Rect::new(x, y, px, px),
-        Some(canvas.unwrap_or_else(|| powericon::draw_at(powericon::Source::Ac, ICON_PX as u32))),
-    )
+    let r = Rect::new(x, y, px, px);
+    let plug = |px: i32| powericon::draw_at(powericon::Source::Ac, px as u32);
+    match canvas {
+        Some(c) => Item::picture(id, r, Some(c)),
+        None => Item::sharp_picture(id, r, plug(ICON_PX), plug(2 * ICON_PX)),
+    }
 }
 
 /// The sheet with tabs, or with a side pane listing them (`pane`).
@@ -967,6 +970,45 @@ mod tests {
         };
         let plug = powericon::draw_at(powericon::Source::Ac, 32);
         assert!(c.pixels == plug.pixels, "the 32 px plug");
+    }
+
+    #[test]
+    fn the_mains_plug_fills_its_rect_with_its_64_px_art_at_scale_2_and_3() {
+        let mut s = sheet();
+        let page = (s.sheet.pages.iter_mut())
+            .find(|p| p.item("intro_icon").is_some())
+            .unwrap();
+        let r = page.item("intro_icon").unwrap().rect;
+        let theme = reprisekit::theme::Theme::default();
+        let text = reprisekit::text::TextRenderer::load(&theme.fonts);
+        let p = reprisekit::look::Paint {
+            s: 1,
+            ..theme.paint()
+        };
+        let plug = powericon::draw_at(powericon::Source::Ac, 64);
+        assert_eq!(
+            plug.pixels[2 * 64 + 20] >> 24,
+            0,
+            "a rounded prong tip the 32 px art lacks"
+        );
+        for k in [2, 3] {
+            let mut c = Canvas::with_scale(r.right() as u32 + 8, r.bottom() as u32 + 8, k);
+            reprisekit::controls::form::draw(&mut c, &text, &p, page, false, theme.fonts.size_px);
+            let (k, dw) = (k as usize, c.device_size().0 as usize);
+            let (x0, y0) = (k * r.x as usize, k * r.y as usize);
+            for dy in 0..32 * k {
+                for dx in 0..32 * k {
+                    let want = plug.pixels[(dy * 2 / k) * 64 + dx * 2 / k];
+                    if want >> 24 == 0xff {
+                        let got = c.pixels[(y0 + dy) * dw + x0 + dx];
+                        assert_eq!(
+                            got, want,
+                            "scale {k}: device ({dx}, {dy}) of the 32 px rect"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     /// Every page's text fits under every interface and text size, in Tahoma and in DejaVu

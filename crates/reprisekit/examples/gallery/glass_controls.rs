@@ -77,6 +77,7 @@ pub fn render_glass_wells(theme: &Theme) -> Canvas {
             Control::Picture {
                 canvas: picture(156, 116),
                 frame: 2,
+                sharp: None,
             },
         ),
         Item::new(
@@ -85,6 +86,7 @@ pub fn render_glass_wells(theme: &Theme) -> Canvas {
             Control::Picture {
                 canvas: picture(158, 118),
                 frame: 1,
+                sharp: None,
             },
         ),
         Item::new("spectrum", Rect::new(370, 10, 154, 15), Control::Spectrum),

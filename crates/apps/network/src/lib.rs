@@ -1648,6 +1648,7 @@ impl NetApp {
         self.icons_at = at;
         self.warn_icon = ctx.icons.get("dialog-warning", 32);
         self.folder.icon_px = at.0;
+        self.folder.icon_scale = at.1;
         self.vpn_icon = ctx.icons.get("network-vpn", folder::art_px(at.0));
         self.folder.refresh(&self.snapshot, self.vpn_icon.clone());
         self.refit = true;

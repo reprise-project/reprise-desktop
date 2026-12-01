@@ -514,6 +514,7 @@ pub fn cursor(a: Area, cursor_themes: &[String]) -> Form {
             Control::Picture {
                 canvas: None,
                 frame: 2,
+                sharp: None,
             },
         ),
     ])

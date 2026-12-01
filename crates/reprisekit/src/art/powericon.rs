@@ -1,4 +1,4 @@
-//! The notification area's power icons, 16x16 and 32x32, from the PNGs in [`icons`]: a plug on
+//! The notification area's power icons, 16x16, 32x32 and 64x64, from the PNGs in [`icons`]: a plug on
 //! AC without a battery, and a battery whose fill follows the charge (blue, yellow when low, red
 //! when critical) with a bolt while charging.
 
@@ -24,7 +24,7 @@ const FILL_LOW: Color = Color::rgb(236, 196, 0);
 const FILL_CRITICAL: Color = Color::rgb(200, 24, 24);
 
 /// Battery outline (1, 4) to (12, 11) with its nub at column 13; the fill
-/// covers columns 2..=11 of rows 5..=10. The 32 px battery doubles them.
+/// covers columns 2..=11 of rows 5..=10. The 32 and 64 px batteries scale them.
 const FILL_X: (i32, i32) = (2, 11);
 const FILL_Y: (i32, i32) = (5, 10);
 
@@ -42,10 +42,15 @@ pub fn draw(src: Source) -> Canvas {
     draw_at(src, SIZE)
 }
 
-/// `src`'s icon `px` square: 16, or 32 from the 32 px art.
+/// `src`'s icon `px` square: 16, 32 from the 32 px art, or 64 from the 64 px art.
 pub fn draw_at(src: Source, px: u32) -> Canvas {
-    let k = if px >= 2 * SIZE { 2 } else { 1 };
+    let k = match px {
+        64.. => 4,
+        32.. => 2,
+        _ => 1,
+    };
     let (ac, battery, bolt) = match k {
+        4 => (&icons::AC_64, &icons::BATTERY_64, &icons::BOLT_64),
         2 => (&icons::AC_32, &icons::BATTERY_32, &icons::BOLT_32),
         _ => (&icons::AC, &icons::BATTERY, &icons::BOLT),
     };
@@ -215,7 +220,7 @@ mod tests {
                 critical: false,
             },
         ] {
-            for size in [SIZE, 2 * SIZE] {
+            for size in [SIZE, 2 * SIZE, 4 * SIZE] {
                 got.push((
                     format!("{src:?} {size}"),
                     crate::pins::fnv(&draw_at(src, size)),
@@ -223,5 +228,33 @@ mod tests {
             }
         }
         crate::pins::check("art/powericon", &got);
+    }
+
+    #[test]
+    fn the_64_px_icons_are_their_own_drawings() {
+        let ac = draw_at(Source::Ac, 64);
+        assert_eq!((ac.width, ac.height), (64, 64));
+        assert_eq!(px(&ac, 21, 8), Some(PRONG));
+        assert_eq!(px(&ac, 24, 24), Some(PLUG));
+        assert_eq!(px(&ac, 12, 20), Some(OUTLINE));
+        assert_eq!(px(&ac, 20, 2), None, "a rounded prong tip");
+        assert_ne!(
+            ac.pixels,
+            draw_at(Source::Ac, 32).resample_box(64, 64).pixels
+        );
+        let half = draw_at(
+            Source::Battery {
+                percent: 50,
+                charging: true,
+                low: false,
+                critical: false,
+            },
+            64,
+        );
+        assert_eq!(px(&half, 4, 20), Some(OUTLINE));
+        assert_eq!(px(&half, 54, 30), Some(OUTLINE), "the terminal nub");
+        assert_eq!(px(&half, 10, 24), Some(FILL_OK));
+        assert_eq!(px(&half, 40, 40), Some(BODY), "past half");
+        assert_eq!(px(&half, 30, 24), Some(BOLT));
     }
 }

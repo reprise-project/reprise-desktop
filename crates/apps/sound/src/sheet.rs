@@ -1011,6 +1011,7 @@ impl Sheet {
             item.control = Control::Picture {
                 canvas: large,
                 frame: 0,
+                sharp: None,
             };
         }
         let same = match page.item(APP_OUTPUT).map(|i| &i.control) {
@@ -1069,6 +1070,7 @@ fn app_items() -> Vec<Item> {
             Control::Picture {
                 canvas: None,
                 frame: 0,
+                sharp: None,
             },
         ),
         Item::new(
@@ -1202,6 +1204,7 @@ fn row_items(ids: &Row, y: i32, title: &str, icon: Canvas) -> Vec<Item> {
             Control::Picture {
                 canvas: Some(icon),
                 frame: 0,
+                sharp: None,
             },
         ),
         Item::new(
