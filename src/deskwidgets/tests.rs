@@ -161,6 +161,7 @@ fn widgets_stand_clear_of_icons_move_by_drag_and_come_back_after_a_restart() {
             allow_launching: false,
             picture: None,
             zip: None,
+            facts: Default::default(),
         });
     }
     h.state.config.desktop_widgets = vec![Kind::Clock, Kind::Calendar, Kind::Meter];

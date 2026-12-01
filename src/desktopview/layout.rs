@@ -122,12 +122,13 @@ impl State {
             let names: Vec<&str> = keys.iter().map(String::as_str).collect();
             view.convert_old_cells(grid, area, &names, &blocked);
         }
-        view.cells = if out.is_none() {
+        let order = desktop::arrange_order(&view.entries, view.sort);
+        let laid = if out.is_none() {
             Vec::new()
         } else if view.auto_arrange {
             desktop::layout_around(grid, area, view.entries.len(), &blocked)
         } else {
-            let keys: Vec<_> = view.entries.iter().map(|e| e.cell_key()).collect();
+            let keys: Vec<_> = order.iter().map(|&i| view.entries[i].cell_key()).collect();
             let names: Vec<&str> = keys.iter().map(|k| k.as_ref()).collect();
             let cells = desktop::layout_free(grid, area, &names, &view.positions, &blocked);
             if desktop::pin_flowed(grid, area, &names, &cells, &mut view.positions) {
@@ -135,6 +136,11 @@ impl State {
             }
             cells
         };
+        // `laid` runs in `order`; the cells run parallel to the entries.
+        view.cells = vec![Rect::default(); laid.len()];
+        for (&i, r) in order.iter().zip(laid) {
+            view.cells[i] = r;
+        }
         let count = view.cells.len();
         let mut changed = view.nodes.len() != count;
         while view.nodes.len() > count {
@@ -347,8 +353,11 @@ impl State {
         view.save();
     }
 
-    pub(super) fn arrange_by_name(&mut self) {
+    /// Arrange Icons By `by`: the icons flow down the columns in its order, and the next layout
+    /// saves their cells as a drag's are.
+    pub(crate) fn arrange_by(&mut self, by: desktop::ArrangeBy) {
         if let Some(view) = self.desktop.as_mut() {
+            view.sort = by;
             view.positions.clear();
             view.parked.clear();
             view.save();

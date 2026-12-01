@@ -134,6 +134,7 @@ fn file(name: &str) -> DesktopEntry {
         allow_launching: false,
         picture: None,
         zip: None,
+        facts: Default::default(),
     }
 }
 
@@ -460,6 +461,7 @@ fn remap_follows_the_file_and_drops_a_gone_entry() {
         allow_launching: false,
         picture: None,
         zip: None,
+        facts: Default::default(),
     };
     let bin = DesktopEntry {
         kind: desktop::Kind::RecycleBin,
@@ -490,6 +492,7 @@ fn a_late_answer_never_takes_a_cell_an_icon_landed_in_meanwhile() {
         allow_launching: false,
         picture: None,
         zip: None,
+        facts: Default::default(),
     };
     let area = Rect::new(0, 0, 800, 600);
     let square = desktop::Cell::square(desktop::CELL);
@@ -694,6 +697,7 @@ fn a_launchers_name_key_moves_to_its_file_name_once() {
         allow_launching: false,
         picture: None,
         zip: None,
+        facts: Default::default(),
     };
     let plain = |name: &str| DesktopEntry {
         name: name.into(),
@@ -707,6 +711,7 @@ fn a_launchers_name_key_moves_to_its_file_name_once() {
         allow_launching: false,
         picture: None,
         zip: None,
+        facts: Default::default(),
     };
     let entries = [
         launcher("firefox.desktop", "Firefox"),
@@ -931,18 +936,41 @@ fn desktop_menu_lists_its_commands_with_separators() {
         &items[4],
         MenuItem::Entry { label, mnemonic: Some(12), .. } if label == "Compressed (zipped) Folder"
     ));
-    let (items, commands) = arrange_menu(true);
+    let (items, commands) = arrange_menu(true, desktop::ArrangeBy::Type);
+    let by = |b| Some(DesktopCommand::ArrangeBy(b));
+    use desktop::ArrangeBy::{Modified, Name, Size, Type};
     assert_eq!(
         commands,
         vec![
-            Some(DesktopCommand::ArrangeByName),
+            by(Name),
+            by(Size),
+            by(Type),
+            by(Modified),
             None,
-            Some(DesktopCommand::AutoArrange)
+            Some(DesktopCommand::AutoArrange),
+            None
         ]
     );
-    assert!(matches!(items[2], MenuItem::Entry { checked: true, .. }));
+    let radios: Vec<bool> = (items[..4].iter())
+        .map(|i| {
+            matches!(
+                i,
+                MenuItem::Entry {
+                    radio: true,
+                    checked: true,
+                    ..
+                }
+            )
+        })
+        .collect();
+    assert_eq!(radios, [false, false, true, false], "the sort in force");
+    assert!(matches!(items[5], MenuItem::Entry { checked: true, .. }));
     assert!(matches!(
-        arrange_menu(false).0[2],
+        &items[6],
+        MenuItem::Entry { label, checked: true, enabled: false, .. } if label == "Align to Grid"
+    ));
+    assert!(matches!(
+        arrange_menu(false, Name).0[5],
         MenuItem::Entry { checked: false, .. }
     ));
     // With something on the clipboard the Paste pair comes alive.
@@ -2483,7 +2511,7 @@ fn a_file_arriving_from_outside_takes_the_next_free_cell_and_moves_no_icon() {
     let next = |r: Rect| r.y > todo.y || r.x > todo.x;
     assert!(next(cell(&h, "fresh.txt")) && next(cell(&h, "Shortcut to plans.txt")));
 
-    h.state.arrange_by_name();
+    h.state.arrange_by(desktop::ArrangeBy::Name);
     let v = h.state.desktop.as_ref().unwrap();
     let mut by_cell: Vec<_> = v.entries.iter().zip(&v.cells).collect();
     by_cell.sort_by_key(|(_, r)| (r.x, r.y));
@@ -2493,6 +2521,115 @@ fn a_file_arriving_from_outside_takes_the_next_free_cell_and_moves_no_icon() {
         shown, listed,
         "Arrange Icons By Name lays them out in name order"
     );
+}
+
+/// The file names of the icons down the columns, left to right.
+fn shown_order(h: &crate::harness::Harness) -> Vec<String> {
+    let v = h.state.desktop.as_ref().unwrap();
+    let order = desktop::free_order(&v.cells);
+    (order.into_iter())
+        .map(|i| &v.entries[i])
+        .filter(|e| e.kind == desktop::Kind::File)
+        .map(|e| e.name.clone())
+        .collect()
+}
+
+#[test]
+fn arrange_by_size_type_and_modified_lays_the_files_out_in_that_order_and_saves_their_cells() {
+    let (mut h, desk) = desktop_in("desktop-arrange-by", &[]);
+    let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
+    for (name, bytes, age) in [
+        ("a.zip", 30, 2),
+        ("b.txt", 10, 0),
+        ("c.txt", 20, 3),
+        ("d.png", 5, 1),
+    ] {
+        let f = std::fs::File::create(desk.join(name)).unwrap();
+        f.set_len(bytes).unwrap();
+        f.set_modified(old + std::time::Duration::from_secs(age * 100))
+            .unwrap();
+    }
+    std::fs::create_dir(desk.join("e")).unwrap();
+    h.state.rescan_desktop();
+    assert_eq!(shown_order(&h), ["e", "a.zip", "b.txt", "c.txt", "d.png"]);
+
+    use desktop::ArrangeBy;
+    h.state.arrange_by(ArrangeBy::Size);
+    assert_eq!(
+        shown_order(&h),
+        ["e", "d.png", "b.txt", "c.txt", "a.zip"],
+        "the folder first, then the files smallest first"
+    );
+    h.state.arrange_by(ArrangeBy::Modified);
+    assert_eq!(shown_order(&h), ["e", "b.txt", "d.png", "a.zip", "c.txt"]);
+    h.state.arrange_by(ArrangeBy::Type);
+    let order = shown_order(&h);
+    assert_eq!(order[0], "e");
+    assert!(
+        order.windows(2).any(|w| w == ["b.txt", "c.txt"]),
+        "the two text documents side by side: {order:?}"
+    );
+    let v = h.state.desktop.as_ref().unwrap();
+    let grid = h.state.desktop_grid();
+    let area = h.state.desktop_area();
+    for (e, r) in v.entries.iter().zip(&v.cells) {
+        assert_eq!(
+            v.positions.get(e.cell_key().as_ref()),
+            Some(&desktop::cell_at(grid, area, r.x, r.y)),
+            "{} keeps its arranged cell",
+            e.name
+        );
+    }
+    assert_eq!(v.sort, ArrangeBy::Type);
+
+    h.state.desktop_command(DesktopCommand::AutoArrange, None);
+    h.state.arrange_by(ArrangeBy::Size);
+    std::fs::write(desk.join("f.txt"), "fifteen bytes..").unwrap();
+    h.state.rescan_desktop();
+    assert_eq!(
+        shown_order(&h),
+        ["e", "d.png", "b.txt", "f.txt", "c.txt", "a.zip"],
+        "under Auto Arrange a new file flows into its sorted place"
+    );
+}
+
+#[test]
+fn the_arrange_menu_pins_in_every_look_at_scale_1_and_2() {
+    let (items, _) = arrange_menu(true, desktop::ArrangeBy::Modified);
+    pin_menus(&[("arrange", items)], "tests/pins/arrange_menu.txt");
+}
+
+/// Draws each of `menus` in every look at scale 1 and 2, with the second row lit, and checks the
+/// hashes against the pin file `pins` in the crate.
+fn pin_menus(menus: &[(&str, Vec<MenuItem>)], pins: &str) {
+    use reprisekit::controls::menu::{MenuStyle, draw_menu};
+    use reprisekit::interface::Interface;
+    reprisekit::pins::fonts();
+    let mut got = Vec::new();
+    for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let base = reprisekit::interfaces::theme_for(interface);
+        let text = reprisekit::text::TextRenderer::load(&base.fonts);
+        for (name, items) in menus {
+            let room = (i32::MAX, i32::MAX);
+            let layout = MenuStyle::context_for(&base, items).layout_within(
+                &text,
+                items,
+                base.fonts.size_px,
+                room,
+            );
+            for s in [1, 2] {
+                let l = layout.scaled(s);
+                let mut c = reprisekit::raster::Canvas::new(l.width as u32, l.height as u32);
+                let (theme, text) = (base.scaled(s), text.for_output(s));
+                draw_menu(&mut c, &theme, text, &l, items, Some(1), "", true);
+                got.push((
+                    format!("{interface:?} {name} {s}"),
+                    reprisekit::pins::fnv(&c),
+                ));
+            }
+        }
+    }
+    reprisekit::pins::check_file(&reprisekit::crate_dir!().join(pins), &got);
 }
 
 #[test]

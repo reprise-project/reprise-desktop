@@ -978,6 +978,7 @@ mod tests {
             allow_launching: true,
             picture: None,
             zip: None,
+            facts: Default::default(),
         }];
         assert!(!offered(&h), "a copy on the desktop greys the row");
     }

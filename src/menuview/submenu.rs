@@ -395,7 +395,8 @@ impl State {
         let mut waits = RowIcons::default();
         let (items, commands) = match command {
             DesktopCommand::ArrangeIcons => {
-                crate::desktopview::arrange_menu(self.desktop_auto_arrange())
+                let sort = self.desktop.as_ref().map(|v| v.sort).unwrap_or_default();
+                crate::desktopview::arrange_menu(self.desktop_auto_arrange(), sort)
             }
             DesktopCommand::Widgets => {
                 crate::deskwidgets::widgets_menu(&self.config.desktop_widgets)

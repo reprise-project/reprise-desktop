@@ -6,6 +6,7 @@ use reprisefs::apps::{self, AppEntry};
 use reprisefs::program::Program;
 use reprisefs::{icons, names, places};
 pub use reprisekit::controls::iconview::*;
+use reprisekit::controls::shellview;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
 
@@ -197,6 +198,63 @@ pub struct DesktopEntry {
     pub picture: Option<FolderPicture>,
     /// A zip that opens as a compressed folder, as the scan found it.
     pub zip: Option<Zip>,
+    pub facts: Facts,
+}
+
+/// What Arrange Icons By sorts a file's icon by, as the scan read it: the size, Type text and
+/// modification time Explorer's Details columns show for it. A place's is empty.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Facts {
+    pub size: u64,
+    pub type_text: String,
+    pub mtime: Option<i64>,
+}
+
+/// What Arrange Icons By lays the icons out by, saved as the state file's `desktop_sort`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ArrangeBy {
+    #[default]
+    Name,
+    Size,
+    Type,
+    Modified,
+}
+
+impl ArrangeBy {
+    pub const ALL: [ArrangeBy; 4] = [
+        ArrangeBy::Name,
+        ArrangeBy::Size,
+        ArrangeBy::Type,
+        ArrangeBy::Modified,
+    ];
+
+    fn field(self) -> shellview::Field {
+        match self {
+            ArrangeBy::Name => shellview::Field::Name,
+            ArrangeBy::Size => shellview::Field::Size,
+            ArrangeBy::Type => shellview::Field::Kind,
+            ArrangeBy::Modified => shellview::Field::Modified,
+        }
+    }
+}
+
+/// The indices of `entries` in the order the icons flow down the columns under `by`: the places
+/// first as listed, then the files by Explorer's key for the column ([`shellview::SortBy`]),
+/// folders first. Ties keep the listing's order, which is by name.
+pub fn arrange_order(entries: &[DesktopEntry], by: ArrangeBy) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..entries.len()).collect();
+    order.sort_by_cached_key(|&i| {
+        let e = &entries[i];
+        if e.kind != Kind::File {
+            return (false, false, shellview::SortBy::Name);
+        }
+        let folder = e.is_dir && !e.shortcut;
+        let f = &e.facts;
+        let key = shellview::SortBy::file(by.field(), folder, f.size, &f.type_text, f.mtime);
+        (true, !folder, key)
+    });
+    order
 }
 
 /// A zip on the desktop, as the scan found it.
@@ -301,6 +359,7 @@ pub fn place(name: &str) -> Option<DesktopEntry> {
         shortcut: false,
         kind: Kind::Place(place),
         zip: None,
+        facts: Default::default(),
     };
     match place {
         Place::Documents => {
@@ -358,6 +417,7 @@ pub fn recycle_bin(files: PathBuf, empty: bool) -> DesktopEntry {
         allow_launching: false,
         picture: None,
         zip: None,
+        facts: Default::default(),
     }
 }
 
@@ -644,7 +704,27 @@ fn entry_with(
         target,
         allow_launching,
     } = followed;
-    if mount_root || meta.as_ref().is_some_and(|m| m.is_dir()) {
+    let is_dir = mount_root || meta.as_ref().is_some_and(|m| m.is_dir());
+    let mime = (!is_dir).then(|| globs.mime_of_name(&file_name)).flatten();
+    let own = match symlink {
+        true => std::fs::symlink_metadata(&path).ok(),
+        false => meta.clone(),
+    };
+    let facts = Facts {
+        size: own.as_ref().map_or(0, |m| m.len()),
+        type_text: reprisefs::listing::type_text(
+            globs,
+            &path,
+            (is_dir, symlink),
+            shortcut.as_ref(),
+            mime.as_deref(),
+        ),
+        mtime: (own.as_ref())
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs() as i64),
+    };
+    if is_dir {
         let icon = folder_icon.unwrap_or_else(|| "folder".into());
         return DesktopEntry {
             label: file_name.clone(),
@@ -658,6 +738,7 @@ fn entry_with(
             allow_launching: false,
             picture,
             zip: None,
+            facts,
         };
     }
     if let Some(sc) = shortcut {
@@ -674,9 +755,9 @@ fn entry_with(
             allow_launching: false,
             picture: None,
             zip: None,
+            facts,
         };
     }
-    let mime = globs.mime_of_name(&file_name);
     let zip = (mime.as_deref() == Some("application/zip") && !symlink).then(|| {
         let writes = meta.as_ref().is_some_and(reprisefs::zipwrite::takes_writes);
         Zip {
@@ -698,6 +779,7 @@ fn entry_with(
         kind: Kind::File,
         is_dir: false,
         zip,
+        facts,
     }
 }
 
@@ -797,6 +879,7 @@ mod tests {
             allow_launching: false,
             picture: None,
             zip: None,
+            facts: Default::default(),
         };
         assert_eq!(
             place_command(&docs(PathBuf::from("/home/u/Docs"))).as_deref(),
@@ -840,6 +923,7 @@ mod tests {
             allow_launching: false,
             picture: None,
             zip: None,
+            facts: Default::default(),
         }
     }
 

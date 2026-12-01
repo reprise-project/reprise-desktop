@@ -199,6 +199,29 @@ pub fn search_fields() -> Vec<Field> {
     ]
 }
 
+/// What [`sort`] orders a column by after folders first and before the name.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SortBy {
+    Name,
+    Size(u64),
+    /// Compared without case.
+    Text(String),
+    Date(Option<i64>),
+}
+
+impl SortBy {
+    /// A file's or folder's key under `field`: Size (a folder's as 0), Type or Date Modified, and
+    /// the name alone for any other column.
+    pub fn file(field: Field, folder: bool, size: u64, kind: &str, mtime: Option<i64>) -> SortBy {
+        match field {
+            Field::Size => SortBy::Size(if folder { 0 } else { size }),
+            Field::Kind => SortBy::Text(kind.to_lowercase()),
+            Field::Modified => SortBy::Date(mtime),
+            _ => SortBy::Name,
+        }
+    }
+}
+
 /// The same column again flips its direction, another sorts ascending. Then [`sort`].
 pub fn sort_by_column(sv: &mut ShellView, col: usize) {
     let asc = match sv.sort {
@@ -224,21 +247,11 @@ pub fn sort(sv: &mut ShellView) {
         return;
     }
     let field = sv.fields.get(col).copied().unwrap_or(Field::Name);
-    #[derive(PartialEq, Eq, PartialOrd, Ord)]
-    enum Key {
-        Name,
-        Size(u64),
-        Text(String),
-        Date(Option<i64>),
-    }
     let key = |e: &Entry| {
         let by = match field {
-            Field::Name | Field::Folder | Field::Deleted => Key::Name,
-            Field::Size => Key::Size(if e.is_folder() { 0 } else { e.size }),
-            Field::Kind => Key::Text(e.kind.to_lowercase()),
-            Field::Modified => Key::Date(e.mtime),
-            Field::Total => Key::Size(e.space.as_ref().map_or(0, |sp| sp.total)),
-            Field::Free => Key::Size(e.space.as_ref().map_or(0, |sp| sp.free)),
+            Field::Total => SortBy::Size(e.space.as_ref().map_or(0, |sp| sp.total)),
+            Field::Free => SortBy::Size(e.space.as_ref().map_or(0, |sp| sp.free)),
+            f => SortBy::file(f, e.is_folder(), e.size, &e.kind, e.mtime),
         };
         (!e.is_folder(), by, crate::names::natural_key(&e.name))
     };

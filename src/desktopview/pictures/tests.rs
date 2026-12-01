@@ -290,6 +290,7 @@ fn a_folder_icon_wears_its_picture_once_it_lands() {
         allow_launching: false,
         picture: Some(picture.clone()),
         zip: None,
+        facts: Default::default(),
     });
     // A round already running holds off another, so nothing but the landing below lands.
     view.pictures.round = Some((ICON_PX, Arc::new(AtomicBool::new(false))));
