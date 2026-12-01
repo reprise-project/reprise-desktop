@@ -204,7 +204,9 @@ pub fn convert_saved(
 
 /// Save in `positions` the cell each of `names` without one took in `cells` (laid out by
 /// [`layout_free`]), so icons already shown stay put when another arrives. An icon flowed past
-/// the grid's end keeps flowing. True when any was saved.
+/// the grid's end keeps flowing. While an icon saved past the grid's end flows (the grid shrank
+/// with the scale or text size), none is saved: a cell taken then would strand the icon once the
+/// others go back to theirs. True when any was saved.
 pub fn pin_flowed(
     cell: Cell,
     area: Rect,
@@ -212,6 +214,16 @@ pub fn pin_flowed(
     cells: &[Rect],
     positions: &mut std::collections::BTreeMap<String, (i32, i32)>,
 ) -> bool {
+    let (cols, rows) = (
+        columns(cell, area) as i32,
+        rows_per_column(cell, area) as i32,
+    );
+    let flowing = (names.iter())
+        .filter_map(|n| positions.get(*n))
+        .any(|&(c, r)| c >= cols || r >= rows);
+    if flowing {
+        return false;
+    }
     let mut pinned = false;
     for (name, r) in names.iter().zip(cells) {
         if !positions.contains_key(*name) && area.contains(r.x, r.y) {
@@ -1152,6 +1164,29 @@ mod tests {
         let held: HashSet<(i32, i32)> = again[..12].iter().map(|r| (r.x, r.y)).collect();
         assert_eq!(held.len(), 12, "no two icons share a cell");
         assert!(again[12..].iter().all(|r| !area.contains(r.x, r.y)));
+    }
+
+    #[test]
+    fn a_file_arriving_while_the_icons_flow_keeps_flowing_and_joins_them_after() {
+        use std::collections::BTreeMap;
+        let small = Cell::square(CELL);
+        let big = Cell::grown(TextUnits::new(22, 11));
+        let area = Rect::new(0, 0, 1920, 1040);
+        let none = HashSet::new();
+        let rows = rows_per_column(small, area) as i32;
+        let mut names: Vec<String> = (0..rows + 3).map(|i| format!("i{i:02}")).collect();
+        let mut pos: BTreeMap<String, (i32, i32)> = (names.iter().enumerate())
+            .map(|(i, n)| (n.clone(), (i as i32 / rows, i as i32 % rows)))
+            .collect();
+        names.push("new".into());
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let flowed = layout_free(big, area, &names, &pos, &none);
+        assert!(!pin_flowed(big, area, &names, &flowed, &mut pos));
+        assert!(!pos.contains_key("new"), "it flows with the others");
+
+        let back = layout_free(small, area, &names, &pos, &none);
+        assert!(pin_flowed(small, area, &names, &back, &mut pos));
+        assert_eq!(pos.get("new"), Some(&(1, 3)), "next to the others at 100%");
     }
 
     #[test]
