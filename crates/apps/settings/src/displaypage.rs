@@ -10,7 +10,7 @@ use reprisekit::controls::combo::{COMBO_H, Combo};
 use reprisekit::controls::form::{Control, Form, Item};
 use reprisekit::controls::propsheet::PropSheet;
 use reprisekit::raster::Rect;
-use reprisekit::text::Align;
+use reprisekit::text::{Align, escape_mnemonic};
 use reprisekit::trackbar::{self, TrackBar};
 
 use crate::outputwrite::SavedVrr;
@@ -809,7 +809,7 @@ fn scale_warning(pick: Pick) -> Option<String> {
 }
 
 /// "1. Make Model on DP-1": the output's number in the well, then the make and model and the
-/// connector, or the connector alone.
+/// connector, or the connector alone. Plain text: a Label escapes it ([`escape_mnemonic`]).
 pub fn head_label(number: usize, h: &Head) -> String {
     let m = format!("{} {}", h.make, h.model).trim().to_string();
     if m.is_empty() || h.make == "Unknown" {
@@ -924,7 +924,7 @@ pub fn page(d: &Display, a: Area) -> Form {
         X,
         190 + a.dh,
         a.w,
-        &head_label(d.number(&head.name) as usize, head),
+        &escape_mnemonic(&head_label(d.number(&head.name) as usize, head)),
     ));
     items.push(Item::group(
         "res_group",
@@ -1384,6 +1384,20 @@ mod tests {
         assert_eq!(head_label(2, &h), "2. DP-1");
         (h.make, h.model) = (String::new(), String::new());
         assert_eq!(head_label(1, &h), "1. DP-1");
+    }
+
+    #[test]
+    fn an_ampersand_in_a_make_or_model_gives_the_head_label_no_access_key() {
+        let mut h = test_head("DP-1");
+        (h.make, h.model) = ("A&B".into(), "View&Go".into());
+        assert_eq!(
+            head_label(1, &h),
+            "1. A&B View&Go on DP-1",
+            "plain for a combo row"
+        );
+        let shown = label(&page(&Display::with_heads(vec![h]), Area::MIN), HEAD).unwrap();
+        assert_eq!(shown, "1. A&&B View&&Go on DP-1");
+        assert_eq!(reprisekit::text::access_key(&shown), None);
     }
 
     fn listed(path: &str, name: &str) -> reprisefs::icc::Listed {
