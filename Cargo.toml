@@ -81,7 +81,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 inotify = { version = "0.11", default-features = false }
 # The pins hold libjxl 0.11.1 as the floor: jpegxl-sys refuses an older libjxl than its tag.
 jpegxl-rs = { version = "=0.13.0", default-features = false }
-jpegxl-sys = "=0.12.0"
+jpegxl-sys = "=0.12.1"
 jxl = "0.8.0"
 rav1d = { version = "1.1.0", default-features = false, features = ["asm", "bitdepth_8", "bitdepth_16"] }
 jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }

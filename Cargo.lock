@@ -3349,9 +3349,9 @@ dependencies = [
 
 [[package]]
 name = "jpegxl-sys"
-version = "0.12.0+libjxl-0.11.1"
+version = "0.12.1+libjxl-0.11.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d07cb5b362c69ced9ebfcdb3301dc6cadf7d186a3e6a3d8f4fcb9094a83ab408"
+checksum = "00cb4f7ffb45ee4327e9ec6ca1a732f3abef470ee008f7d4be3afb414075cd7d"
 dependencies = [
  "pkg-config",
 ]
