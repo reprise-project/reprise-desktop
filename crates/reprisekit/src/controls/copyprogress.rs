@@ -153,11 +153,15 @@ fn held(s: &Status) -> bool {
 }
 
 /// The end balloon's summary and body for a `kind` job from `from` to `to` that dealt with
-/// `landed` items, whether or not its dialog is still up.
-pub fn ended_note(kind: Kind, from: &str, to: &str, landed: usize) -> (String, String) {
+/// `landed` items, whether or not its dialog is still up; none for a job that dealt with no items,
+/// as its failure box already said why. A password job rewrites one zip and always has a note.
+pub fn ended_note(kind: Kind, from: &str, to: &str, landed: usize) -> Option<(String, String)> {
+    if landed == 0 && !matches!(kind, Kind::Password(_)) {
+        return None;
+    }
     let items = tr!("copyprogress-items", count = landed as i64);
     let items = items.as_str();
-    match kind {
+    Some(match kind {
         Kind::Copy => (
             tr!("copyprogress-done-copy", items = items),
             tr!("copyprogress-done-copy-body", items = items, to = to),
@@ -194,7 +198,7 @@ pub fn ended_note(kind: Kind, from: &str, to: &str, landed: usize) -> (String, S
             tr!("copyprogress-done-empty"),
             tr!("copyprogress-done-delete", items = items),
         ),
-    }
+    })
 }
 
 impl CopyProgress {
@@ -528,8 +532,8 @@ impl CopyProgress {
         self.on_toggle(x, y, u).then(|| self.toggle_details())
     }
 
-    /// The balloon's summary and body for a job that dealt with `landed` items.
-    pub fn ended_note(&self, landed: usize) -> (String, String) {
+    /// The balloon's summary and body for a job that dealt with `landed` items ([`ended_note`]).
+    pub fn ended_note(&self, landed: usize) -> Option<(String, String)> {
         ended_note(self.kind, &self.from, &self.to, landed)
     }
 
@@ -1043,11 +1047,29 @@ mod tests {
         );
         assert_eq!(
             cp.ended_note(2),
-            (
+            Some((
                 "Deleted 2 items".to_string(),
                 "Deleted 2 items from Downloads".to_string()
-            )
+            ))
         );
+    }
+
+    #[test]
+    fn a_job_that_dealt_with_no_items_leaves_no_balloon() {
+        for kind in [
+            Kind::Copy,
+            Kind::Move,
+            Kind::Delete,
+            Kind::Erase,
+            Kind::Restore,
+            Kind::Extract,
+            Kind::Compress,
+            Kind::Empty,
+        ] {
+            let cp = CopyProgress::new(kind, "Sub", "Sub", SKY);
+            assert_eq!(cp.ended_note(0), None, "{kind:?}");
+            assert!(cp.ended_note(1).is_some(), "{kind:?}");
+        }
     }
 
     #[test]
@@ -1057,10 +1079,10 @@ mod tests {
         assert_eq!(cp.title(), "Extracting...");
         assert_eq!(
             cp.ended_note(3),
-            (
+            Some((
                 "Extracted 3 items".to_string(),
                 "Extracted 3 items to Downloads".to_string()
-            )
+            ))
         );
         assert!(!cp.flight().moving, "the archive stays where it is");
     }
@@ -1088,7 +1110,8 @@ mod tests {
             let cp = CopyProgress::new(kind, "Documents", "a.zip", SKY);
             assert!(!kind.by_items(), "{lock:?} counts bytes");
             assert_eq!(cp.title(), title);
-            assert_eq!(cp.ended_note(2).1, body);
+            assert_eq!(cp.ended_note(2).map(|n| n.1).as_deref(), Some(body));
+            assert!(cp.ended_note(0).is_some(), "a password job counts bytes");
             assert!(!cp.flight().moving, "the zip stays where it is");
         }
     }
@@ -1128,10 +1151,10 @@ mod tests {
         assert_eq!(cp.title(), "Compressing...");
         assert_eq!(
             cp.ended_note(1),
-            (
+            Some((
                 "Compressed 1 item".to_string(),
                 "Compressed 1 item into Reports.zip".to_string()
-            )
+            ))
         );
         assert!(!cp.flight().moving, "the items stay where they are");
     }
