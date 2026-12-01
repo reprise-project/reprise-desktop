@@ -128,10 +128,11 @@ impl Access {
                         return;
                     }
                 };
+                // `focused` stays: it mirrors the adapter, which keeps its window focus state
+                // while no reader holds it.
                 if let Some(slot) = state.access.slots.iter_mut().find(|x| x.surface == surface) {
                     slot.published.reset();
                     slot.active = on;
-                    slot.focused = false;
                 }
                 touch(state);
             }
@@ -629,19 +630,29 @@ fn publish(state: &mut State, tx: &Sender<Msg>, focus: Option<Surface>) {
             let t = tree(state, surface).unwrap_or_else(|| Tree::window("", (0, 0)));
             published.update(t)
         });
-        if slot.focused && focus != Some(surface) {
-            slot.adapter.update_window_focus_state(false);
-            slot.focused = false;
-        }
     }
-    if let Some(slot) = slots
-        .iter_mut()
-        .find(|x| x.active && !x.focused && Some(x.surface) == focus)
-    {
-        slot.adapter.update_window_focus_state(true);
-        slot.focused = true;
+    let shown: Vec<_> = (slots.iter())
+        .map(|x| (x.surface, x.active, x.focused))
+        .collect();
+    for (i, on) in focus_moves(&shown, focus) {
+        slots[i].adapter.update_window_focus_state(on);
+        slots[i].focused = on;
     }
     state.access.slots = slots;
+}
+
+/// What each slot, given as (surface, a reader holds it, it has the window focus), tells its
+/// adapter as the focus moves to `focus`: every slot but `focus`'s loses it, a reader on it or not
+/// (an idle adapter keeps the state for the reader to come), before `focus`'s slot takes it while
+/// a reader holds it.
+fn focus_moves(slots: &[(Surface, bool, bool)], focus: Option<Surface>) -> Vec<(usize, bool)> {
+    let lose = (slots.iter().enumerate())
+        .filter(|(_, (s, _, focused))| *focused && focus != Some(*s))
+        .map(|(i, _)| (i, false));
+    let take = (slots.iter())
+        .position(|(s, active, focused)| *active && !focused && focus == Some(*s))
+        .map(|i| (i, true));
+    lose.chain(take).collect()
 }
 
 const BTN_LEFT: u32 = 0x110;
@@ -1885,6 +1896,28 @@ mod tests {
             ..Keyboard::default()
         };
         assert_eq!(focus_of(&alone), Some(Surface::Calendar));
+    }
+
+    #[test]
+    fn a_slot_loses_the_focus_with_no_reader_on_it_and_takes_it_only_under_one() {
+        let (desk, cal) = (Surface::Desktop, Surface::Calendar);
+        // The desktop had the focus; the reader let go and a client took the keys.
+        assert_eq!(focus_moves(&[(desk, false, true)], None), [(0, false)]);
+        // The reader is back on the desktop and the calendar: nobody is focused twice.
+        assert_eq!(
+            focus_moves(&[(desk, true, false), (cal, true, false)], None),
+            []
+        );
+        assert_eq!(
+            focus_moves(&[(desk, true, true), (cal, true, false)], Some(cal)),
+            [(0, false), (1, true)],
+            "the old focus goes before the new one comes"
+        );
+        assert_eq!(
+            focus_moves(&[(cal, false, false)], Some(cal)),
+            [],
+            "an idle adapter takes the focus once a reader holds it"
+        );
     }
 
     #[test]
