@@ -212,8 +212,8 @@ pub enum KeyRoute {
     NotifyReply,
     /// The region overlay takes the press (its first keysym).
     Region(u32),
-    /// Escape closes the clock's month popup.
-    CalendarClose,
+    /// The clock's month popup takes the press (its first keysym).
+    Calendar(u32),
     /// The displays cell's panel takes the press.
     Displays,
     /// Escape closes the tray's hidden icons flyout.
@@ -530,12 +530,21 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
             popup_press(modes, k, binds).unwrap_or(KeyRoute::StartPanel)
         });
     }
-    // The clock's popup takes only Escape, which closes it; everything
-    // else goes where it would have.
-    if modes.calendar_open && k.pressed && k.has(KEY_Escape) {
-        return with(KeyRoute::CalendarClose);
+    // The clock's popup owns every press that is not a bind or a global
+    // shortcut; those run past it and close it first (`keyboard`).
+    if modes.calendar_open && k.pressed {
+        let actions = bound(k, binds);
+        if !actions.is_empty() {
+            return with(KeyRoute::Binds(actions));
+        }
+        let hits = bound_global(k, globals);
+        return with(match (hits.is_empty(), k.syms.first()) {
+            (false, _) => KeyRoute::Global(hits),
+            (true, Some(&sym)) => KeyRoute::Calendar(sym),
+            (true, None) => KeyRoute::Swallow,
+        });
     }
-    // The hidden icons flyout likewise.
+    // The hidden icons flyout takes only Escape, which closes it.
     if modes.tray_flyout_open && k.pressed && k.has(KEY_Escape) {
         return with(KeyRoute::TrayFlyoutClose);
     }

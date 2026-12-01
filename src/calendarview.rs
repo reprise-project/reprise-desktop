@@ -2,13 +2,24 @@
 //! `reprisekit::controls::calendar` popup panel on the menu layer, its
 //! edge against the taskbar's on the screen side of it: its right edge on
 //! the clock's along the bottom or top, its foot level with the clock's
-//! beside a side bar. A left
-//! click on the clock opens it; a second click there, Escape, or a press
-//! anywhere else closes it. Its arrows step the month. With
-//! evolution-data-server installed and `[taskbar] calendar_events` on, it
-//! lists a day's events under the month, today's until a click on a day
-//! picks another; read off the loop, a late answer dropped, and read again
-//! every [`REFRESH`] while the popup stays open. A click on an
+//! beside a side bar. A left click on the clock opens it; a second click
+//! there closes it. Its arrows step the month.
+//!
+//! While open it owns the keyboard and the reader's focus over a window, a
+//! dialog or the taskbar (`keyroute::route`, `access::focus_of`), and takes
+//! the seat's keyboard from a focused window as a menu does
+//! (`access::takes_keyboard`), giving it back as it closes. The arrow keys
+//! move a focused day, PageUp and PageDown step the month, Home or
+//! a click on the date line goes back to today, and Escape closes it; it
+//! swallows every other press. A bind, a global shortcut or the Super tap
+//! closes it and then runs, so opening any other panel or flyout from the
+//! keyboard closes it, and a press anywhere off it closes it as it closes
+//! every popup. Only a screenshot bind leaves it open, for the picture.
+//!
+//! With evolution-data-server installed and `[taskbar] calendar_events` on, it
+//! lists a day's events under the month, today's until a click on a day or
+//! the focused day picks another; read off the loop, a late answer dropped,
+//! and read again every [`REFRESH`] while the popup stays open. A click on an
 //! event opens the calendar program. Otherwise the days are read-only. Today's
 //! long date heads the popup; its Date and Time settings... link, or a
 //! double click on the clock, closes it and opens Date and Time Properties.
@@ -26,7 +37,7 @@ use crate::output::upload_scaled;
 use crate::raster::{Canvas, Rect};
 use reprisekit::access::accesskit::Role;
 use reprisekit::access::{ROOT, Tree};
-use reprisekit::controls::calendar::{self, Agenda, Calendar, DayEvent, PopupHit};
+use reprisekit::controls::calendar::{self, Agenda, Calendar, DayEvent, PopupHit, PopupKey};
 use reprisekit::metrics::ControlMetrics;
 use reprisekit::pointer::DoubleClick;
 use reprisekit::text::TextRenderer;
@@ -466,28 +477,85 @@ pub fn close(state: &mut State) {
     }
     state.destroy_redrawn(v.tree);
     reprisekit::interfaces::forget_clock_faces();
+    // Now, not at the next sync: a bind that closed it may open a panel at the window's caret.
+    crate::access::settle_keyboard(state);
     crate::access::touch(state);
     crate::autohideview::poke(state);
 }
 
-/// A press on the popup: the arrows step the month, a day lists its events, an event opens the
-/// calendar program and the link Date and Time Properties, each closing the popup.
+/// The popup's key for keysym `sym`: the arrows, PageUp, PageDown and Home.
+fn popup_key(sym: u32) -> Option<PopupKey> {
+    use crate::keys;
+    Some(match sym {
+        keys::KEY_Left | keys::KEY_KP_Left => PopupKey::Left,
+        keys::KEY_Right | keys::KEY_KP_Right => PopupKey::Right,
+        keys::KEY_Up | keys::KEY_KP_Up => PopupKey::Up,
+        keys::KEY_Down | keys::KEY_KP_Down => PopupKey::Down,
+        keys::KEY_Page_Up | keys::KEY_KP_Page_Up => PopupKey::PageUp,
+        keys::KEY_Page_Down | keys::KEY_KP_Page_Down => PopupKey::PageDown,
+        keys::KEY_Home | keys::KEY_KP_Home => PopupKey::Home,
+        _ => return None,
+    })
+}
+
+/// A press the popup took: Escape closes it, a [`popup_key`] moves its focused day or its month,
+/// and the event list follows the focused day; any other press does nothing.
+pub fn key(state: &mut State, sym: u32) {
+    if sym == crate::keys::KEY_Escape {
+        return close(state);
+    }
+    let (Some(key), Some(v)) = (popup_key(sym), state.calendar.view.as_mut()) else {
+        return;
+    };
+    if !v.model.popup_key(key) {
+        return;
+    }
+    if let Some(d) = v.model.day {
+        let day = (v.model.year, v.model.month, d);
+        list(state, day);
+    }
+    redraw(state);
+}
+
+/// Lists `day`'s events, when the popup has the list and it lists another day.
+fn list(state: &mut State, day: (i32, u32, u32)) {
+    let Some(v) = state.calendar.view.as_mut() else {
+        return;
+    };
+    let Some(a) = v.model.agenda.as_mut().filter(|a| a.day != day) else {
+        return;
+    };
+    a.day = day;
+    a.events = None;
+    read_day(state, day);
+}
+
+/// A press on the popup: the arrows step the month, the date line shows today, a day lists its
+/// events, an event opens the calendar program and the link Date and Time Properties, each
+/// closing the popup.
 pub fn clicked(state: &mut State, hit: PopupHit) {
     let Some(v) = state.calendar.view.as_mut() else {
         return;
     };
     match hit {
-        PopupHit::Prev => v.model.step_month(-1),
-        PopupHit::Next => v.model.step_month(1),
+        PopupHit::Prev | PopupHit::Next => {
+            v.model
+                .step_month(if hit == PopupHit::Prev { -1 } else { 1 });
+            if let Some(d) = v.model.day {
+                let day = (v.model.year, v.model.month, d);
+                list(state, day);
+            }
+        }
+        PopupHit::Today => {
+            v.model.show_today();
+            if let Some(today) = v.model.today {
+                list(state, today);
+            }
+        }
         PopupHit::Day(d) => {
+            v.model.day = None;
             let day = (v.model.year, v.model.month, d);
-            let Some(a) = v.model.agenda.as_mut().filter(|a| a.day != day) else {
-                return;
-            };
-            a.day = day;
-            a.events = None;
-            redraw(state);
-            return read_day(state, day);
+            list(state, day);
         }
         PopupHit::Settings => {
             close(state);
@@ -713,6 +781,44 @@ mod tests {
         close(&mut h.state);
         assert!(matches!(refresh(&mut h.state), TimeoutAction::Drop));
         assert_eq!(h.state.calendar.asked, 3, "none while closed");
+    }
+
+    #[test]
+    fn the_keys_move_the_focused_day_the_list_follows_and_home_goes_back_to_today() {
+        use crate::keys::*;
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state.calendar.eds = Some(true);
+        let bar = h.state.bars[0].tree;
+        open(&mut h.state, bar);
+        let model = |s: &State| s.calendar.view.as_ref().unwrap().model.clone();
+        let today = model(&h.state).today.unwrap();
+        key(&mut h.state, KEY_Page_Down);
+        key(&mut h.state, KEY_Right);
+        let m = model(&h.state);
+        assert_ne!((m.year, m.month), (today.0, today.1), "a month on");
+        assert_eq!(m.day, Some(1), "the 1st of a month without today");
+        assert_eq!(
+            m.agenda.unwrap().day,
+            (m.year, m.month, 1),
+            "the list follows"
+        );
+        key(&mut h.state, KEY_Home);
+        let m = model(&h.state);
+        assert_eq!((m.year, m.month, m.day), (today.0, today.1, Some(today.2)));
+        assert_eq!(m.agenda.unwrap().day, today);
+        key(&mut h.state, KEY_Right);
+        clicked(&mut h.state, PopupHit::Next);
+        let m = model(&h.state);
+        let focused = (m.year, m.month, m.day.unwrap());
+        assert_ne!((focused.0, focused.1), (today.0, today.1));
+        assert_eq!(
+            m.agenda.unwrap().day,
+            focused,
+            "the list follows the arrow button too"
+        );
+        key(&mut h.state, KEY_Escape);
+        assert!(!is_open(&h.state));
     }
 
     #[test]
