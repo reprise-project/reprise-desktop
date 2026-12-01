@@ -209,12 +209,26 @@ impl Drop for TempBin {
     }
 }
 
+fn read_mount_table() -> Vec<u8> {
+    let file = lock(&MOUNT_TABLE)
+        .clone()
+        .unwrap_or_else(|| PathBuf::from("/proc/self/mounts"));
+    std::fs::read(file).unwrap_or_default()
+}
+
+/// The file system mounted on top at `point` now.
+fn fs_on_top(point: &Path) -> Option<String> {
+    let table = places::mount_table(&read_mount_table());
+    table
+        .into_iter()
+        .rev()
+        .find(|(m, _)| m == point)
+        .map(|(_, fs)| fs)
+}
+
 impl Bins {
     pub fn system() -> Option<Bins> {
-        let file = lock(&MOUNT_TABLE)
-            .clone()
-            .unwrap_or_else(|| PathBuf::from("/proc/self/mounts"));
-        let table = std::fs::read(file).unwrap_or_default();
+        let table = read_mount_table();
         let home = lock(&HOME_TRASH).clone();
         let mut bins = Bins::from_table(home.or_else(places::trash_root)?, &table);
         bins.policy = Policy::load();
@@ -279,6 +293,13 @@ impl Bins {
             return None;
         }
         if places::statvfs_totals(top).is_some_and(|(total, _)| total == 0) {
+            return None;
+        }
+        // Resolving the path above brought an automount up; what it mounted decides, as it will
+        // for the delete job.
+        if self.automounts.contains(top)
+            && fs_on_top(top).is_some_and(|fs| places::unlisted_fs(&fs))
+        {
             return None;
         }
         self.drive_bin(top, make)
@@ -1380,6 +1401,29 @@ mod tests {
             !bins.roots().contains(&own),
             "listing leaves an idle automount alone"
         );
+    }
+
+    #[test]
+    fn an_automount_is_judged_by_what_it_brings_up() {
+        let t = tempfile::tempdir().unwrap();
+        let _bin = TempBin::at(t.path());
+        let drive = t.path().join("share");
+        fs::create_dir(&drive).unwrap();
+        let src = drive.join("x.txt");
+        fs::write(&src, "x").unwrap();
+        let (root, share) = (t.path().display(), drive.display());
+        let idle = format!("/dev/a {root} ext4 rw 0 0\nsystemd-1 {share} autofs rw 0 0\n");
+        let bins = Bins::from_table(t.path().join("home/Trash"), idle.as_bytes());
+        let now = t.path().join("mounts");
+        fs::write(&now, format!("{idle}/dev/b {share} ext4 rw 0 0\n")).unwrap();
+        set_mount_table(Some(now.clone()));
+        assert_eq!(
+            bins.fate(&src),
+            Fate::Recycle,
+            "a local drive keeps its bin"
+        );
+        fs::write(&now, format!("{idle}srv:/x {share} nfs4 rw 0 0\n")).unwrap();
+        assert_eq!(bins.fate(&src), Fate::NoBin, "a network share has none");
     }
 
     #[test]
