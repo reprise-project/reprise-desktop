@@ -576,6 +576,9 @@ pub const PROGRAMS: &[Program] = &[
         short_label: None,
         keywords: &[
             "battery",
+            "power button",
+            "shutdown",
+            "shut down",
             "power profile",
             "performance",
             "power saver",

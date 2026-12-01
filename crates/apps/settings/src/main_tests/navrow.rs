@@ -192,6 +192,32 @@ fn a_query_opens_the_first_page_it_finds() {
     }
 }
 
+/// Under the row a query that stops matching while typed opens the page the search began on
+/// again, so no partial match is left showing.
+#[test]
+fn a_query_that_matches_nothing_returns_to_the_page_it_began_on() {
+    let mut a = app("nav-found-none");
+    let mut ctx = under(Interface::Glass);
+    a.event(MAIN, Event::Resized, &mut ctx);
+    a.open_page(Page::Sound, None);
+    a.sheet.forget_history();
+    a.sheet.focus_search();
+    a.sheet.set_search("q");
+    a.sheet_event(propsheet::Event::Search);
+    assert_ne!(registry::open(&a.sheet), Page::Sound, "\"q\" finds a page");
+    for q in ["qz", "qzx"] {
+        a.sheet.set_search(q);
+        a.sheet_event(propsheet::Event::Search);
+    }
+    assert_eq!(registry::open(&a.sheet), Page::Sound);
+    assert!(a.sheet.list_mut().unwrap().shows_none());
+    assert!(a.sheet.search_focused, "the keyboard stays in the field");
+    assert!(
+        !a.sheet.row.buttons.can_back,
+        "the history holds only Sound"
+    );
+}
+
 /// Under Blue the search filters the list and leaves the open page.
 #[test]
 fn without_the_row_a_query_opens_nothing() {

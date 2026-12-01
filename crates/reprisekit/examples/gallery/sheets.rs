@@ -225,6 +225,25 @@ pub fn render_list_sheet_search(scale: i32) -> Canvas {
     })
 }
 
+/// The list sheets with "qzx" typed in the focused search field, which matches no row: the list
+/// says so.
+pub fn render_list_sheet_no_match(scale: i32) -> Canvas {
+    use pagelist::Item::Page;
+    let groups: &[(&str, &[pagelist::Item])] = &[
+        ("Personalize", &[Page("Appearance"), Page("Keyboard")]),
+        ("System", &[link("Power Options"), Page("Advanced")]),
+    ];
+    render_list_sheets_at(groups, 1, scale, |sheet| {
+        let list = sheet.list_mut().expect("a list sheet");
+        list.set_filter(Some(&pagelist::Filter {
+            pages: vec![false; 3],
+            links: vec![false],
+        }));
+        sheet.click(Some(propsheet::Hit::Search(0)));
+        sheet.key(form::Key::Edit(EditKey::Insert("qzx".into())), None);
+    })
+}
+
 /// A list sheet as the settings page of Glass's `style`, light then dark, side by side at
 /// `scale`: the nav row over the glass with Back live and the crumbs Control Panel ▸ System ▸
 /// Power Options, the side pane with its open page marked (boxed, or bulleted under Onyx) and

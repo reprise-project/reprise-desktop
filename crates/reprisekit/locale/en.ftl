@@ -832,6 +832,7 @@ openwith-file = File:
 
 ## pagelist
 pagelist-pages = Pages
+pagelist-no-match = No items match your search.
 
 ## palette
 palette-colors = Colors

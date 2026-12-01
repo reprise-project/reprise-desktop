@@ -166,6 +166,14 @@ impl PropSheet {
         self.found = None;
     }
 
+    /// The query matches no page: the page the search began on opens again, taking the history's
+    /// place of the pages it opened.
+    pub fn leave_found(&mut self) {
+        if let Some(from) = self.found {
+            self.open_found(from);
+        }
+    }
+
     /// Start the history over at the open page, for a host that opened its first page.
     pub fn forget_history(&mut self) {
         self.history.forget(self.tabs.open);
