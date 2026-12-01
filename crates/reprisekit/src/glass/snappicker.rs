@@ -32,6 +32,17 @@ pub fn frame_part(s: &Settings, d: i32) -> PartImage {
 
 const TILE: (Color, u32) = (Color::rgb(0xFF, 0xFF, 0xFF), 48);
 const RIM: (Color, u32) = (Color::rgb(0xFF, 0xFF, 0xFF), 140);
+
+/// The backdrop a lit tile is told apart from a free one over.
+pub(super) const READ_OVER: Color = Color::rgb(0x80, 0x80, 0x80);
+
+/// A free tile on `s`'s panel laid on [`READ_OVER`]: what the lit tile stands apart from.
+pub(super) fn free_tile(s: &Settings) -> Color {
+    use crate::shape::{over, pack, premul, unpack};
+    let glass = over(unpack(PANEL.glass(s, 0.0)), premul(READ_OVER, 255));
+    let v = pack(over(premul(TILE.0, TILE.1 as u8), glass));
+    Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
+}
 const FILLED: (Color, u32) = (Color::rgb(0x00, 0x00, 0x00), 110);
 
 /// Draw the panel into `canvas` (sized to `layout`, device pixels) in `style`, the lit tile in
@@ -151,5 +162,138 @@ mod tests {
             c.get(free.x + 6, free.y + 6),
             "darker than a free tile"
         );
+    }
+
+    fn ruby(mode: super::super::Mode) -> Settings {
+        let ruby = super::super::tint::SWATCHES[7];
+        assert_eq!(ruby.name, "ruby");
+        Settings {
+            color: ruby.color,
+            intensity: 100,
+            mode,
+            ..Settings::default()
+        }
+    }
+
+    /// The panel as the host draws it: lit in the style's accent.
+    fn drawn(s: &Settings, l: &PickerLayout, hot: Option<Zone>) -> Canvas {
+        let style = super::super::style(s);
+        let accent = style.glass.expect("glass").accent;
+        let mut c = Canvas::new(l.width as u32, l.height as u32);
+        draw(&mut c, &style, accent, l, &[], hot);
+        c
+    }
+
+    #[test]
+    fn the_lit_tile_takes_the_glass_colour() {
+        use super::super::Mode;
+        let l = PickerLayout::compute(Shape::Grid, (1920, 1050), &sample_cells());
+        let lit = l.tiles[0][1];
+        let at = |s: &Settings| {
+            let p = drawn(s, &l, Some((0, 1))).get(lit.x + 6, lit.y + 6);
+            ((p >> 16) & 0xFF, (p >> 8) & 0xFF, p & 0xFF)
+        };
+        let sky = at(&Settings::default());
+        assert_eq!(
+            sky,
+            (0x1A, 0x6E, 0xE0),
+            "Sky lights it in the selection blue"
+        );
+        for m in Mode::ALL {
+            let (r, g, b) = at(&ruby(m));
+            assert!(
+                r > g + 60 && r > b + 60,
+                "{m:?}: Ruby lights it red, got {r} {g} {b}"
+            );
+        }
+    }
+
+    /// Every swatch at its own intensity and at 0 and 100, black, white and greys, in every
+    /// material and mode.
+    fn every_glass() -> Vec<Settings> {
+        use super::super::{Material, Mode};
+        let grey = |v: u8| (Color::rgb(v, v, v), 42);
+        let colours = (super::super::tint::SWATCHES.iter())
+            .map(|w| (w.color, w.intensity))
+            .chain([0, 83, 160, 255].map(grey));
+        let mut all = Vec::new();
+        for (color, own) in colours {
+            for intensity in [own, 0, 100] {
+                for mode in Mode::ALL {
+                    for material in Material::ALL {
+                        all.push(Settings {
+                            color,
+                            intensity,
+                            mode,
+                            material,
+                            ..Settings::default()
+                        });
+                    }
+                }
+            }
+        }
+        all
+    }
+
+    #[test]
+    fn the_lit_tile_stands_apart_from_a_free_one_on_every_glass() {
+        let l = PickerLayout::compute(Shape::Grid, (1920, 1050), &sample_cells());
+        let (lit, free) = (l.tiles[0][1], l.tiles[1][0]);
+        let lab = |p: u32| {
+            let grey = crate::shape::premul(Color::rgb(0x80, 0x80, 0x80), 255);
+            let v = crate::shape::pack(crate::shape::over(crate::shape::unpack(p), grey));
+            crate::oklab::lab([16, 8, 0].map(|sh| ((v >> sh) & 0xFF) as f32 / 255.0))
+        };
+        let mut close = Vec::new();
+        for s in every_glass() {
+            let c = drawn(&s, &l, Some((0, 1)));
+            let (pl, pf) = (c.get(lit.x + 6, lit.y + 6), c.get(free.x + 6, free.y + 6));
+            let (a, b) = (lab(pl), lab(pf));
+            let d = (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f32>().sqrt();
+            if d < 0.12 {
+                let (c, i, m) = (s.color, s.intensity, s.mode);
+                close.push(format!(
+                    "{c:?} {i} {m:?} {:?}: {d:.3} {pl:08x} {pf:08x}",
+                    s.material
+                ));
+            }
+        }
+        assert!(
+            close.is_empty(),
+            "lit and free tiles too close:\n{}",
+            close.join("\n")
+        );
+    }
+
+    #[test]
+    fn tinted_panel_pins_per_state_mode_and_scale() {
+        use super::super::Mode;
+        crate::pins::fonts();
+        fn grey(v: u8, intensity: u8, mode: Mode) -> Settings {
+            Settings {
+                color: Color::rgb(v, v, v),
+                intensity,
+                ..ruby(mode)
+            }
+        }
+        let glasses = [
+            ("ruby 100", ruby as fn(Mode) -> Settings),
+            ("slate", |m| grey(83, 53, m)),
+            ("black 0", |m| grey(0, 0, m)),
+        ];
+        let mut got = Vec::new();
+        for sc in [1, 2] {
+            let l = PickerLayout::compute(Shape::Grid, (1920, 1050), &sample_cells()).scaled(sc);
+            for m in Mode::ALL {
+                for (glass, s) in &glasses {
+                    for (name, hot) in [("idle", None), ("zone lit", Some((0, 1)))] {
+                        let c = drawn(&s(m), &l, hot);
+                        let key = format!("{glass} {m:?} {name} {sc}");
+                        got.push((key, crate::pins::fnv(&c)));
+                    }
+                }
+            }
+        }
+        crate::pins::check("glass/snap_picker_tinted", &got);
     }
 }

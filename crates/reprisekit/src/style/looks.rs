@@ -11,6 +11,9 @@ pub struct GlassSpec {
     pub panel: PanelSpec,
     /// How the glass lifts the backdrop under a focused and an unfocused frame's art.
     pub lift: [crate::backdrop::Lift; 2],
+    /// The selection colour turned to the glass colour: what a shell panel on the glass marks
+    /// its focused item with.
+    pub accent: Color,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

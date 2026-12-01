@@ -368,14 +368,14 @@ pub fn draw_snap_picker(
     icons: &[(snaplayouts::Zone, &Canvas)],
     hot: Option<snaplayouts::Zone>,
 ) -> Canvas {
-    match theme.look.style() {
-        Some(s) if s.glass.is_some() => {
-            let mut c = Canvas::new(layout.width.max(1) as u32, layout.height.max(1) as u32);
-            glass::snappicker::draw(&mut c, s, theme.colors.hilight, layout, icons, hot);
-            c
-        }
-        _ => controls::snappicker::draw(theme, layout, icons, hot),
+    if let Some(s) = theme.look.style()
+        && let Some(g) = &s.glass
+    {
+        let mut c = Canvas::new(layout.width.max(1) as u32, layout.height.max(1) as u32);
+        glass::snappicker::draw(&mut c, s, g.accent, layout, icons, hot);
+        return c;
     }
+    controls::snappicker::draw(theme, layout, icons, hot)
 }
 
 /// The display switcher, `layout` in device pixels at `theme.scale`, captions in `text`.
@@ -386,16 +386,15 @@ pub fn draw_projector(
     p: &controls::projector::Projector,
 ) -> Canvas {
     let size = theme.fonts.size_px;
-    match theme.look.style() {
-        Some(s) if s.glass.is_some() => {
-            let mut c = Canvas::new(layout.width.max(1) as u32, layout.height.max(1) as u32);
-            let hilight = theme.colors.hilight;
-            let (lit, hot, on) = (p.lit, p.hot, p.enabled);
-            glass::projector::draw(&mut c, s, text, size, hilight, layout, lit, hot, on);
-            c
-        }
-        _ => controls::projector::draw(theme, text, layout, p),
+    if let Some(s) = theme.look.style()
+        && let Some(g) = &s.glass
+    {
+        let mut c = Canvas::new(layout.width.max(1) as u32, layout.height.max(1) as u32);
+        let (lit, hot, on) = (p.lit, p.hot, p.enabled);
+        glass::projector::draw(&mut c, s, text, size, g.accent, layout, lit, hot, on);
+        return c;
     }
+    controls::projector::draw(theme, text, layout, p)
 }
 
 pub fn draw_switcher_badges(

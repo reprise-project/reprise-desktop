@@ -404,6 +404,47 @@ mod tests {
     }
 
     #[test]
+    fn glass_lights_its_screens_in_the_accent_and_pins_ruby() {
+        use crate::glass::{Mode, Settings};
+        let text = text();
+        let mut got = Vec::new();
+        for mode in Mode::ALL {
+            let ruby = Settings {
+                color: Color::rgb(201, 24, 15),
+                intensity: 100,
+                mode,
+                ..Settings::default()
+            };
+            let t = crate::interfaces::theme_with(
+                Interface::Glass,
+                crate::blue::Variant::Blue,
+                false,
+                &ruby,
+            );
+            let accent = t.look.style().and_then(|s| s.glass).expect("glass").accent;
+            let blue = t.colors.hilight;
+            assert_ne!(accent, blue, "Ruby turns the accent");
+            for s in [1, 2] {
+                let t = t.scaled(s);
+                let l = ProjectorLayout::compute(TextUnits::ONE).scaled(s);
+                let c = draw_projector(&t, &l, &text, &Projector::new(Projection::Extend, 2));
+                let count = |k: Color| c.pixels.iter().filter(|&&p| p == k.argb()).count();
+                assert!(
+                    count(accent) > 100,
+                    "{mode:?} {s}: screens lit in the accent"
+                );
+                assert_eq!(
+                    count(blue),
+                    0,
+                    "{mode:?} {s}: no screen in the selection blue"
+                );
+                got.push((format!("Glass ruby 100 {mode:?} {s} lit"), fnv(&c)));
+            }
+        }
+        crate::pins::check("controls/projector_ruby", &got);
+    }
+
+    #[test]
     fn access_names_a_radio_per_tile_and_checks_the_lit_one() {
         let l = ProjectorLayout::compute(TextUnits::ONE);
         let mut tree = Tree::window("Display switcher", (l.width, l.height));
