@@ -2128,7 +2128,7 @@ fn a_box_with_a_kept_password_notes_only_the_card_pin_until_it_is_never_saved() 
             EAP,
             &keys,
             waits,
-            || Some(()),
+            || Ok(()),
         ))
     };
     assert!(!try_now(), "the PIN is still saved in the profile");
@@ -2296,7 +2296,7 @@ fn a_pin_the_card_took_between_tries_stays_saved() {
         EAP,
         &keys,
         waits,
-        || Some(()),
+        || Ok(()),
     ));
     assert!(done, "the profile is up with the saved PIN");
     nm.no_update();
@@ -2319,10 +2319,77 @@ fn a_pin_is_proven_only_by_the_activation_it_answered() {
         EAP,
         &keys,
         [Duration::ZERO],
-        || Some(()),
+        || Ok(()),
     ));
     assert!(done);
     nm.update();
+}
+
+/// A try reads the profile, then the PIN is made agent-owned elsewhere before the versioned
+/// write reads it again: the write leaves it agent-owned.
+#[test]
+fn a_pin_made_agent_owned_between_a_tries_reads_stays_agent_owned() {
+    let Some(w) = world() else {
+        return;
+    };
+    let nm = resumable(
+        &w,
+        Fake {
+            pin_kept_after_read: 1,
+            ..Fake::default()
+        },
+    );
+    nm.set(DEACTIVATED);
+    let keys = ["client-cert-password".to_owned()];
+    let done = zbus::block_on(never_save(
+        &w._agent,
+        (CONNECTION, None),
+        EAP,
+        &keys,
+        [Duration::ZERO],
+        || Ok(()),
+    ));
+    assert!(done);
+    assert_eq!(eap_flags(&nm.update()), [0, rules::AGENT_OWNED]);
+}
+
+/// A try another session's try kept from the notes' lock past its wait is skipped, not the
+/// tries after it; a try the profile changed under waits for the next.
+#[test]
+fn a_busy_or_raced_try_at_a_pin_leaves_the_next_try_to_land() {
+    let Some(w) = world() else {
+        return;
+    };
+    let nm = resumable(
+        &w,
+        Fake {
+            raced: 1,
+            ..Fake::default()
+        },
+    );
+    let keys = ["client-cert-password".to_owned()];
+    let tries = Cell::new(0);
+    let hold = || {
+        tries.set(tries.get() + 1);
+        match tries.get() {
+            1 => Err(unproven::Unheld::Busy),
+            _ => Ok(()),
+        }
+    };
+    let waits = [Duration::ZERO; 3];
+    let done = zbus::block_on(never_save(
+        &w._agent,
+        (CONNECTION, None),
+        EAP,
+        &keys,
+        waits,
+        hold,
+    ));
+    assert!(done, "the third try lands");
+    assert_eq!(tries.get(), 3);
+    assert_eq!(nm.update().version, Some(7), "the raced try");
+    assert_eq!(nm.update().version, Some(8), "the next try reads again");
+    nm.no_update();
 }
 
 #[test]
@@ -2931,6 +2998,45 @@ fn only_the_marks_of_profiles_networkmanager_no_longer_has_are_dropped() {
 }
 
 #[test]
+fn a_profile_asked_for_while_shared_keeps_no_merged_key_once_it_is_this_users() {
+    let Some(w) = world_with(Some(State::default())) else {
+        return;
+    };
+    let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS);
+    typed(&w, &rx, "bs-key");
+    save_on(&w, anns(owned(Some("as-key"))));
+    let kept = keys(&w);
+    assert!(
+        !kept.iter().any(|(_, v)| v == "as-key"),
+        "the other user's key isn't kept: {kept:?}"
+    );
+}
+
+/// A profile another program shares while the agent runs is marked from NetworkManager's
+/// `Updated` signal.
+#[test]
+fn a_profile_shared_while_the_agent_runs_is_marked_from_its_update() {
+    let Some(w) = world_with(Some(State::default())) else {
+        return;
+    };
+    let nm = saved(&w, anns(owned(None)), Fake::default());
+    zbus::block_on(serve(&w.nm, SETTINGS_PATH, ByUuid));
+    let (conn, shared) = (w._agent.clone(), w.expected.clone());
+    let (scanned, first_scan) = async_channel::bounded::<()>(1);
+    std::thread::spawn(move || {
+        zbus::block_on(follow_shared(&conn, (&shared, None), "ann", scanned));
+    });
+    let _ = first_scan.recv_blocking();
+    assert_eq!(lock(&w.expected).shared_marks(), Vec::<String>::new());
+    *nm.settings.lock().unwrap() = owned(None);
+    let iface = "org.freedesktop.NetworkManager.Settings.Connection";
+    zbus::block_on(w.nm.emit_signal(None::<()>, CONNECTION, iface, "Updated", &())).unwrap();
+    reprisebus::testbus::until("the shared profile is marked", || {
+        lock(&w.expected).shared_marks() == ["u-1"]
+    });
+}
+
+#[test]
 fn a_profile_seen_shared_in_a_request_keeps_no_merged_key_once_it_is_this_users() {
     let Some(w) = world_with(Some(State::default())) else {
         return;
@@ -3185,7 +3291,8 @@ struct Update {
 /// `Update2` replaces, and each `Update2` is sent on. The first `raced` updates find the profile
 /// edited since its `VersionId` was read; with `refused`, polkit refuses every update (the first
 /// `refusals` without it), and with `kept_meanwhile` another writer makes the key agent-owned as
-/// it does.
+/// it does. The `pin_kept_after_read`th read is followed by another writer making the card PIN
+/// agent-owned.
 struct SavedProfile {
     settings: Arc<Mutex<Dict>>,
     updates: Sender<Update>,
@@ -3195,6 +3302,7 @@ struct SavedProfile {
     refused: bool,
     refusals: AtomicU32,
     kept_meanwhile: bool,
+    pin_kept_after_read: u32,
     reads: Arc<AtomicU32>,
 }
 
@@ -3206,8 +3314,15 @@ impl SavedProfile {
     }
 
     fn get_settings(&self) -> Dict {
-        self.reads.fetch_add(1, Ordering::Relaxed);
-        self.settings.lock().unwrap().clone()
+        let read = self.reads.fetch_add(1, Ordering::Relaxed) + 1;
+        let mut settings = self.settings.lock().unwrap();
+        let got = settings.clone();
+        if read == self.pin_kept_after_read {
+            let flags = OwnedVariant::from(rules::AGENT_OWNED);
+            let eap = settings.get_mut(EAP).unwrap();
+            eap.insert("client-cert-password-flags".into(), flags);
+        }
+        got
     }
 
     fn update2(
@@ -3298,6 +3413,7 @@ struct Fake {
     refused: bool,
     refusals: u32,
     kept_meanwhile: bool,
+    pin_kept_after_read: u32,
 }
 
 /// The profile [`saved`] serves: each update, the state of its activation at [`ACTIVE`]
@@ -3368,6 +3484,7 @@ fn saved(w: &World, settings: Dict, fake: Fake) -> Saved {
         refused: fake.refused,
         refusals: AtomicU32::new(fake.refusals),
         kept_meanwhile: fake.kept_meanwhile,
+        pin_kept_after_read: fake.pin_kept_after_read,
         reads: reads.clone(),
     };
     let actives = Arc::new(Mutex::new(Vec::new()));

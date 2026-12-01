@@ -139,15 +139,26 @@ pub fn clear(path: &Path, p: &Pending) {
     }
 }
 
-/// The notes' lock at `path`, while note `p` is still there; None once it was dropped or
-/// replaced, or the notes can't be read or locked within [`statefile::LOCK_WAIT`].
-pub fn hold(path: &Path, p: &Pending) -> Option<Held> {
+/// Why a try at a note doesn't go on now ([`hold`]).
+#[derive(Debug, PartialEq, Eq)]
+pub enum Unheld {
+    /// The note was dropped, or a later one replaced it: no try at it is due.
+    Superseded,
+    /// The notes couldn't be read or locked within [`statefile::LOCK_WAIT`]: this try is skipped.
+    Busy,
+}
+
+/// The notes' lock at `path`, while note `p` is still there.
+pub fn hold(path: &Path, p: &Pending) -> Result<Held, Unheld> {
     let held = statefile::lock(path).and_then(|held| Ok((statefile::read(path)?, held)));
     match held {
-        Ok((text, held)) => parse(&text).iter().any(|q| q.same(p)).then_some(held),
+        Ok((text, held)) => match parse(&text).iter().any(|q| q.same(p)) {
+            true => Ok(held),
+            false => Err(Unheld::Superseded),
+        },
         Err(e) => {
             log::warn!("{}: cannot read the PINs waiting: {e}", path.display());
-            None
+            Err(Unheld::Busy)
         }
     }
 }
@@ -205,12 +216,16 @@ mod tests {
         let path = scratch("hold");
         let first = pending("u-1", &["pin"]);
         note(&path, &first);
-        assert!(hold(&path, &first).is_some());
+        assert!(hold(&path, &first).is_ok());
         let later = pending("u-1", &["pin"]);
         assert_ne!(first.tag, later.tag, "each note has its own tag");
         note(&path, &later);
-        assert!(hold(&path, &first).is_none(), "a later note replaced it");
-        assert!(hold(&path, &later).is_some());
+        assert_eq!(
+            hold(&path, &first).err(),
+            Some(Unheld::Superseded),
+            "a later note replaced it"
+        );
+        assert!(hold(&path, &later).is_ok());
     }
 
     #[test]
@@ -218,7 +233,7 @@ mod tests {
         let path = scratch("lock");
         let first = pending("u-1", &["pin"]);
         note(&path, &first);
-        let held = hold(&path, &first).unwrap();
+        let held = hold(&path, &first).ok().unwrap();
         let (done, noted) = std::sync::mpsc::channel();
         let (at, later) = (path.clone(), pending("u-1", &["pin"]));
         std::thread::spawn(move || {
@@ -233,7 +248,7 @@ mod tests {
         assert_eq!(load(&path), std::slice::from_ref(&first));
         drop(held);
         noted.recv_timeout(wait * 10).unwrap();
-        assert!(hold(&path, &first).is_none());
+        assert_eq!(hold(&path, &first).err(), Some(Unheld::Superseded));
     }
 
     #[test]
@@ -241,10 +256,10 @@ mod tests {
         let path = scratch("stuck");
         let first = pending("u-1", &["pin"]);
         note(&path, &first);
-        let _held = hold(&path, &first).unwrap();
+        let _held = hold(&path, &first).ok().unwrap();
         let start = std::time::Instant::now();
         assert!(!note(&path, &pending("u-1", &["pin"])));
-        assert!(hold(&path, &first).is_none());
+        assert_eq!(hold(&path, &first).err(), Some(Unheld::Busy));
         assert!(
             start.elapsed() < statefile::LOCK_WAIT * 3,
             "each gives up after its wait"

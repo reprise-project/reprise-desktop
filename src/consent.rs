@@ -200,7 +200,7 @@ impl State {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::time::Instant;
 
     use reprisekit::controls::form::CONSENT_ARM;
@@ -441,7 +441,7 @@ mod tests {
 
     /// The keyring's prompt mapped through an armed grant over the network program's window,
     /// with the keyboard.
-    fn granted_prompt(h: &mut Harness) -> (TestClient, Toplevel) {
+    pub(crate) fn granted_prompt(h: &mut Harness) -> (TestClient, Toplevel) {
         granted_prompt_over_network(h).1
     }
 
