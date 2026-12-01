@@ -194,7 +194,9 @@ impl Paint {
             self.before_pick = self.tool;
         }
         self.tool = tool;
-        if tool == Tool::Text && self.fonts.is_none() {
+        if tool != Tool::Text {
+            self.fonts = None;
+        } else if self.fonts.is_none() && !self.fonts_closed {
             self.open_fonts();
         }
     }
@@ -240,7 +242,7 @@ impl Paint {
                     Ink::Primary => self.doc.primary = c,
                     Ink::Secondary => self.doc.secondary = c,
                 }
-                self.tool = self.before_pick;
+                self.pick_tool(self.before_pick);
                 Reply::redraw()
             }
             Effect::Magnify(at) => {

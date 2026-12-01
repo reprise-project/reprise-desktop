@@ -186,7 +186,8 @@ impl Paint {
             (title::VIEW, row::ACTUAL_SIZE) => self.zoom_to(1, None, ctx),
             (title::VIEW, row::GRID) => self.grid = !self.grid,
             (title::VIEW, row::TEXT_TOOLBAR) => {
-                if self.fonts.is_some() {
+                self.fonts_closed = self.fonts.is_some();
+                if self.fonts_closed {
                     self.fonts = None;
                 } else {
                     self.open_fonts();
@@ -247,6 +248,7 @@ impl Paint {
                 self.zoom < *view::ZOOMS.last().unwrap_or(&1),
             ),
             (title::VIEW, row::ZOOM_OUT, self.zoom > 1),
+            (title::VIEW, row::TEXT_TOOLBAR, self.tool == Tool::Text),
         ];
         for (t, r, on) in live {
             if let MenuItem::Entry { enabled, .. } = &mut self.bar.menus[t][r] {
