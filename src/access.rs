@@ -891,7 +891,7 @@ fn reveal(state: &mut State, surface: Surface, r: Reveal) {
     }
 }
 
-/// Click pointer `button` at layout point `at` as a press and release would, without moving the pointer: the press goes through `State::press`, the release through the interaction it started, with `State::pointer_location` reading `at` meanwhile. No client hears the click. Nothing happens while locked. What the pointer holds ends first ([`let_go`]); afterwards the pointer shows what it hovers, its client's cursor where that client kept it.
+/// Click pointer `button` at layout point `at` as a press and release would, without moving the pointer: the press goes through the consent gate (`State::consent_refuses_down`) and `State::press`, the release through the interaction it started, with `State::pointer_location` reading `at` meanwhile. No client hears the click. Nothing happens while locked. What the pointer holds ends first ([`let_go`]); afterwards the pointer shows what it hovers, its client's cursor where that client kept it.
 pub fn click(state: &mut State, at: (f64, f64), button: u32) {
     if state.desktop_locked() {
         return;
@@ -908,6 +908,8 @@ pub fn click(state: &mut State, at: (f64, f64), button: u32) {
     } else if state.overview.view.is_some() {
         state.overview_press(button);
         state.overview_release(button);
+    } else if state.consent_refuses_down(pos) {
+        // A consent prompt takes a reader's click as it takes the pointer's.
     } else {
         state.press(button, pos, InputTime::now());
         state.start_panel_release();
