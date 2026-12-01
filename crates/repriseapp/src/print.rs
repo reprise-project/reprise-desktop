@@ -204,13 +204,20 @@ impl Printing {
     /// Open Print Preview for `doc`, titled `title` should it be printed from there. A thread
     /// cuts `doc` into pages as Print does, then draws each page the window shows.
     pub fn preview(&mut self, doc: Doc, title: &str, ctx: &Ctx) {
+        self.preview_at(doc, title, 0, ctx);
+    }
+
+    /// [`Printing::preview`] opened on sheet `page` (from 0), or the last when there are fewer.
+    pub fn preview_at(&mut self, doc: Doc, title: &str, page: u32, ctx: &Ctx) {
         self.follow_forms(ctx);
         self.asks += 1;
         let ask = self.asks;
         self.job_title = title.into();
         let (pages, wanted) = std::sync::mpsc::channel();
+        let mut preview = Box::new(Preview::new(self.setup.size()));
+        preview.page = page;
         self.open = Some(Open::Preview {
-            preview: Box::new(Preview::new(self.setup.size())),
+            preview,
             ask,
             laid: None,
             pages,
@@ -374,7 +381,7 @@ impl Printing {
             return Step::reply(Reply::none());
         };
         let action = match ev {
-            Event::Key(k) if !k.mods.alt && !k.mods.ctrl => preview.key(k.sym, &lay),
+            Event::Key(k) if !k.mods.alt => preview.key(k.sym, k.mods.ctrl, &lay),
             Event::Pointer(p) => match *p {
                 PointerInput::Press { x, y, .. }
                     if printpreview::hit(&lay, x, y) == printpreview::Part::Page =>

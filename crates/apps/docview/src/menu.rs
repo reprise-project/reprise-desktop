@@ -92,8 +92,8 @@ impl Viewer {
                     ..Reply::none()
                 };
             }
-            (title::VIEW, row::THUMBNAILS) => self.toggle_side(Side::Thumbnails),
-            (title::VIEW, row::BOOKMARKS) => self.toggle_side(Side::Bookmarks),
+            (title::VIEW, row::THUMBNAILS) => self.toggle_side(Side::Thumbnails, ctx),
+            (title::VIEW, row::BOOKMARKS) => self.toggle_side(Side::Bookmarks, ctx),
             (title::VIEW, row::PREVIOUS) => self.go_to(self.current.saturating_sub(1), ctx),
             (title::VIEW, row::NEXT) => self.go_to(self.current + 1, ctx),
             (title::VIEW, row::FIRST) => self.go_to(0, ctx),

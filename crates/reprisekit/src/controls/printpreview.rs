@@ -165,11 +165,19 @@ impl Preview {
     }
 
     /// The preview's own keys, before the buttons get them: Page Down and Page Up turn the
-    /// page, Escape closes, and the arrows, Home and End pan a page larger than the window.
-    pub fn key(&mut self, sym: u32, lay: &Layout) -> Option<Action> {
+    /// page, Ctrl+Home and Ctrl+End go to the first and last, Escape closes, and the arrows,
+    /// Home and End pan a page larger than the window.
+    pub fn key(&mut self, sym: u32, ctrl: bool, lay: &Layout) -> Option<Action> {
         let pan = |pv: &mut Preview, dx: i32, dy: i32| redraw(pv.view.pan(dx, dy, &lay.view));
         let line = imageview::LINE;
         let page_h = lay.view.device_view().height;
+        if ctrl {
+            return match sym {
+                keysym::HOME | keysym::KP_HOME => Some(redraw(self.go(i32::MIN))),
+                keysym::END | keysym::KP_END => Some(redraw(self.go(i32::MAX))),
+                _ => None,
+            };
+        }
         Some(match sym {
             keysym::PAGE_DOWN | keysym::KP_PAGE_DOWN => redraw(self.go(1)),
             keysym::PAGE_UP | keysym::KP_PAGE_UP => redraw(self.go(-1)),
