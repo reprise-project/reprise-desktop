@@ -49,19 +49,35 @@ pub enum Rewrite {
 pub enum Why {
     /// Not a JPEG: no other type turns without coding its picture again.
     Type,
-    /// A JPEG whose first Exif segment does not parse.
-    Exif,
+    /// A JPEG whose Exif cannot take the turn.
+    Exif(orient::Stuck),
     ReadOnly,
     /// A copy out of a compressed folder.
     Copy,
 }
 
+impl Why {
+    /// The `turned-on-screen` selector that words it.
+    fn key(self) -> &'static str {
+        match self {
+            Why::Type => "type",
+            Why::Exif(orient::Stuck::Unreadable) => "exif",
+            Why::Exif(orient::Stuck::Full) => "exif-full",
+            Why::Exif(orient::Stuck::Conflict) => "exif-conflict",
+            Why::ReadOnly => "read-only",
+            Why::Copy => "copy",
+        }
+    }
+}
+
 impl Rewrite {
     pub fn of(bytes: &[u8]) -> Rewrite {
-        match orient::is_jpeg(bytes) {
-            true if orient::jpeg_turns_losslessly(bytes) => Rewrite::Exif,
-            true => Rewrite::ScreenOnly(Why::Exif),
-            false => Rewrite::ScreenOnly(Why::Type),
+        if !orient::is_jpeg(bytes) {
+            return Rewrite::ScreenOnly(Why::Type);
+        }
+        match orient::jpeg_turn(bytes) {
+            Ok(()) => Rewrite::Exif,
+            Err(stuck) => Rewrite::ScreenOnly(Why::Exif(stuck)),
         }
     }
 }
@@ -169,12 +185,11 @@ fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Sa
 /// Writes `from`'s JPEG facing `by` more, unless the file changed after it opened.
 fn turn_file(from: &Shown, by: Orient) -> Result<Saved, String> {
     let file = read(&from.path)?;
-    let turned = (fingerprint(&file) == from.fingerprint)
-        .then(|| orient::turned_jpeg(&file, by))
-        .flatten();
-    let Some(bytes) = turned else {
+    if fingerprint(&file) != from.fingerprint {
         return Ok(Saved::Changed);
-    };
+    }
+    let bytes = orient::turned_jpeg(&file, by)
+        .map_err(|stuck| tr!("turned-on-screen", why = Why::Exif(stuck).key()))?;
     reprisefs::ops::write_document(&from.path, &bytes).map_err(|e| e.to_string())?;
     Ok(Saved::Turned {
         canvas: faced(&from.frame, by),
@@ -191,7 +206,7 @@ impl Viewer {
             path: self.folder.current()?.to_path_buf(),
             frame: p.frames[self.frame.min(p.frames.len() - 1)].0.clone(),
             fingerprint: p.fingerprint,
-            animated: p.animated(),
+            animated: p.animated_file,
             by: Orient::turns(self.view.turns),
         })
     }
@@ -307,13 +322,7 @@ impl Viewer {
                     _ => return Reply::none(),
                 };
                 self.view.turn(cw);
-                let why = match why {
-                    Why::Type => "type",
-                    Why::Exif => "exif",
-                    Why::ReadOnly => "read-only",
-                    Why::Copy => "copy",
-                };
-                self.note = Some(tr!("turned-on-screen", why = why));
+                self.note = Some(tr!("turned-on-screen", why = why.key()));
                 Reply::redraw()
             }
             None => Reply::none(),
@@ -542,7 +551,7 @@ mod tests {
         assert_eq!(Rewrite::of(&jpeg(None)), Rewrite::Exif, "a new segment");
         assert_eq!(
             Rewrite::of(&jpeg(Some(b"MM\0*\0\0\x10\0"))),
-            Rewrite::ScreenOnly(Why::Exif),
+            Rewrite::ScreenOnly(Why::Exif(orient::Stuck::Unreadable)),
             "IFD0 past the segment"
         );
         let png = encode(Pixels::Rgb(&[0; 12]), 2, 2, &saveas::types(90)[0]).unwrap();

@@ -294,6 +294,77 @@ pub fn frames(bytes: &[u8], budget: Budget) -> Option<Vec<Frame>> {
     (out.len() > 1).then_some(out)
 }
 
+/// Whether `bytes` is a GIF, PNG or WebP of more than one frame, read from its blocks without
+/// decoding a frame: true also where [`frames`] gives up on its size.
+pub fn animated(bytes: &[u8]) -> bool {
+    let frames = match image::guess_format(bytes) {
+        Ok(image::ImageFormat::Gif) => gif_frames(bytes),
+        Ok(image::ImageFormat::Png) => png_frames(bytes),
+        Ok(image::ImageFormat::WebP) => webp_frames(bytes),
+        _ => None,
+    };
+    frames.is_some_and(|n| n > 1)
+}
+
+/// The frame count an APNG's `acTL` states, or 1 for a PNG whose first `IDAT` comes first.
+fn png_frames(b: &[u8]) -> Option<u32> {
+    let mut at = 8;
+    loop {
+        let head = b.get(at..at + 8)?;
+        let len = u32::from_be_bytes(head[..4].try_into().ok()?) as usize;
+        match &head[4..] {
+            b"acTL" => return Some(u32::from_be_bytes(b.get(at + 8..at + 12)?.try_into().ok()?)),
+            b"IDAT" => return Some(1),
+            _ => at = at.checked_add(12)?.checked_add(len)?,
+        }
+    }
+}
+
+/// A WebP's `ANMF` chunks, counted up to 2.
+fn webp_frames(b: &[u8]) -> Option<u32> {
+    let mut at = 12;
+    let mut n = 0;
+    while n < 2 {
+        let Some(head) = b.get(at..at + 8) else {
+            break;
+        };
+        let len = u32::from_le_bytes(head[4..].try_into().ok()?) as usize;
+        if &head[..4] == b"ANMF" {
+            n += 1;
+        }
+        at = at.checked_add(8)?.checked_add(len + len % 2)?;
+    }
+    Some(n)
+}
+
+/// A GIF's image descriptors, counted up to 2.
+fn gif_frames(b: &[u8]) -> Option<u32> {
+    let table = |flags: u8| match flags & 0x80 {
+        0 => 0,
+        _ => 3 << ((flags & 7) + 1),
+    };
+    let sub_blocks = |mut at: usize| loop {
+        let n = usize::from(*b.get(at)?);
+        at += 1 + n;
+        if n == 0 {
+            return Some(at);
+        }
+    };
+    let mut at = 13 + table(*b.get(10)?);
+    let mut n = 0;
+    while n < 2 {
+        match b.get(at) {
+            Some(0x2c) => {
+                n += 1;
+                at = sub_blocks(at + 10 + table(*b.get(at + 9)?) + 1)?;
+            }
+            Some(0x21) => at = sub_blocks(at + 2)?,
+            _ => break,
+        }
+    }
+    Some(n)
+}
+
 /// `d`, or `None` when one RGBA canvas of its size passes `pixels` bytes. The size is checked
 /// before the frame iterator allocates its canvas; the allocation cap covers the canvas and one
 /// frame alive together.
@@ -545,6 +616,9 @@ mod tests {
         assert_eq!(got[1].canvas.get(1, 1), 0xFF00_00FF);
         assert!(frames(&gif(vec![frame([0, 255, 0, 255], 100)]), Budget::THUMBNAIL).is_none());
         assert!(frames(&encode_png(1, 1, &[0, 0, 0, 255]), Budget::THUMBNAIL).is_none());
+        assert!(animated(&two));
+        assert!(!animated(&gif(vec![frame([0, 255, 0, 255], 100)])));
+        assert!(!animated(&encode_png(1, 1, &[0, 0, 0, 255])));
     }
 
     /// A GIF of a few dozen bytes whose logical screen is 65535x65535 (16 GiB of RGBA) and an
@@ -573,6 +647,43 @@ mod tests {
         let actl = [0, 0, 0, 2, 0, 0, 0, 0];
         let apng = png_chunks(65535, 65535, &[(b"acTL", &actl)]);
         assert!(frames(&apng, Budget::THUMBNAIL).is_none());
+        assert!(
+            animated(&gif) && animated(&apng),
+            "both still read as animated"
+        );
+        let one = png_chunks(1, 1, &[(b"acTL", &[0, 0, 0, 1, 0, 0, 0, 0])]);
+        assert!(!animated(&one), "an APNG of one frame");
+    }
+
+    #[test]
+    fn an_animated_webp_reads_as_animated_and_a_still_one_does_not() {
+        let mut still = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::from_pixel(2, 2, image::Rgba([9, 9, 9, 255]))
+            .write_to(&mut still, image::ImageFormat::WebP)
+            .unwrap();
+        let still = still.into_inner();
+        assert!(!animated(&still));
+        let chunk = |fourcc: &[u8], body: &[u8]| {
+            let mut c = fourcc.to_vec();
+            c.extend_from_slice(&(body.len() as u32).to_le_bytes());
+            c.extend_from_slice(body);
+            if body.len() % 2 == 1 {
+                c.push(0);
+            }
+            c
+        };
+        let body = [
+            chunk(b"VP8X", &[0x02, 0, 0, 0, 1, 0, 0, 1, 0, 0]),
+            chunk(b"ANIM", &[0; 6]),
+            chunk(b"ANMF", &[0; 17]),
+            chunk(b"ANMF", &[0; 17]),
+        ]
+        .concat();
+        let mut webp = b"RIFF".to_vec();
+        webp.extend_from_slice(&(body.len() as u32 + 4).to_le_bytes());
+        webp.extend_from_slice(b"WEBP");
+        webp.extend_from_slice(&body);
+        assert!(animated(&webp));
     }
 
     #[test]

@@ -3,8 +3,9 @@
 //! left as they were. The first Exif segment, which other programs read, states the facing: its
 //! IFD0 Orientation is rewritten, or added in a copy of IFD0 when it has none. A JPEG without
 //! Exif gets a new segment after its JFIF header. Later Exif segments and an XMP
-//! `tiff:Orientation` are set to match. A first Exif segment that does not parse leaves the file
-//! as it is.
+//! `tiff:Orientation` are set to match. The file is left as it is when its first Exif segment
+//! does not parse or has no room for the entry, or when its last Exif segment, which decoders
+//! read, does not parse, states another facing or has no Orientation entry.
 
 use reprisekit::controls::imageview::source_of;
 
@@ -266,10 +267,32 @@ enum Grow {
     },
 }
 
-/// How `jpeg` turns without coding its picture again; None when its first Exif segment does not
-/// parse or has no room for an Orientation entry.
-fn plan(jpeg: &[u8]) -> Option<Plan> {
-    let (segs, scan) = segments(jpeg)?;
+/// Why a JPEG's facing cannot be rewritten in its file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stuck {
+    /// Its segments, or its first or last Exif segment, do not parse.
+    Unreadable,
+    /// Its first Exif segment has no room for an Orientation entry.
+    Full,
+    /// Its last Exif segment, which decoders read, states another facing than its first, or
+    /// has no Orientation entry to set.
+    Conflict,
+}
+
+/// The facing an Exif segment's TIFF states, upright without an Orientation entry.
+fn facing(t: &Tiff) -> Result<Orient, Stuck> {
+    Ok(match t.orientation().map_err(|()| Stuck::Unreadable)? {
+        Some(at) => t
+            .u16_at(at)
+            .and_then(Orient::from_exif)
+            .unwrap_or(Orient::UPRIGHT),
+        None => Orient::UPRIGHT,
+    })
+}
+
+/// How `jpeg` turns without coding its picture again.
+fn plan(jpeg: &[u8]) -> Result<Plan, Stuck> {
+    let (segs, scan) = segments(jpeg).ok_or(Stuck::Unreadable)?;
     let app1 = |prefix: &'static [u8]| {
         (segs.iter()).filter(move |s| s.marker == 0xe1 && jpeg[s.body.clone()].starts_with(prefix))
     };
@@ -283,16 +306,14 @@ fn plan(jpeg: &[u8]) -> Option<Plan> {
     match exif.next() {
         Some(first) => {
             let tiff = first.body.start + EXIF.len();
-            let t = Tiff::of(&jpeg[tiff..first.body.end])?;
-            match t.orientation().ok()? {
-                Some(at) => {
-                    plan.was = Orient::from_exif(t.u16_at(at)?).unwrap_or(Orient::UPRIGHT);
-                    plan.tags.push((tiff + at, t.big));
-                }
+            let t = Tiff::of(&jpeg[tiff..first.body.end]).ok_or(Stuck::Unreadable)?;
+            plan.was = facing(&t)?;
+            match t.orientation().map_err(|()| Stuck::Unreadable)? {
+                Some(at) => plan.tags.push((tiff + at, t.big)),
                 None => {
                     let grown = first.body.len() + 2 + 1 + 2 + 12 * (t.count + 1) + 4;
                     if grown > usize::from(u16::MAX) {
-                        return None;
+                        return Err(Stuck::Full);
                     }
                     plan.grow = Grow::Ifd {
                         seg: first.start,
@@ -307,18 +328,28 @@ fn plan(jpeg: &[u8]) -> Option<Plan> {
             plan.grow = Grow::Segment(after_jfif.unwrap_or(scan));
         }
     }
+    let mut last = None;
     for later in exif {
         let tiff = later.body.start + EXIF.len();
-        if let Some(t) = Tiff::of(&jpeg[tiff..later.body.end])
+        let t = Tiff::of(&jpeg[tiff..later.body.end]);
+        if let Some(t) = &t
             && let Ok(Some(at)) = t.orientation()
         {
             plan.tags.push((tiff + at, t.big));
+        }
+        last = Some(t);
+    }
+    if let Some(t) = last {
+        let t = t.ok_or(Stuck::Unreadable)?;
+        let at = t.orientation().map_err(|()| Stuck::Unreadable)?;
+        if at.is_none() || facing(&t)? != plan.was {
+            return Err(Stuck::Conflict);
         }
     }
     plan.xmp = app1(XMP)
         .next()
         .and_then(|s| xmp_digit(&jpeg[s.body.clone()]).map(|at| s.body.start + at));
-    Some(plan)
+    Ok(plan)
 }
 
 /// The offset in an XMP packet of its `tiff:Orientation` digit, as an attribute or an element.
@@ -343,12 +374,12 @@ fn xmp_digit(xmp: &[u8]) -> Option<usize> {
 }
 
 /// Whether `jpeg` turns without coding its picture again ([`turned_jpeg`]).
-pub fn jpeg_turns_losslessly(jpeg: &[u8]) -> bool {
-    plan(jpeg).is_some()
+pub fn jpeg_turn(jpeg: &[u8]) -> Result<(), Stuck> {
+    plan(jpeg).map(|_| ())
 }
 
 /// `jpeg` shown `by` more than it was, its coded picture and every other segment kept.
-pub fn turned_jpeg(jpeg: &[u8], by: Orient) -> Option<Vec<u8>> {
+pub fn turned_jpeg(jpeg: &[u8], by: Orient) -> Result<Vec<u8>, Stuck> {
     let plan = plan(jpeg)?;
     let v = plan.was.then(by).exif();
     let mut out = jpeg.to_vec();
@@ -369,13 +400,16 @@ pub fn turned_jpeg(jpeg: &[u8], by: Orient) -> Option<Vec<u8>> {
             out.splice(at..at, exif_segment(v));
         }
         Grow::Ifd { seg, tiff, end } => {
-            let t = Tiff::of(&jpeg[tiff..end])?;
+            let t = Tiff::of(&jpeg[tiff..end]).ok_or(Stuck::Unreadable)?;
             let pad = (end - tiff) % 2;
             let ifd = (end - tiff + pad) as u32;
             let mut added = vec![0; pad];
             added.extend(t.ifd_with_orientation(v));
             let len = u16::from_be_bytes([out[seg + 2], out[seg + 3]]);
-            let len = len.checked_add(u16::try_from(added.len()).ok()?)?;
+            let len = u16::try_from(added.len())
+                .ok()
+                .and_then(|n| len.checked_add(n))
+                .ok_or(Stuck::Full)?;
             out[seg + 2..seg + 4].copy_from_slice(&len.to_be_bytes());
             let b = if t.big {
                 ifd.to_be_bytes()
@@ -386,7 +420,7 @@ pub fn turned_jpeg(jpeg: &[u8], by: Orient) -> Option<Vec<u8>> {
             out.splice(end..end, added);
         }
     }
-    Some(out)
+    Ok(out)
 }
 
 /// An APP1 Exif segment whose one IFD0 entry is Orientation `v`, big-endian.
@@ -655,7 +689,7 @@ mod tests {
         ]
         .concat();
         let first = segment_at(&base, app1_at(&base)).end;
-        let second = with_app1(&base, first, &exif_body(&tiff(true, Some(1))));
+        let second = with_app1(&base, first, &exif_body(&tiff(true, Some(6))));
         let before = with_app1(&second, segment_at(&second, first).end, &xmp);
         let after = turned_jpeg(&before, Orient::CW).unwrap();
         assert_eq!(after.len(), before.len());
@@ -680,21 +714,79 @@ mod tests {
     #[test]
     fn a_first_exif_segment_that_does_not_parse_leaves_the_jpeg_alone() {
         let bad_ifd = jpeg(Some(b"MM\0*\0\0\x01\0".to_vec()));
-        assert!(!jpeg_turns_losslessly(&bad_ifd));
-        assert_eq!(turned_jpeg(&bad_ifd, Orient::CW), None);
+        assert_eq!(jpeg_turn(&bad_ifd), Err(Stuck::Unreadable));
+        assert_eq!(turned_jpeg(&bad_ifd, Orient::CW), Err(Stuck::Unreadable));
         let mut long = tiff(true, Some(1));
         long[26..30].copy_from_slice(&[0, 0, 0, 2]);
-        assert!(
-            !jpeg_turns_losslessly(&jpeg(Some(long))),
+        assert_eq!(
+            jpeg_turn(&jpeg(Some(long))),
+            Err(Stuck::Unreadable),
             "an Orientation of two"
         );
         let full = vec![0; 65440];
         let mut crowded = tiff(true, None);
         crowded.extend_from_slice(&full);
-        assert!(
-            !jpeg_turns_losslessly(&jpeg(Some(crowded))),
+        assert_eq!(
+            jpeg_turn(&jpeg(Some(crowded))),
+            Err(Stuck::Full),
             "no room left in the segment"
         );
-        assert!(!jpeg_turns_losslessly(b"\xff\xd8\xff\xe0\x00"), "cut short");
+        assert_eq!(
+            jpeg_turn(b"\xff\xd8\xff\xe0\x00"),
+            Err(Stuck::Unreadable),
+            "cut short"
+        );
+    }
+
+    /// `jpeg(first)` with a second Exif segment of `last` after the first.
+    fn two_exif(first: Vec<u8>, last: &[u8]) -> Vec<u8> {
+        let base = jpeg(Some(first));
+        with_app1(&base, segment_at(&base, app1_at(&base)).end, last)
+    }
+
+    #[test]
+    fn a_last_exif_segment_that_states_another_facing_or_does_not_parse_leaves_the_jpeg_alone() {
+        let six = exif_body(&tiff(false, Some(6)));
+        for (first, last, want) in [
+            (Some(1), six.clone(), Err(Stuck::Conflict)),
+            (None, six.clone(), Err(Stuck::Conflict)),
+            (
+                Some(6),
+                exif_body(b"MM\0*\0\0\x01\0"),
+                Err(Stuck::Unreadable),
+            ),
+            (Some(6), six.clone(), Ok(())),
+            (Some(1), exif_body(&tiff(true, None)), Err(Stuck::Conflict)),
+            (None, exif_body(&tiff(true, None)), Err(Stuck::Conflict)),
+        ] {
+            let bytes = two_exif(tiff(false, first), &last);
+            assert_eq!(jpeg_turn(&bytes), want, "{first:?} then {last:?}");
+        }
+        let agreed = two_exif(tiff(false, Some(1)), &exif_body(&tiff(true, Some(1))));
+        let shown = decoded(&agreed);
+        let after = turned_jpeg(&agreed, Orient::CW).expect("both upright");
+        assert!(
+            decoded(&after).pixels == Orient::CW.apply(&shown.pixels, (5, 3)),
+            "the decoder, reading the last segment, shows the turn"
+        );
+    }
+
+    #[test]
+    fn an_odd_length_tiff_gets_a_pad_byte_before_the_new_ifd0() {
+        let mut odd = tiff(true, None);
+        odd.push(0xaa);
+        let before = jpeg(Some(odd.clone()));
+        let app1 = segment_at(&before, app1_at(&before));
+        let after = turned_jpeg(&before, Orient::CW).expect("room for a tag");
+        let tiff_at = app1.start + 4 + EXIF.len();
+        let ifd = u32::from_be_bytes(after[tiff_at + 4..tiff_at + 8].try_into().unwrap());
+        assert_eq!(ifd as usize, odd.len() + 1, "IFD0 after the pad byte");
+        assert_eq!(ifd % 2, 0, "IFD0 starts on a word boundary");
+        assert_eq!(after[tiff_at + odd.len()], 0, "the pad byte is zero");
+        let grown = segment_at(&after, app1.start);
+        assert_eq!(grown.len(), app1.len() + 1 + 2 + 12 * 3 + 4);
+        assert_eq!(after[grown.end..], before[app1.end..]);
+        let tags: Vec<u16> = ifd0(&after).iter().map(|e| e.0).collect();
+        assert_eq!(tags, [0x112, 0x128, 0x131]);
     }
 }

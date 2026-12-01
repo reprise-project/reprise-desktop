@@ -345,6 +345,7 @@ fn a_moving_picture_steps_its_frames_as_they_come_due() {
             dpi: None,
             rewrite: save::Rewrite::ScreenOnly(save::Why::Type),
             fingerprint: 0,
+            animated_file: false,
         }),
     });
     let first = v.frame_due.expect("the first frame ends");
@@ -362,6 +363,7 @@ fn a_moving_picture_steps_its_frames_as_they_come_due() {
             dpi: None,
             rewrite: save::Rewrite::ScreenOnly(save::Why::Type),
             fingerprint: 0,
+            animated_file: false,
         }),
     });
     assert_eq!(
@@ -443,6 +445,7 @@ fn a_format_the_desktop_cannot_show_greys_set_as_background() {
         dpi: None,
         rewrite: save::Rewrite::ScreenOnly(save::Why::Type),
         fingerprint: 0,
+        animated_file: false,
     });
     v.sync_menus();
     let row = &v.bar.menus[menu::title::FILE][menu::row::BACKGROUND];
@@ -1679,6 +1682,31 @@ mod saving {
                 "{name} is left as it was"
             );
         }
+    }
+
+    #[test]
+    fn save_as_onto_an_animated_png_shown_as_a_still_says_the_other_frames_go() {
+        let small = repriseapp::decode::Budget {
+            pixels: 60,
+            ..repriseapp::decode::Budget::viewer()
+        };
+        let p = crate::load::picture(&apng(), small).unwrap();
+        assert_eq!(p.frames.len(), 1, "two 6x2 frames pass the budget");
+        assert!(p.animated_file);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("spin.png");
+        std::fs::write(&path, apng()).unwrap();
+        let mut v = opened(path.clone());
+        v.picture = Some(p);
+        v.saveas_dialog();
+        v.saveas_picked(path);
+        assert_eq!(
+            question(&v).as_deref(),
+            Some(
+                "spin.png is the picture shown. Saving over it keeps only the frame shown.\n\
+                 Do you want to replace it?"
+            )
+        );
     }
 
     /// Presses the button `tabs` Tabs past the default of the question up.

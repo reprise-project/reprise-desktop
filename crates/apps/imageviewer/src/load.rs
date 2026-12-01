@@ -3,7 +3,7 @@
 
 use crate::save::{Rewrite, Why, fingerprint};
 use repriseapp::Poster;
-use repriseapp::decode::{Budget, Decoders, Unread, dpi, frames, read_capped_from};
+use repriseapp::decode::{Budget, Decoders, Unread, animated, dpi, frames, read_capped_from};
 use reprisefs::bincap::Fate;
 use reprisekit::raster::Canvas;
 use reprisekit::tr;
@@ -22,6 +22,8 @@ pub struct Picture {
     pub rewrite: crate::save::Rewrite,
     /// The file's bytes when they were read ([`crate::save::fingerprint`]).
     pub fingerprint: u64,
+    /// The file holds more than one frame, also when only the first is shown.
+    pub animated_file: bool,
 }
 
 impl Picture {
@@ -134,7 +136,7 @@ fn open(path: &std::path::Path) -> Result<Picture, String> {
     Ok(p)
 }
 
-fn picture(bytes: &[u8], budget: Budget) -> Result<Picture, String> {
+pub(crate) fn picture(bytes: &[u8], budget: Budget) -> Result<Picture, String> {
     let len = bytes.len() as u64;
     if let Some(f) = frames(bytes, budget) {
         let frames: Vec<_> = f
@@ -142,6 +144,7 @@ fn picture(bytes: &[u8], budget: Budget) -> Result<Picture, String> {
             .map(|f| (Arc::new(f.canvas), f.delay_ms))
             .collect();
         return Ok(Picture {
+            animated_file: frames.len() > 1,
             frames,
             bytes: len,
             dpi: dpi(bytes),
@@ -158,6 +161,7 @@ fn picture(bytes: &[u8], budget: Budget) -> Result<Picture, String> {
     Ok(Picture {
         rewrite: Rewrite::of(bytes),
         fingerprint: fingerprint(bytes),
+        animated_file: animated(bytes),
         frames: vec![(Arc::new(d.canvas), 0)],
         bytes: len,
         dpi: dpi(bytes),

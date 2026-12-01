@@ -80,6 +80,8 @@ saving = Saving the picture...
 turned-on-screen =
     { $why ->
         [exif] This JPEG's Exif cannot be read.
+        [exif-full] This JPEG's Exif has no room for its orientation.
+        [exif-conflict] This JPEG's Exif blocks cannot be made to agree.
         [read-only] The file is read-only.
         [copy] This copy turns on screen only.
        *[type] Only a JPEG turns in its file.
