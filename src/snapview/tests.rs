@@ -2001,6 +2001,38 @@ fn super_shift_right_there_and_back_gives_back_a_size_the_clients_minimum_widene
     assert_eq!(h.state.win(t.id).expect("window").frame_rect(), before);
 }
 
+#[test]
+fn super_shift_right_onto_a_smaller_screen_asks_a_fixed_size_window_to_fit_it() {
+    let mut h = crate::harness::Harness::new();
+    h.add_output("TEST-1", 1920, 1080, Some((0, 0)));
+    let small = h.add_output("TEST-2", 720, 450, Some((1920, 0)));
+    h.dispatch();
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 795, 621);
+    let top = c.side.shells[t.shell].toplevel.clone();
+    top.set_min_size(795, 621);
+    top.set_max_size(795, 621);
+    h.draw_self(&mut c, t, 0xff_ff_ff_ff);
+    h.state.move_to(t.id, 100, 100);
+    h.roundtrip(&mut c);
+    h.state.focus_window(t.id);
+    super_shift_arrow(&mut h, &mut c, KEY_RIGHT);
+    let shell = &c.side.shells[t.shell];
+    let win = h.state.win(t.id).expect("window");
+    let most = crate::window::area_client(
+        &h.state.config.theme.metrics,
+        h.state.usable_area(Some(&small)),
+        win.chrome(),
+    );
+    assert_eq!(shell.bounds, most, "TEST-2's bounds");
+    let asked = shell.asked();
+    assert!(
+        asked.0 <= most.0 && asked.1 <= most.1,
+        "{asked:?} inside {most:?}"
+    );
+    assert!(win.frame_rect().x >= 1920, "on TEST-2");
+}
+
 /// A 1920x1080 TEST-1 and a 1440x900 TEST-2 right of it, with a window put at `at` on TEST-1 and
 /// carried to TEST-2 by Super+Shift+Right.
 fn carried_right(

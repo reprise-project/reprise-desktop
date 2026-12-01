@@ -190,12 +190,24 @@ impl State {
     /// Ask `w` for a client size; a normal window is never asked for less than its minimum or more
     /// than its maximum.
     pub fn request_size(&mut self, w: WindowId, cw: i32, ch: i32) {
+        self.request_size_within(w, (cw, ch), None);
+    }
+
+    /// [`State::request_size`], then cut to `most` (the bounds just sent), which a client's limits
+    /// heard under its old bounds may not exceed.
+    pub fn request_size_within(
+        &mut self,
+        w: WindowId,
+        (cw, ch): (i32, i32),
+        most: Option<(i32, i32)>,
+    ) {
         let (cw, ch) = match self.win(w) {
             Some(x) if !x.maximized && !x.fullscreen => {
                 crate::snap::commit_size((cw, ch), x.size_limits())
             }
             _ => (cw, ch),
         };
+        let (cw, ch) = most.map_or((cw, ch), |m| (cw.min(m.0), ch.min(m.1)));
         if let Some(win) = self.win_mut(w) {
             win.sized = true;
         }
