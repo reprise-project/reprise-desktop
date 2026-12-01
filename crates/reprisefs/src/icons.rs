@@ -1,4 +1,5 @@
 use crate::listing::Item;
+use crate::mimetree::MimeTree;
 use std::path::{Path, PathBuf};
 
 pub fn icon_for_file(path: &Path) -> &'static str {
@@ -34,14 +35,24 @@ pub fn drawn_icon_for_file(path: &Path) -> &'static str {
     }
 }
 
-/// Theme icon names for a MIME type, best first: the freedesktop name, the legacy `gnome-mime-`
-/// spelling older themes carry, then the media type's generic icon. `None` gives the generic
-/// document.
+/// Theme icon names for a MIME type, best first: the type, a text type's text parents
+/// (shared-mime-info's subclasses, see [`icons_for_mime_in`]), then the media type's generic
+/// icon. `None` gives the generic document.
 pub fn icons_for_mime(mime: Option<&str>) -> Vec<String> {
+    icons_for_mime_in(MimeTree::shared(), mime)
+}
+
+/// [`icons_for_mime`] with `tree`: each type by its freedesktop name, then the legacy
+/// `gnome-mime-` spelling older themes carry. The type comes as given first (some themes keep a
+/// glob's mixed case, `…macroEnabled.12`), then lower-cased. Only `text/*` walks [`MimeTree::lineage`], and only
+/// its text parents: elsewhere a parent names a container or a program (`.docx` is a zip, a Perl
+/// script an executable), so a type the theme lacks falls to its media's generic icon.
+pub fn icons_for_mime_in(tree: &MimeTree, mime: Option<&str>) -> Vec<String> {
     let Some(mime) = mime else {
         return vec!["text-x-generic".into()];
     };
-    let flat = mime.replace('/', "-");
+    let given = mime;
+    let mime = mime.to_ascii_lowercase();
     let media = mime.split('/').next().unwrap_or("text");
     let generic = match media {
         "image" | "audio" | "video" | "font" => format!("{media}-x-generic"),
@@ -52,7 +63,25 @@ pub fn icons_for_mime(mime: Option<&str>) -> Vec<String> {
         }
         _ => "text-x-generic".into(),
     };
-    vec![flat.clone(), format!("gnome-mime-{flat}"), generic]
+    let mut chain = vec![given.to_string()];
+    if media == "text" {
+        chain.extend(
+            tree.lineage(&mime)
+                .into_iter()
+                .filter(|m| m.starts_with("text/")),
+        );
+    } else if given != mime {
+        chain.push(mime.clone());
+    }
+    chain.dedup();
+    let mut out = Vec::new();
+    for m in chain {
+        let flat = m.replace('/', "-");
+        let legacy = format!("gnome-mime-{flat}");
+        out.extend([flat, legacy]);
+    }
+    out.push(generic);
+    out
 }
 
 /// The name to draw a file with given a theme that answers `has`: the first of [`icons_for_mime`]'s
@@ -204,17 +233,90 @@ mod tests {
 
     #[test]
     fn mime_icons_run_from_exact_to_generic() {
+        let tree = MimeTree::default();
+        let icons = |m| icons_for_mime_in(&tree, m);
         assert_eq!(
-            icons_for_mime(Some("text/plain")),
+            icons(Some("text/plain")),
             ["text-plain", "gnome-mime-text-plain", "text-x-generic"]
         );
+        let last = |m| icons(Some(m)).last().cloned();
         assert_eq!(
-            icons_for_mime(Some("application/zip"))[2],
-            "package-x-generic"
+            last("application/zip").as_deref(),
+            Some("package-x-generic")
         );
-        assert_eq!(icons_for_mime(Some("image/png"))[2], "image-x-generic");
-        assert_eq!(icons_for_mime(Some("application/pdf"))[2], "text-x-generic");
-        assert_eq!(icons_for_mime(None), ["text-x-generic"]);
+        assert_eq!(last("image/png").as_deref(), Some("image-x-generic"));
+        assert_eq!(last("application/pdf").as_deref(), Some("text-x-generic"));
+        assert_eq!(icons(None), ["text-x-generic"]);
+    }
+
+    #[test]
+    fn only_a_text_subtype_falls_back_to_its_text_parents_before_the_generic() {
+        let tree = MimeTree::parse(
+            [""],
+            [
+                "text/x-todo-txt text/plain\nimage/svg+xml application/xml\n\
+              application/x-perl application/x-executable\napplication/x-perl text/plain\n\
+              application/vnd.oasis.opendocument.text application/zip\n",
+            ],
+        );
+        assert_eq!(
+            icons_for_mime_in(&tree, Some("application/x-perl")),
+            [
+                "application-x-perl",
+                "gnome-mime-application-x-perl",
+                "text-x-generic"
+            ]
+        );
+        assert_eq!(
+            icons_for_mime_in(&tree, Some("application/vnd.oasis.opendocument.text")),
+            [
+                "application-vnd.oasis.opendocument.text",
+                "gnome-mime-application-vnd.oasis.opendocument.text",
+                "text-x-generic"
+            ]
+        );
+        assert_eq!(
+            icons_for_mime_in(&tree, Some("text/x-todo-txt")),
+            [
+                "text-x-todo-txt",
+                "gnome-mime-text-x-todo-txt",
+                "text-plain",
+                "gnome-mime-text-plain",
+                "text-x-generic"
+            ]
+        );
+        assert_eq!(
+            icons_for_mime_in(&tree, Some("image/svg+xml")),
+            [
+                "image-svg+xml",
+                "gnome-mime-image-svg+xml",
+                "image-x-generic"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_text_subtype_the_theme_lacks_wears_the_text_icon() {
+        let has = |n: &str| ["text-plain", "text-x-generic"].contains(&n);
+        let todo = Path::new("/a/todo.txt");
+        assert_eq!(pick_icon(Some("text/x-todo-txt"), todo, &has), "text-plain");
+    }
+
+    #[test]
+    fn a_mixed_case_type_tries_its_own_spelling_before_the_lower_case_one() {
+        let icons = icons_for_mime_in(
+            &MimeTree::default(),
+            Some("application/vnd.ms-word.document.macroEnabled.12"),
+        );
+        assert_eq!(
+            icons[..3],
+            [
+                "application-vnd.ms-word.document.macroEnabled.12",
+                "gnome-mime-application-vnd.ms-word.document.macroEnabled.12",
+                "application-vnd.ms-word.document.macroenabled.12",
+            ]
+        );
+        assert_eq!(icons.last().map(String::as_str), Some("text-x-generic"));
     }
 
     #[test]

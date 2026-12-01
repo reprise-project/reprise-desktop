@@ -4,6 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::OnceLock;
 
 #[derive(Clone, Debug, Default)]
 pub struct MimeTree {
@@ -15,6 +16,12 @@ impl MimeTree {
     /// The user's and the system's database folders; the user's alias wins.
     pub fn load() -> MimeTree {
         MimeTree::load_from(&crate::apps::mime_dirs())
+    }
+
+    /// [`MimeTree::load`], read once per process.
+    pub fn shared() -> &'static MimeTree {
+        static TREE: OnceLock<MimeTree> = OnceLock::new();
+        TREE.get_or_init(MimeTree::load)
     }
 
     pub fn load_from(dirs: &[PathBuf]) -> MimeTree {
