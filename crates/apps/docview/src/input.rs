@@ -9,8 +9,13 @@ use reprisekit::controls::statusbar;
 use reprisekit::pointer::{Nav, WHEEL_ROWS, nav_button};
 use reprisekit::textedit::keysym;
 
-/// The menu row key `sym` stands for, with Ctrl held or not.
+/// The menu row key `sym` stands for, with Ctrl held or not. Home and End take Ctrl or not.
 pub(crate) fn accel(sym: u32, ctrl: bool) -> Option<(usize, usize)> {
+    match sym {
+        keysym::HOME | keysym::KP_HOME => return Some((title::VIEW, row::FIRST)),
+        keysym::END | keysym::KP_END => return Some((title::VIEW, row::LAST)),
+        _ => {}
+    }
     if ctrl {
         return Some(match sym | 0x20 {
             0x6f => (title::FILE, row::OPEN),
@@ -27,8 +32,6 @@ pub(crate) fn accel(sym: u32, ctrl: bool) -> Option<(usize, usize)> {
     Some(match sym {
         keysym::LEFT | keysym::KP_LEFT => (title::VIEW, row::PREVIOUS),
         keysym::RIGHT | keysym::KP_RIGHT => (title::VIEW, row::NEXT),
-        keysym::HOME | keysym::KP_HOME => (title::VIEW, row::FIRST),
-        keysym::END | keysym::KP_END => (title::VIEW, row::LAST),
         _ => return None,
     })
 }

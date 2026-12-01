@@ -191,6 +191,10 @@ fn the_keys_and_the_page_field_go_from_page_to_page() {
     assert!(!v.row_live(title::VIEW, row::NEXT), "no page past the last");
     key(&mut v, keysym::HOME, false, &mut ctx);
     assert_eq!(v.current, 0);
+    key(&mut v, keysym::END, true, &mut ctx);
+    assert_eq!(v.current, 4, "Ctrl+End");
+    key(&mut v, keysym::HOME, true, &mut ctx);
+    assert_eq!(v.current, 0, "Ctrl+Home");
     key(&mut v, u32::from(b'g'), true, &mut ctx);
     assert_eq!(v.focus, Focus::Field);
     typed(&mut v, "3", &mut ctx);
