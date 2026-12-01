@@ -1,8 +1,9 @@
 //! The analog clock on the Date and Time sheet: twelve hour dots on an ellipse and three hands,
-//! drawn straight onto the page's face.
+//! drawn from geometry straight onto the page's face at the canvas's device scale.
 
 use crate::paint::Paint;
 use crate::raster::{Canvas, Rect};
+use crate::shape::{Px, over, pack, polygon, premul, rounded, scale, stroke, unpack};
 use crate::theme::Color;
 
 const DOT: Color = Color::rgb(0, 255, 255);
@@ -12,9 +13,19 @@ const INSET: i32 = 4;
 const HOUR_LEN: f64 = 0.6;
 const MINUTE_LEN: f64 = 0.78;
 const SECOND_LEN: f64 = 0.8;
-/// The hour and minute hands' widths at their base, 100% px: they grow with the face.
+/// The hour and minute hands' widths at their base, 100% px: they grow with the text.
 const HOUR_W: i32 = 10;
 const MINUTE_W: i32 = 8;
+/// The second hand's width and an hour dot's side, 100% px: they grow with the text. A dot's
+/// corners round over a third of its side, so it reads round and keeps whole edge pixels at
+/// scale 1.
+const SECOND_W: i32 = 1;
+const DOT_D: i32 = 3;
+/// How far down and right of a dot its shade sits, and how far up-left and down-right of a hand
+/// its highlight and its shadow, px.
+const SHADE: f64 = 1.0;
+const LIT: f64 = -1.0;
+const SHADOW: f64 = 2.0;
 
 /// What the clock shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -33,7 +44,7 @@ fn geometry(r: Rect) -> (i32, i32, i32, i32) {
     )
 }
 
-/// The top-left of hour dot `k` (0 at twelve, clockwise).
+/// The pixel hour dot `k` (0 at twelve, clockwise) starts from on the ellipse.
 pub fn dot(r: Rect, k: u32) -> (i32, i32) {
     let (cx, cy, rx, ry) = geometry(r);
     let a = f64::from(k) * std::f64::consts::PI / 6.0;
@@ -41,6 +52,14 @@ pub fn dot(r: Rect, k: u32) -> (i32, i32) {
         cx + (f64::from(rx) * a.sin()).round() as i32,
         cy - (f64::from(ry) * a.cos()).round() as i32,
     )
+}
+
+/// The middle of hour dot `k`, `d` px across: on whole pixels, so an odd dot covers whole pixels at
+/// scale 1.
+fn dot_centre(r: Rect, k: u32, d: i32) -> (f64, f64) {
+    let (x, y) = dot(r, k);
+    let from = |v: i32| f64::from(v - d / 2) + f64::from(d) / 2.0;
+    (from(x), from(y))
 }
 
 /// `angle` in radians clockwise from twelve; `len` a fraction of the ellipse.
@@ -61,19 +80,21 @@ fn angles(f: Face) -> (f64, f64, f64) {
     (h / 12.0 * tau, m / 60.0 * tau, s / 60.0 * tau)
 }
 
-/// Draw the clock in `r` (logical px) at `p`'s scale. The hands widen with `p.text`; the hour
-/// dots and the hands' bevel keep their px.
+/// Draw the clock in `r` (logical px), worked out afresh for each device pixel at `p`'s scale
+/// times the canvas's. The dots and the hands grow with `p.text`; the dots' shade and the hands'
+/// bevel keep their px. The second hand inverts what it crosses.
 pub fn draw(c: &mut Canvas, p: &Paint, r: Rect, face: Face) {
-    let Paint { cs, s, .. } = *p;
-    for k in 0..12 {
-        let (x, y) = dot(r, k);
-        c.fill_rect(Rect::new(x, y, 1, 2).scaled(s), DOT);
-        c.fill_rect(Rect::new(x + 1, y, 1, 2).scaled(s), DOT_SHADE);
-    }
+    let k = f64::from(p.s * c.scale());
+    let dev = |(x, y): (f64, f64)| (x * k, y * k);
     let (ha, ma, sa) = angles(face);
     let (cx, cy, _, _) = geometry(r);
     let centre = (f64::from(cx), f64::from(cy));
+    let dot_d = p.text.len(DOT_D).max(DOT_D);
+    let side = f64::from(dot_d) * k;
+    let (mid, corner) = (side / 2.0, side / 3.0);
+    let dots: Vec<(f64, f64)> = (0..12).map(|i| dev(dot_centre(r, i, dot_d))).collect();
     let half = |w: i32| f64::from(p.text.len(w)) / 2.0;
+    let mut kites: Vec<([(f64, f64); 3], Color)> = Vec::new();
     for (angle, len, half) in [
         (ha, HOUR_LEN, half(HOUR_W)),
         (ma, MINUTE_LEN, half(MINUTE_W)),
@@ -86,73 +107,56 @@ pub fn draw(c: &mut Canvas, p: &Paint, r: Rect, face: Face) {
             (centre.0 + dx, centre.1 + dy),
         ];
         for (off, ink) in [
-            (-1.0, cs.button_hilight),
-            (2.0, cs.button_shadow),
+            (LIT, p.cs.button_hilight),
+            (SHADOW, p.cs.button_shadow),
             (0.0, HAND),
         ] {
-            let moved: Vec<(f64, f64)> = kite.iter().map(|&(x, y)| (x + off, y + off)).collect();
-            fill_polygon(c, &moved, ink, s);
+            kites.push((kite.map(|(x, y)| dev((x + off, y + off))), ink));
         }
     }
-    let tip = reach(r, sa, SECOND_LEN);
-    invert_line(c, (cx, cy), (tip.0.round() as i32, tip.1.round() as i32), s);
-}
-
-fn fill_polygon(c: &mut Canvas, pts: &[(f64, f64)], ink: Color, s: i32) {
-    let top = pts.iter().map(|p| p.1).fold(f64::MAX, f64::min).floor() as i32;
-    let bottom = pts.iter().map(|p| p.1).fold(f64::MIN, f64::max).ceil() as i32;
-    for y in top..=bottom {
-        let yc = f64::from(y) + 0.5;
-        let mut xs: Vec<f64> = Vec::new();
-        for i in 0..pts.len() {
-            let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
-            if (a.1 <= yc) != (b.1 <= yc) {
-                xs.push(a.0 + (yc - a.1) / (b.1 - a.1) * (b.0 - a.0));
-            }
-        }
-        xs.sort_by(f64::total_cmp);
-        for pair in xs.chunks(2) {
-            if let [x0, x1] = pair {
-                let (x0, x1) = ((x0 - 0.5).ceil() as i32, (x1 - 0.5).floor() as i32);
-                if x1 >= x0 {
-                    c.fill_rect(Rect::new(x0, y, x1 - x0 + 1, 1).scaled(s), ink);
+    // Through pixel middles, so a second hand at a quarter is one whole pixel wide at scale 1.
+    let mid_of = |(x, y): (f64, f64)| dev((x + 0.5, y + 0.5));
+    let sweep = [mid_of(centre), mid_of(reach(r, sa, SECOND_LEN))];
+    let sweep_w = f64::from(p.text.len(SECOND_W).max(SECOND_W)) * k;
+    let solid = |ink: Color, cover: f64| scale(premul(ink, 255), cover);
+    let area = r.scaled(p.s * c.scale());
+    c.in_device_px(|c| {
+        for y in area.y..area.bottom() {
+            for x in area.x..area.right() {
+                let (fx, fy) = (f64::from(x), f64::from(y));
+                let mut px = unpack(c.get(x, y));
+                for &(dx, dy) in &dots {
+                    let (x0, y0) = (fx - dx + mid, fy - dy + mid);
+                    let shade = SHADE * k;
+                    let under = rounded(x0 - shade, y0 - shade, side, side, corner);
+                    px = over(solid(DOT_SHADE, under), px);
+                    px = over(solid(DOT, rounded(x0, y0, side, side, corner)), px);
                 }
+                for (pts, ink) in &kites {
+                    px = over(solid(*ink, polygon(fx, fy, pts)), px);
+                }
+                let across = stroke(fx, fy, &sweep, sweep_w);
+                if across > 0.0 {
+                    px = inverted(px, across);
+                }
+                c.put_raw(x, y, pack(px));
             }
         }
-    }
+    });
 }
 
-fn invert_line(c: &mut Canvas, a: (i32, i32), b: (i32, i32), s: i32) {
-    let (mut x, mut y) = a;
-    let (dx, dy) = ((b.0 - x).abs(), -(b.1 - y).abs());
-    let (sx, sy) = (if x < b.0 { 1 } else { -1 }, if y < b.1 { 1 } else { -1 });
-    let mut err = dx + dy;
-    loop {
-        for py in y * s..(y + 1) * s {
-            for px in x * s..(x + 1) * s {
-                let v = c.get(px, py);
-                c.put_raw(px, py, 0xFF00_0000 | (!v & 0x00FF_FFFF));
-            }
-        }
-        if (x, y) == b {
-            break;
-        }
-        let e2 = 2 * err;
-        if e2 >= dy {
-            err += dy;
-            x += sx;
-        }
-        if e2 <= dx {
-            err += dx;
-            y += sy;
-        }
-    }
+/// `px` with `share` (0..1) of it turned into its colour's complement, alpha kept.
+fn inverted(px: Px, share: f64) -> Px {
+    let (a, ch) = px;
+    let flip = ch.map(|v| v + (a - 2.0 * v) * share);
+    (a, flip)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::look::classic_paint;
+    use crate::pins::fnv;
     use crate::theme::Theme;
 
     const R: Rect = Rect {
@@ -161,6 +165,18 @@ mod tests {
         width: 132,
         height: 100,
     };
+
+    /// The clock drawn at 3:00:00 (or `face`) on the button face of a canvas at `scale`.
+    fn drawn(p: &Paint, face: Face, scale: i32) -> Canvas {
+        let mut c = Canvas::with_scale(400, 200, scale);
+        c.fill_rect(c.bounds(), p.cs.button_face);
+        draw(&mut c, p, R, face);
+        c
+    }
+
+    fn at(c: &Canvas, x: i32, y: i32) -> u32 {
+        c.pixels[(y * c.device_size().0 as i32 + x) as usize]
+    }
 
     #[test]
     fn the_dots_sit_on_the_ellipse() {
@@ -175,22 +191,122 @@ mod tests {
     #[test]
     fn draws_dots_and_hands() {
         let cs = Theme::default().colors;
-        let mut c = Canvas::new(400, 200);
-        c.fill_rect(c.bounds(), cs.button_face);
-        draw(&mut c, &classic_paint(&cs, 1), R, Face { h: 3, m: 0, s: 0 });
-        assert_eq!(c.get(291, 72), DOT.argb());
-        assert_eq!(c.get(292, 73), DOT_SHADE.argb());
-        assert_eq!(c.get(310, 118), HAND.argb());
-        assert_eq!(c.get(290, 90), HAND.argb());
-        assert_eq!(c.get(289, 90), cs.button_hilight.argb());
-        let mut c = Canvas::new(400, 200);
-        c.fill_rect(c.bounds(), cs.button_face);
-        draw(
-            &mut c,
-            &classic_paint(&cs, 1),
-            R,
-            Face { h: 3, m: 0, s: 30 },
+        let p = classic_paint(&cs, 1);
+        let c = drawn(&p, Face { h: 3, m: 0, s: 0 }, 1);
+        for (x, y) in [(291, 71), (290, 72), (291, 72), (292, 72), (291, 73)] {
+            assert_eq!(
+                c.get(x, y),
+                DOT.argb(),
+                "the dot at twelve covers ({x}, {y})"
+            );
+        }
+        assert_ne!(c.get(290, 71), DOT.argb(), "its corners round off");
+        assert_eq!(
+            c.get(292, 74),
+            DOT_SHADE.argb(),
+            "its shade, down and right"
         );
+        assert_eq!(c.get(310, 118), HAND.argb());
+        assert_eq!(c.get(290, 100), HAND.argb());
+        let lit = c.get(288, 100);
+        assert!(
+            lit >> 16 & 0xFF > 0xE0,
+            "the highlight left of the minute hand: {lit:08X}"
+        );
+        let c = drawn(&p, Face { h: 3, m: 0, s: 30 }, 1);
         assert_eq!(c.get(291, 150), cs.button_face.inverted().argb());
+        assert_eq!(
+            c.get(R.x, R.y),
+            cs.button_face.argb(),
+            "a corner keeps the face"
+        );
+    }
+
+    #[test]
+    fn the_dots_grow_with_the_text() {
+        let cs = Theme::default().colors;
+        let p = Paint {
+            text: crate::theme::TextUnits::new(3, 2),
+            ..classic_paint(&cs, 1)
+        };
+        let c = drawn(&p, Face::default(), 1);
+        let row: Vec<bool> = (286..297).map(|x| c.get(x, 72) == DOT.argb()).collect();
+        assert_eq!(
+            row.iter().filter(|&&on| on).count(),
+            5,
+            "5 px across at 150%: {row:?}"
+        );
+    }
+
+    /// Scale 2 is a drawing of its own: the same device pixels whether the canvas or the paint
+    /// carries the scale, soft edges on the dots and hands, and not scale 1 doubled.
+    #[test]
+    fn scale_2_draws_soft_edges_afresh() {
+        let cs = Theme::default().colors;
+        let face = Face { h: 10, m: 9, s: 30 };
+        let two = drawn(&classic_paint(&cs, 1), face, 2);
+        let mut flat = Canvas::new(800, 400);
+        flat.fill_rect(flat.bounds(), cs.button_face);
+        draw(&mut flat, &classic_paint(&cs, 2), R, face);
+        assert_eq!(two.pixels, flat.pixels, "the canvas's scale or the paint's");
+        let one = drawn(&classic_paint(&cs, 1), face, 1);
+        let mut doubled = Canvas::with_scale(400, 200, 2);
+        for (x, y) in (0..400).flat_map(|x| (0..200).map(move |y| (x, y))) {
+            doubled.put_raw(x, y, one.get(x, y));
+        }
+        assert_ne!(doubled.pixels, two.pixels, "not scale 1 doubled");
+        let solid = [
+            cs.button_face,
+            cs.button_hilight,
+            cs.button_shadow,
+            DOT,
+            DOT_SHADE,
+            HAND,
+        ]
+        .map(Color::argb);
+        let soft = |x0: i32, y0: i32, w: i32, h: i32| {
+            (x0..x0 + w)
+                .flat_map(|x| (y0..y0 + h).map(move |y| (x, y)))
+                .filter(|&(x, y)| {
+                    let v = at(&two, x, y);
+                    !solid.contains(&v) && v != cs.button_face.inverted().argb()
+                })
+                .count()
+        };
+        let (dx, dy) = dot(R, 0);
+        assert!(
+            soft(2 * dx - 4, 2 * dy - 4, 10, 10) >= 4,
+            "the dot's rim is soft"
+        );
+        let (cx, cy, _, _) = geometry(R);
+        assert!(
+            soft(2 * cx - 60, 2 * cy - 40, 60, 40) >= 20,
+            "the hour hand's edges are soft"
+        );
+    }
+
+    /// The clock's pixels at two times in Classic and Blue, at scale 1 and 2.
+    #[test]
+    fn the_clock_pins_at_scale_1_and_2() {
+        use crate::interface::Interface;
+        use crate::interfaces::theme_for;
+        let mut got = Vec::new();
+        for look in [Interface::Classic, Interface::Blue] {
+            let theme = theme_for(look);
+            for face in [Face { h: 10, m: 9, s: 30 }, Face { h: 3, m: 41, s: 5 }] {
+                for d in [1, 2] {
+                    let c = drawn(&theme.paint(), face, d);
+                    let key = format!("{look:?} {:02}:{:02}:{:02} {d}", face.h, face.m, face.s);
+                    got.push((key, fnv(&c)));
+                }
+            }
+        }
+        let distinct: std::collections::HashSet<u64> = got.iter().map(|(_, h)| *h).collect();
+        assert_eq!(
+            distinct.len(),
+            got.len(),
+            "every look, time and scale draws its own"
+        );
+        crate::pins::check("art/clockface", &got);
     }
 }
