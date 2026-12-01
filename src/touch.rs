@@ -574,6 +574,9 @@ impl State {
         };
         match points.remove(i).1 {
             Route::Client { .. } => {
+                if self.drag_finger() == Some(slot) {
+                    self.drag_refocus_before_drop(time);
+                }
                 if let Some(touch) = self.seat.get_touch() {
                     touch.up(
                         self,

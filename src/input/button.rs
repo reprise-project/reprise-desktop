@@ -119,6 +119,7 @@ impl State {
                 self.seat_buttons.push(button);
             } else {
                 self.seat_buttons.retain(|&b| b != button);
+                self.drag_refocus_before_drop(time);
             }
             pointer.button(
                 self,

@@ -126,6 +126,8 @@ pub struct VkKeymap {
     own: Option<(KeymapFile, crate::keyboard::XkbMask)>,
     sources: HashMap<VirtualKeyboardDevice, KeyboardSource>,
     echoed: HashSet<(VirtualKeyboardDevice, Keycode)>,
+    /// Echoed presses a consent prompt refused, whose releases stay away too.
+    refused: HashSet<(VirtualKeyboardDevice, Keycode)>,
     mods: HashMap<VirtualKeyboardDevice, VkMods>,
 }
 
@@ -190,8 +192,9 @@ impl VirtualKeyboardHandler for State {
     /// the device's keymap and past the input method's grab; modifiers go
     /// on the xkb state as the device set them. A key the seat already
     /// holds is the input method's echo of it and goes to the client
-    /// alone: the seat would absorb a second press of it, and the input
-    /// method's grab would then miss its release.
+    /// alone, past the consent prompts' checks: the seat would absorb a
+    /// second press of it, and the input method's grab would then miss its
+    /// release.
     fn process_virtual_keyboard_event(&mut self, event: InputEvent<VirtualKeyboardBackend>) {
         let Some(keyboard) = self.seat.get_keyboard() else {
             return;
@@ -208,7 +211,7 @@ impl VirtualKeyboardHandler for State {
                 let echoed = if key_state == KeyState::Pressed {
                     let held = keyboard.pressed_keys().contains(&code);
                     if held {
-                        self.ime.vk.echoed.insert(echo);
+                        self.ime.vk.echoed.insert(echo.clone());
                     } else {
                         self.ime.vk.echoed.remove(&echo);
                     }
@@ -218,9 +221,22 @@ impl VirtualKeyboardHandler for State {
                 };
                 self.ime.vk_key = true;
                 if echoed {
+                    let pressed = key_state == KeyState::Pressed;
+                    let route = crate::keyroute::KeyRoute::Client;
+                    let refused = self.consent_refuses_key(&route, code.raw(), pressed);
+                    let refused = match pressed {
+                        true if refused => {
+                            self.ime.vk.refused.insert(echo);
+                            true
+                        }
+                        true => false,
+                        false => self.ime.vk.refused.remove(&echo),
+                    };
                     // The press of a modifier went to the grab alone, so
                     // the client gets the seat's modifiers with the key.
-                    keyboard.input_forward(self, code, key_state, serial, time, true);
+                    if !refused {
+                        keyboard.input_forward(self, code, key_state, serial, time, true);
+                    }
                 } else {
                     self.vk_keymap(&device);
                     let source = *self
@@ -238,6 +254,7 @@ impl VirtualKeyboardHandler for State {
                     keyboard.release_source(self, source);
                 }
                 self.ime.vk.echoed.retain(|(d, _)| *d != device);
+                self.ime.vk.refused.retain(|(d, _)| *d != device);
                 if let Some(owned) = self.ime.vk.mods.remove(&device) {
                     self.vk_release_mods(owned);
                 }
@@ -334,6 +351,7 @@ impl State {
             keyboard.release_source(self, source);
         }
         self.ime.vk.echoed.clear();
+        self.ime.vk.refused.clear();
         for (_, owned) in std::mem::take(&mut self.ime.vk.mods) {
             self.vk_release_mods(owned);
         }

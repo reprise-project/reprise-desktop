@@ -317,6 +317,15 @@ impl ObjectData<State> for ImTap {
     ) -> Option<Arc<dyn ObjectData<State>>> {
         let opcode = msg.opcode;
         let serving = data.ime.field.active();
+        // Text for a client: the keyring prompt's arm holds it off as it holds off a key.
+        let edits = matches!(
+            opcode,
+            zwp_input_method_v2::REQ_COMMIT_STRING_OPCODE
+                | zwp_input_method_v2::REQ_DELETE_SURROUNDING_TEXT_OPCODE
+        );
+        if edits && !serving && data.keyring_refuses_text() {
+            return None;
+        }
         let text = |a: Option<&Argument<ObjectId, std::os::fd::OwnedFd>>| match a {
             Some(Argument::Str(Some(s))) => Some(s.to_string_lossy().into_owned()),
             _ => None,
