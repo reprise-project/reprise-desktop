@@ -1718,9 +1718,9 @@ impl Agent {
                         let current = (slots.iter().zip(&generations))
                             .all(|(slot, g)| flips.current(&uuid, slot, *g));
                         match &noted {
-                            _ if !current => None,
+                            _ if !current => Err(unproven::Unheld::Superseded),
                             Some(at) => unproven::hold(at, &note).map(Some),
-                            None => Some(None),
+                            None => Ok(None),
                         }
                     };
                     let keys = &pin_keys;
@@ -2148,21 +2148,30 @@ const NEVER_SAVE_RETRY: [Duration; 4] = [
 
 /// Makes those of `keys` of `setting` the profile at `path` still keeps itself (flags 0) never
 /// saved, trying once after each of `waits` without a password prompt, while `hold` gives a hold
-/// kept over the try. True once the profile keeps none of them itself, or the card took the PIN:
-/// one of the activations the PIN `answered` is up, or with None, any activation of the profile.
+/// kept over the try; a try `hold` finds busy is skipped. True once the profile keeps none of them
+/// itself, or the card took the PIN: one of the activations the PIN `answered` is up, or with
+/// None, any activation of the profile. A try picks the keys to flip from the profile at the
+/// version it writes, so a PIN saved meanwhile waits for the next try, which asks `hold` again.
 async fn never_save<H>(
     system: &zbus::Connection,
     (path, answered): (&str, Option<&[OwnedObjectPath]>),
     setting: &str,
     keys: &[String],
     waits: impl IntoIterator<Item = Duration>,
-    hold: impl Fn() -> Option<H>,
+    hold: impl Fn() -> Result<H, unproven::Unheld>,
 ) -> bool {
     for wait in waits {
         async_io::Timer::after(wait).await;
-        let Some(_held) = hold() else {
-            log::info!("{path} {setting}: a later answer took over the saved PIN");
-            return false;
+        let _held = match hold() {
+            Ok(held) => held,
+            Err(unproven::Unheld::Superseded) => {
+                log::info!("{path} {setting}: a later answer took over the saved PIN");
+                return false;
+            }
+            Err(unproven::Unheld::Busy) => {
+                log::info!("{path} {setting}: the PIN notes are busy; this try is skipped");
+                continue;
+            }
         };
         let up = match answered {
             Some(actives) => active_states(system, actives).await,
@@ -2173,23 +2182,25 @@ async fn never_save<H>(
             log::info!("{path} {setting}: the profile is up, the card took the PIN");
             return true;
         }
-        let get = system.call_method(Some(NM), path, Some(SETTINGS_IFACE), "GetSettings", &());
-        let profile: Option<remember::Profile> =
-            get.await.ok().and_then(|m| m.body().deserialize().ok());
-        let kept: Vec<String> = match &profile {
-            Some(profile) => (remember::key_flags(profile, setting, keys).into_iter())
+        let kept = |profile: &remember::Profile| -> Vec<String> {
+            (remember::key_flags(profile, setting, keys).into_iter())
                 .zip(keys)
                 .filter(|(f, _)| *f == 0)
                 .map(|(_, key)| key.clone())
-                .collect(),
-            None => keys.to_vec(),
+                .collect()
         };
-        if kept.is_empty() {
+        let get = system.call_method(Some(NM), path, Some(SETTINGS_IFACE), "GetSettings", &());
+        let profile: Option<remember::Profile> =
+            get.await.ok().and_then(|m| m.body().deserialize().ok());
+        if profile.as_ref().is_some_and(|p| kept(p).is_empty()) {
             log::info!("{path} {setting}: the profile no longer keeps the PIN");
             return true;
         }
-        let edit = |p| Some(remember::flagged(p, setting, &kept, rules::NOT_SAVED));
-        match reflag(system, path, &edit, false).await {
+        let edit = |p| {
+            let kept = kept(&p);
+            Some(remember::flagged(p, setting, &kept, rules::NOT_SAVED))
+        };
+        match reflag_once(system, path, &edit, false).await {
             Ok(()) => {
                 log::info!("{path} {setting}: the saved PIN made never saved");
                 return true;

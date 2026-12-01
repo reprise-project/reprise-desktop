@@ -447,6 +447,10 @@ impl State {
             return;
         }
         let pos = self.pointer_location();
+        // A refused tip's up stays away with it, wherever the tool went since.
+        if !down && self.consent_refuses_button(BTN_TOUCH, false, pos) {
+            return;
+        }
         // A tool still on a surface from before a menu opened leaves it first.
         if down && !self.clients_may_have_tool() {
             self.tool_leave(desc, pos, time);
@@ -457,8 +461,7 @@ impl State {
             }
             return;
         }
-        // A refused tip's up stays away with it.
-        if self.consent_refuses_button(BTN_TOUCH, down, pos) {
+        if down && self.consent_refuses_button(BTN_TOUCH, true, pos) {
             return;
         }
         let serial = SERIAL_COUNTER.next_serial();
@@ -481,40 +484,55 @@ impl State {
     /// A stylus button: to the tablet-v2 surface the tool is on, else a pointer
     /// button.
     pub fn tool_button<B: InputBackend>(&mut self, ev: &B::TabletToolButtonEvent) {
-        let desc = ev.tool();
-        let time = Event::time(ev);
-        let handle = self.tool_handle(&desc);
         let pressed = ev.button_state() == ButtonState::Pressed;
-        let as_pointer = emulated_button(ev.button());
-        let Some(tool) = self.tool(&desc) else {
+        self.stylus_button(&ev.tool(), ev.button(), pressed, Event::time(ev));
+    }
+
+    fn stylus_button(
+        &mut self,
+        desc: &TabletToolDescriptor,
+        button: u32,
+        pressed: bool,
+        time: InputTime,
+    ) {
+        let handle = self.tool_handle(desc);
+        let as_pointer = emulated_button(button);
+        let Some(tool) = self.tool(desc) else {
             return;
         };
-        if let Some(b) = as_pointer
-            && !pressed
-            && tool.emulated.contains(&b)
-        {
-            self.emulate(&desc, b, false, time);
-        } else if tool.focused.is_some() {
-            let pos = self.pointer_location();
-            if self.consent_refuses_button(ev.button(), pressed, pos) {
+        let (focused, emulated_up) = (
+            tool.focused.is_some(),
+            as_pointer.filter(|b| !pressed && tool.emulated.contains(b)),
+        );
+        let pos = self.pointer_location();
+        if let Some(b) = emulated_up {
+            self.emulate(desc, b, false, time);
+        } else if !pressed && self.consent_refuses_button(button, false, pos) {
+            // A refused press's release stays away with it, wherever the tool went since.
+        } else if focused {
+            if pressed && self.consent_refuses_button(button, true, pos) {
                 return;
             }
             if pressed {
-                self.tool_pressed(&desc);
+                self.tool_pressed(desc);
             }
+            let state = match pressed {
+                true => ButtonState::Pressed,
+                false => ButtonState::Released,
+            };
             handle.button(
                 self,
                 &ButtonEvent {
                     serial: SERIAL_COUNTER.next_serial(),
-                    button: ev.button(),
-                    state: ev.button_state(),
+                    button,
+                    state,
                     time,
                 },
             );
         } else if let Some(b) = as_pointer
             && pressed
         {
-            self.emulate(&desc, b, true, time);
+            self.emulate(desc, b, true, time);
         }
         handle.frame(self, time);
     }
@@ -621,6 +639,36 @@ mod tests {
         l.h.state.tip(&desc, &handle, true, InputTime::now());
         l.raise_on(down);
         assert!(l.keyboard_on_busy(), "busy keeps the keyboard");
+    }
+
+    #[test]
+    fn a_tip_and_a_stylus_button_the_keyring_prompt_refused_let_go_off_it() {
+        use smithay::backend::input::{TabletToolCapabilities, TabletToolType};
+        let mut h = crate::harness::Harness::new();
+        let (_gcr, prompt) = crate::consent::tests::granted_prompt(&mut h);
+        let desc = TabletToolDescriptor {
+            tool_type: TabletToolType::Pen,
+            hardware_serial: 1,
+            hardware_id_wacom: 0,
+            capabilities: TabletToolCapabilities::empty(),
+        };
+        let handle = h.state.tool_handle(&desc);
+        let w = h.state.win(prompt.id).expect("the prompt");
+        let (surface, r) = (w.wl_surface().clone(), w.frame_rect());
+        h.pointer_to(f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
+        let now = InputTime::now();
+        h.state.tool_mut(&desc).expect("the pen").focused = Some(surface);
+        h.state.tip(&desc, &handle, true, now);
+        h.state.stylus_button(&desc, BTN_STYLUS2, true, now);
+        assert_eq!(h.state.inputproto.consent_held, [BTN_TOUCH, BTN_STYLUS2]);
+        h.state.tool_mut(&desc).expect("the pen").focused = None;
+        h.pointer_to(5.0, 5.0);
+        h.state.tip(&desc, &handle, false, now);
+        h.state.stylus_button(&desc, BTN_STYLUS2, false, now);
+        assert!(
+            h.state.inputproto.consent_held.is_empty(),
+            "their ups off the prompt are let go"
+        );
     }
 
     #[test]
