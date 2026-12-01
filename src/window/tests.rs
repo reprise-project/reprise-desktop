@@ -3712,3 +3712,20 @@ fn a_closing_box_gives_the_keyboard_to_its_owner_not_a_program_that_mapped_behin
         "the family stays over the late window"
     );
 }
+
+#[test]
+fn create_new_task_finds_only_a_task_manager_window_of_the_caller() {
+    use crate::mapfocus::TASKMGR_APP_ID;
+    const TASKMGR: i32 = i32::MAX - 840;
+    const OTHER: i32 = i32::MAX - 841;
+    let mut h = forgetful();
+    let mut tm = h.connect_as(TASKMGR);
+    let mut other = h.connect_as(OTHER);
+    let w = h.map_toplevel(&mut tm, TASKMGR_APP_ID, 500, 400);
+    h.map_toplevel(&mut other, "test.launcher", 300, 200);
+    assert_eq!(
+        h.state.task_manager_frame_of(TASKMGR),
+        Some(frame(&h, w.id))
+    );
+    assert_eq!(h.state.task_manager_frame_of(OTHER), None);
+}

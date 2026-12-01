@@ -909,10 +909,13 @@ impl State {
         shown.len()
     }
 
-    /// The frame of process `pid`'s last focused shown window, for a box opened over it.
-    pub fn shown_frame_of(&self, pid: i32) -> Option<crate::raster::Rect> {
+    /// The frame of process `pid`'s last focused shown Task Manager window, for Create New Task's
+    /// box opened over it. Another program's window is no Task Manager, whatever it asks.
+    pub fn task_manager_frame_of(&self, pid: i32) -> Option<crate::raster::Rect> {
         let shown = |w: &&crate::window::Window| w.mapped && !w.override_redirect && !w.hidden();
-        let ours = |w: &&crate::window::Window| self.client_pid(w.id) == Some(pid);
+        let ours = |w: &&crate::window::Window| {
+            self.client_pid(w.id) == Some(pid) && w.app_id() == crate::mapfocus::TASKMGR_APP_ID
+        };
         let focused = (self.focus_order.iter().rev()).filter_map(|&w| self.win(w));
         let found = focused.filter(shown).find(ours);
         found
