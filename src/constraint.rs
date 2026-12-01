@@ -103,7 +103,17 @@ impl State {
                 let Some(origin) = self.focus_origin(surface) else {
                     return Some(pos + delta);
                 };
-                Some(confine(&rects, pos - origin, pos + delta - origin) + origin)
+                let from = pos - origin;
+                let mut to = confine(&rects, from, pos + delta - origin);
+                // The pixels the surface takes can end short of its last logical column or row.
+                if let Some(b) = self.scene.surface_box(surface, pos) {
+                    let end = |p: f64, len: f64| p.min(len - 1.0 / 256.0);
+                    to = Point::from((end(to.x, b.size.w), end(to.y, b.size.h)));
+                    if !inside(&rects, to) {
+                        to = from;
+                    }
+                }
+                Some(to + origin)
             }
         }
     }
@@ -140,7 +150,7 @@ impl State {
         if root_of(&surface) != root_of(&keyboard) {
             return None;
         }
-        let at = (self.pointer_location() - origin).to_i32_round();
+        let at = (self.pointer_location() - origin).to_i32_floor();
         with_pointer_constraint(&surface, &pointer, |c| {
             c.is_some_and(|c| c.region().is_none_or(|r| r.contains(at)))
         })

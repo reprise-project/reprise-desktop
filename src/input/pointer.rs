@@ -181,6 +181,7 @@ impl State {
                 None => return Hit::Nothing,
             }
         }
+        let pos = h.at;
         let window = match self.scene.find_data(h.node).map(|(_, owner)| *owner) {
             Some(SceneOwner::Window(w)) => Some(w),
             Some(SceneOwner::Desktop) => {

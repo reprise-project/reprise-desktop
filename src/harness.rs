@@ -813,6 +813,44 @@ impl Harness {
             .expect("the surface on the compositor's side")
     }
 
+    /// A desynchronized `w`x`h` subsurface of `t` at `(x, y)` from its top-left, filled with
+    /// `argb`, as the compositor sees it.
+    pub fn map_subsurface(
+        &mut self,
+        c: &mut TestClient,
+        t: Toplevel,
+        (x, y): (i32, i32),
+        (w, h): (i32, i32),
+        argb: u32,
+    ) -> smithay::reexports::wayland_server::protocol::wl_surface::WlSurface {
+        use wc::Proxy;
+        let parent = c.side.shells[t.shell].surface.clone();
+        let surface = self.bare_client_surface(c);
+        let sub: wc::protocol::wl_subcompositor::WlSubcompositor = c.bind("wl_subcompositor", 1);
+        let subsurface = sub.get_subsurface(&surface, &parent, &c.qh(), ());
+        subsurface.set_position(x, y);
+        subsurface.set_desync();
+        let shm = c.side.shm.as_ref().expect("wl_shm");
+        attach_filled(shm, &c.qh(), &surface, w, h, argb);
+        parent.commit();
+        self.roundtrip(c);
+        c.server
+            .object_from_protocol_id(&self.state.dh, surface.id().protocol_id())
+            .expect("the surface on the compositor's side")
+    }
+
+    /// `c` confines the pointer to `t`'s whole surface, for as long as `t` lives.
+    pub fn confine_pointer(&mut self, c: &mut TestClient, t: Toplevel) {
+        use wayland_protocols::wp::pointer_constraints::zv1::client::zwp_pointer_constraints_v1::{
+            Lifetime, ZwpPointerConstraintsV1,
+        };
+        let constraints: ZwpPointerConstraintsV1 = c.bind("zwp_pointer_constraints_v1", 1);
+        let surface = c.side.shells[t.shell].surface.clone();
+        let pointer = c.side.pointer.clone().expect("wl_pointer");
+        constraints.confine_pointer(&surface, &pointer, None, Lifetime::Persistent, &c.qh(), ());
+        self.roundtrip(c);
+    }
+
     /// The `wl_output` `c` bound as it connected for the output named `name`.
     pub fn bound_output(&self, c: &TestClient, name: &str) -> WlOutput {
         use smithay::reexports::wayland_server::protocol::wl_output::WlOutput as ServerOutput;
@@ -2260,6 +2298,10 @@ wc::delegate_noop!(ClientSide: ignore ZwlrForeignToplevelHandleV1);
 wc::delegate_noop!(ClientSide: ignore wayland_protocols::xdg::dialog::v1::client::xdg_wm_dialog_v1::XdgWmDialogV1);
 wc::delegate_noop!(ClientSide: ignore wayland_protocols::xdg::dialog::v1::client::xdg_dialog_v1::XdgDialogV1);
 wc::delegate_noop!(ClientSide: ignore WlCompositor);
+wc::delegate_noop!(ClientSide: ignore wayland_protocols::wp::pointer_constraints::zv1::client::zwp_pointer_constraints_v1::ZwpPointerConstraintsV1);
+wc::delegate_noop!(ClientSide: ignore wayland_protocols::wp::pointer_constraints::zv1::client::zwp_confined_pointer_v1::ZwpConfinedPointerV1);
+wc::delegate_noop!(ClientSide: ignore wc::protocol::wl_subcompositor::WlSubcompositor);
+wc::delegate_noop!(ClientSide: ignore wc::protocol::wl_subsurface::WlSubsurface);
 wc::delegate_noop!(ClientSide: ignore wayland_protocols::xdg::toplevel_tag::v1::client::xdg_toplevel_tag_manager_v1::XdgToplevelTagManagerV1);
 wc::delegate_noop!(ClientSide: ignore wp_alpha_modifier_v1::WpAlphaModifierV1);
 wc::delegate_noop!(ClientSide: ignore wp_alpha_modifier_surface_v1::WpAlphaModifierSurfaceV1);

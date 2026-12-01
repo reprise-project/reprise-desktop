@@ -7,9 +7,7 @@ use smithay::{
     reexports::wayland_server::protocol::{wl_pointer::WlPointer, wl_surface::WlSurface},
     utils::{Logical, Point, Rectangle, Serial, Size},
     wayland::{
-        compositor::{
-            RectangleKind, SubsurfaceCachedState, SurfaceAttributes, get_parent, with_states,
-        },
+        compositor::{RectangleKind, SurfaceAttributes, with_states},
         pointer_warp::PointerWarpHandler,
     },
 };
@@ -62,22 +60,6 @@ fn judge(ask: Ask) -> Result<Point<f64, Logical>, Refused> {
     Ok(origin + ask.at)
 }
 
-/// Offset of `surface` from the root of its subsurface tree.
-fn offset_in_tree(surface: &WlSurface) -> Point<i32, Logical> {
-    let mut offset = Point::default();
-    let mut s = surface.clone();
-    while let Some(parent) = get_parent(&s) {
-        offset += with_states(&s, |st| {
-            st.cached_state
-                .get::<SubsurfaceCachedState>()
-                .current()
-                .location
-        });
-        s = parent;
-    }
-    offset
-}
-
 impl State {
     /// Move the pointer to `at` on `surface` for its client, if the rules allow it.
     pub fn warp(
@@ -98,7 +80,15 @@ impl State {
             .focus
             .as_ref()
             .filter(|(f, _)| Some(f) == seat_focus.as_ref() && root_of(f) == root_of(surface))
-            .map(|(f, o)| *o - offset_in_tree(f).to_f64() + offset_in_tree(surface).to_f64());
+            .and_then(|_| {
+                // The target's own output decides the origin: one surface has one per output.
+                let near = self
+                    .scene
+                    .surface_box(surface, pointer.current_location())?
+                    .loc
+                    + at;
+                Some(self.scene.surface_box(surface, near)?.loc)
+            });
         let target = judge(Ask {
             busy,
             origin,
@@ -260,6 +250,47 @@ mod tests {
         assert_eq!(
             h.state.pointer_location(),
             Point::from((f64::from(sx + 10), f64::from(sy + 20)))
+        );
+    }
+
+    #[test]
+    fn at_a_fractional_scale_a_warp_sends_the_client_the_point_it_asked_for() {
+        let mut h = crate::harness::Harness::new();
+        let o = h.output("TEST-1", 1024, 768);
+        let fractional = smithay::output::Scale::Fractional(1.5);
+        o.change_current_state(None, None, Some(fractional), None);
+        h.state.update_layout();
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "test.warp", 300, 200);
+        let w = h.state.win(t.id).expect("the window");
+        let (x, y) = (w.x, w.y);
+        if w.surface_origin().0 % 2 == 0 {
+            h.state.move_to(t.id, x + 1, y);
+        }
+        let w = h.state.win(t.id).expect("the window");
+        let (surface, (sx, sy)) = (w.wl_surface().clone(), w.surface_origin());
+        assert_eq!(sx % 2, 1, "an odd x lands between device pixels");
+        h.pointer_to(f64::from(sx + 150), f64::from(sy + 100));
+        let enter = (h.state.seat.get_pointer())
+            .and_then(|p| p.last_enter())
+            .expect("an enter");
+        assert_eq!(h.state.warp(&surface, (10.0, 20.0).into(), enter), Ok(()));
+        let (to, origin) = h
+            .state
+            .pointers
+            .focus
+            .clone()
+            .expect("the client has the pointer");
+        assert_eq!(to, surface);
+        let local = h.state.pointer_location() - origin;
+        assert!(
+            (local.x - 10.0).abs() < 1e-9 && (local.y - 20.0).abs() < 1e-9,
+            "sent {local:?}"
+        );
+        assert_eq!(
+            (origin.x * 1.5).fract(),
+            0.0,
+            "{origin:?} is a whole device pixel"
         );
     }
 }

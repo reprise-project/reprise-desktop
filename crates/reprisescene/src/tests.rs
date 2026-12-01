@@ -2118,3 +2118,39 @@ fn a_shared_buffer_draws_the_same_canvas_under_its_own_id_and_a_set_replaces_the
         "the replaced share has the canvas's own Id"
     );
 }
+
+#[test]
+fn at_a_fractional_scale_each_device_pixel_hits_the_leaf_drawn_there_at_a_point_inside_it() {
+    let mut s = TestScene::new();
+    let o = output("O", 0, 0, 150, 150, 1.5);
+    s.add_output(&o);
+    let root = s.root();
+    s.rect_create(root, (100, 100), RED);
+    let t = s.tree_create(root);
+    s.set_position(t, 11, 3);
+    s.set_clip(t, Some(rect(0, 0, 9, 20)));
+    let left = s.rect_create(t, (3, 20), RED);
+    let right = s.rect_create(t, (9, 20), RED);
+    s.set_position(right, 3, 0);
+    let view = View::of(&o).unwrap();
+    let elements = s.render_elements(&mut TestRenderer, &view);
+    let leaves = s.leaves_in(view.area);
+    assert_eq!(leaves.len(), elements.len(), "one element a leaf");
+    for k in 10..40 {
+        let drawn = (elements.iter().zip(&leaves))
+            .find(|(e, _)| e.geometry(view.scale).contains((k, 10)))
+            .map(|(_, &n)| n);
+        for f in [0.1, 0.5, 0.9] {
+            let p = Point::<f64, Physical>::from((f64::from(k) + f, 10.5)).to_logical(view.scale);
+            let h = s.node_at(root, p).unwrap();
+            assert_eq!(Some(h.node), drawn, "device pixel {k} + {f}");
+            let r = s.extents(h.node).unwrap();
+            assert!(
+                r.to_f64().contains(h.at),
+                "{:?} is inside the leaf's {r:?}",
+                h.at
+            );
+        }
+    }
+    assert!([left, right].iter().all(|r| leaves.contains(&r.node())));
+}

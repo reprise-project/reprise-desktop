@@ -20,12 +20,14 @@
 //! primary output is the one drawing it whose overlap with its box is largest.
 
 mod cover;
+mod grid;
 mod node;
 mod query;
 mod render;
 mod scene;
 mod surface;
 
+pub use grid::surface_elements;
 pub use node::{
     BufferId, CustomElement, CustomId, CustomNode, Input, NodeId, NodeType, RectId, SurfaceId,
     TreeId,

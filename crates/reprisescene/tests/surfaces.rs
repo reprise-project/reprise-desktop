@@ -24,7 +24,7 @@ use smithay::{
         backend::{ClientData, ClientId, DisconnectReason},
         protocol::{wl_buffer, wl_surface::WlSurface},
     },
-    utils::{Point, Rectangle, Transform},
+    utils::{Physical, Point, Rectangle, Transform},
     wayland::{
         buffer::BufferHandler,
         compositor::{CompositorClientState, CompositorHandler, CompositorState},
@@ -37,7 +37,7 @@ use wayland_client::{
     protocol::{
         wl_buffer::WlBuffer, wl_callback, wl_compositor::WlCompositor, wl_output::WlOutput,
         wl_region::WlRegion, wl_registry, wl_shm, wl_shm::WlShm, wl_shm_pool::WlShmPool,
-        wl_surface,
+        wl_subcompositor::WlSubcompositor, wl_subsurface::WlSubsurface, wl_surface,
     },
 };
 
@@ -89,6 +89,7 @@ smithay::delegate_dispatch2!(Server);
 #[derive(Default)]
 struct Peer {
     compositor: Option<WlCompositor>,
+    subcompositor: Option<WlSubcompositor>,
     shm: Option<WlShm>,
     outputs: Vec<WlOutput>,
     events: Vec<String>,
@@ -113,6 +114,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for Peer {
                 "wl_compositor" => {
                     state.compositor = Some(registry.bind(name, version.min(6), qh, ()))
                 }
+                "wl_subcompositor" => state.subcompositor = Some(registry.bind(name, 1, qh, ())),
                 "wl_shm" => state.shm = Some(registry.bind(name, 1, qh, ())),
                 "wl_output" => state
                     .outputs
@@ -162,6 +164,8 @@ impl Dispatch<wl_callback::WlCallback, ()> for Peer {
 }
 
 delegate_noop!(Peer: ignore WlCompositor);
+delegate_noop!(Peer: ignore WlSubcompositor);
+delegate_noop!(Peer: ignore WlSubsurface);
 delegate_noop!(Peer: ignore WlShm);
 delegate_noop!(Peer: ignore WlShmPool);
 delegate_noop!(Peer: ignore WlBuffer);
@@ -302,6 +306,45 @@ impl World {
         surface.commit();
         self.pump();
         (surface, self.server.surfaces.last().cloned().unwrap())
+    }
+
+    /// A `w`x`h` surface with a buffer and no input region, client side and server side; a
+    /// desynchronized subsurface of `parent` at `at` if given, placed below it if `below`.
+    fn sized(
+        &mut self,
+        (w, h): (i32, i32),
+        parent: Option<(&wl_surface::WlSurface, (i32, i32), bool)>,
+    ) -> (wl_surface::WlSurface, WlSurface) {
+        let qh = self.queue.handle();
+        let surface = self
+            .peer
+            .compositor
+            .clone()
+            .unwrap()
+            .create_surface(&qh, ());
+        if let Some((parent, (x, y), below)) = parent {
+            let sub = self.peer.subcompositor.clone().unwrap();
+            let sub = sub.get_subsurface(&surface, parent, &qh, ());
+            sub.set_position(x, y);
+            sub.set_desync();
+            if below {
+                sub.place_below(parent);
+            }
+        }
+        let len = (w * h * 4) as usize;
+        let mut file = tempfile::tempfile().unwrap();
+        file.write_all(&vec![0xff; len]).unwrap();
+        let shm = self.peer.shm.as_ref().unwrap();
+        let pool = shm.create_pool(file.as_fd(), len as i32, &qh, ());
+        let buffer = pool.create_buffer(0, w, h, w * 4, wl_shm::Format::Argb8888, &qh, ());
+        surface.attach(Some(&buffer), 0, 0);
+        surface.commit();
+        if let Some((parent, ..)) = parent {
+            parent.commit();
+        }
+        self.pump();
+        let server = self.server.surfaces.last().cloned().unwrap();
+        (surface, server)
     }
 
     /// A 100x100 shm buffer in `format`.
@@ -560,7 +603,7 @@ impl reprisescene::CustomNode<DummyRenderer> for Pane {
     fn elements(
         &self,
         _: &mut DummyRenderer,
-        _: Point<f64, smithay::utils::Physical>,
+        _: Point<f64, Physical>,
         _: smithay::utils::Scale<f64>,
         _: f32,
     ) -> Vec<reprisescene::CustomElement<DummyRenderer>> {
@@ -687,7 +730,7 @@ impl reprisescene::CustomNode<DummyRenderer> for Reading {
     fn elements(
         &self,
         _: &mut DummyRenderer,
-        _: Point<f64, smithay::utils::Physical>,
+        _: Point<f64, Physical>,
         _: smithay::utils::Scale<f64>,
         _: f32,
     ) -> Vec<reprisescene::CustomElement<DummyRenderer>> {
@@ -871,7 +914,7 @@ impl reprisescene::CustomNode<DummyRenderer> for Blending {
     fn elements(
         &self,
         _: &mut DummyRenderer,
-        _: Point<f64, smithay::utils::Physical>,
+        _: Point<f64, Physical>,
         _: smithay::utils::Scale<f64>,
         _: f32,
     ) -> Vec<reprisescene::CustomElement<DummyRenderer>> {
@@ -1159,4 +1202,193 @@ fn frames_come_from_the_primary_output_only() {
     assert_eq!(w.events(), ["frame"]);
     let view = View::of(&w.left).unwrap();
     assert_eq!(view.area.size, (100, 100).into());
+}
+
+/// The surface each device pixel of `pixels` shows in `view` (none for the backdrop) and the
+/// buffer pixel there, against what [`Scene::node_at`] gives for points across that pixel. A
+/// pixel of the root's layout box `root` that no surface draws goes to the root.
+fn pointer_lands_on_drawn_pixels(
+    scene: &Scene<DummyRenderer>,
+    view: &View,
+    surfaces: &[&WlSurface],
+    root: Rectangle<i32, smithay::utils::Logical>,
+    pixels: impl Iterator<Item = (i32, i32)>,
+) {
+    let root_pixels = view.pixels(root);
+    let root_geo = geometry_of(scene, view, surfaces[0]);
+    let elements = scene.render_elements(&mut DummyRenderer, view);
+    let s = view.scale.x;
+    for (k, j) in pixels {
+        let drawn = elements
+            .iter()
+            .find(|e| e.geometry(view.scale).contains((k, j)))
+            .map(|e| (e.id().clone(), e.geometry(view.scale).loc));
+        let drawn = drawn.and_then(|(id, loc)| {
+            let s = surfaces.iter().find(|s| Id::from(**s) == id)?;
+            Some(((*s).clone(), (k - loc.x, j - loc.y)))
+        });
+        let drawn = drawn.or_else(|| {
+            let past = (k - root_geo.loc.x, j - root_geo.loc.y);
+            root_pixels
+                .contains((k, j))
+                .then(|| (surfaces[0].clone(), past))
+        });
+        for (fx, fy) in [(0.1, 0.5), (0.5, 0.5), (0.9, 0.5), (0.5, 0.1), (0.5, 0.9)] {
+            let point = view.area.loc.to_f64()
+                + Point::<f64, Physical>::from((k as f64 + fx, j as f64 + fy))
+                    .to_logical(view.scale);
+            let hit = scene
+                .node_at(scene.root(), point)
+                .expect("the backdrop at least");
+            let landed = hit.surface.map(|surface| {
+                let local = hit.local;
+                (
+                    surface,
+                    ((local.x * s).floor() as i32, (local.y * s).floor() as i32),
+                )
+            });
+            assert_eq!(
+                landed, drawn,
+                "at scale {s}, device pixel ({k}, {j}) + ({fx}, {fy}): the surface and its buffer pixel drawn there"
+            );
+        }
+    }
+}
+
+/// Device pixels from two before to two after `r` along a row and a column through `at`.
+fn across(
+    r: Rectangle<i32, Physical>,
+    at: Point<i32, Physical>,
+) -> impl Iterator<Item = (i32, i32)> {
+    let row = (r.loc.x - 2..r.loc.x + r.size.w + 2).map(move |k| (k, at.y));
+    let column = (r.loc.y - 2..r.loc.y + r.size.h + 2).map(move |j| (at.x, j));
+    row.chain(column)
+}
+
+fn geometry_of(
+    scene: &Scene<DummyRenderer>,
+    view: &View,
+    surface: &WlSurface,
+) -> Rectangle<i32, Physical> {
+    let elements = scene.render_elements(&mut DummyRenderer, view);
+    let e = elements.iter().find(|e| e.id() == &Id::from(surface));
+    e.expect("the surface is drawn").geometry(view.scale)
+}
+
+#[test]
+fn at_a_fractional_scale_a_point_lands_on_the_surface_and_pixel_drawn_under_it() {
+    let mut w = World::new();
+    let (parent_c, parent) = w.sized((41, 31), None);
+    let (_, child) = w.sized((11, 9), Some((&parent_c, (7, 5), false)));
+    let left = w.left.clone();
+    let mut scene = Scene::<DummyRenderer>::new();
+    scene.add_output(&left);
+    let root = scene.root();
+    scene.rect_create(root, (200, 200), [0.0, 0.0, 0.0, 1.0]);
+    let s = scene.surface_create(root, parent.clone());
+    scene.set_position(s, 11, 3);
+    for scale in [1.5, 1.25, 1.75] {
+        let scale = smithay::output::Scale::Fractional(scale);
+        left.change_current_state(None, None, Some(scale), None);
+        let view = View::of(&left).unwrap();
+        let sub = geometry_of(&scene, &view, &child);
+        let pixels = across(
+            geometry_of(&scene, &view, &parent),
+            sub.loc + Point::from((5, 4)),
+        )
+        .chain(across(sub, sub.loc + Point::from((5, 4))));
+        let root = Rectangle::new((11, 3).into(), (41, 31).into());
+        pointer_lands_on_drawn_pixels(&scene, &view, &[&parent, &child], root, pixels);
+    }
+}
+
+#[test]
+fn a_surface_across_two_outputs_takes_points_by_each_output_s_own_pixels() {
+    let mut w = World::new();
+    let (parent_c, parent) = w.sized((41, 31), None);
+    let (_, child) = w.sized((11, 9), Some((&parent_c, (29, 5), false)));
+    let (left, right) = (w.left.clone(), w.right.clone());
+    let fractional = smithay::output::Scale::Fractional;
+    left.change_current_state(None, None, Some(fractional(1.5)), None);
+    right.change_current_state(None, None, Some(fractional(1.25)), Some((67, 0).into()));
+    let mut scene = Scene::<DummyRenderer>::new();
+    scene.add_output(&left);
+    scene.add_output(&right);
+    let root = scene.root();
+    scene.rect_create(root, (200, 200), [0.0, 0.0, 0.0, 1.0]);
+    let s = scene.surface_create(root, parent.clone());
+    scene.set_position(s, 41, 3);
+    let (l, r) = (View::of(&left).unwrap(), View::of(&right).unwrap());
+    assert_eq!(r.area.loc.x, l.area.size.w, "side by side");
+    let on_left = geometry_of(&scene, &l, &parent);
+    let on_right = geometry_of(&scene, &r, &parent);
+    let sub = geometry_of(&scene, &r, &child);
+    let mid = |g: Rectangle<i32, Physical>| g.loc + Point::from((g.size.w / 2, 7));
+    let left_edge = (on_left.loc.x - 2..on_left.loc.x + 3).map(|k| (k, mid(on_left).y));
+    let (root, both) = (
+        Rectangle::new((41, 3).into(), (41, 31).into()),
+        [&parent, &child],
+    );
+    pointer_lands_on_drawn_pixels(&scene, &l, &both, root, left_edge);
+    let right_edge = (0..on_right.loc.x + on_right.size.w + 2).map(|k| (k, mid(sub).y));
+    pointer_lands_on_drawn_pixels(&scene, &r, &both, root, right_edge);
+    pointer_lands_on_drawn_pixels(&scene, &r, &both, root, across(sub, mid(sub)));
+}
+
+#[test]
+fn a_surface_takes_the_pixels_of_its_layout_box_past_what_it_draws_with_the_point_inside_it() {
+    let mut w = World::new();
+    let (_, surface) = w.sized((41, 31), None);
+    let left = w.left.clone();
+    let quarter = smithay::output::Scale::Fractional(1.25);
+    left.change_current_state(None, None, Some(quarter), None);
+    let mut scene = Scene::<DummyRenderer>::new();
+    scene.add_output(&left);
+    let root = scene.root();
+    let s = scene.surface_create(root, surface.clone());
+    scene.set_position(s, 5, 3);
+    let view = View::of(&left).unwrap();
+    let drawn = geometry_of(&scene, &view, &surface);
+    let boxed = view.pixels(Rectangle::new((5, 3).into(), (41, 31).into()));
+    assert_eq!(
+        (drawn.loc.x, drawn.size.w),
+        (6, 51),
+        "41 at 1.25 draws 51 wide"
+    );
+    assert_eq!(
+        boxed.loc.x + boxed.size.w,
+        58,
+        "its layout box ends a pixel later"
+    );
+    let at = |k: i32| pt((f64::from(k) + 0.9) / 1.25, 10.0);
+    let hit = scene.node_at(root, at(57)).unwrap();
+    assert_eq!(hit.surface, Some(surface));
+    assert!(
+        hit.local.x < 41.0,
+        "the point stays inside: {:?}",
+        hit.local
+    );
+    assert_eq!(scene.node_at(root, at(58)), None, "past the layout box");
+}
+
+#[test]
+fn a_surface_that_takes_the_point_keeps_it_from_a_subsurface_below() {
+    let mut w = World::new();
+    let (parent_c, parent) = w.sized((41, 31), None);
+    let (_, child) = w.sized((11, 9), Some((&parent_c, (7, 5), true)));
+    let mut scene = Scene::<DummyRenderer>::new();
+    let root = scene.root();
+    let s = scene.surface_create(root, parent.clone());
+    scene.set_position(s, 10, 10);
+    let els = scene.render_elements(
+        &mut DummyRenderer,
+        &View::new(Rectangle::new((0, 0).into(), (100, 100).into()), 1.0),
+    );
+    assert_eq!(
+        els.last().map(|e| e.id().clone()),
+        Some(Id::from(&child)),
+        "drawn below"
+    );
+    let hit = scene.node_at(root, pt(20.0, 18.0)).unwrap();
+    assert_eq!(hit.surface, Some(parent), "the parent is drawn over it");
 }
