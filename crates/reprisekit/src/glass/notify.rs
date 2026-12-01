@@ -2,7 +2,8 @@
 //! button and the "+N more" chip, each lit glass drawn at the output scale.
 
 use super::paint::dominant_colour;
-use super::{Mode, NotifyStyle};
+use super::tint::{self, Surface};
+use super::{NotifyStyle, Settings};
 use crate::backdrop::corner_radius;
 use crate::raster::{Canvas, Insets, Rect};
 use crate::shape::{
@@ -93,10 +94,11 @@ const AMBIENT_SHADOW: Cast = Cast {
 /// The pool is whole out to `POOL_CORE` of its reach, then fades.
 const POOL_CORE: f64 = 0.35;
 
-/// One mode's sheet glass. `pool` is the light pooled at (0.2 w, 0), reaching 0.8 w
-/// across and 1.5 h down. `shadow` is the key and ambient alphas.
+/// One mode's sheet glass. `veil` lies over the glass colour's plain glass with at least its
+/// alpha, more where the ink needs it ([`veiled`]). `pool` is the light pooled at (0.2 w, 0),
+/// reaching 0.8 w across and 1.5 h down. `shadow` is the key and ambient alphas.
 struct SheetGlass {
-    fill: Ink,
+    veil: Ink,
     rim: Ink,
     hover_rim: Ink,
     top: Ink,
@@ -106,7 +108,7 @@ struct SheetGlass {
 }
 
 const LIGHT_SHEET: SheetGlass = SheetGlass {
-    fill: (WHITE, 97),
+    veil: (WHITE, 40),
     rim: (WHITE, 89),
     hover_rim: (WHITE, 140),
     top: (WHITE, 204),
@@ -116,7 +118,7 @@ const LIGHT_SHEET: SheetGlass = SheetGlass {
 };
 
 const DARK_SHEET: SheetGlass = SheetGlass {
-    fill: (Color::rgb(0x1C, 0x20, 0x26), 140),
+    veil: (Color::rgb(0x1E, 0x1E, 0x1E), 100),
     rim: (WHITE, 46),
     hover_rim: (WHITE, 77),
     top: (WHITE, 77),
@@ -147,13 +149,19 @@ impl NotifyStyle {
     }
 }
 
-pub fn look(mode: Mode) -> NotifyLook {
+/// `s`'s sheets: the focused frame's plain glass in the glass colour ([`tint::plain`]) under the
+/// mode's veil. Glass a frame inks white, dark mode's or Smoked's, takes the dark sheet and its
+/// light inks.
+pub fn look(s: &Settings) -> NotifyLook {
+    let dark = !super::light_glass(s.material, s.mode);
+    let (glass, inks) = match dark {
+        true => (&DARK_SHEET, DARK_INKS),
+        false => (&LIGHT_SHEET, LIGHT_INKS),
+    };
     NotifyLook {
-        inks: match mode {
-            Mode::Light => LIGHT_INKS,
-            Mode::Dark => DARK_INKS,
-        },
-        dark: mode == Mode::Dark,
+        inks,
+        dark,
+        fill: veiled(tint::plain(s, Surface::Active), glass.veil, &inks),
         corner,
         margin,
         sheet,
@@ -164,6 +172,47 @@ pub fn look(mode: Mode) -> NotifyLook {
         chip,
         colour: dominant_colour,
     }
+}
+
+/// The backdrop a sheet's inks are read against.
+const READ_OVER: Color = Color::rgb(0x80, 0x80, 0x80);
+/// The least contrast of the title and body text, and of the app line, over [`READ_OVER`].
+const TEXT_CONTRAST: f64 = 4.5;
+const APP_CONTRAST: f64 = 3.0;
+
+/// `veil` over `glass` at the veil's alpha or the least alpha above it at which `inks` read over
+/// the sheet laid on [`READ_OVER`].
+fn veiled(glass: Px, (veil, least): Ink, inks: &NotifyInks) -> Px {
+    let at = |a: f64| {
+        over(
+            (
+                a,
+                [veil.r, veil.g, veil.b].map(|v| f64::from(v) * a / 255.0),
+            ),
+            glass,
+        )
+    };
+    let reads = |a: f64| {
+        let c = seen(at(a));
+        c.contrast(inks.title) >= TEXT_CONTRAST
+            && c.contrast(inks.text) >= TEXT_CONTRAST
+            && c.contrast(inks.app) >= APP_CONTRAST
+    };
+    let (mut lo, mut hi) = (f64::from(least), 255.0);
+    if reads(lo) {
+        return at(lo);
+    }
+    for _ in 0..16 {
+        let mid = (lo + hi) / 2.0;
+        if reads(mid) { hi = mid } else { lo = mid }
+    }
+    at(hi)
+}
+
+/// The sheet's glass `p` laid on [`READ_OVER`].
+fn seen(p: Px) -> Color {
+    let v = pack(over(p, premul(READ_OVER, 255)));
+    Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
 }
 
 fn corner(shape: SheetShape) -> &'static [i32] {
@@ -335,8 +384,7 @@ impl Halo {
             (&LIGHT_WASH, HALO_RING.0)
         };
         let ring = premul(WHITE, ring);
-        let g = sheet_glass(l);
-        let (fill, pool) = (px(g.fill), px(g.pool));
+        let (fill, pool) = (l.fill, px(sheet_glass(l).pool));
         Some(match spec.tint {
             Some(t) => {
                 let c = toned(t, w.tone);
@@ -415,7 +463,7 @@ fn glass_body(l: &NotifyLook, spec: &SheetSpec, m: Insets, r: f64, d: i32) -> Ca
     let (w, h) = (f64::from(spec.size.0), f64::from(spec.size.1));
     let (sx, sy) = (f64::from(ox), f64::from(oy));
     let glass = Lit {
-        fill: px(g.fill),
+        fill: l.fill,
         rim: px(if spec.hot_close { g.hover_rim } else { g.rim }),
         rim_w: k,
         top: px(g.top),
@@ -721,6 +769,7 @@ mod tests {
 
     use super::*;
     use crate::backdrop::corner_radius;
+    use crate::glass::Mode;
     use crate::interface::Interface;
     use crate::interfaces::theme_for;
     use crate::shape::{over, pack, premul, unpack};
@@ -741,6 +790,13 @@ mod tests {
 
     fn mode(dark: bool) -> Mode {
         if dark { Mode::Dark } else { Mode::Light }
+    }
+
+    fn look(m: Mode) -> NotifyLook {
+        super::look(&Settings {
+            mode: m,
+            ..Settings::default()
+        })
     }
 
     const M: Insets = LOZENGE_MARGIN;
@@ -767,6 +823,122 @@ mod tests {
             })
             .collect();
         crate::pins::check("glass/notify_sheet", &got);
+    }
+
+    fn glass(color: Color, intensity: u8, m: Mode) -> Settings {
+        Settings {
+            color,
+            intensity,
+            mode: m,
+            ..Settings::default()
+        }
+    }
+
+    fn ruby(m: Mode) -> Settings {
+        let ruby = super::super::tint::SWATCHES[7];
+        assert_eq!(ruby.name, "ruby");
+        glass(ruby.color, 100, m)
+    }
+
+    const SLATE: Color = Color::rgb(83, 83, 83);
+
+    /// Every swatch at its own intensity and at 0 and 100, black, white and greys, in every
+    /// material and mode.
+    fn every_glass() -> Vec<Settings> {
+        use super::super::Material;
+        let colours = super::super::tint::SWATCHES
+            .iter()
+            .map(|w| (w.color, w.intensity))
+            .chain([BLACK, WHITE, SLATE].map(|c| (c, 42)));
+        let mut all = Vec::new();
+        for (c, own) in colours {
+            for i in [own, 0, 100] {
+                for m in Mode::ALL {
+                    for material in Material::ALL {
+                        all.push(Settings {
+                            material,
+                            ..glass(c, i, m)
+                        });
+                    }
+                }
+            }
+        }
+        all
+    }
+
+    #[test]
+    fn tinted_sheet_pins_per_shape_mode_and_scale() {
+        let glasses = [
+            ("ruby 100", ruby as fn(Mode) -> Settings),
+            ("slate", |m| glass(SLATE, 53, m)),
+            ("black 0", |m| glass(BLACK, 0, m)),
+        ];
+        let mut got = Vec::new();
+        for d in [1, 2] {
+            for m in Mode::ALL {
+                for (name, s) in &glasses {
+                    let l = super::look(&s(m));
+                    let key = |part: &str| format!("{name} {m:?} {part} {d}");
+                    got.push((key("lozenge"), fnv(&(l.sheet)(&l, &spec(360, 96), d))));
+                    let halo = halo_spec(Some(Color::rgb(0xD0, 0x30, 0x30)));
+                    got.push((key("halo"), fnv(&(l.sheet)(&l, &halo, d))));
+                    got.push((key("bead"), fnv(&(l.bead)(&l, 24, d))));
+                }
+            }
+        }
+        crate::pins::check("glass/notify_sheet_tinted", &got);
+    }
+
+    #[test]
+    fn the_sheet_takes_the_glass_colour_in_either_mode() {
+        for m in Mode::ALL {
+            let sky = seen(look(m).fill);
+            let red = seen(super::look(&ruby(m)).fill);
+            assert!(sky.b > sky.r, "{m:?}: Sky's sheet {sky:?} is blue");
+            assert!(red.r > red.b + 20, "{m:?}: Ruby's sheet {red:?} is red");
+        }
+    }
+
+    #[test]
+    fn a_neutral_glass_gives_a_grey_sheet() {
+        for s in every_glass() {
+            let c = s.color;
+            if c.r != c.g || c.g != c.b {
+                continue;
+            }
+            let p = seen(super::look(&s).fill);
+            let spread = p.r.max(p.g).max(p.b) - p.r.min(p.g).min(p.b);
+            assert!(spread <= 6, "{s:?}: sheet {p:?}");
+        }
+    }
+
+    #[test]
+    fn the_inks_read_on_every_glass() {
+        for s in every_glass() {
+            let l = super::look(&s);
+            let p = seen(l.fill);
+            let (i, at) = (l.inks, |c: Color| p.contrast(c));
+            assert!(
+                at(i.title) >= TEXT_CONTRAST
+                    && at(i.text) >= TEXT_CONTRAST
+                    && at(i.app) >= APP_CONTRAST,
+                "{s:?}: sheet {p:?}: title {:.1}, text {:.1}, app {:.1}",
+                at(i.title),
+                at(i.text),
+                at(i.app)
+            );
+        }
+    }
+
+    #[test]
+    fn smoked_glass_takes_the_dark_sheet_in_light_mode() {
+        let smoked = Settings {
+            material: super::super::Material::Smoked,
+            ..Settings::default()
+        };
+        let l = super::look(&smoked);
+        assert!(l.dark);
+        assert_eq!(l.inks.title, DARK_INKS.title);
     }
 
     #[test]
@@ -932,8 +1104,9 @@ mod tests {
         }
     }
 
+    /// A Halo on a grey glass, so the sheet shows only the icon's wash.
     fn halo_sheet_in(m: Mode, tint: Option<Color>, d: i32) -> Canvas {
-        let l = look(m);
+        let l = super::look(&glass(Color::rgb(0x80, 0x80, 0x80), 42, m));
         (l.sheet)(&l, &halo_spec(tint), d)
     }
 
@@ -977,7 +1150,10 @@ mod tests {
         let (r, b) = (centre_rgb(Some(red)), centre_rgb(Some(blue)));
         assert!(r.0 > r.2 && b.2 > b.0, "the wash takes the icon's colour");
         let plain = centre_rgb(None);
-        assert_eq!(plain.0, plain.2, "no wash without a tint");
+        assert!(
+            plain.0.abs_diff(plain.2) <= 2,
+            "no wash without a tint: {plain:?}"
+        );
     }
 
     #[test]
@@ -1049,7 +1225,7 @@ mod tests {
             );
             let (r, _, b) = over_grey(above);
             assert!(
-                matches!(above >> 24, 60..=245) && r > b,
+                matches!(above >> 24, 60..=250) && r > b,
                 "{m:?}: faint washed glass under the well {above:#010x}"
             );
         }
