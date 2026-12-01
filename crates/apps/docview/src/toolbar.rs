@@ -122,7 +122,7 @@ impl Viewer {
     }
 
     /// Grey the buttons whose rows are greyed, hold the sidebar's down while it is open, and
-    /// grey the page field without a document.
+    /// grey and empty the page field without a document.
     pub(crate) fn sync_toolbar(&mut self) {
         let live: Vec<bool> = BUTTONS
             .iter()
@@ -136,11 +136,15 @@ impl Viewer {
         let open = self.side.is_some() && self.doc.is_some();
         self.tools.bar.latched = open.then_some(SIDEBAR);
         self.field.enabled = self.doc.is_some();
+        self.field.blank = self.doc.is_none();
     }
 
-    /// The "of N" text right of the page field.
-    fn count_text(&self) -> String {
-        tr!("page-count", count = self.page_count().max(1).to_string())
+    /// The "of N" text right of the page field, none without a document.
+    pub(crate) fn count_text(&self) -> String {
+        match self.doc {
+            Some(_) => tr!("page-count", count = self.page_count().max(1).to_string()),
+            None => String::new(),
+        }
     }
 
     /// The toolbar's place under the menu bar, the page field among its buttons.

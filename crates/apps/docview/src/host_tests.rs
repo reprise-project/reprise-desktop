@@ -68,6 +68,18 @@ fn opened(file: Vec<u8>) -> Viewer {
     v
 }
 
+/// The viewer after a file that is not a PDF failed to open, nothing shown before.
+fn unopened() -> Viewer {
+    let mut v = Viewer::new(Some("/docs/zero.pdf".into()));
+    v.load();
+    v.handle(Msg::Opened {
+        generation: v.generation,
+        doc: Err(OpenError::Unreadable("fixture".into())),
+        bytes: None,
+    });
+    v
+}
+
 /// Draws the main window at scale `s` until it wants no more pictures, drawing each want in
 /// process; returns the last canvas.
 fn settle(v: &mut Viewer, ctx: &mut Ctx, s: i32) -> Canvas {
@@ -158,6 +170,9 @@ fn the_main_window_is_pinned_per_interface_and_scale() {
             v.failed.insert(1);
             let c = settle(&mut v, &mut ctx, s);
             got.push((format!("{i:?}@{s} bookmarks"), fnv(&c)));
+            let mut v = unopened();
+            let c = settle(&mut v, &mut ctx, s);
+            got.push((format!("{i:?}@{s} unreadable"), fnv(&c)));
         }
     }
     let file = reprisekit::crate_dir!().join("tests/pins/main_window.txt");
@@ -325,6 +340,24 @@ fn a_document_that_cannot_open_says_why_and_a_failed_page_is_not_asked_again() {
     });
     v.draw(MAIN, &mut c, &ctx);
     assert!(v.wants.is_empty(), "{:?}", v.wants);
+}
+
+#[test]
+fn the_page_field_is_empty_with_no_document() {
+    let mut v = unopened();
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    assert_eq!(
+        (v.field.shown(), v.count_text()),
+        (String::new(), String::new())
+    );
+    assert!(!v.field.enabled);
+    let mut v = opened(fixture::pages(&[(612, 792); 3]));
+    settle(&mut v, &mut ctx, 1);
+    assert_eq!(
+        (v.field.shown(), v.count_text()),
+        ("1".into(), tr!("page-count", count = "3"))
+    );
 }
 
 #[test]
