@@ -380,11 +380,14 @@ impl Layout {
         Rect::new(x, y, label_w, self.text.len(LINE_H))
     }
 
-    /// Weekday letter `i`'s text box in the band.
+    /// Weekday head `i`'s text box in the band: from its column's letter up to 2 px short of the
+    /// next one's, or the band's end, so a two-letter head ("Sz") draws whole. A band narrower
+    /// than its columns still gives each head its own column's width.
     fn letter_box(&self, i: usize) -> Rect {
         let x = self.col_at(i, 6);
         let y = self.band.y + self.text.len(3);
-        Rect::new(x, y, self.col_at(i, 18) - x, self.text.len(LINE_H))
+        let right = (self.col_at(i + 1, 4).min(self.band.right())).max(self.col_at(i, 18));
+        Rect::new(x, y, right - x, self.text.len(LINE_H))
     }
 }
 
@@ -1381,6 +1384,28 @@ mod tests {
             (l.band.bottom()..H).all(|y| (0..W).all(|x| en.get(x, y) == local.get(x, y))),
             "the days draw the same"
         );
+    }
+
+    #[test]
+    fn two_letter_weekday_heads_fit_their_boxes_in_every_look_and_text_size() {
+        use crate::interface::Interface;
+        let heads = [
+            "Sz", "Cs", "Ħm", "Ġm", "Mz", "Mc", "CN", "T7", "Ня", "Мя", "Пү", "Kh", "Dg.",
+        ];
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for pct in [100, 125, 150, 200] {
+                let theme = crate::interfaces::theme_for(i).with_text_size(pct);
+                let text = TextRenderer::load(&theme.fonts);
+                let cm = theme.controls();
+                let (w, h) = size(&cm);
+                let l = layout(Rect::new(0, 0, w, h), &cm);
+                for (col, head) in heads.iter().enumerate() {
+                    let w = text.measure(head, false, theme.fonts.size_px);
+                    let room = l.letter_box(col % 7).width;
+                    assert!(w <= room, "{head} ({w} px) in {room} px, {i:?} at {pct}%");
+                }
+            }
+        }
     }
 
     /// At 150% and 200% the grid's columns, rows and number boxes grow with the text, the 2 px
