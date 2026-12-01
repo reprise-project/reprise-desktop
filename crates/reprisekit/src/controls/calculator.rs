@@ -3,6 +3,7 @@
 //! the expression and evaluates it with precedence through [`crate::calc`] (14).
 
 use crate::calc;
+use crate::i18n::Separators;
 use crate::textedit::keysym;
 
 pub mod view;
@@ -13,6 +14,9 @@ mod tests;
 
 /// Typed digits beyond this are dropped: past 15 an f64 no longer holds them all.
 pub const MAX_DIGITS: usize = 15;
+
+/// The longest text [`Calc::paste`] takes, in bytes.
+pub const MAX_PASTE: usize = 256;
 /// The history keeps this many lines, dropping the oldest.
 pub const HISTORY: usize = 100;
 
@@ -138,7 +142,12 @@ pub fn input_for(sym: u32, ch: Option<char>, ctrl: bool) -> Option<Input> {
         F9 => return Some(Input::Func(Func::Negate)),
         _ => {}
     }
-    Some(match ch? {
+    input_for_char(ch?)
+}
+
+/// The input the character `c` stands for, as typed or pasted.
+fn input_for_char(c: char) -> Option<Input> {
+    Some(match c {
         c @ '0'..='9' => Input::Digit(c as u8 - b'0'),
         '.' | ',' => Input::Point,
         c @ ('+' | '-' | '*' | '/' | '^') => Input::Op(c),
@@ -165,6 +174,54 @@ pub fn input_for(sym: u32, ch: Option<char>, ctrl: bool) -> Option<Input> {
 }
 
 const F9: u32 = 0xffc6;
+
+/// `text` with the locale's `seps` read as the calculator does: a group separator before
+/// exactly three digits in a number's whole part is dropped (never after a lone leading 0),
+/// and the decimal separator, a point or a comma anywhere else is the point. None when a
+/// number then holds two points ("1.234,5" read with English separators).
+fn ungrouped(text: &str, seps: &Separators) -> Option<String> {
+    let one = |s: &str| {
+        let mut c = s.chars();
+        c.next().filter(|_| c.next().is_none())
+    };
+    let (group, decimal) = (one(&seps.group), one(&seps.decimal));
+    let chars: Vec<char> = text.chars().collect();
+    let digit = |j: usize| chars.get(j).is_some_and(char::is_ascii_digit);
+    let mut out = String::with_capacity(text.len());
+    let mut in_fraction = false;
+    let mut whole = String::new();
+    let mut grouped = false;
+    for (i, &c) in chars.iter().enumerate() {
+        let point = Some(c) == decimal || matches!(c, '.' | ',');
+        if Some(c) != group && !point {
+            if c.is_ascii_digit() {
+                if !in_fraction {
+                    whole.push(c);
+                }
+            } else {
+                (in_fraction, grouped) = (false, false);
+                whole.clear();
+            }
+            out.push(c);
+            continue;
+        }
+        let groups = Some(c) == group
+            && !in_fraction
+            && (grouped || ((1..=3).contains(&whole.len()) && whole != "0"))
+            && (1..=3).all(|k| digit(i + k))
+            && !digit(i + 4);
+        if groups {
+            grouped = true;
+            continue;
+        }
+        if in_fraction {
+            return None;
+        }
+        in_fraction = true;
+        out.push('.');
+    }
+    Some(out)
+}
 
 fn letter(sym: u32) -> Option<char> {
     char::from_u32(sym)
@@ -334,19 +391,59 @@ impl Calc {
         }
     }
 
-    /// Shows the number `text` is, or works out the expression it is in Scientific; false
-    /// when it is neither.
+    /// Shows the number `text` is, or works out the expression it is: in Standard key by key
+    /// as if typed, in Scientific whole, a trailing `=` dropped. Separators are read with the
+    /// locale's ([`ungrouped`]). False, with nothing changed, when `text` is neither, holds a
+    /// number with two points or one longer than [`MAX_DIGITS`], or is longer than
+    /// [`MAX_PASTE`].
     pub fn paste(&mut self, text: &str) -> bool {
-        let text: String = text.trim().chars().filter(|c| *c != ' ').collect();
-        let v = match self.mode {
-            Mode::Standard => text.parse::<f64>().ok().filter(|v| v.is_finite()),
-            Mode::Scientific => calc::value(&text),
-        };
-        let Some(v) = v else {
+        self.paste_read(text, crate::i18n::separators())
+    }
+
+    fn paste_read(&mut self, text: &str, seps: &Separators) -> bool {
+        if text.len() > MAX_PASTE {
+            return false;
+        }
+        let text: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+        let Some(text) = ungrouped(&text, seps) else {
             return false;
         };
-        self.error = None;
-        self.set_value(v);
+        if let Some(v) = text.parse::<f64>().ok().filter(|v| v.is_finite()) {
+            self.error = None;
+            self.set_value(v);
+            return true;
+        }
+        match self.mode {
+            Mode::Standard => self.paste_keys(&text),
+            Mode::Scientific => match calc::value(text.trim_end_matches('=')) {
+                Some(v) => {
+                    self.error = None;
+                    self.set_value(v);
+                    true
+                }
+                None => false,
+            },
+        }
+    }
+
+    /// Feeds `text` a key at a time when every character is a Standard key and no number is
+    /// longer than [`MAX_DIGITS`]; digits start a new number.
+    fn paste_keys(&mut self, text: &str) -> bool {
+        let too_long =
+            (text.split(|c: char| !c.is_ascii_digit())).any(|run| run.len() > MAX_DIGITS);
+        if too_long {
+            return false;
+        }
+        let inputs: Option<Vec<Input>> = (text.chars())
+            .map(|c| input_for_char(c).filter(|i| !i.scientific()))
+            .collect();
+        let Some(inputs) = inputs.filter(|i| !i.is_empty()) else {
+            return false;
+        };
+        self.settle();
+        for input in inputs {
+            self.input(input);
+        }
         true
     }
 

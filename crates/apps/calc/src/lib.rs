@@ -311,6 +311,8 @@ impl App for Calculator {
             Event::Pasted(text) => {
                 if self.calc.paste(text) {
                     calculator::follow(&mut self.form, &self.calc);
+                } else if !text.trim().is_empty() {
+                    repriseapp::sound::event(repriseapp::sound::Event::Warning);
                 }
                 Reply::redraw()
             }

@@ -377,16 +377,74 @@ fn an_open_parenthesis_drops_the_function_it_replaces() {
 }
 
 #[test]
-fn paste_shows_a_number_or_works_an_expression_in_scientific() {
-    let mut calc = Calc::new(Mode::Standard);
-    assert!(calc.paste(" 42.5\n"));
-    assert_eq!(calc.display(), "42.5");
-    assert!(!calc.paste("2+3"), "Standard takes only numbers");
-    assert!(!calc.paste("hello"));
+fn paste_shows_a_number_or_works_an_expression_as_typed() {
+    let pasted = |mode: Mode, text: &str| {
+        let mut calc = after(mode, "7");
+        let taken = calc.paste(text);
+        if !taken {
+            assert_eq!(calc.display(), "7", "a refused paste changes nothing");
+        }
+        taken.then(|| calc.display())
+    };
+    for mode in [Mode::Standard, Mode::Scientific] {
+        assert_eq!(pasted(mode, " 42.5\n").as_deref(), Some("42.5"));
+        assert_eq!(pasted(mode, "12+3=").as_deref(), Some("15"), "{mode:?}");
+        assert_eq!(
+            pasted(mode, "1,234.5").as_deref(),
+            Some("1234.5"),
+            "{mode:?}"
+        );
+        assert_eq!(pasted(mode, "1,234,567").as_deref(), Some("1234567"));
+        assert_eq!(
+            pasted(mode, "1,5").as_deref(),
+            Some("1.5"),
+            "a lone comma is the point"
+        );
+        assert_eq!(pasted(mode, "0,125").as_deref(), Some("0.125"));
+        assert_eq!(pasted(mode, "1.234,5"), None, "two points");
+        assert_eq!(pasted(mode, "5\u{ff0d}3"), None, "not a key's character");
+        assert_eq!(pasted(mode, "hello"), None);
+        assert_eq!(pasted(mode, ""), None);
+    }
+    assert_eq!(pasted(Mode::Standard, "50+10%").as_deref(), Some("5"));
+    assert_eq!(pasted(Mode::Standard, "sin 30"), None, "a Scientific key");
+    assert_eq!(
+        pasted(Mode::Standard, "99999999999999999999+1="),
+        None,
+        "a number longer than the display"
+    );
+    assert_eq!(
+        pasted(Mode::Scientific, "1,234.5 + 3").as_deref(),
+        Some("1237.5")
+    );
     let mut sci = Calc::new(Mode::Scientific);
     assert!(sci.paste("2 + 3*4"));
     assert_eq!(sci.display(), "14");
     assert_eq!(sci.copy_text().as_deref(), Some("14"));
+    assert_eq!(
+        pasted(Mode::Standard, &"1".repeat(MAX_PASTE + 1)),
+        None,
+        "too long"
+    );
+}
+
+#[test]
+fn paste_reads_a_comma_decimal_locales_separators() {
+    let seps = crate::i18n::Separators {
+        group: ".".into(),
+        decimal: ",".into(),
+    };
+    for mode in [Mode::Standard, Mode::Scientific] {
+        let pasted = |text: &str| {
+            let mut calc = Calc::new(mode);
+            calc.paste_read(text, &seps).then(|| calc.display())
+        };
+        assert_eq!(pasted("0,125").as_deref(), Some("0.125"), "{mode:?}");
+        assert_eq!(pasted("3,141").as_deref(), Some("3.141"), "{mode:?}");
+        assert_eq!(pasted("1.234,5").as_deref(), Some("1234.5"), "{mode:?}");
+        assert_eq!(pasted("1.234.567").as_deref(), Some("1234567"), "{mode:?}");
+        assert_eq!(pasted("1,5,5"), None, "{mode:?}: two points");
+    }
 }
 
 #[test]

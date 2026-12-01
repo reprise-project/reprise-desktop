@@ -224,7 +224,7 @@ fn number_formatter<M>(v: &Value, _: &M) -> Option<String> {
     }
 }
 
-fn separators() -> &'static Separators {
+pub(crate) fn separators() -> &'static Separators {
     static SEPARATORS: OnceLock<Separators> = OnceLock::new();
     SEPARATORS.get_or_init(|| {
         separators_from(|| {
