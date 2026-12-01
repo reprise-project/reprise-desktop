@@ -1,0 +1,4 @@
+Glass ruby 100 Light 1 lit 94b3ada2c127581a
+Glass ruby 100 Light 2 lit 112c2d430dddc414
+Glass ruby 100 Dark 1 lit 419f50317aeeaa03
+Glass ruby 100 Dark 2 lit ef8719390068139f

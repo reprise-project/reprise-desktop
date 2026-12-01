@@ -1,0 +1,8 @@
+ruby 100 Light idle 1 896f9d26bd434449
+ruby 100 Light zone lit 1 bc86b9543a76fc75
+ruby 100 Dark idle 1 896f9d26bd434449
+ruby 100 Dark zone lit 1 bc86b9543a76fc75
+ruby 100 Light idle 2 a44d0938d01d13f1
+ruby 100 Light zone lit 2 a9f722c71fd944e1
+ruby 100 Dark idle 2 a44d0938d01d13f1
+ruby 100 Dark zone lit 2 a9f722c71fd944e1

@@ -159,6 +159,15 @@ impl Tint {
         }
     }
 
+    /// This tint with its colour scaled by at least `gain`; a glass with no colour has no hue to
+    /// turn to, and keeps the inks' own.
+    pub(super) fn at_least(self, gain: f64) -> Tint {
+        Tint {
+            turn: if self.gain == 0.0 { 0.0 } else { self.turn },
+            gain: self.gain.max(gain),
+        }
+    }
+
     pub(super) fn ink(self, v: u32) -> u32 {
         let [y, cb, cr] = ycc([16, 8, 0].map(|s| f64::from((v >> s) & 0xFF)));
         let (sin, cos) = self.turn.sin_cos();

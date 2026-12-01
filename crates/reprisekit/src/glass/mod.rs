@@ -460,6 +460,7 @@ pub(crate) fn build(s: &Settings) -> crate::style::Style {
 /// the design's size and magnified by the draw.
 fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
     let is_dark = s.mode == Mode::Dark;
+    let tint = navrow::Tint::new(s);
     let (title_ink, title) = caption_ink(s.material, s.mode);
     let lazy = |paint: fn(&Settings, i32) -> PartImage| {
         let s = *s;
@@ -491,6 +492,7 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
             tint::lift(s, tint::Surface::Active),
             tint::lift(s, tint::Surface::Inactive),
         ],
+        accent: accent(s, tint),
     })
     .with_caption_title(title)
     .with_text_px(text_font().size_px)
@@ -644,7 +646,6 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
         .fold(style, |st, (part, paint)| {
             st.with_painted(part, move || ink((part, paint(scale))).1)
         });
-    let tint = navrow::Tint::new(s);
     let style = navrow::glass_painters()
         .into_iter()
         .fold(style, |st, (part, paint)| {
@@ -858,7 +859,7 @@ fn colors(mode: Mode) -> ColorScheme {
         button_light: DIALOG_FACE,
         menu: DIALOG_FACE,
         button_shadow: Color::rgb(0x9D, 0x9E, 0x9E),
-        hilight: Color::rgb(0x1A, 0x6E, 0xE0),
+        hilight: SELECTION,
         ..ColorScheme::default()
     };
     if mode == Mode::Light {
@@ -884,6 +885,41 @@ fn colors(mode: Mode) -> ColorScheme {
         hot_light: Color::rgb(0x62, 0xA8, 0xFF),
         ..light
     }
+}
+
+const SELECTION: Color = Color::rgb(0x1A, 0x6E, 0xE0);
+
+/// The least share of [`SELECTION`]'s colour the accent keeps, so a grey or faint glass still
+/// marks its focused item apart from the rest.
+const ACCENT_GAIN: f64 = 0.8;
+
+/// The least OKLab distance between the accent and a free item on the panel
+/// ([`snappicker::free_tile`]).
+const ACCENT_APART: f32 = 0.16;
+
+/// [`SELECTION`] turned to `s`'s glass colour by `tint` ([`navrow::Tint`]), keeping at least
+/// [`ACCENT_GAIN`] of its colour, then moved in lightness away from a free item on the panel until
+/// [`ACCENT_APART`] from it: [`SELECTION`] itself under Sky at the default intensity.
+fn accent(s: &Settings, tint: navrow::Tint) -> Color {
+    use crate::oklab::{color_of, lab_of};
+    let v = tint.at_least(ACCENT_GAIN).ink(SELECTION.argb() & 0xFF_FFFF);
+    let turned = Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8);
+    let free = lab_of(snappicker::free_tile(s));
+    let apart = |c: Color| {
+        let l = lab_of(c);
+        (0..3).map(|i| (l[i] - free[i]).powi(2)).sum::<f32>().sqrt()
+    };
+    let mut lab = lab_of(turned);
+    let step = match lab[0] < free[0] || (lab[0] == free[0] && free[0] > 0.5) {
+        true => -0.01,
+        false => 0.01,
+    };
+    let mut c = turned;
+    while apart(c) < ACCENT_APART && (0.0..=1.0).contains(&(lab[0] + step)) {
+        lab[0] += step;
+        c = color_of(lab);
+    }
+    c
 }
 
 /// A tooltip's text in `mode`: `popups::TOOLTIP_INK`, remapped when dark.

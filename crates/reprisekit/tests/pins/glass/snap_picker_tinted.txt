@@ -1,0 +1,24 @@
+ruby 100 Light idle 1 896f9d26bd434449
+ruby 100 Light zone lit 1 c93efeedfc68149d
+slate Light idle 1 4007c597ef225bc5
+slate Light zone lit 1 4fb1172b3e2f9e59
+black 0 Light idle 1 ea17f535e3d72c9d
+black 0 Light zone lit 1 fd51c39142f7f245
+ruby 100 Dark idle 1 896f9d26bd434449
+ruby 100 Dark zone lit 1 c93efeedfc68149d
+slate Dark idle 1 4007c597ef225bc5
+slate Dark zone lit 1 4fb1172b3e2f9e59
+black 0 Dark idle 1 ea17f535e3d72c9d
+black 0 Dark zone lit 1 fd51c39142f7f245
+ruby 100 Light idle 2 a44d0938d01d13f1
+ruby 100 Light zone lit 2 7d79d2eea3846ac1
+slate Light idle 2 dc6919cc8f4efb79
+slate Light zone lit 2 ba6bf956d525f7b1
+black 0 Light idle 2 a13050f4287289d9
+black 0 Light zone lit 2 59cf28ea25c0c729
+ruby 100 Dark idle 2 a44d0938d01d13f1
+ruby 100 Dark zone lit 2 7d79d2eea3846ac1
+slate Dark idle 2 dc6919cc8f4efb79
+slate Dark zone lit 2 ba6bf956d525f7b1
+black 0 Dark idle 2 a13050f4287289d9
+black 0 Dark zone lit 2 59cf28ea25c0c729
