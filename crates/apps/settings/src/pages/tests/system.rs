@@ -350,58 +350,65 @@ fn advanced_groups_what_has_no_other_page() {
     let p = Page::Advanced;
     assert_eq!(rect(&s, p, "task_manager"), Rect::new(20, 60, 358, 20));
     assert_eq!(rect(&s, p, "restart_notice"), Rect::new(20, 90, 13, 13));
-    assert_eq!(rect(&s, p, "turnoff_group"), Rect::new(20, 112, 358, 74));
-    assert_eq!(rect(&s, p, "standby"), Rect::new(94, 130, 101, 20));
-    assert_eq!(rect(&s, p, "poweroff"), Rect::new(265, 130, 101, 20));
-    assert_eq!(rect(&s, p, "reboot"), Rect::new(94, 156, 101, 20));
-    assert_eq!(rect(&s, p, "hibernate"), Rect::new(265, 156, 101, 20));
+    assert_eq!(rect(&s, p, "turnoff_group"), Rect::new(20, 112, 358, 93));
+    assert_eq!(rect(&s, p, "standby"), Rect::new(32, 142, 163, 20));
+    assert_eq!(rect(&s, p, "poweroff"), Rect::new(203, 142, 163, 20));
+    assert_eq!(rect(&s, p, "reboot"), Rect::new(32, 179, 163, 20));
+    assert_eq!(rect(&s, p, "hibernate"), Rect::new(203, 179, 163, 20));
     let d = Settings::default();
     use reprisekit::interface::Interface;
-    // Glass's wider face scrolls the longest defaults by a few px in these fields.
-    for i in [Interface::Classic, Interface::Blue] {
-        let theme = reprisekit::interfaces::theme_for(i);
-        let text = TextRenderer::load(&theme.fonts);
-        for (id, cmd) in [
-            ("standby", &d.standby),
-            ("poweroff", &d.poweroff),
-            ("reboot", &d.reboot),
-            ("hibernate", &d.hibernate),
-        ] {
-            let r = rect(&s, p, id);
-            let mut c = Canvas::new(r.right() as u32, r.bottom() as u32);
-            let inner = reprisekit::look::widgets::draw_edit_field(
-                &mut c,
-                &theme.paint(),
-                r,
-                theme.colors.window,
-                false,
-                reprisekit::look::widgets::Interaction::Idle,
-            );
-            assert!(
-                text.measure(cmd, false, theme.fonts.size_px) <= inner.width,
-                "{cmd} shows whole in {id} under {i:?}"
-            );
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        for pct in [100, 150, 200] {
+            let theme = reprisekit::interfaces::theme_for(i).with_text_size(pct);
+            let (u, px) = (theme.text, theme.fonts.size_px);
+            let text = TextRenderer::load(&theme.fonts);
+            for (label, id, cmd) in [
+                ("standby_label", "standby", &d.standby),
+                ("poweroff_label", "poweroff", &d.poweroff),
+                ("reboot_label", "reboot", &d.reboot),
+                ("hibernate_label", "hibernate", &d.hibernate),
+            ] {
+                let words = lines(&s, p, label)[0].replace('&', "");
+                assert!(
+                    text.measure(&words, false, px) <= u.len(rect(&s, p, label).width),
+                    "{words} fits its label under {i:?} at {pct}%"
+                );
+                let r = u.rect(rect(&s, p, id));
+                let mut c = Canvas::new(r.right() as u32, r.bottom() as u32);
+                let inner = reprisekit::look::widgets::draw_edit_field(
+                    &mut c,
+                    &theme.paint(),
+                    r,
+                    theme.colors.window,
+                    false,
+                    reprisekit::look::widgets::Interaction::Idle,
+                );
+                assert!(
+                    text.measure(cmd, false, px) <= inner.width,
+                    "{cmd} shows whole in {id} under {i:?} at {pct}%"
+                );
+            }
         }
     }
-    assert_eq!(rect(&s, p, "storage_group"), Rect::new(20, 194, 358, 66));
+    assert_eq!(rect(&s, p, "storage_group"), Rect::new(20, 213, 358, 66));
     assert_eq!(
         rect(&s, p, "low_space_percent"),
-        Rect::new(150, 212, 50, 20)
+        Rect::new(150, 231, 50, 20)
     );
-    assert_eq!(rect(&s, p, "low_space_note").y, 236);
-    assert_eq!(rect(&s, p, "thumbs_group"), Rect::new(20, 268, 358, 92));
-    assert_eq!(rect(&s, p, THUMBS), Rect::new(GX, 290, 13, 13));
-    assert_eq!(rect(&s, p, THUMBS_CLEARED).y, 290);
-    assert_eq!(rect(&s, p, THUMBS_CLEAR), Rect::new(291, 308, 75, 23));
+    assert_eq!(rect(&s, p, "low_space_note").y, 255);
+    assert_eq!(rect(&s, p, "thumbs_group"), Rect::new(20, 287, 358, 92));
+    assert_eq!(rect(&s, p, THUMBS), Rect::new(GX, 309, 13, 13));
+    assert_eq!(rect(&s, p, THUMBS_CLEARED).y, 309);
+    assert_eq!(rect(&s, p, THUMBS_CLEAR), Rect::new(291, 327, 75, 23));
     let mb = rect(&s, p, THUMBS_MB);
-    assert_eq!(mb.y, 310);
+    assert_eq!(mb.y, 329);
     let units = rect(&s, p, THUMBS_SIZE[2]);
-    assert_eq!((units.x, units.y), (mb.right() + 4, 314));
-    assert_eq!(rect(&s, p, THUMBNAILERS), Rect::new(GX, 338, 13, 13));
-    assert_eq!(rect(&s, p, DEBUG_OVERLAY), Rect::new(20, 368, 13, 13));
-    assert_eq!(rect(&s, p, DEBUG_IN_CAPTURES), Rect::new(38, 386, 13, 13));
-    assert_eq!(rect(&s, p, "note"), Rect::new(20, 404, 275, 26));
-    assert_eq!(rect(&s, p, EDIT_FILE), Rect::new(303, 404, 75, 23));
+    assert_eq!((units.x, units.y), (mb.right() + 4, 333));
+    assert_eq!(rect(&s, p, THUMBNAILERS), Rect::new(GX, 357, 13, 13));
+    assert_eq!(rect(&s, p, DEBUG_OVERLAY), Rect::new(20, 387, 13, 13));
+    assert_eq!(rect(&s, p, DEBUG_IN_CAPTURES), Rect::new(38, 405, 13, 13));
+    assert_eq!(rect(&s, p, "note"), Rect::new(20, 423, 275, 26));
+    assert_eq!(rect(&s, p, EDIT_FILE), Rect::new(303, 423, 75, 23));
     inside_page(&s, p);
 }
 
