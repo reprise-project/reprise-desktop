@@ -105,6 +105,20 @@ impl Undoable {
         }
     }
 
+    /// Whether reversing it acts on `path`, on an item inside it or on a folder holding it.
+    fn touches(&self, path: &Path) -> bool {
+        let near = |p: &Path| p.starts_with(path) || path.starts_with(p);
+        match self {
+            Undoable::Move { from, to, .. } | Undoable::Rename { from, to, .. } => {
+                near(from) || near(to)
+            }
+            Undoable::Trash(t) => near(&t.original),
+            Undoable::Copied(p, _) | Undoable::Extracted(p, _) | Undoable::New(p, _) => near(p),
+            Undoable::InZip { zip, .. } => near(zip),
+            Undoable::Batch(items) => items.iter().any(|i| i.touches(path)),
+        }
+    }
+
     /// Add to `out` the folders reversing this adds an entry to or takes
     /// one from, each once.
     fn dirs(&self, out: &mut Vec<PathBuf>) {
@@ -936,6 +950,20 @@ impl UndoStack {
         }
     }
 
+    /// Drops what removing `erased` for good leaves Undo unable to replay: each entry that acts on
+    /// an erased item, and every entry older than the newest of those, since Undo goes newest
+    /// first and never past one it cannot reverse. The Redo list likewise; newer entries stay.
+    pub fn forget_erased(&mut self, erased: &[PathBuf]) {
+        let hit = |u: &Undoable| erased.iter().any(|e| u.touches(e));
+        if let Some(i) = self.entries.iter().rposition(|(_, u)| hit(u)) {
+            self.entries.drain(..=i);
+            self.epoch += 1;
+        }
+        if let Some(i) = self.redo.iter().rposition(|r| hit(&r.item)) {
+            self.redo.drain(..=i);
+        }
+    }
+
     /// Drop every undo that would put a file back from the trash. Emptying
     /// the trash makes a `Trash` entry unreversible but not a move, rename
     /// or creation; a batch keeps whatever survives.
@@ -1288,6 +1316,35 @@ mod tests {
         assert!(!t.path().join("Trash/files/a").exists(), "a made room");
         assert_eq!(u.entries.len(), 1, "a's undo went with it");
         assert!(matches!(&u.entries[0].1, Undoable::Trash(t) if *t == b));
+    }
+
+    #[test]
+    fn an_erased_item_drops_its_entries_and_the_older_ones_and_keeps_the_newer() {
+        let p = |n: &str| PathBuf::from("/home/u").join(n);
+        let renamed = |from: &str, to: &str| Undoable::Rename {
+            from: p(from),
+            to: p(to),
+            id: None,
+        };
+        let mut u = UndoStack::default();
+        u.push(renamed("old.txt", "older.txt"));
+        u.push(Undoable::Copied(p("Sub/big.bin"), None));
+        u.push(renamed("a.txt", "b.txt"));
+        u.forget_erased(&[p("Sub")]);
+        let left: Vec<_> = u.entries.iter().map(|(_, e)| e.label()).collect();
+        assert_eq!(
+            left,
+            [Some("Undo Rename")],
+            "the copy and what came before it go"
+        );
+        assert!(matches!(&u.entries[0].1, Undoable::Rename { to, .. } if *to == p("b.txt")));
+
+        u.forget_erased(&[p("elsewhere.log")]);
+        assert_eq!(
+            u.entries.len(),
+            1,
+            "an erase no entry touches drops nothing"
+        );
     }
 
     #[test]

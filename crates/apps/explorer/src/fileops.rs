@@ -2109,12 +2109,8 @@ impl Explorer {
         ctx: &mut Ctx,
     ) -> Reply {
         let (Some(no_bin), Some((entry, items))) = (reprisefs::undo::NoBin::of(e), left) else {
-            let e = e.to_string();
-            let text = match redoing {
-                true => tr!("fileops-redo-failed-cannot-redo-e", e = e),
-                false => tr!("fileops-undo-failed-cannot-undo-e", e = e),
-            };
-            return self.message_box(&tr!("fileops-undo-failed-error"), text, ctx);
+            let (title, text) = undo_failure(e, redoing);
+            return self.message_box(&title, text, ctx);
         };
         let many = items > 1;
         let is_dir = no_bin.path.is_dir() && !no_bin.path.is_symlink();
@@ -2266,6 +2262,16 @@ impl ReadSide {
 #[cfg(test)]
 #[path = "fileops_tests.rs"]
 mod tests;
+
+/// The title and text of the box an Undo, or a Redo when `redoing`, that `e` stopped shows.
+pub(crate) fn undo_failure(e: &std::io::Error, redoing: bool) -> (String, String) {
+    let e = e.to_string();
+    let e = e.trim_end_matches('.');
+    match redoing {
+        true => (tr!("redo-failed-title"), tr!("redo-failed", e = e)),
+        false => (tr!("undo-failed-title"), tr!("undo-failed", e = e)),
+    }
+}
 
 /// The 32 px picture a delete question about one file or folder shows.
 fn question_icon(ctx: &mut Ctx, is_dir: bool) -> IconSlot {

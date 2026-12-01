@@ -19,7 +19,8 @@ use std::path::PathBuf;
 /// What a removal is for, which says what its end does with the results.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Purpose {
-    /// Delete or Shift+Delete outside the bin: one undo for what went to the bin.
+    /// Delete or Shift+Delete outside the bin: one undo for what went to the bin; what it deleted
+    /// for good takes the entries that reach it off the history.
     Delete,
     /// Delete in the bin: the items' undos go.
     EraseFromBin,
@@ -63,6 +64,9 @@ pub(crate) struct Removing {
     batch: Vec<Undoable>,
     /// Paths whose undos no longer apply: purged to make room, erased or restored.
     gone: Vec<PathBuf>,
+    /// What a Delete removed for good, which no Undo puts back: the history drops the entries
+    /// that reach it ([`reprisefs::undo::SharedUndo::forget_erased`]).
+    erased: Vec<PathBuf>,
     done: usize,
     failed: Option<(String, String)>,
     undo: Option<Undoing>,
@@ -239,6 +243,7 @@ impl Explorer {
             progress,
             batch: Vec::new(),
             gone: Vec::new(),
+            erased: Vec::new(),
             done: 0,
             failed: None,
             undo: p.undo,
@@ -259,7 +264,13 @@ impl Explorer {
                             r.batch.push(Undoable::Trash(trashed));
                             r.gone.extend(purged);
                         }
-                        Removed::Erased | Removed::Restored(_) => r.gone.push(path),
+                        Removed::Erased => {
+                            if r.purpose == Purpose::Delete {
+                                r.erased.push(path.clone());
+                            }
+                            r.gone.push(path);
+                        }
+                        Removed::Restored(_) => r.gone.push(path),
                         Removed::Emptied(n) => log::info!("explorer: emptied {n} items"),
                         Removed::Undone(mut done) => {
                             r.gone.append(&mut done.purged);
@@ -330,16 +341,8 @@ impl Explorer {
         self.job_ended(&r.progress.meter, ctx);
         let undo_failed = r.undo.as_ref().and_then(|u| u.error.as_ref());
         let redoing = r.undo.as_ref().is_some_and(|u| u.undo.redoing());
-        let failed = (r.failed.as_ref().cloned()).or_else(|| {
-            undo_failed.map(|e| {
-                let e = e.to_string();
-                let text = match redoing {
-                    true => tr!("removing-poll-removal-cannot-redo-e", e = e),
-                    false => tr!("removing-poll-removal-cannot-undo-e", e = e),
-                };
-                (tr!("removing-poll-removal-error"), text)
-            })
-        });
+        let failed = (r.failed.as_ref().cloned())
+            .or_else(|| undo_failed.map(|e| crate::fileops::undo_failure(e, redoing)));
         r.progress.ended(r.done, failed.as_ref());
         self.publish_task_progress();
         let emptied =
@@ -358,11 +361,12 @@ impl Explorer {
                 .map(PathBuf::from)
                 .collect();
         }
-        let (batch, gone, done) = (r.batch, r.gone, r.done);
+        let (batch, gone, done, erased) = (r.batch, r.gone, r.done, r.erased);
         self.edit_undos(ctx, move |undos| {
             if emptied {
                 undos.retain_non_trash();
             }
+            undos.forget_erased(&erased);
             undos.push_all(batch);
             let error = undo.and_then(|u| {
                 let items = u.undo.steps().len().saturating_sub(done);

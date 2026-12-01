@@ -359,6 +359,15 @@ impl SharedUndo {
         self.edit_or_drop("kept trash entries", UndoStack::retain_non_trash)
     }
 
+    /// [`UndoStack::forget_erased`].
+    pub fn forget_erased(&self, erased: &[PathBuf]) {
+        if !erased.is_empty() {
+            self.edit_or_drop("dropped entries an erase reached", |s| {
+                s.forget_erased(erased)
+            })
+        }
+    }
+
     /// [`UndoStack::forget_gone`].
     pub fn forget_gone(&self, files: &[PathBuf]) {
         if !files.is_empty() {

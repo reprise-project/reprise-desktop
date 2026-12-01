@@ -464,6 +464,34 @@ fn delete_in_a_compressed_folder_asks_then_takes_the_entry_out_and_undo_puts_it_
 }
 
 #[test]
+fn a_zip_deletes_undo_outlives_a_permanent_delete_of_an_unrelated_file() {
+    let mut ctx = test_ctx();
+    let (t, zip, _) = zip_beside(
+        &[("docs/old.txt", "old"), ("top.txt", "top")],
+        &[("tmp.log", "log")],
+        &mut ctx,
+    );
+    let before = zip_holds(&zip);
+    let mut ex = zip_view(&zip, "docs", &mut ctx);
+    ex.undos = reprisefs::undo::SharedUndo::at(t.path().join("reprise-undo"));
+    select_in(&mut ex, &zip.join("docs/old.txt"), &mut ctx);
+    ex.run(Command::Delete { erase: false }, &mut ctx);
+    answer_yes(&mut ex, &mut ctx);
+    assert_eq!(ex.undo, Some("Delete"));
+
+    let log = t.path().join("dir/tmp.log");
+    ex.delete_now(std::slice::from_ref(&log), &[true], &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(!log.exists());
+    assert_eq!(ex.undo, Some("Delete"), "the zip's Delete is still on top");
+
+    ex.undo_last(&mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(ex.dialog().is_none(), "the undo ran without a box");
+    assert_eq!(zip_holds(&zip), before, "its kept copy put the entry back");
+}
+
+#[test]
 fn a_delete_in_a_compressed_folder_whose_copy_cannot_be_kept_asks_again_to_delete_for_good() {
     let mut ctx = test_ctx();
     let (_t, zip, _) = zip_beside(

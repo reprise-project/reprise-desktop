@@ -304,6 +304,38 @@ fn remove_immediately_erases_and_the_prompt_can_be_turned_off() {
     assert!(!home.path().join("Trash/files").exists(), "nothing trashed");
 }
 
+#[test]
+fn a_permanent_delete_drops_the_undos_that_reach_it_and_keeps_a_later_rename() {
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let dir = home.path().join("folder");
+    std::fs::create_dir(&dir).expect("mkdir");
+    let copy = dir.join("big.bin");
+    std::fs::write(&copy, "1").expect("write");
+    std::fs::write(dir.join("b.txt"), "b").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    use reprisefs::undo::{Undoable, file_id, landed};
+    ex.undos.push(Undoable::Copied(copy.clone(), landed(&copy)));
+    ex.undos.push(Undoable::Rename {
+        from: dir.join("a.txt"),
+        to: dir.join("b.txt"),
+        id: file_id(&dir.join("b.txt")),
+    });
+
+    ex.delete_now(std::slice::from_ref(&copy), &[true], &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(!copy.exists());
+    assert_eq!(ex.undo, Some("Rename"), "the rename stays undoable");
+
+    ex.run(Command::Undo, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(ex.dialog().is_none(), "no error box");
+    assert!(dir.join("a.txt").exists(), "the rename was undone");
+    assert_eq!(ex.undo, None, "the copy of the erased file went with it");
+}
+
 /// Undo of a copy onto a drive that removes files immediately asks before erasing the copy: No
 /// keeps it and the Undo row, Yes erases it with nothing put in the bin.
 #[test]
