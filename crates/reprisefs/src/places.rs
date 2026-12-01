@@ -454,6 +454,16 @@ pub fn mount_table(mounts: &[u8]) -> Vec<(PathBuf, String)> {
         .collect()
 }
 
+/// A kernel file system type as people know the format: `vfat` is FAT; others keep their name.
+pub fn fs_name(fs: &str) -> &str {
+    match fs {
+        "vfat" | "msdos" => "FAT",
+        "exfat" => "exFAT",
+        "ntfs" | "ntfs3" => "NTFS",
+        fs => fs,
+    }
+}
+
 /// The mount point of `points` ([`mount_table`]'s) that `path` lies under, by its name alone: `..`
 /// is folded away and no link is followed, so nothing waits on a mount. `/` when none is.
 pub fn mount_point_of(points: &[PathBuf], path: &Path) -> PathBuf {
@@ -681,6 +691,47 @@ impl Drive {
     }
 }
 
+/// The drive mounted at `mount`: one [`drives`] lists, or a block device mounted where udisks
+/// mounts the drives a user plugs in or opens, such as a disk image's loop device, which
+/// [`drives`] leaves out.
+pub fn drive_at(mount: &Path) -> Option<Drive> {
+    let mounts = std::fs::read("/proc/mounts").unwrap_or_default();
+    // Only this drive is asked for its space: another may be asleep or not answering.
+    let mut d = drive_at_in(&mounts, mount, &sys_removable, &disk_label, &|_| (0, 0))?;
+    (d.total, d.free) = statvfs_totals(mount).unwrap_or((0, 0));
+    Some(d)
+}
+
+fn drive_at_in(
+    mounts: &[u8],
+    mount: &Path,
+    sys_removable: &dyn Fn(&str) -> bool,
+    labels: &dyn Fn(&str) -> Option<String>,
+    stat: &dyn Fn(&Path) -> (u64, u64),
+) -> Option<Drive> {
+    let listed = drives_from(mounts, sys_removable, labels, stat);
+    if let Some(d) = listed.into_iter().find(|d| d.mount == mount) {
+        return Some(d);
+    }
+    let opened = mount.starts_with("/run/media") || mount.starts_with("/media");
+    let (device, fs) = (mount_lines(mounts))
+        .filter(|(device, m, _)| device.starts_with(b"/dev/") && mount_path(m) == mount)
+        .map(|(device, _, fs)| (mount_device(device), fs))
+        .last()
+        .filter(|_| opened)?;
+    let (total, free) = stat(mount);
+    Some(Drive {
+        mount: mount.to_path_buf(),
+        label: labels(&device),
+        device,
+        optical: fs == "iso9660" || fs == "udf",
+        fs,
+        removable: true,
+        total,
+        free,
+    })
+}
+
 pub fn drives() -> Vec<Drive> {
     let mounts = std::fs::read("/proc/mounts").unwrap_or_default();
     drives_from(&mounts, &sys_removable, &disk_label, &|m| {
@@ -887,6 +938,12 @@ fn root_of(mounts: &[u8]) -> Option<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_system_is_named_as_people_know_its_format() {
+        let named = ["vfat", "exfat", "ntfs3", "btrfs"].map(fs_name);
+        assert_eq!(named, ["FAT", "exFAT", "NTFS", "btrfs"]);
+    }
 
     #[test]
     fn screenshots_go_under_pictures_else_home() {
@@ -1139,6 +1196,22 @@ sshfs#u@h:/ /media/ssh fuse.sshfs rw 0 0
         let ds = drives_from(mounts, &|_| false, &|_| None, &|_| (0, 0));
         assert_eq!(ds.len(), 1);
         assert_eq!(ds[0].mount, PathBuf::from("/"));
+    }
+
+    #[test]
+    fn an_opened_disk_image_is_the_drive_at_its_mount_and_a_system_one_is_not() {
+        let mounts = b"/dev/sda1 / ext4 rw 0 0\n/dev/loop0 /run/media/u/IMG vfat rw 0 0\n\
+             /dev/loop1 /snap/core/1 squashfs ro 0 0\n";
+        let at = |m: &str| drive_at_in(mounts, Path::new(m), &|_| false, &|_| None, &|_| (64, 16));
+        let img = at("/run/media/u/IMG").expect("the image");
+        assert_eq!(
+            (img.device.as_str(), img.fs.as_str()),
+            ("/dev/loop0", "vfat")
+        );
+        assert!(img.removable && (img.total, img.free) == (64, 16));
+        assert_eq!(at("/").map(|d| d.device), Some("/dev/sda1".into()));
+        assert_eq!(at("/snap/core/1"), None);
+        assert_eq!(at("/run/media/u"), None);
     }
 
     #[test]

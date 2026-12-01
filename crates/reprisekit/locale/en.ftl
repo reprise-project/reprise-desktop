@@ -593,6 +593,13 @@ filesheet-bin-compressed = Co&mpressed
 filesheet-bin-encrypt-contents = &Encrypt contents
 filesheet-bin-restore = Restore
 
+## filesheet-drive
+filesheet-drive-type = Type:
+filesheet-drive-file-system = File system:
+filesheet-drive-used-space = Used space:
+filesheet-drive-free-space = Free space:
+filesheet-drive-capacity = Capacity:
+
 ## filesheet-checksums
 filesheet-checksums-copy = &Copy
 filesheet-checksums-compare-with = Co&mpare with:

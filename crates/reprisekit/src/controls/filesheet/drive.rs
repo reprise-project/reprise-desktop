@@ -1,0 +1,100 @@
+use super::{ICON_PX, LABEL_X, NAME, SEP_IDS, SEP_RIGHT, sep};
+use crate::controls::form::{Form, Item};
+use crate::raster::{Canvas, Rect};
+use crate::text::escape_mnemonic;
+
+/// What the General page of a mounted drive says, already worded. The drive's space is read off
+/// its file system, so nothing on the page walks the files on it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DriveFacts {
+    pub type_name: String,
+    pub file_system: String,
+    pub used: String,
+    pub free: String,
+    pub capacity: String,
+}
+
+pub const DRIVE_SHEET_H: i32 = 418;
+const DRIVE_ICON_Y: i32 = 40;
+const DRIVE_NAME: (i32, i32) = (63, 47);
+const DRIVE_VALUE_X: i32 = 115;
+const DRIVE_SEPS: [i32; 3] = [81, 140, 199];
+const DRIVE_BLOCKS: [i32; 3] = [94, 153, 212];
+const DRIVE_PITCH: i32 = 21;
+
+/// Nothing on the page can be changed.
+pub fn drive_page(facts: &DriveFacts, name: &str, icon: Option<Canvas>) -> Form {
+    let mut items = vec![
+        Item::picture(
+            "icon",
+            Rect::new(LABEL_X, DRIVE_ICON_Y, ICON_PX, ICON_PX),
+            icon,
+        ),
+        Item::label_at(
+            NAME,
+            DRIVE_NAME.0,
+            DRIVE_NAME.1,
+            SEP_RIGHT - DRIVE_NAME.0,
+            &escape_mnemonic(name),
+        ),
+    ];
+    for (id, y) in SEP_IDS.iter().zip(DRIVE_SEPS) {
+        items.push(sep(id, y, SEP_RIGHT));
+    }
+    let [kind, space, capacity] = DRIVE_BLOCKS;
+    let rows: [(&'static str, &'static str, String, &str, i32); 5] = [
+        (
+            "l_type",
+            "v_type",
+            tr!("filesheet-drive-type"),
+            &facts.type_name,
+            kind,
+        ),
+        (
+            "l_fs",
+            "v_fs",
+            tr!("filesheet-drive-file-system"),
+            &facts.file_system,
+            kind + DRIVE_PITCH,
+        ),
+        (
+            "l_used",
+            "v_used",
+            tr!("filesheet-drive-used-space"),
+            &facts.used,
+            space,
+        ),
+        (
+            "l_free",
+            "v_free",
+            tr!("filesheet-drive-free-space"),
+            &facts.free,
+            space + DRIVE_PITCH,
+        ),
+        (
+            "l_capacity",
+            "v_capacity",
+            tr!("filesheet-drive-capacity"),
+            &facts.capacity,
+            capacity,
+        ),
+    ];
+    for (l, v, label, value, y) in rows {
+        items.push(Item::label_at(
+            l,
+            LABEL_X,
+            y,
+            DRIVE_VALUE_X - LABEL_X,
+            &label,
+        ));
+        let w = SEP_RIGHT - DRIVE_VALUE_X;
+        items.push(Item::label_at(
+            v,
+            DRIVE_VALUE_X,
+            y,
+            w,
+            &escape_mnemonic(value),
+        ));
+    }
+    Form::new(items)
+}
