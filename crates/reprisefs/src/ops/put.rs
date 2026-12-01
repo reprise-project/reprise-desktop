@@ -1,4 +1,5 @@
-use super::copy::in_tree;
+use super::copy::{Ident, copy_read, in_tree};
+use super::left::{LeftOut, Why};
 use super::{
     DropOp, MAX_DEPTH, can_write, copy_dir_until, copy_new, inside, refuse_holding_mount,
     refuse_mount_point, resolved, unique_path,
@@ -148,33 +149,44 @@ fn at_free_name(
 /// Move `src` into `dir` under `name`, or the first free numbering of it
 /// when the name is taken. Each candidate is tried by the move itself, so
 /// a name taken meanwhile (by another job, or by a dangling link) is
-/// passed over rather than retried ([`at_free_name`]). Returns the name it took. A move to
-/// another drive is stopped by `stop` ([`crate::trash::move_to_free_until`]).
+/// passed over rather than retried ([`at_free_name`]). Returns the name it took, and what a move
+/// to another drive left at `src`; that move is stopped by `stop`
+/// ([`crate::trash::move_to_free_until`]).
 fn move_numbered(
     src: &Path,
     dir: &Path,
     name: &OsStr,
     stop: &AtomicBool,
-) -> Result<OsString, PutError> {
-    Ok(at_free_name(dir, name, |to| {
-        crate::trash::move_to_free_until(src, to, stop)
-    })?)
+) -> Result<(OsString, LeftOut), PutError> {
+    let mut left = LeftOut::default();
+    let name = at_free_name(dir, name, |to| {
+        left = crate::trash::move_to_free_until(src, to, stop)?;
+        Ok(())
+    })?;
+    Ok((name, left))
 }
 
 /// Copy `src` (a file, or a folder with everything in it) into `dir`
 /// under `name`, or the first free numbering of it, each candidate tried
 /// by the copy itself as [`move_numbered`] tries it, built under a part name
-/// ([`land_part`]). Returns the path.
-fn copy_numbered(src: &Path, dir: &Path, name: &OsStr, stop: &AtomicBool) -> io::Result<PathBuf> {
+/// ([`land_part`]). Returns the path, and what a folder copy left out.
+fn copy_numbered(
+    src: &Path,
+    dir: &Path,
+    name: &OsStr,
+    stop: &AtomicBool,
+) -> io::Result<(PathBuf, LeftOut)> {
     let is_dir = src.is_dir();
+    let mut left = LeftOut::default();
     let name = at_free_name(dir, name, |dest| {
         go_on(stop)?;
         match is_dir {
-            true => copy_dir_until(src, dest, stop),
-            false => land_part(dest, |part| copy_new(src, part), |_| Ok(())),
+            true => left = copy_dir_until(src, dest, stop)?,
+            false => land_part(dest, |part| copy_new(src, part), |_| Ok(()))?,
         }
+        Ok(())
     })?;
-    Ok(dir.join(name))
+    Ok((dir.join(name), left))
 }
 
 /// `renameat2(a, b, flags)`.
@@ -286,7 +298,7 @@ fn swap_in(
             Ok(Swap::Replaced)
         }
         Ok(()) => match swap_back(new, dest) {
-            Ok(()) => Ok(Swap::Numbered(move_numbered(new, dir, name, stop)?)),
+            Ok(()) => Ok(Swap::Numbered(move_numbered(new, dir, name, stop)?.0)),
             Err(e) => {
                 // `new` now holds another job's file, and ours holds the
                 // name: keep both.
@@ -296,7 +308,7 @@ fn swap_in(
                     dest.display()
                 );
                 match move_numbered(new, dir, name, stop) {
-                    Ok(aside) => Ok(Swap::Displaced(aside)),
+                    Ok((aside, _)) => Ok(Swap::Displaced(aside)),
                     Err(e) => {
                         log::warn!(
                             "reprisefs: the file that was at {} is kept at {}: {e}",
@@ -311,14 +323,14 @@ fn swap_in(
             }
         },
         Err(e) if e.kind() == io::ErrorKind::NotFound && std::fs::symlink_metadata(new).is_ok() => {
-            Ok(Swap::Numbered(move_numbered(new, dir, name, stop)?))
+            Ok(Swap::Numbered(move_numbered(new, dir, name, stop)?.0))
         }
         Err(e) if unsupported(&e) => {
             if id_at(dest) == Some(expect) {
                 std::fs::rename(new, dest)?;
                 Ok(Swap::Replaced)
             } else {
-                Ok(Swap::Numbered(move_numbered(new, dir, name, stop)?))
+                Ok(Swap::Numbered(move_numbered(new, dir, name, stop)?.0))
             }
         }
         Err(e) => Err(e.into()),
@@ -468,7 +480,7 @@ fn replace_into(
     expect: (u64, u64),
     files: &BTreeMap<PathBuf, Seen>,
     stop: &AtomicBool,
-) -> Result<Swap, PutError> {
+) -> Result<(Swap, LeftOut), PutError> {
     use std::os::unix::fs::MetadataExt;
     let from = source_meta(src, moving)?;
     let to = std::fs::symlink_metadata(dest)?;
@@ -492,14 +504,14 @@ fn replace_into(
                 refuse_stuck_original(src)?;
             }
             preflight_merge(src, Some(dest), moving, crossing, 0)?;
-            merge_into(src, dest, moving, (files, Path::new("")), stop)?;
-            Ok(Swap::Replaced)
+            let left = merge_into(src, dest, moving, (files, Path::new("")), stop)?;
+            Ok((Swap::Replaced, left))
         }
         (false, false) => {
             if moving && from.dev() != to.dev() {
                 refuse_stuck_original(src)?;
             }
-            replace_file(src, dest, &from, moving, expect, stop)
+            Ok(replace_file(src, dest, &from, moving, expect, stop)?)
         }
         _ => Err(PutError::Occupied),
     }
@@ -632,36 +644,42 @@ pub(crate) fn merge_clashes(src: &Path, dest: &Path, moving: bool) -> Vec<(PathB
 /// Merge the entries of folder `src` into folder `dest`, `at` (`files`, the path under the top)
 /// telling which files inside are put over the file of the same name. Links are merged as links.
 /// A file not in `files`, or changed since the prompt, stays, and the one coming in stays where it
-/// was; a moved folder holding one is left behind.
+/// was; a moved folder holding one is left behind. Returns what a copy left out, or a move to
+/// another drive left where it was, by path under `src`.
 fn merge_into(
     src: &Path,
     dest: &Path,
     moving: bool,
     at: (&BTreeMap<PathBuf, Seen>, &Path),
     stop: &AtomicBool,
-) -> Result<(), PutError> {
+) -> Result<LeftOut, PutError> {
     let (files, rel) = at;
     if rel.components().count() >= MAX_DEPTH {
         return Err(too_deep().into());
     }
     let mut kept = false;
+    let mut left = LeftOut::default();
     let entries = std::fs::read_dir(src)?.collect::<io::Result<Vec<_>>>()?;
     for entry in entries {
         go_on(stop)?;
         let (from, to) = (entry.path(), dest.join(entry.file_name()));
         let under = rel.join(entry.file_name());
+        let name = Path::new(&entry.file_name()).to_path_buf();
         let mut one = || -> Result<(), PutError> {
             let meta = std::fs::symlink_metadata(&from)?;
             let kind = meta.file_type();
             if !merges(kind, moving) {
+                left.add(name.clone(), Why::Special);
                 return Ok(());
             }
             match std::fs::symlink_metadata(&to) {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {
                     if moving {
-                        crate::trash::move_to_free_until(&from, &to, stop)?;
+                        let moved = crate::trash::move_to_free_until(&from, &to, stop)?;
+                        kept |= !moved.is_empty();
+                        left.absorb(&name, moved);
                     } else if kind.is_dir() {
-                        copy_dir_until(&from, &to, stop)?;
+                        left.absorb(&name, copy_dir_until(&from, &to, stop)?);
                     } else if kind.is_symlink() {
                         std::os::unix::fs::symlink(std::fs::read_link(&from)?, &to)?;
                     } else {
@@ -670,7 +688,10 @@ fn merge_into(
                 }
                 Err(e) => return Err(e.into()),
                 Ok(there) if kind.is_dir() && there.is_dir() => {
-                    merge_into(&from, &to, moving, (files, &under), stop)?;
+                    left.absorb(
+                        &name,
+                        merge_into(&from, &to, moving, (files, &under), stop)?,
+                    );
                     kept |= moving && from.exists();
                 }
                 Ok(there) if !kind.is_dir() && !there.is_dir() => {
@@ -679,15 +700,16 @@ fn merge_into(
                         kept = true;
                         return Ok(());
                     };
-                    if let Swap::Numbered(name) | Swap::Displaced(name) =
-                        replace_file(&from, &to, &meta, moving, seen.id(), stop)?
-                    {
+                    let (swap, moved) = replace_file(&from, &to, &meta, moving, seen.id(), stop)?;
+                    if let Swap::Numbered(name) | Swap::Displaced(name) = swap {
                         log::info!(
                             "reprisefs: {} changed during the merge; {} is beside it",
                             to.display(),
                             name.to_string_lossy()
                         );
                     }
+                    kept |= !moved.is_empty();
+                    left.absorb(&name, moved);
                 }
                 // The preflight found none; one that appeared since stops here.
                 Ok(_) => return Err(PutError::Occupied),
@@ -708,7 +730,7 @@ fn merge_into(
             src.display()
         );
     }
-    Ok(())
+    Ok(left)
 }
 
 /// Put file (or link) `src`, whose metadata is `from`, over the file or
@@ -717,8 +739,8 @@ fn merge_into(
 /// metadata. A file that is `dest` itself (another link to it, or a link
 /// pointing at it) is refused, since the replacement would remove it.
 /// A move to another drive flushes the copy to the disk before it
-/// removes the original. `stop` set by the time the copy is written (and
-/// flushed) removes the copy and changes nothing.
+/// removes the original ([`remove_moved`]), and returns what stayed. `stop` set by the time the
+/// copy is written (and flushed) removes the copy and changes nothing.
 pub(super) fn replace_file(
     src: &Path,
     dest: &Path,
@@ -726,22 +748,26 @@ pub(super) fn replace_file(
     moving: bool,
     expect: (u64, u64),
     stop: &AtomicBool,
-) -> Result<Swap, PutError> {
+) -> Result<(Swap, LeftOut), PutError> {
     if is_itself(src, from, &std::fs::symlink_metadata(dest)?) {
         return Err(PutError::SameFile);
     }
     if moving {
         match swap_in(src, dest, expect, stop) {
             Err(PutError::Io(e)) if e.raw_os_error() == Some(libc::EXDEV) => {}
-            done => return done,
+            done => return done.map(|swap| (swap, LeftOut::default())),
         }
     }
     let dir = dest.parent().unwrap_or(Path::new("."));
+    let read = std::cell::Cell::new(None);
     let part = if from.file_type().is_symlink() {
         let target = std::fs::read_link(src)?;
         make_part(dir, |p| std::os::unix::fs::symlink(&target, p))?
     } else {
-        make_part(dir, |p| copy_new(src, p))?
+        make_part(dir, |p| {
+            read.set(Some(copy_read(src, p)?));
+            Ok(())
+        })?
     };
     let landed = if moving { sync_landed(&part) } else { Ok(()) };
     if let Err(e) = landed.and_then(|()| go_on(stop)) {
@@ -752,21 +778,48 @@ pub(super) fn replace_file(
     let swap = swap_in(&part, dest, expect, stop).inspect_err(|_| {
         let _ = std::fs::remove_file(&part);
     })?;
-    if moving {
-        // The new name is on the disk before the original goes; a source
-        // that will not go is left behind with a warning, not reported as
-        // a move that did nothing.
-        let flushed = std::fs::File::open(dir).and_then(|d| d.sync_all());
-        let removed = flushed.and_then(|()| std::fs::remove_file(src));
-        if let Err(e) = removed {
-            log::warn!(
-                "reprisefs: moved {} over {}, but the original stays: {e}",
-                src.display(),
-                dest.display()
-            );
+    if !moving {
+        return Ok((swap, LeftOut::default()));
+    }
+    // The new name is on the disk before the original goes.
+    let left = match std::fs::File::open(dir).and_then(|d| d.sync_all()) {
+        Ok(()) => remove_moved(src, read.get()),
+        Err(e) => kept_whole(src, e),
+    };
+    Ok((swap, left))
+}
+
+/// Remove `src`, the file or link a move to another drive copied, once the copy is on the disk.
+/// A file no longer as the copy read it (`read`, None for a link) stays whole, and so does one
+/// that will not go; one already gone counts as moved. Returns what stayed.
+pub(crate) fn remove_moved(src: &Path, read: Option<Ident>) -> LeftOut {
+    if let Some(read) = read {
+        match std::fs::symlink_metadata(src) {
+            Ok(now) if !read.matches(&Ident::of(&now)) => {
+                log::warn!(
+                    "reprisefs: moved {}, but it changed since and stays",
+                    src.display()
+                );
+                return LeftOut::whole(Why::Changed);
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return LeftOut::default(),
+            Err(e) => return kept_whole(src, e),
         }
     }
-    Ok(swap)
+    match std::fs::remove_file(src) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => kept_whole(src, e),
+        _ => LeftOut::default(),
+    }
+}
+
+/// A move to another drive whose copy landed but whose original `src` stays for `e`.
+fn kept_whole(src: &Path, e: io::Error) -> LeftOut {
+    log::warn!(
+        "reprisefs: moved {}, but the original stays: {e}",
+        src.display()
+    );
+    LeftOut::whole(Why::Stuck(e.to_string()))
 }
 
 /// Whether putting `src` in `dir` would land it inside its own tree, which [`put_in`] refuses
@@ -847,6 +900,8 @@ pub(crate) struct Landing {
     /// A move whose old folder's `.hidden` listed it: the line went
     /// with the move ([`crate::hidden::carry`]).
     pub unlisted: bool,
+    /// What a copy left out, or a move left where it was.
+    pub left: LeftOut,
 }
 
 impl Landing {
@@ -855,7 +910,12 @@ impl Landing {
             name,
             replaced,
             unlisted: false,
+            left: LeftOut::default(),
         }
+    }
+
+    fn leaving(self, left: LeftOut) -> Landing {
+        Landing { left, ..self }
     }
 }
 
@@ -909,17 +969,18 @@ pub(crate) fn put_in_until(
         DropOp::Move if !is_app && same_dir => Err(PutError::SameFolder),
         DropOp::Move if !is_app => {
             let dest = dir.join(&file_name);
-            let landed = if let Some(r) = over(&dest, true) {
-                let swap = replace_into(src, &dest, true, r.seen.id(), &r.files, stop)?;
-                landing(swap, file_name)
+            let (landed, left) = if let Some(r) = over(&dest, true) {
+                let (swap, left) = replace_into(src, &dest, true, r.seen.id(), &r.files, stop)?;
+                (landing(swap, file_name), left)
             } else {
                 // Never `fs::rename` straight over the destination: that
                 // would delete whatever shares the name without a word. A
                 // taken name is numbered past instead.
                 go_on(stop)?;
-                (move_numbered(src, dir, &file_name, stop)?, false)
+                let (name, left) = move_numbered(src, dir, &file_name, stop)?;
+                ((name, false), left)
             };
-            let mut landed = Landing::new(landed);
+            let mut landed = Landing::new(landed).leaving(left);
             // The old folder's list lets go of the name, unless entries skipped on the move keep
             // the original; the new one gains nothing.
             let gone = std::fs::symlink_metadata(src).is_err();
@@ -947,8 +1008,8 @@ pub(crate) fn put_in_until(
                 && let Some(r) = over(&dir.join(&name), false)
             {
                 let dest = dir.join(&name);
-                let swap = replace_into(src, &dest, false, r.seen.id(), &r.files, stop)?;
-                return Ok(Landing::new(landing(swap, name)));
+                let (swap, left) = replace_into(src, &dest, false, r.seen.id(), &r.files, stop)?;
+                return Ok(Landing::new(landing(swap, name)).leaving(left));
             }
             if is_app {
                 let text = crate::apps::read_desktop_file(src)?;
@@ -957,11 +1018,11 @@ pub(crate) fn put_in_until(
                     at_free_name(dir, &name, |dest| crate::apps::write_launcher(dest, &text))?;
                 return Ok(Landing::new((name, false)));
             }
-            let dest = copy_numbered(src, dir, &name, stop)?;
-            Ok(Landing::new((
-                dest.file_name().map(OsStr::to_owned).unwrap_or(name),
-                false,
-            )))
+            let (dest, left) = copy_numbered(src, dir, &name, stop)?;
+            Ok(
+                Landing::new((dest.file_name().map(OsStr::to_owned).unwrap_or(name), false))
+                    .leaving(left),
+            )
         }
         DropOp::Shortcut => {
             let name = crate::names::shortcut_name(display_name, existing);

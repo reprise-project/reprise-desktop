@@ -27,7 +27,8 @@ pub struct PutItem {
 #[derive(Debug)]
 pub enum PutEvent {
     /// `id` is the landed item's [`crate::undo::file_id`], and `copied` a copy's
-    /// [`crate::undo::landed`].
+    /// [`crate::undo::landed`], or a move's that only made a copy ([`ops::Stayed::Whole`]). `left`
+    /// is what a copy left out or a move left where it was.
     Landed {
         index: usize,
         landed: OsString,
@@ -35,6 +36,7 @@ pub enum PutEvent {
         copied: Option<crate::undo::Landed>,
         replaced: bool,
         unlisted: bool,
+        left: ops::LeftOut,
     },
     Failed {
         index: usize,
@@ -189,6 +191,7 @@ impl PutJob {
                             name: landed,
                             replaced,
                             unlisted,
+                            left,
                         }) => {
                             done = done + sizes[index];
                             m.settle(done);
@@ -198,12 +201,14 @@ impl PutJob {
                             PutEvent::Landed {
                                 index,
                                 id: crate::undo::file_id(&at),
-                                copied: (it.op != DropOp::Move)
+                                copied: (it.op != DropOp::Move
+                                    || left.stayed == ops::Stayed::Whole)
                                     .then(|| crate::undo::landed(&at))
                                     .flatten(),
                                 landed,
                                 replaced,
                                 unlisted,
+                                left,
                             }
                         }
                         Err(_) if m.cancelled() => break,
@@ -760,6 +765,18 @@ mod tests {
                 ]
             ),
             "one question about the locked file, then the folder lands: {got:?}"
+        );
+        let PutEvent::Landed { left, copied, .. } = &got[1] else {
+            unreachable!("matched above");
+        };
+        let named: Vec<_> = (left.named.iter())
+            .map(|l| (l.path.to_string_lossy().into_owned(), l.why.clone()))
+            .collect();
+        assert_eq!(named, [("sub/b.txt".to_string(), ops::Why::Skipped)]);
+        assert!(matches!(left.stayed, ops::Stayed::Part(_)), "{left:?}");
+        assert!(
+            copied.is_none(),
+            "a move that left part of its folder is still a move"
         );
         assert_eq!(
             tree(&src),

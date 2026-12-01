@@ -140,9 +140,33 @@ move-failed = Cannot move { $name }: { $why }
 copy-failed = Cannot copy { $name }: { $why }
 shortcut-failed = Cannot create a shortcut to { $name }: { $why }
 copy-cancelled = The copy was cancelled.
-move-folder-replaced = The folder was replaced while it was moved.
 operation-cancelled = The operation was cancelled.
 folder-too-deep = The folder is more than { NUMBER($depth, useGrouping: "false") } levels deep.
+
+## What a copy left out, or a move left where it was
+left-out-move-title = Some Items Were Not Moved
+left-out-copy-title = Some Items Were Not Copied
+# $items is one line per item, from the left-out-* messages below.
+left-out-move =
+    These items of { $name } were not moved and stay where they were:
+
+    { $items }
+left-out-copy =
+    These items of { $name } were not copied:
+
+    { $items }
+left-out-skipped = { $path }
+left-out-special = { $path } (only files and folders can be copied)
+left-out-changed = { $path } (it changed while it was moved; the copy holds it as it was before)
+left-out-stuck = { $path } (it was copied but cannot be removed: { $why })
+# A move of one item that only made a copy of it.
+left-out-kept-changed = { $name } changed while it was moved, so it stays where it was. The copy holds it as it was before the change.
+left-out-kept-stuck = { $name } was copied but stays where it was, as it cannot be removed: { $why }
+left-out-more =
+    { $count ->
+        [one] and 1 more item
+       *[other] and { $count } more items
+    }
 
 ## Delete prompts
 delete-file-title = Confirm File Delete

@@ -832,7 +832,7 @@ fn a_changed_target_is_swapped_back_and_numbered() {
             asked_about,
             &AtomicBool::new(false),
         ) {
-            Ok(Swap::Numbered(name)) => assert_eq!(name, want),
+            Ok((Swap::Numbered(name), _)) => assert_eq!(name, want),
             Ok(_) => panic!("expected to land numbered beside another job's file"),
             Err(e) => panic!("{e}"),
         }
@@ -873,7 +873,7 @@ fn a_failed_swap_back_keeps_both_files() {
     );
     FAIL_SWAP_BACK.with(|f| f.set(false));
     match swap {
-        Ok(Swap::Displaced(aside)) => {
+        Ok((Swap::Displaced(aside), _)) => {
             assert_eq!(aside, "x (2).txt");
             assert_eq!(fs::read_to_string(b.join(&aside)).unwrap(), "another job's");
         }
@@ -909,7 +909,7 @@ fn the_target_asked_about_is_swapped_out() {
         (m.dev(), m.ino()),
         &AtomicBool::new(false),
     );
-    assert!(matches!(swap, Ok(Swap::Replaced)));
+    assert!(matches!(swap, Ok((Swap::Replaced, _))));
     assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "new");
     assert_eq!(fs::read_dir(&b).unwrap().count(), 1);
 }
@@ -1289,6 +1289,74 @@ fn a_move_to_another_drive_stopped_during_the_flush_keeps_the_source() {
         "no copy is left beside the file"
     );
     assert_eq!(fs::read_to_string(taken.join("x.txt")).unwrap(), "old");
+}
+
+/// A Replace move to another drive keeps a file saved during its copy, on its own and inside a
+/// merged folder, and names it; the replaced file holds the content the copy read.
+#[test]
+fn a_replace_move_to_another_drive_keeps_a_file_changed_during_its_copy() {
+    use std::os::unix::fs::MetadataExt;
+    let shm = tempfile::tempdir_in("/dev/shm").unwrap();
+    let t = tempfile::tempdir().unwrap();
+    let dev = |p: &Path| fs::metadata(p).unwrap().dev();
+    if dev(shm.path()) == dev(t.path()) {
+        eprintln!("/dev/shm and the temp dir share a device: nothing to cross");
+        return;
+    }
+    let file = shm.path().join("report.txt");
+    let folder = shm.path().join("proj");
+    fs::write(&file, "draft").unwrap();
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("notes.txt"), "draft").unwrap();
+    fs::write(t.path().join("report.txt"), "old").unwrap();
+    fs::create_dir(t.path().join("proj")).unwrap();
+    fs::write(t.path().join("proj/notes.txt"), "old").unwrap();
+    for (src, saved, replace) in [
+        (
+            &file,
+            file.clone(),
+            yes(Seen::of(&t.path().join("report.txt"))),
+        ),
+        (
+            &folder,
+            folder.join("notes.txt"),
+            Some(Replacing {
+                seen: Seen::of(&t.path().join("proj")).unwrap(),
+                files: merge_clashes(&folder, &t.path().join("proj"), true)
+                    .into_iter()
+                    .collect(),
+            }),
+        ),
+    ] {
+        let path = saved.clone();
+        super::put::IN_FLUSH.set(Some(Box::new(move || {
+            fs::write(&path, "draft, saved again").unwrap();
+        })));
+        let name = src.file_name().unwrap().to_str().unwrap();
+        let landed = put_in_until(
+            src,
+            name,
+            false,
+            t.path(),
+            DropOp::Move,
+            &[],
+            &|_| None,
+            replace.as_ref(),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        let path = if src == &file { "" } else { "notes.txt" };
+        assert_eq!(named(&landed.left), [(path.to_string(), Why::Changed)]);
+        assert_eq!(fs::read_to_string(&saved).unwrap(), "draft, saved again");
+    }
+    assert_eq!(
+        fs::read_to_string(t.path().join("report.txt")).unwrap(),
+        "draft"
+    );
+    assert_eq!(
+        fs::read_to_string(t.path().join("proj/notes.txt")).unwrap(),
+        "draft"
+    );
 }
 
 #[test]
@@ -2436,11 +2504,18 @@ fn copied_tree(t: &Path) -> (PathBuf, super::copy::Made) {
     (src, made)
 }
 
+/// The paths and reasons `left` names, as text.
+fn named(left: &LeftOut) -> Vec<(String, Why)> {
+    (left.named.iter())
+        .map(|l| (l.path.to_string_lossy().into_owned(), l.why.clone()))
+        .collect()
+}
+
 #[test]
 fn erasing_what_was_made_removes_the_whole_copied_tree_and_a_link_as_a_link() {
     let t = tempfile::tempdir().unwrap();
     let (src, made) = copied_tree(t.path());
-    erase_made(&src, &made).unwrap();
+    assert_eq!(erase_made(&src, &made).unwrap(), LeftOut::default());
     assert!(fs::symlink_metadata(&src).is_err(), "the original is gone");
     assert_eq!(
         fs::read_link(t.path().join("copy/ln")).unwrap(),
@@ -2458,10 +2533,60 @@ fn erasing_what_was_made_keeps_an_entry_added_after_the_copy_and_its_folders() {
     let t = tempfile::tempdir().unwrap();
     let (src, made) = copied_tree(t.path());
     fs::write(src.join("sub/late.txt"), "late").unwrap();
-    erase_made(&src, &made).unwrap();
+    let id = crate::undo::file_id(&src).unwrap();
+    let out = erase_made(&src, &made).unwrap();
+    assert!(
+        out.named.is_empty(),
+        "an entry the copy never listed is not its to name"
+    );
+    assert_eq!(out.stayed, Stayed::Part(id));
     let mut left: Vec<_> = walkdir(&src);
     left.sort();
     assert_eq!(left, ["sub", "sub/late.txt"]);
+}
+
+#[test]
+fn erasing_what_was_made_takes_an_entry_deleted_since_the_copy_as_removed() {
+    let t = tempfile::tempdir().unwrap();
+    let (src, made) = copied_tree(t.path());
+    fs::remove_file(src.join("sub/c.txt")).unwrap();
+    assert_eq!(erase_made(&src, &made).unwrap(), LeftOut::default());
+    assert!(fs::symlink_metadata(&src).is_err(), "the original is gone");
+}
+
+#[test]
+fn erasing_what_was_made_of_a_folder_gone_since_leaves_nothing() {
+    let t = tempfile::tempdir().unwrap();
+    let (src, made) = copied_tree(t.path());
+    remove_tree(&src).unwrap();
+    assert_eq!(erase_made(&src, &made).unwrap(), LeftOut::default());
+}
+
+#[test]
+fn erasing_what_was_made_goes_on_past_a_folder_it_cannot_write_and_names_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = tempfile::tempdir().unwrap();
+    let src = t.path().join("src");
+    fs::create_dir_all(src.join("locked")).unwrap();
+    fs::write(src.join("locked/in.txt"), "in").unwrap();
+    fs::write(src.join("z.txt"), "z").unwrap();
+    let made = build_dir(&src, &t.path().join("copy"), &AtomicBool::new(false)).unwrap();
+    fs::set_permissions(src.join("locked"), fs::Permissions::from_mode(0o555)).unwrap();
+    let writable = can_write(&src.join("locked"));
+    let out = erase_made(&src, &made);
+    fs::set_permissions(src.join("locked"), fs::Permissions::from_mode(0o755)).unwrap();
+    if writable {
+        // Running as root: nothing is read-only.
+        return;
+    }
+    let out = out.unwrap();
+    assert!(!src.join("z.txt").exists(), "the walk goes on past it");
+    assert_eq!(walkdir(&src), ["locked/in.txt", "locked"]);
+    let [(path, Why::Stuck(_))] = &named(&out)[..] else {
+        panic!("one stuck entry: {out:?}");
+    };
+    assert_eq!(path, "locked/in.txt");
+    assert!(matches!(out.stayed, Stayed::Part(_)));
 }
 
 #[test]
@@ -2481,24 +2606,51 @@ fn erasing_what_was_made_never_enters_a_folder_swapped_for_a_link() {
 }
 
 #[test]
-fn erasing_what_was_made_refuses_a_top_folder_swapped_for_a_file() {
+fn erasing_what_was_made_leaves_a_top_folder_swapped_for_a_file_and_names_it_changed() {
     let t = tempfile::tempdir().unwrap();
     let (src, made) = copied_tree(t.path());
     fs::rename(&src, t.path().join("away")).unwrap();
     fs::write(&src, "new").unwrap();
-    assert!(erase_made(&src, &made).is_err());
+    assert_eq!(
+        erase_made(&src, &made).unwrap(),
+        LeftOut::whole(Why::Changed)
+    );
     assert_eq!(fs::read_to_string(&src).unwrap(), "new");
 }
 
 #[test]
-fn erasing_what_was_made_refuses_a_top_folder_swapped_for_another_folder() {
+fn erasing_what_was_made_leaves_a_top_folder_swapped_for_another_folder() {
     let t = tempfile::tempdir().unwrap();
     let (src, made) = copied_tree(t.path());
     fs::rename(&src, t.path().join("away")).unwrap();
     fs::create_dir(&src).unwrap();
     fs::write(src.join("a.txt"), "new").unwrap();
-    assert!(erase_made(&src, &made).is_err());
+    assert_eq!(
+        erase_made(&src, &made).unwrap(),
+        LeftOut::whole(Why::Changed)
+    );
     assert_eq!(fs::read_to_string(src.join("a.txt")).unwrap(), "new");
+}
+
+#[test]
+fn erasing_what_was_made_names_a_subfolder_swapped_for_another_and_a_file_swapped_for_a_folder() {
+    let t = tempfile::tempdir().unwrap();
+    let (src, made) = copied_tree(t.path());
+    fs::rename(src.join("sub"), t.path().join("away")).unwrap();
+    fs::create_dir(src.join("sub")).unwrap();
+    fs::remove_file(src.join("a.txt")).unwrap();
+    fs::create_dir(src.join("a.txt")).unwrap();
+    let out = erase_made(&src, &made).unwrap();
+    let mut got = named(&out);
+    got.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(
+        got,
+        [
+            ("a.txt".to_string(), Why::Changed),
+            ("sub".to_string(), Why::Changed)
+        ]
+    );
+    assert!(src.join("a.txt").is_dir() && src.join("sub").is_dir());
 }
 
 #[test]
@@ -2510,7 +2662,15 @@ fn erasing_what_was_made_leaves_a_fifo_and_a_socket_with_their_folder() {
     mkfifo(&src.join("sub/pipe"));
     let _socket = std::os::unix::net::UnixListener::bind(src.join("sub/sock")).unwrap();
     let made = build_dir(&src, &t.path().join("copy"), &AtomicBool::new(false)).unwrap();
-    erase_made(&src, &made).unwrap();
+    assert!(erase_made(&src, &made).unwrap().named.is_empty());
+    assert_eq!(
+        named(&made.into_left()),
+        [
+            ("sub/pipe".to_string(), Why::Special),
+            ("sub/sock".to_string(), Why::Special)
+        ],
+        "the copy names what it left"
+    );
     let mut left = walkdir(&src);
     left.sort();
     assert_eq!(left, ["sub", "sub/pipe", "sub/sock"]);
@@ -2525,7 +2685,8 @@ fn erasing_what_was_made_keeps_a_file_resaved_over_since_the_copy() {
     let (src, made) = copied_tree(t.path());
     fs::write(src.join("sub/c.txt~"), "c, edited").unwrap();
     fs::rename(src.join("sub/c.txt~"), src.join("sub/c.txt")).unwrap();
-    erase_made(&src, &made).unwrap();
+    let out = erase_made(&src, &made).unwrap();
+    assert_eq!(named(&out), [("sub/c.txt".to_string(), Why::Changed)]);
     assert_eq!(walkdir(&src), ["sub/c.txt", "sub"]);
     assert_eq!(
         fs::read_to_string(src.join("sub/c.txt")).unwrap(),
@@ -2543,7 +2704,8 @@ fn erasing_what_was_made_keeps_a_file_appended_to_since_the_copy() {
         .open(src.join("a.txt"))
         .unwrap();
     log.write_all(b", more").unwrap();
-    erase_made(&src, &made).unwrap();
+    let out = erase_made(&src, &made).unwrap();
+    assert_eq!(named(&out), [("a.txt".to_string(), Why::Changed)]);
     assert_eq!(walkdir(&src), ["a.txt"]);
     assert_eq!(fs::read_to_string(src.join("a.txt")).unwrap(), "a, more");
 }

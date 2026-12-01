@@ -195,7 +195,7 @@ fn a_drive_record_with_an_absolute_path_on_the_drive_restores() {
     let files = record(&d, "a.txt", &trash::percent_encode(&back));
     let t = trash::trashed(&files).unwrap();
     assert_eq!(t.original, back);
-    assert_eq!(trash::restore_free(&t).unwrap(), back);
+    assert_eq!(trash::restore_free(&t).unwrap().0, back);
     assert_eq!(fs::read_to_string(&back).unwrap(), "from the drive");
     assert!(!t.info.exists());
 }
@@ -219,13 +219,13 @@ fn a_drive_restore_makes_its_folders_and_numbers_a_taken_name() {
     let files = record(&d, "a.txt", "new/deep/a.txt");
     let t = trash::trashed(&files).unwrap();
     assert_eq!(
-        trash::restore_free(&t).unwrap(),
+        trash::restore_free(&t).unwrap().0,
         d.top.join("new/deep/a.txt")
     );
     let files = record(&d, "a.txt", "new/deep/a.txt");
     let t = trash::trashed(&files).unwrap();
     assert_eq!(
-        trash::restore_free(&t).unwrap(),
+        trash::restore_free(&t).unwrap().0,
         d.top.join("new/deep/a (2).txt")
     );
 }

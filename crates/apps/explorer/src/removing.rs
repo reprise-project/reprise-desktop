@@ -8,6 +8,7 @@ use crate::place::Place;
 use repriseapp::{Ctx, Reply};
 use reprisefs::bincap::Plan;
 use reprisefs::netshare::Share;
+use reprisefs::ops::DropOp;
 use reprisefs::removal::{Removal, RemoveEvent, RemoveJob, Removed};
 use reprisefs::trash::Bins;
 use reprisefs::undo::{Running, Undo, Undoable};
@@ -69,6 +70,9 @@ pub(crate) struct Removing {
     erased: Vec<PathBuf>,
     done: usize,
     failed: Option<(String, String)>,
+    /// The box naming what restores from another drive left in the bin: its title and each
+    /// item's text ([`reprisefs::ops::DropOp::left_out`]).
+    left_out: Option<(String, Vec<String>)>,
     undo: Option<Undoing>,
 }
 
@@ -246,6 +250,7 @@ impl Explorer {
             erased: Vec::new(),
             done: 0,
             failed: None,
+            left_out: None,
             undo: p.undo,
         });
     }
@@ -270,7 +275,11 @@ impl Explorer {
                             }
                             r.gone.push(path);
                         }
-                        Removed::Restored(_) => r.gone.push(path),
+                        Removed::Restored(_, left) if left.is_empty() => r.gone.push(path),
+                        Removed::Restored(_, left) => {
+                            let (title, text) = DropOp::Move.left_out(&r.names[index], &left);
+                            r.left_out.get_or_insert((title, Vec::new())).1.push(text);
+                        }
                         Removed::Emptied(n) => log::info!("explorer: emptied {n} items"),
                         Removed::Undone(mut done) => {
                             r.gone.append(&mut done.purged);
@@ -398,8 +407,12 @@ impl Explorer {
         if !restored.is_empty() {
             self.select_once_listed(self.place.clone(), restored, ctx);
         }
-        if let Some((title, text)) = r.failed {
-            reply = self.message_box(&title, text, ctx);
+        let left_out = (r.left_out.take())
+            .map(|(title, texts)| (title, reprisefs::ops::LeftOut::join_texts(&texts)));
+        let warned = left_out.map(|(title, text)| self.warning_over(None, &title, text, ctx));
+        let failed = (r.failed).map(|(title, text)| self.message_box(&title, text, ctx));
+        if let Some(shown) = warned.or(failed) {
+            reply = shown;
         }
         if let Some(next) = self.remove_queue.pop_front() {
             self.remove(next, ctx);
