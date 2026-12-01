@@ -131,6 +131,13 @@ pub struct VkKeymap {
     mods: HashMap<VirtualKeyboardDevice, VkMods>,
 }
 
+#[cfg(test)]
+impl VkKeymap {
+    pub(crate) fn refused_echoes(&self) -> usize {
+        self.refused.len()
+    }
+}
+
 /// The modifier bits a virtual keyboard turned on in the seat's own mask and still holds,
 /// so they go with it and the ones the seat had already stay.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -214,6 +221,7 @@ impl VirtualKeyboardHandler for State {
                         self.ime.vk.echoed.insert(echo.clone());
                     } else {
                         self.ime.vk.echoed.remove(&echo);
+                        self.ime.vk.refused.remove(&echo);
                     }
                     held
                 } else {
@@ -229,7 +237,12 @@ impl VirtualKeyboardHandler for State {
                             self.ime.vk.refused.insert(echo);
                             true
                         }
-                        true => false,
+                        // A refused press whose release the input method swallowed leaves
+                        // its entry, which would swallow this press's release.
+                        true => {
+                            self.ime.vk.refused.remove(&echo);
+                            false
+                        }
                         false => self.ime.vk.refused.remove(&echo),
                     };
                     // The press of a modifier went to the grab alone, so

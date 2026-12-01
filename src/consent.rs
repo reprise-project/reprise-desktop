@@ -653,6 +653,59 @@ pub(crate) mod tests {
         );
     }
 
+    /// An input method echoes a key the prompt's arm refuses and swallows the echo's release;
+    /// then the arm passes. The prompt's client, the input method and its virtual keyboard.
+    fn refused_echo_left(h: &mut Harness) -> (TestClient, TestClient, usize) {
+        let (mut gcr, prompt) = granted_prompt(h);
+        let mut ime = h.connect();
+        ime.input_method();
+        h.roundtrip(&mut ime);
+        ime.grab_keyboard(0);
+        let vk = ime.virtual_keyboard();
+        h.roundtrip(&mut ime);
+        h.key(KEY_ENTER, true);
+        ime.vk_key(vk, KEY_ENTER, true);
+        h.roundtrip(&mut ime);
+        h.key(KEY_ENTER, false);
+        h.roundtrip(&mut gcr);
+        assert_eq!(
+            gcr.side.keys,
+            [],
+            "the echo of a key typed ahead reaches nothing"
+        );
+        assert_eq!(h.state.ime.vk.refused_echoes(), 1);
+        age_keyring_arm(h, prompt.id, CONSENT_ARM);
+        (gcr, ime, vk)
+    }
+
+    #[test]
+    fn an_echo_after_a_refused_echo_whose_release_was_swallowed_types_whole() {
+        let mut h = Harness::new();
+        let (mut gcr, mut ime, vk) = refused_echo_left(&mut h);
+        for down in [true, false] {
+            h.key(KEY_ENTER, down);
+            ime.vk_key(vk, KEY_ENTER, down);
+            h.roundtrip(&mut ime);
+        }
+        h.roundtrip(&mut gcr);
+        assert_eq!(gcr.side.keys, [(KEY_ENTER, true), (KEY_ENTER, false)]);
+    }
+
+    /// A key the input method types itself, which the seat doesn't hold, settles the refused
+    /// echo of that key too.
+    #[test]
+    fn a_key_the_input_method_types_after_a_refused_echo_clears_it() {
+        let mut h = Harness::new();
+        let (mut gcr, mut ime, vk) = refused_echo_left(&mut h);
+        ime.vk_key(vk, KEY_ENTER, true);
+        h.roundtrip(&mut ime);
+        assert_eq!(h.state.ime.vk.refused_echoes(), 0);
+        ime.vk_key(vk, KEY_ENTER, false);
+        h.roundtrip(&mut ime);
+        h.roundtrip(&mut gcr);
+        assert_eq!(gcr.side.keys, [(KEY_ENTER, true), (KEY_ENTER, false)]);
+    }
+
     /// A drag of text from the network program's window, at a point the prompt leaves bare, held
     /// over the middle of `prompt`, which the press put behind that window and which takes the
     /// keyboard back: its arm `open` or shut.
