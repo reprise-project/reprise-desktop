@@ -383,11 +383,26 @@ impl Item {
     }
 
     pub(crate) fn mnemonic(&self) -> Option<char> {
+        match &self.control {
+            Control::Label { enabled, .. }
+            | Control::Check { enabled, .. }
+            | Control::Radio { enabled, .. }
+            | Control::Button { enabled, .. }
+                if *enabled =>
+            {
+                self.access_letter()
+            }
+            _ => None,
+        }
+    }
+
+    /// The access key this control holds, greyed or not.
+    pub(crate) fn access_letter(&self) -> Option<char> {
         let label = match &self.control {
-            Control::Label { text, enabled, .. } if *enabled => text,
-            Control::Check { label, enabled, .. } if *enabled => label,
-            Control::Radio { label, enabled, .. } if *enabled => label,
-            Control::Button { label, enabled, .. } if *enabled => label,
+            Control::Label { text: l, .. }
+            | Control::Check { label: l, .. }
+            | Control::Radio { label: l, .. }
+            | Control::Button { label: l, .. } => l,
             _ => return None,
         };
         crate::text::access_key(label)
