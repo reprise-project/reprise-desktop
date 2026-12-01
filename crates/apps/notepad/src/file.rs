@@ -295,15 +295,6 @@ impl Notepad {
             return Reply::redraw_all();
         }
         self.saveas_dialog();
-        let name = (self.path.as_deref())
-            .and_then(Path::file_name)
-            .map(|n| n.to_string_lossy().into_owned());
-        if let (Some(dlg), Some(name)) = (self.saveas.as_mut(), name) {
-            if Path::new(&name).extension().is_none() {
-                dlg.set_filter(1);
-            }
-            dlg.set_file_name(&name);
-        }
         Reply::redraw_all()
     }
 

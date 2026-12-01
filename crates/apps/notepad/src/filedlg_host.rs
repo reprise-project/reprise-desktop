@@ -109,6 +109,18 @@ impl Notepad {
             row.set_enabled(ENCODING, false);
         }
         dlg.set_extra(row, ENCODING_ROW_H);
+        let name = (self.path.as_deref())
+            .and_then(Path::file_name)
+            .map(|n| n.to_string_lossy().into_owned());
+        match name {
+            Some(name) => {
+                if Path::new(&name).extension().is_none() {
+                    dlg.set_filter(1);
+                }
+                dlg.set_file_name(&name);
+            }
+            None => dlg.set_file_name("*.txt"),
+        }
         self.saveas = Some(dlg);
     }
 
