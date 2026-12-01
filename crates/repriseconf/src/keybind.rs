@@ -51,8 +51,10 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("Super+Right", "snap-right"),
     ("Super+Up", "snap-up"),
     ("Super+Down", "snap-down"),
-    ("Super+Shift+Left", "move-output-prev"),
-    ("Super+Shift+Right", "move-output-next"),
+    ("Super+Shift+Left", "move-output-left"),
+    ("Super+Shift+Right", "move-output-right"),
+    ("Super+Shift+Up", "move-output-up"),
+    ("Super+Shift+Down", "move-output-down"),
     ("Super+Ctrl+Left", "desktop-prev"),
     ("Super+Ctrl+Right", "desktop-next"),
     ("Super+Ctrl+Shift+Left", "desktop-carry-prev"),
@@ -348,8 +350,10 @@ pub const ACTION_NAMES: &[(&str, &str)] = &[
     ("snap-down", WINDOWS),
     ("snap-layouts", WINDOWS),
     ("overview", WINDOWS),
-    ("move-output-prev", WINDOWS),
-    ("move-output-next", WINDOWS),
+    ("move-output-left", WINDOWS),
+    ("move-output-right", WINDOWS),
+    ("move-output-up", WINDOWS),
+    ("move-output-down", WINDOWS),
     ("desktop-prev", DESKTOPS),
     ("desktop-next", DESKTOPS),
     ("desktop-carry-prev", DESKTOPS),
@@ -435,6 +439,15 @@ pub const ACTION_NAMES: &[(&str, &str)] = &[
     ("next-layout", SYSTEM),
 ];
 
+/// `action` under its current id: an id an action had before it was renamed gives the new one.
+pub fn current_name(action: &str) -> &str {
+    match action {
+        "move-output-prev" => "move-output-left",
+        "move-output-next" => "move-output-right",
+        a => a,
+    }
+}
+
 /// The heading and plain name of action `action`; None for `spawn` and an unknown id.
 pub fn describe(action: &str) -> Option<(&'static str, String)> {
     let &(_, group) = ACTION_NAMES.iter().find(|(id, _)| *id == action)?;
@@ -464,8 +477,10 @@ fn plain_name(action: &str) -> Option<String> {
         "snap-down" => tr!("keybind-snap-down"),
         "snap-layouts" => tr!("keybind-snap-layouts"),
         "overview" => tr!("keybind-overview"),
-        "move-output-prev" => tr!("keybind-move-output-prev"),
-        "move-output-next" => tr!("keybind-move-output-next"),
+        "move-output-left" => tr!("keybind-move-output-left"),
+        "move-output-right" => tr!("keybind-move-output-right"),
+        "move-output-up" => tr!("keybind-move-output-up"),
+        "move-output-down" => tr!("keybind-move-output-down"),
         "desktop-prev" => tr!("keybind-desktop-prev"),
         "desktop-next" => tr!("keybind-desktop-next"),
         "desktop-carry-prev" => tr!("keybind-desktop-carry-prev"),

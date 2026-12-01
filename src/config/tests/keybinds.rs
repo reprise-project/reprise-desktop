@@ -334,3 +334,16 @@ fn lock_action_and_default_bind() {
     let c = Config::parse("[[keybinds]]\nkeys = \"Super+F12\"\naction = \"lock\"\n").unwrap();
     assert_eq!(action_on(&c, "Super+F12"), Some(Action::Lock));
 }
+
+#[test]
+fn the_old_screen_order_names_carry_left_and_right() {
+    use crate::snap::Dir;
+    assert_eq!(
+        Action::from_parts("move-output-prev", None),
+        Ok(Action::MoveToOutput(Dir::Left))
+    );
+    assert_eq!(
+        Action::from_parts("move-output-next", None),
+        Ok(Action::MoveToOutput(Dir::Right))
+    );
+}

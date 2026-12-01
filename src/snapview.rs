@@ -866,8 +866,9 @@ impl State {
             .collect()
     }
 
-    /// Carry the bind's window to the next (`next`) or previous output ([`State::move_to_output`]).
-    pub fn key_move_output(&mut self, next: bool) {
+    /// Carry the bind's window to the output on side `dir` of its own
+    /// ([`crate::snap::output_toward`], [`State::move_to_output`]).
+    pub fn key_move_output(&mut self, dir: Dir) {
         let Some(w) = self.bind_window() else {
             return;
         };
@@ -877,7 +878,7 @@ impl State {
         let outs = self.carry_outputs();
         let boxes: Vec<Rect> = outs.iter().map(|o| self.layout_box(Some(o))).collect();
         if let Some(to) = (outs.iter().position(|o| *o == from))
-            .and_then(|i| crate::snap::output_step(&boxes, i, next))
+            .and_then(|i| crate::snap::output_toward(&boxes, i, dir))
             .map(|j| outs[j].clone())
         {
             self.move_to_output(w, &to);

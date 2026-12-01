@@ -237,17 +237,39 @@ pub fn dropped(r: Rect, to: Rect) -> Rect {
     carried(r, to, to)
 }
 
-/// The output box after (`next`) or before box `from` of `boxes`, left to right and then top to
-/// bottom, wrapping past either end; None for a lone output.
-pub fn output_step(boxes: &[Rect], from: usize, next: bool) -> Option<usize> {
-    let n = boxes.len();
-    if n < 2 || from >= n {
-        return None;
-    }
-    let mut order: Vec<usize> = (0..n).collect();
-    order.sort_by_key(|&i| (boxes[i].x, boxes[i].y, i));
-    let at = order.iter().position(|&i| i == from)?;
-    Some(order[if next { (at + 1) % n } else { (at + n - 1) % n }])
+/// The output box on side `dir` of box `from` of `boxes`: of those wholly past that side, one
+/// sharing rows (or columns) with `from` first, then the nearest. With none, the farthest one
+/// wholly past the other side that shares rows (or columns), wrapping round; else None.
+pub fn output_toward(boxes: &[Rect], from: usize, dir: Dir) -> Option<usize> {
+    let f = *boxes.get(from)?;
+    // How far `b` lies past `f`'s side `d` (negative when not wholly past) and how much of
+    // `f`'s span across that side it shares.
+    let past = |b: &Rect, d: Dir| match d {
+        Dir::Left => f.x - b.right(),
+        Dir::Right => b.x - f.right(),
+        Dir::Up => f.y - b.bottom(),
+        Dir::Down => b.y - f.bottom(),
+    };
+    let shared = |b: &Rect| match dir {
+        Dir::Left | Dir::Right => b.bottom().min(f.bottom()) - b.y.max(f.y),
+        Dir::Up | Dir::Down => b.right().min(f.right()) - b.x.max(f.x),
+    };
+    let others = || (boxes.iter().enumerate()).filter(move |&(i, _)| i != from);
+    let ahead = others()
+        .filter(|(_, b)| past(b, dir) >= 0)
+        .min_by_key(|(_, b)| (shared(b) <= 0, past(b, dir), -shared(b)));
+    let back = match dir {
+        Dir::Left => Dir::Right,
+        Dir::Right => Dir::Left,
+        Dir::Up => Dir::Down,
+        Dir::Down => Dir::Up,
+    };
+    let wrapped = || {
+        others()
+            .filter(|(_, b)| past(b, back) >= 0 && shared(b) > 0)
+            .max_by_key(|(_, b)| (past(b, back), shared(b)))
+    };
+    ahead.or_else(wrapped).map(|(i, _)| i)
 }
 
 /// Every side of an output, for a lone output.
@@ -707,25 +729,39 @@ mod tests {
     }
 
     #[test]
-    fn the_outputs_step_left_to_right_and_wrap() {
-        let boxes = [
+    fn the_outputs_step_by_direction_and_wrap_within_a_row() {
+        let row = [
             Rect::new(1920, 0, 1280, 1024),
             Rect::new(0, 0, 1920, 1080),
             Rect::new(3200, 0, 1024, 768),
         ];
-        assert_eq!(output_step(&boxes, 1, true), Some(0));
-        assert_eq!(output_step(&boxes, 0, true), Some(2));
+        assert_eq!(output_toward(&row, 1, Dir::Right), Some(0));
+        assert_eq!(output_toward(&row, 0, Dir::Right), Some(2));
         assert_eq!(
-            output_step(&boxes, 2, true),
+            output_toward(&row, 2, Dir::Right),
             Some(1),
             "past the last, the first"
         );
         assert_eq!(
-            output_step(&boxes, 1, false),
+            output_toward(&row, 1, Dir::Left),
             Some(2),
             "before the first, the last"
         );
-        assert_eq!(output_step(&boxes[..1], 0, true), None, "a lone output");
+        assert_eq!(output_toward(&row, 0, Dir::Up), None, "nothing above");
+        assert_eq!(
+            output_toward(&row[..1], 0, Dir::Right),
+            None,
+            "a lone output"
+        );
+        let stacked = [Rect::new(0, 0, 1280, 720), Rect::new(71, 720, 1440, 900)];
+        assert_eq!(output_toward(&stacked, 1, Dir::Up), Some(0));
+        assert_eq!(output_toward(&stacked, 0, Dir::Down), Some(1));
+        assert_eq!(output_toward(&stacked, 0, Dir::Up), Some(1), "wraps round");
+        assert_eq!(
+            output_toward(&stacked, 1, Dir::Left),
+            None,
+            "nothing beside a stacked screen"
+        );
     }
 
     #[test]

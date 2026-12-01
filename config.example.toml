@@ -824,7 +824,7 @@ suspend_after = 0            # run [power] standby
 #     showdesktop peek-desktop toggleframe alwaysontop mini-view center
 #     tab-next tab-prev
 #     snap-left snap-right snap-up snap-down snap-layouts overview
-#     move-output-prev move-output-next
+#     move-output-left move-output-right move-output-up move-output-down
 #   Desktops: desktop-prev desktop-next desktop-carry-prev desktop-carry-next
 #     all-desktops desktop-1 desktop-2 desktop-3 desktop-4 desktop-5
 #     desktop-6 desktop-7 desktop-8 desktop-9 desktop-carry-1 desktop-carry-2
@@ -943,17 +943,25 @@ action = "snap-up"
 keys = "Super+Down"
 action = "snap-down"
 
-# Super+Shift and Left or Right carry the focused window to the screen before
-# or after its own, left to right, wrapping past the ends. It keeps its place
-# and size in proportion to the work area; a maximized or snapped window stays
-# maximized or snapped there.
+# Super+Shift and an arrow carry the focused window to the screen on that side
+# of its own, wrapping round to the far one in its row or column past the end.
+# It keeps its place and size in proportion to the work area; a maximized or
+# snapped window stays maximized or snapped there.
 [[keybinds]]
 keys = "Super+Shift+Left"
-action = "move-output-prev"
+action = "move-output-left"
 
 [[keybinds]]
 keys = "Super+Shift+Right"
-action = "move-output-next"
+action = "move-output-right"
+
+[[keybinds]]
+keys = "Super+Shift+Up"
+action = "move-output-up"
+
+[[keybinds]]
+keys = "Super+Shift+Down"
+action = "move-output-down"
 
 # Super+Ctrl and an arrow show the desktop before or after this one
 # ([workspaces]); there is nothing past the first or the last. With Shift
