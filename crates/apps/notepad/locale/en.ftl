@@ -50,13 +50,15 @@ menu-help-topics = &Help Topics
 menu-about = &About Notepad
 
 ## Dialog titles and fields
-title-go-to = Goto line
+title-go-to = Go To Line
 title-find = Find
 title-replace = Replace
 title-about = About Notepad
 title-open = Open
 title-save-as = Save As
 go-to-line-number = &Line Number:
+go-to-past-end = The line number is beyond the total number of lines.
+go-to-not-a-line = Type a line number of 1 or more.
 open-button = Open
 save-button = Save
 encoding-label = &Encoding:

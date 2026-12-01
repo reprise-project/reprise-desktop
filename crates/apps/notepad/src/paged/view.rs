@@ -295,7 +295,10 @@ impl Notepad {
         let p = self.paged.as_mut()?;
         match p.locate(line - 1) {
             Ok(Some(Some((k, at)))) => Some(self.turn_to(k, At::Line(at))),
-            Ok(Some(None)) => Some(false),
+            Ok(Some(None)) => {
+                self.line_past_end();
+                Some(false)
+            }
             Ok(None) => {
                 let doing = tr!("paged-counting", name = self.paged_name());
                 self.walk(Task::GoTo(line - 1), Then::GoTo, doing);
@@ -546,7 +549,7 @@ impl Notepad {
                 self.fail(&text);
             }
             (_, Outcome::Failed(e)) => self.paged_failed(&e),
-            (_, Outcome::Located(None)) => {}
+            (Then::GoTo, Outcome::Located(None)) => self.line_past_end(),
             (_, _) => log::warn!("a walk ended with what another asks for"),
         }
         self.note_change();

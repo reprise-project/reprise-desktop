@@ -446,7 +446,7 @@ fn find_next_reads_on_through_the_pages_and_wraps_to_the_first() {
 }
 
 #[test]
-fn go_to_reaches_a_line_on_another_page_and_refuses_one_past_the_end() {
+fn go_to_reaches_a_line_on_another_page_and_says_one_past_the_end_is_out_of_range() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let mut np = paged_np(tmp.path());
     np.goto = Some(crate::goto_form("1"));
@@ -468,6 +468,18 @@ fn go_to_reaches_a_line_on_another_page_and_refuses_one_past_the_end() {
         np.bar_text(),
         "Ln 61, Col 1",
         "a refused line leaves the caret"
+    );
+    assert!(
+        matches!(np.asks.up(), Some((_, crate::Ask::Error))),
+        "and says it is out of range"
+    );
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let mut fresh = paged_np(tmp.path());
+    fresh.go_to_line("62");
+    fresh.finish_walk();
+    assert!(
+        matches!(fresh.asks.up(), Some((_, crate::Ask::Error))),
+        "a line past the end found by counting says so too"
     );
 }
 
