@@ -168,6 +168,9 @@ pub struct Doc {
     /// Some edit was made since the picture was opened or saved.
     pub dirty: bool,
     base: Option<Bitmap>,
+    /// Where the open step's floating selection was picked up and the secondary colour its hole
+    /// took; while both still hold, laying it down changes nothing.
+    lifted_from: Option<(Rect, u32)>,
     drag: Option<Drag>,
     poly: Vec<P>,
     poly_ink: Ink,
@@ -190,6 +193,7 @@ impl Doc {
             text_box: None,
             dirty: false,
             base: None,
+            lifted_from: None,
             drag: None,
             poly: Vec::new(),
             poly_ink: Ink::Primary,
@@ -214,6 +218,7 @@ impl Doc {
 
     /// Keeps the picture as it is now for the step that starts.
     pub fn begin(&mut self) {
+        self.lifted_from = None;
         if self.base.is_none() {
             self.base = Some(self.img.clone());
         }
@@ -474,10 +479,12 @@ impl Doc {
         }
     }
 
-    /// A step is open whose change is not recorded yet: a floating selection or a shape,
-    /// curve or polygon being drawn.
+    /// A step is open whose change is not recorded yet: a floating selection away from where it
+    /// was picked up, or a shape, curve or polygon being drawn.
     pub fn in_step(&self) -> bool {
-        self.base.is_some()
+        let unmoved = self.lifted_from.is_some()
+            && self.lifted_from == self.sel.as_ref().map(|s| (s.rect, self.secondary));
+        self.base.is_some() && !unmoved
     }
 
     /// A curve or polygon is waiting for more points.
@@ -666,11 +673,13 @@ impl Doc {
         if let Some(f) = &s.float {
             if keep {
                 stamp_float(&mut self.img, s, f, secondary, opaque);
+                self.lifted_from = None;
             }
             return;
         }
         if self.base.is_none() {
             self.base = Some(self.img.clone());
+            self.lifted_from = Some((s.rect, secondary));
         }
         let float = self.img.copy(s.rect, secondary);
         if !keep {
