@@ -292,6 +292,26 @@ fn a_slow_picture_no_longer_wanted_is_abandoned() {
 }
 
 #[test]
+fn a_file_that_fails_to_open_leaves_the_document_before_it_to_draw() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut reply = opened_reply();
+    reply.extend(picture());
+    let (w, rx) = worker_on(replying(&reply, &dir), &dir);
+    w.open(2, dir.path().join("gone.pdf"));
+    let Ok(Msg::Opened { doc, .. }) = rx.recv_timeout(Duration::from_secs(5)) else {
+        panic!("opened")
+    };
+    assert!(matches!(doc, Err(OpenError::Unreadable(_))), "{doc:?}");
+    w.want(vec![want(1)], 0);
+    assert_eq!(next_drawn(&rx).2, Ok(vec![7, 7]));
+    assert_eq!(
+        starts(&dir),
+        2,
+        "a renderer started again on the first file"
+    );
+}
+
+#[test]
 fn a_fifo_or_a_link_to_a_device_is_refused_without_waiting() {
     let dir = tempfile::tempdir().unwrap();
     let fifo = dir.path().join("fifo.pdf");

@@ -105,6 +105,8 @@ enum Focus {
 
 struct Viewer {
     path: Option<PathBuf>,
+    /// A file asked for while a document shows: it takes the window only once it opens.
+    opening: Option<PathBuf>,
     doc: Option<Doc>,
     blank: Blank,
     /// Counts opens, so a reply about the last document is dropped.
@@ -166,6 +168,7 @@ impl Viewer {
     fn new(path: Option<PathBuf>) -> Viewer {
         let mut v = Viewer {
             path: path.map(|p| std::path::absolute(&p).unwrap_or(p)),
+            opening: None,
             doc: None,
             blank: Blank::Nothing,
             generation: 0,
@@ -218,16 +221,23 @@ impl Viewer {
         }
     }
 
-    /// Starts opening `path` in place of the document shown.
+    /// Starts opening `path` in place of the document shown, which stays until `path` opens.
     fn show(&mut self, path: PathBuf) {
-        self.path = Some(path);
-        self.load();
+        if self.doc.is_none() {
+            self.path = Some(path);
+            self.load();
+            return;
+        }
+        self.generation += 1;
+        self.wants.clear();
+        self.opening = Some(path.clone());
+        if let Some(w) = &self.worker {
+            w.open(self.generation, path);
+        }
     }
 
-    /// Opens `self.path` again from the start: the worker reads it and answers with
-    /// [`Msg::Opened`].
-    fn load(&mut self) {
-        self.generation += 1;
+    /// The document shown, its pictures and its place, given up for another.
+    fn forget(&mut self) {
         self.doc = None;
         self.cache.clear();
         self.failed.clear();
@@ -237,6 +247,14 @@ impl Viewer {
         self.thumbs = scroller();
         self.current = 0;
         self.outline = TreeView::new(Vec::new(), Style::Explorer);
+    }
+
+    /// Opens `self.path` again from the start: the worker reads it and answers with
+    /// [`Msg::Opened`].
+    fn load(&mut self) {
+        self.generation += 1;
+        self.opening = None;
+        self.forget();
         let Some(path) = self.path.clone() else {
             self.blank = Blank::Nothing;
             return;
@@ -279,11 +297,17 @@ impl Viewer {
         true
     }
 
-    /// The renderer's answer to the open: the first page shows, or why nothing does.
+    /// The renderer's answer to the open: the first page shows, or why nothing does. A file that
+    /// fails while another document shows says why in a box and leaves that document as it was.
     fn opened(&mut self, doc: Result<Doc, OpenError>) {
         let dialog = std::mem::take(&mut self.from_dialog);
+        let replacing = self.opening.take();
         match doc {
             Ok(doc) => {
+                if let Some(path) = replacing {
+                    self.forget();
+                    self.path = Some(path);
+                }
                 if let Some(path) = &self.path {
                     self.recent.record(path);
                 }
@@ -294,12 +318,20 @@ impl Viewer {
                 self.blank = Blank::Nothing;
             }
             Err(e) => {
-                log::warn!("open {:?}: {e:?}", self.path);
+                log::warn!(
+                    "open {:?}: {e:?}",
+                    replacing.as_ref().or(self.path.as_ref())
+                );
                 let text = match e {
                     OpenError::Encrypted => tr!("protected"),
                     OpenError::Unreadable(_) => tr!("unreadable"),
                     OpenError::Lost(_) => tr!("lost"),
                 };
+                if replacing.is_some() {
+                    self.wants.clear();
+                    self.fail(&text);
+                    return;
+                }
                 if dialog {
                     self.fail(&text);
                 }

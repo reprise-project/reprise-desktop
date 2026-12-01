@@ -64,8 +64,12 @@ impl Viewer {
         self.draw_tip(c, ctx);
     }
 
-    /// Hands the renderer the pictures the draw lacked, most wanted first, when they changed.
+    /// Hands the renderer the pictures the draw lacked, most wanted first, when they changed;
+    /// none while another file opens, whose renderer would draw them.
     fn want(&mut self, mut asks: Vec<Ask>) {
+        if self.opening.is_some() {
+            return;
+        }
         let mut seen = Vec::with_capacity(asks.len());
         asks.retain(|a| {
             let new = !seen.contains(a);
