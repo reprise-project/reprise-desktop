@@ -1,6 +1,7 @@
 //! Network throughput from the kernel's byte counters: which interfaces count, reading
 //! `/sys/class/net/*/statistics`, the rate between two samples and how it is written.
 
+use reprisekit::tr;
 use std::collections::HashMap;
 use std::path::Path;
 use std::time::Instant;
@@ -188,21 +189,19 @@ fn per_sec(bytes: u64, secs: f64) -> u64 {
 /// `bps` in SI units: "0 B/s", "999 B/s", "2.4 KB/s", "120 KB/s", "1.0 MB/s", "12 GB/s". One
 /// decimal below 10, none above, so a reading is at most three digits and the unit.
 pub fn format(bps: u64) -> String {
-    const UNITS: [&str; 4] = ["B/s", "KB/s", "MB/s", "GB/s"];
-    if bps < 1000 {
-        return format!("{bps} B/s");
-    }
+    const UNITS: [&str; 4] = ["b", "kb", "mb", "gb"];
     let mut v = bps as f64;
     let mut unit = 0;
     while unit + 1 < UNITS.len() && v >= 999.5 {
         v /= 1000.0;
         unit += 1;
     }
-    if v < 9.95 {
-        format!("{v:.1} {}", UNITS[unit])
+    let places = if unit > 0 && v < 9.95 {
+        "tenths"
     } else {
-        format!("{v:.0} {}", UNITS[unit])
-    }
+        "whole"
+    };
+    tr!("rate", n = v, places = places, unit = UNITS[unit])
 }
 
 /// The two readings with their arrows: "↓ 2.4 MB/s", "↑ 120 KB/s".

@@ -35,11 +35,11 @@ impl Unit {
     /// `v` written with its unit: "45.0 °C", "1,200 RPM", "1.23 V", "6.5 W", "0.50 A".
     pub fn text(self, v: f64) -> String {
         match self {
-            Unit::Celsius => format!("{v:.1} \u{b0}C"),
-            Unit::Rpm => format!("{} RPM", crate::grouped(v.round().max(0.0) as u64)),
-            Unit::Volts => format!("{v:.2} V"),
-            Unit::Watts => format!("{v:.1} W"),
-            Unit::Amps => format!("{v:.2} A"),
+            Unit::Celsius => reprisekit::tr!("sensor-celsius", n = v),
+            Unit::Rpm => reprisekit::tr!("sensor-rpm", n = v.round().max(0.0) as u64),
+            Unit::Volts => reprisekit::tr!("sensor-volts", n = v),
+            Unit::Watts => reprisekit::tr!("sensor-watts", n = v),
+            Unit::Amps => reprisekit::tr!("sensor-amps", n = v),
         }
     }
 }
