@@ -386,7 +386,7 @@ fn the_keyboard_page_geometry() {
     );
     assert_eq!(
         rect(&s, Page::Keyboard, "shortcuts_group"),
-        Rect::new(20, 262, 358, 138)
+        Rect::new(20, 262, 358, 172)
     );
     assert_eq!(
         rect(&s, Page::Keyboard, "shortcut_overlay"),
@@ -396,30 +396,30 @@ fn the_keyboard_page_geometry() {
         rect(&s, Page::Keyboard, "shortcut_overlay_ms"),
         Rect::new(250, 276, 50, 20)
     );
-    assert_eq!(shortcuts(Area::MIN), Rect::new(32, 298, 334, 74));
+    assert_eq!(shortcuts(Area::MIN), Rect::new(32, 298, 334, 108));
     assert_eq!(
         rect(&s, Page::Keyboard, SC_ADD),
-        Rect::new(129, 376, 75, 23)
+        Rect::new(129, 410, 75, 23)
     );
     assert_eq!(
         rect(&s, Page::Keyboard, SC_EDIT),
-        Rect::new(210, 376, 75, 23)
+        Rect::new(210, 410, 75, 23)
     );
     assert_eq!(
         rect(&s, Page::Keyboard, SC_REMOVE),
-        Rect::new(291, 376, 75, 23)
+        Rect::new(291, 410, 75, 23)
     );
     assert_eq!(
         rect(&s, Page::Keyboard, "osd_group"),
-        Rect::new(20, 408, 358, 40)
+        Rect::new(20, 442, 358, 40)
     );
     assert_eq!(
         rect(&s, Page::Keyboard, "osd_caps_lock"),
-        Rect::new(32, 426, 13, 13)
+        Rect::new(32, 460, 13, 13)
     );
     assert_eq!(
         rect(&s, Page::Keyboard, "osd_num_lock"),
-        Rect::new(199, 426, 13, 13)
+        Rect::new(199, 460, 13, 13)
     );
     inside_page(&s, Page::Keyboard);
 
@@ -429,8 +429,8 @@ fn the_keyboard_page_geometry() {
         shortcuts(Area::MIN),
         &reprisekit::controls::metrics::ControlMetrics::CLASSIC,
     );
-    assert_eq!(lay.rows, 3, "three rows of 17 px under the header");
-    // The default list is longer than four rows, so the vertical bar is up; at 16 or 17 px the columns leave it room and no horizontal one appears.
+    assert_eq!(lay.rows, 5, "five rows of 17 px under the header");
+    // The default list is longer than five rows, so the vertical bar is up; at 16 or 17 px the columns leave it room and no horizontal one appears.
     for (scroll, action) in [(16, 194), (17, 193)] {
         let cm = reprisekit::controls::metrics::ControlMetrics {
             scroll,
@@ -443,7 +443,7 @@ fn the_keyboard_page_geometry() {
         let lay = listview::layout(&full, shortcuts(Area::MIN), &cm);
         assert!(lay.scrollbar.is_some());
         assert!(lay.hscroll.is_none(), "no horizontal bar at {scroll}");
-        assert_eq!(lay.rows, 3);
+        assert_eq!(lay.rows, 5);
     }
 }
 

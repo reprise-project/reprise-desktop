@@ -139,8 +139,10 @@ const ROW_STEP: i32 = 23;
 const LABEL_W: i32 = 140;
 const DROP_ROWS: usize = 12;
 
+/// The File types list, taking the page's [`FOOT`](crate::pages::FOOT): four rows at
+/// [`Area::MIN`], more with extra page height.
 pub fn list(a: Area) -> Rect {
-    Rect::new(X, 365, a.w, 55 + a.dh)
+    Rect::new(X, 365, a.w, 55 + a.foot + a.dh)
 }
 pub const COLUMNS: [(Label, i32); 3] = [
     (|| tr!("defaultspage-type"), 90),
@@ -1126,14 +1128,20 @@ pub(crate) mod tests {
         assert_eq!(at(CONFIRM_SCRIPTS), Rect::new(20, 324, 13, 13));
         assert_eq!(at("dp_types_label"), Rect::new(20, 345, 120, 13));
         assert_eq!(at(FILTER), Rect::new(228, 341, 150, 20));
-        assert_eq!(at(CHANGE), Rect::new(197, 426, 75, 23));
-        assert_eq!(at(RESTORE), Rect::new(278, 426, 100, 23));
+        assert_eq!(at(CHANGE), Rect::new(197, 460, 75, 23));
+        assert_eq!(at(RESTORE), Rect::new(278, 460, 100, 23));
         assert_eq!(
             at(RESTORE).right(),
             list(Area::MIN).right(),
             "flush with the list"
         );
         assert!(at(RESTORE).bottom() <= 492, "inside the page");
+        let lay = reprisekit::controls::listview::layout(
+            &new_list(),
+            list(Area::MIN),
+            &reprisekit::controls::metrics::ControlMetrics::CLASSIC,
+        );
+        assert_eq!(lay.rows, 4, "four rows of 17 px under the header");
     }
 
     #[test]
