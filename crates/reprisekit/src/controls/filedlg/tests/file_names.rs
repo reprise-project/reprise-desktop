@@ -9,8 +9,8 @@ fn ctrl_and_shift_clicks_select_several_files_when_multiple() {
     d.click(R, entry_hit(2), SHIFT);
     assert_eq!(
         d.file_name(),
-        "\"b.txt\" \"a.txt\"",
-        "shift ranges from the anchor"
+        "\"b.txt\" \"c.txt\"",
+        "shift ranges from the Ctrl+clicked file"
     );
 }
 
