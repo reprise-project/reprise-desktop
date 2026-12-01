@@ -304,11 +304,7 @@ fn a_file_that_fails_to_open_leaves_the_document_before_it_to_draw() {
     assert!(matches!(doc, Err(OpenError::Unreadable(_))), "{doc:?}");
     w.want(vec![want(1)], 0);
     assert_eq!(next_drawn(&rx).2, Ok(vec![7, 7]));
-    assert_eq!(
-        starts(&dir),
-        2,
-        "a renderer started again on the first file"
-    );
+    assert_eq!(starts(&dir), 1, "the first file's renderer draws on");
 }
 
 #[test]

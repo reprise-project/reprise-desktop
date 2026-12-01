@@ -1,15 +1,30 @@
 Classic Stretch c7324b22e91f4dce
+Classic Stretch @2 620ada4f5abb33de
 Classic Effect(Brightness) 5a2b1f192d5e57b3
+Classic Effect(Brightness) @2 6cdfcb238b369259
 Classic Effect(Blur) f359bfb5e09fea63
+Classic Effect(Blur) @2 06672d6dbd4a0edc
 Classic Effect(Sharpen) 1fae63894f24e233
+Classic Effect(Sharpen) @2 da569e08fcad4c5c
 Classic Effect(Hue) 5796d91c3f74c0ee
+Classic Effect(Hue) @2 16aa115fa118077c
 Blue Stretch 8a9da80599f26d9f
+Blue Stretch @2 f95aacc1e1000c6d
 Blue Effect(Brightness) 803f0891adfca9f6
+Blue Effect(Brightness) @2 8723760f30fae9f1
 Blue Effect(Blur) 94cf706679354a2b
+Blue Effect(Blur) @2 6e66043f908901ea
 Blue Effect(Sharpen) 185e881815dd20ae
+Blue Effect(Sharpen) @2 818d0477d6847e6e
 Blue Effect(Hue) be30132136167ffa
+Blue Effect(Hue) @2 07be412abda243a6
 Glass Stretch 626a5bc7de8e352e
+Glass Stretch @2 decd148b18ad4560
 Glass Effect(Brightness) 7ef8bc2d8879f58a
+Glass Effect(Brightness) @2 94b646d623e15a01
 Glass Effect(Blur) af40f985a34f189c
+Glass Effect(Blur) @2 c69d8cb3cbfa45a3
 Glass Effect(Sharpen) fdf13011dd7b3846
+Glass Effect(Sharpen) @2 72926b3ce6bb2a26
 Glass Effect(Hue) cfd72332601db287
+Glass Effect(Hue) @2 cc025b0deb63eb00

@@ -180,7 +180,8 @@ fn work<K: Clone + PartialEq>(
         };
         match next {
             Next::Open(generation, path) => {
-                session = None;
+                // The old session lives on through the open, so a file that fails leaves it to
+                // draw the document before without parsing it again.
                 let (opened, read) = open(renderer, &path);
                 let doc = opened.map(|s| {
                     let doc = s.doc.clone();
