@@ -1359,6 +1359,65 @@ fn a_replace_move_to_another_drive_keeps_a_file_changed_during_its_copy() {
     );
 }
 
+/// What a merge back left is named with the reason the merge gave each entry, or none for a name
+/// the other folder holds.
+#[test]
+fn what_a_merge_back_left_carries_the_reason_of_each_entry() {
+    let t = tempfile::tempdir().unwrap();
+    let from = t.path().join("moved");
+    fs::create_dir_all(from.join("sub")).unwrap();
+    fs::write(from.join("a.txt"), "a").unwrap();
+    fs::write(from.join("sub/b.txt"), "b").unwrap();
+    let mut left = LeftOut::default();
+    left.add(PathBuf::from("sub"), Why::Stuck("read-only".into()));
+    let stayed = super::put::Unmerged::of(&from, &left);
+    assert_eq!(
+        stayed.named,
+        [
+            (PathBuf::from("a.txt"), None),
+            (
+                PathBuf::from("sub/b.txt"),
+                Some(Why::Stuck("read-only".into()))
+            ),
+        ]
+    );
+}
+
+/// A merge back that an error stops after part of it went back reports that part, not a failure;
+/// one stopped before anything moved fails.
+#[test]
+fn a_merge_back_stopped_part_way_reports_what_went_back() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = tempfile::tempdir().unwrap();
+    let (from, into) = (t.path().join("moved"), t.path().join("proj"));
+    fs::create_dir_all(from.join("locked")).unwrap();
+    fs::create_dir_all(into.join("locked")).unwrap();
+    for n in 0..20 {
+        fs::write(from.join(format!("f{n}.txt")), "x").unwrap();
+    }
+    fs::write(from.join("locked/x.txt"), "x").unwrap();
+    fs::set_permissions(into.join("locked"), fs::Permissions::from_mode(0o555)).unwrap();
+    let writable = can_write(&into.join("locked"));
+    let got = merge_back(&from, &into, &AtomicBool::new(false));
+    fs::set_permissions(into.join("locked"), fs::Permissions::from_mode(0o755)).unwrap();
+    if writable {
+        // Running as root: nothing is read-only.
+        return;
+    }
+    let went = (0..20).any(|n| into.join(format!("f{n}.txt")).exists());
+    match got {
+        Ok(stayed) => {
+            assert!(went, "a stop before anything moved is an error");
+            assert!(stayed.stopped.is_some(), "{stayed:?}");
+            assert!(
+                (stayed.named.iter()).any(|(p, _)| p == Path::new("locked/x.txt")),
+                "{stayed:?}"
+            );
+        }
+        Err(e) => assert!(!went, "part went back, yet: {e}"),
+    }
+}
+
 #[test]
 fn land_part_fails_without_touching_what_took_its_name_meanwhile() {
     let t = tempfile::tempdir().unwrap();

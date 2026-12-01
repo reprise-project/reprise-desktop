@@ -143,6 +143,22 @@ copy-cancelled = The copy was cancelled.
 operation-cancelled = The operation was cancelled.
 folder-too-deep = The folder is more than { NUMBER($depth, useGrouping: "false") } levels deep.
 
+# An Undo of a move to another drive that put back what it could. $folder and $kept are paths;
+# $items is one line per item under $kept, from undo-kept-taken or the left-out-* messages below.
+undo-move-part-title = Some Items Were Not Put Back
+undo-move-part =
+    Undo put the moved items back in { $folder }, except these, which stay in { $kept }:
+
+    { $items }
+# The same, when $why stopped it part way.
+undo-move-stopped =
+    Undo put part of the moved items back in { $folder }, then stopped: { $why }
+
+    These stay in { $kept }:
+
+    { $items }
+undo-kept-taken = { $path } (an item of that name is there already)
+
 ## What a copy left out, or a move left where it was
 left-out-move-title = Some Items Were Not Moved
 left-out-copy-title = Some Items Were Not Copied

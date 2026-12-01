@@ -937,12 +937,19 @@ impl Out {
                 to,
                 listed,
                 id,
+                left,
             } => {
-                self.field(b"move");
+                self.field(match left {
+                    None => b"move".as_slice(),
+                    Some(_) => b"move-part",
+                });
                 self.path(from);
                 self.path(to);
                 self.num(u8::from(*listed));
                 self.id(*id);
+                if left.is_some() {
+                    self.id(*left);
+                }
             }
             Undoable::Rename { from, to, id } => {
                 self.field(b"rename");
@@ -1115,6 +1122,14 @@ impl<'b> In<'_, 'b> {
                 to: self.path()?,
                 listed: self.num::<u8>()? == 1,
                 id: self.id()?,
+                left: None,
+            },
+            b"move-part" => Undoable::Move {
+                from: self.path()?,
+                to: self.path()?,
+                listed: self.num::<u8>()? == 1,
+                id: self.id()?,
+                left: Some(self.id()??),
             },
             b"rename" => Undoable::Rename {
                 from: self.path()?,
@@ -1283,6 +1298,7 @@ mod tests {
                 to: odd.clone(),
                 listed: true,
                 id: Some((8, u64::MAX)),
+                left: Some((8, 9)),
             },
             Undoable::Rename {
                 from: "/a/y".into(),
@@ -1474,6 +1490,7 @@ mod tests {
                 to: "/b/x".into(),
                 listed: false,
                 id: None,
+                left: None,
             },
             Undoable::Rename {
                 from: "/a/y".into(),

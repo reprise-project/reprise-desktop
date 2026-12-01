@@ -405,6 +405,7 @@ fn emptying_the_bin_drops_only_the_trash_undos() {
         to: dir.join("moved.txt"),
         listed: false,
         id: None,
+        left: None,
     });
     ex.delete_now(&[dir.join("b.txt")], &[], &mut ctx);
     ex.finish_puts(&mut ctx);

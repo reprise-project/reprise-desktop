@@ -733,6 +733,103 @@ fn merge_into(
     Ok(left)
 }
 
+/// Put the entries of folder `from` back into folder `into`, the folder a move to another drive
+/// left holding what it did not move: the Undo of that move. They merge as a Replace merge moves,
+/// a folder into the folder of its name, but no file goes over another: one whose name `into`
+/// holds stays in `from`, which then stays too. Returns what stayed ([`Unmerged`]), also when an
+/// error stopped the merge after part of it went back. Refused before anything moves where a merge
+/// would put a file onto a folder or the reverse, or an entry could not be removed from `from`
+/// after its copy ([`preflight_merge`]).
+pub(crate) fn merge_back(from: &Path, into: &Path, stop: &AtomicBool) -> io::Result<Unmerged> {
+    use std::os::unix::fs::MetadataExt;
+    let as_io = |e: PutError| match e {
+        PutError::Io(e) => e,
+        other => io::Error::other(other),
+    };
+    let dev = |p: &Path| std::fs::symlink_metadata(p).map(|m| m.dev());
+    let crossing = dev(from)? != dev(into)?;
+    if crossing {
+        refuse_stuck_original(from).map_err(as_io)?;
+    }
+    preflight_merge(from, Some(into), true, crossing, 0).map_err(as_io)?;
+    let before = Unmerged::of(from, &LeftOut::default()).entries;
+    let e = match merge_into(from, into, true, (&BTreeMap::new(), Path::new("")), stop) {
+        Ok(left) => return Ok(Unmerged::of(from, &left)),
+        Err(e) => as_io(e),
+    };
+    // A cancel keeps the Undo to run again; another error after part went back reports that part.
+    let after = Unmerged::of(from, &LeftOut::default());
+    if e.kind() == io::ErrorKind::Interrupted || after.entries >= before {
+        return Err(e);
+    }
+    Ok(Unmerged {
+        stopped: Some(e.to_string()),
+        ..after
+    })
+}
+
+/// What a [`merge_back`] left in the folder it merged from: the first [`LeftOut::NAMED`] files,
+/// links and emptied folders by their paths under it (empty for the folder itself, when it holds
+/// nothing), each with the [`Why`] the merge gave it or None for a name the other folder holds,
+/// and how many more. Empty when the folder went.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Unmerged {
+    pub named: Vec<(PathBuf, Option<Why>)>,
+    pub more: usize,
+    /// The error that stopped the merge part way.
+    pub stopped: Option<String>,
+    /// How many entries the folder holds, at any depth.
+    entries: usize,
+}
+
+impl Unmerged {
+    /// What is in `from`, each entry under one `left` names given that reason.
+    pub(super) fn of(from: &Path, left: &LeftOut) -> Unmerged {
+        let mut out = Unmerged::default();
+        if std::fs::symlink_metadata(from).is_err() {
+            return out;
+        }
+        let why = |path: &Path| {
+            (left.named.iter())
+                .find(|l| !l.path.as_os_str().is_empty() && path.starts_with(&l.path))
+                .map(|l| l.why.clone())
+        };
+        let mut add = |path: PathBuf| match out.named.len() < LeftOut::NAMED {
+            true => out.named.push((path.clone(), why(&path))),
+            false => out.more += 1,
+        };
+        let mut count = 0;
+        let mut dirs = vec![PathBuf::new()];
+        while let Some(rel) = dirs.pop() {
+            let Ok(entries) = std::fs::read_dir(from.join(&rel)) else {
+                add(rel);
+                continue;
+            };
+            let mut empty = true;
+            for entry in entries.flatten() {
+                empty = false;
+                count += 1;
+                let under = rel.join(entry.file_name());
+                let deeper = under.components().count() < MAX_DEPTH;
+                match entry.file_type().is_ok_and(|k| k.is_dir()) && deeper {
+                    true => dirs.push(under),
+                    false => add(under),
+                }
+            }
+            if empty {
+                add(rel);
+            }
+        }
+        out.named.sort_by(|a, b| a.0.cmp(&b.0));
+        out.entries = count;
+        out
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.named.is_empty() && self.more == 0 && self.stopped.is_none()
+    }
+}
+
 /// Put file (or link) `src`, whose metadata is `from`, over the file or
 /// link at `dest`, as long as that is still `expect` ([`swap_in`]). A
 /// link is written as a link only when `from` is the link's own
