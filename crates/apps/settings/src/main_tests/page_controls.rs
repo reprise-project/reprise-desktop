@@ -1379,6 +1379,53 @@ fn an_empty_photos_folder_is_listed_once_while_the_page_stays_open() {
     }
     a.saver_tick(&ctx);
     assert!(listed(&a), "an empty listing is kept, not listed again");
+    let note = a.saver_preview.as_ref().and_then(|(p, _)| p.saver.note());
+    assert!(
+        note.is_some(),
+        "the monitor says the folder has no pictures"
+    );
+}
+
+#[test]
+fn photos_browse_fills_the_folder_and_ok_refuses_a_missing_one() {
+    let mut a = app("saver-browse");
+    let folder = tmp("saver-browse-pics");
+    a.want.saver = "photos".into();
+    a.saver_dlg = Some(crate::saverdlg::SaverDialog::new(
+        reprisekit::saver::Kind::Photos,
+        &a.want,
+    ));
+    let pressed = |a: &mut SettingsApp, id: &'static str| {
+        let ev = reprisekit::controls::form::Event::Pressed(id);
+        let out = a.saver_dlg.as_mut().unwrap().event(ev);
+        a.saver_outcome(out)
+    };
+    pressed(&mut a, "browse");
+    assert!(
+        a.add.is_some() && a.add_for == Pick::SaverFolder,
+        "Browse... opens the folder picker"
+    );
+    assert_eq!(a.parent(ADD_WIN), Some(SAVER_WIN), "over the settings box");
+    a.add = None;
+    a.saver_dlg
+        .as_mut()
+        .unwrap()
+        .set_folder("/nonexistent/folder");
+    pressed(&mut a, "ok");
+    assert!(a.saver_dlg.is_some(), "OK keeps the box up");
+    assert!(
+        a.error.shown().is_some(),
+        "and says the folder is not there"
+    );
+    assert_ne!(a.want.saver_folder, "/nonexistent/folder");
+    a.error.close();
+    a.saver_dlg
+        .as_mut()
+        .unwrap()
+        .set_folder(&folder.display().to_string());
+    pressed(&mut a, "ok");
+    assert!(a.saver_dlg.is_none());
+    assert_eq!(a.want.saver_folder, folder.display().to_string());
 }
 
 fn press(a: &mut SettingsApp, ctx: &mut Ctx, (x, y): (i32, i32)) {

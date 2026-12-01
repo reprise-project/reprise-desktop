@@ -1121,7 +1121,7 @@ impl App for SettingsApp {
                 title: match self.add_for {
                     Pick::Autostart => tr!("lib-add"),
                     Pick::Wallpaper | Pick::LoginBackground => tr!("lib-browse"),
-                    Pick::SlideFolder => tr!("lib-browse-for-folder"),
+                    Pick::SlideFolder | Pick::SaverFolder => tr!("lib-browse-for-folder"),
                     Pick::Program => tr!("lib-browse"),
                     Pick::Export => tr!("lib-export"),
                     Pick::Import => tr!("lib-import"),
@@ -1372,11 +1372,14 @@ impl repriseapp::Extended for SettingsApp {
         self.save_window();
     }
 
-    /// Browse... covers the chooser it came from. An error covers the dialog that was up when
+    /// Browse... covers the chooser or the screen saver settings it came from. An error covers the dialog that was up when
     /// it was raised, or once that dialog has closed, the window that dialog covered.
     fn parent(&self, win: WinId) -> Option<WinId> {
         if win == ADD_WIN && self.add_for == Pick::Program && self.chooser.is_some() {
             return Some(CHOOSER_WIN);
+        }
+        if win == ADD_WIN && self.add_for == Pick::SaverFolder && self.saver_dlg.is_some() {
+            return Some(SAVER_WIN);
         }
         if let Some(over) = self.error.parent(win) {
             if over == repriseapp::MAIN || self.dialogs_up().any(|w| w == over) {

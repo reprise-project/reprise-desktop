@@ -56,6 +56,15 @@ struct Run {
 struct Decoded {
     generation: u64,
     out: usize,
+    round: Round,
+}
+
+/// One decode round of [`decode_next`].
+struct Round {
+    /// The folder listed: the one set, or Pictures.
+    folder: Option<PathBuf>,
+    /// The folder held no pictures at all, as opposed to none that decoded in time.
+    empty: bool,
     path: Option<PathBuf>,
     picture: Option<Canvas>,
 }
@@ -396,11 +405,26 @@ fn listen_for_photos(state: &mut State) {
         let Some(o) = run.outs.get_mut(d.out) else {
             return;
         };
-        let Some(picture) = d.picture else {
+        let Some(picture) = d.round.picture else {
+            if !d.round.empty || o.current.is_some() {
+                log::info!("screen saver: no picture decoded this round");
+                return;
+            }
             log::info!("screen saver: no pictures to show");
+            let folder = d.round.folder.map(|f| f.display().to_string());
+            o.saver.no_photos(&state.text, folder.as_deref());
+            if let (Some(note), Some((x, y))) = (o.saver.note(), o.saver.note_at()) {
+                let buf = state.scene.buffer_create(o.tree);
+                crate::output::upload_scaled(&mut state.scene, buf, note, o.saver.scale());
+                state.scene.set_position(buf, x, y);
+                if let Some(old) = o.shown.replace(buf) {
+                    state.scene.destroy(old);
+                }
+            }
+            state.redraw_all();
             return;
         };
-        o.current = d.path;
+        o.current = d.round.path;
         o.saver.push_photo(picture.clone());
         let buf = state.scene.buffer_create(o.tree);
         crate::output::upload_scaled(&mut state.scene, buf, &picture, o.saver.scale());
@@ -445,12 +469,11 @@ fn request_photos(state: &mut State) {
         let spawned = std::thread::Builder::new()
             .name("saver-photo".into())
             .spawn(move || {
-                let (path, picture) = decode_next(folder.as_deref(), current.as_deref(), w, h);
+                let round = decode_next(folder.as_deref(), current.as_deref(), w, h);
                 let _ = tx.send(Decoded {
                     generation,
                     out: i,
-                    path,
-                    picture,
+                    round,
                 });
             });
         if let Err(e) = spawned {
@@ -462,12 +485,7 @@ fn request_photos(state: &mut State) {
 /// On a thread: pick at random the picture after `current` in `folder` (Pictures when None) and decode
 /// it fitted to `w` x `h`. A file that does not decode is skipped, up to 8 tries within one
 /// [`DECODE_DEADLINE`](reprisekit::wallpaper::DECODE_DEADLINE).
-fn decode_next(
-    folder: Option<&Path>,
-    current: Option<&Path>,
-    w: u32,
-    h: u32,
-) -> (Option<PathBuf>, Option<Canvas>) {
+fn decode_next(folder: Option<&Path>, current: Option<&Path>, w: u32, h: u32) -> Round {
     let folder = folder
         .map(Path::to_path_buf)
         .or_else(|| reprisefs::places::user_dir("PICTURES", "Pictures"));
@@ -475,7 +493,7 @@ fn decode_next(
         .as_deref()
         .map(reprisefs::pictures::in_folder)
         .unwrap_or_default();
-    pick_fitted(
+    let (path, picture) = pick_fitted(
         &list,
         current,
         reprisekit::wallpaper::DECODE_DEADLINE,
@@ -486,7 +504,13 @@ fn decode_next(
             };
             crate::wallpaper::load_fit(path, w, h, wanted)
         },
-    )
+    );
+    Round {
+        folder,
+        empty: list.is_empty(),
+        path,
+        picture,
+    }
 }
 
 /// The first of up to 8 random picks from `list` after `current` that `load` decodes, given what
@@ -572,6 +596,97 @@ mod tests {
 
     fn kind(h: &crate::harness::Harness) -> Option<Kind> {
         h.state.saver.run.as_ref().map(|r| r.kind)
+    }
+
+    #[test]
+    fn photos_with_an_empty_folder_show_a_line_saying_so() {
+        let mut h = photos_harness();
+        start(&mut h.state, Kind::Photos, false);
+        let noted = |h: &crate::harness::Harness| {
+            let outs = h
+                .state
+                .saver
+                .run
+                .as_ref()
+                .map(|r| &r.outs[..])
+                .unwrap_or(&[]);
+            !outs.is_empty()
+                && outs
+                    .iter()
+                    .all(|o| o.saver.note().is_some() && o.shown.is_some())
+        };
+        for _ in 0..250 {
+            if noted(&h) {
+                break;
+            }
+            h.run_for(20);
+        }
+        assert!(
+            noted(&h),
+            "each output shows the line instead of plain black"
+        );
+    }
+
+    #[test]
+    fn a_round_without_a_picture_keeps_the_photo_on_screen() {
+        let mut h = photos_harness();
+        let folder = crate::harness::scratch().join("saver-photos-broken");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("broken.jpg"), b"no picture").unwrap();
+        h.state.config.screensaver.folder = Some(folder.clone());
+        start(&mut h.state, Kind::Photos, false);
+        let run = h.state.saver.run.as_ref().unwrap();
+        let (tx, generation) = (run.photo_tx.clone().unwrap(), run.generation);
+        let send = |round| {
+            tx.send(Decoded {
+                generation,
+                out: 0,
+                round,
+            })
+            .unwrap()
+        };
+        let shown = folder.join("shown.jpg");
+        send(Round {
+            folder: Some(folder.clone()),
+            empty: false,
+            path: Some(shown.clone()),
+            picture: Some(Canvas::new(800, 600)),
+        });
+        h.until("the photo", |s| {
+            s.saver
+                .run
+                .as_ref()
+                .is_some_and(|r| r.outs[0].current.is_some())
+        });
+        let out = |h: &crate::harness::Harness| {
+            let o = &h.state.saver.run.as_ref().unwrap().outs[0];
+            (
+                [o.shown, o.incoming],
+                o.current.clone(),
+                o.saver.note().is_some(),
+            )
+        };
+        let (before, _, _) = out(&h);
+        for empty in [false, true] {
+            send(Round {
+                folder: Some(folder.clone()),
+                empty,
+                path: None,
+                picture: None,
+            });
+            h.run_for(60);
+            let (after, current, noted) = out(&h);
+            assert!(!noted, "empty {empty}: no line over a photo");
+            assert_eq!(
+                current,
+                Some(shown.clone()),
+                "empty {empty}: the photo stays"
+            );
+            assert!(
+                after.iter().flatten().all(|b| before.contains(&Some(*b))),
+                "empty {empty}: no buffer replaces the photo's"
+            );
+        }
     }
 
     #[test]
