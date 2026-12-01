@@ -1826,3 +1826,28 @@ fn a_window_dropped_on_another_output_it_fits_keeps_its_size() {
     let r = h.state.win(w).expect("window").frame_rect();
     assert_eq!((r.width, r.height), (before.width, before.height));
 }
+
+#[test]
+fn a_snap_into_a_zone_narrower_than_the_windows_minimum_stays_on_its_output() {
+    let mut h = crate::harness::Harness::new();
+    let narrow = h.add_output("TEST-1", 720, 450, Some((0, 0)));
+    h.add_output("TEST-2", 1024, 768, Some((720, 0)));
+    h.dispatch();
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 450, 200);
+    let top = c.side.shells[t.shell].toplevel.clone();
+    top.set_min_size(400, 100);
+    h.draw_self(&mut c, t, 0xff_ff_ff_ff);
+    h.state.move_to(t.id, 100, 50);
+    h.roundtrip(&mut c);
+    h.state.focus_window(t.id);
+    super_arrow(&mut h, &mut c, KEY_RIGHT);
+    let r = h.state.win(t.id).expect("window").frame_rect();
+    let work = h.state.usable_area(Some(&narrow));
+    assert!(r.width > work.width / 2, "wider than the half: {r:?}");
+    assert_eq!(
+        r.right(),
+        work.right(),
+        "its right side on the output's: {r:?}"
+    );
+}
