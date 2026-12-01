@@ -57,7 +57,7 @@ impl Explorer {
             self.refill_tree_node(&Place::Computer, ctx);
             // A disk image's drive comes from the snapshot: one just mounted and shown takes its
             // crumbs and icon now.
-            self.build_address(ctx);
+            self.build_address(ctx, true);
             self.refresh_chrome(ctx);
         }
         if self.place == Place::Computer || (moved && self.place == Place::RecycleBin) {

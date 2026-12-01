@@ -402,6 +402,60 @@ fn computer_in_the_folders_tree_holds_only_drives_across_a_stick_mount_and_remov
     );
 }
 
+#[test]
+fn a_drive_mounting_keeps_the_text_typed_in_the_address() {
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Computer, &mut ctx);
+    let mut plugged = ex.drives.clone();
+    plugged.push(reprisefs::places::Drive {
+        mount: "/run/media/u/STICK".into(),
+        device: "/dev/sdb1".into(),
+        fs: "vfat".into(),
+        label: Some("STICK".into()),
+        removable: true,
+        optical: false,
+        total: 1 << 30,
+        free: 1 << 29,
+        used: 0,
+        twin: false,
+    });
+    ex.run(Command::AddressFocus, &mut ctx);
+    for ch in "/srv".chars() {
+        let utf8 = ch.to_string();
+        ex.key(
+            repriseapp::KeyInput {
+                sym: ch as u32,
+                edit: reprisekit::textedit::key_for(ch as u32, false, false, Some(&utf8)),
+                utf8: Some(utf8),
+                mods: repriseapp::Mods::default(),
+            },
+            &mut ctx,
+        );
+    }
+    let rows = ex.address.combo.items.len();
+    ex.drives_read("plugged".into(), plugged, &mut ctx);
+    assert_eq!(ex.address.text(), "/srv");
+    assert_eq!(ex.focus, Focus::Address);
+    assert_eq!(ex.address.combo.items.len(), rows + 1, "the stick's row");
+
+    ex.build_address(&mut ctx, false);
+    assert_eq!(
+        ex.address.text(),
+        Place::Computer.address_in(&[]),
+        "asked to reset"
+    );
+
+    ex.run(Command::AddressFocus, &mut ctx);
+    ex.address.set_place("Old name", None);
+    ex.address_placed = "Old name".into();
+    ex.build_address(&mut ctx, true);
+    assert_eq!(
+        ex.address.text(),
+        Place::Computer.address_in(&[]),
+        "focused but not typed in, it follows the place"
+    );
+}
+
 /// The drive scan stats every mount on a listing thread: on a mount that does not answer the
 /// window keeps the drives it has, and takes the scan on the wake after it lands.
 #[test]

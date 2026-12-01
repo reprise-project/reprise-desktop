@@ -221,15 +221,9 @@ impl Explorer {
         let lay = self.bar_layout(ctx);
         let (m, px) = (ctx.theme.clone(), ctx.theme.fonts.size_px);
         let bar_key = Key::from_input(k.sym, k.utf8.as_deref(), k.mods.shift, k.mods.alt)?;
-        let access =
-            k.mods.alt && (k.utf8.as_deref()).is_some_and(|u| u.chars().all(char::is_alphanumeric));
         // The selection's rows are read only for a key that opens one of the bar's menus.
-        if self.bar.open.is_none() && (access || self.bar.active.is_some()) {
-            let mut probe = self.bar.clone();
-            probe.key(bar_key, &lay, &ctx.text, &m, px);
-            if probe.open.is_some() {
-                self.fill_bar(ctx);
-            }
+        if self.bar.opens(bar_key) {
+            self.fill_bar(ctx);
         }
         match self.bar.key(bar_key, &lay, &ctx.text, &m, px) {
             Action::Chosen { title, path, .. } => {

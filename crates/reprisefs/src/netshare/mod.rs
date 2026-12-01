@@ -252,8 +252,9 @@ pub enum Problem {
 impl Problem {
     /// The problem gio's standard error `stderr` names. Only the gio client's own lines are
     /// untranslated: the rest come from the gvfs daemons in the session's language, which outside
-    /// English reads as [`Problem::Other`]. `resolves` says whether the host's name resolves.
-    pub(crate) fn of_gio(stderr: &str, resolves: impl FnOnce() -> bool) -> Problem {
+    /// English reads as [`Problem::Other`]. `resolves` says whether the host's name resolves, None
+    /// when the resolver did not answer in time.
+    pub(crate) fn of_gio(stderr: &str, resolves: impl FnOnce() -> Option<bool>) -> Problem {
         let text = gio_error(stderr);
         let t = text.to_lowercase();
         let has = |words: &[&str]| words.iter().any(|w| t.contains(w));
@@ -268,11 +269,14 @@ impl Problem {
             "name or service not known",
             "host not found",
             "unknown host",
-        ]) || smb_einval && !resolves()
-        {
+        ]) {
             Problem::UnknownHost
         } else if smb_einval {
-            Problem::Other(text)
+            match resolves() {
+                Some(true) => Problem::Other(text),
+                Some(false) => Problem::UnknownHost,
+                None => Problem::NoAnswer,
+            }
         } else if has(&["refused"]) {
             Problem::Refused
         } else if has(&["timed out", "timeout", "no route to host", "unreachable"]) {
@@ -586,16 +590,26 @@ mod tests {
 
     #[test]
     fn gio_errors_read_as_the_common_problems() {
-        let of = |line: &str| Problem::of_gio(&format!("gio: smb://h/s/: {line}\n"), || true);
+        let of = |line: &str| Problem::of_gio(&format!("gio: smb://h/s/: {line}\n"), || Some(true));
         let einval = "gio: smb://h/s/: Failed to mount Windows share: Invalid argument\n";
-        assert_eq!(Problem::of_gio(einval, || false), Problem::UnknownHost);
         assert_eq!(
-            Problem::of_gio(einval, || true),
+            Problem::of_gio(einval, || Some(false)),
+            Problem::UnknownHost
+        );
+        assert_eq!(
+            Problem::of_gio(einval, || None),
+            Problem::NoAnswer,
+            "a resolver that does not answer in time: the server could not be reached"
+        );
+        assert_eq!(
+            Problem::of_gio(einval, || Some(true)),
             Problem::Other("Failed to mount Windows share: Invalid argument".into()),
             "a host that resolves: the share or the negotiation"
         );
         assert_eq!(
-            Problem::of_gio("gio: sftp://nosuchhost/: Hostname not known\n", || true),
+            Problem::of_gio("gio: sftp://nosuchhost/: Hostname not known\n", || Some(
+                true
+            )),
             Problem::UnknownHost
         );
         assert_eq!(
