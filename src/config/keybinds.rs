@@ -247,10 +247,17 @@ pub(crate) const NAMED_ACTIONS: &[(&str, Action)] = &[
     ("rotation-lock", Action::RotationLock),
 ];
 
+/// What a bind fires on: a key by its lower-case keysym, or a mouse trigger.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trigger {
+    Key(u32),
+    Mouse(repriseconf::keybind::Mouse),
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Keybind {
     pub mods: u32,
-    pub keysym: u32,
+    pub trigger: Trigger,
     pub action: Action,
 }
 
@@ -267,9 +274,23 @@ pub struct GlobalShortcut {
 }
 
 impl Keybind {
+    /// The keysym a key bind fires on; None for a mouse bind.
+    pub fn key(&self) -> Option<u32> {
+        match self.trigger {
+            Trigger::Key(sym) => Some(sym),
+            Trigger::Mouse(_) => None,
+        }
+    }
+
+    /// Whether this is the key bind `mods` and `sym` press.
+    pub fn on_key(&self, mods: u32, sym: u32) -> bool {
+        self.mods == mods && self.trigger == Trigger::Key(sym)
+    }
+
     /// A modifier-only chord ("Shift+Alt_L") fires on release via `keyroute::ChordState`.
     pub fn is_chord(&self) -> bool {
-        crate::keyroute::modifier_key(self.keysym).is_some()
+        self.key()
+            .is_some_and(|sym| crate::keyroute::modifier_key(sym).is_some())
     }
 }
 
@@ -320,8 +341,17 @@ pub(super) fn global_shortcuts(list: Vec<FileGlobalShortcut>) -> Vec<GlobalShort
     out
 }
 
-/// "Mod+Mod+key" as (`keys::MOD_*` bits, lowercase keysym).
+/// "Mod+Mod+key" as (`keys::MOD_*` bits, lowercase keysym); a mouse chord is an error.
 pub fn parse_keybind(s: &str) -> Result<(u32, u32), String> {
+    match parse_chord(s)? {
+        (mods, Trigger::Key(sym)) => Ok((mods, sym)),
+        (_, Trigger::Mouse(_)) => Err(format!("{s:?} ends in a mouse trigger, not a key")),
+    }
+}
+
+/// "Mod+Mod+key" or "Mod+trigger" as (`keys::MOD_*` bits, what fires it). A mouse trigger needs
+/// a modifier and is never the left or right button (`repriseconf::keybind::check`).
+pub fn parse_chord(s: &str) -> Result<(u32, Trigger), String> {
     let mut mods = 0u32;
     let parts: Vec<&str> = s.split('+').map(str::trim).collect();
     let (key, modparts) = parts.split_last().ok_or("empty keybind")?;
@@ -337,15 +367,24 @@ pub fn parse_keybind(s: &str) -> Result<(u32, u32), String> {
             other => return Err(format!("unknown modifier {other:?} in {s:?}")),
         };
     }
+    if let Some(m) = repriseconf::keybind::Mouse::named(key) {
+        if !m.bindable() {
+            return Err(format!("{s:?}: the left and right buttons never bind"));
+        }
+        if mods == 0 {
+            return Err(format!("{s:?}: a mouse trigger needs a modifier"));
+        }
+        return Ok((mods, Trigger::Mouse(m)));
+    }
     let sym = crate::keys::from_name(key).ok_or_else(|| format!("unknown key {key:?} in {s:?}"))?;
-    Ok((mods, crate::keys::to_lower(sym)))
+    Ok((mods, Trigger::Key(crate::keys::to_lower(sym))))
 }
 
 pub(super) fn bind(keys: &str, action: Action) -> Keybind {
-    let (mods, keysym) = parse_keybind(keys).expect("default keybind");
+    let (mods, trigger) = parse_chord(keys).expect("default keybind");
     Keybind {
         mods,
-        keysym,
+        trigger,
         action,
     }
 }

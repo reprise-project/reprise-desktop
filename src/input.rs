@@ -473,7 +473,12 @@ impl State {
                 if self.capture_axis(&frame) {
                     return;
                 }
-                self.handle_axis(frame);
+                let turn = [Axis::Horizontal, Axis::Vertical]
+                    .map(|axis| event.amount_v120(axis).unwrap_or(0.0));
+                let device = Some(Event::device(&event).id());
+                if let Some(frame) = self.wheel_binds(device, frame, turn) {
+                    self.handle_axis(frame);
+                }
             }
             event @ (InputEvent::GestureSwipeBegin { .. }
             | InputEvent::GestureSwipeUpdate { .. }
@@ -499,6 +504,15 @@ impl State {
                 crate::power::switch_toggled(self, event.switch(), event.state())
             }
             _ => {}
+        }
+    }
+
+    /// A frame whose `v120` is unscaled (a remote or emulated wheel): a mouse bind's
+    /// (`wheel_binds`), else as [`State::handle_axis`].
+    pub fn handle_wheel(&mut self, frame: AxisFrame) {
+        let (h, v) = frame.v120.unwrap_or_default();
+        if let Some(frame) = self.wheel_binds(None, frame, [f64::from(h), f64::from(v)]) {
+            self.handle_axis(frame);
         }
     }
 

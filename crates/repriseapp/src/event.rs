@@ -75,6 +75,15 @@ pub enum PointerInput {
         button: u32,
         mods: Mods,
     },
+    /// A mouse wheel's turn in 120ths of a notch (horizontal, vertical; positive is right and
+    /// down), sent before the `ScrollAcross` and `Scroll` it makes; a touchpad sends none. A
+    /// hot-key field records a turn from it.
+    Wheel {
+        x: i32,
+        y: i32,
+        v120: (i32, i32),
+        mods: Mods,
+    },
     /// Vertical scroll in rows (positive is down), `reprisekit::pointer::WHEEL_ROWS`
     /// per wheel notch.
     Scroll {
@@ -98,6 +107,7 @@ impl PointerInput {
             PointerInput::Motion { x, y }
             | PointerInput::Press { x, y, .. }
             | PointerInput::Release { x, y, .. }
+            | PointerInput::Wheel { x, y, .. }
             | PointerInput::Scroll { x, y, .. }
             | PointerInput::ScrollAcross { x, y, .. } => Some((x, y)),
             PointerInput::Leave => None,

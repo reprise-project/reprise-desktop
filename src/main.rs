@@ -89,6 +89,7 @@ mod logonview;
 mod media;
 mod menuview;
 mod miniview;
+mod mousebind;
 mod mousekeys;
 mod netspeed;
 mod nightlight;

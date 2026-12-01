@@ -1180,7 +1180,7 @@ fn validate_refuses_a_snap_layout_the_compositor_would() {
 #[test]
 fn shortcuts_default_to_the_compositors_list() {
     let s = load("");
-    assert_eq!(s.shortcuts.len(), 65);
+    assert_eq!(s.shortcuts.len(), 67);
     assert_eq!(
         s.shortcuts[0],
         Shortcut::new("Super+Return", "terminal", "")
@@ -1200,10 +1200,14 @@ fn shortcuts_default_to_the_compositors_list() {
     );
     assert_eq!(
         s.shortcuts[25],
-        Shortcut::new("Super+Ctrl+Shift+Right", "desktop-carry-next", "")
+        Shortcut::new("Super+Ctrl+WheelDown", "desktop-next", "")
     );
     assert_eq!(
         s.shortcuts[27],
+        Shortcut::new("Super+Ctrl+Shift+Right", "desktop-carry-next", "")
+    );
+    assert_eq!(
+        s.shortcuts[29],
         Shortcut::new("Alt+Sys_Req", "screenshot-window", "")
     );
     assert_eq!(validate(&s, &Settings::default()), Ok(()));

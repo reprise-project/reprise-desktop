@@ -178,7 +178,7 @@ pub fn hover_notify(state: &mut State, icon: Option<(u32, usize, String)>) {
 fn snap_layouts_keys(binds: &[crate::config::Keybind]) -> Option<String> {
     (binds.iter())
         .find(|b| b.action == crate::config::Action::SnapLayouts)
-        .map(|b| crate::keysheetview::chord_text(b.mods, b.keysym))
+        .map(crate::keysheetview::bind_text)
 }
 
 pub fn hover_menu(state: &mut State, depth: usize, row: Option<usize>) {

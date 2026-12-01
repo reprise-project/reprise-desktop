@@ -279,6 +279,28 @@ pub fn hotkey_input(form: &mut Form, k: &KeyInput, down: bool) -> Option<form::E
     form.hotkey_key(k.sym, &name, held, down)
 }
 
+/// A wheel turn or a button press on it for a focused hot-key field, which reads them ahead of
+/// the form ([`hotkey::HotKey::mouse`]); `None` when no field has the focus or it passes the
+/// event on.
+pub fn hotkey_pointer(form: &mut Form, ev: &Event) -> Option<form::Event> {
+    let (input, mods, at) = match ev {
+        Event::Pointer(PointerInput::Wheel { x, y, v120, mods }) => {
+            (hotkey::MouseInput::Wheel(v120.0, v120.1), mods, (*x, *y))
+        }
+        Event::Pointer(PointerInput::Press {
+            x, y, button, mods, ..
+        }) => (hotkey::MouseInput::Press(*button), mods, (*x, *y)),
+        _ => return None,
+    };
+    let held = hotkey::Mods {
+        logo: false,
+        ctrl: mods.ctrl,
+        alt: mods.alt,
+        shift: mods.shift,
+    };
+    form.hotkey_mouse(input, held, at)
+}
+
 /// Whether `ev`, at `now`, may reach a prompt `arm` holds back: getting the keyboard starts the
 /// wait again, and keys, presses and pastes count only once it has passed ([`form::Arm`]). A
 /// drop is a press where it lands.
@@ -313,8 +335,9 @@ pub fn form_holds_back(form: &mut Form, ev: &Event) -> bool {
 }
 
 /// [`sheet_input`] for a one-form window: a dialog. A focused hot-key field gets
-/// the keys first ([`hotkey_input`]), and is blurred when the window loses the
-/// keyboard or the compositor takes its shortcuts back.
+/// the keys, the wheel and the buttons pressed on it but a plain left or right click first ([`hotkey_input`],
+/// [`hotkey_pointer`]), and is blurred when the window loses the keyboard or the compositor
+/// takes its shortcuts back.
 pub fn form_input(form: &mut Form, ev: &Event, ctx: &Ctx) -> Option<form::Event> {
     let out = form_event(form, ev, ctx);
     note_tip(form.tip_waiting());
@@ -331,8 +354,12 @@ fn form_event(form: &mut Form, ev: &Event, ctx: &Ctx) -> Option<form::Event> {
     if form.arm_mut().is_some_and(|a| !armed(a, ev, now)) {
         return None;
     }
+    if let Some(e) = hotkey_pointer(form, ev) {
+        return Some(e);
+    }
     Some(match ev {
         Event::Focus(true) => return None,
+        Event::Pointer(PointerInput::Scroll { .. }) if form.hotkey_focused() => return None,
         Event::Tick if form.consent_settle(now) => form::Event::Redraw,
         Event::Focus(false) | Event::ShortcutsInactive => {
             form.blur_hotkey().then_some(form::Event::Redraw)?

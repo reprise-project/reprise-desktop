@@ -804,6 +804,12 @@ suspend_after = 0            # run [power] standby
 # "super+Q" is Super+q) replaces that bind, and every other default stays.
 # action = "none" leaves its keys unbound, a default's included. Binding an
 # action to other keys keeps its default keys too; a "none" frees them.
+# keys may end in a mouse trigger instead of a key, with at least one
+# modifier: WheelUp, WheelDown, WheelLeft, WheelRight (one notch of a mouse
+# wheel each), Middle, Back, Forward, or Button12 to Button20 (Button2 is
+# Middle, Button8 and 11 Back, Button9 and 10 Forward). The left and right
+# buttons never bind.
+# The matched press and its release, or the notch, reach no program.
 # While a dialog (Run, Turn Off, ...) has the keyboard, only the zoom, color
 # filter, lock, screenshot, layout, do-not-disturb, night light, media,
 # brightness and Wi-Fi binds and chords run, with Alt+Tab and Super+Tab
@@ -972,6 +978,14 @@ action = "desktop-prev"
 
 [[keybinds]]
 keys = "Super+Ctrl+Right"
+action = "desktop-next"
+
+[[keybinds]]                 # each notch of a mouse wheel; a touchpad's scroll never fires one
+keys = "Super+Ctrl+WheelUp"
+action = "desktop-prev"
+
+[[keybinds]]
+keys = "Super+Ctrl+WheelDown"
 action = "desktop-next"
 
 [[keybinds]]

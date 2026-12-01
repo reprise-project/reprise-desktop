@@ -10,7 +10,7 @@ mod keybinds;
 fn action_on(c: &Config, keys: &str) -> Option<Action> {
     let (mods, keysym) = parse_keybind(keys).unwrap();
     (c.keybinds.iter())
-        .find(|b| b.mods == mods && b.keysym == keysym)
+        .find(|b| b.on_key(mods, keysym))
         .map(|b| b.action.clone())
 }
 
@@ -19,7 +19,7 @@ fn defaults() {
     let c = Config::default();
     assert_eq!(c.terminal, "reprise-terminal");
     assert!(c.retired.is_empty());
-    assert_eq!(c.keybinds.len(), 65);
+    assert_eq!(c.keybinds.len(), 67);
     assert!(matches!(c.keybinds[0].action, Action::Terminal));
     assert_eq!(
         action_on(&c, "Ctrl+Shift+Escape"),
@@ -119,7 +119,7 @@ fn no_colour_filter_by_default_and_each_one_parses() {
         Config::default()
             .keybinds
             .iter()
-            .any(|b| b.mods == mods && b.keysym == keysym && b.action == Action::ColorFilter),
+            .any(|b| b.on_key(mods, keysym) && b.action == Action::ColorFilter),
         "Super+Ctrl+C toggles the filter"
     );
 }
@@ -138,7 +138,7 @@ fn clipboard_history_is_on_bound_to_super_v_and_configurable() {
     assert!(
         cfg.keybinds
             .iter()
-            .any(|b| b.mods == mods && b.keysym == keysym && b.action == Action::ClipboardHistory)
+            .any(|b| b.on_key(mods, keysym) && b.action == Action::ClipboardHistory)
     );
     let c = Config::parse("[clipboard]\nhistory = false\nterminal_apps = [\"st\"]\n").unwrap();
     assert!(!c.clipboard.history);
@@ -164,7 +164,7 @@ fn four_desktops_by_default_and_count_is_checked() {
         assert!(
             cfg.keybinds
                 .iter()
-                .any(|b| b.mods == mods && b.keysym == keysym && b.action == action),
+                .any(|b| b.on_key(mods, keysym) && b.action == action),
             "{keys} runs {action:?}"
         );
     }
@@ -261,7 +261,7 @@ action = "exit"
     assert_eq!(c.theme.metrics.frame_width, 4);
     assert_eq!(c.theme.fonts.family, vec!["DejaVu Sans".to_string()]);
     assert!(c.theme.fonts.antialias);
-    assert_eq!(c.keybinds.len(), 65);
+    assert_eq!(c.keybinds.len(), 67);
     assert_eq!(
         action_on(&c, "Super+t"),
         Some(Action::Spawn("kitty".into()))
@@ -432,7 +432,7 @@ fn a_startmenu_folder_without_items_is_an_empty_folder() {
 fn partial_file_keeps_defaults() {
     let c = Config::parse("terminal = \"foot\"\n").unwrap();
     assert_eq!(c.terminal, "foot");
-    assert_eq!(c.keybinds.len(), 65);
+    assert_eq!(c.keybinds.len(), 67);
     assert_eq!(c.theme, crate::theme::Theme::default());
 }
 

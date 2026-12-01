@@ -1778,6 +1778,8 @@ pub struct ClientSide {
     pub buttons: Vec<(u32, bool)>,
     /// The serial of the last button event the pointer heard, for a drag it starts.
     pub button_serial: u32,
+    /// Each `wl_pointer.axis` the pointer heard: vertical or not, and the value.
+    pub axes: Vec<(bool, f64)>,
     /// The serial of the last `wl_touch.down` heard.
     pub touch_down_serial: u32,
     /// Each activation token the compositor handed back, in order.
@@ -2057,6 +2059,10 @@ impl wc::Dispatch<wl_pointer::WlPointer, ()> for ClientSide {
             let down = state == wc::WEnum::Value(wl_pointer::ButtonState::Pressed);
             st.buttons.push((button, down));
             st.button_serial = serial;
+        }
+        if let wl_pointer::Event::Axis { axis, value, .. } = ev {
+            let vertical = axis == wc::WEnum::Value(wl_pointer::Axis::VerticalScroll);
+            st.axes.push((vertical, value));
         }
     }
 }

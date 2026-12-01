@@ -160,9 +160,12 @@ impl State {
         let binds = &self.config.keybinds;
         let close_binds = || binds.iter().filter(|b| b.action == Action::Close);
         let close_keys = close_binds()
-            .find(|b| b.keysym == keys::KEY_F4 && b.mods == keys::MOD_ALT)
-            .or_else(|| close_binds().next())
-            .map(|b| crate::keysheetview::chord_spelling(b.mods, b.keysym));
+            .find(|b| b.on_key(keys::MOD_ALT, keys::KEY_F4))
+            .or_else(|| close_binds().find(|b| b.key().is_some()))
+            .and_then(|b| {
+                b.key()
+                    .map(|sym| crate::keysheetview::chord_spelling(b.mods, sym))
+            });
         let mut menu = crate::winmenu::window_menu(state, close_keys.as_deref());
         if from_taskbar && self.has_recent(w) {
             menu = crate::winmenu::with_recent(menu);

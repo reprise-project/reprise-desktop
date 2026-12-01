@@ -297,6 +297,7 @@ pub struct State {
     pub desktops: crate::desktops::Desktops,
     /// The part of a wheel notch or touchpad travel over the pager or the desktop not yet a desktop step.
     pub desktop_wheel: reprisekit::pointer::WheelCarry,
+    pub mouse_binds: crate::mousebind::MouseBinds,
     pub workspaces: crate::workspaces::Workspaces,
     /// reprise_tabs_v1, advertised while `[windows] tabs` is on.
     pub tabs_global: Option<smithay::reexports::wayland_server::backend::GlobalId>,
@@ -771,6 +772,7 @@ impl State {
             captures: Captures::default(),
             desktops: crate::desktops::Desktops::new(config.workspaces),
             desktop_wheel: Default::default(),
+            mouse_binds: Default::default(),
             tabs_global,
             on_top_managers: Vec::new(),
             workspaces: crate::workspaces::Workspaces::new(

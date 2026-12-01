@@ -26,7 +26,7 @@ fn greeter() -> Harness {
     };
     config.keybinds.push(Keybind {
         mods: MOD_CTRL | MOD_ALT,
-        keysym: KEY_Delete,
+        trigger: crate::config::Trigger::Key(KEY_Delete),
         action: Action::Run,
     });
     let mut h = Harness::with_host(config, Host::Greeter);

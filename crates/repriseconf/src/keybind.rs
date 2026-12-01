@@ -1,8 +1,10 @@
 //! `[[keybinds]]` as the settings sheet, portal and compositor agree on: the defaults a file's list
 //! layers over, chord comparison, and the `keys` check (a key xkb does not know fails the whole
-//! config in the compositor, so the sheet refuses it first).
+//! config in the compositor, so the sheet refuses it first). A chord ends in a key or a mouse
+//! trigger ([`Mouse`]); a mouse chord needs a modifier and never ends in the left or right button.
 
-pub use reprisekit::keycap::{key_known, key_name, key_text, keysym};
+pub use reprisekit::controls::hotkey::Refused;
+pub use reprisekit::keycap::{Mouse, key_known, key_name, key_text, keysym};
 use reprisekit::tr;
 
 pub const MODIFIERS: &[&str] = &[
@@ -22,10 +24,32 @@ pub fn check(keys: &str) -> Result<(), String> {
     {
         return Err(tr!("keys-bad-modifier"));
     }
+    if let Some(m) = Mouse::named(key) {
+        return if !m.bindable() {
+            Err(refusal(Refused::LeftRight))
+        } else if mods.is_empty() {
+            Err(refusal(Refused::NoModifier))
+        } else {
+            Ok(())
+        };
+    }
     if !key_known(key) {
         return Err(tr!("keys-unknown-key"));
     }
     Ok(())
+}
+
+/// Why a mouse trigger does not bind, in words for an error box or a hot-key field's note.
+pub fn refusal(r: Refused) -> String {
+    match r {
+        Refused::NoModifier => tr!("keys-mouse-no-modifier"),
+        Refused::LeftRight => tr!("keys-mouse-left-right"),
+    }
+}
+
+/// The mouse trigger `keys` ends in; None for a key.
+pub fn mouse(keys: &str) -> Option<Mouse> {
+    keys.rsplit('+').next().and_then(|k| Mouse::named(k.trim()))
 }
 
 fn ends_in_a_key() -> String {
@@ -57,6 +81,8 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("Super+Shift+Down", "move-output-down"),
     ("Super+Ctrl+Left", "desktop-prev"),
     ("Super+Ctrl+Right", "desktop-next"),
+    ("Super+Ctrl+WheelUp", "desktop-prev"),
+    ("Super+Ctrl+WheelDown", "desktop-next"),
     ("Super+Ctrl+Shift+Left", "desktop-carry-prev"),
     ("Super+Ctrl+Shift+Right", "desktop-carry-next"),
     ("Print", "screenshot"),
@@ -204,6 +230,9 @@ pub fn same(a: &str, b: &str) -> bool {
         };
         let side = |key: &str| key.ends_with("_R");
         return held(ma, ra) == held(mb, rb) && side(sa) == side(sb);
+    }
+    if let Some(m) = Mouse::named(ka) {
+        return ma == mb && Mouse::named(kb) == Some(m);
     }
     ma == mb && keysym(ka).is_some_and(|s| keysym(kb) == Some(s))
 }
@@ -581,6 +610,59 @@ mod tests {
         assert!(check("Super+").is_err());
         assert!(check("Bogus+x").is_err());
         assert!(check("").is_err());
+    }
+
+    #[test]
+    fn a_mouse_chord_needs_a_modifier_and_no_left_or_right_click() {
+        for keys in [
+            "Super+Ctrl+WheelDown",
+            "Super+WheelUp",
+            "Alt+WheelLeft",
+            "Shift+WheelRight",
+            "Super+Middle",
+            "Super+Back",
+            "Ctrl+Forward",
+            "Super+Button8",
+            "Super+Button14",
+        ] {
+            assert_eq!(check(keys), Ok(()), "{keys}");
+            assert!(mouse(keys).is_some(), "{keys}");
+        }
+        assert_eq!(
+            check("WheelDown"),
+            Err("Hold a modifier with the wheel or a mouse button.".into())
+        );
+        assert!(check("Back").is_err());
+        let left_right = Err("The left and right buttons never start a shortcut.".into());
+        assert_eq!(check("Super+Button1"), left_right);
+        assert_eq!(check("Ctrl+Button3"), left_right);
+        assert!(
+            check("Super+Button4").is_err(),
+            "the X11 wheel buttons are WheelUp and on"
+        );
+        assert_eq!(check("Super+Left"), Ok(()), "Left is the arrow key");
+        assert_eq!(mouse("Super+Left"), None);
+    }
+
+    #[test]
+    fn mouse_chords_compare_by_trigger_and_modifiers() {
+        assert!(same("Super+Back", "win+button8"));
+        assert!(same("Ctrl+Super+wheeldown", "Super+Ctrl+WheelDown"));
+        assert!(!same("Super+Back", "Super+Forward"));
+        assert!(!same("Super+WheelUp", "Ctrl+Super+WheelUp"));
+        assert!(!same("Super+Back", "Super+b"));
+        assert!(!types_text("Shift+WheelDown"));
+        assert!(!modifier_only("Super+Middle"));
+    }
+
+    #[test]
+    fn the_wheel_switches_desktops_beside_the_arrows() {
+        let defaults = run(&[]);
+        assert!(defaults.contains(&("Super+Ctrl+WheelUp", "desktop-prev")));
+        assert!(defaults.contains(&("Super+Ctrl+WheelDown", "desktop-next")));
+        let out = run(&[("Ctrl+Super+WheelDown", NONE)]);
+        assert!(!out.iter().any(|&(k, _)| same(k, "Super+Ctrl+WheelDown")));
+        assert!(out.contains(&("Super+Ctrl+WheelUp", "desktop-prev")));
     }
 
     #[test]

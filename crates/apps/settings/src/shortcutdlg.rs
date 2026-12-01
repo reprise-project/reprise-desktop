@@ -195,9 +195,12 @@ impl ShortcutDialog {
             && (v.action != NONE || default_chord(&v.keys))
     }
 
-    /// The note's two lines: the taken keys' owner, keys the compositor
-    /// would refuse (or, for a program, never give it), or the hint.
+    /// The note's two lines: why the field refused a mouse trigger, the taken keys' owner, keys
+    /// the compositor would refuse (or, for a program, never give it), or the hint.
     fn note(&self) -> [String; 2] {
+        if let Some(r) = self.hotkey().and_then(|h| h.refused) {
+            return [repriseconf::keybind::refusal(r), String::new()];
+        }
         let shown = self
             .hotkey()
             .and_then(|h| h.value.as_ref())
@@ -279,7 +282,7 @@ impl ShortcutDialog {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use reprisekit::controls::hotkey::Mods;
+    use reprisekit::controls::hotkey::{Mods, MouseInput};
     use reprisekit::textedit::EditKey;
 
     const SUPER_L: u32 = 0xffeb;
@@ -579,6 +582,90 @@ mod tests {
             out.blit_canvas(x, 0, &c);
         }
         write_preview(&out, "shortcut-dialog.png");
+    }
+
+    fn mouse(d: &mut ShortcutDialog, input: MouseInput, held: Mods) -> Option<Outcome> {
+        d.form.focus_id(KEYS);
+        let r = d.form.rect(KEYS).expect("the keys field");
+        let ev = d.form.hotkey_mouse(input, held, (r.x + 1, r.y + 1))?;
+        Some(d.event(ev))
+    }
+
+    const SUPER_CTRL: Mods = Mods {
+        logo: true,
+        ctrl: true,
+        alt: false,
+        shift: false,
+    };
+
+    #[test]
+    fn a_wheel_notch_with_modifiers_binds_and_shows_by_name() {
+        let mut d = ShortcutDialog::new(None, Vec::new());
+        assert_eq!(
+            mouse(&mut d, MouseInput::Wheel(0, -120), SUPER_CTRL),
+            Some(Outcome::Redraw)
+        );
+        assert_eq!(d.value().keys, "Super+Ctrl+WheelUp");
+        assert!(enabled(&d, OK));
+        let Some(Control::HotKey(h)) = d.form.item(KEYS).map(|i| &i.control) else {
+            panic!("the keys field");
+        };
+        assert_eq!(h.shown(false), "Super+Ctrl+Wheel Up");
+        assert_eq!(
+            d.event(form::Event::Pressed(OK)),
+            Outcome::Accept(Shortcut::new("Super+Ctrl+WheelUp", "terminal", ""))
+        );
+    }
+
+    #[test]
+    fn a_default_mouse_chord_is_taken_under_any_spelling() {
+        let others = vec![Shortcut::new("Super+Ctrl+WheelDown", "desktop-next", "")];
+        let mut d = ShortcutDialog::new(None, others);
+        mouse(&mut d, MouseInput::Wheel(0, 120), SUPER_CTRL);
+        assert!(d.conflict().is_some());
+        assert_eq!(
+            note(&d),
+            [
+                "Super+Ctrl+Wheel Down is already used for",
+                "\"Next desktop\". Press other keys."
+            ]
+        );
+    }
+
+    #[test]
+    fn a_plain_wheel_or_a_left_or_right_click_says_why_it_does_not_bind() {
+        let mut d = ShortcutDialog::new(None, Vec::new());
+        mouse(&mut d, MouseInput::Wheel(0, 120), Mods::default());
+        assert_eq!(
+            note(&d),
+            ["Hold a modifier with the wheel or a mouse button.", ""]
+        );
+        assert_eq!(d.value().keys, "");
+        assert_eq!(
+            mouse(&mut d, MouseInput::Press(0x110), Mods::default()),
+            None,
+            "a plain left click is a click on the dialog"
+        );
+        mouse(&mut d, MouseInput::Press(0x111), SUPER_CTRL);
+        assert_eq!(
+            note(&d),
+            ["The left and right buttons never start a shortcut.", ""]
+        );
+        mouse(&mut d, MouseInput::Press(0x113), SUPER_CTRL);
+        assert_eq!(d.value().keys, "Super+Ctrl+Back");
+        assert_eq!(note(&d), hint(), "a bound chord drops the refusal");
+    }
+
+    #[test]
+    fn a_program_shortcut_takes_no_mouse_chord() {
+        let mut d = ShortcutDialog::for_program("", Vec::new());
+        mouse(&mut d, MouseInput::Press(0x113), SUPER_CTRL);
+        assert_eq!(d.value().keys, "Super+Ctrl+Back");
+        assert!(!d.valid());
+        assert_eq!(
+            note(&d),
+            ["A program shortcut ends in a key, not the mouse.", ""]
+        );
     }
 
     #[test]

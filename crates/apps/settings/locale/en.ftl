@@ -1299,6 +1299,7 @@ model-io-program-keys-refused = { $name }: { $why }
 
 ## model/shortcuts.rs
 model-shortcuts-a-program-shortcut-ends-in-a = A program shortcut ends in a key that is not a modifier.
+model-shortcuts-program-mouse = A program shortcut ends in a key, not the mouse.
 model-shortcuts-run-a-command = Run a command
 model-shortcuts-nothing = Nothing
 model-shortcuts-kept-by-desktop = { $shown } is kept by the desktop.

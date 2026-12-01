@@ -136,5 +136,5 @@ pub fn access(state: &State) -> reprisekit::access::Tree {
 fn answer_key(state: &State) -> Option<String> {
     (state.config.keybinds.iter())
         .find(|b| b.action == crate::config::Action::Notifications && !b.is_chord())
-        .map(|b| crate::keysheetview::chord_text(b.mods, b.keysym))
+        .map(crate::keysheetview::bind_text)
 }

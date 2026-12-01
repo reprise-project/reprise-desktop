@@ -3,7 +3,7 @@
 
 use super::{
     Action, Config, Keybind, MenuEntry, MenuTarget, QuickLaunchEntry, WORKSPACES_MAX,
-    global_shortcuts, parse_keybind,
+    global_shortcuts, parse_chord,
 };
 use crate::windowrules::{WindowRule, WindowState};
 use repriseconf::config::file::{
@@ -80,7 +80,7 @@ impl Config {
         };
         if let Some(binds) = keybinds {
             for b in &binds {
-                parse_keybind(&b.keys)?;
+                parse_chord(&b.keys)?;
             }
             let layered = repriseconf::keybind::layered(
                 binds,
@@ -94,10 +94,10 @@ impl Config {
             cfg.keybinds = layered
                 .iter()
                 .map(|b| {
-                    let (mods, keysym) = parse_keybind(&b.keys)?;
+                    let (mods, trigger) = parse_chord(&b.keys)?;
                     Ok(Keybind {
                         mods,
-                        keysym,
+                        trigger,
                         action: Action::from_parts(&b.action, b.command.as_deref())?,
                     })
                 })
