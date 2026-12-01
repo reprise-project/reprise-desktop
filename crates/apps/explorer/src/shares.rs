@@ -242,7 +242,7 @@ impl Explorer {
         for p in &parents {
             self.refill_tree_node(&Place::from_path(p), ctx);
         }
-        self.build_address(ctx);
+        self.build_address(ctx, true);
         if left {
             // The share's folder is gone; its parent is gvfs's own folder, not a place to land.
             return self.go(Place::Computer, ctx);
@@ -279,7 +279,7 @@ impl Explorer {
         self.start_connection(addr, &mut b, ctx);
         self.raise(Dialog::Connect(Box::new(b)));
         // The address bar goes back to the place shown; the address is in the box.
-        self.build_address(ctx);
+        self.build_address(ctx, false);
         Reply::redraw_all()
     }
 
@@ -856,5 +856,54 @@ pub(crate) mod tests {
         crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
             !ex.items.iter().any(|it| it.path == share.path)
         });
+    }
+
+    /// Types `text` into the Address field and presses Enter, which opens Connect to Server.
+    fn enter_address(ex: &mut Explorer, text: &str, ctx: &mut Ctx) {
+        use reprisekit::textedit::{key_for, keysym};
+        let key = |sym: u32, utf8: Option<String>| repriseapp::KeyInput {
+            sym,
+            edit: key_for(sym, false, false, utf8.as_deref()),
+            utf8,
+            mods: repriseapp::Mods::default(),
+        };
+        ex.run(crate::commands::Command::AddressFocus, ctx);
+        for ch in text.chars() {
+            ex.key(key(ch as u32, Some(ch.to_string())), ctx);
+        }
+        ex.key(key(keysym::RETURN, None), ctx);
+        assert!(
+            matches!(ex.dialog(), Some(Dialog::Connect(_))),
+            "Connect to Server is up"
+        );
+    }
+
+    #[test]
+    fn a_cancelled_connection_leaves_the_address_naming_the_place() {
+        let mut ctx = test_ctx();
+        let mut ex = test_explorer(Place::Computer, &mut ctx);
+        let here = Place::Computer.address_in(&[]);
+        enter_address(&mut ex, "smb://nas/share", &mut ctx);
+        assert_eq!(ex.address.text(), here, "the address is in the box");
+        ex.cancel_connection();
+        assert_eq!(ex.address.text(), here);
+    }
+
+    #[test]
+    fn a_failed_connection_leaves_the_address_naming_the_place() {
+        let mut ctx = test_ctx();
+        let mut ex = test_explorer(Place::Computer, &mut ctx);
+        let here = Place::Computer.address_in(&[]);
+        enter_address(&mut ex, "smb://nas/share", &mut ctx);
+        let (tx, steps) = std::sync::mpsc::channel();
+        ex.connection.as_mut().expect("connecting").steps = steps;
+        tx.send(Step::Done(Err(Failed::Error(Problem::Refused))))
+            .unwrap();
+        ex.poll_connection(&mut ctx);
+        assert!(
+            matches!(ex.dialog(), Some(Dialog::Connect(_))),
+            "it says why"
+        );
+        assert_eq!(ex.address.text(), here);
     }
 }

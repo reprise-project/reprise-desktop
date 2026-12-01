@@ -749,6 +749,23 @@ impl Bar {
         self.open.is_some() || self.active.is_some()
     }
 
+    /// Whether [`Bar::key`] on `key` opens a menu of the bar while none is open: a host fills the
+    /// menus only then.
+    pub fn opens(&self, key: Key) -> bool {
+        if self.open.is_some() {
+            return false;
+        }
+        match key {
+            Key::Char(c, alt) => {
+                let c = c.to_lowercase().next().unwrap_or(c);
+                (alt || self.active.is_some())
+                    && self.titles.iter().any(|t| t.access_key() == Some(c))
+            }
+            Key::Down | Key::Up | Key::Enter => self.active.is_some(),
+            _ => false,
+        }
+    }
+
     pub fn close(&mut self) {
         self.open = None;
         self.active = None;
@@ -798,6 +815,7 @@ impl Bar {
         self.hot = None;
     }
 
+    /// `key` into the bar. A rule for which key opens a menu goes into [`Bar::opens`] too.
     #[allow(clippy::too_many_arguments)]
     pub fn key(
         &mut self,
@@ -1172,6 +1190,46 @@ mod bar_tests {
             ("&File", file),
             ("&Edit", MenuTree::flat(vec![MenuItem::item("&Undo")])),
         ])
+    }
+
+    #[test]
+    fn opens_says_whether_a_key_opens_a_menu_as_key_does() {
+        let text = TextRenderer::load(&FontConfig::default());
+        let theme = Theme::default();
+        let px = theme.fonts.size_px;
+        let b = bar();
+        let lay = Layout::compute(
+            &text,
+            px,
+            Rect::new(0, 0, 300, 40),
+            &b.titles,
+            &MenuTitles::CLASSIC,
+        );
+        let mut armed = bar();
+        armed.key(Key::Activate, &lay, &text, &theme, px);
+        let keys = [
+            Key::Char('f', true),
+            Key::Char('E', true),
+            Key::Char('q', true),
+            Key::Char('f', false),
+            Key::Down,
+            Key::Enter,
+            Key::Left,
+            Key::Escape,
+            Key::Activate,
+        ];
+        for start in [&b, &armed] {
+            for key in keys {
+                let mut after = start.clone();
+                after.key(key, &lay, &text, &theme, px);
+                assert_eq!(
+                    start.opens(key),
+                    after.open.is_some(),
+                    "{key:?} from active {:?}",
+                    start.active
+                );
+            }
+        }
     }
 
     #[test]

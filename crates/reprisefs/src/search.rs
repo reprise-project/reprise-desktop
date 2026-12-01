@@ -596,28 +596,36 @@ fn run_engines(
             _ => break,
         }
     }
-    found.extend(network_hits(q, &admit, mounts).filter(|p| seen.insert(p.clone())));
+    let hits = network_hits(q, &admit, mounts, cancel);
+    found.extend(hits.filter(|p| seen.insert(p.clone())));
     found.truncate(q.limit);
     found
 }
 
 /// The network mounts below the root whose own names match, which the walks leave out with
 /// everything under them. A filter that reads metadata or content would have to ask the mount,
-/// so finds none of them.
+/// so finds none of them. A mount inside another is under it too, and its `.hidden` lists would
+/// be read off the outer mount outside the search's watchdog, so it is never a hit. Nothing
+/// once `cancel` is set.
 fn network_hits<'a>(
     q: &'a Query,
     admit: &'a Admit,
     mounts: &[u8],
+    cancel: &'a AtomicBool,
 ) -> impl Iterator<Item = PathBuf> + 'a {
     let mut lists = std::collections::HashMap::new();
-    (network_below(&q.root, mounts).into_iter())
+    let away = network_below(&q.root, mounts);
+    let outer: Vec<PathBuf> = (away.iter())
+        .filter(|m| !away.iter().any(|o| o != *m && m.starts_with(o)))
         .map(|rel| q.root.join(rel))
-        .filter(move |path| {
-            !q.filter.narrows()
-                && keep(q, path)
-                && (q.filter.hidden || !listed_below(&q.root, path, &mut lists))
-                && admit(path)
-        })
+        .collect();
+    outer.into_iter().filter(move |path| {
+        !cancel.load(Ordering::Relaxed)
+            && !q.filter.narrows()
+            && keep(q, path)
+            && (q.filter.hidden || !listed_below(&q.root, path, &mut lists))
+            && admit(path)
+    })
 }
 
 /// [`run`]'s reading half, for any command printing one path per line.
@@ -1010,6 +1018,28 @@ u@h:/ /home/u nfs rw 0 0
             ..query
         };
         assert_eq!(run(&sized), [local], "a size asks the mount");
+    }
+
+    #[test]
+    fn a_network_mount_inside_another_is_no_hit_and_a_cancel_finds_none() {
+        let t = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(t.path()).unwrap();
+        let fd = Engine::Fd(tool(&root, "fd", "true"));
+        let mounts = format!(
+            "u@h:/ {0}/Notes-nas fuse.sshfs rw 0 0\nu@h:/b {0}/Notes-nas/notes-b fuse.sshfs rw 0 0\n",
+            root.display()
+        );
+        let run = |cancel: bool| {
+            run_engines(
+                std::slice::from_ref(&fd),
+                &q(&root.to_string_lossy(), None),
+                &AtomicBool::new(cancel),
+                Arc::new(|_| true),
+                mounts.as_bytes(),
+            )
+        };
+        assert_eq!(run(false), [root.join("Notes-nas")]);
+        assert_eq!(run(true), Vec::<PathBuf>::new());
     }
 
     #[test]

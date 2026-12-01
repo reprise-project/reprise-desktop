@@ -324,13 +324,36 @@ impl Talk<'_> {
     }
 }
 
-/// Whether `host` resolves to an address, asked of the system's resolver.
-fn resolves(host: &str) -> bool {
+/// How long [`resolves`] waits on the system's resolver, which a DNS server that never answers
+/// holds for 5 s a try.
+const RESOLVE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Whether `host` resolves to an address, asked of the system's resolver; None with no answer
+/// within [`RESOLVE_WAIT`]. A NetBIOS-only name libsmbclient finds but NSS doesn't reads as no.
+fn resolves(host: &str) -> Option<bool> {
     use std::net::ToSocketAddrs;
-    let host = host.trim_start_matches('[').trim_end_matches(']');
-    (host, 0)
-        .to_socket_addrs()
-        .is_ok_and(|mut at| at.next().is_some())
+    let host = host
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .to_string();
+    answers_within(RESOLVE_WAIT, move || {
+        (host.as_str(), 0)
+            .to_socket_addrs()
+            .is_ok_and(|mut at| at.next().is_some())
+    })
+}
+
+/// `ask`'s answer, run on a thread of its own, or None when it takes longer than `wait`. The
+/// thread runs on past `wait` until `ask` returns.
+fn answers_within(
+    wait: std::time::Duration,
+    ask: impl FnOnce() -> bool + Send + 'static,
+) -> Option<bool> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let asked = std::thread::Builder::new()
+        .name("resolve".into())
+        .spawn(move || _ = tx.send(ask()));
+    asked.ok().and_then(|_| rx.recv_timeout(wait).ok())
 }
 
 /// gio reads one line per answer, so a line break inside one would answer the next prompt.
@@ -389,6 +412,18 @@ fn remember(secrets: &Secrets, addr: &Address, c: &Credentials) -> Result<(), St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lookup_that_never_answers_gives_no_answer_at_its_deadline() {
+        use std::time::{Duration, Instant};
+        let (_hold, held) = std::sync::mpsc::channel::<()>();
+        let started = Instant::now();
+        let stuck = answers_within(Duration::from_millis(50), move || held.recv().is_ok());
+        assert_eq!(stuck, None);
+        assert!(started.elapsed() < Duration::from_secs(2));
+        assert_eq!(answers_within(Duration::from_secs(5), || true), Some(true));
+        assert_eq!(resolves("127.0.0.1"), Some(true));
+    }
 
     #[test]
     fn a_password_in_the_address_answers_the_first_prompt() {

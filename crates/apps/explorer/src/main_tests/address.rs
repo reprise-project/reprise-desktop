@@ -9,7 +9,7 @@ fn a_rebuilt_address_drop_names_the_place_shown() {
     let mut ctx = test_ctx();
     let place = Place::Folder(dir.path().to_path_buf());
     let mut ex = test_explorer(place.clone(), &mut ctx);
-    ex.build_address(&mut ctx);
+    ex.build_address(&mut ctx, false);
     assert_eq!(ex.address.text(), place.address_in(&[]));
 }
 

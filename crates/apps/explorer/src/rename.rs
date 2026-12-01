@@ -111,6 +111,7 @@ impl Explorer {
         self.sync_nav_place(text, icon.clone());
         self.address.set_place(text, icon);
         self.address_resets += 1;
+        self.address_placed = text.to_string();
     }
 
     pub fn begin_rename(&mut self, ctx: &mut Ctx) -> Reply {

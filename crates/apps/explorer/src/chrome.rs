@@ -107,10 +107,12 @@ impl Explorer {
 
     /// The address drop's places: the shell tree, one row a place, the Desktop's places in the Folders tree's order with the drives under Computer.
     /// The field names `self.place`, which a window still reading its first folder already holds.
-    pub(crate) fn build_address(&mut self, ctx: &mut Ctx) {
+    /// With `keep_typed` (the drives or shares changed under it), text typed into the field while
+    /// it has the keyboard stays.
+    pub(crate) fn build_address(&mut self, ctx: &mut Ctx, keep_typed: bool) {
         let (rows, places) = self.address_rows(ctx);
         let go = self.go_icon(ctx);
-        self.address = AddressBar::new(rows, 0, go);
+        let old = std::mem::replace(&mut self.address, AddressBar::new(rows, 0, go));
         self.address_places = places;
         let icon = address_icon(
             &mut self.chrome_waits,
@@ -120,7 +122,15 @@ impl Explorer {
             ctx.theme.text,
         );
         let text = self.place.address_in(&self.shares.shares);
-        self.reset_address(&text, icon);
+        let typed = old.text() != self.address_placed;
+        if keep_typed && typed && self.focus == crate::Focus::Address {
+            (self.address.combo.edit, self.address.complete) = (old.combo.edit, old.complete);
+            self.address.combo.icon = icon.clone();
+            self.sync_nav_place(&text, icon);
+            self.sync_nav_row();
+        } else {
+            self.reset_address(&text, icon);
+        }
     }
 
     fn address_rows(&mut self, ctx: &mut Ctx) -> (Vec<ListItem>, Vec<Place>) {

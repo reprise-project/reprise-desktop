@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use crate::{Event, PointerInput};
 use reprisefs::listing::{Item, Row};
 use reprisefs::pins::{Pin, Pins};
-use reprisefs::places::{ComputerDrives, DialogPlace, DriveKind, LinkKind};
+use reprisefs::places::{ComputerDrives, DialogPlace, LinkKind};
 use reprisefs::search::Query;
 use reprisekit::controls::filedlg::DlgMode;
 use reprisekit::controls::form;
@@ -82,15 +82,20 @@ const TOOLBAR_VIEWS: usize = 3;
 const TOOLBAR_PX: i32 = 16;
 /// The icon the navigation pane's Favorites heading wears.
 const FAVORITES_ICON: &str = "user-bookmarks";
-/// The Look in icons [`Icons::link`] gives: Recent Items, Home, Computer, then a hard disk, a
-/// removable drive and a CD as Computer draws them ([`DriveKind::icon`]).
-const LINK_ICONS: [&str; 6] = [
+/// The Look in icons [`Icons::link`] gives: Recent Items, Home, Computer, then each kind of drive
+/// as Computer draws it ([`reprisefs::places::DriveKind::icon`]).
+const LINK_ICONS: [&str; 11] = [
     "document-open-recent",
     "user-home",
     "computer",
     "drive-harddisk",
     "drive-removable-media",
     "media-optical",
+    "folder-remote",
+    "network-server",
+    "phone",
+    "camera-photo",
+    "multimedia-player",
 ];
 
 #[derive(Default)]
@@ -102,7 +107,7 @@ pub struct Icons {
     /// The Look in field's folder, grown with the text like the toolbar's.
     pub folder: Option<Canvas>,
     /// Look in's Recent Items, Home, Computer and drive rows ([`LINK_ICONS`]), grown like `folder`.
-    links: [Option<Canvas>; 6],
+    links: [Option<Canvas>; 11],
     /// The navigation pane's place rows, a pinned folder's and its Favorites heading, grown like
     /// `folder`.
     pane: [Option<Canvas>; 6],
@@ -212,15 +217,14 @@ impl Icons {
                 .is_some_and(|t| Arc::ptr_eq(t, &icons.theme()))
     }
 
-    /// The icon a Look in row of `kind` wears; None for a folder, which wears `folder`.
+    /// The icon a Look in row of `kind` wears; None for a folder, which wears `folder`. A drive
+    /// wears its kind's icon.
     fn link(&self, kind: LinkKind) -> Option<Canvas> {
         let i = match kind {
             LinkKind::Recent => 0,
             LinkKind::Home => 1,
             LinkKind::Computer => 2,
-            LinkKind::Drive(DriveKind::Local) => 3,
-            LinkKind::Drive(DriveKind::Optical) => 5,
-            LinkKind::Drive(_) => 4,
+            LinkKind::Drive(d) => (LINK_ICONS.iter().position(|&n| n == d.icon())).unwrap_or(4),
             LinkKind::Folder => return None,
         };
         self.links[i].clone()

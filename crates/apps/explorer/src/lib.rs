@@ -442,6 +442,9 @@ pub struct Explorer {
     renames: u64,
     /// Times the Address field went back to the place's text ([`Explorer::reset_address`]).
     address_resets: u64,
+    /// The place's text the Address field last went back to: the field holds typed text while
+    /// its text differs.
+    address_placed: String,
     /// Scanned once; Open, Open With and the chooser read it.
     pub app_index: AppIndex,
     /// Indices into `app_index`, parallel to the Open With and Send To rows.
@@ -848,6 +851,7 @@ impl Explorer {
             paste_field: None,
             renames: 0,
             address_resets: 0,
+            address_placed: String::new(),
             app_index,
             open_with_apps: Vec::new(),
             open_with_path: None,
@@ -1010,7 +1014,7 @@ impl Explorer {
         self.follow_look(ctx);
         self.sync_drives(ctx);
         self.build_toolbar(ctx);
-        self.build_address(ctx);
+        self.build_address(ctx, false);
         self.build_tree(ctx);
         self.sync_bar();
         self.show(start, ctx);
@@ -2360,7 +2364,7 @@ impl Explorer {
             _ = self.rewalk(&before);
             self.refill_tree_node(&Place::Computer, ctx);
         }
-        self.build_address(ctx);
+        self.build_address(ctx, true);
     }
 
     /// The place's own mount arrived with this scan (a drive opened as it mounted), so the Folders

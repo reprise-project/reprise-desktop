@@ -1393,6 +1393,36 @@ fn the_look_in_field_wears_a_folder_icon() {
 }
 
 #[test]
+fn a_look_in_drive_wears_its_kinds_icon() {
+    use reprisefs::places::{DriveKind, Gadget};
+    let mut icons = Icons::default();
+    for (i, icon) in icons.links.iter_mut().enumerate() {
+        *icon = Some(Canvas::new(i as u32 + 1, 1));
+    }
+    let width = |d: DriveKind| icons.link(LinkKind::Drive(d)).map(|c| c.width);
+    let at = |name: &str| {
+        LINK_ICONS
+            .iter()
+            .position(|&n| n == name)
+            .map(|i| i as u32 + 1)
+    };
+    assert_eq!(width(DriveKind::Local), at("drive-harddisk"));
+    assert_eq!(width(DriveKind::Optical), at("media-optical"));
+    assert_eq!(width(DriveKind::Network), at("folder-remote"));
+    assert_eq!(width(DriveKind::Removable), at("drive-removable-media"));
+    assert_eq!(width(DriveKind::Server), at("network-server"));
+    assert_eq!(width(DriveKind::Portable(Gadget::Phone)), at("phone"));
+    assert_eq!(
+        width(DriveKind::Portable(Gadget::Camera)),
+        at("camera-photo")
+    );
+    assert_eq!(
+        width(DriveKind::Portable(Gadget::Player)),
+        at("multimedia-player")
+    );
+}
+
+#[test]
 fn a_new_icon_theme_gives_the_places_and_toolbar_its_icons() {
     let t = pictures_folder();
     let mut icons = flat_icons(t.path());
