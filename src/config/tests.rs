@@ -528,14 +528,14 @@ fn a_scheme_the_interface_lacks_is_named_with_the_one_worn_instead() {
     assert_eq!(
         notice("[appearance]\ninterface = \"blue\"\ncolor_scheme = \"Brick\"\n").as_deref(),
         Some(
-            "config.toml picks the colour scheme Brick, which Reprise Blue does not have. \
+            "config.toml picks the color scheme Brick, which Reprise Blue does not have. \
              Reprise uses Blue instead."
         )
     );
     assert_eq!(
         notice("[appearance]\ncolor_scheme = \"Olive Green\"\n").as_deref(),
         Some(
-            "config.toml picks the colour scheme Olive Green, which Reprise Classic does not \
+            "config.toml picks the color scheme Olive Green, which Reprise Classic does not \
              have. Reprise uses Reprise Standard instead."
         )
     );
@@ -549,7 +549,7 @@ fn a_scheme_the_interface_lacks_is_named_with_the_one_worn_instead() {
     assert_eq!(
         notice("[appearance]\nmode = \"dark\"\ncolor_scheme = \"Olive Green\"\n").as_deref(),
         Some(
-            "config.toml picks the colour scheme Olive Green, which Reprise Classic does not \
+            "config.toml picks the color scheme Olive Green, which Reprise Classic does not \
              have. Reprise uses One Dark instead."
         ),
         "dark Classic names the dark scheme it wears"
@@ -563,7 +563,7 @@ fn a_scheme_the_interface_lacks_is_named_with_the_one_worn_instead() {
     assert_eq!(
         shown,
         format!(
-            "config.toml picks the colour scheme {name}, which Reprise Blue does not have. \
+            "config.toml picks the color scheme {name}, which Reprise Blue does not have. \
              Reprise uses Blue instead."
         ),
         "the name loses its controls and is cut to 64 characters"

@@ -1166,7 +1166,7 @@ mod tests {
         assert_eq!(list.detail[at], "Reprise", "a built-in says whose it is");
         assert!(icons[at].is_some(), "a built-in row shows its thumbnail");
         assert_eq!(row(at), Row::Builtin(builtin("reprise:tarn/dusk").unwrap()));
-        assert!(list.items.contains(&"Flow (glass colour)".to_string()));
+        assert!(list.items.contains(&"Flow (glass color)".to_string()));
         assert!(list.items.contains(&"Terraces (frost)".to_string()));
         assert_eq!(builtins().len(), 42 + 4);
         // The glass-coloured row is picked for its own spelling.
