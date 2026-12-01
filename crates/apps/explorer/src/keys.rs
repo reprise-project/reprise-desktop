@@ -137,11 +137,15 @@ impl Explorer {
             }
         }
 
-        // Search field: Enter searches; Escape ends a search (emptying the field), else empties
-        // the field, then leaves.
+        // Search field: Enter searches; Down goes to the results; Escape ends a search (emptying
+        // the field), else empties the field, then leaves.
         if self.focus == Focus::Search && !k.mods.alt {
             if matches!(k.sym, keysym::RETURN | keysym::KP_ENTER) {
                 return self.run_search(ctx);
+            }
+            if matches!(k.sym, keysym::DOWN | keysym::KP_DOWN) {
+                self.focus = Focus::View;
+                return Reply::redraw();
             }
             if k.sym == keysym::ESCAPE {
                 if let Some(reply) = self.cancel_search(ctx) {
@@ -533,6 +537,18 @@ mod tests {
             mods: repriseapp::Mods { ctrl, shift, alt },
             edit: reprisekit::textedit::key_for(sym, ctrl, shift, utf8),
         }
+    }
+
+    #[test]
+    fn down_in_the_search_box_moves_to_the_results_and_keeps_the_text() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let mut ctx = test_ctx();
+        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        ex.focus = Focus::Search;
+        ex.key_inner(key(0x0061, Some("a"), false, false, false), &mut ctx);
+        ex.key_inner(key(keysym::DOWN, None, false, false, false), &mut ctx);
+        assert_eq!(ex.focus, Focus::View);
+        assert_eq!(ex.navrow.search.text(), "a");
     }
 
     #[test]
