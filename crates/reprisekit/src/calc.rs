@@ -16,9 +16,26 @@ pub fn value(text: &str) -> Option<f64> {
     parse(text).map(|(v, _)| v)
 }
 
-/// The f64 `text` works out to, infinite or NaN included; None when it does not parse.
-pub fn raw_value(text: &str) -> Option<f64> {
-    parse_any(text).map(|(v, _)| v)
+/// Why an expression has no finite value, named by the first operation on finite operands
+/// that left them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fault {
+    /// A division by zero, or zero to a negative power.
+    DivideByZero,
+    Overflow,
+    Invalid,
+}
+
+/// The finite value of `text`, a plain number included, or why it has none; None when it does
+/// not parse.
+pub fn checked_value(text: &str) -> Option<Result<f64, Fault>> {
+    let mut p = Parser::new(text)?;
+    let v = p.expr()?;
+    (p.at == p.tokens.len()).then_some(match p.fault {
+        _ if v.is_finite() => Ok(v),
+        Some(f) => Err(f),
+        None => Err(Fault::Invalid),
+    })
 }
 
 /// The finite value of `text` and how many operators and calls it took.
@@ -27,12 +44,7 @@ fn parse(text: &str) -> Option<(f64, usize)> {
 }
 
 fn parse_any(text: &str) -> Option<(f64, usize)> {
-    let tokens = tokenize(text)?;
-    let mut p = Parser {
-        tokens,
-        at: 0,
-        ops: 0,
-    };
+    let mut p = Parser::new(text)?;
     let v = p.expr()?;
     (p.at == p.tokens.len()).then_some((v, p.ops))
 }
@@ -167,9 +179,33 @@ struct Parser {
     tokens: Vec<Tok>,
     at: usize,
     ops: usize,
+    fault: Option<Fault>,
 }
 
 impl Parser {
+    fn new(text: &str) -> Option<Parser> {
+        Some(Parser {
+            tokens: tokenize(text)?,
+            at: 0,
+            ops: 0,
+            fault: None,
+        })
+    }
+
+    /// `a op b`, noting the fault when it is the first operation to leave the finite numbers.
+    fn apply(&mut self, op: char, a: f64, b: f64) -> f64 {
+        let v = apply(op, a, b);
+        if self.fault.is_none() && !v.is_finite() && a.is_finite() && b.is_finite() {
+            self.fault = Some(match op {
+                '/' | '%' if b == 0.0 => Fault::DivideByZero,
+                '^' if a == 0.0 && b < 0.0 => Fault::DivideByZero,
+                _ if v.is_infinite() => Fault::Overflow,
+                _ => Fault::Invalid,
+            });
+        }
+        v
+    }
+
     fn peek(&self) -> Option<Tok> {
         self.tokens.get(self.at).copied()
     }
@@ -187,7 +223,7 @@ impl Parser {
             self.at += 1;
             self.ops += 1;
             let r = self.term()?;
-            v = apply(op, v, r);
+            v = self.apply(op, v, r);
         }
         Some(v)
     }
@@ -199,7 +235,7 @@ impl Parser {
             self.at += 1;
             self.ops += 1;
             let r = self.unary()?;
-            v = apply(op, v, r);
+            v = self.apply(op, v, r);
         }
         Some(v)
     }
@@ -225,7 +261,8 @@ impl Parser {
         if matches!(self.peek(), Some(Tok::Op('^'))) {
             self.at += 1;
             self.ops += 1;
-            return Some(apply('^', base, self.unary()?));
+            let exp = self.unary()?;
+            return Some(self.apply('^', base, exp));
         }
         Some(base)
     }
