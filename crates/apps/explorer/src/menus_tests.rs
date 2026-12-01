@@ -604,6 +604,27 @@ fn a_compressed_folders_entries_open_copy_or_extract_and_nothing_else() {
 }
 
 #[test]
+fn a_compressed_folder_offers_extract_all_in_file_and_the_background_menu() {
+    let shown = |archive| MenuState {
+        archive,
+        read_only: true,
+        ..MenuState::default()
+    };
+    let find = |m: &Menu| (0..m.items().len()).find(|&i| label(m.items(), i) == "Extract All...");
+    let file = &bar_menus(&shown(true))[0].1;
+    let i = find(file).expect("File has Extract All...");
+    assert!(enabled(file.items(), i));
+    assert_eq!(file.command(&[i]), Command::ExtractAll);
+    let bg = background_menu(&shown(true));
+    assert_eq!(find(&bg), Some(0), "the background menu opens on it");
+    assert!(enabled(bg.items(), 0));
+    assert_eq!(bg.command(&[0]), Command::ExtractAll);
+
+    assert_eq!(find(&bar_menus(&shown(false))[0].1), None);
+    assert_eq!(find(&background_menu(&shown(false))), None);
+}
+
+#[test]
 fn a_zip_that_takes_files_deletes_and_renames_its_entries() {
     let s = MenuState {
         selection: 1,
