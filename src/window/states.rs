@@ -55,6 +55,8 @@ impl State {
             return;
         };
         win.shaded = on;
+        // A carry back would give the frame back at the height it had when carried.
+        win.carried = None;
         let content = win.content;
         self.scene.set_enabled(content, !on);
         self.relayout(w);
@@ -539,12 +541,14 @@ pub(super) enum Change {
 
 impl Window {
     /// The state fields and the client's view of them for the `set_*` calls and `reset_state`.
-    /// Maximizing or going fullscreen drops the snap; fullscreen keeps `maximized` underneath and
-    /// saves the frame only over a normal window. Returns the frame a state that ends gives back.
+    /// Maximizing or going fullscreen drops the snap and the carry memory; fullscreen keeps
+    /// `maximized` underneath and saves the frame only over a normal window. Returns the frame a
+    /// state that ends gives back.
     pub(super) fn enter(&mut self, change: Change) -> Option<Rect> {
         let back = match change {
             Change::Maximize(on) => {
                 self.snapped = None;
+                self.carried = None;
                 self.resize_anchor = None;
                 self.maximized = on;
                 let back = self.saved.take();
@@ -555,6 +559,7 @@ impl Window {
             }
             Change::Fullscreen(on) => {
                 self.snapped = None;
+                self.carried = None;
                 self.resize_anchor = None;
                 self.fullscreen = on;
                 match (on, self.maximized) {

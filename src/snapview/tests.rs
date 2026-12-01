@@ -1284,7 +1284,7 @@ fn super_shift_arrows_carry_a_window_to_the_other_output_in_proportion() {
         (before.x, before.width),
         "Right wraps to the first"
     );
-    assert!((back.y - before.y).abs() <= 1 && (back.height - before.height).abs() <= 1);
+    assert_eq!(back, before, "back where it was");
     super_shift_arrow(&mut h, &mut c, KEY_LEFT);
     assert_eq!(frame(&h).x, 1024 + 200, "Left wraps to the last");
 }
@@ -1958,4 +1958,137 @@ fn super_shift_up_and_down_carry_a_window_between_stacked_outputs() {
     assert!(on(&h, &upper), "Up to the output above");
     super_shift_arrow(&mut h, &mut c, KEY_DOWN);
     assert!(on(&h, &lower), "Down to the one below");
+}
+
+#[test]
+fn super_shift_right_there_and_back_returns_a_window_to_the_pixel() {
+    let mut h = crate::harness::Harness::new();
+    h.add_output("TEST-1", 1920, 1080, Some((0, 0)));
+    h.add_output("TEST-2", 1440, 900, Some((1920, 0)));
+    h.dispatch();
+    let mut c = h.connect();
+    let w = h.map_toplevel(&mut c, "test.app", 576, 336).id;
+    h.state.move_to(w, 32, 32);
+    h.roundtrip(&mut c);
+    h.state.focus_window(w);
+    let before = h.state.win(w).expect("window").frame_rect();
+    for _ in 0..3 {
+        super_shift_arrow(&mut h, &mut c, KEY_RIGHT);
+        super_shift_arrow(&mut h, &mut c, KEY_RIGHT);
+    }
+    assert_eq!(h.state.win(w).expect("window").frame_rect(), before);
+}
+
+#[test]
+fn super_shift_right_there_and_back_gives_back_a_size_the_clients_minimum_widened() {
+    let mut h = crate::harness::Harness::new();
+    h.add_output("TEST-1", 1920, 1080, Some((0, 0)));
+    h.add_output("TEST-2", 720, 450, Some((1920, 0)));
+    h.dispatch();
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 720, 400);
+    let top = c.side.shells[t.shell].toplevel.clone();
+    top.set_min_size(375, 100);
+    h.draw_self(&mut c, t, 0xff_ff_ff_ff);
+    h.state.move_to(t.id, 24, 24);
+    h.roundtrip(&mut c);
+    h.state.focus_window(t.id);
+    let before = h.state.win(t.id).expect("window").frame_rect();
+    super_shift_arrow(&mut h, &mut c, KEY_RIGHT);
+    let there = h.state.win(t.id).expect("window").frame_rect();
+    assert!(there.x >= 1920, "on TEST-2: {there:?}");
+    super_shift_arrow(&mut h, &mut c, KEY_RIGHT);
+    assert_eq!(h.state.win(t.id).expect("window").frame_rect(), before);
+}
+
+/// A 1920x1080 TEST-1 and a 1440x900 TEST-2 right of it, with a window put at `at` on TEST-1 and
+/// carried to TEST-2 by Super+Shift+Right.
+fn carried_right(
+    at: (i32, i32),
+) -> (
+    crate::harness::Harness,
+    crate::harness::TestClient,
+    WindowId,
+    Output,
+) {
+    let mut h = crate::harness::Harness::new();
+    let first = h.add_output("TEST-1", 1920, 1080, Some((0, 0)));
+    h.add_output("TEST-2", 1440, 900, Some((1920, 0)));
+    h.dispatch();
+    let mut c = h.connect();
+    let w = h.map_toplevel(&mut c, "test.app", 576, 336).id;
+    h.state.move_to(w, at.0, at.1);
+    h.roundtrip(&mut c);
+    h.state.focus_window(w);
+    super_shift_arrow(&mut h, &mut c, KEY_RIGHT);
+    (h, c, w, first)
+}
+
+#[test]
+fn a_carry_back_after_an_edge_resize_keeps_the_new_size() {
+    let (mut h, mut c, w, first) = carried_right((32, 32));
+    let there = h.state.win(w).expect("window").frame_rect();
+    let (x, y) = (f64::from(there.right() - 1), f64::from(there.y + 100));
+    h.pointer_to(x, y);
+    h.state.begin_resize(w, Edges::RIGHT);
+    h.pointer_to(x + 90.0, y);
+    h.roundtrip(&mut c);
+    h.state.end_interaction();
+    h.roundtrip(&mut c);
+    let sized = h.state.win(w).expect("window").frame_rect();
+    assert_eq!((sized.x, sized.width), (there.x, there.width + 90));
+    let from = h
+        .state
+        .usable_area(h.state.output_at(f64::from(sized.x), 0.0).as_ref());
+    super_shift_arrow(&mut h, &mut c, KEY_LEFT);
+    let to = h.state.usable_area(Some(&first));
+    assert_eq!(
+        h.state.win(w).expect("window").frame_rect(),
+        crate::snap::carried(sized, from, to),
+        "in proportion from the resized frame"
+    );
+}
+
+#[test]
+fn a_carry_back_after_the_first_output_changed_scale_stays_on_it() {
+    let (mut h, mut c, w, first) = carried_right((1200, 600));
+    first.change_current_state(None, None, Some(smithay::output::Scale::Integer(2)), None);
+    h.state.update_layout();
+    h.roundtrip(&mut c);
+    super_shift_arrow(&mut h, &mut c, KEY_LEFT);
+    let r = h.state.win(w).expect("window").frame_rect();
+    let work = h.state.usable_area(Some(&first));
+    assert!(
+        r.x >= work.x && r.y >= work.y && r.right() <= work.right() && r.bottom() <= work.bottom(),
+        "inside TEST-1's work area {work:?}: {r:?}"
+    );
+}
+
+#[test]
+fn a_window_rolled_up_when_carried_and_down_since_comes_back_at_its_full_height() {
+    let mut h = crate::harness::Harness::new();
+    let first = h.add_output("TEST-1", 1920, 1080, Some((0, 0)));
+    let second = h.add_output("TEST-2", 1440, 900, Some((1920, 0)));
+    h.dispatch();
+    let mut c = h.connect();
+    let w = h.map_toplevel(&mut c, "test.app", 576, 336).id;
+    h.state.move_to(w, 32, 32);
+    h.roundtrip(&mut c);
+    h.state.focus_window(w);
+    h.state.set_shaded(w, true);
+    super_shift_arrow(&mut h, &mut c, KEY_RIGHT);
+    h.state.set_shaded(w, false);
+    h.roundtrip(&mut c);
+    let there = h.state.win(w).expect("window").frame_rect();
+    assert!(there.height > 300, "rolled down: {there:?}");
+    super_shift_arrow(&mut h, &mut c, KEY_LEFT);
+    let (from, to) = (
+        h.state.usable_area(Some(&second)),
+        h.state.usable_area(Some(&first)),
+    );
+    assert_eq!(
+        h.state.win(w).expect("window").frame_rect(),
+        crate::snap::carried(there, from, to),
+        "in proportion from the rolled-down frame"
+    );
 }
