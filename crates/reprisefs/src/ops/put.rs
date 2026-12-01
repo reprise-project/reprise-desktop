@@ -769,6 +769,12 @@ pub(super) fn replace_file(
     Ok(swap)
 }
 
+/// Whether putting `src` in `dir` would land it inside its own tree, which [`put_in`] refuses
+/// ([`PutError::Subfolder`]) and a retry never changes.
+pub fn into_own_tree(src: &Path, dir: &Path, op: DropOp, is_app: bool) -> bool {
+    op != DropOp::Shortcut && inside(src, dir, op == DropOp::Move && !is_app)
+}
+
 /// Copy, move or make a shortcut to `src` inside `dir`, named past `existing`
 /// and past what `dir` holds: a copy or move onto a taken name lands numbered, "x
 /// (2)". [`put_in_with`] with `replace` puts it over the taken name instead, once
@@ -896,8 +902,7 @@ pub(crate) fn put_in_until(
         .map(OsStr::to_owned)
         .unwrap_or_else(|| display_name.into());
     let same_dir = same_folder(src, dir);
-    let moving = op == DropOp::Move && !is_app;
-    if op != DropOp::Shortcut && inside(src, dir, moving) {
+    if into_own_tree(src, dir, op, is_app) {
         return Err(PutError::Subfolder);
     }
     match op {

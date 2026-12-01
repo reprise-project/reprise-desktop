@@ -26,7 +26,7 @@ pub(crate) use put::IN_FLUSH;
 pub(crate) use put::{
     Landing, go_on, land_part, merge_clashes, put_in_until, rename2, sync_landed, unsupported,
 };
-pub use put::{PutError, put_in, put_in_with, same_device, same_folder};
+pub use put::{PutError, into_own_tree, put_in, put_in_with, same_device, same_folder};
 
 use reprisekit::tr;
 use std::ffi::{OsStr, OsString};

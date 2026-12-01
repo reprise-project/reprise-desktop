@@ -449,9 +449,8 @@ fn the_replace_prompt_of_a_drop_asks_to_come_up() {
     assert_eq!(kept, "hello", "nothing written yet");
 }
 
-/// A folder cannot be dropped into its own tree: `reprisefs` refuses and Explorer says so, as Paste does.
 #[test]
-fn dropping_a_folder_into_its_own_subtree_is_refused() {
+fn dropping_a_folder_into_its_own_subtree_is_refused_with_an_ok_box() {
     let mut ctx = test_ctx();
     let (dir, mut ex) = explorer(&mut ctx);
     let box_ = dir.path().join("Box");
@@ -462,15 +461,15 @@ fn dropping_a_folder_into_its_own_subtree_is_refused() {
 
     ex.finish_puts(&mut ctx);
 
-    let (title, text) = ex
-        .answer_failed(reprisefs::progress::Decision::Abort, &mut ctx)
-        .expect("the refusal raises the failure box");
+    assert!(ex.put.is_none(), "no job started");
+    let Some(crate::dialogs::Dialog::Message { title, text, .. }) = ex.dialog() else {
+        panic!("a message box with OK alone");
+    };
     assert_eq!(title, "Error Moving File or Folder");
     assert_eq!(
         text,
         "Cannot move Box: The destination folder is a subfolder of the source folder."
     );
-    assert!(ex.dialog().is_none(), "Cancel ends the job");
     assert!(box_.is_dir() && !inner.join("Box").exists());
 }
 
