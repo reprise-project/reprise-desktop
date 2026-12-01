@@ -577,7 +577,14 @@ impl Explorer {
         }
         if lay.view.contains(x, y) {
             let sl = self.view_layout(lay.view, ctx);
-            if let shellview::Hit::Entry(i) = shellview::hit(&self.sv, &sl, x, y) {
+            let hit = shellview::hit(&self.sv, &sl, x, y);
+            if let shellview::Hit::Header(col) | shellview::Hit::Divider(col) = hit {
+                let titles: Vec<String> = self.sv.columns.iter().map(|c| c.title.clone()).collect();
+                let menu = crate::menus::header_menu(&titles, col);
+                self.popup = Some(Popup::new((x, y), menu, ctx, false));
+                return Reply::redraw();
+            }
+            if let shellview::Hit::Entry(i) = hit {
                 // An entry's menu waits for the release: the same press starts a right drag.
                 // The selection follows the press, and an entry already in it keeps the rest.
                 if !self.sv.selection.set.contains(&i) {

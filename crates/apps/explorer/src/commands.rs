@@ -92,6 +92,9 @@ pub enum Command {
     /// Sort by a Details column, flipping the direction when it is
     /// already the sort column.
     Sort(usize),
+    /// A Details column, or every one, as wide as its title and cells need.
+    FitColumn(usize),
+    FitAllColumns,
     ToggleFolders,
     ToggleStatusBar,
     /// Organize > Layout under Glass: the menu bar kept shown, the details pane, the navigation
@@ -326,6 +329,18 @@ impl Explorer {
             Command::Close => self.close(ctx),
             Command::NewTab => self.new_tab(ctx),
             Command::NewWindow => self.new_window(),
+            Command::FitColumn(col) => match self.fit_column(col, ctx) {
+                true => Reply::redraw(),
+                false => Reply::none(),
+            },
+            Command::FitAllColumns => {
+                let fitted =
+                    (0..self.sv.columns.len()).fold(false, |f, c| self.fit_column(c, ctx) | f);
+                match fitted {
+                    true => Reply::redraw(),
+                    false => Reply::none(),
+                }
+            }
             Command::CloseTab => self.close_tab(self.tabs.strip.open, ctx),
             Command::NextTab { back } => self.cycle_tab(back, ctx),
             Command::OpenInNewTab => match self.selected_folder().cloned() {
