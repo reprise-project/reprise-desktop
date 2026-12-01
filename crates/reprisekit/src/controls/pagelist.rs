@@ -336,6 +336,11 @@ impl PageList {
         self.filter.as_ref()
     }
 
+    /// Whether a filter hides every row, so the list says nothing matched.
+    pub fn shows_none(&self) -> bool {
+        self.filter.is_some() && !self.picks().any(|p| self.shows(p))
+    }
+
     /// The shown page after page `open` (before it when `back`), wrapping round the list, as
     /// Ctrl+Tab steps; `None` when no other page shows.
     pub fn cycle(&self, open: usize, back: bool) -> Option<usize> {
@@ -501,7 +506,30 @@ pub fn draw(
             };
             draw_item_row(c, text, p, row, r, &inner, strip.focused, cues, px);
         }
+        if list.shows_none() {
+            // A greyed row's ink, so the note reads as the list's own dimmed text in every look.
+            let ink = inks.map_or(cs.gray_text, |k| {
+                page::link_ink(&k, true, false, false, cs.gray_text)
+            });
+            for (r, line) in no_match_lines(text, lay, s, px) {
+                text.draw(c, r.scaled(s), &line, false, ink, Align::Left, px);
+            }
+        }
     });
+}
+
+/// The note an empty filtered list shows in place of its rows, a line per row from the top,
+/// wrapped to the inside's width; rects at 1x.
+fn no_match_lines(text: &TextRenderer, lay: &Layout, s: i32, px: u32) -> Vec<(Rect, String)> {
+    let inner = lay.inner;
+    let w = inner.width - 2 * HEADING_X;
+    let lines = crate::text::wrap(text, &tr!("pagelist-no-match"), w * s, px);
+    (lines.into_iter().enumerate())
+        .map(|(n, line)| {
+            let y = inner.y + n as i32 * lay.row_h;
+            (Rect::new(inner.x + HEADING_X, y, w, lay.row_h), line)
+        })
+        .collect()
 }
 
 /// The narrowest list, in px at 1x, whose rows hold their text beside the scrollbar for `text`
@@ -701,6 +729,13 @@ pub fn access(
                 }
             }
         }
+    }
+    // A polite live region under a steady id: a reader speaks the note when the list empties,
+    // not again on each keystroke that keeps it empty.
+    if list.shows_none() {
+        let mut n = access::static_text(lay.inner, &tr!("pagelist-no-match"), true);
+        n.set_live(accesskit::Live::Polite);
+        tree.push(id, "no-match", n);
     }
     nodes
 }
@@ -1598,28 +1633,63 @@ mod tests {
     }
 
     #[test]
-    fn a_filter_hiding_every_row_leaves_an_empty_list() {
-        let text = TextRenderer::load(&FontConfig::default());
-        let theme = theme_for(Interface::Classic);
-        let (p, cs, px) = (theme.paint(), &theme.colors, theme.fonts.size_px);
+    fn a_filter_hiding_every_row_says_nothing_matches() {
+        let mut got = Vec::new();
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for s in [1, 2] {
+                let theme = theme_for(i).scaled(s);
+                let text = TextRenderer::load(&theme.fonts);
+                let (p, cs, px) = (theme.paint(), &theme.colors, theme.fonts.size_px);
+                let cm = p.look.controls_at_100().grown(p.text);
+                let mut list = PageList::new(LINK_GROUPS);
+                list.set_filter(Some(&only([false; 3], [false; 2])));
+                assert!(list.shows_none());
+                let lay = layout(&list, LINK_FRAME, &cm);
+                assert_eq!((lay.total, lay.scrollbar), (0, None));
+                let mut c = Canvas::new(160 * s as u32, 160 * s as u32);
+                c.fill_rect(c.bounds(), cs.button_face);
+                let strip = TabStrip::new(&["Night Light", "Effects", "Mouse"], 1);
+                draw(&mut c, &text, &p, &list, &strip, &lay, false, px);
+                got.push((format!("{i:?} {s}"), fnv(&c)));
+                if (i, s) != (Interface::Classic, 1) {
+                    continue;
+                }
+                let lines = no_match_lines(&text, &lay, 1, px);
+                assert!(!lines.is_empty());
+                assert!(
+                    lines
+                        .iter()
+                        .all(|(r, l)| text.measure(l, false, px) <= r.width)
+                );
+                let first = lines[0].0;
+                assert!(
+                    (first.y..first.bottom())
+                        .any(|y| (first.x..first.right())
+                            .any(|x| c.get(x, y) == cs.gray_text.argb())),
+                    "the note in grey from the top"
+                );
+                let mut tree = Tree::window("T", (160, 160));
+                let nodes = access(&list, &strip, &lay, &mut tree, ROOT, "pages");
+                assert!(nodes.pages.iter().chain(&nodes.links).all(Option::is_none));
+                let note = tree
+                    .nodes()
+                    .find(|(_, n)| n.value() == Some("No items match your search."))
+                    .map(|(_, n)| (n.role(), n.live()));
+                assert_eq!(
+                    note,
+                    Some((Role::Label, Some(accesskit::Live::Polite))),
+                    "a reader is told the note as it appears"
+                );
+                assert!(
+                    !list.reveal(Pick::Page(1), &lay),
+                    "a hidden page is not revealed"
+                );
+            }
+        }
+        crate::pins::check("controls/page_list_no_match", &got);
         let mut list = PageList::new(LINK_GROUPS);
-        list.set_filter(Some(&only([false; 3], [false; 2])));
-        let lay = layout(&list, LINK_FRAME, &ControlMetrics::CLASSIC);
-        assert_eq!((lay.total, lay.scrollbar), (0, None));
-        let mut c = Canvas::new(160, 160);
-        let strip = TabStrip::new(&["Night Light", "Effects", "Mouse"], 1);
-        draw(&mut c, &text, &p, &list, &strip, &lay, false, px);
-        let inner = lay.inner;
-        assert!(
-            (inner.y..inner.bottom())
-                .all(|y| (inner.x..inner.right()).all(|x| c.get(x, y) == cs.window.argb()))
-        );
-        let mut tree = Tree::window("T", (160, 160));
-        let nodes = access(&list, &strip, &lay, &mut tree, ROOT, "pages");
-        assert!(nodes.pages.iter().chain(&nodes.links).all(Option::is_none));
-        assert!(
-            !list.reveal(Pick::Page(1), &lay),
-            "a hidden page is not revealed"
-        );
+        assert!(!list.shows_none(), "no filter");
+        list.set_filter(Some(&only([false, true, false], [false; 2])));
+        assert!(!list.shows_none());
     }
 }

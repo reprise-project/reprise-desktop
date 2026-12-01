@@ -40,7 +40,8 @@ fn without(filter: Option<Filter>, absent: &[Page]) -> Option<Filter> {
 impl SettingsApp {
     /// Filter the page list by `query`, leaving out the pages this machine lacks. New rows bring
     /// the open page's row into view, and under the nav row first open the first page found, the
-    /// keyboard staying in the field; the same rows again leave the list where it is scrolled.
+    /// keyboard staying in the field, or with no page found the page the search began on; the
+    /// same rows again leave the list where it is scrolled.
     pub(crate) fn search(&mut self, query: &str) -> Reply {
         let found = find(query);
         let filter = without(found.as_ref().map(|(f, _)| f.clone()), &self.absent);
@@ -50,9 +51,13 @@ impl SettingsApp {
             list.set_filter(filter.as_ref());
             let first = found.as_ref().and(filter.as_ref());
             let first = first.filter(|_| self.sheet.row_height() > 0);
-            if let Some(i) = first.and_then(|f| f.pages.iter().position(|&shown| shown)) {
-                self.blur_side_lists();
-                self.sheet.open_found(i);
+            match first.map(|f| f.pages.iter().position(|&shown| shown)) {
+                Some(Some(i)) => {
+                    self.blur_side_lists();
+                    self.sheet.open_found(i);
+                }
+                Some(None) => self.sheet.leave_found(),
+                None => {}
             }
             self.sheet.reveal_open();
         }
@@ -118,5 +123,25 @@ mod tests {
         assert!(link("wifi", "reprise-network.desktop"));
         assert!(link("bluetooth", "reprise-bluetooth.desktop"));
         assert!(!link("wifi", "reprise-bluetooth.desktop"));
+    }
+
+    #[test]
+    fn a_setting_is_found_on_every_page_that_holds_or_points_at_it() {
+        let shown = |q: &str| -> Vec<Page> {
+            let (f, _) = find(q).unwrap();
+            Page::all().filter(|p| f.pages[p.index()]).collect()
+        };
+        assert_eq!(shown("brightness"), [Page::Keyboard]);
+        assert_eq!(
+            shown("text size"),
+            [Page::FontsAndIcons, Page::Display, Page::TextKeys]
+        );
+        assert_eq!(shown("shutdown"), [Page::StartMenu, Page::Advanced]);
+        let (f, _) = find("shutdown").unwrap();
+        let power = links()
+            .position(|p| p.id == "reprise-power.desktop")
+            .unwrap();
+        assert!(f.links[power], "Power Options");
+        assert_eq!(shown("qzx"), []);
     }
 }

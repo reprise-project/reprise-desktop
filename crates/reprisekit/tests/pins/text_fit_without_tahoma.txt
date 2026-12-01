@@ -32,6 +32,8 @@ import-sheet ellipsized "Touchpad natural scrolling" x4  # an imported setting's
 label-ellipsis ellipsized "HP LaserJet 4250 PostScript Printer Driver" x2  # the page shows an ellipsized label
 list-sheet cut "Advanced..." x1
 list-sheet-links cut "Advanced..." x1
+list-sheet-no-match cut "Advanced..." x1
+list-sheet-no-match cut "qzx" x1
 list-sheet-scrolled cut "Advanced..." x1
 list-sheet-search cut "Advanced..." x1
 list-sheet-search cut "power" x1
