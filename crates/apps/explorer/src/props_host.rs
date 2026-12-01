@@ -294,7 +294,10 @@ impl Explorer {
         }
         let mut waits = IconWaits::default();
         let mut props = match &read {
-            SheetRead::One(g, title) => Some(self.build_props(g, title.clone(), &mut waits, ctx)),
+            SheetRead::One(g, title) => Some(match &g.drive {
+                Some(d) => self.build_drive_props(g, d, &mut waits, ctx),
+                None => self.build_props(g, title.clone(), &mut waits, ctx),
+            }),
             SheetRead::Bin(g, it) => Some(self.build_bin_props(g, it, &mut waits, ctx)),
             SheetRead::Set(items, caption) => {
                 self.build_set_props(items, caption.clone(), &mut waits, ctx)
@@ -333,7 +336,9 @@ impl Explorer {
         self.props = props;
         match (&read, self.props.as_ref().and_then(|p| p.set.clone())) {
             (SheetRead::Set(..), Some(set)) => self.walk_set_for_props(set, ctx),
-            (SheetRead::One(g, _) | SheetRead::Bin(g, _), _) => self.walk_for_props(&g.info, ctx),
+            (SheetRead::One(g, _) | SheetRead::Bin(g, _), _) if g.drive.is_none() => {
+                self.walk_for_props(&g.info, ctx)
+            }
             _ => {}
         }
         reply
@@ -382,6 +387,46 @@ impl Explorer {
                 record: it.trashed.as_deref().cloned(),
             }),
             info,
+            set: None,
+            robots: None,
+            adv: None,
+            summary: None,
+            own_icon: None,
+            icon_chosen: None,
+            picture_chosen: None,
+            picks: Default::default(),
+            checksums: Default::default(),
+            walk: Default::default(),
+            opened: 0,
+            sheet,
+        }
+    }
+
+    /// A mounted drive's sheet ([`filesheet::drive_page`]): its space as the file system reports
+    /// it. Nothing on it changes.
+    fn build_drive_props(
+        &self,
+        g: &Glanced,
+        d: &reprisefs::places::Drive,
+        waits: &mut IconWaits,
+        ctx: &mut Ctx,
+    ) -> Props {
+        let names = [d.kind().icon(), "drive-harddisk"];
+        let icon = waits.first(&mut ctx.icons, &names, ICON_PX);
+        let name = d.name();
+        let facts = crate::props_dialog::drive_facts(d);
+        let page = filesheet::drive_page(&facts, &name, icon);
+        let sheet = PropSheet::new(
+            &[&tr!("props-drive-general")],
+            vec![page],
+            (SHEET_W, filesheet::DRIVE_SHEET_H),
+        );
+        Props {
+            opened_read_only: filesheet::read_only(&sheet.pages[0]),
+            opened_name: String::new(),
+            caption: name,
+            restore: None,
+            info: g.info.clone(),
             set: None,
             robots: None,
             adv: None,
@@ -1470,6 +1515,8 @@ fn place_sheet_of(
 /// icon files the sheet wears, decoded at `scale`.
 pub(crate) struct Glanced {
     info: FileInfo,
+    /// The drive mounted at the path, whose sheet is the drive's ([`drive_at`]).
+    drive: Option<reprisefs::places::Drive>,
     icon: SheetIcon,
     files: Vec<(String, i32, Option<Canvas>)>,
     scale: i32,
@@ -1533,12 +1580,23 @@ fn glance(
             files.push((f.to_string(), px, art));
         }
     }
+    let drive = info.is_dir.then(|| drive_at(&info.path)).flatten();
     Ok(Glanced {
         info,
+        drive,
         icon,
         files,
         scale,
     })
+}
+
+/// The drive mounted at `path` ([`reprisefs::places::drive_at`]), read only when `path` is a
+/// mount point.
+fn drive_at(path: &Path) -> Option<reprisefs::places::Drive> {
+    use std::os::unix::fs::MetadataExt;
+    let dev = |p: &Path| std::fs::metadata(p).map(|m| m.dev()).ok();
+    let top = path.parent().is_none_or(|up| dev(up) != dev(path));
+    top.then(|| reprisefs::places::drive_at(path)).flatten()
 }
 
 const PROGRAM_ICON: &str = "application-x-executable";

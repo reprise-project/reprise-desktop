@@ -2514,3 +2514,61 @@ fn a_folder_whose_picture_never_answers_opens_its_sheet_at_once() {
     ex.finish_puts(&mut ctx);
     assert_eq!(reprisefs::meta::folder_picture(&sub), None);
 }
+
+#[test]
+fn a_drives_facts_are_its_kind_file_system_and_space() {
+    use reprisefs::props::format_size;
+    let d = reprisefs::places::Drive {
+        mount: PathBuf::from("/run/media/u/STICK"),
+        device: "/dev/sdb1".into(),
+        fs: "vfat".into(),
+        label: Some("STICK".into()),
+        removable: true,
+        optical: false,
+        total: 64 << 20,
+        free: 48 << 20,
+    };
+    let f = crate::props_dialog::drive_facts(&d);
+    assert_eq!(f.type_name, "Removable Disk");
+    assert_eq!(f.file_system, "FAT");
+    assert_eq!(f.used, format_size(16 << 20));
+    assert_eq!(f.free, format_size(48 << 20));
+    assert_eq!(f.capacity, format_size(64 << 20));
+
+    let unread = reprisefs::places::Drive {
+        total: 0,
+        free: 0,
+        ..d
+    };
+    let f = crate::props_dialog::drive_facts(&unread);
+    assert_eq!(
+        [f.used, f.free, f.capacity],
+        ["", "", ""],
+        "no size, no space rows"
+    );
+}
+
+/// The root's sheet is the drive's: its space without a walk of the files on it, and nothing to
+/// rename.
+#[test]
+fn the_roots_sheet_is_a_drive_sheet_that_walks_nothing() {
+    use crate::place::Place;
+    let mut ctx = crate::tests::test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Computer, &mut ctx);
+
+    ex.open_properties(Path::new("/"), "/", "/", &mut ctx);
+    ex.finish_puts(&mut ctx);
+    let p = ex.props.as_ref().expect("the sheet");
+    let page = p.general();
+    assert!(page.item("v_fs").is_some() && page.item("v_capacity").is_some());
+    assert!(page.item("v_has").is_none(), "no Contains row");
+    assert!(
+        matches!(
+            page.item(NAME).map(|i| &i.control),
+            Some(Control::Label { .. })
+        ),
+        "the name is no field"
+    );
+    assert_eq!(p.info.contains, None, "no walk ran");
+    assert!(!p.dirty());
+}

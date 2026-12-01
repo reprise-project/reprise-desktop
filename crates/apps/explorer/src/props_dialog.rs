@@ -153,6 +153,22 @@ pub fn bin_facts(
     }
 }
 
+/// What a mounted drive's page says, its space as its file system reports it; blank when it
+/// reports none.
+pub fn drive_facts(d: &reprisefs::places::Drive) -> filesheet::DriveFacts {
+    let size = |n: u64| match d.total {
+        0 => String::new(),
+        _ => reprisefs::props::format_size(n),
+    };
+    filesheet::DriveFacts {
+        type_name: d.kind().label(),
+        file_system: reprisefs::places::fs_name(&d.fs).to_string(),
+        used: size(d.total.saturating_sub(d.free)),
+        free: size(d.free),
+        capacity: size(d.total),
+    }
+}
+
 fn bin_size(info: &FileInfo) -> String {
     if info.is_dir && info.contains.is_none() {
         calculating().to_string()
@@ -211,7 +227,7 @@ impl Props {
         if self.set.is_some() {
             return self.set_moves().1;
         }
-        let now = filesheet::hidden(self.general());
+        let now = self.general().checked(filesheet::HIDDEN)?;
         (now != self.info.hidden).then_some(now)
     }
 

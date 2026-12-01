@@ -1704,3 +1704,70 @@ fn the_customize_page_with_a_picture_pins_in_each_look_at_scale_1_and_2() {
     }
     crate::pins::check("customize_page", &got);
 }
+
+fn drive_facts() -> DriveFacts {
+    DriveFacts {
+        type_name: "Local Disk".into(),
+        file_system: "btrfs".into(),
+        used: "12.3 GB (13,207,024,435 bytes)".into(),
+        free: "47.6 GB (51,110,054,707 bytes)".into(),
+        capacity: "59.9 GB (64,317,079,142 bytes)".into(),
+    }
+}
+
+#[test]
+fn a_drives_page_holds_its_space_and_nothing_to_change() {
+    let page = drive_page(&drive_facts(), "Local Disk (/)", None);
+    let rect = |id: &str| page.item(id).expect(id).rect;
+    assert_eq!(rect("icon"), Rect::new(21, 40, 32, 32));
+    assert_eq!((rect(NAME).x, rect(NAME).y), (63, 47));
+    let seps = ["sep0", "sep1", "sep2"].map(&rect);
+    assert_eq!(seps.map(|r| r.y), [81, 140, 199]);
+    for (id, y) in [
+        ("l_type", 94),
+        ("l_fs", 115),
+        ("l_used", 153),
+        ("l_free", 174),
+        ("l_capacity", 212),
+    ] {
+        assert_eq!((rect(id).x, rect(id).y), (21, y), "{id}");
+    }
+    assert_eq!(rect("v_free"), Rect::new(115, 174, 224, 13));
+    assert_eq!(label_of(&page, "v_fs"), "btrfs");
+    assert_eq!(
+        label_of(&page, "v_capacity"),
+        "59.9 GB (64,317,079,142 bytes)"
+    );
+    assert!(
+        (page.items.iter()).all(|i| matches!(
+            i.control,
+            Control::Label { .. } | Control::Picture { .. } | Control::Separator
+        )),
+        "no field, box or button"
+    );
+}
+
+#[test]
+fn a_drives_page_pins_in_each_look_at_scale_1_and_2() {
+    use crate::interface::Interface;
+    crate::pins::fonts();
+    let looks = [
+        ("Classic", crate::interfaces::theme_for(Interface::Classic)),
+        ("Blue", crate::interfaces::theme_for(Interface::Blue)),
+        ("Glass", crate::interfaces::theme_for(Interface::Glass)),
+    ];
+    let mut got = Vec::new();
+    for (name, theme) in &looks {
+        for s in [1, 2] {
+            let page = drive_page(&drive_facts(), "Local Disk (/)", None);
+            let theme = theme.scaled(s);
+            let t = TextRenderer::load(&theme.fonts);
+            let p = theme.paint();
+            let mut c = Canvas::new((SHEET_W * s) as u32, (DRIVE_SHEET_H * s) as u32);
+            c.fill_rect(c.bounds(), p.cs.button_face);
+            crate::controls::form::draw(&mut c, &t, &p, &page, false, theme.fonts.size_px);
+            got.push((format!("{name} {s}"), fnv_in(&c, c.bounds())));
+        }
+    }
+    crate::pins::check("drive_page", &got);
+}

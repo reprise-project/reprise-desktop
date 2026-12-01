@@ -47,7 +47,7 @@ pub fn render(theme: &Theme, with_blue: bool) -> Canvas {
     let cs = &theme.colors;
 
     // Classic mode keeps the shorter canvas: skipping the Blue band must leave the rest where it was.
-    let mut c = Canvas::new(950, if with_blue { 14229 } else { 13151 });
+    let mut c = Canvas::new(950, if with_blue { 14669 } else { 13591 });
     c.fill_rect(Rect::new(0, 0, 950, 1660), cs.background);
     let c = page_dialogs(c, theme, &text, &mono);
     let c = page_explorer(c, theme, &text);
