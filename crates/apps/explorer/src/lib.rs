@@ -2112,7 +2112,7 @@ impl Explorer {
                 }),
                 NoteAct::SearchAgain,
             ),
-            (true, true) if searched => (None, NoteAct::None),
+            (true, true) if searched => (Some(note(tr!("search-no-results"))), NoteAct::None),
             (true, true) if self.unread == Some(place::Unread::Failed) => {
                 (Some(note(tr!("folder-unreadable"))), NoteAct::None)
             }
