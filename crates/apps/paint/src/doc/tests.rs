@@ -249,6 +249,33 @@ fn moving_a_selection_leaves_secondary_and_is_one_step() {
 }
 
 #[test]
+fn a_click_inside_a_selection_opens_no_edit_until_it_moves() {
+    let mut d = doc(5, 2);
+    d.img.set(0, 0, BLACK);
+    drag(&mut d, Tool::Select, &[(0, 0), (1, 0)], Ink::Primary, NO);
+    drag(&mut d, Tool::Select, &[(0, 0)], Ink::Primary, NO);
+    assert!(!d.in_step(), "a click moves nothing");
+    drag(&mut d, Tool::Select, &[(0, 0), (2, 1)], Ink::Primary, NO);
+    assert!(d.in_step(), "moved away");
+    drag(&mut d, Tool::Select, &[(2, 1), (0, 0)], Ink::Primary, NO);
+    assert!(!d.in_step(), "back where it was picked up");
+    d.opts.opaque = false;
+    d.secondary = BLACK;
+    assert!(
+        d.in_step(),
+        "laid down transparent, it now lets its black through"
+    );
+    d.secondary = WHITE;
+    let ctrl = Mods {
+        shift: false,
+        ctrl: true,
+    };
+    drag(&mut d, Tool::Select, &[(0, 0), (2, 1)], Ink::Primary, NO);
+    drag(&mut d, Tool::Select, &[(2, 1), (0, 0)], Ink::Primary, ctrl);
+    assert!(d.in_step(), "a copy was left behind");
+}
+
+#[test]
 fn ctrl_drag_copies_and_transparent_leaves_out_the_secondary() {
     let mut d = doc(4, 1);
     d.img.set(0, 0, BLACK);
