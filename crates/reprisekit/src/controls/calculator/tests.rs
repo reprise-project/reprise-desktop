@@ -195,7 +195,8 @@ fn errors_show_until_cleared_or_typed_over() {
     assert_eq!(shows(Mode::Scientific, "5/0="), "DivideByZero");
     assert_eq!(shows(Mode::Standard, "0r"), "DivideByZero");
     assert_eq!(shows(Mode::Standard, "1-2=@"), "Invalid");
-    assert_eq!(shows(Mode::Scientific, "171!"), "Invalid");
+    assert_eq!(shows(Mode::Scientific, "170!"), "7.25741561531e306");
+    assert_eq!(shows(Mode::Scientific, "171!"), "Overflow");
     assert_eq!(shows(Mode::Scientific, "2.5!"), "Invalid");
     assert_eq!(shows(Mode::Scientific, "0n"), "Invalid");
     assert_eq!(shows(Mode::Scientific, "10^999="), "Invalid");
@@ -297,6 +298,58 @@ fn the_expression_line_shows_the_operation_in_progress() {
     assert_eq!(after(Mode::Standard, "12+3*").expression(), "15 ×");
     assert_eq!(after(Mode::Scientific, "2+(3*").expression(), "2 + ( 3 ×");
     assert_eq!(after(Mode::Standard, "12").expression(), "");
+}
+
+#[test]
+fn the_expression_line_writes_a_function_around_its_operand() {
+    let line = |mode, keys| after(mode, keys).expression();
+    assert_eq!(line(Mode::Scientific, "30s"), "sin(30)");
+    assert_eq!(line(Mode::Scientific, "5!"), "5!");
+    assert_eq!(line(Mode::Scientific, "1000l"), "log(1000)");
+    assert_eq!(line(Mode::Scientific, "16@@"), "√(√(16))");
+    assert_eq!(line(Mode::Scientific, "4@!"), "(√(4))!");
+    assert_eq!(line(Mode::Scientific, "(1+2)q"), "(1 + 2)²");
+    assert_eq!(line(Mode::Scientific, "2+9@"), "2 + √(9)");
+    assert_eq!(line(Mode::Scientific, "2+9@*"), "2 + √(9) ×");
+    assert_eq!(line(Mode::Scientific, "2+9@=1"), "", "typing starts afresh");
+    assert_eq!(
+        line(Mode::Scientific, "30s5"),
+        "",
+        "a digit replaces the result"
+    );
+    assert_eq!(line(Mode::Standard, "9@"), "√(9)");
+    assert_eq!(line(Mode::Standard, "2+4r"), "2 + 1/(4)");
+    assert_eq!(
+        line(Mode::Standard, "200+10%"),
+        "200 +",
+        "a percent is a plain value"
+    );
+    let mut calc = after(Mode::Standard, "2+3=");
+    calc.input(Input::Func(Func::Negate));
+    assert_eq!(calc.expression(), "−(5)");
+    let sci = after(Mode::Scientific, "2+9@=");
+    assert_eq!(sci.expression(), "2 + √(9) =");
+    assert_eq!(sci.history[0].text(), "2 + √(9) = 5");
+    let std = after(Mode::Standard, "2+9@=");
+    assert_eq!(std.history[0].text(), "2 + √(9) = 5");
+}
+
+#[test]
+fn a_repeated_equals_writes_a_function_as_its_left_operand() {
+    let calc = after(Mode::Standard, "2+3=@=");
+    assert_eq!(calc.expression(), "√(5) + 3 =");
+    assert_eq!(calc.display(), "5.2360679775");
+    assert_eq!(calc.history[1].text(), "√(5) + 3 = 5.2360679775");
+}
+
+#[test]
+fn an_open_parenthesis_drops_the_function_it_replaces() {
+    let calc = after(Mode::Scientific, "9@(");
+    assert_eq!(calc.expression(), "(");
+    let calc = after(Mode::Scientific, "9@(+1)=");
+    assert_eq!(calc.expression(), "( 0 + 1 ) =");
+    assert_eq!(calc.display(), "1");
+    assert_eq!(calc.history[0].text(), "( 0 + 1 ) = 1");
 }
 
 #[test]

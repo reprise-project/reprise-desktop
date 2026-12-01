@@ -203,9 +203,11 @@ enum Entry {
 }
 
 /// Scientific's expression so far.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 enum Term {
     Num(f64),
+    /// A function's result, written as the function around its operand.
+    Applied(f64, String),
     Op(char),
     Open,
     Close,
@@ -225,6 +227,8 @@ pub struct Calc {
     /// Standard: the last `=`'s operator and right operand, which another `=` repeats.
     repeat: Option<(char, f64)>,
     expr: Vec<Term>,
+    /// The entry as a function around its operand (`√(9)`), while it is a function's result.
+    applied: Option<String>,
     /// The last `=`'s expression, shown above its answer until the next input.
     asked: Option<String>,
     pub memory: Option<f64>,
@@ -288,12 +292,17 @@ impl Calc {
         if let Some(asked) = &self.asked {
             return format!("{asked} =");
         }
-        match self.mode {
+        let so_far = match self.mode {
             Mode::Standard => match (self.acc, self.pending) {
                 (Some(a), Some(op)) => format!("{} {}", calc::format(a), op_symbol(op)),
                 _ => String::new(),
             },
             Mode::Scientific => shown(&self.expr),
+        };
+        match &self.applied {
+            Some(f) if so_far.is_empty() => f.clone(),
+            Some(f) => format!("{so_far} {f}"),
+            None => so_far,
         }
     }
 
@@ -372,6 +381,7 @@ impl Calc {
             Input::Clear => self.reset(),
             Input::ClearEntry => {
                 self.entry = Some(Entry::Typing(String::new()));
+                self.applied = None;
                 self.entered = true;
             }
             Input::Op(op) => match self.mode {
@@ -389,17 +399,13 @@ impl Calc {
                 },
                 _ => {
                     let v = self.value();
-                    self.drop_closed_group();
-                    self.set_value(-v);
+                    self.apply(Func::Negate, -v);
                 }
             },
             Input::Func(f) => {
                 let v = self.value();
                 match self.func(f, v) {
-                    Ok(r) => {
-                        self.drop_closed_group();
-                        self.set_value(r);
-                    }
+                    Ok(r) => self.apply(f, r),
                     Err(e) => self.fail(e),
                 }
             }
@@ -415,6 +421,7 @@ impl Calc {
                 }
                 self.expr.push(Term::Open);
                 self.entry = None;
+                self.applied = None;
                 self.entered = false;
             }
             Input::Close => self.close(),
@@ -443,7 +450,18 @@ impl Calc {
 
     fn set_value(&mut self, v: f64) {
         self.entry = Some(Entry::Value(v));
+        self.applied = None;
         self.entered = true;
+    }
+
+    /// Shows `f`'s result `r` in place of its operand: the entry, or a group just closed.
+    fn apply(&mut self, f: Func, r: f64) {
+        let operand = match self.drop_closed_group() {
+            Some(group) => group,
+            None => self.applied.take().unwrap_or_else(|| self.display()),
+        };
+        self.set_value(r);
+        self.applied = written(f, &operand);
     }
 
     fn fail(&mut self, e: Error) {
@@ -456,6 +474,7 @@ impl Calc {
         if !matches!(self.entry, Some(Entry::Typing(_))) {
             self.entry = Some(Entry::Typing(String::new()));
         }
+        self.applied = None;
         self.entered = true;
         match &mut self.entry {
             Some(Entry::Typing(s)) => s,
@@ -500,7 +519,7 @@ impl Calc {
             Func::Reciprocal if v == 0.0 => return Err(Error::DivideByZero),
             Func::Reciprocal => 1.0 / v,
             Func::Square => v * v,
-            Func::Factorial => factorial(v).ok_or(Error::Invalid)?,
+            Func::Factorial => factorial(v)?,
             Func::Percent => match (self.mode, self.pending, self.acc) {
                 (Mode::Standard, Some('+' | '-'), Some(a)) => a * v / 100.0,
                 _ => v / 100.0,
@@ -556,6 +575,7 @@ impl Calc {
             (Some(_), Some(_)) => {}
             _ => self.acc = Some(v),
         }
+        self.applied = None;
         self.pending = Some(op);
         self.repeat = None;
         self.entry = self.acc.map(Entry::Value);
@@ -569,7 +589,14 @@ impl Calc {
             (_, None, Some((op, b))) => (v, op, b),
             _ => return,
         };
-        let asked = format!("{} {} {}", calc::format(a), op_symbol(op), calc::format(b));
+        // A function's text stands for the entry: the right operand, or the left of a repeat.
+        let entry = self.applied.take().filter(|_| self.entered);
+        let (wa, wb) = match (self.pending, entry) {
+            (Some(_), Some(f)) => (calc::format(a), f),
+            (None, Some(f)) => (f, calc::format(b)),
+            (_, None) => (calc::format(a), calc::format(b)),
+        };
+        let asked = format!("{wa} {} {wb}", op_symbol(op));
         match binary(op, a, b) {
             Ok(r) => {
                 self.answer(asked, r);
@@ -589,7 +616,10 @@ impl Calc {
             self.expr.push(Term::Op('*'));
         }
         let v = self.value();
-        self.expr.push(Term::Num(v));
+        self.expr.push(match self.applied.take() {
+            Some(f) => Term::Applied(v, f),
+            None => Term::Num(v),
+        });
     }
 
     fn scientific_op(&mut self, op: char) {
@@ -628,10 +658,11 @@ impl Calc {
         }
     }
 
-    /// A function applied to a group just closed replaces the group with its result.
-    fn drop_closed_group(&mut self) {
+    /// A function applied to a group just closed replaces the group with its result; returns
+    /// the group's inside as the expression line wrote it.
+    fn drop_closed_group(&mut self) -> Option<String> {
         if self.entered || !matches!(self.expr.last(), Some(Term::Close)) {
-            return;
+            return None;
         }
         let mut depth = 0;
         for (i, t) in self.expr.iter().enumerate().rev() {
@@ -640,13 +671,15 @@ impl Calc {
                 Term::Open => {
                     depth -= 1;
                     if depth == 0 {
+                        let inside = shown(&self.expr[i + 1..self.expr.len() - 1]);
                         self.expr.truncate(i);
-                        return;
+                        return Some(inside);
                     }
                 }
                 _ => {}
             }
         }
+        None
     }
 
     fn innermost_open(&self) -> Option<usize> {
@@ -709,10 +742,37 @@ fn binary(op: char, a: f64, b: f64) -> Result<f64, Error> {
     }
 }
 
-/// `n!` for a whole `n` from 0 to 170, past which it is no longer an f64.
-fn factorial(n: f64) -> Option<f64> {
-    (n.fract() == 0.0 && (0.0..=170.0).contains(&n))
-        .then(|| (1..=n as u32).map(f64::from).product())
+/// `n!` for a whole `n` from 0; past 170 it is no longer an f64.
+fn factorial(n: f64) -> Result<f64, Error> {
+    if n.fract() != 0.0 || n < 0.0 {
+        Err(Error::Invalid)
+    } else if n > 170.0 {
+        Err(Error::Overflow)
+    } else {
+        Ok((1..=n as u32).map(f64::from).product())
+    }
+}
+
+/// `f` around `operand` as the expression line writes it; a percent is written as its value.
+fn written(f: Func, operand: &str) -> Option<String> {
+    let plain = operand.chars().all(|c| c.is_ascii_digit() || c == '.');
+    let postfix = |sym: char| match plain {
+        true => format!("{operand}{sym}"),
+        false => format!("({operand}){sym}"),
+    };
+    Some(match f {
+        Func::Percent => return None,
+        Func::Square => postfix('²'),
+        Func::Factorial => postfix('!'),
+        Func::Sqrt => format!("√({operand})"),
+        Func::Reciprocal => format!("1/({operand})"),
+        Func::Negate => format!("{}({operand})", op_symbol('-')),
+        Func::Sin => format!("sin({operand})"),
+        Func::Cos => format!("cos({operand})"),
+        Func::Tan => format!("tan({operand})"),
+        Func::Ln => format!("ln({operand})"),
+        Func::Log => format!("log({operand})"),
+    })
 }
 
 /// The terms as the shared evaluator reads them; a value prints in full, never in exponent
@@ -721,8 +781,8 @@ fn source(expr: &[Term]) -> String {
     let mut s = String::new();
     for t in expr {
         match t {
-            Term::Num(v) if *v < 0.0 => s.push_str(&format!("(-{})", -v)),
-            Term::Num(v) => s.push_str(&format!("{v}")),
+            Term::Num(v) | Term::Applied(v, _) if *v < 0.0 => s.push_str(&format!("(-{})", -v)),
+            Term::Num(v) | Term::Applied(v, _) => s.push_str(&format!("{v}")),
             Term::Op(o) => s.push(*o),
             Term::Open => s.push('('),
             Term::Close => s.push(')'),
@@ -737,7 +797,7 @@ fn evaluate(expr: &[Term]) -> Result<f64, Error> {
     }
     let by_zero = expr
         .windows(2)
-        .any(|w| matches!(w, [Term::Op('/'), Term::Num(z)] if *z == 0.0));
+        .any(|w| matches!(w, [Term::Op('/'), Term::Num(z) | Term::Applied(z, _)] if *z == 0.0));
     Err(if by_zero {
         Error::DivideByZero
     } else {
@@ -751,6 +811,7 @@ fn shown(expr: &[Term]) -> String {
         .iter()
         .map(|t| match t {
             Term::Num(v) => calc::format(*v),
+            Term::Applied(_, f) => f.clone(),
             Term::Op(o) => op_symbol(*o).to_string(),
             Term::Open => "(".into(),
             Term::Close => ")".into(),
