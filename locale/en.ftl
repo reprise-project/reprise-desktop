@@ -72,6 +72,7 @@ desk-menu-widgets = Wi&dgets
 desk-menu-refresh = R&efresh
 desk-menu-paste = &Paste
 desk-menu-paste-shortcut = Paste &Shortcut
+desk-menu-undo = &Undo
 desk-menu-reprise-settings = &Reprise Settings
 desk-menu-about-reprise = &About Reprise
 desk-menu-next-desktop-background = Next desktop &background
