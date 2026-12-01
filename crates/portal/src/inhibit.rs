@@ -34,6 +34,11 @@ const REASON_CHARS: usize = 63;
 /// How long a session end waits for the monitors to answer query-end: the spec gives an app 1 s
 /// to call `QueryEndResponse`, after holding off log off if it will.
 const QUERY_END_ANSWER: std::time::Duration = std::time::Duration::from_secs(1);
+/// How long after the portal or its frontend gets a new owner ([`Inhibits::restarted`]) a session
+/// end's query waits before it moves the monitors: programs that monitored a portal before a
+/// restart make their monitors again once the name has a new owner. With [`QUERY_END_ANSWER`] it
+/// stays under the compositor's 2 s call timeout.
+const MONITORS_BACK: std::time::Duration = std::time::Duration::from_millis(500);
 
 #[derive(Default)]
 struct Held {
@@ -68,6 +73,10 @@ pub struct Inhibits {
     lock: Mutex<LockSources>,
     /// The unique name whose `SessionEnd.Query(true)` moved the monitors to query-end.
     ender: Mutex<Option<String>>,
+    /// When the portal or its frontend last got a new owner.
+    restarted: Mutex<std::time::Instant>,
+    /// The frontend's owner as last heard ([`Inhibits::frontend_owner`]).
+    frontend: Mutex<Option<String>>,
 }
 
 /// The compositor's lock once its owner is verified, else logind's `LockedHint` for the
@@ -101,6 +110,8 @@ pub fn shared() -> (Shared, async_channel::Receiver<IdleMsg>) {
         idle: tx,
         lock: Mutex::default(),
         ender: Mutex::default(),
+        restarted: Mutex::new(std::time::Instant::now()),
+        frontend: Mutex::default(),
     };
     (Arc::new(shared), rx)
 }
@@ -149,9 +160,33 @@ impl Inhibits {
             .count()
     }
 
-    /// Wait until every monitor told of query-end answered, or [`QUERY_END_ANSWER`] passed.
-    async fn answered(&self) {
-        let deadline = std::time::Instant::now() + QUERY_END_ANSWER;
+    /// The portal took its bus name, or its frontend has a new owner: the programs make their
+    /// monitors again from now.
+    pub fn restarted(&self) {
+        *self.restarted.lock().unwrap() = std::time::Instant::now();
+    }
+
+    /// The frontend's owner is `owner`, from its NameOwnerChanged or read off the bus: a new one
+    /// counts as a restart ([`Inhibits::restarted`]).
+    pub fn frontend_owner(&self, owner: Option<&str>) {
+        let mut heard = self.frontend.lock().unwrap();
+        if owner.is_some() && heard.as_deref() != owner {
+            self.restarted();
+        }
+        *heard = owner.map(String::from);
+    }
+
+    /// Wait until [`MONITORS_BACK`] after the last restart, so the monitors it lost are back.
+    async fn monitors_back(&self) {
+        let at = *self.restarted.lock().unwrap() + MONITORS_BACK;
+        if std::time::Instant::now() < at {
+            log::info!("Inhibit monitor: a session end waits for the monitors after a restart");
+            async_io::Timer::at(at).await;
+        }
+    }
+
+    /// Wait until every monitor told of query-end answered, or `deadline` passed.
+    async fn answered(&self, deadline: std::time::Instant) {
         loop {
             let owing = self.owing();
             if owing == 0 {
@@ -539,7 +574,8 @@ impl SessionEnd {
     /// query-end, and the call that does answers once each monitor answered ([`QUERY_END_ANSWER`]
     /// at most), so a hold taken before the answer is listed. Only the caller that moved them
     /// moves them back to running, with `ending` false or by leaving the bus
-    /// ([`release_owned_by`]); another caller's `ending` takes the end over as it stands.
+    /// ([`release_owned_by`]); another caller's `ending` takes the end over as it stands. An
+    /// `ending` in the portal's first [`MONITORS_BACK`] waits it out first.
     async fn query(
         &self,
         ending: bool,
@@ -556,12 +592,18 @@ impl SessionEnd {
             )));
         }
         if ending {
+            // A query can come before the frontend's NameOwnerChanged reaches `watch_frontends`.
+            let frontend = reprisebus::name_owner(conn, crate::FRONTEND).await;
+            self.shared.frontend_owner(frontend.as_deref());
+            self.shared.monitors_back().await;
+            // Counted from before the monitors move, so the bus round trips come out of it.
+            let deadline = std::time::Instant::now() + QUERY_END_ANSWER;
             let (took, moved) = self.shared.end_by(conn, Some(sender)).await;
             if took {
                 self.shared.unless_gone(conn, sender).await;
             }
             if moved {
-                self.shared.answered().await;
+                self.shared.answered(deadline).await;
             }
         } else if self.shared.ender.lock().unwrap().as_deref() == Some(sender) {
             self.shared.end_by(conn, None).await;
@@ -1819,46 +1861,68 @@ mod tests {
 
     #[test]
     fn the_first_session_end_query_answers_once_the_monitor_did_with_what_it_held_meanwhile() {
-        use futures_lite::StreamExt;
         let Some(bus) = bus() else {
             return;
         };
-        zbus::block_on(async {
-            let (shared, _rx) = super::shared();
-            let app = connect(&bus).await;
-            let frontend = crate::Frontend::default();
-            frontend.set(app.unique_name().map(|n| n.to_string()));
-            let portal = zbus::connection::Builder::address(bus.1.as_str())
-                .serve_at(
-                    crate::PATH,
-                    Inhibit {
-                        shared: shared.clone(),
-                        frontend: frontend.clone(),
-                    },
-                )
-                .serve_at(
-                    crate::PATH,
-                    SessionEnd {
-                        shared: shared.clone(),
-                        compositor: std::process::id(),
-                    },
-                )
-                .build()
-                .await
-                .unwrap();
-            let _ = frontend.conn.set(portal.clone());
-            let to = portal.unique_name().map(|n| n.as_str());
-            let rule = zbus::MatchRule::builder()
-                .msg_type(zbus::message::Type::Signal)
-                .interface("org.freedesktop.impl.portal.Inhibit")
-                .member("StateChanged")
-                .build()
-                .unwrap();
-            let mut states = zbus::MessageStream::for_match_rule(rule, &app, None)
-                .await
-                .unwrap();
-            let iface = Some("org.freedesktop.impl.portal.Inhibit");
-            let monitor = ObjectPath::try_from(MONITOR).unwrap();
+        let held = zbus::block_on(first_query(&bus, false));
+        let running = "A program is still running".to_string();
+        assert_eq!(
+            held,
+            [("reprise-terminal".to_string(), running, std::process::id())],
+            "the hold made before the answer is listed"
+        );
+    }
+
+    #[test]
+    fn a_query_just_after_the_start_waits_for_a_monitor_made_again_meanwhile() {
+        let Some(bus) = bus() else {
+            return;
+        };
+        let held = zbus::block_on(first_query(&bus, true));
+        assert_eq!(held.len(), 1, "the program's hold is listed: {held:?}");
+    }
+
+    /// A fresh portal's first `SessionEnd.Query(true)`, from the compositor, with one program's
+    /// monitor made before it or, with `late`, while it waits: the program holds at query-end,
+    /// then answers. What the query lists.
+    async fn first_query(bus: &Bus, late: bool) -> Vec<(String, String, u32)> {
+        use futures_lite::StreamExt;
+        let (shared, _rx) = super::shared();
+        let app = connect(bus).await;
+        let frontend = crate::Frontend::default();
+        frontend.set(app.unique_name().map(|n| n.to_string()));
+        let portal = zbus::connection::Builder::address(bus.1.as_str())
+            .serve_at(
+                crate::PATH,
+                Inhibit {
+                    shared: shared.clone(),
+                    frontend: frontend.clone(),
+                },
+            )
+            .serve_at(
+                crate::PATH,
+                SessionEnd {
+                    shared: shared.clone(),
+                    compositor: std::process::id(),
+                },
+            )
+            .build()
+            .await
+            .unwrap();
+        let _ = frontend.conn.set(portal.clone());
+        let to = portal.unique_name().map(|n| n.as_str());
+        let rule = zbus::MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .interface("org.freedesktop.impl.portal.Inhibit")
+            .member("StateChanged")
+            .build()
+            .unwrap();
+        let mut states = zbus::MessageStream::for_match_rule(rule, &app, None)
+            .await
+            .unwrap();
+        let iface = Some("org.freedesktop.impl.portal.Inhibit");
+        let monitor = ObjectPath::try_from(MONITOR).unwrap();
+        let create = || async {
             app.call_method(
                 to,
                 crate::PATH,
@@ -1873,56 +1937,57 @@ mod tests {
             )
             .await
             .unwrap();
-            let query = async {
-                let reply = connect(&bus)
-                    .await
-                    .call_method(
-                        to,
-                        crate::PATH,
-                        Some("org.reprise.SessionEnd"),
-                        "Query",
-                        &(true,),
-                    )
-                    .await
-                    .unwrap();
-                reply
-                    .body()
-                    .deserialize::<Vec<(String, String, u32)>>()
-                    .unwrap()
-            };
-            let answer = async {
-                while let Some(Ok(m)) = states.next().await {
-                    type Body = (OwnedObjectPath, HashMap<String, zbus::OwnedVariant>);
-                    let (_, state): Body = m.body().deserialize().unwrap();
-                    if u32::try_from(state["session-state"].clone()).unwrap() == SESSION_QUERY_END {
-                        break;
-                    }
+        };
+        if !late {
+            create().await;
+        }
+        let query = async {
+            let reply = connect(bus)
+                .await
+                .call_method(
+                    to,
+                    crate::PATH,
+                    Some("org.reprise.SessionEnd"),
+                    "Query",
+                    &(true,),
+                )
+                .await
+                .unwrap();
+            reply
+                .body()
+                .deserialize::<Vec<(String, String, u32)>>()
+                .unwrap()
+        };
+        let answer = async {
+            if late {
+                async_io::Timer::after(std::time::Duration::from_millis(100)).await;
+                create().await;
+            }
+            while let Some(Ok(m)) = states.next().await {
+                type Body = (OwnedObjectPath, HashMap<String, zbus::OwnedVariant>);
+                let (_, state): Body = m.body().deserialize().unwrap();
+                if u32::try_from(state["session-state"].clone()).unwrap() == SESSION_QUERY_END {
+                    break;
                 }
-                let sender = app
-                    .unique_name()
-                    .unwrap()
-                    .trim_start_matches(':')
-                    .replace('.', "_");
-                let request = format!("/org/freedesktop/portal/desktop/request/{sender}/t");
-                let request = ObjectPath::try_from(request).unwrap();
-                let options =
-                    HashMap::from([("reason", Variant::from("A program is still running"))]);
-                let body = (request, "reprise-terminal", "", FLAG_LOGOUT, options);
-                app.call_method(to, crate::PATH, iface, "Inhibit", &body)
-                    .await
-                    .unwrap();
-                app.call_method(to, crate::PATH, iface, "QueryEndResponse", &(&monitor,))
-                    .await
-                    .unwrap();
-            };
-            let (held, ()) = futures_lite::future::zip(query, answer).await;
-            let running = "A program is still running".to_string();
-            assert_eq!(
-                held,
-                [("reprise-terminal".to_string(), running, std::process::id())],
-                "the hold made before the answer is listed"
-            );
-        });
+            }
+            let sender = app
+                .unique_name()
+                .unwrap()
+                .trim_start_matches(':')
+                .replace('.', "_");
+            let request = format!("/org/freedesktop/portal/desktop/request/{sender}/t");
+            let request = ObjectPath::try_from(request).unwrap();
+            let options = HashMap::from([("reason", Variant::from("A program is still running"))]);
+            let body = (request, "reprise-terminal", "", FLAG_LOGOUT, options);
+            app.call_method(to, crate::PATH, iface, "Inhibit", &body)
+                .await
+                .unwrap();
+            app.call_method(to, crate::PATH, iface, "QueryEndResponse", &(&monitor,))
+                .await
+                .unwrap();
+        };
+        let (held, ()) = futures_lite::future::zip(query, answer).await;
+        held
     }
 
     #[test]

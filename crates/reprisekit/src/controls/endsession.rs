@@ -11,6 +11,8 @@ pub const CANCEL: &str = "cancel";
 pub const LIST: &str = "list";
 const INTRO: &str = "intro";
 const OUTRO: &str = "outro";
+/// The outro of a box listing programs the host could not check ([`Fields::unchecked`]).
+const OUTRO_UNCHECKED: &str = "outro-unchecked";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Goal {
@@ -33,6 +35,9 @@ pub struct Fields {
     /// A critical battery ends the programs whatever the answer: Cancel is greyed and the text
     /// says so.
     pub critical: bool,
+    /// The host could not check whether the programs have unsaved work, and End Now asks them to
+    /// close: the text says so.
+    pub unchecked: bool,
 }
 
 impl Fields {
@@ -45,6 +50,14 @@ impl Fields {
     }
 
     fn intro(&self) -> String {
+        let goal = match self.goal {
+            Goal::LogOff => "log-off",
+            Goal::TurnOff => "turn-off",
+            Goal::Restart => "restart",
+        };
+        if self.unchecked {
+            return tr!("endsession-intro-unchecked", goal = goal);
+        }
         match self.goal {
             Goal::LogOff => tr!("endsession-intro-log-off"),
             Goal::TurnOff => tr!("endsession-intro-turn-off"),
@@ -53,9 +66,17 @@ impl Fields {
     }
 
     fn outro(&self) -> String {
-        match self.critical {
-            true => tr!("endsession-outro-critical"),
-            false => tr!("endsession-outro"),
+        match (self.critical, self.unchecked) {
+            (true, _) => tr!("endsession-outro-critical"),
+            (false, true) => tr!("endsession-outro-unchecked"),
+            (false, false) => tr!("endsession-outro"),
+        }
+    }
+
+    fn outro_id(&self) -> &'static str {
+        match self.unchecked && !self.critical {
+            true => OUTRO_UNCHECKED,
+            false => OUTRO,
         }
     }
 }
@@ -157,7 +178,7 @@ pub fn form(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
     ));
     let outro: Vec<&str> = p.outro.iter().map(String::as_str).collect();
     items.push(Item::lines(
-        OUTRO,
+        f.outro_id(),
         Rect::new(
             MARGIN,
             p.outro_y,
@@ -185,6 +206,11 @@ pub fn form(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
     let mut form = Form::new(items);
     form.focus_id(if f.critical { END_NOW } else { CANCEL });
     form
+}
+
+/// Whether `form` was built for programs the host could not check ([`Fields::unchecked`]).
+pub fn unchecked(form: &Form) -> bool {
+    form.item(OUTRO_UNCHECKED).is_some()
 }
 
 /// Whether `form` was built for a critical battery ([`Fields::critical`]).
@@ -248,6 +274,7 @@ mod tests {
             ],
             icon: None,
             critical: false,
+            unchecked: false,
         }
     }
 
@@ -290,6 +317,24 @@ mod tests {
         assert_eq!(form.focus().map(|i| form.items[i].id), Some(END_NOW));
         let calm = super::form(&fields(), &text, px, TextUnits::ONE);
         assert!(!critical(&calm), "Cancel stays for any other end");
+    }
+
+    #[test]
+    fn an_unchecked_prompt_says_reprise_could_not_check_and_that_end_now_asks() {
+        let (text, px) = rend();
+        let f = Fields {
+            unchecked: true,
+            ..fields()
+        };
+        assert!(f.intro().contains("could not check"), "{}", f.intro());
+        assert!(
+            f.intro().contains("before Reprise logs off"),
+            "{}",
+            f.intro()
+        );
+        assert!(f.outro().contains("asks them to close"), "{}", f.outro());
+        assert!(unchecked(&form(&f, &text, px, TextUnits::ONE)));
+        assert!(!unchecked(&form(&fields(), &text, px, TextUnits::ONE)));
     }
 
     #[test]

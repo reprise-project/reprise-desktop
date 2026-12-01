@@ -4,7 +4,8 @@
 
 use crate::mutex::lock;
 use crate::portal::{self, PORTAL, REQUEST};
-use futures_util::StreamExt;
+use futures_util::future::ready;
+use futures_util::stream::{BoxStream, SelectAll, StreamExt};
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -13,6 +14,7 @@ use zbus::zvariant::OwnedVariant;
 use zbus::{Connection, MatchRule, MessageStream, OwnedObjectPath, Variant};
 
 const INHIBIT: &str = "org.freedesktop.portal.Inhibit";
+const SESSION: &str = "org.freedesktop.portal.Session";
 const FLAG_LOGOUT: u32 = 1;
 /// A monitor's `session-state` while the session is about to end.
 const SESSION_QUERY_END: u32 = 2;
@@ -20,13 +22,23 @@ const SESSION_QUERY_END: u32 = 2;
 const RECHECK: Duration = Duration::from_secs(1);
 /// How long an Inhibit's Response is waited for.
 const ANSWER: Duration = Duration::from_secs(25);
+const RETRY_FIRST: Duration = Duration::from_secs(5);
+const RETRY_LAST: Duration = Duration::from_secs(60);
+
+/// What [`follow`] is asked: hold for a reason or for none, or take the held reason again from a
+/// portal that restarted.
+enum Want {
+    Hold(Option<String>),
+    Again,
+}
 
 /// Hold off log off because of `reason` (one inhibitor per process, its reason the latest asked
-/// for), or let it go with None. Sent from a thread of its own, so the caller never waits.
+/// for), or let it go with None. Sent from a thread of its own, so the caller never waits. The
+/// hold is taken again each time the portal restarts.
 pub fn hold_logout(reason: Option<&str>) {
-    static WORKER: Mutex<Option<Sender<Option<String>>>> = Mutex::new(None);
+    static WORKER: Mutex<Option<Sender<Want>>> = Mutex::new(None);
     let mut worker = lock(&WORKER);
-    let mut want = reason.map(String::from);
+    let mut want = Want::Hold(reason.map(String::from));
     if let Some(tx) = worker.as_ref() {
         match tx.send(want) {
             Ok(()) => return,
@@ -41,33 +53,96 @@ pub fn hold_logout(reason: Option<&str>) {
         log::warn!("logout inhibitor: no thread: {e}");
         return;
     }
+    let again = tx.clone();
+    let watch = std::thread::Builder::new()
+        .name("logout-inhibit-restarts".into())
+        .spawn(move || tell_restarts(&again));
+    if let Err(e) = watch {
+        log::warn!("logout inhibitor: no thread for portal restarts: {e}");
+    }
     let _ = tx.send(want);
     *worker = Some(tx);
 }
 
+/// Send [`Want::Again`] for each portal restart until the bus closes or [`follow`] is gone.
+fn tell_restarts(tx: &Sender<Want>) {
+    let restarts = crate::session().and_then(|c| crate::wait(portal_restarts(&c)));
+    match restarts {
+        Ok(r) => {
+            for () in crate::blocking_iter(r) {
+                if tx.send(Want::Again).is_err() {
+                    return;
+                }
+            }
+        }
+        Err(e) => log::info!("logout inhibitor: cannot follow portal restarts: {e}"),
+    }
+}
+
+/// Each time the portal or its Reprise backend gets a new owner, as a restart gives it: an
+/// inhibitor or a monitor lives in the process that took it and goes with it.
+async fn portal_restarts(conn: &Connection) -> zbus::Result<BoxStream<'static, ()>> {
+    let mut all = SelectAll::new();
+    for name in [PORTAL, portal::BACKEND] {
+        let rule = MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .sender(crate::DBUS)
+            .path(crate::DBUS_PATH)
+            .interface(crate::DBUS)
+            .member("NameOwnerChanged")
+            .add_arg(name)
+            .build()?;
+        let changes = MessageStream::for_match_rule(rule, conn, None).await?;
+        let owned = changes.filter_map(move |m| {
+            let new = m.ok().and_then(|m| crate::owner_item(m, name));
+            ready(matches!(new, Some(crate::Item::Owner(Some(_)))).then_some(()))
+        });
+        all.push(owned.boxed());
+    }
+    Ok(all.boxed())
+}
+
 /// Holds what the latest message asks for: a reason that changes takes the new inhibitor before
-/// the old one goes, so log off is never let through between them.
-fn follow(rx: Receiver<Option<String>>, bus: impl Fn() -> zbus::Result<Connection>) {
+/// the old one goes, so log off is never let through between them. A reason the portal would not
+/// hold is asked for again on its next restart.
+fn follow(rx: Receiver<Want>, bus: impl Fn() -> zbus::Result<Connection>) {
+    let mut wanted: Option<String> = None;
     let mut held: Option<(String, OwnedObjectPath)> = None;
-    while let Ok(mut want) = rx.recv() {
-        want = rx.try_iter().last().unwrap_or(want);
-        if held.as_ref().map(|(why, _)| why) == want.as_ref() {
+    while let Ok(first) = rx.recv() {
+        let mut again = false;
+        for m in std::iter::once(first).chain(rx.try_iter()) {
+            match m {
+                Want::Hold(why) => wanted = why,
+                Want::Again => again = true,
+            }
+        }
+        if !again && held.as_ref().map(|(why, _)| why) == wanted.as_ref() {
             continue;
         }
         let old = held.take();
-        if let Some(why) = want {
+        let mut taken = false;
+        if let Some(why) = &wanted {
             match bus()
                 .map_err(portal::Error::from)
-                .and_then(|c| inhibit(&c, &why))
+                .and_then(|c| inhibit(&c, why))
             {
-                Ok(handle) => held = Some((why, handle)),
+                Ok(handle) => {
+                    held = Some((why.clone(), handle));
+                    taken = true;
+                }
                 Err(e) => log::info!("logout inhibitor {why:?}: {e}"),
             }
         }
-        if let Some((_, handle)) = old
-            && let Err(e) = bus().and_then(|conn| close(&conn, &handle))
-        {
-            log::info!("logout inhibitor {}: close: {e}", handle.as_str());
+        // A restart took the old inhibitor with it; otherwise it holds until one replaces it.
+        let close_old = taken || wanted.is_none() || again;
+        match old {
+            Some(old) if !close_old => held = Some(old),
+            Some((_, handle)) => {
+                if let Err(e) = bus().and_then(|conn| close(&conn, &handle)) {
+                    log::info!("logout inhibitor {}: close: {e}", handle.as_str());
+                }
+            }
+            None => {}
         }
     }
 }
@@ -110,21 +185,92 @@ fn close(conn: &Connection, handle: &OwnedObjectPath) -> zbus::Result<()> {
 pub fn on_query_end(reason: impl Fn() -> Option<String> + Send + 'static) {
     let spawned = std::thread::Builder::new()
         .name("query-end".into())
-        .spawn(move || {
-            let followed = crate::session()
-                .map_err(portal::Error::from)
-                .and_then(|c| monitor(&c, reason));
-            if let Err(e) = followed {
-                log::info!("query-end monitor: {e}");
-            }
+        .spawn(move || match crate::session() {
+            Ok(c) => follow_query_end(&c, reason),
+            Err(e) => log::info!("query-end monitor: {e}"),
         });
     if let Err(e) = spawned {
         log::warn!("query-end monitor: no thread: {e}");
     }
 }
 
-/// Follow the session's state through a monitor session until the bus closes ([`on_query_end`]).
-fn monitor(conn: &Connection, reason: impl Fn() -> Option<String>) -> Result<(), portal::Error> {
+/// Why [`monitor`] stopped following its session.
+#[derive(Debug, PartialEq)]
+enum Stopped {
+    Closed,
+    /// The portal or its backend restarted, and the monitor went with it.
+    Restarted,
+}
+
+/// Follow the session's state through a monitor session, and through a new one each time the
+/// portal restarts, until the bus closes. A monitor the portal won't make is asked for again on
+/// its restart or after [`RETRY_FIRST`], doubling up to [`RETRY_LAST`]; with no portal to ask,
+/// only on its start.
+fn follow_query_end(conn: &Connection, reason: impl Fn() -> Option<String>) {
+    // Followed before the first monitor is made, so a restart meanwhile is seen.
+    let mut restarts = match crate::wait(portal_restarts(conn)) {
+        Ok(r) => r,
+        Err(e) => {
+            log::info!("query-end monitor: cannot follow portal restarts: {e}");
+            return;
+        }
+    };
+    let mut retry = RETRY_FIRST;
+    loop {
+        match monitor(conn, &reason, &mut restarts) {
+            Ok(Stopped::Closed) => return,
+            Ok(Stopped::Restarted) => {
+                log::info!("query-end monitor: the portal restarted");
+                retry = RETRY_FIRST;
+            }
+            // The portal's next owner is a restart, so only waiting for it helps.
+            Err(e) if no_owner(&e) => {
+                log::info!("query-end monitor: {e}; again once the portal starts");
+                if crate::wait(restarts.next()).is_none() {
+                    return;
+                }
+            }
+            Err(e) => {
+                log::info!("query-end monitor: {e}; again within {retry:?}");
+                let open = crate::wait(futures_lite::future::or(
+                    async { restarts.next().await.is_some() },
+                    async {
+                        async_io::Timer::after(retry).await;
+                        true
+                    },
+                ));
+                if !open {
+                    return;
+                }
+                retry = (retry * 2).min(RETRY_LAST);
+            }
+        }
+    }
+}
+
+/// Whether `e` says the portal has no owner and none could be started: not installed, or a
+/// start that failed.
+fn no_owner(e: &portal::Error) -> bool {
+    use zbus::fdo::Error as Fdo;
+    matches!(e, portal::Error::Bus(zbus::Error::FDO(f))
+        if matches!(**f, Fdo::NameHasNoOwner(_) | Fdo::ServiceUnknown(_)))
+}
+
+/// What [`monitor`] woke for.
+enum Next {
+    State(Option<zbus::Result<zbus::Message>>),
+    Recheck,
+    /// Whether the portal restarted, or else the bus closed.
+    Restart(bool),
+}
+
+/// Follow the session's state through a monitor session until the bus closes or `restarts` says
+/// the portal restarted.
+fn monitor(
+    conn: &Connection,
+    reason: impl Fn() -> Option<String>,
+    restarts: &mut BoxStream<'static, ()>,
+) -> Result<Stopped, portal::Error> {
     let token = portal::token();
     let unique = conn.unique_name().map(|n| n.as_str()).unwrap_or_default();
     let session = OwnedObjectPath::try_from(portal::session_path(unique, &token))?;
@@ -158,19 +304,29 @@ fn monitor(conn: &Connection, reason: impl Fn() -> Option<String>) -> Result<(),
     let mut recheck = std::time::Instant::now();
     loop {
         let next = crate::wait(futures_lite::future::or(
-            async { Some(states.next().await) },
-            async {
+            futures_lite::future::or(async { Next::State(states.next().await) }, async {
                 match hold.handle {
                     Some(_) => async_io::Timer::at(recheck).await,
                     None => std::future::pending().await,
                 };
-                None
-            },
+                Next::Recheck
+            }),
+            async { Next::Restart(restarts.next().await.is_some()) },
         ));
         let msg = match next {
-            Some(Some(msg)) => msg?,
-            Some(None) => return Ok(()),
-            None => {
+            Next::State(Some(msg)) => msg?,
+            Next::State(None) | Next::Restart(false) => return Ok(Stopped::Closed),
+            Next::Restart(true) => {
+                // The portal that did not restart would still tell this session of a query-end
+                // nothing answers.
+                let closed =
+                    conn.call_method(Some(PORTAL), session.as_str(), Some(SESSION), "Close", &());
+                if let Err(e) = crate::wait(closed) {
+                    log::info!("query-end monitor: close {}: {e}", session.as_str());
+                }
+                return Ok(Stopped::Restarted);
+            }
+            Next::Recheck => {
                 recheck = std::time::Instant::now() + RECHECK;
                 if reason().is_none() {
                     hold.release();
@@ -268,6 +424,8 @@ mod tests {
         Later,
         /// As `BeforeReply`, and every `QueryEndResponse` fails.
         RefuseQueryEnd,
+        /// Every `Inhibit` fails, as from a frontend whose backend is gone.
+        RefuseInhibit,
     }
 
     /// The frontend's Inhibit. Its Request objects stand in for the backend's: a Close that
@@ -283,8 +441,12 @@ mod tests {
             options: HashMap<String, OwnedVariant>,
             #[zbus(header)] hdr: zbus::message::Header<'_>,
             #[zbus(connection)] conn: &Connection,
-        ) -> OwnedObjectPath {
+        ) -> zbus::fdo::Result<OwnedObjectPath> {
             let reason = String::try_from(options["reason"].try_clone().unwrap()).unwrap();
+            if let Answer::RefuseInhibit = self.1 {
+                lock(&self.0).push(format!("refused {reason}"));
+                return Err(zbus::fdo::Error::Failed("no backend".into()));
+            }
             let token = String::try_from(options["handle_token"].try_clone().unwrap()).unwrap();
             let handle = portal::request_path(hdr.sender().unwrap(), &token);
             lock(&self.2).push(handle.clone());
@@ -296,7 +458,7 @@ mod tests {
             if let Answer::BeforeReply | Answer::RefuseQueryEnd = self.1 {
                 hold(conn, &handle, &self.0, n).await;
             }
-            OwnedObjectPath::try_from(handle).unwrap()
+            Ok(OwnedObjectPath::try_from(handle).unwrap())
         }
 
         /// Hands out the monitor session's handle with the request handles, then answers.
@@ -311,6 +473,7 @@ mod tests {
             let sender = hdr.sender().unwrap();
             let handle = portal::request_path(sender, &opt("handle_token"));
             let session = portal::session_path(sender, &opt("session_handle_token"));
+            crate::testbus::serve(conn, session.as_str(), FakeSession(self.0.clone())).await;
             lock(&self.2).push(session);
             lock(&self.0).push("monitor".into());
             let results: HashMap<&str, Variant<'_>> = HashMap::new();
@@ -327,10 +490,9 @@ mod tests {
         }
 
         fn query_end_response(&self, session: OwnedObjectPath) -> zbus::fdo::Result<()> {
-            assert_eq!(
-                session.as_str(),
-                lock(&self.2)[0],
-                "the monitor's own session"
+            assert!(
+                lock(&self.2).iter().any(|h| h == session.as_str()),
+                "a monitor's own session"
             );
             if let Answer::RefuseQueryEnd = self.1 {
                 lock(&self.0).push("refused".into());
@@ -350,6 +512,15 @@ mod tests {
             .unwrap();
     }
 
+    struct FakeSession(Heard);
+
+    #[zbus::interface(name = "org.freedesktop.portal.Session")]
+    impl FakeSession {
+        fn close(&self) {
+            lock(&self.0).push("close session".into());
+        }
+    }
+
     struct FakeRequest(Heard, usize);
 
     #[zbus::interface(name = "org.freedesktop.portal.Request")]
@@ -362,14 +533,20 @@ mod tests {
     /// A frontend on a bus of its own answering as `answer` says, and a client connection to it.
     fn frontend(answer: Answer, heard: &Heard, handles: &Handles) -> (Bus, Connection, Connection) {
         let bus = bus().expect("a dbus-daemon");
-        let (portal, client) = zbus::block_on(async {
+        let portal = serve_frontend(&bus, answer, heard, handles);
+        let client = zbus::block_on(connect(&bus.1));
+        (bus, portal, client)
+    }
+
+    /// A frontend on `bus` answering as `answer` says, owning the portal's name.
+    fn serve_frontend(bus: &Bus, answer: Answer, heard: &Heard, handles: &Handles) -> Connection {
+        zbus::block_on(async {
             let c = connect(&bus.1).await;
             let fake = FakeInhibit(heard.clone(), answer, handles.clone());
             crate::testbus::serve(&c, PORTAL_PATH, fake).await;
             c.request_name(PORTAL).await.unwrap();
-            (c, connect(&bus.1).await)
-        });
-        (bus, portal, client)
+            c
+        })
     }
 
     fn says(heard: &Heard, want: &[&str]) {
@@ -387,10 +564,10 @@ mod tests {
         let (_bus, portal, client) = frontend(Answer::BeforeReply, &heard, &Handles::default());
         let (tx, rx) = mpsc::channel();
         let worker = std::thread::spawn(move || follow(rx, move || Ok(client.clone())));
-        tx.send(Some("Copying files".into())).unwrap();
+        tx.send(Want::Hold(Some("Copying files".into()))).unwrap();
         says(&heard, &["inhibit \"\" 1 Copying files"]);
-        tx.send(Some("Copying files".into())).unwrap();
-        tx.send(Some("Deleting files".into())).unwrap();
+        tx.send(Want::Hold(Some("Copying files".into()))).unwrap();
+        tx.send(Want::Hold(Some("Deleting files".into()))).unwrap();
         says(
             &heard,
             &[
@@ -399,7 +576,7 @@ mod tests {
                 "close 0",
             ],
         );
-        tx.send(None).unwrap();
+        tx.send(Want::Hold(None)).unwrap();
         drop(tx);
         worker.join().unwrap();
         says(
@@ -424,9 +601,9 @@ mod tests {
             let (_bus, portal, client) = frontend(answer, &heard, &handles);
             let (tx, rx) = mpsc::channel();
             let worker = std::thread::spawn(move || follow(rx, move || Ok(client.clone())));
-            tx.send(Some("Copying files".into())).unwrap();
+            tx.send(Want::Hold(Some("Copying files".into()))).unwrap();
             until("the portal hears the ask", || !lock(&handles).is_empty());
-            tx.send(None).unwrap();
+            tx.send(Want::Hold(None)).unwrap();
             drop(tx);
             if let Answer::Later = answer {
                 // Long enough for a Close sent at once to reach the unserved Request.
@@ -450,7 +627,7 @@ mod tests {
         let busy = Arc::new(AtomicBool::new(true));
         let reason = busy.clone();
         std::thread::spawn(move || {
-            monitor(&client, || {
+            follow_query_end(&client, || {
                 reason.load(Ordering::SeqCst).then(|| "Running".into())
             })
         });
@@ -499,7 +676,7 @@ mod tests {
         let busy = Arc::new(AtomicBool::new(true));
         let reason = busy.clone();
         let worker = std::thread::spawn(move || {
-            monitor(&client, || {
+            follow_query_end(&client, || {
                 reason.load(Ordering::SeqCst).then(|| "Running".into())
             })
         });
@@ -526,6 +703,96 @@ mod tests {
         says(
             &heard,
             &["monitor", "inhibit \"\" 1 Running", "refused", "close 0"],
+        );
+    }
+
+    #[test]
+    fn a_held_reason_is_taken_again_from_a_restarted_portal() {
+        if bus().is_none() {
+            return;
+        }
+        let heard = Heard::default();
+        let (_bus, portal, client) = frontend(Answer::BeforeReply, &heard, &Handles::default());
+        let (tx, rx) = mpsc::channel();
+        let worker = std::thread::spawn(move || follow(rx, move || Ok(client.clone())));
+        tx.send(Want::Again).unwrap();
+        tx.send(Want::Hold(Some("Copying files".into()))).unwrap();
+        let copying = "inhibit \"\" 1 Copying files";
+        says(&heard, &[copying]);
+        tx.send(Want::Again).unwrap();
+        says(&heard, &[copying, copying, "close 0"]);
+        tx.send(Want::Hold(None)).unwrap();
+        drop(tx);
+        worker.join().unwrap();
+        says(&heard, &[copying, copying, "close 0", "close 1"]);
+        drop(portal);
+    }
+
+    #[test]
+    fn a_reason_the_portal_refused_is_held_once_it_restarts() {
+        if bus().is_none() {
+            return;
+        }
+        let (heard, handles) = (Heard::default(), Handles::default());
+        let (bus, down, client) = frontend(Answer::RefuseInhibit, &heard, &handles);
+        let (tx, rx) = mpsc::channel();
+        let worker = std::thread::spawn(move || follow(rx, move || Ok(client.clone())));
+        tx.send(Want::Hold(Some("Copying files".into()))).unwrap();
+        let refused = "refused Copying files";
+        says(&heard, &[refused]);
+        zbus::block_on(down.release_name(PORTAL)).unwrap();
+        let _up = serve_frontend(&bus, Answer::BeforeReply, &heard, &handles);
+        tx.send(Want::Again).unwrap();
+        let held = "inhibit \"\" 1 Copying files";
+        says(&heard, &[refused, held]);
+        tx.send(Want::Hold(None)).unwrap();
+        drop(tx);
+        worker.join().unwrap();
+        says(&heard, &[refused, held, "close 0"]);
+    }
+
+    #[test]
+    fn a_restarted_backend_gets_a_new_monitor_that_holds_at_query_end() {
+        if bus().is_none() {
+            return;
+        }
+        let (heard, handles) = (Heard::default(), Handles::default());
+        let (bus, portal, client) = frontend(Answer::BeforeReply, &heard, &handles);
+        let backend = || {
+            zbus::block_on(async {
+                let c = connect(&bus.1).await;
+                c.request_name(portal::BACKEND).await.unwrap();
+                c
+            })
+        };
+        let old = backend();
+        std::thread::spawn(move || follow_query_end(&client, || Some("Unsaved text".into())));
+        says(&heard, &["monitor"]);
+        drop(old);
+        let _new = backend();
+        says(&heard, &["monitor", "close session", "monitor"]);
+        let session = OwnedObjectPath::try_from(lock(&handles)[1].as_str()).unwrap();
+        let query_end = (
+            &session,
+            HashMap::from([("session-state", Variant::from(SESSION_QUERY_END))]),
+        );
+        zbus::block_on(portal.emit_signal(
+            None::<&str>,
+            PORTAL_PATH,
+            INHIBIT,
+            "StateChanged",
+            &query_end,
+        ))
+        .unwrap();
+        says(
+            &heard,
+            &[
+                "monitor",
+                "close session",
+                "monitor",
+                "inhibit \"\" 1 Unsaved text",
+                "answered",
+            ],
         );
     }
 }

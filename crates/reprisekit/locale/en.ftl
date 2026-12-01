@@ -192,6 +192,13 @@ endsession-intro-log-off = These programs must close before Reprise can log off.
 endsession-intro-turn-off = These programs must close before the computer can turn off. Save your work and close them.
 endsession-intro-restart = These programs must close before the computer can restart. Save your work and close them.
 endsession-outro = To end the programs now, click End Now. Anything they have not saved will be lost. To go back to your programs, click Cancel.
+# The session-end box when Reprise could not ask the programs whether they hold unsaved work.
+endsession-intro-unchecked = Reprise could not check whether these programs have unsaved work. Save your work and close them before { $goal ->
+        [log-off] Reprise logs off.
+        [restart] the computer restarts.
+       *[turn-off] the computer turns off.
+    }
+endsession-outro-unchecked = To close the programs now, click End Now: Reprise asks them to close, and each may ask you to save first. To go back to your programs, click Cancel.
 # The session-end box once a critical battery takes over: there is no Cancel.
 endsession-outro-critical = The battery is critically low, so Reprise ends these programs in a few seconds. Anything they have not saved will be lost.
 endsession-end-now = &End Now

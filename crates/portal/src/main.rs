@@ -409,7 +409,9 @@ async fn watch_frontends(
     while let Some(sig) = changes.next().await {
         let Ok(args) = sig.args() else { continue };
         if args.name() == FRONTEND {
-            frontend.set(args.new_owner().as_ref().map(|o| o.to_string()));
+            let owner = args.new_owner().as_ref().map(|o| o.to_string());
+            inhibits.frontend_owner(owner.as_deref());
+            frontend.set(owner);
         }
         if args.new_owner().is_some() {
             continue;
@@ -1754,10 +1756,13 @@ fn main() {
             .unwrap_or_else(|e| fail(e));
         let changes = owner_changes(&conn).await.unwrap_or_else(|e| fail(e));
         let _ = frontend.conn.set(conn.clone());
-        frontend.set(reprisebus::name_owner(&conn, FRONTEND).await);
+        let owner = reprisebus::name_owner(&conn, FRONTEND).await;
+        inhibits.frontend_owner(owner.as_deref());
+        frontend.set(owner);
         conn.request_name(BUS_NAME)
             .await
             .unwrap_or_else(|e| fail(e));
+        inhibits.restarted();
         zruntime::spawn(notification::watch(conn.clone(), notes)).detach();
         zruntime::spawn(remotenotice::watch(conn.clone(), sessions.clone(), notices)).detach();
         zruntime::spawn(inhibit::run_idle(conn.clone(), idle)).detach();

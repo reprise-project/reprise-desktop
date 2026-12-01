@@ -6,6 +6,10 @@
 //!   poll apart, as a GTK program's hold can reach the portal just after its query-end answer. With
 //!   no box up, the deadline goes to Closing too, so an end whose reports never come still asks the
 //!   windows. End Now there ends only the listed holders and goes to Closing.
+//! - A report that could not ask the portal leaves every program unchecked: nothing closes, and
+//!   the box shows at the deadline, unless a report that could ask comes first. A held report
+//!   shows it at once as before. End Now on an unchecked box ends no program: Closing asks each
+//!   to close.
 //! - Closing asked every window open when it began to close; the box lists what is left at its
 //!   deadline, and End Now there ends every program. It goes on once nothing is left.
 //! - A critical battery goes to Closing and forces at the closing's deadline, never in the turn
@@ -21,10 +25,12 @@ pub(super) const PROMPT_AFTER: Duration = Duration::from_secs(5);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Stage {
     Idle,
-    /// `prompted`: the box is up; `clear`: the last report held nothing.
+    /// `prompted`: the box is up; `clear`: the last report held nothing; `unchecked`: the last
+    /// report could not ask the portal.
     Asking {
         prompted: bool,
         clear: bool,
+        unchecked: bool,
     },
     Closing {
         since: Instant,
@@ -49,10 +55,11 @@ pub(super) enum Event {
     Start {
         critical: bool,
     },
-    /// What the poll heard: whether anything not overridden holds the end. A bus or portal error
-    /// reports nothing held.
+    /// What the poll heard: whether anything not overridden holds the end, and whether the portal
+    /// could not be asked.
     Report {
         held: bool,
+        unchecked: bool,
     },
     /// The poll did not start, so no report will come.
     NoReports,
@@ -124,6 +131,7 @@ pub(super) fn step(stage: Stage, event: Event, now: Instant) -> (Stage, Vec<Effe
             let s = Stage::Asking {
                 prompted: false,
                 clear: false,
+                unchecked: false,
             };
             (s, vec![Arm(PROMPT_AFTER)])
         }
@@ -141,31 +149,83 @@ pub(super) fn step(stage: Stage, event: Event, now: Instant) -> (Stage, Vec<Effe
             Stage::Asking {
                 prompted: true,
                 clear: false,
+                ..
             },
             Event::Start { critical: false } | Event::Tick { .. },
         ) => stay(vec![Prompt]),
         (Stage::Asking { .. }, Event::Start { .. } | Event::Tick { .. }) => stay(vec![]),
-        (Stage::Asking { .. }, Event::Report { held: true }) => {
+        (
+            Stage::Asking { .. },
+            Event::Report {
+                held: true,
+                unchecked,
+            },
+        ) => {
             let s = Stage::Asking {
                 prompted: true,
                 clear: false,
+                unchecked,
             };
             (s, vec![Prompt])
         }
-        (Stage::Asking { prompted, clear }, Event::Report { held: false }) => match clear {
+        (
+            Stage::Asking { prompted, .. },
+            Event::Report {
+                held: false,
+                unchecked: true,
+            },
+        ) => {
+            let s = Stage::Asking {
+                prompted,
+                clear: false,
+                unchecked: true,
+            };
+            (s, prompted.then_some(Prompt).into_iter().collect())
+        }
+        (
+            Stage::Asking {
+                prompted,
+                clear,
+                unchecked,
+            },
+            Event::Report {
+                held: false,
+                unchecked: false,
+            },
+        ) => match clear {
             true => closing(Mode::Waiting),
             false => (
                 Stage::Asking {
                     prompted,
                     clear: true,
+                    unchecked: false,
                 },
-                vec![],
+                // The rows drop the programs listed unchecked.
+                (prompted && unchecked)
+                    .then_some(Prompt)
+                    .into_iter()
+                    .collect(),
             ),
         },
         (Stage::Asking { .. }, Event::NoReports) => closing(Mode::Waiting),
-        (Stage::Asking { prompted, .. }, Event::Deadline) => match prompted {
-            true => stay(vec![]),
-            false => closing(Mode::Waiting),
+        (
+            Stage::Asking {
+                prompted,
+                clear,
+                unchecked,
+            },
+            Event::Deadline,
+        ) => match (prompted, unchecked) {
+            (true, _) => stay(vec![]),
+            (false, true) => {
+                let s = Stage::Asking {
+                    prompted: true,
+                    clear,
+                    unchecked,
+                };
+                (s, vec![Prompt])
+            }
+            (false, false) => closing(Mode::Waiting),
         },
         (Stage::Asking { .. }, Event::EndNow) => {
             let (s, fx) = closing(Mode::Waiting);
@@ -252,11 +312,21 @@ pub(super) fn step(stage: Stage, event: Event, now: Instant) -> (Stage, Vec<Effe
 mod tests {
     use super::*;
 
-    const EVENTS: [Event; 10] = [
+    const EVENTS: [Event; 11] = [
         Event::Start { critical: false },
         Event::Start { critical: true },
-        Event::Report { held: true },
-        Event::Report { held: false },
+        Event::Report {
+            held: true,
+            unchecked: false,
+        },
+        Event::Report {
+            held: false,
+            unchecked: false,
+        },
+        Event::Report {
+            held: false,
+            unchecked: true,
+        },
         Event::NoReports,
         Event::Deadline,
         Event::Tick { done: true },
@@ -265,37 +335,31 @@ mod tests {
         Event::Cancel,
     ];
 
-    fn short(s: Stage) -> &'static str {
+    fn short(s: Stage) -> String {
         match s {
-            Stage::Idle => "I",
+            Stage::Idle => "I".into(),
             Stage::Asking {
-                prompted: false,
-                clear: false,
-            } => "A",
-            Stage::Asking {
-                prompted: false,
-                clear: true,
-            } => "Ac",
-            Stage::Asking {
-                prompted: true,
-                clear: false,
-            } => "Ap",
-            Stage::Asking {
-                prompted: true,
-                clear: true,
-            } => "Apc",
+                prompted,
+                clear,
+                unchecked,
+            } => {
+                let flags = [(prompted, "p"), (clear, "c"), (unchecked, "u")];
+                let set = flags.iter().filter(|(on, _)| *on).map(|(_, f)| *f);
+                std::iter::once("A").chain(set).collect()
+            }
             Stage::Closing { mode, .. } => match mode {
                 Mode::Waiting => "Cw",
                 Mode::Prompted => "Cp",
                 Mode::Critical { shown: false } => "Cc",
                 Mode::Critical { shown: true } => "Ccp",
-            },
-            Stage::Ending => "E",
+            }
+            .into(),
+            Stage::Ending => "E".into(),
         }
     }
 
     fn shown(s: Stage, fx: &[Effect]) -> String {
-        let mut out = vec![short(s).to_string()];
+        let mut out = vec![short(s)];
         out.extend(fx.iter().map(|f| match f {
             Effect::Arm(d) => format!("arm{}", d.as_secs()),
             Effect::Prompt => "prompt".into(),
@@ -318,12 +382,17 @@ mod tests {
     fn every_stage_answers_every_event() {
         let now = Instant::now();
         let since = now - Duration::from_secs(2);
-        let asking = |prompted, clear| Stage::Asking { prompted, clear };
+        let asking = |prompted, clear, unchecked| Stage::Asking {
+            prompted,
+            clear,
+            unchecked,
+        };
         let closing = |mode| Stage::Closing { since, mode };
         let to_closing = "Cw close arm5";
-        // Columns: Start, Start critical, Report held, Report clear, NoReports, Deadline,
-        // Tick done, Tick left, End Now, Cancel.
-        let table: [(Stage, [&str; 10]); 10] = [
+        let end_now = "Cw endheld close arm5";
+        // Columns: Start, Start critical, Report held, Report clear, Report unchecked, NoReports,
+        // Deadline, Tick done, Tick left, End Now, Cancel.
+        let table: [(Stage, [&str; 11]); 12] = [
             (
                 Stage::Idle,
                 [
@@ -337,65 +406,102 @@ mod tests {
                     "I",
                     "I",
                     "I",
+                    "I",
                 ],
             ),
             (
-                asking(false, false),
+                asking(false, false, false),
                 [
                     "A",
                     "Cc close arm5",
                     "Ap prompt",
                     "Ac",
+                    "Au",
                     to_closing,
                     to_closing,
                     "A",
                     "A",
-                    "Cw endheld close arm5",
+                    end_now,
                     "I stop",
                 ],
             ),
             (
-                asking(false, true),
+                asking(false, true, false),
                 [
                     "Ac",
                     "Cc close arm5",
                     "Ap prompt",
                     to_closing,
+                    "Au",
                     to_closing,
                     to_closing,
                     "Ac",
                     "Ac",
-                    "Cw endheld close arm5",
+                    end_now,
                     "I stop",
                 ],
             ),
             (
-                asking(true, false),
+                asking(true, false, false),
                 [
                     "Ap prompt",
                     "Ccp close arm5 prompt",
                     "Ap prompt",
                     "Apc",
+                    "Apu prompt",
                     to_closing,
                     "Ap",
                     "Ap prompt",
                     "Ap prompt",
-                    "Cw endheld close arm5",
+                    end_now,
                     "I stop",
                 ],
             ),
             (
-                asking(true, true),
+                asking(true, true, false),
                 [
                     "Apc",
                     "Ccp close arm5 prompt",
                     "Ap prompt",
                     to_closing,
+                    "Apu prompt",
                     to_closing,
                     "Apc",
                     "Apc",
                     "Apc",
-                    "Cw endheld close arm5",
+                    end_now,
+                    "I stop",
+                ],
+            ),
+            (
+                asking(false, false, true),
+                [
+                    "Au",
+                    "Cc close arm5",
+                    "Ap prompt",
+                    "Ac",
+                    "Au",
+                    to_closing,
+                    "Apu prompt",
+                    "Au",
+                    "Au",
+                    end_now,
+                    "I stop",
+                ],
+            ),
+            (
+                asking(true, false, true),
+                [
+                    "Apu prompt",
+                    "Ccp close arm5 prompt",
+                    "Ap prompt",
+                    "Apc prompt",
+                    "Apu prompt",
+                    to_closing,
+                    "Apu",
+                    "Apu prompt",
+                    "Apu prompt",
+                    end_now,
                     "I stop",
                 ],
             ),
@@ -404,6 +510,7 @@ mod tests {
                 [
                     "Cp prompt",
                     "Cc arm3",
+                    "Cw ask",
                     "Cw ask",
                     "Cw ask",
                     "Cw ask",
@@ -422,6 +529,7 @@ mod tests {
                     "Cp ask",
                     "Cp ask",
                     "Cp ask",
+                    "Cp ask",
                     "Cp",
                     "E finish",
                     "Cp prompt",
@@ -434,6 +542,7 @@ mod tests {
                 [
                     "Cc",
                     "Cc",
+                    "Cc ask",
                     "Cc ask",
                     "Cc ask",
                     "Cc ask",
@@ -452,6 +561,7 @@ mod tests {
                     "Ccp ask",
                     "Ccp ask",
                     "Ccp ask",
+                    "Ccp ask",
                     "E endall finish!",
                     "E finish",
                     "Ccp prompt",
@@ -459,7 +569,7 @@ mod tests {
                     "Ccp",
                 ],
             ),
-            (Stage::Ending, ["E"; 10]),
+            (Stage::Ending, ["E"; 11]),
         ];
         for (stage, row) in table {
             for (event, want) in EVENTS.into_iter().zip(row) {
@@ -502,15 +612,20 @@ mod tests {
     #[test]
     fn a_held_asking_settles_only_on_two_clear_reports_in_a_row() {
         let now = Instant::now();
+        let report = |held| Event::Report {
+            held,
+            unchecked: false,
+        };
+        let (held, clear) = (report(true), report(false));
         let mut s = Stage::Idle;
         for (event, want) in [
             (Event::Start { critical: false }, "A"),
-            (Event::Report { held: false }, "Ac"),
-            (Event::Report { held: true }, "Ap"),
-            (Event::Report { held: false }, "Apc"),
-            (Event::Report { held: true }, "Ap"),
-            (Event::Report { held: false }, "Apc"),
-            (Event::Report { held: false }, "Cw"),
+            (clear, "Ac"),
+            (held, "Ap"),
+            (clear, "Apc"),
+            (held, "Ap"),
+            (clear, "Apc"),
+            (clear, "Cw"),
         ] {
             s = step(s, event, now).0;
             assert_eq!(short(s), want, "after {event:?}");
@@ -526,6 +641,7 @@ mod tests {
                 Stage::Asking {
                     prompted: false,
                     clear: true,
+                    unchecked: true,
                 },
                 false,
             ),
@@ -533,6 +649,7 @@ mod tests {
                 Stage::Asking {
                     prompted: true,
                     clear: true,
+                    unchecked: false,
                 },
                 true,
             ),
