@@ -32,22 +32,27 @@ impl Launches {
     }
 
     /// Indices into `apps` of the `n` most launched shown programs that
-    /// are not pinned: most launches first, ties to the newest.
+    /// are not pinned: most launches first, ties to the newest. A launch counts for the entry the
+    /// menus list under its name ([`reprisefs::apps::one_per_name`]).
     pub fn frequent(&self, apps: &[AppEntry], n: usize) -> Vec<usize> {
-        let mut count: HashMap<&DesktopId, (usize, usize)> = HashMap::new();
+        let listed = reprisefs::apps::one_per_name(apps);
+        let as_listed = |id: &DesktopId| {
+            let a = apps.iter().position(|a| a.id == *id && a.shown)?;
+            (0..apps.len()).find(|&j| listed[j] && apps[j].name == apps[a].name)
+        };
+        let mut count: HashMap<usize, (usize, usize)> = HashMap::new();
         for (age, id) in self.recent.iter().enumerate() {
-            let e = count.entry(id).or_insert((0, age));
+            let Some(i) = as_listed(id) else { continue };
+            let e = count.entry(i).or_insert((0, age));
             e.0 += 1;
         }
-        let mut ranked: Vec<(&DesktopId, usize, usize)> = count
-            .into_iter()
-            .map(|(id, (c, age))| (id, c, age))
-            .collect();
+        let mut ranked: Vec<(usize, usize, usize)> =
+            count.into_iter().map(|(i, (c, age))| (i, c, age)).collect();
         ranked.sort_by_key(|&(_, c, age)| (std::cmp::Reverse(c), age));
         ranked
             .into_iter()
-            .filter(|(id, ..)| !self.is_pinned(id))
-            .filter_map(|(id, ..)| apps.iter().position(|a| a.id == *id && a.shown))
+            .filter(|&(i, ..)| !self.is_pinned(&apps[i].id))
+            .map(|(i, ..)| i)
             .take(n)
             .collect()
     }
@@ -69,8 +74,13 @@ impl Launches {
         self.pins.retain(|p| p != id);
     }
 
-    pub fn forget(&mut self, id: &DesktopId) {
-        self.recent.retain(|r| r != id);
+    /// Drops the launches of `id` and of every program in `apps` sharing its name, which
+    /// [`Launches::frequent`] counts as one.
+    pub fn forget(&mut self, apps: &[AppEntry], id: &DesktopId) {
+        let name = |id: &DesktopId| apps.iter().find(|a| a.id == *id).map(|a| &a.name);
+        let gone = name(id);
+        self.recent
+            .retain(|r| r != id && (gone.is_none() || name(r) != gone));
     }
 
     pub fn is_pinned(&self, id: &DesktopId) -> bool {
@@ -139,6 +149,47 @@ mod tests {
     }
 
     #[test]
+    fn frequent_counts_a_same_named_programs_launches_for_the_one_the_menus_list() {
+        let named = |id, name: &str| AppEntry {
+            name: name.into(),
+            ..app(id)
+        };
+        let apps = [
+            named("org.gnome.Calculator.desktop", "Calculator"),
+            app("b.desktop"),
+            named("reprise-calc.desktop", "Calculator"),
+        ];
+        let mut l = Launches::default();
+        for id in [
+            "org.gnome.Calculator.desktop",
+            "org.gnome.Calculator.desktop",
+            "b.desktop",
+            "b.desktop",
+            "reprise-calc.desktop",
+        ] {
+            l.record(&id.parse().unwrap());
+        }
+        assert_eq!(
+            l.frequent(&apps, 10),
+            [2, 1],
+            "one Calculator row, with three launches"
+        );
+        l.pin(&"reprise-calc.desktop".parse().unwrap());
+        assert_eq!(
+            l.frequent(&apps, 10),
+            [1],
+            "pinned, the listed Calculator leaves"
+        );
+        l.unpin(&"reprise-calc.desktop".parse().unwrap());
+        l.forget(&apps, &"reprise-calc.desktop".parse().unwrap());
+        assert_eq!(
+            l.frequent(&apps, 10),
+            [1],
+            "removed, both Calculators' launches go"
+        );
+    }
+
+    #[test]
     fn pins_resolve_in_order_and_skip_missing() {
         let apps = [app("a.desktop"), app("b.desktop")];
         let mut l = Launches::default();
@@ -170,7 +221,7 @@ mod tests {
         assert_eq!(l.recent[0], "119.desktop");
         l.record(&"x.desktop".parse().unwrap());
         l.record(&"x.desktop".parse().unwrap());
-        l.forget(&"x.desktop".parse().unwrap());
+        l.forget(&[], &"x.desktop".parse().unwrap());
         assert!(!l.recent.iter().any(|i| i == "x.desktop"));
     }
 
