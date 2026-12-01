@@ -1718,13 +1718,30 @@ fn modifiers_pressed_during_a_drag_fire_no_chord_after_it() {
 }
 
 #[test]
-fn snap_assist_lets_the_snap_binds_through_and_the_overview_does_not() {
+fn snap_assist_lets_the_snap_and_super_binds_through_and_the_overview_does_not() {
     use crate::snap::Dir;
-    let bind = vec![Keybind {
-        mods: MOD_LOGO,
-        trigger: Trigger::Key(KEY_Left),
-        action: Action::Snap(Dir::Left),
-    }];
+    let bind = vec![
+        Keybind {
+            mods: MOD_LOGO,
+            trigger: Trigger::Key(KEY_Left),
+            action: Action::Snap(Dir::Left),
+        },
+        Keybind {
+            mods: MOD_LOGO,
+            trigger: Trigger::Key(KEY_d),
+            action: Action::ShowDesktop,
+        },
+        Keybind {
+            mods: MOD_LOGO,
+            trigger: Trigger::Key(KEY_e),
+            action: Action::Explorer,
+        },
+        Keybind {
+            mods: MOD_CTRL,
+            trigger: Trigger::Key(KEY_e),
+            action: Action::Run,
+        },
+    ];
     let overview = Modes {
         overview_open: true,
         ..Modes::default()
@@ -1746,6 +1763,21 @@ fn snap_assist_lets_the_snap_binds_through_and_the_overview_does_not() {
     assert_eq!(
         route(&overview, &snap, &bind, &[]).route,
         KeyRoute::Overview
+    );
+    for (sym, action) in [(KEY_d, Action::ShowDesktop), (KEY_e, Action::Explorer)] {
+        assert_eq!(
+            route(&assist, &press(sym, MOD_LOGO), &bind, &[]).route,
+            KeyRoute::Binds(vec![action])
+        );
+        assert_eq!(
+            route(&overview, &press(sym, MOD_LOGO), &bind, &[]).route,
+            KeyRoute::Overview
+        );
+    }
+    assert_eq!(
+        route(&assist, &press(KEY_e, MOD_CTRL), &bind, &[]).route,
+        KeyRoute::Overview,
+        "only a Super bind leaves snap assist"
     );
 }
 
