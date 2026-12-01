@@ -909,6 +909,17 @@ impl State {
         shown.len()
     }
 
+    /// The frame of process `pid`'s last focused shown window, for a box opened over it.
+    pub fn shown_frame_of(&self, pid: i32) -> Option<crate::raster::Rect> {
+        let shown = |w: &&crate::window::Window| w.mapped && !w.override_redirect && !w.hidden();
+        let ours = |w: &&crate::window::Window| self.client_pid(w.id) == Some(pid);
+        let focused = (self.focus_order.iter().rev()).filter_map(|&w| self.win(w));
+        let found = focused.filter(shown).find(ours);
+        found
+            .or_else(|| self.windows.iter().filter(shown).find(ours))
+            .map(crate::window::Window::frame_rect)
+    }
+
     /// Task Manager's Switch To, Minimize, Maximize or End Task on one window: `act` on the mapped
     /// window [`State::windows_by_app`] lists as `id`. Maximize restores, raises and activates it too.
     /// False when there is none.

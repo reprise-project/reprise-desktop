@@ -100,9 +100,13 @@ impl State {
                 let (w, h) = v.layout.size;
                 (Rect::new(v.x, v.y, w, h), v.output.clone())
             });
-        let out = match &owner {
-            Some((_, out)) => out.clone(),
-            None => self.new_dialog_output()?,
+        let out = match (&owner, d.placement) {
+            (Some((_, out)), _) => out.clone(),
+            (None, Placement::Over(r)) => {
+                let (x, y) = (r.x + r.width / 2, r.y + r.height / 2);
+                (self.output_at(f64::from(x), f64::from(y))).or_else(|| self.new_dialog_output())?
+            }
+            (None, _) => self.new_dialog_output()?,
         };
         let area = self.usable_area(Some(&out));
         if area.width <= 0 {
@@ -116,6 +120,7 @@ impl State {
             Placement::ByStart => {
                 dialog::by_start(area, self.bar_placement(&out).edge, layout.size)
             }
+            Placement::Over(frame) => dialog::over_owner(frame, area, layout.size),
             Placement::Center => match owner {
                 Some((frame, _)) => dialog::over_owner(frame, area, layout.size),
                 None => (

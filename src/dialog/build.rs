@@ -107,6 +107,16 @@ impl Dialog {
         }
     }
 
+    /// Task Manager's Create New Task: the Run box under its own title, over Task Manager's
+    /// frame `over`.
+    pub fn new_task(history: &[String], over: Rect) -> Dialog {
+        Dialog {
+            title: tr!("dlg-new-task-title"),
+            placement: Placement::Over(over),
+            ..Dialog::run(history)
+        }
+    }
+
     /// Rename Desktop for desktop `n`: Run's box with its `name` (if any) in the field, selected.
     pub fn rename_desktop(n: usize, name: Option<&String>) -> Dialog {
         let name = name.map_or("", |s| s.trim());

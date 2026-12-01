@@ -182,14 +182,20 @@ impl Shell {
         Ok(())
     }
 
-    /// Opens the Run box, as Start's Run... does.
+    /// Opens the Run box as Create New Task over the caller's window, or as Start's Run... does
+    /// when the caller shows none.
     async fn show_run(
         &self,
         #[zbus(connection)] conn: &Connection,
         #[zbus(header)] hdr: Header<'_>,
     ) -> zbus::fdo::Result<()> {
         self.host_only.check(conn, &hdr).await?;
-        emit(&self.events, self.eventfd, TrayEvent::ShowRun);
+        let caller = match hdr.sender() {
+            Some(s) => reprisebus::peer::pid(conn, s).await,
+            None => None,
+        };
+        let caller = caller.and_then(|p| i32::try_from(p).ok());
+        emit(&self.events, self.eventfd, TrayEvent::ShowRun(caller));
         Ok(())
     }
 
