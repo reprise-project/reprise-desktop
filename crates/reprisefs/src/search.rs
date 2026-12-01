@@ -270,10 +270,10 @@ fn fd_argv(bin: &Path, q: &Query, within: Option<u64>, mounts: &[u8]) -> Vec<OsS
         v.push("--changed-within".into());
         v.push(format!("{secs}s").into());
     }
-    // fd anchors a leading `/` at the root it walks.
     for rel in fd_skips(&q.root, mounts) {
         v.push("--exclude".into());
-        v.push(format!("/{}", glob_escape(&rel.to_string_lossy())).into());
+        // fd anchors a leading `/` at the root it walks.
+        v.push(format!("/{}", exclude_glob(&rel)).into());
     }
     v.push("--".into());
     v.push(q.text.as_str().into());
@@ -344,14 +344,30 @@ fn pseudo_below(root: &Path) -> impl Iterator<Item = &'static Path> {
         .filter(move |d| d.starts_with(root) && *d != root)
 }
 
-/// `name` as a glob matching only itself.
+/// fd's exclude for `rel`, which fd takes as UTF-8: a byte that is not UTF-8 is a `?`, which
+/// fd matches against one byte.
+fn exclude_glob(rel: &Path) -> String {
+    let mut out = String::new();
+    for chunk in rel.as_os_str().as_bytes().utf8_chunks() {
+        out.push_str(&glob_escape(chunk.valid()));
+        out.extend(chunk.invalid().iter().map(|_| '?'));
+    }
+    out
+}
+
+/// `name` as a gitignore glob matching only itself; trailing spaces, which a gitignore line
+/// drops, are escaped.
 fn glob_escape(name: &str) -> String {
-    let mut out = String::with_capacity(name.len());
-    for c in name.chars() {
+    let body = name.trim_end_matches(' ');
+    let mut out = String::with_capacity(name.len() + 8);
+    for c in body.chars() {
         if matches!(c, '*' | '?' | '[' | ']' | '{' | '}' | '\\') {
             out.push('\\');
         }
         out.push(c);
+    }
+    for _ in body.len()..name.len() {
+        out.push_str("\\ ");
     }
     out
 }
@@ -580,7 +596,28 @@ fn run_engines(
             _ => break,
         }
     }
+    found.extend(network_hits(q, &admit, mounts).filter(|p| seen.insert(p.clone())));
+    found.truncate(q.limit);
     found
+}
+
+/// The network mounts below the root whose own names match, which the walks leave out with
+/// everything under them. A filter that reads metadata or content would have to ask the mount,
+/// so finds none of them.
+fn network_hits<'a>(
+    q: &'a Query,
+    admit: &'a Admit,
+    mounts: &[u8],
+) -> impl Iterator<Item = PathBuf> + 'a {
+    let mut lists = std::collections::HashMap::new();
+    (network_below(&q.root, mounts).into_iter())
+        .map(|rel| q.root.join(rel))
+        .filter(move |path| {
+            !q.filter.narrows()
+                && keep(q, path)
+                && (q.filter.hidden || !listed_below(&q.root, path, &mut lists))
+                && admit(path)
+        })
 }
 
 /// [`run`]'s reading half, for any command printing one path per line.
@@ -913,6 +950,66 @@ u@h:/ /home/u nfs rw 0 0
         );
         assert!(excluded("/").contains(&"/mnt/nfs".to_string()));
         assert!(excluded("/").contains(&"/home/u".to_string()));
+    }
+
+    #[test]
+    fn a_network_mount_named_with_a_trailing_space_is_left_out_by_its_whole_name() {
+        let mounts = b"u@h:/ /home/u/share\\040\\040 fuse.sshfs rw 0 0\n";
+        let v = fd_argv(Path::new("fd"), &q("/home/u", None), None, mounts);
+        let excluded: Vec<_> = (v.windows(2).filter(|w| w[0] == "--exclude"))
+            .map(|w| w[1].to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(excluded, ["/share\\ \\ "]);
+    }
+
+    #[test]
+    fn a_network_mount_with_a_non_utf8_name_is_left_out_byte_for_byte() {
+        let excluded = |mounts: &[u8]| -> Vec<String> {
+            let v = fd_argv(Path::new("fd"), &q("/home/u", None), None, mounts);
+            (v.windows(2).filter(|w| w[0] == "--exclude"))
+                .map(|w| w[1].to_string_lossy().into_owned())
+                .collect()
+        };
+        assert_eq!(
+            excluded(b"u@h:/ /home/u/data/\xff/n[a]s fuse.sshfs rw 0 0\n"),
+            ["/data/?/n\\[a\\]s"]
+        );
+        assert_eq!(
+            excluded(b"u@h:/ /home/u/Caf\xe9 fuse.sshfs rw 0 0\n"),
+            ["/Caf?"]
+        );
+    }
+
+    #[test]
+    fn a_network_mount_whose_name_matches_is_a_hit_unless_the_filter_reads_it() {
+        let t = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(t.path()).unwrap();
+        let local = root.join("note-local");
+        std::fs::write(&local, "x").unwrap();
+        let fd = Engine::Fd(tool(&root, "fd", &format!("echo {}", local.display())));
+        let mounts = format!(
+            "u@h:/ {0}/Notes-nas fuse.sshfs rw 0 0\nu@h:/ {0}/other fuse.sshfs rw 0 0\n",
+            root.display()
+        );
+        let run = |query: &Query| {
+            run_engines(
+                std::slice::from_ref(&fd),
+                query,
+                &AtomicBool::new(false),
+                Arc::new(|_| true),
+                mounts.as_bytes(),
+            )
+        };
+        let query = q(&root.to_string_lossy(), None);
+        assert_eq!(run(&query), [local.clone(), root.join("Notes-nas")]);
+        let sized = Query {
+            filter: Filter {
+                size: Some((0, 10)),
+                ..Filter::default()
+            },
+            ..query
+        };
+        assert_eq!(run(&sized), [local], "a size asks the mount");
     }
 
     #[test]

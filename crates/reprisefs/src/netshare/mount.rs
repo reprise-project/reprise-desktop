@@ -281,7 +281,9 @@ impl Talk<'_> {
             Some(Ok(s)) if std::os::unix::process::ExitStatusExt::signal(&s).is_some() => {
                 Err(Failed::Cancelled)
             }
-            _ => Err(Failed::Error(Problem::of_gio(&err))),
+            _ => Err(Failed::Error(Problem::of_gio(&err, || {
+                resolves(&self.addr.host)
+            }))),
         }
     }
 
@@ -320,6 +322,15 @@ impl Talk<'_> {
             _ => None,
         }
     }
+}
+
+/// Whether `host` resolves to an address, asked of the system's resolver.
+fn resolves(host: &str) -> bool {
+    use std::net::ToSocketAddrs;
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    (host, 0)
+        .to_socket_addrs()
+        .is_ok_and(|mut at| at.next().is_some())
 }
 
 /// gio reads one line per answer, so a line break inside one would answer the next prompt.
