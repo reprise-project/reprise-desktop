@@ -52,6 +52,19 @@ pub(crate) fn release(x: i32, y: i32, button: u32) -> Event {
     })
 }
 
+/// Alt with `ch`: the access key a form's label marks.
+fn alt(ch: char) -> Event {
+    Event::Key(KeyInput {
+        sym: ch as u32,
+        utf8: Some(ch.to_string()),
+        mods: Mods {
+            alt: true,
+            ..Mods::default()
+        },
+        edit: Some(reprisekit::textedit::EditKey::Insert(ch.to_string())),
+    })
+}
+
 fn motion(x: i32, y: i32) -> Event {
     Event::Pointer(PointerInput::Motion { x, y })
 }
@@ -1243,7 +1256,7 @@ fn the_text_caret_inverts_the_picture_so_a_stem_under_it_shows_white() {
     p.text.font = textbox::Font {
         family: "Tahoma".into(),
         px: 13,
-        bold: false,
+        ..textbox::Font::default()
     };
     drag(&mut p, &mut ctx, (10, 10), (90, 25), BTN_LEFT);
     let fit = p.text.fit(p.doc.text_box.unwrap());
@@ -1283,7 +1296,7 @@ fn typed_text_wraps_at_the_box_and_lands_with_the_same_breaks() {
     p.text.font = textbox::Font {
         family: "Tahoma".into(),
         px: 13,
-        bold: false,
+        ..textbox::Font::default()
     };
     drag(&mut p, &mut ctx, (10, 10), (90, 25), BTN_LEFT);
     let b = p.doc.text_box.unwrap();
@@ -1329,6 +1342,89 @@ fn typed_text_wraps_at_the_box_and_lands_with_the_same_breaks() {
     check_pins("textbox", &[("wrapped".into(), fnv(&c))]);
 }
 
+/// `text` typed in Tahoma `px` in a box clicked at (10, 10) with the text toolbar's access keys
+/// `keys` pressed, landed on a white 300x60 picture.
+fn typed_with(keys: &str, px: u32, text: &str) -> Canvas {
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.doc.img = Bitmap::new(300, 60, WHITE);
+    p.text.font = textbox::Font {
+        family: "Tahoma".into(),
+        px,
+        ..textbox::Font::default()
+    };
+    pick(&mut p, &mut ctx, Tool::Text);
+    for k in keys.chars() {
+        p.event(FONTS, alt(k), &mut ctx);
+    }
+    drag(&mut p, &mut ctx, (10, 10), (10, 10), BTN_LEFT);
+    typed(&mut p, &mut ctx, text);
+    drag(&mut p, &mut ctx, (295, 55), (295, 55), BTN_LEFT);
+    assert!(p.doc.text_box.is_none());
+    let mut c = Canvas::new(300, 60);
+    for y in 0..60 {
+        for x in 0..300 {
+            c.put_raw(x, y, p.doc.img.get(x, y).unwrap());
+        }
+    }
+    c
+}
+
+/// The longest run of non-white pixels in any row of `c`.
+fn longest_run(c: &Canvas) -> i32 {
+    let mut best = 0;
+    for y in 0..c.height as i32 {
+        let mut run = 0;
+        for x in 0..c.width as i32 {
+            run = if c.get(x, y) != WHITE { run + 1 } else { 0 };
+            best = best.max(run);
+        }
+    }
+    best
+}
+
+#[test]
+fn italic_and_underline_on_the_text_toolbar_slant_and_underline_typed_text() {
+    reprisekit::pins::fonts();
+    let plain = typed_with("", 12, "Hi");
+    let italic = typed_with("i", 12, "Hi");
+    let under = typed_with("u", 12, "Hi");
+    let both = typed_with("biu", 12, "Hi");
+    assert_ne!(fnv(&plain), fnv(&italic), "italic slants the glyphs");
+    let (bare, lined) = (longest_run(&plain), longest_run(&under));
+    assert!(
+        lined >= 10 && lined > bare,
+        "an underline runs under the whole word: {lined} against {bare}"
+    );
+    let got = [plain, italic, under, both].into_iter().zip([
+        "plain",
+        "italic",
+        "underline",
+        "bold italic underline",
+    ]);
+    let got: Vec<_> = got.map(|(c, n)| (n.to_string(), fnv(&c))).collect();
+    check_pins("fonts", &got);
+}
+
+/// How much ink `c` holds: the darkness of every pixel, summed.
+fn ink(c: &Canvas) -> u64 {
+    c.pixels.iter().map(|p| u64::from(255 - (p & 0xFF))).sum()
+}
+
+#[test]
+fn a_clicked_box_grows_to_hold_slanted_text_whole() {
+    reprisekit::pins::fonts();
+    let upright = typed_with("", 36, "jHHHHHH");
+    let slanted = typed_with("i", 36, "jHHHHHH");
+    assert_ne!(fnv(&upright), fnv(&slanted));
+    assert_eq!(
+        ink(&slanted),
+        ink(&upright),
+        "the slant moves rows without cutting any: the j's tail and the last H's top stay"
+    );
+    check_pins("slant", &[("slanted 36".into(), fnv(&slanted))]);
+}
+
 #[test]
 fn a_click_opens_a_line_tall_box_that_widens_as_text_is_typed() {
     reprisekit::pins::fonts();
@@ -1339,7 +1435,7 @@ fn a_click_opens_a_line_tall_box_that_widens_as_text_is_typed() {
     p.text.font = textbox::Font {
         family: "Tahoma".into(),
         px: 13,
-        bold: false,
+        ..textbox::Font::default()
     };
     drag(&mut p, &mut ctx, (20, 10), (20, 10), BTN_LEFT);
     let lh = p.text.line_h();

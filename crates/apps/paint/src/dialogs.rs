@@ -32,8 +32,10 @@ const FLIPS: [&str; 5] = ["flip-h", "flip-v", "rot-90", "rot-180", "rot-270"];
 const FAMILY: &str = "family";
 const SIZE: &str = "size";
 const BOLD: &str = "bold";
+const ITALIC: &str = "italic";
+const UNDERLINE: &str = "underline";
 
-pub const FONTS_CLIENT: (i32, i32) = (290, 36);
+pub const FONTS_CLIENT: (i32, i32) = (410, 36);
 
 /// An effect dialog's note that its preview is off.
 pub(crate) const PREVIEW_OFF: &str = "preview-off";
@@ -285,6 +287,8 @@ pub fn fonts_form(families: &[String], font: &textbox::Font) -> Form {
             Control::Combo(Combo::new(&sizes, size_at, 12)),
         ),
         Item::check(BOLD, 230, 10, &tr!("fonts-bold")).checked(font.bold),
+        Item::check(ITALIC, 280, 10, &tr!("fonts-italic")).checked(font.italic),
+        Item::check(UNDERLINE, 334, 10, &tr!("fonts-underline")).checked(font.underline),
     ])
 }
 
@@ -535,6 +539,8 @@ impl Paint {
                     self.text.font.px = textbox::SIZES[i];
                 }
                 self.text.font.bold = f.checked(BOLD) == Some(true);
+                self.text.font.italic = f.checked(ITALIC) == Some(true);
+                self.text.font.underline = f.checked(UNDERLINE) == Some(true);
                 Reply {
                     redraw: true,
                     redraw_wins: vec![MAIN],

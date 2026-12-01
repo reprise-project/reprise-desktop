@@ -1,0 +1,4 @@
+plain 10de76af5f51966a
+italic 2d96b8012b1dbcda
+underline 9c6f17afa5079f82
+bold italic underline 7647c3b2b54c606f

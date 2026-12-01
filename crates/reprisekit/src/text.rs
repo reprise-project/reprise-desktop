@@ -1315,7 +1315,7 @@ impl TextRenderer {
     /// Where a left-aligned `text` starts its pen past its rect's x in a rect `width` px wide: its
     /// [`TextRenderer::ink_before`], so a first glyph that inks left of the pen keeps that ink,
     /// while the ink still ends inside the rect; else 0.
-    fn hook_room(&self, text: &str, bold: bool, size_px: u32, width: i32) -> i32 {
+    pub fn hook_room(&self, text: &str, bold: bool, size_px: u32, width: i32) -> i32 {
         let lead = self.ink_before(text, bold, size_px);
         if lead > 0 && self.ink_width(text, bold, size_px) + lead <= width {
             lead

@@ -157,6 +157,8 @@ rotate-270 = Rotate &270°
 ## The text toolbar
 title-fonts = Fonts
 fonts-bold = &Bold
+fonts-italic = &Italic
+fonts-underline = &Underline
 
 ## Files
 title-open = Open

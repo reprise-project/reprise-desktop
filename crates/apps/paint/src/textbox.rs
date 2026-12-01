@@ -16,6 +16,8 @@ pub struct Font {
     pub family: String,
     pub px: u32,
     pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
 }
 
 impl Default for Font {
@@ -24,6 +26,8 @@ impl Default for Font {
             family: "DejaVu Sans".into(),
             px: 16,
             bold: false,
+            italic: false,
+            underline: false,
         }
     }
 }
@@ -33,6 +37,9 @@ const CARET_ROOM: i32 = 3;
 
 /// A clicked box's width at first, in ems of its font.
 const CLICKED_EMS: i32 = 4;
+
+/// An underline's thickness at a font size: one px per this many px of size, at least one.
+const UNDERLINE_PER_PX: u32 = 16;
 
 pub struct TextBox {
     pub edit: MultiEdit,
@@ -54,7 +61,22 @@ impl Default for TextBox {
 }
 
 impl TextBox {
+    /// The renderer for the font's family, slanted when the font is italic.
     fn with_renderer<T>(&self, f: impl FnOnce(&TextRenderer) -> T) -> T {
+        self.load_renderer();
+        let slot = self.renderer.borrow();
+        let (_, r) = slot.as_ref().expect("loaded above");
+        f(self.face(r))
+    }
+
+    fn face<'r>(&self, r: &'r TextRenderer) -> &'r TextRenderer {
+        match self.font.italic {
+            true => r.italic(),
+            false => r,
+        }
+    }
+
+    fn load_renderer(&self) {
         let mut slot = self.renderer.borrow_mut();
         if slot
             .as_ref()
@@ -68,8 +90,6 @@ impl TextBox {
             });
             *slot = Some((self.font.family.clone(), r));
         }
-        let (_, r) = slot.as_ref().expect("loaded above");
-        f(r)
     }
 
     pub fn line_h(&self) -> i32 {
@@ -135,9 +155,10 @@ impl TextBox {
     /// A key in a box `w` px wide.
     pub fn key(&mut self, key: MultiKey, w: i32) -> multiedit::Took {
         let m = self.metrics();
-        self.with_renderer(|_| ());
+        self.load_renderer();
         let slot = self.renderer.borrow();
         let (_, r) = slot.as_ref().expect("loaded above");
+        let r = self.face(r);
         self.wrap_at(r, &m, w);
         self.edit.key(key, r, &m)
     }
@@ -151,8 +172,9 @@ impl TextBox {
         let m = self.metrics();
         let (w, rows) = self.with_renderer(|t| {
             let w = match self.grow {
-                Some(room) => (multiedit::widest_px(t, &m, &self.edit) + CARET_ROOM)
-                    .clamp(r.width, room.max(r.width)),
+                Some(room) => {
+                    (self.widest_ink(t, &m) + CARET_ROOM).clamp(r.width, room.max(r.width))
+                }
                 None => r.width,
             };
             (w, self.rows(t, &m, w).len())
@@ -161,24 +183,35 @@ impl TextBox {
         Rect::new(r.x, r.y, w, r.height.max(h))
     }
 
-    /// One byte of coverage per pixel of a `w`x`h` box.
+    /// How wide the widest line reaches, its ink included: a slanted last glyph leans past its
+    /// advance, a slanted descender left of the pen.
+    fn widest_ink(&self, t: &TextRenderer, m: &Metrics) -> i32 {
+        let (px, bold) = (self.font.px, self.font.bold);
+        let ink = self.edit.lines().iter().map(|l| t.ink_reach(l, bold, px));
+        ink.fold(multiedit::widest_px(t, m, &self.edit), i32::max)
+    }
+
+    /// One byte of coverage per pixel of a `w`x`h` box. An underline runs one px under the
+    /// baseline, as wide as the row's text.
     pub fn cover(&self, w: i32, h: i32) -> Vec<u8> {
         let mut c = Canvas::new(w.max(1) as u32, h.max(1) as u32);
         let lh = self.line_h();
         let (px, bold) = (self.font.px, self.font.bold);
         let (lines, m) = (self.edit.lines(), self.metrics());
+        let ink = Color::rgb(255, 255, 255);
+        let thick = (px / UNDERLINE_PER_PX).max(1) as i32;
         self.with_renderer(|r| {
             for (i, (line, start, end)) in self.rows(r, &m, w).into_iter().enumerate() {
                 let rect = Rect::new(0, i as i32 * lh, w, lh);
-                r.draw(
-                    &mut c,
-                    rect,
-                    &lines[line][start..end],
-                    bold,
-                    Color::rgb(255, 255, 255),
-                    Align::Left,
-                    px,
-                );
+                let text = &lines[line][start..end];
+                r.draw(&mut c, rect, text, bold, ink, Align::Left, px);
+                if self.font.underline
+                    && let Some(base) = r.baseline(rect, bold, px)
+                {
+                    let x = r.hook_room(text, bold, px, w);
+                    let under = Rect::new(x, base + 1, r.measure(text, bold, px), thick);
+                    c.fill_rect(under, ink);
+                }
             }
         });
         c.pixels.iter().map(|p| (p >> 24) as u8).collect()
@@ -197,9 +230,10 @@ impl TextBox {
                 .iter()
                 .rposition(|&(l, start, _)| l == pos.line && start <= pos.col)
                 .unwrap_or(0);
-            let (line, start, _) = rows[row];
+            let (line, start, end) = rows[row];
             let col = pos.col.clamp(start, lines[line].len());
-            let x = r.measure(&lines[line][start..col], bold, px);
+            let hook = r.hook_room(&lines[line][start..end], bold, px, w);
+            let x = hook + r.measure(&lines[line][start..col], bold, px);
             Rect::new(x, row as i32 * lh, 1, lh)
         })
     }
