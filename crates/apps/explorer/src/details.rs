@@ -224,6 +224,7 @@ mod tests {
             shortcut: None,
             takes_writes: false,
             has_password: false,
+            allow_launching: false,
         }
     }
 

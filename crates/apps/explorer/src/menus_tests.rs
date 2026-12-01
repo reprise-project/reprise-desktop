@@ -442,19 +442,19 @@ fn the_arrange_submenu_bullets_the_sort_column() {
 }
 
 #[test]
-fn a_printable_file_has_print_under_run_as() {
+fn a_printable_file_has_print_under_open() {
     let plain = MenuState::default();
     let printable = MenuState {
         print: true,
         ..MenuState::default()
     };
     let m = item_menu(&printable, ItemKind::File, &[], &[]);
-    assert_eq!(label(m.items(), 2), "Print");
-    assert_eq!(m.command(&[2]), Command::Print);
-    assert_eq!(label(m.items(), 4), "Open With");
+    assert_eq!(label(m.items(), 1), "Print");
+    assert_eq!(m.command(&[1]), Command::Print);
+    assert_eq!(label(m.items(), 2), "Open With");
     let m = item_menu(&plain, ItemKind::File, &[], &[]);
     assert_eq!(
-        label(m.items(), 3),
+        label(m.items(), 1),
         "Open With",
         "no Print row without print"
     );
@@ -470,15 +470,15 @@ fn the_context_menus_answer_for_their_submenu_rows() {
         &apps,
         &[("Desktop".to_string(), true, None)],
     );
-    assert_eq!(label(m.items(), 3), "Open With");
-    assert_eq!(m.command(&[3, 0]), Command::OpenWith(0));
-    assert_eq!(m.command(&[3, 1]), Command::OpenWith(1));
-    assert_eq!(m.command(&[3, 3]), Command::ChooseProgram);
-    assert_eq!(label(m.items(), 4), "Send To");
-    assert_eq!(m.command(&[4, 0]), Command::SendTo(0));
+    assert_eq!(label(m.items(), 1), "Open With");
+    assert_eq!(m.command(&[1, 0]), Command::OpenWith(0));
+    assert_eq!(m.command(&[1, 1]), Command::OpenWith(1));
+    assert_eq!(m.command(&[1, 3]), Command::ChooseProgram);
+    assert_eq!(label(m.items(), 3), "Send To");
+    assert_eq!(m.command(&[3, 0]), Command::SendTo(0));
     let m = item_menu(&s, ItemKind::File, &[], &[]);
-    assert_eq!(m.command(&[3, 0]), Command::ChooseProgram);
-    assert!(!enabled(m.items(), 4), "Send To with no targets");
+    assert_eq!(m.command(&[1, 0]), Command::ChooseProgram);
+    assert!(!enabled(m.items(), 3), "Send To with no targets");
 
     let m = background_menu(&s);
     assert_eq!(m.command(&[0, 4]), Command::Mode(Mode::Details));
@@ -542,12 +542,10 @@ fn a_folders_menu_explores_and_a_files_opens_with() {
     assert_eq!(m.command(&[2]), Command::Explore);
     assert_eq!(label(m.items(), 4), "Disk Usage");
     assert_eq!(m.command(&[4]), Command::DiskUsage);
-    assert_eq!(label(m.items(), 5), "Sharing and Security...");
+    assert_eq!(label(m.items(), 6), "Sharing and Security...");
     let m = item_menu(&s, ItemKind::File, &[("Notepad".into(), None)], &[]);
-    assert_eq!(label(m.items(), 1), "Run as...");
-    assert!(!enabled(m.items(), 1));
-    assert_eq!(label(m.items(), 3), "Open With");
-    assert!(enabled(m.items(), 3));
+    assert_eq!(label(m.items(), 1), "Open With");
+    assert!(enabled(m.items(), 1));
 }
 
 #[test]
@@ -674,9 +672,9 @@ fn compress_to_names_its_zip_above_send_to_on_files_and_folders() {
     let m = item_menu(&s, ItemKind::File, &[], &[]);
     let at = rows(&m).iter().position(|r| r == "Extract to pack/");
     assert_eq!(
-        at.map(|i| label(m.items(), i + 1)),
+        at.map(|i| label(m.items(), i + 2)),
         Some("Compress to 'R&D.zip'"),
-        "under Extract"
+        "past the separator under Extract"
     );
 }
 
@@ -738,7 +736,7 @@ fn a_disk_images_menu_mounts_by_default_and_still_opens() {
     let plain = item_menu(&MenuState::default(), ItemKind::File, &[], &[]);
     assert_eq!(label(plain.items(), 0), "Open");
     assert!(bold(&plain, 0));
-    assert_eq!(label(plain.items(), 1), "Run as...", "no Mount row");
+    assert_eq!(label(plain.items(), 1), "Open With", "no Mount row");
 }
 
 #[test]
@@ -841,7 +839,7 @@ fn send_to_rows_carry_their_icons() {
         ("Desktop (create shortcut)".to_string(), false, None),
     ];
     let m = item_menu(&s, ItemKind::File, &[], &send_to);
-    let rows = m.at(&[4]).expect("the Send To submenu").items();
+    let rows = m.at(&[3]).expect("the Send To submenu").items();
     assert!(
         matches!(&rows[0], MenuItem::Entry { icon: Some(_), .. }),
         "Mail Recipient wears its icon"
@@ -918,7 +916,7 @@ fn only_a_removable_drives_menu_has_eject() {
     assert!(matches!(rows[at - 1], MenuItem::Separator));
     assert!(matches!(rows[at + 1], MenuItem::Separator));
     assert_eq!(label(rows, 3), "Disk Usage", "on a drive too");
-    assert_eq!(label(rows, 4), "Sharing and Security...");
+    assert_eq!(label(rows, 5), "Sharing and Security...");
     assert_eq!(label(rows, at + 3), "Copy", "Cut then Copy follow Eject");
 }
 
@@ -1098,7 +1096,7 @@ fn a_scripts_menu_runs_it_in_place_of_open_with_the_default_bold() {
     assert_eq!(m.command(&[0]), Command::Run(Run));
     assert_eq!(m.command(&[1]), Command::Run(Terminal));
     assert!(!bold(m.items(), 0) && bold(m.items(), 1));
-    assert_eq!(label(m.items(), 4), "Open With", "a script is still a file");
+    assert_eq!(label(m.items(), 2), "Open With", "a script is still a file");
     let m = item_menu(&s, ItemKind::Script(Run), &[], &[]);
     assert!(bold(m.items(), 0) && !bold(m.items(), 1));
     let m = item_menu(&s, ItemKind::File, &[], &[]);
@@ -1340,6 +1338,15 @@ fn no_two_rows_of_a_menu_share_an_access_key() {
             ..MenuState::default()
         },
         MenuState {
+            selection: 1,
+            print: true,
+            edit: true,
+            allow_launching: true,
+            compress: Some("notes.zip".into()),
+            local_paths: true,
+            ..MenuState::default()
+        },
+        MenuState {
             bin: Some(2),
             selection: 1,
             ..MenuState::default()
@@ -1506,4 +1513,23 @@ fn every_views_row_wears_its_glyph_and_the_current_one_stays_checked() {
         panic!("not an entry");
     };
     assert!(checked, "Details is the current mode");
+}
+
+#[test]
+fn a_text_files_menu_has_edit_under_print_and_copy_as_path_under_copy() {
+    let s = MenuState {
+        print: true,
+        edit: true,
+        local_paths: true,
+        ..MenuState::default()
+    };
+    let m = item_menu(&s, ItemKind::File, &[], &[]);
+    assert_eq!(label(m.items(), 2), "Edit");
+    assert_eq!(m.command(&[2]), Command::Edit);
+    assert_eq!(label(m.items(), 3), "Open With");
+    let at = (0..m.items().len())
+        .find(|&i| m.command(&[i]) == Command::CopyAsPath)
+        .expect("Copy as Path");
+    assert_eq!(label(m.items(), at - 1), "Copy");
+    assert!(enabled(m.items(), at));
 }

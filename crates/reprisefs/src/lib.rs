@@ -41,6 +41,7 @@ pub mod history;
 pub mod icc;
 pub mod icons;
 pub mod imagesize;
+pub mod itemmenu;
 pub mod jobs;
 pub mod journal;
 pub mod launcher;

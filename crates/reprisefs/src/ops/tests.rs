@@ -114,34 +114,87 @@ fn shell_quote_wraps_in_single_quotes_and_escapes_them() {
 }
 
 #[test]
-fn path_lines_quote_only_paths_a_shell_would_split_or_expand() {
+fn shell_paths_quote_only_paths_a_shell_would_split_or_expand() {
     let paths = [
         Path::new("/home/u/notes-2.txt"),
         Path::new("/home/u/Café/été.txt"),
         Path::new("/home/u/My Documents/a.txt"),
         Path::new("/home/u/a&b(1).txt"),
         Path::new("/home/u/it's"),
-        Path::new("/home/u/say \"$HOME\" `x` \\"),
+        Path::new("/home/u/say \"$HOME\" `x`"),
+        Path::new("/home/u/x!!"),
         Path::new("/home/u/*.c"),
     ];
     assert_eq!(
-        path_lines(paths),
+        shell_paths(paths),
         [
             "/home/u/notes-2.txt",
             "/home/u/Café/été.txt",
-            "\"/home/u/My Documents/a.txt\"",
-            "\"/home/u/a&b(1).txt\"",
-            "\"/home/u/it's\"",
-            "\"/home/u/say \\\"\\$HOME\\\" \\`x\\` \\\\\"",
-            "\"/home/u/*.c\"",
+            "'/home/u/My Documents/a.txt'",
+            "'/home/u/a&b(1).txt'",
+            "'/home/u/it'\\''s'",
+            "'/home/u/say \"$HOME\" `x`'",
+            "'/home/u/x!!'",
+            "'/home/u/*.c'",
         ]
-        .join("\n")
+        .join(" ")
     );
     assert_eq!(
-        path_lines([Path::new("/home/u/a\u{a0}b")]),
-        "\"/home/u/a\u{a0}b\""
+        shell_paths([Path::new("/home/u/a\u{a0}b")]),
+        "'/home/u/a\u{a0}b'"
     );
-    assert_eq!(path_lines(std::iter::empty()), "");
+    assert_eq!(shell_paths(std::iter::empty()), "");
+}
+
+#[test]
+fn shell_paths_escape_control_characters_and_backslashes_inside_dollar_quotes() {
+    assert_eq!(shell_paths([Path::new("/tmp/a\n$b")]), "$'/tmp/a\\012$b'");
+    assert_eq!(
+        shell_paths([Path::new("/tmp/\x1b[31m it's!")]),
+        "$'/tmp/\\033[31m it\\047s\\041'"
+    );
+    assert_eq!(
+        shell_paths([Path::new("/tmp/csi\u{9b}2J")]),
+        "$'/tmp/csi\\302\\2332J'"
+    );
+    assert_eq!(
+        shell_paths([Path::new("/tmp/a\\';id #")]),
+        "$'/tmp/a\\134\\047;id #'",
+        "no backslash is left for fish to read as escaping the quote"
+    );
+}
+
+#[test]
+fn shell_paths_reach_a_shell_as_one_literal_argument_each() {
+    let names = [
+        "a\n$b",
+        "x!!",
+        "it's",
+        "\x1b[0m\r",
+        "\u{9b}c",
+        "a\\';id #",
+        "say \"$HOME\" `x` \\",
+        "\u{1}7",
+        "plain",
+        "a b",
+    ];
+    let paths: Vec<std::path::PathBuf> = names.iter().map(|n| Path::new("/t").join(n)).collect();
+    let line = shell_paths(paths.iter().map(|p| p.as_path()));
+    assert!(!line.contains('\n'), "{line:?}");
+    let out = std::process::Command::new("bash")
+        .args(["-c", &format!("printf '%s\\0' {line}")])
+        .output()
+        .unwrap();
+    let got: Vec<&[u8]> = out
+        .stdout
+        .split(|b| *b == 0)
+        .filter(|w| !w.is_empty())
+        .collect();
+    let want: Vec<Vec<u8>> = paths
+        .iter()
+        .map(|p| p.to_string_lossy().into_owned().into_bytes())
+        .collect();
+    assert_eq!(got, want);
 }
 
 #[test]

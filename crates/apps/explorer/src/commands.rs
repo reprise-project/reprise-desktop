@@ -19,6 +19,8 @@ pub enum Command {
     ChooseProgram,
     /// The selected files on the default printer ([`crate::print::print`]).
     Print,
+    /// The selected files in the text editor.
+    Edit,
     Explore,
     /// The terminal in the selected folder, or in the place shown (`OpenTerminalHere`).
     OpenTerminal,
@@ -36,7 +38,7 @@ pub enum Command {
     OrganizeFavorites,
     Cut,
     Copy,
-    /// Ctrl+Shift+C: the selected items' full paths as text ([`reprisefs::ops::path_lines`]).
+    /// Ctrl+Shift+C: the selected items' full paths as text ([`reprisefs::ops::shell_paths`]).
     CopyAsPath,
     Paste,
     PasteShortcut,
@@ -608,6 +610,7 @@ impl Explorer {
             Command::OpenWith(i) => self.open_with(i, ctx),
             Command::ChooseProgram => self.choose_program(ctx),
             Command::Print => self.print_selected(ctx),
+            Command::Edit => self.edit_selected(ctx),
             Command::Undo => self.undo_last(ctx),
             Command::Redo => self.redo_last(ctx),
             Command::Properties => self.properties(ctx),

@@ -608,6 +608,8 @@ impl Explorer {
             compress: self.compress_label(),
             disk_image: self.selected_disk_image().is_some(),
             print: self.offers_print(i),
+            edit: self.offers_edit(i),
+            allow_launching: self.offers_allow_launching(i),
             paste_into_zip: matches!(self.menu_paste, Some(PasteTo::Zip(_))),
             zip_password: (self.sv.selection.set.len() == 1
                 && matches!(self.menu_paste, Some(PasteTo::Zip(_))))

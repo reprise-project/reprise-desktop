@@ -122,6 +122,7 @@ mod tests {
             mount_root: false,
             takes_writes: false,
             has_password: false,
+            allow_launching: false,
             trashed: None,
             shortcut: None,
         }
