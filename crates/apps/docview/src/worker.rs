@@ -1,5 +1,6 @@
 //! The thread that owns the renderer: it opens the file the viewer names, then draws the
-//! pictures the viewer wants, most wanted first. The viewer replaces the whole list as the view
+//! pictures the viewer wants, most wanted first. A file that fails to open leaves the document
+//! before it to draw. The viewer replaces the whole list as the view
 //! moves, so a picture scrolled past before its turn is never drawn. A renderer that is lost
 //! (crashed, killed at its deadline, broke the protocol) fails the picture it was drawing and
 //! is started again from the file's bytes for the next one. One lost for a cause that is not
@@ -181,16 +182,16 @@ fn work<K: Clone + PartialEq>(
             Next::Open(generation, path) => {
                 session = None;
                 let (opened, read) = open(renderer, &path);
-                bytes = read;
                 let doc = opened.map(|s| {
                     let doc = s.doc.clone();
                     session = Some(s);
+                    bytes = read.clone();
                     doc
                 });
                 post.post(Msg::Opened {
                     generation,
                     doc,
-                    bytes: bytes.clone(),
+                    bytes: read,
                 });
             }
             Next::Draw(generation, want, stop) => {

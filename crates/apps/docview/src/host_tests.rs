@@ -269,6 +269,32 @@ fn a_document_that_cannot_open_says_why_and_a_failed_page_is_not_asked_again() {
 }
 
 #[test]
+fn a_file_that_fails_to_open_leaves_the_document_shown() {
+    let mut v = opened(fixture::pages(&[(612, 792); 3]));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    key(&mut v, keysym::END, false, &mut ctx);
+    settle(&mut v, &mut ctx, 1);
+    v.show("/docs/truncated.pdf".into());
+    let mut c = Canvas::with_scale(560, 400, 1);
+    v.draw(MAIN, &mut c, &ctx);
+    assert!(v.wants.is_empty(), "nothing asked of the file opening");
+    v.handle(Msg::Opened {
+        generation: v.generation,
+        doc: Err(OpenError::Unreadable("cut short".into())),
+        bytes: None,
+    });
+    assert_eq!(
+        v.error.shown().map(|b| b.fields.text.clone()),
+        Some(tr!("unreadable"))
+    );
+    assert_eq!(v.title(), tr!("window-title", name = "manual.pdf"));
+    assert_eq!(v.page_count(), 3);
+    assert_eq!(v.current, 2, "on the page it was on");
+    settle(&mut v, &mut ctx, 1);
+}
+
+#[test]
 fn an_outline_entry_goes_to_its_page() {
     let mut v = opened(fixture::with_outline());
     let mut ctx = test_ctx();
