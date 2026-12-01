@@ -594,6 +594,9 @@ pub const TEST_PROMPTER_PID: i32 = i32::MAX - 5;
 /// The app id of Sticky Notes' windows.
 pub const NOTE_APP_ID: &str = "reprise.notes";
 
+/// The app id of Task Manager's windows.
+pub const TASKMGR_APP_ID: &str = "reprise.taskmgr";
+
 /// The app id the portal's permission prompts and share picker draw under.
 pub const CONSENT_APP_ID: &str = "reprise.portal";
 

@@ -31,30 +31,37 @@ impl Launches {
         self.recent.truncate(HISTORY);
     }
 
-    /// Indices into `apps` of the `n` most launched shown programs that
-    /// are not pinned: most launches first, ties to the newest. A launch counts for the entry the
-    /// menus list under its name ([`reprisefs::apps::one_per_name`]).
+    /// Indices into `apps` of the `n` most launched shown programs that are not pinned: most
+    /// launches first, ties to the newest. Programs sharing a name are one row, as in the menus:
+    /// their launches add up, the row is the one launched most (ties to the newest), and a pin on
+    /// any of them keeps the name out.
     pub fn frequent(&self, apps: &[AppEntry], n: usize) -> Vec<usize> {
-        let listed = reprisefs::apps::one_per_name(apps);
-        let as_listed = |id: &DesktopId| {
-            let a = apps.iter().position(|a| a.id == *id && a.shown)?;
-            (0..apps.len()).find(|&j| listed[j] && apps[j].name == apps[a].name)
-        };
-        let mut count: HashMap<usize, (usize, usize)> = HashMap::new();
+        let mut launched: HashMap<usize, (usize, usize)> = HashMap::new();
         for (age, id) in self.recent.iter().enumerate() {
-            let Some(i) = as_listed(id) else { continue };
-            let e = count.entry(i).or_insert((0, age));
-            e.0 += 1;
+            let Some(i) = apps.iter().position(|a| a.id == *id && a.shown) else {
+                continue;
+            };
+            launched.entry(i).or_insert((0, age)).0 += 1;
         }
-        let mut ranked: Vec<(usize, usize, usize)> =
-            count.into_iter().map(|(i, (c, age))| (i, c, age)).collect();
-        ranked.sort_by_key(|&(_, c, age)| (std::cmp::Reverse(c), age));
-        ranked
-            .into_iter()
-            .filter(|&(i, ..)| !self.is_pinned(&apps[i].id))
-            .map(|(i, ..)| i)
-            .take(n)
-            .collect()
+        let rank = |&(c, age): &(usize, usize)| (std::cmp::Reverse(c), age);
+        let mut names: HashMap<&str, Named> = HashMap::new();
+        for (i, launches) in launched {
+            let g = (names.entry(apps[i].name.as_str())).or_insert(Named {
+                launches: (0, launches.1),
+                row: (i, launches),
+            });
+            g.launches = (g.launches.0 + launches.0, g.launches.1.min(launches.1));
+            if rank(&launches) < rank(&g.row.1) {
+                g.row = (i, launches);
+            }
+        }
+        let pinned = |name: &str| (apps.iter()).any(|a| a.name == name && self.is_pinned(&a.id));
+        let mut ranked: Vec<Named> = (names.into_iter())
+            .filter(|(name, _)| !pinned(name))
+            .map(|(_, g)| g)
+            .collect();
+        ranked.sort_by_key(|g| rank(&g.launches));
+        ranked.into_iter().map(|g| g.row.0).take(n).collect()
     }
 
     pub fn pinned(&self, apps: &[AppEntry]) -> Vec<usize> {
@@ -86,6 +93,13 @@ impl Launches {
     pub fn is_pinned(&self, id: &DesktopId) -> bool {
         self.pins.iter().any(|p| p == id)
     }
+}
+
+/// The programs sharing a name in [`Launches::frequent`]: their launches and newest launch's age
+/// together, and the row's index into `apps` with its own.
+struct Named {
+    launches: (usize, usize),
+    row: (usize, (usize, usize)),
 }
 
 pub fn starters(apps: &[AppEntry]) -> Vec<usize> {
@@ -149,7 +163,7 @@ mod tests {
     }
 
     #[test]
-    fn frequent_counts_a_same_named_programs_launches_for_the_one_the_menus_list() {
+    fn same_named_programs_are_one_row_the_most_launched_and_a_pin_on_either_hides_it() {
         let named = |id, name: &str| AppEntry {
             name: name.into(),
             ..app(id)
@@ -171,16 +185,21 @@ mod tests {
         }
         assert_eq!(
             l.frequent(&apps, 10),
-            [2, 1],
-            "one Calculator row, with three launches"
+            [0, 1],
+            "one Calculator row, the one launched twice, with three launches"
         );
+        l.record(&"reprise-calc.desktop".parse().unwrap());
+        assert_eq!(l.frequent(&apps, 10), [2, 1], "a tie goes to the newest");
         l.pin(&"reprise-calc.desktop".parse().unwrap());
         assert_eq!(
             l.frequent(&apps, 10),
             [1],
-            "pinned, the listed Calculator leaves"
+            "a pinned Calculator hides the row"
         );
         l.unpin(&"reprise-calc.desktop".parse().unwrap());
+        l.pin(&"org.gnome.Calculator.desktop".parse().unwrap());
+        assert_eq!(l.frequent(&apps, 10), [1], "whichever of them is pinned");
+        l.unpin(&"org.gnome.Calculator.desktop".parse().unwrap());
         l.forget(&apps, &"reprise-calc.desktop".parse().unwrap());
         assert_eq!(
             l.frequent(&apps, 10),

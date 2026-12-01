@@ -140,7 +140,8 @@ pub enum TrayEvent {
     Restart,
     /// `org.reprise.Tray.EmptyRecycleBin`: the low disk space warning's button.
     EmptyRecycleBin,
-    /// `org.reprise.Tray.ShowRun`: Task Manager's New Task..., from the caller's pid.
+    /// `org.reprise.Tray.ShowRun`, from the caller's pid: Task Manager's Create New Task over a
+    /// Task Manager window of that pid, Run for any other caller.
     ShowRun(Option<i32>),
     Identify(Vec<String>),
     /// `org.reprise.Tray.SetPrimary`: Settings' "Use as the primary display", answered on
@@ -858,7 +859,7 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
             if state.desktop_locked() {
                 log::info!("Run asked for while locked; ignored");
             } else {
-                match caller.and_then(|pid| state.shown_frame_of(pid)) {
+                match caller.and_then(|pid| state.task_manager_frame_of(pid)) {
                     Some(frame) => {
                         let d = crate::dialog::Dialog::new_task(&state.dialogs.run_history, frame);
                         state.open_dialog(d);
