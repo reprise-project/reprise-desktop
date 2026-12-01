@@ -65,6 +65,7 @@ impl Host {
         let drawn = draw_scale(s.scaling.fraction_120, s.scaling.buffer_scale, s.size);
         if drawn != s.scaling.drawn || s.scaling.layer_scale() != layer_was {
             s.dirty = true;
+            s.layer_failed = false;
         }
     }
 

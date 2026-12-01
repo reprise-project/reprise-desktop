@@ -2425,6 +2425,75 @@ fn a_scale_change_keeps_the_picture_px_at_the_views_corner() {
     }
 }
 
+/// At a fractional scale the handles and a drag's outline draw in the layer, butting the
+/// picture's device edges, and none of them on the window; the handles still answer the pointer.
+#[test]
+fn at_fractional_scales_the_sizing_handles_draw_in_the_layer_on_the_pictures_edges() {
+    for d in [1.25, 1.5, 1.75] {
+        let mut ctx = test_ctx();
+        let mut p = Paint::new(None);
+        p.doc.img = Bitmap::new(41, 29, WHITE);
+        at_output(&mut p, d, &mut ctx);
+        let l = p.lay(&ctx);
+        let (x, y) = handle_point(&p, &ctx, sizehandles::Handle::Corner);
+        p.event(MAIN, press(x, y, BTN_LEFT), &mut ctx);
+        p.event(MAIN, motion(x + 9, y + 6), &mut ctx);
+        let s = d.ceil() as i32;
+        let mut c = Canvas::with_scale(ctx.size.0 as u32, ctx.size.1 as u32, s);
+        ctx.at_scale(s, |ctx| p.draw(MAIN, &mut c, ctx));
+        let hilight = ctx.theme.colors.hilight.argb();
+        let view = l.view.scaled(s);
+        let (w, _) = c.device_size();
+        let on_window = (view.y..view.bottom())
+            .flat_map(|y| (view.x..view.right()).map(move |x| (x, y)))
+            .any(|(x, y)| c.pixels[(y * w as i32 + x) as usize] == hilight);
+        assert!(!on_window, "@{d}: no handle on the window's canvas");
+        let dv = l.view.scaled_by(d);
+        let mut layer = Canvas::new(dv.width as u32, dv.height as u32);
+        p.draw_layer(MAIN, &mut layer, &ctx);
+        let k = mapping::base(d);
+        let pic = l.map.device_rect(p.doc.img.bounds());
+        let at = |x: i32, y: i32| layer.get(x - dv.x, y - dv.y);
+        let (right, bottom) = (pic.right(), pic.bottom());
+        assert_eq!(
+            at(right, bottom),
+            hilight,
+            "@{d}: the corner handle's first px"
+        );
+        assert_eq!(
+            at(right + 3 * k - 1, bottom + 3 * k - 1),
+            hilight,
+            "@{d}: its last"
+        );
+        assert_ne!(
+            at(right - 1, bottom - 1),
+            hilight,
+            "@{d}: the picture's last px is its own"
+        );
+        assert_ne!(
+            at(right + 3 * k, bottom + 3 * k),
+            hilight,
+            "@{d}: {k} px a handle px"
+        );
+        let to = l.map.device_rect(Rect::new(
+            0,
+            0,
+            p.sizing.unwrap().size.0,
+            p.sizing.unwrap().size.1,
+        ));
+        let ring = (to.x - k..to.right() + k)
+            .map(|x| at(x, to.y - k))
+            .filter(|&v| v == ctx.theme.colors.window_text.argb())
+            .count();
+        assert!(ring > 0, "@{d}: the drag's outline dots run along its top");
+        assert_eq!(
+            sizehandles::hit(&p.handles(&l), x, y),
+            Some(sizehandles::Handle::Corner),
+            "@{d}: the hit stays logical"
+        );
+    }
+}
+
 #[test]
 fn at_150_percent_the_magnifier_keeps_the_point_in_the_middle() {
     let mut ctx = test_ctx();

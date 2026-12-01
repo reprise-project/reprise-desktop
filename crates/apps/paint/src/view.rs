@@ -535,8 +535,8 @@ impl Paint {
         out
     }
 
-    /// The window's layer: the ground and the picture at the output's own device px, over
-    /// `l.view`.
+    /// The window's layer: the ground, the picture and its sizing handles at the output's own
+    /// device px, over `l.view`.
     pub(crate) fn draw_layer_picture(&self, c: &mut Canvas, ctx: &Ctx) {
         let Some(d) = self.fraction else {
             return;
@@ -554,6 +554,15 @@ impl Paint {
         draw_workspace(c, &ground, c.bounds());
         let view = Rect::new(0, 0, dv.width, dv.height);
         self.draw_picture(c, &m, view, ctx);
+        // The handles sit on the picture's device edges; their hit stays on the logical layout.
+        let k = ground.s;
+        let one = Look { s: 1, ..ground };
+        let sheet = m.device_rect(self.doc.img.bounds());
+        sizehandles::draw(c, &one, &sizehandles::device_layout(sheet, k));
+        if let Some(drag) = self.sizing {
+            let to = m.device_rect(Rect::new(0, 0, drag.size.0, drag.size.1));
+            sizehandles::draw_device_outline(c, &ground, to);
+        }
     }
 
     /// The picture with its grid, selection rings and lasso into `c`'s device px, `m` placing it
@@ -610,7 +619,11 @@ impl Paint {
         }
     }
 
+    /// The sizing handles and outline on the window, unless the layer draws them.
     fn draw_handles(&self, c: &mut Canvas, l: &Lay, ctx: &Ctx) {
+        if self.fraction.is_some() {
+            return;
+        }
         let s = c.scale();
         let paint = Look {
             s,
