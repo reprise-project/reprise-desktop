@@ -4119,7 +4119,6 @@ checksum = "c1562dc717473dbaa4c1f85a36410e03c047b2e7df7f45ee938fbef64ae7fadf"
 dependencies = [
  "phf_macros 0.13.1",
  "phf_shared 0.13.1",
- "serde",
 ]
 
 [[package]]
@@ -5925,7 +5924,7 @@ dependencies = [
  "libm",
  "log",
  "memchr",
- "phf 0.13.1",
+ "phf 0.14.0",
  "phf_shared 0.14.0",
  "ppv-lite86",
  "proc-macro2",

@@ -24,7 +24,7 @@ libc.workspace = true
 libm = { version = "0.2" }
 log = { workspace = true, features = ["std"] }
 memchr = { version = "2" }
-phf = { version = "0.13", features = ["macros"] }
+phf = { version = "0.14", features = ["macros"] }
 phf_shared = { version = "0.14", default-features = false, features = ["std"] }
 ppv-lite86 = { version = "0.2", features = ["simd", "std"] }
 proc-macro2 = { version = "1" }
