@@ -439,7 +439,12 @@ fn on_result(state: &mut State, side: Side) -> PostAction {
             }
             unlock_side(state, side, true);
             if passed == lock::Passed::Expired {
-                crate::notifyview::notice(state, &lock::expired_summary(), &lock::expired_body());
+                crate::notifyview::notice(
+                    state,
+                    crate::notifyview::Own::Session,
+                    &lock::expired_summary(),
+                    &lock::expired_body(),
+                );
             }
         }
         Some(Err(notices)) => abort_verification(state, side, &lock::failure_text(&notices)),

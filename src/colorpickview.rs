@@ -289,6 +289,7 @@ impl State {
                         self.clip_copy(&hex);
                         crate::notifyview::notice_with_image(
                             self,
+                            crate::notifyview::Own::Colour,
                             &tr!("dlg-colour-copied-title"),
                             &tr!("dlg-colour-copied-text", hex = hex.as_str()),
                             swatch(argb),

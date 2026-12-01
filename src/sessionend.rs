@@ -4136,7 +4136,11 @@ mod tests {
             !h.state.session_fade.fading_out(),
             "no fade while the file is under way"
         );
-        let notice = h.state.notify.log.get(crate::notifyview::OWN_ID);
+        let notice = h
+            .state
+            .notify
+            .log
+            .get(crate::notifyview::last_own(&h.state));
         assert_eq!(
             notice.map(|e| e.n.summary.as_str()),
             Some("Saving screenshots...")

@@ -1007,7 +1007,7 @@ fn every_change_signal_reads_the_item_again() {
 #[test]
 fn a_fresh_id_skips_the_compositors_own_and_open_ones() {
     let mut senders = Senders::default();
-    let mut ids = [7, u32::MAX, 0, 7, 8].into_iter();
+    let mut ids = [7, u32::MAX, u32::MAX - 0xFFFF, 0, 7, 8].into_iter();
     let mut fresh = || ids.next().unwrap();
     assert_eq!(senders.claim(":1.7", None, "a", 0, false, &mut fresh), 7);
     assert_eq!(senders.claim(":1.8", None, "b", 0, false, &mut fresh), 8);

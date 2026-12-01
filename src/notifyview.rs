@@ -167,8 +167,14 @@ pub struct NotifyView {
     recent: Arrivals,
     /// Text typed into reply rows that collapsed idle, by notification id; Reply brings it back.
     drafts: Vec<(u32, ReplyField)>,
-    /// The actions of the compositor's own notice by key; any other notice clears them.
-    own_actions: Vec<(String, OwnAction)>,
+    /// The actions of the compositor's own notices by id and key, while the history holds them.
+    own_actions: Vec<(u32, String, OwnAction)>,
+    /// The id the last own notice took; 0 before the first.
+    own_last: u32,
+    /// The id the last own notice that keeps its entry counted down to; 0 before the first.
+    own_counted: u32,
+    /// The latest balloon of each kind that keeps its entries, which the next one replaces.
+    own_shown: Vec<(Own, u32)>,
     timer: Option<RegistrationToken>,
     age_timer: Option<RegistrationToken>,
     /// Wakes at each minute boundary while `[notifications] quiet_hours` is set.
@@ -485,8 +491,43 @@ pub fn hold<T>(state: &mut State, f: impl FnOnce(&mut State) -> T) -> T {
     })
 }
 
-/// The bus never gives a client's notification this id.
-pub(crate) const OWN_ID: u32 = u32::MAX;
+/// Own notices take ids from here to `u32::MAX`; the bus gives a client none of them. The top
+/// [`OWN_FIXED`] are the replacing kinds' own, and the kept notices count down below them.
+const OWN_FIRST: u32 = u32::MAX - 0xFFFF;
+const OWN_FIXED: u32 = 16;
+
+pub(crate) fn is_own(id: u32) -> bool {
+    id >= OWN_FIRST
+}
+
+/// The id the last own notice took.
+#[cfg(test)]
+pub(crate) fn last_own(state: &State) -> u32 {
+    state.notify.own_last
+}
+
+/// What one of the compositor's own notices is about. A new notice of a kind replaces the last
+/// one, entry and balloon; a saved screenshot or recording keeps an entry each, and only its
+/// balloon replaces the one before on screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Own {
+    Config,
+    /// The session itself: a restart after a crash, an expired password, X11 programs down.
+    Session,
+    Accessibility,
+    Shortcuts,
+    Colour,
+    /// Screenshots still being written as the session ends.
+    Saving,
+    Screenshot,
+    Recording,
+}
+
+impl Own {
+    fn keeps_entries(self) -> bool {
+        matches!(self, Own::Screenshot | Own::Recording)
+    }
+}
 
 const OWN_APP: &str = "Reprise";
 
@@ -499,65 +540,105 @@ pub enum OwnAction {
 }
 
 /// Show a notice from the compositor itself, up for the longest time a balloon stays.
-pub fn notice(state: &mut State, summary: &str, body: &str) {
-    notice_with_actions(state, summary, body, Vec::new());
+pub fn notice(state: &mut State, kind: Own, summary: &str, body: &str) {
+    notice_with_actions(state, kind, summary, body, Vec::new());
 }
 
 /// `notice` with `image` as its icon.
-pub fn notice_with_image(state: &mut State, summary: &str, body: &str, image: Canvas) {
-    state.notify.own_actions.clear();
-    show_own(state, summary, body, Vec::new(), vec![image.into()].into());
+pub fn notice_with_image(state: &mut State, kind: Own, summary: &str, body: &str, image: Canvas) {
+    show_own(
+        state,
+        kind,
+        summary,
+        body,
+        Vec::new(),
+        vec![image.into()].into(),
+    );
 }
 
 /// `notice`, and a click on the balloon runs `argv`.
-pub fn notice_opening(state: &mut State, summary: &str, body: &str, argv: Vec<OsString>) {
+pub fn notice_opening(
+    state: &mut State,
+    kind: Own,
+    summary: &str,
+    body: &str,
+    argv: Vec<OsString>,
+) {
     let click = (
         DEFAULT_ACTION.to_string(),
         String::new(),
         OwnAction::Run(argv),
     );
-    notice_with_actions(state, summary, body, vec![click]);
+    notice_with_actions(state, kind, summary, body, vec![click]);
 }
 
 /// `notice` with `actions` (key, button label, what it does); the `default` key's runs on a
 /// click on the balloon.
 pub fn notice_with_actions(
     state: &mut State,
+    kind: Own,
     summary: &str,
     body: &str,
     actions: Vec<(String, String, OwnAction)>,
 ) {
-    notice_with_picture(state, summary, body, actions, Picture::default());
+    notice_with_picture(state, kind, summary, body, actions, Picture::default());
 }
 
 /// `notice_with_actions` with `picture` (as `tray::notify::canvas_sources` gives).
 pub fn notice_with_picture(
     state: &mut State,
+    kind: Own,
     summary: &str,
     body: &str,
     actions: Vec<(String, String, OwnAction)>,
     picture: Picture,
 ) {
-    let (buttons, own) = actions
-        .into_iter()
-        .map(|(key, label, act)| ((key.clone(), label), (key, act)))
-        .unzip();
-    state.notify.own_actions = own;
-    show_own(state, summary, body, buttons, picture);
+    show_own(state, kind, summary, body, actions, picture);
 }
 
+/// Shows an own notice under `kind`'s id, or for a kind that keeps its entries under the next
+/// counted id with the kind's last balloon taken down; its actions are kept beside those of the
+/// earlier ones the history still holds.
 fn show_own(
     state: &mut State,
+    kind: Own,
     summary: &str,
     body: &str,
-    actions: Vec<(String, String)>,
+    actions: Vec<(String, String, OwnAction)>,
     picture: Picture,
 ) {
-    let mut n = Notification::new(OWN_ID, summary.to_string(), body.to_string());
+    let id = if kind.keeps_entries() {
+        let top = u32::MAX - OWN_FIXED;
+        let id = match state.notify.own_counted {
+            last if last > OWN_FIRST && last <= top => last - 1,
+            _ => top,
+        };
+        state.notify.own_counted = id;
+        let at = state.notify.own_shown.iter().position(|(k, _)| *k == kind);
+        if let Some(i) = at {
+            let (_, last) = state.notify.own_shown.remove(i);
+            drop_balloon(state, last);
+        }
+        state.notify.own_shown.push((kind, id));
+        id
+    } else {
+        u32::MAX - kind as u32
+    };
+    let v = &mut state.notify;
+    v.own_last = id;
+    let log = &v.log;
+    v.own_actions
+        .retain(|(i, ..)| *i != id && log.get(*i).is_some());
+    let mut buttons = Vec::new();
+    for (key, label, act) in actions {
+        buttons.push((key.clone(), label));
+        v.own_actions.push((id, key, act));
+    }
+    let mut n = Notification::new(id, summary.to_string(), body.to_string());
     n.app = OWN_APP.to_string();
     n.key = OWN_APP.to_string();
     n.expire_timeout = 0;
-    n.actions = actions;
+    n.actions = buttons;
     n.image = picture.sources;
     n.picture = picture.whole.map(std::sync::Arc::new);
     show(state, n);
@@ -657,9 +738,9 @@ pub fn invoke(state: &mut State, id: u32, key: &str) {
     let app = reprisefs::apps::AppId::new(&n.key)
         .and_then(|a| reprisefs::apps::entry_for_app_id(&state.app_index, &a, |_| true))
         .map(|e| e.id.clone());
-    if id == OWN_ID {
-        let own = state.notify.own_actions.iter().find(|(k, _)| k == key);
-        match own.map(|(_, a)| a.clone()) {
+    if is_own(id) {
+        let own = (state.notify.own_actions.iter()).find(|(i, k, _)| *i == id && k == key);
+        match own.map(|(.., a)| a.clone()) {
             Some(OwnAction::Run(argv)) => state.spawn_argv_activated(&argv),
             Some(OwnAction::Open(path)) => {
                 let how = reprisefs::program::Confirm::on_open(state.config.confirm_scripts);

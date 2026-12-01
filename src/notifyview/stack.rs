@@ -19,8 +19,8 @@ use super::motion::{Motion, destroy, drop_leaving, leave, restack};
 use super::paint::paint;
 use super::{
     BURST_AFTER, BURST_LINE_CHARS, BURST_LINES, BURST_WINDOW, Balloon, DEFAULT_MS, MAX_QUEUED,
-    NotifyView, OWN_ID, REASON_EXPIRED, REASON_UNDEFINED, balloon_tree, cap, close_transient,
-    droplets, sheets, take_down, timeout_ms,
+    NotifyView, REASON_EXPIRED, REASON_UNDEFINED, balloon_tree, cap, close_transient, droplets,
+    is_own, sheets, take_down, timeout_ms,
 };
 
 #[derive(Clone, Debug)]
@@ -211,7 +211,7 @@ pub(super) fn take_all<T>(stack: &mut Vec<T>, leaving: &mut Vec<T>) -> Vec<T> {
 }
 
 pub(super) fn foldable(n: &Notification) -> bool {
-    !n.key.is_empty() && n.id != OWN_ID && n.urgency != Urgency::Critical
+    !n.key.is_empty() && !is_own(n.id) && n.urgency != Urgency::Critical
 }
 
 pub(super) fn in_burst(v: &NotifyView, id: u32) -> bool {

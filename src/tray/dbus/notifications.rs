@@ -59,7 +59,7 @@ impl Senders {
             Some((_, a, _)) if same_app(a) && left => replaces,
             _ => loop {
                 let id = fresh();
-                if id != 0 && id != crate::notifyview::OWN_ID && !self.0.contains_key(&id) {
+                if id != 0 && !crate::notifyview::is_own(id) && !self.0.contains_key(&id) {
                     break id;
                 }
             },
