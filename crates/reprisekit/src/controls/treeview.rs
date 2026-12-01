@@ -12,7 +12,8 @@
 //! further with the expander box 15 px left of it, and a label starts 21 px
 //! right of its icon's left edge. `Style::Picker`, the Move/Copy picker's
 //! tree, is `Style::Explorer` a px further left and inside the sunken edge:
-//! its root's icon sits 3 px in. In every style the highlight band runs from
+//! its root's icon sits 3 px in. `Style::Outline`, a document's outline, is
+//! `Style::Explorer` a level further in, so a root has an expander box too. In every style the highlight band runs from
 //! 2 px before the label to 5 px past its text, and the label's capitals start
 //! 5 px below the row's top.
 //!
@@ -110,6 +111,9 @@ pub enum Style {
     Classic,
     /// No lines, no box on a root, roots' icons 4 px in, no edge: the Explorer bar frames it.
     Explorer,
+    /// A document outline in the Explorer bar: `Explorer`'s, each level a level further in, so a
+    /// root has the expander box a child has in `Explorer`.
+    Outline,
     /// The Move/Copy picker's tree: `Explorer`'s, roots' icons 3 px in.
     Picker,
     /// The share dialog's tree of screens and windows: no boxes or lines, 18 px rows, icon 3 px in, label 5 px after it.
@@ -121,7 +125,7 @@ pub enum Style {
 
 impl Style {
     fn flat(self) -> bool {
-        matches!(self, Style::Explorer | Style::Nav)
+        matches!(self, Style::Explorer | Style::Outline | Style::Nav)
     }
 }
 
@@ -525,6 +529,7 @@ impl TreeView {
         match self.style {
             Style::Classic => (depth as i32 + 1) * indent,
             Style::Explorer => ROOT_ICON_X + depth as i32 * indent,
+            Style::Outline => ROOT_ICON_X + (depth as i32 + 1) * indent,
             Style::Picker => PICKER_ROOT_ICON_X + depth as i32 * indent,
             Style::Plain => PLAIN_ICON_X + depth as i32 * indent,
             Style::Nav => {
@@ -546,7 +551,7 @@ impl TreeView {
     fn label_x(&self, depth: usize, icon: i32) -> i32 {
         let gap = match self.style {
             Style::Classic => LABEL_GAP,
-            Style::Explorer | Style::Picker | Style::Nav => EXPLORER_LABEL_GAP,
+            Style::Explorer | Style::Outline | Style::Picker | Style::Nav => EXPLORER_LABEL_GAP,
             Style::Plain => PLAIN_LABEL_GAP,
         };
         self.icon_x(depth, icon) + icon + gap
@@ -562,7 +567,7 @@ impl TreeView {
     /// Whether this depth gets an expander column: Explorer draws no box on a root, `Plain` never does.
     fn has_box(&self, depth: usize) -> bool {
         match self.style {
-            Style::Classic | Style::Nav => true,
+            Style::Classic | Style::Outline | Style::Nav => true,
             Style::Explorer | Style::Picker => depth > 0,
             Style::Plain => false,
         }
@@ -571,7 +576,10 @@ impl TreeView {
     /// Whether the rows answer the pointer as the shell's trees do: hot labels, and but for
     /// `Nav` a click that opens the row ([`TreeView::click_row`]).
     pub fn tracks(&self) -> bool {
-        matches!(self.style, Style::Explorer | Style::Picker | Style::Nav)
+        matches!(
+            self.style,
+            Style::Explorer | Style::Outline | Style::Picker | Style::Nav
+        )
     }
 
     /// Fade `Style::Nav`'s expanders in while `shown` (the pointer over the pane, or the pane

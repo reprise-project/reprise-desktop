@@ -7,6 +7,7 @@ use crate::fonts::Mapped;
 use crate::render::Limits;
 use menu::{row, title};
 use repriseapp::{KeyInput, Mods, PointerInput};
+use reprisekit::controls::treeview;
 use reprisekit::interface::Interface;
 use reprisekit::pins::fnv;
 use reprisekit::textedit::{EditKey, keysym};
@@ -141,11 +142,18 @@ fn the_main_window_is_pinned_per_interface_and_scale() {
             let c = settle(&mut v, &mut ctx, s);
             got.push((format!("{i:?}@{s}"), fnv(&c)));
             v.toggle_side(Side::Bookmarks, &ctx);
-            v.doc.as_mut().unwrap().outline = vec![Entry {
-                depth: 0,
-                title: "Cover".into(),
-                page: Some(0),
-            }];
+            v.doc.as_mut().unwrap().outline = vec![
+                Entry {
+                    depth: 0,
+                    title: "Cover".into(),
+                    page: Some(0),
+                },
+                Entry {
+                    depth: 1,
+                    title: "Back".into(),
+                    page: Some(2),
+                },
+            ];
             v.outline = sidebar::outline_tree(&v.doc.as_ref().unwrap().outline);
             v.failed.insert(1);
             let c = settle(&mut v, &mut ctx, s);
@@ -360,6 +368,30 @@ fn an_outline_entry_goes_to_its_page() {
     let id = v.outline.node(&picked).unwrap().id as usize;
     let page = v.doc.as_ref().unwrap().outline[id].page.unwrap() as usize;
     assert_eq!(v.current, page);
+}
+
+#[test]
+fn a_chapters_expander_box_opens_it_without_going_to_its_page() {
+    let mut v = opened(fixture::with_outline());
+    let mut ctx = test_ctx();
+    v.toggle_side(Side::Bookmarks, &ctx);
+    settle(&mut v, &mut ctx, 1);
+    let tl = v.outline_layout(&ctx).unwrap();
+    let mid = tl.body.y + tl.row_h + tl.row_h / 2;
+    let chapter = treeview::Hit::Expander(1);
+    let x = (tl.body.x..tl.body.right())
+        .find(|&x| v.outline.hit(&tl, x, mid) == chapter)
+        .expect("the second root, a chapter, has a box");
+    let press = PointerInput::Press {
+        x,
+        y: mid,
+        button: repriseapp::BTN_LEFT,
+        time: 0,
+        mods: Mods::default(),
+    };
+    v.event(MAIN, Event::Pointer(press), &mut ctx);
+    assert!(v.outline.roots[1].expanded, "the chapter opens");
+    assert_eq!(v.current, 0, "still on the first page");
 }
 
 #[test]

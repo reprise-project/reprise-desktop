@@ -33,7 +33,7 @@ pub(crate) fn outline_tree(entries: &[Entry]) -> TreeView {
         siblings.push(node);
         path.push(siblings.len() - 1);
     }
-    TreeView::new(roots, Style::Explorer)
+    TreeView::new(roots, Style::Outline)
 }
 
 /// The children of the node at `path`, which can expand from now on.
@@ -153,7 +153,7 @@ impl Viewer {
         self.thumbs.pan(0, 0, &t.lay);
     }
 
-    fn outline_layout(&self, ctx: &Ctx) -> Option<treeview::Layout> {
+    pub(crate) fn outline_layout(&self, ctx: &Ctx) -> Option<treeview::Layout> {
         if self.side != Some(Side::Bookmarks) {
             return None;
         }
