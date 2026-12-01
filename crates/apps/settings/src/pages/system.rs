@@ -16,7 +16,7 @@ use crate::{clipaccess, notifypage};
 use reprisebus::remote::{Client, Status};
 use repriseconf::ThumbnailCache;
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
-use reprisekit::controls::form::{Control, Form, Item};
+use reprisekit::controls::form::{Control, Form, Item, Memo};
 use reprisekit::controls::listbox::{self, ListBox};
 use reprisekit::raster::Rect;
 use reprisekit::tr;
@@ -654,8 +654,8 @@ pub(super) fn locker_note() -> String {
 }
 /// Which print of the certificate [`REMOTE_FINGERPRINT`] shows, a row of [`PRINTS`].
 pub const REMOTE_PRINT: &str = "print";
-/// The certificate's print [`REMOTE_PRINT`] picks: a read-only edit, so it can be selected and
-/// copied.
+/// The certificate's print [`REMOTE_PRINT`] picks, beside it: a read-only block of
+/// [`PRINT_ROWS`] rows ([`print_rows`]), so it reads whole and can be selected and copied.
 const REMOTE_FINGERPRINT: &str = "fingerprint";
 /// [`REMOTE_PRINT`]'s rows, each also the print's access name.
 const PRINTS: [(u8, Label); 2] = [
@@ -663,6 +663,12 @@ const PRINTS: [(u8, Label); 2] = [
     (1, || tr!("pages-system-sha-1-thumbprint")),
 ];
 const PRINT_W: i32 = 120;
+/// A SHA-256 print's 32 pairs fill three rows of [`PRINT_PAIRS`].
+const PRINT_ROWS: i32 = 3;
+const PRINT_PAIRS: usize = 11;
+/// The print block's height: its rows, the sunken edge, and slack for the line pitch rounding
+/// up at larger text. New Certificate stands under the combo, its bottom on the block's.
+const PRINT_H: i32 = PRINT_ROWS * LINE_H + 6;
 pub const REMOTE_REGENERATE: &str = "regenerate";
 const CLIENTS: &str = "clients";
 pub const REMOTE_DISCONNECT: &str = "disconnect";
@@ -703,10 +709,9 @@ const REMOTE_CONTROLS: [&str; 24] = [
 /// What greys while the login manager's port is used.
 const PORT_CONTROLS: [&str; 2] = ["port_label", REMOTE_PORT];
 
-const NEW_CERTIFICATE_W: i32 = 110;
 /// How much higher the rows from the fingerprint's down sit on a [`managed`] page, which has no
 /// Allow rows.
-const MANAGED_DY: i32 = -12;
+const MANAGED_DY: i32 = -10;
 /// Where the second client's radios start, right of their label.
 const SECOND_CLIENT_X: i32 = X + 182;
 const LOCK_GRACE_W: i32 = 96;
@@ -782,23 +787,20 @@ pub fn remote_desktop(
         Some(_) => MANAGED_DY,
         None => 0,
     };
-    let print_x = X + PRINT_W + 4;
+    let print_x = X + PRINT_W + 6;
     items.extend([
-        combo_of(REMOTE_PRINT, X, 100 + dy, PRINT_W, &PRINTS)
-            .named(tr!("pages-system-certificate")),
-        edit(
+        combo_of(REMOTE_PRINT, X, 98 + dy, PRINT_W, &PRINTS).named(tr!("pages-system-certificate")),
+        Item::new(
             REMOTE_FINGERPRINT,
-            print_x,
-            100 + dy,
-            a.right() - print_x - NEW_CERTIFICATE_W - 6,
+            Rect::new(print_x, 98 + dy, a.right() - print_x, PRINT_H),
+            Control::Memo(Box::new(print_block())),
         )
-        .read_only()
         .named(PRINTS[0].1()),
         Item::button_at(
             REMOTE_REGENERATE,
-            a.right() - NEW_CERTIFICATE_W,
-            98 + dy,
-            NEW_CERTIFICATE_W,
+            X,
+            98 + dy + PRINT_H - BUTTON_H,
+            PRINT_W,
             &tr!("pages-system-new-certificate"),
             true,
         ),
@@ -806,7 +808,7 @@ pub fn remote_desktop(
     items.push(Item::label_at(
         "quality_label",
         X,
-        130 + dy,
+        147 + dy,
         200,
         &tr!("pages-system-picture-quality"),
     ));
@@ -820,7 +822,7 @@ pub fn remote_desktop(
             QUALITY_VALUE,
         ],
         &tr!("pages-system-picture-quality-2"),
-        157 + dy,
+        174 + dy,
         27,
         (&left, &right),
         X,
@@ -830,42 +832,42 @@ pub fn remote_desktop(
         Item::label_at(
             "frame_rate_label",
             X,
-            184 + dy,
+            201 + dy,
             160,
             &tr!("pages-system-frame-rate"),
         ),
-        combo_of(REMOTE_FRAME_RATE, X, 200 + dy, 160, FRAME_RATES),
+        combo_of(REMOTE_FRAME_RATE, X, 217 + dy, 160, FRAME_RATES),
         Item::label_at(
             "video_encoder_label",
             ENCODER_X,
-            184 + dy,
+            201 + dy,
             ENCODER_W,
             &tr!("pages-system-video-encoder"),
         ),
         combo_of(
             REMOTE_ENCODER,
             ENCODER_X,
-            200 + dy,
+            217 + dy,
             ENCODER_W,
             REMOTE_ENCODERS,
         ),
         Item::check(
             REMOTE_SOUND,
             X,
-            230 + dy,
+            244 + dy,
             &tr!("pages-system-play-sound-on-the-remote-computer"),
         ),
-        Item::label_at(ENCODER, ENCODER_X, 230 + dy, a.right() - ENCODER_X, ""),
+        Item::label_at(ENCODER, ENCODER_X, 244 + dy, a.right() - ENCODER_X, ""),
         Item::label_at(
             "clients_label",
             X,
-            252 + dy,
+            263 + dy,
             200,
             &tr!("pages-system-connected-computers"),
         ),
         Item::new(
             CLIENTS,
-            Rect::new(X, 268 + dy, a.w - BUTTON_W - 6, 2 * listbox::ROW_H + 4),
+            Rect::new(X, 279 + dy, a.w - BUTTON_W - 6, 2 * listbox::ROW_H + 4),
             Control::ListBox {
                 list: ListBox::new(Vec::new(), None),
                 icons: Vec::new(),
@@ -874,13 +876,13 @@ pub fn remote_desktop(
         button(
             REMOTE_DISCONNECT,
             a.right() - BUTTON_W,
-            268 + dy,
+            279 + dy,
             &tr!("pages-system-disconnect"),
         ),
         Item::check(
             REMOTE_LOCK_ON_LEAVE,
             X,
-            312 + dy,
+            323 + dy,
             &tr!("pages-system-lock-this-computer-when-the-last"),
         ),
     ]);
@@ -889,7 +891,7 @@ pub fn remote_desktop(
         Item::label_at(
             "lock_grace_label",
             X,
-            333 + dy,
+            344 + dy,
             grace_x - 6 - X - 18,
             &tr!("pages-system-wait-before-locking-on-a-screen"),
         )
@@ -897,20 +899,20 @@ pub fn remote_desktop(
         combo_of(
             REMOTE_LOCK_GRACE,
             grace_x,
-            329 + dy,
+            340 + dy,
             LOCK_GRACE_W,
             LOCK_GRACES,
         ),
         Item::check(
             REMOTE_BORDER,
             X,
-            355 + dy,
+            366 + dy,
             &tr!("pages-system-show-a-red-border-while-a"),
         ),
         Item::label_at(
             "remote_screen_label",
             X,
-            377 + dy,
+            385 + dy,
             a.w,
             &tr!("pages-system-while-connected-this-computers-screen"),
         ),
@@ -918,21 +920,21 @@ pub fn remote_desktop(
             REMOTE_SCREEN_SHOW,
             "remote_screen",
             X,
-            395 + dy,
+            403 + dy,
             &tr!("pages-system-stays-on"),
         ),
         radio(
             REMOTE_SCREEN_LOCK,
             "remote_screen",
             X + 80,
-            395 + dy,
+            403 + dy,
             &tr!("pages-system-locks-and-fits-the-remote-window"),
         ),
-        Item::label_at(REMOTE_SCREEN_NOTE, X + 18, 413 + dy, a.w - 18, ""),
+        Item::label_at(REMOTE_SCREEN_NOTE, X + 18, 421 + dy, a.w - 18, ""),
         Item::label_at(
             "second_client_label",
             X,
-            431 + dy,
+            439 + dy,
             SECOND_CLIENT_X - X - 6,
             &tr!("pages-system-when-another-client-connects"),
         ),
@@ -940,20 +942,44 @@ pub fn remote_desktop(
             REMOTE_SECOND_JOIN,
             "second_client",
             SECOND_CLIENT_X,
-            431 + dy,
+            439 + dy,
             &tr!("pages-system-join-it"),
         ),
         radio(
             REMOTE_SECOND_REPLACE,
             "second_client",
             SECOND_CLIENT_X + 70,
-            431 + dy,
+            439 + dy,
             &tr!("pages-system-replace-it"),
         ),
     ]);
     let mut page = Form::new(items);
     show_remote(&mut page, status, enabled, None, None, machine);
     page
+}
+
+/// The read-only block the print shows in, its rows copied as one line.
+fn print_block() -> Memo {
+    let mut m = Memo::block("");
+    m.edit.set_soft_breaks(true);
+    m
+}
+
+/// `print`'s pairs in rows of [`PRINT_PAIRS`], each row but the last ending on its colon, so the
+/// rows joined read the print again.
+fn print_rows(print: &str) -> String {
+    let pairs: Vec<&str> = print.split(':').collect();
+    let rows: Vec<String> = pairs.chunks(PRINT_PAIRS).map(|r| r.join(":")).collect();
+    rows.join(":\n")
+}
+
+/// The print block's text, its rows joined by line breaks.
+#[cfg(test)]
+pub fn shown_print(page: &Form) -> String {
+    match page.item(REMOTE_FINGERPRINT).map(|it| &it.control) {
+        Some(Control::Memo(m)) => m.edit.text(),
+        _ => String::new(),
+    }
 }
 
 /// Whether `page` was built for the login manager's remote logins.
@@ -1001,8 +1027,10 @@ pub fn show_remote(
         (None, false) => shown.map_or("", |s| s.fingerprint.as_str()),
         (None, true) => shown.map_or("", |s| s.thumbprint.as_str()),
     };
-    page.show_edit_text(REMOTE_FINGERPRINT, print);
     if let Some(it) = page.item_mut(REMOTE_FINGERPRINT) {
+        if let Control::Memo(m) = &mut it.control {
+            m.show_text(&print_rows(print));
+        }
         it.name = Some(PRINTS[usize::from(sha1)].1());
     }
     let clients = shown.map_or(&[][..], |s| s.clients.as_slice());

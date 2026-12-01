@@ -602,6 +602,7 @@ fn enabled(f: &Form, id: &str) -> bool {
         Control::UpDown(u) => u.enabled,
         Control::TrackBar(t) => t.enabled,
         Control::Time(t) => t.enabled,
+        Control::Memo(m) => m.enabled,
         _ => panic!("{id} has no greyed state here"),
     }
 }

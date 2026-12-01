@@ -21,7 +21,7 @@ use super::layout::{
 };
 use super::state::toggle_check;
 use super::tip::LabelTip;
-use super::{Control, Drag, Event, Form, Hit, Light, Memo, Part};
+use super::{Control, Drag, Event, Form, Hit, Light, Part};
 
 impl Form {
     pub(crate) fn styled(&self) -> bool {
@@ -351,7 +351,7 @@ impl Form {
                         continue;
                     }
                     let text = text.dialog(self.font);
-                    let m = Memo::metrics(px, &cm_all, self.units());
+                    let m = memo.metrics(px, &cm_all, self.units());
                     let lay = multiedit::layout(text, &m, &memo.edit, r, 1);
                     let view = self.memo_view_1x(memo);
                     let bar = multiedit::bar_hit(text, &m, &memo.edit, &lay, view, x, y).and_then(

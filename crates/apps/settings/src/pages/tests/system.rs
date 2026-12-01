@@ -938,78 +938,83 @@ fn the_remote_desktop_page_geometry() {
     assert_eq!(rect(&s, p, "port"), Rect::new(328, 40, 50, 20));
     assert_eq!(rect(&s, p, "allow_note"), Rect::new(38, 64, 340, 13));
     assert_eq!(rect(&s, p, "status"), Rect::new(38, 80, 340, 13));
+    assert_eq!(rect(&s, p, "print"), Rect::new(20, 98, 120, combo::COMBO_H));
     assert_eq!(
-        rect(&s, p, "print"),
-        Rect::new(20, 100, 120, combo::COMBO_H)
+        rect(&s, p, "fingerprint"),
+        Rect::new(146, 98, 232, 45),
+        "three rows beside the combo"
     );
-    assert_eq!(rect(&s, p, "fingerprint"), Rect::new(144, 100, 118, 20));
-    assert_eq!(rect(&s, p, "regenerate"), Rect::new(268, 98, 110, 23));
-    assert_eq!(rect(&s, p, "quality_label"), Rect::new(20, 130, 200, 13));
-    assert_eq!(rect(&s, p, "quality_speed"), Rect::new(20, 157, 44, 13));
-    assert_eq!(rect(&s, p, "quality"), Rect::new(66, 151, 262, 26));
-    assert_eq!(rect(&s, p, "quality_sharp"), Rect::new(334, 157, 44, 13));
-    assert_eq!(rect(&s, p, "quality_value"), Rect::new(298, 130, 80, 13));
-    assert_eq!(rect(&s, p, "frame_rate_label"), Rect::new(20, 184, 160, 13));
+    assert_eq!(
+        rect(&s, p, "regenerate"),
+        Rect::new(20, 120, 120, 23),
+        "under the combo, level with the block's bottom"
+    );
+    assert_eq!(rect(&s, p, "quality_label"), Rect::new(20, 147, 200, 13));
+    assert_eq!(rect(&s, p, "quality_speed"), Rect::new(20, 174, 44, 13));
+    assert_eq!(rect(&s, p, "quality"), Rect::new(66, 168, 262, 26));
+    assert_eq!(rect(&s, p, "quality_sharp"), Rect::new(334, 174, 44, 13));
+    assert_eq!(rect(&s, p, "quality_value"), Rect::new(298, 147, 80, 13));
+    assert_eq!(rect(&s, p, "frame_rate_label"), Rect::new(20, 201, 160, 13));
     assert_eq!(
         rect(&s, p, "frame_rate"),
-        Rect::new(20, 200, 160, combo::COMBO_H)
+        Rect::new(20, 217, 160, combo::COMBO_H)
     );
     assert_eq!(
         rect(&s, p, "video_encoder_label"),
-        Rect::new(244, 184, 134, 13)
+        Rect::new(244, 201, 134, 13)
     );
     assert_eq!(
         rect(&s, p, "video_encoder"),
-        Rect::new(244, 200, 134, combo::COMBO_H)
+        Rect::new(244, 217, 134, combo::COMBO_H)
     );
-    assert_eq!(rect(&s, p, "remote_sound"), Rect::new(20, 230, 13, 13));
+    assert_eq!(rect(&s, p, "remote_sound"), Rect::new(20, 244, 13, 13));
     assert_eq!(
         rect(&s, p, "encoder"),
-        Rect::new(244, 230, 134, 13),
+        Rect::new(244, 244, 134, 13),
         "the encoder in use shows under the choice"
     );
-    assert_eq!(rect(&s, p, "clients_label"), Rect::new(20, 252, 200, 13));
+    assert_eq!(rect(&s, p, "clients_label"), Rect::new(20, 263, 200, 13));
     assert_eq!(
         rect(&s, p, "clients"),
-        Rect::new(20, 268, 277, 38),
+        Rect::new(20, 279, 277, 38),
         "two rows"
     );
-    assert_eq!(rect(&s, p, "disconnect"), Rect::new(303, 268, 75, 23));
-    assert_eq!(rect(&s, p, "remote_lock"), Rect::new(20, 312, 13, 13));
-    assert_eq!(rect(&s, p, "lock_grace_label"), Rect::new(38, 333, 238, 13));
+    assert_eq!(rect(&s, p, "disconnect"), Rect::new(303, 279, 75, 23));
+    assert_eq!(rect(&s, p, "remote_lock"), Rect::new(20, 323, 13, 13));
+    assert_eq!(rect(&s, p, "lock_grace_label"), Rect::new(38, 344, 238, 13));
     assert_eq!(
         rect(&s, p, "lock_grace"),
-        Rect::new(282, 329, 96, combo::COMBO_H)
+        Rect::new(282, 340, 96, combo::COMBO_H)
     );
-    assert_eq!(rect(&s, p, "remote_border"), Rect::new(20, 355, 13, 13));
+    assert_eq!(rect(&s, p, "remote_border"), Rect::new(20, 366, 13, 13));
     assert_eq!(
         rect(&s, p, "remote_screen_label"),
-        Rect::new(20, 377, 358, 13)
+        Rect::new(20, 385, 358, 13)
     );
     assert_eq!(
         rect(&s, p, "remote_screen_show"),
-        Rect::new(20, 395, 12, 12)
+        Rect::new(20, 403, 12, 12)
     );
     assert_eq!(
         rect(&s, p, "remote_screen_lock"),
-        Rect::new(100, 395, 12, 12)
+        Rect::new(100, 403, 12, 12)
     );
     assert_eq!(
         rect(&s, p, "remote_screen_note"),
-        Rect::new(38, 413, 340, 13)
+        Rect::new(38, 421, 340, 13)
     );
     assert_eq!(
         rect(&s, p, "second_client_label"),
-        Rect::new(20, 431, 176, 13)
+        Rect::new(20, 439, 176, 13)
     );
     assert_eq!(
         rect(&s, p, "second_client_join"),
-        Rect::new(202, 431, 12, 12)
+        Rect::new(202, 439, 12, 12)
     );
     assert_eq!(
         rect(&s, p, "second_client_replace"),
-        Rect::new(272, 431, 12, 12),
-        "the page ends by 450"
+        Rect::new(272, 439, 12, 12),
+        "the page ends by 452"
     );
     inside_page(&s, p);
     let page = &s.pages[p.index()];
@@ -1175,17 +1180,24 @@ fn allow_reflects_the_unit() {
 }
 
 #[test]
-fn the_print_row_shows_the_thumbprint_once_sha1_is_picked() {
+fn the_print_block_shows_the_thumbprint_once_sha1_is_picked() {
     let s = serving(Vec::new());
     let mut page = remote_desktop(Area::MIN, Some(&s), true, None);
-    assert_eq!(page.edit_text("fingerprint"), s.fingerprint);
+    assert_eq!(
+        shown_print(&page),
+        "3F:9A:0C:51:E2:7B:44:D8:19:A6:5E:\n\
+         C0:2D:93:7F:B1:08:6C:E4:5A:21:DF:\n\
+         90:3B:C7:12:6E:A8:F5:04:9D:B3",
+        "eleven pairs a row, each row but the last ending on its colon"
+    );
     assert_eq!(
         page.item("fingerprint").unwrap().name.as_deref(),
-        Some("SHA-256 fingerprint")
+        Some("SHA-256 fingerprint"),
+        "the block's value carries the print"
     );
     page.set_combo("print", 1);
     show_remote(&mut page, Some(&s), true, None, None, None);
-    assert_eq!(page.edit_text("fingerprint"), s.thumbprint);
+    assert_eq!(shown_print(&page), s.thumbprint);
     assert_eq!(
         page.item("fingerprint").unwrap().name.as_deref(),
         Some("SHA-1 thumbprint")
@@ -1193,10 +1205,53 @@ fn the_print_row_shows_the_thumbprint_once_sha1_is_picked() {
     let machine = prints();
     show_remote(&mut page, Some(&s), true, None, None, Some(&machine));
     assert_eq!(
-        page.edit_text("fingerprint"),
+        shown_print(&page),
         machine.thumbprint,
         "the login manager's"
     );
+    show_remote(&mut page, None, false, None, None, None);
+    assert_eq!(shown_print(&page), "");
+    assert_eq!(
+        page.item("fingerprint").unwrap().name.as_deref(),
+        Some("SHA-1 thumbprint")
+    );
+}
+
+#[test]
+fn copying_the_print_block_gives_the_print_on_one_line() {
+    let s = serving(Vec::new());
+    let mut page = remote_desktop(Area::MIN, Some(&s), true, None);
+    page.focus_id("fingerprint");
+    page.key(form::Key::Edit(reprisekit::textedit::EditKey::SelectAll));
+    assert_eq!(
+        page.focused_edit().and_then(|e| e.copy_text()),
+        Some(s.fingerprint.clone())
+    );
+}
+
+#[test]
+fn the_print_block_shows_a_whole_sha256_print_without_scrollbars_at_every_text_size() {
+    use reprisekit::interface::Interface;
+    let page = remote_desktop(Area::MIN, Some(&serving(Vec::new())), true, None);
+    let it = page.item("fingerprint").unwrap();
+    let Control::Memo(memo) = &it.control else {
+        panic!("the print is a memo");
+    };
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        for pct in [100, 125, 150, 200] {
+            let theme = reprisekit::interfaces::theme_for(i).with_text_size(pct);
+            let (u, px) = (theme.text, theme.fonts.size_px);
+            let text = TextRenderer::load(&theme.fonts);
+            let m = memo.metrics(px, &theme.controls(), u);
+            let lay =
+                reprisekit::controls::multiedit::layout(&text, &m, &memo.edit, u.rect(it.rect), 1);
+            assert_eq!(
+                (lay.rows >= 3, lay.vscroll, lay.hscroll),
+                (true, None, None),
+                "three rows and no bar under {i:?} at {pct}%"
+            );
+        }
+    }
 }
 
 #[test]

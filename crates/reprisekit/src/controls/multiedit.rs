@@ -208,6 +208,8 @@ pub struct MultiEdit {
     /// Boxed, so an enum holding a `MultiEdit` stays small.
     wraps: RefCell<Box<wrap::Wraps>>,
     read_only: bool,
+    /// The line breaks only lay the text out in rows: Copy leaves them out ([`MultiEdit::copy_text`]).
+    soft_breaks: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -251,6 +253,7 @@ impl MultiEdit {
             widths: RefCell::default(),
             wraps: RefCell::default(),
             read_only: false,
+            soft_breaks: false,
         }
     }
 
@@ -260,6 +263,24 @@ impl MultiEdit {
 
     pub fn is_read_only(&self) -> bool {
         self.read_only
+    }
+
+    /// Mark the line breaks as layout only, for text broken into rows to fit its box.
+    pub fn set_soft_breaks(&mut self, on: bool) {
+        self.soft_breaks = on;
+    }
+
+    pub fn has_soft_breaks(&self) -> bool {
+        self.soft_breaks
+    }
+
+    /// The selection as Copy hands it out: without the line breaks when they are soft.
+    pub fn copy_text(&self) -> String {
+        let text = self.selected_text();
+        match self.soft_breaks {
+            true => text.replace('\n', ""),
+            false => text,
+        }
     }
 
     /// Replace every match ([`replace_all`]) as one undo step, returning the count; a read-only
@@ -1808,6 +1829,9 @@ pub fn access(
     let shown = view.top.min(total)..(view.top + lay.rows).min(total);
     let mut n = access::node(Role::MultilineTextInput, lay.frame);
     access::focusable(&mut n, true);
+    if edit.read_only {
+        n.set_read_only();
+    }
     let line_h = f64::from(m.line_h);
     n.set_scroll_y(view.top as f64 * line_h);
     n.set_scroll_y_min(0.0);

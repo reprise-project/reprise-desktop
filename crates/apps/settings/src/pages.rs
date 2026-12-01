@@ -58,6 +58,8 @@ pub use network::{AIRPLANE, is_proxy, network, read_proxy, show_airplane, show_p
 pub use network::{
     PROXY_AUTO, PROXY_HOSTS, PROXY_IGNORE, PROXY_MANUAL, PROXY_NONE, PROXY_PAC, PROXY_PORTS,
 };
+#[cfg(test)]
+pub use system::shown_print;
 pub use system::{
     RD_PASSWORD_ACCOUNTS, REMOTE_ALLOW, REMOTE_DISCONNECT, REMOTE_PRINT, REMOTE_REGENERATE,
     advanced, backup, managed, notifications, privacy, remote_desktop, selected_client,
