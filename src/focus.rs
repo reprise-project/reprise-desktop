@@ -272,6 +272,8 @@ impl State {
         }
         // The window taking the focus takes the keyboard from a balloon's reply field, left open.
         crate::notifyview::blur(self);
+        // The clock's popup owns every press, so it closes when a window takes the keyboard.
+        crate::calendarview::close(self);
         let prev = self.focused;
         self.focused = Some(w);
         if let Some(x) = self.win_mut(w) {

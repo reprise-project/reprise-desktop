@@ -226,6 +226,9 @@ fn clicks_ask_only_their_output(interface: &str) {
         true,
         row(|_, checked| checked),
     );
+    // Open before the calendar: a dialog that takes the keyboard closes it.
+    h.state.open_dialog(crate::dialog::Dialog::run(&[]));
+    h.run_for(400);
     click(
         &mut h,
         "the clock",
@@ -240,8 +243,6 @@ fn clicks_ask_only_their_output(interface: &str) {
     });
     click(&mut h, "the calendar's next month", LEFT, true, next);
 
-    h.state.open_dialog(crate::dialog::Dialog::run(&[]));
-    h.run_for(400);
     let sheet = hit(|h| matches!(h, Hit::Dialog { button: None, .. }));
     click(&mut h, "a sheet, closing the calendar", LEFT, true, sheet);
     let field = |h: &Hit| {
