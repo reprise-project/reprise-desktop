@@ -89,6 +89,9 @@ impl FormDialog {
         };
         let ((w, h), mut form) = m.build(text, px, u);
         form.carry(&self.form);
+        if let Measured::EndSession(_) = m {
+            reprisekit::controls::endsession::clamp_top(&mut form);
+        }
         let (x, y) = FORM_CLIENT;
         form.origin = FORM_CLIENT;
         self.size = (w + 2 * x, h + x + y);

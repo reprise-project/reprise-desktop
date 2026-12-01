@@ -50,6 +50,7 @@ fn measured_forms() -> Vec<Measured> {
             icon: None,
             critical: false,
             unchecked: false,
+            room: None,
         }),
         Measured::Location(locationprompt::Fields {
             program: "Maps".into(),
@@ -250,6 +251,35 @@ fn the_tray_customize_dialog_fits_a_small_output_at_200() {
         let parts = tray.layout(&text, huge.fonts.size_px, (0, 0));
         assert!(parts.cancel.right() <= client.0, "{i:?}");
         assert!(parts.cancel.bottom() <= client.1, "{i:?}");
+    }
+}
+
+#[test]
+fn the_session_end_box_gives_up_list_rows_to_fit_a_short_work_area() {
+    use reprisekit::controls::endsession;
+    use reprisekit::interface::Interface;
+    const SHORT: (i32, i32) = (720, 396);
+    let text = tahoma();
+    let list_h = |d: &mut Dialog| {
+        d.end_session_form()
+            .unwrap()
+            .item(endsession::LIST)
+            .unwrap()
+            .rect
+            .height
+    };
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let theme = reprisekit::interfaces::theme_for(i).with_text_size(150);
+        let mut d = opened_measured(&measured_forms()[0], &theme, &text);
+        d.fit_in(&theme, &text, AREA_1080P);
+        assert_eq!(list_h(&mut d), 106, "{i:?}: six rows on a tall screen");
+        d.fit_in(&theme, &text, SHORT);
+        let size = DialogLayout::compute(&theme, &text, &d).size;
+        assert!(size.1 <= SHORT.1, "{i:?}: {size:?}");
+        let h = list_h(&mut d);
+        assert!((2 * 17 + 4..106).contains(&h), "{i:?}: a shorter list, {h}");
+        d.fit_in(&theme, &text, (720, 120));
+        assert_eq!(list_h(&mut d), 2 * 17 + 4, "{i:?}: never under two rows");
     }
 }
 

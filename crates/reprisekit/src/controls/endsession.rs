@@ -38,6 +38,9 @@ pub struct Fields {
     /// The host could not check whether the programs have unsaved work, and End Now asks them to
     /// close: the text says so.
     pub unchecked: bool,
+    /// The client height at 100% the prompt must fit in, on a short screen: its list gives up
+    /// rows for it, down to [`MIN_ROWS`], and scrolls.
+    pub room: Option<i32>,
 }
 
 impl Fields {
@@ -106,12 +109,17 @@ const TEXT_Y: i32 = 16;
 const MARGIN: i32 = 11;
 const GAP: i32 = 10;
 const LIST_ROWS: i32 = 6;
-const LIST_H: i32 = LIST_ROWS * listbox::ROW_H + 4;
+pub const MIN_ROWS: i32 = 2;
 const BUTTON_GAP_Y: i32 = 12;
+
+fn list_h(rows: i32) -> i32 {
+    rows * listbox::ROW_H + 4
+}
 
 struct Plan {
     intro: Vec<String>,
     list_y: i32,
+    list_h: i32,
     outro: Vec<String>,
     outro_y: i32,
     button_y: i32,
@@ -123,19 +131,26 @@ fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Plan {
     let intro = crate::text::wrap(text, &f.intro(), u.len(W - TEXT_X - MARGIN), px);
     let intro_end = TEXT_Y + intro.len() as i32 * LINE_H;
     let list_y = intro_end.max(ICON_XY.1 + ICON) + GAP;
-    let outro_y = list_y + LIST_H + GAP;
     let outro = crate::text::wrap(text, &f.outro(), u.len(W - 2 * MARGIN), px);
+    let below_list = GAP + outro.len() as i32 * LINE_H + BUTTON_GAP_Y + BUTTON_H + MARGIN;
+    let over = f
+        .room
+        .map_or(0, |room| list_y + list_h(LIST_ROWS) + below_list - room);
+    let rows = (LIST_ROWS - (over.max(0) + listbox::ROW_H - 1) / listbox::ROW_H).max(MIN_ROWS);
+    let list_h = list_h(rows);
+    let outro_y = list_y + list_h + GAP;
     let button_y = outro_y + outro.len() as i32 * LINE_H + BUTTON_GAP_Y;
     Plan {
         intro,
         list_y,
+        list_h,
         outro,
         outro_y,
         button_y,
     }
 }
 
-/// The client size the prompt needs. It depends on the goal and `critical` alone, so
+/// The client size the prompt needs. It depends on the goal, `critical` and `room` alone, so
 /// refilling the list never moves the frame.
 pub fn client(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> (i32, i32) {
     (W, plan(f, text, px, u).button_y + BUTTON_H + MARGIN)
@@ -170,7 +185,7 @@ pub fn form(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
     ));
     items.push(Item::new(
         LIST,
-        Rect::new(MARGIN, p.list_y, W - 2 * MARGIN, LIST_H),
+        Rect::new(MARGIN, p.list_y, W - 2 * MARGIN, p.list_h),
         Control::ListBox {
             list: list(&f.rows),
             icons: Vec::new(),
@@ -221,9 +236,29 @@ pub fn critical(form: &Form) -> bool {
     )
 }
 
+/// The rows a list framed in `rect` shows whole.
+fn shown(rect: Rect) -> usize {
+    ((rect.height - 4) / listbox::ROW_H).max(1) as usize
+}
+
+/// Keeps the list's first row in reach once a refit carried it (`Form::carry`) into a list
+/// that shows more rows.
+pub fn clamp_top(form: &mut Form) {
+    let Some(item) = form.item_mut(LIST) else {
+        return;
+    };
+    let shown = shown(item.rect);
+    if let Control::ListBox { list: lb, .. } = &mut item.control {
+        lb.top = lb.top.min(lb.items.len().saturating_sub(shown));
+    }
+}
+
 pub fn set_rows(form: &mut Form, rows: &[Row]) -> bool {
-    let Some(Control::ListBox { list: lb, .. }) = form.item_mut(LIST).map(|i| &mut i.control)
-    else {
+    let Some(item) = form.item_mut(LIST) else {
+        return false;
+    };
+    let shown = shown(item.rect);
+    let Control::ListBox { list: lb, .. } = &mut item.control else {
         return false;
     };
     let mut new = list(rows);
@@ -234,9 +269,7 @@ pub fn set_rows(form: &mut Form, rows: &[Row]) -> bool {
         .selected
         .and_then(|i| lb.items.get(i))
         .and_then(|name| new.items.iter().position(|n| n == name));
-    new.top = lb
-        .top
-        .min(new.items.len().saturating_sub(LIST_ROWS as usize));
+    new.top = lb.top.min(new.items.len().saturating_sub(shown));
     *lb = new;
     true
 }
@@ -275,6 +308,7 @@ mod tests {
             icon: None,
             critical: false,
             unchecked: false,
+            room: None,
         }
     }
 
@@ -390,6 +424,49 @@ mod tests {
         assert_eq!((cancel.right(), cancel.bottom()), (w - 11, h - 11));
         assert_eq!(end.right() + 6, cancel.x);
         assert_eq!((end.width, end.height), (75, 23));
+    }
+
+    #[test]
+    fn a_room_shorter_than_the_prompt_takes_list_rows_down_to_two() {
+        let (text, px) = rend();
+        let whole = client(&fields(), &text, px, TextUnits::ONE).1;
+        let list_h = |room| {
+            let f = Fields {
+                room: Some(room),
+                ..fields()
+            };
+            let form = form(&f, &text, px, TextUnits::ONE);
+            let size = client(&f, &text, px, TextUnits::ONE);
+            (form.item(LIST).unwrap().rect.height, size.1)
+        };
+        assert_eq!(list_h(whole), (106, whole), "room enough keeps six rows");
+        assert_eq!(list_h(whole - 1), (89, whole - 17));
+        assert_eq!(list_h(whole - 40), (55, whole - 51));
+        assert_eq!(list_h(10), (38, whole - 68), "two rows at least");
+    }
+
+    #[test]
+    fn a_list_given_its_rows_back_scrolls_up_to_show_them() {
+        let (text, px) = rend();
+        let f = Fields {
+            rows: (0..6).map(|i| row(&format!("Program {i}"), "")).collect(),
+            ..fields()
+        };
+        let short = Fields {
+            room: Some(10),
+            ..f.clone()
+        };
+        let mut old = form(&short, &text, px, TextUnits::ONE);
+        if let Some(Control::ListBox { list, .. }) = old.item_mut(LIST).map(|i| &mut i.control) {
+            list.top = 4;
+        }
+        let mut tall = form(&f, &text, px, TextUnits::ONE);
+        tall.carry(&old);
+        clamp_top(&mut tall);
+        let Some(Control::ListBox { list, .. }) = tall.item(LIST).map(|i| &i.control) else {
+            panic!("no list");
+        };
+        assert_eq!(list.top, 0, "six rows shown from the first");
     }
 
     #[test]
