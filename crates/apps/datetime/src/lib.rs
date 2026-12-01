@@ -92,6 +92,30 @@ fn regional_format(locale: &str, example: &str) -> String {
     )
 }
 
+/// The zone panel's line for `zone` at `now`: the time there and its offset from UTC; empty when
+/// the zone does not load.
+fn zone_time(zone: &str, now: jiff::Timestamp) -> String {
+    let Ok(tz) = jiff::tz::TimeZone::get(zone) else {
+        return String::new();
+    };
+    let there = tz.to_datetime(now);
+    let mut tm = reprisefs::locale::localtime(now.as_second());
+    tm.tm_hour = i32::from(there.hour());
+    tm.tm_min = i32::from(there.minute());
+    tr!(
+        "zone-time",
+        time = reprisefs::locale::short_time(&tm),
+        offset = utc_offset(tz.to_offset(now).seconds())
+    )
+}
+
+/// `secs` east of UTC as "+05:30".
+fn utc_offset(secs: i32) -> String {
+    let sign = if secs < 0 { '-' } else { '+' };
+    let min = secs.unsigned_abs() / 60;
+    format!("{sign}{:02}:{:02}", min / 60, min % 60)
+}
+
 fn start_ticker(waker: repriseapp::Waker) {
     std::thread::spawn(move || {
         loop {
@@ -288,7 +312,7 @@ impl App for DateTimeApp {
             return;
         }
         let s = self.ensure();
-        s.fit(forms.text);
+        s.set_zone_time(&zone_time(&s.pending_zone(), jiff::Timestamp::now()));
         c.fill_rect(c.bounds(), forms.colors.button_face);
         propsheet::draw(
             c,
@@ -339,6 +363,7 @@ impl DateTimeApp {
             return self.close();
         }
         let s = self.ensure();
+        s.set_zone_time(&zone_time(&s.pending_zone(), jiff::Timestamp::now()));
         let Some(ev) = sheet_input(&mut s.sheet, &ev, ctx) else {
             return Reply::none();
         };
@@ -428,6 +453,19 @@ mod tests {
                 "Regional format: English (United States), 9/24/2026"
             );
         }
+    }
+
+    #[test]
+    fn the_zone_panel_gives_the_time_there_and_its_offset() {
+        assert_eq!(utc_offset(0), "+00:00");
+        assert_eq!(utc_offset(19_800), "+05:30");
+        assert_eq!(utc_offset(-12_600), "-03:30");
+        let noon: jiff::Timestamp = "2026-09-24T12:00:00Z".parse().unwrap();
+        let line = zone_time("Asia/Kolkata", noon);
+        assert!(line.ends_with("(UTC+05:30)"), "{line}");
+        assert!(line.contains(":30"), "half past in Kolkata: {line}");
+        assert!(zone_time("America/New_York", noon).ends_with("(UTC-04:00)"));
+        assert_eq!(zone_time("Nowhere/Atlantis", noon), "");
     }
 
     fn ok() -> Outcome {

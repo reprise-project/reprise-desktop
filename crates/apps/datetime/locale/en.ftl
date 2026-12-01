@@ -17,6 +17,8 @@ regional-format = Regional format: { $locale }, { $example }
 ## The Time Zone tab
 auto-zone = Set time &zone automatically
 dst = Automatically adjust clock for daylight saving changes
+# Under the zone's city and region: $time is the time there now, $offset its offset from UTC ("+05:30").
+zone-time = { $time } (UTC{ $offset })
 # Under "Set time zone automatically" while it cannot be turned on.
 blocked-no-geoclue = Install geoclue, the location service, first.
 blocked-location-off = Turn on Location in Settings > Privacy first.
