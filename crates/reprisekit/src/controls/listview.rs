@@ -1140,6 +1140,23 @@ pub fn title_width(title: &str, text: &TextRenderer, p: &Paint, px: u32, u: Text
     u.design(text.measure(title, false, px) + inset)
 }
 
+/// [`title_width`] for `col`'s title while its column is sorted, with room for the arrow where
+/// it sits beside the title.
+pub fn sorted_title_width(
+    col: &Column,
+    text: &TextRenderer,
+    p: &Paint,
+    px: u32,
+    u: TextUnits,
+) -> i32 {
+    let probe = Rect::new(0, 0, 1000, HEADER_H);
+    let p1 = Paint { s: 1, ..*p };
+    let item = header_widgets::item_title_rect(&p1, probe, Interaction::Idle, true);
+    let beside = !p.look.controls_at_100().header_arrow_over;
+    let (room, _) = title_room(&p1, col, item, beside);
+    u.design(text.measure(&col.header_text(), false, px) + probe.width - room.width)
+}
+
 /// The 100% width that shows every cell of column `i` of `rows` (a list without check boxes)
 /// whole in `text` at `px`, columns grown by `u`.
 pub fn cells_width<R: Rows>(rows: &R, i: usize, text: &TextRenderer, px: u32, u: TextUnits) -> i32 {
