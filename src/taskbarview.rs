@@ -641,6 +641,7 @@ impl State {
         }
         self.bars = bars;
         crate::trayflyout::bar_redrawn(self, None);
+        self.mark_task_overflow();
         for (was, nodes) in asks {
             self.redraw_nodes(was, &nodes);
         }

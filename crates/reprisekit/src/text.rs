@@ -17,7 +17,7 @@ use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 use unicode_segmentation::UnicodeSegmentation;
 
-/// Fewest characters of a cut label [`TextRenderer::ellipsize_showing`] keeps.
+/// Fewest characters (grapheme clusters) of a cut label [`TextRenderer::ellipsize_showing`] keeps.
 pub const LEAST_SHOWN: usize = 2;
 
 /// Whether `c` is a format character (Unicode's Cf) or a line or paragraph separator.
@@ -1502,7 +1502,7 @@ impl TextRenderer {
         let cut = self.ellipsize(text, width, bold, size_px);
         if let std::borrow::Cow::Owned(s) = &cut {
             let kept = s.strip_suffix("...").unwrap_or_default();
-            if kept.chars().count() < LEAST_SHOWN {
+            if kept.graphemes(true).count() < LEAST_SHOWN {
                 return None;
             }
         }

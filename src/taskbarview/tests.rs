@@ -933,6 +933,7 @@ fn a_window_behind_the_more_cell_that_wants_attention_lights_the_cell_and_marks_
     let shown = bar.layout.tasks.len();
     assert!(bar.layout.more.is_some(), "twelve buttons overrun 640 px");
     let hidden = bar.slots[shown + 1].windows[0];
+    let later = bar.slots[shown + 2].windows[0];
     assert_eq!(more(&h), Attention::None);
     assert_eq!(more_said(&h), None);
 
@@ -947,10 +948,18 @@ fn a_window_behind_the_more_cell_that_wants_attention_lights_the_cell_and_marks_
     assert_eq!(got.iter().filter(|m| m.0).count(), 1);
     assert_eq!(got[1], wants, "the second hidden window's row is bold");
 
+    h.state.ask_attention(later);
+    h.state.redraw_taskbars();
+    assert_eq!(
+        marks(&h)[2],
+        wants,
+        "an ask while the menu is open marks its row"
+    );
     h.state.close_menu();
 
     h.state.focus_window(hidden);
+    h.state.focus_window(later);
     h.state.redraw_taskbars();
-    assert_eq!(more(&h), Attention::None, "the window is answered");
+    assert_eq!(more(&h), Attention::None, "the windows are answered");
     assert_eq!(more_said(&h), None);
 }

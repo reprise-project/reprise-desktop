@@ -107,6 +107,30 @@ impl State {
         self.push_overflow(output, more, items, kind, waits);
     }
 
+    /// Marks the open task » menu's rows whose windows want attention now; called as the bar
+    /// redraws, so an ask or an answer shows while the menu is open.
+    pub(crate) fn mark_task_overflow(&mut self) {
+        let Some(m) = self.menus.first() else { return };
+        let MenuKind::TaskOverflow { bar, keys } = &m.kind else {
+            return;
+        };
+        let Some(b) = self.bar(*bar) else { return };
+        let asks: Vec<bool> = (keys.iter())
+            .map(|key| {
+                crate::taskbar::find_task(&b.slots, key)
+                    .and_then(|i| b.slots.get(i))
+                    .is_some_and(|slot| self.latest_ask(std::slice::from_ref(slot)).is_some())
+            })
+            .collect();
+        let mut changed = false;
+        for (item, asks) in self.menus[0].items.iter_mut().zip(asks) {
+            changed |= mark_attention(item, asks);
+        }
+        if changed {
+            self.redraw_menu(0);
+        }
+    }
+
     /// The menu off the Quick Launch band's » cell: the launchers the band hides, each with its
     /// icon and name.
     pub fn open_quick_overflow(&mut self, tree: TreeId) {
@@ -148,10 +172,15 @@ impl State {
     ) {
         let style = MenuStyle::context(&self.config.theme, ContextBitmaps::Icons);
         let usable = self.usable_area(Some(&output));
+        // A task row turns bold as its window asks while the menu is open, so each is laid out bold.
+        let measured: Vec<MenuItem> = match kind {
+            MenuKind::TaskOverflow { .. } => items.iter().map(|i| i.clone().bold(true)).collect(),
+            _ => items.clone(),
+        };
         let layout = (style.at_scale(self.draw_scale_at(Some(&output)))).layout_in(
             &self.config.theme,
             &self.text,
-            &items,
+            &measured,
             usable,
         );
         let p = self.bar_placement(&output);
