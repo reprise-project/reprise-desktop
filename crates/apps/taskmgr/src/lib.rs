@@ -852,13 +852,17 @@ impl TaskMgr {
         }
         self.svc.list.fit_last(lay.svc_list, ctx);
         // The process list nearly always scrolls: fill beside its bar, or a horizontal one appears.
-        // The last column never fills less than its own width and title: past that the list
-        // scrolls sideways.
+        // The last column never fills less than its own width and title (with the arrow while
+        // sorted): past that the list scrolls sideways.
         let last = self.procs.view.columns.len() - 1;
         (self.procs.view).fill_beside_bar(last, r, &ctx.theme.controls());
         if let (Some(&c), Some(col)) = (self.columns.last(), self.procs.view.columns.last_mut()) {
             let (p, px) = (ctx.theme.paint(), ctx.theme.fonts.size_px);
-            let title = listview::title_width(&col.title, &ctx.text, &p, px, ctx.theme.text);
+            let title = if self.procs.view.sort.is_some_and(|(i, _)| i == last) {
+                listview::sorted_title_width(col, &ctx.text, &p, px, ctx.theme.text)
+            } else {
+                listview::title_width(&col.title, &ctx.text, &p, px, ctx.theme.text)
+            };
             let own = self
                 .widths
                 .get(&c)
@@ -1536,6 +1540,10 @@ impl TaskMgr {
             _ => columns::spec(c).ascending,
         };
         self.sort = (c, ascending);
+        let last = Some(self.columns.len() - 1);
+        let was = self.procs.view.sort.map(|(i, _)| i);
+        // The last column's floor is its sorted title's width while it has the arrow.
+        self.refit |= was != Some(col) && (was == last || Some(col) == last);
         self.procs.view.sort = Some((col, ascending));
         self.refresh_procs();
     }

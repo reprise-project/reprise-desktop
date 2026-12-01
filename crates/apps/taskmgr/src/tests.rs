@@ -972,6 +972,30 @@ fn a_last_column_past_the_lists_width_keeps_its_width_and_the_list_scrolls_acros
 }
 
 #[test]
+fn a_sorted_last_column_past_the_lists_width_shows_its_title_whole_beside_the_arrow() {
+    reprisekit::pins::fonts();
+    let mut ctx = themed_ctx(Theme::default().with_text_size(125));
+    let mut t = loaded(&mut ctx);
+    open(&mut t, &mut ctx, Page::Processes);
+    let hidden: Vec<&str> = (columns::SPECS.iter())
+        .filter(|s| !s.shown && s.col != ProcColumn::CommandLine)
+        .map(|s| s.key)
+        .collect();
+    pick_columns(&mut t, &mut ctx, &hidden);
+    let last = t.columns.len() - 1;
+    t.sort_by(last);
+    pages::follow_form(&mut t, &ctx);
+    let r = pages::layout(&t, &ctx).list_area;
+    let lay = t.procs.layout(r, &ctx);
+    let (p, px) = (ctx.theme.paint(), ctx.theme.fonts.size_px);
+    let over = listview::header_overflows(&t.procs.view, &lay, &ctx.text, &p, px);
+    assert!(
+        !over.iter().any(|&(i, _)| i == last),
+        "the sorted last column's title fits beside its arrow: {over:?}"
+    );
+}
+
+#[test]
 fn columns_widths_and_view_picks_persist_in_the_state_file() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("taskmgr.toml");
