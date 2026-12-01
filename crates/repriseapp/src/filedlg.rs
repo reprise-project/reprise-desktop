@@ -2258,7 +2258,7 @@ impl Host {
 
     /// [`Host::resolve`], with whether a file is at the path: `None` for a folder or when the
     /// stat failed (no access, a loop), so only a definite answer refuses an open.
-    fn resolve_probed(&mut self, name: &str) -> Result<(Resolved, Option<bool>), String> {
+    pub fn resolve_probed(&mut self, name: &str) -> Result<(Resolved, Option<bool>), String> {
         let base = self.folder.and_then(|id| self.folders.path(id));
         let home = std::env::var_os("HOME").map(PathBuf::from);
         let path = reprisefs::dialogops::typed_path(base, name, home.as_deref(), &self.aliases)?;

@@ -47,16 +47,16 @@ fn decide(
 ) -> Decision {
     let mut paths = Vec::new();
     for n in names {
-        match host.resolve(n) {
+        match host.resolve_probed(n) {
             Err(msg) => return Decision::Error(msg),
-            Ok(Resolved::Folder(id, p)) => {
+            Ok((Resolved::Folder(id, p), _)) => {
                 if !folder_mode {
                     return Decision::Navigate(id);
                 }
                 paths.push(p);
             }
-            Ok(Resolved::File(p)) => {
-                if folder_mode || (kind == Kind::Open && !p.exists()) {
+            Ok((Resolved::File(p), found)) => {
+                if folder_mode || (kind == Kind::Open && found == Some(false)) {
                     return Decision::Error(reprisefs::dialogops::not_found_text(&p));
                 }
                 paths.push(p);
@@ -607,6 +607,26 @@ mod tests {
             decide(Kind::Open, false, &mut h, &["sub".into()], &[]),
             Decision::Navigate(_)
         ));
+        std::fs::remove_dir_all(&t).ok();
+    }
+
+    #[test]
+    fn open_hands_a_file_it_may_not_look_at_to_the_program() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tmp("open-locked");
+        std::fs::create_dir_all(t.join("locked")).unwrap();
+        std::fs::set_permissions(t.join("locked"), std::fs::Permissions::from_mode(0o600)).unwrap();
+        // Root looks into any folder, so there is nothing to check.
+        if t.join("locked/a.txt").try_exists().is_ok() {
+            std::fs::remove_dir_all(&t).ok();
+            return;
+        }
+        let mut h = host(&t);
+        assert_eq!(
+            decide(Kind::Open, false, &mut h, &["locked/a.txt".into()], &[]),
+            Decision::Done(vec![t.join("locked/a.txt")])
+        );
+        std::fs::set_permissions(t.join("locked"), std::fs::Permissions::from_mode(0o700)).unwrap();
         std::fs::remove_dir_all(&t).ok();
     }
 
