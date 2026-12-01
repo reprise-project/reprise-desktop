@@ -2173,15 +2173,33 @@ fn the_resize_and_effect_dialogs_are_pinned_in_each_interface() {
                 .unwrap()
                 .size;
             ctx.size = size;
-            let mut c = Canvas::new(size.0 as u32, size.1 as u32);
-            p.draw(DIALOG, &mut c, &ctx);
-            if std::env::var_os("REPRISE_PAINT_PREVIEW").is_some() {
-                reprisekit::raster::write_preview(&c, &format!("paint-{look:?}-{kind:?}"));
+            for s in [1, 2] {
+                let mut c = Canvas::with_scale(size.0 as u32, size.1 as u32, s);
+                ctx.at_scale(s, |ctx| p.draw(DIALOG, &mut c, ctx));
+                if std::env::var_os("REPRISE_PAINT_PREVIEW").is_some() {
+                    let name = format!("paint-{look:?}-{kind:?}-{s}");
+                    reprisekit::raster::write_preview(&c, &name);
+                }
+                let name = match s {
+                    1 => format!("{look:?} {kind:?}"),
+                    _ => format!("{look:?} {kind:?} @{s}"),
+                };
+                got.push((name, fnv(&c)));
             }
-            got.push((format!("{look:?} {kind:?}"), fnv(&c)));
         }
     }
     check_pins("dialogs", &got);
+}
+
+#[test]
+fn the_effect_dialogs_fit_their_text() {
+    use dialogs::Fx;
+    let over = reprisekit::interfaces::form_overflows(|_, _, _| {
+        [Fx::Brightness, Fx::Blur, Fx::Sharpen, Fx::Hue]
+            .map(|fx| (format!("{fx:?}"), dialogs::effect_form(fx)))
+            .into()
+    });
+    assert!(over.is_empty(), "{}", over.join("\n"));
 }
 
 #[test]
