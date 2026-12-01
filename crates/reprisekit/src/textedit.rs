@@ -1217,6 +1217,7 @@ pub mod keysym {
     pub const F3: u32 = 0xffc0;
     pub const F4: u32 = 0xffc1;
     pub const F5: u32 = 0xffc2;
+    pub const F6: u32 = 0xffc3;
     pub const F10: u32 = 0xffc7;
     pub const F11: u32 = 0xffc8;
     pub const MENU: u32 = 0xff67;
