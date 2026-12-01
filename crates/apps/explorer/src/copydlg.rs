@@ -97,17 +97,11 @@ impl Progress {
     }
 
     /// The job is over, having dealt with `done` items: a job whose dialog was up but not focused
-    /// leaves a balloon with what was done or why it stopped. A cancelled job says nothing.
+    /// leaves a balloon with what was done or why it stopped. A cancelled job, or one that did
+    /// nothing after its failure box, says nothing.
     pub fn ended(&self, done: usize, failed: Option<&(String, String)>) {
-        let Some(shown) = self.shown.as_ref().filter(|s| !s.focused) else {
+        let Some((summary, body)) = self.end_note(done, failed) else {
             return;
-        };
-        if self.meter.cancelled() {
-            return;
-        }
-        let (summary, body) = match failed {
-            Some((title, text)) => (title.to_string(), text.clone()),
-            None => shown.cp.ended_note(done),
         };
         std::thread::spawn(move || {
             if let Err(e) =
@@ -116,6 +110,18 @@ impl Progress {
                 log::warn!("explorer: the job's balloon: {e}");
             }
         });
+    }
+
+    /// The balloon [`Progress::ended`] leaves, if any.
+    fn end_note(&self, done: usize, failed: Option<&(String, String)>) -> Option<(String, String)> {
+        let shown = self.shown.as_ref().filter(|s| !s.focused)?;
+        if self.meter.cancelled() {
+            return None;
+        }
+        match failed {
+            Some((title, text)) => Some((title.to_string(), text.clone())),
+            None => shown.cp.ended_note(done),
+        }
     }
 }
 
@@ -380,11 +386,11 @@ pub(crate) fn combined(jobs: &[(f64, bool)]) -> Option<(f64, bool)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{COPY, Color, Shown, combined};
+    use super::{COPY, Color, Progress, Shown, combined};
     use crate::commands::Command;
     use crate::place::Place;
     use repriseapp::{Event, FileClip, KeyInput, Mods};
-    use reprisekit::controls::copyprogress::{CopyProgress, Status};
+    use reprisekit::controls::copyprogress::{CopyProgress, Kind, Status};
     use reprisekit::textedit::{EditKey, keysym};
 
     /// The bytes in the folder [`held_on_its_failure_box`] fails on.
@@ -420,6 +426,19 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
         (home, ctx, ex)
+    }
+
+    #[test]
+    fn a_job_whose_window_was_up_and_that_dealt_with_nothing_leaves_no_balloon() {
+        let meter = std::sync::Arc::new(reprisefs::progress::Meter::default());
+        let mut p = Progress::new(meter, Kind::Copy, "Sub".into(), "Sub".into());
+        let cp = CopyProgress::new(p.kind, &p.from, &p.to, Color::rgb(0, 0, 128));
+        p.shown = Some(Shown { cp, focused: false });
+        assert_eq!(p.end_note(0, None), None, "nothing was copied");
+        let failed = ("Can't copy".to_string(), "Sub".to_string());
+        assert_eq!(p.end_note(0, Some(&failed)), Some(failed.clone()));
+        let (summary, _) = p.end_note(2, None).expect("a balloon");
+        assert_eq!(summary, "Copied 2 items");
     }
 
     /// What the paste's window shows.
