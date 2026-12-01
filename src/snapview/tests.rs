@@ -1936,3 +1936,26 @@ fn a_maximized_window_dragged_sideways_along_the_top_band_comes_out_restored() {
     caption_drag(&mut h, &mut c, t.id, &[(700.0, 10.0), (900.0, 10.0)]);
     assert!(!h.state.win(t.id).expect("window").maximized);
 }
+
+#[test]
+fn super_shift_up_and_down_carry_a_window_between_stacked_outputs() {
+    let mut h = crate::harness::Harness::new();
+    let upper = h.add_output("TEST-1", 1280, 720, Some((0, 0)));
+    let lower = h.add_output("TEST-2", 1440, 900, Some((71, 720)));
+    h.dispatch();
+    let mut c = h.connect();
+    let w = h.map_toplevel(&mut c, "test.app", 300, 200).id;
+    h.state.move_to(w, 200, 900);
+    h.roundtrip(&mut c);
+    h.state.focus_window(w);
+    let on = |h: &crate::harness::Harness, o: &Output| {
+        let r = h.state.win(w).expect("window").frame_rect();
+        h.state.usable_area(Some(o)).contains(r.x, r.y)
+    };
+    super_shift_arrow(&mut h, &mut c, KEY_LEFT);
+    assert!(on(&h, &lower), "nothing beside it");
+    super_shift_arrow(&mut h, &mut c, KEY_UP);
+    assert!(on(&h, &upper), "Up to the output above");
+    super_shift_arrow(&mut h, &mut c, KEY_DOWN);
+    assert!(on(&h, &lower), "Down to the one below");
+}

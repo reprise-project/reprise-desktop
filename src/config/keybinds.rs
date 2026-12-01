@@ -54,8 +54,8 @@ pub enum Action {
     Notifications,
     NightLight,
     Snap(crate::snap::Dir),
-    /// Carry the focused window to the next screen (true) or the previous one.
-    MoveToOutput(bool),
+    /// Carry the focused window to the screen that way.
+    MoveToOutput(crate::snap::Dir),
     SnapLayouts,
     DisplaySwitcher,
     Zoom(crate::magnifier::ZoomStep),
@@ -127,6 +127,7 @@ impl Action {
                 command.ok_or("spawn needs a command")?.to_string(),
             ));
         }
+        let action = repriseconf::keybind::current_name(action);
         if let Some((_, a)) = NAMED_ACTIONS.iter().find(|(n, _)| *n == action) {
             return Ok(a.clone());
         }
@@ -189,8 +190,19 @@ pub(crate) const NAMED_ACTIONS: &[(&str, Action)] = &[
     ("snap-up", Action::Snap(crate::snap::Dir::Up)),
     ("snap-down", Action::Snap(crate::snap::Dir::Down)),
     ("snap-layouts", Action::SnapLayouts),
-    ("move-output-prev", Action::MoveToOutput(false)),
-    ("move-output-next", Action::MoveToOutput(true)),
+    (
+        "move-output-left",
+        Action::MoveToOutput(crate::snap::Dir::Left),
+    ),
+    (
+        "move-output-right",
+        Action::MoveToOutput(crate::snap::Dir::Right),
+    ),
+    ("move-output-up", Action::MoveToOutput(crate::snap::Dir::Up)),
+    (
+        "move-output-down",
+        Action::MoveToOutput(crate::snap::Dir::Down),
+    ),
     ("display-switcher", Action::DisplaySwitcher),
     ("zoom-in", Action::Zoom(crate::magnifier::ZoomStep::In)),
     ("zoom-out", Action::Zoom(crate::magnifier::ZoomStep::Out)),

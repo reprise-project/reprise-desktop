@@ -168,7 +168,7 @@ pub(super) fn read_shortcuts(item: &Item) -> Option<Vec<Shortcut>> {
             .filter_map(|t| {
                 Some(Shortcut {
                     keys: text(*t, "keys")?,
-                    action: text(*t, "action")?,
+                    action: repriseconf::keybind::current_name(&text(*t, "action")?).into(),
                     command: text(*t, "command").unwrap_or_default(),
                 })
             })

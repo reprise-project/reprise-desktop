@@ -1180,7 +1180,7 @@ fn validate_refuses_a_snap_layout_the_compositor_would() {
 #[test]
 fn shortcuts_default_to_the_compositors_list() {
     let s = load("");
-    assert_eq!(s.shortcuts.len(), 63);
+    assert_eq!(s.shortcuts.len(), 65);
     assert_eq!(
         s.shortcuts[0],
         Shortcut::new("Super+Return", "terminal", "")
@@ -1199,11 +1199,11 @@ fn shortcuts_default_to_the_compositors_list() {
         Shortcut::new("Super+Down", "snap-down", "")
     );
     assert_eq!(
-        s.shortcuts[23],
+        s.shortcuts[25],
         Shortcut::new("Super+Ctrl+Shift+Right", "desktop-carry-next", "")
     );
     assert_eq!(
-        s.shortcuts[25],
+        s.shortcuts[27],
         Shortcut::new("Alt+Sys_Req", "screenshot-window", "")
     );
     assert_eq!(validate(&s, &Settings::default()), Ok(()));
@@ -1233,6 +1233,17 @@ fn a_keybinds_table_in_the_file_layers_over_the_defaults() {
     want[q] = Shortcut::new("Super+q", "none", "");
     want.push(Shortcut::new("Super+F9", "lock", ""));
     assert_eq!(s.shortcuts, want);
+}
+
+#[test]
+fn an_old_screen_order_action_reads_as_its_direction() {
+    let text = "[[keybinds]]\nkeys = \"Super+F9\"\naction = \"move-output-prev\"\n";
+    let s = load(text);
+    assert!(
+        (s.shortcuts).contains(&Shortcut::new("Super+F9", "move-output-left", "")),
+        "{:?}",
+        s.shortcuts
+    );
 }
 
 #[test]
