@@ -543,6 +543,43 @@ fn down_in_the_field_steps_onto_the_first_shown_row() {
     assert!(s.search_focused);
 }
 
+#[test]
+fn enter_on_a_found_page_goes_into_it_and_never_presses_ok() {
+    let focused = |s: &PropSheet| s.open().focus().map(|f| s.open().items[f].id);
+    let mut s = filtered_link_sheet([false, true, false], [false, false]);
+    s.focus_search();
+    s.key(form::Key::Edit(EditKey::Insert("x".into())), None);
+    s.key(form::Key::Down, None);
+    assert_eq!((s.tabs.open, s.tabs.focused), (1, true));
+    assert_ne!(s.key(form::Key::Enter, None), Event::Ok);
+    assert_eq!(
+        (s.tabs.open, s.tabs.focused, s.search_focused),
+        (1, false, false)
+    );
+    assert_eq!(focused(&s), Some("check"), "the page's first control");
+
+    let mut s = list_sheet();
+    s.focus_list();
+    assert_eq!(
+        s.key(form::Key::Enter, None),
+        Event::Ok,
+        "with no query Enter on the list is OK"
+    );
+
+    let mut s = filtered_link_sheet([true; 3], [true; 2]);
+    s.row.search.key(EditKey::Insert("  ".into()));
+    s.focus_list();
+    assert!(!s.enter_goes_in(), "a blank query is no search");
+
+    let mut s = filtered_link_sheet([false; 3], [false; 2]);
+    s.row.search.key(EditKey::Insert("x".into()));
+    s.tabs.focused = true;
+    assert!(
+        !s.enter_goes_in(),
+        "nothing shows, so no row holds the keyboard"
+    );
+}
+
 /// With the open page's row hidden, the list taking the keyboard would show no row selected.
 #[test]
 fn the_list_takes_the_keyboard_on_the_first_shown_row_when_the_open_page_hides() {
