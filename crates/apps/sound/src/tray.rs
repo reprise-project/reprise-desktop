@@ -5,7 +5,9 @@
 
 use std::time::{Duration, Instant};
 
+use reprisekit::art::printbadge::{self, Badge};
 use reprisekit::pointer::DOUBLE_CLICK_SLOP;
+use reprisekit::raster::Canvas;
 use reprisekit::tr;
 use reprisetray::{Config, Icon, Msg, Node, Raise, Rows, Shown};
 
@@ -39,14 +41,14 @@ pub fn translate(msg: Msg) -> Option<TrayMsg> {
         // Any bus peer can send a delta; a full sweep of the slider is
         // twenty 5 % steps, so nothing past that means anything.
         Msg::Scroll(delta) => TrayMsg::Scroll(delta.clamp(-WHEEL_MAX, WHEEL_MAX)),
-        Msg::Clicked(_) => return menu(false).translate(msg),
+        Msg::Clicked(_) => return menu(false, true).translate(msg),
         Msg::BalloonClicked(_) | Msg::BalloonButton(..) => return None,
     })
 }
 
 /// The tray menu: the mixer window, the bold default, then the
-/// properties sheet, the mute toggle and Exit.
-pub fn menu(muted: bool) -> Rows<TrayMsg> {
+/// properties sheet, the mute toggle (greyed without a `device`) and Exit.
+pub fn menu(muted: bool, device: bool) -> Rows<TrayMsg> {
     let mut rows = Rows::default();
     rows.add(TrayMsg::VolumeControl, |id| {
         Node::row(id, tr!("menu-volume-control")).as_default()
@@ -54,37 +56,101 @@ pub fn menu(muted: bool) -> Rows<TrayMsg> {
     .add(TrayMsg::Properties, |id| {
         Node::row(id, tr!("menu-properties"))
     })
-    .add(TrayMsg::ToggleMute, |id| {
-        Node::toggle(id, tr!("menu-mute"), muted)
+    .add(TrayMsg::ToggleMute, |id| Node {
+        enabled: device,
+        ..Node::toggle(id, tr!("menu-mute"), muted)
     })
     .separator()
     .add(TrayMsg::Exit, |id| Node::row(id, tr!("menu-exit")));
     rows
 }
 
-pub fn menu_nodes(muted: bool) -> Vec<Node> {
-    menu(muted).into_nodes()
+pub fn menu_nodes(muted: bool, device: bool) -> Vec<Node> {
+    menu(muted, device).into_nodes()
 }
 
-/// The one line the host shows when the pointer rests on the icon.
-pub fn tooltip_text(volume: f64, mute: bool) -> String {
-    if mute {
-        tr!("tip-muted")
-    } else {
-        tr!(
+/// The default output's volume and mute, `None` when there is no output device.
+pub type Level = Option<(f64, bool)>;
+
+/// The theme icon [`no_device_icon`] badges.
+pub const NO_DEVICE_BASE: &str = "audio-volume-muted";
+/// The px size of [`no_device_icon`], as the other tray items' pixmaps.
+pub const ICON_PX: i32 = 16;
+
+/// The one line the host shows when the pointer rests on the icon, also the item's name.
+pub fn tooltip_text(level: Level) -> String {
+    match level {
+        None => tr!("tip-no-device"),
+        Some((_, true)) => tr!("tip-muted"),
+        Some((volume, false)) => tr!(
             "tip-volume",
             percent = ((volume * 100.0).round() as i64).to_string()
-        )
+        ),
     }
 }
 
-/// Everything the item shows for an icon name, tooltip and mute state.
-pub fn shown(icon: &str, tip: String, muted: bool) -> Shown {
+/// The theme icon for `level`; `None` with no device, which wears [`no_device_icon`].
+pub fn icon_name(level: Level) -> Option<&'static str> {
+    level.map(|(volume, mute)| repriseaudio::icon_for(volume, mute))
+}
+
+/// `speaker` (the theme's [`NO_DEVICE_BASE`] at [`ICON_PX`], if it has one) with the error badge
+/// over its bottom right.
+pub fn no_device_icon(speaker: Option<Canvas>) -> Icon {
+    let base = speaker.unwrap_or_else(|| Canvas::new(ICON_PX as u32, ICON_PX as u32));
+    let c = printbadge::apply(&base, &[Badge::Error]);
+    Icon::Pixmap {
+        size: c.device_size().0 as i32,
+        argb: c.to_argb_be(),
+    }
+}
+
+/// Everything the item shows for an icon, tooltip, mute state and whether there is a device.
+pub fn shown(icon: Icon, tip: String, muted: bool, device: bool) -> Shown {
     Shown {
-        icon: Icon::Name(icon.to_string()),
+        icon,
         tip,
         active: true,
-        nodes: menu_nodes(muted),
+        nodes: menu_nodes(muted, device),
+    }
+}
+
+/// How long the device list stays empty before the tray says there is no device. A login before
+/// WirePlumber made the nodes, a PipeWire restart or a profile switch empties it for a moment.
+pub const NO_DEVICE_HOLD: Duration = Duration::from_millis(1500);
+
+/// Holds back the no-device state until the device list has stayed empty for [`NO_DEVICE_HOLD`].
+#[derive(Default)]
+pub struct NoDeviceHold {
+    empty_since: Option<Instant>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Settled {
+    Show(Level),
+    /// Keep what the item shows. `wake_in` is set on the call that starts a hold: the wake then
+    /// ends it.
+    Keep {
+        wake_in: Option<Duration>,
+    },
+}
+
+impl NoDeviceHold {
+    pub fn settle(&mut self, level: Level, now: Instant) -> Settled {
+        if level.is_some() {
+            self.empty_since = None;
+            return Settled::Show(level);
+        }
+        match self.empty_since {
+            None => {
+                self.empty_since = Some(now);
+                Settled::Keep {
+                    wake_in: Some(NO_DEVICE_HOLD),
+                }
+            }
+            Some(t) if now.duration_since(t) >= NO_DEVICE_HOLD => Settled::Show(None),
+            Some(_) => Settled::Keep { wake_in: None },
+        }
     }
 }
 
@@ -147,7 +213,12 @@ pub fn start(waker: repriseapp::Waker) -> reprisetray::Started {
     };
     reprisetray::start(
         config,
-        shown("audio-volume-high", "Volume".to_string(), false),
+        shown(
+            Icon::Name("audio-volume-high".to_string()),
+            tr!("tray-title"),
+            false,
+            true,
+        ),
         std::sync::Arc::new(move || waker.wake()),
     )
 }
@@ -158,7 +229,7 @@ mod tests {
 
     #[test]
     fn menu_has_five_rows() {
-        let nodes = menu_nodes(false);
+        let nodes = menu_nodes(false, true);
         assert_eq!(nodes.len(), 5);
         assert_eq!(nodes[0].id, Rows::id(&TrayMsg::VolumeControl));
         assert_eq!(nodes[0].label, "Open Volume Control");
@@ -169,6 +240,7 @@ mod tests {
         assert_eq!(nodes[2].id, Rows::id(&TrayMsg::ToggleMute));
         assert_eq!(nodes[2].label, "Mute");
         assert_eq!(nodes[2].toggle, Some(false));
+        assert!(nodes[2].enabled);
         assert!(nodes[3].separator);
         assert_eq!(nodes[4].id, Rows::id(&TrayMsg::Exit));
         assert_eq!(nodes[4].label, "Exit");
@@ -176,8 +248,21 @@ mod tests {
 
     #[test]
     fn mute_row_follows_the_state() {
-        assert_eq!(menu_nodes(true)[2].toggle, Some(true));
-        assert_eq!(menu_nodes(false)[2].toggle, Some(false));
+        assert_eq!(menu_nodes(true, true)[2].toggle, Some(true));
+        assert_eq!(menu_nodes(false, true)[2].toggle, Some(false));
+    }
+
+    #[test]
+    fn with_no_device_the_mute_row_greys() {
+        let nodes = menu_nodes(false, false);
+        assert_eq!(nodes[2].id, Rows::id(&TrayMsg::ToggleMute));
+        assert!(!nodes[2].enabled);
+        assert!(
+            nodes
+                .iter()
+                .filter(|n| n.id != nodes[2].id)
+                .all(|n| n.enabled)
+        );
     }
 
     #[test]
@@ -203,7 +288,7 @@ mod tests {
             translate(Rows::clicked(&TrayMsg::Exit)),
             Some(TrayMsg::Exit)
         );
-        assert_eq!(translate(Msg::Clicked(menu_nodes(false)[3].id)), None);
+        assert_eq!(translate(Msg::Clicked(menu_nodes(false, true)[3].id)), None);
         assert_eq!(translate(Msg::Scroll(-1)), Some(TrayMsg::Scroll(-1)));
         // A peer's absurd delta is a full sweep, not an overflow later.
         assert_eq!(translate(Msg::Scroll(i32::MAX)), Some(TrayMsg::Scroll(20)));
@@ -259,9 +344,83 @@ mod tests {
 
     #[test]
     fn tooltip_reads_as_a_percentage() {
-        assert_eq!(tooltip_text(0.64, false), "Volume: 64%");
-        assert_eq!(tooltip_text(1.0, false), "Volume: 100%");
-        assert_eq!(tooltip_text(0.0, false), "Volume: 0%");
-        assert_eq!(tooltip_text(0.645, true), "Volume: Muted");
+        assert_eq!(tooltip_text(Some((0.64, false))), "Volume: 64%");
+        assert_eq!(tooltip_text(Some((1.0, false))), "Volume: 100%");
+        assert_eq!(tooltip_text(Some((0.0, false))), "Volume: 0%");
+        assert_eq!(tooltip_text(Some((0.645, true))), "Volume: Muted");
+    }
+
+    #[test]
+    fn with_no_device_the_speaker_says_so_instead_of_muted() {
+        assert_eq!(tooltip_text(None), "Volume: No audio device");
+        assert_eq!(icon_name(Some((0.0, true))), Some("audio-volume-muted"));
+        assert_eq!(icon_name(None), None, "no device wears its own picture");
+    }
+
+    #[test]
+    fn no_device_shows_only_once_the_list_stayed_empty_for_the_hold() {
+        let t0 = Instant::now();
+        let sink = Some((0.5, false));
+        let mut h = NoDeviceHold::default();
+        assert_eq!(h.settle(sink, t0), Settled::Show(sink));
+        assert_eq!(
+            h.settle(None, t0),
+            Settled::Keep {
+                wake_in: Some(NO_DEVICE_HOLD)
+            },
+            "an empty list starts the hold and asks for the wake that ends it"
+        );
+        let almost = t0 + NO_DEVICE_HOLD - Duration::from_millis(1);
+        assert_eq!(h.settle(None, almost), Settled::Keep { wake_in: None });
+        assert_eq!(h.settle(None, t0 + NO_DEVICE_HOLD), Settled::Show(None));
+        assert_eq!(h.settle(None, t0 + NO_DEVICE_HOLD * 2), Settled::Show(None));
+    }
+
+    #[test]
+    fn a_device_back_inside_the_hold_cancels_it() {
+        let t0 = Instant::now();
+        let sink = Some((0.5, true));
+        let mut h = NoDeviceHold::default();
+        h.settle(None, t0);
+        assert_eq!(h.settle(sink, t0 + NO_DEVICE_HOLD / 2), Settled::Show(sink));
+        let t1 = t0 + NO_DEVICE_HOLD;
+        assert_eq!(
+            h.settle(None, t1),
+            Settled::Keep {
+                wake_in: Some(NO_DEVICE_HOLD)
+            },
+            "the next empty list holds from its own start"
+        );
+        assert_eq!(
+            h.settle(None, t1 + NO_DEVICE_HOLD / 2),
+            Settled::Keep { wake_in: None }
+        );
+    }
+
+    #[test]
+    fn the_no_device_picture_is_the_speaker_with_the_error_badge() {
+        let mut speaker = Canvas::new(16, 16);
+        speaker.fill_rect(speaker.bounds(), reprisekit::theme::Color::rgb(0, 0, 0xff));
+        let Icon::Pixmap { size, argb } = no_device_icon(Some(speaker)) else {
+            panic!("a pixmap");
+        };
+        assert_eq!((size, argb.len()), (16, 16 * 16 * 4));
+        let px = |x: usize, y: usize| argb[(y * 16 + x) * 4..][..4].to_vec();
+        assert_eq!(
+            px(0, 0),
+            [0xff, 0, 0, 0xff],
+            "the speaker shows above the badge"
+        );
+        assert_eq!(
+            px(9, 9),
+            [0xff, 0xc8, 0, 0],
+            "the badge's red disc in the bottom right"
+        );
+
+        let Icon::Pixmap { size, argb } = no_device_icon(None) else {
+            panic!("a pixmap");
+        };
+        assert_eq!(size, 16, "the badge alone without a theme speaker");
+        assert_eq!(argb[..4], [0, 0, 0, 0]);
     }
 }

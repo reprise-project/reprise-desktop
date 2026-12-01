@@ -50,6 +50,7 @@ menu-properties = Adjust Audio Properties
 menu-mute = Mute
 menu-exit = Exit
 tip-muted = Volume: Muted
+tip-no-device = Volume: No audio device
 tip-volume = Volume: { $percent }%
 
 ## Errors
