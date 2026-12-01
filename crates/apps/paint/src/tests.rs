@@ -1954,6 +1954,46 @@ fn an_effect_dialog_previews_once_the_fields_settle_and_cancel_takes_it_back() {
 }
 
 #[test]
+fn the_preview_box_turns_the_preview_off_and_on_and_ok_still_applies() {
+    let mut ctx = test_ctx();
+    let mut p = red_with_selection(Rect::new(0, 0, 2, 2));
+    p.command(menu::title::IMAGE, menu::row::BRIGHTNESS, &ctx);
+    land_effects(&mut p, &mut ctx);
+    let f = &p.dialog.as_ref().unwrap().1;
+    assert_eq!(f.checked(dialogs::PREVIEW), Some(true), "on by default");
+    set_edit(&mut p.dialog.as_mut().unwrap().1, "brightness", "10");
+    dialog_typed(&mut p, &mut ctx, "0");
+    settle_preview(&mut p, &mut ctx);
+    assert_eq!(p.doc.img.get(0, 0), Some(WHITE));
+    p.event(DIALOG, alt('p'), &mut ctx);
+    let f = &p.dialog.as_ref().unwrap().1;
+    assert_eq!(f.checked(dialogs::PREVIEW), Some(false));
+    assert_eq!(
+        p.doc.img,
+        Bitmap::new(8, 6, RED),
+        "off takes the preview back"
+    );
+    settle_preview(&mut p, &mut ctx);
+    assert_eq!(p.doc.img.get(0, 0), Some(RED), "and none runs while off");
+    p.event(DIALOG, alt('p'), &mut ctx);
+    settle_preview(&mut p, &mut ctx);
+    assert_eq!(p.doc.img.get(0, 0), Some(WHITE), "on previews again");
+    p.event(DIALOG, alt('p'), &mut ctx);
+    p.event(DIALOG, key(0xff0d, false), &mut ctx);
+    land_effects(&mut p, &mut ctx);
+    assert!(p.dialog.is_none());
+    assert_eq!(
+        p.doc.img.get(0, 0),
+        Some(WHITE),
+        "OK applies with the preview off"
+    );
+    assert_eq!(p.doc.img.get(2, 0), Some(RED));
+    p.command(menu::title::EDIT, menu::row::UNDO, &ctx);
+    assert_eq!(p.doc.img, Bitmap::new(8, 6, RED), "one undo takes it back");
+    assert!(!p.doc.hist.can_undo());
+}
+
+#[test]
 fn a_field_without_a_value_shows_the_picture_as_it_was() {
     let mut ctx = test_ctx();
     let mut p = red_with_selection(Rect::new(0, 0, 2, 2));
@@ -2045,7 +2085,7 @@ fn a_costly_blur_previews_off_and_still_applies_on_ok() {
     assert!(
         f.item(dialogs::PREVIEW_OFF).is_some_and(|i| matches!(
             &i.control,
-            form::Control::Label { text, .. } if text == "Preview off for a picture this large."
+            form::Control::Label { text, .. } if text == "Too large to preview."
         )),
         "the dialog says the preview is off"
     );

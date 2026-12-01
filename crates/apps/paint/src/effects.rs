@@ -107,19 +107,21 @@ impl Paint {
         true
     }
 
-    /// Whether `e` previews on this picture; the dialog says so when it does not.
+    /// Whether `e` previews on this picture: the dialog's Preview box is on and the picture is
+    /// small enough. The dialog says so when it is too large.
     pub(crate) fn previews(&mut self, e: Effect) -> bool {
         let px = self.effect_pixels();
-        let on = e.cost(px) <= PREVIEW_COST && fits(e, px);
-        if let Some((_, f)) = &mut self.dialog {
-            let note = if on {
-                String::new()
-            } else {
-                tr!("effect-preview-off")
-            };
-            f.set_text(dialogs::PREVIEW_OFF, &note);
-        }
-        on
+        let small = e.cost(px) <= PREVIEW_COST && fits(e, px);
+        let Some((_, f)) = &mut self.dialog else {
+            return small;
+        };
+        let note = if small {
+            String::new()
+        } else {
+            tr!("effect-preview-off")
+        };
+        f.set_text(dialogs::PREVIEW_OFF, &note);
+        small && f.checked(dialogs::PREVIEW) != Some(false)
     }
 
     pub(crate) fn preview_effect(&mut self, e: Effect) {
