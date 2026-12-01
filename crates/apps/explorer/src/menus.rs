@@ -115,6 +115,17 @@ pub struct MenuState {
     pub favorite_icons: [Option<Canvas>; 2],
     /// The special folders' own icons by name ([`crate::favorites::RowIcon::Special`]).
     pub special_icons: Vec<(&'static str, Option<Canvas>)>,
+    /// The selection's own rows File starts with, read as the menu bar opens.
+    pub item: Option<ItemRows>,
+}
+
+/// What the item menu's rows need beyond [`MenuState`]: the item's kind and its Open With and
+/// Send To submenus.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ItemRows {
+    pub kind: ItemKind,
+    pub open_with: Vec<(String, Option<Canvas>)>,
+    pub send_to: Vec<(String, bool, Option<Canvas>)>,
 }
 
 impl Default for MenuState {
@@ -163,6 +174,7 @@ impl Default for MenuState {
             favorites: Vec::new(),
             favorite_icons: [None, None],
             special_icons: Vec::new(),
+            item: None,
         }
     }
 }
@@ -522,6 +534,11 @@ pub(crate) fn bar_menus(state: &MenuState) -> Vec<(String, Menu)> {
     let changes = writable || files && state.into_zip;
 
     let mut file = Menu::default();
+    let head = (state.item.as_ref()).filter(|_| files && state.bin.is_none() && !state.archive);
+    if let Some(item) = head {
+        item_head(&mut file, state, item);
+        file.sep();
+    }
     match state.bin {
         Some(_) if sel => file.row(row(tr!("menu-bar-restore"), true), Command::Restore),
         Some(n) => file.row(
@@ -538,7 +555,7 @@ pub(crate) fn bar_menus(state: &MenuState) -> Vec<(String, Menu)> {
         file.row(row(tr!("menu-bar-extract-all"), true), Command::ExtractAll);
         file.sep();
     }
-    if state.eject {
+    if state.eject && head.is_none() {
         eject_row(&mut file, state);
         file.sep();
     }
@@ -871,7 +888,35 @@ pub fn item_menu(
         send_to: !send_to.is_empty(),
         ..item_facts(state, kind)
     };
-    for (item, verb) in itemmenu::rows(&facts) {
+    push_item_rows(&mut m, itemmenu::rows(&facts), open_with, send_to);
+    m
+}
+
+/// File's head for a selection: the item menu's rows down to Copy as Path, less Cut, Copy and
+/// Paste, which Edit holds. The rows below them are File's own.
+fn item_head(m: &mut Menu, state: &MenuState, item: &ItemRows) {
+    let facts = itemmenu::Facts {
+        send_to: !item.send_to.is_empty(),
+        ..item_facts(state, item.kind)
+    };
+    let mut rows: Vec<_> = (itemmenu::rows(&facts).into_iter())
+        .take_while(|(_, verb)| *verb != Some(Verb::CreateShortcut))
+        .filter(|(_, verb)| !matches!(verb, Some(Verb::Cut | Verb::Copy | Verb::Paste)))
+        .collect();
+    rows.dedup_by(|a, b| a.1.is_none() && b.1.is_none());
+    while rows.last().is_some_and(|(_, verb)| verb.is_none()) {
+        rows.pop();
+    }
+    push_item_rows(m, rows, &item.open_with, &item.send_to);
+}
+
+fn push_item_rows(
+    m: &mut Menu,
+    rows: Vec<(MenuItem, Option<Verb>)>,
+    open_with: &[(String, Option<Canvas>)],
+    send_to: &[(String, bool, Option<Canvas>)],
+) {
+    for (item, verb) in rows {
         let Some(verb) = verb else {
             m.sep();
             continue;
@@ -882,7 +927,6 @@ pub fn item_menu(
             verb => m.row(item, item_command(verb)),
         }
     }
-    m
 }
 
 /// What the item menu needs of `state` for an item of `kind`.

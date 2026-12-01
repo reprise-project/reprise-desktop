@@ -257,13 +257,17 @@ impl Explorer {
         }
         let ml = self.bar_layout(ctx);
         let (m, px) = (ctx.theme.clone(), ctx.theme.fonts.size_px);
-        let bar = match self.bar_shown(ctx) {
+        let shown = self.bar_shown(ctx);
+        if shown && ml.hit(x, y).is_some() {
+            self.fill_bar(ctx);
+        }
+        let bar = match shown {
             true => self.bar.press(x, y, &ml, &ctx.text, &m, px),
             false => Action::Ignored,
         };
         match bar {
             Action::Chosen { title, path, .. } => {
-                let cmd = menus::command_for(title, &path, &self.menu_state());
+                let cmd = self.bar_command(title, &path);
                 return self.run(cmd, ctx);
             }
             Action::Redraw => return Reply::redraw(),

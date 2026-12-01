@@ -571,6 +571,22 @@ impl Explorer {
         if !self.sv.selection.set.contains(&i) {
             self.sv.selection.set_only(Some(i));
         }
+        let mut waits = repriseapp::iconjobs::IconWaits::default();
+        let state = self.item_menu_state(i, &mut waits, ctx);
+        let item = state.item.as_ref().expect("an item's state");
+        let menu = crate::menus::item_menu(&state, item.kind, &item.open_with, &item.send_to);
+        self.popup = Some(Popup::new(at, menu, ctx, by_keyboard).waiting(waits));
+        Reply::redraw()
+    }
+
+    /// The menu state for entry `i`'s own rows: the item's facts, its kind, and its Open With and
+    /// Send To rows read now, whose icons `waits` waits on. Paste on the item pastes where it says.
+    pub(crate) fn item_menu_state(
+        &mut self,
+        i: usize,
+        waits: &mut repriseapp::iconjobs::IconWaits,
+        ctx: &mut Ctx,
+    ) -> crate::menus::MenuState {
         use crate::fileops::PasteTo;
         use crate::menus::ItemKind;
         use reprisefs::program::Program;
@@ -588,20 +604,19 @@ impl Explorer {
             (_, Some(Program::Script)) => ItemKind::Script(repriseconf::current().script_open),
             _ => ItemKind::File,
         };
-        let mut waits = repriseapp::iconjobs::IconWaits::default();
         let open_with = if kind.is_file() {
-            self.build_open_with(i, &mut waits, ctx)
+            self.build_open_with(i, waits, ctx)
         } else {
             Vec::new()
         };
-        let send_to = self.build_send_to(&mut waits, ctx);
+        let send_to = self.build_send_to(waits, ctx);
         let pinned = match (&self.menu_paste, self.sv.selection.len()) {
             (Some(PasteTo::Folder(dir)), 1) => {
                 Some(reprisefs::pins::is_pinned(&self.pinned(), dir))
             }
             _ => None,
         };
-        let state = crate::menus::MenuState {
+        crate::menus::MenuState {
             extract: self.extract_label(),
             compress: self.compress_label(),
             disk_image: self.selected_disk_image().is_some(),
@@ -613,11 +628,13 @@ impl Explorer {
                 && matches!(self.menu_paste, Some(PasteTo::Zip(_))))
             .then_some(has_password),
             pinned,
+            item: Some(crate::menus::ItemRows {
+                kind,
+                open_with,
+                send_to,
+            }),
             ..self.menu_state()
-        };
-        let menu = crate::menus::item_menu(&state, kind, &open_with, &send_to);
-        self.popup = Some(Popup::new(at, menu, ctx, by_keyboard).waiting(waits));
-        Reply::redraw()
+        }
     }
 
     pub(crate) fn cancel_item_drag(&mut self) -> bool {

@@ -221,9 +221,19 @@ impl Explorer {
         let lay = self.bar_layout(ctx);
         let (m, px) = (ctx.theme.clone(), ctx.theme.fonts.size_px);
         let bar_key = Key::from_input(k.sym, k.utf8.as_deref(), k.mods.shift, k.mods.alt)?;
+        let access =
+            k.mods.alt && (k.utf8.as_deref()).is_some_and(|u| u.chars().all(char::is_alphanumeric));
+        // The selection's rows are read only for a key that opens one of the bar's menus.
+        if self.bar.open.is_none() && (access || self.bar.active.is_some()) {
+            let mut probe = self.bar.clone();
+            probe.key(bar_key, &lay, &ctx.text, &m, px);
+            if probe.open.is_some() {
+                self.fill_bar(ctx);
+            }
+        }
         match self.bar.key(bar_key, &lay, &ctx.text, &m, px) {
             Action::Chosen { title, path, .. } => {
-                let cmd = menus::command_for(title, &path, &self.menu_state());
+                let cmd = self.bar_command(title, &path);
                 Some(self.run(cmd, ctx))
             }
             Action::Redraw => Some(Reply::redraw()),
@@ -537,6 +547,60 @@ mod tests {
             mods: repriseapp::Mods { ctrl, shift, alt },
             edit: reprisekit::textedit::key_for(sym, ctrl, shift, utf8),
         }
+    }
+
+    #[test]
+    fn the_bar_runs_the_rows_it_opened_with_and_lets_them_go_once_closed() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        std::fs::write(dir.path().join("a.txt"), "x").expect("write");
+        let mut ctx = test_ctx();
+        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let alt = |c: &str| {
+            key(
+                c.chars().next().unwrap() as u32,
+                Some(c),
+                false,
+                false,
+                true,
+            )
+        };
+
+        ex.key_inner(alt("f"), &mut ctx);
+        assert_eq!(ex.bar.open, Some(0));
+        assert!(ex.bar_state.is_none(), "nothing selected: File's own rows");
+        ex.key_inner(key(keysym::ESCAPE, None, false, false, false), &mut ctx);
+        ex.key_inner(key(keysym::ESCAPE, None, false, false, false), &mut ctx);
+
+        ex.sv.selection.set_only(Some(0));
+        ex.key_inner(alt("d"), &mut ctx);
+        assert!(
+            ex.bar_state.is_none(),
+            "a key that opens no menu reads no rows"
+        );
+        ex.focus = Focus::View;
+
+        ex.key_inner(alt("f"), &mut ctx);
+        assert_eq!(ex.bar.open, Some(0));
+        let state = ex.bar_state.clone().expect("the selection's rows");
+        assert_eq!(
+            state.item.as_ref().map(|i| i.kind),
+            Some(crate::menus::ItemKind::File)
+        );
+        assert_eq!(ex.bar_command(0, &[0]), crate::commands::Command::Open);
+        assert_eq!(
+            ex.bar.menus[0],
+            menus::menu_bar(&state).menus[0],
+            "the open menu is the one its commands resolve against"
+        );
+
+        ex.key_inner(key(keysym::ESCAPE, None, false, false, false), &mut ctx);
+        ex.key_inner(key(keysym::ESCAPE, None, false, false, false), &mut ctx);
+        ex.key_inner(key(0x0062, Some("b"), false, false, false), &mut ctx);
+        assert!(ex.bar_state.is_none(), "closed, the next key lets it go");
+        assert_eq!(
+            ex.bar_command(0, &[0]),
+            menus::command_for(0, &[0], &ex.menu_state())
+        );
     }
 
     #[test]
