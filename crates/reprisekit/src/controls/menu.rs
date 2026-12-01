@@ -40,11 +40,14 @@ pub enum MenuItem {
         mnemonic: Option<usize>,
         shortcut: Option<String>,
         /// Drawn dimmed after the label, and cut first, from its start, when the row is narrow (a
-        /// recent file's folder).
+        /// recent file's folder); read as the row's description.
         detail: Option<String>,
         /// Bold label: the menu's default row (the window menu's Close or
-        /// Maximize, whichever a double-click would do).
+        /// Maximize, whichever a double-click would do), or a row in a state `note` names.
         bold: bool,
+        /// `detail` is read to a screen reader as the row's description and never drawn ("Wants
+        /// attention"); set by [`MenuItem::note`].
+        detail_unseen: bool,
         /// Caption-button glyph in the gutter, drawn in the text color so it
         /// inverts with the highlight; used instead of an icon.
         glyph: Option<MenuGlyph>,
@@ -73,6 +76,7 @@ impl MenuItem {
             shortcut: None,
             detail: None,
             bold: false,
+            detail_unseen: false,
             glyph: None,
             enter_only: false,
         }
@@ -151,6 +155,19 @@ impl MenuItem {
     pub fn bold(mut self, on: bool) -> MenuItem {
         if let MenuItem::Entry { bold, .. } = &mut self {
             *bold = on;
+        }
+        self
+    }
+    /// A detail read to a screen reader only.
+    pub fn note(mut self, text: Option<String>) -> MenuItem {
+        if let MenuItem::Entry {
+            detail,
+            detail_unseen,
+            ..
+        } = &mut self
+        {
+            *detail_unseen = text.is_some();
+            *detail = text;
         }
         self
     }

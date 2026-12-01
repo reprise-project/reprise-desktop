@@ -5,9 +5,11 @@ use crate::theme::Metrics;
 /// Quick Launch button width at 100% text: 16 px icon, 3 px padding, 1 px frame each side. A
 /// pager button is as wide. [`TaskbarShape::quick_w`] grows it with the icons.
 pub const QUICK_W: i32 = 23;
-/// Width of the » cell ending a Quick Launch band too short for its buttons on a Bottom or Top bar; down a side bar it is a [`TaskbarShape::quick_w`] cell.
+/// Width at 100% text of the » cell ending a Quick Launch band too short for its buttons on a
+/// Bottom or Top bar, growing with the icons; down a side bar it is a [`TaskbarShape::quick_w`] cell.
 const QUICK_MORE_W: i32 = 14;
-/// Width of the » cell ending a Bottom or Top bar's task row too short for its buttons.
+/// Width at 100% text of the » cell ending a Bottom or Top bar's task row too short for its
+/// buttons, growing with the icons.
 const TASK_MORE_W: i32 = 14;
 const PAGER_GAP: i32 = 4;
 /// Room a shared task button keeps round its icon before the row or column overflows.
@@ -230,7 +232,7 @@ impl TaskbarLayout {
         let tools_w = quick_w + pager_gap + pager_count as i32 * q;
         let pager_w = pager_count as i32 * q;
         let tools_least = if quick_count > 0 {
-            pager_w + pager_gap + QUICK_MORE_W
+            pager_w + pager_gap + QUICK_MORE_W + shape.icon_grow
         } else {
             tools_w
         };
@@ -303,14 +305,14 @@ impl TaskbarLayout {
         let shown = if quick_room >= quick_w {
             quick_count
         } else {
-            (((quick_room - QUICK_MORE_W).max(0) / q) as usize).min(quick_count)
+            (((quick_room - QUICK_MORE_W - shape.icon_grow).max(0) / q) as usize).min(quick_count)
         };
         let quick: Vec<Rect> = (0..shown as i32)
             .map(|i| Rect::new(quick_x + i * q, shape.button_top, q, btn_h))
             .collect();
         let quick_more = (shown < quick_count).then(|| {
             let x = quick_x + shown as i32 * q;
-            Rect::new(x, shape.button_top, QUICK_MORE_W, btn_h)
+            Rect::new(x, shape.button_top, QUICK_MORE_W + shape.icon_grow, btn_h)
         });
         // One well around the tray and clock, starting `well_lead` left of the ^ cell or first icon; full height in `well_full_height` shapes, else sunken in the button row.
         let lead = match (arrow, chevron) {
@@ -728,8 +730,9 @@ impl TaskbarLayout {
         self.more = None;
         self.icons_only = row == TaskRow::Icons;
         let mut end = limit;
-        if self.tasks_x + span(&steps) > limit && limit - self.tasks_x >= TASK_MORE_W {
-            let more = Rect::new(limit - TASK_MORE_W, self.row.0, TASK_MORE_W, self.row.1);
+        let more_w = TASK_MORE_W + shape.icon_grow;
+        if self.tasks_x + span(&steps) > limit && limit - self.tasks_x >= more_w {
+            let more = Rect::new(limit - more_w, self.row.0, more_w, self.row.1);
             end = more.x - gap;
             self.more = Some(self.to_xy(more));
             // The buttons shown take the room up to the » between them, the odd pixels going one

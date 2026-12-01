@@ -289,6 +289,7 @@ pub fn draw_menu_at(
                 mnemonic,
                 shortcut,
                 detail,
+                detail_unseen,
                 bold,
                 glyph,
                 ..
@@ -410,7 +411,7 @@ pub fn draw_menu_at(
                     size,
                     s,
                 );
-                if let Some(d) = detail {
+                if let Some(d) = detail.as_ref().filter(|_| !detail_unseen) {
                     let ink = if *enabled && !hovered_here {
                         cs.gray_text
                     } else {
@@ -570,6 +571,7 @@ fn draw_gutter_menu(
             mnemonic,
             shortcut,
             detail,
+            detail_unseen,
             bold,
             glyph,
             ..
@@ -672,7 +674,7 @@ fn draw_gutter_menu(
             size,
             s,
         );
-        if let Some(d) = detail {
+        if let Some(d) = detail.as_ref().filter(|_| !detail_unseen) {
             let ink = if *enabled && !lit { m.greyed } else { fg };
             let gap = DETAIL_GAP * s;
             draw_detail(canvas, text, text_rect, (&shown, *bold), d, ink, size, gap);

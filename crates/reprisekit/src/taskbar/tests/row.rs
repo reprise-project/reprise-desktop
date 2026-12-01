@@ -740,6 +740,24 @@ fn a_row_out_of_room_shrinks_its_buttons_to_the_icon_then_ends_in_a_more_cell() 
 }
 
 #[test]
+fn the_more_cells_grow_with_the_text_like_the_buttons_beside_them() {
+    let theme = crate::theme::Theme::default().with_text_size(200);
+    let shape = theme.taskbar_shape();
+    let grow = theme.metrics.icon_grow;
+    assert!(grow > 0);
+    let l = TaskbarLayout::compute(&theme.metrics, &shape, 1200, true, counts(0, 60, 0), 60);
+    let more = l.more.expect("sixty buttons overrun a 1200 px row");
+    assert_eq!(more.width, 14 + grow);
+    assert_eq!(more.right(), l.tasks_limit());
+    let l = TaskbarLayout::compute(&theme.metrics, &shape, 1200, true, counts(60, 0, 0), 60);
+    let quick_more = l
+        .quick_more
+        .expect("sixty Quick Launch buttons overrun their band");
+    assert_eq!(quick_more.width, 14 + grow);
+    assert!(l.quick.last().unwrap().right() <= quick_more.x);
+}
+
+#[test]
 fn an_overflowing_rows_last_button_stays_flush_with_the_more_cell_as_the_tray_grows() {
     let m = Metrics::default();
     let shape = TaskbarShape::CLASSIC;

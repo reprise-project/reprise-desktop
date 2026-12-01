@@ -891,6 +891,7 @@ fn the_pager_dots_the_desktops_holding_windows_and_its_tip_names_them() {
 
 #[test]
 fn a_window_behind_the_more_cell_that_wants_attention_lights_the_cell_and_marks_its_menu_row() {
+    use reprisekit::access::accesskit::Role;
     use reprisekit::taskbar::Attention;
     let config = crate::config::Config::parse("[taskbar]\nbuttons = \"never\"\n").unwrap();
     let mut h = crate::harness::Harness::with_config(config);
@@ -905,33 +906,51 @@ fn a_window_behind_the_more_cell_that_wants_attention_lights_the_cell_and_marks_
         let bar = &h.state.bars[0];
         bar.drawn.as_ref().expect("drawn").state.more.attention
     };
+    let more_said = |h: &crate::harness::Harness| {
+        let t = h.state.taskbar_access(&h.state.bars[0]);
+        let n = t
+            .find(Role::Button, "Show more windows")
+            .expect("the » node");
+        t.get(n).unwrap().description().map(str::to_owned)
+    };
+    let marks = |h: &crate::harness::Harness| -> Vec<(bool, Option<String>)> {
+        (h.state.menus[0].items.iter())
+            .map(|item| match item {
+                crate::startmenu::MenuItem::Entry {
+                    bold,
+                    detail,
+                    detail_unseen,
+                    ..
+                } => {
+                    assert!(detail.is_none() || *detail_unseen, "no greyed detail");
+                    (*bold, detail.clone())
+                }
+                _ => (false, None),
+            })
+            .collect()
+    };
     let bar = &h.state.bars[0];
     let shown = bar.layout.tasks.len();
     assert!(bar.layout.more.is_some(), "twelve buttons overrun 640 px");
     let hidden = bar.slots[shown + 1].windows[0];
     assert_eq!(more(&h), Attention::None);
+    assert_eq!(more_said(&h), None);
 
     h.state.ask_attention(hidden);
     h.state.redraw_taskbars();
     assert_eq!(more(&h), Attention::FlashOn);
+    assert_eq!(more_said(&h).as_deref(), Some("Wants attention"));
     let tree = h.state.bars[0].tree;
     h.state.open_task_overflow(tree);
-    let marks: Vec<bool> = (h.state.menus[0].items.iter())
-        .map(|item| {
-            matches!(
-                item,
-                crate::startmenu::MenuItem::Entry {
-                    detail: Some(_),
-                    ..
-                }
-            )
-        })
-        .collect();
-    assert_eq!(marks.iter().filter(|&&m| m).count(), 1);
-    assert!(marks[1], "the second hidden window's row");
+    let wants = (true, Some("Wants attention".to_owned()));
+    let got = marks(&h);
+    assert_eq!(got.iter().filter(|m| m.0).count(), 1);
+    assert_eq!(got[1], wants, "the second hidden window's row is bold");
+
     h.state.close_menu();
 
     h.state.focus_window(hidden);
     h.state.redraw_taskbars();
     assert_eq!(more(&h), Attention::None, "the window is answered");
+    assert_eq!(more_said(&h), None);
 }

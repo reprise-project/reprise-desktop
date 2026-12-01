@@ -348,9 +348,12 @@ fn longest_row(
                 bold,
                 shortcut,
                 detail,
+                detail_unseen,
                 ..
             } => {
-                let detail = (detail.as_deref()).map_or(0, |d| DETAIL_GAP + measure(d, false));
+                let detail = (detail.as_deref())
+                    .filter(|_| !detail_unseen)
+                    .map_or(0, |d| DETAIL_GAP + measure(d, false));
                 let sc = shortcut
                     .as_deref()
                     .map(|sc| {
