@@ -357,9 +357,14 @@ impl State {
             .is_some_and(|v| matches!(v.dialog.style, Style::Welcome(_)))
     }
 
-    /// After the stack or keyboard changed: the consent gate follows the keyboard, and the taskbars
+    /// After the stack or keyboard changed: a dialog that took the keyboard closes the clock's
+    /// popup (which owns every press), the consent gate follows the keyboard, and the taskbars
     /// redraw when some dialog has a button or `closed_one` had one.
     fn sync_dialog_tasks(&mut self, closed_one: bool) {
+        let holder = self.active_dialog_id();
+        if holder.is_some() && holder != self.dialogs.keyboard_holder {
+            crate::calendarview::close(self);
+        }
         self.follow_consent_keyboard();
         if closed_one || self.dialogs.views.iter().any(|v| v.dialog.on_taskbar()) {
             self.redraw_taskbars();

@@ -821,6 +821,67 @@ mod tests {
         assert!(!is_open(&h.state));
     }
 
+    fn tap(h: &mut crate::harness::Harness, code: u32) {
+        use crate::inputproto::InputSource;
+        use smithay::backend::input::InputTime;
+        for down in [true, false] {
+            h.from(InputSource::Physical, |s| {
+                s.handle_key((code + 8).into(), down, InputTime::now())
+            });
+        }
+    }
+
+    #[test]
+    fn a_dialog_that_takes_the_keyboard_closes_the_popup_and_gets_the_keys() {
+        const KEY_ESC: u32 = 1;
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let bar = h.state.bars[0].tree;
+        open(&mut h.state, bar);
+        crate::consent::tests::open_location_prompt(&mut h);
+        assert!(!is_open(&h.state), "the prompt closed the popup");
+        crate::consent::tests::arm(&mut h);
+        tap(&mut h, KEY_ESC);
+        assert!(
+            h.state.dialogs.views.is_empty(),
+            "Escape reached the prompt"
+        );
+    }
+
+    #[test]
+    fn a_window_that_maps_with_the_keyboard_closes_the_popup_and_gets_the_keys() {
+        const KEY_A: u32 = 30;
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let bar = h.state.bars[0].tree;
+        open(&mut h.state, bar);
+        let mut p = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
+        let prompt = h.map_toplevel(&mut p, crate::mapfocus::CONSENT_APP_ID, 300, 150);
+        assert_eq!(h.state.focused, Some(prompt.id));
+        assert!(!is_open(&h.state), "the prompt closed the popup");
+        tap(&mut h, KEY_A);
+        h.roundtrip(&mut p);
+        assert_eq!(p.side.keys, [(KEY_A, true), (KEY_A, false)]);
+    }
+
+    #[test]
+    fn a_window_that_maps_behind_leaves_the_popup_open_until_it_takes_the_keyboard() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        // Pids no process has, so neither program descends from the other.
+        let mut c = h.connect_as(i32::MAX - 711);
+        let editor = h.map_toplevel(&mut c, "editor", 300, 150);
+        let bar = h.state.bars[0].tree;
+        open(&mut h.state, bar);
+        let mut other = h.connect_as(i32::MAX - 712);
+        let other = h.map_toplevel(&mut other, "other", 300, 150);
+        assert_eq!(h.state.focused, Some(editor.id), "it mapped behind");
+        assert!(is_open(&h.state));
+        // As a trusted activation raises it.
+        h.state.focus_window(other.id);
+        assert!(!is_open(&h.state), "taking the keyboard closed the popup");
+    }
+
     #[test]
     fn a_read_out_for_a_whole_refresh_is_asked_again() {
         let mut h = crate::harness::Harness::new();

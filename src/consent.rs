@@ -292,6 +292,11 @@ pub(crate) mod tests {
 
     fn location_prompt(h: &mut Harness) {
         h.output("o", 800, 600);
+        open_location_prompt(h);
+    }
+
+    /// The location prompt opens, as it does on its own when a program asks for the location.
+    pub(crate) fn open_location_prompt(h: &mut Harness) {
         let fields = reprisekit::controls::locationprompt::Fields {
             program: "Maps".into(),
             icon: None,
@@ -309,7 +314,7 @@ pub(crate) mod tests {
         h.dispatch();
     }
 
-    fn arm(h: &mut Harness) {
+    pub(crate) fn arm(h: &mut Harness) {
         let f = h
             .state
             .consent_dialog_mut()
