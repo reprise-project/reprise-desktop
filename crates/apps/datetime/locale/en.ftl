@@ -7,6 +7,9 @@ tab-zone = Time Zone
 ## The Date & Time tab
 group-date = Date
 group-time = Time
+# What a screen reader calls the month and year fields over the calendar.
+month = Month
+year = Year
 ntp = Automatically &synchronize with an Internet time server
 # $locale is the LC_TIME locale dates are written in ("hu_HU"), $example today's short date in it.
 regional-format = Regional format: { $locale } ({ $example })

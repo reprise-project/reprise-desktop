@@ -278,9 +278,16 @@ impl SettingsApp {
                 let (panel, mut focus) =
                     self.sheet
                         .access(tree, ROOT, &ctx.text, drawn(self.sheet.open()));
+                let name = self.side_list_name();
                 if let Some((list, rect, focused)) = self.side_list() {
                     let lay = listview::layout(list, rect, &ctx.forms().controls());
-                    let row = list.access(&lay, tree, panel, "side list");
+                    let up = tree.group_holding(panel, rect);
+                    let row = list.access(&lay, tree, up, "side list");
+                    if let (Some(name), Some(n)) =
+                        (name, tree.get_mut(Tree::id_of(up, "side list")))
+                    {
+                        n.set_label(name);
+                    }
                     if *focused {
                         focus = Some(row);
                     }

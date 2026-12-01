@@ -102,6 +102,8 @@ passwd-stopped = passwd stopped answering.
 
 ## Window and dialogs
 accounts-title = User Accounts
+# What a screen reader calls the list of accounts.
+accounts-list = User accounts
 accounts-busy = Another change is still being made. Try again once it is done.
 accounts-unreadable = The accounts could not be read. Is AccountsService installed?
 accounts-account-failed =

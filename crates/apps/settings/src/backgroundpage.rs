@@ -192,7 +192,8 @@ pub fn page(a: Area) -> Form {
                 list: ListBox::new(vec![none_row_text()], Some(0)),
                 icons: vec![None],
             },
-        ),
+        )
+        .named(tr!("backgroundpage-pictures")),
         button(BROWSE, right, 196 + dh, &tr!("backgroundpage-browse")),
         Item::label_at(
             "position_label",

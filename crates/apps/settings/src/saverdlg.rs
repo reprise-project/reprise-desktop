@@ -58,11 +58,14 @@ impl SaverDialog {
                 &tr!("saverdlg-slow"),
             ));
             let steps = (Options::SPEED.1 - Options::SPEED.0 + 1) as usize;
-            items.push(Item::new(
-                SPEED,
-                Rect::new(FIELD_X + 28, y - 6, 110, trackbar::HEIGHT),
-                Control::TrackBar(TrackBar::new((o.speed - Options::SPEED.0) as usize, steps)),
-            ));
+            items.push(
+                Item::new(
+                    SPEED,
+                    Rect::new(FIELD_X + 28, y - 6, 110, trackbar::HEIGHT),
+                    Control::TrackBar(TrackBar::new((o.speed - Options::SPEED.0) as usize, steps)),
+                )
+                .named(tr!("saverdlg-speed-slider")),
+            );
             items.push(Item::label_at(
                 "fast",
                 FIELD_X + 142,
@@ -203,6 +206,19 @@ impl SaverDialog {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_control_in_each_savers_box_has_a_name() {
+        use reprisekit::access::{ROOT, Tree};
+        let theme = reprisekit::theme::Theme::default();
+        let text = reprisekit::text::TextRenderer::load(&theme.fonts);
+        for k in [Kind::Starfield, Kind::Mystify, Kind::Logo, Kind::Photos] {
+            let d = SaverDialog::new(k, &Settings::default());
+            let mut tree = Tree::window("", d.client);
+            d.form.access(&mut tree, ROOT, &text, theme.fonts.size_px);
+            assert_eq!(tree.unnamed(), Vec::<String>::new(), "{k:?}");
+        }
+    }
 
     #[test]
     fn each_saver_shows_its_own_rows() {

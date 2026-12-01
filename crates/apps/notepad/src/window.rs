@@ -245,6 +245,9 @@ impl Notepad {
             ROOT,
             "edit",
         );
+        if let Some(n) = tree.get_mut(edit) {
+            n.set_label(tr!("edit-name"));
+        }
         if let Some((bar, r)) = self.status(ctx) {
             statusbar::access(&bar, r, ctx.theme.text, tree, ROOT);
         }

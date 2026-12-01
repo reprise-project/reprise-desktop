@@ -77,7 +77,8 @@ impl Tree {
 
     /// Cut the bounds of the nodes pushed from `from` on to `r` where they cross it, for nodes a
     /// view shows in part. A node wholly outside keeps its bounds, by which a scroll view around
-    /// it reveals it. An open combo's drop list ([`drops`]) shows over the view and keeps its own.
+    /// it reveals it. A group box keeps its bounds too, so it still holds the controls in it. An
+    /// open combo's drop list ([`drops`]) shows over the view and keeps its own.
     pub fn clip(&mut self, from: usize, r: Rect) {
         let r = bounds(r);
         // A node's children are pushed after it.
@@ -91,7 +92,7 @@ impl Tree {
             }
         }
         for (id, n) in self.nodes.iter_mut().skip(from) {
-            if over.contains(id) {
+            if over.contains(id) || n.role() == Role::Group {
                 continue;
             }
             let Some(b) = n.bounds() else { continue };
@@ -158,6 +159,115 @@ impl Tree {
             .find(|(_, n)| n.role() == role && n.label() == Some(label))
             .map(|(id, _)| id)
     }
+
+    /// The innermost group box under `parent` whose bounds hold `r`, else `parent`: where a host
+    /// hangs a control it draws over a form, so the control sits in its group.
+    pub fn group_holding(&self, parent: NodeId, r: Rect) -> NodeId {
+        let want = bounds(r);
+        let holds = |b: accesskit::Rect| {
+            b.x0 <= want.x0 && b.y0 <= want.y0 && want.x1 <= b.x1 && want.y1 <= b.y1
+        };
+        let mut found = parent;
+        let mut stack = vec![parent];
+        while let Some(id) = stack.pop() {
+            let Some(n) = self.get(id) else { continue };
+            if id != parent && n.role() == Role::Group && !n.bounds().is_some_and(holds) {
+                continue;
+            }
+            if id != parent && n.role() == Role::Group {
+                found = id;
+            }
+            stack.extend(n.children());
+        }
+        found
+    }
+
+    /// The name a reader speaks for `n`: its label, else the text of the nodes labelling it.
+    pub fn name_of(&self, n: &Node) -> Option<String> {
+        if let Some(l) = n.label().filter(|l| !l.is_empty()) {
+            return Some(l.to_owned());
+        }
+        let said: Vec<&str> = (n.labelled_by().iter())
+            .filter_map(|id| self.get(*id))
+            .filter_map(|m| match m.role() {
+                Role::Label => m.value(),
+                _ => m.label(),
+            })
+            .filter(|s| !s.is_empty())
+            .collect();
+        (!said.is_empty()).then(|| said.join(" "))
+    }
+
+    /// The controls without a name of their own (a label, or a label naming them), enabled or
+    /// not, then each name two controls under one parent share, other than a field named by the
+    /// check box on its row: what a page's test asserts empty.
+    pub fn unnamed(&self) -> Vec<String> {
+        let at = |n: &Node| {
+            let b = n.bounds().unwrap_or_default();
+            format!(
+                "{:?} at {},{} {}x{}",
+                n.role(),
+                b.x0,
+                b.y0,
+                b.width(),
+                b.height()
+            )
+        };
+        let mut found: Vec<String> = (self.nodes())
+            .filter(|(_, n)| is_control(n) && self.name_of(n).is_none())
+            .map(|(_, n)| at(n))
+            .collect();
+        for (_, parent) in self.nodes() {
+            let mut seen: HashMap<String, &Node> = HashMap::new();
+            let by_control = |n: &Node| {
+                (n.labelled_by().iter())
+                    .any(|&l| self.get(l).is_some_and(|m| m.role() != Role::Label))
+            };
+            let controls = (parent.children().iter())
+                .filter_map(|&c| self.get(c))
+                .filter(|n| is_control(n) && !by_control(n));
+            for n in controls {
+                let Some(name) = self.name_of(n) else {
+                    continue;
+                };
+                if let Some(first) = seen.insert(name.clone(), n) {
+                    found.push(format!("{} and {} share \"{name}\"", at(first), at(n)));
+                }
+            }
+        }
+        found
+    }
+}
+
+/// A control a reader names: a node other than a row or tab (its list or strip names those)
+/// that offers Focus, or a greyed one of a control's role.
+fn is_control(n: &Node) -> bool {
+    let item = matches!(
+        n.role(),
+        Role::Tab | Role::ListItem | Role::ListBoxOption | Role::TreeItem | Role::Row | Role::Cell
+    );
+    let role = matches!(
+        n.role(),
+        Role::Button
+            | Role::DefaultButton
+            | Role::CheckBox
+            | Role::RadioButton
+            | Role::Switch
+            | Role::ComboBox
+            | Role::EditableComboBox
+            | Role::Slider
+            | Role::SpinButton
+            | Role::TextInput
+            | Role::MultilineTextInput
+            | Role::SearchInput
+            | Role::PasswordInput
+            | Role::ListBox
+            | Role::Tree
+            | Role::Grid
+            | Role::Link
+            | Role::ColorWell
+    );
+    !item && (n.supports_action(Action::Focus) || (n.is_disabled() && role))
 }
 
 #[derive(Clone, Debug, Default)]
@@ -520,9 +630,14 @@ fn drops(parent: &Node, child: &Node) -> bool {
 }
 
 /// A row with bounds `b` lies out of its list's bounds `f`: partly above or below them, or
-/// wholly beside them (a row cut by a side edge, as a deep tree row is, stays in).
+/// wholly beside them (a row cut by a side edge, as a deep tree row is, stays in). A node taller
+/// than the list, as a group box in a scrolled page can be, is in while any of it shows.
 fn out_of(b: accesskit::Rect, f: accesskit::Rect) -> bool {
-    b.y0 < f.y0 || b.y1 > f.y1 || b.x1 <= f.x0 || b.x0 >= f.x1
+    let rows_out = match b.height() > f.height() {
+        true => b.y1 <= f.y0 || b.y0 >= f.y1,
+        false => b.y0 < f.y0 || b.y1 > f.y1,
+    };
+    rows_out || b.x1 <= f.x0 || b.x0 >= f.x1
 }
 
 /// The part of a row with bounds `b` inside its list's bounds `f`, or `f` when none of it is.
@@ -1232,6 +1347,122 @@ mod tests {
             Some(bounds(Rect::new(0, 70, 50, 20))),
             "a node pushed before is left as it is"
         );
+    }
+
+    #[test]
+    fn a_clip_leaves_a_group_box_whole_around_its_controls() {
+        let mut t = Tree::window("T", (100, 200));
+        let from = t.pushed();
+        let group = t.push(
+            ROOT,
+            "group",
+            named(Role::Group, Rect::new(0, 70, 100, 100), "Shortcuts"),
+        );
+        let list = t.push(group, "list", node(Role::ListBox, Rect::new(5, 90, 90, 70)));
+        t.clip(from, Rect::new(0, 0, 100, 76));
+        let b = |id| t.get(id).and_then(|n| n.bounds());
+        assert_eq!(b(group), Some(bounds(Rect::new(0, 70, 100, 100))));
+        assert_eq!(b(list), Some(bounds(Rect::new(5, 90, 90, 70))));
+    }
+
+    #[test]
+    fn the_name_check_reports_unnamed_controls_greyed_or_not_and_names_siblings_share() {
+        let mut t = Tree::window("T", (300, 300));
+        let group = t.push(
+            ROOT,
+            "group",
+            titled(Role::Group, Rect::new(0, 0, 300, 300), "Date"),
+        );
+        let mut month = node(Role::ComboBox, Rect::new(10, 20, 100, 20));
+        focusable(&mut month, true);
+        t.push(group, "month", month);
+        let mut zone = node(Role::ComboBox, Rect::new(10, 50, 100, 20));
+        focusable(&mut zone, false);
+        t.push(group, "zone", zone);
+        let label = t.push(
+            group,
+            "label",
+            static_text(Rect::new(10, 80, 40, 13), "Volume:", true),
+        );
+        let mut slider = node(Role::Slider, Rect::new(60, 80, 100, 20));
+        focusable(&mut slider, true);
+        slider.push_labelled_by(label);
+        t.push(group, "slider", slider);
+        t.push(
+            group,
+            "a",
+            button(Rect::new(10, 110, 75, 23), "Browse...", true, false),
+        );
+        t.push(
+            group,
+            "b",
+            button(Rect::new(10, 140, 75, 23), "Browse...", false, false),
+        );
+        t.push(
+            ROOT,
+            "c",
+            button(Rect::new(10, 400, 75, 23), "Browse...", true, false),
+        );
+        assert_eq!(
+            t.unnamed(),
+            vec![
+                "ComboBox at 10,20 100x20".to_string(),
+                "ComboBox at 10,50 100x20".to_string(),
+                "Button at 10,110 75x23 and Button at 10,140 75x23 share \"Browse...\"".to_string(),
+            ],
+            "a group box names nothing in it, and a button outside the group is no sibling"
+        );
+    }
+
+    #[test]
+    fn a_group_box_taller_than_its_scroll_view_is_a_target_while_any_of_it_shows() {
+        let mut t = Tree::window("T", (200, 200));
+        let view = t.push(
+            ROOT,
+            "view",
+            node(Role::ScrollView, Rect::new(0, 0, 200, 100)),
+        );
+        let from = t.pushed();
+        let tall = t.push(
+            view,
+            "tall",
+            named(Role::Group, Rect::new(0, 60, 200, 300), "Tall"),
+        );
+        let below = t.push(
+            view,
+            "below",
+            named(Role::Group, Rect::new(0, 400, 200, 50), "Low"),
+        );
+        t.clip(from, Rect::new(0, 0, 200, 100));
+        let mut p = Published::default();
+        p.update(t);
+        let click = |node| {
+            p.route(Request {
+                node,
+                act: Act::Click,
+            })
+        };
+        assert!(matches!(click(tall), Route::Act(_)), "{:?}", click(tall));
+        assert!(
+            matches!(click(below), Route::Reveal { .. }),
+            "{:?}",
+            click(below)
+        );
+    }
+
+    #[test]
+    fn a_host_hangs_a_control_in_the_innermost_group_box_holding_it() {
+        let mut t = Tree::window("T", (300, 300));
+        let outer = t.push(ROOT, "outer", node(Role::Group, Rect::new(0, 0, 300, 300)));
+        t.push(outer, "other", node(Role::Group, Rect::new(0, 0, 100, 100)));
+        let inner = t.push(
+            outer,
+            "inner",
+            node(Role::Group, Rect::new(0, 150, 300, 150)),
+        );
+        assert_eq!(t.group_holding(ROOT, Rect::new(10, 160, 50, 50)), inner);
+        assert_eq!(t.group_holding(ROOT, Rect::new(150, 10, 50, 50)), outer);
+        assert_eq!(t.group_holding(inner, Rect::new(10, 10, 50, 50)), inner);
     }
 
     #[test]

@@ -62,7 +62,8 @@ pub fn items(a: Area) -> Vec<Item> {
                 list: ListBox::default(),
                 icons: Vec::new(),
             },
-        ),
+        )
+        .named(tr!("quickpage-programs")),
     ];
     let buttons = [
         (ADD, &tr!("quickpage-add")),

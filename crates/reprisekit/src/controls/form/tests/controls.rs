@@ -838,3 +838,76 @@ fn a_link_is_a_tab_stop_that_a_click_enter_or_space_presses() {
         "greyed, not in the link ink"
     );
 }
+
+#[test]
+fn a_field_is_named_by_the_check_box_left_of_it_on_its_row_in_its_group() {
+    use crate::access::{ROOT, Tree};
+    let f = Form::new(vec![
+        Item::group("g", Rect::new(5, 5, 300, 120), "Shortcuts"),
+        Item::check("hold", 10, 24, "Hold Super to &show them after"),
+        Item::new(
+            "ms",
+            Rect::new(220, 20, 50, 21),
+            Control::UpDown(UpDown::new(1000, 0, 5000)),
+        ),
+        Item::label_at("note", 10, 50, 100, ""),
+        Item::label_at("held", 10, 46, 200, "Ask an administrator.").under_check(),
+        Item::combo("pick", 10, 70, 100, &["One", "Two"], 4),
+        Item::check("left", 200, 100, "&Left"),
+        Item::group("h", Rect::new(310, 5, 200, 120), "Other"),
+        Item::combo("next", 320, 100, 100, &["One", "Two"], 4),
+        Item::combo("before", 10, 140, 100, &["One", "Two"], 4),
+        Item::check("after", 120, 144, "&After"),
+        Item::new(
+            "behind",
+            Rect::new(20, 140, 50, 21),
+            Control::UpDown(UpDown::new(1, 0, 5)),
+        ),
+    ]);
+    let mut tree = Tree::window("", (520, 200));
+    f.access(&mut tree, ROOT, &tr(), PX);
+    let name = |role, x: f64| {
+        let (_, n) = (tree.nodes())
+            .find(|(_, n)| n.role() == role && n.bounds().is_some_and(|b| b.x0 == x))
+            .expect("node");
+        tree.name_of(n)
+    };
+    assert_eq!(
+        name(Role::SpinButton, 220.0).as_deref(),
+        Some("Hold Super to show them after")
+    );
+    assert_eq!(
+        name(Role::ComboBox, 10.0),
+        None,
+        "an empty label or a check box's note names nothing"
+    );
+    assert_eq!(
+        name(Role::ComboBox, 320.0),
+        None,
+        "a check in another group"
+    );
+    assert_eq!(
+        name(Role::SpinButton, 20.0),
+        None,
+        "a check right of the field"
+    );
+    assert_eq!(tree.unnamed().len(), 4, "{:?}", tree.unnamed());
+}
+
+#[test]
+fn an_editable_combos_field_carries_the_combos_name() {
+    use crate::access::{ROOT, Tree};
+    let mut combo = Combo::new(&["One", "Two"], 0, 4);
+    combo.edit = Some(crate::textedit::TextEdit::new("One", false));
+    let f = Form::new(vec![
+        Item::label_at("open_label", 10, 14, 40, "&Open:"),
+        Item::new("open", Rect::new(60, 10, 150, 21), Control::Combo(combo)),
+    ]);
+    let mut tree = Tree::window("", (240, 60));
+    f.access(&mut tree, ROOT, &tr(), PX);
+    assert_eq!(tree.unnamed(), Vec::<String>::new());
+    let (_, field) = (tree.nodes())
+        .find(|(_, n)| n.role() == Role::TextInput)
+        .expect("the field");
+    assert_eq!(tree.name_of(field).as_deref(), Some("Open:"));
+}

@@ -220,6 +220,35 @@ fn press_at(ex: &mut Explorer, x: i32, y: i32, ctx: &mut Ctx) {
     );
 }
 
+#[test]
+fn every_control_in_the_window_has_a_name() {
+    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let mut ctx = test_ctx();
+        ctx.theme = reprisekit::interfaces::theme_for(i);
+        ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
+        let (dir, ex) = in_folder(&mut ctx);
+        std::fs::write(dir.path().join("a.txt"), "x").expect("write");
+        let mut tree = reprisekit::access::Tree::window("", ctx.size);
+        window::access(&ex, &mut tree, &ctx);
+        // Crumbs and chevrons of a path that repeats a folder name ("/tmp/.../tmp") rightly
+        // share their names.
+        let parts: Vec<_> = dir.path().iter().map(|p| p.to_string_lossy()).collect();
+        let shared: Vec<_> = (parts.iter())
+            .filter(|p| parts.iter().filter(|q| q == p).count() > 1)
+            .flat_map(|p| {
+                [
+                    format!(" share \"{p}\""),
+                    format!(" share \"Folders in {p}\""),
+                ]
+            })
+            .collect();
+        let found: Vec<_> = (tree.unnamed().into_iter())
+            .filter(|f| !shared.iter().any(|s| f.ends_with(s.as_str())))
+            .collect();
+        assert_eq!(found, Vec::<String>::new(), "{i:?}");
+    }
+}
+
 /// A reader hears the item list by its folder and each tool bar by its name, in every look.
 #[test]
 fn the_item_list_and_the_tool_bars_carry_names() {

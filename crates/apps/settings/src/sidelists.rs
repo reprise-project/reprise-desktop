@@ -8,6 +8,7 @@ use reprisekit::controls::listview::{self, IconRows, ListView, Took};
 use reprisekit::controls::metrics::ControlMetrics;
 use reprisekit::controls::propsheet::PropSheet;
 use reprisekit::raster::Rect;
+use reprisekit::tr;
 
 /// Give a side list the keyboard or take it away; the dotted rectangle goes with it.
 pub(crate) fn hand_focus(
@@ -67,6 +68,17 @@ impl SettingsApp {
                 permissions,
                 &mut self.permissions_focus,
             )),
+            _ => None,
+        }
+    }
+
+    /// What a reader calls the open page's side list: its group box's title where it has one.
+    pub(crate) fn side_list_name(&self) -> Option<String> {
+        match registry::open(&self.sheet) {
+            Page::Startup => Some(tr!("pages-startup-list")),
+            Page::DefaultPrograms => Some(tr!("defaultspage-types-list")),
+            Page::Keyboard => Some(tr!("pages-input-shortcuts")),
+            Page::Privacy => Some(tr!("pages-system-app-permissions")),
             _ => None,
         }
     }

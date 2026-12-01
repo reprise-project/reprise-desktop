@@ -3770,3 +3770,14 @@ fn after_one_yes_to_updating_the_zip_later_saves_update_it_without_asking() {
         "another document asks again"
     );
 }
+
+#[test]
+fn every_control_in_the_window_has_a_name() {
+    let mut np = Notepad::new(None);
+    let ctx = test_ctx();
+    let mut tree = Tree::window("Notepad", ctx.size);
+    np.access(MAIN, &mut tree, &ctx);
+    assert_eq!(tree.unnamed(), Vec::<String>::new());
+    let edit = tree.get(tree.focus()).unwrap();
+    assert_eq!(edit.label(), Some(tr!("edit-name").as_str()));
+}

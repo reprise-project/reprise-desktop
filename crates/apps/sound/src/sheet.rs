@@ -1076,7 +1076,8 @@ fn app_items() -> Vec<Item> {
                 list: ListBox::new(Vec::new(), None),
                 icons: Vec::new(),
             },
-        ),
+        )
+        .named(tr!("programs-list")),
         Item::label_at(
             APP_OUTPUT_LABEL,
             71,
@@ -1202,7 +1203,11 @@ fn row_items(ids: &Row, y: i32, title: &str, icon: Canvas) -> Vec<Item> {
                 list: ListBox::new(Vec::new(), None),
                 icons: Vec::new(),
             },
-        ),
+        )
+        .named(match ids.sink {
+            true => tr!("playback-devices"),
+            false => tr!("recording-devices"),
+        }),
         // The row fills the list's width: two 74 px buttons and the
         // 105 px Volume..., 4 px apart.
         Item::new(
@@ -1331,6 +1336,17 @@ mod tests {
 
     fn sheet(snap: &Snapshot) -> Sheet {
         Sheet::new(snap, Icons::default(), OnConnect::Playback)
+    }
+
+    #[test]
+    fn every_control_on_every_page_has_a_name() {
+        let mut s = sheet(&fixture());
+        let theme = reprisekit::theme::Theme::default();
+        let text = reprisekit::text::TextRenderer::load(&theme.fonts);
+        assert_eq!(
+            s.sheet.unnamed(&text, theme.fonts.size_px),
+            Vec::<String>::new()
+        );
     }
 
     #[test]

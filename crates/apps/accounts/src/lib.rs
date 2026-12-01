@@ -1535,6 +1535,33 @@ mod tests {
         }
     }
 
+    #[test]
+    fn every_control_in_the_window_has_a_name() {
+        for pane in [false, true] {
+            let mut app = AccountsApp::new();
+            app.users.refresh(
+                vec![user(1000, "jo", true, true), user(1001, "al", false, false)],
+                vec![None; 2],
+            );
+            app.users.restyle(pane);
+            let mut ctx = test_ctx();
+            ctx.size = app.users.client();
+            let mut tree = Tree::window("", ctx.size);
+            <AccountsApp as repriseapp::Extended>::access(
+                &mut app,
+                repriseapp::MAIN,
+                &mut tree,
+                &ctx,
+            );
+            assert_eq!(tree.unnamed(), Vec::<String>::new(), "pane {pane}");
+            let list = tree.find(
+                reprisekit::access::accesskit::Role::ListBox,
+                &tr!("accounts-list"),
+            );
+            assert!(list.is_some(), "the list is named");
+        }
+    }
+
     fn error_text(app: &AccountsApp) -> Option<String> {
         app.error.shown().map(|b| b.fields.text.clone())
     }

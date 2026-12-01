@@ -240,6 +240,8 @@ capturepage-screen-rate-60-at-most = Screen rate (60 at most)
 
 ## pages.rs
 pages-startup-item = Startup Item
+# What a screen reader calls the Startup page's list.
+pages-startup-list = Startup items
 pages-command = Command
 pages-location = Location
 pages-program = Program
@@ -544,6 +546,11 @@ pages-network-proxy = Proxy
 pages-network-no-proxy = &No proxy
 pages-network-manual-configuration = &Manual configuration
 pages-network-port = Port:
+# What a screen reader calls each proxy's port field.
+pages-network-http-port = HTTP proxy port
+pages-network-https-port = HTTPS proxy port
+pages-network-ftp-port = FTP proxy port
+pages-network-socks-port = SOCKS proxy port
 pages-network-ignore-hosts-separated-by-commas = &Ignore hosts (separated by commas):
 pages-network-automatic-configuration = Au&tomatic configuration
 pages-network-script-url = Script &URL:
@@ -745,6 +752,8 @@ backgroundpage-desktop-water = Desktop &water:
 backgroundpage-water-style = Water style
 backgroundpage-drag-on-the-desktop-to-stir = Drag on the desktop to stir.
 backgroundpage-none = (None)
+# What a screen reader calls the list of pictures.
+backgroundpage-pictures = Pictures
 backgroundpage-home-owned = { $owner }&Home
 
 ## appearancepage.rs
@@ -783,6 +792,8 @@ defaultspage-file-manager = &File manager:
 defaultspage-type = Type
 defaultspage-description = Description
 defaultspage-opens-with = Opens With
+# What a screen reader calls the list of file types and the programs opening them.
+defaultspage-types-list = File types
 defaultspage-terminal = &Terminal:
 defaultspage-terminal-arguments = Terminal ar&guments:
 defaultspage-when-a-drive-is-plugged-in = When a &drive is plugged in:
@@ -888,6 +899,8 @@ notifypage-no-balloons-or-sounds = No balloons or sounds
 
 ## quickpage.rs
 quickpage-quick-launch = Quick Launch
+# What a screen reader calls the list of Quick Launch programs.
+quickpage-programs = Quick Launch programs
 quickpage-show-the-quick-launch-programs-as = Show the Quick Launch programs as pinned tas&k buttons
 quickpage-add = A&dd...
 quickpage-remove = Remo&ve
@@ -1234,6 +1247,8 @@ ruledlg-wildcards = * stands for any text, ? for one character.
 saverdlg-speed = Spee&d:
 saverdlg-slow = Slow
 saverdlg-fast = Fast
+# What a screen reader calls the speed slider between Slow and Fast.
+saverdlg-speed-slider = Speed
 saverdlg-stars = &Stars:
 saverdlg-shapes = S&hapes:
 saverdlg-change-colours = &Change colours
