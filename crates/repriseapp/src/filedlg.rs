@@ -515,6 +515,12 @@ pub(crate) fn thumbs_on(app: &mut dyn crate::App, win: crate::WinId, wake: &crat
     }
 }
 
+/// The file dialog in window `win` has Files of type moved off its listing ([`Host::type_moved`]).
+pub(crate) fn type_moved(app: &mut dyn crate::App, win: crate::WinId) -> bool {
+    app.drop_file_dialog(win)
+        .is_some_and(|f| f.host.type_moved(f.dlg))
+}
+
 /// The file dialog in window `win`, if any, draws at `scale` ([`Host::follow_scale`]).
 pub(crate) fn follow_scale(
     app: &mut dyn crate::App,
@@ -1199,6 +1205,9 @@ impl Host {
         let (pc, edit) = dlg.completion();
         let landed = self.completing.land(pc, edit, base.as_deref(), &wake);
         self.completing.start(pc, base.as_deref(), &wake);
+        if landed {
+            dlg.name_edited();
+        }
         landed
     }
 
@@ -2008,17 +2017,26 @@ impl Host {
         self.list_icons.listed(l.icons, icons.scale());
     }
 
-    /// Lists the dialog's folder once, unless it is still being read.
+    /// Lists the dialog's folder once, unless it is still being read, and again when
+    /// [`Host::type_moved`].
     pub fn ensure_listed<K>(&mut self, dlg: &mut FileDlg, icons: &mut IconCache, keep: &K)
     where
         K: Fn(&Item) -> bool + Clone + Send + 'static,
     {
-        if dlg.folder().is_none()
-            && self.reading.is_none()
-            && let Some(id) = self.folder
-        {
+        let Some(id) = self.folder else {
+            return;
+        };
+        if (dlg.folder().is_none() && self.reading.is_none()) || self.type_moved(dlg) {
             self.list(dlg, id, icons, keep);
         }
+    }
+
+    /// Files of type moved off the type the open folder was listed for without an event saying
+    /// so: a pasted, dropped or completed File name. The App host then sends the program
+    /// `Event::FieldDropped` for File name, whose drive lists the folder again before it draws.
+    pub fn type_moved(&self, dlg: &FileDlg) -> bool {
+        (self.folder.zip(self.again.as_ref()))
+            .is_some_and(|(id, (k, ..))| k.id == id && k.filter != dlg.filter())
     }
 
     pub fn alias(&mut self, shown: String, raw: OsString) {
@@ -2054,14 +2072,22 @@ impl Host {
         K: Fn(&Item) -> bool + Clone + Send + 'static,
     {
         self.ensure_listed(dlg, &mut ctx.icons, &keep(dlg));
-        match self.event(dlg, ev, text, forms, ctx.size, &ctx.theme.metrics) {
+        let driven = match self.event(dlg, ev, text, forms, ctx.size, &ctx.theme.metrics) {
             Step::Closed => Driven::Cancelled,
             Step::Redraw => Driven::Reply(Box::new(crate::Reply::redraw())),
             Step::Resize => Driven::Reply(Box::new(crate::Reply::resize())),
             Step::Refit => Driven::Reply(Box::new(crate::Reply::refit())),
             Step::None => Driven::Reply(Box::new(crate::Reply::none())),
-            Step::Out(out) => self.handle_keeping(dlg, out, &mut ctx.icons, keep),
+            Step::Out(out) => self.handle_keeping(dlg, out, &mut ctx.icons, &keep),
+        };
+        // A completion that landed during the event moved Files of type: the reply draws the
+        // rows the next event is hit-tested against.
+        if let Driven::Reply(_) = driven
+            && self.type_moved(dlg)
+        {
+            self.ensure_listed(dlg, &mut ctx.icons, &keep(dlg));
         }
+        driven
     }
 
     /// The part of [`Host::drive`] after the dialog gave out `out`.

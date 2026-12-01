@@ -647,6 +647,56 @@ fn the_picked_type_filters_the_listing() {
 }
 
 #[test]
+fn a_paste_that_moves_files_of_type_lists_its_rows_before_the_next_event() {
+    use reprisekit::controls::filedlg::Hit;
+    use reprisekit::controls::shellview;
+    let t = tmp("pasted");
+    for f in ["a.png", "b.png", "c.jpg"] {
+        std::fs::write(t.join(f), "").unwrap();
+    }
+    let mut h = host_in(&t);
+    let mut ctx = ctx();
+    let mut dlg = h.icons.dialog(Fields {
+        title: "Save As".into(),
+        accept_label: "Save".into(),
+        filters: vec!["PNG (*.png)".into(), "JPEG (*.jpg;*.jpeg)".into()],
+        mode: DlgMode::Save,
+        multiple: false,
+    });
+    let names = |d: &FileDlg| {
+        d.entries()
+            .iter()
+            .map(|e| e.name.clone())
+            .collect::<Vec<_>>()
+    };
+    let keep = type_keep(&dlg);
+    h.ensure_listed(&mut dlg, &mut ctx.icons, &keep);
+    assert!(names(&dlg).contains(&"a.png".to_string()));
+    dlg.ask_paste();
+    assert!(dlg.paste("x.jpg"), "File name has the focus");
+    assert_eq!(dlg.filter(), 1);
+    assert!(h.type_moved(&dlg), "the rows are still the PNG listing");
+
+    let changed = Event::FieldDropped(reprisekit::controls::form::Event::Changed(
+        crate::fielddrop::FILE_NAME,
+    ));
+    let (text, theme) = (ctx.text.clone(), ctx.forms());
+    h.drive(&mut dlg, &changed, &text, &theme, &mut ctx);
+    assert!(!h.type_moved(&dlg));
+    let rows = names(&dlg);
+    assert!(!rows.iter().any(|n| n.ends_with(".png")), "{rows:?}");
+    let jpg = rows
+        .iter()
+        .position(|n| n == "c.jpg")
+        .expect("c.jpg listed");
+    let (w, hh) = dlg.client();
+    let hit = Some(Hit::Shell(shellview::Hit::Entry(jpg)));
+    dlg.click(Rect::new(0, 0, w, hh), hit, Mods::default());
+    assert_eq!(dlg.file_name(), "c.jpg", "a click lands on the row drawn");
+    std::fs::remove_dir_all(&t).ok();
+}
+
+#[test]
 fn a_metadata_change_in_the_folder_shown_reads_it_again() {
     let t = tmp("gvfs");
     let mut h = host_in(&t);

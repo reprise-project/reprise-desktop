@@ -252,7 +252,7 @@ impl App for Pick {
         let keep = self.keep_owned();
         self.host
             .ensure_listed(&mut self.dlg, &mut ctx.icons, &keep);
-        match self.host.event(
+        let reply = match self.host.event(
             &mut self.dlg,
             &ev,
             &ctx.text,
@@ -286,7 +286,15 @@ impl App for Pick {
                 Reply::redraw()
             }
             Step::Out(_) => Reply::redraw(),
+        };
+        // A completion that landed during the event moved Files of type.
+        if !reply.quit
+            && self.host.type_moved(&self.dlg)
+            && let Some(id) = self.host.folder
+        {
+            self.list(id, ctx);
         }
+        reply
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {

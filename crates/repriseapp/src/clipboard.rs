@@ -1,8 +1,10 @@
 //! Copy and paste: the clipboard, the primary selection and the text types a paste reads.
 
+use crate::fielddrop::FILE_NAME;
 use crate::pastewait::{Held, PASTE_HOLD, PasteId};
 use crate::{Event, FileClip, Host, KeyInput, MAIN, Reply, WinId};
 use reprisefs::pipe::{PASTE_TIMEOUT, PasteBuf};
+use reprisekit::controls::form::Event::Changed;
 use reprisekit::textedit::EditKey;
 use smithay_client_toolkit::{
     data_device_manager::{ReadPipe, data_offer::SelectionOffer},
@@ -65,10 +67,13 @@ impl Host {
                 true
             }
             Event::Pasted(text) => {
-                if fd.dlg.paste(text)
-                    && let Some(s) = self.slot_mut(win)
-                {
+                let pasted = fd.dlg.paste(text);
+                let moved = pasted && fd.host.type_moved(fd.dlg);
+                if pasted && let Some(s) = self.slot_mut(win) {
                     s.dirty = true;
+                }
+                if moved {
+                    self.send(win, Event::FieldDropped(Changed(FILE_NAME)));
                 }
                 true
             }

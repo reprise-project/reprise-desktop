@@ -2,6 +2,7 @@
 
 use crate::caption::reprise_caption_v1;
 use crate::deliver::blink_target;
+use crate::fielddrop::FILE_NAME;
 use crate::look::{Look, publish_theme, sized, text_for};
 use crate::reopen::reprise_reopen_v1;
 use crate::sizing::opening_size;
@@ -368,6 +369,10 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
             for win in filedlg::take_thumbs(&mut *host.app, wins, &mut host.ctx.icons) {
                 host.mark_dirty(win);
                 host.follow_file_box(win);
+                if filedlg::type_moved(&mut *host.app, win) {
+                    let changed = reprisekit::controls::form::Event::Changed(FILE_NAME);
+                    host.send(win, Event::FieldDropped(changed));
+                }
             }
             host.sync_children();
         })
