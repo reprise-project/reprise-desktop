@@ -12,6 +12,7 @@ use reprisekit::controls::shellview::{self, Mode};
 use reprisekit::controls::tabstrip::{self, AdderPart, DocHit, DocLayout, Drag};
 use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
+use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 
 pub const BTN_MIDDLE: u32 = 0x112;
@@ -248,6 +249,21 @@ impl Explorer {
         self.switch_tab(self.tabs.list.len() - 1, ctx)
     }
 
+    /// File > New Window and Ctrl+N: the place shown in another window; a compressed folder
+    /// opens there at its top, and a server's shares by connecting to the server.
+    pub(crate) fn new_window(&self) -> Reply {
+        let place: Vec<OsString> = match (&self.place, self.place.path()) {
+            (Place::Archive(file, _), _) => vec!["--archive".into(), file.into()],
+            (Place::Network(uri), _) if self.place != Place::network() => vec![uri.into()],
+            (_, Some(dir)) => vec![dir.into()],
+            (p, None) => reopen_arg(p).into_iter().map(OsString::from).collect(),
+        };
+        let argv: Vec<&OsStr> = std::iter::once(OsStr::new("reprise-explorer"))
+            .chain(place.iter().map(OsString::as_os_str))
+            .collect();
+        crate::spawn_in(&argv, "reprise-explorer")
+    }
+
     /// Middle-click on a folder and its menu's Open in New Tab: a tab behind the open one.
     pub(crate) fn open_in_new_tab(&mut self, place: Place) -> Reply {
         let label = self.title_of(&place);
@@ -425,6 +441,27 @@ mod tests {
 
     fn labels(ex: &Explorer) -> Vec<String> {
         ex.tabs.strip.labels.clone()
+    }
+
+    #[test]
+    fn ctrl_n_opens_the_place_shown_in_another_window() {
+        let (_dir, [one, ..]) = folders();
+        let mut ctx = test_ctx();
+        let mut ex = test_explorer(Place::Folder(one.clone()), &mut ctx);
+        let cmd = crate::commands::command_for_key(u32::from('n'), true, false, false);
+        assert_eq!(cmd, Command::NewWindow);
+        let r = ex.run(cmd, &mut ctx);
+        let argv: Vec<OsString> = vec!["reprise-explorer".into(), one.clone().into()];
+        assert_eq!(r.spawn, [argv]);
+        assert_eq!(ex.place, Place::Folder(one), "this window stays");
+        ex.go(Place::Computer, &mut ctx);
+        let r = ex.run(Command::NewWindow, &mut ctx);
+        let argv: Vec<OsString> = vec!["reprise-explorer".into(), "Computer".into()];
+        assert_eq!(r.spawn, [argv]);
+        ex.go(Place::Network("smb://nas/".into()), &mut ctx);
+        let r = ex.run(Command::NewWindow, &mut ctx);
+        let argv: Vec<OsString> = vec!["reprise-explorer".into(), "smb://nas/".into()];
+        assert_eq!(r.spawn, [argv], "a server's shares open on that server");
     }
 
     #[test]
