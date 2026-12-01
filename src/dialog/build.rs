@@ -27,17 +27,24 @@ impl Dialog {
         px: u32,
         u: TextUnits,
     ) -> Dialog {
-        Dialog::new(
-            fields.title(),
-            Style::Form(Box::new(FormDialog::measured(
-                Measured::EndSession(fields.clone()),
-                FormKind::EndSession,
-                text,
-                px,
-                u,
-            ))),
-            Placement::Center,
-        )
+        let icon = match fields.goal {
+            Goal::LogOff => "system-log-out",
+            Goal::TurnOff | Goal::Restart => "system-shutdown",
+        };
+        Dialog {
+            icon: Some(icon.into()),
+            ..Dialog::new(
+                fields.title(),
+                Style::Form(Box::new(FormDialog::measured(
+                    Measured::EndSession(fields.clone()),
+                    FormKind::EndSession,
+                    text,
+                    px,
+                    u,
+                ))),
+                Placement::Center,
+            )
+        }
     }
 
     /// The location prompt: may program `desktop_id` have the location.
@@ -527,16 +534,19 @@ impl Dialog {
     /// The Log Off panel: `leave` (Switch User or Disconnect), and Log Off, which runs the
     /// `exit` action and holds the focus.
     pub fn log_off(leave: Leave) -> Dialog {
-        Dialog::welcome(Welcome {
-            panel: Panel::log_off(leave),
-            actions: vec![
-                (Choice::SwitchUser, DialogAction::SwitchUser),
-                (Choice::Disconnect, DialogAction::Disconnect),
-                (Choice::LogOff, DialogAction::Act(Action::Exit)),
-            ],
-            always_blue: false,
-            updates: false,
-        })
+        Dialog::welcome(
+            Welcome {
+                panel: Panel::log_off(leave),
+                actions: vec![
+                    (Choice::SwitchUser, DialogAction::SwitchUser),
+                    (Choice::Disconnect, DialogAction::Disconnect),
+                    (Choice::LogOff, DialogAction::Act(Action::Exit)),
+                ],
+                always_blue: false,
+                updates: false,
+            },
+            "system-log-out",
+        )
     }
 
     /// The Turn off computer panel running the `[power]` commands, Disconnect in Stand By's place
@@ -551,59 +561,67 @@ impl Dialog {
                 hibernate: set(&power.hibernate),
             }
         };
-        Dialog::welcome(Welcome {
-            panel: Panel::turn_off(first),
-            actions: vec![
-                (Choice::Disconnect, DialogAction::Disconnect),
-                (
-                    Choice::StandBy,
-                    DialogAction::StandBy(power.standby.clone()),
-                ),
-                (
-                    Choice::Hibernate,
-                    DialogAction::Hibernate(power.hibernate.clone()),
-                ),
-                (
-                    Choice::TurnOff,
-                    DialogAction::EndSession(Goal::TurnOff, power.poweroff.clone()),
-                ),
-                (
-                    Choice::Restart,
-                    DialogAction::EndSession(Goal::Restart, power.reboot.clone()),
-                ),
-            ],
-            always_blue: false,
-            updates: true,
-        })
+        Dialog::welcome(
+            Welcome {
+                panel: Panel::turn_off(first),
+                actions: vec![
+                    (Choice::Disconnect, DialogAction::Disconnect),
+                    (
+                        Choice::StandBy,
+                        DialogAction::StandBy(power.standby.clone()),
+                    ),
+                    (
+                        Choice::Hibernate,
+                        DialogAction::Hibernate(power.hibernate.clone()),
+                    ),
+                    (
+                        Choice::TurnOff,
+                        DialogAction::EndSession(Goal::TurnOff, power.poweroff.clone()),
+                    ),
+                    (
+                        Choice::Restart,
+                        DialogAction::EndSession(Goal::Restart, power.reboot.clone()),
+                    ),
+                ],
+                always_blue: false,
+                updates: true,
+            },
+            "system-shutdown",
+        )
     }
 
     /// The login screen's Turn off computer panel: Stand By and Hibernate greyed, Turn Off and
     /// Restart asked of reprise-login.
     pub fn greeter_turn_off() -> Dialog {
         use repriselogin::greeter::PowerAction;
-        Dialog::welcome(Welcome {
-            panel: Panel::turn_off(First::StandBy {
-                live: false,
-                hibernate: false,
-            }),
-            actions: vec![
-                (
-                    Choice::TurnOff,
-                    DialogAction::GreeterPower(PowerAction::PowerOff),
-                ),
-                (
-                    Choice::Restart,
-                    DialogAction::GreeterPower(PowerAction::Reboot),
-                ),
-            ],
-            always_blue: false,
-            updates: false,
-        })
+        Dialog::welcome(
+            Welcome {
+                panel: Panel::turn_off(First::StandBy {
+                    live: false,
+                    hibernate: false,
+                }),
+                actions: vec![
+                    (
+                        Choice::TurnOff,
+                        DialogAction::GreeterPower(PowerAction::PowerOff),
+                    ),
+                    (
+                        Choice::Restart,
+                        DialogAction::GreeterPower(PowerAction::Reboot),
+                    ),
+                ],
+                always_blue: false,
+                updates: false,
+            },
+            "system-shutdown",
+        )
     }
 
-    fn welcome(w: Welcome) -> Dialog {
+    /// A Welcome panel, its caption and task button wearing the theme icon `icon`.
+    fn welcome(w: Welcome, icon: &str) -> Dialog {
         let title = w.panel.title.clone();
         let mut d = Dialog::new(title, Style::Welcome(Box::new(w)), Placement::UpperThird);
+        d.icon = Some(icon.into());
         d.sync_welcome();
         d
     }

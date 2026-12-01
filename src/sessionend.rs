@@ -3717,6 +3717,25 @@ mod tests {
     }
 
     #[test]
+    fn the_prompts_task_button_wears_the_log_off_icon() {
+        let root = crate::icon::svg_theme(&["dialog-warning", "system-log-out"], &[]);
+        let mut h = prompted(&root);
+        h.state.redraw_taskbars();
+        crate::icon::land(&mut h);
+        let i = prompt_index(&h.state).expect("the prompt");
+        let title = h.state.dialogs.views[i].dialog.title.clone();
+        let icon = (h.state.bars.iter())
+            .filter_map(|b| b.drawn.as_ref())
+            .flat_map(|d| &d.state.tasks)
+            .find(|t| t.title == title)
+            .expect("the prompt's task button")
+            .icon
+            .clone();
+        assert!(icon.is_some_and(|c| crate::icon::red(&c)));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
     fn the_prompt_waits_once_under_a_welcome_panel_and_opens_after_it() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);

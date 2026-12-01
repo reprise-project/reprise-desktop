@@ -260,7 +260,9 @@ impl State {
                     .dialog
                     .and_then(|id| dialogs.iter().find(|d| d.id == id))
                 {
-                    return crate::taskbar::dialog_entry(&d.title, d.active);
+                    let icon =
+                        (d.icon.as_deref()).and_then(|n| crate::icon::unread(icons, n, task_px));
+                    return crate::taskbar::dialog_entry(&d.title, d.active, icon);
                 }
                 if group.is_empty() {
                     let name = slot.pin.and_then(|k| pin_icons.get(k).cloned().flatten());

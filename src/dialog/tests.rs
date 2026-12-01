@@ -70,6 +70,15 @@ fn log_off() -> Dialog {
     Dialog::log_off(Leave::SwitchUser { live: false })
 }
 
+#[test]
+fn the_welcome_panels_name_an_icon_for_their_caption_and_task_button() {
+    let power = PowerConfig::default();
+    assert_eq!(log_off().icon.as_deref(), Some("system-log-out"));
+    for d in [Dialog::turn_off(&power, false), Dialog::greeter_turn_off()] {
+        assert_eq!(d.icon.as_deref(), Some("system-shutdown"), "{}", d.title);
+    }
+}
+
 /// The Turn Off panel of a console session.
 fn turn_off() -> Dialog {
     Dialog::turn_off(&power(), false)
