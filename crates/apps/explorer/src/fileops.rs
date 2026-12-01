@@ -65,6 +65,9 @@ pub(crate) struct Put {
     select_landed: bool,
     /// The last failure; `Failed` and `Finished` can arrive in different polls.
     failed: Option<(String, String)>,
+    /// The box naming what the items that landed left out ([`DropOp::left_out`]), told at the end:
+    /// its title and each item's text.
+    left_out: Option<(String, Vec<String>)>,
     pub(crate) progress: crate::copydlg::Progress,
 }
 
@@ -793,6 +796,7 @@ impl Explorer {
             landed_folder: false,
             select_landed: pending.select_landed,
             failed: None,
+            left_out: None,
             progress,
         });
     }
@@ -811,16 +815,22 @@ impl Explorer {
                     copied,
                     replaced,
                     unlisted,
+                    left,
                 } => {
-                    let (src, op, _, folder) = &put.ops[index];
+                    let (src, op, name, folder) = &put.ops[index];
                     let dest = put.dir.join(&landed);
                     put.landed.push(dest.clone());
                     put.landed_folder |= folder;
+                    if !left.is_empty() {
+                        let (title, text) = op.left_out(name, &left);
+                        put.left_out.get_or_insert((title, Vec::new())).1.push(text);
+                    }
                     if replaced {
                         continue;
                     }
+                    let copied_only = left.stayed == reprisefs::ops::Stayed::Whole;
                     put.batch.push(match op {
-                        DropOp::Move => Undoable::Move {
+                        DropOp::Move if !copied_only => Undoable::Move {
                             from: src.clone(),
                             to: dest,
                             listed: unlisted,
@@ -888,8 +898,15 @@ impl Explorer {
         {
             self.select_once_listed(self.place.clone(), put.landed, ctx);
         }
-        if let Some((title, text)) = failed {
-            reply = self.message_box(&title, text, ctx);
+        let left_out = (put.left_out.take())
+            .map(|(title, texts)| (title, reprisefs::ops::LeftOut::join_texts(&texts)));
+        match (failed, left_out) {
+            (Some((title, text)), Some((_, left))) => {
+                reply = self.message_box(&title, format!("{text}\n\n{left}"), ctx);
+            }
+            (Some((title, text)), None) => reply = self.message_box(&title, text, ctx),
+            (None, Some((title, text))) => reply = self.warning_over(None, &title, text, ctx),
+            (None, None) => {}
         }
         if let Some(next) = self.put_queue.pop_front() {
             let ops = next.ops();

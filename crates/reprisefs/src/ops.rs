@@ -4,13 +4,14 @@ pub(crate) mod at;
 mod copy;
 mod erase;
 mod fileio;
+mod left;
 mod mounts;
 mod parts;
 mod put;
 
 pub use copy::copy_dir_all;
 pub(crate) use copy::{
-    Declined, Ident, build_dir, copy_dir_until, copy_new, copy_read, in_tree, remove_tree,
+    Declined, build_dir, copy_dir_until, copy_new, copy_read, in_tree, remove_tree,
 };
 pub use erase::erase;
 pub(crate) use erase::{
@@ -22,11 +23,13 @@ pub use fileio::{
     write_document, write_document_with, write_private,
 };
 pub(crate) use fileio::{create_temp_ending, on_a_drive, read_held, read_opened};
+pub use left::{Left, LeftOut, Stayed, Why};
 pub use mounts::{is_mount_point, mount_root, refuse_holding_mount, refuse_mount_point};
 #[cfg(test)]
 pub(crate) use put::IN_FLUSH;
 pub(crate) use put::{
-    Landing, go_on, land_part, merge_clashes, put_in_until, rename2, sync_landed, unsupported,
+    Landing, go_on, land_part, merge_clashes, put_in_until, remove_moved, rename2, sync_landed,
+    unsupported,
 };
 pub use put::{PutError, into_own_tree, put_in, put_in_with, same_device, same_folder};
 
@@ -324,6 +327,15 @@ impl DropOp {
             DropOp::Shortcut => tr!("shortcut-failed", name = name, why = error.as_str()),
         };
         (self.failure_title(), text)
+    }
+
+    /// The box naming what this op left out of `name` when it landed ([`LeftOut`]), as its title
+    /// and text.
+    pub fn left_out(self, name: &str, left: &LeftOut) -> (String, String) {
+        match self == DropOp::Move {
+            true => (tr!("left-out-move-title"), left.text(name, true)),
+            false => (tr!("left-out-copy-title"), left.text(name, false)),
+        }
     }
 
     /// The title of this op's error box.

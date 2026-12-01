@@ -1,5 +1,6 @@
 use super::at::{open_dir, stat_at, stat_fd};
 use super::copy::{Ident, Made, in_tree};
+use super::left::{LeftOut, Stayed, Why};
 use super::{refuse_holding_mount, refuse_mount_point};
 use crate::progress::Meter;
 use std::ffi::{CStr, CString};
@@ -25,15 +26,34 @@ pub fn erase(path: &Path) -> io::Result<()> {
 /// opened without following links, so one swapped for a link on the way is never walked into.
 pub(crate) fn erase_counted(path: &Path, meter: &Meter) -> io::Result<()> {
     meter.hold()?;
-    erase_tree(path, Some(meter), None)
+    erase_tree(path, Some(meter))
 }
 
 /// Remove from folder `path` only what a copy of it made, the original of a move: an entry the copy
 /// skipped or left, one added since its listing, and one no longer as the copy read it (resaved,
-/// appended to, swapped for a link) stays, and so do the folders holding it.
+/// appended to, swapped for a link) stays, and so do the folders holding it. An entry it cannot
+/// remove stays too, and the walk goes on; one already gone counts as removed.
 /// Each entry is a step of this thread's job ([`crate::progress::step`]), not counted on its bar.
-pub(crate) fn erase_made(path: &Path, made: &Made) -> io::Result<()> {
-    erase_tree(path, None, Some(made))
+/// Returns the entries changed or stuck, and what of `path` stayed: [`Stayed::Whole`] for a `path`
+/// that is no longer the folder the copy listed. An error stops the walk part way.
+pub(crate) fn erase_made(path: &Path, made: &Made) -> io::Result<LeftOut> {
+    refuse_mount_point(path)?;
+    let meta = match std::fs::symlink_metadata(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(LeftOut::default()),
+        meta => meta?,
+    };
+    if !made.id().matches(&Ident::of(&meta)) {
+        return Ok(LeftOut::whole(Why::Changed));
+    }
+    refuse_holding_mount(path)?;
+    let (parent, name) = parent_and_name(path)?;
+    let mut failed = Failures::default();
+    let stayed = remove_tree_at(parent.as_fd(), &name, None, Some(&mut failed), Some(made))?;
+    let mut left = failed.left;
+    if stayed {
+        left.stayed = Stayed::Part(made.id().file_id());
+    }
+    Ok(left)
 }
 
 /// [`erase`] of `name` in the folder open as `dir`, counted on `meter` as [`erase_counted`] or
@@ -47,17 +67,25 @@ pub(crate) fn erase_at(
     erase_entry_at(dir, name, path, meter, None)
 }
 
-/// What [`erase_all_at`] could not remove: how many entries, and the first one's error.
+/// What [`erase_all_at`] could not remove: how many entries, and the first one's error. `left`
+/// names them, with what [`erase_made`] kept as changed.
 #[derive(Debug, Default)]
 pub(crate) struct Failures {
     pub count: usize,
     pub first: Option<io::Error>,
+    pub left: LeftOut,
 }
 
 impl Failures {
     pub(crate) fn add(&mut self, e: io::Error) {
         self.count += 1;
         self.first.get_or_insert(e);
+    }
+
+    /// `e`, met at `path` under the folder removed.
+    fn add_at(&mut self, path: PathBuf, e: io::Error) {
+        self.left.add(path.clone(), Why::Stuck(e.to_string()));
+        self.add(in_tree(&path, e));
     }
 }
 
@@ -90,7 +118,7 @@ fn erase_entry_at(
         return Ok(());
     }
     refuse_holding_mount(path)?;
-    remove_tree_at(dir, name, meter, failed, None)
+    remove_tree_at(dir, name, meter, failed, None).map(drop)
 }
 
 /// Whether `name` in the folder open as `dir` is a folder, not a link to one.
@@ -122,15 +150,10 @@ pub(crate) fn unlink_at(dir: BorrowedFd, name: &CStr, flags: libc::c_int) -> io:
 }
 
 /// Remove `path` one entry at a time, each file counted on `meter` (an item, a pause and cancel
-/// between two) or, without one, only stepping this thread's job. With `made`, `path` must be a
-/// folder, and only what `made` holds goes ([`erase_made`]).
-fn erase_tree(path: &Path, meter: Option<&Meter>, made: Option<&Made>) -> io::Result<()> {
-    use std::os::unix::ffi::OsStrExt;
+/// between two) or, without one, only stepping this thread's job.
+fn erase_tree(path: &Path, meter: Option<&Meter>) -> io::Result<()> {
     refuse_mount_point(path)?;
     let meta = std::fs::symlink_metadata(path)?;
-    if made.is_some_and(|m| !m.id().matches(&Ident::of(&meta))) {
-        return Err(io::Error::other(reprisekit::tr!("move-folder-replaced")));
-    }
     if !meta.is_dir() {
         std::fs::remove_file(path)?;
         if let Some(m) = meter {
@@ -139,6 +162,13 @@ fn erase_tree(path: &Path, meter: Option<&Meter>, made: Option<&Made>) -> io::Re
         return Ok(());
     }
     refuse_holding_mount(path)?;
+    let (parent, name) = parent_and_name(path)?;
+    remove_tree_at(parent.as_fd(), &name, meter, None, None).map(drop)
+}
+
+/// The folder holding `path`, open, and `path`'s name in it.
+fn parent_and_name(path: &Path) -> io::Result<(std::fs::File, CString)> {
+    use std::os::unix::ffi::OsStrExt;
     let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -150,8 +180,7 @@ fn erase_tree(path: &Path, meter: Option<&Meter>, made: Option<&Made>) -> io::Re
     } else {
         parent
     })?;
-    let name = std::ffi::CString::new(name.as_bytes())?;
-    remove_tree_at(parent.as_fd(), &name, meter, None, made)
+    Ok((parent, CString::new(name.as_bytes())?))
 }
 
 /// The folders [`remove_tree_at`] keeps open on its way down; one above them is closed and
@@ -168,23 +197,28 @@ struct Level<'m> {
     kept: bool,
     /// What a copy made of its entries, when only that goes.
     made: Option<&'m Made>,
+    /// With `made`: it is no longer the folder the copy listed (None), or these entries the copy
+    /// made are another kind now. Each stays.
+    changed: Option<Vec<CString>>,
 }
 
 /// Remove folder `name` in the folder open at `parent` with everything under it, children first,
 /// without following a link or entering another file system. Iterative, so depth costs no stack.
 /// An entry that fails is named by its path under `name` ([`in_tree`]) and stops the walk, or
-/// with `failed` joins it ([`settle`]). With `made`, only the entries it holds go ([`erase_made`]).
+/// with `failed` joins it ([`settle`]). With `made`, only the entries it holds go ([`erase_made`]),
+/// and with `failed` too the changed ones are named in its `left`. Returns whether `name` stayed.
 pub(super) fn remove_tree_at(
     parent: BorrowedFd,
     name: &CStr,
     meter: Option<&Meter>,
     mut failed: Option<&mut Failures>,
     made: Option<&Made>,
-) -> io::Result<()> {
+) -> io::Result<bool> {
     let keep_going = failed.is_some();
     let dev = Mount::of(parent)?;
     let mut stack = vec![level(parent, name, dev, made)?];
-    while !stack.is_empty() {
+    note_changed(&mut stack, &mut failed);
+    loop {
         let top = stack.len() - 1;
         match stack[top].left.pop() {
             Some((child, is_dir)) => {
@@ -202,11 +236,15 @@ pub(super) fn remove_tree_at(
                             if let Some(far) = stack.len().checked_sub(OPEN_LEVELS + 1) {
                                 stack[far].fd = None;
                             }
+                            note_changed(&mut stack, &mut failed);
                             false
                         }
-                        Err(e) => settle(&mut failed, in_tree(&under(&stack, &child), e))?,
+                        Err(e) => settle(&mut failed, under(&stack, &child), e)?,
                     }
                 } else if entry.is_some_and(|e| changed(at, &child, e.id())) {
+                    if let Some(f) = failed.as_deref_mut() {
+                        f.left.add(under(&stack, &child), Why::Changed);
+                    }
                     true
                 } else {
                     match unlink_at(at, &child, 0) {
@@ -216,7 +254,7 @@ pub(super) fn remove_tree_at(
                             }
                             false
                         }
-                        Err(e) => settle(&mut failed, in_tree(&under(&stack, &child), e))?,
+                        Err(e) => settle(&mut failed, under(&stack, &child), e)?,
                     }
                 };
                 stack[top].kept |= stays;
@@ -231,27 +269,44 @@ pub(super) fn remove_tree_at(
                 let stays = done.kept
                     || match unlink_at(up, &done.name, libc::AT_REMOVEDIR) {
                         Ok(()) => false,
-                        Err(e) => settle(&mut failed, in_tree(&under(&stack, &done.name), e))?,
+                        Err(e) => settle(&mut failed, under(&stack, &done.name), e)?,
                     };
-                if let Some(above) = stack.last_mut() {
-                    above.kept |= stays;
+                match stack.last_mut() {
+                    Some(above) => above.kept |= stays,
+                    None => return Ok(stays),
                 }
             }
         }
     }
-    Ok(())
 }
 
-/// An entry [`remove_tree_at`] could not remove: without `failed` the walk stops with `e`; with
-/// it `e` is counted in `failed` and the entry stays (true), unless it is already gone.
-fn settle(failed: &mut Option<&mut Failures>, e: io::Error) -> io::Result<bool> {
+/// Names in `failed`'s `left` what the newest of `levels` found changed ([`Level::changed`]).
+fn note_changed(levels: &mut [Level<'_>], failed: &mut Option<&mut Failures>) {
+    let (Some(f), Some((last, above))) = (failed.as_deref_mut(), levels.split_last_mut()) else {
+        return;
+    };
+    match last.changed.take() {
+        None => f.left.add(under(above, &last.name), Why::Changed),
+        Some(names) => {
+            for n in names {
+                let path = under(above, &last.name).join(os(&n));
+                f.left.add(path, Why::Changed);
+            }
+        }
+    }
+}
+
+/// An entry [`remove_tree_at`] could not remove, at `path` under the top: without `failed` the walk
+/// stops with `e`; with it `e` is counted in `failed` and the entry stays (true), unless it is
+/// already gone.
+fn settle(failed: &mut Option<&mut Failures>, path: PathBuf, e: io::Error) -> io::Result<bool> {
     let Some(failures) = failed else {
-        return Err(e);
+        return Err(in_tree(&path, e));
     };
     if e.kind() == io::ErrorKind::NotFound {
         return Ok(false);
     }
-    failures.add(e);
+    failures.add_at(path, e);
     Ok(true)
 }
 
@@ -333,14 +388,20 @@ fn level<'m>(
     let mut left = entries_at(fd.as_fd())?;
     let listed = left.len();
     let mut kept = false;
+    let mut changed = Some(Vec::new());
     if let Some(made) = made {
         if !made.id().matches(&Ident::of_stat(&st)) {
             left.clear();
             kept = true;
+            changed = None;
         }
-        left.retain(|(n, is_dir)| {
-            made.get(os(n))
-                .is_some_and(|e| e.folder().is_some() == *is_dir)
+        left.retain(|(n, is_dir)| match made.get(os(n)) {
+            Some(e) if e.folder().is_some() == *is_dir => true,
+            Some(_) => {
+                changed.get_or_insert_default().push(n.clone());
+                false
+            }
+            None => false,
         });
     }
     Ok(Level {
@@ -350,12 +411,22 @@ fn level<'m>(
         ino: st.st_ino,
         fd: Some(fd),
         made,
+        changed,
     })
 }
 
 /// Whether entry `name` in `dir` is no longer `id`, as the copy read it.
 fn changed(dir: BorrowedFd, name: &CStr, id: &Ident) -> bool {
-    stat_at(dir, name).is_ok_and(|st| !id.matches(&Ident::of_stat(&st)))
+    differs(stat_at(dir, name), id)
+}
+
+/// Whether an entry stat'ed as `now` is no longer `id`. One whose stat failed counts as changed,
+/// so nothing unverified is removed, unless it is gone.
+fn differs(now: io::Result<libc::stat>, id: &Ident) -> bool {
+    match now {
+        Ok(st) => !id.matches(&Ident::of_stat(&st)),
+        Err(e) => e.kind() != io::ErrorKind::NotFound,
+    }
 }
 
 fn os(name: &CStr) -> &std::ffi::OsStr {
@@ -454,4 +525,28 @@ pub(crate) fn entries_at(dir: BorrowedFd) -> io::Result<Vec<(std::ffi::CString, 
     // SAFETY: `stream` came from `fdopendir` and is closed once.
     unsafe { libc::closedir(stream) };
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_entry_whose_stat_fails_counts_as_changed_unless_it_is_gone() {
+        let t = tempfile::tempdir().unwrap();
+        let file = t.path().join("a.txt");
+        std::fs::write(&file, "a").unwrap();
+        let id = Ident::of(&std::fs::symlink_metadata(&file).unwrap());
+        let dir = std::fs::File::open(t.path()).unwrap();
+        let st = || stat_at(dir.as_fd(), c"a.txt");
+        assert!(!differs(st(), &id), "unchanged");
+        assert!(differs(Err(io::Error::from_raw_os_error(libc::EIO)), &id));
+        assert!(differs(
+            Err(io::Error::from_raw_os_error(libc::ESTALE)),
+            &id
+        ));
+        assert!(!differs(Err(io::Error::from(io::ErrorKind::NotFound)), &id));
+        std::fs::write(&file, "resaved").unwrap();
+        assert!(differs(st(), &id), "resaved");
+    }
 }

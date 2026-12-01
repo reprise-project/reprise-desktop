@@ -1,4 +1,5 @@
 use super::MAX_DEPTH;
+use super::left::{LeftOut, Why};
 use crate::progress::Decision;
 use reprisekit::tr;
 use std::collections::HashMap;
@@ -18,26 +19,32 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// Under a put that asks, an entry that fails is put to the host, which may skip
 /// it ([`crate::progress::entry_failed`]).
 pub fn copy_dir_all(src: &Path, dest: &Path) -> io::Result<()> {
-    copy_dir_until(src, dest, &AtomicBool::new(false))
+    copy_dir_until(src, dest, &AtomicBool::new(false)).map(drop)
 }
 
 /// [`copy_dir_all`], checking `stop` before each entry. Once it is set
-/// the copy fails with `Interrupted` and removes its part.
-pub(crate) fn copy_dir_until(src: &Path, dest: &Path, stop: &AtomicBool) -> io::Result<()> {
+/// the copy fails with `Interrupted` and removes its part. Returns what it left out.
+pub(crate) fn copy_dir_until(src: &Path, dest: &Path, stop: &AtomicBool) -> io::Result<LeftOut> {
+    let made = std::cell::RefCell::new(None);
     super::land_part(
         dest,
-        |part| build_dir(src, part, stop).map(drop),
+        |part| {
+            *made.borrow_mut() = Some(build_dir(src, part, stop)?);
+            Ok(())
+        },
         |_| Ok(()),
-    )
+    )?;
+    Ok(made.into_inner().map(Made::into_left).unwrap_or_default())
 }
 
 /// What a folder copy made of a source folder: the folder as it was listed, and by name what was
 /// made of each entry. An entry skipped, added after the listing, or of a kind a copy leaves (a
-/// FIFO, a socket, a device) is absent.
+/// FIFO, a socket, a device) is absent; the skipped and left ones are in `left`.
 #[derive(Debug)]
 pub(crate) struct Made {
     id: Ident,
     entries: HashMap<OsString, Entry>,
+    left: Vec<(OsString, Why)>,
 }
 
 /// What a folder copy made of one entry: a file or link as the copy read it, or a folder.
@@ -52,7 +59,30 @@ impl Made {
         Made {
             id,
             entries: HashMap::new(),
+            left: Vec::new(),
         }
+    }
+
+    /// The entries the copy skipped or left, by their path under this folder.
+    pub(crate) fn into_left(self) -> LeftOut {
+        fn walk(made: Made, under: &Path, out: &mut LeftOut) {
+            let mut folders: Vec<_> = (made.entries.into_iter())
+                .filter_map(|(name, e)| match e {
+                    Entry::Folder(m) => Some((name, m)),
+                    Entry::Leaf(_) => None,
+                })
+                .collect();
+            folders.sort_by(|a, b| a.0.cmp(&b.0));
+            for (name, why) in made.left {
+                out.add(under.join(name), why);
+            }
+            for (name, m) in folders {
+                walk(m, &under.join(name), out);
+            }
+        }
+        let mut out = LeftOut::default();
+        walk(self, Path::new(""), &mut out);
+        out
     }
 
     /// The source folder as the copy listed it.
@@ -113,6 +143,10 @@ impl Ident {
             size: st.st_size as u64,
             mtime: (st.st_mtime, st.st_mtime_nsec),
         }
+    }
+
+    pub(crate) fn file_id(&self) -> crate::undo::FileId {
+        (self.dev, self.ino)
     }
 
     /// Whether `now` is still the entry the copy read: the same inode and kind, and for anything
@@ -206,10 +240,12 @@ fn copy_entries(
         let (name, from) = (entry.file_name(), entry.path());
         loop {
             let e = match copy_entry(from.clone(), to.clone(), depth, stop, folders) {
-                Ok(entry) => {
-                    if let Some(entry) = entry {
-                        made.entries.insert(name.clone(), entry);
-                    }
+                Ok(Some(entry)) => {
+                    made.entries.insert(name.clone(), entry);
+                    break;
+                }
+                Ok(None) => {
+                    made.left.push((name.clone(), Why::Special));
                     break;
                 }
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => return Err(e),
@@ -218,7 +254,10 @@ fn copy_entries(
             match crate::progress::entry_failed(&from, e) {
                 Err(e) => return Err(in_tree(name.as_ref(), e)),
                 Ok(Decision::Retry) => {}
-                Ok(Decision::Skip) => break,
+                Ok(Decision::Skip) => {
+                    made.left.push((name.clone(), Why::Skipped));
+                    break;
+                }
                 Ok(Decision::Abort | Decision::Pending) => {
                     return Err(io::Error::new(io::ErrorKind::Interrupted, Declined));
                 }

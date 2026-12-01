@@ -56,8 +56,8 @@ pub enum Removed {
         purged: Vec<PathBuf>,
     },
     Erased,
-    /// Back at this path.
-    Restored(PathBuf),
+    /// Back at this path, and what a move from another drive left in the bin, still listed there.
+    Restored(PathBuf, crate::ops::LeftOut),
     /// That many entries went.
     Emptied(usize),
     /// An undo step reversed, and what it did besides.
@@ -152,7 +152,7 @@ impl Removal {
             Removal::Restore { files, record } => {
                 trash::check_listed(files, record.as_ref())?;
                 let t = trash::trashed(files)?;
-                trash::restore_free(&t).map(Removed::Restored)
+                trash::restore_free(&t).map(|(to, left)| Removed::Restored(to, left))
             }
             Removal::Empty(root) => trash::empty_with(root, Some(m)).map(Removed::Emptied),
             Removal::Undo { step, erase, redo } => {
@@ -567,7 +567,7 @@ mod tests {
             matches!(
                 got.as_slice(),
                 [
-                    RemoveEvent::Done { index: 0, removed: Removed::Restored(to) },
+                    RemoveEvent::Done { index: 0, removed: Removed::Restored(to, _) },
                     RemoveEvent::Done { index: 1, removed: Removed::Emptied(1) },
                     RemoveEvent::Finished,
                 ] if *to == keep

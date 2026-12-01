@@ -12,7 +12,7 @@ use std::sync::atomic::AtomicBool;
 use crate::bincap::{self, Fate, Policy, Rule};
 use crate::bindir::{self, BinDir};
 use crate::locale;
-use crate::ops::{build_dir, refuse_holding_mount, refuse_mount_point};
+use crate::ops::{LeftOut, Stayed, Why, build_dir, refuse_holding_mount, refuse_mount_point};
 use crate::places;
 use crate::progress::Meter;
 
@@ -83,7 +83,7 @@ pub fn trash_in(root: &Path, path: &Path) -> io::Result<Trashed> {
         let files = files_dir.join(&stem);
         let moved = claim
             .write_all(body.as_bytes())
-            .and_then(|()| move_free(&original, &files, None));
+            .and_then(|()| rename_free(&original, &files));
         match moved {
             Ok(()) => break (files, info),
             Err(e) => {
@@ -601,12 +601,20 @@ pub(crate) fn topdir_of(root: &Path) -> Option<&Path> {
 }
 
 /// Move `t` back to its original path. Fails with `AlreadyExists` if
-/// something is there already; on success also removes the info file.
-pub fn restore(t: &Trashed) -> io::Result<()> {
-    move_to_free(&t.files, &t.original)?;
-    let _ = std::fs::remove_file(&t.info);
-    bincap::gone(&t.files);
-    Ok(())
+/// something is there already. Returns what a move from another drive left in the bin
+/// ([`copy_then_remove`]); the info file goes once nothing is left, so a remainder stays listed.
+pub fn restore(t: &Trashed) -> io::Result<LeftOut> {
+    let left = move_to_free_until(&t.files, &t.original, &AtomicBool::new(false))?;
+    forget_restored(t);
+    Ok(left)
+}
+
+/// Drop `t`'s info file once its `files/` entry is gone.
+fn forget_restored(t: &Trashed) {
+    if std::fs::symlink_metadata(&t.files).is_err() {
+        let _ = std::fs::remove_file(&t.info);
+        bincap::gone(&t.files);
+    }
 }
 
 /// The trashed item at `files`, an entry of a trash's `files/`, with the
@@ -793,8 +801,9 @@ pub(crate) fn erase_trashed_with(
 }
 
 /// Move `t` back to its original path, making gone folders and numbering a taken name, and
-/// return where it landed; a drive's item only onto its drive ([`bindir::restore_beneath`]).
-pub fn restore_free(t: &Trashed) -> io::Result<PathBuf> {
+/// return where it landed and what stayed in the bin, as [`restore`]; a drive's item only onto
+/// its drive ([`bindir::restore_beneath`]).
+pub fn restore_free(t: &Trashed) -> io::Result<(PathBuf, LeftOut)> {
     let (Some(dir), Some(name)) = (t.original.parent(), t.original.file_name()) else {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -807,16 +816,16 @@ pub fn restore_free(t: &Trashed) -> io::Result<PathBuf> {
         let to = bindir::restore_beneath(&bin, &t.files, top, dir, name)?;
         let _ = bin.unlink_info(&info_name(item_name(&t.files)?));
         bincap::gone(&t.files);
-        return Ok(to);
+        return Ok((to, LeftOut::default()));
     }
     std::fs::create_dir_all(dir)?;
+    let never = AtomicBool::new(false);
     for candidate in crate::names::numbered(name, crate::names::paren) {
         let to = dir.join(candidate);
-        match move_to_free(&t.files, &to) {
-            Ok(()) => {
-                let _ = std::fs::remove_file(&t.info);
-                bincap::gone(&t.files);
-                return Ok(to);
+        match move_to_free_until(&t.files, &to, &never) {
+            Ok(left) => {
+                forget_restored(t);
+                return Ok((to, left));
             }
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e),
@@ -965,9 +974,9 @@ fn create_dir(dir: &Path) -> io::Result<()> {
         .create(dir)
 }
 
-fn move_path(from: &Path, to: &Path, stop: &AtomicBool) -> io::Result<()> {
+fn move_path(from: &Path, to: &Path, stop: &AtomicBool) -> io::Result<LeftOut> {
     match std::fs::rename(from, to) {
-        Ok(()) => Ok(()),
+        Ok(()) => Ok(LeftOut::default()),
         Err(e) if e.raw_os_error() == Some(libc::EXDEV) => copy_then_remove(from, to, stop),
         Err(e) => Err(e),
     }
@@ -981,9 +990,10 @@ fn move_path(from: &Path, to: &Path, stop: &AtomicBool) -> io::Result<()> {
 /// The copy is built and flushed under a hidden part name, then renamed to `to`
 /// ([`crate::ops::land_part`]): `stop` set by then, or a failed flush, removes only
 /// the part and keeps `from`. The original then loses only what was copied as the copy read it
-/// ([`crate::ops::erase_made`]): an entry the host skipped, or one changed since, stays, with the
-/// folders holding it.
-fn copy_then_remove(from: &Path, to: &Path, stop: &AtomicBool) -> io::Result<()> {
+/// ([`crate::ops::erase_made`]): an entry the host skipped, one changed since, and one that cannot
+/// be removed stay, with the folders holding them. Once the copy has landed the move no longer
+/// fails: what stayed at `from` is in the [`LeftOut`] it returns.
+fn copy_then_remove(from: &Path, to: &Path, stop: &AtomicBool) -> io::Result<LeftOut> {
     refuse_mount_point(from)?;
     let kind = std::fs::symlink_metadata(from)?.file_type();
     if kind.is_dir() {
@@ -1008,31 +1018,35 @@ fn copy_then_remove(from: &Path, to: &Path, stop: &AtomicBool) -> io::Result<()>
     };
     let ready = |part: &Path| crate::ops::sync_landed(part).and_then(|()| crate::ops::go_on(stop));
     crate::ops::land_part(to, make, ready)?;
-    // The new name is on the disk before the original goes.
-    let dir = to.parent().unwrap_or(Path::new("."));
-    if let Err(e) = std::fs::File::open(dir).and_then(|d| d.sync_all()) {
+    let stuck = |e: io::Error| {
         log::warn!(
             "reprisefs: moved {} to {}, but the original stays: {e}",
             from.display(),
             to.display()
         );
-        return Ok(());
+        Why::Stuck(e.to_string())
+    };
+    // The new name is on the disk before the original goes.
+    let dir = to.parent().unwrap_or(Path::new("."));
+    if let Err(e) = std::fs::File::open(dir).and_then(|d| d.sync_all()) {
+        return Ok(LeftOut::whole(stuck(e)));
     }
-    if let Some(read) = read.get() {
-        let now = std::fs::symlink_metadata(from)?;
-        if !read.matches(&crate::ops::Ident::of(&now)) {
-            log::warn!(
-                "reprisefs: moved {} to {}, but the original changed since and stays",
-                from.display(),
-                to.display()
-            );
-            return Ok(());
-        }
+    if let Some(made) = made.into_inner() {
+        let id = made.id().file_id();
+        let left = crate::ops::erase_made(from, &made).unwrap_or_else(|e| {
+            let mut left = LeftOut::whole(stuck(e));
+            left.stayed = match crate::undo::file_id(from) {
+                Some(now) if now == id => Stayed::Part(id),
+                _ => Stayed::Nothing,
+            };
+            left
+        });
+        let mut out = made.into_left();
+        out.stayed = left.stayed;
+        out.absorb(Path::new(""), left);
+        return Ok(out);
     }
-    match made.into_inner() {
-        Some(made) => crate::ops::erase_made(from, &made),
-        None => std::fs::remove_file(from),
-    }
+    Ok(crate::ops::remove_moved(from, read.get()))
 }
 
 /// `renameat2(RENAME_NOREPLACE)` makes the refusal atomic; a file system
@@ -1043,29 +1057,38 @@ fn copy_then_remove(from: &Path, to: &Path, stop: &AtomicBool) -> io::Result<()>
 /// A `to` that is `from` under another case on a case-insensitive file
 /// system (FAT, exFAT) is a case-only rename, done through a free name. A
 /// `from` that [is a mount point](crate::ops::is_mount_point) is refused
-/// with `ResourceBusy` before anything moves.
+/// with `ResourceBusy` before anything moves. A move to another drive that left anything at
+/// `from` fails, naming it ([`LeftOut::text`]).
 pub fn move_to_free(from: &Path, to: &Path) -> io::Result<()> {
-    move_to_free_until(from, to, &AtomicBool::new(false))
+    let left = move_to_free_until(from, to, &AtomicBool::new(false))?;
+    match left.is_empty() {
+        true => Ok(()),
+        false => {
+            let name = from.file_name().unwrap_or_default().to_string_lossy();
+            Err(io::Error::other(left.text(&name, true)))
+        }
+    }
 }
 
 /// [`move_to_free`], whose copy to another file system is stopped by `stop` as
 /// [`copy_then_remove`] stops it.
-pub(crate) fn move_to_free_until(from: &Path, to: &Path, stop: &AtomicBool) -> io::Result<()> {
+/// Returns what a copy to another drive left at `from` ([`copy_then_remove`]).
+pub(crate) fn move_to_free_until(from: &Path, to: &Path, stop: &AtomicBool) -> io::Result<LeftOut> {
     move_free(from, to, Some(stop))
 }
 
 /// [`move_to_free`] that refuses to cross file systems (`CrossesDevices`).
 pub(crate) fn rename_free(from: &Path, to: &Path) -> io::Result<()> {
-    move_free(from, to, None)
+    move_free(from, to, None).map(drop)
 }
 
 /// [`move_to_free`], copying across file systems only with `copy`, stopped by
 /// its flag; without it a move onto another file system fails with
 /// `CrossesDevices`.
-fn move_free(from: &Path, to: &Path, copy: Option<&AtomicBool>) -> io::Result<()> {
+fn move_free(from: &Path, to: &Path, copy: Option<&AtomicBool>) -> io::Result<LeftOut> {
     refuse_mount_point(from)?;
     if same_file_other_case(from, to) {
-        return rename_case(from, to);
+        return rename_case(from, to).map(|()| LeftOut::default());
     }
     let taken = || {
         io::Error::new(
@@ -1094,7 +1117,7 @@ fn move_free(from: &Path, to: &Path, copy: Option<&AtomicBool>) -> io::Result<()
         )
     };
     if rc == 0 {
-        return Ok(());
+        return Ok(LeftOut::default());
     }
     let e = io::Error::last_os_error();
     match e.raw_os_error() {
@@ -1115,9 +1138,11 @@ fn move_free(from: &Path, to: &Path, copy: Option<&AtomicBool>) -> io::Result<()
             if !std::fs::symlink_metadata(from)?.is_dir() {
                 match std::fs::hard_link(from, to) {
                     Ok(()) => {
-                        return std::fs::remove_file(from).inspect_err(|_| {
-                            let _ = std::fs::remove_file(to);
-                        });
+                        return std::fs::remove_file(from)
+                            .map(|()| LeftOut::default())
+                            .inspect_err(|_| {
+                                let _ = std::fs::remove_file(to);
+                            });
                     }
                     Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Err(taken()),
                     Err(_) => {}
@@ -1128,7 +1153,7 @@ fn move_free(from: &Path, to: &Path, copy: Option<&AtomicBool>) -> io::Result<()
             }
             match copy {
                 Some(stop) => move_path(from, to, stop),
-                None => std::fs::rename(from, to),
+                None => std::fs::rename(from, to).map(|()| LeftOut::default()),
             }
         }
         _ => Err(e),
@@ -1889,7 +1914,7 @@ mod tests {
         fs::write(&src, "hi").unwrap();
         let put = trash_in(&root, &src).unwrap();
 
-        let landed = restore_free(&trashed(&put.files).unwrap()).unwrap();
+        let landed = restore_free(&trashed(&put.files).unwrap()).unwrap().0;
 
         assert_eq!(landed, src);
         assert_eq!(fs::read_to_string(&src).unwrap(), "hi");
@@ -1905,7 +1930,7 @@ mod tests {
         let put = trash_in(&root, &src).unwrap();
         fs::remove_dir_all(t.path().join("gone")).unwrap();
 
-        let landed = restore_free(&put).unwrap();
+        let landed = restore_free(&put).unwrap().0;
 
         assert_eq!(landed, src);
         assert_eq!(fs::read_to_string(&src).unwrap(), "hi");
@@ -1920,7 +1945,7 @@ mod tests {
         fs::write(&src, "new").unwrap();
         fs::write(t.path().join("x (2).txt"), "also taken").unwrap();
 
-        let landed = restore_free(&put).unwrap();
+        let landed = restore_free(&put).unwrap().0;
 
         assert_eq!(landed, t.path().join("x (3).txt"));
         assert_eq!(fs::read_to_string(&landed).unwrap(), "old");
@@ -2156,6 +2181,110 @@ mod tests {
         assert_eq!(
             std::fs::read_to_string(folder.join("inner.txt")).unwrap(),
             "b"
+        );
+    }
+
+    #[test]
+    fn a_file_changed_while_it_was_moved_stays_and_the_move_says_so() {
+        use crate::ops::{LeftOut, Why};
+        let t = tempfile::tempdir().unwrap();
+        let (from, to) = (t.path().join("report.txt"), t.path().join("moved.txt"));
+        std::fs::write(&from, "draft").unwrap();
+        let path = from.clone();
+        crate::ops::IN_FLUSH.set(Some(Box::new(move || {
+            std::fs::write(&path, "draft, saved again").unwrap();
+        })));
+        let left = copy_then_remove(&from, &to, &AtomicBool::new(false)).unwrap();
+        assert_eq!(left, LeftOut::whole(Why::Changed));
+        assert_eq!(
+            std::fs::read_to_string(&from).unwrap(),
+            "draft, saved again"
+        );
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), "draft");
+    }
+
+    #[test]
+    fn a_restore_from_another_drive_that_leaves_part_keeps_it_listed_and_names_it() {
+        use crate::ops::Why;
+        use std::os::unix::fs::MetadataExt;
+        let shm = tempfile::tempdir_in("/dev/shm").unwrap();
+        let t = tempfile::tempdir().unwrap();
+        let dev = |p: &Path| fs::metadata(p).unwrap().dev();
+        if dev(shm.path()) == dev(t.path()) {
+            eprintln!("/dev/shm and the temp dir share a device: nothing to cross");
+            return;
+        }
+        let src = shm.path().join("proj");
+        fs::create_dir(&src).unwrap();
+        fs::write(src.join("notes.txt"), "old").unwrap();
+        fs::write(src.join("other.txt"), "x").unwrap();
+        let mut item = trash_in(&shm.path().join("Trash"), &src).unwrap();
+        item.original = t.path().join("proj");
+        let path = item.files.join("notes.txt");
+        crate::ops::IN_FLUSH.set(Some(Box::new(move || {
+            fs::write(&path, "newer and longer").unwrap();
+        })));
+        let left = restore(&item).unwrap();
+        assert_eq!(
+            (left.named.iter())
+                .map(|l| (l.path.clone(), l.why.clone()))
+                .collect::<Vec<_>>(),
+            [(PathBuf::from("notes.txt"), Why::Changed)]
+        );
+        assert!(item.info.exists(), "the remainder stays listed");
+        assert_eq!(
+            fs::read_to_string(item.files.join("notes.txt")).unwrap(),
+            "newer and longer"
+        );
+        assert!(!item.files.join("other.txt").exists());
+        assert_eq!(
+            fs::read_to_string(t.path().join("proj/other.txt")).unwrap(),
+            "x"
+        );
+    }
+
+    #[test]
+    fn a_file_deleted_while_it_was_moved_counts_as_moved() {
+        use crate::ops::LeftOut;
+        let t = tempfile::tempdir().unwrap();
+        let (from, to) = (t.path().join("a.txt"), t.path().join("b.txt"));
+        std::fs::write(&from, "a").unwrap();
+        let path = from.clone();
+        crate::ops::IN_FLUSH.set(Some(Box::new(move || std::fs::remove_file(&path).unwrap())));
+        let left = copy_then_remove(&from, &to, &AtomicBool::new(false)).unwrap();
+        assert_eq!(left, LeftOut::default());
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), "a");
+    }
+
+    #[test]
+    fn a_folder_whose_file_changed_while_it_was_moved_keeps_it_and_names_it() {
+        use crate::ops::{Stayed, Why};
+        let t = tempfile::tempdir().unwrap();
+        let (from, to) = (t.path().join("proj"), t.path().join("moved"));
+        std::fs::create_dir(&from).unwrap();
+        std::fs::write(from.join("notes.txt"), "old").unwrap();
+        std::fs::write(from.join("other.txt"), "x").unwrap();
+        let id = crate::undo::file_id(&from).unwrap();
+        let path = from.join("notes.txt");
+        crate::ops::IN_FLUSH.set(Some(Box::new(move || {
+            std::fs::write(&path, "newer and longer").unwrap();
+        })));
+        let left = copy_then_remove(&from, &to, &AtomicBool::new(false)).unwrap();
+        assert_eq!(left.stayed, Stayed::Part(id));
+        assert_eq!(
+            (left.named.iter())
+                .map(|l| (l.path.clone(), l.why.clone()))
+                .collect::<Vec<_>>(),
+            [(PathBuf::from("notes.txt"), Why::Changed)]
+        );
+        assert!(!from.join("other.txt").exists());
+        assert_eq!(
+            std::fs::read_to_string(from.join("notes.txt")).unwrap(),
+            "newer and longer"
+        );
+        assert_eq!(
+            std::fs::read_to_string(to.join("notes.txt")).unwrap(),
+            "old"
         );
     }
 
