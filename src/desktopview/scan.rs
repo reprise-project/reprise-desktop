@@ -585,8 +585,7 @@ impl State {
         let typing = view.rename.is_some();
         let rename = made.flatten().filter(|_| !typing);
         let again = std::mem::take(&mut view.rescan_again);
-        let launcher = self.land_job_icons(&fresh).filter(|_| !typing);
-        let rename = rename.or(launcher);
+        self.land_job_icons(&fresh);
         self.relayout_desktop();
         self.ask_desktop_pictures();
         if let Some(i) = rename {

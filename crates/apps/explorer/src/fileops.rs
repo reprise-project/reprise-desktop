@@ -371,7 +371,12 @@ impl Explorer {
             Action::changes(tr!("fileops-write-pasted-paste")),
             work,
             move |ex, made, ctx| {
-                ex.item_made(&tr!("fileops-write-pasted-the-pasted-picture"), made, ctx)
+                ex.item_made(
+                    &tr!("fileops-write-pasted-the-pasted-picture"),
+                    made,
+                    true,
+                    ctx,
+                )
             },
         )
     }
@@ -1558,7 +1563,7 @@ impl Explorer {
             made.map(|()| (reprisefs::undo::file_id(&path), path))
         };
         self.act(ctx, Action::changes(title), work, move |ex, made, ctx| {
-            ex.item_made(&name, made, ctx)
+            ex.item_made(&name, made, true, ctx)
         })
     }
 
@@ -1582,17 +1587,18 @@ impl Explorer {
             ctx,
             Action::changes(tr!("fileops-new-from-template-new")),
             work,
-            move |ex, made, ctx| ex.item_made(&name, made, ctx),
+            move |ex, made, ctx| ex.item_made(&name, made, true, ctx),
         )
     }
 
     /// A New's item landed at the path `made` holds, with its identity: one undo entry, then it
-    /// is selected and scrolled into view with its rename begun. A failure names `name` in an
-    /// error box.
+    /// is selected and scrolled into view, with its rename begun when `rename`. A failure names
+    /// `name` in an error box.
     pub(crate) fn item_made(
         &mut self,
         name: &str,
         made: std::io::Result<(Option<reprisefs::undo::FileId>, PathBuf)>,
+        rename: bool,
         ctx: &mut Ctx,
     ) -> Reply {
         let (id, path) = match made {
@@ -1616,7 +1622,9 @@ impl Explorer {
         if self.index_of(&path).is_some() {
             self.select_shown(std::slice::from_ref(&path), ctx);
             self.focus = Focus::View;
-            self.begin_rename(ctx);
+            if rename {
+                self.begin_rename(ctx);
+            }
         }
         reply
     }

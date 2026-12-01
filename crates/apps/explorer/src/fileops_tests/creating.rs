@@ -167,9 +167,9 @@ fn a_pasted_picture_saves_as_a_new_file_and_starts_a_rename() {
 }
 
 /// New > Shortcut to a folder: Next reads the location and offers its name, Finish writes a
-/// trusted launcher opening it in Explorer, selected with its rename begun and undone as a New.
+/// trusted launcher opening it in Explorer, selected out of rename and undone as a New.
 #[test]
-fn new_shortcut_writes_a_launcher_for_the_location_and_starts_a_rename() {
+fn new_shortcut_writes_a_launcher_for_the_location_selected_out_of_rename() {
     use reprisekit::controls::{form, wizard};
     let dir = tempfile::tempdir().expect("a temp dir");
     let music = dir.path().join("Music");
@@ -199,8 +199,11 @@ fn new_shortcut_writes_a_launcher_for_the_location_and_starts_a_rename() {
     );
     assert!(reprisefs::apps::read_trusted(&made).is_some());
     assert!(ex.dialog().is_none(), "Finish closes the wizard");
-    let i = ex.index_of(&made).expect("listed");
-    assert_eq!(ex.sv.edit.as_ref().map(|(j, _)| *j), Some(i));
+    assert_eq!(ex.selected_paths(), std::slice::from_ref(&made));
+    assert!(
+        ex.sv.edit.is_none(),
+        "the wizard named it, so no rename begins"
+    );
     ex.finish_puts(&mut ctx);
     assert_eq!(ex.undo, Some("New"));
 }
