@@ -423,6 +423,8 @@ search-opened-caption = Search in { $place }
 # The buttons under the folder view's no-match note, which search the whole file system or the home folder for the text.
 search-again-computer = Search &Computer
 search-again-home = Search H&ome
+# The folder view's note when typing in the Search field leaves none of the folder's own items; Enter searches the subfolders too.
+search-no-match-here = Nothing in this folder matches; press Enter to search its subfolders too.
 folder-empty = This folder is empty.
 folder-unreadable = This folder can't be read.
 props-bin-glanced-cannot-show = Cannot show the properties of { $name }: { $e }
