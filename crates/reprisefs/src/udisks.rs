@@ -346,6 +346,7 @@ impl Snapshot {
                     optical: matches!(v.fs_type.as_str(), "iso9660" | "udf"),
                     total: v.size,
                     free: 0,
+                    used: 0,
                     twin: false,
                 })
             })
