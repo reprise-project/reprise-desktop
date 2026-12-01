@@ -27,7 +27,7 @@ pub fn restart() -> zbus::Result<()> {
     Ok(())
 }
 
-/// Ask the compositor to open the Run box, as Start's Run... does: Task Manager's New Task....
+/// Ask the compositor to open Task Manager's Create New Task box over the calling process's window.
 /// Blocks for at most [`crate::METHOD_TIMEOUT`].
 pub fn show_run() -> zbus::Result<()> {
     let conn = crate::session()?;

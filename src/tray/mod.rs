@@ -140,8 +140,8 @@ pub enum TrayEvent {
     Restart,
     /// `org.reprise.Tray.EmptyRecycleBin`: the low disk space warning's button.
     EmptyRecycleBin,
-    /// `org.reprise.Tray.ShowRun`: Task Manager's New Task...
-    ShowRun,
+    /// `org.reprise.Tray.ShowRun`: Task Manager's New Task..., from the caller's pid.
+    ShowRun(Option<i32>),
     Identify(Vec<String>),
     /// `org.reprise.Tray.SetPrimary`: Settings' "Use as the primary display", answered on
     /// `reply` once saved.
@@ -854,11 +854,17 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
             state.empty_bin();
             false
         }
-        TrayEvent::ShowRun => {
+        TrayEvent::ShowRun(caller) => {
             if state.desktop_locked() {
                 log::info!("Run asked for while locked; ignored");
             } else {
-                state.run_action(&crate::config::Action::Run, 0);
+                match caller.and_then(|pid| state.shown_frame_of(pid)) {
+                    Some(frame) => {
+                        let d = crate::dialog::Dialog::new_task(&state.dialogs.run_history, frame);
+                        state.open_dialog(d);
+                    }
+                    None => state.run_action(&crate::config::Action::Run, 0),
+                }
             }
             false
         }

@@ -203,6 +203,8 @@ pub enum Placement {
     /// Flush with the usable area's corner by the Start button
     /// ([`by_start`]), for Run.
     ByStart,
+    /// Centred on a window's frame ([`over_owner`]), on the output under the frame's centre.
+    Over(Rect),
 }
 
 /// Top-left of a dialog `size` in the corner of `area` nearest the Start button of a bar along

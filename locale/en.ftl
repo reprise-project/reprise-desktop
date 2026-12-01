@@ -311,6 +311,7 @@ bar-media-paused = Paused
 
 ## Run and Rename Desktop
 dlg-run-title = Run
+dlg-new-task-title = Create New Task
 dlg-run-text = Type the name of a program, folder, document, or Internet resource, and Reprise will open it for you.
 dlg-run-open = &Open:
 dlg-run-browse = &Browse...

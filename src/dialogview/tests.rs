@@ -291,6 +291,29 @@ fn a_dialog_lays_its_text_out_at_its_outputs_scale() {
 }
 
 #[test]
+fn create_new_task_opens_centred_on_its_window_on_that_windows_output() {
+    let mut h = Harness::new();
+    let one = h.output("TEST-1", 1024, 768);
+    let two = h.output("TEST-2", 1024, 768);
+    h.pointer_to(500.0, 400.0);
+    let x = h.state.layout_box(Some(&two)).x + 100;
+    let frame = Rect::new(x, 100, 600, 500);
+    h.state.open_dialog(Dialog::new_task(&[], frame));
+    let v = &h.state.dialogs.views[0];
+    assert_eq!(v.dialog.title, "Create New Task");
+    assert_eq!(v.output, two, "the window's output, not the pointer's");
+    let (w, ht) = v.layout.size;
+    let centred = (x + (600 - w) / 2, 100 + (500 - ht) / 2);
+    assert_eq!((v.x, v.y), centred, "centred on the frame");
+    h.state.close_all_dialogs();
+    h.state.open_dialog(Dialog::run(&[]));
+    assert_eq!(
+        h.state.dialogs.views[0].output, one,
+        "Run opens by the pointer"
+    );
+}
+
+#[test]
 fn a_dialog_asks_for_frames_only_on_the_outputs_it_covers() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
@@ -420,6 +443,10 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
             Dialog::location_prompt(&maps, MAPS.into(), text, px, u),
         ),
         ("run", Dialog::run(&["notepad".into()])),
+        (
+            "new_task",
+            Dialog::new_task(&["notepad".into()], Rect::new(100, 100, 600, 500)),
+        ),
         ("rename_desktop", Dialog::rename_desktop(1, None)),
         ("tray_customize", Dialog::tray_customize(tray)),
         (

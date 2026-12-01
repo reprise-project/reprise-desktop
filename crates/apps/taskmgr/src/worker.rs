@@ -134,7 +134,8 @@ pub fn end_task(unit: String, pids: Vec<i32>, spare: bool) {
     });
 }
 
-/// New Task... off the event loop, in order with the window acts: the compositor's Run box.
+/// New Task... off the event loop, in order with the window acts: the compositor's Create New
+/// Task box.
 pub fn new_task() {
     in_order(|| {
         if let Err(e) = reprisebus::tray::show_run() {
