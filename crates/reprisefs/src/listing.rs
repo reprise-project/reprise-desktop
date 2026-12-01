@@ -12,9 +12,9 @@ use reprisebus::mutex::lock;
 use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Item {
@@ -258,7 +258,7 @@ fn try_entries_with(
         .collect();
     let mut links: Vec<PathBuf> = links.into_iter().map(|(p, _)| p).collect();
     links.sort();
-    let targets = follow_links(links.clone(), follow, wait);
+    let targets = follow_links(links.clone(), follow, wait, None);
     items.extend(links.iter().zip(targets).map(|(p, target)| {
         let followed = target.followed;
         (item_with(p, true, target, &listed, globs), followed)
@@ -271,16 +271,33 @@ fn try_entries_with(
     Ok(items)
 }
 
+/// When a caller stops waiting on links: at `at`, or once `cancel` goes up.
+#[derive(Clone, Copy)]
+pub struct Halt<'a> {
+    pub at: Instant,
+    pub cancel: &'a AtomicBool,
+}
+
+impl Halt<'_> {
+    fn reached(&self, now: Instant) -> bool {
+        now >= self.at || self.cancel.load(Ordering::Relaxed)
+    }
+}
+
+/// How often a wait with a [`Halt`] looks at its cancel flag.
+const HALT_POLL: Duration = Duration::from_millis(20);
+
 /// `follow` of each of `links`, read in order off the caller's thread; one per link. A link whose
 /// follow outlasts `wait` (counted from the previous answer, and only once the follow is under
 /// way) gives `T::default()` and the rest go on on a fresh thread; a link whose target is already
-/// stuck gives the default without a follow. A thread left blocked ends when its mount answers or
-/// goes away; the folders that listed a link into it unfollowed meanwhile then go to every
-/// [`Relist`].
+/// stuck gives the default without a follow. Once `halt` is reached, the links not answered yet
+/// give the default. A thread left blocked ends when its mount answers or goes away; the folders
+/// that listed a link into it unfollowed meanwhile then go to every [`Relist`].
 pub fn follow_links<T: Default + Send + 'static>(
     links: Vec<PathBuf>,
     follow: fn(&Path) -> T,
     wait: Duration,
+    halt: Option<Halt>,
 ) -> Vec<T> {
     let mut out: Vec<T> = std::iter::repeat_with(T::default)
         .take(links.len())
@@ -295,7 +312,7 @@ pub fn follow_links<T: Default + Send + 'static>(
     loop {
         {
             let mut s = stuck();
-            if from >= links.len() {
+            if from >= links.len() || halt.is_some_and(|h| h.reached(Instant::now())) {
                 break;
             }
             if s.keys.len() >= MAX_STUCK_LINKS {
@@ -306,13 +323,18 @@ pub fn follow_links<T: Default + Send + 'static>(
         let (tx, rx) = std::sync::mpsc::channel::<(usize, Option<T>)>();
         // The link the thread is inside `follow` of, else `NOT_FOLLOWING`; changed under STUCK.
         let following = Arc::new(AtomicUsize::new(NOT_FOLLOWING));
-        let (l, k, f) = (links.clone(), keys.clone(), following.clone());
+        // Raised under STUCK when the caller halts, so the thread starts no further follow.
+        let quit = Arc::new(AtomicBool::new(false));
+        let (l, k, f, q) = (links.clone(), keys.clone(), following.clone(), quit.clone());
         let spawned = std::thread::Builder::new()
             .name("listing-links".into())
             .spawn(move || {
                 for i in from..l.len() {
                     let skip = {
                         let mut s = stuck();
+                        if q.load(Ordering::Relaxed) {
+                            break;
+                        }
                         match s.keys.get_mut(&k[i]) {
                             Some(folders) => {
                                 folders.insert(folder_of(&l[i]));
@@ -348,35 +370,53 @@ pub fn follow_links<T: Default + Send + 'static>(
             break;
         }
         let mut next = from;
+        let mut since = Instant::now();
+        let mut halted = false;
         while next < links.len() {
-            match rx.recv_timeout(wait) {
-                Ok((i, t)) => {
-                    out[i] = t.unwrap_or_default();
-                    next = i + 1;
-                }
-                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                    let mut s = stuck();
-                    if let Ok((i, t)) = rx.try_recv() {
-                        drop(s);
+            let now = Instant::now();
+            halted = halt.is_some_and(|h| h.reached(now));
+            let until = since + wait;
+            if !halted && now < until {
+                let step = match halt {
+                    Some(h) => (until.min(h.at) - now).min(HALT_POLL),
+                    None => until - now,
+                };
+                match rx.recv_timeout(step) {
+                    Ok((i, t)) => {
                         out[i] = t.unwrap_or_default();
                         next = i + 1;
-                        continue;
+                        since = Instant::now();
                     }
-                    // A thread that has not reached `next` yet is late, not blocked.
-                    if following.load(Ordering::Relaxed) != next {
-                        continue;
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                        next = links.len();
+                        break;
                     }
-                    (s.keys.entry(keys[next].clone()).or_default()).insert(folder_of(&links[next]));
-                    next += 1;
-                    break;
                 }
-                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                    next = links.len();
-                    break;
-                }
+                continue;
             }
+            let mut s = stuck();
+            if let Ok((i, t)) = rx.try_recv() {
+                drop(s);
+                out[i] = t.unwrap_or_default();
+                next = i + 1;
+                since = Instant::now();
+                continue;
+            }
+            // A thread that has not reached `next` yet is late, not blocked.
+            if following.load(Ordering::Relaxed) != next {
+                if halted {
+                    quit.store(true, Ordering::Relaxed);
+                    break;
+                }
+                since = Instant::now();
+                continue;
+            }
+            (s.keys.entry(keys[next].clone()).or_default()).insert(folder_of(&links[next]));
+            next += 1;
+            break;
         }
-        from = next;
+        from = if halted { links.len() } else { next };
     }
     out
 }
@@ -412,9 +452,40 @@ fn stuck_key(link: &Path, network: &std::collections::HashSet<PathBuf>) -> PathB
 }
 
 pub fn item_at(path: &Path, globs: &MimeDb) -> Item {
-    let is_link = std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink());
     let listed = path.parent().map(hidden::Listed::read).unwrap_or_default();
-    item_with(path, is_link, target_of(path), &listed, globs)
+    item_with(path, is_link(path), target_of(path), &listed, globs)
+}
+
+/// [`item_at`] of each of `paths`, in order, with the symlinks followed as a listing follows
+/// them ([`follow_links`], up to `halt`), so a link into a dead mount reads unfollowed instead of
+/// waiting.
+pub fn items_at(paths: &[PathBuf], globs: &MimeDb, halt: Option<Halt>) -> Vec<Item> {
+    let is_links: Vec<bool> = paths.iter().map(|p| is_link(p)).collect();
+    let links = (paths.iter().zip(&is_links))
+        .filter(|(_, l)| **l)
+        .map(|(p, _)| p.clone())
+        .collect();
+    let mut targets = follow_links(links, target_of, LINK_WAIT, halt).into_iter();
+    let mut lists: std::collections::HashMap<PathBuf, hidden::Listed> = Default::default();
+    (paths.iter().zip(is_links))
+        .map(|(p, is_link)| {
+            let dir = p.parent().unwrap_or(Path::new("/"));
+            let listed =
+                (lists.entry(dir.to_path_buf())).or_insert_with(|| hidden::Listed::read(dir));
+            let target = match is_link {
+                true => targets.next().unwrap_or_default(),
+                false => target_of(p),
+            };
+            item_with(p, is_link, target, listed, globs)
+        })
+        .collect()
+}
+
+/// Whether `p` itself is a symlink, from cached attributes: a mount root's own lstat would wait on
+/// its file system.
+fn is_link(p: &Path) -> bool {
+    cached_statx(p, libc::AT_SYMLINK_NOFOLLOW, libc::STATX_TYPE)
+        .is_some_and(|s| u32::from(s.stx_mode) & libc::S_IFMT == libc::S_IFLNK)
 }
 
 /// What an entry's listing reads through a symlink: everything that may wait on the target's
@@ -552,6 +623,20 @@ pub fn is_mount_root(p: &Path) -> bool {
 /// [`MountStat`] when a file system is mounted on `p` (following a link), else None. Asks only the
 /// mount table and cached attributes (`AT_STATX_DONT_SYNC`), so it never waits on the mount.
 fn mount_root_stat(p: &Path) -> Option<MountStat> {
+    let stx = cached_statx(
+        p,
+        0,
+        libc::STATX_TYPE | libc::STATX_SIZE | libc::STATX_MTIME,
+    )?;
+    (stx.stx_attributes & libc::STATX_ATTR_MOUNT_ROOT as u64 != 0).then(|| MountStat {
+        is_dir: u32::from(stx.stx_mode) & libc::S_IFMT == libc::S_IFDIR,
+        size: stx.stx_size,
+        modified: stx.stx_mtime.tv_sec,
+    })
+}
+
+/// `statx` of `p` with `flags`, from cached attributes (`AT_STATX_DONT_SYNC`).
+fn cached_statx(p: &Path, flags: libc::c_int, mask: libc::c_uint) -> Option<libc::statx> {
     use std::os::unix::ffi::OsStrExt;
     let c = std::ffi::CString::new(p.as_os_str().as_bytes()).ok()?;
     let mut stx = std::mem::MaybeUninit::<libc::statx>::zeroed();
@@ -560,21 +645,13 @@ fn mount_root_stat(p: &Path) -> Option<MountStat> {
         libc::statx(
             libc::AT_FDCWD,
             c.as_ptr(),
-            libc::AT_STATX_DONT_SYNC,
-            libc::STATX_TYPE | libc::STATX_SIZE | libc::STATX_MTIME,
+            flags | libc::AT_STATX_DONT_SYNC,
+            mask,
             stx.as_mut_ptr(),
         )
     };
-    if r != 0 {
-        return None;
-    }
     // SAFETY: statx filled `stx` on success.
-    let stx = unsafe { stx.assume_init() };
-    (stx.stx_attributes & libc::STATX_ATTR_MOUNT_ROOT as u64 != 0).then(|| MountStat {
-        is_dir: u32::from(stx.stx_mode) & libc::S_IFMT == libc::S_IFDIR,
-        size: stx.stx_size,
-        modified: stx.stx_mtime.tv_sec,
-    })
+    (r == 0).then(|| unsafe { stx.assume_init() })
 }
 
 /// A file dialog's listed item and its Date Modified text.
@@ -640,7 +717,8 @@ pub fn found_rows<'a>(
     hidden: bool,
     keep: impl FnMut(&Item) -> bool,
 ) -> Vec<Row> {
-    let items = paths.into_iter().map(|p| (item_at(p, globs), true));
+    let paths: Vec<PathBuf> = paths.into_iter().map(Path::to_path_buf).collect();
+    let items = items_at(&paths, globs, None).into_iter().map(|i| (i, true));
     rows(items, hidden, keep)
 }
 
@@ -838,6 +916,31 @@ mod tests {
             .collect();
         assert_eq!(kinds, want);
     }
+
+    #[test]
+    fn items_at_keeps_the_order_and_follows_the_links() {
+        let t = tempfile::tempdir().unwrap();
+        let (dir, file) = (t.path().join("d"), t.path().join("f.txt"));
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(&file, "x").unwrap();
+        std::os::unix::fs::symlink(&dir, t.path().join("to-d")).unwrap();
+        std::os::unix::fs::symlink("gone", t.path().join("dangling")).unwrap();
+        let paths = ["to-d", "f.txt", "dangling", "d"].map(|n| t.path().join(n));
+        let items = items_at(&paths, &MimeDb::empty(), None);
+        let got: Vec<_> = (items.iter())
+            .map(|i| (i.name.as_str(), i.is_link, i.is_dir))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("to-d", true, true),
+                ("f.txt", false, false),
+                ("dangling", true, false),
+                ("d", false, true),
+            ]
+        );
+    }
+
     #[test]
     fn a_symlink_lists_its_own_size_and_date() {
         let t = tempfile::tempdir().unwrap();
@@ -990,7 +1093,7 @@ mod tests {
     #[test]
     fn relisting_a_dead_link_twenty_times_keeps_live_links_and_one_blocked_follow() {
         use std::os::unix::fs::FileTypeExt;
-        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::atomic::AtomicUsize;
         static BLOCKED: AtomicUsize = AtomicUsize::new(0);
         fn follow(p: &Path) -> Target {
             if std::fs::metadata(p).is_ok_and(|m| m.file_type().is_fifo()) {
@@ -1150,7 +1253,7 @@ mod tests {
 
     /// Lists `links` on a thread of its own, as a second listing would while a first one runs.
     fn list_aside(links: Vec<PathBuf>, wait: Duration) -> std::thread::JoinHandle<Vec<bool>> {
-        std::thread::spawn(move || follow_links(links, gate::follow, wait))
+        std::thread::spawn(move || follow_links(links, gate::follow, wait, None))
     }
 
     #[test]
@@ -1163,7 +1266,12 @@ mod tests {
         // A second listing marks the link stuck while the first one's follow is under way, so
         // the first one's answer hands its folder to the wake, which then holds the thread past
         // the wait.
-        let second = follow_links(vec![held.clone()], gate::follow, Duration::from_millis(20));
+        let second = follow_links(
+            vec![held.clone()],
+            gate::follow,
+            Duration::from_millis(20),
+            None,
+        );
         assert_eq!(second, [false], "the second listing gives up on the link");
         gate::open(&held, 1);
         let first = first.join();
@@ -1184,7 +1292,12 @@ mod tests {
         let wait = Duration::from_secs(1);
         let first = list_aside(vec![held.clone(), late.clone()], wait);
         gate::entered(&held, 1);
-        let second = follow_links(vec![held.clone()], gate::follow, Duration::from_millis(1));
+        let second = follow_links(
+            vec![held.clone()],
+            gate::follow,
+            Duration::from_millis(1),
+            None,
+        );
         assert_eq!(second, [false], "the second listing gives up on the link");
         // The first answer's wake holds the thread before `late` for longer than the wait.
         gate::open(&held, 1);
@@ -1207,11 +1320,11 @@ mod tests {
         let relist = Relist::new(|| {});
         let wait = Duration::from_millis(20);
         assert_eq!(
-            follow_links(vec![in_x.clone()], gate::follow, wait),
+            follow_links(vec![in_x.clone()], gate::follow, wait, None),
             [false]
         );
         assert_eq!(
-            follow_links(vec![in_y.clone()], gate::follow, wait),
+            follow_links(vec![in_y.clone()], gate::follow, wait, None),
             [false]
         );
         gate::open(&in_x, 1);
@@ -1226,6 +1339,58 @@ mod tests {
         assert!(!due.contains(y.path()), "y's link still hangs");
         gate::open(&in_y, 1);
         gate::open_wake(&in_y, 1);
+    }
+
+    #[test]
+    fn links_left_at_the_halts_deadline_come_back_unfollowed() {
+        let t = tempfile::tempdir().unwrap();
+        let (held, after) = (t.path().join("held"), t.path().join("after"));
+        let cancel = AtomicBool::new(false);
+        let halt = Halt {
+            at: Instant::now() + Duration::from_millis(100),
+            cancel: &cancel,
+        };
+        let started = Instant::now();
+        let links = vec![held.clone(), after];
+        let got = follow_links(links, gate::follow, Duration::from_secs(5), Some(halt));
+        assert_eq!(got, [false, false]);
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "well before the wait"
+        );
+        gate::open(&held, 1);
+        gate::open_wake(&held, 1);
+    }
+
+    #[test]
+    fn a_cancelled_halt_stops_waiting_on_a_link() {
+        let t = tempfile::tempdir().unwrap();
+        let held = t.path().join("held");
+        let cancel = AtomicBool::new(false);
+        let halt = Halt {
+            at: Instant::now() + Duration::from_secs(60),
+            cancel: &cancel,
+        };
+        let started = Instant::now();
+        let got = std::thread::scope(|s| {
+            s.spawn(|| {
+                gate::entered(&held, 1);
+                cancel.store(true, Ordering::Relaxed);
+            });
+            follow_links(
+                vec![held.clone()],
+                gate::follow,
+                Duration::from_secs(30),
+                Some(halt),
+            )
+        });
+        assert_eq!(got, [false]);
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "well before the wait"
+        );
+        gate::open(&held, 1);
+        gate::open_wake(&held, 1);
     }
 
     #[test]

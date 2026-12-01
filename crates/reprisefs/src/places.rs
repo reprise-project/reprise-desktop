@@ -554,10 +554,25 @@ fn mount_device(field: &[u8]) -> String {
 fn is_network_fs(fs: &str) -> bool {
     matches!(
         fs,
-        "nfs" | "nfs4" | "cifs" | "smb3" | "afs" | "9p" | "ceph" | "glusterfs" | "ncpfs" | "afp"
+        "nfs"
+            | "nfs4"
+            | "cifs"
+            | "smb3"
+            | "afs"
+            | "9p"
+            | "ceph"
+            | "glusterfs"
+            | "ncpfs"
+            | "afp"
+            | "lustre"
     ) || matches!(
         fs,
-        "fuse.sshfs" | "fuse.davfs2" | "fuse.gvfsd-fuse" | "fuse.rclone"
+        "fuse.sshfs"
+            | "fuse.davfs"
+            | "fuse.davfs2"
+            | "fuse.gvfsd-fuse"
+            | "fuse.rclone"
+            | "fuse.s3fs"
     )
 }
 
