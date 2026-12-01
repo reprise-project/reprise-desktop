@@ -272,6 +272,12 @@ impl Calc {
         }
     }
 
+    /// Whether the display shows a value worked out or recalled, or an error, rather than digits
+    /// being typed.
+    pub fn shows_result(&self) -> bool {
+        self.error.is_some() || matches!(self.entry, Some(Entry::Value(_)))
+    }
+
     /// The text Copy puts on the clipboard: the number shown, or nothing over an error.
     pub fn copy_text(&self) -> Option<String> {
         self.error.is_none().then(|| self.display())
