@@ -970,7 +970,7 @@ saverpage-now-playing = &Now playing:
 saverpage-none = (None)
 
 ## providerpage.rs
-providerpage-needs-find-files-by-their-contents = Needs Find files by their contents
+providerpage-needs-find-files-by-their-contents = (needs Find files by their contents)
 providerpage-no-installed-program-offers-search-results = No installed program offers search results.
 providerpage-loading = Loading...
 
