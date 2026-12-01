@@ -58,6 +58,58 @@ pub fn found(dir: &Path, ext: &str) -> Vec<PathBuf> {
     found
 }
 
+/// When the work in `file` was kept, `2026-11-26 14.05` in local time: what tells one Untitled
+/// recovery file from another.
+pub fn kept_at(file: &Path) -> String {
+    let kept = (file.symlink_metadata().and_then(|m| m.modified()).ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs() as i64);
+    crate::locale::strftime(&crate::locale::localtime(kept), c"%Y-%m-%d %H.%M")
+}
+
+/// The name a declined recovery file takes in the Recycle Bin before its program's "(recovered)":
+/// its document's, and for one named `untitled` that word and when its work was kept
+/// ([`kept_at`]).
+pub fn binned_name(file: &Path, untitled: &str) -> String {
+    match stem(file) {
+        Some(stem) if stem != untitled => stem.to_string(),
+        _ => format!("{untitled} {}", kept_at(file)),
+    }
+}
+
+/// Sends a declined recovery file to the Recycle Bin as `name` with its extension, or deletes it
+/// on a drive set to remove files immediately. One that can go neither way stays under its
+/// recovery name, for the next start to offer again, and the error says why.
+pub fn recycle(file: &Path, name: &str) -> std::io::Result<()> {
+    let bins = crate::trash::Bins::system()
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "no trash directory"))?;
+    match bins.fate(file) {
+        crate::bincap::Fate::RemoveImmediately => std::fs::remove_file(file),
+        _ => trash_named(&bins, file, name),
+    }
+    .inspect_err(|e| log::warn!("{} is kept: {e}", file.display()))
+}
+
+/// Trashed through a hard link named `name` beside it, so the Recycle Bin shows that name; the
+/// recovery name goes only once the bin holds the file, so a refused trash or a crash between
+/// the two leaves it to be offered again.
+fn trash_named(bins: &crate::trash::Bins, file: &Path, name: &str) -> std::io::Result<()> {
+    let named = match file.extension() {
+        Some(ext) => file.with_file_name(format!("{name}.{}", ext.to_string_lossy())),
+        None => file.with_file_name(name),
+    };
+    if std::fs::hard_link(file, &named).is_err() {
+        return bins.trash(file).map(drop);
+    }
+    match bins.trash(&named) {
+        Ok(_) => std::fs::remove_file(file),
+        Err(e) => {
+            let _ = std::fs::remove_file(&named);
+            Err(e)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -74,6 +126,50 @@ mod tests {
         assert_eq!(found(&dir, "png"), [kept]);
         let mode = std::fs::metadata(&dir).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o700);
+    }
+
+    #[test]
+    fn a_declined_file_goes_to_the_recycle_bin_under_its_name() {
+        let tmp = tempfile::tempdir().unwrap();
+        let _bin = crate::trash::TempBin::at(tmp.path());
+        let file = write(&tmp.path().join("paint"), 42, "cat", "png", b"picture").unwrap();
+        recycle(&file, "cat (recovered)").unwrap();
+        assert!(!file.exists());
+        let binned = tmp.path().join("Trash/files/cat (recovered).png");
+        assert_eq!(std::fs::read(binned).unwrap(), b"picture");
+    }
+
+    #[test]
+    fn a_declined_file_the_bin_refuses_stays_under_its_recovery_name() {
+        let tmp = tempfile::tempdir().unwrap();
+        let _bin = crate::trash::TempBin::at(tmp.path());
+        std::fs::write(tmp.path().join("Trash"), "a file where the bin would be").unwrap();
+        let dir = tmp.path().join("paint");
+        let file = write(&dir, 42, "cat", "png", b"picture").unwrap();
+        assert!(recycle(&file, "cat (recovered)").is_err());
+        let left: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        assert_eq!(
+            left,
+            std::slice::from_ref(&file),
+            "nothing but the recovery file"
+        );
+        assert_eq!(std::fs::read(&file).unwrap(), b"picture");
+    }
+
+    #[test]
+    fn an_untitled_file_is_binned_with_the_time_it_was_kept() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = write(tmp.path(), 42, "Untitled", "png", b"picture").unwrap();
+        let named = write(tmp.path(), 43, "cat", "png", b"picture").unwrap();
+        assert_eq!(
+            binned_name(&file, "Untitled"),
+            format!("Untitled {}", kept_at(&file))
+        );
+        assert_eq!(kept_at(&file).len(), "2026-11-26 14.05".len());
+        assert_eq!(binned_name(&named, "Untitled"), "cat");
     }
 
     #[test]
