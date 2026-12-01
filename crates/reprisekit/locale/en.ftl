@@ -1292,3 +1292,7 @@ finger-name-mid =
 detailspane-name = Details pane
 # name ends with its own colon ("Size:"); value is its value ("4.2 KB").
 detailspane-fact = { $name } { $value }
+
+## A list's column header
+# figure is a live reading the column shows after its name, such as the machine's total "34%".
+listview-header-figure = { $title } { $figure }

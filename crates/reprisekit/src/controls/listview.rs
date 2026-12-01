@@ -107,6 +107,9 @@ pub struct Column {
     /// 100% px: the layout grows it by the text size.
     pub width: i32,
     pub right: bool,
+    /// A live reading the header shows after the title (the machine's total), read as the
+    /// header's description; a reader names the column and its cells by the title alone.
+    pub figure: Option<String>,
 }
 
 impl Column {
@@ -115,6 +118,20 @@ impl Column {
             title: title.into(),
             width,
             right: false,
+            figure: None,
+        }
+    }
+
+    /// What the header shows: the title, with its figure after it.
+    pub fn header_text(&self) -> std::borrow::Cow<'_, str> {
+        match &self.figure {
+            Some(f) => tr!(
+                "listview-header-figure",
+                title = self.title.as_str(),
+                figure = f.as_str()
+            )
+            .into(),
+            None => self.title.as_str().into(),
         }
     }
 }
@@ -1077,7 +1094,9 @@ impl<R: Rows> ListView<R> {
     /// before [`Self::fill_column`].
     pub fn fit_titles(&mut self, text: &TextRenderer, p: &Paint, px: u32, u: TextUnits) {
         for col in &mut self.columns {
-            col.width = col.width.max(title_width(&col.title, text, p, px, u));
+            col.width = col
+                .width
+                .max(title_width(&col.header_text(), text, p, px, u));
         }
     }
 
@@ -1232,7 +1251,8 @@ fn draw_title<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
     let sorted = sorted.filter(|_| !arrow_over);
     let (tr, right_arrow) = title_room(p, col, t, sorted.is_some());
     let align = if col.right { Align::Right } else { Align::Left };
-    let shown = text.ellipsize(&col.title, tr.width, false, px);
+    let header = col.header_text();
+    let shown = text.ellipsize(&header, tr.width, false, px);
     text.draw(c, tr, &shown, false, cs.button_text, align, px);
     if let Some((_, asc)) = sorted {
         let ax =
@@ -1281,7 +1301,7 @@ pub fn header_overflows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>>(
             let sorted = lv.sort.is_some_and(|(i, _)| i == ci);
             let t = header_widgets::item_title_rect(p, r, lv.header.of(ci), sorted);
             let (tr, _) = title_room(p, col, t, sorted && !arrow_over);
-            let by = text.measure(&col.title, false, px) - tr.width;
+            let by = text.measure(&col.header_text(), false, px) - tr.width;
             (by > 0).then_some((ci, by))
         })
         .collect()
@@ -1610,6 +1630,7 @@ pub fn sample() -> ListView {
                 title: "Size".into(),
                 width: 70,
                 right: true,
+                figure: None,
             },
             Column::new("Type", 150),
             Column::new("Date Modified", 120),
@@ -1730,6 +1751,9 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
             let shown = r.intersect(&lay.header);
             let mut n = Node::new(Role::ColumnHeader);
             n.set_label(col.title.as_str());
+            if let Some(f) = &col.figure {
+                n.set_description(f.as_str());
+            }
             if shown.width > 0 {
                 n.set_bounds(access::bounds(shown));
                 if self.sorts {

@@ -3067,19 +3067,22 @@ fn a_column_title_sorts_the_programs_and_each_level_under_them() {
 }
 
 #[test]
-fn the_titles_carry_the_machines_totals_and_the_summary_counts_programs_and_processes() {
+fn the_headers_carry_the_machines_totals_and_the_summary_counts_programs_and_processes() {
     let mut ctx = ctx();
     let mut t = mgr();
     t.take(with_others(snapshot()), &mut ctx);
-    let titles: Vec<&str> = t
-        .apps
-        .view
-        .columns
-        .iter()
-        .map(|c| c.title.as_str())
-        .collect();
+    let cols = &t.apps.view.columns;
+    let headers: Vec<String> = cols.iter().map(|c| c.header_text().into_owned()).collect();
+    let names: Vec<&str> = cols.iter().map(|c| c.title.as_str()).collect();
     assert_eq!(
-        titles,
+        names,
+        [
+            "Name", "PID", "CPU", "Memory", "Swap", "Disk", "GPU", "GPU Mem"
+        ],
+        "a reader names each column alone"
+    );
+    assert_eq!(
+        headers,
         [
             "Name",
             "PID",

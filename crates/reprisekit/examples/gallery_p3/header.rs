@@ -32,6 +32,7 @@ pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
                     title: "Size".into(),
                     width: 96,
                     right: true,
+                    figure: None,
                 },
                 Column::new("Type", 120),
                 Column::new("Date Modified", 120),

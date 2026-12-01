@@ -2439,6 +2439,30 @@ fn move_column_moves_the_column_and_the_sort_follows_it() {
 }
 
 #[test]
+fn a_columns_figure_shows_after_its_title_and_reads_as_the_headers_description() {
+    let mut lv = movable();
+    lv.columns[1].figure = Some("34%".into());
+    assert_eq!(lv.columns[1].header_text(), "Size 34%");
+    assert_eq!(lv.columns[2].header_text(), "Type");
+    lv.rows[0].cells[1] = "4 KB".into();
+    let lay = layout(&lv, MOVE_R, &ControlMetrics::CLASSIC);
+    let mut t = Tree::window("list", (220, 80));
+    lv.access(&lay, &mut t, crate::access::ROOT, "list");
+    let size = t
+        .find(Role::ColumnHeader, "Size")
+        .expect("named by its title");
+    assert_eq!(t.get(size).unwrap().description(), Some("34%"));
+    let row = (t.nodes())
+        .find(|(_, n)| n.role() == Role::ListBoxOption)
+        .map(|(_, n)| n.description().unwrap_or_default().to_string())
+        .unwrap();
+    assert!(
+        row.starts_with("Size: 4 KB"),
+        "a row names the column alone: {row}"
+    );
+}
+
+#[test]
 fn the_header_is_a_group_of_column_headers_in_their_order() {
     use crate::access::accesskit::{Action, SortDirection};
     let mut lv = movable();
