@@ -42,6 +42,7 @@
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::pin::pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Receiver;
@@ -66,6 +67,7 @@ use crate::keyring::{self, Slot};
 use crate::model::{self, Answer, Ask, Expected, Facts, Id, Key, Refusal, View};
 use crate::need;
 use crate::remember;
+use crate::seen_shared;
 use crate::unproven;
 use crate::vpn;
 use crate::wireguard;
@@ -966,9 +968,33 @@ async fn follow_expected(
     futures_lite::future::or(drain, read).await;
 }
 
+/// Marks profile `uuid` when it is shared now (`shared_now`, [`Expected::shared`]); whether it is
+/// marked. A mark is kept at `at` ([`seen_shared`]) before this returns, written at each call so
+/// a write that failed is made again.
+async fn mark(expected: &Shared, at: Option<&Path>, uuid: &str, shared_now: bool) -> bool {
+    let marked = lock(expected).shared(uuid, shared_now);
+    if let (true, Some(at)) = (marked, at) {
+        let (at, uuid) = (at.to_owned(), uuid.to_owned());
+        blocking::unblock(move || seen_shared::add(&at, &uuid)).await;
+    }
+    marked
+}
+
+/// Marks the profiles kept at `at` ([`seen_shared`]).
+fn load_shared(expected: &Shared, at: Option<&Path>) {
+    for uuid in at.map(seen_shared::load).unwrap_or_default() {
+        lock(expected).shared(&uuid, true);
+    }
+}
+
 /// Marks the profile at `path` when NetworkManager shows it shared with someone other than `me`
-/// ([`Expected::shared`]); a profile this user can't read is left alone.
-async fn mark_shared(conn: &zbus::Connection, expected: &Shared, me: &str, path: &str) {
+/// ([`mark`]); a profile this user can't read is left alone.
+async fn mark_shared(
+    conn: &zbus::Connection,
+    (expected, at): (&Shared, Option<&Path>),
+    me: &str,
+    path: &str,
+) {
     let get = conn.call_method(Some(NM), path, Some(SETTINGS_IFACE), "GetSettings", &());
     let Ok(Decoded(Ok(s))) = get.await.and_then(|m| m.body().deserialize::<Decoded>()) else {
         return;
@@ -976,12 +1002,12 @@ async fn mark_shared(conn: &zbus::Connection, expected: &Shared, me: &str, path:
     let uuid = s.text("connection", "uuid");
     if uuid.len() <= model::UUID_MAX {
         let shared = !remember::owned_by(s.list("connection", "permissions"), me);
-        lock(expected).shared(uuid, shared);
+        mark(expected, at, uuid, shared).await;
     }
 }
 
 /// Marks every profile NetworkManager lists now that is shared with someone other than `me`.
-async fn scan_shared(conn: &zbus::Connection, expected: &Shared, me: &str) {
+async fn scan_shared(conn: &zbus::Connection, marks: (&Shared, Option<&Path>), me: &str) {
     let listed: Option<Vec<OwnedObjectPath>> = call(
         conn,
         NM,
@@ -992,29 +1018,68 @@ async fn scan_shared(conn: &zbus::Connection, expected: &Shared, me: &str) {
     )
     .await;
     for path in listed.unwrap_or_default() {
-        mark_shared(conn, expected, me, path.as_str()).await;
+        mark_shared(conn, marks, me, path.as_str()).await;
+    }
+}
+
+/// NetworkManager's answer when it has no profile of a uuid; a profile this user may not see
+/// answers PermissionDenied instead.
+const NO_PROFILE: &str = "org.freedesktop.NetworkManager.Settings.InvalidConnection";
+
+/// Drops the marks, here and at `at`, of the profiles NetworkManager says it no longer has.
+async fn prune_shared(conn: &zbus::Connection, (expected, at): (&Shared, Option<&Path>)) {
+    let marked = lock(expected).shared_marks();
+    let mut gone = Vec::new();
+    for uuid in marked {
+        let args = (uuid.as_str(),);
+        let find = conn.call_method(
+            Some(NM),
+            SETTINGS_PATH,
+            Some(SETTINGS_MANAGER),
+            "GetConnectionByUuid",
+            &args,
+        );
+        if let Err(e) = find.await
+            && reprisebus::error::name(&e).is_some_and(|n| n.as_str() == NO_PROFILE)
+        {
+            gone.push(uuid);
+        }
+    }
+    if gone.is_empty() {
+        return;
+    }
+    lock(expected).unshare(&gone);
+    if let Some(at) = at {
+        let at = at.to_owned();
+        blocking::unblock(move || seen_shared::remove(&at, &gone)).await;
     }
 }
 
 /// Marks the profiles shared with someone other than `me` ([`mark_shared`]): those listed at the
-/// start, and each one added or changed since, subscribed first so none is missed. A signal only
-/// prompts a read, so a forged one changes nothing.
-async fn follow_shared(conn: &zbus::Connection, expected: &Shared, me: &str) {
+/// start, and each one added or changed since, subscribed first so none is missed, and drops the
+/// marks of profiles removed ([`prune_shared`]). Sends `scanned` once the first scan is done. A
+/// signal only prompts a read, so a forged one changes nothing.
+async fn follow_shared(
+    conn: &zbus::Connection,
+    marks: (&Shared, Option<&Path>),
+    me: &str,
+    scanned: async_channel::Sender<()>,
+) {
     let from_nm = || {
         zbus::MatchRule::builder()
             .msg_type(zbus::message::Type::Signal)
             .sender(NM)
     };
     let rules = (|| {
-        let added = (from_nm().path(SETTINGS_PATH).interface(SETTINGS_MANAGER))
-            .member("NewConnection")
-            .build()?;
+        let manager = || from_nm().path(SETTINGS_PATH).interface(SETTINGS_MANAGER);
+        let added = manager().member("NewConnection").build()?;
+        let removed = manager().member("ConnectionRemoved").build()?;
         let updated = (from_nm()
             .path_namespace(SETTINGS_PATH)
             .interface(SETTINGS_IFACE))
         .member("Updated")
         .build()?;
-        zbus::Result::Ok(vec![added, updated])
+        zbus::Result::Ok(vec![added, removed, updated])
     })();
     let changes = match rules {
         Ok(rules) => subscribe(conn, rules).await,
@@ -1023,7 +1088,9 @@ async fn follow_shared(conn: &zbus::Connection, expected: &Shared, me: &str) {
             None
         }
     };
-    scan_shared(conn, expected, me).await;
+    scan_shared(conn, marks, me).await;
+    prune_shared(conn, marks).await;
+    drop(scanned);
     let Some(changes) = changes else {
         return;
     };
@@ -1034,11 +1101,12 @@ async fn follow_shared(conn: &zbus::Connection, expected: &Shared, me: &str) {
             };
             let header = m.header();
             let path = match header.member().map(|n| n.as_str()) {
+                Some("ConnectionRemoved") => return prune_shared(conn, marks).await,
                 Some("NewConnection") => m.body().deserialize::<OwnedObjectPath>().ok(),
                 _ => header.path().map(|p| p.to_owned().into()),
             };
             if let Some(path) = path {
-                mark_shared(conn, expected, me, path.as_str()).await;
+                mark_shared(conn, marks, me, path.as_str()).await;
             }
         })
         .await;
@@ -1066,6 +1134,8 @@ struct Agent {
     balloons: balloon::Offers,
     /// Where the PINs waiting to be made never saved are noted ([`unproven`]); None for no notes.
     unproven: Option<std::path::PathBuf>,
+    /// Where the profiles seen shared are kept ([`seen_shared`]); None to keep them in memory.
+    seen_shared: Option<std::path::PathBuf>,
 }
 
 /// The reply for `setting`: each of its keys `names` with its value from the keyring (`found`,
@@ -2137,6 +2207,11 @@ const SETTINGS_MANAGER: &str = "org.freedesktop.NetworkManager.Settings";
 /// registers with NetworkManager, whose autoconnect could otherwise try a saved PIN first.
 const RESUME_FIRST: Duration = Duration::from_secs(5);
 
+/// How long a start waits for its first read of the profiles shared with others
+/// ([`follow_shared`]) before it registers, so a save of one made this user's alone just before
+/// is still checked.
+const SCAN_FIRST: Duration = Duration::from_secs(5);
+
 /// Makes the PINs of `notes` at `at` never saved ([`unproven`]), unless the card took them since,
 /// trying after each of `waits`: the agent stopped, or NetworkManager refused the change, before
 /// it landed. A note naming anything but card PINs of a profile only `user` may use is dropped
@@ -2382,7 +2457,13 @@ impl Agent {
             ));
         }
         let uuid = settings.text("connection", "uuid").to_owned();
-        lock(&self.expected).shared(&uuid, !self.owns(&settings));
+        mark(
+            &self.expected,
+            self.seen_shared.as_deref(),
+            &uuid,
+            !self.owns(&settings),
+        )
+        .await;
         let key = Key {
             path: connection_path.to_string(),
             setting: setting_name,
@@ -2443,12 +2524,11 @@ impl Agent {
         let watch = self.owner.watch(&hdr, None);
         turn.wait().await;
         let owned = self.owns(&settings);
-        let typed = {
-            let mut e = lock(&self.expected);
+        let marked = mark(&self.expected, self.seen_shared.as_deref(), &uuid, !owned).await;
+        let typed = marked.then(|| {
             let carried = keyring::written_digests(&settings);
-            e.shared(&uuid, !owned)
-                .then(|| e.take_typed(&uuid, &carried, Instant::now()))
-        };
+            lock(&self.expected).take_typed(&uuid, &carried, Instant::now())
+        });
         let stop: Until<'_> = pin!(async {
             let deadline = async {
                 async_io::Timer::after(DEADLINE).await;
@@ -2708,6 +2788,16 @@ pub fn start(waker: repriseapp::Waker) -> Option<(Receiver<Msg>, Shared)> {
             }
         };
     let expected = Shared::default();
+    let seen_shared_at = seen_shared::path();
+    if let Some(at) = &seen_shared_at
+        && let Err(e) = crate::statefile::keep_private(at)
+    {
+        log::warn!(
+            "{}: cannot keep the state folder private: {e}",
+            at.display()
+        );
+    }
+    load_shared(&expected, seen_shared_at.as_deref());
     let followed_bus = bus.clone();
     let (kick, kicked) = async_channel::bounded(1);
     let expectations = Expectations {
@@ -2759,6 +2849,7 @@ pub fn start(waker: repriseapp::Waker) -> Option<(Receiver<Msg>, Shared)> {
         user: user.clone(),
         balloons,
         unproven: unproven::path(),
+        seen_shared: seen_shared_at.clone(),
     };
     if let Err(e) = reprisebus::wait(system.object_server().at(PATH, agent)) {
         log::warn!("cannot serve the secret agent: {e}");
@@ -2772,8 +2863,10 @@ pub fn start(waker: repriseapp::Waker) -> Option<(Receiver<Msg>, Shared)> {
     let _ = SYSTEM.set(system);
     let (followed, shared) = (expected.clone(), expected.clone());
     let (known, first_read) = async_channel::bounded::<()>(1);
+    let (scanned, first_scan) = async_channel::bounded::<()>(1);
     // NetworkManager asks for an autoconnect's secrets as soon as an agent registers; a request
-    // that finds the session's state unknown gets no balloon.
+    // that finds the session's state unknown gets no balloon, and a save of a profile not yet read
+    // isn't checked against its mark.
     let known_or_late = async move {
         let late = async {
             async_io::Timer::after(STATE_WAIT).await;
@@ -2782,7 +2875,14 @@ pub fn start(waker: repriseapp::Waker) -> Option<(Receiver<Msg>, Shared)> {
         let read = async {
             let _ = first_read.recv().await;
         };
-        futures_lite::future::or(read, late).await
+        let scan = async {
+            let late = async {
+                async_io::Timer::after(SCAN_FIRST).await;
+                log::warn!("the shared profiles are still being read; registering anyway");
+            };
+            futures_lite::future::or(async { _ = first_scan.recv().await }, late).await
+        };
+        futures_lite::future::zip(futures_lite::future::or(read, late), scan).await;
     };
     std::thread::Builder::new()
         .name("reprise-netagent-bus".into())
@@ -2805,8 +2905,12 @@ pub fn start(waker: repriseapp::Waker) -> Option<(Receiver<Msg>, Shared)> {
             );
             let follow = futures_lite::future::or(follow, balloons);
             let follow = futures_lite::future::or(follow, async {
-                if let Some(me) = &user {
-                    follow_shared(&conn, &shared, me).await;
+                match &user {
+                    Some(me) => {
+                        let marks = (&shared, seen_shared_at.as_deref());
+                        follow_shared(&conn, marks, me, scanned).await;
+                    }
+                    None => drop(scanned),
                 }
                 std::future::pending().await
             });

@@ -28,6 +28,8 @@ mod keyring;
 mod model;
 mod need;
 mod remember;
+mod seen_shared;
+mod statefile;
 mod unproven;
 mod vpn;
 mod vpnbox;

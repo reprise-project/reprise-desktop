@@ -6,8 +6,9 @@
 //! Each session of the user shares the file: a try at a note holds the file's lock and acts only
 //! while its line, tag included, is still there, and a newer note for the setting replaces it.
 
-use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+
+use crate::statefile::{self, Held};
 
 /// The PIN keys of `setting` of the profile `uuid` waiting to be made never saved.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,11 +52,7 @@ impl Pending {
 
 /// Where the notes are kept; None without a state directory.
 pub fn path() -> Option<PathBuf> {
-    Some(
-        reprisexdg::state_home()?
-            .join("reprise")
-            .join("netagent-pins"),
-    )
+    statefile::path("netagent-pins")
 }
 
 /// A uuid, setting or key name as NetworkManager writes them.
@@ -99,95 +96,13 @@ fn render(all: &[Pending]) -> String {
     all.iter().map(line).collect()
 }
 
-/// The notes file is far smaller: a line per profile setting.
-const READ_MAX: u64 = 1 << 20;
-
-/// The notes' lock, held while it is open: an flock on a 0600 `.lock` file beside `path`, whose
-/// folder is made 0700 when missing. Taking it waits up to [`LOCK_WAIT`] for another holder, in
-/// this process or another.
-pub struct Held {
-    _lock: std::fs::File,
-}
-
-/// How long taking the notes' lock waits, so a holder that keeps it can't stall the agent's start
-/// or a card PIN's reply.
-const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
-/// How often that wait tries the lock again.
-const LOCK_RETRY: std::time::Duration = std::time::Duration::from_millis(20);
-
-fn lock(path: &Path) -> std::io::Result<Held> {
-    use std::os::fd::AsRawFd;
-    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
-        return Err(ErrorKind::InvalidInput.into());
-    };
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(dir)?;
-    let mut lock_name = std::ffi::OsString::from(".");
-    lock_name.push(name);
-    lock_name.push(".lock");
-    let lock = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .mode(0o600)
-        .custom_flags(libc::O_NOFOLLOW)
-        .open(dir.join(lock_name))?;
-    let until = std::time::Instant::now() + LOCK_WAIT;
-    loop {
-        // SAFETY: a valid fd from the open file above; LOCK_NB fails at once while it is held.
-        if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
-            return Ok(Held { _lock: lock });
-        }
-        let e = std::io::Error::last_os_error();
-        match e.kind() {
-            ErrorKind::WouldBlock if std::time::Instant::now() < until => {
-                std::thread::sleep(LOCK_RETRY)
-            }
-            ErrorKind::Interrupted => {}
-            _ => return Err(e),
-        }
-    }
-}
-
-/// The notes at `path`, read under its lock; a link or another kind of file there reads as none.
-fn read_held(path: &Path, _held: &Held) -> std::io::Result<String> {
-    match reprisefs::ops::read_regular_nofollow(path, READ_MAX) {
-        Ok(bytes) => Ok(String::from_utf8_lossy(&bytes).into_owned()),
-        Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::InvalidInput) => {
-            Ok(String::new())
-        }
-        Err(e) => Err(e),
-    }
-}
-
-/// Rewrites the notes at `path` with `change`, under its lock, as a 0600 file. A link at `path`
-/// is replaced, never followed.
+/// Rewrites the notes at `path` with `change` ([`statefile::rewrite`]).
 fn rewrite(path: &Path, change: impl FnOnce(&mut Vec<Pending>)) -> std::io::Result<()> {
-    use std::io::Write;
-    use std::os::unix::fs::PermissionsExt;
-    let held = lock(path)?;
-    let text = read_held(path, &held)?;
-    let mut all = parse(&text);
-    change(&mut all);
-    let out = render(&all);
-    if out == text {
-        return Ok(());
-    }
-    let private = std::fs::Permissions::from_mode(0o600);
-    let (mut f, tmp) = reprisefs::ops::create_temp_beside(path, Some(private))?;
-    let written = (|| {
-        f.write_all(out.as_bytes())?;
-        f.sync_all()?;
-        std::fs::rename(&tmp, path)
-    })();
-    if written.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-        return written;
-    }
-    let dir = path.parent().ok_or(ErrorKind::InvalidInput)?;
-    std::fs::File::open(dir)?.sync_all()
+    statefile::rewrite(path, |text| {
+        let mut all = parse(text);
+        change(&mut all);
+        render(&all)
+    })
 }
 
 /// Notes `p` at `path`, in place of an earlier note for its uuid and setting; whether it was
@@ -225,9 +140,9 @@ pub fn clear(path: &Path, p: &Pending) {
 }
 
 /// The notes' lock at `path`, while note `p` is still there; None once it was dropped or
-/// replaced, or the notes can't be read or locked within [`LOCK_WAIT`].
+/// replaced, or the notes can't be read or locked within [`statefile::LOCK_WAIT`].
 pub fn hold(path: &Path, p: &Pending) -> Option<Held> {
-    let held = lock(path).and_then(|held| Ok((read_held(path, &held)?, held)));
+    let held = statefile::lock(path).and_then(|held| Ok((statefile::read(path)?, held)));
     match held {
         Ok((text, held)) => parse(&text).iter().any(|q| q.same(p)).then_some(held),
         Err(e) => {
@@ -240,8 +155,8 @@ pub fn hold(path: &Path, p: &Pending) -> Option<Held> {
 /// Every note at `path`, never read through a link; none when it can't be read. Lines that don't
 /// read as a note are skipped.
 pub fn load(path: &Path) -> Vec<Pending> {
-    reprisefs::ops::read_regular_nofollow(path, READ_MAX)
-        .map(|bytes| parse(&String::from_utf8_lossy(&bytes)))
+    statefile::read(path)
+        .map(|text| parse(&text))
         .unwrap_or_default()
 }
 
@@ -331,7 +246,7 @@ mod tests {
         assert!(!note(&path, &pending("u-1", &["pin"])));
         assert!(hold(&path, &first).is_none());
         assert!(
-            start.elapsed() < LOCK_WAIT * 3,
+            start.elapsed() < statefile::LOCK_WAIT * 3,
             "each gives up after its wait"
         );
         assert_eq!(load(&path), [first]);
