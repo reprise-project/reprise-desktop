@@ -134,12 +134,7 @@ impl Viewer {
             (title::FILE, row::PAGE_SETUP) => self.printing.page_setup(ctx),
             (title::FILE, row::PREVIEW) => self.open_preview(ctx),
             (title::FILE, row::PRINT) => self.open_print(ctx),
-            (title::FILE, row::EXIT) => {
-                return Reply {
-                    quit: true,
-                    ..Reply::none()
-                };
-            }
+            (title::FILE, row::EXIT) => return self.leave(save::Leave::Quit),
             (title::EDIT, row::COPY) => return self.copy(),
             (title::EDIT, row::DELETE) => return self.ask_delete(false),
             (title::VIEW, row::PREVIOUS) => return self.go(Step::Previous),

@@ -79,13 +79,17 @@ saving = Saving the picture...
 # In the status bar after a rotate that turned the view and left the file as it is.
 turned-on-screen =
     { $why ->
-        [exif] This JPEG's Exif cannot be read. Save As keeps the turned picture.
-        [read-only] The file is read-only. Save As keeps the turned picture.
-        [copy] This copy turns on screen only. Save As keeps the turned picture.
-       *[type] Only a JPEG turns in its file. Save As keeps the turned picture.
+        [exif] This JPEG's Exif cannot be read.
+        [read-only] The file is read-only.
+        [copy] This copy turns on screen only.
+       *[type] Only a JPEG turns in its file.
     }
 
 ## Message boxes
+# Why Image Viewer holds off a log off, beside its window's title in the list of programs that must close.
+logout-turned = The picture is turned on screen only and not saved
+# Before leaving a picture turned on screen only. Yes opens Save As, No goes on without the turn.
+save-turn = { $name } is turned on screen only. Do you want to save the turned picture?
 delete-failed = Cannot delete { $name }: { $error }
 save-failed = Cannot save { $name }: { $error }
 # Another program changed the file after it opened, so a rotate or flip wrote nothing.

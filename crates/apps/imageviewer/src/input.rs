@@ -344,10 +344,7 @@ impl Viewer {
                 true => Reply::redraw(),
                 false => Reply::none(),
             },
-            Event::CloseRequest => Reply {
-                quit: true,
-                ..Reply::none()
-            },
+            Event::CloseRequest => self.leave(save::Leave::Quit),
             Event::Focus(false) => {
                 self.alt_arm.interrupt();
                 self.bar.close();

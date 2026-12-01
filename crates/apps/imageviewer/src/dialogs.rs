@@ -134,9 +134,7 @@ impl Viewer {
             Driven::Reply(r) => *r,
             Driven::Picked(path) => {
                 self.open = None;
-                self.slide_due = None;
-                self.show(path);
-                Reply::redraw_all()
+                self.leave(save::Leave::Show(path))
             }
             Driven::Cancelled => {
                 self.open = None;

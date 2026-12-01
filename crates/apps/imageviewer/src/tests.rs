@@ -141,6 +141,9 @@ fn a_new_picture_opens_fitted_and_unturned() {
     press(&mut v, u32::from(b'+'), &mut ctx);
     assert_eq!(v.view.turns, 1);
     press(&mut v, keysym::RIGHT, &mut ctx);
+    let ask = v.questions.win().expect("the turn is asked about");
+    v.event(ask, key(keysym::TAB, Mods::default()), &mut ctx);
+    v.event(ask, key(keysym::RETURN, Mods::default()), &mut ctx);
     assert_eq!((v.view.zoom, v.view.turns), (Zoom::Fit, 0));
     assert_eq!(v.view.size, (30, 20));
 }
@@ -310,6 +313,13 @@ fn a_slideshow_goes_full_screen_and_steps_every_three_seconds() {
     assert_eq!(v.slide_due, Some(due + SLIDE));
     v.due(due + SLIDE);
     assert_eq!(name(&v), "1.bmp", "and round again");
+    ctrl(&mut v, u32::from(b'r'), &mut ctx);
+    v.due(due + SLIDE * 2);
+    assert_eq!(
+        name(&v),
+        "1.bmp",
+        "it holds on a picture turned on screen only"
+    );
     assert_eq!(
         press(&mut v, keysym::ESCAPE, &mut ctx).fullscreen,
         Some(false)
@@ -1654,10 +1664,7 @@ mod saving {
             assert!(v.saving.is_none() && v.questions.is_empty(), "{name}");
             assert_eq!(v.view.turns, 1, "{name}");
             assert_eq!(v.status_texts(&ctx)[2], turned, "{name}");
-            assert_eq!(
-                v.status_texts(&ctx)[0],
-                "Only a JPEG turns in its file. Save As keeps the turned picture."
-            );
+            assert_eq!(v.status_texts(&ctx)[0], "Only a JPEG turns in its file.");
             let flip = &v.bar.menus[menu::title::IMAGE][menu::row::FLIP_H];
             assert!(matches!(flip, MenuItem::Entry { enabled: false, .. }));
             v.command(menu::title::IMAGE, menu::row::FLIP_H, &ctx);
@@ -1670,15 +1677,68 @@ mod saving {
         }
     }
 
+    /// Presses the button `tabs` Tabs past the default of the question up.
+    fn press_button(v: &mut Viewer, ctx: &mut Ctx, tabs: usize) -> Reply {
+        let win = v.questions.win().expect("a question is up");
+        for _ in 0..tabs {
+            v.event(win, key(keysym::TAB, Mods::default()), ctx);
+        }
+        v.event(win, key(keysym::RETURN, Mods::default()), ctx)
+    }
+
     #[test]
-    fn the_note_goes_with_the_next_open() {
+    fn leaving_a_turn_on_screen_asks_and_no_drops_it_with_the_note() {
         let dir = folder(&[("a.bmp", 4, 2), ("b.bmp", 4, 4)]);
         let mut ctx = test_ctx();
         let mut v = opened(dir.path().join("a.bmp"));
         ctrl(&mut v, u32::from(b'r'), &mut ctx);
-        assert_ne!(v.status_texts(&ctx)[0], "a.bmp");
+        assert_eq!(v.status_texts(&ctx)[0], "Only a JPEG turns in its file.");
         v.go(Step::Next);
-        assert_eq!(v.status_texts(&ctx)[0], "b.bmp");
+        assert_eq!(
+            question(&v).as_deref(),
+            Some("a.bmp is turned on screen only. Do you want to save the turned picture?")
+        );
+        press_button(&mut v, &mut ctx, 2);
+        assert!(v.questions.is_empty(), "Cancel stays");
+        assert_eq!(v.view.turns, 1);
+        v.go(Step::Next);
+        press_button(&mut v, &mut ctx, 1);
+        assert_eq!(v.status_texts(&ctx)[0], "b.bmp", "No goes on");
+    }
+
+    #[test]
+    fn closing_on_a_turn_on_screen_asks_and_yes_closes_once_it_saves() {
+        let dir = folder(&[("a.bmp", 4, 2)]);
+        let mut ctx = test_ctx();
+        let mut v = opened(dir.path().join("a.bmp"));
+        let r = v.event(MAIN, Event::CloseRequest, &mut ctx);
+        assert!(r.quit, "an unturned picture closes at once");
+        ctrl(&mut v, u32::from(b'r'), &mut ctx);
+        let r = v.event(MAIN, Event::CloseRequest, &mut ctx);
+        assert!(!r.quit && question(&v).is_some());
+        let r = v.event(MAIN, Event::CloseRequest, &mut ctx);
+        assert!(!r.quit && v.questions.len() == 1, "asked once");
+        assert!(v.turned.load(Ordering::Relaxed), "a log off is held");
+        let r = press_button(&mut v, &mut ctx, 0);
+        assert!(!r.quit && v.saveas.is_some(), "Yes opens Save As");
+        v.saveas_picked(dir.path().join("turned.png"));
+        assert!(
+            land(&mut v, &mut ctx).quit,
+            "the save done, the close goes on"
+        );
+        assert!(dir.path().join("turned.png").exists());
+        let mut v = opened(dir.path().join("a.bmp"));
+        ctrl(&mut v, u32::from(b'r'), &mut ctx);
+        v.go(Step::Next);
+        press_button(&mut v, &mut ctx, 0);
+        v.saveas_picked(dir.path().join("stepped.png"));
+        assert!(!land(&mut v, &mut ctx).quit, "Yes on a step stays");
+        v.event(MAIN, Event::CloseRequest, &mut ctx);
+        assert!(v.questions.is_empty(), "the saved copy shows, unturned");
+        let mut v = opened(dir.path().join("a.bmp"));
+        ctrl(&mut v, u32::from(b'r'), &mut ctx);
+        v.event(MAIN, Event::CloseRequest, &mut ctx);
+        assert!(press_button(&mut v, &mut ctx, 1).quit, "No closes");
     }
 
     #[test]
@@ -1715,10 +1775,7 @@ mod saving {
         ctrl(&mut v, u32::from(b'r'), &mut ctx);
         assert!(v.saving.is_none() && error(&v).is_none());
         assert_eq!(v.view.turns, 1);
-        assert_eq!(
-            v.status_texts(&ctx)[0],
-            "The file is read-only. Save As keeps the turned picture."
-        );
+        assert_eq!(v.status_texts(&ctx)[0], "The file is read-only.");
         assert_eq!(std::fs::read(&path).unwrap(), jpeg(None));
     }
 
