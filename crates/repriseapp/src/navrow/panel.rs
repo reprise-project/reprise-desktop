@@ -6,7 +6,7 @@
 //! A crumb's target is a [`Target`] written as text, which [`Target::parse`] reads back.
 
 use crate::navrow::Nav;
-use repriseconf::pages::{self, Entry, GROUPS};
+use repriseconf::pages::{self, Entry, GROUPS, Heading};
 use reprisefs::apps::DesktopId;
 use reprisekit::controls::breadcrumb::Crumb;
 use reprisekit::controls::menu::MenuItem;
@@ -17,7 +17,7 @@ use std::ffi::OsString;
 pub enum Target {
     /// Settings on its first page.
     Settings,
-    Heading(&'static str),
+    Heading(Heading),
     Page(pages::Page),
     /// A program by its desktop entry id.
     Program(&'static str),
@@ -28,7 +28,7 @@ impl Target {
     pub fn text(&self) -> String {
         match self {
             Target::Settings => "settings".into(),
-            Target::Heading(h) => format!("heading:{h}"),
+            Target::Heading(h) => format!("heading:{}", h.slug()),
             Target::Page(p) => format!("page:{}", p.slug()),
             Target::Program(id) => format!("program:{id}"),
         }
@@ -40,10 +40,7 @@ impl Target {
         }
         let (kind, rest) = text.split_once(':')?;
         match kind {
-            "heading" => GROUPS
-                .iter()
-                .find(|(h, _)| *h == rest)
-                .map(|(h, _)| Target::Heading(h)),
+            "heading" => Heading::named(rest).map(Target::Heading),
             "page" => pages::Page::named(rest).map(Target::Page),
             "program" => pages::program(rest).map(|p| Target::Program(p.id)),
             _ => None,
@@ -62,7 +59,7 @@ impl Target {
         };
         match self {
             Target::Settings => Some(settings(None)),
-            Target::Heading(h) => Some(settings(pages::first_page(h).map(|p| p.slug()))),
+            Target::Heading(h) => Some(settings(h.first_page().map(|p| p.slug()))),
             Target::Page(p) => Some(settings(Some(p.slug()))),
             Target::Program(id) if *id == me => None,
             Target::Program(id) => DesktopId::from_file_name(id).map(|d| vec![d.stem().into()]),
@@ -87,6 +84,7 @@ pub fn root() -> String {
 pub fn crumbs(me: &str) -> Option<(Vec<Crumb>, String, String)> {
     let (heading, label) = pages::trail(me)?;
     let root = tr!("navrow-control-panel");
+    let heading_label = heading.label();
     let program = pages::program(me).map(|p| Target::Program(p.id));
     let crumb = |label: &str, t: Target| Crumb {
         label: label.to_string(),
@@ -95,10 +93,10 @@ pub fn crumbs(me: &str) -> Option<(Vec<Crumb>, String, String)> {
     let own = program.unwrap_or(Target::Settings);
     let crumbs = vec![
         crumb(&root, Target::Settings),
-        crumb(heading, Target::Heading(heading)),
+        crumb(&heading_label, Target::Heading(heading)),
         crumb(&label, own),
     ];
-    let text = format!("{root}\\{heading}\\{label}");
+    let text = format!("{root}\\{heading_label}\\{label}");
     Some((crumbs, text, label))
 }
 
@@ -125,7 +123,7 @@ pub fn chevron(me: &str, i: usize) -> Vec<(MenuItem, Option<String>)> {
     match i {
         0 => GROUPS
             .iter()
-            .map(|(h, _)| row(h, Target::Heading(h)))
+            .map(|(h, _)| row(&h.label(), Target::Heading(*h)))
             .collect(),
         1 => {
             let Some((heading, _)) = pages::trail(me) else {
@@ -196,8 +194,8 @@ pub fn typed(text: &str) -> Option<Target> {
     if is(&tr!("navrow-control-panel")) {
         return Some(Target::Settings);
     }
-    if let Some((h, _)) = GROUPS.iter().find(|(h, _)| is(h)) {
-        return Some(Target::Heading(h));
+    if let Some((h, _)) = GROUPS.iter().find(|(h, _)| is(&h.label()) || is(h.slug())) {
+        return Some(Target::Heading(*h));
     }
     if let Some(p) = pages::Page::all().find(|p| is(&p.label()) || is(&p.slug())) {
         return Some(Target::Page(p));
@@ -241,8 +239,14 @@ mod tests {
 
     #[test]
     fn a_row_opens_places_and_never_a_program() {
-        assert_eq!(row_place("heading:System"), Some(Target::Heading("System")));
-        assert_eq!(row_place("Network"), Some(Target::Heading("Network")));
+        assert_eq!(
+            row_place("heading:system"),
+            Some(Target::Heading(Heading::System))
+        );
+        assert_eq!(
+            row_place("Network"),
+            Some(Target::Heading(Heading::Network))
+        );
         assert_eq!(row_place(&format!("program:{ME}")), None);
         assert_eq!(
             Target::parse(&format!("program:{ME}")),
@@ -293,7 +297,7 @@ mod tests {
             typed("Control Panel\\Devices\\Printers"),
             Some(Target::Program("reprise-printers.desktop"))
         );
-        assert_eq!(typed("devices"), Some(Target::Heading("Devices")));
+        assert_eq!(typed("devices"), Some(Target::Heading(Heading::Devices)));
         assert_eq!(typed("/etc"), None);
     }
 
@@ -303,7 +307,7 @@ mod tests {
         assert!(unknown("Control Panel\\Nowhere"));
         let known = [
             "printers",
-            "heading:System",
+            "heading:system",
             "Control Panel",
             "Control Panel\\Devices\\",
             "  ",
@@ -323,8 +327,8 @@ mod tests {
         assert_eq!(row_target("Printers"), printers);
         assert_eq!(row_target("program:reprise-printers.desktop"), None);
         assert_eq!(
-            row_target("heading:System"),
-            Some(Target::Heading("System"))
+            row_target("heading:system"),
+            Some(Target::Heading(Heading::System))
         );
         assert_eq!(
             row_place("Printers"),

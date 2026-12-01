@@ -83,9 +83,69 @@ impl Hit {
     }
 }
 
-pub const GROUPS: &[(&str, &[Entry])] = &[
+/// A heading of the Settings list, over the entries [`GROUPS`] lists under it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Heading {
+    Personalize,
+    TaskbarWindows,
+    DisplaySound,
+    Devices,
+    Accessibility,
+    Network,
+    System,
+}
+
+impl Heading {
+    pub fn label(self) -> String {
+        match self {
+            Heading::Personalize => tr!("heading-personalize"),
+            Heading::TaskbarWindows => tr!("heading-taskbar-windows"),
+            Heading::DisplaySound => tr!("heading-display-sound"),
+            Heading::Devices => tr!("heading-devices"),
+            Heading::Accessibility => tr!("heading-accessibility"),
+            Heading::Network => tr!("heading-network"),
+            Heading::System => tr!("heading-system"),
+        }
+    }
+
+    /// The heading's name in a nav row's `heading:` target; [`Heading::named`] reads it back.
+    pub fn slug(self) -> &'static str {
+        match self {
+            Heading::Personalize => "personalize",
+            Heading::TaskbarWindows => "taskbar-and-windows",
+            Heading::DisplaySound => "display-and-sound",
+            Heading::Devices => "devices",
+            Heading::Accessibility => "accessibility",
+            Heading::Network => "network",
+            Heading::System => "system",
+        }
+    }
+
+    pub fn named(slug: &str) -> Option<Heading> {
+        GROUPS.iter().map(|(h, _)| *h).find(|h| h.slug() == slug)
+    }
+
+    /// The heading `entry` sits under.
+    pub fn of(entry: Entry) -> Option<Heading> {
+        GROUPS
+            .iter()
+            .find(|(_, rows)| rows.contains(&entry))
+            .map(|(h, _)| *h)
+    }
+
+    /// The first page under the heading, which the heading opens on.
+    pub fn first_page(self) -> Option<Page> {
+        let (_, rows) = GROUPS.iter().find(|(h, _)| *h == self)?;
+        rows.iter().find_map(|e| match e {
+            Entry::Page(p) => Some(*p),
+            Entry::Program(_) => None,
+        })
+    }
+}
+
+pub const GROUPS: &[(Heading, &[Entry])] = &[
     (
-        "Personalize",
+        Heading::Personalize,
         &[
             Entry::Page(Page::Appearance),
             Entry::Page(Page::Background),
@@ -95,7 +155,7 @@ pub const GROUPS: &[(&str, &[Entry])] = &[
         ],
     ),
     (
-        "Taskbar & Windows",
+        Heading::TaskbarWindows,
         &[
             Entry::Page(Page::Taskbar),
             Entry::Page(Page::StartMenu),
@@ -107,7 +167,7 @@ pub const GROUPS: &[(&str, &[Entry])] = &[
         ],
     ),
     (
-        "Display & Sound",
+        Heading::DisplaySound,
         &[
             Entry::Page(Page::Display),
             Entry::Page(Page::NightLight),
@@ -117,7 +177,7 @@ pub const GROUPS: &[(&str, &[Entry])] = &[
         ],
     ),
     (
-        "Devices",
+        Heading::Devices,
         &[
             Entry::Page(Page::Keyboard),
             Entry::Page(Page::Shortcuts),
@@ -131,7 +191,7 @@ pub const GROUPS: &[(&str, &[Entry])] = &[
         ],
     ),
     (
-        "Accessibility",
+        Heading::Accessibility,
         &[
             Entry::Page(Page::TextKeys),
             Entry::Page(Page::PointerAlerts),
@@ -139,7 +199,7 @@ pub const GROUPS: &[(&str, &[Entry])] = &[
         ],
     ),
     (
-        "Network",
+        Heading::Network,
         &[
             Entry::Program("reprise-network.desktop"),
             Entry::Page(Page::Network),
@@ -147,7 +207,7 @@ pub const GROUPS: &[(&str, &[Entry])] = &[
         ],
     ),
     (
-        "System",
+        Heading::System,
         &[
             Entry::Program("reprise-power.desktop"),
             Entry::Page(Page::Startup),
@@ -550,7 +610,7 @@ pub fn links() -> impl Iterator<Item = &'static Program> {
 
 /// The Settings heading `entry` sits under and the entry's own name, for a window's crumbs:
 /// `entry` is a [`PROGRAMS`] id or a page's `--page` name.
-pub fn trail(entry: &str) -> Option<(&'static str, String)> {
+pub fn trail(entry: &str) -> Option<(Heading, String)> {
     let (label, found) = match program(entry) {
         Some(p) => (p.label(), Entry::Program(p.id)),
         None => {
@@ -562,17 +622,7 @@ pub fn trail(entry: &str) -> Option<(&'static str, String)> {
             (label, page)
         }
     };
-    let (heading, _) = GROUPS.iter().find(|(_, rows)| rows.contains(&found))?;
-    Some((heading, label))
-}
-
-/// The first page under `heading`, which the heading opens on.
-pub fn first_page(heading: &str) -> Option<Page> {
-    let (_, rows) = GROUPS.iter().find(|(h, _)| *h == heading)?;
-    rows.iter().find_map(|e| match e {
-        Entry::Page(p) => Some(*p),
-        Entry::Program(_) => None,
-    })
+    Some((Heading::of(found)?, label))
 }
 
 pub const PROGRAMS: &[Program] = &[
@@ -912,17 +962,18 @@ mod tests {
     #[test]
     fn no_entry_shares_its_headings_name() {
         for (heading, entries) in GROUPS {
+            let heading = heading.label();
             for e in *entries {
                 let label = match e {
                     Entry::Page(p) => p.label(),
                     Entry::Program(id) => program(id).unwrap().label(),
                 };
-                assert_ne!(&label, heading, "an entry under {heading} has its own name");
+                assert_ne!(label, heading, "an entry under {heading} has its own name");
             }
         }
         assert_eq!(
             trail("network"),
-            Some(("Network", "Airplane & Proxy".to_string()))
+            Some((Heading::Network, "Airplane & Proxy".to_string()))
         );
     }
 
@@ -930,19 +981,19 @@ mod tests {
     fn trail_names_the_heading_and_the_entry() {
         assert_eq!(
             trail("reprise-network.desktop"),
-            Some(("Network", "Network Connections".to_string()))
+            Some((Heading::Network, "Network Connections".to_string()))
         );
         assert_eq!(
             trail("reprise-printers.desktop"),
-            Some(("Devices", "Printers".to_string()))
+            Some((Heading::Devices, "Printers".to_string()))
         );
         assert_eq!(
             trail("night-light"),
-            Some(("Display & Sound", "Night Light".to_string()))
+            Some((Heading::DisplaySound, "Night Light".to_string()))
         );
         assert_eq!(
             trail("power"),
-            Some(("System", "Power Options".to_string())),
+            Some((Heading::System, "Power Options".to_string())),
             "an old page name of a program"
         );
         assert_eq!(trail("reprise-nothing.desktop"), None);
@@ -951,12 +1002,32 @@ mod tests {
     #[test]
     fn a_heading_opens_on_its_first_page() {
         assert_eq!(
-            first_page("Network"),
+            Heading::Network.first_page(),
             Some(Page::Network),
             "past its program"
         );
-        assert_eq!(first_page("Devices"), Some(Page::Keyboard));
-        assert_eq!(first_page("Nowhere"), None);
+        assert_eq!(Heading::Devices.first_page(), Some(Page::Keyboard));
+    }
+
+    #[test]
+    fn headings_read_back_from_their_slugs_and_label_from_fluent() {
+        for (h, _) in GROUPS {
+            assert_eq!(Heading::named(h.slug()), Some(*h));
+        }
+        assert_eq!(Heading::named("Network"), None, "a slug, not the label");
+        let labels: Vec<String> = GROUPS.iter().map(|(h, _)| h.label()).collect();
+        assert_eq!(
+            labels,
+            [
+                "Personalize",
+                "Taskbar & Windows",
+                "Display & Sound",
+                "Devices",
+                "Accessibility",
+                "Network",
+                "System"
+            ]
+        );
     }
 
     #[test]

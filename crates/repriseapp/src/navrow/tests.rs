@@ -123,7 +123,7 @@ fn alt_up_goes_to_the_heading_and_greyed_back_and_forward_do_nothing() {
     let Some(Out::Go(t)) = n.key(&alt(keysym::UP)) else {
         panic!("Alt+Up goes up");
     };
-    assert_eq!(t, "heading:Network");
+    assert_eq!(t, "heading:network");
     assert_eq!(n.key(&alt(keysym::LEFT)), Some(Out::None));
     assert_eq!(n.key(&alt(keysym::RIGHT)), Some(Out::None));
 }
