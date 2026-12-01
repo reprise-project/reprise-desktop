@@ -141,7 +141,9 @@ effect-range =
         [degrees] { NUMBER($lo, useGrouping: "false") } to { NUMBER($hi, useGrouping: "false") } degrees
        *[percent] { NUMBER($lo, useGrouping: "false") } to { NUMBER($hi, useGrouping: "false") }%
     }
-effect-preview-off = Preview off for a picture this large.
+effect-preview = &Preview
+# Beside the Preview check box when the picture is too large for a preview.
+effect-preview-off = Too large to preview.
 effect-too-large = The picture is too large for this effect.
 effect-failed = The effect stopped before it was done.
 

@@ -7,7 +7,7 @@ use repriseapp::asks::Answer;
 use repriseapp::picture::{Effect, Filter, resize_bytes};
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::combo::Combo;
-use reprisekit::controls::form::{Control, Item};
+use reprisekit::controls::form::{CHECK, Control, Item};
 use reprisekit::controls::msgbox;
 use std::time::Instant;
 
@@ -37,7 +37,9 @@ const UNDERLINE: &str = "underline";
 
 pub const FONTS_CLIENT: (i32, i32) = (410, 36);
 
-/// An effect dialog's note that its preview is off.
+/// An effect dialog's Preview check box.
+pub(crate) const PREVIEW: &str = "preview";
+/// The note beside it that the picture is too large to preview.
 pub(crate) const PREVIEW_OFF: &str = "preview-off";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,6 +57,20 @@ pub enum Fx {
     Blur,
     Sharpen,
     Hue,
+}
+
+impl Fx {
+    fn fields(self) -> i32 {
+        match self {
+            Fx::Brightness | Fx::Sharpen => 2,
+            Fx::Blur | Fx::Hue => 1,
+        }
+    }
+
+    /// The Preview check box's top: a row under the last field.
+    fn preview_y(self) -> i32 {
+        14 + 30 * self.fields()
+    }
 }
 
 impl Kind {
@@ -75,7 +91,7 @@ impl Kind {
             Kind::Attributes => (230, 80),
             Kind::Stretch => (270, 238),
             Kind::Flip => (270, 170),
-            Kind::Effect(_) => (356, 96),
+            Kind::Effect(fx) => (356, (fx.preview_y() + CHECK + 9).max(SIDE_BUTTONS_H)),
         }
     }
 }
@@ -83,6 +99,9 @@ impl Kind {
 fn edit(id: &'static str, x: i32, y: i32, w: i32, value: &str) -> Item {
     Item::edit(id, Rect::new(x, y, w, 20), value, true)
 }
+
+/// The height OK and Cancel take down the right edge, margins included.
+const SIDE_BUTTONS_H: i32 = 8 + BUTTON_H + 6 + BUTTON_H + 8;
 
 /// OK and Cancel down the right edge (`side`) or along the bottom (`bottom`).
 fn buttons(client: (i32, i32), side: bool) -> [Item; 2] {
@@ -207,8 +226,8 @@ const DEGREES: (i32, i32) = (-360, 360);
 /// An effect field: its id, label, first value, unit and range.
 type Field = (&'static str, String, i32, &'static str, (i32, i32));
 
-/// An effect's fields, one row each with its range and unit, with OK and Cancel down the right
-/// edge.
+/// An effect's fields, one row each with its range and unit, then the Preview check box, with OK
+/// and Cancel down the right edge.
 pub fn effect_form(fx: Fx) -> Form {
     let fields: Vec<Field> = match fx {
         Fx::Brightness => vec![
@@ -230,7 +249,9 @@ pub fn effect_form(fx: Fx) -> Form {
         items.push(edit(id, 84, y, 50, &value.to_string()));
         items.push(Item::label_at("", 140, y + 3, 128, &range));
     }
-    items.push(Item::label_at(PREVIEW_OFF, 10, 74, 260, ""));
+    let y = fx.preview_y();
+    items.push(Item::check(PREVIEW, 10, y, &tr!("effect-preview")).checked(true));
+    items.push(Item::label_at(PREVIEW_OFF, 96, y, 172, ""));
     items.extend(buttons(Kind::Effect(fx).client(), true));
     Form::new(items)
 }
