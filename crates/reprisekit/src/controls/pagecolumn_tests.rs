@@ -160,6 +160,13 @@ fn page_scenes(
             "message",
             Box::new(move |c, p, t, px| draw_page(c, p, r, None, Some((t, "Not shown", px)))),
         ),
+        (
+            "stand-in",
+            Box::new(move |c, p, _, _| {
+                let pic = lines(r.width / 2, r.height / 2);
+                draw_page(c, p, r, Some((&pic, r)), None)
+            }),
+        ),
     ]
 }
 
@@ -240,6 +247,29 @@ fn a_page_is_white_inside_its_frame_and_its_picture_stays_inside_it() {
                 edge.union(&bound),
                 bound,
                 "{name} {s}: reach bounds the edge"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_smaller_picture_stretches_over_its_rect_nearest_pixel() {
+    let theme = Theme::default();
+    let r = PAGE;
+    let pic = lines(r.width / 2, r.height / 2);
+    let c = drawn(&theme, 1, |c, p, _, _| {
+        draw_page(c, p, r, Some((&pic, r)), None)
+    });
+    for (x, y) in [(3, 4), (10, 5), (5, 10), (19, 25)] {
+        let want = match pic.get(x, y) {
+            0 => 0xFFFF_FFFF,
+            ink => ink,
+        };
+        for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            assert_eq!(
+                c.get(r.x + 2 * x + dx, r.y + 2 * y + dy),
+                want,
+                "picture px ({x}, {y}) covers a 2 x 2 block"
             );
         }
     }

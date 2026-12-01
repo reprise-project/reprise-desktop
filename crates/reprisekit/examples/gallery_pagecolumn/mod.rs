@@ -1,5 +1,6 @@
-//! Page columns in Classic, Blue and Glass light and dark: three pages (one landscape, one that
-//! could not be shown) on the look's ground, and beside them a thumbnail column with the second
+//! Page columns in Classic, Blue and Glass light and dark: three pages (the first a stand-in
+//! stretched from a picture half its size, one landscape, one that could not be shown) on the
+//! look's ground, and beside them a thumbnail column with the second
 //! entry selected and focused, written to `target/reprisekit-gallery-page-column@<scale>.png`.
 
 use crate::interfaces;
@@ -82,6 +83,10 @@ pub fn render(scale: i32) -> Canvas {
                     None,
                     Some((&text, "This page couldn't be shown", px)),
                 ),
+                0 => {
+                    let half = Rect::new(0, 0, r.width / 2, r.height / 2);
+                    pagecolumn::draw_page(&mut c, &p, r, Some((&picture(half, s), r)), None)
+                }
                 _ => pagecolumn::draw_page(&mut c, &p, r, Some((&picture(r, s), r)), None),
             }
         }
