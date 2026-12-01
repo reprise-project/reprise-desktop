@@ -1015,6 +1015,30 @@ fn bin_item_menu() -> Menu {
     m
 }
 
+/// A Details column title's menu: the view's `columns`, ticked as all are shown, then sizing
+/// column `col` or every column to fit. The column set is fixed, so its rows and More... grey.
+pub fn header_menu(columns: &[String], col: usize) -> Menu {
+    let mut m = Menu::default();
+    for title in columns {
+        m.row(
+            MenuItem::entry(title.clone()).checked(true).enabled(false),
+            Command::Nothing,
+        );
+    }
+    m.sep();
+    m.row(
+        row(tr!("menu-header-size-column-to-fit"), true),
+        Command::FitColumn(col),
+    );
+    m.row(
+        row(tr!("menu-header-size-all-columns-to-fit"), true),
+        Command::FitAllColumns,
+    );
+    m.sep();
+    m.row(row(tr!("menu-header-more"), false), Command::Nothing);
+    m
+}
+
 pub fn background_menu(state: &MenuState) -> Menu {
     let writable = !state.read_only;
     let pasteable = state.pasteable();
