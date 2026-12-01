@@ -140,6 +140,7 @@ move-failed = Cannot move { $name }: { $why }
 copy-failed = Cannot copy { $name }: { $why }
 shortcut-failed = Cannot create a shortcut to { $name }: { $why }
 copy-cancelled = The copy was cancelled.
+move-folder-replaced = The folder was replaced while it was moved.
 operation-cancelled = The operation was cancelled.
 folder-too-deep = The folder is more than { NUMBER($depth, useGrouping: "false") } levels deep.
 

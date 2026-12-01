@@ -1390,7 +1390,7 @@ fn a_folder_copy_is_not_at_its_name_until_it_is_whole() {
     let stop = AtomicBool::new(false);
     land_part(
         &dest,
-        |part| super::copy::build_dir(&src, part, &stop),
+        |part| super::copy::build_dir(&src, part, &stop).map(drop),
         |part| {
             assert!(!dest.exists(), "Copy is not there while it is built");
             assert_eq!(fs::read_to_string(part.join("a.txt")).unwrap(), "1");
@@ -2392,7 +2392,7 @@ fn removing_a_tree_refuses_a_bind_mount_of_its_own_file_system_made_after_the_mo
     assert_eq!(mounted, 0, "{}", io::Error::last_os_error());
     let parent = fs::File::open(t.path()).unwrap();
     let removed =
-        super::erase::remove_tree_at(std::os::fd::AsFd::as_fd(&parent), c"tree", None, None);
+        super::erase::remove_tree_at(std::os::fd::AsFd::as_fd(&parent), c"tree", None, None, None);
     assert_eq!(
         removed.unwrap_err().kind(),
         io::ErrorKind::ResourceBusy,
@@ -2421,4 +2421,147 @@ fn a_file_system_without_noreplace_links_a_free_name_and_never_renames_over() {
     rename_free_by(rename, (cwd(), &from_c), (cwd(), &to)).unwrap();
     assert_eq!(fs::read(&free).unwrap(), b"ours");
     assert!(!from.exists(), "the old name goes");
+}
+
+/// `src` holding `a.txt`, `sub/c.txt` and a link `ln` to `outside/kept.txt`, copied to `copy`.
+fn copied_tree(t: &Path) -> (PathBuf, super::copy::Made) {
+    let src = t.join("src");
+    fs::create_dir_all(src.join("sub")).unwrap();
+    fs::create_dir_all(t.join("outside")).unwrap();
+    fs::write(t.join("outside/kept.txt"), "outside").unwrap();
+    fs::write(src.join("a.txt"), "a").unwrap();
+    fs::write(src.join("sub/c.txt"), "c").unwrap();
+    std::os::unix::fs::symlink(t.join("outside/kept.txt"), src.join("ln")).unwrap();
+    let made = build_dir(&src, &t.join("copy"), &AtomicBool::new(false)).unwrap();
+    (src, made)
+}
+
+#[test]
+fn erasing_what_was_made_removes_the_whole_copied_tree_and_a_link_as_a_link() {
+    let t = tempfile::tempdir().unwrap();
+    let (src, made) = copied_tree(t.path());
+    erase_made(&src, &made).unwrap();
+    assert!(fs::symlink_metadata(&src).is_err(), "the original is gone");
+    assert_eq!(
+        fs::read_link(t.path().join("copy/ln")).unwrap(),
+        t.path().join("outside/kept.txt"),
+        "the link is copied as a link"
+    );
+    assert!(
+        t.path().join("outside/kept.txt").exists(),
+        "its target stays"
+    );
+}
+
+#[test]
+fn erasing_what_was_made_keeps_an_entry_added_after_the_copy_and_its_folders() {
+    let t = tempfile::tempdir().unwrap();
+    let (src, made) = copied_tree(t.path());
+    fs::write(src.join("sub/late.txt"), "late").unwrap();
+    erase_made(&src, &made).unwrap();
+    let mut left: Vec<_> = walkdir(&src);
+    left.sort();
+    assert_eq!(left, ["sub", "sub/late.txt"]);
+}
+
+#[test]
+fn erasing_what_was_made_never_enters_a_folder_swapped_for_a_link() {
+    let t = tempfile::tempdir().unwrap();
+    let (src, made) = copied_tree(t.path());
+    let elsewhere = t.path().join("elsewhere");
+    fs::rename(src.join("sub"), &elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, src.join("sub")).unwrap();
+    erase_made(&src, &made).unwrap();
+    assert!(
+        elsewhere.join("c.txt").exists(),
+        "the link's target is untouched"
+    );
+    assert!(fs::symlink_metadata(src.join("sub")).unwrap().is_symlink());
+    assert!(!src.join("a.txt").exists());
+}
+
+#[test]
+fn erasing_what_was_made_refuses_a_top_folder_swapped_for_a_file() {
+    let t = tempfile::tempdir().unwrap();
+    let (src, made) = copied_tree(t.path());
+    fs::rename(&src, t.path().join("away")).unwrap();
+    fs::write(&src, "new").unwrap();
+    assert!(erase_made(&src, &made).is_err());
+    assert_eq!(fs::read_to_string(&src).unwrap(), "new");
+}
+
+#[test]
+fn erasing_what_was_made_refuses_a_top_folder_swapped_for_another_folder() {
+    let t = tempfile::tempdir().unwrap();
+    let (src, made) = copied_tree(t.path());
+    fs::rename(&src, t.path().join("away")).unwrap();
+    fs::create_dir(&src).unwrap();
+    fs::write(src.join("a.txt"), "new").unwrap();
+    assert!(erase_made(&src, &made).is_err());
+    assert_eq!(fs::read_to_string(src.join("a.txt")).unwrap(), "new");
+}
+
+#[test]
+fn erasing_what_was_made_leaves_a_fifo_and_a_socket_with_their_folder() {
+    let t = tempfile::tempdir().unwrap();
+    let src = t.path().join("src");
+    fs::create_dir_all(src.join("sub")).unwrap();
+    fs::write(src.join("a.txt"), "a").unwrap();
+    mkfifo(&src.join("sub/pipe"));
+    let _socket = std::os::unix::net::UnixListener::bind(src.join("sub/sock")).unwrap();
+    let made = build_dir(&src, &t.path().join("copy"), &AtomicBool::new(false)).unwrap();
+    erase_made(&src, &made).unwrap();
+    let mut left = walkdir(&src);
+    left.sort();
+    assert_eq!(left, ["sub", "sub/pipe", "sub/sock"]);
+    let mut copied = walkdir(&t.path().join("copy"));
+    copied.sort();
+    assert_eq!(copied, ["a.txt", "sub"]);
+}
+
+#[test]
+fn erasing_what_was_made_keeps_a_file_resaved_over_since_the_copy() {
+    let t = tempfile::tempdir().unwrap();
+    let (src, made) = copied_tree(t.path());
+    fs::write(src.join("sub/c.txt~"), "c, edited").unwrap();
+    fs::rename(src.join("sub/c.txt~"), src.join("sub/c.txt")).unwrap();
+    erase_made(&src, &made).unwrap();
+    assert_eq!(walkdir(&src), ["sub/c.txt", "sub"]);
+    assert_eq!(
+        fs::read_to_string(src.join("sub/c.txt")).unwrap(),
+        "c, edited"
+    );
+}
+
+#[test]
+fn erasing_what_was_made_keeps_a_file_appended_to_since_the_copy() {
+    use std::io::Write;
+    let t = tempfile::tempdir().unwrap();
+    let (src, made) = copied_tree(t.path());
+    let mut log = fs::OpenOptions::new()
+        .append(true)
+        .open(src.join("a.txt"))
+        .unwrap();
+    log.write_all(b", more").unwrap();
+    erase_made(&src, &made).unwrap();
+    assert_eq!(walkdir(&src), ["a.txt"]);
+    assert_eq!(fs::read_to_string(src.join("a.txt")).unwrap(), "a, more");
+}
+
+/// The paths under `dir`, links not followed.
+fn walkdir(dir: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    for e in fs::read_dir(dir).unwrap() {
+        let e = e.unwrap();
+        let name = e.file_name().to_string_lossy().into_owned();
+        if e.file_type().unwrap().is_dir() {
+            out.extend(
+                walkdir(&e.path())
+                    .into_iter()
+                    .map(|p| format!("{name}/{p}")),
+            );
+        }
+        out.push(name);
+    }
+    out
 }

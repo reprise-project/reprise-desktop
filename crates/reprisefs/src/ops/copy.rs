@@ -1,6 +1,8 @@
 use super::MAX_DEPTH;
 use crate::progress::Decision;
 use reprisekit::tr;
+use std::collections::HashMap;
+use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -22,16 +24,115 @@ pub fn copy_dir_all(src: &Path, dest: &Path) -> io::Result<()> {
 /// [`copy_dir_all`], checking `stop` before each entry. Once it is set
 /// the copy fails with `Interrupted` and removes its part.
 pub(crate) fn copy_dir_until(src: &Path, dest: &Path, stop: &AtomicBool) -> io::Result<()> {
-    super::land_part(dest, |part| build_dir(src, part, stop), |_| Ok(()))
+    super::land_part(
+        dest,
+        |part| build_dir(src, part, stop).map(drop),
+        |_| Ok(()),
+    )
 }
 
-/// [`copy_dir_until`] built straight at `dest`, which a failure removes whole.
-pub(crate) fn build_dir(src: &Path, dest: &Path, stop: &AtomicBool) -> io::Result<()> {
+/// What a folder copy made of a source folder: the folder as it was listed, and by name what was
+/// made of each entry. An entry skipped, added after the listing, or of a kind a copy leaves (a
+/// FIFO, a socket, a device) is absent.
+#[derive(Debug)]
+pub(crate) struct Made {
+    id: Ident,
+    entries: HashMap<OsString, Entry>,
+}
+
+/// What a folder copy made of one entry: a file or link as the copy read it, or a folder.
+#[derive(Debug)]
+pub(crate) enum Entry {
+    Leaf(Ident),
+    Folder(Made),
+}
+
+impl Made {
+    fn new(id: Ident) -> Made {
+        Made {
+            id,
+            entries: HashMap::new(),
+        }
+    }
+
+    /// The source folder as the copy listed it.
+    pub(crate) fn id(&self) -> &Ident {
+        &self.id
+    }
+
+    pub(crate) fn get(&self, name: &OsStr) -> Option<&Entry> {
+        self.entries.get(name)
+    }
+}
+
+impl Entry {
+    pub(crate) fn id(&self) -> &Ident {
+        match self {
+            Entry::Leaf(id) => id,
+            Entry::Folder(made) => &made.id,
+        }
+    }
+
+    pub(crate) fn folder(&self) -> Option<&Made> {
+        match self {
+            Entry::Leaf(_) => None,
+            Entry::Folder(made) => Some(made),
+        }
+    }
+}
+
+/// A source entry as a copy read it, with `size` the bytes the copy wrote. A move removes the
+/// original only while it still [`Ident::matches`] this, so an entry resaved or appended to since
+/// stays. No ctime: unlinking one hard link moves the ctime of the others.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Ident {
+    dev: u64,
+    ino: u64,
+    kind: u32,
+    size: u64,
+    mtime: (i64, i64),
+}
+
+impl Ident {
+    pub(crate) fn of(m: &std::fs::Metadata) -> Ident {
+        use std::os::unix::fs::MetadataExt;
+        Ident {
+            dev: m.dev(),
+            ino: m.ino(),
+            kind: m.mode() & libc::S_IFMT,
+            size: m.size(),
+            mtime: (m.mtime(), m.mtime_nsec()),
+        }
+    }
+
+    pub(crate) fn of_stat(st: &libc::stat) -> Ident {
+        Ident {
+            dev: st.st_dev,
+            ino: st.st_ino,
+            kind: st.st_mode & libc::S_IFMT,
+            size: st.st_size as u64,
+            mtime: (st.st_mtime, st.st_mtime_nsec),
+        }
+    }
+
+    /// Whether `now` is still the entry the copy read: the same inode and kind, and for anything
+    /// but a folder (whose size and mtime its own entries move) the same size and mtime.
+    pub(crate) fn matches(&self, now: &Ident) -> bool {
+        let same = (self.dev, self.ino, self.kind) == (now.dev, now.ino, now.kind);
+        same && (self.kind == libc::S_IFDIR || (self.size, self.mtime) == (now.size, now.mtime))
+    }
+}
+
+/// [`copy_dir_until`] built straight at `dest`, which a failure removes whole. Returns what it
+/// made, which is all of `src` unless the host skipped entries.
+pub(crate) fn build_dir(src: &Path, dest: &Path, stop: &AtomicBool) -> io::Result<Made> {
+    let id = Ident::of(&std::fs::symlink_metadata(src)?);
     let entries = read_then_create(src, dest)?;
     // `dest` is ours from here on, so a failure may remove it. Folders keep the mode they were
     // made with until the whole tree has landed, so a read-only one never blocks the cleanup.
     let mut folders = Vec::new();
-    copy_entries(entries, dest, 0, stop, &mut folders)
+    let mut made = Made::new(id);
+    copy_entries(entries, dest, 0, stop, &mut folders, &mut made)
         .and_then(|()| {
             folders.push((src.to_path_buf(), dest.to_path_buf()));
             (folders.iter()).try_for_each(|(from, to)| {
@@ -39,6 +140,7 @@ pub(crate) fn build_dir(src: &Path, dest: &Path, stop: &AtomicBool) -> io::Resul
                 copy_dir_meta(from, to).map_err(|e| in_tree(under, e))
             })
         })
+        .map(|()| made)
         .inspect_err(|_| {
             let _ = remove_tree(dest);
         })
@@ -76,14 +178,16 @@ fn read_then_create(src: &Path, dest: &Path) -> io::Result<Vec<std::fs::DirEntry
     Ok(entries)
 }
 
-/// Copy `entries` into `dest`, which sits `depth` folders below the top. Each folder made is
-/// pushed on `folders` after its own entries, for its metadata to follow once all have landed.
+/// Copy `entries` into `dest`, which sits `depth` folders below the top, each one copied whole
+/// entered in `made`. Each folder made is pushed on `folders` after its own entries, for its
+/// metadata to follow once all have landed.
 fn copy_entries(
     entries: Vec<std::fs::DirEntry>,
     dest: &Path,
     depth: usize,
     stop: &AtomicBool,
     folders: &mut Vec<(std::path::PathBuf, std::path::PathBuf)>,
+    made: &mut Made,
 ) -> io::Result<()> {
     for entry in entries {
         if stop.load(Ordering::Relaxed) {
@@ -102,7 +206,12 @@ fn copy_entries(
         let (name, from) = (entry.file_name(), entry.path());
         loop {
             let e = match copy_entry(from.clone(), to.clone(), depth, stop, folders) {
-                Ok(()) => break,
+                Ok(entry) => {
+                    if let Some(entry) = entry {
+                        made.entries.insert(name.clone(), entry);
+                    }
+                    break;
+                }
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => return Err(e),
                 Err(e) => e,
             };
@@ -138,19 +247,22 @@ impl std::fmt::Display for Declined {
 
 impl std::error::Error for Declined {}
 
-/// One entry of [`copy_entries`], `from` copied to `to`.
+/// One entry of [`copy_entries`], `from` copied to `to`, and what was made of it: none for a
+/// FIFO, socket or device, which is left as it is.
 fn copy_entry(
     from: std::path::PathBuf,
     to: std::path::PathBuf,
     depth: usize,
     stop: &AtomicBool,
     folders: &mut Vec<(std::path::PathBuf, std::path::PathBuf)>,
-) -> io::Result<()> {
+) -> io::Result<Option<Entry>> {
     let clash = |e: io::Error| twin_name(e, &to);
     // `symlink_metadata`, not `is_dir`: the latter follows the link.
-    let kind = std::fs::symlink_metadata(&from)?.file_type();
+    let meta = std::fs::symlink_metadata(&from)?;
+    let kind = meta.file_type();
     if kind.is_symlink() {
         std::os::unix::fs::symlink(std::fs::read_link(&from)?, &to).map_err(clash)?;
+        Ok(Some(Entry::Leaf(Ident::of(&meta))))
     } else if kind.is_dir() {
         if depth + 1 >= MAX_DEPTH {
             return Err(io::Error::new(
@@ -159,12 +271,15 @@ fn copy_entry(
             ));
         }
         let entries = read_then_create(&from, &to).map_err(clash)?;
-        copy_entries(entries, &to, depth + 1, stop, folders)?;
+        let mut made = Made::new(Ident::of(&meta));
+        copy_entries(entries, &to, depth + 1, stop, folders, &mut made)?;
         folders.push((from, to));
+        Ok(Some(Entry::Folder(made)))
     } else if kind.is_file() {
-        copy_new(&from, &to).map_err(clash)?;
+        Ok(Some(Entry::Leaf(copy_read(&from, &to).map_err(clash)?)))
+    } else {
+        Ok(None)
     }
-    Ok(())
 }
 
 /// `e`, met at `under` inside a folder being copied, named by that path: "sub/locked: Permission
@@ -248,12 +363,18 @@ fn twin_name(e: io::Error, to: &Path) -> io::Error {
 /// else is an `InvalidInput` error before `to` is made. The open is
 /// non-blocking, so a FIFO is refused instead of waiting for a writer.
 pub(crate) fn copy_new(from: &Path, to: &Path) -> io::Result<()> {
+    copy_read(from, to).map(drop)
+}
+
+/// [`copy_new`], returning `from` as it was opened, sized by the bytes written.
+pub(crate) fn copy_read(from: &Path, to: &Path) -> io::Result<Ident> {
     use std::os::unix::fs::OpenOptionsExt;
     let mut src = std::fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NONBLOCK)
         .open(from)?;
-    if !src.metadata()?.is_file() {
+    let opened = src.metadata()?;
+    if !opened.is_file() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "Only files and folders can be copied.",
@@ -265,16 +386,18 @@ pub(crate) fn copy_new(from: &Path, to: &Path) -> io::Result<()> {
         .open(to)?;
     // `create_new` made `to`, so it is ours to remove on failure.
     (|| {
-        match crate::progress::current() {
+        let size = match crate::progress::current() {
             Some(meter) => {
                 meter.set_current(from.file_name().unwrap_or_default());
                 copy_metered(&mut src, &dst, &meter)?
             }
-            None => {
-                io::copy(&mut src, &mut dst)?;
-            }
-        }
-        super::fileio::copy_meta(from, &src.metadata()?, &dst, Some(&src))
+            None => io::copy(&mut src, &mut dst)?,
+        };
+        super::fileio::copy_meta(from, &src.metadata()?, &dst, Some(&src))?;
+        Ok(Ident {
+            size,
+            ..Ident::of(&opened)
+        })
     })()
     .inspect_err(|_| {
         let _ = std::fs::remove_file(to);
@@ -287,7 +410,7 @@ fn copy_metered(
     src: &mut std::fs::File,
     dst: &std::fs::File,
     meter: &crate::progress::Meter,
-) -> io::Result<()> {
+) -> io::Result<u64> {
     use std::io::{Read, Write};
     use std::os::fd::AsRawFd;
     const CHUNK: usize = 1 << 20;
@@ -346,5 +469,5 @@ fn copy_metered(
         meter.wrote(n as u64)?;
     }
     meter.wrote_file(dst, len, back.used());
-    Ok(())
+    Ok(len)
 }

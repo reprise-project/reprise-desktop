@@ -307,9 +307,9 @@ impl Drop for PutJob {
     }
 }
 
-/// For a copy in a job that asks, the question about an entry of a folder that failed: the host
-/// hears it as a failure of item `index` naming the entry, and the folder copy goes on as it
-/// answers. A move fails whole, as its source is removed once copied.
+/// For a copy, or a move to another drive, in a job that asks, the question about an entry of a
+/// folder that failed: the host hears it as a failure of item `index` naming the entry, and the
+/// folder copy goes on as it answers. A move then removes only what it copied.
 fn entry_ask<W: Fn() + Send + Sync + 'static>(
     it: &PutItem,
     index: usize,
@@ -317,7 +317,7 @@ fn entry_ask<W: Fn() + Send + Sync + 'static>(
     tx: &mpsc::Sender<PutEvent>,
     wake: &Arc<W>,
 ) -> Option<progress::EntryAsk> {
-    if it.op != DropOp::Copy || it.is_app || !m.asks() {
+    if it.op == DropOp::Shortcut || it.is_app || !m.asks() {
         return None;
     }
     let (src, m, tx, wake) = (it.src.clone(), m.clone(), tx.clone(), wake.clone());
@@ -665,15 +665,160 @@ mod tests {
     }
 
     #[test]
-    fn a_move_to_another_folder_never_asks_about_a_file_inside() {
-        // A move removes its source once copied, so a skipped file inside would be lost.
+    fn a_copy_or_a_move_asks_about_a_file_inside_and_a_shortcut_does_not() {
         let src = PathBuf::from("/src");
         let (tx, _rx) = channel();
         let m = Arc::new(Meter::default());
         m.ask_on_failure();
         let wake = Arc::new(|| {});
         assert!(entry_ask(&item(src.clone(), DropOp::Copy), 0, &m, &tx, &wake).is_some());
-        assert!(entry_ask(&item(src, DropOp::Move), 0, &m, &tx, &wake).is_none());
+        assert!(entry_ask(&item(src.clone(), DropOp::Move), 0, &m, &tx, &wake).is_some());
+        assert!(entry_ask(&item(src, DropOp::Shortcut), 0, &m, &tx, &wake).is_none());
+    }
+
+    /// A folder `src` on one drive holding `a.txt`, `sub/b.txt` (mode 000), `sub/c.txt` and a link
+    /// `ln` to `a.txt`, moved into `dest` on another drive by a job whose host answers each failure
+    /// with `answer`. Returns the events, `src` and `dest`; None when /dev/shm shares the temp dir's
+    /// drive or this user reads a mode 000 file.
+    fn move_with_a_locked_file(
+        shm: &Path,
+        t: &Path,
+        answer: impl Fn(&PutJob),
+    ) -> Option<(Vec<PutEvent>, PathBuf, PathBuf)> {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let (src, dest) = (shm.join("src"), t.join("dest"));
+        std::fs::create_dir_all(src.join("sub")).unwrap();
+        std::fs::create_dir_all(&dest).unwrap();
+        if std::fs::metadata(&src).unwrap().dev() == std::fs::metadata(&dest).unwrap().dev() {
+            eprintln!("/dev/shm and the temp dir share a drive: nothing to cross");
+            return None;
+        }
+        for name in ["a.txt", "sub/b.txt", "sub/c.txt"] {
+            std::fs::write(src.join(name), name).unwrap();
+        }
+        std::os::unix::fs::symlink("a.txt", src.join("ln")).unwrap();
+        std::fs::write(shm.join(".hidden"), "src\n").unwrap();
+        let locked = src.join("sub/b.txt");
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::File::open(&locked).is_ok() {
+            return None;
+        }
+        let (wtx, woke) = channel();
+        let mut job = PutJob::start_asking(
+            vec![item(src.clone(), DropOp::Move)],
+            dest.clone(),
+            ACTION_DEADLINE,
+            move || {
+                let _ = wtx.send(());
+            },
+        );
+        let mut got = Vec::new();
+        while !job.is_finished() {
+            woke.recv_timeout(Duration::from_secs(5)).expect("a wake");
+            for ev in job.poll() {
+                if matches!(ev, PutEvent::Failed { .. }) {
+                    answer(&job);
+                }
+                got.push(ev);
+            }
+        }
+        Some((got, src, dest))
+    }
+
+    /// The paths under `dir`, sorted, links not followed.
+    fn tree(dir: &Path) -> Vec<String> {
+        let mut out = Vec::new();
+        for e in std::fs::read_dir(dir).unwrap() {
+            let e = e.unwrap();
+            let name = e.file_name().to_string_lossy().into_owned();
+            if e.file_type().unwrap().is_dir() {
+                out.extend(tree(&e.path()).into_iter().map(|p| format!("{name}/{p}")));
+            }
+            out.push(name);
+        }
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn a_skip_on_a_move_to_another_drive_keeps_the_file_and_its_folders_at_the_source() {
+        let (shm, t) = (
+            tempfile::tempdir_in("/dev/shm").unwrap(),
+            tempfile::tempdir().unwrap(),
+        );
+        let decide = |job: &PutJob| job.meter().decide(Decision::Skip);
+        let Some((got, src, dest)) = move_with_a_locked_file(shm.path(), t.path(), decide) else {
+            return;
+        };
+        assert!(
+            matches!(
+                got.as_slice(),
+                [
+                    PutEvent::Failed { index: 0, .. },
+                    PutEvent::Landed { index: 0, .. },
+                    PutEvent::Finished
+                ]
+            ),
+            "one question about the locked file, then the folder lands: {got:?}"
+        );
+        assert_eq!(
+            tree(&src),
+            ["sub", "sub/b.txt"],
+            "only the skipped file stays"
+        );
+        assert_eq!(
+            std::fs::read_to_string(shm.path().join(".hidden")).unwrap(),
+            "src\n",
+            "the folder left behind stays hidden"
+        );
+        let moved = dest.join("src");
+        assert_eq!(tree(&moved), ["a.txt", "ln", "sub", "sub/c.txt"]);
+        assert_eq!(
+            std::fs::read_to_string(moved.join("sub/c.txt")).unwrap(),
+            "sub/c.txt"
+        );
+        assert_eq!(
+            std::fs::read_link(moved.join("ln")).unwrap(),
+            Path::new("a.txt"),
+            "the link moves as a link"
+        );
+    }
+
+    #[test]
+    fn a_cancel_on_a_move_to_another_drive_keeps_the_source_whole_and_leaves_no_part() {
+        let (shm, t) = (
+            tempfile::tempdir_in("/dev/shm").unwrap(),
+            tempfile::tempdir().unwrap(),
+        );
+        for answer in [
+            (|job: &PutJob| job.meter().decide(Decision::Abort)) as fn(&PutJob),
+            |job: &PutJob| job.cancel(),
+        ] {
+            let (shm, t) = (shm.path().join("run"), t.path().join("run"));
+            let _ = std::fs::remove_dir_all(&t);
+            std::fs::create_dir_all(&shm).unwrap();
+            std::fs::create_dir_all(&t).unwrap();
+            let Some((got, src, dest)) = move_with_a_locked_file(&shm, &t, answer) else {
+                return;
+            };
+            assert!(
+                matches!(
+                    got.as_slice(),
+                    [PutEvent::Failed { index: 0, .. }, PutEvent::Finished]
+                ),
+                "the answer ends the wait and the put: {got:?}"
+            );
+            assert_eq!(tree(&src), ["a.txt", "ln", "sub", "sub/b.txt", "sub/c.txt"]);
+            assert_eq!(
+                tree(&dest),
+                Vec::<String>::new(),
+                "the part copied so far is removed"
+            );
+            use std::os::unix::fs::PermissionsExt;
+            let locked = src.join("sub/b.txt");
+            std::fs::set_permissions(locked, std::fs::Permissions::from_mode(0o644)).unwrap();
+            std::fs::remove_dir_all(&shm).unwrap();
+        }
     }
 
     #[test]

@@ -959,7 +959,9 @@ fn move_path(from: &Path, to: &Path, stop: &AtomicBool) -> io::Result<()> {
 /// folder holding one: the remove would empty that drive.
 /// The copy is built and flushed under a hidden part name, then renamed to `to`
 /// ([`crate::ops::land_part`]): `stop` set by then, or a failed flush, removes only
-/// the part and keeps `from`.
+/// the part and keeps `from`. The original then loses only what was copied as the copy read it
+/// ([`crate::ops::erase_made`]): an entry the host skipped, or one changed since, stays, with the
+/// folders holding it.
 fn copy_then_remove(from: &Path, to: &Path, stop: &AtomicBool) -> io::Result<()> {
     refuse_mount_point(from)?;
     let kind = std::fs::symlink_metadata(from)?.file_type();
@@ -970,10 +972,18 @@ fn copy_then_remove(from: &Path, to: &Path, stop: &AtomicBool) -> io::Result<()>
         .is_symlink()
         .then(|| std::fs::read_link(from))
         .transpose()?;
+    let made = std::cell::RefCell::new(None);
+    let read = std::cell::Cell::new(None);
     let make = |part: &Path| match &link {
         Some(target) => std::os::unix::fs::symlink(target, part),
-        None if kind.is_dir() => build_dir(from, part, stop),
-        None => crate::ops::copy_new(from, part),
+        None if kind.is_dir() => {
+            *made.borrow_mut() = Some(build_dir(from, part, stop)?);
+            Ok(())
+        }
+        None => {
+            read.set(Some(crate::ops::copy_read(from, part)?));
+            Ok(())
+        }
     };
     let ready = |part: &Path| crate::ops::sync_landed(part).and_then(|()| crate::ops::go_on(stop));
     crate::ops::land_part(to, make, ready)?;
@@ -987,10 +997,20 @@ fn copy_then_remove(from: &Path, to: &Path, stop: &AtomicBool) -> io::Result<()>
         );
         return Ok(());
     }
-    if kind.is_dir() {
-        crate::ops::erase_stepped(from)
-    } else {
-        std::fs::remove_file(from)
+    if let Some(read) = read.get() {
+        let now = std::fs::symlink_metadata(from)?;
+        if !read.matches(&crate::ops::Ident::of(&now)) {
+            log::warn!(
+                "reprisefs: moved {} to {}, but the original changed since and stays",
+                from.display(),
+                to.display()
+            );
+            return Ok(());
+        }
+    }
+    match made.into_inner() {
+        Some(made) => crate::ops::erase_made(from, &made),
+        None => std::fs::remove_file(from),
     }
 }
 
