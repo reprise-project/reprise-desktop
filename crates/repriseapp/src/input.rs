@@ -488,6 +488,7 @@ impl PointerHandler for Host {
                 continue;
             };
             self.pointer_pos = (x, y);
+            self.fine_pointer = own.then_some(event.position);
             match event.kind {
                 PointerEventKind::Enter { .. } => self.pointer_in = Some(id),
                 PointerEventKind::Leave { .. } => {
@@ -549,6 +550,7 @@ impl PointerHandler for Host {
             }
             self.pointer(id, input);
         }
+        self.fine_pointer = None;
     }
 }
 

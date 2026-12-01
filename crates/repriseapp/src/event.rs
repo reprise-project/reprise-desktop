@@ -35,6 +35,26 @@ pub struct Mods {
     pub alt: bool,
 }
 
+/// The last position the host gave [`Extended::pointer_at`](crate::Extended::pointer_at), for a
+/// program that places the pointer finer than a logical px (on a layer at a fractional scale).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FinePoint(Option<(f64, f64)>);
+
+impl FinePoint {
+    pub fn set(&mut self, at: (f64, f64)) {
+        self.0 = Some(at);
+    }
+
+    /// A [`PointerInput`]'s `(x, y)` to the fraction of a px: the last position when it lies in
+    /// that px (an event carries it truncated), else the px's top-left, as for a synthetic event.
+    pub fn at(&self, x: i32, y: i32) -> (f64, f64) {
+        match self.0 {
+            Some((fx, fy)) if (fx as i32, fy as i32) == (x, y) => (fx, fy),
+            _ => (f64::from(x), f64::from(y)),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PointerInput {
     Motion {
@@ -70,6 +90,19 @@ pub enum PointerInput {
         cols: i32,
     },
     Leave,
+}
+
+impl PointerInput {
+    pub fn position(&self) -> Option<(i32, i32)> {
+        match *self {
+            PointerInput::Motion { x, y }
+            | PointerInput::Press { x, y, .. }
+            | PointerInput::Release { x, y, .. }
+            | PointerInput::Scroll { x, y, .. }
+            | PointerInput::ScrollAcross { x, y, .. } => Some((x, y)),
+            PointerInput::Leave => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -192,4 +225,20 @@ pub enum Event {
     /// over, on `MAIN`; an older trial's end is not told. A refused trial is not told: its
     /// configuration fails.
     TrialEnded(heads::TrialEnd),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::FinePoint;
+
+    #[test]
+    fn a_fine_point_refines_only_the_px_it_lies_in() {
+        let mut f = FinePoint::default();
+        assert_eq!(f.at(3, 4), (3.0, 4.0), "nothing set: the px's top-left");
+        f.set((3.75, 4.25));
+        assert_eq!(f.at(3, 4), (3.75, 4.25));
+        assert_eq!(f.at(5, 4), (5.0, 4.0), "another px: its top-left");
+        f.set((-0.5, 2.5));
+        assert_eq!(f.at(0, 2), (-0.5, 2.5), "an event truncates toward zero");
+    }
 }

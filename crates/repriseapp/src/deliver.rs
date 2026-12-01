@@ -82,6 +82,14 @@ impl Host {
             None if win == MAIN => self.ctx.origin = (0, 0),
             None => return,
         }
+        if let Event::Pointer(p) = &ev
+            && let Some((x, y)) = p.position()
+        {
+            let fine = self.fine_pointer.take();
+            let at = fine.filter(|f| (f.0 as i32, f.1 as i32) == (x, y));
+            self.app
+                .pointer_at(win, at.unwrap_or((f64::from(x), f64::from(y))));
+        }
         if matches!(ev, Event::Focus(_)) {
             for s in &mut self.slots {
                 s.access.state.dirty = true;
