@@ -298,7 +298,10 @@ pub fn access(
         // AT-SPI reads a status by its name; its string value never reaches a reader.
         n.set_label(number.as_str());
         n.set_value(number);
-        n.set_live(Live::Polite);
+        // Typed digits are echoed by the reader already; only an answer is announced.
+        if calc.shows_result() {
+            n.set_live(Live::Polite);
+        }
         if !expr.is_empty() {
             n.set_description(expr);
         }

@@ -478,18 +478,36 @@ fn the_display_is_named_by_the_number_it_shows() {
     };
     crate::pins::fonts();
     let text = TextRenderer::load(&crate::theme::FontConfig::default());
-    let calc = after(Mode::Standard, "6*7=");
-    let f = form(&calc, false);
-    let mut tree = Tree::window("Calculator", (300, 300));
-    access(&f, &calc, &mut tree, crate::access::ROOT, &text, 11);
-    let (_, display) = (tree.nodes())
-        .find(|(_, n)| n.role() == Role::Status)
-        .expect("the display");
-    assert_eq!(display.label(), Some("42"));
-    assert_eq!(display.value(), Some("42"));
+    let display = |calc: &Calc| {
+        let f = form(calc, false);
+        let mut tree = Tree::window("Calculator", (300, 300));
+        access(&f, calc, &mut tree, crate::access::ROOT, &text, 11);
+        let (_, n) = (tree.nodes())
+            .find(|(_, n)| n.role() == Role::Status)
+            .expect("the display");
+        (
+            n.label().map(str::to_owned),
+            n.value().map(str::to_owned),
+            n.live(),
+        )
+    };
     assert_eq!(
-        display.live(),
-        Some(Live::Polite),
+        display(&after(Mode::Standard, "6*7=")),
+        (Some("42".into()), Some("42".into()), Some(Live::Polite)),
         "a reader hears the result"
+    );
+    assert_eq!(
+        display(&after(Mode::Standard, "6*7")),
+        (Some("7".into()), Some("7".into()), None),
+        "a typed digit is not announced"
+    );
+    assert_eq!(
+        display(&after(Mode::Standard, "6*7+")).2,
+        Some(Live::Polite),
+        "the running total is"
+    );
+    assert_eq!(
+        display(&after(Mode::Standard, "1/0=")).2,
+        Some(Live::Polite)
     );
 }
