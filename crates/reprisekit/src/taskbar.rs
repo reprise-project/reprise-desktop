@@ -729,7 +729,7 @@ pub struct OrbRise {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TaskRow {
     Shared,
-    /// Labelled buttons never narrower than this; the ones that no longer fit are left out.
+    /// Labelled buttons never narrower than this; the ones that no longer fit wait behind the » cell.
     AtLeast(i32),
     Icons,
 }

@@ -72,7 +72,7 @@ fn small_icons_shrink_glass_to_a_30_px_bar_at_a_46_px_pitch() {
 
     let mut l = TaskbarLayout::compute(&m, &shape, 200, true, counts(0, 6, 0), 30);
     l.lay_tasks(&m, &shape, &[1; 6], TaskRow::AtLeast(62));
-    assert!(l.tasks.iter().all(|r| r.height == 30 && r.width == 62));
+    assert!(l.tasks.iter().all(|r| r.height == 30 && r.width >= 62));
 }
 
 #[test]
@@ -221,7 +221,7 @@ fn a_small_glass_orbs_access_bounds_take_in_its_disc_above_the_bar() {
 }
 
 #[test]
-fn icon_buttons_past_the_row_are_left_out() {
+fn icon_buttons_past_the_row_wait_behind_the_more_cell() {
     let mut l = TaskbarLayout::compute(
         &Metrics::default(),
         &TaskbarShape::CLASSIC,
@@ -237,8 +237,9 @@ fn icon_buttons_past_the_row_are_left_out() {
         TaskRow::Icons,
     );
     assert_eq!(l.tasks_limit(), 146);
-    assert_eq!(l.tasks.len(), 3);
-    assert_eq!(l.stacks.len(), 3, "a stack for every laid-out button");
+    assert_eq!(l.more, Some(Rect::new(132, 4, 14, 22)));
+    assert_eq!(l.tasks.len(), 2);
+    assert_eq!(l.stacks.len(), 2, "a stack for every laid-out button");
 }
 
 #[test]
@@ -248,7 +249,11 @@ fn an_at_least_row_stops_shrinking_and_leaves_the_rest_out() {
     let avail = l.tasks_limit() - l.tasks_x();
     assert!(l.tasks[0].width < 62, "20 shared buttons are narrower");
     l.lay_tasks(&m, &TaskbarShape::CLASSIC, &[1; 20], TaskRow::AtLeast(62));
-    assert!(l.tasks.iter().all(|r| r.width == 62));
+    let narrowest = l.tasks.iter().map(|r| r.width).min().unwrap();
+    assert!(
+        narrowest >= 62 && l.tasks.iter().all(|r| r.width - narrowest <= 1),
+        "at least 62 px, the room up to the » spread over them"
+    );
     assert_eq!(l.tasks.len() as i32, (avail + TASK_GAP) / (62 + TASK_GAP));
     assert!(l.tasks.last().unwrap().right() <= l.tasks_limit());
     let mut roomy = classic_row(2);

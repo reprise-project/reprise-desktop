@@ -7,7 +7,11 @@ use crate::theme::Metrics;
 pub const QUICK_W: i32 = 23;
 /// Width of the » cell ending a Quick Launch band too short for its buttons on a Bottom or Top bar; down a side bar it is a [`TaskbarShape::quick_w`] cell.
 const QUICK_MORE_W: i32 = 14;
+/// Width of the » cell ending a Bottom or Top bar's task row too short for its buttons.
+const TASK_MORE_W: i32 = 14;
 const PAGER_GAP: i32 = 4;
+/// Room a shared task button keeps round its icon before the row or column overflows.
+const SHARED_PAD: i32 = 3;
 const SIDE_TRAY_MARGIN: i32 = 2;
 
 /// Grip handle: 3 px wide, 18 px tall, 4 px before its band.
@@ -631,7 +635,7 @@ impl TaskbarLayout {
         let full = self.button;
         self.icons_only = self.column_icons_only(row);
         let gap = self.column_gap(shape, row);
-        let least = (shape.task_icon + 6).min(full);
+        let least = least_shared(shape, full);
         let room = (self.tasks_end - self.tasks_x).max(0);
         let n = stacks.len() as i32;
         let takes = |h: i32| n * h + (n - 1).max(0) * gap;
@@ -674,7 +678,7 @@ impl TaskbarLayout {
         }
     }
 
-    /// Lay the task row again, one button per entry of `stacks` (windows each stands for). A stack of 0 (a pinned app) takes an icon button's size; buttons that would overrun the tray or clock are left out.
+    /// Lay the task row again, one button per entry of `stacks` (windows each stands for). A stack of 0 (a pinned app) takes an icon button's size. Labelled buttons shrink to their least width (icon plus 3 px each side when shared); past that the buttons that fit are laid and the rest wait behind the » cell ending the row.
     pub fn lay_tasks(&mut self, m: &Metrics, shape: &TaskbarShape, stacks: &[u8], row: TaskRow) {
         if self.edge.is_side() {
             self.lay_column(shape, stacks, row);
@@ -698,7 +702,8 @@ impl TaskbarLayout {
         };
         let (w, pitch) = match row {
             TaskRow::Shared => {
-                let w = shared().max(1);
+                let least = least_shared(shape, m.task_button_max_width);
+                let w = shared().max(least).max(1);
                 (w, w + gap)
             }
             TaskRow::AtLeast(min) => {
@@ -707,19 +712,46 @@ impl TaskbarLayout {
             }
             TaskRow::Icons => (icon_w, icon_pitch),
         };
+        let after = pitch - w;
+        // A button's length along the row and its step to the next.
+        let step = |i: usize, w: i32| match stacks[i] {
+            0 => (icon_w, icon_pitch),
+            _ if row != TaskRow::Icons && stacks.get(i + 1) == Some(&0) => (w, w + icon_gap),
+            _ => (w, w + after),
+        };
+        let mut steps: Vec<(i32, i32)> = (0..stacks.len()).map(|i| step(i, w)).collect();
+        let span = |steps: &[(i32, i32)]| {
+            steps.iter().map(|s| s.1).sum::<i32>() - steps.last().map_or(0, |s| s.1 - s.0)
+        };
         self.tasks.clear();
         self.stacks.clear();
+        self.more = None;
         self.icons_only = row == TaskRow::Icons;
+        let mut end = limit;
+        if self.tasks_x + span(&steps) > limit && limit - self.tasks_x >= TASK_MORE_W {
+            let more = Rect::new(limit - TASK_MORE_W, self.row.0, TASK_MORE_W, self.row.1);
+            end = more.x - gap;
+            self.more = Some(self.to_xy(more));
+            // The buttons shown take the room up to the » between them, the odd pixels going one
+            // each to the first ones, so no hole opens before it.
+            let shown = (1..=steps.len())
+                .take_while(|&k| self.tasks_x + span(&steps[..k]) <= end)
+                .last()
+                .unwrap_or(0);
+            let labelled: Vec<usize> = (0..shown).filter(|&i| stacks[i] != 0).collect();
+            if row != TaskRow::Icons && !labelled.is_empty() {
+                let n = labelled.len() as i32;
+                let spare = end - self.tasks_x - span(&steps[..shown]);
+                let (each, odd) = (w + spare / n, spare % n);
+                for (k, &i) in labelled.iter().enumerate() {
+                    let wide = (each + i32::from((k as i32) < odd)).min(m.task_button_max_width);
+                    steps[i] = step(i, wide.max(w));
+                }
+            }
+        }
         let mut x = self.tasks_x;
-        for (i, &stack) in stacks.iter().enumerate() {
-            let (w, pitch) = if stack == 0 {
-                (icon_w, icon_pitch)
-            } else if row != TaskRow::Icons && stacks.get(i + 1) == Some(&0) {
-                (w, w + icon_gap)
-            } else {
-                (w, pitch)
-            };
-            if x + w > limit {
+        for (&stack, (w, pitch)) in stacks.iter().zip(steps) {
+            if x + w > end {
                 break;
             }
             let r = self.to_xy(Rect::new(x, self.row.0, w, self.row.1));
@@ -982,4 +1014,10 @@ pub fn reveal_width(shape: &TaskbarShape, hidden: usize) -> i32 {
 
 pub fn revealed(shape: &TaskbarShape, hidden: usize, reveal: i32) -> usize {
     (reveal.clamp(0, reveal_width(shape, hidden)) / (shape.tray_icon() + shape.tray_gap)) as usize
+}
+
+/// The least a shared task button shrinks to before the rest wait behind the » cell: its icon with
+/// [`SHARED_PAD`] each side, at most `max`.
+fn least_shared(shape: &TaskbarShape, max: i32) -> i32 {
+    (shape.task_icon + 2 * SHARED_PAD).min(max)
 }

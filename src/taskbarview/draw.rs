@@ -103,6 +103,7 @@ impl State {
             bar.glass
                 .set(&mut self.scene, &self.glass, bar.glass_tree, None);
             bar.slots.clear();
+            bar.shown = Default::default();
             bar.start_mix = None;
             bar.drawn = None;
             bar.orb_up = None;
@@ -225,7 +226,7 @@ impl State {
                 place: d.place,
             })
             .collect();
-        let slots = crate::taskbar::lay_slots(
+        let (slots, shown) = crate::taskbar::lay_slots(
             &mut layout,
             m,
             &shape,
@@ -235,6 +236,10 @@ impl State {
             pin_count,
             &dialog_tasks,
             mode,
+            |s: &crate::taskbar::Slot| {
+                s.windows.iter().any(|&i| active == Some(windows[i]))
+                    || (s.dialog).is_some_and(|id| dialogs.iter().any(|d| d.id == id && d.active))
+            },
         );
         let task_px = shape.task_icon * scale;
         let task_glow = base.look.style().and_then(|s| s.task_glow);
@@ -308,6 +313,7 @@ impl State {
                 dialog: s.dialog,
             })
             .collect();
+        bar.shown = shown;
         bar.layout = layout;
         let start_icon = start_icon(&self.config, icons, scale);
         let task_hot = bar

@@ -168,10 +168,22 @@ fn lay_buttons(
     apps: &[String],
     mode: TaskbarButtons,
 ) -> Vec<Vec<usize>> {
-    lay_slots(layout, m, shape, apps, &ends(apps.len()), &[], 0, &[], mode)
-        .into_iter()
-        .map(|s| s.windows)
-        .collect()
+    lay_slots(
+        layout,
+        m,
+        shape,
+        apps,
+        &ends(apps.len()),
+        &[],
+        0,
+        &[],
+        mode,
+        |_| false,
+    )
+    .0
+    .into_iter()
+    .map(|s| s.windows)
+    .collect()
 }
 
 fn keys(ids: &[&str]) -> Vec<String> {
@@ -385,8 +397,8 @@ fn never_stops_shrinking_where_when_full_would_group() {
     let mut l = TaskbarLayout::compute(&m, &shape, 600, true, counts, 30);
     let plan = lay_buttons(&mut l, &m, &shape, &apps, TaskbarButtons::Never);
     assert_eq!(plan.len(), 12, "a button per window");
-    assert!(l.tasks.iter().all(|r| r.width == GROUP_BELOW));
-    assert!(l.tasks.len() < 12, "the rest are left out");
+    assert!(l.tasks.iter().all(|r| r.width >= GROUP_BELOW));
+    assert!(l.tasks.len() < 12, "the rest wait behind the »");
     let mut l = TaskbarLayout::compute(&m, &shape, 600, true, counts, 30);
     let plan = lay_buttons(&mut l, &m, &shape, &apps, TaskbarButtons::WhenFull);
     assert_eq!(
@@ -587,7 +599,9 @@ fn lay_slots_puts_idle_pins_in_icon_slots() {
         2,
         &[],
         TaskbarButtons::WhenFull,
-    );
+        |_| false,
+    )
+    .0;
     let windows: Vec<Vec<usize>> = slots.iter().map(|s| s.windows.clone()).collect();
     assert_eq!(windows, [vec![], vec![0], vec![2], vec![1]]);
     assert_eq!(l.stacks, [0, 1, 1, 1]);
@@ -604,9 +618,117 @@ fn lay_slots_puts_idle_pins_in_icon_slots() {
         2,
         &[],
         TaskbarButtons::Combine,
+        |_| false,
     );
     assert_eq!(l.stacks, [0, 2, 1]);
     assert!(l.tasks.iter().all(|r| r.width == 22));
+}
+
+#[test]
+fn a_full_row_or_column_swaps_the_active_windows_button_into_the_last_place_shown() {
+    use reprisekit::taskbar::{Bands, BarSpan, ClockText, Edge};
+    let m = reprisekit::theme::Metrics::default();
+    let shape = TaskbarShape::CLASSIC;
+    let names: Vec<String> = (0..10).map(|i| format!("app{i}")).collect();
+    let apps = keys(&names.iter().map(String::as_str).collect::<Vec<_>>());
+    let counts = TaskbarCounts {
+        tasks: 10,
+        ..TaskbarCounts::default()
+    };
+    let bars = [
+        TaskbarLayout::compute(&m, &shape, 300, true, counts, 30),
+        TaskbarLayout::compute_on(
+            &m,
+            &shape,
+            BarSpan {
+                edge: Edge::Left,
+                length: 260,
+                thickness: 60,
+            },
+            true,
+            counts,
+            ClockText::default(),
+            Bands::default(),
+        ),
+    ];
+    for bar in bars {
+        let edge = bar.edge;
+        let lay = |active: usize| {
+            let mut l = bar.clone();
+            let (slots, shown) = lay_slots(
+                &mut l,
+                &m,
+                &shape,
+                &apps,
+                &ends(10),
+                &[],
+                0,
+                &[],
+                TaskbarButtons::Combine,
+                |s: &Slot| s.windows == [active],
+            );
+            let order: Vec<usize> = slots.iter().map(|s| s.windows[0]).collect();
+            (l.tasks.len(), l.more.is_some(), order, shown)
+        };
+        let (n, more, order, shown) = lay(9);
+        assert!(more && n < 10, "{edge:?}: ten icons overrun the bar");
+        let mut expected: Vec<usize> = (0..10).collect();
+        expected.swap(n - 1, 9);
+        assert_eq!(
+            order, expected,
+            "{edge:?}: the active window's button swaps places with the last one shown"
+        );
+        assert_eq!(shown.order(&order), (0..10).collect::<Vec<_>>());
+        let (_, _, order, shown) = lay(0);
+        assert_eq!(
+            order,
+            (0..10).collect::<Vec<_>>(),
+            "{edge:?}: a shown one stays"
+        );
+        assert_eq!(shown, Shown::default());
+    }
+}
+
+/// Pins p0..p5, each with a window, the active one on p5 shown in place 2 of 3: a drag on the
+/// row reorders the pins as the same drag on the row as stored would.
+#[test]
+fn a_drag_on_an_overflowing_row_keeps_the_stored_pin_order() {
+    let stored = row_of(&[Some(0), Some(1), Some(2), Some(3), Some(4), Some(5)], &[]);
+    let shown = Shown::swap(2, 5);
+    let row = shown.order(&stored);
+    assert_eq!(
+        reorder_shown(&row, shown, 1, 0),
+        reorder_row(&stored, 1, 0),
+        "p1 before p0"
+    );
+    assert_eq!(
+        reorder_shown(&row, shown, 1, 0).unwrap().0,
+        [1, 0, 2, 3, 4, 5],
+        "p5 keeps its place after p4"
+    );
+    assert_eq!(
+        reorder_shown(&row, shown, 0, 3).unwrap().0,
+        [1, 2, 0, 3, 4, 5],
+        "dropped between the swapped-in p5 and p3, p0 goes before p3"
+    );
+    assert_eq!(
+        reorder_shown(&row, shown, 2, 0).unwrap().0,
+        [5, 0, 1, 2, 3, 4],
+        "the active p5 itself moves from its stored place"
+    );
+    assert_eq!(
+        reorder_shown(&row, shown, 0, 2).unwrap().0,
+        [1, 0, 2, 3, 4, 5],
+        "dropped between p1 and the swapped-in p5, p0 stays in view"
+    );
+    assert_eq!(reorder_shown(&row, shown, 2, 2), None, "in place");
+    assert_eq!(reorder_shown(&row, shown, 2, 3), None, "in place");
+    assert_eq!(insert_shown(&row, shown, 1, 1), insert_pins(&stored, 1, 1));
+    assert_eq!(
+        insert_shown(&row, shown, 2, 1),
+        insert_pins(&stored, 2, 1),
+        "a launcher dropped before the swapped-in p5 goes in at that place"
+    );
 }
 
 #[test]
@@ -858,17 +980,12 @@ fn group_puts_a_new_window_by_its_apps_buttons() {
     let seqs = [0, 2, 1, 3, 4, 5].map(Place::end);
     let row = |mode| {
         let mut l = TaskbarLayout::compute(&m, &shape, 800, true, counts, 30);
-        order(&lay_slots(
-            &mut l,
-            &m,
-            &shape,
-            &apps,
-            &seqs,
-            &[],
-            0,
-            &[],
-            mode,
-        ))
+        order(
+            &lay_slots(&mut l, &m, &shape, &apps, &seqs, &[], 0, &[], mode, |_| {
+                false
+            })
+            .0,
+        )
     };
     assert_eq!(
         row(TaskbarButtons::Group),
@@ -969,7 +1086,19 @@ fn a_dialogs_button_goes_in_creation_order() {
         place: Place::end(4),
     }];
     let mut l = TaskbarLayout::compute(&m, &shape, 800, true, counts, 30);
-    let slots = lay_slots(&mut l, &m, &shape, &apps, &seqs, &pin_of, 1, &dialog, mode);
+    let slots = lay_slots(
+        &mut l,
+        &m,
+        &shape,
+        &apps,
+        &seqs,
+        &pin_of,
+        1,
+        &dialog,
+        mode,
+        |_| false,
+    )
+    .0;
     assert_eq!(
         row(slots),
         [
@@ -987,7 +1116,19 @@ fn a_dialogs_button_goes_in_creation_order() {
         id: 7,
         place: Place::end(10),
     }];
-    let slots = lay_slots(&mut l, &m, &shape, &apps, &seqs, &pin_of, 1, &last, mode);
+    let slots = lay_slots(
+        &mut l,
+        &m,
+        &shape,
+        &apps,
+        &seqs,
+        &pin_of,
+        1,
+        &last,
+        mode,
+        |_| false,
+    )
+    .0;
     assert_eq!(slots[3].dialog, Some(7), "made last, it ends the row");
 
     let gap = shape.labelled.gap;
@@ -996,14 +1137,29 @@ fn a_dialogs_button_goes_in_creation_order() {
     let same = vec![String::from("foot"); n];
     let seqs: Vec<Place> = (0..n as u64).map(|i| Place::end(i * 2)).collect();
     let mut l = l0.clone();
-    let alone = lay_slots(&mut l, &m, &shape, &same, &seqs, &[], 0, &[], mode);
+    let alone = lay_slots(&mut l, &m, &shape, &same, &seqs, &[], 0, &[], mode, |_| {
+        false
+    })
+    .0;
     assert_eq!(alone.len(), n);
     let mut l = l0.clone();
     let between = [DialogTask {
         id: 7,
         place: Place::end(1),
     }];
-    let grouped = lay_slots(&mut l, &m, &shape, &same, &seqs, &[], 0, &between, mode);
+    let grouped = lay_slots(
+        &mut l,
+        &m,
+        &shape,
+        &same,
+        &seqs,
+        &[],
+        0,
+        &between,
+        mode,
+        |_| false,
+    )
+    .0;
     assert_eq!(grouped.len(), 2);
     assert_eq!(grouped[0].windows, (0..n).collect::<Vec<_>>());
     assert_eq!(grouped[1].dialog, Some(7));
@@ -1042,7 +1198,9 @@ fn a_dialogs_button_draws_as_a_task_button() {
             place: Place::end(1),
         }],
         TaskbarButtons::WhenFull,
-    );
+        |_| false,
+    )
+    .0;
     assert_eq!(slots[1].dialog, Some(7));
     assert_eq!(l.tasks[0], Rect::new(59, 4, 160, 22));
     let r = l.tasks[1];
