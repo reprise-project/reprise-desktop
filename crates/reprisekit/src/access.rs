@@ -270,6 +270,29 @@ fn is_control(n: &Node) -> bool {
     !item && (n.supports_action(Action::Focus) || (n.is_disabled() && role))
 }
 
+type TextProp = (fn(&Node) -> Option<&str>, fn(&mut Node, String));
+
+/// A D-Bus string cannot hold NUL, and one that does fails the whole window's tree on AT-SPI. A
+/// space stands in: one byte, as NUL is, so a text run's character lengths still add up.
+fn without_nul(n: &mut Node) {
+    const PROPS: [TextProp; 6] = [
+        (Node::label, |n, v| n.set_label(v)),
+        (Node::value, |n, v| n.set_value(v)),
+        (Node::description, |n, v| n.set_description(v)),
+        (Node::placeholder, |n, v| n.set_placeholder(v)),
+        (Node::tooltip, |n, v| n.set_tooltip(v)),
+        (Node::state_description, |n, v| n.set_state_description(v)),
+    ];
+    for (get, set) in PROPS {
+        if let Some(clean) = get(n)
+            .filter(|s| s.contains('\0'))
+            .map(|s| s.replace('\0', " "))
+        {
+            set(n, clean);
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Published {
     nodes: HashMap<NodeId, Node>,
@@ -281,7 +304,8 @@ impl Published {
     /// The update that brings an adapter holding what was published last
     /// to `tree`: the new and changed nodes (a parent whose children
     /// changed is one of them, which is how a removed node leaves), and
-    /// always the focus.
+    /// always the focus. Each NUL in a node's text goes out as a space
+    /// ([`without_nul`]).
     pub fn update(&mut self, tree: Tree) -> accesskit::TreeUpdate {
         let first = !self.live;
         self.live = true;
@@ -289,7 +313,8 @@ impl Published {
         let mut out = Vec::new();
         let mut next = HashMap::with_capacity(tree.nodes.len());
         self.parents.clear();
-        for (id, n) in tree.nodes {
+        for (id, mut n) in tree.nodes {
+            without_nul(&mut n);
             if first || self.nodes.get(&id) != Some(&n) {
                 out.push((id, n.clone()));
             }
@@ -1115,6 +1140,28 @@ mod tests {
             })
         );
         assert_eq!(p.target(NodeId(9)), None, "a node not published");
+    }
+
+    #[test]
+    fn a_nul_in_a_nodes_text_is_published_as_a_space() {
+        let build = || {
+            let mut t = Tree::window("a\0b", (100, 100));
+            let mut run = node(Role::TextRun, Rect::new(0, 0, 50, 13));
+            run.set_value("abc\0def\n");
+            run.set_character_lengths(vec![1u8; 8]);
+            run.set_description("x\0");
+            let id = t.push(ROOT, "run", run);
+            (t, id)
+        };
+        let (t, run) = build();
+        let mut p = Published::default();
+        let up = p.update(t);
+        let get = |id| &up.nodes.iter().find(|(i, _)| *i == id).unwrap().1;
+        assert_eq!(get(ROOT).label(), Some("a b"));
+        assert_eq!(get(run).value(), Some("abc def\n"));
+        assert_eq!(get(run).description(), Some("x "));
+        assert_eq!(get(run).character_lengths(), &[1u8; 8]);
+        assert!(p.update(build().0).nodes.is_empty(), "nothing changed");
     }
 
     #[test]
