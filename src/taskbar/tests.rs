@@ -731,6 +731,30 @@ fn a_drag_on_an_overflowing_row_keeps_the_stored_pin_order() {
     );
 }
 
+/// Pins A, B (two windows), C and D, the active window on D shown in place 2 of 3, which splits
+/// B's buttons: the gap between B's first button and D stands after B.
+#[test]
+fn the_gap_after_a_pinned_app_the_overflow_split_stands_after_its_buttons() {
+    let stored = row_of(&[Some(0), Some(1), Some(1), Some(2), Some(3)], &[]);
+    let shown = Shown::swap(2, 4);
+    let row = shown.order(&stored);
+    assert_eq!(
+        reorder_shown(&row, shown, 0, 2).unwrap().0,
+        [1, 0, 2, 3],
+        "A dropped between B and D goes after B"
+    );
+    assert_eq!(
+        insert_shown(&row, shown, 2, 1),
+        insert_pins(&stored, 2, 1),
+        "a launcher dropped there goes in after B too"
+    );
+    assert_eq!(
+        insert_shown(&row, shown, 1, 1),
+        insert_pins(&stored, 1, 1),
+        "before B, as stored"
+    );
+}
+
 #[test]
 fn a_dragged_button_drops_among_the_row_units() {
     let tasks = [

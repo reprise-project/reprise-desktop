@@ -651,28 +651,40 @@ fn old_saved_cells_at_150_percent_text_convert_to_the_cells_they_showed_in() {
 }
 
 /// A file job answering before the first read lands its icon among the older build's cells; the
-/// conversion then puts it in the cell it asked for.
+/// conversion then puts it in the cell it asked for, ahead of an older icon saved in another
+/// 100% cell that converts into the same one.
 #[test]
 fn an_answer_before_the_first_read_keeps_its_cell_through_the_conversion() {
     let desk = crate::harness::scratch().join("desktop-early-answer");
     let _ = std::fs::remove_dir_all(&desk);
     std::fs::create_dir_all(&desk).unwrap();
     std::fs::write(desk.join("x.txt"), "").unwrap();
+    std::fs::write(desk.join("old.txt"), "").unwrap();
     let config = crate::config::Config::parse("[accessibility]\ntext_size = 200\n").unwrap();
     let mut h = crate::harness::Harness::with_config(config);
     h.output("TEST-1", 1024, 768);
     let grid = h.state.desktop_grid();
-    create(&mut h.state, desk.clone(), Default::default(), None);
+    let asked = desktop::to_saved(grid, (3, 2));
+    let sibling = (0..20)
+        .flat_map(|c| (0..20).map(move |r| (c, r)))
+        .find(|&c| c != asked && desktop::from_saved(grid, c) == (3, 2))
+        .expect("a second 100% cell in the grown one");
+    let persisted = crate::state::Persisted {
+        desktop_positions: [("old.txt".to_string(), sibling)].into(),
+        ..Default::default()
+    };
+    create(&mut h.state, desk.clone(), persisted, None);
     assert!(h.state.desktop.as_ref().unwrap().unconverted);
     h.state.land_icon("x.txt", (3, 2));
     h.state.rescan_desktop();
     let view = h.state.desktop.as_ref().unwrap();
     assert_eq!(view.positions["x.txt"], (3, 2));
-    let r = view.cells[icon(&h, "x.txt")];
-    assert_eq!(
-        desktop::cell_at(grid, h.state.desktop_area(), r.x, r.y),
-        (3, 2)
-    );
+    let at = |n: &str| {
+        let r = view.cells[icon(&h, n)];
+        desktop::cell_at(grid, h.state.desktop_area(), r.x, r.y)
+    };
+    assert_eq!(at("x.txt"), (3, 2));
+    assert_ne!(at("old.txt"), (3, 2), "the older icon gives the cell up");
     std::fs::remove_dir_all(&desk).unwrap();
 }
 
