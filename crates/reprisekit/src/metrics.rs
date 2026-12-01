@@ -49,6 +49,9 @@ pub struct ControlMetrics {
     /// Whether a sorted column's arrow is centred over the header's top rows (title keeps its
     /// unsorted place) rather than after the title.
     pub header_arrow_over: bool,
+    /// Whether a list or tree row's selection is a box across the row, rather than a highlight on
+    /// its label; a click anywhere in the box picks the row.
+    pub item_box: bool,
     /// A status bar, tall.
     pub status_bar: i32,
     /// The border round a flyout's contents ([`crate::flyout`]): 2 for Classic's raised edge, wider
@@ -447,6 +450,7 @@ impl ControlMetrics {
         list_header: 17,
         header_arrow_end: 7,
         header_arrow_over: false,
+        item_box: false,
         status_bar: 22,
         flyout_border: 2,
         clock_face: 0,

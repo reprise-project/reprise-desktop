@@ -97,8 +97,8 @@ fn nav_roots_and_children_hit_their_expanders() {
     assert_eq!(tv.hit(&lay, NAV_ROOT_ICON_X + 2, mid(0)), Hit::Row(0));
     assert_eq!(
         tv.hit(&lay, root_cx + NAV_INDENT, mid(1)),
-        Hit::Nothing,
-        "Desktop holds nothing to open"
+        Hit::Row(1),
+        "Desktop holds nothing to open: the click lands in its row's box"
     );
 }
 

@@ -144,6 +144,36 @@ fn hits_expanders_and_rows() {
 }
 
 #[test]
+fn a_click_in_a_boxing_looks_row_box_left_of_the_icon_picks_the_row() {
+    use crate::interface::Interface;
+    for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let theme = crate::interfaces::theme_for(look);
+        let cm = theme.controls();
+        let tv = tree();
+        let text = TextRenderer::load(&theme.fonts);
+        let lay = layout(
+            &tv,
+            &text,
+            theme.fonts.size_px,
+            Rect::new(0, 0, 200, 300),
+            &cm,
+        );
+        let (b, y) = (lay.body, lay.body.y + 2 * lay.row_h + lay.row_h / 2);
+        let want = match cm.item_box {
+            true => Hit::Row(2),
+            false => Hit::Nothing,
+        };
+        assert_eq!(tv.hit(&lay, b.x + 2, y), want, "{look:?}");
+        assert_eq!(tv.hit(&lay, b.right() - 3, y), Hit::Row(2), "{look:?}");
+        assert_eq!(
+            tv.hit(&lay, b.x, y),
+            Hit::Nothing,
+            "{look:?}: outside the box"
+        );
+    }
+}
+
+#[test]
 fn draws_boxes_lines_and_the_selection() {
     let text = TextRenderer::load(&FontConfig::default());
     let theme = Theme::default();

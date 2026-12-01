@@ -1023,6 +1023,7 @@ fn controls() -> ControlMetrics {
         radio_label: 15,
         list_header: 24,
         header_arrow_over: true,
+        item_box: true,
         status_bar: 23,
         combo_row: 15,
         flyout_border: 8,
