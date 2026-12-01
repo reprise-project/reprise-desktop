@@ -1861,8 +1861,8 @@ fn the_histories_take_each_sample() {
 #[test]
 fn sizes_are_grouped_by_thousands() {
     assert_eq!(kb_text(40_960), "40,960 K");
-    assert_eq!(grouped(1_234_567), "1,234,567");
-    assert_eq!(grouped(999), "999");
+    assert_eq!(count_text(1_234_567), "1,234,567");
+    assert_eq!(count_text(999), "999");
 }
 
 #[test]

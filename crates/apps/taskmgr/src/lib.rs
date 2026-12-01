@@ -2091,20 +2091,12 @@ pub fn window_of(app: &AppId, entries: &[AppEntry], window: &str) -> bool {
 
 /// A size in KiB as a task manager writes it: "12,345 K".
 pub fn kb_text(kb: u64) -> String {
-    format!("{} K", grouped(kb))
+    tr!("size-kb", kb = kb)
 }
 
-/// `n` with a comma between each three digits.
-pub fn grouped(n: u64) -> String {
-    let s = n.to_string();
-    let mut out = String::with_capacity(s.len() + s.len() / 3);
-    for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
+/// A count, its digits grouped: "1,204".
+pub fn count_text(n: u64) -> String {
+    tr!("count", n = n)
 }
 
 /// End Process's question, `text` naming what it ends.
