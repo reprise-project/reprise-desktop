@@ -51,9 +51,10 @@ pub fn draw(
             x += (ICON_PX + ICON_GAP) * s;
         }
         let end = close.map_or(row.right() - 8 * s, |b| b.x - 4 * s);
-        let title = text.ellipsize(c.title, end - x, false, size);
-        let at = Rect::new(x, row.y, end - x, row.height);
-        text.draw(canvas, at, &title, false, fg, Align::Left, size);
+        if let Some(title) = text.ellipsize_showing(c.title, end - x, false, size) {
+            let at = Rect::new(x, row.y, end - x, row.height);
+            text.draw(canvas, at, &title, false, fg, Align::Left, size);
+        }
         if let Some(b) = close {
             widgets::draw_close_box(canvas, &p, b);
         }
@@ -61,7 +62,7 @@ pub fn draw(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::interface::Interface;
     use crate::style::{Part, State};
@@ -99,6 +100,46 @@ mod tests {
             t.colors.button_face.argb(),
             "not a grey box"
         );
+    }
+
+    /// Twelve cards in a zone `zone` wide and 420 tall, for one screen half 720 x 450.
+    pub(crate) fn many_cards(zone: i32) -> (OverviewLayout, Vec<Cell<'static>>) {
+        let l = OverviewLayout::compute_assist(12, Rect::new(0, 0, zone, 420), (720, 450));
+        let titles = ["hello-01.txt - Notepad", "Untitled - Notepad"];
+        let cells = (0..12)
+            .map(|i| Cell {
+                title: titles[i % 2],
+                icon: None,
+                picture: None,
+                stand_in: None,
+            })
+            .collect();
+        (l, cells)
+    }
+
+    #[test]
+    fn a_card_too_narrow_for_two_letters_of_its_title_shows_none() {
+        crate::pins::fonts();
+        let mut got = Vec::new();
+        for i in [Interface::Classic, Interface::Blue] {
+            let base = crate::interfaces::theme_for(i);
+            let text = TextRenderer::load(&base.fonts);
+            for (zone, titled) in [(140, false), (960, true)] {
+                let (l, cells) = many_cards(zone);
+                for s in [1, 2] {
+                    let (t, l) = (base.scaled(s), l.scaled(s));
+                    let mut c = Canvas::new((zone * s) as u32, (420 * s) as u32);
+                    draw(&mut c, &t, &text, &l, &cells, None, None);
+                    let ink = t.colors.button_text.argb();
+                    let r = l.titles[0];
+                    let inked =
+                        (r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| c.get(x, y) == ink));
+                    assert_eq!(inked, titled, "{i:?} {zone} {s}: a title in the header");
+                    got.push((format!("{i:?} {zone} {s}"), crate::pins::fnv(&c)));
+                }
+            }
+        }
+        crate::pins::check("controls/snap_assist_narrow", &got);
     }
 
     #[test]
