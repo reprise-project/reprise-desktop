@@ -17,6 +17,7 @@ fn computer_lists_the_cached_drives() {
         optical: false,
         total: 1000,
         free: 500,
+        twin: false,
     }];
 
     ex.go(Place::Computer, &mut ctx);
@@ -27,11 +28,8 @@ fn computer_lists_the_cached_drives() {
     ex.fill_node(vec![0, 2], &mut ctx);
     let computer = ex.tree.node(&[0, 2]).expect("Computer's node");
     assert!(
-        computer
-            .children
-            .iter()
-            .any(|n| n.label == "STICK (/run/media/u/STICK)"),
-        "the tree lists STICK (/run/media/u/STICK)"
+        computer.children.iter().any(|n| n.label == "STICK"),
+        "the tree lists STICK"
     );
 }
 
@@ -107,6 +105,7 @@ fn computer_sorts_within_its_groups() {
         optical: false,
         total: 1000,
         free: 500,
+        twin: false,
     };
     ex.drives = vec![
         drive("/run/media/u/STICK", "AAA", true),
@@ -191,6 +190,7 @@ fn a_udisks_snapshot_that_lands_after_the_drive_scan_marks_its_mounted_stick_rem
         optical: false,
         total: 1000,
         free: 500,
+        twin: false,
     }];
     let snap = Snapshot {
         filesystems: Vec::new(),
@@ -381,6 +381,7 @@ fn computer_in_the_folders_tree_holds_only_drives_across_a_stick_mount_and_remov
         optical: false,
         total: 1 << 30,
         free: 1 << 29,
+        twin: false,
     });
     let places = |ds: &[reprisefs::places::Drive]| -> Vec<Place> {
         ds.iter().map(|d| Place::Folder(d.mount.clone())).collect()
@@ -660,6 +661,7 @@ fn a_drive_opened_before_the_scan_lists_it_folds_the_walk_through_its_parent_dri
         optical: false,
         total: 1 << 30,
         free: 1 << 29,
+        twin: false,
     });
     ex.drives_read("plugged".into(), plugged, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| {
@@ -751,6 +753,7 @@ fn space_drive(mount: &str, device: &str, removable: bool) -> reprisefs::places:
         optical: false,
         total: 0,
         free: 0,
+        twin: false,
     }
 }
 

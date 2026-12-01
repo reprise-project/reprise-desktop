@@ -31,14 +31,21 @@ use std::path::PathBuf;
 /// A selected shortcut's path and its status text, or the read of it still out.
 pub(crate) type LinkStatus = (PathBuf, Result<Option<String>, Job<Option<String>>>);
 
-/// `place`'s address bar icon at text `u`, a blank stand-in noted in `waits` while it decodes.
+/// `place`'s address bar icon at text `u`, a blank stand-in noted in `waits` while it decodes. The
+/// root of one of `drives` wears the drive's icon.
 pub(crate) fn address_icon(
     waits: &mut IconWaits,
     icons: &mut IconCache,
     place: &Place,
+    drives: &[Drive],
     u: TextUnits,
 ) -> Option<Canvas> {
-    waits.first(icons, &[place.icon_name()], addressbar::field_icon_px(u))
+    let drive = match place {
+        Place::Folder(at) => (drives.iter().find(|d| d.mount == *at)).map(|d| d.kind().icon()),
+        _ => None,
+    };
+    let names: Vec<&str> = drive.into_iter().chain([place.icon_name()]).collect();
+    waits.first(icons, &names, addressbar::field_icon_px(u))
 }
 
 impl Explorer {
@@ -109,6 +116,7 @@ impl Explorer {
             &mut self.chrome_waits,
             &mut ctx.icons,
             &self.place,
+            &self.drives,
             ctx.theme.text,
         );
         let text = self.place.address_in(&self.shares.shares);
@@ -172,6 +180,7 @@ impl Explorer {
             &mut self.chrome_waits,
             &mut ctx.icons,
             &self.place,
+            &self.drives,
             ctx.theme.text,
         );
         self.navrow.crumbs.edit.combo.icon = self.address.combo.icon.clone();

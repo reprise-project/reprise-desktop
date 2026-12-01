@@ -2527,6 +2527,7 @@ fn a_drives_facts_are_its_kind_file_system_and_space() {
         optical: false,
         total: 64 << 20,
         free: 48 << 20,
+        twin: false,
     };
     let f = crate::props_dialog::drive_facts(&d);
     assert_eq!(f.type_name, "Removable Disk");
