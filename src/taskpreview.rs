@@ -22,7 +22,7 @@
 //! bar. The buttons follow the
 //! players while the panel is up, and a window gaining its first player or losing its last lays the panel out again.
 
-use std::{sync::Arc, time::Duration};
+use std::time::Duration;
 
 use reprisekit::{
     controls::taskpreview::{self, Cell, Media, PanelKey, TaskPreviewLayout},
@@ -874,7 +874,6 @@ fn redraw(state: &mut State) {
     let focus = (p.hot.zip(p.media_focus)).filter(|_| p.keys);
     let was = state.scene.outputs_of(tree);
     let mut titles = Vec::new();
-    let mut app_ids = Vec::new();
     let mut active = Vec::new();
     let live = state.active_task_window();
     for &w in &windows {
@@ -882,25 +881,20 @@ fn redraw(state: &mut State) {
             return;
         };
         titles.push(win.title());
-        app_ids.push(win.app_id());
         active.push(live == Some(w));
     }
-    let mut icon = |app_id: &str, px: i32| {
-        crate::taskbarview::app_icon(&mut state.icons, &state.app_index, app_id, px)
-            .map(Arc::unwrap_or_clone)
-    };
-    let icons: Vec<Option<Canvas>> = app_ids
+    let icons: Vec<Option<Canvas>> = windows
         .iter()
-        .map(|a| icon(a, SMALL_ICON * scale))
+        .map(|&w| state.window_icon(w, SMALL_ICON * scale))
         .collect();
-    let pictures: Vec<Option<Canvas>> = app_ids
+    let pictures: Vec<Option<Canvas>> = windows
         .iter()
         .zip(&has_thumb)
-        .map(|(a, &thumb)| {
+        .map(|(&w, &thumb)| {
             if thumb {
                 None
             } else {
-                icon(a, WELL_ICON * scale)
+                state.window_icon(w, WELL_ICON * scale)
             }
         })
         .collect();
@@ -1382,6 +1376,33 @@ mod tests {
         assert!(retitled != before, "the panel redrew");
         show(&mut h.state, tree, i);
         assert!(retitled == drawn(&h), "as a panel opened on the new title");
+    }
+
+    #[test]
+    fn a_panel_shows_the_icon_its_window_sets_over_its_app_ids() {
+        let root = crate::icon::svg_theme(&["computer"], &[]);
+        let green = r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#0f0"/></svg>"##;
+        std::fs::write(root.join("test/scalable/apps/editor.svg"), green).unwrap();
+        let mut h = crate::harness::Harness::new();
+        crate::fsjobs::setup(&mut h.state);
+        let theme = reprisekit::icontheme::IconTheme::load("test", std::slice::from_ref(&root));
+        h.state.icons.set_theme(theme);
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let a = h.map_titled(&mut c, "editor", "Computer", (300, 200));
+        h.dispatch();
+        h.state.win_mut(a.id).expect("the window").icon_name = Some("computer".into());
+        let (i, _, _) = centre(&h, a.id);
+        let tree = h.state.bars[0].tree;
+        show(&mut h.state, tree, i);
+        crate::icon::land(&mut h);
+        let p = h.state.task_preview.shown.as_ref().expect("the panel");
+        let drawn = h.state.scene.buffer_canvas(p.buffer).expect("its canvas");
+        let count = |k: u32| drawn.iter().filter(|&&px| px == k).count();
+        let (red, green) = (count(0xFFFF_0000), count(0xFF00_FF00));
+        assert!(red >= 64, "the caption wears the window's icon, {red} px");
+        assert_eq!(green, 0, "the app's own icon shows nowhere");
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
