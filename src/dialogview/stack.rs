@@ -178,6 +178,7 @@ impl State {
             self.event_sound(sound);
         }
         self.activate_dialogs();
+        self.place_boxes_among_windows();
         self.blur_dialogs_without_keyboard();
         self.restart_caret();
         self.redraw_dialogs();
@@ -263,6 +264,7 @@ impl State {
         }
         let activated = self.activate_dialogs();
         let blurred = self.blur_dialogs_without_keyboard();
+        self.place_boxes_among_windows();
         if activated || blurred || first_moved.is_some() {
             self.restart_caret();
             self.redraw_dialogs();
@@ -273,6 +275,27 @@ impl State {
             && let Some(w) = self.window_over_dialog(id)
         {
             self.focus_window(w);
+        }
+    }
+
+    /// Put the boxes among the windows ([`Dialog::among_windows`]) where they stand: while the
+    /// dialogs have the keyboard, in `layers.menu` with the others, so no window kept on top, mini
+    /// view or full-screen window covers them; else on top of `layers.windows`, under the window
+    /// taking the focus. A dialog opened over one stays over it.
+    fn place_boxes_among_windows(&mut self) {
+        let layer = match self.dialog_has_keyboard() {
+            true => self.layers.menu,
+            false => self.layers.windows,
+        };
+        let mut placed = false;
+        for v in &self.dialogs.views {
+            if v.dialog.among_windows() {
+                self.scene.reparent(v.tree, layer);
+                self.scene.raise_to_top(v.tree);
+                placed = true;
+            } else if placed && layer == self.layers.menu {
+                self.scene.raise_to_top(v.tree);
+            }
         }
     }
 
@@ -352,6 +375,7 @@ impl State {
             return;
         }
         self.dialogs.active = false;
+        self.place_boxes_among_windows();
         self.blur_dialogs_without_keyboard();
         self.redraw_dialogs();
         self.sync_dialog_tasks(false);
