@@ -88,6 +88,7 @@ pub fn window_behavior(a: Area) -> Form {
             Control::Picture {
                 canvas: None,
                 frame: 0,
+                sharp: None,
             },
         ),
         Item::new(
@@ -221,7 +222,11 @@ pub fn show_snap_preview(page: &mut Form, theme: &Theme, text: &str, scale: i32)
         .then(|| snap_preview(theme, text, scale))
         .flatten();
     let Some(preview) = page.item_mut(SNAP_PREVIEW).map(|item| {
-        item.control = Control::Picture { canvas, frame: 0 };
+        item.control = Control::Picture {
+            canvas,
+            frame: 0,
+            sharp: None,
+        };
         item.rect
     }) else {
         return;

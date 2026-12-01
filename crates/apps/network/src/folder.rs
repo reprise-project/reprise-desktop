@@ -427,6 +427,8 @@ pub struct Folder {
     pub list: List<IconRows>,
     /// The rows' icon edge ([`listview::icon_px`] at the text size), which picks their art.
     pub icon_px: i32,
+    /// The output scale, which picks the rows' art.
+    pub icon_scale: i32,
     /// The rows shown: under the shell layout, those the search keeps of `all_rows`.
     rows: Vec<Row>,
     all_rows: Vec<Row>,
@@ -466,6 +468,7 @@ impl Folder {
                 Column::new(&tr!("folder-column-device"), DEVICE_W),
             ]),
             icon_px: listview::ICON_PX,
+            icon_scale: 1,
             rows: Vec::new(),
             all_rows: Vec::new(),
             all_cells: Vec::new(),
@@ -494,9 +497,12 @@ impl Folder {
     /// A new snapshot: rows, icons and Details lines. The selection follows its row's path. `vpn_icon` is the theme's "network-vpn" at [`art_px`]; without it a VPN row gets the wired icon's VPN badge.
     pub fn refresh(&mut self, s: &nm::Snapshot, vpn_icon: Option<Canvas>) {
         let (rows, mut cells, _) = rows_for(s);
-        let art = match art_px(self.icon_px) == 32 {
-            true => neticon::draw32,
-            false => neticon::draw,
+        let slot = art_px(self.icon_px);
+        let px = (slot * self.icon_scale.max(1)) as u32;
+        let art = |icon, vpn| {
+            let c = neticon::draw_at(icon, vpn, px);
+            let k = (c.width as i32 / slot).max(1);
+            c.at_scale(k)
         };
         for (row, cell) in rows.iter().zip(cells.iter_mut()) {
             cell.icon = Some(std::rc::Rc::new(match row {
@@ -1370,6 +1376,22 @@ mod tests {
             f.list.view.rows[0].icon.as_deref(),
             Some(&neticon::draw(status::device_icon(&wireless()), false))
         );
+        f.icon_scale = 2;
+        f.refresh(&s, None);
+        let sharp = neticon::draw32(status::device_icon(&wireless()), false).at_scale(2);
+        assert_eq!(
+            f.list.view.rows[0].icon.as_deref(),
+            Some(&sharp),
+            "at scale 2 the 16 px row wears the 32 px art"
+        );
+        f.icon_scale = 3;
+        f.refresh(&s, None);
+        assert_eq!(
+            f.list.view.rows[0].icon.as_deref(),
+            Some(&sharp),
+            "at scale 3 the 32 px art still fills the 16 px slot"
+        );
+        f.icon_scale = 1;
         f.refresh(&nm::Snapshot::default(), None);
         assert_eq!(f.list.view.selection.single(), None);
         assert!(f.list.view.rows.is_empty());

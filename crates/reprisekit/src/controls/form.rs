@@ -133,6 +133,9 @@ pub enum Control {
     Picture {
         canvas: Option<Canvas>,
         frame: i32,
+        /// `canvas` drawn at twice its size, in device px, which the item draws in its place at
+        /// two device px per logical px and up.
+        sharp: Option<Canvas>,
     },
     /// The monitor bitmap with `screen` in its screen: a colour, a
     /// bitmap (scaled to fit) or nothing (black).

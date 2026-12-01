@@ -89,6 +89,7 @@ pub fn page(a: Area) -> Form {
             Control::Picture {
                 canvas: Some(swatch(Filter::None, 1.0)),
                 frame: 2,
+                sharp: None,
             },
         ),
         Item::label_at(
@@ -279,6 +280,7 @@ pub fn follow(page: &mut Form, s: &Settings) {
         item.control = Control::Picture {
             canvas: Some(swatch(filter, percent as f64 / 100.0)),
             frame: 2,
+            sharp: None,
         };
     }
 }

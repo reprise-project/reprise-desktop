@@ -182,6 +182,20 @@ icons! {
     NET_LOCK_32 = "net-lock-32.png";
     /// [`NET_LIMITED`] drawn at 14x14.
     NET_LIMITED_32 = "net-limited-32.png";
+    /// [`BATTERY`] drawn at 64x64.
+    BATTERY_64 = "power-battery-64.png";
+    /// [`BOLT`] drawn at 64x64.
+    BOLT_64 = "power-bolt-64.png";
+    /// [`AC`] drawn at 64x64.
+    AC_64 = "power-ac-64.png";
+    /// [`NET_MONITOR`] drawn at 64x64.
+    NET_MONITOR_64 = "net-monitor-64.png";
+    /// [`NET_PLUG`] drawn at 64x64.
+    NET_PLUG_64 = "net-plug-64.png";
+    /// [`NET_LOCK`] drawn at 24x28.
+    NET_LOCK_64 = "net-lock-64.png";
+    /// [`NET_LIMITED`] drawn at 28x28.
+    NET_LIMITED_64 = "net-limited-64.png";
     /// The Views window with four tiles, 24x24.
     VIEWS_24 = "views-24.png";
     /// The Views window with four tiles, 16x16.

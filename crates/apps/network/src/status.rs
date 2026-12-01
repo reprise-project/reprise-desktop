@@ -113,7 +113,8 @@ impl Status {
             None => (String::new(), String::new(), String::new()),
         };
         let p = &mut self.sheet.pages[TAB_SUPPORT];
-        p.set_picture("conn_icon", neticon::draw32(device_icon(d), false));
+        let icon = device_icon(d);
+        p.set_sharp_picture("conn_icon", neticon::draw32(icon, false), draw64(icon));
         p.set_text("address_type", &address_type(&d.ip4));
         p.set_text("ip", &addr);
         p.set_text("mask", &mask);
@@ -151,6 +152,11 @@ impl Status {
     pub fn window_title(d: &nm::Device) -> String {
         tr!("status-title", name = d.name())
     }
+}
+
+/// `icon`'s 32 px picture drawn for scale 2.
+fn draw64(icon: NetIcon) -> Canvas {
+    neticon::draw_at(icon, false, 64)
 }
 
 pub fn device_icon(d: &nm::Device) -> NetIcon {
@@ -269,10 +275,11 @@ fn general_page(wifi: bool) -> Form {
         ),
         Item::value_at("sent_l", 93, 222, 60, &tr!("status-sent")),
         Item::label_at("received_l", 279, 222, 62, &tr!("status-received")),
-        Item::picture(
+        Item::sharp_picture(
             "activity_icon",
             Rect::new(PIC.0, PIC.1, 32, 32),
-            Some(neticon::draw32(NetIcon::Wired, false)),
+            neticon::draw32(NetIcon::Wired, false),
+            draw64(NetIcon::Wired),
         ),
         Item::rule(
             "divider",
@@ -320,10 +327,11 @@ fn support_page(d: &nm::Device) -> Form {
             Rect::new(GX, GY, GW, 150),
             &tr!("status-connection-status"),
         ),
-        Item::picture(
+        Item::sharp_picture(
             "conn_icon",
             Rect::new(GX + 12, 64, 32, 32),
-            Some(neticon::draw32(device_icon(d), false)),
+            neticon::draw32(device_icon(d), false),
+            draw64(device_icon(d)),
         ),
     ];
     items.extend(row(
@@ -615,6 +623,19 @@ mod tests {
         let after = picture_of(&s.sheet.pages[TAB_SUPPORT], "conn_icon");
         assert_ne!(before, after, "the icon follows the state");
         assert_eq!(after, neticon::draw32(NetIcon::WiredUnplugged, false));
+        let sharp = match &s.sheet.pages[TAB_SUPPORT]
+            .item("conn_icon")
+            .unwrap()
+            .control
+        {
+            Control::Picture { sharp, .. } => sharp.clone(),
+            other => panic!("conn_icon is {other:?}"),
+        };
+        assert_eq!(
+            sharp,
+            Some(neticon::draw_at(NetIcon::WiredUnplugged, false, 64)),
+            "and its drawing for scale 2"
+        );
     }
 
     #[test]

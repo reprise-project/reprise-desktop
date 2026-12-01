@@ -490,6 +490,7 @@ fn panel_well() -> Item {
     let well = Control::Picture {
         canvas: None,
         frame: 2,
+        sharp: None,
     };
     Item::new("panel", PANEL, well).on_window().grows()
 }

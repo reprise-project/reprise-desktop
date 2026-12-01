@@ -395,6 +395,21 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
         );
         c.fill_rect(g.client, cs.window);
     }
+    {
+        use reprisekit::art::neticon::{self, NetIcon};
+        use reprisekit::art::powericon::{self, Source};
+        c.fill_rect(Rect::new(680, 3790, 142, 72), cs.button_face);
+        let charging = Source::Battery {
+            percent: 72,
+            charging: true,
+            low: false,
+            critical: false,
+        };
+        c.blit_canvas(684, 3794, &powericon::draw_at(charging, 64));
+        let mut badged = neticon::draw_at(NetIcon::Wired, true, 64);
+        neticon::badge_limited(&mut badged);
+        c.blit_canvas(754, 3794, &badged);
+    }
 
     if with_blue {
         let blue_theme = cued(interfaces::theme_for(Interface::Blue));

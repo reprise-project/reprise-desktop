@@ -147,8 +147,21 @@ impl Form {
     }
 
     pub fn set_picture(&mut self, id: &str, c: Canvas) {
-        if let Some(Control::Picture { canvas, .. }) = self.item_mut(id).map(|i| &mut i.control) {
+        if let Some(Control::Picture { canvas, sharp, .. }) =
+            self.item_mut(id).map(|i| &mut i.control)
+        {
             *canvas = Some(c);
+            *sharp = None;
+        }
+    }
+
+    /// [`Form::set_picture`] with its drawing at twice the size ([`Control::Picture`]).
+    pub fn set_sharp_picture(&mut self, id: &str, c: Canvas, twice: Canvas) {
+        if let Some(Control::Picture { canvas, sharp, .. }) =
+            self.item_mut(id).map(|i| &mut i.control)
+        {
+            *canvas = Some(c);
+            *sharp = Some(twice);
         }
     }
 

@@ -444,6 +444,7 @@ fn a_well_on_the_window_colour_inks_its_label_in_the_window_text() {
     let well_item = Control::Picture {
         canvas: None,
         frame: 2,
+        sharp: None,
     };
     let form = Form::new(vec![
         Item::new("well", well, well_item).on_window(),
