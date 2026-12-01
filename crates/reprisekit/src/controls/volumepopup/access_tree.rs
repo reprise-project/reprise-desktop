@@ -53,6 +53,7 @@ impl VolumePopup {
             let slider = trackbar::access(&col.volume, &cl.track, tree, g, "slider");
             if let Some(n) = tree.get_mut(slider) {
                 n.push_labelled_by(label);
+                percent(n, col);
             }
             let mut level = access::node(Role::Label, cl.level);
             level.set_value(level_text(col));
@@ -116,4 +117,14 @@ impl VolumePopup {
         }
         focus
     }
+}
+
+/// A volume slider read in percent as its level shows it: 0 to 100, or 150 boosted, in steps of
+/// one position.
+fn percent(n: &mut accesskit::Node, col: &super::Column) {
+    let step = 100.0 / (super::STEPS - 1) as f64;
+    n.set_numeric_value(col.volume.pos as f64 * step);
+    n.set_max_numeric_value((col.volume.count - 1) as f64 * step);
+    n.set_numeric_value_step(step);
+    n.set_value(level_text(col));
 }

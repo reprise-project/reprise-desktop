@@ -1088,7 +1088,7 @@ pub fn draw_list_rows(
     }
 }
 
-/// The combo's `access` part: a combo box over its rows (the picked one selected, the highlighted one while open), plus a text input for an editable combo. While open, the list's bounds are its rows in view and a row scrolled out lies outside them ([`Combo::reveal`]). Returns the focused node: the highlighted row while open, else the field of an editable combo, else the combo.
+/// The combo's `access` part: a combo box valued by its picked row's text (an editable one by its text input) over its rows (the picked one selected, the highlighted one while open), plus a text input for an editable combo. While open, the list's bounds are its rows in view and a row scrolled out lies outside them ([`Combo::reveal`]). Returns the focused node: the highlighted row while open, else the field of an editable combo, else the combo.
 #[allow(clippy::too_many_arguments)]
 pub fn access(
     combo: &Combo,
@@ -1105,6 +1105,11 @@ pub fn access(
         Role::ComboBox
     };
     let mut n = access::node(role, lay.field);
+    if combo.edit.is_none()
+        && let Some(item) = combo.items.get(combo.selected)
+    {
+        n.set_value(item.text.as_str());
+    }
     n.set_expanded(combo.open.is_some());
     n.set_has_popup(accesskit::HasPopup::Listbox);
     access::focusable(&mut n, combo.enabled);

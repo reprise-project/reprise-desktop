@@ -199,7 +199,7 @@ impl Options {
         let page = &mut self.sheet.pages[APPEARANCE];
         let on = page.checked("see_through").unwrap_or(false);
         let pct = page.track_pos("opacity").unwrap_or(0) + OPACITY_MIN;
-        page.set_text("opacity_pct", &format!("{pct}%"));
+        page.set_text("opacity_pct", &tr!("opacity-percent", percent = pct as i64));
         for id in ["opacity_label", "opacity", "opacity_pct"] {
             page.set_enabled(id, on);
         }
@@ -382,7 +382,8 @@ fn appearance_page(s: &Settings) -> Form {
             "opacity",
             Rect::new(88, 192, 230, trackbar::HEIGHT),
             Control::TrackBar(opacity_bar(s.opacity)),
-        ),
+        )
+        .valued_by("opacity_pct"),
         Item::label("opacity_pct", Rect::new(326, 200, 44, 13), ""),
     ];
     if let Some(Item {
@@ -447,6 +448,17 @@ mod tests {
 
     fn pressed(o: &mut Options, id: &'static str) {
         o.event(propsheet::Event::Page(PROFILES, form::Event::Pressed(id)));
+    }
+
+    #[test]
+    fn every_control_on_every_page_has_a_name() {
+        let mut o = Options::new(&Settings::default());
+        let theme = reprisekit::theme::Theme::default();
+        let text = reprisekit::text::TextRenderer::load(&theme.fonts);
+        assert_eq!(
+            o.sheet.unnamed(&text, theme.fonts.size_px),
+            Vec::<String>::new()
+        );
     }
 
     fn pick(o: &mut Options, i: usize) {

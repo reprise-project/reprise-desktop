@@ -518,10 +518,10 @@ impl Sheet {
             let crit_on = p.battery_critical > 0;
             page.set_check("low_check", low_on);
             set_track(page, "low_track", low_level, low_on);
-            set_text(page, "low_pct", &format!("{low_level}%"), low_on);
+            set_text(page, "low_pct", &level_percent(low_level), low_on);
             page.set_check("crit_check", crit_on);
             set_track(page, "crit_track", critical_level, crit_on);
-            set_text(page, "crit_pct", &format!("{critical_level}%"), crit_on);
+            set_text(page, "crit_pct", &level_percent(critical_level), crit_on);
             set_text(page, "crit_action_label", &tr!("alarm-action"), crit_on);
             set_action(
                 page,
@@ -701,6 +701,11 @@ fn set_track(page: &mut Form, id: &str, level: i64, enabled: bool) {
     page.set_enabled(id, enabled);
 }
 
+/// An alarm level as the label beside its slider shows it.
+fn level_percent(level: i64) -> String {
+    tr!("alarm-percent", percent = level)
+}
+
 /// A label's text and whether it is greyed together: the alarm rows grey with their check box.
 fn set_text(page: &mut Form, id: &str, value: &str, on: bool) {
     page.set_text(id, value);
@@ -723,10 +728,18 @@ fn combo(id: &'static str, x: i32, y: i32, w: i32, items: &[&str]) -> Item {
     Item::combo(id, x, y, w, items, 8)
 }
 
+/// A minutes combo in the AC or batteries column, named by its row and column since two share
+/// the row's label.
 fn minutes_combo(id: &'static str, x: i32, y: i32) -> Item {
     let labels: Vec<String> = MINUTES.iter().map(|&m| minutes_label(m)).collect();
     let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
-    combo(id, x, y, COL_W, &refs)
+    let name = match id {
+        "ac_monitor" => tr!("monitor-ac-name"),
+        "bat_monitor" => tr!("monitor-battery-name"),
+        "ac_standby" => tr!("standby-ac-name"),
+        _ => tr!("standby-battery-name"),
+    };
+    combo(id, x, y, COL_W, &refs).named(name)
 }
 
 fn picture(id: &'static str, x: i32, y: i32, px: i32, canvas: Option<Canvas>) -> Item {
@@ -823,7 +836,7 @@ fn schemes_page(icon: Option<Canvas>) -> Form {
             ],
         ),
         group("schemes_g", 106, 52, &tr!("schemes-group")),
-        combo("profile", GX, 126, GW, &[]),
+        combo("profile", GX, 126, GW, &[]).named(tr!("scheme-name")),
         group("settings_g", 170, 130, &tr!("settings-group")),
         Item::label_at("col_ac", COL_AC, 190, COL_W, &tr!("column-ac")),
         Item::label_at("col_bat", COL_BAT, 190, COL_W, &tr!("column-battery")),
@@ -861,8 +874,10 @@ fn alarms_page() -> Form {
             "low_track",
             Rect::new(GX, 90, 240, trackbar::HEIGHT),
             Control::TrackBar(TrackBar::new(2, ALARM_STEPS)),
-        ),
-        Item::label_at("low_pct", GX + 252, 96, 50, "10%"),
+        )
+        .named(tr!("low-level"))
+        .valued_by("low_pct"),
+        Item::label_at("low_pct", GX + 252, 96, 50, ""),
         Item::check(LOW_SAVER, GX, 124, &tr!("low-saver")),
         group("crit_g", 168, 130, &tr!("critical-group")),
         Item::check("crit_check", GX, 188, &tr!("critical-check")),
@@ -870,8 +885,10 @@ fn alarms_page() -> Form {
             "crit_track",
             Rect::new(GX, 210, 240, trackbar::HEIGHT),
             Control::TrackBar(TrackBar::new(1, ALARM_STEPS)),
-        ),
-        Item::label_at("crit_pct", GX + 252, 216, 50, "3%"),
+        )
+        .named(tr!("critical-level"))
+        .valued_by("crit_pct"),
+        Item::label_at("crit_pct", GX + 252, 216, 50, ""),
         Item::label_at("crit_action_label", GX, 258, 60, "&Action:"),
         combo("crit_action", GX + 60, 254, 160, &actions),
         Item::label_at("saver_note", X, 310, W, ""),
@@ -935,6 +952,17 @@ mod tests {
             &Profiles::default(),
             None,
         )
+    }
+
+    #[test]
+    fn every_control_on_every_page_has_a_name() {
+        let mut s = sheet();
+        let theme = reprisekit::theme::Theme::default();
+        let text = reprisekit::text::TextRenderer::load(&theme.fonts);
+        assert_eq!(
+            s.sheet.unnamed(&text, theme.fonts.size_px),
+            Vec::<String>::new()
+        );
     }
 
     #[test]

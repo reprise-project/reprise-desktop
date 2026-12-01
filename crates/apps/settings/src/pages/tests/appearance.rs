@@ -245,6 +245,40 @@ fn a_reader_hears_the_preview_radios_as_the_preview() {
 }
 
 #[test]
+fn a_reader_hears_the_picked_scheme_and_the_intensity() {
+    use reprisekit::access::{self, Tree, accesskit::Role};
+    let s = Settings {
+        interface: "glass".into(),
+        glass_intensity: 30,
+        ..Settings::default()
+    };
+    let mut f = appearancepage::page(&s, Area::MIN);
+    write_form(&mut f, &s);
+    let theme = Theme::default();
+    let text = TextRenderer::load(&theme.fonts);
+    f.drawn_with(&theme.paint());
+    let mut tree = Tree::window("Settings", (600, 500));
+    f.access(&mut tree, access::ROOT, &text, theme.fonts.size_px);
+    let node = |role, name: &str| {
+        let (_, n) = (tree.nodes())
+            .find(|(_, n)| n.role() == role && tree.name_of(n).as_deref() == Some(name))
+            .unwrap_or_else(|| panic!("{name}"));
+        n.clone()
+    };
+    let scheme = node(Role::ComboBox, "Color scheme:");
+    let list = tree.get(scheme.children()[0]).unwrap();
+    let picked = (list.children().iter())
+        .filter_map(|&c| tree.get(c))
+        .find(|o| o.is_selected() == Some(true))
+        .and_then(|o| o.label())
+        .expect("a picked row");
+    assert_eq!(scheme.value(), Some(picked));
+    let intensity = node(Role::Slider, "Color intensity:");
+    assert_eq!(intensity.numeric_value(), Some(30.0));
+    assert_eq!(intensity.max_numeric_value(), Some(100.0));
+}
+
+#[test]
 fn glass_material_and_frame_combos_write_their_keys() {
     let p = Page::Appearance;
     let mut got = Settings {

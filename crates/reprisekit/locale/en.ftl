@@ -511,6 +511,8 @@ mixer-default = Default
 
 ## volumepopup
 volumepopup-volume = Volume
+# A volume slider's level, drawn under it and read as its value.
+volumepopup-level = { NUMBER($percent, useGrouping: "false") }%
 volumepopup-mute = Mute
 volumepopup-output = Output:
 volumepopup-input = Input:

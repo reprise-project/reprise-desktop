@@ -501,7 +501,9 @@ fn ends_track(
     [
         Item::value_at(value_id, right + 44 - 80, y - value_dy, 80, ""),
         Item::label_at(left_id, x, y, 44, ends.0),
-        Item::new(track_id, track, Control::TrackBar(bar)).named(name),
+        Item::new(track_id, track, Control::TrackBar(bar))
+            .named(name)
+            .valued_by(value_id),
         Item::label_at(right_id, right, y, 44, ends.1),
     ]
 }

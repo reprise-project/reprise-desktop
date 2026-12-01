@@ -642,7 +642,7 @@ fn access_names_the_slider_by_its_label() {
     let (mut tree, focus) = accessed(&vp, &l);
     let slider = tree.get_mut(focus).expect("the slider has the focus");
     assert_eq!(slider.role(), Role::Slider);
-    assert_eq!(slider.numeric_value(), Some(10.0));
+    assert_eq!(slider.numeric_value(), Some(50.0), "position 10 is 50%");
     assert_eq!(slider.orientation(), Some(accesskit::Orientation::Vertical));
     assert_eq!(slider.labelled_by().len(), 1);
 }
@@ -2403,4 +2403,43 @@ fn a_face_taller_than_its_row_keeps_its_descenders_at_scale_2() {
     });
     let cut: Vec<&str> = cuts.iter().map(|c| c.text.as_str()).collect();
     assert!(cut.is_empty(), "cut: {cut:?}");
+}
+
+#[test]
+fn a_volume_slider_reads_its_level_in_percent() {
+    let vp = VolumePopup::new(&master(11, false, true));
+    let l = lay(&vp);
+    let theme = Theme::default();
+    let text = TextRenderer::load(&theme.fonts);
+    let mut tree = Tree::new(access::node(Role::Window, l.panel));
+    vp.access(&l, &text, theme.fonts.size_px, &mut tree, access::ROOT);
+    let (_, slider) = tree
+        .nodes()
+        .find(|(_, n)| n.role() == Role::Slider)
+        .expect("the slider");
+    assert_eq!(slider.value(), Some("55%"));
+    assert_eq!(slider.numeric_value(), Some(55.0));
+    assert_eq!(slider.min_numeric_value(), Some(0.0));
+    assert_eq!(slider.max_numeric_value(), Some(100.0));
+    assert_eq!(slider.numeric_value_step(), Some(5.0));
+}
+
+#[test]
+fn a_boosted_volume_slider_runs_to_150_percent() {
+    let vp = VolumePopup::new(&Mix {
+        boost: true,
+        ..master(30, false, true)
+    });
+    let l = lay(&vp);
+    let theme = Theme::default();
+    let text = TextRenderer::load(&theme.fonts);
+    let mut tree = Tree::new(access::node(Role::Window, l.panel));
+    vp.access(&l, &text, theme.fonts.size_px, &mut tree, access::ROOT);
+    let (_, slider) = tree
+        .nodes()
+        .find(|(_, n)| n.role() == Role::Slider)
+        .expect("the slider");
+    assert_eq!(slider.value(), Some("150%"));
+    assert_eq!(slider.numeric_value(), Some(150.0));
+    assert_eq!(slider.max_numeric_value(), Some(150.0));
 }

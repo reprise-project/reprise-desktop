@@ -149,6 +149,31 @@ fn a_reader_scrolls_a_dropped_row_in_and_the_highlight_stays() {
 }
 
 #[test]
+fn a_combo_carries_its_picked_rows_text_as_its_value() {
+    use crate::access::{ROOT, Tree};
+    let mut c = Combo::new(&["Slate", "Sky", "Rose"], 1, 8);
+    let text = TextRenderer::load(&FontConfig::default());
+    let lay = layout(
+        &c,
+        Rect::new(10, 10, 120, COMBO_H),
+        &ControlMetrics::CLASSIC,
+    );
+    let value = |c: &Combo| {
+        let mut tree = Tree::window("", (200, 300));
+        let id = Tree::id_of(ROOT, "combo");
+        access(c, &lay, &text, 11, &mut tree, ROOT, "combo");
+        tree.get(id).unwrap().value().map(str::to_owned)
+    };
+    assert_eq!(value(&c).as_deref(), Some("Sky"));
+    assert!(c.toggle());
+    assert_eq!(
+        value(&c).as_deref(),
+        Some("Sky"),
+        "open, it still holds the picked row"
+    );
+}
+
+#[test]
 fn layout_puts_the_button_inside_the_edge_and_the_list_under_the_field() {
     let c = combo();
     let l = layout(

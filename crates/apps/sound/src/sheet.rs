@@ -910,7 +910,7 @@ impl Sheet {
         // the pointer turns hot or cold.
         page.set_enabled(ids.track, on);
         page.set_track(ids.track, pos_of(volume));
-        page.set_text(ids.percent, &format!("{}%", pos_of(volume) * 5));
+        page.set_text(ids.percent, &volume_percent(volume));
         page.set_enabled(ids.percent, on);
         page.set_enabled(ids.volume_label, on);
         if let Some(item) = page.item_mut(ids.mute) {
@@ -946,7 +946,7 @@ impl Sheet {
                 let detail = if mute {
                     tr!("muted")
                 } else {
-                    format!("{}%", pos_of(volume) * 5)
+                    volume_percent(volume)
                 };
                 let icon = self.app_icons.get(&a.key).and_then(|i| i.small.clone());
                 (crate::app_name(a), detail, icon)
@@ -1032,7 +1032,7 @@ impl Sheet {
         page.set_text(
             APP_PERCENT,
             &if on {
-                format!("{}%", pos_of(volume) * 5)
+                volume_percent(volume)
             } else {
                 String::new()
             },
@@ -1104,7 +1104,8 @@ fn app_items() -> Vec<Item> {
             APP_TRACK,
             Rect::new(120, APP_TRACK_Y, 130, trackbar::HEIGHT),
             Control::TrackBar(TrackBar::new(0, STEPS)),
-        ),
+        )
+        .valued_by(APP_PERCENT),
         Item::label_at(APP_PERCENT, 256, APP_TRACK_Y + 4, 30, ""),
         Item::new(
             APP_MUTE,
@@ -1125,6 +1126,11 @@ fn button(label: &str, enabled: bool) -> Control {
         enabled,
         default: false,
     }
+}
+
+/// A volume as the label beside its slider shows it, in steps of 5%.
+fn volume_percent(volume: f64) -> String {
+    tr!("volume-percent", percent = (pos_of(volume) * 5) as i64)
 }
 
 fn pos_of(volume: f64) -> usize {
@@ -1232,7 +1238,8 @@ fn row_items(ids: &Row, y: i32, title: &str, icon: Canvas) -> Vec<Item> {
             ids.track,
             Rect::new(120, y + 128, 130, trackbar::HEIGHT),
             Control::TrackBar(TrackBar::new(0, STEPS)),
-        ),
+        )
+        .valued_by(ids.percent),
         Item::label_at(ids.percent, 256, y + 132, 30, ""),
         Item::new(
             ids.mute,
