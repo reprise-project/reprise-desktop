@@ -1,0 +1,36 @@
+ruby 100 Light lozenge 1 824739a9725b9586
+ruby 100 Light halo 1 ee365c334a6220c3
+ruby 100 Light bead 1 c0efb6ba91aed006
+slate Light lozenge 1 e509328263857020
+slate Light halo 1 6efcf7d2364417a7
+slate Light bead 1 88089b9d202da374
+black 0 Light lozenge 1 7bdc96faf4eddc06
+black 0 Light halo 1 96578273e58be160
+black 0 Light bead 1 7399c1e7102af91e
+ruby 100 Dark lozenge 1 1d6c385ef7916436
+ruby 100 Dark halo 1 3b8b8c129d64d329
+ruby 100 Dark bead 1 2decb63c037e1846
+slate Dark lozenge 1 b6a17494dbdf8105
+slate Dark halo 1 647c1efa1b117d66
+slate Dark bead 1 4ad5fce4544229c8
+black 0 Dark lozenge 1 e6447df690d77fa5
+black 0 Dark halo 1 5c12344ab9d78fdf
+black 0 Dark bead 1 a6b4f3c0755b3ab4
+ruby 100 Light lozenge 2 5b4cc2bc3c321fe3
+ruby 100 Light halo 2 a0dd0be5013b1617
+ruby 100 Light bead 2 9de72631e2f08858
+slate Light lozenge 2 0d4e159ce508700d
+slate Light halo 2 7211f7c2917ae107
+slate Light bead 2 ed6df66e86a6b601
+black 0 Light lozenge 2 33971069425d6a5d
+black 0 Light halo 2 a2d4459b39f04894
+black 0 Light bead 2 b19f9cad370d32b3
+ruby 100 Dark lozenge 2 67b394d3519a3741
+ruby 100 Dark halo 2 5ea87600cfc96007
+ruby 100 Dark bead 2 30976fd7aaba5c71
+slate Dark lozenge 2 990abd0396ab06d9
+slate Dark halo 2 8991de10ca0182b7
+slate Dark bead 2 7ef2b4743cf04f0e
+black 0 Dark lozenge 2 a28908a652aaf524
+black 0 Dark halo 2 af8133d15ee49ed9
+black 0 Dark bead 2 29a037588a47b1d9

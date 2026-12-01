@@ -251,6 +251,9 @@ pub struct NotifyInks {
 pub struct NotifyLook {
     pub inks: NotifyInks,
     pub dark: bool,
+    /// The sheet's glass in the glass colour, under its rim and light: alpha and premultiplied
+    /// colour, levels.
+    pub fill: crate::shape::Px,
     pub corner: fn(SheetShape) -> &'static [i32],
     /// The shadow's room around the sheet and its breakout.
     pub margin: fn(SheetShape) -> Insets,
