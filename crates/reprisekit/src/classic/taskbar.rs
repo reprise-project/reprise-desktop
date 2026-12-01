@@ -222,23 +222,30 @@ pub fn draw_taskbar(
         }
         let pressed = task.active || asks;
         let o = if pressed { s } else { 0 };
-        let icon_at = (r.x + 4 * s + o, r.y + (r.height - icon_px) / 2 + o);
+        let label = (!layout.icons_only).then(|| {
+            let grow = theme.metrics.icon_grow;
+            let mut label = Rect::new(
+                r.x + 24 * s + grow + o,
+                r.y + o,
+                (r.width - 28 * s - grow).max(0),
+                r.height,
+            );
+            if let Some((_, (x, _))) = badge {
+                label = crate::taskbar::label_before_badge(label, x, s);
+            }
+            let title = text.ellipsize_showing(&task.title, label.width, pressed, size);
+            title.map(|t| (label, t))
+        });
+        let icon_x = match label {
+            Some(None) => r.x + (r.width - icon_px) / 2,
+            _ => r.x + 4 * s,
+        };
+        let icon_at = (icon_x + o, r.y + (r.height - icon_px) / 2 + o);
         blit_icon(canvas, theme, &mut fallback, icon_at, task.icon.as_deref());
         draw_badge(canvas);
-        if layout.icons_only {
+        let Some(Some((label, title))) = label else {
             continue;
-        }
-        let grow = theme.metrics.icon_grow;
-        let mut label = Rect::new(
-            r.x + 24 * s + grow + o,
-            r.y + o,
-            (r.width - 28 * s - grow).max(0),
-            r.height,
-        );
-        if let Some((_, (x, _))) = badge {
-            label = crate::taskbar::label_before_badge(label, x, s);
-        }
-        let title = text.ellipsize(&task.title, label.width, pressed, size);
+        };
         text.draw(
             canvas,
             label,
