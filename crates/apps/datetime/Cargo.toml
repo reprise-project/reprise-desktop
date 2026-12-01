@@ -19,5 +19,6 @@ reprisebus = { path = "../../reprisebus" }
 repriseconf = { path = "../../repriseconf" }
 zbus.workspace = true
 futures-util.workspace = true
+jiff.workspace = true
 serde.workspace = true
 log.workspace = true

@@ -3,9 +3,10 @@
 //! One `PropSheet` with two tabs. Date & Time holds the month combo, the
 //! year spinner, the month grid, the analog clock, the time field and the
 //! network time check box; Time Zone holds the automatic zone check box,
-//! the zone combo and a panel naming the zone. Nothing here reads the clock
-//! or a bus: the host feeds it the time every second and what timedated
-//! reports, and carries out the [`Change`] it hands back.
+//! the zone combo and a panel naming the zone with the time there. Nothing
+//! here reads the clock or a bus: the host feeds it the time every second,
+//! the time in the zone the combo shows and what timedated reports, and
+//! carries out the [`Change`] it hands back.
 //!
 //! The date and the time follow the clock until the user edits either;
 //! from then on they hold what was set until an Apply or OK carries it
@@ -23,7 +24,6 @@ use reprisekit::controls::timefield::TimeField;
 use reprisekit::controls::updown::UpDown;
 use reprisekit::raster::Rect;
 use reprisekit::text::Align;
-use reprisekit::theme::TextUnits;
 use reprisekit::tr;
 
 /// The sheet's client size: 404x341 outside, less the frame.
@@ -213,7 +213,8 @@ impl Sheet {
         t
     }
 
-    fn pending_zone(&self) -> String {
+    /// The zone the combo shows, applied or not.
+    pub fn pending_zone(&self) -> String {
         let i = self.sheet.pages[TAB_ZONE]
             .combo_selected("zone")
             .unwrap_or(0);
@@ -352,21 +353,6 @@ impl Sheet {
         self.sheet.set_apply_enabled(dirty);
     }
 
-    /// Size the zone panel for text drawn at `u`: unlike a picture it grows with the page.
-    pub fn fit(&mut self, u: TextUnits) {
-        let grown = u.rect(PANEL);
-        let Some(item) = self.sheet.pages[TAB_ZONE].item_mut("panel") else {
-            return;
-        };
-        if (item.rect.width, item.rect.height) != (grown.width, grown.height) {
-            item.rect = Rect {
-                x: PANEL.x,
-                y: PANEL.y,
-                ..grown
-            };
-        }
-    }
-
     fn write_clock(&mut self) {
         let page = &mut self.sheet.pages[TAB_DATE];
         let face = match page.item("time").map(|i| &i.control) {
@@ -423,6 +409,11 @@ impl Sheet {
             }
             self.write_zone();
         }
+    }
+
+    /// The panel's last line: the time in the zone the combo shows, which the host works out.
+    pub fn set_zone_time(&mut self, line: &str) {
+        self.sheet.pages[TAB_ZONE].set_text("zone_time", line);
     }
 
     fn write_zone(&mut self) {
@@ -493,13 +484,14 @@ fn date_page(
     Form::new(items)
 }
 
-/// The zone panel: a well with a 2 px frame, filled with the window colour.
+/// The zone panel: a well with a 2 px frame, filled with the window colour, that grows with the
+/// text.
 fn panel_well() -> Item {
     let well = Control::Picture {
         canvas: None,
         frame: 2,
     };
-    Item::new("panel", PANEL, well).on_window()
+    Item::new("panel", PANEL, well).on_window().grows()
 }
 
 /// Rows the zone combo's drop list shows at once.
@@ -522,14 +514,21 @@ fn zone_page(zones: &[String], system: &System) -> Form {
         panel_well(),
         Item::aligned(
             "city",
-            Rect::new(PANEL.x, mid - 14, PANEL.width, 13),
+            Rect::new(PANEL.x, mid - 21, PANEL.width, 13),
             "",
             Align::Center,
         )
         .on_window(),
         Item::aligned(
             "region",
-            Rect::new(PANEL.x, mid + 1, PANEL.width, 13),
+            Rect::new(PANEL.x, mid - 6, PANEL.width, 13),
+            "",
+            Align::Center,
+        )
+        .on_window(),
+        Item::aligned(
+            "zone_time",
+            Rect::new(PANEL.x, mid + 9, PANEL.width, 13),
             "",
             Align::Center,
         )
@@ -546,6 +545,7 @@ fn zone_page(zones: &[String], system: &System) -> Form {
 mod tests {
     use super::*;
     use reprisekit::raster::Canvas;
+    use reprisekit::theme::TextUnits;
 
     fn now() -> Local {
         Local {
@@ -1032,19 +1032,42 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn the_zone_panel_grows_with_the_text() {
+    /// The zone page at 150% text, laid out for a client `h` tall at 100% as the host fits it.
+    fn zone_page_at_150(h: i32) -> (Sheet, propsheet::Layout) {
+        use reprisekit::text::TextRenderer;
+        let theme = reprisekit::theme::Theme::default();
+        let text = TextRenderer::load(&theme.fonts);
+        let u = TextUnits::new(3, 2);
         let mut s = sheet();
-        let u = TextUnits::new(17, 11);
-        s.fit(u);
-        let page = &s.sheet.pages[TAB_ZONE];
-        page.drawn_with(&reprisekit::look::Paint {
+        s.sheet.tabs.open = TAB_ZONE;
+        s.sheet.drawn_with(&reprisekit::look::Paint {
             text: u,
-            ..reprisekit::theme::Theme::default().paint()
+            ..theme.paint()
         });
-        assert_eq!(page.rect("panel"), Some(u.rect(PANEL)));
-        s.fit(TextUnits::ONE);
-        assert_eq!(s.sheet.pages[TAB_ZONE].item("panel").unwrap().rect, PANEL);
+        s.sheet.fit_bar_room(h);
+        s.sheet.fit((s.sheet.size.0, h));
+        let lay = s.sheet.layout(&text, theme.fonts.size_px);
+        (s, lay)
+    }
+
+    #[test]
+    fn the_zone_panel_grows_with_the_text_and_keeps_its_frame() {
+        let (s, _) = zone_page_at_150(CLIENT.1);
+        let page = &s.sheet.pages[TAB_ZONE];
+        assert_eq!(page.item("panel").unwrap().rect, PANEL, "built at 100%");
+        let u = TextUnits::new(3, 2);
+        let grown = page.rect("panel").unwrap();
+        assert_eq!(
+            (grown.width, grown.height),
+            (u.len(PANEL.width - 4) + 4, u.len(PANEL.height - 4) + 4)
+        );
+    }
+
+    #[test]
+    fn a_short_client_scrolls_the_zone_page_down_only() {
+        let (_, lay) = zone_page_at_150(CLIENT.1 - 80);
+        assert!(lay.bar.is_some(), "the page scrolls down");
+        assert_eq!(lay.hbar, None, "and not sideways");
     }
 
     #[test]
