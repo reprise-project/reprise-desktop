@@ -379,6 +379,7 @@ pub fn when_saved(state: &mut State, wait: Duration, then: Box<dyn FnOnce(&mut S
     );
     crate::notifyview::notice(
         state,
+        crate::notifyview::Own::Saving,
         &tr!("screenshot-saving"),
         &tr!("screenshot-saving-body"),
     );
@@ -471,6 +472,7 @@ fn saved_notice(
             ];
             crate::notifyview::notice_with_picture(
                 state,
+                crate::notifyview::Own::Screenshot,
                 &tr!("screenshot-saved"),
                 &body,
                 actions,
@@ -482,6 +484,7 @@ fn saved_notice(
             log::warn!("screenshot not saved: {e}");
             crate::notifyview::notice(
                 state,
+                crate::notifyview::Own::Screenshot,
                 &tr!("screenshot-not-saved"),
                 &tr!("screenshot-not-saved-body", error = e),
             );
@@ -691,7 +694,7 @@ mod tests {
 
     #[test]
     fn a_saved_shot_s_notice_shows_it_offers_edit_and_its_folder_and_records_it() {
-        use crate::notifyview::{OWN_ID, invoke};
+        use crate::notifyview::{invoke, last_own};
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         let dir = crate::harness::scratch().join("shot-notice");
@@ -706,7 +709,8 @@ mod tests {
         let shown = crate::tray::notify::canvas_sources(&wide);
         saved_notice(&mut h.state, Ok(path.clone()), None, shown);
 
-        let n = &h.state.notify.log.get(OWN_ID).unwrap().n;
+        let id = last_own(&h.state);
+        let n = &h.state.notify.log.get(id).unwrap().n;
         assert_eq!(n.summary, "Screenshot saved");
         assert_eq!(n.body, "Screenshot 2026-09-05 07-03-09.png");
         let buttons: Vec<&str> = (n.actions.iter())
@@ -721,7 +725,7 @@ mod tests {
         assert_eq!(at(48, 4), 0, "and keeps its shape, clear above");
 
         crate::spawn::record();
-        invoke(&mut h.state, OWN_ID, "edit");
+        invoke(&mut h.state, id, "edit");
         assert_eq!(crate::spawn::recorded(), ["reprise-paint"]);
         h.until("the shot is in the recent files", |_| {
             std::fs::read_to_string(&xbel).is_ok_and(|t| t.contains("Screenshot%202026-09-05"))

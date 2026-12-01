@@ -404,6 +404,7 @@ fn give_up(state: &mut State, why: &str) {
     log::warn!("{why}; X11 programs will not run");
     crate::notifyview::notice(
         state,
+        crate::notifyview::Own::Session,
         &tr!("misc-xwayland-down-title"),
         &tr!("misc-xwayland-down-body"),
     );

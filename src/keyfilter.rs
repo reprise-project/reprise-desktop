@@ -691,9 +691,15 @@ impl State {
         let (summary, body) = switched_notice(aid, on, shortcuts, settings);
         if settings {
             let argv = aid.settings_argv().iter().map(Into::into).collect();
-            crate::notifyview::notice_opening(self, &summary, &body, argv);
+            crate::notifyview::notice_opening(
+                self,
+                crate::notifyview::Own::Accessibility,
+                &summary,
+                &body,
+                argv,
+            );
         } else {
-            crate::notifyview::notice(self, &summary, &body);
+            crate::notifyview::notice(self, crate::notifyview::Own::Accessibility, &summary, &body);
         }
     }
 

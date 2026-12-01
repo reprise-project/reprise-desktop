@@ -20,7 +20,7 @@ use smithay::output::Output;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 
 use crate::compositor::State;
-use crate::notifyview::OwnAction;
+use crate::notifyview::{Own, OwnAction};
 use crate::raster::Rect;
 
 const PROGRAM: &str = "reprise-record";
@@ -431,12 +431,12 @@ impl State {
                 remove_later(self, made);
                 let why = failed_why(status, last_line);
                 log::warn!("screen recording failed: {why}");
-                crate::notifyview::notice(self, &tr!("recording-failed"), &why);
+                crate::notifyview::notice(self, Own::Recording, &tr!("recording-failed"), &why);
             }
             Ended::NotStarted(why) if why.is_empty() => {}
             Ended::NotStarted(why) => {
                 log::warn!("screen recording not started: {why}");
-                crate::notifyview::notice(self, &tr!("recording-failed"), &why);
+                crate::notifyview::notice(self, Own::Recording, &tr!("recording-failed"), &why);
             }
         }
     }
@@ -702,7 +702,7 @@ fn saved_notice(state: &mut State, summary: &str, path: &Path, note: Option<&str
         ("open".to_string(), tr!("recording-action-open"), open),
         ("folder".to_string(), tr!("recording-action-folder"), folder),
     ];
-    crate::notifyview::notice_with_actions(state, summary, &body, actions);
+    crate::notifyview::notice_with_actions(state, Own::Recording, summary, &body, actions);
     state.record_recent(vec![path.to_path_buf()], None);
 }
 
@@ -964,7 +964,13 @@ mod tests {
         };
         h.state.recording_ended(None, ended);
         assert!(path.exists(), "kept");
-        let n = &h.state.notify.log.get(crate::notifyview::OWN_ID).unwrap().n;
+        let n = &h
+            .state
+            .notify
+            .log
+            .get(crate::notifyview::last_own(&h.state))
+            .unwrap()
+            .n;
         assert_eq!(n.summary, "Screen recording not finished");
         assert_eq!(
             n.body,
@@ -998,7 +1004,13 @@ mod tests {
         h.until("both files removed", |_| {
             !unstarted.exists() && !killed.exists()
         });
-        assert!(h.state.notify.log.get(crate::notifyview::OWN_ID).is_none());
+        assert!(
+            h.state
+                .notify
+                .log
+                .get(crate::notifyview::last_own(&h.state))
+                .is_none()
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -1034,7 +1046,13 @@ mod tests {
         };
         h.state.recording_ended(None, ended);
         assert!(path.exists(), "kept");
-        let n = &h.state.notify.log.get(crate::notifyview::OWN_ID).unwrap().n;
+        let n = &h
+            .state
+            .notify
+            .log
+            .get(crate::notifyview::last_own(&h.state))
+            .unwrap()
+            .n;
         assert_eq!(n.summary, "Screen recording saved");
         assert_eq!(
             n.body,
@@ -1081,7 +1099,13 @@ mod tests {
             };
             h.state.recording_ended(None, ended);
             assert!(path.exists(), "kept");
-            let n = &h.state.notify.log.get(crate::notifyview::OWN_ID).unwrap().n;
+            let n = &h
+                .state
+                .notify
+                .log
+                .get(crate::notifyview::last_own(&h.state))
+                .unwrap()
+                .n;
             assert_eq!(n.summary, "Screen recording saved");
             assert_eq!(n.body, body);
             assert!(n.actions.iter().any(|(key, _)| key == "folder"));

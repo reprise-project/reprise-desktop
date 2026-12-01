@@ -159,6 +159,7 @@ impl State {
             .unwrap_or_else(|| tr!("misc-shortcuts-taken-someone"));
         crate::notifyview::notice(
             self,
+            crate::notifyview::Own::Shortcuts,
             &tr!("misc-shortcuts-taken-title", name = name),
             &tr!(
                 "misc-shortcuts-taken-body",

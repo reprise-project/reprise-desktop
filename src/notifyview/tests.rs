@@ -1784,9 +1784,7 @@ fn critical_and_unnamed_notifications_never_fold() {
     let mut crit = note(1, "Mail");
     crit.urgency = Urgency::Critical;
     assert!(!foldable(&crit));
-    let mut own = note(OWN_ID, OWN_APP);
-    own.id = OWN_ID;
-    assert!(!foldable(&own));
+    assert!(!foldable(&note(u32::MAX, OWN_APP)));
 }
 
 /// Each tree's index among the scene root's children, bottom first.
@@ -2300,7 +2298,7 @@ fn an_own_notice_runs_the_action_its_button_names() {
             run("reprise-explorer"),
         ),
     ];
-    notice_with_actions(&mut h.state, "Saved", "a.mp4", actions);
+    notice_with_actions(&mut h.state, Own::Recording, "Saved", "a.mp4", actions);
     let shown = h.state.notify.stack[0].item.note().unwrap().actions.clone();
     assert_eq!(
         shown,
@@ -2309,15 +2307,33 @@ fn an_own_notice_runs_the_action_its_button_names() {
             ("folder".to_string(), "Show in Folder".to_string())
         ]
     );
+    let saved = last_own(&h.state);
+    notice(&mut h.state, Own::Recording, "Plain", "");
+    let plain = last_own(&h.state);
+    assert_ne!(saved, plain, "each recording has its own id");
+    assert!(
+        h.state.notify.log.get(saved).is_some(),
+        "the earlier one stays"
+    );
+    assert!(h.state.notify.log.get(plain).is_some());
+    let up: Vec<u32> = (h.state.notify.stack.iter())
+        .filter_map(|b| b.item.note().map(|n| n.id))
+        .collect();
+    assert!(
+        !up.contains(&saved),
+        "its balloon gave way to the new one: {up:?}"
+    );
     crate::spawn::record();
-    invoke(&mut h.state, OWN_ID, "folder");
-    assert_eq!(crate::spawn::recorded(), ["reprise-explorer"]);
-    notice(&mut h.state, "Plain", "");
-    invoke(&mut h.state, OWN_ID, "folder");
+    invoke(&mut h.state, plain, "folder");
+    assert!(
+        crate::spawn::recorded().is_empty(),
+        "the plain notice has none"
+    );
+    invoke(&mut h.state, saved, "folder");
     assert_eq!(
         crate::spawn::recorded(),
         ["reprise-explorer"],
-        "a later notice drops the earlier one's actions"
+        "an earlier notice keeps its actions"
     );
 }
 
@@ -2449,4 +2465,21 @@ fn a_menu_opened_over_a_balloon_takes_its_pixels_and_the_pointer() {
         .scene
         .rect_create(menu, (1024, 768), [0.0, 0.0, 0.0, 1.0]);
     assert_eq!(owner(&h.state), Some(SceneOwner::StartPanel));
+}
+
+#[test]
+fn an_own_notice_of_a_replacing_kind_takes_the_last_ones_entry() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    notice(&mut h.state, Own::Config, "Config error", "line 3");
+    let first = last_own(&h.state);
+    notice(&mut h.state, Own::Screenshot, "Screenshot saved", "a.png");
+    notice(&mut h.state, Own::Config, "Config error", "line 9");
+    assert_eq!(last_own(&h.state), first, "one id per replacing kind");
+    let entry = h.state.notify.log.get(first).expect("the config entry");
+    assert_eq!(entry.n.body, "line 9");
+    let own = (h.state.notify.log.entries.iter())
+        .filter(|e| is_own(e.n.id))
+        .count();
+    assert_eq!(own, 2, "the config error once and the screenshot");
 }

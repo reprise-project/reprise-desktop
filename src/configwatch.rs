@@ -325,6 +325,7 @@ pub(crate) fn read(path: &Path, base: &toml::Table) -> Read {
 
 /// Shows `notice` unless it is the one up last.
 pub fn announce(state: &mut State, notice: Option<Notice>) {
+    use crate::notifyview::Own;
     let Some(n) = fresh(&mut state.config_notice, notice) else {
         return;
     };
@@ -335,14 +336,25 @@ pub fn announce(state: &mut State, notice: Option<Notice>) {
         match open {
             Some(Ok(open)) => crate::notifyview::notice_opening(
                 state,
+                Own::Config,
                 &tr!("misc-config-notice-title"),
                 &n.body,
                 open.argv,
             ),
-            _ => crate::notifyview::notice(state, &tr!("misc-config-notice-title"), &n.body),
+            _ => crate::notifyview::notice(
+                state,
+                Own::Config,
+                &tr!("misc-config-notice-title"),
+                &n.body,
+            ),
         }
     } else {
-        crate::notifyview::notice(state, &tr!("misc-config-notice-title"), &n.body);
+        crate::notifyview::notice(
+            state,
+            Own::Config,
+            &tr!("misc-config-notice-title"),
+            &n.body,
+        );
     }
 }
 

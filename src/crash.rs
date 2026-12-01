@@ -97,7 +97,12 @@ pub fn on_start(state: &mut State, after_crash: bool, locked: bool, active: bool
     crate::loginlink::born(state, active);
     if after_crash {
         state.handle.insert_idle(|state| {
-            crate::notifyview::notice(state, "Reprise", &notice_text());
+            crate::notifyview::notice(
+                state,
+                crate::notifyview::Own::Session,
+                "Reprise",
+                &notice_text(),
+            );
         });
     }
 }
@@ -297,12 +302,13 @@ mod tests {
             let mut h = crate::harness::Harness::new();
             h.output("TEST-1", 1024, 768);
             on_start(&mut h.state, after_crash, false, true);
-            assert!(
-                h.state.notify.log.get(u32::MAX).is_none(),
-                "nothing before a frame"
-            );
+            let own = |h: &crate::harness::Harness| {
+                let id = crate::notifyview::last_own(&h.state);
+                h.state.notify.log.get(id).map(|e| e.n.body.clone())
+            };
+            assert_eq!(own(&h), None, "nothing before a frame");
             h.dispatch();
-            h.state.notify.log.get(u32::MAX).map(|e| e.n.body.clone())
+            own(&h)
         };
         assert_eq!(notice(true).as_deref(), Some(notice_text().as_str()));
         assert_eq!(notice(false), None);
