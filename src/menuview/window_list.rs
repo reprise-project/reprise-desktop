@@ -98,8 +98,9 @@ impl State {
         let items: Vec<MenuItem> = (rows.into_iter().enumerate())
             .map(|(n, (title, window, asks))| {
                 let icon = window.and_then(|w| self.menu_window_icon(n, w, px, &mut waits));
-                let mark = asks.then(reprisekit::taskbar::attention);
-                MenuItem::entry(title).icon(icon).detail(mark)
+                let mut item = MenuItem::entry(title).icon(icon);
+                mark_attention(&mut item, asks);
+                item
             })
             .collect();
         let kind = MenuKind::TaskOverflow { bar: tree, keys };
@@ -198,4 +199,19 @@ impl State {
             WindowListRow::MoveTo(n) => self.move_to_desktop(&live, n),
         }
     }
+}
+
+/// Marks a task » row whose window wants attention: a bold label, described to a screen reader.
+/// True if the row changed.
+fn mark_attention(item: &mut MenuItem, asks: bool) -> bool {
+    let MenuItem::Entry { bold, .. } = item else {
+        return false;
+    };
+    if *bold == asks {
+        return false;
+    }
+    *item = std::mem::replace(item, MenuItem::Separator)
+        .bold(asks)
+        .note(asks.then(reprisekit::taskbar::attention));
+    true
 }
