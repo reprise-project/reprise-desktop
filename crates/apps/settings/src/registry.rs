@@ -77,7 +77,7 @@ pub fn build(p: Page, src: &Sources, a: Area) -> Form {
 }
 
 /// A list row's text and, for a program link, the name a screen reader reads.
-type PageRow = (String, Option<&'static str>);
+type PageRow = (String, Option<String>);
 
 /// Each heading of [`GROUPS`] with its rows, in list order: a page's label, or a program's row
 /// label and screen reader name.
@@ -91,7 +91,7 @@ fn page_rows() -> Vec<(&'static str, Vec<PageRow>)> {
                     Entry::Page(p) => (p.label(), None),
                     Entry::Program(id) => {
                         let p = repriseconf::pages::program(id).expect("every link is in PROGRAMS");
-                        (p.row_label().to_string(), Some(p.label))
+                        (p.row_label(), Some(p.label()))
                     }
                 })
                 .collect();
