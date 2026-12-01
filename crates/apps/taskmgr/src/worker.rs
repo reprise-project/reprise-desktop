@@ -151,6 +151,21 @@ pub fn on_window(w: reprisebus::tray::AppWindow, act: WindowAct) {
     });
 }
 
+/// Takes the mapped windows' ids, or None when the compositor cannot say.
+pub type GotWindows = Box<dyn FnOnce(Option<Vec<u64>>) + Send>;
+
+/// Reads the mapped windows' ids off the event loop, after every window act sent before it and
+/// before any sent after, and hands them to `got`.
+pub fn mapped_windows(got: GotWindows) {
+    in_order(move || {
+        let ids = reprisebus::tray::windows_by_app()
+            .inspect_err(|e| log::info!("End Task: no window list: {e}"))
+            .ok()
+            .map(|ws| ws.iter().map(|w| w.id).collect());
+        got(ids);
+    });
+}
+
 /// Asks a program's windows to close (`close` returns how many it asked) and runs `term` only
 /// when it showed none, so a tray program whose prompt closed keeps running.
 pub fn end_gently(close: impl FnOnce() -> u32, term: impl FnOnce()) {
@@ -191,6 +206,18 @@ pub fn exe_of(pid: i32) -> Option<std::path::PathBuf> {
     std::fs::read_link(format!("/proc/{pid}/exe"))
         .ok()
         .filter(|p| p.is_file())
+}
+
+/// Sends `sig` to each of `procs` (a pid and its pidfd) off the event loop, after every window act
+/// and window read sent before it.
+pub fn signal_in_order(procs: Vec<(i32, OwnedFd)>, sig: i32) {
+    in_order(move || {
+        for (pid, fd) in &procs {
+            if let Err(e) = signal(fd, sig) {
+                log::info!("signal {sig} to {pid}: {e}");
+            }
+        }
+    });
 }
 
 /// Sends `sig` to the process `fd` names; ESRCH once it has ended.

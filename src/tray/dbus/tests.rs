@@ -3031,10 +3031,14 @@ fn task_windows_answers_a_host_peer_and_fails_when_the_compositor_does_not() {
             pid,
             title: title.into(),
             button,
+            owner: 0,
         };
     let windows = vec![
         window(3, "org.kde.ark", 41, "notes.zip - Ark", true),
-        window(7, "foot", 0, "", false),
+        reprisebus::tray::AppWindow {
+            owner: 3,
+            ..window(7, "foot", 0, "", false)
+        },
     ];
     assert_eq!(
         task_windows_call(&bus, host, Some(windows.clone())),

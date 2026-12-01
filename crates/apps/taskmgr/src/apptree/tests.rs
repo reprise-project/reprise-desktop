@@ -22,6 +22,7 @@ fn window(id: u64, app_id: &str, pid: u32) -> AppWindow {
         pid,
         title: app_id.into(),
         button: true,
+        owner: 0,
     }
 }
 
