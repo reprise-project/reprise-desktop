@@ -1355,7 +1355,7 @@ mod tests {
         );
         assert!(!super::PowerApp::nav_go(target, false).spawn.is_empty());
         assert!(
-            !super::PowerApp::nav_go("heading:System", true)
+            !super::PowerApp::nav_go("heading:system", true)
                 .spawn
                 .is_empty()
         );

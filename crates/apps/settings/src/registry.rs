@@ -10,7 +10,7 @@ use reprisekit::controls::propsheet::PropSheet;
 use crate::model::Settings;
 use crate::pages::{self, Area};
 
-pub use repriseconf::pages::{Entry, GROUPS, Page};
+pub use repriseconf::pages::{Entry, GROUPS, Heading, Page};
 
 /// What the pages offer besides the settings: installed themes (sound themes included), Qt tools,
 /// keyboard layouts and the compositor's outputs.
@@ -88,7 +88,7 @@ type PageRow = (String, Option<String>);
 
 /// Each heading of [`GROUPS`] with its rows, in list order: a page's label, or a program's row
 /// label and screen reader name.
-fn page_rows() -> Vec<(&'static str, Vec<PageRow>)> {
+fn page_rows() -> Vec<(String, Vec<PageRow>)> {
     GROUPS
         .iter()
         .map(|(heading, entries)| {
@@ -102,7 +102,7 @@ fn page_rows() -> Vec<(&'static str, Vec<PageRow>)> {
                     }
                 })
                 .collect();
-            (*heading, labels)
+            (heading.label(), labels)
         })
         .collect()
 }
@@ -120,7 +120,7 @@ pub fn sheet(s: &Settings, src: &Sources) -> PropSheet {
                     Some(name) => pagelist::Item::Link { label, name },
                 })
                 .collect();
-            (*h, items)
+            (h.as_str(), items)
         })
         .collect();
     let groups: Vec<(&str, &[pagelist::Item])> =
@@ -213,7 +213,7 @@ mod tests {
                 "Backup",
             ]
         );
-        let headings: Vec<&str> = GROUPS.iter().map(|g| g.0).collect();
+        let headings: Vec<String> = GROUPS.iter().map(|g| g.0.label()).collect();
         assert_eq!(
             headings,
             [

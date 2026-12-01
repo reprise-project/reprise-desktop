@@ -104,7 +104,7 @@ fn a_crumb_or_a_typed_name_opens_a_page_and_other_text_is_searched_for() {
     let mut a = app("nav-go");
     let mut ctx = under(Interface::Glass);
     a.event(MAIN, Event::Resized, &mut ctx);
-    a.nav_go("heading:Devices");
+    a.nav_go("heading:devices");
     assert_eq!(
         registry::open(&a.sheet),
         Page::Keyboard,
@@ -268,7 +268,7 @@ fn under_glass_the_first_page_of_each_heading_pins_its_pixels() {
                 registry::Entry::Page(p) => Some(*p),
                 registry::Entry::Program(_) => None,
             })?;
-            Some((*h, page))
+            Some((h.label(), page))
         });
         for (heading, page) in firsts {
             a.open_page(page, None);

@@ -4,7 +4,7 @@
 //! list row starts it. Typed text that names no page, heading or program is searched for.
 
 use crate::SettingsApp;
-use crate::registry::{self, Entry, GROUPS, Page};
+use crate::registry::{self, Entry, GROUPS, Heading, Page};
 use repriseapp::ctxmenu::{Popup, Step};
 use repriseapp::navrow::PlaceIcon;
 use repriseapp::navrow::panel::{self, Target};
@@ -40,16 +40,15 @@ pub(crate) fn glass(theme: &reprisekit::theme::Theme) -> bool {
     reprisekit::look::client_glass(theme, true).is_some()
 }
 
-fn heading_of(page: Page) -> &'static str {
-    (GROUPS.iter())
-        .find(|(_, rows)| rows.contains(&Entry::Page(page)))
-        .map_or("", |(h, _)| h)
+fn heading_of(page: Page) -> Option<Heading> {
+    Heading::of(Entry::Page(page))
 }
 
 /// The crumbs for `page`, and the text the address edits from.
 pub(crate) fn crumbs(page: Page) -> (Vec<Crumb>, String) {
     let root = panel::root();
-    let heading = heading_of(page);
+    let heading = heading_of(page).expect("every page is in GROUPS");
+    let heading_label = heading.label();
     let label = page.label();
     let crumb = |label: &str, t: Target| Crumb {
         label: label.to_string(),
@@ -57,10 +56,10 @@ pub(crate) fn crumbs(page: Page) -> (Vec<Crumb>, String) {
     };
     let crumbs = vec![
         crumb(&root, Target::Settings),
-        crumb(heading, Target::Heading(heading)),
+        crumb(&heading_label, Target::Heading(heading)),
         crumb(&label, Target::Page(page)),
     ];
-    let text = format!("{root}\\{heading}\\{label}");
+    let text = format!("{root}\\{heading_label}\\{label}");
     (crumbs, text)
 }
 
@@ -119,7 +118,7 @@ impl SettingsApp {
                 Some(p) => self.open_from_row(p),
                 None => Reply::none(),
             },
-            Some(Target::Heading(h)) => match repriseconf::pages::first_page(h) {
+            Some(Target::Heading(h)) => match h.first_page() {
                 Some(p) => self.open_from_row(p),
                 None => Reply::none(),
             },
@@ -151,11 +150,18 @@ impl SettingsApp {
                 .map(|(label, here, n)| (MenuItem::entry(label).checked(here), Some(Pick::Step(n))))
                 .collect(),
             RowMenu::Chevron(0) => (GROUPS.iter())
-                .map(|(h, _)| go(h, Target::Heading(h), *h == heading_of(open), true))
+                .map(|(h, _)| {
+                    go(
+                        &h.label(),
+                        Target::Heading(*h),
+                        Some(*h) == heading_of(open),
+                        true,
+                    )
+                })
                 .collect(),
             RowMenu::Chevron(1) => {
                 let heading = heading_of(open);
-                let Some((_, rows)) = GROUPS.iter().find(|(h, _)| *h == heading) else {
+                let Some((_, rows)) = GROUPS.iter().find(|(h, _)| Some(*h) == heading) else {
                     return Vec::new();
                 };
                 (rows.iter())
@@ -250,7 +256,7 @@ mod tests {
             targets,
             [
                 Some(Target::Settings),
-                Some(Target::Heading("Display & Sound")),
+                Some(Target::Heading(Heading::DisplaySound)),
                 Some(Target::Page(Page::NightLight))
             ]
         );
