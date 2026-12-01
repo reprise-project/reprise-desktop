@@ -573,7 +573,7 @@ mod tests {
             .to_vec()
     }
 
-    const REGIONAL: &str = "Regional format: en_US (9/24/2026)";
+    const REGIONAL: &str = "Regional format: English (United States), 9/24/2026";
 
     fn sheet() -> Sheet {
         Sheet::new(

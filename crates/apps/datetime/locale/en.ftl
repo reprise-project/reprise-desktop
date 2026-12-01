@@ -11,8 +11,8 @@ group-time = Time
 month = Month
 year = Year
 ntp = Automatically &synchronize with an Internet time server
-# $locale is the LC_TIME locale dates are written in ("hu_HU"), $example today's short date in it.
-regional-format = Regional format: { $locale } ({ $example })
+# $locale names the LC_TIME locale dates are written in, in its own language ("magyar (Magyarország)"); $example is today's short date in it.
+regional-format = Regional format: { $locale }, { $example }
 
 ## The Time Zone tab
 auto-zone = Set time &zone automatically

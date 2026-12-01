@@ -83,6 +83,15 @@ fn now() -> Local {
     }
 }
 
+/// The line naming `locale` the way Region & Language does, with `example`, a date written in it.
+fn regional_format(locale: &str, example: &str) -> String {
+    tr!(
+        "regional-format",
+        locale = reprisefs::region::name(locale),
+        example = example
+    )
+}
+
 fn start_ticker(waker: repriseapp::Waker) {
     std::thread::spawn(move || {
         loop {
@@ -100,10 +109,9 @@ impl DateTimeApp {
         let (system, zones) = (&self.system, &self.zones);
         self.sheet.get_or_insert_with(|| {
             let today = reprisefs::locale::localtime(now_secs());
-            let regional = tr!(
-                "regional-format",
-                locale = reprisefs::locale::time_locale_name(),
-                example = reprisefs::locale::short_date(&today)
+            let regional = regional_format(
+                &reprisefs::locale::time_locale(),
+                &reprisefs::locale::short_date(&today),
             );
             Sheet::new(
                 system,
@@ -400,6 +408,26 @@ mod tests {
             then: Then::Stay,
         });
         (app, tx)
+    }
+
+    #[test]
+    fn the_regional_format_names_the_locale_in_its_own_language() {
+        assert_eq!(
+            regional_format("xx_NOPE.UTF-8", "9/24/2026"),
+            "Regional format: xx_NOPE.UTF-8, 9/24/2026"
+        );
+        if reprisefs::region::loads("hu_HU.UTF-8") {
+            assert_eq!(
+                regional_format("hu_HU.UTF-8", "2026. 09. 24."),
+                "Regional format: magyar (Magyarország), 2026. 09. 24."
+            );
+        }
+        if reprisefs::region::loads("en_US.UTF-8") {
+            assert_eq!(
+                regional_format("en_US.UTF-8", "9/24/2026"),
+                "Regional format: English (United States), 9/24/2026"
+            );
+        }
     }
 
     fn ok() -> Outcome {
