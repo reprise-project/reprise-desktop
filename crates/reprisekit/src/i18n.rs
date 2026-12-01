@@ -5,7 +5,6 @@
 use fluent_bundle::concurrent::FluentBundle;
 use fluent_bundle::types::FluentNumberOptions;
 use fluent_bundle::{FluentArgs, FluentResource};
-use fluent_langneg::{NegotiationStrategy, negotiate_languages};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use unic_langid::LanguageIdentifier;
@@ -111,7 +110,7 @@ impl Catalog {
     }
 
     /// `en` behind the translations of `domain` in `dirs` (earlier dirs win) for the languages
-    /// `requested` negotiates to.
+    /// `requested` negotiates to (`negotiate`).
     pub fn load(
         domain: &str,
         en: &str,
@@ -132,21 +131,10 @@ impl Catalog {
                 }
             }
         }
-        let mut available: Vec<LanguageIdentifier> = Vec::new();
-        for (lang, _) in &found {
-            if !available.contains(lang) {
-                available.push(lang.clone());
-            }
-        }
         let default = english();
-        let chosen = negotiate_languages(
-            requested,
-            &available,
-            Some(&default),
-            NegotiationStrategy::Filtering,
-        );
+        let chosen = negotiate(requested, |l| found.iter().any(|(f, _)| f == l));
         let mut texts = Vec::new();
-        for lang in chosen.into_iter().filter(|l| **l != default) {
+        for lang in &chosen {
             for (_, path) in found.iter().filter(|(l, _)| l == lang) {
                 match std::fs::read_to_string(path) {
                     Ok(text) => texts.push((lang.clone(), text)),
@@ -287,14 +275,56 @@ pub fn format_number(value: f64, opts: &FluentNumberOptions, seps: &Separators) 
     out
 }
 
+/// The installed languages to load for `requested`, most preferred first. Each requested tag
+/// takes its exact match, then its less specific forms (`sr-Latn-RS`, `sr-Latn`, `sr`), never a
+/// sibling region. An English request ends the list, as the built-in English answers it; an
+/// installed `en` is never loaded over it.
+fn negotiate(
+    requested: &[LanguageIdentifier],
+    installed: impl Fn(&LanguageIdentifier) -> bool,
+) -> Vec<LanguageIdentifier> {
+    let mut chosen: Vec<LanguageIdentifier> = Vec::new();
+    for req in requested {
+        let mut tag = req.clone();
+        let mut forms = vec![tag.clone()];
+        tag.clear_variants();
+        forms.push(tag.clone());
+        tag.region = None;
+        forms.push(tag.clone());
+        tag.script = None;
+        forms.push(tag);
+        forms.dedup();
+        for form in forms {
+            if form != english() && installed(&form) && !chosen.contains(&form) {
+                chosen.push(form);
+            }
+        }
+        if req.language == english().language {
+            break;
+        }
+    }
+    chosen
+}
+
 fn english() -> LanguageIdentifier {
     LanguageIdentifier::from_bytes(b"en").expect("en is a language id")
 }
 
-/// A POSIX locale or a language tag (`de_DE.UTF-8@euro`, `pt-BR`) as a language id.
+/// A POSIX locale or a language tag (`de_DE.UTF-8@euro`, `pt-BR`) as a language id. The
+/// script modifiers `@latin` and `@cyrillic` become its script (`sr_RS@latin` is `sr-Latn-RS`);
+/// other modifiers are dropped.
 fn langid(s: &str) -> Option<LanguageIdentifier> {
     let base = s.split(['.', '@']).next()?.replace('_', "-");
-    base.parse().ok().filter(|_| !base.is_empty())
+    let mut id: LanguageIdentifier = base.parse().ok().filter(|_| !base.is_empty())?;
+    let script = match s.split_once('@').map(|(_, m)| m) {
+        Some("latin") => Some("Latn"),
+        Some("cyrillic") => Some("Cyrl"),
+        _ => None,
+    };
+    if let Some(script) = script {
+        id.script = script.parse().ok();
+    }
+    Some(id)
 }
 
 fn env(name: &str) -> Option<String> {

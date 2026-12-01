@@ -5882,7 +5882,6 @@ dependencies = [
  "data-url",
  "emojis",
  "fluent-bundle",
- "fluent-langneg",
  "fontconfig-parser",
  "fontdb",
  "freetype-rs",
