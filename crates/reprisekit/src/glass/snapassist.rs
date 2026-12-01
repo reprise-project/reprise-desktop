@@ -54,9 +54,10 @@ pub fn draw(
         }
         let close = layout.assist_close(i).filter(|_| hot == Some(i));
         let end = close.map_or(row.right() - 8 * s, |b| b.x - 4 * s);
-        let title = text.ellipsize(c.title, end - x, bold, size_px);
-        let at = Rect::new(x, row.y, end - x, row.height);
-        text.draw(canvas, at, &title, bold, white, Align::Left, size_px);
+        if let Some(title) = text.ellipsize_showing(c.title, end - x, bold, size_px) {
+            let at = Rect::new(x, row.y, end - x, row.height);
+            text.draw(canvas, at, &title, bold, white, Align::Left, size_px);
+        }
         if let Some(b) = close {
             style.draw(canvas, b, Part::PreviewClose, State::Normal, s);
         }
@@ -91,6 +92,36 @@ mod tests {
             red.argb(),
             "the stand-in"
         );
+    }
+
+    #[test]
+    fn a_glass_card_too_narrow_for_two_letters_of_its_title_shows_none() {
+        crate::pins::fonts();
+        let st = super::super::style(&Settings::default());
+        let text = TextRenderer::load(&crate::theme::FontConfig::default());
+        let mut got = Vec::new();
+        for (zone, titled) in [(140, false), (960, true)] {
+            let (l, cells) = crate::controls::snapassist::tests::many_cards(zone);
+            let mut other = cells.clone();
+            other[0].title = cells[1].title;
+            for s in [1, 2] {
+                let l = l.scaled(s);
+                let drawn = |cells: &[Cell]| {
+                    let mut c = Canvas::new((zone * s) as u32, (420 * s) as u32);
+                    draw(&mut c, &st, &text, 12 * s as u32, &l, cells, None, None);
+                    c
+                };
+                let c = drawn(&cells);
+                let header = |c: &Canvas| crate::pins::fnv(&c.copy_rect(l.titles[0]));
+                assert_eq!(
+                    header(&c) != header(&drawn(&other)),
+                    titled,
+                    "{zone} {s}: another title draws another header"
+                );
+                got.push((format!("{zone} {s}"), crate::pins::fnv(&c)));
+            }
+        }
+        crate::pins::check("glass/snap_assist_narrow", &got);
     }
 
     #[test]
