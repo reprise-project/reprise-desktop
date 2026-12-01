@@ -13,7 +13,8 @@
 //! right of its icon's left edge. `Style::Picker`, the Move/Copy picker's
 //! tree, is `Style::Explorer` a px further left and inside the sunken edge:
 //! its root's icon sits 3 px in. `Style::Outline`, a document's outline, is
-//! `Style::Explorer` a level further in, so a root has an expander box too. In every style the highlight band runs from
+//! `Style::Explorer` a level further in, so a root has an expander box too;
+//! with no icons, its labels start where the icons would. In every style the highlight band runs from
 //! 2 px before the label to 5 px past its text, and the label's capitals start
 //! 5 px below the row's top.
 //!
@@ -273,6 +274,8 @@ pub struct Layout {
     pub row_h: i32,
     /// The icon column's width: [`icon_px`] in a tree given icons, else [`ICON_PX`].
     pub icon: i32,
+    /// A `Style::Outline` tree with no icons: each label starts where its icon would.
+    pub bare: bool,
     /// The multiple of its 100% size an expander draws at ([`TextUnits::small`]).
     pub expander: i32,
     /// Whether the look boxes a row across the body ([`ControlMetrics::item_box`]).
@@ -552,7 +555,10 @@ impl TreeView {
         }
     }
 
-    fn label_x(&self, depth: usize, icon: i32) -> i32 {
+    fn label_x(&self, depth: usize, icon: i32, bare: bool) -> i32 {
+        if bare {
+            return self.icon_x(depth, icon);
+        }
         let gap = match self.style {
             Style::Classic => LABEL_GAP,
             Style::Explorer | Style::Outline | Style::Picker | Style::Nav => EXPLORER_LABEL_GAP,
@@ -566,6 +572,14 @@ impl TreeView {
         let rows = self.visible();
         let given = (rows.iter()).any(|r| self.node(&r.path).is_some_and(|n| n.icon.is_some()));
         if given { icon_px(u) } else { ICON_PX }
+    }
+
+    /// See [`Layout::bare`]. Collapsed nodes count too, so expanding one never moves the labels.
+    fn bare(&self) -> bool {
+        fn any_icon(nodes: &[Node]) -> bool {
+            (nodes.iter()).any(|n| n.icon.is_some() || any_icon(&n.children))
+        }
+        self.style == Style::Outline && !any_icon(&self.roots)
     }
 
     /// Whether this depth gets an expander column: Explorer draws no box on a root, `Plain` never does.
@@ -609,7 +623,7 @@ impl TreeView {
                 let rows = self.visible();
                 let label = self.node(&rows[i].path).map_or("", |n| n.label.as_str());
                 let end = lay.body.x - self.left_in(lay)
-                    + self.label_x(rows[i].depth, lay.icon)
+                    + self.label_x(rows[i].depth, lay.icon, lay.bare)
                     + text.measure(label, false, px);
                 (x < end && self.pickable_in(&rows, i)).then_some(i)
             }
@@ -732,7 +746,8 @@ impl TreeView {
             return None;
         }
         let row_h = lay.row_h;
-        let x = lay.body.x - self.left_in(lay) + self.label_x(rows[i].depth, lay.icon) - EDIT_BACK;
+        let x = lay.body.x - self.left_in(lay) + self.label_x(rows[i].depth, lay.icon, lay.bare)
+            - EDIT_BACK;
         let w = listview::EDIT_PAD_L + text.measure(&ed.text, false, px) + listview::EDIT_PAD_R;
         Some(Rect::new(
             x,
@@ -877,14 +892,20 @@ impl TreeView {
     }
 }
 
-fn row_width(tv: &TreeView, row: &VisibleRow, icon: i32, text: &TextRenderer, px: u32) -> i32 {
+fn row_width(
+    tv: &TreeView,
+    row: &VisibleRow,
+    icon: (i32, bool),
+    text: &TextRenderer,
+    px: u32,
+) -> i32 {
     let label = tv.node(&row.path).map(|n| n.label.as_str()).unwrap_or("");
-    tv.label_x(row.depth, icon) + text.measure(label, false, px) + ROW_PAD
+    tv.label_x(row.depth, icon.0, icon.1) + text.measure(label, false, px) + ROW_PAD
 }
 
 pub fn layout(tv: &TreeView, text: &TextRenderer, px: u32, r: Rect, cm: &ControlMetrics) -> Layout {
     let visible = tv.visible();
-    let icon = tv.icon_slot(cm.text);
+    let icon = (tv.icon_slot(cm.text), tv.bare());
     let mut h = std::collections::hash_map::DefaultHasher::new();
     (std::ptr::from_ref(text) as usize, px, tv.style, icon).hash(&mut h);
     for row in visible.iter() {
@@ -942,6 +963,7 @@ fn layout_with(tv: &TreeView, r: Rect, content_w: i32, cm: &ControlMetrics) -> L
         thumb_min: cm.thumb_min,
         row_h,
         icon: tv.icon_slot(cm.text),
+        bare: tv.bare(),
         expander: cm.text.small(),
         boxed: cm.item_box,
     }
@@ -1076,7 +1098,7 @@ pub fn draw(
         if tv.edit.as_ref().is_some_and(|(p, _)| p == &row.path) {
             continue;
         }
-        let tx = -left + tv.label_x(row.depth, lay.icon) * s;
+        let tx = -left + tv.label_x(row.depth, lay.icon, lay.bare) * s;
         let tw = (all.right() - tx - 2 * s).max(0);
         let shown = text.ellipsize(&node.label, tw, false, px);
         let tr = Rect::new(tx, y + tv.label_dy() * s, tw, row_h);
@@ -1222,7 +1244,7 @@ pub fn access(
         item.set_size_of_set(siblings);
         item.set_row_index(i);
         let y = lay.body.y + (i as i32 - tv.top as i32) * rh;
-        let x = lay.body.x - tv.left_in(lay) + tv.label_x(row.depth, lay.icon);
+        let x = lay.body.x - tv.left_in(lay) + tv.label_x(row.depth, lay.icon, lay.bare);
         let r = Rect::new(x, y, (lay.body.right() - x).max(0), rh);
         item.set_bounds(access::row_bounds(lay.body, r));
         let up = row

@@ -806,7 +806,7 @@ fn the_band_runs_5_px_past_the_label_and_the_label_sits_5_px_down() {
         let b = lay.body;
         let row_h = lay.row_h;
         let (y0, y1) = (b.y + row_h, b.y + 2 * row_h);
-        let lx = b.x + tv.label_x(1, lay.icon);
+        let lx = b.x + tv.label_x(1, lay.icon, lay.bare);
         let w = text.measure("My Documents", false, px);
         let band: Vec<i32> = (b.x..b.right())
             .filter(|&x| c.get(x, y0) == cs.hilight.argb())
@@ -913,6 +913,49 @@ fn an_outline_root_has_an_expander_box_and_no_lines_or_edge() {
         );
         assert_eq!(at(0, 0), cs.window.argb(), "@{s}: white to the corner");
     }
+}
+
+#[test]
+fn an_outline_without_icons_starts_each_label_where_its_icon_would() {
+    let text = TextRenderer::load(&FontConfig::default());
+    let r = Rect::new(0, 0, 200, 300);
+    let mut tv = tree();
+    tv.style = Style::Outline;
+    let lay = layout(&tv, &text, 11, r, &ControlMetrics::CLASSIC);
+    assert!(lay.bare);
+    for depth in 0..3 {
+        assert_eq!(
+            tv.label_x(depth, lay.icon, lay.bare),
+            tv.icon_x(depth, lay.icon)
+        );
+    }
+    let box_right = ROOT_ICON_X + BOX_X + BOX;
+    assert_eq!(
+        tv.label_x(0, lay.icon, lay.bare) - box_right,
+        INDENT - BOX_X - BOX,
+        "the root's label sits 6 px past its box"
+    );
+    let mut hidden = tree();
+    hidden.style = Style::Outline;
+    hidden.roots[0].children[1].expanded = false;
+    hidden.roots[0].children[1].children[0].icon = Some(Canvas::new(16, 16));
+    assert!(
+        !layout(&hidden, &text, 11, r, &ControlMetrics::CLASSIC).bare,
+        "an icon under a collapsed node keeps the column"
+    );
+    tv.roots[0].icon = Some(Canvas::new(16, 16));
+    assert!(
+        !layout(&tv, &text, 11, r, &ControlMetrics::CLASSIC).bare,
+        "a tree given icons keeps the column"
+    );
+    let explorer = TreeView {
+        style: Style::Explorer,
+        ..tree()
+    };
+    assert!(
+        !layout(&explorer, &text, 11, r, &ControlMetrics::CLASSIC).bare,
+        "only an outline drops it"
+    );
 }
 
 /// A click in the shell's trees selects and opens a row, closing the old selection and its ancestors up to the first the new row sits under, and asks for a never-opened row's children. A connector-line tree only selects.
@@ -1478,7 +1521,7 @@ fn icons_grow_with_the_text_and_labels_clear_them() {
                         let ix = (b.x + tv.icon_x(row.depth, icon)) * s;
                         let iy = top + (lay.row_h * s - icon * s) / 2;
                         assert_eq!(inked[0], (ix, iy), "{at} row {k}: the icon's corner");
-                        let tx = (b.x + tv.label_x(row.depth, icon)) * s;
+                        let tx = (b.x + tv.label_x(row.depth, icon, lay.bare)) * s;
                         let gap = match style {
                             Style::Classic => LABEL_GAP,
                             Style::Explorer | Style::Outline | Style::Picker | Style::Nav => {
