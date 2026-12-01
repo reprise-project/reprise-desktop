@@ -227,3 +227,63 @@ fn new_shortcut_to_a_command_that_is_not_there_says_so_and_stays_on_its_page() {
         "nothing written"
     );
 }
+
+#[test]
+fn new_shortcut_cut_short_keeps_its_buttons_in_it_and_tabs_through_its_scrolled_body() {
+    use reprisekit::controls::wizard;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.run(Command::NewShortcut, &mut ctx);
+    ctx.text_size = 150;
+    let u = ctx.forms().text;
+    let cw = u.len(wizard::CLIENT.0);
+    ctx.size = (cw, 464);
+    let win = ex.dialog_win();
+    ex.event(win, repriseapp::Event::Blink, &mut ctx);
+    fn page(ex: &Explorer) -> &reprisekit::controls::wizard::Wizard {
+        match ex.dialogs.up() {
+            Some(Dialog::NewShortcut(w)) => &w.wizard.wizard,
+            _ => panic!("the wizard is up"),
+        }
+    }
+    assert!(page(&ex).fit.scrolls(&page(&ex).form));
+    for id in [wizard::BACK, wizard::NEXT, wizard::CANCEL] {
+        let r = u.rect(page(&ex).form.item(id).unwrap().rect);
+        assert!(r.bottom() <= 464, "{id} {r:?} inside the client");
+    }
+    let tab = repriseapp::Event::Key(repriseapp::KeyInput {
+        sym: reprisekit::textedit::keysym::TAB,
+        utf8: None,
+        mods: repriseapp::Mods::default(),
+        edit: None,
+    });
+    let mut scrolled = false;
+    for _ in 0..6 {
+        ex.event(win, tab.clone(), &mut ctx);
+        let p = page(&ex);
+        scrolled |= p.fit.offset().1 > 0;
+        let i = p.form.focus().unwrap();
+        if ![wizard::BACK, wizard::NEXT, wizard::CANCEL].contains(&p.form.items[i].id) {
+            let r = p.form.focus_part_px().unwrap();
+            let clip = p.fit.clip(&p.form);
+            assert_eq!(
+                clip.intersect(&r),
+                r,
+                "{} shows in the view",
+                p.form.items[i].id
+            );
+        }
+    }
+    assert!(
+        scrolled,
+        "the programs list below the fold scrolled the body"
+    );
+    let mut c = reprisekit::raster::Canvas::new(cw as u32, 464);
+    ex.draw_dialog(&mut c, &ctx);
+    let Some(page) = ex.shortcut_page(&ctx) else {
+        panic!("the wizard is up")
+    };
+    let again = repriseapp::formscroll::follow(&mut page.fit, &mut page.form, &ctx);
+    assert!(!again, "a draw leaves the fit as it was");
+}

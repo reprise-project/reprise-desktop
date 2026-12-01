@@ -6,6 +6,7 @@ use reprisekit::tr;
 use std::path::PathBuf;
 
 use repriseapp::filedlg::Driven;
+use repriseapp::formscroll;
 use repriseapp::iconjobs::IconWaits;
 use repriseapp::{Ctx, Event, Reply};
 use reprisefs::apps::AppEntry;
@@ -14,6 +15,7 @@ use reprisefs::newshortcut::{self, Target};
 use reprisekit::controls::filedlg::{DlgMode, Fields};
 use reprisekit::controls::form;
 use reprisekit::controls::newshortcut::{NewShortcut, Outcome, Picked};
+use reprisekit::controls::wizard::Wizard;
 use reprisekit::icontheme::IconCache;
 use reprisekit::metrics::ControlMetrics;
 
@@ -80,6 +82,40 @@ impl Explorer {
         };
         w.wear_icons(&mut ctx.icons, &self.forms.controls());
         self.raise(Dialog::NewShortcut(Box::new(w)))
+    }
+
+    /// The wizard takes `ev`; in a client cut short its body scrolls ([`formscroll`]).
+    pub(crate) fn shortcut_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
+        let Some(page) = self.shortcut_page(ctx) else {
+            return Reply::none();
+        };
+        if let Some(r) = formscroll::bar_input(&mut page.fit, &mut page.form, &ev) {
+            return r;
+        }
+        let before = formscroll::focus(&page.form);
+        let reply = self.dialog_input(ev.clone(), ctx);
+        let Some(page) = self.shortcut_page(ctx) else {
+            return reply;
+        };
+        formscroll::after_input(&mut page.fit, &mut page.form, &ev, before, reply)
+    }
+
+    /// The wizard's page up, laid out for its window ([`formscroll::follow`]).
+    pub(crate) fn shortcut_page(&mut self, ctx: &Ctx) -> Option<&mut Wizard> {
+        let Some(Dialog::NewShortcut(w)) = self.dialogs.up_mut() else {
+            return None;
+        };
+        let page = &mut w.wizard.wizard;
+        formscroll::follow(&mut page.fit, &mut page.form, ctx);
+        Some(page)
+    }
+
+    /// A reader's Focus or ScrollIntoView in the wizard, which scrolls its body to the node.
+    pub(crate) fn shortcut_reader(&mut self, act: repriseapp::Reader, ctx: &Ctx) -> bool {
+        let Some(page) = self.shortcut_page(ctx) else {
+            return false;
+        };
+        formscroll::reader(Some(&mut page.fit), &mut page.form, act, ctx)
     }
 
     /// What the wizard's form answered.

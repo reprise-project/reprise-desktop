@@ -1368,6 +1368,13 @@ impl Explorer {
     /// The dialog's own event loop. Every box closes on its cancel
     /// button, and on Escape and the frame's close box through [`Explorer::dismiss`].
     pub fn dialog_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
+        if matches!(self.dialogs.up(), Some(Dialog::NewShortcut(_))) {
+            return self.shortcut_event(ev, ctx);
+        }
+        self.dialog_input(ev, ctx)
+    }
+
+    pub(crate) fn dialog_input(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
         if matches!(ev, Event::CloseRequest) {
             return self.dismiss_up(ctx);
         }
