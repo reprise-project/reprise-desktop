@@ -489,6 +489,7 @@ impl State {
         } else if let Some(d) = target {
             self.release_on(w, d);
         } else {
+            self.fit_on_landing(w, restore, at);
             if caption_drag {
                 self.keep_caption_in_work_area(w);
             }
@@ -515,6 +516,38 @@ impl State {
             return restore;
         };
         crate::snap::dropped(Rect::new(at.x, at.y, restore.width, restore.height), tw)
+    }
+
+    /// A resizable window let go with most of its frame `at` on another output than its restore
+    /// rect `restore`, and at `restore`'s size larger than that output's usable area, takes the
+    /// size [`crate::snap::dropped`] gives it there, held where the pointer held it and kept
+    /// inside the area. `restore`'s size counts: a client may already have shrunk to the new
+    /// output's bounds on the way.
+    fn fit_on_landing(&mut self, w: WindowId, restore: Rect, at: Rect) {
+        let to = self.output_most_over(at);
+        let Some(tw) = to.and_then(|to| self.landing_area(restore, &to)) else {
+            return;
+        };
+        let Some(win) = self.win(w) else {
+            return;
+        };
+        let fits = restore.width <= tw.width && restore.height <= tw.height;
+        if fits || win.maximized || win.fullscreen || win.shaded || !win.is_resizable() {
+            return;
+        }
+        let chrome = win.chrome();
+        let n = crate::snap::dropped(Rect::new(at.x, at.y, restore.width, restore.height), tw);
+        let p = self.pointer_location();
+        let (gx, gy) = crate::snap::drag_out_grab(at, n, (p.x, p.y));
+        let origin = ((p.x - gx).round() as i32, (p.y - gy).round() as i32);
+        let (x, y) = crate::window::keep_inside(origin, (n.width, n.height), tw);
+        let m = &self.config.theme.metrics;
+        let (cw, ch) = FrameGeometry::client_size_for_total(m, n.width, n.height, false, chrome);
+        self.move_to(w, x, y);
+        if let Some(win) = self.win_mut(w) {
+            win.resize_anchor = None;
+        }
+        self.request_size(w, cw, ch);
     }
 
     /// `to`'s usable area when most of `start` lies on another output, or on none; None when it

@@ -1767,3 +1767,62 @@ fn a_window_snapped_by_a_drop_on_another_output_restores_on_that_output() {
         "its size where it was let go, inside the big output's work area"
     );
 }
+
+#[test]
+fn a_window_dropped_on_a_smaller_output_it_does_not_fit_fills_its_work_area() {
+    let text = "[window_snapping]\nenabled = false\n";
+    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+    let small = h.add_output("TEST-1", 1024, 768, Some((0, 0)));
+    h.add_output("TEST-2", 2048, 1536, Some((1024, 0)));
+    h.dispatch();
+    let mut c = h.connect();
+    let w = h.map_toplevel(&mut c, "test.app", 1500, 1000).id;
+    h.state.move_to(w, 1100, 100);
+    h.roundtrip(&mut c);
+    caption_drag(&mut h, &mut c, w, &[(800.0, 300.0), (500.0, 300.0)]);
+    assert_eq!(
+        h.state.win(w).expect("window").frame_rect(),
+        h.state.usable_area(Some(&small)),
+        "too wide and too tall: cut to the small output's work area"
+    );
+}
+
+#[test]
+fn a_drop_mostly_on_its_own_output_keeps_its_size_with_the_pointer_on_the_next() {
+    let text = "[window_snapping]\nenabled = false\n";
+    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+    h.add_output("TEST-1", 1920, 1080, Some((0, 0)));
+    h.add_output("TEST-2", 1024, 768, Some((1920, 0)));
+    h.dispatch();
+    let mut c = h.connect();
+    let w = h.map_toplevel(&mut c, "test.app", 1700, 600).id;
+    h.state.move_to(w, 100, 100);
+    h.roundtrip(&mut c);
+    let before = h.state.win(w).expect("window").frame_rect();
+    let grab = (f64::from(before.right() - 150), f64::from(before.y + 10));
+    h.pointer_to(grab.0, grab.1);
+    h.button(crate::harness::LEFT, true);
+    h.pointer_to(grab.0 + 300.0, grab.1);
+    assert!(
+        h.state.pointer_location().x > 1920.0,
+        "the pointer on TEST-2"
+    );
+    h.roundtrip(&mut c);
+    h.state.settle_moves();
+    h.button(crate::harness::LEFT, false);
+    h.roundtrip(&mut c);
+    assert_eq!(
+        h.state.win(w).expect("window").frame_rect(),
+        Rect::new(before.x + 300, before.y, before.width, before.height),
+        "moved 300 px at its own size"
+    );
+}
+
+#[test]
+fn a_window_dropped_on_another_output_it_fits_keeps_its_size() {
+    let (mut h, mut c, w, _, _) = two_sizes();
+    let before = h.state.win(w).expect("window").frame_rect();
+    caption_drag(&mut h, &mut c, w, &[(1500.0, 400.0)]);
+    let r = h.state.win(w).expect("window").frame_rect();
+    assert_eq!((r.width, r.height), (before.width, before.height));
+}
