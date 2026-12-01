@@ -320,8 +320,23 @@ pub(crate) fn draw_taskbar_on(
         ) && style.task_nudge;
         let o = if pushed || held { s } else { 0 };
         let lb = shape.labelled;
+        let label = (!layout.icons_only).then(|| {
+            let label_x = r.x + lb.text_x * s + o;
+            let mut label = Rect::new(
+                label_x,
+                r.y + o,
+                (r.right() - 4 * s - label_x).max(0),
+                r.height,
+            );
+            if let Some((_, (x, _))) = badge {
+                label = crate::taskbar::label_before_badge(label, x, s);
+            }
+            let title = text.ellipsize_showing(&task.title, label.width, false, size);
+            title.map(|t| (label, t))
+        });
         let narrow = r.width < (lb.icon_x + lb.icon_box) * s;
-        let icon_x = if narrow || (layout.icons_only && style.taskbar.icon_button.is_some()) {
+        let icon_button = layout.icons_only && style.taskbar.icon_button.is_some();
+        let icon_x = if narrow || icon_button || matches!(label, Some(None)) {
             r.x + (r.width - task_px) / 2
         } else {
             r.x + lb.icon_x * s + (lb.icon_box * s - task_px) / 2
@@ -332,20 +347,9 @@ pub(crate) fn draw_taskbar_on(
             blit_icon(canvas, theme, ic, &mut task_fallback, task_px, icon_at);
         }
         draw_badge(canvas);
-        if layout.icons_only {
+        let Some(Some((label, title))) = label else {
             continue;
-        }
-        let label_x = r.x + lb.text_x * s + o;
-        let mut label = Rect::new(
-            label_x,
-            r.y + o,
-            (r.right() - 4 * s - label_x).max(0),
-            r.height,
-        );
-        if let Some((_, (x, _))) = badge {
-            label = crate::taskbar::label_before_badge(label, x, s);
-        }
-        let title = text.ellipsize(&task.title, label.width, false, size);
+        };
         // A look may ink the label per button state (dark on a light face,
         // light on a dark checked one); the bar's own ink otherwise.
         let ink = style

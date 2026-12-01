@@ -50,6 +50,19 @@ fn ellipsize_keeps_fitting_text_and_trims_the_rest() {
 }
 
 #[test]
+fn ellipsize_showing_gives_up_below_its_least_characters() {
+    let r = TextRenderer::load(&FontConfig::default());
+    let w = |s: &str| r.measure(s, false, 11);
+    let cut = |width| r.ellipsize_showing("Notepad", width, false, 11);
+    assert_eq!(cut(w("Notepad")).as_deref(), Some("Notepad"));
+    assert_eq!(cut(w("No...")).as_deref(), Some("No..."));
+    assert_eq!(cut(w("No...") - 1), None, "one letter says nothing");
+    assert_eq!(cut(w("...")), None, "nor do the dots alone");
+    assert_eq!(cut(0), None);
+    assert_eq!(r.ellipsize_showing("", 0, false, 11).as_deref(), Some(""));
+}
+
+#[test]
 fn ellipsize_keeping_cuts_before_the_kept_end_then_from_the_start() {
     let r = TextRenderer::load(&FontConfig::default());
     let w = |s: &str| r.measure(s, false, 11);

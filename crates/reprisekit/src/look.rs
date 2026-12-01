@@ -1844,6 +1844,78 @@ mod tests {
     }
 
     #[test]
+    fn a_task_button_too_narrow_for_two_letters_shows_its_icon_alone_centred() {
+        use crate::taskbar::{TaskEntry, TaskRow, TaskbarCounts};
+        crate::pins::fonts();
+        let red = Color::rgb(200, 40, 40);
+        let mut got = Vec::new();
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            let base = theme_for(i);
+            let text = TextRenderer::load(&base.fonts);
+            let shape = base.taskbar_shape();
+            let counts = TaskbarCounts {
+                tasks: 2,
+                ..TaskbarCounts::default()
+            };
+            let mut l1 = TaskbarLayout::compute(&base.metrics, &shape, 1400, true, counts, 60);
+            l1.lay_tasks(&base.metrics, &shape, &[1, 1], TaskRow::AtLeast(1));
+            for s in [1, 2] {
+                let theme = base.scaled(s);
+                let mut l = l1.scaled(s);
+                let icon_px = shape.task_icon * s;
+                let mut icon = Canvas::new(icon_px as u32, icon_px as u32);
+                icon.fill_rect(Rect::new(0, 0, icon_px, icon_px), red);
+                let icon = std::sync::Arc::new(icon);
+                let draw = |l: &TaskbarLayout, titles: [&str; 2]| {
+                    let mut st = empty_taskbar_state();
+                    st.tasks = (titles.iter())
+                        .map(|t| TaskEntry {
+                            title: (*t).to_string(),
+                            active: false,
+                            attention: crate::taskbar::Attention::None,
+                            icon: Some(icon.clone()),
+                            glow: None,
+                        })
+                        .collect();
+                    let mut c = Canvas::new(l.width as u32, l.height as u32);
+                    draw_taskbar(&mut c, &theme, &text, &text, l, &st);
+                    c
+                };
+                let cut = |c: &Canvas, l: &TaskbarLayout, k: usize| c.copy_rect(l.tasks[k]);
+                let first =
+                    |l: &TaskbarLayout, title| fnv(&cut(&draw(l, [title, "Notepad"]), l, 0));
+                assert_ne!(
+                    first(&l, "Wombat"),
+                    first(&l, "Walrus"),
+                    "{i:?} {s}: a roomy button shows its title"
+                );
+                for t in &mut l.tasks[..2] {
+                    t.width = 46 * s;
+                }
+                l.tasks[1].x = l.tasks[0].right() + 4 * s;
+                assert_eq!(
+                    first(&l, "Wombat"),
+                    first(&l, "Walrus"),
+                    "{i:?} {s}: a narrow one shows none"
+                );
+                let a = cut(&draw(&l, ["Wombat", "Notepad"]), &l, 0);
+                let reds: Vec<(i32, i32)> = (0..a.height as i32)
+                    .flat_map(|y| (0..a.width as i32).map(move |x| (x, y)))
+                    .filter(|&(x, y)| a.get(x, y) == red.argb())
+                    .collect();
+                let left = reds.iter().map(|p| p.0).min().expect("the icon is drawn");
+                let right = a.width as i32 - 1 - reds.iter().map(|p| p.0).max().unwrap();
+                assert!(
+                    (left - right).abs() <= 2 * s,
+                    "{i:?} {s}: the icon is centred, {left} px left and {right} px right"
+                );
+                got.push((format!("{i:?} {s}"), fnv(&a)));
+            }
+        }
+        crate::pins::check("look/task_button_icon_alone", &got);
+    }
+
+    #[test]
     fn at_150_percent_text_task_buttons_widen_with_their_titles() {
         use crate::taskbar::{TaskEntry, TaskbarCounts};
         crate::pins::fonts();

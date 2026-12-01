@@ -17,6 +17,9 @@ use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 use unicode_segmentation::UnicodeSegmentation;
 
+/// Fewest characters of a cut label [`TextRenderer::ellipsize_showing`] keeps.
+pub const LEAST_SHOWN: usize = 2;
+
 /// Whether `c` is a format character (Unicode's Cf) or a line or paragraph separator.
 pub fn invisible(c: char) -> bool {
     matches!(
@@ -1485,6 +1488,25 @@ impl TextRenderer {
         }
         let trimmed = text[..end].trim_end();
         format!("{trimmed}...").into()
+    }
+
+    /// [`TextRenderer::ellipsize`], or None when fewer than [`LEAST_SHOWN`] characters of `text`
+    /// would show before the dots: a label that says nothing gives way to its icon.
+    pub fn ellipsize_showing<'t>(
+        &self,
+        text: &'t str,
+        width: i32,
+        bold: bool,
+        size_px: u32,
+    ) -> Option<std::borrow::Cow<'t, str>> {
+        let cut = self.ellipsize(text, width, bold, size_px);
+        if let std::borrow::Cow::Owned(s) = &cut {
+            let kept = s.strip_suffix("...").unwrap_or_default();
+            if kept.chars().count() < LEAST_SHOWN {
+                return None;
+            }
+        }
+        Some(cut)
     }
 
     /// `text` cut to fit `width` with "..." before its last `keep` bytes, which stay whole; once no
