@@ -231,6 +231,12 @@ pub fn carried(r: Rect, from: Rect, to: Rect) -> Rect {
     )
 }
 
+/// `r` let go in work area `to` from another output: each side longer than `to`'s cut to it, the
+/// other kept, then moved inside `to`.
+pub fn dropped(r: Rect, to: Rect) -> Rect {
+    carried(r, to, to)
+}
+
 /// The output box after (`next`) or before box `from` of `boxes`, left to right and then top to
 /// bottom, wrapping past either end; None for a lone output.
 pub fn output_step(boxes: &[Rect], from: usize, next: bool) -> Option<usize> {
@@ -649,6 +655,28 @@ impl Suggestion {
 mod tests {
     use super::*;
     use repriseconf::config::SNAP_DISTANCE_DEFAULT as BAND;
+
+    #[test]
+    fn a_dropped_rect_keeps_each_side_that_fits_and_cuts_one_that_does_not() {
+        let big = Rect::new(720, 0, 1600, 1160);
+        assert_eq!(
+            dropped(Rect::new(1000, -10, 400, 300), big),
+            Rect::new(1000, 0, 400, 300),
+            "a fitting size stays, moved inside"
+        );
+        let taskbar = Rect::new(1920, 0, 1024, 738);
+        assert_eq!(
+            dropped(Rect::new(1900, 20, 1024, 768), taskbar),
+            Rect::new(1920, 0, 1024, 738),
+            "30 px too tall: only the height is cut"
+        );
+        let small = Rect::new(0, 0, 720, 410);
+        assert_eq!(
+            dropped(Rect::new(-78, 88, 1298, 1036), small),
+            small,
+            "too big both ways: the whole area"
+        );
+    }
 
     #[test]
     fn a_carried_rect_keeps_its_place_and_size_in_proportion_and_stays_inside() {

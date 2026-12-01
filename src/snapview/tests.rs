@@ -1727,3 +1727,43 @@ fn a_drop_with_its_title_bar_on_the_output_above_stays_there() {
 fn a_drop_with_its_title_bar_under_the_output_aboves_taskbar_comes_down() {
     assert_eq!(seam_drop("bottom"), 768);
 }
+
+#[test]
+fn a_window_maximized_by_a_drop_on_another_output_restores_on_that_output() {
+    let (mut h, mut c, w, _, big) = two_sizes();
+    h.state.move_to(w, 100, 120);
+    h.roundtrip(&mut c);
+    let before = h.state.win(w).expect("window").frame_rect();
+    caption_drag(&mut h, &mut c, w, &[(1500.0, 300.0), (1500.0, 0.0)]);
+    assert!(h.state.win(w).expect("window").maximized, "maximized");
+    h.state.set_maximized(w, false);
+    h.roundtrip(&mut c);
+    let r = h.state.win(w).expect("window").frame_rect();
+    let bw = h.state.usable_area(Some(&big));
+    assert_eq!(
+        r,
+        Rect::new(1500 - before.width / 2, bw.y, before.width, before.height),
+        "its size where it was let go, inside the big output's work area"
+    );
+}
+
+#[test]
+fn a_window_snapped_by_a_drop_on_another_output_restores_on_that_output() {
+    let (mut h, mut c, w, _, big) = two_sizes();
+    h.state.move_to(w, 100, 120);
+    h.roundtrip(&mut c);
+    let before = h.state.win(w).expect("window").frame_rect();
+    caption_drag(&mut h, &mut c, w, &[(1500.0, 300.0), (3060.0, 700.0)]);
+    let win = h.state.win(w).expect("window");
+    let bw = h.state.usable_area(Some(&big));
+    assert_eq!(
+        win.snapped,
+        Some(Rect::new(
+            bw.right() - before.width,
+            690,
+            before.width,
+            before.height
+        )),
+        "its size where it was let go, inside the big output's work area"
+    );
+}

@@ -470,7 +470,8 @@ impl State {
 
     /// The release of a move: the snap bar's lit tile, else the drop, else, for a title-bar drag
     /// (`caption_drag`), the title bar kept in the usable area. A restore afterwards goes to
-    /// `restore`.
+    /// `restore`, or, when the drop took the window to another output, to its size at the drop's
+    /// place on that output ([`crate::snap::dropped`]).
     pub fn end_move(
         &mut self,
         w: WindowId,
@@ -480,6 +481,9 @@ impl State {
     ) {
         self.wm.snap.end_move();
         self.hide_snap_outline();
+        let Some(at) = self.win(w).map(Window::frame_rect) else {
+            return;
+        };
         if let Some((out, cell, zone)) = crate::snapbarview::take_pick(self) {
             crate::snappickerview::pick(self, w, &out, &cell, zone);
         } else if let Some(d) = target {
@@ -490,6 +494,7 @@ impl State {
             }
             return;
         }
+        let restore = self.restore_on_landing(restore, at);
         let Some(win) = self.win_mut(w) else {
             return;
         };
@@ -498,6 +503,41 @@ impl State {
         } else if win.snapped.is_some() {
             win.snapped = Some(restore);
         }
+    }
+
+    /// Where a window maximized or snapped by a drop with its frame at `at` restores to instead
+    /// of `restore`: `restore` while most of it lies on the output under the pointer, which the
+    /// drop filled, else `restore`'s size at `at`, cut to and kept inside that output's usable area.
+    fn restore_on_landing(&self, restore: Rect, at: Rect) -> Rect {
+        let p = self.pointer_location();
+        let to = self.output_exactly_at(p.x, p.y);
+        let Some(tw) = to.and_then(|to| self.landing_area(restore, &to)) else {
+            return restore;
+        };
+        crate::snap::dropped(Rect::new(at.x, at.y, restore.width, restore.height), tw)
+    }
+
+    /// `to`'s usable area when most of `start` lies on another output, or on none; None when it
+    /// lies mostly on `to` or `to` has no area.
+    fn landing_area(&self, start: Rect, to: &Output) -> Option<Rect> {
+        if self.output_most_over(start).as_ref() == Some(to) {
+            return None;
+        }
+        let tw = self.usable_area(Some(to));
+        (tw.width > 0 && tw.height > 0).then_some(tw)
+    }
+
+    /// The output whose box holds the largest share of `r`; None when `r` lies on none.
+    fn output_most_over(&self, r: Rect) -> Option<Output> {
+        let share = |o: &Output| {
+            let i = r.intersect(&self.layout_box(Some(o)));
+            i64::from(i.width) * i64::from(i.height)
+        };
+        (self.scene.outputs().iter())
+            .map(|o| (share(o), o))
+            .filter(|&(a, _)| a > 0)
+            .max_by_key(|&(a, _)| a)
+            .map(|(_, o)| o.clone())
     }
 
     /// A window let go with its top above the usable area of the output under the pointer comes
