@@ -1202,10 +1202,9 @@ mod tests {
                     l.lay_tasks(&theme0.metrics, &shape, stacks, TaskRow::Shared);
                     l
                 };
-                assert_eq!(
-                    relay(&[1; 30]).more.is_some(),
-                    edge.is_side(),
-                    "{interface:?} {edge:?}: a column out of room ends in a » cell"
+                assert!(
+                    relay(&[1; 60]).more.is_some(),
+                    "{interface:?} {edge:?}: a row or column out of room ends in a » cell"
                 );
                 for s in [1, 2] {
                     let theme = theme0.scaled(s);
@@ -1756,6 +1755,66 @@ mod tests {
             }
         }
         crate::pins::check("look/quick_more", &got);
+    }
+
+    #[test]
+    fn the_task_rows_more_cell_pins_in_every_look_and_state_at_scale_1_and_2() {
+        use crate::taskbar::{Bands, BarSpan, ClockText, Edge, TaskRow, TaskbarCounts};
+        let text = TextRenderer::load(&FontConfig::default());
+        let mut got = Vec::new();
+        let olive = crate::interfaces::blue_theme(crate::blue::Variant::Olive);
+        let mut bars: Vec<(String, Theme, Edge)> = Vec::new();
+        for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            bars.push((format!("{interface:?}"), theme_for(interface), Edge::Bottom));
+            bars.push((
+                format!("{interface:?} Top"),
+                theme_for(interface),
+                Edge::Top,
+            ));
+        }
+        bars.push(("Blue Olive".into(), olive, Edge::Bottom));
+        for (label, base, edge) in bars {
+            let shape = base.taskbar_shape();
+            let span = BarSpan {
+                edge,
+                length: 600,
+                thickness: base.metrics.taskbar_height,
+            };
+            let counts = TaskbarCounts {
+                tasks: 30,
+                ..TaskbarCounts::default()
+            };
+            let mut l1 = TaskbarLayout::compute_on(
+                &base.metrics,
+                &shape,
+                span,
+                true,
+                counts,
+                ClockText::default(),
+                Bands::default(),
+            );
+            l1.lay_tasks(&base.metrics, &shape, &[1; 30], TaskRow::Icons);
+            for s in [1, 2] {
+                let (l, theme) = (l1.scaled(s), base.scaled(s));
+                let r = l.more.expect("thirty icons overrun a 600 px row");
+                let mut drawn = Vec::new();
+                for (name, cell) in quick_more_cells() {
+                    let mut st = empty_taskbar_state();
+                    st.more = cell;
+                    let mut c = Canvas::new(l.width as u32, l.height as u32);
+                    draw_taskbar(&mut c, &theme, &text, &text, &l, &st);
+                    let cut = fnv(&c.copy_rect(r));
+                    let classic_hot = label.starts_with("Classic") && name == "hot";
+                    assert!(
+                        classic_hot || !drawn.contains(&cut),
+                        "{label} {name} {s}: each state draws its own cell"
+                    );
+                    drawn.push(cut);
+                    got.push((format!("{label} {name} {s}"), cut));
+                }
+            }
+        }
+        crate::pins::check("look/task_more", &got);
     }
 
     #[test]

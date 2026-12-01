@@ -401,8 +401,11 @@ pub fn merge_row(
 /// with `pins` and a button per `dialogs` id; `layout` was computed in `m` and `shape`. Windows are
 /// grouped (`plan_buttons`) in the room the idle pins and dialogs leave, then merged (`merge_row`);
 /// `pin_of[w]` is window `w`'s pin and `places[w]` its place. `never` stops shrinking at `GROUP_BELOW`
-/// and leaves the rest out (`group` too, ordering by [`app_places`]); `combine` lays icon-only buttons,
-/// an idle pin being an icon slot (stack of 0). A dialog's button never groups. Returns the slots in row order.
+/// and puts the rest behind the » cell (`group` too, ordering by [`app_places`]); `combine` lays icon-only buttons,
+/// an idle pin being an icon slot (stack of 0). A dialog's button never groups. When the row ends in a
+/// » cell and the slot `active` picks waits behind it, it swaps places with the last button shown
+/// ([`Shown`]), so the active window's button stays on the bar. Returns the slots as shown, and the
+/// mapping back to their stored order.
 #[allow(clippy::too_many_arguments)]
 pub fn lay_slots(
     layout: &mut TaskbarLayout,
@@ -414,7 +417,8 @@ pub fn lay_slots(
     pins: usize,
     dialogs: &[DialogTask],
     mode: TaskbarButtons,
-) -> Vec<Slot> {
+    active: impl Fn(&Slot) -> bool,
+) -> (Vec<Slot>, Shown) {
     let running: std::collections::HashSet<usize> = pin_of.iter().flatten().copied().collect();
     let idle = (0..pins).filter(|k| !running.contains(k)).count() as i32;
     let (_, icon_pitch) = layout.icon_step(shape);
@@ -441,15 +445,61 @@ pub fn lay_slots(
         places
     };
     let slots = merge_row(plan, pins, pin_of, places, dialogs);
-    let stacks: Vec<u8> = slots
-        .iter()
-        .map(|s| match s.dialog {
-            Some(_) => 1,
-            None => s.windows.len().min(u8::MAX as usize) as u8,
-        })
-        .collect();
-    layout.lay_tasks(m, shape, &stacks, task_row(mode));
-    slots
+    let stacks = |slots: &[Slot]| -> Vec<u8> {
+        (slots.iter())
+            .map(|s| match s.dialog {
+                Some(_) => 1,
+                None => s.windows.len().min(u8::MAX as usize) as u8,
+            })
+            .collect()
+    };
+    layout.lay_tasks(m, shape, &stacks(&slots), task_row(mode));
+    let shown = layout.tasks.len();
+    let Some(a) = slots.iter().position(&active).filter(|&a| a >= shown) else {
+        return (slots, Shown::default());
+    };
+    // The active slot may be wider than the one it swaps with (an idle pin's icon), and push itself
+    // behind the » again: then it tries the place before.
+    for t in (0..shown).rev() {
+        let swap = Shown::swap(t, a);
+        let row = swap.order(&slots);
+        layout.lay_tasks(m, shape, &stacks(&row), task_row(mode));
+        if t < layout.tasks.len() {
+            return (row, swap);
+        }
+    }
+    layout.lay_tasks(m, shape, &stacks(&slots), task_row(mode));
+    (slots, Shown::default())
+}
+
+/// Overflow's display mapping of a task row: which stored slot each place shows. The stored order
+/// (pins, anchors, seqs) never follows it, so a drag or a new active window starts from the row as
+/// stored. A swap of two places, so its own inverse.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Shown(Option<(usize, usize)>);
+
+impl Shown {
+    pub fn swap(a: usize, b: usize) -> Shown {
+        Shown((a != b).then_some((a, b)))
+    }
+
+    /// The stored slot place `i` shows, or the place stored slot `i` is shown in.
+    pub fn slot(self, i: usize) -> usize {
+        match self.0 {
+            Some((a, b)) if i == a => b,
+            Some((a, b)) if i == b => a,
+            _ => i,
+        }
+    }
+
+    /// `row` in the other order: stored to shown, or shown to stored.
+    pub fn order<T: Clone>(self, row: &[T]) -> Vec<T> {
+        let mut row = row.to_vec();
+        if let Some((a, b)) = self.0 {
+            row.swap(a, b);
+        }
+        row
+    }
 }
 
 /// A dialog's task button: title by the fallback glyph (none in an `icons_only` row), pushed in while `active`.
@@ -586,6 +636,51 @@ pub fn reorder_row<W>(slots: &[Slot<W>], from: usize, slot: usize) -> Option<Row
         *a = usize::MAX;
     }
     Some((order, anchors))
+}
+
+/// The gap among the stored row's [`row_units`] that gap `gap` among the units of `slots`, a row
+/// shown through `shown`, stands for: before the stored unit holding the stored slot at the shown
+/// unit's first place. By place, so the gap before the swapped-in active button stays in view.
+fn stored_gap<W: Clone>(slots: &[Slot<W>], shown: Shown, gap: usize) -> usize {
+    let stored = row_units(&shown.order(slots));
+    match row_units(slots).get(gap) {
+        Some(u) => {
+            let s = u.start;
+            stored
+                .iter()
+                .position(|u| u.contains(&s))
+                .unwrap_or(stored.len())
+        }
+        None => stored.len(),
+    }
+}
+
+/// [`reorder_row`] for button `from` of `slots`, a row shown through `shown`, dropped into gap
+/// `slot` among its units: the stored row is reordered, so the overflow's swap stays out of the
+/// pins' order and the anchors. Unit ranges index the stored row.
+pub fn reorder_shown<W: Clone>(
+    slots: &[Slot<W>],
+    shown: Shown,
+    from: usize,
+    slot: usize,
+) -> Option<RowOrder> {
+    let d = row_units(slots).iter().position(|u| u.contains(&from))?;
+    if slot == d || slot == d + 1 {
+        return None;
+    }
+    let gap = stored_gap(slots, shown, slot);
+    reorder_row(&shown.order(slots), shown.slot(from), gap)
+}
+
+/// [`insert_pins`] for gap `gap` among the units of `slots`, a row shown through `shown`. Unit
+/// ranges index the stored row.
+pub fn insert_shown<W: Clone>(
+    slots: &[Slot<W>],
+    shown: Shown,
+    gap: usize,
+    n: usize,
+) -> (usize, Vec<(std::ops::Range<usize>, usize)>) {
+    insert_pins(&shown.order(slots), stored_gap(slots, shown, gap), n)
 }
 
 /// The buttons a new layout moved: each key in both `old` and `new` (key and x, in row order) whose x

@@ -504,7 +504,8 @@ impl State {
             i,
             at,
         );
-        let Some((order, anchors)) = crate::taskbar::reorder_row(&bar.slots, i, slot) else {
+        let Some((order, anchors)) = crate::taskbar::reorder_shown(&bar.slots, bar.shown, i, slot)
+        else {
             return i;
         };
         let before = taskslide::row(bar);
@@ -536,7 +537,7 @@ impl State {
         let Some(bar) = self.bar(tree) else {
             return (self.quicklaunch.len(), Vec::new());
         };
-        let (slot, anchors) = crate::taskbar::insert_pins(&bar.slots, gap, n);
+        let (slot, anchors) = crate::taskbar::insert_shown(&bar.slots, bar.shown, gap, n);
         (slot, anchored(bar, &anchors))
     }
 

@@ -177,7 +177,9 @@ pub struct Bar {
     orb_tree: TreeId,
     pub(crate) orb_up: Option<bool>,
     pub layout: TaskbarLayout,
+    /// The task row's slots as shown; `shown` maps them back to their stored order.
     pub slots: Vec<crate::taskbar::Slot<WindowId>>,
+    pub shown: crate::taskbar::Shown,
     pub start_pressed: bool,
     quick_hot: Option<usize>,
     pub quick_pressed: Option<usize>,
@@ -304,17 +306,18 @@ pub(crate) fn app_icon_name<'a>(
 /// An unpinned unit of the task row to anchor: its windows, its dialog's id and its new anchor.
 pub(crate) type Anchored = (Vec<WindowId>, Option<u64>, usize);
 
-/// The windows and dialog behind each of `anchors`' button ranges on `bar` as last drawn, with
+/// The windows and dialog behind each of `anchors`' button ranges in `bar`'s stored row as last drawn, with
 /// their anchors; a window or dialog may have closed since.
 fn anchored(bar: &Bar, anchors: &[(std::ops::Range<usize>, usize)]) -> Vec<Anchored> {
+    let stored = bar.shown.order(&bar.slots);
     anchors
         .iter()
         .map(|(u, anchor)| {
-            let wins = (u.clone().filter_map(|b| bar.slots.get(b)))
+            let wins = (u.clone().filter_map(|b| stored.get(b)))
                 .flat_map(|s| &s.windows)
                 .copied()
                 .collect();
-            (wins, bar.slots.get(u.start).and_then(|s| s.dialog), *anchor)
+            (wins, stored.get(u.start).and_then(|s| s.dialog), *anchor)
         })
         .collect()
 }
@@ -504,6 +507,7 @@ impl State {
             orb_up: None,
             layout: empty_layout(),
             slots: Vec::new(),
+            shown: Default::default(),
             start_pressed: false,
             quick_hot: None,
             quick_pressed: None,

@@ -708,3 +708,64 @@ fn drop_slot_counts_the_buttons_left_of_the_pointer() {
     assert_eq!(l.drop_slot(l.quick[2].x + 20, 10), 3);
     assert_eq!(l.drop_slot(700, 10), 3);
 }
+
+#[test]
+fn a_row_out_of_room_shrinks_its_buttons_to_the_icon_then_ends_in_a_more_cell() {
+    let m = Metrics::default();
+    let shape = TaskbarShape::CLASSIC;
+    let mut l = classic_row(1);
+    l.lay_tasks(&m, &shape, &[1; 4], TaskRow::Shared);
+    assert_eq!((l.tasks.len(), l.more), (4, None), "four buttons fit");
+    for row in [TaskRow::Shared, TaskRow::AtLeast(62), TaskRow::Icons] {
+        l.lay_tasks(&m, &shape, &[1; 40], row);
+        let more = l.more.expect("forty buttons overrun an 800 px row");
+        let last = *l.tasks.last().unwrap();
+        assert_eq!(
+            more.right(),
+            l.tasks_limit(),
+            "{row:?}: the » cell ends the row"
+        );
+        assert_eq!((more.width, more.y, more.height), (14, last.y, last.height));
+        assert!(
+            last.right() + shape.labelled.gap <= more.x,
+            "{row:?}: {last:?} {more:?}"
+        );
+        assert_eq!(l.hit(more.x + 7, more.y + 5), TaskbarHit::More);
+    }
+    l.lay_tasks(&m, &shape, &[1; 40], TaskRow::Shared);
+    assert!(
+        (l.tasks.iter()).all(|r| (ICON_SIZE + 6..=ICON_SIZE + 7).contains(&r.width)),
+        "shared buttons stop shrinking at the icon plus 3 px each side, then share the room to the »"
+    );
+}
+
+#[test]
+fn an_overflowing_rows_last_button_stays_flush_with_the_more_cell_as_the_tray_grows() {
+    let m = Metrics::default();
+    let shape = TaskbarShape::CLASSIC;
+    let mut stacks = [1u8; 40];
+    stacks[0] = 0;
+    stacks[3] = 0;
+    for row in [TaskRow::Shared, TaskRow::AtLeast(62)] {
+        for tray in 0..4 {
+            let mut l = TaskbarLayout::compute(&m, &shape, 800, true, counts(0, 40, tray), 30);
+            l.lay_tasks(&m, &shape, &stacks, row);
+            let more = l.more.expect("forty buttons overrun an 800 px row");
+            let last = *l.tasks.last().unwrap();
+            assert_eq!(
+                last.right() + shape.labelled.gap,
+                more.x,
+                "{row:?}, {tray} tray icons: no hole before the »"
+            );
+            let widths: Vec<i32> = (l.tasks.iter().zip(&l.stacks))
+                .filter(|(_, s)| **s != 0)
+                .map(|(r, _)| r.width)
+                .collect();
+            let (least, most) = (widths.iter().min().unwrap(), widths.iter().max().unwrap());
+            assert!(
+                most - least <= 1,
+                "{row:?}: labelled buttons share the room"
+            );
+        }
+    }
+}
