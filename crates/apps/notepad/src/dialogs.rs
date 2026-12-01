@@ -171,16 +171,18 @@ pub(crate) fn ok_box(text: String, icon: Option<Canvas>) -> MsgBox {
 
 impl Notepad {
     pub(crate) fn go_to_line(&mut self, value: &str) -> bool {
-        let Ok(n) = value.trim().parse::<usize>() else {
-            return false;
-        };
-        if n == 0 {
+        let digits = value.trim();
+        if !digits.bytes().all(|b| b.is_ascii_digit()) || digits.trim_start_matches('0').is_empty()
+        {
+            self.fail(&tr!("go-to-not-a-line"));
             return false;
         }
+        let n = digits.parse::<usize>().unwrap_or(usize::MAX);
         if let Some(gone) = self.go_to_paged(n as u64) {
             return gone;
         }
         if n > self.edit.lines().len() {
+            self.line_past_end();
             return false;
         }
         self.edit.place(
@@ -191,6 +193,10 @@ impl Notepad {
             false,
         );
         true
+    }
+
+    pub(crate) fn line_past_end(&mut self) {
+        self.fail(&tr!("go-to-past-end"));
     }
 
     pub(crate) fn field(form: &Form, id: &str) -> String {

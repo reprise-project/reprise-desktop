@@ -186,20 +186,39 @@ fn go_to_opens_and_closes_as_a_child() {
     assert!(np.children().is_empty());
 }
 
-/// A line number outside the document does not move the caret.
+/// A line number past the last line leaves the caret and says so in a box.
 #[test]
-fn go_to_only_accepts_a_line_that_exists() {
+fn go_to_past_the_last_line_says_it_is_out_of_range() {
     let mut np = Notepad::new(None);
     np.edit = MultiEdit::new("one\ntwo\nthree");
     assert!(np.go_to_line("2"), "line 2 exists");
     assert_eq!(np.edit.caret(), multiedit::Pos { line: 1, col: 0 });
+    assert!(np.asks.up().is_none());
     assert!(!np.go_to_line("9"), "line 9 does not");
     assert_eq!(
         np.edit.caret(),
         multiedit::Pos { line: 1, col: 0 },
         "and the caret stayed"
     );
-    assert!(!np.go_to_line("x"), "nor does a non-number");
+    assert_eq!(
+        np.asks.up().map(|(b, _)| b.fields.text.as_str()),
+        Some("The line number is beyond the total number of lines.")
+    );
+    for bad in ["x", "", "0", "-3"] {
+        np.asks = Asks::new(ASK);
+        assert!(!np.go_to_line(bad), "{bad:?} is not a line");
+        assert_eq!(
+            np.asks.up().map(|(b, _)| b.fields.text.as_str()),
+            Some("Type a line number of 1 or more."),
+            "{bad:?}"
+        );
+    }
+    np.asks = Asks::new(ASK);
+    assert!(!np.go_to_line("99999999999999999999999"));
+    assert_eq!(
+        np.asks.up().map(|(b, _)| b.fields.text.as_str()),
+        Some("The line number is beyond the total number of lines.")
+    );
 }
 
 fn tr() -> TextRenderer {
