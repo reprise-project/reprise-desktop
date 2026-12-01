@@ -833,6 +833,7 @@ fn unlock_side(state: &mut State, side: Side, fade: bool) {
     crate::idle::inhibition_changed(state);
     if !state.desktop_locked() {
         refocus(state, prev);
+        state.rearm_consent();
     }
     crate::access::touch(state);
     state.redraw_all();
