@@ -366,7 +366,7 @@ impl Viewer {
 
     /// On `Event::Wake`: a write that ended lands. Save As's file shows with its folder's
     /// pictures; a turned file's picture shows turned, and a changed one as it is now. A close
-    /// box pressed meanwhile quits.
+    /// box pressed meanwhile quits, unless the write failed with a turn on screen only.
     pub(crate) fn save_woke(&mut self) -> Option<Reply> {
         let done = self.saving.as_ref()?.job.ended()?;
         let Saving {
@@ -389,7 +389,10 @@ impl Viewer {
                     self.load_current();
                 }
             }
-            Err(e) => self.save_failed(&path, e),
+            Err(e) => {
+                close &= !self.turn_unsaved();
+                self.save_failed(&path, e);
+            }
         }
         Some(Reply {
             quit: close,
@@ -451,10 +454,15 @@ impl Viewer {
 
     /// Goes `to`, asking first while the picture is turned on screen only: Yes opens Save As
     /// (a close then goes on once the picture is saved, a step stays), No goes and drops the
-    /// turn, Cancel stays.
+    /// turn, Cancel stays. With Save As already up, a close waits for its save and a step does
+    /// nothing.
     pub(crate) fn leave(&mut self, to: Leave) -> Reply {
         if !self.turn_unsaved() {
             return self.go_to(to);
+        }
+        if let Some(s) = &mut self.saveas {
+            s.quit |= to == Leave::Quit;
+            return Reply::none();
         }
         if (self.questions.iter()).any(|(_, q)| matches!(q, Question::Leave(_))) {
             return Reply::none();

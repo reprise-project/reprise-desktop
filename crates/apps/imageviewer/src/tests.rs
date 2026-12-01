@@ -1742,6 +1742,19 @@ mod saving {
     }
 
     #[test]
+    fn a_close_while_save_as_is_up_on_a_turn_waits_for_its_save() {
+        let dir = folder(&[("a.bmp", 4, 2)]);
+        let mut ctx = test_ctx();
+        let mut v = opened(dir.path().join("a.bmp"));
+        ctrl(&mut v, u32::from(b'r'), &mut ctx);
+        v.saveas_dialog();
+        let r = v.event(MAIN, Event::CloseRequest, &mut ctx);
+        assert!(!r.quit && v.questions.is_empty(), "nothing asked");
+        v.saveas_picked(dir.path().join("turned.png"));
+        assert!(land(&mut v, &mut ctx).quit, "saved, the close goes on");
+    }
+
+    #[test]
     fn save_as_writes_the_picture_turned_as_the_view_shows_it() {
         let dir = tempfile::tempdir().unwrap();
         let png = dir.path().join("pic.png");
@@ -1881,6 +1894,33 @@ mod saving {
             "the close box quits once it landed"
         );
         assert_eq!(std::fs::read(dir.path().join("c.bmp")).unwrap(), b"slow");
+    }
+
+    #[test]
+    fn a_close_box_pressed_while_a_turn_fails_to_save_keeps_the_turn_and_save_as() {
+        let dir = folder(&[("a.bmp", 6, 2)]);
+        let mut ctx = test_ctx();
+        let mut v = opened(dir.path().join("a.bmp"));
+        v.encoder = |_, _, _, _| {
+            std::thread::sleep(Duration::from_millis(200));
+            Err("no room".into())
+        };
+        ctrl(&mut v, u32::from(b'r'), &mut ctx);
+        v.event(MAIN, Event::CloseRequest, &mut ctx);
+        press_button(&mut v, &mut ctx, 0);
+        v.saveas_picked(dir.path().join("turned.png"));
+        assert!(v.saving.is_some());
+        v.event(MAIN, Event::CloseRequest, &mut ctx);
+        assert!(!land(&mut v, &mut ctx).quit, "a failed write stays");
+        assert_eq!(
+            error(&v).as_deref(),
+            Some("Cannot save turned.png: no room")
+        );
+        assert_eq!(v.view.turns, 1);
+        assert!(v.saveas.is_some(), "Save As stays up");
+        v.encoder = |_, _, _, _| Ok(b"saved".to_vec());
+        v.saveas_picked(dir.path().join("turned.png"));
+        assert!(land(&mut v, &mut ctx).quit, "saved, the close goes on");
     }
 
     #[test]
