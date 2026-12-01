@@ -706,12 +706,10 @@ fn entry_with(
     } = followed;
     let is_dir = mount_root || meta.as_ref().is_some_and(|m| m.is_dir());
     let mime = (!is_dir).then(|| globs.mime_of_name(&file_name)).flatten();
-    let own = match symlink {
-        true => std::fs::symlink_metadata(&path).ok(),
-        false => meta.clone(),
-    };
+    let (size, mtime) =
+        reprisefs::listing::own_size_modified(&path, symlink, meta.as_ref()).unwrap_or((0, None));
     let facts = Facts {
-        size: own.as_ref().map_or(0, |m| m.len()),
+        size,
         type_text: reprisefs::listing::type_text(
             globs,
             &path,
@@ -719,10 +717,7 @@ fn entry_with(
             shortcut.as_ref(),
             mime.as_deref(),
         ),
-        mtime: (own.as_ref())
-            .and_then(|m| m.modified().ok())
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| d.as_secs() as i64),
+        mtime,
     };
     if is_dir {
         let icon = folder_icon.unwrap_or_else(|| "folder".into());
