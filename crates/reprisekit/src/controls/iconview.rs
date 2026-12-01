@@ -293,6 +293,17 @@ pub fn move_selection(current: Option<usize>, cells: &[Rect], dir: IconMove) -> 
     }
 }
 
+/// [`move_selection`] over icons at free cells, as on the desktop: Home and End pick the first
+/// and last icon down the columns, left to right, wherever they sit in `cells`.
+pub fn move_free_selection(current: Option<usize>, cells: &[Rect], dir: IconMove) -> Option<usize> {
+    let place = |(_, c): &(usize, &Rect)| (c.x, c.y);
+    match dir {
+        IconMove::Home => cells.iter().enumerate().min_by_key(place).map(|(i, _)| i),
+        IconMove::End => cells.iter().enumerate().max_by_key(place).map(|(i, _)| i),
+        _ => move_selection(current, cells, dir),
+    }
+}
+
 pub fn shortcut_overlay(scale: i32) -> Canvas {
     let s = scale.max(1);
     let mut c = Canvas::new(11 * s as u32, 11 * s as u32);
@@ -1266,6 +1277,24 @@ mod tests {
         assert_eq!(mv(5, Right), Some(3));
         assert_eq!(mv(3, Home), Some(0));
         assert_eq!(mv(3, End), Some(5));
+    }
+
+    #[test]
+    fn free_home_and_end_go_by_column_then_row() {
+        use IconMove::*;
+        let area = Rect::new(0, 0, 800, 600);
+        let at = |c, r| cell_rect(Cell::square(CELL), area, c, r);
+        let cells = [at(0, 1), at(0, 0), at(5, 0), at(0, 2), at(3, 4)];
+        let mv = |cur, dir| move_free_selection(cur, &cells, dir);
+        assert_eq!(
+            mv(Some(3), End),
+            Some(2),
+            "the icon in the rightmost column"
+        );
+        assert_eq!(mv(Some(3), Home), Some(1), "the top of the first column");
+        assert_eq!(mv(None, End), Some(2));
+        assert_eq!(mv(Some(1), Down), Some(0));
+        assert_eq!(move_free_selection(None, &[], End), None);
     }
 
     #[test]
