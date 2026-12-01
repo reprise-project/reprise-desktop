@@ -380,6 +380,8 @@ mod tests {
             ex.tree_follow(&place, &mut ctx);
             assert_eq!(ex.tree.selected, Some(path), "{place:?}");
         }
+        ex.tree_follow(&Place::Network("smb://host/".into()), &mut ctx);
+        assert_eq!(ex.tree.selected, None, "a place with no node lights none");
     }
 
     #[test]

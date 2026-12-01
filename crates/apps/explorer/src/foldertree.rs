@@ -637,15 +637,24 @@ fn has_subfolder(dir: &std::path::Path, inp: &Inputs) -> bool {
     })
 }
 
+/// The places a walk down the tree to `place` passes: [`Place::nav_chain_in`] in the navigation
+/// pane, else [`Place::chain_in`].
+pub(crate) fn chain(tree: &TreeView, place: &Place, mounts: &[PathBuf]) -> Vec<Place> {
+    match tree.style {
+        treeview::Style::Nav => place.nav_chain_in(mounts),
+        _ => place.chain_in(mounts),
+    }
+}
+
 /// The path of the node standing for `place`, without expanding or filling anything: the
-/// [`Place::chain_in`] chain matched against the nodes already held. `None` when the tree has not been walked that far.
+/// [`chain`] matched against the nodes already held. `None` when the tree has not been walked that far.
 pub fn path_of(
     tree: &TreeView,
     places: &[Place],
     place: &Place,
     mounts: &[PathBuf],
 ) -> Option<Vec<usize>> {
-    let chain = place.chain_in(mounts);
+    let chain = chain(tree, place, mounts);
     let (mut path, k) = start(tree, places, &chain)?;
     for want in &chain[k + 1..] {
         let i = child_index(tree, places, &path, want)?;
@@ -707,7 +716,7 @@ pub fn refill_path(
 /// The places whose nodes [`follow_with`] fills on its way to `place`: from the first one not yet
 /// read, every place left on the chain.
 pub fn to_fill(tree: &TreeView, places: &[Place], place: &Place, mounts: &[PathBuf]) -> Vec<Place> {
-    let chain = place.chain_in(mounts);
+    let chain = chain(tree, place, mounts);
     let Some((mut path, first)) = start(tree, places, &chain) else {
         return Vec::new();
     };
@@ -728,9 +737,10 @@ pub fn to_fill(tree: &TreeView, places: &[Place], place: &Place, mounts: &[PathB
     Vec::new()
 }
 
-/// Walk the tree down to `place`, expanding and filling what it takes, and select it. The chain is
-/// [`Place::chain_in`] over the cached mounts, so a folder is reached through Computer and the drive
-/// whose mount owns it. The caller scrolls the selection into view.
+/// Walk the tree down to `place`, expanding and filling what it takes, and select it; with no node
+/// to start from, nothing is selected. The [`chain`] is over the cached mounts, so a folder is
+/// reached through Computer and the drive whose mount owns it. The caller scrolls the selection
+/// into view.
 /// A node whose place `read` holds ([`read_kids`] of it) fills from there; any other is read here.
 /// Gives the places filled, each with [`fill_with`]'s answer.
 pub fn follow_with(
@@ -742,8 +752,9 @@ pub fn follow_with(
     mut read: Chain,
 ) -> Vec<(Place, bool)> {
     let mut filled = Vec::new();
-    let chain = place.chain_in(inp.drive_mounts);
+    let chain = chain(tree, place, inp.drive_mounts);
     let Some((mut path, first)) = start(tree, places, &chain) else {
+        tree.selected = None;
         return filled;
     };
     for (k, want) in chain.iter().enumerate().skip(first) {

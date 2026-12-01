@@ -426,7 +426,7 @@ impl Explorer {
         if self.tree_path_of(place).is_some() {
             return;
         }
-        let chain = place.chain_in(&self.drive_mounts);
+        let chain = foldertree::chain(&self.tree, place, &self.drive_mounts);
         let Some(k) = chain.iter().rposition(|p| self.tree_path_of(p).is_some()) else {
             return;
         };
