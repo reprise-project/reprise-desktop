@@ -851,7 +851,7 @@ fn recycle_bin_menu_greys_empty_and_entry_cannot_be_trashed() {
 #[test]
 fn a_slideshow_adds_next_desktop_background_after_refresh() {
     let (items, commands) = desktop_menu(Pastable::Nothing, true, None, true);
-    assert_eq!(items.len(), 13);
+    assert_eq!(items.len(), 14);
     assert_eq!(commands[2], Some(DesktopCommand::Refresh));
     assert_eq!(commands[3], Some(DesktopCommand::NextBackground));
     assert_eq!(commands[4], Some(DesktopCommand::OpenTerminal));
@@ -863,14 +863,14 @@ fn a_slideshow_adds_next_desktop_background_after_refresh() {
     assert!(matches!(items[5], MenuItem::Separator));
     assert_eq!(
         desktop_menu(Pastable::Nothing, true, None, false).0.len(),
-        12
+        13
     );
 }
 
 #[test]
 fn with_the_files_off_the_desktop_menu_greys_new_and_paste() {
     let (items, commands) = desktop_menu(Pastable::Files, false, None, false);
-    for i in [5, 6, 8] {
+    for i in [5, 6, 7, 9] {
         assert!(
             matches!(items[i], MenuItem::Entry { enabled: false, .. }),
             "row {i} is greyed with the desktop's files off"
@@ -878,20 +878,20 @@ fn with_the_files_off_the_desktop_menu_greys_new_and_paste() {
         assert_eq!(commands[i], None, "row {i} does nothing");
     }
     // New keeps its submenu arrow, greyed.
-    assert!(matches!(items[8], MenuItem::Entry { submenu: true, .. }));
-    for i in [0, 1, 2, 3, 10, 11] {
+    assert!(matches!(items[9], MenuItem::Entry { submenu: true, .. }));
+    for i in [0, 1, 2, 3, 11, 12] {
         assert!(matches!(items[i], MenuItem::Entry { enabled: true, .. }));
     }
     assert_eq!(commands[2], Some(DesktopCommand::Refresh));
     assert_eq!(commands[3], Some(DesktopCommand::OpenTerminal));
-    assert_eq!(commands[10], Some(DesktopCommand::Settings));
-    assert_eq!(commands[11], Some(DesktopCommand::AboutReprise));
+    assert_eq!(commands[11], Some(DesktopCommand::Settings));
+    assert_eq!(commands[12], Some(DesktopCommand::AboutReprise));
 }
 
 #[test]
 fn desktop_menu_lists_its_commands_with_separators() {
     let (items, commands) = desktop_menu(Pastable::Nothing, true, None, false);
-    assert_eq!(items.len(), 12);
+    assert_eq!(items.len(), 13);
     assert_eq!(commands[0], Some(DesktopCommand::ArrangeIcons));
     assert!(matches!(items[0], MenuItem::Entry { submenu: true, .. }));
     assert_eq!(commands[1], Some(DesktopCommand::Widgets));
@@ -911,18 +911,18 @@ fn desktop_menu_lists_its_commands_with_separators() {
     assert!(matches!(items[5], MenuItem::Entry { enabled: false, .. }));
     assert!(matches!(items[6], MenuItem::Entry { enabled: false, .. }));
     assert_eq!(commands[5], None);
-    assert!(matches!(items[7], MenuItem::Separator));
-    assert_eq!(commands[8], Some(DesktopCommand::New));
-    assert!(matches!(items[8], MenuItem::Entry { submenu: true, .. }));
-    assert!(matches!(items[9], MenuItem::Separator));
-    assert_eq!(commands[10], Some(DesktopCommand::Settings));
-    assert!(matches!(
-        &items[10],
-        MenuItem::Entry { label, mnemonic: Some(0), .. } if label == "Reprise Settings"
-    ));
-    assert_eq!(commands[11], Some(DesktopCommand::AboutReprise));
+    assert!(matches!(items[8], MenuItem::Separator));
+    assert_eq!(commands[9], Some(DesktopCommand::New));
+    assert!(matches!(items[9], MenuItem::Entry { submenu: true, .. }));
+    assert!(matches!(items[10], MenuItem::Separator));
+    assert_eq!(commands[11], Some(DesktopCommand::Settings));
     assert!(matches!(
         &items[11],
+        MenuItem::Entry { label, mnemonic: Some(0), .. } if label == "Reprise Settings"
+    ));
+    assert_eq!(commands[12], Some(DesktopCommand::AboutReprise));
+    assert!(matches!(
+        &items[12],
         MenuItem::Entry { label, mnemonic: Some(0), .. } if label == "About Reprise"
     ));
     let (items, commands) = new_menu(&[]);
@@ -979,7 +979,7 @@ fn desktop_menu_lists_its_commands_with_separators() {
     assert_eq!(commands[5], Some(DesktopCommand::Paste));
     assert_eq!(commands[6], Some(DesktopCommand::PasteShortcut));
     let (items, _) = desktop_menu(Pastable::Nothing, true, None, false);
-    for i in [0, 1, 2, 3, 5, 6, 8, 10, 11] {
+    for i in [0, 1, 2, 3, 5, 6, 7, 9, 11, 12] {
         assert!(matches!(
             items[i],
             MenuItem::Entry {
@@ -3013,6 +3013,28 @@ fn the_undo_rows_click_takes_only_the_entry_it_named() {
     h.state.desktop_command(DesktopCommand::Undo(top), None);
     h.until("the undo", undone);
     assert!(desk.join("New Folder").is_dir() && !later.exists());
+}
+
+#[test]
+fn undo_is_greyed_with_nothing_to_undo() {
+    let (items, commands) = desktop_menu(Pastable::Nothing, true, None, false);
+    assert!(matches!(
+        &items[7],
+        MenuItem::Entry { label, enabled: false, shortcut: Some(keys), .. }
+            if label == "Undo" && keys == "Ctrl+Z"
+    ));
+    assert_eq!(commands[7], None);
+}
+
+#[test]
+fn the_desktop_menu_pins_in_every_look_at_scale_1_and_2() {
+    let entry = "1:1".parse().unwrap();
+    let menus = [
+        ("nothing to undo", None),
+        ("undo new", Some((entry, "Undo New", true))),
+    ]
+    .map(|(name, undo)| (name, desktop_menu(Pastable::Nothing, true, undo, false).0));
+    pin_menus(&menus, "tests/pins/desktop_menu.txt");
 }
 
 #[test]

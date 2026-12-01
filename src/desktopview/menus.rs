@@ -54,8 +54,9 @@ pub enum Pastable {
 /// Settings and About Reprise. Paste and Paste Shortcut are greyed unless `paste` offers them
 /// ([`Pastable`]). With `show_files` false, New
 /// and the Paste pair are greyed (what they make would land in ~/Desktop, which
-/// is not shown). `undo` (the entry the history's head names, its "Undo New", and whether it can
-/// run now) adds its row under the Paste pair, greyed while it cannot or the files are off. While a
+/// is not shown). Under the Paste pair, Undo names `undo` (the entry the history's head names, its
+/// "Undo New", and whether it can run now), greyed while it cannot, the files are off or there is
+/// nothing to undo. While a
 /// `slideshow` runs, "Next desktop background" follows Refresh, ahead of Open in Terminal.
 pub fn desktop_menu(
     paste: Pastable,
@@ -97,19 +98,13 @@ pub fn desktop_menu(
         SEP,
         paste(&tr!("desk-menu-paste"), Paste),
         paste(&tr!("desk-menu-paste-shortcut"), PasteShortcut),
+        undo_row(undo, show_files),
         SEP,
         new,
         SEP,
         (entry(&tr!("desk-menu-reprise-settings")), Some(Settings)),
         (entry(&tr!("desk-menu-about-reprise")), Some(AboutReprise)),
     ];
-    if let Some((id, label, live)) = undo {
-        let live = live && show_files;
-        let row = entry(&format!("&{label}"))
-            .shortcut(Some("Ctrl+Z".into()))
-            .enabled(live);
-        rows.insert(7, (row, live.then_some(Undo(id))));
-    }
     if slideshow {
         rows.insert(
             3,
@@ -120,6 +115,23 @@ pub fn desktop_menu(
         );
     }
     split(rows)
+}
+
+/// The desktop menu's Undo row: the entry `undo` names, live when it can run and the files show;
+/// plain Undo, greyed, with nothing to undo.
+fn undo_row(
+    undo: Option<(reprisefs::undo::EntryId, &str, bool)>,
+    show_files: bool,
+) -> (MenuItem, Option<DesktopCommand>) {
+    let (label, command) = match undo {
+        Some((id, label, live)) => (
+            format!("&{label}"),
+            (live && show_files).then_some(DesktopCommand::Undo(id)),
+        ),
+        None => (tr!("desk-menu-undo"), None),
+    };
+    let row = entry(&label).shortcut(Some("Ctrl+Z".into()));
+    (row.enabled(command.is_some()), command)
 }
 
 /// New's rows: Folder and Shortcut..., then Text Document with the `templates` under it, then
