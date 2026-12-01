@@ -139,8 +139,9 @@ pub fn verdict(old: &str, typed: &str, existing: &[String]) -> Verdict {
     if typed.is_empty() || typed == old {
         return Verdict::Cancel;
     }
-    if typed.contains('/') || typed.contains('\0') {
-        return Verdict::Refuse(tr!("rename-bad-characters"));
+    if let Some(bad) = typed.chars().find(|&c| c == '/' || c == '\0') {
+        let char = if bad == '/' { "/" } else { "nul" };
+        return Verdict::Refuse(tr!("rename-bad-character", char = char));
     }
     // `rename` would refuse `.` and `..` with a bare errno, so they get the box's wording.
     if typed == "." || typed == ".." {
@@ -295,17 +296,17 @@ mod tests {
     }
 
     #[test]
-    fn a_separator_or_a_null_is_refused_naming_the_separator() {
+    fn a_separator_or_a_null_is_refused_naming_the_character_typed() {
         let none: Vec<String> = vec![];
-        for bad in ["a/b.txt", "a\0b.txt"] {
-            match verdict("a.txt", bad, &none) {
-                Verdict::Refuse(text) => {
-                    assert!(text.starts_with("A file name cannot contain"), "{text}");
-                    assert!(text.contains('/'), "{text}");
-                }
-                other => panic!("{bad}: {other:?}"),
-            }
-        }
+        let refused = |typed| verdict("a.txt", typed, &none);
+        assert_eq!(
+            refused("a/b.txt"),
+            Verdict::Refuse("A file name cannot contain the character '/'.".into())
+        );
+        assert_eq!(
+            refused("a\0b.txt"),
+            Verdict::Refuse("A file name cannot contain the null character.".into())
+        );
     }
 
     #[test]
