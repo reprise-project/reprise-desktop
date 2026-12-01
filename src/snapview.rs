@@ -969,10 +969,11 @@ impl State {
             let m = &self.config.theme.metrics;
             let (cw, ch) =
                 FrameGeometry::client_size_for_total(m, n.width, n.height, false, chrome);
+            let most = crate::window::area_client(m, tw, chrome);
             if let Some(win) = self.win_mut(w) {
                 win.resize_anchor = None;
             }
-            self.request_size(w, cw, ch);
+            self.request_size_within(w, (cw, ch), Some(most));
         }
     }
 
