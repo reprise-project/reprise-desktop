@@ -155,7 +155,7 @@ pub fn keyboard(a: Area) -> Form {
         a,
         "shortcuts_group",
         262,
-        138 + a.dh,
+        138 + a.foot + a.dh,
         &tr!("pages-input-shortcuts"),
     ));
     items.push(Item::check(
@@ -196,7 +196,7 @@ pub fn keyboard(a: Area) -> Form {
         y,
         &tr!("pages-input-delete"),
     ));
-    let y = 408 + a.dh;
+    let y = 408 + a.foot + a.dh;
     items.push(group(
         a,
         "osd_group",

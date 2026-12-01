@@ -54,7 +54,10 @@ fn sound_opens_sounds_and_audio_devices() {
 #[test]
 fn the_sound_header_is_the_note_and_its_button() {
     reprisekit::pins::fonts();
-    let wide = Area { w: 700, dh: 0 };
+    let wide = Area {
+        w: 700,
+        ..Area::MIN
+    };
     let page = |a: Area| sound(a, &sound_themes());
     let button = |a: Area| page(a).item(AUDIO_DEVICES).unwrap().rect;
     let header = |a: Area| Rect::new(X, 44, a.w, button(a).bottom() - 44);
@@ -463,7 +466,10 @@ fn privacy_holds_app_permissions_history_and_the_sharing_border() {
     );
     assert_eq!(rect(&s, p, "sharing_group"), Rect::new(20, 401, 358, 48));
     assert_eq!(rect(&s, p, "capture_border"), Rect::new(GX, 423, 13, 13));
-    let tall = Area { w: 358, dh: 41 };
+    let tall = Area {
+        dh: 41,
+        ..Area::MIN
+    };
     let clip = privacy(tall).item(crate::clipaccess::LIST).unwrap().rect;
     assert_eq!(
         (permissions(tall).height, clip.height),

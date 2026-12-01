@@ -60,7 +60,11 @@ fn the_thunderbolt_page_geometry() {
 
 #[test]
 fn the_list_grows_with_the_page() {
-    let a = Area { w: 500, dh: 100 };
+    let a = Area {
+        w: 500,
+        dh: 100,
+        ..Area::MIN
+    };
     let f = thunderbolt(a);
     let r = f.item(TB_LIST).unwrap().rect;
     assert_eq!((r.width, r.height), (500, 308));

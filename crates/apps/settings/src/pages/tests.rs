@@ -382,6 +382,19 @@ fn the_side_lists_move_with_their_pages() {
     );
 }
 
+/// A window shorter than the sheet cuts off the pages' free foot before anything else.
+#[test]
+fn a_window_shorter_than_the_sheet_takes_the_foot_first() {
+    let s = built();
+    let (w, h) = s.size;
+    let foot = |cut: i32| Area::shown(&s, (w, h - cut)).foot;
+    assert_eq!(
+        [foot(0), foot(10), foot(FOOT), foot(60)],
+        [FOOT, FOOT - 10, 0, 0]
+    );
+    assert_eq!(Area::of(&s).foot, FOOT);
+}
+
 fn themes() -> Vec<String> {
     vec!["hicolor".into(), "Adwaita".into()]
 }

@@ -714,7 +714,10 @@ fn the_taskbar_customize_stays_beside_its_row_on_a_wide_page_and_the_note_takes_
     reprisekit::pins::fonts();
     let text = TextRenderer::load(&FontConfig::default());
     let px = Theme::default().fonts.size_px;
-    let wide = super::super::desktop::taskbar(Area { w: 1100, dh: 0 });
+    let wide = super::super::desktop::taskbar(Area {
+        w: 1100,
+        ..Area::MIN
+    });
     let at = |id: &str| wide.item(id).unwrap().rect;
     assert_eq!(at(TRAY_CUSTOMIZE), Rect::new(294, 203, 84, 23));
     assert_eq!(

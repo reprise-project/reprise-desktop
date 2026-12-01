@@ -543,7 +543,11 @@ mod tests {
                 y("mode"),
             )
         };
-        let large = Area { w: 1500, dh: 600 };
+        let large = Area {
+            w: 1500,
+            dh: 600,
+            ..Area::MIN
+        };
         assert_eq!(at(large), at(Area::MIN));
     }
 

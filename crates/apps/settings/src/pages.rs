@@ -172,11 +172,22 @@ pub(crate) const TRACK_MAX: i32 = 300;
 pub struct Area {
     pub w: i32,
     pub dh: i32,
+    /// What of [`FOOT`] shows: all of it unless a window shorter than the sheet cuts it off.
+    pub foot: i32,
 }
+
+/// The height a page at [`Area::MIN`] leaves free under its last row, which a long list may take
+/// ([`shortcuts`], the File types list) while the window shows it. A window shorter than the
+/// sheet cuts it off first, so such a page still ends where the others do.
+pub const FOOT: i32 = 34;
 
 impl Area {
     /// The smallest area, a [`CLIENT`] sized sheet's: the column runs x 20..378.
-    pub const MIN: Area = Area { w: 358, dh: 0 };
+    pub const MIN: Area = Area {
+        w: 358,
+        dh: 0,
+        foot: FOOT,
+    };
 
     /// The area of a list sheet of client `size` (the list included) whose list takes
     /// `advance` ([`PropSheet::list_advance`]), no smaller than [`Area::MIN`].
@@ -185,6 +196,7 @@ impl Area {
         Area {
             w: w.max(Area::MIN.w),
             dh: (size.1 - CLIENT.1).max(0),
+            foot: FOOT,
         }
     }
 
@@ -193,7 +205,7 @@ impl Area {
     }
 
     /// The area of `sheet` showing `shown` of it: one cut short scrolls its pages down, so they
-    /// leave the scrollbar room and none scrolls sideways for it.
+    /// leave the scrollbar room and none scrolls sideways for it, and loses [`FOOT`] first.
     pub fn shown(sheet: &PropSheet, shown: (i32, i32)) -> Area {
         let a = Area::of_size(sheet.size, sheet.list_advance());
         if shown.1 >= sheet.size.1 {
@@ -201,6 +213,7 @@ impl Area {
         }
         Area {
             w: (a.w - sheet.page_bar_len()).max(Area::MIN.w),
+            foot: (FOOT - (sheet.size.1 - shown.1)).max(0),
             ..a
         }
     }
@@ -350,11 +363,11 @@ fn cleared_text(state: Clearing) -> String {
 }
 
 /// The Keyboard page's Shortcuts list, inside its group box under the shortcut
-/// sheet's row. Three rows show at [`Area::MIN`], more with extra page height; the
-/// rest scroll, so Action takes what the scrollbar leaves
-/// ([`fit_shortcut_columns`]; 194 px beside a 16 px bar).
+/// sheet's row, taking the page's [`FOOT`]: five rows show at [`Area::MIN`], more
+/// with extra page height; the rest scroll, so Action takes what the scrollbar
+/// leaves ([`fit_shortcut_columns`]; 194 px beside a 16 px bar).
 pub fn shortcuts(a: Area) -> Rect {
-    Rect::new(GX, 298, a.gw(), 74 + a.dh)
+    Rect::new(GX, 298, a.gw(), 74 + a.foot + a.dh)
 }
 pub const SHORTCUT_COLUMNS: [(Label, i32); 2] =
     [(|| tr!("pages-keys"), 120), (|| tr!("pages-action"), 194)];
