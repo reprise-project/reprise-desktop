@@ -7,15 +7,17 @@
 use crate::art::glyph::Glyph;
 use crate::classic::frame::{Chrome, caption_buttons};
 use crate::classic::widgets::{Arrow, DROP_W, draw_caption, draw_disabled_label};
+use crate::look::styled;
 use crate::look::widgets::{
     dialog_banded, draw_arrow_button, draw_button, draw_dialog_band, draw_field_frame,
-    draw_scrollbar,
+    draw_menu_title_lit, draw_scrollbar,
 };
 use crate::paint::Paint;
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, EdgeStyle, Rect};
+use crate::style::State;
 use crate::text::{Align, TextRenderer};
-use crate::theme::{TextUnits, Theme};
+use crate::theme::{Color, TextUnits, Theme};
 
 pub type Frames<'a> = &'a dyn Fn(&mut Canvas, Rect, &str, bool, Chrome) -> Rect;
 
@@ -60,12 +62,20 @@ pub fn draw_window(
         let bar = Rect::new(inner.x, y, inner.width, u(19));
         c.fill_rect(bar, cs.menu);
         let row = |x: i32| Rect::new(x, bar.y + u(2), u(80), u(13));
+        let (normal, disabled, selected) = (
+            tr!("sample-normal"),
+            tr!("sample-disabled"),
+            tr!("sample-selected"),
+        );
         let mut x = f.x + u(10);
-        text.draw(c, row(x), "Normal", false, cs.menu_text, Align::Left, px);
-        x += text.measure("Normal", false, px) + u(12);
-        draw_disabled_label(c, text, p, row(x), "Disabled", Align::Left, px);
-        x += text.measure("Disabled", false, px) + u(12);
-        text.draw(c, row(x), "Selected", false, cs.menu_text, Align::Left, px);
+        text.draw(c, row(x), &normal, false, cs.menu_text, Align::Left, px);
+        x += text.measure(&normal, false, px) + u(12);
+        draw_disabled_label(c, text, p, row(x), &disabled, Align::Left, px);
+        x += text.measure(&disabled, false, px) + u(12);
+        let w = text.measure(&selected, false, px) + u(2 * SELECTED_PAD);
+        let lit = Rect::new(x - u(SELECTED_PAD), bar.y + u(1), w, u(17));
+        let ink = draw_selected(c, p, lit);
+        text.draw(c, row(x), &selected, false, ink, Align::Left, px);
         y = bar.bottom();
     }
     if client {
@@ -87,8 +97,24 @@ pub fn draw_window(
             draw_arrow_button(c, g, down, Arrow::Down, true);
         }
         let tr = Rect::new(inner.x + u(2), inner.y + u(2), inner.width, u(13));
-        text.draw(c, tr, "Window Text", true, cs.window_text, Align::Left, px);
+        let label = tr!("sample-window-text");
+        text.draw(c, tr, &label, true, cs.window_text, Align::Left, px);
     }
+}
+
+/// How far the menu bar's Selected highlight reaches past its text on each side, px at 100%.
+const SELECTED_PAD: i32 = 6;
+
+/// The highlight behind the menu bar's Selected item, drawn as the look lights a menu bar title;
+/// the ink for its text.
+fn draw_selected(c: &mut Canvas, p: &Paint, r: Rect) -> Color {
+    if let Some(st) = p.look.style()
+        && styled::menu::draw_title(st, c, r, State::Hot, p.s)
+    {
+        return p.cs.menu_text;
+    }
+    draw_menu_title_lit(c, p, r);
+    p.cs.hilight_text
 }
 
 fn draw_sample_scrollbar(c: &mut Canvas, p: &Paint, inner: Rect) {
@@ -170,7 +196,7 @@ pub fn draw_message_box(
         text,
         p,
         ok,
-        "OK",
+        &tr!("ok"),
         false,
         Interaction::Idle,
         true,
@@ -265,7 +291,7 @@ pub fn draw_appearance(
         theme,
         text,
         grown(Rect::new(16, 8, 305, 139), dw, dh),
-        "Inactive Window",
+        &tr!("sample-inactive-window"),
         false,
         false,
         false,
@@ -276,7 +302,7 @@ pub fn draw_appearance(
         theme,
         text,
         grown(Rect::new(20, 31, 323, 121), dw, dh),
-        "Active Window",
+        &tr!("sample-active-window"),
         true,
         true,
         true,
@@ -305,7 +331,7 @@ pub fn draw_themes(
         theme,
         text,
         Rect::new(22, 31, 231, 113),
-        "Active Window",
+        &tr!("sample-active-window"),
         true,
         true,
         true,
@@ -347,6 +373,41 @@ mod tests {
         assert_eq!(below, 5, "Tahoma's g reaches 17 px under the caption");
         assert_eq!(c.get(95, 143 + below), cs.button_hilight.argb());
         assert_eq!(c.get(166, 166 + below), cs.button_dk_shadow.argb());
+    }
+
+    #[test]
+    fn the_menu_bars_selected_item_is_lit_as_the_looks_menu_bar_title() {
+        use crate::interface::Interface;
+        use crate::interfaces::theme_for;
+        let text = TextRenderer::load(&FontConfig::default());
+        for (name, theme) in [
+            ("classic", Theme::default()),
+            ("blue", theme_for(Interface::Blue)),
+            ("glass", theme_for(Interface::Glass)),
+        ] {
+            let cs = &theme.colors;
+            let ink = match name {
+                "glass" => cs.menu_text,
+                _ => cs.hilight_text,
+            };
+            let c = draw_appearance(&theme, &text, None, APPEARANCE_SIZE, 0);
+            let bar = (40..100)
+                .find(|&y| (60..100).all(|x| c.get(x, y) == cs.menu.argb()))
+                .expect("the menu bar");
+            // The highlight's top row runs over the bar, above the text.
+            let lit = |x: i32| c.get(x, bar + 1) != cs.menu.argb();
+            let first = (60..c.width as i32)
+                .find(|&x| lit(x))
+                .unwrap_or_else(|| panic!("{name}: no highlight on the menu bar"));
+            let last = (first..c.width as i32)
+                .take_while(|&x| lit(x))
+                .last()
+                .unwrap();
+            assert!(first > 100, "{name}: only Selected is lit, from x {first}");
+            assert!(last - first > 40, "{name}: the highlight spans the word");
+            let inked = (first..=last).any(|x| (bar..bar + 19).any(|y| c.get(x, y) == ink.argb()));
+            assert!(inked, "{name}: Selected is inked in {ink:?}");
+        }
     }
 
     #[test]

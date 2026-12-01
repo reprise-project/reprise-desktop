@@ -1,5 +1,5 @@
-Light Personalize @1 7deeb92d1c327901
-Light Personalize @2 eb62bde732be785c
+Light Personalize @1 5fcfce5e701fde7f
+Light Personalize @2 c08870a07d405dfc
 Light Taskbar & Windows @1 3e45acd9a15770ea
 Light Taskbar & Windows @2 588d5db5ec7edc37
 Light Display & Sound @1 dcadf2686dd8aff4
@@ -12,8 +12,8 @@ Light Network @1 280620e48b6cf324
 Light Network @2 536e6b61ea9fd4b3
 Light System @1 24e24480711a18bd
 Light System @2 79d115b33548bd74
-Dark Personalize @1 6202d7ed6a1cc1b1
-Dark Personalize @2 4557e3f7e3773ce7
+Dark Personalize @1 9a98601782557f53
+Dark Personalize @2 49548a40565401bf
 Dark Taskbar & Windows @1 f6314b3751544116
 Dark Taskbar & Windows @2 5b0a4c3a09885a2c
 Dark Display & Sound @1 7fa892d92bfdfc75

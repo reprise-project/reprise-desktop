@@ -166,7 +166,7 @@ fn draw_on(
         };
         let mut o = 0;
         if flat && lit == Some(i) {
-            c.fill_rect(r, cs.hilight);
+            crate::look::widgets::draw_menu_title_lit(c, p, r);
             ink = cs.hilight_text;
         } else if !flat && open == Some(i) {
             c.edge_t(r, EdgeStyle::ButtonSunken, cs, s);
