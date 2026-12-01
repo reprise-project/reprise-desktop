@@ -509,6 +509,16 @@ impl Expected {
         }
         self.shared.contains(uuid)
     }
+
+    /// The profiles marked shared.
+    pub fn shared_marks(&self) -> Vec<String> {
+        self.shared.iter().cloned().collect()
+    }
+
+    /// Drops the marks of the profiles NetworkManager no longer has.
+    pub fn unshare(&mut self, gone: &[String]) {
+        self.shared.retain(|u| !gone.contains(u));
+    }
 }
 
 #[cfg(test)]

@@ -947,6 +947,7 @@ fn world_judged(
             plugins,
             balloons,
             unproven: notes,
+            seen_shared: None,
         };
         serve(&agent, PATH, iface).await;
         (agent, nm, expected)
@@ -2156,6 +2157,7 @@ impl ByUuid {
     fn get_connection_by_uuid(&self, uuid: &str) -> Result<OwnedObjectPath, SettingsError> {
         match uuid {
             "u-1" => Ok(OwnedObjectPath::try_from(CONNECTION).unwrap()),
+            "u-hidden" => Err(SettingsError::PermissionDenied("not visible".into())),
             _ => Err(SettingsError::InvalidConnection("no such profile".into())),
         }
     }
@@ -2856,12 +2858,76 @@ fn a_save_that_makes_a_shared_profile_this_users_keeps_no_merged_key() {
     };
     let _nm = saved(&w, owned(None), Fake::default());
     zbus::block_on(serve(&w.nm, SETTINGS_PATH, ByUuid));
-    zbus::block_on(scan_shared(&w._agent, &w.expected, "ann"));
+    zbus::block_on(scan_shared(&w._agent, (&w.expected, None), "ann"));
     save_on(&w, anns(owned(Some("as-key"))));
     assert_eq!(keys(&w), [], "the other user's key isn't kept");
     tell(&w, "Typed", &[typed_psk("anns-key")]).unwrap();
     save_on(&w, anns(owned(Some("anns-key"))));
     assert_eq!(keys(&w), [("psk".into(), "anns-key".into())]);
+}
+
+fn scratch_marks(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("netagent-marks-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    dir.join("netagent-shared")
+}
+
+/// The profile turned this user's after the agent saw it shared, and the agent restarted.
+#[test]
+fn a_profile_seen_shared_before_a_restart_keeps_no_merged_key_after_it() {
+    let at = scratch_marks("restart");
+    {
+        let Some(w) = world_with(Some(State::default())) else {
+            return;
+        };
+        let _nm = saved(&w, owned(None), Fake::default());
+        zbus::block_on(serve(&w.nm, SETTINGS_PATH, ByUuid));
+        zbus::block_on(scan_shared(&w._agent, (&w.expected, Some(&at)), "ann"));
+        reprisebus::testbus::until("the mark is kept", || seen_shared::load(&at) == ["u-1"]);
+    }
+    let Some(w) = world_with(Some(State::default())) else {
+        return;
+    };
+    load_shared(&w.expected, Some(&at));
+    save_on(&w, anns(owned(Some("as-key"))));
+    assert_eq!(keys(&w), [], "the other user's key isn't kept");
+}
+
+/// The first write of a mark fails; the next look at the profile, now this user's alone, writes
+/// it.
+#[test]
+fn a_mark_whose_write_failed_is_written_at_the_next_look() {
+    let at = scratch_marks("rewrite");
+    let dir = at.parent().unwrap();
+    std::fs::write(dir, "").unwrap();
+    let expected = Shared::default();
+    assert!(zbus::block_on(mark(&expected, Some(&at), "u-1", true)));
+    std::fs::remove_file(dir).unwrap();
+    assert_eq!(seen_shared::load(&at), [] as [String; 0]);
+    assert!(zbus::block_on(mark(&expected, Some(&at), "u-1", false)));
+    assert_eq!(seen_shared::load(&at), ["u-1"]);
+}
+
+#[test]
+fn only_the_marks_of_profiles_networkmanager_no_longer_has_are_dropped() {
+    let Some(w) = world_with(Some(State::default())) else {
+        return;
+    };
+    zbus::block_on(serve(&w.nm, SETTINGS_PATH, ByUuid));
+    let at = scratch_marks("prune");
+    for uuid in ["u-1", "u-2", "u-hidden"] {
+        seen_shared::add(&at, uuid);
+    }
+    load_shared(&w.expected, Some(&at));
+    zbus::block_on(prune_shared(&w._agent, (&w.expected, Some(&at))));
+    let mut marked = lock(&w.expected).shared_marks();
+    marked.sort();
+    assert_eq!(
+        marked,
+        ["u-1", "u-hidden"],
+        "a profile hidden from this user stays marked"
+    );
+    assert_eq!(seen_shared::load(&at), ["u-1", "u-hidden"]);
 }
 
 #[test]
