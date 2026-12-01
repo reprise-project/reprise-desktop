@@ -1833,6 +1833,27 @@ fn save_on_an_untitled_document_opens_save_as() {
 }
 
 #[test]
+fn save_as_starts_on_the_documents_name_or_the_text_pattern() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let named = |name: &str| {
+        let mut np = Notepad::new(None);
+        np.path = Some(tmp.path().join(name));
+        np.saveas_dialog();
+        let dlg = np.saveas.expect("Save As");
+        (dlg.file_name().to_string(), dlg.filter())
+    };
+    assert_eq!(named("utf16le-bom.txt"), ("utf16le-bom.txt".into(), 0));
+    assert_eq!(
+        named("README"),
+        ("README".into(), 1),
+        "a name without an extension picks All Files"
+    );
+    let mut np = Notepad::new(None);
+    np.saveas_dialog();
+    assert_eq!(np.saveas.expect("Save As").file_name(), "*.txt");
+}
+
+#[test]
 fn the_handle_table_resolves_folder_ids() {
     let mut np = Notepad::new(None);
     let home = std::env::temp_dir();
