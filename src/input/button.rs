@@ -46,7 +46,7 @@ impl State {
         if state == ButtonState::Pressed {
             self.last_press.end();
         }
-        if self.capture_button(button, state) {
+        if self.capture_button(button, state) || self.mouse_bind_button(button, state) {
             return;
         }
         let serial = SERIAL_COUNTER.next_serial();

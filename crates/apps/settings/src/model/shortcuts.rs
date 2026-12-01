@@ -83,6 +83,9 @@ pub fn check_program_keys(keys: &str, shown: &str) -> Result<(), String> {
         return Ok(());
     }
     check_keys(keys)?;
+    if repriseconf::keybind::mouse(keys).is_some() {
+        return Err(tr!("model-shortcuts-program-mouse"));
+    }
     if repriseconf::keybind::modifier_only(keys) {
         return Err(tr!("model-shortcuts-a-program-shortcut-ends-in-a"));
     }

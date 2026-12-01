@@ -123,6 +123,14 @@ pub fn chord_text(mods: u32, sym: u32) -> String {
     hotkey::chord_text(held(mods), sym)
 }
 
+/// [`chord_text`] for a bind, a mouse bind's trigger in words.
+pub fn bind_text(b: &crate::config::Keybind) -> String {
+    match b.trigger {
+        crate::config::Trigger::Key(sym) => chord_text(b.mods, sym),
+        crate::config::Trigger::Mouse(m) => hotkey::mouse_chord_text(held(b.mods), m),
+    }
+}
+
 /// The chord in English ([`hotkey::chord_spelling`]), for a menu row's accelerator: the menu
 /// shows it in the user's language.
 pub fn chord_spelling(mods: u32, sym: u32) -> String {
@@ -157,7 +165,7 @@ pub fn sheet(binds: &[Keybind], globals: &[(&GlobalShortcut, String)]) -> KeyShe
     };
     for b in binds {
         let (group, what) = describe(&b.action);
-        add(group, what, chord_text(b.mods, b.keysym));
+        add(group, what, bind_text(b));
     }
     for (g, name) in globals {
         let Some((mods, sym)) = g.chord else {

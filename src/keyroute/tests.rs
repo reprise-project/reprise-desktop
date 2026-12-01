@@ -1,4 +1,5 @@
 use super::*;
+use crate::config::Trigger;
 
 #[test]
 fn each_popup_but_the_task_preview_sets_a_mode_of_its_own() {
@@ -56,32 +57,32 @@ fn binds() -> Vec<Keybind> {
     vec![
         Keybind {
             mods: MOD_ALT,
-            keysym: KEY_Tab,
+            trigger: Trigger::Key(KEY_Tab),
             action: Action::Cycle,
         },
         Keybind {
             mods: MOD_LOGO,
-            keysym: KEY_Tab,
+            trigger: Trigger::Key(KEY_Tab),
             action: Action::Flip,
         },
         Keybind {
             mods: MOD_LOGO,
-            keysym: KEY_r,
+            trigger: Trigger::Key(KEY_r),
             action: Action::Run,
         },
         Keybind {
             mods: MOD_LOGO,
-            keysym: KEY_space,
+            trigger: Trigger::Key(KEY_space),
             action: Action::Launcher,
         },
         Keybind {
             mods: MOD_LOGO,
-            keysym: KEY_v,
+            trigger: Trigger::Key(KEY_v),
             action: Action::ClipboardHistory,
         },
         Keybind {
             mods: MOD_LOGO,
-            keysym: KEY_period,
+            trigger: Trigger::Key(KEY_period),
             action: Action::EmojiPicker,
         },
     ]
@@ -418,7 +419,7 @@ fn the_switcher_bind_passes_a_dialog_but_not_a_welcome_panel() {
     let mut with_sd = binds();
     with_sd.push(Keybind {
         mods: MOD_LOGO,
-        keysym: KEY_d,
+        trigger: Trigger::Key(KEY_d),
         action: Action::ShowDesktop,
     });
     let super_d = |m: &Modes| route(m, &press(KEY_d, MOD_LOGO), &with_sd, &[]).route;
@@ -474,7 +475,7 @@ fn zoom_lock_screenshot_and_volume_binds_pass_a_dialog_but_window_binds_do_not()
     ] {
         b.push(Keybind {
             mods,
-            keysym,
+            trigger: Trigger::Key(keysym),
             action,
         });
     }
@@ -723,7 +724,7 @@ fn a_menu_skips_a_super_keysym_for_its_own_key() {
 fn menu_binds() -> Vec<Keybind> {
     let bind = |mods, keysym, action| Keybind {
         mods,
-        keysym,
+        trigger: Trigger::Key(keysym),
         action,
     };
     vec![
@@ -797,7 +798,7 @@ fn a_modified_bind_runs_over_an_open_menu() {
 fn the_prtsc_keys_binds_run_over_menus_and_popups() {
     let bind = |mods, keysym, action| Keybind {
         mods,
-        keysym,
+        trigger: Trigger::Key(keysym),
         action,
     };
     let binds = [
@@ -1077,7 +1078,7 @@ fn the_rotation_lock_key_is_the_machines_and_works_at_the_lock() {
 fn a_config_bind_on_a_media_key_wins_over_the_default() {
     let binds = vec![Keybind {
         mods: 0,
-        keysym: KEY_XF86AudioMute,
+        trigger: Trigger::Key(KEY_XF86AudioMute),
         action: Action::Lock,
     }];
     let m = Modes::default();
@@ -1097,7 +1098,7 @@ fn a_config_bind_on_a_media_key_wins_over_the_default() {
 fn a_bare_touchpad_bind_takes_the_key_the_firmware_sends_with_ctrl_super() {
     let binds = vec![Keybind {
         mods: 0,
-        keysym: KEY_XF86TouchpadToggle,
+        trigger: Trigger::Key(KEY_XF86TouchpadToggle),
         action: Action::Lock,
     }];
     let m = Modes::default();
@@ -1115,7 +1116,7 @@ fn a_bare_touchpad_bind_takes_the_key_the_firmware_sends_with_ctrl_super() {
         binds[0].clone(),
         Keybind {
             mods: MOD_CTRL | MOD_LOGO,
-            keysym: KEY_XF86TouchpadToggle,
+            trigger: Trigger::Key(KEY_XF86TouchpadToggle),
             action: Action::Run,
         },
     ];
@@ -1154,7 +1155,7 @@ fn binds_with_ctrl_alt_or_super_run_past_a_key_taking_popup_and_typing_stays_wit
     let mut binds = menu_binds();
     binds.push(Keybind {
         mods: 0,
-        keysym: KEY_F1,
+        trigger: Trigger::Key(KEY_F1),
         action: Action::Run,
     });
     for (set, own) in popups {
@@ -1336,7 +1337,7 @@ fn a_clicked_reply_field_takes_every_press_but_the_switchers() {
     );
     let app = [Keybind {
         mods: MOD_ALT,
-        keysym: KEY_grave,
+        trigger: Trigger::Key(KEY_grave),
         action: Action::CycleApp,
     }];
     for mods in [MOD_ALT, MOD_ALT | MOD_SHIFT] {
@@ -1475,7 +1476,7 @@ fn escape_cancels_a_drag_and_no_client_hears_a_press() {
     let mut b = binds();
     b.push(Keybind {
         mods: MOD_CTRL,
-        keysym: KEY_Escape,
+        trigger: Trigger::Key(KEY_Escape),
         action: Action::StartMenu,
     });
     let ctrl_escape = press(KEY_Escape, MOD_CTRL);
@@ -1721,7 +1722,7 @@ fn snap_assist_lets_the_snap_binds_through_and_the_overview_does_not() {
     use crate::snap::Dir;
     let bind = vec![Keybind {
         mods: MOD_LOGO,
-        keysym: KEY_Left,
+        trigger: Trigger::Key(KEY_Left),
         action: Action::Snap(Dir::Left),
     }];
     let overview = Modes {
@@ -1796,7 +1797,7 @@ fn the_snap_picker_takes_every_key_from_its_bind_and_only_escape_from_the_pointe
     assert_eq!(r(&keys, &press(KEY_n, 0)), KeyRoute::SnapPicker(KEY_n));
     let bind = vec![Keybind {
         mods: MOD_LOGO,
-        keysym: KEY_z,
+        trigger: Trigger::Key(KEY_z),
         action: Action::SnapLayouts,
     }];
     let again = route(&keys, &press(KEY_z, MOD_LOGO), &bind, &[]).route;
@@ -1910,7 +1911,7 @@ fn chord_binds() -> Vec<Keybind> {
     let mut b = binds();
     b.push(Keybind {
         mods: MOD_SHIFT,
-        keysym: KEY_Alt_L,
+        trigger: Trigger::Key(KEY_Alt_L),
         action: Action::NextLayout,
     });
     b
@@ -2284,7 +2285,7 @@ fn a_bound_arrow_runs_its_bind_over_the_desktop_icons() {
     let mut binds = binds();
     binds.push(Keybind {
         mods: MOD_LOGO | MOD_CTRL,
-        keysym: KEY_Right,
+        trigger: Trigger::Key(KEY_Right),
         action: Action::Desktop(crate::desktops::Step::Next),
     });
     let super_ctrl_right = press(KEY_Right, MOD_LOGO | MOD_CTRL);
@@ -2407,7 +2408,7 @@ fn the_place_keysym_binds_only_when_the_layouts_own_is_unbound() {
         let (mods, keysym) = crate::config::parse_keybind(keys).unwrap();
         Keybind {
             mods,
-            keysym,
+            trigger: Trigger::Key(keysym),
             action,
         }
     };
@@ -2488,7 +2489,7 @@ fn the_greeters_open_menu_takes_its_presses() {
 fn the_screen_reader_switch_works_at_the_lock_and_the_login_screen_and_no_other_bind_does() {
     let reader = Keybind {
         mods: MOD_LOGO | MOD_ALT,
-        keysym: KEY_s,
+        trigger: Trigger::Key(KEY_s),
         action: Action::ScreenReader,
     };
     let mut b = binds();

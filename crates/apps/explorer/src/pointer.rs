@@ -170,6 +170,7 @@ impl Explorer {
             PointerInput::Motion { x, y } => self.motion(x, y, ctx),
             PointerInput::Scroll { x, y, rows } => self.scroll(x, y, rows, ctx),
             PointerInput::ScrollAcross { x, y, cols } => self.scroll_across(x, y, cols, ctx),
+            PointerInput::Wheel { .. } => Reply::none(),
             PointerInput::Leave => {
                 // The pointer off the window disarms a drag that never started; a started one
                 // is the compositor's.

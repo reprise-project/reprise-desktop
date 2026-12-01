@@ -235,7 +235,7 @@ impl State {
                         }
                     }
                     if frame.axis != (0.0, 0.0) {
-                        s.handle_axis(frame);
+                        s.handle_wheel(frame);
                     }
                 }
             }

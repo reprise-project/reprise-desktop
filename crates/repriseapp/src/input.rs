@@ -531,8 +531,18 @@ impl PointerHandler for Host {
                 PointerEventKind::Axis {
                     horizontal,
                     vertical,
+                    source,
                     ..
                 } => {
+                    let v120 = (horizontal.value120, vertical.value120);
+                    let wheel = matches!(
+                        source,
+                        Some(wl_pointer::AxisSource::Wheel | wl_pointer::AxisSource::WheelTilt)
+                    );
+                    if wheel && v120 != (0, 0) {
+                        let mods = self.seat_mods();
+                        self.pointer(id, PointerInput::Wheel { x, y, v120, mods });
+                    }
                     let [h, v] = &mut self.wheel;
                     let cols = h.lines(horizontal.value120, horizontal.absolute);
                     let rows = v.lines(vertical.value120, vertical.absolute);

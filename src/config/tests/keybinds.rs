@@ -167,7 +167,7 @@ fn super_digits_d_and_e_are_bound_by_default() {
     let on = |keys: &str| {
         let (mods, keysym) = parse_keybind(keys).unwrap();
         (cfg.keybinds.iter())
-            .filter(|b| b.mods == mods && b.keysym == keysym)
+            .filter(|b| b.on_key(mods, keysym))
             .map(|b| b.action.clone())
             .collect::<Vec<_>>()
     };
@@ -191,7 +191,7 @@ fn super_shift_s_and_super_i_are_bound_by_default() {
     let on = |keys: &str| {
         let (mods, keysym) = parse_keybind(keys).unwrap();
         (cfg.keybinds.iter())
-            .filter(|b| b.mods == mods && b.keysym == keysym)
+            .filter(|b| b.on_key(mods, keysym))
             .map(|b| b.action.clone())
             .collect::<Vec<_>>()
     };
@@ -210,7 +210,7 @@ fn toggleframe_is_bound_by_default() {
     assert!(
         cfg.keybinds
             .iter()
-            .any(|b| b.mods == mods && b.keysym == keysym && b.action == Action::ToggleFrame)
+            .any(|b| b.on_key(mods, keysym) && b.action == Action::ToggleFrame)
     );
 }
 
@@ -221,7 +221,7 @@ fn center_is_bound_to_super_c_by_default() {
     assert!(
         cfg.keybinds
             .iter()
-            .any(|b| b.mods == mods && b.keysym == keysym && b.action == Action::Center)
+            .any(|b| b.on_key(mods, keysym) && b.action == Action::Center)
     );
 }
 
@@ -239,7 +239,7 @@ fn print_screen_is_bound_by_default() {
         assert!(
             cfg.keybinds
                 .iter()
-                .any(|b| b.mods == mods && b.keysym == keysym && b.action == action),
+                .any(|b| b.on_key(mods, keysym) && b.action == action),
             "{keys} copies with {action:?}"
         );
     }
@@ -252,7 +252,7 @@ fn the_colour_picker_is_bound_to_super_shift_c() {
         Config::default()
             .keybinds
             .iter()
-            .any(|b| b.mods == mods && b.keysym == keysym && b.action == Action::ColorPicker)
+            .any(|b| b.on_key(mods, keysym) && b.action == Action::ColorPicker)
     );
     assert_eq!(Action::ColorPicker.name(), Some("color-picker"));
 }
@@ -264,7 +264,7 @@ fn the_emoji_picker_is_bound_to_super_period() {
         Config::default()
             .keybinds
             .iter()
-            .any(|b| b.mods == mods && b.keysym == keysym && b.action == Action::EmojiPicker)
+            .any(|b| b.on_key(mods, keysym) && b.action == Action::EmojiPicker)
     );
 }
 
@@ -280,7 +280,7 @@ fn the_tab_keys_are_bound_by_default() {
         assert!(
             cfg.keybinds
                 .iter()
-                .any(|b| b.mods == mods && b.keysym == keysym && b.action == action),
+                .any(|b| b.on_key(mods, keysym) && b.action == action),
             "{keys} runs {action:?}"
         );
     }
@@ -293,7 +293,7 @@ fn launcher_is_bound_to_super_space_by_default() {
     assert!(
         cfg.keybinds
             .iter()
-            .any(|b| b.mods == mods && b.keysym == keysym && b.action == Action::Launcher)
+            .any(|b| b.on_key(mods, keysym) && b.action == Action::Launcher)
     );
 }
 
@@ -329,7 +329,7 @@ fn lock_action_and_default_bind() {
     assert!(
         c.keybinds
             .iter()
-            .any(|b| b.action == Action::Lock && b.mods == MOD_LOGO && b.keysym == KEY_l)
+            .any(|b| b.action == Action::Lock && b.on_key(MOD_LOGO, KEY_l))
     );
     let c = Config::parse("[[keybinds]]\nkeys = \"Super+F12\"\naction = \"lock\"\n").unwrap();
     assert_eq!(action_on(&c, "Super+F12"), Some(Action::Lock));

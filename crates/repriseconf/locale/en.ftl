@@ -4,6 +4,8 @@
 keys-no-key = A shortcut ends in a key, as in Super+Shift+b.
 keys-bad-modifier = The modifiers are Super, Ctrl, Alt and Shift.
 keys-unknown-key = The key is not one the keyboard layout names, as in b, F5 or Return.
+keys-mouse-no-modifier = Hold a modifier with the wheel or a mouse button.
+keys-mouse-left-right = The left and right buttons never start a shortcut.
 
 # Reprise config actions: what each [[keybinds]] action does, for the key sheet.
 keybind-close = Close the window

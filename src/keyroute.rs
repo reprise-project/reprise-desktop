@@ -330,8 +330,7 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
         && !(modes.locked && matches!(a, Action::Wifi | Action::Airplane))
         && !(modes.captured && !modes.locked && follows_capture(&a))
     {
-        let bound =
-            |mods| (k.lower.iter()).any(|&l| binds.iter().any(|b| b.mods == mods && b.keysym == l));
+        let bound = |mods| (k.lower.iter()).any(|&l| binds.iter().any(|b| b.on_key(mods, l)));
         if k.mods != 0 && !bound(k.mods) && bound(0) {
             let bare = KeyPress {
                 mods: 0,
@@ -483,7 +482,7 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
         k.keys().any(|key| {
             binds
                 .iter()
-                .any(|b| b.mods == k.mods && b.keysym == key && b.action == action)
+                .any(|b| b.on_key(k.mods, key) && b.action == action)
         })
     };
     if modes.overview_open && k.pressed {
@@ -736,7 +735,7 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
 }
 
 /// Whether an open menu or popup takes every press but a few binds of its own.
-fn owns_presses(m: &Modes) -> bool {
+pub(crate) fn owns_presses(m: &Modes) -> bool {
     m.menus_open
         || m.overview_open
         || m.snap_picker_keys
@@ -916,7 +915,7 @@ pub fn runs_during_drag(a: &Action) -> bool {
 /// Whether a bind's action runs while a dialog has the keyboard, a Welcome
 /// panel's included: the magnifier, lock, screenshots, the layout and the
 /// machine's toggles leave the dialog its focus.
-fn passes_dialog(a: &Action) -> bool {
+pub(crate) fn passes_dialog(a: &Action) -> bool {
     matches!(
         a,
         Action::Zoom(_)
@@ -1007,7 +1006,7 @@ impl KeyRoute {
 /// The actions the binds give `k`, in keysym order.
 /// With no window to close (the desktop or the taskbar has the keyboard), the close bind opens
 /// Turn Off.
-fn desktop_close(mut actions: Vec<Action>, modes: &Modes) -> Vec<Action> {
+pub(crate) fn desktop_close(mut actions: Vec<Action>, modes: &Modes) -> Vec<Action> {
     if modes.desktop_has_keyboard {
         for a in &mut actions {
             if *a == Action::Close {
@@ -1019,11 +1018,7 @@ fn desktop_close(mut actions: Vec<Action>, modes: &Modes) -> Vec<Action> {
 }
 
 fn bound(k: &KeyPress, binds: &[Keybind]) -> Vec<Action> {
-    let on = |mods: u32, sym: u32| {
-        binds
-            .iter()
-            .find(|b| !b.is_chord() && b.mods == mods && b.keysym == sym)
-    };
+    let on = |mods: u32, sym: u32| binds.iter().find(|b| !b.is_chord() && b.on_key(mods, sym));
     let found: Vec<Action> = (k.lower.iter())
         .filter_map(|&lower| on(k.mods, lower).map(|b| b.action.clone()))
         .collect();
@@ -1153,7 +1148,7 @@ impl ChordState {
         binds
             .iter()
             .find(|b| {
-                modifier_key(b.keysym).is_some_and(|(sym, bit)| {
+                b.key().and_then(modifier_key).is_some_and(|(sym, bit)| {
                     b.mods | bit == mask && self.held.iter().any(|h| h.1 == sym)
                 })
             })
@@ -1268,7 +1263,7 @@ pub fn switcher_step_for(sym_lower: u32, mods: u32, binds: &[Keybind]) -> Option
     let unshifted = mods & !MOD_SHIFT;
     binds
         .iter()
-        .any(|b| b.mods == unshifted && b.keysym == sym_lower && opens_switcher(&b.action))
+        .any(|b| b.on_key(unshifted, sym_lower) && opens_switcher(&b.action))
         .then_some(backwards)
 }
 

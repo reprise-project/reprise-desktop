@@ -265,7 +265,7 @@ impl Viewer {
                 Reply { tick, ..reply }
             }
             PointerInput::Scroll { x, y, rows } => self.wheel(x, y, rows, ctx),
-            PointerInput::ScrollAcross { .. } => Reply::none(),
+            PointerInput::ScrollAcross { .. } | PointerInput::Wheel { .. } => Reply::none(),
         }
     }
 
