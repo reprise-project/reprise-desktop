@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 
 use reprisefs::{apps, places, sendto};
 use reprisekit::pointer::DoubleClick;
-use reprisekit::selection::Selection;
+use reprisekit::selection::{Selection, TypeAhead};
 use reprisescene::{BufferId, Input, TreeId};
 use smithay::{
     output::Output,
@@ -61,6 +61,8 @@ pub struct DesktopView {
     /// Which entries are selected, with the focus ring's index; the model Explorer's
     /// view holds.
     pub selection: Selection,
+    /// The letters typed on the icons in a row ([`State::type_ahead_icon`]).
+    pub(crate) typed: TypeAhead,
     /// What the left button, held since `desktop_press`, is doing: a press lands
     /// either on an icon or on the desktop.
     pub press: Option<Press>,
@@ -349,6 +351,7 @@ pub(crate) fn create(
         tree,
         nodes: Vec::new(),
         selection: Selection::default(),
+        typed: TypeAhead::default(),
         press: None,
         band_nodes,
         band_box: None,

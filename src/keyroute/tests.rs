@@ -2158,6 +2158,26 @@ fn shift_and_ctrl_arrows_and_ctrl_space_reach_the_icons_with_their_modifiers() {
 }
 
 #[test]
+fn a_letter_typed_on_the_icons_is_type_ahead_and_a_chord_is_not() {
+    let m = Modes {
+        desktop_has_keyboard: true,
+        has_icons: true,
+        ..Modes::default()
+    };
+    assert_eq!(r(&m, &press(KEY_t, 0)), KeyRoute::IconType('t'));
+    assert_eq!(r(&m, &press(KEY_T, MOD_SHIFT)), KeyRoute::IconType('T'));
+    assert_eq!(r(&m, &press(KEY_7, 0)), KeyRoute::IconType('7'));
+    assert_eq!(r(&m, &press(KEY_t, MOD_ALT)), KeyRoute::Client);
+    assert_eq!(r(&m, &press(KEY_space, 0)), KeyRoute::Client);
+    assert_eq!(r(&m, &press(KEY_Escape, 0)), KeyRoute::Client);
+    let empty = Modes {
+        has_icons: false,
+        ..m
+    };
+    assert_eq!(r(&empty, &press(KEY_t, 0)), KeyRoute::Client);
+}
+
+#[test]
 fn the_desktop_takes_its_menu_clipboard_and_refresh_keys() {
     let m = Modes {
         desktop_has_keyboard: true,
@@ -2181,7 +2201,11 @@ fn the_desktop_takes_its_menu_clipboard_and_refresh_keys() {
         KeyRoute::IconErase(2),
         "Shift+Delete deletes for good"
     );
-    assert_eq!(r(&m, &press(KEY_v, 0)), KeyRoute::Client);
+    assert_eq!(
+        r(&m, &press(KEY_v, 0)),
+        KeyRoute::IconType('v'),
+        "a bare letter is type-ahead"
+    );
     // With nothing selected the menu is the desktop's, and Paste still
     // lands there.
     let none = Modes {

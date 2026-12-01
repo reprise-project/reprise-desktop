@@ -2350,6 +2350,8 @@ const CTRL: u32 = 29;
 const SHIFT: u32 = 42;
 const SPACE: u32 = 57;
 const DOWN: u32 = 108;
+const T: u32 = 20;
+const O: u32 = 24;
 
 /// Evdev key `code` pressed and let go while `mods` are held.
 fn chord(h: &mut crate::harness::Harness, mods: &[u32], code: u32) {
@@ -2406,6 +2408,23 @@ fn shift_down_extends_the_desktop_selection_and_ctrl_space_flips_the_focused_ico
         1,
         "a plain arrow selects one icon"
     );
+}
+
+#[test]
+fn typing_on_the_desktop_selects_the_next_icon_whose_label_starts_with_it() {
+    let files = ["alpha.txt", "tea.txt", "todo.txt", "zebra.txt"];
+    let (mut h, _desk) = desktop_in("desktop-type-ahead", &files);
+    h.state.select_icon(Some(icon(&h, "zebra.txt")));
+    chord(&mut h, &[SHIFT], T);
+    assert_eq!(
+        selected_names(&h),
+        ["tea.txt"],
+        "the search wraps and ignores case"
+    );
+    chord(&mut h, &[], O);
+    assert_eq!(selected_names(&h), ["todo.txt"], "a prefix narrows it");
+    chord(&mut h, &[CTRL], T);
+    assert_eq!(selected_names(&h), ["todo.txt"], "Ctrl+T is no letter");
 }
 
 /// A desktop in a fresh scratch folder `name` holding `files`.
