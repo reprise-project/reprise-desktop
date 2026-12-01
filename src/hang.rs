@@ -884,6 +884,7 @@ impl State {
                     pid: pid.unwrap_or(0),
                     title: w.title(),
                     button: self.has_task_button(w),
+                    owner: self.owner(w.id).map_or(0, |o| o.raw()),
                 }
             })
             .collect();
@@ -1495,6 +1496,19 @@ mod tests {
             other.side.closes.is_empty(),
             "another process with the same app id keeps its window"
         );
+    }
+
+    #[test]
+    fn task_windows_names_the_window_that_owns_a_box() {
+        let mut h = crate::harness::Harness::new();
+        h.output("o", 800, 600);
+        let mut c = h.connect_as(i32::MAX - 816);
+        let main = h.map_toplevel(&mut c, "app", 200, 100);
+        let save = h.map_dialog(&mut c, "app", Some(main), "", (100, 80));
+        let owners: Vec<(u64, u64)> = (h.state.windows_by_app().iter())
+            .map(|w| (w.id, w.owner))
+            .collect();
+        assert_eq!(owners, [(main.id.raw(), 0), (save.id.raw(), main.id.raw())]);
     }
 
     #[test]

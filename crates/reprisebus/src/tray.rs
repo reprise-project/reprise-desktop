@@ -240,7 +240,26 @@ pub fn windows_by_app() -> zbus::Result<Vec<AppWindow>> {
     let conn = crate::session()?;
     let reply =
         crate::wait(conn.call_method(Some(NAME), PATH, Some(INTERFACE), "TaskWindows", &()))?;
-    reply.body().deserialize()
+    task_windows(&reply)
+}
+
+/// A `TaskWindows` reply, also from a compositor older than [`AppWindow::owner`], which reads as
+/// no window owning another.
+fn task_windows(reply: &zbus::Message) -> zbus::Result<Vec<AppWindow>> {
+    let body = reply.body();
+    body.deserialize().or_else(|e| {
+        let old: Vec<(u64, String, u32, String, bool)> = body.deserialize().map_err(|_| e)?;
+        Ok((old.into_iter())
+            .map(|(id, app_id, pid, title, button)| AppWindow {
+                id,
+                app_id,
+                pid,
+                title,
+                button,
+                owner: 0,
+            })
+            .collect())
+    })
 }
 
 fn windows_call(method: &str, pids: &[i32]) -> zbus::Result<u32> {
@@ -337,6 +356,9 @@ pub struct AppWindow {
     pub title: String,
     /// It has a task button: Applications lists it as a row.
     pub button: bool,
+    /// The window that owns it, whatever that one's client (a box's or a portal file chooser's
+    /// parent); 0 for none.
+    pub owner: u64,
 }
 
 /// Call `changed` from a thread of its own with the windows not answering pings: once when the
@@ -394,6 +416,29 @@ mod tests {
             keys: vec!["controlpanel".into(), "onscreen_keyboard".into()],
         };
         assert_eq!(Pad::from_wire(pad.wire()), pad);
+    }
+
+    #[test]
+    fn task_windows_reads_a_reply_without_owners_as_owning_none() {
+        let window = AppWindow {
+            id: 3,
+            app_id: "org.kde.ark".into(),
+            pid: 41,
+            title: "notes.zip - Ark".into(),
+            button: true,
+            owner: 7,
+        };
+        let call = || zbus::Message::method_call("/", "TaskWindows");
+        let new = call().build(&(vec![window.clone()],)).unwrap();
+        assert_eq!(task_windows(&new).unwrap(), std::slice::from_ref(&window));
+        let old = (call().build(&(vec![(3u64, "org.kde.ark", 41u32, "notes.zip - Ark", true)],)))
+            .unwrap();
+        assert_eq!(
+            task_windows(&old).unwrap(),
+            [AppWindow { owner: 0, ..window }]
+        );
+        let other = call().build(&(vec![1u32],)).unwrap();
+        assert!(task_windows(&other).is_err());
     }
 
     #[test]

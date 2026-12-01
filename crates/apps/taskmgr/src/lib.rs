@@ -30,7 +30,7 @@ use std::os::fd::OwnedFd;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 use repriseapp::asks::{Answer, Asks};
@@ -109,6 +109,9 @@ const HISTORY: usize = 100;
 /// offered. A program that answers End Task with a box of its own waits for the user instead, and
 /// is offered End Now only once it stops answering pings.
 pub(crate) const END_WAIT: Duration = Duration::from_secs(5);
+/// How long a program's box may be gone, with every window it showed still up, before that reads
+/// as Cancel: a Save opens its file chooser a moment after the box closes.
+pub(crate) const SETTLE: Duration = Duration::from_secs(2);
 /// How long the pointer rests on a process before its command line shows.
 const TIP_DELAY: Duration = Duration::from_millis(600);
 
@@ -198,6 +201,10 @@ impl PartialEq for Held {
 
 impl Eq for Held {}
 
+/// An [`Ending::mark`] and the windows mapped before its close went out; None when the compositor
+/// could not say.
+type Mark = (u64, Option<Vec<u64>>);
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Ending {
     target: Target,
@@ -205,10 +212,22 @@ struct Ending {
     since: Instant,
     /// End Now was offered already.
     asked: bool,
-    /// The windows its program showed when asked to end; one it shows since is its answer.
+    /// Names the answer to [`TaskMgr::mapped_windows`] on [`TaskMgr::marks`]; the endings of one
+    /// End Task share it.
+    mark: u64,
+    /// Every window mapped before the close went out, once the compositor said; a window of the
+    /// program's with no task button that is not among them is its box in answer. While None,
+    /// every such window is.
+    before: Option<Vec<u64>>,
+    /// [`TaskMgr::taken`] when it began: its boxes are read only from a snapshot taken since.
+    taken: u64,
+    /// The program's other windows when its box came up.
     shown: Vec<u64>,
-    /// It answered with a box ([`Ending::shown`]), which the user has yet to answer.
+    /// It answered with a box, which the user has yet to answer.
     answered: bool,
+    /// When its box went with every window in [`Ending::shown`] still up: Cancel, unless another
+    /// box comes up within [`SETTLE`].
+    settling: Option<Instant>,
 }
 
 #[derive(Clone, Debug)]
@@ -243,8 +262,13 @@ fn alive(starts: &HashMap<i32, u64>, scopes: &[Scope], t: &Target) -> bool {
     }
 }
 
-/// The windows in `snap` that `t`'s program shows.
-fn windows_of<'a>(snap: &'a Snapshot, entries: &[AppEntry], t: &Target) -> Vec<&'a AppWindow> {
+/// The windows in `snap` that `t`'s program shows, then those they own from other clients, as a
+/// file chooser a portal opens for it.
+fn windows_of<'a>(
+    snap: &'a Snapshot,
+    entries: &[AppEntry],
+    t: &Target,
+) -> (Vec<&'a AppWindow>, Vec<&'a AppWindow>) {
     let windows = snap.windows.as_deref().unwrap_or(&[]);
     let pid = |w: &AppWindow| i32::try_from(w.pid).unwrap_or(0);
     let mine = |w: &&AppWindow| match t {
@@ -254,7 +278,12 @@ fn windows_of<'a>(snap: &'a Snapshot, entries: &[AppEntry], t: &Target) -> Vec<&
         Target::Client { pid: p, .. } => pid(w) == *p,
         Target::Processes(ps) => ps.iter().any(|p| p.pid == pid(w)),
     };
-    windows.iter().filter(mine).collect()
+    let own: Vec<&AppWindow> = windows.iter().filter(mine).collect();
+    let owned = (windows.iter())
+        .filter(|w| w.owner != 0 && !own.iter().any(|o| o.id == w.id))
+        .filter(|w| own.iter().any(|o| o.id == w.owner));
+    let owned = owned.collect();
+    (own, owned)
 }
 
 /// Whether End Task or End Process still waits on `t`: it runs and, where `snap` knows the
@@ -374,6 +403,13 @@ pub struct TaskMgr {
     end_task: fn(String, Vec<i32>),
     /// Switch To, Minimize, Maximize, and End Task on one window ([`worker::on_window`]).
     on_window: fn(AppWindow, WindowAct),
+    /// Reads the mapped windows in order with the window acts ([`worker::mapped_windows`]).
+    mapped_windows: fn(worker::GotWindows),
+    /// What [`TaskMgr::mapped_windows`] read for each [`Ending::mark`].
+    marks: (Sender<Mark>, Receiver<Mark>),
+    next_mark: u64,
+    /// How many snapshots [`TaskMgr::take`] took.
+    taken: u64,
     /// New Task...: the Run box ([`worker::new_task`]).
     new_task: fn(),
     /// A pidfd for a process End Process or End Now asks about ([`worker::open_process`]).
@@ -442,6 +478,10 @@ impl TaskMgr {
             requests: None,
             end_task: worker::end_task,
             on_window: worker::on_window,
+            mapped_windows: worker::mapped_windows,
+            marks: channel(),
+            next_mark: 0,
+            taken: 0,
             new_task: worker::new_task,
             open_process: worker::open_process,
             in_service: worker::in_service,
@@ -1047,6 +1087,7 @@ impl TaskMgr {
             }
         }
         self.snap = s;
+        self.taken += 1;
         self.refresh_apps(ctx);
         self.refresh_procs();
         self.check_ending();
@@ -1271,11 +1312,18 @@ impl TaskMgr {
     }
 
     /// Drops what is done ([`waits_on`]) and the questions about it, and offers End Now for each
-    /// that outlived [`END_WAIT`] showing no box in answer, or stopped answering pings since. A
-    /// box is a window with no task button. One whose box went with every window it showed still
-    /// up was answered Cancel and is no longer waited on; one that closed a window too is ending,
-    /// and is waited on afresh.
+    /// that outlived [`END_WAIT`] showing no box in answer, or whose own windows stopped answering
+    /// pings since. A box is a window of its program's, or one they own from another client, with
+    /// no task button that was not up before the close went out; a hung box from another client
+    /// still counts as an answer. One whose box went with every window it showed beside it still
+    /// up, and no other box within [`SETTLE`], was answered Cancel and is no longer waited on; one
+    /// that closed a window too is ending, and is waited on afresh.
     fn check_ending(&mut self) {
+        for (mark, before) in self.marks.1.try_iter() {
+            for e in self.ending.iter_mut().filter(|e| e.mark == mark) {
+                e.before.clone_from(&before);
+            }
+        }
         let (starts, snap, entries) = (&self.starts, &self.snap, &self.entries);
         let waits = |t: &Target| waits_on(starts, snap, entries, t);
         self.ending.retain(|e| waits(&e.target));
@@ -1283,26 +1331,53 @@ impl TaskMgr {
             .withdraw(|a| a.target().is_some_and(|t| !waits(&t)));
         let now = Instant::now();
         let mut cancelled = Vec::new();
-        for e in (self.ending.iter_mut()).filter(|e| !e.asked) {
-            let shows = windows_of(snap, entries, &e.target);
-            let boxed = (shows.iter()).any(|w| !w.button && !e.shown.contains(&w.id));
-            let hung = (shows.iter())
+        let mut settle = false;
+        let taken = self.taken;
+        for e in (self.ending.iter_mut()).filter(|e| !e.asked && e.taken < taken) {
+            let (own, owned) = windows_of(snap, entries, &e.target);
+            let hung = (own.iter())
                 .any(|w| (self.hung.iter()).any(|(a, p)| *a == w.app_id && *p == w.pid));
-            if e.answered && !boxed && snap.windows.is_some() {
+            let shows = [own, owned].concat();
+            let before = e.before.as_deref();
+            let boxes: Vec<u64> = (shows.iter())
+                .filter(|w| !w.button && before.is_none_or(|b| !b.contains(&w.id)))
+                .map(|w| w.id)
+                .collect();
+            if !boxes.is_empty() {
+                if !e.answered {
+                    e.shown = (shows.iter())
+                        .map(|w| w.id)
+                        .filter(|id| !boxes.contains(id))
+                        .collect();
+                }
+                e.settling = None;
+            } else if e.answered && snap.windows.is_some() {
                 if (e.shown.iter()).all(|id| shows.iter().any(|w| w.id == *id)) {
-                    cancelled.push(e.target.clone());
+                    match e.settling {
+                        Some(at) if now.duration_since(at) >= SETTLE => {
+                            cancelled.push(e.target.clone());
+                        }
+                        Some(_) => {}
+                        None => {
+                            e.settling = Some(now);
+                            settle = true;
+                        }
+                    }
                     continue;
                 }
                 e.answered = false;
+                e.settling = None;
                 e.since = now;
-                e.shown = shows.iter().map(|w| w.id).collect();
             }
-            e.answered |= boxed;
+            e.answered |= !boxes.is_empty();
             if now.duration_since(e.since) >= END_WAIT && (hung || !e.answered) {
                 e.asked = true;
                 self.asks
                     .ask(end_now_box(&e.name, true), Ask::EndNow(e.target.clone()));
             }
+        }
+        if let (true, Some(w)) = (settle, &self.worker) {
+            worker::sample_after(w.tx.clone(), SETTLE);
         }
         self.ending.retain(|e| !cancelled.contains(&e.target));
     }
@@ -1371,12 +1446,12 @@ impl TaskMgr {
                 return Reply::redraw_all();
             }
         }
+        let mark = self.read_mapped();
         for w in windows {
-            let target = self.client_of(&w);
-            (self.on_window)(w, WindowAct::Close);
-            if let Some(target) = target {
-                self.wait_for(target, task.clone());
+            if let Some(target) = self.client_of(&w) {
+                self.wait_marked(target, task.clone(), mark);
             }
+            (self.on_window)(w, WindowAct::Close);
         }
         Reply::redraw()
     }
@@ -1396,30 +1471,55 @@ impl TaskMgr {
         )
     }
 
-    /// Waits on `target` and samples again once [`END_WAIT`] is up, so End Now is offered with
-    /// Update Speed paused or the window minimized too.
+    /// Waits on `target` with the windows [`TaskMgr::read_mapped`] reads now. Its callers send the
+    /// close or signal after it, so that read predates it.
     fn wait_for(&mut self, target: Target, name: String) {
+        let mark = self.read_mapped();
+        self.wait_marked(target, name, mark);
+    }
+
+    /// Reads the mapped windows in order with the window acts sent after it, for the endings
+    /// [`TaskMgr::wait_marked`] gives the mark it returns.
+    fn read_mapped(&mut self) -> u64 {
+        let mark = self.next_mark;
+        self.next_mark += 1;
+        let tx = self.marks.0.clone();
+        (self.mapped_windows)(Box::new(move |ids| {
+            let _ = tx.send((mark, ids));
+        }));
+        mark
+    }
+
+    /// Waits on `target`, judging its boxes against the windows read for `mark`, and samples
+    /// again once [`END_WAIT`] is up, so End Now is offered with Update Speed paused or the window
+    /// minimized too.
+    fn wait_marked(&mut self, target: Target, name: String, mark: u64) {
         if let Some(w) = &self.worker {
             worker::sample_after(w.tx.clone(), END_WAIT);
         }
-        // Asked again while its box is up, it is still answering the first time.
-        let (shown, answered) = match self.ending.iter().find(|e| e.target == target) {
-            Some(e) => (e.shown.clone(), e.answered),
-            None => (
-                (windows_of(&self.snap, &self.entries, &target).iter())
-                    .map(|w| w.id)
-                    .collect(),
-                false,
-            ),
+        // Asked again while its box is up, it is still answering the first time; once the box
+        // went, it is asked afresh.
+        self.ending
+            .retain(|e| e.target != target || e.settling.is_none());
+        let e = match self.ending.iter().position(|e| e.target == target) {
+            Some(i) => self.ending.remove(i),
+            None => Ending {
+                target,
+                name,
+                since: Instant::now(),
+                asked: false,
+                mark,
+                before: None,
+                taken: self.taken,
+                shown: Vec::new(),
+                answered: false,
+                settling: None,
+            },
         };
-        self.ending.retain(|e| e.target != target);
         self.ending.push(Ending {
-            target,
-            name,
             since: Instant::now(),
             asked: false,
-            shown,
-            answered,
+            ..e
         });
     }
 
@@ -1547,17 +1647,22 @@ impl TaskMgr {
         }
         match ask {
             Ask::EndProcess { name, procs } => {
-                let sent = (procs.iter())
-                    .filter(|h| match worker::signal(&h.fd, SIGTERM) {
-                        Ok(()) => true,
-                        Err(e) => {
-                            log::info!("end process {}: {e}", h.pid);
-                            false
+                // Signal 0 only checks; SIGTERM goes after the window read, so a box it raises
+                // is never among the windows up before.
+                let fds: Vec<(i32, OwnedFd)> = (procs.iter())
+                    .filter_map(|h| {
+                        match worker::signal(&h.fd, 0).and_then(|()| h.fd.try_clone()) {
+                            Ok(fd) => Some((h.pid, fd)),
+                            Err(e) => {
+                                log::info!("end process {}: {e}", h.pid);
+                                None
+                            }
                         }
                     })
-                    .count();
-                if sent > 0 {
+                    .collect();
+                if !fds.is_empty() {
                     self.wait_for(Target::Processes(procs), name);
+                    worker::signal_in_order(fds, SIGTERM);
                 }
             }
             Ask::EndNow(Target::Client { window, pid, start }) => {
