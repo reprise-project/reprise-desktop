@@ -1188,6 +1188,19 @@ fn the_status_bar_shows_the_pointer_and_the_selection_size() {
     assert_eq!(bar.panels[2].text, "1920x1080");
 }
 
+#[test]
+fn at_text_150_the_first_window_and_the_status_fields_grow() {
+    let mut p = Paint::new(None);
+    p.forms = Theme::default().with_form_text(150);
+    assert_eq!(p.initial_size(), (989, 742), "17 px text over 11 px");
+    let mut ctx = test_ctx();
+    ctx.theme = p.forms.clone();
+    ctx.size = p.initial_size();
+    let l = p.lay(&ctx);
+    let (bar, _) = p.status(&l, &ctx).unwrap();
+    assert_eq!((bar.panels[1].width, bar.panels[2].width), (148, 148));
+}
+
 /// [`reprisekit::pins::check_file`] on `tests/pins/<name>.txt`.
 #[track_caller]
 fn check_pins(name: &str, got: &[(String, u64)]) {

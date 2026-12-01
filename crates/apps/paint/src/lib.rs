@@ -340,7 +340,7 @@ impl App for Paint {
     }
 
     fn initial_size(&self) -> (i32, i32) {
-        view::INITIAL_SIZE
+        self.forms.text.size(view::INITIAL_SIZE)
     }
 
     fn start(&mut self, waker: Waker) -> Start {
