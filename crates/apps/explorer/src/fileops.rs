@@ -1181,14 +1181,18 @@ impl Explorer {
         self.act(ctx, action, work, move |ex, (fates, confirm), ctx| {
             let mode = delete_mode(confirm, &fates, erase);
             if !in_bin && !mode.ask {
-                return ex.delete_now(&paths, mode.erase, ctx);
+                return ex.delete_now(&paths, &mode.erase, ctx);
             }
             let no_bin = if in_bin { BinLack::None } else { mode.no_bin };
-            let erase = in_bin || mode.erase;
+            let erase = in_bin || mode.erases();
             let own = own_icon.as_deref().filter(|_| erase);
             let names: Vec<&str> = own.into_iter().chain(TRASH_ICON.iter().copied()).collect();
             let icon = IconSlot::chrome(&mut ctx.icons, &names, 32);
-            ex.confirm_box(kind, &name, paths, erase, no_bin, icon, None, bin)
+            let mut c = ex.delete_question(kind, &name, paths, erase, no_bin, icon, None, bin);
+            if !in_bin {
+                c.erase_each = mode.erase;
+            }
+            ex.raise(Dialog::Confirm(c))
         })
     }
 
@@ -1327,7 +1331,7 @@ impl Explorer {
                 let ((fates, confirm), one) = read;
                 let mode = reprisefs::bincap::delete_mode(confirm, &fates, erase);
                 if !mode.ask {
-                    return ex.delete_now(&paths, mode.erase, ctx);
+                    return ex.delete_now(&paths, &mode.erase, ctx);
                 }
                 let is_dir = one.as_ref().is_some_and(|(_, d)| *d);
                 let name = match (paths.as_slice(), one) {
@@ -1335,7 +1339,7 @@ impl Explorer {
                     _ => String::new(),
                 };
                 let own = match paths.as_slice() {
-                    [p] if mode.erase => Some(ex.icon_name_as(p, is_dir, ctx)),
+                    [p] if mode.erases() => Some(ex.icon_name_as(p, is_dir, ctx)),
                     _ => None,
                 };
                 let names: Vec<&str> = (own.as_deref().into_iter())
@@ -1343,16 +1347,11 @@ impl Explorer {
                     .collect();
                 let icon = IconSlot::chrome(&mut ctx.icons, &names, 32);
                 let kind = ConfirmKind::of(paths.len(), is_dir);
-                ex.confirm_box(
-                    kind,
-                    &name,
-                    paths,
-                    mode.erase,
-                    mode.no_bin,
-                    icon,
-                    None,
-                    None,
-                )
+                let erase = mode.erases();
+                let mut c =
+                    ex.delete_question(kind, &name, paths, erase, mode.no_bin, icon, None, None);
+                c.erase_each = mode.erase;
+                ex.raise(Dialog::Confirm(c))
             },
         )
     }
@@ -1440,25 +1439,23 @@ impl Explorer {
         Reply::none()
     }
 
-    /// Yes on the Confirm box: trash or remove every path on a job as one undo. Items too big for
-    /// their Recycle Bin are asked about one at a time first ([`Explorer::too_big_step`]).
-    pub(crate) fn delete_now(&mut self, paths: &[PathBuf], erase: bool, ctx: &mut Ctx) -> Reply {
+    /// Yes on the Confirm box: on a job, remove each path `erase` marks and trash the rest as one
+    /// undo. Items too big for their Recycle Bin are asked about one at a time first
+    /// ([`Explorer::too_big_step`]).
+    pub(crate) fn delete_now(&mut self, paths: &[PathBuf], erase: &[bool], ctx: &mut Ctx) -> Reply {
         let paths = paths.to_vec();
+        let erase = erase.to_vec();
         let from = self.title_of(&self.place);
-        use reprisefs::bincap::{Plan, TooBig, TooBigStep};
+        use reprisefs::bincap::{Plan, TooBigStep};
         // The walk that measures a folder for its bin's cap takes as long as the folder is big, so
         // it runs on a job with no deadline.
         self.spawn_job(ctx, move || {
             let bins = reprisefs::trash::Bins::system();
-            if erase {
+            if erase.len() == paths.len() && erase.iter().all(|e| *e) {
                 let plan = paths.into_iter().map(|p| (p, Plan::Erase)).collect();
                 return delete_planned(bins, plan, from);
             }
-            let measured = paths
-                .iter()
-                .map(|p| bins.as_ref().and_then(|b| b.measure(p)))
-                .collect();
-            let asker = TooBig::new(paths, measured);
+            let asker = reprisefs::dialogops::measure_in(bins.as_ref(), paths, &erase);
             match asker.step() {
                 TooBigStep::Done(plan) => delete_planned(bins, plan, from),
                 _ => Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| ex.too_big_step(asker, ctx)),

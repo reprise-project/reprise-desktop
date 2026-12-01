@@ -50,14 +50,15 @@ impl Viewer {
         if !mode.ask {
             self.send(Job::Delete {
                 path,
-                erase: mode.erase,
+                erase: mode.erases_all(),
             });
             return true;
         }
         let name = reprisefs::bincap::label(&path);
-        let (title, text) = delete_prompt(ConfirmKind::File, &name, 1, mode.erase, mode.no_bin);
+        let (title, text) =
+            delete_prompt(ConfirmKind::File, &name, 1, mode.erases_all(), mode.no_bin);
         let buttons = vec![dlgtemplate::yes(), dlgtemplate::no()];
-        let default = dlgtemplate::delete_default_index(&buttons, mode.erase);
+        let default = dlgtemplate::delete_default_index(&buttons, mode.erases_all());
         let fields = msgbox::Fields {
             text,
             icon: self.trash_icon.clone(),
@@ -68,7 +69,7 @@ impl Viewer {
             max_w: 0,
         };
         let b = MsgBox::on_template(title, Template::MessageBox, fields);
-        self.delete.ask(b, (path, mode.erase));
+        self.delete.ask(b, (path, mode.erases_all()));
         true
     }
 

@@ -557,7 +557,16 @@ fn is_network_fs(fs: &str) -> bool {
         "nfs" | "nfs4" | "cifs" | "smb3" | "afs" | "9p" | "ceph" | "glusterfs" | "ncpfs" | "afp"
     ) || matches!(
         fs,
-        "fuse.sshfs" | "fuse.davfs2" | "fuse.gvfsd-fuse" | "fuse.rclone"
+        "fuse.sshfs"
+            | "fuse.davfs2"
+            | "fuse.gvfsd-fuse"
+            | "fuse.rclone"
+            | "fuse.s3fs"
+            | "fuse.curlftpfs"
+            | "fuse.smbnetfs"
+            | "smbfs"
+            | "lustre"
+            | "beegfs"
     )
 }
 

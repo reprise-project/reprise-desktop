@@ -484,19 +484,20 @@ pub enum TooBigStep<'a> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TooBig {
     paths: Vec<PathBuf>,
-    measured: Vec<Option<Measured>>,
+    plans: Vec<Plan>,
     answers: Vec<Option<bool>>,
     cancelled: bool,
 }
 
 impl TooBig {
-    /// A Delete trashing `paths`, each with its measure (`None`: not
-    /// measured, as for an item with no Recycle Bin).
-    pub fn new(paths: Vec<PathBuf>, measured: Vec<Option<Measured>>) -> TooBig {
+    /// A Delete of `paths`, each planned: erased, or trashed with its
+    /// measure (`None`: not measured). A trashed item too big for its bin
+    /// is asked about.
+    pub fn new(paths: Vec<PathBuf>, plans: Vec<Plan>) -> TooBig {
         let answers = vec![None; paths.len()];
         TooBig {
             paths,
-            measured,
+            plans,
             answers,
             cancelled: false,
         }
@@ -507,7 +508,7 @@ impl TooBig {
     }
 
     fn big(&self, i: usize) -> bool {
-        self.measured[i].is_some_and(|m| m.too_big())
+        matches!(self.plans[i], Plan::Trash(Some(m)) if m.too_big())
     }
 
     fn next(&self) -> Option<usize> {
@@ -526,7 +527,7 @@ impl TooBig {
                 .iter()
                 .enumerate()
                 .filter_map(|(i, p)| match (self.big(i), self.answers[i]) {
-                    (false, _) => Some((p.clone(), Plan::Trash(self.measured[i]))),
+                    (false, _) => Some((p.clone(), self.plans[i])),
                     (true, Some(true)) => Some((p.clone(), Plan::Erase)),
                     (true, _) => None,
                 })
@@ -561,42 +562,62 @@ pub enum Fate {
     RemoveImmediately,
 }
 
-/// How many of the items a delete takes sit on a drive with no Recycle Bin.
+/// What a Delete's box says ahead of its question about items that cannot go to a Recycle Bin.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BinLack {
+    /// Nothing: every item is recycled, or every one is erased as asked or as its drive is set.
     None,
-    Some,
+    /// This many items cannot go to a Recycle Bin and are erased; the others are recycled.
+    Some(usize),
+    /// Every item is erased, and at least one has no Recycle Bin.
     All,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeleteMode {
-    pub erase: bool,
+    /// Per item, in the order of the fates: erased rather than sent to its Recycle Bin.
+    pub erase: Vec<bool>,
     pub ask: bool,
     pub no_bin: BinLack,
 }
 
+impl DeleteMode {
+    /// Whether every item is erased.
+    pub fn erases_all(&self) -> bool {
+        self.erase.iter().all(|e| *e)
+    }
+
+    /// Whether the box is about erasing: any item is erased.
+    pub fn erases(&self) -> bool {
+        self.erase.iter().any(|e| *e)
+    }
+}
+
 /// How Delete (or Shift+Delete, `shift`) treats items whose fates are
 /// `fates`, with the confirmation `confirm` on or off. Shift+Delete
-/// erases, asking unless the prompt is off. Delete erases when any item
-/// cannot be recycled; it asks unless the prompt is off, and always
-/// when a drive with no Recycle Bin is the reason for the erase.
+/// erases, asking unless the prompt is off. Delete recycles each item that
+/// can be and erases the rest; it asks unless the prompt is off, and
+/// always when an item has no Recycle Bin.
 pub fn delete_mode(confirm: bool, fates: &[Fate], shift: bool) -> DeleteMode {
     if shift {
         return DeleteMode {
-            erase: true,
+            erase: vec![true; fates.len()],
             ask: confirm,
             no_bin: BinLack::None,
         };
     }
-    let no_bin = match fates.iter().filter(|f| **f == Fate::NoBin).count() {
+    let erase: Vec<bool> = fates.iter().map(|f| *f != Fate::Recycle).collect();
+    let erased = erase.iter().filter(|e| **e).count();
+    let lacking = fates.contains(&Fate::NoBin);
+    let no_bin = match erased {
         0 => BinLack::None,
-        n if n == fates.len() => BinLack::All,
-        _ => BinLack::Some,
+        n if n < fates.len() => BinLack::Some(n),
+        _ if lacking => BinLack::All,
+        _ => BinLack::None,
     };
     DeleteMode {
-        erase: fates.iter().any(|f| *f != Fate::Recycle),
-        ask: confirm || no_bin != BinLack::None,
+        erase,
+        ask: confirm || lacking,
         no_bin,
     }
 }
@@ -620,8 +641,8 @@ impl ConfirmKind {
 
 /// The caption and question of a delete prompt over `count` items of
 /// `kind`, `name` being the lone item's. `erase` removes rather than
-/// recycles and says so; `no_bin` leads with the drive having no Recycle
-/// Bin, the reason for the erase, for some or all of the items.
+/// recycles and says so; `no_bin` leads with which items cannot go to a
+/// Recycle Bin, and when none can the question says "permanently".
 pub fn delete_prompt(
     kind: ConfirmKind,
     name: &str,
@@ -655,11 +676,28 @@ pub fn delete_prompt(
             tr!("delete-multiple-erase", count = count),
         ),
     };
-    let lead = match (no_bin, count) {
+    let (lead, question) = match (no_bin, kind) {
         (BinLack::None, _) => return (title, question),
-        (_, 1) => tr!("delete-no-bin-one"),
-        (BinLack::All, _) => tr!("delete-no-bin-all"),
-        (BinLack::Some, _) => tr!("delete-no-bin-some"),
+        (BinLack::Some(erased), _) => (
+            tr!(
+                "delete-no-bin-some",
+                erased = erased,
+                kept = count.saturating_sub(erased)
+            ),
+            question,
+        ),
+        (BinLack::All, ConfirmKind::File) => (
+            tr!("delete-no-bin-one"),
+            tr!("delete-file-erase-for-good", name = name),
+        ),
+        (BinLack::All, ConfirmKind::Folder) => (
+            tr!("delete-no-bin-one"),
+            tr!("delete-folder-erase-for-good", name = name),
+        ),
+        (BinLack::All, ConfirmKind::Multiple) => (
+            tr!("delete-no-bin-all"),
+            tr!("delete-multiple-erase-for-good", count = count),
+        ),
     };
     (
         title,
@@ -938,7 +976,7 @@ mod tests {
         let paths = vec![p("a"), p("big1"), p("b"), p("big2"), p("big3")];
         let fits = Some(Measured::unstamped(1, 2));
         let big = Some(Measured::unstamped(3, 2));
-        let measured = vec![fits, big, None, big, big];
+        let measured: Vec<Plan> = [fits, big, None, big, big].map(Plan::Trash).to_vec();
         let mut q = TooBig::new(paths.clone(), measured.clone());
         assert!(q.many());
         assert_eq!(q.step(), TooBigStep::Ask(Path::new("big1")));
@@ -962,7 +1000,7 @@ mod tests {
         q.answer(Answer::Yes);
         assert_eq!(q.step(), TooBigStep::Cancelled);
 
-        let mut one = TooBig::new(vec![p("big")], vec![big]);
+        let mut one = TooBig::new(vec![p("big")], vec![Plan::Trash(big)]);
         assert!(!one.many());
         one.answer(Answer::Yes);
         assert_eq!(one.step(), TooBigStep::Done(vec![(p("big"), Plan::Erase)]));
@@ -1028,15 +1066,16 @@ mod tests {
             p(File, "d.txt", 1, true, BinLack::All),
             (
                 "Confirm File Delete",
-                "This drive has no Recycle Bin. Are you sure you want to delete 'd.txt'?",
+                "This drive has no Recycle Bin. Are you sure you want to permanently delete \
+                 'd.txt'?",
             ),
         );
         same(
             p(Folder, "Reports", 1, true, BinLack::All),
             (
                 "Confirm Folder Delete",
-                "This drive has no Recycle Bin. Are you sure you want to remove the folder \
-                 'Reports' and all its contents?",
+                "This drive has no Recycle Bin. Are you sure you want to permanently remove \
+                 the folder 'Reports' and all its contents?",
             ),
         );
         same(
@@ -1044,15 +1083,25 @@ mod tests {
             (
                 "Confirm Multiple File Delete",
                 "None of these items can go to the Recycle Bin. Are you sure you want to \
-                 delete these 3 items?",
+                 permanently delete these 3 items?",
             ),
         );
         same(
-            p(Multiple, "", 3, true, BinLack::Some),
+            p(Multiple, "", 3, true, BinLack::Some(1)),
             (
                 "Confirm Multiple File Delete",
-                "Some of these items cannot go to the Recycle Bin. Are you sure you want \
-                 to delete these 3 items?",
+                "1 of these items cannot go to the Recycle Bin and will be deleted permanently. \
+                 The other 2 go to the Recycle Bin. Are you sure you want to delete these 3 \
+                 items?",
+            ),
+        );
+        same(
+            p(Multiple, "", 1235, true, BinLack::Some(1234)),
+            (
+                "Confirm Multiple File Delete",
+                "1234 of these items cannot go to the Recycle Bin and will be deleted \
+                 permanently. The other one goes to the Recycle Bin. Are you sure you want to \
+                 delete these 1235 items?",
             ),
         );
     }
@@ -1066,38 +1115,63 @@ mod tests {
     }
 
     #[test]
-    fn delete_mode_erases_what_cannot_be_recycled_and_asks_as_set() {
+    fn delete_mode_erases_only_what_cannot_be_recycled_and_asks_as_set() {
         use Fate::*;
-        let m = |erase, ask, no_bin| DeleteMode { erase, ask, no_bin };
+        let m = |erase: &[bool], ask, no_bin| DeleteMode {
+            erase: erase.to_vec(),
+            ask,
+            no_bin,
+        };
         assert_eq!(
             delete_mode(true, &[Recycle], false),
-            m(false, true, BinLack::None)
+            m(&[false], true, BinLack::None)
         );
         assert_eq!(
             delete_mode(false, &[Recycle], false),
-            m(false, false, BinLack::None)
+            m(&[false], false, BinLack::None)
         );
         assert_eq!(
-            delete_mode(false, &[Recycle, RemoveImmediately], false),
-            m(true, false, BinLack::None),
+            delete_mode(false, &[RemoveImmediately], false),
+            m(&[true], false, BinLack::None),
             "a drive set to remove immediately erases without the lead"
         );
         assert_eq!(
-            delete_mode(false, &[Recycle, NoBin], false),
-            m(true, true, BinLack::Some),
+            delete_mode(false, &[Recycle, RemoveImmediately], false),
+            m(&[false, true], false, BinLack::Some(1)),
+        );
+        assert_eq!(
+            delete_mode(false, &[Recycle, NoBin, Recycle], false),
+            m(&[false, true, false], true, BinLack::Some(1)),
             "an erase the settings did not choose asks even with the prompt off"
         );
         assert_eq!(
-            delete_mode(false, &[NoBin, NoBin], false),
-            m(true, true, BinLack::All)
+            delete_mode(false, &[NoBin, RemoveImmediately], false),
+            m(&[true, true], true, BinLack::All)
         );
         assert_eq!(
             delete_mode(true, &[Recycle], true),
-            m(true, true, BinLack::None)
+            m(&[true], true, BinLack::None)
         );
         assert_eq!(
-            delete_mode(false, &[NoBin], true),
-            m(true, false, BinLack::None)
+            delete_mode(false, &[NoBin, Recycle], true),
+            m(&[true, true], false, BinLack::None)
+        );
+    }
+
+    #[test]
+    fn too_big_never_asks_about_an_item_planned_for_erasing() {
+        let p = |s: &str| PathBuf::from(s);
+        let big = Some(Measured::unstamped(3, 2));
+        let plans = vec![Plan::Trash(None), Plan::Erase, Plan::Trash(big)];
+        let mut q = TooBig::new(vec![p("a"), p("remote"), p("big")], plans);
+        assert_eq!(q.step(), TooBigStep::Ask(Path::new("big")));
+        q.answer(Answer::No);
+        assert_eq!(
+            q.step(),
+            TooBigStep::Done(vec![
+                (p("a"), Plan::Trash(None)),
+                (p("remote"), Plan::Erase),
+            ])
         );
     }
 }

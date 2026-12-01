@@ -155,7 +155,18 @@ delete-multiple-recycle = Are you sure you want to send these { NUMBER($count, u
 delete-multiple-erase = Are you sure you want to delete these { NUMBER($count, useGrouping: "false") } items?
 delete-no-bin-one = This drive has no Recycle Bin.
 delete-no-bin-all = None of these items can go to the Recycle Bin.
-delete-no-bin-some = Some of these items cannot go to the Recycle Bin.
+delete-file-erase-for-good = Are you sure you want to permanently delete '{ $name }'?
+delete-folder-erase-for-good = Are you sure you want to permanently remove the folder '{ $name }' and all its contents?
+delete-multiple-erase-for-good = Are you sure you want to permanently delete these { NUMBER($count, useGrouping: "false") } items?
+# $erased items are deleted for good, the other $kept go to the Recycle Bin.
+delete-no-bin-some =
+    { $erased ->
+        [one] 1 of these items cannot go to the Recycle Bin and will be deleted permanently.
+       *[other] { NUMBER($erased, useGrouping: "false") } of these items cannot go to the Recycle Bin and will be deleted permanently.
+    } { $kept ->
+        [one] The other one goes to the Recycle Bin.
+       *[other] The other { NUMBER($kept, useGrouping: "false") } go to the Recycle Bin.
+    }
 # The lead sentence and the question, one after the other.
 delete-prompt-lead = { $lead } { $question }
 # Why a Delete inside a compressed folder cannot be undone.

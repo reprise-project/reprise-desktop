@@ -54,14 +54,26 @@ fn mode_in(bins: Option<&trash::Bins>, paths: &[PathBuf], shift: bool) -> bincap
     bincap::delete_mode(confirm, &fates, shift)
 }
 
-/// Delete to the Recycle Bin on `paths`: each measured against its bin's cap, which walks a
-/// folder, so a host runs it off its loop. The asker holds the items too big for their bin.
-pub fn measure(paths: Vec<PathBuf>) -> bincap::TooBig {
-    let bins = trash::Bins::system();
-    let measured = (paths.iter())
-        .map(|p| bins.as_ref().and_then(|b| b.measure(p)))
+/// Delete on `paths`, erasing each one `erase` marks ([`bincap::DeleteMode::erase`]) and
+/// measuring the rest against their bin's cap, which walks a folder, so a host runs it off its
+/// loop. The asker holds the items too big for their bin.
+pub fn measure(paths: Vec<PathBuf>, erase: &[bool]) -> bincap::TooBig {
+    measure_in(trash::Bins::system().as_ref(), paths, erase)
+}
+
+/// [`measure`] against `bins`.
+pub fn measure_in(
+    bins: Option<&trash::Bins>,
+    paths: Vec<PathBuf>,
+    erase: &[bool],
+) -> bincap::TooBig {
+    let plans = (paths.iter().enumerate())
+        .map(|(i, p)| match erase.get(i) {
+            Some(true) => bincap::Plan::Erase,
+            _ => bincap::Plan::Trash(bins.and_then(|b| b.measure(p))),
+        })
         .collect();
-    bincap::TooBig::new(paths, measured)
+    bincap::TooBig::new(paths, plans)
 }
 
 /// Deletes each item as `plan` says, to its Recycle Bin or for good, stopping at the first
@@ -232,11 +244,11 @@ mod tests {
         let bins = trash::Bins::new(home.join(".trash"), vec![home.clone()]);
         let item = vec![home.join("a.txt")];
         let shift = mode_in(Some(&bins), &item, true);
-        assert!(shift.erase && shift.ask, "{shift:?}");
+        assert!(shift.erases_all() && shift.ask, "{shift:?}");
         let plain = mode_in(Some(&bins), &item, false);
-        assert!(!plain.erase, "{plain:?}");
+        assert!(!plain.erases(), "{plain:?}");
         let none = mode_in(None, &item, false);
-        assert!(none.erase && none.ask, "{none:?}");
+        assert!(none.erases_all() && none.ask, "{none:?}");
         assert_eq!(none.no_bin, bincap::BinLack::All);
     }
 
