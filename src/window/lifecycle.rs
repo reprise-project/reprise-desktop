@@ -106,6 +106,7 @@ impl State {
             bounds_area: None,
             rescued: None,
             pushed: None,
+            carried: None,
             snapped: None,
             home: None,
             last_frame: None,

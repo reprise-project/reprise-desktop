@@ -144,6 +144,20 @@ pub struct Rescued {
     pub room: Option<(i32, i32)>,
 }
 
+/// Where a carry to another output (`move_to_output`) took a window from: frame `was`, relative
+/// to output `from`'s usable area `area` at the time, its origin put at `to`. Carried back to
+/// `from` while still at `to` and with `from`'s area unchanged, it returns to `was` exactly, where
+/// a second carry in proportion could land a pixel off, or wider when its client held a minimum
+/// size on the way. A move, resize, roll-up, snap, maximize or fullscreen clears it; a client
+/// resizing itself does not, and the carry back then gives the frame it had on `from`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Carried {
+    pub from: String,
+    pub area: Rect,
+    pub was: Rect,
+    pub to: (i32, i32),
+}
+
 /// A frame origin a grow pushed the window from (`from`) to stay inside the work area, and the
 /// one it was put at (`to`); it goes back to `from` once its frame sticks out of the work area
 /// there no further than it did before the push (`over`), unless it left `to` since.

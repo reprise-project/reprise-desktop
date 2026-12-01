@@ -21,7 +21,7 @@ use crate::output::upload_scaled;
 use crate::raster::Rect;
 use crate::snap::{ActiveLayout, Dir, KeyStep, Recents, Splits, Suggestion, Target, ZoneLayout};
 use crate::theme::Metrics;
-use crate::window::{Window, WindowId};
+use crate::window::{Carried, Window, WindowId};
 
 use groups::followed;
 use groups::partner_sides;
@@ -242,10 +242,11 @@ impl State {
             false => (target.x, target.y),
         };
         let frame = win.frame_rect();
-        if let Some(win) = self.win_mut(w)
-            && win.snapped.is_none()
-        {
-            win.snapped = Some(frame);
+        if let Some(win) = self.win_mut(w) {
+            win.carried = None;
+            if win.snapped.is_none() {
+                win.snapped = Some(frame);
+            }
         }
         self.move_to(w, x, y);
         // An anchor left from a drag-resize would move the window off the zone on commit.
@@ -949,10 +950,20 @@ impl State {
         win.snapped = snapped;
         let keep = !win.is_resizable() || win.shaded;
         let chrome = win.chrome();
+        let back = (win.carried.as_ref())
+            .filter(|k| k.from == to.name() && k.area == tw && k.to == (r.x, r.y))
+            .map(|k| Rect::new(tw.x + k.was.x, tw.y + k.was.y, k.was.width, k.was.height));
         let mut n = carry(r);
         if keep {
             n = crate::snap::carried(Rect::new(n.x, n.y, r.width, r.height), tw, tw);
         }
+        let n = back.unwrap_or(n);
+        win.carried = Some(Carried {
+            from: from.name(),
+            area: sw,
+            was: Rect::new(r.x - sw.x, r.y - sw.y, r.width, r.height),
+            to: (n.x, n.y),
+        });
         self.move_to(w, n.x, n.y);
         if (n.width, n.height) != (r.width, r.height) {
             let m = &self.config.theme.metrics;

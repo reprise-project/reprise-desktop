@@ -32,6 +32,7 @@ impl State {
         let free = !win.maximized && !win.fullscreen;
         if let Some(win) = self.win_mut(w) {
             win.pushed = None;
+            win.carried = None;
         }
         self.tabs.forget_torn();
         if self.interaction != Interaction::Idle {
@@ -151,6 +152,7 @@ impl State {
         let start = win.frame_rect();
         win.rescued = None;
         win.pushed = None;
+        win.carried = None;
         win.resize_anchor = Some(ResizeAnchor {
             edges,
             right: start.right(),

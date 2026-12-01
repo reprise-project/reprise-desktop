@@ -42,7 +42,7 @@ pub use geometry::SizeLimits;
 use geometry::client_extent;
 pub(crate) use geometry::{client_limits, x11_geometry};
 pub use place::{
-    Rescued, ResizeAnchor, anchor_done, anchored_position, area_client, below_top_bar,
+    Carried, Rescued, ResizeAnchor, anchor_done, anchored_position, area_client, below_top_bar,
     cascade_from, cascade_position, centre_on, first_configure_size, fit_size, keep_inside,
     landing, rect_below_top_bar, top_right_cascade,
 };
@@ -231,6 +231,8 @@ pub struct Window {
     pub rescued: Option<place::Rescued>,
     /// Where growing pushed its frame from to stay in the work area ([`place::Pushed`]).
     pub pushed: Option<place::Pushed>,
+    /// Where its last carry to another output took it from ([`place::Carried`]).
+    pub carried: Option<place::Carried>,
     /// Where it was on the computer's own screens while lock mode keeps it on a remote one.
     pub home: Option<crate::console::homes::Home>,
     /// Where it was as it last unmapped; the next map goes back there.
