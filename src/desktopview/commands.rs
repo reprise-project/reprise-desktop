@@ -333,24 +333,28 @@ impl State {
         });
     }
 
-    /// Open on the disk image at icon `index`: its type's program, past the Mount default; with
-    /// none set, the Open With chooser.
+    /// Open on the disk image at icon `index` ([`State::open_image_in_program`]).
     fn open_in_program(&mut self, index: usize) {
-        let Some(view) = self.desktop.as_ref() else {
-            return;
-        };
-        let Some(entry) = view.entries.get(index) else {
-            return;
-        };
-        let path = entry.path.clone();
-        let app = (view.mime.mime_of_name(&entry.name))
+        let path = (self.desktop.as_ref())
+            .and_then(|v| v.entries.get(index))
+            .map(|e| e.path.clone());
+        if let Some(path) = path {
+            self.open_image_in_program(&path);
+        }
+    }
+
+    /// Open on the disk image at `path`: its type's program, past the Mount default; with none
+    /// set, the Open With chooser.
+    pub(crate) fn open_image_in_program(&mut self, path: &Path) {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let app = (self.with_mime(|db| db.mime_of_name(&name)))
             .and_then(|m| reprisefs::props::default_app_entry(&m, &self.app_index).cloned());
         match app {
             Some(app) => {
                 let how = Confirm::on_open(self.config.confirm_scripts);
-                self.open_document(&path, Some(app), how, true);
+                self.open_document(path, Some(app), how, true);
             }
-            None => self.choose_program(&path),
+            None => self.choose_program(path),
         }
     }
 

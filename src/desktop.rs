@@ -475,6 +475,8 @@ pub struct FileFacts {
     pub target: Target,
     /// [`can_allow_launching_at`].
     pub allow_launching: bool,
+    /// The zip Compress to makes of it, named past its folder's names, which naming it lists.
+    pub compress: Option<String>,
 }
 
 impl FileFacts {
@@ -484,6 +486,7 @@ impl FileFacts {
             is_dir: false,
             target: Target::Open(path.to_path_buf()),
             allow_launching: false,
+            compress: None,
         }
     }
 }
@@ -494,10 +497,24 @@ pub fn file_facts(path: &Path) -> FileFacts {
     let is_dir = path.is_dir();
     let target = file_target(path);
     let allow_launching = !is_dir && can_allow_launching_at(path, &target);
+    let paths = [path.to_path_buf()];
+    let taken = |name: &std::ffi::OsStr| path.with_file_name(name).symlink_metadata().is_ok();
+    // A share's mount point would zip the whole share.
+    let share = || {
+        let mounts = std::fs::read("/proc/self/mounts").unwrap_or_default();
+        places::network_mounts(mounts).contains(path)
+    };
+    let compress = (!(is_dir && share()))
+        .then(|| {
+            reprisefs::compress::target(&paths, reprisefs::compress::one_folder(&paths), taken)
+        })
+        .flatten()
+        .and_then(|c| Some(c.zip.file_name()?.to_string_lossy().into_owned()));
     FileFacts {
         is_dir,
         target,
         allow_launching,
+        compress,
     }
 }
 
