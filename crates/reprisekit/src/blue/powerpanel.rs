@@ -21,13 +21,14 @@ use crate::theme::Color;
 
 const WHITE: Color = Color::rgb(0xFF, 0xFF, 0xFF);
 const BLACK: Color = Color::rgb(0x00, 0x00, 0x00);
-const GREYED_LABEL: Color = Color::rgb(0xA0, 0xA0, 0xA0);
 
 /// The bands' lightness (HSL) in the scheme's title hue, and the lit band's saturation against
 /// the title's: the dark bands, the lit band's rim and its brightest spot.
 const BAND_L: f64 = 0.30;
 const LIT_EDGE: (f64, f64) = (0.67, 0.61);
 const LIT_PEAK: (f64, f64) = (0.85, 0.79);
+/// A greyed label's lightness in the title's hue.
+const GREYED_L: f64 = 0.24;
 /// Where the lit band's brightest spot sits across and down it, and its reach as shares of the
 /// band's width and height.
 const LIT_CENTRE: (f64, f64) = (0.59, 0.38);
@@ -42,6 +43,13 @@ struct Inks {
     band: Color,
     edge: Color,
     peak: Color,
+}
+
+/// A greyed button's label: the scheme's hue a little darker than the dark bands, which reads on
+/// the lit band without looking live beside the white labels.
+fn greyed_label(v: Tone) -> Color {
+    let (h, s, _) = hsl_of(v.scheme().system.active_title);
+    hsl(h, s, GREYED_L)
 }
 
 fn inks(v: Tone) -> Inks {
@@ -495,7 +503,7 @@ pub fn draw(
             at.y * s,
             &tile(hue, mark, tile_state(p, i, lit), ICON, s),
         );
-        let ink = if on { WHITE } else { GREYED_LABEL };
+        let ink = if on { WHITE } else { greyed_label(v) };
         let label_text = if cues.keys {
             choice.label()
         } else {
@@ -656,5 +664,22 @@ mod tests {
             rgb(navy.get(1, 100)),
             "inside the border"
         );
+    }
+
+    #[test]
+    fn a_greyed_label_reads_on_the_lit_band_in_every_scheme() {
+        let p = Panel::log_off(Leave::SwitchUser { live: false });
+        let lay = layout(&p, TextUnits::ONE);
+        let (_, label) = lay.cell_parts(lay.cells[0]);
+        for v in Tone::ALL {
+            let back = backdrop(v, &lay, 1);
+            let ink = greyed_label(v);
+            for x in [label.x + 8, label.x + label.width / 2, label.right() - 8] {
+                let px = back.get(x, label.y + label.height / 2);
+                let under = Color::rgb((px >> 16) as u8, (px >> 8) as u8, px as u8);
+                let ratio = ink.contrast(under);
+                assert!(ratio >= 3.0, "{v:?}: contrast {ratio:.2} at x={x}");
+            }
+        }
     }
 }
