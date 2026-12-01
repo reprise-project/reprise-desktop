@@ -320,8 +320,10 @@ impl MsgBox {
 }
 
 /// One-OK error boxes in a modal child window: a program's word that something failed, with the
-/// error sound. Errors wait their turn ([`crate::asks`]); the program routes the windows [`ErrorBox::owns`] here.
-/// Each box carries the window [`ErrorBox::show_over`] named.
+/// error sound, or with [`ErrorBox::inform_over`] that it went right, without one.
+///
+/// Boxes wait their turn ([`crate::asks`]); the program routes the windows [`ErrorBox::owns`]
+/// here. Each box carries the window [`ErrorBox::show_over`] named.
 pub struct ErrorBox(Asks<Option<WinId>>);
 
 impl Default for ErrorBox {
@@ -344,16 +346,28 @@ impl ErrorBox {
     /// Shows `text` under `title`, with `icon` beside it, once the boxes before it are answered.
     /// An error equal in title and text to one up or waiting is shown once.
     pub fn show(&mut self, title: &str, text: String, icon: Option<Canvas>) {
-        self.raise(None, title, text, icon);
+        self.raise(None, title, text, icon, Some(SoundEvent::Error));
     }
 
     /// [`ErrorBox::show`] over `parent`, such as the sheet the error is about, in place of the
     /// boxes' own parent ([`Asks::ask_over`]). [`ErrorBox::withdraw`] takes it when `parent` closes.
     pub fn show_over(&mut self, parent: WinId, title: &str, text: String, icon: Option<Canvas>) {
-        self.raise(Some(parent), title, text, icon);
+        self.raise(Some(parent), title, text, icon, Some(SoundEvent::Error));
     }
 
-    fn raise(&mut self, over: Option<WinId>, title: &str, text: String, icon: Option<Canvas>) {
+    /// [`ErrorBox::show_over`] for word that something went right, such as a job sent: no sound.
+    pub fn inform_over(&mut self, parent: WinId, title: &str, text: String, icon: Option<Canvas>) {
+        self.raise(Some(parent), title, text, icon, None);
+    }
+
+    fn raise(
+        &mut self,
+        over: Option<WinId>,
+        title: &str,
+        text: String,
+        icon: Option<Canvas>,
+        sound: Option<SoundEvent>,
+    ) {
         if (self.0.iter()).any(|(b, _)| b.title == title && b.fields.text == text) {
             return;
         }
@@ -366,7 +380,7 @@ impl ErrorBox {
             min_w: 0,
             max_w: crate::dialog_max_w(),
         };
-        let b = MsgBox::new(title, fields).sounding(SoundEvent::Error);
+        let b = MsgBox::new(title, fields).sounding(sound);
         match over {
             Some(parent) => self.0.ask_over(parent, b, over),
             None => self.0.ask(b, None),
@@ -494,6 +508,13 @@ mod tests {
         let mut e = ErrorBox::default();
         e.show("T", "Broken.".into(), None);
         assert_eq!(e.shown().and_then(|b| b.sound), Some(SoundEvent::Error));
+    }
+
+    #[test]
+    fn a_box_that_informs_is_silent() {
+        let mut e = ErrorBox::default();
+        e.inform_over(crate::MAIN, "T", "Sent.".into(), None);
+        assert_eq!(e.shown().map(|b| b.sound), Some(None));
     }
 
     #[test]

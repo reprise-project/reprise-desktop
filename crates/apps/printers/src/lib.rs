@@ -93,6 +93,7 @@ struct PrintersApp {
     confirm: Asks<Ask>,
     note: ErrorBox,
     warn_icon: Option<Canvas>,
+    info_icon: Option<Canvas>,
     /// The folder's rows' icon, at [`listview::icon_px`] for the text size.
     row_icon: Option<Canvas>,
     icon32: Option<Canvas>,
@@ -174,9 +175,21 @@ impl PrintersApp {
 
     /// A notice about `printer` covers its Properties sheet, else its queue, else the folder.
     fn notify(&mut self, printer: Option<&str>, title: &str, body: String) {
-        let over = printer.and_then(|p| self.props.of(p).or_else(|| self.queues.of(p)));
         let icon = self.warn_icon.clone();
-        self.note.show_over(over.unwrap_or(MAIN), title, body, icon);
+        let over = self.notice_over(printer);
+        self.note.show_over(over, title, body, icon);
+    }
+
+    /// [`Self::notify`] for word that something went right: the information icon, no sound.
+    fn inform(&mut self, printer: &str, title: &str, body: String) {
+        let icon = self.info_icon.clone();
+        let over = self.notice_over(Some(printer));
+        self.note.inform_over(over, title, body, icon);
+    }
+
+    fn notice_over(&self, printer: Option<&str>) -> WinId {
+        let over = printer.and_then(|p| self.props.of(p).or_else(|| self.queues.of(p)));
+        over.unwrap_or(MAIN)
     }
 
     /// Closes the sheets over a queue window that closed, then takes the notices over a sheet or
@@ -337,7 +350,7 @@ impl PrintersApp {
                 }
                 Msg::TestPage(p) => {
                     let body = tr!("balloon-test-page", printer = p.as_str());
-                    self.notify(Some(&p), &tr!("balloon-test-page-title"), body);
+                    self.inform(&p, &tr!("balloon-test-page-title"), body);
                 }
             }
         }
@@ -565,6 +578,7 @@ impl PrintersApp {
                 .get(PRINTER_ICON, 32)
                 .or_else(|| ctx.icons.get("document-print", 32));
             self.warn_icon = ctx.icons.get("dialog-warning", 32);
+            self.info_icon = ctx.icons.get("dialog-information", 32);
             self.doc_icon = ctx
                 .icons
                 .get("text-x-generic", 16)
@@ -1800,6 +1814,27 @@ mod tests {
         let cap = reprisekit::controls::msgbox::WRAP_W;
         assert!(w <= cap, "the notice wraps at {cap}, not {w}");
         assert!(h > one_line.1, "the notice takes more than one line");
+    }
+
+    #[test]
+    fn a_test_page_sent_shows_the_information_icon_and_a_failure_the_warning_one() {
+        let mut app = two_printers();
+        app.warn_icon = Some(Canvas::new(32, 32));
+        app.info_icon = Some(Canvas::new(16, 16));
+        let icon_w = |app: &PrintersApp| {
+            let shown = app.note.shown().expect("the box is up");
+            shown.fields.icon.as_ref().map(|c| c.width)
+        };
+        worker_says(&mut app, [Msg::TestPage("Laser".into())]);
+        assert_eq!(icon_w(&app), Some(16), "the information icon");
+        app.note.close();
+        let failed = Msg::Failed {
+            title: "Pause Printer".into(),
+            body: "Laser could not be paused.".into(),
+            printer: Some("Laser".into()),
+        };
+        worker_says(&mut app, [failed]);
+        assert_eq!(icon_w(&app), Some(32), "the warning icon");
     }
 
     #[test]
