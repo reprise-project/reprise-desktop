@@ -143,6 +143,10 @@ copy-cancelled = The copy was cancelled.
 operation-cancelled = The operation was cancelled.
 folder-too-deep = The folder is more than { NUMBER($depth, useGrouping: "false") } levels deep.
 
+# Why a move to another drive is refused before it copies; each follows "Cannot move NAME: ".
+move-stuck-original = its folder is read-only, so it could not be removed from there after the copy. Copy it instead.
+# $folder is a path from the moved item's name down.
+move-read-only-folder = { $folder } is read-only, so what is in it could not be removed after the copy. Copy it instead.
 # An Undo of a move to another drive that put back what it could. $folder and $kept are paths;
 # $items is one line per item under $kept, from undo-kept-taken or the left-out-* messages below.
 undo-move-part-title = Some Items Were Not Put Back

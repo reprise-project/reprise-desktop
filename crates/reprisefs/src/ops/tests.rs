@@ -1,6 +1,9 @@
 use super::fileio::write_in_place;
 use super::mounts::mount_under;
-use super::put::{FAIL_SWAP_BACK, Swap, preflight_merge, refuse_stuck_original, replace_file};
+use super::put::{
+    FAIL_SWAP_BACK, Swap, preflight_merge, refuse_read_only_folders, refuse_stuck_original,
+    replace_file,
+};
 use super::*;
 use crate::replace::{Replacing, Seen};
 use crate::testfs::mkfifo;
@@ -936,6 +939,80 @@ fn a_stuck_original_refuses_the_move_to_another_drive() {
     assert!(matches!(&merge, Err(PutError::Io(e)) if e.kind() == io::ErrorKind::PermissionDenied));
     assert!(matches!(&file, Err(PutError::Io(e)) if e.kind() == io::ErrorKind::PermissionDenied));
     assert!(refuse_stuck_original(&src.join("R")).is_ok());
+}
+
+/// The read-only check stirs its job once per folder, so a slow drive does not read as stuck,
+/// and a cancel ends it before it lists another folder.
+#[test]
+fn the_read_only_check_steps_per_folder_and_stops_on_cancel() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = tempfile::tempdir().unwrap();
+    let src = t.path().join("proj");
+    fs::create_dir_all(src.join("a/c")).unwrap();
+    fs::create_dir_all(src.join("b")).unwrap();
+    let m = std::sync::Arc::new(crate::progress::Meter::default());
+    let walked = crate::progress::metered(&m, || {
+        refuse_read_only_folders(&src, &AtomicBool::new(false))
+    });
+    assert!(walked.is_ok(), "{walked:?}");
+    assert_eq!(m.stirring().0, 4, "proj, a, a/c and b");
+    fs::set_permissions(src.join("b"), fs::Permissions::from_mode(0o555)).unwrap();
+    let cancelled = refuse_read_only_folders(&src, &AtomicBool::new(true));
+    fs::set_permissions(src.join("b"), fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(
+        matches!(&cancelled, Err(PutError::Io(e)) if e.kind() == io::ErrorKind::Interrupted),
+        "{cancelled:?}"
+    );
+}
+
+/// A move to another drive of a folder holding a read-only one is refused before anything is
+/// copied, naming that folder; one it cannot even read is left to the copy, which asks about it.
+#[test]
+fn a_read_only_folder_inside_refuses_the_move_to_another_drive_before_the_copy() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let shm = tempfile::tempdir_in("/dev/shm").unwrap();
+    let t = tempfile::tempdir().unwrap();
+    let src = t.path().join("proj");
+    fs::create_dir_all(src.join("sub/locked")).unwrap();
+    fs::create_dir_all(src.join("closed")).unwrap();
+    fs::write(src.join("sub/locked/a.txt"), "a").unwrap();
+    fs::set_permissions(src.join("closed"), fs::Permissions::from_mode(0o000)).unwrap();
+    let closed = refuse_read_only_folders(&src, &AtomicBool::new(false));
+    fs::set_permissions(src.join("sub/locked"), fs::Permissions::from_mode(0o555)).unwrap();
+    let writable = can_write(&src.join("sub/locked"));
+    let refused = refuse_read_only_folders(&src, &AtomicBool::new(false));
+    let crossing = fs::metadata(shm.path()).unwrap().dev() != fs::metadata(t.path()).unwrap().dev();
+    let put = crossing.then(|| {
+        put_in(&src, "proj", false, shm.path(), DropOp::Move, &[], &|_| {
+            None
+        })
+    });
+    for d in ["sub/locked", "closed"] {
+        fs::set_permissions(src.join(d), fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    if writable {
+        // Running as root: nothing is read-only.
+        return;
+    }
+    assert!(
+        closed.is_ok(),
+        "a folder it cannot read is the copy's to ask about"
+    );
+    let Err(PutError::Io(e)) = refused else {
+        panic!("refused: {refused:?}");
+    };
+    assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
+    assert!(
+        e.to_string().starts_with("proj/sub/locked is read-only"),
+        "{e}"
+    );
+    if let Some(put) = put {
+        assert!(
+            matches!(put, Err(PutError::Io(ref e)) if e.kind() == io::ErrorKind::PermissionDenied)
+        );
+        assert!(walkdir(shm.path()).is_empty(), "nothing is copied");
+        assert!(src.join("sub/locked/a.txt").exists());
+    }
 }
 
 /// A numbered copy passes over a name a dangling link holds.

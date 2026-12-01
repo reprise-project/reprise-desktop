@@ -381,7 +381,7 @@ pub(crate) fn sync_landed(path: &Path) -> io::Result<()> {
 }
 
 /// Refuse a move to another drive whose original cannot be removed once
-/// it is copied: the folder holding it must be writable.
+/// it is copied: the folder holding it must be writable, which a read-only drive's never is.
 pub(super) fn refuse_stuck_original(src: &Path) -> Result<(), PutError> {
     let parent = src.parent().unwrap_or(Path::new("."));
     if can_write(parent) {
@@ -389,11 +389,72 @@ pub(super) fn refuse_stuck_original(src: &Path) -> Result<(), PutError> {
     }
     Err(PutError::Io(io::Error::new(
         io::ErrorKind::PermissionDenied,
-        format!(
-            "{} cannot be removed from where it is, so it cannot be moved.",
-            src.file_name().unwrap_or_default().to_string_lossy()
-        ),
+        reprisekit::tr!("move-stuck-original"),
     )))
+}
+
+/// Refuse a move to another drive of folder `src` when a folder in it, or `src` itself, could be
+/// copied but not emptied after: one it may read but not write. A folder it cannot read is passed
+/// over, as the copy asks about it ([`crate::progress::entry_failed`]) and leaves it. Each folder
+/// is a step of this thread's job ([`crate::progress::step`]), and `stop` ends the walk.
+pub(super) fn refuse_read_only_folders(src: &Path, stop: &AtomicBool) -> Result<(), PutError> {
+    fn walk(dir: &Path, under: &Path, depth: usize, stop: &AtomicBool) -> Result<(), PutError> {
+        go_on(stop)?;
+        crate::progress::step();
+        if depth >= MAX_DEPTH || !can_list(dir) {
+            return Ok(());
+        }
+        if !can_write(dir) {
+            return Err(read_only(under));
+        }
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return Ok(());
+        };
+        for entry in entries.flatten() {
+            if entry.file_type().is_ok_and(|k| k.is_dir()) {
+                walk(
+                    &entry.path(),
+                    &under.join(entry.file_name()),
+                    depth + 1,
+                    stop,
+                )?;
+            }
+        }
+        Ok(())
+    }
+    match std::fs::symlink_metadata(src) {
+        Ok(m) if m.is_dir() => walk(src, Path::new(src.file_name().unwrap_or_default()), 0, stop),
+        _ => Ok(()),
+    }
+}
+
+/// Whether this process may list `dir` and open what is in it.
+fn can_list(dir: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(c) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else {
+        return false;
+    };
+    // SAFETY: `c` is a NUL-terminated path that outlives the call.
+    unsafe {
+        libc::faccessat(
+            libc::AT_FDCWD,
+            c.as_ptr(),
+            libc::R_OK | libc::X_OK,
+            libc::AT_EACCESS,
+        ) == 0
+    }
+}
+
+/// The refusal of a move to another drive whose folder `folder` (a path from the item's name
+/// down) is read-only.
+fn read_only(folder: &Path) -> PutError {
+    PutError::Io(io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        reprisekit::tr!(
+            "move-read-only-folder",
+            folder = folder.to_string_lossy().as_ref()
+        ),
+    ))
 }
 
 /// Make the temporary file beside the one being replaced with `make`,
@@ -546,13 +607,7 @@ pub(super) fn preflight_merge(
         return Err(too_deep().into());
     }
     if crossing && !can_write(src) {
-        return Err(PutError::Io(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            format!(
-                "{} is read-only, so what is in it cannot be moved.",
-                src.file_name().unwrap_or_default().to_string_lossy()
-            ),
-        )));
+        return Err(read_only(Path::new(src.file_name().unwrap_or_default())));
     }
     for entry in std::fs::read_dir(src)? {
         let entry = entry?;
@@ -1074,6 +1129,10 @@ pub(crate) fn put_in_until(
                 // would delete whatever shares the name without a word. A
                 // taken name is numbered past instead.
                 go_on(stop)?;
+                if !same_device(src, dir) {
+                    refuse_stuck_original(src)?;
+                    refuse_read_only_folders(src, stop)?;
+                }
                 let (name, left) = move_numbered(src, dir, &file_name, stop)?;
                 ((name, false), left)
             };
