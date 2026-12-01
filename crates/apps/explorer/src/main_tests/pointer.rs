@@ -942,3 +942,56 @@ fn a_column_dragged_in_the_bins_columns_saves_nothing() {
     assert_eq!(ex.settings, saved);
     assert!(!ex.settings_dirty);
 }
+
+#[test]
+fn a_right_click_on_a_column_title_lists_the_columns_and_fits_them() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let long = "a name long enough to run well past the Name column.txt";
+    std::fs::write(dir.path().join(long), "1").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.sv.set_mode(shellview::Mode::Details);
+    ex.sv.columns[0].width = 60;
+    let (x, y) = details_point(&ex, &ctx, shellview::Hit::Header(2));
+    ex.pointer(
+        repriseapp::PointerInput::Press {
+            x,
+            y,
+            button: crate::BTN_RIGHT,
+            time: 0,
+            mods: repriseapp::Mods::default(),
+        },
+        &mut ctx,
+    );
+    let popup = ex.popup.as_ref().expect("the column menu opens");
+    let rows: Vec<(String, bool, bool)> = (popup.tree().items().iter())
+        .filter_map(|it| match it {
+            reprisekit::controls::menu::MenuItem::Entry {
+                label,
+                checked,
+                enabled,
+                ..
+            } => Some((label.clone(), *checked, *enabled)),
+            _ => None,
+        })
+        .collect();
+    let row = |l: &str, checked, enabled| (l.to_string(), checked, enabled);
+    assert_eq!(
+        rows,
+        [
+            row("Name", true, false),
+            row("Size", true, false),
+            row("Type", true, false),
+            row("Date Modified", true, false),
+            row("Size Column to Fit", false, true),
+            row("Size All Columns to Fit", false, true),
+            row("More...", false, false),
+        ]
+    );
+    let (fit, fit_all) = (popup.menu().command(&[5]), popup.menu().command(&[6]));
+    assert_eq!(fit, Command::FitColumn(2), "the column clicked");
+    assert_eq!(fit_all, Command::FitAllColumns);
+    ex.popup = None;
+    ex.run(fit_all, &mut ctx);
+    assert!(ex.sv.columns[0].width > 60, "Name fits the long name");
+}
