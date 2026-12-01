@@ -23,8 +23,7 @@ pub struct Selection {
 
 impl Selection {
     /// A click on index `i`: plain replaces the set with `{i}`; Ctrl
-    /// toggles `i` in place, leaving the anchor where it was (or setting
-    /// it to `i` if there wasn't one); Shift selects the anchor..=i range,
+    /// toggles `i` in place and anchors there; Shift selects the anchor..=i range,
     /// from the focus when there is no anchor, added to the existing set
     /// instead of replacing it when Ctrl is also held. Focus always ends
     /// on `i`.
@@ -49,9 +48,7 @@ impl Selection {
                 self.set.insert(i);
             }
             self.focus = Some(i);
-            if self.anchor.is_none() {
-                self.anchor = Some(i);
-            }
+            self.anchor = Some(i);
         } else {
             self.set = BTreeSet::from([i]);
             self.focus = Some(i);
@@ -422,7 +419,7 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_click_toggles_and_keeps_anchor() {
+    fn ctrl_click_toggles_and_anchors_on_the_clicked_item() {
         let mut s = Selection::default();
         s.click(2, Mods::default());
         s.click(
@@ -433,7 +430,7 @@ mod tests {
             },
         );
         assert_eq!(s.set, BTreeSet::from([2, 7]));
-        assert_eq!(s.anchor, Some(2));
+        assert_eq!(s.anchor, Some(7));
         assert_eq!(s.focus, Some(7));
 
         s.click(
@@ -444,7 +441,40 @@ mod tests {
             },
         );
         assert_eq!(s.set, BTreeSet::from([2]));
-        assert_eq!(s.anchor, Some(2));
+        assert_eq!(s.anchor, Some(7));
+    }
+
+    #[test]
+    fn a_shift_click_after_a_ctrl_click_ranges_from_the_ctrl_clicked_item() {
+        let ctrl = Mods {
+            ctrl: true,
+            shift: false,
+        };
+        let shift = Mods {
+            ctrl: false,
+            shift: true,
+        };
+        let mut s = Selection::default();
+        s.click(10, Mods::default());
+        s.click(300, ctrl);
+        s.click(305, shift);
+        assert_eq!(s.set, (300..=305).collect());
+
+        let mut s = Selection::default();
+        s.click(10, Mods::default());
+        s.click(300, ctrl);
+        s.click(
+            305,
+            Mods {
+                ctrl: true,
+                shift: true,
+            },
+        );
+        assert_eq!(
+            s.set,
+            std::iter::once(10).chain(300..=305).collect(),
+            "Ctrl+Shift adds the range to the set"
+        );
     }
 
     #[test]

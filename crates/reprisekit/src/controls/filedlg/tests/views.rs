@@ -775,7 +775,7 @@ fn a_relist_of_the_folder_shown_keeps_the_selection_rename_and_scroll_by_name() 
     assert_eq!(picked, ["a.txt", "c.txt"], "b.txt left, the rest kept");
     let name = |i: Option<usize>| i.map(|i| d.entries()[i].name.as_str());
     assert_eq!(name(d.shell.selection.focus), Some("c.txt"));
-    assert_eq!(name(d.shell.selection.anchor), Some("a.txt"));
+    assert_eq!(name(d.shell.selection.anchor), Some("c.txt"));
     assert_eq!(name(d.shell.edit.as_ref().map(|(i, _)| *i)), Some("c.txt"));
     assert_eq!(
         d.shell.top, 0,
