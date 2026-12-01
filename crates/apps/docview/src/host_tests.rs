@@ -137,10 +137,10 @@ fn the_main_window_is_pinned_per_interface_and_scale() {
             let mut v = opened(fixture::pages(&[(200, 100), (100, 300), (200, 100)]));
             let mut ctx = test_ctx();
             ctx.theme = reprisekit::interfaces::theme_for(i);
-            v.toggle_side(Side::Thumbnails);
+            v.toggle_side(Side::Thumbnails, &ctx);
             let c = settle(&mut v, &mut ctx, s);
             got.push((format!("{i:?}@{s}"), fnv(&c)));
-            v.toggle_side(Side::Bookmarks);
+            v.toggle_side(Side::Bookmarks, &ctx);
             v.doc.as_mut().unwrap().outline = vec![Entry {
                 depth: 0,
                 title: "Cover".into(),
@@ -160,7 +160,7 @@ fn the_main_window_is_pinned_per_interface_and_scale() {
 fn a_drawn_window_settles_with_every_page_in_view_drawn() {
     let mut v = opened(fixture::pages(&[(200, 100), (100, 300)]));
     let mut ctx = test_ctx();
-    v.toggle_side(Side::Thumbnails);
+    v.toggle_side(Side::Thumbnails, &ctx);
     v.follow_scale(MAIN, 1, &mut ctx);
     let mut c = Canvas::with_scale(560, 400, 1);
     v.draw(MAIN, &mut c, &ctx);
@@ -312,10 +312,28 @@ fn an_outline_entry_goes_to_its_page() {
 }
 
 #[test]
+fn the_thumbnails_open_scrolled_to_the_current_page() {
+    let mut v = opened(fixture::pages(&[(612, 792); 30]));
+    let mut ctx = test_ctx();
+    settle(&mut v, &mut ctx, 1);
+    key(&mut v, keysym::END, false, &mut ctx);
+    assert_eq!(v.current, 29);
+    v.toggle_side(Side::Thumbnails, &ctx);
+    let t = v.thumbs_frame(&ctx).unwrap();
+    let r = t.col.rects[29];
+    let view = t.lay.device_view().height;
+    assert!(
+        r.y >= v.thumbs.top && r.bottom() <= v.thumbs.top + view,
+        "page 30's thumbnail at {r:?} is in the view from {} down {view}",
+        v.thumbs.top
+    );
+}
+
+#[test]
 fn a_click_on_a_thumbnail_goes_to_its_page() {
     let mut v = opened(fixture::pages(&[(612, 792); 3]));
     let mut ctx = test_ctx();
-    v.toggle_side(Side::Thumbnails);
+    v.toggle_side(Side::Thumbnails, &ctx);
     settle(&mut v, &mut ctx, 1);
     let t = v.thumbs_frame(&ctx).unwrap();
     let r = pages::moved(t.col.rects[1], t.origin);

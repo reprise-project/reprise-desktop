@@ -61,7 +61,8 @@ impl Viewer {
 
     pub(crate) fn open_preview(&mut self, ctx: &Ctx) {
         if let Some((doc, title)) = self.print_doc() {
-            self.printing.preview(doc, &title, ctx);
+            let page = u32::try_from(self.current).unwrap_or(u32::MAX);
+            self.printing.preview_at(doc, &title, page, ctx);
         }
     }
 

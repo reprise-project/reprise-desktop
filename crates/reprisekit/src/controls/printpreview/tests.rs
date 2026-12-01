@@ -119,6 +119,17 @@ fn a_page_is_asked_for_once_per_page_and_size() {
 }
 
 #[test]
+fn a_preview_opened_on_a_page_past_the_end_shows_the_last() {
+    let mut pv = Preview::new(A4);
+    pv.page = 7;
+    pv.laid(3);
+    assert_eq!(pv.label(), "Page 3 of 3");
+    pv.page = 1;
+    pv.laid(3);
+    assert_eq!(pv.label(), "Page 2 of 3");
+}
+
+#[test]
 fn page_keys_turn_within_the_document_and_grey_the_buttons_at_its_ends() {
     let theme = Theme::default();
     let cm = theme.controls();
@@ -134,24 +145,28 @@ fn page_keys_turn_within_the_document_and_grey_the_buttons_at_its_ends() {
     };
     assert!(!enabled(&pv, PREVIOUS) && enabled(&pv, NEXT));
     assert_eq!(
-        pv.key(keysym::PAGE_UP, &lay),
+        pv.key(keysym::PAGE_UP, false, &lay),
         Some(Action::None),
         "no page before the first"
     );
     pv.form.focus_id(NEXT);
     for _ in 0..3 {
-        pv.key(keysym::PAGE_DOWN, &lay);
+        pv.key(keysym::PAGE_DOWN, false, &lay);
     }
     assert_eq!(pv.page, 2, "no page after the last");
     assert_eq!(pv.label(), "Page 3 of 3");
     assert!(!enabled(&pv, NEXT) && enabled(&pv, PREVIOUS));
+    pv.key(keysym::HOME, true, &lay);
+    assert_eq!(pv.page, 0, "Ctrl+Home goes to the first page");
+    pv.key(keysym::END, true, &lay);
+    assert_eq!(pv.page, 2, "Ctrl+End to the last");
     let focused = pv.form.focus().map(|i| pv.form.items[i].id);
     assert_eq!(
         focused,
         Some(PREVIOUS),
         "the focus leaves the greyed Next Page"
     );
-    assert_eq!(pv.key(keysym::ESCAPE, &lay), Some(Action::Close));
+    assert_eq!(pv.key(keysym::ESCAPE, false, &lay), Some(Action::Close));
     assert_eq!(pv.pressed(ZOOM_IN), Action::Redraw);
     assert!(!enabled(&pv, ZOOM_IN) && enabled(&pv, ZOOM_OUT));
     assert_eq!(pv.pressed(PRINT), Action::Print);

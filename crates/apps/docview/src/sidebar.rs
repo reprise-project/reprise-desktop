@@ -84,8 +84,9 @@ impl Viewer {
         ))
     }
 
-    /// Opens the sidebar on `side`, or closes it when it already shows `side`.
-    pub(crate) fn toggle_side(&mut self, side: Side) {
+    /// Opens the sidebar on `side`, the thumbnails scrolled to the current page's, or closes it
+    /// when it already shows `side`.
+    pub(crate) fn toggle_side(&mut self, side: Side, ctx: &Ctx) {
         if self.side == Some(side) {
             self.side = None;
             self.focus = Focus::Pages;
@@ -97,6 +98,7 @@ impl Viewer {
             Side::Thumbnails => tr!("side-thumbnails"),
             Side::Bookmarks => tr!("side-bookmarks"),
         };
+        self.reveal_thumb(ctx);
     }
 
     pub(crate) fn thumbs_frame(&mut self, ctx: &Ctx) -> Option<Thumbs> {

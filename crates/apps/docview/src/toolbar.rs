@@ -287,10 +287,8 @@ impl Viewer {
                 ..self.command(t, r, ctx)
             },
             (true, Some(Action::Sidebar)) => {
-                self.toggle_side(match self.side {
-                    Some(side) => side,
-                    None => self.last_side,
-                });
+                let side = self.side.unwrap_or(self.last_side);
+                self.toggle_side(side, ctx);
                 Reply::redraw()
             }
             _ => Reply::redraw(),
