@@ -123,14 +123,22 @@ impl State {
             Placement::Over(frame) => dialog::over_owner(frame, area, layout.size),
             Placement::Center => match owner {
                 Some((frame, _)) => dialog::over_owner(frame, area, layout.size),
-                None => (
-                    area.x + (area.width - layout.size.0) / 2,
-                    area.y + (area.height - layout.size.1) / 2,
+                None => crate::window::keep_inside(
+                    (
+                        area.x + (area.width - layout.size.0) / 2,
+                        area.y + (area.height - layout.size.1) / 2,
+                    ),
+                    layout.size,
+                    area,
                 ),
             },
-            Placement::CenterAs(h) => (
-                area.x + (area.width - layout.size.0) / 2,
-                area.y + (area.height - h) / 2,
+            Placement::CenterAs(h) => crate::window::keep_inside(
+                (
+                    area.x + (area.width - layout.size.0) / 2,
+                    area.y + (area.height - h) / 2,
+                ),
+                layout.size,
+                area,
             ),
             Placement::UpperThird => {
                 let b = self.layout_box(Some(&out));

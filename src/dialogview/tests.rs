@@ -419,6 +419,7 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
         icon: None,
         critical: false,
         unchecked: false,
+        room: None,
     };
     let maps = locationprompt::Fields {
         program: "Maps".into(),

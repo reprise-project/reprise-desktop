@@ -2125,6 +2125,7 @@ fn sync_prompt(state: &mut State) {
         icon: None,
         critical: e.stage.critical(),
         unchecked,
+        room: None,
     };
     if crate::screenrecord::finishing(state) {
         fields.rows.push(Row {
