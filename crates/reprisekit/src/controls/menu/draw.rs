@@ -202,6 +202,7 @@ pub fn draw_menu_at(
     let size = theme.fonts.size_px;
     let (ox, oy) = at;
     let flat = theme.look.style().is_some_and(|st| st.flat_menus);
+    let paint = theme.paint();
     let all = Rect::new(ox, oy, layout.width, layout.height);
     canvas.fill_rect(all, cs.menu);
     if flat {
@@ -293,10 +294,8 @@ pub fn draw_menu_at(
                 ..
             } => {
                 // A disabled row highlights too, its text staying grey.
-                // A flat menu's lit row is `menu_hilight` in a 1 px
-                // `hilight` frame.
                 let hovered_here = hovered == Some(i);
-                let lit = if flat { cs.menu_hilight } else { cs.hilight };
+                let lit = crate::look::widgets::menu_row_lit(&paint);
                 let (bg, fg) = if hovered_here && *enabled {
                     (lit, cs.hilight_text)
                 } else if hovered_here {
@@ -307,9 +306,9 @@ pub fn draw_menu_at(
                     (cs.menu, cs.gray_text)
                 };
                 let text = if *enabled { text } else { text.inked() };
-                canvas.fill_rect(*r, bg);
-                if flat && hovered_here {
-                    canvas.ring_t(*r, cs.hilight, cs.hilight, s);
+                match hovered_here {
+                    true => crate::look::widgets::draw_menu_row_lit(canvas, &paint, *r),
+                    false => canvas.fill_rect(*r, bg),
                 }
                 // Classic greys a disabled label by etching it; a flat
                 // menu draws it grey alone.

@@ -549,6 +549,12 @@ colorbutton-other-label = &Other...
 ## sample
 sample-message = Message Text
 sample-message-title = Message Box
+sample-inactive-window = Inactive Window
+sample-active-window = Active Window
+sample-normal = Normal
+sample-disabled = Disabled
+sample-selected = Selected
+sample-window-text = Window Text
 
 ## batchrename
 batchrename-replace-text = &Replace text

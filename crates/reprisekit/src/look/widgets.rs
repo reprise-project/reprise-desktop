@@ -191,6 +191,28 @@ pub fn draw_disabled_label(
     classic::widgets::draw_disabled_label(c, text, p, r, label, align, px)
 }
 
+/// The fill of a lit popup menu row, which is inked in `hilight_text`.
+pub fn menu_row_lit(p: &Paint) -> Color {
+    match p.look.style().is_some_and(|st| st.flat_menus) {
+        true => p.cs.menu_hilight,
+        false => p.cs.hilight,
+    }
+}
+
+/// A lit popup menu row filling `r`: [`menu_row_lit`], in a 1 px `hilight` frame under flat menus.
+pub fn draw_menu_row_lit(c: &mut Canvas, p: &Paint, r: Rect) {
+    c.fill_rect(r, menu_row_lit(p));
+    if p.look.style().is_some_and(|st| st.flat_menus) {
+        c.ring_t(r, p.cs.hilight, p.cs.hilight, p.s);
+    }
+}
+
+/// A lit menu bar title filling `r` under flat menus, and the Appearance sample's Selected title
+/// under Classic: plain `hilight`, inked in `hilight_text`.
+pub fn draw_menu_title_lit(c: &mut Canvas, p: &Paint, r: Rect) {
+    c.fill_rect(r, p.cs.hilight);
+}
+
 /// A two-state check box, held when `Pressed`.
 pub fn draw_checkbox(c: &mut Canvas, p: &Paint, b: Rect, checked: bool, ptr: Interaction) {
     let look = p.choice_look(c, b);
