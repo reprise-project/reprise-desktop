@@ -201,7 +201,7 @@ endsession-intro-unchecked = Reprise could not check whether these programs have
 endsession-outro-unchecked = To close the programs now, click End Now: Reprise asks them to close, and each may ask you to save first. To go back to your programs, click Cancel.
 # The session-end box once a critical battery takes over: there is no Cancel.
 endsession-outro-critical = The battery is critically low, so Reprise ends these programs in a few seconds. Anything they have not saved will be lost.
-endsession-end-now = &End Now
+endsession-end-now = End &Now
 
 ## The Log Off and Turn off computer panels
 powerpanel-title-log-off = Log Off Reprise

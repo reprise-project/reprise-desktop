@@ -356,6 +356,15 @@ mod tests {
     }
 
     #[test]
+    fn alt_n_presses_end_now_and_alt_e_is_left_to_the_programs_edit_menus() {
+        use crate::controls::form::Key;
+        let (text, px) = rend();
+        let mut f = form(&fields(), &text, px, TextUnits::ONE);
+        assert_eq!(f.key(Key::Access('e')), Event::None, "Alt+E");
+        assert_eq!(f.key(Key::Access('n')), Event::Pressed(END_NOW), "Alt+N");
+    }
+
+    #[test]
     fn a_critical_prompt_greys_cancel_and_says_the_programs_end() {
         let (text, px) = rend();
         let f = Fields {
