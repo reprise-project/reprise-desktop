@@ -25,17 +25,30 @@ pub const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 const LOCK_RETRY: std::time::Duration = std::time::Duration::from_millis(20);
 
 /// Makes the folder of `path` when it is missing, and takes group and other access off it, so
-/// no other user can rename, delete or plant a file in it.
+/// no other user can rename, delete or plant a file in it. A link there, or a folder another
+/// user owns, is refused.
 pub fn keep_private(path: &Path) -> std::io::Result<()> {
-    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
     let dir = path.parent().ok_or(ErrorKind::InvalidInput)?;
     std::fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
         .create(dir)?;
-    let mode = std::fs::metadata(dir)?.permissions().mode();
+    let folder = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(dir)?;
+    let meta = folder.metadata()?;
+    // SAFETY: geteuid has no preconditions and cannot fail.
+    if meta.uid() != unsafe { libc::geteuid() } {
+        return Err(std::io::Error::new(
+            ErrorKind::PermissionDenied,
+            "the state folder belongs to another user",
+        ));
+    }
+    let mode = meta.permissions().mode();
     if mode & 0o077 != 0 {
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode & 0o7700))?;
+        folder.set_permissions(std::fs::Permissions::from_mode(mode & 0o7700))?;
     }
     Ok(())
 }
@@ -126,6 +139,23 @@ mod tests {
         super::rewrite(&dir.join("marks"), |_| "u-1\n".into()).unwrap();
         let mode = std::fs::metadata(&dir).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o700);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_linked_state_folder_is_refused_and_left_alone() {
+        let dir = std::env::temp_dir().join(format!("netagent-state-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let target = dir.join("elsewhere");
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o777)).unwrap();
+        let linked = dir.join("reprise");
+        std::os::unix::fs::symlink(&target, &linked).unwrap();
+        assert!(super::keep_private(&linked.join("marks")).is_err());
+        assert!(super::rewrite(&linked.join("marks"), |_| "u-1\n".into()).is_err());
+        let mode = std::fs::metadata(&target).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o777, "the link's target keeps its mode");
+        assert!(!target.join("marks").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -44,7 +44,7 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::pin::pin;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
@@ -1551,7 +1551,7 @@ impl Agent {
     }
 
     /// Carries out the Remember row for the keys `typed` once the activation they answered has
-    /// left activating ([`settled`]), unless a later box for one of them superseded this answer
+    /// left activating ([`settled_from`]), unless a later box for one of them superseded this answer
     /// ([`Flips`]). On ACTIVATED it stores the values `stores` (by index into `typed.slots`) in
     /// the uuid's turn; otherwise the kept items stay as they were. Then it writes the flags
     /// `flip` the row chose ([`reflag`]): a flip to kept only after ACTIVATED with every key
@@ -1595,11 +1595,25 @@ impl Agent {
             .collect();
         // Read before the reply goes back, so the answered activation is still activating.
         let pinned = pinned(&self.system, typed.path).await;
-        // A PIN is proven only by the one activation it answered: unread, or with several
-        // pending, none is known to be it.
-        let proving = (pinned.clone()).filter(|p| typed.unproven && p.actives.len() == 1);
+        // A PIN is proven only by the one activation it answered, in a run a proof can name:
+        // unread, with several pending, or without /proc's view of NetworkManager, none is.
+        let proving = (pinned.clone())
+            .filter(|p| typed.unproven && p.actives.len() == 1 && matches!(p.run, Run::Proc(_)));
+        if typed.unproven
+            && pinned
+                .as_ref()
+                .is_some_and(|p| matches!(p.run, Run::Bus(_)))
+        {
+            log::info!(
+                "{uuid} {pin_setting}: NetworkManager's process can't be read; the PIN is never saved"
+            );
+        }
         let mut note = unproven::Pending::new(uuid, &pin_setting, pin_keys.clone());
-        if let Some(Pinned { actives, run }) = &proving {
+        if let Some(Pinned {
+            actives,
+            run: Run::Proc(run),
+        }) = &proving
+        {
             let active = actives[0].to_string();
             let run = run.clone();
             note = note.proven_by(unproven::Proof { run, active });
@@ -1633,10 +1647,13 @@ impl Agent {
                     Settled::Unknown
                 };
                 let settled = async {
-                    match (unproven, &proving) {
-                        (true, None) => Settled::Unknown,
-                        (true, Some(_)) => settled_from(&system, &path, proving.clone()).await,
-                        (false, _) => settled_from(&system, &path, pinned).await,
+                    // Unread activations leave the answer unknown: the profile's others,
+                    // another device's up among them, would decide for it.
+                    match (unproven, proving.clone(), pinned) {
+                        (true, Some(p), _) | (false, _, Some(p)) => {
+                            settled_from(&system, &path, p).await
+                        }
+                        _ => Settled::Unknown,
                     }
                 };
                 let settled = futures_lite::future::or(ended, settled).await;
@@ -1915,10 +1932,11 @@ impl Flips {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Settled {
     Activated,
-    /// It deactivated, or no active connection is the profile's.
+    /// It deactivated, no active connection is the profile's, or more than [`ACTIVES_MAX`] are
+    /// active, so the profile's can't be told.
     Failed,
-    /// Still activating at [`SETTLE_MAX`], never read, NetworkManager left or restarted, or a
-    /// card PIN's activation not told from the profile's others.
+    /// Still activating at [`SETTLE_MAX`], never read, NetworkManager left or restarted, or the
+    /// activation a box answered unread or not told from the profile's others.
     Unknown,
 }
 
@@ -1930,17 +1948,22 @@ const SETTLE_CHECK: Duration = Duration::from_millis(250);
 
 /// How the activation of the profile at `path` leaves activating. The first read pins the active
 /// connections of the profile then, so a later activation of it isn't taken for this one; the
-/// wait lasts while any of them activates, and one gone counts as deactivated.
+/// wait lasts while any of them activates, and one gone counts as deactivated. A list too long to
+/// read counts as failed, so nothing is kept on it.
 async fn settled(system: &zbus::Connection, path: &str) -> Settled {
     let read = async {
         let mut pinned: Option<Vec<OwnedObjectPath>> = None;
         loop {
             let states = match &pinned {
-                None => activations(system, path).await.map(|found| {
-                    let (paths, states) = found.into_iter().unzip();
-                    pinned = Some(paths);
-                    states
-                }),
+                None => match activations(system, path).await {
+                    Ok(found) => {
+                        let (paths, states) = found.into_iter().unzip();
+                        pinned = Some(paths);
+                        Some(states)
+                    }
+                    Err(Unread::Crowded) => return Settled::Failed,
+                    Err(Unread::Failed) => None,
+                },
                 Some(paths) => active_states(system, path, paths).await,
             };
             if let Some(states) = states {
@@ -1965,25 +1988,54 @@ async fn settled(system: &zbus::Connection, path: &str) -> Settled {
 /// The active connections of the profile at `path` that aren't ACTIVATED yet; None when they
 /// can't be read. Read as a box is answered, they are the activation it answers.
 async fn activating(system: &zbus::Connection, path: &str) -> Option<Vec<OwnedObjectPath>> {
-    let found = activations(system, path).await?;
+    let found = activations(system, path).await.ok()?;
     let pending = found.into_iter().filter(|(_, s)| *s != Some(ACTIVATED));
     Some(pending.map(|(p, _)| p).collect())
 }
 
-/// Activations of one profile, as paths of NetworkManager's run `run` ([`nm_run`]): its paths
-/// repeat after a restart, so they name an activation only in the run that gave them.
+/// Activations of one profile, as paths of NetworkManager's run `run`: its paths repeat after a
+/// restart, so they name an activation only in the run that gave them.
 #[derive(Clone, Debug)]
 struct Pinned {
     actives: Vec<OwnedObjectPath>,
-    run: String,
+    run: Run,
+}
+
+/// A run of NetworkManager, which tells its restarts apart.
+#[derive(Clone, Debug, PartialEq)]
+enum Run {
+    /// [`nm_run`], the only run a PIN's proof names.
+    Proc(String),
+    /// NetworkManager's unique bus name, when /proc hides its process (`hidepid`). The name
+    /// changes when it restarts, but may repeat once the bus restarts, which ends this agent's
+    /// connection: it holds for a wait in this agent alone.
+    Bus(String),
+}
+
+impl Run {
+    /// NetworkManager's run, through /proc when it can be read.
+    async fn read(system: &zbus::Connection) -> Option<Run> {
+        match nm_run(system).await {
+            Some(run) => Some(Run::Proc(run)),
+            None => reprisebus::name_owner(system, NM).await.map(Run::Bus),
+        }
+    }
+
+    /// NetworkManager's run now, read the way `self` was.
+    async fn now(&self, system: &zbus::Connection) -> Option<Run> {
+        match self {
+            Run::Proc(_) => nm_run(system).await.map(Run::Proc),
+            Run::Bus(_) => reprisebus::name_owner(system, NM).await.map(Run::Bus),
+        }
+    }
 }
 
 /// The activations of the profile at `path` that aren't ACTIVATED yet, read between two reads of
 /// NetworkManager's run that agree; None when they can't be read.
 async fn pinned(system: &zbus::Connection, path: &str) -> Option<Pinned> {
-    let run = nm_run(system).await?;
+    let run = Run::read(system).await?;
     let actives = activating(system, path).await?;
-    (nm_run(system).await? == run).then_some(Pinned { actives, run })
+    (run.now(system).await? == run).then_some(Pinned { actives, run })
 }
 
 /// A read of [`Pinned`] activations ([`pinned_states`]).
@@ -1998,26 +2050,22 @@ enum PinnedStates {
 /// The states of `pinned`, activations of the profile at `path`, read between two reads of
 /// NetworkManager's run that both give theirs.
 async fn pinned_states(system: &zbus::Connection, path: &str, pinned: &Pinned) -> PinnedStates {
-    let same = |run: Option<String>| run.as_deref() == Some(pinned.run.as_str());
-    if !same(nm_run(system).await) {
+    let same = |run: Option<Run>| run.as_ref() == Some(&pinned.run);
+    if !same(pinned.run.now(system).await) {
         return PinnedStates::OtherRun;
     }
     let Some(states) = active_states(system, path, &pinned.actives).await else {
         return PinnedStates::Unread;
     };
-    match same(nm_run(system).await) {
+    match same(pinned.run.now(system).await) {
         true => PinnedStates::Read(states),
         false => PinnedStates::OtherRun,
     }
 }
 
-/// How the activations `pinned` of the profile at `path` leave activating, or with None, how the
-/// profile's do ([`settled`]). None of them counts as failed, and a restart of NetworkManager
-/// leaves them unknown.
-async fn settled_from(system: &zbus::Connection, path: &str, pinned: Option<Pinned>) -> Settled {
-    let Some(pinned) = pinned else {
-        return settled(system, path).await;
-    };
+/// How the activations `pinned` of the profile at `path` leave activating. None of them counts
+/// as failed, and a restart of NetworkManager leaves them unknown.
+async fn settled_from(system: &zbus::Connection, path: &str, pinned: Pinned) -> Settled {
     if pinned.actives.is_empty() {
         return Settled::Failed;
     }
@@ -2069,18 +2117,35 @@ async fn active_props(
     }
 }
 
-/// The active connections whose `Connection` is `path`, with their `State`; None when they can't
-/// be read.
+/// Why [`activations`] read nothing.
+#[derive(Debug)]
+enum Unread {
+    /// More than [`ACTIVES_MAX`] active connections, any of which may be the profile's.
+    Crowded,
+    Failed,
+}
+
+/// The active connections whose `Connection` is `path`, with their `State`.
 async fn activations(
     system: &zbus::Connection,
     path: &str,
-) -> Option<Vec<(OwnedObjectPath, Option<u32>)>> {
+) -> Result<Vec<(OwnedObjectPath, Option<u32>)>, Unread> {
     let body = ("org.freedesktop.NetworkManager", "ActiveConnections");
-    let all: OwnedVariant = call(system, NM, NM_PATH, PROPERTIES, "Get", &body).await?;
-    let all = Vec::<OwnedObjectPath>::try_from(all).ok()?;
+    let all: Option<OwnedVariant> = call(system, NM, NM_PATH, PROPERTIES, "Get", &body).await;
+    let all = all.and_then(|all| Vec::<OwnedObjectPath>::try_from(all).ok());
+    let all = all.ok_or(Unread::Failed)?;
+    // Read whole or not at all: a pending activation past a cut would go unseen.
+    if all.len() > ACTIVES_MAX {
+        log::info!(
+            "{} active connections; the activations of {path} are unread",
+            all.len()
+        );
+        return Err(Unread::Crowded);
+    }
     let mut found = Vec::new();
-    for active in all.into_iter().take(ACTIVES_MAX) {
-        let Some(props) = active_props(system, active.as_str()).await.ok()? else {
+    for active in all {
+        let read = active_props(system, active.as_str()).await;
+        let Some(props) = read.map_err(|()| Unread::Failed)? else {
             continue;
         };
         let of = reprisebus::prop::<OwnedObjectPath>(&props, "Connection");
@@ -2088,7 +2153,7 @@ async fn activations(
             found.push((active, reprisebus::prop::<u32>(&props, "State")));
         }
     }
-    Some(found)
+    Ok(found)
 }
 
 /// The `State` of each of `actives`, None for one gone or whose `Connection` is no longer the
@@ -2256,13 +2321,23 @@ async fn never_save<H>(
             log::info!("{path} {setting}: the profile no longer keeps the PIN");
             return true;
         }
+        // Set when the profile kept none by the write's own read, which then writes nothing.
+        let emptied = AtomicBool::new(false);
         let edit = |p| {
             let kept = kept(&p);
+            if kept.is_empty() {
+                emptied.store(true, Ordering::Relaxed);
+                return None;
+            }
             Some(remember::flagged(p, setting, &kept, rules::NOT_SAVED))
         };
         match reflag_once(system, path, &edit, false).await {
             Ok(()) => {
                 log::info!("{path} {setting}: the saved PIN made never saved");
+                return true;
+            }
+            Err(_) if emptied.load(Ordering::Relaxed) => {
+                log::info!("{path} {setting}: the profile no longer keeps the PIN");
                 return true;
             }
             Err(e) => log::info!("{path} {setting}: the saved PIN stays for now ({e})"),
@@ -2287,9 +2362,22 @@ async fn nm_run(system: &zbus::Connection) -> Option<String> {
         &body,
     )
     .await?;
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let stat = proc_stat(system, pid)?;
     let started = start_time(&stat)?;
     Some(format!("{},{nm},{pid},{started}", boot.trim()))
+}
+
+/// `/proc/PID/stat` of process `pid`, read over `system`; a test may hide it from a connection,
+/// as `hidepid` does.
+fn proc_stat(
+    #[cfg_attr(not(test), expect(unused_variables))] system: &zbus::Connection,
+    pid: u32,
+) -> Option<String> {
+    #[cfg(test)]
+    if tests::proc_hidden(system) {
+        return None;
+    }
+    std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()
 }
 
 /// A process's start time in clock ticks after boot: field 22 of its `/proc/PID/stat`, counted
@@ -2376,7 +2464,7 @@ async fn resume_unproven(
         }
         let answered = p.proof.as_ref().and_then(|proof| {
             let active = OwnedObjectPath::try_from(proof.active.as_str()).ok()?;
-            let run = proof.run.clone();
+            let run = Run::Proc(proof.run.clone());
             Some(Pinned {
                 actives: vec![active],
                 run,
