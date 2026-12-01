@@ -513,6 +513,8 @@ pub struct Explorer {
     key_wait: Option<PathBuf>,
     /// The last input was a key, not a pointer press: a dialog opened now shows keyboard cues from the start.
     keyed: bool,
+    /// A key came since the window opened: its focus rectangles show ([`reprisekit::cues`]).
+    focus_cue: bool,
     /// The held splitter's grab: the press's x less the bar's right edge.
     dragging: Option<i32>,
     /// The preview pane's held divider: the press's x less the divider's.
@@ -884,6 +886,7 @@ impl Explorer {
             entered: false,
             key_wait: None,
             keyed: false,
+            focus_cue: false,
             dragging: None,
             pane_drag: None,
             pane: None,
@@ -1540,7 +1543,7 @@ impl Explorer {
         ctx: &mut Ctx,
         list: impl FnOnce(&mut Self, &mut Ctx) -> Reply,
     ) -> Reply {
-        let chosen = self.selection_paths();
+        let (chosen, focused) = (self.selection_paths(), self.focused_path());
         // The folder watch fires refreshes unasked; they keep the scroll position.
         let (top, left) = (self.sv.top, self.sv.left);
         // A rename in progress survives the re-listing, by path: the folder watch
@@ -1551,7 +1554,7 @@ impl Explorer {
             .as_ref()
             .and_then(|(i, ed)| self.items.get(*i).map(|it| (it.path.clone(), ed.clone())));
         let reply = list(self, ctx);
-        self.select_paths(&chosen);
+        self.reselect(&chosen, focused);
         if let Some((path, ed)) = editing
             && let Some(j) = self.index_of(&path)
         {
@@ -2784,7 +2787,7 @@ impl Explorer {
             self.index_items();
             return;
         };
-        let chosen = self.selection_paths();
+        let (chosen, focused) = (self.selection_paths(), self.focused_path());
         let firsts: Vec<usize> = self.sv.groups.iter().map(|g| g.first).collect();
         let field = self.sv.fields.get(col).copied().unwrap_or(Field::Name);
         let order = sort_order_grouped(&self.items, &firsts, field, asc, &self.spaces);
@@ -2815,7 +2818,7 @@ impl Explorer {
             *i = j;
         }
         self.index_items();
-        self.select_paths(&chosen);
+        self.reselect(&chosen, focused);
     }
 
     fn index_items(&mut self) {
@@ -2851,6 +2854,21 @@ impl Explorer {
         self.refresh_chrome(ctx);
     }
 
+    /// The path of the entry the keyboard is on.
+    fn focused_path(&self) -> Option<PathBuf> {
+        let i = self.sv.selection.focus?;
+        self.items.get(i).map(|it| it.path.clone())
+    }
+
+    /// [`Explorer::select_paths`] after a re-listing or sort, with the keyboard back on the
+    /// entry at `focused`, selected or not.
+    fn reselect(&mut self, chosen: &[PathBuf], focused: Option<PathBuf>) {
+        self.select_paths(chosen);
+        if let Some(i) = focused.and_then(|p| self.index_of(&p)) {
+            self.sv.selection.focus = Some(i);
+        }
+    }
+
     /// Select exactly `paths`, focusing the first; what a re-listing or sort
     /// keeps selected. Keyed by path, not shown name: two non-UTF-8 names can
     /// show as the same text.
@@ -2875,11 +2893,25 @@ struct Lazy {
 }
 
 impl Explorer {
+    /// While the file list holds the window's keyboard, the keyboard is on an entry (the first
+    /// when none is focused, left unselected) and the focus rectangle shows on it once a key has
+    /// come. Whether either changed.
+    fn sync_view_keyboard(&mut self) -> bool {
+        let held = self.focus == Focus::View && self.keyboard;
+        let before = (self.sv.selection.focus, self.sv.focus_ring);
+        if held {
+            self.sv.selection.enter(self.sv.entries.len());
+        }
+        self.sv.focus_ring = held && self.focus_cue;
+        before != (self.sv.selection.focus, self.sv.focus_ring)
+    }
+
     /// An event on window `win`. After every event a paste whose turn came asks its clash, and a
     /// progress window held still on a box takes a tick once its job moved.
     pub(crate) fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         let mut reply = route(self, win, ev, ctx);
         reply.redraw |= self.sync_search_crumb();
+        reply.redraw |= self.sync_view_keyboard();
         // The task pane draws its focus rectangle only while it holds the keyboard.
         if self.focus != Focus::Tasks {
             self.taskpane.focus = None;
@@ -2919,7 +2951,10 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
     ex.follow_forms(ctx);
     ex.follow_look(ctx);
     match ev {
-        Event::Key(_) => ex.keyed = true,
+        Event::Key(_) => {
+            ex.keyed = true;
+            ex.focus_cue = true;
+        }
         Event::Pointer(PointerInput::Press { .. }) => ex.keyed = false,
         _ => {}
     }
@@ -3018,7 +3053,10 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
                 redraw: lit
                     || closed
                     || tipped
-                    || matches!(ex.focus, Focus::Address | Focus::Search | Focus::Commands),
+                    || matches!(
+                        ex.focus,
+                        Focus::Address | Focus::Search | Focus::Commands | Focus::View
+                    ),
                 ..Reply::none()
             }
         }
@@ -3194,7 +3232,8 @@ impl App for Lazy {
         }
         ex.main_size = ctx.size;
         ex.status.grip = !ctx.maximized;
-        // A look that boxes its items greys the unfocused pane's selection; Classic keeps the highlight.
+        // A look that boxes its items greys the unfocused pane's selection; Classic keeps the
+        // highlight.
         let boxed = item::boxed(&ctx.theme.paint());
         ex.tree.inactive = boxed && ex.focus != Focus::Tree;
         ex.sv.inactive = boxed && ex.focus != Focus::View;

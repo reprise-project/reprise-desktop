@@ -516,6 +516,9 @@ pub(crate) fn draw_grid(
                     rename,
                     iconview::Ground::Window,
                 );
+                if ring && !selected && !editing {
+                    look::widgets::draw_focus_ring(&mut bc, p, label, cs.window_text);
+                }
             }
             Mode::Tiles => {
                 draw_tile(

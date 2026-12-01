@@ -71,6 +71,130 @@ fn a_marquee_counts_its_entries_in_the_status_bar() {
 }
 
 #[test]
+fn a_background_press_keeps_the_keyboard_and_a_shift_click_ranges_from_it() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        std::fs::write(dir.path().join(name), "x").expect("write");
+    }
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.sv.set_mode(reprisekit::controls::shellview::Mode::List);
+    let sl = ex.view_layout(ex.layout(&ctx).view, &ctx);
+    let centre = |i: usize| {
+        let c = sl.cells[i];
+        (c.x + c.width / 2, c.y + c.height / 2)
+    };
+    let bare = (sl.body.right() - 2, sl.body.bottom() - 2);
+    let near = (bare.0 - 8, bare.1 - 8);
+    click_from(&mut ex, &mut ctx, centre(1), centre(1));
+    click_from(&mut ex, &mut ctx, bare, near);
+    let sel = &ex.sv.selection;
+    assert!(
+        sel.set.is_empty(),
+        "a band touching nothing selects nothing"
+    );
+    assert_eq!(
+        (sel.focus, sel.anchor),
+        (Some(1), None),
+        "the keyboard stays on b"
+    );
+
+    let escape = repriseapp::KeyInput {
+        sym: reprisekit::textedit::keysym::ESCAPE,
+        utf8: None,
+        mods: repriseapp::Mods::default(),
+        edit: None,
+    };
+    ex.pointer(
+        repriseapp::PointerInput::Press {
+            x: bare.0,
+            y: bare.1,
+            button: BTN_LEFT,
+            time: 9000,
+            mods: repriseapp::Mods::default(),
+        },
+        &mut ctx,
+    );
+    let (x, y) = centre(0);
+    ex.pointer(repriseapp::PointerInput::Motion { x, y }, &mut ctx);
+    ex.key(escape, &mut ctx);
+    let sel = &ex.sv.selection;
+    assert!(sel.set.is_empty(), "Escape puts back the empty selection");
+    assert_eq!(sel.focus, Some(1), "and the keyboard on b");
+
+    let (x, y) = centre(2);
+    let shift = repriseapp::Mods {
+        shift: true,
+        ..repriseapp::Mods::default()
+    };
+    ex.pointer(
+        repriseapp::PointerInput::Press {
+            x,
+            y,
+            button: BTN_LEFT,
+            time: 20000,
+            mods: shift,
+        },
+        &mut ctx,
+    );
+    let set: Vec<_> = ex.sv.selection.set.iter().copied().collect();
+    assert_eq!(set, [1, 2], "Shift+click after a bare press ranges from b");
+}
+
+/// In a folder just opened the keyboard sits on its first file with no Shift anchor: a Ctrl+click
+/// anchors the range a Shift+click then takes, and a Shift+click alone ranges from the focus.
+#[test]
+fn a_folder_just_opened_ranges_a_shift_click_from_a_ctrl_click_or_its_focus() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for name in ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt", "f.txt"] {
+        std::fs::write(dir.path().join(name), "x").expect("write");
+    }
+    let press = |ex: &mut Explorer, ctx: &mut Ctx, i: usize, mods: repriseapp::Mods, time| {
+        let sl = ex.view_layout(ex.layout(ctx).view, ctx);
+        let c = sl.cells[i];
+        let (x, y) = (c.x + c.width / 2, c.y + c.height / 2);
+        let button = BTN_LEFT;
+        let ev = repriseapp::PointerInput::Press {
+            x,
+            y,
+            button,
+            time,
+            mods,
+        };
+        ex.event(MAIN, Event::Pointer(ev), ctx);
+        let ev = repriseapp::PointerInput::Release { x, y, button, mods };
+        ex.event(MAIN, Event::Pointer(ev), ctx);
+    };
+    let (ctrl, shift) = (
+        repriseapp::Mods {
+            ctrl: true,
+            ..repriseapp::Mods::default()
+        },
+        repriseapp::Mods {
+            shift: true,
+            ..repriseapp::Mods::default()
+        },
+    );
+    let opened = |ctx: &mut Ctx| {
+        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), ctx);
+        ex.sv.set_mode(reprisekit::controls::shellview::Mode::List);
+        ex.event(MAIN, Event::Focus(true), ctx);
+        let sel = &ex.sv.selection;
+        assert_eq!((sel.focus, sel.anchor, sel.len()), (Some(0), None, 0));
+        ex
+    };
+    let picked = |ex: &Explorer| ex.sv.selection.set.iter().copied().collect::<Vec<_>>();
+    let mut ctx = test_ctx();
+    let mut ex = opened(&mut ctx);
+    press(&mut ex, &mut ctx, 2, ctrl, 1000);
+    press(&mut ex, &mut ctx, 4, shift, 5000);
+    assert_eq!(picked(&ex), [2, 3, 4], "c to e");
+    let mut ex = opened(&mut ctx);
+    press(&mut ex, &mut ctx, 4, shift, 1000);
+    assert_eq!(picked(&ex), [0, 1, 2, 3, 4], "a to e, from the focus");
+}
+
+#[test]
 fn a_click_in_the_folders_pane_opens_the_folder() {
     use repriseapp::PointerInput;
     let mut ctx = test_ctx();

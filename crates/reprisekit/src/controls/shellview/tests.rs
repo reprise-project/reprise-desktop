@@ -2256,3 +2256,103 @@ fn a_note_without_a_button_shows_its_text_alone() {
     }
     crate::pins::check("shellview/empty_note", &got);
 }
+
+/// Entered with nothing focused, the keyboard is on the first entry, unselected: Up selects it,
+/// Down and Right leave it, Shift takes it along, and a letter finds it first.
+#[test]
+fn a_view_entered_with_nothing_focused_steps_from_its_first_entry() {
+    let shift = Mods {
+        ctrl: false,
+        shift: true,
+    };
+    for mode in [Mode::List, Mode::Details, Mode::Icons, Mode::Tiles] {
+        let mut sv = sample(mode, false);
+        sv.selection = Default::default();
+        sv.selection.enter(sv.entries.len());
+        assert_eq!(sv.selection.picked(), None, "{mode:?}: nothing selected");
+        let lay = layout(&sv, Rect::new(0, 0, 520, 260), &ControlMetrics::CLASSIC);
+        let mut up = sv.clone();
+        assert!(
+            step(&mut up, IconMove::Up, &lay, Mods::default()),
+            "{mode:?}"
+        );
+        assert_eq!(
+            up.selection.picked(),
+            Some(0),
+            "{mode:?}: Up selects the first"
+        );
+        let dir = match mode {
+            Mode::List | Mode::Details => IconMove::Down,
+            _ => IconMove::Right,
+        };
+        let mut wide = sv.clone();
+        step(&mut wide, dir, &lay, shift);
+        assert_eq!(
+            wide.selection.len(),
+            2,
+            "{mode:?}: Shift takes the first along"
+        );
+        let mut typed = sv.clone();
+        assert!(type_ahead(&mut typed, 'm'), "{mode:?}");
+        assert_eq!(
+            typed.selection.picked(),
+            Some(0),
+            "{mode:?}: M finds My Music"
+        );
+        step(&mut sv, dir, &lay, Mods::default());
+        assert_eq!(sv.selection.picked(), Some(1), "{mode:?}");
+    }
+}
+
+/// With nothing picked, a view whose focus rectangle shows draws it on its focused first entry,
+/// and only there, in every look and mode at scale 1 and 2.
+#[test]
+fn a_focused_view_with_nothing_picked_rings_its_first_entry() {
+    use crate::interface::Interface;
+    crate::pins::fonts();
+    let mut got = Vec::new();
+    for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let mut theme = crate::interfaces::theme_for(look);
+        let text = TextRenderer::load(&theme.fonts);
+        let px = theme.fonts.size_px;
+        let cm = theme.controls();
+        for mode in [Mode::List, Mode::Details, Mode::Icons, Mode::Tiles] {
+            let mut sv = sample(mode, false);
+            sv.selection = Default::default();
+            sv.selection.enter(sv.entries.len());
+            let r = Rect::new(0, 0, 520, 260);
+            let lay = layout(&sv, r, &cm);
+            for s in [1, 2] {
+                theme.scale = s;
+                let drawn = |ring: bool| {
+                    let sv = ShellView {
+                        focus_ring: ring,
+                        ..sv.clone()
+                    };
+                    let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
+                    draw(
+                        &mut c,
+                        &text,
+                        &theme.paint(),
+                        &sv,
+                        &lay,
+                        None,
+                        px * s as u32,
+                    );
+                    c
+                };
+                let (on, off) = (drawn(true), drawn(false));
+                let at = format!("{look:?} {mode:?} x{s}");
+                let first = lay.cells[0].scaled(s);
+                let ring = on.differing_rect(&off);
+                assert!(!ring.is_empty(), "{at}: the ring shows");
+                assert!(
+                    first.contains(ring.x, ring.y) && ring.bottom() <= first.bottom() + s,
+                    "{at}: {ring:?} on the first entry {first:?}"
+                );
+                got.push((at, fnv(&on)));
+            }
+        }
+    }
+    crate::pins::check("shellview/current_ring", &got);
+}

@@ -910,3 +910,109 @@ fn the_command_bar_draws_the_keyboards_command_only_while_it_holds_the_keyboard(
         );
     }
 }
+
+/// Opened with nothing selected, the file list takes the keyboard on its first item, unselected;
+/// its focus rectangle shows there once a key comes, in every look, Up selects it and Ctrl+Space
+/// drops it again.
+#[test]
+fn the_file_list_keys_from_its_first_item_and_rings_it_once_a_key_comes() {
+    let blue = || {
+        let mut ctx = test_ctx();
+        ctx.theme = reprisekit::interfaces::theme_for(Interface::Blue);
+        ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
+        ctx
+    };
+    for (look, mut ctx) in [
+        ("classic", test_ctx()),
+        ("blue", blue()),
+        ("glass", glass(false)),
+        ("glass dark", glass(true)),
+    ] {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        for name in ["a.txt", "b.txt"] {
+            std::fs::write(dir.path().join(name), "x").expect("write");
+        }
+        let ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let mut app = Lazy {
+            start: Start {
+                place: ex.place.clone(),
+                dir: None,
+                select: Vec::new(),
+                alone: None,
+                connect: None,
+                search: None,
+                tabs: None,
+            },
+            inner: Some(ex),
+            units: TextUnits::ONE,
+        };
+        let drawn = |app: &mut Lazy, ctx: &Ctx| {
+            let mut c = Canvas::with_scale(ctx.size.0 as u32, ctx.size.1 as u32, 1);
+            app.draw(MAIN, &mut c, ctx);
+            c
+        };
+        app.event(MAIN, Event::Focus(true), &mut ctx);
+        let ex = app.inner.as_ref().expect("the window");
+        assert_eq!(ex.focus, Focus::View, "{look}");
+        let sel = &ex.sv.selection;
+        assert_eq!((sel.focus, sel.picked()), (Some(0), None), "{look}");
+        assert!(!ex.sv.focus_ring, "{look}: no ring before a key");
+        let first = ex.view_layout(ex.layout(&ctx).view, &ctx).cells[0];
+        // Shift alone moves nothing; any key brings the ring out.
+        app.event(MAIN, Event::Key(key(0xffe1, None, false)), &mut ctx);
+        let ex = app.inner.as_ref().expect("the window");
+        let sel = &ex.sv.selection;
+        assert_eq!((sel.focus, sel.picked()), (Some(0), None), "{look}");
+        assert!(ex.sv.focus_ring, "{look}: a key brings the ring out");
+        let ringed = drawn(&mut app, &ctx);
+        app.inner.as_mut().unwrap().sv.focus_ring = false;
+        let mark = ringed.differing_rect(&drawn(&mut app, &ctx));
+        app.inner.as_mut().unwrap().sv.focus_ring = true;
+        assert!(
+            !mark.is_empty() && first.contains(mark.x, mark.y) && mark.right() <= first.right() + 1,
+            "{look}: {mark:?} on the first item {first:?}"
+        );
+        app.event(MAIN, Event::Key(key(keysym::UP, None, false)), &mut ctx);
+        let picked = app.inner.as_ref().unwrap().sv.selection.picked();
+        assert_eq!(picked, Some(0), "{look}: Up selects it");
+        let mut ctrl_space = key(keysym::SPACE, Some(" "), false);
+        ctrl_space.mods.ctrl = true;
+        app.event(MAIN, Event::Key(ctrl_space), &mut ctx);
+        let sel = &app.inner.as_ref().unwrap().sv.selection;
+        assert_eq!(
+            (sel.focus, sel.picked()),
+            (Some(0), None),
+            "{look}: Ctrl+Space drops it"
+        );
+        assert!(
+            app.event(MAIN, Event::Focus(false), &mut ctx).redraw,
+            "{look}"
+        );
+        assert!(!app.inner.as_ref().unwrap().sv.focus_ring, "{look}");
+    }
+}
+
+/// A letter typed in a folder just opened finds the first entry starting with it.
+#[test]
+fn a_letter_in_a_folder_just_opened_finds_its_first_match() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = in_folder(&mut ctx);
+    for name in ["apple.txt", "avocado.txt"] {
+        std::fs::write(dir.path().join(name), "x").expect("write");
+    }
+    ex.refresh(&mut ctx);
+    ex.event(MAIN, Event::Focus(true), &mut ctx);
+    let names: Vec<_> = ex.sv.entries.iter().map(|e| e.name.clone()).collect();
+    assert_eq!(ex.sv.selection.focus, Some(0), "{names:?}");
+    assert!(names[0].starts_with("apple"), "{names:?}");
+    ex.event(
+        MAIN,
+        Event::Key(key(u32::from('a'), Some("a"), false)),
+        &mut ctx,
+    );
+    assert_eq!(
+        ex.sv.selection.picked(),
+        Some(0),
+        "A finds apple, not avocado"
+    );
+}

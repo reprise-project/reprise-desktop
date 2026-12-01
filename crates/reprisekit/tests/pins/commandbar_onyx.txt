@@ -6,6 +6,8 @@ open held Light 1 74a05fa81ae55160
 views hot Light 1 ba2a9eee15cc515b
 views list Light 1 5a419fe56a590bb9
 focus new folder Light 1 d3b11165dbae3654
+focus new folder hot Light 1 9611d7ca87740370
+focus pane shown Light 1 2e4d7679a4ec6561
 pane rest Light 1 cefc83ce9d5aa874
 pane hot Light 1 4748cdec0065cd66
 pane held Light 1 2e4d7679a4ec6561
@@ -18,6 +20,8 @@ open held Light 2 32bc19fd17b57b7c
 views hot Light 2 65ccb0cd6a85e95e
 views list Light 2 bf975350d904ec30
 focus new folder Light 2 7b299128de8a6003
+focus new folder hot Light 2 10ef3e116b4b344f
+focus pane shown Light 2 aea3f19e53ef3da0
 pane rest Light 2 f29e67bea0639566
 pane hot Light 2 f95b1ffc25f4ad6e
 pane held Light 2 aea3f19e53ef3da0
@@ -30,6 +34,8 @@ open held Dark 1 81d5b10e149ec2ae
 views hot Dark 1 b8d7a7c0d134c3a2
 views list Dark 1 e3847be6003f50fe
 focus new folder Dark 1 711c33a656c6fea5
+focus new folder hot Dark 1 32d67db378fbeb7f
+focus pane shown Dark 1 af2f0a8672ebb9f0
 pane rest Dark 1 a0a92e34a11c1db6
 pane hot Dark 1 d047ffba6bac2489
 pane held Dark 1 af2f0a8672ebb9f0
@@ -42,6 +48,8 @@ open held Dark 2 20f84d09e1ecb6fd
 views hot Dark 2 4fcbd7219a7fa8c2
 views list Dark 2 8d3b307a4009cd47
 focus new folder Dark 2 a8cb245f7781a105
+focus new folder hot Dark 2 040da6ec54e87753
+focus pane shown Dark 2 7d26efbcbe33568b
 pane rest Dark 2 1dd313c6bd726b12
 pane hot Dark 2 2d0b0d2184e9c62e
 pane held Dark 2 7d26efbcbe33568b

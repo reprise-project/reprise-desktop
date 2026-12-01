@@ -195,6 +195,7 @@ pub struct ShellView {
     /// `ListView`'s `top`), **px** in the icon modes. Unused by List. A mode
     /// change goes through `set_mode`, which resets it.
     pub top: usize,
+    /// Whether the focus rectangle shows on the focused entry.
     pub focus_ring: bool,
     /// A marquee drag's rectangle in `Layout`'s coordinates (the caller's, not
     /// the body's), drawn over the cells as a dotted rectangle. The host owns the

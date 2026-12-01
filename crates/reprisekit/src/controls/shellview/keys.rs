@@ -6,13 +6,15 @@ use crate::selection::Mods;
 
 /// Move the focus by `dir` (`iconview::move_selection`'s rule: the nearest
 /// cell in a 90-degree cone), let `mods` decide the selection, then scroll it
-/// into view; `true` when the focus moved. Details uses `details_step`.
+/// into view; `true` when the focus or the selection moved. Details uses `details_step`.
 pub fn step(sv: &mut ShellView, dir: IconMove, lay: &Layout, mods: Mods) -> bool {
     if matches!(sv.mode, Mode::Details) {
         return details_step(sv, dir, lay, mods);
     }
     let next = iconview::move_selection(sv.selection.focus, &lay.cells, dir);
-    if next == sv.selection.focus {
+    // An arrow that finds no cell past an unselected focus selects the focus, as Details does.
+    let stays = next == sv.selection.focus && next.is_some_and(|i| !sv.selection.is(i));
+    if next == sv.selection.focus && !stays {
         return false;
     }
     let Some(to) = next else { return false };
@@ -34,11 +36,11 @@ fn details_step(sv: &mut ShellView, dir: IconMove, lay: &Layout, mods: Mods) -> 
     with_details(sv, lay, |lv, lv_lay| lv.step(row_step, lv_lay, mods))
 }
 
-/// Select the entry [`TypeAhead::find`](crate::selection::TypeAhead::find) picks for `ch`;
+/// Select the entry [`TypeAhead::find_in`](crate::selection::TypeAhead::find_in) picks for `ch`;
 /// `true` when something matched.
 pub fn type_ahead(sv: &mut ShellView, ch: char) -> bool {
     let names = sv.entries.iter().map(|e| e.name.as_str());
-    match sv.typed.find(names, sv.selection.focus, ch) {
+    match sv.typed.find_in(names, &sv.selection, ch) {
         Some(i) => {
             sv.selection.set_only(Some(i));
             true

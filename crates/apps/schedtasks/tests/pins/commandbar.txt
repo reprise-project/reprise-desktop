@@ -1,16 +1,16 @@
 rest Light 1 5bc101b8ea1952d0
 run hot Light 1 7d14b534747f4f70
-new focused Light 1 22cf4ec803493f29
+new focused Light 1 d1cb9fefd1cfc111
 folded Light 1 cfdb5d39b6d1630e
 rest Light 2 d0367d315d05e81a
 run hot Light 2 bb191784731600e0
-new focused Light 2 6ed43e5ec2067794
+new focused Light 2 780b3842c421dc22
 folded Light 2 91e63634d8374116
 rest Dark 1 54b5b5241ce633ac
 run hot Dark 1 11ac599c8f0ca3fe
-new focused Dark 1 4c6cc24ba9709f5f
+new focused Dark 1 d905c505876ab776
 folded Dark 1 ab543c8c795c7f99
 rest Dark 2 7c163e535752ba31
 run hot Dark 2 41faaab9078983c9
-new focused Dark 2 3e3543feca75c9d9
+new focused Dark 2 fdc3b4b222779569
 folded Dark 2 0eedb9eb0eb86582

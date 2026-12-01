@@ -311,7 +311,7 @@ impl SettingsApp {
     pub(crate) fn sync_forget(&mut self) {
         let on = self.reading_permissions.is_none()
             && self.forgetting.is_none()
-            && self.permissions.selection.focus.is_some();
+            && self.permissions.selection.picked().is_some();
         self.sheet.pages[Page::Privacy.index()].set_enabled(pages::FORGET, on);
     }
 
@@ -319,7 +319,7 @@ impl SettingsApp {
     /// permission store holding it, so the program is asked again; it waits for no Apply. The
     /// store can take seconds, so the job runs off the loop and the row goes when it is done.
     pub(crate) fn forget_permission(&mut self) -> Reply {
-        let Some(a) = (self.permissions.selection.focus)
+        let Some(a) = (self.permissions.selection.picked())
             .filter(|_| self.reading_permissions.is_none() && self.forgetting.is_none())
             .and_then(|i| self.permission_answers.get(i))
             .cloned()

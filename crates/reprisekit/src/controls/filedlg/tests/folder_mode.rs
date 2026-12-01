@@ -112,3 +112,21 @@ fn folder_mode_enter_then_select_picks_the_entered_folder() {
         e => panic!("expected Accept(.), got {e:?}"),
     }
 }
+
+#[test]
+fn folder_mode_accepts_the_open_folder_while_the_keyboard_only_sits_on_a_subfolder() {
+    let mut d = multi(DlgMode::Folder, false);
+    d.click(R, entry_hit(0), Mods::default());
+    d.shell.selection.set.clear();
+    d.filename.set_selected("");
+    let sel = &d.shell.selection;
+    assert_eq!(
+        (sel.focus, sel.picked()),
+        (Some(0), None),
+        "sub is focused, not picked"
+    );
+    match d.click(R, Some(Hit::Accept), Mods::default()) {
+        Event::Accept(names) => assert_eq!(names, vec!["."]),
+        e => panic!("expected Accept of the open folder, got {e:?}"),
+    }
+}

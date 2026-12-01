@@ -1456,6 +1456,91 @@ fn a_band_below_an_icons_label_leaves_it_and_selects_the_icons_it_crosses() {
 }
 
 #[test]
+fn keys_on_a_selection_whose_focused_icon_was_ctrl_clicked_off_act_on_the_selection() {
+    use crate::keyroute::{KeyPress, KeyRoute};
+    use reprisekit::selection::Mods;
+    let (mut h, _) = desktop_in("desktop-ctrl-off", &["a.txt", "b.txt"]);
+    let (a, b) = (icon(&h, "a.txt"), icon(&h, "b.txt"));
+    let centre = |h: &crate::harness::Harness, i: usize| {
+        let c = h.state.desktop.as_ref().unwrap().cells[i];
+        (c.x + c.width / 2, c.y + c.height / 4)
+    };
+    let ctrl = Mods {
+        ctrl: true,
+        shift: false,
+    };
+    let at = centre(&h, a);
+    h.state.desktop_press(Some(a), at, 0, Mods::default());
+    let at = centre(&h, b);
+    h.state.desktop_press(Some(b), at, 5000, ctrl);
+    h.state.desktop_press(Some(b), at, 10000, ctrl);
+    let sel = &h.state.desktop.as_ref().unwrap().selection;
+    assert_eq!(sel.focus, Some(b), "the keyboard is on b");
+    assert_eq!(sel.set, [a].into(), "only a is selected");
+    let press = KeyPress {
+        syms: vec![crate::keys::KEY_Delete],
+        lower: vec![crate::keys::KEY_Delete],
+        mods: 0,
+        pressed: true,
+        place: None,
+    };
+    let globals = h.state.global_binds();
+    let modes = h.state.key_modes();
+    let route = crate::keyroute::route(&modes, &press, &h.state.config.keybinds, &globals);
+    assert_eq!(route.route, KeyRoute::IconTrash(a), "Delete takes a, not b");
+    assert_eq!(h.state.selection_around(a), [a], "and only a");
+}
+
+#[test]
+fn a_band_over_an_icon_and_back_off_leaves_no_icon_for_the_keys() {
+    use crate::keyroute::{KeyPress, KeyRoute};
+    let (mut h, _) = desktop_in("desktop-band-back", &["notes.txt"]);
+    let notes = icon(&h, "notes.txt");
+    let cell = h.state.desktop.as_ref().unwrap().cells[notes];
+    let bare = (cell.right() + 200, cell.y + cell.height * 3 / 4);
+    assert_eq!(
+        h.state.desktop_hit(f64::from(bare.0), f64::from(bare.1)),
+        None
+    );
+    let delete = |h: &crate::harness::Harness| {
+        let press = KeyPress {
+            syms: vec![crate::keys::KEY_Delete],
+            lower: vec![crate::keys::KEY_Delete],
+            mods: 0,
+            pressed: true,
+            place: None,
+        };
+        let globals = h.state.global_binds();
+        crate::keyroute::route(
+            &h.state.key_modes(),
+            &press,
+            &h.state.config.keybinds,
+            &globals,
+        )
+        .route
+    };
+    (h.state).desktop_press(None, bare, 0, reprisekit::selection::Mods::default());
+    let picture = (cell.x + cell.width / 2, cell.y + cell.height / 4);
+    h.state
+        .drag_marquee(f64::from(picture.0), f64::from(picture.1));
+    assert_eq!(
+        delete(&h),
+        KeyRoute::IconTrash(notes),
+        "the band picked notes"
+    );
+    h.state
+        .drag_marquee(f64::from(bare.0 + 20), f64::from(bare.1 + 6));
+    h.state.end_marquee();
+    let view = h.state.desktop.as_ref().unwrap();
+    assert!(view.selection.set.is_empty(), "the band let go of notes");
+    assert_eq!(h.state.key_modes().selected_icon, None, "no icon is chosen");
+    assert!(
+        !matches!(delete(&h), KeyRoute::IconTrash(_) | KeyRoute::IconErase(_)),
+        "Delete sends nothing to the bin"
+    );
+}
+
+#[test]
 fn a_marquee_asks_for_frames_only_on_the_outputs_its_band_covers_or_covered() {
     for look in ["classic", "glass"] {
         let text = format!("[appearance]\ninterface = \"{look}\"\n");

@@ -156,7 +156,7 @@ impl SettingsApp {
         let on = self
             .list
             .selection
-            .focus
+            .picked()
             .and_then(|i| self.entries.get(i))
             .is_some_and(|e| e.user && !e.stand_in);
         self.sheet.pages[Page::Startup.index()].set_enabled(pages::REMOVE, on);
@@ -164,6 +164,7 @@ impl SettingsApp {
 
     pub(crate) fn sync_apply(&mut self) {
         self.sync_remove();
+        self.sync_shortcut_buttons();
         self.follow_away();
         self.sync_forget();
         menupage::sync(
@@ -178,7 +179,7 @@ impl SettingsApp {
             defaultspage::sync_buttons(
                 &mut self.sheet.pages[Page::DefaultPrograms.index()],
                 d,
-                self.types.selection.focus,
+                self.types.selection.picked(),
             );
         }
         let dirty = self.dirty();

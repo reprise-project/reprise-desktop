@@ -1,5 +1,6 @@
 //! The Keyboard page's shortcut list and layouts, and their dialogs.
 
+use crate::registry::Page;
 use crate::{SettingsApp, layoutdlg, model, pages, shortcutdlg};
 use repriseapp::keys::form_input;
 use repriseapp::{Ctx, Event, Reply};
@@ -42,7 +43,7 @@ impl SettingsApp {
     }
 
     pub(crate) fn edit_shortcut(&mut self) -> Reply {
-        let Some(i) = self.shortcuts.selection.focus else {
+        let Some(i) = self.shortcuts.selection.picked() else {
             return Reply::none();
         };
         match model::row(&self.want, i) {
@@ -93,8 +94,18 @@ impl SettingsApp {
         row
     }
 
+    /// Edit and Delete act on the picked shortcut, so they grey without one.
+    pub(crate) fn sync_shortcut_buttons(&mut self) {
+        let on = (self.shortcuts.selection.picked())
+            .and_then(|i| model::row(&self.want, i))
+            .is_some();
+        let page = &mut self.sheet.pages[Page::Keyboard.index()];
+        page.set_enabled(pages::SC_EDIT, on);
+        page.set_enabled(pages::SC_REMOVE, on);
+    }
+
     pub(crate) fn remove_shortcut(&mut self) -> Reply {
-        let Some(r) = (self.shortcuts.selection.focus).and_then(|i| model::row(&self.want, i))
+        let Some(r) = (self.shortcuts.selection.picked()).and_then(|i| model::row(&self.want, i))
         else {
             return Reply::none();
         };

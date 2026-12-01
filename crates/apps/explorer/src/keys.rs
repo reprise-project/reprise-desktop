@@ -338,8 +338,7 @@ impl Explorer {
         let cell = self
             .sv
             .selection
-            .focus
-            .filter(|i| self.sv.selection.set.contains(i))
+            .picked()
             .and_then(|i| sl.cells.get(i).map(|c| (i, *c)));
         match cell {
             Some((i, c)) => self.entry_menu_at(i, (c.x + 8, c.bottom()), ctx, true),

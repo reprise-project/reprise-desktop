@@ -664,7 +664,7 @@ impl State {
             shortcuts_inhibited: self.key_input.inhibit.active(),
             desktop_has_keyboard: self.desktop_has_keyboard(),
             has_icons: desktop.is_some_and(|d| !d.entries.is_empty()),
-            selected_icon: desktop.and_then(|d| d.selection.focus),
+            selected_icon: desktop.and_then(|d| d.key_icon()),
             ..Modes::default()
         };
         for p in crate::popups::Popup::open(self) {

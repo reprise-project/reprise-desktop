@@ -728,7 +728,7 @@ pub fn fill_list(lv: &mut ListView<IconRows>, d: &Defaults, keep: Option<&str>) 
 }
 
 pub fn picked<'a>(lv: &ListView<IconRows>, d: &'a Defaults) -> Option<&'a FileType> {
-    lv.selection.focus.and_then(|r| d.type_at(r))
+    lv.selection.picked().and_then(|r| d.type_at(r))
 }
 
 #[cfg(test)]
