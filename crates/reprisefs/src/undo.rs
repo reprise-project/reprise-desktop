@@ -109,17 +109,36 @@ impl Undoable {
         }
     }
 
-    /// Whether reversing it acts on `path`, on an item inside it or on a folder holding it.
+    /// Whether reversing it acts on `path`, on an item inside it or on a folder holding it. A
+    /// path inside a moved or renamed folder is not one: that folder moves back with or without it.
     fn touches(&self, path: &Path) -> bool {
         let near = |p: &Path| p.starts_with(path) || path.starts_with(p);
         match self {
             Undoable::Move { from, to, .. } | Undoable::Rename { from, to, .. } => {
-                near(from) || near(to)
+                near(from) || to.starts_with(path)
             }
             Undoable::Trash(t) => near(&t.original),
             Undoable::Copied(p, _) | Undoable::Extracted(p, _) | Undoable::New(p, _) => near(p),
             Undoable::InZip { zip, .. } => near(zip),
             Undoable::Batch(items) => items.iter().any(|i| i.touches(path)),
+        }
+    }
+
+    /// Rewrites `paths` as they were before this ran: one inside a moved or renamed item takes
+    /// the item's old place.
+    fn follow_back(&self, paths: &mut [PathBuf]) {
+        match self {
+            Undoable::Move { from, to, .. } | Undoable::Rename { from, to, .. } => {
+                for p in paths {
+                    if let Ok(rest) = p.strip_prefix(to)
+                        && !rest.as_os_str().is_empty()
+                    {
+                        *p = from.join(rest);
+                    }
+                }
+            }
+            Undoable::Batch(items) => items.iter().rev().for_each(|i| i.follow_back(paths)),
+            _ => {}
         }
     }
 
@@ -170,8 +189,7 @@ impl Undoable {
         out: &mut Reversed,
     ) -> io::Result<()> {
         let mut trash_in = |path: &Path, remove: fn(&Path) -> io::Result<()>| {
-            let bins =
-                bins.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no trash directory"))?;
+            let bins = bins.ok_or_else(trash::NoTrash::error)?;
             match bins.trash(path) {
                 Ok((t, gone)) => {
                     out.purged.extend(gone);
@@ -953,6 +971,22 @@ impl Default for UndoStack {
     }
 }
 
+/// The index of the newest of `entries`, oldest first, that acts on an `erased` path, as each
+/// path was before the entries after it ran.
+fn newest_hit<'a>(
+    entries: impl DoubleEndedIterator<Item = &'a Undoable> + ExactSizeIterator,
+    erased: &[PathBuf],
+) -> Option<usize> {
+    let mut paths = erased.to_vec();
+    for (i, u) in entries.enumerate().rev() {
+        if paths.iter().any(|p| u.touches(p)) {
+            return Some(i);
+        }
+        u.follow_back(&mut paths);
+    }
+    None
+}
+
 /// A whole operation's worth of undos as one entry: none for an empty batch, the operation itself
 /// for a single one.
 fn one_entry(mut batch: Vec<Undoable>) -> Option<Undoable> {
@@ -1041,13 +1075,13 @@ impl UndoStack {
     /// Drops what removing `erased` for good leaves Undo unable to replay: each entry that acts on
     /// an erased item, and every entry older than the newest of those, since Undo goes newest
     /// first and never past one it cannot reverse. The Redo list likewise; newer entries stay.
+    /// Each erased path is followed back through the moves and renames newer than an entry.
     pub fn forget_erased(&mut self, erased: &[PathBuf]) {
-        let hit = |u: &Undoable| erased.iter().any(|e| u.touches(e));
-        if let Some(i) = self.entries.iter().rposition(|(_, u)| hit(u)) {
+        if let Some(i) = newest_hit(self.entries.iter().map(|(_, u)| u), erased) {
             self.entries.drain(..=i);
             self.epoch += 1;
         }
-        if let Some(i) = self.redo.iter().rposition(|r| hit(&r.item)) {
+        if let Some(i) = newest_hit(self.redo.iter().map(|r| &r.item), erased) {
             self.redo.drain(..=i);
         }
     }
@@ -1434,6 +1468,120 @@ mod tests {
             u.entries.len(),
             1,
             "an erase no entry touches drops nothing"
+        );
+    }
+
+    #[test]
+    fn an_erase_inside_a_renamed_folder_keeps_the_rename_and_what_came_before() {
+        let p = |n: &str| PathBuf::from("/home/u").join(n);
+        let mut u = UndoStack::default();
+        u.push(Undoable::Copied(p("Proj/old.txt"), None));
+        u.push(Undoable::Rename {
+            from: p("Proj"),
+            to: p("Proj2"),
+            id: None,
+        });
+        u.forget_erased(&[p("Proj2/build.log")]);
+        assert_eq!(u.entries.len(), 2, "the folder still moves back");
+
+        u.forget_erased(&[p("Proj2/old.txt")]);
+        assert_eq!(
+            u.entries.len(),
+            1,
+            "the copy, as it was named before the rename, goes"
+        );
+        u.forget_erased(&[p("Proj2")]);
+        assert!(u.entries.is_empty(), "erasing the renamed folder drops it");
+    }
+
+    #[test]
+    fn an_erase_follows_the_redo_list_through_a_folder_rename() {
+        let t = tempfile::tempdir().unwrap();
+        let p = |n: &str| t.path().join(n);
+        fs::create_dir(p("Proj2")).unwrap();
+        fs::write(p("Proj2/b"), "b").unwrap();
+        let mut u = UndoStack::default();
+        u.push(Undoable::Rename {
+            from: p("Proj"),
+            to: p("Proj2"),
+            id: file_id(&p("Proj2")),
+        });
+        u.push(Undoable::Rename {
+            from: p("Proj2/a"),
+            to: p("Proj2/b"),
+            id: file_id(&p("Proj2/b")),
+        });
+        u.undo().unwrap().unwrap();
+        u.undo().unwrap().unwrap();
+        assert!(p("Proj/a").exists());
+        u.forget_erased(&[p("Proj/a")]);
+        let left: Vec<_> = u.redo.iter().map(|r| r.item.restores()).collect();
+        assert_eq!(
+            left,
+            [vec![p("Proj2").as_path()]],
+            "the folder's Redo stays, the inner rename's goes"
+        );
+    }
+
+    #[test]
+    fn an_erase_follows_back_through_a_move_and_a_batch_in_reverse() {
+        let p = |n: &str| PathBuf::from("/home/u").join(n);
+        let mut u = UndoStack::default();
+        u.push(Undoable::Copied(p("A/x"), None));
+        u.push(Undoable::Batch(vec![
+            Undoable::Rename {
+                from: p("A"),
+                to: p("B"),
+                id: None,
+            },
+            Undoable::Rename {
+                from: p("B/x"),
+                to: p("B/y"),
+                id: None,
+            },
+        ]));
+        u.push(Undoable::Move {
+            from: p("B"),
+            to: p("Away/B"),
+            listed: false,
+            id: None,
+            left: None,
+        });
+        u.forget_erased(&[p("Away/B/z")]);
+        assert_eq!(u.entries.len(), 3, "nothing acts on z");
+        u.forget_erased(&[p("Away/B/y/f")]);
+        assert_eq!(
+            u.entries.len(),
+            2,
+            "f, followed back last rename first, was A/x/f, inside the copy"
+        );
+        u.forget_erased(&[p("Away/B/y")]);
+        assert_eq!(u.entries.len(), 1, "y is the batch's own rename");
+    }
+
+    #[test]
+    fn an_erase_drops_the_redo_entries_that_reach_it_and_the_older_ones() {
+        let t = tempfile::tempdir().unwrap();
+        let p = |n: &str| t.path().join(n);
+        let mut u = UndoStack::default();
+        for (from, to) in [("a", "b"), ("c", "d"), ("e", "f")] {
+            fs::write(p(to), to).unwrap();
+            u.push(Undoable::Rename {
+                from: p(from),
+                to: p(to),
+                id: file_id(&p(to)),
+            });
+        }
+        for _ in 0..3 {
+            u.undo().unwrap().unwrap();
+        }
+        assert_eq!(u.redo.len(), 3);
+        u.forget_erased(&[p("c")]);
+        let left: Vec<_> = u.redo.iter().map(|r| r.item.restores()).collect();
+        assert_eq!(
+            left,
+            [vec![p("b").as_path()]],
+            "the Redo that runs before c's stays"
         );
     }
 
