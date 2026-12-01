@@ -127,6 +127,8 @@ pub enum Command {
     Settings,
     /// Ctrl+T: the folder shown in a new tab.
     NewTab,
+    /// File > New Window and Ctrl+N: the place shown in a window of its own.
+    NewWindow,
     /// Ctrl+W: the open tab closes, the window with the last one.
     CloseTab,
     /// Ctrl+Tab, or Ctrl+Shift+Tab with `back`.
@@ -263,6 +265,7 @@ pub fn command_for_key(sym: u32, ctrl: bool, shift: bool, alt: bool) -> Command 
             Some('f') | Some('e') => Command::SearchFocus,
             Some('l') => Command::AddressFocus,
             Some('t') => Command::NewTab,
+            Some('n') if !shift => Command::NewWindow,
             Some('w') => Command::CloseTab,
             Some('h') => Command::ToggleHidden,
             _ => Command::Nothing,
@@ -307,6 +310,7 @@ fn address_allows(cmd: &Command) -> bool {
             | Command::SearchFocus
             | Command::Properties
             | Command::NewTab
+            | Command::NewWindow
             | Command::CloseTab
             | Command::NextTab { .. }
             | Command::Nothing
@@ -321,6 +325,7 @@ impl Explorer {
             Command::Nothing => Reply::none(),
             Command::Close => self.close(ctx),
             Command::NewTab => self.new_tab(ctx),
+            Command::NewWindow => self.new_window(),
             Command::CloseTab => self.close_tab(self.tabs.strip.open, ctx),
             Command::NextTab { back } => self.cycle_tab(back, ctx),
             Command::OpenInNewTab => match self.selected_folder().cloned() {

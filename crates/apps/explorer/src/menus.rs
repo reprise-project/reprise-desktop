@@ -566,6 +566,10 @@ pub(crate) fn bar_menus(state: &MenuState) -> Vec<(String, Menu)> {
         Command::ConnectToServer,
     );
     file.sep();
+    file.row(
+        keyed(tr!("menu-bar-new-window"), true, "Ctrl+N"),
+        Command::NewWindow,
+    );
     file.row(row(tr!("menu-bar-close"), true), Command::Close);
 
     let mut edit = Menu::default();

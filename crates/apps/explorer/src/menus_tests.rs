@@ -345,7 +345,8 @@ fn hidden_items_is_ticked_with_hidden_items_shown_and_takes_ctrl_h_from_history(
 fn command_for_maps_the_menu_rows() {
     let s = MenuState::default();
     assert_eq!(command_for(0, &[7], &s), Command::ConnectToServer);
-    assert_eq!(command_for(0, &[9], &s), Command::Close);
+    assert_eq!(command_for(0, &[9], &s), Command::NewWindow);
+    assert_eq!(command_for(0, &[10], &s), Command::Close);
     assert_eq!(command_for(2, &[1], &s), Command::ToggleStatusBar);
     assert_eq!(command_for(2, &[6], &s), Command::Mode(Mode::Icons));
     assert_eq!(command_for(2, &[11], &s), Command::ToggleHidden);
