@@ -12,10 +12,7 @@ use reprisebus::secrets::Secrets;
 use zeroize::Zeroizing;
 
 use super::conversation::{Conversation, Field, Prompt};
-use super::{Address, gio_command, gio_error};
-
-/// What gio prints when an anonymous try is turned away.
-const ANONYMOUS_DENIED: &str = "Anonymous access denied";
+use super::{Address, Problem, gio_command};
 /// The schemes whose servers may let a guest in: gvfs logs in anonymously first when asked to.
 const GUEST_SCHEMES: &[&str] = &["smb", "ftp", "ftps", "dav", "davs"];
 
@@ -43,7 +40,7 @@ pub struct Question {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Failed {
     Cancelled,
-    Error(String),
+    Error(Problem),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -153,7 +150,7 @@ fn run(
         && GUEST_SCHEMES.contains(&addr.scheme.as_str());
     let outcome = loop {
         match talk.attempt(anonymous, &mut post, &rx, &child) {
-            Err(Failed::Error(e)) if anonymous && e == ANONYMOUS_DENIED => anonymous = false,
+            Err(Failed::Error(Problem::GuestDenied)) if anonymous => anonymous = false,
             r => break r,
         }
     };
@@ -164,9 +161,7 @@ fn run(
             .flatten()
     });
     let outcome = match outcome {
-        Ok(None) if !addr.is_server() => Err(Failed::Error(
-            "The share is connected, but gvfs gives it no folder (is gvfsd-fuse running?)".into(),
-        )),
+        Ok(None) if !addr.is_server() => Err(Failed::Error(Problem::NoFolder)),
         o => o,
     };
     post(Step::Done(outcome));
@@ -205,7 +200,7 @@ impl Talk<'_> {
             return Err(Failed::Cancelled);
         }
         let Some(mut cmd) = gio_command() else {
-            return Err(Failed::Error("gio is not installed.".into()));
+            return Err(Failed::Error(Problem::NoGio));
         };
         cmd.arg("mount");
         if anonymous {
@@ -218,7 +213,7 @@ impl Talk<'_> {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|e| Failed::Error(e.to_string()))?;
+            .map_err(|e| Failed::Error(Problem::Other(e.to_string())))?;
         let mut stdin = child.stdin.take().expect("piped");
         let mut stdout = child.stdout.take().expect("piped");
         let mut stderr = child.stderr.take().expect("piped");
@@ -286,7 +281,7 @@ impl Talk<'_> {
             Some(Ok(s)) if std::os::unix::process::ExitStatusExt::signal(&s).is_some() => {
                 Err(Failed::Cancelled)
             }
-            _ => Err(Failed::Error(gio_error(&err))),
+            _ => Err(Failed::Error(Problem::of_gio(&err))),
         }
     }
 
