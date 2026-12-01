@@ -80,13 +80,47 @@ pub fn time_locale() -> String {
 /// The calendar's month and weekday names in the language [`long_date`] writes.
 pub fn date_names() -> &'static DateNames {
     static NAMES: OnceLock<DateNames> = OnceLock::new();
-    NAMES.get_or_init(|| date_names_in(env_locale()))
+    NAMES.get_or_init(|| date_names_in(env_locale(), &time_locale()))
+}
+
+/// Narrow weekday names, Sunday first, for the languages whose abbreviations' first letters
+/// split a digraph or a vowel sign off its letter, or name several days alike.
+const NARROW_DAYS: [(&str, [&str; 7]); 19] = [
+    ("az", ["7", "1", "2", "3", "4", "5", "6"]),
+    ("bn", ["র", "সো", "ম", "বু", "বৃ", "শু", "শ"]),
+    ("br", ["Su", "L", "Mz", "Mc", "Y", "G", "Sa"]),
+    ("ca", ["dg.", "dl.", "dt.", "dc.", "dj.", "dv.", "ds."]),
+    ("cy", ["S", "Ll", "M", "M", "I", "G", "S"]),
+    ("gd", ["D", "L", "M", "C", "A", "H", "S"]),
+    ("gu", ["ર", "સો", "મં", "બુ", "ગુ", "શુ", "શ"]),
+    ("hi", ["र", "सो", "मं", "बु", "गु", "शु", "श"]),
+    ("hu", ["V", "H", "K", "Sz", "Cs", "P", "Sz"]),
+    ("kab", ["C", "R", "R", "H", "M", "S", "S"]),
+    ("mn", ["Ня", "Да", "Мя", "Лх", "Пү", "Ба", "Бя"]),
+    ("mr", ["र", "सो", "मं", "बु", "गु", "शु", "श"]),
+    ("mt", ["Ħd", "Tn", "Tl", "Er", "Ħm", "Ġm", "Sb"]),
+    ("ne", ["आ", "सो", "म", "बु", "बि", "शु", "श"]),
+    ("or", ["ର", "ସୋ", "ମ", "ବୁ", "ଗୁ", "ଶୁ", "ଶ"]),
+    ("so", ["A", "I", "T", "A", "Kh", "J", "S"]),
+    ("sq", ["d", "h", "m", "m", "e", "p", "sh"]),
+    ("ta", ["ஞா", "தி", "செ", "பு", "வி", "வெ", "ச"]),
+    ("vi", ["CN", "T2", "T3", "T4", "T5", "T6", "T7"]),
+];
+
+/// `name` with its first character upper-cased.
+fn capitalised(name: &str) -> String {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
 }
 
 /// Months in their standalone form (`%OB`, which differs from `%B` where a date declines
-/// them); a weekday's letter is its abbreviation's first, upper-cased. The year goes first when
-/// the locale's `date(1)` format writes it before the month; dates follow its short date's order.
-fn date_names_in(loc: Option<&TimeLocale>) -> DateNames {
+/// them). A weekday's head is its narrow name where [`NARROW_DAYS`] holds the language of
+/// `locale` ("hu_HU.UTF-8"), else its abbreviation's first letter, capitalised either way. The
+/// year goes first when the locale's `date(1)` format writes it before the month; dates follow
+/// its short date's order.
+fn date_names_in(loc: Option<&TimeLocale>, locale: &str) -> DateNames {
     let name = |mon: i32, wday: i32, fmt: &CStr| {
         // SAFETY: `libc::tm` is plain data; `%OB` reads only `tm_mon`, `%A` and `%a` `tm_wday`.
         let mut tm: libc::tm = unsafe { std::mem::zeroed() };
@@ -94,14 +128,18 @@ fn date_names_in(loc: Option<&TimeLocale>) -> DateNames {
         tm.tm_wday = wday;
         strftime_in(loc, &tm, fmt)
     };
+    let lang = locale.split(['_', '.', '@']).next().unwrap_or_default();
+    let narrow = NARROW_DAYS
+        .iter()
+        .find(|(l, _)| *l == lang)
+        .map(|(_, days)| days);
     DateNames {
         months: std::array::from_fn(|m| name(m as i32, 0, c"%OB")),
         weekdays: std::array::from_fn(|d| name(0, d as i32, c"%A")),
-        letters: std::array::from_fn(|d| {
-            let abbr = name(0, d as i32, c"%a");
-            abbr.chars()
-                .next()
-                .map_or_else(String::new, |c| c.to_uppercase().collect())
+        letters: std::array::from_fn(|d| match narrow {
+            Some(days) => capitalised(days[d]),
+            None => (name(0, d as i32, c"%a").chars().next())
+                .map_or_else(String::new, |c| c.to_uppercase().collect()),
         }),
         year_first: langinfo(loc, NL_DATE_FMT).and_then(|f| year_first(&f)),
         order: match date_order(
@@ -397,23 +435,47 @@ mod tests {
     #[test]
     fn date_names_come_from_the_locale_they_are_read_in() {
         let c = TimeLocale::load(c"C").expect("the C locale");
-        assert_eq!(&date_names_in(Some(&c)), DateNames::english());
+        assert_eq!(&date_names_in(Some(&c), "C"), DateNames::english());
         if let Some(us) = TimeLocale::load(c"en_US.UTF-8") {
-            assert_eq!(&date_names_in(Some(&us)), DateNames::english());
+            assert_eq!(
+                &date_names_in(Some(&us), "en_US.UTF-8"),
+                DateNames::english()
+            );
         }
         if let Some(hu) = TimeLocale::load(c"hu_HU.UTF-8") {
-            let names = date_names_in(Some(&hu));
+            let names = date_names_in(Some(&hu), "hu_HU.UTF-8");
             assert_eq!(names.month(11), "november");
             assert_eq!(names.weekday(5), "péntek");
-            assert_eq!(names.letters.join(" "), "V H K S C P S");
+            assert_eq!(names.letters.join(" "), "V H K Sz Cs P Sz");
             assert_eq!(names.year_first.as_deref(), Some(". "), "2026. november");
             assert_eq!(names.order, DateOrder::Ymd);
         }
         if let Some(gb) = TimeLocale::load(c"en_GB.UTF-8") {
-            let names = date_names_in(Some(&gb));
+            let names = date_names_in(Some(&gb), "en_GB.UTF-8");
             assert_eq!(names.order, DateOrder::Dmy);
             assert_eq!(names.month(11), "November");
         }
+    }
+
+    #[test]
+    fn weekday_heads_are_the_tables_narrow_names_for_its_languages_else_first_letters() {
+        let c = TimeLocale::load(c"C").expect("the C locale");
+        let heads = |locale| date_names_in(Some(&c), locale).letters.join(" ");
+        assert_eq!(heads("hu_HU.UTF-8"), "V H K Sz Cs P Sz");
+        assert_eq!(heads("cy_GB"), "S Ll M M I G S");
+        assert_eq!(heads("ca_ES@valencia"), "Dg. Dl. Dt. Dc. Dj. Dv. Ds.");
+        assert_eq!(heads("sq_AL.UTF-8"), "D H M M E P Sh", "capitalised");
+        assert_eq!(
+            heads("hi_IN"),
+            "र सो मं बु गु शु श",
+            "a vowel sign stays on its letter"
+        );
+        assert_eq!(
+            heads("de_DE.UTF-8"),
+            "S M T W T F S",
+            "the abbreviations' first letters"
+        );
+        assert_eq!(heads("ka_GE"), "S M T W T F S", "kab's row is not ka's");
     }
 
     #[test]
