@@ -529,6 +529,10 @@ pub(crate) fn bar_menus(state: &MenuState) -> Vec<(String, Menu)> {
         ),
     }
     file.sep();
+    if state.archive {
+        file.row(row(tr!("menu-bar-extract-all"), true), Command::ExtractAll);
+        file.sep();
+    }
     if state.eject {
         eject_row(&mut file, state);
         file.sep();
@@ -1043,6 +1047,13 @@ pub fn background_menu(state: &MenuState) -> Menu {
     let writable = !state.read_only;
     let pasteable = state.pasteable();
     let mut m = Menu::default();
+    if state.archive {
+        m.row(
+            row(tr!("menu-background-extract-all"), true),
+            Command::ExtractAll,
+        );
+        m.sep();
+    }
     m.sub(
         row(tr!("menu-background-view"), true),
         modes_menu(state.mode),

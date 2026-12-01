@@ -218,11 +218,11 @@ impl Explorer {
         } else {
             Box::new(chosen.iter().filter_map(|&i| self.items.get(i)))
         };
-        // Computer and a folder that did not list leave the size panel blank; a folder prints its
-        // total, "0 bytes" included.
-        let bytes: Option<u64> = (self.place.path())
-            .filter(|_| self.unread.is_none())
-            .map(|_| sized.filter(|i| !i.is_folder()).map(|i| i.size).sum());
+        // Computer and a folder that did not list leave the size panel blank; a folder, a
+        // compressed one included, prints its total, "0 bytes" included.
+        let folder = self.place.path().is_some() || matches!(self.place, Place::Archive(..));
+        let bytes: Option<u64> = (folder && self.unread.is_none())
+            .then(|| sized.filter(|i| !i.is_folder()).map(|i| i.size).sum());
         let px = statusbar::icon_px(ctx.theme.text);
         let zone = self.chrome_waits.first(&mut ctx.icons, &["computer"], px);
         self.status.panels = window::status_panels(

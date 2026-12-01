@@ -56,6 +56,18 @@ fn a_zip_opens_as_a_read_only_folder_that_up_leaves() {
 }
 
 #[test]
+fn a_compressed_folders_status_bar_totals_its_files() {
+    let (_dir, zip) = pack();
+    let mut ctx = test_ctx();
+    let ex = test_explorer(Place::Archive(zip.clone(), PathBuf::new()), &mut ctx);
+    assert_eq!(names(&ex), ["docs", "top.txt"]);
+    assert_eq!(
+        ex.status.panels[1].text, "3 bytes",
+        "top.txt alone, the folder not counted"
+    );
+}
+
+#[test]
 fn a_file_in_a_compressed_folder_opens_as_a_read_only_copy() {
     use std::os::unix::fs::PermissionsExt;
     let (_dir, zip) = pack();
