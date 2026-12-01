@@ -5734,7 +5734,7 @@ dependencies = [
  "tempfile",
  "wayland-client",
  "wayland-scanner",
- "xkbcommon 0.8.0",
+ "xkbcommon 0.9.0",
  "zeroize",
 ]
 
