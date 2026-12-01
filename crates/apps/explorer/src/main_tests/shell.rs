@@ -537,6 +537,40 @@ fn the_nav_row_pins_light_and_dark_at_scale_1_and_2() {
     reprisekit::pins::check_file(&path, &got);
 }
 
+/// The note a search that finds nothing puts over the view, in Classic and Glass.
+#[test]
+fn a_search_miss_note_pins_in_classic_and_glass_at_scale_1_and_2() {
+    reprisekit::pins::fonts();
+    let mut got = Vec::new();
+    for look in ["classic", "glass"] {
+        let mut ctx = match look {
+            "glass" => glass(false),
+            _ => test_ctx(),
+        };
+        let (_dir, mut ex) = in_folder(&mut ctx);
+        ex.search_run = |_, _| Some(Vec::new());
+        ex.search_focus();
+        ex.navrow
+            .search
+            .key(reprisekit::textedit::EditKey::Insert("milk".into()));
+        ex.run_search(&mut ctx);
+        wake_until(&mut ex, &mut ctx, |ex| ex.search.shown().is_some());
+        // Glass's view frame reaches under the navigation pane's scroll bar, whose thumb
+        // follows what the scratch folder's parent holds.
+        let view = ex.layout(&ctx).view;
+        let left = (ex.shell_layout(&ctx).and_then(|sl| sl.nav_pane))
+            .map_or(view.x, |nav| view.x.max(nav.right()));
+        let view = Rect::new(left, view.y, view.right() - left, view.height);
+        for s in [1, 2] {
+            let mut c = Canvas::with_scale(792, 573, s);
+            ctx.at_scale(s, |ctx| window::draw(&ex, &mut c, ctx));
+            got.push((format!("{look} @{s}"), fnv_in(&c, view)));
+        }
+    }
+    let path = reprisekit::crate_dir!().join("tests/pins/search_miss.txt");
+    reprisekit::pins::check_file(&path, &got);
+}
+
 #[test]
 fn the_onyx_shell_pins_light_and_dark_at_scale_1_and_2() {
     reprisekit::pins::fonts();

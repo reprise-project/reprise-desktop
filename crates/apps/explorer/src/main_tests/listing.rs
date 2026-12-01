@@ -802,6 +802,29 @@ fn typed(c: char, ctrl: bool) -> repriseapp::KeyInput {
     }
 }
 
+/// A search below the folder that finds nothing says so, and that it looks at names only.
+#[test]
+fn a_search_that_finds_nothing_says_it_looks_at_names_only() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::write(dir.path().join("shopping.txt"), "milk").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.search_run = |_, _| Some(Vec::new());
+    ex.search_focus();
+    ex.navrow
+        .search
+        .key(reprisekit::textedit::EditKey::Insert("milk".into()));
+    press(&mut ex, keysym::RETURN, &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.search.shown().is_some());
+    assert!(ex.items.is_empty());
+    let note = ex.sv.note.as_ref().expect("the view's note");
+    assert_eq!(
+        note.text,
+        "No items match your search. Search looks at names only."
+    );
+    assert!(note.labels.is_empty(), "the note has no buttons");
+}
+
 /// Enter leaves the caret in the Search field over the results: Ctrl+A takes the query and
 /// typing replaces it.
 #[test]
