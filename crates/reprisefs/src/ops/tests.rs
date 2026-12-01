@@ -1015,6 +1015,50 @@ fn a_read_only_folder_inside_refuses_the_move_to_another_drive_before_the_copy()
     }
 }
 
+#[test]
+fn the_read_only_check_never_follows_a_link_out_of_the_folder() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = tempfile::tempdir().unwrap();
+    let (src, locked) = (t.path().join("proj"), t.path().join("locked"));
+    fs::create_dir_all(&src).unwrap();
+    fs::create_dir_all(&locked).unwrap();
+    std::os::unix::fs::symlink(&locked, src.join("ln")).unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
+    let got = refuse_read_only_folders(&src, &AtomicBool::new(false));
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(got.is_ok(), "a link moves as a link: {got:?}");
+}
+
+#[test]
+fn the_into_itself_check_finds_the_source_above_the_destination_by_inode() {
+    let src = (7, 42);
+    let id_of = |p: &Path| match p.to_str() {
+        Some("/mnt/bind") => Some(src),
+        Some(other) => Some((7, other.len() as u64)),
+        None => None,
+    };
+    assert!(
+        under_by_id(src, Path::new("/mnt/bind/sub/deeper"), id_of),
+        "a bind mount of the source holds the destination"
+    );
+    assert!(under_by_id(src, Path::new("/mnt/bind"), id_of));
+    assert!(!under_by_id(src, Path::new("/mnt/other/sub"), id_of));
+}
+
+#[test]
+fn the_into_itself_check_passes_a_sibling_and_the_folder_above() {
+    let t = tempfile::tempdir().unwrap();
+    let (a, b) = (t.path().join("a"), t.path().join("b"));
+    fs::create_dir_all(a.join("in")).unwrap();
+    fs::create_dir_all(&b).unwrap();
+    assert!(inside(&a, &a.join("in"), false));
+    assert!(!inside(&a, &b, false));
+    assert!(
+        !inside(&a, t.path(), true),
+        "the folder holding it is no part of it"
+    );
+}
+
 /// A numbered copy passes over a name a dangling link holds.
 #[test]
 fn a_numbered_copy_passes_over_a_dangling_link() {

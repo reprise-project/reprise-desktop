@@ -730,6 +730,99 @@ mod tests {
         Some((got, src, dest))
     }
 
+    /// A copy of `src` (holding `a.txt`, `sub/b.txt` unreadable and `sub/c.txt`) over `dest/src`,
+    /// which holds `sub/old.txt`, answered Yes to the merge and `answer` about the unreadable file.
+    fn merge_with_a_locked_file(
+        t: &Path,
+        answer: impl Fn(&PutJob),
+    ) -> Option<(Vec<PutEvent>, PathBuf, PathBuf)> {
+        use std::os::unix::fs::PermissionsExt;
+        let (src, dest) = (t.join("src"), t.join("dest"));
+        std::fs::create_dir_all(src.join("sub")).unwrap();
+        std::fs::create_dir_all(dest.join("src/sub")).unwrap();
+        for name in ["a.txt", "sub/b.txt", "sub/c.txt"] {
+            std::fs::write(src.join(name), name).unwrap();
+        }
+        std::fs::write(dest.join("src/sub/old.txt"), "old").unwrap();
+        let locked = src.join("sub/b.txt");
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::File::open(&locked).is_ok() {
+            return None;
+        }
+        let seen = crate::replace::Seen::of(&dest.join("src"))?;
+        let it = PutItem {
+            replace: Some(crate::replace::Replacing {
+                seen,
+                files: Default::default(),
+            }),
+            ..item(src.clone(), DropOp::Copy)
+        };
+        let (wtx, woke) = channel();
+        let mut job = PutJob::start_asking(vec![it], dest.clone(), ACTION_DEADLINE, move || {
+            let _ = wtx.send(());
+        });
+        let mut got = Vec::new();
+        while !job.is_finished() {
+            woke.recv_timeout(Duration::from_secs(5)).expect("a wake");
+            for ev in job.poll() {
+                if matches!(ev, PutEvent::Failed { .. }) {
+                    answer(&job);
+                }
+                got.push(ev);
+            }
+        }
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o644)).unwrap();
+        Some((got, src, dest.join("src")))
+    }
+
+    #[test]
+    fn a_skip_in_a_replace_merge_goes_on_with_the_rest_and_names_the_file() {
+        let t = tempfile::tempdir().unwrap();
+        let decide = |job: &PutJob| job.meter().decide(Decision::Skip);
+        let Some((got, _, merged)) = merge_with_a_locked_file(t.path(), decide) else {
+            return;
+        };
+        let [
+            PutEvent::Failed { index: 0, .. },
+            PutEvent::Landed {
+                index: 0,
+                replaced: true,
+                left,
+                ..
+            },
+            PutEvent::Finished,
+        ] = got.as_slice()
+        else {
+            panic!("one question, then the merge lands: {got:?}");
+        };
+        assert_eq!(
+            (left.named.iter())
+                .map(|l| (l.path.to_string_lossy().into_owned(), l.why.clone()))
+                .collect::<Vec<_>>(),
+            [("sub/b.txt".to_string(), ops::Why::Skipped)]
+        );
+        assert_eq!(tree(&merged), ["a.txt", "sub", "sub/c.txt", "sub/old.txt"]);
+    }
+
+    #[test]
+    fn a_cancel_in_a_replace_merge_keeps_what_it_merged_and_asks_no_more() {
+        let t = tempfile::tempdir().unwrap();
+        let decide = |job: &PutJob| job.meter().decide(Decision::Abort);
+        let Some((got, src, merged)) = merge_with_a_locked_file(t.path(), decide) else {
+            return;
+        };
+        assert!(
+            matches!(
+                got.as_slice(),
+                [PutEvent::Failed { index: 0, .. }, PutEvent::Finished]
+            ),
+            "{got:?}"
+        );
+        assert!(tree(&merged).contains(&"sub/old.txt".to_string()));
+        assert!(!tree(&merged).contains(&"sub/b.txt".to_string()));
+        assert_eq!(tree(&src), ["a.txt", "sub", "sub/b.txt", "sub/c.txt"]);
+    }
+
     /// The paths under `dir`, sorted, links not followed.
     fn tree(dir: &Path) -> Vec<String> {
         let mut out = Vec::new();
