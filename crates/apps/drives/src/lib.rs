@@ -53,6 +53,17 @@ struct Flyout {
     menu: Option<PopupMenu>,
 }
 
+/// The flyout's rows: a row per drive or device to remove, else one greyed row saying there is none.
+fn menu_tree(entries: &[Entry]) -> MenuTree {
+    let rows = match entries {
+        [] => vec![MenuItem::entry(tray::nothing_to_remove()).enabled(false)],
+        _ => (entries.iter())
+            .map(|e| MenuItem::entry(e.label.clone()))
+            .collect(),
+    };
+    MenuTree::flat(rows)
+}
+
 /// Opens the menu with a corner on click point `at`; `edge` is the bar's
 /// edge, and `place_popup` flips it where it would leave the output.
 fn open_menu(tree: &MenuTree, at: (i32, i32), edge: Edge, cx: &MenuCtx) -> PopupMenu {
@@ -614,14 +625,9 @@ impl DrivesApp {
         }
         while let Some(raw) = self.msgs.as_ref().and_then(|rx| rx.try_recv().ok()) {
             match tray::translate(raw, &self.entries) {
-                Some(tray::TrayMsg::Open(x, y)) if !self.entries.is_empty() => {
+                Some(tray::TrayMsg::Open(x, y)) => {
                     let entries = self.entries.clone();
-                    let tree = MenuTree::flat(
-                        entries
-                            .iter()
-                            .map(|e| MenuItem::entry(e.label.clone()))
-                            .collect(),
-                    );
+                    let tree = menu_tree(&entries);
                     self.flyout = Some(Flyout {
                         at: (x, y),
                         edge: repriseconf::current().taskbar.position,
@@ -1152,6 +1158,24 @@ mod tests {
         let r = open_menu(&tree, (1849, 1050), Edge::Bottom, &cx).rect();
         assert_eq!((r.right(), r.bottom()), (1849, 1050));
         assert_eq!(r.height, 2 * 17 + 6, "two 17 px rows inside a 3 px border");
+    }
+
+    #[test]
+    fn a_click_with_nothing_to_remove_opens_a_greyed_row_saying_so() {
+        let mut app = DrivesApp::default();
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.msgs = Some(rx);
+        tx.send(reprisetray::Msg::Activate(5, 6)).unwrap();
+        app.wake(&mut test_ctx(100));
+        let f = app.flyout.as_ref().expect("the click opens the menu");
+        assert_eq!(f.tree.items().len(), 1);
+        let MenuItem::Entry { label, enabled, .. } = &f.tree.items()[0] else {
+            panic!("an entry row");
+        };
+        assert_eq!(
+            (label.as_str(), *enabled),
+            ("No drive or device to remove", false)
+        );
     }
 
     #[test]
