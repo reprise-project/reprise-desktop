@@ -207,8 +207,20 @@ volumes-relabel-failed-text-name-is-in-use-close-any = { $name } is in use. Clos
 volumes-relabel-failed-text-cannot-rename-name = Cannot rename { $name }.
 volumes-mount-device-and-open-could-not-open-name = Could not open { $name }
 volumes-eject-device-problem-ejecting-name = Problem Ejecting { $name }
-volumes-eject-device-in-use = '{ $name }' is in use. Close any program or window using it, and then try again.
+volumes-eject-device-title = Eject { $name }
+volumes-eject-device-in-use = '{ $name }' could not be ejected. It may be in use. Eject it anyway? Anything still being copied to or from it stops.
+volumes-eject-device-anyway = Eject
 volumes-eject-selected-problem-ejecting-name = Problem Ejecting { $name }
+
+## Why gio could not disconnect a share, or open or eject a phone or camera; $name is the share or device
+gio-problem-no-gio = gio is not installed.
+gio-problem-unknown-host = Can't find '{ $name }'.
+gio-problem-refused = '{ $name }' refused the connection.
+gio-problem-denied = '{ $name }' turned down access.
+gio-problem-no-answer = '{ $name }' did not answer.
+gio-problem-no-folder = '{ $name }' is mounted, but gvfs gives it no folder.
+# $detail is the file system's own error text
+gio-problem-other = Something went wrong with '{ $name }' ({ $detail }).
 
 ## dialogs
 dialogs-failed-buttons-skip = &Skip
@@ -401,7 +413,7 @@ explorer-unopened-folders = Folders
 shares-connecting-to-host = Connecting to { $host }...
 shares-problem-disconnecting = Problem Disconnecting { $name }
 shares-disconnect-title = Disconnect { $name }
-shares-disconnect-busy = '{ $name }' is in use, or its server is not answering. Disconnect it anyway? Anything still being copied to or from it stops.
+shares-disconnect-busy = '{ $name }' could not be disconnected. It may be in use. Disconnect it anyway? Anything still being copied to or from it stops.
 ## Connect to Server's status line when connecting fails; one short line each
 shares-problem-no-gio = Connecting to a server needs gio, which is not installed.
 shares-problem-unknown-host = Can't find the server '{ $host }'. Check the name and the network.

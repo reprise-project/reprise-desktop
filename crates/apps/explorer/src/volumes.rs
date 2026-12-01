@@ -8,11 +8,11 @@
 use crate::Explorer;
 use crate::dialogs::Dialog;
 use crate::place::{self, Place};
+use crate::shares::Asking;
 use crate::zipkey::Unlocks;
 use repriseapp::unlock::{self, Outcome, Unlock};
 use repriseapp::{Ctx, Event, Reply};
 use reprisefs::listing::Item;
-use reprisefs::netshare::Unmount;
 use reprisefs::portable::{self, Device};
 use reprisefs::udisks::{BadLabelChar, Error, ErrorKind, Snapshot, Volume};
 use reprisekit::tr;
@@ -141,7 +141,7 @@ impl Explorer {
                         "volumes-mount-device-and-open-could-not-open-name",
                         name = d.name.as_str()
                     ),
-                    e,
+                    crate::shares::gio_problem_text(&e, &d.name),
                     ctx,
                 ),
             })
@@ -150,13 +150,14 @@ impl Explorer {
     }
 
     /// Eject on a mounted phone or camera: gvfs unmounts it, and Computer shows it unmounted when
-    /// gvfs says so.
-    fn eject_device(&mut self, d: Device, ctx: &mut Ctx) -> Reply {
-        let Some(at) = d.mount else {
+    /// gvfs says so. An unforced eject that fails as if in use asks before `force` drops what is
+    /// open on it.
+    pub(crate) fn eject_device(&mut self, d: Device, force: bool, ctx: &mut Ctx) -> Reply {
+        let Some(at) = d.mount.clone() else {
             return Reply::none();
         };
         self.spawn_job(ctx, move || {
-            let done = reprisefs::netshare::unmount(&at, false);
+            let done = reprisefs::netshare::unmount(&at, force);
             Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
                 let title = tr!(
                     "volumes-eject-device-problem-ejecting-name",
@@ -164,11 +165,24 @@ impl Explorer {
                 );
                 match done {
                     Ok(()) => Reply::none(),
-                    Err(Unmount::Busy) => {
+                    Err(e) if !force && e.may_be_in_use() => {
+                        let title = tr!("volumes-eject-device-title", name = d.name.as_str());
                         let text = tr!("volumes-eject-device-in-use", name = d.name.as_str());
+                        ex.raise(Dialog::Question {
+                            title,
+                            text,
+                            choices: vec![
+                                tr!("volumes-eject-device-anyway"),
+                                reprisekit::kit_tr!("cancel"),
+                            ],
+                            about: Asking::Eject(d),
+                            focus: None,
+                        })
+                    }
+                    Err(e) => {
+                        let text = crate::shares::gio_problem_text(&e, &d.name);
                         ex.message_box(&title, text, ctx)
                     }
-                    Err(Unmount::Error(e)) => ex.message_box(&title, e, ctx),
                 }
             })
         });
@@ -373,7 +387,7 @@ impl Explorer {
             return Reply::none();
         };
         if let Some(d) = self.row_device(it) {
-            return self.eject_device(d, ctx);
+            return self.eject_device(d, false, ctx);
         }
         let Some(udisks) = self.udisks.clone() else {
             return Reply::none();

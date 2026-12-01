@@ -6,6 +6,7 @@ mod conversation;
 pub mod mount;
 
 use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
@@ -232,7 +233,7 @@ fn gio_error(stderr: &str) -> String {
     text.trim().to_string()
 }
 
-/// Why a server could not be reached, read off gio's error text.
+/// Why gio could not reach or mount a server, or unmount a share or device, read off its error.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Problem {
     NoGio,
@@ -243,7 +244,7 @@ pub enum Problem {
     /// The server turned down a guest.
     GuestDenied,
     NoAnswer,
-    /// Connected, but gvfs gives the share no FUSE folder (gvfsd-fuse is not running).
+    /// Connected, but gvfs gives the share or device no FUSE folder (gvfsd-fuse is not running).
     NoFolder,
     /// Anything else, in gio's words.
     Other(String),
@@ -293,12 +294,19 @@ impl Problem {
             Problem::Other(text)
         }
     }
+
+    /// Whether an unforced unmount that failed with this may still go through forced: anything
+    /// but gio missing or the server not answering. A busy share is not told apart by its text,
+    /// which the gvfs daemons write in the session's language.
+    pub fn may_be_in_use(&self) -> bool {
+        !matches!(self, Problem::NoGio | Problem::NoAnswer)
+    }
 }
 
-/// Runs `gio args`, killed after `wait`: its standard output, or its error.
-pub(crate) fn run_gio(args: &[&str], wait: Duration) -> Result<String, String> {
+/// Runs `gio args`, killed after `wait`: its standard output, or the problem its error names.
+pub(crate) fn run_gio(args: &[impl AsRef<OsStr>], wait: Duration) -> Result<String, Problem> {
     let Some(mut cmd) = gio_command() else {
-        return Err("gio is not installed.".into());
+        return Err(Problem::NoGio);
     };
     cmd.args(args)
         .stdin(Stdio::null())
@@ -306,9 +314,9 @@ pub(crate) fn run_gio(args: &[&str], wait: Duration) -> Result<String, String> {
         .stderr(Stdio::piped());
     match crate::subprocess::run(&mut cmd, wait) {
         Ok(ran) if ran.status.success() => Ok(ran.stdout),
-        Ok(ran) => Err(gio_error(&ran.stderr)),
-        Err(crate::subprocess::Error::Timeout) => Err("The server did not answer.".into()),
-        Err(e) => Err(e.to_string()),
+        Ok(ran) => Err(Problem::of_gio(&ran.stderr, || Some(true))),
+        Err(crate::subprocess::Error::Timeout) => Err(Problem::NoAnswer),
+        Err(e) => Err(Problem::Other(e.to_string())),
     }
 }
 
@@ -320,28 +328,20 @@ pub fn local_path(uri: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub enum Unmount {
-    /// Something has a file open on the share, or is waiting on a server that stopped answering.
-    Busy,
-    Error(String),
-}
-
 /// Unmounts the share whose FUSE folder is `path`; `force` drops what is still open on it.
-pub fn unmount(path: &Path, force: bool) -> Result<(), Unmount> {
-    let path = path
-        .to_str()
-        .ok_or_else(|| Unmount::Error("The share's folder name is not text.".into()))?;
-    let args: &[&str] = match force {
-        true => &["mount", "-f", "-u", "--", path],
-        false => &["mount", "-u", "--", path],
+pub fn unmount(path: &Path, force: bool) -> Result<(), Problem> {
+    let path = path.as_os_str();
+    let args: &[&OsStr] = match force {
+        true => &[
+            "mount".as_ref(),
+            "-f".as_ref(),
+            "-u".as_ref(),
+            "--".as_ref(),
+            path,
+        ],
+        false => &["mount".as_ref(), "-u".as_ref(), "--".as_ref(), path],
     };
-    run_gio(args, GIO_WAIT)
-        .map(|_| ())
-        .map_err(|e| match e.to_lowercase().contains("busy") {
-            true => Unmount::Busy,
-            false => Unmount::Error(e),
-        })
+    run_gio(args, GIO_WAIT).map(|_| ())
 }
 
 /// The mounted shares on a thread of its own: `post` gets every share at once and again after
@@ -629,6 +629,19 @@ mod tests {
             Problem::Denied
         );
         assert_eq!(of("Anonymous access denied"), Problem::GuestDenied);
+        let busy_de = Problem::of_gio(
+            "gio: /run/user/1000/gvfs/x: Dateisystem ist beschäftigt\n",
+            || Some(true),
+        );
+        assert_eq!(
+            busy_de,
+            Problem::Other("Dateisystem ist beschäftigt".into())
+        );
+        assert!(
+            busy_de.may_be_in_use(),
+            "a daemon's German busy error still offers force"
+        );
+        assert!(!Problem::NoGio.may_be_in_use() && !Problem::NoAnswer.may_be_in_use());
         assert_eq!(
             of("Failed to mount Windows share: No such file or directory"),
             Problem::Other("Failed to mount Windows share: No such file or directory".into())

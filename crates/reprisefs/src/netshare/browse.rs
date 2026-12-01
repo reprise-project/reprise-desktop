@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use super::{Address, GIO_WAIT, run_gio};
+use super::{Address, GIO_WAIT, Problem, run_gio};
 
 pub const ROOT: &str = "network:///";
 /// How long Avahi gets to report what it has seen.
@@ -45,7 +45,7 @@ impl Kind {
 }
 
 /// What `uri` holds: [`ROOT`]'s servers, or a mounted SMB server's shares. Sorted by name.
-pub fn list(uri: &str) -> Result<Vec<Entry>, String> {
+pub fn list(uri: &str) -> Result<Vec<Entry>, Problem> {
     let mut out = if uri == ROOT {
         let mut found = run_gio(
             &["list", "-l", "-d", "-a", "standard::target-uri", ROOT],

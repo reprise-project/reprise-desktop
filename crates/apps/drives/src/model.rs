@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use reprisefs::netshare::Share;
+use reprisefs::netshare::{Problem, Share};
 use reprisefs::udisks::{Disk, Snapshot, Volume};
 use reprisekit::tr;
 
@@ -248,6 +248,21 @@ pub fn busy_balloon(disk: &str, volumes: &str) -> (String, String) {
     )
 }
 
+/// The balloon for a phone or camera `disk` that gio could not unmount.
+pub fn eject_problem_balloon(disk: &str, problem: &Problem) -> (String, String) {
+    let body = match problem {
+        Problem::NoGio => tr!("eject-problem-no-gio"),
+        Problem::UnknownHost | Problem::Refused | Problem::NoAnswer => {
+            tr!("eject-problem-no-answer", disk = disk)
+        }
+        Problem::Denied | Problem::GuestDenied | Problem::NoFolder => {
+            tr!("eject-problem-failed", disk = disk)
+        }
+        Problem::Other(detail) => tr!("eject-problem-other", disk = disk, detail = detail),
+    };
+    (tr!("eject-failed", disk = disk), body)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -450,6 +465,22 @@ mod tests {
             );
             assert_eq!(act(a, OnInsert::Nothing), Act::Nothing);
         }
+    }
+
+    #[test]
+    fn a_device_that_will_not_eject_says_why_with_gios_words_last() {
+        assert_eq!(
+            eject_problem_balloon("Pixel 9", &Problem::NoAnswer),
+            (
+                "Problem Ejecting Pixel 9".into(),
+                "'Pixel 9' did not answer.".into()
+            )
+        );
+        let other = Problem::Other("Input/output error".into());
+        assert_eq!(
+            eject_problem_balloon("Pixel 9", &other).1,
+            "Something went wrong with 'Pixel 9' (Input/output error)."
+        );
     }
 
     #[test]
