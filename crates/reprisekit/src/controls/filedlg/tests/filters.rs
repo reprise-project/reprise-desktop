@@ -244,3 +244,187 @@ fn save_adds_the_types_extension_to_a_bare_unquoted_name() {
         "All Files adds nothing"
     );
 }
+
+fn pictures_save() -> FileDlg {
+    let mut d = FileDlg::new(
+        Fields {
+            title: "Save As".into(),
+            accept_label: "Save".into(),
+            filters: vec![
+                "PNG (*.png)".into(),
+                "JPEG (*.jpg;*.jpeg;*.jpe)".into(),
+                "Bitmap (*.bmp;*.dib)".into(),
+                "All Files (*.*)".into(),
+            ],
+            mode: DlgMode::Save,
+            multiple: false,
+        },
+        vec![],
+    );
+    d.set_file_name("b-dark.png");
+    d
+}
+
+#[test]
+fn picking_another_type_in_save_gives_the_name_its_extension() {
+    let mut d = pictures_save();
+    d.focus = Focus::FileType;
+    assert!(matches!(
+        d.key(R, form::Key::Down, None, Mods::default()),
+        Event::FilterChanged(1)
+    ));
+    assert_eq!(d.file_name(), "b-dark.jpg");
+    d.key(R, form::Key::Down, None, Mods::default());
+    assert_eq!(d.file_name(), "b-dark.bmp");
+    d.key(R, form::Key::Down, None, Mods::default());
+    assert_eq!(d.file_name(), "b-dark.bmp", "All Files names no extension");
+    d.set_file_name("notes.txt");
+    d.key(R, form::Key::Up, None, Mods::default());
+    assert_eq!(
+        d.file_name(),
+        "notes.txt",
+        "an extension no type names stays"
+    );
+}
+
+#[test]
+fn a_typed_extension_in_save_picks_its_type() {
+    let mut d = pictures_save();
+    assert_eq!(d.filter(), 0);
+    d.set_file_name("x-test.jpeg");
+    assert_eq!(
+        d.filter(),
+        1,
+        "set_file_name picks the type its extension names"
+    );
+    d.set_file_name("x-test");
+    d.focus = Focus::FileName;
+    let edit = |k| form::Key::Edit(k);
+    d.key(
+        R,
+        edit(EditKey::End { select: false }),
+        None,
+        Mods::default(),
+    );
+    let mut last = Event::None;
+    for c in ".png".chars() {
+        last = d.key(R, edit(EditKey::Insert(c.into())), None, Mods::default());
+    }
+    assert_eq!(d.file_name(), "x-test.png");
+    assert_eq!(d.filter(), 0);
+    assert!(matches!(last, Event::FilterChanged(0)), "{last:?}");
+    d.set_filter(3);
+    d.key(R, edit(EditKey::Insert("x".into())), None, Mods::default());
+    assert_eq!(d.filter(), 3, "All Files keeps any name");
+}
+
+#[test]
+fn the_extra_rows_grey_on_the_types_they_do_not_apply_to() {
+    let mut d = pictures_save();
+    d.set_extra(
+        form::Form::new(vec![form::Item::new(
+            "quality",
+            Rect::new(0, 0, 80, 20),
+            form::Control::Combo(combo::Combo::new(&["Best", "Small"], 0, 2)),
+        )]),
+        28,
+    );
+    d.set_extra_types(vec![1]);
+    let on = |d: &FileDlg| match &d.extra().unwrap().items[0].control {
+        form::Control::Combo(c) => c.enabled,
+        _ => unreachable!(),
+    };
+    assert!(!on(&d), "greyed under PNG");
+    d.focus = Focus::FileType;
+    d.key(R, form::Key::Down, None, Mods::default());
+    assert!(on(&d), "enabled under JPEG");
+    d.set_filter(2);
+    assert!(!on(&d), "greyed under Bitmap");
+}
+
+#[test]
+fn extra_rows_a_host_greyed_stay_greyed_across_a_type_change() {
+    let mut d = pictures_save();
+    let mut row = form::Form::new(vec![form::Item::new(
+        "encoding",
+        Rect::new(0, 0, 80, 20),
+        form::Control::Combo(combo::Combo::new(&["UTF-8", "UTF-16"], 0, 2)),
+    )]);
+    row.set_enabled("encoding", false);
+    d.set_extra(row, 28);
+    d.focus = Focus::FileType;
+    d.key(R, form::Key::Down, None, Mods::default());
+    d.set_filter(3);
+    let on = match &d.extra().unwrap().items[0].control {
+        form::Control::Combo(c) => c.enabled,
+        _ => unreachable!(),
+    };
+    assert!(!on, "Encoding stays greyed");
+}
+
+#[test]
+fn a_filter_set_after_the_name_holds_until_the_name_changes() {
+    let mut d = pictures_save();
+    d.set_filter(1);
+    assert_eq!((d.filter(), d.file_name()), (1, "b-dark.png"));
+    d.focus = Focus::FileName;
+    d.key(R, form::Key::Tab { back: false }, None, Mods::default());
+    d.key(R, form::Key::Tab { back: true }, None, Mods::default());
+    assert_eq!(
+        d.filter(),
+        1,
+        "input that leaves File name alone keeps the type"
+    );
+    d.key(
+        R,
+        form::Key::Edit(EditKey::End { select: false }),
+        None,
+        Mods::default(),
+    );
+    d.key(
+        R,
+        form::Key::Edit(EditKey::Backspace { word: false }),
+        None,
+        Mods::default(),
+    );
+    d.key(
+        R,
+        form::Key::Edit(EditKey::Insert("g".into())),
+        None,
+        Mods::default(),
+    );
+    assert_eq!(d.filter(), 0, "an edit of the name moves it");
+}
+
+#[test]
+fn a_type_picked_again_puts_back_the_extension_the_name_had() {
+    let mut d = pictures_save();
+    d.set_file_name("a.jpeg");
+    assert_eq!(d.filter(), 1);
+    d.focus = Focus::FileType;
+    d.key(R, form::Key::Up, None, Mods::default());
+    assert_eq!(d.file_name(), "a.png");
+    d.key(R, form::Key::Down, None, Mods::default());
+    assert_eq!(d.file_name(), "a.jpeg");
+    d.key(R, form::Key::Down, None, Mods::default());
+    d.key(R, form::Key::Up, None, Mods::default());
+    assert_eq!(d.file_name(), "a.jpeg");
+}
+
+#[test]
+fn a_relist_for_a_type_the_name_moved_to_keeps_the_name_being_typed() {
+    let mut d = pictures_save();
+    d.set_listing(folder(1, None, vec![file("a.png")]));
+    d.set_file_name("bc");
+    d.focus = Focus::FileName;
+    let key = |d: &mut FileDlg, k| d.key(R, form::Key::Edit(k), None, Mods::default());
+    key(&mut d, EditKey::End { select: false });
+    let mut last = Event::None;
+    for c in ".jpe".chars() {
+        last = key(&mut d, EditKey::Insert(c.into()));
+    }
+    assert!(matches!(last, Event::FilterChanged(1)), "{last:?}");
+    d.set_listing(folder(1, None, vec![]));
+    key(&mut d, EditKey::Insert("g".into()));
+    assert_eq!(d.file_name(), "bc.jpeg", "the relist leaves the typed name");
+}

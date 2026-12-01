@@ -76,7 +76,7 @@ pub fn filters() -> Vec<String> {
     types(DEFAULT_QUALITY).iter().map(filter).collect()
 }
 
-/// Adds the quality row, on `quality`, under `dlg`'s rows.
+/// Adds the quality row, on `quality`, under `dlg`'s rows; it greys unless JPEG is picked.
 pub fn add_quality_row(dlg: &mut FileDlg, quality: u8) {
     let names = [
         tr!("quality-best"),
@@ -107,6 +107,10 @@ pub fn add_quality_row(dlg: &mut FileDlg, quality: u8) {
         ),
     ]);
     dlg.set_extra(row, QUALITY_ROW_H);
+    let jpeg = types(quality)
+        .iter()
+        .position(|t| matches!(t, Still::Jpg(_)));
+    dlg.set_extra_types(jpeg.into_iter().collect());
 }
 
 /// The JPEG quality `dlg`'s quality row shows.
@@ -189,6 +193,51 @@ mod tests {
         );
         let png = PathBuf::from("/home/u/Pictures/cat.PNG");
         assert_eq!(with_ext(png.clone(), &Still::Bmp), png);
+    }
+
+    #[test]
+    fn every_extension_save_as_writes_is_named_by_its_files_of_type_row() {
+        for (ext, row) in [("png", 0), ("jpg", 1), ("jpeg", 1), ("jpe", 1), ("jxl", 2)]
+            .into_iter()
+            .chain([("bmp", 3), ("dib", 3)])
+        {
+            let label = &filters()[row];
+            let pattern = filedlg::type_pattern(label).unwrap();
+            assert!(
+                filedlg::pattern_keeps(pattern, &format!("a.{ext}")),
+                "{label} names .{ext}"
+            );
+        }
+    }
+
+    #[test]
+    fn picking_png_for_a_dib_renames_it_and_writes_a_png() {
+        use reprisekit::controls::filedlg::{DlgMode, Fields};
+        use reprisekit::controls::form::Key;
+        use reprisekit::selection::Mods;
+        let mut dlg = FileDlg::new(
+            Fields {
+                title: "Save As".into(),
+                accept_label: "Save".into(),
+                mode: DlgMode::Save,
+                multiple: false,
+                filters: filters(),
+            },
+            vec![],
+        );
+        dlg.set_file_name("scan.dib");
+        assert_eq!(dlg.filter(), 3, "a .dib name picks Bitmap");
+        let r = Rect::new(0, 0, filedlg::CLIENT.0, filedlg::CLIENT.1);
+        dlg.key(r, Key::Tab { back: false }, None, Mods::default());
+        for _ in 0..3 {
+            dlg.key(r, Key::Up, None, Mods::default());
+        }
+        assert_eq!((dlg.filter(), dlg.file_name()), (0, "scan.png"));
+        let (path, how) = picked(Some(&dlg), PathBuf::from("/home/u/scan.png"), 90);
+        assert_eq!(
+            (path, how),
+            (PathBuf::from("/home/u/scan.png"), types(90)[0])
+        );
     }
 
     #[test]

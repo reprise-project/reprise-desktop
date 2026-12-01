@@ -495,6 +495,14 @@ pub struct FileDlg {
     /// ([`Popped`]): `draw` leaves them out.
     hosted: bool,
     extra: Option<(form::Form, i32)>,
+    /// The Files of type rows the extra rows apply to, greyed on the others; None leaves their
+    /// greying to the host.
+    extra_types: Option<Vec<usize>>,
+    /// File name as Save last matched Files of type to it ([`FileDlg::type_follows_name`]).
+    name_seen: String,
+    /// Extensions a Files of type change took off File name, newest last: a row picked again
+    /// puts the user's spelling back (`.jpeg` stays `.jpeg`).
+    left_exts: Vec<String>,
     /// The client size the host's window has now, no narrower than
     /// `min_client`; see `set_size`.
     size: (i32, i32),
@@ -676,6 +684,9 @@ impl FileDlg {
             views_at: None,
             hosted: false,
             extra: None,
+            extra_types: None,
+            name_seen: String::new(),
+            left_exts: Vec::new(),
             size: CLIENT,
             typed: String::new(),
             wildcard: None,
@@ -850,7 +861,10 @@ impl FileDlg {
             anchor: kept.anchor.as_deref().and_then(at),
         };
         sv.edit = kept.edit.and_then(|(n, ed)| Some((at(&n)?, ed)));
-        let lost = selection.set.len() < kept.selected.len();
+        let gone: Vec<&String> = (kept.selected.iter()).filter(|n| at(n).is_none()).collect();
+        let shown = split_names(&self.filename.text);
+        let lost = gone.iter().any(|n| shown.contains(*n));
+        let sv = &mut self.shell;
         sv.selection = selection;
         for e in &mut sv.entries {
             if e.thumb.is_none()
@@ -866,7 +880,8 @@ impl FileDlg {
         let lay = self.shell_layout(Rect::new(0, 0, self.size.0, self.size.1), &cm);
         shellview::scroll(&mut self.shell, 0, &lay);
         shellview::hscroll(&mut self.shell, 0, &lay);
-        // File name shows the selection: an entry that left takes its name out.
+        // File name shows the selection: an entry that left takes its name out, while typed
+        // text (a name Files of type just followed) stays.
         if lost {
             self.sync_name_field();
         }
@@ -882,6 +897,25 @@ impl FileDlg {
             self.size = self.open_client();
         }
         self.grow_to_min();
+    }
+
+    /// The extra rows apply only to Files of type rows `rows`, and grey while another is picked.
+    pub fn set_extra_types(&mut self, rows: Vec<usize>) {
+        self.extra_types = Some(rows);
+        self.grey_extra();
+    }
+
+    fn grey_extra(&mut self) {
+        let Some(rows) = &self.extra_types else {
+            return;
+        };
+        let on = rows.contains(&self.filter());
+        if let Some((form, _)) = &mut self.extra {
+            let ids: Vec<_> = form.items.iter().map(|i| i.id).collect();
+            for id in ids {
+                form.set_enabled(id, on);
+            }
+        }
     }
 
     pub fn extra(&self) -> Option<&form::Form> {
@@ -1320,6 +1354,7 @@ impl FileDlg {
 
     pub fn set_filter(&mut self, i: usize) {
         self.filetype.selected = i.min(self.fields.filters.len().saturating_sub(1));
+        self.grey_extra();
     }
 
     pub fn filter(&self) -> usize {
@@ -1354,9 +1389,87 @@ impl FileDlg {
         self.lookin.items.get(self.lookin.selected)?.icon.as_ref()
     }
 
+    /// Sets File name; in a Save dialog, Files of type moves to the row its extension names.
     pub fn set_file_name(&mut self, name: &str) {
         self.filename.set_selected(name);
         self.typed = name.to_string();
+        self.left_exts.clear();
+        if self.fields.mode == DlgMode::Save {
+            self.type_follows_name();
+        }
+        self.name_seen = self.filename.text.clone();
+    }
+
+    /// Save, after an event: Files of type moved, and File name follows it; or File name changed,
+    /// and Files of type follows that.
+    pub(super) fn match_name_and_type(&mut self, before: usize) {
+        if self.fields.mode != DlgMode::Save {
+            return;
+        }
+        if self.filetype.selected != before {
+            self.name_follows_type();
+        } else if self.filename.text != self.name_seen {
+            self.type_follows_name();
+        }
+        self.name_seen = self.filename.text.clone();
+    }
+
+    /// The first Files of type row naming `name`'s extension: one of its `*.ext` globs keeps
+    /// it. `*.*` names none.
+    fn row_naming(&self, name: &str) -> Option<usize> {
+        self.fields.filters.iter().position(|label| {
+            type_pattern(label).is_some_and(|p| {
+                p.split(';')
+                    .filter(|g| pattern_ext(g).is_some())
+                    .any(|g| pattern_keeps(g, name))
+            })
+        })
+    }
+
+    /// Save: a File name with an extension that a Files of type row names moves the pick there,
+    /// unless the picked row keeps the name already.
+    pub(super) fn type_follows_name(&mut self) {
+        if self.name_quoted() {
+            return;
+        }
+        let name = self.filename.text.trim().to_string();
+        let kept = (self.picked_pattern()).is_some_and(|p| pattern_keeps(&p, &name));
+        if let Some(row) = self.row_naming(&name).filter(|_| !kept) {
+            self.filetype.selected = row;
+            self.grey_extra();
+        }
+    }
+
+    /// Save: Files of type moved, so a File name with an extension another row names takes the
+    /// picked row's: one it had before, else the row's first (`b.png` becomes `b.jpg` under JPEG).
+    pub(super) fn name_follows_type(&mut self) {
+        self.grey_extra();
+        if self.name_quoted() {
+            return;
+        }
+        let name = self.filename.text.trim().to_string();
+        let Some(pattern) = self.picked_pattern() else {
+            return;
+        };
+        let ext = pattern.split(';').next().and_then(pattern_ext);
+        let (Some(ext), Some(_)) = (ext, self.row_naming(&name)) else {
+            return;
+        };
+        let Some((stem, old)) = name.rsplit_once('.') else {
+            return;
+        };
+        if pattern_keeps(&pattern, &name) {
+            return;
+        }
+        let back = (self.left_exts.iter().rev())
+            .find(|e| pattern_keeps(&pattern, &format!("{stem}.{e}")))
+            .cloned();
+        let old = old.to_string();
+        self.left_exts.retain(|e| *e != old);
+        self.left_exts.push(old);
+        let renamed = format!("{stem}.{}", back.as_deref().unwrap_or(ext));
+        self.filename.set_selected(&renamed);
+        self.typed = renamed;
     }
 
     /// File name starts with a quote: Save keeps the name as typed, adding no extension.

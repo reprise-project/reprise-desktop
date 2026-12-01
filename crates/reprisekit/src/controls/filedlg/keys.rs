@@ -207,6 +207,7 @@ impl FileDlg {
     /// also drops a typed pattern's filter.
     pub(super) fn filter_event(&mut self, before: usize, ev: Event) -> Event {
         let ev = self.left_address(ev);
+        self.match_name_and_type(before);
         if self.filetype.selected != before && matches!(ev, Event::Redraw | Event::None) {
             self.wildcard = None;
             self.end_found_for_relist();

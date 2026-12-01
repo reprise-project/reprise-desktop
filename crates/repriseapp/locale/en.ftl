@@ -135,9 +135,9 @@ navrow-not-found = Cannot find '{ $typed }'. Check the spelling and try again.
 
 ## Save As for a picture: Files of type, the quality row under it, and a failed encode
 filter-png = PNG (*.png)
-filter-jpeg = JPEG (*.jpg;*.jpeg)
+filter-jpeg = JPEG (*.jpg;*.jpeg;*.jpe)
 filter-jxl = JPEG XL (*.jxl)
-filter-bmp = Bitmap (*.bmp)
+filter-bmp = Bitmap (*.bmp;*.dib)
 quality-label = &Quality:
 quality-best = Best (100)
 quality-high = High (90)
