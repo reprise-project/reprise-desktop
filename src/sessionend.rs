@@ -82,8 +82,10 @@ pub struct Ending {
     aim: Aim,
     updates: Updates,
     holders: Option<Vec<Holder>>,
-    /// The holds End Now overrode in the asking: they no longer hold the end.
+    /// The portal holds End Now overrode in the asking: they no longer hold the end.
     overridden: Vec<Holder>,
+    /// The processes behind the program rows the box last drew: End Now ends no other.
+    listed: Vec<i32>,
     /// The portal's holds in the last report that asked it: while it can't be asked, they give
     /// their programs' rows a reason and hold nothing.
     reasons: Vec<Holder>,
@@ -402,6 +404,7 @@ fn start(
         updates,
         holders: None,
         overridden: Vec::new(),
+        listed: Vec::new(),
         reasons: Vec::new(),
         stop,
         timer: None,
@@ -450,6 +453,7 @@ fn feed(state: &mut State, event: Event) {
             Effect::EndHolders => end_holders(state),
             Effect::Close => start_closing(state),
             Effect::AskWindows => ask_windows(state),
+            Effect::EndListed => end_listed(state),
             Effect::EndAll => end_all(state),
             Effect::Finish {
                 override_inhibitors,
@@ -459,14 +463,17 @@ fn feed(state: &mut State, event: Event) {
     }
 }
 
-/// What one poll heard: the holders, and with `unchecked` that the portal could not be asked, so
-/// any program with a window may have unsaved work.
+/// What one poll heard: the holders, with `unchecked` that the portal could not be asked, so any
+/// program with a window may have unsaved work, and with `logind_unread` that logind's inhibitors
+/// could not be read.
 struct Report {
     holders: Vec<Holder>,
     unchecked: bool,
+    logind_unread: bool,
 }
 
-/// What the poll reported. An unchecked portal matters only while a program has a window.
+/// What the poll reported. An unchecked portal matters only while a program has a window. An
+/// unread logind keeps the inhibitors last read, so a read that fails lets no listed hold go.
 fn hear_report(state: &mut State, r: Report) {
     let unchecked = r.unchecked && !programs(state).is_empty();
     let Some(e) = state.ending.as_mut() else {
@@ -478,7 +485,12 @@ fn hear_report(state: &mut State, r: Report) {
             .cloned()
             .collect();
     }
-    e.holders = Some(r.holders);
+    let mut holders = r.holders;
+    if r.logind_unread {
+        let last = e.holders.iter().flatten().filter(|h| h.shutdown_only);
+        holders.extend(last.cloned());
+    }
+    e.holders = Some(holders);
     let held = !holding_now(e).is_empty();
     feed(state, Event::Report { held, unchecked });
 }
@@ -546,6 +558,7 @@ fn start_closing(state: &mut State) {
         .collect();
     if let Some(e) = state.ending.as_mut() {
         e.unasked = unasked;
+        e.listed.clear();
         // Closing before any report (the asking's deadline, a critical battery) waits on no one.
         e.holders.get_or_insert_with(Vec::new);
     }
@@ -606,20 +619,38 @@ pub fn tick(state: &mut State) {
     feed(state, Event::Tick { done });
 }
 
-/// End the processes behind the rows the prompt lists and override every hold it lists; a holder
-/// with no window is overridden only.
+/// End the processes behind the holding rows the prompt lists, and stop waiting on the portal
+/// holds it lists; a holder with no window is only no longer waited on. logind's holds stay.
 fn end_holders(state: &mut State) {
     let Some(e) = state.ending.as_ref() else {
         return;
     };
-    let listed = holding_now(e);
-    for pid in holder_pids(&programs(state), &listed) {
+    let mut held = holding_now(e);
+    held.retain(|h| !h.shutdown_only);
+    for pid in listed_of(e, holder_pids(&programs(state), &held)) {
         log::info!("session end: ending holder pid {pid}");
         state.end_process(pid);
     }
     if let Some(e) = state.ending.as_mut() {
-        e.overridden.extend(listed);
+        e.overridden.extend(held);
     }
+}
+
+/// End the programs the prompt lists.
+fn end_listed(state: &mut State) {
+    let Some(e) = state.ending.as_ref() else {
+        return;
+    };
+    let open = programs(state).iter().filter_map(|p| p.pid).collect();
+    for pid in listed_of(e, open) {
+        log::info!("session end: ending pid {pid}");
+        state.end_process(pid);
+    }
+}
+
+/// The processes of `pids` behind rows `e`'s prompt drew.
+fn listed_of(e: &Ending, pids: Vec<i32>) -> Vec<i32> {
+    pids.into_iter().filter(|p| e.listed.contains(p)).collect()
 }
 
 /// The processes of `programs` the `listed` holders hold off the end in.
@@ -669,8 +700,7 @@ fn cancel(state: &mut State) {
     state.session.kept = false;
 }
 
-/// Go on with the end; `override_inhibitors` for End Now and a critical battery, or when End Now
-/// overrode a logind inhibitor in the asking.
+/// Go on with the end; `override_inhibitors` for a critical battery.
 fn finish(state: &mut State, override_inhibitors: bool, critical: bool) {
     let Some(mut e) = state.ending.take() else {
         return;
@@ -680,14 +710,13 @@ fn finish(state: &mut State, override_inhibitors: bool, critical: bool) {
     if let Some(i) = prompt_index(state) {
         state.close_dialog_at(i);
     }
-    let overrode = e.overridden.iter().any(|h| h.shutdown_only);
     go_on(
         state,
         e.goal,
         e.cmd,
         e.aim,
         e.updates,
-        override_inhibitors || overrode,
+        override_inhibitors,
         e.password,
         critical,
     );
@@ -1673,7 +1702,7 @@ fn logind_verb(cmd: &str) -> Option<Verb> {
 enum Password {
     No,
     Yes,
-    /// Only to ignore the inhibitors, as End Now does.
+    /// Only to ignore the inhibitors, as a critical battery does.
     OverInhibitors,
 }
 
@@ -1725,7 +1754,7 @@ async fn with_holders(conn: &zbus::Connection, verb: Verb, why: Refused) -> Refu
     if !matches!(why, Refused::NotAllowed | Refused::Held(_)) {
         return why;
     }
-    let holders = logind_holders(conn, verb.inhibited_by()).await;
+    let holders = (logind_holders(conn, verb.inhibited_by()).await).unwrap_or_default();
     if holders.is_empty() {
         why
     } else {
@@ -1786,6 +1815,13 @@ async fn call(verb: Verb, override_inhibitors: bool, interactive: bool) -> Optio
         Ok(c) => c,
         Err(e) => return Some(Failed::Refused(Refused::Failed(e.to_string()))),
     };
+    // logind before 257 lets the owner's own block through and may ask polkit to ignore one, so
+    // only a critical battery's call goes on over a hold Reprise can see, or can't read.
+    if !override_inhibitors
+        && let Some(why) = held_first(logind_holders(&conn, verb.inhibited_by()).await)
+    {
+        return Some(Failed::Refused(why));
+    }
     let call = async {
         let proxy: zbus::Proxy<'_> = zbus::proxy::Builder::new(&conn)
             .destination(LOGIND)
@@ -1819,6 +1855,15 @@ async fn call(verb: Verb, override_inhibitors: bool, interactive: bool) -> Optio
         return Some(Failed::Dismissed);
     };
     Some(Failed::Refused(with_holders(&conn, verb, why).await))
+}
+
+/// The refusal a call without the override meets before logind is asked, from logind's holds
+/// on the action as `read`: any hold, or a list that could not be read.
+fn held_first(read: Option<Vec<Holder>>) -> Option<Refused> {
+    match read {
+        Some(held) if held.is_empty() => None,
+        held => Some(Refused::Held(held.unwrap_or_default())),
+    }
 }
 
 /// A failed logind call as a refusal; a dismissed password prompt is none.
@@ -2133,6 +2178,10 @@ fn sync_prompt(state: &mut State) {
             reason: tr!("pow-screen-recording-reason"),
         });
     }
+    let listed = programs.iter().filter_map(|p| p.pid).collect();
+    if let Some(e) = state.ending.as_mut() {
+        e.listed = listed;
+    }
     match prompt_index(state) {
         Some(i)
             if state.dialogs.views[i].dialog.title == fields.title()
@@ -2213,23 +2262,39 @@ fn spawn_poll(tx: channel::Sender<Report>, ask_portal: bool) -> Option<async_cha
     }
 }
 
+/// A bus connection whose calls, and its handshake, give up after [`CALL_TIMEOUT`]: zbus times
+/// out only method calls, and a stalled handshake would hold the poll.
 async fn connect(system: bool) -> Option<zbus::Connection> {
     let b = if system {
         zbus::connection::Builder::system()
     } else {
         zbus::connection::Builder::session()
     };
-    b.method_timeout(CALL_TIMEOUT)
-        .build()
-        .await
-        .map_err(|e| log::warn!("session end: bus: {e}"))
-        .ok()
+    let built = async { b.method_timeout(CALL_TIMEOUT).build().await.map(Some) };
+    let late = async {
+        async_io::Timer::after(CALL_TIMEOUT).await;
+        Ok(None)
+    };
+    match futures_lite::future::or(built, late).await {
+        Ok(Some(c)) => Some(c),
+        Ok(None) => {
+            log::warn!("session end: bus: no answer in {CALL_TIMEOUT:?}");
+            None
+        }
+        Err(e) => {
+            log::warn!("session end: bus: {e}");
+            None
+        }
+    }
 }
 
 async fn poll(tx: channel::Sender<Report>, stop: async_channel::Receiver<()>, ask_portal: bool) {
-    let system = connect(true).await;
+    let mut system = None;
     let mut asker = ask_portal.then(|| PortalAsker::new(|| connect(false)));
     loop {
+        if system.is_none() {
+            system = connect(true).await;
+        }
         // An end that does not ask the portal heeds no hold made through it.
         let portal = match &mut asker {
             Some(a) => a.holders().await,
@@ -2237,10 +2302,22 @@ async fn poll(tx: channel::Sender<Report>, stop: async_channel::Receiver<()>, as
         };
         let unchecked = portal.is_none();
         let mut holders = portal.unwrap_or_default();
-        if let Some(c) = &system {
-            holders.extend(logind_holders(c, Verb::PowerOff.inhibited_by()).await);
+        let logind = match &system {
+            Some(c) => logind_holders(c, Verb::PowerOff.inhibited_by()).await,
+            None => None,
+        };
+        let logind_unread = logind.is_none();
+        if logind_unread {
+            // A connection that dropped is made again on the next poll.
+            system = None;
         }
-        if tx.send(Report { holders, unchecked }).is_err() {
+        holders.extend(logind.into_iter().flatten());
+        let report = Report {
+            holders,
+            unchecked,
+            logind_unread,
+        };
+        if tx.send(report).is_err() {
             break;
         }
         let stopped = futures_lite::future::or(async { stop.recv().await.is_err() }, async {
@@ -2343,7 +2420,8 @@ async fn portal_holders(conn: &zbus::Connection, ending: bool, start: bool) -> O
     }
 }
 
-async fn logind_holders(conn: &zbus::Connection, blocked: &str) -> Vec<Holder> {
+/// logind's block inhibitors holding `blocked`, or None when they can't be read.
+async fn logind_holders(conn: &zbus::Connection, blocked: &str) -> Option<Vec<Holder>> {
     type Inhibitor = (String, String, String, String, u32, u32);
     let reply = conn
         .call_method(
@@ -2356,31 +2434,33 @@ async fn logind_holders(conn: &zbus::Connection, blocked: &str) -> Vec<Holder> {
         .await
         .and_then(|m| m.body().deserialize::<Vec<Inhibitor>>());
     match reply {
-        Ok(v) => blocks(
+        Ok(v) => Some(blocks(
             v.into_iter()
                 .map(|(what, who, why, mode, _, _)| (what, who, why, mode)),
             blocked,
-        ),
+        )),
         Err(e) => {
             log::warn!("session end: logind: {e}");
-            Vec::new()
+            None
         }
     }
 }
 
-/// The block inhibitors in `list` (what, who, why, mode) that hold `blocked`.
+/// The block and block-weak inhibitors in `list` (what, who, why, mode) that hold `blocked`.
 fn blocks(
     list: impl Iterator<Item = (String, String, String, String)>,
     blocked: &str,
 ) -> Vec<Holder> {
-    list.filter(|(what, _, _, mode)| mode == "block" && what.split(':').any(|w| w == blocked))
-        .map(|(_, who, why, _)| Holder {
-            who,
-            why,
-            shutdown_only: true,
-            pid: None,
-        })
-        .collect()
+    list.filter(|(what, _, _, mode)| {
+        matches!(mode.as_str(), "block" | "block-weak") && what.split(':').any(|w| w == blocked)
+    })
+    .map(|(_, who, why, _)| Holder {
+        who,
+        why,
+        shutdown_only: true,
+        pid: None,
+    })
+    .collect()
 }
 
 #[cfg(test)]
@@ -2398,6 +2478,7 @@ mod tests {
             // Unknown holders keep the end from finishing while the loop turns.
             holders: None,
             overridden: Vec::new(),
+            listed: Vec::new(),
             reasons: Vec::new(),
             stop: None,
             timer: None,
@@ -2585,6 +2666,7 @@ mod tests {
             updates: Updates::Leave,
             holders: None,
             overridden: Vec::new(),
+            listed: Vec::new(),
             reasons: Vec::new(),
             stop: None,
             timer: None,
@@ -2632,6 +2714,7 @@ mod tests {
             updates: Updates::Install,
             holders: None,
             overridden: Vec::new(),
+            listed: Vec::new(),
             reasons: Vec::new(),
             stop: None,
             timer: None,
@@ -2765,6 +2848,7 @@ mod tests {
             updates: Updates::Leave,
             holders: None,
             overridden: Vec::new(),
+            listed: Vec::new(),
             reasons: Vec::new(),
             stop: None,
             timer: None,
@@ -2819,6 +2903,7 @@ mod tests {
             updates: Updates::Leave,
             holders: None,
             overridden: Vec::new(),
+            listed: Vec::new(),
             reasons: Vec::new(),
             stop: None,
             timer: None,
@@ -3573,6 +3658,7 @@ mod tests {
             updates: Updates::Leave,
             holders: None,
             overridden: Vec::new(),
+            listed: Vec::new(),
             reasons: Vec::new(),
             stop: None,
             timer: None,
@@ -3621,6 +3707,7 @@ mod tests {
             updates: Updates::Leave,
             holders: None,
             overridden: Vec::new(),
+            listed: Vec::new(),
             reasons: Vec::new(),
             stop: None,
             timer: None,
@@ -3652,6 +3739,7 @@ mod tests {
             updates: Updates::Leave,
             holders: None,
             overridden: Vec::new(),
+            listed: Vec::new(),
             reasons: Vec::new(),
             stop: None,
             timer: None,
@@ -3687,6 +3775,7 @@ mod tests {
             updates: Updates::Leave,
             holders: None,
             overridden: Vec::new(),
+            listed: Vec::new(),
             reasons: Vec::new(),
             stop: None,
             timer: None,
@@ -3701,6 +3790,37 @@ mod tests {
         assert!(h.state.ending.is_none(), "the session end is cancelled");
         tick(&mut h.state);
         assert_eq!(prompt_index(&h.state), None, "and the prompt stays closed");
+    }
+
+    #[test]
+    fn a_click_on_the_prompts_title_takes_the_keyboard_back_from_a_window() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let w = h.map_titled(&mut c, "reprise.notepad", "notes.txt - Notepad", (200, 150));
+        asking(&mut h, Goal::Restart);
+        hear(&mut h.state, vec![job()]);
+        let i = prompt_index(&h.state).expect("the prompt");
+        let id = h.state.dialogs.views[i].id;
+        assert_eq!(
+            h.state.active_dialog_id(),
+            Some(id),
+            "the prompt takes the keyboard"
+        );
+        h.state.focus_window(w.id);
+        assert_eq!(h.state.active_dialog_id(), None, "Notepad took it");
+        let i = prompt_index(&h.state).unwrap();
+        let v = &h.state.dialogs.views[i];
+        let cap = v.layout.caption;
+        let (x, y) = (v.x + cap.x + 30, v.y + cap.y + cap.height / 2);
+        h.click(f64::from(x), f64::from(y));
+        assert_eq!(
+            h.state.active_dialog_id(),
+            Some(id),
+            "the click gives it back"
+        );
+        let top = h.state.dialogs.views.last().map(|v| v.id);
+        assert_eq!(top, Some(id), "and raises the prompt");
     }
 
     #[test]
@@ -3813,6 +3933,7 @@ mod tests {
             updates: Updates::Leave,
             holders: Some(Vec::new()),
             overridden: Vec::new(),
+            listed: Vec::new(),
             reasons: Vec::new(),
             stop: None,
             timer: None,
@@ -3855,6 +3976,7 @@ mod tests {
             updates: Updates::Leave,
             holders: Some(vec![copying]),
             overridden: Vec::new(),
+            listed: Vec::new(),
             reasons: Vec::new(),
             stop: None,
             timer: None,
@@ -3899,6 +4021,7 @@ mod tests {
             updates: Updates::Leave,
             holders: Some(Vec::new()),
             overridden: Vec::new(),
+            listed: Vec::new(),
             reasons: Vec::new(),
             stop: None,
             timer: None,
@@ -4205,6 +4328,7 @@ mod tests {
             updates: Updates::Leave,
             holders: None,
             overridden: Vec::new(),
+            listed: Vec::new(),
             reasons: Vec::new(),
             stop: None,
             timer: None,
@@ -4271,13 +4395,22 @@ mod tests {
     /// The holders a poll that asked the portal reported.
     fn hear(state: &mut State, holders: Vec<Holder>) {
         let unchecked = false;
-        hear_report(state, Report { holders, unchecked });
+        let logind_unread = false;
+        hear_report(
+            state,
+            Report {
+                holders,
+                unchecked,
+                logind_unread,
+            },
+        );
     }
 
     fn unchecked(h: &mut crate::harness::Harness) {
         let report = Report {
             holders: Vec::new(),
             unchecked: true,
+            logind_unread: false,
         };
         hear_report(&mut h.state, report);
     }
@@ -4362,6 +4495,7 @@ mod tests {
             Report {
                 holders,
                 unchecked: true,
+                logind_unread: false,
             },
         );
         let i = prompt_index(&h.state).expect("the hold shows the box at once");
@@ -4395,6 +4529,112 @@ mod tests {
             },
         ];
         assert!(listed(&mut h, &rows), "the holder is listed as holding");
+    }
+
+    /// Above any pid_max, so ending it signals no process.
+    const NO_PID: i32 = 2_000_000_000;
+
+    #[test]
+    fn end_now_ends_the_listed_holder_and_overrides_no_logind_hold() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect_as(NO_PID);
+        h.map_titled(&mut c, "reprise.notepad", "notes.txt - Notepad", (400, 300));
+        asking(&mut h, Goal::Restart);
+        let unsaved = Holder {
+            who: "reprise.notepad".into(),
+            why: "The text has unsaved changes".into(),
+            shutdown_only: false,
+            pid: Some(NO_PID),
+        };
+        let backup = holder("backup", "Backing up", true);
+        hear(&mut h.state, vec![unsaved.clone(), backup.clone()]);
+        let e = h.state.ending.as_ref().unwrap();
+        assert_eq!(e.listed, [NO_PID], "the box lists Notepad");
+        assert_eq!(
+            listed_of(
+                e,
+                holder_pids(&programs(&h.state), std::slice::from_ref(&unsaved))
+            ),
+            [NO_PID],
+            "End Now ends it"
+        );
+        answer(&mut h.state, Choice::EndNow);
+        let e = h.state.ending.as_ref().unwrap();
+        assert_eq!(e.overridden, [unsaved], "only the portal's hold is let go");
+        assert_eq!(
+            holding_now(e),
+            std::slice::from_ref(&backup),
+            "logind's hold still holds"
+        );
+        tick(&mut h.state);
+        assert!(
+            matches!(stage(&h), Some(Stage::Closing { .. })),
+            "and keeps the end waiting"
+        );
+        feed(&mut h.state, Event::Deadline);
+        let row = Row {
+            name: "backup".into(),
+            reason: "Backing up".into(),
+        };
+        let rows: Vec<Row> = (programs(&h.state).iter())
+            .map(|p| Row {
+                name: p.name.clone(),
+                reason: String::new(),
+            })
+            .chain([row])
+            .collect();
+        assert!(listed(&mut h, &rows), "the closing box lists the holder");
+    }
+
+    #[test]
+    fn a_logind_read_that_fails_lets_no_listed_hold_go() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        asking(&mut h, Goal::TurnOff);
+        let backup = holder("backup", "Backing up", true);
+        hear(&mut h.state, vec![backup.clone()]);
+        let unread = Report {
+            holders: Vec::new(),
+            unchecked: false,
+            logind_unread: true,
+        };
+        hear_report(&mut h.state, unread);
+        let e = h.state.ending.as_ref().unwrap();
+        assert_eq!(holding_now(e), [backup], "the last read still holds");
+        hear(&mut h.state, Vec::new());
+        let e = h.state.ending.as_ref().unwrap();
+        assert!(holding_now(e).is_empty(), "a read that answers lets it go");
+    }
+
+    #[test]
+    fn end_now_ends_only_programs_the_box_has_drawn() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut a = h.connect_as(NO_PID);
+        h.map_titled(&mut a, "reprise.notepad", "notes.txt - Notepad", (400, 300));
+        asking(&mut h, Goal::LogOff);
+        feed(&mut h.state, Event::Deadline);
+        feed(&mut h.state, Event::Deadline);
+        assert!(prompt_index(&h.state).is_some(), "the closing box");
+        let e = h.state.ending.as_ref().unwrap();
+        let open = vec![NO_PID, NO_PID + 1];
+        assert_eq!(
+            listed_of(e, open.clone()),
+            [NO_PID],
+            "a program not drawn yet"
+        );
+        let mut b = h.connect_as(NO_PID + 1);
+        h.map_titled(&mut b, "reprise.terminal", "Terminal", (400, 300));
+        let e = h.state.ending.as_ref().unwrap();
+        assert_eq!(
+            listed_of(e, open),
+            [NO_PID, NO_PID + 1],
+            "once the box lists it"
+        );
+        start_closing(&mut h.state);
+        let e = h.state.ending.as_ref().unwrap();
+        assert!(e.listed.is_empty(), "a closed box lists nothing");
     }
 
     #[test]
@@ -4724,6 +4964,7 @@ mod tests {
             vec![
                 s("shutdown:sleep", "packagekit", "Installing", "block"),
                 s("shutdown", "NetworkManager", "Saving", "delay"),
+                s("shutdown", "backup", "Copying", "block-weak"),
                 s("sleep", "portal", "Playing", "block"),
                 s("handle-power-key:handle-lid-switch", "reprise", "", "block"),
             ]
@@ -4731,7 +4972,10 @@ mod tests {
         };
         assert_eq!(
             blocks(list(), Verb::PowerOff.inhibited_by()),
-            [holder("packagekit", "Installing", true)]
+            [
+                holder("packagekit", "Installing", true),
+                holder("backup", "Copying", true)
+            ]
         );
         assert_eq!(
             blocks(list(), Verb::Suspend.inhibited_by()),
@@ -4767,7 +5011,7 @@ mod tests {
     }
 
     #[test]
-    fn only_end_now_asks_for_the_password_to_ignore_the_inhibitors() {
+    fn only_an_override_asks_for_the_password_to_ignore_the_inhibitors() {
         assert!(Password::OverInhibitors.asked(true));
         assert!(!Password::OverInhibitors.asked(false));
         assert!(Password::Yes.asked(false));
@@ -4884,6 +5128,18 @@ mod tests {
             "Operation denied due to active block inhibitor",
         );
         assert_eq!(failure(&blocked, || false), Some(Refused::Held(Vec::new())));
+    }
+
+    #[test]
+    fn a_call_without_the_override_stops_at_any_hold_or_an_unread_list() {
+        let backup = holder("backup", "Backing up", true);
+        assert_eq!(held_first(Some(Vec::new())), None, "nothing held");
+        assert_eq!(
+            held_first(Some(vec![backup.clone()])),
+            Some(Refused::Held(vec![backup])),
+            "whatever logind's version would do with it"
+        );
+        assert_eq!(held_first(None), Some(Refused::Held(Vec::new())), "unread");
     }
 
     #[test]

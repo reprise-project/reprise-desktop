@@ -6,15 +6,20 @@
 //!   poll apart, as a GTK program's hold can reach the portal just after its query-end answer. With
 //!   no box up, the deadline goes to Closing too, so an end whose reports never come still asks the
 //!   windows. End Now there ends only the listed holders and goes to Closing.
+//! - End Now ends only processes behind rows the box drew, and never overrides a logind block
+//!   inhibitor: one still held keeps the box listing it, and an End Now there goes on without the
+//!   override, so logind refuses and the refusal names the holder. Only a critical battery
+//!   overrides them.
 //! - A report that could not ask the portal leaves every program unchecked: nothing closes, and
 //!   the box shows at the deadline, unless a report that could ask comes first. A held report
 //!   shows it at once as before. End Now on an unchecked box ends no program and overrides no
 //!   hold: Closing asks each to close, and its box lists what still holds. A report that asks
 //!   and holds nothing leaves the unchecked box up until Closing replaces it.
 //! - Closing asked every window open when it began to close; the box lists what is left at its
-//!   deadline, and End Now there ends every program. It goes on once nothing is left.
+//!   deadline, and End Now there ends every program it lists. It goes on once nothing is left.
 //! - A critical battery goes to Closing and forces at the closing's deadline, never in the turn
-//!   it arrives, and cannot be cancelled: a box that was up stays, without its Cancel.
+//!   it arrives, and cannot be cancelled: a box that was up stays, without its Cancel, and its
+//!   End Now forces at once.
 //! - A Cancel in Asking or Closing returns to Idle.
 
 use std::time::{Duration, Instant};
@@ -80,13 +85,16 @@ pub(super) enum Effect {
     Arm(Duration),
     /// Show the box, or bring its rows up to date.
     Prompt,
-    /// End the processes behind the rows the box lists, and override every hold it lists.
+    /// End the processes behind the holding rows the box lists; the portal holds it lists no
+    /// longer hold the end.
     EndHolders,
     /// Keep the session for the next login, close the compositor's own boxes and ask every window
     /// open now to close.
     Close,
     /// Ask the windows still unasked whose program no longer holds the end.
     AskWindows,
+    /// End the programs the box lists.
+    EndListed,
     /// End every program with a window.
     EndAll,
     /// Go on with the end, over logind's inhibitors with `override_inhibitors`.
@@ -146,13 +154,17 @@ pub(super) fn step(stage: Stage, event: Event, now: Instant) -> (Stage, Vec<Effe
                 [fx, prompted.then_some(Prompt).into_iter().collect()].concat(),
             )
         }
+        // A joining end may change the goal, and with it the holders.
+        (Stage::Asking { prompted: true, .. }, Event::Start { critical: false }) => {
+            stay(vec![Prompt])
+        }
         (
             Stage::Asking {
                 prompted: true,
                 clear: false,
                 ..
             },
-            Event::Start { critical: false } | Event::Tick { .. },
+            Event::Tick { .. },
         ) => stay(vec![Prompt]),
         (Stage::Asking { .. }, Event::Start { .. } | Event::Tick { .. }) => stay(vec![]),
         (
@@ -294,12 +306,27 @@ pub(super) fn step(stage: Stage, event: Event, now: Instant) -> (Stage, Vec<Effe
             Mode::Prompted | Mode::Critical { shown: true } => stay(vec![Prompt]),
             Mode::Waiting | Mode::Critical { shown: false } => stay(vec![]),
         },
-        (Stage::Closing { .. }, Event::EndNow) => (
+        (
+            Stage::Closing {
+                mode: Mode::Critical { .. },
+                ..
+            },
+            Event::EndNow,
+        ) => (
             Stage::Ending,
             vec![
                 EndAll,
                 Finish {
                     override_inhibitors: true,
+                },
+            ],
+        ),
+        (Stage::Closing { .. }, Event::EndNow) => (
+            Stage::Ending,
+            vec![
+                EndListed,
+                Finish {
+                    override_inhibitors: false,
                 },
             ],
         ),
@@ -367,6 +394,7 @@ mod tests {
             Effect::EndHolders => "endheld".into(),
             Effect::Close => "close".into(),
             Effect::AskWindows => "ask".into(),
+            Effect::EndListed => "endlisted".into(),
             Effect::EndAll => "endall".into(),
             Effect::Finish {
                 override_inhibitors,
@@ -461,7 +489,7 @@ mod tests {
             (
                 asking(true, true, false),
                 [
-                    "Apc",
+                    "Apc prompt",
                     "Ccp close arm5 prompt",
                     "Ap prompt",
                     to_closing,
@@ -518,7 +546,7 @@ mod tests {
                     "Cp prompt",
                     "E finish",
                     "Cw",
-                    "E endall finish!",
+                    "E endlisted finish",
                     "I stop",
                 ],
             ),
@@ -534,7 +562,7 @@ mod tests {
                     "Cp",
                     "E finish",
                     "Cp prompt",
-                    "E endall finish!",
+                    "E endlisted finish",
                     "I stop",
                 ],
             ),
@@ -577,6 +605,69 @@ mod tests {
                 let (s, fx) = step(stage, event, now);
                 assert_eq!(shown(s, &fx), want, "{stage:?} on {event:?}");
             }
+        }
+    }
+
+    fn every_stage(since: Instant) -> Vec<Stage> {
+        let mut out = vec![Stage::Idle, Stage::Ending];
+        for bits in 0..8 {
+            out.push(Stage::Asking {
+                prompted: bits & 1 != 0,
+                clear: bits & 2 != 0,
+                unchecked: bits & 4 != 0,
+            });
+        }
+        for mode in [
+            Mode::Waiting,
+            Mode::Prompted,
+            Mode::Critical { shown: false },
+            Mode::Critical { shown: true },
+        ] {
+            out.push(Stage::Closing { since, mode });
+        }
+        out
+    }
+
+    #[test]
+    fn only_a_critical_battery_goes_on_over_logind_holds() {
+        let now = Instant::now();
+        let over = Effect::Finish {
+            override_inhibitors: true,
+        };
+        for stage in every_stage(now) {
+            for event in EVENTS {
+                let (_, fx) = step(stage, event, now);
+                assert!(
+                    !fx.contains(&over) || stage.critical(),
+                    "{stage:?} on {event:?} overrides"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn end_now_ends_only_what_the_box_lists_unless_the_battery_is_critical() {
+        let now = Instant::now();
+        for stage in every_stage(now).into_iter().filter(|s| !s.critical()) {
+            let (_, fx) = step(stage, Event::EndNow, now);
+            assert!(
+                !fx.contains(&Effect::EndAll),
+                "{stage:?} ends every program"
+            );
+        }
+    }
+
+    #[test]
+    fn a_joining_end_redraws_a_box_that_is_up() {
+        let now = Instant::now();
+        for clear in [false, true] {
+            let stage = Stage::Asking {
+                prompted: true,
+                clear,
+                unchecked: false,
+            };
+            let (s, fx) = step(stage, Event::Start { critical: false }, now);
+            assert_eq!((s, fx), (stage, vec![Effect::Prompt]), "clear: {clear}");
         }
     }
 
