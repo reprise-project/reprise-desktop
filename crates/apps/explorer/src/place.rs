@@ -53,6 +53,17 @@ fn documents() -> Option<PathBuf> {
         .clone()
 }
 
+/// `f` over the session's special folders; `None` without `$HOME`.
+fn with_specials<T>(f: impl FnOnce(&Specials) -> T) -> Option<T> {
+    let home = home()?;
+    Some(f(&Specials {
+        home: &home,
+        documents: documents().as_deref(),
+        desktop: desktop().as_deref(),
+        trash: reprisefs::places::trash_dir().as_deref(),
+    }))
+}
+
 /// The real folders that stand for a shell place.
 pub struct Specials<'a> {
     pub home: &'a Path,
@@ -84,18 +95,8 @@ impl Place {
     /// `p` compared exactly (nothing canonicalised) against `$HOME`, the Documents
     /// and Desktop folders and the trash's `files/`.
     pub fn from_path(p: &Path) -> Place {
-        match home() {
-            Some(h) => Self::from_path_in(
-                p,
-                &Specials {
-                    home: &h,
-                    documents: documents().as_deref(),
-                    desktop: desktop().as_deref(),
-                    trash: reprisefs::places::trash_dir().as_deref(),
-                },
-            ),
-            None => Place::of_row(p).unwrap_or_else(|| Place::Folder(p.to_path_buf())),
-        }
+        with_specials(|at| Self::from_path_in(p, at))
+            .unwrap_or_else(|| Place::of_row(p).unwrap_or_else(|| Place::Folder(p.to_path_buf())))
     }
 
     /// `from_path` against explicit folders, so a test need not touch `$HOME`. A
@@ -340,8 +341,39 @@ impl Place {
     ///
     /// Capped at 64 links against a pathological parent chain.
     pub fn chain_in(&self, mounts: &[PathBuf]) -> Vec<Place> {
+        self.chain_by(|c| c.parent_in(mounts))
+    }
+
+    /// [`Place::chain_in`] for the navigation pane, whose roots are Home, Computer, the Network
+    /// and the Recycle Bin: Documents and the Desktop hang off the folder holding them, and no
+    /// chain runs up to the Desktop.
+    pub fn nav_chain_in(&self, mounts: &[PathBuf]) -> Vec<Place> {
+        with_specials(|at| self.nav_chain_with(mounts, at)).unwrap_or_else(|| self.chain_in(mounts))
+    }
+
+    fn nav_chain_with(&self, mounts: &[PathBuf], at: &Specials) -> Vec<Place> {
+        let special = match self {
+            Place::Documents => at.documents,
+            Place::Desktop => at.desktop,
+            _ => None,
+        };
+        // xdg-user-dirs sets a folder someone dropped to Home itself.
+        if special == Some(at.home) {
+            return Place::Home.nav_chain_with(mounts, at);
+        }
+        let up = |p: &Path| p.parent().map(|q| Place::from_path_in(q, at));
+        self.chain_by(|c| match c {
+            Place::Documents => at.documents.and_then(up),
+            Place::Desktop => at.desktop.and_then(up),
+            Place::Folder(p) if !(p == Path::new("/") || mounts.contains(p)) => up(p),
+            _ => c.parent_in(mounts).filter(|p| *p != Place::Desktop),
+        })
+    }
+
+    /// `self` and its ancestors by `parent`, outermost first.
+    fn chain_by(&self, parent: impl Fn(&Place) -> Option<Place>) -> Vec<Place> {
         let mut chain = vec![self.clone()];
-        while let Some(p) = chain.last().and_then(|c| c.parent_in(mounts)) {
+        while let Some(p) = chain.last().and_then(&parent) {
             chain.push(p);
             if chain.len() > 64 {
                 break;
@@ -1075,6 +1107,58 @@ mod tests {
 
     fn home() -> PathBuf {
         PathBuf::from("/home/u")
+    }
+
+    #[test]
+    fn the_nav_chain_reaches_documents_and_the_desktop_through_home() {
+        let (h, docs, desk) = (home(), home().join("Documents"), home().join("Desktop"));
+        let at = Specials {
+            home: &h,
+            documents: Some(&docs),
+            desktop: Some(&desk),
+            trash: None,
+        };
+        let mounts = [PathBuf::from("/")];
+        let chain = |p: Place| p.nav_chain_with(&mounts, &at);
+        let deeper = Place::Folder(docs.join("h7/sub"));
+        assert_eq!(
+            chain(deeper.clone()),
+            [
+                Place::Home,
+                Place::Documents,
+                Place::Folder(docs.join("h7")),
+                deeper
+            ]
+        );
+        assert_eq!(chain(Place::Desktop), [Place::Home, Place::Desktop]);
+        assert_eq!(chain(Place::RecycleBin), [Place::RecycleBin]);
+        let folder = |p: &str| Place::Folder(PathBuf::from(p));
+        assert_eq!(
+            chain(folder("/usr/share")),
+            [
+                Place::Computer,
+                folder("/"),
+                folder("/usr"),
+                folder("/usr/share")
+            ]
+        );
+        let mounts = [PathBuf::from("/"), PathBuf::from("/mnt/usb")];
+        assert_eq!(
+            folder("/mnt/usb/photos").nav_chain_with(&mounts, &at),
+            [
+                Place::Computer,
+                folder("/mnt/usb"),
+                folder("/mnt/usb/photos")
+            ]
+        );
+        let at = Specials {
+            documents: Some(&h),
+            desktop: Some(&h),
+            ..at
+        };
+        for p in [Place::Documents, Place::Desktop] {
+            assert_eq!(p.nav_chain_with(&mounts, &at), [Place::Home], "set to Home");
+        }
     }
 
     #[test]
