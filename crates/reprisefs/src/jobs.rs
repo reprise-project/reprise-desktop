@@ -166,20 +166,23 @@ impl PutJob {
                     m.set_at(index);
                     m.set_current(it.src.file_name().unwrap_or(it.display_name.as_ref()));
                     wrote |= writes(it, &dir);
-                    let r = progress::metered(&m, || {
-                        ops::put_in_until(
-                            &it.src,
-                            &it.display_name,
-                            it.is_app,
-                            &dir,
-                            it.op,
-                            &existing,
-                            &*it.shortcut,
-                            it.replace.as_ref().filter(|_| {
-                                !ours.contains(&it.src.file_name().map(OsString::from))
-                            }),
-                            stop,
-                        )
+                    let ask = entry_ask(it, index, &m, &tx, &wake);
+                    let r = progress::asking_entries(ask, || {
+                        progress::metered(&m, || {
+                            ops::put_in_until(
+                                &it.src,
+                                &it.display_name,
+                                it.is_app,
+                                &dir,
+                                it.op,
+                                &existing,
+                                &*it.shortcut,
+                                it.replace.as_ref().filter(|_| {
+                                    !ours.contains(&it.src.file_name().map(OsString::from))
+                                }),
+                                stop,
+                            )
+                        })
                     });
                     let ev = match r {
                         Ok(ops::Landing {
@@ -204,6 +207,7 @@ impl PutJob {
                             }
                         }
                         Err(_) if m.cancelled() => break,
+                        Err(ops::PutError::Io(e)) if ops::Declined::of(&e) => break,
                         Err(error) => PutEvent::Failed { index, error },
                     };
                     let failed = matches!(ev, PutEvent::Failed { .. });
@@ -301,6 +305,32 @@ impl Drop for PutJob {
             self.meter.cancel();
         }
     }
+}
+
+/// For a copy in a job that asks, the question about an entry of a folder that failed: the host
+/// hears it as a failure of item `index` naming the entry, and the folder copy goes on as it
+/// answers. A move fails whole, as its source is removed once copied.
+fn entry_ask<W: Fn() + Send + Sync + 'static>(
+    it: &PutItem,
+    index: usize,
+    m: &Arc<Meter>,
+    tx: &mpsc::Sender<PutEvent>,
+    wake: &Arc<W>,
+) -> Option<progress::EntryAsk> {
+    if it.op != DropOp::Copy || it.is_app || !m.asks() {
+        return None;
+    }
+    let (src, m, tx, wake) = (it.src.clone(), m.clone(), tx.clone(), wake.clone());
+    Some(Box::new(move |from: &Path, e| {
+        let under = from.strip_prefix(&src).unwrap_or(from);
+        let error = ops::PutError::Io(ops::in_tree(under, e));
+        m.ask();
+        if tx.send(PutEvent::Failed { index, error }).is_err() {
+            return Decision::Abort;
+        }
+        (*wake)();
+        m.decision()
+    }))
 }
 
 /// What `it` adds to the totals: a move within one drive is a rename, one item of no bytes.
@@ -555,6 +585,95 @@ mod tests {
             std::fs::read_to_string(dest.join("late.txt")).unwrap(),
             "now"
         );
+    }
+
+    /// A folder holding `a.txt`, `sub/b.txt` (mode 000) and `sub/c.txt`, copied into `dest` on a
+    /// job that answers `pick` on each failure; None when this user reads a mode 000 file.
+    fn copy_with_a_locked_file(t: &Path, pick: Decision) -> Option<Vec<PutEvent>> {
+        use std::os::unix::fs::PermissionsExt;
+        let (src, dest) = (t.join("src"), t.join("dest"));
+        std::fs::create_dir_all(src.join("sub")).unwrap();
+        std::fs::create_dir_all(&dest).unwrap();
+        for name in ["a.txt", "sub/b.txt", "sub/c.txt"] {
+            std::fs::write(src.join(name), name).unwrap();
+        }
+        let locked = src.join("sub/b.txt");
+        let mode = |m| std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(m));
+        mode(0o000).unwrap();
+        if std::fs::File::open(&locked).is_ok() {
+            return None;
+        }
+        let (wtx, woke) = channel();
+        let job = PutJob::start_asking(
+            vec![item(src, DropOp::Copy)],
+            dest,
+            ACTION_DEADLINE,
+            move || {
+                let _ = wtx.send(());
+            },
+        );
+        let got = run_deciding(job, woke, pick);
+        mode(0o644).unwrap();
+        Some(got)
+    }
+
+    #[test]
+    fn a_folder_copy_asks_about_an_unreadable_file_and_a_skip_copies_the_rest() {
+        let t = tempfile::tempdir().unwrap();
+        let Some(got) = copy_with_a_locked_file(t.path(), Decision::Skip) else {
+            return;
+        };
+        let [
+            PutEvent::Failed { index: 0, error },
+            PutEvent::Landed { index: 0, .. },
+            PutEvent::Finished,
+        ] = got.as_slice()
+        else {
+            panic!("one question about the locked file, then the folder lands: {got:?}");
+        };
+        assert_eq!(
+            error.to_string(),
+            "sub/b.txt: Permission denied (os error 13)"
+        );
+        let copy = t.path().join("dest/src");
+        assert_eq!(
+            std::fs::read_to_string(copy.join("a.txt")).unwrap(),
+            "a.txt"
+        );
+        assert_eq!(
+            std::fs::read_to_string(copy.join("sub/c.txt")).unwrap(),
+            "sub/c.txt"
+        );
+        assert!(!copy.join("sub/b.txt").exists());
+    }
+
+    #[test]
+    fn cancel_on_a_file_in_a_folder_copy_ends_the_put_without_asking_again() {
+        let t = tempfile::tempdir().unwrap();
+        let Some(got) = copy_with_a_locked_file(t.path(), Decision::Abort) else {
+            return;
+        };
+        assert!(
+            matches!(
+                got.as_slice(),
+                [PutEvent::Failed { index: 0, .. }, PutEvent::Finished]
+            ),
+            "{got:?}"
+        );
+        let left = std::fs::read_dir(t.path().join("dest")).unwrap().count();
+        assert_eq!(left, 0, "the part copied so far is removed");
+    }
+
+    #[test]
+    fn a_move_to_another_folder_never_asks_about_a_file_inside() {
+        // A move removes its source once copied, so a skipped file inside would be lost.
+        let src = PathBuf::from("/src");
+        let (tx, _rx) = channel();
+        let m = Arc::new(Meter::default());
+        m.ask_on_failure();
+        let wake = Arc::new(|| {});
+        assert!(entry_ask(&item(src.clone(), DropOp::Copy), 0, &m, &tx, &wake).is_some());
+        assert!(entry_ask(&item(src, DropOp::Move), 0, &m, &tx, &wake).is_none());
     }
 
     #[test]

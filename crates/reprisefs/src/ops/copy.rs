@@ -1,4 +1,5 @@
 use super::MAX_DEPTH;
+use crate::progress::Decision;
 use reprisekit::tr;
 use std::io;
 use std::path::Path;
@@ -12,6 +13,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// `dest` and renamed to it once whole ([`super::land_part`]): a copy that fails
 /// part way removes only the part. Entries that are neither files, folders nor
 /// links (a FIFO, a socket) are skipped: `fs::copy` would block opening them.
+/// Under a put that asks, an entry that fails is put to the host, which may skip
+/// it ([`crate::progress::entry_failed`]).
 pub fn copy_dir_all(src: &Path, dest: &Path) -> io::Result<()> {
     copy_dir_until(src, dest, &AtomicBool::new(false))
 }
@@ -96,12 +99,44 @@ fn copy_entries(
             hook(&to);
             BEFORE_ENTRY.set(Some(hook));
         }
-        let name = entry.file_name();
-        copy_entry(entry.path(), to, depth, stop, folders)
-            .map_err(|e| in_tree(name.as_ref(), e))?;
+        let (name, from) = (entry.file_name(), entry.path());
+        loop {
+            let e = match copy_entry(from.clone(), to.clone(), depth, stop, folders) {
+                Ok(()) => break,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => return Err(e),
+                Err(e) => e,
+            };
+            match crate::progress::entry_failed(&from, e) {
+                Err(e) => return Err(in_tree(name.as_ref(), e)),
+                Ok(Decision::Retry) => {}
+                Ok(Decision::Skip) => break,
+                Ok(Decision::Abort | Decision::Pending) => {
+                    return Err(io::Error::new(io::ErrorKind::Interrupted, Declined));
+                }
+            }
+        }
     }
     Ok(())
 }
+
+/// Ends a folder copy whose host answered Cancel about one of its entries
+/// ([`crate::progress::entry_failed`]): the put ends without asking about the folder again.
+#[derive(Debug)]
+pub(crate) struct Declined;
+
+impl Declined {
+    pub(crate) fn of(e: &io::Error) -> bool {
+        e.get_ref().is_some_and(|inner| inner.is::<Declined>())
+    }
+}
+
+impl std::fmt::Display for Declined {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(&tr!("copy-cancelled"))
+    }
+}
+
+impl std::error::Error for Declined {}
 
 /// One entry of [`copy_entries`], `from` copied to `to`.
 fn copy_entry(
