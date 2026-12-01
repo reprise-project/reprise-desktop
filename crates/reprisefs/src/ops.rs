@@ -38,38 +38,52 @@ pub fn shell_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
-/// Copy as Path's text: one path per line, each in double quotes when a shell would split or
-/// expand it unquoted, with `"`, `\\`, `$` and `` ` `` escaped inside the quotes. A name that is not
-/// UTF-8 is copied lossily.
-pub fn path_lines<'a>(paths: impl IntoIterator<Item = &'a Path>) -> String {
-    let lines: Vec<String> = paths
+/// Copy as Path's text: the paths joined by spaces, so a paste never ends a line. A path a shell
+/// would split or expand goes in single quotes ([`shell_quote`]), which also keep `!` from history
+/// expansion. One holding a control character or a backslash goes in `$'...'` with it escaped:
+/// nothing reaches the terminal raw, and fish, which reads `\'` inside single quotes as a quote,
+/// refuses the word instead of ending it early. A name that is not UTF-8 is copied lossily.
+pub fn shell_paths<'a>(paths: impl IntoIterator<Item = &'a Path>) -> String {
+    let words: Vec<String> = paths
         .into_iter()
         .map(|p| {
             let s = p.to_string_lossy();
             if s.chars().all(shell_plain) {
-                return s.into_owned();
+                s.into_owned()
+            } else if s.chars().any(|c| c.is_control() || c == '\\') {
+                ansi_c_quote(&s)
+            } else {
+                shell_quote(&s)
             }
-            let mut q = String::with_capacity(s.len() + 2);
-            q.push('"');
-            for c in s.chars() {
-                if matches!(c, '"' | '\\' | '$' | '`') {
-                    q.push('\\');
-                }
-                q.push(c);
-            }
-            q.push('"');
-            q
         })
         .collect();
-    lines.join("\n")
+    words.join(" ")
+}
+
+/// `s` as a bash `$'...'` word: each control character, backslash, `'` and `!` becomes `\NNN`
+/// octal escapes of its UTF-8 bytes, three digits so a digit after one never extends it.
+fn ansi_c_quote(s: &str) -> String {
+    let mut q = String::from("$'");
+    for c in s.chars() {
+        if c.is_control() || matches!(c, '\\' | '\'' | '!') {
+            let mut buf = [0; 4];
+            for b in c.encode_utf8(&mut buf).bytes() {
+                q.push_str(&format!("\\{b:03o}"));
+            }
+        } else {
+            q.push(c);
+        }
+    }
+    q.push('\'');
+    q
 }
 
 /// A character a shell reads as itself anywhere in a word: ASCII letters, digits and
-/// `/ . _ - + , : @ % =`, and non-ASCII characters that are not whitespace.
+/// `/ . _ - + , : @ % =`, and non-ASCII characters that are neither whitespace nor control.
 fn shell_plain(c: char) -> bool {
     c.is_ascii_alphanumeric()
         || matches!(c, '/' | '.' | '_' | '-' | '+' | ',' | ':' | '@' | '%' | '=')
-        || (!c.is_ascii() && !c.is_whitespace())
+        || (!c.is_ascii() && !c.is_whitespace() && !c.is_control())
 }
 
 /// How deep [`copy_dir_all`] recurses before giving up: a backstop for a tree

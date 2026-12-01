@@ -760,6 +760,7 @@ fn row_item(place: &Place) -> Option<Item> {
         mount_root: false,
         takes_writes: false,
         has_password: false,
+        allow_launching: false,
         trashed: None,
         shortcut: None,
     })
@@ -873,6 +874,7 @@ fn archive_item(
         mount_root: false,
         takes_writes: false,
         has_password: false,
+        allow_launching: false,
         trashed: None,
         shortcut: None,
     }
@@ -895,6 +897,7 @@ fn drive_item(d: &Drive) -> Item {
         mount_root: false,
         takes_writes: false,
         has_password: false,
+        allow_launching: false,
         trashed: None,
         shortcut: None,
     }
@@ -926,6 +929,7 @@ fn volume_item(volumes: &Snapshot, v: &Volume) -> Item {
         mount_root: false,
         takes_writes: false,
         has_password: false,
+        allow_launching: false,
         trashed: None,
         shortcut: None,
     }
@@ -960,6 +964,7 @@ fn remote_item(name: &str, path: PathBuf, kind: DriveKind) -> Item {
         mount_root: true,
         takes_writes: false,
         has_password: false,
+        allow_launching: false,
         trashed: None,
         shortcut: None,
     }
@@ -1010,6 +1015,7 @@ fn build_computer(
             mount_root: false,
             takes_writes: false,
             has_password: false,
+            allow_launching: false,
             trashed: None,
             shortcut: None,
         });
@@ -1359,6 +1365,7 @@ mod tests {
             mount_root: false,
             takes_writes: false,
             has_password: false,
+            allow_launching: false,
             trashed: None,
             shortcut: None,
         };
@@ -1402,6 +1409,7 @@ mod tests {
             mount_root: false,
             takes_writes: false,
             has_password: false,
+            allow_launching: false,
             trashed: None,
             shortcut: None,
         };
@@ -1438,6 +1446,7 @@ mod tests {
             mount_root: false,
             takes_writes: false,
             has_password: false,
+            allow_launching: false,
             trashed: None,
             shortcut: None,
         };
@@ -1612,6 +1621,7 @@ mod tests {
             mount_root: false,
             takes_writes: false,
             has_password: false,
+            allow_launching: false,
             trashed: None,
             shortcut: None,
         };

@@ -299,6 +299,63 @@ fn opening_a_launcher_not_allowed_yet_asks_and_allow_launching_launches_what_it_
     );
 }
 
+/// An untrusted launcher's own menu row Allow Launching raises the box opening it raises, and
+/// launches nothing; in a multi-selection it greys, and a launcher allowed already has none.
+#[test]
+fn allow_launching_from_the_item_menu_asks_with_the_launcher_box() {
+    use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event, menu::MenuItem};
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let path = dir.path().join("i22calc.desktop");
+    let text = "[Desktop Entry]\nType=Application\nName=I22 Calc\nExec=true\n";
+    std::fs::write(&path, text).expect("write");
+    std::fs::write(dir.path().join("readme.txt"), "x").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let at = |ex: &crate::Explorer| ex.items.iter().position(|it| it.path == path);
+    let launcher = at(&ex).expect("the launcher is listed");
+    let other = (launcher + 1) % 2;
+    let row = |ex: &mut crate::Explorer, ctx: &mut Ctx| {
+        ex.entry_menu_at(at(ex).expect("listed"), (0, 0), ctx, false);
+        let m = ex.popup.as_ref().expect("the menu is up").menu();
+        (0..m.items().len()).find_map(|i| match &m.items()[i] {
+            MenuItem::Entry { label, enabled, .. } if label == "Allow Launching" => {
+                Some((m.command(&[i]), *enabled))
+            }
+            _ => None,
+        })
+    };
+
+    ex.sv.selection.set_only(Some(launcher));
+    let (command, enabled) = row(&mut ex, &mut ctx).expect("Allow Launching is offered");
+    assert!(enabled);
+    let reply = ex.run(command.clone(), &mut ctx);
+    assert!(reply.spawn.is_empty(), "nothing launches before the answer");
+    assert_eq!(
+        question(&ex).expect("the launcher box is up"),
+        ["Allow &Launching", "Open as &Text", "Cancel"]
+    );
+    ex.dialog_outcome(Event::Default, &mut ctx);
+
+    ex.sv.selection.set.insert(other);
+    let (_, enabled) = row(&mut ex, &mut ctx).expect("still listed");
+    assert!(!enabled, "greyed in a multi-selection");
+
+    ex.sv.selection.set_only(Some(launcher));
+    ex.run(command, &mut ctx);
+    ex.dialog_outcome(Event::Pressed(BUTTON_IDS[0]), &mut ctx);
+    if reprisefs::apps::read_trusted(&path).is_none() {
+        eprintln!("SKIPPED: {} takes no user xattrs", dir.path().display());
+        return;
+    }
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.sv.selection.set_only(at(&ex));
+    assert_eq!(
+        row(&mut ex, &mut ctx),
+        None,
+        "an allowed launcher has no row"
+    );
+}
+
 /// A launcher whose command line is too long to show whole gets the box saying Reprise can't
 /// allow it, with Open as Text and Cancel only.
 #[test]

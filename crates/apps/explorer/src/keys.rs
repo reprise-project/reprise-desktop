@@ -703,7 +703,7 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_shift_c_copies_the_selected_paths_one_per_line() {
+    fn ctrl_shift_c_copies_the_selected_paths_as_shell_words() {
         let dir = tempfile::tempdir().expect("a temp dir");
         for name in ["a b.txt", "c.txt"] {
             std::fs::write(dir.path().join(name), "x").expect("write");
@@ -714,7 +714,7 @@ mod tests {
 
         let reply = ex.key_inner(key('C' as u32, Some("C"), true, true, false), &mut ctx);
         let d = dir.path().display();
-        assert_eq!(reply.copy, Some(format!("\"{d}/a b.txt\"\n{d}/c.txt")));
+        assert_eq!(reply.copy, Some(format!("'{d}/a b.txt' {d}/c.txt")));
         assert!(
             reply.copy_files.is_none(),
             "the files themselves are not copied"

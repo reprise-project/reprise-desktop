@@ -346,3 +346,38 @@ props-contains =
         [one] Folder
        *[other] Folders
     }
+
+## A file's or folder's context menu, on the desktop and in Explorer
+item-menu-open = &Open
+item-menu-mount = Mo&unt
+item-menu-open-in-new-tab = Open in New Ta&b
+item-menu-explore = E&xplore
+item-menu-open-in-terminal = Open in Termina&l
+item-menu-pin-to-places = Pin to Pl&aces
+item-menu-unpin-from-places = Unpin from Pl&aces
+item-menu-disk-usage = Disk &Usage
+item-menu-sharing-and-security = S&haring and Security...
+item-menu-run-as = Run &as...
+item-menu-print = &Print
+item-menu-edit = Ed&it
+item-menu-open-with = Open Wit&h
+item-menu-extract-all = Extract A&ll...
+item-menu-extract-here = E&xtract Here
+# $folder is the folder an archive comes out into, "name/", or a word for several folders.
+item-menu-extract-to = Extr&act to { $folder }
+item-menu-add-password = Add a Pass&word...
+item-menu-remove-password = Remove Pass&word...
+item-menu-change-password = Chan&ge Password...
+item-menu-allow-launching = Allow &Launching
+item-menu-compress-to = Compr&ess to '{ $archive }'
+item-menu-send-to = Se&nd To
+item-menu-eject = E&ject
+item-menu-disconnect = D&isconnect
+item-menu-cut = Cu&t
+item-menu-copy = &Copy
+item-menu-paste = &Paste
+item-menu-copy-as-path = Cop&y as Path
+item-menu-create-shortcut = Create &Shortcut
+item-menu-delete = &Delete
+item-menu-rename = Rena&me
+item-menu-properties = P&roperties

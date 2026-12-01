@@ -239,7 +239,7 @@ impl Explorer {
             return Reply::none();
         };
         Reply {
-            copy: Some(reprisefs::ops::path_lines(
+            copy: Some(reprisefs::ops::shell_paths(
                 items.iter().map(|it| it.path.as_path()),
             )),
             ..Default::default()
@@ -272,6 +272,25 @@ impl Explorer {
         let script = matches!(it.program, Some(reprisefs::program::Program::Script));
         let (prints, _) = reprisefs::props::verbs(it.mime.as_deref(), reprisefs::props::has_lp());
         !it.is_dir && !launcher && !script && prints && self.selected_local().is_some()
+    }
+
+    /// Whether item `i` offers Edit: a local document of a type with an editor
+    /// ([`reprisefs::props::verbs`]).
+    pub(crate) fn offers_edit(&self, i: usize) -> bool {
+        let Some(it) = self.items.get(i) else {
+            return false;
+        };
+        let (_, edits) = reprisefs::props::verbs(it.mime.as_deref(), false);
+        !it.is_dir
+            && it.shortcut.is_none()
+            && it.program.is_none()
+            && edits
+            && self.selected_local().is_some()
+    }
+
+    /// Whether item `i` is an application launcher Allow Launching applies to, as its listing read.
+    pub(crate) fn offers_allow_launching(&self, i: usize) -> bool {
+        self.items.get(i).is_some_and(|it| it.allow_launching) && self.selected_local().is_some()
     }
 
     pub fn clipboard_paths(&mut self, cut: bool, paths: Vec<PathBuf>, ctx: &mut Ctx) -> Reply {
@@ -1781,6 +1800,38 @@ impl Explorer {
                 }
             }
             Err(refused) => self.exec_refused(&refused, ctx),
+        }
+    }
+
+    /// Edit: the selected files, folders left out, open in the text editor, the default program
+    /// for plain text; with none set, the first file's Open With chooser asks for one.
+    pub(crate) fn edit_selected(&mut self, ctx: &mut Ctx) -> Reply {
+        let Some(items) = self.selected_local() else {
+            return Reply::none();
+        };
+        let paths: Vec<PathBuf> = (items.iter())
+            .filter(|it| !it.is_dir)
+            .map(|it| it.path.clone())
+            .collect();
+        if paths.is_empty() {
+            return Reply::none();
+        }
+        let Some(app) = reprisefs::props::default_app_entry("text/plain", &self.app_index).cloned()
+        else {
+            return self.choose_program_for(&paths[0], None, ctx);
+        };
+        let terminal = repriseconf::current().terminal.clone();
+        let mut argvs = Vec::new();
+        for path in &paths {
+            match reprisefs::apps::open_argv(&app, &terminal, path) {
+                Ok(argv) => argvs.push(argv),
+                Err(refused) => return self.exec_refused(&refused, ctx),
+            }
+        }
+        let (scope, dir) = (Some(app.id.app_id()), app.path.clone());
+        Reply {
+            redraw: true,
+            ..self.start_app(argvs, scope, dir, &app.name)
         }
     }
 

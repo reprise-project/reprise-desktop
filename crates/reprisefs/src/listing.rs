@@ -54,6 +54,9 @@ pub struct Item {
     /// A launcher or a web link ([`crate::apps::shortcut_at`]): listed by
     /// its own name and icon. Boxed as `trashed` is.
     pub shortcut: Option<Box<crate::apps::Shortcut>>,
+    /// An application `.desktop` file Allow Launching applies to
+    /// ([`crate::apps::Launchable::Asks`]), read with the listing so a menu reads no file.
+    pub allow_launching: bool,
 }
 
 impl Item {
@@ -422,6 +425,7 @@ struct Target {
     meta: Option<std::fs::Metadata>,
     program: Option<crate::program::Program>,
     shortcut: Option<crate::apps::Shortcut>,
+    allow_launching: bool,
     followed: bool,
 }
 
@@ -438,11 +442,15 @@ fn target_of(p: &Path) -> Target {
         .filter(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
         .and_then(|m| crate::program::program(p, m));
     let shortcut = meta.as_ref().and_then(|m| crate::apps::shortcut_at(p, m));
+    let allow_launching = shortcut.is_none()
+        && meta.as_ref().is_some_and(|m| m.is_file())
+        && matches!(crate::apps::launchable(p), crate::apps::Launchable::Asks(_));
     Target {
         mount,
         meta,
         program,
         shortcut,
+        allow_launching,
         followed: true,
     }
 }
@@ -461,6 +469,7 @@ fn item_with(
         meta,
         program,
         shortcut,
+        allow_launching,
         followed: _,
     } = target;
     let is_dir = match &mount {
@@ -524,6 +533,7 @@ fn item_with(
         has_password,
         trashed: None,
         shortcut,
+        allow_launching,
     }
 }
 

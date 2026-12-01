@@ -239,6 +239,7 @@ mod tests {
             mount_root: false,
             takes_writes: false,
             has_password: false,
+            allow_launching: false,
             trashed: None,
             shortcut: None,
         };
@@ -286,6 +287,7 @@ mod tests {
             mount_root: false,
             takes_writes: false,
             has_password: false,
+            allow_launching: false,
             trashed: None,
             shortcut: None,
         };
@@ -318,6 +320,7 @@ mod tests {
             mount_root: false,
             takes_writes: false,
             has_password: false,
+            allow_launching: false,
             trashed: None,
             shortcut: None,
         };
@@ -345,6 +348,7 @@ mod tests {
             mount_root: true,
             takes_writes: false,
             has_password: false,
+            allow_launching: false,
             trashed: None,
             shortcut: None,
         };
@@ -375,6 +379,7 @@ mod tests {
             mount_root: false,
             takes_writes: false,
             has_password: false,
+            allow_launching: false,
             trashed: None,
             shortcut: None,
         };

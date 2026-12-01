@@ -976,6 +976,7 @@ fn icon_menu_has_its_rows_with_open_bold() {
             None,
             Some(Cut),
             Some(Copy),
+            Some(CopyAsPath),
             None,
             Some(CreateShortcut),
             Some(Trash),
@@ -987,9 +988,9 @@ fn icon_menu_has_its_rows_with_open_bold() {
     assert!(matches!(items[0], MenuItem::Entry { bold: true, .. }));
     assert!(matches!(items[2], MenuItem::Separator));
     assert!(matches!(items[3], MenuItem::Entry { submenu: true, .. }));
-    assert!(matches!(items[7], MenuItem::Separator));
-    // A folder gets Explore and the greyed Sharing and Security...
-    // under Open.
+    assert!(matches!(items[8], MenuItem::Separator));
+    // A folder gets Explore, Open in Terminal, Disk Usage and the greyed Sharing and
+    // Security... under Open.
     let (items, commands) = icon_menu(IconMenu {
         is_dir: true,
         print: true,
@@ -1000,14 +1001,15 @@ fn icon_menu_has_its_rows_with_open_bold() {
     assert!(matches!(&items[1], MenuItem::Entry { label, .. } if label == "Explore"));
     assert_eq!(commands[2], Some(OpenTerminal));
     assert!(matches!(&items[2], MenuItem::Entry { label, .. } if label == "Open in Terminal"));
-    assert!(matches!(&items[3], MenuItem::Separator));
+    assert_eq!(commands[3], Some(DiskUsage));
+    assert!(matches!(&items[4], MenuItem::Separator));
     assert!(matches!(
-        &items[4],
+        &items[5],
         MenuItem::Entry { label, enabled: false, .. } if label == "Sharing and Security..."
     ));
-    assert_eq!(commands[4], None);
-    assert_eq!(commands[6], Some(SendTo));
-    assert_eq!(commands[8], Some(Cut));
+    assert_eq!(commands[5], None);
+    assert_eq!(commands[7], Some(SendTo));
+    assert_eq!(commands[9], Some(Cut));
     // A file gets Open With, a submenu, there instead, with its verbs
     // before it: Print, then Edit.
     let (items, commands) = icon_menu(IconMenu::default());
@@ -1161,7 +1163,8 @@ fn a_folder_offers_paste_and_a_launcher_a_greyed_run_as() {
                 ..
             }
         ));
-        assert!(matches!(items[copy + 2], MenuItem::Separator));
+        assert_eq!(commands[copy + 2], Some(CopyAsPath));
+        assert!(matches!(items[copy + 3], MenuItem::Separator));
     }
     // A file's menu has no Paste.
     let (_, commands) = icon_menu(IconMenu::default());
@@ -1231,6 +1234,7 @@ fn a_launcher_has_paste_under_copy_and_no_open_with() {
             Some(Cut),
             Some(Copy),
             Some(PasteOpen),
+            Some(CopyAsPath),
             None,
             Some(CreateShortcut),
             Some(Trash),
@@ -1261,12 +1265,14 @@ fn an_icon_in_a_set_keeps_its_own_menu_less_sharing() {
             Some(Open),
             Some(Explore),
             Some(OpenTerminal),
+            Some(DiskUsage),
             None,
             Some(SendTo),
             None,
             Some(Cut),
             Some(Copy),
             Some(PasteInto),
+            Some(CopyAsPath),
             None,
             Some(CreateShortcut),
             Some(Trash),
@@ -1891,6 +1897,52 @@ fn allow_launching_from_the_menu_asks_with_the_launcher_box() {
         Some(desktop::IconId::File(path.clone())),
     );
     asked(&mut h);
+}
+
+#[test]
+fn a_text_files_menu_compresses_it_past_a_taken_zip_and_copies_its_path() {
+    use DesktopCommand::*;
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let dir = crate::harness::scratch().join("menu-compress");
+    std::fs::create_dir_all(&dir).unwrap();
+    create(&mut h.state, dir.clone(), Default::default(), None);
+    for name in ["notes.txt", "notes.zip"] {
+        let mut icon = file(name);
+        icon.path = dir.join(name);
+        icon.target = Target::Open(icon.path.clone());
+        h.state.desktop.as_mut().unwrap().entries.push(icon);
+    }
+    let txt = (h.state.desktop.as_ref().unwrap().entries.iter())
+        .position(|e| e.name == "notes.txt")
+        .unwrap();
+    let (items, commands) = h.state.icon_menu_rows(txt).unwrap();
+    let at = commands
+        .iter()
+        .position(|c| *c == Some(Compress))
+        .expect("Compress to");
+    assert!(
+        matches!(&items[at], MenuItem::Entry { label, .. } if label == "Compress to 'notes (2).zip'")
+    );
+    assert_eq!(commands[at + 1], Some(SendTo));
+    assert!(commands.contains(&Some(CopyAsPath)));
+    let zip = (h.state.desktop.as_ref().unwrap().entries.iter())
+        .position(|e| e.name == "notes.zip")
+        .unwrap();
+    let (_, commands) = h.state.icon_menu_rows(zip).unwrap();
+    assert!(
+        !commands.contains(&Some(Compress)),
+        "a zip is not compressed again"
+    );
+
+    let path = dir.join("notes.txt");
+    h.state
+        .desktop_command(CopyAsPath, Some(desktop::IconId::File(path.clone())));
+    h.run_for(20);
+    let copied: Vec<String> = (h.state.panels.history.history.entries())
+        .map(|e| e.kind.label())
+        .collect();
+    assert_eq!(copied, [reprisefs::ops::shell_paths([path.as_path()])]);
 }
 
 /// A trusted launcher whose plan breaks a rule, opened as a file or run from Quick Launch, raises

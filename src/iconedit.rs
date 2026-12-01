@@ -160,6 +160,27 @@ impl State {
         }
     }
 
+    /// The paths of the file icons a command at `index` takes: the selection around it.
+    pub(crate) fn aimed_paths(&self, index: usize) -> Vec<std::path::PathBuf> {
+        let Some(view) = self.desktop.as_ref() else {
+            return Vec::new();
+        };
+        aimed_in(&view.entries, &self.selection_around(index), index, true)
+            .into_iter()
+            .map(|i| view.entries[i].path.clone())
+            .collect()
+    }
+
+    /// Copy as Path: `paths` on the clipboard as shell words ([`reprisefs::ops::shell_paths`]).
+    pub(crate) fn copy_paths(&mut self, paths: &[std::path::PathBuf]) {
+        if self.desktop_locked() || paths.is_empty() {
+            return;
+        }
+        self.clip_copy(&reprisefs::ops::shell_paths(
+            paths.iter().map(|p| p.as_path()),
+        ));
+    }
+
     /// Paste (or Paste Shortcut) on the desktop: the cell under `at` (the
     /// right click that opened the menu), else the first free one from the
     /// top left.

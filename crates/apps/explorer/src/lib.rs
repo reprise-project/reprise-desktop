@@ -1194,6 +1194,8 @@ impl Explorer {
             compress: None,
             disk_image: false,
             print: false,
+            edit: false,
+            allow_launching: false,
             paste_into_zip: false,
             zip_password: None,
             into_zip: self.zip_view().is_some(),

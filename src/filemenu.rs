@@ -128,6 +128,12 @@ impl State {
                 }
             }
             Dc::OpenFileLocation => self.open_file_location(&path),
+            Dc::DiskUsage => {
+                if facts.is_dir {
+                    self.spawn_disk_usage(path);
+                }
+            }
+            Dc::CopyAsPath => self.copy_paths(&[path]),
             Dc::OpenTerminal => {
                 if facts.is_dir {
                     self.spawn_terminal_in(&path);
@@ -282,7 +288,7 @@ mod tests {
             at(false, Some("text/plain")),
             Some(DesktopCommand::OpenWith)
         );
-        assert_eq!(at(true, None), Some(DesktopCommand::OpenTerminal));
+        assert_eq!(at(true, None), Some(DesktopCommand::DiskUsage));
         let (_, desktop) = icon_menu(IconMenu::default());
         assert!(
             !desktop.contains(&Some(DesktopCommand::OpenFileLocation)),

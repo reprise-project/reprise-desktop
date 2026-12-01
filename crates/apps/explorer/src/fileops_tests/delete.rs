@@ -590,7 +590,7 @@ fn a_selection_holding_desktop_rows_copies_and_deletes_its_files_alone() {
     let reply = ex.run(Command::CopyAsPath, &mut ctx);
     assert_eq!(
         reply.copy,
-        Some(reprisefs::ops::path_lines([file.as_path()]))
+        Some(reprisefs::ops::shell_paths([file.as_path()]))
     );
 
     ex.run(Command::Delete { erase: false }, &mut ctx);

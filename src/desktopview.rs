@@ -215,6 +215,16 @@ pub enum DesktopCommand {
     NewFrom(PathBuf),
     Settings,
     Open,
+    /// Open on a lone disk image: its program, past the Mount default.
+    OpenInProgram,
+    /// Mount on a lone disk image.
+    Mount,
+    /// Disk Usage on the folder under the menu.
+    DiskUsage,
+    /// Compress to: the icons aimed at into a new zip beside them.
+    Compress,
+    /// The paths of the icons aimed at as text.
+    CopyAsPath,
     /// Run or Run in terminal on a script, standing in for Open.
     Run(reprisefs::program::ScriptOpen),
     Trash,

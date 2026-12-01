@@ -87,22 +87,7 @@ desk-menu-create-shortcuts-here = Create &Shortcuts Here
 desk-menu-cancel = C&ancel
 desk-menu-open = &Open
 desk-menu-explore = E&xplore
-desk-menu-sharing-and-security = S&haring and Security...
-desk-menu-run-as = Run &as...
-desk-menu-print = &Print
-desk-menu-edit = &Edit
-desk-menu-open-with = Open Wit&h
-desk-menu-extract-all = Extract A&ll...
-desk-menu-extract-here = E&xtract Here
-# $folder is the folder an archive comes out into, "name/", or desk-extract-folders for several.
-desk-menu-extract-to = Extr&act to { $folder }
 desk-extract-folders = Folders
-desk-menu-add-password = Add a Pass&word...
-desk-menu-remove-password = Remove Pass&word...
-desk-menu-change-password = Chan&ge Password...
-desk-menu-allow-launching = Allow &Launching
-desk-menu-send-to = Se&nd To
-desk-menu-cut = Cu&t
 desk-menu-copy = &Copy
 desk-menu-create-shortcut = Create &Shortcut
 desk-menu-delete = &Delete
@@ -110,9 +95,6 @@ desk-menu-rename = Rena&me
 desk-menu-properties = P&roperties
 desk-menu-choose-program = &Choose Program...
 desk-menu-empty-recycle-bin = Empt&y Recycle Bin
-desk-menu-open-in-terminal = Open in Termina&l
-desk-menu-pin-to-places = Pin to Pl&aces
-desk-menu-unpin-from-places = Unpin from Pl&aces
 
 ## Desktop file actions
 desk-send-to = Send To

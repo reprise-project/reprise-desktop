@@ -9,9 +9,9 @@
 use crate::commands::{Command, LayoutPart, Menu};
 use crate::favorites::RowIcon;
 use crate::place::Place;
+use reprisefs::itemmenu::{self, Verb};
 use reprisefs::ops::DropOp;
-use reprisefs::program::{Program, ScriptOpen};
-use reprisefs::zipwrite::Rekey;
+use reprisefs::program::ScriptOpen;
 use reprisekit::art::cmdglyph::CmdGlyph;
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::controls::menubar::Bar;
@@ -77,6 +77,12 @@ pub struct MenuState {
     /// The item a menu is opened on is a local text, image or PDF file and CUPS is installed
     /// (`lp`, as the desktop asks): the menu has Print.
     pub print: bool,
+    /// The item is a local file of a type with an editor ([`reprisefs::props::verbs`]): the menu
+    /// has Edit.
+    pub edit: bool,
+    /// The item is an application launcher not allowed to launch yet: the menu has Allow
+    /// Launching.
+    pub allow_launching: bool,
     /// The item is a zip that pasted files go into: its menu has Paste.
     pub paste_into_zip: bool,
     /// The selection is one zip that takes writes, and whether it has a password: its menu has
@@ -139,6 +145,8 @@ impl Default for MenuState {
             compress: None,
             disk_image: false,
             print: false,
+            edit: false,
+            allow_launching: false,
             paste_into_zip: false,
             zip_password: None,
             into_zip: false,
@@ -167,7 +175,7 @@ impl MenuState {
 /// Shown on a folder and on the background of a place with a folder on disk, which Computer and
 /// the Recycle Bin are not.
 fn terminal() -> String {
-    tr!("menu-open-in-terminal")
+    reprisefs::itemmenu::open_in_terminal()
 }
 
 fn row(label: impl AsRef<str>, enabled: bool) -> MenuItem {
@@ -496,11 +504,7 @@ fn send_to_menu(send_to: &[(String, bool, Option<Canvas>)]) -> Menu {
 }
 
 fn eject_row(m: &mut Menu, state: &MenuState) {
-    let label = if state.share {
-        tr!("menu-eject-row-disconnect")
-    } else {
-        tr!("menu-eject-row-eject")
-    };
+    let label = reprisefs::itemmenu::eject_label(state.share);
     m.row(row(label, true), Command::Eject);
 }
 
@@ -832,11 +836,8 @@ impl ItemKind {
     }
 }
 
-/// The right-click menu of an entry in the view. A script has Run and Run in terminal in place
-/// of Open. "Run as..." sits greyed under them for every file, then Print (`state.print`). A
-/// folder has Open in Terminal under Explore, then Pin to Places (or Unpin, `state.pinned`) and
-/// Disk Usage, and Paste under Copy, into it. A launcher has no Open With and has Paste under
-/// Copy, opening the clipboard's files in its program. Eject sits in a group above Cut and Copy.
+/// The right-click menu of an entry in the view: the shared rows of [`itemmenu`], from what
+/// `state` and `kind` say of the item, each row's verb turned into its [`Command`].
 pub fn item_menu(
     state: &MenuState,
     kind: ItemKind,
@@ -849,142 +850,92 @@ pub fn item_menu(
     if state.archive {
         return archive_item_menu(state.extract_entries, state.into_zip);
     }
-    let writable = !state.read_only;
     let mut m = Menu::default();
-    match kind {
-        ItemKind::Script(open) => {
-            for (o, default) in reprisefs::program::run_rows(Program::Script, open).unwrap() {
-                let label = o.label();
-                m.row(
-                    if default {
-                        bold(label, true)
-                    } else {
-                        row(label, true)
-                    },
-                    Command::Run(o),
-                );
-            }
-        }
-        ItemKind::File if state.disk_image => {
-            m.row(bold(tr!("menu-item-mount"), true), Command::MountImage);
-            m.row(row(tr!("menu-item-open"), true), Command::Open);
-        }
-        _ => m.row(bold(tr!("menu-item-open"), true), Command::Open),
-    }
-    if kind == ItemKind::Folder {
-        m.row(
-            row(tr!("menu-item-open-in-new-tab"), true),
-            Command::OpenInNewTab,
-        );
-    }
-    if kind == ItemKind::Folder {
-        m.row(row(tr!("menu-item-explore"), true), Command::Explore);
-        if writable {
-            m.row(row(terminal(), true), Command::OpenTerminal);
-        }
-        pin_row(&mut m, state.pinned, Command::Pin);
-        m.row(row(tr!("menu-item-disk-usage"), true), Command::DiskUsage);
-        m.row(
-            row(tr!("menu-item-sharing-and-security"), false),
-            Command::Nothing,
-        );
-    } else {
-        m.row(row(tr!("menu-item-run-as"), false), Command::Nothing);
-        if state.print {
-            m.row(row(tr!("menu-item-print"), true), Command::Print);
-        }
-        m.sep();
-        if kind.is_file() {
-            m.sub(
-                row(tr!("menu-item-open-with"), true),
-                open_with_menu(open_with),
-            );
-        }
-        if let Some(to) = state.extract.as_ref().filter(|_| kind == ItemKind::File) {
-            m.row(row(tr!("menu-item-extract-all"), true), Command::ExtractAll);
-            m.row(
-                row(tr!("menu-item-extract-here"), true),
-                Command::Extract { here: true },
-            );
-            m.row(
-                row(
-                    tr!("menu-item-extract-to", folder = escape_mnemonic(to)),
-                    true,
-                ),
-                Command::Extract { here: false },
-            );
-        }
-        match state.zip_password.filter(|_| kind == ItemKind::File) {
-            Some(false) => m.row(
-                row(tr!("menu-item-add-password"), true),
-                Command::Password(Rekey::Add),
-            ),
-            Some(true) => {
-                m.row(
-                    row(tr!("menu-item-remove-password"), true),
-                    Command::Password(Rekey::Remove),
-                );
-                m.row(
-                    row(tr!("menu-item-change-password"), true),
-                    Command::Password(Rekey::Change),
-                );
-            }
-            None => {}
+    let facts = itemmenu::Facts {
+        send_to: !send_to.is_empty(),
+        ..item_facts(state, kind)
+    };
+    for (item, verb) in itemmenu::rows(&facts) {
+        let Some(verb) = verb else {
+            m.sep();
+            continue;
+        };
+        match verb {
+            Verb::OpenWith => m.sub(item, open_with_menu(open_with)),
+            Verb::SendTo => m.sub(item, send_to_menu(send_to)),
+            verb => m.row(item, item_command(verb)),
         }
     }
-    if let Some(zip) = &state.compress {
-        let label = tr!("menu-item-compress-to", archive = escape_mnemonic(zip));
-        m.row(row(label, true), Command::Compress);
-    }
-    m.sub(
-        row(tr!("menu-item-send-to"), !send_to.is_empty() && writable),
-        send_to_menu(send_to),
-    );
-    if state.eject {
-        m.sep();
-        eject_row(&mut m, state);
-    }
-    m.sep();
-    m.row(row(tr!("menu-item-cut"), writable), Command::Cut);
-    m.row(row(tr!("menu-item-copy"), true), Command::Copy);
-    match kind {
-        ItemKind::Folder => m.row(
-            row(
-                tr!("menu-item-paste"),
-                (state.can_paste || state.can_paste_image) && writable,
-            ),
-            Command::PasteOnItem,
-        ),
-        ItemKind::Launcher => m.row(
-            row(tr!("menu-item-paste"), state.can_paste),
-            Command::PasteOnItem,
-        ),
-        ItemKind::File if state.paste_into_zip => m.row(
-            row(tr!("menu-item-paste"), state.can_paste && writable),
-            Command::PasteOnItem,
-        ),
-        ItemKind::File | ItemKind::Script(_) => {}
-    }
-    m.row(
-        row(tr!("menu-item-copy-as-path"), state.local_paths),
-        Command::CopyAsPath,
-    );
-    m.sep();
-    m.row(
-        row(tr!("menu-item-create-shortcut"), writable),
-        Command::CreateShortcut,
-    );
-    m.row(
-        row(tr!("menu-item-delete"), writable),
-        Command::Delete { erase: false },
-    );
-    m.row(
-        row(tr!("menu-item-rename"), writable || state.relabel),
-        Command::Rename,
-    );
-    m.sep();
-    m.row(row(tr!("menu-item-properties"), true), Command::Properties);
     m
+}
+
+/// What the item menu needs of `state` for an item of `kind`.
+fn item_facts(state: &MenuState, kind: ItemKind) -> itemmenu::Facts {
+    let writable = !state.read_only;
+    let paste = match kind {
+        ItemKind::Folder => Some((state.can_paste || state.can_paste_image) && writable),
+        ItemKind::Launcher => Some(state.can_paste),
+        ItemKind::File if state.paste_into_zip => Some(state.can_paste && writable),
+        ItemKind::File | ItemKind::Script(_) => None,
+    };
+    itemmenu::Facts {
+        kind: match kind {
+            ItemKind::Folder => itemmenu::Kind::Folder,
+            ItemKind::File => itemmenu::Kind::File,
+            ItemKind::Script(open) => itemmenu::Kind::Script(open),
+            ItemKind::Launcher => itemmenu::Kind::Launcher,
+        },
+        in_set: state.selection > 1,
+        writable,
+        tabs: true,
+        terminal: writable,
+        pinned: state.pinned,
+        disk_image: state.disk_image,
+        print: state.print,
+        edit: state.edit,
+        extract: state.extract.clone().filter(|_| kind == ItemKind::File),
+        zip_password: state.zip_password.filter(|_| kind == ItemKind::File),
+        allow_launching: state.allow_launching,
+        compress: state.compress.clone(),
+        send_to: true,
+        eject: state.eject.then_some(state.share),
+        paste,
+        copy_as_path: state.local_paths,
+        relabel: state.relabel,
+    }
+}
+
+/// The Explorer command an item menu row's `verb` runs.
+fn item_command(verb: Verb) -> Command {
+    use reprisefs::extract::ExtractAt;
+    match verb {
+        Verb::Open => Command::Open,
+        Verb::Run(open) => Command::Run(open),
+        Verb::Mount => Command::MountImage,
+        Verb::OpenInNewTab => Command::OpenInNewTab,
+        Verb::Explore => Command::Explore,
+        Verb::OpenTerminal => Command::OpenTerminal,
+        Verb::Pin(pin) => Command::Pin(pin),
+        Verb::DiskUsage => Command::DiskUsage,
+        Verb::Sharing | Verb::RunAs | Verb::OpenWith | Verb::SendTo => Command::Nothing,
+        Verb::Print => Command::Print,
+        Verb::Edit => Command::Edit,
+        Verb::Extract(ExtractAt::All) => Command::ExtractAll,
+        Verb::Extract(ExtractAt::Here) => Command::Extract { here: true },
+        Verb::Extract(ExtractAt::Folder) => Command::Extract { here: false },
+        Verb::ZipPassword(rekey) => Command::Password(rekey),
+        Verb::AllowLaunching => Command::Open,
+        Verb::Compress => Command::Compress,
+        Verb::Eject => Command::Eject,
+        Verb::Cut => Command::Cut,
+        Verb::Copy => Command::Copy,
+        Verb::Paste => Command::PasteOnItem,
+        Verb::CopyAsPath => Command::CopyAsPath,
+        Verb::CreateShortcut => Command::CreateShortcut,
+        Verb::Delete => Command::Delete { erase: false },
+        Verb::Rename => Command::Rename,
+        Verb::Properties => Command::Properties,
+    }
 }
 
 /// Whether Properties on a Desktop row for `place` shows a sheet: Computer and Network have none.
@@ -1116,10 +1067,9 @@ pub fn background_menu(state: &MenuState) -> Menu {
 /// Pin to Places, or Unpin from Places when `pinned`, each running `cmd` with whether it pins;
 /// no row with `pinned` None.
 fn pin_row(m: &mut Menu, pinned: Option<bool>, cmd: fn(bool) -> Command) {
-    match pinned {
-        Some(false) => m.row(row(tr!("menu-pin-row-pin-to-places"), true), cmd(true)),
-        Some(true) => m.row(row(tr!("menu-pin-row-unpin-from-places"), true), cmd(false)),
-        None => {}
+    if let Some(pinned) = pinned {
+        let label = reprisefs::itemmenu::pin_label(!pinned);
+        m.row(row(label, true), cmd(!pinned));
     }
 }
 

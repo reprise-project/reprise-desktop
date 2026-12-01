@@ -333,6 +333,32 @@ impl State {
         });
     }
 
+    /// Open on the disk image at icon `index`: its type's program, past the Mount default; with
+    /// none set, the Open With chooser.
+    fn open_in_program(&mut self, index: usize) {
+        let Some(view) = self.desktop.as_ref() else {
+            return;
+        };
+        let Some(entry) = view.entries.get(index) else {
+            return;
+        };
+        let path = entry.path.clone();
+        let app = (view.mime.mime_of_name(&entry.name))
+            .and_then(|m| reprisefs::props::default_app_entry(&m, &self.app_index).cloned());
+        match app {
+            Some(app) => {
+                let how = Confirm::on_open(self.config.confirm_scripts);
+                self.open_document(&path, Some(app), how, true);
+            }
+            None => self.choose_program(&path),
+        }
+    }
+
+    /// Disk Usage on the folder `dir`.
+    pub(crate) fn spawn_disk_usage(&mut self, dir: PathBuf) {
+        self.spawn_argv_activated(&[std::ffi::OsString::from("reprise-diskusage"), dir.into()]);
+    }
+
     /// Mount: the disk image at `path` set up read-only and mounted as Explorer's Mount does, then
     /// its folder opened; a failure raises a box. UDisks2 is a bus call, so it runs off the loop.
     pub(crate) fn mount_image(&mut self, path: &Path) {
@@ -702,6 +728,34 @@ impl State {
             Dc::Run(open) => {
                 if let Some(i) = target {
                     self.run_aimed(i, open);
+                }
+            }
+            Dc::OpenInProgram => {
+                if let Some(i) = target {
+                    self.open_in_program(i);
+                }
+            }
+            Dc::Mount => {
+                if let Some(path) = target
+                    .and_then(|i| self.desktop.as_ref()?.entries.get(i))
+                    .map(|e| e.path.clone())
+                {
+                    self.mount_image(&path);
+                }
+            }
+            Dc::DiskUsage => {
+                if let Some(dir) = target.and_then(|i| self.icon_folder(i)) {
+                    self.spawn_disk_usage(dir);
+                }
+            }
+            Dc::Compress => {
+                if let Some(i) = target {
+                    self.zip_files(self.aimed_paths(i));
+                }
+            }
+            Dc::CopyAsPath => {
+                if let Some(i) = target {
+                    self.copy_paths(&self.aimed_paths(i));
                 }
             }
             Dc::Explore => {

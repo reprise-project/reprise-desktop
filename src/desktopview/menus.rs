@@ -30,15 +30,9 @@ const SEP: (MenuItem, Option<DesktopCommand>) = (MenuItem::Separator, None);
 /// Pin to Places, or Unpin from Places when `pinned`; no row for a folder that cannot be
 /// pinned from here (`None`).
 fn pin_row(pinned: Option<bool>) -> Option<(MenuItem, Option<DesktopCommand>)> {
-    pinned.map(|p| match p {
-        false => (
-            entry(&tr!("desk-menu-pin-to-places")),
-            Some(DesktopCommand::Pin(true)),
-        ),
-        true => (
-            entry(&tr!("desk-menu-unpin-from-places")),
-            Some(DesktopCommand::Pin(false)),
-        ),
+    pinned.map(|p| {
+        let label = reprisefs::itemmenu::pin_label(!p);
+        (entry(&label), Some(DesktopCommand::Pin(!p)))
     })
 }
 
@@ -97,7 +91,7 @@ pub fn desktop_menu(
         ),
         (entry(&tr!("desk-menu-refresh")), Some(Refresh)),
         (
-            entry(&tr!("desk-menu-open-in-terminal")),
+            entry(&reprisefs::itemmenu::open_in_terminal()),
             Some(OpenTerminal),
         ),
         SEP,
@@ -237,126 +231,82 @@ pub struct IconMenu {
     /// What the clipboard holds: a folder's Paste takes files or a picture, a zip's and a
     /// launcher's only files.
     pub paste: Pastable,
+    /// The zip Compress to makes of the icons aimed at; `None` leaves the row out.
+    pub compress: Option<String>,
+    /// A lone disk image: Mount is its default row and Open opens it in its program.
+    pub disk_image: bool,
 }
 
-/// A file's or folder's context menu. A script has Run and Run in terminal in place of Open. A
-/// file gets its verbs (`print`, `edit`) and Open With, and Allow Launching with
-/// `allow_launching`. A launcher gets a greyed Run as... under Open (a program runs in the
-/// session of the logged-in user and another user's program cannot reach its display), no Open
-/// With, and Paste under Copy. Archives get Extract All..., Extract Here and Extract to under Open
-/// With, and a lone zip that takes files its password rows under them. A zip gets Paste under
-/// Copy, greyed when it takes no files. A folder gets Explore, Open in Terminal, Pin to Places (or
-/// Unpin) when alone, the greyed Sharing and Security... (no sheet behind it), and Paste under
-/// Copy. Paste greys when the clipboard holds nothing it takes (`paste`). On an icon `in_set` of
-/// a multi-selection it is the same menu less Sharing and Security..., its rows acting on the
-/// whole set but for Explore, Open in Terminal, Paste, Rename and Properties.
+/// A file's or folder's context menu: the rows Explorer's items have ([`itemmenu`]), each verb
+/// turned into a [`DesktopCommand`]. The desktop has no tabs, and its icons are never drives,
+/// so Open in New Tab and Eject never show. On an icon `in_set` of a multi-selection its rows act
+/// on the whole set but for Explore, Open in Terminal, Disk Usage, Paste, Rename and Properties;
+/// Allow Launching greys.
 pub fn icon_menu(m: IconMenu) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
     use DesktopCommand::*;
-    use reprisefs::extract::ExtractAt as At;
-    let script = m
-        .script
-        .and_then(|open| reprisefs::program::run_rows(Program::Script, open));
-    let mut rows = match script {
-        Some(runs) => runs
-            .iter()
-            .map(|&(o, default)| (entry(&o.label()).bold(default), Some(Run(o))))
-            .collect(),
-        None => vec![(entry(&tr!("desk-menu-open")).bold(true), Some(Open))],
+    use reprisefs::itemmenu::{self, Kind, Verb};
+    let kind = match m.script {
+        _ if m.is_dir => Kind::Folder,
+        Some(open) => Kind::Script(open),
+        None if m.launcher => Kind::Launcher,
+        None => Kind::File,
     };
-    if m.is_dir {
-        rows.push((entry(&tr!("desk-menu-explore")), Some(Explore)));
-        rows.push((
-            entry(&tr!("desk-menu-open-in-terminal")),
-            Some(OpenTerminal),
-        ));
-        rows.extend(pin_row(m.pinned));
-        if !m.in_set {
-            rows.extend([
-                SEP,
-                (disabled_row(&tr!("desk-menu-sharing-and-security")), None),
-            ]);
-        }
-    } else {
-        if m.launcher {
-            rows.push((disabled_row(&tr!("desk-menu-run-as")), None));
-        }
-        // The file verbs between Open and Open With: Print, then Edit.
-        if m.print {
-            rows.push((entry(&tr!("desk-menu-print")), Some(Print)));
-        }
-        if m.edit {
-            rows.push((entry(&tr!("desk-menu-edit")), Some(Edit)));
-        }
-        if !m.launcher {
-            rows.push((
-                entry(&tr!("desk-menu-open-with")).submenu(true),
-                Some(OpenWith),
-            ));
-        }
-        if let Some(to) = &m.extract {
-            let to = tr!("desk-menu-extract-to", folder = escape_mnemonic(to));
-            rows.extend([
-                (entry(&tr!("desk-menu-extract-all")), Some(Extract(At::All))),
-                (
-                    entry(&tr!("desk-menu-extract-here")),
-                    Some(Extract(At::Here)),
-                ),
-                (entry(&to), Some(Extract(At::Folder))),
-            ]);
-        }
-        use reprisefs::zipwrite::Rekey;
-        match m.zip_password {
-            Some(false) => rows.push((
-                entry(&tr!("desk-menu-add-password")),
-                Some(ZipPassword(Rekey::Add)),
-            )),
-            Some(true) => rows.extend([
-                (
-                    entry(&tr!("desk-menu-remove-password")),
-                    Some(ZipPassword(Rekey::Remove)),
-                ),
-                (
-                    entry(&tr!("desk-menu-change-password")),
-                    Some(ZipPassword(Rekey::Change)),
-                ),
-            ]),
-            None => {}
-        }
-        if m.allow_launching {
-            rows.push((
-                entry(&tr!("desk-menu-allow-launching")),
-                Some(AllowLaunching),
-            ));
-        }
-    }
-    rows.extend([
-        SEP,
-        (entry(&tr!("desk-menu-send-to")).submenu(true), Some(SendTo)),
-        SEP,
-        (entry(&tr!("desk-menu-cut")), Some(Cut)),
-        (entry(&tr!("desk-menu-copy")), Some(Copy)),
-    ]);
     let files = m.paste == Pastable::Files;
-    let paste = |live: bool| entry(&tr!("desk-menu-paste")).enabled(live);
-    if m.is_dir {
-        rows.push((paste(m.paste != Pastable::Nothing), Some(PasteInto)));
-    } else if let Some(writes) = m.zip {
-        rows.push((paste(writes && files), Some(PasteInto)));
-    } else if m.launcher {
-        rows.push((paste(files), Some(PasteOpen)));
-    }
-    rows.extend([
-        SEP,
-        (
-            entry(&tr!("desk-menu-create-shortcut")),
-            Some(CreateShortcut),
-        ),
-        (entry(&tr!("desk-menu-delete")), Some(Trash)),
-        (entry(&tr!("desk-menu-rename")), Some(Rename)),
-        SEP,
-        (entry(&tr!("desk-menu-properties")), Some(IconProperties)),
-    ]);
-    split(rows)
+    let paste = match m.zip {
+        _ if m.is_dir => Some(m.paste != Pastable::Nothing),
+        Some(writes) => Some(writes && files),
+        None if m.launcher => Some(files),
+        None => None,
+    };
+    let facts = itemmenu::Facts {
+        in_set: m.in_set,
+        pinned: m.pinned,
+        disk_image: m.disk_image,
+        print: m.print,
+        edit: m.edit,
+        extract: m.extract,
+        zip_password: m.zip_password,
+        allow_launching: m.allow_launching,
+        compress: m.compress,
+        paste,
+        ..itemmenu::Facts::new(kind)
+    };
+    itemmenu::rows(&facts)
+        .into_iter()
+        .map(|(item, verb)| {
+            let command = verb.and_then(|verb| {
+                Some(match verb {
+                    Verb::Open if m.disk_image => OpenInProgram,
+                    Verb::Open => Open,
+                    Verb::Run(open) => Run(open),
+                    Verb::Mount => Mount,
+                    Verb::Explore => Explore,
+                    Verb::OpenTerminal => OpenTerminal,
+                    Verb::Pin(pin) => Pin(pin),
+                    Verb::DiskUsage => DiskUsage,
+                    Verb::Print => Print,
+                    Verb::Edit => Edit,
+                    Verb::OpenWith => OpenWith,
+                    Verb::Extract(at) => Extract(at),
+                    Verb::ZipPassword(rekey) => ZipPassword(rekey),
+                    Verb::AllowLaunching => AllowLaunching,
+                    Verb::Compress => Compress,
+                    Verb::SendTo => SendTo,
+                    Verb::Cut => Cut,
+                    Verb::Copy => Copy,
+                    Verb::Paste if m.launcher => PasteOpen,
+                    Verb::Paste => PasteInto,
+                    Verb::CopyAsPath => CopyAsPath,
+                    Verb::CreateShortcut => CreateShortcut,
+                    Verb::Delete => Trash,
+                    Verb::Rename => Rename,
+                    Verb::Properties => IconProperties,
+                    Verb::OpenInNewTab | Verb::Sharing | Verb::RunAs | Verb::Eject => return None,
+                })
+            });
+            (item, command)
+        })
+        .unzip()
 }
 
 pub fn send_to_menu(
@@ -416,7 +366,7 @@ pub fn place_menu(
         rows.extend([
             (entry(&tr!("desk-menu-explore")), Some(Explore)),
             (
-                entry(&tr!("desk-menu-open-in-terminal")),
+                entry(&reprisefs::itemmenu::open_in_terminal()),
                 Some(OpenTerminal),
             ),
         ]);
@@ -515,9 +465,42 @@ impl State {
                         .map(|z| z.locked),
                     extract: self.extract_label(index),
                     paste: self.clip_pastable(),
+                    compress: self.compress_label(index),
+                    disk_image: !is_dir
+                        && matches!(entry.target, Target::Open(_))
+                        && self.selection_around(index).len() <= 1
+                        && (view.mime.mime_of_name(&entry.name))
+                            .is_some_and(|m| reprisefs::udisks::is_disk_image(&m)),
                 })
             }
         })
+    }
+
+    /// The zip the icon menu's Compress to makes of the icons a command at `index` takes, named
+    /// past the desktop's icons; none when every one is a zip already.
+    fn compress_label(&self, index: usize) -> Option<String> {
+        let view = self.desktop.as_ref()?;
+        let aimed =
+            super::select::aimed_in(&view.entries, &self.selection_around(index), index, true);
+        let zip = |i: &usize| {
+            let e = &view.entries[*i];
+            !e.is_dir && view.mime.mime_of_name(&e.name).as_deref() == Some("application/zip")
+        };
+        if aimed.iter().all(zip) {
+            return None;
+        }
+        let paths: Vec<_> = aimed
+            .iter()
+            .map(|&i| view.entries[i].path.clone())
+            .collect();
+        let one_folder = matches!(aimed.as_slice(), [i] if view.entries[*i].is_dir);
+        let taken = |name: &std::ffi::OsStr| {
+            view.entries
+                .iter()
+                .any(|e| e.path.file_name() == Some(name))
+        };
+        let c = reprisefs::compress::target(&paths, one_folder, taken)?;
+        Some(c.zip.file_name()?.to_string_lossy().into_owned())
     }
 
     /// The folder the icon menu's Extract to names, when every icon a command at `index` takes
