@@ -263,7 +263,6 @@ impl Explorer {
         if !held_back {
             self.sv.selection.click(i, click);
         }
-        self.sv.focus_ring = true;
         match cell {
             Some(_) => {
                 self.arm_drag(i, BTN_LEFT, x, y);
@@ -531,7 +530,6 @@ impl Explorer {
         }
         if let Some((i, click)) = d.pending_click {
             self.sv.selection.click(i, click);
-            self.sv.focus_ring = true;
             self.refresh_chrome(ctx);
         }
         Reply::redraw()

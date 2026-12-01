@@ -25,16 +25,18 @@ impl Selection {
     /// A click on index `i`: plain replaces the set with `{i}`; Ctrl
     /// toggles `i` in place, leaving the anchor where it was (or setting
     /// it to `i` if there wasn't one); Shift selects the anchor..=i range,
-    /// added to the existing set instead of replacing it when Ctrl is
-    /// also held. Focus always ends on `i`.
+    /// from the focus when there is no anchor, added to the existing set
+    /// instead of replacing it when Ctrl is also held. Focus always ends
+    /// on `i`.
     pub fn click(&mut self, i: usize, mods: Mods) {
         if mods.shift {
-            let Some(anchor) = self.anchor else {
+            let Some(anchor) = self.anchor.or(self.focus) else {
                 self.set = BTreeSet::from([i]);
                 self.focus = Some(i);
                 self.anchor = Some(i);
                 return;
             };
+            self.anchor = Some(anchor);
             let range = range_between(anchor, i);
             if mods.ctrl {
                 self.set.extend(range);
@@ -78,6 +80,19 @@ impl Selection {
         self.anchor = None;
     }
 
+    /// A list of `len` entries took the keyboard: with nothing focused, the keyboard lands on
+    /// the first entry without selecting it.
+    pub fn enter(&mut self, len: usize) {
+        if self.focus.is_none() && len > 0 {
+            self.focus = Some(0);
+        }
+    }
+
+    /// The focused entry when it is also selected: what a single-pick list acts on.
+    pub fn picked(&self) -> Option<usize> {
+        self.focus.filter(|&i| self.is(i))
+    }
+
     pub fn is(&self, i: usize) -> bool {
         self.set.contains(&i)
     }
@@ -98,7 +113,7 @@ impl Selection {
 
     pub fn move_focus(&mut self, to: usize, mods: Mods) {
         if mods.shift {
-            let anchor = self.anchor.unwrap_or(to);
+            let anchor = self.anchor.or(self.focus).unwrap_or(to);
             self.anchor = Some(anchor);
             self.set = range_between(anchor, to).collect();
             self.focus = Some(to);
@@ -225,6 +240,32 @@ impl TypeAhead {
         ch: char,
         now: Instant,
     ) -> Option<usize> {
+        let starts = (from.map_or(0, |f| f + 1), from.unwrap_or(0));
+        self.find_from(names, starts, ch, now)
+    }
+
+    /// [`TypeAhead::find`] on a multi-selection list: a focus that is not selected (a list that
+    /// just took the keyboard) is where one letter's search starts, not the row before it.
+    pub fn find_in<S: AsRef<str>>(
+        &mut self,
+        names: impl IntoIterator<Item = S>,
+        sel: &Selection,
+        ch: char,
+    ) -> Option<usize> {
+        let at = sel.focus.unwrap_or(0);
+        let single = sel.focus.map_or(0, |f| f + usize::from(sel.is(f)));
+        self.find_from(names, (single, at), ch, Instant::now())
+    }
+
+    /// The search behind [`TypeAhead::find_at`]: one letter from row `starts.0`, a longer prefix
+    /// from row `starts.1`.
+    fn find_from<S: AsRef<str>>(
+        &mut self,
+        names: impl IntoIterator<Item = S>,
+        starts: (usize, usize),
+        ch: char,
+        now: Instant,
+    ) -> Option<usize> {
         if self
             .last
             .is_none_or(|t| now.saturating_duration_since(t) > TYPE_AHEAD_GAP)
@@ -237,8 +278,8 @@ impl TypeAhead {
         let n = names.len();
         let first = self.typed.chars().next()?;
         let (prefix, start) = match self.typed.chars().all(|c| c == first) {
-            true => (&self.typed[..first.len_utf8()], from.map_or(0, |f| f + 1)),
-            false => (self.typed.as_str(), from.unwrap_or(0)),
+            true => (&self.typed[..first.len_utf8()], starts.0),
+            false => (self.typed.as_str(), starts.1),
         };
         (0..n)
             .map(|k| (start + k) % n)
@@ -540,6 +581,62 @@ mod tests {
     }
 
     #[test]
+    fn an_entered_list_ranges_shift_from_its_focus_and_a_ctrl_click_anchors_it() {
+        let (ctrl, shift) = (
+            Mods {
+                ctrl: true,
+                shift: false,
+            },
+            Mods {
+                ctrl: false,
+                shift: true,
+            },
+        );
+        let fresh = || {
+            let mut s = Selection::default();
+            s.enter(400);
+            s
+        };
+        let s = fresh();
+        assert_eq!((s.focus, s.anchor, s.len()), (Some(0), None, 0));
+
+        let mut s = fresh();
+        s.click(300, ctrl);
+        s.click(305, shift);
+        assert_eq!(
+            s.set,
+            (300..=305).collect(),
+            "Ctrl+click 300, Shift+click 305"
+        );
+
+        let mut s = fresh();
+        s.click(5, shift);
+        assert_eq!(
+            s.set,
+            (0..=5).collect(),
+            "a Shift+click ranges from the focus"
+        );
+
+        let mut s = fresh();
+        s.move_focus(3, ctrl);
+        s.click(3, ctrl);
+        s.move_focus(4, shift);
+        assert_eq!(
+            s.set,
+            BTreeSet::from([3, 4]),
+            "Ctrl+Space at 3, then Shift+Down"
+        );
+
+        let mut s = fresh();
+        s.move_focus(1, shift);
+        assert_eq!(
+            s.set,
+            BTreeSet::from([0, 1]),
+            "Shift+Down from the entered row"
+        );
+    }
+
+    #[test]
     fn marquee_over_two_cells_with_and_without_ctrl() {
         let cells = vec![
             Rect::new(0, 0, 10, 10),
@@ -557,6 +654,13 @@ mod tests {
         let mut s = Selection::default();
         s.marquee(&cells, band, &base, false);
         assert_eq!(s.set, BTreeSet::from([1, 2]));
+
+        s.marquee(&cells, Rect::new(20, 0, 5, 5), &base, false);
+        assert_eq!(
+            (s.set.len(), s.focus),
+            (0, None),
+            "a band touching nothing leaves no focus"
+        );
     }
 
     #[test]

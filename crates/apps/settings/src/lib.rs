@@ -1052,7 +1052,7 @@ impl SettingsApp {
         let Some(e) = self
             .list
             .selection
-            .focus
+            .picked()
             .and_then(|i| self.entries.get(i))
             .cloned()
         else {

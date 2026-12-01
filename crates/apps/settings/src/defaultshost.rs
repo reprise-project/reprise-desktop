@@ -25,7 +25,7 @@ impl SettingsApp {
             &mut self.sheet.pages[Page::DefaultPrograms.index()],
             d,
             &self.want.terminal,
-            self.types.selection.focus,
+            self.types.selection.picked(),
         );
     }
 

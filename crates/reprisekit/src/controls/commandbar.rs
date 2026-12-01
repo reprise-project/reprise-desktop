@@ -1,14 +1,15 @@
 //! A command bar: a pale band of text commands for what is selected, Views, the preview
 //! pane's toggle and a help mark at its right end. A command lights a box under the pointer and
-//! while held or its menu is open. The commands that do not fit fold, last first, into a » menu
-//! at the end of the left run; the right end always shows. The help mark is drawn and inert, from
-//! the style's art (none in Classic).
+//! while held or its menu is open; the keyboard's command takes a focus mark. The commands that
+//! do not fit fold, last first, into a » menu at the end of the left run; the right end always
+//! shows. The help mark is drawn and inert, from the style's art (none in Classic).
 
 use crate::access::{self, Tree, accesskit};
 use crate::art::cmdglyph::{self, CmdGlyph};
 use crate::art::viewsicon;
 use crate::controls::metrics::ControlMetrics;
 use crate::look::Paint;
+use crate::look::widgets::draw_focus_ring;
 use crate::look::widgets::toolbar as tb;
 use crate::raster::{Canvas, Rect};
 use crate::shape::{self, premul};
@@ -47,6 +48,8 @@ const HELP_W: i32 = 25;
 /// The preview pane toggle's box; its glyph is 16 px too.
 const PANE_W: i32 = 25;
 const ICON: i32 = 16;
+/// The keyboard's focus rectangle sits this far inside a command's box.
+const FOCUS_INSET: i32 = 3;
 
 /// What pressing a command does beyond running it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -374,26 +377,26 @@ fn state_of(bar: &Commandbar, part: Hit, twin: Option<Hit>) -> State {
     }
 }
 
-/// A look without a focused box of its own lights the keyboard's command as hot.
-fn draw_box(c: &mut Canvas, p: &Paint, r: Rect, state: State) {
-    if state == State::Normal {
-        return;
-    }
-    match p.look.style() {
+/// `part`'s box in `state`. A look without a focused box of its own marks the keyboard's part
+/// with a dotted focus rectangle inside the box, apart from the pointer's hot box.
+fn draw_box(c: &mut Canvas, p: &Paint, r: Rect, state: State, keyed: bool) {
+    let own_focus = match p.look.style() {
         Some(st) if let Some(art) = st.part(Part::CommandButton) => {
-            let state = match state {
-                State::Focused if !art.states.contains(&State::Focused) => State::Hot,
-                state => state,
-            };
-            st.draw(c, r, Part::CommandButton, state, p.s);
+            let own = art.states.contains(&State::Focused);
+            if state != State::Normal && (own || state != State::Focused) {
+                st.draw(c, r, Part::CommandButton, state, p.s);
+            }
+            own
         }
         _ => {
-            let state = match state {
-                State::Focused => State::Hot,
-                state => state,
-            };
-            tb::draw_button(c, p, r, None, state)
+            if !matches!(state, State::Normal | State::Focused) {
+                tb::draw_button(c, p, r, None, state);
+            }
+            false
         }
+    };
+    if keyed && !own_focus {
+        draw_focus_ring(c, p, r.inset(FOCUS_INSET * p.s), ink(p, true));
     }
 }
 
@@ -466,10 +469,17 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, bar: &Commandbar, l:
         let ink = ink(p, item.enabled);
         if item.enabled {
             let twin = slot.drop.map(|_| Hit::ItemDrop(i));
-            draw_box(c, p, main, state_of(bar, Hit::Item(i), twin));
+            let keyed = |h| bar.focus == Some(h);
+            draw_box(
+                c,
+                p,
+                main,
+                state_of(bar, Hit::Item(i), twin),
+                keyed(Hit::Item(i)),
+            );
             if let Some(drop) = slot.drop {
                 let st = state_of(bar, Hit::ItemDrop(i), Some(Hit::Item(i)));
-                draw_box(c, p, drop.scaled(s), st);
+                draw_box(c, p, drop.scaled(s), st, keyed(Hit::ItemDrop(i)));
             }
         }
         let after = match item.drop {
@@ -499,7 +509,8 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, bar: &Commandbar, l:
     let live = ink(p, true);
     if let Some(more) = l.more {
         let r = more.scaled(s);
-        draw_box(c, p, r, state_of(bar, Hit::More, None));
+        let keyed = bar.focus == Some(Hit::More);
+        draw_box(c, p, r, state_of(bar, Hit::More, None), keyed);
         draw_mark(c, p, r, MORE_MARK, live, chevrons);
     }
     if let Some((cycle, drop)) = l.views {
@@ -509,12 +520,14 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, bar: &Commandbar, l:
             p,
             cycle,
             state_of(bar, Hit::ViewsCycle, Some(Hit::ViewsDrop)),
+            bar.focus == Some(Hit::ViewsCycle),
         );
         draw_box(
             c,
             p,
             drop,
             state_of(bar, Hit::ViewsDrop, Some(Hit::ViewsCycle)),
+            bar.focus == Some(Hit::ViewsDrop),
         );
         let cs = c.scale();
         let art = viewsicon::draw16_at(s * p.text.small() * cs).at_scale(cs);
@@ -531,7 +544,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, bar: &Commandbar, l:
             State::Normal | State::Hot | State::Focused if bar.pane_shown => State::Pressed,
             state => state,
         };
-        draw_box(c, p, r, state);
+        draw_box(c, p, r, state, bar.focus == Some(Hit::PreviewPane));
         let cs = c.scale();
         let ink = p
             .look
@@ -950,6 +963,21 @@ mod tests {
             ("views hot", with(&|b| b.hot = Some(Hit::ViewsCycle))),
             ("views list", with(&|b| b.pressed = Some(Hit::ViewsDrop))),
             ("focus new folder", with(&|b| b.focus = Some(Hit::Item(2)))),
+            (
+                "focus new folder hot",
+                with(&|b| {
+                    b.focus = Some(Hit::Item(2));
+                    b.hot = Some(Hit::Item(2));
+                }),
+            ),
+            (
+                "focus pane shown",
+                with(&|b| {
+                    with_pane(b);
+                    b.pane_shown = true;
+                    b.focus = Some(Hit::PreviewPane);
+                }),
+            ),
             ("pane rest", with(&with_pane)),
             (
                 "pane hot",
@@ -1032,16 +1060,59 @@ mod tests {
     }
 
     #[test]
-    fn onyx_marks_the_keyboards_command_apart_from_a_hot_one_and_glass_lights_both_alike() {
+    fn the_keyboards_command_is_marked_apart_from_a_hot_one_in_every_style() {
         use crate::glass::Style;
         crate::pins::fonts();
         let (mut hot, mut keyed) = (sample(), sample());
         hot.hot = Some(Hit::Item(2));
         keyed.focus = Some(Hit::Item(2));
-        let drawn = |style, bar: &Commandbar| render_in(style, bar, Mode::Light, 1).0.pixels;
-        assert_eq!(drawn(Style::Glass, &hot), drawn(Style::Glass, &keyed));
-        assert_ne!(drawn(Style::Onyx, &hot), drawn(Style::Onyx, &keyed));
-        assert_ne!(drawn(Style::Onyx, &keyed), drawn(Style::Onyx, &sample()));
+        let mut both = keyed.clone();
+        both.hot = Some(Hit::Item(2));
+        for style in [Style::Glass, Style::Onyx] {
+            for mode in [Mode::Light, Mode::Dark] {
+                let drawn = |bar: &Commandbar| render_in(style, bar, mode, 1).0.pixels;
+                let at = format!("{style:?} {mode:?}");
+                assert_ne!(drawn(&hot), drawn(&keyed), "{at}: hot and keyed");
+                assert_ne!(drawn(&keyed), drawn(&sample()), "{at}: keyed and at rest");
+                if style == Style::Glass {
+                    assert_ne!(
+                        drawn(&both),
+                        drawn(&hot),
+                        "{at}: hot keeps the keyboard's mark"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_look_without_command_art_rings_the_keyboards_command_inside_its_box() {
+        let mut bar = sample();
+        bar.focus = Some(Hit::Item(2));
+        let theme = Theme::default();
+        let text = TextRenderer::load(&theme.fonts);
+        let l = layout(
+            &bar,
+            Rect::new(0, 0, 700, height(&theme.controls())),
+            &text,
+            theme.fonts.size_px,
+            &theme.controls(),
+        );
+        let mut c = Canvas::new(700, l.bar.height as u32);
+        draw(&mut c, &text, &theme.paint(), &bar, &l, theme.fonts.size_px);
+        let r = l.items[2].main.inset(FOCUS_INSET);
+        let ink = theme.colors.button_text.argb();
+        let dots = (r.x..r.right()).filter(|&x| c.get(x, r.y) == ink).count() as i32;
+        assert!(
+            dots > r.width / 3,
+            "a dotted top edge: {dots} of {}",
+            r.width
+        );
+        assert_ne!(
+            c.get(r.x + 1, r.y + 1),
+            ink,
+            "the ring leaves the box face alone"
+        );
     }
 
     #[test]

@@ -290,6 +290,32 @@ mod tests {
     }
 
     #[test]
+    fn a_list_entered_with_nothing_focused_keys_from_its_first_row_unselected() {
+        let mut lv = checked(3);
+        let lay = layout(&lv, R, &ControlMetrics::CLASSIC);
+        lv.selection.enter(lv.rows.len());
+        assert_eq!((lv.selection.focus, lv.selection.picked()), (Some(0), None));
+        assert_eq!(
+            lv.key(&form::Key::Space, &lay, true),
+            Some(Took::Toggled(0))
+        );
+        assert_eq!(lv.key(&form::Key::Down, &lay, false), Some(Took::Moved));
+        assert_eq!(lv.selection.picked(), Some(1), "Down leaves the first row");
+        let mut lv = checked(3);
+        lv.selection.enter(lv.rows.len());
+        lv.key(&form::Key::Up, &lay, false);
+        assert_eq!(lv.selection.picked(), Some(0), "Up stays on the first row");
+        let mut lv = checked(3);
+        lv.selection.enter(lv.rows.len());
+        lv.key(&form::Key::Char('f'), &lay, false);
+        assert_eq!(
+            lv.selection.picked(),
+            Some(0),
+            "a letter finds the first row"
+        );
+    }
+
+    #[test]
     fn a_box_flips_on_a_release_over_it_and_space_flips_the_focused_row() {
         let mut lv = checked(3);
         let lay = layout(&lv, R, &ControlMetrics::CLASSIC);

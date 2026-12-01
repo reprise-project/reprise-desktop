@@ -74,15 +74,18 @@ pub(super) fn draw_list_row(
     if label.is_empty() || !row.label {
         return;
     }
+    let gap = listview::NAME_GAP * s;
+    let lit = Rect::new(label.x - gap, label.y, ink_w + 2 * gap, label.height).intersect(&clip_s);
     let fg = if row.selected && !boxed {
-        let gap = listview::NAME_GAP * s;
-        let lit = Rect::new(label.x - gap, label.y, ink_w + 2 * gap, label.height);
-        c.fill_rect(lit.intersect(&clip_s), cs.hilight);
+        c.fill_rect(lit, cs.hilight);
         cs.hilight_text
     } else {
         cs.window_text
     };
     text.draw_clipped(c, label_full, label, &shown, false, fg, Align::Left, px);
+    if row.mark.ring && !boxed {
+        crate::look::widgets::draw_focus_ring(c, p, lit, fg);
+    }
 }
 
 pub fn draw(

@@ -140,7 +140,7 @@ impl FileDlg {
         // `shell_click` writes the selection into the field, so accepting
         // the text would "open" a folder as a file. A typed name still wins.
         let folder_pick = self.fields.mode == DlgMode::Folder && from_button;
-        let focused = self.shell.selection.focus;
+        let focused = self.shell.selection.picked();
         if let Some(entry) = focused.and_then(|i| self.shell.entries.get(i))
             && entry.is_dir
             && (self.filename.text.is_empty() || self.filename.text == entry.name)

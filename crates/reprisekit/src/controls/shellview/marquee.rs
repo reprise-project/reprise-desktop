@@ -17,6 +17,8 @@ pub struct MarqueeDrag {
     /// The pointer, in the caller's coordinates.
     to: (i32, i32),
     pub base: BTreeSet<usize>,
+    /// The keyboard's entry at the press, where it stays while the band touches nothing.
+    focus: Option<usize>,
     ctrl: bool,
     shown: bool,
 }
@@ -36,6 +38,7 @@ impl MarqueeDrag {
             from: (at.0 - o.0, at.1 - o.1),
             to: at,
             base: sv.selection.set.clone(),
+            focus: sv.selection.focus,
             ctrl,
             shown: false,
         }
@@ -58,6 +61,7 @@ impl MarqueeDrag {
         let before = (sv.selection.set.clone(), sv.marquee);
         sv.selection
             .marquee(&lay.cells, band, &self.base, self.ctrl);
+        sv.selection.focus = sv.selection.focus.or(self.focus);
         sv.marquee = Some(band);
         before != (sv.selection.set.clone(), sv.marquee)
     }
@@ -99,12 +103,14 @@ impl MarqueeDrag {
         sv.marquee = None;
     }
 
-    /// Escape: the band goes and the selection is the one the press found.
+    /// Escape: the band goes and the selection is the one the press found, the keyboard on its
+    /// first entry, or where the press found it when that selection is empty.
     pub fn cancel(self, sv: &mut ShellView) {
         sv.marquee = None;
         sv.selection.set = self.base;
-        sv.selection.focus = sv.selection.set.iter().next().copied();
-        sv.selection.anchor = sv.selection.focus;
+        let first = sv.selection.set.iter().next().copied();
+        sv.selection.focus = first.or(self.focus);
+        sv.selection.anchor = first;
     }
 }
 
@@ -170,6 +176,35 @@ mod tests {
         m.cancel(&mut sv);
         assert_eq!(sv.selection.set, BTreeSet::from([0, 5]));
         assert!(sv.marquee.is_none());
+    }
+
+    #[test]
+    fn a_band_touching_nothing_or_cancelled_leaves_the_keyboard_where_the_press_found_it() {
+        let mut sv = view(3, Mode::List);
+        let l = lay(&sv);
+        let below = l.cells.iter().map(|c| c.bottom()).max().unwrap() + 10;
+        assert!(below + 10 < BODY.bottom(), "bare body under the entries");
+        let press = (2, below);
+        let c0 = l.cells[0];
+        let over = (c0.x + 2, c0.y + 2);
+        let off = (press.0 + 10, press.1 + 5);
+        for (pressed, kept) in [(Some(1), Some(1)), (None, None)] {
+            sv.selection.focus = pressed;
+            let mut m = MarqueeDrag::press(&sv, &l, press, false);
+            m.motion(&mut sv, &l, over);
+            assert_eq!(sv.selection.focus, Some(2), "the band's last entry");
+            m.motion(&mut sv, &l, off);
+            assert!(sv.selection.set.is_empty(), "the band let go of it");
+            assert_eq!(sv.selection.focus, kept, "back where the press found it");
+            m.release(&mut sv);
+
+            let mut m = MarqueeDrag::press(&sv, &l, press, false);
+            m.motion(&mut sv, &l, over);
+            m.cancel(&mut sv);
+            assert!(sv.selection.set.is_empty());
+            assert_eq!(sv.selection.focus, kept, "Escape keeps it too");
+            assert_eq!(sv.selection.anchor, None);
+        }
     }
 
     #[test]

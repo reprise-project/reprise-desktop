@@ -417,8 +417,10 @@ impl Explorer {
                     return self.press_entry(i, (x, y), time, mods, sl.cells.get(i).copied(), ctx);
                 }
                 shellview::Hit::Background => {
+                    // The keyboard stays on its entry; the selection and the Shift anchor go.
                     if !mods.ctrl {
-                        self.sv.selection.clear();
+                        self.sv.selection.set.clear();
+                        self.sv.selection.anchor = None;
                     }
                     self.marquee_from = Some(shellview::MarqueeDrag::press(
                         &self.sv,

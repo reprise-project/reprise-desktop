@@ -1031,11 +1031,11 @@ impl<R: Rows> ListView<R> {
         self.follow(lay);
     }
 
-    /// A letter typed on the list: selects the row [`TypeAhead::find`] picks by its first cell.
+    /// A letter typed on the list: selects the row [`TypeAhead::find_in`] picks by its first cell.
     /// True when the selection moved.
     pub fn jump(&mut self, ch: char, lay: &Layout) -> bool {
         let names = (0..self.rows.len()).map(|i| self.rows.cell(i, 0));
-        let Some(i) = self.typed.find(names, self.selection.focus, ch) else {
+        let Some(i) = self.typed.find_in(names, &self.selection, ch) else {
             return false;
         };
         let before = self.selection.clone();
@@ -1103,11 +1103,11 @@ impl<R: Rows> ListView<R> {
         let Some(to) = step_index(self.selection.focus, step, self.rows.len()) else {
             return false;
         };
-        let changed = self.selection.focus != Some(to) || !self.focus_ring;
+        let before = (self.selection.clone(), self.focus_ring);
         self.selection.move_focus(to, mods);
         self.focus_ring = true;
         self.follow(lay);
-        changed
+        (self.selection.clone(), self.focus_ring) != before
     }
 }
 

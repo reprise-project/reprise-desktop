@@ -10,7 +10,8 @@ use reprisekit::controls::propsheet::PropSheet;
 use reprisekit::raster::Rect;
 use reprisekit::tr;
 
-/// Give a side list the keyboard or take it away; the dotted rectangle goes with it.
+/// Give a side list the keyboard or take it away; the dotted rectangle goes with it. Given it
+/// with nothing focused, the keyboard lands on the first row, unselected.
 pub(crate) fn hand_focus(
     sheet: &mut PropSheet,
     list: &mut ListView<IconRows>,
@@ -20,6 +21,7 @@ pub(crate) fn hand_focus(
     *held = on;
     list.focus_ring = on;
     if on {
+        list.selection.enter(list.rows.len());
         sheet.blur();
     }
 }
@@ -217,10 +219,16 @@ impl SettingsApp {
     }
 
     /// A page with a side list starts on it unless the page list kept the focus; Privacy's list
-    /// sits under its check and starts unfocused.
+    /// sits under its check and starts unfocused. A list with no row picked shows its dotted
+    /// rectangle once a key moves it, on every visit.
     pub(crate) fn tab_opened(&mut self) {
         if !self.sheet.tabs.focused && registry::open(&self.sheet) != Page::Privacy {
+            let entered =
+                (self.side_list()).is_some_and(|(l, _, _)| l.selection.picked().is_none());
             self.focus_side_list(true);
+            if let Some((list, _, _)) = self.side_list().filter(|_| entered) {
+                list.focus_ring = false;
+            }
         }
     }
 

@@ -302,13 +302,13 @@ fn remove_greys_on_a_user_file_standing_in_for_a_system_entry() {
         c => panic!("Remove is a button, not {c:?}"),
     };
     let row = |a: &SettingsApp, id: &str| a.entries.iter().position(|e| e.id == id);
-    a.list.selection.focus = row(&a, "vol");
+    a.list.selection.set_only(row(&a, "vol"));
     a.sync_apply();
     assert!(
         !remove_lit(&a),
         "the unchecked system entry is unchecked, not removed"
     );
-    a.list.selection.focus = row(&a, "mine");
+    a.list.selection.set_only(row(&a, "mine"));
     a.sync_apply();
     assert!(remove_lit(&a), "the user's own entry");
 }
@@ -329,7 +329,7 @@ fn unchecking_run_as_asks_first_and_only_ok_unchecks_it() {
     a.applied_checks = vec![true];
     pages::fill_list(&mut a.list, &a.entries, &[true]);
     a.sheet.tabs.open = Page::Startup.index();
-    a.list.selection.focus = Some(0);
+    a.list.selection.set_only(Some(0));
     let key = |sym| key_input(sym, Mods::default(), None);
 
     a.list_key(&form::Key::Space, &cm);
@@ -1259,13 +1259,94 @@ fn a_rescan_keeps_an_unapplied_startup_check_on_its_entry() {
 }
 
 #[test]
+fn a_side_list_shows_no_rectangle_until_a_key_on_every_visit() {
+    let mut a = app("startup-revisit");
+    let mine = "[Desktop Entry]\nName=Mine\nExec=mine\n";
+    a.entries = vec![reprisefs::autostart::parse("a11y-revisit", mine, true).unwrap()];
+    a.applied_checks = vec![true];
+    pages::fill_list(&mut a.list, &a.entries, &[true]);
+    a.open_page(Page::Startup, None);
+    assert_eq!(
+        a.list.selection.focus,
+        Some(0),
+        "the keyboard is on the row"
+    );
+    assert!(!a.list.focus_ring, "no rectangle on the first visit");
+    a.open_page(Page::Display, None);
+    a.open_page(Page::Startup, None);
+    assert_eq!(a.list.selection.focus, Some(0));
+    assert!(!a.list.focus_ring, "nor on the second");
+}
+
+#[test]
+fn shortcut_edit_and_delete_stay_greyed_until_a_row_is_picked() {
+    let mut a = app("shortcuts-unpicked");
+    a.open_page(Page::Keyboard, None);
+    a.sync_apply();
+    let lit = |a: &SettingsApp, id: &str| match &a.sheet.pages[Page::Keyboard.index()]
+        .item(id)
+        .unwrap()
+        .control
+    {
+        form::Control::Button { enabled, .. } => *enabled,
+        c => panic!("{id} is a button, not {c:?}"),
+    };
+    let sel = &a.shortcuts.selection;
+    assert_eq!(
+        (sel.focus, sel.picked()),
+        (Some(0), None),
+        "entered, nothing picked"
+    );
+    assert!(!lit(&a, pages::SC_EDIT) && !lit(&a, pages::SC_REMOVE));
+    a.shortcuts.selection.set_only(Some(0));
+    a.sync_apply();
+    assert!(
+        lit(&a, pages::SC_EDIT) && lit(&a, pages::SC_REMOVE),
+        "a picked row lights both"
+    );
+}
+
+#[test]
+fn remove_stays_greyed_and_does_nothing_until_a_row_is_picked() {
+    let mut a = app("startup-unpicked");
+    let mine = "[Desktop Entry]\nName=Mine\nExec=mine\n";
+    a.entries = vec![reprisefs::autostart::parse("a11y-unpicked", mine, true).unwrap()];
+    a.applied_checks = vec![true];
+    pages::fill_list(&mut a.list, &a.entries, &[true]);
+    a.sheet.tabs.open = Page::Startup.index();
+    a.tab_opened();
+    a.sync_apply();
+    let remove_lit = |a: &SettingsApp| match &a.sheet.pages[Page::Startup.index()]
+        .item(pages::REMOVE)
+        .unwrap()
+        .control
+    {
+        form::Control::Button { enabled, .. } => *enabled,
+        c => panic!("Remove is a button, not {c:?}"),
+    };
+    assert_eq!(
+        a.list.selection.focus,
+        Some(0),
+        "the keyboard is on the row"
+    );
+    assert!(!a.list.focus_ring, "no rectangle before a key");
+    assert!(!remove_lit(&a), "nothing is picked");
+    a.remove_selected();
+    assert!(a.error.shown().is_none(), "nothing was removed");
+    assert_eq!(a.entries.len(), 1, "the row stays");
+    a.list.selection.set_only(Some(0));
+    a.sync_apply();
+    assert!(remove_lit(&a), "a picked row lights Remove");
+}
+
+#[test]
 fn a_startup_remove_that_fails_says_why() {
     let mut a = app("startup-remove");
     let system = "[Desktop Entry]\nName=Volume\nExec=vol\n";
     a.entries = vec![reprisefs::autostart::parse("vol", system, false).unwrap()];
     a.applied_checks = vec![true];
     pages::fill_list(&mut a.list, &a.entries, &[true]);
-    a.list.selection.focus = Some(0);
+    a.list.selection.set_only(Some(0));
     a.remove_selected();
     let text = a.error.shown().map(|b| b.fields.text.clone());
     assert_eq!(

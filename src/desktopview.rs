@@ -180,6 +180,12 @@ impl DesktopView {
         }
         self.save();
     }
+
+    /// The icon the desktop's keys act on: the focused icon when it is selected, else the
+    /// selection's first icon (its focus was Ctrl+clicked off); none with nothing selected.
+    pub(crate) fn key_icon(&self) -> Option<usize> {
+        (self.selection.picked()).or_else(|| self.selection.set.iter().next().copied())
+    }
 }
 
 /// A rubber-band selection in progress: the press point, the selection as it
