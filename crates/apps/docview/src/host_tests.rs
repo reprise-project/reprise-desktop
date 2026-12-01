@@ -246,6 +246,53 @@ fn the_zoom_steps_fits_and_keeps_the_page_in_view() {
 }
 
 #[test]
+fn a_zoom_draws_the_last_zooms_picture_until_the_new_one_arrives() {
+    for s in [1, 2] {
+        let mut v = opened(fixture::pages(&[(200, 100); 2]));
+        let mut ctx = test_ctx();
+        key(&mut v, u32::from(b'0'), true, &mut ctx);
+        settle(&mut v, &mut ctx, s);
+        key(&mut v, u32::from(b'='), true, &mut ctx);
+        let once = |v: &mut Viewer, ctx: &mut Ctx| {
+            let mut c = Canvas::with_scale(ctx.size.0 as u32, ctx.size.1 as u32, s);
+            ctx.at_scale(s, |ctx| v.draw(MAIN, &mut c, ctx));
+            c
+        };
+        let stand_in = once(&mut v, &mut ctx);
+        assert!(!v.wants.is_empty(), "@{s}: the new zoom is asked for");
+        let f = ctx.at_scale(s, |ctx| v.frame(ctx)).unwrap();
+        let r = f.page(0);
+        // The fixture's blue box spans points 20 to 120 across and 30 to 80 down.
+        let at = |pt: (f64, f64)| {
+            let d = (r.x + (pt.0 * f.scale) as i32, r.y + (pt.1 * f.scale) as i32);
+            (d.0 / s, d.1 / s)
+        };
+        let (bx, by) = at((70.0, 55.0));
+        let (px, py) = at((150.0, 55.0));
+        let drawn = settle(&mut v, &mut ctx, s);
+        let blue = drawn.get(bx, by);
+        assert_ne!(blue, drawn.get(px, py), "@{s}: the box against the paper");
+        assert_eq!(
+            stand_in.get(bx, by),
+            blue,
+            "@{s}: the stand-in shows the box"
+        );
+        assert_eq!(
+            stand_in.get(px, py),
+            drawn.get(px, py),
+            "@{s}: and paper round it"
+        );
+        v.cache.clear();
+        let blank = once(&mut v, &mut ctx);
+        assert_eq!(
+            blank.get(bx, by),
+            drawn.get(px, py),
+            "@{s}: no stand-in, paper"
+        );
+    }
+}
+
+#[test]
 fn a_document_that_cannot_open_says_why_and_a_failed_page_is_not_asked_again() {
     let mut v = Viewer::new(Some("/docs/locked.pdf".into()));
     v.load();

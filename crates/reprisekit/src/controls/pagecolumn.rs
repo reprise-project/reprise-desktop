@@ -272,8 +272,9 @@ fn reach_box(f: Rect, e: SoftEdge, s: i32) -> Rect {
 
 /// One page at `r` (device px on `c`, which may be at scale 1 or 2): a 1 px frame and a shadow
 /// in the look's colours outside `r` ([`reach`]), white inside, then `picture` (premultiplied
-/// device px on a scale-1 canvas) composed where its own rect `at` (device px on `c`) falls,
-/// cut to `r`. `message` (font size in device px) draws centred in the page in the window text
+/// device px on a scale-1 canvas) composed over its rect `at` (device px on `c`), cut to `r`. A
+/// picture of another size than `at` is stretched over it, nearest pixel: a picture drawn at
+/// another zoom stands in until one at this zoom arrives. `message` (font size in device px) draws centred in the page in the window text
 /// colour (black when that is too light for the paper) in place of the picture, for a page that
 /// cannot be shown.
 pub fn draw_page(
@@ -310,16 +311,20 @@ pub fn draw_page(
         let Some((pic, at)) = picture else {
             return;
         };
-        let w = pic.width as usize;
-        let own = Rect::new(
-            at.x,
-            at.y,
-            at.width.min(w as i32),
-            at.height.min(pic.height as i32),
-        );
-        let (ax, ay) = (own.x, own.y);
-        c.compose_device(own.intersect(&r), |x, y| {
-            pic.pixels[(y - ay) as usize * w + (x - ax) as usize]
+        let (w, h) = (pic.width as usize, pic.height as usize);
+        if w == 0 || h == 0 || at.is_empty() {
+            return;
+        }
+        let (ax, ay) = (at.x, at.y);
+        if (at.width as usize, at.height as usize) == (w, h) {
+            c.compose_device(at.intersect(&r), |x, y| {
+                pic.pixels[(y - ay) as usize * w + (x - ax) as usize]
+            });
+            return;
+        }
+        let along = |v: i32, len: i32, n: usize| (v as usize * n / len as usize).min(n - 1);
+        c.compose_device(at.intersect(&r), |x, y| {
+            pic.pixels[along(y - ay, at.height, h) * w + along(x - ax, at.width, w)]
         });
     });
 }

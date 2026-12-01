@@ -137,6 +137,13 @@ impl Piece {
     fn bytes(&self) -> usize {
         self.canvas.pixels.len() * 4
     }
+
+    /// The piece's left, top, right and bottom edges in page px at `scale`.
+    pub fn edges_at(&self, scale: f32) -> [i64; 4] {
+        let k = f64::from(scale) / f64::from(self.scale);
+        let [x, y, w, h] = self.rect.map(f64::from);
+        [x, y, x + w, y + h].map(|v| (v * k).round() as i64)
+    }
 }
 
 /// Drawn pieces, the least recently used dropped once they pass `cap` bytes.
@@ -177,6 +184,25 @@ impl Cache {
             .find(|p| p.page == page && p.scale == scale && holds(p.rect, need))?;
         p.used = clock;
         Some(p)
+    }
+
+    /// A piece of `page` at another scale to stretch over `need` (page px at `scale`) while the
+    /// page draws at `scale`: the one covering most of `need`, then the one nearest in scale.
+    pub fn stand_in(&self, page: u32, scale: f32, need: [u32; 4]) -> Option<&Piece> {
+        let covered = |p: &Piece| {
+            let [x0, y0, x1, y1] = p.edges_at(scale);
+            let (nx1, ny1) = (i64::from(need[0] + need[2]), i64::from(need[1] + need[3]));
+            let w = x1.min(nx1) - x0.max(i64::from(need[0]));
+            let h = y1.min(ny1) - y0.max(i64::from(need[1]));
+            w.max(0) * h.max(0)
+        };
+        let off = |p: &Piece| (p.scale / scale).ln().abs();
+        (self.pieces.iter())
+            .filter(|p| p.page == page && p.scale != scale)
+            .map(|p| (covered(p), p))
+            .filter(|(c, _)| *c > 0)
+            .max_by(|(ca, a), (cb, b)| ca.cmp(cb).then(off(b).total_cmp(&off(a))))
+            .map(|(_, p)| p)
     }
 
     /// Keeps `p` as the most recently used, then drops the least recently used past the cap;
@@ -250,6 +276,30 @@ mod tests {
         let r = piece(LETTER, 20.0, shown, (7680, 4320));
         assert!(holds(r, shown), "{r:?}");
         assert!(u64::from(r[2]) * u64::from(r[3]) <= proto::MAX_AREA);
+    }
+
+    #[test]
+    fn a_stand_in_covers_most_of_the_need_then_is_nearest_in_scale() {
+        let mut c = Cache::new(CACHE_BYTES);
+        c.insert(Piece::new(0, 0.1, [0, 0, 10, 10], vec![0; 100]));
+        c.insert(Piece::new(0, 1.0, [0, 0, 100, 60], vec![0; 6000]));
+        c.insert(Piece::new(0, 4.0, [400, 400, 10, 10], vec![0; 100]));
+        c.insert(Piece::new(1, 1.5, [0, 0, 150, 150], vec![0; 22_500]));
+        let pick = |c: &Cache, need| c.stand_in(0, 1.5, need).map(|p| p.scale);
+        assert_eq!(
+            pick(&c, [0, 0, 150, 90]),
+            Some(1.0),
+            "both cover the top: the nearer scale"
+        );
+        assert_eq!(
+            pick(&c, [0, 140, 150, 10]),
+            Some(0.1),
+            "only the thumbnail reaches the bottom"
+        );
+        assert_eq!(c.stand_in(0, 1.0, [0, 0, 1, 1]).map(|p| p.scale), Some(0.1));
+        assert!(c.stand_in(2, 1.5, [0, 0, 1, 1]).is_none(), "another page");
+        let p = c.stand_in(0, 1.5, [0, 0, 150, 90]).unwrap();
+        assert_eq!(p.edges_at(1.5), [0, 0, 150, 90]);
     }
 
     #[test]

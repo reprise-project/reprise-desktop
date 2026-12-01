@@ -251,7 +251,8 @@ impl Viewer {
     }
 
     /// The page area, and the asks for what it lacks: the visible pages' parts in view, then the
-    /// top of the next page. Ground and pages are drawn in device px.
+    /// top of the next page. A page not yet drawn at the zoom shows its picture at another
+    /// zoom stretched ([`view::Cache::stand_in`]). Ground and pages are drawn in device px.
     pub(crate) fn draw_pages(&mut self, c: &mut Canvas, ctx: &Ctx, wants: &mut Vec<Ask>) {
         let area = self.page_area(ctx);
         let paint = Paint {
@@ -301,7 +302,12 @@ impl Viewer {
                         pagecolumn::draw_page(c, &paint, r, Some((&p.canvas, at)), None);
                     }
                     None => {
-                        pagecolumn::draw_page(c, &paint, r, None, None);
+                        let stand_in = self.cache.stand_in(i as u32, sc, need).map(|p| {
+                            let [x0, y0, x1, y1] = p.edges_at(sc).map(|v| v as i32);
+                            let at = Rect::new(r.x + x0, r.y + y0, x1 - x0, y1 - y0);
+                            (&p.canvas, at)
+                        });
+                        pagecolumn::draw_page(c, &paint, r, stand_in, None);
                         let view = (b.width as u32, b.height as u32);
                         wants.push(Ask {
                             page: i as u32,
