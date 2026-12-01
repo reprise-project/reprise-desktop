@@ -46,8 +46,8 @@ pub fn advanced(a: Area) -> Form {
     let half = (gw - 8) / 2;
     let command = |label_id, id, x, y, text: &str| {
         [
-            Item::label_at(label_id, x, y, 60, text),
-            edit(id, x + 62, y - 4, half - 62),
+            Item::label_at(label_id, x, y, half, text),
+            edit(id, x, y + 14, half),
         ]
     };
     let right = GX + half + 8;
@@ -55,42 +55,42 @@ pub fn advanced(a: Area) -> Form {
         a,
         "turnoff_group",
         112,
-        74,
+        93,
         &tr!("pages-system-turn-off-computer"),
     ));
     items.extend(command(
         "standby_label",
         "standby",
         GX,
-        134,
+        128,
         &tr!("pages-system-stand-by"),
     ));
     items.extend(command(
         "poweroff_label",
         "poweroff",
         right,
-        134,
+        128,
         &tr!("pages-system-turn-off"),
     ));
     items.extend(command(
         "reboot_label",
         "reboot",
         GX,
-        160,
+        165,
         &tr!("pages-system-restart"),
     ));
     items.extend(command(
         "hibernate_label",
         "hibernate",
         right,
-        160,
+        165,
         &tr!("pages-system-hibernate"),
     ));
 
     items.push(group(
         a,
         "storage_group",
-        194,
+        213,
         66,
         &tr!("pages-system-low-disk-space"),
     ));
@@ -98,7 +98,7 @@ pub fn advanced(a: Area) -> Form {
         "low_space_label",
         "low_space_percent",
         GX,
-        216,
+        235,
         114,
         &tr!("pages-system-warn-below"),
         (0, repriseconf::LOW_SPACE_MAX.into()),
@@ -106,14 +106,14 @@ pub fn advanced(a: Area) -> Form {
     items.push(Item::label_at(
         "low_space_units",
         GX + 174,
-        216,
+        235,
         gw - 174,
         &tr!("pages-system-free"),
     ));
     items.push(Item::label_at(
         "low_space_note",
         GX,
-        236,
+        255,
         gw,
         &tr!("pages-system-for-the-disks-of-your-home"),
     ));
@@ -121,28 +121,28 @@ pub fn advanced(a: Area) -> Form {
     items.push(group(
         a,
         "thumbs_group",
-        268,
+        287,
         92,
         &tr!("pages-system-thumbnails"),
     ));
     items.push(Item::check(
         THUMBS,
         GX,
-        290,
+        309,
         &tr!("pages-system-keep-thumbnails-of-pictures"),
     ));
     let cleared_x = GX + 184;
     items.push(Item::value_at(
         THUMBS_CLEARED,
         cleared_x,
-        290,
+        309,
         a.gright() - cleared_x,
         "",
     ));
     items.push(button(
         THUMBS_CLEAR,
         a.gright() - BUTTON_W,
-        308,
+        327,
         &tr!("pages-system-clear"),
     ));
     let mb = ThumbnailCache::MAX_MB;
@@ -151,7 +151,7 @@ pub fn advanced(a: Area) -> Form {
             THUMBS_SIZE[0],
             THUMBS_MB,
             GX,
-            314,
+            333,
             40,
             &tr!("pages-system-size"),
             (*mb.start() as i32, *mb.end() as i32),
@@ -159,26 +159,26 @@ pub fn advanced(a: Area) -> Form {
         .map(Item::under_check),
     );
     items.push(
-        Item::label_at(THUMBS_SIZE[2], GX + 98, 314, 20, &tr!("pages-system-mb")).under_check(),
+        Item::label_at(THUMBS_SIZE[2], GX + 98, 333, 20, &tr!("pages-system-mb")).under_check(),
     );
     items.push(Item::check(
         THUMBNAILERS,
         GX,
-        338,
+        357,
         &tr!("pages-system-make-thumbnails-of-documents-and-videos"),
     ));
 
     items.push(Item::check(
         DEBUG_OVERLAY,
         X,
-        368,
+        387,
         &tr!("pages-system-show-a-debug-overlay-frame-rate"),
     ));
     items.push(
         Item::check(
             DEBUG_IN_CAPTURES,
             X,
-            386,
+            405,
             &tr!("pages-system-show-it-in-screenshots-and-screen"),
         )
         .under_check(),
@@ -186,7 +186,7 @@ pub fn advanced(a: Area) -> Form {
 
     items.push(Item::new(
         "note",
-        Rect::new(X, 404, a.w - BUTTON_W - 8, 2 * LINE_H),
+        Rect::new(X, 423, a.w - BUTTON_W - 8, 2 * LINE_H),
         Control::Lines(vec![
             tr!("pages-system-keys-no-page-sets-are-edited"),
             tr!("pages-system-config-toml-itself"),
@@ -195,7 +195,7 @@ pub fn advanced(a: Area) -> Form {
     items.push(button(
         EDIT_FILE,
         a.right() - BUTTON_W,
-        404,
+        423,
         &tr!("pages-system-edit-file"),
     ));
     Form::new(items)
