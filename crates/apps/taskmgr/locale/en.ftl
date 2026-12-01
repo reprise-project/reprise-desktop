@@ -250,6 +250,18 @@ figure-gpu-driver = Driver
 figure-gpu-bus = Bus address
 figure-gpu-link = PCIe link
 
+## Performance units
+unit-mb = { NUMBER($mb, useGrouping: "false") } MB
+unit-gb = { NUMBER($gb, minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: "false") } GB
+unit-ghz = { NUMBER($ghz, minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: "false") } GHz
+unit-mhz = { NUMBER($mhz, useGrouping: "false") } MHz
+unit-gbps = { NUMBER($gbps, maximumFractionDigits: 1, useGrouping: "false") } Gb/s
+unit-mbps = { NUMBER($mbps, useGrouping: "false") } Mb/s
+unit-mts = { NUMBER($mts, useGrouping: "false") } MT/s
+unit-ms = { NUMBER($ms, minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: "false") } ms
+# Days, then hours, minutes and seconds as two digits each: "3:04:05:06".
+uptime = { NUMBER($days, useGrouping: "false") }:{ $hours }:{ $minutes }:{ $seconds }
+
 ## Figure values
 value-yes = Yes
 value-no = No
