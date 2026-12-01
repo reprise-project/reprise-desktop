@@ -2,6 +2,8 @@ Classic Classic at 200% scale 1 360d07bebb2aaea4
 Classic Classic at 200% scale 2 d81424758dfed87a
 Classic Explorer at 200% scale 1 d515a52ff22adfd0
 Classic Explorer at 200% scale 2 8d5d8fb4f74c725a
+Classic Outline at 200% scale 1 194c6805d2cd94d0
+Classic Outline at 200% scale 2 b665fc90ea1fee6a
 Classic Picker at 200% scale 1 2370a485c652e45d
 Classic Picker at 200% scale 2 0942d4cf4dd1f4ca
 Classic Plain at 200% scale 1 bfffbb21565156f0
@@ -10,6 +12,8 @@ Blue Classic at 200% scale 1 5f2cf69e15decc84
 Blue Classic at 200% scale 2 2d54b66be9a7da62
 Blue Explorer at 200% scale 1 3b6a753368de4f10
 Blue Explorer at 200% scale 2 d9055cb297c40aba
+Blue Outline at 200% scale 1 7d76f67ff7cd81d0
+Blue Outline at 200% scale 2 c65fbcf6ea3a8b0a
 Blue Picker at 200% scale 1 d9dc18255bb44e20
 Blue Picker at 200% scale 2 4c473d8b21858042
 Blue Plain at 200% scale 1 cb93812e598b9c85
@@ -18,6 +22,8 @@ Glass Classic at 200% scale 1 596b2bc39ffdad5f
 Glass Classic at 200% scale 2 f8f5b0f1c2127906
 Glass Explorer at 200% scale 1 bc18615f582e88bf
 Glass Explorer at 200% scale 2 75a5d1072d2f8466
+Glass Outline at 200% scale 1 0ff4f8e850c7ee1b
+Glass Outline at 200% scale 2 3d05b2ab68202ea6
 Glass Picker at 200% scale 1 8dcb08d6390401c3
 Glass Picker at 200% scale 2 0f4282ddf4a714f6
 Glass Plain at 200% scale 1 03317463e89be4ca

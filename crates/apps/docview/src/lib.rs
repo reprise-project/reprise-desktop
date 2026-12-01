@@ -193,7 +193,7 @@ impl Viewer {
             side_bar: ExplorerBar::new(String::new()),
             side_drag: None,
             thumbs: scroller(),
-            outline: TreeView::new(Vec::new(), Style::Explorer),
+            outline: TreeView::new(Vec::new(), Style::Outline),
             outline_thumb: ThumbDrag::default(),
             printing: Printing::new(&tr!("name")),
             status_bar: true,
@@ -246,7 +246,7 @@ impl Viewer {
         self.pages = scroller();
         self.thumbs = scroller();
         self.current = 0;
-        self.outline = TreeView::new(Vec::new(), Style::Explorer);
+        self.outline = TreeView::new(Vec::new(), Style::Outline);
     }
 
     /// Opens `self.path` again from the start: the worker reads it and answers with

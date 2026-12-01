@@ -1,10 +1,11 @@
 //! Page columns in Classic, Blue and Glass light and dark: three pages (the first a stand-in
 //! stretched from a picture half its size, one landscape, one that could not be shown) on the
-//! look's ground, and beside them a thumbnail column with the second
-//! entry selected and focused, written to `target/reprisekit-gallery-page-column@<scale>.png`.
+//! look's ground, beside them a thumbnail column with the second entry selected and focused, and
+//! an outline tree, written to `target/reprisekit-gallery-page-column@<scale>.png`.
 
 use crate::interfaces;
 use reprisekit::controls::pagecolumn;
+use reprisekit::controls::treeview::{self, Node, Style, TreeView};
 use reprisekit::interface::Interface;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
@@ -15,6 +16,7 @@ const SIZES: [(f32, f32); 3] = [(612.0, 792.0), (792.0, 612.0), (612.0, 792.0)];
 const PAGES_W: i32 = 260;
 const THUMBS_W: i32 = 120;
 const THUMB_SIDE: i32 = 80;
+const OUTLINE_W: i32 = 150;
 
 fn looks() -> Vec<Theme> {
     let mut out = vec![
@@ -59,7 +61,7 @@ pub fn render(scale: i32) -> Canvas {
     let looks = looks();
     let s = scale;
     let col = pagecolumn::pages(&SIZES, 0.3 * f64::from(s), 40.0, 30.0);
-    let band = PAGES_W + THUMBS_W;
+    let band = PAGES_W + THUMBS_W + OUTLINE_W;
     let height = (col.size.1 / s).max(SIZES.len() as i32 * 140 + 20);
     let mut c = Canvas::new((band * looks.len() as i32 * s) as u32, (height * s) as u32);
     for (i, theme) in looks.iter().enumerate() {
@@ -112,6 +114,35 @@ pub fn render(scale: i32) -> Canvas {
                 Some((&pic, r)),
             );
         }
+        let ox = (tx + THUMBS_W * s) / s;
+        let tv = outline();
+        let cm = theme.controls();
+        let at = Rect::new(ox, 0, OUTLINE_W, height);
+        let lay = treeview::layout(&tv, &text, px, at, &cm);
+        treeview::draw(&mut c, &text, &p, &tv, &lay, None, px);
     }
     c
+}
+
+/// A document outline: a closed chapter, an open one with a section picked, and a page-less entry.
+fn outline() -> TreeView {
+    let chapter = |title: &str, sections: &[&str], open: bool| Node {
+        children: sections.iter().map(|t| Node::new(t, false)).collect(),
+        expanded: open,
+        ..Node::new(title, !sections.is_empty())
+    };
+    let mut tv = TreeView::new(
+        vec![
+            chapter("Cover", &[], false),
+            chapter("Getting started", &["Install", "First run"], false),
+            chapter("Reference", &["Keys", "Settings"], true),
+            Node {
+                greyed: true,
+                ..Node::new("Index", false)
+            },
+        ],
+        Style::Outline,
+    );
+    tv.selected = Some(vec![2, 1]);
+    tv
 }

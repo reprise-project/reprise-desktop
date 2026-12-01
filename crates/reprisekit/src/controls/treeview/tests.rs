@@ -748,7 +748,13 @@ fn the_band_runs_5_px_past_the_label_and_the_label_sits_5_px_down() {
     let cs = &theme.colors;
     let text = TextRenderer::load(&FontConfig::default());
     let px = theme.fonts.size_px;
-    for style in [Style::Explorer, Style::Picker, Style::Classic, Style::Plain] {
+    for style in [
+        Style::Explorer,
+        Style::Outline,
+        Style::Picker,
+        Style::Classic,
+        Style::Plain,
+    ] {
         let mut desktop = Node::new("Desktop", true);
         desktop.children = vec![Node::new("My Documents", false)];
         desktop.expanded = true;
@@ -817,6 +823,66 @@ fn the_classic_style_keeps_its_lines_and_root_box() {
     assert!(
         (b.x + INDENT..b.x + 2 * INDENT).any(|x| (y0..y1).any(|y| c.get(x, y) == LINE_GRAY.argb()))
     );
+}
+
+#[test]
+fn an_outline_root_has_an_expander_box_and_no_lines_or_edge() {
+    let theme = Theme::default();
+    let cs = &theme.colors;
+    let text = TextRenderer::load(&FontConfig::default());
+    let px = theme.fonts.size_px;
+    for s in [1, 2] {
+        let mut tv = tree();
+        tv.style = Style::Outline;
+        let lay = layout(
+            &tv,
+            &text,
+            px,
+            Rect::new(0, 0, 200, 300),
+            &ControlMetrics::CLASSIC,
+        );
+        assert_eq!(lay.body, lay.frame, "@{s}: flat, no edge");
+        let b = lay.body;
+        let mid = b.y + ROW_H / 2;
+        let explorer = TreeView {
+            style: Style::Explorer,
+            ..tree()
+        };
+        assert_eq!(
+            tv.icon_x(0, ICON_PX),
+            explorer.icon_x(1, ICON_PX),
+            "@{s}: a root sits where Explorer's child does"
+        );
+        let on_box = (b.x..b.x + INDENT).find(|&x| tv.hit(&lay, x, mid) == Hit::Expander(0));
+        assert!(on_box.is_some(), "@{s}: the root's box answers a click");
+        let mut c = Canvas::new((200 * s) as u32, (300 * s) as u32);
+        draw(
+            &mut c,
+            &text,
+            &classic_paint(cs, s),
+            &tv,
+            &lay,
+            None,
+            px * s as u32,
+        );
+        let at = |x: i32, y: i32| c.get(x * s, y * s);
+        let box_left = b.x + ROOT_ICON_X + BOX_X;
+        assert_eq!(
+            at(box_left, mid),
+            cs.button_shadow.argb(),
+            "@{s}: the box's left side"
+        );
+        assert_eq!(
+            c.get((box_left + BOX / 2) * s, (b.y + ROW_H / 2) * s + s / 2),
+            cs.button_text.argb(),
+            "@{s}: its minus"
+        );
+        assert!(
+            (b.y + ROW_H..b.y + 2 * ROW_H).all(|y| at(box_left + BOX / 2, y) == cs.window.argb()),
+            "@{s}: no line runs down from the box"
+        );
+        assert_eq!(at(0, 0), cs.window.argb(), "@{s}: white to the corner");
+    }
 }
 
 /// A click in the shell's trees selects and opens a row, closing the old selection and its ancestors up to the first the new row sits under, and asks for a never-opened row's children. A connector-line tree only selects.
@@ -1320,7 +1386,13 @@ fn icons_grow_with_the_text_and_labels_clear_them() {
                 ICON_PX,
                 "{interface:?} at {pct}%: a tree without icons keeps the 100% column"
             );
-            for style in [Style::Classic, Style::Explorer, Style::Picker, Style::Plain] {
+            for style in [
+                Style::Classic,
+                Style::Explorer,
+                Style::Outline,
+                Style::Picker,
+                Style::Plain,
+            ] {
                 for s in [1, 2] {
                     let at = format!("{interface:?} {style:?} at {pct}% scale {s}");
                     let theme = base.scaled(s);
@@ -1379,7 +1451,9 @@ fn icons_grow_with_the_text_and_labels_clear_them() {
                         let tx = (b.x + tv.label_x(row.depth, icon)) * s;
                         let gap = match style {
                             Style::Classic => LABEL_GAP,
-                            Style::Explorer | Style::Picker | Style::Nav => EXPLORER_LABEL_GAP,
+                            Style::Explorer | Style::Outline | Style::Picker | Style::Nav => {
+                                EXPLORER_LABEL_GAP
+                            }
                             Style::Plain => PLAIN_LABEL_GAP,
                         };
                         assert_eq!(tx - (ix + icon * s), gap * s, "{at} row {k}: the gap");
