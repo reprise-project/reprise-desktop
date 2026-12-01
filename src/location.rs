@@ -230,7 +230,8 @@ fn asked(state: &mut State, ask: Ask) {
     log::info!("location: asking about {desktop_id:?}");
     let program = app_name(state, &desktop_id);
     let waits = state.icons.waits();
-    let icon = prompt_icon(state, &desktop_id);
+    let scale = state.draw_scale_at(state.new_dialog_output().as_ref());
+    let icon = prompt_icon(state, &desktop_id, scale);
     let waited = state.icons.waits() != waits;
     let fields = locationprompt::Fields { program, icon };
     let t = &state.config.theme;
@@ -243,28 +244,25 @@ fn asked(state: &mut State, ask: Ask) {
     }
 }
 
-/// The prompt's picture for `desktop_id` ([`crate::icon::unread_first`]): the program's icon,
-/// else the question mark.
-fn prompt_icon(state: &mut State, desktop_id: &str) -> Option<crate::raster::Canvas> {
+/// The prompt's picture for `desktop_id` at draw scale `scale` ([`crate::icon::unread_first`]):
+/// the program's icon, else the question mark.
+pub(crate) fn prompt_icon(
+    state: &mut State,
+    desktop_id: &str,
+    scale: i32,
+) -> Option<crate::raster::Canvas> {
     let own = reprisefs::apps::AppId::new(desktop_id)
         .and_then(|a| reprisefs::apps::entry_for_app_id(&state.app_index, &a, |_| true))
         .and_then(|e| e.icon.clone());
     let names = own.iter().map(String::as_str).chain(["dialog-question"]);
-    crate::icon::unread_first(&mut state.icons, names, 32).map(Arc::unwrap_or_clone)
+    let px = crate::dialog::ICON_PX * scale.max(1);
+    crate::icon::unread_first(&mut state.icons, names, px).map(Arc::unwrap_or_clone)
 }
 
 /// Icons landed while a prompt showed a stand-in: each open prompt looks its picture up again.
 pub(crate) fn icons_landed(state: &mut State) {
-    let waits = state.icons.waits();
-    let looked: Vec<(usize, Option<crate::raster::Canvas>)> = (prompts(state).into_iter())
-        .map(|(i, id)| (i, prompt_icon(state, &id)))
-        .collect();
-    state.note_icon_waits(waits, crate::icon::IconWaiter::Location);
-    for (i, icon) in looked {
-        let form = state.dialogs.views[i].dialog.form_mut();
-        if let (Some(f), Some(icon)) = (form, icon)
-            && f.set_icon(icon)
-        {
+    for (i, _) in prompts(state) {
+        if state.fit_prompt_icon(i) {
             state.redraw_dialog(i);
         }
     }
@@ -729,6 +727,34 @@ mod tests {
             picture(&h).is_some_and(|c| red(&c)),
             "the prompt took the icon"
         );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn the_program_icon_is_drawn_at_the_scale_of_the_prompts_output() {
+        use smithay::output::Scale;
+        let root = crate::icon::svg_theme(&["maps-app"], &[]);
+        let mut h = two_outputs("classic", &root);
+        let one = (h.state.scene.outputs().iter())
+            .find(|o| o.name() == "TEST-1")
+            .cloned()
+            .unwrap();
+        let rescale = |h: &mut crate::harness::Harness, s| {
+            one.change_current_state(None, None, Some(s), None);
+            h.state.update_layout();
+            land(h);
+        };
+        let width = |h: &crate::harness::Harness| picture(h).map(|c| c.width);
+        h.pointer_to(100.0, 100.0);
+        rescale(&mut h, Scale::Fractional(1.5));
+        let _rx = ask_about(&mut h, "maps-app");
+        land(&mut h);
+        assert_eq!(width(&h), Some(64), "drawn at 2 for 150%");
+        assert!(picture(&h).is_some_and(|c| red(&c)), "the program's icon");
+        rescale(&mut h, Scale::Integer(1));
+        assert_eq!(width(&h), Some(32), "at 100%");
+        rescale(&mut h, Scale::Fractional(1.25));
+        assert_eq!(width(&h), Some(64), "at 125%");
         std::fs::remove_dir_all(&root).unwrap();
     }
 
