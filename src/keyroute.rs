@@ -226,6 +226,8 @@ pub enum KeyRoute {
     IconMove(IconMove, Mods),
     /// Ctrl+Space: the focused icon joins or leaves the selection.
     IconToggle,
+    /// A printing character typed on the icons: type-ahead.
+    IconType(char),
     IconOpen(usize),
     /// Alt+Enter: the icon's Properties, as its menu's Properties row.
     IconProperties(usize),
@@ -638,7 +640,8 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
     }
     // The desktop icons when nothing else has the keyboard: arrows move
     // the selection (Shift extends it, Ctrl moves the focus, Ctrl+Space
-    // flips the focused icon), Enter opens, Alt+Enter shows Properties, Delete
+    // flips the focused icon), a typed letter jumps to the next icon whose
+    // label starts with what was typed, Enter opens, Alt+Enter shows Properties, Delete
     // trashes (Shift+Delete for good), F2 renames, F5 refreshes, the Menu
     // key opens the menu, and Ctrl+A, Ctrl+X, Ctrl+C, Ctrl+V and Ctrl+Z select
     // all, cut, copy, paste and undo. A bound key goes to its bind or global shortcut, so
@@ -687,6 +690,13 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
                     _ => {}
                 }
             }
+        }
+        let typed = (k.syms.first()).and_then(|&s| key_char(s));
+        if modes.has_icons
+            && k.mods & (MOD_CTRL | MOD_ALT | MOD_LOGO) == 0
+            && let Some(c) = typed.filter(|&c| reprisekit::selection::types_ahead(c))
+        {
+            return with(KeyRoute::IconType(c));
         }
     }
     if modes.shortcuts_inhibited {

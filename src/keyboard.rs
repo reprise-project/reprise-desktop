@@ -465,6 +465,7 @@ impl State {
             KeyRoute::Rename => self.rename_key(code, &k.syms),
             KeyRoute::IconMove(dir, mods) => self.navigate(dir, mods),
             KeyRoute::IconToggle => self.toggle_focused_icon(),
+            KeyRoute::IconType(c) => self.type_ahead_icon(c),
             KeyRoute::IconOpen(i) => self.open_selection(i),
             KeyRoute::IconProperties(i) => self.properties_key(i),
             KeyRoute::IconTrash(i) => self.trash_selection(i),

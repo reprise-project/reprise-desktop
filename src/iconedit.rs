@@ -112,6 +112,26 @@ impl State {
         self.relayout_desktop();
     }
 
+    /// A letter typed on the icons: the icon [`TypeAhead::find_in`] picks among the labels, read
+    /// down the columns left to right ([`desktop::free_order`]), becomes the selection.
+    ///
+    /// [`TypeAhead::find_in`]: reprisekit::selection::TypeAhead::find_in
+    pub(crate) fn type_ahead_icon(&mut self, ch: char) {
+        let Some(v) = self.desktop.as_mut() else {
+            return;
+        };
+        let order = desktop::free_order(&v.cells);
+        let mut shown = v.selection.clone();
+        shown.reorder(&order);
+        let labels = order.iter().map(|&i| v.entries[i].label.as_str());
+        let Some(k) = v.typed.find_in(labels, &shown, ch) else {
+            return;
+        };
+        v.focus_ring = true;
+        v.selection.set_only(Some(order[k]));
+        self.relayout_desktop();
+    }
+
     pub(crate) fn open_key_menu(&mut self, focus: Option<usize>) {
         let cell = focus.and_then(|i| Some((i, *self.desktop.as_ref()?.cells.get(i)?)));
         match cell {
