@@ -82,13 +82,13 @@ impl Target {
         name.replace('/', "-")
     }
 
-    /// The launcher's text, shown as `name`, a web address with icon `browser` (else
-    /// `text-html`); None for a path or command a desktop entry cannot hold (a control
-    /// character, a path that is not UTF-8).
-    pub fn launcher(&self, name: &str, browser: Option<&str>) -> Option<String> {
+    /// The launcher's text, shown as `name`, a web address or command with icon `icon` (else
+    /// `text-html` or `application-x-executable`); None for a path or command a desktop entry
+    /// cannot hold (a control character, a path that is not UTF-8).
+    pub fn launcher(&self, name: &str, icon: Option<&str>) -> Option<String> {
         let (icon, command) = match self {
             Target::Web(url) => {
-                return apps::link_text_with(name, url, browser.unwrap_or("text-html"));
+                return apps::link_text_with(name, url, icon.unwrap_or("text-html"));
             }
             Target::App(app) => (
                 app.icon.clone(),
@@ -102,7 +102,10 @@ impl Target {
                 }),
                 apps::open_command_as(path, *is_dir)?,
             ),
-            Target::Command(cmd) => (Some("application-x-executable".into()), cmd.clone()),
+            Target::Command(cmd) => (
+                Some(icon.unwrap_or("application-x-executable").into()),
+                cmd.clone(),
+            ),
         };
         apps::launcher_text(name, icon.as_deref(), Launch::Exec(&command))
     }
@@ -126,6 +129,25 @@ pub fn browser_icon(apps: &[AppEntry]) -> Option<String> {
     ["x-scheme-handler/https", "x-scheme-handler/http"]
         .into_iter()
         .find_map(|mime| crate::props::default_app_entry(mime, apps)?.icon.clone())
+        .filter(|icon| !icon.contains(char::is_control))
+}
+
+/// Shells and launchers whose command line names no program of their own.
+const WRAPPERS: [&str; 5] = ["sh", "bash", "flatpak", "snap", "gtk-launch"];
+
+/// The icon of the program command line `cmd` starts ([`crate::recent::program_of`]: past `env`,
+/// the app of `flatpak run`): that of the entry in `apps` named after it (`foot.desktop` for
+/// `foot -e htop`), else of the first whose `Exec=` starts the same program. None for a shell or
+/// launcher.
+pub fn command_icon(cmd: &str, apps: &[AppEntry]) -> Option<String> {
+    let program = |line: &str| crate::recent::program_of(&apps::exec_argv(line));
+    let want = program(cmd).filter(|p| !WRAPPERS.contains(&p.as_str()))?;
+    let runs =
+        (apps.iter()).filter(|a| a.icon.is_some() && program(&a.exec_line) == Some(want.clone()));
+    let named = |a: &&AppEntry| a.id.stem().to_lowercase() == want;
+    let app = runs.clone().find(named).or_else(|| runs.clone().next())?;
+    app.icon
+        .clone()
         .filter(|icon| !icon.contains(char::is_control))
 }
 
@@ -480,6 +502,78 @@ mod tests {
         assert!(text.contains("\nIcon=firefox\n"), "{text}");
         let text = web.launcher("Example", None).unwrap();
         assert!(text.contains("\nIcon=text-html\n"), "{text}");
+    }
+
+    #[test]
+    fn a_command_shortcut_shows_its_programs_icon() {
+        let entry = |id: &str, text: &str| apps::parse_desktop(text, &id.parse().unwrap()).unwrap();
+        let apps = [
+            entry(
+                "foot-server.desktop",
+                "[Desktop Entry]\nType=Application\nName=Foot Server\nIcon=foot-server\nExec=foot --server\n",
+            ),
+            entry(
+                "foot.desktop",
+                "[Desktop Entry]\nType=Application\nName=Foot\nIcon=foot\nExec=/usr/bin/foot\n",
+            ),
+            entry(
+                "htop.desktop",
+                "[Desktop Entry]\nType=Application\nName=Htop\nIcon=htop\nExec=htop\n",
+            ),
+            entry(
+                "game.desktop",
+                "[Desktop Entry]\nType=Application\nName=Game\nIcon=game\nExec=env WINEPREFIX=/w wine game.exe\n",
+            ),
+            entry(
+                "org.example.Viewer.desktop",
+                "[Desktop Entry]\nType=Application\nName=Viewer\nIcon=org.example.Viewer\nExec=/usr/bin/flatpak run --branch=stable org.example.Viewer\n",
+            ),
+            entry(
+                "org.example.Editor.desktop",
+                "[Desktop Entry]\nType=Application\nName=Editor\nIcon=org.example.Editor\nExec=/usr/bin/flatpak run org.example.Editor\n",
+            ),
+            entry(
+                "script.desktop",
+                "[Desktop Entry]\nType=Application\nName=Script\nIcon=script\nExec=sh -c \"echo hi\"\n",
+            ),
+        ];
+        let icon = |cmd: &str| command_icon(cmd, &apps);
+        assert_eq!(
+            icon("foot -e htop").as_deref(),
+            Some("foot"),
+            "the entry named after it"
+        );
+        assert_eq!(
+            icon("/usr/bin/htop -t").as_deref(),
+            Some("htop"),
+            "by file name"
+        );
+        assert_eq!(icon("date +%s"), None);
+        assert_eq!(
+            icon("env GDK_BACKEND=x11 htop").as_deref(),
+            Some("htop"),
+            "past env and its settings"
+        );
+        assert_eq!(
+            icon("env FOO=1 gimp"),
+            None,
+            "not the icon of another env entry"
+        );
+        assert_eq!(
+            icon("flatpak run org.example.Editor").as_deref(),
+            Some("org.example.Editor"),
+            "the app flatpak runs, not the first Flatpak entry"
+        );
+        assert_eq!(icon("flatpak run org.example.Other"), None);
+        assert_eq!(icon("sh -c 'echo bye'"), None, "a shell names no program");
+        let text = Target::Command("foot -e htop".into())
+            .launcher("foot", icon("foot -e htop").as_deref())
+            .unwrap();
+        assert!(text.contains("\nIcon=foot\n"), "{text}");
+        let text = Target::Command("date".into())
+            .launcher("date", None)
+            .unwrap();
+        assert!(text.contains("\nIcon=application-x-executable\n"), "{text}");
     }
 
     #[test]

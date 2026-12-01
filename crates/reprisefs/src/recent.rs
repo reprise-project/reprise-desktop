@@ -193,7 +193,7 @@ pub fn used_by_app(name: &str, exec: &str, entry: &AppEntry) -> bool {
 /// The program an Exec-style argument vector runs, lowercased: the first
 /// word's file name, past a leading `env` with its options and VAR=value
 /// assignments; for `flatpak run`, the app id after its options.
-fn program_of(argv: &[String]) -> Option<String> {
+pub(crate) fn program_of(argv: &[String]) -> Option<String> {
     let base = |p: &str| p.rsplit('/').next().unwrap_or(p).to_lowercase();
     let mut args = argv.iter().map(String::as_str);
     let mut first = args.next()?;
