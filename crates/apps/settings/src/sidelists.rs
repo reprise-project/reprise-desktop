@@ -123,9 +123,13 @@ impl SettingsApp {
         Reply::redraw()
     }
 
-    /// Tab on a page whose side list comes first: focus runs search field → page list → side list → the form → OK → Cancel → Apply → search field. One part holds the keyboard at a time.
+    /// Tab on a page whose side list comes first: focus runs search field → page list → side list → the form → OK → Cancel → Apply → search field, past a page list that shows no row. One part holds the keyboard at a time.
     pub(crate) fn side_tab(&mut self, back: bool) -> Reply {
         if self.sheet.search_focused {
+            if !back && self.sheet.list_shows_nothing() && self.side_list_after().is_none() {
+                self.focus_side_list(true);
+                return Reply::redraw();
+            }
             let ev = self.sheet.key(form::Key::Tab { back }, None);
             return self.sheet_event(ev);
         }

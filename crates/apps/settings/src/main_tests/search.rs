@@ -218,3 +218,21 @@ fn enter_on_a_greyed_found_control_leaves_the_keyboard_on_the_list() {
     assert_eq!(a.sheet.tabs.open, page);
     assert_eq!(holders(&a), [false, false, true, false]);
 }
+
+/// A query that matches nothing leaves the page list no row: Tab runs between the field and the
+/// open page, its side list first where the page starts on one.
+#[test]
+fn tab_passes_over_a_page_list_that_matches_nothing() {
+    for (page, first) in [(Page::Mouse, PAGE), (Page::DefaultPrograms, SIDE_LIST)] {
+        let (mut a, mut ctx) = (app("search-tab-none"), test_ctx());
+        a.open_page(page, None);
+        find(&mut a, &mut ctx, "qzx");
+        tab(&mut a, &ctx, false);
+        assert_eq!(holders(&a), first, "{page:?}: Tab from the field");
+        tab(&mut a, &ctx, true);
+        assert!(
+            a.sheet.search_focused,
+            "{page:?}: Shift+Tab back to the field"
+        );
+    }
+}

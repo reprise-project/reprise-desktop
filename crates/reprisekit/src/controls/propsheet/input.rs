@@ -49,8 +49,13 @@ impl PropSheet {
     }
 
     /// Give the page list the keyboard from a host part beside the page, as Shift+Tab off the
-    /// page's first stop does; with the open row hidden it opens the first shown page.
+    /// page's first stop does; with the open row hidden it opens the first shown page. A list
+    /// that shows no row passes the keyboard on to the search field.
     pub fn focus_list(&mut self) {
+        if self.list_shows_nothing() {
+            self.tab_to_search();
+            return;
+        }
         self.open_mut().set_focus(None);
         self.search_focused = false;
         self.leave_address();
@@ -147,7 +152,7 @@ impl PropSheet {
             _ => None,
         };
         // In list mode the search field is the stop before the list: Tab runs field, list,
-        // page, field.
+        // page, field. A list that shows no row is no stop.
         match tab {
             Some(true) if self.search_focused && self.has_row() => {
                 self.search_focused = false;
@@ -157,6 +162,13 @@ impl PropSheet {
             Some(back) if self.search_focused => {
                 if back {
                     if !self.open_mut().focus_edge(true) {
+                        return StripKey::None;
+                    }
+                    self.search_focused = false;
+                    return StripKey::Moved;
+                }
+                if self.list_shows_nothing() {
+                    if !self.open_mut().focus_edge(false) {
                         return StripKey::None;
                     }
                     self.search_focused = false;
@@ -178,6 +190,10 @@ impl PropSheet {
             Nav::Tabs => None,
         };
         let r = nav_key(&mut self.tabs, &mut self.pages, key, ctrl_tab, list);
+        if tab == Some(true) && !was && self.tabs.focused && self.list_shows_nothing() {
+            self.tab_to_search();
+            return StripKey::Moved;
+        }
         if tab == Some(false) && !was && self.tabs.focused {
             if self.has_row() {
                 self.edit_address();
@@ -206,6 +222,11 @@ impl PropSheet {
         }
         let pick = self.first_shown()?;
         Some(self.land(pick))
+    }
+
+    /// The page list's filter hides every row, so it is no stop in the Tab cycle.
+    pub fn list_shows_nothing(&self) -> bool {
+        matches!(&self.nav, Nav::List(list) if list.shows_none())
     }
 
     /// The first live row the page list shows, where Home on it lands.

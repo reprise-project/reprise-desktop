@@ -627,3 +627,27 @@ fn the_list_takes_the_keyboard_on_the_first_shown_row_when_the_open_page_hides()
         "a shown open page keeps its row"
     );
 }
+
+/// A search that matches nothing leaves the list no row to hold the keyboard: Tab and Shift+Tab
+/// pass over it between the field and the page.
+#[test]
+fn tab_passes_over_a_list_that_shows_no_row() {
+    let focused = |s: &PropSheet| s.open().focus().map(|f| s.open().items[f].id);
+    let mut s = filtered_link_sheet([false; 3], [false; 2]);
+    s.focus_search();
+    s.key(form::Key::Edit(EditKey::Insert("qzx".into())), None);
+    s.key(form::Key::Tab { back: false }, None);
+    assert!(!s.tabs.focused && !s.search_focused);
+    assert_eq!(focused(&s), Some("check"), "the page's first control");
+    s.key(form::Key::Tab { back: true }, None);
+    assert!(
+        s.search_focused && !s.tabs.focused,
+        "Shift+Tab off the page to the field"
+    );
+    s.focus_control("check");
+    s.focus_list();
+    assert!(
+        s.search_focused && !s.tabs.focused,
+        "a host's Shift+Tab off a side list to the field"
+    );
+}
