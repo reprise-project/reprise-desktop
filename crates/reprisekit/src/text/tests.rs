@@ -60,6 +60,12 @@ fn ellipsize_showing_gives_up_below_its_least_characters() {
     assert_eq!(cut(w("...")), None, "nor do the dots alone");
     assert_eq!(cut(0), None);
     assert_eq!(r.ellipsize_showing("", 0, false, 11).as_deref(), Some(""));
+    let accent = "e\u{301}xplorer";
+    assert_eq!(
+        r.ellipsize_showing(accent, w("e\u{301}..."), false, 11),
+        None,
+        "a letter and its accent are one character"
+    );
 }
 
 #[test]
