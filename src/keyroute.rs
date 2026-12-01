@@ -23,6 +23,7 @@ use crate::config::{Action, Keybind};
 use crate::desktop::IconMove;
 use crate::keys::*;
 use crate::popups::Popup;
+use reprisekit::selection::Mods;
 
 /// One key event, decoded: every keysym the key produces, the same
 /// keysyms lowercased (binds and the switcher match on those), the
@@ -220,7 +221,11 @@ pub enum KeyRoute {
     /// The taskbar with the keyboard takes the press (its first keysym).
     Taskbar(u32),
     Rename,
-    IconMove(IconMove),
+    /// An arrow, Home or End on the icons: Shift extends the selection from its anchor, Ctrl
+    /// moves the focus alone.
+    IconMove(IconMove, Mods),
+    /// Ctrl+Space: the focused icon joins or leaves the selection.
+    IconToggle,
     IconOpen(usize),
     /// Alt+Enter: the icon's Properties, as its menu's Properties row.
     IconProperties(usize),
@@ -632,7 +637,8 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
         });
     }
     // The desktop icons when nothing else has the keyboard: arrows move
-    // the selection, Enter opens, Alt+Enter shows Properties, Delete
+    // the selection (Shift extends it, Ctrl moves the focus, Ctrl+Space
+    // flips the focused icon), Enter opens, Alt+Enter shows Properties, Delete
     // trashes (Shift+Delete for good), F2 renames, F5 refreshes, the Menu
     // key opens the menu, and Ctrl+A, Ctrl+X, Ctrl+C, Ctrl+V and Ctrl+Z select
     // all, cut, copy, paste and undo. A bound key goes to its bind or global shortcut, so
@@ -645,7 +651,11 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
         if modes.has_icons
             && let Some(dir) = k.syms.iter().find_map(|&s| icon_move_for(s))
         {
-            return with(KeyRoute::IconMove(dir));
+            let mods = Mods {
+                ctrl: k.mods & MOD_CTRL != 0,
+                shift: k.mods & MOD_SHIFT != 0,
+            };
+            return with(KeyRoute::IconMove(dir, mods));
         }
         for key in k.keys() {
             match (key, k.mods) {
@@ -653,6 +663,7 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
                     return with(KeyRoute::IconMenu(modes.selected_icon));
                 }
                 (KEY_a, MOD_CTRL) if modes.has_icons => return with(KeyRoute::IconSelectAll),
+                (KEY_space, MOD_CTRL) if modes.has_icons => return with(KeyRoute::IconToggle),
                 (KEY_v, MOD_CTRL) => return with(KeyRoute::IconPaste),
                 (KEY_z, MOD_CTRL) => return with(KeyRoute::IconUndo),
                 (KEY_F5, 0) => return with(KeyRoute::IconRefresh),

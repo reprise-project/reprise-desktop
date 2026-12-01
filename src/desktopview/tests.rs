@@ -2342,12 +2342,70 @@ fn a_new_folder_is_selected_in_rename_and_ctrl_z_undoes_the_rename_then_the_fold
 }
 
 fn ctrl_z(h: &mut crate::harness::Harness) {
-    const CTRL: u32 = 29;
-    const Z: u32 = 44;
-    h.key(CTRL, true);
-    h.key(Z, true);
-    h.key(Z, false);
-    h.key(CTRL, false);
+    chord(h, &[CTRL], 44);
+}
+
+/// Evdev codes of the keys the desktop key tests press.
+const CTRL: u32 = 29;
+const SHIFT: u32 = 42;
+const SPACE: u32 = 57;
+const DOWN: u32 = 108;
+
+/// Evdev key `code` pressed and let go while `mods` are held.
+fn chord(h: &mut crate::harness::Harness, mods: &[u32], code: u32) {
+    for &m in mods {
+        h.key(m, true);
+    }
+    h.key(code, true);
+    h.key(code, false);
+    for &m in mods.iter().rev() {
+        h.key(m, false);
+    }
+}
+
+fn selected_names(h: &crate::harness::Harness) -> Vec<&str> {
+    let v = h.state.desktop.as_ref().unwrap();
+    v.selection
+        .set
+        .iter()
+        .map(|&i| v.entries[i].name.as_str())
+        .collect()
+}
+
+#[test]
+fn shift_down_extends_the_desktop_selection_and_ctrl_space_flips_the_focused_icon() {
+    let files = ["a.txt", "b.txt", "c.txt", "d.txt"];
+    let cells = [("a.txt", 0), ("c.txt", 1), ("d.txt", 2), ("b.txt", 3)]
+        .map(|(name, row)| (name.to_string(), (3, row)));
+    let (mut h, _desk) = desktop_saved("desktop-shift-arrows", &files, cells.into());
+    h.state.select_icon(Some(icon(&h, "a.txt")));
+    chord(&mut h, &[SHIFT], DOWN);
+    chord(&mut h, &[SHIFT], DOWN);
+    assert_eq!(
+        selected_names(&h),
+        ["a.txt", "c.txt", "d.txt"],
+        "the range runs down the column, not by name"
+    );
+
+    chord(&mut h, &[CTRL], DOWN);
+    assert_eq!(
+        selected_names(&h),
+        ["a.txt", "c.txt", "d.txt"],
+        "Ctrl+Down moves the focus alone"
+    );
+    let focus = h.state.desktop.as_ref().unwrap().selection.focus;
+    assert_eq!(focus, Some(icon(&h, "b.txt")));
+    chord(&mut h, &[CTRL], SPACE);
+    assert_eq!(selected_names(&h), files);
+    chord(&mut h, &[CTRL], SPACE);
+    assert_eq!(selected_names(&h), ["a.txt", "c.txt", "d.txt"]);
+
+    chord(&mut h, &[], DOWN);
+    assert_eq!(
+        selected_names(&h).len(),
+        1,
+        "a plain arrow selects one icon"
+    );
 }
 
 /// A desktop in a fresh scratch folder `name` holding `files`.

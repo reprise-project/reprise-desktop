@@ -211,7 +211,7 @@ fn precedence_runs_vt_lock_interaction_switcher_menu_dialog_rename_icons_binds_c
     m.selected_icon = None;
     assert_eq!(
         r(&m, &press(KEY_Down, 0)),
-        KeyRoute::IconMove(IconMove::Down)
+        KeyRoute::IconMove(IconMove::Down, Mods::default())
     );
     m.desktop_has_keyboard = false;
     assert_eq!(
@@ -2116,8 +2116,45 @@ fn icons_need_the_desktop_to_hold_the_keyboard() {
     assert_eq!(r(&m, &press(KEY_Delete, 0)), KeyRoute::IconTrash(2));
     assert_eq!(
         r(&m, &press(KEY_Home, 0)),
-        KeyRoute::IconMove(IconMove::Home)
+        KeyRoute::IconMove(IconMove::Home, Mods::default())
     );
+}
+
+#[test]
+fn shift_and_ctrl_arrows_and_ctrl_space_reach_the_icons_with_their_modifiers() {
+    let m = Modes {
+        desktop_has_keyboard: true,
+        has_icons: true,
+        selected_icon: Some(2),
+        ..Modes::default()
+    };
+    let shift = Mods {
+        ctrl: false,
+        shift: true,
+    };
+    let ctrl = Mods {
+        ctrl: true,
+        shift: false,
+    };
+    assert_eq!(
+        r(&m, &press(KEY_Down, MOD_SHIFT)),
+        KeyRoute::IconMove(IconMove::Down, shift)
+    );
+    assert_eq!(
+        r(&m, &press(KEY_End, MOD_SHIFT)),
+        KeyRoute::IconMove(IconMove::End, shift)
+    );
+    assert_eq!(
+        r(&m, &press(KEY_Up, MOD_CTRL)),
+        KeyRoute::IconMove(IconMove::Up, ctrl)
+    );
+    assert_eq!(r(&m, &press(KEY_space, MOD_CTRL)), KeyRoute::IconToggle);
+    let empty = Modes {
+        has_icons: false,
+        selected_icon: None,
+        ..m
+    };
+    assert_eq!(r(&empty, &press(KEY_space, MOD_CTRL)), KeyRoute::Client);
 }
 
 #[test]
@@ -2221,7 +2258,7 @@ fn a_bound_arrow_runs_its_bind_over_the_desktop_icons() {
     );
     assert_eq!(
         route(&m, &press(KEY_Right, 0), &binds, &[]).route,
-        KeyRoute::IconMove(IconMove::Right)
+        KeyRoute::IconMove(IconMove::Right, Mods::default())
     );
 }
 

@@ -122,7 +122,8 @@ impl State {
                     mods == Mods::default() && view.selection.len() > 1 && view.selection.is(i);
                 view.press = in_set.then_some(Press::Icon(i));
                 if !in_set {
-                    view.selection.click(i, mods);
+                    let order = desktop::free_order(&view.cells);
+                    view.selection.click_in(&order, i, mods);
                 }
                 if mods == Mods::default() {
                     match single {

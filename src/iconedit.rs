@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use reprisefs::undo::{EntryId, NoBin, SharedUndo, Undoable, file_id};
+use reprisekit::selection::Mods;
 use reprisekit::textedit::EditKey;
 use reprisekit::tr;
 use smithay::input::keyboard::Keycode;
@@ -78,17 +79,36 @@ impl State {
         self.relayout_desktop();
     }
 
-    /// Move the icon selection with an arrow (or Home/End) by the icons'
-    /// on-screen positions; the focus ring shows from now on.
-    pub(crate) fn navigate(&mut self, dir: IconMove) {
-        let next = match self.desktop.as_mut() {
-            Some(v) => {
-                v.focus_ring = true;
-                desktop::move_free_selection(v.selection.focus, &v.cells, dir)
-            }
-            None => return,
+    /// Move the icon focus with an arrow (or Home/End) by the icons' on-screen positions, `mods`
+    /// deciding the selection as in Explorer's list, a Shift range running down the columns; the
+    /// focus ring shows from now on.
+    pub(crate) fn navigate(&mut self, dir: IconMove, mods: Mods) {
+        let Some(v) = self.desktop.as_mut() else {
+            return;
         };
-        self.select_icon(next);
+        v.focus_ring = true;
+        if let Some(to) = desktop::move_free_selection(v.selection.focus, &v.cells, dir) {
+            let order = desktop::free_order(&v.cells);
+            v.selection.move_focus_in(&order, to, mods);
+        }
+        self.relayout_desktop();
+    }
+
+    /// Ctrl+Space: the focused icon joins or leaves the selection, the first icon taking the focus
+    /// when none has it.
+    pub(crate) fn toggle_focused_icon(&mut self) {
+        let Some(v) = self.desktop.as_mut() else {
+            return;
+        };
+        v.focus_ring = true;
+        v.selection.enter(v.entries.len());
+        if let Some(i) = v.selection.focus {
+            let ctrl = Mods {
+                ctrl: true,
+                shift: false,
+            };
+            v.selection.click(i, ctrl);
+        }
         self.relayout_desktop();
     }
 
