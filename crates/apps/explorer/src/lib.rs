@@ -12,6 +12,7 @@ mod acting;
 mod bin_props;
 mod browse;
 mod checksums;
+mod choosedetails;
 mod chrome;
 mod commands;
 mod copydlg;
@@ -1146,18 +1147,21 @@ impl Explorer {
         lay
     }
 
-    /// The column each of Arrange Icons by's rows sorts, wherever a drag has moved it; empty
-    /// for a listing without each row's column.
-    fn sort_cols(&self) -> Vec<usize> {
+    /// The column each of Arrange Icons by's rows sorts, wherever a drag has moved it, None for
+    /// a folder's (or its search's) hidden column; empty for another listing without each row's
+    /// column.
+    fn sort_cols(&self) -> Vec<Option<usize>> {
         let rows = match self.place == Place::RecycleBin {
             true => shellview::bin_fields(),
             false => shellview::details_fields(),
         };
         let at = |f: &shellview::Field| self.sv.fields.iter().position(|g| g == f);
-        rows.iter()
-            .map(at)
-            .collect::<Option<_>>()
-            .unwrap_or_default()
+        let cols: Vec<Option<usize>> = rows.iter().map(at).collect();
+        let folder = self.folder_columns() || self.search.shown().is_some();
+        match folder || cols.iter().all(Option::is_some) {
+            true => cols,
+            false => Vec::new(),
+        }
     }
 
     fn menu_state(&self) -> MenuState {
@@ -1201,6 +1205,7 @@ impl Explorer {
             allow_launching: false,
             paste_into_zip: false,
             zip_password: None,
+            choose_details: self.folder_columns(),
             into_zip: self.zip_view().is_some(),
             relabel: (self.sv.selection.single()).is_some_and(|i| self.relabel_target(i).is_some()),
             pinned: None,
@@ -2167,21 +2172,82 @@ impl Explorer {
         true
     }
 
-    /// Column widths, their order and the sort are saved only for a folder's own columns, never
-    /// the bin's.
+    /// Column widths, their order, which show and the sort are saved only for a folder's own
+    /// columns, never the bin's or a search's.
     pub(crate) fn folder_columns(&self) -> bool {
-        settings::same_fields(&self.sv.fields, &shellview::details_fields())
+        settings::same_fields(&self.sv.fields, &self.settings.folder_fields())
     }
 
     /// A Details title dragged to move column `from` to `to`; a folder keeps the order.
     pub(crate) fn move_column(&mut self, from: usize, to: usize) {
+        let folder = self.folder_columns();
         shellview::move_column(&mut self.sv, from, to);
-        if self.folder_columns() {
-            self.settings.order = (self.sv.fields.iter())
-                .map(|f| f.key().to_string())
-                .collect();
+        if folder {
+            self.settings.keep_shown_order(&self.sv.fields);
             self.settings_dirty = true;
         }
+    }
+
+    /// The header menu's rows: a folder's every column in its order, each but Name showing or
+    /// hiding; any other listing's columns, fixed.
+    pub(crate) fn header_rows(&self) -> Vec<crate::menus::HeaderRow> {
+        let row = |title: String, shown, toggles| crate::menus::HeaderRow {
+            title,
+            shown,
+            toggles,
+        };
+        if !self.folder_columns() {
+            return (self.sv.columns.iter())
+                .map(|c| row(c.title.clone(), true, None))
+                .collect();
+        }
+        let order = self.settings.folder_order();
+        (settings::columns_for(&order).into_iter().zip(order))
+            .map(|(c, f)| {
+                row(
+                    c.title,
+                    !self.settings.is_hidden(f),
+                    (f != Field::Name).then_some(f),
+                )
+            })
+            .collect()
+    }
+
+    /// Shows or hides a folder's Details column `field`; Name stays. True when it changed.
+    pub(crate) fn toggle_column(&mut self, field: Field) -> bool {
+        if field == Field::Name || !self.folder_columns() {
+            return false;
+        }
+        let hide = !self.settings.is_hidden(field);
+        self.settings.set_hidden(field, hide);
+        self.relay_folder_columns(&[]);
+        true
+    }
+
+    /// Lays a folder's Details out again from the settings after its shown columns or their
+    /// order changed: a column in `widths` takes that width, any other still shown keeps its
+    /// own, and the sort follows its column.
+    pub(crate) fn relay_folder_columns(&mut self, widths: &[(Field, i32)]) {
+        let now: Vec<(Field, i32)> = (self.sv.fields.iter().copied())
+            .zip(self.sv.columns.iter().map(|c| c.width))
+            .collect();
+        let fields = self.settings.folder_fields();
+        let mut cols = self.settings.folder_columns();
+        for (c, f) in cols.iter_mut().zip(&fields) {
+            let width = |of: &[(Field, i32)]| of.iter().find(|(g, _)| g == f).map(|&(_, w)| w);
+            if let Some(w) = width(widths).or_else(|| width(&now)) {
+                c.width = w.max(reprisekit::controls::listview::MIN_COL_W);
+            }
+        }
+        shellview::cancel_move(&mut self.sv);
+        self.sv.columns = cols;
+        self.sv.fields = fields;
+        self.sv.sort = Some(self.settings.folder_sort());
+        if !widths.is_empty() {
+            (self.settings).keep_widths(&self.sv.fields, &self.sv.columns);
+        }
+        self.settings_dirty = true;
+        self.resort();
     }
 
     /// A newly opened listing's Name starts at its saved width and grows to its longest name

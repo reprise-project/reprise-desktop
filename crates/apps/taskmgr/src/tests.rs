@@ -743,9 +743,9 @@ fn select_columns_opens_from_the_processes_page_only() {
     let kids = t.children();
     assert_eq!(kids.len(), 1);
     assert!(kids[0].modal && kids[0].title == "Select Columns");
-    let rows = t.pick.as_ref().unwrap().rows();
-    assert_eq!(rows[0], (ProcColumn::Name, true));
-    assert!(rows.contains(&(ProcColumn::CommandLine, false)));
+    let rows = t.pick.as_mut().unwrap().rows();
+    assert_eq!(rows[0], (ProcColumn::Name, true, None));
+    assert!(rows.contains(&(ProcColumn::CommandLine, false, None)));
     let mut tree = Tree::window("Select Columns", selectcols::CLIENT);
     Extended::access(&mut t, PICK, &mut tree, &ctx);
     let option = reprisekit::access::accesskit::Role::ListBoxOption;
@@ -1084,7 +1084,7 @@ fn a_dragged_processes_title_moves_its_column_and_the_order_is_kept() {
     let mem = columns::text(ProcColumn::Memory, &t.proc_rows[0]);
     assert_eq!(t.procs.view.rows[0].cells[2], mem, "cells follow the order");
     t.act(Act::SelectColumns);
-    let shown: Vec<ProcColumn> = (t.pick.as_ref().unwrap().rows().into_iter())
+    let shown: Vec<ProcColumn> = (t.pick.as_mut().unwrap().rows().into_iter())
         .take_while(|r| r.1)
         .map(|r| r.0)
         .collect();

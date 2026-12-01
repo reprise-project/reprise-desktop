@@ -286,6 +286,8 @@ pub enum Dialog {
     /// New > Shortcut's wizard.
     NewShortcut(Box<crate::newshortcut::ShortcutWizard>),
     AddFavorite(Box<crate::favorites::AddFavorite>),
+    /// View > Choose Details...
+    ChooseDetails(Box<crate::choosedetails::Pick>),
     Organize(Box<crate::favorites::Organize>),
     /// Connect to Server, typed into or showing a connection under way.
     Connect(Box<crate::shares::ConnectBox>),
@@ -384,6 +386,7 @@ impl Dialog {
             Dialog::BatchRename(_) => tr!("dialogs-title-rename"),
             Dialog::NewShortcut(_) => reprisekit::controls::newshortcut::title().to_string(),
             Dialog::AddFavorite(_) => favorites::add_title().to_string(),
+            Dialog::ChooseDetails(_) => tr!("dialogs-title-choose-details"),
             Dialog::Organize(_) => favorites::organize_title().to_string(),
             Dialog::Connect(_) => reprisekit::controls::netconnect::connect_title().to_string(),
             Dialog::Login(b) => crate::shares::login_title(&b.host),
@@ -429,6 +432,7 @@ impl Dialog {
             | Dialog::BatchRename(_)
             | Dialog::NewShortcut(_)
             | Dialog::AddFavorite(_)
+            | Dialog::ChooseDetails(_)
             | Dialog::Organize(_)
             | Dialog::Question { .. }
             | Dialog::Paste(_)
@@ -1060,6 +1064,7 @@ impl Explorer {
             | Dialog::BatchRename(_)
             | Dialog::NewShortcut(_)
             | Dialog::AddFavorite(_)
+            | Dialog::ChooseDetails(_)
             | Dialog::Organize(_)
             | Dialog::Connect(_)
             | Dialog::Login(_)
@@ -1166,6 +1171,7 @@ impl Explorer {
                     Dialog::BatchRename(_) => u.size(reprisekit::controls::batchrename::CLIENT),
                     Dialog::NewShortcut(_) => u.size(reprisekit::controls::newshortcut::CLIENT),
                     Dialog::AddFavorite(_) => u.size(reprisekit::controls::namebox::CLIENT),
+                    Dialog::ChooseDetails(_) => u.size(crate::choosedetails::CLIENT),
                     Dialog::Organize(_) => u.size(favorites::CLIENT),
                     Dialog::Connect(_) => u.size(reprisekit::controls::netconnect::CONNECT_CLIENT),
                     Dialog::Login(b) => u.size(reprisekit::controls::netconnect::login_client(
@@ -1292,6 +1298,7 @@ impl Explorer {
             Some(Dialog::About(f, _)) => f,
             Some(Dialog::BatchRename(b)) => &b.form,
             Some(Dialog::AddFavorite(a)) => &a.name.form,
+            Some(Dialog::ChooseDetails(p)) => &p.form,
             Some(Dialog::Organize(o)) => &o.form,
             Some(Dialog::Connect(b)) => &b.form,
             Some(Dialog::Login(b)) => &b.form,
@@ -1355,6 +1362,7 @@ impl Explorer {
             Some(Dialog::About(f, _)) => f,
             Some(Dialog::BatchRename(b)) => &b.form,
             Some(Dialog::AddFavorite(a)) => &a.name.form,
+            Some(Dialog::ChooseDetails(p)) => &p.form,
             Some(Dialog::Organize(o)) => &o.form,
             Some(Dialog::Connect(b)) => &b.form,
             Some(Dialog::Login(b)) => &b.form,
@@ -1369,6 +1377,9 @@ impl Explorer {
         };
         let px = self.forms.fonts.size_px;
         repriseapp::oneshot::access_form(form, tree, &self.dialog_text, px);
+        if let Some(Dialog::ChooseDetails(p)) = self.dialogs.up() {
+            p.access(tree);
+        }
     }
 
     /// The dialog's own event loop. Every box closes on its cancel
@@ -1422,6 +1433,7 @@ impl Explorer {
             Some(Dialog::BatchRename(b)) => Some(&mut b.form),
             Some(Dialog::NewShortcut(w)) => Some(&mut w.wizard.wizard.form),
             Some(Dialog::AddFavorite(a)) => Some(&mut a.name.form),
+            Some(Dialog::ChooseDetails(p)) => Some(&mut p.form),
             Some(Dialog::Organize(o)) => Some(&mut o.form),
             _ => None,
         };
@@ -1512,6 +1524,9 @@ impl Explorer {
         }
         if let Dialog::AddFavorite(_) = d {
             return self.add_favorite_answered(out, ctx);
+        }
+        if let Dialog::ChooseDetails(_) = d {
+            return self.choose_details_answered(out, ctx);
         }
         if let Dialog::Organize(_) = d {
             return self.organize_answered(out, ctx);
@@ -1619,6 +1634,7 @@ impl Explorer {
             | Dialog::BatchRename(_)
             | Dialog::NewShortcut(_)
             | Dialog::AddFavorite(_)
+            | Dialog::ChooseDetails(_)
             | Dialog::Organize(_)
             | Dialog::Connect(_)
             | Dialog::Login(_)
@@ -1726,6 +1742,7 @@ impl Explorer {
             | Dialog::BatchRename(_)
             | Dialog::NewShortcut(_)
             | Dialog::AddFavorite(_)
+            | Dialog::ChooseDetails(_)
             | Dialog::Organize(_)
             | Dialog::Question {
                 about: crate::shares::Asking::Disconnect(_),

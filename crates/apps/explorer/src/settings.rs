@@ -48,7 +48,11 @@ pub struct Settings {
     pub columns: BTreeMap<String, i32>,
     /// A folder's Details columns by [`Field::key`], Name first; empty means the built-in
     /// order.
+    #[serde(deserialize_with = "keys_or_none")]
     pub order: Vec<String>,
+    /// The folder Details columns hidden, by [`Field::key`]; Name never hides.
+    #[serde(deserialize_with = "keys_or_none")]
+    pub hidden: Vec<String>,
     /// Which task pane sections the user has collapsed, by title. A
     /// title that is not here is open, so a new section needs no entry.
     pub pane_open: BTreeMap<String, bool>,
@@ -76,6 +80,7 @@ impl Default for Settings {
             window: (792, 573),
             columns: BTreeMap::new(),
             order: Vec::new(),
+            hidden: Vec::new(),
             pane_open: BTreeMap::new(),
         }
     }
@@ -114,6 +119,14 @@ impl Settings {
         if self.order_fields().is_none() {
             self.order.clear();
         }
+        let mut seen = Vec::new();
+        self.hidden.retain(|k| {
+            let keep = Field::from_key(k)
+                .is_some_and(|f| f != Field::Name && shellview::details_fields().contains(&f))
+                && !seen.contains(k);
+            seen.push(k.clone());
+            keep
+        });
         self
     }
 
@@ -131,10 +144,49 @@ impl Settings {
         (whole && fields.first() == Some(&Field::Name)).then_some(fields)
     }
 
-    /// A folder's Details fields in the saved order.
-    pub fn folder_fields(&self) -> Vec<Field> {
+    /// Every folder Details field in the saved order, hidden ones too.
+    pub fn folder_order(&self) -> Vec<Field> {
         self.order_fields()
             .unwrap_or_else(shellview::details_fields)
+    }
+
+    /// A folder's shown Details fields in the saved order.
+    pub fn folder_fields(&self) -> Vec<Field> {
+        let mut fields = self.folder_order();
+        fields.retain(|f| !self.is_hidden(*f));
+        fields
+    }
+
+    pub fn is_hidden(&self, field: Field) -> bool {
+        self.hidden.iter().any(|k| k == field.key())
+    }
+
+    /// Shows or hides folder column `field`; Name stays. A hidden sort column sorts by Name
+    /// again.
+    pub fn set_hidden(&mut self, field: Field, hide: bool) {
+        if field == Field::Name || self.is_hidden(field) == hide {
+            return;
+        }
+        match hide {
+            true => self.hidden.push(field.key().to_string()),
+            false => self.hidden.retain(|k| k != field.key()),
+        }
+        if hide && self.sort_field() == Some(field) {
+            self.sort = (Field::Name.key().to_string(), true);
+        }
+    }
+
+    /// Keeps `shown`, the shown folder fields in a new order, as the order; each hidden field
+    /// keeps its place among them.
+    pub fn keep_shown_order(&mut self, shown: &[Field]) {
+        let mut next = shown.iter();
+        self.order = (self.folder_order().into_iter())
+            .map(|f| match self.is_hidden(f) {
+                true => f,
+                false => next.next().copied().unwrap_or(f),
+            })
+            .map(|f| f.key().to_string())
+            .collect();
     }
 
     /// A folder's Details columns in the saved order at the saved widths.
@@ -154,18 +206,23 @@ impl Settings {
 
     /// Keeps the widths of `cols`, laid out as `fields`, that differ from their built-in ones.
     pub fn keep_widths(&mut self, fields: &[Field], cols: &[listview::Column]) {
-        for (f, built_in) in shellview::details_fields()
-            .iter()
-            .zip(shellview::details_columns())
-        {
-            let Some(i) = fields.iter().position(|g| g == f) else {
-                continue;
-            };
-            match cols.get(i).map(|c| c.width) {
-                Some(w) if w != built_in.width => self.columns.insert(f.key().to_string(), w),
-                _ => self.columns.remove(f.key()),
-            };
+        for (f, c) in fields.iter().zip(cols) {
+            self.keep_width(*f, c.width);
         }
+    }
+
+    /// Keeps folder column `field`'s width `w` when it differs from the built-in one.
+    pub fn keep_width(&mut self, field: Field, w: i32) {
+        let all = shellview::details_fields();
+        let Some(built_in) = (all.iter().position(|&g| g == field))
+            .and_then(|i| shellview::details_columns().get(i).map(|c| c.width))
+        else {
+            return;
+        };
+        match w != built_in {
+            true => self.columns.insert(field.key().to_string(), w),
+            false => self.columns.remove(field.key()),
+        };
     }
 
     /// The field the folder sort is by, None for a key this build doesn't know.
@@ -229,6 +286,21 @@ fn widths_by_key<'de, D: Deserializer<'de>>(d: D) -> Result<BTreeMap<String, i32
             .map(|f| f.key().to_string())
             .zip(w)
             .collect(),
+    })
+}
+
+/// A list of field keys, or none for any other value, so a broken one leaves the file's other
+/// keys alone.
+fn keys_or_none<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Keys {
+        Keys(Vec<String>),
+        Other(serde::de::IgnoredAny),
+    }
+    Ok(match Keys::deserialize(d)? {
+        Keys::Keys(keys) => keys,
+        Keys::Other(_) => Vec::new(),
     })
 }
 
@@ -411,6 +483,54 @@ mod tests {
                 "{broken}: Type keeps its width"
             );
         }
+    }
+
+    #[test]
+    fn hidden_columns_round_trip_and_a_broken_entry_is_dropped() {
+        let s = toml::from_str::<Settings>(
+            "hidden = [\"size\", \"name\", \"deleted\", \"bogus\", \"size\", \"modified\"]\n",
+        )
+        .unwrap()
+        .clamped();
+        assert_eq!(
+            s.hidden,
+            ["size", "modified"],
+            "Name, other kinds' and repeats go"
+        );
+        assert_eq!(s.folder_fields(), [Field::Name, Field::Kind]);
+        assert_eq!(s.folder_order(), shellview::details_fields());
+        let back = toml::from_str::<Settings>(&toml::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back, s);
+    }
+
+    #[test]
+    fn a_hidden_or_order_value_that_is_no_list_of_keys_drops_only_that_key() {
+        for broken in ["hidden = \"size\"", "hidden = [1]", "order = 3"] {
+            let s = toml::from_str::<Settings>(&format!("{broken}\nwindow = [800, 500]\n"))
+                .unwrap()
+                .clamped();
+            assert_eq!(s.window, (800, 500), "{broken}: the window size stays");
+            assert!(s.hidden.is_empty() && s.order.is_empty(), "{broken}");
+        }
+    }
+
+    #[test]
+    fn hiding_the_sort_column_sorts_by_name_and_name_never_hides() {
+        let mut s = Settings {
+            sort: (Field::Size.key().to_string(), false),
+            ..Settings::default()
+        };
+        s.set_hidden(Field::Kind, true);
+        assert_eq!(s.sort_field(), Some(Field::Size));
+        s.set_hidden(Field::Size, true);
+        assert_eq!(s.sort, (Field::Name.key().to_string(), true));
+        s.set_hidden(Field::Name, true);
+        assert!(!s.is_hidden(Field::Name));
+        s.set_hidden(Field::Size, false);
+        assert_eq!(
+            s.folder_fields(),
+            [Field::Name, Field::Size, Field::Modified]
+        );
     }
 
     #[test]

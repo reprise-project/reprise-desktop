@@ -796,6 +796,11 @@ arrange-monitor-arrangement = Monitor arrangement
 
 
 
+## A view's column picker: Task Manager's Select Columns, Explorer's Choose Details
+columnpick-move-up = Move &Up
+columnpick-move-down = Move &Down
+columnpick-width = &Width of selected column (in pixels):
+
 ## favorites
 favorites-favorites-shared-with-gtk-programs-file = &Favorites, shared with GTK programs' file dialogs:
 favorites-delete = &Delete

@@ -579,8 +579,8 @@ impl Explorer {
             let sl = self.view_layout(lay.view, ctx);
             let hit = shellview::hit(&self.sv, &sl, x, y);
             if let shellview::Hit::Header(col) | shellview::Hit::Divider(col) = hit {
-                let titles: Vec<String> = self.sv.columns.iter().map(|c| c.title.clone()).collect();
-                let menu = crate::menus::header_menu(&titles, col);
+                let menu =
+                    crate::menus::header_menu(&self.header_rows(), col, self.folder_columns());
                 self.popup = Some(Popup::new((x, y), menu, ctx, false));
                 return Reply::redraw();
             }
