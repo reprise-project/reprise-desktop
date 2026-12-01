@@ -6,8 +6,8 @@ use std::cmp::Ordering;
 
 use reprisekit::tr;
 
+use crate::kb_text;
 use crate::sample::{Io, ProcRow};
-use crate::{grouped, kb_text};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Column {
@@ -244,7 +244,7 @@ pub fn command_line(p: &ProcRow) -> String {
 
 /// A rate in bytes per second as the Disk column writes it.
 pub fn rate_text(bytes: u64) -> String {
-    format!("{} KB/s", grouped(bytes / 1024))
+    tr!("rate-kbs", kb = bytes / 1024)
 }
 
 /// `col`'s figure out of a process's reads and writes, for the four split disk columns.
