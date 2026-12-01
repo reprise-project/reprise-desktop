@@ -357,6 +357,10 @@ fn start(
             e.password = e.password.or(password);
         }
         feed(state, Event::Start { critical });
+        // The box may lie under the window the user turned to.
+        if let Some(i) = prompt_index(state) {
+            state.raise_dialog(i);
+        }
         return;
     }
     log::info!(
@@ -4569,6 +4573,110 @@ mod tests {
                 &Refused::Failed("Unit hibernate.target is masked.".into())
             ),
             "Reprise could not hibernate the computer.\n\nUnit hibernate.target is masked."
+        );
+    }
+
+    #[test]
+    fn the_box_steps_behind_the_window_the_user_turns_to_and_comes_back_up() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let notepad = h.map_titled(&mut c, "reprise.notepad", "notes.txt - Notepad", (400, 300));
+        h.map_modal(&mut c, "reprise.notepad", notepad, (300, 200));
+        let w = h.state.focused.expect("Save As has the keyboard");
+        asking(&mut h, Goal::LogOff);
+        hear(&mut h.state, vec![job()]);
+        let i = prompt_index(&h.state).expect("the box");
+        let (id, tree) = (h.state.dialogs.views[i].id, h.state.dialogs.views[i].tree);
+        assert!(
+            h.state.dialogs.views[i].dialog.on_taskbar(),
+            "a task button"
+        );
+        let window_over =
+            |h: &crate::harness::Harness| draws_over(h, h.state.win(w).unwrap().tree, tree);
+        assert!(!window_over(&h), "the box opens over the focused Save As");
+        h.state.focus_window(w);
+        assert!(window_over(&h), "Save As, turned to, stands over it");
+        assert!(!h.state.dialog_has_keyboard());
+        h.state.focus_dialog(id);
+        assert!(!window_over(&h), "its task button brings it back up");
+        assert!(h.state.dialog_has_keyboard());
+        h.state.focus_window(w);
+        start(
+            &mut h.state,
+            Goal::LogOff,
+            None,
+            Aim::Clear,
+            Updates::Leave,
+            false,
+            Origin::Console,
+            Password::No,
+        );
+        assert!(!window_over(&h), "Log Off again brings it up");
+        assert!(h.state.dialog_has_keyboard());
+    }
+
+    /// Whether node `a` draws over node `b`: later in the scene's paint order.
+    fn draws_over(
+        h: &crate::harness::Harness,
+        a: impl Into<reprisescene::NodeId>,
+        b: impl Into<reprisescene::NodeId>,
+    ) -> bool {
+        fn walk(
+            scene: &crate::compositor::DeskScene,
+            t: reprisescene::TreeId,
+            out: &mut Vec<reprisescene::NodeId>,
+        ) {
+            for &n in scene.children(t) {
+                out.push(n);
+                if let Some(t) = scene.as_tree(n) {
+                    walk(scene, t, out);
+                }
+            }
+        }
+        let mut order = Vec::new();
+        walk(&h.state.scene, h.state.scene.root(), &mut order);
+        let at = |n: reprisescene::NodeId| order.iter().position(|&k| k == n);
+        at(a.into()) > at(b.into())
+    }
+
+    #[test]
+    fn a_box_with_the_keyboard_stands_over_a_window_kept_on_top() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let taskmgr = h
+            .map_titled(&mut c, "reprise.taskmgr", "Task Manager", (760, 560))
+            .id;
+        h.state.set_on_top(taskmgr, true);
+        let notepad = h
+            .map_titled(&mut c, "reprise.notepad", "notes.txt - Notepad", (400, 300))
+            .id;
+        asking(&mut h, Goal::LogOff);
+        hear(&mut h.state, vec![job()]);
+        let i = prompt_index(&h.state).expect("the box");
+        let (id, tree) = (h.state.dialogs.views[i].id, h.state.dialogs.views[i].tree);
+        let on_top = h.state.win(taskmgr).unwrap().tree;
+        let notes = h.state.win(notepad).unwrap().tree;
+        assert!(draws_over(&h, tree, on_top), "the box opens over it");
+        h.state.focus_window(notepad);
+        assert!(
+            draws_over(&h, notes, tree),
+            "Notepad, turned to, stands over the box"
+        );
+        assert!(
+            draws_over(&h, on_top, tree),
+            "and so does the window kept on top"
+        );
+        h.state.focus_dialog(id);
+        assert!(
+            draws_over(&h, tree, on_top),
+            "its task button brings it over"
+        );
+        h.state.set_on_top(taskmgr, false);
+        assert!(
+            draws_over(&h, tree, on_top) && draws_over(&h, tree, notes),
+            "a restack that leaves the keyboard with the box leaves it over every window"
         );
     }
 }

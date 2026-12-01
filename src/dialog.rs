@@ -344,9 +344,15 @@ impl Dialog {
     }
 
     /// Whether the dialog has a taskbar button: End Program, which stands for an unresponsive
-    /// program.
+    /// program, and a box among the windows ([`Dialog::among_windows`]).
     pub fn on_taskbar(&self) -> bool {
-        matches!(self.style, Style::EndProgram)
+        matches!(self.style, Style::EndProgram) || self.among_windows()
+    }
+
+    /// Whether the box sits among the windows, so a window the user turns to steps over it: the
+    /// session end's box, which waits on those windows' programs.
+    pub fn among_windows(&self) -> bool {
+        matches!(&self.style, Style::Form(f) if f.kind == Kind::EndSession)
     }
 
     pub fn tray(&self) -> Option<&TrayCustomize> {

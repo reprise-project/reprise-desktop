@@ -868,7 +868,8 @@ impl State {
 
     /// The shown window whose caption lies under layout point (`x`, `y`),
     /// leaving out `skip`: the top window there, when the point is on its
-    /// title bar and it can take tabs. A window over the caption hides it.
+    /// title bar and it can take tabs. A window or a box among the windows over the caption
+    /// hides it.
     fn caption_under(&self, skip: &[WindowId], x: f64, y: f64) -> Option<WindowId> {
         let m = &self.config.theme.metrics;
         for layer in [
@@ -881,10 +882,18 @@ impl State {
                 if !self.scene.enabled(node) {
                     continue;
                 }
-                let Some((at, SceneOwner::Window(id))) = self.scene.find_data(node) else {
-                    continue;
+                let id = match self.scene.find_data(node) {
+                    Some((at, SceneOwner::Window(id))) if at == node => id,
+                    Some((at, SceneOwner::Dialog(i))) if at == node => {
+                        let rect = self.dialogs.views.get(*i).map(|v| v.rect());
+                        if rect.is_some_and(|r| r.contains(x as i32, y as i32)) {
+                            return None;
+                        }
+                        continue;
+                    }
+                    _ => continue,
                 };
-                if at != node || skip.contains(id) || skip.contains(&self.home(*id)) {
+                if skip.contains(id) || skip.contains(&self.home(*id)) {
                     continue;
                 }
                 let Some(win) = self.win(*id) else {

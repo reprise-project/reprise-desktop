@@ -63,7 +63,7 @@ pub struct DialogView {
     /// The dialog this one was opened over, which takes no input meanwhile.
     pub parent: Option<u64>,
     pub layout: DialogLayout,
-    tree: TreeId,
+    pub(crate) tree: TreeId,
     /// The client area alone: what the glass backdrop sees. Empty when no glass is translucent.
     content: BufferId,
     /// What `content` shows, so an unchanged redraw uploads nothing.
