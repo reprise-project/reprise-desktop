@@ -165,8 +165,8 @@ fn list(rows: &[Row]) -> ListBox {
 }
 
 /// The box's form, a consent form ([`Form::set_consent`]): it takes the keyboard on its own, so
-/// no bare letter presses End Now. Alt+N, a click, a reader's press and, on a critical box, Enter
-/// do.
+/// no bare letter presses End Now. Alt+N, a click and a reader's press do. A critical box has no
+/// default button, so its Enter answers Cancel, which the host ignores there.
 pub fn form(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
     let p = plan(f, text, px, u);
     let mut items = Vec::new();
@@ -214,7 +214,7 @@ pub fn form(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
         Rect::new(end_x, p.button_y, BUTTON_W, BUTTON_H),
         &tr!("endsession-end-now"),
         true,
-        f.critical,
+        false,
     ));
     items.push(Item::button(
         CANCEL,
@@ -224,7 +224,7 @@ pub fn form(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
         !f.critical,
     ));
     let mut form = Form::new(items);
-    form.focus_id(if f.critical { END_NOW } else { CANCEL });
+    form.focus_id(if f.critical { LIST } else { CANCEL });
     form.set_consent();
     form
 }
@@ -413,16 +413,28 @@ mod tests {
                     "{ch:?}, critical {critical}"
                 );
             }
-            let enter = if critical { END_NOW } else { CANCEL };
-            assert_eq!(
-                f.key(Key::Enter),
-                Event::Pressed(enter),
-                "Enter, critical {critical}"
-            );
+            let enter = if critical {
+                Event::Default
+            } else {
+                Event::Pressed(CANCEL)
+            };
+            assert_eq!(f.key(Key::Enter), enter, "Enter, critical {critical}");
+            assert_eq!(choice(&enter), Some(Choice::Cancel));
             assert_eq!(
                 f.key(Key::Escape),
                 Event::Cancel,
                 "Escape, critical {critical}"
+            );
+            assert_eq!(
+                f.key(Key::Access('n')),
+                Event::Pressed(END_NOW),
+                "Alt+N, critical {critical}"
+            );
+            f.focus_id(END_NOW);
+            assert_eq!(
+                f.key(Key::Enter),
+                enter,
+                "Enter on End Now, critical {critical}"
             );
         }
     }
@@ -437,11 +449,15 @@ mod tests {
         assert!(f.outro().contains("critically low"));
         let form = form(&f, &text, px, TextUnits::ONE);
         assert!(critical(&form));
+        assert_eq!(form.default_button(), None, "Enter presses nothing");
+        assert_eq!(form.focus().map(|i| form.items[i].id), Some(LIST));
+        let mut form = form;
+        form.focus_id(END_NOW);
         assert_eq!(
-            form.default_button().map(|i| form.items[i].id),
-            Some(END_NOW)
+            form.key(crate::controls::form::Key::Space),
+            Event::None,
+            "nor does Space on End Now"
         );
-        assert_eq!(form.focus().map(|i| form.items[i].id), Some(END_NOW));
         let calm = super::form(&fields(), &text, px, TextUnits::ONE);
         assert!(!critical(&calm), "Cancel stays for any other end");
     }

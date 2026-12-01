@@ -4746,6 +4746,40 @@ mod tests {
     }
 
     #[test]
+    fn enter_on_a_critical_batterys_box_presses_nothing() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect_as(NO_PID);
+        h.map_titled(&mut c, "reprise.notepad", "notes.txt - Notepad", (400, 300));
+        asking(&mut h, Goal::LogOff);
+        hear(&mut h.state, Vec::new());
+        hear(&mut h.state, Vec::new());
+        feed(&mut h.state, Event::Deadline);
+        start(
+            &mut h.state,
+            Goal::TurnOff,
+            Some("true".into()),
+            Aim::Clear,
+            Updates::Leave,
+            true,
+            Origin::Console,
+            Password::No,
+        );
+        let i = prompt_index(&h.state).expect("the critical box");
+        assert!(endsession::critical(
+            h.state.dialogs.views[i].dialog.form().unwrap().open_page()
+        ));
+        crate::consent::tests::arm(&mut h);
+        let enter = 28;
+        crate::consent::tests::tap(&mut h, crate::inputproto::InputSource::Physical, enter);
+        assert!(prompt_index(&h.state).is_some(), "Enter leaves the box up");
+        assert!(
+            stage(&h).is_some_and(Stage::critical),
+            "and the end waits on"
+        );
+    }
+
+    #[test]
     fn a_portal_that_drops_while_the_box_is_up_keeps_the_reasons_it_gave() {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
