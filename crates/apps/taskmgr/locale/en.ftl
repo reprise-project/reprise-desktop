@@ -87,6 +87,8 @@ col-program-memory = Memory
 col-swap = Swap
 col-gpu-memory = GPU Mem
 column-total = { $percent }%
+# A CPU or GPU cell as a screen reader reads it; the cell draws the figure as two digits.
+cell-percent = { NUMBER($n, useGrouping: "false") }%
 value-unreadable = -
 
 ## Select Columns dialog

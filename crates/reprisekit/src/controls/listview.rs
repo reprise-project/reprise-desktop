@@ -152,6 +152,11 @@ pub trait Rows {
     }
     fn icon(&self, row: usize) -> Option<&Canvas>;
     fn cell(&self, row: usize, col: usize) -> Cow<'_, str>;
+    /// What a screen reader reads for cell `col` of row `row`: the drawn text unless a figure needs
+    /// its unit spoken.
+    fn spoken(&self, row: usize, col: usize) -> Cow<'_, str> {
+        self.cell(row, col)
+    }
     /// The icon column's width at text size `u`; rows that hand grown icons ([`Rows::icon_in`])
     /// grow it, the rest keep [`ICON_PX`].
     fn icon_slot(&self, u: TextUnits) -> i32 {
@@ -1828,7 +1833,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>> ListView<R, C, S> {
                 .enumerate()
                 .skip(1)
                 .filter_map(|(k, c)| {
-                    let v = self.rows.cell(i, k);
+                    let v = self.rows.spoken(i, k);
                     (!v.is_empty()).then(|| format!("{}: {v}", c.title))
                 })
                 .collect();

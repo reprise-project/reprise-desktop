@@ -975,6 +975,35 @@ fn image_name_takes_the_spare_width_and_a_narrowed_column_gives_it_more() {
 }
 
 #[test]
+fn a_cpu_figure_reads_with_its_unit_and_draws_as_two_digits() {
+    let mut ctx = ctx();
+    let mut t = loaded(&mut ctx);
+    let described = |t: &mut TaskMgr, ctx: &Ctx, name: &str| {
+        let mut tree = Tree::window("Task Manager", ctx.size);
+        Extended::access(t, MAIN, &mut tree, ctx);
+        let (_, n) = (tree.nodes())
+            .find(|(_, n)| {
+                n.role() == reprisekit::access::accesskit::Role::ListBoxOption
+                    && n.label() == Some(name)
+            })
+            .unwrap_or_else(|| panic!("a row named {name}"));
+        n.description().unwrap_or_default().to_string()
+    };
+    assert_eq!(t.apps.view.rows[0].0.cells[2], "12");
+    let row = described(&mut t, &ctx, "Ark");
+    assert!(row.contains("CPU: 12%"), "{row}");
+    open(&mut t, &mut ctx, Page::Processes);
+    let cpu = t
+        .columns
+        .iter()
+        .position(|&c| c == ProcColumn::Cpu)
+        .unwrap();
+    assert_eq!(t.procs.view.rows[0].cells[cpu], "12");
+    let row = described(&mut t, &ctx, "ark");
+    assert!(row.contains("CPU: 12%") && row.contains("PID: 41"), "{row}");
+}
+
+#[test]
 fn hiding_the_sorted_column_sorts_by_image_name() {
     let mut ctx = ctx();
     let mut t = loaded(&mut ctx);
