@@ -5748,7 +5748,7 @@ dependencies = [
  "event-listener",
  "event-listener-strategy",
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "hashbrown",
  "image",
  "md4",
