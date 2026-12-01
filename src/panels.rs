@@ -250,6 +250,43 @@ mod tests {
     }
 
     #[test]
+    fn a_bind_over_the_clocks_popup_opens_each_picker_at_the_windows_caret() {
+        const KEY_LEFTMETA: u32 = 125;
+        for (picker, key) in [(Picker::Clip, 47), (Picker::Emoji, 52)] {
+            let (mut h, mut c, ti) = window_with_text_input();
+            h.state.config.clipboard.history = true;
+            let bar = h.state.bars[0].tree;
+            crate::calendarview::clock_press(&mut h.state, bar, (0, 0), 0, false);
+            h.run_for(20);
+            h.key(KEY_LEFTMETA, true);
+            h.key(key, true);
+            h.key(key, false);
+            h.key(KEY_LEFTMETA, false);
+            assert!(
+                !crate::calendarview::is_open(&h.state),
+                "{picker:?}'s bind closed it"
+            );
+            assert_eq!(origin(&h, picker), None, "{picker:?} waits for the caret");
+            let text_input = &c.side.text_inputs[ti];
+            text_input.enable();
+            text_input.set_cursor_rectangle(40, 30, 0, 18);
+            text_input.commit();
+            h.roundtrip(&mut c);
+            let window = h.state.windows[0].wl_surface().clone();
+            let scene = &h.state.scene;
+            let (at, _) = scene
+                .coords(scene.surface_node(&window).expect("the window's node"))
+                .expect("the window is placed");
+            let caret = Rect::new(at.x + 40, at.y + 30, 0, 18);
+            assert_eq!(
+                origin(&h, picker),
+                Some(placed(&h, picker, caret)),
+                "{picker:?} sits at the caret"
+            );
+        }
+    }
+
+    #[test]
     fn a_client_that_reports_no_caret_gets_each_picker_at_the_pointer() {
         for picker in [Picker::Emoji, Picker::Clip] {
             let (mut h, _c, _) = window_with_text_input();

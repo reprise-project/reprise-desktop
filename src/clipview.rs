@@ -153,6 +153,7 @@ impl State {
         };
         self.destroy_redrawn(v.tree);
         self.end_panel_caret();
+        crate::access::settle_keyboard(self);
         crate::access::touch(self);
     }
 

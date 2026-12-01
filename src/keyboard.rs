@@ -273,6 +273,7 @@ impl State {
             self.key_input.super_tap_armed = false;
             // A hold that brought up the shortcut sheet only takes it down.
             if self.super_hold_released() && start_tap {
+                crate::calendarview::close(self);
                 self.toggle_start_from_keys();
             }
         }
@@ -461,7 +462,7 @@ impl State {
             KeyRoute::NotifyCenter(sym) => crate::notifycenter::key(self, sym, k.mods),
             KeyRoute::Region(sym) if self.panels.colorpick.is_some() => self.color_pick_key(sym),
             KeyRoute::Region(sym) => self.region_key(sym),
-            KeyRoute::CalendarClose => crate::calendarview::close(self),
+            KeyRoute::Calendar(sym) => crate::calendarview::key(self, sym),
             KeyRoute::Rename => self.rename_key(code, &k.syms),
             KeyRoute::IconMove(dir, mods) => self.navigate(dir, mods),
             KeyRoute::IconToggle => self.toggle_focused_icon(),
@@ -484,18 +485,27 @@ impl State {
                 use crate::popups::Popup;
                 let shot = actions.iter().all(crate::keyroute::reads_screen);
                 let past = [
-                    (modes.menus_open, Popup::Menu, Action::StartMenu),
-                    (modes.start_panel_open, Popup::StartPanel, Action::StartMenu),
-                    (modes.launcher_open, Popup::Launcher, Action::Launcher),
+                    (modes.menus_open, Popup::Menu, Some(Action::StartMenu)),
+                    (
+                        modes.start_panel_open,
+                        Popup::StartPanel,
+                        Some(Action::StartMenu),
+                    ),
+                    (modes.launcher_open, Popup::Launcher, Some(Action::Launcher)),
                     (
                         modes.clipview_open,
                         Popup::ClipView,
-                        Action::ClipboardHistory,
+                        Some(Action::ClipboardHistory),
                     ),
-                    (modes.emojiview_open, Popup::EmojiView, Action::EmojiPicker),
+                    (
+                        modes.emojiview_open,
+                        Popup::EmojiView,
+                        Some(Action::EmojiPicker),
+                    ),
+                    (modes.calendar_open, Popup::Calendar, None),
                 ];
                 for (open, popup, own) in past {
-                    if open && !shot && !actions.contains(&own) {
+                    if open && !shot && own.is_none_or(|o| !actions.contains(&o)) {
                         popup.close(self);
                     }
                 }
@@ -504,6 +514,9 @@ impl State {
                 }
             }
             KeyRoute::Global(hits) => {
+                if modes.calendar_open {
+                    crate::calendarview::close(self);
+                }
                 for h in &self.key_input.held.press_global(keycode, hits) {
                     self.global_shortcut(h, true, time.millis());
                 }

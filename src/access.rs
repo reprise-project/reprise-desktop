@@ -206,7 +206,6 @@ pub struct Keyboard {
     pub taskbar: Option<TreeId>,
     pub dialog: Option<u64>,
     pub calendar: bool,
-    pub client: bool,
     /// The login screen takes the keys no dialog or menu takes.
     pub greeter: bool,
     /// No window or layer surface has the keyboard, so the desktop's icons take the keys.
@@ -238,8 +237,6 @@ impl Keyboard {
 }
 
 /// The surface whose tree has the focus, in `keyroute::route`'s order.
-/// The calendar takes no keys but Escape, so it claims the focus only
-/// while no client has the keyboard.
 pub fn focus_of(k: &Keyboard) -> Option<Surface> {
     if k.lock {
         Some(match k.menus {
@@ -264,6 +261,8 @@ pub fn focus_of(k: &Keyboard) -> Option<Surface> {
         Some(Surface::Menus)
     } else if k.start_panel {
         Some(Surface::StartPanel)
+    } else if k.calendar {
+        Some(Surface::Calendar)
     } else if k.displays {
         Some(Surface::Displays)
     } else if k.launcher {
@@ -284,8 +283,6 @@ pub fn focus_of(k: &Keyboard) -> Option<Surface> {
         Some(Surface::Dialog(id))
     } else if k.greeter {
         Some(Surface::Greeter)
-    } else if k.calendar && !k.client {
-        Some(Surface::Calendar)
     } else if k.desktop {
         Some(Surface::Desktop)
     } else {
@@ -307,7 +304,6 @@ fn keyboard(state: &State) -> Keyboard {
         task_preview: crate::taskpreview::has_keys(state),
         taskbar: state.bar_shared.keys.map(|k| k.bar),
         dialog: state.active_dialog_id(),
-        client: state.focused.is_some() || state.layers_shell.focused.is_some(),
         greeter: state.greeter.login.is_some(),
         desktop: state.desktop.is_some() && state.desktop_has_keyboard(),
         ..Keyboard::default()
@@ -478,15 +474,19 @@ fn tree(state: &State, surface: Surface) -> Option<Tree> {
 }
 
 /// Whether `s` takes the seat's keyboard from the focused window: the
-/// menus, the Glass Start menu, the launcher and the overview, which take
-/// every key while open and give the window back when they close without
-/// acting. The clipboard history and the emoji picker type into the
+/// menus, the Glass Start menu, the launcher, the overview and the clock's
+/// popup, which take every key while open and give the window back when
+/// they close without acting. The clipboard history and the emoji picker type into the
 /// window, so it keeps the keyboard; a dialog takes it on its own, the
 /// taskbar too (`barkeys`), and the switcher ends on a window.
 fn takes_keyboard(s: Surface) -> bool {
     matches!(
         s,
-        Surface::Menus | Surface::StartPanel | Surface::Launcher | Surface::Overview
+        Surface::Menus
+            | Surface::StartPanel
+            | Surface::Launcher
+            | Surface::Overview
+            | Surface::Calendar
     )
 }
 
@@ -588,6 +588,14 @@ fn move_keyboard(state: &mut State, focus: Option<Surface>) {
         HandOff::Forget => state.access.lent = None,
         HandOff::Keep => {}
     }
+}
+
+/// Move the seat's keyboard now rather than at the next sync: the clock's popup gives a window its
+/// keyboard back as it closes, before the bind that closed it opens a panel at the window's caret,
+/// and Clipboard History and the emoji picker before they type into the window.
+pub fn settle_keyboard(state: &mut State) {
+    let focus = focus_of(&keyboard(state));
+    move_keyboard(state, focus);
 }
 
 /// Match the adapters to the open surfaces, send each held tree what changed, then move the keyboard focus: away from the surface losing it before onto the one gaining it, so a reader hears them in order. The seat's keyboard moves around that ([`move_keyboard`]), so the window's adapter hears it lose and regain the focus around a popup.
@@ -1702,7 +1710,6 @@ mod tests {
         assert_eq!(focus_of(&menu_over_dialog), Some(Surface::Menus));
         let dialog = Keyboard {
             dialog: Some(3),
-            client: true,
             ..Keyboard::default()
         };
         assert_eq!(focus_of(&dialog), Some(Surface::Dialog(3)));
@@ -1765,7 +1772,6 @@ mod tests {
         let bar = Keyboard {
             taskbar: Some(t),
             dialog: Some(3),
-            client: true,
             ..Keyboard::default()
         };
         assert_eq!(focus_of(&bar), Some(Surface::Taskbar(t)));
@@ -1781,6 +1787,7 @@ mod tests {
     fn only_popups_that_take_every_key_take_the_keyboard_from_the_window() {
         assert!(takes_keyboard(Surface::Menus));
         assert!(takes_keyboard(Surface::StartPanel));
+        assert!(takes_keyboard(Surface::Calendar));
         assert!(
             !takes_keyboard(Surface::EmojiView),
             "the emoji picker types into the window"
@@ -1877,7 +1884,6 @@ mod tests {
     fn a_focused_reply_field_has_the_focus_over_the_history() {
         let center = Keyboard {
             notify_center: true,
-            client: true,
             ..Keyboard::default()
         };
         assert_eq!(focus_of(&center), Some(Surface::NotifyCenter));
@@ -1894,18 +1900,184 @@ mod tests {
     }
 
     #[test]
-    fn the_calendar_takes_the_focus_only_from_no_client() {
-        let over_window = Keyboard {
-            calendar: true,
-            client: true,
-            ..Keyboard::default()
-        };
-        assert_eq!(focus_of(&over_window), None);
-        let alone = Keyboard {
+    fn the_open_calendar_has_the_focus_over_a_dialog_and_under_the_start_menu() {
+        let cal = Keyboard {
             calendar: true,
             ..Keyboard::default()
         };
-        assert_eq!(focus_of(&alone), Some(Surface::Calendar));
+        assert_eq!(focus_of(&cal), Some(Surface::Calendar));
+        let over_dialog = Keyboard {
+            dialog: Some(3),
+            ..cal
+        };
+        assert_eq!(
+            focus_of(&over_dialog),
+            Some(Surface::Calendar),
+            "as the keys go"
+        );
+        let under_start = Keyboard {
+            start_panel: true,
+            ..cal
+        };
+        assert_eq!(focus_of(&under_start), Some(Surface::StartPanel));
+    }
+
+    const KEY_ESC: u32 = 1;
+    const KEY_V: u32 = 47;
+    const KEY_A: u32 = 30;
+    const KEY_RIGHT: u32 = 106;
+    const KEY_DOWN: u32 = 108;
+    const KEY_LEFTMETA: u32 = 125;
+
+    /// One output, a focused "notepad" window at (100, 100) and the clock's popup opened over it.
+    fn calendar_over_notepad() -> (
+        crate::harness::Harness,
+        crate::harness::TestClient,
+        crate::harness::Toplevel,
+    ) {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "notepad", 300, 200);
+        h.state.move_to(t.id, 100, 100);
+        assert_eq!(h.state.focused, Some(t.id));
+        let bar = h.state.bars[0].tree;
+        crate::calendarview::clock_press(&mut h.state, bar, (0, 0), 0, false);
+        h.run_for(20);
+        h.roundtrip(&mut c);
+        c.side.keys.clear();
+        (h, c, t)
+    }
+
+    fn tap(h: &mut crate::harness::Harness, code: u32) {
+        h.key(code, true);
+        h.key(code, false);
+        h.run_for(20);
+    }
+
+    fn seat_keyboard_held(h: &crate::harness::Harness) -> bool {
+        let k = h.state.seat.get_keyboard().unwrap();
+        k.current_focus().is_some()
+    }
+
+    #[test]
+    fn the_open_calendar_takes_the_keyboard_and_the_focus_from_a_focused_window() {
+        let (mut h, mut c, _) = calendar_over_notepad();
+        assert_eq!(focus_of(&keyboard(&h.state)), Some(Surface::Calendar));
+        assert!(
+            !seat_keyboard_held(&h),
+            "the window lost the seat's keyboard"
+        );
+        let day = |h: &crate::harness::Harness| {
+            let t = tree(&h.state, Surface::Calendar).expect("the calendar's tree");
+            let grid = t.get(t.focus()).unwrap().children()[0];
+            t.get(grid).unwrap().value().map(str::to_owned)
+        };
+        let before = day(&h);
+        tap(&mut h, KEY_A);
+        tap(&mut h, KEY_RIGHT);
+        h.roundtrip(&mut c);
+        assert_eq!(
+            c.side.keys,
+            [],
+            "the window hears neither the letter nor the arrow"
+        );
+        assert_ne!(day(&h), before, "Right moved the focused day");
+    }
+
+    #[test]
+    fn escape_or_a_click_off_the_calendar_gives_the_window_its_keyboard_and_focus_back() {
+        for click in [false, true] {
+            let (mut h, mut c, t) = calendar_over_notepad();
+            if click {
+                h.click(250.0, 200.0);
+                h.run_for(20);
+            } else {
+                tap(&mut h, KEY_ESC);
+            }
+            assert!(!crate::calendarview::is_open(&h.state), "click {click}");
+            assert_eq!(h.state.focused, Some(t.id));
+            assert_eq!(
+                focus_of(&keyboard(&h.state)),
+                None,
+                "the window's own tree has the focus (click {click})"
+            );
+            assert!(seat_keyboard_held(&h), "click {click}");
+            h.roundtrip(&mut c);
+            c.side.keys.clear();
+            tap(&mut h, KEY_A);
+            h.roundtrip(&mut c);
+            assert_eq!(
+                c.side.keys,
+                [(KEY_A, true), (KEY_A, false)],
+                "click {click}"
+            );
+        }
+    }
+
+    #[test]
+    fn super_v_over_the_calendar_closes_it_and_the_clipboard_history_takes_the_keys() {
+        let (mut h, mut c, _) = calendar_over_notepad();
+        h.state.config.clipboard.history = true;
+        h.key(KEY_LEFTMETA, true);
+        tap(&mut h, KEY_V);
+        h.key(KEY_LEFTMETA, false);
+        h.run_for(20);
+        assert!(
+            !crate::calendarview::is_open(&h.state),
+            "the bind closed it"
+        );
+        assert!(h.state.panels.clipview.is_some(), "and opened the history");
+        assert_eq!(focus_of(&keyboard(&h.state)), Some(Surface::ClipView));
+        assert!(
+            seat_keyboard_held(&h),
+            "the window has its keyboard back, so the history finds its caret"
+        );
+        tap(&mut h, KEY_DOWN);
+        h.roundtrip(&mut c);
+        assert!(!crate::calendarview::is_open(&h.state));
+        assert_eq!(focus_of(&keyboard(&h.state)), Some(Surface::ClipView));
+        assert!(
+            !c.side.keys.iter().any(|&(k, _)| k == KEY_DOWN),
+            "Down went to the history"
+        );
+    }
+
+    #[test]
+    fn a_super_tap_over_the_calendar_closes_it_and_opens_start() {
+        let (mut h, _c, _) = calendar_over_notepad();
+        h.key(KEY_LEFTMETA, true);
+        h.key(KEY_LEFTMETA, false);
+        h.run_for(20);
+        assert!(!crate::calendarview::is_open(&h.state));
+        assert_eq!(focus_of(&keyboard(&h.state)), Some(Surface::Menus));
+    }
+
+    #[test]
+    fn the_emoji_picker_opened_over_a_menu_gives_the_window_its_keyboard_back_as_it_closes() {
+        const KEY_DOT: u32 = 52;
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "notepad", 300, 200);
+        h.state.open_window_menu_below(t.id, false);
+        h.run_for(20);
+        assert!(!seat_keyboard_held(&h), "the menu took the keyboard");
+        h.key(KEY_LEFTMETA, true);
+        tap(&mut h, KEY_DOT);
+        h.key(KEY_LEFTMETA, false);
+        h.run_for(20);
+        assert!(h.state.menus.is_empty(), "the bind closed the menu");
+        assert!(h.state.panels.emojiview.is_some());
+        assert!(
+            !seat_keyboard_held(&h),
+            "the loan holds while the picker is up"
+        );
+        h.state.close_emoji();
+        assert!(
+            seat_keyboard_held(&h),
+            "given back as it closes, before the picker types"
+        );
     }
 
     #[test]

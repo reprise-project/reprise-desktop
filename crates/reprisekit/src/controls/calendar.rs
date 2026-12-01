@@ -217,6 +217,68 @@ impl Calendar {
         next != d
     }
 
+    /// Shows today's month with no day focused.
+    pub fn show_today(&mut self) -> bool {
+        let Some((y, m, _)) = self.today else {
+            return false;
+        };
+        let before = (self.year, self.month, self.day);
+        (self.year, self.month, self.day) = (y, m, None);
+        before != (self.year, self.month, self.day)
+    }
+
+    /// A key on the popup, whose [`Calendar::day`] is the keyboard's focus: the arrows move it a
+    /// day or a week, the month shown following it; PageUp and PageDown step the month; Home
+    /// shows today, focused. The first arrow starts from the listed day or today when the month
+    /// shown holds one, else focuses the 1st. Returns whether anything changed.
+    pub fn popup_key(&mut self, key: PopupKey) -> bool {
+        let before = (self.year, self.month, self.day);
+        let delta = match key {
+            PopupKey::Left => -1,
+            PopupKey::Right => 1,
+            PopupKey::Up => -7,
+            PopupKey::Down => 7,
+            PopupKey::PageUp | PopupKey::PageDown => {
+                self.step_month(if key == PopupKey::PageUp { -1 } else { 1 });
+                return true;
+            }
+            PopupKey::Home => {
+                self.show_today();
+                self.day = self.today.map(|(.., d)| d);
+                return before != (self.year, self.month, self.day);
+            }
+        };
+        match self.day.or_else(|| self.listed_day()) {
+            Some(d) => self.move_day(d, delta),
+            None => self.day = Some(1),
+        }
+        before != (self.year, self.month, self.day)
+    }
+
+    /// The event list's day, else today, when it is in the month shown.
+    fn listed_day(&self) -> Option<u32> {
+        let listed = self.agenda.as_ref().map(|a| a.day);
+        [listed, self.today]
+            .into_iter()
+            .flatten()
+            .find(|&(y, m, _)| (y, m) == (self.year, self.month))
+            .map(|(.., d)| d)
+    }
+
+    /// Focuses day `d` of the month shown moved `delta` days, showing the month it lands in.
+    fn move_day(&mut self, d: u32, delta: i32) {
+        let mut d = d as i32 + delta;
+        while d < 1 {
+            self.step_month(-1);
+            d += days_in_month(self.year, self.month) as i32;
+        }
+        while d > days_in_month(self.year, self.month) as i32 {
+            d -= days_in_month(self.year, self.month) as i32;
+            self.step_month(1);
+        }
+        self.day = Some(d as u32);
+    }
+
     pub fn pick(&mut self, d: u32) -> bool {
         let changed = self.day != Some(d);
         self.day = Some(d);
@@ -256,6 +318,18 @@ impl Calendar {
             None => tr!("calendar-title", month = month, year = self.year as i64),
         }
     }
+}
+
+/// A key the popup takes ([`Calendar::popup_key`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PopupKey {
+    Left,
+    Right,
+    Up,
+    Down,
+    PageUp,
+    PageDown,
+    Home,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -522,6 +596,8 @@ pub fn popup_layout(cm: &ControlMetrics, with_agenda: bool) -> PopupLayout {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PopupHit {
+    /// The date line, which shows today's month.
+    Today,
     Prev,
     Next,
     /// A day of the month shown, which picks it for the event list; only with an agenda.
@@ -536,6 +612,9 @@ pub enum PopupHit {
 /// What point (`x`, `y`) of the popup showing `cal` lands on.
 pub fn popup_hit(cm: &ControlMetrics, cal: &Calendar, x: i32, y: i32) -> PopupHit {
     let lay = popup_layout(cm, cal.agenda.is_some());
+    if lay.date.contains(x, y) && !cal.date.is_empty() {
+        return PopupHit::Today;
+    }
     if lay.prev.contains(x, y) {
         return PopupHit::Prev;
     }
@@ -668,7 +747,15 @@ pub fn draw_popup_base(
         hot == PopupHit::Settings,
         px,
     );
-    draw(&mut c, text, p, &picked(cal), &lay.grid, false, px);
+    draw(
+        &mut c,
+        text,
+        p,
+        &picked(cal),
+        &lay.grid,
+        cal.day.is_some(),
+        px,
+    );
     if let (Some(a), Some(list)) = (&cal.agenda, &lay.agenda) {
         let bold = flyout::look(theme).is_none();
         agenda::draw(&mut c, text, p, a, cal, list, hot, bold, px);
@@ -688,10 +775,13 @@ pub fn draw_popup_base(
     flyout::shadowed(theme, c)
 }
 
-/// `cal` as the popup's grid shows it: the agenda's day picked when it is in the month shown and is
-/// not today, which stays outlined.
+/// `cal` as the popup's grid shows it: the keyboard's day picked, else the agenda's when it is in
+/// the month shown and is not today, which stays outlined.
 fn picked(cal: &Calendar) -> Calendar {
     let mut shown = cal.clone();
+    if cal.day.is_some() {
+        return shown;
+    }
     shown.day = match &cal.agenda {
         Some(a) if (a.day.0, a.day.1) == (cal.year, cal.month) && Some(a.day) != cal.today => {
             Some(a.day.2)
@@ -759,7 +849,9 @@ pub fn popup_access(
 ) -> NodeId {
     let lay = popup_layout(cm, cal.agenda.is_some());
     if let Some(date) = cal.date.first() {
-        tree.push(parent, "date", access::named(Role::Label, lay.date, date));
+        let mut n = access::named(Role::Label, lay.date, date);
+        n.add_action(accesskit::Action::Click);
+        tree.push(parent, "date", n);
     }
     for (key, r, name) in [
         ("prev", lay.prev, tr!("calendar-previous-month")),
@@ -781,10 +873,10 @@ pub fn popup_access(
     }
     let mut shown = cal.clone();
     let day = cal.agenda.as_ref().map(|a| a.day).or(cal.today);
-    shown.day = match day {
+    shown.day = cal.day.or(match day {
         Some((y, m, d)) if y == cal.year && m == cal.month => Some(d),
         _ => None,
-    };
+    });
     let grid = access(&shown, &lay.grid, text, px, tree, parent, "grid");
     if let (Some(a), Some(list)) = (&cal.agenda, &lay.agenda) {
         agenda::access(a, cal, list, tree, parent);
@@ -976,6 +1068,107 @@ mod tests {
         assert_eq!(value(&cal).as_deref(), Some("September 25, 2026"));
         cal.step_month(1);
         assert_eq!(value(&cal).as_deref(), Some(cal.title().as_str()));
+    }
+
+    #[test]
+    fn the_popups_keys_move_a_focused_day_across_months_and_home_returns_to_today() {
+        let mut cal = Calendar::new(2026, 11, None, 0);
+        cal.today = Some((2026, 11, 30));
+        assert!(cal.popup_key(PopupKey::Right), "from today");
+        assert_eq!((cal.year, cal.month, cal.day), (2026, 12, Some(1)));
+        cal.popup_key(PopupKey::Up);
+        assert_eq!((cal.month, cal.day), (11, Some(24)), "a week back");
+        cal.popup_key(PopupKey::PageDown);
+        assert_eq!((cal.month, cal.day), (12, Some(24)), "the next month");
+        cal.popup_key(PopupKey::Down);
+        cal.popup_key(PopupKey::Down);
+        assert_eq!((cal.year, cal.month, cal.day), (2027, 1, Some(7)));
+        cal.popup_key(PopupKey::PageUp);
+        assert_eq!((cal.year, cal.month, cal.day), (2026, 12, Some(7)));
+        assert!(cal.popup_key(PopupKey::Home));
+        assert_eq!((cal.year, cal.month, cal.day), (2026, 11, Some(30)));
+        assert!(!cal.popup_key(PopupKey::Home), "already there");
+        cal.popup_key(PopupKey::PageDown);
+        cal.day = None;
+        cal.popup_key(PopupKey::Right);
+        assert_eq!(
+            (cal.month, cal.day),
+            (12, Some(1)),
+            "a month without today starts on the 1st"
+        );
+        assert!(cal.show_today());
+        assert_eq!(
+            (cal.month, cal.day),
+            (11, None),
+            "the date line shows today unfocused"
+        );
+        let mut listed = Calendar::new(2026, 11, None, 0);
+        listed.today = Some((2026, 11, 30));
+        listed.agenda = Some(agenda::Agenda::new((2026, 11, 14), false));
+        listed.popup_key(PopupKey::Left);
+        assert_eq!(listed.day, Some(13), "from the listed day");
+    }
+
+    #[test]
+    fn a_click_on_the_date_line_lands_on_today_and_a_reader_can_click_it() {
+        let cm = ControlMetrics::CLASSIC;
+        let mut cal = bare();
+        cal.date = vec!["Thursday, November 26, 2026".into()];
+        assert_eq!(popup_hit(&cm, &cal, 20, 10), PopupHit::Today);
+        let text = TextRenderer::load(&FontConfig::default());
+        let mut t = Tree::window("", popup_size(&cm, false));
+        popup_access(&cal, &cm, &text, 11, &mut t, access::ROOT);
+        let date = t.find(Role::Label, "Thursday, November 26, 2026").unwrap();
+        assert!(
+            t.get(date)
+                .unwrap()
+                .supports_action(accesskit::Action::Click)
+        );
+    }
+
+    #[test]
+    fn the_popup_reads_and_rings_the_focused_day() {
+        let text = TextRenderer::load(&FontConfig::default());
+        let cm = ControlMetrics::CLASSIC;
+        let mut cal = Calendar::new(2026, 11, None, 0);
+        cal.today = Some((2026, 11, 26));
+        let theme = Theme::default();
+        let unfocused = draw_popup(&theme, &text, &cal, PopupHit::Panel);
+        cal.popup_key(PopupKey::Right);
+        let mut t = Tree::window("", popup_size(&cm, false));
+        let grid = popup_access(&cal, &cm, &text, 11, &mut t, access::ROOT);
+        let run = t.get(grid).unwrap().children()[0];
+        assert_eq!(t.get(run).unwrap().value(), Some("November 27, 2026"));
+        let focused = draw_popup(&theme, &text, &cal, PopupHit::Panel);
+        let lay = popup_layout(&cm, false);
+        let changed = unfocused.differing_rect(&focused);
+        let cell = lay.grid.cell(cal.cell_of(27));
+        assert!(
+            !changed.is_empty()
+                && cell.contains(changed.x, changed.y)
+                && cell.contains(changed.right() - 1, changed.bottom() - 1),
+            "only the 27th changes, to the ringed highlight: {changed:?} in {cell:?}"
+        );
+    }
+
+    /// Each look's popup with a day focused by the keyboard, at scale 1 and 2.
+    #[test]
+    fn the_popup_with_a_focused_day_pins_in_each_look_at_scale_1_and_2() {
+        use crate::interface::Interface;
+        crate::pins::fonts();
+        let text = TextRenderer::load(&FontConfig::default());
+        let mut cal = Calendar::new(2026, 12, Some(9), 0);
+        cal.today = Some((2026, 11, 26));
+        cal.date = vec!["Thursday, November 26, 2026".into()];
+        let mut got = Vec::new();
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for s in [1, 2] {
+                let theme = crate::interfaces::theme_for(i).scaled(s);
+                let c = draw_popup(&theme, &text, &cal, PopupHit::Panel);
+                got.push((format!("{i:?} {s}"), crate::pins::fnv(&c)));
+            }
+        }
+        crate::pins::check("controls/calendar_popup_focus", &got);
     }
 
     #[test]

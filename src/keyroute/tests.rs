@@ -121,7 +121,7 @@ fn the_taskbar_with_the_keyboard_takes_keys_but_not_binds() {
     };
     assert_eq!(
         r(&calendar, &press(KEY_Escape, 0)),
-        KeyRoute::CalendarClose,
+        KeyRoute::Calendar(KEY_Escape),
         "Escape shuts the clock's popup before it leaves the bar"
     );
 }
@@ -274,7 +274,7 @@ fn typing_reaches_a_rename_unless_a_switcher_menu_or_key_taking_popup_is_up() {
     };
     assert_eq!(letter_route(&base), KeyRoute::Rename);
     type Set = fn(&mut Modes);
-    let over: [(&str, Set); 10] = [
+    let over: [(&str, Set); 11] = [
         ("a layer surface", |m| m.desktop_has_keyboard = false),
         ("the switcher", |m| m.switcher_open = true),
         ("a menu", |m| m.menus_open = true),
@@ -282,6 +282,7 @@ fn typing_reaches_a_rename_unless_a_switcher_menu_or_key_taking_popup_is_up() {
         ("the display switcher", |m| m.projector_open = true),
         ("the notification history", |m| m.notify_center_open = true),
         ("the displays panel", |m| m.displays_open = true),
+        ("the clock's popup", |m| m.calendar_open = true),
         ("the taskbar's keys", |m| m.taskbar_keys = true),
         ("a dialog", |m| m.dialog_has_keyboard = true),
         ("a drag", |m| m.dragging = true),
@@ -295,10 +296,8 @@ fn typing_reaches_a_rename_unless_a_switcher_menu_or_key_taking_popup_is_up() {
             "{what} takes the letter"
         );
     }
-    let escape_only: [(&str, Set); 2] = [
-        ("the clock's popup", |m| m.calendar_open = true),
-        ("the hidden icons flyout", |m| m.tray_flyout_open = true),
-    ];
+    let escape_only: [(&str, Set); 1] =
+        [("the hidden icons flyout", |m| m.tray_flyout_open = true)];
     for (what, set) in escape_only {
         let mut m = base.clone();
         set(&mut m);
@@ -320,7 +319,7 @@ fn typing_reaches_a_dialog_unless_a_switcher_menu_or_key_taking_popup_is_up() {
     };
     assert_eq!(letter_route(&base), KeyRoute::Dialog);
     type Set = fn(&mut Modes);
-    let over: [(&str, Set); 13] = [
+    let over: [(&str, Set); 14] = [
         ("the switcher", |m| m.switcher_open = true),
         ("a menu", |m| m.menus_open = true),
         ("the overview", |m| m.overview_open = true),
@@ -332,6 +331,7 @@ fn typing_reaches_a_dialog_unless_a_switcher_menu_or_key_taking_popup_is_up() {
         ("a balloon's reply field", |m| m.notify_reply_focused = true),
         ("the notification history", |m| m.notify_center_open = true),
         ("the displays panel", |m| m.displays_open = true),
+        ("the clock's popup", |m| m.calendar_open = true),
         ("the taskbar's keys", |m| m.taskbar_keys = true),
         ("a drag", |m| m.dragging = true),
     ];
@@ -344,10 +344,8 @@ fn typing_reaches_a_dialog_unless_a_switcher_menu_or_key_taking_popup_is_up() {
             "{what} takes the letter"
         );
     }
-    let escape_only: [(&str, Set); 2] = [
-        ("the clock's popup", |m| m.calendar_open = true),
-        ("the hidden icons flyout", |m| m.tray_flyout_open = true),
-    ];
+    let escape_only: [(&str, Set); 1] =
+        [("the hidden icons flyout", |m| m.tray_flyout_open = true)];
     for (what, set) in escape_only {
         let mut m = base.clone();
         set(&mut m);
@@ -370,7 +368,7 @@ fn typing_reaches_a_reply_field_unless_a_switcher_menu_or_key_taking_popup_is_up
     };
     assert_eq!(letter_route(&base), KeyRoute::NotifyReply);
     type Set = fn(&mut Modes);
-    let over: [(&str, Set); 10] = [
+    let over: [(&str, Set); 11] = [
         ("the switcher", |m| m.switcher_open = true),
         ("a menu", |m| m.menus_open = true),
         ("the overview", |m| m.overview_open = true),
@@ -380,6 +378,7 @@ fn typing_reaches_a_reply_field_unless_a_switcher_menu_or_key_taking_popup_is_up
         ("the clipboard history", |m| m.clipview_open = true),
         ("the emoji picker", |m| m.emojiview_open = true),
         ("the displays panel", |m| m.displays_open = true),
+        ("the clock's popup", |m| m.calendar_open = true),
         ("a drag", |m| m.dragging = true),
     ];
     for (what, set) in over {
@@ -391,10 +390,8 @@ fn typing_reaches_a_reply_field_unless_a_switcher_menu_or_key_taking_popup_is_up
             "{what} takes the letter"
         );
     }
-    let escape_only: [(&str, Set); 2] = [
-        ("the clock's popup", |m| m.calendar_open = true),
-        ("the hidden icons flyout", |m| m.tray_flyout_open = true),
-    ];
+    let escape_only: [(&str, Set); 1] =
+        [("the hidden icons flyout", |m| m.tray_flyout_open = true)];
     for (what, set) in escape_only {
         let mut m = base.clone();
         set(&mut m);
@@ -1441,14 +1438,29 @@ fn escape_cancels_a_pointer_move_and_other_keys_pass() {
 }
 
 #[test]
-fn escape_closes_the_clock_popup_and_other_keys_pass() {
+fn the_open_clock_popup_takes_every_press_but_binds_and_global_shortcuts() {
     let m = Modes {
         calendar_open: true,
+        dialog_has_keyboard: true,
+        taskbar_keys: true,
         ..Modes::default()
     };
-    assert_eq!(r(&m, &press(KEY_Escape, 0)), KeyRoute::CalendarClose);
-    assert_eq!(r(&m, &press(KEY_n, 0)), KeyRoute::Client);
-    assert_eq!(r(&m, &release(KEY_Escape)), KeyRoute::Client);
+    for sym in [KEY_Escape, KEY_Left, KEY_Down, KEY_Page_Up, KEY_Home, KEY_n] {
+        assert_eq!(r(&m, &press(sym, 0)), KeyRoute::Calendar(sym), "{sym:#x}");
+    }
+    assert_eq!(r(&m, &release(KEY_n)), KeyRoute::Client);
+    assert_eq!(
+        r(&m, &press(KEY_v, MOD_LOGO)),
+        KeyRoute::Binds(vec![Action::ClipboardHistory])
+    );
+    assert_eq!(
+        r(&m, &press(KEY_Tab, MOD_ALT)),
+        KeyRoute::Binds(vec![Action::Cycle])
+    );
+    assert_eq!(
+        route(&m, &press(KEY_Pause, 0), &binds(), &talk()).route,
+        hit()
+    );
 }
 
 #[test]
