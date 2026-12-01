@@ -1570,3 +1570,23 @@ fn a_text_files_menu_has_edit_under_print_and_copy_as_path_under_copy() {
     assert_eq!(label(m.items(), at - 1), "Copy");
     assert!(enabled(m.items(), at));
 }
+
+#[test]
+fn arrange_icons_by_gives_each_row_its_own_access_key() {
+    let arrange = arrange_menu(&MenuState::default());
+    let mut keys: Vec<char> = (arrange.items().iter())
+        .filter_map(|i| match i {
+            MenuItem::Entry {
+                label,
+                mnemonic: Some(at),
+                ..
+            } => label.chars().nth(*at)?.to_lowercase().next(),
+            _ => None,
+        })
+        .collect();
+    let rows = keys.len();
+    assert_eq!(rows, 7);
+    keys.sort_unstable();
+    keys.dedup();
+    assert_eq!(keys.len(), rows);
+}

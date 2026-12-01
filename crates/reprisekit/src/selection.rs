@@ -181,15 +181,16 @@ impl Selection {
         self.anchor = shift_index(self.anchor, i);
     }
 
+    /// Moves each index `order[k]` to `k`; an index past `order`'s end keeps its number.
     pub fn reorder(&mut self, order: &[usize]) {
         let mut new_of = vec![0; order.len()];
         for (new, &old) in order.iter().enumerate() {
             new_of[old] = new;
         }
-        let map = |i: usize| new_of.get(i).copied();
-        self.set = self.set.iter().filter_map(|&i| map(i)).collect();
-        self.focus = self.focus.and_then(map);
-        self.anchor = self.anchor.and_then(map);
+        let map = |i: usize| new_of.get(i).copied().unwrap_or(i);
+        self.set = self.set.iter().map(|&i| map(i)).collect();
+        self.focus = self.focus.map(map);
+        self.anchor = self.anchor.map(map);
     }
 }
 
@@ -623,6 +624,21 @@ mod tests {
         assert_eq!(s.set, BTreeSet::from([0, 1, 2, 3]));
         s.click_in(&[], 1, shift);
         assert_eq!(s.set, BTreeSet::from([0, 1]), "no order is index order");
+
+        let ctrl = Mods {
+            ctrl: true,
+            shift: false,
+        };
+        let mut s = Selection::default();
+        s.click(7, Mods::default());
+        s.click_in(&order, 3, ctrl);
+        s.move_focus_in(&order, 1, ctrl);
+        assert_eq!(
+            s.set,
+            BTreeSet::from([3, 7]),
+            "an index the order lacks stays"
+        );
+        assert_eq!(s.anchor, Some(3));
     }
 
     #[test]

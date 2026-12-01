@@ -973,6 +973,20 @@ fn desktop_menu_lists_its_commands_with_separators() {
         arrange_menu(false, Name).0[5],
         MenuItem::Entry { checked: false, .. }
     ));
+    let mut keys: Vec<char> = (items.iter())
+        .filter_map(|i| match i {
+            MenuItem::Entry {
+                label,
+                mnemonic: Some(at),
+                ..
+            } => label.chars().nth(*at)?.to_lowercase().next(),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(keys.len(), 6);
+    keys.sort_unstable();
+    keys.dedup();
+    assert_eq!(keys.len(), 6, "each row its own access key");
     // With something on the clipboard the Paste pair comes alive.
     let (items, commands) = desktop_menu(Pastable::Files, true, None, false);
     assert!(matches!(items[5], MenuItem::Entry { enabled: true, .. }));
@@ -2436,6 +2450,25 @@ fn shift_down_extends_the_desktop_selection_and_ctrl_space_flips_the_focused_ico
         1,
         "a plain arrow selects one icon"
     );
+}
+
+#[test]
+fn ctrl_space_with_no_focus_flips_the_first_icon_down_the_columns() {
+    let cells = [("b.txt", (0, 0)), ("a.txt", (3, 3))].map(|(n, at)| (n.to_string(), at));
+    let (mut h, _desk) = desktop_saved(
+        "desktop-ctrl-space-first",
+        &["a.txt", "b.txt"],
+        cells.into(),
+    );
+    h.state.select_icon(None);
+    assert_eq!(h.state.desktop.as_ref().unwrap().selection.focus, None);
+    assert_ne!(
+        icon(&h, "b.txt"),
+        0,
+        "the first on screen is not the first entry"
+    );
+    chord(&mut h, &[CTRL], SPACE);
+    assert_eq!(selected_names(&h), ["b.txt"]);
 }
 
 #[test]

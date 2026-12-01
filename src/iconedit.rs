@@ -94,14 +94,16 @@ impl State {
         self.relayout_desktop();
     }
 
-    /// Ctrl+Space: the focused icon joins or leaves the selection, the first icon taking the focus
-    /// when none has it.
+    /// Ctrl+Space: the focused icon joins or leaves the selection, the first icon down the columns
+    /// taking the focus when none has it.
     pub(crate) fn toggle_focused_icon(&mut self) {
         let Some(v) = self.desktop.as_mut() else {
             return;
         };
         v.focus_ring = true;
-        v.selection.enter(v.entries.len());
+        if v.selection.focus.is_none() {
+            v.selection.focus = desktop::free_order(&v.cells).first().copied();
+        }
         if let Some(i) = v.selection.focus {
             let ctrl = Mods {
                 ctrl: true,

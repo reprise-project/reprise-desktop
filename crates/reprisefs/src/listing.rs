@@ -526,6 +526,26 @@ fn target_of(p: &Path) -> Target {
     }
 }
 
+/// The size and modification time (seconds since the epoch) the Size and Date Modified columns
+/// show for `p`: a link's own (lstat), else `meta`, what the listing read. None without either.
+pub fn own_size_modified(
+    p: &Path,
+    is_link: bool,
+    meta: Option<&std::fs::Metadata>,
+) -> Option<(u64, Option<i64>)> {
+    let read;
+    let own = if is_link {
+        read = std::fs::symlink_metadata(p).ok();
+        read.as_ref()
+    } else {
+        meta
+    }?;
+    let modified = (own.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs() as i64);
+    Some((own.len(), modified))
+}
+
 /// The size and date the columns show are a symlink's own, a shortcut's as its Properties sheet
 /// reads them. `listed` is the folder's `.hidden`.
 fn item_with(
@@ -556,19 +576,9 @@ fn item_with(
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let hidden = p.file_name().is_some_and(|n| listed.hides(n));
-    let own = match is_link {
-        true => std::fs::symlink_metadata(p).ok(),
-        false => meta.clone(),
-    };
-    let (size, modified) = match (&mount, &own) {
+    let (size, modified) = match (&mount, own_size_modified(p, is_link, meta.as_ref())) {
         (Some(m), None) => (m.size, Some(m.modified)),
-        _ => (
-            own.as_ref().map(|m| m.len()).unwrap_or(0),
-            own.as_ref()
-                .and_then(|m| m.modified().ok())
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map(|d| d.as_secs() as i64),
-        ),
+        (_, own) => own.unwrap_or((0, None)),
     };
     let mime = if globs.is_empty() || is_dir {
         None
