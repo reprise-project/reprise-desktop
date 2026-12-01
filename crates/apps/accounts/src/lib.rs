@@ -827,7 +827,7 @@ impl AccountsApp {
     }
 
     fn main_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
-        self.users.fit(ctx.size.1, ctx.forms().text);
+        self.users.fit(ctx.size, ctx.forms().text);
         let (row, nav_lit) = self.nav_event(&ev, ctx);
         if let Some(r) = row {
             return r;
@@ -1315,7 +1315,7 @@ impl App for AccountsApp {
             w if self.asking.owns(w) => self.asking.draw(c, &forms, &ctx.text),
             w if self.error.owns(w) => self.error.draw(c, &forms, &ctx.text),
             _ => {
-                self.users.fit(ctx.size.1, ctx.forms().text);
+                self.users.fit(ctx.size, ctx.forms().text);
                 self.users.draw(c, ctx, self.face.as_ref());
             }
         }

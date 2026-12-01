@@ -48,6 +48,12 @@ const HEADING: Rect = Rect::new(PANE_W + MARGIN, 10, LIST.width, 21);
 const PANE_LIST: Rect = Rect::new(PANE_W + MARGIN, 56, LIST.width, BAND_Y - MARGIN - 56);
 /// The button band's top row.
 const BAND_Y: i32 = CLOSE_Y - form::BAND_ABOVE;
+/// The narrowest the list gets in a client cut narrow ([`Users::fit`]).
+const MIN_LIST_W: i32 = 220;
+/// The space between Add and Remove in the plain window.
+const ROW_GAP: i32 = 6;
+/// The narrowest the plain window's list gets: as wide as Add, Remove and Properties in a row.
+const MIN_ROW_W: i32 = 3 * BUTTON_W + 2 * ROW_GAP;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -78,6 +84,9 @@ pub struct Users {
     /// How much shorter than its design the list is laid out at 100%, so the buttons under it
     /// stay in a client cut short ([`Users::fit`]).
     short: i32,
+    /// How much narrower than its design the list is laid out at 100%, so the buttons at its
+    /// right stay in a client cut narrow ([`Users::fit`]).
+    narrow: i32,
 }
 
 /// The list's entries: your account under one heading, the rest under another, each name holding
@@ -141,13 +150,12 @@ fn pane_form() -> Form {
 }
 
 fn window_form() -> Form {
-    let gap = 6;
     Form::new(vec![
         Item::label_at("intro", MARGIN, 12, LIST.width, &tr!("accounts-intro")),
         Item::button_at(ADD, MARGIN, ROW_Y, BUTTON_W, &tr!("accounts-add"), true),
         Item::button_at(
             REMOVE,
-            MARGIN + BUTTON_W + gap,
+            MARGIN + BUTTON_W + ROW_GAP,
             ROW_Y,
             BUTTON_W,
             &tr!("accounts-remove"),
@@ -187,27 +195,41 @@ impl Users {
             nav: Nav::default(),
             top: 0,
             short: 0,
+            narrow: 0,
         };
         u.write();
         u
     }
 
-    /// Lay the window out for a client `h` px tall at text size `u`: in one cut short the list
+    /// Lay the window out for a client `(w, h)` at text size `u`: in one cut short the list
     /// gives up height, down to a tile and a half, and the buttons under it move up with its
-    /// bottom.
-    pub fn fit(&mut self, h: i32, u: TextUnits) {
+    /// bottom; in one cut narrow it gives up width, down to [`MIN_LIST_W`] ([`MIN_ROW_W`] plain),
+    /// and the buttons at its right move left with its right edge and the lines across it
+    /// narrow.
+    pub fn fit(&mut self, (w, h): (i32, i32), u: TextUnits) {
         let full = self.design_list();
-        let room = u.within(h - self.top);
-        let short = (self.client().1 - room).clamp(0, (full.height - TILE_H * 3 / 2).max(0));
-        let dy = short - self.short;
-        if dy == 0 {
+        let room = (u.within(w), u.within(h - self.top));
+        let short = (self.client().1 - room.1).clamp(0, (full.height - TILE_H * 3 / 2).max(0));
+        let least = if self.pane { MIN_LIST_W } else { MIN_ROW_W };
+        let narrow = (self.client().0 - room.0).clamp(0, (full.width - least).max(0));
+        let (dx, dy) = (narrow - self.narrow, short - self.short);
+        if (dx, dy) == (0, 0) {
             return;
         }
         let below = full.bottom() - self.short;
-        for it in self.form.items.iter_mut().filter(|it| it.rect.y >= below) {
-            it.rect.y -= dy;
+        let right = full.right() - self.narrow;
+        for it in self.form.items.iter_mut() {
+            if it.rect.y >= below {
+                it.rect.y -= dy;
+            }
+            if it.rect.right() == right {
+                match it.rect.x <= full.x {
+                    true => it.rect.width -= dx,
+                    false => it.rect.x -= dx,
+                }
+            }
         }
-        self.short = short;
+        (self.short, self.narrow) = (short, narrow);
         self.list.clamp(self.list_rect(), self.form.units());
     }
 
@@ -222,7 +244,7 @@ impl Users {
         }
         self.pane = pane;
         self.form = if pane { pane_form() } else { window_form() };
-        self.short = 0;
+        (self.short, self.narrow) = (0, 0);
         self.set_row(self.top);
         self.write();
     }
@@ -263,10 +285,21 @@ impl Users {
         Rect::new(r.x, r.y + self.top, r.width, r.height)
     }
 
+    /// The pane's heading, as narrow as the list, at the text size the form was last drawn at.
+    fn heading(&self) -> Rect {
+        let r = HEADING;
+        self.at(Rect::new(r.x, r.y, r.width - self.narrow, r.height))
+    }
+
     /// The list's rect at the text size the form was last drawn at.
     pub fn list_rect(&self) -> Rect {
         let r = self.design_list();
-        self.at(Rect::new(r.x, r.y, r.width, r.height - self.short))
+        self.at(Rect::new(
+            r.x,
+            r.y,
+            r.width - self.narrow,
+            r.height - self.short,
+        ))
     }
 
     pub fn selected(&self) -> Option<&User> {
@@ -417,7 +450,7 @@ impl Users {
             tree.set_focus(f);
         }
         if self.pane {
-            let r = self.at(HEADING);
+            let r = self.heading();
             tree.push(
                 root,
                 "heading",
@@ -527,14 +560,15 @@ impl Users {
         inks: &PageInks,
         px: u32,
     ) -> Paint<'a> {
-        let client = self.at(Rect::new(0, 0, PANE_CLIENT.0, PANE_CLIENT.1 - self.short));
+        let (w, h) = (PANE_CLIENT.0 - self.narrow, PANE_CLIENT.1 - self.short);
+        let client = self.at(Rect::new(0, 0, w, h));
         let band_y = self.at(Rect::new(0, BAND_Y - self.short, 0, 0)).y;
         let content = draw_dialog_band(c, p, client, band_y);
         let pane_w = self.at(Rect::new(0, 0, PANE_W, 0)).width;
         let pane = Rect::new(0, client.y, pane_w, band_y - client.y);
         page::draw_pane(c, p, pane);
         let heading = tr!("accounts-heading");
-        page::draw_heading(c, &ctx.text, inks, self.at(HEADING), &heading, px);
+        page::draw_heading(c, &ctx.text, inks, self.heading(), &heading, px);
         content
     }
 }
@@ -593,7 +627,8 @@ pub(crate) mod tests {
         for pane in [false, true] {
             let mut u = Users::new();
             u.restyle(pane);
-            u.fit(464, u150);
+            let wide = u150.size(u.client()).0;
+            u.fit((wide, 464), u150);
             let full = u150.rect(u.design_list());
             let shown = u150.rect(Rect::new(0, 0, 0, u.design_list().height - u.short));
             assert!(shown.height < full.height, "pane {pane}: the list shrinks");
@@ -605,11 +640,64 @@ pub(crate) mod tests {
                     it.rect
                 );
             }
-            u.fit(u150.size(u.client()).1, u150);
+            u.fit(u150.size(u.client()), u150);
             assert_eq!(u.short, 0, "pane {pane}: the whole client gives it back");
             let close = u.form.item(CLOSE).unwrap().rect;
             assert_eq!(close.y, CLOSE_Y, "pane {pane}: Close back at its place");
         }
+    }
+
+    #[test]
+    fn a_client_cut_narrow_narrows_the_list_and_keeps_close_on_it() {
+        let u150 = reprisekit::theme::Theme::default().with_form_text(150).text;
+        let mut u = Users::new();
+        u.restyle(true);
+        let full = u150.size(u.client());
+        u.fit((688, full.1), u150);
+        let room = u150.within(688);
+        let right = PANE_LIST.right() - u.narrow;
+        assert!(u.narrow > 0 && right <= room, "the list narrows to {right}");
+        for it in &u.form.items {
+            assert!(
+                it.rect.right() <= room,
+                "{} {:?} inside the client",
+                it.id,
+                it.rect
+            );
+        }
+        let close = u.form.item(CLOSE).unwrap().rect;
+        assert_eq!(
+            close.right(),
+            right,
+            "Close stays under the list's right edge"
+        );
+        assert_eq!(u.form.item("intro").unwrap().rect.right(), right);
+        u.fit((u150.len(300), full.1), u150);
+        assert_eq!(
+            PANE_LIST.width - u.narrow,
+            MIN_LIST_W,
+            "never under its least width"
+        );
+        u.fit(full, u150);
+        assert_eq!(u.narrow, 0, "the whole client gives it back");
+        let close = u.form.item(CLOSE).unwrap().rect;
+        assert_eq!(close.right(), PANE_LIST.right(), "Close back at its place");
+        assert_eq!(u.form.item("intro").unwrap().rect.width, LIST.width);
+    }
+
+    #[test]
+    fn the_plain_window_cut_narrow_keeps_properties_clear_of_remove() {
+        let u200 = reprisekit::theme::Theme::default().with_form_text(200).text;
+        let mut u = Users::new();
+        let full = u200.size(u.client());
+        u.fit((u200.len(150), full.1), u200);
+        let remove = u.form.item(REMOVE).unwrap().rect;
+        let props = u.form.item(PROPS).unwrap().rect;
+        assert_eq!(LIST.width - u.narrow, MIN_ROW_W);
+        assert!(
+            props.x >= remove.right(),
+            "Properties {props:?} right of Remove {remove:?}"
+        );
     }
 
     fn enabled(u: &Users, id: &str) -> bool {
