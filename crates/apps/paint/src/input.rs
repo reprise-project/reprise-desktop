@@ -332,18 +332,20 @@ impl Paint {
     }
 
     /// A sizing drag's motion to (`x`, `y`): the size and the pointer's place follow, and past the
-    /// view's edge the view starts following it ([`Paint::sizing_tick`]).
+    /// view's edge the view starts following it ([`Paint::sizing_tick`]). The drag runs in device
+    /// px, where a picture px is whole.
     fn sizing_motion(&mut self, x: i32, y: i32, ctx: &Ctx) -> Reply {
         let l = self.lay(ctx);
         let at = Some(self.to_picture(&l, x, y));
         let moved = std::mem::replace(&mut self.hover, at) != at;
+        let device = self.to_device(&l, x, y);
         let Some(d) = &mut self.sizing else {
             return Reply::none();
         };
-        let changed = d.motion((x, y), self.zoom, dialogs::MAX_SIDE);
+        let changed = d.motion(device, l.map.p, dialogs::MAX_SIDE);
         Reply {
             redraw: changed || moved,
-            tick: d.past(l.view) != (0, 0),
+            tick: d.past(l.view.scaled_by(l.map.d)) != (0, 0),
             ..Reply::none()
         }
     }
@@ -355,22 +357,27 @@ impl Paint {
         let Some(d) = self.sizing else {
             return Reply::none();
         };
-        let (dx, dy) = d.past(l.view);
-        let step = |d: i32| d.clamp(-SIZING_STEP, SIZING_STEP);
+        let (dx, dy) = d.past(l.view.scaled_by(l.map.d));
+        let step = |v: i32| {
+            let logical = (f64::from(v.abs()) / l.map.d).ceil() as i32 * v.signum();
+            logical.clamp(-SIZING_STEP, SIZING_STEP)
+        };
         let before = (self.hscroll.top, self.vscroll.top);
         self.hscroll.top += step(dx);
         self.vscroll.top += step(dy);
         self.hold_scroll(ctx);
-        let by = (self.hscroll.top - before.0, self.vscroll.top - before.1);
-        if by == (0, 0) {
+        if (self.hscroll.top, self.vscroll.top) == before {
             return Reply::none();
         }
-        let zoom = self.zoom;
+        let after = self.lay(ctx).map;
+        let by = (
+            l.map.origin.0 - after.origin.0,
+            l.map.origin.1 - after.origin.1,
+        );
         if let Some(d) = &mut self.sizing {
-            d.scrolled(by, zoom, dialogs::MAX_SIDE);
+            d.scrolled(by, after.p, dialogs::MAX_SIDE);
         }
-        let l = self.lay(ctx);
-        self.hover = Some(self.to_picture(&l, d.at.0, d.at.1));
+        self.hover = Some(after.picture_of(d.at));
         Reply {
             redraw: true,
             tick: true,
@@ -470,7 +477,8 @@ impl Paint {
                     self.commit_text();
                     self.doc.finish();
                     let size = (self.doc.img.w, self.doc.img.h);
-                    self.sizing = Some(sizehandles::Drag::new(h, (x, y), size));
+                    let at = self.to_device(&l, x, y);
+                    self.sizing = Some(sizehandles::Drag::new(h, at, size));
                     return Reply::redraw();
                 }
                 let at = self.to_picture(&l, x, y);

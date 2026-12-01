@@ -338,8 +338,10 @@ impl Paint {
         let at = at.unwrap_or_else(|| self.to_picture(&l, mid.0, mid.1));
         self.zoom = z;
         let l = self.lay(ctx);
-        self.hscroll.top = view::MARGIN + at.0 * z - l.view.width / 2;
-        self.vscroll.top = view::MARGIN + at.1 * z - l.view.height / 2;
+        let unit = l.map.unit();
+        let on = |v: i32| (f64::from(v) * unit).round() as i32;
+        self.hscroll.top = view::MARGIN + on(at.0) - l.view.width / 2;
+        self.vscroll.top = view::MARGIN + on(at.1) - l.view.height / 2;
         self.hold_scroll(ctx);
     }
 }

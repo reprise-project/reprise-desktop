@@ -4,6 +4,7 @@
 use super::*;
 use crate::art;
 use crate::doc::{FillStyle, TOOLS};
+use crate::mapping::{self, Map};
 use crate::shapes::{Brush, Tip};
 use reprisekit::access::ROOT;
 use reprisekit::classic::widgets::{BarHit, ScrollParts, bar_hit};
@@ -66,6 +67,8 @@ pub struct Lay {
     pub status: Option<Rect>,
     /// The picture's top-left corner on the window.
     pub origin: (i32, i32),
+    /// The picture px on the window, at the device scale events map at.
+    pub map: Map,
 }
 
 /// The tool and option glyphs drawn at one scale, kept until the scale changes.
@@ -206,7 +209,29 @@ impl Paint {
             colors,
             status: (status_h > 0).then(|| Rect::new(0, h - status_h, w, status_h)),
             origin: (view.x + MARGIN - left, view.y + MARGIN - up),
+            map: Map::new(
+                self.d(),
+                self.zoom,
+                (view.x + MARGIN - left, view.y + MARGIN - up),
+            ),
         }
+    }
+
+    pub(crate) fn d(&self) -> f64 {
+        self.fraction.unwrap_or(f64::from(self.scale))
+    }
+
+    /// After the device scale moved from `before`: a picture px's logical size changed with it,
+    /// so the scroll offsets follow to keep the picture px at the view's top-left.
+    pub(crate) fn rescaled(&mut self, before: f64) {
+        let unit = |d: f64| Map::new(d, self.zoom, (0, 0)).unit();
+        let ratio = unit(self.d()) / unit(before);
+        let keep = |top: i32| match top {
+            0 => 0,
+            _ => MARGIN + (f64::from(top - MARGIN) * ratio).round() as i32,
+        };
+        self.hscroll.top = keep(self.hscroll.top);
+        self.vscroll.top = keep(self.vscroll.top);
     }
 
     /// The scrolled extent: the zoomed picture, or the size a sizing drag would give it where that
@@ -215,26 +240,25 @@ impl Paint {
         let (w, h) = self.sizing.map_or((self.doc.img.w, self.doc.img.h), |d| {
             (d.size.0.max(self.doc.img.w), d.size.1.max(self.doc.img.h))
         });
-        (w * self.zoom + 2 * MARGIN, h * self.zoom + 2 * MARGIN)
+        let unit = Map::new(self.d(), self.zoom, (0, 0)).unit();
+        let len = |n: i32| (f64::from(n) * unit).ceil() as i32 + 2 * MARGIN;
+        (len(w), len(h))
     }
 
-    /// The picture pixel under window point `(x, y)`, off the picture too.
+    /// The picture pixel under window point `(x, y)`, off the picture too; the pointer's last
+    /// position refines it ([`repriseapp::FinePoint`]).
     pub(crate) fn to_picture(&self, l: &Lay, x: i32, y: i32) -> (i32, i32) {
-        (
-            (x - l.origin.0).div_euclid(self.zoom),
-            (y - l.origin.1).div_euclid(self.zoom),
-        )
+        l.map.picture_at(self.fine.at(x, y))
+    }
+
+    /// The device px under window point `(x, y)`, refined as [`Paint::to_picture`] is.
+    pub(crate) fn to_device(&self, l: &Lay, x: i32, y: i32) -> (i32, i32) {
+        l.map.device(self.fine.at(x, y))
     }
 
     /// Picture rect `r` on the window.
     pub(crate) fn on_window(&self, l: &Lay, r: Rect) -> Rect {
-        let z = self.zoom;
-        Rect::new(
-            l.origin.0 + r.x * z,
-            l.origin.1 + r.y * z,
-            r.width * z,
-            r.height * z,
-        )
+        l.map.logical_rect(r)
     }
 
     pub(crate) fn hbar_parts(&self, bar: Rect, l: &Lay, ctx: &Ctx) -> ScrollParts {
@@ -453,11 +477,18 @@ impl Paint {
             ..ctx.theme.paint()
         };
         c.fill_rect(c.bounds(), cs.button_face);
-        c.in_device_px(|d| draw_workspace(d, &dev, l.view.scaled(s)));
-        c.with_clip(l.view, |c| {
-            self.draw_picture(c, &l, ctx);
-            self.draw_handles(c, &l, ctx);
-        });
+        match self.fraction {
+            Some(_) => c.clear_rect(l.view),
+            None => {
+                let m = Map::new(f64::from(s), self.zoom, l.origin);
+                c.in_device_px(|d| draw_workspace(d, &dev, l.view.scaled(s)));
+                let dv = l.view.scaled(s);
+                c.with_clip(l.view, |c| {
+                    c.in_device_px(|d| self.draw_picture(d, &m, dv, ctx))
+                });
+            }
+        }
+        c.with_clip(l.view, |c| self.draw_handles(c, &l, ctx));
         let tb = self.toolbox(s, ctx);
         let tlay = toolbox::layout(&tb, l.tools);
         c.in_device_px(|d| toolbox::draw(d, &dev, &tb, &tlay));
@@ -504,43 +535,60 @@ impl Paint {
         out
     }
 
-    fn draw_picture(&self, c: &mut Canvas, l: &Lay, ctx: &Ctx) {
+    /// The window's layer: the ground and the picture at the output's own device px, over
+    /// `l.view`.
+    pub(crate) fn draw_layer_picture(&self, c: &mut Canvas, ctx: &Ctx) {
+        let Some(d) = self.fraction else {
+            return;
+        };
+        let l = self.lay(ctx);
+        let dv = l.view.scaled_by(d);
+        let m = Map {
+            origin: (l.map.origin.0 - dv.x, l.map.origin.1 - dv.y),
+            ..l.map
+        };
+        let ground = Look {
+            s: mapping::base(d),
+            ..ctx.theme.paint()
+        };
+        draw_workspace(c, &ground, c.bounds());
+        let view = Rect::new(0, 0, dv.width, dv.height);
+        self.draw_picture(c, &m, view, ctx);
+    }
+
+    /// The picture with its grid, selection rings and lasso into `c`'s device px, `m` placing it
+    /// and `view` (device px) bounding it.
+    fn draw_picture(&self, c: &mut Canvas, m: &Map, view: Rect, ctx: &Ctx) {
         let z = self.zoom;
-        let pic = self.on_window(l, self.doc.img.bounds());
-        let vis = pic.intersect(&l.view);
+        let vis = m.device_rect(self.doc.img.bounds()).intersect(&view);
         if vis.is_empty() {
             return;
         }
-        let (x0, y0) = self.to_picture(l, vis.x, vis.y);
-        let (x1, y1) = self.to_picture(l, vis.right() - 1, vis.bottom() - 1);
+        let (x0, y0) = m.picture_of((vis.x, vis.y));
+        let (x1, y1) = m.picture_of((vis.right() - 1, vis.bottom() - 1));
         let r = Rect::new(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
         let shown = self.shown(r, ctx.caret_on);
-        let s = c.scale();
         let grid = self.grid && z >= GRID_FROM;
-        c.in_device_px(|d| {
-            let dz = z * s;
-            let (ox, oy) = (l.origin.0 * s, l.origin.1 * s);
-            let dv = vis.scaled(s);
-            let dw = d.width as i32;
-            for dy in dv.y..dv.bottom() {
-                let iy = (dy - oy).div_euclid(dz) - r.y;
-                let on_row = grid && (dy - oy).rem_euclid(dz) == 0;
-                for dx in dv.x..dv.right() {
-                    let ix = (dx - ox).div_euclid(dz) - r.x;
-                    let px = if on_row || (grid && (dx - ox).rem_euclid(dz) == 0) {
-                        GRID_INK
-                    } else {
-                        shown.px[(iy * shown.w + ix) as usize]
-                    };
-                    if let Some(p) = d.pixels.get_mut((dy * dw + dx) as usize) {
-                        *p = px;
-                    }
+        let (p, (ox, oy)) = (m.p, m.origin);
+        let dw = c.width as i32;
+        for dy in vis.y..vis.bottom() {
+            let iy = (dy - oy).div_euclid(p) - r.y;
+            let on_row = grid && (dy - oy).rem_euclid(p) == 0;
+            for dx in vis.x..vis.right() {
+                let ix = (dx - ox).div_euclid(p) - r.x;
+                let px = if on_row || (grid && (dx - ox).rem_euclid(p) == 0) {
+                    GRID_INK
+                } else {
+                    shown.px[(iy * shown.w + ix) as usize]
+                };
+                if let Some(at) = c.pixels.get_mut((dy * dw + dx) as usize) {
+                    *at = px;
                 }
             }
-        });
-        let dashes = [Color::rgb(0, 0, 0), Color::rgb(0xFF, 0xFF, 0xFF)];
+        }
+        let k = mapping::base(m.d);
         let paint = Look {
-            s,
+            s: k,
             ..ctx.theme.paint()
         };
         let mut rings: Vec<Rect> = Vec::new();
@@ -548,16 +596,16 @@ impl Paint {
         rings.extend(self.doc.dragged_box());
         rings.extend(self.doc.text_box.map(|b| self.text.fit(b)));
         for r in rings {
-            let ring = self.on_window(l, r).inset(-1);
-            c.in_device_px(|d| draw_picture_marquee(d, &paint, ring.scaled(s)));
+            draw_picture_marquee(c, &paint, m.device_rect(r).inset(-k));
         }
         if let Some(path) = self.doc.lasso_path() {
             // Each segment repeats the joint it shares with the next; a repeat would break the
             // alternation, and a slow drag's one-pixel segments would all end black.
+            let dashes = [Color::rgb(0, 0, 0), Color::rgb(0xFF, 0xFF, 0xFF)];
             let mut pts = crate::shapes::polyline(path);
             pts.dedup();
             for (i, &(x, y)) in pts.iter().enumerate() {
-                c.fill_rect(self.on_window(l, Rect::new(x, y, 1, 1)), dashes[i % 2]);
+                c.fill_rect(m.device_rect(Rect::new(x, y, 1, 1)), dashes[i % 2]);
             }
         }
     }

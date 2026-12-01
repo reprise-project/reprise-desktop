@@ -2246,3 +2246,193 @@ fn a_slowly_dragged_free_form_path_alternates_black_and_white() {
         "the path alternates black and white, one pixel each"
     );
 }
+
+const SCALES: [f64; 5] = [1.0, 1.25, 1.5, 1.75, 2.0];
+
+/// The output at `d` as the host tells it: a fraction with the canvas a whole scale up.
+fn at_output(p: &mut Paint, d: f64, ctx: &mut Ctx) {
+    p.follow_fraction(MAIN, (d.fract() != 0.0).then_some(d));
+    p.follow_scale(MAIN, d.ceil() as i32, ctx);
+}
+
+/// A pointer event at logical `at`, the host's fine position first.
+fn fine(p: &mut Paint, ctx: &mut Ctx, at: (f64, f64), ev: fn(i32, i32) -> Event) -> Reply {
+    p.pointer_at(MAIN, at);
+    p.event(MAIN, ev(at.0 as i32, at.1 as i32), ctx)
+}
+
+fn click_at(x: i32, y: i32) -> Event {
+    press(x, y, BTN_LEFT)
+}
+
+fn let_go_at(x: i32, y: i32) -> Event {
+    release(x, y, BTN_LEFT)
+}
+
+/// The middle of device px `(x, y)` in logical px at `d`.
+fn device_middle((x, y): (i32, i32), d: f64) -> (f64, f64) {
+    ((f64::from(x) + 0.5) / d, (f64::from(y) + 0.5) / d)
+}
+
+/// The picture px in black within `r`.
+fn black_in(p: &Paint, r: Rect) -> Vec<(i32, i32)> {
+    (r.y..r.bottom())
+        .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
+        .filter(|&(x, y)| p.doc.img.get(x, y) == Some(BLACK))
+        .collect()
+}
+
+/// At each scale and zoom, scrolled or not, the pencil pressed anywhere inside a picture px's
+/// device px colours that px alone, the status bar names it, and the picture draws it on whole
+/// device px.
+#[test]
+fn the_pencil_lands_on_the_picture_px_under_the_pointer_at_every_scale_and_zoom() {
+    for d in SCALES {
+        for zoom in [1, 2, 4] {
+            for scroll in [(0, 0), (7, 5)] {
+                let case = format!("@{d} x{zoom} scrolled {scroll:?}");
+                let mut ctx = test_ctx();
+                let mut p = Paint::new(None);
+                p.doc.img = Bitmap::new(1000, 800, WHITE);
+                p.grid = false;
+                at_output(&mut p, d, &mut ctx);
+                p.zoom = zoom;
+                (p.hscroll.top, p.vscroll.top) = scroll;
+                pick(&mut p, &mut ctx, Tool::Pencil);
+                let l = p.lay(&ctx);
+                assert_eq!(l.origin, (l.view.x + 4 - scroll.0, l.view.y + 4 - scroll.1));
+                let corner = l
+                    .map
+                    .picture_of(l.map.device((f64::from(l.view.x), f64::from(l.view.y))));
+                let (bx, by) = (corner.0.max(0) + 1, corner.1.max(0) + 1);
+                let region = Rect::new(bx, by, 30, 20);
+                let mut black = Vec::new();
+                for (x, y) in [(0, 0), (3, 5), (7, 2), (20, 11)].map(|(x, y)| (bx + x, by + y)) {
+                    let r = l.map.device_rect(Rect::new(x, y, 1, 1));
+                    for dev in [(r.x, r.y), (r.right() - 1, r.bottom() - 1)] {
+                        let at = device_middle(dev, d);
+                        fine(&mut p, &mut ctx, at, motion);
+                        let (bar, _) = p.status(&l, &ctx).unwrap();
+                        assert_eq!(bar.panels[1].text, format!("{x},{y}"), "{case}");
+                        fine(&mut p, &mut ctx, at, click_at);
+                        fine(&mut p, &mut ctx, at, let_go_at);
+                    }
+                    black.push((x, y));
+                    black.sort_by_key(|&(x, y)| (y, x));
+                    assert_eq!(black_in(&p, region), black, "{case}: only ({x},{y})");
+                }
+                let s = d.ceil() as i32;
+                let mut c = Canvas::with_scale(ctx.size.0 as u32, ctx.size.1 as u32, s);
+                ctx.at_scale(s, |ctx| p.draw(MAIN, &mut c, ctx));
+                let (shown, at) = match d.fract() != 0.0 {
+                    true => {
+                        let at = p.layer(MAIN).expect("the picture shows in the layer");
+                        assert_eq!(at, l.view);
+                        let dv = at.scaled_by(d);
+                        let mut layer = Canvas::new(dv.width as u32, dv.height as u32);
+                        p.draw_layer(MAIN, &mut layer, &ctx);
+                        (layer, (dv.x, dv.y))
+                    }
+                    false => {
+                        assert_eq!(p.layer(MAIN), None);
+                        let (w, h) = c.device_size();
+                        let mut flat = Canvas::new(w, h);
+                        flat.pixels = c.pixels.clone();
+                        (flat, (0, 0))
+                    }
+                };
+                let r = l.map.device_rect(Rect::new(bx + 3, by + 5, 1, 1));
+                let px = |x: i32, y: i32| shown.get(x - at.0, y - at.1) & 0xFF_FFFF;
+                assert_eq!(r.width, mapping::base(d) * zoom, "{case}");
+                for (x, y) in [(r.x, r.y), (r.right() - 1, r.bottom() - 1)] {
+                    assert_eq!(px(x, y), 0, "{case}: ({x},{y}) is the black px");
+                }
+                for (x, y) in [
+                    (r.x - 1, r.y),
+                    (r.right(), r.y),
+                    (r.x, r.y - 1),
+                    (r.x, r.bottom()),
+                ] {
+                    assert_eq!(px(x, y), 0xFF_FFFF, "{case}: ({x},{y}) is white round it");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_pencil_draws_nothing_from_the_device_px_just_past_the_picture() {
+    for d in SCALES {
+        for zoom in [1, 2] {
+            let mut ctx = test_ctx();
+            let mut p = Paint::new(None);
+            p.doc.img = Bitmap::new(40, 30, WHITE);
+            at_output(&mut p, d, &mut ctx);
+            p.zoom = zoom;
+            pick(&mut p, &mut ctx, Tool::Pencil);
+            let l = p.lay(&ctx);
+            let right = l.map.device_rect(Rect::new(39, 5, 1, 1));
+            let below = l.map.device_rect(Rect::new(5, 29, 1, 1));
+            for dev in [(right.right(), right.y), (below.x, below.bottom())] {
+                let at = device_middle(dev, d);
+                fine(&mut p, &mut ctx, at, click_at);
+                fine(&mut p, &mut ctx, at, let_go_at);
+            }
+            assert_eq!(black_in(&p, p.doc.img.bounds()), [], "@{d} x{zoom}");
+        }
+    }
+}
+
+#[test]
+fn a_scale_change_keeps_the_picture_px_at_the_views_corner() {
+    for from in SCALES {
+        for to in SCALES {
+            let mut ctx = test_ctx();
+            let mut p = Paint::new(None);
+            p.doc.img = Bitmap::new(2000, 1500, WHITE);
+            at_output(&mut p, from, &mut ctx);
+            (p.hscroll.top, p.vscroll.top) = (800, 600);
+            let corner = |p: &Paint, ctx: &Ctx| {
+                let l = p.lay(ctx);
+                l.map.picture_at((f64::from(l.view.x), f64::from(l.view.y)))
+            };
+            let before = corner(&p, &ctx);
+            at_output(&mut p, to, &mut ctx);
+            let after = corner(&p, &ctx);
+            assert!(
+                (after.0 - before.0).abs() <= 1 && (after.1 - before.1).abs() <= 1,
+                "{from} to {to}: {before:?} stays at the corner, not {after:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn at_150_percent_the_magnifier_keeps_the_point_in_the_middle() {
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.doc.img = Bitmap::new(800, 600, WHITE);
+    at_output(&mut p, 1.5, &mut ctx);
+    p.zoom_to(4, Some((300, 200)), &ctx);
+    let l = p.lay(&ctx);
+    let mid = (l.view.x + l.view.width / 2, l.view.y + l.view.height / 2);
+    let (x, y) = l.map.picture_at((f64::from(mid.0), f64::from(mid.1)));
+    assert!((x - 300).abs() <= 1 && (y - 200).abs() <= 1, "{x},{y}");
+}
+
+#[test]
+fn at_150_percent_a_corner_drag_of_one_picture_px_grows_the_picture_by_one() {
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.doc.img = Bitmap::new(40, 30, WHITE);
+    at_output(&mut p, 1.5, &mut ctx);
+    let l = p.lay(&ctx);
+    let h = p.handles(&l).corner;
+    let start = (f64::from(h.x) + 1.25, f64::from(h.y) + 1.25);
+    let step = l.map.unit();
+    fine(&mut p, &mut ctx, start, click_at);
+    let to = (start.0 + step, start.1 + step);
+    fine(&mut p, &mut ctx, to, motion);
+    fine(&mut p, &mut ctx, to, let_go_at);
+    assert_eq!((p.doc.img.w, p.doc.img.h), (41, 31));
+}

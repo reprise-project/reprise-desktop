@@ -11,6 +11,7 @@ mod file;
 mod files;
 mod history;
 mod input;
+mod mapping;
 mod menu;
 mod print;
 mod shapes;
@@ -114,7 +115,16 @@ struct Paint {
     waker: Option<Waker>,
     /// JPEG quality, from Save As.
     quality: u8,
+    /// The zoom: device px per picture px over [`mapping::base`]'s.
     zoom: i32,
+    /// Device px per logical px of the main window's canvas.
+    scale: i32,
+    /// The output's fractional scale the picture lays out at and shows in the window's layer.
+    fraction: Option<f64>,
+    /// The picture view shown in the layer, logical px, as the last draw left it clear.
+    layer_at: Option<Rect>,
+    /// The pointer's last position on the main window, finer than its events'.
+    fine: repriseapp::FinePoint,
     /// The zoom the magnifier picks.
     magnify: i32,
     grid: bool,
@@ -203,6 +213,10 @@ impl Paint {
             path,
             quality: repriseapp::saveas::DEFAULT_QUALITY,
             zoom: 1,
+            scale: 1,
+            fraction: None,
+            layer_at: None,
+            fine: repriseapp::FinePoint::default(),
             magnify: 4,
             grid: true,
             status_bar: true,
@@ -485,12 +499,47 @@ impl App for Paint {
                     d.draw(c, &self.dialog_text, &self.form_look(), r, px);
                 }
             }
-            _ => self.draw_main(c, ctx),
+            _ => {
+                self.layer_at = self.fraction.map(|_| self.lay(ctx).view);
+                self.draw_main(c, ctx)
+            }
         }
     }
 }
 
 impl Extended for Paint {
+    fn follow_scale(&mut self, win: WinId, scale: i32, _ctx: &mut Ctx) {
+        if win == MAIN {
+            let before = self.d();
+            self.scale = scale.max(1);
+            self.rescaled(before);
+        }
+    }
+
+    fn follow_fraction(&mut self, win: WinId, scale: Option<f64>) {
+        if win == MAIN {
+            let before = self.d();
+            self.fraction = scale;
+            self.rescaled(before);
+        }
+    }
+
+    fn pointer_at(&mut self, win: WinId, at: (f64, f64)) {
+        if win == MAIN {
+            self.fine.set(at);
+        }
+    }
+
+    fn layer(&self, win: WinId) -> Option<Rect> {
+        (win == MAIN).then_some(self.layer_at).flatten()
+    }
+
+    fn draw_layer(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
+        if win == MAIN {
+            self.draw_layer_picture(c, ctx);
+        }
+    }
+
     fn tool_window(&self, win: WinId) -> bool {
         win == FONTS
     }
