@@ -15,39 +15,39 @@ power 72 true false false 067b9f997fa9973b
 power 8 false true false 70d58cbe4b0f3794
 power 2 true true true 63ed8ff8a99e3521
 net Wired false c3ccb355d55d170a
-net32 Wired false 1a125d3ccd0f8374
+net32 Wired false 2f8d9740ccc85148
 net Wired true a9a138aa7bb6da52
-net32 Wired true cda9d889efae12f4
+net32 Wired true 368e04cc550a3bbc
 net limited Wired 304d9a664c23cc83
 net WiredUnplugged false a35fcad8564e034d
-net32 WiredUnplugged false 863695de164aa784
+net32 WiredUnplugged false 853640d10711792e
 net WiredUnplugged true 51615339dfa1a8c5
-net32 WiredUnplugged true 6ae1df9d3e656c84
+net32 WiredUnplugged true 0952d80ec3937aaa
 net limited WiredUnplugged 637278d8d0820900
 net Connecting false d8b547ceb6175a38
-net32 Connecting false 6c5084eb4d7f695c
+net32 Connecting false 34e4c623764d4308
 net Connecting true d07ee776f51e0210
-net32 Connecting true aa016dbbd51d15dc
+net32 Connecting true f6b5000af01ebc5c
 net limited Connecting 9ae9fc72d9d76e59
 net Wireless(0) false 44f201a09e5e6e50
-net32 Wireless(0) false e87c29552f99c32c
+net32 Wireless(0) false 9d082ece6dacce40
 net Wireless(0) true f44858404f8006c4
-net32 Wireless(0) true ee9da372bb1f7d6c
+net32 Wireless(0) true 00c3c7a4beae6661
 net limited Wireless(0) 9875b061607409a1
 net Wireless(2) false 9152972729f4e410
-net32 Wireless(2) false ec759e5ae75679ec
+net32 Wireless(2) false d3accc5804869c00
 net Wireless(2) true d34ca0603a1fd204
-net32 Wireless(2) true 1ad883221ef5ccec
+net32 Wireless(2) true 6100e726fbbf4e21
 net limited Wireless(2) ee6cfe6475a6a901
 net Wireless(4) false 11f90afa65255d10
-net32 Wireless(4) false cb2001d092f95e6c
+net32 Wireless(4) false 62cbdd0cac1c5ec0
 net Wireless(4) true ef8a4a1aeab61184
-net32 Wireless(4) true 13a73a9934fb94ac
+net32 Wireless(4) true 9a717b96a31bae81
 net limited Wireless(4) b514bc53fe14f561
 net WirelessOff false 95ef5116f0e55837
-net32 WirelessOff false ccc0b5eaa26ef3fc
+net32 WirelessOff false 8d48e4a1e7c12a66
 net WirelessOff true 1a32ca44491cbe8b
-net32 WirelessOff true e54656b81fade6fc
+net32 WirelessOff true 6edc4dbe70220a63
 net limited WirelessOff 6b48062a4cb6e902
 views 24 1419b276d6779ce8
 views 16 39aee8e4c46d3a8c

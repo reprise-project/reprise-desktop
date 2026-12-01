@@ -62,6 +62,27 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
             reprisekit::art::neticon::badge_limited(&mut badged);
             c.blit_canvas(216 + 20 * i as i32, 3011, &badged);
         }
+        use reprisekit::art::powericon::{self, Source};
+        c.fill_rect(Rect::new(426, 3003, 44, 71), cs.button_face);
+        c.fill_rect(Rect::new(900, 3017, 44, 76), cs.button_face);
+        let charging = Source::Battery {
+            percent: 72,
+            charging: true,
+            low: false,
+            critical: false,
+        };
+        let low = Source::Battery {
+            percent: 8,
+            charging: false,
+            low: true,
+            critical: false,
+        };
+        c.blit_canvas(432, 3006, &powericon::draw_at(Source::Ac, 32));
+        c.blit_canvas(432, 3041, &powericon::draw_at(charging, 32));
+        c.blit_canvas(906, 3022, &powericon::draw_at(low, 32));
+        let mut badged = draw32(NetIcon::Wireless(3), true);
+        reprisekit::art::neticon::badge_limited(&mut badged);
+        c.blit_canvas(906, 3058, &badged);
     }
 
     {

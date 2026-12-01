@@ -43,7 +43,6 @@ use repriseapp::oneshot::{self, MsgBox};
 use repriseapp::{App, Child, Ctx, DropForm, Event, FileDrop, PointerInput, Reply, WinId};
 use reprisebus::airplane::Mode;
 use reprisekit::access::Tree;
-use reprisekit::art::neticon;
 use reprisekit::controls::filedlg::{self, DlgMode, Fields, FileDlg};
 use reprisekit::controls::form;
 use reprisekit::controls::hosted::Hosted;
@@ -169,9 +168,9 @@ struct NetApp {
     nm: Option<nm::NmHandle>,
     snapshot: nm::Snapshot,
     edges: tray::Edges,
-    /// The last pixmap, tooltip, status and menu shape the tray item was
+    /// The last pixmaps, tooltip, status and menu shape the tray item was
     /// given.
-    tray_state: Option<(Vec<u8>, String, bool, tray::MenuShape)>,
+    tray_state: Option<(reprisetray::Pixmaps, String, bool, tray::MenuShape)>,
     folder: folder::Folder,
     chooser: Option<chooser::Chooser>,
     /// Saved networks whose last join failed on the key, which the chooser asks for again.
@@ -344,12 +343,8 @@ impl NetApp {
     /// for, unless the tray already has them.
     fn push_state(&mut self) {
         let (icon, vpn) = tray::icon_for(&self.snapshot);
-        let mut drawn = neticon::draw(icon, vpn);
-        if tray::limited(&self.snapshot) {
-            neticon::badge_limited(&mut drawn);
-        }
         let next = (
-            drawn.to_argb_be(),
+            tray::pixmaps(icon, vpn, tray::limited(&self.snapshot)),
             tray::tooltip(&self.snapshot),
             self.snapshot.nm_running && !self.snapshot.devices.is_empty(),
             tray::menu_shape(&self.snapshot),
