@@ -15,7 +15,7 @@ pub use repriseconf::pages::{Entry, GROUPS, Page};
 /// What the pages offer besides the settings: installed themes (sound themes included), Qt tools,
 /// keyboard layouts and the compositor's outputs.
 pub struct Sources<'a> {
-    pub icon_themes: &'a [String],
+    pub icon_themes: &'a [ThemeRow],
     pub gtk_themes: &'a [String],
     pub qt_tools: bool,
     pub cursor_themes: &'a [String],
@@ -24,6 +24,12 @@ pub struct Sources<'a> {
     /// The layout an empty `[keyboard] layout` gives ([`crate::pages::system_layout`]).
     pub system_layout: &'a str,
     pub heads: &'a [repriseapp::heads::Head],
+}
+
+/// An installed theme: the folder the config names it by, and the name it shows.
+pub struct ThemeRow {
+    pub id: String,
+    pub name: String,
 }
 
 /// Page `p` for area `a` before any value is pushed in. The Appearance,
@@ -137,12 +143,19 @@ mod tests {
     use reprisekit::text::TextRenderer;
     use reprisekit::theme::{FontConfig, Theme};
 
+    /// The one icon theme the test sheets offer.
+    pub fn hicolor() -> Vec<ThemeRow> {
+        vec![ThemeRow {
+            id: "hicolor".into(),
+            name: "Hicolor".into(),
+        }]
+    }
+
     pub fn built() -> PropSheet {
-        let themes = vec!["hicolor".to_string()];
         sheet(
             &Settings::default(),
             &Sources {
-                icon_themes: &themes,
+                icon_themes: &hicolor(),
                 gtk_themes: &[],
                 qt_tools: false,
                 cursor_themes: &[],
@@ -360,8 +373,9 @@ mod tests {
     /// page with a host-drawn list carries its rect as an item, so nothing may cover it.
     fn every_page(a: Area) -> Vec<(Page, Form)> {
         let themes = vec!["hicolor".to_string()];
+        let icon_themes = hicolor();
         let src = Sources {
-            icon_themes: &themes,
+            icon_themes: &icon_themes,
             gtk_themes: &themes,
             qt_tools: true,
             cursor_themes: &themes,

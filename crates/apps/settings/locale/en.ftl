@@ -264,6 +264,8 @@ pages-appearance-smooth-the-edges = S&mooth the edges
 pages-appearance-other-programs = &Other programs:
 pages-appearance-icons = Icons
 pages-appearance-theme = &Theme:
+# An icon theme whose name another installed theme shares, told apart by its folder.
+icon-theme-row-with-folder = { $name } ({ $folder })
 pages-appearance-window-frames = Window Frames
 pages-appearance-frame-width = Frame &width:
 pages-appearance-caption-height = Caption &height:

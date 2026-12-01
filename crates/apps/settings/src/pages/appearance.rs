@@ -13,12 +13,13 @@ use reprisekit::trackbar::TrackBar;
 use crate::model::{
     EFFECTS_MS_MAX, FONT_SMOOTHINGS, MENU_ANIMATIONS, QT_PLATFORM_THEMES, reprise_toolkit_row,
 };
+use crate::registry::ThemeRow;
 use reprisekit::tr;
 
 /// `qt_tools` is whether qt6ct or qt5ct is installed, which the Qt combo's Reprise row needs; without either it is greyed.
 pub fn fonts_and_icons(
     a: Area,
-    icon_themes: &[String],
+    icon_themes: &[ThemeRow],
     gtk_themes: &[String],
     qt_tools: bool,
 ) -> Form {
@@ -116,14 +117,21 @@ pub fn fonts_and_icons(
         56,
         &tr!("pages-appearance-theme"),
     ));
-    items.push(combo(
+    let names: Vec<String> = icon_themes.iter().map(|t| t.name.clone()).collect();
+    let mut icon_combo = combo(
         "icon_theme",
         GX + 60,
         254,
         a.combo(Area::MIN.gw() - 60),
-        icon_themes,
+        &names,
         icon_themes.len().clamp(1, 8),
-    ));
+    );
+    if let Control::Combo(c) = &mut icon_combo.control {
+        for (row, theme) in c.items.iter_mut().zip(icon_themes) {
+            row.value = Some(theme.id.clone());
+        }
+    }
+    items.push(icon_combo);
 
     items.push(group(
         a,

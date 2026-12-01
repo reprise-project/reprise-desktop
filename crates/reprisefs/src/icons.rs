@@ -155,10 +155,52 @@ pub fn can_wear(name: &str, has: &dyn Fn(&str) -> bool) -> bool {
     name.starts_with('/') || has(name)
 }
 
+/// The name an icon theme's `index.theme` text gives it in `locales` (`Name[xx]`, else `Name`,
+/// else `id`), for a theme that holds icons: its `[Icon Theme]` lists `Directories` or
+/// `ScaledDirectories`, as the icon loader reads them. None for one listing neither, such as a
+/// cursor theme's.
+pub fn icon_theme_name(index: &str, id: &str, locales: &[String]) -> Option<String> {
+    let kv = crate::apps::group_kv(index, "[Icon Theme]");
+    let lists = |k: &str| {
+        kv.get(k)
+            .is_some_and(|v| v.split(',').any(|d| !d.trim().is_empty()))
+    };
+    if !lists("Directories") && !lists("ScaledDirectories") {
+        return None;
+    }
+    let name = crate::apps::localized(&kv, "Name", locales).filter(|n| !n.is_empty());
+    Some(name.unwrap_or(id).to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::places::DriveKind;
+
+    #[test]
+    fn an_icon_theme_is_named_in_the_language_and_only_when_it_holds_icons() {
+        let de = ["de_DE.UTF-8".to_string()];
+        let index =
+            "[Icon Theme]\nName=Glacier\nName[de]=Gletscher\nName=Second\nDirectories=16x16/apps\n";
+        let name = |text: &str, locales: &[String]| icon_theme_name(text, "glacier", locales);
+        assert_eq!(
+            name(index, &[]).as_deref(),
+            Some("Glacier"),
+            "the first Name wins"
+        );
+        assert_eq!(name(index, &de).as_deref(), Some("Gletscher"));
+        assert_eq!(
+            name("[Icon Theme]\nScaledDirectories=16x16@2/apps\n", &[]).as_deref(),
+            Some("glacier"),
+            "scaled folders alone hold icons; no Name shows the folder"
+        );
+        assert_eq!(
+            name("[Icon Theme]\nInherits=Adwaita\n", &[]),
+            None,
+            "a cursor theme"
+        );
+        assert_eq!(name("[Icon Theme]\nDirectories=\n", &[]), None);
+    }
 
     #[test]
     fn mime_icons_run_from_exact_to_generic() {

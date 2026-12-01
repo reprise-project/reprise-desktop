@@ -54,6 +54,7 @@ pub(super) enum Bind {
     Num(&'static str, Lens<Settings, i64>),
     /// A check box, or a two-row combo whose second row stands for true.
     Flag(&'static str, Lens<Settings, bool>),
+    /// A combo whose picked row's value ([`combo::ListItem::stands_for`]) is the field's.
     Choice(&'static str, Lens<Settings, String>),
     Named(&'static str, Lens<Settings, String>, &'static Choices),
     /// A drop-down owning part of an xkb options field: its row's id replaces the others it owns.
@@ -725,7 +726,7 @@ pub fn write_form(form: &mut Form, s: &Settings) {
             (Bind::Flag(_, at), Control::Combo(c)) => c.selected = usize::from(*at.get(s)),
             (Bind::Choice(_, at), Control::Combo(c)) => {
                 // A value the list does not offer (a theme that went away) joins it rather than being dropped.
-                c.select_text(at.get(s));
+                c.select_value(at.get(s));
             }
             (Bind::ChoiceOrDefault(_, at, fixed), Control::Combo(c)) => {
                 let v = at.get(s).as_str();
@@ -1125,7 +1126,7 @@ pub fn read_one(sheet: &PropSheet, id: &str, s: &mut Settings) {
                 (Bind::Flag(_, at), Control::Combo(c)) => *at.get_mut(s) = c.selected == 1,
                 (Bind::Choice(_, at), Control::Combo(c)) => {
                     if let Some(v) = c.items.get(c.selected) {
-                        *at.get_mut(s) = v.text.clone();
+                        *at.get_mut(s) = v.stands_for().to_string();
                     }
                 }
                 (Bind::ChoiceOrDefault(_, at, fixed), Control::Combo(c)) => {

@@ -1342,6 +1342,26 @@ fn font_smoothing_starts_on_grayscale_and_reads_back_its_pick() {
 }
 
 #[test]
+fn the_icon_theme_list_shows_names_and_saves_folder_ids() {
+    let want = Settings {
+        icon_theme: "hicolor".into(),
+        ..Settings::default()
+    };
+    let mut sheet = with(&want);
+    let page = &mut sheet.pages[Page::FontsAndIcons.index()];
+    let Some(Control::Combo(c)) = page.item("icon_theme").map(|i| &i.control) else {
+        panic!("the theme combo")
+    };
+    let rows: Vec<&str> = c.items.iter().map(|i| i.text.as_str()).collect();
+    assert_eq!(rows, ["Adwaita", "Hicolor"]);
+    assert_eq!(c.selected, 1, "the saved id picks its row");
+    page.set_combo("icon_theme", 0);
+    let mut got = Settings::default();
+    read_all(&sheet, &mut got);
+    assert_eq!(got.icon_theme, "Adwaita");
+}
+
+#[test]
 fn an_unlisted_icon_theme_still_shows() {
     let want = Settings {
         icon_theme: "gone".into(),

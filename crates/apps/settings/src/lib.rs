@@ -131,26 +131,50 @@ struct Chooser {
     icons_due: bool,
 }
 
-/// The icon themes the combo offers: every directory with an `index.theme` under the icon roots.
-fn icon_themes() -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for root in IconTheme::default_roots() {
-        let Ok(rd) = std::fs::read_dir(&root) else {
+/// The icon themes the combo offers, under the icon roots.
+fn icon_themes() -> Vec<registry::ThemeRow> {
+    icon_themes_in(&IconTheme::default_roots())
+}
+
+/// Each theme folder under `roots` holding icons, by its name in the session's language
+/// ([`reprisefs::icons::icon_theme_name`]), sorted; two of one name each add their folder. A folder
+/// in an earlier root hides a later one.
+fn icon_themes_in(roots: &[PathBuf]) -> Vec<registry::ThemeRow> {
+    let locales = reprisekit::i18n::ui_locales();
+    let mut seen: Vec<String> = Vec::new();
+    let mut out: Vec<registry::ThemeRow> = Vec::new();
+    for root in roots {
+        let Ok(rd) = std::fs::read_dir(root) else {
             continue;
         };
         for e in rd.flatten() {
-            if !e.path().join("index.theme").is_file() {
-                continue;
-            }
-            let Some(name) = e.file_name().to_str().map(str::to_string) else {
+            let Some(id) = e.file_name().to_str().map(str::to_string) else {
                 continue;
             };
-            if !out.contains(&name) {
-                out.push(name);
+            let Ok(bytes) = std::fs::read(e.path().join("index.theme")) else {
+                continue;
+            };
+            if seen.contains(&id) {
+                continue;
+            }
+            seen.push(id.clone());
+            let index = String::from_utf8_lossy(&bytes);
+            if let Some(name) = reprisefs::icons::icon_theme_name(&index, &id, locales) {
+                out.push(registry::ThemeRow { id, name });
             }
         }
     }
-    out.sort();
+    let names: Vec<String> = out.iter().map(|t| t.name.clone()).collect();
+    for t in &mut out {
+        if names.iter().filter(|n| **n == t.name).count() > 1 {
+            t.name = tr!(
+                "icon-theme-row-with-folder",
+                name = t.name.as_str(),
+                folder = t.id.as_str()
+            );
+        }
+    }
+    out.sort_by_cached_key(|t| (t.name.to_lowercase(), t.id.clone()));
     out
 }
 
