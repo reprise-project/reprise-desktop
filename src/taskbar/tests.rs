@@ -1240,7 +1240,7 @@ fn a_dialogs_button_draws_as_a_task_button() {
             chevron: Default::default(),
             tasks: vec![
                 window(),
-                dialog_entry("End Program - signal-desktop", active),
+                dialog_entry("End Program - signal-desktop", active, None),
             ],
             tray_icons: vec![],
             meter: None,

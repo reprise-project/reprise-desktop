@@ -89,6 +89,7 @@ struct TaskDialog {
     id: u64,
     place: Place,
     title: String,
+    icon: Option<String>,
     active: bool,
 }
 
@@ -129,6 +130,7 @@ impl TaskWindows {
                     seq: v.seq,
                 },
                 title: v.dialog.title.clone(),
+                icon: v.dialog.icon.clone(),
                 active: top == Some(v.id),
             })
             .collect();

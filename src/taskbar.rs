@@ -502,13 +502,18 @@ impl Shown {
     }
 }
 
-/// A dialog's task button: title by the fallback glyph (none in an `icons_only` row), pushed in while `active`.
-pub fn dialog_entry(title: &str, active: bool) -> TaskEntry {
+/// A dialog's task button: title by `icon`, or the fallback glyph without one (none in an
+/// `icons_only` row), pushed in while `active`.
+pub fn dialog_entry(
+    title: &str,
+    active: bool,
+    icon: Option<std::sync::Arc<reprisekit::raster::Canvas>>,
+) -> TaskEntry {
     TaskEntry {
         title: title.to_string(),
         active,
         attention: reprisekit::taskbar::Attention::None,
-        icon: None,
+        icon,
         glow: None,
     }
 }

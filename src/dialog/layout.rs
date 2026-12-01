@@ -318,9 +318,12 @@ impl DialogLayout {
         let g = FrameGeometry::layout(&theme.metrics, w, h, false, Chrome::DIALOG);
         // The dialog's icon (a message box's question mark, Power Options'
         // plug) sits where the form's "icon" picture is; a form without
-        // one shows none.
+        // one shows none. The session end's form draws its own warning sign there,
+        // its dialog icon going to the caption and task button only.
         DialogLayout {
-            icon: f.form.rect("icon"),
+            icon: (f.kind != FormKind::EndSession)
+                .then(|| f.form.rect("icon"))
+                .flatten(),
             ..Default::default()
         }
         .with_frame(g, d.help)
