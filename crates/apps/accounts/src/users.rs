@@ -495,6 +495,7 @@ impl Users {
         };
         c.fill_rect(c.bounds(), cs.button_face);
         let fpx = forms.fonts.size_px;
+        self.form.drawn_with(&form_paint);
         let form_paint = match page::inks(&form_paint).filter(|_| self.pane) {
             Some(inks) => self.draw_page(c, ctx, &form_paint, &inks, fpx),
             None => form_paint,
