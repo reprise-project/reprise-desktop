@@ -174,13 +174,15 @@ pub enum Control {
 }
 
 /// A form's multi-line edit ([`multiedit::MultiEdit`]) with an always-present vertical
-/// scrollbar. A form has no text renderer at key time, so Up and Down keep the caret's
-/// character column rather than its x.
+/// scrollbar, or a block sized to its text with none ([`Memo::block`]). A form has no text
+/// renderer at key time, so Up and Down keep the caret's character column rather than its x.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Memo {
     pub edit: multiedit::MultiEdit,
     pub view: Cell<multiedit::View>,
     pub enabled: bool,
+    /// Reserve the vertical scrollbar even while the text fits.
+    pub vbar: bool,
     /// Where the caret was when `draw` last scrolled to it; the view follows only once it moves.
     followed: Cell<Option<multiedit::Pos>>,
     /// The last draw's layout, which the wheel scrolls against: a form
@@ -194,9 +196,31 @@ impl Memo {
             edit: multiedit::MultiEdit::new(text),
             view: Cell::new(multiedit::View::default()),
             enabled,
+            vbar: true,
             followed: Cell::new(None),
             lay: Cell::new(None),
         }
+    }
+
+    /// A read-only block of `text` with no scrollbar reserved, for text laid out to fit its box.
+    pub fn block(text: &str) -> Memo {
+        let mut m = Memo::new(text, true);
+        m.edit.set_read_only(true);
+        m.vbar = false;
+        m
+    }
+
+    /// Show `text` from its start, unselected, keeping the memo's read-only state and soft breaks.
+    pub fn show_text(&mut self, text: &str) {
+        if self.edit.text() == text {
+            return;
+        }
+        let (read_only, soft) = (self.edit.is_read_only(), self.edit.has_soft_breaks());
+        self.edit = multiedit::MultiEdit::new(text);
+        self.edit.set_read_only(read_only);
+        self.edit.set_soft_breaks(soft);
+        self.view.set(multiedit::View::default());
+        self.followed.set(None);
     }
 
     /// The rows the last draw fit in the box.
@@ -205,13 +229,13 @@ impl Memo {
     }
 
     /// How a memo lays its text out at font size `px`: the dialog line
-    /// pitch grown by `u`, the vertical scrollbar always, the look's bar sizes `cm`.
-    pub fn metrics(px: u32, cm: &ControlMetrics, u: TextUnits) -> multiedit::Metrics {
+    /// pitch grown by `u`, the vertical scrollbar as [`Memo::vbar`] asks, the look's bar sizes `cm`.
+    pub fn metrics(&self, px: u32, cm: &ControlMetrics, u: TextUnits) -> multiedit::Metrics {
         multiedit::Metrics {
             font_px: px,
             line_h: u.len(LINE_H),
             bars_always: false,
-            vbar_always: true,
+            vbar_always: self.vbar,
             bar: cm.scroll,
             thumb_min: cm.thumb_min,
             ..Default::default()

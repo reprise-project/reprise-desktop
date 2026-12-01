@@ -32,7 +32,7 @@ use super::layout::{
     check_box, check_label_rect, choice_label_room, glyph_dy, icon_list_layout, note_lines,
     radio_box, radio_label_rect,
 };
-use super::{Control, Form, Light, Memo};
+use super::{Control, Form, Light};
 
 /// The scheme a greyed field's value is inked in: `None` for a live field or when the look keeps `button_text`.
 pub(crate) fn greyed_field_scheme(p: &Paint, enabled: bool) -> Option<ColorScheme> {
@@ -532,7 +532,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
                 arrange::draw(c, text, p, a, &lay, cue, px);
             }
             Control::Memo(memo) => {
-                let m = Memo::metrics(px, &cm, grow);
+                let m = memo.metrics(px, &cm, grow);
                 let lay = multiedit::layout(text, &m, &memo.edit, r, s);
                 memo.lay.set(Some(lay));
                 let mut view = memo.view.get();

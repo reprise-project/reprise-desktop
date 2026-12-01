@@ -27,7 +27,7 @@ impl FocusedEdit<'_> {
         match self {
             FocusedEdit::Line(e) if e.is_secret() => None,
             FocusedEdit::Line(e) => Some(e.selected_text().to_string()),
-            FocusedEdit::Lines(e) => Some(e.selected_text()),
+            FocusedEdit::Lines(e) => Some(e.copy_text()),
         }
     }
 }

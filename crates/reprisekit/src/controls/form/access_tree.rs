@@ -24,7 +24,7 @@ use super::field::visible_from;
 use super::layout::{
     check_box, check_label_rect, glyph_dy, icon_list_layout, radio_box, radio_label_rect,
 };
-use super::{Control, Form, Indent, Memo};
+use super::{Control, Form, Indent};
 
 impl Form {
     /// The form's `access` part: one node per control under `parent`, each inside the group box
@@ -178,7 +178,7 @@ impl Form {
                     (id, Some(id))
                 }
                 Control::Memo(memo) => {
-                    let m = Memo::metrics(px, &cm, self.units());
+                    let m = memo.metrics(px, &cm, self.units());
                     let lay = multiedit::layout(text, &m, &memo.edit, r, 1);
                     let id = multiedit::access(
                         &memo.edit,

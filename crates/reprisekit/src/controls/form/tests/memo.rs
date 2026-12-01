@@ -178,7 +178,7 @@ fn a_press_on_a_memos_scrollbar_scrolls_without_moving_the_caret() {
     let start = multiedit::Pos::default();
     let lay = multiedit::layout(
         &t,
-        &Memo::metrics(PX, &ControlMetrics::CLASSIC, TextUnits::ONE),
+        &Memo::new("", true).metrics(PX, &ControlMetrics::CLASSIC, TextUnits::ONE),
         &{
             let Control::Memo(m) = &f.items[0].control else {
                 unreachable!()
@@ -222,7 +222,7 @@ fn a_memos_thumb_drags_its_view() {
         let Control::Memo(m) = &f.items[0].control else {
             unreachable!()
         };
-        let mm = Memo::metrics(PX, &ControlMetrics::CLASSIC, TextUnits::ONE);
+        let mm = m.metrics(PX, &ControlMetrics::CLASSIC, TextUnits::ONE);
         let lay = multiedit::layout(&t, &mm, &m.edit, r, 1);
         let v = f.memo_view_1x(m);
         (
@@ -274,7 +274,7 @@ fn a_memos_thumb_drags_its_view() {
     let Control::Memo(m) = &f.items[0].control else {
         unreachable!()
     };
-    let mm = Memo::metrics(PX, &ControlMetrics::CLASSIC, TextUnits::ONE);
+    let mm = m.metrics(PX, &ControlMetrics::CLASSIC, TextUnits::ONE);
     let lay = multiedit::layout(&t, &mm, &m.edit, r, 1);
     let total = multiedit::widest_px(&t, &mm, &m.edit) + 2;
     assert_eq!(memo(&f).1.left, 2 * (total - lay.inner.width));
@@ -411,4 +411,48 @@ fn a_memo_undoes_and_redoes_its_typing() {
     assert_eq!(memo(&f), "");
     assert_eq!(f.key(Key::Edit(EditKey::Redo)), Event::Changed("m"));
     assert_eq!(memo(&f), "ab");
+}
+
+#[test]
+fn a_block_memo_reserves_no_scrollbar_and_new_text_keeps_it_read_only() {
+    let t = TextRenderer::load(&FontConfig::default());
+    let mut memo = Memo::block("one\ntwo");
+    let m = memo.metrics(PX, &ControlMetrics::CLASSIC, TextUnits::ONE);
+    let lay = multiedit::layout(&t, &m, &memo.edit, Rect::new(0, 0, 200, 47), 1);
+    assert_eq!((lay.vscroll, lay.hscroll), (None, None));
+    assert_eq!(lay.inner.width, 196, "the text takes the whole box");
+    memo.edit.select_all();
+    memo.show_text("three");
+    assert_eq!(memo.edit.text(), "three");
+    assert!(!memo.edit.has_selection());
+    assert!(memo.edit.is_read_only());
+    assert!(!memo.edit.paste("x"), "it takes no text");
+}
+
+#[test]
+fn a_read_only_memo_reads_as_read_only_and_copies_soft_rows_as_one_line() {
+    let t = tr();
+    let mut block = Memo::block("");
+    block.edit.set_soft_breaks(true);
+    block.show_text("3F:9A:\n0C:51");
+    let mut f = Form::new(vec![Item::new(
+        "print",
+        Rect::new(0, 0, 200, 47),
+        Control::Memo(Box::new(block)),
+    )]);
+    f.focus_id("print");
+    f.key(Key::Edit(EditKey::SelectAll));
+    assert_eq!(
+        f.focused_edit().and_then(|e| e.copy_text()).as_deref(),
+        Some("3F:9A:0C:51")
+    );
+    let mut tree = crate::access::Tree::window("Print", (220, 70));
+    f.access(&mut tree, crate::access::ROOT, &t, 11);
+    let node = tree
+        .nodes()
+        .find(|(_, n)| n.role() == Role::MultilineTextInput)
+        .map(|(_, n)| n.clone())
+        .expect("the memo has a node");
+    assert!(node.is_read_only());
+    assert_eq!(node.value(), Some("3F:9A:\n0C:51"));
 }
