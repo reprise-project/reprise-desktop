@@ -979,19 +979,21 @@ pub fn drag_image(
 }
 
 /// An icon as a reader hears it: `key` tells it apart across updates, `label` is what its
-/// `cell` shows.
+/// `cell` shows, `kind` what it is ("File Folder", "Text Document").
 pub struct AccessIcon<'a, K> {
     pub key: K,
     pub label: &'a str,
+    pub kind: &'a str,
     pub cell: Rect,
 }
 
 /// The icon view's `access` part: a multi-select list named `name` over `area`, an option per
-/// icon named by its label and marked when `selection` holds it. An option offers Focus and
-/// Click, which the host carries out as a click and a double click, and ShowContextMenu. A rename
-/// in progress (`rename`, the icon's index and edit, laid out with `px` text in `cell`) is a
-/// text input under its option. Returns the node with the focus: the rename field, else the
-/// focused icon, else the list.
+/// icon named by its label, described by its kind and marked when `selection` holds it, in the
+/// order the arrows walk the grid: down each column, the columns left to right. An option offers
+/// Focus and Click, which the host carries out as a click and a double click, and
+/// ShowContextMenu. A rename in progress (`rename`, the icon's index and edit, laid out with `px`
+/// text in `cell`) is a text input under its option. Returns the node with the focus: the rename
+/// field, else the focused icon, else the list.
 #[allow(clippy::too_many_arguments)]
 pub fn access(
     tree: &mut Tree,
@@ -1010,8 +1012,14 @@ pub fn access(
     access::focusable(&mut n, true);
     let list = tree.push(parent, "icons", n);
     let (mut focus, mut field) = (list, None);
-    for (i, icon) in icons.iter().enumerate() {
+    let mut order: Vec<usize> = (0..icons.len()).collect();
+    order.sort_by_key(|&i| (icons[i].cell.x, icons[i].cell.y));
+    for i in order {
+        let icon = &icons[i];
         let mut o = access::titled(Role::ListBoxOption, icon.cell, icon.label);
+        if !icon.kind.is_empty() {
+            o.set_description(icon.kind);
+        }
         o.set_selected(selection.is(i));
         o.add_action(Action::ShowContextMenu);
         let id = tree.push(list, &icon.key, o);
@@ -2841,15 +2849,18 @@ mod tests {
     }
 
     #[test]
-    fn access_lists_each_icon_with_its_selection_and_focus() {
+    fn access_lists_each_icon_down_the_columns_with_its_kind_selection_and_focus() {
         use crate::access::ROOT;
         let mut tree = Tree::new(access::node(Role::Pane, Rect::new(0, 0, 800, 600)));
         let names = ["Recycle Bin", "diary", "todo"];
+        let kinds = ["System Folder", "Text Document", ""];
+        let at = [(0, 0), (CELL, 0), (0, CELL)];
         let icons: Vec<AccessIcon<&&str>> = (names.iter().enumerate())
             .map(|(i, n)| AccessIcon {
                 key: n,
                 label: n,
-                cell: Rect::new(0, i as i32 * CELL, CELL, CELL),
+                kind: kinds[i],
+                cell: Rect::new(at[i].0, at[i].1, CELL, CELL),
             })
             .collect();
         let selection = crate::selection::Selection {
@@ -2869,14 +2880,14 @@ mod tests {
             .map(|&id| tree.get(id).expect("an option"))
             .collect();
         let read: Vec<_> = (options.iter())
-            .map(|n| (n.label().unwrap_or(""), n.is_selected()))
+            .map(|n| (n.label().unwrap_or(""), n.description(), n.is_selected()))
             .collect();
         assert_eq!(
             read,
             [
-                ("Recycle Bin", Some(false)),
-                ("diary", Some(true)),
-                ("todo", Some(true)),
+                ("Recycle Bin", Some("System Folder"), Some(false)),
+                ("todo", None, Some(true)),
+                ("diary", Some("Text Document"), Some(true)),
             ]
         );
         for n in &options {
@@ -2904,7 +2915,9 @@ mod tests {
         assert_eq!(field.role(), Role::TextInput);
         let b = field.bounds().expect("bounds");
         assert!(
-            b.y0 >= f64::from(CELL + cell.label_top() - 1) && b.y1 <= f64::from(2 * CELL),
+            b.x0 >= f64::from(CELL)
+                && b.y0 >= f64::from(cell.label_top() - 1)
+                && b.y1 <= f64::from(CELL),
             "the field lies in diary's cell under its icon: {b:?}"
         );
     }

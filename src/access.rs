@@ -1053,9 +1053,17 @@ mod tests {
         let names: Vec<_> = (tree.get(list).unwrap().children().iter())
             .map(|&id| tree.get(id).unwrap().label().unwrap_or("").to_string())
             .collect();
-        let entries = &h.state.desktop.as_ref().unwrap().entries;
-        let labels: Vec<_> = entries.iter().map(|e| e.label.clone()).collect();
-        assert_eq!(names, labels, "an option per icon, by its label");
+        let v = h.state.desktop.as_ref().unwrap();
+        let entries = &v.entries;
+        let mut by_place: Vec<usize> = (0..entries.len()).collect();
+        by_place.sort_by_key(|&i| (v.cells[i].x, v.cells[i].y));
+        let labels: Vec<_> = by_place.iter().map(|&i| entries[i].label.clone()).collect();
+        assert_eq!(
+            names, labels,
+            "an option per icon, by its label, down each column"
+        );
+        let stuff = tree.find(Role::ListBoxOption, "Stuff").unwrap();
+        assert_eq!(tree.get(stuff).unwrap().description(), Some("File Folder"));
         let focused = tree.get(tree.focus()).unwrap();
         assert_eq!(focused.label(), Some(entries[diary].label.as_str()));
         assert_eq!(focused.is_selected(), Some(true));

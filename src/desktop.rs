@@ -376,6 +376,19 @@ pub fn shell_place(kind: &Kind) -> Option<reprisefs::places::ShellPlace> {
     })
 }
 
+/// What a reader hears icon `e` is, after its name: a system folder, a folder, a shortcut, else
+/// its file type as `mime` names it.
+pub fn kind_text(e: &DesktopEntry, mime: &apps::MimeDb) -> String {
+    match e.kind {
+        Kind::RecycleBin | Kind::Place(_) => tr!("desk-kind-system-folder"),
+        Kind::File if e.is_dir => tr!("desk-kind-folder"),
+        Kind::File if e.shortcut => tr!("desk-kind-shortcut"),
+        Kind::File => (mime.mime_of_name(&e.name))
+            .and_then(|m| mime.description(&m))
+            .unwrap_or_else(|| reprisefs::props::generic_type_name(&e.path)),
+    }
+}
+
 pub fn document_tip(icon: &str) -> Option<String> {
     Some(match icon {
         "folder-documents" => tr!("desk-tip-documents"),
