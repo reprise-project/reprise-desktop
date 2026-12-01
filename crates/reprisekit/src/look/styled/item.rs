@@ -43,8 +43,9 @@ impl Mark {
     }
 }
 
+/// Whether `st` boxes its list and tree rows ([`crate::metrics::ControlMetrics::item_box`]).
 pub fn boxes_items(st: &Style) -> bool {
-    st.part(Part::ListItem).is_some()
+    st.controls.item_box
 }
 
 pub fn draw_item(st: &Style, c: &mut Canvas, r: Rect, m: Mark, s: i32) -> bool {

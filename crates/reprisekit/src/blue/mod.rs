@@ -443,6 +443,7 @@ fn controls(v: Tone) -> ControlMetrics {
         list_header: 20,
         header_arrow_end: 2,
         header_arrow_over: false,
+        item_box: false,
         status_bar: 23,
         flyout_border: 2,
         clock_face: 0,

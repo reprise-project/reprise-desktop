@@ -275,6 +275,8 @@ pub struct Layout {
     pub icon: i32,
     /// The multiple of its 100% size an expander draws at ([`TextUnits::small`]).
     pub expander: i32,
+    /// Whether the look boxes a row across the body ([`ControlMetrics::item_box`]).
+    pub boxed: bool,
 }
 
 /// A node's icon edge (logical px): 16 px at 100% text, grown with the text and never smaller.
@@ -504,7 +506,9 @@ impl TreeView {
                 }
             }
         }
-        if x >= ix {
+        // A boxing look's row box spans the body 1 px in from either side, as `draw` lays it.
+        let boxed = lay.boxed && x > lay.body.x && x < lay.body.right() - 1;
+        if x >= ix || boxed {
             return Hit::Row(i);
         }
         Hit::Nothing
@@ -939,6 +943,7 @@ fn layout_with(tv: &TreeView, r: Rect, content_w: i32, cm: &ControlMetrics) -> L
         row_h,
         icon: tv.icon_slot(cm.text),
         expander: cm.text.small(),
+        boxed: cm.item_box,
     }
 }
 
