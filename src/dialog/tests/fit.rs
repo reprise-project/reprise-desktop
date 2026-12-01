@@ -119,7 +119,7 @@ fn a_measured_dialog_built_again_keeps_what_its_controls_hold() {
         match m {
             Measured::Location(_) => form.set_check(locationprompt::REMEMBER, false),
             Measured::EndSession(_) => {
-                assert!(endsession::set_rows(form, &rows, std::time::Instant::now()))
+                assert_ne!(endsession::set_rows(form, &rows), endsession::Refill::Same)
             }
             Measured::Consent(_) => assert!(form.is_consent()),
         }
