@@ -53,6 +53,7 @@ menu-bar-delete = &Delete
 menu-bar-rename = Rena&me
 menu-bar-properties = P&roperties
 menu-bar-connect-to-server = Connect to Ser&ver...
+menu-bar-new-window = &New Window
 menu-bar-close = &Close
 menu-bar-cut = Cu&t
 menu-bar-copy = &Copy
