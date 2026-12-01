@@ -813,7 +813,12 @@ impl Explorer {
                     source,
                 });
                 self.popup = Some(Popup::new((x, y), menu, ctx, false));
-                return Reply::redraw();
+                // A drop from another program left the keyboard there: the window comes
+                // forward so the menu's grab takes it.
+                return Reply {
+                    raise: Some(crate::MAIN),
+                    ..Reply::redraw()
+                };
             }
         };
         self.land(paths, links, &dir, op, ctx)
@@ -876,10 +881,8 @@ impl Explorer {
         Reply::redraw()
     }
 
-    /// The pointer left the window or the keyboard went elsewhere: a drop
-    /// menu up closes, and [`Explorer::settle_drop`] cancels its drop.
-    /// After a drop from another program the keyboard stays with that
-    /// program, so Escape cannot reach the menu.
+    /// The keyboard went elsewhere, or the pointer left a window that never got it: a drop menu
+    /// up closes, and [`Explorer::settle_drop`] cancels its drop.
     pub(crate) fn close_drop_menu(&mut self) -> bool {
         if self.drop_menu_up() {
             self.popup = None;

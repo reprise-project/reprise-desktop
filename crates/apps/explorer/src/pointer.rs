@@ -176,7 +176,11 @@ impl Explorer {
                 self.click_open = None;
                 self.cancel_item_drag();
                 shellview::cancel_move(&mut self.sv);
-                self.close_drop_menu();
+                // A drop menu that got neither the raise nor its grab has no keyboard: it
+                // closes, and the drop is cancelled at the source.
+                if !self.keyboard {
+                    self.close_drop_menu();
+                }
                 self.tab_strip_leave();
                 self.toolbar.hot = None;
                 self.nav_row_leave();
