@@ -582,18 +582,39 @@ fn enter_on_the_drop_menu_runs_the_bold_row() {
     assert!(!dir.path().join("a.txt").exists(), "Move Here moves");
 }
 
-/// The pointer leaving the window, or the keyboard going elsewhere, closes the drop menu and cancels at the source.
+/// The drop menu brings the window forward to take the keyboard, stays up as the pointer leaves
+/// the window for the menu, and closes, cancelling at the source, once the keyboard goes elsewhere.
 #[test]
-fn the_drop_menu_closes_when_the_pointer_leaves() {
+fn the_drop_menu_takes_the_keyboard_and_outlives_the_pointer_leaving() {
     let mut ctx = test_ctx();
     let (dir, mut ex) = explorer(&mut ctx);
     let onto = centre(&ex, &ctx, index_of(&ex, "Box"));
     let paths = vec![dir.path().join("a.txt")];
+    let r = drop_at(&mut ex, &mut ctx, onto, paths, DragAction::Ask);
+    assert_eq!(r.raise, Some(crate::MAIN));
+    ex.event(crate::MAIN, repriseapp::Event::Focus(true), &mut ctx);
+    ex.pointer(PointerInput::Leave, &mut ctx);
+    assert!(ex.popup.is_some(), "the menu stays up");
+    assert!(ex.settle_drop(Reply::none()).answer_drop.is_none());
+
+    let r = ex.event(crate::MAIN, repriseapp::Event::Focus(false), &mut ctx);
+    assert!(ex.popup.is_none());
+    assert_eq!(r.answer_drop, Some(None));
+}
+
+/// With the raise refused and no grab, the menu never gets the keyboard: the pointer leaving
+/// closes it and cancels the drop at the source.
+#[test]
+fn a_drop_menu_without_the_keyboard_closes_when_the_pointer_leaves() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = explorer(&mut ctx);
+    let onto = centre(&ex, &ctx, index_of(&ex, "Box"));
+    let paths = vec![dir.path().join("a.txt")];
+    ex.event(crate::MAIN, repriseapp::Event::Focus(false), &mut ctx);
     drop_at(&mut ex, &mut ctx, onto, paths, DragAction::Ask);
     ex.pointer(PointerInput::Leave, &mut ctx);
     assert!(ex.popup.is_none());
-    let r = ex.settle_drop(Reply::none());
-    assert_eq!(r.answer_drop, Some(None));
+    assert_eq!(ex.settle_drop(Reply::none()).answer_drop, Some(None));
 }
 
 /// Cancel, or the menu closing without a row, cancels the drop at the source.
