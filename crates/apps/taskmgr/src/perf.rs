@@ -27,7 +27,7 @@ use reprisekit::tr;
 use crate::devices::{NetReading, PartReading, Source, disk, hwmon};
 use crate::focus::{PanePart, Stop};
 use crate::sample::Snapshot;
-use crate::{HISTORY, TaskMgr, grouped};
+use crate::{HISTORY, TaskMgr, count_text};
 
 /// The device list's width at most, and at least while the window is narrow.
 pub const LIST_W: i32 = 250;
@@ -1309,7 +1309,7 @@ pub fn shown(t: &TaskMgr) -> Shown {
         Key::Cpu => {
             let cpu = t.cpu.latest().unwrap_or(0.0);
             let (l, live) = (&d.cpu, &d.cpu_live);
-            let count = |n: usize| (n > 0).then(|| grouped(n as u64));
+            let count = |n: usize| (n > 0).then(|| count_text(n as u64));
             let cache = |i: usize| or_dash(l.caches[i].map(bytes_text));
             values.extend([
                 ("heading", d.cpu_name.clone()),
@@ -1323,9 +1323,9 @@ pub fn shown(t: &TaskMgr) -> Shown {
                 ),
                 ("virt", or_dash(l.virtualization.map(String::from))),
                 ("guest", yes_no(l.guest)),
-                ("procs", grouped(s.procs.len() as u64)),
-                ("threads", grouped(s.threads())),
-                ("programs", grouped(s.scopes.len() as u64)),
+                ("procs", count_text(s.procs.len() as u64)),
+                ("threads", count_text(s.threads())),
+                ("programs", count_text(s.scopes.len() as u64)),
                 ("uptime", or_dash(live.uptime_secs.map(uptime_text))),
                 ("cpu_temp", or_dash(d.cpu_temp.map(celsius))),
                 (

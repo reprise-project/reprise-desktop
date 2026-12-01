@@ -273,6 +273,12 @@ bytes =
        *[b] B
     }
 percent = { NUMBER($n, maximumFractionDigits: 0, useGrouping: "false") }%
+# A process's memory in KB: "3,892 K".
+size-kb = { NUMBER($kb) } K
+# A process's disk rate: "2,048 KB/s".
+rate-kbs = { NUMBER($kb) } KB/s
+# A count of processes, threads or cores: "1,204".
+count = { NUMBER($n) }
 # A CPU or GPU meter's reading.
 meter-percent = { NUMBER($n, maximumFractionDigits: 0, useGrouping: "false") } %
 celsius = { NUMBER($n, maximumFractionDigits: 0, useGrouping: "false") } °C

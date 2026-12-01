@@ -401,7 +401,7 @@ impl Sampler {
             g.busy = n.busy;
             g.vram = n.vram;
             g.temp = n.temp.or(g.temp);
-            g.fan = n.fan.map(|f| format!("{f}%")).or(g.fan);
+            g.fan = n.fan.map(|f| reprisekit::tr!("percent", n = f)).or(g.fan);
             g.extra.core_mhz = n.core_mhz.or(g.extra.core_mhz);
             g.extra.mem_mhz = n.mem_mhz.or(g.extra.mem_mhz);
             g.extra.watts = n.watts.or(g.extra.watts);
