@@ -17,23 +17,28 @@
 //!   right end. The group's notifications follow, newest first: the
 //!   message, its body's first line in grey after it, and the time each
 //!   came right-aligned in grey, after "Replied," once answered from its
-//!   balloon. The group with the newest notification comes first.
+//!   balloon. The group with the newest notification comes first. A selected
+//!   notification its row cuts short shows whole in an info tip under its row
+//!   (over it near the list's foot), its message and body wrapped, at most
+//!   [`WHOLE_LINES`] lines.
 //! - **Clear All**: a 75x23 push button 8 px under the list, greyed with
 //!   nothing to clear.
 
+use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::time::Instant;
 
 use crate::classic::widgets::{BUTTON_H, BUTTON_W, draw_arrow_h, draw_arrow_v, draw_label};
 use crate::controls::grouplist::{self, GroupList, ROW_H, Row, Shown};
+use crate::controls::infotip;
 use crate::controls::metrics::ControlMetrics;
 use crate::controls::scrollbar::RowBar;
 use crate::flyout;
 use crate::look::widgets::{draw_button, draw_checkbox, draw_disabled_label};
 use crate::pointer::{Interaction, Pointer};
 use crate::raster::{Canvas, Rect};
-use crate::text::{Align, TextRenderer};
+use crate::text::{Align, TextRenderer, wrap_capped};
 use crate::theme::{TextUnits, Theme};
 
 /// The panel's width at 100% text inside Classic's flyout edge.
@@ -56,6 +61,8 @@ const TIME_W: i32 = 60;
 /// A replied notification's time column, room for "Replied, 12:59 PM".
 const REPLIED_TIME_W: i32 = 110;
 const TIME_INSET: i32 = 4;
+/// The most lines the selected notification's tip takes.
+const WHOLE_LINES: usize = 6;
 fn dnd_text() -> String {
     tr!("notifyhistory-dnd-label")
 }
@@ -124,6 +131,8 @@ pub struct History {
     max_width: Option<i32>,
     /// The list rows in view: [`ROWS`], fewer in a short work area.
     page: usize,
+    /// The selected notification's tip as last drawn, logical px: a click on it lands on its row.
+    tip: Cell<Option<Rect>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -287,6 +296,7 @@ impl History {
             bar: RowBar::default(),
             max_width: None,
             page: ROWS as usize,
+            tip: Cell::new(None),
         }
     }
 
@@ -706,6 +716,11 @@ pub fn hit(h: &History, x: i32, y: i32, cm: &ControlMetrics) -> Hit {
     if lay.clear.contains(x, y) {
         return Hit::Clear;
     }
+    if let (Some(i), Some(tip)) = (h.list.selected, h.tip.get())
+        && tip.contains(x, y)
+    {
+        return Hit::List(grouplist::Hit::Row(i));
+    }
     let ll = h.list_layout(cm);
     match grouplist::hit(&h.list, &ll, x, y) {
         Some(grouplist::Hit::Row(i)) => {
@@ -799,6 +814,7 @@ pub fn draw(theme: &Theme, text: &TextRenderer, h: &History) -> Canvas {
             }
         }
     }
+    h.tip.set(draw_whole(&mut c, theme, text, h, &ll, &icons));
     if h.list.rows.is_empty() {
         let first = Rect::new(ll.inner.x, ll.inner.y + 4, ll.inner.width, ll.row_h);
         draw_disabled_label(
@@ -826,6 +842,57 @@ pub fn draw(theme: &Theme, text: &TextRenderer, h: &History) -> Canvas {
         px,
     );
     flyout::shadowed(theme, c)
+}
+
+/// The selected notification's message and body, wrapped in an info tip under its row, over it
+/// where the list's foot is nearer, when the row cuts them short; the tip keeps inside the list.
+/// Returns the tip's rect, logical px.
+fn draw_whole(
+    c: &mut Canvas,
+    theme: &Theme,
+    text: &TextRenderer,
+    h: &History,
+    ll: &grouplist::Layout,
+    icons: &[Option<&Canvas>],
+) -> Option<Rect> {
+    let (s, px) = (theme.scale.max(1), theme.fonts.size_px);
+    let i = h.list.selected?;
+    let e = (h.note_at(i)).and_then(|id| h.entries.iter().find(|e| e.id == id))?;
+    let label = grouplist::label_rect(&h.list, ll, icons, i)?;
+    if grouplist::shows_whole(&h.list, ll, icons, text, i, s, px) {
+        return None;
+    }
+    let inner = ll.inner.scaled(s);
+    let x = (label.x - 2) * s;
+    let wrap_w = inner.right() - x - 2 * (infotip::PAD + 1) * s - 2 * s;
+    let whole = [e.message.as_str(), e.body.as_str()]
+        .into_iter()
+        .filter(|t| !t.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut cap = WHOLE_LINES;
+    let lines = loop {
+        let lines = wrap_capped(text, &whole, wrap_w, px, false, cap);
+        if cap == 1 || infotip::size(text, theme, &lines).1 <= inner.height {
+            break lines;
+        }
+        cap -= 1;
+    };
+    let (w, tip_h) = infotip::size(text, theme, &lines);
+    let x = x.min(inner.right() - w - s).max(inner.x);
+    let row = label.scaled(s);
+    let y = match row.bottom() + tip_h <= inner.bottom() {
+        true => row.bottom(),
+        false => (row.y - tip_h).max(inner.y),
+    };
+    let tip = infotip::draw(theme, text, &lines, s);
+    c.blit_over(x, y, &tip.copy_rect(Rect::new(0, 0, w, tip_h)));
+    Some(Rect::new(
+        x / s,
+        y / s,
+        (w + s - 1) / s,
+        (tip_h + s - 1) / s,
+    ))
 }
 
 /// The panel's `access` part: headers hold their Clear, notifications carry their time. Returns
@@ -873,8 +940,23 @@ pub fn access(
                         n.set_description(COLLAPSED_LABEL);
                     }
                 }
-                Meta::Note { time, replied, .. } => {
-                    n.set_description(time_text(time, *replied));
+                Meta::Note {
+                    id, time, replied, ..
+                } => {
+                    let time = time_text(time, *replied);
+                    let body = h
+                        .entries
+                        .iter()
+                        .find(|e| e.id == *id)
+                        .map(|e| e.body.as_str());
+                    match body.filter(|b| !b.is_empty()) {
+                        Some(body) => n.set_description(tr!(
+                            "notifyhistory-note-detail",
+                            body = body,
+                            time = time.as_ref()
+                        )),
+                        None => n.set_description(time),
+                    }
                     n.add_action(Action::ShowContextMenu);
                 }
             }
@@ -967,6 +1049,141 @@ mod tests {
             }
         }
         crate::pins::check("notify_history_text_200", &got);
+    }
+
+    /// The sample with a two-line build notice from a third program on top, selected.
+    fn long_body() -> History {
+        let mut h = sample();
+        let mut entries = h.entries.clone();
+        entries.insert(
+            0,
+            Entry {
+                id: 9,
+                key: "Builds".into(),
+                app: "Builds".into(),
+                icon: None,
+                message: "reprise built".into(),
+                time: "4:20 PM".into(),
+                live: true,
+                replied: false,
+                body: "reprise built in 3m 12s with a failing test\nSee the log for the test's output."
+                    .into(),
+            },
+        );
+        h.set_entries(entries);
+        h.list.select(1, ROWS as usize);
+        h
+    }
+
+    #[test]
+    fn a_selected_notification_its_row_cuts_short_shows_whole_under_it() {
+        let theme = Theme::default();
+        let text = TextRenderer::load(&theme.fonts);
+        let cm = theme.controls();
+        let mut h = long_body();
+        assert_eq!(h.note_at(1), Some(9));
+        let ll = h.list_layout(&cm);
+        let row = h.row_rect(1, &cm).unwrap();
+        let shown = draw(&theme, &text, &h);
+        h.list.selected = Some(0);
+        let header = draw(&theme, &text, &h);
+        let tip = shown.differing_rect(&header);
+        assert!(
+            tip.y <= row.bottom() && tip.bottom() > row.bottom() + 2 * ll.row_h,
+            "two lines and more under the row: {tip:?} under {row:?}"
+        );
+        assert!(
+            tip.right() <= ll.inner.right() && tip.x >= ll.inner.x,
+            "inside the list"
+        );
+        let short = sample();
+        let mut unselected = sample();
+        unselected.list.selected = None;
+        let picked = draw(&theme, &text, &short).differing_rect(&draw(&theme, &text, &unselected));
+        let short_row = short.row_rect(1, &cm).unwrap();
+        assert!(
+            picked.bottom() <= short_row.bottom(),
+            "a row shown whole gets no tip: {picked:?}"
+        );
+    }
+
+    #[test]
+    fn a_click_on_the_tip_lands_on_its_row() {
+        let theme = Theme::default();
+        let text = TextRenderer::load(&theme.fonts);
+        let cm = theme.controls();
+        let h = long_body();
+        let row = h.row_rect(1, &cm).unwrap();
+        let below = (row.x + 60, row.bottom() + ROW_H + 4);
+        assert_eq!(
+            hit(&h, below.0, below.1, &cm),
+            Hit::List(grouplist::Hit::Row(3)),
+            "the row under it before the tip shows"
+        );
+        draw(&theme, &text, &h);
+        assert_eq!(
+            hit(&h, below.0, below.1, &cm),
+            Hit::List(grouplist::Hit::Row(1))
+        );
+    }
+
+    #[test]
+    fn near_the_lists_foot_the_tip_goes_over_the_row_inside_the_list() {
+        let theme = Theme::default();
+        let text = TextRenderer::load(&theme.fonts);
+        let cm = theme.controls();
+        let mut h = long_body();
+        h.page = 3;
+        let ll = h.list_layout(&cm);
+        let row = h.row_rect(1, &cm).unwrap();
+        let shown = draw(&theme, &text, &h);
+        h.list.selected = Some(0);
+        let tip = shown.differing_rect(&draw(&theme, &text, &h));
+        assert!(
+            tip.bottom() <= ll.inner.bottom(),
+            "{tip:?} in {:?}",
+            ll.inner
+        );
+        assert!(
+            tip.y < row.y && tip.bottom() > row.bottom(),
+            "over the row: {tip:?}, {row:?}"
+        );
+    }
+
+    #[test]
+    fn a_reader_hears_a_notifications_whole_body_and_time() {
+        let cm = ControlMetrics::CLASSIC;
+        let h = long_body();
+        let mut t = crate::access::Tree::window("", (width(&cm), layout(&h, &cm).height));
+        access(&h, &cm, &mut t, crate::access::ROOT);
+        let row = t.find(
+            crate::access::accesskit::Role::ListBoxOption,
+            "reprise built",
+        );
+        let n = t.get(row.expect("the row")).unwrap();
+        assert_eq!(
+            n.description(),
+            Some(
+                "reprise built in 3m 12s with a failing test\nSee the log for the test's output., 4:20 PM"
+            )
+        );
+    }
+
+    /// The long notice's tip in every look at scale 1 and 2.
+    #[test]
+    fn the_selected_notifications_tip_pins_in_every_look_at_scale_1_and_2() {
+        use crate::interface::Interface;
+        crate::pins::fonts();
+        let mut got = Vec::new();
+        for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for scale in [1, 2] {
+                let theme = crate::interfaces::theme_for(look).scaled(scale);
+                let text = TextRenderer::load(&theme.fonts);
+                let c = draw(&theme, &text, &long_body());
+                got.push((format!("{look:?}@{scale}"), crate::pins::fnv(&c)));
+            }
+        }
+        crate::pins::check("notify_history_whole", &got);
     }
 
     #[test]

@@ -248,6 +248,46 @@ pub fn top_at<T>(list: &GroupList<T>, lay: &Layout, y: i32, grab: i32) -> usize 
     })
 }
 
+/// Row `i`'s label box while it is in view, in the layout's coordinates: from its pen to short of
+/// its trail.
+pub fn label_rect<T>(
+    list: &GroupList<T>,
+    lay: &Layout,
+    icons: &[Option<&Canvas>],
+    i: usize,
+) -> Option<Rect> {
+    let row = row_rect(list, lay, i)?;
+    let x = lay.frame.x + columns(&list.rows[i], icon_slot(lay, icons)).1;
+    let trail = lay.text.len(list.trail.get(i).copied().unwrap_or(0));
+    Some(Rect::new(
+        x,
+        row.y,
+        (row.right() - trail - x).max(0),
+        row.height,
+    ))
+}
+
+/// Whether row `i`'s label and detail fit its [`label_rect`] whole at scale `s` and text size
+/// `px`, so `draw` cuts neither short.
+pub fn shows_whole<T>(
+    list: &GroupList<T>,
+    lay: &Layout,
+    icons: &[Option<&Canvas>],
+    text: &TextRenderer,
+    i: usize,
+    s: i32,
+    px: u32,
+) -> bool {
+    let Some(r) = label_rect(list, lay, icons, i) else {
+        return true;
+    };
+    let mut w = text.measure(list.rows[i].label(), false, px);
+    if let Some(d) = list.detail.get(i).filter(|d| !d.is_empty()) {
+        w += lay.text.len(DETAIL_GAP) * s + text.measure(d, false, px);
+    }
+    w <= r.width * s
+}
+
 /// The icon column's width: [`icon_px`] in a list given an icon.
 fn icon_slot(lay: &Layout, icons: &[Option<&Canvas>]) -> i32 {
     match icons.iter().any(Option::is_some) {

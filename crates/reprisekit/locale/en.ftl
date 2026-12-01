@@ -993,6 +993,7 @@ osd-lock-on = { $name } On
 osd-lock-off = { $name } Off
 openwith-file-line = { $prompt } File: { $file }
 notifyhistory-replied-at = { $replied }, { $time }
+notifyhistory-note-detail = { $body }, { $time }
 notifyhistory-dnd-until = { $dnd } until { $time }
 
 ## filesheet general: the Attributes label
