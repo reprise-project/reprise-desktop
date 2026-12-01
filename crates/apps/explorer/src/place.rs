@@ -1391,7 +1391,7 @@ mod tests {
                     DriveKind::Local
                 ),
                 (
-                    "CD Drive (/run/media/u/DVD)".to_string(),
+                    "CD Drive".to_string(),
                     Place::Folder(PathBuf::from("/run/media/u/DVD")),
                     DriveKind::Optical
                 ),
@@ -1596,7 +1596,7 @@ mod tests {
         assert_eq!(listed.items[0].name, "u's Home");
         assert_eq!(listed.items[1].name, "Local Disk (/)");
         assert_eq!(listed.items[1].kind, "Local Disk");
-        assert_eq!(listed.items[2].name, "MYDVD (/run/media/u/DVD)");
+        assert_eq!(listed.items[2].name, "MYDVD");
         assert_eq!(listed.items[2].kind, "CD Drive");
         assert_eq!(listed.items[0].drive, None);
         assert_eq!(listed.items[2].drive, Some(DriveKind::Optical));
@@ -1667,11 +1667,7 @@ mod tests {
         let names: Vec<&str> = listed.items.iter().map(|it| it.name.as_str()).collect();
         assert_eq!(
             names,
-            [
-                "Local Disk (/)",
-                "Removable Disk (/run/media/u/CARD)",
-                "KINGSTON (/dev/sdb1)"
-            ],
+            ["Local Disk (/)", "Removable Disk", "KINGSTON (/dev/sdb1)"],
             "the unmounted KINGSTON follows the mounted card; the fixed disk's partition stays out"
         );
         let stick = &listed.items[2];

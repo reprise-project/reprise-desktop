@@ -828,6 +828,7 @@ mod tests {
             optical: false,
             total: 1,
             free: 1,
+            twin: false,
         };
         let drives = [
             drive("/", "/dev/sda1", false),
@@ -866,6 +867,7 @@ mod tests {
             optical: false,
             total: 1,
             free: 1,
+            twin: false,
         };
         let volumes = Snapshot::default();
         let mounts = [PathBuf::from("/")];
@@ -1025,6 +1027,7 @@ mod tests {
             optical: false,
             total: 1,
             free: 1,
+            twin: false,
         };
         let volumes = Snapshot::default();
         let mounts = [PathBuf::from("/")];
@@ -1074,6 +1077,7 @@ mod tests {
             optical: false,
             total: 1,
             free: 1,
+            twin: false,
         };
         let volumes = Snapshot::default();
         let mounts = [PathBuf::from("/")];

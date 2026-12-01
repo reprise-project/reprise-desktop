@@ -586,6 +586,8 @@ pub struct Drive {
     pub optical: bool,
     pub total: u64,
     pub free: u64,
+    /// Another plugged-in drive in its list has the same label or kind ([`mark_twins`]).
+    pub twin: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -680,10 +682,42 @@ impl Drive {
         }
     }
 
+    /// The label or kind, then the mount point. A drive mounted where drives a user plugs in or
+    /// opens are mounted goes by the label or kind alone, as the mount point repeats it; a
+    /// [`Drive::twin`] adds its mount folder's name when that differs.
     pub fn name(&self) -> String {
-        let label = self.label.clone().unwrap_or_else(|| self.kind().label());
-        let mount = self.mount.display().to_string();
-        tr!("places-drive-name", label = label, mount = mount)
+        let label = self.short_name();
+        let folder = self.mount.file_name().unwrap_or_default().to_string_lossy();
+        let mount = match (self.plugged(), self.twin) {
+            (true, true) if folder != label => folder,
+            (true, _) => return label,
+            (false, _) => self.mount.to_string_lossy(),
+        };
+        tr!(
+            "places-drive-name",
+            label = label,
+            mount = mount.into_owned()
+        )
+    }
+
+    fn short_name(&self) -> String {
+        self.label.clone().unwrap_or_else(|| self.kind().label())
+    }
+
+    fn plugged(&self) -> bool {
+        self.mount.starts_with("/run/media") || self.mount.starts_with("/media")
+    }
+}
+
+/// Sets [`Drive::twin`] on each plugged-in drive of `drives` whose label or kind another one
+/// shares, so the two names tell them apart.
+pub fn mark_twins(drives: &mut [Drive]) {
+    let names: Vec<Option<String>> = (drives.iter())
+        .map(|d| d.plugged().then(|| d.short_name()))
+        .collect();
+    for (i, d) in drives.iter_mut().enumerate() {
+        d.twin =
+            names[i].is_some() && (names.iter().enumerate()).any(|(j, n)| j != i && *n == names[i]);
     }
 }
 
@@ -857,6 +891,7 @@ pub fn drives_from(
             optical,
             total,
             free,
+            twin: false,
         });
     }
     // The Folders tree walks every absolute path up to `/`, so a root that failed the tests above is put back.
@@ -876,9 +911,11 @@ pub fn drives_from(
                 optical: false,
                 total,
                 free,
+                twin: false,
             },
         );
     }
+    mark_twins(&mut out);
     out
 }
 
@@ -970,6 +1007,7 @@ mod tests {
             optical: false,
             total: 0,
             free: 0,
+            twin: false,
         };
         assert_eq!(d.name(), "Local Disk (/)");
         assert_eq!(d.kind().icon(), "drive-harddisk");
@@ -978,10 +1016,42 @@ mod tests {
         assert_eq!(d.kind().icon(), "drive-removable-media");
         d.optical = true;
         d.mount = PathBuf::from("/run/media/u/DVD");
-        assert_eq!(d.name(), "CD Drive (/run/media/u/DVD)");
+        assert_eq!(d.name(), "CD Drive");
         assert_eq!(d.kind().icon(), "media-optical");
         d.label = Some("MYDVD".into());
-        assert_eq!(d.name(), "MYDVD (/run/media/u/DVD)");
+        assert_eq!(d.name(), "MYDVD");
+        d.mount = PathBuf::from("/mnt/dvd");
+        assert_eq!(d.name(), "MYDVD (/mnt/dvd)");
+    }
+
+    #[test]
+    fn plugged_in_drives_sharing_a_name_add_their_mount_folder() {
+        let mounts = "/dev/sda1 / ext4 rw 0 0\n\
+             /dev/sdb1 /run/media/u/STICK vfat rw 0 0\n\
+             /dev/sdc1 /run/media/u/STICK1 vfat rw 0 0\n\
+             /dev/sdd1 /run/media/u/1234-ABCD vfat rw 0 0\n\
+             /dev/sde1 /run/media/u/5678-EF01 vfat rw 0 0\n\
+             /dev/sdf1 /run/media/u/BACKUP vfat rw 0 0\n\
+             /dev/sdg1 /mnt/backup ext4 rw 0 0\n";
+        let labels = |d: &str| match d {
+            "/dev/sdb1" | "/dev/sdc1" => Some("STICK".to_string()),
+            "/dev/sdf1" | "/dev/sdg1" => Some("BACKUP".to_string()),
+            _ => None,
+        };
+        let ds = drives_from(mounts, &|d| d != "sda1", &labels, &|_| (0, 0));
+        let names: Vec<String> = ds.iter().map(Drive::name).collect();
+        assert_eq!(
+            names,
+            [
+                "Local Disk (/)",
+                "STICK",
+                "STICK (STICK1)",
+                "Removable Disk (1234-ABCD)",
+                "Removable Disk (5678-EF01)",
+                "BACKUP",
+                "BACKUP (/mnt/backup)",
+            ]
+        );
     }
 
     #[test]
@@ -1361,7 +1431,7 @@ sshfs#u@h:/ /media/ssh fuse.sshfs rw 0 0
                 "Computer",
                 "Local Disk (/)",
                 "Local Disk (/boot)",
-                "STICK (/run/media/u/STICK)"
+                "STICK"
             ],
             "named as Computer names them"
         );

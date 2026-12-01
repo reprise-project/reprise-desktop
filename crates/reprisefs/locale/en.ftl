@@ -292,7 +292,7 @@ places-drive-camera = Digital Camera
 places-drive-player = Portable Device
 places-drive-usb = USB Mass Storage Device
 
-## A drive's name in Computer and the places lists: its label or kind, then where it is mounted
+## A drive's name in Computer and the places lists: its label or kind, then where it is mounted (for a plugged-in drive sharing its label with another, its mount folder)
 places-drive-name = { $label } ({ $mount })
 
 ## The infotips of the shell folders
