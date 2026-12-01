@@ -1,9 +1,10 @@
-use super::copy::{Ident, copy_read, in_tree};
+use super::copy::{Declined, Ident, copy_read, in_tree};
 use super::left::{LeftOut, Why};
 use super::{
     DropOp, MAX_DEPTH, can_write, copy_dir_until, copy_new, inside, refuse_holding_mount,
     refuse_mount_point, resolved, unique_path,
 };
+use crate::progress::Decision;
 use crate::replace::{Replacing, Seen};
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
@@ -720,21 +721,23 @@ fn merge_into(
         let (from, to) = (entry.path(), dest.join(entry.file_name()));
         let under = rel.join(entry.file_name());
         let name = Path::new(&entry.file_name()).to_path_buf();
-        let mut one = || -> Result<(), PutError> {
+        // What merging the entry left out, and whether it stays at `from`.
+        let one = || -> Result<(LeftOut, bool), PutError> {
+            let mut left = LeftOut::default();
             let meta = std::fs::symlink_metadata(&from)?;
             let kind = meta.file_type();
             if !merges(kind, moving) {
-                left.add(name.clone(), Why::Special);
-                return Ok(());
+                left.add(PathBuf::new(), Why::Special);
+                return Ok((left, false));
             }
+            let mut kept = false;
             match std::fs::symlink_metadata(&to) {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {
                     if moving {
-                        let moved = crate::trash::move_to_free_until(&from, &to, stop)?;
-                        kept |= !moved.is_empty();
-                        left.absorb(&name, moved);
+                        left = crate::trash::move_to_free_until(&from, &to, stop)?;
+                        kept = !left.is_empty();
                     } else if kind.is_dir() {
-                        left.absorb(&name, copy_dir_until(&from, &to, stop)?);
+                        left = copy_dir_until(&from, &to, stop)?;
                     } else if kind.is_symlink() {
                         std::os::unix::fs::symlink(std::fs::read_link(&from)?, &to)?;
                     } else {
@@ -743,17 +746,13 @@ fn merge_into(
                 }
                 Err(e) => return Err(e.into()),
                 Ok(there) if kind.is_dir() && there.is_dir() => {
-                    left.absorb(
-                        &name,
-                        merge_into(&from, &to, moving, (files, &under), stop)?,
-                    );
-                    kept |= moving && from.exists();
+                    left = merge_into(&from, &to, moving, (files, &under), stop)?;
+                    kept = moving && from.exists();
                 }
                 Ok(there) if !kind.is_dir() && !there.is_dir() => {
                     let Some(seen) = files.get(&under).filter(|seen| seen.still(&to)) else {
                         log::info!("reprisefs: merge keeps {}", to.display());
-                        kept = true;
-                        return Ok(());
+                        return Ok((left, true));
                     };
                     let (swap, moved) = replace_file(&from, &to, &meta, moving, seen.id(), stop)?;
                     if let Swap::Numbered(name) | Swap::Displaced(name) = swap {
@@ -763,15 +762,38 @@ fn merge_into(
                             name.to_string_lossy()
                         );
                     }
-                    kept |= !moved.is_empty();
-                    left.absorb(&name, moved);
+                    kept = !moved.is_empty();
+                    left = moved;
                 }
                 // The preflight found none; one that appeared since stops here.
                 Ok(_) => return Err(PutError::Occupied),
             }
-            Ok(())
+            Ok((left, kept))
         };
-        one().map_err(|e| e.in_tree(Path::new(&entry.file_name())))?;
+        // An entry that fails is asked about, as a folder copy asks about one.
+        loop {
+            let e = match one() {
+                Ok((merged, stays)) => {
+                    left.absorb(&name, merged);
+                    kept |= stays;
+                    break;
+                }
+                Err(PutError::Io(e)) if e.kind() != io::ErrorKind::Interrupted => e,
+                Err(e) => return Err(e.in_tree(&name)),
+            };
+            match crate::progress::entry_failed(&from, e) {
+                Err(e) => return Err(PutError::Io(in_tree(&name, e))),
+                Ok(Decision::Retry) => {}
+                Ok(Decision::Skip) => {
+                    left.add(name.clone(), Why::Skipped);
+                    kept = true;
+                    break;
+                }
+                Ok(Decision::Abort | Decision::Pending) => {
+                    return Err(io::Error::new(io::ErrorKind::Interrupted, Declined).into());
+                }
+            }
+        }
     }
     // Everything not kept is in `dest` by now; a folder that will not go (a
     // file appeared in it meanwhile) is left behind rather than failing a

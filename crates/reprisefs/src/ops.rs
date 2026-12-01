@@ -127,8 +127,11 @@ pub fn lexical(path: &Path) -> PathBuf {
 /// into its own tree would copy the copy, and so on until the name runs
 /// out of room, so [`put_in`] refuses it. A move with `moving` takes a link
 /// as the link: only its folder is resolved, so its target is never looked at.
+/// Besides the paths, each folder from `dir` up is compared with `src` by device and inode, which
+/// catches `src` reached through a bind mount, or under another case on a drive that ignores case.
 pub fn inside(src: &Path, dir: &Path, moving: bool) -> bool {
-    let src = match (src.parent(), src.file_name()) {
+    use std::os::unix::fs::MetadataExt;
+    let at = match (src.parent(), src.file_name()) {
         (Some(parent), Some(name)) if moving => {
             let parent = if parent.as_os_str().is_empty() {
                 Path::new(".")
@@ -139,7 +142,25 @@ pub fn inside(src: &Path, dir: &Path, moving: bool) -> bool {
         }
         _ => resolved(src),
     };
-    resolved(dir).starts_with(&src)
+    let dir = resolved(dir);
+    if dir.starts_with(&at) {
+        return true;
+    }
+    let meta = match moving {
+        true => std::fs::symlink_metadata(src),
+        false => std::fs::metadata(src),
+    };
+    let id_of = |p: &Path| std::fs::metadata(p).ok().map(|m| (m.dev(), m.ino()));
+    meta.is_ok_and(|m| m.is_dir() && under_by_id((m.dev(), m.ino()), &dir, id_of))
+}
+
+/// Whether `dir`, or a folder above it, is the folder `id` names, as `id_of` reads each path.
+fn under_by_id(
+    id: crate::undo::FileId,
+    dir: &Path,
+    id_of: impl Fn(&Path) -> Option<crate::undo::FileId>,
+) -> bool {
+    dir.ancestors().any(|p| id_of(p) == Some(id))
 }
 
 /// Whether this process may create entries in `dir`: write and search
