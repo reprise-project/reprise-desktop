@@ -474,6 +474,12 @@ impl Doc {
         }
     }
 
+    /// A step is open whose change is not recorded yet: a floating selection or a shape,
+    /// curve or polygon being drawn.
+    pub fn in_step(&self) -> bool {
+        self.base.is_some()
+    }
+
     /// A curve or polygon is waiting for more points.
     pub fn pending(&self) -> bool {
         self.curve.is_some() || !self.poly.is_empty()

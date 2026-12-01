@@ -229,6 +229,38 @@ fn copy_puts_the_selection_on_the_clipboard_as_png_and_paste_floats_it() {
 }
 
 #[test]
+fn a_floating_paste_a_polygon_or_typed_text_holds_off_a_log_off() {
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    let png = file::encode(&Bitmap::new(2, 2, BLACK), &PNG).unwrap();
+    p.event(MAIN, Event::PastedImage(png), &mut ctx);
+    assert!(!p.doc.dirty);
+    assert!(p.unsaved.load(Ordering::Relaxed), "a floating paste holds");
+
+    let mut p = Paint::new(None);
+    pick(&mut p, &mut ctx, Tool::Polygon);
+    drag(&mut p, &mut ctx, (1, 1), (8, 1), BTN_LEFT);
+    assert!(p.doc.pending() && !p.doc.dirty);
+    assert!(p.unsaved.load(Ordering::Relaxed), "an open polygon holds");
+
+    let mut p = Paint::new(None);
+    pick(&mut p, &mut ctx, Tool::Text);
+    drag(&mut p, &mut ctx, (10, 10), (120, 40), BTN_LEFT);
+    p.event(
+        MAIN,
+        Event::Key(KeyInput {
+            sym: u32::from(b'H'),
+            utf8: Some("H".into()),
+            mods: Mods::default(),
+            edit: Some(reprisekit::textedit::EditKey::Insert("H".into())),
+        }),
+        &mut ctx,
+    );
+    assert!(!p.doc.dirty);
+    assert!(p.unsaved.load(Ordering::Relaxed), "typed text holds");
+}
+
+#[test]
 fn an_empty_paste_changes_nothing() {
     let mut ctx = test_ctx();
     let mut p = Paint::new(None);
@@ -571,16 +603,28 @@ fn a_covered_window_ends_a_stroke_where_it_is_and_commits_it() {
 }
 
 #[test]
-fn a_saved_picture_reads_back_and_clears_the_changes() {
+fn a_saved_picture_reads_back_and_clears_the_changes_and_the_log_off_hold() {
     let dir = tempfile::tempdir().unwrap();
     let mut ctx = test_ctx();
     let mut p = Paint::new(None);
     pick(&mut p, &mut ctx, Tool::Pencil);
+    assert!(
+        !p.unsaved.load(Ordering::Relaxed),
+        "a new picture holds nothing"
+    );
     drag(&mut p, &mut ctx, (1, 1), (6, 1), BTN_LEFT);
+    assert!(
+        p.unsaved.load(Ordering::Relaxed),
+        "a stroke holds off a log off"
+    );
     let path = dir.path().join("drawing.png");
     p.path = Some(path.clone());
     p.event(MAIN, key(0x73, true), &mut ctx);
     assert!(!p.doc.dirty);
+    assert!(
+        !p.unsaved.load(Ordering::Relaxed),
+        "the save lets the log off go"
+    );
     let again = Paint::new(Some(path));
     assert_eq!(again.doc.img, p.doc.img);
     assert_eq!(again.title(), "drawing.png - Paint");

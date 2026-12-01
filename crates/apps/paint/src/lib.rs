@@ -50,6 +50,8 @@ use reprisekit::theme::Theme;
 use reprisekit::tr;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const PROMPT: WinId = WinId::named("prompt");
 const DIALOG: WinId = WinId::named("dialog");
@@ -141,6 +143,8 @@ struct Paint {
     rescued: Option<PathBuf>,
     /// Takes each file opened or saved.
     recent: Recent,
+    /// The picture has unsaved changes, which holds off a log off; read on the bus's thread.
+    unsaved: Arc<AtomicBool>,
     edit_colors: Option<(ColorDialog, colors::Target)>,
     alt_arm: AltArm,
     /// Shift is held, as the last key events had it.
@@ -214,6 +218,7 @@ impl Paint {
             state_path: None,
             rescue_dir: None,
             recent: Recent::at(DESKTOP, None),
+            unsaved: Arc::default(),
             rescued: None,
             edit_colors: None,
             alt_arm: AltArm::default(),
@@ -435,6 +440,7 @@ impl App for Paint {
             None => reply,
         };
         self.sync_menus();
+        self.unsaved.store(self.unsaved_now(), Ordering::Relaxed);
         Reply {
             redraw_all: reply.redraw_all || printed,
             ..reply
@@ -602,6 +608,9 @@ pub fn main(args: Vec<std::ffi::OsString>) {
         paint.recent.record(&p);
     }
     paint.offer_recovered();
+    paint.unsaved.store(paint.unsaved_now(), Ordering::Relaxed);
+    let (unsaved, why) = (paint.unsaved.clone(), tr!("logout-unsaved"));
+    reprisebus::inhibit::on_query_end(move || unsaved.load(Ordering::Relaxed).then(|| why.clone()));
     repriseapp::run(Box::new(paint)).unwrap_or_else(|e| e.exit());
 }
 

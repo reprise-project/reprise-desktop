@@ -95,6 +95,11 @@ impl Paint {
         self.saveas = Some(dlg);
     }
 
+    /// `confirm` would ask to save: an edit made, one still open, or text in the Text tool's box.
+    pub(crate) fn unsaved_now(&self) -> bool {
+        self.doc.dirty || self.doc.in_step() || !self.text.is_empty()
+    }
+
     /// Runs `then` once the changes are saved or let go; asks first when there are changes. Open
     /// closes when it asks, since the prompt's Yes may open Save As.
     pub(crate) fn confirm(&mut self, then: Then) -> Reply {
