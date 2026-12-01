@@ -961,10 +961,12 @@ mod tests {
             rank("mouse"),
             [
                 Setting::Page(Page::Mouse),
+                Setting::Page(Page::Shortcuts),
                 Setting::Page(Page::Touchpad),
                 Setting::Page(Page::PointerAlerts)
             ],
-            "the Mouse page by name, then Touchpad by its external mouse and Pointer & Alerts by MouseKeys"
+            "the Mouse page by name, then Shortcuts by its mouse bindings, Touchpad by its external \
+             mouse and Pointer & Alerts by MouseKeys"
         );
         assert_eq!(rank("touchpad"), [Setting::Page(Page::Touchpad)]);
         assert_eq!(

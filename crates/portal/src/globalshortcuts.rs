@@ -519,7 +519,7 @@ impl GlobalShortcuts {
         #[zbus(header)] hdr: zbus::message::Header<'_>,
     ) -> zbus::fdo::Result<()> {
         self.frontend.check(&hdr).await?;
-        match keyboard_page(&options).spawn() {
+        match shortcuts_page(&options).spawn() {
             // Reap it when it exits; the portal outlives it.
             Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
             Err(e) => log::warn!("GlobalShortcuts: reprise-settings: {e}"),
@@ -605,10 +605,10 @@ async fn relay(
     }
 }
 
-/// Settings' Keyboard page, handed the request's activation token and never the portal's own.
-fn keyboard_page(options: &HashMap<String, Variant<'_>>) -> std::process::Command {
+/// Settings' Shortcuts page, handed the request's activation token and never the portal's own.
+fn shortcuts_page(options: &HashMap<String, Variant<'_>>) -> std::process::Command {
     let mut cmd = std::process::Command::new("reprise-settings");
-    cmd.args(["--page", "keyboard"]);
+    cmd.args(["--page", "shortcuts"]);
     reprisebus::instance::Handoff {
         token: crate::email::activation_token(options),
         by_key: false,
@@ -622,9 +622,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_keyboard_page_gets_the_requests_token_and_never_the_portals() {
+    fn the_shortcuts_page_gets_the_requests_token_and_never_the_portals() {
         let token_of = |options: &HashMap<String, Variant<'_>>| {
-            let cmd = keyboard_page(options);
+            let cmd = shortcuts_page(options);
             let env = cmd.get_envs().find(|(k, _)| *k == "XDG_ACTIVATION_TOKEN");
             env.map(|(_, v)| v.map(|v| v.to_string_lossy().into_owned()))
         };

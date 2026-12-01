@@ -35,6 +35,7 @@ pub enum Page {
     ScreenCapture,
     Notifications,
     Keyboard,
+    Shortcuts,
     Mouse,
     Touchpad,
     Cursor,
@@ -119,6 +120,7 @@ pub const GROUPS: &[(&str, &[Entry])] = &[
         "Devices",
         &[
             Entry::Page(Page::Keyboard),
+            Entry::Page(Page::Shortcuts),
             Entry::Page(Page::Mouse),
             Entry::Page(Page::Touchpad),
             Entry::Page(Page::Cursor),
@@ -232,6 +234,7 @@ impl Page {
             Page::WindowBehavior => tr!("page-window-behavior"),
             Page::WindowRules => tr!("page-window-rules"),
             Page::Keyboard => tr!("page-keyboard"),
+            Page::Shortcuts => tr!("page-shortcuts"),
             Page::Mouse => tr!("page-mouse"),
             Page::Touchpad => tr!("page-touchpad"),
             Page::Tablet => tr!("page-tablet"),
@@ -284,6 +287,7 @@ impl Page {
             Page::WindowBehavior => tr!("page-window-behavior-keywords"),
             Page::WindowRules => tr!("page-window-rules-keywords"),
             Page::Keyboard => tr!("page-keyboard-keywords"),
+            Page::Shortcuts => tr!("page-shortcuts-keywords"),
             Page::Mouse => tr!("page-mouse-keywords"),
             Page::Touchpad => tr!("page-touchpad-keywords"),
             Page::Tablet => tr!("page-tablet-keywords"),
@@ -415,6 +419,7 @@ impl Page {
             Page::WindowBehavior => "window-behavior",
             Page::WindowRules => "window-rules",
             Page::Keyboard => "keyboard",
+            Page::Shortcuts => "shortcuts",
             Page::Mouse => "mouse",
             Page::Touchpad => "touchpad",
             Page::Tablet => "tablet",
@@ -646,6 +651,7 @@ mod tests {
         for s in [
             "night-light",
             "keyboard",
+            "shortcuts",
             "taskbar",
             "background",
             "text-and-keys",
@@ -687,6 +693,17 @@ mod tests {
             Page::Switcher.find("picture size"),
             Some(Hit::Control("switcher_size"))
         );
+        assert_eq!(
+            Page::Shortcuts.find("hotkeys"),
+            Some(Hit::Keyword(None)),
+            "the bindings have their own page"
+        );
+        assert_eq!(Page::Keyboard.find("hotkeys"), None);
+        assert_eq!(
+            Page::Shortcuts.find("keyboard shortcuts"),
+            Some(Hit::Keyword(None))
+        );
+        assert_eq!(Page::Keyboard.find("keyboard shortcuts"), None);
         assert_eq!(Page::Keyboard.find("delay zzz"), None);
         assert_eq!(Page::Keyboard.find(""), None);
         assert_eq!(Page::Keyboard.find("  "), None);
@@ -866,6 +883,7 @@ mod tests {
                 "screen-capture",
                 "notifications",
                 "keyboard",
+                "shortcuts",
                 "mouse",
                 "touchpad",
                 "cursor",

@@ -426,7 +426,7 @@ fn at_200_percent_a_window_narrower_than_the_sheet_scrolls_its_page_sideways() {
     assert!(browse.right() <= bar, "{browse:?} shows");
 }
 
-/// On a page cut narrow and short the Keyboard page's shortcut list runs on under the page's
+/// On a page cut narrow and short the Shortcuts page's list runs on under the page's
 /// scrollbar: a press on its arrow there scrolls the page, and the list keeps its selection.
 #[test]
 fn the_page_scrollbar_over_the_side_list_scrolls_the_page() {
@@ -434,7 +434,7 @@ fn the_page_scrollbar_over_the_side_list_scrolls_the_page() {
     let mut ctx = test_ctx();
     ctx.text_size = 200;
     ctx.size = (1000, 716);
-    app.sheet.tabs.open = Page::Keyboard.index();
+    app.sheet.tabs.open = Page::Shortcuts.index();
     app.event(MAIN, Event::Resized, &mut ctx);
     let mut c = Canvas::new(1000, 716);
     app.draw(MAIN, &mut c, &ctx);

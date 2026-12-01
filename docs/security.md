@@ -213,7 +213,7 @@ Permission prompts, share pickers, Access prompts and location prompts prevent a
 
 The file chooser, the Open With chooser, the polkit password box and the passphrase box of a drive just plugged in also take focus when they open, and so does the box asking for a network's key, password or PIN when it opens for a connect you just started. They ignore input for 500 ms after gaining focus, so typing meant for another window cannot name or save a file, pick a program or land in a password field. Pastes, drops and the edit menu wait too, and so do the file chooser's Replace box, and the key prompt and the Enterprise login the wireless network list opens for a network. The password, passphrase and network boxes draw their fields and their OK or Connect greyed during the wait; when keys were typed during it, the first Enter, OK or Connect after it submits nothing, clears the masked fields and says why. Their keys otherwise work as in any dialog.
 
-Revoke stored grants with `flatpak permissions`, `flatpak permission-remove <table> <id>`, Settings > Keyboard, or Settings > Privacy > App Permissions. Stop an active share before forgetting it so it does not re-save on close.
+Revoke stored grants with `flatpak permissions`, `flatpak permission-remove <table> <id>`, Settings > Shortcuts, or Settings > Privacy > App Permissions. Stop an active share before forgetting it so it does not re-save on close.
 
 ## Programs and files
 

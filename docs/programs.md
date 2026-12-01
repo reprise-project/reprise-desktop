@@ -86,12 +86,12 @@ Shortcuts: `Ctrl+Shift+T` (new tab), `Ctrl+Shift+W` (close tab), `Ctrl+Shift+N` 
 
 ## Reprise Settings
 
-Press `Super+I` to open Reprise Settings (34 pages across seven groups). Rows ending in `...` open standalone tools. `Login Manager` appears only when `reprise-login` is installed.
+Press `Super+I` to open Reprise Settings (36 pages across seven groups). Rows ending in `...` open standalone tools. `Login Manager` appears only when `reprise-login` is installed.
 
 - **Personalize.** Appearance, Background, Screen Saver & Lock, Fonts & Icons, Effects.
 - **Taskbar & Windows.** Taskbar, Start Menu, Search, Window Switcher, Virtual Desktops, Window Behavior, Window Rules.
 - **Display & Sound.** Display, Night Light, Sound, Screen Capture, Notifications.
-- **Devices.** Keyboard, Mouse, Touchpad, Cursor, Tablet, Thunderbolt, Bluetooth..., Printers....
+- **Devices.** Keyboard, Shortcuts, Mouse, Touchpad, Cursor, Tablet, Thunderbolt, Bluetooth..., Printers....
 - **Accessibility.** Text & Keys, Pointer & Alerts, Magnifier & Filters.
 - **Network.** Connections..., Airplane & Proxy, Remote Desktop.
 - **System.** Power Options..., Startup, Default Programs, Privacy, Date and Time..., Region & Language, User Accounts..., Login Manager, Software Updates..., Advanced, Backup.

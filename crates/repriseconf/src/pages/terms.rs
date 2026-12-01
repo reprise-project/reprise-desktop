@@ -343,6 +343,10 @@ pub(super) fn ids(p: Page) -> &'static [(&'static str, &'static str)] {
             ("kb_options", "pages-input-options"),
             ("repeat_rate", "pages-input-repeat-rate"),
             ("repeat_delay", "pages-input-delay"),
+            ("osd_caps_lock", "pages-input-show-caps-lock"),
+            ("osd_num_lock", "pages-input-show-num-lock"),
+        ],
+        Page::Shortcuts => &[
             (
                 "shortcut_overlay",
                 "pages-input-hold-super-to-show-them-after",
@@ -350,8 +354,6 @@ pub(super) fn ids(p: Page) -> &'static [(&'static str, &'static str)] {
             ("sc_add", "pages-input-add-2"),
             ("sc_edit", "pages-input-edit"),
             ("sc_remove", "pages-input-delete"),
-            ("osd_caps_lock", "pages-input-show-caps-lock"),
-            ("osd_num_lock", "pages-input-show-num-lock"),
         ],
         Page::Mouse => &[
             ("double_click_ms", "pages-input-double-click-speed-2"),

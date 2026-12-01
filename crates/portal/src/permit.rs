@@ -794,7 +794,7 @@ mod tests {
         );
         assert_eq!(
             Kind::Shortcuts.note(),
-            "Change the keys on Reprise Settings' Keyboard page."
+            "Change the keys on Reprise Settings' Shortcuts page."
         );
     }
 

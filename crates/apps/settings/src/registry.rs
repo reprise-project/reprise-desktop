@@ -59,6 +59,7 @@ pub fn build(p: Page, src: &Sources, a: Area) -> Form {
         Page::WindowBehavior => pages::window_behavior(a),
         Page::WindowRules => crate::rulespage::page(a),
         Page::Keyboard => pages::keyboard(a),
+        Page::Shortcuts => pages::shortcuts_page(a),
         Page::Mouse => pages::mouse(a),
         Page::Touchpad => pages::touchpad(a),
         Page::Tablet => crate::tabletpage::page(a, &[], 0, &[]),
@@ -192,6 +193,7 @@ mod tests {
                 "Screen Capture",
                 "Notifications",
                 "Keyboard",
+                "Shortcuts",
                 "Mouse",
                 "Touchpad",
                 "Cursor",
@@ -278,8 +280,8 @@ mod tests {
         assert_eq!(open(&s), Page::Appearance, "the first page opens");
     }
 
-    /// The list's inside is 456 px at the smallest sheet: 48 rows at 840 px, so it scrolls
-    /// until the sheet is 384 px taller. On a sheet 56 px shorter, a page opened from its end
+    /// The list's inside is 456 px at the smallest sheet and its rows take 874 px, so it scrolls
+    /// until the sheet is 418 px taller. On a sheet 56 px shorter, a page opened from its end
     /// (keys or `--page`) comes into view.
     #[test]
     fn the_list_scrolls_to_the_open_page() {
@@ -289,16 +291,16 @@ mod tests {
         let px = Theme::default().fonts.size_px;
         let mut sheet = built();
         let list = sheet.layout(&text, px).list.expect("a list sheet");
-        assert_eq!(list.rows.len(), 49, "seven headings, 35 pages, seven links");
-        assert_eq!((list.total, list.inner.height), (857, 456));
-        assert!(list.scrollbar.is_some(), "the rows overflow by 401 px");
-        sheet.size.1 += 401;
+        assert_eq!(list.rows.len(), 50, "seven headings, 36 pages, seven links");
+        assert_eq!((list.total, list.inner.height), (874, 456));
+        assert!(list.scrollbar.is_some(), "the rows overflow by 418 px");
+        sheet.size.1 += 418;
         let list = sheet.layout(&text, px).list.unwrap();
         assert!(list.scrollbar.is_none(), "every row shows");
 
-        sheet.size.1 -= 457;
+        sheet.size.1 -= 474;
         let list = sheet.layout(&text, px).list.unwrap();
-        assert_eq!((list.total, list.inner.height), (857, 400));
+        assert_eq!((list.total, list.inner.height), (874, 400));
         let bar = list.scrollbar.expect("the rows overflow");
         assert_eq!(bar.right(), list.inner.right() + bar.width);
         let last = *list.rows.last().unwrap();
@@ -421,7 +423,7 @@ mod tests {
                 };
                 let list = match p {
                     Page::Startup => Some(pages::list(a)),
-                    Page::Keyboard => Some(pages::shortcuts(a)),
+                    Page::Shortcuts => Some(pages::shortcuts(a)),
                     Page::Privacy => Some(pages::permissions(a)),
                     Page::DefaultPrograms => Some(crate::defaultspage::list(a)),
                     _ => None,
@@ -650,7 +652,7 @@ mod tests {
             (Page::StartMenu, crate::menupage::TREE),
             (Page::Cursor, pages::CURSOR_PREVIEW),
             (Page::Startup, SIDE_LIST),
-            (Page::Keyboard, SIDE_LIST),
+            (Page::Shortcuts, SIDE_LIST),
             (Page::DefaultPrograms, SIDE_LIST),
             (Page::Search, crate::providerpage::LIST),
         ] {

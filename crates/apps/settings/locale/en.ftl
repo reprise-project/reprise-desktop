@@ -856,14 +856,14 @@ magnifierpage-screen-reader = Screen Reader
 magnifierpage-use-the-screen-reader = Use the &screen reader
 magnifierpage-start-the-screen-reader-when-i = Start the screen reader when I log o&n
 magnifierpage-install-orca-to-use-the-screen = Install Orca to use the screen reader.
-magnifierpage-no-key-turns-it-on-the = No key turns it on. The Keyboard page binds one.
-magnifierpage-no-keys-zoom-the-keyboard-page = No keys zoom. The Keyboard page binds them.
+magnifierpage-no-key-turns-it-on-the = No key turns it on. The Shortcuts page binds one.
+magnifierpage-no-keys-zoom = No keys zoom. The Shortcuts page binds them.
 magnifierpage-key-turns-it-on = { $keys } turns it on and off anywhere.
 magnifierpage-keys-zoom-in = { $keys } zooms in, up to 8x
 magnifierpage-keys-zoom-out = { $keys } zooms out
 magnifierpage-keys-zoom-reset = { $keys } goes back to 1x
 magnifierpage-keys-and = { $init } and { $last }
-magnifierpage-zoom-note = { $sentence }. The Keyboard page changes these keys.
+magnifierpage-zoom-note = { $sentence }. The Shortcuts page changes these keys.
 magnifierpage-zoom-note-short = { $sentence }.
 magnifierpage-percent = { $percent }%
 

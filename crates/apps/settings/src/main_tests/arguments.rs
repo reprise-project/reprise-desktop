@@ -204,6 +204,11 @@ fn focus_on_a_moved_control_opens_its_new_page() {
         args(&["--page", "advanced", "--focus", "clipboard_history"]),
         Some((Entry::Page(Page::Privacy), Some("clipboard_history".into())))
     );
+    assert_eq!(
+        args(&["--page", "keyboard", "--focus", "sc_add"]),
+        Some((Entry::Page(Page::Shortcuts), Some("sc_add".into()))),
+        "the shortcut list's controls left the Keyboard page"
+    );
     let mut a = app("moved-focus");
     a.open_page(Page::Privacy, Some("clipboard_history"));
     let page = a.sheet.open();
@@ -253,6 +258,6 @@ fn a_request_with_a_control_opens_its_page_with_the_keyboard_on_it() {
 #[test]
 fn a_page_handed_a_missing_control_opens_as_it_would_without_one() {
     let mut a = app("open-missing");
-    a.open_page(Page::Keyboard, Some("missing"));
+    a.open_page(Page::Shortcuts, Some("missing"));
     assert_eq!(holders(&a), SIDE_LIST);
 }

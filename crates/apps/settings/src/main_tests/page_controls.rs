@@ -1281,9 +1281,9 @@ fn a_side_list_shows_no_rectangle_until_a_key_on_every_visit() {
 #[test]
 fn shortcut_edit_and_delete_stay_greyed_until_a_row_is_picked() {
     let mut a = app("shortcuts-unpicked");
-    a.open_page(Page::Keyboard, None);
+    a.open_page(Page::Shortcuts, None);
     a.sync_apply();
-    let lit = |a: &SettingsApp, id: &str| match &a.sheet.pages[Page::Keyboard.index()]
+    let lit = |a: &SettingsApp, id: &str| match &a.sheet.pages[Page::Shortcuts.index()]
         .item(id)
         .unwrap()
         .control

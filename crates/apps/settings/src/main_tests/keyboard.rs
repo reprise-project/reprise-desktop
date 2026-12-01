@@ -65,10 +65,10 @@ fn the_permission_list_takes_its_tab_stop_after_its_check_on_the_privacy_page() 
 }
 
 #[test]
-fn the_shortcut_list_takes_its_tab_stop_after_the_delay_on_the_keyboard_page() {
+fn the_shortcut_list_takes_its_tab_stop_after_the_delay() {
     let mut a = app("keyboard-tab");
     let ctx = test_ctx();
-    a.open_page(Page::Keyboard, None);
+    a.open_page(Page::Shortcuts, None);
     assert!(a.shortcuts_focus, "the page opens on its shortcut list");
 
     tab(&mut a, &ctx, false);
@@ -139,7 +139,7 @@ fn press_control(a: &mut SettingsApp, ctx: &mut Ctx, id: &str, button: u32) {
 fn the_search_field_and_a_side_list_never_hold_the_keyboard_together() {
     let mut a = app("search-side-list");
     let mut ctx = test_ctx();
-    a.open_page(Page::Keyboard, None);
+    a.open_page(Page::Shortcuts, None);
     assert_eq!(
         holders(&a),
         SIDE_LIST,
@@ -171,14 +171,14 @@ fn the_search_field_and_a_side_list_never_hold_the_keyboard_together() {
     let tab_sym = keysym::TAB;
     ctrl_key(&mut a, &ctx, tab_sym, true);
     ctrl_key(&mut a, &ctx, u32::from(b'f'), false);
-    assert_eq!(holders(&a), FIELD, "Ctrl+F on the page before Keyboard");
+    assert_eq!(holders(&a), FIELD, "Ctrl+F on the page before Shortcuts");
     assert_ne!(
         a.sheet.tabs.open,
-        Page::Keyboard.index(),
-        "Ctrl+Shift+Tab leaves Keyboard"
+        Page::Shortcuts.index(),
+        "Ctrl+Shift+Tab leaves Shortcuts"
     );
     ctrl_key(&mut a, &ctx, tab_sym, false);
-    assert_eq!(a.sheet.tabs.open, Page::Keyboard.index());
+    assert_eq!(a.sheet.tabs.open, Page::Shortcuts.index());
     assert_eq!(holders(&a), SIDE_LIST, "Ctrl+Tab from the field");
 
     a.open_page(Page::DefaultPrograms, None);
@@ -193,7 +193,7 @@ fn a_side_list_never_fires_the_pages_access_keys() {
         alt: true,
         ..Mods::default()
     };
-    for (page, letter) in [(Page::Startup, "r"), (Page::Keyboard, "d")] {
+    for (page, letter) in [(Page::Startup, "r"), (Page::Shortcuts, "d")] {
         let (mut a, mut ctx) = (app("side-list-letters"), test_ctx());
         a.open_page(page, None);
         assert_eq!(holders(&a), SIDE_LIST, "{page:?}");
@@ -267,7 +267,7 @@ fn the_search_field_and_the_permission_list_never_hold_the_keyboard_together() {
 fn a_control_a_reader_focuses_takes_the_keyboard_from_the_side_list() {
     let (mut a, mut ctx) = (app("reader-focus"), test_ctx());
     ctx.size = (1920, 1080);
-    a.open_page(Page::Keyboard, None);
+    a.open_page(Page::Shortcuts, None);
     assert_eq!(holders(&a), SIDE_LIST);
     let r = a.sheet.open().rect(pages::SC_ADD).expect("Add...");
     let at = (r.x + r.width / 2, r.y + r.height / 2);
@@ -309,7 +309,7 @@ fn an_error_box_mid_drag_lets_go_of_the_side_list_thumb() {
     let mut a = app("box-drops-list-thumb");
     let mut ctx = test_ctx();
     ctx.size = (1000, 640);
-    a.open_page(Page::Keyboard, None);
+    a.open_page(Page::Shortcuts, None);
     send(&mut a, &mut ctx, PointerInput::Motion { x: 0, y: 0 });
     let cm = ctx.forms().controls();
     let (list, rect, _) = a.side_list().expect("the shortcut list");
@@ -382,7 +382,7 @@ fn the_shortcut_list_thumb_drags_to_the_end_and_the_track_pages_back() {
     let mut a = app("side-list-thumb");
     let mut ctx = test_ctx();
     ctx.size = (1000, 640);
-    a.open_page(Page::Keyboard, None);
+    a.open_page(Page::Shortcuts, None);
     send(&mut a, &mut ctx, PointerInput::Motion { x: 0, y: 0 });
     let cm = ctx.forms().controls();
     let (list, rect, _) = a.side_list().expect("the shortcut list");
@@ -431,7 +431,7 @@ fn a_thumb_held_across_a_page_switch_lets_go_at_the_release() {
     let mut a = app("side-list-thumb-switch");
     let mut ctx = test_ctx();
     ctx.size = (1000, 640);
-    a.open_page(Page::Keyboard, None);
+    a.open_page(Page::Shortcuts, None);
     send(&mut a, &mut ctx, PointerInput::Motion { x: 0, y: 0 });
     let cm = ctx.forms().controls();
     let (list, rect, _) = a.side_list().expect("the shortcut list");
@@ -453,14 +453,14 @@ fn a_thumb_held_across_a_page_switch_lets_go_at_the_release() {
         },
     );
     ctrl_key(&mut a, &ctx, keysym::TAB, false);
-    assert_ne!(registry::open(&a.sheet), Page::Keyboard);
+    assert_ne!(registry::open(&a.sheet), Page::Shortcuts);
     send(
         &mut a,
         &mut ctx,
         PointerInput::Release { x, y, button, mods },
     );
 
-    a.open_page(Page::Keyboard, None);
+    a.open_page(Page::Shortcuts, None);
     send(&mut a, &mut ctx, PointerInput::Motion { x, y: sb.bottom() });
     assert_eq!(top(&mut a), 0, "a motion with no button down drags nothing");
 }
@@ -471,7 +471,7 @@ fn a_header_lit_during_a_thumb_drag_redraws_at_once() {
     let mut ctx = test_ctx();
     ctx.theme = reprisekit::interfaces::theme_for(Interface::Blue);
     ctx.size = (1000, 640);
-    a.open_page(Page::Keyboard, None);
+    a.open_page(Page::Shortcuts, None);
     send(&mut a, &mut ctx, PointerInput::Motion { x: 0, y: 0 });
     let cm = ctx.forms().controls();
     let (list, rect, _) = a.side_list().expect("the shortcut list");
