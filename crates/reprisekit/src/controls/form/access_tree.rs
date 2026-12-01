@@ -312,6 +312,12 @@ impl Form {
                     (None, None) => {}
                 }
             }
+            if let Some(n) = bare.and_then(|b| tree.get_mut(b))
+                && let Some(Control::Label { text, .. }) =
+                    it.value.and_then(|id| self.item(id)).map(|v| &v.control)
+            {
+                n.set_value(text.as_str());
+            }
             label = None;
             beside = (matches!(it.control, Control::Check { .. } | Control::Radio { .. }))
                 .then(|| Some((target, tree.get(target)?.bounds()?, up)))

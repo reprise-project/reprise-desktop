@@ -102,7 +102,8 @@ pub fn page(a: Area) -> Form {
             "color_filter_intensity",
             track,
             Control::TrackBar(TrackBar::new(0, 101)),
-        ),
+        )
+        .valued_by("cf_intensity_value"),
         Item::value_at("cf_intensity_value", track.right() + 4, TOP + 58, 44, ""),
         Item::new(
             "cf_note",

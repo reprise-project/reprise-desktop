@@ -37,6 +37,8 @@ pub struct Item {
     pub live: bool,
     /// A push button drawn as a calculator key ([`Item::calc_key`]).
     pub calc_key: Option<CalcKey>,
+    /// The label whose text a reader hears as this control's value ([`Item::valued_by`]).
+    pub value: Option<&'static str>,
 }
 
 /// How an item's rect is anchored. `UnderCheck`: under a check box's label, starting
@@ -66,6 +68,7 @@ impl Item {
             on_window: false,
             live: false,
             calc_key: None,
+            value: None,
         }
     }
 
@@ -99,6 +102,14 @@ impl Item {
     pub fn calc_key(self, key: CalcKey) -> Item {
         Item {
             calc_key: Some(key),
+            ..self
+        }
+    }
+
+    /// A slider or field whose value a reader hears as label `label` shows it ("55%").
+    pub fn valued_by(self, label: &'static str) -> Item {
+        Item {
+            value: Some(label),
             ..self
         }
     }

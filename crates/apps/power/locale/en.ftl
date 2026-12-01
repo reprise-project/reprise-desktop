@@ -36,6 +36,12 @@ column-ac = Plugged in
 column-battery = On batteries
 monitor-label = Turn off &monitor:
 standby-label = System &stand by:
+# What a screen reader calls the scheme combo and each time combo, by row and column.
+scheme-name = Power scheme
+monitor-ac-name = Turn off monitor, plugged in
+monitor-battery-name = Turn off monitor, on batteries
+standby-ac-name = System stand by, plugged in
+standby-battery-name = System stand by, on batteries
 keep-awake = &Keep Awake: no screen saver, lock or stand by
 schemes-note = Screen saver and lock times are in Reprise Settings.
 profile-power-saver = Power saver
@@ -53,6 +59,11 @@ low-check = Activate &low battery alarm when power level reaches:
 low-saver = &Switch to the power saver profile at this level
 critical-group = Critical battery alarm
 critical-check = Activate &critical battery alarm when power level reaches:
+# What a screen reader calls the alarm sliders.
+low-level = Low battery level
+critical-level = Critical battery level
+# An alarm level beside its slider, read as the slider's value.
+alarm-percent = { NUMBER($percent, useGrouping: "false") }%
 alarm-action = &Action:
 saver-note = Install power-profiles-daemon to switch to power saver.
 

@@ -163,7 +163,8 @@ pub fn cut_name(
 
 /// A column's level in percent.
 pub(super) fn level_text(col: &Column) -> String {
-    format!("{}%", col.volume.pos * 100 / (STEPS - 1))
+    let percent = (col.volume.pos * 100 / (STEPS - 1)) as i64;
+    tr!("volumepopup-level", percent = percent)
 }
 
 #[expect(clippy::too_many_arguments)]

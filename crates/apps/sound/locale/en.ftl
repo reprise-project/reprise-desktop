@@ -40,6 +40,8 @@ output-label = &Output:
 volume-label = &Volume:
 mute = &Mute
 muted = Muted
+# A volume beside its slider and in the program list, read as the slider's value.
+volume-percent = { NUMBER($percent, useGrouping: "false") }%
 
 ## Tray menu
 tray-title = Volume

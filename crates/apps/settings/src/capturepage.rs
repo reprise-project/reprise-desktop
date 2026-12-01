@@ -91,7 +91,8 @@ fn bar(a: Area, track: &'static str, value: &'static str, name: &str, y: i32) ->
             r,
             Control::TrackBar(TrackBar::new(0, 100).paged(10, 10)),
         )
-        .named(name),
+        .named(name)
+        .valued_by(value),
         Item::value_at(value, r.right() + 6, y, VALUE_W, ""),
     ]
 }

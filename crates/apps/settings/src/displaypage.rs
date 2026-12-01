@@ -954,7 +954,8 @@ pub fn page(d: &Display, a: Area) -> Form {
             Rect::new(65, 113 + dy, 71, trackbar::HEIGHT),
             Control::TrackBar(bar),
         )
-        .named(tr!("displaypage-screen-resolution-2")),
+        .named(tr!("displaypage-screen-resolution-2"))
+        .valued_by("mode_label"),
     );
     items.push(Item::aligned(
         "mode_label",
@@ -1673,6 +1674,21 @@ mod tests {
         f.item(id)
             .unwrap_or_else(|| panic!("{id} is on the page"))
             .placed(&ControlMetrics::CLASSIC)
+    }
+
+    #[test]
+    fn the_resolution_slider_reads_the_size_under_it_as_its_value() {
+        use reprisekit::access::{ROOT, Tree, accesskit::Role};
+        let d = pair();
+        let f = page(&d, Area::MIN);
+        let theme = reprisekit::theme::Theme::default();
+        let text = TextRenderer::load(&theme.fonts);
+        let mut tree = Tree::window("", (400, 400));
+        f.access(&mut tree, ROOT, &text, theme.fonts.size_px);
+        let (_, slider) = (tree.nodes())
+            .find(|(_, n)| n.role() == Role::Slider)
+            .expect("the resolution slider");
+        assert_eq!(slider.value(), Some(d.mode_label().as_str()));
     }
 
     #[test]
