@@ -518,6 +518,7 @@ impl Paint {
     pub(crate) fn fonts_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
         if ev == Event::CloseRequest {
             self.fonts = None;
+            self.fonts_closed = true;
             return Reply::redraw_all();
         }
         let Some(f) = &mut self.fonts else {

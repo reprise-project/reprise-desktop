@@ -153,6 +153,8 @@ struct Paint {
     tool_pressed: Option<usize>,
     text: textbox::TextBox,
     fonts: Option<Form>,
+    /// The user closed the Fonts toolbar: picking the Text tool leaves it closed.
+    fonts_closed: bool,
     families: Vec<String>,
     dialog: Option<(dialogs::Kind, Form)>,
     prompt: Asks<Prompt>,
@@ -227,6 +229,7 @@ impl Paint {
             tool_pressed: None,
             text: textbox::TextBox::default(),
             fonts: None,
+            fonts_closed: false,
             families: Vec::new(),
             dialog: None,
             prompt: Asks::new(PROMPT),

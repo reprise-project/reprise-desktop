@@ -165,6 +165,43 @@ fn the_picker_sets_a_color_and_goes_back_to_the_tool_before() {
 }
 
 #[test]
+fn the_text_toolbar_is_up_only_with_the_text_tool() {
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    let toolbar_row = |p: &mut Paint| {
+        p.sync_menus();
+        matches!(
+            p.bar.menus[menu::title::VIEW][menu::row::TEXT_TOOLBAR],
+            reprisekit::controls::menu::MenuItem::Entry { enabled: true, .. }
+        )
+    };
+    assert!(
+        !toolbar_row(&mut p),
+        "View > Text Toolbar greys without the text tool"
+    );
+    pick(&mut p, &mut ctx, Tool::Text);
+    assert!(p.fonts.is_some() && toolbar_row(&mut p));
+    pick(&mut p, &mut ctx, Tool::Picker);
+    assert!(p.fonts.is_none(), "the picker closes it");
+    drag(&mut p, &mut ctx, (4, 4), (4, 4), BTN_LEFT);
+    assert_eq!(p.tool, Tool::Text);
+    assert!(
+        p.fonts.is_some(),
+        "and going back to the text tool opens it again"
+    );
+    pick(&mut p, &mut ctx, Tool::Select);
+    assert!(p.fonts.is_none(), "another tool closes it");
+    assert!(!toolbar_row(&mut p));
+    pick(&mut p, &mut ctx, Tool::Text);
+    p.event(FONTS, Event::CloseRequest, &mut ctx);
+    pick(&mut p, &mut ctx, Tool::Picker);
+    drag(&mut p, &mut ctx, (4, 4), (4, 4), BTN_LEFT);
+    assert!(p.fonts.is_none(), "closed by hand, it stays closed");
+    p.command(menu::title::VIEW, menu::row::TEXT_TOOLBAR, &ctx);
+    assert!(p.fonts.is_some(), "until View > Text Toolbar opens it");
+}
+
+#[test]
 fn the_magnifier_zooms_in_on_the_point_and_back_out() {
     let mut ctx = test_ctx();
     let mut p = Paint::new(None);
