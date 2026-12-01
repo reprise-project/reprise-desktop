@@ -162,9 +162,9 @@ impl State {
         refused
     }
 
-    /// The screen just woke (saver, blank or outputs off): a consent prompt with the keyboard
-    /// starts its arm delay again, so the input that woke it and any typed blind after answer
-    /// nothing. A portal prompt hears it as a fresh `wl_keyboard.enter`.
+    /// The screen just woke (saver, blank or outputs off) or unlocked: a consent prompt with the
+    /// keyboard starts its arm delay again, so the input that woke or unlocked it and any typed
+    /// blind after answer nothing. A portal prompt hears it as a fresh `wl_keyboard.enter`.
     pub fn rearm_consent(&mut self) {
         if let Some(f) = self.consent_dialog_mut() {
             f.consent_focused(Instant::now());
@@ -360,6 +360,71 @@ pub(crate) mod tests {
             h.state.dialogs.views.len(),
             1,
             "the Escape that woke the screen does nothing"
+        );
+    }
+
+    #[test]
+    fn the_location_prompt_waits_again_after_an_unlock() {
+        let mut h = Harness::new();
+        location_prompt(&mut h);
+        arm(&mut h);
+        crate::lockview::lock(&mut h.state);
+        h.dispatch();
+        crate::lockview::unlock(&mut h.state);
+        h.dispatch();
+        let v = &h.state.dialogs.views[0];
+        let at = Point::from((f64::from(v.x + 40), f64::from(v.y + 40)));
+        assert!(
+            h.state.consent_refuses_press(at),
+            "the first click after the unlock answers nothing"
+        );
+        tap(&mut h, InputSource::Physical, KEY_ESC);
+        assert_eq!(
+            h.state.dialogs.views.len(),
+            1,
+            "an Escape right after the unlock does nothing"
+        );
+        arm(&mut h);
+        assert!(
+            !h.state.consent_refuses_press(at),
+            "a click after the wait answers it"
+        );
+    }
+
+    #[test]
+    fn the_location_prompt_waits_again_when_the_session_comes_back_after_an_unlock_while_away() {
+        let mut h = Harness::new();
+        location_prompt(&mut h);
+        crate::backend::pause_session(&mut h.state);
+        crate::lockview::lock(&mut h.state);
+        h.dispatch();
+        crate::lockview::unlock(&mut h.state);
+        h.dispatch();
+        arm(&mut h);
+        crate::backend::activate_session(&mut h.state);
+        let v = &h.state.dialogs.views[0];
+        let at = Point::from((f64::from(v.x + 40), f64::from(v.y + 40)));
+        assert!(
+            h.state.consent_refuses_press(at),
+            "the first click once the session is back answers nothing"
+        );
+    }
+
+    #[test]
+    fn the_keyring_prompt_waits_again_after_an_unlock() {
+        let mut h = Harness::new();
+        let (mut gcr, prompt) = granted_prompt(&mut h);
+        age_keyring_arm(&mut h, prompt.id, CONSENT_ARM);
+        crate::lockview::lock(&mut h.state);
+        h.dispatch();
+        crate::lockview::unlock(&mut h.state);
+        h.dispatch();
+        tap(&mut h, InputSource::Physical, KEY_A);
+        h.roundtrip(&mut gcr);
+        assert_eq!(
+            gcr.side.keys,
+            [],
+            "a key right after the unlock types nothing"
         );
     }
 
