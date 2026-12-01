@@ -24,6 +24,7 @@ pub fn on_input(state: &mut State, mut event: InputEvent<LibinputInputBackend>) 
             crate::tabletpad::added(state, device);
         }
         InputEvent::DeviceRemoved { device } => {
+            crate::wake::forget_held(state, Some(crate::inputproto::InputSource::Physical));
             state.pointers.removed(device);
             crate::tabletpad::removed(state, device);
         }
@@ -33,6 +34,7 @@ pub fn on_input(state: &mut State, mut event: InputEvent<LibinputInputBackend>) 
 }
 
 pub(crate) fn pause(state: &mut State) {
+    crate::wake::forget_held(state, None);
     state.cancel_drag();
     state.release_all_buttons(InputTime::now());
     state.stop_field_repeat();
@@ -70,13 +72,10 @@ pub(crate) fn activate(state: &mut State) {
     crate::lockview::seat_away(state, false);
     crate::greeterview::came_forward(state);
     crate::idle::resumed(state);
-    // A resume through reprise-login unlocks while away, so a prompt nobody saw re-arms here.
-    if !state.desktop_locked() {
-        state.rearm_consent();
-    }
     let Some(b) = state.backend.as_mut() else {
         // Without a device modes settle at once.
         crate::outputmgmt::release_held(state);
+        crate::wake::wait_for(state, state.scene.outputs().to_vec());
         return;
     };
     log::info!("session active");
@@ -92,6 +91,9 @@ pub(crate) fn activate(state: &mut State) {
         s.hw.unlit = true;
         s.callback_timer = None;
     }
+    // A resume through reprise-login unlocks while away, so a prompt nobody saw re-arms once the
+    // picture is back.
+    crate::wake::wait_for(state, state.scene.outputs().to_vec());
     on_quiet(state);
     for output in state.scene.outputs().to_vec() {
         crate::nightlight::output_on(state, &output);

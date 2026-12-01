@@ -141,8 +141,12 @@ impl State {
     }
 
     /// One key event, xkb keycode `code`, from the seat's own keyboard; in lock mode the
-    /// computer's own goes to the console's lock instead (`console::keys`).
+    /// computer's own goes to the console's lock instead (`console::keys`). A key that woke the
+    /// screen reaches nothing (`wake`).
     pub(crate) fn handle_key(&mut self, code: Keycode, pressed: bool, time: InputTime) {
+        if crate::wake::swallows(self, crate::wake::Press::Key(code.raw()), pressed) {
+            return;
+        }
         if crate::console::physical(self) {
             crate::console::keys::key(self, code, pressed);
             return;

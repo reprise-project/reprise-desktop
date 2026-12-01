@@ -342,6 +342,17 @@ pub fn is_prompt_window(pid: i32, device_prompt: bool) -> bool {
     is_prompt(pid) || device_prompt && DEVICE_PROMPTS.iter().any(|p| runs_installed(pid, p))
 }
 
+/// The installed programs whose dialogs may be prompts and whose main windows are not:
+/// Bluetooth's pairing box, the network list's key prompt, Explorer's Confirm.
+const PROMPT_DIALOGS: &[&str] = &["reprise-bluetooth", "reprise-network", "reprise-explorer"];
+
+/// Whether a window of process `pid` may hold a prompt that arms as the keyboard enters it: an
+/// [`is_prompt_window`], or a dialog (`dialog`: it has a parent) of a [`PROMPT_DIALOGS`] program.
+pub fn arms_on_enter(pid: i32, device_prompt: bool, dialog: bool) -> bool {
+    is_prompt_window(pid, device_prompt)
+        || dialog && PROMPT_DIALOGS.iter().any(|p| runs_installed(pid, p))
+}
+
 /// The Secret Service's system prompter, which draws the keyring's unlock prompt, at its
 /// install path on Arch and on Debian.
 const KEYRING_PROMPTERS: &[&str] = &["/usr/lib/gcr-prompter", "/usr/libexec/gcr-prompter"];

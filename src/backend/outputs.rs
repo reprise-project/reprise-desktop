@@ -815,6 +815,9 @@ pub fn vrr_of(state: &State, output: &Output) -> Option<(bool, bool)> {
 
 pub fn set_output_power(state: &mut State, output: &Output, on: bool) -> bool {
     let Some((b, head)) = surface_of(state, output) else {
+        #[cfg(test)]
+        return super::fake::set_power(state, output, on);
+        #[cfg(not(test))]
         return false;
     };
     let Some(s) = b.surfaces.get_mut(&head) else {
@@ -865,9 +868,11 @@ pub(super) fn power_off(state: &mut State, head: Head) -> bool {
 }
 
 pub fn output_power(state: &State, output: &Output) -> Option<bool> {
-    let head = match screen_of(output)? {
-        Screen::Monitor(head) => head,
-        Screen::Virtual => return None,
+    let head = match screen_of(output) {
+        Some(Screen::Monitor(head)) => head,
+        #[cfg(test)]
+        None => return super::fake::power_of(state, output),
+        _ => return None,
     };
     let s = state.backend.as_ref()?.surfaces.get(&head)?;
     Some(!s.hw.off)

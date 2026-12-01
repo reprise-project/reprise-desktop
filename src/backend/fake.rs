@@ -153,3 +153,19 @@ pub fn idle(state: &mut State) {
         crate::outputmgmt::release_held(state);
     }
 }
+
+/// Whether test output `output` is on; None for one with no power state.
+pub(super) fn power_of(state: &State, output: &Output) -> Option<bool> {
+    (state.test_power.iter())
+        .find(|(o, _)| o == output)
+        .map(|(_, on)| *on)
+}
+
+/// Switch test output `output` on or off; whether it has a power state.
+pub(super) fn set_power(state: &mut State, output: &Output, on: bool) -> bool {
+    let Some(p) = state.test_power.iter_mut().find(|(o, _)| o == output) else {
+        return false;
+    };
+    p.1 = on;
+    true
+}

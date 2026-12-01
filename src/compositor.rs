@@ -334,6 +334,9 @@ pub struct State {
     pub test_modes: crate::backend::fake::Modes,
     #[cfg(test)]
     pub test_vrr: crate::backend::fake::Vrr,
+    /// Test outputs with a power state, on or off (`backend::fake::power_of`).
+    #[cfg(test)]
+    pub test_power: Vec<(smithay::output::Output, bool)>,
     /// Mode changes `backend::retry_mode` queued on `test_heads`.
     #[cfg(test)]
     pub test_mode_retries: Vec<(smithay::output::Output, usize)>,
@@ -460,6 +463,7 @@ pub struct State {
     pub tray: Option<crate::tray::Tray>,
     pub xwayland: crate::xwayland::Xwayland,
     pub idle: crate::idle::IdleState,
+    pub wake: crate::wake::Wake,
     pub saver: crate::saverview::SaverState,
     pub power: crate::power::PowerState,
     pub awaylock: crate::awaylock::AwayLock,
@@ -822,6 +826,8 @@ impl State {
             #[cfg(test)]
             test_vrr: Default::default(),
             #[cfg(test)]
+            test_power: Vec::new(),
+            #[cfg(test)]
             test_mode_retries: Vec::new(),
             #[cfg(test)]
             test_outputs_pending: false,
@@ -902,6 +908,7 @@ impl State {
             tray: None,
             xwayland: crate::xwayland::Xwayland::new(&dh),
             idle: crate::idle::IdleState::new(&dh, handle.clone()),
+            wake: Default::default(),
             saver: Default::default(),
             power: crate::power::PowerState::default(),
             awaylock: crate::awaylock::AwayLock::default(),

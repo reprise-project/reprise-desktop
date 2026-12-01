@@ -320,17 +320,25 @@ pub fn inhibition_changed(state: &mut State) {
     arm(state);
 }
 
-/// Called from every input path: lifts the blank and the dim, powers the
-/// outputs back on, restarts the countdown. In lock mode the computer's own input restarts only
-/// the Console side's clock, and the rest wakes only the Remote outputs.
+/// Whether the idle steps hide the desktop: the saver, the dim or screen-off.
+fn dark(state: &State) -> bool {
+    let steps = &state.idle.steps;
+    let covered = !state.idle.dim.is_empty() || crate::saverview::running(state);
+    steps.blanked || steps.screen_off || covered
+}
+
+/// Called from every input path before the input is handled: lifts the blank and the dim, powers
+/// the outputs back on, restarts the countdown, and tells `wake` whether it lifted the dark. In
+/// lock mode the computer's own input restarts only the Console side's clock, and the rest wakes
+/// only the Remote outputs.
 pub fn notify_activity(state: &mut State) {
     if crate::console::physical(state) {
+        crate::wake::activity(state, false);
         console_activity(state);
         return;
     }
     notify_clients(state);
-    let dark =
-        state.idle.steps.blanked || state.idle.steps.screen_off || crate::saverview::running(state);
+    let dark = dark(state);
     let idle = &mut state.idle;
     idle.since_activity = Instant::now();
     idle.saver_since = idle.since_activity;
@@ -355,9 +363,7 @@ pub fn notify_activity(state: &mut State) {
     if changed || !state.idle.deadline_current {
         arm(state);
     }
-    if dark && !crate::saverview::running(state) {
-        state.rearm_consent();
-    }
+    crate::wake::activity(state, dark && !crate::saverview::running(state));
     let idle = state.idle.steps.is_idle();
     crate::power::hint(state, crate::power::Hint::Idle(idle));
 }
@@ -623,6 +629,7 @@ pub fn outputs_changed(state: &mut State) {
     crate::saverview::outputs_changed(state);
     crate::nightlight::outputs_changed(state);
     crate::power::outputs_changed(state);
+    crate::wake::outputs_changed(state);
 }
 
 /// The grey the desktop dims to before the lock. Scene rects take
@@ -722,6 +729,9 @@ fn set_output_powered(state: &mut State, output: &Output, on: bool) {
     if crate::backend::output_power(state, output) == Some(on) {
         return;
     }
+    if !on {
+        crate::wake::output_off(state, output);
+    }
     if !crate::backend::set_output_power(state, output, on) {
         log::warn!(
             "could not set {} power {}",
@@ -817,7 +827,11 @@ impl OutputPowerHandler for State {
     }
 
     fn set_output_power(&mut self, output: &Output, on: bool) {
+        let was = crate::backend::output_power(self, output);
         set_output_powered(self, output, on);
+        if on && was == Some(false) {
+            crate::wake::wait_for(self, vec![output.clone()]);
+        }
     }
 }
 
