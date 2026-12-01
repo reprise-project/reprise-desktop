@@ -356,7 +356,9 @@ fn gif_frames(b: &[u8]) -> Option<u32> {
         match b.get(at) {
             Some(0x2c) => {
                 n += 1;
-                at = sub_blocks(at + 10 + table(*b.get(at + 9)?) + 1)?;
+                if n < 2 {
+                    at = sub_blocks(at + 10 + table(*b.get(at + 9)?) + 1)?;
+                }
             }
             Some(0x21) => at = sub_blocks(at + 2)?,
             _ => break,
@@ -617,6 +619,10 @@ mod tests {
         assert!(frames(&gif(vec![frame([0, 255, 0, 255], 100)]), Budget::THUMBNAIL).is_none());
         assert!(frames(&encode_png(1, 1, &[0, 0, 0, 255]), Budget::THUMBNAIL).is_none());
         assert!(animated(&two));
+        assert!(
+            animated(&two[..two.len() - 3]),
+            "cut short inside its second frame"
+        );
         assert!(!animated(&gif(vec![frame([0, 255, 0, 255], 100)])));
         assert!(!animated(&encode_png(1, 1, &[0, 0, 0, 255])));
     }
