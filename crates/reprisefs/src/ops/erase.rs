@@ -1,5 +1,5 @@
-use super::at::{open_dir, stat_fd};
-use super::copy::in_tree;
+use super::at::{open_dir, stat_at, stat_fd};
+use super::copy::{Ident, Made, in_tree};
 use super::{refuse_holding_mount, refuse_mount_point};
 use crate::progress::Meter;
 use std::ffi::{CStr, CString};
@@ -25,16 +25,15 @@ pub fn erase(path: &Path) -> io::Result<()> {
 /// opened without following links, so one swapped for a link on the way is never walked into.
 pub(crate) fn erase_counted(path: &Path, meter: &Meter) -> io::Result<()> {
     meter.hold()?;
-    erase_tree(path, Some(meter))
+    erase_tree(path, Some(meter), None)
 }
 
-/// [`erase`], each entry a step of this thread's job ([`crate::progress::step`]) without counting
-/// on its bar or taking its pause and cancel: the purge of a bin, the original of a move.
-pub(crate) fn erase_stepped(path: &Path) -> io::Result<()> {
-    match crate::progress::current() {
-        Some(_) => erase_tree(path, None),
-        None => erase(path),
-    }
+/// Remove from folder `path` only what a copy of it made, the original of a move: an entry the copy
+/// skipped or left, one added since its listing, and one no longer as the copy read it (resaved,
+/// appended to, swapped for a link) stays, and so do the folders holding it.
+/// Each entry is a step of this thread's job ([`crate::progress::step`]), not counted on its bar.
+pub(crate) fn erase_made(path: &Path, made: &Made) -> io::Result<()> {
+    erase_tree(path, None, Some(made))
 }
 
 /// [`erase`] of `name` in the folder open as `dir`, counted on `meter` as [`erase_counted`] or
@@ -91,7 +90,7 @@ fn erase_entry_at(
         return Ok(());
     }
     refuse_holding_mount(path)?;
-    remove_tree_at(dir, name, meter, failed)
+    remove_tree_at(dir, name, meter, failed, None)
 }
 
 /// Whether `name` in the folder open as `dir` is a folder, not a link to one.
@@ -123,11 +122,16 @@ pub(crate) fn unlink_at(dir: BorrowedFd, name: &CStr, flags: libc::c_int) -> io:
 }
 
 /// Remove `path` one entry at a time, each file counted on `meter` (an item, a pause and cancel
-/// between two) or, without one, only stepping this thread's job.
-fn erase_tree(path: &Path, meter: Option<&Meter>) -> io::Result<()> {
+/// between two) or, without one, only stepping this thread's job. With `made`, `path` must be a
+/// folder, and only what `made` holds goes ([`erase_made`]).
+fn erase_tree(path: &Path, meter: Option<&Meter>, made: Option<&Made>) -> io::Result<()> {
     use std::os::unix::ffi::OsStrExt;
     refuse_mount_point(path)?;
-    if !std::fs::symlink_metadata(path)?.is_dir() {
+    let meta = std::fs::symlink_metadata(path)?;
+    if made.is_some_and(|m| !m.id().matches(&Ident::of(&meta))) {
+        return Err(io::Error::other(reprisekit::tr!("move-folder-replaced")));
+    }
+    if !meta.is_dir() {
         std::fs::remove_file(path)?;
         if let Some(m) = meter {
             m.removed();
@@ -147,7 +151,7 @@ fn erase_tree(path: &Path, meter: Option<&Meter>) -> io::Result<()> {
         parent
     })?;
     let name = std::ffi::CString::new(name.as_bytes())?;
-    remove_tree_at(parent.as_fd(), &name, meter, None)
+    remove_tree_at(parent.as_fd(), &name, meter, None, made)
 }
 
 /// The folders [`remove_tree_at`] keeps open on its way down; one above them is closed and
@@ -155,28 +159,31 @@ fn erase_tree(path: &Path, meter: Option<&Meter>) -> io::Result<()> {
 const OPEN_LEVELS: usize = 64;
 
 /// One folder on [`remove_tree_at`]'s way down.
-struct Level {
+struct Level<'m> {
     name: CString,
     fd: Option<OwnedFd>,
     ino: u64,
     left: Vec<(CString, bool)>,
     /// Something under it stayed, so it stays too.
     kept: bool,
+    /// What a copy made of its entries, when only that goes.
+    made: Option<&'m Made>,
 }
 
 /// Remove folder `name` in the folder open at `parent` with everything under it, children first,
 /// without following a link or entering another file system. Iterative, so depth costs no stack.
 /// An entry that fails is named by its path under `name` ([`in_tree`]) and stops the walk, or
-/// with `failed` joins it ([`settle`]).
+/// with `failed` joins it ([`settle`]). With `made`, only the entries it holds go ([`erase_made`]).
 pub(super) fn remove_tree_at(
     parent: BorrowedFd,
     name: &CStr,
     meter: Option<&Meter>,
     mut failed: Option<&mut Failures>,
+    made: Option<&Made>,
 ) -> io::Result<()> {
     let keep_going = failed.is_some();
     let dev = Mount::of(parent)?;
-    let mut stack = vec![level(parent, name, dev)?];
+    let mut stack = vec![level(parent, name, dev, made)?];
     while !stack.is_empty() {
         let top = stack.len() - 1;
         match stack[top].left.pop() {
@@ -185,9 +192,11 @@ pub(super) fn remove_tree_at(
                     Some(m) => m.hold()?,
                     None => crate::progress::step(),
                 }
+                let entry = stack[top].made.and_then(|m| m.get(os(&child)));
+                let made = entry.and_then(|e| e.folder());
                 let at = reopen(parent, &mut stack, dev).map_err(|e| stopped(e, keep_going))?;
                 let stays = if is_dir {
-                    match level(at, &child, dev) {
+                    match level(at, &child, dev, made) {
                         Ok(next) => {
                             stack.push(next);
                             if let Some(far) = stack.len().checked_sub(OPEN_LEVELS + 1) {
@@ -197,6 +206,8 @@ pub(super) fn remove_tree_at(
                         }
                         Err(e) => settle(&mut failed, in_tree(&under(&stack, &child), e))?,
                     }
+                } else if entry.is_some_and(|e| changed(at, &child, e.id())) {
+                    true
                 } else {
                     match unlink_at(at, &child, 0) {
                         Ok(()) => {
@@ -255,7 +266,7 @@ fn stopped(e: io::Error, keep_going: bool) -> io::Error {
 
 /// The path of `name`, in the last of `levels`, under the first; empty with no levels, `name`
 /// being the first itself.
-fn under(levels: &[Level], name: &CStr) -> PathBuf {
+fn under(levels: &[Level<'_>], name: &CStr) -> PathBuf {
     use std::os::unix::ffi::OsStrExt;
     let Some((_, below)) = levels.split_first() else {
         return PathBuf::new();
@@ -302,8 +313,15 @@ impl Mount {
     }
 }
 
-/// Open folder `name` in `at` and list it; one on another mount than `dev` is refused.
-fn level(at: BorrowedFd, name: &CStr, dev: Mount) -> io::Result<Level> {
+/// Open folder `name` in `at` and list it; one on another mount than `dev` is refused. With
+/// `made`, the listing keeps only the entries a copy made as the kind they are now, and the folder
+/// stays when that drops any, or whole when it is no longer the folder the copy listed.
+fn level<'m>(
+    at: BorrowedFd,
+    name: &CStr,
+    dev: Mount,
+    made: Option<&'m Made>,
+) -> io::Result<Level<'m>> {
     let fd = open_dir(at, name, false)?;
     let st = stat_fd(fd.as_fd())?;
     if Mount::with(fd.as_fd(), &st) != dev {
@@ -312,20 +330,44 @@ fn level(at: BorrowedFd, name: &CStr, dev: Mount) -> io::Result<Level> {
             "a folder in it is a mounted drive",
         ));
     }
+    let mut left = entries_at(fd.as_fd())?;
+    let listed = left.len();
+    let mut kept = false;
+    if let Some(made) = made {
+        if !made.id().matches(&Ident::of_stat(&st)) {
+            left.clear();
+            kept = true;
+        }
+        left.retain(|(n, is_dir)| {
+            made.get(os(n))
+                .is_some_and(|e| e.folder().is_some() == *is_dir)
+        });
+    }
     Ok(Level {
         name: name.to_owned(),
-        left: entries_at(fd.as_fd())?,
+        kept: kept || left.len() < listed,
+        left,
         ino: st.st_ino,
         fd: Some(fd),
-        kept: false,
+        made,
     })
+}
+
+/// Whether entry `name` in `dir` is no longer `id`, as the copy read it.
+fn changed(dir: BorrowedFd, name: &CStr, id: &Ident) -> bool {
+    stat_at(dir, name).is_ok_and(|st| !id.matches(&Ident::of_stat(&st)))
+}
+
+fn os(name: &CStr) -> &std::ffi::OsStr {
+    use std::os::unix::ffi::OsStrExt;
+    std::ffi::OsStr::from_bytes(name.to_bytes())
 }
 
 /// The open folder of `stack`'s last level, opening again by name the levels [`remove_tree_at`]
 /// closed; one that is no longer the folder it listed fails.
 fn reopen<'a>(
     parent: BorrowedFd<'a>,
-    stack: &'a mut [Level],
+    stack: &'a mut [Level<'_>],
     dev: Mount,
 ) -> io::Result<BorrowedFd<'a>> {
     let top = stack.len() - 1;

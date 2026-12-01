@@ -1088,7 +1088,8 @@ mod tests {
         metered(&m, || crate::bincap::item_size(&d, u64::MAX)).unwrap();
         let measured = m.stirring().0;
         assert!(measured - before >= 40, "one step per entry measured");
-        metered(&m, || crate::ops::erase_stepped(&d)).unwrap();
+        let made = crate::ops::build_dir(&d, &t.path().join("copy"), &AtomicBool::new(false));
+        metered(&m, || crate::ops::erase_made(&d, &made.unwrap())).unwrap();
         assert!(m.stirring().0 - measured >= 40, "one step per entry erased");
         assert!(!d.exists());
         assert_eq!(m.snapshot().items, 0, "nothing counts on the bar");

@@ -920,11 +920,13 @@ pub(crate) fn put_in_until(
                 (move_numbered(src, dir, &file_name, stop)?, false)
             };
             let mut landed = Landing::new(landed);
-            // The old folder's list lets go of the name; the new one
-            // gains nothing.
-            match crate::hidden::carry(src, &dir.join(&landed.name)) {
-                Ok(unlisted) => landed.unlisted = unlisted,
-                Err(e) => log::warn!(
+            // The old folder's list lets go of the name, unless entries skipped on the move keep
+            // the original; the new one gains nothing.
+            let gone = std::fs::symlink_metadata(src).is_err();
+            match gone.then(|| crate::hidden::carry(src, &dir.join(&landed.name))) {
+                None => {}
+                Some(Ok(unlisted)) => landed.unlisted = unlisted,
+                Some(Err(e)) => log::warn!(
                     "reprisefs: moved {}, but not its .hidden line: {e}",
                     src.display()
                 ),

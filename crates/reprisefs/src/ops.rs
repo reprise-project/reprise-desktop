@@ -9,10 +9,12 @@ mod parts;
 mod put;
 
 pub use copy::copy_dir_all;
-pub(crate) use copy::{Declined, build_dir, copy_dir_until, copy_new, in_tree, remove_tree};
+pub(crate) use copy::{
+    Declined, Ident, build_dir, copy_dir_until, copy_new, copy_read, in_tree, remove_tree,
+};
 pub use erase::erase;
 pub(crate) use erase::{
-    Failures, entries_at, erase_all_at, erase_at, erase_counted, erase_stepped, unlink_at,
+    Failures, entries_at, erase_all_at, erase_at, erase_counted, erase_made, unlink_at,
 };
 pub use fileio::{
     copy_xattrs, create_temp_beside, is_read_only, locked_edit, open_regular,
