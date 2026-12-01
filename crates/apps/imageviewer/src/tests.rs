@@ -115,6 +115,10 @@ fn the_arrows_home_end_and_the_wheel_walk_the_folder_in_name_order() {
     assert_eq!(name(&v), "b10.bmp");
     press(&mut v, keysym::HOME, &mut ctx);
     assert_eq!(name(&v), "A.bmp");
+    ctrl(&mut v, keysym::END, &mut ctx);
+    assert_eq!(name(&v), "b10.bmp", "Ctrl+End");
+    ctrl(&mut v, keysym::HOME, &mut ctx);
+    assert_eq!(name(&v), "A.bmp", "Ctrl+Home");
     let wheel = |rows| {
         Event::Pointer(PointerInput::Scroll {
             x: 100,
