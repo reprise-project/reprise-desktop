@@ -718,7 +718,7 @@ fn restored_in(undo: &Undoable, dir: &Path) -> Vec<String> {
 fn move_cell(view: &mut crate::desktopview::DesktopView, from: &str, to: &str) {
     if let Some(cell) = view.positions.remove(from) {
         view.positions.insert(to.to_string(), cell);
-        crate::state::save_desktop(view.auto_arrange, &view.positions);
+        view.save();
     }
 }
 

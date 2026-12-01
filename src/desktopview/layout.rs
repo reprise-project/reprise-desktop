@@ -13,8 +13,7 @@ use crate::{
 
 /// The cell of `grid` an answer landing `name` at `wanted` takes: `wanted` unless another icon is
 /// laid out there (`cells` runs parallel to `entries`), a widget covers it (`blocked`) or an
-/// earlier answer landed there since the last read, else the free cell nearest it. A late answer never evicts an icon. `wanted` and
-/// `landed` are 100% cells ([`desktop::to_saved`]): the grid may have grown since they were picked.
+/// earlier answer landed there since the last read, else the free cell nearest it. A late answer never evicts an icon.
 #[expect(clippy::too_many_arguments)]
 pub(super) fn landing_cell(
     grid: desktop::Cell,
@@ -31,10 +30,10 @@ pub(super) fn landing_cell(
         .zip(cells)
         .filter(|(e, _)| e.name != name)
         .map(|(_, r)| desktop::cell_at(grid, area, r.x, r.y))
-        .chain(landed.iter().map(|&c| desktop::from_saved(grid, c)))
+        .chain(landed.iter().copied())
         .chain(blocked.iter().copied())
         .collect();
-    desktop::free_cell_near(grid, area, &taken, desktop::from_saved(grid, wanted))
+    desktop::free_cell_near(grid, area, &taken, wanted)
 }
 
 /// Everything a cell's pixels depend on besides the theme (`drawn_theme`). Equal
@@ -117,6 +116,12 @@ impl State {
         };
         view.rename_keyed = keyboard;
         let was = self.scene.outputs_of(view.tree);
+        // The icons' laid cells settle the conversion, so it waits for the first read.
+        if out.is_some() && view.unconverted && view.icons_read.0 > 0 {
+            let keys: Vec<String> = (view.entries.iter()).map(|e| e.cell_key().into()).collect();
+            let names: Vec<&str> = keys.iter().map(String::as_str).collect();
+            view.convert_old_cells(grid, area, &names, &blocked);
+        }
         view.cells = if out.is_none() {
             Vec::new()
         } else if view.auto_arrange {
@@ -126,7 +131,7 @@ impl State {
             let names: Vec<&str> = keys.iter().map(|k| k.as_ref()).collect();
             let cells = desktop::layout_free(grid, area, &names, &view.positions, &blocked);
             if desktop::pin_flowed(grid, area, &names, &cells, &mut view.positions) {
-                crate::state::save_desktop(view.auto_arrange, &view.positions);
+                view.save();
             }
             cells
         };
@@ -312,7 +317,7 @@ impl State {
     pub(crate) fn desktop_drop_at(&self, x: i32, y: i32) -> crate::dragview::DropTarget {
         let grid = self.desktop_grid();
         let cell = desktop::cell_at(grid, self.desktop_area(), x, y);
-        crate::dragview::DropTarget::Desktop(desktop::to_saved(grid, cell))
+        crate::dragview::DropTarget::Desktop(cell)
     }
 
     pub(crate) fn desktop_auto_arrange(&self) -> bool {
@@ -324,26 +329,29 @@ impl State {
         self.relayout_desktop();
     }
 
-    /// Remember grid cell `cell` for the icon called `name` and save it, in 100% cells
-    /// ([`desktop::to_saved`]), without redrawing.
+    /// Remember grid cell `cell` for the icon called `name` and save it, without redrawing.
     pub(crate) fn pin_icon(&mut self, name: &str, cell: (i32, i32)) {
         let grid = self.desktop_grid();
         let Some(view) = self.desktop.as_mut() else {
             return;
         };
+        // Before the first read converts the older build's cells (a file job answering first),
+        // the cell joins them as one: the conversion maps it back.
+        let cell = match view.unconverted {
+            true => desktop::to_saved(grid, cell),
+            false => cell,
+        };
         // One icon per cell: whoever held it before falls back into the flow.
-        view.positions
-            .retain(|_, c| desktop::from_saved(grid, *c) != cell);
-        view.positions
-            .insert(name.to_string(), desktop::to_saved(grid, cell));
-        crate::state::save_desktop(view.auto_arrange, &view.positions);
+        view.positions.retain(|_, c| *c != cell);
+        view.positions.insert(name.to_string(), cell);
+        view.save();
     }
 
     pub(super) fn arrange_by_name(&mut self) {
         if let Some(view) = self.desktop.as_mut() {
             view.positions.clear();
             view.parked.clear();
-            crate::state::save_desktop(view.auto_arrange, &view.positions);
+            view.save();
         }
         self.relayout_desktop();
     }
@@ -356,15 +364,15 @@ impl State {
                 view.positions.clear();
                 view.parked.clear();
             }
-            crate::state::save_desktop(view.auto_arrange, &view.positions);
+            view.save();
         }
         self.relayout_desktop();
     }
 
-    /// Pin `name`, which an answer from the file jobs just put on the desktop, to `saved`, a 100%
-    /// cell ([`desktop::to_saved`]) picked when the job was asked, or to the free cell nearest it
-    /// when an icon took it while the answer was pending.
-    pub(crate) fn land_icon(&mut self, name: &str, saved: (i32, i32)) {
+    /// Pin `name`, which an answer from the file jobs just put on the desktop, to `wanted`, the
+    /// cell picked when the job was asked, or to the free cell nearest it when an icon took it
+    /// while the answer was pending.
+    pub(crate) fn land_icon(&mut self, name: &str, wanted: (i32, i32)) {
         let (area, grid) = (self.desktop_area(), self.desktop_grid());
         let blocked = self.icon_blocked();
         let Some(view) = self.desktop.as_mut() else {
@@ -378,9 +386,9 @@ impl State {
             &view.landed,
             &blocked,
             name,
-            saved,
+            wanted,
         );
-        view.landed.push(desktop::to_saved(grid, cell));
+        view.landed.push(cell);
         self.pin_icon(name, cell);
     }
 }
