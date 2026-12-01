@@ -1536,6 +1536,23 @@ mod tests {
     }
 
     #[test]
+    fn the_first_frame_draws_the_page_at_the_text_size() {
+        let mut ctx = test_ctx();
+        ctx.theme = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Glass);
+        ctx.text_size = 150;
+        let frame = |users: &users::Users| {
+            let (w, h) = ctx.forms().text.size(users.client());
+            let mut c = Canvas::new(w as u32, h as u32);
+            users.draw(&mut c, &ctx, None);
+            c.pixels
+        };
+        let mut users = users::Users::new();
+        users.restyle(true);
+        let first = frame(&users);
+        assert!(first == frame(&users), "the second frame redraws the first");
+    }
+
+    #[test]
     fn every_control_in_the_window_has_a_name() {
         for pane in [false, true] {
             let mut app = AccountsApp::new();
