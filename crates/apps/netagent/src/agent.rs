@@ -1593,7 +1593,17 @@ impl Agent {
             .filter(|(pin, (_, flags))| *pin && **flags == 0)
             .map(|(_, (slot, _))| slot.key.clone())
             .collect();
-        let note = unproven::Pending::new(uuid, &pin_setting, pin_keys.clone());
+        // Read before the reply goes back, so the answered activation is still activating.
+        let pinned = pinned(&self.system, typed.path).await;
+        // A PIN is proven only by the one activation it answered: unread, or with several
+        // pending, none is known to be it.
+        let proving = (pinned.clone()).filter(|p| typed.unproven && p.actives.len() == 1);
+        let mut note = unproven::Pending::new(uuid, &pin_setting, pin_keys.clone());
+        if let Some(Pinned { actives, run }) = &proving {
+            let active = actives[0].to_string();
+            let run = run.clone();
+            note = note.proven_by(unproven::Proof { run, active });
+        }
         // Noted before the reply goes back, as NetworkManager saves the PIN when it gets it; off
         // the bus's thread, as the write syncs and waits for the notes' lock.
         let noted = match (typed.unproven).then(|| self.unproven.clone()).flatten() {
@@ -1606,10 +1616,6 @@ impl Agent {
             None => None,
         };
         let prompts = lock(&self.expected).may_prompt(uuid, Instant::now());
-        // Read before the reply goes back, so the answered activation is still activating.
-        let pinned = activating(&self.system, typed.path).await;
-        // Unread, no activation is known to be the answered one, so none proves the PIN.
-        let proving = pinned.clone().unwrap_or_default();
         let tries = typed.asked.spends_tries();
         let (conn, system) = (self.session.clone(), self.system.clone());
         let (expected, turns) = (self.expected.clone(), self.turns.clone());
@@ -1626,7 +1632,13 @@ impl Agent {
                     watch.ended().await;
                     Settled::Unknown
                 };
-                let settled = settled_from(&system, &path, pinned);
+                let settled = async {
+                    match (unproven, &proving) {
+                        (true, None) => Settled::Unknown,
+                        (true, Some(_)) => settled_from(&system, &path, proving.clone()).await,
+                        (false, _) => settled_from(&system, &path, pinned).await,
+                    }
+                };
                 let settled = futures_lite::future::or(ended, settled).await;
                 let current = (slots.iter().zip(&generations))
                     .all(|(slot, g)| flips.current(&uuid, slot, *g));
@@ -1724,7 +1736,7 @@ impl Agent {
                         }
                     };
                     let keys = &pin_keys;
-                    let at = (path.as_str(), Some(proving.as_slice()));
+                    let at = (path.as_str(), proving.as_ref());
                     done |= never_save(&system, at, setting, keys, NEVER_SAVE_RETRY, hold).await;
                 }
                 if out.is_ok() || stored.is_empty() {
@@ -1905,7 +1917,8 @@ enum Settled {
     Activated,
     /// It deactivated, or no active connection is the profile's.
     Failed,
-    /// Still activating at [`SETTLE_MAX`], never read, or NetworkManager left.
+    /// Still activating at [`SETTLE_MAX`], never read, NetworkManager left or restarted, or a
+    /// card PIN's activation not told from the profile's others.
     Unknown,
 }
 
@@ -1928,7 +1941,7 @@ async fn settled(system: &zbus::Connection, path: &str) -> Settled {
                     pinned = Some(paths);
                     states
                 }),
-                Some(paths) => active_states(system, paths).await,
+                Some(paths) => active_states(system, path, paths).await,
             };
             if let Some(states) = states {
                 let activating = states.iter().any(|s| matches!(s, Some(0 | ACTIVATING)));
@@ -1957,28 +1970,70 @@ async fn activating(system: &zbus::Connection, path: &str) -> Option<Vec<OwnedOb
     Some(pending.map(|(p, _)| p).collect())
 }
 
-/// How the activations `pinned` leave activating, or with None, how the profile at `path`'s
-/// does ([`settled`]). None of them counts as failed.
-async fn settled_from(
-    system: &zbus::Connection,
-    path: &str,
-    pinned: Option<Vec<OwnedObjectPath>>,
-) -> Settled {
-    let Some(paths) = pinned else {
+/// Activations of one profile, as paths of NetworkManager's run `run` ([`nm_run`]): its paths
+/// repeat after a restart, so they name an activation only in the run that gave them.
+#[derive(Clone, Debug)]
+struct Pinned {
+    actives: Vec<OwnedObjectPath>,
+    run: String,
+}
+
+/// The activations of the profile at `path` that aren't ACTIVATED yet, read between two reads of
+/// NetworkManager's run that agree; None when they can't be read.
+async fn pinned(system: &zbus::Connection, path: &str) -> Option<Pinned> {
+    let run = nm_run(system).await?;
+    let actives = activating(system, path).await?;
+    (nm_run(system).await? == run).then_some(Pinned { actives, run })
+}
+
+/// A read of [`Pinned`] activations ([`pinned_states`]).
+enum PinnedStates {
+    /// The `State` of each, None for one gone or now another profile's.
+    Read(Vec<Option<u32>>),
+    Unread,
+    /// NetworkManager runs another process than the one that gave the paths.
+    OtherRun,
+}
+
+/// The states of `pinned`, activations of the profile at `path`, read between two reads of
+/// NetworkManager's run that both give theirs.
+async fn pinned_states(system: &zbus::Connection, path: &str, pinned: &Pinned) -> PinnedStates {
+    let same = |run: Option<String>| run.as_deref() == Some(pinned.run.as_str());
+    if !same(nm_run(system).await) {
+        return PinnedStates::OtherRun;
+    }
+    let Some(states) = active_states(system, path, &pinned.actives).await else {
+        return PinnedStates::Unread;
+    };
+    match same(nm_run(system).await) {
+        true => PinnedStates::Read(states),
+        false => PinnedStates::OtherRun,
+    }
+}
+
+/// How the activations `pinned` of the profile at `path` leave activating, or with None, how the
+/// profile's do ([`settled`]). None of them counts as failed, and a restart of NetworkManager
+/// leaves them unknown.
+async fn settled_from(system: &zbus::Connection, path: &str, pinned: Option<Pinned>) -> Settled {
+    let Some(pinned) = pinned else {
         return settled(system, path).await;
     };
-    if paths.is_empty() {
+    if pinned.actives.is_empty() {
         return Settled::Failed;
     }
     let read = async {
         loop {
-            if let Some(states) = active_states(system, &paths).await
-                && !states.iter().any(|s| matches!(s, Some(0 | ACTIVATING)))
-            {
-                return match states.contains(&Some(ACTIVATED)) {
-                    true => Settled::Activated,
-                    false => Settled::Failed,
-                };
+            match pinned_states(system, path, &pinned).await {
+                PinnedStates::Read(states)
+                    if !states.iter().any(|s| matches!(s, Some(0 | ACTIVATING))) =>
+                {
+                    return match states.contains(&Some(ACTIVATED)) {
+                        true => Settled::Activated,
+                        false => Settled::Failed,
+                    };
+                }
+                PinnedStates::OtherRun => return Settled::Unknown,
+                _ => {}
             }
             async_io::Timer::after(SETTLE_CHECK).await;
         }
@@ -2036,14 +2091,20 @@ async fn activations(
     Some(found)
 }
 
-/// The `State` of each of `actives`, None for one gone; None when they can't be read.
+/// The `State` of each of `actives`, None for one gone or whose `Connection` is no longer the
+/// profile at `path`; None when they can't be read.
 async fn active_states(
     system: &zbus::Connection,
+    path: &str,
     actives: &[OwnedObjectPath],
 ) -> Option<Vec<Option<u32>>> {
     let mut states = Vec::new();
     for active in actives {
         let props = active_props(system, active.as_str()).await.ok()?;
+        let of = |p: &reprisebus::Props| {
+            reprisebus::prop::<OwnedObjectPath>(p, "Connection").is_some_and(|c| c.as_str() == path)
+        };
+        let props = props.filter(of);
         states.push(props.and_then(|p| reprisebus::prop::<u32>(&p, "State")));
     }
     Some(states)
@@ -2149,12 +2210,13 @@ const NEVER_SAVE_RETRY: [Duration; 4] = [
 /// Makes those of `keys` of `setting` the profile at `path` still keeps itself (flags 0) never
 /// saved, trying once after each of `waits` without a password prompt, while `hold` gives a hold
 /// kept over the try; a try `hold` finds busy is skipped. True once the profile keeps none of them
-/// itself, or the card took the PIN: one of the activations the PIN `answered` is up, or with
-/// None, any activation of the profile. A try picks the keys to flip from the profile at the
-/// version it writes, so a PIN saved meanwhile waits for the next try, which asks `hold` again.
+/// itself, or the card took the PIN: the activation the PIN `answered` is up as the profile's, in
+/// the same run of NetworkManager, read again at each try. A try picks the keys to flip from the
+/// profile at the version it writes, so a PIN saved meanwhile waits for the next try, which asks
+/// `hold` again.
 async fn never_save<H>(
     system: &zbus::Connection,
-    (path, answered): (&str, Option<&[OwnedObjectPath]>),
+    (path, answered): (&str, Option<&Pinned>),
     setting: &str,
     keys: &[String],
     waits: impl IntoIterator<Item = Duration>,
@@ -2173,12 +2235,10 @@ async fn never_save<H>(
                 continue;
             }
         };
-        let up = match answered {
-            Some(actives) => active_states(system, actives).await,
-            None => (activations(system, path).await)
-                .map(|found| found.into_iter().map(|(_, state)| state).collect()),
-        };
-        if up.is_some_and(|states| states.contains(&Some(ACTIVATED))) {
+        if let Some(answered) = answered
+            && let PinnedStates::Read(states) = pinned_states(system, path, answered).await
+            && states.contains(&Some(ACTIVATED))
+        {
             log::info!("{path} {setting}: the profile is up, the card took the PIN");
             return true;
         }
@@ -2209,6 +2269,34 @@ async fn never_save<H>(
         }
     }
     false
+}
+
+/// The run of NetworkManager ([`unproven::Proof::run`]): this boot's id, NetworkManager's unique
+/// bus name, and its process's id and start time, which a restart of NetworkManager or a
+/// soft-reboot changes; None when any can't be read.
+async fn nm_run(system: &zbus::Connection) -> Option<String> {
+    let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
+    let nm = reprisebus::name_owner(system, NM).await?;
+    let body = (nm.as_str(),);
+    let pid: u32 = call(
+        system,
+        DBUS,
+        DBUS_PATH,
+        DBUS,
+        "GetConnectionUnixProcessID",
+        &body,
+    )
+    .await?;
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let started = start_time(&stat)?;
+    Some(format!("{},{nm},{pid},{started}", boot.trim()))
+}
+
+/// A process's start time in clock ticks after boot: field 22 of its `/proc/PID/stat`, counted
+/// after the command name, which may hold spaces and parentheses.
+fn start_time(stat: &str) -> Option<u64> {
+    let (_, fields) = stat.rsplit_once(')')?;
+    fields.split_ascii_whitespace().nth(19)?.parse().ok()
 }
 
 const SETTINGS_PATH: &str = "/org/freedesktop/NetworkManager/Settings";
@@ -2286,14 +2374,18 @@ async fn resume_unproven(
             unproven::clear(at, &p);
             continue;
         }
-        let done = match settled(system, path.as_str()).await {
-            Settled::Activated => true,
-            Settled::Failed | Settled::Unknown => {
-                let hold = || unproven::hold(at, &p);
-                let waits = waits.iter().copied();
-                never_save(system, (path.as_str(), None), setting, &p.keys, waits, hold).await
-            }
-        };
+        let answered = p.proof.as_ref().and_then(|proof| {
+            let active = OwnedObjectPath::try_from(proof.active.as_str()).ok()?;
+            let run = proof.run.clone();
+            Some(Pinned {
+                actives: vec![active],
+                run,
+            })
+        });
+        let hold = || unproven::hold(at, &p);
+        let waits = waits.iter().copied();
+        let at_path = (path.as_str(), answered.as_ref());
+        let done = never_save(system, at_path, setting, &p.keys, waits, hold).await;
         match done {
             true => unproven::clear(at, &p),
             false => left.push(p),
