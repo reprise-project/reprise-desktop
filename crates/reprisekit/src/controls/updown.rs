@@ -40,6 +40,8 @@ pub struct UpDown {
     /// The digits being edited, open only while the field has the focus.
     edit: Option<TextEdit>,
     pub buddy: bool,
+    /// Shows no number: a field with nothing to count yet.
+    pub blank: bool,
 }
 
 impl UpDown {
@@ -52,6 +54,7 @@ impl UpDown {
             enabled: true,
             edit: None,
             buddy: false,
+            blank: false,
         };
         ud.value = ud.bound(value);
         ud
@@ -214,6 +217,7 @@ impl UpDown {
     pub fn shown(&self) -> String {
         match &self.edit {
             Some(e) => e.text.clone(),
+            None if self.blank => String::new(),
             None => self.value.to_string(),
         }
     }
@@ -486,6 +490,9 @@ pub fn access(
         ud.max.into(),
         ud.enabled,
     );
+    if ud.blank {
+        n.clear_numeric_value();
+    }
     if let Some(e) = &ud.edit
         && e.text != ud.value.to_string()
     {
@@ -748,6 +755,7 @@ mod tests {
             enabled: true,
             edit: None,
             buddy: false,
+            blank: false,
         };
         assert!(ud.step(1));
         assert_eq!(ud.value(), 1);
@@ -1314,6 +1322,54 @@ mod tests {
             }
         }
         assert!(faults.is_empty(), "{}", faults.join("\n"));
+    }
+
+    #[test]
+    fn a_blank_field_draws_no_number_and_reads_no_value() {
+        use crate::interface::Interface;
+        crate::pins::fonts();
+        let l = layout(2, 2);
+        let mut got = Vec::new();
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for s in [1, 2] {
+                let theme = crate::interfaces::theme_for(i).scaled(s);
+                let text = TextRenderer::load(&theme.fonts);
+                let render = |ud: &UpDown| {
+                    let size = |n: i32| ((n + 4) * s) as u32;
+                    let mut c = Canvas::new(size(WIDTH), size(HEIGHT));
+                    c.fill_rect(c.bounds(), theme.colors.button_face);
+                    let p = theme.paint();
+                    draw(&mut c, &text, &p, ud, &l, false, None, theme.fonts.size_px);
+                    c
+                };
+                let mut ud = UpDown::new(1, 1, 1);
+                ud.enabled = false;
+                let one = render(&ud);
+                ud.blank = true;
+                let blank = render(&ud);
+                assert_eq!(ud.shown(), "");
+                let room = l.edit.scaled(s);
+                let ground = blank.get(room.x + s, room.y + s);
+                let changed: Vec<u32> = (one.pixels.iter().zip(&blank.pixels))
+                    .filter(|(a, b)| a != b)
+                    .map(|(_, b)| *b)
+                    .collect();
+                assert!(!changed.is_empty(), "{i:?} @{s}: the 1 is gone");
+                assert!(
+                    changed.iter().all(|&px| px == ground),
+                    "{i:?} @{s}: the field's ground where the 1 was"
+                );
+                got.push((format!("{i:?} @{s}"), crate::pins::fnv(&blank)));
+            }
+        }
+        crate::pins::check("controls/updown_blank", &got);
+        let mut ud = UpDown::new(1, 1, 1);
+        ud.blank = true;
+        let text = TextRenderer::load(&FontConfig::default());
+        let mut tree = Tree::window("Page", (100, 40));
+        let id = access(&ud, &l, &text, 11, &mut tree, access::ROOT, "page");
+        let n = tree.get(id).unwrap();
+        assert_eq!(n.numeric_value(), None, "no value read out");
     }
 
     #[test]
