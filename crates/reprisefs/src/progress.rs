@@ -209,6 +209,11 @@ impl Meter {
         self.asks.store(true, Ordering::Relaxed);
     }
 
+    /// Whether a failed item waits for the host's [`Decision`] ([`Meter::ask_on_failure`]).
+    pub(crate) fn asks(&self) -> bool {
+        self.asks.load(Ordering::Relaxed)
+    }
+
     /// Answer the failed item the job holds on.
     pub fn decide(&self, d: Decision) {
         self.wake(|| self.decision.store(d as u8, Ordering::Relaxed));
@@ -573,6 +578,31 @@ pub(crate) fn metered<T>(meter: &Arc<Meter>, f: impl FnOnce() -> T) -> T {
 /// The meter this thread's put counts into, if it runs under one.
 pub(crate) fn current() -> Option<Arc<Meter>> {
     METER.with(|m| m.borrow().clone())
+}
+
+/// Asks the host about an entry of a folder copy that failed: the entry's source path and the
+/// error. Returns the host's [`Decision`].
+pub(crate) type EntryAsk = Box<dyn Fn(&Path, std::io::Error) -> Decision>;
+
+thread_local! {
+    static ASK_ENTRY: RefCell<Option<EntryAsk>> = const { RefCell::new(None) };
+}
+
+/// Run `f` with each entry a folder copy on this thread fails at put to `ask` ([`entry_failed`]).
+pub(crate) fn asking_entries<T>(ask: Option<EntryAsk>, f: impl FnOnce() -> T) -> T {
+    ASK_ENTRY.with(|a| *a.borrow_mut() = ask);
+    let out = f();
+    ASK_ENTRY.with(|a| *a.borrow_mut() = None);
+    out
+}
+
+/// The host's answer about `from`, an entry of a folder copy that failed with `e`; `Err(e)` when
+/// this thread asks no one, and the copy fails whole.
+pub(crate) fn entry_failed(from: &Path, e: std::io::Error) -> std::io::Result<Decision> {
+    ASK_ENTRY.with(|a| match a.borrow().as_ref() {
+        Some(ask) => Ok(ask(from, e)),
+        None => Err(e),
+    })
 }
 
 /// One step of an uncounted walk or remove under this thread's job, so [`watch`] sees it moving.
