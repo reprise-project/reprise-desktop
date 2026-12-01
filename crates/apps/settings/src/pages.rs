@@ -41,7 +41,8 @@ pub use desktop::{
     virtual_desktops, window_behavior,
 };
 pub use input::{
-    cursor, keyboard, mouse, pointer_and_alerts, preview_size, text_and_keys, touchpad,
+    cursor, keyboard, mouse, pointer_and_alerts, preview_size, shortcuts_page, text_and_keys,
+    touchpad,
 };
 pub use lists::{
     draw_list, fill_list, fill_permissions, fill_shortcuts, fit_list_columns,
@@ -364,12 +365,11 @@ fn cleared_text(state: Clearing) -> String {
     }
 }
 
-/// The Keyboard page's Shortcuts list, inside its group box under the shortcut
-/// sheet's row, taking the page's [`FOOT`]: five rows show at [`Area::MIN`], more
-/// with extra page height; the rest scroll, so Action takes what the scrollbar
-/// leaves ([`fit_shortcut_columns`]; 194 px beside a 16 px bar).
+/// The Shortcuts page's list, inside its group box under the shortcut sheet's row, taking the
+/// page's [`FOOT`] and any extra page height; rows past its height scroll, so Action takes what
+/// the scrollbar leaves ([`fit_shortcut_columns`]; 194 px beside a 16 px bar).
 pub fn shortcuts(a: Area) -> Rect {
-    Rect::new(GX, 298, a.gw(), 74 + a.foot + a.dh)
+    Rect::new(GX, 80, a.gw(), 340 + a.foot + a.dh)
 }
 pub const SHORTCUT_COLUMNS: [(Label, i32); 2] =
     [(|| tr!("pages-keys"), 120), (|| tr!("pages-action"), 194)];

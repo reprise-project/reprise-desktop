@@ -1,4 +1,4 @@
-//! The Keyboard page's shortcut list and layouts, and their dialogs.
+//! The Shortcuts page's list and the Keyboard page's layouts, and their dialogs.
 
 use crate::registry::Page;
 use crate::{SettingsApp, layoutdlg, model, pages, shortcutdlg};
@@ -99,7 +99,7 @@ impl SettingsApp {
         let on = (self.shortcuts.selection.picked())
             .and_then(|i| model::row(&self.want, i))
             .is_some();
-        let page = &mut self.sheet.pages[Page::Keyboard.index()];
+        let page = &mut self.sheet.pages[Page::Shortcuts.index()];
         page.set_enabled(pages::SC_EDIT, on);
         page.set_enabled(pages::SC_REMOVE, on);
     }

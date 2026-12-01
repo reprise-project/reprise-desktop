@@ -475,7 +475,7 @@ impl SettingsApp {
         if self.sheet.tabs.open != Page::Startup.index() {
             self.focus_list(false);
         }
-        if self.sheet.tabs.open != Page::Keyboard.index() {
+        if self.sheet.tabs.open != Page::Shortcuts.index() {
             self.focus_shortcuts(false);
         }
         if self.sheet.tabs.open != Page::DefaultPrograms.index() {

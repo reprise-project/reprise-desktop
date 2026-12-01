@@ -1,4 +1,4 @@
-//! Keyboard, Mouse, Touchpad, Cursor, Text & Keys and Pointer & Alerts.
+//! Keyboard, Shortcuts, Mouse, Touchpad, Cursor, Text & Keys and Pointer & Alerts.
 
 use super::{
     Area, BOUNCE_DELAY, CURSOR_PREVIEW, DELAY_STEPS, DOUBLE_CLICK, GX, KB_ADD, KB_CAPS, KB_COMPOSE,
@@ -150,29 +150,54 @@ pub fn keyboard(a: Area) -> Form {
         20,
         &tr!("units-ms"),
     ));
-    // The Shortcuts list is a `ListView` the host draws over the page; the page carries its buttons only.
+    let y = 262;
     items.push(group(
         a,
-        "shortcuts_group",
-        262,
-        138 + a.foot + a.dh,
-        &tr!("pages-input-shortcuts"),
+        "osd_group",
+        y,
+        40,
+        &tr!("pages-input-on-screen-display"),
     ));
+    items.push(Item::check(
+        "osd_caps_lock",
+        GX,
+        y + 18,
+        &tr!("pages-input-show-caps-lock"),
+    ));
+    items.push(Item::check(
+        "osd_num_lock",
+        GX + a.gw() / 2,
+        y + 18,
+        &tr!("pages-input-show-num-lock"),
+    ));
+    Form::new(items)
+}
+
+/// The bindings list with Add..., Edit... and Delete under it, and the Super-hold overlay above.
+pub fn shortcuts_page(a: Area) -> Form {
+    // The Shortcuts list is a `ListView` the host draws over the page; the page carries its buttons only.
+    let mut items = vec![group(
+        a,
+        "shortcuts_group",
+        44,
+        404 + a.foot + a.dh,
+        &tr!("pages-input-shortcuts"),
+    )];
     items.push(Item::check(
         "shortcut_overlay",
         GX,
-        280,
+        62,
         &tr!(
             "pages-input-hold-super-to-show-them-after",
             super_key = shown_chord("Super")
         ),
     ));
     let (min, max) = repriseconf::config::ShortcutOverlay::DELAY_MS.into_inner();
-    items.push(updown(SC_OVERLAY_MS, GX + 218, 276, min as i32, max as i32));
+    items.push(updown(SC_OVERLAY_MS, GX + 218, 58, min as i32, max as i32));
     items.push(Item::label_at(
         "shortcut_overlay_ms_units",
         GX + 272,
-        280,
+        62,
         20,
         &tr!("units-ms"),
     ));
@@ -195,26 +220,6 @@ pub fn keyboard(a: Area) -> Form {
         r - BUTTON_W,
         y,
         &tr!("pages-input-delete"),
-    ));
-    let y = 408 + a.foot + a.dh;
-    items.push(group(
-        a,
-        "osd_group",
-        y,
-        40,
-        &tr!("pages-input-on-screen-display"),
-    ));
-    items.push(Item::check(
-        "osd_caps_lock",
-        GX,
-        y + 18,
-        &tr!("pages-input-show-caps-lock"),
-    ));
-    items.push(Item::check(
-        "osd_num_lock",
-        GX + a.gw() / 2,
-        y + 18,
-        &tr!("pages-input-show-num-lock"),
     ));
     Form::new(items)
 }
