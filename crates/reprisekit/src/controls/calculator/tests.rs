@@ -469,3 +469,27 @@ fn the_display_shows_the_number_and_an_m_with_memory() {
         (r.x + 3..r.x + 12).any(|x| (r.y + 20..r.bottom() - 4).any(|y| c.get(x, y) != window));
     assert!(!ink, "a long number shrinks to stay inside the display");
 }
+
+#[test]
+fn the_display_is_named_by_the_number_it_shows() {
+    use crate::access::{
+        Tree,
+        accesskit::{Live, Role},
+    };
+    crate::pins::fonts();
+    let text = TextRenderer::load(&crate::theme::FontConfig::default());
+    let calc = after(Mode::Standard, "6*7=");
+    let f = form(&calc, false);
+    let mut tree = Tree::window("Calculator", (300, 300));
+    access(&f, &calc, &mut tree, crate::access::ROOT, &text, 11);
+    let (_, display) = (tree.nodes())
+        .find(|(_, n)| n.role() == Role::Status)
+        .expect("the display");
+    assert_eq!(display.label(), Some("42"));
+    assert_eq!(display.value(), Some("42"));
+    assert_eq!(
+        display.live(),
+        Some(Live::Polite),
+        "a reader hears the result"
+    );
+}
