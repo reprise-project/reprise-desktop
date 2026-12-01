@@ -202,11 +202,12 @@ impl SaverDialog {
         }
     }
 
-    /// A typed Photos folder that is not a folder, which OK refuses.
+    /// A typed Photos folder that is not a folder, which OK refuses. One that does not answer
+    /// in time passes: the saver lists it on a thread of its own.
     pub fn missing_folder(&self) -> Option<String> {
         let typed = self.folder().filter(|f| !f.is_empty())?;
         let dir = crate::wallpapers::expand(&typed)?;
-        (!dir.is_dir()).then_some(typed)
+        (crate::wallpapers::is_folder(dir) == Some(false)).then_some(typed)
     }
 
     /// Put the dialog's values into `s`: only the keys this saver has.

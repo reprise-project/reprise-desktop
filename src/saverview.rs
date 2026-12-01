@@ -406,6 +406,25 @@ fn listen_for_photos(state: &mut State) {
             return;
         };
         let Some(picture) = d.round.picture else {
+            if let Some(t) = run.timer.take() {
+                state.handle.remove(t);
+            }
+            // Advances by the round's own time while still asked, which no hold counts.
+            tick(state);
+            let Some(run) = state.saver.run.as_mut() else {
+                return;
+            };
+            let Some(o) = run.outs.get_mut(d.out) else {
+                return;
+            };
+            o.saver.photo_missed();
+            if let Some(t) = run.timer.take() {
+                state.handle.remove(t);
+            }
+            tick(state);
+            let Some(o) = (state.saver.run.as_mut()).and_then(|r| r.outs.get_mut(d.out)) else {
+                return;
+            };
             if !d.round.empty || o.current.is_some() {
                 log::info!("screen saver: no picture decoded this round");
                 return;
@@ -687,6 +706,28 @@ mod tests {
                 "empty {empty}: no buffer replaces the photo's"
             );
         }
+    }
+
+    #[test]
+    fn a_slow_round_without_a_picture_waits_one_hold_before_the_next() {
+        let mut h = photos_harness();
+        h.state.config.screensaver.options.photo_seconds = 3;
+        start(&mut h.state, Kind::Photos, false);
+        let run = h.state.saver.run.as_mut().unwrap();
+        run.last -= Duration::from_secs(15);
+        h.until("the empty folder's round", |s| {
+            s.saver
+                .run
+                .as_ref()
+                .is_some_and(|r| r.outs[0].saver.note().is_some())
+        });
+        let wait = h.state.saver.run.as_ref().unwrap().outs[0]
+            .saver
+            .photo_wait_ms();
+        assert!(
+            wait.is_some_and(|ms| ms > 2000),
+            "the next round is one 3 s hold away, not asked at once: {wait:?}"
+        );
     }
 
     #[test]

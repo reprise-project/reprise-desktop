@@ -24,6 +24,8 @@ const WHEEL_STEP: i32 = 16;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Laid {
     scale: f64,
+    /// Device px per logical px.
+    d: f64,
     gap: i32,
     margin: i32,
     /// The view in the window and the column's size, device px.
@@ -186,19 +188,24 @@ impl Viewer {
         let lay = imageview::layout_at(&self.pages, area, self.scale, d, &cm);
         if let Some(old) = self.laid.filter(|o| o.scale != scale) {
             let before = column(sizes, old.scale, old.gap, old.margin);
-            let b = old.view;
-            let at = self.anchor.unwrap_or((b.x + b.width / 2, b.y));
+            let (b, nb) = (old.view, lay.device_view());
+            // The anchor is in the old layout's device px; the window's grow by `d / old.d`.
+            let k = d / old.d;
+            let (at, now) = match self.anchor {
+                Some(a) => (a, (imageview::device(a.0, k), imageview::device(a.1, k))),
+                None => ((b.x + b.width / 2, b.y), (nb.x + nb.width / 2, nb.y)),
+            };
             let o = origin_in(b, old.size, (self.pages.left, self.pages.top));
             let (x, y) = moved_point(&before, &col, (at.0 - o.0, at.1 - o.1));
-            let nb = lay.device_view();
-            self.pages.left = x - (at.0 - nb.x);
-            self.pages.top = y - (at.1 - nb.y);
+            self.pages.left = x - (now.0 - nb.x);
+            self.pages.top = y - (now.1 - nb.y);
         }
         self.anchor = None;
         self.pages.pan(0, 0, &lay);
         let origin = self.pages.origin(&lay);
         self.laid = Some(Laid {
             scale,
+            d,
             gap,
             margin,
             view: lay.device_view(),

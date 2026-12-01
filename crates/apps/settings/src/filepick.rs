@@ -51,7 +51,6 @@ impl SettingsApp {
     /// Photos folder typed (else Pictures) and, for a program, its folder.
     pub(crate) fn open_add(&mut self, pick: Pick) {
         self.add_for = pick;
-        let slides = wallpapers::expand(&self.want.slideshow).filter(|p| p.is_dir());
         // `last`: the dialog opens where Settings' last one was confirmed, `dir` without one.
         let (dir, last, fields) = match pick {
             Pick::Autostart => (
@@ -79,21 +78,25 @@ impl SettingsApp {
                     filters: vec![wallpapers::filter(), tr!("filepick-all-files")],
                 },
             ),
-            Pick::SlideFolder => (
-                slides.clone().unwrap_or_else(wallpapers::start_dir),
-                slides.is_none(),
-                Fields {
-                    title: tr!("filepick-browse-for-folder"),
-                    accept_label: tr!("filepick-ok"),
-                    mode: DlgMode::Folder,
-                    multiple: false,
-                    filters: Vec::new(),
-                },
-            ),
+            Pick::SlideFolder => {
+                let slides = wallpapers::expand(&self.want.slideshow)
+                    .filter(|p| wallpapers::is_folder(p.clone()) == Some(true));
+                (
+                    slides.clone().unwrap_or_else(wallpapers::start_dir),
+                    slides.is_none(),
+                    Fields {
+                        title: tr!("filepick-browse-for-folder"),
+                        accept_label: tr!("filepick-ok"),
+                        mode: DlgMode::Folder,
+                        multiple: false,
+                        filters: Vec::new(),
+                    },
+                )
+            }
             Pick::SaverFolder => (
                 (self.saver_dlg.as_ref())
                     .and_then(|d| wallpapers::expand(&d.folder()?))
-                    .filter(|p| p.is_dir())
+                    .filter(|p| wallpapers::is_folder(p.clone()) == Some(true))
                     .or_else(|| reprisefs::places::user_dir("PICTURES", "Pictures"))
                     .unwrap_or_else(home),
                 false,

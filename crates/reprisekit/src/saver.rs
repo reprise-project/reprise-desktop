@@ -184,6 +184,8 @@ struct Photos {
     fade_ms: u64,
     held_ms: u64,
     asked: bool,
+    /// The last round brought no picture ([`Saver::photo_missed`]): the next waits a hold.
+    missed: bool,
     /// The line saying the folder has no pictures, in device px ([`Saver::no_photos`]).
     note: Option<Canvas>,
 }
@@ -197,7 +199,7 @@ impl Photos {
                 self.fade_ms = 0;
                 self.held_ms = 0;
             }
-        } else if self.shown.is_some() {
+        } else if (self.shown.is_some() || self.missed) && !self.asked {
             self.held_ms += ms;
         }
     }
@@ -419,7 +421,8 @@ impl Saver {
         let Scene::Photos(p) = &mut self.scene else {
             return false;
         };
-        let due = p.incoming.is_none() && (p.shown.is_none() || p.held_ms >= photo_ms);
+        let first = p.shown.is_none() && !p.missed;
+        let due = p.incoming.is_none() && (first || p.held_ms >= photo_ms);
         if due && !p.asked {
             p.asked = true;
             return true;
@@ -432,7 +435,18 @@ impl Saver {
             p.incoming = Some(picture);
             p.fade_ms = 0;
             p.asked = false;
+            p.missed = false;
             p.note = None;
+        }
+    }
+
+    /// The picture asked for did not come (none decoded, or the folder is empty): the next is
+    /// asked for one hold later, whether or not a picture is up.
+    pub fn photo_missed(&mut self) {
+        if let Scene::Photos(p) = &mut self.scene {
+            p.asked = false;
+            p.missed = true;
+            p.held_ms = 0;
         }
     }
 
@@ -487,9 +501,8 @@ impl Saver {
             return Some(STEP_MS);
         }
         let photo_ms = self.opts.photo_seconds as u64 * 1000;
-        p.shown
-            .as_ref()
-            .map(|_| photo_ms.saturating_sub(p.held_ms).max(STEP_MS))
+        ((p.shown.is_some() || p.missed) && !p.asked)
+            .then(|| photo_ms.saturating_sub(p.held_ms).max(STEP_MS))
     }
 
     /// The logo: its wordmark in its colour, on black, in device pixels at [`Saver::scale`]. The
@@ -1172,6 +1185,62 @@ mod tests {
             s.take_photo_request(),
             "the next is asked for after one 3 s wait"
         );
+    }
+
+    #[test]
+    fn a_round_without_a_picture_asks_again_one_hold_later() {
+        let opts = Options {
+            photo_seconds: 3,
+            ..Options::default()
+        };
+        let mut s = Saver::new(Kind::Photos, &opts, 4, 2, 1, &text());
+        assert!(s.take_photo_request());
+        s.photo_missed();
+        assert!(!s.take_photo_request(), "nothing up: still a hold first");
+        assert_eq!(s.photo_wait_ms(), Some(3000));
+        s.advance(3000);
+        assert!(s.take_photo_request(), "asked again after the hold");
+
+        s.push_photo(Canvas::new(4, 2));
+        s.advance(PHOTO_FADE_MS + STEP_MS);
+        s.advance(3000);
+        assert!(s.take_photo_request());
+        s.photo_missed();
+        assert!(!s.take_photo_request(), "the photo up holds again");
+        assert_eq!(s.photo_wait_ms(), Some(3000));
+        s.advance(3000);
+        assert!(s.take_photo_request());
+    }
+
+    #[test]
+    fn a_rounds_own_time_does_not_count_toward_the_next_hold() {
+        let opts = Options {
+            photo_seconds: 3,
+            ..Options::default()
+        };
+        let mut s = Saver::new(Kind::Photos, &opts, 4, 2, 1, &text());
+        for shown in [false, true] {
+            if shown {
+                s.push_photo(Canvas::new(4, 2));
+                s.advance(PHOTO_FADE_MS + STEP_MS);
+                s.advance(3000);
+            }
+            assert!(s.take_photo_request(), "shown {shown}");
+            assert_eq!(
+                s.photo_wait_ms(),
+                None,
+                "shown {shown}: no wait while asked"
+            );
+            s.advance(10_000);
+            s.photo_missed();
+            s.advance(0);
+            assert!(
+                !s.take_photo_request(),
+                "shown {shown}: one hold after the miss"
+            );
+            assert_eq!(s.photo_wait_ms(), Some(3000), "shown {shown}");
+            s.advance(3000);
+        }
     }
 
     #[test]

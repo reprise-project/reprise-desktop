@@ -119,7 +119,7 @@ pub fn place(list: &mut Vec<PathBuf>, p: &Path) {
 
 pub fn start_dir() -> PathBuf {
     reprisefs::places::user_dir("PICTURES", &tr!("wallpapers-pictures"))
-        .filter(|p| p.is_dir())
+        .filter(|p| is_folder(p.clone()) == Some(true))
         .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
         .unwrap_or_else(|| PathBuf::from("/"))
 }
@@ -135,6 +135,13 @@ pub fn expand(s: &str) -> Option<PathBuf> {
         Some(rest) => std::env::var_os("HOME").map(|h| Path::new(&h).join(rest)),
         None => Some(PathBuf::from(s)),
     }
+}
+
+/// Whether `path` is a folder, asked on a listing thread; None when it does not answer within
+/// [`repriseapp::listjob::WAIT`] (a dead mount). The thread stays blocked on such a mount.
+pub fn is_folder(path: PathBuf) -> Option<bool> {
+    use repriseapp::listjob::{Job, WAIT};
+    Job::spawn(None, move || path.is_dir()).wait(WAIT)
 }
 
 #[cfg(test)]

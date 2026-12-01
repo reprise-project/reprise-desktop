@@ -2499,12 +2499,74 @@ fn at_fractional_scales_the_sizing_handles_draw_in_the_layer_on_the_pictures_edg
             .filter(|&v| v == ctx.theme.colors.window_text.argb())
             .count();
         assert!(ring > 0, "@{d}: the drag's outline dots run along its top");
+        let mut hit_at = |dx: i32, dy: i32| {
+            let at = ((f64::from(dx) + 0.5) / d, (f64::from(dy) + 0.5) / d);
+            p.pointer_at(MAIN, at);
+            p.handle_at(&l, at.0 as i32, at.1 as i32)
+        };
+        let corner = Some(sizehandles::Handle::Corner);
+        let last = 3 * k - 1;
         assert_eq!(
-            sizehandles::hit(&p.handles(&l), x, y),
-            Some(sizehandles::Handle::Corner),
-            "@{d}: the hit stays logical"
+            hit_at(right + last, bottom + last),
+            corner,
+            "@{d}: its last px hits"
+        );
+        assert_eq!(
+            hit_at(right + last + k, bottom + last + k),
+            corner,
+            "@{d}: so does the slop"
+        );
+        assert_eq!(
+            hit_at(right + last + k + 1, bottom + last + k + 1),
+            None,
+            "@{d}: past the slop nothing does"
         );
     }
+}
+
+#[test]
+fn at_150_percent_a_paste_lands_on_the_first_picture_px_the_layer_shows() {
+    let png = file::encode(&Bitmap::new(2, 2, BLACK), &PNG).unwrap();
+    for off in 0..6 {
+        let mut ctx = test_ctx();
+        let mut p = Paint::new(None);
+        p.doc.img = Bitmap::new(2000, 1500, WHITE);
+        at_output(&mut p, 1.5, &mut ctx);
+        p.hscroll.top = 100 + off;
+        p.vscroll.top = 100 + off;
+        p.event(MAIN, Event::PastedImage(png.clone()), &mut ctx);
+        let l = p.lay(&ctx);
+        let dv = l.view.scaled_by(1.5);
+        let r = l.map.device_rect(p.doc.sel.as_ref().expect("pasted").rect);
+        assert!(
+            r.x <= dv.x && dv.x < r.x + l.map.p,
+            "{off}: x {} at {}",
+            r.x,
+            dv.x
+        );
+        assert!(
+            r.y <= dv.y && dv.y < r.y + l.map.p,
+            "{off}: y {} at {}",
+            r.y,
+            dv.y
+        );
+    }
+}
+
+#[test]
+fn a_scale_change_drops_a_sizing_drag() {
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.doc.img = Bitmap::new(41, 29, WHITE);
+    at_output(&mut p, 1.5, &mut ctx);
+    let (x, y) = handle_point(&p, &ctx, sizehandles::Handle::Corner);
+    p.event(MAIN, press(x, y, BTN_LEFT), &mut ctx);
+    assert!(p.sizing.is_some());
+    p.follow_scale(MAIN, 2, &mut ctx);
+    assert!(p.sizing.is_some(), "the same 1.5 keeps it");
+    at_output(&mut p, 1.75, &mut ctx);
+    assert!(p.sizing.is_none());
+    assert_eq!((p.doc.img.w, p.doc.img.h), (41, 29));
 }
 
 #[test]
