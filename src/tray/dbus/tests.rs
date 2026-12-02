@@ -2860,11 +2860,11 @@ fn test_shell(events: Sender<TrayEvent>, proc: &std::path::Path) -> (Shell, Owne
 }
 
 /// What `members` called on `shell` from another peer on `bus` answer: the reply, or the error
-/// name.
+/// name. A member paired with a string takes it as its one argument.
 fn call_shell(
     bus: &reprisebus::testbus::Bus,
     shell: Shell,
-    members: &[&str],
+    members: &[(&str, Option<&str>)],
 ) -> Vec<Result<zbus::Message, String>> {
     zbus::block_on(async {
         let connect = || zbus::connection::Builder::address(bus.1.as_str());
@@ -2876,16 +2876,16 @@ fn call_shell(
         let caller = connect().method_timeout(CEILING).build().await.unwrap();
         let tray = tray.unique_name().unwrap().to_string();
         let mut replies = Vec::new();
-        for &member in members {
-            let reply = caller
-                .call_method(
-                    Some(tray.as_str()),
-                    reprisebus::tray::PATH,
-                    Some(reprisebus::tray::INTERFACE),
-                    member,
-                    &(),
-                )
-                .await;
+        for &(member, arg) in members {
+            let (to, path, iface) = (
+                Some(tray.as_str()),
+                reprisebus::tray::PATH,
+                Some(reprisebus::tray::INTERFACE),
+            );
+            let reply = match arg {
+                Some(arg) => caller.call_method(to, path, iface, member, &(arg,)).await,
+                None => caller.call_method(to, path, iface, member, &()).await,
+            };
             replies.push(reply.map_err(|e| match reprisebus::error::name(&e) {
                 Some(name) => name.to_string(),
                 None => panic!("{member} is answered within {CEILING:?}: {e}"),
@@ -2895,31 +2895,57 @@ fn call_shell(
     })
 }
 
-/// The error names `CriticalTurnOff`, `Restart`, `ShowRun` and `ToggleScreenRecording` from
-/// another peer on `bus` answer (None for a reply), and how many tray events they sent, with the
-/// tray reading processes under `proc`.
+/// The error names `CriticalTurnOff`, `Restart`, `ShowRun`, `ToggleScreenRecording`, `LogOff`
+/// and `Disconnect` from another peer on `bus` answer (None for a reply), and how many tray
+/// events they sent, with the tray reading processes under `proc`.
 fn shell_calls(
     bus: &reprisebus::testbus::Bus,
     proc: &std::path::Path,
 ) -> (Vec<Option<String>>, usize) {
     let (events, received) = std::sync::mpsc::channel();
     let (shell, _fd) = test_shell(events, proc);
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stopped = stop.clone();
+    // Answers the events that wait for the compositor; each is sent before its call returns, so
+    // once the calls are done an empty channel holds none.
+    let counter = std::thread::spawn(move || {
+        let mut n = 0;
+        loop {
+            match received.recv_timeout(Duration::from_millis(20)) {
+                Ok(TrayEvent::LogOff { reply, .. } | TrayEvent::Disconnect { reply, .. }) => {
+                    let _ = reply.try_send(true);
+                    n += 1;
+                }
+                Ok(_) => n += 1,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+                    if stopped.load(std::sync::atomic::Ordering::Acquire) =>
+                {
+                    return n;
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return n,
+            }
+        }
+    });
     let replies = call_shell(
         bus,
         shell,
         &[
-            "CriticalTurnOff",
-            "Restart",
-            "ShowRun",
-            "ToggleScreenRecording",
+            ("CriticalTurnOff", None),
+            ("Restart", None),
+            ("ShowRun", None),
+            ("ToggleScreenRecording", None),
+            ("LogOff", Some("7")),
+            ("Disconnect", Some("7")),
         ],
     );
+    stop.store(true, std::sync::atomic::Ordering::Release);
     let replies = replies.into_iter().map(Result::err).collect();
-    (replies, received.try_iter().count())
+    (replies, counter.join().unwrap())
 }
 
 #[test]
-fn a_sandboxed_peer_cannot_turn_the_computer_off_restart_it_open_run_or_record_the_screen() {
+fn a_sandboxed_peer_cannot_turn_the_computer_off_restart_it_open_run_record_or_log_off() {
     let Some(bus) = reprisebus::testbus::bus() else {
         return;
     };
@@ -2934,15 +2960,12 @@ fn a_sandboxed_peer_cannot_turn_the_computer_off_restart_it_open_run_or_record_t
     let denied = Some("org.freedesktop.DBus.Error.AccessDenied".to_string());
     assert_eq!(
         shell_calls(&bus, &proc),
-        (
-            vec![denied.clone(), denied.clone(), denied.clone(), denied],
-            0
-        ),
+        (vec![denied; 6], 0),
         "all refused, no event sent"
     );
     assert_eq!(
         shell_calls(&bus, std::path::Path::new("/proc")),
-        (vec![None, None, None, None], 4),
+        (vec![None; 6], 6),
         "a host program is answered"
     );
     let _ = std::fs::remove_dir_all(&proc);
@@ -2969,7 +2992,7 @@ fn task_windows_call(
         }
         None => drop(received),
     }
-    let reply = call_shell(bus, shell, &["TaskWindows"]).remove(0);
+    let reply = call_shell(bus, shell, &[("TaskWindows", None)]).remove(0);
     reply.map(|m| m.body().deserialize().unwrap())
 }
 

@@ -1,4 +1,4 @@
-//! The main window's layout, drawing and access tree: the menu bar, the four pages on a tab
+//! The main window's layout, drawing and access tree: the menu bar, the five pages on a tab
 //! strip, and the status bar.
 
 use repriseapp::Ctx;
@@ -33,6 +33,8 @@ pub const FILTER_LABEL: &str = "filter_label";
 pub const FILTER: &str = "filter";
 pub const FAILED: &str = "failed_only";
 pub const SUMMARY: &str = "summary";
+pub const DISCONNECT: &str = "disconnect";
+pub const LOG_OFF: &str = "log_off";
 
 /// The window edge to the sheet, and the sheet's edge to what it holds.
 const MARGIN: i32 = 6;
@@ -115,7 +117,7 @@ pub fn layout(t: &TaskMgr, ctx: &Ctx) -> Layout {
     let list = match t.page() {
         Page::Performance => None,
         Page::Services | Page::Applications => Some(under_row),
-        Page::Processes => Some(list_area),
+        Page::Processes | Page::Users => Some(list_area),
     };
     let perf = (t.page() == Page::Performance).then(|| perf::measured(t, ctx, inner));
     Layout {
@@ -216,6 +218,24 @@ fn build_form(t: &TaskMgr, lay: &Layout) -> Form {
                 button(RESTART, 2, &tr!("restart")),
             ]
         }
+        Page::Users => vec![
+            Item::button_at(
+                DISCONNECT,
+                inner.right() - 2 * BUTTON_W - GAP,
+                by,
+                BUTTON_W,
+                &tr!("users-disconnect"),
+                true,
+            ),
+            Item::button_at(
+                LOG_OFF,
+                inner.right() - BUTTON_W,
+                by,
+                BUTTON_W,
+                &tr!("users-log-off"),
+                true,
+            ),
+        ],
     };
     let mut f = Form::new(items);
     if let Some(perf) = &lay.perf {
@@ -263,6 +283,7 @@ pub fn follow_form(t: &mut TaskMgr, ctx: &Ctx) {
         may(reprisebus::services::Verb::Restart),
     );
     let (system, failed) = (t.svc.system, t.svc.failed_only);
+    let session = t.session_allowed();
     let f = &mut t.form;
     match key.0 {
         Page::Applications => {
@@ -286,6 +307,10 @@ pub fn follow_form(t: &mut TaskMgr, ctx: &Ctx) {
             f.set_enabled(START, start);
             f.set_enabled(STOP, stop);
             f.set_enabled(RESTART, restart);
+        }
+        Page::Users => {
+            f.set_enabled(DISCONNECT, session.disconnect);
+            f.set_enabled(LOG_OFF, session.log_off);
         }
     }
     t.follow_stop(&lay);
@@ -344,6 +369,7 @@ pub fn draw(t: &mut TaskMgr, c: &mut Canvas, ctx: &Ctx) {
         match t.page() {
             Page::Applications => t.apps.draw(c, r, ctx),
             Page::Services => t.svc.list.draw(c, r, ctx),
+            Page::Users => t.users.list.draw(c, r, ctx),
             _ => t.procs.draw(c, r, ctx),
         }
     }
@@ -398,6 +424,9 @@ pub fn access(t: &mut TaskMgr, tree: &mut Tree, ctx: &Ctx) {
             }
             Page::Services => {
                 (t.svc.list.view).access(&t.svc.list.layout(r, ctx), tree, ROOT, "services")
+            }
+            Page::Users => {
+                (t.users.list.view).access(&t.users.list.layout(r, ctx), tree, ROOT, "users")
             }
             _ => (t.procs.view).access(&t.procs.layout(r, ctx), tree, ROOT, "processes"),
         });

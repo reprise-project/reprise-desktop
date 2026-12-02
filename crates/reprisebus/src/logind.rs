@@ -39,6 +39,15 @@ pub fn type_of_session(record: &str) -> Option<&str> {
     (!kind.is_empty()).then_some(kind)
 }
 
+/// Whether logind's record of a session has `CLASS=user` or a variant of it: a session a person
+/// logged on with, not a login screen's or a user manager's.
+pub fn is_person_session(record: &str) -> bool {
+    (record.lines()).any(|l| {
+        l.strip_prefix("CLASS=")
+            .is_some_and(|c| c.starts_with("user"))
+    })
+}
+
 /// `MONOTONIC=` of logind's record of a session: when it opened, in µs of `CLOCK_MONOTONIC`.
 pub fn opened_of_session(record: &str) -> Option<u64> {
     let opened = record.lines().find_map(|l| l.strip_prefix("MONOTONIC="))?;
@@ -108,5 +117,14 @@ mod tests {
         assert_eq!(opened_of_session(record), Some(10_194_893));
         assert_eq!(type_of_session("TYPE=\n"), None);
         assert_eq!(opened_of_session("UID=1001\n"), None);
+    }
+
+    #[test]
+    fn a_person_s_session_has_a_user_class() {
+        assert!(is_person_session("UID=1001\nCLASS=user\n"));
+        assert!(is_person_session("CLASS=user-early\n"));
+        assert!(!is_person_session("CLASS=manager\n"), "the user manager's");
+        assert!(!is_person_session("CLASS=greeter\n"));
+        assert!(!is_person_session(""), "no record");
     }
 }

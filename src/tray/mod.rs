@@ -138,6 +138,18 @@ pub enum TrayEvent {
     CriticalTurnOff,
     /// `org.reprise.Tray.Restart`: Restart, with programs asked to close first as from Start.
     Restart,
+    /// `org.reprise.Tray.LogOff` for logind session `session`: Log Off, with programs asked to
+    /// close first as from Start, when it is this compositor's; `reply` says whether it began.
+    LogOff {
+        session: String,
+        reply: async_channel::Sender<bool>,
+    },
+    /// `org.reprise.Tray.Disconnect` for logind session `session`: Disconnect for a remote
+    /// viewer, else Switch User, when it is this compositor's; `reply` says whether either began.
+    Disconnect {
+        session: String,
+        reply: async_channel::Sender<bool>,
+    },
     /// `org.reprise.Tray.EmptyRecycleBin`: the low disk space warning's button.
     EmptyRecycleBin,
     /// `org.reprise.Tray.ToggleScreenRecording`: the Screen Recorder program.
@@ -766,6 +778,18 @@ pub(crate) fn send(state: &mut State, cmd: TrayCommand) {
     tray.send(cmd);
 }
 
+/// Whether logind session `asked` is the one this compositor runs in: its cgroup's, else the
+/// `XDG_SESSION_ID` it started with. Another Reprise desktop of the user may own the Tray name.
+fn ours(state: &State, asked: &str) -> bool {
+    let xdg = state.env.session_id.as_deref().unwrap_or_default();
+    let own = reprisebus::netagent::served_session(&reprisebus::logind::own_cgroup(), xdg);
+    let ours = !own.is_empty() && own == asked;
+    if !ours {
+        log::info!("asked to end or leave session {asked:?}, not this one ({own:?}); ignored");
+    }
+    ours
+}
+
 fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
     match ev {
         TrayEvent::Added(item) | TrayEvent::Updated(item) => {
@@ -851,6 +875,45 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
                     crate::lockview::Origin::Desktop,
                 );
             }
+            false
+        }
+        TrayEvent::LogOff { session, reply } => {
+            let began = if !ours(state, &session) {
+                false
+            } else if state.desktop_locked() {
+                log::info!("log off asked for while locked; ignored");
+                false
+            } else {
+                true
+            };
+            if began {
+                crate::sessionend::begin(
+                    state,
+                    reprisekit::controls::endsession::Goal::LogOff,
+                    None,
+                    crate::lockview::Origin::Desktop,
+                );
+            }
+            let _ = reply.try_send(began);
+            false
+        }
+        TrayEvent::Disconnect { session, reply } => {
+            let began = if !ours(state, &session) {
+                false
+            } else if state.desktop_locked() {
+                log::info!("disconnect asked for while locked; ignored");
+                false
+            } else if crate::console::disconnect_offered(state) {
+                crate::console::disconnect(state);
+                true
+            } else if crate::loginlink::desk_offers(state) {
+                crate::loginlink::switch_user(state);
+                true
+            } else {
+                log::info!("disconnect asked for with no login screen to show; ignored");
+                false
+            };
+            let _ = reply.try_send(began);
             false
         }
         TrayEvent::EmptyRecycleBin => {

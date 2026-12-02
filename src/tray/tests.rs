@@ -1061,3 +1061,42 @@ fn a_tray_item_without_tooltip_or_title_is_named_by_its_key() {
     };
     assert_eq!(titled.name(), "Network");
 }
+
+#[test]
+fn task_manager_s_log_off_ends_the_session_as_start_does_and_says_when_it_did_not() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    h.state.env.session_id = Some("7".into());
+    let own = reprisebus::netagent::served_session(&reprisebus::logind::own_cgroup(), "7");
+    let (reply, answer) = async_channel::bounded(1);
+    let disconnect = |session: &str| TrayEvent::Disconnect {
+        session: session.into(),
+        reply: reply.clone(),
+    };
+    let log_off = |session: &str| TrayEvent::LogOff {
+        session: session.into(),
+        reply: reply.clone(),
+    };
+    super::handle_event(&mut h.state, disconnect(&own));
+    assert!(!h.state.console_locked(), "no login screen to go to");
+    assert_eq!(answer.try_recv(), Ok(false), "Task Manager is told");
+    super::handle_event(&mut h.state, log_off("another"));
+    assert!(
+        h.state.ending.is_none(),
+        "another Reprise desktop of the user owns the name"
+    );
+    assert_eq!(answer.try_recv(), Ok(false));
+    super::handle_event(&mut h.state, log_off(&own));
+    let e = h.state.ending.as_ref().expect("the log off under way");
+    assert_eq!(e.goal, reprisekit::controls::endsession::Goal::LogOff);
+    assert_eq!(answer.try_recv(), Ok(true));
+
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    h.state.env.session_id = Some("7".into());
+    h.state.lock.helpers.finger = |_| None;
+    crate::lockview::lock(&mut h.state);
+    super::handle_event(&mut h.state, log_off(&own));
+    assert!(h.state.ending.is_none(), "not from behind the lock");
+    assert_eq!(answer.try_recv(), Ok(false));
+}

@@ -16,6 +16,7 @@ repriseapp = { path = "../../repriseapp" }
 reprisekit = { path = "../../reprisekit" }
 reprisefs = { path = "../../reprisefs" }
 reprisebus = { path = "../../reprisebus" }
+repriselogin = { path = "../../repriselogin" }
 repriseconf = { path = "../../repriseconf" }
 serde = { workspace = true, features = ["derive"] }
 libc.workspace = true

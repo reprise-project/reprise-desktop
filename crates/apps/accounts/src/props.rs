@@ -712,6 +712,7 @@ mod tests {
             home: "/home/jo".into(),
             you,
             logged_on: false,
+            online: false,
             password_mode: PasswordMode::Regular,
         }
     }

@@ -592,9 +592,11 @@ fn delete_and_the_menu_key_leave_the_page_alone_while_the_tab_strip_has_the_keyb
     t.event(MAIN, key(keysym::MENU), &mut ctx);
     assert!(t.popup.is_none(), "the Menu key opens no menu");
     t.event(MAIN, key(keysym::END), &mut ctx);
-    assert_eq!(t.page(), Page::Services, "End turns to the last page");
+    assert_eq!(t.page(), Page::Users, "End turns to the last page");
     t.event(MAIN, key(keysym::UP), &mut ctx);
-    assert_eq!(t.page(), Page::Performance, "Up turns back a page");
+    assert_eq!(t.page(), Page::Services, "Up turns back a page");
+    t.event(MAIN, key(keysym::UP), &mut ctx);
+    assert_eq!(t.page(), Page::Performance);
     t.event(MAIN, key(keysym::MENU), &mut ctx);
     assert!(t.popup.is_none(), "nor the graph's");
     t.event(MAIN, key(keysym::HOME), &mut ctx);
@@ -1957,6 +1959,11 @@ fn the_pages_are_pinned_in_every_interface_at_1_and_2() {
                 list_services(&mut t, &mut ctx, service_rows(), true);
                 click_row(&mut t, &mut ctx, 0);
             }
+            if page == Page::Users {
+                t.users.own = Some("2".into());
+                crate::userpage::tests::list_users(&mut t, &mut ctx, true);
+                click_row(&mut t, &mut ctx, 0);
+            }
             t.event(MAIN, Event::Pointer(PointerInput::Leave), &mut ctx);
             for d in [1, 2] {
                 t.follow_scale(MAIN, d, &mut ctx);
@@ -2084,6 +2091,11 @@ fn render_pages() {
             open(&mut t, &mut ctx, page);
             if page == Page::Services {
                 list_services(&mut t, &mut ctx, service_rows(), true);
+            }
+            if page == Page::Users {
+                t.users.own = Some("2".into());
+                crate::userpage::tests::list_users(&mut t, &mut ctx, true);
+                click_row(&mut t, &mut ctx, 0);
             }
             let (w, h) = ctx.size;
             for d in [1, 2] {
