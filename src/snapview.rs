@@ -222,7 +222,9 @@ impl State {
             return;
         };
         let m = &self.config.theme.metrics;
-        let (cw, ch) = client_for(m, win, target);
+        let (mx, my) = (target.x + target.width / 2, target.y + target.height / 2);
+        let work = self.usable_area(self.output_at(f64::from(mx), f64::from(my)).as_ref());
+        let room = work.width > 0 && work.height > 0;
         let (zw, zh) = FrameGeometry::client_size_for_total(
             m,
             target.width,
@@ -230,14 +232,16 @@ impl State {
             false,
             win.chrome(),
         );
+        // The bounds go out with this ask: a minimum declared under larger ones stops at them.
+        let most = room.then(|| crate::window::area_client(m, work, win.chrome()));
+        let limits = most.map_or(win.size_limits(), |most| win.limits_within(most));
+        let (cw, ch) = crate::snap::commit_size((zw, zh), limits);
         // A minimum size past the zone's sticks out of it, but stays inside the work area.
         let size = (
             target.width + (cw - zw).max(0),
             target.height + (ch - zh).max(0),
         );
-        let (mx, my) = (target.x + target.width / 2, target.y + target.height / 2);
-        let work = self.usable_area(self.output_at(f64::from(mx), f64::from(my)).as_ref());
-        let (x, y) = match work.width > 0 && work.height > 0 {
+        let (x, y) = match room {
             true => crate::window::keep_inside((target.x, target.y), size, work),
             false => (target.x, target.y),
         };
@@ -257,7 +261,7 @@ impl State {
         // Same configure as the size, so a client that rounds to a grid takes the zone's size
         // exactly.
         self.set_tiled(w, true);
-        self.request_size(w, cw, ch);
+        self.request_size_within(w, (cw, ch), most);
     }
 
     /// Set or clear the four tiled states in `w`'s pending xdg configure; whether they changed.

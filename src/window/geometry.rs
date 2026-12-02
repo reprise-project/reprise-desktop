@@ -204,8 +204,8 @@ impl State {
         self.send_size(w, (cw, ch), None);
     }
 
-    /// [`State::request_size`], then cut to `most` (the bounds just sent), which a client's limits
-    /// heard under its old bounds may not exceed.
+    /// [`State::request_size`] with `most`, the xdg bounds sent with it, capping the limits the
+    /// client declared under its old ones ([`Window::limits_within`]).
     pub fn request_size_within(&mut self, w: WindowId, size: (i32, i32), most: Option<(i32, i32)>) {
         if let Some(win) = self.win_mut(w) {
             win.way = win.way.take().filter(|k| k.spanned);
@@ -217,11 +217,11 @@ impl State {
     fn send_size(&mut self, w: WindowId, (cw, ch): (i32, i32), most: Option<(i32, i32)>) {
         let (cw, ch) = match self.win(w) {
             Some(x) if !x.maximized && !x.fullscreen => {
-                crate::snap::commit_size((cw, ch), x.size_limits())
+                let limits = most.map_or(x.size_limits(), |m| x.limits_within(m));
+                crate::snap::commit_size((cw, ch), limits)
             }
             _ => (cw, ch),
         };
-        let (cw, ch) = most.map_or((cw, ch), |m| (cw.min(m.0), ch.min(m.1)));
         if let Some(win) = self.win_mut(w) {
             win.sized = true;
             win.last_ask = None;
@@ -269,6 +269,22 @@ pub struct SizeLimits {
 impl SizeLimits {
     pub fn resizable(self) -> bool {
         self.max != (Some(self.min.0), Some(self.min.1))
+    }
+
+    /// These limits for a client that hears xdg bounds `most` (`bounds`): no side longer than
+    /// `most`, as a client's own are once it hears them. Without bounds they stay.
+    pub fn within(self, most: (i32, i32), bounds: bool) -> SizeLimits {
+        if !bounds {
+            return self;
+        }
+        let cap = |v: i32, m: i32| v.min(m);
+        SizeLimits {
+            min: (cap(self.min.0, most.0), cap(self.min.1, most.1)),
+            max: (
+                self.max.0.map(|v| cap(v, most.0)),
+                self.max.1.map(|v| cap(v, most.1)),
+            ),
+        }
     }
 }
 

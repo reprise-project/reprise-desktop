@@ -539,6 +539,13 @@ impl Window {
         client_limits((min.w, min.h, max.w, max.h))
     }
 
+    /// [`Window::size_limits`] for an ask sent with xdg bounds `most`: limits the client declared
+    /// under larger bounds go no further than `most` ([`SizeLimits::within`]). An X11 window hears
+    /// no bounds and keeps its own.
+    pub fn limits_within(&self, most: (i32, i32)) -> SizeLimits {
+        self.size_limits().within(most, self.xdg().is_some())
+    }
+
     pub fn handle(&self) -> Handle {
         match &self.kind {
             Kind::Xdg(t) => Handle::Wl(t.wl_surface().clone()),
