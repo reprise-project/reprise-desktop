@@ -1205,15 +1205,11 @@ fn on_gadget(from: &Path, to: &Path) -> Option<(PathBuf, PathBuf)> {
     gadget_folder(&dir, &root).then(|| (dir.join(old), dir.join(new)))
 }
 
-/// Whether `to` is taken on a phone, whose folder may fold case: by any entry beside it under the
-/// same name in another case, except `from` itself. A lookup that fails other than `NotFound` (a
-/// slow phone) fails.
+/// Whether `to` is taken on a phone, whose folder may fold case: by any entry of the folder's
+/// listing under that name in any case, except `from` itself. Only the listing counts: gvfs's FUSE
+/// mount answers a lookup of a name renamed away a moment ago (by `gio rename`, which it does not
+/// see) for about a second. A listing that fails (a slow phone) fails.
 fn gadget_name_taken(from: &Path, to: &Path) -> io::Result<bool> {
-    match std::fs::symlink_metadata(to) {
-        Ok(_) => return Ok(true),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e),
-    }
     let (Some(dir), Some(own), Some(name)) = (to.parent(), from.file_name(), to.file_name()) else {
         return Ok(false);
     };
