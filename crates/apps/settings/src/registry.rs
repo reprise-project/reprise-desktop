@@ -543,9 +543,15 @@ mod tests {
             && inner.bottom() <= outer.bottom()
     }
 
+    /// A group box's rect less its frame's bottom line.
+    fn interior(g: Rect) -> Rect {
+        const FOOT: i32 = 2;
+        Rect::new(g.x, g.y, g.width, g.height - FOOT)
+    }
+
     /// At the smallest, default and a large size, in every look, each page keeps
     /// to its column: no control covers another (check box labels included),
-    /// each sits wholly inside or outside each group box, and group boxes don't overlap.
+    /// each sits wholly inside a group box's interior or outside it, and group boxes don't overlap.
     #[test]
     fn no_control_covers_another_or_leaves_the_page_at_any_size() {
         use reprisekit::controls::form::Control;
@@ -555,6 +561,7 @@ mod tests {
             crate::winstate::DEFAULT,
             LARGE,
         ];
+        let mut clashes = Vec::new();
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             let theme = reprisekit::interfaces::theme_for(i);
             let text = TextRenderer::load(&theme.fonts);
@@ -580,15 +587,18 @@ mod tests {
                         for &(other, other_group, o) in &rects[k + 1..] {
                             let clash = match (group, other_group) {
                                 (false, false) | (true, true) => overlap(r, o),
-                                (true, false) => overlap(r, o) && !inside(o, r),
-                                (false, true) => overlap(r, o) && !inside(r, o),
+                                (true, false) => overlap(r, o) && !inside(o, interior(r)),
+                                (false, true) => overlap(r, o) && !inside(r, interior(o)),
                             };
-                            assert!(!clash, "{at} overlaps {other} at {o:?}");
+                            if clash {
+                                clashes.push(format!("{at} overlaps {other} at {o:?}"));
+                            }
                         }
                     }
                 }
             }
         }
+        assert!(clashes.is_empty(), "{}", clashes.join("\n"));
     }
 
     /// From the smallest to a large size, content holders grow (group boxes that

@@ -179,20 +179,20 @@ pub fn fonts_and_icons(
         a,
         "toolkits_group",
         344,
-        86,
+        88,
         &tr!("pages-appearance-programs"),
     ));
     items.push(Item::label_at(
         "gtk_label",
         GX,
-        368,
+        366,
         84,
         &tr!("pages-appearance-gtk-theme"),
     ));
     items.push(combo(
         "gtk_theme",
         GX + 88,
-        364,
+        362,
         cw,
         &gtk,
         gtk.len().clamp(1, 8),
@@ -200,11 +200,11 @@ pub fn fonts_and_icons(
     items.push(Item::label_at(
         "qt_label",
         GX,
-        394,
+        392,
         84,
         &tr!("pages-appearance-qt-style"),
     ));
-    let mut qt = choice("qt_platform_theme", GX + 88, 390, cw, QT_PLATFORM_THEMES);
+    let mut qt = choice("qt_platform_theme", GX + 88, 388, cw, QT_PLATFORM_THEMES);
     if let Control::Combo(c) = &mut qt.control
         && let Some(row) = c.items.iter_mut().find(|i| i.text == reprise_toolkit_row())
     {
@@ -214,7 +214,7 @@ pub fn fonts_and_icons(
     items.push(Item::check(
         "gtk4_colors",
         GX,
-        416,
+        414,
         &tr!("pages-appearance-gtk4-and-libadwaita-in-the-looks"),
     ));
     items.push(Item::new(

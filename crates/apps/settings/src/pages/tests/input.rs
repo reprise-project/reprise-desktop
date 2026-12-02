@@ -449,18 +449,18 @@ fn the_shortcuts_page_geometry() {
         rect(&s, Page::Shortcuts, "shortcut_overlay_ms"),
         Rect::new(250, 58, 50, 20)
     );
-    assert_eq!(shortcuts(Area::MIN), Rect::new(32, 80, 334, 374));
+    assert_eq!(shortcuts(Area::MIN), Rect::new(32, 80, 334, 368));
     assert_eq!(
         rect(&s, Page::Shortcuts, SC_ADD),
-        Rect::new(129, 458, 75, 23)
+        Rect::new(129, 452, 75, 23)
     );
     assert_eq!(
         rect(&s, Page::Shortcuts, SC_EDIT),
-        Rect::new(210, 458, 75, 23)
+        Rect::new(210, 452, 75, 23)
     );
     assert_eq!(
         rect(&s, Page::Shortcuts, SC_REMOVE),
-        Rect::new(291, 458, 75, 23)
+        Rect::new(291, 452, 75, 23)
     );
     inside_page(&s, Page::Shortcuts);
 
