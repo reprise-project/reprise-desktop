@@ -791,14 +791,15 @@ impl Logon {
             .or_else(|| self.heading())
     }
 
-    /// Switch User's screen: Blue and Glass show the users to pick from, a waiting prompt
-    /// cancelled. Classic, a lock, an administrator's form and a check in progress stay.
+    /// Switch User's screen: Blue and Glass show the users to pick from, Classic and a screen
+    /// listing no one an empty name, a waiting prompt cancelled. A lock, an administrator's form
+    /// and a check in progress stay.
     pub fn pick_user(&mut self) -> Option<LogonAction> {
-        let listed = self.interface != Interface::Classic && !self.users.is_empty();
-        if !listed || self.busy || self.purpose != Purpose::Login {
+        if self.busy || self.purpose != Purpose::Login {
             return None;
         }
-        self.open(Screen::Tiles)
+        let listed = self.interface != Interface::Classic && !self.users.is_empty();
+        self.open(if listed { Screen::Tiles } else { Screen::Typed })
     }
 
     /// Cancel: both fields emptied, the conversation dropped and the focus on the name. The lock
