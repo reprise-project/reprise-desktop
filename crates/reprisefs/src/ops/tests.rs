@@ -1,8 +1,8 @@
 use super::fileio::write_in_place;
 use super::mounts::mount_under;
 use super::put::{
-    FAIL_SWAP_BACK, Swap, preflight_merge, refuse_read_only_folders, refuse_stuck_original,
-    replace_file,
+    FAIL_KEEP_ASIDE, FAIL_SWAP_BACK, Swap, preflight_merge, refuse_read_only_folders,
+    refuse_stuck_original, replace_file,
 };
 use super::*;
 use crate::replace::{Replacing, Seen};
@@ -888,6 +888,115 @@ fn a_failed_swap_back_keeps_both_files() {
         fs::read_dir(&b).unwrap().count(),
         2,
         "no temporary file left"
+    );
+}
+
+/// Copies `a/x.txt` ("new") over `b/x.txt` ("old") while that is `expect`, with the swap back made
+/// to fail and the job stopped while the swap was out, after `meanwhile` ran.
+fn stopped_in_swap(
+    t: &Path,
+    expect: Option<(u64, u64)>,
+    meanwhile: impl FnOnce(),
+) -> Result<Swap, PutError> {
+    use crate::testfs::dead;
+    use std::os::unix::fs::MetadataExt;
+    let (a, b) = (t.join("a"), t.join("b"));
+    fs::create_dir_all(&a).unwrap();
+    fs::create_dir_all(&b).unwrap();
+    fs::write(a.join("x.txt"), "new").unwrap();
+    fs::write(b.join("x.txt"), "old").unwrap();
+    let (src, dest) = (a.join("x.txt"), b.join("x.txt"));
+    let expect = expect.unwrap_or_else(|| {
+        let m = fs::metadata(&dest).unwrap();
+        (m.dev(), m.ino())
+    });
+    let stop = std::sync::Arc::new(AtomicBool::new(false));
+    dead::hold("exchange", &dest);
+    let run = {
+        let (src, dest, stop) = (src.clone(), dest.clone(), stop.clone());
+        std::thread::spawn(move || {
+            FAIL_SWAP_BACK.with(|f| f.set(true));
+            let from = fs::metadata(&src).unwrap();
+            replace_file(&src, &dest, &from, false, expect, &stop).map(|(swap, _)| swap)
+        })
+    };
+    dead::reached("exchange", &dest);
+    meanwhile();
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    dead::let_go("exchange", &dest);
+    run.join().unwrap()
+}
+
+#[test]
+fn a_stopped_swap_that_cannot_swap_back_moves_the_other_file_to_a_visible_name() {
+    let t = tempfile::tempdir().unwrap();
+    let b = t.path().join("b");
+    match stopped_in_swap(t.path(), Some((0, 0)), || {}) {
+        Ok(Swap::Displaced(aside)) => assert_eq!(aside, "x (2).txt"),
+        Ok(_) => panic!("expected the other file moved aside"),
+        Err(e) => panic!("{e}"),
+    }
+    assert_eq!(fs::read_to_string(b.join("x (2).txt")).unwrap(), "old");
+    assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "new");
+    assert_eq!(fs::read_dir(&b).unwrap().count(), 2, "no part left");
+}
+
+#[test]
+fn a_stopped_replace_that_cannot_swap_back_keeps_the_replaced_file_beside() {
+    let t = tempfile::tempdir().unwrap();
+    let b = t.path().join("b");
+    match stopped_in_swap(t.path(), None, || {}) {
+        Ok(Swap::Displaced(aside)) => assert_eq!(aside, "x (2).txt"),
+        Ok(_) => panic!("expected the replaced file moved aside"),
+        Err(e) => panic!("{e}"),
+    }
+    assert_eq!(fs::read_to_string(b.join("x (2).txt")).unwrap(), "old");
+    assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "new");
+    assert_eq!(fs::read_dir(&b).unwrap().count(), 2, "no part left");
+}
+
+#[test]
+fn a_stopped_replace_whose_name_was_removed_meanwhile_puts_the_replaced_file_back() {
+    let t = tempfile::tempdir().unwrap();
+    let b = t.path().join("b");
+    let removed = stopped_in_swap(t.path(), None, || fs::remove_file(b.join("x.txt")).unwrap());
+    assert!(
+        matches!(&removed, Err(PutError::Io(e)) if e.kind() == io::ErrorKind::Interrupted),
+        "{:?}",
+        removed.err()
+    );
+    assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "old");
+    assert_eq!(fs::read_dir(&b).unwrap().count(), 1, "no part left");
+}
+
+#[test]
+fn a_swap_back_failure_moves_the_other_file_aside_on_a_second_try() {
+    let t = tempfile::tempdir().unwrap();
+    let (a, b) = (t.path().join("a"), t.path().join("b"));
+    fs::create_dir_all(&a).unwrap();
+    fs::create_dir_all(&b).unwrap();
+    fs::write(a.join("x.txt"), "new").unwrap();
+    fs::write(b.join("x.txt"), "another job's").unwrap();
+    let from = fs::metadata(a.join("x.txt")).unwrap();
+    FAIL_SWAP_BACK.with(|f| f.set(true));
+    FAIL_KEEP_ASIDE.with(|f| f.set(true));
+    let swap = replace_file(
+        &a.join("x.txt"),
+        &b.join("x.txt"),
+        &from,
+        false,
+        (0, 0),
+        &AtomicBool::new(false),
+    );
+    FAIL_SWAP_BACK.with(|f| f.set(false));
+    match swap {
+        Ok((Swap::Displaced(aside), _)) => assert_eq!(aside, "x (2).txt"),
+        Ok(_) => panic!("expected the other file moved aside"),
+        Err(e) => panic!("{e}"),
+    }
+    assert_eq!(
+        fs::read_to_string(b.join("x (2).txt")).unwrap(),
+        "another job's"
     );
 }
 

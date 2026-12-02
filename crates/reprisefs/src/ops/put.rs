@@ -123,8 +123,8 @@ fn same_kind(src: &Path, dest: &Path, moving: bool) -> bool {
 
 /// Run `put` at `dir/name`, then at "name (2)" and on, and return the name it took. A name is
 /// passed over only when `put` fails with `AlreadyExists` and something (a dangling link too) is at
-/// that name: an `AlreadyExists` with the name free came from inside what `put` built, and would
-/// come again under every name.
+/// that name ([`crate::trash::name_taken`]): an `AlreadyExists` with the name free came from inside
+/// what `put` built, and would come again under every name.
 fn at_free_name(
     dir: &Path,
     name: &OsStr,
@@ -137,7 +137,7 @@ fn at_free_name(
             Ok(()) => return Ok(candidate),
             Err(e)
                 if e.kind() == io::ErrorKind::AlreadyExists
-                    && std::fs::symlink_metadata(&path).is_ok() =>
+                    && crate::trash::name_taken(&path).unwrap_or(false) =>
             {
                 last = Some(e)
             }
@@ -161,6 +161,7 @@ fn move_numbered(
 ) -> Result<(OsString, LeftOut), PutError> {
     let mut left = LeftOut::default();
     let name = at_free_name(dir, name, |to| {
+        go_on(stop)?;
         left = crate::trash::move_to_free_until(src, to, stop)?;
         Ok(())
     })?;
@@ -241,10 +242,9 @@ pub(super) enum Swap {
     /// (another job put its own there): it landed under this numbered
     /// name beside it instead.
     Numbered(OsString),
-    /// The same, found only after the swap, and the swap back failed: it
-    /// holds the name, and the other job's file was moved aside to this
-    /// name (or kept under the temporary one, which is logged). Nothing
-    /// was replaced.
+    /// The same, found only after the swap (or the job stopped during it), and the swap back
+    /// failed: it holds the name, and the file that held it was moved aside to this name (or kept
+    /// under the temporary one, which is logged). Nothing was removed.
     Displaced(OsString),
 }
 
@@ -253,6 +253,8 @@ thread_local! {
     /// Tests: make the swap back fail, as a full disk or a vanished
     /// folder would.
     pub(super) static FAIL_SWAP_BACK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Tests: make the first try of [`keep_aside`] fail, as a server that dropped the call would.
+    pub(super) static FAIL_KEEP_ASIDE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Swap `new` and `dest` back after a swap found the wrong file.
@@ -262,6 +264,37 @@ fn swap_back(new: &Path, dest: &Path) -> io::Result<()> {
         return Err(io::Error::other("the swap back was made to fail"));
     }
     rename2(new, dest, libc::RENAME_EXCHANGE)
+}
+
+/// Rename `new`, a file a swap left in the wrong place, to the first free numbering of `name` in
+/// `dir`, trying twice, and return that name. A rename within one drive, it takes no stop flag: a
+/// job that gave up must not leave the file under a part name the next copy sweeps.
+fn keep_aside(new: &Path, dir: &Path, name: &OsStr) -> Option<OsString> {
+    let put = || at_free_name(dir, name, |to| crate::trash::rename_free(new, to));
+    #[cfg(test)]
+    let first = match FAIL_KEEP_ASIDE.with(|f| f.replace(false)) {
+        true => Err(io::Error::other("the first try was made to fail")),
+        false => put(),
+    };
+    #[cfg(not(test))]
+    let first = put();
+    match first.or_else(|_| put()) {
+        Ok(aside) => {
+            log::warn!(
+                "reprisefs: the file at {} is kept as {}",
+                new.display(),
+                dir.join(&aside).display()
+            );
+            Some(aside)
+        }
+        Err(e) => {
+            log::warn!(
+                "reprisefs: the file at {} cannot be renamed and stays there: {e}",
+                new.display()
+            );
+            None
+        }
+    }
 }
 
 /// Put `new` (a file or link in `dest`'s folder, or a moved source on
@@ -276,6 +309,13 @@ fn swap_back(new: &Path, dest: &Path) -> io::Result<()> {
 /// job's file aside ([`Swap::Displaced`]), and a replaced file that will
 /// not go is left under the temporary name with a warning.
 ///
+/// `stop` set while the swap was out (the job gave up on it as not responding and said nothing
+/// changed) swaps back, so `dest` holds what it held, and fails with `Interrupted`. A swap back
+/// that brings another writer's file into `new` (one saved over `dest` while the swap was out)
+/// keeps that file under a numbered name beside `dest` ([`keep_aside`]). A swap back that fails
+/// removes nothing: the replaced file goes back to `dest` if that name is free (failing as
+/// above), else beside it ([`Swap::Displaced`]), and the job reports its own file landed after all.
+///
 /// A file system without `RENAME_EXCHANGE` checks `dest` just before a
 /// plain rename: a file landing in the moment between the two is the one
 /// window left.
@@ -287,8 +327,34 @@ fn swap_in(
 ) -> Result<Swap, PutError> {
     let dir = dest.parent().unwrap_or(Path::new("."));
     let name = dest.file_name().unwrap_or_default();
-    match rename2(new, dest, libc::RENAME_EXCHANGE) {
+    go_on(stop)?;
+    let own = id_at(new);
+    let swapped = rename2(new, dest, libc::RENAME_EXCHANGE);
+    #[cfg(test)]
+    crate::testfs::dead::at("exchange", dest);
+    match swapped {
         Ok(()) if id_at(new) == Some(expect) => {
+            if let Err(stopped) = go_on(stop) {
+                match swap_back(new, dest) {
+                    Ok(()) if own.is_some() && id_at(new) == own => return Err(stopped.into()),
+                    Ok(()) => {
+                        keep_aside(new, dir, name);
+                        return Err(stopped.into());
+                    }
+                    Err(e) => {
+                        log::warn!(
+                            "reprisefs: {} cannot be swapped back after its job stopped: {e}",
+                            dest.display()
+                        );
+                        if crate::trash::rename_free(new, dest).is_ok() {
+                            return Err(stopped.into());
+                        }
+                        return Ok(Swap::Displaced(keep_aside(new, dir, name).unwrap_or_else(
+                            || new.file_name().unwrap_or_default().to_owned(),
+                        )));
+                    }
+                }
+            }
             if let Err(e) = std::fs::remove_file(new) {
                 log::warn!(
                     "reprisefs: replaced {}, but the old file stays at {}: {e}",
@@ -308,19 +374,9 @@ fn swap_in(
                      ({e}); moving it aside",
                     dest.display()
                 );
-                match move_numbered(new, dir, name, stop) {
-                    Ok((aside, _)) => Ok(Swap::Displaced(aside)),
-                    Err(e) => {
-                        log::warn!(
-                            "reprisefs: the file that was at {} is kept at {}: {e}",
-                            dest.display(),
-                            new.display()
-                        );
-                        Ok(Swap::Displaced(
-                            new.file_name().unwrap_or_default().to_owned(),
-                        ))
-                    }
-                }
+                Ok(Swap::Displaced(keep_aside(new, dir, name).unwrap_or_else(
+                    || new.file_name().unwrap_or_default().to_owned(),
+                )))
             }
         },
         Err(e) if e.kind() == io::ErrorKind::NotFound && std::fs::symlink_metadata(new).is_ok() => {
@@ -328,6 +384,7 @@ fn swap_in(
         }
         Err(e) if unsupported(&e) => {
             if id_at(dest) == Some(expect) {
+                go_on(stop)?;
                 std::fs::rename(new, dest)?;
                 Ok(Swap::Replaced)
             } else {
@@ -470,8 +527,8 @@ fn make_part(dir: &Path, make: impl Fn(&Path) -> io::Result<()>) -> io::Result<P
 
 /// Make `to` under a hidden part name beside it ([`make_part`] with `make`), run `ready` on the
 /// part, then rename it to `to` unless that is taken by then (`AlreadyExists`, also checked before
-/// `make`). A failure removes the part and nothing else, so what another job put at `to`
-/// meanwhile stays.
+/// `make` by [`crate::trash::name_taken`], whose failure leaves it to the rename). A failure
+/// removes the part and nothing else, so what another job put at `to` meanwhile stays.
 ///
 /// `stop` set before the rename removes the part; set while the rename was out (a drive that
 /// stopped answering, after which the job reported that nothing landed) removes what it landed,
@@ -482,7 +539,7 @@ pub(crate) fn land_part(
     ready: impl FnOnce(&Path) -> io::Result<()>,
     stop: &AtomicBool,
 ) -> io::Result<()> {
-    if std::fs::symlink_metadata(to).is_ok() {
+    if crate::trash::name_taken(to).unwrap_or(false) {
         return Err(io::Error::new(
             io::ErrorKind::AlreadyExists,
             format!("{} already exists", to.display()),
@@ -966,9 +1023,12 @@ pub(super) fn replace_file(
         let _ = std::fs::remove_file(&part);
         return Err(e.into());
     }
-    // `swap_in` fails only before its swap, while `part` is still ours.
+    // A swap back can bring another writer's file to `part`: only our own copy is removed.
+    let own = id_at(&part);
     let swap = swap_in(&part, dest, expect, stop).inspect_err(|_| {
-        let _ = std::fs::remove_file(&part);
+        if own.is_some() && id_at(&part) == own {
+            let _ = std::fs::remove_file(&part);
+        }
     })?;
     if !moving {
         return Ok((swap, LeftOut::default()));

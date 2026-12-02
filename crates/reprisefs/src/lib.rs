@@ -184,6 +184,47 @@ pub(crate) mod testfs {
             }
         }
 
+        static HELD: Mutex<Vec<(&'static str, PathBuf)>> = Mutex::new(Vec::new());
+        static LET_GO: Condvar = Condvar::new();
+
+        /// Holds the call named `step` on `path` ([`at`]) until [`let_go`]: one that went out to a
+        /// mount that stopped answering, at a point no path lookup reaches.
+        pub fn hold(step: &'static str, path: &Path) {
+            HELD.lock().unwrap().push((step, path.to_path_buf()));
+        }
+
+        pub fn let_go(step: &'static str, path: &Path) {
+            HELD.lock()
+                .unwrap()
+                .retain(|(s, p)| (*s, p.as_path()) != (step, path));
+            LET_GO.notify_all();
+        }
+
+        static REACHED: Mutex<Vec<(&'static str, PathBuf)>> = Mutex::new(Vec::new());
+        static ARRIVED: Condvar = Condvar::new();
+
+        pub fn at(step: &'static str, path: &Path) {
+            let mut held = HELD.lock().unwrap();
+            if held.iter().any(|(s, p)| (*s, p.as_path()) == (step, path)) {
+                REACHED.lock().unwrap().push((step, path.to_path_buf()));
+                ARRIVED.notify_all();
+            }
+            while held.iter().any(|(s, p)| (*s, p.as_path()) == (step, path)) {
+                held = LET_GO.wait(held).unwrap();
+            }
+        }
+
+        /// Waits until a call is held at `step` on `path`.
+        pub fn reached(step: &'static str, path: &Path) {
+            let mut reached = REACHED.lock().unwrap();
+            while !reached
+                .iter()
+                .any(|(s, p)| (*s, p.as_path()) == (step, path))
+            {
+                reached = ARRIVED.wait(reached).unwrap();
+            }
+        }
+
         fn reaches(path: &Path, dead: &[PathBuf]) -> bool {
             !dead.is_empty()
                 && path.ancestors().any(|at| {

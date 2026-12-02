@@ -992,6 +992,23 @@ fn a_pasted_folder_refills_the_tree_without_reading_its_landed_copy() {
 }
 
 #[test]
+fn a_landed_folder_refills_its_destination_and_each_folder_a_move_left_once() {
+    let moved = [
+        Path::new("/srv/a/Photos"),
+        Path::new("/srv/a/Music"),
+        Path::new("/srv/b/Docs"),
+    ];
+    assert_eq!(
+        tree_refills(Path::new("/srv/dest"), moved),
+        [
+            PathBuf::from("/srv/dest"),
+            PathBuf::from("/srv/a"),
+            PathBuf::from("/srv/b")
+        ]
+    );
+}
+
+#[test]
 fn a_skipped_item_takes_its_folder_flag_with_it() {
     let item = |name: &str| PutItem {
         src: PathBuf::from("/srv").join(name),

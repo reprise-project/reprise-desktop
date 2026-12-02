@@ -72,6 +72,52 @@ pub(crate) struct Put {
     pub(crate) progress: crate::copydlg::Progress,
 }
 
+/// A put that finished with its stuck call still out, with what it was putting, so an item that
+/// lands after all ([`PutJob::late`]) is told and can be undone.
+pub(crate) struct Unsettled {
+    pub(crate) job: PutJob,
+    dir: PathBuf,
+    ops: Vec<ItemOp>,
+}
+
+/// The Folders tree nodes to read again once a folder landed in `dir`: `dir`, and the folders the
+/// `moved` sources left.
+fn tree_refills<'a>(dir: &Path, moved: impl IntoIterator<Item = &'a Path>) -> Vec<PathBuf> {
+    let mut dirs = vec![dir.to_path_buf()];
+    for parent in moved.into_iter().filter_map(Path::parent) {
+        if !dirs.iter().any(|d| d == parent) {
+            dirs.push(parent.to_path_buf());
+        }
+    }
+    dirs
+}
+
+/// The undo of `op` on `src`, landed at `dest`.
+fn landed_undo(
+    src: &Path,
+    op: DropOp,
+    dest: PathBuf,
+    unlisted: bool,
+    id: Option<reprisefs::undo::FileId>,
+    copied: Option<reprisefs::undo::Landed>,
+    stayed: reprisefs::ops::Stayed,
+) -> Undoable {
+    use reprisefs::ops::Stayed;
+    match (op, stayed) {
+        (DropOp::Move, Stayed::Nothing | Stayed::Part(_)) => Undoable::Move {
+            from: src.to_path_buf(),
+            to: dest,
+            listed: unlisted,
+            id,
+            left: match stayed {
+                Stayed::Part(id) => Some(id),
+                _ => None,
+            },
+        },
+        _ => Undoable::Copied(dest, copied),
+    }
+}
+
 fn undo_held() -> String {
     tr!("fileops-undo-held-another-undo-is-still-running")
 }
@@ -849,7 +895,84 @@ impl Explorer {
     }
 
     pub(crate) fn poll_put(&mut self, ctx: &mut Ctx) -> Option<Reply> {
-        self.unsettled.retain(|j| !j.settled());
+        let put = self.poll_running_put(ctx);
+        match (put, self.poll_unsettled(ctx)) {
+            (Some(put), Some(late)) => Some(put.and(late)),
+            (put, late) => put.or(late),
+        }
+    }
+
+    /// Tells each item an unsettled put landed after all, and records its undo; lets go of the puts
+    /// that settled.
+    fn poll_unsettled(&mut self, ctx: &mut Ctx) -> Option<Reply> {
+        let mut told = Vec::new();
+        let mut batch = Vec::new();
+        let mut folders = Vec::new();
+        self.unsettled.retain_mut(|u| {
+            // Settled read first: everything the thread sent is in by then.
+            let settled = u.job.settled();
+            for ev in u.job.late() {
+                let PutEvent::Landed {
+                    index,
+                    landed,
+                    id,
+                    copied,
+                    replaced,
+                    unlisted,
+                    left,
+                } = ev
+                else {
+                    continue;
+                };
+                let Some((src, op, name, folder)) = u.ops.get(index) else {
+                    continue;
+                };
+                let dest = u.dir.join(&landed);
+                let (title, mut text) = op.landed_late(&landed.to_string_lossy());
+                if !left.is_empty() {
+                    text = format!("{text}\n\n{}", op.left_out(name, &left).1);
+                }
+                told.push((title, text));
+                if *folder {
+                    let moved = (*op == DropOp::Move).then_some(src.as_path());
+                    for d in tree_refills(&u.dir, moved) {
+                        if !folders.contains(&d) {
+                            folders.push(d);
+                        }
+                    }
+                }
+                if !replaced {
+                    batch.push(landed_undo(
+                        src,
+                        *op,
+                        dest,
+                        unlisted,
+                        id,
+                        copied,
+                        left.stayed,
+                    ));
+                }
+            }
+            !settled
+        });
+        if told.is_empty() {
+            return None;
+        }
+        if !batch.is_empty() {
+            self.record_undos(ctx, move |undos| undos.push_all(batch));
+        }
+        for d in folders {
+            self.refill_tree_node(&Place::from_path(&d), ctx);
+        }
+        // A closing window too: the box keeps it up till it is answered ([`Explorer::owes_a_box`]).
+        let mut reply = self.refresh(ctx);
+        for (title, text) in told {
+            reply = reply.and(self.warning_over(None, &title, text, ctx));
+        }
+        Some(reply)
+    }
+
+    fn poll_running_put(&mut self, ctx: &mut Ctx) -> Option<Reply> {
         let put = self.put.as_mut()?;
         let mut finished = false;
         let mut ask = None;
@@ -875,20 +998,15 @@ impl Explorer {
                     if replaced {
                         continue;
                     }
-                    use reprisefs::ops::Stayed;
-                    put.batch.push(match (op, left.stayed) {
-                        (DropOp::Move, Stayed::Nothing | Stayed::Part(_)) => Undoable::Move {
-                            from: src.clone(),
-                            to: dest,
-                            listed: unlisted,
-                            id,
-                            left: match left.stayed {
-                                Stayed::Part(id) => Some(id),
-                                _ => None,
-                            },
-                        },
-                        _ => Undoable::Copied(dest, copied),
-                    });
+                    put.batch.push(landed_undo(
+                        src,
+                        *op,
+                        dest,
+                        unlisted,
+                        id,
+                        copied,
+                        left.stayed,
+                    ));
                 }
                 PutEvent::Failed { index, error } => {
                     let (_, op, name, _) = &put.ops[index];
@@ -920,25 +1038,22 @@ impl Explorer {
         }
         let mut put = self.put.take()?;
         self.job_ended(&put.progress.meter, ctx);
-        if !put.job.settled() {
-            self.unsettled.push(put.job);
-        }
+        // Kept even when settled: what landed late may be waiting in it.
+        self.unsettled.push(Unsettled {
+            job: put.job,
+            dir: put.dir.clone(),
+            ops: put.ops.clone(),
+        });
         let failed = put.failed.take();
         put.progress.ended(put.landed.len(), failed.as_ref());
         self.publish_task_progress();
         let batch = std::mem::take(&mut put.batch);
         self.record_undos(ctx, move |undos| undos.push_all(batch));
         if put.landed_folder {
-            let mut dirs = vec![put.dir.clone()];
-            for (src, op, ..) in &put.ops {
-                if *op == DropOp::Move
-                    && let Some(parent) = src.parent()
-                    && !dirs.iter().any(|d| d == parent)
-                {
-                    dirs.push(parent.to_path_buf());
-                }
-            }
-            for d in dirs {
+            let moved = (put.ops.iter())
+                .filter(|(_, op, ..)| *op == DropOp::Move)
+                .map(|(src, ..)| src.as_path());
+            for d in tree_refills(&put.dir, moved) {
                 self.refill_tree_node(&Place::from_path(&d), ctx);
             }
         }
@@ -1096,7 +1211,7 @@ impl Explorer {
         self.put.is_none()
             && self.put_queue.is_empty()
             && self.clashing.is_empty()
-            && self.unsettled.iter().all(|j| j.settled())
+            && self.unsettled.iter().all(|u| u.job.settled())
             && !(self.dialogs.iter()).any(|d| {
                 matches!(
                     d,
@@ -1107,7 +1222,7 @@ impl Explorer {
 
     pub(crate) fn busy(&self) -> bool {
         self.put.is_some()
-            || self.unsettled.iter().any(|j| !j.settled())
+            || self.unsettled.iter().any(|u| !u.job.settled())
             || !self.clashing.is_empty()
             || self.removing.is_some()
             || self.extracting.is_some()

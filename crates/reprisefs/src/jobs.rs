@@ -1,7 +1,9 @@
 //! File operations off the caller's thread. A [`PutJob`] runs a batch of [`ops::put_in`] calls on
 //! its own thread, reports each item as it lands and counts its progress ([`crate::progress`]);
 //! cancel stops it inside a file; one stuck for [`ACTION_DEADLINE`] fails as not responding.
-//! The host polls from its loop, and quits only once the job [`PutJob::settled`].
+//! The host polls from its loop, and quits only once the job [`PutJob::settled`]. A stuck call
+//! that returns after the give-up takes back what it did where it can; an item that landed
+//! anyway comes through [`PutJob::late`].
 
 use crate::deadline::ACTION_DEADLINE;
 use crate::ops::{self, DropOp};
@@ -50,6 +52,8 @@ pub struct PutJob {
     meter: Arc<Meter>,
     finished: bool,
     settled: Arc<AtomicBool>,
+    landed: Vec<usize>,
+    items: usize,
 }
 
 /// Marks the put's thread returned and wakes the host, on every way out of the thread.
@@ -108,6 +112,7 @@ impl PutJob {
         deadline: Duration,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> PutJob {
+        let count = items.len();
         let (tx, events) = mpsc::channel();
         let wake = Arc::new(wake);
         let ended = Arc::new(AtomicBool::new(false));
@@ -198,6 +203,8 @@ impl PutJob {
                             existing.push(landed.to_string_lossy().into_owned());
                             ours.insert(Some(landed.clone()));
                             let at = dir.join(&landed);
+                            #[cfg(test)]
+                            crate::testfs::dead::at("landed", &at);
                             PutEvent::Landed {
                                 index,
                                 id: crate::undo::file_id(&at),
@@ -253,6 +260,8 @@ impl PutJob {
             meter,
             finished: false,
             settled,
+            landed: Vec::new(),
+            items: count,
         }
     }
 
@@ -277,6 +286,9 @@ impl PutJob {
         self.meter.snapshot()
     }
 
+    /// The events since the last poll. The watch gives up on an item as the item's call returns
+    /// landed: its "not responding" for an item already landed goes to the next item, which the
+    /// stopped job never runs, or is dropped after the last.
     pub fn poll(&mut self) -> Vec<PutEvent> {
         let mut out = Vec::new();
         while !self.finished {
@@ -285,7 +297,23 @@ impl PutJob {
                     self.finished = true;
                     out.push(PutEvent::Finished);
                 }
-                Ok(ev) => out.push(ev),
+                Ok(PutEvent::Failed {
+                    index,
+                    error: ops::PutError::NotResponding,
+                }) if self.landed.contains(&index) => {
+                    if index + 1 < self.items {
+                        out.push(PutEvent::Failed {
+                            index: index + 1,
+                            error: ops::PutError::NotResponding,
+                        });
+                    }
+                }
+                Ok(ev) => {
+                    if let PutEvent::Landed { index, .. } = ev {
+                        self.landed.push(index);
+                    }
+                    out.push(ev)
+                }
                 Err(TryRecvError::Empty) => break,
             }
         }
@@ -294,6 +322,16 @@ impl PutJob {
 
     pub fn is_finished(&self) -> bool {
         self.finished
+    }
+
+    /// What landed after the job finished: the item its watch gave up on as not responding,
+    /// whose stuck call returned having landed it after all. Read until the job
+    /// [`Self::settled`]; once it has, this holds the last of them.
+    pub fn late(&mut self) -> Vec<PutEvent> {
+        match self.finished {
+            true => self.events.try_iter().collect(),
+            false => Vec::new(),
+        }
     }
 
     /// The put's thread has returned. One that gave up finishes with its stuck call still out, and
@@ -1213,6 +1251,238 @@ mod tests {
                 "neither {name} nor its part stays: {left:?}"
             );
         }
+    }
+
+    /// Runs `items` into `dest` with the call `step` on `at` held past the job's deadline, checks
+    /// that the job failed as not responding, then lets the call go and returns the job once its
+    /// thread returned.
+    fn gave_up_at(items: Vec<PutItem>, dest: &Path, step: &'static str, at: &Path) -> PutJob {
+        gave_up_at_then(items, dest, step, at, || {})
+    }
+
+    /// [`gave_up_at`], running `meanwhile` after the give-up, before the call goes on.
+    fn gave_up_at_then(
+        items: Vec<PutItem>,
+        dest: &Path,
+        step: &'static str,
+        at: &Path,
+        meanwhile: impl FnOnce(),
+    ) -> PutJob {
+        crate::testfs::dead::hold(step, at);
+        let (wtx, woke) = channel();
+        let mut job = PutJob::start_until(
+            items,
+            dest.to_path_buf(),
+            Vec::new(),
+            Arc::default(),
+            Duration::from_millis(300),
+            move || {
+                let _ = wtx.send(());
+            },
+        );
+        let mut got = Vec::new();
+        while !job.is_finished() {
+            woke.recv_timeout(Duration::from_secs(5)).expect("a wake");
+            got.extend(job.poll());
+        }
+        assert!(
+            matches!(
+                got.as_slice(),
+                [
+                    PutEvent::Failed {
+                        index: 0,
+                        error: ops::PutError::NotResponding
+                    },
+                    PutEvent::Finished,
+                ]
+            ),
+            "fails as not responding: {got:?}"
+        );
+        meanwhile();
+        crate::testfs::dead::let_go(step, at);
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !job.settled() {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            woke.recv_timeout(left)
+                .expect("a wake as the thread returns");
+        }
+        job
+    }
+
+    fn names(dir: &Path) -> Vec<OsString> {
+        let mut names: Vec<_> = (std::fs::read_dir(dir).unwrap().flatten())
+            .map(|e| e.file_name())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_replace_that_gave_up_in_its_swap_puts_the_original_back() {
+        for op in [DropOp::Copy, DropOp::Move] {
+            let t = tempfile::tempdir().unwrap();
+            let (src, dest) = (t.path().join("src"), t.path().join("dest"));
+            std::fs::create_dir_all(&src).unwrap();
+            std::fs::create_dir_all(&dest).unwrap();
+            std::fs::write(src.join("x.txt"), "new").unwrap();
+            std::fs::write(dest.join("x.txt"), "old").unwrap();
+            let replacing = PutItem {
+                replace: crate::replace::Seen::of(&dest.join("x.txt")).map(|seen| {
+                    crate::replace::Replacing {
+                        seen,
+                        files: Default::default(),
+                    }
+                }),
+                ..item(src.join("x.txt"), op)
+            };
+            let mut job = gave_up_at(vec![replacing], &dest, "exchange", &dest.join("x.txt"));
+            assert!(job.late().is_empty(), "{op:?}: nothing landed late");
+            assert_eq!(
+                std::fs::read_to_string(dest.join("x.txt")).unwrap(),
+                "old",
+                "{op:?}"
+            );
+            assert_eq!(names(&dest), ["x.txt"], "{op:?}: no part stays");
+            assert_eq!(
+                std::fs::read_to_string(src.join("x.txt")).unwrap(),
+                "new",
+                "{op:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_give_up_on_an_item_that_landed_meanwhile_falls_on_the_next_item() {
+        let polled = |items| {
+            let (tx, events) = channel();
+            let mut job = PutJob {
+                events,
+                meter: Arc::default(),
+                finished: false,
+                settled: Arc::default(),
+                landed: Vec::new(),
+                items,
+            };
+            let landed = PutEvent::Landed {
+                index: 0,
+                landed: "x.txt".into(),
+                id: None,
+                copied: None,
+                replaced: false,
+                unlisted: false,
+                left: Default::default(),
+            };
+            let not_responding = PutEvent::Failed {
+                index: 0,
+                error: ops::PutError::NotResponding,
+            };
+            for ev in [landed, not_responding, PutEvent::Finished] {
+                tx.send(ev).unwrap();
+            }
+            job.poll()
+        };
+        let got = polled(3);
+        assert!(
+            matches!(
+                got.as_slice(),
+                [
+                    PutEvent::Landed { index: 0, .. },
+                    PutEvent::Failed {
+                        index: 1,
+                        error: ops::PutError::NotResponding
+                    },
+                    PutEvent::Finished
+                ]
+            ),
+            "a batch of three stops after the first, failing: {got:?}"
+        );
+        let got = polled(1);
+        assert!(
+            matches!(
+                got.as_slice(),
+                [PutEvent::Landed { index: 0, .. }, PutEvent::Finished]
+            ),
+            "a batch of one landed whole: {got:?}"
+        );
+    }
+
+    #[test]
+    fn a_swap_back_that_brings_back_another_writers_save_keeps_it_beside() {
+        for op in [DropOp::Copy, DropOp::Move] {
+            let t = tempfile::tempdir().unwrap();
+            let (src, dest) = (t.path().join("src"), t.path().join("dest"));
+            std::fs::create_dir_all(&src).unwrap();
+            std::fs::create_dir_all(&dest).unwrap();
+            std::fs::write(src.join("x.txt"), "new").unwrap();
+            std::fs::write(dest.join("x.txt"), "old").unwrap();
+            let replacing = PutItem {
+                replace: crate::replace::Seen::of(&dest.join("x.txt")).map(|seen| {
+                    crate::replace::Replacing {
+                        seen,
+                        files: Default::default(),
+                    }
+                }),
+                ..item(src.join("x.txt"), op)
+            };
+            let x = dest.join("x.txt");
+            let mut job = gave_up_at_then(vec![replacing], &dest, "exchange", &x, || {
+                std::fs::write(dest.join("saving"), "saved").unwrap();
+                std::fs::rename(dest.join("saving"), &x).unwrap();
+            });
+            assert!(job.late().is_empty(), "{op:?}: nothing landed late");
+            assert_eq!(std::fs::read_to_string(&x).unwrap(), "old", "{op:?}");
+            assert_eq!(
+                std::fs::read_to_string(dest.join("x (2).txt")).unwrap(),
+                "saved",
+                "{op:?}: the save is kept beside"
+            );
+            assert_eq!(
+                names(&dest),
+                ["x (2).txt", "x.txt"],
+                "{op:?}: no part stays"
+            );
+        }
+    }
+
+    #[test]
+    fn a_move_that_gave_up_in_its_rename_moves_back() {
+        let t = tempfile::tempdir().unwrap();
+        let (src, dest) = (t.path().join("src"), t.path().join("dest"));
+        std::fs::create_dir_all(src.join("Photos")).unwrap();
+        std::fs::create_dir_all(&dest).unwrap();
+        std::fs::write(src.join("x.txt"), "x").unwrap();
+        for name in ["x.txt", "Photos"] {
+            let mut job = gave_up_at(
+                vec![item(src.join(name), DropOp::Move)],
+                &dest,
+                "rename",
+                &dest.join(name),
+            );
+            assert!(job.late().is_empty(), "{name}: nothing landed late");
+            assert!(names(&dest).is_empty(), "{name} is not in the destination");
+        }
+        assert_eq!(names(&src), ["Photos", "x.txt"], "both are where they were");
+    }
+
+    #[test]
+    fn an_item_that_landed_before_its_job_gave_up_is_reported_late_and_stays() {
+        let t = tempfile::tempdir().unwrap();
+        let (src, dest) = (t.path().join("src"), t.path().join("dest"));
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(&dest).unwrap();
+        std::fs::write(src.join("x.txt"), "x").unwrap();
+        let mut job = gave_up_at(
+            vec![item(src.join("x.txt"), DropOp::Copy)],
+            &dest,
+            "landed",
+            &dest.join("x.txt"),
+        );
+        let late = job.late();
+        assert!(
+            matches!(late.as_slice(), [PutEvent::Landed { index: 0, landed, .. }] if landed == "x.txt"),
+            "{late:?}"
+        );
+        assert_eq!(std::fs::read_to_string(dest.join("x.txt")).unwrap(), "x");
     }
 
     #[test]

@@ -28,8 +28,8 @@ pub use mounts::{is_mount_point, mount_root, refuse_holding_mount, refuse_mount_
 #[cfg(test)]
 pub(crate) use put::IN_FLUSH;
 pub(crate) use put::{
-    Landing, Unmerged, land_part, merge_back, merge_clashes, put_in_until, remove_moved, rename2,
-    sync_landed, unsupported,
+    Landing, Unmerged, go_on, land_part, merge_back, merge_clashes, put_in_until, remove_moved,
+    rename2, sync_landed, unsupported,
 };
 pub use put::{PutError, into_own_tree, put_in, put_in_with, same_device, same_folder};
 
@@ -357,6 +357,16 @@ impl DropOp {
             true => (tr!("left-out-move-title"), left.text(name, true)),
             false => (tr!("left-out-copy-title"), left.text(name, false)),
         }
+    }
+
+    /// The box telling that this op on `name`, reported as not responding, landed after all
+    /// ([`crate::jobs::PutJob::late`]), as its title and text.
+    pub fn landed_late(self, name: &str) -> (String, String) {
+        let op = self.arg();
+        (
+            tr!("landed-late-title", op = op),
+            tr!("landed-late", op = op, name = name),
+        )
     }
 
     /// The title of this op's error box.
