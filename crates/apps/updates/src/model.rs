@@ -137,6 +137,45 @@ impl Update {
     }
 }
 
+/// An operation a Flatpak update would run, by the ref's id and branch, with its installed name
+/// (else the id).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Op {
+    pub install: Install,
+    pub id: String,
+    pub branch: String,
+    pub name: String,
+}
+
+impl Op {
+    /// The update `u` is this operation's ref.
+    pub fn is(&self, u: &Update) -> bool {
+        let at = match u.origin {
+            Origin::App(i) | Origin::Runtime(i) => i,
+            Origin::Package | Origin::Firmware => return false,
+        };
+        let mut f = u.id.split('/').skip(1);
+        at == self.install
+            && f.next() == Some(self.id.as_str())
+            && f.nth(1) == Some(self.branch.as_str())
+    }
+}
+
+/// The operations in `ops`, the plan for `picked`, that are none of `picked` and not in `allowed`:
+/// what installing `picked` would bring along unpicked. None when a picked update is missing from
+/// the plan, which then was not read right.
+pub fn unpicked(ops: &[Op], picked: &[Update], allowed: &[Op]) -> Option<Vec<Op>> {
+    if !picked.iter().all(|u| ops.iter().any(|op| op.is(u))) {
+        return None;
+    }
+    Some(
+        ops.iter()
+            .filter(|op| !picked.iter().any(|u| op.is(u)) && !allowed.contains(op))
+            .cloned()
+            .collect(),
+    )
+}
+
 pub fn sort(updates: &mut [Update]) {
     updates.sort_by_cached_key(|u| (u.origin.group(), u.kind, u.origin, u.name.to_lowercase()));
 }
@@ -190,6 +229,8 @@ pub enum Phase {
         request: Option<String>,
     },
     Installed(Restart),
+    /// Install stopped before it began: the picked updates bring along these, by name.
+    Needs(Vec<String>),
     /// The system was updated outside an install here and needs a restart (see `restart`).
     RestartDue(crate::restart::Due),
     Failed(String),
@@ -240,6 +281,11 @@ pub fn headline(phase: &Phase, updates: &[Update], picked: usize) -> String {
         Phase::Installed(Restart::None) => tr!("headline-installed"),
         Phase::RestartDue(Due::System) => tr!("headline-due-system"),
         Phase::RestartDue(Due::Reprise) => tr!("headline-due-reprise"),
+        Phase::Needs(names) => tr!(
+            "headline-needs",
+            count = names.len(),
+            names = names.join(&tr!("list-separator"))
+        ),
         Phase::Failed(message) => message.clone(),
     }
 }
@@ -616,5 +662,111 @@ mod tests {
         assert!(a.news(&both), "b is new");
         assert!(!a.news(&first), "one went away");
         assert!(a.news(&both), "and came back");
+    }
+
+    fn flatpak_ref(id: &str, name: &str, origin: Origin) -> Update {
+        Update {
+            id: id.into(),
+            ..from(name, origin)
+        }
+    }
+
+    fn op(id: &str, branch: &str, name: &str) -> Op {
+        Op {
+            install: Install::System,
+            id: id.into(),
+            branch: branch.into(),
+            name: name.into(),
+        }
+    }
+
+    #[test]
+    fn a_picked_app_brings_along_its_unchecked_runtime_and_unlisted_extensions() {
+        let app = flatpak_ref(
+            "app/org.telegram.desktop/x86_64/stable",
+            "Telegram",
+            Origin::App(Install::System),
+        );
+        let platform = flatpak_ref(
+            "runtime/org.gnome.Platform/x86_64/51",
+            "GNOME Application Platform version 51",
+            Origin::Runtime(Install::System),
+        );
+        let ops = [
+            op(
+                "org.gnome.Platform.Locale",
+                "51",
+                "org.gnome.Platform.Locale",
+            ),
+            op(
+                "org.gnome.Platform",
+                "51",
+                "GNOME Application Platform version 51",
+            ),
+            op("org.telegram.desktop", "stable", "Telegram"),
+        ];
+        let names = |v: Option<Vec<Op>>| v.unwrap().into_iter().map(|o| o.id).collect::<Vec<_>>();
+
+        let needs = unpicked(&ops, std::slice::from_ref(&app), &[]).unwrap();
+        assert_eq!(
+            names(Some(needs.clone())),
+            ["org.gnome.Platform.Locale", "org.gnome.Platform"]
+        );
+        assert!(needs[1].is(&platform), "the runtime is the unchecked row");
+        assert!(!needs[0].is(&platform));
+
+        let both = [app.clone(), platform.clone()];
+        assert_eq!(
+            names(unpicked(&ops, &both, &[])),
+            ["org.gnome.Platform.Locale"]
+        );
+        assert!(
+            unpicked(&ops, &both, &needs[..1]) == Some(Vec::new()),
+            "the named extension is allowed and the runtime picked"
+        );
+
+        let user = Update {
+            origin: Origin::Runtime(Install::User),
+            ..platform
+        };
+        assert!(
+            !ops[1].is(&user),
+            "a ref in the other installation is another update"
+        );
+    }
+
+    #[test]
+    fn a_plan_missing_a_picked_update_is_not_read() {
+        let app = flatpak_ref(
+            "app/org.telegram.desktop/x86_64/stable",
+            "Telegram",
+            Origin::App(Install::System),
+        );
+        let ops = [op(
+            "org.gnome.Platform",
+            "51",
+            "GNOME Application Platform version 51",
+        )];
+        assert_eq!(unpicked(&ops, std::slice::from_ref(&app), &[]), None);
+        assert_eq!(
+            unpicked(&[], &[app], &[]),
+            None,
+            "an empty plan for a picked update"
+        );
+    }
+
+    #[test]
+    fn the_headline_names_what_the_picked_updates_bring_along() {
+        let one = Phase::Needs(vec!["Freedesktop Platform".into()]);
+        assert_eq!(
+            headline(&one, &[], 0),
+            "Click Install again to go ahead. What you picked also needs this update: Freedesktop Platform."
+        );
+        let two = Phase::Needs(vec!["Mesa".into(), "Mesa (Extra)".into()]);
+        assert_eq!(
+            headline(&two, &[], 0),
+            "Click Install again to go ahead. What you picked also needs these updates: Mesa, Mesa (Extra)."
+        );
+        assert!(!two.busy(), "Install stays enabled");
     }
 }
