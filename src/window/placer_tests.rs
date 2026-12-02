@@ -4,6 +4,8 @@ use crate::harness::{Harness, LEFT, TestClient, Toplevel};
 use crate::raster::Rect;
 
 const GLASS: &str = "[appearance]\ninterface = \"glass\"\n";
+/// A setting that changes no window's room.
+const WALLPAPER: &str = "[wallpaper]\nposition = \"center\"\n";
 
 /// Glass on V-1 (1920x1080) and V-2 (1440x900) right of it.
 fn glass_two() -> (Harness, TestClient) {
@@ -44,9 +46,18 @@ fn assert_settled(h: &mut Harness, c: &mut TestClient) {
         (windows, heard)
     };
     let was = seen(h, c);
+    // The pass runs with the pointer on another screen: a lodged window stays where it went.
+    let p = h.state.pointer_location();
+    let (px, py) = (p.x.floor() as i32, p.y.floor() as i32);
+    let boxes: Vec<Rect> = (h.state.scene.outputs().iter())
+        .map(|o| h.state.layout_box(Some(o)))
+        .collect();
+    if let Some(b) = boxes.iter().find(|b| !b.contains(px, py)) {
+        h.pointer_to(f64::from(b.x + b.width / 2), f64::from(b.y + b.height / 2));
+    }
     h.state.refit_maximized();
-
     h.roundtrip(c);
+    h.pointer_to(p.x, p.y);
     assert_eq!(
         seen(h, c),
         was,
@@ -162,6 +173,7 @@ fn a_text_size_step_after_a_scale_step_keeps_every_caption_on_the_narrow_screen(
             "the caption buttons at ({x}, {y}) lie in V-2's work area {area:?}"
         );
     }
+    assert_settled(&mut h, &mut c);
 }
 
 #[test]
@@ -243,6 +255,7 @@ fn a_window_hanging_into_the_band_that_grows_its_centre_off_the_screen_stays_on_
         v2.contains(x, y),
         "the caption buttons ({x}, {y}) stay on V-2 {v2:?}"
     );
+    assert_settled(&mut h, &mut c);
 }
 
 #[test]
@@ -313,6 +326,7 @@ fn a_client_that_takes_more_than_it_is_asked_hears_the_ask_once() {
         area.contains(x, y),
         "its buttons ({x}, {y}) lie in the work area {area:?}"
     );
+    assert_settled(&mut h, &mut c);
 }
 
 #[test]
@@ -365,6 +379,7 @@ fn a_maximized_window_restores_inside_its_screen_after_the_screen_left_of_it_sca
         (2100 - 960, 200),
         "restored where it was on V-2"
     );
+    assert_settled(&mut h, &mut c);
 }
 
 #[test]
@@ -538,8 +553,7 @@ fn a_program_that_grew_past_the_work_area_is_not_cut_by_another_setting() {
     let grown = frame(&h, t);
     let area = h.state.usable_area(Some(&output(&h, "V-2")));
     assert!(grown.width > area.width, "it grew past V-2's work area");
-    let wallpaper = "[wallpaper]\nposition = \"center\"\n";
-    reload(&mut h, &mut c, &format!("{}{wallpaper}", v2_scale("2")));
+    reload(&mut h, &mut c, &format!("{}{WALLPAPER}", v2_scale("2")));
     assert_eq!(
         c.side.shells[t.shell].size,
         (900, 600),
@@ -667,8 +681,7 @@ fn programs_that_grew_past_the_work_area_step_down_apart_uncut_beside_a_screen_t
             "its own size stays"
         );
     }
-    let wallpaper = "[wallpaper]\nposition = \"center\"\n";
-    reload(&mut h, &mut c, &format!("{}{wallpaper}", v2_scale("2")));
+    reload(&mut h, &mut c, &format!("{}{WALLPAPER}", v2_scale("2")));
     assert_eq!(frames(&h), grown, "another setting moves none of them");
 }
 
@@ -688,6 +701,7 @@ fn a_lodged_window_that_resizes_itself_keeps_its_spot() {
     h.resize_self(&mut c, t, 600, 400);
     let r = frame(&h, t);
     assert_eq!((r.x, r.y), (lodged.x, lodged.y), "it keeps its spot");
+    assert_settled(&mut h, &mut c);
 }
 
 #[test]
@@ -773,6 +787,130 @@ fn a_frame_on_a_taken_spot_steps_away_from_the_room_edges_until_its_buttons_are_
         space(large, (true, true), &narrow),
         Rect::new(-80, 24, 800, 500),
         "a frame whose centre can't go left steps down"
+    );
+}
+
+#[test]
+fn a_window_held_against_the_right_edge_stays_when_another_is_dropped_on_its_buttons() {
+    let (mut h, mut c) = glass_two();
+    h.pointer_to(500.0, 500.0);
+    let a = open(&mut h, &mut c, 500, 300, (2420, 40));
+    let b = open(&mut h, &mut c, 500, 300, (1960, 60));
+    reload(&mut h, &mut c, &v2_scale("2"));
+    let held = frame(&h, a);
+    let area = h.state.usable_area(Some(&output(&h, "V-2")));
+    assert_eq!(held.right(), area.right(), "pushed against the right edge");
+    h.state.move_to(b.id, held.x, held.y);
+    h.roundtrip(&mut c);
+    let dropped = frame(&h, b);
+    reload(&mut h, &mut c, &format!("{}{WALLPAPER}", v2_scale("2")));
+    assert_eq!(
+        (frame(&h, a), frame(&h, b)),
+        (held, dropped),
+        "another setting moves neither"
+    );
+}
+
+#[test]
+fn always_open_here_on_a_lodged_window_names_the_screen_it_is_on() {
+    let mut h = Harness::new();
+    let a = h.output("A-1", 1920, 1080);
+    let b = h.output("B-1", 1920, 1080);
+    let mut c = h.connect();
+    let t = open(&mut h, &mut c, 400, 300, (2200, 300));
+    h.pointer_to(500.0, 500.0);
+    h.state.scene.remove_output(&b);
+    h.state.output_removed(&b);
+    h.roundtrip(&mut c);
+    assert_settled(&mut h, &mut c);
+    h.state.toggle_open_here(t.id);
+    let rule = (h.state.config.window_rules.iter())
+        .find(|r| r.app_id == "test.app")
+        .unwrap();
+    let r = frame(&h, t);
+    assert_eq!(
+        (rule.output.clone(), rule.position),
+        (h.state.monitor_id(&a).map(|m| m.0), Some((r.x, r.y))),
+        "the rule names A-1 and the window's place on it"
+    );
+}
+
+#[test]
+fn a_window_held_by_its_title_through_a_scale_change_is_spaced_when_let_go_and_stays() {
+    let (mut h, mut c) = glass_two();
+    let b = open(&mut h, &mut c, 500, 300, (2420, 40));
+    let t = open(&mut h, &mut c, 500, 300, (2420, 40));
+    let (x, y) = title(&h, t);
+    h.pointer_to(x, y);
+    h.button(LEFT, true);
+    let cfg = crate::config::Config::parse(&format!("{GLASS}{}", v2_scale("2"))).unwrap();
+    crate::configwatch::reload(&mut h.state, cfg);
+    h.until("the scale warm ends", |s| s.scale_warm.is_none());
+    h.roundtrip(&mut c);
+    h.button(LEFT, false);
+    h.roundtrip(&mut c);
+    assert_apart(&h, &[b, t]);
+    let let_go = (frame(&h, b), frame(&h, t));
+    reload(&mut h, &mut c, &format!("{}{WALLPAPER}", v2_scale("2")));
+    assert_eq!(
+        (frame(&h, b), frame(&h, t)),
+        let_go,
+        "another setting moves neither"
+    );
+}
+
+/// Press `t`'s title and drag it, with V-2 going to 200% halfway.
+fn drag_across_a_scale_change(h: &mut Harness, c: &mut TestClient, t: Toplevel) {
+    let (x, y) = title(h, t);
+    h.pointer_to(x, y);
+    h.button(LEFT, true);
+    for k in 1..=12 {
+        h.pointer_to(x - f64::from(10 * k), y + f64::from(5 * k));
+        if k == 6 {
+            let cfg = crate::config::Config::parse(&format!("{GLASS}{}", v2_scale("2"))).unwrap();
+            crate::configwatch::reload(&mut h.state, cfg);
+            h.until("the scale warm ends", |s| s.scale_warm.is_none());
+            h.roundtrip(c);
+        }
+    }
+}
+
+#[test]
+fn a_drag_a_scale_change_met_that_is_cancelled_leaves_the_window_where_it_was_let_go() {
+    let (mut h, mut c) = glass_two();
+    let t = open(&mut h, &mut c, 400, 300, (2100, 150));
+    drag_across_a_scale_change(&mut h, &mut c, t);
+    h.state.cancel_interaction_for(t.id);
+    h.button(LEFT, false);
+    h.roundtrip(&mut c);
+    let left = frame(&h, t);
+    reload(&mut h, &mut c, &format!("{}{WALLPAPER}", v2_scale("2")));
+    assert_eq!(frame(&h, t), left, "another setting leaves it there");
+}
+
+#[test]
+fn a_drag_a_scale_change_met_that_joins_a_tab_group_leaves_the_group_where_it_is() {
+    let (mut h, mut c) = glass_two();
+    let b = open(&mut h, &mut c, 400, 300, (2300, 100));
+    let t = open(&mut h, &mut c, 400, 300, (2100, 150));
+    drag_across_a_scale_change(&mut h, &mut c, t);
+    h.state.settle_moves();
+    h.state.tabs.drop = Some(crate::tabview::Drop {
+        dragged: t.id,
+        target: b.id,
+        slot: 1,
+        since: std::time::Instant::now(),
+        armed: true,
+    });
+    h.button(LEFT, false);
+    h.roundtrip(&mut c);
+    assert!(h.state.tabs.groups.group_of(t.id).is_some(), "joined");
+    let joined = (frame(&h, t), frame(&h, b));
+    reload(&mut h, &mut c, &format!("{}{WALLPAPER}", v2_scale("2")));
+    assert_eq!(
+        (frame(&h, t), frame(&h, b)),
+        joined,
+        "another setting leaves the group there"
     );
 }
 
