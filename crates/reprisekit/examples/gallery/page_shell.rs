@@ -338,6 +338,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
             id: id.into(),
             name: name.into(),
             icon: None,
+            tell: id.into(),
         };
         let mut ow = OpenWith::new(
             "New Text Document.txt",

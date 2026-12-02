@@ -509,6 +509,8 @@ openwith-title = Open With
 openwith-prompt = Choose the program you want to use to open this file:
 openwith-recommended = Recommended Programs:
 openwith-others = Other Programs:
+# A program whose name another listed program shares, told apart by its desktop entry's id.
+openwith-same-name = { $name } ({ $id })
 openwith-group = &Programs
 openwith-always = &Always use the selected program to open this kind of file
 openwith-browse = &Browse...

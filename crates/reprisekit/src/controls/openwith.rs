@@ -68,6 +68,8 @@ pub struct Program {
     pub id: String,
     pub name: String,
     pub icon: Option<String>,
+    /// What tells it from another program of its name: its desktop-file id's stem, or the path.
+    pub tell: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -145,7 +147,23 @@ pub struct OpenWith {
     rows: std::cell::Cell<usize>,
 }
 
+/// A program's row text: its name, with its id when another listed program has the name.
+fn row_name(p: &Program, names: &[String]) -> String {
+    if names.iter().filter(|n| **n == p.name).count() < 2 {
+        return p.name.clone();
+    }
+    tr!(
+        "openwith-same-name",
+        name = p.name.as_str(),
+        id = p.tell.as_str()
+    )
+}
+
 fn rows(recommended_programs: Vec<Program>, other_programs: Vec<Program>) -> Vec<Row<Program>> {
+    let names: Vec<String> = (recommended_programs.iter())
+        .chain(&other_programs)
+        .map(|p| p.name.clone())
+        .collect();
     let mut rows = Vec::new();
     for (label, programs) in [
         (recommended(), recommended_programs),
@@ -156,7 +174,7 @@ fn rows(recommended_programs: Vec<Program>, other_programs: Vec<Program>) -> Vec
         }
         rows.push(Row::Group(label));
         rows.extend(programs.into_iter().map(|p| Row::Item {
-            name: p.name.clone(),
+            name: row_name(&p, &names),
             data: p,
         }));
     }
@@ -757,6 +775,7 @@ mod tests {
             id: id.into(),
             name: name.into(),
             icon: Some("text-x-generic".into()),
+            tell: id.into(),
         }
     }
 
@@ -840,6 +859,26 @@ mod tests {
         assert!(o.ok_enabled());
         o.set_programs(vec![], vec![p("c", "C")]);
         assert_eq!(o.list.selected, None, "a list without A picks nothing");
+    }
+
+    #[test]
+    fn two_programs_of_one_name_show_their_ids() {
+        let mut o = OpenWith::new(
+            "page.html",
+            vec![p("firefox", "Firefox")],
+            vec![p("org.mozilla.firefox", "Firefox"), p("vim", "Vim")],
+        );
+        let names: Vec<&str> = (o.list.rows.iter())
+            .filter_map(|r| match r {
+                Row::Item { name, .. } => Some(name.as_str()),
+                Row::Group(_) => None,
+            })
+            .collect();
+        assert_eq!(
+            names,
+            ["Firefox (firefox)", "Firefox (org.mozilla.firefox)", "Vim"]
+        );
+        assert!(o.select_id("org.mozilla.firefox"));
     }
 
     #[test]
@@ -1091,6 +1130,7 @@ mod tests {
             id: "/usr/bin/nano".into(),
             name: "nano".into(),
             icon: Some(PROGRAM_ICON.into()),
+            tell: "/usr/bin/nano".into(),
         });
         assert_eq!(o.list.rows.len(), 4, "a header was added for it");
         assert_eq!(o.list.rows[2], Row::Group(others()));
@@ -1100,6 +1140,7 @@ mod tests {
             id: "/usr/bin/nano".into(),
             name: "nano".into(),
             icon: None,
+            tell: "/usr/bin/nano".into(),
         });
         assert_eq!(o.list.rows.len(), 4, "picked again, it is only selected");
         assert_eq!(o.list.selected, Some(3));

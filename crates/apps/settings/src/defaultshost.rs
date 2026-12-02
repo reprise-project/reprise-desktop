@@ -110,6 +110,7 @@ impl SettingsApp {
             id: apps[i].id.to_string(),
             name: apps[i].name.clone(),
             icon: apps[i].icon.clone(),
+            tell: apps[i].id.stem().into(),
         };
         let name = match &t.ext {
             Some(e) => format!("{} ({e})", t.description),

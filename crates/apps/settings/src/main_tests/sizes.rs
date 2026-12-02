@@ -531,6 +531,7 @@ fn the_start_menu_tree_permission_rows_and_chooser_rows_load_their_icons_at_the_
         id: "notes.desktop".into(),
         name: "Notes".into(),
         icon: Some("application-x-executable".into()),
+        tell: "notes".into(),
     };
     a.chooser = Some(Chooser {
         mime: "text/plain".into(),

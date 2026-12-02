@@ -1948,6 +1948,7 @@ impl Explorer {
             id: apps[i].id.to_string(),
             name: apps[i].name.clone(),
             icon: apps[i].icon.clone(),
+            tell: apps[i].id.stem().into(),
         };
         let mut ow = OpenWith::new(
             &file_label(&path),
