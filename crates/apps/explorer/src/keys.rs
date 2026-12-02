@@ -433,7 +433,7 @@ impl Explorer {
         }
         // Ctrl+Space: the focused entry joins or leaves the
         // selection without disturbing the rest. A bare Space is the
-        // preview's: type-ahead takes letters and digits alone.
+        // preview's, never type-ahead.
         if k.sym == SPACE
             && k.mods.ctrl
             && let Some(i) = self.sv.selection.focus
@@ -455,7 +455,7 @@ impl Explorer {
             .utf8
             .as_deref()
             .and_then(|s| s.chars().next())
-            .filter(|c| c.is_alphanumeric() && !k.mods.ctrl && !k.mods.alt);
+            .filter(|c| reprisekit::selection::types_ahead(*c) && !k.mods.ctrl && !k.mods.alt);
         if let Some(ch) = ch
             && shellview::type_ahead(&mut self.sv, ch)
         {
@@ -541,6 +541,48 @@ mod tests {
             mods: repriseapp::Mods { ctrl, shift, alt },
             edit: reprisekit::textedit::key_for(sym, ctrl, shift, utf8),
         }
+    }
+
+    #[test]
+    fn type_ahead_takes_a_prefix_with_dashes_digits_and_underscores() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        for n in 1..=400 {
+            std::fs::write(dir.path().join(format!("note-{n:03}.txt")), "").expect("write");
+        }
+        for name in ["alpha-one.txt", "alpha_three.txt"] {
+            std::fs::write(dir.path().join(name), "").expect("write");
+        }
+        let mut ctx = test_ctx();
+        let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let picked = |ex: &Explorer| {
+            let i = ex.sv.selection.picked().expect("one entry picked");
+            ex.sv.entries[i].name.clone()
+        };
+        let mut typed = |ex: &mut Explorer, text: &str| {
+            ex.sv.typed = Default::default();
+            for c in text.chars() {
+                let s = c.to_string();
+                ex.key_inner(key(c as u32, Some(&s), false, false, false), &mut ctx);
+            }
+        };
+        ex.sv.selection.set_only(Some(0));
+        for (text, want) in [
+            ("note-250", "note-250.txt"),
+            ("note-07", "note-070.txt"),
+            ("NOTE-2", "note-200.txt"),
+            ("note-39", "note-390.txt"),
+            ("alpha_t", "alpha_three.txt"),
+            ("alpha-", "alpha-one.txt"),
+        ] {
+            typed(&mut ex, text);
+            assert_eq!(picked(&ex), want, "typing {text}");
+        }
+        typed(&mut ex, "aaa");
+        assert_eq!(
+            picked(&ex),
+            "alpha_three.txt",
+            "one letter typed again steps through the two alpha names"
+        );
     }
 
     #[test]
