@@ -558,6 +558,28 @@ pub fn draw_perf_meter(
     text.draw(c, label, value, false, ink, Align::Center, px);
 }
 
+/// A peak meter in `r`: a sunken field lit from the foot to `level` (0 to 1), in the style's
+/// [`crate::perfart::PeakPainter`], else Classic's selection colour; greyed when not `enabled`.
+pub fn draw_peak_meter(c: &mut Canvas, p: &Paint, r: Rect, level: f64, enabled: bool) {
+    let inner = r.inset(2);
+    draw_field_frame(c, p, r, p.cs.window);
+    if let Some(paint) = p.look.style().and_then(|st| st.peak) {
+        let d = p.s * c.scale();
+        let art = paint(level, enabled, p.cs, inner.width, inner.height, d);
+        c.blit_over(inner.x * p.s, inner.y * p.s, &art.at_scale(c.scale()));
+        return;
+    }
+    let lit = (level.clamp(0.0, 1.0) * f64::from(inner.height)).round() as i32;
+    let ink = if enabled {
+        p.cs.hilight
+    } else {
+        p.cs.gray_text
+    };
+    c.fill_rect(inner.scaled(p.s), p.cs.window);
+    let bar = Rect::new(inner.x, inner.bottom() - lit, inner.width, lit);
+    c.fill_rect(bar.scaled(p.s), ink);
+}
+
 fn perf_look(p: &Paint) -> crate::perfart::PerfLook {
     (p.look.style().and_then(|st| st.perf)).unwrap_or(classic::perfgraph::LOOK)
 }
