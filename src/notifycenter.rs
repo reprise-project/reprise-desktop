@@ -380,6 +380,11 @@ fn key_of(sym: u32, mods: u32) -> Option<Key> {
         KEY_Menu => Key::Menu,
         KEY_F10 if mods == MOD_SHIFT => Key::Menu,
         KEY_Escape => Key::Escape,
+        KEY_Tab => Key::Tab {
+            back: mods & MOD_SHIFT != 0,
+        },
+        KEY_ISO_Left_Tab => Key::Tab { back: true },
+        KEY_space => Key::Space,
         _ => return None,
     })
 }
@@ -400,28 +405,24 @@ fn apply(state: &mut State, event: Event) {
             close(state);
         }
         Event::Menu(id) => {
-            let cm = state.config.theme.controls();
-            let Some(v) = state.notify.center.as_ref() else {
-                return;
-            };
-            let row = v.model.list.selected.and_then(|i| v.model.row_rect(i, &cm));
-            if let Some(r) = row {
-                open_row_menu(state, id, (v.at.0 + r.x, v.at.1 + r.bottom()));
+            if let Some(at) = menu_point(state) {
+                open_row_menu(state, id, at);
             }
         }
         Event::GroupMenu(key) => {
-            let cm = state.config.theme.controls();
-            let Some(v) = state.notify.center.as_ref() else {
-                return;
-            };
-            let row = v.model.list.selected.and_then(|i| v.model.row_rect(i, &cm));
-            if let Some(r) = row {
-                let at = (v.at.0 + r.x, v.at.1 + r.bottom());
+            if let Some(at) = menu_point(state) {
                 open_program_menu(state, key, at);
             }
         }
         Event::Close => close(state),
     }
+}
+
+/// Where the Menu key opens the selected row's menu, layout px.
+fn menu_point(state: &State) -> Option<(i32, i32)> {
+    let v = state.notify.center.as_ref()?;
+    let (x, y) = v.model.menu_point(&state.config.theme.controls())?;
+    Some((v.at.0 + x, v.at.1 + y))
 }
 
 /// A program's switches in its menu in the history, in row order.
@@ -739,6 +740,49 @@ mod tests {
             h.state.notify.center.is_none(),
             "the history closed after it"
         );
+    }
+
+    #[test]
+    fn tab_reaches_do_not_disturb_and_clear_all_and_the_menu_key_opens_under_the_rows_label() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut invite = mail(1);
+        invite.actions = vec![("accept".into(), "Accept".into())];
+        crate::notifyview::show(&mut h.state, invite);
+        toggle_answering(&mut h.state);
+        key(&mut h.state, KEY_Menu, 0);
+        let v = h.state.notify.center.as_ref().expect("the history opens");
+        let cm = h.state.config.theme.controls();
+        let i = v.model.list.selected.expect("the invite is selected");
+        let row = v.model.row_rect(i, &cm).expect("its row is in view");
+        let (x, y) = v.model.menu_point(&cm).expect("a point under its label");
+        assert!(
+            x > row.x + 16,
+            "right of the row's icon, not at the list's edge"
+        );
+        assert_eq!(y, row.bottom());
+        let menu = h
+            .state
+            .menus
+            .first()
+            .expect("the Menu key lists its actions");
+        assert_eq!((menu.x, menu.y), (v.at.0 + x, v.at.1 + y));
+        h.state.close_menu();
+
+        key(&mut h.state, KEY_ISO_Left_Tab, MOD_SHIFT);
+        key(&mut h.state, KEY_space, 0);
+        assert!(
+            h.state.notify.log.dnd,
+            "Shift+Tab, Space: Do not disturb is on"
+        );
+        key(&mut h.state, KEY_Tab, 0);
+        key(&mut h.state, KEY_Tab, 0);
+        key(&mut h.state, KEY_Return, 0);
+        assert!(
+            h.state.notify.log.get(1).is_none(),
+            "Tab, Tab, Enter: Clear All"
+        );
+        assert!(is_open(&h.state), "the history stays open");
     }
 
     #[test]
