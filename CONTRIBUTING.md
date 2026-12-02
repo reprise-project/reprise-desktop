@@ -26,7 +26,7 @@ Pixel tests pin Wine 9.0 Tahoma, Noto Sans 2.015, Noto Color Emoji 2.051 and Dej
 
     scripts/pin-env cargo nextest run --workspace
 
-`scripts/pin-env` sets `REPRISE_TEST_FONTS` (using `scripts/test-fonts.sh`) and `REPRISE_TEST_STRICT=1` under a DejaVu-only fontconfig. Pixel tests fail without `REPRISE_TEST_FONTS` or if they load an unlisted font. Painters that request another family take the font as a parameter so tests can pass Tahoma.
+`scripts/pin-env` sets `REPRISE_TEST_FONTS` (using `scripts/test-fonts.sh`) and `REPRISE_TEST_STRICT=1` under a DejaVu-only fontconfig, and clears every locale variable as CI sets none. Pixel tests fail without `REPRISE_TEST_FONTS` or if they load an unlisted font. Painters that request another family take the font as a parameter so tests can pass Tahoma.
 
 - **D-Bus fakes.** Serve fakes with `Builder::serve_at` or `reprisebus::testbus::serve` instead of `ObjectServer::at` (`crates/reprisebus/tests/served.rs` enforces this). Connect with `testbus::connect` (10 s timeout).
 - **Pixel-neutral changes.** Run `scripts/pixels-unchanged.sh [--with-blue] BASE` to confirm no gallery or preview PNG changed.
