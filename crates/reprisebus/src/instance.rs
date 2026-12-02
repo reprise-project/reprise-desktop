@@ -4,11 +4,15 @@
 //! The later start's xdg-activation token and its by-key mark ride along as
 //! platform data ([`Handoff`]), so the running copy can raise its window with
 //! them. A start without a token (typed in a terminal) gets the compositor's for it.
+//! A copy that claimed with [`claim_live`] answers only once its event loop has taken the
+//! request ([`Requests::next`]), so a later start whose request a hung copy never takes runs
+//! alone.
 
 use crate::mutex::lock;
 use crate::peer::HostOnly;
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -102,8 +106,24 @@ pub enum Claim {
 
 type Wake = Arc<Mutex<Option<Box<dyn Fn() + Send>>>>;
 
+/// Settled once by whichever side comes first: the event loop taking a [`claim_live`] request,
+/// or the owner giving up on it.
+#[derive(Clone, Default)]
+struct Settled(Arc<AtomicBool>);
+
+impl Settled {
+    /// Whether this call settled it.
+    fn settle(&self) -> bool {
+        !self.0.swap(true, Ordering::AcqRel)
+    }
+
+    fn is_settled(&self) -> bool {
+        self.0.load(Ordering::Acquire)
+    }
+}
+
 pub struct Requests {
-    rx: Receiver<Request>,
+    rx: Receiver<(Request, Option<Settled>)>,
     wake: Wake,
 }
 
@@ -114,8 +134,15 @@ impl Requests {
         *lock(&self.wake) = Some(Box::new(wake));
     }
 
+    /// The next request, taken: a [`claim_live`] owner answers its caller now. One its owner gave
+    /// up on is skipped, as its caller runs alone.
     pub fn next(&self) -> Option<Request> {
-        self.rx.try_recv().ok()
+        loop {
+            let (req, settled) = self.rx.try_recv().ok()?;
+            if settled.is_none_or(|s| s.settle()) {
+                return Some(req);
+            }
+        }
     }
 }
 
@@ -124,21 +151,30 @@ impl Requests {
 /// copy runs alone. The first copy owns the name again on each session bus connection made after
 /// its own closes.
 pub fn claim(name: &str, action: Option<(String, Vec<String>)>) -> Claim {
-    claim_on(name, action, crate::session)
+    claim_on(name, action, None, crate::session)
+}
+
+/// [`claim`] for a program whose window must come up even while its running copy hangs: the
+/// owner answers a later start once its event loop takes the request, and a start with no
+/// answer within `within` runs alone.
+pub fn claim_live(name: &str, action: Option<(String, Vec<String>)>, within: Duration) -> Claim {
+    claim_on(name, action, Some(within), crate::session)
 }
 
 fn claim_on(
     name: &str,
     action: Option<(String, Vec<String>)>,
+    live: Option<Duration>,
     connect: impl Fn() -> zbus::Result<Connection> + Send + 'static,
 ) -> Claim {
-    claim_in(name, action, connect, Path::new("/proc"))
+    claim_in(name, action, live, connect, Path::new("/proc"))
 }
 
 /// [`claim_on`] judging the owner by its process under `proc`.
 fn claim_in(
     name: &str,
     action: Option<(String, Vec<String>)>,
+    live: Option<Duration>,
     connect: impl Fn() -> zbus::Result<Connection> + Send + 'static,
     proc: &Path,
 ) -> Claim {
@@ -155,6 +191,7 @@ fn claim_in(
         tx,
         wake: wake.clone(),
         host_only: HostOnly::default(),
+        live: live.map(owner_wait),
     };
     match own(&conn, name, app.clone()) {
         Ok(true) => {
@@ -175,7 +212,7 @@ fn claim_in(
         log::warn!("{name} is owned by a sandboxed program, which gets nothing; running alone");
         return Claim::Alone;
     }
-    match hand(&conn, &owner, name, action) {
+    match hand(&conn, &owner, name, action, live) {
         Ok(()) => Claim::Handed,
         Err(e) => {
             log::warn!("the running copy of {name} did not answer: {e}");
@@ -185,35 +222,57 @@ fn claim_in(
 }
 
 /// Sends `action` (None: Activate) and this start's [`Handoff`] to `name`'s object at the
-/// checked unique name `owner`, as the well-known name may change hands meanwhile.
+/// checked unique name `owner`, as the well-known name may change hands meanwhile. With `live`,
+/// an answer later than that is an error.
 fn hand(
     conn: &Connection,
     owner: &str,
     name: &str,
     action: Option<(String, Vec<String>)>,
+    live: Option<Duration>,
 ) -> zbus::Result<()> {
     let path = path(name);
     let data = Handoff::from_env().platform_data();
-    match action {
-        Some((action, params)) => {
-            let params: Vec<Variant> = params.into_iter().map(Variant::from).collect();
-            crate::wait(conn.call_method(
-                Some(owner),
-                path.as_str(),
-                Some(INTERFACE),
-                "ActivateAction",
-                &(action, params, data),
-            ))
+    let call = async {
+        match action {
+            Some((action, params)) => {
+                let params: Vec<Variant> = params.into_iter().map(Variant::from).collect();
+                conn.call_method(
+                    Some(owner),
+                    path.as_str(),
+                    Some(INTERFACE),
+                    "ActivateAction",
+                    &(action, params, data),
+                )
+                .await
+            }
+            None => {
+                conn.call_method(
+                    Some(owner),
+                    path.as_str(),
+                    Some(INTERFACE),
+                    "Activate",
+                    &(data,),
+                )
+                .await
+            }
         }
-        None => crate::wait(conn.call_method(
-            Some(owner),
-            path.as_str(),
-            Some(INTERFACE),
-            "Activate",
-            &(data,),
-        )),
-    }
-    .map(drop)
+        .map(drop)
+    };
+    let Some(within) = live else {
+        return crate::wait(call);
+    };
+    let late = async {
+        async_io::Timer::after(within).await;
+        Err(zbus::Error::Failure(format!("no answer within {within:?}")))
+    };
+    crate::wait(futures_lite::future::or(call, late))
+}
+
+/// How long a [`claim_live`] owner waits for its event loop to take a request: short of its
+/// caller's `within`, so the caller hears the refusal before it gives up on its own.
+fn owner_wait(within: Duration) -> Duration {
+    within.saturating_sub(Duration::from_millis(300))
 }
 
 /// Serves `app` on `conn`, then asks for `name`: whether this copy owns it. Served first, so no
@@ -280,22 +339,26 @@ const MINT_WAIT: Duration = Duration::from_secs(1);
 
 #[derive(Clone)]
 struct Application {
-    tx: Sender<Request>,
+    tx: Sender<(Request, Option<Settled>)>,
     wake: Wake,
     host_only: HostOnly,
+    /// For a [`claim_live`] owner, how long a call waits for the event loop to take its request.
+    live: Option<Duration>,
 }
 
 impl Application {
     /// Hands the request on with the compositor's token for its caller, given while the caller's
     /// process holds the keyboard ([`crate::tray::activation_for`]), else the one it brought (which
-    /// may be spent: a shell can inherit its terminal's).
+    /// may be spent: a shell can inherit its terminal's). A [`claim_live`] owner then waits for
+    /// its event loop to take it, and refuses the call when the loop does not in time.
     async fn send(
         &self,
         conn: &Connection,
         header: &Header<'_>,
         action: Option<(String, Vec<String>)>,
         data: &HashMap<String, OwnedVariant>,
-    ) {
+    ) -> zbus::fdo::Result<()> {
+        let start = Instant::now();
         let mut handoff = Handoff::from_platform_data(data);
         if let Some(caller) = header.sender() {
             let minted = crate::tray::activation_for(conn, caller);
@@ -308,11 +371,29 @@ impl Application {
                 handoff.token = Some(t);
             }
         }
-        if self.tx.send(Request { action, handoff }).is_ok()
+        let settled = self.live.map(|_| Settled::default());
+        if self
+            .tx
+            .send((Request { action, handoff }, settled.clone()))
+            .is_ok()
             && let Some(wake) = &*lock(&self.wake)
         {
             wake();
         }
+        let (Some(wait), Some(settled)) = (self.live, settled) else {
+            return Ok(());
+        };
+        let until = start + wait;
+        while !settled.is_settled() && Instant::now() < until {
+            async_io::Timer::after(Duration::from_millis(20)).await;
+        }
+        if settled.settle() {
+            log::warn!("the event loop did not take a request within {wait:?}; refused");
+            return Err(zbus::fdo::Error::Failed(
+                "the running copy is not answering".into(),
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -325,8 +406,7 @@ impl Application {
         platform_data: HashMap<String, OwnedVariant>,
     ) -> zbus::fdo::Result<()> {
         self.host_only.check(conn, &header).await?;
-        self.send(conn, &header, None, &platform_data).await;
-        Ok(())
+        self.send(conn, &header, None, &platform_data).await
     }
 
     /// Files are not something a Reprise program opens this way; the
@@ -339,8 +419,7 @@ impl Application {
         platform_data: HashMap<String, OwnedVariant>,
     ) -> zbus::fdo::Result<()> {
         self.host_only.check(conn, &header).await?;
-        self.send(conn, &header, None, &platform_data).await;
-        Ok(())
+        self.send(conn, &header, None, &platform_data).await
     }
 
     async fn activate_action(
@@ -357,8 +436,7 @@ impl Application {
             .filter_map(|v| <&str>::try_from(&**v).ok().map(str::to_string))
             .collect();
         self.send(conn, &header, Some((action_name, params)), &platform_data)
-            .await;
-        Ok(())
+            .await
     }
 }
 
@@ -449,6 +527,7 @@ mod tests {
             tx,
             wake: Wake::default(),
             host_only: HostOnly::under(proc),
+            live: None,
         };
         let path = path("org.example.App");
         let server_name = server.unique_name().unwrap().to_string();
@@ -465,7 +544,7 @@ mod tests {
                 _ => call(&caller, to, &(data,)).await,
             }
         });
-        (reply, rx.try_iter().collect())
+        (reply, rx.try_iter().map(|(r, _)| r).collect())
     }
 
     /// A first copy whose bus went away owns its name on the bus that replaced it, where a later
@@ -482,7 +561,7 @@ mod tests {
             crate::connect(zbus::connection::Builder::address(address.as_str()))
         };
         let name = "org.example.Single";
-        let Claim::First(requests) = claim_on(name, None, connect.clone()) else {
+        let Claim::First(requests) = claim_on(name, None, None, connect.clone()) else {
             panic!("the first start owns the name");
         };
         let Some(second) = crate::testbus::bus() else {
@@ -497,8 +576,51 @@ mod tests {
             assert!(Instant::now() < until, "the name is owned again");
             std::thread::sleep(Duration::from_millis(50));
         }
-        assert!(matches!(claim_on(name, None, connect), Claim::Handed));
+        assert!(matches!(claim_on(name, None, None, connect), Claim::Handed));
         assert_eq!(requests.next(), Some(Request::default()));
+    }
+
+    /// A [`claim_live`] owner whose event loop never takes a request refuses it in time, so the
+    /// later start runs alone and the loop passes the request by; one whose loop takes it
+    /// answers, and the later start exits.
+    #[test]
+    fn a_live_owner_answers_once_its_loop_takes_the_request() {
+        let Some(bus) = crate::testbus::bus() else {
+            return;
+        };
+        let address = bus.1.clone();
+        let connect = move || crate::connect(zbus::connection::Builder::address(address.as_str()));
+        let name = "org.example.Live";
+        let within = Duration::from_secs(2);
+        let Claim::First(requests) = claim_on(name, None, Some(within), connect.clone()) else {
+            panic!("the first start owns the name");
+        };
+        let started = Instant::now();
+        assert!(matches!(
+            claim_on(name, None, Some(within), connect.clone()),
+            Claim::Alone
+        ));
+        assert!(
+            started.elapsed() < within,
+            "refused before the start gives up"
+        );
+        assert_eq!(requests.next(), None, "the refused request is passed by");
+
+        let taker = std::thread::spawn(move || {
+            let until = Instant::now() + Duration::from_secs(10);
+            while Instant::now() < until {
+                if let Some(r) = requests.next() {
+                    return Some(r);
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            None
+        });
+        assert!(matches!(
+            claim_on(name, None, Some(within), connect),
+            Claim::Handed
+        ));
+        assert_eq!(taker.join().unwrap(), Some(Request::default()));
     }
 
     #[test]
@@ -509,17 +631,17 @@ mod tests {
         let address = bus.1.clone();
         let connect = move || crate::connect(zbus::connection::Builder::address(address.as_str()));
         let name = "org.example.Shadowed";
-        let Claim::First(requests) = claim_on(name, None, connect.clone()) else {
+        let Claim::First(requests) = claim_on(name, None, None, connect.clone()) else {
             panic!("the first start owns the name");
         };
         let sandboxed = crate::peer::tests::sandboxed_proc();
         let action = Some(("new".to_string(), Vec::new()));
         assert!(matches!(
-            claim_in(name, action, connect.clone(), sandboxed.path()),
+            claim_in(name, action, None, connect.clone(), sandboxed.path()),
             Claim::Alone
         ));
         assert_eq!(requests.next(), None, "the owner heard nothing");
-        assert!(matches!(claim_on(name, None, connect), Claim::Handed));
+        assert!(matches!(claim_on(name, None, None, connect), Claim::Handed));
         assert_eq!(requests.next(), Some(Request::default()));
     }
 
@@ -537,6 +659,7 @@ mod tests {
                 tx,
                 wake: Wake::default(),
                 host_only: HostOnly::default(),
+                live: None,
             };
             zbus::block_on(crate::testbus::serve(conn, path(name).as_str(), app));
             rx
@@ -546,7 +669,7 @@ mod tests {
         let owner = crate::wait(crate::peer::owner(&caller, name)).unwrap();
         zbus::block_on(checked.release_name(name)).unwrap();
         zbus::block_on(later.request_name(name)).unwrap();
-        hand(&caller, &owner, name, None).unwrap();
+        hand(&caller, &owner, name, None, None).unwrap();
         assert_eq!(heard_checked.try_iter().count(), 1, "the checked owner");
         assert_eq!(heard_later.try_iter().count(), 0, "the name's next owner");
     }
@@ -584,6 +707,7 @@ mod tests {
             tx,
             wake: Wake::default(),
             host_only: HostOnly::under(std::path::Path::new("/proc")),
+            live: None,
         };
         let path = path("org.example.App");
         let server_name = server.unique_name().unwrap().to_string();
@@ -600,7 +724,7 @@ mod tests {
             }
         });
         (
-            rx.try_iter().map(|r| r.handoff.token).collect(),
+            rx.try_iter().map(|(r, _)| r.handoff.token).collect(),
             caller_name,
         )
     }
