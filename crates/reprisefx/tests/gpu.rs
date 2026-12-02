@@ -448,6 +448,103 @@ fn holes_and_the_margin_show_the_backdrop_untouched() {
     assert_ne!(p.at(100, 125), pattern(100, 125), "below the hole is glass");
 }
 
+/// A frame drawn from a source shows what lies behind its window, not the window's own client
+/// the backdrop holds: beside a black client (its hole) on a white backdrop each edge of the
+/// frame stays white.
+#[test]
+fn a_frame_over_a_source_reads_past_its_own_client() {
+    let Some(mut r) = rig(320, 200) else { return };
+    let s = plain(Material::Frosted);
+    let shape = rect(40, 20, 240, 160);
+    let edges = [
+        (47, 110, "left"),
+        (272, 110, "right"),
+        (160, 51, "top"),
+        (160, 172, "bottom"),
+        (47, 51, "top-left"),
+    ];
+    for scale in [1.0, 2.0] {
+        let p = frame_beside_client(&mut r, &s, shape, rect(48, 52, 224, 120), scale);
+        assert_white(&p, &s, &edges, &format!("scale {scale}"));
+    }
+}
+
+/// A client that runs to the output's foot: lookups beside it near the last row move out
+/// sideways and stay on the output, so the frame stays white down to that row.
+#[test]
+fn a_frame_beside_a_client_flush_with_the_output_edge_reads_past_it() {
+    let Some(mut r) = rig(320, 200) else { return };
+    let s = plain(Material::Frosted);
+    let p = frame_beside_client(
+        &mut r,
+        &s,
+        rect(0, 0, 320, 200),
+        rect(40, 40, 240, 160),
+        1.0,
+    );
+    let edges = [
+        (39, 120, "left"),
+        (280, 120, "right"),
+        (160, 39, "top"),
+        (39, 199, "left foot"),
+        (280, 199, "right foot"),
+    ];
+    assert_white(&p, &s, &edges, "flush");
+}
+
+/// Glass from a source over `shape` with a black client in `hole` on a white backdrop, drawn
+/// at `scale` over a black frame.
+fn frame_beside_client(
+    r: &mut Rig,
+    s: &Settings,
+    shape: Rectangle<i32, Physical>,
+    hole: Rectangle<i32, Physical>,
+    scale: f64,
+) -> Shot {
+    let black = r.backdrop(|_, _| [0; 3]);
+    let d = blur::backdrop_downscale(scale);
+    let back = downscaled_backdrop(r, d, |x, y| match hole.contains((x * d, y * d)) {
+        true => [0; 3],
+        false => [255; 3],
+    });
+    let u = Update {
+        backdrop: &back,
+        changed: &[],
+        settings: s,
+        quality: Quality::Full,
+        needed: None,
+        output: r.size,
+        scale,
+        hold: false,
+    };
+    let mut picture = Picture::new();
+    picture
+        .update(&mut r.renderer, &r.fx, &u)
+        .expect("the picture blurs");
+    let src = picture.source().expect("a drawn picture");
+    let shapes = [Shape::rect(shape)];
+    let holes = [hole];
+    let f = GlassFrame {
+        source: Some(&src),
+        scale,
+        ..r.frame(&shapes, &holes, s)
+    };
+    r.frames = 0;
+    r.render(vec![Glass::new().element(&r.fx, &f).unwrap()], &black)
+        .0
+}
+
+fn assert_white(p: &Shot, s: &Settings, edges: &[(i32, i32, &str)], case: &str) {
+    let white = lifted(s, Surface::Active, [255; 3]);
+    for &(x, y, edge) in edges {
+        assert!(
+            near(p.at(x, y), white, 8.0),
+            "{case}: the {edge} edge beside the client is white: {:?}",
+            p.at(x, y)
+        );
+    }
+}
+
 #[test]
 fn a_rounded_corner_leaves_its_outside_clear() {
     let Some(mut r) = rig(160, 120) else { return };
@@ -890,7 +987,8 @@ fn a_picture_blurs_a_change_once_it_is_needed() {
 
 /// Glass over a source draws what glass over a frame holding the same
 /// backdrop does: a frame of 2x2 blocks downscales to the source's
-/// texels exactly.
+/// texels exactly. (With a hole the two part: only a source holds the
+/// hole's own content, which its lookups keep clear of.)
 #[test]
 fn glass_over_a_source_is_glass_over_the_same_frame() {
     let Some(mut r) = rig(240, 160) else { return };
@@ -899,7 +997,7 @@ fn glass_over_a_source_is_glass_over_the_same_frame() {
         rect: rect(40, 30, 140, 90),
         radii: [14.0, 0.0, 8.0, 4.0],
     }];
-    let holes = [rect(56, 54, 100, 50)];
+    let holes = [];
     let frame = r.backdrop(|x, y| detail(x / 2, y / 2));
     let f = GlassFrame {
         surface: Some(Surface::Active),
@@ -1776,10 +1874,12 @@ fn glass_shrunk_to_half_resolution_is_the_glass_on_the_output_downscaled() {
         .renderer
         .create_buffer(Fourcc::Abgr8888, (half.w, half.h).into())
         .expect("a half-resolution target");
+    // The lookups' move out from the hole curves the ramp near it, so a 2x2 mean and the
+    // shrunk pixel's one lookup part by a little more there.
     for (material, within) in [
-        (Material::Frosted, 2),
-        (Material::Smoked, 2),
-        (Material::Molten, 6),
+        (Material::Frosted, 4),
+        (Material::Smoked, 4),
+        (Material::Molten, 7),
     ] {
         let s = plain(material);
         let mut picture = Picture::new();

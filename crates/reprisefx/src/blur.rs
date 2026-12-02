@@ -67,6 +67,12 @@ pub fn reach(blur: u8, material: Material, quality: Quality, scale: f64) -> i32 
     p.factor * (2 * p.pairs as i32 + 2)
 }
 
+/// [`Plan::keep_reach`]: how far a lookup from a backdrop source at the edge of a glass's first
+/// hole moves out, in physical pixels.
+pub fn keep_reach(blur: u8, material: Material, quality: Quality, scale: f64) -> i32 {
+    Plan::new(blur, material, quality, scale).keep_reach()
+}
+
 pub fn texel(blur: u8, material: Material, quality: Quality, scale: f64) -> i32 {
     Plan::new(blur, material, quality, scale).factor
 }
@@ -94,6 +100,13 @@ impl Plan {
             sigma,
             pairs: (3.0 * sigma / 2.0).ceil().clamp(1.0, MAX_PAIRS),
         }
+    }
+
+    /// How far out from the glass's first hole (a window's own client) a lookup from a backdrop
+    /// source at the hole's edge moves, in physical pixels: two sigmas, past which a Gaussian
+    /// reads under 3%, and a texel each for the downscale and the linear upscale.
+    pub fn keep_reach(&self) -> i32 {
+        (2.0 * self.sigma * self.factor as f32).ceil() as i32 + 2 * self.factor
     }
 }
 

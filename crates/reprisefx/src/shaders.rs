@@ -71,7 +71,11 @@ void main() {
 /// distance field), nothing outside. The caller cuts holes by leaving them out
 /// of the drawn damage.
 ///
-/// Molten first moves the lookup out along the lens box's normal by
+/// A lookup within `2·keep_reach` of the kept box (the window's own client in the blurred
+/// backdrop) first moves out from it, from `keep_reach` at its edge easing to none, so the blur
+/// reads what lies behind the window rather than the window.
+///
+/// Molten then moves the lookup out along the lens box's normal by
 /// `strength · (1 - smoothstep(0, band, depth))²`, red a little farther and
 /// blue less, and saturates what it reads. After the lift the edge darkens a
 /// little just inside and the highlight (rim and glow, brightest where the
@@ -113,6 +117,10 @@ uniform float material;
 uniform vec4 lens;
 // The box whose edges bend, shape-local: top-left (xy) and size (zw).
 uniform vec4 lens_box;
+// The box the lookups keep clear of, shape-local: top-left (xy) and size (zw); and how far out a
+// lookup at its edge moves, in framebuffer pixels (0 keeps nothing).
+uniform vec4 keep;
+uniform float keep_reach;
 
 float sd_round_box(vec2 p, vec2 half_size, vec4 r) {
     float rr = p.x > 0.0 ? (p.y > 0.0 ? r.z : r.y) : (p.y > 0.0 ? r.w : r.x);
@@ -125,10 +133,33 @@ float sd_lens(vec2 p) {
     return sd_round_box(p - lens_box.xy - h, h, radii);
 }
 
+// How far the lookup at p moves out from the kept box: along the outward normal, by
+// keep_reach at its edge easing to none at twice that, so nearer points never pass farther ones.
+vec2 kept(vec2 p) {
+    if (keep_reach <= 0.0) {
+        return vec2(0.0);
+    }
+    vec2 h = keep.zw * 0.5;
+    vec2 q = p - keep.xy - h;
+    vec2 e = abs(q) - h;
+    vec2 o = max(e, 0.0);
+    float d = length(o);
+    if (d >= 2.0 * keep_reach) {
+        return vec2(0.0);
+    }
+    vec2 n = e.x > e.y ? vec2(sign(q.x), 0.0) : vec2(0.0, sign(q.y));
+    if (d > 1e-3) {
+        n = sign(q) * o / d;
+    }
+    float t = 1.0 - d / (2.0 * keep_reach);
+    return n * keep_reach * t * t;
+}
+
 void main() {
     vec2 p = cap.xy + v_coords * cap.zw;
     float d = sd_round_box(p - size * 0.5, size * 0.5, radii);
     float cover = clamp(0.5 - d, 0.0, 1.0);
+    vec2 uv = v_coords + kept(p) / cap.zw;
     vec3 b;
     float light = 0.0;
     float shade = 0.0;
@@ -142,9 +173,9 @@ void main() {
         float depth = max(-sd_lens(p), 0.0);
         float t = 1.0 - smoothstep(0.0, lens.x, depth);
         vec2 bend = n * (lens.y * t * t) / cap.zw;
-        b = vec3(texture2D(tex, v_coords + bend * (1.0 + DISPERSION)).r,
-                 texture2D(tex, v_coords + bend).g,
-                 texture2D(tex, v_coords + bend * (1.0 - DISPERSION)).b);
+        b = vec3(texture2D(tex, uv + bend * (1.0 + DISPERSION)).r,
+                 texture2D(tex, uv + bend).g,
+                 texture2D(tex, uv + bend * (1.0 - DISPERSION)).b);
         float g = dot(b, vec3(0.299, 0.587, 0.114));
         b = clamp(g + (b - g) * VIBRANCE, 0.0, 1.0);
         vec2 to_light = vec2(-sin(radians(LIGHT_ANGLE)), -cos(radians(LIGHT_ANGLE)));
@@ -160,7 +191,7 @@ void main() {
         float s = (depth - SHADE_AT * lens.w) / (SHADE_WIDTH * lens.w);
         shade = SHADE * exp(-s * s);
     } else {
-        b = texture2D(tex, v_coords).rgb;
+        b = texture2D(tex, uv).rgb;
     }
     float l = dot(b, vec3(0.299, 0.587, 0.114));
     vec3 c = clamp(b + lift.y * (colour * l - lift.x * b - (colour - lift.x) * 0.5), 0.0, 1.0);
@@ -625,6 +656,8 @@ impl Programs {
                 UniformName::new("material", UniformType::_1f),
                 UniformName::new("lens", UniformType::_4f),
                 UniformName::new("lens_box", UniformType::_4f),
+                UniformName::new("keep", UniformType::_4f),
+                UniformName::new("keep_reach", UniformType::_1f),
             ],
         )?;
         let streak = renderer.compile_custom_texture_shader(

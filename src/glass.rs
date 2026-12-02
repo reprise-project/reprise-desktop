@@ -1256,6 +1256,10 @@ impl Reads {
             reprisefx::blur::texel(s.blur, s.material, pass.quality, scale),
             reprisefx::blur::reach(s.blur, s.material, pass.quality, scale),
         );
+        let keep = match pane.holes.is_empty() {
+            true => 0,
+            false => reprisefx::blur::keep_reach(s.blur, s.material, pass.quality, scale),
+        };
         let output = Rectangle::from_size(seen);
         let mut out = Reads {
             needed: Vec::new(),
@@ -1264,7 +1268,8 @@ impl Reads {
         };
         for shape in &pane.shapes {
             let r = to(shape.rect);
-            let past = Lens::new(s.material, r, seen, scale).map_or(0, |l| l.reach()) + pass.lead;
+            let past =
+                Lens::new(s.material, r, seen, scale).map_or(0, |l| l.reach()) + keep + pass.lead;
             for part in r.subtract_rects(holes.iter().copied()) {
                 let grow = |g: i32| {
                     Rectangle::new(
@@ -1295,13 +1300,19 @@ impl Reads {
 
 /// What `pane` reads beneath it at `scale`, pane-local and logical: each shape's part outside the
 /// holes grown by what its picture's texels read (one texel, then the blur's reach) at either
-/// quality and the lens's reach, a pixel more for rounding.
+/// quality, the lens's reach and the lookups' move out from the first hole, a pixel more for
+/// rounding.
 fn reads_beneath(pane: &Pane, pass: &Pass, scale: f64) -> Vec<Rectangle<i32, Logical>> {
     let s = &pass.settings;
     let blur = [Quality::Full, Quality::Coarse]
         .map(|q| {
+            let keep = match pane.holes.is_empty() {
+                true => 0,
+                false => reprisefx::blur::keep_reach(s.blur, s.material, q, scale),
+            };
             reprisefx::blur::reach(s.blur, s.material, q, scale)
                 + reprisefx::blur::texel(s.blur, s.material, q, scale)
+                + keep
         })
         .into_iter()
         .max()
