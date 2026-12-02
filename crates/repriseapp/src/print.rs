@@ -77,6 +77,8 @@ enum Open {
         laid: Option<Arc<Laid>>,
         /// Asks the drawing thread for a page at a size; dropped, it ends the thread.
         pages: Sender<(u32, (u32, u32))>,
+        /// The window's client size when it opens ([`printpreview::open_size`]).
+        size: (i32, i32),
     },
 }
 
@@ -216,11 +218,13 @@ impl Printing {
         let (pages, wanted) = std::sync::mpsc::channel();
         let mut preview = Box::new(Preview::new(self.setup.size()));
         preview.page = page;
+        let size = printpreview::open_size(preview.paper, self.forms.text, ctx.output_size);
         self.open = Some(Open::Preview {
             preview,
             ask,
             laid: None,
             pages,
+            size,
         });
         let poster = self.poster(ctx);
         let setup = self.setup.clone();
@@ -290,10 +294,10 @@ impl Printing {
                 fixed: true,
                 modal: true,
             }],
-            Some(Open::Preview { .. }) => vec![Child {
+            Some(Open::Preview { size, .. }) => vec![Child {
                 id: PREVIEW,
                 title: kit_tr!("printpreview-title"),
-                size: units.size(printpreview::CLIENT),
+                size: *size,
                 fixed: false,
                 modal: true,
             }],
