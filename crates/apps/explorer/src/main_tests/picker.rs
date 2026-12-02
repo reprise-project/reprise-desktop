@@ -456,3 +456,37 @@ fn a_folder_move_refills_the_folders_panes_source_and_target() {
     );
     assert!(labels(&ex, &to).is_empty(), "and takes it from the target");
 }
+
+#[test]
+fn the_pickers_tree_leaves_out_the_recycle_bin_and_network() {
+    let mut ctx = test_ctx();
+    let (_dir, mut ex) = browse_fixture(&mut ctx);
+    for pick in [
+        crate::browse::Pick::Extract,
+        crate::browse::Pick::Copy,
+        crate::browse::Pick::Move,
+    ] {
+        ex.open_browse(pick, &mut ctx);
+        wake_until(
+            &mut ex,
+            &mut ctx,
+            |ex| matches!(ex.dialog(), Some(Dialog::Browse(b)) if b.walking.is_none()),
+        );
+        let Some(Dialog::Browse(b)) = ex.dialog() else {
+            panic!("the Browse dialog is what is up");
+        };
+        let desktop: Vec<&Place> = (b.bf.tree.roots[0].children.iter())
+            .map(|n| &b.places[n.id as usize])
+            .collect();
+        assert!(desktop.contains(&&Place::Computer), "{pick:?}: {desktop:?}");
+        assert!(
+            desktop.contains(&&Place::Documents),
+            "{pick:?}: {desktop:?}"
+        );
+        assert!(
+            !(desktop.iter()).any(|p| matches!(p, Place::RecycleBin | Place::Network(_))),
+            "{pick:?}: {desktop:?}"
+        );
+        ex.dismiss_up(&mut ctx);
+    }
+}
