@@ -16,6 +16,7 @@ repriseapp = { path = "../../repriseapp" }
 repriseaudio = { path = "../../repriseaudio" }
 repriseconf = { path = "../../repriseconf" }
 reprisekit = { path = "../../reprisekit" }
+reprise-sound = { path = "../sound" }
 serde = { workspace = true, features = ["derive"] }
 log.workspace = true
 reprisebus = { path = "../../reprisebus" }

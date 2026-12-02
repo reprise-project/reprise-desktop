@@ -1055,6 +1055,10 @@ commandbar-preview-pane = Preview pane
 mixer-mute-all = Mute all
 mixer-mute = Mute
 mixer-select = Select
+# The Volume Control window's group boxes under Glass: the output device, the programs playing sound, the recording devices.
+mixer-group-device = Device
+mixer-group-applications = Applications
+mixer-group-devices = Devices
 fontview-install = &Install
 fontview-installing = Installing...
 fontview-installed = Installed

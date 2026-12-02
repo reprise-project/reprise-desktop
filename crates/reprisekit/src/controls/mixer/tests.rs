@@ -32,7 +32,7 @@ fn lay_in(m: &Mixer, theme: &Theme, body: Rect) -> Layout {
 }
 
 fn lay(m: &Mixer) -> Layout {
-    let (w, h) = m.size(TextUnits::ONE);
+    let (w, h) = m.size(&Theme::default());
     lay_in(m, &Theme::default(), Rect::new(0, 20, w, h))
 }
 
@@ -70,20 +70,26 @@ fn a_readers_focus_moves_to_a_trackbar_or_box_without_moving_it() {
 #[test]
 fn the_body_fits_its_columns() {
     assert_eq!(
-        Mixer::new(&lines(), false).size(TextUnits::ONE),
+        Mixer::new(&lines(), false).size(&Theme::default()),
         (135 + 2 * 105, 225)
     );
-    assert_eq!(Mixer::new(&lines(), true).size(TextUnits::ONE), (345, 252));
+    assert_eq!(
+        Mixer::new(&lines(), true).size(&Theme::default()),
+        (345, 252)
+    );
     let rec = [line("mic", 10, None, Check::Select)];
     assert_eq!(
-        Mixer::new(&rec, false).size(TextUnits::ONE),
+        Mixer::new(&rec, false).size(&Theme::default()),
         (106, 225),
         "never under 106"
     );
     let rec2 = [rec[0].clone(), line("mix", 10, None, Check::Select)];
-    assert_eq!(Mixer::new(&rec2, false).size(TextUnits::ONE).0, 210);
-    assert_eq!(Mixer::new(&lines()[..1], false).size(TextUnits::ONE).0, 135);
-    assert_eq!(Mixer::new(&[], false).size(TextUnits::ONE).0, MIN_W);
+    assert_eq!(Mixer::new(&rec2, false).size(&Theme::default()).0, 210);
+    assert_eq!(
+        Mixer::new(&lines()[..1], false).size(&Theme::default()).0,
+        135
+    );
+    assert_eq!(Mixer::new(&[], false).size(&Theme::default()).0, MIN_W);
 }
 
 #[test]
@@ -159,7 +165,7 @@ fn the_volume_thumb_takes_the_looks_width() {
     let m = Mixer::new(&lines(), false);
     let blue = theme_for(Interface::Blue);
     let thumb = blue.look.controls_at_100().vtrack_thumb;
-    let (w, h) = m.size(TextUnits::ONE);
+    let (w, h) = m.size(&Theme::default());
     let l = lay_in(&m, &blue, Rect::new(0, 0, w, h));
     let v = &col(&l, 0).volume;
     assert_eq!(v.thumb.width, thumb);
@@ -175,7 +181,7 @@ fn the_volume_thumb_takes_the_looks_width() {
 #[test]
 fn the_volume_channel_takes_the_height_the_body_leaves() {
     let m = Mixer::new(&lines(), false);
-    let (w, h) = Mixer::new(&lines(), true).size(TextUnits::ONE);
+    let (w, h) = Mixer::new(&lines(), true).size(&Theme::default());
     let l = lay_in(&m, &Theme::default(), Rect::new(0, 0, w, h));
     assert_eq!(
         col(&l, 0).volume.bounds.height,
@@ -527,7 +533,7 @@ fn drawn(theme: &Theme, m: &Mixer) -> (Canvas, Layout) {
 }
 
 fn drawn_at(theme: &Theme, m: &Mixer, s: i32) -> (Canvas, Layout) {
-    let (w, h) = m.size(theme.text);
+    let (w, h) = m.size(theme);
     let l = lay_in(m, theme, Rect::new(0, 0, w, h));
     let text = TextRenderer::load(&theme.fonts);
     let mut c = Canvas::with_scale(w as u32, h as u32, s);
@@ -552,11 +558,11 @@ fn a_grown_text_size_grows_the_columns_and_keeps_the_glyphs() {
         let theme = Theme::default().with_text_size(pct);
         assert_eq!(theme.text, u);
         let m = Mixer::new(&lines(), true);
-        let (w, h) = m.size(u);
+        let (w, h) = m.size(&theme);
         assert_eq!(w, u.len(DEVICE_W) + 2 * (SLOT + u.len(100)), "{pct}%");
         let body_h = u.len(TRACK_Y) + u.len(TRACK_H) + u.len(CHECK_GAP) + u.len(ROW_H);
         assert_eq!(h, body_h + u.len(BOTTOM) + u.len(ADVANCED_ROW), "{pct}%");
-        assert_eq!(min_width(u), u.len(MIN_W), "{pct}%");
+        assert_eq!(min_width(&theme), u.len(MIN_W), "{pct}%");
         let (c, l) = drawn(&theme, &m);
         let d = col(&l, 0);
         assert_eq!(
@@ -808,16 +814,12 @@ fn render_mixer() {
             routed(theme_for(Interface::Glass)),
         ])
         .collect();
-    let w = cases
-        .iter()
-        .map(|(_, m)| m.size(TextUnits::ONE).0)
-        .max()
-        .unwrap_or(0);
-    let h: i32 = cases.iter().map(|(_, m)| m.size(TextUnits::ONE).1).sum();
+    let w = cases.iter().map(|(t, m)| m.size(t).0).max().unwrap_or(0);
+    let h: i32 = cases.iter().map(|(t, m)| m.size(t).1).sum();
     let mut c = Canvas::new(w as u32, h as u32);
     let mut y = 0;
     for (theme, m) in &cases {
-        let (mw, mh) = m.size(TextUnits::ONE);
+        let (mw, mh) = m.size(theme);
         let text = TextRenderer::load(&theme.fonts);
         let l = layout(m, theme, &text, Rect::new(0, y, mw, mh));
         draw(&mut c, theme, &text, m, &l);
@@ -844,9 +846,13 @@ fn routed_lines() -> Vec<Line> {
 #[test]
 fn with_two_outputs_a_program_column_ends_in_its_output_combo() {
     let m = Mixer::new(&routed_lines(), false);
-    assert_eq!(m.size(TextUnits::ONE), (345, 225 + 25), "the combos' row");
     assert_eq!(
-        Mixer::new(&routed_lines(), true).size(TextUnits::ONE),
+        m.size(&Theme::default()),
+        (345, 225 + 25),
+        "the combos' row"
+    );
+    assert_eq!(
+        Mixer::new(&routed_lines(), true).size(&Theme::default()),
         (345, 225 + 25 + 27),
         "the Advanced button under it"
     );
@@ -873,7 +879,7 @@ fn with_two_outputs_a_program_column_ends_in_its_output_combo() {
     });
     let m = Mixer::new(&one, false);
     assert!(m.columns[1].output.is_none(), "one output, nothing to pick");
-    assert_eq!(m.size(TextUnits::ONE).1, 225);
+    assert_eq!(m.size(&Theme::default()).1, 225);
 }
 
 #[test]
@@ -1020,15 +1026,23 @@ fn ink_box(c: &Canvas, r: Rect, face: u32) -> Option<Rect> {
 }
 
 /// At 200% text each column's check box is laid out at twice its 100% size, draws in that
-/// rect left of its label and takes the pointer there, in every look at scale 1 and 2.
+/// rect left of its label and takes the pointer there, in every look at scale 1 and 2. Glass
+/// mutes with buttons, so it draws the Recording view's Select boxes.
 #[test]
 fn at_200_percent_the_check_boxes_draw_where_they_are_laid_out_and_hit() {
     crate::pins::fonts();
     let mut got = Vec::new();
+    let recording: Vec<Line> = ["mic", "line-in", "aux"]
+        .map(|k| line(k, 20, Some(10), Check::Select))
+        .into();
     for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
         for s in [1, 2] {
             let theme = theme_for(look).with_text_size(200);
-            let mut m = Mixer::new(&lines(), true);
+            let shown = match look {
+                Interface::Glass => recording.clone(),
+                _ => lines(),
+            };
+            let mut m = Mixer::new(&shown, true);
             m.columns[1].checked = true;
             let (c, l) = drawn_at(&theme, &m, s);
             let side = 2 * theme.look.controls_at_100().check;
@@ -1122,4 +1136,207 @@ fn a_readers_click_picks_each_row_of_an_open_output_combo() {
         let c = m.columns[1].output.as_ref().unwrap();
         assert_eq!((c.selected, c.open), (row, None), "row {row} picked");
     }
+}
+
+fn glass_themes() -> [(&'static str, Theme); 2] {
+    let dark = crate::glass::Settings {
+        mode: crate::glass::Mode::Dark,
+        ..Default::default()
+    };
+    [
+        ("light", theme_for(Interface::Glass)),
+        (
+            "dark",
+            crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &dark),
+        ),
+    ]
+}
+
+/// The output device, a program with a long name and a muted one, each with an icon and a level.
+fn dressed() -> Mixer {
+    let mut lines = lines();
+    lines[1].title = "speech-dispatcher-espeak-ng output".into();
+    lines[2].checked = true;
+    let mut m = Mixer::new(&lines, false);
+    for (i, l) in lines.iter().enumerate() {
+        let mut icon = Canvas::new(32, 32);
+        let colour = crate::theme::Color::rgb(0x30, 0x70 + 0x30 * i as u8, 0xC0);
+        icon.fill_rect(Rect::new(4, 4, 24, 24), colour);
+        m.icons.insert(l.key.clone(), icon);
+        m.levels.insert(l.key.clone(), 0.3 + 0.2 * i as f64);
+    }
+    m
+}
+
+#[test]
+fn glass_playback_and_recording_are_pinned_light_and_dark_at_1_and_2() {
+    crate::pins::fonts();
+    let rec = [
+        line("mic", 20, Some(10), Check::Select),
+        line("line-in", 40, None, Check::Select),
+    ];
+    let mut got = Vec::new();
+    for (name, theme) in glass_themes() {
+        for s in [1, 2] {
+            let mut m = dressed();
+            got.push((
+                format!("{name} {s} playback"),
+                fnv(&drawn_at(&theme, &m, s).0),
+            ));
+            m.focus = Focus::Check(1);
+            m.cues = true;
+            m.ptr.motion(Some(Part::Check(2)));
+            got.push((
+                format!("{name} {s} focused"),
+                fnv(&drawn_at(&theme, &m, s).0),
+            ));
+            let r = Mixer::new(&rec, true);
+            got.push((
+                format!("{name} {s} recording"),
+                fnv(&drawn_at(&theme, &r, s).0),
+            ));
+        }
+    }
+    crate::pins::check("controls/mixer_glass", &got);
+}
+
+#[test]
+fn glass_groups_the_device_apart_from_the_programs() {
+    for (name, theme) in glass_themes() {
+        let m = dressed();
+        let (w, h) = m.size(&theme);
+        let l = lay_in(&m, &theme, Rect::new(0, 0, w, h));
+        let titles: Vec<&str> = l.groups.iter().map(|g| g.title.as_str()).collect();
+        assert_eq!(titles, ["Device", "Applications"], "{name}");
+        let holds = |g: &Group, i: usize| {
+            let r = col(&l, i).rect;
+            g.frame.x < r.x && r.right() < g.frame.right()
+        };
+        assert!(holds(&l.groups[0], 0), "{name}: the device's group");
+        assert!(
+            holds(&l.groups[1], 1) && holds(&l.groups[1], 2),
+            "{name}: the programs'"
+        );
+        assert!(
+            l.groups[0].frame.right() < l.groups[1].frame.x,
+            "{name}: apart"
+        );
+        assert!(
+            l.title_line.is_none() && l.columns.iter().flatten().all(|c| c.separator.is_none())
+        );
+        for i in 0..3 {
+            let c = col(&l, i);
+            let (meter, track) = (c.meter.expect("a meter"), c.volume.bounds);
+            assert!(
+                meter.x >= track.right(),
+                "{name} {i}: the meter is right of the trackbar"
+            );
+            assert_eq!(
+                meter.height, c.volume.channel.height,
+                "{name} {i}: as tall as the channel"
+            );
+            assert!(c.button, "{name} {i}: mute is a button");
+            assert!(
+                c.icon.unwrap().bottom() <= c.title.y,
+                "{name} {i}: icon over the title"
+            );
+        }
+    }
+    let l = lay(&Mixer::new(&lines(), false));
+    assert!(
+        l.groups.is_empty() && col(&l, 0).meter.is_none(),
+        "Classic keeps its columns"
+    );
+    assert!(!col(&l, 0).button);
+}
+
+#[test]
+fn glass_mute_button_flips_its_line() {
+    let theme = theme_for(Interface::Glass);
+    let mut m = Mixer::new(&lines(), false);
+    let (w, h) = m.size(&theme);
+    let l = lay_in(&m, &theme, Rect::new(0, 0, w, h));
+    let (x, y) = mid(col(&l, 1).check);
+    assert_eq!(hit(&m, &l, x, y), Hit::Check(1));
+    m.press(&l, x, y);
+    assert_eq!(m.release(), Event::Check("firefox".into(), true));
+}
+
+#[test]
+fn glass_wraps_a_long_title_on_two_rows_and_tips_it_whole_once_cut() {
+    let theme = theme_for(Interface::Glass);
+    let text = TextRenderer::load(&theme.fonts);
+    let mut m = dressed();
+    m.columns[2].title = "A program whose name runs on and on past two rows".into();
+    let (w, h) = m.size(&theme);
+    let l = lay_in(&m, &theme, Rect::new(0, 0, w, h));
+    let px = theme.fonts.size_px;
+    let (rows, cut) = title_lines(&text, "Firefox Web Browser", col(&l, 1).title.width, px);
+    assert_eq!((rows.len(), cut), (2, false), "two words a row: {rows:?}");
+    let at = |i: usize| mid(col(&l, i).title);
+    let (x, y) = at(2);
+    let tip = cut_title(&m, &theme, &text, &l, x, y);
+    assert_eq!(tip, Some((2, m.columns[2].title.clone())));
+    let (x, y) = at(0);
+    assert_eq!(
+        cut_title(&m, &theme, &text, &l, x, y),
+        None,
+        "a short title is whole"
+    );
+    let classic = Theme::default();
+    let cl = lay(&m);
+    let (x, y) = mid(col(&cl, 2).title);
+    assert_eq!(
+        cut_title(&m, &classic, &text, &cl, x, y),
+        None,
+        "Classic cuts in one row"
+    );
+}
+
+#[test]
+fn glass_access_names_the_sliders_reads_the_meters_and_mute_is_a_toggle_button() {
+    let theme = theme_for(Interface::Glass);
+    let text = TextRenderer::load(&theme.fonts);
+    let m = dressed();
+    let (w, h) = m.size(&theme);
+    let l = lay_in(&m, &theme, Rect::new(0, 0, w, h));
+    let mut tree = Tree::window("Volume Control", (w, h));
+    m.access(&l, &text, 11, &mut tree, access::ROOT);
+    let view = Tree::id_of(access::ROOT, "columns");
+    let node = |key: &str, part: &str| {
+        let g = Tree::id_of(view, ("column", key));
+        tree.get(Tree::id_of(g, part))
+            .unwrap_or_else(|| panic!("{key} {part}"))
+    };
+    for (key, slider) in [("firefox", "balance"), ("firefox", "volume")] {
+        let n = node(key, slider);
+        assert_eq!(n.role(), Role::Slider);
+        let name = if slider == "balance" {
+            "Balance:"
+        } else {
+            "Volume:"
+        };
+        assert_eq!(n.label(), Some(name), "named without a drawn label");
+    }
+    let g = Tree::id_of(view, ("column", "firefox"));
+    for key in ["balance-label", "volume-label"] {
+        assert!(tree.get(Tree::id_of(g, key)).is_none(), "no {key} node");
+    }
+    let meter = node("firefox", "peak");
+    assert_eq!(
+        (meter.role(), meter.numeric_value(), meter.is_disabled()),
+        (Role::Meter, Some(50.0), false)
+    );
+    assert!(
+        node("mpv", "peak").is_disabled(),
+        "a muted line's meter greys"
+    );
+    let mute = node("mpv", "check");
+    assert_eq!(mute.role(), Role::Button);
+    assert_eq!(mute.label(), Some("Mute"));
+    assert_eq!(mute.toggled(), Some(accesskit::Toggled::True));
+    assert_eq!(
+        node("firefox", "check").toggled(),
+        Some(accesskit::Toggled::False)
+    );
 }

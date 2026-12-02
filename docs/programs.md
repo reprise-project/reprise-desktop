@@ -102,7 +102,7 @@ CLI options: `reprise-settings --page <slug>` (such as `display` or `fonts-and-i
 
 ## Volume and sound
 
-Click the tray speaker icon for master volume, per-app sliders and mutes, output switching, default devices and media controls. A program playing several things under different media names (two tabs, two tracks) gets a slider for each, named after the program and what it plays ("Firefox: Song title"), here and on the Applications tab; a name cut short shows whole in a tip. Sounds and Audio Devices configures defaults, disables unused devices and sets `[sounds] on_connect` (`playback`, `playback_and_recording` or `keep`). Volume Control adds balance, Recording view and hardware Advanced Controls. `[sounds] allow_boost = true` raises sliders and volume keys up to 150%.
+Click the tray speaker icon for master volume, per-app sliders and mutes, output switching, default devices and media controls. A program playing several things under different media names (two tabs, two tracks) gets a slider for each, named after the program and what it plays ("Firefox: Song title"), here and on the Applications tab; a name cut short shows whole in a tip. Sounds and Audio Devices configures defaults, disables unused devices and sets `[sounds] on_connect` (`playback`, `playback_and_recording` or `keep`). Volume Control adds balance, Recording view and hardware Advanced Controls. Under Glass it groups the output device apart from the programs, each column with the program's icon, its name on two rows (cut names show whole in a tip), a mute button, and in the Playback view a peak meter beside the volume slider. `[sounds] allow_boost = true` raises sliders and volume keys up to 150%.
 
 ## Network Connections
 

@@ -30,6 +30,8 @@ mod gallery_keys;
 mod gallery_logon;
 #[path = "gallery_miniview/mod.rs"]
 mod gallery_miniview;
+#[path = "gallery_mixer/mod.rs"]
+mod gallery_mixer;
 #[path = "gallery_netconnect/mod.rs"]
 mod gallery_netconnect;
 #[path = "gallery_notes/mod.rs"]
@@ -297,6 +299,10 @@ fn write_scale(n: i32) {
     write_preview(
         || gallery_paint::render(n.max(1)),
         &format!("reprisekit-gallery-paint@{}.png", n.max(1)),
+    );
+    write_preview(
+        || gallery_mixer::render(n.max(1)),
+        &format!("reprisekit-gallery-mixer@{}.png", n.max(1)),
     );
     write_preview(
         || render_glass_sheet_clock(n.max(1)),
@@ -847,6 +853,10 @@ fn write_pages(with_blue: bool, names: &[Option<&str>]) {
     write_preview(
         || gallery_paint::render(1),
         "reprisekit-gallery-paint@1.png",
+    );
+    write_preview(
+        || gallery_mixer::render(1),
+        "reprisekit-gallery-mixer@1.png",
     );
     write_preview(
         || render_glass_sheet_clock(1),

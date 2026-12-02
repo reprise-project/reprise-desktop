@@ -16,11 +16,11 @@ pub fn status_h(theme: &Theme) -> i32 {
 
 /// The mixer body's size for `m` under `theme` on an output `room` wide (unknown: as wide as the columns want).
 pub fn body(m: &Mixer, theme: &Theme, room: Option<i32>) -> (i32, i32) {
-    let (w, h) = m.size(theme.text);
+    let (w, h) = m.size(theme);
     let frame = 2 * theme.metrics.dialog_frame_width;
     match room {
         Some(room) if w + frame > room => (
-            (room - frame).max(mixer::min_width(theme.text)),
+            (room - frame).max(mixer::min_width(theme)),
             h + theme.controls().scroll,
         ),
         _ => (w, h),
@@ -95,7 +95,7 @@ mod tests {
             &[line("out", Check::MuteAll), line("a", Check::Mute)],
             false,
         );
-        let (w, h) = m.size(theme.text);
+        let (w, h) = m.size(&theme);
         assert_eq!((w, h), (2 * 135 + 5 + 2 * 100, 2 * 225));
         let bars = menubar::bar_h(&theme.controls()) + status_h(&theme);
         assert_eq!(bars, 40 + 43);
@@ -111,7 +111,7 @@ mod tests {
                 let theme = reprisekit::interfaces::theme_for(i).with_text_size(pct);
                 let fit = reprisekit::look::caption_fit(&theme, "Volume Control", CHROME);
                 let (w, _) = window(&m, &theme, None, "Volume Control");
-                assert_eq!(w, fit.max(m.size(theme.text).0), "{i:?} {pct}%");
+                assert_eq!(w, fit.max(m.size(&theme).0), "{i:?} {pct}%");
                 assert!(
                     w >= fit,
                     "{i:?} {pct}%: {w} is short of the caption's {fit}"
@@ -137,10 +137,6 @@ mod tests {
         let (w, h) = body(&m, &theme, Some(1024));
         assert_eq!(w, 1024 - 2 * theme.metrics.dialog_frame_width);
         assert_eq!(h, 225 + theme.look.controls_at_100().scroll);
-        assert_eq!(
-            body(&m, &theme, Some(4000)),
-            m.size(theme.text),
-            "room for all"
-        );
+        assert_eq!(body(&m, &theme, Some(4000)), m.size(&theme), "room for all");
     }
 }

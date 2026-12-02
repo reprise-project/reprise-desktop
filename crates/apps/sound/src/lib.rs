@@ -12,7 +12,7 @@ reprisebus::test_session!();
 
 reprisekit::strings!("sound");
 
-mod appicons;
+pub mod appicons;
 mod connect;
 mod mpris;
 mod sheet;
