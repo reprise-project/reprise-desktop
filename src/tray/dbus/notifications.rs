@@ -335,11 +335,20 @@ pub(super) fn app_id_with(
 }
 
 pub(super) fn desktop_entry(hint: &str) -> Option<reprisefs::apps::AppEntry> {
+    desktop_entry_in(&reprisefs::apps::default_dirs(), hint)
+}
+
+/// [`desktop_entry`] over `dirs`. A `NoDisplay` entry counts: it still names its program, as
+/// Reprise's own tray services' entries do.
+pub(super) fn desktop_entry_in(
+    dirs: &[std::path::PathBuf],
+    hint: &str,
+) -> Option<reprisefs::apps::AppEntry> {
     let app = reprisefs::apps::AppId::new(hint)?;
     let (path, id) = (app.desktop_ids().into_iter())
-        .find_map(|id| Some((reprisefs::apps::find_file(&id)?, id)))?;
+        .find_map(|id| Some((reprisefs::apps::find_file_in(dirs, &id)?, id)))?;
     let text = reprisefs::apps::read_desktop_file(&path).ok()?;
-    reprisefs::apps::parse_desktop(&text, &id)
+    reprisefs::apps::parse_desktop_any(&text, &id)
 }
 
 /// How long a notification's files get to be read and decoded; past it the notification shows
