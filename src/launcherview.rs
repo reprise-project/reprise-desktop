@@ -298,21 +298,10 @@ impl State {
                 };
                 (items, MenuKind::StartPanel { rows })
             }
-            Pick::Found(s, i) => {
-                let Some(path) = v.search.path(s, i).map(Path::to_path_buf) else {
-                    return;
-                };
-                let facts = v.search.facts_of(&path);
-                let (items, commands) = self.file_menu_rows(&path, &facts);
-                (
-                    items,
-                    MenuKind::File {
-                        commands,
-                        path,
-                        facts: Box::new(facts),
-                    },
-                )
-            }
+            Pick::Found(s, i) => match self.found_file_menu(&v.search, s, i) {
+                Some(menu) => menu,
+                None => return,
+            },
             Pick::Calc | Pick::Window(_) | Pick::Setting(_) => return,
         };
         self.close_menu();

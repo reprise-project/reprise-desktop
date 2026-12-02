@@ -92,7 +92,7 @@ impl State {
         self.push_context_menu_looked(at, items, kind, from, place, skin);
     }
 
-    /// The context menu of program row or place `s`.
+    /// The context menu of program row, place or found file `s`.
     pub(super) fn open_start_context(&mut self, s: Spot) {
         let menu = match s {
             Spot::Place(i) => self.start_place_menu(i),
@@ -100,8 +100,12 @@ impl State {
             _ => (self.start_spot_app(s))
                 .and_then(|(app, launched)| self.program_menu_of(app, launched)),
         };
-        let Some((items, rows)) = menu else {
-            return;
+        let (items, kind) = match menu {
+            Some((items, rows)) => (items, MenuKind::StartPanel { rows }),
+            None => match self.start_found_file_menu(s) {
+                Some(menu) => menu,
+                None => return,
+            },
         };
         let p = self.pointer_location();
         let at = if self.start_panel_hit(p.x, p.y) == Some(s) {
@@ -112,8 +116,19 @@ impl State {
                 None => return,
             }
         };
-        let kind = crate::menuview::MenuKind::StartPanel { rows };
         self.push_start_popup(at, items, kind, place_popup, Skin::Theme);
+    }
+
+    /// The menu of search result `s` when it is a found file ([`State::found_file_menu`]).
+    fn start_found_file_menu(&self, s: Spot) -> Option<(Vec<MenuItem>, MenuKind)> {
+        let Spot::Result(g, r) = s else {
+            return None;
+        };
+        let v = self.start_panel.as_ref()?;
+        let &super::search::ResultKind::Found(section) = v.result_kinds.get(g)? else {
+            return None;
+        };
+        self.found_file_menu(&v.search, section, r)
     }
 
     /// The menu of jump list row `k`, a file ([`crate::startmenu::jump_file_menu`]).
