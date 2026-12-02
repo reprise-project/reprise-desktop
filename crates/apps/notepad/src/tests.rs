@@ -2388,13 +2388,32 @@ fn format_font_sets_the_text_in_the_pick_and_keeps_it_for_the_next_start() {
 }
 
 #[test]
-fn a_size_that_names_no_font_keeps_font_open() {
+fn a_size_that_names_no_font_keeps_font_open_and_says_why() {
     let mut ctx = test_ctx();
     let mut np = Notepad::new(None);
     np.command(title::FORMAT, row::FONT, &ctx);
-    np.font.as_mut().unwrap().show_edit_text(fontdlg::SIZE, "0");
+    np.font
+        .as_mut()
+        .unwrap()
+        .show_edit_text(fontdlg::SIZE, "1016");
     np.font_event_out(form::Event::Pressed(fontdlg::OK), &mut ctx);
     assert!(np.font.is_some());
+    let said: Vec<&str> = np
+        .asks
+        .iter()
+        .map(|(b, _)| b.fields.text.as_str())
+        .collect();
+    assert_eq!(said, ["Type a whole number of points from 1 to 400."]);
+    let f = np.font.as_ref().unwrap();
+    assert_eq!(
+        f.focus(),
+        f.index_of(fontdlg::SIZE),
+        "the size field has the keyboard"
+    );
+    assert!(
+        matches!(f.focused_edit(), Some(form::FocusedEdit::Line(e)) if e.all_selected()),
+        "its text selected, so typing replaces it"
+    );
     np.font_event_out(form::Event::Pressed(fontdlg::CANCEL), &mut ctx);
     assert!(np.font.is_none());
     assert_eq!(np.settings, Settings::default());

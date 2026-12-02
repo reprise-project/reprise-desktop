@@ -83,10 +83,15 @@ impl Notepad {
                 self.close_font();
                 Reply::redraw_all()
             }
-            // A field that names no font keeps the dialog up.
+            // A field that names no font keeps the dialog up; a bad size says why.
             form::Event::Default | form::Event::Pressed(fontdlg::OK) => {
                 let Some(pick) = fontdlg::pick(f) else {
-                    return Reply::none();
+                    if fontdlg::size(f).is_none() {
+                        fontdlg::retype_size(f);
+                        let max = fontdlg::MAX_PT;
+                        self.fail(&tr!("font-size-range", max = max));
+                    }
+                    return Reply::redraw_all();
                 };
                 self.close_font();
                 self.apply_font(&pick, ctx);
