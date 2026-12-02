@@ -389,6 +389,7 @@ welcome-skip = S&kip
 
 ## addressbar
 addressbar-address = Address
+addressbar-go = Go
 
 ## breadcrumb
 breadcrumb-overflow = Earlier Locations

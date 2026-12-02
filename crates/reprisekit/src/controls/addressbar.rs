@@ -23,6 +23,10 @@ pub fn address() -> String {
     tr!("addressbar-address")
 }
 
+fn go_label() -> String {
+    tr!("addressbar-go")
+}
+
 /// Where the field's sunken frame starts, from the band's left edge, unless the label's text
 /// and [`LABEL_GAP`] need more room: then the field starts after them.
 pub const FIELD_X: i32 = 49;
@@ -66,6 +70,13 @@ fn go_icon_in(u: TextUnits, band_h: i32) -> i32 {
 /// [`AddressBar::go_icon`] at.
 pub fn go_icon_px(u: TextUnits) -> i32 {
     go_icon_in(u, height(u))
+}
+
+/// Go's width in a band `band_h` tall: the look's, or wider when a label `label_w` long needs
+/// more room after the icon.
+fn go_width(cm: &ControlMetrics, band_h: i32, label_w: i32) -> i32 {
+    let room = GO_ICON_X + go_icon_in(cm.text, band_h) + GO_TEXT_GAP + label_w + GO_ICON_X;
+    cm.text.len(cm.address.go_w).max(room)
 }
 
 /// The band: the places combo (always editable, always with an icon)
@@ -284,7 +295,7 @@ pub fn layout(
     let field_x =
         (r.x + cm.text.len(FIELD_X)).max(label_x + text.measure(&address(), false, px) + LABEL_GAP);
     let label = Rect::new(label_x, r.y, field_x - LABEL_GAP - label_x, r.height);
-    let go_w = cm.text.len(cm.address.go_w);
+    let go_w = go_width(cm, r.height, text.measure(&go_label(), false, px));
     let go = Rect::new(r.right() - RIGHT_PAD - go_w, r.y, go_w, r.height);
     let field = Rect::new(field_x, r.y, (go.x - field_x).max(0), r.height);
     Layout {
@@ -457,7 +468,7 @@ fn draw_go(
     text.draw(
         c,
         Rect::new(tx, go.y, (go.right() - tx).max(0), go.height),
-        "Go",
+        &go_label(),
         false,
         ink,
         Align::Left,
@@ -521,7 +532,7 @@ pub fn access(
         n.set_label(address());
     }
     pathcomplete::access(&ab.complete, &lay.complete, tree, combo);
-    tree.push(bar, "go", access::button(lay.go, "Go", true, false));
+    tree.push(bar, "go", access::button(lay.go, &go_label(), true, false));
     focus
 }
 
@@ -641,6 +652,17 @@ mod tests {
         for (x, lit) in [(736, false), (737, true), (787, true), (788, false)] {
             assert_eq!(c.get(x, 72) != MARK.argb(), lit, "x {x}");
         }
+    }
+
+    #[test]
+    fn go_widens_for_a_label_longer_than_its_room() {
+        let theme = crate::interfaces::theme_for(crate::interface::Interface::Classic);
+        let cm = theme.look.controls_at_100();
+        assert_eq!(go_width(&cm, HEIGHT, 14), GO_W);
+        assert_eq!(
+            go_width(&cm, HEIGHT, 80),
+            GO_ICON_X + GO_ICON + GO_TEXT_GAP + 80 + GO_ICON_X
+        );
     }
 
     #[test]
