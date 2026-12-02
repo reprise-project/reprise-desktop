@@ -509,7 +509,8 @@ fn restore(mut f: &std::fs::File, backup: &Backup) -> io::Result<()> {
 }
 
 /// Give the fresh copy `to` the xattrs (trust from `from_file`, its data's source), mode and times
-/// of `from`; xattrs first, as the mode may drop the write bit. Only a file's mode must succeed.
+/// of `from`; xattrs first, as the mode may drop the write bit. Only a file's mode must succeed,
+/// unless the file system keeps none (`EOPNOTSUPP`: gvfs's FUSE folder of a phone).
 pub(crate) fn copy_meta(
     from: &Path,
     from_meta: &std::fs::Metadata,
@@ -517,9 +518,11 @@ pub(crate) fn copy_meta(
     from_file: Option<&std::fs::File>,
 ) -> io::Result<()> {
     copy_xattrs_as(from, to, from_drive(from, to), from_file);
-    let mode = to.set_permissions(from_meta.permissions());
-    if !from_meta.is_dir() {
-        mode?;
+    match set_mode(to, from_meta.permissions()) {
+        Err(e) if !from_meta.is_dir() && e.raw_os_error() != Some(libc::EOPNOTSUPP) => {
+            return Err(e);
+        }
+        _ => {}
     }
     let mut times = std::fs::FileTimes::new();
     if let Ok(t) = from_meta.accessed() {
@@ -530,6 +533,20 @@ pub(crate) fn copy_meta(
     }
     let _ = to.set_times(times);
     Ok(())
+}
+
+fn set_mode(to: &std::fs::File, mode: std::fs::Permissions) -> io::Result<()> {
+    #[cfg(test)]
+    if let Some(errno) = MODE_FAILS.get() {
+        return Err(io::Error::from_raw_os_error(errno));
+    }
+    to.set_permissions(mode)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests: the errno every [`copy_meta`] mode change on this thread fails with.
+    pub(crate) static MODE_FAILS: std::cell::Cell<Option<i32>> = const { std::cell::Cell::new(None) };
 }
 
 /// Copy `from`'s extended attributes (no link followed) onto `to`, best effort: never file
