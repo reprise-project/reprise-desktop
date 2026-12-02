@@ -25,11 +25,22 @@ pub fn present() -> bool {
         .is_ok_and(|s| s.success())
 }
 
-pub fn flag(i: Install) -> &'static str {
+pub fn flag(i: Install) -> String {
     match i {
-        Install::System => "--system",
-        Install::User => "--user",
+        Install::System => "--system".into(),
+        Install::User => "--user".into(),
+        Install::Added(a) => format!("--installation={}", a.id),
     }
+}
+
+/// The installations updates are read from: the system one, the user's, and those
+/// `installations.d` adds.
+fn installs() -> Vec<Install> {
+    let added = reprisefs::flatpak::added_installations();
+    [Install::System, Install::User]
+        .into_iter()
+        .chain(added.into_iter().map(Install::added))
+        .collect()
 }
 
 /// Run `flatpak ARGS` to its end: its output, or the last thing it said
@@ -138,7 +149,7 @@ fn parse_updates(
 fn installed(install: Install) -> Result<HashMap<String, (String, String)>, String> {
     Ok(parse_list(&run(&[
         "list",
-        flag(install),
+        &flag(install),
         "--columns=ref,name,version",
     ])?))
 }
@@ -151,14 +162,15 @@ fn updates_in(install: Install, fetch: Fetch) -> Result<Vec<Update>, String> {
         return Ok(Vec::new());
     }
     if fetch >= Fetch::Due
-        && let Err(e) = run(&["update", "--appstream", "--noninteractive", flag(install)])
+        && let Err(e) = run(&["update", "--appstream", "--noninteractive", &flag(install)])
     {
         log::info!("refreshing the Flatpak appstream data: {e}");
     }
+    let flag = flag(install);
     let mut args = vec![
         "remote-ls",
         "--updates",
-        flag(install),
+        &flag,
         "--columns=ref,name,version,branch,origin,download-size",
     ];
     if fetch == Fetch::Nothing {
@@ -169,8 +181,25 @@ fn updates_in(install: Install, fetch: Fetch) -> Result<Vec<Update>, String> {
 }
 
 pub fn updates(fetch: Fetch) -> Result<Vec<Update>, String> {
-    let mut out = updates_in(Install::System, fetch)?;
-    out.extend(updates_in(Install::User, fetch)?);
+    gather(&installs(), |at| updates_in(at, fetch))
+}
+
+/// What `read` finds in each of `installs`. The system or user installation failing fails the
+/// whole; an added one failing is logged and left out.
+fn gather(
+    installs: &[Install],
+    mut read: impl FnMut(Install) -> Result<Vec<Update>, String>,
+) -> Result<Vec<Update>, String> {
+    let mut out = Vec::new();
+    for &at in installs {
+        match (read(at), at) {
+            (Ok(u), _) => out.extend(u),
+            (Err(e), Install::Added(a)) => {
+                log::warn!("reading the Flatpak installation {}: {e}", a.id);
+            }
+            (Err(e), Install::System | Install::User) => return Err(e),
+        }
+    }
     Ok(out)
 }
 
@@ -306,7 +335,7 @@ pub fn plan(install: Install, refs: &[String]) -> Result<Vec<Op>, String> {
 /// With stdin closed, Flatpak's prompt reads no answer and declines the transaction.
 fn plan_command(install: Install, refs: &[String]) -> Command {
     let mut cmd = Command::new(FLATPAK);
-    cmd.args(["update", flag(install)])
+    cmd.args(["update", &flag(install)])
         .args(refs)
         .env("LC_ALL", "C")
         .stdin(Stdio::null());
@@ -369,7 +398,8 @@ pub fn install(
     if refs.is_empty() {
         return Ok(());
     }
-    let mut args = vec!["update", flag(install), "-y"];
+    let flag = flag(install);
+    let mut args = vec!["update", &flag, "-y"];
     args.extend(refs.iter().map(String::as_str));
     follow(&args, step, &mut |_| {}, &mut |_| {})
 }
@@ -507,8 +537,9 @@ fn parse_refs(apps: &str, runtimes: &str) -> Refs {
 
 /// What `install` holds now; None when Flatpak cannot list it.
 pub fn refs(install: Install) -> Option<Refs> {
-    let apps = run(&["list", flag(install), "--app", "--columns=ref,runtime"]).ok()?;
-    let runtimes = run(&["list", flag(install), "--runtime", "--columns=ref"]).ok()?;
+    let flag = flag(install);
+    let apps = run(&["list", &flag, "--app", "--columns=ref,runtime"]).ok()?;
+    let runtimes = run(&["list", &flag, "--runtime", "--columns=ref"]).ok()?;
     Some(parse_refs(&apps, &runtimes))
 }
 
@@ -520,9 +551,11 @@ const SETTLE_CAP: Duration = Duration::from_secs(30);
 /// What `install` holds once it stops changing: flatpak-system-helper finishes a Deploy under
 /// way after a cancelled client is gone. A user install deploys in the client itself.
 pub fn settled_refs(install: Install) -> Option<Refs> {
-    let root = (install == Install::System)
-        .then(|| reprisefs::flatpak::installations().into_iter().next())
-        .flatten();
+    let root = match install {
+        Install::System => reprisefs::flatpak::installations().into_iter().next(),
+        Install::User => None,
+        Install::Added(a) => Some(a.path.clone()),
+    };
     let look = || {
         let deploying = root.as_deref().map(deploys_under_way).unwrap_or_default();
         (refs(install), deploying)
@@ -747,7 +780,7 @@ fn parse_info(out: &str) -> Info {
 
 /// What `install` holds of app `id`.
 pub fn info(install: Install, id: &str) -> Result<Info, String> {
-    run(&["info", flag(install), id]).map(|out| parse_info(&out))
+    run(&["info", &flag(install), id]).map(|out| parse_info(&out))
 }
 
 /// Flatpak touches an installation's `.changed` after every change to it, whoever made it.
@@ -1055,6 +1088,61 @@ mod tests {
         assert_eq!(
             args,
             ["update", "--user", "app/org.example.App/x86_64/stable"]
+        );
+    }
+
+    #[test]
+    fn an_added_installation_that_cannot_be_read_leaves_the_others_listed() {
+        let extra = Install::added(reprisefs::flatpak::Added {
+            id: "unread".into(),
+            path: "/srv/unread".into(),
+            display_name: None,
+        });
+        let read = |fails: Install| {
+            move |at: Install| match at == fails {
+                true => Err("unreadable".to_string()),
+                false => Ok(parse_updates(UPDATES, at, &parse_list(LIST))),
+            }
+        };
+        let installs = [Install::System, Install::User, extra];
+        let found = gather(&installs, read(extra)).unwrap();
+        assert_eq!(
+            found.len(),
+            2 * parse_updates(UPDATES, extra, &HashMap::new()).len()
+        );
+        assert!(
+            (found.iter())
+                .all(|u| !matches!(u.origin, Origin::App(at) | Origin::Runtime(at) if at == extra))
+        );
+        assert_eq!(
+            gather(&installs, read(Install::System)),
+            Err("unreadable".into()),
+            "the system installation failing fails the check"
+        );
+    }
+
+    #[test]
+    fn an_added_installation_is_read_and_planned_by_its_id() {
+        let extra = Install::added(reprisefs::flatpak::Added {
+            id: "extra".into(),
+            path: "/srv/extra".into(),
+            display_name: None,
+        });
+        let u = parse_updates(UPDATES, extra, &parse_list(LIST));
+        assert!(
+            (u.iter())
+                .all(|u| matches!(u.origin, Origin::App(at) | Origin::Runtime(at) if at == extra)),
+            "{u:?}"
+        );
+        let cmd = plan_command(extra, &["app/org.example.App/x86_64/stable".into()]);
+        let args: Vec<_> = cmd.get_args().collect();
+        assert_eq!(
+            args,
+            [
+                "update",
+                "--installation=extra",
+                "app/org.example.App/x86_64/stable"
+            ]
         );
     }
 

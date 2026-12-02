@@ -692,7 +692,8 @@ fn settle_cancel(
         flatpak::Settled::Undo(refs) if refs.is_empty() => Err(()),
         flatpak::Settled::Undo(refs) => {
             report(None, Some(tr!("installer-undoing")));
-            let mut args = vec!["uninstall", flatpak::flag(at), "-y"];
+            let flag = flatpak::flag(at);
+            let mut args = vec!["uninstall", &flag, "-y"];
             args.extend(refs.iter().map(String::as_str));
             let undone = flatpak::follow(
                 &args,

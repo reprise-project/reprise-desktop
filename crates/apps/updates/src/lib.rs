@@ -275,7 +275,7 @@ impl UpdatesApp {
                 self.window.pick(&listed);
                 let unlisted = ops.iter().filter(|o| !self.updates.iter().any(|u| o.is(u)));
                 self.allowed.extend(unlisted.cloned());
-                self.phase = Phase::Needs(ops.into_iter().map(|o| o.name).collect());
+                self.phase = Phase::Needs(model::needs_names(&ops));
                 if self.hidden {
                     let why = model::headline(&self.phase, &self.updates, 0);
                     self.notify((tr!("install-needs-title"), why), true);

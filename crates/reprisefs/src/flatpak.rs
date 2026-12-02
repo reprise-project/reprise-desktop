@@ -19,18 +19,54 @@ pub fn installations() -> Vec<PathBuf> {
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
     });
-    if let Ok(dir) = std::fs::read_dir("/etc/flatpak/installations.d") {
-        let mut confs: Vec<PathBuf> = dir.flatten().map(|e| e.path()).collect();
-        confs.sort();
-        for conf in confs {
-            out.extend(
-                std::fs::read_to_string(conf)
-                    .iter()
-                    .flat_map(|t| added_paths(t)),
-            );
+    out.extend(added_installations().into_iter().map(|a| a.path));
+    out
+}
+
+/// An installation an `/etc/flatpak/installations.d` file adds, which `flatpak
+/// --installation=ID` names.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Added {
+    pub id: String,
+    pub path: PathBuf,
+    pub display_name: Option<String>,
+}
+
+/// The installations `/etc/flatpak/installations.d` adds.
+pub fn added_installations() -> Vec<Added> {
+    added_in(Path::new("/etc/flatpak/installations.d"))
+}
+
+/// The installations the regular `*.conf` files in `dir` add, as Flatpak reads them: in file name
+/// order, each id once (the first wins), and none under an id Flatpak keeps for itself.
+fn added_in(dir: &Path) -> Vec<Added> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut confs: Vec<PathBuf> = (entries.flatten())
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "conf") && p.is_file())
+        .collect();
+    confs.sort();
+    let mut out: Vec<Added> = Vec::new();
+    for a in (confs.iter())
+        .filter_map(|c| std::fs::read_to_string(c).ok())
+        .flat_map(|t| added(&t))
+    {
+        if good_id(&a.id) && !out.iter().any(|o| o.id == a.id) {
+            out.push(a);
         }
     }
     out
+}
+
+/// Flatpak's rule for an added installation's id: ASCII, at most 80 bytes, no space, `/` or
+/// newline, and none of the ids it gives its own installations.
+fn good_id(id: &str) -> bool {
+    !["", "user", "default", "system"].contains(&id)
+        && id.is_ascii()
+        && id.len() <= 80
+        && !id.contains([' ', '/', '\n'])
 }
 
 /// The system and user installations, which `FLATPAK_SYSTEM_DIR` and `FLATPAK_USER_DIR` move as
@@ -42,21 +78,22 @@ fn own_installations(var: impl Fn(&str) -> Option<PathBuf>) -> Vec<PathBuf> {
     std::iter::once(system).chain(user).collect()
 }
 
-/// The `Path` of each `[Installation "..."]` group in an `installations.d` file.
-fn added_paths(conf: &str) -> Vec<PathBuf> {
-    let mut group = "";
-    let mut out = Vec::new();
-    for line in conf.lines().map(str::trim) {
-        if let Some(g) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
-            group = g;
-        } else if group.starts_with("Installation ")
-            && let Some((k, v)) = line.split_once('=')
-            && k.trim() == "Path"
-        {
-            out.push(PathBuf::from(v.trim()));
-        }
-    }
-    out
+/// Each `[Installation "ID"]` group with a `Path` in an `installations.d` file.
+fn added(conf: &str) -> Vec<Added> {
+    let ids = (conf.lines()).filter_map(|l| {
+        l.trim()
+            .strip_prefix("[Installation \"")?
+            .strip_suffix("\"]")
+    });
+    ids.filter_map(|id| {
+        let group = format!("Installation \"{id}\"");
+        Some(Added {
+            id: id.to_string(),
+            path: PathBuf::from(value(conf, &group, "Path")?),
+            display_name: value(conf, &group, "DisplayName").map(str::to_string),
+        })
+    })
+    .collect()
 }
 
 /// `key` in `[group]` of key file `text`.
@@ -185,11 +222,52 @@ mod tests {
     }
 
     #[test]
-    fn an_installations_d_file_adds_each_installation_path() {
-        let conf = "[Installation \"extra\"]\nPath=/run/media/extra/flatpak\nDisplayName=Extra\n\n[Other]\nPath=/nope\n";
+    fn only_regular_conf_files_add_installations_each_id_once_and_none_flatpak_keeps() {
+        let dir = tempfile::tempdir().unwrap();
+        let conf = |id: &str, path: &str| format!("[Installation \"{id}\"]\nPath={path}\n");
+        let write = |name: &str, text: &str| std::fs::write(dir.path().join(name), text).unwrap();
+        write("a.conf", &conf("extra", "/srv/a"));
+        write(
+            "b.conf",
+            &(conf("extra", "/srv/b") + &conf("default", "/srv/d")),
+        );
+        write("c.conf", &conf("bad id", "/srv/c"));
+        write("d.conf.bak", &conf("backup", "/srv/bak"));
+        write("e.conf.d", "");
+        std::fs::create_dir(dir.path().join("f.conf")).unwrap();
+        write("g.conf", &conf("second", "/srv/g"));
+        let ids: Vec<(String, PathBuf)> = (added_in(dir.path()).into_iter())
+            .map(|a| (a.id, a.path))
+            .collect();
         assert_eq!(
-            added_paths(conf),
-            [PathBuf::from("/run/media/extra/flatpak")]
+            ids,
+            [
+                ("extra".into(), "/srv/a".into()),
+                ("second".into(), "/srv/g".into())
+            ]
+        );
+    }
+
+    #[test]
+    fn an_installations_d_file_adds_each_installation_by_id_path_and_name() {
+        let conf = "[Installation \"extra\"]\nPath=/run/media/extra/flatpak\nDisplayName=Extra\n\n\
+                    [Other]\nPath=/nope\n\n\
+                    [Installation \"bare\"]\nPath=/srv/flatpak\n\n\
+                    [Installation \"nowhere\"]\nDisplayName=No path\n";
+        assert_eq!(
+            added(conf),
+            [
+                Added {
+                    id: "extra".into(),
+                    path: "/run/media/extra/flatpak".into(),
+                    display_name: Some("Extra".into()),
+                },
+                Added {
+                    id: "bare".into(),
+                    path: "/srv/flatpak".into(),
+                    display_name: None,
+                },
+            ]
         );
     }
 

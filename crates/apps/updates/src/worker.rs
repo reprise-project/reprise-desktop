@@ -2,7 +2,7 @@
 //! checks on a schedule; others check when PackageKit, fwupd or a Flatpak
 //! installation says something changed, and one watches for a restart the system needs.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
@@ -376,13 +376,12 @@ enum Stage {
 
 fn stages(updates: Vec<Update>) -> Vec<Stage> {
     let mut packages = Vec::new();
-    let (mut system, mut user) = (Vec::new(), Vec::new());
+    let mut flatpak: BTreeMap<Install, Vec<Update>> = BTreeMap::new();
     let mut firmware = Vec::new();
     for u in updates {
         match u.origin {
             Origin::Package => packages.push(u.id),
-            Origin::App(Install::System) | Origin::Runtime(Install::System) => system.push(u),
-            Origin::App(Install::User) | Origin::Runtime(Install::User) => user.push(u),
+            Origin::App(at) | Origin::Runtime(at) => flatpak.entry(at).or_default().push(u),
             Origin::Firmware => firmware.push(Stage::Firmware(u)),
         }
     }
@@ -390,11 +389,11 @@ fn stages(updates: Vec<Update>) -> Vec<Stage> {
     if !packages.is_empty() {
         out.push(Stage::Packages(packages));
     }
-    for (at, refs) in [(Install::System, system), (Install::User, user)] {
-        if !refs.is_empty() {
-            out.push(Stage::Flatpak(at, refs));
-        }
-    }
+    out.extend(
+        flatpak
+            .into_iter()
+            .map(|(at, refs)| Stage::Flatpak(at, refs)),
+    );
     out.extend(firmware);
     out
 }
@@ -403,15 +402,10 @@ fn stages(updates: Vec<Update>) -> Vec<Stage> {
 /// then nothing installs.
 fn unpicked(updates: &[Update], allowed: &[Op]) -> Result<Vec<Op>, String> {
     let mut out = Vec::new();
-    for at in [Install::System, Install::User] {
-        let picked: Vec<Update> = updates
-            .iter()
-            .filter(|u| matches!(u.origin, Origin::App(i) | Origin::Runtime(i) if i == at))
-            .cloned()
-            .collect();
-        if picked.is_empty() {
+    for stage in stages(updates.to_vec()) {
+        let Stage::Flatpak(at, picked) = stage else {
             continue;
-        }
+        };
         let refs: Vec<String> = picked.iter().map(|u| u.id.clone()).collect();
         let ops = flatpak::plan(at, &refs)?;
         out.extend(
@@ -746,8 +740,14 @@ mod tests {
 
     #[test]
     fn an_install_runs_one_stage_per_source_and_installation() {
+        let extra = Install::added(reprisefs::flatpak::Added {
+            id: "extra".into(),
+            path: "/srv/extra".into(),
+            display_name: None,
+        });
         let s = stages(vec![
             update("bash", Origin::Package),
+            update("app/x", Origin::App(extra)),
             update("app/a", Origin::App(Install::User)),
             update("cam", Origin::Firmware),
             update("runtime/p", Origin::Runtime(Install::System)),
@@ -776,6 +776,7 @@ mod tests {
                 "packages bash zlib",
                 "system runtime/p",
                 "user app/a runtime/p",
+                "extra app/x",
                 "firmware cam",
                 "firmware dock"
             ]

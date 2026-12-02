@@ -51,6 +51,8 @@ headline-needs = Click Install again to go ahead. What you picked also needs { $
        *[other] these updates
     }: { $names }.
 list-separator = {", "}
+needs-name-branch = { $name } ({ $branch })
+needs-name-branch-install = { $name } ({ $branch }, { $install })
 progress-line = { $doing } ({ $percent }%)
 check-skipped-metered = Reprise skips scheduled checks on a metered connection. Click Check Now to check.
 

@@ -3,7 +3,9 @@
 //! the lines the window and tray show, and when a balloon is worth sending.
 
 use std::collections::BTreeSet;
+use std::sync::{Mutex, PoisonError};
 
+use reprisefs::flatpak::Added;
 use reprisekit::tr;
 
 use crate::restart::Due;
@@ -38,13 +40,29 @@ impl Kind {
 pub enum Install {
     System,
     User,
+    /// One an `installations.d` file adds; see [`Install::added`].
+    Added(&'static Added),
 }
 
 impl Install {
+    /// The installation `a`, each kept once for the life of the process so [`Install`] stays
+    /// `Copy`.
+    pub fn added(a: Added) -> Install {
+        static KEPT: Mutex<Vec<&'static Added>> = Mutex::new(Vec::new());
+        let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+        let found = kept.iter().copied().find(|k| **k == a);
+        Install::Added(found.unwrap_or_else(|| {
+            let k = Box::leak(Box::new(a));
+            kept.push(k);
+            k
+        }))
+    }
+
     pub fn label(self) -> String {
         match self {
             Install::System => tr!("update-install-system"),
             Install::User => tr!("update-install-user"),
+            Install::Added(a) => a.display_name.clone().unwrap_or_else(|| a.id.clone()),
         }
     }
 }
@@ -159,6 +177,31 @@ impl Op {
             && f.next() == Some(self.id.as_str())
             && f.nth(1) == Some(self.branch.as_str())
     }
+}
+
+/// What the headline calls each of `ops`: its name, with its branch when another of `ops` has its
+/// id, and with its installation too when that one has its branch as well.
+pub fn needs_names(ops: &[Op]) -> Vec<String> {
+    let alike =
+        |op: &Op, same: fn(&Op, &Op) -> bool| ops.iter().filter(|o| same(o, op)).count() > 1;
+    (ops.iter())
+        .map(|op| {
+            let (name, branch) = (op.name.as_str(), op.branch.as_str());
+            if alike(op, |a, b| a.id == b.id && a.branch == b.branch) {
+                let install = op.install.label();
+                tr!(
+                    "needs-name-branch-install",
+                    name = name,
+                    branch = branch,
+                    install = install
+                )
+            } else if alike(op, |a, b| a.id == b.id) {
+                tr!("needs-name-branch", name = name, branch = branch)
+            } else {
+                op.name.clone()
+            }
+        })
+        .collect()
 }
 
 /// The operations in `ops`, the plan for `picked`, that are none of `picked` and not in `allowed`:
@@ -798,5 +841,62 @@ mod tests {
             "Click Install again to go ahead. What you picked also needs these updates: Mesa, Mesa (Extra)."
         );
         assert!(!two.busy(), "Install stays enabled");
+    }
+
+    #[test]
+    fn the_headline_names_the_branch_of_an_id_two_operations_share() {
+        let locale = "org.gnome.Platform.Locale";
+        let ops = [
+            op(locale, "50", locale),
+            op("org.gnome.Platform", "51", "GNOME Platform"),
+            op(locale, "51", locale),
+        ];
+        assert_eq!(
+            needs_names(&ops),
+            [
+                "org.gnome.Platform.Locale (50)",
+                "GNOME Platform",
+                "org.gnome.Platform.Locale (51)"
+            ]
+        );
+        let user = Op {
+            install: Install::User,
+            ..op(locale, "50", locale)
+        };
+        assert_eq!(
+            needs_names(&[op(locale, "50", locale), user]),
+            [
+                "org.gnome.Platform.Locale (50, system)",
+                "org.gnome.Platform.Locale (50, user)"
+            ],
+            "the same branch in two installations"
+        );
+    }
+
+    #[test]
+    fn an_added_installation_is_named_by_its_display_name_else_its_id() {
+        let added = |id: &str, display_name: Option<&str>| {
+            Install::added(Added {
+                id: id.into(),
+                path: format!("/srv/{id}").into(),
+                display_name: display_name.map(Into::into),
+            })
+        };
+        let extra = added("extra", Some("Extra Disk"));
+        assert_eq!(
+            from("Editor", Origin::App(extra)).type_cell(),
+            "Application (Extra Disk)"
+        );
+        assert_eq!(
+            from("Platform", Origin::Runtime(added("bare", None))).type_cell(),
+            "Runtime (bare)"
+        );
+        assert_eq!(extra, added("extra", Some("Extra Disk")), "kept once");
+        let system = from("Platform", Origin::Runtime(Install::System));
+        assert_ne!(
+            from("Platform", Origin::Runtime(extra)).key(),
+            system.key(),
+            "one ref in two installations is two updates"
+        );
     }
 }
