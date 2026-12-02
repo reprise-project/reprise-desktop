@@ -800,6 +800,29 @@ fn a_closing_window_with_the_keyboard_hands_it_to_the_top_one() {
     assert_eq!(h.state.focused, Some(a.id));
 }
 
+/// A child whose parent is set before its first commit, as Reprise's programs do, hears its
+/// owner's output's bounds while the pointer is on a larger output, so a child sized for the
+/// larger one is held inside the work area it opens on.
+#[test]
+fn a_child_hears_the_bounds_of_its_owners_output() {
+    let mut h = crate::harness::Harness::new();
+    let small = h.output("TEST-1", 1366, 768);
+    let large = h.output("TEST-2", 2560, 1440);
+    let mut c = h.connect();
+    let owner = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let area = h.state.usable_area(Some(&small));
+    assert!(area.contains(frame(&h, owner.id).x, frame(&h, owner.id).y));
+    let b = h.state.layout_box(Some(&large));
+    h.pointer_to(f64::from(b.x + 200), f64::from(b.y + 200));
+    let parent = c.side.shells[owner.shell].toplevel.clone();
+    let child = h.open_toplevel(&mut c, "test.app", |t| t.set_parent(Some(&parent)));
+    let (bw, bh) = c.side.shells[child.shell].bounds;
+    assert!(
+        bw > 0 && bw <= area.width && bh > 0 && bh <= area.height,
+        "bounds {bw}x{bh} inside the owner's work area {area:?}"
+    );
+}
+
 #[test]
 fn a_window_moved_to_an_output_with_another_work_area_hears_its_bounds() {
     let mut h = crate::harness::Harness::new();

@@ -25,8 +25,10 @@ pub const CLOSE: &str = "close";
 const PAGE: &str = "page";
 const BUTTONS: [&str; 6] = [PRINT, NEXT, PREVIOUS, ZOOM_IN, ZOOM_OUT, CLOSE];
 
-/// The window's size when it opens, logical px at 100% text.
+/// The window's least size when it opens, logical px at 100% text.
 pub const CLIENT: (i32, i32) = (620, 500);
+/// The share of the output's height, percent, the window opens at.
+const OUTPUT_SHARE: i32 = 85;
 const PAD: i32 = 6;
 const GAP: i32 = 4;
 /// The button row's height at 100% text.
@@ -339,6 +341,24 @@ pub fn layout(pv: &Preview, r: Rect, s: i32, units: TextUnits, cm: &ControlMetri
         view: imageview::layout(&pv.view, room, s, cm),
         sheet: sheet_size(pv.paper, pv.zoom, room, s),
     }
+}
+
+/// The window's size when it opens for pages `paper` (hundredths of a millimetre) on `output`
+/// (logical px): [`OUTPUT_SHARE`] of the output tall, wide enough for the whole page at that
+/// height and at least [`CLIENT`] grown by `units` wide, held to that share of the output.
+pub fn open_size(paper: (i32, i32), units: TextUnits, output: Option<(i32, i32)>) -> (i32, i32) {
+    let least = units.size(CLIENT);
+    let Some((ow, oh)) = output else {
+        return least;
+    };
+    let most = (ow * OUTPUT_SHARE / 100, oh * OUTPUT_SHARE / 100);
+    let h = most.1;
+    let room = h - units.len(BAR_H) - 2 * INSET - SHADOW;
+    let (pw, ph) = (paper.0.max(1) as i64, paper.1.max(1) as i64);
+    // Rounded up, so the page fills the height rather than a px short of the width.
+    let page_w = ((room as i64 * pw + ph - 1) / ph) as i32;
+    let w = (page_w + 2 * INSET + SHADOW).max(least.0);
+    (w.min(most.0), h)
 }
 
 /// The page `paper` (hundredths of a millimetre) in device px at `zoom` in the box `room`:

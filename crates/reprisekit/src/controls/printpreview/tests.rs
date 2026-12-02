@@ -83,6 +83,42 @@ fn the_whole_page_fits_the_box_and_printed_size_is_96_dpi_a_logical_px() {
 }
 
 #[test]
+fn the_window_opens_most_of_the_output_tall_with_room_for_the_whole_page() {
+    let one = TextUnits::ONE;
+    assert_eq!(open_size(A4, one, None), CLIENT, "no output known yet");
+    let (w, h) = open_size(A4, one, Some((1920, 1080)));
+    assert_eq!(h, 1080 * 85 / 100);
+    let room = Rect::new(0, BAR_H, w, h - BAR_H);
+    let (pw, ph) = sheet_size(A4, Zoom::Page, room, 1);
+    assert_eq!(
+        ph as i32,
+        h - BAR_H - 2 * INSET - SHADOW,
+        "the page fills the height"
+    );
+    assert!(
+        w - pw as i32 <= 2 * INSET + SHADOW + 1,
+        "{w} wide for a {pw} px page"
+    );
+    assert!(
+        ph as i32 > 445 * 3 / 2,
+        "half again the least window's page"
+    );
+
+    let landscape = open_size((29700, 21000), one, Some((1000, 800)));
+    assert_eq!(landscape, (850, 680), "a wide page held inside the output");
+    assert_eq!(
+        open_size(A4, one, Some((1280, 800))).0,
+        CLIENT.0,
+        "never narrower than the least size"
+    );
+    assert_eq!(
+        open_size(A4, one, Some((640, 480))),
+        (640 * 85 / 100, 480 * 85 / 100),
+        "held inside a small output"
+    );
+}
+
+#[test]
 fn a_page_is_asked_for_once_per_page_and_size() {
     let theme = Theme::default();
     let cm = theme.controls();
