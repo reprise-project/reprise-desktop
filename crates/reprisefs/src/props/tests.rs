@@ -147,12 +147,12 @@ fn type_names_and_defaults_come_from_mime_data() {
     );
     assert_eq!(default_in_list(list, "image/png"), None);
     assert_eq!(default_in_list(list, "text/html"), None);
-    assert_eq!(verbs(Some("text/plain"), true), (true, true));
-    assert_eq!(verbs(Some("text/x-rust"), false), (false, true));
-    assert_eq!(verbs(Some("image/png"), true), (true, false));
-    assert_eq!(verbs(Some("application/pdf"), true), (true, false));
-    assert_eq!(verbs(Some("application/zip"), true), (false, false));
-    assert_eq!(verbs(None, true), (false, false));
+    assert!(prints(Some("text/plain"), true));
+    assert!(!prints(Some("text/x-rust"), false));
+    assert!(prints(Some("image/png"), true));
+    assert!(prints(Some("application/pdf"), true));
+    assert!(!prints(Some("application/zip"), true));
+    assert!(!prints(None, true));
     let list = "[Added Associations]\ntext/plain=nvim.desktop;\n[Default Applications]\ntext/plain=micro.desktop;vim.desktop\nimage/png=eog.desktop\n";
     let out = with_default(list, "text/plain", "vim.desktop");
     assert_eq!(
@@ -1111,4 +1111,14 @@ fn the_contents_line_groups_thousands_and_pluralizes() {
     assert_eq!(format_contains(1234, 1), "1,234 Files, 1 Folder");
     assert_eq!(format_contains(1, 1_000_000), "1 File, 1,000,000 Folders");
     assert_eq!(format_contains(0, 2), "0 Files, 2 Folders");
+}
+
+#[test]
+fn edit_opens_a_picture_paint_saves_in_paint_and_text_in_the_text_editor() {
+    let editor = |name: &str, mime: &str| super::editor(Path::new(name), Some(mime));
+    assert_eq!(editor("/d/cat.PNG", "image/png"), Some(Editor::Paint));
+    assert_eq!(editor("/d/cat.jpeg", "image/jpeg"), Some(Editor::Paint));
+    assert_eq!(editor("/d/cat.gif", "image/gif"), None);
+    assert_eq!(editor("/d/notes.txt", "text/plain"), Some(Editor::Text));
+    assert_eq!(editor("/d/a.pdf", "application/pdf"), None);
 }

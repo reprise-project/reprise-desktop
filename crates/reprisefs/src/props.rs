@@ -2,6 +2,7 @@
 
 use crate::apps::{self, AppEntry, MimeDb};
 use crate::mimetree::MimeTree;
+use crate::stillfile::StillKind;
 pub use reprisekit::i18n::short_size;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
@@ -1207,14 +1208,32 @@ pub fn chosen_in_lists(
     })
 }
 
-/// File verbs a file of `mime` gets besides Open: Print for text, images and PDFs when `lp` is installed, Edit for text.
-pub fn verbs(mime: Option<&str>, has_lp: bool) -> (bool, bool) {
-    let Some(mime) = mime else {
-        return (false, false);
-    };
-    let text = mime.starts_with("text/");
-    let printable = text || mime.starts_with("image/") || mime == "application/pdf";
-    (printable && has_lp, text)
+/// Whether a file of `mime` gets Print: text, images and PDFs, when `lp` is installed.
+pub fn prints(mime: Option<&str>, has_lp: bool) -> bool {
+    mime.is_some_and(|m| {
+        m.starts_with("text/") || m.starts_with("image/") || m == "application/pdf"
+    }) && has_lp
+}
+
+/// The program Edit opens a file in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Editor {
+    /// Paint, through [`crate::program::paint_argv`].
+    Paint,
+    /// The default program for plain text.
+    Text,
+}
+
+/// Edit's program for the file at `path` of type `mime`: Paint for a picture of a type it saves
+/// ([`StillKind::of_name`]), the text editor for text; None when the file gets no Edit.
+pub fn editor(path: &Path, mime: Option<&str>) -> Option<Editor> {
+    if StillKind::of_name(path).is_some() {
+        Some(Editor::Paint)
+    } else if mime.is_some_and(|m| m.starts_with("text/")) {
+        Some(Editor::Text)
+    } else {
+        None
+    }
 }
 
 pub fn has_lp() -> bool {

@@ -663,18 +663,32 @@ impl State {
         self.record_recent(paths, Some(app));
     }
 
-    /// Print each of `paths` (files, not folders) with `lp`, or open it in the text/plain
-    /// default whatever its own type; without one, Open With asks for a program.
+    /// Print each of `paths` (files, not folders) with `lp`, or open each in its editor
+    /// ([`reprisefs::props::editor`]): a picture Paint saves in Paint, text in the text/plain
+    /// default, without one Open With asking for a program; a file with no editor is left out.
     pub(crate) fn print_or_edit(&mut self, paths: Vec<PathBuf>, print: bool) {
+        use reprisefs::props::{Editor, Opening};
         let editor = reprisefs::props::default_app_entry("text/plain", &self.app_index).cloned();
         for path in paths {
             let open = if print {
-                reprisefs::props::Opening {
+                Opening {
                     argv: vec!["lp".into(), path.into_os_string()],
                     app: None,
                     dir: None,
                 }
             } else {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                let mime = self.with_mime(|db| db.mime_of_name(&name));
+                match reprisefs::props::editor(&path, mime.as_deref()) {
+                    Some(Editor::Paint) => {
+                        let paint = apps::AppId::from_static("reprise-paint");
+                        let argv = reprisefs::program::paint_argv(&path);
+                        self.spawn_app_activated(&argv, &paint, None);
+                        continue;
+                    }
+                    Some(Editor::Text) => {}
+                    None => continue,
+                }
                 let Some(editor) = &editor else {
                     self.choose_program(&path);
                     continue;
@@ -685,6 +699,29 @@ impl State {
                 }
             };
             self.spawn_opening_activated(&open);
+        }
+    }
+
+    /// Set as Desktop Background on the picture at `path`, off the loop as a by-hand action: the
+    /// config's file changes and the watch shows it. A failure raises a box.
+    pub(crate) fn set_background(&mut self, path: PathBuf) {
+        let config = self.config_path.clone();
+        let title = tr!("desk-background-failed-title");
+        let action = crate::fsjobs::Action::reads(title.clone());
+        let spawned = self.spawn_fs_action(action, move |_| -> crate::fsjobs::OnLoop {
+            match repriseconf::wallpaper::set_background(&config, &path) {
+                Ok(()) => Box::new(|_| {}),
+                Err(e) => {
+                    log::warn!("set {} as the background: {e}", path.display());
+                    Box::new(move |state: &mut crate::compositor::State| {
+                        let text = tr!("desk-background-failed", error = e);
+                        state.open_dialog(crate::dialog::Dialog::error(&title, text));
+                    })
+                }
+            }
+        });
+        if !spawned {
+            log::warn!("set as the background: no thread to write the config on");
         }
     }
 
@@ -861,6 +898,14 @@ impl State {
                     return;
                 };
                 self.print_or_edit(self.aimed_files(i), cmd == Dc::Print);
+            }
+            Dc::SetBackground => {
+                if let Some(path) = target
+                    .and_then(|i| self.desktop.as_ref()?.entries.get(i))
+                    .map(|e| e.path.clone())
+                {
+                    self.set_background(path);
+                }
             }
             Dc::ArrangeBy(by) => self.arrange_by(by),
             Dc::AutoArrange => self.toggle_auto_arrange(),

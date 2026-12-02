@@ -43,13 +43,13 @@ use crate::{
 
 pub(crate) use drives::DriveBins;
 use layout::CellKey;
-pub(crate) use menus::entry;
 pub use menus::{
     IconMenu, NEW_MENU_ICONS, Pastable, arrange_menu, desktop_menu, drop_menu, icon_menu, new_menu,
     open_with_menu, send_to_menu,
 };
 #[cfg(test)]
 pub use menus::{bin_menu, place_menu};
+pub(crate) use menus::{entry, is_background};
 pub use select::aimed_in;
 
 pub struct DesktopView {
@@ -284,6 +284,8 @@ pub enum DesktopCommand {
     EmptyBin,
     BinProperties,
     Edit,
+    /// Set as Desktop Background on a lone picture.
+    SetBackground,
     OpenWithApp(reprisefs::apps::DesktopId),
     ChooseProgram,
     Cut,

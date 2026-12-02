@@ -4285,3 +4285,41 @@ fn a_file_arriving_while_the_area_just_changed_pins_its_cell_once_the_area_settl
     let view = h.state.desktop.as_ref().unwrap();
     assert!(view.positions.contains_key("new.txt"), "the area settled");
 }
+
+#[test]
+fn a_lone_picture_sets_the_background_and_edits_in_paint() {
+    use DesktopCommand::{Edit, SetBackground};
+    crate::spawn::record();
+    let (mut h, desk) = desktop_in("desktop-picture-verbs", &["cat.png", "anim.gif", "dog.jpg"]);
+    let commands =
+        |h: &crate::harness::Harness, name: &str| h.state.icon_menu_rows(icon(h, name)).unwrap().1;
+    let cat = commands(&h, "cat.png");
+    let edit = cat.iter().position(|c| *c == Some(Edit)).expect("Edit");
+    assert_eq!(cat[edit + 1], Some(SetBackground));
+    let gif = commands(&h, "anim.gif");
+    assert!(!gif.contains(&Some(Edit)) && !gif.contains(&Some(SetBackground)));
+
+    let both = [icon(&h, "cat.png"), icon(&h, "dog.jpg")];
+    h.state.desktop.as_mut().unwrap().selection.set = both.into_iter().collect();
+    let two = commands(&h, "cat.png");
+    assert!(two.contains(&Some(Edit)));
+    assert!(
+        !two.contains(&Some(SetBackground)),
+        "only on a lone picture"
+    );
+
+    let cat = desk.join("cat.png");
+    h.state
+        .desktop_command(Edit, Some(desktop::IconId::File(cat.clone())));
+    assert_eq!(crate::spawn::recorded(), ["reprise-paint", "reprise-paint"]);
+
+    h.state.config_path = desk.join("config.toml");
+    h.state.desktop.as_mut().unwrap().selection.clear();
+    h.state
+        .desktop_command(SetBackground, Some(desktop::IconId::File(cat.clone())));
+    let config = std::fs::read_to_string(&h.state.config_path).unwrap();
+    assert!(
+        config.contains(&format!("image = \"{}\"", cat.display())),
+        "{config}"
+    );
+}

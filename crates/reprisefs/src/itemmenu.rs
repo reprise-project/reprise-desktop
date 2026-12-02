@@ -80,9 +80,9 @@ pub struct Facts {
     pub pinned: Option<bool>,
     /// A lone disk image: Mount is the default, Open opens it in its program.
     pub disk_image: bool,
-    /// The file's type prints ([`crate::props::verbs`]) and CUPS is installed.
+    /// The file's type prints ([`crate::props::prints`]) and CUPS is installed.
     pub print: bool,
-    /// The file's type has an editor ([`crate::props::verbs`]).
+    /// The file has an editor ([`crate::props::editor`]).
     pub edit: bool,
     /// A lone picture the desktop shows ([`crate::pictures::is_picture`]).
     pub background: bool,

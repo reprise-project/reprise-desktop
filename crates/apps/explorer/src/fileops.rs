@@ -15,6 +15,7 @@ use reprisefs::deadline::Gate;
 use reprisefs::jobs::{PutEvent, PutItem, PutJob};
 use reprisefs::names;
 use reprisefs::ops::DropOp;
+use reprisefs::props::Editor;
 use reprisefs::replace::{self, Answer, Asker, Clash, Step, Verdict};
 use reprisefs::sendto::{self, SendTo};
 use reprisefs::stillfile;
@@ -275,7 +276,7 @@ impl Explorer {
             Some(reprisefs::apps::Shortcut::App(_))
         );
         let script = matches!(it.program, Some(reprisefs::program::Program::Script));
-        let (prints, _) = reprisefs::props::verbs(it.mime.as_deref(), reprisefs::props::has_lp());
+        let prints = reprisefs::props::prints(it.mime.as_deref(), reprisefs::props::has_lp());
         !it.is_dir && !launcher && !script && prints && self.selected_local().is_some()
     }
 
@@ -2357,22 +2358,11 @@ fn question_icon(ctx: &mut Ctx, is_dir: bool) -> IconSlot {
     IconSlot::chrome(&mut ctx.icons, names, 32)
 }
 
-/// Where Edit opens a file.
-enum Editor {
-    Paint,
-    Text,
-}
-
-/// Edit's program for `it`: Paint for a picture of a type Paint saves, the text editor for a
-/// type with an editor ([`reprisefs::props::verbs`]); none for a folder, shortcut, program or
-/// any other file.
+/// Edit's program for `it` ([`reprisefs::props::editor`]); none for a folder, shortcut or
+/// program.
 fn editor_of(it: &reprisefs::listing::Item) -> Option<Editor> {
     if it.is_dir || it.shortcut.is_some() || it.program.is_some() {
         return None;
     }
-    if repriseapp::saveas::still_of(&it.path, repriseapp::saveas::DEFAULT_QUALITY).is_some() {
-        return Some(Editor::Paint);
-    }
-    let (_, edits) = reprisefs::props::verbs(it.mime.as_deref(), false);
-    edits.then_some(Editor::Text)
+    reprisefs::props::editor(&it.path, it.mime.as_deref())
 }

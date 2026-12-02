@@ -42,6 +42,30 @@ impl Still {
     }
 }
 
+/// The formats a [`Still`] writes, without their settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StillKind {
+    Png,
+    Jpg,
+    Jxl,
+    Bmp,
+}
+
+impl StillKind {
+    /// The format a file named `path` is written in, told by its extension in any case; None for
+    /// a name no still is written under. Paint saves exactly these.
+    pub fn of_name(path: &Path) -> Option<StillKind> {
+        let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+        Some(match ext.as_str() {
+            "png" => StillKind::Png,
+            "jpg" | "jpeg" | "jpe" => StillKind::Jpg,
+            "jxl" => StillKind::Jxl,
+            "bmp" | "dib" => StillKind::Bmp,
+            _ => return None,
+        })
+    }
+}
+
 /// 8-bit pixels, row by row.
 #[derive(Clone, Copy, Debug)]
 pub enum Pixels<'a> {

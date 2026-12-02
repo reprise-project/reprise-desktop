@@ -77,8 +77,7 @@ pub struct MenuState {
     /// The item a menu is opened on is a local text, image or PDF file and CUPS is installed
     /// (`lp`, as the desktop asks): the menu has Print.
     pub print: bool,
-    /// The item is a local file of a type with an editor ([`reprisefs::props::verbs`]): the menu
-    /// has Edit.
+    /// The item is a local file with an editor ([`reprisefs::props::editor`]): the menu has Edit.
     pub edit: bool,
     /// The item is a lone local picture the desktop shows: the menu has Set as Desktop
     /// Background.

@@ -3,7 +3,7 @@
 
 use crate::{Poster, Waker};
 use repriseconf::config::{ScreenshotConfig, ShotFormat};
-use reprisefs::stillfile::{PngLevel, Still};
+use reprisefs::stillfile::{PngLevel, Still, StillKind};
 use reprisekit::controls::combo::{self, Combo};
 use reprisekit::controls::filedlg::{self, FileDlg};
 use reprisekit::controls::form::{Control, Form, Item};
@@ -40,13 +40,11 @@ pub fn types(quality: u8) -> [Still; 4] {
 /// The type a file named `path` saves as, JPEG at `quality`; None for a type Save As does not
 /// write.
 pub fn still_of(path: &Path, quality: u8) -> Option<Still> {
-    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
-    let at = match ext.as_str() {
-        "png" => 0,
-        "jpg" | "jpeg" | "jpe" => 1,
-        "jxl" => 2,
-        "bmp" | "dib" => 3,
-        _ => return None,
+    let at = match StillKind::of_name(path)? {
+        StillKind::Png => 0,
+        StillKind::Jpg => 1,
+        StillKind::Jxl => 2,
+        StillKind::Bmp => 3,
     };
     Some(types(quality)[at])
 }
