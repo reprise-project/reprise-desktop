@@ -36,6 +36,9 @@ pub struct ListBox {
     /// launcher's folder of a file row), cut to the row with an ellipsis.
     /// A missing or empty entry draws nothing.
     pub detail: Vec<String>,
+    /// Parallel to `items`: the tip a row shows when the pointer rests on it, cut short or not
+    /// (a picture's path). A missing or empty entry tips only a cut label, with its whole text.
+    pub tips: Vec<String>,
     /// Parallel to `items`: each row's check box, before its icon.
     /// Empty for a list with no check boxes.
     pub checks: Vec<bool>,
@@ -51,6 +54,7 @@ impl ListBox {
             top: 0,
             greyed: Vec::new(),
             detail: Vec::new(),
+            tips: Vec::new(),
             checks: Vec::new(),
             typed: TypeAhead::default(),
         }
@@ -392,8 +396,9 @@ pub fn access(
     for (i, item) in lb.items.iter().enumerate() {
         let mut o = Node::new(Role::ListBoxOption);
         o.set_label(item.as_str());
-        if let Some(d) = lb.detail.get(i).filter(|d| !d.is_empty()) {
-            o.set_description(d.as_str());
+        let described = |v: &Vec<String>| v.get(i).filter(|d| !d.is_empty()).cloned();
+        if let Some(d) = described(&lb.detail).or_else(|| described(&lb.tips)) {
+            o.set_description(d);
         }
         let y = lay.inner.y + (i as i32 - lb.top as i32) * lay.row_h;
         let row = Rect::new(lay.inner.x, y, lay.inner.width, lay.row_h);
@@ -453,6 +458,26 @@ mod tests {
 
     fn names(n: usize) -> Vec<String> {
         (0..n).map(|i| format!("Item {i}")).collect()
+    }
+
+    #[test]
+    fn a_reader_hears_a_rows_detail_else_its_tip_after_its_name() {
+        use crate::access::{ROOT, Tree};
+        let lb = ListBox {
+            detail: vec!["Reprise".into(), String::new(), String::new()],
+            tips: vec![String::new(), "/p/a/default.png".into()],
+            ..ListBox::new(names(3), None)
+        };
+        let l = layout(&lb, Rect::new(0, 0, 200, 80), &ControlMetrics::CLASSIC);
+        let mut tree = Tree::window("Background", (200, 80));
+        access(&lb, &l, &mut tree, ROOT, "list");
+        let read = |name: &str| {
+            let row = tree.find(Role::ListBoxOption, name).expect("a row");
+            tree.get(row).unwrap().description().map(str::to_string)
+        };
+        assert_eq!(read("Item 0").as_deref(), Some("Reprise"));
+        assert_eq!(read("Item 1").as_deref(), Some("/p/a/default.png"));
+        assert_eq!(read("Item 2"), None);
     }
 
     #[test]

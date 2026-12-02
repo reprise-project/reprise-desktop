@@ -127,7 +127,9 @@ pub(crate) fn take_sheet_size() -> Option<(i32, i32)> {
     SHEET_SIZE.take()
 }
 
-pub(crate) fn note_tip(waits: bool) {
+/// The window being handled waits to show a form's label tip ([`Form::tip_waiting`]), for a
+/// program that feeds its form or sheet without [`form_input`] or [`sheet_input`].
+pub fn note_tip(waits: bool) {
     TIP_WAITS.set(TIP_WAITS.get() || waits);
 }
 
