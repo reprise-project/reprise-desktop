@@ -2164,3 +2164,14 @@ fn next_walks_the_folder_in_the_order_it_was_launched_with_until_another_picture
     assert_eq!(v.folder.pictures, [at("a.bmp"), at("b.bmp"), at("c.bmp")]);
     assert_eq!(launch(vec![at("b.bmp").into()]).1, folder::BY_NAME);
 }
+
+#[test]
+fn a_window_reopens_on_the_picture_it_shows() {
+    assert_eq!(Viewer::new(None).reopen(MAIN), None);
+    let dir = folder(&[("a.bmp", 2, 2), ("b.bmp", 2, 2)]);
+    let at = |name: &str| dir.path().join(name).to_str().map(String::from);
+    let mut v = opened(dir.path().join("a.bmp"));
+    assert_eq!(v.reopen(MAIN), at("a.bmp"));
+    v.go(Step::Next);
+    assert_eq!(v.reopen(MAIN), at("b.bmp"), "Next moves it along");
+}

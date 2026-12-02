@@ -648,6 +648,15 @@ impl App for Viewer {
 }
 
 impl Extended for Viewer {
+    /// The picture showing; none for a copy out of a compressed folder, which is cleared away.
+    fn reopen(&self, win: WinId) -> Option<String> {
+        let path = self
+            .folder
+            .current()
+            .filter(|_| win == MAIN && self.walk.is_none())?;
+        path.to_str().map(String::from)
+    }
+
     fn follow_fraction(&mut self, win: WinId, scale: Option<f64>) {
         if win == MAIN {
             self.fraction = scale;
