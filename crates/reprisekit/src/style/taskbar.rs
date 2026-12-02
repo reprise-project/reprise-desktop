@@ -145,11 +145,19 @@ pub(crate) fn draw_taskbar_on(
         crate::taskbar::draw_more(canvas, r, popup_ink(lit), s);
     }
     let lights = lights_slots(style);
+    let tile_asks = style
+        .part(Part::PagerTile)
+        .is_some_and(|p| p.states.contains(&State::Attention));
     for (i, (r, b)) in layout.pager.iter().zip(&state.pager).enumerate() {
         let hot = state.pager_hot == Some(i);
+        let asks = b.attention && !b.current;
         let label = (i + 1).to_string();
         let (ink, alpha) = match state.pager_mark {
             PagerMark::Light if lights => {
+                if asks && tile_asks {
+                    let at = pager_tile_rect(*r, s);
+                    style.draw(canvas, at, Part::PagerTile, State::Attention, s);
+                }
                 if b.current {
                     draw_slot_light_foot(
                         canvas,
@@ -161,16 +169,17 @@ pub(crate) fn draw_taskbar_on(
                         layout.edge,
                     );
                 }
-                if hot {
+                if hot && !(asks && tile_asks) {
                     draw_slot_edges(canvas, style, *r, State::Hot, s, layout.edge);
                 }
-                let alpha = if b.current { 0xFF } else { PAGER_DIM };
+                let alpha = if b.current || asks { 0xFF } else { PAGER_DIM };
                 (style.bar_text, alpha)
             }
             PagerMark::Tile if style.part(Part::PagerTile).is_some() => {
                 let tile = match (b.current, hot) {
                     (true, true) => Some(State::CheckedHot),
                     (true, false) => Some(State::Checked),
+                    (false, _) if asks && tile_asks => Some(State::Attention),
                     (false, true) => Some(State::Hot),
                     (false, false) => None,
                 };
@@ -182,6 +191,8 @@ pub(crate) fn draw_taskbar_on(
             _ => {
                 let lit = if b.current {
                     Some(State::Checked)
+                } else if asks {
+                    Some(attention_state(style))
                 } else if hot {
                     Some(State::Hot)
                 } else {

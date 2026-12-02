@@ -2,8 +2,8 @@ buttons 09f12f9e4e893ad0
 small buttons b61853955f355a09
 stacks c52a27b50cc26feb
 small stacks dc1bbf6d0addc53e
-pager tiles 2447f87edf81b3a8
-small pager tiles fcc9c0af4c767bd1
+pager tiles 113156de789ac384
+small pager tiles bdccbf06ae77d8b2
 label e6918eecda78a03a
 label edges 84c5d4c6b190a382
 lit buttons 34ab40e8b95dc310

@@ -215,6 +215,16 @@ fn pager_bar(
     mark: crate::taskbar::PagerMark,
     hot: Option<usize>,
 ) -> (Canvas, Vec<Rect>, Canvas) {
+    pager_bar_asking(theme, mark, hot, &[])
+}
+
+/// Four pager cells, the second current, at scale 1; the cells in `asks` want attention.
+fn pager_bar_asking(
+    theme: &Theme,
+    mark: crate::taskbar::PagerMark,
+    hot: Option<usize>,
+    asks: &[usize],
+) -> (Canvas, Vec<Rect>, Canvas) {
     let s = theme.look.style().unwrap();
     let counts = TaskbarCounts {
         pager: 4,
@@ -233,7 +243,7 @@ fn pager_bar(
     st.pager = (0..4)
         .map(|i| crate::taskbar::PagerButton {
             current: i == 1,
-            attention: false,
+            attention: asks.contains(&i),
             occupied: false,
         })
         .collect();
