@@ -142,6 +142,20 @@ move-failed = Cannot move { $name }: { $why }
 copy-failed = Cannot copy { $name }: { $why }
 shortcut-failed = Cannot create a shortcut to { $name }: { $why }
 copy-cancelled = The copy was cancelled.
+# An item reported as not responding whose drive answered later, after it had landed. $name is
+# the name it landed under; $op is move, copy or link.
+landed-late-title =
+    { $op ->
+        [move] Move Finished
+        [link] Shortcut Created
+       *[copy] Copy Finished
+    }
+landed-late =
+    { $op ->
+        [move] The location answered again, and { $name } was moved after all.
+        [link] The location answered again, and the shortcut { $name } was created after all.
+       *[copy] The location answered again, and { $name } was copied after all.
+    }
 operation-cancelled = The operation was cancelled.
 folder-too-deep = The folder is more than { NUMBER($depth, useGrouping: "false") } levels deep.
 

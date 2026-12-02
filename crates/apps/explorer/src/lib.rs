@@ -547,8 +547,9 @@ pub struct Explorer {
     /// The status bar's text for a selected shortcut, read late or still being read.
     pub(crate) link_status: Option<chrome::LinkStatus>,
     pub(crate) put: Option<fileops::Put>,
-    /// Puts that gave up with their stuck call still out ([`reprisefs::jobs::PutJob::settled`]).
-    pub(crate) unsettled: Vec<reprisefs::jobs::PutJob>,
+    /// Puts that finished, kept until their thread returned ([`reprisefs::jobs::PutJob::settled`]):
+    /// one that gave up may still land an item ([`fileops::Unsettled`]).
+    pub(crate) unsettled: Vec<fileops::Unsettled>,
     pub(crate) put_queue: std::collections::VecDeque<fileops::PendingPut>,
     /// Batches being checked on a listing thread ([`fileops::Checked`]: a folder merge walks the
     /// folder), oldest first.

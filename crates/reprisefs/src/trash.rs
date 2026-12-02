@@ -996,7 +996,7 @@ fn create_dir(dir: &Path) -> io::Result<()> {
 
 fn move_path(from: &Path, to: &Path, stop: &AtomicBool) -> io::Result<LeftOut> {
     match std::fs::rename(from, to) {
-        Ok(()) => Ok(LeftOut::default()),
+        Ok(()) => unless_stopped(from, to, Some(stop)),
         Err(e) if e.raw_os_error() == Some(libc::EXDEV) => copy_then_remove(from, to, stop),
         Err(e) => Err(e),
     }
@@ -1104,9 +1104,12 @@ pub(crate) fn rename_free(from: &Path, to: &Path) -> io::Result<()> {
 
 /// [`move_to_free`], copying across file systems only with `copy`, stopped by
 /// its flag; without it a move onto another file system fails with
-/// `CrossesDevices`.
+/// `CrossesDevices`. A rename the flag caught while it was out goes back ([`unless_stopped`]).
 fn move_free(from: &Path, to: &Path, copy: Option<&AtomicBool>) -> io::Result<LeftOut> {
     refuse_mount_point(from)?;
+    if let Some(stop) = copy {
+        crate::ops::go_on(stop)?;
+    }
     if same_file_other_case(from, to) {
         return rename_case(from, to).map(|()| LeftOut::default());
     }
@@ -1122,7 +1125,7 @@ fn move_free(from: &Path, to: &Path, copy: Option<&AtomicBool>) -> io::Result<Le
             return Err(taken());
         }
         if let Some(renamed) = gadget_rename(&old, &new) {
-            return renamed.map(|()| LeftOut::default());
+            return renamed.and_then(|()| unless_stopped(from, to, copy));
         }
     }
     let (Ok(from_c), Ok(to_c)) = (
@@ -1146,7 +1149,9 @@ fn move_free(from: &Path, to: &Path, copy: Option<&AtomicBool>) -> io::Result<Le
         )
     };
     if rc == 0 {
-        return Ok(LeftOut::default());
+        #[cfg(test)]
+        crate::testfs::dead::at("rename", to);
+        return unless_stopped(from, to, copy);
     }
     let e = io::Error::last_os_error();
     match e.raw_os_error() {
@@ -1168,10 +1173,10 @@ fn move_free(from: &Path, to: &Path, copy: Option<&AtomicBool>) -> io::Result<Le
                 match std::fs::hard_link(from, to) {
                     Ok(()) => {
                         return std::fs::remove_file(from)
-                            .map(|()| LeftOut::default())
                             .inspect_err(|_| {
                                 let _ = std::fs::remove_file(to);
-                            });
+                            })
+                            .and_then(|()| unless_stopped(from, to, copy));
                     }
                     Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Err(taken()),
                     Err(_) => {}
@@ -1186,6 +1191,26 @@ fn move_free(from: &Path, to: &Path, copy: Option<&AtomicBool>) -> io::Result<Le
             }
         }
         _ => Err(e),
+    }
+}
+
+/// A rename of `from` to `to` that returned with `stop` set: the job gave up on it as not
+/// responding and said nothing moved, so it goes back, failing `Interrupted`. One that cannot go
+/// back stays moved, and the job reports it landed after all.
+fn unless_stopped(from: &Path, to: &Path, stop: Option<&AtomicBool>) -> io::Result<LeftOut> {
+    let Some(Err(stopped)) = stop.map(crate::ops::go_on) else {
+        return Ok(LeftOut::default());
+    };
+    match rename_free(to, from) {
+        Ok(()) => Err(stopped),
+        Err(e) => {
+            log::warn!(
+                "reprisefs: {} moved to {} after its job stopped, and stays: {e}",
+                from.display(),
+                to.display()
+            );
+            Ok(LeftOut::default())
+        }
     }
 }
 
@@ -1210,13 +1235,21 @@ fn on_gadget(from: &Path, to: &Path) -> Option<(PathBuf, PathBuf)> {
 /// mount answers a lookup of a name renamed away a moment ago (by `gio rename`, which it does not
 /// see) for about a second. A listing that fails (a slow phone) fails.
 fn gadget_name_taken(from: &Path, to: &Path) -> io::Result<bool> {
-    let (Some(dir), Some(own), Some(name)) = (to.parent(), from.file_name(), to.file_name()) else {
+    match from.file_name() {
+        Some(own) => listed_in_any_case(to, Some(own)),
+        None => Ok(false),
+    }
+}
+
+/// Whether `to`'s folder lists an entry under its name in any case, other than `own`.
+fn listed_in_any_case(to: &Path, own: Option<&std::ffi::OsStr>) -> io::Result<bool> {
+    let (Some(dir), Some(name)) = (to.parent(), to.file_name()) else {
         return Ok(false);
     };
     let name = name.to_string_lossy().to_lowercase();
     for entry in std::fs::read_dir(dir)? {
         let other = entry?.file_name();
-        if other != own && other.to_string_lossy().to_lowercase() == name {
+        if Some(other.as_os_str()) != own && other.to_string_lossy().to_lowercase() == name {
             return Ok(true);
         }
     }
@@ -1235,9 +1268,25 @@ fn gadget_rename(from: &Path, to: &Path) -> Option<io::Result<()>> {
     })
 }
 
+/// Whether gio's rename of `from` to `to` happened, by the folder's listing ([`gadget_name_taken`]
+/// says why not by a lookup).
 fn landed(from: &Path, to: &Path) -> bool {
-    std::fs::symlink_metadata(to).is_ok()
-        && std::fs::symlink_metadata(from).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+    let listed = |p: &Path| match (p.parent(), p.file_name()) {
+        (Some(dir), Some(name)) => std::fs::read_dir(dir)
+            .map(|d| d.flatten().any(|e| e.file_name() == name))
+            .ok(),
+        _ => None,
+    };
+    listed(to) == Some(true) && listed(from) == Some(false)
+}
+
+/// Whether something holds `path`'s name: in a phone's or camera's folder by the folder's listing
+/// ([`gadget_name_taken`]), elsewhere by a lookup (a dangling link counts).
+pub(crate) fn name_taken(path: &Path) -> io::Result<bool> {
+    match on_gadget(path, path) {
+        Some((_, at)) => listed_in_any_case(&at, None),
+        None => Ok(std::fs::symlink_metadata(path).is_ok()),
+    }
 }
 
 #[cfg(test)]
@@ -1394,6 +1443,42 @@ mod tests {
         assert_eq!(e.kind(), io::ErrorKind::TimedOut);
         assert_eq!(fs::read_to_string(at("c.jpg")).unwrap(), "a");
         assert!(!at("d.jpg").exists());
+    }
+
+    #[test]
+    fn a_phone_folder_that_fails_to_list_before_a_copy_leaves_the_check_to_the_rename() {
+        if !crate::testfs::modes_bind() {
+            return;
+        }
+        let t = tempfile::tempdir().unwrap();
+        let unlisted = |mode| fs::set_permissions(t.path(), fs::Permissions::from_mode(mode));
+        unlisted(0o300).unwrap();
+        GADGET_RENAME.set(Some(|_: &Path, _: &Path| None));
+        let landed = crate::ops::land_part(
+            &t.path().join("a.jpg"),
+            |part| fs::write(part, "a"),
+            |_| unlisted(0o700),
+            &AtomicBool::new(false),
+        );
+        GADGET_RENAME.set(None);
+        unlisted(0o700).unwrap();
+        landed.unwrap();
+        assert_eq!(fs::read_to_string(t.path().join("a.jpg")).unwrap(), "a");
+    }
+
+    #[test]
+    fn a_name_in_a_phone_folder_is_taken_by_the_listing_in_any_case() {
+        let t = tempfile::tempdir().unwrap();
+        let at = |n: &str| t.path().join(n);
+        fs::write(at("a.jpg"), "a").unwrap();
+        GADGET_RENAME.set(Some(|_: &Path, _: &Path| None));
+        let taken = ["a.jpg", "A.JPG", "b.jpg"].map(|n| name_taken(&at(n)).unwrap());
+        GADGET_RENAME.set(None);
+        assert_eq!(taken, [true, true, false]);
+        assert!(
+            !name_taken(&at("A.JPG")).unwrap(),
+            "elsewhere a lookup decides"
+        );
     }
 
     #[test]
