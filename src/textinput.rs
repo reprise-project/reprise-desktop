@@ -60,7 +60,7 @@ use smithay::{
 
 use reprisescene::SurfaceId;
 
-use crate::{compositor::State, raster::Rect};
+use crate::{compositor::State, inputproto::InputSource, raster::Rect};
 
 pub struct Ime {
     popup: Option<ImePopup>,
@@ -128,7 +128,19 @@ pub struct VkKeymap {
     echoed: HashSet<(VirtualKeyboardDevice, Keycode)>,
     /// Echoed presses a consent prompt refused, whose releases stay away too.
     refused: HashSet<(VirtualKeyboardDevice, Keycode)>,
+    /// Keys whose last press into the input method's grab was an app's RemoteDesktop session's:
+    /// the input method's echo of one is that app's input. A record goes when another source
+    /// presses the key into the grab, or with the echo's release once the app has let go.
+    app_keys: HashMap<Keycode, AppKey>,
     mods: HashMap<VirtualKeyboardDevice, VkMods>,
+}
+
+/// Whether the app still holds a key it pressed into the input method's grab. While it does, the
+/// input method's releases and presses of it (a key repeat) stay the app's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AppKey {
+    Held,
+    Released,
 }
 
 #[cfg(test)]
@@ -198,10 +210,11 @@ impl VirtualKeyboardHandler for State {
     /// A key is routed as the seat's keys are (`State::route_key`), under
     /// the device's keymap and past the input method's grab; modifiers go
     /// on the xkb state as the device set them. A key the seat already
-    /// holds is the input method's echo of it and goes to the client
-    /// alone, past the consent prompts' checks: the seat would absorb a
-    /// second press of it, and the input method's grab would then miss its
-    /// release.
+    /// holds is the input method's echo of it and goes, past the consent
+    /// prompts' checks, to the client alone and not through the seat: the
+    /// seat would absorb a second press of it, and the input method's grab
+    /// would then miss its release. A key an app's session pressed into the
+    /// grab ([`VkKeymap::app_keys`]) comes back as that app's input either way.
     fn process_virtual_keyboard_event(&mut self, event: InputEvent<VirtualKeyboardBackend>) {
         let Some(keyboard) = self.seat.get_keyboard() else {
             return;
@@ -228,10 +241,13 @@ impl VirtualKeyboardHandler for State {
                     self.ime.vk.echoed.remove(&echo)
                 };
                 self.ime.vk_key = true;
+                let app = self.ime.vk.app_keys.get(&code).copied();
                 if echoed {
                     let pressed = key_state == KeyState::Pressed;
                     let route = crate::keyroute::KeyRoute::Client;
-                    let refused = self.consent_refuses_key(&route, code.raw(), pressed);
+                    let refused = self.as_app_if(app.is_some(), |s| {
+                        s.consent_refuses_key(&route, code.raw(), pressed)
+                    });
                     let refused = match pressed {
                         true if refused => {
                             self.ime.vk.refused.insert(echo);
@@ -252,13 +268,19 @@ impl VirtualKeyboardHandler for State {
                     }
                 } else {
                     self.vk_keymap(&device);
-                    let source = *self
+                    let device_source = *self
                         .ime
                         .vk
                         .sources
                         .entry(device)
                         .or_insert_with(KeyboardSource::new_auxiliary);
-                    self.route_key(code, key_state == KeyState::Pressed, time, source);
+                    let pressed = key_state == KeyState::Pressed;
+                    self.as_app_if(app.is_some(), |s| {
+                        s.route_key(code, pressed, time, device_source)
+                    });
+                }
+                if key_state == KeyState::Released && app == Some(AppKey::Released) {
+                    self.ime.vk.app_keys.remove(&code);
                 }
                 self.ime.vk_key = false;
             }
@@ -352,6 +374,13 @@ impl State {
         owned.release(&mut mask);
         self.set_xkb_mask(mask);
         self.sync_aids();
+    }
+
+    fn as_app_if<R>(&mut self, app: bool, f: impl FnOnce(&mut State) -> R) -> R {
+        match app {
+            true => self.with_source(InputSource::App, f),
+            false => f(self),
+        }
     }
 
     /// Let go of every key and modifier the virtual keyboards hold, before the lock or an input
@@ -841,7 +870,19 @@ impl KeyboardGrab<State> for SplitGrab {
     ) {
         let grab = self.handle.keyboard_grabbed() && !keys_shut(data);
         let pressed = key_state == KeyState::Pressed;
+        let app = data.inputproto.source == InputSource::App;
+        if app
+            && !pressed
+            && let Some(k) = data.ime.vk.app_keys.get_mut(&keycode)
+        {
+            *k = AppKey::Released;
+        }
         if !data.ime.vk_key && self.split.goes_to_grab(keycode.raw(), pressed, grab) {
+            if pressed && app {
+                data.ime.vk.app_keys.insert(keycode, AppKey::Held);
+            } else if pressed {
+                data.ime.vk.app_keys.remove(&keycode);
+            }
             self.im
                 .input(data, handle, keycode, key_state, modifiers, serial, time);
             if let Some(m) = modifiers {
@@ -905,6 +946,9 @@ impl State {
                 kb.advertise_modifier_state(self);
             }
             self.ime.heard = HeardMods::default();
+            // The app may still hold a key whose echo comes after the grab.
+            let held = (self.seat.get_keyboard()).map_or_else(HashSet::new, |kb| kb.pressed_keys());
+            (self.ime.vk.app_keys).retain(|k, a| *a == AppKey::Held && held.contains(k));
             return;
         }
         let Some(kb) = self.seat.get_keyboard() else {
