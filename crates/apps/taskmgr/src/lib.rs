@@ -42,6 +42,7 @@ use repriseapp::tip::Rest;
 use repriseapp::{
     App, BTN_LEFT, BTN_RIGHT, Child, Ctx, Event, KeyInput, PointerInput, Reply, WinId,
 };
+use reprisebus::instance::{self, Claim};
 use reprisebus::services::Verb;
 use reprisebus::tray::{AppWindow, Hung, WindowAct};
 use reprisefs::apps::{AppEntry, AppId};
@@ -60,11 +61,17 @@ use reprisekit::textedit::keysym;
 use reprisekit::tr;
 
 use apptree::{Col as TreeCol, NodeKey, Program};
+
 use columns::Column as ProcColumn;
 use percents::Percents;
 use sample::{ProcRow, Snapshot};
 use scopes::Scope;
 use state::State;
+
+const BUS_NAME: &str = "org.reprise.TaskManager";
+/// How long a later start waits for this copy to take its request before it opens its own
+/// window: the running copy may be stuck reading a hung process.
+const HANDOFF_WAIT: Duration = Duration::from_secs(2);
 
 /// `$body` on the open page's list as `$l`, whichever rows it holds; None on Performance.
 macro_rules! on_list {
@@ -326,6 +333,8 @@ pub struct TaskMgr {
     /// The windows not answering pings, as the compositor reports them.
     hung: Vec<Hung>,
     hung_rx: Option<Receiver<Vec<Hung>>>,
+    /// Later starts asking for the window: each raises it.
+    requests: Option<instance::Requests>,
     procs: List<Percents<Vec<listview::Row>>>,
     proc_rows: Vec<ProcRow>,
     /// Process start times by pid, from the last snapshot.
@@ -431,6 +440,7 @@ impl TaskMgr {
             app_sort: (TreeCol::Name, true),
             hung: Vec::new(),
             hung_rx: None,
+            requests: None,
             end_task: worker::end_task,
             on_window: worker::on_window,
             new_task: worker::new_task,
@@ -658,6 +668,14 @@ impl TaskMgr {
             },
             None => Reply::none(),
         }
+    }
+
+    /// The handoff of the last later start that asked for the window, to raise it with.
+    fn raise_asked(&mut self) -> Option<(WinId, instance::Handoff)> {
+        let requests = self.requests.as_ref()?;
+        std::iter::from_fn(|| requests.next())
+            .last()
+            .map(|r| (repriseapp::MAIN, r.handoff))
     }
 
     fn popup_event(&mut self, ev: &Event, ctx: &mut Ctx) -> Option<Reply> {
@@ -1951,7 +1969,10 @@ impl TaskMgr {
                     self.set_hung(h, ctx);
                 }
                 pages::follow_form(self, ctx);
-                Reply::redraw_all()
+                Reply {
+                    activate: self.raise_asked(),
+                    ..Reply::redraw_all()
+                }
             }
             Event::Suspended(on) => {
                 self.suspended = on;
@@ -2255,6 +2276,11 @@ impl App for TaskMgr {
     }
 
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
+        if let Some(r) = &self.requests {
+            let w = waker.clone();
+            r.wake_with(move || w.wake());
+            waker.wake();
+        }
         let post = services::Post {
             tx: self.svc.tx.clone(),
             wake: waker.clone(),
@@ -2411,11 +2437,17 @@ impl repriseapp::Extended for TaskMgr {
 /// Runs the program; `args` are the command line after the program's name.
 pub fn main(_args: Vec<std::ffi::OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
+    let requests = match instance::claim_live(BUS_NAME, None, HANDOFF_WAIT) {
+        Claim::First(r) => Some(r),
+        Claim::Handed => return,
+        Claim::Alone => None,
+    };
     let entries = reprisefs::apps::scan(&reprisefs::apps::default_dirs());
     // SAFETY: getuid has no failure case and touches no memory.
     let uid = unsafe { libc::getuid() };
     let mut app = TaskMgr::new(Some(sample::Sampler::system()), entries, uid);
     app.restore(repriseconf::statefile::path("taskmgr"));
+    app.requests = requests;
     repriseapp::run(Box::new(app)).unwrap_or_else(|e| e.exit());
 }
 
