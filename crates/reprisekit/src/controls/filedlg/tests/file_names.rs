@@ -324,3 +324,31 @@ fn a_typed_name_outlives_the_lit_row_of_the_next_folder() {
     d.set_listing(folder(1, None, vec![file("a.txt")]));
     assert_eq!(d.file_name(), "notes.txt");
 }
+
+#[test]
+fn the_listing_selects_and_scrolls_to_the_file_file_name_names() {
+    let files = |n| (0..n).map(|i| file(&format!("f{i:02}.txt"))).collect();
+    let mut d = multi(DlgMode::Save, false);
+    d.shell.mode = shellview::Mode::Details;
+    d.set_listing(folder(2, Some(1), files(40)));
+    assert_eq!(
+        d.shell.selection.focus,
+        Some(0),
+        "nothing named: the first row"
+    );
+
+    d.set_file_name("f35.txt");
+    assert_eq!(d.shell.selection.focus, Some(35));
+    assert!(d.shell.top > 0, "scrolled down to it");
+
+    d.set_listing(folder(3, Some(1), files(40)));
+    assert_eq!(d.shell.selection.focus, Some(35), "a new folder's listing");
+    assert!(d.shell.top > 0);
+
+    d.set_file_name("other.txt");
+    assert_eq!(d.shell.selection.focus, Some(0), "a name the listing lacks");
+    assert_eq!(d.shell.top, 0);
+    d.set_listing(folder(4, Some(1), files(40)));
+    assert_eq!(d.shell.selection.focus, Some(0));
+    assert_eq!(d.file_name(), "other.txt");
+}
