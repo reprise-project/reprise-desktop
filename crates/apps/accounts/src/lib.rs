@@ -14,7 +14,7 @@ mod rdpassword;
 mod remote;
 mod users;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
@@ -1125,10 +1125,6 @@ impl AccountsApp {
     }
 
     fn open_browse(&mut self, u: TextUnits) {
-        let dir = reprisefs::places::user_dir("PICTURES", "Pictures")
-            .filter(|p| p.is_dir())
-            .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
-            .unwrap_or_else(|| PathBuf::from("/"));
         let fields = FileFields {
             title: tr!("accounts-browse-title"),
             accept_label: tr!("accounts-browse-open"),
@@ -1139,7 +1135,11 @@ impl AccountsApp {
                 tr!("accounts-browse-filter-all"),
             ],
         };
-        self.browse = Some(self.browse_host.open_last(&dir, fields, u));
+        self.browse = Some(self.browse_host.open_last(
+            || reprisefs::places::dialog_start("PICTURES", "Pictures"),
+            fields,
+            u,
+        ));
     }
 
     fn browse_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {

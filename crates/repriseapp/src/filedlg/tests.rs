@@ -154,6 +154,16 @@ fn host_of(file: &Path, app: &str) -> Host {
     }
 }
 
+/// A fallback for [`Host::open_last`] that names `p`.
+fn at(p: &Path) -> impl FnOnce() -> PathBuf + Send + 'static {
+    let p = p.to_path_buf();
+    move || p
+}
+
+fn home() -> PathBuf {
+    std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from)
+}
+
 fn shown(h: &Host) -> PathBuf {
     let id = h.folder.expect("a folder");
     h.folders.path(id).expect("its path").to_path_buf()
@@ -171,13 +181,13 @@ fn each_app_opens_in_its_own_last_folder_and_view() {
     let u = Theme::default().text;
 
     let mut editor = host_of(&file, "org.example.Editor");
-    editor.open_last(t.path(), open_fields(), u);
+    editor.open_last(at(t.path()), open_fields(), u);
     editor.folder = Some(editor.folders.id(&docs));
     assert_eq!(
         editor.resolve("a.txt"),
         Ok(Resolved::File(docs.join("a.txt")))
     );
-    let mut dlg = editor.open_last(t.path(), open_fields(), u);
+    let mut dlg = editor.open_last(at(t.path()), open_fields(), u);
     dlg.restore(Remembered {
         mode: Mode::Icons,
         ..Remembered::default()
@@ -185,7 +195,7 @@ fn each_app_opens_in_its_own_last_folder_and_view() {
     editor.remember(&dlg);
 
     let mut player = host_of(&file, "org.example.Player");
-    player.open_last(t.path(), open_fields(), u);
+    player.open_last(at(t.path()), open_fields(), u);
     player.folder = Some(player.folders.id(&music));
     assert_eq!(
         player.resolve("b.ogg"),
@@ -193,15 +203,15 @@ fn each_app_opens_in_its_own_last_folder_and_view() {
     );
 
     let mut editor = host_of(&file, "org.example.Editor");
-    let dlg = editor.open_last(t.path(), open_fields(), u);
+    let dlg = editor.open_last(at(t.path()), open_fields(), u);
     assert_eq!(shown(&editor), docs, "the editor's last folder");
     assert_eq!(dlg.remembered().mode, Mode::Icons, "and its view");
     let mut player = host_of(&file, "org.example.Player");
-    let dlg = player.open_last(t.path(), open_fields(), u);
+    let dlg = player.open_last(at(t.path()), open_fields(), u);
     assert_eq!(shown(&player), music, "the player's last folder");
     assert_eq!(dlg.remembered(), Remembered::default(), "and its own view");
     let mut fresh = host_of(&file, "org.example.New");
-    fresh.open_last(t.path(), open_fields(), u);
+    fresh.open_last(at(t.path()), open_fields(), u);
     assert_eq!(
         shown(&fresh),
         t.path(),
@@ -221,10 +231,10 @@ fn a_start_folder_the_caller_names_wins_over_the_last_one() {
     h.keep_folder(&docs);
     h.open(&own, open_fields(), u);
     assert_eq!(shown(&h), own);
-    h.open_last(&own, open_fields(), u);
+    h.open_last(at(&own), open_fields(), u);
     assert_eq!(shown(&h), docs);
     std::fs::remove_dir(&docs).unwrap();
-    h.open_last(&own, open_fields(), u);
+    h.open_last(at(&own), open_fields(), u);
     assert_eq!(
         shown(&h),
         own,
@@ -232,11 +242,10 @@ fn a_start_folder_the_caller_names_wins_over_the_last_one() {
     );
 }
 
-/// The last folder sits on a mount that stopped answering: the dialog opens on the fallback and
-/// keeps the check, a dialog on a named folder leaves it alone, and the next open takes its
-/// answer.
+/// The last folder sits on a mount that stopped answering: the dialog opens on home and keeps
+/// the check, a dialog on a named folder leaves it alone, and the next open takes its answer.
 #[test]
-fn a_last_folder_that_does_not_answer_opens_on_the_fallback() {
+fn a_last_folder_that_does_not_answer_opens_on_home() {
     let t = tempfile::tempdir().unwrap();
     let file = t.path().join("filedialog.toml");
     let (docs, own) = (t.path().join("docs"), t.path().join("own"));
@@ -248,28 +257,30 @@ fn a_last_folder_that_does_not_answer_opens_on_the_fallback() {
     let (answer, gate) = std::sync::mpsc::channel::<()>();
     let docs_answer = docs.clone();
     h.last_probe = Some((
-        docs.clone(),
+        Some(docs.clone()),
         Job::spawn(None, move || {
             gate.recv().ok();
-            Some(docs_answer)
+            docs_answer
         }),
     ));
     let start = std::time::Instant::now();
-    h.open_last(&own, open_fields(), u);
-    assert_eq!(shown(&h), own, "the fallback");
+    h.open_last(at(&own), open_fields(), u);
+    assert_eq!(shown(&h), home(), "home, unchecked");
     assert!(start.elapsed() < std::time::Duration::from_secs(30));
     assert!(h.last_probe.is_some(), "the check is kept");
 
     h.open(&own, open_fields(), u);
     assert!(
-        h.last_probe.as_ref().is_some_and(|(p, _)| *p == docs),
+        h.last_probe
+            .as_ref()
+            .is_some_and(|(p, _)| *p == Some(docs.clone())),
         "a named folder leaves the last one's check alone"
     );
 
     answer.send(()).unwrap();
     let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
     loop {
-        h.open_last(&own, open_fields(), u);
+        h.open_last(at(&own), open_fields(), u);
         if shown(&h) == docs {
             break;
         }
@@ -281,6 +292,71 @@ fn a_last_folder_that_does_not_answer_opens_on_the_fallback() {
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
     assert!(h.last_probe.is_none(), "an open takes the check's answer");
+}
+
+#[test]
+fn an_open_with_no_last_folder_looks_up_its_own_fallback() {
+    let t = tempfile::tempdir().unwrap();
+    let file = t.path().join("filedialog.toml");
+    let own = t.path().join("own");
+    std::fs::create_dir_all(&own).unwrap();
+    let mut h = host_of(&file, "test.app");
+    let (_answer, gate) = std::sync::mpsc::channel::<()>();
+    h.last_probe = Some((
+        None,
+        Job::spawn(None, move || {
+            gate.recv().ok();
+            PathBuf::from("/another/fallback")
+        }),
+    ));
+    h.open_last(at(&own), open_fields(), Theme::default().text);
+    assert_eq!(shown(&h), own);
+}
+
+#[test]
+fn the_fallback_folder_is_looked_up_off_the_loop() {
+    let t = tempfile::tempdir().unwrap();
+    let file = t.path().join("filedialog.toml");
+    let own = t.path().to_path_buf();
+    let mut h = host_of(&file, "test.app");
+    let (tx, asked_on) = std::sync::mpsc::channel();
+    h.open_last(
+        move || {
+            tx.send(std::thread::current().id()).unwrap();
+            own
+        },
+        open_fields(),
+        Theme::default().text,
+    );
+    assert_eq!(shown(&h), t.path());
+    assert_ne!(asked_on.recv().unwrap(), std::thread::current().id());
+}
+
+#[test]
+fn a_fallback_that_does_not_answer_is_waited_for_off_the_loop() {
+    let (answer, gate) = std::sync::mpsc::channel::<()>();
+    let job = folder_or(None, move || {
+        gate.recv().ok();
+        PathBuf::from("/fallback")
+    });
+    assert_eq!(job.wait(std::time::Duration::from_millis(20)), None);
+    answer.send(()).unwrap();
+    assert_eq!(
+        job.wait(std::time::Duration::from_secs(30)),
+        Some(PathBuf::from("/fallback"))
+    );
+}
+
+#[test]
+fn a_last_folder_still_there_skips_the_fallback() {
+    let t = tempfile::tempdir().unwrap();
+    let job = folder_or(Some(t.path().to_path_buf()), || {
+        panic!("the fallback is not looked up")
+    });
+    assert_eq!(
+        job.wait(std::time::Duration::from_secs(30)),
+        Some(t.path().to_path_buf())
+    );
 }
 
 #[test]

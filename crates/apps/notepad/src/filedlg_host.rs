@@ -54,7 +54,7 @@ impl Notepad {
     fn open_at_start(&mut self, fields: Fields) -> FileDlg {
         match self.start_dir() {
             Some(dir) => self.host.open(&dir, fields, self.forms.text),
-            None => self.host.open_last(&default_dir(), fields, self.forms.text),
+            None => self.host.open_last(default_dir, fields, self.forms.text),
         }
     }
 

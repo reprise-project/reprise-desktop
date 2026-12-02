@@ -247,10 +247,7 @@ impl Viewer {
         let units = self.forms.text;
         let mut dlg = match reprisefs::archivecopy::dialog_folder(path) {
             Some(dir) => self.host.open(&dir, fields, units),
-            None => {
-                let pictures = reprisefs::places::dialog_start("PICTURES", "Pictures");
-                self.host.open_last(&pictures, fields, units)
-            }
+            None => self.host.open_last(crate::dialogs::pictures, fields, units),
         };
         saveas::add_quality_row(&mut dlg, self.quality);
         saveas::start_on(&mut dlg, path, self.quality);

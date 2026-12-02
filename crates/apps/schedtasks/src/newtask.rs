@@ -395,15 +395,18 @@ impl NewTaskBox {
         self.sync();
     }
 
-    /// Where Browse opens: the folder of the program typed, else home.
-    pub fn browse_dir(&self) -> PathBuf {
-        let typed = Path::new(self.form.edit_text(PROGRAM).trim());
-        typed
-            .parent()
-            .filter(|d| d.is_absolute() && d.is_dir())
-            .map(Path::to_path_buf)
-            .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
-            .unwrap_or_else(|| PathBuf::from("/"))
+    /// Where Browse opens: the folder of the program typed, else home. The lookup stats, so the
+    /// file dialog runs it off the loop.
+    pub fn browse_dir(&self) -> impl FnOnce() -> PathBuf + Send + 'static {
+        let typed = PathBuf::from(self.form.edit_text(PROGRAM).trim());
+        move || {
+            typed
+                .parent()
+                .filter(|d| d.is_absolute() && d.is_dir())
+                .map(Path::to_path_buf)
+                .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
+                .unwrap_or_else(|| PathBuf::from("/"))
+        }
     }
 
     pub fn event(&mut self, ev: form::Event) -> Outcome {
@@ -781,7 +784,7 @@ mod tests {
     fn browse_fills_the_program() {
         let mut b = filled();
         assert_eq!(b.event(form::Event::Pressed(BROWSE)), Outcome::Browse);
-        assert_eq!(b.browse_dir(), PathBuf::from("/bin"));
+        assert_eq!(b.browse_dir()(), PathBuf::from("/bin"));
         b.browsed(Path::new("/usr/bin/true"));
         assert_eq!(b.form.edit_text(PROGRAM), "/usr/bin/true");
         assert_eq!(b.event(form::Event::Cancel), Outcome::Cancel);

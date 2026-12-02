@@ -828,7 +828,7 @@ impl SchedTasks {
                     filters: vec![tr!("browse-all")],
                 };
                 let dir = d.browse_dir();
-                self.browse = Some(self.browse_host.open_last(&dir, fields, ctx.forms().text));
+                self.browse = Some(self.browse_host.open_last(dir, fields, ctx.forms().text));
                 Reply::redraw_all()
             }
             newtask::Outcome::Create(task) => {

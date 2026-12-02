@@ -9,6 +9,11 @@ use reprisekit::controls::filedlg::{DlgMode, Fields};
 use reprisekit::controls::msgbox;
 
 /// The Open dialog's Files of type rows: the pictures the viewer decodes, then everything.
+/// Where Open and Save As start with no picture's folder and no last one.
+pub(crate) fn pictures() -> PathBuf {
+    reprisefs::places::dialog_start("PICTURES", "Pictures")
+}
+
 fn filters() -> Vec<String> {
     let globs: Vec<String> = repriseapp::decode::EXTS
         .iter()
@@ -118,10 +123,7 @@ impl Viewer {
         let dir = self.folder.current().and_then(Path::parent);
         self.open = Some(match dir {
             Some(dir) => self.host.open(dir, fields, units),
-            None => {
-                let pictures = reprisefs::places::dialog_start("PICTURES", "Pictures");
-                self.host.open_last(&pictures, fields, units)
-            }
+            None => self.host.open_last(pictures, fields, units),
         });
     }
 

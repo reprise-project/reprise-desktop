@@ -587,7 +587,7 @@ impl NetApp {
     fn open_import(&mut self, u: TextUnits) {
         self.browse_for = None;
         self.import = Some(self.import_host.open_last(
-            &home_dir(),
+            home_dir,
             Fields {
                 title: tr!("network-import-title"),
                 accept_label: tr!("network-open"),
@@ -624,7 +624,7 @@ impl NetApp {
         };
         self.import = Some(match start {
             Some(dir) => self.import_host.open(&dir, fields, u),
-            None => self.import_host.open_last(&home_dir(), fields, u),
+            None => self.import_host.open_last(home_dir, fields, u),
         });
     }
 
