@@ -106,11 +106,10 @@ pub fn layout(k: &KeySheet, theme: &Theme, text: &TextRenderer, room: (i32, i32)
     let u: TextUnits = theme.text;
     let (pad, line, head, gap) = (u.len(PAD), u.len(LINE_H), u.len(HEAD_H), u.len(GROUP_GAP));
     let rows = k.groups.iter().flat_map(|g| &g.rows);
-    let keys_w = (rows.clone())
+    let keys_need = (rows.clone())
         .map(|b| width_of(text, theme, &b.keys, true))
         .max()
-        .unwrap_or(0)
-        .min(u.len(KEYS_MAX));
+        .unwrap_or(0);
     let heads = k
         .groups
         .iter()
@@ -121,15 +120,21 @@ pub fn layout(k: &KeySheet, theme: &Theme, text: &TextRenderer, room: (i32, i32)
         .unwrap_or(0)
         .min(u.len(WHAT_MAX));
     let key_gap = u.len(KEY_GAP);
-    let col_w = keys_w + key_gap + what_w;
+    let keys_least = keys_need.min(u.len(KEYS_MAX));
     let col_gap = u.len(COL_GAP);
     let title_h = u.len(TITLE_H);
     let heights: Vec<i32> = (k.groups.iter())
         .map(|g| head + g.rows.len() as i32 * line)
         .collect();
-    let max_cols = ((room.0 - 2 * pad + col_gap) / (col_w + col_gap)).max(1) as usize;
+    let least_col = keys_least + key_gap + what_w;
+    let max_cols = ((room.0 - 2 * pad + col_gap) / (least_col + col_gap)).max(1) as usize;
     let fit_h = room.1 * TALL / 100 - 2 * pad - title_h;
     let cols = columns_needed(&heights, gap, fit_h).min(max_cols);
+    // The columns the height asks for come first; then the chords take what room each of them
+    // has, KEYS_MAX at the least.
+    let per_col = (room.0 - 2 * pad - (cols as i32 - 1) * col_gap) / cols as i32;
+    let keys_w = keys_need.min((per_col - key_gap - what_w).max(u.len(KEYS_MAX)));
+    let col_w = keys_w + key_gap + what_w;
     let limit = balanced_limit(&heights, gap, cols);
     let mut headings = Vec::with_capacity(k.groups.len());
     let mut placed = Vec::with_capacity(k.groups.len());
@@ -357,6 +362,45 @@ mod tests {
         let lay = layout(&sample(), &theme, &fonts(), (200, 300));
         assert_eq!(lay.columns, 1);
         assert!(lay.height > 300);
+    }
+
+    #[test]
+    fn long_chords_take_their_width_unless_the_room_is_narrow() {
+        let mut k = sample();
+        let chords = "Super+Ctrl+Left, Super+Ctrl+Wheel Up, Super+Ctrl+Page Up";
+        k.groups[1].rows[0].keys = chords.into();
+        let (theme, text) = (Theme::default(), fonts());
+        let need = width_of(&text, &theme, chords, true);
+        assert!(
+            need > KEYS_MAX,
+            "the chords are wider than the least column"
+        );
+        let lay = layout(&k, &theme, &text, (1920, 1080));
+        assert_eq!(
+            lay.rows[1][0].0.width, need,
+            "a wide room holds every chord"
+        );
+        let narrow = layout(&k, &theme, &text, (300, 1080));
+        assert_eq!(
+            narrow.rows[1][0].0.width, KEYS_MAX,
+            "a narrow room cuts them"
+        );
+    }
+
+    #[test]
+    fn long_chords_never_cost_a_column_the_height_needs() {
+        let mut k = sample();
+        let chords = "Super+Ctrl+Left, Super+Ctrl+Wheel Up, Super+Ctrl+Page Up";
+        k.groups[1].rows[0].keys = chords.into();
+        let (theme, text) = (Theme::default(), fonts());
+        let room = (800, 500);
+        let lay = layout(&k, &theme, &text, room);
+        assert!(lay.columns >= 2, "the room is too short for one column");
+        assert!(
+            lay.height <= room.1 * TALL / 100,
+            "the sheet keeps to its height"
+        );
+        assert!(lay.width <= room.0, "the columns still fit the room");
     }
 
     #[test]
