@@ -39,6 +39,8 @@ pub struct Item {
     pub calc_key: Option<CalcKey>,
     /// The label whose text a reader hears as this control's value ([`Item::valued_by`]).
     pub value: Option<&'static str>,
+    /// The whole text of a label its host cut short ([`Item::tip`]).
+    pub tip: Option<String>,
 }
 
 /// How an item's rect is anchored. `UnderCheck`: under a check box's label, starting
@@ -69,6 +71,16 @@ impl Item {
             live: false,
             calc_key: None,
             value: None,
+            tip: None,
+        }
+    }
+
+    /// A label whose host cut `whole` short to fit: it tips `whole` as an ellipsized label tips
+    /// its text, and a reader hears `whole`. Other controls ignore it.
+    pub fn tip(self, whole: impl Into<String>) -> Item {
+        Item {
+            tip: Some(whole.into()),
+            ..self
         }
     }
 

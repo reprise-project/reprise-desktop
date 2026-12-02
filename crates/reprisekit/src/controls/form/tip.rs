@@ -79,14 +79,19 @@ impl Form {
 
     fn tip_shown(&self) -> bool {
         self.tip.item.is_some_and(|on| {
-            self.row_tip(on).is_some() || self.rendered.ellipsized.borrow().contains(&on)
+            self.own_tip(on).is_some() || self.rendered.ellipsized.borrow().contains(&on)
         }) && (1..=TIP_TICKS).contains(&self.tip.ticks)
     }
 
-    /// The tip list box row `on` has of its own ([`listbox::ListBox::tips`]).
-    fn row_tip(&self, (i, row): TipOn) -> Option<&String> {
-        match &self.items.get(i)?.control {
-            Control::ListBox { list, .. } => list.tips.get(row?).filter(|t| !t.is_empty()),
+    /// The tip list box row `on` has of its own ([`listbox::ListBox::tips`]), or a label's
+    /// ([`Item::tip`]).
+    fn own_tip(&self, (i, row): TipOn) -> Option<&String> {
+        let it = self.items.get(i)?;
+        match (&it.control, row) {
+            (Control::ListBox { list, .. }, Some(row)) => {
+                list.tips.get(row).filter(|t| !t.is_empty())
+            }
+            (Control::Label { .. }, None) => it.tip.as_ref(),
             _ => None,
         }
     }
@@ -142,7 +147,7 @@ impl Form {
             return None;
         }
         let on = self.tip.item?;
-        if let Some(tip) = self.row_tip(on) {
+        if let Some(tip) = self.own_tip(on) {
             return Some(tip.clone());
         }
         let (i, row) = on;

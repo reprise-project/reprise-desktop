@@ -354,12 +354,10 @@ pub fn system_form(s: &System, text: &TextRenderer, px: u32, u: TextUnits) -> Fo
     let grown_w = u.rect(Rect::new(LINE_X, 0, line_w, 0)).width;
     let fit = |line: &str| {
         let shown = crate::text::split_mnemonic(line).0;
-        let cut = text.ellipsize(&shown, grown_w, false, u.px(px));
-        if cut == shown {
-            line.to_string()
-        } else {
-            crate::text::escape_mnemonic(&cut)
-        }
+        let cut = text
+            .ellipsize(&shown, grown_w, false, u.px(px))
+            .into_owned();
+        (cut != shown).then(|| (crate::text::escape_mnemonic(&cut), shown))
     };
     let mut lines = groups.iter().flat_map(|g| g.lines.iter());
     let mut last_group = None;
@@ -372,12 +370,12 @@ pub fn system_form(s: &System, text: &TextRenderer, px: u32, u: TextUnits) -> Fo
                 &groups[gi].label,
             ));
         }
-        let line = lines.next().map(|l| fit(l)).unwrap_or_default();
-        items.push(Item::label(
-            LINE_IDS[i],
-            Rect::new(LINE_X, y, line_w, row_h(px)),
-            &line,
-        ));
+        let line = lines.next().map(String::as_str).unwrap_or_default();
+        let r = Rect::new(LINE_X, y, line_w, row_h(px));
+        items.push(match fit(line) {
+            Some((cut, whole)) => Item::label(LINE_IDS[i], r, &cut).tip(whole),
+            None => Item::label(LINE_IDS[i], r, line),
+        });
     }
     let (sep, by) = system_footer(s);
     items.push(Item::new(
@@ -1177,16 +1175,44 @@ mod tests {
         }
     }
 
-    /// A long line is cut with an ellipsis, and a doubled `&` still draws as one.
+    /// A long line is cut with an ellipsis and tips its whole text, and a doubled `&` still
+    /// draws as one.
     #[test]
-    fn long_lines_end_in_an_ellipsis_and_ampersands_survive() {
-        let (_, built, _) = render_system(&system_sample());
-        let label = |id: &str| match &built.item(id).expect("item").control {
+    fn long_lines_end_in_an_ellipsis_tip_their_text_and_ampersands_survive() {
+        let (_, mut built, _) = render_system(&system_sample());
+        let label = |built: &Form, id: &str| match &built.item(id).expect("item").control {
             Control::Label { text, .. } => text.clone(),
             _ => panic!("{id} is a label"),
         };
-        assert!(label("line3").ends_with("..."), "{}", label("line3"));
-        assert_eq!(label("line4"), "Ampersand && Co");
+        assert!(
+            label(&built, "line3").ends_with("..."),
+            "{}",
+            label(&built, "line3")
+        );
+        assert_eq!(label(&built, "line4"), "Ampersand && Co");
+        assert_eq!(
+            built.item("line4").expect("line4").tip,
+            None,
+            "a line that fits"
+        );
+
+        let whole = "AMD Radeon RX 7900 XT/7900 XTX/7900 GRE/7900M and a name far too long to fit";
+        let r = built.rect("line3").expect("line3");
+        built.motion(r.x + 5, r.y + 5, None);
+        assert!(built.tip_waiting());
+        assert!(built.tip_tick(), "the tip comes on the first blink");
+        assert_eq!(built.label_tip().as_deref(), Some(whole));
+
+        let text = TextRenderer::load(&FontConfig::default());
+        let mut tree = crate::access::Tree::window("About", system_size(&system_sample()));
+        built.access(&mut tree, crate::access::ROOT, &text, 11);
+        let read: Vec<String> = (tree.nodes())
+            .filter_map(|(_, n)| n.value().map(str::to_owned))
+            .collect();
+        assert!(
+            read.iter().any(|v| v == whole),
+            "a reader hears it whole: {read:?}"
+        );
     }
 
     fn sample() -> Fields {

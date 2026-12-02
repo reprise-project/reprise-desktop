@@ -86,7 +86,11 @@ impl Form {
                 Control::Label {
                     text: t, enabled, ..
                 } => {
-                    let id = tree.push(up, key, said(it, access::label(r, t, *enabled)));
+                    let n = match &it.tip {
+                        Some(whole) => access::static_text(r, whole, *enabled),
+                        None => access::label(r, t, *enabled),
+                    };
+                    let id = tree.push(up, key, said(it, n));
                     label = (!t.is_empty()).then_some(id);
                     noted = (it.indent == Indent::UnderCheck).then_some(r);
                     continue;
