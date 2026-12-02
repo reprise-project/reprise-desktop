@@ -248,6 +248,10 @@ impl State {
                         None => now.iter().any(|l| l.b.contains(r.x, r.y)),
                     };
                 if live {
+                    // Its zone holds it, and an unsnap takes the way from before the snap.
+                    if let Some(win) = self.win_mut(w) {
+                        win.way = None;
+                    }
                     continue;
                 }
                 self.wm.snap.leave_group(w);

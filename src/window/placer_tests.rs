@@ -18,18 +18,12 @@ fn glass_two() -> (Harness, TestClient) {
 
 /// Reload Glass with `extra`, then let a scale warm finish and the clients answer.
 fn reload(h: &mut Harness, c: &mut TestClient, extra: &str) {
-    reload_unchecked(h, c, extra);
-    assert_settled(h, c);
-}
-
-/// [`reload`] without [`assert_settled`]: a pass notes a snap group member's way, which only a
-/// refit that moves the member drops.
-fn reload_unchecked(h: &mut Harness, c: &mut TestClient, extra: &str) {
     let cfg = crate::config::Config::parse(&format!("{GLASS}{extra}")).unwrap();
     crate::configwatch::reload(&mut h.state, cfg);
     h.until("the scale warm ends", |s| s.scale_warm.is_none());
     h.roundtrip(c);
     h.roundtrip(c);
+    assert_settled(h, c);
 }
 
 /// A pass over the layout the last one left changes nothing: no window's frame, way, restore
@@ -1022,7 +1016,7 @@ fn a_snapped_window_whose_minimum_a_smaller_work_area_passes_is_cut_to_the_bound
     }
     h.roundtrip(&mut c);
     assert!(h.state.wm.snap.group_of(t.id).is_some(), "snapped right");
-    reload_unchecked(&mut h, &mut c, &v2_scale("1.25"));
+    reload(&mut h, &mut c, &v2_scale("1.25"));
     assert!(h.state.wm.snap.group_of(t.id).is_some(), "still snapped");
     assert_fits_v2_height(&h, &c, t);
 }
