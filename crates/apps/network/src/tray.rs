@@ -199,11 +199,8 @@ pub fn signal_word(strength: u8) -> String {
 pub fn speed_text(mbit: u32) -> String {
     match mbit {
         0 => String::new(),
-        m if m >= 1000 => tr!(
-            "tray-speed-gbps",
-            value = format!("{:.1}", m as f32 / 1000.0)
-        ),
-        m => tr!("tray-speed-mbps", value = format!("{:.1}", m as f32)),
+        m if m >= 1000 => tr!("tray-speed-gbps", value = f64::from(m) / 1000.0),
+        m => tr!("tray-speed-mbps", value = m),
     }
 }
 

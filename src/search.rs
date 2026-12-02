@@ -4,6 +4,8 @@
 //! takes a new generation from one process-wide counter, so a late answer for older text, or
 //! for a closed box, is dropped.
 
+use reprisekit::calc;
+use reprisekit::i18n::Separators;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -208,12 +210,21 @@ fn page_argv(page: Page, focus: Option<&str>) -> Vec<String> {
 }
 
 /// The answer row's text and what Enter copies: a sum (`= 14`, `14`) or a unit conversion
-/// (`5 km = 3.10686 mi`, `3.10686`).
+/// (`5 km = 3.10686 mi`, `3.10686`), numbers in both written with the locale's separators.
 pub fn calc_row(query: &str) -> Option<(String, String)> {
-    match reprisekit::calc::answer(query) {
-        Some(answer) => Some((format!("= {answer}"), answer)),
-        None => reprisekit::units::answer(query),
-    }
+    calc_row_in(query, reprisekit::i18n::separators())
+}
+
+fn calc_row_in(query: &str, seps: &Separators) -> Option<(String, String)> {
+    let query = calc::ungrouped(query, seps)?;
+    let (row, copy) = match calc::answer(&query) {
+        Some(answer) => (format!("= {answer}"), answer),
+        None => reprisekit::units::answer(&query)?,
+    };
+    Some((
+        calc::with_decimal(&row, seps),
+        calc::with_decimal(&copy, seps),
+    ))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1171,6 +1182,31 @@ mod tests {
             calc_row("5 km in mi"),
             Some(("5 km = 3.10686 mi".into(), "3.10686".into()))
         );
+    }
+
+    #[test]
+    fn a_comma_decimal_locale_reads_writes_and_copies_its_comma() {
+        let seps = Separators {
+            group: ".".into(),
+            decimal: ",".into(),
+        };
+        let row = |q| calc_row_in(q, &seps);
+        assert_eq!(row("1,5+1"), Some(("= 2,5".into(), "2,5".into())));
+        assert_eq!(
+            row("2.5*2"),
+            Some(("= 5".into(), "5".into())),
+            "a point too"
+        );
+        assert_eq!(
+            row("1.000+0,5"),
+            Some(("= 1000,5".into(), "1000,5".into())),
+            "a group separator before three digits"
+        );
+        assert_eq!(
+            row("2,5 km in m"),
+            Some(("2,5 km = 2500 m".into(), "2500".into()))
+        );
+        assert_eq!(row("1,5"), None);
     }
 
     #[test]

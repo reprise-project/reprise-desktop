@@ -149,7 +149,7 @@ fn layouts_text(layout: &str, variant: &str) -> String {
 }
 
 fn speed_text(t: i64) -> String {
-    format!("{:.1}", t as f64 / 10.0)
+    tr!("import-speed", n = t as f64 / 10.0)
 }
 
 fn device(d: Device, mouse: String, pad: String) -> String {

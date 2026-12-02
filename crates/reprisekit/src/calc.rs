@@ -2,6 +2,8 @@
 //! operator between two operands or a function call: `42`, `2024-10-06` and `file-1` are not one.
 //! `^` binds tightest and to the right, under a unary minus (`-2^2` is -4).
 
+use crate::i18n::Separators;
+
 pub fn answer(text: &str) -> Option<String> {
     evaluate(text).map(format)
 }
@@ -47,6 +49,59 @@ fn parse_any(text: &str) -> Option<(f64, usize)> {
     let mut p = Parser::new(text)?;
     let v = p.expr()?;
     (p.at == p.tokens.len()).then_some((v, p.ops))
+}
+
+/// `text` with the locale's `seps` read as the calculator does: a group separator before
+/// exactly three digits in a number's whole part is dropped (never after a lone leading 0),
+/// and the decimal separator, a point or a comma anywhere else is the point. None when a
+/// number then holds two points ("1.234,5" read with English separators).
+pub fn ungrouped(text: &str, seps: &Separators) -> Option<String> {
+    let one = |s: &str| {
+        let mut c = s.chars();
+        c.next().filter(|_| c.next().is_none())
+    };
+    let (group, decimal) = (one(&seps.group), one(&seps.decimal));
+    let chars: Vec<char> = text.chars().collect();
+    let digit = |j: usize| chars.get(j).is_some_and(char::is_ascii_digit);
+    let mut out = String::with_capacity(text.len());
+    let mut in_fraction = false;
+    let mut whole = String::new();
+    let mut grouped = false;
+    for (i, &c) in chars.iter().enumerate() {
+        let point = Some(c) == decimal || matches!(c, '.' | ',');
+        if Some(c) != group && !point {
+            if c.is_ascii_digit() {
+                if !in_fraction {
+                    whole.push(c);
+                }
+            } else {
+                (in_fraction, grouped) = (false, false);
+                whole.clear();
+            }
+            out.push(c);
+            continue;
+        }
+        let groups = Some(c) == group
+            && !in_fraction
+            && (grouped || ((1..=3).contains(&whole.len()) && whole != "0"))
+            && (1..=3).all(|k| digit(i + k))
+            && !digit(i + 4);
+        if groups {
+            grouped = true;
+            continue;
+        }
+        if in_fraction {
+            return None;
+        }
+        in_fraction = true;
+        out.push('.');
+    }
+    Some(out)
+}
+
+/// `text`, which writes the point as `.`, with the decimal separator of `seps` in its place.
+pub fn with_decimal(text: &str, seps: &Separators) -> String {
+    text.replace('.', &seps.decimal)
 }
 
 /// `a op b` for `op` one of `+ - * / % ^` (`%` is the remainder); NaN for any other `op`.
