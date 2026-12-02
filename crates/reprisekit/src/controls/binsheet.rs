@@ -9,10 +9,10 @@
 //! the drive, greyed while files are not moved. "Display delete confirmation
 //! dialog" and "Delete items older than N days" are global.
 
-use crate::controls::copyprogress::bytes_text;
 use crate::controls::form::{Control, Event as FormEvent, Form, Item};
 use crate::controls::propsheet::{self, PropSheet};
 use crate::controls::updown::{self, UpDown};
+use crate::i18n::short_size;
 use crate::raster::Rect;
 use crate::text::Align;
 use crate::trackbar::{self, TrackBar};
@@ -239,7 +239,7 @@ impl BinSheet {
                 Rect::new(21, 41, 120, 13),
                 &tr!("binsheet-size-of-drive"),
             ),
-            Item::label("size_of", Rect::new(153, 41, 160, 13), &bytes_text(d.size)),
+            Item::label("size_of", Rect::new(153, 41, 160, 13), &short_size(d.size)),
             Item::label(
                 "reserved_l",
                 Rect::new(21, 63, 120, 13),
@@ -248,7 +248,7 @@ impl BinSheet {
             Item::label(
                 "reserved",
                 Rect::new(153, 63, 160, 13),
-                &bytes_text(reserved),
+                &short_size(reserved),
             ),
         ];
         items.extend(size_controls(

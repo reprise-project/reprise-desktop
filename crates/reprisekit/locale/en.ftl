@@ -1,9 +1,31 @@
 # reprisekit's own strings. An & marks the next letter as the access key: keep one in a
 # translation, on a letter of the translated word.
 
-## Numbers in UI text: the separator between digit groups and before the fraction.
+## Numbers in UI text when the formats locale is C or POSIX, does not load, or has no decimal
+## separator: the separator between digit groups and before the fraction.
 number-group-separator = ,
 number-decimal-separator = .
+
+## Sizes
+# A size under a kilobyte.
+size-bytes =
+    { $bytes ->
+        [one] { NUMBER($bytes, useGrouping: "false") } byte
+       *[other] { NUMBER($bytes, useGrouping: "false") } bytes
+    }
+# A size of a kilobyte or more: three significant digits, cut rather than rounded. $places is
+# "hundredths", "tenths" or "whole"; $unit is kb, mb, gb or tb.
+size-short =
+    { $places ->
+        [hundredths] { NUMBER($n, minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: "false") }
+        [tenths] { NUMBER($n, minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: "false") }
+       *[whole] { NUMBER($n, maximumFractionDigits: 0, useGrouping: "false") }
+    } { $unit ->
+        [kb] KB
+        [mb] MB
+        [gb] GB
+       *[tb] TB
+    }
 
 ## Dialog buttons
 ok = OK
@@ -1089,6 +1111,8 @@ details-original-location = Original Location
 details-date-deleted = Date Deleted
 details-in-folder = In Folder
 shellview-free-of = { $free } free of { $total }
+# A file's size in the Size column, in whole kilobytes: "12,057 KB".
+shellview-size-kb = { NUMBER($kb) } KB
 # A view or list while its search text matches none of its names.
 shellview-no-match = No items match your search.
 

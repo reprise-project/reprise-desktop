@@ -2,6 +2,7 @@
 
 use crate::apps::{self, AppEntry, MimeDb};
 use crate::mimetree::MimeTree;
+pub use reprisekit::i18n::short_size;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1335,30 +1336,6 @@ fn ids_in_list(text: &str, group: &str, mime: &str) -> Vec<String> {
         }
     }
     Vec::new()
-}
-
-/// [`format_size`] without the bracketed byte count: "19.8 GB".
-pub fn short_size(bytes: u64) -> String {
-    if bytes < 1024 {
-        return tr!("size-bytes", bytes = bytes);
-    }
-    let units = ["kb", "mb", "gb", "tb"];
-    let b = u128::from(bytes);
-    let mut div: u128 = 1024;
-    let mut unit = 0;
-    while b / div >= 1000 && unit + 1 < units.len() {
-        div *= 1024;
-        unit += 1;
-    }
-    let h = b * 100 / div;
-    let (n, places) = if h < 1_000 {
-        (h as f64 / 100.0, "hundredths")
-    } else if h < 10_000 {
-        ((h / 10) as f64 / 10.0, "tenths")
-    } else {
-        ((h / 100) as f64, "whole")
-    };
-    tr!("size-short", n = n, places = places, unit = units[unit])
 }
 
 /// The size text: "0 bytes" under a kilobyte, else three significant digits of KB / MB / GB, cut not rounded, then the byte count: "1.23 KB (1,260 bytes)".

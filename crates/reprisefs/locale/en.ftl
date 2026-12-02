@@ -295,25 +295,6 @@ launcher-no-marker = This drive can't keep the mark that allows a launcher, so t
 launcher-is-a-link = It is a link to another file.
 
 ## Sizes and rates
-# A size under a kilobyte.
-size-bytes =
-    { $bytes ->
-        [one] { NUMBER($bytes, useGrouping: "false") } byte
-       *[other] { NUMBER($bytes, useGrouping: "false") } bytes
-    }
-# A size of a kilobyte or more: three significant digits, cut rather than rounded. $places is
-# "hundredths", "tenths" or "whole"; $unit is kb, mb, gb or tb.
-size-short =
-    { $places ->
-        [hundredths] { NUMBER($n, minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: "false") }
-        [tenths] { NUMBER($n, minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: "false") }
-       *[whole] { NUMBER($n, maximumFractionDigits: 0, useGrouping: "false") }
-    } { $unit ->
-        [kb] KB
-        [mb] MB
-        [gb] GB
-       *[tb] TB
-    }
 # A count with its digits grouped: "13,207,024,435".
 count = { NUMBER($n) }
 # A size-short with the exact count of bytes: "1.23 KB (1,260 bytes)".

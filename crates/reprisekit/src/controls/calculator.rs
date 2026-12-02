@@ -223,6 +223,11 @@ fn ungrouped(text: &str, seps: &Separators) -> Option<String> {
     Some(out)
 }
 
+/// `text`, which writes the point as `.`, with the decimal separator of `seps` in its place.
+pub fn with_decimal(text: &str, seps: &Separators) -> String {
+    text.replace('.', &seps.decimal)
+}
+
 fn letter(sym: u32) -> Option<char> {
     char::from_u32(sym)
         .filter(char::is_ascii_alphabetic)
@@ -245,7 +250,7 @@ pub struct Line {
 }
 
 impl Line {
-    /// The row the history list shows.
+    /// The row the history list shows, its points as `.`.
     pub fn text(&self) -> String {
         format!("{} = {}", self.expr, calc::format(self.result))
     }
@@ -325,7 +330,8 @@ impl Calc {
         }
     }
 
-    /// The number the display shows; an error's message is the view's.
+    /// The number the display shows, its point as `.` ([`with_decimal`] writes the locale's);
+    /// an error's message is the view's.
     pub fn display(&self) -> String {
         match &self.entry {
             Some(Entry::Typing(s)) if s.is_empty() => "0".into(),
@@ -343,10 +349,17 @@ impl Calc {
 
     /// The text Copy puts on the clipboard: the number shown, or nothing over an error.
     pub fn copy_text(&self) -> Option<String> {
-        self.error.is_none().then(|| self.display())
+        self.copy_text_in(crate::i18n::separators())
     }
 
-    /// The line above the number: the operation in progress, or the last `=`'s question.
+    fn copy_text_in(&self, seps: &Separators) -> Option<String> {
+        self.error
+            .is_none()
+            .then(|| with_decimal(&self.display(), seps))
+    }
+
+    /// The line above the number: the operation in progress, or the last `=`'s question, its
+    /// points as `.`.
     pub fn expression(&self) -> String {
         if let Some(asked) = &self.asked {
             return format!("{asked} =");

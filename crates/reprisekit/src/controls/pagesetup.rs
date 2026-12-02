@@ -331,7 +331,7 @@ fn mm_text(v: i32) -> String {
     if v < 0 {
         return format!("-{}", mm_text(v.saturating_neg()));
     }
-    let sep = tr!("number-decimal-separator");
+    let sep = &crate::i18n::separators().decimal;
     match v % MM {
         0 => (v / MM).to_string(),
         r => format!("{}{sep}{:02}", v / MM, r.abs())
