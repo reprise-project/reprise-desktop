@@ -425,8 +425,10 @@ fn cell_key_owned_copy_matches_its_borrowed_key_until_the_caret_blinks() {
         picture: None,
         shortcut: false,
         cell: Rect::default(),
-        selected: true,
-        ring: false,
+        mark: reprisekit::look::widgets::item::Mark {
+            selected: true,
+            ..Default::default()
+        },
         cut: false,
         editing: Some((
             Cow::Borrowed(text.as_str()),
@@ -3822,6 +3824,37 @@ fn single_click_selects_the_icon_the_pointer_rests_on() {
     h.pointer_to(1000.0, 700.0);
     h.run_for(rest + 200);
     assert_eq!(picked(&h), Some(0), "passing over an icon selects nothing");
+}
+
+/// Under a look with its own desktop box the icon under the pointer is drawn hot and the desktop
+/// draws whether it has the keyboard; Classic marks neither.
+#[test]
+fn a_boxing_look_marks_the_icon_under_the_pointer_and_the_keyboard_on_the_desktop() {
+    for (config, boxed) in [("[appearance]\ninterface = \"glass\"\n", true), ("", false)] {
+        let config = crate::config::Config::parse(config).unwrap();
+        let mut h = crate::harness::Harness::with_config(config);
+        h.output("TEST-1", 1024, 768);
+        create(
+            &mut h.state,
+            "/home/u/Desktop".into(),
+            Default::default(),
+            None,
+        );
+        h.state.desktop.as_mut().unwrap().entries = vec![file("a.txt"), file("b.txt")];
+        h.state.relayout_desktop();
+        let c = h.state.desktop.as_ref().unwrap().cells[1];
+        h.pointer_to(f64::from(c.x + c.width / 2), f64::from(c.y + c.height / 2));
+        let view = h.state.desktop.as_ref().unwrap();
+        let mark = |i: usize| view.drawn[i].as_ref().unwrap().mark;
+        assert_eq!(
+            mark(1).hot,
+            boxed,
+            "boxed {boxed}: the icon under the pointer"
+        );
+        assert!(!mark(0).hot, "boxed {boxed}: the other icon");
+        assert!(!mark(1).dim, "boxed {boxed}: the desktop has the keyboard");
+        assert_eq!(view.keyed, boxed.then_some(true));
+    }
 }
 
 #[test]

@@ -654,10 +654,10 @@ impl State {
                 crate::icon::unread(&mut self.icons, icon_name, px)
             };
             // A desktop icon drags as it shows, selected; a menu program has no selection.
-            let selected = icons.then_some(desktop::Selection {
-                ring: false,
-                origin: (cell.x, cell.y),
-            });
+            let selected = match icons {
+                true => desktop::CellMark::selected(false, (cell.x, cell.y)),
+                false => desktop::CellMark::default(),
+            };
             let one = desktop::draw_cell(
                 &theme,
                 self.text.for_output(scale),

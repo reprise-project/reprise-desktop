@@ -11,7 +11,7 @@ use reprisekit::classic::widgets::{
     draw_label,
 };
 use reprisekit::controls::form::{self, Control, Item};
-use reprisekit::controls::iconview::{self, Selection};
+use reprisekit::controls::iconview::{self, CellMark};
 use reprisekit::controls::menu::{MenuCtx, MenuItem, MenuKey, MenuTree, PopupMenu};
 use reprisekit::controls::propsheet::{self, PropSheet};
 use reprisekit::controls::treeview::{self, Node, TreeView};
@@ -269,20 +269,14 @@ fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRe
     );
     c.blit_canvas(10, 200, &balloon);
 
-    let cell = |name: &str, sel: Option<Selection>| {
+    let cell = |name: &str, sel: CellMark| {
         iconview::draw_cell(theme, text, name, None, true, sel, None, None)
     };
-    c.blit_over(370, 260, &cell("Documents", None));
+    c.blit_over(370, 260, &cell("Documents", CellMark::default()));
     c.blit_over(
         445,
         260,
-        &cell(
-            "New Text Document",
-            Some(Selection {
-                ring: true,
-                origin: (445, 260),
-            }),
-        ),
+        &cell("New Text Document", CellMark::selected(true, (445, 260))),
     );
 
     c.fill_rect(Rect::new(540, 260, 44, 20), cs.button_face);

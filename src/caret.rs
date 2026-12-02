@@ -82,11 +82,13 @@ impl State {
         crate::keyroute::letter_route(&modes)
     }
 
-    /// Redraws a waiting rename box, the top dialog or a balloon's reply field once typing has
-    /// moved to or from it. Called where the keyboard or what takes the keys may change: the seat's
+    /// Redraws a waiting rename box, the desktop's marks, the top dialog or a balloon's reply
+    /// field once typing has moved to or from it. Called where the keyboard or what takes the keys may change: the seat's
     /// focus, the caret's restart and stop, every key and button, and the switcher's close.
     pub(crate) fn follow_field_keyboard(&mut self) {
+        let desktop_marks = self.desktop.as_ref().is_some_and(|d| d.keyed.is_some());
         if !self.is_renaming()
+            && !desktop_marks
             && self.dialogs.views.is_empty()
             && !crate::notifyview::reply_focused(self)
         {
@@ -94,7 +96,10 @@ impl State {
         }
         self.handle.insert_idle(|s| {
             let rename = s.desktop.as_ref().filter(|_| s.is_renaming());
-            if rename.is_some_and(|d| d.rename_keyed != s.rename_has_keyboard()) {
+            let keyed = s.desktop.as_ref().and_then(|d| d.keyed);
+            if rename.is_some_and(|d| d.rename_keyed != s.rename_has_keyboard())
+                || keyed.is_some_and(|k| k != s.desktop_has_keyboard())
+            {
                 s.relayout_desktop();
             }
             if (s.dialogs.views.last()).is_some_and(|v| v.keyed != s.dialog_takes_typing()) {

@@ -12,8 +12,10 @@
 //! boxes; held, it sinks into a grey box (A6A7A7 round 8C8D8D to CFCFCF, a CACBCB to E6E6E6
 //! fill).
 //!
-//! A selected desktop icon stands in a see-through box (outline at 90%, line at
-//! 83%, fill at 75%), so the wallpaper shows through.
+//! A desktop icon stands in a see-through box, so the wallpaper shows through: faint under the
+//! pointer, blue when selected (outline at 90%, line at 83%, fill at 75%) and stronger when
+//! also under the pointer or focused, grey while the desktop lacks the keyboard, and the
+//! outline alone round the focused icon. Dark Glass draws them in its lists' darker blues.
 //!
 //! A tree's expander is a triangle: hollow grey pointing right when collapsed,
 //! filled near-black pointing down-right when expanded, either cyan with a soft
@@ -66,16 +68,99 @@ const FOCUS: LightBox = LightBox {
     fade: Fade::Ring,
 };
 
-/// A selected desktop icon: a 739CD8 outline at 90% (81A5DC over
-/// white), an EEF6FF line at 83% shading to D8E8FF, and an E5F0FF fill at
-/// 75% shading to BED8FF.
-const DESKTOP: LightBox = LightBox {
-    outline: ink(0x739CD8, 230),
-    line: Some((ink(0xEEF6FF, 212), ink(0xD8E8FF, 212))),
-    fill: (ink(0xE5F0FF, 191), ink(0xBED8FF, 191)),
-    radius: 3.0,
-    fade: Fade::Ring,
+const fn glassy(outline: (u32, u8), line: (u32, u32, u8), fill: (u32, u32, u8)) -> LightBox {
+    LightBox {
+        outline: ink(outline.0, outline.1),
+        line: Some((ink(line.0, line.2), ink(line.1, line.2))),
+        fill: (ink(fill.0, fill.2), ink(fill.1, fill.2)),
+        radius: 3.0,
+        fade: Fade::Ring,
+    }
+}
+
+/// A desktop look's see-through boxes, one per state.
+struct DeskBoxes {
+    hot: LightBox,
+    selected: LightBox,
+    selected_hot: LightBox,
+    selected_dim: LightBox,
+    focus: LightBox,
+}
+
+/// A selected icon reads as [`SELECTED`] over white: a 739CD8 outline at 90%, an EEF6FF line
+/// at 83% shading to D8E8FF, and an E5F0FF fill at 75% shading to BED8FF.
+const DESK: DeskBoxes = DeskBoxes {
+    hot: glassy(
+        (0x9DBEF0, 200),
+        (0xF6FAFF, 0xE8F1FF, 150),
+        (0xF2F7FF, 0xDDEAFF, 110),
+    ),
+    selected: glassy(
+        (0x739CD8, 230),
+        (0xEEF6FF, 0xD8E8FF, 212),
+        (0xE5F0FF, 0xBED8FF, 191),
+    ),
+    selected_hot: glassy(
+        (0x5E88C8, 240),
+        (0xE6F0FF, 0xCCE0FF, 220),
+        (0xD9E9FF, 0xAECDFF, 205),
+    ),
+    selected_dim: glassy(
+        (0xB9B9B9, 210),
+        (0xF7F7F7, 0xE6E6E6, 190),
+        (0xF0F0F0, 0xD6D6D6, 160),
+    ),
+    focus: glassy(
+        (0x739CD8, 230),
+        (0xFFFFFF, 0xFFFFFF, 110),
+        (0xFFFFFF, 0xFFFFFF, 0),
+    ),
 };
+
+/// Dark Glass's desktop boxes, in the blues and grey of its list boxes ([`DARK`]).
+const DARK_DESK: DeskBoxes = DeskBoxes {
+    hot: glassy(
+        (0x6F8DB3, 200),
+        (0x4E5866, 0x454F5C, 150),
+        (0x46505D, 0x3D4653, 120),
+    ),
+    selected: glassy(
+        (0x4F8CD6, 230),
+        (0x325A88, 0x2A4E78, 212),
+        (0x2D5180, 0x244470, 191),
+    ),
+    selected_hot: glassy(
+        (0x6FA8EE, 240),
+        (0x3D6A9E, 0x345E90, 220),
+        (0x376394, 0x2D5584, 205),
+    ),
+    selected_dim: glassy(
+        (0x7C8188, 210),
+        (0x60656C, 0x585D64, 190),
+        (0x5A5F66, 0x51565D, 160),
+    ),
+    focus: glassy(
+        (0x5E9DE8, 230),
+        (0xFFFFFF, 0xFFFFFF, 60),
+        (0xFFFFFF, 0xFFFFFF, 0),
+    ),
+};
+
+impl DeskBoxes {
+    /// [`Part::DesktopItem`] in the list items' states.
+    fn part(&self, d: i32) -> PartImage {
+        boxes(
+            &[
+                (&self.hot, State::Hot),
+                (&self.selected, State::Checked),
+                (&self.selected_hot, State::CheckedHot),
+                (&self.selected_dim, State::Inactive),
+                (&self.focus, State::Focused),
+            ],
+            d,
+        )
+    }
+}
 
 /// The boxes' art: 10 px wide, stretching past the rounded corners; 70 rows,
 /// the tallest box (an icon cell), so a shorter one samples the shading down.
@@ -253,10 +338,14 @@ pub fn dark_places(d: i32) -> PartImage {
     DARK.tiles(d)
 }
 
-/// The selected desktop icon's box; the same in light and dark Glass, as it
-/// lies over the wallpaper.
+/// The desktop icons' boxes.
 pub fn desktop_part(d: i32) -> PartImage {
-    boxes(&[(&DESKTOP, State::Checked)], d)
+    DESK.part(d)
+}
+
+/// Dark Glass's desktop icons' boxes.
+pub fn dark_desktop_part(d: i32) -> PartImage {
+    DARK_DESK.part(d)
 }
 
 /// A collapsed node's triangle: a 1 px outline pointing right, its back
@@ -308,11 +397,12 @@ fn expander(m: &Mark, ink: Color, hot: bool, d: i32) -> Canvas {
 
 #[cfg(test)]
 mod tests {
-    use crate::controls::iconview::{self, Selection as Picked};
+    use crate::controls::iconview::{self, CellMark};
     use crate::controls::listview::{self, Column, ListView, Row};
     use crate::controls::treeview::{self, Node, Style as TreeStyle, TreeView};
     use crate::interface::Interface;
     use crate::interfaces::theme_for;
+    use crate::look::widgets::item::Mark;
     use crate::raster::{Canvas, Rect};
     use crate::text::TextRenderer;
     use crate::theme::{Color, FontConfig, Theme};
@@ -582,41 +672,242 @@ mod tests {
         }
     }
 
+    /// The "Computer" desktop cell in `theme` at scale `d` over `bg`, marked `mark`.
+    fn desk_cell(theme: &Theme, bg: u32, mark: Mark, d: i32) -> Canvas {
+        thread_local!(static TEXT: TextRenderer = text());
+        let theme = theme.scaled(d);
+        let mut c = Canvas::new(80 * d as u32, 80 * d as u32);
+        c.fill_rect(
+            c.bounds(),
+            Color::rgb((bg >> 16) as u8, (bg >> 8) as u8, bg as u8),
+        );
+        TEXT.with(|text| {
+            iconview::draw_cell_at(
+                &mut c,
+                (0, 0),
+                iconview::Cell::square(iconview::CELL),
+                &theme,
+                text.for_output(d),
+                "Computer",
+                None,
+                false,
+                CellMark {
+                    mark,
+                    origin: (0, 0),
+                },
+                None,
+                iconview::Ground::Wallpaper,
+            )
+        });
+        c
+    }
+
+    const PICKED: Mark = Mark {
+        selected: true,
+        hot: false,
+        lead: false,
+        dim: false,
+        ring: false,
+    };
+
     /// A selected desktop icon stands in a see-through box over the
     /// wallpaper, from the cell's top to under its label.
     #[test]
     fn a_selected_desktop_icon_stands_in_a_see_through_box() {
         let theme = theme_for(Interface::Glass);
-        let text = text();
-        let cell = |bg: Color, picked: bool| {
-            let mut d = Canvas::new(80, 80);
-            d.fill_rect(d.bounds(), bg);
-            let pick = picked.then_some(Picked {
-                ring: false,
-                origin: (0, 0),
-            });
-            iconview::draw_cell_at(
-                &mut d,
-                (0, 0),
-                iconview::Cell::square(iconview::CELL),
-                &theme,
-                &text,
-                "Computer",
-                None,
-                false,
-                pick,
-                None,
-                iconview::Ground::Wallpaper,
-            );
-            d
-        };
-        let black = cell(Color::rgb(0, 0, 0), true);
-        let white = cell(Color::rgb(0xFF, 0xFF, 0xFF), true);
+        let black = desk_cell(&theme, 0, PICKED, 1);
+        let white = desk_cell(&theme, 0xFFFFFF, PICKED, 1);
         near("outline over black", black.get(37, 0), 0x678CC3, 2);
         near("outline over white", white.get(37, 0), 0x81A5DC, 2);
         near("fill over black", black.get(3, 3), 0xAAB2BD, 3);
         near("fill over white", white.get(3, 3), 0xEBF4FF, 3);
         assert_eq!(black.get(37, 79), rgb(0), "the box ends under the label");
+    }
+
+    /// The desktop cell's marks in pin order, each with its name.
+    const DESK_MARKS: [(&str, Mark); 8] = [
+        (
+            "hot",
+            Mark {
+                selected: false,
+                hot: true,
+                ..PICKED
+            },
+        ),
+        ("selected", PICKED),
+        (
+            "selected hot",
+            Mark {
+                hot: true,
+                ..PICKED
+            },
+        ),
+        (
+            "selected focused",
+            Mark {
+                ring: true,
+                ..PICKED
+            },
+        ),
+        (
+            "selected away",
+            Mark {
+                dim: true,
+                ..PICKED
+            },
+        ),
+        (
+            "focused",
+            Mark {
+                selected: false,
+                ring: true,
+                ..PICKED
+            },
+        ),
+        (
+            "hot focused",
+            Mark {
+                selected: false,
+                hot: true,
+                ring: true,
+                ..PICKED
+            },
+        ),
+        (
+            "selected hot away",
+            Mark {
+                hot: true,
+                dim: true,
+                ..PICKED
+            },
+        ),
+    ];
+
+    /// Each desktop mark draws a see-through box of its own in light and dark Glass, except that a
+    /// selected icon focused or under the pointer draws one lit box; the wallpaper shows through
+    /// every fill, and the focused icon alone keeps the wallpaper inside its outline.
+    #[test]
+    fn desktop_marks_each_draw_a_see_through_box() {
+        let bare = desk_cell(&theme_for(Interface::Glass), 0x3A6EA5, Mark::default(), 1);
+        for (look, theme) in [
+            ("light", theme_for(Interface::Glass)),
+            ("dark", dark_glass()),
+        ] {
+            let drawn: Vec<Canvas> = (DESK_MARKS.iter())
+                .map(|&(_, m)| desk_cell(&theme, 0x3A6EA5, m, 1))
+                .collect();
+            for (i, (a, c)) in DESK_MARKS.iter().zip(&drawn).enumerate() {
+                assert_ne!(c.pixels, bare.pixels, "{look} {}: a box is drawn", a.0);
+                for (b, other) in DESK_MARKS.iter().zip(&drawn).skip(i + 1) {
+                    // The focus on a selected icon is the box it takes under the pointer, and
+                    // under the pointer a selected icon lights whoever has the keyboard.
+                    const LIT: [&str; 3] =
+                        ["selected hot", "selected focused", "selected hot away"];
+                    let same = LIT.contains(&a.0) && LIT.contains(&b.0);
+                    assert_eq!(
+                        c.pixels == other.pixels,
+                        same,
+                        "{look}: {a} and {b}",
+                        a = a.0,
+                        b = b.0
+                    );
+                }
+                let (over_black, over_white) = (
+                    desk_cell(&theme, 0, a.1, 1).get(3, 30),
+                    desk_cell(&theme, 0xFFFFFF, a.1, 1).get(3, 30),
+                );
+                match a.0 {
+                    "focused" => assert_eq!(
+                        c.get(3, 30),
+                        bare.get(3, 30),
+                        "{look}: no fill inside the ring"
+                    ),
+                    _ => assert_ne!(
+                        over_black, over_white,
+                        "{look} {}: the wallpaper shows through",
+                        a.0
+                    ),
+                }
+            }
+        }
+    }
+
+    /// The focus shows only while the desktop has the keyboard: away, a focused icon draws no
+    /// box and a selected one the grey box, whether focused or not.
+    #[test]
+    fn away_from_the_keyboard_the_desktop_focus_goes_and_the_selection_greys() {
+        let theme = theme_for(Interface::Glass);
+        let cell = |m: Mark| desk_cell(&theme, 0x3A6EA5, m, 1);
+        let bare = cell(Mark::default());
+        let focused = Mark {
+            selected: false,
+            ring: true,
+            ..PICKED
+        };
+        assert_eq!(
+            cell(Mark {
+                dim: true,
+                ..focused
+            })
+            .pixels,
+            bare.pixels,
+            "no focus box away"
+        );
+        let away = cell(Mark {
+            dim: true,
+            ..PICKED
+        });
+        assert_eq!(
+            cell(Mark {
+                dim: true,
+                ring: true,
+                ..PICKED
+            })
+            .pixels,
+            away.pixels
+        );
+        let fill = away.get(3, 30);
+        let (r, b) = ((fill >> 16) & 0xFF, fill & 0xFF);
+        assert!(
+            r.abs_diff(b) < 0x30,
+            "the away box is grey over blue: {fill:08X}"
+        );
+    }
+
+    /// Dark Glass draws the desktop boxes darker than light Glass does.
+    #[test]
+    fn dark_glass_draws_darker_desktop_boxes() {
+        let lum = |p: u32| [16, 8, 0].map(|sh| (p >> sh) & 0xFF).iter().sum::<u32>();
+        for (name, m) in DESK_MARKS.iter().filter(|(n, _)| *n != "focused") {
+            let light = desk_cell(&theme_for(Interface::Glass), 0x808080, *m, 1).get(3, 30);
+            let dark = desk_cell(&dark_glass(), 0x808080, *m, 1).get(3, 30);
+            assert!(
+                lum(dark) + 150 < lum(light),
+                "{name}: {dark:08X} under {light:08X}"
+            );
+        }
+    }
+
+    /// The desktop marks keep their pixels at scale 1 and 2, light and dark.
+    #[test]
+    fn desktop_marks_pin_at_scale_1_and_2() {
+        let got: Vec<_> = [
+            ("light", theme_for(Interface::Glass)),
+            ("dark", dark_glass()),
+        ]
+        .iter()
+        .flat_map(|(look, theme)| {
+            [1, 2].into_iter().flat_map(move |d| {
+                DESK_MARKS.iter().map(move |(name, m)| {
+                    (
+                        format!("{look} {name} {d}"),
+                        fnv(&desk_cell(theme, 0x3A6EA5, *m, d)),
+                    )
+                })
+            })
+        })
+        .collect();
+        crate::pins::check("glass/desktop_marks", &got);
     }
 
     use crate::pins::fnv;
@@ -988,10 +1279,7 @@ mod tests {
                 d.bounds(),
                 Color::rgb((bg >> 16) as u8, (bg >> 8) as u8, *bg as u8),
             );
-            let pick = Picked {
-                ring: false,
-                origin: (0, 0),
-            };
+            let pick = CellMark::selected(false, (0, 0));
             iconview::draw_cell_at(
                 &mut d,
                 (5, 5),
@@ -1001,7 +1289,7 @@ mod tests {
                 "Computer",
                 None,
                 false,
-                Some(pick),
+                pick,
                 None,
                 iconview::Ground::Wallpaper,
             );

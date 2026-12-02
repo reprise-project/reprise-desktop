@@ -557,6 +557,7 @@ impl State {
             focus: view.selection.focus.as_ref().and_then(remap),
             anchor: None,
         };
+        view.hot = view.hot.as_ref().and_then(remap);
         // The rename follows its file; it ends only when the file is gone.
         view.rename = view
             .rename

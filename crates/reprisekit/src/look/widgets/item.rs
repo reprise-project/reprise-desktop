@@ -35,12 +35,19 @@ pub fn pane<'a>(p: &Paint<'a>, focused: bool) -> Paint<'a> {
     }
 }
 
-/// A selected desktop icon's box across `r`; false under a look without
-/// one.
-pub fn draw_desktop_item(c: &mut Canvas, p: &Paint, r: Rect) -> bool {
+/// Whether `p`'s look draws its own desktop box ([`draw_desktop_item`]).
+pub fn boxes_desktop(p: &Paint) -> bool {
     p.look
         .style()
-        .is_some_and(|st| styled::item::draw_desktop_item(st, c, r, p.s))
+        .is_some_and(|st| st.part(crate::style::Part::DesktopItem).is_some())
+}
+
+/// A desktop icon's box for `m` across `r` ([`styled::item::draw_desktop_item`]); false under
+/// a look without one.
+pub fn draw_desktop_item(c: &mut Canvas, p: &Paint, r: Rect, m: Mark) -> bool {
+    p.look
+        .style()
+        .is_some_and(|st| styled::item::draw_desktop_item(st, c, r, m, p.s))
 }
 
 /// A selected desktop label's `fill` across `r`, inside a 1 px darker edge under a look with

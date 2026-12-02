@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 
+use reprisekit::look::widgets::item::{self, Mark};
 use reprisescene::BufferId;
 
 use crate::{
@@ -50,8 +51,7 @@ pub(super) struct CellKey<'a> {
     pub(super) picture: Option<u64>,
     pub(super) shortcut: bool,
     pub(super) cell: Rect,
-    pub(super) selected: bool,
-    pub(super) ring: bool,
+    pub(super) mark: Mark,
     pub(super) cut: bool,
     pub(super) editing: Option<(Cow<'a, str>, std::ops::Range<usize>, usize, Caret)>,
     pub(super) preedit: Option<reprisekit::textedit::Preedit>,
@@ -79,7 +79,7 @@ struct Redraw {
     picture: Option<std::sync::Arc<reprisekit::raster::Canvas>>,
     shortcut: bool,
     cut: bool,
-    selection: Option<desktop::Selection>,
+    mark: desktop::CellMark,
     editing: Option<(TextEdit, Caret)>,
 }
 
@@ -168,6 +168,12 @@ impl State {
             view.drawn.clear();
         }
         view.drawn.resize(count, None);
+        // Only a look with its own desktop box marks the icon under the pointer and greys the
+        // selection while a window has the keyboard.
+        let boxed =
+            (view.drawn_theme.as_ref()).is_some_and(|(_, t)| item::boxes_desktop(&t.paint()));
+        let keyed = boxed.then(|| self.desktop_has_keyboard());
+        view.keyed = keyed;
         let mut redraw = Vec::new();
         // A folder whose picture has not landed at this size wears its icon meanwhile.
         let mut unworn = false;
@@ -190,8 +196,13 @@ impl State {
                     Some(d) => (d, Caret::Shown),
                     None => (edit, caret),
                 });
-            let selected = view.selection.is(i) || view.drop_hilite == Some(i);
-            let ring = view.focus_ring && view.selection.focus == Some(i);
+            let mark = Mark {
+                selected: view.selection.is(i) || view.drop_hilite == Some(i),
+                hot: keyed.is_some() && view.hot == Some(i),
+                ring: view.focus_ring && view.selection.focus == Some(i),
+                dim: keyed == Some(false),
+                lead: false,
+            };
             let picture = (e.picture.as_ref()).and_then(|p| view.pictures.shown(&p.path, px));
             unworn |= e.picture.is_some() && picture.is_none();
             let key = CellKey {
@@ -200,8 +211,7 @@ impl State {
                 picture: picture.as_ref().map(|(serial, _)| *serial),
                 shortcut: e.shortcut,
                 cell: *cell,
-                selected,
-                ring,
+                mark,
                 cut: is_cut,
                 editing: editing.map(|(ed, on)| {
                     (
@@ -226,10 +236,10 @@ impl State {
                 picture: picture.map(|(_, c)| c),
                 shortcut: e.shortcut,
                 cut: is_cut,
-                selection: selected.then_some(desktop::Selection {
-                    ring,
+                mark: desktop::CellMark {
+                    mark,
                     origin: (cell.x, cell.y),
-                }),
+                },
                 editing: editing.map(|(ed, on)| (ed.clone(), on)),
             });
         }
@@ -268,7 +278,7 @@ impl State {
                     &r.label,
                     icon.as_deref(),
                     r.shortcut,
-                    r.selection,
+                    r.mark,
                     editing,
                     editing.and(preedit.as_ref()),
                 );
