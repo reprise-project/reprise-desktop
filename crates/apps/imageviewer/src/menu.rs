@@ -4,10 +4,6 @@ use super::*;
 use crate::orient::Orient;
 use std::ffi::OsString;
 
-fn paint_argv(path: &Path) -> Vec<OsString> {
-    vec!["reprise-paint".into(), path.into()]
-}
-
 fn mi(label: &str, shortcut: Option<&str>) -> MenuItem {
     MenuItem::item(label).shortcut(shortcut.map(str::to_string))
 }
@@ -126,7 +122,9 @@ impl Viewer {
         match (title, row) {
             (title::FILE, row::OPEN) => self.open_dialog(),
             (title::FILE, row::SAVE_AS) => self.saveas_dialog(),
-            (title::FILE, row::EDIT_PICTURE) => return self.spawn_on_current(paint_argv),
+            (title::FILE, row::EDIT_PICTURE) => {
+                return self.spawn_on_current(reprisefs::program::paint_argv);
+            }
             (title::FILE, row::SHOW_IN_FOLDER) => {
                 return self.spawn_on_current(reprisefs::apps::open_location_argv);
             }

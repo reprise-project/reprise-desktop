@@ -448,8 +448,7 @@ impl Paint {
                 return Reply::redraw_all();
             }
         };
-        let kept = reprisefs::archivecopy::lasting_background(&path).map_err(|e| e.to_string());
-        if let Err(e) = kept.and_then(|kept| set_wallpaper(&repriseconf::config_path(), &kept)) {
+        if let Err(e) = repriseconf::wallpaper::set_background(&repriseconf::config_path(), &path) {
             log::warn!("background {}: {e}", path.display());
             self.error(tr!("background-failed", error = e));
         }
@@ -630,23 +629,6 @@ impl Paint {
         }
         self.write(path, how, After::SaveAs)
     }
-}
-
-/// Points `[wallpaper] image` in `config` at `path`, ending a slideshow, which would show in its
-/// place.
-pub fn set_wallpaper(config: &Path, path: &Path) -> Result<(), String> {
-    use toml_edit::{DocumentMut, Value};
-    let image = path.to_str().ok_or("the picture's path is not UTF-8")?;
-    let image_key = repriseconf::key("wallpaper", "image");
-    let slideshow = repriseconf::key("wallpaper", "slideshow");
-    repriseconf::edit(config, |text| {
-        let mut doc: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
-        repriseconf::set(&mut doc, &image_key, Value::from(image)).map_err(|e| e.to_string())?;
-        repriseconf::remove(&mut doc, &slideshow);
-        Ok::<_, String>(doc.to_string())
-    })
-    .map_err(|e| e.to_string())?
-    .map(drop)
 }
 
 /// How the recovery question names the picture kept in `file`: its name, and for an Untitled one

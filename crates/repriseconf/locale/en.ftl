@@ -222,3 +222,6 @@ program-printers = Printers
 program-printers-keywords = printing, print queue, cups
 program-updates = Software Updates
 program-updates-keywords = upgrade, packages, flatpak, firmware
+
+# Set as Desktop Background, from Image Viewer, Paint or Explorer
+background-path-not-utf8 = The picture's path is not UTF-8.

@@ -1084,22 +1084,6 @@ fn save_as_starts_on_the_pictures_name_and_type() {
     );
 }
 
-#[test]
-fn the_background_points_the_config_at_the_picture() {
-    let dir = tempfile::tempdir().unwrap();
-    let config = dir.path().join("config.toml");
-    let before = "[wallpaper]\nslideshow = \"/home/u/Pictures\"\nposition = \"center\"\n";
-    std::fs::write(&config, before).unwrap();
-    files::set_wallpaper(&config, Path::new("/home/u/Pictures/cat.png")).unwrap();
-    let text = std::fs::read_to_string(&config).unwrap();
-    assert!(
-        text.contains("image = \"/home/u/Pictures/cat.png\""),
-        "{text}"
-    );
-    assert!(!text.contains("slideshow"), "{text}");
-    assert!(text.contains("position = \"center\""), "{text}");
-}
-
 /// A 2x1 black picture as the clipboard gives it.
 fn black_png() -> Vec<u8> {
     file::encode(&Bitmap::new(2, 1, BLACK), &PNG).unwrap()

@@ -1216,6 +1216,7 @@ impl Explorer {
             disk_image: false,
             print: false,
             edit: false,
+            background: false,
             allow_launching: false,
             paste_into_zip: false,
             zip_password: None,

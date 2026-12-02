@@ -261,3 +261,78 @@ fn a_document_shortcut_opens_a_document_as_its_icon_does_and_a_program_with_xdg_
         }
     }
 }
+
+/// A picture Paint saves offers Edit, which opens it in Paint, and Set as Desktop Background;
+/// a GIF offers neither, and two pictures picked offer no background.
+#[test]
+fn a_picture_paint_saves_edits_in_paint_and_offers_the_background() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for name in ["shot.png", "older.png", "anim.gif"] {
+        std::fs::write(dir.path().join(name), "x").expect("write");
+    }
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let at = |ex: &Explorer, name: &str| {
+        (ex.items.iter())
+            .position(|it| it.name == name)
+            .expect("listed")
+    };
+    let (shot, gif) = (at(&ex, "shot.png"), at(&ex, "anim.gif"));
+    ex.sv.selection.set_only(Some(shot));
+    assert!(ex.offers_edit(shot));
+    assert!(ex.offers_background(shot));
+    let reply = ex.run(Command::Edit, &mut ctx);
+    assert_eq!(
+        reply.spawn,
+        [reprisefs::program::paint_argv(&dir.path().join("shot.png"))]
+    );
+    assert_eq!(
+        reply.spawn_app.as_ref().map(|a| a.as_str()),
+        Some("reprise-paint")
+    );
+    ex.sv.selection.set_only(Some(gif));
+    assert!(!ex.offers_edit(gif), "Paint does not save a GIF");
+    assert!(!ex.offers_background(gif), "nor does the desktop show one");
+    ex.sv.selection.set = [shot, at(&ex, "older.png")].into_iter().collect();
+    assert!(!ex.offers_background(shot), "one picture at a time");
+}
+
+/// Edit opens each picked file in its own editor and leaves out a file with none: a GIF picked
+/// with a PNG and a text file reaches neither Paint nor the text editor.
+#[test]
+fn edit_leaves_out_a_picked_file_without_an_editor() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for name in ["shot.png", "notes.txt", "anim.gif"] {
+        std::fs::write(dir.path().join(name), "x").expect("write");
+    }
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.app_index = vec![app("Editor", "editor", &["text/plain"])].into();
+    for it in &mut ex.items {
+        let mime = match it.name.as_str() {
+            "shot.png" => "image/png",
+            "notes.txt" => "text/plain",
+            _ => "image/gif",
+        };
+        it.mime = Some(mime.into());
+    }
+    let shot = (ex.items.iter())
+        .position(|it| it.name == "shot.png")
+        .expect("listed");
+    ex.sv.selection.set = (0..ex.items.len()).collect();
+    assert!(ex.offers_edit(shot));
+    let reply = ex.run(Command::Edit, &mut ctx);
+    let mut opened: Vec<_> = (reply.spawn.iter())
+        .chain(reply.spawn_each.iter().map(|(argv, _)| argv))
+        .filter_map(|argv| argv.last().cloned())
+        .collect();
+    opened.sort();
+    assert_eq!(
+        opened,
+        [
+            dir.path().join("notes.txt").into_os_string(),
+            dir.path().join("shot.png").into_os_string(),
+        ]
+    );
+    assert!(ex.dialog().is_none(), "no chooser for the GIF");
+}

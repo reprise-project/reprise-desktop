@@ -285,6 +285,12 @@ fileops-item-made-cannot-create-name-e = Cannot create { $name }: { $e }
 fileops-choose-program-for-properties = Properties
 fileops-choose-program-for-open-with = Open With
 fileops-undo-last-error = Error
+# Set as Desktop Background on a picture's menu failed; $error is the reason.
+background-failed-title = Error Setting Desktop Background
+background-failed =
+    The picture could not be set as the desktop background.
+
+    { $error }
 undo-failed-title = Error Undoing File Operation
 redo-failed-title = Error Redoing File Operation
 # $e is the reason, a sentence without its full stop.

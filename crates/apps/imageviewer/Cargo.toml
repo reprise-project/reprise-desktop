@@ -18,7 +18,6 @@ reprisefs = { path = "../../reprisefs" }
 repriseconf = { path = "../../repriseconf" }
 reprisebus = { path = "../../reprisebus" }
 log.workspace = true
-toml_edit.workspace = true
 
 [dev-dependencies]
 image.workspace = true
