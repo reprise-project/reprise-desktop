@@ -2087,6 +2087,82 @@ mod tests {
     }
 
     #[test]
+    fn a_dark_glyph_task_or_quick_launch_icon_takes_the_label_ink_over_it() {
+        use crate::glass::{Settings, Style};
+        use crate::style::{Part, State};
+        use crate::taskbar::{TaskEntry, TaskbarCounts};
+        crate::pins::fonts();
+        let text = TextRenderer::load(&FontConfig::default());
+        let glyph_ink = Color::rgb(0x23, 0x26, 0x29);
+        let glyph = |px: i32| {
+            let mut c = Canvas::new(px as u32, px as u32);
+            let k = px / 16;
+            c.fill_rect(Rect::new(2 * k, 3 * k, 12 * k, 10 * k), glyph_ink);
+            c
+        };
+        let glass = |style| {
+            let g = Settings {
+                style,
+                ..Settings::default()
+            };
+            crate::interfaces::theme_with(Interface::Glass, crate::blue::Variant::Blue, false, &g)
+        };
+        let mut got = Vec::new();
+        for (name, base) in [
+            ("Glass", glass(Style::Glass)),
+            ("Onyx", glass(Style::Onyx)),
+            ("Blue", theme_for(Interface::Blue)),
+        ] {
+            let look = base.look.style().unwrap();
+            let counts = TaskbarCounts {
+                quick: 1,
+                tasks: 2,
+                ..TaskbarCounts::default()
+            };
+            let l = TaskbarLayout::compute(&base.metrics, &look.taskbar, 600, true, counts, 60);
+            let ink = |st| {
+                look.text_color(Part::TaskButton, st)
+                    .unwrap_or(look.bar_text)
+            };
+            for st in [State::Normal, State::Checked] {
+                assert_ne!(ink(st), glyph_ink, "{name} {st:?}: a button's ink");
+            }
+            assert_ne!(look.bar_text, glyph_ink, "{name}: the bar's ink");
+            for s in [1, 2] {
+                let (theme, l) = (base.scaled(s), l.scaled(s));
+                let px = look.taskbar.task_icon * s;
+                let draw = |icons: [Canvas; 3]| {
+                    let [quick, calc, notepad] = icons.map(|c| Some(std::sync::Arc::new(c)));
+                    let mut st = empty_taskbar_state();
+                    st.quick_icons = vec![quick];
+                    st.tasks = [("Calculator", calc), ("Notepad", notepad)]
+                        .into_iter()
+                        .map(|(t, icon)| TaskEntry {
+                            title: t.to_string(),
+                            active: t == "Notepad",
+                            attention: crate::taskbar::Attention::None,
+                            icon,
+                            glow: None,
+                        })
+                        .collect();
+                    let mut c = Canvas::new(l.width as u32, l.height as u32);
+                    draw_taskbar(&mut c, &theme, &text, &text, &l, &st);
+                    c
+                };
+                let drawn = draw([glyph(px), glyph(px), glyph(px)]);
+                let inked = [look.bar_text, ink(State::Normal), ink(State::Checked)]
+                    .map(|i| crate::icon::inked(&glyph(px), i));
+                assert!(
+                    drawn.pixels == draw(inked).pixels,
+                    "{name} {s}: each glyph in its cell's label ink"
+                );
+                got.push((format!("{name} {s}"), fnv(&drawn)));
+            }
+        }
+        crate::pins::check("look/glass_glyph_task_ink", &got);
+    }
+
+    #[test]
     fn the_quick_launch_more_cell_is_a_quick_button_face_under_the_double_chevron_on_every_edge() {
         use crate::taskbar::{Edge, draw_more};
         for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {

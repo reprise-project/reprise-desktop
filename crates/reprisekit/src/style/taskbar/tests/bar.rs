@@ -665,7 +665,7 @@ fn glass_bar_at(
     let text = TextRenderer::load(&theme.fonts);
     let start = TextRenderer::load(&s.start_text.font());
     let mut st = state_with_tasks(&["", "", ""]);
-    let icon = solid_icon(crate::theme::Color::rgb(1, 2, 3), shape.task_icon * sc);
+    let icon = solid_icon(crate::theme::Color::rgb(160, 1, 3), shape.task_icon * sc);
     for t in &mut st.tasks {
         t.icon = Some(icon.clone().into());
     }
@@ -699,7 +699,7 @@ fn a_glass_bar_at_scale_2_draws_its_parts_painted_at_2_where_scale_1_puts_them()
                         s.draw(a, well, Part::TrayArea, State::Normal, 2);
                     });
                 let px = s.taskbar.task_icon * 2;
-                let icon = solid_icon(crate::theme::Color::rgb(1, 2, 3), px);
+                let icon = solid_icon(crate::theme::Color::rgb(160, 1, 3), px);
                 for (i, &slot) in l.tasks.iter().enumerate() {
                     let st = if i == 1 {
                         State::Checked

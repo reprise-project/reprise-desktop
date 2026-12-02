@@ -7,9 +7,11 @@ use std::sync::Arc;
 use crate::icon;
 use crate::raster::{Canvas, Rect};
 use crate::style::{Art, Part, State, Style};
-use crate::taskbar::{Edge, PagerMark, PopupCell, TaskbarLayout, TaskbarState, quick_icon_origin};
+use crate::taskbar::{
+    Edge, PagerMark, PopupCell, TaskbarLayout, TaskbarState, draw_bar_icon, quick_icon_origin,
+};
 use crate::text::{Align, TextRenderer};
-use crate::theme::Theme;
+use crate::theme::{Color, Theme};
 
 mod buttons;
 mod start;
@@ -119,7 +121,20 @@ pub(crate) fn draw_taskbar_on(
         }
         let at = quick_icon_origin(*r, icon_px, s);
         let ic = state.quick_icons.get(i).and_then(Option::as_deref);
-        blit_icon(canvas, theme, ic, &mut fallback, icon_px, at);
+        let lit = if state.quick_pressed == Some(i) {
+            Some(State::Checked)
+        } else {
+            (state.quick_hot == Some(i)).then_some(State::Hot)
+        };
+        blit_icon(
+            canvas,
+            theme,
+            ic,
+            &mut fallback,
+            icon_px,
+            at,
+            popup_ink(lit),
+        );
     }
     if let Some(r) = layout.quick_more {
         let lit = popup_state(state.quick_more);
@@ -265,7 +280,8 @@ pub(crate) fn draw_taskbar_on(
                 r.y + (r.height - task_px) / 2 + o,
             );
             let ic = task.icon.as_deref();
-            blit_icon(canvas, theme, ic, &mut task_fallback, task_px, at);
+            let ink = popup_ink(bare);
+            blit_icon(canvas, theme, ic, &mut task_fallback, task_px, at, ink);
             draw_badge(canvas);
             continue;
         }
@@ -342,19 +358,19 @@ pub(crate) fn draw_taskbar_on(
             r.x + lb.icon_x * s + (lb.icon_box * s - task_px) / 2
         };
         let icon_at = (icon_x + o, r.y + (r.height - task_px) / 2 + o);
-        if !(narrow && r.width < task_px + 2 * o) {
-            let ic = task.icon.as_deref();
-            blit_icon(canvas, theme, ic, &mut task_fallback, task_px, icon_at);
-        }
-        draw_badge(canvas);
-        let Some(Some((label, title))) = label else {
-            continue;
-        };
         // A look may ink the label per button state (dark on a light face,
         // light on a dark checked one); the bar's own ink otherwise.
         let ink = style
             .text_color(Part::TaskButton, button_state)
             .unwrap_or(style.bar_text);
+        if !(narrow && r.width < task_px + 2 * o) {
+            let ic = task.icon.as_deref();
+            blit_icon(canvas, theme, ic, &mut task_fallback, task_px, icon_at, ink);
+        }
+        draw_badge(canvas);
+        let Some(Some((label, title))) = label else {
+            continue;
+        };
         text.draw(canvas, label, &title, false, ink, Align::Left, size);
     }
 
@@ -372,7 +388,7 @@ pub(crate) fn draw_taskbar_on(
 
     for (r, icon) in layout.tray.iter().zip(&state.tray_icons) {
         if let Some(ic) = icon {
-            crate::taskbar::draw_tray_icon(canvas, r.x, r.y, ic, style.bar_text);
+            draw_bar_icon(canvas, r.x, r.y, ic, style.bar_text);
         }
     }
     if let Some(r) = layout.chevron {
@@ -520,7 +536,8 @@ fn background(
     })
 }
 
-/// Blits `image` at `at`, or the theme's chrome fallback at `px`, built once into `fallback`.
+/// Blits `image` at `at`, a symbolic one in `ink` (the label ink over that cell), or the theme's
+/// chrome fallback at `px`, built once into `fallback`.
 fn blit_icon(
     canvas: &mut Canvas,
     theme: &Theme,
@@ -528,9 +545,10 @@ fn blit_icon(
     fallback: &mut Option<Canvas>,
     px: i32,
     at: (i32, i32),
+    ink: Color,
 ) {
     if let Some(ic) = image {
-        return canvas.blit_canvas(at.0, at.1, ic);
+        return draw_bar_icon(canvas, at.0, at.1, ic, ink);
     }
     if canvas.reaches(Rect::new(at.0, at.1, px, px)) {
         let ic = fallback.get_or_insert_with(|| icon::chrome_fallback(theme, px));

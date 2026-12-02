@@ -113,7 +113,7 @@ fn draw_panel(
     for (r, icon) in layout.cells.iter().zip(icons) {
         if let Some(ic) = icon {
             let (x, y) = (r.x + (r.width - px) / 2, r.y + (r.height - px) / 2);
-            crate::taskbar::draw_tray_icon(&mut c, x, y, ic, ink);
+            crate::taskbar::draw_bar_icon(&mut c, x, y, ic, ink);
         }
     }
     if let (Some(l), Some(f)) = (layout.link, layout.frame) {

@@ -751,7 +751,7 @@ fn a_one_grey_tray_icon_at_any_coverage_takes_the_ink_and_a_coloured_one_keeps_i
             Rect::new(0, 0, icon.width as i32, 1),
             Color::rgb(0x80, 0x80, 0x80),
         );
-        draw_tray_icon(&mut c, 0, 0, icon, ink);
+        draw_bar_icon(&mut c, 0, 0, icon, ink);
         c.pixels
     };
     let white = tray_icon(&[0xFFFF_FFFF, half(0xFF_FFFF), 0x1000_0000, 0]);
@@ -794,7 +794,7 @@ fn the_mouse_keys_indicator_takes_the_bar_ink_on_a_light_bar_and_a_dark_one() {
                 let icon = draw_mouse_keys(px, pick, held);
                 let mut c = Canvas::new(px as u32, px as u32);
                 c.fill_rect(Rect::new(0, 0, px, px), bar);
-                draw_tray_icon(&mut c, 0, 0, &icon, ink);
+                draw_bar_icon(&mut c, 0, 0, &icon, ink);
                 let (outline, button) = ((3 * scale, scale), (3 * scale, 4 * scale));
                 assert_eq!(
                     c.get(outline.0, outline.1),

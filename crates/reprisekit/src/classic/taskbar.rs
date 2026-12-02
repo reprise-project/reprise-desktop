@@ -286,7 +286,7 @@ pub fn draw_taskbar(
 
     for (r, icon) in layout.tray.iter().zip(&state.tray_icons) {
         if let Some(ic) = icon {
-            crate::taskbar::draw_tray_icon(canvas, r.x, r.y, ic, cs.button_text);
+            crate::taskbar::draw_bar_icon(canvas, r.x, r.y, ic, cs.button_text);
         }
     }
     if let Some(r) = layout.chevron {
