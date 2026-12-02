@@ -11,6 +11,23 @@ use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay_client_toolkit::reexports::protocols::xdg::shell::client::xdg_toplevel;
 use std::time::Duration;
 
+thread_local! {
+    /// Set on the event loop's thread before each `App::event`.
+    static FOCUS_CUES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the window of the event being handled shows its focus rectangles: it opened from the
+/// keyboard, or a key came since ([`reprisekit::cues`]).
+pub fn focus_cues() -> bool {
+    FOCUS_CUES.get()
+}
+
+/// Stands in for the window's cues in a program's tests, on the calling thread.
+#[doc(hidden)]
+pub fn fake_focus_cues(on: bool) {
+    FOCUS_CUES.set(on);
+}
+
 pub const TICK_MS: u64 = 50;
 
 impl Host {
@@ -139,6 +156,7 @@ impl Host {
                 .is_some_and(|o| o.with_mime_types(reprisefs::fileclip::source).is_some()),
         );
         CLIPBOARD_IMAGE.set(offer.is_some_and(|o| o.with_mime_types(image_mime).is_some()));
+        FOCUS_CUES.set(self.slots.iter().any(|s| s.id == win && s.cues.focus));
         let mut reply = self
             .app
             .event(win, ev, &mut self.ctx)

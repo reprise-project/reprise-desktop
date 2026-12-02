@@ -285,3 +285,18 @@ fn the_reader_follows_tab_onto_the_toolbars_button() {
     let n = tree.get(tree.focus()).expect("a focused node");
     assert_eq!(n.label(), Some("Create New Folder"));
 }
+
+#[test]
+fn tab_onto_the_list_then_down_selects_its_first_entry() {
+    let mut d = multi(DlgMode::Folder, false);
+    let key = |d: &mut FileDlg, k| d.key(R, k, None, Mods::default());
+    while d.focus != Focus::Shell {
+        key(&mut d, form::Key::Tab { back: false });
+    }
+    assert!(
+        d.shell.selection.set.is_empty(),
+        "Folder mode starts with nothing selected"
+    );
+    key(&mut d, form::Key::Down);
+    assert_eq!(d.shell.selection.single(), Some(0), "Down selects sub");
+}

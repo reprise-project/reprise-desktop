@@ -1026,6 +1026,48 @@ fn the_file_list_keys_from_its_first_item_and_rings_it_once_a_key_comes() {
     }
 }
 
+/// Opened from the keyboard, the file list rings its first item at once, and the first arrow
+/// moves on from it; opened with the pointer, the first arrow selects the item it could not see.
+#[test]
+fn a_file_list_opened_from_the_keyboard_rings_its_first_item_at_once() {
+    let mut ctx = test_ctx();
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        std::fs::write(dir.path().join(name), "x").expect("write");
+    }
+    for by_key in [true, false] {
+        let ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let mut app = Lazy {
+            start: Start {
+                place: ex.place.clone(),
+                dir: None,
+                select: Vec::new(),
+                alone: None,
+                connect: None,
+                search: None,
+                tabs: None,
+            },
+            inner: Some(ex),
+            units: TextUnits::ONE,
+        };
+        repriseapp::fake_focus_cues(by_key);
+        app.event(MAIN, Event::Focus(true), &mut ctx);
+        let ex = app.inner.as_ref().expect("the window");
+        assert_eq!(ex.sv.focus_ring, by_key, "by key: {by_key}");
+        let next = match ex.sv.mode {
+            reprisekit::controls::shellview::Mode::List
+            | reprisekit::controls::shellview::Mode::Details => keysym::DOWN,
+            _ => keysym::RIGHT,
+        };
+        app.event(MAIN, Event::Key(key(next, None, false)), &mut ctx);
+        let picked = app.inner.as_ref().unwrap().sv.selection.picked();
+        let want = if by_key { 1 } else { 0 };
+        assert_eq!(picked, Some(want), "by key: {by_key}");
+        assert!(app.inner.as_ref().unwrap().sv.focus_ring);
+    }
+    repriseapp::fake_focus_cues(false);
+}
+
 /// A letter typed in a folder just opened finds the first entry starting with it.
 #[test]
 fn a_letter_in_a_folder_just_opened_finds_its_first_match() {
