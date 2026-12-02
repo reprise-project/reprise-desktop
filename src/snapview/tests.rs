@@ -93,6 +93,7 @@ fn a_layout_with_no_member_on_screen_is_not_active() {
             None,
             crate::snap::EVERY_SIDE,
             (&mut true, false),
+            None,
             500,
             300,
             &away
@@ -109,6 +110,7 @@ fn a_layout_with_no_member_on_screen_is_not_active() {
             None,
             crate::snap::EVERY_SIDE,
             (&mut true, false),
+            None,
             500,
             300,
             &all
@@ -289,6 +291,7 @@ fn a_corner_drop_outlines_where_it_lands_with_two_groups() {
             None,
             crate::snap::EVERY_SIDE,
             (&mut true, false),
+            None,
             1919,
             0,
             &all,
@@ -2123,4 +2126,124 @@ fn a_window_rolled_up_when_carried_and_down_since_comes_back_at_its_full_height(
         crate::snap::carried(there, from, to),
         "in proportion from the rolled-down frame"
     );
+}
+
+#[test]
+fn a_snapped_window_dragged_along_the_top_band_into_a_corner_takes_its_quarter() {
+    let text = "[effects]\nreduce_motion = true\n";
+    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+    let out = h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    h.state.focus_window(t.id);
+    super_arrow(&mut h, &mut c, KEY_LEFT);
+    assert!(h.state.wm.snap.group_of(t.id).is_some(), "the left half");
+    caption_drag(
+        &mut h,
+        &mut c,
+        t.id,
+        &[(200.0, 10.0), (100.0, 5.0), (0.0, 0.0)],
+    );
+    let work = h.state.usable_area(Some(&out));
+    let quarter = crate::snap::quarters().zones(work)[0];
+    let win = h.state.win(t.id).expect("window");
+    assert_eq!(win.frame_rect(), quarter, "the top-left quarter");
+    assert!(win.snapped.is_some(), "snapped");
+}
+
+/// A 900x400 window on `h`'s first output snapped by Super and `key`, and its frame from before.
+fn snapped_wide(
+    h: &mut crate::harness::Harness,
+    c: &mut crate::harness::TestClient,
+    key: u32,
+) -> (WindowId, Rect) {
+    let t = h.map_toplevel(c, "test.app", 900, 400);
+    let before = h.state.win(t.id).expect("window").frame_rect();
+    h.state.focus_window(t.id);
+    super_arrow(h, c, key);
+    assert!(h.state.win(t.id).expect("window").snapped.is_some());
+    (t.id, before)
+}
+
+/// Press `w`'s title bar at `x` and move the pointer to `to` without the client answering.
+fn draw_out(h: &mut crate::harness::Harness, w: WindowId, x: f64, to: (f64, f64)) -> Rect {
+    let r = h.state.win(w).expect("window").frame_rect();
+    h.pointer_to(x, f64::from(r.y + 10));
+    h.button(crate::harness::LEFT, true);
+    h.pointer_to(to.0, to.1);
+    h.state.settle_moves();
+    h.state.win(w).expect("window").frame_rect()
+}
+
+#[test]
+fn a_window_drawn_out_of_its_snap_lands_inside_the_screen_at_its_size_from_before() {
+    let mut h = crate::harness::Harness::new();
+    let out = h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let (w, before) = snapped_wide(&mut h, &mut c, KEY_RIGHT);
+    // Half way along the right half: the restored frame would reach past the screen's right edge.
+    let r = draw_out(&mut h, w, 768.0, (780.0, 60.0));
+    let work = h.state.usable_area(Some(&out));
+    assert_eq!(
+        r.x,
+        work.right() - before.width,
+        "its right edge at the screen's, before the client takes the size"
+    );
+    h.button(crate::harness::LEFT, false);
+}
+
+#[test]
+fn a_window_drawn_out_toward_another_output_is_not_held_on_its_own() {
+    let mut h = crate::harness::Harness::new();
+    h.add_output("TEST-1", 1024, 768, Some((0, 0)));
+    h.add_output("TEST-2", 1024, 768, Some((1024, 0)));
+    h.dispatch();
+    let mut c = h.connect();
+    let (w, before) = snapped_wide(&mut h, &mut c, KEY_RIGHT);
+    let zone = h.state.win(w).expect("window").frame_rect();
+    assert!(zone.right() <= 1024, "snapped on TEST-1: {zone:?}");
+    let r = draw_out(&mut h, w, 768.0, (780.0, 60.0));
+    assert_eq!(
+        r.x,
+        780 - before.width / 2,
+        "held where the press's share puts it"
+    );
+    assert!(r.x + before.width > 1024, "reaching onto TEST-2");
+}
+
+#[test]
+fn a_window_drawn_out_by_its_title_bar_beside_the_buttons_stays_under_the_pointer() {
+    let mut h = crate::harness::Harness::new();
+    let out = h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let (w, before) = snapped_wide(&mut h, &mut c, KEY_RIGHT);
+    let at = 960.0;
+    let r = draw_out(&mut h, w, 950.0, (at, 60.0));
+    let work = h.state.usable_area(Some(&out));
+    assert_eq!(r.x, work.right() - before.width, "inside the screen");
+    assert!(
+        (r.x..r.x + before.width).contains(&(at as i32)),
+        "the pointer over its title bar: {r:?}"
+    );
+}
+
+#[test]
+fn a_window_drawn_out_of_its_snap_and_parked_off_screen_stays_there() {
+    let text = "[effects]\nreduce_motion = true\n";
+    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+    let out = h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let (w, _) = snapped_wide(&mut h, &mut c, KEY_LEFT);
+    let r = draw_out(&mut h, w, 256.0, (200.0, 300.0));
+    let work = h.state.usable_area(Some(&out));
+    assert_eq!(r.x, work.x, "drawn out inside the screen");
+    h.roundtrip(&mut c);
+    h.pointer_to(100.0, 300.0);
+    h.roundtrip(&mut c);
+    h.state.settle_moves();
+    h.button(crate::harness::LEFT, false);
+    h.roundtrip(&mut c);
+    let win = h.state.win(w).expect("window");
+    assert!(win.snapped.is_none() && !win.maximized);
+    assert_eq!(win.frame_rect().x, work.x - 100, "where the drag left it");
 }

@@ -45,6 +45,7 @@ impl State {
             (cx, cy)
         };
         let bar = title && free && self.buttons_down > 0;
+        let grabbed = self.band_drop(press.0, press.1);
         log::debug!(
             target: "reprise::snapbarview",
             "begin_move {w:?}: bar={bar} (title={title} free={free} buttons_down={})",
@@ -62,6 +63,7 @@ impl State {
             press,
             snap: None,
             armed: false,
+            grabbed,
             bar,
         };
         self.wm.snap.begin_move(w);
@@ -93,9 +95,10 @@ impl State {
 
     /// Give a snapped, maximized or fullscreen `w` its size from before back
     /// once a move has really started, placed so the pointer at (`cx`, `cy`)
-    /// holds it where the press at `press` did (`snap::drag_out_grab`).
-    /// Returns the move's new grab offset, or None when `w` was in none of
-    /// those states.
+    /// holds it where the press at `press` did (`snap::drag_out_grab`), moved
+    /// along its title bar to keep it inside the usable area under the pointer
+    /// across (`snap::drawn_out_x`). Returns the move's new grab offset, or
+    /// None when `w` was in none of those states.
     pub(super) fn unfit_for_move(
         &mut self,
         w: WindowId,
@@ -121,16 +124,32 @@ impl State {
             self.win_mut(w)?.snapped.take()?
         };
         let (gx, gy) = crate::snap::drag_out_grab(cur, r, press);
+        let x = self.drawn_out_x((cx - gx) as i32, r.width, (cx, cy));
         let m = &self.config.theme.metrics;
         let chrome = self.win(w)?.chrome();
         let (cw, ch) = FrameGeometry::client_size_for_total(m, r.width, r.height, false, chrome);
-        self.move_to(w, (cx - gx) as i32, (cy - gy) as i32);
+        self.move_to(w, x, (cy - gy) as i32);
         // A stale anchor from an earlier drag-resize would re-derive the
         // position from the old edges on the client's commit.
         self.win_mut(w)?.resize_anchor = None;
         self.request_size(w, cw, ch);
         let win = self.win(w)?;
         Some((cx - win.x as f64, cy - win.y as f64))
+    }
+
+    /// [`crate::snap::drawn_out_x`] in the usable area of the output under the pointer at `p`,
+    /// on the sides no other output continues at the pointer's row.
+    fn drawn_out_x(&self, x: i32, width: i32, p: (f64, f64)) -> i32 {
+        let Some(out) = self.output_exactly_at(p.0, p.1) else {
+            return x;
+        };
+        let (px, py) = (p.0.floor() as i32, p.1.floor() as i32);
+        let outputs: Vec<Rect> = (self.scene.outputs().iter())
+            .map(|o| self.layout_box(Some(o)))
+            .collect();
+        let open = crate::snap::outer_sides(self.layout_box(Some(&out)), &outputs, px, py);
+        let work = self.usable_area(Some(&out));
+        crate::snap::drawn_out_x(x, width, work, open, px)
     }
 
     pub fn begin_resize(&mut self, w: WindowId, edges: Edges) {

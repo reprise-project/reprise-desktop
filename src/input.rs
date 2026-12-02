@@ -173,10 +173,12 @@ pub enum Interaction {
         press: (f64, f64),
         /// The drop the pointer is over (`snap::target_at`), made on release.
         snap: Option<crate::snap::Target>,
-        /// The pointer has been outside every edge band, or a free window's
-        /// drag reached the top edge's outer row (`snap::armed_target`); no
-        /// drop until then.
+        /// The pointer has been outside every edge band or well inside
+        /// another drop than `grabbed`, or a free window's drag reached the
+        /// top edge's outer row (`snap::armed_target`); no drop until then.
         armed: bool,
+        /// The edge band's drop at the press (`State::band_drop`).
+        grabbed: Option<crate::snap::Target>,
         /// A title-bar press on a window that was neither maximized nor
         /// fullscreen started it: the snap bar may show.
         bar: bool,

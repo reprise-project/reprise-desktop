@@ -435,7 +435,10 @@ impl State {
     pub fn track_snap(&mut self, w: WindowId) {
         let pos = self.pointer_location();
         let Interaction::Move {
-            mut armed, start, ..
+            mut armed,
+            start,
+            grabbed,
+            ..
         } = self.interaction
         else {
             return;
@@ -446,7 +449,7 @@ impl State {
         let bar = (out.as_ref()).and_then(|o| crate::snapbarview::bar_rect(self, o));
         let target = match hot {
             Some(_) => None,
-            None => self.move_target(w, pos.x, pos.y, bar, (&mut armed, start.free)),
+            None => self.move_target(w, pos.x, pos.y, bar, (&mut armed, start.free), grabbed),
         };
         if let Interaction::Move { snap, armed: a, .. } = &mut self.interaction {
             *snap = target.map(|(d, _)| d);
@@ -463,7 +466,8 @@ impl State {
         cx: f64,
         cy: f64,
         bar: Option<Rect>,
-        armed: (&mut bool, bool),
+        arming: (&mut bool, bool),
+        grabbed: Option<Target>,
     ) -> Option<(Target, Rect)> {
         if !self.config.window_snapping.enabled || !self.win(w).is_some_and(|x| x.snappable()) {
             return None;
@@ -489,7 +493,8 @@ impl State {
             shift,
             bar,
             outer,
-            armed,
+            arming,
+            grabbed,
             x,
             y,
             &live,
@@ -646,6 +651,21 @@ impl State {
         {
             self.apply_layout(&out, layout, explicit, w, zone);
         }
+    }
+
+    /// The edge band's drop at (`x`, `y`) in the active layout, as a drag would find it there.
+    pub(crate) fn band_drop(&self, x: f64, y: f64) -> Option<Target> {
+        let out = self.output_exactly_at(x, y)?;
+        let work = self.usable_area(Some(&out));
+        let (x, y) = (x.floor() as i32, y.floor() as i32);
+        let outputs: Vec<Rect> = (self.scene.outputs().iter())
+            .map(|o| self.layout_box(Some(o)))
+            .collect();
+        let outer = crate::snap::outer_sides(self.layout_box(Some(&out)), &outputs, x, y);
+        let live = self.snap_live();
+        let live = |m| live.contains(&m);
+        let band = self.config.window_snapping.distance;
+        (self.wm.snap).band_drop(&out.name(), work, band, outer, x, y, &live)
     }
 
     pub(crate) fn output_exactly_at(&self, x: f64, y: f64) -> Option<Output> {

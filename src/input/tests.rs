@@ -307,6 +307,7 @@ fn is_resize_of_only_matches_its_own_window() {
             press: (0.0, 0.0),
             snap: None,
             armed: false,
+            grabbed: None,
             bar: false,
         }
         .is_resize_of(a)

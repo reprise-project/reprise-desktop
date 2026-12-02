@@ -1467,6 +1467,7 @@ mod tests {
             press: (0.0, 0.0),
             snap: None,
             armed: false,
+            grabbed: None,
             bar: false,
         };
         let size = |keyboard| Interaction::Resize {
