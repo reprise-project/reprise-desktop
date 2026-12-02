@@ -356,7 +356,7 @@ impl FileDlg {
         }
     }
 
-    fn toolbar_click(&mut self, i: usize) -> Event {
+    pub(super) fn toolbar_click(&mut self, i: usize) -> Event {
         match i {
             TOOLBAR_BACK => self.nav(Nav::Back),
             TOOLBAR_UP => self.up(),

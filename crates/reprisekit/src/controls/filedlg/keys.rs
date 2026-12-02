@@ -1,4 +1,6 @@
-use super::{CHROME_ORDER, DlgMode, Event, FOCUS_ORDER, FileDlg, Focus, split_names};
+use super::{
+    CHROME_ORDER, DlgMode, Event, FOCUS_ORDER, FileDlg, Focus, TOOLBAR_VIEWS, split_names,
+};
 use crate::controls::combo;
 use crate::controls::form;
 use crate::controls::iconview::IconMove;
@@ -69,6 +71,39 @@ impl FileDlg {
         Event::Redraw
     }
 
+    /// A key on the toolbar: Left and Right walk its live buttons, Enter or Space clicks one, and
+    /// Down drops the Views menu. Backspace goes up before it gets here.
+    fn toolbar_key(&mut self, key: form::Key, space: bool) -> Event {
+        let Some(at) = self.toolbar_stop() else {
+            return Event::None;
+        };
+        match key {
+            form::Key::Left | form::Key::Right => {
+                match self.toolbar.step(at, key == form::Key::Left) {
+                    Some(i) => {
+                        self.toolbar_at = i;
+                        Event::Redraw
+                    }
+                    None => Event::None,
+                }
+            }
+            form::Key::Down if at == TOOLBAR_VIEWS => self.toolbar_click(at),
+            form::Key::Enter => self.toolbar_key_click(at),
+            _ if space => self.toolbar_key_click(at),
+            _ => Event::None,
+        }
+    }
+
+    /// A toolbar button clicked from the keyboard. New Folder hands the keyboard to the list,
+    /// where the rename box opens, so the Enter that commits the name does not make another.
+    fn toolbar_key_click(&mut self, at: usize) -> Event {
+        let ev = self.toolbar_click(at);
+        if matches!(ev, Event::CreateFolder(_)) {
+            self.focus = Focus::Shell;
+        }
+        ev
+    }
+
     fn advance_focus(&mut self, back: bool) {
         if self.focus == Focus::Extra
             && let Some((f, _)) = &mut self.extra
@@ -100,6 +135,7 @@ impl FileDlg {
         self.focus = order[next as usize];
         let skip = match self.focus {
             Focus::FileType => !self.has_types(),
+            Focus::ToolBar => self.toolbar_stop().is_none(),
             Focus::NavPane => !self.chrome.pane,
             _ => false,
         };
@@ -291,14 +327,6 @@ impl FileDlg {
             form::Key::Edit(EditKey::Insert(s)) => s == " ",
             _ => false,
         };
-        let pressed = matches!(key, form::Key::Enter)
-            || (space && matches!(self.focus, Focus::Accept | Focus::Cancel));
-        if pressed && self.focus != Focus::Cancel {
-            return self.activate(false);
-        }
-        if pressed && self.focus == Focus::Cancel {
-            return Event::Cancel;
-        }
         // Backspace edits the File name field; anywhere else it goes up
         // a folder.
         if !matches!(self.focus, Focus::FileName | Focus::Address | Focus::Search)
@@ -308,6 +336,17 @@ impl FileDlg {
             )
         {
             return self.up();
+        }
+        if self.focus == Focus::ToolBar {
+            return self.toolbar_key(flat(key), space);
+        }
+        let pressed = matches!(key, form::Key::Enter)
+            || (space && matches!(self.focus, Focus::Accept | Focus::Cancel));
+        if pressed && self.focus != Focus::Cancel {
+            return self.activate(false);
+        }
+        if pressed && self.focus == Focus::Cancel {
+            return Event::Cancel;
         }
         match self.focus {
             Focus::FileName => match key {
@@ -329,7 +368,8 @@ impl FileDlg {
             | Focus::Address
             | Focus::Search
             | Focus::Commands
-            | Focus::NavPane => Event::None,
+            | Focus::NavPane
+            | Focus::ToolBar => Event::None,
             Focus::Places => {
                 // The nearest live tile past the selection: a greyed one
                 // refuses the keyboard as it refuses a click.

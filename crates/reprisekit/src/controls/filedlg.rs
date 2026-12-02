@@ -404,9 +404,11 @@ enum Focus {
     Search,
     Commands,
     NavPane,
+    /// The toolbar right of Look in, on its button [`FileDlg::toolbar_stop`].
+    ToolBar,
 }
 
-const FOCUS_ORDER: [Focus; 8] = [
+const FOCUS_ORDER: [Focus; 9] = [
     Focus::FileName,
     Focus::FileType,
     Focus::Extra,
@@ -415,6 +417,7 @@ const FOCUS_ORDER: [Focus; 8] = [
     Focus::Places,
     Focus::Shell,
     Focus::LookIn,
+    Focus::ToolBar,
 ];
 
 /// Tab's order under the shell chrome: down from the nav row to the buttons.
@@ -485,6 +488,8 @@ pub struct FileDlg {
     /// on the other stack.
     pending: Option<Pending>,
     focus: Focus,
+    /// The toolbar button the keyboard last stood on.
+    toolbar_at: usize,
     views_open: bool,
     /// The background menu's View > Hidden Items, or Ctrl+H: the host lists dot names and those
     /// a folder's `.hidden` lists.
@@ -679,6 +684,7 @@ impl FileDlg {
             forward: vec![],
             pending: None,
             focus: Focus::FileName,
+            toolbar_at: TOOLBAR_UP,
             views_open: false,
             show_hidden: false,
             views_at: None,
@@ -1201,6 +1207,15 @@ impl FileDlg {
         }
         self.relist_lookin();
         self.sync_crumb_icon();
+    }
+
+    /// The toolbar button with the keyboard: the one it last stood on while live, else the
+    /// first live one.
+    fn toolbar_stop(&self) -> Option<usize> {
+        let live = |i: &usize| self.toolbar.live(*i);
+        Some(self.toolbar_at)
+            .filter(live)
+            .or_else(|| (0..self.toolbar.items.len()).find(live))
     }
 
     fn sync_toolbar(&mut self) {
