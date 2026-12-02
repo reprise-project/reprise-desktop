@@ -929,6 +929,64 @@ pub(crate) mod tests {
         assert_eq!(p.side.keys, [(KEY_A, true), (KEY_A, false)]);
     }
 
+    #[test]
+    fn an_input_methods_other_key_for_an_apps_key_never_reaches_a_consent_prompt() {
+        let mut h = Harness::new();
+        let (mut ime, vk) = under_input_method(&mut h);
+        app_key(&mut h, true);
+        app_key(&mut h, false);
+        let mut p = consent_prompt(&mut h);
+        let answer = |h: &mut Harness, ime: &mut TestClient| {
+            for down in [true, false] {
+                ime.vk_key(vk, KEY_ENTER, down);
+                h.roundtrip(ime);
+            }
+        };
+        answer(&mut h, &mut ime);
+        h.roundtrip(&mut p);
+        assert_eq!(p.side.keys, [], "the answer to the app's key");
+        h.key(KEY_A, true);
+        h.key(KEY_A, false);
+        answer(&mut h, &mut ime);
+        h.roundtrip(&mut p);
+        assert_eq!(
+            p.side.keys,
+            [(KEY_ENTER, true), (KEY_ENTER, false)],
+            "the answer to the person's key"
+        );
+    }
+
+    #[test]
+    fn an_input_methods_text_for_an_apps_key_never_reaches_a_consent_prompt() {
+        let mut h = Harness::new();
+        let (mut ime, _) = under_input_method(&mut h);
+        app_key(&mut h, true);
+        app_key(&mut h, false);
+        let mut p = consent_prompt(&mut h);
+        let ti = p.text_input();
+        h.roundtrip(&mut p);
+        p.side.text_inputs[ti].enable();
+        p.side.text_inputs[ti].commit();
+        h.roundtrip(&mut p);
+        h.roundtrip(&mut ime);
+        assert!(
+            ime.side.ims[0].active(),
+            "the prompt's field has the input method"
+        );
+        let text = |h: &mut Harness, ime: &mut TestClient, p: &mut TestClient, t: &str| {
+            ime.im_commit_string(0, t);
+            h.roundtrip(ime);
+            h.roundtrip(p);
+        };
+        text(&mut h, &mut ime, &mut p, "x");
+        assert!(
+            p.side.text_commits.is_empty(),
+            "the answer to the app's key"
+        );
+        text(&mut h, &mut ime, &mut p, "y");
+        assert_eq!(p.side.text_commits, ["y"], "text after the answer");
+    }
+
     /// The app lets go after the grab ended, and the input method's keys arrive before the
     /// record is next pruned. Its first press may be the echo of the app's key.
     #[test]

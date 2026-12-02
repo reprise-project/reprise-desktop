@@ -134,6 +134,12 @@ pub struct VkKeymap {
     app_keys: HashMap<Keycode, AppKey>,
     /// The input method client the app's keys went to; only its virtual keyboards echo them.
     app_im: Option<ClientId>,
+    /// The last press into the grab was an app's: until another source's press goes in, or a
+    /// commit applies text `app_im` sent meanwhile, any key or text from `app_im` answers the
+    /// app's key and is the app's input.
+    app_turn: bool,
+    /// Text that answers the turn waits for the commit that applies it.
+    app_text: bool,
     mods: HashMap<VirtualKeyboardDevice, VkMods>,
 }
 
@@ -190,6 +196,21 @@ impl VkKeymap {
     pub fn forget_keymap(&mut self) {
         self.active = None;
         self.own = None;
+    }
+
+    /// Whether text input method client `client` sends now answers an app's key
+    /// ([`VkKeymap::app_turn`]).
+    pub fn text_answers_app(&mut self, client: &ClientId) -> bool {
+        let answers = self.app_turn && self.app_im.as_ref() == Some(client);
+        self.app_text |= answers;
+        answers
+    }
+
+    /// The input method committed: text answering the app's key ends the turn.
+    pub fn im_committed(&mut self) {
+        if std::mem::take(&mut self.app_text) {
+            self.app_turn = false;
+        }
     }
 }
 
@@ -251,10 +272,11 @@ impl VirtualKeyboardHandler for State {
                     self.ime.vk.echoed.remove(&echo)
                 };
                 self.ime.vk_key = true;
+                let as_app = app.is_some() || from_im && self.ime.vk.app_turn;
                 if echoed {
                     let pressed = key_state == KeyState::Pressed;
                     let route = crate::keyroute::KeyRoute::Client;
-                    let refused = self.as_app_if(app.is_some(), |s| {
+                    let refused = self.as_app_if(as_app, |s| {
                         s.consent_refuses_key(&route, code.raw(), pressed)
                     });
                     let refused = match pressed {
@@ -284,9 +306,7 @@ impl VirtualKeyboardHandler for State {
                         .entry(device)
                         .or_insert_with(KeyboardSource::new_auxiliary);
                     let pressed = key_state == KeyState::Pressed;
-                    self.as_app_if(app.is_some(), |s| {
-                        s.route_key(code, pressed, time, device_source)
-                    });
+                    self.as_app_if(as_app, |s| s.route_key(code, pressed, time, device_source));
                 }
                 if key_state == KeyState::Released && app == Some(AppKey::Released) {
                     self.ime.vk.app_keys.remove(&code);
@@ -896,6 +916,10 @@ impl KeyboardGrab<State> for SplitGrab {
                 data.ime.vk.app_keys.insert(keycode, AppKey::Held);
             } else if pressed {
                 data.ime.vk.app_keys.remove(&keycode);
+            }
+            if pressed {
+                data.ime.vk.app_turn = app;
+                data.ime.vk.app_text = false;
             }
             self.im
                 .input(data, handle, keycode, key_state, modifiers, serial, time);
