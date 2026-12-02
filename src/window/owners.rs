@@ -181,6 +181,7 @@ impl State {
     /// restacked in place, and a family holding the focus comes up as a click on the focused
     /// window brings it, the keyboard going to a modal box that now covers that window.
     pub fn on_parent_changed(&mut self, w: WindowId) {
+        self.refresh_prompt(w);
         self.ownership_changed(w);
         if !self.win(w).is_some_and(|x| x.mapped) || self.owner(w).is_none() {
             return;

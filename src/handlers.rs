@@ -204,6 +204,7 @@ impl SeatHandler for State {
         self.refresh_inhibitors(focused);
         self.ime_focus_changed(focused);
         self.follow_keyring_keyboard(focused);
+        crate::wake::keyboard_moved(self);
         // Checked once the focus change is done, outside the seat's locks.
         self.insert_idle_woken(|state| state.refresh_constraint());
     }

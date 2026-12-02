@@ -426,7 +426,8 @@ impl State {
         crate::privacy::control_changed(self);
     }
 
-    /// Disconnect every sender, releasing nothing it holds.
+    /// Disconnect every sender, releasing nothing it holds; a wake forgets what it swallowed of
+    /// theirs.
     pub fn eis_revoke_senders(&mut self) {
         let clients = &mut self.inputproto.eis.clients;
         let senders: Vec<EisId> = (clients.iter_mut())
@@ -440,6 +441,8 @@ impl State {
         for id in senders {
             self.eis_disconnect(id);
         }
+        crate::wake::forget_held(self, Some(InputSource::Remote));
+        crate::wake::forget_held(self, Some(InputSource::App));
     }
 
     /// Let go of every key and button the apps' senders and keys objects hold.
@@ -1535,6 +1538,46 @@ mod tests {
         }
         let _ = peer.context.flush();
         h.run_for(5);
+    }
+
+    #[test]
+    fn senders_revoked_mid_click_leave_their_source_no_press_held() {
+        use reis::ei::button::ButtonState;
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "org.example.Editor", 300, 150);
+        let r = h.state.win(t.id).unwrap().frame_rect();
+        h.pointer_to(f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
+        let press = |h: &mut crate::harness::Harness,
+                     peer: &crate::harness::EiPeer,
+                     device: &reis::event::Device,
+                     code: u32,
+                     states: &[ButtonState]| {
+            let button = device.interface::<reis::ei::Button>().unwrap();
+            for &state in states {
+                button.button(code, state);
+                device.device().frame(0, 0);
+            }
+            let _ = peer.context.flush();
+            h.run_for(5);
+        };
+        let (peer, device) = app_pointer(&mut h);
+        // The device starting to emulate is activity; it comes before the dark.
+        press(&mut h, &peer, &device, 0x110, &[]);
+        crate::idle::screen_off(&mut h.state);
+        press(&mut h, &peer, &device, 0x110, &[ButtonState::Press]);
+        h.state.eis_revoke_senders();
+        drop(peer);
+        let (peer, device) = app_pointer(&mut h);
+        let click = [ButtonState::Press, ButtonState::Released];
+        press(&mut h, &peer, &device, 0x111, &click);
+        h.roundtrip(&mut c);
+        assert_eq!(
+            c.side.buttons,
+            [(0x111, true), (0x111, false)],
+            "only the next sender's click"
+        );
     }
 
     #[test]
