@@ -301,15 +301,28 @@ pub fn edge_target(
     x: i32,
     y: i32,
 ) -> Option<Target> {
+    corner_reach(work, zones, band, 2 * band, outer, x, y)
+}
+
+/// [`edge_target`] with a band's corners reaching `reach` px along it from the edge it meets.
+fn corner_reach(
+    work: Rect,
+    zones: &[Rect],
+    band: i32,
+    reach: i32,
+    outer: Edges,
+    x: i32,
+    y: i32,
+) -> Option<Target> {
     let open = |side: Edges| outer.contains(side);
     let left = open(Edges::LEFT) && x < work.x + band;
     let right = open(Edges::RIGHT) && x >= work.right() - band;
     let top = open(Edges::TOP) && y < work.y + band;
     let bottom = open(Edges::BOTTOM) && y >= work.bottom() - band;
-    let near_side = (open(Edges::LEFT) && x < work.x + 2 * band)
-        || (open(Edges::RIGHT) && x >= work.right() - 2 * band);
-    let near_end = (open(Edges::TOP) && y < work.y + 2 * band)
-        || (open(Edges::BOTTOM) && y >= work.bottom() - 2 * band);
+    let near_side = (open(Edges::LEFT) && x < work.x + reach)
+        || (open(Edges::RIGHT) && x >= work.right() - reach);
+    let near_end = (open(Edges::TOP) && y < work.y + reach)
+        || (open(Edges::BOTTOM) && y >= work.bottom() - reach);
     if ((left || right) && near_end) || ((top || bottom) && near_side) {
         let col = usize::from(x >= work.x + work.width / 2);
         let row = usize::from(y >= work.y + work.height / 2);
@@ -352,12 +365,14 @@ pub fn target_at(
 }
 
 /// Nothing until `armed`: set here once the pointer is outside every edge band, so a window
-/// grabbed inside one (a maximized or snapped one by its caption) does not drop back. A move of a
-/// `free` window also arms on the top edge's outer row, as its title bar may start in the band.
+/// grabbed inside one (a maximized or snapped one by its caption) does not drop back where it was
+/// `grabbed`, or once it is well inside another drop ([`well_inside`]), so a slide along the top
+/// reaches a corner. A move of a `free` window also arms on the top edge's outer row, as its title
+/// bar may start in the band.
 #[allow(clippy::too_many_arguments)]
 pub fn armed_target(
-    armed: &mut bool,
-    free: bool,
+    (armed, free): (&mut bool, bool),
+    grabbed: Option<Target>,
     work: Rect,
     zones: &[Rect],
     band: i32,
@@ -369,11 +384,45 @@ pub fn armed_target(
     y: i32,
 ) -> Option<Target> {
     let top_row = free && outer.contains(Edges::TOP) && y <= work.y;
-    *armed |= top_row || edge_target(work, zones, band, outer, x, y).is_none();
+    let at = edge_target(work, zones, band, outer, x, y);
+    let moved = at != grabbed && at.is_some_and(|t| well_inside(t, work, zones, band, outer, x, y));
+    *armed |= top_row || at.is_none() || moved;
     if !*armed {
         return None;
     }
     target_at(work, zones, band, explicit, shift, bar, outer, x, y)
+}
+
+/// Whether (`x`, `y`) lies a band clear of the line `t` shares with a neighbouring drop: in a
+/// corner, within `band` of both its edges; in a side's drop, at least `3 * band` along it from
+/// either end. A small move across the line arms neither way.
+fn well_inside(
+    t: Target,
+    work: Rect,
+    zones: &[Rect],
+    band: i32,
+    outer: Edges,
+    x: i32,
+    y: i32,
+) -> bool {
+    let reach = match t {
+        Target::Corner { .. } => band,
+        Target::Maximize | Target::Zone { .. } => 3 * band,
+    };
+    corner_reach(work, zones, band, reach, outer, x, y) == Some(t)
+}
+
+/// `x` moved so a frame `width` wide lies inside `work` across on each `open` side, with the
+/// pointer at `px` still over it.
+pub fn drawn_out_x(x: i32, width: i32, work: Rect, open: Edges, px: i32) -> i32 {
+    let mut x = x;
+    if open.contains(Edges::RIGHT) {
+        x = x.min(work.right() - width);
+    }
+    if open.contains(Edges::LEFT) {
+        x = x.max(work.x);
+    }
+    x.max(px - width + 1).min(px)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1299,38 +1348,80 @@ mod tests {
         );
     }
 
+    /// [`armed_target`] in the halves for a fitted window grabbed on `grabbed`.
+    fn halves_armed(armed: &mut bool, grabbed: Option<Target>, x: i32, y: i32) -> Option<Target> {
+        let halves = zl("1|1").zones(WORK);
+        let arming = (armed, false);
+        armed_target(
+            arming, grabbed, WORK, &halves, BAND, false, false, None, EVERY_SIDE, x, y,
+        )
+    }
+
     #[test]
     fn a_drag_drops_only_after_the_pointer_leaves_every_band() {
-        let halves = zl("1|1").zones(WORK);
         let mut armed = false;
+        let top = Some(Target::Maximize);
         assert_eq!(
-            armed_target(
-                &mut armed, false, WORK, &halves, BAND, false, false, None, EVERY_SIDE, 900, 5
-            ),
+            halves_armed(&mut armed, top, 900, 5),
             None,
             "grabbed in the top band"
         );
         assert_eq!(
-            armed_target(
-                &mut armed, false, WORK, &halves, BAND, false, false, None, EVERY_SIDE, 300, 5
-            ),
+            halves_armed(&mut armed, top, 300, 5),
             None,
             "slid along the top band"
         );
         assert!(!armed, "not armed inside a band");
-        assert_eq!(
-            armed_target(
-                &mut armed, false, WORK, &halves, BAND, false, false, None, EVERY_SIDE, 900, 500
-            ),
-            None
-        );
+        assert_eq!(halves_armed(&mut armed, top, 900, 500), None);
         assert!(armed, "armed outside the bands");
         assert_eq!(
-            armed_target(
-                &mut armed, false, WORK, &halves, BAND, false, false, None, EVERY_SIDE, 900, 5
-            ),
+            halves_armed(&mut armed, top, 900, 5),
             Some(Target::Maximize),
             "back in the top band"
+        );
+    }
+
+    #[test]
+    fn a_drag_grabbed_in_the_top_band_slides_along_it_into_a_corner() {
+        let mut armed = false;
+        let top = Some(Target::Maximize);
+        assert_eq!(
+            halves_armed(&mut armed, top, 200, 8),
+            None,
+            "the top band's drop"
+        );
+        assert_eq!(
+            halves_armed(&mut armed, top, 0, 0),
+            Some(Target::Corner { quarter: 0 })
+        );
+        assert_eq!(
+            halves_armed(&mut armed, top, 200, 8),
+            Some(Target::Maximize),
+            "armed from then on"
+        );
+    }
+
+    #[test]
+    fn a_small_move_across_a_corners_edge_in_the_top_band_does_not_arm() {
+        let corner = Some(Target::Corner { quarter: 0 });
+        let mut armed = false;
+        let top = Some(Target::Maximize);
+        assert_eq!(
+            halves_armed(&mut armed, top, 2 * BAND - 4, 10),
+            None,
+            "into the corner"
+        );
+        assert!(!armed, "pressed just past the corner's reach");
+        assert_eq!(
+            halves_armed(&mut armed, corner, 2 * BAND + 4, 10),
+            None,
+            "out of it"
+        );
+        assert!(!armed, "pressed just inside the corner's reach");
+        assert_eq!(
+            halves_armed(&mut armed, corner, 3 * BAND, 10),
+            Some(Target::Maximize),
+            "a band clear of the corner"
         );
     }
 
@@ -1338,8 +1429,19 @@ mod tests {
     fn a_free_windows_drag_arms_on_the_top_row_and_a_fitted_ones_does_not() {
         let halves = zl("1|1").zones(WORK);
         let at = |free: bool, armed: &mut bool, y: i32| {
+            let top = Some(Target::Maximize);
             armed_target(
-                armed, free, WORK, &halves, BAND, false, false, None, EVERY_SIDE, 900, y,
+                (armed, free),
+                top,
+                WORK,
+                &halves,
+                BAND,
+                false,
+                false,
+                None,
+                EVERY_SIDE,
+                900,
+                y,
             )
         };
         let mut armed = false;

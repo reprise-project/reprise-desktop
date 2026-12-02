@@ -204,14 +204,15 @@ impl Snapping {
         shift: bool,
         bar: Option<Rect>,
         outer: Edges,
-        (armed, free): (&mut bool, bool),
+        arming: (&mut bool, bool),
+        grabbed: Option<Target>,
         x: i32,
         y: i32,
         live: &dyn Fn(WindowId) -> bool,
     ) -> Option<(Target, Rect)> {
         let (_, explicit, zones) = self.active_target(output, work, live);
         let target = crate::snap::armed_target(
-            armed, free, work, &zones, band, explicit, shift, bar, outer, x, y,
+            arming, grabbed, work, &zones, band, explicit, shift, bar, outer, x, y,
         )?;
         // As `target_layout` picks the layout, worked out once per motion.
         let rect = match target {
@@ -223,6 +224,22 @@ impl Snapping {
             }
         };
         Some((target, rect))
+    }
+
+    /// The edge band's drop at (`x`, `y`) on `output`, against its active zones.
+    #[allow(clippy::too_many_arguments)]
+    pub fn band_drop(
+        &self,
+        output: &str,
+        work: Rect,
+        band: i32,
+        outer: Edges,
+        x: i32,
+        y: i32,
+        live: &dyn Fn(WindowId) -> bool,
+    ) -> Option<Target> {
+        let (_, _, zones) = self.active_target(output, work, live);
+        crate::snap::edge_target(work, &zones, band, outer, x, y)
     }
 
     /// The layout a release on `target` applies, whether a pick set it, and the zone; None to
