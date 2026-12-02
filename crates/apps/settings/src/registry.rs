@@ -918,8 +918,14 @@ mod tests {
             Area::MIN,
             "never smaller"
         );
-        let a = Area::of_size(LARGE, advance);
-        assert_eq!(a.sheet_size(advance), LARGE);
-        assert_eq!((a.w, a.dh), (LARGE.0 - 186, LARGE.1 - 528));
+        let a = Area::of_size(crate::winstate::DEFAULT, advance);
+        assert_eq!(a.sheet_size(advance), crate::winstate::DEFAULT);
+        assert_eq!((a.w, a.dh), (760 - 186, 680 - 528));
+        let wide = Area::of_size(LARGE, advance);
+        assert_eq!(
+            (wide.w, wide.dh),
+            (Area::W_MAX, LARGE.1 - 528),
+            "a wide window leaves the room past the widest column empty"
+        );
     }
 }
