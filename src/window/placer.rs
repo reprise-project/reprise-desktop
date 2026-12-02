@@ -727,8 +727,8 @@ impl State {
         }
     }
 
-    /// Lock mode's homes put windows into the coming layout themselves: the ways and the last
-    /// pass's layout go, so the next pass takes every frame as placed there.
+    /// Lock mode ends and homes put windows into the coming layout themselves: the ways and the
+    /// last pass's layout go, so the next pass takes every frame as placed there.
     pub(crate) fn forget_layout(&mut self) {
         self.laid.clear();
         for win in self.windows.iter_mut() {
