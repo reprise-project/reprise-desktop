@@ -606,6 +606,15 @@ pub(crate) fn on_a_drive(dev: u64) -> bool {
     .is_some_and(|info| crate::places::drive_device(&info, dev))
 }
 
+/// Where device `dev` is mounted when it is gvfs's FUSE mount ([`crate::places::gvfs_root`]), by
+/// the mount table [`MOUNTS`] holds.
+pub(crate) fn gvfs_root(dev: u64) -> Option<PathBuf> {
+    mounts_for(&MOUNTS, dev, Instant::now(), || {
+        std::fs::read("/proc/self/mountinfo").ok()
+    })
+    .and_then(|info| crate::places::gvfs_root(&info, dev))
+}
+
 /// Whether a copy from device `src` onto `dst` leaves a drive ([`crate::places::drive_device`]).
 pub(super) fn off_a_drive(mountinfo: &[u8], src: u64, dst: u64) -> bool {
     src != dst && crate::places::drive_device(mountinfo, src)

@@ -567,6 +567,20 @@ pub(crate) fn drive_device(mountinfo: &[u8], dev: u64) -> bool {
     mount_points(mountinfo, dev).any(|m| m.starts_with("/run/media") || m.starts_with("/media"))
 }
 
+/// Where device `dev` is mounted when it is gvfs's FUSE mount, per `mountinfo`.
+pub(crate) fn gvfs_root(mountinfo: &[u8], dev: u64) -> Option<PathBuf> {
+    let want = format!("{}:{}", libc::major(dev), libc::minor(dev));
+    mountinfo.split(|&b| b == b'\n').find_map(|line| {
+        let mut fields = line.split(|&b| b == b' ');
+        let numbers = fields.nth(2)?;
+        let mount = fields.nth(1)?;
+        // The file system type follows the ` - ` that ends the optional fields.
+        let at = line.windows(3).position(|w| w == b" - ")?;
+        let fs = line[at + 3..].split(|&b| b == b' ').next()?;
+        (numbers == want.as_bytes() && fs == b"fuse.gvfsd-fuse").then(|| mount_path(mount))
+    })
+}
+
 /// The kernel names block devices in ASCII, so nothing is lost.
 fn mount_device(field: &[u8]) -> String {
     String::from_utf8_lossy(&unescape_mount(field)).into_owned()
@@ -1106,6 +1120,25 @@ mod tests {
         assert!(drive_device(info, libc::makedev(7, 0)));
         for dev in [(8, 2), (8, 3), (8, 4), (8, 99)] {
             assert!(!drive_device(info, libc::makedev(dev.0, dev.1)), "{dev:?}");
+        }
+    }
+
+    #[test]
+    fn only_gvfs_fuse_mount_has_a_gvfs_root() {
+        let info = b"36 1 8:2 / / rw - ext4 /dev/sda2 rw\n\
+            30 245 0:3 / /run/user/1000/doc rw shared:417 - fuse.portal portal rw\n\
+            350 245 0:72 / /run/user/1000/gvfs rw,nosuid shared:430 - fuse.gvfsd-fuse gvfsd-fuse rw\n\
+            351 36 0:73 / /mnt/fuse.gvfsd-fuse rw - fuse.sshfs h:/ rw\n";
+        assert_eq!(
+            gvfs_root(info, libc::makedev(0, 72)),
+            Some(PathBuf::from("/run/user/1000/gvfs"))
+        );
+        for dev in [(8, 2), (0, 3), (0, 73), (0, 99)] {
+            assert_eq!(
+                gvfs_root(info, libc::makedev(dev.0, dev.1)),
+                None,
+                "{dev:?}"
+            );
         }
     }
 

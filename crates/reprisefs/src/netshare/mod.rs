@@ -320,6 +320,35 @@ pub(crate) fn run_gio(args: &[impl AsRef<OsStr>], wait: Duration) -> Result<Stri
     }
 }
 
+/// Renames `path` to `to`, a name in the same folder, through `gio rename`, which gvfs does in
+/// place. On a phone gvfs lets two entries share a name, so the caller checks `to` is free first.
+/// None without gio.
+pub(crate) fn rename_in_place(path: &Path, to: &Path) -> Option<std::io::Result<()>> {
+    use std::io::{Error, ErrorKind};
+    let mut cmd = gio_command()?;
+    let Some(name) = to.file_name().and_then(OsStr::to_str) else {
+        return Some(Err(ErrorKind::InvalidFilename.into()));
+    };
+    cmd.args([
+        "rename".as_ref(),
+        "--".as_ref(),
+        path.as_os_str(),
+        name.as_ref(),
+    ])
+    .stdin(Stdio::null())
+    .stdout(Stdio::null())
+    .stderr(Stdio::piped());
+    Some(match crate::subprocess::run(&mut cmd, GIO_WAIT) {
+        Ok(ran) if ran.status.success() => Ok(()),
+        Ok(ran) => Err(Error::other(gio_error(&ran.stderr))),
+        Err(crate::subprocess::Error::Timeout) => Err(Error::new(
+            ErrorKind::TimedOut,
+            reprisekit::tr!("not-responding-may-change"),
+        )),
+        Err(e) => Err(Error::other(e.to_string())),
+    })
+}
+
 /// The FUSE folder gvfs gives `uri` once it is mounted.
 pub fn local_path(uri: &str) -> Option<PathBuf> {
     let out = run_gio(&["info", "-a", "standard::name", "--", uri], GIO_WAIT).ok()?;
