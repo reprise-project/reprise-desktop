@@ -191,6 +191,21 @@ fn the_login_manager_page_reads_the_machine_settings() {
 }
 
 #[test]
+fn show_users_greys_with_the_classic_login_screen_and_keeps_its_value() {
+    let dir = tmp("classic-users");
+    std::fs::write(dir.join("login.toml"), "[login]\ninterface = \"classic\"\n").unwrap();
+    let mut a = app(&dir);
+    open_login(&mut a);
+    assert!(!lit(login(&a), "login_show_users"));
+    assert_eq!(login(&a).checked("login_show_users"), Some(true));
+    pick(&mut a, "login_interface", 1);
+    assert!(lit(login(&a), "login_show_users"), "Blue lists the users");
+    pick(&mut a, "login_interface", 0);
+    assert!(!lit(login(&a), "login_show_users"));
+    assert_eq!(login(&a).checked("login_show_users"), Some(true));
+}
+
+#[test]
 fn automatic_logon_offers_the_accounts_the_login_screen_lists() {
     let dir = tmp("users");
     let mut a = app(&dir);
