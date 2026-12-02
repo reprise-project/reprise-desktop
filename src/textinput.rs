@@ -132,6 +132,8 @@ pub struct VkKeymap {
     /// the input method's echo of one is that app's input. A record goes when another source
     /// presses the key into the grab, or with the echo's release once the app has let go.
     app_keys: HashMap<Keycode, AppKey>,
+    /// The input method client the app's keys went to; only its virtual keyboards echo them.
+    app_im: Option<ClientId>,
     mods: HashMap<VirtualKeyboardDevice, VkMods>,
 }
 
@@ -210,11 +212,12 @@ impl VirtualKeyboardHandler for State {
     /// A key is routed as the seat's keys are (`State::route_key`), under
     /// the device's keymap and past the input method's grab; modifiers go
     /// on the xkb state as the device set them. A key the seat already
-    /// holds is the input method's echo of it and goes, past the consent
-    /// prompts' checks, to the client alone and not through the seat: the
+    /// holds is the input method's echo of it and goes through the consent
+    /// prompts' checks to the client alone and not through the seat: the
     /// seat would absorb a second press of it, and the input method's grab
     /// would then miss its release. A key an app's session pressed into the
-    /// grab ([`VkKeymap::app_keys`]) comes back as that app's input either way.
+    /// grab ([`VkKeymap::app_keys`]) comes back from that input method as the
+    /// app's input either way.
     fn process_virtual_keyboard_event(&mut self, event: InputEvent<VirtualKeyboardBackend>) {
         let Some(keyboard) = self.seat.get_keyboard() else {
             return;
@@ -226,10 +229,17 @@ impl VirtualKeyboardHandler for State {
                 let (code, key_state) = (event.key_code(), event.state());
                 let (serial, time) = (SERIAL_COUNTER.next_serial(), Event::time(&event));
                 let echo = (device.clone(), code);
+                let held = keyboard.pressed_keys().contains(&code);
+                let from_im = (device.client()).is_some_and(|c| self.ime.vk.app_im == Some(c.id()));
+                let mut app = (self.ime.vk.app_keys.get(&code).copied()).filter(|_| from_im);
+                // The app let go of the key after the grab ended, so the grab never saw it.
+                if app == Some(AppKey::Held) && !held {
+                    app = Some(AppKey::Released);
+                    self.ime.vk.app_keys.insert(code, AppKey::Released);
+                }
                 // An input method may swallow the release of a key it echoed:
                 // the next press of that key is an echo all the same.
                 let echoed = if key_state == KeyState::Pressed {
-                    let held = keyboard.pressed_keys().contains(&code);
                     if held {
                         self.ime.vk.echoed.insert(echo.clone());
                     } else {
@@ -241,7 +251,6 @@ impl VirtualKeyboardHandler for State {
                     self.ime.vk.echoed.remove(&echo)
                 };
                 self.ime.vk_key = true;
-                let app = self.ime.vk.app_keys.get(&code).copied();
                 if echoed {
                     let pressed = key_state == KeyState::Pressed;
                     let route = crate::keyroute::KeyRoute::Client;
@@ -879,6 +888,11 @@ impl KeyboardGrab<State> for SplitGrab {
         }
         if !data.ime.vk_key && self.split.goes_to_grab(keycode.raw(), pressed, grab) {
             if pressed && app {
+                let im = self.handle.keyboard_grab_client().map(|c| c.id());
+                if data.ime.vk.app_im != im {
+                    data.ime.vk.app_keys.clear();
+                    data.ime.vk.app_im = im;
+                }
                 data.ime.vk.app_keys.insert(keycode, AppKey::Held);
             } else if pressed {
                 data.ime.vk.app_keys.remove(&keycode);
