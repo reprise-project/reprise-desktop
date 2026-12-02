@@ -2149,6 +2149,16 @@ fn hide_proc(w: &World) {
         .push(w._agent.server_guid().to_string());
 }
 
+/// A profile whose updates are refused. With no activation to follow, an unproven PIN's flags are
+/// written as soon as the reply goes back and an accepted write drops its note: a refused one
+/// leaves the note for the test to read.
+fn refused_now() -> Fake {
+    Fake {
+        refused: true,
+        ..Fake::default()
+    }
+}
+
 /// Without a run a proof can name, a PIN is never proven, even by its one activation coming up.
 #[test]
 fn a_card_pin_typed_while_proc_hides_networkmanager_is_never_proven() {
@@ -2157,7 +2167,7 @@ fn a_card_pin_typed_while_proc_hides_networkmanager_is_never_proven() {
         return;
     };
     hide_proc(&w);
-    let nm = saved(&w, card_in_profile(), Fake::default());
+    let nm = saved(&w, card_in_profile(), refused_now());
     let rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], USER_ASKS);
     type_card_pin(&w, &rx, "1111", true);
     let noted = unproven::load(&at);
@@ -2176,7 +2186,7 @@ fn a_card_pin_typed_past_64_active_connections_is_never_proven() {
     let Some(w) = world_noting(Some(State::default()), at.clone()) else {
         return;
     };
-    let nm = saved(&w, card_in_profile(), Fake::default());
+    let nm = saved(&w, card_in_profile(), refused_now());
     crowd(&nm, 63);
     let other = nm.activate(ACTIVE_2, ACTIVATING);
     assert_eq!(nm.actives.lock().unwrap().len(), 65);
