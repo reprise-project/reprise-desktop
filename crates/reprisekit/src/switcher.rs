@@ -6,7 +6,8 @@
 //! fixed-width panel of 43 px icon cells, seven to a row, with the selected entry's title in a field
 //! below and an optional preview well above. The thumbnail layout ([`SwitcherLayout::thumbnails`])
 //! puts every entry in a cell of a look's [`Grid`], rows of cells under a title band, each holding a
-//! picture box. [`hit`] finds the entry under the pointer in either. `controls::switcher` draws Classic's panels.
+//! picture box; a look's icon grid laid out this way may take the preview well under its title
+//! band ([`SwitcherLayout::thumbnails_with_well`]). [`hit`] finds the entry under the pointer in either. `controls::switcher` draws Classic's panels.
 
 use crate::raster::{Canvas, Insets, Rect};
 use crate::theme::TextUnits;
@@ -244,6 +245,51 @@ impl SwitcherLayout {
         }
     }
 
+    /// [`SwitcherLayout::thumbnails`] with the preview well under the title band, the cells a row
+    /// gap below it and centred, the panel widened to the well and centred in `area`. The rows
+    /// that fit are counted with the well's height taken off `area`. Whether the well shows
+    /// depends on `area` and `grid` alone ([`well_fits`]), so every page and count agree.
+    pub fn thumbnails_with_well(
+        count: usize,
+        selected: usize,
+        area: Rect,
+        grid: Grid,
+    ) -> SwitcherLayout {
+        if !well_fits(area, grid) {
+            return Self::thumbnails(count, selected, area, grid);
+        }
+        let rest = Rect::new(
+            area.x,
+            area.y,
+            area.width,
+            area.height - PREVIEW_H - grid.row_gap,
+        );
+        let l = Self::thumbnails(count, selected, rest, grid);
+        let p = grid.pad;
+        let width = l.rect.width.max(p.left + PREVIEW_W + p.right);
+        let height = l.rect.height + PREVIEW_H + grid.row_gap;
+        let (dx, dy) = ((width - l.rect.width) / 2, PREVIEW_H + grid.row_gap);
+        let shift = |r: &Rect| Rect::new(r.x + dx, r.y + dy, r.width, r.height);
+        SwitcherLayout {
+            rect: Rect::new(
+                area.x + (area.width - width) / 2,
+                area.y + (area.height - height) / 2,
+                width,
+                height,
+            ),
+            cells: l.cells.iter().map(shift).collect(),
+            wells: l.wells.iter().map(shift).collect(),
+            field: Rect::new(p.left, 0, width - p.left - p.right, p.top),
+            preview: Some(Rect::new(
+                (width - PREVIEW_W) / 2,
+                p.top,
+                PREVIEW_W,
+                PREVIEW_H,
+            )),
+            ..l
+        }
+    }
+
     /// The same layout in device pixels for drawing at scale `n`; the grid stays at scale 1.
     pub fn scaled(&self, n: i32) -> SwitcherLayout {
         let n = n.max(1);
@@ -278,6 +324,14 @@ impl SwitcherLayout {
     }
 }
 
+/// Whether the preview well fits `area` above one row of `grid`'s cells.
+pub fn well_fits(area: Rect, grid: Grid) -> bool {
+    let p = grid.pad;
+    let height = p.top + PREVIEW_H + grid.row_gap + grid.cell.1 + p.bottom;
+    let width = (p.left + PREVIEW_W + p.right).max(p.left + grid.cell.0 + p.right);
+    height <= area.height && width <= area.width
+}
+
 /// The entry under `(x, y)`, relative to the panel's top-left in the layout's pixels: a shown cell's,
 /// counted from `layout.first`. Gaps, the title band and the edge hit nothing.
 pub fn hit(layout: &SwitcherLayout, x: i32, y: i32) -> Option<usize> {
@@ -301,6 +355,97 @@ pub fn badge(grid: &Grid, picture: Rect, icon_px: i32, scale: i32) -> (i32, i32)
 mod tests {
     use super::*;
     use crate::controls::switcher::CLASSIC as G;
+
+    #[test]
+    fn an_icon_grid_takes_the_well_under_its_title_band_on_1024x768() {
+        let grid = crate::glass::switcher::ICON_GRID;
+        let area = Rect::new(0, 0, 1024, 728);
+        for n in [1, 7, 21] {
+            let plain = SwitcherLayout::thumbnails(n, 0, area, grid);
+            let l = SwitcherLayout::thumbnails_with_well(n, 0, area, grid);
+            let well = l.preview.expect("the well fits");
+            assert_eq!(
+                well,
+                Rect::new(8, 45, 400, 250),
+                "{n}: under the title band"
+            );
+            assert_eq!(l.rect.width, 416, "{n}: as wide as the well and its edges");
+            assert_eq!(
+                l.rect.height,
+                plain.rect.height + 258,
+                "{n}: taller by the well and a gap"
+            );
+            assert!(
+                l.rect.y >= area.y && l.rect.bottom() <= area.bottom(),
+                "{n}: {:?} on the screen",
+                l.rect
+            );
+            assert_eq!(
+                l.cells[0].y,
+                well.bottom() + 8,
+                "{n}: the icons a row gap below"
+            );
+            let row = n.min(7) - 1;
+            assert_eq!(
+                l.cells[0].x,
+                l.rect.width - l.cells[row].right(),
+                "{n}: the row centred"
+            );
+            let moved = |a: Rect, b: Rect| (a.x - b.x, a.y - b.y);
+            assert_eq!(
+                moved(l.wells[0], plain.wells[0]),
+                moved(l.cells[0], plain.cells[0]),
+                "{n}: the picture boxes move with their cells"
+            );
+        }
+        let small = Rect::new(0, 0, 600, 300);
+        assert_eq!(
+            SwitcherLayout::thumbnails_with_well(3, 0, small, grid),
+            SwitcherLayout::thumbnails(3, 0, small, grid),
+            "no room: no well"
+        );
+    }
+
+    #[test]
+    fn the_well_counts_against_the_rows_so_every_page_and_count_keep_it() {
+        let grid = crate::glass::switcher::ICON_GRID;
+        for h in [431, 460, 494] {
+            let area = Rect::new(0, 0, 1366, h);
+            let at = |n: usize, selected: usize| {
+                SwitcherLayout::thumbnails_with_well(n, selected, area, grid)
+            };
+            for (n, selected) in [(21, 0), (21, 20), (14, 0), (15, 0), (15, 14), (1, 0)] {
+                let l = at(n, selected);
+                assert!(
+                    l.preview.is_some(),
+                    "{h} px, {n} entries on {selected}: a well"
+                );
+                assert!(
+                    l.rect.bottom() <= h,
+                    "{h} px, {n} on {selected}: {:?}",
+                    l.rect
+                );
+            }
+            assert_eq!(
+                at(14, 0).rect,
+                at(15, 0).rect,
+                "{h} px: a full first page alike"
+            );
+            assert_eq!(
+                at(21, 0).rect,
+                at(21, 7).rect,
+                "{h} px: pages of one count alike"
+            );
+        }
+        assert!(
+            well_fits(Rect::new(0, 0, 1366, 367), grid),
+            "one row under it"
+        );
+        assert!(
+            !well_fits(Rect::new(0, 0, 1366, 366), grid),
+            "no room for a row under it"
+        );
+    }
 
     #[test]
     fn order_puts_the_desktop_last() {

@@ -359,6 +359,7 @@ fn glass_popups_at_2(c: &mut Canvas, y0: i32, text: &TextRenderer) {
         &l,
         "Untitled - Notepad",
         &cells,
+        None,
         1,
         Some(2),
     );

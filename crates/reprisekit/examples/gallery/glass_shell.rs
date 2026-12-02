@@ -728,7 +728,7 @@ pub fn render_glass_switcher() -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let theme = cued(interfaces::theme_for(Interface::Glass));
     let grid = interfaces::switcher_grid(&theme);
-    let mut c = blurred_stripes(1100, 900);
+    let mut c = blurred_stripes(1100, 1340);
     let mut panel =
         |n: usize, area: Rect, selected: usize, hot: Option<usize>, grid: switcher::Grid| {
             let l = switcher::SwitcherLayout::thumbnails(n, selected, area, grid);
@@ -772,6 +772,7 @@ pub fn render_glass_switcher() -> Canvas {
                 &l,
                 "Untitled - Notepad",
                 &cells,
+                None,
                 selected,
                 hot,
             );
@@ -802,8 +803,24 @@ pub fn render_glass_switcher() -> Canvas {
         icon((220, 140, 40)),
         icon((60, 160, 80)),
     ];
-    let mut icon_panel = |n: usize, area: Rect, selected: usize, hot: Option<usize>| {
-        let l = switcher::SwitcherLayout::thumbnails(n, selected, area, icons);
+    let mut icon_panel = |n: usize, area: Rect, selected: usize, hot: Option<usize>, well: bool| {
+        let l = if well {
+            switcher::SwitcherLayout::thumbnails_with_well(n, selected, area, icons)
+        } else {
+            switcher::SwitcherLayout::thumbnails(n, selected, area, icons)
+        };
+        let picture = l.preview.map(|w| taskpreview::fit(640, 360, w, 1));
+        let still = picture.map(|r| {
+            let mut s = Canvas::new(r.width as u32, r.height as u32);
+            s.fill_rect(s.bounds(), Color::rgb(0xFF, 0xFF, 0xFF));
+            s.fill_rect(Rect::new(0, 0, r.width, 20), Color::rgb(0xDD, 0xE6, 0xF2));
+            s
+        });
+        let well = picture.map(|r| switcher::ThumbCell {
+            icon: None,
+            picture: Some(r),
+            still: still.as_ref(),
+        });
         let cells: Vec<switcher::ThumbCell> = (0..n)
             .map(|k| switcher::ThumbCell {
                 icon: (k % 4 != 3).then(|| &glyphs[k % 4 % 3]),
@@ -820,13 +837,15 @@ pub fn render_glass_switcher() -> Canvas {
             &l,
             "Untitled - Notepad",
             &cells,
+            well.as_ref(),
             selected,
             hot,
         );
         c.blit_over(l.rect.x + a.x, l.rect.y + a.y, &p);
     };
-    icon_panel(9, Rect::new(0, 460, 650, 200), 2, Some(4));
-    icon_panel(3, Rect::new(600, 460, 500, 200), 1, None);
+    icon_panel(9, Rect::new(0, 460, 650, 200), 2, Some(4), false);
+    icon_panel(3, Rect::new(600, 460, 500, 200), 1, None, false);
+    icon_panel(3, Rect::new(0, 900, 1100, 440), 1, None, true);
     c
 }
 

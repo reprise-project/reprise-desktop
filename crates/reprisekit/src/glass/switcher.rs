@@ -200,7 +200,8 @@ const GLOW_TOP: i32 = 2;
 /// the frame and shadow (the icon panel's on [`ICON_GRID`]), then per shown
 /// cell (`cells[0]` is entry `layout.first`) the box if it is `selected`, else
 /// the fainter one if `hot`, its picture's shadow and still picture, or its
-/// icon centred in the picture's box when it has none. Last the `title` in
+/// icon centred in the picture's box when it has none. The preview well, when
+/// the layout has one, draws `well` the same way. Last the `title` in
 /// `text` (caption face, `size_px`) centred over the caption's glow. Live
 /// pictures and their badges are the host's.
 #[expect(clippy::too_many_arguments)]
@@ -212,6 +213,7 @@ pub fn draw(
     layout: &SwitcherLayout,
     title: &str,
     cells: &[ThumbCell],
+    well: Option<&ThumbCell>,
     selected: usize,
     hot: Option<usize>,
 ) {
@@ -225,6 +227,25 @@ pub fn draw(
         Part::SwitcherFrame
     };
     style.draw(canvas, whole, frame, State::Normal, s);
+    let picture = |canvas: &mut Canvas, c: &ThumbCell, well: Rect| match c.picture {
+        Some(r) => {
+            let r = at(r);
+            style.draw(canvas, r, Part::SwitcherShadow, State::Normal, s);
+            if let Some(still) = c.still {
+                canvas.blit_over(r.x, r.y, still);
+            }
+        }
+        None => {
+            if let Some(icon) = c.icon {
+                let w = at(well);
+                let (iw, ih) = (icon.width as i32, icon.height as i32);
+                canvas.blit_over(w.x + (w.width - iw) / 2, w.y + (w.height - ih) / 2, icon);
+            }
+        }
+    };
+    if let (Some(r), Some(c)) = (layout.preview, well) {
+        picture(canvas, c, r);
+    }
     for (k, (cell, well)) in layout.cells.iter().zip(&layout.wells).enumerate() {
         let i = layout.first + k;
         if i == selected {
@@ -232,22 +253,8 @@ pub fn draw(
         } else if hot == Some(i) {
             style.draw(canvas, at(*cell), Part::SwitcherHot, State::Normal, s);
         }
-        let Some(c) = cells.get(k) else { continue };
-        match c.picture {
-            Some(r) => {
-                let r = at(r);
-                style.draw(canvas, r, Part::SwitcherShadow, State::Normal, s);
-                if let Some(still) = c.still {
-                    canvas.blit_over(r.x, r.y, still);
-                }
-            }
-            None => {
-                if let Some(icon) = c.icon {
-                    let w = at(*well);
-                    let (iw, ih) = (icon.width as i32, icon.height as i32);
-                    canvas.blit_over(w.x + (w.width - iw) / 2, w.y + (w.height - ih) / 2, icon);
-                }
-            }
+        if let Some(c) = cells.get(k) {
+            picture(canvas, c, *well);
         }
     }
     let band = at(layout.field);
@@ -403,6 +410,7 @@ mod tests {
             &l,
             "Untitled - Notepad",
             &shown,
+            None,
             1,
             hot,
         );
@@ -443,7 +451,18 @@ mod tests {
         let l = SwitcherLayout::thumbnails(n, 0, Rect::new(0, 0, 1920, 1040), grid);
         let a = l.canvas();
         let mut c = Canvas::new(a.width as u32, a.height as u32);
-        draw(&mut c, style, &text, 16, &l, "", &[], usize::MAX, None);
+        draw(
+            &mut c,
+            style,
+            &text,
+            16,
+            &l,
+            "",
+            &[],
+            None,
+            usize::MAX,
+            None,
+        );
         (c, l)
     }
 
@@ -602,7 +621,7 @@ mod tests {
             let a = l.canvas();
             let mut c = Canvas::new(a.width as u32, a.height as u32);
             c.fill_rect(c.bounds(), Color::rgb(128, 128, 128));
-            draw(&mut c, st, &text, size, l, "", cells, 1, Some(0));
+            draw(&mut c, st, &text, size, l, "", cells, None, 1, Some(0));
             c
         };
         let a = two.canvas();
@@ -638,7 +657,7 @@ mod tests {
             .collect();
         let a = l.canvas();
         let mut c = Canvas::new(a.width as u32, a.height as u32);
-        draw(&mut c, style, &text, 16, &l, "", &cells, 1, None);
+        draw(&mut c, style, &text, 16, &l, "", &cells, None, 1, None);
         (c, l)
     }
 
@@ -684,6 +703,94 @@ mod tests {
         );
     }
 
+    /// The three-entry icon panel with the well, at scale `d`, drawing `well` in it.
+    fn well_panel(d: i32, well: impl Fn(Rect) -> ThumbCell<'static>) -> (Canvas, SwitcherLayout) {
+        let style = crate::glass::style(&Settings::default()).at_scale(d);
+        let text = crate::look::caption_text(&style);
+        let area = Rect::new(0, 0, 1024, 728);
+        let l = SwitcherLayout::thumbnails_with_well(3, 1, area, ICON_GRID).scaled(d);
+        let cell = well(l.preview.unwrap());
+        let a = l.canvas();
+        let mut c = Canvas::new(a.width as u32, a.height as u32);
+        draw(
+            &mut c,
+            &style,
+            &text,
+            16 * d as u32,
+            &l,
+            "",
+            &[],
+            Some(&cell),
+            1,
+            None,
+        );
+        (c, l)
+    }
+
+    #[test]
+    fn the_well_holds_the_pictures_shadow_or_the_icon_centred() {
+        static RED: std::sync::LazyLock<Canvas> = std::sync::LazyLock::new(|| {
+            let mut red = Canvas::new(32, 32);
+            red.fill_rect(red.bounds(), Color::rgb(255, 0, 0));
+            red
+        });
+        let (iconic, l) = well_panel(1, |_| ThumbCell {
+            icon: Some(&RED),
+            picture: None,
+            still: None,
+        });
+        let a = l.canvas();
+        let w = l.preview.unwrap();
+        let (cx, cy) = (w.x + w.width / 2 - a.x, w.y + w.height / 2 - a.y);
+        assert_eq!(
+            iconic.get(cx - 16, cy - 16),
+            0xFFFF_0000,
+            "the icon's top left"
+        );
+        assert_eq!(
+            iconic.get(cx + 15, cy + 15),
+            0xFFFF_0000,
+            "its bottom right"
+        );
+        assert_ne!(iconic.get(cx - 17, cy), 0xFFFF_0000);
+        let (empty, _) = well_panel(1, |_| ThumbCell {
+            icon: None,
+            picture: None,
+            still: None,
+        });
+        let (shadowed, _) = well_panel(1, |w| ThumbCell {
+            icon: None,
+            picture: Some(Rect::new(w.x + 2, w.y + 13, 396, 223)),
+            still: None,
+        });
+        let at = Rect::new(w.x - a.x, w.y - a.y, w.width, w.height);
+        assert_ne!(
+            shadowed.copy_rect(at).pixels,
+            empty.copy_rect(at).pixels,
+            "the picture's shadow"
+        );
+        assert_eq!(
+            iconic.get(at.x + 4, at.y + 4),
+            empty.get(at.x + 4, at.y + 4),
+            "no frame round the well"
+        );
+    }
+
+    #[test]
+    fn the_well_panel_pins_at_scale_1_and_2() {
+        let got: Vec<_> = [1, 2]
+            .map(|d| {
+                let (c, _) = well_panel(d, |w| ThumbCell {
+                    icon: None,
+                    picture: Some(Rect::new(w.x + 2, w.y + 13 * d, w.width - 4 * d, 223 * d)),
+                    still: None,
+                });
+                (format!("s{d}"), crate::pins::fnv(&c))
+            })
+            .into();
+        crate::pins::check("glass/switcher_well", &got);
+    }
+
     #[test]
     fn the_icon_frame_part_draws_the_panel_as_drawn_at_its_size() {
         // A full row of seven and up to three rows: as wide as both sheens.
@@ -695,7 +802,18 @@ mod tests {
             let l = SwitcherLayout::thumbnails(n, 0, Rect::new(0, 0, 1920, 1040), ICON_GRID);
             let a = l.canvas();
             let mut c = Canvas::new(a.width as u32, a.height as u32);
-            draw(&mut c, style, &text, 16, &l, "", &[], usize::MAX, None);
+            draw(
+                &mut c,
+                style,
+                &text,
+                16,
+                &l,
+                "",
+                &[],
+                None,
+                usize::MAX,
+                None,
+            );
             let drawn = panel::draw(
                 &ICON_PANEL,
                 &Settings::default(),

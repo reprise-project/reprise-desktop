@@ -304,6 +304,7 @@ pub fn draw_switcher(
     layout: &SwitcherLayout,
     title: &str,
     cells: &[ThumbCell],
+    well: Option<&ThumbCell>,
     selected: usize,
     hot: Option<usize>,
 ) {
@@ -313,9 +314,21 @@ pub fn draw_switcher(
             let px = if px == 0 { s.caption_text.size_px } else { px };
             let size = px * layout.scale.max(1) as u32;
             let face = look::caption_text(s);
-            let fallback = glass_fallback(theme, layout, cells);
+            let fallback = glass_fallback(theme, layout, cells.iter().chain(well));
             let cells = with_icons(cells, fallback.as_ref());
-            glass::switcher::draw(canvas, s, &face, size, layout, title, &cells, selected, hot);
+            let well = well.map(|w| with_icons(std::slice::from_ref(w), fallback.as_ref())[0]);
+            glass::switcher::draw(
+                canvas,
+                s,
+                &face,
+                size,
+                layout,
+                title,
+                &cells,
+                well.as_ref(),
+                selected,
+                hot,
+            );
         }
         _ => controls::switcher::draw_thumbnails(
             canvas, theme, text, layout, title, cells, selected, hot,
@@ -404,16 +417,19 @@ pub fn draw_switcher_badges(
     cells: &[ThumbCell],
 ) {
     if theme.glass().is_some() {
-        let fallback = glass_fallback(theme, layout, cells);
+        let fallback = glass_fallback(theme, layout, cells.iter());
         glass::switcher::draw_badges(canvas, layout, &with_icons(cells, fallback.as_ref()));
     } else {
         controls::switcher::draw_badges(canvas, theme, layout, cells);
     }
 }
 
-fn glass_fallback(theme: &Theme, layout: &SwitcherLayout, cells: &[ThumbCell]) -> Option<Canvas> {
+fn glass_fallback<'a>(
+    theme: &Theme,
+    layout: &SwitcherLayout,
+    mut cells: impl Iterator<Item = &'a ThumbCell<'a>>,
+) -> Option<Canvas> {
     cells
-        .iter()
         .any(|c| c.icon.is_none())
         .then(|| crate::icon::chrome_fallback(theme, switcher::ICON_PX * layout.scale.max(1)))
 }
