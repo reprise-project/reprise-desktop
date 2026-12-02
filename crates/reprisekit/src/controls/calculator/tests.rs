@@ -674,3 +674,42 @@ fn the_display_is_named_by_the_number_it_shows() {
         Some(Live::Polite)
     );
 }
+
+#[test]
+fn a_reader_hears_each_symbol_key_by_its_name() {
+    use crate::access::{Tree, accesskit::Role};
+    crate::pins::fonts();
+    let text = TextRenderer::load(&crate::theme::FontConfig::default());
+    let calc = Calc::new(Mode::Scientific);
+    let f = form(&calc, false);
+    let mut tree = Tree::window("Calculator", (600, 300));
+    access(&f, &calc, &mut tree, crate::access::ROOT, &text, 11);
+    let names: Vec<String> = (tree.nodes())
+        .filter(|(_, n)| n.role() == Role::Button)
+        .filter_map(|(_, n)| n.label().map(str::to_owned))
+        .collect();
+    for name in [
+        "Backspace",
+        "Negate",
+        "Square root",
+        "Divide",
+        "Multiply",
+        "Subtract",
+        "Memory clear",
+        "Reciprocal",
+        "Power",
+        "Open parenthesis",
+        "7",
+        ".",
+    ] {
+        assert!(
+            names.iter().any(|n| n == name),
+            "a key named {name:?} in {names:?}"
+        );
+    }
+    for glyph in [
+        "\u{2190}", "\u{b1}", "\u{221a}", "\u{f7}", "\u{d7}", "\u{2212}", "M+", "1/x",
+    ] {
+        assert!(!names.iter().any(|n| n == glyph), "no key named {glyph:?}");
+    }
+}

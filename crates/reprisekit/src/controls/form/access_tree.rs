@@ -162,7 +162,7 @@ impl Form {
                     default,
                 } => {
                     let n = access::button(r, l, *enabled, *default);
-                    (tree.push(up, key, n), None)
+                    (tree.push(up, key, renamed(it, n)), None)
                 }
                 Control::Link {
                     label: l, enabled, ..

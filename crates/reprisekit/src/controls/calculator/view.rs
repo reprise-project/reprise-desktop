@@ -149,7 +149,49 @@ fn key_item(x0: i32, k: &Key) -> Item {
         Input::Point => &separators().decimal,
         _ => k.1,
     };
-    Item::button(k.0, cell(x0, k.3), label, true, false).calc_key(tint)
+    let item = Item::button(k.0, cell(x0, k.3), label, true, false).calc_key(tint);
+    match spoken(k.2) {
+        Some(name) => item.named(name),
+        None => item,
+    }
+}
+
+/// What a screen reader says for a key drawn as a symbol or an abbreviation; None for a digit
+/// or the decimal separator, which a reader speaks as drawn.
+fn spoken(input: Input) -> Option<String> {
+    Some(match input {
+        Input::Digit(_) | Input::Point => return None,
+        Input::MemClear => tr!("calc-key-memory-clear"),
+        Input::MemRecall => tr!("calc-key-memory-recall"),
+        Input::MemStore => tr!("calc-key-memory-store"),
+        Input::MemAdd => tr!("calc-key-memory-add"),
+        Input::MemSub => tr!("calc-key-memory-subtract"),
+        Input::Backspace => tr!("calc-key-backspace"),
+        Input::ClearEntry => tr!("calc-key-clear-entry"),
+        Input::Clear => tr!("calc-key-clear"),
+        Input::Op('+') => tr!("calc-key-add"),
+        Input::Op('-') => tr!("calc-key-subtract"),
+        Input::Op('*') => tr!("calc-key-multiply"),
+        Input::Op('/') => tr!("calc-key-divide"),
+        Input::Op('^') => tr!("calc-key-power"),
+        Input::Op(_) => return None,
+        Input::Equals => tr!("calc-key-equals"),
+        Input::Func(Func::Negate) => tr!("calc-key-negate"),
+        Input::Func(Func::Sqrt) => tr!("calc-key-square-root"),
+        Input::Func(Func::Percent) => tr!("calc-key-percent"),
+        Input::Func(Func::Reciprocal) => tr!("calc-key-reciprocal"),
+        Input::Func(Func::Square) => tr!("calc-key-square"),
+        Input::Func(Func::Factorial) => tr!("calc-key-factorial"),
+        Input::Func(Func::Sin) => tr!("calc-key-sine"),
+        Input::Func(Func::Cos) => tr!("calc-key-cosine"),
+        Input::Func(Func::Tan) => tr!("calc-key-tangent"),
+        Input::Func(Func::Ln) => tr!("calc-key-natural-log"),
+        Input::Func(Func::Log) => tr!("calc-key-log"),
+        Input::Pi => tr!("calc-key-pi"),
+        Input::E => tr!("calc-key-e"),
+        Input::Open => tr!("calc-key-open"),
+        Input::Close => tr!("calc-key-close"),
+    })
 }
 
 /// The pad for `calc` laid out for its mode, the history list shown or not.
