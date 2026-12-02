@@ -1,4 +1,4 @@
-# Task Manager: the four pages, the Performance panes and their dialogs.
+# Task Manager: the five pages, the Performance panes and their dialogs.
 
 ## Window
 title = Task Manager
@@ -425,3 +425,58 @@ log-too-long = The journal could not be read: journalctl took too long and was s
 log-exited = The journal could not be read: journalctl ended with code { $code }.
 log-killed = The journal could not be read: journalctl was stopped by a signal.
 log-unwatched = The journal could not be read: journalctl's end could not be waited for, so it was stopped.
+
+## Users page
+tab-users = Users
+col-user-login = User
+col-user-full-name = Full Name
+col-session-id = ID
+col-session-client = Session
+user-status =
+    { $status ->
+        [active] Active
+        [locked] Locked
+       *[disconnected] Disconnected
+    }
+# Where a session is used from: the computer's own screen (on virtual terminal $vt), or a remote client at $host.
+user-session =
+    { $kind ->
+        [vt] Console (VT { $vt })
+        [rdp] Remote Desktop
+        [rdp-from] Remote Desktop from { $host }
+        [remote] Remote
+        [remote-from] Remote from { $host }
+       *[console] Console
+    }
+users-disconnect = &Disconnect
+users-log-off = &Log Off
+log-off-own-text =
+    Your programs are asked to close first, so you can save your work.
+
+    Are you sure you want to log off?
+# $whose is "mine" for another session of the user running Task Manager (session $session, over ssh for one), "theirs" for another user's.
+log-off-text =
+    { $whose ->
+        [mine]
+            Logging off your session { $session } ends its programs, and anything you have not saved in them is lost.
+
+            Are you sure you want to log off this session?
+       *[theirs]
+            Logging off { $user } ends their programs, and anything they have not saved is lost.
+
+            Are you sure you want to log off this user?
+    }
+log-off-failed =
+    { $user } could not be logged off.
+
+    { $why }
+disconnect-failed =
+    { $user } could not be disconnected.
+
+    { $why }
+# Why the session Task Manager runs in was not logged off ($verb "log-off") or disconnected.
+own-session-refused =
+    { $verb ->
+        [log-off] The desktop is locked.
+       *[disconnect] The desktop is locked, or there is no login screen to go to.
+    }

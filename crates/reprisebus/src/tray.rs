@@ -1,4 +1,4 @@
-//! The compositor's own tray calls on the session bus: Customize..., Identify, screen saver Preview, Forget Positions, tablet pads, the programs that sent notifications, the window icon a sound program borrows, which windows stopped answering, reprise-power's critical battery turn-off, Software Updates' Restart Now, and the Screen Recorder's start and stop.
+//! The compositor's own tray calls on the session bus: Customize..., Identify, screen saver Preview, Forget Positions, tablet pads, the programs that sent notifications, the window icon a sound program borrows, which windows stopped answering, reprise-power's critical battery turn-off, Software Updates' Restart Now, the Screen Recorder's start and stop, and Task Manager's Log Off and Disconnect.
 
 pub const NAME: &str = "org.reprise.Tray";
 pub const PATH: &str = "/org/reprise/Tray";
@@ -25,6 +25,29 @@ pub fn restart() -> zbus::Result<()> {
     let conn = crate::session()?;
     crate::wait(conn.call_method(Some(NAME), PATH, Some(INTERFACE), "Restart", &()))?;
     Ok(())
+}
+
+/// Ask the compositor running in logind session `session` to log off as Start's Log Off does:
+/// programs are asked to close, so their save prompts come up. False when it does not: the
+/// desktop is locked, or the name's owner runs in another session of the user. Blocks for at
+/// most [`crate::METHOD_TIMEOUT`].
+pub fn log_off(session: &str) -> zbus::Result<bool> {
+    own_session_call("LogOff", session)
+}
+
+/// Ask the compositor running in logind session `session` to leave it running and show the
+/// login screen: Disconnect for a remote viewer, Switch User at the computer. False when it does
+/// not: the desktop is locked or has no login screen, or the name's owner runs in another
+/// session. Blocks for at most [`crate::METHOD_TIMEOUT`].
+pub fn disconnect(session: &str) -> zbus::Result<bool> {
+    own_session_call("Disconnect", session)
+}
+
+fn own_session_call(method: &str, session: &str) -> zbus::Result<bool> {
+    let conn = crate::session()?;
+    let body = (session,);
+    let call = conn.call_method(Some(NAME), PATH, Some(INTERFACE), method, &body);
+    crate::wait(call)?.body().deserialize()
 }
 
 /// Ask the compositor to open Task Manager's Create New Task box over the calling process's window.

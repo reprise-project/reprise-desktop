@@ -5651,6 +5651,7 @@ dependencies = [
  "repriseconf",
  "reprisefs",
  "reprisekit",
+ "repriselogin",
  "serde",
  "tempfile",
 ]

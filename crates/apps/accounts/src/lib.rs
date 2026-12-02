@@ -75,6 +75,8 @@ enum After {
         dialog: u64,
     },
     Remove,
+    /// Log Off before a Delete of account `uid`: the Delete question follows once it is done.
+    LogOff(u32),
 }
 
 type Answer = (Result<(), acct::Failure>, zbus::Result<Vec<User>>);
@@ -84,6 +86,8 @@ type Answer = (Result<(), acct::Failure>, zbus::Result<Vec<User>>);
 enum Ask {
     /// Delete Account? for this account, from the main window.
     Remove(u32),
+    /// Log the account off first?, before Delete Account? for a logged-on account.
+    LogOff(u32),
     /// Delete All Fingerprints?, from the Properties sheet.
     ClearFingers,
 }
@@ -121,6 +125,8 @@ struct AccountsApp {
     rd_password: Option<RdPasswordDialog>,
     /// Open your Properties on Password once the accounts are read.
     open_yours: bool,
+    /// Ask Delete Account? for this account at the next event, once its Log Off is done.
+    remove_next: Option<u32>,
     fingers: fingers::Fingers,
     finger_sources: fingers::Sources,
     add_finger: Option<AddFinger>,
@@ -156,6 +162,7 @@ impl AccountsApp {
             sources: remote::Sources::default(),
             rd_password: None,
             open_yours: false,
+            remove_next: None,
             fingers: fingers::Fingers::default(),
             finger_sources: fingers::Sources::default(),
             add_finger: None,
@@ -654,9 +661,10 @@ impl AccountsApp {
                 let pictures = self.row_pictures(&rows);
                 self.users.refresh(rows, pictures);
                 let rows = &self.users.rows;
-                self.asking.withdraw(
-                    |a| matches!(a, Ask::Remove(uid) if !rows.iter().any(|u| u.uid == *uid)),
-                );
+                self.asking.withdraw(|a| match a {
+                    Ask::Remove(uid) | Ask::LogOff(uid) => !rows.iter().any(|u| u.uid == *uid),
+                    Ask::ClearFingers => false,
+                });
             }
             Err(e) => {
                 log::error!("AccountsService does not answer: {e}");
@@ -688,6 +696,9 @@ impl AccountsApp {
                     }
                 }
             }
+        }
+        if let (After::LogOff(uid), Ok(())) = (after, &done) {
+            self.remove_next = Some(uid);
         }
         let added = after == After::Add { dialog: self.adds } && self.add.is_some();
         if added && done.is_ok() {
@@ -763,13 +774,35 @@ impl AccountsApp {
         }
     }
 
-    fn ask_remove(&mut self, uid: u32, ctx: &mut Ctx) {
-        let Some(u) = self.user(uid) else {
-            return;
-        };
-        if u.logged_on {
+    /// The Delete question once Log Off on `uid` is done. A session still open (a lingering
+    /// account's user manager started again) is told, not offered Log Off again.
+    fn remove_after_log_off(&mut self, uid: u32, ctx: &mut Ctx) {
+        if let Some(u) = self.user(uid).filter(|u| u.online) {
             let why = acct::logged_on_text(u);
             return self.fail(why);
+        }
+        self.ask_remove(uid, ctx);
+    }
+
+    fn ask_remove(&mut self, uid: u32, ctx: &mut Ctx) {
+        let Some(u) = self.user(uid).filter(|u| !u.you) else {
+            return;
+        };
+        if u.online {
+            let on = if u.logged_on { "yes" } else { "no" };
+            let b = MsgBox::new(
+                tr!("accounts-delete-title"),
+                Fields {
+                    text: tr!("accounts-log-off-first", name = u.named(), on = on),
+                    icon: ctx.icons.get("dialog-warning", 32),
+                    buttons: vec![tr!("accounts-log-off"), kit_tr!("cancel")],
+                    default: 1,
+                    min_text_h: None,
+                    min_w: 0,
+                    max_w: repriseapp::dialog_max_w(),
+                },
+            );
+            return self.asking.ask(b, Ask::LogOff(uid));
         }
         let b = MsgBox::new(
             tr!("accounts-delete-title"),
@@ -1057,6 +1090,12 @@ impl AccountsApp {
             asks::Answer::Redraw => return Reply::redraw(),
             asks::Answer::Closed(ask, button) => (ask, button),
         };
+        self.answered(ask, button);
+        Reply::redraw_all()
+    }
+
+    /// `ask`'s box closed on `button`, None when dismissed.
+    fn answered(&mut self, ask: Ask, button: Option<usize>) {
         match (ask, button) {
             (Ask::Remove(uid), Some(b @ (0 | 1))) => {
                 let op = Op::Delete {
@@ -1067,10 +1106,14 @@ impl AccountsApp {
                     self.fail(tr!("accounts-busy"));
                 }
             }
+            (Ask::LogOff(uid), Some(0)) => {
+                if !self.run(vec![Op::LogOff { uid }], After::LogOff(uid)) {
+                    self.fail(tr!("accounts-busy"));
+                }
+            }
             (Ask::ClearFingers, Some(0)) => self.delete_fingers(None),
             _ => {}
         }
-        Reply::redraw_all()
     }
 
     fn error_event(&mut self, win: WinId, ev: Event) -> Reply {
@@ -1453,7 +1496,11 @@ impl AccountsApp {
             self.browse_host.icons.prime(&mut ctx.icons);
         }
         if matches!(ev, Event::Wake) {
-            return self.wake();
+            let woke = self.wake();
+            if let Some(uid) = self.remove_next.take() {
+                self.remove_after_log_off(uid, ctx);
+            }
+            return woke;
         }
         let clip = form_clipboard(self.focused_edit(win), &ev);
         match win {
@@ -1924,19 +1971,89 @@ mod tests {
     }
 
     #[test]
-    fn a_logged_on_account_is_not_offered_for_deletion() {
+    fn a_logged_on_account_is_logged_off_before_the_delete_question() {
         let mut al = user(1001, "al", false, false);
         al.real_name = "Al Bo".into();
-        al.logged_on = true;
-        let mut app = AccountsApp::new();
-        app.users
-            .refresh(vec![user(1000, "jo", true, true), al], vec![None, None]);
+        (al.logged_on, al.online) = (true, true);
+        let logged_off = User {
+            logged_on: false,
+            online: false,
+            ..al.clone()
+        };
+        let mut app = stub_accounts(vec![user(1000, "jo", true, true), al], Default::default());
         app.ask_remove(1001, &mut test_ctx());
-        assert!(app.asking.is_empty(), "no Delete question");
+        let (text, ask) = app
+            .asking
+            .up()
+            .map(|(b, a)| (b.fields.text.clone(), a))
+            .unwrap();
+        assert_eq!(
+            text,
+            "Al Bo (al) is logged on. To delete the account, log them off first. This ends every \
+             session they have open, here or remote, and anything they have not saved is lost."
+        );
+        assert_eq!(ask, &Ask::LogOff(1001));
+        app.asking.close();
+        app.answered(Ask::LogOff(1001), Some(1));
+        assert!(APPLIED.take().is_empty(), "Cancel logs no one off");
+        ROWS.set(vec![user(1000, "jo", true, true), logged_off]);
+        app.answered(Ask::LogOff(1001), Some(0));
+        assert_eq!(APPLIED.take(), [vec![Op::LogOff { uid: 1001 }]]);
+        app.event(MAIN, Event::Wake, &mut test_ctx());
+        assert_eq!(
+            app.asking.up().map(|(_, a)| a),
+            Some(&Ask::Remove(1001)),
+            "the Delete question follows"
+        );
+    }
+
+    #[test]
+    fn an_account_with_only_services_running_is_logged_off_before_the_delete_question() {
+        let mut al = user(1001, "al", false, false);
+        al.online = true;
+        let mut app = stub_accounts(vec![user(1000, "jo", true, true), al], Default::default());
+        app.ask_remove(1001, &mut test_ctx());
+        let (text, ask) = (app.asking.up())
+            .map(|(b, a)| (b.fields.text.clone(), a))
+            .unwrap();
+        assert_eq!(
+            ask,
+            &Ask::LogOff(1001),
+            "a lingering user manager or a cron job"
+        );
+        assert_eq!(
+            text,
+            "al still has programs running, such as services or scheduled tasks. To delete the \
+             account, log them off first, which ends those programs."
+        );
+        app.asking.close();
+        app.ask_remove(1000, &mut test_ctx());
+        assert!(app.asking.is_empty(), "your own account is not deleted");
+    }
+
+    #[test]
+    fn an_account_still_online_after_its_log_off_is_refused_not_offered_log_off_again() {
+        let mut al = user(1001, "al", false, false);
+        al.online = true;
+        let mut app = stub_accounts(vec![user(1000, "jo", true, true), al], Default::default());
+        app.answered(Ask::LogOff(1001), Some(0));
+        app.event(MAIN, Event::Wake, &mut test_ctx());
+        assert!(app.asking.is_empty(), "no second Log Off question");
         assert_eq!(
             error_text(&app).as_deref(),
-            Some("Al Bo (al) is logged on. Delete the account once they have logged off.")
+            Some("al still has programs running. Delete the account once they have ended.")
         );
+    }
+
+    #[test]
+    fn a_dismissed_log_off_asks_no_delete_question() {
+        let mut al = user(1001, "al", false, false);
+        (al.logged_on, al.online) = (true, true);
+        let mut app = stub_accounts(vec![user(1000, "jo", true, true), al], Default::default());
+        app.accounts.apply = |_| Err(acct::Failure::Dismissed);
+        app.answered(Ask::LogOff(1001), Some(0));
+        app.event(MAIN, Event::Wake, &mut test_ctx());
+        assert!(app.asking.is_empty() && error_text(&app).is_none());
     }
 
     fn virtual_reader() -> reprisebus::fprint::Found {

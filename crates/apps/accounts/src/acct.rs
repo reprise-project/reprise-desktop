@@ -47,8 +47,11 @@ pub struct User {
     pub icon: String,
     pub home: String,
     pub you: bool,
-    /// logind lists a session of the account that is not closing.
+    /// The account has a session a person logged on with open.
     pub logged_on: bool,
+    /// logind lists a session of the account that is not closing, of any class: a log on, the
+    /// user manager of a lingering account, a cron or at job. Delete waits until none is left.
+    pub online: bool,
     pub password_mode: PasswordMode,
 }
 
@@ -132,6 +135,10 @@ pub enum Op {
         uid: u32,
         remove_files: bool,
     },
+    /// Ends every session of account `uid`.
+    LogOff {
+        uid: u32,
+    },
 }
 
 async fn connect(timeout: Duration) -> zbus::Result<zbus::Connection> {
@@ -185,6 +192,7 @@ fn user_of(path: &str, m: &HashMap<String, OwnedVariant>, me: u32) -> Option<Use
         home: text(m, "HomeDirectory"),
         you: uid == me,
         logged_on: false,
+        online: false,
         password_mode,
     })
 }
@@ -281,7 +289,8 @@ pub fn read() -> zbus::Result<Vec<User>> {
             }
         }
         for u in &mut users {
-            u.logged_on = !logind::online_sessions(&logind::user_record(u.uid)).is_empty();
+            (u.logged_on, u.online) =
+                sessions_open(&logind::user_record(u.uid), logind::session_record);
             if u.you {
                 u.password_mode = yours(u.password_mode, passwd::own_has_none);
             }
@@ -417,9 +426,18 @@ pub fn only_admin() -> String {
     tr!("account-only-admin")
 }
 
+/// Whether logind's user `record` lists a session a person logged on with, and whether it lists
+/// any session, reading each session's record with `session_record`.
+pub fn sessions_open(record: &str, session_record: impl Fn(&str) -> String) -> (bool, bool) {
+    let online = logind::online_sessions(record);
+    let person = (online.iter()).any(|id| logind::is_person_session(&session_record(id)));
+    (person, !online.is_empty())
+}
+
 /// Why `u` cannot be deleted while it has sessions.
 pub fn logged_on_text(u: &User) -> String {
-    tr!("account-logged-on", name = u.named())
+    let on = if u.logged_on { "yes" } else { "no" };
+    tr!("account-logged-on", name = u.named(), on = on)
 }
 
 /// Why `ops` must not run against the accounts as `rows` has them: a Delete of a logged-on
@@ -433,7 +451,7 @@ pub fn refusal(ops: &[Op], rows: &[User]) -> Option<String> {
         ops.iter()
             .any(|op| matches!(op, Op::Admin { path, admin: false } if *path == u.path))
     };
-    if let Some(u) = rows.iter().find(|u| deleted(u) && u.logged_on) {
+    if let Some(u) = rows.iter().find(|u| deleted(u) && u.online) {
         return Some(logged_on_text(u));
     }
     let admins = rows.iter().filter(|u| u.admin);
@@ -581,6 +599,15 @@ async fn run(conn: &zbus::Connection, op: &Op) -> Result<(), Failure> {
                 })?;
             }
             Ok(())
+        }
+        Op::LogOff { uid } => {
+            reprisebus::sessions::terminate_user(*uid).map_err(|told| match told {
+                None => Failure::Dismissed,
+                Some(told) => Failure::Text(tr!(
+                    "account-log-off-failed",
+                    why = reprisebus::told_text!(told)
+                )),
+            })
         }
         Op::Delete { uid, remove_files } => {
             interactive::<_, ()>(
@@ -815,19 +842,24 @@ mod tests {
     }
 
     #[test]
-    fn a_change_leaving_no_administrator_or_deleting_a_logged_on_account_is_refused() {
+    fn a_change_leaving_no_administrator_or_deleting_an_account_with_a_session_is_refused() {
         let u = |uid: u32, admin, logged_on| User {
             path: format!("/u/{uid}"),
             uid,
             login: format!("u{uid}"),
             admin,
             logged_on,
+            online: logged_on,
             ..User::default()
         };
         let rows = [
             u(1000, true, true),
             u(1001, true, false),
             u(1002, false, true),
+            User {
+                online: true,
+                ..u(1003, false, false)
+            },
         ];
         let demote = |uid: u32| Op::Admin {
             path: format!("/u/{uid}"),
@@ -849,6 +881,32 @@ mod tests {
             refusal(&[delete(1002)], &rows),
             Some("u1002 is logged on. Delete the account once they have logged off.".into())
         );
+        assert_eq!(
+            refusal(&[delete(1003)], &rows),
+            Some(
+                "u1003 still has programs running. Delete the account once they have ended.".into()
+            ),
+            "a lingering user manager or a cron job counts"
+        );
+    }
+
+    #[test]
+    fn any_open_session_counts_as_online_and_only_a_person_s_as_logged_on() {
+        let sessions = |id: &str| match id {
+            "3" => "CLASS=user\n".to_string(),
+            "4" => "CLASS=manager\n".to_string(),
+            _ => "CLASS=background\n".to_string(),
+        };
+        let open = |ids: &str| sessions_open(&format!("ONLINE_SESSIONS={ids}\n"), sessions);
+        assert_eq!(open("3 4"), (true, true));
+        assert_eq!(
+            open("4"),
+            (false, true),
+            "the user manager of a lingering user"
+        );
+        assert_eq!(open("c7"), (false, true), "a cron job");
+        assert_eq!(open(""), (false, false));
+        assert_eq!(sessions_open("", sessions), (false, false), "no record");
     }
 
     #[test]

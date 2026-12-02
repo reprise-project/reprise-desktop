@@ -171,6 +171,42 @@ impl Shell {
         Ok(())
     }
 
+    /// Whether the log off of logind session `session` began: not while the desktop is locked,
+    /// nor for a session this compositor does not run in.
+    async fn log_off(
+        &self,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(header)] hdr: Header<'_>,
+        session: String,
+    ) -> zbus::fdo::Result<bool> {
+        self.host_only.check(conn, &hdr).await?;
+        let (reply, answer) = async_channel::bounded(1);
+        emit(
+            &self.events,
+            self.eventfd,
+            TrayEvent::LogOff { session, reply },
+        );
+        Ok(answer.recv().await.unwrap_or(false))
+    }
+
+    /// Whether logind session `session` went to the login screen: not while the desktop is
+    /// locked or has none, nor for a session this compositor does not run in.
+    async fn disconnect(
+        &self,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(header)] hdr: Header<'_>,
+        session: String,
+    ) -> zbus::fdo::Result<bool> {
+        self.host_only.check(conn, &hdr).await?;
+        let (reply, answer) = async_channel::bounded(1);
+        emit(
+            &self.events,
+            self.eventfd,
+            TrayEvent::Disconnect { session, reply },
+        );
+        Ok(answer.recv().await.unwrap_or(false))
+    }
+
     /// Asks to empty the Recycle Bin, as its desktop icon's menu does.
     async fn empty_recycle_bin(
         &self,

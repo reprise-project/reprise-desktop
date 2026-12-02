@@ -1,0 +1,209 @@
+use repriseapp::{App as _, Event, MAIN};
+use reprisekit::controls::form;
+
+use crate::tests::{ctx, loaded, open};
+use crate::users::tests::{full_name, sessions};
+use crate::users::{self, Job, May, Route, Verb};
+use crate::{Ask, Page, TaskMgr, pages};
+
+thread_local! {
+    static JOBS: std::cell::RefCell<Vec<Job>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Posts the sessions of [`sessions`] as the reader thread does, with polkit letting this user
+/// act on others' sessions when `may`, and wakes the window.
+pub(crate) fn list_users(t: &mut TaskMgr, ctx: &mut repriseapp::Ctx, may: bool) {
+    list(t, ctx, sessions(), may);
+}
+
+fn list(
+    t: &mut TaskMgr,
+    ctx: &mut repriseapp::Ctx,
+    s: Vec<reprisebus::sessions::Session>,
+    may: bool,
+) {
+    let rows = users::rows(s, full_name);
+    let may = May {
+        log_off: may,
+        lock: may,
+    };
+    (t.users.tx.send(users::Msg::Listed { rows, may })).unwrap();
+    t.event(MAIN, Event::Wake, ctx);
+}
+
+fn users_mgr(ctx: &mut repriseapp::Ctx, may_manage: bool) -> TaskMgr {
+    let mut t = loaded(ctx);
+    t.users.own = Some("2".into());
+    t.users.run_job = |job, _| JOBS.with_borrow_mut(|j| j.push(job));
+    t.users.follow = |_| {};
+    open(&mut t, ctx, Page::Users);
+    list_users(&mut t, ctx, may_manage);
+    t
+}
+
+fn select(t: &mut TaskMgr, ctx: &repriseapp::Ctx, id: &str) {
+    let at = t.users.rows.iter().position(|r| r.session.id == id);
+    t.users.list.view.selection.set_only(at);
+    pages::follow_form(t, ctx);
+}
+
+fn enabled(t: &TaskMgr, id: &str) -> bool {
+    match &t.form.item(id).unwrap().control {
+        form::Control::Button { enabled, .. } => *enabled,
+        c => panic!("{id} is a button, not {c:?}"),
+    }
+}
+
+fn job(verb: Verb, id: &str, user: &str, route: Route) -> Job {
+    Job {
+        verb,
+        id: id.into(),
+        user: user.into(),
+        route,
+        mine: user.contains("(user)"),
+    }
+}
+
+#[test]
+fn the_buttons_follow_the_selected_session_and_polkit() {
+    let mut ctx = ctx();
+    let mut t = users_mgr(&mut ctx, true);
+    assert!(!enabled(&t, pages::LOG_OFF), "no session selected");
+    select(&mut t, &ctx, "2");
+    assert!(enabled(&t, pages::LOG_OFF) && enabled(&t, pages::DISCONNECT));
+    select(&mut t, &ctx, "5");
+    assert!(enabled(&t, pages::LOG_OFF));
+    assert!(!enabled(&t, pages::DISCONNECT), "emma's session is locked");
+    list_users(&mut t, &mut ctx, false);
+    pages::follow_form(&mut t, &ctx);
+    assert_eq!(
+        t.selected_session().unwrap().session.id,
+        "5",
+        "kept selected"
+    );
+    assert!(!enabled(&t, pages::LOG_OFF), "a standard user");
+    select(&mut t, &ctx, "2");
+    assert!(enabled(&t, pages::LOG_OFF), "their own session");
+}
+
+#[test]
+fn log_off_asks_first_and_disconnect_runs_at_once() {
+    let mut ctx = ctx();
+    let mut t = users_mgr(&mut ctx, true);
+    select(&mut t, &ctx, "5");
+    t.form_event(form::Event::Pressed(pages::LOG_OFF), &mut ctx);
+    assert!(JOBS.take().is_empty(), "Log Off waits for the answer");
+    let Some((_, Ask::LogOff(asked))) = t.asks.up() else {
+        panic!("Log Off asks first");
+    };
+    let asked = asked.clone();
+    assert_eq!(
+        asked,
+        job(Verb::LogOff, "5", "Emma Kid (emma)", Route::Logind)
+    );
+    t.asks.close();
+    t.answered(Ask::LogOff(asked.clone()), Some(1), &ctx);
+    assert!(JOBS.take().is_empty(), "No logs no one off");
+    t.answered(Ask::LogOff(asked.clone()), Some(0), &ctx);
+    assert_eq!(JOBS.take(), std::slice::from_ref(&asked));
+    pages::follow_form(&mut t, &ctx);
+    assert!(
+        !enabled(&t, pages::LOG_OFF),
+        "a session a job is under way on takes no other"
+    );
+    (t.users.tx.send(users::Msg::Done(asked, Ok(())))).unwrap();
+    t.event(MAIN, Event::Wake, &mut ctx);
+    assert!(t.users.busy.is_empty());
+
+    select(&mut t, &ctx, "2");
+    t.form_event(form::Event::Pressed(pages::DISCONNECT), &mut ctx);
+    assert_eq!(
+        JOBS.take(),
+        [job(
+            Verb::Disconnect,
+            "2",
+            "Sam User (user)",
+            Route::Compositor
+        )],
+        "the own session goes to the login screen through the compositor"
+    );
+}
+
+#[test]
+fn a_failed_log_off_says_why_and_a_dismissed_prompt_says_nothing() {
+    let mut ctx = ctx();
+    let mut t = users_mgr(&mut ctx, true);
+    let asked = job(Verb::LogOff, "5", "Emma Kid (emma)", Route::Logind);
+    t.users.busy.insert("5".into());
+    (t.users.tx.send(users::Msg::Done(asked.clone(), Err(None)))).unwrap();
+    t.event(MAIN, Event::Wake, &mut ctx);
+    assert!(!t.errors.is_shown(), "dismissed");
+    let told = reprisebus::polkit::Told::NotAllowed;
+    (t.users.tx.send(users::Msg::Done(asked, Err(Some(told))))).unwrap();
+    t.event(MAIN, Event::Wake, &mut ctx);
+    let text = t.errors.shown().map(|b| b.fields.text.clone()).unwrap();
+    assert!(
+        text.starts_with("Emma Kid (emma) could not be logged off."),
+        "{text}"
+    );
+}
+
+/// The Log Off question up, and the job it asks about.
+fn log_off_asked(t: &mut TaskMgr, ctx: &mut repriseapp::Ctx, id: &str) -> (String, Job) {
+    select(t, ctx, id);
+    t.form_event(form::Event::Pressed(pages::LOG_OFF), ctx);
+    let Some((b, Ask::LogOff(job))) = t.asks.up() else {
+        panic!("Log Off asks first");
+    };
+    (b.fields.text.clone(), job.clone())
+}
+
+#[test]
+fn the_user_s_other_session_logs_off_through_logind_and_is_named_as_theirs() {
+    let mut ctx = ctx();
+    let mut t = users_mgr(&mut ctx, false);
+    let (text, asked) = log_off_asked(&mut t, &mut ctx, "12");
+    assert_eq!(
+        asked,
+        job(Verb::LogOff, "12", "Sam User (user)", Route::Logind)
+    );
+    assert!(
+        text.starts_with("Logging off your session 12 ends its programs"),
+        "{text}"
+    );
+    t.asks.close();
+    let (text, asked) = log_off_asked(&mut t, &mut ctx, "2");
+    assert_eq!(asked.route, Route::Compositor, "the desktop's own session");
+    assert!(
+        text.starts_with("Your programs are asked to close first"),
+        "{text}"
+    );
+}
+
+#[test]
+fn with_no_own_session_found_the_user_s_sessions_are_not_logged_off() {
+    let mut ctx = ctx();
+    let mut t = users_mgr(&mut ctx, true);
+    t.users.own = None;
+    for id in ["2", "12"] {
+        select(&mut t, &ctx, id);
+        assert!(
+            !enabled(&t, pages::LOG_OFF),
+            "session {id} may be the desktop"
+        );
+    }
+    select(&mut t, &ctx, "5");
+    assert!(enabled(&t, pages::LOG_OFF), "another user's session");
+}
+
+#[test]
+fn a_log_off_question_goes_with_its_session() {
+    let mut ctx = ctx();
+    let mut t = users_mgr(&mut ctx, true);
+    log_off_asked(&mut t, &mut ctx, "5");
+    list_users(&mut t, &mut ctx, true);
+    assert!(t.asks.up().is_some(), "still listed");
+    let left: Vec<_> = (sessions().into_iter()).filter(|s| s.id != "5").collect();
+    list(&mut t, &mut ctx, left, true);
+    assert!(t.asks.up().is_none(), "emma logged off meanwhile");
+}

@@ -578,7 +578,8 @@ pub fn caption(u: &User) -> String {
     tr!(
         "accounts-caption",
         kind = u.kind(),
-        login = u.login.as_str()
+        login = u.login.as_str(),
+        on = if u.logged_on { "yes" } else { "no" }
     )
 }
 
@@ -948,5 +949,13 @@ pub(crate) mod tests {
         );
         assert!(!enabled(&u, ADD) && !enabled(&u, PROPS));
         assert_eq!(caption(&three()[0]), "Administrator - jo");
+        let on = User {
+            logged_on: true,
+            ..three()[1].clone()
+        };
+        assert_eq!(
+            caption(&on),
+            format!("{} - Logged on", caption(&three()[1]))
+        );
     }
 }

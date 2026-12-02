@@ -73,7 +73,12 @@ accounts-task-add = Add an account
 accounts-task-properties = Change the account
 accounts-task-remove = Remove the account
 accounts-reading = Reading the accounts...
-accounts-caption = { $kind } - { $login }
+# A row's second line; $on is "yes" while the account has a session open.
+accounts-caption =
+    { $on ->
+        [yes] { $kind } - { $login } - Logged on
+       *[no] { $kind } - { $login }
+    }
 
 ## Remote Desktop password dialog
 rdpassword-wrong-password = The password is incorrect.
@@ -122,6 +127,13 @@ accounts-delete-text =
     Their files in { $home } can stay on this computer or go with the account.
 accounts-delete-files = &Delete Files
 accounts-keep-files = &Keep Files
+# $on is "yes" when a person logged on, "no" when only services or scheduled jobs of the account run.
+accounts-log-off-first =
+    { $on ->
+        [yes] { $name } is logged on. To delete the account, log them off first. This ends every session they have open, here or remote, and anything they have not saved is lost.
+       *[no] { $name } still has programs running, such as services or scheduled tasks. To delete the account, log them off first, which ends those programs.
+    }
+accounts-log-off = &Log Off
 accounts-delete-fingerprints-title = Delete All Fingerprints
 accounts-delete-fingerprints-text = Delete all your fingerprints? You unlock with your password until you add one again.
 accounts-delete-all = &Delete All
@@ -131,7 +143,13 @@ accounts-not-readable-picture = The file is not a picture Reprise can read.
 account-administrator = Administrator
 account-standard = Standard user
 account-only-admin = This is the only administrator account. Make another account an administrator first.
-account-logged-on = { $name } is logged on. Delete the account once they have logged off.
+# $on is "yes" when a person logged on, "no" when only services or scheduled jobs of the account run.
+account-logged-on =
+    { $on ->
+        [yes] { $name } is logged on. Delete the account once they have logged off.
+       *[no] { $name } still has programs running. Delete the account once they have ended.
+    }
+account-log-off-failed = The account could not be logged off. { $why }
 account-password-kept = The new password was set, but the account will not be asked for a new one at the next login.
 account-unreadable = The accounts could not be read, so nothing was changed.
 account-passwd-stopped = passwd stopped unexpectedly

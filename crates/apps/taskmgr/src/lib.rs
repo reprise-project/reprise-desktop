@@ -1,6 +1,6 @@
 //! Task Manager: the running programs by app scope, every process with its CPU and memory, the
-//! CPU and memory history, sampled by [`worker`] while the window shows, and the systemd
-//! services ([`services`]).
+//! CPU and memory history, sampled by [`worker`] while the window shows, the systemd
+//! services ([`services`]) and the users' sessions ([`users`]).
 
 #[cfg(test)]
 reprisebus::test_session!();
@@ -21,6 +21,8 @@ mod servicelog;
 mod services;
 mod state;
 mod svcpage;
+mod userpage;
+mod users;
 mod worker;
 
 use std::collections::{HashMap, HashSet};
@@ -78,6 +80,10 @@ macro_rules! on_list {
             }),
             Page::Services => Some({
                 let $l = &mut $t.svc.list;
+                $body
+            }),
+            Page::Users => Some({
+                let $l = &mut $t.users.list;
                 $body
             }),
             Page::Performance => None,
@@ -141,14 +147,16 @@ pub enum Page {
     Processes,
     Performance,
     Services,
+    Users,
 }
 
 impl Page {
-    const ALL: [Page; 4] = [
+    const ALL: [Page; 5] = [
         Page::Applications,
         Page::Processes,
         Page::Performance,
         Page::Services,
+        Page::Users,
     ];
 }
 
@@ -206,6 +214,7 @@ enum Ask {
     },
     EndNow(Target),
     StopService(services::Job),
+    LogOff(users::Job),
 }
 
 impl Ask {
@@ -214,7 +223,7 @@ impl Ask {
         match self {
             Ask::EndProcess { procs, .. } => Some(Target::Processes(procs.clone())),
             Ask::EndNow(t) => Some(t.clone()),
-            Ask::StopService(_) => None,
+            Ask::StopService(_) | Ask::LogOff(_) => None,
         }
     }
 }
@@ -378,6 +387,7 @@ pub struct TaskMgr {
     /// Where the state is kept, and what it last held.
     state: Option<(PathBuf, State)>,
     svc: svcpage::Svc,
+    users: userpage::UsersPage,
     errors: ErrorBox,
 }
 
@@ -395,6 +405,7 @@ impl TaskMgr {
                     &tr!("tab-processes"),
                     &tr!("tab-performance"),
                     &tr!("tab-services"),
+                    &tr!("tab-users"),
                 ],
                 0,
             ),
@@ -460,6 +471,7 @@ impl TaskMgr {
             text: None,
             state: None,
             svc: svcpage::Svc::new(),
+            users: userpage::UsersPage::new(uid),
             errors: ErrorBox::default(),
         };
         t.show_columns();
@@ -714,6 +726,7 @@ impl TaskMgr {
             Act::Refresh => {
                 self.send(worker::Cmd::Now);
                 self.services_shown();
+                self.users_shown();
             }
             Act::Speed(s) => {
                 self.speed = s;
@@ -858,6 +871,7 @@ impl TaskMgr {
         let lit = self.apps.let_go()
             | self.procs.let_go()
             | self.svc.list.let_go()
+            | self.users.list.let_go()
             | self.perf.sensors.let_go();
         let tiles = self.perf.list.release();
         self.note_widths();
@@ -875,6 +889,7 @@ impl TaskMgr {
             name.width = name.width.max(NAME_MIN);
         }
         self.svc.list.fit_last(lay.svc_list, ctx);
+        self.users.list.fit_last(r, ctx);
         // A Processes column keeps the width a drag gave it, else its own width but at least its
         // title (with the arrow while sorted). Image Name then fills beside the bar, the list
         // nearly always scrolls; past the floors the list scrolls sideways.
@@ -901,6 +916,7 @@ impl TaskMgr {
         self.apps.follow(lay.apps_list, ctx);
         self.procs.follow(r, ctx);
         self.svc.list.follow(lay.svc_list, ctx);
+        self.users.list.follow(r, ctx);
         self.refit = false;
     }
 
@@ -945,6 +961,7 @@ impl TaskMgr {
         self.set_menus();
         self.want_readings();
         self.services_shown();
+        self.users_shown();
     }
 
     /// Reads what the open page shows: the Applications columns, or the Processes columns
@@ -1544,6 +1561,7 @@ impl TaskMgr {
                 }
             }
             Ask::StopService(job) => self.run_service_job(job, ctx),
+            Ask::LogOff(job) => self.run_user_job(job, ctx),
         }
     }
 
@@ -1594,6 +1612,10 @@ impl TaskMgr {
                 let failed = self.form.checked(pages::FAILED).unwrap_or(false);
                 self.filter_services(&text, failed);
                 Reply::redraw()
+            }
+            form::Event::Pressed(pages::LOG_OFF) => self.session_verb(users::Verb::LogOff, ctx),
+            form::Event::Pressed(pages::DISCONNECT) => {
+                self.session_verb(users::Verb::Disconnect, ctx)
             }
             form::Event::Changed(pages::SYSTEM) => {
                 let on = self.form.checked(pages::SYSTEM).unwrap_or(false);
@@ -1824,6 +1846,7 @@ impl TaskMgr {
             return match self.page() {
                 Page::Applications => self.open_app_menu(l.body.x + 20, y, ctx, true),
                 Page::Services => self.open_service_menu(l.body.x + 20, y, ctx, true),
+                Page::Users => Reply::none(),
                 _ => self.open_proc_menu(l.body.x + 20, y, ctx, true),
             };
         }
@@ -1919,6 +1942,7 @@ impl TaskMgr {
                     self.take(s, ctx);
                 }
                 self.service_msgs(ctx);
+                self.user_msgs(ctx);
                 if sampled && self.page() == Page::Services {
                     self.read_services(false);
                 }
@@ -1972,6 +1996,7 @@ impl TaskMgr {
                     self.procs.release(ctx),
                     self.perf.sensors.release(ctx),
                     self.svc.list.release(ctx),
+                    self.users.list.release(ctx),
                 ];
                 if let Some(c) = apps.column {
                     self.sort_apps(c, ctx);
@@ -1984,6 +2009,9 @@ impl TaskMgr {
                 }
                 if let Some(c) = held[2].column {
                     self.sort_services(c);
+                }
+                if let Some(c) = held[3].column {
+                    self.sort_users(c);
                 }
                 let list = self.let_go_lists(ctx.styled())
                     | apps.redraw
@@ -2162,6 +2190,13 @@ fn end_now_box(name: &str, asked: bool) -> MsgBox {
     )
 }
 
+/// The logind session the compositor runs in, by its cgroup, else this process's
+/// `XDG_SESSION_ID`. Task Manager itself runs in an app scope, outside any session.
+pub(crate) fn own_session() -> Option<String> {
+    let s = reprisebus::netagent::session(repriseapp::compositor_pid().ok());
+    (!s.is_empty()).then_some(s)
+}
+
 fn quit() -> Reply {
     Reply {
         quit: true,
@@ -2225,6 +2260,13 @@ impl App for TaskMgr {
         };
         self.svc.reader = Some(services::spawn(post.clone()));
         self.svc.post = Some(post);
+        let post = users::Post {
+            tx: self.users.tx.clone(),
+            wake: waker.clone(),
+        };
+        self.users.own = own_session();
+        self.users.reader = Some(users::spawn(post.clone()));
+        self.users.post = Some(post);
         if let Some(mut s) = self.sampler.take() {
             let apps = self.page() == Page::Applications;
             s.disk = apps || self.columns.iter().any(|c| c.reads_disk());
