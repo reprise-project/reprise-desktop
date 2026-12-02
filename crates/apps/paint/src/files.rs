@@ -85,12 +85,8 @@ impl Paint {
             filters: saveas::filters(),
         });
         saveas::add_quality_row(&mut dlg, self.quality);
-        if let Some(stem) = (self.path.as_deref())
-            .filter(|p| saveas::still_of(p, self.quality).is_none())
-            .and_then(Path::file_stem)
-        {
-            dlg.set_file_name(&format!("{}.png", stem.to_string_lossy()));
-            dlg.set_filter(0);
+        if let Some(path) = self.path.as_deref() {
+            saveas::start_on(&mut dlg, path, self.quality);
         }
         self.saveas = Some(dlg);
     }
@@ -183,7 +179,6 @@ impl Paint {
             (Prompt::ReadOnly(then), Some(0)) | (Prompt::Update(then), Some(1)) => {
                 self.after_save = then;
                 self.saveas_dialog();
-                self.name_saveas();
                 Reply::redraw_all()
             }
             (Prompt::Update(_), Some(0)) if self.zip_save.running() => Reply::redraw_all(),
@@ -258,21 +253,6 @@ impl Paint {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         self.error(tr!("read-only", name = name.into_owned()));
         true
-    }
-
-    /// Save As on the picture's own name and type, for a file that takes no writes.
-    fn name_saveas(&mut self) {
-        let (Some(dlg), Some(path)) = (self.saveas.as_mut(), self.path.as_deref()) else {
-            return;
-        };
-        let Some(how) = saveas::still_of(path, self.quality) else {
-            return;
-        };
-        let Some(at) = saveas::types(self.quality).iter().position(|t| *t == how) else {
-            return;
-        };
-        dlg.set_file_name(&path.file_name().unwrap_or_default().to_string_lossy());
-        dlg.set_filter(at);
     }
 
     /// The picture's file and its type, when it is one Paint saves; a GIF, WebP or TIFF it

@@ -113,6 +113,21 @@ pub fn add_quality_row(dlg: &mut FileDlg, quality: u8) {
     dlg.set_extra_types(jpeg.into_iter().collect());
 }
 
+/// Starts `dlg` on `path`'s name and type; a type Save As does not write starts on its stem as a
+/// PNG.
+pub fn start_on(dlg: &mut FileDlg, path: &Path, quality: u8) {
+    let types = types(quality);
+    let own = still_of(path, quality).and_then(|how| types.iter().position(|t| *t == how));
+    let name = match own {
+        Some(_) => path.file_name().map(|n| n.to_string_lossy().into_owned()),
+        None => path
+            .file_stem()
+            .map(|s| format!("{}.{}", s.to_string_lossy(), types[0].extension())),
+    };
+    dlg.set_file_name(&name.unwrap_or_default());
+    dlg.set_filter(own.unwrap_or(0));
+}
+
 /// The JPEG quality `dlg`'s quality row shows.
 pub fn quality(dlg: &FileDlg) -> Option<u8> {
     dlg.extra()
