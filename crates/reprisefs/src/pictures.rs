@@ -107,9 +107,72 @@ pub fn roll() -> u32 {
     x
 }
 
+/// Whether `o` turns a picture a quarter, swapping its sides.
+pub fn quarter_turned(o: image::metadata::Orientation) -> bool {
+    use image::metadata::Orientation as O;
+    matches!(
+        o,
+        O::Rotate90 | O::Rotate270 | O::Rotate90FlipH | O::Rotate270FlipH
+    )
+}
+
+/// `c` turned and flipped as `o` says, as `image::DynamicImage::apply_orientation` turns a
+/// picture.
+pub fn oriented(
+    c: reprisekit::raster::Canvas,
+    o: image::metadata::Orientation,
+) -> reprisekit::raster::Canvas {
+    use image::metadata::Orientation as O;
+    let ccw =
+        |c: reprisekit::raster::Canvas, quarters| (0..quarters).fold(c, |c, _| c.rotate_ccw());
+    match o {
+        O::NoTransforms => c,
+        O::Rotate90 => ccw(c, 3),
+        O::Rotate180 => ccw(c, 2),
+        O::Rotate270 => ccw(c, 1),
+        O::FlipHorizontal => c.mirrored(),
+        O::FlipVertical => ccw(c.mirrored(), 2),
+        O::Rotate90FlipH => ccw(c, 3).mirrored(),
+        O::Rotate270FlipH => ccw(c, 1).mirrored(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_canvas_turns_as_the_image_crate_turns_a_picture() {
+        use image::metadata::Orientation as O;
+        let (w, h) = (3, 2);
+        let px = |x: u32, y: u32| 0xFF00_0000 | (y * w + x + 1);
+        let canvas = reprisekit::raster::Canvas::from_pixels(
+            w,
+            h,
+            (0..h).flat_map(|y| (0..w).map(move |x| px(x, y))).collect(),
+        );
+        let img = image::RgbaImage::from_fn(w, h, |x, y| image::Rgba(px(x, y).to_le_bytes()));
+        for v in 1..=8 {
+            let o = O::from_exif(v).unwrap();
+            let mut want = image::DynamicImage::ImageRgba8(img.clone());
+            want.apply_orientation(o);
+            let want = want.to_rgba8();
+            let got = oriented(canvas.clone(), o);
+            assert_eq!(
+                (got.width, got.height),
+                want.dimensions(),
+                "orientation {v}"
+            );
+            assert_eq!(quarter_turned(o), got.width != w, "orientation {v}");
+            for (x, y, p) in want.enumerate_pixels() {
+                assert_eq!(
+                    got.get(x as i32, y as i32),
+                    u32::from_le_bytes(p.0),
+                    "orientation {v} at {x},{y}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn a_wallpaper_format_is_told_by_content() {

@@ -400,7 +400,8 @@ fn fitted_from(w: u32, h: u32, pixel: impl Fn(u32, u32) -> u32) -> Vec<IconSourc
 const MAX_PICTURE_BYTES: u64 = 32 << 20;
 
 /// A picture or icon file a notification names by path, read once: a PNG, JPEG or SVG's sources
-/// as the icon loader draws it at each of [`super::NOTIFY_SIZES`], any other picture's (a WebP
+/// as the icon loader draws it at each of [`super::NOTIFY_SIZES`] turned upright by its Exif
+/// orientation, any other picture's (a WebP
 /// cover say) as [`image_sources`] gives; a raster past [`ICON_SIDE`] has its `whole`. Only a regular file is
 /// read, so a FIFO or device a sender names can't hold the caller.
 pub fn picture_file_sources(path: &Path) -> Picture {
@@ -410,9 +411,10 @@ pub fn picture_file_sources(path: &Path) -> Picture {
     use reprisekit::icontheme::{MAX_ICON_BYTES, decode_bytes, is_icon_file};
     let mut icon: Vec<IconSource> = Vec::new();
     if is_icon_file(path) && bytes.len() as u64 <= MAX_ICON_BYTES {
+        let turn = exif_orientation(&bytes);
         icon = (super::NOTIFY_SIZES.iter())
             .filter_map(|&px| decode_bytes(path, &bytes, px as u32, true))
-            .map(IconSource::from)
+            .map(|c| IconSource::from(reprisefs::pictures::oriented(c, turn)))
             .collect();
     }
     let Ok(img) = decode_picture(bytes) else {
@@ -437,6 +439,16 @@ pub fn picture_file_sources(path: &Path) -> Picture {
             whole: picture.whole,
         }
     }
+}
+
+/// The Exif orientation a PNG's or JPEG's `bytes` state, upright for anything else.
+fn exif_orientation(bytes: &[u8]) -> image::metadata::Orientation {
+    use image::ImageDecoder as _;
+    (image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format())
+        .ok()
+        .and_then(|r| r.into_decoder().ok())
+        .and_then(|mut d| d.orientation().ok())
+        .unwrap_or(image::metadata::Orientation::NoTransforms)
 }
 
 fn decode_picture(bytes: Vec<u8>) -> image::ImageResult<image::DynamicImage> {
@@ -869,6 +881,41 @@ mod tests {
             crate::tray::NOTIFY_SIZES.len(),
             "RGB rows of 6"
         );
+    }
+
+    /// An 8x4 JPEG, red left and blue right, tagged Exif orientation 6: red on top in every size.
+    #[test]
+    fn a_picture_files_icon_turns_upright_by_its_exif_orientation() {
+        use image::ImageEncoder as _;
+        let img = image::RgbImage::from_fn(8, 4, |x, _| {
+            image::Rgb(if x < 4 { [255, 0, 0] } else { [0, 0, 255] })
+        });
+        // A big-endian TIFF header and one IFD0 entry: Orientation (0x0112), SHORT, 1, value 6.
+        let exif = [
+            b'M', b'M', 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0,
+            0,
+        ];
+        let mut bytes = Vec::new();
+        let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 100);
+        enc.set_exif_metadata(exif.to_vec()).unwrap();
+        enc.write_image(img.as_raw(), 8, 4, image::ExtendedColorType::Rgb8)
+            .unwrap();
+        let dir = crate::harness::scratch();
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("notify-picture-turned.jpg");
+        std::fs::write(&path, bytes).unwrap();
+        let sources = picture_file_sources(&path).sources;
+        assert_eq!(sources.len(), crate::tray::NOTIFY_SIZES.len());
+        let red = |p: u32| p >> 16 & 0xFF > 0xC0 && p & 0xFF < 0x40;
+        let blue = |p: u32| p >> 16 & 0xFF < 0x40 && p & 0xFF > 0xC0;
+        for s in sources {
+            let (w, h) = (s.width as usize, s.height as usize);
+            let (top, bottom) = (s.pixels[h / 8 * w + w / 2], s.pixels[h * 7 / 8 * w + w / 2]);
+            assert!(
+                red(top) && blue(bottom),
+                "{w}x{h}: {top:08x} over {bottom:08x}"
+            );
+        }
     }
 
     #[test]
