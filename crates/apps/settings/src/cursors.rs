@@ -22,8 +22,6 @@ const ROLES: &[&[&str]] = &[
     &["nesw-resize", "fd_double_arrow", "size_bdiag"],
 ];
 
-const PREVIEW_MAX: u32 = 48;
-
 pub fn themes() -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for root in IconTheme::default_roots() {
@@ -96,9 +94,26 @@ fn ground(pointers: &[Canvas], (window, text): (Color, Color)) -> Color {
     }
 }
 
+/// The largest square cell of which a grid of every role fits `w` x `h`.
+fn largest_cell((w, h): (u32, u32)) -> u32 {
+    let n = ROLES.len() as u32;
+    (1..=n)
+        .map(|cols| (w / cols).min(h / n.div_ceil(cols)))
+        .max()
+        .unwrap_or(0)
+}
+
+/// The size `size` px pointers show at in a `w` x `h` preview: their own, or, where every role
+/// would not fit at it with an eighth of it between them, the largest that does.
+fn shown_size(size: u32, (w, h): (u32, u32)) -> u32 {
+    let most = largest_cell((w, h)) * 8 / 9;
+    size.min(most).max(1)
+}
+
 /// The preview bitmap, `w` x `h` at `scale`: `theme`'s pointers at `size` px (0 for 24) in equal
-/// cells, on `window` or, where the pointers read better on it, `text`. An empty `theme` is
-/// `default`; a missing pointer leaves its cell blank.
+/// cells, every one of them, smaller only where the preview holds them no other way
+/// ([`shown_size`]), on `window` or, where the pointers read better on it, `text`. An empty
+/// `theme` is `default`; a missing pointer leaves its cell blank.
 pub fn preview(
     theme: &str,
     size: i64,
@@ -108,9 +123,10 @@ pub fn preview(
 ) -> Canvas {
     let name = if theme.is_empty() { "default" } else { theme };
     let size = match size {
-        s if s > 0 => (s as u32).min(PREVIEW_MAX),
+        s if s > 0 => s.min(i64::from(u16::MAX)) as u32,
         _ => 24,
     };
+    let size = shown_size(size, (w, h));
     let theme = xcursor::CursorTheme::load(name);
     let pointers: Vec<Option<Canvas>> = ROLES
         .iter()
@@ -119,7 +135,17 @@ pub fn preview(
     cells(&pointers, size, (w, h), (window, text), scale)
 }
 
-/// [`preview`]'s bitmap of `pointers`, one per role, in cells for `size` px.
+/// The cells of a `w` x `h` preview of `size` px pointers: their side, how many make a row and
+/// how many rows. Pointers are half their size apart, closer where that leaves a role out.
+fn grid(size: u32, (w, h): (u32, u32)) -> (i32, i32, i32) {
+    let cell = (size + size / 2).min(largest_cell((w, h))).max(1) as i32;
+    let per_row = (w as i32 / cell).max(1);
+    let rows = (ROLES.len() as i32 + per_row - 1) / per_row;
+    (cell, per_row, rows)
+}
+
+/// [`preview`]'s bitmap of `pointers`, one per role, each clipped to its cell of [`grid`]'s for
+/// `size` px.
 fn cells(
     pointers: &[Option<Canvas>],
     size: u32,
@@ -131,9 +157,7 @@ fn cells(
     let shown: Vec<Canvas> = pointers.iter().flatten().cloned().collect();
     let ground = ground(&shown, (window, text));
     c.fill_rect(Rect::new(0, 0, w as i32, h as i32), ground);
-    let cell = (size + size / 2) as i32;
-    let per_row = (w as i32 / cell).max(1);
-    let rows = (ROLES.len() as i32 + per_row - 1) / per_row;
+    let (cell, per_row, rows) = grid(size, (w, h));
     let x0 = (w as i32 - per_row.min(ROLES.len() as i32) * cell) / 2;
     let y0 = ((h as i32 - rows * cell) / 2).max(0);
     for (i, p) in pointers.iter().enumerate() {
@@ -141,9 +165,11 @@ fn cells(
             continue;
         };
         let (col, row) = (i as i32 % per_row, i as i32 / per_row);
-        let x = x0 + col * cell + (cell - p.width as i32) / 2;
-        let y = y0 + row * cell + (cell - p.height as i32) / 2;
-        c.blit_over(x, y, p);
+        let at = Rect::new(x0 + col * cell, y0 + row * cell, cell, cell);
+        let x = at.x + (cell - p.width as i32) / 2;
+        let y = at.y + (cell - p.height as i32) / 2;
+        // A theme's image may be padded past its size: it stays in its own cell.
+        c.blit_over_clipped(x, y, p, at);
     }
     c
 }
@@ -217,6 +243,57 @@ mod tests {
         let c = cells(&pointers, 24, (240, 120), ground, 2);
         let got = [("Black on white 2".to_string(), reprisekit::pins::fnv(&c))];
         let file = reprisekit::crate_dir!().join("tests/pins/cursor_preview_2x.txt");
+        reprisekit::pins::check_file(&file, &got);
+    }
+
+    /// The preview's inside at 100% and 150% text.
+    const BOXES: [(u32, u32); 2] = [(330, 204), (495, 306)];
+
+    #[test]
+    fn every_role_shows_whole_at_every_size() {
+        for b in BOXES {
+            for size in [24, 32, 48, 64, 72, 96, 128] {
+                let (cell, per_row, rows) = grid(shown_size(size, b), b);
+                assert!(
+                    per_row * rows >= ROLES.len() as i32
+                        && per_row * cell <= b.0 as i32
+                        && rows * cell <= b.1 as i32,
+                    "{size} px in {b:?}: {per_row} x {rows} cells of {cell}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn pointers_keep_their_size_until_the_preview_is_full() {
+        let [small, large] = BOXES;
+        assert_eq!(shown_size(48, small), 48);
+        assert_eq!(
+            shown_size(96, small),
+            shown_size(64, small),
+            "both as large as fits"
+        );
+        assert_eq!(shown_size(48, large), 48);
+        assert_eq!(shown_size(64, large), 64);
+        assert!(
+            shown_size(96, large) > 64,
+            "96 px larger than 64 px at 150%"
+        );
+    }
+
+    #[test]
+    fn the_preview_of_large_pointers_pins() {
+        let theme = [image(24), image(96)];
+        let size = shown_size(96, BOXES[1]);
+        let pointers: Vec<Option<Canvas>> =
+            (0..ROLES.len()).map(|_| pick(&theme, size, 1)).collect();
+        let ground = (Color::rgb(0xFF, 0xFF, 0xFF), Color::rgb(0, 0, 0));
+        let c = cells(&pointers, size, BOXES[1], ground, 1);
+        let got = [(
+            "Black on white 96 at 150%".to_string(),
+            reprisekit::pins::fnv(&c),
+        )];
+        let file = reprisekit::crate_dir!().join("tests/pins/cursor_preview_large.txt");
         reprisekit::pins::check_file(&file, &got);
     }
 

@@ -15,6 +15,7 @@ use reprisekit::controls::form::{Control, Form, Item};
 use reprisekit::controls::listbox::ListBox;
 use reprisekit::keycap::shown_chord;
 use reprisekit::raster::Rect;
+use reprisekit::theme::TextUnits;
 use reprisekit::tr;
 use reprisekit::trackbar::{self, TrackBar};
 
@@ -516,7 +517,8 @@ pub fn cursor(a: Area, cursor_themes: &[String]) -> Form {
                 frame: 2,
                 sharp: None,
             },
-        ),
+        )
+        .grows(),
     ])
 }
 
@@ -524,9 +526,10 @@ fn preview(a: Area) -> Rect {
     Rect::new(GX, 160, a.gw(), 208 + a.dh)
 }
 
-pub fn preview_size(a: Area) -> (u32, u32) {
+/// The inside of the Cursor preview's frame, grown with the text by `u`.
+pub fn preview_size(a: Area, u: TextUnits) -> (u32, u32) {
     let r = preview(a);
-    (r.width as u32 - 4, r.height as u32 - 4)
+    (u.len(r.width - 4) as u32, u.len(r.height - 4) as u32)
 }
 
 /// The StickyKeys controls that grey with its check box, the SlowKeys, BounceKeys and MouseKeys ones.

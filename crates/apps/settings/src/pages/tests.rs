@@ -707,7 +707,13 @@ fn render_the_pages() {
     let mut sheet = with(&two);
     fill_layouts(&mut sheet, &two, &reg(), "us", Some(1));
     let ground = (theme.colors.window, theme.colors.window_text);
-    let pic = crate::cursors::preview("Adwaita", 32, preview_size(Area::MIN), ground, 1);
+    let pic = crate::cursors::preview(
+        "Adwaita",
+        32,
+        preview_size(Area::MIN, reprisekit::theme::TextUnits::ONE),
+        ground,
+        1,
+    );
     sheet.pages[Page::Cursor.index()].set_picture(CURSOR_PREVIEW, pic);
     backgroundpage::show(
         &mut sheet.pages[Page::Background.index()],
