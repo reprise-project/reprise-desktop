@@ -451,9 +451,27 @@ impl State {
     }
 
     /// Where `w` is: its normal frame rect relative to the output under it, that output's
-    /// monitor, and whether it is maximized. A snapped window's frame is its zone.
+    /// monitor, and whether it is maximized. A snapped window's frame is its zone. A window a
+    /// layout change moved or cut is where the user had it ([`Window::user_normal_frame`]).
     pub fn frame_of(&self, w: WindowId) -> Option<Remembered> {
         let win = self.win(w)?;
+        let text_size = win.sized_text_size(self.config.accessibility.text_size);
+        if let Some(k) = win.user_way()
+            && let Some(home) = &k.home
+        {
+            let r = win.user_normal_frame();
+            return Some(Remembered {
+                output: crate::outputset::MonitorId(home.id.clone()),
+                x: k.at.0,
+                y: k.at.1,
+                width: r.width,
+                height: r.height,
+                maximized: win.maximized,
+                text_size,
+                client: false,
+                picked: false,
+            });
+        }
         let normal = win.normal_frame();
         let (cx, cy) = (normal.x + normal.width / 2, normal.y + normal.height / 2);
         let out = self.output_at(cx as f64, cy as f64)?;

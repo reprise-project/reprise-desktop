@@ -163,6 +163,7 @@ pub fn is_held(state: &State, w: WindowId) -> bool {
 /// Each window in `console.held` goes home on `outs`, else to `outs[0]` at its relative place; a
 /// snap group follows its first homed member. With no `outs` they keep waiting.
 fn land(state: &mut State, outs: Vec<Output>) {
+    state.forget_layout();
     if outs.is_empty() {
         return;
     }

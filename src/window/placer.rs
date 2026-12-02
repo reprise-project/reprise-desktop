@@ -1,0 +1,741 @@
+//! The one owner of a normal window's place and size across layout changes ([`super::way`]).
+
+use reprisekit::classic::frame::FrameGeometry;
+use smithay::output::Output;
+
+use super::way::{self, Laid, Screen, Way};
+use super::{Window, WindowId};
+use crate::compositor::State;
+use crate::raster::Rect;
+
+/// A layout or work-area change cuts a frame to the room it leaves (and gives the size back).
+const LAYOUT_CUTS: bool = true;
+/// A program growing past the work area on its own is moved back in, never cut.
+const GROWTH_CUTS: bool = false;
+
+/// The restore rects a way keeps: `saved`, `saved_fullscreen`, `snapped`.
+const RESTORES: usize = 3;
+
+/// What a pass decided for one frame.
+struct Plan {
+    frame: Rect,
+    area: Rect,
+    room: Rect,
+    /// The user's place, translated; for a lodged frame, centred on the output it is lodged on.
+    base: (i32, i32),
+    lodged: bool,
+    /// It starts from the spot an earlier pass gave it, or spacing moved it: it keeps that spot.
+    spot: bool,
+    /// It lands off where it started, so it is spaced from other windows along these axes.
+    displaced: Option<(bool, bool)>,
+    /// Its room changed since it was last laid out, so the frame may be cut.
+    cut: bool,
+    /// The frame's chrome, and the client size it has or was last asked for.
+    chrome: (i32, i32),
+    pending: (i32, i32),
+    /// The client size to ask for, when it differs from `pending`.
+    ask: Option<(i32, i32)>,
+}
+
+impl Window {
+    fn restore_rect(&mut self, i: usize) -> &mut Option<Rect> {
+        match i {
+            0 => &mut self.saved,
+            1 => &mut self.saved_fullscreen,
+            _ => &mut self.snapped,
+        }
+    }
+
+    /// The frame its normal state has at the user's place: [`Window::normal_frame`] with each
+    /// rect a layout change moved or cut taken back to where the user had it.
+    pub fn user_normal_frame(&self) -> Rect {
+        let normal = self.normal_frame();
+        let Some(k) = self.user_way() else {
+            return normal;
+        };
+        let r = k.user_frame();
+        // An uncut window's size is its own, which its program may have changed since.
+        match self.maximized || self.fullscreen || k.cut {
+            true => r,
+            false => Rect::new(r.x, r.y, normal.width, normal.height),
+        }
+    }
+
+    /// The way of the frame its normal state has, when a layout change keeps it from there and
+    /// nothing moved it since.
+    pub fn user_way(&self) -> Option<&Way> {
+        let k = match (self.fullscreen, self.maximized) {
+            (true, false) => self.restore_ways[1].as_ref(),
+            (_, true) => self.restore_ways[0].as_ref(),
+            _ => self.way.as_ref(),
+        };
+        let normal = self.normal_frame();
+        k.filter(|k| {
+            k.put
+                .is_none_or(|(p, _)| (p.x, p.y) == (normal.x, normal.y))
+        })
+    }
+}
+
+impl State {
+    /// Each output in the layout but copies (in lock mode only the Remote ones), as ways see it.
+    pub(crate) fn laid_now(&self) -> Vec<Laid> {
+        let remote = crate::console::remote_side(self);
+        (self.monitors().into_iter())
+            .filter(|(o, _)| reprisescene::copied(o).is_none())
+            .filter(|(o, _)| !remote || crate::virtualout::is_remote(o))
+            .map(|(o, id)| Laid {
+                screen: Screen {
+                    id: id.0,
+                    connector: o.name(),
+                },
+                b: self.layout_box(Some(&o)),
+                area: self.usable_area(Some(&o)),
+            })
+            .collect()
+    }
+
+    /// The layout and text size of the last pass, against which ways read where windows were;
+    /// before the first pass, the ones now.
+    fn laid_before(&self) -> (Vec<Laid>, u32) {
+        match self.laid.is_empty() {
+            true => (self.laid_now(), self.config.accessibility.text_size),
+            false => (self.laid.clone(), self.laid_text),
+        }
+    }
+
+    /// The output a window whose home went is lodged on: the one the pointer is on (in the
+    /// layout before the change, while that output stays), else the nearest to it.
+    pub(crate) fn lodge_on(&self, now: &[Laid]) -> Option<Screen> {
+        let pos = self.pointer_location();
+        let (px, py) = (pos.x.floor() as i32, pos.y.floor() as i32);
+        let was = (self.laid.iter()).find(|l| l.b.contains(px, py));
+        if let Some(l) = was.and_then(|l| way::find(now, &l.screen)) {
+            return Some(l.screen.clone());
+        }
+        let boxes: Vec<Rect> = now.iter().map(|l| l.b).collect();
+        let (x, y) = crate::output::closest_point(&boxes, (pos.x, pos.y))?;
+        let (x, y) = (x.floor() as i32, y.floor() as i32);
+        (now.iter().find(|l| l.b.contains(x, y)))
+            .or_else(|| now.first())
+            .map(|l| l.screen.clone())
+    }
+
+    /// The output `w`'s way puts it on, when it has a way and that output is laid out.
+    pub(crate) fn way_output(&self, w: WindowId) -> Option<Output> {
+        let way = self.win(w)?.way.as_ref()?;
+        let now = self.laid_now();
+        let on = (way.home.as_ref().and_then(|s| way::find(&now, s)))
+            .or_else(|| way.lodged.as_ref().and_then(|s| way::find(&now, s)))?;
+        let name = &on.screen.connector;
+        self.scene
+            .outputs()
+            .iter()
+            .find(|o| o.name() == *name)
+            .cloned()
+    }
+
+    /// The point of frame `r` that stands for `win`'s caption buttons: its title bar's right
+    /// end, or the top right corner of a frame the client draws.
+    fn buttons(&self, win: &Window, r: Rect) -> (i32, i32) {
+        if !win.has_frame() {
+            return (r.right() - 8.min(r.width / 2), r.y + 8.min(r.height / 2));
+        }
+        let m = &self.config.theme.metrics;
+        let (bar, edge) = (m.caption_height, m.frame_width);
+        (r.right() - edge - bar / 2, r.y + edge + bar / 2)
+    }
+
+    /// Whether `w` is drawn now: on the current desktop, not minimized, not a hidden tab.
+    fn shown_now(&self, w: &Window) -> bool {
+        !w.minimized && self.on_current_desktop(w.id) && !self.tabs.groups.is_hidden(w.id)
+    }
+
+    /// The caption-button points of the normal windows drawn now, but `except`.
+    fn held_buttons(&self, except: &[WindowId]) -> Vec<(i32, i32)> {
+        (self.windows.iter())
+            .filter(|x| x.mapped && !x.override_redirect && !except.contains(&x.id))
+            .filter(|x| !x.maximized && !x.fullscreen && self.shown_now(x))
+            .map(|x| self.buttons(x, x.unshaded_frame()))
+            .collect()
+    }
+
+    /// The windows a pass places: mapped, not X11 menus, not held by lock mode.
+    fn placeable(&self) -> Vec<WindowId> {
+        (self.windows.iter())
+            .filter(|w| w.mapped && !w.override_redirect)
+            .filter(|w| !crate::console::homes::is_held(self, w.id))
+            .map(|w| w.id)
+            .collect()
+    }
+
+    /// `w`'s way, from its frame against `laid` when it has none or is no longer where the last
+    /// pass put it (it was moved since).
+    fn kept_way(&self, w: WindowId, laid: &[Laid], text: u32) -> Option<Way> {
+        let win = self.win(w)?;
+        let r = win.unshaded_frame();
+        let at = (win.way.as_ref()).filter(|k| k.put.is_none_or(|(p, _)| (p.x, p.y) == (r.x, r.y)));
+        if let Some(k) = at {
+            return Some(k.clone());
+        }
+        let client = (win.client_w, win.client_h);
+        Some(Way::of(r, client, text, laid, self.buttons(win, r)))
+    }
+
+    /// Give each placeable window a way against the layout of the last pass, before a change
+    /// moves or grows its frame (a look or text size change relayouts them first).
+    pub(crate) fn note_ways(&mut self) {
+        let (laid, text) = self.laid_before();
+        for w in self.placeable() {
+            if self.tabs.groups.is_hidden(w) {
+                continue;
+            }
+            let way = self.kept_way(w, &laid, text);
+            if let Some(win) = self.win_mut(w) {
+                win.way = way;
+            }
+        }
+    }
+
+    /// The pass after a change of outputs, scales, work areas or look (module header of
+    /// [`super::way`]). Returns the xdg windows asked for a size, whose configure the caller
+    /// sends with their bounds.
+    pub(crate) fn place_all(&mut self) -> Vec<WindowId> {
+        let now = self.laid_now();
+        let lock = crate::console::remote_side(self);
+        if lock {
+            // Homes already put windows into this layout: their ways read them against it.
+            self.laid.clear();
+        }
+        self.note_ways();
+        let (before, text) = self.laid_before();
+        let pointer = self.lodge_on_unless_locked(&now);
+        let changed = before != now;
+        let mut asked = Vec::new();
+        let mut displaced = Vec::new();
+        for w in self.placeable() {
+            self.place_restores(w, (&before, text), &now, &pointer);
+            let Some(win) = self.win(w) else {
+                continue;
+            };
+            if self.tabs.groups.is_hidden(w) {
+                continue;
+            }
+            if self.interaction.acts_on(w) || win.resize_anchor.is_some() {
+                if let Some(k) = self.win_mut(w).and_then(|x| x.way.as_mut()) {
+                    k.spanned |= changed;
+                }
+                continue;
+            }
+            if win.maximized || win.fullscreen {
+                self.lodge_fitted(w, &now, &pointer);
+                continue;
+            }
+            let Some(mut way) = win.way.clone() else {
+                continue;
+            };
+            if win.snapped.is_some() || self.wm.snap.group_of(w).is_some() {
+                // Lock mode's homes put zones without a way, their size maybe still on its way:
+                // then a group goes by its output, a snapped window by its frame's origin.
+                let home = way.home.as_ref().and_then(|s| way::find(&now, s));
+                let r = win.unshaded_frame();
+                let live = home.is_some()
+                    || match self.wm.snap.group_output(w) {
+                        Some(o) => now.iter().any(|l| l.screen.connector == o),
+                        None => now.iter().any(|l| l.b.contains(r.x, r.y)),
+                    };
+                if live {
+                    continue;
+                }
+                self.wm.snap.leave_group(w);
+                if let Some(win) = self.win_mut(w) {
+                    win.snapped = None;
+                }
+            }
+            let Some(plan) = self.plan(w, &mut way, &now, &pointer, LAYOUT_CUTS) else {
+                // In lock mode a window off the Remote outputs is homes' to move.
+                if lock && let Some(win) = self.win_mut(w) {
+                    win.way = None;
+                }
+                continue;
+            };
+            match plan.displaced {
+                Some(_) => displaced.push((w, way, plan)),
+                None => {
+                    if self.apply(w, way, &plan) {
+                        asked.push(w);
+                    }
+                }
+            }
+        }
+        let movers: Vec<WindowId> = displaced.iter().map(|d| d.0).collect();
+        let mut held = self.held_buttons(&movers);
+        for (w, way, mut plan) in displaced {
+            self.space(w, &mut plan, &held);
+            if let Some(win) = self.win(w)
+                && self.shown_now(win)
+            {
+                held.push(self.buttons(win, plan.frame));
+            }
+            if self.apply(w, way, &plan) {
+                asked.push(w);
+            }
+        }
+        self.laid = now;
+        self.laid_text = self.config.accessibility.text_size;
+        asked
+    }
+
+    /// [`State::lodge_on`], except in lock mode, where homes moves windows between outputs.
+    fn lodge_on_unless_locked(&self, now: &[Laid]) -> Option<Screen> {
+        match crate::console::remote_side(self) {
+            true => None,
+            false => self.lodge_on(now),
+        }
+    }
+
+    /// Step `plan`'s displaced frame clear of the caption-button points in `held`
+    /// ([`way::spaced`]), cutting it only where the plan may cut and the client's limits allow.
+    fn space(&self, w: WindowId, plan: &mut Plan, held: &[(i32, i32)]) {
+        let (Some(win), Some(axes)) = (self.win(w), plan.displaced) else {
+            return;
+        };
+        let step = self.config.theme.metrics.cascade_step;
+        let (chrome, limits, cut) = (plan.chrome, win.size_limits(), plan.cut);
+        let fits = |s: (i32, i32)| {
+            let client = (s.0 - chrome.0, s.1 - chrome.1);
+            cut && crate::snap::commit_size(client, limits) == client
+        };
+        let buttons = |r| self.buttons(win, r);
+        let spot = way::spaced(plan.frame, axes, plan.room, step, held, buttons, fits);
+        if (spot.width, spot.height) != (plan.frame.width, plan.frame.height) {
+            let client = (spot.width - chrome.0, spot.height - chrome.1);
+            plan.ask = (client != plan.pending).then_some(client);
+        }
+        plan.spot |= spot != plan.frame;
+        plan.frame = spot;
+    }
+
+    /// Where a frame goes for `way` on `now` (`cuts`: may a change of its room cut it).
+    fn plan(
+        &self,
+        w: WindowId,
+        way: &mut Way,
+        now: &[Laid],
+        pointer: &Option<Screen>,
+        cuts: bool,
+    ) -> Option<Plan> {
+        let win = self.win(w)?;
+        let usable = |l: &&Laid| l.area.width > 0 && l.area.height > 0;
+        let home = (way.home.as_ref())
+            .and_then(|s| way::find(now, s))
+            .filter(usable);
+        let lodged = match home {
+            Some(_) => None,
+            None => (way.lodged.as_ref())
+                .and_then(|s| way::find(now, s))
+                .filter(usable)
+                .or_else(|| {
+                    pointer
+                        .as_ref()
+                        .and_then(|s| way::find(now, s))
+                        .filter(usable)
+                }),
+        };
+        way.lodged = lodged.map(|l| l.screen.clone());
+        let on = home.or(lodged)?;
+        if let Some(h) = home {
+            way.home_box = h.b;
+        }
+        let over = if home.is_some() { way.over } else { [0; 4] };
+        let cur = win.unshaded_frame();
+        let own = (win.client_w, win.client_h);
+        let pending = (win.xdg())
+            .filter(|_| win.size_pending())
+            .and_then(|t| t.with_pending_state(|s| s.size))
+            .map_or(own, |s| (s.w, s.h));
+        let chrome = (cur.width - own.0, cur.height - own.1);
+        let now_size = (pending.0 + chrome.0, pending.1 + chrome.1);
+        let same_room = way.under == Some((on.area, chrome));
+        let cut = cuts && !same_room;
+        // A room change at the text size the user's size was taken at gives that size back.
+        let regrow = cut && way.text == self.config.accessibility.text_size;
+        let want = match regrow {
+            true => (way.client.0 + chrome.0, way.client.1 + chrome.1),
+            false => now_size,
+        };
+        // A client that answered this ask with another size keeps that one.
+        let refused = |client| win.last_ask == Some((client, on.area)) && !win.size_pending();
+        let sized = |room: Rect| {
+            let size = way::fitted(want, room, cut);
+            if size == now_size {
+                return (size, None);
+            }
+            let client = (size.0 - chrome.0, size.1 - chrome.1);
+            let client = crate::snap::commit_size(client, win.size_limits());
+            if client != pending && refused(client) {
+                return (now_size, None);
+            }
+            let size = (client.0 + chrome.0, client.1 + chrome.1);
+            (size, (client != pending).then_some(client))
+        };
+        let mut room = way::room(on.area, over);
+        let (mut size, mut ask) = sized(room);
+        let base = match home {
+            Some(h) => (h.b.x + way.at.0, h.b.y + way.at.1),
+            None => (
+                on.area.x + (on.area.width - size.0) / 2,
+                on.area.y + (on.area.height - size.1) / 2,
+            ),
+        };
+        let kept = way.spot.filter(|_| same_room);
+        let start = kept.unwrap_or(base);
+        let mut at = way::held(start, size, room);
+        let on_screen = |p: (i32, i32)| now.iter().any(|l| l.b.contains(p.0, p.1));
+        let frame = |at: (i32, i32), size: (i32, i32)| Rect::new(at.0, at.1, size.0, size.1);
+        if home.is_some() && way.reach && !on_screen(self.buttons(win, frame(at, size))) {
+            room = way::room(on.area, [over[0], 0, 0, over[3]]);
+            (size, ask) = sized(room);
+            at = way::held(start, size, room);
+        }
+        let lodged = home.is_none();
+        let displaced = Some((at.0 != start.0, at.1 != start.1))
+            .filter(|a| a.0 || a.1)
+            .or((lodged && kept.is_none()).then_some((true, true)));
+        Some(Plan {
+            frame: frame(at, size),
+            area: on.area,
+            room,
+            base,
+            lodged,
+            spot: kept.is_some(),
+            displaced,
+            cut,
+            chrome,
+            pending,
+            ask,
+        })
+    }
+
+    /// Put `w` where `plan` says and keep `way` while it is off the user's place. Returns
+    /// whether an xdg size was asked.
+    fn apply(&mut self, w: WindowId, mut way: Way, plan: &Plan) -> bool {
+        let Some(win) = self.win(w) else {
+            return false;
+        };
+        let cur = win.unshaded_frame();
+        let asked = plan.ask.is_some_and(|c| self.ask_size(w, c, plan.area));
+        if let Some(c) = plan.ask {
+            way.cut = c.0 < way.client.0 || c.1 < way.client.1;
+        }
+        let origin = (plan.frame.x, plan.frame.y);
+        way.put = Some((plan.frame, plan.area));
+        way.under = Some((plan.area, plan.chrome));
+        way.spot = (plan.lodged || plan.spot).then_some(origin);
+        let back = !plan.lodged && !way.cut && origin == plan.base;
+        if let Some(win) = self.win_mut(w) {
+            win.way = (!back || way.spanned).then_some(way);
+        }
+        if origin != (cur.x, cur.y) {
+            self.move_to(w, origin.0, origin.1);
+        }
+        asked
+    }
+
+    /// [`State::apply`] outside a pass: the move, the bounds and any ask go in one configure.
+    fn apply_now(&mut self, w: WindowId, way: Way, plan: &Plan) {
+        let was = std::mem::replace(&mut self.placing, true);
+        let asked = self.apply(w, way, plan);
+        self.set_bounds(w);
+        self.placing = was;
+        self.send_placed(w, asked);
+    }
+
+    /// Ask `w` for client size `size` for work area `area`, unless the last ask under that area
+    /// was the same one (a client that took another size keeps it). Returns whether an xdg
+    /// configure waits to be sent.
+    fn ask_size(&mut self, w: WindowId, size: (i32, i32), area: Rect) -> bool {
+        let Some(win) = self.win_mut(w) else {
+            return false;
+        };
+        if win.last_ask == Some((size, area)) {
+            return false;
+        }
+        win.last_ask = Some((size, area));
+        if win.x11().is_some() {
+            self.configure_x11(w, size.0, size.1);
+            return false;
+        }
+        let Some(t) = self.win(w).and_then(Window::xdg) else {
+            return false;
+        };
+        t.with_pending_state(|s| s.size = Some(size.into()));
+        true
+    }
+
+    /// Send `w` the configure a pass left pending: its bounds, and the size it was asked
+    /// (`asked`), whose serial an ack then answers.
+    pub(crate) fn send_placed(&mut self, w: WindowId, asked: bool) {
+        let Some(t) = self.win(w).and_then(Window::xdg) else {
+            return;
+        };
+        if !t.is_initial_configure_sent() {
+            return;
+        }
+        let sent = t.send_pending_configure();
+        if asked
+            && let Some(serial) = sent
+            && let Some(win) = self.win_mut(w)
+        {
+            win.size_serial = Some(serial);
+            win.ask_open = true;
+        }
+    }
+
+    /// A maximized or fullscreen `w` stays on its home, or goes to the output it is lodged on
+    /// while that is gone; `refit_maximized` then fits it there.
+    fn lodge_fitted(&mut self, w: WindowId, now: &[Laid], pointer: &Option<Screen>) {
+        let Some(win) = self.win(w) else {
+            return;
+        };
+        let Some(mut way) = win.way.clone() else {
+            return;
+        };
+        let home = (way.home.as_ref()).and_then(|s| way::find(now, s));
+        let lodged = match home {
+            Some(_) => None,
+            None => (way.lodged.as_ref())
+                .and_then(|s| way::find(now, s))
+                .or_else(|| pointer.as_ref().and_then(|s| way::find(now, s))),
+        };
+        let Some(on) = home.or(lodged) else {
+            return;
+        };
+        way.lodged = lodged.map(|l| l.screen.clone());
+        let to = if win.fullscreen { on.b } else { on.area };
+        let r = win.frame_rect();
+        let inside = to.contains(r.x + r.width / 2, r.y + r.height / 2);
+        // The fit puts the frame at `to`'s origin: a frame found elsewhere later was moved.
+        way.put = Some((Rect::new(to.x, to.y, to.width, to.height), to));
+        if let Some(win) = self.win_mut(w) {
+            if !inside {
+                (win.x, win.y) = (to.x, to.y);
+            }
+            win.way = lodged.is_some().then_some(way);
+        }
+    }
+
+    /// Place `w`'s restore rects as frames (no spacing, no asks), from their own ways.
+    fn place_restores(
+        &mut self,
+        w: WindowId,
+        (before, text): (&[Laid], u32),
+        now: &[Laid],
+        pointer: &Option<Screen>,
+    ) {
+        let m = self.config.theme.metrics.clone();
+        for i in 0..RESTORES {
+            let Some(win) = self.win_mut(w) else {
+                return;
+            };
+            let Some(r) = *win.restore_rect(i) else {
+                win.restore_ways[i] = None;
+                continue;
+            };
+            let kept = (win.restore_ways[i].take()).filter(|k| k.put.is_some_and(|(p, _)| p == r));
+            let Some(win) = self.win(w) else {
+                return;
+            };
+            let mut way = kept.unwrap_or_else(|| {
+                let client = FrameGeometry::client_size_for_total(
+                    &m,
+                    r.width,
+                    r.height,
+                    false,
+                    win.normal_chrome(),
+                );
+                Way::of(r, client, text, before, self.buttons(win, r))
+            });
+            let home = (way.home.as_ref()).and_then(|s| way::find(now, s));
+            let lodged = match home {
+                Some(_) => None,
+                None => (way.lodged.as_ref())
+                    .and_then(|s| way::find(now, s))
+                    .or_else(|| pointer.as_ref().and_then(|s| way::find(now, s))),
+            };
+            way.lodged = lodged.map(|l| l.screen.clone());
+            let Some(on) = home.or(lodged) else {
+                if let Some(win) = self.win_mut(w) {
+                    win.restore_ways[i] = Some(way);
+                }
+                continue;
+            };
+            let to = match home {
+                Some(h) => {
+                    way.home_box = h.b;
+                    let room = way::room(h.area, way.over);
+                    let size = way::fitted(way.size, room, true);
+                    let at = way::held((h.b.x + way.at.0, h.b.y + way.at.1), size, room);
+                    Rect::new(at.0, at.1, size.0, size.1)
+                }
+                None => {
+                    let (fw, fh) = way::fitted(way.size, on.area, true);
+                    let a = on.area;
+                    Rect::new(a.x + (a.width - fw) / 2, a.y + (a.height - fh) / 2, fw, fh)
+                }
+            };
+            way.put = Some((to, on.area));
+            way.cut = to.width < way.size.0 || to.height < way.size.1;
+            let chrome = (way.size.0 - way.client.0, way.size.1 - way.client.1);
+            way.under = Some((on.area, chrome));
+            way.spot = home.is_none().then_some((to.x, to.y));
+            let back = home.is_some() && to == way.user_frame();
+            if let Some(win) = self.win_mut(w) {
+                *win.restore_rect(i) = Some(to);
+                win.restore_ways[i] = (!back).then_some(way);
+            }
+        }
+    }
+
+    /// After `w` committed a size of its own (it was `was`): moved back where its way allows,
+    /// never cut; one the user is sizing or that a state fits stays.
+    pub(super) fn place_one(&mut self, w: WindowId, was: Rect) {
+        let Some(win) = self.win(w) else {
+            return;
+        };
+        let user = win.resize_anchor.is_some()
+            || win.maximized
+            || win.fullscreen
+            || win.snapped.is_some()
+            || self.wm.snap.group_of(w).is_some()
+            || self.interaction.acts_on(w)
+            || self.wm.snap.follows_drag(w)
+            || self.tabs.groups.is_hidden(w)
+            || crate::console::homes::is_held(self, w);
+        if user {
+            return;
+        }
+        let now = self.laid_now();
+        let at = |k: &&Way| k.put.is_none_or(|(p, _)| (p.x, p.y) == (was.x, was.y));
+        let text = self.config.accessibility.text_size;
+        let own = (win.client_w, win.client_h);
+        let mut way = match win.way.as_ref().filter(at) {
+            // At the user's text size the program's new size is its own; a cut one keeps the
+            // larger of the two.
+            Some(k) if k.text == text => {
+                let mut k = k.clone();
+                k.client = match k.cut {
+                    true => (k.client.0.max(own.0), k.client.1.max(own.1)),
+                    false => own,
+                };
+                k.cut = own.0 < k.client.0 || own.1 < k.client.1;
+                k
+            }
+            Some(k) => k.clone(),
+            None => Way::of(was, own, text, &now, self.buttons(win, was)),
+        };
+        let pointer = self.lodge_on_unless_locked(&now);
+        let Some(mut plan) = self.plan(w, &mut way, &now, &pointer, GROWTH_CUTS) else {
+            return;
+        };
+        let held = self.held_buttons(&[w]);
+        self.space(w, &mut plan, &held);
+        self.apply_now(w, way, &plan);
+    }
+
+    /// The user ended a move or size of `w`: a press that moved nothing keeps the way, a move drops
+    /// it; a way a change met mid-move keeps its home and the smaller overhang per edge.
+    pub(crate) fn user_placed(&mut self, w: WindowId) {
+        let Some(win) = self.win_mut(w) else {
+            return;
+        };
+        let Some(mut old) = win.way.take() else {
+            return;
+        };
+        let r = win.unshaded_frame();
+        let now = self.laid_now();
+        let pointer = self.lodge_on_unless_locked(&now);
+        if old.put.is_none_or(|(p, _)| (p.x, p.y) == (r.x, r.y)) {
+            if !std::mem::take(&mut old.spanned) {
+                if let Some(win) = self.win_mut(w) {
+                    win.way = Some(old);
+                }
+                return;
+            }
+            if let Some(plan) = self.plan(w, &mut old, &now, &pointer, LAYOUT_CUTS) {
+                self.apply_now(w, old, &plan);
+            }
+            return;
+        }
+        if !old.spanned {
+            return;
+        }
+        let Some(win) = self.win(w) else {
+            return;
+        };
+        let r = win.unshaded_frame();
+        let text = self.config.accessibility.text_size;
+        let mut way = Way::of(
+            r,
+            (win.client_w, win.client_h),
+            text,
+            &now,
+            self.buttons(win, r),
+        );
+        let (cx, cy) = (r.x + r.width / 2, r.y + r.height / 2);
+        let home = (old.home.as_ref()).and_then(|s| way::find(&now, s));
+        if let Some(h) = home.filter(|h| h.b.contains(cx, cy)) {
+            let over = way::overhang(r, h.area);
+            way.home = old.home.clone();
+            way.home_box = h.b;
+            way.at = (r.x - h.b.x, r.y - h.b.y);
+            way.over = std::array::from_fn(|i| over[i].min(old.over[i]));
+        }
+        // The layout changed under the user's hand: the frame takes the room it has now.
+        way.under = None;
+        if let Some(plan) = self.plan(w, &mut way, &now, &pointer, LAYOUT_CUTS) {
+            self.apply_now(w, way, &plan);
+        }
+    }
+
+    /// Lock mode's homes put windows into the coming layout themselves: the ways and the last
+    /// pass's layout go, so the next pass takes every frame as placed there.
+    pub(crate) fn forget_layout(&mut self) {
+        self.laid.clear();
+        for win in self.windows.iter_mut() {
+            win.way = None;
+            win.restore_ways = Default::default();
+        }
+    }
+
+    /// `to` took over `from`'s box (standby): ways and the last pass's layout name `to` instead.
+    pub(crate) fn inherit_homes(&mut self, to: &Output, from: &Output) {
+        let ids = crate::outputlayouts::monitor_ids(&[to]);
+        let to = Screen {
+            id: ids.into_iter().next().unwrap_or_else(|| to.name()),
+            connector: to.name(),
+        };
+        let from = from.name();
+        let Some(was) = (self.laid.iter()).find(|l| l.screen.connector == from) else {
+            return;
+        };
+        let was = was.screen.clone();
+        let swap = |s: &mut Option<Screen>| {
+            if s.as_ref() == Some(&was) {
+                *s = Some(to.clone());
+            }
+        };
+        for win in self.windows.iter_mut() {
+            for k in std::iter::once(&mut win.way)
+                .chain(win.restore_ways.iter_mut())
+                .flatten()
+            {
+                swap(&mut k.home);
+                swap(&mut k.lodged);
+            }
+        }
+        for l in self.laid.iter_mut().filter(|l| l.screen == was) {
+            l.screen = to.clone();
+        }
+    }
+}

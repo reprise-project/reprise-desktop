@@ -1088,7 +1088,7 @@ impl XwmHandler for State {
             Some(id) => {
                 let fitted = self.win(id).is_some_and(|w| w.maximized || w.fullscreen);
                 if !fitted && (cw, ch) != (last.size.w, last.size.h) {
-                    self.request_size(id, cw, ch);
+                    self.request_size_kept(id, cw, ch);
                 }
             }
             None => {

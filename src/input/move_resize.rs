@@ -31,7 +31,6 @@ impl State {
         };
         let free = !win.maximized && !win.fullscreen;
         if let Some(win) = self.win_mut(w) {
-            win.pushed = None;
             win.carried = None;
         }
         self.tabs.forget_torn();
@@ -150,9 +149,8 @@ impl State {
             return;
         };
         let start = win.frame_rect();
-        win.rescued = None;
-        win.pushed = None;
         win.carried = None;
+        win.way = None;
         win.resize_anchor = Some(ResizeAnchor {
             edges,
             right: start.right(),
@@ -210,6 +208,7 @@ impl State {
                 let restore = start.restore_rect(was_snapped);
                 self.end_move(window, snap, restore, bar && moved);
                 self.remember_file_dialog(window, true);
+                self.user_placed(window);
             }
             Interaction::Resize { window, .. } => {
                 // `resize_anchor` deliberately survives the release: the

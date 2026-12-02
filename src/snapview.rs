@@ -246,6 +246,7 @@ impl State {
             win.carried = None;
             if win.snapped.is_none() {
                 win.snapped = Some(frame);
+                win.restore_ways[2] = win.way.take();
             }
         }
         self.move_to(w, x, y);
@@ -1022,11 +1023,12 @@ impl State {
         };
         let (cw, ch) =
             FrameGeometry::client_size_for_total(m, prev.width, prev.height, false, chrome);
-        self.move_to(w, prev.x, prev.y);
         if let Some(win) = self.win_mut(w) {
             win.resize_anchor = None;
+            win.way = win.restore_ways[2].take();
         }
-        self.request_size(w, cw, ch);
+        self.move_to(w, prev.x, prev.y);
+        self.request_size_kept(w, cw, ch);
     }
 
     /// Fill `zone` with `w` from the snap picker or assist, focused and raised; minimized or

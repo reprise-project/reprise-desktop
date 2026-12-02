@@ -1,0 +1,738 @@
+//! The placing pass driven as Settings drives it: through a config reload.
+
+use crate::harness::{Harness, LEFT, TestClient, Toplevel};
+use crate::raster::Rect;
+
+const GLASS: &str = "[appearance]\ninterface = \"glass\"\n";
+
+/// Glass on V-1 (1920x1080) and V-2 (1440x900) right of it.
+fn glass_two() -> (Harness, TestClient) {
+    let mut h = Harness::with_config(crate::config::Config::parse(GLASS).unwrap());
+    h.head("V-1", 1920, 1080);
+    h.head("V-2", 1440, 900);
+    let c = h.connect();
+    (h, c)
+}
+
+/// Reload Glass with `extra`, then let a scale warm finish and the clients answer.
+fn reload(h: &mut Harness, c: &mut TestClient, extra: &str) {
+    let cfg = crate::config::Config::parse(&format!("{GLASS}{extra}")).unwrap();
+    crate::configwatch::reload(&mut h.state, cfg);
+    h.until("the scale warm ends", |s| s.scale_warm.is_none());
+    h.roundtrip(c);
+    h.roundtrip(c);
+    assert_settled(h, c);
+}
+
+/// A pass over the layout the last one left changes nothing: no window's frame, way, restore
+/// ways, ask or configure.
+fn assert_settled(h: &mut Harness, c: &mut TestClient) {
+    let seen = |h: &Harness, c: &TestClient| {
+        let windows: Vec<_> = (h.state.windows.iter())
+            .map(|w| {
+                let pending = (w.xdg()).and_then(|t| t.with_pending_state(|s| s.size));
+                (
+                    w.frame_rect(),
+                    w.way.clone(),
+                    w.restore_ways.clone(),
+                    w.last_ask,
+                    pending.map(|s| (s.w, s.h)),
+                )
+            })
+            .collect();
+        let heard: Vec<usize> = c.side.shells.iter().map(|s| s.configures).collect();
+        (windows, heard)
+    };
+    let was = seen(h, c);
+    h.state.refit_maximized();
+
+    h.roundtrip(c);
+    assert_eq!(
+        seen(h, c),
+        was,
+        "a second pass over the same layout changes nothing"
+    );
+}
+
+fn v2_scale(scale: &str) -> String {
+    format!("[[outputs]]\nname = \"V-2\"\nscale = {scale}\n")
+}
+
+fn text(size: u32) -> String {
+    format!("[accessibility]\ntext_size = {size}\n")
+}
+
+fn output(h: &Harness, name: &str) -> smithay::output::Output {
+    (h.state.scene.outputs().iter())
+        .find(|o| o.name() == name)
+        .cloned()
+        .unwrap()
+}
+
+fn frame(h: &Harness, t: Toplevel) -> Rect {
+    h.state.win(t.id).unwrap().frame_rect()
+}
+
+/// Where `t`'s caption buttons are: its title bar's right end.
+fn buttons(h: &Harness, t: Toplevel) -> (i32, i32) {
+    let r = frame(h, t);
+    let m = &h.state.config.theme.metrics;
+    (
+        r.right() - m.frame_width - m.caption_height / 2,
+        r.y + m.frame_width + m.caption_height / 2,
+    )
+}
+
+/// A `w`x`h` window framed at `at`.
+fn open(h: &mut Harness, c: &mut TestClient, w: i32, hh: i32, at: (i32, i32)) -> Toplevel {
+    let t = h.map_toplevel(c, "test.app", w, hh);
+    h.roundtrip(c);
+    h.state.move_to(t.id, at.0, at.1);
+    h.roundtrip(c);
+    t
+}
+
+/// Eight 576x340 windows cascaded on V-2, the last ones past where its 200% box ends.
+fn cascade(h: &mut Harness, c: &mut TestClient) -> Vec<Toplevel> {
+    (0..8)
+        .map(|k| open(h, c, 576, 340, (1920 + 40 + 90 * k, 40 + 50 * k)))
+        .collect()
+}
+
+fn assert_apart(h: &Harness, ts: &[Toplevel]) {
+    let step = h.state.config.theme.metrics.cascade_step;
+    for (i, a) in ts.iter().enumerate() {
+        for b in &ts[i + 1..] {
+            let (pa, pb) = (buttons(h, *a), buttons(h, *b));
+            assert!(
+                (pa.0 - pb.0).abs() >= step || (pa.1 - pb.1).abs() >= step,
+                "caption buttons at {pa:?} and {pb:?} are a cascade step apart"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_larger_scale_on_the_other_screen_keeps_its_windows_on_it_apart_and_gives_them_back() {
+    let (mut h, mut c) = glass_two();
+    let ts = cascade(&mut h, &mut c);
+    let before: Vec<Rect> = ts.iter().map(|&t| frame(&h, t)).collect();
+    h.pointer_to(500.0, 500.0);
+    reload(&mut h, &mut c, &v2_scale("2"));
+    let v2 = output(&h, "V-2");
+    let (b, area) = (
+        h.state.layout_box(Some(&v2)),
+        h.state.usable_area(Some(&v2)),
+    );
+    assert_eq!((b.width, b.height), (720, 450));
+    for &t in &ts {
+        let r = frame(&h, t);
+        assert!(
+            r.x >= area.x
+                && r.y >= area.y
+                && r.right() <= area.right()
+                && r.bottom() <= area.bottom(),
+            "{r:?} lies inside V-2's work area {area:?}"
+        );
+    }
+    assert_apart(&h, &ts);
+    reload(&mut h, &mut c, "");
+    let after: Vec<Rect> = ts.iter().map(|&t| frame(&h, t)).collect();
+    assert_eq!(
+        after, before,
+        "back at 100% every window has its place and size"
+    );
+}
+
+#[test]
+fn a_text_size_step_after_a_scale_step_keeps_every_caption_on_the_narrow_screen() {
+    let (mut h, mut c) = glass_two();
+    let ts = cascade(&mut h, &mut c);
+    reload(&mut h, &mut c, &v2_scale("2"));
+    reload(&mut h, &mut c, &format!("{}{}", v2_scale("2"), text(150)));
+    for &t in &ts {
+        let (w, hh) = c.side.shells[t.shell].size;
+        h.resize_self(&mut c, t, w * 3 / 2, hh * 3 / 2);
+    }
+    let area = h.state.usable_area(Some(&output(&h, "V-2")));
+    for &t in &ts {
+        let (x, y) = buttons(&h, t);
+        assert!(
+            area.contains(x, y),
+            "the caption buttons at ({x}, {y}) lie in V-2's work area {area:?}"
+        );
+    }
+}
+
+#[test]
+fn a_window_whose_centre_lands_in_the_taskbar_band_moves_inside_the_smaller_work_area() {
+    let (mut h, mut c) = glass_two();
+    let t = open(&mut h, &mut c, 576, 300, (2000, 263));
+    reload(&mut h, &mut c, &v2_scale("2"));
+    let area = h.state.usable_area(Some(&output(&h, "V-2")));
+    let r = frame(&h, t);
+    assert!(
+        r.bottom() <= area.bottom() && r.y >= area.y,
+        "{r:?} moved inside V-2's work area {area:?}"
+    );
+}
+
+#[test]
+fn a_window_cut_and_moved_at_200_percent_comes_back_after_a_text_size_round_trip() {
+    let (mut h, mut c) = glass_two();
+    let t = open(&mut h, &mut c, 900, 600, (2300, 200));
+    let before = frame(&h, t);
+    reload(&mut h, &mut c, &v2_scale("2"));
+    let cut = c.side.shells[t.shell].size;
+    assert!(cut.0 < 900, "the window is cut to V-2's room: {cut:?}");
+    reload(&mut h, &mut c, &format!("{}{}", v2_scale("2"), text(150)));
+    h.resize_self(&mut c, t, cut.0 * 3 / 2, cut.1 * 3 / 2);
+    let v2 = h.state.layout_box(Some(&output(&h, "V-2")));
+    let (x, y) = buttons(&h, t);
+    assert!(
+        v2.contains(x, y),
+        "the grown window's buttons stay on V-2 {v2:?}"
+    );
+    reload(&mut h, &mut c, &v2_scale("2"));
+    h.resize_self(&mut c, t, cut.0, cut.1);
+    reload(&mut h, &mut c, "");
+    assert_eq!(
+        frame(&h, t),
+        before,
+        "back at 100% and text 100%: place and size"
+    );
+}
+
+#[test]
+fn a_window_hanging_into_the_band_that_grows_its_centre_off_the_screen_stays_on_it() {
+    let (mut h, mut c) = glass_two();
+    let t = open(&mut h, &mut c, 576, 340, (2056, 100));
+    reload(&mut h, &mut c, &v2_scale("2"));
+    h.resize_self(&mut c, t, 860, 520);
+    let v2 = h.state.layout_box(Some(&output(&h, "V-2")));
+    let (x, y) = buttons(&h, t);
+    assert!(
+        v2.contains(x, y),
+        "the caption buttons ({x}, {y}) stay on V-2 {v2:?}"
+    );
+}
+
+#[test]
+fn a_window_resizing_at_the_change_is_placed_once_its_size_lands() {
+    let (mut h, mut c) = glass_two();
+    let t = open(&mut h, &mut c, 400, 300, (2600, 300));
+    h.state.request_size(t.id, 560, 360);
+    assert!(h.state.win(t.id).unwrap().size_pending());
+    let cfg = crate::config::Config::parse(&format!("{GLASS}{}", v2_scale("2"))).unwrap();
+    crate::configwatch::reload(&mut h.state, cfg);
+    h.until("the scale warm ends", |s| s.scale_warm.is_none());
+    h.roundtrip(&mut c);
+    h.roundtrip(&mut c);
+    assert_settled(&mut h, &mut c);
+    let area = h.state.usable_area(Some(&output(&h, "V-2")));
+    let (x, y) = buttons(&h, t);
+    assert!(
+        area.contains(x, y),
+        "the buttons ({x}, {y}) lie in V-2's work area {area:?}"
+    );
+}
+
+#[test]
+fn a_client_with_a_minimum_above_the_room_keeps_its_buttons_on_and_regrows() {
+    let (mut h, mut c) = glass_two();
+    let t = h.open_toplevel(&mut c, "test.app", |t| t.set_min_size(800, 500));
+    h.roundtrip(&mut c);
+    h.resize_self(&mut c, t, 1000, 600);
+    h.state.move_to(t.id, 2100, 150);
+    h.roundtrip(&mut c);
+    let before = frame(&h, t);
+    reload(&mut h, &mut c, &v2_scale("2"));
+    let v2 = output(&h, "V-2");
+    let (b, area) = (
+        h.state.layout_box(Some(&v2)),
+        h.state.usable_area(Some(&v2)),
+    );
+    let r = frame(&h, t);
+    assert_eq!(
+        (r.right(), r.y),
+        (area.right(), area.y),
+        "its right and top edges meet the room's"
+    );
+    let (x, y) = buttons(&h, t);
+    assert!(b.contains(x, y), "its buttons ({x}, {y}) are on V-2 {b:?}");
+    reload(&mut h, &mut c, &v2_scale("1.5"));
+    reload(&mut h, &mut c, "");
+    assert_eq!(frame(&h, t), before, "back at 100%: place and size");
+}
+
+#[test]
+fn a_client_that_takes_more_than_it_is_asked_hears_the_ask_once() {
+    let (mut h, mut c) = glass_two();
+    let t = open(&mut h, &mut c, 1000, 600, (2100, 150));
+    c.side.shells[t.shell].floor = (1000, 600);
+    reload(&mut h, &mut c, &v2_scale("2"));
+    let asked = c.side.shells[t.shell].asked();
+    assert!(asked.0 < 1000, "the pass asked for a cut: {asked:?}");
+    let heard = c.side.shells[t.shell].configures;
+    for _ in 0..3 {
+        h.state.refit_maximized();
+        h.roundtrip(&mut c);
+    }
+    assert_eq!(c.side.shells[t.shell].configures, heard, "no ask repeats");
+    let area = h.state.usable_area(Some(&output(&h, "V-2")));
+    let (x, y) = buttons(&h, t);
+    assert!(
+        area.contains(x, y),
+        "its buttons ({x}, {y}) lie in the work area {area:?}"
+    );
+}
+
+#[test]
+fn windows_of_an_unplugged_screen_stay_where_the_pointer_was_when_it_went() {
+    let mut h = Harness::new();
+    let a = h.output("A-1", 1920, 1080);
+    h.output("B-1", 1920, 1080);
+    let c3 = h.output("C-1", 1920, 1080);
+    let mut c = h.connect();
+    let t = open(&mut h, &mut c, 400, 300, (4200, 300));
+    h.pointer_to(500.0, 500.0);
+    h.state.scene.remove_output(&c3);
+    h.state.output_removed(&c3);
+    h.roundtrip(&mut c);
+    assert_settled(&mut h, &mut c);
+    let on_a = frame(&h, t);
+    let b = h.state.layout_box(Some(&a));
+    assert!(
+        b.contains(on_a.x + on_a.width / 2, on_a.y + on_a.height / 2),
+        "lodged on A-1"
+    );
+    h.pointer_to(2500.0, 500.0);
+    crate::configwatch::reload(
+        &mut h.state,
+        crate::config::Config::parse(&text(150)).unwrap(),
+    );
+    h.roundtrip(&mut c);
+    assert_settled(&mut h, &mut c);
+    let r = frame(&h, t);
+    assert!(
+        b.contains(r.x + r.width / 2, r.y + r.height / 2),
+        "{r:?} stays on A-1"
+    );
+}
+
+#[test]
+fn a_maximized_window_restores_inside_its_screen_after_the_screen_left_of_it_scales() {
+    let (mut h, mut c) = glass_two();
+    let t = open(&mut h, &mut c, 400, 300, (2100, 200));
+    h.state.set_maximized(t.id, true);
+    h.roundtrip(&mut c);
+    reload(&mut h, &mut c, "[[outputs]]\nname = \"V-1\"\nscale = 2\n");
+    h.state.set_maximized(t.id, false);
+    h.roundtrip(&mut c);
+    let v2 = h.state.layout_box(Some(&output(&h, "V-2")));
+    assert_eq!(v2.x, 960, "V-2 moved left with V-1's scale");
+    let r = frame(&h, t);
+    assert_eq!(
+        (r.x, r.y),
+        (2100 - 960, 200),
+        "restored where it was on V-2"
+    );
+}
+
+#[test]
+fn a_tab_group_on_a_scaled_screen_stays_one_frame() {
+    let (mut h, mut c) = glass_two();
+    let a = open(&mut h, &mut c, 576, 340, (2700, 300));
+    let b = open(&mut h, &mut c, 576, 340, (2000, 100));
+    h.state.join_tabs(b.id, a.id, 1, false);
+    h.roundtrip(&mut c);
+    reload(&mut h, &mut c, &v2_scale("2"));
+    let (ra, rb) = (frame(&h, a), frame(&h, b));
+    assert_eq!((ra.x, ra.y), (rb.x, rb.y), "both tabs share one origin");
+    let area = h.state.usable_area(Some(&output(&h, "V-2")));
+    let (x, y) = buttons(&h, a);
+    assert!(
+        area.contains(x, y),
+        "the group's buttons lie in the work area {area:?}"
+    );
+}
+
+#[test]
+fn a_window_a_larger_scale_cut_is_kept_and_reopens_at_its_users_place_and_size() {
+    let (mut h, mut c) = glass_two();
+    h.pointer_to(500.0, 500.0);
+    let t = open(&mut h, &mut c, 300, 200, (1920 + 200, 100));
+    h.state.request_size(t.id, 1000, 600);
+    h.roundtrip(&mut c);
+    let user = frame(&h, t);
+    reload(&mut h, &mut c, &v2_scale("2"));
+    let cut = frame(&h, t);
+    assert!(
+        cut.width < user.width && cut.x != user.x,
+        "cut and moved: {cut:?}"
+    );
+    let kept = |h: &Harness| {
+        let k = h
+            .state
+            .wm
+            .kept
+            .get(&h.state.output_set(), "test.app")
+            .unwrap();
+        (k.x, k.y, k.width, k.height, k.client, k.picked, k.text_size)
+    };
+    let want = (200, 100, 1000, 600, true, false, 100);
+    h.state.remember_open_windows();
+    assert_eq!(kept(&h), want, "a session save keeps the user's frame");
+    c.destroy(t);
+    h.roundtrip(&mut c);
+    assert_eq!(kept(&h), want, "closing keeps the user's frame");
+    reload(&mut h, &mut c, "");
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    let win = h.state.win(t.id).unwrap();
+    let asked = win.xdg().and_then(|x| x.with_pending_state(|s| s.size));
+    assert_eq!(
+        (win.x, win.y, asked.map(|s| (s.w, s.h))),
+        (user.x, user.y, Some((1000, 600))),
+        "reopened at 100% where and as large as the user left it"
+    );
+}
+
+#[test]
+fn a_program_a_larger_scale_cut_still_picks_its_own_size_when_reopened() {
+    let (mut h, mut c) = glass_two();
+    let t = open(&mut h, &mut c, 1000, 600, (1920 + 200, 100));
+    reload(&mut h, &mut c, &v2_scale("2"));
+    assert!(frame(&h, t).width < 1000, "cut");
+    c.destroy(t);
+    h.roundtrip(&mut c);
+    let k = h
+        .state
+        .wm
+        .kept
+        .get(&h.state.output_set(), "test.app")
+        .unwrap();
+    assert_eq!(
+        (k.x, k.y, k.picked),
+        (200, 100, true),
+        "the user's place, the size left out"
+    );
+}
+
+/// A 1000x600 window at (2100, 150) on V-2, the pointer on V-1.
+fn large_on_v2(h: &mut Harness, c: &mut TestClient) -> Toplevel {
+    h.pointer_to(500.0, 500.0);
+    open(h, c, 1000, 600, (2100, 150))
+}
+
+#[test]
+fn a_window_a_larger_text_size_cut_takes_the_users_size_back_when_the_text_size_returns() {
+    let (mut h, mut c) = glass_two();
+    let area = h.state.usable_area(Some(&output(&h, "V-1")));
+    let t = open(&mut h, &mut c, 800, 400, (100, 100));
+    let chrome = frame(&h, t).height - 400;
+    h.state.request_size(t.id, 800, area.height - 15 - chrome);
+    h.roundtrip(&mut c);
+    h.state.move_to(t.id, area.x + 100, area.y + 10);
+    h.roundtrip(&mut c);
+    let before = frame(&h, t);
+    reload(&mut h, &mut c, &text(150));
+    let cut = c.side.shells[t.shell].size;
+    assert!(
+        cut.1 < area.height - 15 - chrome,
+        "the larger text cut it: {cut:?}"
+    );
+    // A program grows with the larger text; back at 100% it takes the user's size again.
+    h.resize_self(&mut c, t, cut.0 + 40, cut.1);
+    reload(&mut h, &mut c, "");
+    assert_eq!(frame(&h, t), before, "back at text 100%: place and size");
+}
+
+/// Where `t`'s title bar takes a press.
+fn title(h: &Harness, t: Toplevel) -> (f64, f64) {
+    let w = h.state.win(t.id).unwrap();
+    let cap = w.geom.caption;
+    let (x, y) = (w.x + cap.x + cap.width / 3, w.y + cap.y + cap.height / 2);
+    (f64::from(x), f64::from(y))
+}
+
+#[test]
+fn a_click_on_a_displaced_windows_title_keeps_its_way_back() {
+    let (mut h, mut c) = glass_two();
+    let t = large_on_v2(&mut h, &mut c);
+    let before = frame(&h, t);
+    reload(&mut h, &mut c, &v2_scale("2"));
+    let displaced = frame(&h, t);
+    assert_ne!(displaced, before, "displaced at 200%");
+    let (x, y) = title(&h, t);
+    h.click(x, y);
+    h.roundtrip(&mut c);
+    assert_eq!(frame(&h, t), displaced, "the click moved nothing");
+    reload(&mut h, &mut c, "");
+    assert_eq!(frame(&h, t), before, "back at 100%: place and size");
+}
+
+#[test]
+fn a_displaced_window_dragged_by_its_title_stays_where_it_was_dropped() {
+    let (mut h, mut c) = glass_two();
+    let t = large_on_v2(&mut h, &mut c);
+    reload(&mut h, &mut c, &v2_scale("2"));
+    let displaced = frame(&h, t);
+    let (x, y) = title(&h, t);
+    h.pointer_to(x, y);
+    h.button(LEFT, true);
+    for k in 1..=6 {
+        h.pointer_to(x - f64::from(10 * k), y + f64::from(5 * k));
+    }
+    h.button(LEFT, false);
+    h.roundtrip(&mut c);
+    let dropped = frame(&h, t);
+    assert_eq!(
+        (dropped.x, dropped.y),
+        (displaced.x - 60, displaced.y + 30),
+        "dragged"
+    );
+    reload(&mut h, &mut c, "");
+    let r = frame(&h, t);
+    assert_eq!(
+        (r.x, r.y),
+        (dropped.x, dropped.y),
+        "the dragged window stays where it was dropped"
+    );
+}
+
+#[test]
+fn a_program_that_grew_past_the_work_area_is_not_cut_by_another_setting() {
+    let (mut h, mut c) = glass_two();
+    h.pointer_to(500.0, 500.0);
+    let t = open(&mut h, &mut c, 300, 200, (2000, 100));
+    reload(&mut h, &mut c, &v2_scale("2"));
+    h.resize_self(&mut c, t, 900, 600);
+    let grown = frame(&h, t);
+    let area = h.state.usable_area(Some(&output(&h, "V-2")));
+    assert!(grown.width > area.width, "it grew past V-2's work area");
+    let wallpaper = "[wallpaper]\nposition = \"center\"\n";
+    reload(&mut h, &mut c, &format!("{}{wallpaper}", v2_scale("2")));
+    assert_eq!(
+        c.side.shells[t.shell].size,
+        (900, 600),
+        "its own size stays"
+    );
+    assert_eq!(frame(&h, t), grown, "and its place");
+    let win = h.state.win(t.id).unwrap();
+    let pending = (win.xdg()).and_then(|x| x.with_pending_state(|s| s.size));
+    assert!(
+        pending.is_none_or(|s| (s.w, s.h) == (900, 600)),
+        "no cut is asked: {pending:?}"
+    );
+}
+
+#[test]
+fn a_maximized_window_whose_restore_a_larger_scale_cut_regrows_once_unmaximized() {
+    let (mut h, mut c) = glass_two();
+    let t = large_on_v2(&mut h, &mut c);
+    let before = frame(&h, t);
+    h.state.set_maximized(t.id, true);
+    h.roundtrip(&mut c);
+    reload(&mut h, &mut c, &v2_scale("2"));
+    h.state.set_maximized(t.id, false);
+    h.roundtrip(&mut c);
+    assert!(frame(&h, t).width < 1000, "restored cut to V-2 at 200%");
+    reload(&mut h, &mut c, "");
+    assert_eq!(frame(&h, t), before, "back at 100%: place and size");
+}
+
+#[test]
+fn a_full_screen_window_whose_restore_a_larger_scale_cut_regrows_once_it_leaves_full_screen() {
+    let (mut h, mut c) = glass_two();
+    let t = large_on_v2(&mut h, &mut c);
+    let before = frame(&h, t);
+    h.state.set_fullscreen(t.id, true);
+    h.roundtrip(&mut c);
+    reload(&mut h, &mut c, &v2_scale("2"));
+    h.state.set_fullscreen(t.id, false);
+    h.roundtrip(&mut c);
+    assert!(frame(&h, t).width < 1000, "restored cut to V-2 at 200%");
+    reload(&mut h, &mut c, "");
+    assert_eq!(frame(&h, t), before, "back at 100%: place and size");
+}
+
+#[test]
+fn a_snapped_window_whose_restore_a_larger_scale_cut_regrows_once_unsnapped() {
+    let (mut h, mut c) = glass_two();
+    let t = large_on_v2(&mut h, &mut c);
+    let before = frame(&h, t);
+    let area = h.state.usable_area(Some(&output(&h, "V-2")));
+    let half = Rect::new(area.x, area.y, area.width / 2, area.height);
+    h.state.snap_to_zone(t.id, half);
+    h.roundtrip(&mut c);
+    reload(&mut h, &mut c, &v2_scale("2"));
+    h.state.unsnap(t.id);
+    h.roundtrip(&mut c);
+    assert!(frame(&h, t).width < 1000, "unsnapped cut to V-2 at 200%");
+    reload(&mut h, &mut c, "");
+    assert_eq!(frame(&h, t), before, "back at 100%: place and size");
+}
+
+#[test]
+fn windows_pushed_against_the_right_edge_at_one_height_step_apart_uncut() {
+    let (mut h, mut c) = glass_two();
+    h.pointer_to(500.0, 500.0);
+    let a = open(&mut h, &mut c, 500, 300, (2220, 40));
+    let b = open(&mut h, &mut c, 500, 300, (2420, 40));
+    reload(&mut h, &mut c, &v2_scale("2"));
+    let area = h.state.usable_area(Some(&output(&h, "V-2")));
+    assert_eq!(
+        frame(&h, a).right(),
+        area.right(),
+        "pushed against the right edge"
+    );
+    assert_apart(&h, &[a, b]);
+    for t in [a, b] {
+        assert_eq!(c.side.shells[t.shell].size, (500, 300), "moved, not cut");
+    }
+}
+
+#[test]
+fn a_lodged_window_that_resizes_itself_keeps_its_spot() {
+    let mut h = Harness::new();
+    h.output("A-1", 1920, 1080);
+    let b = h.output("B-1", 1920, 1080);
+    let mut c = h.connect();
+    let t = open(&mut h, &mut c, 400, 300, (2200, 300));
+    h.pointer_to(500.0, 500.0);
+    h.state.scene.remove_output(&b);
+    h.state.output_removed(&b);
+    h.roundtrip(&mut c);
+    let lodged = frame(&h, t);
+    assert!(lodged.right() <= 1920, "lodged on A-1: {lodged:?}");
+    h.resize_self(&mut c, t, 600, 400);
+    let r = frame(&h, t);
+    assert_eq!((r.x, r.y), (lodged.x, lodged.y), "it keeps its spot");
+}
+
+#[test]
+fn a_frame_keeps_its_overhang_and_one_too_large_meets_the_right_and_top_edges() {
+    use super::way::{held, room};
+    let area = Rect::new(0, 0, 720, 410);
+    assert_eq!(
+        held((600, 300), (300, 200), area),
+        (420, 210),
+        "moved inside by as little as it takes"
+    );
+    let parked = room(area, [0, 0, 0, 100]);
+    assert_eq!(
+        held((100, 300), (300, 200), parked),
+        (100, 300),
+        "the bottom overhang it had stays"
+    );
+    assert_eq!(
+        held((100, 50), (800, 500), area),
+        (-80, 0),
+        "right and top edges win"
+    );
+}
+
+#[test]
+fn a_frame_on_a_taken_spot_steps_away_from_the_room_edges_until_its_buttons_are_clear() {
+    use super::way::spaced;
+    let area = Rect::new(0, 0, 720, 410);
+    let corner = |r: Rect| (r.right(), r.y);
+    let frame = Rect::new(420, 210, 300, 200);
+    assert_eq!(
+        spaced(frame, (true, true), area, 24, &[(0, 0)], corner, |_| true),
+        frame,
+        "a free spot stays"
+    );
+    let any = |_| true;
+    let r = spaced(frame, (true, true), area, 24, &[corner(frame)], corner, any);
+    assert_eq!(
+        r,
+        Rect::new(396, 186, 300, 200),
+        "a step away from both edges, whole"
+    );
+    let r = spaced(
+        frame,
+        (true, false),
+        area,
+        24,
+        &[corner(frame)],
+        corner,
+        any,
+    );
+    assert_eq!(
+        r,
+        Rect::new(396, 210, 300, 200),
+        "along x alone, left of the right edge"
+    );
+    let wide = Rect::new(0, 210, 720, 200);
+    let r = spaced(wide, (true, false), area, 24, &[corner(wide)], corner, any);
+    assert_eq!(
+        r,
+        Rect::new(0, 210, 696, 200),
+        "a frame filling the room is cut a step"
+    );
+    let r = spaced(
+        wide,
+        (true, false),
+        area,
+        24,
+        &[corner(wide)],
+        corner,
+        |_| false,
+    );
+    assert_eq!(r, wide, "unless its client takes no smaller size");
+}
+
+#[test]
+fn a_monitor_is_found_again_when_a_twin_adds_or_drops_its_connector() {
+    use super::way::{Laid, Screen, find};
+    let laid = |id: &str, c: &str| Laid {
+        screen: Screen {
+            id: id.into(),
+            connector: c.into(),
+        },
+        b: Rect::new(0, 0, 10, 10),
+        area: Rect::new(0, 0, 10, 10),
+    };
+    let twin = Screen {
+        id: "Dell|U27|1|DP-2".into(),
+        connector: "DP-2".into(),
+    };
+    assert!(
+        find(&[laid("Dell|U27|1", "DP-2")], &twin).is_some(),
+        "the twin left: same monitor"
+    );
+    assert!(
+        find(&[laid("Dell|U24|9", "DP-2")], &twin).is_none(),
+        "another monitor on the port"
+    );
+}
+
+#[test]
+fn windows_that_grew_with_a_larger_text_size_take_the_users_sizes_back_when_it_returns() {
+    let (mut h, mut c) = glass_two();
+    h.pointer_to(500.0, 500.0);
+    let ts: Vec<Toplevel> = (0..4)
+        .map(|k| open(&mut h, &mut c, 568, 328, (1920 + 24 * k, 128 + 24 * k)))
+        .collect();
+    let frames = |h: &Harness| ts.iter().map(|&t| frame(h, t)).collect::<Vec<_>>();
+    let before = frames(&h);
+    reload(&mut h, &mut c, &v2_scale("2"));
+    let at200 = frames(&h);
+    reload(&mut h, &mut c, &format!("{}{}", v2_scale("2"), text(150)));
+    for &t in &ts {
+        h.resize_self(&mut c, t, 800, 420);
+    }
+    reload(&mut h, &mut c, &v2_scale("2"));
+    assert_eq!(
+        frames(&h),
+        at200,
+        "back at text 100%: the 200% places and sizes"
+    );
+    reload(&mut h, &mut c, "");
+    assert_eq!(
+        frames(&h),
+        before,
+        "back at 100%: the user's places and sizes"
+    );
+}

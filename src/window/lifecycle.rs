@@ -102,10 +102,10 @@ impl State {
             own_size: false,
             sized: false,
             sized_at: None,
-            shrunk: None,
-            bounds_area: None,
-            rescued: None,
-            pushed: None,
+            way: None,
+            restore_ways: Default::default(),
+            last_ask: None,
+            ask_open: false,
             carried: None,
             snapped: None,
             home: None,
@@ -235,13 +235,22 @@ impl State {
         let resized = win.client_size() != (win.client_w, win.client_h)
             || (win.surface_origin() != self.scene_surface_origin(w));
         let was = win.frame_rect();
+        // A placing pass's ask answered at the size the client had: placed for that size.
+        let refused = !resized && win.ask_open && !win.size_pending();
+        if let Some(win) = self.win_mut(w)
+            && !win.size_pending()
+        {
+            win.ask_open = false;
+        }
+        if refused {
+            self.place_one(w, was);
+        }
         if reglassed && !resized {
             self.relayout(w);
         }
         if resized {
             self.relayout(w);
-            self.keep_grown_inside(w, was);
-            self.return_pushed(w);
+            self.place_one(w, was);
             if let Some(win) = self.win(w)
                 && let Some(a) = win.resize_anchor
             {
@@ -266,6 +275,7 @@ impl State {
         {
             win.resize_anchor = None;
             self.remember_file_dialog(w, false);
+            self.user_placed(w);
         }
         self.refit_scale(w);
     }
@@ -703,7 +713,7 @@ impl State {
         let was_back = self.bar_returns_to(w);
         if let Some(win) = self.win_mut(w) {
             win.last_frame = Some(LastFrame {
-                normal: win.normal_frame(),
+                normal: win.user_normal_frame(),
                 maximized: win.maximized,
                 fullscreen: win.fullscreen,
                 focused: was_focused,
