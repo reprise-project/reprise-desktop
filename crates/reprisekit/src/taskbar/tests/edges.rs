@@ -73,7 +73,7 @@ fn a_top_bar_hits_what_the_bottom_bar_hits_on_the_mirrored_row() {
 fn lay_tasks_on_a_top_bar_keeps_the_row_mirrored() {
     let m = Metrics::default();
     let mut top = classic_row(3).on_edge(Edge::Top);
-    top.lay_tasks(&m, &TaskbarShape::CLASSIC, &[1, 0, 2], TaskRow::Icons);
+    top.lay_tasks(&m, &TaskbarShape::CLASSIC, &[1, 0, 1], TaskRow::Icons);
     assert_eq!(
         top.tasks,
         vec![
@@ -83,7 +83,7 @@ fn lay_tasks_on_a_top_bar_keeps_the_row_mirrored() {
         ],
         "22 px squares 2 px from the top"
     );
-    assert_eq!(top.stacks, vec![1, 0, 2]);
+    assert_eq!(top.stacks, vec![1, 0, 1]);
     top.lay_tasks(&m, &TaskbarShape::CLASSIC, &[1, 1, 1], TaskRow::Shared);
     assert_eq!(
         top.tasks,

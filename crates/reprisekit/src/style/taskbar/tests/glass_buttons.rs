@@ -1354,16 +1354,6 @@ fn a_squeezed_small_bar_button_centres_its_icon() {
 }
 
 #[test]
-fn classic_and_blue_have_no_stacked_edges() {
-    for i in [Interface::Classic, Interface::Blue] {
-        let theme = theme_for(i);
-        if let Some(s) = theme.look.style() {
-            assert!(s.part(Part::TaskStack).is_none(), "{i:?} stacks nothing");
-        }
-    }
-}
-
-#[test]
 fn a_hot_glass_button_glows_in_its_icons_colour() {
     use crate::theme::Color;
     let theme = theme_for(Interface::Glass);

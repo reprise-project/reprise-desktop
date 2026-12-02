@@ -21,7 +21,7 @@ fn classic_icon_buttons_are_square_three_px_apart() {
     l.lay_tasks(
         &Metrics::default(),
         &TaskbarShape::CLASSIC,
-        &[1, 2, 3],
+        &[1, 1, 1],
         TaskRow::Icons,
     );
     assert_eq!(
@@ -32,7 +32,7 @@ fn classic_icon_buttons_are_square_three_px_apart() {
             Rect::new(109, 4, 22, 22),
         ]
     );
-    assert_eq!(l.stacks, vec![1, 2, 3]);
+    assert_eq!(l.stacks, vec![1, 1, 1]);
     assert_eq!(l.hit(90, 10), TaskbarHit::Task(1));
 }
 

@@ -715,9 +715,11 @@ impl TaskbarLayout {
             TaskRow::Icons => (icon_w, icon_pitch),
         };
         let after = pitch - w;
+        let room = shape.stack_room;
         // A button's length along the row and its step to the next.
         let step = |i: usize, w: i32| match stacks[i] {
             0 => (icon_w, icon_pitch),
+            n if row == TaskRow::Icons && n >= 2 => (w + room, w + room + after),
             _ if row != TaskRow::Icons && stacks.get(i + 1) == Some(&0) => (w, w + icon_gap),
             _ => (w, w + after),
         };

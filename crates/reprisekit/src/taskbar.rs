@@ -487,6 +487,10 @@ pub struct TaskbarShape {
     pub task_icon: i32,
     /// Icon-only task button width and step to the next; None: square, `TASK_GAP` apart.
     pub icon_button: Option<(i32, i32)>,
+    /// How much longer an icon-only task button for two or more windows is than one for a single
+    /// window, room for the edge of the button drawn behind it; 0 where that edge takes room from
+    /// the button.
+    pub stack_room: i32,
     pub show_desktop_width: Option<i32>,
     pub orb: bool,
     /// Orb standing above a Bottom bar's top edge (below a Top bar's foot); None keeps Start inside the bar.
@@ -586,6 +590,7 @@ impl TaskbarShape {
         start_icon: ICON_SIZE,
         task_icon: ICON_SIZE,
         icon_button: None,
+        stack_room: 3,
         show_desktop_width: None,
         orb: false,
         orb_rise: None,

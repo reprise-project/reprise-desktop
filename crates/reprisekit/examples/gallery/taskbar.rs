@@ -160,7 +160,7 @@ pub fn render_task_attention(scale: i32) -> Canvas {
                 text.measure("3:45 PM", false, theme.fonts.size_px),
             );
             if icons {
-                layout.lay_tasks(&theme.metrics, &shape, &[1; 4], TaskRow::Icons);
+                layout.lay_tasks(&theme.metrics, &shape, &[1, 2, 1, 1], TaskRow::Icons);
             }
             let task = |title: &str, active: bool, attention| TaskEntry {
                 title: title.into(),

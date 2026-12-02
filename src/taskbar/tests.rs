@@ -373,11 +373,11 @@ fn each_buttons_mode_lays_its_own_row() {
     assert_eq!(
         tasks,
         vec![
-            Rect::new(59, 4, 22, 22),
-            Rect::new(84, 4, 22, 22),
-            Rect::new(109, 4, 22, 22),
+            Rect::new(59, 4, 25, 22),
+            Rect::new(87, 4, 22, 22),
+            Rect::new(112, 4, 22, 22),
         ],
-        "square icon buttons"
+        "square icon buttons, the one for two windows longer by the edge behind it"
     );
     assert_eq!(stacks, vec![2, 1, 1]);
     let (plan, tasks, _) = row("[taskbar]\nbuttons = \"never\"\n");
@@ -621,7 +621,8 @@ fn lay_slots_puts_idle_pins_in_icon_slots() {
         |_| false,
     );
     assert_eq!(l.stacks, [0, 2, 1]);
-    assert!(l.tasks.iter().all(|r| r.width == 22));
+    let widths: Vec<i32> = l.tasks.iter().map(|r| r.width).collect();
+    assert_eq!(widths, [22, 25, 22]);
 }
 
 #[test]

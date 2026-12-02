@@ -336,11 +336,14 @@ pub(super) fn draw_dimmed_number(
     }
 }
 
+/// Task slot `slot` split into the button in front and an edge behind it per further window in
+/// `stack`, as many as [`Part::TaskStack`] has frames at rest.
 pub(super) fn stacked(style: &Style, slot: Rect, stack: Option<u8>, s: i32) -> (Rect, Vec<Rect>) {
     let Some(p) = style.part(Part::TaskStack) else {
         return (slot, Vec::new());
     };
-    let n = (i32::from(stack.unwrap_or(1)) - 1).clamp(0, 2);
+    let most = p.states.iter().filter(|&&st| st == State::Normal).count() as i32;
+    let n = (i32::from(stack.unwrap_or(1)) - 1).clamp(0, most);
     let w = design_size(p, State::Normal).0 * s;
     let front = Rect::new(slot.x, slot.y, slot.width - n * w, slot.height);
     let edges = (0..n)
