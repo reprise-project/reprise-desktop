@@ -131,6 +131,7 @@ pub enum Op {
         /// Ask for a new password at the first login.
         expire: bool,
     },
+    /// Turns the account's lingering off, then deletes it; a delete that fails turns it back on.
     Delete {
         uid: u32,
         remove_files: bool,
@@ -610,7 +611,22 @@ async fn run(conn: &zbus::Connection, op: &Op) -> Result<(), Failure> {
             })
         }
         Op::Delete { uid, remove_files } => {
-            interactive::<_, ()>(
+            let login = match repriselogin::users::by_uid(*uid) {
+                Ok(entry) => entry.map(|e| e.name).unwrap_or_default(),
+                Err(e) => {
+                    let why = e.to_string();
+                    return Err(Failure::Text(tr!("account-name-unreadable", why = why)));
+                }
+            };
+            let stopped =
+                reprisebus::sessions::stop_lingering(*uid, &login).map_err(|told| match told {
+                    None => Failure::Dismissed,
+                    Some(told) => Failure::Text(tr!(
+                        "account-linger-failed",
+                        why = reprisebus::told_text!(told)
+                    )),
+                })?;
+            let answer = ask::<_, ()>(
                 conn,
                 PATH,
                 IFACE,
@@ -622,8 +638,76 @@ async fn run(conn: &zbus::Connection, op: &Op) -> Result<(), Failure> {
                     APPLY_TIMEOUT
                 },
             )
-            .await
+            .await;
+            let definite = (answer.as_ref().err())
+                .is_some_and(|e| answered(reprisebus::error::name(e).as_deref()));
+            let Err(why) = replied("DeleteUser", answer) else {
+                return Ok(());
+            };
+            if !stopped {
+                return Err(why);
+            }
+            let names = repriselogin::users::by_uid(*uid).map(|e| e.map(|e| e.name));
+            let left = left_behind(&login, names);
+            Err(relinger(why, definite, left, || {
+                reprisebus::sessions::resume_lingering(*uid)
+            }))
         }
+    }
+}
+
+/// Where an account named `login` stands after a delete that failed, from the name its uid now
+/// has in passwd: a uid gone or given to another name is no account left behind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Left {
+    Kept,
+    Gone,
+    Unknown,
+}
+
+fn left_behind(login: &str, now: std::io::Result<Option<String>>) -> Left {
+    match now {
+        Ok(Some(name)) if name == login => Left::Kept,
+        Ok(_) => Left::Gone,
+        Err(_) => Left::Unknown,
+    }
+}
+
+/// Whether the error `name` a call ended with is AccountsService's own refusal or failure, which
+/// leaves the account as it was; a timeout or a lost connection says nothing of how far it got.
+fn answered(name: Option<&str>) -> bool {
+    matches!(
+        name,
+        Some(
+            "org.freedesktop.Accounts.Error.PermissionDenied"
+                | "org.freedesktop.Accounts.Error.Failed"
+        )
+    )
+}
+
+/// What to tell of a delete that failed with `why` after lingering was turned off: an account
+/// `left` as a `definite` answer left it gets lingering back through `resume`; any other account
+/// still there is told lingering is off.
+fn relinger(
+    why: Failure,
+    definite: bool,
+    left: Left,
+    resume: impl FnOnce() -> Result<(), Option<reprisebus::polkit::Told>>,
+) -> Failure {
+    let not_restored = |case: &str, why: String| {
+        Failure::Text(tr!("account-linger-not-restored", case = case, why = why))
+    };
+    match left {
+        Left::Gone => why,
+        Left::Kept if definite => match resume() {
+            Ok(()) => why,
+            Err(None) => not_restored("dismissed", String::new()),
+            Err(Some(told)) => not_restored("failed", reprisebus::told_text!(told)),
+        },
+        Left::Kept | Left::Unknown => match why {
+            Failure::Text(text) => not_restored("unsure", text),
+            Failure::Dismissed => not_restored("unsure", String::new()),
+        },
     }
 }
 
@@ -736,21 +820,40 @@ where
     B: serde::Serialize + zbus::DynamicType,
     R: for<'d> zbus::wire::DynamicDeserialize<'d>,
 {
+    replied(method, ask(conn, path, iface, method, body, limit).await)
+}
+
+/// [`interactive`]'s call, its error as the bus gave it.
+async fn ask<B, R>(
+    conn: &zbus::Connection,
+    path: &str,
+    iface: &'static str,
+    method: &str,
+    body: &B,
+    limit: Duration,
+) -> zbus::Result<Option<R>>
+where
+    B: serde::Serialize + zbus::DynamicType,
+    R: for<'d> zbus::wire::DynamicDeserialize<'d>,
+{
     let proxy: zbus::Proxy<'_> = zbus::proxy::Builder::new(conn)
         .destination(DEST)
         .path(path.to_string())
         .interface(iface)
         .cache_properties(zbus::proxy::CacheProperties::No)
         .build()
-        .await
-        .map_err(|e| e.to_string())?;
+        .await?;
     let call = proxy.call_with_flags(
         method,
         zbus::proxy::MethodFlags::ALLOW_INTERACTIVE_AUTH,
         body,
     );
-    reprisebus::polkit::asking(limit, true, call)
-        .await
+    reprisebus::polkit::asking(limit, true, call).await
+}
+
+/// [`ask`]'s `answer` to `method` in the words told to the user.
+fn replied<R>(method: &str, answer: zbus::Result<Option<R>>) -> Result<R, Failure> {
+    answer
         .map_err(|e| describe(method, e))?
         .ok_or_else(|| Failure::Text(format!("{method} sent no reply")))
 }
@@ -945,6 +1048,64 @@ mod tests {
             Failure::Dismissed,
             "the password itself was dismissed"
         );
+    }
+
+    #[test]
+    fn only_an_account_a_refused_delete_left_as_it_was_lingers_again() {
+        use reprisebus::polkit::Told;
+        let calls = std::cell::Cell::new(0);
+        let resume = |r: Result<(), Option<Told>>| {
+            let calls = &calls;
+            move || {
+                calls.set(calls.get() + 1);
+                r
+            }
+        };
+        let refused = || Failure::Text("refused".into());
+        let jo = |now: &str| left_behind("jo", Ok(Some(now.into())));
+        assert_eq!(jo("jo"), Left::Kept);
+        assert_eq!(jo("al"), Left::Gone, "a uid given to another name");
+        assert_eq!(left_behind("jo", Ok(None)), Left::Gone);
+
+        assert_eq!(
+            relinger(refused(), true, jo("jo"), resume(Ok(()))),
+            refused()
+        );
+        assert_eq!(
+            relinger(Failure::Dismissed, true, jo("jo"), resume(Ok(()))),
+            Failure::Dismissed
+        );
+        assert_eq!(calls.get(), 2, "a refusal and a dismissal restore it");
+
+        let gone = relinger(refused(), true, jo("al"), resume(Ok(())));
+        assert_eq!(gone, refused(), "a deleted account is not told it stays");
+        let Failure::Text(late) = relinger(refused(), false, jo("jo"), resume(Ok(()))) else {
+            panic!("a timeout is told");
+        };
+        assert!(late.contains("may not have been deleted"), "{late}");
+        assert_eq!(
+            calls.get(),
+            2,
+            "a timeout or a gone account is not restored"
+        );
+
+        let restore = |r| match relinger(refused(), true, jo("jo"), resume(r)) {
+            Failure::Text(t) => t,
+            Failure::Dismissed => String::new(),
+        };
+        assert!(restore(Err(None)).contains("password prompt was cancelled"));
+        let failed = restore(Err(Some(Told::Text("no".into()))));
+        assert!(failed.contains("no longer starts its programs") && failed.ends_with("no"));
+    }
+
+    #[test]
+    fn only_the_service_s_own_refusal_is_a_definite_answer() {
+        assert!(answered(Some(
+            "org.freedesktop.Accounts.Error.PermissionDenied"
+        )));
+        assert!(answered(Some("org.freedesktop.Accounts.Error.Failed")));
+        assert!(!answered(Some("org.freedesktop.DBus.Error.NoReply")));
+        assert!(!answered(None), "a timeout or a lost connection");
     }
 
     #[test]
