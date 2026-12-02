@@ -364,11 +364,14 @@ pub fn target_at(
     })
 }
 
-/// Nothing until `armed`: set here once the pointer is outside every edge band, so a window
-/// grabbed inside one (a maximized or snapped one by its caption) does not drop back where it was
-/// `grabbed`, or once it is well inside another drop ([`well_inside`]), so a slide along the top
-/// reaches a corner. A move of a `free` window also arms on the top edge's outer row, as its title
-/// bar may start in the band.
+/// The drop at (`x`, `y`), or nothing until the drag is `armed`. A window grabbed inside an edge
+/// band (a maximized or snapped one by its caption) would otherwise drop back where it was
+/// `grabbed`. The drag arms once the pointer:
+/// - leaves every edge band;
+/// - is well inside another drop than `grabbed` ([`well_inside`]), so a slide along the top
+///   reaches a corner;
+/// - reaches the top edge's outer row in a move of a `free` window, whose title bar may start in
+///   the band.
 #[allow(clippy::too_many_arguments)]
 pub fn armed_target(
     (armed, free): (&mut bool, bool),
@@ -395,7 +398,8 @@ pub fn armed_target(
 
 /// Whether (`x`, `y`) lies a band clear of the line `t` shares with a neighbouring drop: in a
 /// corner, within `band` of both its edges; in a side's drop, at least `3 * band` along it from
-/// either end. A small move across the line arms neither way.
+/// either end, or at its middle when the side is shorter than `6 * band`. A small move across the
+/// line arms neither way.
 fn well_inside(
     t: Target,
     work: Rect,
@@ -407,7 +411,8 @@ fn well_inside(
 ) -> bool {
     let reach = match t {
         Target::Corner { .. } => band,
-        Target::Maximize | Target::Zone { .. } => 3 * band,
+        Target::Maximize => (3 * band).min(work.width / 2 - 1),
+        Target::Zone { .. } => (3 * band).min(work.height / 2 - 1),
     };
     corner_reach(work, zones, band, reach, outer, x, y) == Some(t)
 }
@@ -1422,6 +1427,51 @@ mod tests {
             halves_armed(&mut armed, corner, 3 * BAND, 10),
             Some(Target::Maximize),
             "a band clear of the corner"
+        );
+    }
+
+    #[test]
+    fn a_slide_along_a_side_shorter_than_six_bands_arms_at_its_middle() {
+        let band = 100;
+        let work = Rect::new(0, 0, 600, 600);
+        let halves = zl("1|1").zones(work);
+        let top_left = Some(Target::Corner { quarter: 0 });
+        let at = |armed: &mut bool, x: i32, y: i32| {
+            armed_target(
+                (armed, false),
+                top_left,
+                work,
+                &halves,
+                band,
+                false,
+                false,
+                None,
+                EVERY_SIDE,
+                x,
+                y,
+            )
+        };
+        let mut armed = false;
+        assert_eq!(at(&mut armed, 10, 250), None, "off the side's middle");
+        assert!(!armed);
+        assert_eq!(at(&mut armed, 10, 300), Some(Target::Zone { zone: 0 }));
+        let mut armed = false;
+        assert_eq!(at(&mut armed, 300, 10), Some(Target::Maximize));
+    }
+
+    #[test]
+    fn a_frame_wider_than_the_work_area_is_drawn_out_to_its_left_edge_under_the_pointer() {
+        let work = Rect::new(0, 0, 1024, 738);
+        assert_eq!(drawn_out_x(100, 1200, work, EVERY_SIDE, 900), 0);
+        assert_eq!(
+            drawn_out_x(100, 1200, work, EVERY_SIDE, 1100),
+            0,
+            "the pointer past the work area's right edge"
+        );
+        assert_eq!(
+            drawn_out_x(100, 1200, work, Edges::RIGHT, 900),
+            -176,
+            "its right edge at the work area's when only the right side is open"
         );
     }
 

@@ -1941,6 +1941,60 @@ fn a_maximized_window_dragged_sideways_along_the_top_band_comes_out_restored() {
 }
 
 #[test]
+fn a_maximized_window_slid_along_the_top_band_onto_another_output_maximizes_there() {
+    let text = "[effects]\nreduce_motion = true\n";
+    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+    h.add_output("TEST-1", 1024, 768, Some((0, 0)));
+    let right = h.add_output("TEST-2", 1024, 768, Some((1024, 0)));
+    h.dispatch();
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    h.state.set_maximized(t.id, true);
+    h.roundtrip(&mut c);
+    assert!(h.state.win(t.id).expect("window").frame_rect().right() <= 1024);
+    let path = [(700.0, 10.0), (1100.0, 10.0), (1500.0, 10.0)];
+    caption_drag(&mut h, &mut c, t.id, &path);
+    let win = h.state.win(t.id).expect("window");
+    assert!(win.maximized, "maximized: {:?}", win.frame_rect());
+    let r = win.frame_rect();
+    assert!(
+        h.state.layout_box(Some(&right)).contains(r.x, r.y),
+        "on TEST-2: {r:?}"
+    );
+}
+
+#[test]
+fn a_fullscreen_window_dragged_with_super_comes_out_at_its_size_from_before() {
+    let text = "[effects]\nreduce_motion = true\n";
+    let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(text).unwrap());
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    h.state.move_to(t.id, 100, 120);
+    h.roundtrip(&mut c);
+    let before = h.state.win(t.id).expect("window").frame_rect();
+    h.state.set_fullscreen(t.id, true);
+    h.roundtrip(&mut c);
+    h.key(KEY_LEFTMETA, true);
+    h.pointer_to(512.0, 384.0);
+    h.button(crate::harness::LEFT, true);
+    h.pointer_to(600.0, 400.0);
+    h.roundtrip(&mut c);
+    h.state.settle_moves();
+    h.button(crate::harness::LEFT, false);
+    h.key(KEY_LEFTMETA, false);
+    h.roundtrip(&mut c);
+    let win = h.state.win(t.id).expect("window");
+    assert!(!win.fullscreen && !win.maximized);
+    let r = win.frame_rect();
+    assert_eq!((r.width, r.height), (before.width, before.height));
+    assert!(
+        (r.x..r.right()).contains(&600) && (r.y..r.bottom()).contains(&400),
+        "under the pointer: {r:?}"
+    );
+}
+
+#[test]
 fn super_shift_up_and_down_carry_a_window_between_stacked_outputs() {
     let mut h = crate::harness::Harness::new();
     let upper = h.add_output("TEST-1", 1280, 720, Some((0, 0)));

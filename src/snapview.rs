@@ -103,6 +103,15 @@ struct SizeEnd {
     off_zone: bool,
 }
 
+/// `o` as a drag keeps it in `Interaction::Move` (which is `Copy`): a hash of its name, so a
+/// change of its box mid-drag leaves it the same output.
+fn output_key(o: &Output) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    o.name().hash(&mut h);
+    h.finish()
+}
+
 /// Whether a window is tiled: in a snap group, neither maximized nor fullscreen.
 fn tiled(maximized: bool, fullscreen: bool, group: Option<u64>) -> bool {
     group.is_some() && !maximized && !fullscreen
@@ -467,7 +476,7 @@ impl State {
         cy: f64,
         bar: Option<Rect>,
         arming: (&mut bool, bool),
-        grabbed: Option<Target>,
+        grabbed: Option<(u64, Target)>,
     ) -> Option<(Target, Rect)> {
         if !self.config.window_snapping.enabled || !self.win(w).is_some_and(|x| x.snappable()) {
             return None;
@@ -485,6 +494,8 @@ impl State {
             .map(|o| self.layout_box(Some(o)))
             .collect();
         let outer = crate::snap::outer_sides(self.layout_box(Some(&out)), &outputs, x, y);
+        let here = output_key(&out);
+        let grabbed = grabbed.filter(|&(k, _)| k == here).map(|(_, t)| t);
         let band = self.config.window_snapping.distance;
         (self.wm.snap).outlined_target(
             &out.name(),
@@ -653,8 +664,9 @@ impl State {
         }
     }
 
-    /// The edge band's drop at (`x`, `y`) in the active layout, as a drag would find it there.
-    pub(crate) fn band_drop(&self, x: f64, y: f64) -> Option<Target> {
+    /// The edge band's drop at (`x`, `y`) in the active layout, as a drag would find it there,
+    /// with its output's [`output_key`].
+    pub(crate) fn band_drop(&self, x: f64, y: f64) -> Option<(u64, Target)> {
         let out = self.output_exactly_at(x, y)?;
         let work = self.usable_area(Some(&out));
         let (x, y) = (x.floor() as i32, y.floor() as i32);
@@ -665,7 +677,8 @@ impl State {
         let live = self.snap_live();
         let live = |m| live.contains(&m);
         let band = self.config.window_snapping.distance;
-        (self.wm.snap).band_drop(&out.name(), work, band, outer, x, y, &live)
+        let drop = (self.wm.snap).band_drop(&out.name(), work, band, outer, x, y, &live)?;
+        Some((output_key(&out), drop))
     }
 
     pub(crate) fn output_exactly_at(&self, x: f64, y: f64) -> Option<Output> {
