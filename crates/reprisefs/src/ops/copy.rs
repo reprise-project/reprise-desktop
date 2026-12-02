@@ -393,8 +393,9 @@ fn twin_name(e: io::Error, to: &Path) -> io::Error {
 
 /// `fs::copy`, except that an existing `to` is an `AlreadyExists` error
 /// instead of being overwritten: the name was picked as free a moment
-/// ago and nothing else may have taken it since. Keeps `from`'s mode,
-/// xattrs (the launcher trust marker re-made for the copy) and times. A copy that fails after `to` was
+/// ago and nothing else may have taken it since. Keeps `from`'s mode where the file system keeps
+/// modes ([`super::fileio::copy_meta`]), xattrs (the launcher trust marker re-made for the copy) and
+/// times. A copy that fails after `to` was
 /// created removes it; one whose process dies leaves it, so puts copy into a part
 /// ([`super::land_part`]).
 ///
@@ -439,6 +440,9 @@ pub(crate) fn copy_read(from: &Path, to: &Path) -> io::Result<Ident> {
         })
     })()
     .inspect_err(|_| {
+        // gvfs's FUSE folder of a phone sends an open file's data to the device before it
+        // unlinks it; emptied first, a cancelled copy goes at once.
+        let _ = dst.set_len(0);
         let _ = std::fs::remove_file(to);
     })
 }

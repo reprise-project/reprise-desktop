@@ -2907,3 +2907,45 @@ fn walkdir(dir: &Path) -> Vec<String> {
     }
     out
 }
+
+#[test]
+fn a_copy_onto_a_file_system_without_modes_lands_whole_and_other_mode_failures_fail() {
+    let t = tempfile::tempdir().unwrap();
+    let (src, phone) = (t.path().join("src"), t.path().join("phone"));
+    fs::create_dir_all(src.join("Album")).unwrap();
+    fs::create_dir(&phone).unwrap();
+    fs::write(src.join("card.jpg"), "picture").unwrap();
+    fs::write(src.join("Album/a.jpg"), "a").unwrap();
+    fs::write(src.join("notes.txt"), "n").unwrap();
+    let sc = |_: &str| None;
+    let put = |name: &str| put_in(&src.join(name), name, false, &phone, DropOp::Copy, &[], &sc);
+
+    super::fileio::MODE_FAILS.set(Some(libc::EOPNOTSUPP));
+    let file = put("card.jpg");
+    let folder = put("Album");
+    super::fileio::MODE_FAILS.set(Some(libc::EPERM));
+    let refused = put("notes.txt");
+    super::fileio::MODE_FAILS.set(None);
+
+    assert_eq!(file.unwrap(), "card.jpg");
+    assert_eq!(
+        fs::read_to_string(phone.join("card.jpg")).unwrap(),
+        "picture"
+    );
+    assert_eq!(folder.unwrap(), "Album");
+    assert_eq!(fs::read_to_string(phone.join("Album/a.jpg")).unwrap(), "a");
+    assert!(
+        refused.is_err(),
+        "a mode change refused for another reason fails the copy"
+    );
+    let mut names: Vec<_> = fs::read_dir(&phone)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        ["Album", "card.jpg"],
+        "the failed copy leaves no part"
+    );
+}
