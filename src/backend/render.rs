@@ -125,6 +125,7 @@ pub(super) fn render(state: &mut State, head: Head) {
         }
     }
     advance(state, &output);
+    let prompts = crate::wake::changes(state, &output);
     let border = crate::captureborder::elements(state, &output);
     let (fade, fade_next) = crate::sessionfade::element(state, &output);
     let (pointer, own) =
@@ -282,6 +283,7 @@ pub(super) fn render(state: &mut State, head: Head) {
         feedback,
         pointer: false,
         drew,
+        prompts: Some(prompts),
     };
     let flipping = drawn && send_flip(s, modeset, flight);
     // The late glass update runs after the flip is sent, so its blur stays off this frame's path.
@@ -339,6 +341,7 @@ fn render_copy(
     }
     let (pointer, own) = crate::console::pointer::drawn_on(state, source, state.pointer_location());
     let (fade, _) = crate::sessionfade::element(state, output);
+    let prompts = crate::wake::changes(state, output);
     let State {
         backend,
         scene,
@@ -406,6 +409,7 @@ fn render_copy(
         feedback: None,
         pointer: false,
         drew: Drew::Scene,
+        prompts: Some(prompts),
     };
     let flipping = drawn && send_flip(s, modeset, flight);
     if !flipping {
@@ -514,6 +518,7 @@ pub(super) fn pointer_frame(
             feedback: None,
             pointer: true,
             drew,
+            prompts: None,
         };
         send_flip(s, modeset, flight)
     })
@@ -653,6 +658,9 @@ pub(super) fn committed(state: &mut State, head: Head, done: commit::Done<Out>) 
     if let Some(f) = flight {
         if ok && let Some(s) = surface_mut(state, head) {
             count_frame(s, overlay, f.started, f.pointer);
+        }
+        if ok && let Some(changes) = f.prompts {
+            crate::wake::queued(state, &output, changes);
         }
         let ended = match ok {
             true => Ended::Shown(f.drew),

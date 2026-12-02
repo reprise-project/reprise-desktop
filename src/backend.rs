@@ -227,6 +227,9 @@ struct InFlight {
     pointer: bool,
     /// What the frame's captures may find new.
     drew: crate::capture::Drew,
+    /// The prompt change count the scene frame was composed at (`wake::changes`); None for a
+    /// cursor-only frame.
+    prompts: Option<u64>,
 }
 
 /// Main's lock of an output's compositor. Main locks only while the output's thread is idle
