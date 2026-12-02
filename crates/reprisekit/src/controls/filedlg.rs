@@ -749,7 +749,7 @@ impl FileDlg {
         self.lookin = Combo::with_items(self.lookin_items(), selected, 8);
         self.folder = Some(folder.id);
         self.light_place();
-        self.shell.entries = folder.entries;
+        self.shell.set_entries(folder.entries);
         shellview::sort(&mut self.shell);
         self.narrow_listing(same);
         self.context = None;

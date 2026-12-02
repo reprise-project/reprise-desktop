@@ -1,5 +1,5 @@
 use super::details::{details_in, with_details};
-use super::{Layout, Mode, ShellView, list_cell};
+use super::{Layout, Mode, ShellView};
 use crate::classic::widgets::{ScrollParts, scrollbar_parts, scrollbar_pos_at};
 use crate::controls::listview;
 use crate::controls::scrollbar;
@@ -55,13 +55,13 @@ pub fn reveal(sv: &mut ShellView, i: usize, lay: &Layout) -> bool {
 }
 
 /// Scroll `by` steps: rows in Details, a cell's height per step in the icon
-/// modes, and in List a column sideways per wheel notch (`WHEEL_ROWS` steps),
+/// modes, and in List to the next column edge sideways per wheel notch (`WHEEL_ROWS` steps),
 /// as the bar's arrows step. `true` when the offset moved.
 pub fn scroll(sv: &mut ShellView, by: i32, lay: &Layout) -> bool {
     match sv.mode {
         Mode::List => {
             let notches = by.signum() * (by.abs() / WHEEL_ROWS).max(1);
-            hscroll(sv, notches * list_cell(lay.controls.text).w, lay)
+            list_step(sv, notches, lay)
         }
         Mode::Details => with_details(sv, lay, |lv, lv_lay| lv.scroll(by as i64, lv_lay)),
         _ => {
@@ -136,12 +136,30 @@ pub fn hscroll(sv: &mut ShellView, by: i32, lay: &Layout) -> bool {
     }
 }
 
+/// One step sideways, as the bar's arrow takes it: to List's next column edge, or a nudge.
 pub fn hstep(sv: &mut ShellView, dir: i32, lay: &Layout) -> bool {
-    let step = match sv.mode {
-        Mode::List => list_cell(lay.controls.text).w,
-        _ => listview::NUDGE,
-    };
-    hscroll(sv, dir.signum() * step, lay)
+    match sv.mode {
+        Mode::List => list_step(sv, dir.signum(), lay),
+        _ => hscroll(sv, dir.signum() * listview::NUDGE, lay),
+    }
+}
+
+/// Scroll List `cols` column edges sideways (right positive): the columns' left edges and the
+/// content's end, each column as wide as [`layout`](super::layout) fitted it.
+fn list_step(sv: &mut ShellView, cols: i32, lay: &Layout) -> bool {
+    let (from, first) = (list_left(sv, lay), lay.cells.first().map_or(0, |c| c.x));
+    let mut edges: Vec<i32> = lay.cells.iter().map(|c| c.x - first).collect();
+    edges.dedup();
+    edges.push(lay.content.0);
+    let mut to = from;
+    for _ in 0..cols.unsigned_abs() {
+        let next = match cols > 0 {
+            true => edges.iter().copied().find(|&e| e > to),
+            false => edges.iter().rev().copied().find(|&e| e < to),
+        };
+        to = next.unwrap_or(to);
+    }
+    hscroll(sv, to - from, lay)
 }
 
 pub fn hpage(sv: &mut ShellView, by: i32, lay: &Layout) -> bool {

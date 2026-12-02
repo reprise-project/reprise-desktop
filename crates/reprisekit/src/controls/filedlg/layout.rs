@@ -57,6 +57,7 @@ impl FileDlg {
         r: Rect,
         cm: &ControlMetrics,
     ) -> Layout {
+        self.drawn.2.measure(&self.shell, text, px);
         if self.glass() {
             return self.chrome_layout(text, px, r, cm);
         }

@@ -269,10 +269,11 @@ pub fn sort(sv: &mut ShellView) {
         .into_iter()
         .map(Some)
         .collect();
-    sv.entries = order
-        .iter()
-        .map(|&i| entries[i].take().expect("each index once"))
-        .collect();
+    sv.set_entries(
+        (order.iter())
+            .map(|&i| entries[i].take().expect("each index once"))
+            .collect(),
+    );
     sv.selection.reorder(&order);
 }
 

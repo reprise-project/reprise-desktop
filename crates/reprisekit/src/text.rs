@@ -606,6 +606,17 @@ impl CaretBar {
     }
 }
 
+/// Which glyphs a [`TextRenderer`] measures: equal for a renderer and the variants sharing its
+/// glyph cache, unequal for any renderer loaded since. A held stamp keeps its id from being reused.
+#[derive(Clone, Debug)]
+pub struct FaceStamp(std::rc::Weak<RefCell<FxHashMap<GlyphKey, Glyph>>>);
+
+impl PartialEq for FaceStamp {
+    fn eq(&self, other: &FaceStamp) -> bool {
+        self.0.ptr_eq(&other.0)
+    }
+}
+
 /// The pixels of `r`, row by row.
 fn rows(r: Rect) -> impl Iterator<Item = (i32, i32)> {
     (r.y..r.bottom()).flat_map(move |y| (r.x..r.right()).map(move |x| (x, y)))
@@ -1311,6 +1322,20 @@ impl TextRenderer {
         );
         self.metrics.borrow_mut().insert((bold, size_px), m);
         Some(m)
+    }
+
+    /// This renderer again, sharing its glyphs and [`FaceStamp`], for a cache that measures after
+    /// its caller's renderer is out of reach.
+    pub fn shared_copy(&self) -> TextRenderer {
+        let mut t = self.copy_with(&|_: &mut TextRenderer| {});
+        t.cache = Rc::clone(&self.cache);
+        t
+    }
+
+    /// What [`TextRenderer::measure`] answers depends on: a width kept under one stamp holds while
+    /// the stamp compares equal.
+    pub fn face_stamp(&self) -> FaceStamp {
+        FaceStamp(Rc::downgrade(&self.cache))
     }
 
     pub fn measure(&self, text: &str, bold: bool, size_px: u32) -> i32 {

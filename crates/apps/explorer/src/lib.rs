@@ -1136,8 +1136,10 @@ impl Explorer {
         }
     }
 
-    /// Rebuilt only when the view's geometry or the look's control sizes changed.
+    /// Rebuilt only when the view's geometry, the look's control sizes or List's names changed.
     pub fn view_layout(&self, frame: Rect, ctx: &Ctx) -> Rc<shellview::Layout> {
+        let px = ctx.theme.fonts.size_px;
+        self.sv_layout.measure(&self.sv, &ctx.text, px);
         self.sv_layout.get(&self.sv, frame, &ctx.theme.controls())
     }
 
@@ -2074,7 +2076,7 @@ impl Explorer {
             .drawing(drawn)
             .unread();
         self.sv.hot = None;
-        self.sv.entries = items
+        let entries = items
             .iter()
             .enumerate()
             .map(|(i, it)| {
@@ -2117,6 +2119,7 @@ impl Explorer {
                 e
             })
             .collect();
+        self.sv.set_entries(entries);
         self.list_icons.listed(icons, ctx.icons.scale());
         ctx.icons.set_probe_px(probe);
         let mut dims = HashMap::new();
@@ -2932,10 +2935,11 @@ impl Explorer {
             .map(|&i| items[i].take().expect("each index once"))
             .collect();
         self.sv.hot = None;
-        self.sv.entries = order
-            .iter()
-            .map(|&i| entries[i].take().expect("each index once"))
-            .collect();
+        self.sv.set_entries(
+            (order.iter())
+                .map(|&i| entries[i].take().expect("each index once"))
+                .collect(),
+        );
         if self.looks.own.len() == order.len() {
             permute(&mut self.looks.own, &order);
             permute(&mut self.looks.pictures, &order);
