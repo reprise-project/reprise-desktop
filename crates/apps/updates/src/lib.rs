@@ -182,10 +182,7 @@ impl UpdatesApp {
             return;
         }
         if let Some(j) = &self.jobs {
-            j.send(worker::Job::Check {
-                refresh: true,
-                manual: true,
-            });
+            j.send(worker::Job::Check(model::Fetch::All));
         }
     }
 
@@ -311,6 +308,7 @@ impl UpdatesApp {
                 }
             }
             worker::Msg::RestartDue(due) => self.restart_due = due,
+            worker::Msg::Skipped(skipped) => self.window.skipped = skipped,
         }
         self.settle_restart();
     }

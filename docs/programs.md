@@ -149,7 +149,7 @@ Change your name, picture, password and `fprintd` fingerprints (`Fingerprints` t
 
 ## Software Updates
 
-Checks system, Flatpak and firmware updates at login, every six hours and on device or Flatpak changes. Nothing installs automatically. Detects external kernel updates or `/run/reboot-required` to prompt for restart (or log off if `/run/reboot-required.pkgs` lists only Reprise), toggled via `[updates] restart_notice`.
+Checks system, Flatpak and firmware updates at login, every six hours and on device or Flatpak changes. Nothing installs automatically. While NetworkManager calls the connection metered, only Check Now and Install download: the other checks read what is already on disk, and the window says the scheduled check was skipped. Detects external kernel updates or `/run/reboot-required` to prompt for restart (or log off if `/run/reboot-required.pkgs` lists only Reprise), toggled via `[updates] restart_notice`.
 
 A Flatpak update can bring along others: an app's runtime, the runtime's extensions and translations. Before installing, Software Updates asks Flatpak what the picked updates would install. If that includes anything unpicked, nothing installs yet: the window names it and checks its rows, and a second Install installs everything named. When Flatpak's answer cannot be read, nothing installs and the window says why. The Version column reads the new version from the remotes' appstream data, which each scheduled check and Check Now refresh; a ref without one shows its branch.
 

@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use inotify::{EventMask, Inotify, WatchDescriptor, WatchMask};
 
-use crate::model::{Install, Kind, Op, Origin, Update};
+use crate::model::{Fetch, Install, Kind, Op, Origin, Update};
 
 const FLATPAK: &str = "flatpak";
 
@@ -143,28 +143,34 @@ fn installed(install: Install) -> Result<HashMap<String, (String, String)>, Stri
     ])?))
 }
 
-/// With `refresh`, the remotes' appstream data is fetched first: `remote-ls` reads the new
-/// versions and names from it.
-fn updates_in(install: Install, refresh: bool) -> Result<Vec<Update>, String> {
+/// With [`Fetch::Due`] and up, the remotes' appstream data is fetched first: `remote-ls` reads the
+/// new versions and names from it.
+fn updates_in(install: Install, fetch: Fetch) -> Result<Vec<Update>, String> {
     let installed = installed(install)?;
     if installed.is_empty() {
         return Ok(Vec::new());
     }
-    if refresh && let Err(e) = run(&["update", "--appstream", "--noninteractive", flag(install)]) {
+    if fetch >= Fetch::Due
+        && let Err(e) = run(&["update", "--appstream", "--noninteractive", flag(install)])
+    {
         log::info!("refreshing the Flatpak appstream data: {e}");
     }
-    let out = run(&[
+    let mut args = vec![
         "remote-ls",
         "--updates",
         flag(install),
         "--columns=ref,name,version,branch,origin,download-size",
-    ])?;
+    ];
+    if fetch == Fetch::Nothing {
+        args.push("--cached");
+    }
+    let out = run(&args)?;
     Ok(parse_updates(&out, install, &installed))
 }
 
-pub fn updates(refresh: bool) -> Result<Vec<Update>, String> {
-    let mut out = updates_in(Install::System, refresh)?;
-    out.extend(updates_in(Install::User, refresh)?);
+pub fn updates(fetch: Fetch) -> Result<Vec<Update>, String> {
+    let mut out = updates_in(Install::System, fetch)?;
+    out.extend(updates_in(Install::User, fetch)?);
     Ok(out)
 }
 

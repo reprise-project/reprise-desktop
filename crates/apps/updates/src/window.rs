@@ -65,6 +65,8 @@ pub struct Window {
     act: Outcome,
     /// Restart Now sits beside Install while a restart waits and there are updates to install.
     restart_beside: bool,
+    /// The last scheduled check fetched nothing on a metered connection.
+    pub skipped: bool,
 }
 
 fn button(label: &str, enabled: bool, default: bool) -> Control {
@@ -127,6 +129,7 @@ impl Window {
             list_focus: true,
             act: Outcome::None,
             restart_beside: false,
+            skipped: false,
         }
     }
 
@@ -228,7 +231,8 @@ impl Window {
         self.list.focus_ring = self.list_focus;
         let about = self.selected().map(Update::about).unwrap_or_default();
         self.form.set_text("about", &about);
-        self.form.set_text("progress", &model::progress_line(phase));
+        self.form
+            .set_text("progress", &model::progress_line(phase, self.skipped));
 
         let busy = phase.busy();
         self.form.set_enabled("check", !busy);

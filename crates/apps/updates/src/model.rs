@@ -246,6 +246,20 @@ pub fn count(n: usize) -> String {
     tr!("update-count", count = n)
 }
 
+/// How much a check fetches before it reads the sources, least first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Fetch {
+    /// Nothing: Flatpak reads its cached remote summaries too.
+    Nothing,
+    /// What reading needs: Flatpak's remote summaries.
+    Read,
+    /// Package lists, Flatpak appstream data and due firmware metadata: the scheduled check, which
+    /// fetches [`Fetch::Nothing`] instead while the connection is metered.
+    Due,
+    /// Check Now: all firmware metadata too, metered or not.
+    All,
+}
+
 /// `picked` is how many of `updates` are checked for install.
 pub fn headline(phase: &Phase, updates: &[Update], picked: usize) -> String {
     match phase {
@@ -290,7 +304,9 @@ pub fn headline(phase: &Phase, updates: &[Update], picked: usize) -> String {
     }
 }
 
-pub fn progress_line(phase: &Phase) -> String {
+/// The line under the list: an install's progress, else, after a scheduled check `skipped` on a
+/// metered connection, that it was.
+pub fn progress_line(phase: &Phase, skipped: bool) -> String {
     match phase {
         Phase::Installing {
             fraction, doing, ..
@@ -302,6 +318,8 @@ pub fn progress_line(phase: &Phase) -> String {
             ),
             None => doing.clone(),
         },
+        Phase::Checking => String::new(),
+        _ if skipped => tr!("check-skipped-metered"),
         _ => String::new(),
     }
 }
@@ -639,13 +657,25 @@ mod tests {
     }
 
     #[test]
+    fn a_skipped_check_says_so_until_a_check_runs() {
+        let said = progress_line(&Phase::Ready, true);
+        assert_eq!(
+            said,
+            "Reprise skips scheduled checks on a metered connection. Click Check Now to check."
+        );
+        assert_eq!(progress_line(&Phase::Unchecked, true), said);
+        assert_eq!(progress_line(&Phase::Checking, true), "");
+        assert_eq!(progress_line(&Phase::Ready, false), "");
+    }
+
+    #[test]
     fn an_install_shows_its_progress() {
         let p = Phase::Installing {
             fraction: Some(0.426),
             doing: "Downloading firefox".into(),
             request: None,
         };
-        assert_eq!(progress_line(&p), "Downloading firefox (43%)");
+        assert_eq!(progress_line(&p, true), "Downloading firefox (43%)");
         assert_eq!(tray_look(&p, &[]).tip, "Installing updates (43%)");
         assert!(p.busy());
         assert!(!Phase::Ready.busy());

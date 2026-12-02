@@ -11,7 +11,7 @@ use futures_util::stream::StreamExt;
 use reprisekit::tr;
 use zbus::Connection;
 
-use crate::model::{self, Found, Group, Install, Op, Origin, Request, Restart, Update};
+use crate::model::{self, Fetch, Found, Group, Install, Op, Origin, Request, Restart, Update};
 use crate::{flatpak, fwupd, packagekit};
 
 const FIRST_CHECK: Duration = Duration::from_secs(90);
@@ -23,12 +23,11 @@ const SETTLE: Duration = Duration::from_secs(3);
 /// A change heard this soon after a check started reading its source came before the read (the
 /// signal and the reply race on separate connections), or came from the check itself.
 const HEARD_LATE: Duration = Duration::from_secs(1);
+const METERED_WAIT: Duration = Duration::from_secs(2);
 
 #[derive(Debug)]
 pub enum Job {
-    /// Look for updates. `refresh` downloads package lists and due firmware
-    /// metadata first; `manual` (Check Now) fetches all firmware metadata.
-    Check { refresh: bool, manual: bool },
+    Check(Fetch),
     /// Install the picked updates, unless Flatpak would bring along an operation that is none of
     /// them and not in the allowed list.
     Install(Vec<Update>, Vec<Op>),
@@ -38,6 +37,8 @@ pub enum Job {
 
 #[derive(Debug)]
 pub enum Msg {
+    /// Whether the last scheduled check fetched nothing because the connection is metered.
+    Skipped(bool),
     Checking,
     Checked(Found),
     Progress {
@@ -120,22 +121,26 @@ pub fn start(waker: repriseapp::Waker, check_now: bool) -> (Receiver<Msg>, Jobs)
     (rx, jobs)
 }
 
-/// Installs first, then one check, then the changes, which that check has mostly read already.
+/// Installs first, then the checks, then the changes, which the checks have mostly read already.
+/// The scheduled check stays apart from a re-read asked beside it, as a metered connection skips
+/// the one and not the other; Check Now stands in for both.
 fn fold(first: Job, rest: impl Iterator<Item = Job>) -> Vec<Job> {
     let mut installs = Vec::new();
-    let mut check: Option<(bool, bool)> = None;
+    let mut scheduled = false;
+    let mut asked: Option<Fetch> = None;
     let mut changes = Vec::new();
     for job in std::iter::once(first).chain(rest) {
         match job {
             Job::Install(..) => installs.push(job),
-            Job::Check { refresh, manual } => {
-                let (r, m) = check.unwrap_or((false, false));
-                check = Some((r || refresh, m || manual));
-            }
+            Job::Check(Fetch::Due) => scheduled = true,
+            Job::Check(fetch) => asked = asked.max(Some(fetch)),
             Job::Changed(..) => changes.push(job),
         }
     }
-    installs.extend(check.map(|(refresh, manual)| Job::Check { refresh, manual }));
+    if scheduled && asked < Some(Fetch::All) {
+        installs.push(Job::Check(Fetch::Due));
+    }
+    installs.extend(asked.map(Job::Check));
     installs.extend(changes);
     installs
 }
@@ -177,6 +182,9 @@ fn run_jobs(rx: Receiver<Job>, poster: Poster, first: Duration) {
     };
     let mut next_check = boot_clock() + first;
     let mut read = Read::new();
+    let mut checked = false;
+    let mut skipping = false;
+    let metered = || conn.as_ref().is_some_and(|c| zbus::block_on(metered(c)));
     loop {
         let job = match wait_for_check(next_check, boot_clock()) {
             Some(wait) => match rx.recv_timeout(wait) {
@@ -184,19 +192,27 @@ fn run_jobs(rx: Receiver<Job>, poster: Poster, first: Duration) {
                 Err(RecvTimeoutError::Timeout) => continue,
                 Err(RecvTimeoutError::Disconnected) => return,
             },
-            None => Job::Check {
-                refresh: true,
-                manual: false,
-            },
+            None => Job::Check(Fetch::Due),
         };
+        // The most a check of this batch fetched.
+        let mut ran = None;
         for job in fold(job, rx.try_iter()) {
             match job {
-                Job::Check { refresh, manual } => {
-                    if refresh {
-                        next_check = boot_clock() + CHECK_EVERY;
+                Job::Check(fetch) => {
+                    let step = plan(fetch, checked, ran, metered);
+                    if let Some(skipped) = step.skipped {
+                        let wait = if skipped { LOOK_EVERY } else { CHECK_EVERY };
+                        next_check = boot_clock() + wait;
+                        poster.post(Msg::Skipped(skipped));
+                        if skipped && !skipping {
+                            log::info!("the connection is metered; skipping scheduled checks");
+                        }
+                        skipping = skipped;
                     }
+                    let Some(fetch) = step.run else { continue };
+                    (checked, ran) = (true, Some(fetch));
                     poster.post(Msg::Checking);
-                    let found = zbus::block_on(check(conn.as_ref(), refresh, manual, &mut read));
+                    let found = zbus::block_on(check(conn.as_ref(), fetch, &mut read));
                     poster.post(Msg::Checked(found));
                 }
                 Job::Changed(group, at) => {
@@ -204,8 +220,9 @@ fn run_jobs(rx: Receiver<Job>, poster: Poster, first: Duration) {
                         continue;
                     }
                     log::info!("{group:?} changed; checking");
+                    checked = true;
                     poster.post(Msg::Checking);
-                    let found = zbus::block_on(check(conn.as_ref(), false, false, &mut read));
+                    let found = zbus::block_on(check(conn.as_ref(), reread(metered()), &mut read));
                     poster.post(Msg::Checked(found));
                 }
                 Job::Install(updates, allowed) => {
@@ -222,7 +239,7 @@ fn run_jobs(rx: Receiver<Job>, poster: Poster, first: Duration) {
                     };
                     poster.post(Msg::Installed(done));
                     poster.post(Msg::Checking);
-                    let found = zbus::block_on(check(conn.as_ref(), false, false, &mut read));
+                    let found = zbus::block_on(check(conn.as_ref(), reread(metered()), &mut read));
                     poster.post(Msg::Checked(found));
                 }
             }
@@ -230,7 +247,82 @@ fn run_jobs(rx: Receiver<Job>, poster: Poster, first: Duration) {
     }
 }
 
-async fn check(conn: Option<&Connection>, refresh: bool, manual: bool, read: &mut Read) -> Found {
+/// What a check job does.
+#[derive(Debug, PartialEq, Eq)]
+struct Step {
+    /// The check to run, if any.
+    run: Option<Fetch>,
+    /// For a scheduled check or Check Now, whether the scheduled one was skipped as metered: it
+    /// is then due again in [`LOOK_EVERY`], so it runs soon after the connection stops being
+    /// metered.
+    skipped: Option<bool>,
+}
+
+/// The step for a check job at `fetch`, `checked` once any check ran and `ran` the most a check of
+/// the same batch fetched, which leaves nothing for a lesser one to do. A skipped scheduled check
+/// reads what is on disk if nothing was read yet, else nothing: the sources' change signals keep
+/// the list current.
+fn plan(fetch: Fetch, checked: bool, ran: Option<Fetch>, metered: impl FnOnce() -> bool) -> Step {
+    let metered = matches!(fetch, Fetch::Due | Fetch::Read) && metered();
+    let (run, skipped) = match fetch {
+        Fetch::Due if metered => ((!checked).then_some(Fetch::Nothing), Some(true)),
+        Fetch::Due | Fetch::All => (Some(fetch), Some(false)),
+        Fetch::Read => (Some(reread(metered)), None),
+        Fetch::Nothing => (Some(fetch), None),
+    };
+    Step {
+        run: run.filter(|&r| ran < Some(r)),
+        skipped,
+    }
+}
+
+/// What a re-read fetches: on a metered connection, nothing.
+fn reread(metered: bool) -> Fetch {
+    if metered { Fetch::Nothing } else { Fetch::Read }
+}
+
+/// NetworkManager's `NMMetered`: `NM_METERED_YES` and `NM_METERED_GUESS_YES`.
+fn is_metered(value: u32) -> bool {
+    matches!(value, 1 | 3)
+}
+
+/// Whether NetworkManager calls the primary connection metered; without it, or without an answer
+/// in [`METERED_WAIT`], not.
+async fn metered(conn: &Connection) -> bool {
+    let asked = std::pin::pin!(ask_metered(conn));
+    let late = std::pin::pin!(async_io::Timer::after(METERED_WAIT));
+    match futures_util::future::select(asked, late).await {
+        futures_util::future::Either::Left((metered, _)) => metered,
+        futures_util::future::Either::Right(_) => {
+            log::info!("NetworkManager did not say whether the connection is metered");
+            false
+        }
+    }
+}
+
+async fn ask_metered(conn: &Connection) -> bool {
+    const NM: &str = "org.freedesktop.NetworkManager";
+    if reprisebus::name_owner(conn, NM).await.is_none() {
+        return false;
+    }
+    let reply = conn
+        .call_method(
+            Some(NM),
+            "/org/freedesktop/NetworkManager",
+            Some("org.freedesktop.DBus.Properties"),
+            "Get",
+            &(NM, "Metered"),
+        )
+        .await;
+    let value = reply.and_then(|r| r.body().deserialize::<zbus::OwnedVariant>());
+    value
+        .ok()
+        .and_then(|v| u32::try_from(v).ok())
+        .is_some_and(is_metered)
+}
+
+async fn check(conn: Option<&Connection>, fetch: Fetch, read: &mut Read) -> Found {
+    let refresh = fetch >= Fetch::Due;
     let mut found = Found::new();
     if let Some(c) = conn {
         match packagekit::updates(c, refresh).await {
@@ -246,10 +338,20 @@ async fn check(conn: Option<&Connection>, refresh: bool, manual: bool, read: &mu
     }
     if flatpak::present() {
         read.insert(Group::Flatpak, Instant::now());
-        found.push((Group::Flatpak, flatpak::updates(refresh)));
+        // A remote whose summary was never cached fails the cached read: no news, not a failure.
+        let updates = match flatpak::updates(fetch) {
+            Err(e) if fetch == Fetch::Nothing => {
+                log::info!("reading the cached Flatpak remotes: {e}");
+                Ok(Vec::new())
+            }
+            r => r,
+        };
+        found.push((Group::Flatpak, updates));
     }
     if let Some(c) = conn {
-        if refresh && let Err(fwupd::Error::Failed(e)) = fwupd::refresh(c, manual).await {
+        if refresh
+            && let Err(fwupd::Error::Failed(e)) = fwupd::refresh(c, fetch == Fetch::All).await
+        {
             log::info!("refreshing the firmware metadata: {e}");
         }
         read.insert(Group::Firmware, Instant::now());
@@ -438,10 +540,7 @@ async fn watch_packagekit(conn: &Connection, jobs: &Jobs) {
         }
         async_io::Timer::after(SETTLE).await;
         while let Some(Some(_)) = signals.next().now_or_never() {}
-        jobs.send(Job::Check {
-            refresh: false,
-            manual: false,
-        });
+        jobs.send(Job::Check(Fetch::Read));
     }
 }
 
@@ -530,23 +629,75 @@ mod tests {
     }
 
     #[test]
+    fn a_scheduled_check_on_a_metered_connection_fetches_nothing() {
+        let step = |fetch, checked, metered| plan(fetch, checked, None, || metered);
+        let skip = |run| Step {
+            run,
+            skipped: Some(true),
+        };
+        assert_eq!(step(Fetch::Due, false, true), skip(Some(Fetch::Nothing)));
+        assert_eq!(step(Fetch::Due, true, true), skip(None));
+        assert_eq!(step(Fetch::Due, true, false).run, Some(Fetch::Due));
+        for metered in [false, true] {
+            let now = Step {
+                run: Some(Fetch::All),
+                skipped: Some(false),
+            };
+            assert_eq!(step(Fetch::All, true, metered), now, "Check Now runs");
+        }
+        let reread = |metered| step(Fetch::Read, true, metered).run;
+        assert_eq!(reread(false), Some(Fetch::Read));
+        assert_eq!(
+            reread(true),
+            Some(Fetch::Nothing),
+            "a re-read reads the caches"
+        );
+        let metered: Vec<u32> = (0..5).filter(|&v| is_metered(v)).collect();
+        assert_eq!(metered, [1, 3], "yes and guess-yes");
+    }
+
+    /// The checks `fold` leaves for a batch of `jobs`, as the jobs thread runs them.
+    fn batch_runs(jobs: Vec<Job>, checked: bool, metered: bool) -> Vec<Fetch> {
+        let mut jobs = jobs.into_iter();
+        let first = jobs.next().unwrap();
+        let (mut checked, mut ran, mut out) = (checked, None, Vec::new());
+        for job in fold(first, jobs) {
+            let Job::Check(fetch) = job else { continue };
+            if let Some(run) = plan(fetch, checked, ran, || metered).run {
+                (checked, ran) = (true, Some(run));
+                out.push(run);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn a_re_read_waiting_beside_a_skipped_scheduled_check_still_runs() {
+        let batch = || vec![Job::Check(Fetch::Due), Job::Check(Fetch::Read)];
+        assert_eq!(batch_runs(batch(), true, true), [Fetch::Nothing]);
+        assert_eq!(
+            batch_runs(batch(), false, true),
+            [Fetch::Nothing],
+            "read once"
+        );
+        assert_eq!(
+            batch_runs(batch(), true, false),
+            [Fetch::Due],
+            "the refresh reads too"
+        );
+    }
+
+    #[test]
     fn waiting_checks_fold_into_one_after_the_installs() {
-        let check = |refresh, manual| Job::Check { refresh, manual };
         let rest = vec![
-            check(true, false),
+            Job::Check(Fetch::All),
             Job::Install(Vec::new(), Vec::new()),
-            check(false, true),
+            Job::Check(Fetch::Due),
         ];
-        let jobs = fold(check(false, false), rest.into_iter());
+        let jobs = fold(Job::Check(Fetch::Read), rest.into_iter());
         assert_eq!(jobs.len(), 2);
         assert!(matches!(jobs[0], Job::Install(..)));
-        assert!(matches!(
-            jobs[1],
-            Job::Check {
-                refresh: true,
-                manual: true
-            }
-        ));
+        assert!(matches!(jobs[1], Job::Check(Fetch::All)));
     }
 
     #[test]
