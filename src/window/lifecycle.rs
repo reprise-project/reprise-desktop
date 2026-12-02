@@ -106,6 +106,7 @@ impl State {
             restore_ways: Default::default(),
             last_ask: None,
             ask_open: false,
+            asked_maximized: false,
             carried: None,
             snapped: None,
             home: None,
@@ -313,15 +314,16 @@ impl State {
         let mut want = (win.placement.take()).filter(|_| placeable && flicker.is_none());
         let (app, title, reopen) = (win.app(), win.title(), win.reopen.clone());
         // Windows of one app planned together can each plan the same saved
-        // tab group; the one that maps as another group's takes its frame.
+        // window or tab group; the one that maps as another's takes its place.
         let mut resized = false;
+        let now = std::time::Instant::now();
+        let shown = self.restore_shown(Some(w), reopen.as_deref(), &app, &title, now);
         if placeable
             && flicker.is_none()
-            && self
-                .session
-                .regrouping
-                .frame(&app, &title, std::time::Instant::now())
-                .is_some()
+            && (self.session.regrouping.frame(&app, &title, now).is_some()
+                || (self.session.restoring)
+                    .place(&app, &shown, true, now)
+                    .is_some())
         {
             let fresh = self.plan_window(w);
             if fresh != want {
@@ -330,8 +332,18 @@ impl State {
                 want = fresh;
             }
         }
+        // A plan changed after the configure the first buffer answered, as when a window of the
+        // same app took the restored maximized place first, asks for its size again.
+        let drawn_maximized = (self.win(w).and_then(Window::xdg)).is_some_and(|t| {
+            t.with_committed_state(|s| {
+                s.is_some_and(|s| s.states.contains(xdg_toplevel::State::Maximized))
+            })
+        });
+        let planned = want.as_ref().and_then(|x| x.state);
+        let redrawn = drawn_maximized && planned == Some(WindowState::Normal);
+        resized |= redrawn;
         if placeable {
-            self.session.restoring.mapped(&app, reopen.as_deref());
+            (self.session.restoring).mapped(&app, &shown, now);
         }
         let out = self.opening_output(w, want.as_ref());
         let area = self.usable_area(out.as_ref());
@@ -400,12 +412,12 @@ impl State {
                     (None, None) => total,
                 };
                 // A normal frame is at least as big as the client's minimum made it; a rescaled
-                // one opened at the client's own size.
+                // one opened at the client's own size, and one drawn maximized is asked again.
                 let normal = !matches!(
                     want.as_ref().and_then(|x| x.state),
                     Some(WindowState::Maximized | WindowState::Fullscreen)
                 );
-                let s = if normal && rescaled.is_none() {
+                let s = if normal && rescaled.is_none() && !redrawn {
                     (s.0.max(total.0), s.1.max(total.1))
                 } else {
                     s
@@ -576,6 +588,13 @@ impl State {
         if state.map_or(asked_maximized || was_maximized, |s| {
             s == WindowState::Maximized
         }) {
+            // A planned output gets it even when its first buffer, already the maximized size,
+            // centres past that output's edge from the normal place.
+            if want.as_ref().is_some_and(|x| x.output.is_some())
+                && let Some(win) = self.win_mut(w)
+            {
+                (win.x, win.y) = (area.x, area.y);
+            }
             self.set_maximized(w, true);
             if let Some(win) = self.win_mut(w)
                 && win.maximized

@@ -96,7 +96,7 @@ struct Group<T> {
 #[derive(Debug)]
 pub struct PendingSnaps<T> {
     groups: Vec<Group<T>>,
-    /// Restored apps' windows outside every group, as (app id, title).
+    /// Restored apps' titled windows outside every group, as (app id, title).
     loose: Vec<(String, String)>,
     until: Option<Instant>,
 }
@@ -133,8 +133,8 @@ impl<T: Copy + Eq> PendingSnaps<T> {
             (groups.iter().flat_map(|g| &g.slots)).any(|s| s.app == a && s.title == t)
         };
         let loose = (apps.iter())
-            .flat_map(|a| a.loose.iter().map(|t| (a.app_id.clone(), t.clone())))
-            .filter(|(a, t)| !snapped(a, t))
+            .flat_map(|a| a.loose().map(|t| (a.app_id.clone(), t.to_string())))
+            .filter(|(a, t)| !t.is_empty() && !snapped(a, t))
             .collect();
         PendingSnaps {
             groups,
@@ -238,8 +238,12 @@ mod tests {
             app_id: id.into(),
             entry: format!("{id}.desktop"),
             desktop: 0,
-            loose: loose.iter().map(|t| t.to_string()).collect(),
-            windows: Vec::new(),
+            windows: (loose.iter())
+                .map(|t| crate::session::SavedWindow {
+                    title: t.to_string(),
+                    ..Default::default()
+                })
+                .collect(),
         }
     }
 
@@ -281,6 +285,14 @@ mod tests {
         assert_eq!(p.claim("ed", "notes.txt", 1, t), None);
         assert_eq!(p.claim("other", "", 2, t), None, "an app with no slot");
         assert!(p.claim("ed", "untitled", 3, t).is_some());
+    }
+
+    #[test]
+    fn a_lone_window_saved_without_a_title_still_takes_its_slot_untitled() {
+        let t = Instant::now();
+        let saved = [pair(vec![zone(0, "ed", "a.txt"), zone(1, "foot", "~")])];
+        let mut p = PendingSnaps::new(&saved, &[app("ed", &[""]), app("foot", &[""])], t);
+        assert!(p.claim("ed", "", 1, t).is_some());
     }
 
     #[test]

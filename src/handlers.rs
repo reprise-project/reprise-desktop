@@ -448,6 +448,11 @@ impl State {
                 _ => self.set_maximized(w, on),
             }
         } else {
+            if state == xdg_toplevel::State::Maximized
+                && let Some(win) = self.win_mut(w)
+            {
+                win.asked_maximized = on;
+            }
             surface.with_pending_state(|s| {
                 if on {
                     s.states.set(state);

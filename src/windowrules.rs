@@ -240,9 +240,13 @@ impl Remembered {
     /// restores to the scaled size. A size the program picked itself is left out.
     pub fn want(&self, first: bool, text_size: u32) -> Want {
         let kept = (self.width, self.height);
-        let rescaled = (!self.picked && self.text_size != text_size).then(|| {
-            let scale =
-                |v: i32| (i64::from(v) * i64::from(text_size) / i64::from(self.text_size)) as i32;
+        // A state file edited by hand may say 0.
+        let kept_at = match self.text_size {
+            0 => full_size(),
+            n => n,
+        };
+        let rescaled = (!self.picked && kept_at != text_size).then(|| {
+            let scale = |v: i32| (i64::from(v) * i64::from(text_size) / i64::from(kept_at)) as i32;
             Rescaled {
                 to: (scale(kept.0), scale(kept.1)),
                 kept,
@@ -407,6 +411,15 @@ mod tests {
         assert_eq!(opened(100, (500, 400)), Some((544, 488)));
         assert_eq!(opened(150, (500, 400)), Some((816, 732)));
         assert_eq!(opened(200, (500, 400)), Some((1088, 976)), "the same size");
+        let zero = Remembered {
+            text_size: 0,
+            ..m.clone()
+        };
+        assert_eq!(
+            zero.want(true, 100).size,
+            Some((1088, 976)),
+            "a text size of 0 reads as 100"
+        );
         assert_eq!(
             opened(100, (766, 709)),
             Some((766, 709)),
