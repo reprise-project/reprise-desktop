@@ -722,6 +722,9 @@ capturepage-checking-encoders = Checking encoders...
 capturepage-encoders-could-not-be-checked = Encoders could not be checked.
 capturepage-no-encoder-works = No { $codec } encoder works here.
 capturepage-cant-be-recorded = { $audio } can't be recorded here.
+capturepage-record-note-keys = To record the screen, press { $keys } or open Screen Recorder under Accessories in the Start menu.
+capturepage-record-note = To record the screen, open Screen Recorder under Accessories in the Start menu.
+capturepage-record-note-short = { $keys } or Screen Recorder under Accessories records the screen.
 
 ## backgroundpage.rs
 backgroundpage-all-desktops = All desktops
@@ -862,7 +865,6 @@ magnifierpage-key-turns-it-on = { $keys } turns it on and off anywhere.
 magnifierpage-keys-zoom-in = { $keys } zooms in, up to 8x
 magnifierpage-keys-zoom-out = { $keys } zooms out
 magnifierpage-keys-zoom-reset = { $keys } goes back to 1x
-magnifierpage-keys-and = { $init } and { $last }
 magnifierpage-zoom-note = { $sentence }. The Shortcuts page changes these keys.
 magnifierpage-zoom-note-short = { $sentence }.
 magnifierpage-percent = { $percent }%
@@ -1305,6 +1307,7 @@ model-shortcuts-a-program-shortcut-ends-in-a = A program shortcut ends in a key 
 model-shortcuts-program-mouse = A program shortcut ends in a key, not the mouse.
 model-shortcuts-run-a-command = Run a command
 model-shortcuts-nothing = Nothing
+model-shortcuts-and = { $init } and { $last }
 model-shortcuts-kept-by-desktop = { $shown } is kept by the desktop.
 model-shortcuts-types-text = { $shown } types text; add { $ctrl }, { $alt } or { $super_key }.
 model-shortcuts-run = Run { $command }

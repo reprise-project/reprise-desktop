@@ -720,7 +720,11 @@ impl SettingsApp {
             // too, so the template has the controls the page has.
             let template = match p {
                 Page::Appearance => appearancepage::page(&self.want, a),
-                Page::ScreenCapture => capturepage::page(&self.want, a),
+                Page::ScreenCapture => {
+                    let template = capturepage::page(&self.want, a);
+                    capturepage::follow_foot(&mut self.sheet.pages[p.index()], &template);
+                    template
+                }
                 Page::StartMenu => menupage::page(a, self.want.startmenu_style == "classic"),
                 Page::Display => displaypage::page(&self.display.model, a),
                 Page::Tablet => {

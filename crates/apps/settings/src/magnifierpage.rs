@@ -13,7 +13,7 @@ use reprisekit::theme::Color;
 use reprisekit::tr;
 use reprisekit::trackbar::{self, TrackBar};
 
-use crate::model::{Choices, Settings, Shortcut, keys_for};
+use crate::model::{Choices, Settings, Shortcut, and_list, keys_for};
 use crate::pages::{Area, GX, choice, group};
 
 /// The filters the combo lists, in the order of `colorfilter::Filter::ALL`.
@@ -221,14 +221,8 @@ fn zoom_note(binds: &[Shortcut]) -> Vec<String> {
         .into_iter()
         .filter_map(|(action, does)| keys_for(binds, action).map(does))
         .collect();
-    let sentence = match parts.as_slice() {
-        [] => return vec![tr!("magnifierpage-no-keys-zoom")],
-        [one] => one.clone(),
-        [init @ .., last] => tr!(
-            "magnifierpage-keys-and",
-            init = init.join(", "),
-            last = last.as_str()
-        ),
+    let Some(sentence) = and_list(&parts) else {
+        return vec![tr!("magnifierpage-no-keys-zoom")];
     };
     let wrap = |body: &str| reprisekit::text::wrap_chars(body, NOTE_COLS);
     let lines = wrap(&tr!(

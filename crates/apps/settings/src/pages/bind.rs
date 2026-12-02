@@ -1024,7 +1024,8 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
 }
 
 /// Fill every note and label that names a key from `binds`: the layout switch keys, the zoom keys,
-/// the screen reader's, the launcher's, the 3D switcher's, the overview's and the clipboard history's.
+/// the screen reader's, the launcher's, the 3D switcher's, the overview's, the clipboard history's
+/// and the screen recording's.
 pub fn show_keys(sheet: &mut PropSheet, binds: &[Shortcut]) {
     let switch = keys_for(binds, "next-layout").map_or_else(
         || tr!("pages-bind-no-key-switches-them"),
@@ -1042,6 +1043,7 @@ pub fn show_keys(sheet: &mut PropSheet, binds: &[Shortcut]) {
     {
         *label = clipboard_label(binds);
     }
+    sheet.pages[Page::ScreenCapture.index()].set_lines(cap::RECORD_NOTE, &cap::record_note(binds));
 }
 
 /// The layout xkbcommon compiles for an empty `[keyboard] layout`: the first of `env`

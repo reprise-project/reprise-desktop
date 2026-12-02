@@ -5071,6 +5071,7 @@ dependencies = [
  "reprise-power",
  "reprise-printers",
  "reprise-schedtasks",
+ "reprise-screenrecorder",
  "reprise-settings",
  "reprise-sound",
  "reprise-taskmgr",
@@ -5591,6 +5592,13 @@ dependencies = [
  "serde_json",
  "tempfile",
  "zbus 6.5.0",
+]
+
+[[package]]
+name = "reprise-screenrecorder"
+version = "0.1.0"
+dependencies = [
+ "reprisebus",
 ]
 
 [[package]]

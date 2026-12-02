@@ -156,14 +156,15 @@ fn only_programs_with_a_settings_window_are_filed_under_settings() {
 }
 
 /// The entries whose program opens no window when started, so a launcher's activation token would
-/// never be used and its busy cursor never end: a server, a tray icon and the polkit and network
-/// agents.
-const NO_WINDOW_AT_START: [&str; 5] = [
+/// never be used and its busy cursor never end: a server, a tray icon, the polkit and network
+/// agents and the Screen Recorder's start and stop.
+const NO_WINDOW_AT_START: [&str; 6] = [
     "org.reprise.RemoteDesktop",
     "reprise-drives",
     "reprise-netagent",
     "reprise-phone",
     "reprise-polkit",
+    "reprise-screenrecorder",
 ];
 
 /// Every other entry asks for startup notification, and its program runs on repriseapp, which
