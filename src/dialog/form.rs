@@ -192,6 +192,18 @@ impl FormDialog {
         self.event(ev)
     }
 
+    /// The second press of a double click on `h`.
+    pub(super) fn double_click(&mut self, h: Option<reprisekit::controls::form::Hit>) -> Outcome {
+        use reprisekit::controls::endsession;
+        if self.kind == FormKind::EndSession
+            && let Some(c) = endsession::double_click(&mut self.form, h)
+        {
+            return Outcome::SessionEnd(c);
+        }
+        let ev = self.form.double_click(h);
+        self.event(ev)
+    }
+
     pub(super) fn click(&mut self, hit: Option<DialogHit>) -> Outcome {
         let h = match hit {
             Some(DialogHit::Control(h)) => Some(h),

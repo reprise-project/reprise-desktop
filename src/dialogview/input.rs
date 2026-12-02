@@ -307,7 +307,7 @@ impl State {
         let Some(v) = dialogs.views.last_mut() else {
             return Outcome::Nothing;
         };
-        if v.field_press.press(0, at) {
+        if v.field_press.press((0, None), at) {
             v.dialog.double_click_field(text, px, x)
         } else {
             let out = v.dialog.press_field(text, px, x, shift);
@@ -319,19 +319,25 @@ impl State {
     }
 
     /// A left press elsewhere on the top dialog: the dialog clicks `hit`, double-click on a repeat
-    /// press on the same row. A held thumb or form button keeps the pointer until release.
+    /// press on the same field or list row. A held thumb or form button keeps the pointer until
+    /// release.
     fn press_dialog_body(&mut self, hit: Option<DialogHit>, time_msec: u32) -> Outcome {
+        use reprisekit::controls::{form::Part, listbox};
         let at = self.dialog_click(time_msec);
         let Some(v) = self.dialogs.views.last_mut() else {
             return Outcome::Nothing;
         };
-        let double = match hit {
-            Some(DialogHit::Control(h))
-                if matches!(h.part, reprisekit::controls::form::Part::Edit(_)) =>
-            {
-                v.field_press.press(h.item, at)
-            }
-            _ => {
+        let pressed = match hit {
+            Some(DialogHit::Control(h)) => match h.part {
+                Part::Edit(_) => Some((h.item, None)),
+                Part::List(listbox::Hit::Row(r)) => Some((h.item, Some(r))),
+                _ => None,
+            },
+            _ => None,
+        };
+        let double = match pressed {
+            Some(p) => v.field_press.press(p, at),
+            None => {
                 v.field_press.reset();
                 false
             }

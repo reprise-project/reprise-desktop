@@ -681,6 +681,10 @@ pub fn answer(state: &mut State, choice: Choice) {
     if critical && choice == Choice::Cancel {
         return;
     }
+    if let Choice::Show(row) = choice {
+        show_row(state, row);
+        return;
+    }
     let fresh = |e: &Ending| (e.rows_added).is_some_and(|t| t.elapsed() < CONSENT_ARM);
     if choice == Choice::EndNow && state.ending.as_ref().is_some_and(fresh) {
         log::info!("session end: End Now right after a new row, ignored");
@@ -695,6 +699,7 @@ pub fn answer(state: &mut State, choice: Choice) {
             feed(state, Event::EndNow);
         }
         Choice::Cancel => feed(state, Event::Cancel),
+        Choice::Show(_) => {}
     }
 }
 
@@ -2127,6 +2132,57 @@ pub(crate) fn prompting(state: &State) -> bool {
     (state.ending.as_ref()).is_some_and(|e| e.stage.prompted())
 }
 
+/// Whether the end is asking without the portal's answer, so the prompt lists every program.
+fn unchecked_asking(e: &Ending) -> bool {
+    matches!(
+        e.stage,
+        Stage::Asking {
+            unchecked: true,
+            ..
+        }
+    )
+}
+
+/// The programs the prompt lists in its first rows, in order. While asking, only those holding
+/// the end are listed, or with the portal unchecked every program.
+fn listed_programs(state: &State, e: &Ending) -> Vec<Program> {
+    let mut programs = programs(state);
+    if matches!(e.stage, Stage::Asking { .. }) && !unchecked_asking(e) {
+        let holders = holding_now(e);
+        programs.retain(|p| holders.iter().any(|h| holds(h, p)));
+    }
+    programs
+}
+
+/// Bring up the window of the program on the prompt's row `row`, switching to its desktop; the
+/// prompt stays. A row naming no program (a logind inhibitor, the screen recording) does nothing.
+fn show_row(state: &mut State, row: usize) {
+    let Some(e) = state.ending.as_ref().filter(|e| e.stage.prompted()) else {
+        return;
+    };
+    let Some(p) = listed_programs(state, e).into_iter().nth(row) else {
+        return;
+    };
+    let mut open = (state.windows.iter()).filter(|w| {
+        w.mapped
+            && !w.override_redirect
+            && state.parent_window(w.id).is_none()
+            && state.client_pid(w.id) == p.pid
+    });
+    let named = |w: &&crate::window::Window| {
+        let title = w.title();
+        title == p.name || (title.is_empty() && w.app() == p.name)
+    };
+    let w = match p.pid {
+        Some(_) => open.clone().find(named).or_else(|| open.next()),
+        None => open.find(named),
+    };
+    if let Some(w) = w.map(|w| w.id) {
+        log::info!("session end: showing the window of {}", p.app_id);
+        state.activate_listed(w);
+    }
+}
+
 fn sync_prompt(state: &mut State) {
     let Some(e) = state.ending.as_ref().filter(|e| e.stage.prompted()) else {
         return;
@@ -2141,18 +2197,8 @@ fn sync_prompt(state: &mut State) {
     }
     let goal = e.goal;
     let holders = holding_now(e);
-    let unchecked = matches!(
-        e.stage,
-        Stage::Asking {
-            unchecked: true,
-            ..
-        }
-    );
-    let mut programs = programs(state);
-    // While asking, only what holds the end is listed, or with the portal unchecked every program.
-    if matches!(e.stage, Stage::Asking { .. }) && !unchecked {
-        programs.retain(|p| holders.iter().any(|h| holds(h, p)));
-    }
+    let unchecked = unchecked_asking(e);
+    let programs = listed_programs(state, e);
     let apps = &state.app_index;
     let name_of = |app_id: &str| {
         if app_id.is_empty() {
@@ -4689,6 +4735,88 @@ mod tests {
 
     /// Above any pid_max, so ending it signals no process.
     const NO_PID: i32 = 2_000_000_000;
+
+    #[test]
+    fn showing_a_row_brings_up_its_window_on_its_desktop_and_keeps_the_prompt() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state.desktops.count = 2;
+        let mut here = h.connect_as(NO_PID + 1);
+        h.map_titled(
+            &mut here,
+            "reprise.notepad",
+            "Untitled - Notepad",
+            (400, 300),
+        );
+        let mut c = h.connect_as(NO_PID);
+        let away = h.map_titled(&mut c, "reprise.notepad", "Untitled - Notepad", (400, 300));
+        h.state.move_to_desktop(&[away.id], 1);
+        asking(&mut h, Goal::LogOff);
+        let unsaved = Holder {
+            who: "reprise.notepad".into(),
+            why: "The text has unsaved changes".into(),
+            shutdown_only: false,
+            pid: Some(NO_PID),
+        };
+        hear(
+            &mut h.state,
+            vec![unsaved, holder("backup", "Backing up", false)],
+        );
+        assert_eq!(h.state.ending.as_ref().unwrap().listed, [NO_PID]);
+        answer(&mut h.state, Choice::Show(1));
+        assert_eq!(
+            h.state.desktops.current, 0,
+            "a row naming no program shows nothing"
+        );
+        answer(&mut h.state, Choice::Show(0));
+        assert_eq!(h.state.desktops.current, 1, "the window's desktop");
+        assert_eq!(h.state.focused, Some(away.id));
+        assert!(prompt_index(&h.state).is_some(), "the prompt stays");
+    }
+
+    #[test]
+    fn two_quick_presses_on_two_rows_show_nothing_and_two_on_one_row_show_it() {
+        use crate::dialog::DialogHit;
+        use reprisekit::controls::{endsession::LIST, form, listbox};
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state.desktops.count = 2;
+        let mut c = h.connect_as(NO_PID);
+        let away = h.map_titled(&mut c, "reprise.notepad", "Untitled - Notepad", (400, 300));
+        h.state.move_to_desktop(&[away.id], 1);
+        asking(&mut h, Goal::LogOff);
+        let unsaved = Holder {
+            who: "reprise.notepad".into(),
+            why: "The text has unsaved changes".into(),
+            shutdown_only: false,
+            pid: Some(NO_PID),
+        };
+        hear(
+            &mut h.state,
+            vec![unsaved, holder("backup", "Backing up", false)],
+        );
+        let i = prompt_index(&h.state).unwrap();
+        let form = &h.state.dialogs.views[i].dialog.form().unwrap().form;
+        let item = form.items.iter().position(|x| x.id == LIST).unwrap();
+        let row = |r| {
+            Some(DialogHit::Control(form::Hit {
+                item,
+                part: form::Part::List(listbox::Hit::Row(r)),
+                x: 20,
+            }))
+        };
+        h.state.dialog_press(i, row(1), 1000);
+        h.state.dialog_press(i, row(0), 1100);
+        assert_eq!(
+            h.state.desktops.current, 0,
+            "a press on another row picks it"
+        );
+        h.state.dialog_press(i, row(0), 1200);
+        assert_eq!(
+            h.state.desktops.current, 1,
+            "a double click on Notepad's row"
+        );
+    }
 
     #[test]
     fn end_now_ends_the_listed_holder_and_overrides_no_logind_hold() {

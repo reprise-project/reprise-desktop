@@ -76,8 +76,8 @@ pub struct DialogView {
     pub x: i32,
     pub y: i32,
     pub output: Output,
-    /// Last press in the field or a form's edit field, for double-click word select.
-    field_press: DoubleClick<usize>,
+    /// Last press in the field, a form's edit field or list row, as (item, row), for double clicks.
+    field_press: DoubleClick<(usize, Option<usize>)>,
     wheel: reprisekit::pointer::WheelCarry,
     /// Icons the last draw used, so a caret blink skips the lookups.
     icons: Option<(IconKey, DialogIcons)>,

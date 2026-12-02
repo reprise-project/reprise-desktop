@@ -211,17 +211,15 @@ impl Dialog {
         }
     }
 
-    /// The second press of a double click. In a form's edit field it selects the word there;
-    /// anywhere else it is a plain press.
+    /// The second press of a double click. In a form's edit field it selects the word there, on
+    /// the session-end prompt's list it shows the row's window; anywhere else it is a plain press.
     pub fn double_click(&mut self, hit: Option<DialogHit>) -> Outcome {
         if let Some(f) = self.form_mut() {
             let h = match hit {
                 Some(DialogHit::Control(h)) => Some(h),
                 _ => None,
             };
-            let form = &mut f.form;
-            let ev = form.double_click(h);
-            return f.event(ev);
+            return f.double_click(h);
         }
         self.click(hit)
     }
