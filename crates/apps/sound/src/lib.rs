@@ -1034,6 +1034,7 @@ mod tests {
                     media: None,
                     volume,
                     mute: false,
+                    running: false,
                 })
                 .collect(),
             volume,

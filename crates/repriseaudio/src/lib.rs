@@ -1,8 +1,10 @@
 //! The PipeWire side of the sound programs: a store fed by `pw-dump -m`, the `wpctl`, `pw-cli` and
-//! `pw-metadata` calls that write back, and [`sounds`] for event sounds. Nothing here draws; [`Store::snapshot`]
-//! projects the stored objects into the shape the UI wants.
+//! `pw-metadata` calls that write back, [`sounds`] for event sounds and [`meters`] for level
+//! meters. Nothing here draws; [`Store::snapshot`] projects the stored objects into the shape the
+//! UI wants.
 
 mod channels;
+pub mod meters;
 mod recent;
 mod scale;
 pub mod sounds;
@@ -79,6 +81,8 @@ pub struct Stream {
     /// Its channels' volume, or its overall one before it has negotiated them.
     pub volume: f64,
     pub mute: bool,
+    /// Its node's state is `running`: it plays now, where a paused or corked one idles.
+    pub running: bool,
 }
 
 /// A sound card as Disable and Enable see it: whether its profile is `off`, which directions its profiles carry, and which profile Enable picks.
@@ -585,6 +589,7 @@ fn add_stream(
         media,
         volume: v.volume,
         mute: v.mute,
+        running: object["info"]["state"] == "running",
     };
     match apps.iter_mut().find(|a| a.key == program) {
         Some(a) => {
@@ -2170,6 +2175,7 @@ mod tests {
             media: None,
             volume: 1.0,
             mute: false,
+            running: false,
         };
         let app = |streams| App {
             key: "game".into(),

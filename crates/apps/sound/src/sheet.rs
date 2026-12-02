@@ -1914,6 +1914,7 @@ mod tests {
                     media: None,
                     volume,
                     mute,
+                    running: false,
                 })
                 .collect(),
             volume,

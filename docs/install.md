@@ -164,6 +164,7 @@ Missing packages disable only their feature.
 
 - **WirePlumber:** Volume applet, Volume Control, volume keys, and Remote Desktop sound.
 - **pipewire-pulse:** Desktop and microphone audio in OBS and browsers.
+- **pipewire-audio:** `pw-play` and `pw-record` on Arch, for notification balloon and desktop event sounds and the level meters in Volume Control under Glass. Ubuntu's `pipewire` brings them in `pipewire-bin`.
 - **sound-theme-freedesktop:** Notification balloon and desktop event sounds.
 - **UPower:** Battery icon, power alarms, battery idle timeouts, and charge limit (UPower 1.90 or later).
 - **power-profiles-daemon:** Power profiles in Power Options and battery menu, plus low-battery power saver.

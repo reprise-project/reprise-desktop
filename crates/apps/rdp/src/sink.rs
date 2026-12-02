@@ -1135,6 +1135,7 @@ mod tests {
             media: None,
             volume: 1.0,
             mute: false,
+            running: false,
         }
     }
 
